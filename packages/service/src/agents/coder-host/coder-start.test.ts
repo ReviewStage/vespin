@@ -5,7 +5,11 @@ import { Database } from "@repo/database/core/query";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { readAgent, readAgentRouting } from "@repo/database/models/agent-store";
-import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
+import {
+  changeMachine,
+  registerDevice,
+  saveCommandDeviceSettings,
+} from "@repo/database/models/device-store";
 import { removeProviderKey } from "@repo/database/models/provider-key-store";
 import {
   claimRuntimeSession,
@@ -474,7 +478,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
   );
 
   it.effect(
-    "a Manager made on a teammate's Mac is that Mac's owner's, and its first turn opens on its introduction",
+    "a Manager made on a teammate's Mac is refused until its owner lets teammates use it in the workspace, then is that Mac's owner's, and its first turn opens on its introduction",
     () =>
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
@@ -488,17 +492,25 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         });
         const { opened, agentSessions } = fakeAgentSessions();
 
-        const started = yield* startManager(agentSessions, owner, {
-          idempotencyKey: randomUUID(),
-          workspaceId,
-          name: "Billing",
-          repositories: [],
-          runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: studio },
-          model: AGENT_DEFAULT_CHOICE.model,
-          effort: "high",
-          face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.PEACH },
-          instructions: "",
-        }).pipe(Effect.provide(services));
+        const start = () =>
+          startManager(agentSessions, owner, {
+            idempotencyKey: randomUUID(),
+            workspaceId,
+            name: "Billing",
+            repositories: [],
+            runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: studio },
+            model: AGENT_DEFAULT_CHOICE.model,
+            effort: "high",
+            face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.PEACH },
+            instructions: "",
+          }).pipe(Effect.provide(services));
+
+        const unshared = yield* Effect.result(start());
+        assert.ok(Result.isFailure(unshared), "refused until its owner lets teammates use it");
+        assert.equal(opened.length, 0);
+
+        yield* changeMachine(teammate, studio, { share: { workspaceId, on: true } });
+        const started = yield* start();
 
         const agent = Option.getOrThrow(yield* readAgent(teammate, started.agent.id));
 

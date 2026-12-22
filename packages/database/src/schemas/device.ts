@@ -8,9 +8,18 @@ import type {
 } from "@repo/features/device-agent-wire";
 import type { AllowedAppLook, MachineCommandMode } from "@repo/features/machine-command-wire";
 import { sql } from "drizzle-orm";
-import { boolean, index, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  index,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { createdAt, timestamptz } from "./_helpers.js";
-import { user } from "./auth.js";
+import { organization, user } from "./auth.js";
 
 export const device = pgTable(
   "device",
@@ -58,5 +67,25 @@ export const device = pgTable(
       .on(table.secretHash)
       .where(sql`${table.secretHash} is not null`),
     uniqueIndex("device_user_default").on(table.userId).where(sql`${table.isDefault}`),
+  ],
+);
+
+export const deviceWorkspaceShare = pgTable(
+  "device_workspace_share",
+  {
+    deviceId: uuid("device_id")
+      .notNull()
+      .references(() => device.id, { onDelete: "cascade" }),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    sharedBy: text("shared_by")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.deviceId, table.organizationId] }),
+    index("device_workspace_share_workspace").on(table.organizationId),
   ],
 );

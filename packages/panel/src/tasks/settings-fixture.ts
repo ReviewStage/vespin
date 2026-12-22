@@ -252,7 +252,7 @@ const SETTINGS_LINKS: ReadonlyMap<string, SettingsLink> = new Map<string, Settin
   [RUN_PROFILE.SETTINGS_USAGE, { page: SETTINGS_VIEW.USAGE, workspaceId: WORKSPACE.STAGE }],
   [RUN_PROFILE.SETTINGS_BILLING, { page: SETTINGS_VIEW.BILLING, workspaceId: WORKSPACE.STAGE }],
   [RUN_PROFILE.SETTINGS_AGENTS, { page: SETTINGS_VIEW.AGENTS }],
-  [RUN_PROFILE.SETTINGS_HOSTS, { page: SETTINGS_VIEW.HOSTS }],
+  [RUN_PROFILE.SETTINGS_HOSTS, { page: SETTINGS_VIEW.HOSTS, workspaceId: WORKSPACE.ACME }],
   [RUN_PROFILE.SETTINGS_THIS_MAC, { page: SETTINGS_VIEW.THIS_MAC }],
   [RUN_PROFILE.SETTINGS_INTEGRATIONS, { page: SETTINGS_VIEW.CONNECTED_ACCOUNTS }],
   [RUN_PROFILE.SETTINGS_MCP, { page: SETTINGS_VIEW.MCP }],
@@ -1878,6 +1878,7 @@ const STAGED_MACHINES: AppMachines = {
         host: true,
         listening: true,
         isDefault: true,
+        sharedIn: [WORKSPACE.ACME],
         settings: {
           commandMode: MACHINE_COMMAND_MODE.ASK,
           computerUse: true,
@@ -1891,6 +1892,7 @@ const STAGED_MACHINES: AppMachines = {
         host: false,
         listening: false,
         isDefault: false,
+        sharedIn: [],
         settings: {
           commandMode: MACHINE_COMMAND_MODE.NEVER,
           computerUse: false,
@@ -1902,6 +1904,8 @@ const STAGED_MACHINES: AppMachines = {
 };
 
 const TEAMMATE_MAC = "7d3c2a10-0000-4000-8000-0000000000b1";
+
+const TEAMMATE_STUDIO = "7d3c2a10-0000-4000-8000-0000000000b2";
 
 const STAGED_WORKSPACE_MACHINES: readonly WorkspaceMachine[] = [
   {
@@ -1924,6 +1928,14 @@ const STAGED_WORKSPACE_MACHINES: readonly WorkspaceMachine[] = [
     platform: DEVICE_PLATFORM.DARWIN,
     userId: FIXTURE_PERSON.CHARLES.userId,
     online: true,
+  },
+  {
+    id: TEAMMATE_STUDIO,
+    name: "Mac Studio",
+    platform: DEVICE_PLATFORM.DARWIN,
+    userId: FIXTURE_PERSON.MAYA.userId,
+    online: true,
+    shared: true,
   },
   {
     id: FIXTURE_HOST.MAC,

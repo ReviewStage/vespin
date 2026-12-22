@@ -39,6 +39,7 @@ import {
   lte,
   ne,
   type SQL,
+  type SQLWrapper,
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -47,7 +48,7 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { member } from "../schemas/auth.js";
-import { device } from "../schemas/device.js";
+import { device, deviceWorkspaceShare } from "../schemas/device.js";
 import { machineCommandDeviceListener } from "../schemas/machine-command.js";
 import { armDueCheck, DUE_CHECK_KIND } from "./due-checks.js";
 import { markHostSandboxesOnDeviceDeleted } from "./host-sandboxes.js";
@@ -758,6 +759,7 @@ const findWorkspaceMachines = SqlSchema.findAll({
     platform: Schema.Literals(Object.values(DEVICE_PLATFORM)),
     userId: Schema.String,
     online: Schema.Boolean,
+    shared: Schema.Boolean,
     commandMode: Schema.NullOr(machineCommandModeSchema),
     computerUse: Schema.NullOr(Schema.Boolean),
     cpuPercent: Schema.NullOr(Schema.Number),
@@ -772,6 +774,7 @@ const findWorkspaceMachines = SqlSchema.findAll({
           platform: device.platform,
           userId: device.userId,
           online: machineOnline(listenedSince),
+          shared: sql<boolean>`${sharedIn(workspaceId)}`,
           commandMode: device.commandMode,
           computerUse: device.computerUse,
           cpuPercent: machineCommandDeviceListener.cpuPercent,
@@ -913,6 +916,26 @@ export function markAwayDevices(now: number, freshMs: number): DeviceEffect<read
 
 const sharer = alias(member, "sharer");
 
+function sharedIn(workspaceId: string | SQLWrapper): SQL {
+  return exists(
+    queryBuilder
+      .select({ one: sql`1` })
+      .from(deviceWorkspaceShare)
+      .where(
+        and(
+          eq(deviceWorkspaceShare.deviceId, device.id),
+          eq(deviceWorkspaceShare.organizationId, workspaceId),
+        ),
+      ),
+  );
+}
+
+function deviceUsableBy(readerId: string, workspaceId: string | SQLWrapper): SQL {
+  const teammates = sql`(${workspaceReachableBy(readerId, workspaceId)} and ${workspaceReachableBy(device.userId, workspaceId)} and ${sharedIn(workspaceId)})`;
+
+  return sql`(${eq(device.userId, readerId)} or ${teammates})`;
+}
+
 const findTeammatesSeen = SqlSchema.findAll({
   Request: Schema.Struct({ readerId: Schema.String, since: Schema.Date }),
   Result: Schema.Struct({ ...DeviceSchema.fields, workspaceId: Schema.String }),
@@ -944,6 +967,7 @@ const findTeammatesSeen = SqlSchema.findAll({
         .where(
           and(
             ne(device.userId, readerId),
+            deviceUsableBy(readerId, member.organizationId),
             gte(device.lastSeenAt, since),
             isNotNull(device.home),
             isNotNull(device.tempFolder),
@@ -961,6 +985,36 @@ export function teammateDevicesSeenSince(
   since: Date,
 ): DeviceEffect<readonly (Device & { readonly workspaceId: string })[]> {
   return findTeammatesSeen({ readerId, since });
+}
+
+const findUsable = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    readerId: Schema.String,
+    deviceId: Schema.String,
+    workspaceId: Schema.String,
+  }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ readerId, deviceId, workspaceId }) =>
+    Database.use((db) =>
+      db
+        .select({ id: device.id })
+        .from(device)
+        .where(
+          and(
+            eq(device.id, deviceId),
+            isNull(device.removedAt),
+            deviceUsableBy(readerId, workspaceId),
+          ),
+        ),
+    ),
+});
+
+export function isDeviceUsableBy(
+  readerId: string,
+  deviceId: string,
+  workspaceId: string,
+): DeviceEffect<boolean> {
+  return Effect.map(findUsable({ readerId, deviceId, workspaceId }), Option.isSome);
 }
 
 export function devicesSeenSince(userId: string, since: Date): DeviceEffect<readonly Device[]> {
@@ -1057,6 +1111,98 @@ export interface MachineChange {
   readonly addApp?: string | undefined;
   readonly makeDefault?: true | undefined;
   readonly runsAgents?: boolean | undefined;
+  readonly share?: MachineShare | undefined;
+}
+
+interface MachineShare {
+  readonly workspaceId: string;
+  readonly on: boolean;
+}
+
+const ShareKeySchema = Schema.Struct({
+  ...DeviceKeySchema.fields,
+  workspaceId: Schema.String,
+});
+
+const insertShare = SqlSchema.findAll({
+  Request: ShareKeySchema,
+  Result: TxidRowSchema,
+  execute: ({ userId, id, workspaceId }) =>
+    Database.use((db) =>
+      db
+        .insert(deviceWorkspaceShare)
+        .select(
+          db
+            .select({
+              deviceId: device.id,
+              organizationId: sql<string>`${workspaceId}`.as("organization_id"),
+              sharedBy: device.userId,
+              createdAt: sql<Date>`now()`.as("created_at"),
+            })
+            .from(device)
+            .where(
+              and(
+                eq(device.id, id),
+                eq(device.userId, userId),
+                isNull(device.removedAt),
+                workspaceReachableBy(userId, workspaceId),
+              ),
+            ),
+        )
+        .onConflictDoUpdate({
+          target: [deviceWorkspaceShare.deviceId, deviceWorkspaceShare.organizationId],
+          set: { sharedBy: sql`excluded.shared_by` },
+        })
+        .returning(TXID_RETURNING),
+    ),
+});
+
+const deleteShare = SqlSchema.findAll({
+  Request: ShareKeySchema,
+  Result: TxidRowSchema,
+  execute: ({ userId, id, workspaceId }) =>
+    Database.use((db) =>
+      db
+        .delete(deviceWorkspaceShare)
+        .where(
+          and(
+            eq(deviceWorkspaceShare.deviceId, id),
+            eq(deviceWorkspaceShare.organizationId, workspaceId),
+            eq(deviceWorkspaceShare.sharedBy, userId),
+          ),
+        )
+        .returning(TXID_RETURNING),
+    ),
+});
+
+const findOwnedMachine = SqlSchema.findOneOption({
+  Request: DeviceKeySchema,
+  Result: TxidRowSchema,
+  execute: ({ userId, id }) =>
+    Database.use((db) =>
+      db
+        .select(TXID_RETURNING)
+        .from(device)
+        .where(and(eq(device.id, id), eq(device.userId, userId), isNull(device.removedAt))),
+    ),
+});
+
+function changeShare(
+  userId: string,
+  id: string,
+  { workspaceId, on }: MachineShare,
+): DeviceEffect<string | undefined> {
+  if (on) {
+    return Effect.map(insertShare({ userId, id, workspaceId }), ([shared]) => shared?.txid);
+  }
+
+  return Effect.flatMap(deleteShare({ userId, id, workspaceId }), ([removed]) =>
+    removed === undefined
+      ? Effect.map(findOwnedMachine({ userId, id }), (owned) =>
+          Option.getOrUndefined(Option.map(owned, (row) => row.txid)),
+        )
+      : Effect.succeed(removed.txid),
+  );
 }
 
 function changeAgentsPaused(
@@ -1077,13 +1223,22 @@ export function changeMachine(
   id: string,
   change: MachineChange,
 ): DeviceEffect<string | undefined> {
-  const { runsAgents, ...settings } = change;
+  const { runsAgents, share, ...settings } = change;
+  const settingsUnchanged = Object.values(settings).every((each) => each === undefined);
 
-  if (runsAgents !== undefined && Object.values(settings).every((each) => each === undefined)) {
+  if (share !== undefined && runsAgents === undefined && settingsUnchanged) {
+    return changeShare(userId, id, share);
+  }
+
+  if (runsAgents !== undefined && share === undefined && settingsUnchanged) {
     return changeAgentsPaused(userId, id, runsAgents);
   }
 
   const write = Effect.gen(function* () {
+    if (share !== undefined && (yield* changeShare(userId, id, share)) === undefined) {
+      return undefined;
+    }
+
     const [changed] = yield* changeSettings({
       userId,
       id,
@@ -1153,6 +1308,7 @@ export interface WorkspaceMachine {
   readonly platform: DevicePlatform;
   readonly userId: string;
   readonly online: boolean;
+  readonly shared: boolean;
   readonly commandMode?: MachineCommandMode;
   readonly computerUse?: boolean;
   readonly usage?: MachineUsage;

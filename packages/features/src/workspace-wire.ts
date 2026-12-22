@@ -258,6 +258,7 @@ export const workspaceMachinesAnswerSchema = EffectSchema.Struct({
       platform: literalsReadingUnknown(Object.values(DEVICE_PLATFORM), DEVICE_PLATFORM.LINUX),
       userId: EffectSchema.String,
       online: EffectSchema.Boolean,
+      shared: EffectSchema.optionalKey(EffectSchema.Boolean),
       commandMode: optionalReadingUnknown(machineCommandModeSchema),
       computerUse: EffectSchema.optionalKey(EffectSchema.Boolean),
       running: EffectSchema.optionalKey(EffectSchema.Array(machineRunningAgentSchema)),

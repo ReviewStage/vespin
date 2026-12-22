@@ -30,6 +30,7 @@ import {
   SettingsRowMark,
   SettingsRowsFold,
   SettingsSection,
+  TeammatesIcon,
   TerminalIcon,
   TrashIcon,
   useConfirmDialog,
@@ -208,6 +209,37 @@ export function MachineRunsAgentsRow({ machine }: { machine: MachineLine }): Rea
         ask: (next: boolean): MachineChangeParams => ({ id, runsAgents: next }),
         refused: changeRefused,
         drawn: (asked) => asked.runsAgents ?? runsAgents,
+      })}
+    />
+  );
+}
+
+export function MachineShareRow({
+  machine,
+  workspaceId,
+}: {
+  machine: MachineLine;
+  workspaceId: string;
+}): React.JSX.Element {
+  const switching = useMutation(actMutation(ACT_KIND.MACHINES_CHANGE));
+  const { id } = machine;
+  const shared = machine.sharedIn.includes(workspaceId);
+
+  return (
+    <SwitchRow
+      indent={SETTINGS_ROW_INDENT.MARK}
+      leading={
+        <SettingsRowMark>
+          <TeammatesIcon />
+        </SettingsRowMark>
+      }
+      label={MACHINE_SETTINGS_WORDS.SHARE_SWITCH}
+      labelReplayUnmasked
+      checked={shared}
+      write={rowWrite(switching, {
+        ask: (on: boolean): MachineChangeParams => ({ id, share: { workspaceId, on } }),
+        refused: changeRefused,
+        drawn: (asked) => asked.share?.on ?? shared,
       })}
     />
   );

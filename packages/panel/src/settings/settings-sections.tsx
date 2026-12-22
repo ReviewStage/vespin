@@ -129,6 +129,7 @@ export const SECTION = {
   ENVIRONMENT_RUN_ACTIONS: SETTINGS_SEARCH_ROW.ENVIRONMENT_RUN_ACTIONS,
   ADD_HOSTS: SETTINGS_SEARCH_ROW.ADD_HOSTS,
   HOSTS: SETTINGS_SEARCH_ROW.HOSTS,
+  TEAM_MACHINES: "team-machines",
   MCP_CLIENTS: SETTINGS_SEARCH_ROW.MCP_CLIENTS,
   CLI_SIGN_IN: SETTINGS_SEARCH_ROW.CLI_SIGN_IN,
   SKILLS_FIRST: SETTINGS_SEARCH_ROW.ADD_SKILL,
@@ -362,6 +363,13 @@ const SETTINGS_SECTIONS = {
     head: MACHINES_WORDS.TITLE,
     words:
       "machines machine hosts host connected list agents terminal commands run computer use apps always allow allowed never ask every time remove",
+    drawn: accountDrawn,
+  },
+  [SECTION.TEAM_MACHINES]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.HOSTS,
+    head: MACHINES_WORDS.TEAM_TITLE,
+    words: "team teammates teammate machines machine mac share shared let use",
     drawn: accountDrawn,
   },
   [SECTION.INTEGRATIONS_GROUP]: {

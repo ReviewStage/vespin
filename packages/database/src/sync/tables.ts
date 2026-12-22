@@ -20,7 +20,7 @@ import { automation, automationRun } from "../schemas/automation.js";
 import { commentThreadRead } from "../schemas/comment-thread-read.js";
 import { composerDraft } from "../schemas/composer-draft.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
-import { device } from "../schemas/device.js";
+import { device, deviceWorkspaceShare } from "../schemas/device.js";
 import { deviceAgentLine, deviceAgentRequest, sandboxRequest } from "../schemas/device-agent.js";
 import { githubInstallation } from "../schemas/github-installation.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
@@ -421,6 +421,14 @@ export const deviceSync = defineSyncTable(device, {
     device.secretHash,
     device.lastSeenAt,
     device.allowedAppLooks,
+  ],
+  log: LOG.EVERY,
+});
+
+export const deviceWorkspaceShareSync = defineSyncTable(deviceWorkspaceShare, {
+  topics: [
+    { kind: TOPIC.ACCOUNT, column: deviceWorkspaceShare.sharedBy },
+    { kind: TOPIC.WORKSPACE, column: deviceWorkspaceShare.organizationId },
   ],
   log: LOG.EVERY,
 });
@@ -991,6 +999,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   memberSync,
   userSync,
   deviceSync,
+  deviceWorkspaceShareSync,
   hostPairingSync,
   invitationSync,
   organizationSync,

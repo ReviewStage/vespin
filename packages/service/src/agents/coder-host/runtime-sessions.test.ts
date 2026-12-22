@@ -1002,7 +1002,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
     );
 
     it.effect(
-      "a reader is offered the Macs of their workspace's teammates that run agents and are not paused, and never an outsider's or their own",
+      "a reader is offered the Macs of their workspace's teammates that run agents, are not paused, and that their owners let teammates use there, and never an outsider's or their own",
       () =>
         Effect.gen(function* () {
           const { owner, teammate, workspaceId } = yield* openTeam;
@@ -1016,8 +1016,12 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             randomUUID(),
           ];
 
+          const loft = randomUUID();
           yield* registerDevice(teammate, { id: studio, name: "Studio", ...HOST_LAYOUT });
           yield* registerDevice(teammate, { id: garage, name: "Garage", ...HOST_LAYOUT });
+          yield* registerDevice(teammate, { id: loft, name: "Loft", ...HOST_LAYOUT });
+          yield* changeMachine(teammate, studio, { share: { workspaceId, on: true } });
+          yield* changeMachine(teammate, garage, { share: { workspaceId, on: true } });
           yield* changeMachine(teammate, garage, { runsAgents: false });
           yield* registerDevice(outsider, { id: attic, name: "Attic", ...HOST_LAYOUT });
           yield* registerDevice(owner, { id: den, name: "Den", ...HOST_LAYOUT });

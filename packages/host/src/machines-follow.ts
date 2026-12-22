@@ -47,6 +47,7 @@ const keptMachineSchema = Schema.Struct({
   listening: Schema.Boolean,
   isDefault: Schema.Boolean,
   agentsPaused: Schema.optionalKey(Schema.Literal(true)),
+  sharedIn: Schema.Array(Schema.String),
   settings: Schema.optionalKey(
     Schema.Struct({
       commandMode: machineCommandModeSchema,
@@ -59,7 +60,7 @@ const keptMachineSchema = Schema.Struct({
 function keptMachines(store: HeldKeptStore): HeldKept<string, readonly MachineLine[]> {
   return keptHeld(store, {
     read: "machines",
-    version: 1,
+    version: 2,
     entries: 1,
     keyOf: (userId: string) => userId,
     schema: Schema.Array(keptMachineSchema),
@@ -97,6 +98,15 @@ export function heldMachines(
   });
 }
 
+function sharedInAfter(
+  row: MachineLiveRow,
+  share: NonNullable<MachineChangeParams["share"]>,
+): readonly string[] {
+  const others = row.sharedIn.filter((each) => each !== share.workspaceId);
+
+  return share.on ? [...others, share.workspaceId] : others;
+}
+
 const awaited = (answer: HostDoneAnswerView) =>
   "done" in answer ? { answer, txid: answer.txid } : { refused: answer };
 
@@ -115,6 +125,7 @@ export function machineChange(
       ...(change.commandMode === undefined ? undefined : { commandMode: change.commandMode }),
       ...(change.computerUse === undefined ? undefined : { computerUse: change.computerUse }),
       ...(change.runsAgents === undefined ? undefined : { agentsPaused: !change.runsAgents }),
+      ...(change.share === undefined ? undefined : { sharedIn: sharedInAfter(row, change.share) }),
       ...(change.removeApp === undefined || row.alwaysAllowedApps === null
         ? undefined
         : { alwaysAllowedApps: row.alwaysAllowedApps.filter((app) => app !== change.removeApp) }),

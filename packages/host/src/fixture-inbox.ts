@@ -2357,6 +2357,7 @@ const MACHINES: readonly MachineLine[] = HOSTS.map((host, index) => ({
   host: true,
   listening: host.away !== true,
   isDefault: index === 0,
+  sharedIn: [],
 }));
 
 const MACHINE_ASKS: readonly MachineAskLine[] = [

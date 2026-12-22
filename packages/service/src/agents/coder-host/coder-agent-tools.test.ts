@@ -20,7 +20,11 @@ import {
   recordAutomationRun,
 } from "@repo/database/models/automation-store";
 import { listRevisions } from "@repo/database/models/description-revisions";
-import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
+import {
+  changeMachine,
+  registerDevice,
+  saveCommandDeviceSettings,
+} from "@repo/database/models/device-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
 import {
   listMemories,
@@ -1714,6 +1718,7 @@ test("start_agent naming another member's Mac starts the agent there as that Mac
         ...DEVICE_LAYOUT,
         capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN],
       });
+      yield* changeMachine(owner, deviceId, { share: { workspaceId, on: true } });
 
       return yield* createTask(owner, {
         organizationId: workspaceId,
@@ -1798,6 +1803,9 @@ test("start_agent naming a device by its name runs on the caller's member's own 
         name: "Garage",
         ...DEVICE_LAYOUT,
         capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN],
+      });
+      yield* changeMachine(agents.teammates.userId, garage, {
+        share: { workspaceId, on: true },
       });
 
       for (const [id, name] of [
@@ -1888,6 +1896,9 @@ test("list_machines lists the cloud, the starter's own devices, and a teammate's
         id: garage,
         name: "Garage",
         ...DEVICE_LAYOUT,
+      });
+      yield* changeMachine(agents.teammates.userId, garage, {
+        share: { workspaceId, on: true },
       });
     }),
   );

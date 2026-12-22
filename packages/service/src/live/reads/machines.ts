@@ -1,8 +1,8 @@
 import { queryBuilder } from "@repo/database/core/query";
 import { isDefaultMachine } from "@repo/database/models/device-store";
-import { device } from "@repo/database/schemas";
+import { device, deviceWorkspaceShare } from "@repo/database/schemas";
 import { TOPIC } from "@repo/database/sync/notification";
-import { deviceSync } from "@repo/database/sync/tables";
+import { deviceSync, deviceWorkspaceShareSync } from "@repo/database/sync/tables";
 import { MACHINES_READ } from "@repo/features/machine-live";
 import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { bindLiveRead, liveRowsStatement, WHOLE_ON_MOVE } from "../live-read-binding.js";
@@ -17,8 +17,15 @@ const alwaysAllowedApps: SQL<readonly string[] | null> = sql<
   readonly string[] | null
 >`${device.alwaysAllowedApps}`;
 
+const sharedIn: SQL<readonly string[]> = sql<readonly string[]>`coalesce((${queryBuilder
+  .select({
+    ids: sql`array_agg(${deviceWorkspaceShare.organizationId} order by ${deviceWorkspaceShare.organizationId})`,
+  })
+  .from(deviceWorkspaceShare)
+  .where(eq(deviceWorkspaceShare.deviceId, device.id))}), '{}')`;
+
 export const machinesRead = bindLiveRead(MACHINES_READ, {
-  reads: [deviceSync],
+  reads: [deviceSync, deviceWorkspaceShareSync],
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
   delta: WHOLE_ON_MOVE,
   statements: ({ userId }) => ({
@@ -38,6 +45,7 @@ export const machinesRead = bindLiveRead(MACHINES_READ, {
           alwaysAllowedApps,
           isDefault: isDefaultMachine,
           agentsPaused,
+          sharedIn,
         },
       },
       (selection) =>

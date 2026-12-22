@@ -9,7 +9,9 @@ const MACHINE: Noun = { one: "machine", many: "machines" };
 const CALL_IN_CEILING_MS = 10 * 60 * 1_000;
 
 export const MACHINES_WORDS = {
-  TITLE: "Connected machines",
+  TITLE: "Your machines",
+  TEAM_TITLE: "Team machines",
+  NOT_SHARED: "Not shared",
   NONE: noneYetWords(MACHINE),
   REMOVE: "Remove",
   REMOVE_MACHINE: "Remove this machine",
@@ -26,6 +28,7 @@ export const MACHINE_SETTINGS_WORDS = {
     "Each machine's own settings for agents' terminal commands and apps. A machine takes a change as soon as it's online.",
   NONE: `No machine has joined yet. Sign in to ${PRODUCT_NAME} on a Mac to add it here.`,
   RUNS_AGENTS_SWITCH: "Run agents here when picked",
+  SHARE_SWITCH: "Let teammates use",
   COMMANDS: "Terminal commands",
   APPS: "Computer use",
   ALLOWED_APPS: "Always-allowed apps",
