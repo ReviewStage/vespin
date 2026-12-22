@@ -26,6 +26,7 @@ import {
   setPushDeviceNotify,
 } from "@repo/database/models/push-device-store";
 import { createTask } from "@repo/database/models/task-store";
+import { markThreadRead } from "@repo/database/models/thread-reads";
 import {
   type SettledAgentTurn,
   SettledTurnListener,
@@ -43,6 +44,7 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
+import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { DEVICE_LAUNCH_STEP } from "@repo/features/device-agent-wire";
 import { PUSH_CATEGORY, PUSH_KIND } from "@repo/features/inbox-push-wire";
@@ -350,7 +352,15 @@ it.layer(getTestDB())("a held phone alert", (it) => {
       yield* stampPresence(userId);
       const unread = yield* said;
       const read = yield* said;
-      yield* markAgentRead(userId, read.agentId, yield* DateTime.nowAsDate);
+      const now = yield* DateTime.nowAsDate;
+      yield* markAgentRead(userId, read.agentId, now);
+      const teammate = yield* memberAwayPhone;
+      yield* markAgentRead(teammate, unread.agentId, now);
+      yield* markThreadRead(
+        teammate,
+        { agentId: unread.agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId: unread.chatId },
+        now,
+      );
       expect(sender.sent).toEqual([]);
 
       yield* TestClock.adjust(Duration.minutes(3));
