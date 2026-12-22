@@ -342,3 +342,15 @@ it.effect("an agent finishing is told only where no Manager is over it", () =>
     assert.deepEqual(told.chimed, [UPDATE_SOUND]);
   }),
 );
+
+it.effect.each([
+  { name: "a Manager", agent: agentRow("Release", { kind: AGENT_KIND.MANAGER }) },
+  { name: "an agent under a Manager", agent: agentRow("Release", { taskId: "managed-task" }) },
+])("$name failing is still told", ({ agent }) =>
+  Effect.gen(function* () {
+    const told = yield* moved([agent], [{ ...agent, status: AGENT_STATUS.FAILED }]);
+
+    assert.deepEqual(told.posted, [{ title: "Release", body: "Your agent failed." }]);
+    assert.deepEqual(told.chimed, [UPDATE_SOUND]);
+  }),
+);

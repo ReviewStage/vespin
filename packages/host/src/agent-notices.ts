@@ -396,15 +396,19 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
     }
 
     function ended(agentId: string, agent: HeldAgent): void {
-      if (agent.kind === AGENT_KIND.MANAGER) return;
+      const failed = agent.status === AGENT_STATUS.FAILED;
 
-      if (agent.status !== AGENT_STATUS.COMPLETED && agent.status !== AGENT_STATUS.FAILED) {
-        return;
-      }
+      if (agent.status !== AGENT_STATUS.COMPLETED && !failed) return;
+
+      if (agent.kind === AGENT_KIND.MANAGER && !failed) return;
 
       const accountId = dependencies.accountId();
 
-      if (accountId !== undefined && agent.startedBy === accountId && !underManager(agent)) {
+      if (
+        accountId !== undefined &&
+        agent.startedBy === accountId &&
+        (failed || !underManager(agent))
+      ) {
         const taskName =
           agent.taskId === null ? undefined : dependencies.tasks.get(agent.taskId)?.name;
 
@@ -413,12 +417,11 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
           {
             kind: NOTICE_KIND.AGENT_FINISHED,
             title: agent.title ?? taskName ?? UNNAMED_AGENT,
-            body:
-              agent.status !== AGENT_STATUS.FAILED
-                ? "Your agent finished."
-                : agent.failure === AGENT_FAILURE.PLAN_LIMIT
-                  ? LIMIT_REACHED_WORDS
-                  : "Your agent failed.",
+            body: !failed
+              ? "Your agent finished."
+              : agent.failure === AGENT_FAILURE.PLAN_LIMIT
+                ? LIMIT_REACHED_WORDS
+                : "Your agent failed.",
             place: {
               kind: LINK_DESTINATION.AGENT,
               ...(agent.taskId === null ? undefined : { taskId: agent.taskId }),
