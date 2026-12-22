@@ -883,8 +883,17 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     }
   }
 
+  private var focusAwaitsEditable = false
+
   var editable = true {
-    didSet { textView.isEditable = editable }
+    didSet {
+      textView.isEditable = editable
+      guard editable, focusAwaitsEditable else { return }
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.focusAwaitsEditable else { return }
+        self.focus()
+      }
+    }
   }
 
   required init(appContext: AppContext? = nil) {
@@ -1028,10 +1037,13 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   }
 
   func focus() {
+    focusAwaitsEditable = !editable
+    guard editable else { return }
     textView.becomeFirstResponder()
   }
 
   func blur() {
+    focusAwaitsEditable = false
     textView.resignFirstResponder()
   }
 

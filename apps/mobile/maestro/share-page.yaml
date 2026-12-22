@@ -11,6 +11,7 @@ appId: dev.vespin.ios
     timeout: 30000
 - assertVisible: "New message"
 - assertVisible: "To:"
+# The keyboard is still rising after a cold launch.
 - waitForAnimationToEnd
 - takeScreenshot: share-page-empty
 - inputText: "chief"
@@ -42,6 +43,7 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: "Release manager"
     timeout: 30000
+# The keyboard is still rising after a cold launch.
 - waitForAnimationToEnd
 - takeScreenshot: share-page-opened-to
 - inputText: "typed first"
