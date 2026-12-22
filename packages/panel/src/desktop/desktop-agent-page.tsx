@@ -99,7 +99,7 @@ import { useDropsHanded } from "../tasks/handed-drops.js";
 import { OptionKeysContext, useOptionKeysIn } from "../tasks/inbox-ask-controls.js";
 import { useInboxResolver } from "../tasks/inbox-close.js";
 import { ThreadDoneKey } from "../tasks/inbox-feed.js";
-import { type ManagerAsks, ManagerAsksProvider } from "../tasks/manager-chat-ask.js";
+import { asksWithRead, type ManagerAsks, ManagerAsksProvider } from "../tasks/manager-chat-ask.js";
 import { ManagerInstructionsProvider } from "../tasks/manager-chat-intro.js";
 import { ManagerChatPinsTab } from "../tasks/manager-chat-pins-tab.js";
 import { ManagerThreadTab } from "../tasks/manager-chat-tab.js";
@@ -250,21 +250,6 @@ function useOwnAgents(
       keywords,
     };
   }, [control, agent, pullRequest, skills, keywords]);
-}
-
-function asksOverDocument(
-  document: ReadonlyMap<string, InboxItem> | undefined,
-  held: ReadonlyMap<string, InboxItem>,
-): ReadonlyMap<string, InboxItem> {
-  const asks = new Map(document);
-
-  for (const [messageId, item] of held) {
-    const drawn = asks.get(messageId);
-
-    if (drawn === undefined || item.revision >= drawn.revision) asks.set(messageId, item);
-  }
-
-  return asks;
 }
 
 interface OwnAgentThreads {
@@ -644,9 +629,10 @@ function OwnAgentPage({
 
   const asks: ManagerAsks = useMemo(
     () => ({
-      byMessage: asksOverDocument(
-        documentAsks,
+      byMessage: asksWithRead(
         chatAsksByMessage([...openItems, ...settledItems], agent.id),
+        documentAsks,
+        inbox.sentOn,
       ),
       inbox,
       agents,
