@@ -386,6 +386,7 @@ const merge = extendTailwindMerge({
         "ui-4",
         "ui-6",
         "ui-8",
+        "ui-10",
         "ui-12",
         "ui-16",
         "ui-20",

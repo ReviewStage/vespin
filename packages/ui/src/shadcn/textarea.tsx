@@ -2,7 +2,7 @@ import type * as React from "react";
 import { cn } from "../cn.js";
 
 const TEXTAREA_WELL =
-  "rounded-control border border-border-strong bg-field px-control-inset py-2.5 resize-y focus:bg-field-focus";
+  "rounded-control border border-border-strong bg-field px-control-inset py-ui-10 resize-y focus:bg-field-focus";
 
 const TEXTAREA_FIELD =
   "m-0 box-border block h-auto w-full min-w-0 font-body text-body font-text text-foreground transition-[border-color,background-color] duration-(--ui-duration-hover) ease-plain placeholder:text-muted-foreground aria-invalid:animate-field-shake aria-invalid:border-destructive disabled:cursor-default disabled:bg-fill-disabled disabled:text-disabled-foreground";

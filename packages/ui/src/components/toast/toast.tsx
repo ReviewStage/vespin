@@ -47,7 +47,7 @@ function leadInk(tone: ToastTone, own: boolean, mark: boolean): string {
 }
 
 const TOAST_ROW =
-  "ui-toast-row flex items-start gap-icon-gap px-ui-16 py-2.5 has-[.ui-button:not(.ui-toast-dismiss_.ui-button)]:pr-toast-gap";
+  "ui-toast-row flex items-start gap-icon-gap px-ui-16 py-ui-10 has-[.ui-button:not(.ui-toast-dismiss_.ui-button)]:pr-toast-gap";
 
 function ToastFrame({ children }: { children: ReactNode }): React.JSX.Element {
   return (
