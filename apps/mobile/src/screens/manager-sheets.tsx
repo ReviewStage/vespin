@@ -52,7 +52,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { FaceSheet } from "../agents/face-ask.js";
 import { useHandedAgent } from "../agents/handed-agent.js";
 import { useRecentFaces } from "../agents/recent-faces.js";
@@ -71,6 +71,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { type Proposed, useProposedManager } from "../inbox/proposal-edit-route.js";
 import { useHeldMembers, useListedMembers, useMemberPictures } from "../member-pictures.js";
+import { heldNote } from "../refusal-place.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import { SheetBar } from "../sheet-bar.js";
 import {
@@ -543,6 +544,14 @@ function useMakePrivate(agent: ListedAgent | undefined): MakePrivate | undefined
   const [asking, setAsking] = useState(false);
   const [made, setMade] = useState(false);
 
+  const [note, setNote] = useState<string | undefined>(undefined);
+  const [heldOwnNote] = useState(() => heldNote(setNote));
+  useEffect(() => {
+    heldOwnNote.hold();
+
+    return heldOwnNote.letGo;
+  }, [heldOwnNote]);
+
   const write = useWrite();
   const making = useAsyncAction(() => ACT_UNREACHED_WORDS);
 
@@ -558,7 +567,7 @@ function useMakePrivate(agent: ListedAgent | undefined): MakePrivate | undefined
 
   const make = () => {
     void making.run(() => {
-      let refusal: string | undefined;
+      setNote(undefined);
 
       return write(() => acts[ACT_KIND.AGENTS_MAKE_PRIVATE]({ agentId: agent.id }), {
         refused: (answer) =>
@@ -566,16 +575,14 @@ function useMakePrivate(agent: ListedAgent | undefined): MakePrivate | undefined
         unanswered: managerNotMadePrivateNote(MANAGER_MEMBER_FAILURE.UNANSWERED),
         went: BUZZ.SUCCESS,
         done: () => setMade(true),
-        inPlace: (words) => {
-          refusal = words;
-        },
-      }).then(() => refusal);
+        inPlace: heldOwnNote.inPlace,
+      }).then(() => undefined);
     });
   };
 
   return {
     section: (
-      <ListSection footer={making.refusal} footerTone={FOOTER_TONE.FAILURE}>
+      <ListSection footer={note} footerTone={FOOTER_TONE.FAILURE}>
         <ValueRow label={MANAGER_VISIBILITY_WORDS.LABEL} value={MANAGER_VISIBILITY_WORDS.PUBLIC} />
         <ActionRow
           label={making.running ? MANAGER_VISIBILITY_WORDS.MAKING : MANAGER_VISIBILITY_WORDS.MAKE}
