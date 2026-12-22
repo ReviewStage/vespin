@@ -89,7 +89,7 @@ import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useRef, useState } from "react";
-import { type ActVariables, actFailureWords } from "../act.js";
+import { actFailureWords } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ActorLine, ActorRef } from "../actor-ref.js";
 import { sameAnswer, useConfirmAct } from "../confirm-act.js";
@@ -141,7 +141,6 @@ const WORDS = {
   NO_MATCH: "No variables match",
   KIND: "Type",
   MAKE_SECRET: "Make secret",
-  SAVED: "Saved. Agents pick it up from their next message.",
   NAME_SPELLING: VARIABLE_WORDS.NAME_SPELLING,
   SEALS_CONFIG: "Choose Config to replace its value, or make it secret from its row.",
   MASKED: "••••••••",
@@ -150,9 +149,40 @@ const WORDS = {
 
 const SAVED_TOAST = "workspace-variables-saved";
 
-function showSaved(): void {
+export interface VariablesWords {
+  readonly saved: string;
+  readonly secretDetail: string;
+  readonly configDetail: string;
+  readonly sealBody: string;
+}
+
+const WORKSPACE_VARIABLES_WORDS: VariablesWords = {
+  saved: "Saved. Agents pick it up from their next message.",
+  secretDetail: SECRET_VARIABLE_WORDS.DETAIL,
+  configDetail: "Its value stays visible to everyone in the workspace.",
+  sealBody:
+    "Its value will be hidden from everyone in the workspace, for good. Agents still get it.",
+};
+
+interface VariablesSaveRequest {
+  readonly secret: boolean;
+  readonly variables: readonly { readonly name: string; readonly value: string }[];
+}
+
+export interface VariablesSource {
+  readonly variables: readonly AppWorkspaceVariable[] | undefined;
+  readonly failure: { readonly error: unknown; readonly retry: () => void } | undefined;
+  readonly manages: boolean;
+  readonly words: VariablesWords;
+  readonly save: (request: VariablesSaveRequest, landed: () => void) => Promise<ActionResult>;
+  readonly remove: (name: string) => Promise<ActionResult>;
+}
+
+type VariablesWrites = Pick<VariablesSource, "save" | "remove" | "words">;
+
+function showSaved(words: string): void {
   showToast({
-    words: WORDS.SAVED,
+    words,
     tone: STATUS_TONE.COMPLETE,
     subject: SAVED_TOAST,
     replayUnmasked: true,
@@ -164,15 +194,9 @@ const KIND = { SECRET: "secret", CONFIG: "config" } as const;
 type Kind = (typeof KIND)[keyof typeof KIND];
 
 const KIND_SHOWN = {
-  [KIND.SECRET]: {
-    label: SECRET_VARIABLE_WORDS.LABEL,
-    detail: SECRET_VARIABLE_WORDS.DETAIL,
-  },
-  [KIND.CONFIG]: {
-    label: "Config",
-    detail: "Its value stays visible to everyone in the workspace.",
-  },
-} as const satisfies Record<Kind, { label: string; detail: string }>;
+  [KIND.SECRET]: { label: SECRET_VARIABLE_WORDS.LABEL, detail: "secretDetail" },
+  [KIND.CONFIG]: { label: "Config", detail: "configDetail" },
+} as const satisfies Record<Kind, { label: string; detail: keyof VariablesWords }>;
 
 const ORDER = { NAME: "name", UPDATED: "updated", CREATED: "created" } as const;
 
@@ -190,7 +214,7 @@ function rejected(cause: unknown): ActionResult {
   return { status: ACTION_RESULT_STATUS.REJECTED, reason: actFailureWords(cause) };
 }
 
-function useVariablesWrites(workspaceId: string) {
+function useWorkspaceVariablesWrites(workspaceId: string): VariablesWrites {
   const savedRefusal = useRefusalToast(FAILURE_SURFACE.WORKSPACE_VARIABLE_SAVE);
   const deletedRefusal = useRefusalToast(FAILURE_SURFACE.WORKSPACE_VARIABLE_DELETE);
 
@@ -213,9 +237,10 @@ function useVariablesWrites(workspaceId: string) {
   };
 
   return {
-    save: (request: ActVariables<typeof ACT_KIND.WORKSPACE_ENVIRONMENT_SAVE>, landed: () => void) =>
-      written(() => saveVariables(request), landed, savedRefusal),
-    remove: (name: string) =>
+    words: WORKSPACE_VARIABLES_WORDS,
+    save: (request, landed) =>
+      written(() => saveVariables({ workspaceId, ...request }), landed, savedRefusal),
+    remove: (name) =>
       written(
         () => deleteVariable({ workspaceId, name }),
         () => undefined,
@@ -326,14 +351,14 @@ function useSameVariable(variable: WorkspaceVariable) {
 }
 
 function VariableRow({
-  workspaceId,
+  writes,
   variable,
   actor,
   manages,
   landed,
   onWritten,
 }: {
-  workspaceId: string;
+  writes: VariablesWrites;
   variable: AppWorkspaceVariable;
   actor: Actor | undefined;
   manages: boolean;
@@ -342,8 +367,7 @@ function VariableRow({
 }): React.JSX.Element {
   const { name, value } = variable;
   const awaitingValue = variable.secret === false && value === undefined;
-  const writes = useVariablesWrites(workspaceId);
-  const edit = useEditDialog(workspaceId, variable, onWritten);
+  const edit = useEditDialog(writes, variable, onWritten);
   const asked = useSameVariable(variable);
 
   const deleting = useMutation({ mutationFn: () => writes.remove(name) });
@@ -364,9 +388,7 @@ function VariableRow({
     mutationFn: () =>
       value === undefined
         ? Promise.resolve(ACCEPTED)
-        : writes.save({ workspaceId, secret: true, variables: [{ name, value }] }, () =>
-            onWritten([name]),
-          ),
+        : writes.save({ secret: true, variables: [{ name, value }] }, () => onWritten([name])),
   });
 
   const sealAct = useConfirmAct(sealing, {
@@ -464,7 +486,7 @@ function VariableRow({
             confirm={seal}
             question={{
               title: `Make ${name} secret?`,
-              body: "Its value will be hidden from everyone in the workspace, for good. Agents still get it.",
+              body: writes.words.sealBody,
               verb: WORDS.MAKE_SECRET,
               running: "Saving",
               loss: CONFIRM_LOSS.IRREVERSIBLE,
@@ -491,11 +513,10 @@ function VariableRow({
 }
 
 function useEditDialog(
-  workspaceId: string,
+  writes: VariablesWrites,
   variable: WorkspaceVariable,
   onWritten: (names: readonly string[]) => void,
 ) {
-  const writes = useVariablesWrites(workspaceId);
   const wasSecret = variable.secret !== false;
   const [value, setValue] = useState(variable.value ?? "");
   const valueChanged = wasSecret ? value !== "" : value !== (variable.value ?? "");
@@ -505,13 +526,10 @@ function useEditDialog(
 
   const editing = useMutation({
     mutationFn: () =>
-      writes.save(
-        { workspaceId, secret: wasSecret, variables: [{ name: variable.name, value }] },
-        () => {
-          onWritten([variable.name]);
-          showSaved();
-        },
-      ),
+      writes.save({ secret: wasSecret, variables: [{ name: variable.name, value }] }, () => {
+        onWritten([variable.name]);
+        showSaved(writes.words.saved);
+      }),
   });
 
   const act = useConfirmAct(editing, {
@@ -619,11 +637,10 @@ let draftCount = 0;
 const blankDraft = (): Draft => ({ key: `draft-${draftCount++}`, name: "", value: "" });
 
 function useAddDialog(
-  workspaceId: string,
+  writes: VariablesWrites,
   existing: readonly WorkspaceVariable[],
   onWritten: (names: readonly string[]) => void,
 ) {
-  const writes = useVariablesWrites(workspaceId);
   const [drafts, setDrafts] = useState<readonly Draft[]>(() => [blankDraft()]);
   const [kind, setKind] = useState<Kind>(KIND.SECRET);
   const firstName = useRef<HTMLInputElement | null>(null);
@@ -667,13 +684,12 @@ function useAddDialog(
 
       return writes.save(
         {
-          workspaceId,
           secret,
           variables: filled.map((draft) => ({ name: draft.name.trim(), value: draft.value })),
         },
         () => {
           onWritten(names);
-          showSaved();
+          showSaved(writes.words.saved);
         },
       );
     },
@@ -774,7 +790,7 @@ function useAddDialog(
             />
           </div>
           <Text as="span" variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-            {KIND_SHOWN[kind].detail}
+            {writes.words[KIND_SHOWN[kind].detail]}
           </Text>
         </Stack>
         <ReplayMask>
@@ -854,14 +870,14 @@ interface ShownVariable {
 }
 
 function VariableList({
-  workspaceId,
+  writes,
   variables,
   manages,
   readerId,
   landed,
   onWritten,
 }: {
-  workspaceId: string;
+  writes: VariablesWrites;
   variables: readonly AppWorkspaceVariable[];
   manages: boolean;
   readerId: string | undefined;
@@ -920,7 +936,7 @@ function VariableList({
         ).map((variable) => (
           <VariableRow
             key={variable.name}
-            workspaceId={workspaceId}
+            writes={writes}
             variable={variable}
             actor={byName.get(variable.name)?.actor}
             manages={manages}
@@ -933,10 +949,7 @@ function VariableList({
   );
 }
 
-interface VariablesRead {
-  readonly variables: readonly AppWorkspaceVariable[] | undefined;
-  readonly failure: { readonly error: unknown; readonly retry: () => void } | undefined;
-}
+type VariablesRead = Pick<VariablesSource, "variables" | "failure">;
 
 function useFollowedVariables(workspaceId: string): VariablesRead {
   const read = useHeld(workspaceEnvironmentQuery(workspaceId));
@@ -954,6 +967,51 @@ function useFollowedVariables(workspaceId: string): VariablesRead {
   return { variables: read.value, failure: undefined };
 }
 
+export function useVariablesSection(
+  source: VariablesSource,
+  workspace: Workspace | undefined,
+  readerId: string | undefined,
+) {
+  const { variables, failure, manages } = source;
+  const { landed, land } = useLanded();
+  const add = useAddDialog(source, variables ?? [], land);
+
+  const action = manages ? (
+    <Button variant={BUTTON_VARIANT.OUTLINE} icon={<PlusIcon />} onClick={add.ask}>
+      {WORDS.ADD}
+    </Button>
+  ) : undefined;
+
+  const list =
+    failure !== undefined ? (
+      <SettingsSection>
+        <ReadFailed
+          line={VARIABLE_WORDS.READ_FAILED}
+          surface={FAILURE_SURFACE.WORKSPACE_ENVIRONMENT_READ}
+          error={failure.error}
+          onRetry={failure.retry}
+        />
+      </SettingsSection>
+    ) : variables === undefined ? (
+      <SettingsRowsSkeleton label={loadingWords("the variables")} rows={[VARIABLE_ROW_SKELETON]} />
+    ) : variables.length === 0 ? (
+      <SettingsSection empty={WORDS.NONE} />
+    ) : (
+      <MemberDirectory workspace={workspace} readerId={readerId}>
+        <VariableList
+          writes={source}
+          variables={variables}
+          manages={manages}
+          readerId={readerId}
+          landed={landed}
+          onWritten={land}
+        />
+      </MemberDirectory>
+    );
+
+  return { action, list, dialog: manages ? add.dialog : null };
+}
+
 export function EnvironmentVariablesSection({
   workspace,
   readerId,
@@ -961,54 +1019,25 @@ export function EnvironmentVariablesSection({
   workspace: Workspace;
   readerId: string | undefined;
 }): React.JSX.Element {
-  const manages = managesWorkspace(workspace);
-  const { landed, land } = useLanded();
-  const { variables, failure } = useFollowedVariables(workspace.id);
-  const add = useAddDialog(workspace.id, variables ?? [], land);
+  const read = useFollowedVariables(workspace.id);
+  const writes = useWorkspaceVariablesWrites(workspace.id);
+
+  const section = useVariablesSection(
+    { ...read, ...writes, manages: managesWorkspace(workspace) },
+    workspace,
+    readerId,
+  );
 
   return (
     <>
       <SettingsSection
         {...settingsSectionHead(SECTION.ENVIRONMENT_VARIABLES)}
         frame={SETTINGS_SECTION_FRAME.NONE}
-        action={
-          manages ? (
-            <Button variant={BUTTON_VARIANT.OUTLINE} icon={<PlusIcon />} onClick={add.ask}>
-              {WORDS.ADD}
-            </Button>
-          ) : undefined
-        }
+        action={section.action}
       >
-        {failure !== undefined ? (
-          <SettingsSection>
-            <ReadFailed
-              line={VARIABLE_WORDS.READ_FAILED}
-              surface={FAILURE_SURFACE.WORKSPACE_ENVIRONMENT_READ}
-              error={failure.error}
-              onRetry={failure.retry}
-            />
-          </SettingsSection>
-        ) : variables === undefined ? (
-          <SettingsRowsSkeleton
-            label={loadingWords("the variables")}
-            rows={[VARIABLE_ROW_SKELETON]}
-          />
-        ) : variables.length === 0 ? (
-          <SettingsSection empty={WORDS.NONE} />
-        ) : (
-          <MemberDirectory workspace={workspace} readerId={readerId}>
-            <VariableList
-              workspaceId={workspace.id}
-              variables={variables}
-              manages={manages}
-              readerId={readerId}
-              landed={landed}
-              onWritten={land}
-            />
-          </MemberDirectory>
-        )}
+        {section.list}
       </SettingsSection>
-      {manages ? add.dialog : null}
+      {section.dialog}
     </>
   );
 }

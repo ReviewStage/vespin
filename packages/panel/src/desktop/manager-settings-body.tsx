@@ -60,6 +60,7 @@ import type {
   ManagerSettingsSubject,
 } from "./manager-settings-dialog.js";
 import { MANAGER_SETTINGS_SECTION } from "./manager-settings-section.js";
+import { ManagerVariablesSection } from "./manager-variables-section.js";
 import { useAutomations } from "./use-automations.js";
 
 const WORDS = {
@@ -564,6 +565,9 @@ export function ManagerSettingsBody({
       ) : null}
       {section === MANAGER_SETTINGS_SECTION.MEMORY && !unread ? (
         <MemoryOfManager agent={manager} />
+      ) : null}
+      {section === MANAGER_SETTINGS_SECTION.CLOUD_ENVIRONMENT && !unread ? (
+        <ManagerVariablesSection agentId={agent.id} workspaceId={workspaceId} />
       ) : null}
     </>
   );

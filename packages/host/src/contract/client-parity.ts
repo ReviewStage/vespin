@@ -158,6 +158,9 @@ const IOS = {
   AGENT_VIEWERS: notYet(
     "Who else is viewing an agent shows on the desktop and the web first; iOS follows as its own task",
   ),
+  MANAGER_ENVIRONMENT: notYet(
+    "A private Manager's environment variables are listed and changed on the desktop and the web first; iOS follows as its own task",
+  ),
   MANAGER_PEOPLE: notYet(
     "iOS's Manager Settings has no People section yet, so a Manager's followers are listed and changed on the desktop and the web",
   ),
@@ -380,6 +383,9 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_INSTRUCTIONS]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_FOLLOWERS]: panel(IOS.MANAGER_PEOPLE),
   [PORT_ACT_KIND.AGENTS_VIEWERS]: panel(IOS.AGENT_VIEWERS),
+  [PORT_ACT_KIND.AGENTS_ENVIRONMENT]: panel(IOS.MANAGER_ENVIRONMENT),
+  [PORT_ACT_KIND.AGENTS_ENVIRONMENT_SAVE]: panel(IOS.MANAGER_ENVIRONMENT),
+  [PORT_ACT_KIND.AGENTS_ENVIRONMENT_DELETE]: panel(IOS.MANAGER_ENVIRONMENT),
   [PORT_ACT_KIND.AGENTS_FOLLOW]: panel(IOS.MANAGER_PEOPLE),
   [PORT_ACT_KIND.AGENTS_UNFOLLOW]: panel(IOS.MANAGER_PEOPLE),
   [PORT_ACT_KIND.AGENTS_SET_FOLLOWER_MACHINES]: panel(IOS.MANAGER_PEOPLE),

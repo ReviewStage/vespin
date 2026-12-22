@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { readAgent, readAgentByKey } from "@repo/database/models/agent-store";
 import { ensureChiefOfStaff } from "@repo/database/models/chief-of-staff";
@@ -15,6 +15,9 @@ import {
   DEVICE_LAYOUT,
   getTestDB,
   joinWorkspace,
+  openChiefOfStaff,
+  openManagerAgent,
+  openPrivateManager,
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
@@ -604,6 +607,28 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
         assert.equal(taken.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(taken.body));
         assert.equal(instructed, "Triage billing bugs first.");
         assert.equal(cleared, undefined);
+      }),
+  );
+
+  it.effect(
+    "a private Manager's own read says it is private, and a shared Manager's or a Chief of Staff's says nothing",
+    () =>
+      Effect.gen(function* () {
+        const { owner, task, ask } = yield* messagedAgent(fakeAgentSessions(), { running: false });
+        const hidden = yield* openPrivateManager(owner, task.workspaceId);
+        const shared = yield* openManagerAgent(owner, task.workspaceId);
+        const chief = yield* openChiefOfStaff(owner, task.workspaceId);
+
+        const said = (id: string) =>
+          Effect.map(
+            ask(request(AGENT, owner, { id })),
+            (answer) =>
+              readAnswer(agentPageAnswerSchema, HOSTED_HTTP_STATUS.OK, answer).agent.isPrivate,
+          );
+
+        expect(yield* said(hidden.id)).toBe(true);
+        expect(yield* said(shared.id)).toBeUndefined();
+        expect(yield* said(chief.id)).toBeUndefined();
       }),
   );
 

@@ -1,4 +1,11 @@
 import {
+  agentEnvironmentAnswerViewSchema,
+  agentEnvironmentParamsSchema,
+  agentVariableDeleteParamsSchema,
+  agentVariablesSaveAnswerViewSchema,
+  agentVariablesSaveParamsSchema,
+} from "@repo/features/agent-environment-view";
+import {
   agentFollowerMachinesParamsSchema,
   agentFollowerParamsSchema,
   agentFollowersAnswerViewSchema,
@@ -479,6 +486,30 @@ export const AGENT_ACTS = declaredActs({
     refusal: "Could not read who else is viewing this agent on this system.",
     panelOnly: true,
     door: ACT.READ,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_ENVIRONMENT: hostAct({
+    input: agentEnvironmentParamsSchema,
+    output: agentEnvironmentAnswerViewSchema,
+    refusal: "Could not read that Manager's environment on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_ENVIRONMENT_SAVE: hostAct({
+    input: agentVariablesSaveParamsSchema,
+    output: agentVariablesSaveAnswerViewSchema,
+    refusal: "Could not save those variables on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_ENVIRONMENT_DELETE: hostAct({
+    input: agentVariableDeleteParamsSchema,
+    output: agentEnvironmentAnswerViewSchema,
+    refusal: "Could not delete that variable on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
     unanswered: AGENT_UNANSWERED,
   }),
   AGENTS_FOLLOW: hostAct({

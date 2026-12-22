@@ -1,6 +1,6 @@
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { SettingsDialogSection } from "@repo/ui";
-import { GLYPH } from "@repo/ui/icons";
+import { CloudCogIcon, GLYPH } from "@repo/ui/icons";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 
 export const MANAGER_SETTINGS_SECTION = {
@@ -8,12 +8,13 @@ export const MANAGER_SETTINGS_SECTION = {
   PEOPLE: "people",
   AUTOMATIONS: "automations",
   MEMORY: "memory",
+  CLOUD_ENVIRONMENT: "cloud-environment",
 } as const;
 
 export type ManagerSettingsSection =
   (typeof MANAGER_SETTINGS_SECTION)[keyof typeof MANAGER_SETTINGS_SECTION];
 
-export const MANAGER_SETTINGS_SECTIONS: readonly SettingsDialogSection<ManagerSettingsSection>[] = [
+const MANAGER_SETTINGS_SECTIONS: readonly SettingsDialogSection<ManagerSettingsSection>[] = [
   { id: MANAGER_SETTINGS_SECTION.GENERAL, title: "General", icon: <GLYPH.SETTINGS /> },
   {
     id: MANAGER_SETTINGS_SECTION.PEOPLE,
@@ -27,5 +28,18 @@ export const MANAGER_SETTINGS_SECTIONS: readonly SettingsDialogSection<ManagerSe
   },
   { id: MANAGER_SETTINGS_SECTION.MEMORY, title: "Memory", icon: <GLYPH.MEMORY /> },
 ];
+
+const PRIVATE_MANAGER_SETTINGS_SECTIONS: typeof MANAGER_SETTINGS_SECTIONS = [
+  ...MANAGER_SETTINGS_SECTIONS,
+  {
+    id: MANAGER_SETTINGS_SECTION.CLOUD_ENVIRONMENT,
+    title: "Cloud environment",
+    icon: <CloudCogIcon />,
+  },
+];
+
+export function managerSettingsSections(isPrivate: boolean): typeof MANAGER_SETTINGS_SECTIONS {
+  return isPrivate ? PRIVATE_MANAGER_SETTINGS_SECTIONS : MANAGER_SETTINGS_SECTIONS;
+}
 
 export const MANAGER_SETTINGS_UNNAMED = "Manager settings";

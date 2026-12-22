@@ -49,6 +49,7 @@ import { SANDBOX_CAPABILITY } from "@repo/sandbox";
 import type { SandboxVcpus } from "@repo/wire";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { TURN_FAILURE, TURN_STATUS, type TurnFailure } from "../../core.js";
+import { onPrivateSide } from "../answer-reach.js";
 import { sandboxLacks } from "../machine/in-sandbox.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { UNCHOSEN_SANDBOX_VCPUS } from "../sandbox-home.js";
@@ -573,5 +574,8 @@ export function agentPage(
     repositories,
     ...(agent.branch === null ? undefined : { branch: agent.branch }),
     ...(instructions !== null && instructions !== "" ? { instructions } : undefined),
+    ...(agent.kind === AGENT_KIND.MANAGER && onPrivateSide(agent)
+      ? { isPrivate: true }
+      : undefined),
   };
 }

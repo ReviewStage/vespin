@@ -2,17 +2,26 @@
 
 import assert from "node:assert/strict";
 import {
+  AGENT_ENVIRONMENT_FAILURE,
+  type AgentEnvironmentAnswerView,
+  type AgentVariablesSaveAnswerView,
+} from "@repo/features/agent-environment-view";
+import {
   AGENT_KIND,
   AGENT_STATUS,
   type AgentPage,
   type AgentSummary,
 } from "@repo/features/agent-wire";
+import { TASKS_READ } from "@repo/features/tasks-view";
+import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
+import { ACT_KIND } from "@repo/host/acts";
 import { KeptPane } from "@repo/ui";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { AgentActAnswer } from "../act.js";
-import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
+import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
+import { handState, stateWith } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { agentsControl } from "../testing/tasks-control.js";
 import { ManagerSettingsBody } from "./manager-settings-body.js";
@@ -257,4 +266,122 @@ test("Manager instructions that could not be read say so in General and read aga
   });
 
   expect(retry).toHaveBeenCalled();
+});
+
+const TEAM: Workspace = {
+  id: "workspace-1",
+  name: "Acme",
+  role: WORKSPACE_ROLE.MEMBER,
+  github: null,
+};
+
+const TOKEN = { name: "BANK_TOKEN", secret: true, createdAt: 1, updatedAt: 1 } as const;
+
+const REFUSAL =
+  "BANK_TOKEN wasn't saved. Use at least 8 characters, with a number or a symbol other than _, so it can be hidden in transcripts.";
+
+function answersFor(
+  isPrivate: boolean,
+  save: () => AgentVariablesSaveAnswerView,
+  list: () => AgentEnvironmentAnswerView = () => ({ variables: [] }),
+): (request: AnyAct) => Promise<FakeActAnswer> {
+  return (request) => {
+    if (request.kind === ACT_KIND.AGENTS_PAGE) {
+      return Promise.resolve({
+        status: FAKE_ANSWER.DONE,
+        value: { agent: { ...MANAGER_PAGE, ...(isPrivate ? { isPrivate } : undefined) } },
+      });
+    }
+
+    if (request.kind === ACT_KIND.AGENTS_ENVIRONMENT) {
+      return Promise.resolve({ status: FAKE_ANSWER.DONE, value: list() });
+    }
+
+    if (request.kind === ACT_KIND.AGENTS_ENVIRONMENT_SAVE) {
+      return Promise.resolve({ status: FAKE_ANSWER.DONE, value: save() });
+    }
+
+    return Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
+  };
+}
+
+async function openSettings(
+  answer: (request: AnyAct) => Promise<FakeActAnswer>,
+  workspaces: readonly Workspace[] = [TEAM],
+): Promise<void> {
+  fakeActs({ act: answer });
+  handState(
+    {},
+    {
+      tasks: { ...stateWith({}, {}).tasks, workspaces, workspacesStatus: TASKS_READ.READY },
+    },
+  );
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  await act(async () => root?.render(withQueryClient(createElement(Settings))));
+  await act(async () => ask?.());
+}
+
+async function press(name: string): Promise<void> {
+  await vi.waitFor(() => expect(buttonNamed(name)).toBeDefined());
+  await act(async () => buttonNamed(name)?.click());
+}
+
+async function type(selector: string, next: string): Promise<void> {
+  const field = document.querySelector<HTMLInputElement>(selector);
+
+  if (field === null) throw new Error(`${selector} not found`);
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  await act(async () => {
+    setter?.call(field, next);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+test("a private Manager's settings keep a refused secret in its dialog and list it once it is saved", async () => {
+  let refusing = true;
+
+  await openSettings(
+    answersFor(
+      true,
+      () =>
+        refusing
+          ? { failure: AGENT_ENVIRONMENT_FAILURE.SECRET_NOT_REDACTABLE, message: REFUSAL }
+          : { variables: [TOKEN] },
+      () => ({ variables: refusing ? [] : [TOKEN] }),
+    ),
+  );
+  await press("Cloud environment");
+  await press("Add variables");
+  await type('input[placeholder="NAME"]', TOKEN.name);
+  await type('input[type="password"]', "weak");
+  await press("Save");
+
+  await vi.waitFor(() => expect(document.body.textContent).toContain(REFUSAL));
+  expect(document.querySelector<HTMLInputElement>('input[type="password"]')?.value).toBe("weak");
+
+  refusing = false;
+  await press("Save");
+  await vi.waitFor(() => expect(document.body.textContent).not.toContain(REFUSAL));
+  await vi.waitFor(() => expect(document.body.textContent).toContain(TOKEN.name));
+});
+
+test("a private Manager's variables are listed while its workspace is missing from the workspace list", async () => {
+  await openSettings(
+    answersFor(
+      true,
+      () => ({ variables: [TOKEN] }),
+      () => ({ variables: [TOKEN] }),
+    ),
+    [],
+  );
+  await press("Cloud environment");
+
+  await vi.waitFor(() => expect(document.body.textContent).toContain(TOKEN.name));
+});
+
+test("a Manager that is not private has no Cloud environment in its settings", async () => {
+  await openSettings(answersFor(false, () => ({ variables: [] })));
+
+  await vi.waitFor(() => expect(buttonNamed("Memory")).toBeDefined());
+  expect(buttonNamed("Cloud environment")).toBeUndefined();
 });
