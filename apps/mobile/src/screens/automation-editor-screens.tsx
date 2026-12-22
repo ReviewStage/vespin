@@ -167,6 +167,7 @@ import { type Proposed, useProposedAutomation } from "../inbox/proposal-edit-rou
 import { openInSafari } from "../open-link.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import { SheetBar } from "../sheet-bar.js";
+import { LinkWorkspace } from "../tasks/link-standings.js";
 import { useAgentWindow } from "../tasks/task-windows.js";
 import {
   effortOptions,
@@ -1473,7 +1474,7 @@ export function PromptScreen() {
   );
 
   return (
-    <>
+    <LinkWorkspace id={lent?.workspaceId}>
       <Stack.Screen options={{ headerShown: true, title: PROMPT_TITLE }} />
       <DocumentPage
         ref={field}
@@ -1487,7 +1488,7 @@ export function PromptScreen() {
         mentions={mentions}
         testID={PROMPT_FIELD_ID}
       />
-    </>
+    </LinkWorkspace>
   );
 }
 

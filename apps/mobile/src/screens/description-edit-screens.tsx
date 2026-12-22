@@ -42,6 +42,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useCloseSheet } from "../close-sheet.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { LinkWorkspace } from "../tasks/link-standings.js";
 import { useDescriptionPictures } from "../tasks/use-description-pictures.js";
 import { type TaskOverview, useTaskOverview } from "../tasks/use-tasks.js";
 import { useDocumentMentions } from "../use-document-mentions.js";
@@ -315,7 +316,7 @@ function DescriptionEditor({
     (conflict !== undefined || pendingSave(editorRetried(editor)) !== undefined);
 
   return (
-    <>
+    <LinkWorkspace id={task.workspaceId}>
       <EditorBar ready={ready} onSave={saveTyped} onCancel={cancelTyped} />
       <ConfirmAsk
         title={DISCARD_CHANGES_WORDS.QUESTION}
@@ -344,7 +345,7 @@ function DescriptionEditor({
           testID={WORDS_TEST_ID}
         />
       </PicturesProvider>
-    </>
+    </LinkWorkspace>
   );
 }
 

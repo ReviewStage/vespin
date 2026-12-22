@@ -23,12 +23,11 @@ function standingHeard(chip: MarkdownChip, name: string, state: string | undefin
 
 export function chipStanding(
   chip: MarkdownChip,
-  linkStanding: (page: string) => LinkStanding | undefined,
+  standing: LinkStanding | undefined,
 ): StandingLook | undefined {
   const page = chip.github;
 
   if (page === undefined) return undefined;
-  const standing = linkStanding(page);
 
   if (standing?.pullRequest !== undefined) {
     const look = PULL_REQUEST_LOOK[pullRequestMarkState(standing.pullRequest)];

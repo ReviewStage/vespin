@@ -215,9 +215,9 @@ import { StackColumnBar } from "../stack-column-bar.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
+import { LinkWorkspace } from "../tasks/link-standings.js";
 import { useAgentRow } from "../tasks/task-windows.js";
 import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
-import { useLinkStandings } from "../tasks/use-link-standings.js";
 import { PicturesProvider } from "../use-pictures.js";
 import {
   type AskSeen,
@@ -927,14 +927,6 @@ export function useThreadDrawn(
     };
   };
 
-  const messageWords = useMemo(() => messages.map((message) => message.words), [messages]);
-
-  const linkStanding = useLinkStandings(
-    messageWords,
-    holderRepository(holder),
-    workspaces.find((each) => each.id === workspaceId),
-  );
-
   const chipPullRequests = useChipPullRequests(task?.id);
 
   const otherAsk = chatAsk?.kind === CHAT_ASK.OTHER;
@@ -949,13 +941,15 @@ export function useThreadDrawn(
   const askInThread = asking !== undefined || heldAnswers.holdsAsk;
 
   const withPictures = (node: ReactNode) => (
-    <PicturesProvider
-      owner={PICTURE_OWNER.INBOX}
-      ownerId={item.id}
-      kind={PRODUCT_PICTURE_KIND.INBOX}
-    >
-      <ChipPullRequestsProvider pullRequestOf={chipPullRequests}>{node}</ChipPullRequestsProvider>
-    </PicturesProvider>
+    <LinkWorkspace id={workspaceId}>
+      <PicturesProvider
+        owner={PICTURE_OWNER.INBOX}
+        ownerId={item.id}
+        kind={PRODUCT_PICTURE_KIND.INBOX}
+      >
+        <ChipPullRequestsProvider pullRequestOf={chipPullRequests}>{node}</ChipPullRequestsProvider>
+      </PicturesProvider>
+    </LinkWorkspace>
   );
 
   return {
@@ -984,7 +978,6 @@ export function useThreadDrawn(
       pictureSize,
       onRetryPicture: retryPicture,
       videoAt,
-      linkStanding,
       workspaceStepOf,
     },
     asking,

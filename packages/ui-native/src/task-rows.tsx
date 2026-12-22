@@ -35,7 +35,6 @@ import {
 import { VERSION_CHANGE } from "@repo/features/description-version-change";
 import type { VersionUnit } from "@repo/features/description-version-diff";
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
-import type { LinkStanding } from "@repo/features/link-standing-model";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { pullRequestMarkLabel, pullRequestMarkState } from "@repo/features/pull-request-model";
@@ -1116,7 +1115,6 @@ type WordsRowProps = {
   readonly pictureSource?: ((written: string) => PictureRef | null | undefined) | undefined;
   readonly videoAt?: ((written: string) => MarkdownVideo | undefined) | undefined;
   readonly fileAt?: ((written: string) => MarkdownFile | undefined) | undefined;
-  readonly linkStanding?: ((page: string) => LinkStanding | undefined) | undefined;
   readonly githubWords?: boolean | undefined;
   readonly change?: VersionUnit["change"] | undefined;
   readonly onPressAt?: ((x: number, y: number) => void) | undefined;
@@ -1290,7 +1288,6 @@ export function WordsRow({
   pictureSource,
   videoAt,
   fileAt,
-  linkStanding,
   githubWords,
   change = VERSION_CHANGE.SAME,
   onPressAt,
@@ -1345,7 +1342,6 @@ export function WordsRow({
             pictureSource={pictureSource}
             videoAt={videoAt}
             fileAt={fileAt}
-            linkStanding={linkStanding}
             githubWords={githubWords}
             marked={marked}
             onOpenMarked={onOpenMarked}

@@ -15,6 +15,7 @@ import {
   type ShareDestination,
   type ShareDestinations,
 } from "./ios-share-wire.js";
+import type { LinkStanding } from "./link-standing-model.js";
 import { LIVE_USER_QUERY } from "./live-wire.js";
 import { MANAGER_CHAT_PAGING, MANAGER_CHAT_READ, managerChatPageOf } from "./manager-chat-live.js";
 import { PERSON_PAGE_READ, taskAgentsOfLiveRows } from "./task-list-live.js";
@@ -206,4 +207,12 @@ export function readShareChat(
     case SHARE_DESTINATION_KIND.THREAD:
       return Effect.succeed(undefined);
   }
+}
+
+export function readShareLinkStanding(
+  workspaceId: string,
+  address: string,
+  reader: ShareReader,
+): ShareRead<LinkStanding> {
+  return readInTime(reader, (agents) => agents.readLinkStanding(workspaceId, address));
 }

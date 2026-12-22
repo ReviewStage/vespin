@@ -735,6 +735,13 @@
     },
     {
       "paths": [
+        "packages/ui-native/src/link-standings.tsx",
+        "apps/mobile/src/tasks/link-standings.tsx"
+      ],
+      "flows": ["pull-request-chip"]
+    },
+    {
+      "paths": [
         "apps/mobile/modules/native-interactions/ios/WorkingBreath.swift",
         "packages/ui-native/src/mark-look.ts"
       ],

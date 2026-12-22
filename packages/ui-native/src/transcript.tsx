@@ -3,7 +3,6 @@ import { AGENT_TODO_STATUS, type AgentTodoStatus } from "@repo/features/agent-wi
 import { CHAT_PIECE } from "@repo/features/chat-picture-places";
 import { CHAT_SIDE } from "@repo/features/chat-place";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
-import type { LinkStanding } from "@repo/features/link-standing-model";
 import type { ManagerChatReactionPress } from "@repo/features/manager-chat-live";
 import {
   CHAT_EDIT_WORDS,
@@ -495,7 +494,6 @@ function InboxReplyBody({
           message={reply}
           drawing={{
             repository: drawing.repository,
-            linkStanding: drawing.linkStanding,
             onOpenLink: drawing.onOpenLink,
           }}
           width={width}
@@ -696,7 +694,6 @@ function ChannelSaid({
                         typed
                         linkCards
                         repository={drawing.repository}
-                        linkStanding={drawing.linkStanding}
                         onOpenLink={drawing.onOpenLink}
                         width={width}
                         wordPictures={item.wordPictures}
@@ -924,7 +921,6 @@ function SentQuotes({
           <Markdown
             words={sent.words}
             repository={drawing.repository}
-            linkStanding={drawing.linkStanding}
             onOpenLink={drawing.onOpenLink}
             width={width}
           />
@@ -936,7 +932,6 @@ function SentQuotes({
           <Markdown
             words={sent.note}
             repository={drawing.repository}
-            linkStanding={drawing.linkStanding}
             onOpenLink={drawing.onOpenLink}
             width={width}
           />
@@ -1550,7 +1545,6 @@ function OpeningCard({
             words={item.drawn ?? item.words}
             typed
             repository={drawing.repository}
-            linkStanding={drawing.linkStanding}
             onOpenLink={drawing.onOpenLink}
             width={rowWidth(drawing.column) - SPACE.S6}
             wordPictures={item.wordPictures}
@@ -1703,7 +1697,6 @@ export interface TranscriptWriters {
 
 interface RowDrawing {
   readonly repository: string | null | undefined;
-  readonly linkStanding: ((page: string) => LinkStanding | undefined) | undefined;
   readonly column: number;
   readonly onOpenLink: (address: string) => void;
   readonly onToggle: (item: TranscriptItem) => void;
@@ -2207,7 +2200,6 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
                   words={words}
                   typed
                   repository={drawing.repository}
-                  linkStanding={drawing.linkStanding}
                   onOpenLink={drawing.onOpenLink}
                   width={bubbleWordsWidth(drawing.column)}
                   wordPictures={item.wordPictures}
@@ -2297,7 +2289,6 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
                     look={MARKDOWN_LOOK.CONVERSATION}
                     typed
                     repository={drawing.repository}
-                    linkStanding={drawing.linkStanding}
                     onOpenLink={drawing.onOpenLink}
                     width={width}
                     wordPictures={item.wordPictures}
@@ -2454,7 +2445,6 @@ function RowBody({
                   words={item.words}
                   quoteLines
                   repository={drawing.repository}
-                  linkStanding={drawing.linkStanding}
                   onOpenLink={drawing.onOpenLink}
                   width={rowWidthOf(item, drawing)}
                 />

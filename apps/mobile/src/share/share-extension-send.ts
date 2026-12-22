@@ -9,11 +9,13 @@ import {
 import {
   readShareChat,
   readShareDestinations,
+  readShareLinkStanding,
   type ShareDestinationsRead,
   type ShareReader,
 } from "@repo/features/ios-share-live";
 import type { ShareSend } from "@repo/features/ios-share-send";
 import type { ShareDestination } from "@repo/features/ios-share-wire";
+import type { LinkStanding } from "@repo/features/link-standing-model";
 import type { ManagerChatReactionPress } from "@repo/features/manager-chat-live";
 import { Effect } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -100,5 +102,15 @@ export function chatFromExtension(
 ): Promise<ShareChat | undefined> {
   return Effect.runPromise(
     readShareChat(place, reader).pipe(Effect.provide(FetchHttpClient.layer)),
+  );
+}
+
+export function linkStandingFromExtension(
+  workspaceId: string,
+  address: string,
+  reader: ShareReader,
+): Promise<LinkStanding | undefined> {
+  return Effect.runPromise(
+    readShareLinkStanding(workspaceId, address, reader).pipe(Effect.provide(FetchHttpClient.layer)),
   );
 }

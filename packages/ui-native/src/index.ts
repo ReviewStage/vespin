@@ -363,6 +363,8 @@ export {
 
 export { changesSubtitle } from "./line-counts.js";
 
+export { type LinkStandingOf, LinkStandingsProvider } from "./link-standings.js";
+
 export {
   ListRow,
   type LongPressGroup,
@@ -403,7 +405,6 @@ export {
 
 export {
   type MarkedWords,
-  markdownGithubPages,
   markdownShows,
 } from "./markdown-model.js";
 
@@ -905,7 +906,6 @@ export {
   type TranscriptItem,
   type TranscriptToggles,
   toggledAt,
-  transcriptGithubWords,
   transcriptItems,
   transcriptOriginOf,
   withEndLine,

@@ -367,35 +367,6 @@ function githubAddressOf(mention: Mention): string | undefined {
   return githubPageAsked(mention.url) === undefined ? undefined : mention.url;
 }
 
-function linkHrefOf(node: Nodes, reader: Reader): string | undefined {
-  if (node.type === "link") return node.url;
-
-  return node.type === "linkReference" ? referenced(node, reader)?.url : undefined;
-}
-
-function githubPagesUnder(node: Nodes, reader: Reader): readonly string[] {
-  const href = linkHrefOf(node, reader);
-
-  const own =
-    href === undefined || !("children" in node)
-      ? undefined
-      : linkChip(href, node.children.map(wordsOf).join(""), reader.reading)?.github;
-
-  const inner =
-    "children" in node
-      ? node.children.flatMap((child: Nodes) => githubPagesUnder(child, reader))
-      : [];
-
-  return own === undefined ? inner : [own, ...inner];
-}
-
-export function markdownGithubPages(words: string, reading: MarkdownReading): readonly string[] {
-  if (markdownTooDeep(words)) return [];
-  const tree = keptMarkdownTree(words);
-
-  return [...new Set(githubPagesUnder(tree, { reading, definitions: definitionsIn(tree) }))];
-}
-
 function linkRun(
   href: string,
   children: readonly PhrasingContent[],

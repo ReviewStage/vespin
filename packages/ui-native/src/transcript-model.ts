@@ -3502,8 +3502,6 @@ export function shownMediaIds(items: readonly TranscriptItem[]): readonly string
   });
 }
 
-const GITHUB_PAGE_HOST = "github.com/";
-
 export function saidFileNames(
   item: Pick<
     Extract<TranscriptItem, { readonly kind: typeof TRANSCRIPT_ITEM.SAID }>,
@@ -3532,18 +3530,4 @@ export function saidPicturesByName(
   }
 
   return byName;
-}
-
-export function transcriptGithubWords(items: readonly TranscriptItem[]): readonly string[] {
-  return items
-    .flatMap((item) => {
-      if (item.kind === TRANSCRIPT_ITEM.WORDS || item.kind === TRANSCRIPT_ITEM.SAID)
-        return [item.words];
-
-      if (item.kind === TRANSCRIPT_ITEM.CALL && item.sent !== undefined)
-        return [item.sent.words, item.sent.note].filter((words) => words !== undefined);
-
-      return [];
-    })
-    .filter((words) => words.includes(GITHUB_PAGE_HOST));
 }

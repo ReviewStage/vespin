@@ -121,8 +121,8 @@ import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useOnOwnTab } from "../tab-route.js";
+import { LinkWorkspace } from "../tasks/link-standings.js";
 import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
-import { useTranscriptLinkStandings } from "../tasks/use-link-standings.js";
 import { useBarRoom } from "../use-bar-room.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
@@ -602,12 +602,6 @@ export function ManagerThread({
 
   const rows = useKept(items ?? NO_ROWS, shareAppState);
 
-  const linkStanding = useTranscriptLinkStandings(
-    rows,
-    agent?.repository ?? null,
-    shown?.workspaceId,
-  );
-
   const chipPullRequests = useChipPullRequests(shown?.taskId ?? undefined);
   const [reveal, setReveal] = useState<TranscriptReveal | undefined>(undefined);
 
@@ -790,82 +784,92 @@ export function ManagerThread({
       };
 
   return (
-    <GlassDock
-      bar={
-        <ManagerThreadComposerArea
-          id={id}
-          agent={agent}
-          transcript={transcript}
-          status={status}
-          root={root}
-          named={named}
-          editMessage={editMessage}
-          undeliveredActs={undeliveredActs}
-          ask={ask}
-          managerName={managerName}
-          askInThread={transcriptAsking !== undefined}
-          onUnarchive={onUnarchive}
-        />
-      }
-    >
-      <PicturesProvider owner={PICTURE_OWNER.AGENT} ownerId={id} kind={PRODUCT_PICTURE_KIND.AGENT}>
-        <ChipPullRequestsProvider pullRequestOf={chipPullRequests}>
-          <PictureOriginProvider origin={pictureOrigin}>
-            <AgentTranscript
-              items={rows}
-              bar={barRoom}
-              head={null}
-              empty={empty}
-              reveal={reveal}
-              gaps={gapReads}
-              sending={ownSending}
-              repository={agent?.repository}
-              linkStanding={linkStanding}
-              onOpenLink={openLink}
-              onToggle={(item) => setToggles((was) => toggledAt(was, item))}
-              onOpenPage={(item) =>
-                router.push({
-                  pathname: onOwnTab("/agents/[id]/page"),
-                  params: { id, page: item.page, version: String(item.version), title: item.title },
-                })
-              }
-              mediaSource={mediaSource}
-              fileSource={sentFiles.source}
-              onRetryFile={sentFiles.retry}
-              onRetryMedia={(mediaId) =>
-                pictureSet.has(mediaId) ? pictures.retry(mediaId) : media.retry(mediaId)
-              }
-              onOpenAddress={openInSafari}
-              messageLink={messageLink}
-              messageMore={messageActs.more}
-              messageGroups={reminders.groups}
-              messageReminded={reminders.reminded}
-              messageMade={messageMade}
-              workspaceStepOf={workspaceStepOf}
-              look={TRANSCRIPT_LOOK.CHANNEL}
-              channel={chatFaces?.faces}
-              onReact={onReact}
-              onOpenEditHistory={editHistory.open}
-              undelivered={undelivered}
-              inboxReply={askDrawing.inboxReply}
-              chatAsk={chatAsk}
-              chatAskMedia={askDrawing.chatAskMedia}
-              setupResult={drawSetupResult}
-              asking={transcriptAsking}
-              chatAskWaiting={askDrawing.chatAskWaiting}
-            />
-          </PictureOriginProvider>
-        </ChipPullRequestsProvider>
-      </PicturesProvider>
-      {reminders.sheet}
-      {editHistory.sheet}
-      {subtitled ? (
-        <StackSubtitle
-          words={rootMessage?.slackMirrored === true ? CHAT_THREAD_WORDS.SLACK : ""}
-          leading={regular}
-        />
-      ) : null}
-    </GlassDock>
+    <LinkWorkspace id={shown?.workspaceId}>
+      <GlassDock
+        bar={
+          <ManagerThreadComposerArea
+            id={id}
+            agent={agent}
+            transcript={transcript}
+            status={status}
+            root={root}
+            named={named}
+            editMessage={editMessage}
+            undeliveredActs={undeliveredActs}
+            ask={ask}
+            managerName={managerName}
+            askInThread={transcriptAsking !== undefined}
+            onUnarchive={onUnarchive}
+          />
+        }
+      >
+        <PicturesProvider
+          owner={PICTURE_OWNER.AGENT}
+          ownerId={id}
+          kind={PRODUCT_PICTURE_KIND.AGENT}
+        >
+          <ChipPullRequestsProvider pullRequestOf={chipPullRequests}>
+            <PictureOriginProvider origin={pictureOrigin}>
+              <AgentTranscript
+                items={rows}
+                bar={barRoom}
+                head={null}
+                empty={empty}
+                reveal={reveal}
+                gaps={gapReads}
+                sending={ownSending}
+                repository={agent?.repository}
+                onOpenLink={openLink}
+                onToggle={(item) => setToggles((was) => toggledAt(was, item))}
+                onOpenPage={(item) =>
+                  router.push({
+                    pathname: onOwnTab("/agents/[id]/page"),
+                    params: {
+                      id,
+                      page: item.page,
+                      version: String(item.version),
+                      title: item.title,
+                    },
+                  })
+                }
+                mediaSource={mediaSource}
+                fileSource={sentFiles.source}
+                onRetryFile={sentFiles.retry}
+                onRetryMedia={(mediaId) =>
+                  pictureSet.has(mediaId) ? pictures.retry(mediaId) : media.retry(mediaId)
+                }
+                onOpenAddress={openInSafari}
+                messageLink={messageLink}
+                messageMore={messageActs.more}
+                messageGroups={reminders.groups}
+                messageReminded={reminders.reminded}
+                messageMade={messageMade}
+                workspaceStepOf={workspaceStepOf}
+                look={TRANSCRIPT_LOOK.CHANNEL}
+                channel={chatFaces?.faces}
+                onReact={onReact}
+                onOpenEditHistory={editHistory.open}
+                undelivered={undelivered}
+                inboxReply={askDrawing.inboxReply}
+                chatAsk={chatAsk}
+                chatAskMedia={askDrawing.chatAskMedia}
+                setupResult={drawSetupResult}
+                asking={transcriptAsking}
+                chatAskWaiting={askDrawing.chatAskWaiting}
+              />
+            </PictureOriginProvider>
+          </ChipPullRequestsProvider>
+        </PicturesProvider>
+        {reminders.sheet}
+        {editHistory.sheet}
+        {subtitled ? (
+          <StackSubtitle
+            words={rootMessage?.slackMirrored === true ? CHAT_THREAD_WORDS.SLACK : ""}
+            leading={regular}
+          />
+        ) : null}
+      </GlassDock>
+    </LinkWorkspace>
   );
 }
 

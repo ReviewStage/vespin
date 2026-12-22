@@ -44,7 +44,6 @@ import {
   strokeBorder,
 } from "@expo/ui/swift-ui/modifiers";
 import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
-import type { LinkStanding } from "@repo/features/link-standing-model";
 import { CHAT_NEW_WORDS, repliesWords } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { MadeThing } from "@repo/features/message-made-model";
@@ -320,7 +319,6 @@ type ThreadPageProps = {
   readonly pictureSize?: ((written: string) => MediaSize | undefined) | undefined;
   readonly onRetryPicture?: ((written: string) => void) | undefined;
   readonly videoAt?: ((written: string) => MarkdownVideo | undefined) | undefined;
-  readonly linkStanding: ((page: string) => LinkStanding | undefined) | undefined;
   readonly workspaceStepOf?: WorkspaceStepOf | undefined;
   readonly now?: number | undefined;
   readonly standing?: string | undefined;
@@ -1044,7 +1042,6 @@ export function MessageBody({
             pictureSize={drawing.pictureSize}
             onRetryPicture={drawing.onRetryPicture}
             videoAt={drawing.videoAt}
-            linkStanding={drawing.linkStanding}
             wordPictures={message.wordPictures}
             wordPicture={message.wordPicture}
             width={width}
@@ -1083,7 +1080,6 @@ export type ThreadDrawing = Pick<
   | "pictureSize"
   | "onRetryPicture"
   | "videoAt"
-  | "linkStanding"
   | "workspaceStepOf"
   | "now"
 >;
@@ -1098,7 +1094,6 @@ function MessageView({
   pictureSize,
   onRetryPicture,
   videoAt,
-  linkStanding,
   workspaceStepOf,
   now,
 }: ThreadDrawing & {
@@ -1204,7 +1199,6 @@ function MessageView({
                       pictureSize,
                       onRetryPicture,
                       videoAt,
-                      linkStanding,
                       now,
                     }}
                   />

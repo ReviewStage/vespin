@@ -25,7 +25,11 @@ import {
   suggestedSharePick,
 } from "@repo/features/ios-share-wire";
 import type { ManagerChatReactionPress } from "@repo/features/manager-chat-live";
-import type { ComposerPills, PillFieldHandle } from "@repo/ui-native/share-sheet";
+import {
+  type ComposerPills,
+  type PillFieldHandle,
+  ReadLinkStandingsProvider,
+} from "@repo/ui-native/share-sheet";
 import { Effect } from "effect";
 import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -34,6 +38,7 @@ import {
   chatFromExtension,
   destinationsFromExtension,
   extensionToken,
+  linkStandingFromExtension,
   reactFromExtension,
   sendFromExtension,
 } from "./share-extension-send.js";
@@ -97,6 +102,14 @@ function readerOf(snapshot: ShareSnapshotRead): ShareReader {
   };
 }
 
+function standingReaderOf(snapshot: ShareSnapshotRead | undefined) {
+  const workspaceId = snapshot?.destinations?.workspaceId;
+
+  if (snapshot === undefined || workspaceId === undefined) return undefined;
+
+  return (page: string) => linkStandingFromExtension(workspaceId, page, readerOf(snapshot));
+}
+
 const NO_CHATS: ReadonlyMap<string, ShareChat> = new Map();
 
 const NONE_FAILED: ReadonlySet<string> = new Set();
@@ -147,6 +160,7 @@ export function ShareExtensionPage() {
   const [kept, setKept] = useState(NO_CHATS);
   const { live, failed, read: readChat } = useLiveChats(snapshot);
   const chats = useMemo(() => new Map([...kept, ...live]), [kept, live]);
+  const readStanding = useMemo(() => standingReaderOf(snapshot), [snapshot]);
   const pickedId = useRef<string | undefined>(undefined);
   const [suggestedPick, setSuggestedPick] = useState<string | undefined>(undefined);
   const [shared, setShared] = useState<SharedField>({ words: "", pictures: [] });
@@ -336,24 +350,26 @@ export function ShareExtensionPage() {
   };
 
   return (
-    <SharePage
-      Bar={ExtensionBar}
-      destinations={destinations}
-      chats={chats}
-      failedChats={failed}
-      onPicked={onPicked}
-      readerId={snapshot?.accountId}
-      onReact={onReact}
-      words={words}
-      onWords={setWords}
-      pills={pills}
-      holdsPictures={sharedPicturesIn(words, shared.pictures).length > 0}
-      initialPicks={suggestedPick === undefined ? undefined : [suggestedPick]}
-      held={phase !== PAGE_PHASE.READY || snapshot === undefined}
-      sending={phase === PAGE_PHASE.SENDING}
-      note={note}
-      onSend={onSend}
-      onCancel={() => undefined}
-    />
+    <ReadLinkStandingsProvider read={readStanding}>
+      <SharePage
+        Bar={ExtensionBar}
+        destinations={destinations}
+        chats={chats}
+        failedChats={failed}
+        onPicked={onPicked}
+        readerId={snapshot?.accountId}
+        onReact={onReact}
+        words={words}
+        onWords={setWords}
+        pills={pills}
+        holdsPictures={sharedPicturesIn(words, shared.pictures).length > 0}
+        initialPicks={suggestedPick === undefined ? undefined : [suggestedPick]}
+        held={phase !== PAGE_PHASE.READY || snapshot === undefined}
+        sending={phase === PAGE_PHASE.SENDING}
+        note={note}
+        onSend={onSend}
+        onCancel={() => undefined}
+      />
+    </ReadLinkStandingsProvider>
   );
 }

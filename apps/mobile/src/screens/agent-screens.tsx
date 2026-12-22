@@ -274,9 +274,9 @@ import { useSurfaceOpen } from "../surface-open.js";
 import { useSurfaceOpenSpan } from "../surface-open-span.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab, useOnTab } from "../tab-route.js";
+import { LinkWorkspace } from "../tasks/link-standings.js";
 import { useAgentRow, useHeldAgentOf, useTaskRow } from "../tasks/task-windows.js";
 import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
-import { useTranscriptLinkStandings } from "../tasks/use-link-standings.js";
 import { useAgentOriginTrail, useOriginMessage } from "../tasks/use-origin-trail.js";
 import { useChatThreadPanel, useInspectorThread, useOpenChatThread } from "../thread-panel.js";
 import { useBarRoom } from "../use-bar-room.js";
@@ -1624,12 +1624,6 @@ const AgentConversation = memo(function AgentConversation({
 
   const endRows = useMemo(() => withEndLine(rows, endLine.end), [rows, endLine.end]);
 
-  const linkStanding = useTranscriptLinkStandings(
-    settled ? endRows : NONE_SHOWN,
-    agent?.repository ?? null,
-    settled ? shown?.workspaceId : undefined,
-  );
-
   const agentHarness = agent === undefined ? undefined : providerOf(agent.model);
 
   const pictureOrigin = useMemo(
@@ -1647,110 +1641,117 @@ const AgentConversation = memo(function AgentConversation({
   const composerBar = !composerStands ? (
     <LatestFoot />
   ) : (
-    <AgentComposerArea
-      id={id}
-      manager={chat}
-      apps={
-        inUse === undefined
-          ? undefined
-          : { inUse, source: (pictureId) => dockFiles.get(pictureId), mark: pictureOrigin.mark }
-      }
-      pullRequest={pullRequests[0]}
-      onOpenPullRequest={(url) => openPullRequest(url, PRODUCT_OPENED_FROM.DOCK_PULL_REQUEST)}
-      agent={composerAgent}
-      transcript={transcript}
-      status={status}
-      messageSent={approvals.messageSent}
-      editMessage={editMessage}
-      undeliveredActs={undeliveredActs}
-      approvals={approvals}
-      onShowWaiting={showWaiting}
-      onOpenInbox={() => {
-        notePick(PRODUCT_OPENED_FROM.DOCK_INBOX);
-        router.push(
-          chat
-            ? { pathname: onOwnTab(IOS_CATCH_UP_ROUTE), params: { agent: id } }
-            : { pathname: onOwnTab("/agents/[id]/inbox"), params: { id } },
-        );
-      }}
-      note={note}
-      call={talk.call}
-      otherCall={otherCall}
-      trailing={box.trailing}
-      openModels={box.openModels}
-      archived={archived}
-      onUnarchive={shown?.archivedAt === undefined ? undefined : actions.unarchive}
-      firstAsk={chat ? managerAsk(shown?.title ?? "your Manager") : undefined}
-    />
+    <LinkWorkspace id={shown?.workspaceId}>
+      <AgentComposerArea
+        id={id}
+        manager={chat}
+        apps={
+          inUse === undefined
+            ? undefined
+            : { inUse, source: (pictureId) => dockFiles.get(pictureId), mark: pictureOrigin.mark }
+        }
+        pullRequest={pullRequests[0]}
+        onOpenPullRequest={(url) => openPullRequest(url, PRODUCT_OPENED_FROM.DOCK_PULL_REQUEST)}
+        agent={composerAgent}
+        transcript={transcript}
+        status={status}
+        messageSent={approvals.messageSent}
+        editMessage={editMessage}
+        undeliveredActs={undeliveredActs}
+        approvals={approvals}
+        onShowWaiting={showWaiting}
+        onOpenInbox={() => {
+          notePick(PRODUCT_OPENED_FROM.DOCK_INBOX);
+          router.push(
+            chat
+              ? { pathname: onOwnTab(IOS_CATCH_UP_ROUTE), params: { agent: id } }
+              : { pathname: onOwnTab("/agents/[id]/inbox"), params: { id } },
+          );
+        }}
+        note={note}
+        call={talk.call}
+        otherCall={otherCall}
+        trailing={box.trailing}
+        openModels={box.openModels}
+        archived={archived}
+        onUnarchive={shown?.archivedAt === undefined ? undefined : actions.unarchive}
+        firstAsk={chat ? managerAsk(shown?.title ?? "your Manager") : undefined}
+      />
+    </LinkWorkspace>
   );
 
   const transcriptView = (
-    <PicturesProvider owner={PICTURE_OWNER.AGENT} ownerId={id} kind={PRODUCT_PICTURE_KIND.AGENT}>
-      <ChipPullRequestsProvider pullRequestOf={chipPullRequests}>
-        <ChipMarkProvider markOf={keptMarks}>
-          <AgentTranscript
-            items={endRows}
-            bar={barRoom}
-            onRowsShown={showRows}
-            onDrawn={transcriptDrawn}
-            reveal={reveal}
-            head={agentOriginHead}
-            empty={{
-              title: failed ? TRANSCRIPT_WORDS.FAILED : read ? emptyLine : TRANSCRIPT_WORDS.READING,
-              symbol: failed ? GLYPH.FAILED : GLYPH.COMMENT,
-              loading: !failed && !read,
-              readFailed: failed,
-              action: failed
-                ? { label: TRANSCRIPT_WORDS.RETRY, look: BUTTON_LOOK.BORDERED, onPress: retry }
-                : undefined,
-            }}
-            older={older}
-            gaps={chat ? chatGaps : transcriptGaps}
-            sending={ownSending}
-            heldCall={approvals.heldCall}
-            repository={agent?.repository}
-            linkStanding={linkStanding}
-            onOpenLink={openLink}
-            onToggle={(item) => setToggles((held) => toggledAt(held, item))}
-            onOpenPage={openPage}
-            mediaSource={mediaSource}
-            fileSource={sentFiles.source}
-            onRetryFile={sentFiles.retry}
-            onRetryMedia={(mediaId) =>
-              addressed.has(mediaId) ? pictures.retry(mediaId) : media.retry(mediaId)
-            }
-            onOpenElsewhere={address === undefined ? undefined : () => openInSafari(address)}
-            onOpenAddress={openInSafari}
-            messageLink={messageLink}
-            messageMore={messageActs.more}
-            messageGroups={reminders.groups}
-            messageReminded={reminders.reminded}
-            messageMade={chat ? messageMade : undefined}
-            workspaceStepOf={chat ? workspaceStepOf : undefined}
-            look={chat ? TRANSCRIPT_LOOK.CHANNEL : TRANSCRIPT_LOOK.BUBBLES}
-            channel={chatFaces?.faces}
-            writers={chat ? undefined : writers}
-            onOpenChatThread={chat ? openChatThread : undefined}
-            openChatThread={chat ? inspectorRoot : undefined}
-            draftedThreads={chat ? draftedThreads : undefined}
-            onReact={chat ? reacting.react : undefined}
-            onOpenEditHistory={chat ? editHistory.open : undefined}
-            chatAsk={chat ? askDrawing.chatAsk : undefined}
-            chatAskMedia={chat ? askDrawing.chatAskMedia : undefined}
-            setupResult={drawSetupResult}
-            chatAskWaiting={chat ? askDrawing.chatAskWaiting : undefined}
-            threadAsk={askDrawing.threadAsk}
-            onOpenWorker={chat ? undefined : openWorker}
-            onOpenThread={openThread}
-            onEndPress={endLine.onPress}
-            undelivered={undelivered}
-            onOpenPullRequest={(item) => openPullRequest(item.url)}
-            pullRequestActs={pullRequestActs}
-            usageLimitReset={resetCredit.reset}
-          />
-        </ChipMarkProvider>
-      </ChipPullRequestsProvider>
-    </PicturesProvider>
+    <LinkWorkspace id={shown?.workspaceId}>
+      <PicturesProvider owner={PICTURE_OWNER.AGENT} ownerId={id} kind={PRODUCT_PICTURE_KIND.AGENT}>
+        <ChipPullRequestsProvider pullRequestOf={chipPullRequests}>
+          <ChipMarkProvider markOf={keptMarks}>
+            <AgentTranscript
+              items={endRows}
+              bar={barRoom}
+              onRowsShown={showRows}
+              onDrawn={transcriptDrawn}
+              reveal={reveal}
+              head={agentOriginHead}
+              empty={{
+                title: failed
+                  ? TRANSCRIPT_WORDS.FAILED
+                  : read
+                    ? emptyLine
+                    : TRANSCRIPT_WORDS.READING,
+                symbol: failed ? GLYPH.FAILED : GLYPH.COMMENT,
+                loading: !failed && !read,
+                readFailed: failed,
+                action: failed
+                  ? { label: TRANSCRIPT_WORDS.RETRY, look: BUTTON_LOOK.BORDERED, onPress: retry }
+                  : undefined,
+              }}
+              older={older}
+              gaps={chat ? chatGaps : transcriptGaps}
+              sending={ownSending}
+              heldCall={approvals.heldCall}
+              repository={agent?.repository}
+              onOpenLink={openLink}
+              onToggle={(item) => setToggles((held) => toggledAt(held, item))}
+              onOpenPage={openPage}
+              mediaSource={mediaSource}
+              fileSource={sentFiles.source}
+              onRetryFile={sentFiles.retry}
+              onRetryMedia={(mediaId) =>
+                addressed.has(mediaId) ? pictures.retry(mediaId) : media.retry(mediaId)
+              }
+              onOpenElsewhere={address === undefined ? undefined : () => openInSafari(address)}
+              onOpenAddress={openInSafari}
+              messageLink={messageLink}
+              messageMore={messageActs.more}
+              messageGroups={reminders.groups}
+              messageReminded={reminders.reminded}
+              messageMade={chat ? messageMade : undefined}
+              workspaceStepOf={chat ? workspaceStepOf : undefined}
+              look={chat ? TRANSCRIPT_LOOK.CHANNEL : TRANSCRIPT_LOOK.BUBBLES}
+              channel={chatFaces?.faces}
+              writers={chat ? undefined : writers}
+              onOpenChatThread={chat ? openChatThread : undefined}
+              openChatThread={chat ? inspectorRoot : undefined}
+              draftedThreads={chat ? draftedThreads : undefined}
+              onReact={chat ? reacting.react : undefined}
+              onOpenEditHistory={chat ? editHistory.open : undefined}
+              chatAsk={chat ? askDrawing.chatAsk : undefined}
+              chatAskMedia={chat ? askDrawing.chatAskMedia : undefined}
+              setupResult={drawSetupResult}
+              chatAskWaiting={chat ? askDrawing.chatAskWaiting : undefined}
+              threadAsk={askDrawing.threadAsk}
+              onOpenWorker={chat ? undefined : openWorker}
+              onOpenThread={openThread}
+              onEndPress={endLine.onPress}
+              undelivered={undelivered}
+              onOpenPullRequest={(item) => openPullRequest(item.url)}
+              pullRequestActs={pullRequestActs}
+              usageLimitReset={resetCredit.reset}
+            />
+          </ChipMarkProvider>
+        </ChipPullRequestsProvider>
+      </PicturesProvider>
+    </LinkWorkspace>
   );
 
   const asks = (

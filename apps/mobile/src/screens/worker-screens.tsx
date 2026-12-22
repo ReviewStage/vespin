@@ -47,7 +47,7 @@ import { useTranscriptWriters } from "../agents/use-transcript-writers.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
-import { useTranscriptLinkStandings } from "../tasks/use-link-standings.js";
+import { LinkWorkspace } from "../tasks/link-standings.js";
 import { useBarRoom } from "../use-bar-room.js";
 
 const NO_PULL_REQUESTS = [] as const;
@@ -107,12 +107,6 @@ export function WorkerScreen() {
 
   const items = useKept(built, shareAppState);
 
-  const linkStanding = useTranscriptLinkStandings(
-    items,
-    agent?.repository ?? null,
-    shown?.workspaceId,
-  );
-
   const cuts = useMemo(() => openCuts(items), [items]);
   useEffect(() => whole.ask(cuts), [whole, cuts]);
   const mediaIds = useMemo(() => shownMediaIds(items), [items]);
@@ -140,7 +134,7 @@ export function WorkerScreen() {
     .join(" · ");
 
   return (
-    <>
+    <LinkWorkspace id={shown?.workspaceId}>
       <Stack.Screen
         options={{ title, headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT } }}
       />
@@ -164,7 +158,6 @@ export function WorkerScreen() {
             older={older}
             gaps={gaps}
             repository={agent?.repository}
-            linkStanding={linkStanding}
             onOpenLink={openLink}
             onToggle={(item) => setToggles((was) => toggledAt(was, item))}
             onOpenPage={(item) =>
@@ -179,6 +172,6 @@ export function WorkerScreen() {
           />
         </PictureOriginProvider>
       </GlassDock>
-    </>
+    </LinkWorkspace>
   );
 }
