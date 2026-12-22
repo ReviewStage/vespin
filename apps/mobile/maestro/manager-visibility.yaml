@@ -77,7 +77,7 @@ env:
 - takeScreenshot: manager-visibility-confirm
 - tapOn:
     text: "Make private"
-    index: -1
+    index: 0
 - extendedWaitUntil:
     notVisible: "Mak(e|ing) private"
     timeout: 10000
