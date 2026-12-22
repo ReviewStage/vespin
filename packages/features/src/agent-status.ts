@@ -159,6 +159,10 @@ export function usageHoldOf(turn: AgentTurn | undefined): UsageHold | undefined 
   return { resetsAt: turn.waitsUntil, onCap: turn.waitsOnCap === true };
 }
 
+export function turnHeld(turn: AgentTurn | undefined): boolean {
+  return heldForDevice(turn) || usageHoldOf(turn) !== undefined;
+}
+
 export function newerTurn(
   a: AgentTurn | undefined,
   b: AgentTurn | undefined,

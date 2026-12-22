@@ -1,5 +1,5 @@
-import { teammateRef } from "@repo/features/agent-starter";
-import { agentAtWork } from "@repo/features/agent-status";
+import { teammateRef, teammateStarter } from "@repo/features/agent-starter";
+import { agentAtWork, usageHoldOf } from "@repo/features/agent-status";
 import {
   AGENT_KIND,
   AGENT_SOURCE,
@@ -20,6 +20,8 @@ import { useTaskListCollections, useTaskListRow } from "../task-list-collections
 import { agentActor, agentActorState, agentName, archivedByReading } from "./agent-model.js";
 import {
   AgentTabCard,
+  CARD_CORNER,
+  type CardCorner,
   type CardFoot,
   type CardReading,
   cardCorner,
@@ -43,6 +45,18 @@ export interface AgentSubject {
   readonly agent?: AgentSummary | undefined;
 }
 
+function heldCorner(agent: AgentSummary, readerId: string | undefined): CardCorner | undefined {
+  const hold = agent.archivedAt === undefined ? usageHoldOf(agent.turn) : undefined;
+
+  if (hold === undefined) return undefined;
+
+  return {
+    kind: CARD_CORNER.HELD,
+    hold,
+    own: teammateStarter(agent.startedBy, readerId) === undefined,
+  };
+}
+
 export function agentCardReading(
   agent: AgentSummary,
   label: string,
@@ -58,12 +72,14 @@ export function agentCardReading(
     const movedAt = archivedAt ?? lastFinished(messages) ?? agent.runStartedAt ?? agent.createdAt;
 
     return {
-      corner: cardCorner({
-        writing,
-        startedAt: agent.runStartedAt,
-        movedAt,
-        state: archivedAt === undefined ? agentStateWords(agent.status) : ARCHIVED_WORDS,
-      }),
+      corner:
+        heldCorner(agent, agents.me) ??
+        cardCorner({
+          writing,
+          startedAt: agent.runStartedAt,
+          movedAt,
+          state: archivedAt === undefined ? agentStateWords(agent.status) : ARCHIVED_WORDS,
+        }),
       choice: { model: agent.model, effort: agent.effort },
       transcript:
         messages &&
@@ -98,12 +114,14 @@ export function lineSubject(
   const at = agentMovedAt(line);
 
   const reading: CardReading = {
-    corner: cardCorner({
-      writing,
-      startedAt: writing ? at : undefined,
-      movedAt: writing ? undefined : at,
-      state: agentStateWords(line.status),
-    }),
+    corner:
+      heldCorner(line, readerId) ??
+      cardCorner({
+        writing,
+        startedAt: writing ? at : undefined,
+        movedAt: writing ? undefined : at,
+        state: agentStateWords(line.status),
+      }),
     choice: { model: line.model, effort: line.effort },
     transcript: undefined,
     startedBy: teammateRef(line.startedBy, readerId),
@@ -128,12 +146,14 @@ export function listedRowSubject(
 
   const read = (): CardReading => ({
     ...base(),
-    corner: cardCorner({
-      writing,
-      startedAt: agent.runStartedAt,
-      movedAt: writing ? undefined : at,
-      state: agentStateWords(agent.status),
-    }),
+    corner:
+      heldCorner(agent, agents.me) ??
+      cardCorner({
+        writing,
+        startedAt: agent.runStartedAt,
+        movedAt: writing ? undefined : at,
+        state: agentStateWords(agent.status),
+      }),
   });
 
   return { name, tile: agentActor(agent, name), agent, read };

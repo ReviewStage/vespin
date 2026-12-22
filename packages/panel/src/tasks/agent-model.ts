@@ -7,6 +7,7 @@ import {
   heldForDevice,
   newerTurn,
   turnAgentStatus,
+  turnHeld,
   turnOpen,
   type UsageHold,
   usageHoldOf,
@@ -260,6 +261,7 @@ export function agentActor(
   agent: {
     readonly model: string;
     readonly status?: AgentStatus | undefined;
+    readonly turn?: AgentTurn | undefined;
     readonly face?: ManagerFace | undefined;
   },
   name: string,
@@ -269,7 +271,7 @@ export function agentActor(
     name,
     provider: providerOf(agent.model),
     state:
-      agent.status === undefined
+      agent.status === undefined || turnHeld(agent.turn)
         ? ACTOR_STATE.REST
         : ACTOR_STATE_OF_GLYPH[agentGlyphState(agent.status)],
     ...(agent.face === undefined ? undefined : { face: agent.face }),

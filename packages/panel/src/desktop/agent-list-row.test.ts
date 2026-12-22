@@ -16,7 +16,7 @@ import { TURN_STATUS } from "@repo/wire";
 import { act, type ComponentProps, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import { listedRowSubject } from "../tasks/agent-ref.js";
+import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
 import { type HandedDrop, useHandedDrops } from "../tasks/handed-drops.js";
 import { stateWith } from "../testing/app-state.js";
 import { withQueryClient, writeAppState } from "../testing/copy-feedback.js";
@@ -165,6 +165,40 @@ test("the Chief of Staff's sidebar row offers a new agent in it, as every Manage
   ).not.toBeNull();
 });
 
+test("the card of an agent held at a usage cap says when it resets, and does not count it as working", () => {
+  vi.useFakeTimers({ now: AT, toFake: ["Date"] });
+  const agents = agentsControl();
+
+  const held: AgentSummary = {
+    ...coder("9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d", "Send the digest"),
+    status: AGENT_STATUS.RUNNING,
+    runStartedAt: AT - 60_000,
+    turn: {
+      id: "5d9f3b7c-2e4a-4f6b-8c8d-3e5f7a9b1c2d",
+      queuedAt: AT,
+      status: TURN_STATUS.QUEUED,
+      waitsUntil: AT + 47 * 60_000,
+      waitsOnCap: true,
+    },
+  };
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+
+  act(() =>
+    root.render(
+      withQueryClient(
+        createElement(AgentCard, { subject: listedRowSubject(held, AT, agents), models: [] }),
+      ),
+    ),
+  );
+
+  expect(container.textContent).toContain("at the usage cap you set. Resets");
+  expect(container.textContent).not.toContain("Working");
+  expect(container.querySelector('[aria-label="Working"]')).toBeNull();
+});
+
 test.each(Object.values(AGENT_ROW_LOOK))(
   "a %s row of an agent held at a usage cap says when it resets in place of its age",
   (look) => {
@@ -217,6 +251,10 @@ test.each(Object.values(AGENT_ROW_LOOK))(
     expect(container.textContent).toContain("in 47m");
     expect(container.textContent).toContain("at the usage cap you set. Resets");
     expect(container.textContent).not.toContain("4h");
+
+    vi.setSystemTime(AT + 50 * 60_000);
+    draw({ ...held });
+    expect(container.textContent).not.toContain("ago");
 
     draw(rested);
     expect(container.textContent).not.toContain("in 47m");

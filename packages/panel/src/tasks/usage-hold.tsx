@@ -18,7 +18,6 @@ import {
   BUTTON_VARIANT,
   Button,
   STATUS_TONE,
-  Tooltip,
   useMinute,
   VisuallyHidden,
 } from "@repo/ui";
@@ -50,15 +49,13 @@ export function UsageHoldMark({ hold, own }: HeldUsage): React.JSX.Element {
   const resets = usageHoldResets(resetsAt, now);
 
   return (
-    <Tooltip label={`${title}. ${resets}`}>
-      <span className="usage-hold-mark inline-flex flex-none items-center gap-icon-gap-compact text-caption-inline text-muted-foreground tabular-nums [&>svg]:size-ui-12 [&>svg]:text-attention">
-        <GLYPH.TIME aria-hidden="true" />
-        <ReplayUnmask>
-          <span aria-hidden="true">{distanceText(resetsAt - now)}</span>
-        </ReplayUnmask>
-        <VisuallyHidden>{`${title}. ${resets}`}</VisuallyHidden>
-      </span>
-    </Tooltip>
+    <span className="usage-hold-mark inline-flex flex-none items-center gap-icon-gap-compact text-caption-inline text-muted-foreground tabular-nums [&>svg]:size-ui-12 [&>svg]:text-attention">
+      <GLYPH.TIME aria-hidden="true" />
+      <ReplayUnmask>
+        <span aria-hidden="true">{distanceText(Math.max(0, resetsAt - now))}</span>
+      </ReplayUnmask>
+      <VisuallyHidden>{`${title}. ${resets}`}</VisuallyHidden>
+    </span>
   );
 }
 

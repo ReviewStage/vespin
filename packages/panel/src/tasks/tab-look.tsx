@@ -1,4 +1,4 @@
-import { heldForDevice, usageHoldOf } from "@repo/features/agent-status";
+import { turnHeld } from "@repo/features/agent-status";
 import type { AgentPullRequest, AgentStatus, AgentTurn } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import {
@@ -161,8 +161,7 @@ export function AgentGlyph({
   agent: AgentStanding | undefined;
   showsManagerWork?: boolean;
 }) {
-  const held = heldForDevice(agent?.turn) || usageHoldOf(agent?.turn) !== undefined;
-  const status = held ? undefined : agent?.status;
+  const status = turnHeld(agent?.turn) ? undefined : agent?.status;
 
   if (agent?.face !== undefined) {
     return <ManagerGlyph face={agent.face} status={status} showsWork={showsManagerWork} />;
