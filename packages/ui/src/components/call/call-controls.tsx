@@ -1,5 +1,4 @@
-import { PRODUCT_NAME } from "@repo/features/product-name";
-import { CALL_AGENT_WORD, CALL_CONTROL_LABEL } from "@repo/features/voice-call-words";
+import { CALL_CONTROL_LABEL } from "@repo/features/voice-call-words";
 import { useEffect, useRef } from "react";
 import { GLYPH } from "../../icons/glyph-registry.js";
 import {
@@ -10,11 +9,7 @@ import {
 } from "../../icons/lucide-glyphs.js";
 import { useMotionHeld } from "../../use-motion-held.js";
 import { BUTTON_CORNERS, BUTTON_VARIANT, IconButton } from "../button/button.js";
-import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
 import { Tooltip } from "../tooltip/hint.js";
-import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
-
-const AGENT_WORKING_LABEL = `${PRODUCT_NAME} is working on it`;
 
 export const CALL_DEVICE = {
   MICROPHONE: "microphone",
@@ -65,11 +60,6 @@ export const CALL_SHARE_LABEL = {
   SHARE: "Share a window",
   STOP: "Stop sharing",
 } as const;
-
-export interface CallStatus {
-  readonly stageWord: string | undefined;
-  readonly agent: { readonly action: string | undefined } | undefined;
-}
 
 export interface CallLevel {
   readonly you: number;
@@ -197,77 +187,26 @@ export function CallShareButton({ share }: { share: CallShare }): React.JSX.Elem
 const BAR =
   "ui-call-bar @container/ui-call-bar mx-auto my-0 flex max-w-page-measure flex-wrap items-center gap-x-block-gap gap-y-control-gap";
 
-const STATUS =
-  "ui-call-bar-status flex min-w-0 flex-1 items-center text-caption whitespace-nowrap text-muted-foreground @max-[210px]/ui-call-bar:basis-full";
-
-const AGENT_ACTION = "ui-call-bar-agent-action font-mono";
-
 const CONTROLS =
   "ui-call-bar-controls ml-auto flex flex-none items-center gap-control-gap @max-[280px]/ui-call-bar:gap-tight-gap";
 
 const MUTES = "ui-call-bar-mutes flex flex-none items-center gap-tight-gap";
 
-function CallStatusLine({
-  status,
-  titled,
-}: {
-  status: CallStatus | undefined;
-  titled: boolean;
-}): React.JSX.Element {
-  const agent = status?.agent;
-  const stageWord = status?.stageWord;
-
-  if (stageWord !== undefined || agent === undefined) {
-    return (
-      <span className={STATUS}>
-        <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.INHERIT} truncate>
-          {stageWord}
-        </Text>
-      </span>
-    );
-  }
-
-  return (
-    <span className={STATUS}>
-      <Text
-        as={TEXT_ELEMENT.SPAN}
-        variant={TEXT_VARIANT.INHERIT}
-        truncate
-        title={titled ? agent.action : undefined}
-      >
-        {agent.action === undefined ? (
-          CALL_AGENT_WORD.THINKING
-        ) : (
-          <>
-            {CALL_AGENT_WORD.WORKING} · <span className={AGENT_ACTION}>{agent.action}</span>
-          </>
-        )}
-      </Text>
-      <VisuallyHidden role="status">{AGENT_WORKING_LABEL}</VisuallyHidden>
-    </span>
-  );
-}
-
 export function CallBar({
-  status,
   microphone,
   speaker,
   levels,
   share,
   onEnd,
-  titled = false,
 }: {
-  status: CallStatus | undefined;
   microphone: CallMuteState;
   speaker: CallMuteState;
   levels?: CallLevels | undefined;
   share?: CallShare | undefined;
   onEnd: () => void;
-  titled?: boolean | undefined;
 }): React.JSX.Element {
   return (
     <footer className={BAR}>
-      <CallStatusLine status={status} titled={titled} />
       <div className={CONTROLS}>
         <div className={MUTES}>
           <CallMute

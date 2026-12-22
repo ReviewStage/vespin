@@ -4,12 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test } from "vitest";
 import { CALL_CARD_SURFACE, CallCard, type CallCardSurface } from "./call-card.js";
-import {
-  CALL_SHARE_LABEL,
-  CALL_SHARE_STATE,
-  type CallShare,
-  type CallStatus,
-} from "./call-controls.js";
+import { CALL_SHARE_LABEL, CALL_SHARE_STATE, type CallShare } from "./call-controls.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -28,10 +23,6 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-const IDLE: CallStatus = { stageWord: undefined, agent: undefined };
-
-const TASK_NAME = "Voice mode for agents";
-
 const SAFARI = { name: "Safari", preview: undefined } as const;
 
 function stay(): void {}
@@ -44,8 +35,6 @@ function card(share: CallShare, surface: CallCardSurface): void {
     root.render(
       createElement(CallCard, {
         agent: { name: "Call card", tile: null },
-        taskName: TASK_NAME,
-        status: IDLE,
         microphone: { muted: false, onPress: stay },
         speaker: { muted: false, onPress: stay },
         share,

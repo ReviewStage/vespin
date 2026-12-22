@@ -23,7 +23,7 @@ export const CALL_LIVE_WORD = {
   ENDING: "Ending…",
 } as const;
 
-export const CALL_AGENT_WORD = {
+const CALL_AGENT_WORD = {
   THINKING: "Thinking",
   WORKING: "Working",
 } as const;
