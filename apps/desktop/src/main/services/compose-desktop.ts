@@ -38,7 +38,7 @@ import type { ColorCode } from "@repo/host/task-code-remote";
 import { APP_SETTING_SCHEMA, HOST_CAPABILITY, NO_EXPERIMENTS } from "@repo/settings";
 import type { NotificationsStatus } from "@repo/settings/settings-controls";
 import { Context, Effect, Layer, SubscriptionRef } from "effect";
-import { app, BrowserWindow, net, type WebContents } from "electron";
+import { app, BrowserWindow, net, systemPreferences, type WebContents } from "electron";
 import { registerDesktopIpc } from "../ipc/register-desktop-ipc";
 import { moveToApplications } from "../move-to-applications";
 import { takeQuietRelaunch } from "../quiet-relaunch";
@@ -202,14 +202,6 @@ export function composeDesktop(
         workingAgents: () => workingAgentCount(host.agentsListed()),
       });
 
-      const computerPermissions = () =>
-        run(
-          host.acts.COMPUTER_USE_STATUS({}).pipe(
-            Effect.map((status) => status.permissions),
-            Effect.orElseSucceed(() => undefined),
-          ),
-        );
-
       const windows = createWindowService({
         config,
         state,
@@ -217,7 +209,9 @@ export function composeDesktop(
         run,
         launchStanding: quit.launchStanding,
         notificationsAnswered,
-        screenRecording: () => computerPermissions().then((held) => held?.screenRecording),
+        screenRecording: () =>
+          config.platform !== "darwin" ||
+          systemPreferences.getMediaAccessStatus("screen") === "granted",
         quietLaunch: takeQuietRelaunch(config.stateRoot, config.appVersion, config.report),
       });
 
@@ -353,7 +347,13 @@ export function composeDesktop(
           void run(SubscriptionRef.set(online, found));
         },
         askBeforeLeaving: askFirst,
-        computerPermissions,
+        computerPermissions: () =>
+          run(
+            host.acts.COMPUTER_USE_STATUS({}).pipe(
+              Effect.map((status) => status.permissions),
+              Effect.orElseSucceed(() => undefined),
+            ),
+          ),
       };
     }),
   );

@@ -92,7 +92,7 @@ export interface WindowServiceDependencies {
   run: <A>(effect: Effect.Effect<A>) => Promise<A>;
   launchStanding: () => boolean;
   notificationsAnswered: (status: NotificationsStatus) => void;
-  screenRecording: () => Promise<boolean | undefined>;
+  screenRecording: () => boolean;
   quietLaunch: boolean;
 }
 
@@ -258,7 +258,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
 
   const sharePicks = sharePicking<WebContents, CapturedSource>({
     systemPicker,
-    screenRecording: async () => fixtureMode || (await screenRecording()) === true,
+    screenRecording: () => Promise.resolve(fixtureMode || screenRecording()),
     list: fixtureMode
       ? () => Promise.resolve(FIXTURE_SHARE_SOURCES)
       : () => listShareSources((windows) => guideHelper.owners(windows)),
