@@ -61,7 +61,7 @@ import {
   burnedKeptRecording,
   type KeptMedia,
   keptMediaName,
-  readReachedKeptMedia,
+  readSharedKeptMedia,
   storeBurnedComparisonSlackVideo,
   storeBurnedSlackVideo,
 } from "./kept-recording-burn.js";
@@ -391,19 +391,11 @@ const keptPairFile = Effect.fnUntraced(function* (
   agent: Agent,
   pair: NonNullable<SendSlackMessageInput["comparisons"]>[number],
 ) {
-  const before = yield* readReachedKeptMedia(
-    agent,
-    pair.before,
-    sharedAbroad(agentAnswerReach(agent)),
-  );
+  const before = yield* readSharedKeptMedia(agent, pair.before);
 
   if (Option.isNone(before)) return Result.fail(`${SLACK_FILE_REFUSAL.NOT_KEPT} ${pair.before}`);
 
-  const after = yield* readReachedKeptMedia(
-    agent,
-    pair.after,
-    sharedAbroad(agentAnswerReach(agent)),
-  );
+  const after = yield* readSharedKeptMedia(agent, pair.after);
 
   if (Option.isNone(after)) return Result.fail(`${SLACK_FILE_REFUSAL.NOT_KEPT} ${pair.after}`);
 
@@ -434,7 +426,7 @@ const storedFiles = Effect.fn("web/slackAgentFiles")(function* (
 
   for (const path of paths) {
     if (isLowercaseUuid(path)) {
-      const media = yield* readReachedKeptMedia(agent, path, sharedAbroad(agentAnswerReach(agent)));
+      const media = yield* readSharedKeptMedia(agent, path);
 
       if (Option.isNone(media))
         return Result.fail<string>(`${SLACK_FILE_REFUSAL.NOT_KEPT} ${path}`);

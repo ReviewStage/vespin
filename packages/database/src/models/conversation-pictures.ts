@@ -525,6 +525,7 @@ export function readShownAgentPicture(
 
 export interface WorkspaceShownPicture {
   readonly picture: PictureToKeep;
+  readonly agentId: string;
   readonly taskId: string | null;
   readonly comparison?: RecordingComparisonWire | undefined;
 }
@@ -540,6 +541,7 @@ const WorkspaceShownPictureSchema = Schema.Struct({
   blobKey: Schema.String,
   phoneBlobKey: Schema.NullOr(Schema.String),
   phoneByteCount: Schema.NullOr(Schema.Int),
+  agentId: Schema.String,
   taskId: Schema.NullOr(Schema.String),
   comparison: Schema.NullOr(Schema.Unknown),
 });
@@ -587,6 +589,7 @@ const findWorkspaceShownPicture = SqlSchema.findOneOption({
           blobKey: attachment.blobKey,
           phoneBlobKey: attachment.phoneBlobKey,
           phoneByteCount: attachment.phoneByteCount,
+          agentId: agentTable.id,
           taskId: agentTable.taskId,
           comparison: shownComparison(pictureId),
         })
@@ -630,6 +633,7 @@ export function readWorkspaceShownPicture(
           height: row.height,
           ...marksOf(row.marks),
         },
+        agentId: row.agentId,
         taskId: row.taskId,
         ...(comparison === undefined ? undefined : { comparison }),
       };

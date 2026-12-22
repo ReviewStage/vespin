@@ -25,6 +25,9 @@ import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
+  openChiefOfStaff,
+  openPrivateManager,
+  openPrivateTask,
   openRunningTurn,
   openWorkspace,
   takeAutomationLine,
@@ -272,7 +275,12 @@ const workerOf = (manager: Agent) =>
       name: "Invite flow",
     });
 
-    const started = yield* createAgent(manager.userId, {
+    return yield* startedOn(manager.userId, taskId);
+  });
+
+const startedOn = (userId: string, taskId: string) =>
+  Effect.gen(function* () {
+    const started = yield* createAgent(userId, {
       taskId,
       idempotencyKey: randomUUID(),
       model: "anthropic/claude-opus-5.5",
@@ -340,6 +348,31 @@ const shownBy = (worker: Agent, pictures: readonly WireRecord[]) =>
   });
 
 const blobs = memoryBlobStore();
+
+const pictureShownBy = (worker: Agent) =>
+  Effect.gen(function* () {
+    const bytes = pngBytes(4, 3);
+    const blobKey = `kept/${randomUUID()}.png`;
+    blobs.objects.set(blobKey, { bytes, contentType: CONVERSATION_MEDIA_TYPE.PNG, etag: '"1"' });
+
+    const kept = yield* keepStoredPictures(
+      { userId: worker.userId, conversationId: worker.conversationId },
+      [
+        {
+          stored: { id: randomUUID(), blobKey, byteCount: bytes.byteLength },
+          sha256: sha256Hex(bytes),
+          contentType: CONVERSATION_MEDIA_TYPE.PNG,
+          width: 4,
+          height: 3,
+        },
+      ],
+    );
+
+    const id = Option.getOrThrow(kept)[0]?.id ?? "";
+    yield* shownBy(worker, [{ id }]);
+
+    return id;
+  });
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => {
   it.effect("a picture keeps the place in the words it was written at", () =>
@@ -418,6 +451,36 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
         expect(burns).toEqual([KEPT_MARKS]);
         expect(slack.names).toEqual(["picture-1.mp4"]);
         expect(slack.sent).toEqual([BURNED]);
+      }),
+  );
+
+  it.effect(
+    "a Chief of Staff's Slack-mirrored reply shares no picture or recording a private Manager's side showed",
+    () =>
+      Effect.gen(function* () {
+        const { userId, organizationId } = yield* openManager;
+        const chief = yield* openChiefOfStaff(userId, organizationId);
+        const manager = yield* openPrivateManager(userId, organizationId);
+        const task = yield* openPrivateTask(userId, organizationId, manager.id, "Raise");
+        const worker = yield* startedOn(userId, task.id);
+        const flow = yield* keptRecording(worker, webmBytes(16, 12), KEPT_MARKS);
+        yield* shownBy(worker, [{ id: flow }]);
+        const own = yield* pictureShownBy(manager);
+        const open = yield* pictureShownBy(yield* workerOf(chief));
+        const slack = yield* mirroredSlackThread(chief);
+
+        const posted = yield* runSendToUser(
+          callOf(chief, randomUUID()),
+          unparsedWire({
+            text: `All three.\n\n![Flow](${flow})\n\n![Own](${own})\n\n![Open](${open})`,
+            thread_ts: MIRRORED_ROOT,
+          }),
+          sandboxWithScreenshot,
+        ).pipe(Effect.provideService(SlackBot, slack.bot));
+
+        expect(posted.status, JSON.stringify(posted)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+        expect(slack.names).toEqual(["picture-1.png"]);
+        expect(slack.sent).toEqual([pngBytes(4, 3)]);
       }),
   );
 
@@ -659,31 +722,7 @@ const sandboxHolding =
       ),
   });
 
-const shownPicture = (manager: Agent) =>
-  Effect.gen(function* () {
-    const worker = yield* workerOf(manager);
-    const bytes = pngBytes(4, 3);
-    const blobKey = `kept/${randomUUID()}.png`;
-    blobs.objects.set(blobKey, { bytes, contentType: CONVERSATION_MEDIA_TYPE.PNG, etag: '"1"' });
-
-    const kept = yield* keepStoredPictures(
-      { userId: worker.userId, conversationId: worker.conversationId },
-      [
-        {
-          stored: { id: randomUUID(), blobKey, byteCount: bytes.byteLength },
-          sha256: sha256Hex(bytes),
-          contentType: CONVERSATION_MEDIA_TYPE.PNG,
-          width: 4,
-          height: 3,
-        },
-      ],
-    );
-
-    const id = Option.getOrThrow(kept)[0]?.id ?? "";
-    yield* shownBy(worker, [{ id }]);
-
-    return id;
-  });
+const shownPicture = (manager: Agent) => Effect.flatMap(workerOf(manager), pictureShownBy);
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's embeds that do not resolve", (it) => {
   it.effect(
