@@ -407,6 +407,7 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
       if (accountId !== undefined && agent.startedBy === accountId && !underManager(agent)) {
         const taskName =
           agent.taskId === null ? undefined : dependencies.tasks.get(agent.taskId)?.name;
+
         heard(
           { kind: NOTICE_KIND.AGENT_FINISHED, agentId },
           {
