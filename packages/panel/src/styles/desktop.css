@@ -845,7 +845,10 @@ body,
 
 @supports (bottom: anchor(--agent-tab-foot top, 0px)) {
   :where(:root):not([data-ui-room="narrow"]) .desktop-shell .ui-call-card[data-surface="floating"] {
-    bottom: calc(anchor(--agent-tab-foot top, var(--ui-space-8)) + var(--ui-space-8));
+    bottom: calc(
+      anchor(--agent-tab-foot top, calc(var(--ui-space-8) + var(--ui-keyboard-inset))) +
+      var(--ui-space-8)
+    );
   }
 }
 
