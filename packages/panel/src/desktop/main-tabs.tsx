@@ -40,6 +40,7 @@ import {
   tabKey,
 } from "@repo/ui/tab-strip-model";
 import type { InlineRename } from "@repo/ui/use-inline-rename";
+import { useSelector } from "@tanstack/react-store";
 import { absurd } from "effect";
 import { memo, useEffect, useMemo, useRef } from "react";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
@@ -56,6 +57,7 @@ import { agentCardReading } from "../tasks/agent-ref.js";
 import { AgentTabCard } from "../tasks/agent-tab-card.js";
 import { AgentTabFrame } from "../tasks/agent-tab-frame.js";
 import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
+import { AgentCallButton, ListedAgentCallButton } from "../tasks/agent-talk.js";
 import { ComposerPoolProvider } from "../tasks/composer-field.js";
 import { DraftAgentTab } from "../tasks/draft-agent-tab.js";
 import { useFailedAgents } from "../tasks/failed-lines.js";
@@ -63,7 +65,7 @@ import { agentForkDoors, ForkProvider } from "../tasks/fork-action.js";
 import { RunActionsButton, runSubmenu, useRunActions } from "../tasks/run-actions-button.js";
 import { stripTabTitle, UNREAD_TAB_NAMES } from "../tasks/strip-tab-kinds.js";
 import { agentEndMark, TAB_KIND, tabLook } from "../tasks/tab-look.js";
-import type { MAIN_TAB } from "../tasks/task-tab-model.js";
+import { isOverviewTab, type MAIN_TAB } from "../tasks/task-tab-model.js";
 import type { AgentThreads } from "../tasks/threads-dock.js";
 import {
   type AgentsControl,
@@ -464,6 +466,28 @@ function ChosenRunActions({
   return <RunActionsButton offer={run} agentName={agentName(agent, agents.models)} />;
 }
 
+export function TabCallButton({
+  tab,
+  agents: agentsSource,
+  views,
+}: {
+  tab: MainTab | undefined;
+  agents: AgentsSource;
+  views: TabViews;
+}): React.JSX.Element | null {
+  const standing = tab === undefined || isOverviewTab(tab) ? undefined : tab;
+  const agentId = standing?.kind === STRIP_TAB_KIND.AGENT ? standing.agent : undefined;
+  const agents = useTaskAgentsFor(agentsSource, agentId);
+  const agent = useTaskAgent(agentsSource, agentId);
+  const draftTalk = useSelector(views.draftTalk);
+
+  if (standing?.kind === STRIP_TAB_KIND.DRAFT) {
+    return draftTalk === undefined ? null : <AgentCallButton into={draftTalk} />;
+  }
+
+  return agent === undefined ? null : <ListedAgentCallButton agent={agent} control={agents} />;
+}
+
 function inboxEntry(waiting: number, onPick: () => void): AddEntry {
   return {
     row: { id: INBOX_ROW, ...tabLook({ kind: TAB_KIND.INBOX }) },
@@ -795,6 +819,7 @@ export function MainTabBars({
               onShowShell={onShowShell}
             />
           )}
+          {phone ? null : <TabCallButton tab={main.tab} agents={agents} views={views} />}
           <AgentHistory
             main={main}
             agents={agents}
@@ -860,6 +885,7 @@ export function MainTabContent({
           control={agents}
           cards={cards.call}
           workspaceId={workspaceId}
+          talkDoor={views.draftTalk}
         />
       ) : (
         <AgentTabFrame>{null}</AgentTabFrame>

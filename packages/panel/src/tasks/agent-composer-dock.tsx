@@ -149,7 +149,7 @@ function DrawnComposerDock({
           <AgentComposer
             {...box}
             uploadsMedia
-            talksIn={talks && !archived ? agent.taskId : undefined}
+            talks={talks && !archived}
             takesFocus={takesFocus}
             sendable={sendable}
             unpaid={unpaid}

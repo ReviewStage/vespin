@@ -1,5 +1,5 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { CALL_AGENT_WORD, CALL_CONTROL_LABEL, TALK_LABEL } from "@repo/features/voice-call-words";
+import { CALL_AGENT_WORD, CALL_CONTROL_LABEL } from "@repo/features/voice-call-words";
 import { useEffect, useRef } from "react";
 import { GLYPH } from "../../icons/glyph-registry.js";
 import {
@@ -7,12 +7,10 @@ import {
   MicrophoneOffIcon,
   SpeakerIcon,
   SpeakerOffIcon,
-  WaveformIcon,
 } from "../../icons/lucide-glyphs.js";
 import { useMotionHeld } from "../../use-motion-held.js";
 import {
   BUTTON_CORNERS,
-  BUTTON_TYPE,
   BUTTON_VARIANT,
   type ButtonCorners,
   IconButton,
@@ -93,7 +91,7 @@ export interface CallMuteState {
   readonly onPress: () => void;
 }
 
-export function TalkButton({
+export function CallButton({
   disabled = false,
   onPress,
 }: {
@@ -101,13 +99,10 @@ export function TalkButton({
   onPress: () => void;
 }): React.JSX.Element {
   return (
-    <Tooltip label={TALK_LABEL.TALK} fixedCopy>
+    <Tooltip label={CALL_CONTROL_LABEL.CALL} fixedCopy>
       <IconButton
-        icon={<WaveformIcon />}
-        variant={BUTTON_VARIANT.INK}
-        corners={BUTTON_CORNERS.ROUND}
-        label={TALK_LABEL.TALK}
-        type={BUTTON_TYPE.BUTTON}
+        icon={<GLYPH.CALL />}
+        label={CALL_CONTROL_LABEL.CALL}
         disabled={disabled}
         onClick={onPress}
       />

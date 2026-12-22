@@ -13,7 +13,6 @@ import {
   type ComposerNote,
   type ComposerSend,
   type ComposerStop,
-  type ComposerTalk,
   cn,
   MicrophoneIcon,
   MoreButton,
@@ -614,7 +613,6 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
   tools,
   actions,
   call,
-  talk,
   dictates = true,
   beforeSend,
   plus = NO_ROWS,
@@ -631,7 +629,6 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
   tools?: ReactNode;
   actions?: ReactNode;
   call?: ReactNode;
-  talk?: ComposerTalk | undefined;
   dictates?: boolean | undefined;
   beforeSend?: ReactNode;
   plus?: readonly MenuEntry[] | undefined;
@@ -647,7 +644,7 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
   const takesFiles = options.takesFiles !== false;
   const openPicker = () => picker.current?.open();
   const dictateStart = useSteadyDoor(dictation.start);
-  const steady = useSteadyDoors({ send, stop, talk });
+  const steady = useSteadyDoors({ send, stop });
   const attach = useSteadyDoor(files.attach);
 
   const offers: readonly OverflowOffer[] = [
@@ -739,7 +736,6 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
         strip={box.dictating ? <DictationStrip dictation={dictation} /> : undefined}
         send={steady.send}
         stop={steady.stop}
-        talk={steady.talk}
         notes={notes?.some((note) => note !== undefined) === true ? notes : [box.note?.note]}
       />
     </PromptInput>

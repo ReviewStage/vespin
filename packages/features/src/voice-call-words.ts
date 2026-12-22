@@ -8,6 +8,7 @@ export const TALK_LABEL = {
 } as const;
 
 export const CALL_CONTROL_LABEL = {
+  CALL: "Call",
   MUTE_MICROPHONE: "Mute microphone",
   UNMUTE_MICROPHONE: "Unmute microphone",
   MUTE_SPEAKER: "Mute speaker",

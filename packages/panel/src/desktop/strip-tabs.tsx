@@ -15,6 +15,7 @@ import {
   Tooltip,
 } from "@repo/ui";
 import { useDisclosure } from "@repo/ui/use-disclosure";
+import { Store } from "@tanstack/react-store";
 import {
   createContext,
   useCallback,
@@ -29,6 +30,7 @@ import {
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import type { ShortcutSubject } from "../shortcut-target.js";
 import type { HeldTranscript } from "../tasks/agent-tab-card.js";
+import type { NewAgentTalk } from "../tasks/agent-talk.js";
 import {
   actingCommand,
   barMenu,
@@ -541,6 +543,7 @@ export interface TabViews {
   onAgentHeld: (agentId: string, held: HeldTranscript) => void;
   onWorkerHeld: (callId: string, held: HeldTranscript) => void;
   onWorkerStatus: (callId: string, status: AgentStatus) => void;
+  draftTalk: Store<NewAgentTalk | undefined>;
 }
 
 function sameTitles(
@@ -558,6 +561,7 @@ function sameTitles(
 
 export function useTabViews(): TabViews {
   const [standings, setStandings] = useState<WorkerStandings>(() => new Map());
+  const [draftTalk] = useState(() => new Store<NewAgentTalk | undefined>(undefined));
 
   const [kept] = useState(() => ({
     agents: new Map<string, HeldTranscript>(),
@@ -599,7 +603,7 @@ export function useTabViews(): TabViews {
   );
 
   return useMemo(
-    () => ({ held, standings, onAgentHeld, onWorkerHeld, onWorkerStatus }),
-    [held, standings, onAgentHeld, onWorkerHeld, onWorkerStatus],
+    () => ({ held, standings, onAgentHeld, onWorkerHeld, onWorkerStatus, draftTalk }),
+    [held, standings, onAgentHeld, onWorkerHeld, onWorkerStatus, draftTalk],
   );
 }

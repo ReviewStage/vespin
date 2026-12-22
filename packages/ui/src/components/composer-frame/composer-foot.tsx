@@ -11,7 +11,6 @@ import {
   IconButton,
   SUBMIT_STATE,
 } from "../button/button.js";
-import { TalkButton } from "../call/call-controls.js";
 import { ErrorLine } from "../error-line/error-line.js";
 import { ErrorState, type ErrorStateRemedy } from "../error-state/error-state.js";
 import { HoldPress } from "../hold-press/hold-press.js";
@@ -53,11 +52,6 @@ export type ComposerStop = {
   label: string;
   onStop: () => void;
 } & BusyProps;
-
-export type ComposerTalk = {
-  readonly disabled?: boolean | undefined;
-  readonly onPress: () => void;
-};
 
 export interface ComposerNote {
   readonly words: string;
@@ -228,19 +222,13 @@ export function ComposerFootNote({ note }: { note: ComposerNote }): React.JSX.El
 const SendPlace = memo(function SendPlace({
   send,
   stop,
-  talk,
   refusalId,
 }: {
   send: ComposerSend;
   stop: ComposerStop | undefined;
-  talk: ComposerTalk | undefined;
   refusalId: string;
 }): React.JSX.Element {
   if (stop !== undefined) return <StopButton stop={stop} />;
-
-  if (talk !== undefined && send.empty && send.busy !== true) {
-    return <TalkButton disabled={talk.disabled} onPress={talk.onPress} />;
-  }
 
   return <SendButton send={send} refusalId={refusalId} />;
 });
@@ -248,7 +236,6 @@ const SendPlace = memo(function SendPlace({
 export function ComposerFoot({
   send,
   stop,
-  talk,
   tools,
   actions,
   counter,
@@ -257,7 +244,6 @@ export function ComposerFoot({
 }: {
   send: ComposerSend;
   stop?: ComposerStop | undefined;
-  talk?: ComposerTalk | undefined;
   tools?: ReactNode;
   actions?: ReactNode;
   counter?: { readonly length: number; readonly limit: number } | undefined;
@@ -277,7 +263,7 @@ export function ComposerFoot({
                 <LengthCounter length={counter.length} limit={counter.limit} />
               )}
               {actions}
-              <SendPlace send={send} stop={stop} talk={talk} refusalId={refusalId} />
+              <SendPlace send={send} stop={stop} refusalId={refusalId} />
             </FootEnd>
           </>
         ) : (

@@ -58,6 +58,7 @@ import {
   MessagesSquare,
   MonitorCloud,
   Orbit,
+  Phone,
   PhoneOff,
   Pin,
   PinOff,
@@ -108,7 +109,6 @@ import {
   TrashIcon,
   UnarchiveIcon,
   UserIcon,
-  WaveformIcon,
 } from "./lucide-glyphs.js";
 
 void React;
@@ -156,7 +156,7 @@ export const GLYPH = {
   TERMINAL: TerminalIcon,
   MEMORY: MemoryIcon,
   MCP_SERVER: McpIcon,
-  CALL: WaveformIcon,
+  CALL: lucideGlyph(Phone),
   SOUND_CLIP: lucideGlyph(AudioWaveform),
   RECORDING: lucideGlyph(Video),
   CLEAN_UP: lucideGlyph(Broom),

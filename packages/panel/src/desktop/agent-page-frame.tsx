@@ -6,6 +6,7 @@ import {
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import { loadingWords } from "@repo/features/words";
 import {
+  CallButton,
   CHOICE_BAR_LOOK,
   ChoiceBar,
   type ChoiceItem,
@@ -57,6 +58,8 @@ const MANAGER_VIEW_ORDER_ALL: readonly ManagerView[] = Object.values(MANAGER_VIE
 const NO_COUNTS = { open: 0, pinned: 0 } as const;
 
 function holdView(): void {}
+
+function holdCall(): void {}
 
 function tabCount(count: number): readonly CountPart[] | undefined {
   return count === 0 ? undefined : [{ text: String(count) }];
@@ -113,6 +116,7 @@ function ManagerPageSkeleton({ back }: { back: React.ReactNode | undefined }): R
             title={name}
             actions={
               <>
+                <CallButton disabled onPress={holdCall} />
                 <IconButton icon={<GLYPH.SETTINGS />} label={SETTINGS} disabled />
                 {more}
               </>
