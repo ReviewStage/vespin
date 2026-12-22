@@ -16,9 +16,14 @@ import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-stor
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
-import { CONVERSATION_RUNTIME, VISIBILITY } from "@repo/database/storage-vocabulary";
+import {
+  CONVERSATION_RUNTIME,
+  MANAGER_MEMBER_ROLE,
+  VISIBILITY,
+} from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
+  joinManager,
   joinWorkspace,
   openRunningTurn,
   openWorkspace,
@@ -149,7 +154,7 @@ const managerAskedByDean = Effect.gen(function* () {
   const admitted = Option.getOrThrow(yield* admitRunnerBearer(bearer));
   yield* openRunningTurn(admitted.target, [{ member: dean }]);
 
-  return { owner, dean, workspace, admitted };
+  return { owner, dean, workspace, admitted, managerId: agent.id };
 });
 
 function doorServices(bearer: string, heard: Heard, logged: string[]) {
@@ -530,7 +535,7 @@ it.layer(SUITE)("the integrations' door", (it) => {
 
   it.effect("a private Manager is handed none of its starter's connections", () =>
     Effect.gen(function* () {
-      const { owner, admitted } = yield* managerAskedByDean;
+      const { owner, admitted, managerId } = yield* managerAskedByDean;
       const heard = hearing();
       const services = doorServices(linearTokenOf(owner), heard, []);
       expect(yield* nativeAgentConnections(admitted).pipe(Effect.provide(services))).toContain(
@@ -541,8 +546,9 @@ it.layer(SUITE)("the integrations' door", (it) => {
         db
           .update(agentTable)
           .set({ visibility: VISIBILITY.PRIVATE })
-          .where(eq(agentTable.userId, owner)),
+          .where(eq(agentTable.id, managerId)),
       );
+      yield* joinManager(managerId, owner, MANAGER_MEMBER_ROLE.OWNER);
 
       const called = yield* callConnectionTool(admitted, LINEAR, "list_issues", {}).pipe(
         Effect.provide(services),
