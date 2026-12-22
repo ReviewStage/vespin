@@ -1,6 +1,5 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import { namedServers, serverStandings } from "@repo/features/agent-servers-model";
-import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
+import { serverStandings } from "@repo/features/agent-servers-model";
 import {
   allowedManagerServer,
   type ManagerServer,
@@ -77,15 +76,13 @@ export function useManagerConnections(agentId: string): ManagerConnections {
     if (statuses === undefined) return undefined;
     const standings = serverStandings(statuses);
 
-    const usable = namedServers({
+    return ownerManagerServers({
       statusOf: (server) => standings.get(server),
       accountsOf: (provider) =>
         (statuses.accounts ?? []).filter((each) => each.provider === provider),
-      standing: (status) =>
-        status === INTEGRATION_STATUS.CONNECTED || status === INTEGRATION_STATUS.EXPIRED,
+      custom: [],
+      allowed: saved,
     });
-
-    return ownerManagerServers(usable, saved);
   };
 
   const save = async (change: ManagerServerChange): Promise<ManagerServersAnswerView> => {

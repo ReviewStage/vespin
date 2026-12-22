@@ -1,5 +1,9 @@
-import type { NamedServer } from "./agent-servers-model.js";
-import { INTEGRATION_NAME, integrationConnectionOf } from "./integration-wire.js";
+import { type NamedServer, namedServers } from "./agent-servers-model.js";
+import {
+  INTEGRATION_NAME,
+  INTEGRATION_STATUS,
+  integrationConnectionOf,
+} from "./integration-wire.js";
 
 export type ManagerServer = Pick<NamedServer, "connection" | "name">;
 
@@ -23,10 +27,23 @@ export function allowedManagerServer(connection: string): ManagerServer {
   return { connection, name: provider === undefined ? connection : INTEGRATION_NAME[provider] };
 }
 
-export function ownerManagerServers(
-  usable: readonly ManagerServer[],
-  allowed: readonly string[],
-): readonly ManagerServer[] {
+export function ownerManagerServers({
+  statusOf,
+  accountsOf,
+  custom,
+  allowed,
+}: Pick<Parameters<typeof namedServers>[0], "statusOf" | "accountsOf"> & {
+  readonly custom: readonly string[];
+  readonly allowed: readonly string[];
+}): readonly ManagerServer[] {
+  const connected = namedServers({
+    statusOf,
+    accountsOf,
+    standing: (status) =>
+      status === INTEGRATION_STATUS.CONNECTED || status === INTEGRATION_STATUS.EXPIRED,
+  });
+
+  const usable = [...connected, ...custom.map((name) => ({ connection: name, name }))];
   const gone = allowed.filter((name) => !usable.some(({ connection }) => connection === name));
 
   return [...usable, ...gone.map(allowedManagerServer)];

@@ -1,8 +1,6 @@
-import { namedServers } from "@repo/features/agent-servers-model";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import {
   INTEGRATION_PROVIDER_LIST,
-  INTEGRATION_STATUS,
   integrationConnectionOf,
 } from "@repo/features/integration-wire";
 import {
@@ -228,23 +226,18 @@ function OwnerServers({
 
   if (!read || allowed === undefined) return <ConnectionsSkeleton />;
 
-  const connected = namedServers({
+  const servers = ownerManagerServers({
     statusOf: statuses.statusOf,
     accountsOf: statuses.accountsOf,
-    standing: (status) =>
-      status === INTEGRATION_STATUS.CONNECTED || status === INTEGRATION_STATUS.EXPIRED,
+    custom: custom.switches.map(({ name }) => name),
+    allowed,
   });
-
-  const usable: readonly ManagerServer[] = [
-    ...connected,
-    ...custom.switches.map(({ name }) => ({ connection: name, name })),
-  ];
 
   return (
     <>
       <ServerSwitches
         title={title}
-        servers={ownerManagerServers(usable, allowed)}
+        servers={servers}
         allowed={saving.reduce(managerServersChanged, allowed)}
         onChange={change}
       />
