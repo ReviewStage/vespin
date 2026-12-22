@@ -612,8 +612,6 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
   head,
   tools,
   actions,
-  call,
-  dictates = true,
   beforeSend,
   plus = NO_ROWS,
   more = NO_OFFERS,
@@ -628,8 +626,6 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
   head?: ReactNode;
   tools?: ReactNode;
   actions?: ReactNode;
-  call?: ReactNode;
-  dictates?: boolean | undefined;
   beforeSend?: ReactNode;
   plus?: readonly MenuEntry[] | undefined;
   more?: readonly OverflowOffer[] | undefined;
@@ -667,21 +663,17 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
         ]
       : []),
     ...more,
-    ...(dictates
-      ? [
-          {
-            press: OVERFLOW_PRESS.DICTATE,
-            entries: [
-              {
-                label: BOX_WORDS.DICTATE,
-                icon: <MicrophoneIcon />,
-                disabled: held || module === undefined,
-                onSelect: dictation.start,
-              },
-            ],
-          },
-        ]
-      : []),
+    {
+      press: OVERFLOW_PRESS.DICTATE,
+      entries: [
+        {
+          label: BOX_WORDS.DICTATE,
+          icon: <MicrophoneIcon />,
+          disabled: held || module === undefined,
+          onSelect: dictation.start,
+        },
+      ],
+    },
   ];
 
   return (
@@ -725,10 +717,7 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
         actions={
           <ComposerActions>
             {actions}
-            {dictates ? (
-              <DictateButton onStart={dictateStart} disabled={held || module === undefined} />
-            ) : null}
-            {call}
+            <DictateButton onStart={dictateStart} disabled={held || module === undefined} />
             <BoxMore card={box.frame} offers={offers} />
             {beforeSend}
           </ComposerActions>

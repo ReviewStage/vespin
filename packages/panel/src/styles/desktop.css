@@ -826,12 +826,26 @@ body,
   margin-top: 1.6em;
 }
 
-.desktop-shell .ui-call-card[data-surface="floating"] {
+.agent-tab-foot {
+  anchor-name: --agent-tab-foot;
+}
+
+:where(:root):not([data-ui-room="narrow"]) .desktop-shell .ui-call-card[data-surface="floating"] {
   position: fixed;
   z-index: var(--ui-z-toast);
   bottom: calc(var(--ui-space-16) + var(--ui-keyboard-inset));
   left: var(--ui-space-16);
   width: calc(var(--sidebar-width) - 2 * var(--row-inset));
+}
+
+@supports (bottom: anchor(--agent-tab-foot top, 0px)) {
+  :where(:root):not([data-ui-room="narrow"]) .desktop-shell .ui-call-card[data-surface="floating"] {
+    bottom: calc(anchor(--agent-tab-foot top, var(--ui-space-8)) + var(--ui-space-8));
+  }
+}
+
+:where(:root)[data-ui-room="narrow"] .desktop-shell .ui-call-card[data-surface="floating"] {
+  margin: var(--ui-space-8) var(--ui-space-12);
 }
 
 :root {

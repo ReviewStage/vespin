@@ -9,19 +9,12 @@ import {
   SpeakerOffIcon,
 } from "../../icons/lucide-glyphs.js";
 import { useMotionHeld } from "../../use-motion-held.js";
-import {
-  BUTTON_CORNERS,
-  BUTTON_VARIANT,
-  type ButtonCorners,
-  IconButton,
-} from "../button/button.js";
+import { BUTTON_CORNERS, BUTTON_VARIANT, IconButton } from "../button/button.js";
 import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
 import { Tooltip } from "../tooltip/hint.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 
 const AGENT_WORKING_LABEL = `${PRODUCT_NAME} is working on it`;
-
-const CALL_CONTROLS_LABEL = `Call with ${PRODUCT_NAME}`;
 
 export const CALL_DEVICE = {
   MICROPHONE: "microphone",
@@ -113,13 +106,11 @@ export function CallButton({
 export function CallMute({
   device,
   muted,
-  corners = BUTTON_CORNERS.ROUND,
   levels,
   onPress,
 }: {
   device: CallDevice;
   muted: boolean;
-  corners?: ButtonCorners | undefined;
   levels?: CallLevels | undefined;
   onPress: () => void;
 }): React.JSX.Element {
@@ -132,7 +123,7 @@ export function CallMute({
       <Tooltip label={label} fixedCopy>
         <IconButton
           variant={BUTTON_VARIANT.QUIET}
-          corners={corners}
+          corners={BUTTON_CORNERS.ROUND}
           icon={muted ? <mute.Muted /> : <mute.Live />}
           label={label}
           pressed={muted}
@@ -154,41 +145,6 @@ export function EndCallButton({ onPress }: { onPress: () => void }): React.JSX.E
         onClick={onPress}
       />
     </Tooltip>
-  );
-}
-
-export function CallComposerControls({
-  microphone,
-  speaker,
-  levels,
-  onEnd,
-}: {
-  microphone: CallMuteState;
-  speaker: CallMuteState;
-  levels?: CallLevels | undefined;
-  onEnd: () => void;
-}): React.JSX.Element {
-  return (
-    <fieldset
-      className="ui-call-composer-controls m-0 flex min-w-0 flex-none items-center gap-tight-gap border-0 p-0"
-      aria-label={CALL_CONTROLS_LABEL}
-    >
-      <CallMute
-        device={CALL_DEVICE.SPEAKER}
-        corners={BUTTON_CORNERS.SQUARE}
-        muted={speaker.muted}
-        levels={levels}
-        onPress={speaker.onPress}
-      />
-      <CallMute
-        device={CALL_DEVICE.MICROPHONE}
-        corners={BUTTON_CORNERS.SQUARE}
-        muted={microphone.muted}
-        levels={levels}
-        onPress={microphone.onPress}
-      />
-      <EndCallButton onPress={onEnd} />
-    </fieldset>
   );
 }
 

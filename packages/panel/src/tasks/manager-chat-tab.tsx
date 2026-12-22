@@ -1430,7 +1430,6 @@ function useManagerChatBox({
     readonly transcript: Parameters<typeof AgentComposerDock>[0]["transcript"];
     readonly wording?: ComposerWords | undefined;
     readonly firstAsk?: string | undefined;
-    readonly talks?: boolean | undefined;
     readonly replyScope?: RefObject<HTMLElement | null> | undefined;
     readonly takesFocus?: boolean | undefined;
     readonly sendable?: boolean | undefined;
@@ -1455,7 +1454,6 @@ function useManagerChatBox({
         place={{ owner: undefined, route: callRoute, pictures, computerApps }}
         wording={wiring.wording}
         firstAsk={wiring.firstAsk}
-        talks={wiring.talks}
         takesFocus={wiring.takesFocus}
         sendable={wiring.sendable}
         unpaid={wiring.unpaid}
@@ -2416,7 +2414,6 @@ function ManagerThreadTabBody({
                     transcript: THREAD_USAGE,
                     queue: undefined,
                     wording: THREAD_BOX_WORDS,
-                    talks: false,
                     replyScope: logDrawn ? list : undefined,
                     takesFocus,
                     suggestsIn: root,
@@ -2491,7 +2488,6 @@ export function ManagerThreadBox({
               transcript: THREAD_USAGE,
               queue: undefined,
               wording: THREAD_BOX_WORDS,
-              talks: false,
               replyScope,
               takesFocus: false,
               suggestsIn: root,

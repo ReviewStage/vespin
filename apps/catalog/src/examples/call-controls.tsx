@@ -3,8 +3,6 @@ import {
   AVATAR_OUTLINE,
   AVATAR_SIZE,
   Avatar,
-  BUTTON_CORNERS,
-  type ButtonCorners,
   CALL_CARD_SURFACE,
   CALL_DEVICE,
   CallBar,
@@ -119,12 +117,10 @@ const SPEAKING: CallLevels = (draw) => {
 
 function OwnedMute({
   device,
-  corners,
   on = false,
   levels,
 }: {
   device: CallDevice;
-  corners: ButtonCorners;
   on?: boolean;
   levels?: CallLevels;
 }): React.JSX.Element {
@@ -134,7 +130,6 @@ function OwnedMute({
     <CallMute
       device={device}
       muted={muted}
-      corners={corners}
       levels={levels}
       onPress={() => setMuted((was) => !was)}
     />
@@ -149,48 +144,23 @@ function CallControls(): React.JSX.Element {
           <CallButton onPress={stay} />
         </Inline>
       </CatalogSection>
-      <CatalogSection id="call-controls" title="Mutes round and square, both muted, and End call">
+      <CatalogSection id="call-controls" title="Mutes, both muted, and End call">
         <Inline gap={GAP.CONTROL}>
-          <OwnedMute device={CALL_DEVICE.SPEAKER} corners={BUTTON_CORNERS.ROUND} />
-          <OwnedMute device={CALL_DEVICE.MICROPHONE} corners={BUTTON_CORNERS.ROUND} />
-          <OwnedMute device={CALL_DEVICE.SPEAKER} corners={BUTTON_CORNERS.SQUARE} />
-          <OwnedMute device={CALL_DEVICE.MICROPHONE} corners={BUTTON_CORNERS.SQUARE} />
-          <OwnedMute device={CALL_DEVICE.SPEAKER} corners={BUTTON_CORNERS.ROUND} on />
-          <OwnedMute device={CALL_DEVICE.MICROPHONE} corners={BUTTON_CORNERS.ROUND} on />
+          <OwnedMute device={CALL_DEVICE.SPEAKER} />
+          <OwnedMute device={CALL_DEVICE.MICROPHONE} />
+          <OwnedMute device={CALL_DEVICE.SPEAKER} on />
+          <OwnedMute device={CALL_DEVICE.MICROPHONE} on />
           <EndCallButton onPress={stay} />
         </Inline>
       </CatalogSection>
       <CatalogSection
         id="call-rings"
-        title="Mutes ringed as each voice speaks: the voice loud, the caller at half, square, and a muted microphone, which rings for nobody"
+        title="Mutes ringed as each voice speaks: the voice loud, the caller at half, and a muted microphone, which rings for nobody"
       >
         <Inline gap={GAP.CONTROL}>
-          <OwnedMute
-            device={CALL_DEVICE.SPEAKER}
-            corners={BUTTON_CORNERS.ROUND}
-            levels={SPEAKING}
-          />
-          <OwnedMute
-            device={CALL_DEVICE.MICROPHONE}
-            corners={BUTTON_CORNERS.ROUND}
-            levels={SPEAKING}
-          />
-          <OwnedMute
-            device={CALL_DEVICE.SPEAKER}
-            corners={BUTTON_CORNERS.SQUARE}
-            levels={SPEAKING}
-          />
-          <OwnedMute
-            device={CALL_DEVICE.MICROPHONE}
-            corners={BUTTON_CORNERS.SQUARE}
-            levels={SPEAKING}
-          />
-          <OwnedMute
-            device={CALL_DEVICE.MICROPHONE}
-            corners={BUTTON_CORNERS.ROUND}
-            levels={SPEAKING}
-            on
-          />
+          <OwnedMute device={CALL_DEVICE.SPEAKER} levels={SPEAKING} />
+          <OwnedMute device={CALL_DEVICE.MICROPHONE} levels={SPEAKING} />
+          <OwnedMute device={CALL_DEVICE.MICROPHONE} levels={SPEAKING} on />
         </Inline>
       </CatalogSection>
       <CatalogSection

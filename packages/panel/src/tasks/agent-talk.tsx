@@ -1,16 +1,9 @@
 import { continuedByIds } from "@repo/features/agent-continue-model";
 import { AGENT_KIND, type AgentSummary } from "@repo/features/agent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import {
-  CallButton,
-  CallComposerControls,
-  CONFIRM_LOSS,
-  ConfirmDialog,
-  useConfirmDialog,
-} from "@repo/ui";
+import { CallButton, CONFIRM_LOSS, ConfirmDialog, useConfirmDialog } from "@repo/ui";
 import { actorName } from "@repo/ui/actor-model";
 import { neverBusyAct } from "@repo/ui/confirm-state";
-import type { ReactNode } from "react";
 import { confirmFailure } from "../failure-report.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { type CallWhenStarted, useVoiceCall } from "../voice-call.js";
@@ -38,21 +31,13 @@ export interface NewAgentTalk {
   readonly held: boolean;
 }
 
-export function AgentCallButton({
-  into,
-  onStart,
-}: {
-  into: TalkInto | NewAgentTalk;
-  onStart?: (() => void) | undefined;
-}): React.JSX.Element {
+export function AgentCallButton({ into }: { into: TalkInto | NewAgentTalk }): React.JSX.Element {
   const { call, start: startCall, startWhenStarted } = useVoiceCall();
   const dictating = useDictating();
   const starts = "start" in into;
   const onCall = !starts && call?.agentId === into.agentId;
 
   const start = () => {
-    onStart?.();
-
     if ("start" in into) into.start(startWhenStarted());
     else startCall(into);
   };
@@ -77,11 +62,9 @@ export function AgentCallButton({
 export function ListedAgentCallButton({
   agent,
   control,
-  onStart,
 }: {
   agent: AgentSummary;
   control: Pick<AgentsControl, "agents" | "archived" | "me">;
-  onStart?: (() => void) | undefined;
 }): React.JSX.Element | null {
   const { members, former } = useMemberDirectory();
 
@@ -104,29 +87,6 @@ export function ListedAgentCallButton({
         taskId: agent.taskId,
         starter: owner === undefined ? undefined : actorName(owner),
       }}
-      onStart={onStart}
-    />
-  );
-}
-
-export function useAgentCallControls(agentId: string | undefined): ReactNode {
-  const voice = useVoiceCall();
-  const call = agentId !== undefined && voice.call?.agentId === agentId ? voice.call : undefined;
-
-  if (call === undefined) return undefined;
-
-  return (
-    <CallComposerControls
-      microphone={{
-        muted: call.microphoneMuted,
-        onPress: () => voice.setMicrophoneMuted(!call.microphoneMuted),
-      }}
-      speaker={{
-        muted: call.speakerMuted,
-        onPress: () => voice.setSpeakerMuted(!call.speakerMuted),
-      }}
-      levels={voice.levels}
-      onEnd={voice.end}
     />
   );
 }
