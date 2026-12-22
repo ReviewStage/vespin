@@ -40,7 +40,7 @@ import {
 } from "effect/http";
 import { agentPublished } from "../agents/coder-host/published.js";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
-import { installationDriveBuilt } from "../agents/workspace-drive.js";
+import { installationSeedsBuilt } from "../agents/host-workspace-seed.js";
 import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { cadenceOrUnavailable } from "../automations/automation-cadence.js";
 import { queueGithubRuns } from "../automations/automation-github.js";
@@ -665,7 +665,7 @@ const deliveryEndpoint = /* @__PURE__ */ Effect.fn("web/githubWebhookEndpoint")(
 
       const regranted = installationRegranted(event, payload);
 
-      if (regranted !== undefined) yield* installationDriveBuilt(regranted);
+      if (regranted !== undefined) yield* installationSeedsBuilt(regranted);
 
       return hostedJsonResponse(200, { read: 0 });
     }

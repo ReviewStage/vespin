@@ -5,6 +5,7 @@ import { Database } from "@repo/database/core/query";
 import {
   hostWorkspaceSeed,
   hostWorkspaceSeedFailures,
+  recordHostWorkspaceSeedPublished,
 } from "@repo/database/models/host-workspace-seeds";
 import { device } from "@repo/database/schemas/device";
 import { getTestDB, openHost } from "@repo/database/testing";
@@ -13,6 +14,7 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
 import { expect } from "vitest";
+import { keptAfterResponse } from "../http/after-response.js";
 import {
   connectWorkspaceGitHub,
   GITHUB_APP_WITH_TOKENS,
@@ -23,10 +25,12 @@ import {
   openTokenMember,
 } from "../testing/github-app-fake.js";
 import {
+  HostSeedBuilds,
   seedBuildClosed,
   seedBuildOpened,
   seedRoundPolled,
   seedRoundStarted,
+  workspaceSeedBuildsStarted,
 } from "./host-workspace-seed.js";
 import { HostSandbox } from "./machine/host-sandbox.js";
 
@@ -121,6 +125,52 @@ const macSeedBuilt = (reads: string[], memberReads: ReadonlySet<string>) =>
   });
 
 it.layer(getTestDB())("a Mac's workspace seed build", (it) => {
+  it.effect("starts after the answer to a repository change, unless the seed is whole", () =>
+    Effect.gen(function* () {
+      const installation = ownInstallation();
+      const { userId, deviceId, organizationId } = yield* openHost(yield* openTokenMember());
+      const key = { userId, deviceId, organizationId };
+      yield* connectWorkspaceGitHub(organizationId, installation);
+      yield* Database.use((db) =>
+        db
+          .update(device)
+          .set({ capabilities: [DEVICE_CAPABILITY.VM_SEEDS] })
+          .where(eq(device.id, deviceId)),
+      );
+
+      const asked: unknown[] = [];
+      const after = keptAfterResponse();
+
+      const services = Layer.mergeAll(
+        memorySandbox().layer,
+        githubReaching([installation], GITHUB_APP_WITH_TOKENS).layer,
+        after.layer,
+        Layer.succeed(HostSeedBuilds, {
+          started: (each) => Effect.sync(() => void asked.push(each)),
+        }),
+      );
+
+      const changed = workspaceSeedBuildsStarted(organizationId).pipe(Effect.provide(services));
+
+      yield* changed;
+      expect(asked).toEqual([]);
+      yield* after.run;
+      expect(asked).toEqual([key]);
+
+      yield* recordHostWorkspaceSeedPublished({
+        ...key,
+        generation: 1,
+        base: "seed-1.raw",
+        repositories: ["acme/relay", "acme/monolith"],
+        sizeBytes: SEED_BYTES,
+        at: EPOCH,
+      });
+      yield* changed;
+      yield* after.run;
+      expect(asked).toEqual([key]);
+    }),
+  );
+
   it.effect(
     "copies only the repositories its member reads on GitHub and publishes them as the seed's next generation",
     () =>

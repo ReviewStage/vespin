@@ -32,7 +32,7 @@ import { managesWorkspace } from "@repo/features/workspace-role";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { DateTime, Effect, Option, Result } from "effect";
 import type { HttpClient } from "effect/http";
-import { workspaceDriveBuildStarted } from "../agents/workspace-drive.js";
+import { workspaceSeedBuildsStarted } from "../agents/host-workspace-seed.js";
 import type { GitHubRepository } from "../core.js";
 import {
   HOSTED_REFUSAL,
@@ -305,7 +305,7 @@ export const setWorkspaceTokenRepository = /* @__PURE__ */ Effect.fnUntraced(fun
     ? addTokenRepository(userId, change.workspaceId, change.repository)
     : removeTokenRepository(userId, change.workspaceId, change.repository);
 
-  yield* workspaceDriveBuildStarted(change.workspaceId);
+  yield* workspaceSeedBuildsStarted(change.workspaceId);
 
   return yield* workspaceTokenRepositories(userId, change.workspaceId);
 });
@@ -341,7 +341,7 @@ export const setWorkspaceAppRepository = /* @__PURE__ */ Effect.fnUntraced(funct
     ),
   );
 
-  yield* workspaceDriveBuildStarted(change.workspaceId);
+  yield* workspaceSeedBuildsStarted(change.workspaceId);
 
   return yield* answeredListing(userId, place, read);
 });

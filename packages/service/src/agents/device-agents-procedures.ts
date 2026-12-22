@@ -82,6 +82,7 @@ import {
   deviceSandboxRequestsFor,
   settledDeviceAgentLine,
 } from "./device-agent.js";
+import { macSeedWarmed } from "./host-workspace-seed.js";
 import { removeAccountHost } from "./hosts-procedures.js";
 import { settleLostHostTurns } from "./lost-host-turns.js";
 
@@ -343,6 +344,8 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
 
       if (Option.isNone(registered)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
       yield* settleLostHostTurns(registered.value);
+
+      if (input.setup === undefined) yield* macSeedWarmed(userId, deviceId);
 
       return DONE;
     }),

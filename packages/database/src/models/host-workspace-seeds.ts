@@ -1,7 +1,12 @@
-import { and, asc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
+import { and, asc, eq, gte, inArray, isNull, lt, type SQL, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { Effect, type Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { agentTable } from "../schemas/agent.js";
+import { member } from "../schemas/auth.js";
+import { device } from "../schemas/device.js";
 import {
   hostWorkspaceSeedFailureTable,
   hostWorkspaceSeedTable,
@@ -159,6 +164,55 @@ const deleteLandedFailures = SqlSchema.void({
     ),
 });
 
+const lastUsedMembership = alias(member, "last_used_membership");
+
+const lastUsedMembershipOfOwner = sql`(
+  select ${lastUsedMembership.id} from ${member} as "last_used_membership"
+  where ${lastUsedMembership.userId} = ${device.userId}
+  order by (
+    select max(${agentTable.createdAt}) from ${agentTable}
+    where ${agentTable.userId} = ${lastUsedMembership.userId}
+      and ${agentTable.organizationId} = ${lastUsedMembership.organizationId}
+  ) desc nulls last, ${lastUsedMembership.createdAt} desc
+  limit 1
+)`;
+
+const seedingMacs = and(
+  isNull(device.removedAt),
+  sql`${DEVICE_CAPABILITY.VM_SEEDS} = any(${device.capabilities})`,
+);
+
+const seedKeysWhere = (where: SQL | undefined) =>
+  Database.use((db) =>
+    db
+      .select({
+        userId: device.userId,
+        deviceId: device.id,
+        organizationId: member.organizationId,
+      })
+      .from(device)
+      .innerJoin(member, eq(member.id, lastUsedMembershipOfOwner))
+      .where(and(seedingMacs, where)),
+  );
+
+const MacSchema = Schema.Struct({ userId: Schema.String, deviceId: Schema.String });
+
+const findSeedKeyOfMac = SqlSchema.findOneOption({
+  Request: MacSchema,
+  Result: SeedKeySchema,
+  execute: ({ userId, deviceId }) =>
+    seedKeysWhere(and(eq(device.userId, userId), eq(device.id, deviceId))),
+});
+
+const findSeedKeysOfWorkspace = SqlSchema.findAll({
+  Request: Schema.Struct({ organizationId: Schema.String, seenSince: Schema.Date }),
+  Result: SeedKeySchema,
+  execute: ({ organizationId, seenSince }) =>
+    seedKeysWhere(
+      and(eq(member.organizationId, organizationId), gte(device.lastSeenAt, seenSince)),
+    ),
+});
+
 function seedNames(repositories: readonly string[]): readonly string[] {
   return [...new Set(repositories.map((repository) => repository.toLowerCase()))].toSorted();
 }
@@ -171,6 +225,20 @@ export function hostWorkspaceSeed(
   key: HostWorkspaceSeedKey,
 ): HostWorkspaceSeedEffect<Option.Option<HostWorkspaceSeed>> {
   return findSeed(key);
+}
+
+export function hostWorkspaceSeedKeyOfMac(
+  userId: string,
+  deviceId: string,
+): HostWorkspaceSeedEffect<Option.Option<HostWorkspaceSeedKey>> {
+  return findSeedKeyOfMac({ userId, deviceId });
+}
+
+export function hostWorkspaceSeedKeysOfWorkspace(
+  organizationId: string,
+  seenSince: Date,
+): HostWorkspaceSeedEffect<readonly HostWorkspaceSeedKey[]> {
+  return findSeedKeysOfWorkspace({ organizationId, seenSince });
 }
 
 export interface HostWorkspaceSeedPublished extends HostWorkspaceSeedKey {

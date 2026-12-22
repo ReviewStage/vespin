@@ -26,6 +26,7 @@ import { MESSAGE_CHANNEL, TURN_FAILURE, TURN_STATUS } from "../../core.js";
 import type { GitHubApp } from "../../github/github-app.js";
 import { afterResponse } from "../../http/after-response.js";
 import { hostedStoreOrUnavailable } from "../../http/http-effect.js";
+import { macSeedWarmed } from "../host-workspace-seed.js";
 import { runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
 import { SESSION_RESET_OUTCOME } from "../sessions/agent-sessions.js";
 import { agentLogIds } from "./agent-log.js";
@@ -504,6 +505,7 @@ export function hostWriteCarriedOn<A, E, R>(
         "a returned Mac's carry-ons",
         Effect.asVoid(carryOnHostReturned(sessionsFor, userId, deviceId, handOn)),
       );
+      yield* macSeedWarmed(userId, deviceId);
     }
 
     return answer;

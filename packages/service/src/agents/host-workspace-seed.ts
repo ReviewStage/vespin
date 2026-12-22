@@ -1,14 +1,22 @@
 import { createHash, randomUUID } from "node:crypto";
-import { workspaceDriveOwner } from "@repo/database/models/base-drive-repositories";
+import type { StoreFailure } from "@repo/database/core/query";
+import {
+  baseDriveWorkspaceOfInstallation,
+  workspaceDriveOwner,
+} from "@repo/database/models/base-drive-repositories";
 import { hostAgentOf, hostMachineOf } from "@repo/database/models/host-sandboxes";
 import {
+  type HostWorkspaceSeed,
   type HostWorkspaceSeedKey,
   hostWorkspaceSeed,
   hostWorkspaceSeedFailures,
+  hostWorkspaceSeedKeyOfMac,
+  hostWorkspaceSeedKeysOfWorkspace,
   recordHostWorkspaceSeedFailures,
   recordHostWorkspaceSeedLost,
   recordHostWorkspaceSeedPublished,
 } from "@repo/database/models/host-workspace-seeds";
+import { MAC_PRESENCE } from "@repo/features/agent-wire";
 import { SANDBOX_SEED } from "@repo/features/sandbox-request-wire";
 import {
   type SandboxRunning,
@@ -21,6 +29,7 @@ import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Clock, Context, DateTime, Duration, Effect, Option } from "effect";
 import { GitHubApp } from "../github/github-app.js";
 import { afterResponse } from "../http/after-response.js";
+import { logStoreFailure } from "../http/store-failure.js";
 import type { RepositoryCredential } from "./github-credential.js";
 import { HostSandbox } from "./machine/host-sandbox.js";
 import { handoverWarned, WORKSPACE_TO_AGENT } from "./machine/sandbox-checkout.js";
@@ -40,6 +49,7 @@ import {
   connectedRepositories,
   credentialsOf,
   WORKSPACE_DRIVE,
+  workspaceDriveBuildStarted,
   workspaceFolderOf,
 } from "./workspace-drive.js";
 
@@ -54,6 +64,12 @@ const HOST_SEED = {
 } as const;
 
 const NOTHING_HELD: readonly string[] = [];
+
+const heldIn = (seed: Option.Option<HostWorkspaceSeed>) =>
+  Option.match(seed, {
+    onNone: () => NOTHING_HELD,
+    onSome: (each) => each.repositories,
+  });
 
 const SEED_FAILURE = {
   UNREADABLE: "the member cannot read it on GitHub",
@@ -238,11 +254,7 @@ export const seedBuildOpened = Effect.fn("web/seedBuildOpened")(function* (
 
   yield* failuresRecorded(key, unreadable);
   const seed = yield* hostWorkspaceSeed(key);
-
-  const held = Option.match(seed, {
-    onNone: () => NOTHING_HELD,
-    onSome: (each) => each.repositories,
-  });
+  const held = heldIn(seed);
 
   const wanted = new Set(readable.map((each) => workspaceFolderOf(each.fullName)));
   const prune = held.filter((folder) => !wanted.has(folder));
@@ -518,6 +530,63 @@ const seedMissesAny = (key: HostWorkspaceSeedKey, held: readonly string[]) =>
     ),
   );
 
+const unwholeSeedBuilt = (key: HostWorkspaceSeedKey, seed: Option.Option<HostWorkspaceSeed>) =>
+  Effect.gen(function* () {
+    if (!(yield* seedMissesAny(key, heldIn(seed)))) return;
+    yield* (yield* HostSeedBuilds).started(key);
+  });
+
+const seedWarmed = (key: HostWorkspaceSeedKey) =>
+  Effect.flatMap(hostWorkspaceSeed(key), (seed) => unwholeSeedBuilt(key, seed));
+
+const seedsWarmed = <R>(
+  why: string,
+  keys: Effect.Effect<readonly HostWorkspaceSeedKey[], StoreFailure, R>,
+) =>
+  Effect.gen(function* () {
+    const app = yield* Effect.serviceOption(GitHubApp);
+
+    if (Option.isNone(app)) return;
+    yield* afterResponse(
+      why,
+      Effect.flatMap(keys, (each) => Effect.forEach(each, seedWarmed, { discard: true })).pipe(
+        Effect.provideService(GitHubApp, app.value),
+        Effect.catch((failure) =>
+          Effect.logWarning(`a Mac's workspace seed was not warmed: ${failure._tag}`),
+        ),
+      ),
+    );
+  });
+
+export const macSeedWarmed = (userId: string, deviceId: string) =>
+  seedsWarmed(
+    "a connected Mac's workspace seed build",
+    Effect.map(hostWorkspaceSeedKeyOfMac(userId, deviceId), Option.toArray),
+  );
+
+const workspaceMacSeedsWarmed = (organizationId: string) =>
+  seedsWarmed(
+    "a workspace's Mac seed builds",
+    Effect.flatMap(Clock.currentTimeMillis, (now) =>
+      hostWorkspaceSeedKeysOfWorkspace(organizationId, new Date(now - MAC_PRESENCE.FRESH_MS)),
+    ),
+  );
+
+export const workspaceSeedBuildsStarted = (workspaceId: string) =>
+  Effect.andThen(workspaceDriveBuildStarted(workspaceId), workspaceMacSeedsWarmed(workspaceId));
+
+export const installationSeedsBuilt = (installationId: number) =>
+  Effect.flatMap(
+    Effect.orElseSucceed(
+      Effect.tapError(baseDriveWorkspaceOfInstallation(installationId), logStoreFailure),
+      () => Option.none(),
+    ),
+    (workspace) =>
+      Option.isNone(workspace)
+        ? Effect.void
+        : workspaceSeedBuildsStarted(workspace.value.workspaceId),
+  );
+
 interface LaunchingAgent {
   readonly id: string;
   readonly sandboxProvider?: string | null;
@@ -565,17 +634,9 @@ export const launchSeedOf = Effect.fn("web/launchSeedOf")(function* (agent: Laun
   if (!Option.exists(machine, (each) => each.seeds)) return undefined;
   const seed = yield* hostWorkspaceSeed(key);
 
-  const held = Option.match(seed, {
-    onNone: () => NOTHING_HELD,
-    onSome: (each) => each.repositories,
-  });
-
   yield* afterResponse(
     "a launch's Mac workspace seed build",
-    Effect.gen(function* () {
-      if (!(yield* seedMissesAny(key, held))) return;
-      yield* (yield* HostSeedBuilds).started(key);
-    }).pipe(Effect.provideService(GitHubApp, app)),
+    Effect.provideService(unwholeSeedBuilt(key, seed), GitHubApp, app),
   );
 
   return Option.match(seed, { onNone: () => undefined, onSome: (each) => each.base });
