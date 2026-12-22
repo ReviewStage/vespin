@@ -247,7 +247,6 @@ env:
 - scrollUntilVisible:
     element:
       id: "settings-git"
-    direction: UP
 - assertNotVisible:
     id: "settings-preferences"
 - tapOn:
