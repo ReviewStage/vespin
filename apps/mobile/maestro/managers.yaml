@@ -1,7 +1,6 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
-  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -347,7 +346,7 @@ env:
           index: -1
 - runFlow:
     when:
-      true: ${SIDE_RAIL == 'true'}
+      true: ${FLOATING_TABS != 'true'}
     commands:
       - swipe:
           start: "50%, 40%"
