@@ -99,7 +99,7 @@ const TurnSchema = Schema.Struct({
   step: Schema.optionalKey(StepSchema),
   calls: Schema.Record(Schema.String, Schema.String),
   running: Schema.optionalKey(Schema.Record(Schema.String, Schema.Number)),
-  labels: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  labels: Schema.optionalKey(Schema.Record(Schema.String, Schema.NullOr(Schema.String))),
   heard: Schema.optionalKey(HeardThinkingSchema),
   activity: Schema.optionalKey(Schema.String),
   waiting: Schema.optionalKey(Schema.Boolean),
@@ -343,14 +343,17 @@ function withoutLabel(turn: Turn, callId: string): Turn {
 
 function activityOf(turn: Turn): string | undefined {
   if (turn.waiting === true || turn.retrying === true) return undefined;
-  const labels = Object.entries(turn.labels ?? {});
+  const calls = Object.entries(turn.labels ?? {});
 
-  if (labels.length > 0) {
+  if (calls.length > 0) {
     const startedAt = (callId: string) => turn.running?.[callId] ?? 0;
 
-    return labels.reduce((newest, each) =>
-      startedAt(each[0]) >= startedAt(newest[0]) ? each : newest,
-    )[1];
+    return calls
+      .flatMap(([callId, label]) => (label === null ? [] : [{ label, at: startedAt(callId) }]))
+      .reduce<{ label: string; at: number } | undefined>(
+        (newest, each) => (newest === undefined || each.at >= newest.at ? each : newest),
+        undefined,
+      )?.label;
   }
 
   return turn.heard === undefined ? undefined : thinkingActivity(turn.heard);
@@ -587,11 +590,7 @@ class Fold {
       input,
     });
 
-    const label = toolActivity({
-      tool: moment.name,
-      input: isRecord(moment.input) ? moment.input : undefined,
-      summary: moment.summary,
-    });
+    const label = toolActivity(moment.summary) ?? null;
 
     const held = {
       ...told,

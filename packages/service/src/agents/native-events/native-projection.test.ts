@@ -54,7 +54,7 @@ interface Provider {
   readonly name: string;
   readonly harness: Harness;
   readonly read: (message: WireValue, held: NativeHeld) => readonly NativeMoment[];
-  readonly running: string;
+  readonly running: string | null;
   readonly thinks: readonly WireValue[];
   readonly starts: WireValue;
   readonly settles: WireValue;
@@ -84,7 +84,7 @@ const PROVIDERS: readonly Provider[] = [
     name: "Codex",
     harness: "codex",
     read: codexMoments,
-    running: "Running pnpm test",
+    running: null,
     thinks: [
       codexNotice("item/reasoning/summaryTextDelta", { itemId: "r", delta: "**Reading the" }),
       codexNotice("item/reasoning/summaryTextDelta", { itemId: "r", delta: " store**" }),
@@ -146,18 +146,20 @@ function activities({ harness, read }: Provider, messages: readonly WireValue[])
 
 describe("a turn's live activity", () => {
   it.each(PROVIDERS)(
-    "$name: a heading as it closes, a running call over any heading, thinking once it settles, and none while it writes",
+    "$name: a heading as it closes, a running call by the model's own words alone, and none once it settles or writes",
     (provider) => {
       const { thinks, starts, settles, writes, running } = provider;
 
-      expect(activities(provider, [...thinks, starts, settles, writes])).toEqual([
-        "Thinking",
+      const labeled = running === null ? [] : [running];
+
+      expect(activities(provider, [...thinks, starts, settles, ...thinks, writes])).toEqual([
         "Reading the store",
-        running,
-        "Thinking",
+        ...labeled,
+        null,
+        "Reading the store",
         null,
       ]);
-      expect(activities(provider, [starts, ...thinks])).toEqual([running]);
+      expect(activities(provider, [starts, ...thinks])).toEqual(labeled);
     },
   );
 

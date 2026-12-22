@@ -286,6 +286,7 @@ function workflowTurn(lineId: string): readonly RunnerEvent[] {
     toolResult("toolu_inbox", '{"status":"accepted","inbox":[]}'),
     toolUse("toolu_Bash", "Bash", {
       command: `sleep 45 && echo ${NONCE}`,
+      description: "Wait for the probe",
       run_in_background: true,
     }),
     toolUse("toolu_wake", "ScheduleWakeup", { delaySeconds: 60, reason: "wait" }),
@@ -368,17 +369,17 @@ it.layer(SUITE)("the runner events route", (it) => {
         const events = workflowTurn(agent.lineId);
         yield* updateTask(agent.userId, agent.taskId, { status: TASK_STATUS.DONE });
 
-        const running = yield* post(agent.bearer, events.slice(0, 3));
-        const writing = yield* transcriptOf(agent.target.conversationId);
-        const first = yield* post(agent.bearer, events.slice(3, 11));
+        const running = yield* post(agent.bearer, events.slice(0, 7));
+        const waiting = yield* transcriptOf(agent.target.conversationId);
+        const first = yield* post(agent.bearer, events.slice(7, 11));
         const midway = yield* transcriptOf(agent.target.conversationId);
         const reopened = yield* taskStatusOf(agent.userId, agent.taskId);
         const last = yield* post(agent.bearer, events.slice(11));
         const { rows, turns: settled } = yield* transcriptOf(agent.target.conversationId);
 
-        assert.deepEqual(running.body, { applied: 3, sequence: 2 });
-        assert.deepEqual(first.body, { applied: 8, sequence: 10 });
-        assert.equal(writing.rows.at(-1)?.activity, `Writing ${NONCE}.txt`);
+        assert.deepEqual(running.body, { applied: 7, sequence: 6 });
+        assert.deepEqual(first.body, { applied: 4, sequence: 10 });
+        assert.equal(waiting.rows.at(-1)?.activity, "Wait for the probe");
         assert.equal(rows.at(-1)?.activity, null);
         assert.deepEqual(last.body, { applied: 4, sequence: 14 });
         assert.equal(reopened, TASK_STATUS.IN_PROGRESS);
