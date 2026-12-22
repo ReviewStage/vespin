@@ -90,14 +90,10 @@ export function useManagerConnections(agentId: string): ManagerConnections {
 
     if ("failure" in latest) return latest;
 
-    const answer = await acts[ACT_KIND.AGENTS_ALLOW_SERVERS]({
+    return acts[ACT_KIND.AGENTS_ALLOW_SERVERS]({
       agentId,
       allowedServers: managerServersChanged(latest.allowedServers, change),
     });
-
-    await client.invalidateQueries({ queryKey });
-
-    return answer;
   };
 
   return {
@@ -131,7 +127,7 @@ export function useManagerConnections(agentId: string): ManagerConnections {
     change: (change) => {
       if (!you || saving !== undefined) return;
       setSaving(change);
-      void write(() => save(change), {
+      void write(() => save(change).finally(() => client.invalidateQueries({ queryKey })), {
         refused: (answer) => ("failure" in answer ? MANAGER_CONNECTIONS_WORDS.UNSAVED : undefined),
         unanswered: MANAGER_CONNECTIONS_WORDS.UNSAVED,
         went: BUZZ.SELECTION,
