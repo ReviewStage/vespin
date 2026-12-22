@@ -66,8 +66,8 @@ export function useLinkStandings(
   );
 }
 
-export function useTranscriptLinkStandings(
-  items: readonly TranscriptItem[],
+export function useWordsLinkStandings(
+  built: readonly string[],
   repository: string | null,
   workspaceId: string | undefined,
 ): (page: string) => LinkStanding | undefined {
@@ -77,7 +77,6 @@ export function useTranscriptLinkStandings(
     select: workspaceId === undefined ? selectNothing : selectWorkspaces,
   });
 
-  const built = useMemo(() => transcriptGithubWords(items), [items]);
   const words = useKept(built, keptItems);
 
   return useLinkStandings(
@@ -85,4 +84,14 @@ export function useTranscriptLinkStandings(
     repository,
     workspaces?.find((each) => each.id === workspaceId),
   );
+}
+
+export function useTranscriptLinkStandings(
+  items: readonly TranscriptItem[],
+  repository: string | null,
+  workspaceId: string | undefined,
+): (page: string) => LinkStanding | undefined {
+  const words = useMemo(() => transcriptGithubWords(items), [items]);
+
+  return useWordsLinkStandings(words, repository, workspaceId);
 }

@@ -1197,6 +1197,7 @@ export function FeedCard({
   const drawing: ThreadDrawing = useMemo(
     () => ({
       repository,
+      linkStanding: undefined,
       onOpenLink: onOpenLink ?? NO_OPEN_LINK,
       pictureSource,
       pictureSize,
