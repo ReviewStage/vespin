@@ -211,9 +211,10 @@ export function ShareExtensionPage() {
   }, [snapshot]);
 
   const onPicked = useCallback(
-    (place: Pick<ShareDestination, "id" | "kind">) => {
-      pickedId.current = place.id;
-      readChat(place);
+    (place: Pick<ShareDestination, "id" | "kind"> | undefined) => {
+      pickedId.current = place?.id;
+
+      if (place !== undefined) readChat(place);
     },
     [readChat],
   );

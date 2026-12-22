@@ -80,7 +80,9 @@ export interface SharePageProps {
   readonly destinations: ShareDestinations | undefined;
   readonly chats?: ReadonlyMap<string, ShareChat> | undefined;
   readonly failedChats?: ReadonlySet<string> | undefined;
-  readonly onPicked?: ((place: Pick<ShareDestination, "id" | "kind">) => void) | undefined;
+  readonly onPicked?:
+    | ((place: Pick<ShareDestination, "id" | "kind"> | undefined) => void)
+    | undefined;
   readonly readerId?: string | undefined;
   readonly barRoom?: number | undefined;
   readonly words: string;
@@ -144,9 +146,11 @@ export function SharePage(props: SharePageProps) {
   const shownKind = picked?.kind;
 
   useEffect(() => {
-    if (shownId !== undefined && shownKind !== undefined) {
-      onPicked?.({ id: shownId, kind: shownKind });
-    }
+    onPicked?.(
+      shownId === undefined || shownKind === undefined
+        ? undefined
+        : { id: shownId, kind: shownKind },
+    );
   }, [onPicked, shownId, shownKind]);
 
   const heldFor = (
