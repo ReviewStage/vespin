@@ -422,7 +422,7 @@ env:
 - tapOn: "Details"
 - tapOn: "Overview"
 - extendedWaitUntil:
-    visible: "Agents, 5"
+    visible: "Agents, 10"
     timeout: 10000
 - scrollUntilVisible:
     element: "Build teammate invitations"
