@@ -433,6 +433,7 @@ export function removeHost(userId: string, id: string): HostEffect<string | unde
         if (removed === undefined) return undefined;
         yield* retireRunners({ userId, deviceId: id });
         yield* markHostSandboxesOnDeviceDeleted(userId, id);
+        yield* settleGoneDeviceAgentLaunches(userId, [id]);
 
         return removed.txid;
       }),

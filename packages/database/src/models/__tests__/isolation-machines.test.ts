@@ -35,6 +35,7 @@ import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
 import { device } from "../../schemas/device.js";
+import { deviceAgentLine } from "../../schemas/device-agent.js";
 import { HOST_SANDBOX_STATE } from "../../schemas/host-sandbox.js";
 import { machineCommandDeviceListener } from "../../schemas/machine-command.js";
 import { conversations, messages } from "../../schemas/storage.js";
@@ -587,6 +588,38 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
         const other = yield* openAccount();
 
         assert.deepEqual(yield* liveDeviceAgents(other.userId, owner.deviceId), []);
+      }),
+    );
+
+    it.effect("removing a host settles open launches and clears their sealed secrets", () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount();
+
+        yield* enrollOwnDevice(owner.userId, {
+          id: owner.deviceId,
+          version: "0.1.0",
+          secretHash: `secret-${randomUUID()}`,
+        });
+
+        const line = Option.getOrThrow(
+          yield* queueDeviceAgentLine(owner.userId, launch(owner.agentId)),
+        );
+
+        expect(yield* removeHost(owner.userId, owner.deviceId)).toBeDefined();
+        expect(yield* deviceAgentLinesWaiting(owner.userId, owner.deviceId)).toEqual([]);
+
+        const [stored] = yield* Database.use((db) =>
+          db
+            .select({
+              settledAt: deviceAgentLine.settledAt,
+              sealedSecrets: deviceAgentLine.sealedSecrets,
+            })
+            .from(deviceAgentLine)
+            .where(eq(deviceAgentLine.id, line.id)),
+        );
+
+        expect(stored?.settledAt).not.toBeNull();
+        expect(stored?.sealedSecrets).toBeNull();
       }),
     );
   });
