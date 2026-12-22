@@ -1,6 +1,6 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { Data, Effect, Option, Redacted, Result, Schema } from "effect";
+import { Effect, Option, Redacted, Result, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import {
   Database,
@@ -42,12 +42,7 @@ const StampSchema = Schema.Struct({ name: Schema.String, updatedAt: InstantColum
 export interface SetAgentVariable {
   readonly name: string;
   readonly sealed: SealedWorkspaceVariable;
-  readonly redactable: boolean;
 }
-
-export class AgentSecretNotRedactable extends Data.TaggedError("AgentSecretNotRedactable")<{
-  readonly name: string;
-}> {}
 
 const sealedColumns = {
   keyVersion: variable.keyVersion,
@@ -106,14 +101,13 @@ const findStamps = SqlSchema.findAll({
     ),
 });
 
-const upsertRow = SqlSchema.findAll({
+const upsertRow = SqlSchema.void({
   Request: Schema.Struct({
     agentId: Schema.String,
     ...SealedRowSchema.fields,
     by: Schema.String,
     now: Schema.Date,
   }),
-  Result: Schema.Struct({ secret: Schema.Boolean }),
   execute: ({ by, now, ...row }) =>
     Database.use((db) =>
       db
@@ -129,8 +123,7 @@ const upsertRow = SqlSchema.findAll({
             updatedBy: by,
             updatedAt: now,
           },
-        })
-        .returning({ secret: variable.secret }),
+        }),
     ),
 });
 
@@ -142,11 +135,11 @@ const deleteRow = SqlSchema.void({
     ),
 });
 
-function asMember<E>(
+function asMember(
   userId: string,
   managerId: string,
-  write: Effect.Effect<void, E, DatabaseServices>,
-): Effect.Effect<boolean, E | StoreFailure, DatabaseServices> {
+  write: EnvironmentEffect<void>,
+): EnvironmentEffect<boolean> {
   return inTransaction(
     Effect.gen(function* () {
       if (Option.isNone(yield* lockPrivateManager({ managerId, userId }))) return false;
@@ -170,20 +163,14 @@ export function setAgentVariables(
   variables: readonly SetAgentVariable[],
   secret: boolean,
   now: Date,
-): Effect.Effect<boolean, AgentSecretNotRedactable | StoreFailure, DatabaseServices> {
+): EnvironmentEffect<boolean> {
   return asMember(
     userId,
     managerId,
     Effect.forEach(
       variables,
-      ({ name, sealed, redactable }) =>
-        Effect.flatMap(
-          upsertRow({ agentId: managerId, name, ...sealed, secret, by: userId, now }),
-          (saved) =>
-            !redactable && saved.some((row) => row.secret)
-              ? Effect.fail(new AgentSecretNotRedactable({ name }))
-              : Effect.void,
-        ),
+      ({ name, sealed }) =>
+        upsertRow({ agentId: managerId, name, ...sealed, secret, by: userId, now }),
       { discard: true },
     ),
   );

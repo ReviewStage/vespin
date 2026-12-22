@@ -6,8 +6,4 @@ export const agentVariablesSaveRequestSchema = EffectSchema.Struct({
   variables: savedVariablesSchema,
 });
 
-export const secretNotRedactableDataSchema = EffectSchema.Struct({
-  message: EffectSchema.optionalKey(EffectSchema.String),
-});
-
 export type AgentVariablesSaveRequest = typeof agentVariablesSaveRequestSchema.Type;

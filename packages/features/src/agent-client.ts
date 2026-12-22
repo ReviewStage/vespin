@@ -22,10 +22,7 @@ import {
   agentPermissionModeRequestSchema,
   approvalAnswerRequestSchema,
 } from "./agent-approval-wire.js";
-import type {
-  AgentEnvironmentAnswerView,
-  AgentVariablesSaveAnswerView,
-} from "./agent-environment-view.js";
+import type { AgentEnvironmentAnswerView } from "./agent-environment-view.js";
 import type { AgentVariablesSaveRequest } from "./agent-environment-wire.js";
 import type { AgentFollowersAnswerView } from "./agent-followers-view.js";
 import {
@@ -1691,7 +1688,7 @@ export class HostedAgentClient {
   saveVariables(
     agentId: string,
     body: AgentVariablesSaveRequest,
-  ): Effect.Effect<AgentVariablesSaveAnswerView, never, HttpClient.HttpClient> {
+  ): Effect.Effect<AgentEnvironmentAnswerView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.agentEnvironment.save, { params: { id: agentId }, body });
   }
 

@@ -79,7 +79,6 @@ export const HOSTED_REFUSAL_STATUS = {
   [HOSTED_API_ERROR.ID_TAKEN]: HOSTED_HTTP_STATUS.CONFLICT,
   [HOSTED_API_ERROR.UPLOAD_NOT_KEPT]: HOSTED_HTTP_STATUS.CONFLICT,
   [HOSTED_API_ERROR.SANDBOX_SIZE_FIXED]: HOSTED_HTTP_STATUS.CONFLICT,
-  [HOSTED_API_ERROR.SECRET_NOT_REDACTABLE]: HOSTED_HTTP_STATUS.BAD_REQUEST,
 } as const;
 
 type HostedRefusalSlug = keyof typeof HOSTED_REFUSAL_STATUS;
@@ -101,7 +100,6 @@ export type HostedRefusal = {
   readonly heldUntil?: number;
   readonly hostRemoved?: true;
   readonly approvalStatus?: ApprovalStatus;
-  readonly message?: string;
 };
 
 export type UserIdResolver<Input = Request> = (
@@ -168,7 +166,6 @@ export const HOSTED_REFUSAL = {
   ID_TAKEN: { error: HOSTED_API_ERROR.ID_TAKEN },
   UPLOAD_NOT_KEPT: { error: HOSTED_API_ERROR.UPLOAD_NOT_KEPT },
   SANDBOX_SIZE_FIXED: { error: HOSTED_API_ERROR.SANDBOX_SIZE_FIXED },
-  SECRET_NOT_REDACTABLE: { error: HOSTED_API_ERROR.SECRET_NOT_REDACTABLE },
 } as const satisfies Record<string, HostedRefusal>;
 
 export function planLimitReached(resetsAt: number | undefined, capped = false): HostedRefusal {
@@ -199,10 +196,6 @@ export function billingRequired(
 
 export function approvalSettled(approvalStatus: ApprovalStatus): HostedRefusal {
   return { ...HOSTED_REFUSAL.APPROVAL_SETTLED, approvalStatus };
-}
-
-export function secretNotRedactable(message: string): HostedRefusal {
-  return { ...HOSTED_REFUSAL.SECRET_NOT_REDACTABLE, message };
 }
 
 export function hostUpgradeNeeded(minimumVersion: string): HostedRefusal {

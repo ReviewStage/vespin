@@ -24,7 +24,7 @@ export const agentEnvironmentContract = {
     .input(managerParams)
     .output(answer),
   save: declaredProcedure
-    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.SECRET_NOT_REDACTABLE))
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
     .meta(bodyCap(SAVE_BODY_BYTES))
     .meta(openapi({ method: HTTP_METHOD.POST, path: ENVIRONMENT, inputStructure: "detailed" }))
     .input(exactBodyInput(managerParams, agentVariablesSaveRequestSchema))

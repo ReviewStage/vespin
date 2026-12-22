@@ -12,7 +12,6 @@ import {
   openWorkspace,
   WORKSPACE_ROLE,
 } from "@repo/database/testing";
-import { HOSTED_API_ERROR } from "@repo/features";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { Effect, Layer, Option } from "effect";
 import { HostedEnvironment } from "../environment.js";
@@ -85,26 +84,24 @@ it.layer(SUITE)("a private Manager's variables", (it) => {
       }),
   );
 
-  it.effect("are refused, and none saved, when the runner would not redact one", () =>
+  it.effect("save a secret the runner would not redact, and hand it to the Manager", () =>
     Effect.gen(function* () {
       const { creator, manager } = yield* openTeam;
+      const own = yield* agentOf(creator, manager.id);
 
       for (const value of ["", "a1b2c3d", "correct_horse_battery"]) {
-        const refused = yield* Effect.flip(
-          saveAgentVariables(ring, creator, manager.id, {
-            secret: true,
-            variables: [SECRET, { name: "WEAK", value }],
-          }),
-        );
+        const { variables } = yield* saveAgentVariables(ring, creator, manager.id, {
+          secret: true,
+          variables: [{ name: "WEAK", value }],
+        });
 
-        expect(refused).toEqual({
-          error: HOSTED_API_ERROR.SECRET_NOT_REDACTABLE,
-          message:
-            "WEAK wasn't saved. Use at least 8 characters, with a number or a symbol other than _, so it can be hidden in transcripts.",
+        expect(variables).toMatchObject([{ name: "WEAK", secret: true }]);
+        expect(variables[0]).not.toHaveProperty("value");
+        expect(yield* agentEnvironmentOf(own, AGENT_MACHINE.VERCEL)).toEqual({
+          WEAK: value,
+          APP_RUNNER_SECRET_NAMES: "WEAK",
         });
       }
-
-      expect(yield* listAgentEnvironment(ring, creator, manager.id)).toEqual({ variables: [] });
     }),
   );
 
@@ -122,14 +119,7 @@ it.layer(SUITE)("a private Manager's variables", (it) => {
         { ...SHARED, secret: false },
       ]);
 
-      expect(yield* Effect.flip(saved(true, "LOG_LEVEL", "debug"))).toMatchObject({
-        error: HOSTED_API_ERROR.SECRET_NOT_REDACTABLE,
-      });
-
       yield* saved(true, SHARED.name, SHARED.value);
-      expect(yield* Effect.flip(saved(false, SHARED.name, "debug"))).toMatchObject({
-        error: HOSTED_API_ERROR.SECRET_NOT_REDACTABLE,
-      });
 
       const { variables } = yield* saved(false, SHARED.name, "eu-west-1");
       expect(variables).toMatchObject([

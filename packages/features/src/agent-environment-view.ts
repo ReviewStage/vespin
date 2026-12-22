@@ -24,17 +24,11 @@ export const agentEnvironmentAnswerViewSchema = answerView(agentEnvironmentContr
 
 export type AgentEnvironmentAnswerView = typeof agentEnvironmentAnswerViewSchema.Type;
 
-export const agentVariablesSaveAnswerViewSchema = answerView(agentEnvironmentContract.save);
-
-export type AgentVariablesSaveAnswerView = typeof agentVariablesSaveAnswerViewSchema.Type;
-
 export function agentVariablesRefusedWords(
-  refused: Extract<AgentVariablesSaveAnswerView, { readonly failure: string }>,
+  refused: Extract<AgentEnvironmentAnswerView, { readonly failure: string }>,
   otherwise: string,
 ): string {
   switch (refused.failure) {
-    case AGENT_ENVIRONMENT_FAILURE.SECRET_NOT_REDACTABLE:
-      return refused.message ?? otherwise;
     case AGENT_ENVIRONMENT_FAILURE.NOT_FOUND:
       return "This Manager can't be found. It may be gone.";
     default:
