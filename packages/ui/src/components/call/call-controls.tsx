@@ -38,6 +38,34 @@ const MUTE = {
   },
 } as const;
 
+export const CALL_SHARE_STATE = {
+  IDLE: "idle",
+  SHARING: "sharing",
+} as const;
+
+export type CallShareState = (typeof CALL_SHARE_STATE)[keyof typeof CALL_SHARE_STATE];
+
+export interface CallShareSource {
+  readonly name: string | undefined;
+  readonly preview: MediaStream | undefined;
+}
+
+export type CallShare =
+  | {
+      readonly state: typeof CALL_SHARE_STATE.IDLE;
+      readonly onShare: () => void;
+    }
+  | {
+      readonly state: typeof CALL_SHARE_STATE.SHARING;
+      readonly source: CallShareSource;
+      readonly onStop: () => void;
+    };
+
+export const CALL_SHARE_LABEL = {
+  SHARE: "Share a window",
+  STOP: "Stop sharing",
+} as const;
+
 export interface CallStatus {
   readonly stageWord: string | undefined;
   readonly agent: { readonly action: string | undefined } | undefined;
@@ -148,6 +176,24 @@ export function EndCallButton({ onPress }: { onPress: () => void }): React.JSX.E
   );
 }
 
+export function CallShareButton({ share }: { share: CallShare }): React.JSX.Element {
+  const sharing = share.state === CALL_SHARE_STATE.SHARING;
+  const label = sharing ? CALL_SHARE_LABEL.STOP : CALL_SHARE_LABEL.SHARE;
+
+  return (
+    <Tooltip label={label}>
+      <IconButton
+        variant={BUTTON_VARIANT.QUIET}
+        corners={BUTTON_CORNERS.ROUND}
+        icon={sharing ? <GLYPH.SCREEN_SHARE_OFF /> : <GLYPH.SCREEN_SHARE />}
+        label={label}
+        pressed={sharing}
+        onClick={sharing ? share.onStop : share.onShare}
+      />
+    </Tooltip>
+  );
+}
+
 const BAR =
   "ui-call-bar @container/ui-call-bar mx-auto my-0 flex max-w-page-measure flex-wrap items-center gap-x-block-gap gap-y-control-gap";
 
@@ -207,6 +253,7 @@ export function CallBar({
   microphone,
   speaker,
   levels,
+  share,
   onEnd,
   titled = false,
 }: {
@@ -214,6 +261,7 @@ export function CallBar({
   microphone: CallMuteState;
   speaker: CallMuteState;
   levels?: CallLevels | undefined;
+  share?: CallShare | undefined;
   onEnd: () => void;
   titled?: boolean | undefined;
 }): React.JSX.Element {
@@ -234,6 +282,7 @@ export function CallBar({
             levels={levels}
             onPress={microphone.onPress}
           />
+          {share === undefined ? null : <CallShareButton share={share} />}
         </div>
         <EndCallButton onPress={onEnd} />
       </div>

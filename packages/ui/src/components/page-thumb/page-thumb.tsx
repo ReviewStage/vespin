@@ -1,4 +1,4 @@
-import { type ReactNode, type Ref, useState } from "react";
+import { type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 import { CARD_CORNER, CARD_ELEMENT, CARD_LOOK, CARD_PADDING, Card } from "../card/card.js";
 import { EDGE_CLIP_ELEMENT, EDGE_CLIP_LAYOUT, EdgeClip } from "../edge-clip/edge-clip.js";
 import { VideoStill } from "../video-player/video-still.js";
@@ -34,6 +34,40 @@ export interface PageThumbFrame {
   lazy?: boolean | undefined;
 }
 
+function StreamFrame({
+  stream,
+  fit,
+}: {
+  stream: MediaStream;
+  fit: PageThumbFit;
+}): React.JSX.Element {
+  const video = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const element = video.current;
+
+    if (element === null) return;
+    element.srcObject = stream;
+
+    return () => {
+      element.srcObject = null;
+    };
+  }, [stream]);
+
+  return (
+    <video
+      ref={video}
+      className={`ui-page-thumb-image pointer-events-none size-full ${FIT_CLASS[fit]}`}
+      muted
+      autoPlay
+      playsInline
+      disablePictureInPicture
+      tabIndex={-1}
+      aria-hidden="true"
+    />
+  );
+}
+
 export function PageThumb({
   size = PAGE_THUMB_SIZE.CARD,
   fit = PAGE_THUMB_FIT.COVER,
@@ -41,6 +75,7 @@ export function PageThumb({
   frameRef,
   image,
   video,
+  stream,
   glyph,
   onMediaError,
 }: {
@@ -50,6 +85,7 @@ export function PageThumb({
   frameRef?: Ref<HTMLIFrameElement> | undefined;
   image?: string | undefined;
   video?: string | undefined;
+  stream?: MediaStream | undefined;
   glyph?: ReactNode;
   onMediaError?: (() => void) | undefined;
 }): React.JSX.Element {
@@ -89,6 +125,7 @@ export function PageThumb({
             onError={onMediaError}
           />
         )}
+        {stream === undefined ? null : <StreamFrame stream={stream} fit={fit} />}
         {frame === undefined ? null : (
           <iframe
             ref={frameRef}
