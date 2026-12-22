@@ -46,7 +46,12 @@ function mountSetup(listing: Partial<GitHubRepositoriesAnswer>): HTMLElement {
   handState(
     {},
     {
-      account: { status: ACCOUNT_STATUS.SIGNED_IN, id: ACCOUNT_ID },
+      account: {
+        status: ACCOUNT_STATUS.SIGNED_IN,
+        id: ACCOUNT_ID,
+        email: "ada@example.com",
+        provider: "github",
+      },
       [LIVE_READ.GITHUB_TOKEN]: {
         [ACCOUNT_ID]: {
           rows: {
@@ -56,6 +61,7 @@ function mountSetup(listing: Partial<GitHubRepositoriesAnswer>): HTMLElement {
               status: GITHUB_TOKEN_STATUS.VERIFIED,
               statusAt: 1,
               addedAt: 1,
+              expiresAt: null,
             },
           },
         },
