@@ -1,6 +1,12 @@
 import { type ReactNode, useId } from "react";
 import { cn } from "../../cn.js";
 import { Checkbox as ShadcnCheckbox } from "../../shadcn/checkbox.js";
+import {
+  CHOICE_BOX_CORNER,
+  CHOICE_BOX_FRAME,
+  CHOICE_BOX_MARK,
+  CHOICE_BOX_MARK_INK,
+} from "../choice-list/choice-box.js";
 
 export const CHECKBOX_SIZE = {
   REGULAR: "regular",
@@ -29,11 +35,13 @@ const CHECKBOX =
 const BOX_ALONE =
   "relative pointer-coarse:before:absolute pointer-coarse:before:top-1/2 pointer-coarse:before:left-1/2 pointer-coarse:before:size-touch pointer-coarse:before:[transform:translate(-50%,-50%)] pointer-coarse:before:content-['']";
 
-const BOX_SIZE = {
-  [CHECKBOX_SIZE.REGULAR]: undefined,
-  [CHECKBOX_SIZE.CHOICE]:
-    "size-4 rounded-choice-box border-[1.5px] not-data-checked:not-data-indeterminate:border-muted-foreground [&_svg]:stroke-4",
-} as const satisfies Record<CheckboxSize, string | undefined>;
+const BOX_CHOICE = cn(
+  CHOICE_BOX_FRAME,
+  CHOICE_BOX_CORNER,
+  "not-data-checked:not-data-indeterminate:border-muted-foreground [&_svg]:hidden",
+);
+
+const BOX_CHOICE_MARK = cn(CHOICE_BOX_MARK, CHOICE_BOX_MARK_INK);
 
 const DETAIL =
   "ui-checkbox-detail min-w-0 pl-[calc(var(--spacing-select-box)+var(--spacing-icon-gap))]";
@@ -87,7 +95,12 @@ export function Checkbox({
       data-words={words}
     >
       <ShadcnCheckbox
-        className={cn("ui-checkbox-box", words && BOX_ON_LINE, BOX_SIZE[size])}
+        className={cn(
+          "ui-checkbox-box",
+          words && BOX_ON_LINE,
+          size === CHECKBOX_SIZE.CHOICE && BOX_CHOICE,
+          size === CHECKBOX_SIZE.CHOICE && checked && !mixed && BOX_CHOICE_MARK,
+        )}
         id={id}
         name={name}
         checked={checked}
