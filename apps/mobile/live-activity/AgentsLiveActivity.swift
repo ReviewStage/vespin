@@ -369,7 +369,7 @@ enum LiveMetric {
   static let mark: CGFloat = 24
   static let headerMark: CGFloat = 17
   static let headerGap: CGFloat = 12
-  static let markGap: CGFloat = 7
+  static let countScale: CGFloat = 0.75
   static let gap: CGFloat = 10
   static let rowSpacing: CGFloat = 9
   static let trailingRoom: CGFloat = 8
@@ -385,14 +385,16 @@ struct LiveHeader: View {
   let state: AgentsActivityAttributes.ContentState
 
   var body: some View {
-    HStack(spacing: LiveMetric.markGap) {
+    HStack(spacing: LiveMetric.gap) {
       Image("ProductMark")
         .resizable()
         .scaledToFit()
         .frame(width: LiveMetric.headerMark, height: LiveMetric.headerMark)
+        .frame(width: LiveMetric.mark)
         .accessibilityHidden(true)
       Text(state.countText)
         .contentTransition(.numericText(value: Double(state.running)))
+        .minimumScaleFactor(LiveMetric.countScale)
     }
     .font(.headline)
     .monospacedDigit()
