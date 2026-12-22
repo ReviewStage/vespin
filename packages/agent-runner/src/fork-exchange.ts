@@ -1,8 +1,9 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { Option, Schema } from "effect";
 import { AGY_FOLDER } from "./pins.js";
 import { MCP_SERVER } from "./protocol.js";
+import { writePrivately } from "./write-privately.js";
 
 const EXCHANGES_FILE = `${AGY_FOLDER.IN_HOME}/vespin-fork-exchanges.json`;
 
@@ -152,6 +153,5 @@ export function writeForkExchanges(
     return;
   }
 
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  writeFileSync(path, JSON.stringify({ sessionId, exchanges }), { mode: 0o600 });
+  writePrivately(path, JSON.stringify({ sessionId, exchanges }));
 }

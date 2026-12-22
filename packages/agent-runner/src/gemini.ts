@@ -1,13 +1,5 @@
 import { randomUUID } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -120,6 +112,7 @@ import {
   type TurnFilesSummary,
 } from "./protocol.js";
 import { RUNNER_SPAN } from "./trace.js";
+import { writePrivately } from "./write-privately.js";
 
 const decodeLine = Schema.decodeUnknownOption(Schema.fromJsonString(InputLineSchema));
 
@@ -473,6 +466,7 @@ interface GeminiLaunch {
   settledMessage: string | undefined;
   forkUsage: Usage | undefined;
   exchanges: readonly ForkExchange[];
+  telling: readonly ForkExchange[];
   readonly keepExchanges: (exchanges: readonly ForkExchange[]) => Effect.Effect<void>;
   state: LaunchState;
   waiting: Outgoing[];
@@ -577,19 +571,6 @@ function writeBashEnv(baseUrl: string | undefined): string {
   });
 
   return path;
-}
-
-function writePrivately(to: string, contents: string | Buffer): void {
-  const copying = `${to}.${randomUUID()}`;
-  mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
-
-  try {
-    writeFileSync(copying, contents, { flag: "wx", mode: 0o600 });
-    renameSync(copying, to);
-  } catch (cause) {
-    rmSync(copying, { force: true });
-    throw cause;
-  }
 }
 
 function copyMachineSignIn(machineHome: string, home: string): void {
@@ -985,7 +966,7 @@ const sendPrompt = Effect.fn("agent-runner/gemini/sendPrompt")(function* (
 
   const instructions = launch.instructionsDue ? (launch.context.config.instructions ?? "") : "";
 
-  const words = compact ? outgoing.text : yield* withExchanges(launch, outgoing.text);
+  const words = compact ? outgoing.text : withExchanges(launch, outgoing.text);
 
   const text = compact
     ? COMPACT_COMMAND
@@ -1078,22 +1059,24 @@ const keepExchanges = Effect.fn("agent-runner/gemini/keepExchanges")(function* (
     fork.running === undefined ? [] : [exchangeOf(fork, fork.running, false)],
   );
 
-  yield* launch.keepExchanges([...launch.exchanges, ...underWay]);
+  yield* launch.keepExchanges([...launch.telling, ...launch.exchanges, ...underWay]);
 });
 
-const withExchanges = Effect.fn("agent-runner/gemini/withExchanges")(function* (
-  launch: GeminiLaunch,
-  text: string,
-) {
-  const { exchanges } = launch;
-
-  if (exchanges.length === 0) return text;
+function withExchanges(launch: GeminiLaunch, text: string): string {
+  launch.telling = [...launch.telling, ...launch.exchanges];
   launch.exchanges = [];
 
-  for (const { thread } of exchanges) launch.threads.add(thread);
-  yield* keepExchanges(launch);
+  for (const { thread } of launch.telling) launch.threads.add(thread);
 
-  return [text, ...exchanges.map(exchangeWords)].join("\n\n");
+  return [text, ...launch.telling.map(exchangeWords)].join("\n\n");
+}
+
+const exchangesTold = Effect.fn("agent-runner/gemini/exchangesTold")(function* (
+  launch: GeminiLaunch,
+) {
+  if (launch.telling.length === 0) return;
+  launch.telling = [];
+  yield* keepExchanges(launch);
 });
 
 const promptFork = Effect.fn("agent-runner/gemini/promptFork")(function* (
@@ -1608,6 +1591,12 @@ const takePromptEnded = Effect.fn("agent-runner/gemini/takePromptEnded")(functio
     refusedSteer ? undefined : signal.usage,
   );
 
+  const error = refusedSteer
+    ? undefined
+    : (signal.error ?? (stopReason === STOP_CANCELED ? undefined : agyErrorOf(prompt.heard.said)));
+
+  if (error === undefined && !prompt.compact) yield* exchangesTold(launch);
+
   if (state.stopping) {
     const waiting = launch.waiting;
     launch.waiting = [];
@@ -1617,10 +1606,6 @@ const takePromptEnded = Effect.fn("agent-runner/gemini/takePromptEnded")(functio
 
     return undefined;
   }
-
-  const error = refusedSteer
-    ? undefined
-    : (signal.error ?? (stopReason === STOP_CANCELED ? undefined : agyErrorOf(prompt.heard.said)));
 
   yield* sayQuota(launch, error !== undefined);
 
@@ -2024,6 +2009,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
     threads: new Set(),
     settledMessage: undefined,
     forkUsage: undefined,
+    telling: [],
     exchanges: readForkExchanges(home, opened.session.sessionId),
     keepExchanges: (exchanges) =>
       Effect.try(() => writeForkExchanges(home, opened.session.sessionId, exchanges)).pipe(

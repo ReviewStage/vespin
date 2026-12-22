@@ -1617,6 +1617,36 @@ it.effect("tells the next launch what a fork did where this one ends before its 
   }),
 );
 
+it.effect("tells the next launch what a fork did where the prompt that carried it failed", () =>
+  Effect.gen(function* () {
+    const env = sandboxEnv();
+    const gate = yield* Deferred.make<void>();
+
+    const manager = yield* managerAtWork(
+      {
+        working: [{ gate }, { error: { code: -32603, message: "no answer" } }],
+        forks: [[FORK_TURN]],
+      },
+      MANAGER_CONFIG,
+      env,
+    );
+
+    yield* manager.write(message("What color?", LINE.THIRD, THREAD.B));
+    yield* until(() => postedOf(manager.service.applied, FORK_REPLY.sessionUpdate).length === 1);
+    yield* Deferred.succeed(gate, undefined);
+    yield* until(() => manager.idles() === 2);
+    yield* manager.write(message("Thanks.", LINE.FOURTH, THREAD.A));
+    expect(yield* Fiber.join(manager.run)).toBe(RUNNER_END.FAILED);
+
+    const next = yield* launch([{ sessions: [FAKE_SESSION], prompts: [{}] }], fakeService(), env);
+    yield* next.write({ ...CONFIG, manager: true, session: FAKE_SESSION });
+    yield* next.write(message("Go on.", LINE.FIRST, THREAD.A));
+    yield* Fiber.join(next.run);
+
+    expect(textOfPrompt(promptsTo(next.agy.spawned[0], FAKE_SESSION)[0])).toContain("It is blue.");
+  }),
+);
+
 it.effect("hands a failed fork's message back with what the fork had already done", () =>
   Effect.gen(function* () {
     const manager = yield* managerAtWork({
