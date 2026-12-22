@@ -47,10 +47,16 @@ const CREATE_TIMEOUT = Duration.seconds(20);
 const SUCCESS_STATUS = { LEAST: 200, MOST: 299 } as const;
 
 const PANEL_DATA_CHANNEL = {
-  CLIENT_EVENTS: ["session.input_audio.mute", "session.input_audio.unmute", "session.close"],
+  CLIENT_EVENTS: [
+    "session.input_audio.mute",
+    "session.input_audio.unmute",
+    "session.close",
+    "session.instructions.append",
+  ],
   SERVER_EVENTS: [
     "session.started",
     "session.closed",
+    "session.resumed",
     "session.input_audio.muted",
     "session.input_audio.unmuted",
   ],

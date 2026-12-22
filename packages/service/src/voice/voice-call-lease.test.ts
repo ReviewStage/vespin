@@ -2,13 +2,16 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
+import { readAgentQueue } from "@repo/database/models/agent-queue-store";
 import { readVoiceCall } from "@repo/database/models/voice-calls";
+import { messages } from "@repo/database/schemas/storage";
 import { hostedUsage } from "@repo/database/schemas/usage";
 import { voiceCallTable } from "@repo/database/schemas/voice-call";
 import { getTestDB } from "@repo/database/testing";
 import { memorySandbox } from "@repo/sandbox/testing";
+import { HTTP_STATUS, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Clock, Duration, Effect, Fiber, Layer, Option, Queue } from "effect";
+import { Clock, Deferred, Duration, Effect, Fiber, Layer, Option, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { HostedEnvironment } from "../environment.js";
@@ -25,8 +28,9 @@ import {
   VESPIN_VOICE_KEY,
   VOICE_CALLER_ENVIRONMENT,
 } from "../testing/voice-callers.js";
-import { LIVE_SIDEBAND_EVENT } from "./live-sideband.js";
+import { LIVE_SIDEBAND_EVENT, liveEventsOf } from "./live-sideband.js";
 import { VOICE_CALL_LEASE, VOICE_CALL_LIMIT } from "./voice-call-bounds.js";
+import { voiceCallDelegations } from "./voice-call-delegations.js";
 import type { VoiceCallObserver } from "./voice-call-holder.js";
 import {
   holdVoiceCall,
@@ -43,6 +47,14 @@ const SPOKEN = "session.input_transcript.delta";
 const MUTED = "session.input_audio.muted";
 
 const UNMUTED = "session.input_audio.unmuted";
+
+const VOICED = "session.output_transcript.delta";
+
+const DELEGATED = "session.delegation.created";
+
+const VIDEO_DELTA = "session.delegation.video.delta";
+
+const SCREEN_PIXELS = "c2NyZWVuLXBpeGVscy1vZi1hLW1lbWJlcnMtd2luZG93";
 
 interface Heard {
   readonly eventId: string;
@@ -83,6 +95,14 @@ const metered = (callerId: string) =>
       .select({ voiceSeconds: hostedUsage.voiceSeconds })
       .from(hostedUsage)
       .where(eq(hostedUsage.userId, callerId)),
+  );
+
+const storedOf = (userId: string) =>
+  Effect.flatMap(Database, (db) =>
+    db
+      .select({ role: messages.role, parts: messages.parts, metadata: messages.metadata })
+      .from(messages)
+      .where(eq(messages.userId, userId)),
   );
 
 const countedCalls = (callerId: string) =>
@@ -363,6 +383,96 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
 
         assert.equal(Option.isNone(yield* readVoiceCall(callerId, call.id)), true);
         assert.deepEqual(yield* metered(callerId), [{ voiceSeconds: 3600 }]);
+      }),
+  );
+
+  it.effect("the sideband drops a camera frame unread and keeps the events around it", () =>
+    Effect.gen(function* () {
+      const frames = [SPOKEN, VIDEO_DELTA, SPOKEN].map((type, index) => ({
+        text: JSON.stringify({ type, event_id: `event_${index}`, delta: SCREEN_PIXELS }),
+      }));
+
+      const events = yield* Stream.runCollect(liveEventsOf(Stream.fromIterable(frames)));
+
+      expect(Array.from(events, (event) => event.eventId)).toEqual(["event_0", "event_2"]);
+    }),
+  );
+
+  it.effect(
+    "a handoff the voice model makes from what it sees, with the developer silent, hands the agent its words, and words it says after a handoff go with the next",
+    () =>
+      Effect.gen(function* () {
+        const { call, callerId, agentId } = yield* openVoiceCall;
+        yield* startedNow(call.id);
+        const session = fakeLiveSession(30);
+        const leases = yield* recordingLeases(true);
+        const titles = recordingHttpClient(() => jsonResponse({}, HTTP_STATUS.UNAUTHORIZED));
+        const attached = Deferred.makeUnsafe<void>();
+        const description = "Safari shows a red banner reading Card declined on the checkout page.";
+
+        const listening: typeof voiceCallDelegations = (holder) =>
+          voiceCallDelegations(holder).pipe(
+            Effect.tap(() => Deferred.succeed(attached, undefined)),
+          );
+
+        yield* Effect.gen(function* () {
+          const holding = yield* Effect.forkChild(
+            holdVoiceCall({ callId: call.id, callerId, epoch: 1, delivery: 1 }, listening),
+          );
+
+          yield* Deferred.await(attached);
+          yield* session.say(VOICED, { delta: description, start_ms: 0, end_ms: 900 });
+          yield* Effect.repeat(Effect.andThen(TestClock.adjust("1 second"), storedOf(callerId)), {
+            until: (rows) => JSON.stringify(rows).includes("Card declined"),
+            times: 30,
+          });
+          yield* session.say(DELEGATED, {
+            delegation: { id: "item_screen", target: "client", type: "delegation" },
+            offset_ms: 1_000,
+          });
+          yield* Effect.repeat(Effect.andThen(TestClock.adjust("1 second"), storedOf(callerId)), {
+            until: (rows) => rows.some((row) => JSON.stringify(row).includes("voice assistant")),
+            times: 30,
+          });
+          yield* session.say(VOICED, {
+            delta: " The total reads zero.",
+            start_ms: 1_100,
+            end_ms: 1_500,
+          });
+          yield* session.say(DELEGATED, {
+            delegation: { id: "item_total", target: "client", type: "delegation" },
+            offset_ms: 1_600,
+          });
+          yield* Effect.repeat(
+            Effect.andThen(TestClock.adjust("1 second"), readAgentQueue(callerId, agentId)),
+            {
+              until: (queue) => Option.isSome(queue) && queue.value.messages.length > 0,
+              times: 30,
+            },
+          );
+          yield* session.say(LIVE_SIDEBAND_EVENT.CLOSED, { usage: { seconds: 30 } });
+
+          expect(yield* Fiber.join(holding)).toBe(VOICE_CALL_HELD.ENDED);
+        }).pipe(Effect.provide(Layer.mergeAll(world(session, leases), titles.layer)));
+
+        const stored = yield* storedOf(callerId);
+
+        expect(stored).toContainEqual(
+          expect.objectContaining({
+            role: "user",
+            parts: [
+              expect.objectContaining({
+                text: `The call's voice assistant said: ${description}`,
+              }),
+            ],
+          }),
+        );
+        expect(session.sent).not.toContain("session.thinking.append");
+        expect(
+          Option.getOrThrow(yield* readAgentQueue(callerId, agentId)).messages.map(
+            (message) => message.text,
+          ),
+        ).toEqual(["The call's voice assistant said: The total reads zero."]);
       }),
   );
 });
