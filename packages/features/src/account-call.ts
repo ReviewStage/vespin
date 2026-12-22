@@ -323,11 +323,9 @@ export function accountCall(options: AccountCallOptions): AccountCallEffects {
       const renewal = yield* identify(current);
       const renewable = current.renew !== undefined && identity.authorization !== undefined;
 
-      if (renewal && renewable && renewal.authorization === identity.authorization) {
-        return { failure: { fault: CALL_FAULT.UNRENEWED } };
-      }
+      const unchanged = renewal?.authorization === identity.authorization;
 
-      if (!renewal || renewal.authorization === identity.authorization) {
+      if (!renewal || (unchanged && !renewable)) {
         const standing = yield* settled(withinDeadline(read(first.read.refusal)));
 
         return "read" in standing ? { answer: standing.read } : standing;
@@ -336,6 +334,8 @@ export function accountCall(options: AccountCallOptions): AccountCallEffects {
       if (renewal.holder !== identity.holder) {
         return { failure: { fault: CALL_FAULT.HOLDER_CHANGED } };
       }
+
+      if (unchanged) return { failure: { fault: CALL_FAULT.UNRENEWED } };
 
       const retried = yield* settled(attemptDecidingRefusal(request, renewal.authorization, read));
 

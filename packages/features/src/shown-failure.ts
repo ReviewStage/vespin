@@ -652,7 +652,10 @@ function sendableError(
 
 function unansweredOf(chain: readonly CauseFacts[]): boolean {
   return chain.some(
-    (facts) => facts.fault === CALL_FAULT.NETWORK || facts.name === DEADLINE_ERROR_NAME,
+    (facts) =>
+      facts.fault === CALL_FAULT.NETWORK ||
+      facts.fault === CALL_FAULT.UNRENEWED ||
+      facts.name === DEADLINE_ERROR_NAME,
   );
 }
 
