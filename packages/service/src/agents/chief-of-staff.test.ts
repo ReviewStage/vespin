@@ -4,13 +4,17 @@ import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { writeAccountTimeZone } from "@repo/database/models/account-time-zone";
 import { readAgent } from "@repo/database/models/agent-store";
 import { listAutomations } from "@repo/database/models/automation-store";
+import { ensureChiefOfStaff } from "@repo/database/models/chief-of-staff";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey, setProviderKeyStatus } from "@repo/database/models/provider-key-store";
 import { getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
+import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { MANAGER_ROLE } from "@repo/features/agent-wire";
 import { BUILT_IN_AUTOMATION } from "@repo/features/automation-presets";
 import { AUTOMATION_ACTION, AUTOMATION_TARGET } from "@repo/features/automation-wire";
+import { harnessOfProvider } from "@repo/features/harness-spec";
+import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -25,9 +29,20 @@ import {
   AutomationCadence,
   AutomationCadenceUnavailable,
 } from "../automations/automation-cadence.js";
+import { modelCatalogOf } from "../providers/model-catalog.js";
 import { AGENT_KEY_RING, connectAgentApiKeys } from "../testing/agent-credentials.js";
+import { NO_GITHUB } from "../testing/github-app-fake.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
+import { scriptedHarnessLayer } from "../testing/native-harness-fake.js";
 import { chiefOfStaffEnsured, resolvedChiefOfStaffCheckInPrompt } from "./chief-of-staff.js";
+import { introduceOpenedManager } from "./coder-host/manager-intro.js";
+import { routedSessions } from "./coder-host/runtime-sessions.js";
+import {
+  SESSION_CANCEL_OUTCOME,
+  SESSION_RESET_OUTCOME,
+  SESSION_SEND_OUTCOME,
+  type TypedTurn,
+} from "./sessions/agent-sessions.js";
 
 const REFUSING_CADENCE = {
   keep: () => Effect.fail(new AutomationCadenceUnavailable({ operation: "keep", code: "refused" })),
@@ -257,4 +272,64 @@ it("serves the live weekday check-in prompt to existing Chiefs of Staff while ke
       { managerRole: null },
     ),
   ).toBe(withRanking);
+});
+
+const opens: string[] = [];
+
+const FIRST_OPEN_REFUSED = scriptedHarnessLayer((account) => ({
+  open: () =>
+    Effect.sync(() => {
+      opens.push(account);
+
+      return opens.length === 1
+        ? ({ outcome: SESSION_SEND_OUTCOME.FAILED, status: 503 } as const)
+        : ({ outcome: SESSION_SEND_OUTCOME.ACCEPTED, sessionId: `wrun_${account}` } as const);
+    }),
+  send: (sessionId) =>
+    Effect.succeed({ outcome: SESSION_SEND_OUTCOME.ACCEPTED, sessionId, deliveryId: sessionId }),
+  cancel: () => Effect.succeed({ outcome: SESSION_CANCEL_OUTCOME.ACCEPTED }),
+  reset: () => Effect.succeed({ outcome: SESSION_RESET_OUTCOME.RESET }),
+}));
+
+const opening = Layer.mergeAll(
+  getTestDB(),
+  memorySandbox().layer,
+  LOCAL_AGENT_ENVIRONMENT,
+  NO_GITHUB,
+  FIRST_OPEN_REFUSED,
+  modelCatalogOf([
+    {
+      id: AGENT_DEFAULT_CHOICE.model,
+      name: "Claude Opus 5.5",
+      provider: MODEL_PROVIDER.ANTHROPIC,
+      efforts: ["low", "medium", "high", "max"],
+    },
+  ]),
+);
+
+it.layer(opening)("a Chief of Staff whose greeting never ran", (it) => {
+  it.effect("greets its member as they open its chat, until its greeting goes through", () =>
+    Effect.gen(function* () {
+      const { userId, workspaceId } = yield* madeChief;
+      yield* connectAgentApiKeys(userId, { providers: [PROVIDER_KEY_PROVIDER.ANTHROPIC] });
+
+      const made = yield* ensureChiefOfStaff(
+        { userId, workspaceId },
+        {
+          model: AGENT_DEFAULT_CHOICE.model,
+          effort: AGENT_DEFAULT_CHOICE.effort,
+          runtime: harnessOfProvider(MODEL_PROVIDER.ANTHROPIC),
+          permissionMode: AGENT_PERMISSION_MODE.FULL_ACCESS,
+        },
+      );
+
+      const opened = () =>
+        introduceOpenedManager(routedSessions<TypedTurn>(userId), Option.getOrThrow(made), userId);
+
+      const greeted = [yield* opened(), yield* opened(), yield* opened()];
+
+      assert.deepEqual(greeted, [false, true, false]);
+      assert.equal(opens.length, 2);
+    }),
+  );
 });

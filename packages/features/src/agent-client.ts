@@ -44,6 +44,7 @@ import {
   type AgentDeleteAnswerView,
   type AgentDoneThreadView,
   type AgentGitHubImageView,
+  type AgentGreetAnswerView,
   type AgentInboxAnsweredView,
   type AgentInboxAttachmentView,
   type AgentInboxItemHomeView,
@@ -1805,6 +1806,10 @@ export class HostedAgentClient {
     hold?: AgentChatHold,
   ): Effect.Effect<AgentWarmAnswerView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.agents.warm, { id: agentId, ...hold });
+  }
+
+  greet(agentId: string): Effect.Effect<AgentGreetAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.agents.greet, { id: agentId });
   }
 
   rewind(

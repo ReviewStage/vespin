@@ -917,6 +917,10 @@ export const agentWarmAnswerViewSchema = answerView(agentsContract.warm);
 
 export type AgentWarmAnswerView = typeof agentWarmAnswerViewSchema.Type;
 
+const agentGreetAnswerViewSchema = answerView(agentsContract.greet);
+
+export type AgentGreetAnswerView = typeof agentGreetAnswerViewSchema.Type;
+
 export const agentRunActionParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   actionId: EffectSchema.NonEmptyString,

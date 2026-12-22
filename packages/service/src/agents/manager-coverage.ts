@@ -268,6 +268,7 @@ export const MANAGER_EXCLUSIONS = {
   agents: {
     readButton: SCREEN_ONLY,
     pressButton: SCREEN_ONLY,
+    greet: SCREEN_ONLY,
     remindThread: MEMBER_ONLY,
     doneThread: MEMBER_ONLY,
     answerApproval: SECURITY,

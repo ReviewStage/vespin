@@ -99,6 +99,7 @@ import { askedPullRequest, githubReadRefusal, pullRequestNumberOf } from "./aske
 import { queueAtTouch } from "./coder-host/agent-queue.js";
 import { answeredApproval } from "./coder-host/approval-answer.js";
 import { retryBoot } from "./coder-host/boot.js";
+import { introduceOpenedManager } from "./coder-host/manager-intro.js";
 import { ownsOf } from "./coder-host/manager-match.js";
 import { startManager } from "./coder-host/manager-start.js";
 import { harnessTakesMode } from "./coder-host/permission-mode.js";
@@ -771,6 +772,17 @@ export function agentsProcedures(
       );
 
       return { warm: true as const };
+    }),
+    greet: signedIn.greet.effect(function* ({ input, context }) {
+      const agentId = yield* pathUuid(input.id);
+
+      const greeted = yield* introduceOpenedManager(
+        routedSessions<TypedTurn>(context.userId),
+        agentId,
+        context.userId,
+      );
+
+      return { greeted };
     }),
     clear: signedIn.clear.effect(function* ({ input, context }) {
       return { agent: yield* clearedAgentById(writer, context.userId, input.id) };
