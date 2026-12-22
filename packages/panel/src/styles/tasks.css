@@ -1715,7 +1715,7 @@ li:is(:hover, [data-dragging]) .agent-queue-lead[data-queue-handle] .agent-queue
   flex: 0 0 auto;
 }
 
-.pull-request-mark.pull-request-stack-mark {
+.pull-request-mark.pull-request-row-mark {
   width: var(--ui-control-icon);
   height: var(--ui-control-icon);
 }

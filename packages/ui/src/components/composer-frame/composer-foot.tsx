@@ -210,11 +210,15 @@ function StopButton({ stop }: { stop: ComposerStop }): React.JSX.Element {
 
 export function ComposerFootNote({ note }: { note: ComposerNote }): React.JSX.Element {
   return (
-    <div className="ui-composer-foot-note flex flex-col items-start gap-tight-gap">
-      <ErrorState onRetry={note.onRetry} remedy={note.remedy} failure={note.failure}>
+    <div className="ui-composer-foot-note">
+      <ErrorState
+        onRetry={note.onRetry}
+        remedy={note.remedy}
+        also={note.mends}
+        failure={note.failure}
+      >
         {note.words}
       </ErrorState>
-      {note.mends}
     </div>
   );
 }
