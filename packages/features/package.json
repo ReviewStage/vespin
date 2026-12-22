@@ -102,6 +102,7 @@
     "./transcript-copy": "./src/transcript-copy.js",
     "./transcript-line-preview": "./src/transcript-line-preview.js",
     "./transcript-lines": "./src/transcript-lines.js",
+    "./system-calls": "./src/system-calls.js",
     "./voice-call-failure": "./src/voice-call-failure.js",
     "./voice-call-lines": "./src/voice-call-lines.js",
     "./voice-call-session": "./src/voice-call-session.js",
