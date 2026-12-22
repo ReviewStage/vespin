@@ -194,6 +194,7 @@ function windowOf(target: ConversationTarget, reached: SQL, past: MessageCursor 
         turnId: sql<string | null>`${messages.turnId}`,
         role: messages.role,
         metadata: sql<WindowRow["metadata"]>`${messages.metadata}`,
+        activity: messages.activity,
         sender: messages.sender,
         senderName: messages.senderName,
         senderModel: messages.senderModel,

@@ -31,6 +31,9 @@ const NOTIFICATION = {
   ITEM_STARTED: "item/started",
   ITEM_COMPLETED: "item/completed",
   AGENT_MESSAGE_DELTA: "item/agentMessage/delta",
+  REASONING_SUMMARY_DELTA: "item/reasoning/summaryTextDelta",
+  REASONING_TEXT_DELTA: "item/reasoning/textDelta",
+  REASONING_SUMMARY_PART: "item/reasoning/summaryPartAdded",
   PLAN_UPDATED: "turn/plan/updated",
   TOKEN_USAGE: "thread/tokenUsage/updated",
   COMPACTED: "thread/compacted",
@@ -771,6 +774,16 @@ export function codexMoments(message: WireValue, held: NativeHeld): readonly Nat
         ],
         onNone: () => [],
       });
+    case NOTIFICATION.REASONING_SUMMARY_DELTA:
+    case NOTIFICATION.REASONING_TEXT_DELTA:
+      return Option.match(readDelta(params), {
+        onSome: ({ delta }): readonly NativeMoment[] => [
+          { kind: NATIVE_MOMENT.THINKING_HEARD, text: delta },
+        ],
+        onNone: () => [],
+      });
+    case NOTIFICATION.REASONING_SUMMARY_PART:
+      return [{ kind: NATIVE_MOMENT.THINKING_HEARD, text: "\n" }];
     case NOTIFICATION.PLAN_UPDATED:
       return planMoments(params, held.sequence);
     case NOTIFICATION.TOKEN_USAGE:

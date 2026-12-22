@@ -311,7 +311,12 @@ const transcriptOf = (conversationId: string) =>
     const db = yield* Database;
 
     const rows = yield* db
-      .select({ role: messages.role, parts: messages.parts, turnId: messages.turnId })
+      .select({
+        role: messages.role,
+        parts: messages.parts,
+        turnId: messages.turnId,
+        activity: messages.activity,
+      })
       .from(messages)
       .where(eq(messages.conversationId, conversationId))
       .orderBy(asc(messages.seq));
@@ -363,13 +368,18 @@ it.layer(SUITE)("the runner events route", (it) => {
         const events = workflowTurn(agent.lineId);
         yield* updateTask(agent.userId, agent.taskId, { status: TASK_STATUS.DONE });
 
-        const first = yield* post(agent.bearer, events.slice(0, 11));
+        const running = yield* post(agent.bearer, events.slice(0, 3));
+        const writing = yield* transcriptOf(agent.target.conversationId);
+        const first = yield* post(agent.bearer, events.slice(3, 11));
         const midway = yield* transcriptOf(agent.target.conversationId);
         const reopened = yield* taskStatusOf(agent.userId, agent.taskId);
         const last = yield* post(agent.bearer, events.slice(11));
         const { rows, turns: settled } = yield* transcriptOf(agent.target.conversationId);
 
-        assert.deepEqual(first.body, { applied: 11, sequence: 10 });
+        assert.deepEqual(running.body, { applied: 3, sequence: 2 });
+        assert.deepEqual(first.body, { applied: 8, sequence: 10 });
+        assert.equal(writing.rows.at(-1)?.activity, `Writing ${NONCE}.txt`);
+        assert.equal(rows.at(-1)?.activity, null);
         assert.deepEqual(last.body, { applied: 4, sequence: 14 });
         assert.equal(reopened, TASK_STATUS.IN_PROGRESS);
         assert.deepEqual(

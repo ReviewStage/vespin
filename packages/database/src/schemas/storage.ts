@@ -116,6 +116,7 @@ export const messages = pgTable(
     role: text("role").$type<MessageRole>().notNull(),
     parts: jsonb("parts").$type<StoredUIMessage["parts"]>().notNull(),
     metadata: jsonb("metadata").$type<StoredMessageMetadata>(),
+    activity: text("activity"),
     createdAt: createdAt(),
     finishedAt: timestamptz("finished_at"),
     revision: bigint("revision", { mode: "number" }),

@@ -789,6 +789,25 @@ const updateMessageParts = SqlSchema.void({
   },
 });
 
+const updateMessageActivity = SqlSchema.void({
+  Request: Schema.Struct({
+    id: Schema.String,
+    conversationId: Schema.String,
+    activity: Schema.NullOr(Schema.String),
+  }),
+  execute: (row) => {
+    const bumped = bumpedRevision(row.conversationId);
+
+    return Database.use((db) =>
+      db
+        .with(bumped)
+        .update(messages)
+        .set({ activity: row.activity, revision: landedRevision(bumped) })
+        .where(eq(messages.id, row.id)),
+    );
+  },
+});
+
 const finishMessage = SqlSchema.void({
   Request: Schema.Struct({
     id: Schema.String,
@@ -805,6 +824,7 @@ const finishMessage = SqlSchema.void({
         .update(messages)
         .set({
           parts: row.parts,
+          activity: null,
           finishedAt: row.finishedAt,
           revision: landedRevision(bumped),
         })
@@ -831,6 +851,7 @@ const completeMessage = SqlSchema.void({
         .set({
           parts: row.parts,
           metadata: row.metadata,
+          activity: null,
           finishedAt: row.finishedAt,
           revision: landedRevision(bumped),
         })
@@ -1538,6 +1559,25 @@ const textDrafted = /* @__PURE__ */ Effect.fnUntraced(function* (
   return yield* amendJournal(context, event.turnId, row, parts);
 });
 
+const activityChanged = /* @__PURE__ */ Effect.fnUntraced(function* (
+  context: WriterContext,
+  event: Extract<RunEvent, { kind: typeof RUN_EVENT.ACTIVITY_CHANGED }>,
+): Effect.fn.Return<StoreWriteResult, StoreFailure, DatabaseServices> {
+  const opened = yield* journal(context, event.turnId);
+
+  if (Result.isFailure(opened)) return Result.fail(opened.failure);
+  const { id, finishedAt } = opened.success;
+
+  if (finishedAt !== null) return Result.fail({ refusal: STORE_WRITE_REFUSAL.FINISHED });
+  yield* updateMessageActivity({
+    id,
+    conversationId: context.target.conversationId,
+    activity: event.activity,
+  });
+
+  return Result.succeed(STORE_WRITE_EFFECT.WRITTEN);
+});
+
 const messageCompleted = /* @__PURE__ */ Effect.fnUntraced(function* (
   context: WriterContext,
   event: Extract<RunEvent, { kind: typeof RUN_EVENT.MESSAGE_COMPLETED }>,
@@ -1758,6 +1798,8 @@ function consume(context: WriterContext, event: RunEvent): Write<StoreWriteResul
       return messageCompleted(context, event);
     case RUN_EVENT.TEXT_DRAFTED:
       return textDrafted(context, event);
+    case RUN_EVENT.ACTIVITY_CHANGED:
+      return activityChanged(context, event);
     case RUN_EVENT.USAGE_LIMIT_REACHED:
       return usageLimitReached(context, event);
     case RUN_EVENT.CONNECTION_LOST:

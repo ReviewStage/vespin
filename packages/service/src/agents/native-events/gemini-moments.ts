@@ -13,6 +13,7 @@ import {
   RENAMED_TOOL,
   WORKSPACE_MCP_SERVER_NAMES,
 } from "@repo/features/agent-tools";
+import { toolSummaryOf } from "@repo/features/turn-activity";
 import type { RunUsage, ToolCallSettlement } from "@repo/features/turn-run";
 import { isRecord, type UnparsedWireValue, type WireValue, WireValueSchema } from "@repo/wire";
 import { DateTime, Duration, Option, Schema } from "effect";
@@ -395,6 +396,7 @@ function toolCallMoments(update: WireValue, held: NativeHeld): readonly NativeMo
   const heldName = held.callName(call.toolCallId);
 
   const stored = heldName === undefined ? storedCall(call) : heldCall(heldName);
+  const summary = toolSummaryOf(call.rawInput, TOOL_SUMMARY);
 
   const started: readonly NativeMoment[] =
     heldName !== undefined
@@ -405,6 +407,7 @@ function toolCallMoments(update: WireValue, held: NativeHeld): readonly NativeMo
             callId: call.toolCallId,
             name: stored.name,
             input: stored.input,
+            ...(summary === undefined ? undefined : { summary }),
           },
         ];
 

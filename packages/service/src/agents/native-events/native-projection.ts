@@ -4,6 +4,12 @@ import { connectionLostProviderOf, usageLimitAgentOf } from "@repo/features/agen
 import { CLAUDE_CODE_UNRECORDED_TOOL, UNKNOWN_TOOL } from "@repo/features/agent-tools";
 import { integrationOfRemoteTool } from "@repo/features/integration-wire";
 import {
+  NOTHING_HEARD,
+  thinkingActivity,
+  thinkingHeard,
+  toolActivity,
+} from "@repo/features/turn-activity";
+import {
   isRecord,
   isWireString,
   type UnparsedWireValue,
@@ -80,6 +86,11 @@ const SubagentSchema = Schema.Struct({
   settled: Schema.optionalKey(Schema.Boolean),
 });
 
+const HeardThinkingSchema = Schema.Struct({
+  line: Schema.String,
+  heading: Schema.optionalKey(Schema.String),
+});
+
 const TurnSchema = Schema.Struct({
   id: Schema.String,
   openedAt: Schema.optionalKey(Schema.Number),
@@ -88,6 +99,9 @@ const TurnSchema = Schema.Struct({
   step: Schema.optionalKey(StepSchema),
   calls: Schema.Record(Schema.String, Schema.String),
   running: Schema.optionalKey(Schema.Record(Schema.String, Schema.Number)),
+  labels: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  heard: Schema.optionalKey(HeardThinkingSchema),
+  activity: Schema.optionalKey(Schema.String),
   waiting: Schema.optionalKey(Schema.Boolean),
   reconnecting: Schema.optionalKey(Schema.Number),
   subagents: Schema.optionalKey(Schema.Record(Schema.String, SubagentSchema)),
@@ -320,8 +334,30 @@ function withSettledSubagents(turn: Turn, callId: string): Turn {
   return { ...turn, subagents };
 }
 
+function withoutLabel(turn: Turn, callId: string): Turn {
+  if (turn.labels?.[callId] === undefined) return turn;
+  const { [callId]: _settled, ...labels } = turn.labels;
+
+  return { ...turn, labels, heard: NOTHING_HEARD };
+}
+
+function activityOf(turn: Turn): string | undefined {
+  if (turn.waiting === true || turn.retrying === true) return undefined;
+  const labels = Object.entries(turn.labels ?? {});
+
+  if (labels.length > 0) {
+    const startedAt = (callId: string) => turn.running?.[callId] ?? 0;
+
+    return labels.reduce((newest, each) =>
+      startedAt(each[0]) >= startedAt(newest[0]) ? each : newest,
+    )[1];
+  }
+
+  return turn.heard === undefined ? undefined : thinkingActivity(turn.heard);
+}
+
 function withSettledCall(turn: Turn, callId: string): Turn {
-  const subagentsSettled = withSettledSubagents(turn, callId);
+  const subagentsSettled = withSettledSubagents(withoutLabel(turn, callId), callId);
   const { outOfMemory, ...settled } = subagentsSettled;
   const { [callId]: _marked, ...stillKilled } = outOfMemory ?? {};
   const kept = outOfMemory === undefined ? settled : { ...settled, outOfMemory: stillKilled };
@@ -450,8 +486,30 @@ class Fold {
     return next;
   }
 
+  #hear(text: string): void {
+    const turn = this.#step(undefined);
+    this.#setTurn({ ...turn, heard: thinkingHeard(turn.heard ?? NOTHING_HEARD, text) });
+  }
+
+  tellActivity(): void {
+    const turn = this.state.turn;
+
+    if (turn === undefined) return;
+    const { activity: told, ...rest } = turn;
+    const activity = activityOf(turn);
+
+    if (activity === told) return;
+
+    this.#setTurn(
+      this.#tell(activity === undefined ? rest : { ...rest, activity }, {
+        kind: RUN_EVENT.ACTIVITY_CHANGED,
+        activity: activity ?? null,
+      }),
+    );
+  }
+
   #words(grow: (draft: Draft) => Draft): void {
-    const turn = this.#thought(this.#step(undefined));
+    const { heard: _heard, ...turn } = this.#thought(this.#step(undefined));
     const step = turn.step;
 
     if (step === undefined) return;
@@ -529,7 +587,18 @@ class Fold {
       input,
     });
 
-    const held = { ...told, calls: { ...told.calls, [moment.callId]: name } };
+    const label = toolActivity({
+      tool: moment.name,
+      input: isRecord(moment.input) ? moment.input : undefined,
+      summary: moment.summary,
+    });
+
+    const held = {
+      ...told,
+      calls: { ...told.calls, [moment.callId]: name },
+      labels: { ...told.labels, [moment.callId]: label },
+    };
+
     this.#setTurn(
       told.running === undefined
         ? held
@@ -580,7 +649,10 @@ class Fold {
     if (turn.subagents?.[moment.key]?.settled === true) return;
     const { callId, input } = moment;
     const subagent = input === undefined ? { callId } : { callId, input };
-    this.#setTurn({ ...turn, subagents: { ...turn.subagents, [moment.key]: subagent } });
+    this.#setTurn({
+      ...withoutLabel(turn, callId),
+      subagents: { ...turn.subagents, [moment.key]: subagent },
+    });
   }
 
   #subagentEnded(
@@ -901,11 +973,17 @@ class Fold {
 
         return;
       case NATIVE_MOMENT.REASONING:
+        this.#hear(`\n${moment.text}\n`);
         this.#reasoning(moment.text);
 
         return;
       case NATIVE_MOMENT.REASONING_DELTA:
+        this.#hear(moment.text);
         this.#thinking(moment.text);
+
+        return;
+      case NATIVE_MOMENT.THINKING_HEARD:
+        this.#hear(moment.text);
 
         return;
       case NATIVE_MOMENT.OPEN_CALLS_SETTLED:
@@ -1186,6 +1264,7 @@ export function projectMoments(
   const fold = new Fold(state, context);
 
   for (const moment of moments) fold.fold(moment);
+  fold.tellActivity();
 
   return { state: fold.state, writes: fold.writes };
 }

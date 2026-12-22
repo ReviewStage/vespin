@@ -471,6 +471,7 @@
     "./file-safe-name": "./src/file-safe-name.js",
     "./picture-chips": "./src/picture-chips.js",
     "./turn-rows": "./src/turn-rows.js",
+    "./turn-activity": "./src/turn-activity.js",
     "./description-diff": "./src/description-diff.js",
     "./dictation-keywords": "./src/dictation-keywords.js",
     "./workspace-role": "./src/workspace-role.js",

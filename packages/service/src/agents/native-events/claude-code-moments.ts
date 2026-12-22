@@ -178,7 +178,11 @@ const readStreamEvent = Schema.decodeUnknownOption(
       type: Schema.String,
       message: Schema.optionalKey(Schema.Struct({ id: Schema.String })),
       delta: Schema.optionalKey(
-        Schema.Struct({ type: Schema.String, text: Schema.optionalKey(Schema.String) }),
+        Schema.Struct({
+          type: Schema.String,
+          text: Schema.optionalKey(Schema.String),
+          thinking: Schema.optionalKey(Schema.String),
+        }),
       ),
     }),
   }),
@@ -496,6 +500,10 @@ function streamMoments(message: WireValue): readonly NativeMoment[] {
 
   if (type === "content_block_delta" && delta?.type === "text_delta" && delta.text !== undefined) {
     return [{ kind: NATIVE_MOMENT.STEP }, { kind: NATIVE_MOMENT.TEXT_DELTA, text: delta.text }];
+  }
+
+  if (type === "content_block_delta" && delta?.type === "thinking_delta" && delta.thinking) {
+    return [{ kind: NATIVE_MOMENT.THINKING_HEARD, text: delta.thinking }];
   }
 
   return [];

@@ -1,0 +1,179 @@
+import type { Harness } from "@repo/agent-runner/protocol";
+import type { WireValue } from "@repo/wire";
+import { describe, expect, it } from "vitest";
+import { RUN_EVENT } from "../../core.js";
+import { claudeCodeMoments } from "./claude-code-moments.js";
+import { codexMoments } from "./codex-moments.js";
+import { geminiMoments } from "./gemini-moments.js";
+import type { NativeHeld, NativeMoment } from "./native-moments.js";
+import { NATIVE_WRITE, type NativeProjection, projectMoments } from "./native-projection.js";
+
+const SESSION = "00000000-0000-4000-8000-000000000001";
+
+const claudeDelta = (delta: WireValue) => ({
+  type: "stream_event",
+  parent_tool_use_id: null,
+  event: { type: "content_block_delta", delta },
+});
+
+const claudeMessage = (type: string, block: WireValue) => ({
+  type,
+  parent_tool_use_id: null,
+  message: { role: type, content: [block] },
+});
+
+const codexNotice = (method: string, params: Readonly<Record<string, WireValue>>) => ({
+  method,
+  params: { threadId: SESSION, turnId: "turn_1", ...params },
+});
+
+const codexCommand = (status: string) => ({
+  item: { type: "commandExecution", id: "call_1", command: "pnpm test", cwd: "/repo", status },
+});
+
+const geminiUpdate = (update: WireValue) => ({
+  jsonrpc: "2.0",
+  method: "session/update",
+  params: { sessionId: SESSION, update },
+});
+
+const geminiChunk = (sessionUpdate: string, text: string) =>
+  geminiUpdate({ sessionUpdate, content: { type: "text", text } });
+
+const geminiCall = (sessionUpdate: string, status: string) =>
+  geminiUpdate({
+    sessionUpdate,
+    toolCallId: "call_1",
+    kind: "execute",
+    status,
+    title: "pnpm test",
+    rawInput: { CommandLine: "pnpm test", toolSummary: "run the tests" },
+  });
+
+interface Provider {
+  readonly name: string;
+  readonly harness: Harness;
+  readonly read: (message: WireValue, held: NativeHeld) => readonly NativeMoment[];
+  readonly running: string;
+  readonly thinks: readonly WireValue[];
+  readonly starts: WireValue;
+  readonly settles: WireValue;
+  readonly writes: WireValue;
+}
+
+const PROVIDERS: readonly Provider[] = [
+  {
+    name: "Claude Code",
+    harness: "claude_code",
+    read: claudeCodeMoments,
+    running: "Run the tests",
+    thinks: [
+      claudeDelta({ type: "thinking_delta", thinking: "**Reading the" }),
+      claudeDelta({ type: "thinking_delta", thinking: " store**\n\nI open it." }),
+    ],
+    starts: claudeMessage("assistant", {
+      type: "tool_use",
+      id: "call_1",
+      name: "Bash",
+      input: { command: "pnpm test", description: "Run the tests" },
+    }),
+    settles: claudeMessage("user", { type: "tool_result", tool_use_id: "call_1", content: "ok" }),
+    writes: claudeDelta({ type: "text_delta", text: "Done." }),
+  },
+  {
+    name: "Codex",
+    harness: "codex",
+    read: codexMoments,
+    running: "Running pnpm test",
+    thinks: [
+      codexNotice("item/reasoning/summaryTextDelta", { itemId: "r", delta: "**Reading the" }),
+      codexNotice("item/reasoning/summaryTextDelta", { itemId: "r", delta: " store**" }),
+    ],
+    starts: codexNotice("item/started", codexCommand("inProgress")),
+    settles: codexNotice("item/completed", codexCommand("completed")),
+    writes: codexNotice("item/agentMessage/delta", { itemId: "m", delta: "Done." }),
+  },
+  {
+    name: "Gemini",
+    harness: "gemini",
+    read: geminiMoments,
+    running: "Run the tests",
+    thinks: [
+      geminiChunk("agent_thought_chunk", "**Reading the"),
+      geminiChunk("agent_thought_chunk", " store**\n\nI open it."),
+    ],
+    starts: geminiCall("tool_call", "in_progress"),
+    settles: geminiCall("tool_call_update", "completed"),
+    writes: geminiChunk("agent_message_chunk", "Done."),
+  },
+];
+
+function activities({ harness, read }: Provider, messages: readonly WireValue[]) {
+  let state: NativeProjection = { session: SESSION };
+
+  return messages.flatMap((message, sequence) => {
+    const calls = state.turn?.calls ?? {};
+
+    const moments = read(message, {
+      callName: (callId) => calls[callId],
+      session: SESSION,
+      sequence,
+      planLimited: false,
+    });
+
+    const projected = projectMoments(state, moments, {
+      conversationId: SESSION,
+      sequence,
+      now: sequence,
+      attempt: 1,
+      queuedTurnId: SESSION,
+      model: undefined,
+      harness,
+      ownKey: false,
+      registered: () => true,
+      report: () => undefined,
+    });
+
+    state = projected.state;
+
+    return projected.writes.flatMap((write) =>
+      write.kind === NATIVE_WRITE.EVENT && write.event.kind === RUN_EVENT.ACTIVITY_CHANGED
+        ? [write.event.activity]
+        : [],
+    );
+  });
+}
+
+describe("a turn's live activity", () => {
+  it.each(PROVIDERS)(
+    "$name: a heading as it closes, a running call over any heading, thinking once it settles, and none while it writes",
+    (provider) => {
+      const { thinks, starts, settles, writes, running } = provider;
+
+      expect(activities(provider, [...thinks, starts, settles, writes])).toEqual([
+        "Thinking",
+        "Reading the store",
+        running,
+        "Thinking",
+        null,
+      ]);
+      expect(activities(provider, [starts, ...thinks])).toEqual([running]);
+    },
+  );
+
+  it("Codex: a second summary part's heading replaces the first, which no newline ends", () => {
+    const delta = (words: string) =>
+      codexNotice("item/reasoning/summaryTextDelta", { itemId: "r", delta: words });
+
+    const [, codex] = PROVIDERS;
+
+    if (codex === undefined) throw new Error("no Codex provider");
+    expect(
+      activities(codex, [
+        delta("**Reading the store**"),
+        codexNotice("item/reasoning/summaryPartAdded", { itemId: "r", summaryIndex: 1 }),
+        delta("**Fixing the write**"),
+      ]),
+    ).toEqual(["Reading the store", "Fixing the write"]);
+  });
+});
