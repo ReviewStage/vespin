@@ -111,7 +111,8 @@ const IDLE_SHARE: ScreenShareState<MediaStream> = { stage: SCREEN_SHARE_STAGE.ID
 
 const VIDEO_SENDS = "sendonly";
 
-const openCallMicrophone = () => navigator.mediaDevices.getUserMedia({ audio: true });
+const callAudio = ({ deviceId }: MediaTrackConstraints) =>
+  deviceId === undefined ? true : { deviceId };
 
 const VoiceCallContext = createContext<VoiceCall>(NO_CALL);
 
@@ -270,7 +271,7 @@ function sharedName(): string | undefined {
 
 export function VoiceCallProvider({ children }: { children: ReactNode }): React.JSX.Element {
   const queryClient = useQueryClient();
-  const openMicrophone = useOpenMicrophone(openCallMicrophone);
+  const openMicrophone = useOpenMicrophone(callAudio);
   const [call, setCall] = useState<VoiceCallState | undefined>(undefined);
   const meters = useRef<Meters | undefined>(undefined);
   const [levels] = useState(() => levelsOf(meters));

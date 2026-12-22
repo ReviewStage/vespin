@@ -19,7 +19,7 @@ export type OpenedMicrophone =
   | { readonly refused: MicrophoneRefusal };
 
 export function useOpenMicrophone(
-  open?: () => Promise<MediaStream>,
+  audioOf?: (chosen: MediaTrackConstraints) => true | MediaTrackConstraints,
 ): () => Promise<OpenedMicrophone> {
   const { mutateAsync: askMicrophone } = useMutation(actMutation(ACT_KIND.MICROPHONE_REQUEST));
   const { mutateAsync: routeMicrophone } = useMutation(actMutation(ACT_KIND.MICROPHONE_ROUTE));
@@ -39,20 +39,18 @@ export function useOpenMicrophone(
       return { refused: MICROPHONE_REFUSAL.DENIED };
     }
 
-    const stream = await (
-      open?.() ??
-      openPreferredMicrophone({
-        route: () => {
-          const stored = queryClient.getQueryData(appStateQuery.queryKey)?.settings;
+    const stream = await openPreferredMicrophone({
+      route: () => {
+        const stored = queryClient.getQueryData(appStateQuery.queryKey)?.settings;
 
-          return routed && (stored === undefined || appSettingsView(stored).preferBuiltInMicrophone)
-            ? routeMicrophone()
-            : Promise.resolve(undefined);
-        },
-        enumerate: () => navigator.mediaDevices.enumerateDevices(),
-        open: (audio) => navigator.mediaDevices.getUserMedia({ audio, video: false }),
-      })
-    ).catch(() => undefined);
+        return routed && (stored === undefined || appSettingsView(stored).preferBuiltInMicrophone)
+          ? routeMicrophone()
+          : Promise.resolve(undefined);
+      },
+      enumerate: () => navigator.mediaDevices.enumerateDevices(),
+      open: (audio) =>
+        navigator.mediaDevices.getUserMedia({ audio: audioOf?.(audio) ?? audio, video: false }),
+    }).catch(() => undefined);
 
     return stream === undefined ? { refused: MICROPHONE_REFUSAL.FAILED } : { stream };
   };
