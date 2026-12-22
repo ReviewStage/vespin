@@ -36,6 +36,7 @@ export const TERM = {
   THREAD: { one: "thread", many: "threads" },
   CHECK: { one: "check", many: "checks" },
   TURN: { one: "turn", many: "turns" },
+  UPDATE: { one: "update", many: "updates" },
 } as const satisfies Record<string, Noun>;
 
 export const VERB = {

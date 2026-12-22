@@ -68,30 +68,23 @@ const stampNotice = SqlSchema.void({
     Database.use((db) => db.update(agentTable).set({ notice }).where(eq(agentTable.id, agentId))),
 });
 
-const findUnreadNotice = SqlSchema.findOneOption({
+const findUnreadMessage = SqlSchema.findOneOption({
   Request: Schema.Struct({
     userId: Schema.String,
     agentId: Schema.String,
     messageId: Schema.String,
   }),
-  Result: Schema.Struct({ notice: managerNoticeSchema }),
+  Result: Schema.Struct({ text: Schema.String }),
   execute: ({ userId, agentId, messageId }) =>
     Database.use((db) =>
       db
-        .select({ notice: agentTable.notice })
-        .from(agentTable)
-        .innerJoin(
-          inboxMessage,
-          and(eq(chatColumns.agentId, agentTable.id), eq(chatColumns.id, messageId)),
-        )
-        .leftJoin(
-          agentRead,
-          and(eq(agentRead.agentId, agentTable.id), eq(agentRead.userId, userId)),
-        )
+        .select({ text: chatColumns.text })
+        .from(inboxMessage)
+        .leftJoin(agentRead, and(eq(agentRead.agentId, agentId), eq(agentRead.userId, userId)))
         .leftJoin(
           threadRead,
           and(
-            eq(threadRead.agentId, agentTable.id),
+            eq(threadRead.agentId, agentId),
             eq(threadRead.userId, userId),
             eq(threadRead.threadKind, THREAD_KIND.MANAGER_CHAT),
             sql`${threadRead.threadId} = coalesce(${chatColumns.threadRoot}, ${chatColumns.id})`,
@@ -99,9 +92,8 @@ const findUnreadNotice = SqlSchema.findOneOption({
         )
         .where(
           and(
-            eq(agentTable.id, agentId),
-            sql`${agentTable.notice} ->> 'messageId' = ${messageId}`,
-            sql`${agentTable.notice} ->> 'to' = ${userId}`,
+            eq(chatColumns.agentId, agentId),
+            eq(chatColumns.id, messageId),
             sql`coalesce(greatest(${agentRead.readThrough}, ${threadRead.readThrough}) < ${chatColumns.createdAt}, true)`,
           ),
         ),
@@ -140,13 +132,13 @@ export function stampManagerNotice(agentId: string, notice: ManagerNotice): Agen
   return stampNotice({ agentId, notice });
 }
 
-export function readUnreadManagerNotice(
+export function readUnreadManagerMessage(
   userId: string,
   agentId: string,
   messageId: string,
-): AgentStoreEffect<Option.Option<ManagerNotice>> {
+): AgentStoreEffect<Option.Option<string>> {
   return Effect.map(
-    findUnreadNotice({ userId, agentId, messageId }),
-    Option.map(({ notice }) => notice),
+    findUnreadMessage({ userId, agentId, messageId }),
+    Option.map(({ text }) => text),
   );
 }

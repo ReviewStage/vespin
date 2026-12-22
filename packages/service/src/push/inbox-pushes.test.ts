@@ -337,7 +337,12 @@ it.layer(getTestDB())("a held phone alert", (it) => {
       const said = Effect.gen(function* () {
         const manager = yield* openManagerAgent(userId, workspaceId);
         const { chatId } = yield* chatMessageOf(userId, manager.id);
-        yield* noticeManagerSaid(manager, { messageId: chatId, text: "Shipped.", needsYou: false });
+        yield* noticeManagerSaid(manager, {
+          messageId: chatId,
+          to: userId,
+          text: "Shipped.",
+          needsYou: false,
+        });
 
         return { agentId: manager.id, chatId };
       });

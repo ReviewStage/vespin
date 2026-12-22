@@ -9,6 +9,7 @@ import {
   readManagerChatMessageByKey,
   readRunningTurnCallThread,
 } from "@repo/database/models/manager-chat-messages";
+import { askAddressee } from "@repo/database/models/turn-asker";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
@@ -678,6 +679,9 @@ export function sentToUser(
     const attachments = pictures.map((each) => placedAttachment(each, cut.places));
     const words = cut.text;
 
+    const noticeTo =
+      intent !== undefined && NOTICED_INTENTS.has(intent) ? yield* askAddressee(target) : undefined;
+
     const written = yield* writeManagerSaid(manager, { ...said, text: words, attachments });
 
     if (written.kind === MANAGER_SAID.NO_THREAD) {
@@ -686,11 +690,12 @@ export function sentToUser(
 
     if (written.kind !== MANAGER_SAID.KEPT) return agentToolRejected(SEND_TO_USER_REFUSAL.UNKEPT);
 
-    if (intent !== undefined && NOTICED_INTENTS.has(intent) && !written.repeated) {
+    if (noticeTo !== undefined && !written.repeated) {
       yield* afterResponse(
         "a Manager's message notice",
         noticeManagerSaid(manager, {
           messageId: written.id,
+          to: noticeTo,
           text: words,
           needsYou: intent === MANAGER_CHAT_INTENT.ALERT,
         }),

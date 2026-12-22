@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { beforeAll, it } from "@effect/vitest";
+import { beforeAll, expect, it } from "@effect/vitest";
 import {
   AGENT_KIND,
   AGENT_STATUS,
@@ -275,6 +275,10 @@ const moved = Effect.fnUntraced(function* (before: AgentSummary[], after: AgentS
   notices.observeFollowed(before, ["loose-task", "managed-task"]);
   yield* settle;
   notices.observeFollowed(after, ["loose-task", "managed-task"]);
+  notices.observeFollowed(
+    after.map((agent) => ({ ...agent })),
+    ["loose-task", "managed-task"],
+  );
   yield* settle;
   yield* TestClock.adjust(Duration.seconds(2));
   yield* settle;
@@ -298,7 +302,7 @@ it.effect.each([
       [{ ...manager, status: AGENT_STATUS.COMPLETED, notice: managerNotice({ needsYou }) }],
     );
 
-    assert.deepEqual(told, {
+    expect(told).toEqual({
       posted: [{ title: "Release", body: "The release is out." }],
       opened: [{ kind: LINK_DESTINATION.MESSAGE, agentId: "Release", messageId: "message-1" }],
       chimed: [sound],
@@ -314,14 +318,10 @@ it.effect(
       const manager = agentRow("Release", { kind: AGENT_KIND.MANAGER, notice: managerNotice() });
       const done = { ...manager, status: AGENT_STATUS.COMPLETED };
 
-      assert.deepEqual(yield* moved([manager], [done]), SILENT);
-      assert.deepEqual(
-        yield* moved(
-          [manager],
-          [{ ...done, notice: managerNotice({ messageId: "message-2", at: 2, to: "teammate" }) }],
-        ),
-        SILENT,
-      );
+      const toTeammate = managerNotice({ messageId: "message-2", at: 2, to: "teammate" });
+
+      expect(yield* moved([manager], [done])).toEqual(SILENT);
+      expect(yield* moved([manager], [{ ...done, notice: toTeammate }])).toEqual(SILENT);
     }),
 );
 
@@ -338,8 +338,8 @@ it.effect("an agent finishing is told only where no Manager is over it", () =>
       agents.map((agent) => ({ ...agent, status: AGENT_STATUS.COMPLETED })),
     );
 
-    assert.deepEqual(told.posted, [{ title: "standalone", body: "Your agent finished." }]);
-    assert.deepEqual(told.chimed, [UPDATE_SOUND]);
+    expect(told.posted).toEqual([{ title: "standalone", body: "Your agent finished." }]);
+    expect(told.chimed).toEqual([UPDATE_SOUND]);
   }),
 );
 
@@ -350,7 +350,22 @@ it.effect.each([
   Effect.gen(function* () {
     const told = yield* moved([agent], [{ ...agent, status: AGENT_STATUS.FAILED }]);
 
-    assert.deepEqual(told.posted, [{ title: "Release", body: "Your agent failed." }]);
-    assert.deepEqual(told.chimed, [UPDATE_SOUND]);
+    expect(told.posted).toEqual([{ title: "Release", body: "Your agent failed." }]);
+    expect(told.chimed).toEqual([UPDATE_SOUND]);
+  }),
+);
+
+it.effect("messages from two idle Managers at once are each counted once, as updates", () =>
+  Effect.gen(function* () {
+    const managers = ["Release", "Product"].map((id) =>
+      agentRow(id, { kind: AGENT_KIND.MANAGER, status: AGENT_STATUS.COMPLETED }),
+    );
+
+    const told = yield* moved(
+      managers,
+      managers.map((manager) => ({ ...manager, notice: managerNotice({ messageId: manager.id }) })),
+    );
+
+    expect(told.posted).toEqual([{ title: "2 updates", body: "Release, Product" }]);
   }),
 );

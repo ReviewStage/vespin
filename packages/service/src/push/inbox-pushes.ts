@@ -1,7 +1,7 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { LATER_SUBJECT, type LaterSubjectKind } from "@repo/database/later-vocabulary";
 import {
-  readUnreadManagerNotice,
+  readUnreadManagerMessage,
   stampManagerNotice,
 } from "@repo/database/models/agent-chat-reads";
 import {
@@ -35,7 +35,7 @@ import { latestTurnsOf, turnSendersOf } from "@repo/database/models/message-read
 import { readLastActive } from "@repo/database/models/presence-store";
 import { listPushDevices, type PushDevice } from "@repo/database/models/push-device-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
-import { askAddressee, turnAsker } from "@repo/database/models/turn-asker";
+import { turnAsker } from "@repo/database/models/turn-asker";
 import type { SettledAgentTurn } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
@@ -613,16 +613,20 @@ function agentTurnNotification(agent: Agent, turnId: string, body: string, subti
   });
 }
 
-function managerNoticeNotification(manager: Agent, notice: ManagerNotice): NotificationCompose {
-  const compose = agentTurnNotification(manager, notice.messageId, notice.text);
+function managerNoticeNotification(
+  manager: Agent,
+  messageId: string,
+  text: string,
+): NotificationCompose {
+  const compose = agentTurnNotification(manager, messageId, bodyWords(text));
 
   return (badge) => {
     const notification = compose(badge);
 
     return {
       ...notification,
-      collapseId: notice.messageId,
-      payload: { ...notification.payload, chatId: notice.messageId },
+      collapseId: messageId,
+      payload: { ...notification.payload, chatId: messageId },
     };
   };
 }
@@ -728,27 +732,23 @@ export function pushThreadPost(
 
 export function noticeManagerSaid(
   manager: Agent,
-  said: { readonly messageId: string; readonly text: string; readonly needsYou: boolean },
+  said: Pick<ManagerNotice, "messageId" | "text" | "needsYou" | "to">,
 ): Effect.Effect<void, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
-    const to = yield* askAddressee({
-      userId: manager.userId,
-      conversationId: manager.conversationId,
-    });
+    const { messageId, text, to } = said;
 
     if (Option.isNone(yield* readVisibleAgent(to, manager.id))) return;
 
     const notice: ManagerNotice = {
       ...said,
-      to,
-      text: bodyWords(said.text),
+      text: bodyWords(text),
       at: yield* Clock.currentTimeMillis,
     };
 
     yield* stampManagerNotice(manager.id, notice);
-    yield* pushToMember(to, managerNoticeNotification(manager, notice), {
+    yield* pushToMember(to, managerNoticeNotification(manager, messageId, text), {
       agentId: manager.id,
-      turnId: notice.messageId,
+      turnId: messageId,
     });
   });
 }
@@ -862,11 +862,11 @@ function heldNotification(hold: TakenHold) {
     }
 
     if (agentId === null || turnId === null) return Option.none();
-    const notice = yield* readUnreadManagerNotice(userId, agentId, turnId);
+    const unread = yield* readUnreadManagerMessage(userId, agentId, turnId);
 
-    if (Option.isSome(notice)) {
+    if (Option.isSome(unread)) {
       return Option.map(yield* readVisibleAgent(userId, agentId), (manager) =>
-        managerNoticeNotification(manager, notice.value),
+        managerNoticeNotification(manager, turnId, unread.value),
       );
     }
 

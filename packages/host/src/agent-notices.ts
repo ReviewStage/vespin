@@ -289,12 +289,15 @@ function noticeOf(burst: readonly Told[]): Omit<AgentNotice, "subject" | "onClic
   const [only, ...rest] = burst;
 
   if (only !== undefined && rest.length === 0) return only;
-  const finished = burst.filter((told) => UPDATE_KINDS.has(told.kind));
-  const asked = burst.length - finished.length;
+  const finished = burst.filter((told) => told.kind === NOTICE_KIND.AGENT_FINISHED);
+  const updates = burst.filter((told) => told.kind === NOTICE_KIND.MANAGER_UPDATE);
+  const settled = finished.length + updates.length;
+  const asked = burst.length - settled;
 
   const said = [
     ...(finished.length > 0 ? [`${agentsCounted(finished.length)} finished`] : []),
-    ...(asked > 0 ? [`${finished.length > 0 ? asked : agentsCounted(asked)} need you`] : []),
+    ...(updates.length > 0 ? [countWords(updates.length, TERM.UPDATE)] : []),
+    ...(asked > 0 ? [`${settled > 0 ? asked : agentsCounted(asked)} need you`] : []),
   ];
 
   const newest = burst.at(-1);
@@ -645,7 +648,12 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
 
     function observe(agentId: string, read: HeldAgent): void {
       const before = ledger.get(agentId);
-      const newer = (read.notice?.at ?? 0) > (before?.notice?.at ?? 0);
+
+      const newer =
+        read.notice !== undefined &&
+        read.notice.messageId !== before?.notice?.messageId &&
+        read.notice.at >= (before?.notice?.at ?? 0);
+
       const notice = newer ? read.notice : before?.notice;
       const next = { ...read, notice };
       const was = before === undefined ? undefined : { ...before, notice };

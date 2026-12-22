@@ -358,7 +358,9 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
         bootPhase: sql<WireBootPhase | null>`case when ${agentBootTable.phase} = ${BOOT_PHASE.BUILDING} then ${BOOT_PHASE.STARTING} else ${agentBootTable.phase} end`,
         sandboxRunsUntil: SANDBOX_RUNS_UNTIL_OF_AGENT,
         markedUnread: sql<boolean>`coalesce(${agentRead.markedUnread}, false)`,
-        notice: agentTable.notice,
+        notice: sql<
+          AgentRow["notice"]
+        >`case when ${agentTable.notice} ->> 'to' = ${userId} then ${agentTable.notice} end`,
       },
       instants: {
         archivedAt: agentTable.archivedAt,
