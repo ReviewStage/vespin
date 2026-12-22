@@ -1,8 +1,8 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "184045d8-ba70-4ffe-9483-11957823d412",
-  "prevIds": ["38c92a44-5006-4556-abb1-09d0a3114173", "aca54b7c-56cf-428f-b57b-797a975bbad6"],
+  "id": "3c005327-e13e-4c6c-a386-70d01300104d",
+  "prevIds": ["a27feb88-54a0-4a07-bb67-904cbf1a1c35"],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -84,6 +84,12 @@
     },
     {
       "isRlsEnabled": false,
+      "name": "agent_environment_variable",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
       "name": "agent_follower",
       "entityType": "tables",
       "schema": "public"
@@ -91,6 +97,12 @@
     {
       "isRlsEnabled": false,
       "name": "agent_message_reaction",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "agent_milestone",
       "entityType": "tables",
       "schema": "public"
     },
@@ -643,6 +655,12 @@
     {
       "isRlsEnabled": false,
       "name": "manager_chat_reaction",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "manager_member",
       "entityType": "tables",
       "schema": "public"
     },
@@ -2421,6 +2439,19 @@
       "default": null,
       "generated": null,
       "identity": null,
+      "name": "allowed_servers",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent"
+    },
+    {
+      "type": "jsonb",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
       "name": "mentioned_servers",
       "entityType": "columns",
       "schema": "public",
@@ -2500,6 +2531,19 @@
       "generated": null,
       "identity": null,
       "name": "runner_launch",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "'public'",
+      "generated": null,
+      "identity": null,
+      "name": "visibility",
       "entityType": "columns",
       "schema": "public",
       "table": "agent"
@@ -3178,6 +3222,136 @@
       "name": "agent_id",
       "entityType": "columns",
       "schema": "public",
+      "table": "agent_environment_variable"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "name",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_environment_variable"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "key_version",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_environment_variable"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "sealed_data_key",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_environment_variable"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "sealed_value",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_environment_variable"
+    },
+    {
+      "type": "boolean",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "secret",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_environment_variable"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "created_by",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_environment_variable"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "updated_by",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_environment_variable"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_environment_variable"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_environment_variable"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "agent_id",
+      "entityType": "columns",
+      "schema": "public",
       "table": "agent_follower"
     },
     {
@@ -3296,6 +3470,145 @@
       "entityType": "columns",
       "schema": "public",
       "table": "agent_message_reaction"
+    },
+    {
+      "type": "bigint",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": {
+        "type": "always",
+        "name": "agent_milestone_seq_seq",
+        "increment": "1",
+        "startWith": "1",
+        "minValue": "1",
+        "maxValue": "9223372036854775807",
+        "cache": 1,
+        "cycle": false
+      },
+      "name": "seq",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_milestone"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "agent_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_milestone"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "kind",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_milestone"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_milestone"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "repository",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_milestone"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "number",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_milestone"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 1,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "failed_checks",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_milestone"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "by",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_milestone"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "review",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_milestone"
+    },
+    {
+      "type": "bigint",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "review_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_milestone"
     },
     {
       "type": "text",
@@ -7755,6 +8068,19 @@
       "generated": null,
       "identity": null,
       "name": "target_agent_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "automation"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "private_manager_id",
       "entityType": "columns",
       "schema": "public",
       "table": "automation"
@@ -14178,6 +14504,71 @@
       "typeSchema": null,
       "notNull": true,
       "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "agent_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "manager_member"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "manager_member"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "'member'",
+      "generated": null,
+      "identity": null,
+      "name": "role",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "manager_member"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "added_by",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "manager_member"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "name": "added_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "manager_member"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
       "default": "gen_random_uuid()",
       "generated": null,
       "identity": null,
@@ -18524,6 +18915,19 @@
       "table": "turns"
     },
     {
+      "type": "boolean",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "false",
+      "generated": null,
+      "identity": null,
+      "name": "waits_on_device",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "turns"
+    },
+    {
       "type": "timestamp with time zone",
       "typeSchema": null,
       "notNull": false,
@@ -18883,6 +19287,19 @@
       "generated": null,
       "identity": null,
       "name": "manager_agent_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "task"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "'public'",
+      "generated": null,
+      "identity": null,
+      "name": "visibility",
       "entityType": "columns",
       "schema": "public",
       "table": "task"
@@ -20196,6 +20613,19 @@
       "generated": null,
       "identity": null,
       "name": "told_seq",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "voice_call"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "paused_at",
       "entityType": "columns",
       "schema": "public",
       "table": "voice_call"
@@ -22040,6 +22470,41 @@
       "entityType": "indexes",
       "schema": "public",
       "table": "agent_message_reaction"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "agent_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "seq",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "agent_milestone_agent",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "agent_milestone"
     },
     {
       "nameExplicit": true,
@@ -25825,6 +26290,34 @@
       "nameExplicit": true,
       "columns": [
         {
+          "value": "user_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "agent_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "manager_member_user",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "manager_member"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
           "value": "organization_id",
           "isExpression": false,
           "asc": true,
@@ -28390,6 +28883,45 @@
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
+      "name": "agent_environment_variable_agent_id_agent_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "agent_environment_variable"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["created_by"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "name": "agent_environment_variable_created_by_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "agent_environment_variable"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["updated_by"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "name": "agent_environment_variable_updated_by_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "agent_environment_variable"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["agent_id"],
+      "schemaTo": "public",
+      "tableTo": "agent",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
       "name": "agent_follower_agent_id_agent_id_fkey",
       "entityType": "fks",
       "schema": "public",
@@ -28433,6 +28965,19 @@
       "entityType": "fks",
       "schema": "public",
       "table": "agent_message_reaction"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["agent_id"],
+      "schemaTo": "public",
+      "tableTo": "agent",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "agent_milestone_agent_id_agent_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "agent_milestone"
     },
     {
       "nameExplicit": false,
@@ -29184,6 +29729,19 @@
       "onUpdate": "NO ACTION",
       "onDelete": "SET NULL",
       "name": "automation_target_agent_id_agent_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "automation"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["private_manager_id"],
+      "schemaTo": "public",
+      "tableTo": "agent",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "automation_private_manager_id_agent_id_fkey",
       "entityType": "fks",
       "schema": "public",
       "table": "automation"
@@ -30617,6 +31175,45 @@
       "entityType": "fks",
       "schema": "public",
       "table": "manager_chat_reaction"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["agent_id"],
+      "schemaTo": "public",
+      "tableTo": "agent",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "manager_member_agent_id_agent_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "manager_member"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["user_id"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "manager_member_user_id_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "manager_member"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["added_by"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "name": "manager_member_added_by_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "manager_member"
     },
     {
       "nameExplicit": false,
@@ -32226,6 +32823,14 @@
       "table": "account_sound_choice"
     },
     {
+      "columns": ["agent_id", "name"],
+      "nameExplicit": false,
+      "name": "agent_environment_variable_pkey",
+      "entityType": "pks",
+      "schema": "public",
+      "table": "agent_environment_variable"
+    },
+    {
       "columns": ["agent_id", "user_id"],
       "nameExplicit": false,
       "name": "agent_follower_pkey",
@@ -32416,6 +33021,14 @@
       "entityType": "pks",
       "schema": "public",
       "table": "mac_app_icon"
+    },
+    {
+      "columns": ["agent_id", "user_id"],
+      "nameExplicit": false,
+      "name": "manager_member_pkey",
+      "entityType": "pks",
+      "schema": "public",
+      "table": "manager_member"
     },
     {
       "columns": ["holder_agent_id", "holder_message_id", "agent_id", "message_id"],
@@ -32703,6 +33316,14 @@
       "name": "agent_desktop_driver_pkey",
       "schema": "public",
       "table": "agent_desktop_driver",
+      "entityType": "pks"
+    },
+    {
+      "columns": ["seq"],
+      "nameExplicit": false,
+      "name": "agent_milestone_pkey",
+      "schema": "public",
+      "table": "agent_milestone",
       "entityType": "pks"
     },
     {
@@ -33619,6 +34240,15 @@
       "entityType": "uniques",
       "schema": "public",
       "table": "account_view_choice"
+    },
+    {
+      "nameExplicit": true,
+      "columns": ["agent_id", "review_id"],
+      "nullsNotDistinct": false,
+      "name": "agent_milestone_review",
+      "entityType": "uniques",
+      "schema": "public",
+      "table": "agent_milestone"
     },
     {
       "nameExplicit": true,
