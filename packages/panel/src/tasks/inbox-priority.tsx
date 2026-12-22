@@ -942,7 +942,7 @@ export function InboxPriority({
     if (laid === undefined || sections === undefined || recent === undefined)
       return failed ? null : <InboxFeedSkeleton />;
 
-    if (empty) return <InboxEmpty />;
+    if (empty) return failed ? null : <InboxEmpty />;
 
     return (
       <>
@@ -1017,7 +1017,9 @@ export function InboxPriority({
                 <ErrorState
                   failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
                   onRetry={onRetry}
-                  placement={ERROR_STATE_PLACEMENT.ROWS}
+                  placement={
+                    body === null ? ERROR_STATE_PLACEMENT.CENTERED : ERROR_STATE_PLACEMENT.ROWS
+                  }
                 >
                   {INBOX_NOT_READ}
                 </ErrorState>
