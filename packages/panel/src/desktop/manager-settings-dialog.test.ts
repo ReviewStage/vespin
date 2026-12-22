@@ -591,10 +591,16 @@ test("a private Manager's owner turning on a second connection while the first i
   await vi.waitFor(() => expect(on("Linear")).toBe("true"));
   await act(async () => connectionSwitch("Gmail")?.click());
   await vi.waitFor(() => expect(on("Gmail")).toBe("true"));
+
+  const shown = new Set<string>();
+  const watch = new MutationObserver(() => shown.add(`${on("Linear")} ${on("Gmail")}`));
+  watch.observe(document.body, { attributes: true, childList: true, subtree: true });
   await act(async () => saved.resolve());
 
   await vi.waitFor(() => expect(sent.at(-1)).toEqual(["github", "linear", "gmail"]));
-  expect(on("Linear")).toBe("true");
+  await vi.waitFor(() => expect([...shown]).toContain("true true"));
+  watch.disconnect();
+  expect([...shown]).toEqual(["true true"]);
 });
 
 test("a connection whose save is refused stays off when the next one is saved", async () => {
