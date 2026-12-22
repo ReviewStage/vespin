@@ -398,7 +398,12 @@ function handoffText(said: string, described: string): string {
 
 function delegated(state: VoiceState, delegationId: string): Step {
   if (state.handedOn.has(delegationId)) return stood(state);
-  const closed = { ...state, open: { ...state.open, [VOICE_SPEAKER.CALLER]: false } };
+
+  const closed = {
+    ...state,
+    open: NO_SPEAKER,
+    sealed: { ...state.sealed, [VOICE_SPEAKER.VOICE]: true },
+  };
 
   const lines = closed.heard.filter((line) => line.recorded !== "");
   const said = lines.map((line) => line.recorded).join(" ");

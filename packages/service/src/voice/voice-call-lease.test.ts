@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
+import { readAgentQueue } from "@repo/database/models/agent-queue-store";
 import { readVoiceCall } from "@repo/database/models/voice-calls";
 import { messages } from "@repo/database/schemas/storage";
 import { hostedUsage } from "@repo/database/schemas/usage";
@@ -398,10 +399,10 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
   );
 
   it.effect(
-    "a handoff the voice model makes from what it sees, with the developer silent, hands the agent its words",
+    "a handoff the voice model makes from what it sees, with the developer silent, hands the agent its words, and words it says after a handoff go with the next",
     () =>
       Effect.gen(function* () {
-        const { call, callerId } = yield* openVoiceCall;
+        const { call, callerId, agentId } = yield* openVoiceCall;
         yield* startedNow(call.id);
         const session = fakeLiveSession(30);
         const leases = yield* recordingLeases(true);
@@ -433,6 +434,22 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
             until: (rows) => rows.some((row) => JSON.stringify(row).includes("voice assistant")),
             times: 30,
           });
+          yield* session.say(VOICED, {
+            delta: " The total reads zero.",
+            start_ms: 1_100,
+            end_ms: 1_500,
+          });
+          yield* session.say(DELEGATED, {
+            delegation: { id: "item_total", target: "client", type: "delegation" },
+            offset_ms: 1_600,
+          });
+          yield* Effect.repeat(
+            Effect.andThen(TestClock.adjust("1 second"), readAgentQueue(callerId, agentId)),
+            {
+              until: (queue) => Option.isSome(queue) && queue.value.messages.length > 0,
+              times: 30,
+            },
+          );
           yield* session.say(LIVE_SIDEBAND_EVENT.CLOSED, { usage: { seconds: 30 } });
 
           expect(yield* Fiber.join(holding)).toBe(VOICE_CALL_HELD.ENDED);
@@ -451,6 +468,11 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
           }),
         );
         expect(session.sent).not.toContain("session.thinking.append");
+        expect(
+          Option.getOrThrow(yield* readAgentQueue(callerId, agentId)).messages.map(
+            (message) => message.text,
+          ),
+        ).toEqual(["The call's voice assistant said: The total reads zero."]);
       }),
   );
 });
