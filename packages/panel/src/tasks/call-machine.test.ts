@@ -115,5 +115,9 @@ test.each([
     output: { status: "ran" },
   },
 ])("a finished call claims no Mac where none is known: $name", async ({ input, output }) => {
-  expect(await rowOf({ tool: AGENT_TOOL.COMPUTER, input, output })).not.toContain("Mac");
+  const row = await rowOf({ tool: AGENT_TOOL.COMPUTER, input, output });
+
+  for (const place of ["Mac", OWNERS_MAC.name, TEAMMATES_MAC.name]) {
+    expect(row).not.toContain(place);
+  }
 });
