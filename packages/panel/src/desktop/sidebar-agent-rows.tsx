@@ -21,7 +21,7 @@ import { useTaskListCollections, useTaskListRow } from "../task-list-collections
 import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
 import { sameForManagers, useManagerAgents } from "../tasks/workspace-managers.js";
 import type { MenuEntry } from "./action-menu.js";
-import { AGENT_ROW_LOOK, AgentListRow } from "./agent-list-row.js";
+import { AGENT_ROW_LOOK, SidebarAgentListRow } from "./agent-list-row.js";
 import { ManagerRow } from "./manager-row.js";
 import { movedBeside, nestsOf } from "./nested-rows.js";
 import { RowPlaced, useRowMoveKeys, useRowPlaces } from "./row-moves.js";
@@ -74,7 +74,7 @@ export const SidebarAgentGroupsContext = createContext<SidebarAgentGroups>(NO_GR
 
 export const ChiefOfStaffWorkContext = createContext<readonly MenuEntry[] | undefined>(undefined);
 
-const SidebarAgentRowsContext = createContext<SidebarAgentRows>(NO_ROWS);
+export const SidebarAgentRowsContext = createContext<SidebarAgentRows>(NO_ROWS);
 
 export function SidebarAgentContexts({
   groups,
@@ -141,20 +141,28 @@ export function withNested(
   ]);
 }
 
-function SidebarManagerRow({
+export function SidebarManagerRow({
   agent,
   tasks,
   shown,
   place,
   nest,
   depth,
-  groupFolded,
+  holds,
+  folded,
+  repeats = false,
+  taskCount,
+  onToggle,
   onOpen,
 }: {
   agent: ListedAgent;
   tasks: SidebarTasksControl;
   depth: number;
-  groupFolded: boolean;
+  holds: boolean;
+  folded: boolean;
+  repeats?: boolean | undefined;
+  taskCount?: number | undefined;
+  onToggle: () => void;
   shown: boolean;
   place?: VirtualRowPlace | undefined;
   nest?: ListRowNest | undefined;
@@ -164,11 +172,9 @@ function SidebarManagerRow({
   const groups = useContext(SidebarAgentGroupsContext);
   const agents = useManagerAgents(useSidebarOpen((open) => open.tasks.agents, sameForManagers));
   const open = useSteadyDoor(onOpen);
-  const toggle = useSteadyDoor(() => groups.onToggle(agent.id));
+  const toggle = useSteadyDoor(onToggle);
   const openAll = useSteadyDoor((open: boolean) => groups.onOpenAll(open));
-  const folded = groups.folded(agent.id);
-  const current = useSidebarOpen((open) => open.tasks.agentView.agentId === agent.id);
-  const holds = !groupFolded && (groups.byManager.get(agent.id)?.length ?? 0) > 0;
+  const current = useSidebarOpen((open) => !repeats && open.tasks.agentView.agentId === agent.id);
   const chief = isChiefOfStaff(agent);
   const chiefWork = useContext(ChiefOfStaffWorkContext);
 
@@ -201,8 +207,9 @@ function SidebarManagerRow({
       depth={depth}
       fold={fold}
       look={AGENT_ROW_LOOK.SIDEBAR}
-      work={chief ? chiefWork : undefined}
-      shortcut={chief ? CHIEF_OF_STAFF_SHORTCUT : undefined}
+      work={chief && !repeats ? chiefWork : undefined}
+      shortcut={chief && !repeats ? CHIEF_OF_STAFF_SHORTCUT : undefined}
+      taskCount={taskCount}
       onOpen={open}
     />
   );
@@ -215,6 +222,7 @@ interface SidebarCoderRowProps {
   place: VirtualRowPlace | undefined;
   nest: ListRowNest | undefined;
   depth: number;
+  namedByTask?: string | undefined;
 }
 
 function sameRails(was: ListRowNest | undefined, now: ListRowNest | undefined): boolean {
@@ -238,17 +246,19 @@ function sameCoderRow(was: SidebarCoderRowProps, now: SidebarCoderRowProps): boo
     was.shown === now.shown &&
     was.place === now.place &&
     was.depth === now.depth &&
+    was.namedByTask === now.namedByTask &&
     sameNest(was.nest, now.nest)
   );
 }
 
-const SidebarCoderRow = memo(function SidebarCoderRow({
+export const SidebarCoderRow = memo(function SidebarCoderRow({
   agent: handed,
   tasks,
   shown,
   place,
   nest,
   depth,
+  namedByTask,
 }: SidebarCoderRowProps): React.JSX.Element {
   const agent = useTaskListRow(useTaskListCollections().agents, handed.id) ?? handed;
   const groups = useContext(SidebarAgentRowsContext);
@@ -286,7 +296,9 @@ const SidebarCoderRow = memo(function SidebarCoderRow({
   };
 
   return (
-    <AgentListRow
+    <SidebarAgentListRow
+      tasks={tasks}
+      namedByTask={namedByTask}
       agent={agent}
       agents={control}
       shown={shown}
@@ -325,6 +337,7 @@ function SidebarAgentEntryRow({
   groupFolded: boolean;
 }): React.JSX.Element {
   const rows = useContext(SidebarAgentRowsContext);
+  const groups = useContext(SidebarAgentGroupsContext);
   const { agent, depth } = entry;
 
   if (isPendingManager(agent))
@@ -338,7 +351,9 @@ function SidebarAgentEntryRow({
       place={place}
       nest={nest}
       depth={depth}
-      groupFolded={groupFolded}
+      holds={!groupFolded && (groups.byManager.get(agent.id)?.length ?? 0) > 0}
+      folded={groups.folded(agent.id)}
+      onToggle={() => groups.onToggle(agent.id)}
       onOpen={() => rows.onOpen(agent)}
     />
   ) : (

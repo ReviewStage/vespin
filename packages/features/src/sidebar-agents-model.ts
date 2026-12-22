@@ -1,6 +1,7 @@
 import type { AgentSummary, ListedAgent } from "./agent-wire.js";
 import { type ManagedAgent, managerOfAgent } from "./manager-of-agent.js";
 import { inPinOrder, type PinPlace } from "./pin-order.js";
+import { agentAwaitsApproval, agentWorking } from "./sidebar-work-model.js";
 import { agentLastMovedAt } from "./task-agents-model.js";
 import { taskUnreadAt } from "./task-list-model.js";
 import type { TaskSection, TaskSections } from "./task-section-wire.js";
@@ -110,6 +111,8 @@ function sameGroupedCoder(was: GroupedAgent, now: GroupedAgent): boolean {
     was.startedByAgentId === now.startedByAgentId &&
     was.startedBy?.userId === now.startedBy?.userId &&
     was.archivedAt === now.archivedAt &&
+    agentWorking(was) === agentWorking(now) &&
+    agentAwaitsApproval(was) === agentAwaitsApproval(now) &&
     agentLastMovedAt(was) === agentLastMovedAt(now)
   );
 }

@@ -91,6 +91,7 @@ function openedSetTo(
 export interface FoldedGroups {
   folded: (repository: string | null) => boolean;
   toggle: (repository: string | null) => void;
+  setGroupsFolded: (groups: readonly string[], folded: boolean) => void;
   pinnedFolded: boolean;
   togglePinned: () => void;
   followingFolded: boolean;
@@ -160,6 +161,15 @@ export function useFoldedGroups(staged: boolean, openedFirst?: string): FoldedGr
       folded: (repository) => groups.includes(repository),
       toggle: (repository) =>
         press((all) => all.groups.change((held) => toggled(held, repository))),
+      setGroupsFolded: (ids, folded) =>
+        press((all) =>
+          all.groups.change((held) => {
+            const asked = new Set<string | null>(ids);
+            const others = held.filter((each) => !asked.has(each));
+
+            return folded ? [...others, ...ids] : others;
+          }),
+        ),
       pinnedFolded: pinned,
       togglePinned: () => press((all) => all.pinned.change((held) => !held)),
       followingFolded: following,

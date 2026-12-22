@@ -94,6 +94,7 @@ interface RowPress {
 export interface RowDragOptions<Row = number> {
   onDropOut?: ((from: Row, zone: string, at: number) => void) | undefined;
   handle?: string;
+  carries?: ((row: Row) => boolean) | undefined;
   onCarried?: ((carried: boolean) => void) | undefined;
 }
 
@@ -542,6 +543,8 @@ function useListDrag<Row>(
     const name = pressed === undefined ? undefined : kind.name(pressed, at);
 
     if (name === undefined || (rows.length < 2 && !out)) return;
+
+    if (options.carries?.(name) === false) return;
     const grip = handle === undefined ? null : target.closest(handle);
 
     if (handle !== undefined && (grip === null || !pressed?.contains(grip))) return;

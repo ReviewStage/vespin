@@ -414,6 +414,7 @@
     "./workspace-invitation-wire": "./src/workspace-invitation-wire.js",
     "./workspace-setup-wire": "./src/workspace-setup-wire.js",
     "./sidebar-live": "./src/sidebar-live.js",
+    "./sidebar-work-model": "./src/sidebar-work-model.js",
     "./sidebar-writes-drawn": "./src/sidebar-writes-drawn.js",
     "./workspace-live": "./src/workspace-live.js",
     "./workspace-tile": "./src/workspace-tile.js",

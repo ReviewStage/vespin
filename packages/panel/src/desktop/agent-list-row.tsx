@@ -13,6 +13,9 @@ import {
   startedHeard,
   startedShown,
 } from "@repo/features/task-agents-model";
+import { TASK_BOUNDS, type TaskStatus } from "@repo/features/task-wire";
+import { RENAME_FAILED_NOTE } from "@repo/features/tasks-model";
+import { TERM } from "@repo/features/words";
 import {
   isChiefOfStaff,
   isManager,
@@ -21,6 +24,7 @@ import {
 import { selectAgentPinned } from "@repo/host/app-state-reads";
 import {
   BUTTON_SIZE,
+  CountFigure,
   IconButton,
   InlineEdit,
   type InlineEditHandle,
@@ -44,17 +48,30 @@ import {
   Time,
   Tooltip,
   useDropTarget,
+  VisuallyHidden,
   WorkingCount,
 } from "@repo/ui";
 import { REPLAY_UNMASKED, ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { type InlineRename, useInlineRename } from "@repo/ui/use-inline-rename";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 
-import { type ReactNode, type RefObject, useCallback, useMemo, useRef, useState } from "react";
+import { useMutation } from "@tanstack/react-query";
+import {
+  type ComponentProps,
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { inviteFromDemo, useInDemo } from "../demo-invite.js";
+import { TaskLeadGlyph } from "../entities/task-row-glyphs.js";
 import { useMachineAsks } from "../machine-asks.js";
+import { renameWrite } from "../rename-write.js";
 import { failedUnderMark } from "../state-glyph.js";
-import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import { useNamedTask, useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { RENAME_FAILED } from "../tasks/agent-model.js";
 import type { AgentSubject } from "../tasks/agent-ref.js";
 import { changesAddressOf, useChangesPeople } from "../tasks/changes-people.js";
@@ -70,9 +87,11 @@ import { PullRequestCard, peopleOf } from "../tasks/pull-request-card.js";
 import { PullRequestChip } from "../tasks/pull-request-chip.js";
 import { RunsOnPlace } from "../tasks/runs-on.js";
 import { AgentGlyph, agentEndMark } from "../tasks/tab-look.js";
+import { TASK_RENAME_TERMS, useTaskRename } from "../tasks/task-rename.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { useAgentPinWrite } from "../tasks/use-pin-writes.js";
 import { useTaskUnread } from "../tasks/use-task-looks.js";
+import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { selectFixtureStaged, selectSignedIn, useAppStateSlice } from "../use-app-state.js";
 import { useRefocusAfterEdit } from "../use-refocus-after-edit.js";
 import { type MenuEntry, rowMenu } from "./action-menu.js";
@@ -103,6 +122,12 @@ export const AGENT_ROW_CELLS = [
 ] as const satisfies readonly TaskRowCell[];
 
 const AGENT_THING = "Agent";
+
+interface AgentRowTask {
+  readonly name: string;
+  readonly status: TaskStatus | undefined;
+  readonly rename: InlineRename;
+}
 
 function placeable(agent: AgentSummary): boolean {
   return agent.archivedAt === undefined && !isChiefOfStaff(agent);
@@ -156,6 +181,8 @@ export function AgentListRow({
   look = AGENT_ROW_LOOK.LIST,
   shortcut,
   pullRequestUnmasked,
+  task,
+  taskCount,
   onPress,
   onOpenPullRequest,
 }: {
@@ -182,13 +209,15 @@ export function AgentListRow({
   look?: AgentRowLook | undefined;
   shortcut?: ListRowShortcut | undefined;
   pullRequestUnmasked?: boolean | undefined;
+  task?: AgentRowTask | undefined;
+  taskCount?: number | undefined;
   onPress: () => void;
   onOpenPullRequest: () => void;
 }): React.JSX.Element {
   const { models, macs } = agents;
   const changesPeople = useChangesPeople(changesAddressOf(pullRequest?.url));
   const people = pullRequest === undefined ? undefined : peopleOf(changesPeople, pullRequest);
-  const { name } = subject;
+  const name = task?.name ?? subject.name;
 
   const actions = useAgentActions(agent, agents, {
     label: name,
@@ -218,7 +247,7 @@ export function AgentListRow({
   const sendFailed = useFailedAgents().includes(agent.id) && !current;
   const press = useRef<HTMLButtonElement | null>(null);
   const item = useRef<HTMLElement | null>(null);
-  const { rename } = actions;
+  const rename = task?.rename ?? actions.rename;
   const editing = rename?.editing === true;
   const endedByKey = useRefocusAfterEdit(editing, press);
 
@@ -267,8 +296,14 @@ export function AgentListRow({
   const well = useRef<HTMLButtonElement | null>(null);
   const [within] = useState<readonly RefObject<HTMLElement | null>[]>(() => [well]);
 
+  const agentGlyph = (
+    <AgentGlyph agent={agent} showsManagerWork={look === AGENT_ROW_LOOK.SIDEBAR} />
+  );
+
   const glyph =
-    editing && face !== undefined ? (
+    task !== undefined ? (
+      <TaskLeadGlyph status={task.status} />
+    ) : editing && face !== undefined ? (
       <RecentManagerFaceWell
         ref={well}
         face={agent.face}
@@ -283,7 +318,7 @@ export function AgentListRow({
         finalFocus={() => edit.current?.field()}
       />
     ) : (
-      <AgentGlyph agent={agent} showsManagerWork={look === AGENT_ROW_LOOK.SIDEBAR} />
+      agentGlyph
     );
 
   const waiting = <WaitingCount count={waits + asked} />;
@@ -332,8 +367,8 @@ export function AgentListRow({
   const editor = editing ? (
     <InlineEdit
       value={rename.asked ?? name}
-      label="Agent name"
-      maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
+      label={task === undefined ? "Agent name" : "Task name"}
+      maxLength={task === undefined ? AGENT_BOUNDS.MAX_TITLE_CHARS : TASK_BOUNDS.MAX_NAME_CHARS}
       editing
       holding={face?.picking === true}
       within={within}
@@ -345,7 +380,15 @@ export function AgentListRow({
     />
   ) : undefined;
 
-  const note = rename?.refused === true ? RENAME_FAILED : undefined;
+  const note =
+    rename?.refused === true
+      ? task === undefined
+        ? RENAME_FAILED
+        : RENAME_FAILED_NOTE
+      : undefined;
+
+  const doors =
+    task === undefined ? actions.doors : { ...actions.doors, onRename: task.rename.begin };
 
   const menu = editing
     ? undefined
@@ -354,7 +397,7 @@ export function AgentListRow({
       : rowMenu(
           AGENT_THING,
           withRowMoves(
-            agentRowMenuGroups(rowDoors(actions.doors), {
+            agentRowMenuGroups(rowDoors(doors), {
               subject: menuSubject,
               pin: pinEntries(agent, pinned, onPin, menuSubject),
               section: sectionEntry(agent, pinned, { dialogs: sections, name }),
@@ -396,10 +439,21 @@ export function AgentListRow({
                 {pullRequestChip}
                 {notDelivered}
                 <ReplayMask>
+                  {task === undefined ? null : <TaskRowGlyph>{agentGlyph}</TaskRowGlyph>}
                   {runsOnMark}
                   {endMark}
                 </ReplayMask>
-                <Time at={at} hint={false} />
+                {taskCount === undefined ? (
+                  <Time at={at} hint={false} />
+                ) : (
+                  <span>
+                    <CountFigure value={taskCount} />
+                    <VisuallyHidden>
+                      {" "}
+                      {taskCount === 1 ? TERM.TASK.one : TERM.TASK.many}
+                    </VisuallyHidden>
+                  </span>
+                )}
               </span>
             )
           }
@@ -498,4 +552,37 @@ export function AgentListRow({
     );
 
   return card === undefined ? row : <RowHintOptions card={card}>{row}</RowHintOptions>;
+}
+
+type NamedRowProps = Omit<ComponentProps<typeof AgentListRow>, "task" | "taskCount"> & {
+  tasks: Pick<TasksControl, "typedNames" | "typedNamesNow">;
+};
+
+function TaskAgentListRow({
+  tasks,
+  taskId,
+  ...row
+}: NamedRowProps & { taskId: string }): React.JSX.Element {
+  const task = useNamedTask(taskId, tasks.typedNames);
+  const renaming = useMutation(useTaskRename(tasks.typedNamesNow));
+  const rename = useInlineRename(taskId, renameWrite(renaming, TASK_RENAME_TERMS));
+
+  return (
+    <AgentListRow
+      {...row}
+      task={task === undefined ? undefined : { name: task.name, status: task.status, rename }}
+    />
+  );
+}
+
+export function SidebarAgentListRow({
+  tasks,
+  namedByTask,
+  ...row
+}: NamedRowProps & { namedByTask: string | undefined }): React.JSX.Element {
+  return namedByTask === undefined ? (
+    <AgentListRow {...row} />
+  ) : (
+    <TaskAgentListRow {...row} tasks={tasks} taskId={namedByTask} />
+  );
 }

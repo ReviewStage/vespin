@@ -1,7 +1,7 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
+import { machineAsksByAgent } from "@repo/features/machine-ask-live";
 import {
   groupedTasksOf,
-  OTHER_AGENTS_FOLD,
   type PinnedAgent,
   pinnedAgentsOf,
   shownUnderFold,
@@ -13,7 +13,8 @@ import type { TaskManagerRef, TaskSummary } from "@repo/features/task-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { agentOfTab } from "@repo/ui/tab-strip-model";
 import { eq, useLiveQuery } from "@tanstack/react-db";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
+import { useMachineAsks } from "../machine-asks.js";
 import { useSidebarAgentsOf, useTaskListCollections } from "../task-list-collections.js";
 import { useListedInbox } from "../tasks/use-inbox-slices.js";
 import type { Pins } from "../tasks/use-pin-writes.js";
@@ -37,6 +38,9 @@ export interface SidebarAgentLists {
   readonly sections: readonly DrawnSection[];
   readonly sectioned: ReadonlySet<string>;
   readonly other: readonly ListedAgent[];
+  readonly agents: readonly ListedAgent[];
+  readonly asking: ReadonlySet<string>;
+  readonly taskListed: (taskId: string) => boolean;
   readonly agentOf: (agentId: string) => ListedAgent | undefined;
 }
 
@@ -59,7 +63,7 @@ function useTaskLooks(workspaceId: string | undefined): ReadonlyMap<string, Task
   return useMemo(() => new Map((data ?? []).map((look) => [look.id, look])), [data]);
 }
 
-function shownAgentOf(open: SidebarOpen): string | undefined {
+export function shownAgentOf(open: SidebarOpen): string | undefined {
   const { agentView, mainTabs, boundFor } = open.tasks;
 
   if (agentView.agentId !== undefined) return agentView.agentId;
@@ -133,6 +137,13 @@ export function useSidebarAgents({
     return counted;
   }, [inbox]);
 
+  const machineAsks = useMachineAsks();
+
+  const asking = useMemo(
+    () => new Set([...waits.keys(), ...machineAsksByAgent(machineAsks).keys()]),
+    [waits, machineAsks],
+  );
+
   const managerIds = useMemo(
     () =>
       new Set([
@@ -155,10 +166,7 @@ export function useSidebarAgents({
   }, [agents, managerIds, looks, me, pinned, sectioned]);
 
   const groupFolded =
-    folds.pinnedFolded ||
-    folds.managersFolded ||
-    folds.folded(OTHER_AGENTS_FOLD) ||
-    sectioned.sections.some((drawn) => folds.sectionFolded(drawn.section.id));
+    folds.pinnedFolded || sectioned.sections.some((drawn) => folds.sectionFolded(drawn.section.id));
 
   const shown = useSidebarOpen((open) =>
     shownUnderFold({
@@ -192,8 +200,13 @@ export function useSidebarAgents({
     };
   }, [grouped, folds, shown, rows]);
 
+  const taskListed = useCallback((taskId: string) => looks.has(taskId), [looks]);
+
   return {
     groups,
+    agents,
+    asking,
+    taskListed,
     pinned,
     sections: sectioned.sections,
     sectioned: sectioned.agentIds,
