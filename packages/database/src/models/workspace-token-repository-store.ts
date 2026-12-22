@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, not, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, not, or, type SQL, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
@@ -121,8 +121,11 @@ const insertRows = SqlSchema.void({
     ),
 });
 
-const deleteRow = SqlSchema.void({
-  Request: Schema.Struct({ ...KeySchema.fields, addedByUserId: Schema.String }),
+const deleteRows = SqlSchema.void({
+  Request: Schema.Struct({
+    ...PlaceSchema.fields,
+    rows: Schema.Array(Schema.Struct({ repository: Schema.String, addedByUserId: Schema.String })),
+  }),
   execute: (key) =>
     Database.use((db) =>
       db
@@ -130,8 +133,14 @@ const deleteRow = SqlSchema.void({
         .where(
           and(
             eq(workspaceTokenRepository.organizationId, key.organizationId),
-            namedRepository(key.repository),
-            eq(workspaceTokenRepository.addedByUserId, key.addedByUserId),
+            or(
+              ...key.rows.map((row) =>
+                and(
+                  namedRepository(row.repository),
+                  eq(workspaceTokenRepository.addedByUserId, row.addedByUserId),
+                ),
+              ),
+            ),
             workspaceReachableBy(key.userId, workspaceTokenRepository.organizationId),
           ),
         ),
@@ -180,11 +189,12 @@ export function workspaceTokenRepositoryAdder(
   );
 }
 
-export function removeWorkspaceTokenRepository(
+export function removeWorkspaceTokenRepositories(
   userId: string,
   organizationId: string,
-  repository: string,
-  addedByUserId: string,
+  rows: readonly Pick<WorkspaceTokenRepositoryRow, "repository" | "addedByUserId">[],
 ): TaskStoreEffect<void> {
-  return deleteRow({ userId, organizationId, repository, addedByUserId });
+  if (rows.length === 0) return Effect.void;
+
+  return deleteRows({ userId, organizationId, rows });
 }

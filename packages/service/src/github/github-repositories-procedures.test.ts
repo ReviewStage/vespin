@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
+import {
+  addWorkspaceTokenRepositories,
+  listWorkspaceTokenRepositories,
+} from "@repo/database/models/workspace-token-repository-store";
 import { user } from "@repo/database/schemas/auth";
 import {
   getTestDB,
@@ -832,6 +835,43 @@ it.layer(getTestDB())("the token repositories route", (it) => {
         );
         assert.deepEqual(names(yield* ask(member, false)), []);
       }),
+  );
+
+  it.effect("a removal of several names that fails on one removes none", () =>
+    Effect.gen(function* () {
+      const github = tokenGitHub(7342);
+      const { bearers, member, workspace } = yield* openTokenWorkspace(github, 7342);
+      const sql = yield* SqlClient.SqlClient;
+      const repositories = ["octo-member/side", "octo-member/kept"];
+      yield* addWorkspaceTokenRepositories(member, workspace, repositories, new Date(1));
+
+      yield* sql.unsafe(`CREATE FUNCTION removal_lost() RETURNS trigger AS $$
+        BEGIN
+          IF OLD.repository = 'octo-member/side' THEN RAISE EXCEPTION 'the removal was lost'; END IF;
+          RETURN OLD;
+        END;
+        $$ LANGUAGE plpgsql`);
+      yield* sql.unsafe(
+        "CREATE TRIGGER removal_lost BEFORE DELETE ON workspace_token_repository FOR EACH ROW EXECUTE FUNCTION removal_lost()",
+      );
+
+      const refused = yield* answer(
+        bearers,
+        github,
+        new Request(new URL(HOSTED_SERVICE_PATH.GITHUB_TOKEN_REPOSITORIES_SET, ORIGIN), {
+          method: "PUT",
+          headers: { authorization: `Bearer ${member}`, "content-type": "application/json" },
+          body: JSON.stringify({ workspaceId: workspace, repositories, added: false }),
+        }),
+      );
+
+      yield* sql.unsafe("DROP TRIGGER removal_lost ON workspace_token_repository");
+
+      const kept = yield* listWorkspaceTokenRepositories(member, workspace);
+
+      assert.equal(refused.status, HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE);
+      assert.deepEqual(kept.map((row) => row.repository).sort(), [...repositories].sort());
+    }),
   );
 });
 

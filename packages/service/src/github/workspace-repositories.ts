@@ -7,7 +7,7 @@ import {
 import {
   addWorkspaceTokenRepositories,
   listWorkspaceTokenRepositories,
-  removeWorkspaceTokenRepository,
+  removeWorkspaceTokenRepositories,
   type WorkspaceTokenRepositoryRow,
   workspaceTokenRepositoryAdder,
 } from "@repo/database/models/workspace-token-repository-store";
@@ -286,7 +286,9 @@ const removeTokenRepository = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   yield* hostedStoreOrUnavailable(
-    removeWorkspaceTokenRepository(userId, workspaceId, repository, adder.value),
+    removeWorkspaceTokenRepositories(userId, workspaceId, [
+      { repository, addedByUserId: adder.value },
+    ]),
   );
 });
 
@@ -343,14 +345,7 @@ const removeTokenRepositories = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   }
 
-  yield* hostedStoreOrUnavailable(
-    Effect.forEach(
-      leaving,
-      (row) =>
-        removeWorkspaceTokenRepository(userId, workspace.id, row.repository, row.addedByUserId),
-      { discard: true },
-    ),
-  );
+  yield* hostedStoreOrUnavailable(removeWorkspaceTokenRepositories(userId, workspace.id, leaving));
 });
 
 export const setWorkspaceTokenRepositories = /* @__PURE__ */ Effect.fnUntraced(function* (
