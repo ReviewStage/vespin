@@ -1,8 +1,8 @@
-import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { type FakeResponder, fakeHttpClientLayer } from "@repo/wire/testing";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
+import { expect } from "vitest";
 import { shareSignInToken, vaultTokensFor } from "./vault-tokens.js";
 
 const ACCOUNT_EMAIL = "developer@example.com";
@@ -33,7 +33,7 @@ it.effect(
 
       const fetch: FakeResponder = async (input, init) => {
         const request = new Request(input, init);
-        assert.equal(new URL(request.url).pathname, "/api/auth/oauth2/token");
+        expect(new URL(request.url).pathname).toBe("/api/auth/oauth2/token");
         asked.push(new URLSearchParams(await request.text()));
 
         return streamlessAnswer(
@@ -49,29 +49,27 @@ it.effect(
         httpClient: fakeHttpClientLayer(fetch),
       });
 
-      assert.equal(token, "renewed-access");
-      assert.deepEqual(
+      expect(token).toBe("renewed-access");
+      expect(
         asked.map((form) => [
           form.get("grant_type"),
           form.get("refresh_token"),
           form.get("client_id"),
         ]),
-        [["refresh_token", "kept-refresh", "ios"]],
-      );
-      assert.deepEqual(
+      ).toEqual([["refresh_token", "kept-refresh", "ios"]]);
+      expect(
         kept.map((renewed) => ({
           tokens: vaultTokensFor(renewed.vaultText, ACCOUNT_EMAIL),
           accessToken: renewed.accessToken,
           expiresAt: renewed.expiresAt,
         })),
-        [
-          {
-            tokens: { accessToken: "renewed-access", refreshToken: "rotated-refresh" },
-            accessToken: "renewed-access",
-            expiresAt: 50 * 60 * 1000,
-          },
-        ],
-      );
+      ).toEqual([
+        {
+          tokens: { accessToken: "renewed-access", refreshToken: "rotated-refresh" },
+          accessToken: "renewed-access",
+          expiresAt: 50 * 60 * 1000,
+        },
+      ]);
     }),
 );
 
@@ -93,7 +91,7 @@ it.effect(
 
       yield* TestClock.adjust("20 seconds");
 
-      assert.equal(yield* Fiber.join(renewing), undefined);
-      assert.deepEqual(kept, []);
+      expect(yield* Fiber.join(renewing)).toBeUndefined();
+      expect(kept).toEqual([]);
     }),
 );
