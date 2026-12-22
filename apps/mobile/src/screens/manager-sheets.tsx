@@ -231,7 +231,7 @@ function VisibilitySections({
 }) {
   const members = useListedMembers(workspaceId);
   const held = useHeldMembers(workspaceId);
-  const pictureOf = useMemberPictures();
+  const pictureOf = useMemberPictures(workspaceId);
   const reader = members.filter(({ you }) => you).map(({ userId }) => userId);
 
   return (
