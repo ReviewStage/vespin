@@ -55,6 +55,7 @@ const TRAIL_LABEL = "Path";
 
 const LEAD = "ui-toolbar-lead flex min-w-0 flex-initial items-center gap-control-gap";
 const ACTIONS = "ui-toolbar-actions relative flex flex-none items-center gap-tight-gap";
+const TITLE_MARK = "ui-toolbar-title-mark flex flex-none items-center";
 const TAG = "ui-toolbar-tag flex-none";
 
 const DETAIL =
@@ -116,6 +117,8 @@ export interface ToolbarTitleMenu {
 export interface ToolbarProps {
   readonly lead?: ReactNode;
   readonly title?: ReactNode;
+  readonly titleStart?: ReactNode;
+  readonly titleEnd?: ReactNode;
   readonly titlePress?: ToolbarTitlePress | undefined;
   readonly titleMenu?: ToolbarTitleMenu | undefined;
   readonly titleEdit?: ToolbarTitleEdit | undefined;
@@ -296,6 +299,8 @@ function ToolbarPickedUp({ pickUp }: { pickUp: ToolbarPickUp }): React.JSX.Eleme
 export function Toolbar({
   lead,
   title,
+  titleStart,
+  titleEnd,
   titlePress,
   titleMenu,
   titleEdit,
@@ -358,7 +363,12 @@ export function Toolbar({
           {lead}
         </div>
       ) : null}
-      <div ref={heading} className="ui-toolbar-heading">
+      <div
+        ref={heading}
+        className="ui-toolbar-heading"
+        data-marked={said(titleStart) || said(titleEnd) ? "true" : undefined}
+      >
+        {said(titleStart) ? <span className={TITLE_MARK}>{titleStart}</span> : null}
         <TitleMenu
           menu={titlePress === undefined && titleEdit === undefined ? titleMenu : undefined}
           crumbs={crumbs}
@@ -399,6 +409,7 @@ export function Toolbar({
             </ReplayMask>
           ) : null}
         </TitleMenu>
+        {said(titleEnd) ? <span className={TITLE_MARK}>{titleEnd}</span> : null}
         {said(detail) ? <OneLine className={DETAIL}>{detail}</OneLine> : null}
         {said(tag) ? <span className={TAG}>{tag}</span> : null}
       </div>

@@ -53,6 +53,7 @@ import {
   useInboxStanding,
 } from "./inbox-item-parts.js";
 import { useInboxLinePieces } from "./inbox-message.js";
+import { PrivateName } from "./private-name.js";
 import { useStoredTitle } from "./stored-title.js";
 import { usePlainLinkNames } from "./use-link-standing.js";
 
@@ -193,7 +194,11 @@ export const InboxItemRow = memo(function InboxItemRow({
         describedAs={heard}
         lead={{
           icon: <HolderGlyph holder={holder} />,
-          label: holderLabel,
+          label: (
+            <PrivateName isPrivate={"agent" in holder && holder.agent.isPrivate}>
+              {holderLabel}
+            </PrivateName>
+          ),
         }}
         leadAt={LIST_ROW_LEAD.ABOVE}
         meta={

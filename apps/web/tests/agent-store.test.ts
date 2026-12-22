@@ -106,7 +106,6 @@ function listedLine({
   automationOrigin,
   managerTemplate: _managerTemplate,
   instructions: _instructions,
-  isPrivate: _isPrivate,
   privateManagerId: _privateManagerId,
   ...row
 }: Agent) {

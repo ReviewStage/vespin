@@ -446,6 +446,9 @@ function summaryFields(
     ...(agent.kind === AGENT_KIND.MANAGER && agent.managerRole != null
       ? { managerRole: agent.managerRole }
       : undefined),
+    ...(agent.kind === AGENT_KIND.MANAGER && onPrivateSide(agent)
+      ? { isPrivate: true }
+      : undefined),
     ...(agent.machine === AGENT_MACHINE.DEVICE
       ? { machine: agent.machine }
       : { sandboxVcpus: standing.sandboxVcpus ?? UNCHOSEN_SANDBOX_VCPUS }),
@@ -577,8 +580,5 @@ export function agentPage(
     repositories,
     ...(agent.branch === null ? undefined : { branch: agent.branch }),
     ...(instructions !== null && instructions !== "" ? { instructions } : undefined),
-    ...(agent.kind === AGENT_KIND.MANAGER && onPrivateSide(agent)
-      ? { isPrivate: true }
-      : undefined),
   };
 }

@@ -996,6 +996,7 @@ export const agentSummarySchema = EffectSchema.Struct({
   kind: optionalReadingUnknown(EffectSchema.Literal(AGENT_KIND.MANAGER)),
   face: EffectSchema.optionalKey(managerFaceSchema),
   managerRole: optionalReadingUnknown(EffectSchema.Literals(Object.values(MANAGER_ROLE))),
+  isPrivate: EffectSchema.optionalKey(EffectSchema.Boolean),
   readThrough: EffectSchema.optionalKey(countedNumber),
   markedUnread: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   saidAt: EffectSchema.optionalKey(countedNumber),
@@ -1153,7 +1154,6 @@ const agentPageSchema = EffectSchema.Struct({
   repositories: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
   instructions: EffectSchema.optionalKey(EffectSchema.String),
   branch: EffectSchema.optionalKey(EffectSchema.String),
-  isPrivate: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
 export type AgentPage = typeof agentPageSchema.Type;
@@ -1309,7 +1309,6 @@ export function listedAgentOfPage(page: AgentPage): ListedAgent {
     branch: _branch,
     repositories: _repositories,
     instructions: _instructions,
-    isPrivate: _isPrivate,
     ...agent
   } = page;
 

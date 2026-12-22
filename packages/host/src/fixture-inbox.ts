@@ -1808,6 +1808,7 @@ const PLACED_MANAGERS: readonly AgentSummary[] = [
     ...agentOn(AGENT.DOCS_MANAGER, "", "Docs manager", AGENT_STATUS.COMPLETED, DAY),
     taskId: null,
     kind: AGENT_KIND.MANAGER,
+    isPrivate: true,
     fromMessage: fromManagerChat(MANAGER_ASKED.DOCS),
     face: { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.GREEN },
   },
@@ -6073,7 +6074,6 @@ function stagedAgentPage(held: AgentSummary): AgentPage {
     workspaceId: FIXTURE_IDS.WORKSPACE,
     repository: repositories[0] ?? null,
     repositories,
-    ...(held.id === AGENT.DOCS_MANAGER ? { isPrivate: true } : undefined),
   };
 }
 

@@ -306,6 +306,7 @@ import {
 } from "./message-links.js";
 import { PlaceMark } from "./place-mark.js";
 import { PlaceSkillFiles } from "./place-skill-files.js";
+import { PrivateLock } from "./private-name.js";
 import { usePlaceSkills } from "./repository-skills.js";
 import { SetupAskCard } from "./setup-card.js";
 import type { SkillSource } from "./skill-picker.js";
@@ -1688,6 +1689,7 @@ function TaskThreadCard({
     <FeedCard
       current={current}
       place={place}
+      placeMark={"agent" in holder && holder.agent.isPrivate === true ? <PrivateLock /> : undefined}
       title={title?.drawn}
       titleWords={title?.words}
       drop={{ target: pane.target, overlay: <PaneDropOverlay pane={pane} /> }}
@@ -2382,6 +2384,7 @@ function ManagerThreadCard({
     <FeedCard
       current={current}
       place={place}
+      placeMark={manager?.isPrivate === true ? <PrivateLock /> : undefined}
       title={title?.drawn}
       titleWords={title?.words}
       drop={{ target: pane.target, overlay: <PaneDropOverlay pane={pane} /> }}
@@ -2557,6 +2560,7 @@ function AgentFailedCard({
   return (
     <FeedCard
       place={task?.name ?? label}
+      placeMark={task === undefined && agent.isPrivate === true ? <PrivateLock /> : undefined}
       glyph={
         <PlaceMark
           entity={

@@ -63,6 +63,8 @@ export interface PhoneHeadSlots {
   place: string;
   start: React.ReactNode;
   title?: React.ReactNode;
+  titleStart?: React.ReactNode;
+  titleEnd?: React.ReactNode;
   titleEdit?: ToolbarTitleEdit | undefined;
   titleReplayUnmasked?: boolean | undefined;
   pickUp?: ToolbarPickUp | undefined;
@@ -75,6 +77,8 @@ export function phoneBar({
   place,
   start,
   title,
+  titleStart,
+  titleEnd,
   titleEdit,
   titleReplayUnmasked,
   pickUp,
@@ -90,6 +94,8 @@ export function phoneBar({
     end: TOOLBAR_INSET.COLUMN,
     lead: start,
     title,
+    titleStart,
+    titleEnd,
     titleEdit,
     titleReplayUnmasked,
     pickUp,

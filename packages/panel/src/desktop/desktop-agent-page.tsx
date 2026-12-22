@@ -23,6 +23,7 @@ import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { TRANSCRIPT_COPY } from "@repo/features/transcript-copy";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
+  Badge,
   BUTTON_SIZE,
   CHOICE_BAR_LOOK,
   ChoiceBar,
@@ -37,6 +38,7 @@ import {
   NOT_FOUND_THING,
   NotFound,
   PaneBar,
+  PRIVATE_WORD,
   SideSplit,
   TOOLBAR_CORNERS,
   Toolbar,
@@ -48,6 +50,7 @@ import {
   whileKeptShown,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   agentTab,
   pageTab,
@@ -114,6 +117,7 @@ import {
   skillFilePressed,
 } from "../tasks/open-skill-file.js";
 import { ChosenPageAsk } from "../tasks/page-ask-dock.js";
+import { PrivateLock } from "../tasks/private-name.js";
 import { ManagerGlyph } from "../tasks/tab-look.js";
 import { COLUMN, pressTab, TAB_PRESS, type TabPressed } from "../tasks/tab-press.js";
 import { PULL_REQUEST_VIEW, THREAD_PANE_WIDTH } from "../tasks/task-tab-model.js";
@@ -420,6 +424,13 @@ function OwnAgentHead({
       </Tooltip>
     );
 
+  const tag =
+    agent.isPrivate === true ? (
+      <ReplayPrivate>
+        <Badge icon={<GLYPH.PRIVATE_CHANNEL />}>{PRIVATE_WORD}</Badge>
+      </ReplayPrivate>
+    ) : undefined;
+
   return (
     <>
       {away === undefined ? (
@@ -428,6 +439,7 @@ function OwnAgentHead({
           title={editing ? (rename.asked ?? label) : label}
           titleMenu={{ contextMenu: titleMenu.contextMenu(), keyMenu: titleMenu.keyMenu }}
           titleEdit={titleEdit}
+          tag={tag}
           actions={
             <>
               {call}
@@ -442,13 +454,15 @@ function OwnAgentHead({
           start={ownChief ? phoneStart : <PhoneBack back={away} />}
           title={editing ? (rename.asked ?? label) : label}
           titleEdit={titleEdit}
+          titleStart={editing ? undefined : lead}
+          titleEnd={!editing && agent.isPrivate === true ? <PrivateLock /> : undefined}
           end={
             <>
               {call}
               {more}
             </>
           }
-          corners={ownChief ? TOOLBAR_CORNERS.FIT : undefined}
+          corners={TOOLBAR_CORNERS.FIT}
         />
       )}
       {titleMenu.drawn === undefined ? null : (
@@ -466,7 +480,7 @@ function OwnAgentHead({
 
 function useOwnAgentHolder(agent: ListedAgent, agents: AgentsControl) {
   const name = agentName(agent, agents.models);
-  const { id, model, workspaceId, repository, face } = agent;
+  const { id, model, workspaceId, repository, face, isPrivate } = agent;
 
   return useMemo(() => {
     const named: InboxHolderAgent = {
@@ -476,10 +490,11 @@ function useOwnAgentHolder(agent: ListedAgent, agents: AgentsControl) {
       workspaceId,
       repository,
       ...(face === undefined ? undefined : { face }),
+      ...(isPrivate === true ? { isPrivate } : undefined),
     };
 
     return agentHolder(named);
-  }, [id, name, model, workspaceId, repository, face]);
+  }, [id, name, model, workspaceId, repository, face, isPrivate]);
 }
 
 function KeptShownNow({
