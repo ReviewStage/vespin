@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Database } from "@repo/database/core/query";
-import { writeAccountPreferences } from "@repo/database/models/account-store";
+import { writeMemberPreferences } from "@repo/database/models/account-store";
 import { readAgentMessageReactions } from "@repo/database/models/agent-message-reactions";
 import {
   agentTaskId,
@@ -1263,7 +1263,7 @@ test("a worker a Manager starts naming no permission mode inherits the Manager's
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), manager, agentSessions.services);
   await database.run(
-    writeAccountPreferences(owner, { agentPermissionMode: AGENT_PERMISSION_MODE.ASK }),
+    writeMemberPreferences(owner, workspaceId, { agentPermissionMode: AGENT_PERMISSION_MODE.ASK }),
   );
 
   const fromFullAccess = await call(

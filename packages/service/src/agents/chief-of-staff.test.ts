@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { expect, it } from "@effect/vitest";
-import { writeAccountPreferences } from "@repo/database/models/account-store";
+import {
+  writeAccountPreferences,
+  writeMemberPreferences,
+} from "@repo/database/models/account-store";
 import { writeAccountTimeZone } from "@repo/database/models/account-time-zone";
 import { readAgent } from "@repo/database/models/agent-store";
 import { listAutomations } from "@repo/database/models/automation-store";
@@ -132,7 +135,7 @@ it.layer(services)("a new Chief of Staff", (it) => {
   it.effect("runs a saved Opus 5.5 default on Opus 5.6, its successor", () =>
     Effect.gen(function* () {
       const { userId, workspaceId } = yield* madeChief;
-      yield* writeAccountPreferences(userId, {
+      yield* writeMemberPreferences(userId, workspaceId, {
         agent: { model: "anthropic/claude-opus-5.5", effort: "high" },
       });
       yield* connectAgentApiKeys(userId, { providers: [PROVIDER_KEY_PROVIDER.ANTHROPIC] });
@@ -162,7 +165,7 @@ it.layer(services)("a new Chief of Staff", (it) => {
     () =>
       Effect.gen(function* () {
         const { userId, workspaceId } = yield* madeChief;
-        yield* writeAccountPreferences(userId, {
+        yield* writeMemberPreferences(userId, workspaceId, {
           agent: { model: "google/gemini-4-neon", effort: "high" },
         });
         yield* connectAgentApiKeys(userId, { providers: [PROVIDER_KEY_PROVIDER.ANTHROPIC] });

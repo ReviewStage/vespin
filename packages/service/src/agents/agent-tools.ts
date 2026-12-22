@@ -14,7 +14,6 @@ import {
 } from "@repo/database/models/agent-store";
 import { currentAutomationRun } from "@repo/database/models/automation-store";
 import { type Device, devicesSeenSince } from "@repo/database/models/device-store";
-import { homeWorkspaceOf } from "@repo/database/models/home-workspace";
 import {
   listMessagesBefore,
   listMessagesFrom,
@@ -3727,14 +3726,9 @@ export function runListModels(
 
 export function runListMemberModels(
   userId: string,
+  workspaceId: string,
 ): Effect.Effect<WireRecord, never, AgentToolServices> {
-  return orStoreRefusal(
-    Effect.flatMap(homeWorkspaceOf(userId), (home) =>
-      home === undefined
-        ? Effect.succeed(agentToolRejected(LIST_MODELS_REFUSAL.UNAVAILABLE))
-        : modelsListed(userId, home, undefined),
-    ),
-  );
+  return orStoreRefusal(modelsListed(userId, workspaceId, undefined));
 }
 
 interface PageCut {

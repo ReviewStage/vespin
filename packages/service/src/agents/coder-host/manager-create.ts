@@ -197,7 +197,7 @@ export function runCreateManager(
       if (Option.isNone(workspace)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
 
       const userId = callerUserId(call.caller);
-      const choice = yield* managerChoiceOf(userId, callerWorkspaceId(call.caller), made);
+      const choice = yield* managerChoiceOf(userId, workspace.value, made);
 
       if (Result.isFailure(choice)) return agentToolRejected(choice.failure);
       const cause = yield* causeOfCall(calling, made.fromMessage);

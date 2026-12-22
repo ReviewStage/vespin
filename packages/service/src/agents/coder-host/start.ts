@@ -4,7 +4,7 @@ import {
   READ_CONCURRENCY,
   type StoreFailure,
 } from "@repo/database/core/query";
-import { readAccountPreferences } from "@repo/database/models/account-store";
+import { readMemberPreferences } from "@repo/database/models/account-store";
 import {
   type Agent,
   type AgentIdTaken,
@@ -19,7 +19,6 @@ import {
 } from "@repo/database/models/agent-store";
 import type { HandedFile } from "@repo/database/models/attached-file-parts";
 import { devicesNamed } from "@repo/database/models/device-store";
-import { homeWorkspaceOf } from "@repo/database/models/home-workspace";
 import { hostMachineOf } from "@repo/database/models/host-sandboxes";
 import { hostRemoved } from "@repo/database/models/host-store";
 import { listAccountProviderKeyRows } from "@repo/database/models/provider-key-store";
@@ -260,17 +259,6 @@ export interface AccountModelChoices {
 export const accountModelChoices = (userId: string, workspaceId: string, persistent = false) =>
   Effect.map(modelChoicesRead(userId, workspaceId, undefined, persistent), (read) => read.choices);
 
-export const homeModelChoices = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
-  persistent = false,
-) {
-  const home = yield* hostedStoreOrUnavailable(homeWorkspaceOf(userId));
-
-  if (home === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-  return yield* accountModelChoices(userId, home, persistent);
-});
-
 export const accountModelPayers = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   workspaceId: string,
@@ -309,7 +297,7 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const { preferences, keys, read } = yield* Effect.all(
     {
-      preferences: hostedStoreOrUnavailable(readAccountPreferences(userId)),
+      preferences: hostedStoreOrUnavailable(readMemberPreferences(userId, workspaceId)),
       keys: hostedStoreOrUnavailable(listAccountProviderKeyRows(userId, workspaceId)),
       read: catalog.read,
     },

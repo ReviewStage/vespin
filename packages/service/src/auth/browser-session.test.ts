@@ -2,12 +2,6 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import {
-  readAccountAccess,
-  readAccountCreatedAt,
-  readAccountPreferences,
-  writeAccountPreferences,
-} from "@repo/database/models/account-store";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB } from "@repo/database/testing";
 import { HTTP_METHOD } from "@repo/wire";
@@ -18,7 +12,7 @@ import { Clock, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { afterEach, beforeEach, vi } from "vitest";
 import { accountProcedures } from "../accounts/account-procedures.js";
-import { accountFastOffer } from "../agents/coder-host/agent-runtime-choice.js";
+import { accountProcedureSeams } from "../accounts/account-seams.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
@@ -123,17 +117,13 @@ it.layer(getTestDB())("a browser's session read", (it) => {
         const { auth, cookie } = yield* signedUpDueExtension();
 
         const procedures = accountProcedures({
+          ...accountProcedureSeams(),
           resolveUserId: (incoming) =>
             requestUserId(
               incoming,
               () => Effect.die("a browser's request names no bearer"),
               browserSessionUserId(auth.api),
             ),
-          readPreferences: readAccountPreferences,
-          readCreatedAt: readAccountCreatedAt,
-          readAccess: readAccountAccess,
-          accountFastOffer,
-          writePreferences: writeAccountPreferences,
         });
 
         const services = Layer.mergeAll(

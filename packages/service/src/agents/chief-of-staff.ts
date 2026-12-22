@@ -1,5 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { readAccountPreferences } from "@repo/database/models/account-store";
+import { readMemberPreferences } from "@repo/database/models/account-store";
 import { readAccountTimeZone } from "@repo/database/models/account-time-zone";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
@@ -115,7 +115,7 @@ function madeOn(
 
 const madeChiefOfStaff = (membership: WorkspaceMembership) =>
   Effect.gen(function* () {
-    const preferences = yield* readAccountPreferences(membership.userId);
+    const preferences = yield* readMemberPreferences(membership.userId, membership.workspaceId);
 
     if (
       preferences?.preferences.setupFinished !== true &&

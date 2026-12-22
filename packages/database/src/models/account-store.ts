@@ -37,22 +37,37 @@ import {
 } from "@repo/settings";
 import { WireValueSchema } from "@repo/wire";
 import { COMPLETION_SOUNDS, type CompletionSound } from "@repo/wire/app-settings";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import {
+  Database,
+  type DatabaseServices,
+  inTransaction,
+  type StoreFailure,
+} from "../core/query.js";
 import { CURRENT_TXID } from "../core/txid.js";
 import { user } from "../schemas/auth.js";
-import { accountPreference } from "../schemas/preferences.js";
+import { accountPreference, workspaceMemberPreference } from "../schemas/preferences.js";
 import { InstantColumnSchema } from "./columns.js";
 
-export interface AccountPreferencesRow {
-  preferences: AccountPreferences;
-  agent: ModelChoice | undefined;
+const WORKSPACE_PREFERENCE_KEYS = ["agentPermissionMode", "workingStyle", "voice"] as const;
+
+type WorkspacePreferenceKey = (typeof WORKSPACE_PREFERENCE_KEYS)[number];
+
+type AccountWidePreferences = Omit<AccountPreferences, WorkspacePreferenceKey>;
+
+export interface AccountWidePreferencesRow {
+  preferences: AccountWidePreferences;
   chaptersModel: ChaptersPick;
   experiments: ExperimentChoices;
   updatedAt: Date | undefined;
+}
+
+export interface AccountPreferencesRow extends AccountWidePreferencesRow {
+  preferences: AccountPreferences;
+  agent: ModelChoice | undefined;
 }
 
 export interface AccountPreferencesWritten extends AccountPreferencesRow {
@@ -233,12 +248,89 @@ const findPreference = SqlSchema.findOneOption({
     ),
 });
 
+const MEMBER_PREFERENCE_COLUMNS = {
+  agentModel: workspaceMemberPreference.agentModel,
+  agentEffort: workspaceMemberPreference.agentEffort,
+  agentContextWindow: workspaceMemberPreference.agentContextWindow,
+  agentPermissionMode: workspaceMemberPreference.agentPermissionMode,
+  workingStyle: workspaceMemberPreference.workingStyle,
+  voice: workspaceMemberPreference.voice,
+};
+
+const MemberPreferenceRowSchema = Schema.Struct({
+  agentModel: Schema.NullOr(Schema.String),
+  agentEffort: Schema.NullOr(Schema.String),
+  agentContextWindow: Schema.NullOr(contextWindowSchema),
+  agentPermissionMode: Schema.NullOr(Schema.String),
+  workingStyle: Schema.NullOr(Schema.String),
+  voice: Schema.NullOr(Schema.String),
+});
+
+type MemberPreferenceRow = typeof MemberPreferenceRowSchema.Type;
+
+const NO_MEMBER_PREFERENCE: MemberPreferenceRow = {
+  agentModel: null,
+  agentEffort: null,
+  agentContextWindow: null,
+  agentPermissionMode: null,
+  workingStyle: null,
+  voice: null,
+};
+
+const MemberKeySchema = Schema.Struct({ userId: Schema.String, workspaceId: Schema.String });
+
+const findMemberPreference = SqlSchema.findOneOption({
+  Request: MemberKeySchema,
+  Result: MemberPreferenceRowSchema,
+  execute: ({ userId, workspaceId }) =>
+    Database.use((db) =>
+      db
+        .select(MEMBER_PREFERENCE_COLUMNS)
+        .from(workspaceMemberPreference)
+        .where(
+          and(
+            eq(workspaceMemberPreference.organizationId, workspaceId),
+            eq(workspaceMemberPreference.userId, userId),
+          ),
+        )
+        .limit(1),
+    ),
+});
+
+function accountWideOf(row: PreferenceRow): AccountWidePreferencesRow {
+  const { agent: _agent, ...snapshot } = snapshotOf({ ...row, ...NO_MEMBER_PREFERENCE });
+
+  return snapshot;
+}
+
 export function readAccountPreferences(
   userId: string,
-): Effect.Effect<AccountPreferencesRow | undefined, StoreFailure, DatabaseServices> {
+): Effect.Effect<AccountWidePreferencesRow | undefined, StoreFailure, DatabaseServices> {
   return Effect.map(
     findPreference(userId),
-    Option.match({ onNone: () => undefined, onSome: snapshotOf }),
+    Option.match({ onNone: () => undefined, onSome: accountWideOf }),
+  );
+}
+
+const EMPTY_PREFERENCE_ROW: PreferenceRow = Schema.decodeUnknownSync(PreferenceRowSchema)(
+  Object.fromEntries(Object.keys(PreferenceRowSchema.fields).map((key) => [key, null])),
+);
+
+export function readMemberPreferences(
+  userId: string,
+  workspaceId: string,
+): Effect.Effect<AccountPreferencesRow | undefined, StoreFailure, DatabaseServices> {
+  return Effect.map(
+    Effect.all([findPreference(userId), findMemberPreference({ userId, workspaceId })], {
+      concurrency: "unbounded",
+    }),
+    ([account, member]) =>
+      Option.isNone(account) && Option.isNone(member)
+        ? undefined
+        : snapshotOf({
+            ...Option.getOrElse(account, () => EMPTY_PREFERENCE_ROW),
+            ...Option.getOrElse(member, () => NO_MEMBER_PREFERENCE),
+          }),
   );
 }
 
@@ -430,11 +522,69 @@ const upsertPreference = SqlSchema.findOne({
   },
 });
 
-export function writeAccountPreferences(
-  userId: string,
+const MemberPreferenceWriteSchema = Schema.Struct({
+  userId: Schema.String,
+  workspaceId: Schema.String,
+  agentPermissionMode: Schema.optionalKey(Schema.Literals(PERMISSION_MODE_LIST)),
+  workingStyle: Schema.optionalKey(Schema.Literals(WORKING_STYLE_LIST)),
+  voice: Schema.optionalKey(LiveVoiceSchema),
+  agentModel: Schema.optionalKey(Schema.String),
+  agentEffort: Schema.optionalKey(Schema.String),
+  agentContextWindow: Schema.optionalKey(Schema.NullOr(contextWindowSchema)),
+  updatedAt: Schema.Date,
+});
+
+const upsertMemberPreference = SqlSchema.void({
+  Request: MemberPreferenceWriteSchema,
+  execute: ({ userId, workspaceId, ...columns }) =>
+    Database.use((db) =>
+      db
+        .insert(workspaceMemberPreference)
+        .values({ organizationId: workspaceId, userId, ...columns })
+        .onConflictDoUpdate({
+          target: [workspaceMemberPreference.organizationId, workspaceMemberPreference.userId],
+          set: columns,
+        }),
+    ),
+});
+
+function memberColumnsOf(write: AccountPreferencesWrite) {
+  const { agentPermissionMode, workingStyle, voice, agent } = write;
+
+  return {
+    ...(agentPermissionMode === undefined ? undefined : { agentPermissionMode }),
+    ...(workingStyle === undefined ? undefined : { workingStyle }),
+    ...(voice === undefined ? undefined : { voice }),
+    ...(agent === undefined
+      ? undefined
+      : {
+          agentModel: agent.model,
+          agentEffort: agent.effort,
+          agentContextWindow: agent.contextWindow ?? null,
+        }),
+  };
+}
+
+export type AccountWidePreferencesWrite = Omit<
+  AccountPreferencesWrite,
+  WorkspacePreferenceKey | "agent"
+>;
+
+export function accountWideWrite(
   write: AccountPreferencesWrite,
-): Effect.Effect<AccountPreferencesWritten, StoreFailure, DatabaseServices> {
-  return Effect.gen(function* () {
+): AccountWidePreferencesWrite | undefined {
+  const { agentPermissionMode, workingStyle, voice, agent, ...rest } = write;
+
+  return agentPermissionMode === undefined &&
+    workingStyle === undefined &&
+    voice === undefined &&
+    agent === undefined
+    ? rest
+    : undefined;
+}
+
+const keptAccountRow = (userId: string, write: AccountPreferencesWrite) =>
+  Effect.gen(function* () {
     const updatedAt = yield* DateTime.nowAsDate;
 
     const { preferences, ...parts } = write;
@@ -449,8 +599,47 @@ export function writeAccountPreferences(
       Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)),
     );
 
-    return { ...snapshotOf(row), txid: row.txid };
+    return { row, updatedAt };
   });
+
+export function writeAccountPreferences(
+  userId: string,
+  write: AccountWidePreferencesWrite,
+): Effect.Effect<
+  AccountWidePreferencesRow & { readonly txid: string },
+  StoreFailure,
+  DatabaseServices
+> {
+  return Effect.map(keptAccountRow(userId, write), ({ row: { txid, ...row } }) => ({
+    ...accountWideOf(row),
+    txid,
+  }));
+}
+
+export function writeMemberPreferences(
+  userId: string,
+  workspaceId: string,
+  write: AccountPreferencesWrite,
+): Effect.Effect<AccountPreferencesWritten, StoreFailure, DatabaseServices> {
+  return inTransaction(
+    Effect.gen(function* () {
+      const { row, updatedAt } = yield* keptAccountRow(userId, write);
+
+      const member = memberColumnsOf(write);
+
+      if (Object.keys(member).length > 0) {
+        yield* upsertMemberPreference({ userId, workspaceId, ...member, updatedAt });
+      }
+
+      const scoped = yield* findMemberPreference({ userId, workspaceId });
+      const { txid, ...account } = row;
+
+      return {
+        ...snapshotOf({ ...account, ...Option.getOrElse(scoped, () => NO_MEMBER_PREFERENCE) }),
+        txid,
+      };
+    }),
+  );
 }
 
 export const lockAccount = SqlSchema.findOneOption({

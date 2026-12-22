@@ -479,6 +479,13 @@ export type PullRequestClient = Pick<
 
 export type KeptModels = HeldKept<string, ModelsAnswer>;
 
+interface PreferenceWorkspace {
+  readonly shown: () => Effect.Effect<string | undefined>;
+  readonly moved: Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
+}
+
+const HOME_PREFERENCES: PreferenceWorkspace["shown"] = () => Effect.succeed(undefined);
+
 export interface AgentsDependencies extends AccountGateDependencies {
   kernel: Pick<HostKernel, "emit" | "now"> & AccountGateDependencies["kernel"];
   client: AgentClient;
@@ -498,6 +505,7 @@ export interface AgentsDependencies extends AccountGateDependencies {
   inboxKeepingKnown?: Effect.Effect<void>;
   retryInboxRows?: Effect.Effect<void>;
   accountSettingsMoved?: Effect.Effect<void>;
+  preferenceWorkspace?: PreferenceWorkspace;
   keptWords?: KeptWords;
   listed?: (txid: string | undefined) => Effect.Effect<void>;
   pullRequestListings?: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
@@ -1021,9 +1029,19 @@ export function composeAgents(
         tellItems,
       );
 
+    const preferenceWorkspace = dependencies.preferenceWorkspace?.shown ?? HOME_PREFERENCES;
+
     const preferences = yield* heldAccountPreferences({
       seal: (userId, poll, after) =>
-        asked(client.liveRead(ACCOUNT_PREFERENCES_READ, { userId }, poll ? { after } : undefined)),
+        Effect.flatMap(preferenceWorkspace(), (workspaceId) =>
+          asked(
+            client.liveRead(
+              ACCOUNT_PREFERENCES_READ,
+              { userId, ...(workspaceId === undefined ? undefined : { workspaceId }) },
+              poll ? { after } : undefined,
+            ),
+          ),
+        ),
       gate,
       pool: dependencies.pool,
       tell: (held: AppAccountPreferences) =>
@@ -1034,6 +1052,24 @@ export function composeAgents(
 
     const holdPreferences = (userId: string) =>
       Effect.scoped(Effect.andThen(preferences.hold(userId), Effect.never));
+
+    const preferencesMoved = dependencies.preferenceWorkspace?.moved;
+
+    if (preferencesMoved !== undefined) {
+      yield* Effect.forkScoped(
+        Effect.scoped(
+          Effect.flatMap(preferencesMoved, (moves) =>
+            Stream.runForEach(moves, () =>
+              Effect.suspend(() => {
+                const userId = dependencies.accountId();
+
+                return userId === undefined ? Effect.void : preferences.retry(userId);
+              }),
+            ),
+          ),
+        ),
+      );
+    }
 
     const accountFollow = yield* FiberHandle.make();
     const accountLaid = yield* FiberHandle.make();
@@ -2434,7 +2470,14 @@ function composed(
     },
     AGENTS_DEFAULT_WRITE: declaredWrite(
       dependencies.pool,
-      agentDefaultWritten((choice) => asked(client.writeDefault(choice)), dependencies.accountId),
+      agentDefaultWritten(
+        (choice) =>
+          Effect.flatMap(
+            (dependencies.preferenceWorkspace?.shown ?? HOME_PREFERENCES)(),
+            (workspaceId) => asked(client.writeDefault(choice, workspaceId)),
+          ),
+        dependencies.accountId,
+      ),
     ),
     AGENTS_CHAPTERS_PROVIDER_WRITE: declaredWrite(
       dependencies.pool,

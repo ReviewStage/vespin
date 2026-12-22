@@ -53,8 +53,8 @@ export function accountProcedures(
   const signedIn = hosted.account.use(accountMiddleware(seams.resolveUserId));
 
   return {
-    preferences: signedIn.preferences.effect(function* ({ context }) {
-      return yield* readOwnPreferences(seams, context.userId);
+    preferences: signedIn.preferences.effect(function* ({ context, input }) {
+      return yield* readOwnPreferences(seams, context.userId, input?.workspaceId);
     }),
 
     access: signedIn.access.effect(function* ({ context }) {

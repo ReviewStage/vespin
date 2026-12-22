@@ -3,13 +3,14 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import {
-  readAccountPreferences,
+  readMemberPreferences,
   writeAccountPreferences,
+  writeMemberPreferences,
 } from "@repo/database/models/account-store";
 import { user } from "@repo/database/schemas/auth";
 import { accountPreference } from "@repo/database/schemas/preferences";
 import { hostedUsage } from "@repo/database/schemas/usage";
-import { getTestDB } from "@repo/database/testing";
+import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { AGENT_DEFAULT_CHOICE } from "@repo/features/models-wire";
 import { count, eq, getColumnTable } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
@@ -46,20 +47,21 @@ it.layer(getTestDB())("the account group's seams over effect/sql", (it) => {
   it.effect("each part of the snapshot is written on its own and leaves the other standing", () =>
     Effect.gen(function* () {
       const userId = yield* openUser;
-      const chosen = yield* writeAccountPreferences(userId, { agent: SONNET_AT_MAX });
+      const workspaceId = yield* openWorkspace(userId);
+      const chosen = yield* writeMemberPreferences(userId, workspaceId, { agent: SONNET_AT_MAX });
       assert.deepEqual(chosen.agent, SONNET_AT_MAX);
       assert.deepEqual(chosen.preferences, {});
       assert.equal(chosen.updatedAt, undefined);
-      assert.equal((yield* readAccountPreferences(userId))?.updatedAt, undefined);
+      assert.equal((yield* readMemberPreferences(userId, workspaceId))?.updatedAt, undefined);
 
       yield* writeAccountPreferences(userId, { preferences: {} });
-      const afterPreferences = yield* readAccountPreferences(userId);
+      const afterPreferences = yield* readMemberPreferences(userId, workspaceId);
       assert.deepEqual(afterPreferences?.agent, SONNET_AT_MAX);
       assert.ok(afterPreferences?.updatedAt instanceof Date);
 
       yield* TestClock.adjust(Duration.minutes(1));
-      yield* writeAccountPreferences(userId, { agent: AGENT_DEFAULT_CHOICE });
-      const afterChoice = yield* readAccountPreferences(userId);
+      yield* writeMemberPreferences(userId, workspaceId, { agent: AGENT_DEFAULT_CHOICE });
+      const afterChoice = yield* readMemberPreferences(userId, workspaceId);
       assert.deepEqual(afterChoice?.agent, AGENT_DEFAULT_CHOICE);
       assert.equal(afterChoice?.updatedAt?.getTime(), afterPreferences?.updatedAt?.getTime());
       assert.deepEqual(yield* countRows(userId), { preferences: 1, usage: 0 });

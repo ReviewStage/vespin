@@ -4,7 +4,7 @@ import {
   type IntegrationServer,
   MCP_SERVER,
 } from "@repo/agent-runner/protocol";
-import { readAccountPreferences } from "@repo/database/models/account-store";
+import { readMemberPreferences } from "@repo/database/models/account-store";
 import { type Agent, hasRepository } from "@repo/database/models/agent-store";
 import { readNativeSequence } from "@repo/database/models/native-projection-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
@@ -171,7 +171,7 @@ export const coderInstructionsWith = <R>(
         agentTaskNumber(userId, agent),
         agentDeveloperName(agent),
         standingOfAgent(Option.some(agent)),
-        readAccountPreferences(agent.userId).pipe(
+        readMemberPreferences(agent.userId, agent.organizationId).pipe(
           Effect.tapError(logStoreFailure),
           Effect.orElseSucceed(() => undefined),
         ),
