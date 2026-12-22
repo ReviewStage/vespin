@@ -850,7 +850,7 @@ body,
 }
 
 :where(:root)[data-ui-room="narrow"] .desktop-shell .ui-call-card[data-surface="floating"] {
-  margin: var(--ui-space-8) var(--ui-space-12);
+  margin: var(--ui-space-4) var(--content-inset) var(--ui-space-8);
 }
 
 :root {
