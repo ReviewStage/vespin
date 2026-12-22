@@ -1,0 +1,29 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Agents
+- extendedWaitUntil:
+    visible: "Chief of Staff"
+    timeout: 30000
+- runFlow:
+    file: subflows/tree-row.yaml
+    env:
+      ROW: "Docs manager"
+- waitForAnimationToEnd
+- takeScreenshot: private-manager-row
+- tapOn: "Docs manager"
+- extendedWaitUntil:
+    visible:
+      id: "agent-title-menu"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: private-manager-chat

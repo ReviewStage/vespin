@@ -368,7 +368,15 @@
     },
     {
       "paths": ["apps/mobile/src/screens/task-screens.tsx"],
-      "flows": ["tasks", "tasks-headers", "search", "task-agent-row", "home-first-read", "managers"]
+      "flows": [
+        "tasks",
+        "tasks-headers",
+        "search",
+        "task-agent-row",
+        "home-first-read",
+        "managers",
+        "private-manager"
+      ]
     },
     {
       "paths": [

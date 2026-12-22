@@ -99,6 +99,8 @@ import {
   type Face,
   FailedMark,
   ManagerFace,
+  PRIVATE_WORD,
+  PrivateMark,
   SubTaskProgress,
   subTasksHeard,
   TaskStatusMark,
@@ -393,6 +395,7 @@ type TaskRowLead =
         readonly face?: ManagerFaceValue | undefined;
         readonly harness?: ModelProvider | undefined;
         readonly working: boolean;
+        readonly isPrivate?: boolean | undefined;
       };
     };
 
@@ -1626,6 +1629,7 @@ function taskHeard(props: TaskRowProps, moment: number): RowHeard {
     label: name,
     value: [
       agent === undefined ? undefined : KIND_BADGE_HEARD[agent.kind],
+      agent?.isPrivate === true && PRIVATE_WORD,
       unread && UNREAD_WORDS,
       status === undefined ? undefined : TASK_STATUS_WORDS[status],
       agent?.working === true && GLYPH_STATE_WORDS[GLYPH_STATE.WORKING],
@@ -1647,6 +1651,7 @@ const NO_ASSIGNEE_HEARD = "No assignee";
 const BLOCKED_WORDS = "Blocked";
 
 const SPARED_PIECE = {
+  PRIVATE: "private",
   BADGE: "badge",
   BLOCKED: "blocked",
   SUB_TASKS: "sub-tasks",
@@ -1657,6 +1662,7 @@ const SPARED_PIECE = {
 type SparedPiece = (typeof SPARED_PIECE)[keyof typeof SPARED_PIECE];
 
 const SPARED_DROPS: Readonly<Record<SparedPiece, number | undefined>> = {
+  [SPARED_PIECE.PRIVATE]: undefined,
   [SPARED_PIECE.BADGE]: 1,
   [SPARED_PIECE.BLOCKED]: undefined,
   [SPARED_PIECE.SUB_TASKS]: undefined,
@@ -1933,6 +1939,7 @@ export function TaskRow(props: TaskRowProps) {
 
   const spared: RowSpared = {
     after: [
+      ...pieceOf(SPARED_PIECE.PRIVATE, props.agent?.isPrivate === true ? <PrivateMark /> : null),
       ...pieceOf(
         SPARED_PIECE.BADGE,
         props.agent === undefined || !badged ? null : <KindBadge kind={props.agent.kind} />,

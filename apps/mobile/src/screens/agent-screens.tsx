@@ -2092,6 +2092,7 @@ const AgentConversation = memo(function AgentConversation({
     face: shown?.face,
     harness: agent === undefined ? undefined : providerOf(agent.model),
     working: status !== undefined && agentGlyphState(status) === GLYPH_STATE.WORKING,
+    isPrivate: shown?.isPrivate,
   };
 
   const barOptions = {

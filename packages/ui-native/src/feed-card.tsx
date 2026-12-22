@@ -84,7 +84,14 @@ import { holdsPlace, keepsFieldInView, stackScrollEdge } from "./interactions.js
 import { useRowInset } from "./layout-margin.js";
 import { RowTime, useRowSwipes } from "./list-row.js";
 import { AGENT_TILE_LOOK } from "./mark-look.js";
-import { AgentTile, FailedMark, TaskStatusMark, UnreadDot } from "./marks.js";
+import {
+  AgentTile,
+  FailedMark,
+  PRIVATE_WORD,
+  PrivateMark,
+  TaskStatusMark,
+  UnreadDot,
+} from "./marks.js";
 import { useAgeWhile } from "./minute.js";
 import {
   ALWAYS_RESTING,
@@ -773,7 +780,12 @@ export type FeedPlaceMark =
       readonly status?: undefined;
       readonly face?: ManagerFaceValue | undefined;
       readonly harness?: ModelProvider | undefined;
+      readonly isPrivate?: boolean | undefined;
     };
+
+function isPrivatePlace(mark: FeedPlaceMark | undefined): boolean {
+  return mark !== undefined && mark.status === undefined && mark.isPrivate === true;
+}
 
 function PlaceMark({ mark }: { readonly mark: FeedPlaceMark }) {
   const size = useScaledSize(MARK_SIZE.GLYPH);
@@ -831,6 +843,7 @@ function FeedContext({
           <Text modifiers={[...muted, lineLimit(large ? CONTEXT_LINES.ACCESSIBILITY : 1)]}>
             {place}
           </Text>
+          {isPrivatePlace(mark) ? <PrivateMark /> : null}
         </HStack>
       )}
     </HStack>
@@ -1223,6 +1236,7 @@ export function FeedCard({
     unread ? UNREAD_WORDS : undefined,
     need ?? settled,
     place,
+    isPrivatePlace(mark) ? PRIVATE_WORD : undefined,
     newest === undefined ? undefined : `${newest.writer.name}: ${plainWords(newest.words)}`,
     shownAt === undefined ? undefined : sinceHeard(shownAt, heardAt),
   ]);
