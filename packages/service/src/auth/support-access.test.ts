@@ -433,9 +433,9 @@ test("the member's revoke clears the grant and ends the support sign-in under wa
   });
 });
 
-test("revoking support access still ends an active support sign-in past 100 expired sessions", async () => {
+test("revoking support access still ends an active support sign-in past 100 active sessions", async () => {
   await withSupportAuth(async (auth) => {
-    vi.setSystemTime(new Date(NOW.getTime() - 30 * DAY_MS));
+    vi.setSystemTime(new Date(NOW.getTime() - DAY_MS));
     const member = await signUp(auth, "crowded-member");
     const context = await auth.$context;
 
@@ -445,18 +445,6 @@ test("revoking support access still ends an active support sign-in past 100 expi
 
     vi.setSystemTime(NOW);
     const maintainer = await signUpAdmin(auth, "maintainer");
-
-    const signedIn = await send(
-      auth,
-      "/sign-in/email",
-      "POST",
-      {},
-      { email: "crowded-member@example.com", password: "a-password-long-enough" },
-    );
-
-    expect(signedIn.status).toBe(200);
-    keep(member.browser, signedIn.headers);
-
     await grant(auth, member);
     await signedInAs(auth, maintainer, member);
 
@@ -466,6 +454,9 @@ test("revoking support access still ends an active support sign-in past 100 expi
 
     expect(revoked.supportAccessUntil).toBeNull();
     expect(await sessionOf(auth, maintainer.browser, "?disableCookieCache=true")).toBeNull();
+    expect((await sessionOf(auth, member.browser, "?disableCookieCache=true"))?.user.id).toBe(
+      member.id,
+    );
   });
 });
 
