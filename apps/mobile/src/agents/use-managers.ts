@@ -38,6 +38,7 @@ import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { BUZZ, type MessageFaces, useKept } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
+import { Equal } from "effect";
 import { randomUUID } from "expo-crypto";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -386,15 +387,6 @@ export type ManagerMade = { readonly refused: string } | { readonly pending: tru
 
 const MANAGER_PENDING = { pending: true } as const;
 
-function sameMembers(
-  one: readonly string[] | undefined,
-  other: readonly string[] | undefined,
-): boolean {
-  if (one === undefined || other === undefined) return one === other;
-
-  return one.length === other.length && one.every((userId, at) => userId === other[at]);
-}
-
 function sameAsk(one: ManagerAsk, other: ManagerAsk): boolean {
   return (
     one.name === other.name &&
@@ -404,7 +396,7 @@ function sameAsk(one: ManagerAsk, other: ManagerAsk): boolean {
     sameManagerFace(one.face, other.face) &&
     one.instructions === other.instructions &&
     one.proposal === other.proposal &&
-    sameMembers(one.privateTo, other.privateTo) &&
+    Equal.equals(one.privateTo, other.privateTo) &&
     one.repositories.length === other.repositories.length &&
     one.repositories.every((repository, at) => repository === other.repositories[at])
   );
