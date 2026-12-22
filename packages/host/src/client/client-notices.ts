@@ -4,6 +4,7 @@ import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import { inboxRowsOf } from "@repo/features/inbox-digest";
 import type { LinkDestination } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
+import type { TaskSummary } from "@repo/features/task-wire";
 import { APP_SETTING_DEFAULTS } from "@repo/settings";
 import { Duration, Effect, FiberSet, Queue, type Scope, Stream, SubscriptionRef } from "effect";
 import {
@@ -180,14 +181,14 @@ function namedMove({ was, now }: ListMove<ListedAgent>): ListMove<ListedAgent>[]
 
 function observeList(
   moved: TaskListMoved,
-  names: Map<string, string>,
+  held: Map<string, TaskSummary>,
   notices: Pick<AgentNotices, "observeFollowed" | "observeFollowedMoved">,
 ): void {
   if (moved.whole) {
     const { tasks, taskAgents } = moved.drawn;
-    names.clear();
+    held.clear();
 
-    for (const task of tasks) names.set(task.id, task.name);
+    for (const task of tasks) held.set(task.id, task);
     notices.observeFollowed(
       taskAgents.filter((agent) => agent.archivedAt === undefined),
       tasks.map((task) => task.id),
@@ -197,8 +198,8 @@ function observeList(
   }
 
   for (const { was, now } of moved.tasks) {
-    if (now !== undefined) names.set(now.id, now.name);
-    else if (was !== undefined) names.delete(was.id);
+    if (now !== undefined) held.set(now.id, now);
+    else if (was !== undefined) held.delete(was.id);
   }
 
   notices.observeFollowedMoved(moved.agents.flatMap(namedMove), moved.tasks);
@@ -236,7 +237,7 @@ export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNot
   const doors = yield* AgentNoticeDoors;
   const fork = yield* FiberSet.makeRuntime();
   let focused = false;
-  const names = new Map<string, string>();
+  const tasks = new Map<string, TaskSummary>();
 
   const forkReported = (refresh: Effect.Effect<void>, what: string): void => {
     fork(
@@ -302,7 +303,7 @@ export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNot
       };
     },
     notify: () => selectNotifies(state.snapshot()),
-    taskName: (taskId) => names.get(taskId),
+    tasks,
     open: presenter.openPlace,
     report,
   });
@@ -311,7 +312,7 @@ export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNot
     Stream.runForEach(yield* taskList, (moved) =>
       Effect.catchDefect(
         Effect.andThen(
-          Effect.sync(() => observeList(moved, names, notices)),
+          Effect.sync(() => observeList(moved, tasks, notices)),
           Effect.suspend(() => SubscriptionRef.set(failedListed, failedAgentsOf(moved, failed))),
         ),
         (defect) =>

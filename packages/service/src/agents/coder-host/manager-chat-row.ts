@@ -13,6 +13,7 @@ import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
   MANAGER_CHAT_AUTHOR,
+  MANAGER_CHAT_INTENT,
   type ManagerChatAttachment,
   type ManagerChatIntent,
 } from "@repo/features/manager-chat-live";
@@ -85,10 +86,12 @@ export function writeManagerSaid(
         const saidAt =
           outcome.repeated === true ? createdAt : new Date(yield* Clock.currentTimeMillis);
 
-        yield* stampAgentSaid(manager.id, saidAt).pipe(
-          Effect.tapError(logStoreFailure),
-          Effect.ignore,
-        );
+        if (said.intent !== MANAGER_CHAT_INTENT.QUIET) {
+          yield* stampAgentSaid(manager.id, saidAt).pipe(
+            Effect.tapError(logStoreFailure),
+            Effect.ignore,
+          );
+        }
 
         return {
           kind: MANAGER_SAID.KEPT,

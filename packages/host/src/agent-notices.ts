@@ -8,10 +8,12 @@ import { agentAtWork } from "@repo/features/agent-status";
 import type { AgentAccountInboxAnswerView } from "@repo/features/agent-view";
 import {
   AGENT_FAILURE,
+  AGENT_KIND,
   AGENT_STATUS,
   type AgentFailure,
   type AgentStatus,
   type AgentSummary,
+  type ManagerNotice,
 } from "@repo/features/agent-wire";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import {
@@ -29,6 +31,8 @@ import type { LaterLiveRow } from "@repo/features/later-live";
 import { LATER_FILTER, laterFilterOf, nextDueAt } from "@repo/features/later-model";
 import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
+import { type ManagedAgent, managerOfAgent } from "@repo/features/manager-of-agent";
+import type { TaskSummary } from "@repo/features/task-wire";
 import { countWords, TERM } from "@repo/features/words";
 import { SOUND_WHEN, type SoundWhen } from "@repo/settings";
 import type { CompletionSound } from "@repo/wire/app-settings";
@@ -45,6 +49,8 @@ const UNNAMED_AGENT = "Your agent";
 export const NOTICE_KIND = {
   MACHINE_COMMAND_ASK: "mac-command-ask",
   AGENT_FINISHED: "agent-finished",
+  MANAGER_UPDATE: "manager-update",
+  MANAGER_ALERT: "manager-alert",
   ITEM_ASKED: "item-asked",
   LATER_DUE: "later-due",
 } as const;
@@ -52,8 +58,17 @@ export const NOTICE_KIND = {
 export type NoticeSubject =
   | { readonly kind: typeof NOTICE_KIND.MACHINE_COMMAND_ASK; readonly askId: string }
   | { readonly kind: typeof NOTICE_KIND.AGENT_FINISHED; readonly agentId: string }
+  | {
+      readonly kind: typeof NOTICE_KIND.MANAGER_UPDATE | typeof NOTICE_KIND.MANAGER_ALERT;
+      readonly messageId: string;
+    }
   | { readonly kind: typeof NOTICE_KIND.ITEM_ASKED; readonly itemId: string }
   | { readonly kind: typeof NOTICE_KIND.LATER_DUE; readonly laterId: string };
+
+const UPDATE_KINDS: ReadonlySet<NoticeSubject["kind"]> = new Set([
+  NOTICE_KIND.AGENT_FINISHED,
+  NOTICE_KIND.MANAGER_UPDATE,
+]);
 
 interface SoundChoice {
   readonly when: SoundWhen;
@@ -62,7 +77,10 @@ interface SoundChoice {
 }
 
 interface Told {
-  readonly kind: typeof NOTICE_KIND.AGENT_FINISHED | typeof NOTICE_KIND.ITEM_ASKED;
+  readonly kind: Exclude<
+    NoticeSubject["kind"],
+    typeof NOTICE_KIND.MACHINE_COMMAND_ASK | typeof NOTICE_KIND.LATER_DUE
+  >;
   readonly title: string;
   readonly body: string;
   readonly place: LinkDestination;
@@ -122,7 +140,7 @@ export interface AgentNoticesDependencies {
   remindsLater: boolean;
   sound: () => SoundChoice;
   notify: () => boolean;
-  taskName: (taskId: string) => string | undefined;
+  tasks: ReadonlyMap<string, Pick<TaskSummary, "name" | "manager">>;
   open: (place: LinkDestination) => void;
   report: (line: string) => void;
 }
@@ -149,8 +167,9 @@ export interface AgentNotices {
   heard(subject: NoticeSubject): void;
 }
 
-interface HeldAgent {
-  taskId: string | null;
+interface HeldAgent extends ManagedAgent {
+  kind: AgentSummary["kind"];
+  notice: ManagerNotice | undefined;
   status: AgentStatus;
   failure: AgentFailure | undefined;
   turnId: string | null;
@@ -270,7 +289,7 @@ function noticeOf(burst: readonly Told[]): Omit<AgentNotice, "subject" | "onClic
   const [only, ...rest] = burst;
 
   if (only !== undefined && rest.length === 0) return only;
-  const finished = burst.filter((told) => told.kind === NOTICE_KIND.AGENT_FINISHED);
+  const finished = burst.filter((told) => UPDATE_KINDS.has(told.kind));
   const asked = burst.length - finished.length;
 
   const said = [
@@ -339,7 +358,7 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
       const { when, sound, askSound } = dependencies.sound();
 
       if (when === SOUND_WHEN.OFF || (when === SOUND_WHEN.BACKGROUND && focused)) return;
-      const asking = subject.kind !== NOTICE_KIND.AGENT_FINISHED;
+      const asking = !UPDATE_KINDS.has(subject.kind);
       const now = clock.currentTimeMillisUnsafe();
       const inBurst = chimedAt !== undefined && now - chimedAt < Duration.toMillis(BURST);
 
@@ -349,15 +368,45 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
       doors.chime(asking ? askSound : sound);
     }
 
+    function underManager(agent: HeldAgent): boolean {
+      const managerIds = new Set(
+        [...ledger].flatMap(([id, held]) => (held.kind === AGENT_KIND.MANAGER ? [id] : [])),
+      );
+
+      return managerOfAgent(agent, dependencies.tasks, managerIds) !== undefined;
+    }
+
+    function noticed(agentId: string, agent: HeldAgent, notice: ManagerNotice): void {
+      if (notice.to !== dependencies.accountId()) return;
+      const kind = notice.needsYou ? NOTICE_KIND.MANAGER_ALERT : NOTICE_KIND.MANAGER_UPDATE;
+      heard(
+        { kind, messageId: notice.messageId },
+        {
+          kind,
+          title: agent.title ?? UNNAMED_AGENT,
+          body: notice.text,
+          place: {
+            kind: LINK_DESTINATION.MESSAGE,
+            ...(agent.taskId === null ? undefined : { taskId: agent.taskId }),
+            agentId,
+            messageId: notice.messageId,
+          },
+        },
+      );
+    }
+
     function ended(agentId: string, agent: HeldAgent): void {
+      if (agent.kind === AGENT_KIND.MANAGER) return;
+
       if (agent.status !== AGENT_STATUS.COMPLETED && agent.status !== AGENT_STATUS.FAILED) {
         return;
       }
 
       const accountId = dependencies.accountId();
 
-      if (accountId !== undefined && agent.startedBy === accountId) {
-        const taskName = agent.taskId === null ? undefined : dependencies.taskName(agent.taskId);
+      if (accountId !== undefined && agent.startedBy === accountId && !underManager(agent)) {
+        const taskName =
+          agent.taskId === null ? undefined : dependencies.tasks.get(agent.taskId)?.name;
         heard(
           { kind: NOTICE_KIND.AGENT_FINISHED, agentId },
           {
@@ -543,7 +592,7 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
         now.set(item.id, {
           kind: NOTICE_KIND.ITEM_ASKED,
           title:
-            (item.taskId === null ? undefined : dependencies.taskName(item.taskId)) ??
+            (item.taskId === null ? undefined : dependencies.tasks.get(item.taskId)?.name) ??
             item.agentTitle ??
             UNNAMED_AGENT,
           body: item.title,
@@ -590,8 +639,17 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
         return Effect.andThen(letGo, Stream.runForEach(dependencies.followAccountInbox(), look));
       });
 
-    function observe(agentId: string, next: HeldAgent): void {
-      const was = ledger.get(agentId);
+    function observe(agentId: string, read: HeldAgent): void {
+      const before = ledger.get(agentId);
+      const newer = (read.notice?.at ?? 0) > (before?.notice?.at ?? 0);
+      const notice = newer ? read.notice : before?.notice;
+      const next = { ...read, notice };
+      const was = before === undefined ? undefined : { ...before, notice };
+
+      if (was !== undefined && notice !== undefined && newer) {
+        ledger.set(agentId, was);
+        noticed(agentId, next, notice);
+      }
 
       if (was === undefined) {
         if (ledger.size === 0) holder = dependencies.signedInAs();
@@ -656,10 +714,24 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
     }
 
     function heldOf(
-      agent: Pick<AgentSummary, "taskId" | "status" | "turn" | "turnId" | "startedBy" | "title">,
+      agent: Pick<
+        AgentSummary,
+        | "taskId"
+        | "status"
+        | "turn"
+        | "turnId"
+        | "startedBy"
+        | "startedByAgentId"
+        | "title"
+        | "kind"
+        | "notice"
+      >,
     ): HeldAgent {
       return {
         taskId: agent.taskId,
+        startedByAgentId: agent.startedByAgentId,
+        kind: agent.kind,
+        notice: agent.notice,
         status: agent.status,
         failure: agent.turn?.failure,
         turnId: agent.turnId,

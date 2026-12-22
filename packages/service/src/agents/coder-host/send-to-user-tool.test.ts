@@ -13,6 +13,7 @@ import {
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
 import { recordOrigin } from "@repo/database/models/origins";
+import { registerPushDevice } from "@repo/database/models/push-device-store";
 import {
   claimSlackThreadChatRoot,
   linkSlackInstallation,
@@ -21,6 +22,7 @@ import {
 import { createTask } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { ORIGIN_KIND, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
+import { agentTable } from "@repo/database/schemas/agent";
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
 import { origin, originLink } from "@repo/database/schemas/origin";
 import { messages } from "@repo/database/schemas/storage";
@@ -52,10 +54,13 @@ import {
   AUTOMATION_FIRING,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
+import { HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import { inboxAttachmentOf } from "@repo/features/inbox-attachment-link";
+import { PUSH_KIND } from "@repo/features/inbox-push-wire";
 import { INBOX_ASK, INBOX_OPTION_MEDIA, INBOX_STATUS, openAskOf } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR, MANAGER_CHAT_INTENT } from "@repo/features/manager-chat-live";
+import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
 import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
 import { MESSAGE_CHANNEL, sha256Hex, type WireBoundaryInput, type WireRecord } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
@@ -76,6 +81,7 @@ import {
   BlobStoreFailure,
 } from "../../storage/blob-store.js";
 import { fakeAgentSessions } from "../../testing/agents-app-support.js";
+import { recordingApnsSender } from "../../testing/apns-fake.js";
 import { type MemoryBlobStore, memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { openGithubUser } from "../../testing/github-app-fake.js";
 import { slackFileTransferFake } from "../../testing/slack-file-transfer-fake.js";
@@ -1010,6 +1016,69 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_edit's embeds", (it) => {
         expect(String(edited.reason).endsWith(`: ${broken}`)).toBe(true);
       }),
   );
+});
+
+it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's notices", (it) => {
+  it.effect.each([
+    {
+      intent: MANAGER_CHAT_INTENT.ANSWER,
+      notice: { needsYou: false },
+      pushed: PUSH_KIND.RUN_FAILED,
+    },
+    {
+      intent: MANAGER_CHAT_INTENT.RESULT,
+      notice: { needsYou: false },
+      pushed: PUSH_KIND.RUN_FAILED,
+    },
+    { intent: MANAGER_CHAT_INTENT.ALERT, notice: { needsYou: true }, pushed: PUSH_KIND.RUN_FAILED },
+    { intent: MANAGER_CHAT_INTENT.ASK, ask: QUEUE_ASK, notice: null, pushed: PUSH_KIND.ASK },
+    { intent: MANAGER_CHAT_INTENT.QUIET, notice: null, pushed: undefined },
+  ])("$intent reaches the member it is for, and only quiet leaves the chat read", (each) => {
+    const sender = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      const manager = yield* openManager;
+      yield* registerPushDevice(manager.userId, {
+        token: randomUUID().replaceAll("-", "").repeat(2),
+        environment: PUSH_ENVIRONMENT.SANDBOX,
+        bundleId: "dev.vespin.ios",
+        apiVersion: HOSTED_API_VERSION,
+      });
+
+      const sent = yield* asked(manager, {
+        text: "The **queue** drains again.",
+        intent: each.intent,
+        ...(each.ask === undefined ? undefined : { ask: each.ask }),
+      });
+
+      expect(sent.status, JSON.stringify(sent)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+
+      const [row] = yield* Database.use((db) =>
+        db
+          .select({ saidAt: agentTable.saidAt, notice: agentTable.notice })
+          .from(agentTable)
+          .where(eq(agentTable.id, manager.id)),
+      );
+
+      expect(row?.saidAt === null).toBe(each.intent === MANAGER_CHAT_INTENT.QUIET);
+      expect(row?.notice ?? null).toEqual(
+        each.notice === null
+          ? null
+          : {
+              ...each.notice,
+              messageId: sent.message_id,
+              to: manager.userId,
+              text: "The queue drains again.",
+              at: expect.any(Number),
+            },
+      );
+      expect(
+        sender.sent.map(({ payload }) => ({ kind: payload.kind, body: payload.aps.alert?.body })),
+      ).toEqual(
+        each.pushed === undefined ? [] : [{ kind: each.pushed, body: "The queue drains again." }],
+      );
+    }).pipe(Effect.provide(sender.layer));
+  });
 });
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {

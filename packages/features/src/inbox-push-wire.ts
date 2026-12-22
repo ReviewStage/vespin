@@ -61,6 +61,7 @@ const runFailedPushSchema = EffectSchema.Struct({
   agentId: idSchema,
   taskId: EffectSchema.optionalKey(idSchema),
   turnId: idSchema,
+  chatId: EffectSchema.optionalKey(idSchema),
 });
 
 const settledPushSchema = EffectSchema.Struct({
@@ -168,6 +169,10 @@ export function inboxPushOfRequest(request: InboxPushRequest): InboxPush | undef
   return inboxPushOf(payload);
 }
 
+function chatMessageRoute(agentId: string, messageId: string): string | undefined {
+  return iosAppRouteOf({ kind: LINK_DESTINATION.MESSAGE, agentId, messageId });
+}
+
 function routeOf(
   push: Exclude<InboxPush, { readonly kind: typeof PUSH_KIND.SETTLED }>,
   press: InboxPushPress | undefined,
@@ -180,15 +185,13 @@ function routeOf(
     return undefined;
   }
 
-  if (push.kind === PUSH_KIND.RUN_FAILED) return iosAgentRoute(push.agentId);
-
-  if ("chatId" in push) {
-    return iosAppRouteOf({
-      kind: LINK_DESTINATION.MESSAGE,
-      agentId: push.agentId,
-      messageId: push.chatId,
-    });
+  if (push.kind === PUSH_KIND.RUN_FAILED) {
+    return push.chatId === undefined
+      ? iosAgentRoute(push.agentId)
+      : chatMessageRoute(push.agentId, push.chatId);
   }
+
+  if ("chatId" in push) return chatMessageRoute(push.agentId, push.chatId);
 
   if (push.kind === PUSH_KIND.REMINDER) return iosInboxMessageRoute(push.itemId, push.messageId);
 

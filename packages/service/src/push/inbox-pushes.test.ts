@@ -5,6 +5,7 @@ import { CONNECTION_LOST_DETAIL, connectionLostFailure } from "@repo/agent-runne
 import { Database } from "@repo/database/core/query";
 import { LATER_SUBJECT } from "@repo/database/later-vocabulary";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
+import { markAgentRead } from "@repo/database/models/agent-chat-reads";
 import { createAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
 import {
@@ -86,6 +87,7 @@ import { recordingApnsSender } from "../testing/apns-fake.js";
 import {
   heldPushDueCheck,
   laterReminderDueCheck,
+  noticeManagerSaid,
   pushSettledTurn,
   pushThreadPost,
   pushThreadSettled,
@@ -321,6 +323,39 @@ it.layer(getTestDB())("a held phone alert", (it) => {
       assert.equal(sender.sent.length, 1);
     }).pipe(
       Effect.provide(dueCheckListener),
+      Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+    );
+  });
+
+  it.effect("tells a Manager's message once its member is away, unless they read it first", () => {
+    const sender = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      const userId = yield* memberAwayPhone;
+      const workspaceId = yield* openWorkspace(userId);
+
+      const said = Effect.gen(function* () {
+        const manager = yield* openManagerAgent(userId, workspaceId);
+        const { chatId } = yield* chatMessageOf(userId, manager.id);
+        yield* noticeManagerSaid(manager, { messageId: chatId, text: "Shipped.", needsYou: false });
+
+        return { agentId: manager.id, chatId };
+      });
+
+      yield* stampPresence(userId);
+      const unread = yield* said;
+      const read = yield* said;
+      yield* markAgentRead(userId, read.agentId, yield* DateTime.nowAsDate);
+      expect(sender.sent).toEqual([]);
+
+      yield* TestClock.adjust(Duration.minutes(3));
+      yield* heldPushDueCheck.handle(userId, yield* Clock.currentTimeMillis);
+
+      expect(sender.sent.map(({ payload }) => [payload.agentId, payload.chatId])).toEqual([
+        [unread.agentId, unread.chatId],
+      ]);
+    }).pipe(
+      Effect.provideService(DueCheckListener, { heard: () => Effect.void }),
       Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
     );
   });
