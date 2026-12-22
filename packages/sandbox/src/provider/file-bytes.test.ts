@@ -30,6 +30,11 @@ const SECRET_TOKEN = "ghp_secretFixtureToken0123456789abcdef";
 
 const SKILL_BATCH_COUNT = 654;
 
+const PROVIDER_STDOUT_CAP = 1_048_576;
+
+const patternedBytes = (length: number) =>
+  Uint8Array.from({ length }, (_value, index) => (index * 31 + (index >> 8)) % 256);
+
 interface RecordedCalls {
   readonly writes: string[];
   readonly writeDirModes: number[];
@@ -40,6 +45,7 @@ interface LocalProviderOptions {
   readonly failCommand?: boolean;
   readonly failUploadAfterWrite?: boolean;
   readonly envOverride?: Readonly<Record<string, string>>;
+  readonly stdoutCap?: number;
 }
 
 function runLocalCommand(
@@ -83,7 +89,9 @@ function localProvider(root: string, recorded: RecordedCalls, options: LocalProv
             return { stdout: "", stderr: "forced extraction failure", exitCode: 2, durationMs: 0 };
           }
 
-          return runLocalCommand(root, command, commandOptions, options.envOverride);
+          const ran = await runLocalCommand(root, command, commandOptions, options.envOverride);
+
+          return { ...ran, stdout: ran.stdout.slice(0, options.stdoutCap) };
         },
         getInfo: async () => ({
           id: BOX_ID,
@@ -209,6 +217,48 @@ it.effect(
       expect(truncated).toEqual(allBytes.subarray(0, 16));
       expect(empty).toEqual(new Uint8Array(0));
       expect(notANumber).toEqual(new Uint8Array(0));
+    }),
+);
+
+it.effect("reads files whole when the provider cuts a command's output at 1 MiB", (context) =>
+  Effect.gen(function* () {
+    const { root, service } = yield* localSandbox(context, { stdoutCap: PROVIDER_STDOUT_CAP });
+    const opened = yield* service.create(CREATE_ASK);
+    const target = join(root, "it's a page.html");
+
+    for (const length of [935_323, 1_048_576, 1_258_291]) {
+      const contents = patternedBytes(length);
+      writeFileSync(target, contents);
+
+      const whole = yield* service.readFile(opened, target, 8 * 1024 * 1024);
+      const bounded = yield* service.readFile(opened, target, 900_001);
+
+      expect(whole !== undefined && Buffer.compare(whole, contents)).toBe(0);
+      expect(bounded !== undefined && Buffer.compare(bounded, contents.subarray(0, 900_001))).toBe(
+        0,
+      );
+    }
+  }),
+);
+
+it.effect(
+  "fails when a command's output is cut short instead of returning partial bytes",
+  (context) =>
+    Effect.gen(function* () {
+      for (const stdoutCap of [0, 3, 65_536]) {
+        const { root, service } = yield* localSandbox(context, { stdoutCap });
+        const opened = yield* service.create(CREATE_ASK);
+        const target = join(root, "cut.bin");
+        writeFileSync(target, patternedBytes(100_000));
+
+        const outcome = yield* Effect.exit(service.readFile(opened, target, 1024 * 1024));
+
+        expect(
+          Exit.isFailure(outcome) &&
+            outcome.cause.reasons[0]?._tag === "Fail" &&
+            outcome.cause.reasons[0].error instanceof SandboxUnavailable,
+        ).toBe(true);
+      }
     }),
 );
 

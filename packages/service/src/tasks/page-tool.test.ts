@@ -105,6 +105,23 @@ it.layer(getTestDB())("show_page", (it) => {
     }),
   );
 
+  it.effect("a file whose read fails is refused and saves no page", () =>
+    Effect.gen(function* () {
+      const task = yield* openTask;
+
+      const sandbox: NonNullable<PageToolBinding["sandbox"]> = () =>
+        Promise.resolve({
+          checkout: CHECKOUT,
+          readFile: () => Promise.reject(new Error("read cut short")),
+        });
+
+      expect(
+        yield* show({ ...task, sandbox }, { title: "Funnel", path: "funnel.html" }, task.agent),
+      ).toEqual(refused(SHOW_PAGE_REFUSAL.UNAVAILABLE));
+      expect(yield* listPages(task.userId, taskPageOwner(task.taskId))).toEqual([]);
+    }),
+  );
+
   it.effect("a plan another account owns takes no page", () =>
     Effect.gen(function* () {
       const task = yield* openTask;
