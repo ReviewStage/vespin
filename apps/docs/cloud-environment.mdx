@@ -17,9 +17,9 @@ The agent can read every value, so anything it prints can reach its model and tr
 
 ## Install software
 
-The install script runs as root every time a sandbox boots, before the repository's setup script. That includes a stopped sandbox starting again. If the install script fails, the setup script is skipped.
+The install script runs as root in every new sandbox, before the repository's setup script. If the install script fails, the setup script is skipped.
 
-A stopped sandbox restarts on a fresh machine that keeps only `/workspace`. The setup script runs only once per checkout, so install anything that lives outside `/workspace` here, such as system packages or Playwright's system libraries:
+If Vespin has to rebuild a sandbox's machine, the install script runs again, but the setup script runs only once per checkout. Install anything that lives outside `/workspace` here, such as system packages or Playwright's system libraries:
 
 ```sh
 apt-get install -y postgresql-client
@@ -50,7 +50,7 @@ An action's output shows in a read-only Terminal tab beside the agent. Each acti
 
 | | |
 | --- | --- |
-| Base | Ubuntu with Node 24, pnpm, Python, Docker, Playwright with Chromium, `gh`, and the agent CLIs. The agent has passwordless `sudo`. |
+| Base | Debian with Node 24, pnpm, Python, Docker, Playwright with Chromium, `gh`, and the agent CLIs. The agent has passwordless `sudo`. |
 | Network | Open internet |
 | Size | 4 vCPUs and 8 GB of memory |
 | Stops | After 5 minutes idle, or 24 hours after it starts. The next message starts it again, with the checkout and any unpushed work as they were. |
