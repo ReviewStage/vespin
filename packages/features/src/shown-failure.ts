@@ -155,7 +155,6 @@ export const FAILURE_SURFACE = {
   REPOSITORIES_READ: "repositories.read",
   REPOSITORY_PIN: "repository.pin",
   SECTION_WRITE: "section.write",
-  SETTINGS_RESET: "settings.reset",
   SETTING_WRITE: "setting.write",
   SKILLS_READ: "skills.read",
   SKILL_ADD: "skill.add",

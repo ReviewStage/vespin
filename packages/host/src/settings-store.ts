@@ -5,7 +5,7 @@ import {
   isAccountProvider,
 } from "@repo/credentials/snapshot";
 import { type ModelsAnswer, modelsAnswerSchema } from "@repo/features/models-wire";
-import type { AppSettings, SettingsResetScope, SettingsUpdateResult } from "@repo/settings/wire";
+import type { AppSettings, SettingsUpdateResult } from "@repo/settings/wire";
 import {
   ACTION_RESULT_STATUS,
   isRecord,
@@ -1077,34 +1077,6 @@ export class SettingsStore {
       this.#carried = carried;
 
       return { ...persisted };
-    });
-  }
-
-  resetSettings(
-    scope: SettingsResetScope,
-    kept: readonly AppSettingField[] = [],
-  ): Effect.Effect<SettingsUpdateResult, PlatformError> {
-    return Effect.gen({ self: this }, function* () {
-      yield* this.#mutate((persisted) => {
-        const next: PersistedSettings = { ...persisted };
-
-        for (const field of APP_SETTING_FIELDS) {
-          const definition = APP_SETTING_SCHEMA[field];
-
-          if (!("resetScope" in definition) || definition.resetScope !== scope) continue;
-
-          if (kept.includes(field)) continue;
-
-          if (definition.guard(undefined).valid) delete next[field];
-          else Object.assign(next, { [field]: definition.default });
-        }
-
-        const changed = APP_SETTING_FIELDS.some((field) => next[field] !== persisted[field]);
-
-        return changed ? next : undefined;
-      });
-
-      return { status: ACTION_RESULT_STATUS.ACCEPTED, settings: yield* this.snapshot() };
     });
   }
 

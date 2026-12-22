@@ -33,17 +33,12 @@ import {
 import { COMPUTER_USE_DETAIL, COMPUTER_USE_LABEL, isComputerUseAppsJson } from "./computer-use.js";
 import {
   DIFF_FONT,
-  DIFF_FONT_LABEL,
   DIFF_FONT_SIZES,
   DIFF_INDICATORS,
-  DIFF_INDICATORS_LABEL,
   DIFF_LAYOUT,
-  DIFF_LAYOUT_LABEL,
   DIFF_LINE_HEIGHT,
-  DIFF_LINE_HEIGHT_LABEL,
   DIFF_THEMES,
   INLINE_DIFF,
-  INLINE_DIFF_LABEL,
 } from "./diff-view.js";
 import { isGitHubWakesOffJson } from "./github-wakes.js";
 import { isIntrosSeenJson } from "./intros.js";
@@ -89,7 +84,6 @@ import {
   SETTING_SIDE_EFFECT,
   SETTING_TIER,
   SETTINGS_PAGE,
-  SETTINGS_RESET_SCOPE,
   type SettingsVisibility,
 } from "./schema-types.js";
 import { isSetupPlaceJson } from "./setup-place.js";
@@ -118,24 +112,14 @@ export {
   SETTING_SIDE_EFFECT,
   SETTING_TIER,
   SETTINGS_PAGE,
-  SETTINGS_RESET_SCOPE,
   type SettingSection,
   type SettingSideEffectId,
   type SettingSwitch,
   type SettingsPage,
-  type SettingsResetScope,
   type SettingTier,
 } from "./schema-types.js";
 
 export { APP_SETTING_ID, isAppSettingId };
-
-export const DIFF_SETTING_GROUPS = [
-  { section: SETTING_SECTION.DIFF, title: "Diff" },
-  { section: SETTING_SECTION.LINES, title: "Lines" },
-  { section: SETTING_SECTION.TEXT, title: "Text" },
-] as const;
-
-export type DiffSettingSection = (typeof DIFF_SETTING_GROUPS)[number]["section"];
 
 function themeOptionLabel(theme: Theme): string {
   return theme.charAt(0).toUpperCase() + theme.slice(1);
@@ -161,10 +145,6 @@ const DIFF_LINE_HEIGHT_LIST = Object.values(DIFF_LINE_HEIGHT);
 const DIFF_DARK_THEME_LIST = DIFF_THEMES.DARK.map((theme) => theme.id);
 const DIFF_LIGHT_THEME_LIST = DIFF_THEMES.LIGHT.map((theme) => theme.id);
 
-function themeLabel(themes: readonly { readonly id: string; readonly label: string }[]) {
-  return (id: string): string => themes.find((theme) => theme.id === id)?.label ?? id;
-}
-
 function machineCommandModeGuard(value: UnparsedWireValue) {
   if (value === true) return optional(MACHINE_COMMAND_MODE.ASK, isMachineCommandMode);
 
@@ -184,6 +164,8 @@ const updatesDrawn = (view: SettingsVisibility): boolean =>
 
 const accountDrawn = (view: SettingsVisibility): boolean => view.accountDrawn;
 
+const inFileViewOnly = (): boolean => false;
+
 export const APP_SETTING_SCHEMA = {
   theme: choiceSetting({
     field: "theme",
@@ -194,9 +176,9 @@ export const APP_SETTING_SCHEMA = {
     optionLabel: themeOptionLabel,
     guard: (value: UnparsedWireValue) => optional(value, isTheme),
     default: THEME.SYSTEM,
-    page: SETTINGS_PAGE.APPEARANCE,
+    page: SETTINGS_PAGE.PREFERENCES,
+    section: SETTING_SECTION.GENERAL,
     order: 5,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
   }),
@@ -209,9 +191,9 @@ export const APP_SETTING_SCHEMA = {
     optionLabel: (percent) => `${percent}%`,
     guard: (value: UnparsedWireValue) => optional(value, isZoomPercent),
     default: ZOOM_ACTUAL_SIZE,
-    page: SETTINGS_PAGE.APPEARANCE,
+    page: SETTINGS_PAGE.PREFERENCES,
+    section: SETTING_SECTION.GENERAL,
     order: 7,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     visible: desktopAppDrawn,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
@@ -592,24 +574,20 @@ export const APP_SETTING_SCHEMA = {
     id: APP_SETTING_ID.LINE_NUMBERS,
     label: "Line numbers",
     default: true,
-    page: SETTINGS_PAGE.APPEARANCE,
-    section: SETTING_SECTION.LINES,
+    page: SETTINGS_PAGE.PREFERENCES,
+    visible: inFileViewOnly,
     order: 225,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
   }),
   wordWrap: accountToggleSetting({
     field: "wordWrap",
     id: APP_SETTING_ID.WORD_WRAP,
     label: "Word wrap",
     default: true,
-    page: SETTINGS_PAGE.APPEARANCE,
-    section: SETTING_SECTION.LINES,
+    page: SETTINGS_PAGE.PREFERENCES,
+    visible: inFileViewOnly,
     order: 220,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
   }),
   diffLayout: choiceSetting({
     field: "diffLayout",
@@ -617,15 +595,12 @@ export const APP_SETTING_SCHEMA = {
     label: "Layout",
     values: DIFF_LAYOUT_LIST,
     token: (layout) => layout,
-    optionLabel: (layout) => DIFF_LAYOUT_LABEL[layout],
     guard: (value: UnparsedWireValue) => optional(value, oneOf(DIFF_LAYOUT_LIST)),
     default: DIFF_LAYOUT.UNIFIED,
-    page: SETTINGS_PAGE.APPEARANCE,
-    section: SETTING_SECTION.DIFF,
+    page: SETTINGS_PAGE.PREFERENCES,
+    visible: inFileViewOnly,
     order: 200,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
   }),
   diffIndicators: choiceSetting({
     field: "diffIndicators",
@@ -633,15 +608,12 @@ export const APP_SETTING_SCHEMA = {
     label: "Indicators",
     values: DIFF_INDICATORS_LIST,
     token: (indicators) => indicators,
-    optionLabel: (indicators) => DIFF_INDICATORS_LABEL[indicators],
     guard: (value: UnparsedWireValue) => optional(value, oneOf(DIFF_INDICATORS_LIST)),
     default: DIFF_INDICATORS.BARS,
-    page: SETTINGS_PAGE.APPEARANCE,
-    section: SETTING_SECTION.DIFF,
+    page: SETTINGS_PAGE.PREFERENCES,
+    visible: inFileViewOnly,
     order: 210,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
   }),
   inlineDiff: choiceSetting({
     field: "inlineDiff",
@@ -649,27 +621,22 @@ export const APP_SETTING_SCHEMA = {
     label: "Changed words",
     values: INLINE_DIFF_LIST,
     token: (inline) => inline,
-    optionLabel: (inline) => INLINE_DIFF_LABEL[inline],
     guard: (value: UnparsedWireValue) => optional(value, oneOf(INLINE_DIFF_LIST)),
     default: INLINE_DIFF.WORD_ALT,
-    page: SETTINGS_PAGE.APPEARANCE,
-    section: SETTING_SECTION.DIFF,
+    page: SETTINGS_PAGE.PREFERENCES,
+    visible: inFileViewOnly,
     order: 205,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
   }),
   diffBackgrounds: accountToggleSetting({
     field: "diffBackgrounds",
     id: APP_SETTING_ID.DIFF_BACKGROUNDS,
     label: "Backgrounds",
     default: true,
-    page: SETTINGS_PAGE.APPEARANCE,
-    section: SETTING_SECTION.DIFF,
+    page: SETTINGS_PAGE.PREFERENCES,
+    visible: inFileViewOnly,
     order: 215,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
   }),
   diffDarkTheme: choiceSetting({
     field: "diffDarkTheme",
@@ -677,16 +644,12 @@ export const APP_SETTING_SCHEMA = {
     label: "Dark theme",
     values: DIFF_DARK_THEME_LIST,
     token: (theme) => theme,
-    optionLabel: themeLabel(DIFF_THEMES.DARK),
     guard: (value: UnparsedWireValue) => optional(value, oneOf(DIFF_DARK_THEME_LIST)),
     default: "github-dark-default",
-    search: "Search themes",
-    page: SETTINGS_PAGE.APPEARANCE,
-    section: SETTING_SECTION.TEXT,
+    page: SETTINGS_PAGE.PREFERENCES,
+    visible: inFileViewOnly,
     order: 235,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
   }),
   diffLightTheme: choiceSetting({
     field: "diffLightTheme",
@@ -694,16 +657,12 @@ export const APP_SETTING_SCHEMA = {
     label: "Light theme",
     values: DIFF_LIGHT_THEME_LIST,
     token: (theme) => theme,
-    optionLabel: themeLabel(DIFF_THEMES.LIGHT),
     guard: (value: UnparsedWireValue) => optional(value, oneOf(DIFF_LIGHT_THEME_LIST)),
     default: "github-light-default",
-    search: "Search themes",
-    page: SETTINGS_PAGE.APPEARANCE,
-    section: SETTING_SECTION.TEXT,
+    page: SETTINGS_PAGE.PREFERENCES,
+    visible: inFileViewOnly,
     order: 240,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
   }),
   diffFont: choiceSetting({
     field: "diffFont",
@@ -711,15 +670,12 @@ export const APP_SETTING_SCHEMA = {
     label: "Font",
     values: DIFF_FONT_LIST,
     token: (font) => font,
-    optionLabel: (font) => DIFF_FONT_LABEL[font],
     guard: (value: UnparsedWireValue) => optional(value, oneOf(DIFF_FONT_LIST)),
     default: DIFF_FONT.SF_MONO,
-    page: SETTINGS_PAGE.APPEARANCE,
-    section: SETTING_SECTION.TEXT,
+    page: SETTINGS_PAGE.PREFERENCES,
+    visible: inFileViewOnly,
     order: 245,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
   }),
   diffFontSize: choiceSetting({
     field: "diffFontSize",
@@ -727,15 +683,12 @@ export const APP_SETTING_SCHEMA = {
     label: "Font size",
     values: DIFF_FONT_SIZES,
     token: (size) => size,
-    optionLabel: (size) => `${size}px`,
     guard: (value: UnparsedWireValue) => optional(value, oneOf(DIFF_FONT_SIZES)),
     default: "11.5",
-    page: SETTINGS_PAGE.APPEARANCE,
-    section: SETTING_SECTION.TEXT,
+    page: SETTINGS_PAGE.PREFERENCES,
+    visible: inFileViewOnly,
     order: 250,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
   }),
   diffLineHeight: choiceSetting({
     field: "diffLineHeight",
@@ -743,39 +696,32 @@ export const APP_SETTING_SCHEMA = {
     label: "Line height",
     values: DIFF_LINE_HEIGHT_LIST,
     token: (height) => height,
-    optionLabel: (height) => DIFF_LINE_HEIGHT_LABEL[height],
     guard: (value: UnparsedWireValue) => optional(value, oneOf(DIFF_LINE_HEIGHT_LIST)),
     default: DIFF_LINE_HEIGHT.NORMAL,
-    page: SETTINGS_PAGE.APPEARANCE,
-    section: SETTING_SECTION.TEXT,
+    page: SETTINGS_PAGE.PREFERENCES,
+    visible: inFileViewOnly,
     order: 255,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
   }),
   diffLigatures: accountToggleSetting({
     field: "diffLigatures",
     id: APP_SETTING_ID.DIFF_LIGATURES,
     label: "Ligatures",
     default: false,
-    page: SETTINGS_PAGE.APPEARANCE,
-    section: SETTING_SECTION.TEXT,
+    page: SETTINGS_PAGE.PREFERENCES,
+    visible: inFileViewOnly,
     order: 260,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
   }),
   diffMinimizeComments: accountToggleSetting({
     field: "diffMinimizeComments",
     id: APP_SETTING_ID.DIFF_MINIMIZE_COMMENTS,
     label: "Minimize inline comments",
     default: false,
-    page: SETTINGS_PAGE.APPEARANCE,
-    section: SETTING_SECTION.LINES,
+    page: SETTINGS_PAGE.PREFERENCES,
+    visible: inFileViewOnly,
     order: 230,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
   }),
   developerMode: toggleSetting({
     field: "developerMode",

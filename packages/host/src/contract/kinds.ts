@@ -281,7 +281,6 @@ export const INTEGRATION_ACT_KIND = {
 
 export const SETTINGS_ACT_KIND = {
   SETTING_UPDATE: "setting.update",
-  SETTINGS_RESET: "settings.reset",
   EXPERIMENT_SET: "experiment.set",
 } as const;
 
@@ -895,7 +894,6 @@ export const PORT_ACT_USE = {
   PULL_REQUESTS_ACTION: ACT_USE.WRITE,
 
   SETTING_UPDATE: ACT_USE.WRITE,
-  SETTINGS_RESET: ACT_USE.WRITE,
   EXPERIMENT_SET: ACT_USE.WRITE,
 
   TASKS_REFRESH: ACT_USE.WRITE,

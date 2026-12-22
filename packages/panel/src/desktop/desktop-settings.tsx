@@ -49,11 +49,9 @@ import { LinkWorkspaceProvider, useLinkItems, useOpenInTab } from "../copy-link-
 import type { NavigationHistory, WindowHistory } from "../places/window-history.js";
 import { revealWithin, scrollerOf } from "../scroll-within.js";
 import { settingsPageOf, shownSettingsPageGroups } from "../settings/pages.js";
-import { pageResetControl } from "../settings/reset.js";
 import { SettingsPanel, type SettingsPanelProps } from "../settings/settings-panel.js";
 import { experimentsShown, settingsRowsInput, shownWorkspace } from "../settings/settings-rows.js";
 import { useUsagePreload } from "../settings/usage-page.js";
-import { useSettingsWrites } from "../settings/writes.js";
 import {
   bestSettingsStop,
   landOnSettingsRow,
@@ -284,7 +282,6 @@ export function DesktopSettings({
 
   const masked = named || (sub !== undefined && isRepositorySubPage(sub));
   const title = sub !== undefined ? settingsSubTitle(sub) : named ? listed.name : shown.title;
-  const writes = useSettingsWrites();
   const billing = useBillingShown(listed);
   const preloadUsage = useUsagePreload(listed);
   const rows = settingsRowsInput({ ...settings, billing });
@@ -295,17 +292,6 @@ export function DesktopSettings({
   );
 
   const split = useScreenSplit(room);
-
-  const reset =
-    sub !== undefined
-      ? undefined
-      : pageResetControl(
-          settings.view,
-          settings.settings,
-          writes,
-          rows,
-          split.single ? title : undefined,
-        );
 
   const search =
     rows && query !== "" ? searchSettings(settingsSearchCorpus(rows), query) : undefined;
@@ -471,7 +457,6 @@ export function DesktopSettings({
           }
           titleReplayUnmasked={!masked}
           description={sub === undefined ? pageDescription(settings.view) : undefined}
-          actions={reset}
           lead={
             sub !== undefined && onSubChange !== undefined ? (
               <PageBack view={settings.view} onBack={() => onSubChange(undefined)} />
