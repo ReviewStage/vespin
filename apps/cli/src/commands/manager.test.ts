@@ -26,6 +26,10 @@ const ADA = { userId: "ada-account", name: "Ada Lovelace", email: "ada@example.t
 
 const RAJ = { userId: "raj-account", name: "Raj Patel", email: "raj@example.test" };
 
+const LIN = { userId: "lin-account", name: "Lin Wei", email: "lin@example.test" };
+
+const PAYROLL_WORKSPACE_ID = "9e1c7b63-6a2f-4d9f-8b4a-1f4a9c3b8d22";
+
 const MANAGER = {
   id: "5b7f1c2e-3a4d-4e6f-8a9b-0c1d2e3f4a5b",
   taskId: null,
@@ -86,21 +90,26 @@ const PAYROLL_MEMBERS = {
   agentId: PAYROLL.id,
   members: [
     { userId: ADA.userId, owner: true },
-    { userId: RAJ.userId, owner: false },
+    { userId: LIN.userId, owner: false },
   ],
 };
 
-function answerOf(path: string): Response {
+function answerOf(path: string, workspaceId: string | null): Response {
   switch (path) {
     case PAYROLL_PATH:
       return Response.json({
-        agent: { ...PAYROLL, automationId: null, workspaceId: WORKSPACE.id, repository: null },
+        agent: {
+          ...PAYROLL,
+          automationId: null,
+          workspaceId: PAYROLL_WORKSPACE_ID,
+          repository: null,
+        },
       });
     case `${PAYROLL_PATH}/pull-request`:
       return Response.json({ repository: null, pullRequest: null, branch: null });
     case `${PAYROLL_PATH}/private`:
     case `${PAYROLL_PATH}/members`:
-    case `${PAYROLL_PATH}/members/${RAJ.userId}`:
+    case `${PAYROLL_PATH}/members/${LIN.userId}`:
       return Response.json(PAYROLL_MEMBERS);
     case `${PAYROLL_PATH}/allowed-servers`:
       return Response.json({ allowedServers: ["linear", "notion-2"] });
@@ -114,7 +123,7 @@ function answerOf(path: string): Response {
       return Response.json({
         members: [
           { ...ADA, role: "owner" },
-          { ...RAJ, role: "member" },
+          { ...(workspaceId === PAYROLL_WORKSPACE_ID ? LIN : RAJ), role: "member" },
         ],
       });
     case "/api/account/preferences":
@@ -156,7 +165,7 @@ const runVespin = (args: readonly string[], onTerminal = false, stdin = "") =>
         body: text === "" ? undefined : JSON.parse(text),
       });
 
-      return answerOf(at.pathname);
+      return answerOf(at.pathname, at.searchParams.get("workspaceId"));
     });
 
     const vespin = Command.make("vespin").pipe(
@@ -335,7 +344,7 @@ const PAYROLL_PEOPLE = {
   agentId: PAYROLL.id,
   members: [
     { userId: ADA.userId, name: ADA.name, email: ADA.email, owner: true },
-    { userId: RAJ.userId, name: RAJ.name, email: RAJ.email, owner: false },
+    { userId: LIN.userId, name: LIN.name, email: LIN.email, owner: false },
   ],
 };
 
@@ -353,13 +362,13 @@ it.effect.each([
     json: PAYROLL_PEOPLE,
   },
   {
-    args: ["members", "add", PAYROLL.id, "raj patel"],
-    call: { method: "POST", path: `${PAYROLL_PATH}/members`, body: { userId: RAJ.userId } },
+    args: ["members", "add", PAYROLL.id, "lin wei"],
+    call: { method: "POST", path: `${PAYROLL_PATH}/members`, body: { userId: LIN.userId } },
     json: PAYROLL_PEOPLE,
   },
   {
-    args: ["members", "remove", PAYROLL.id, RAJ.email, "--yes"],
-    call: { method: "DELETE", path: `${PAYROLL_PATH}/members/${RAJ.userId}`, body: undefined },
+    args: ["members", "remove", PAYROLL.id, LIN.email, "--yes"],
+    call: { method: "DELETE", path: `${PAYROLL_PATH}/members/${LIN.userId}`, body: undefined },
     json: PAYROLL_PEOPLE,
   },
   {
@@ -414,7 +423,7 @@ it.effect.each([
   { args: ["create", "Payroll", "--member", RAJ.email] },
   { args: ["create", "Payroll", "--private", "--member", "nobody@example.test"] },
   { args: ["make-private", PAYROLL.id] },
-  { args: ["members", "remove", PAYROLL.id, RAJ.email] },
+  { args: ["members", "remove", PAYROLL.id, LIN.email] },
   { args: ["servers", "set", PAYROLL.id, "Not A Server"] },
 ])("manager $args is refused as misused", ({ args }) =>
   Effect.gen(function* () {

@@ -13,7 +13,6 @@ import { Argument, Command, Flag } from "effect/cli";
 import { memberNamed } from "../members.js";
 import { answer, CommandFailed, columns, confirmOrYes } from "../output.js";
 import { askService, session } from "../session.js";
-import { resolveWorkspace } from "../workspace.js";
 
 const OWNER_WORD = "owner";
 
@@ -34,8 +33,12 @@ const REMOVE_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_PERMITTED]: "The Manager's owner can't be removed; they alone can leave.",
 } as const;
 
-const MAKE_PRIVATE_REFUSAL_WORDS = {
+const MANAGER_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_FOUND]: "No Manager you can open has that id.",
+} as const;
+
+const MAKE_PRIVATE_REFUSAL_WORDS = {
+  ...MANAGER_REFUSAL_WORDS,
   [HOSTED_API_ERROR.NOT_PERMITTED]:
     "Only the workspace's owner or an admin makes a Manager private, and not one that is on Slack or whose starter left the workspace.",
 } as const;
@@ -53,10 +56,19 @@ const memberArgument = Argument.String("member").pipe(
   Argument.withDescription("The member, by email, name, or account id"),
 );
 
-export const workspaceMembers = Effect.gen(function* () {
-  const { workspace } = yield* resolveWorkspace;
+const managerPeople = Effect.fnUntraced(function* (id: string) {
   const { hosted } = yield* session;
-  const { members } = yield* askService(hosted.workspaces.members, { workspaceId: workspace.id });
+
+  const { agent } = yield* askService(
+    hosted.agents.read,
+    { id },
+    HOSTED_DEADLINE.USUAL,
+    MANAGER_REFUSAL_WORDS,
+  );
+
+  const { members } = yield* askService(hosted.workspaces.members, {
+    workspaceId: agent.workspaceId,
+  });
 
   return members;
 });
@@ -107,7 +119,7 @@ export const privateCommand = Command.make(
   },
   ({ manager: id, yes }) =>
     Effect.gen(function* () {
-      const people = yield* workspaceMembers;
+      const people = yield* managerPeople(id);
       yield* confirmOrYes(
         "Make this Manager private? Only its starter, who owns it and pays for it, and you can open it and its tasks. Everyone else is unassigned, links to other tasks are removed, its running turns stop, and it can't be made public again.",
         yes,
@@ -139,7 +151,7 @@ const addCommand = Command.make(
   { manager: managerArgument, member: memberArgument },
   ({ manager: id, member }) =>
     Effect.gen(function* () {
-      const people = yield* workspaceMembers;
+      const people = yield* managerPeople(id);
       const userId = yield* memberNamed(people, member);
       const { hosted } = yield* session;
 
@@ -191,7 +203,7 @@ const removeCommand = Command.make(
   },
   ({ manager: id, member, yes }) =>
     Effect.gen(function* () {
-      const people = yield* workspaceMembers;
+      const people = yield* managerPeople(id);
       const userId = yield* memberNamed(people, member);
       const { hosted } = yield* session;
 
@@ -241,7 +253,7 @@ export const membersCommand = Command.make(
   { manager: managerArgument },
   ({ manager: id }) =>
     Effect.gen(function* () {
-      const people = yield* workspaceMembers;
+      const people = yield* managerPeople(id);
       const { hosted } = yield* session;
 
       const listed = yield* askService(

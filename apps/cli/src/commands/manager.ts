@@ -19,12 +19,7 @@ import { resolveWorkspace } from "../workspace.js";
 import { cloudFlag, onFlag, runsOnOf } from "./agent.js";
 import { agentListFilterFlags, listWorkspaceAgents } from "./agent-list.js";
 import { managerEnvCommand } from "./manager-env.js";
-import {
-  membersCommand,
-  privateCommand,
-  serversCommand,
-  workspaceMembers,
-} from "./manager-members.js";
+import { membersCommand, privateCommand, serversCommand } from "./manager-members.js";
 
 const readModelChoice = Schema.decodeUnknownOption(modelChoiceSchema);
 
@@ -111,7 +106,11 @@ function draftOf(asked: ManagerAsked) {
   };
 }
 
-const privateToOf = Effect.fnUntraced(function* (isPrivate: boolean, named: readonly string[]) {
+const privateToOf = Effect.fnUntraced(function* (
+  workspaceId: string,
+  isPrivate: boolean,
+  named: readonly string[],
+) {
   if (!isPrivate && named.length > 0) {
     return yield* new CommandFailed({
       exit: CLI_EXIT.USAGE,
@@ -122,8 +121,9 @@ const privateToOf = Effect.fnUntraced(function* (isPrivate: boolean, named: read
   if (!isPrivate) return undefined;
 
   if (named.length === 0) return [];
-  const people = yield* workspaceMembers;
-  const ids = yield* Effect.forEach(named, (each) => memberNamed(people, each));
+  const { hosted } = yield* session;
+  const { members } = yield* askService(hosted.workspaces.members, { workspaceId });
+  const ids = yield* Effect.forEach(named, (each) => memberNamed(members, each));
 
   return [...new Set(ids)];
 });
@@ -197,7 +197,7 @@ const createCommand = Command.make(
       }
 
       const { workspace } = yield* resolveWorkspace;
-      const privateTo = yield* privateToOf(isPrivate, member);
+      const privateTo = yield* privateToOf(workspace.id, isPrivate, member);
       const choice = yield* modelChoiceOf(model, effort);
 
       const runsOn: AgentRunsOnRequest = (yield* runsOnOf(cloud, on)) ?? {
