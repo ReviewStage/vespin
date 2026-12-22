@@ -27,7 +27,6 @@ import {
   fixedSize,
   foregroundStyle,
   frame,
-  layoutPriority,
   lineLimit,
   listRowBackground,
   listRowSeparator,
@@ -1592,8 +1591,7 @@ export function AutomationRow({
   const selection = useKeptInsetSelection(id);
   const ink = faded ? colors.TEXT_MUTED : colors.TEXT;
   const showChevron = onPress !== undefined && !placedRow;
-  const oneLine = home && !stacked;
-  const wordLines = oneLine ? 1 : 2;
+  const wordLines = home && !stacked ? 1 : 2;
 
   const lastLine =
     manager === undefined
@@ -1630,30 +1628,16 @@ export function AutomationRow({
         words={
           <VStack alignment="leading" spacing={home ? SPACE_OFF_GRID.S0_5 : SPACE.S1}>
             <Text modifiers={[foregroundStyle(ink), lineLimit(wordLines)]}>{title}</Text>
-            <HStack spacing={GLYPH_GAP.COMPACT}>
-              <Text
-                modifiers={[
-                  font({ textStyle: TYPE_ROLE.ROW_LINE }),
-                  foregroundStyle(colors.TEXT_MUTED),
-                  lineLimit(wordLines),
-                ]}
-              >
-                {line}
-              </Text>
-              {!oneLine || lastLine === undefined ? null : (
-                <Text
-                  modifiers={[
-                    font({ textStyle: TYPE_ROLE.ROW_LINE }),
-                    foregroundStyle(colors.TEXT_MUTED),
-                    lineLimit(1),
-                    layoutPriority(1),
-                  ]}
-                >
-                  {`· ${lastLine}`}
-                </Text>
-              )}
-            </HStack>
-            {oneLine || lastLine === undefined ? null : (
+            <Text
+              modifiers={[
+                font({ textStyle: TYPE_ROLE.ROW_LINE }),
+                foregroundStyle(colors.TEXT_MUTED),
+                lineLimit(wordLines),
+              ]}
+            >
+              {line}
+            </Text>
+            {lastLine === undefined ? null : (
               <HStack spacing={GLYPH_GAP.COMPACT}>
                 {manager?.face === undefined ? null : (
                   <ManagerFace face={manager.face} size={faceSize} seat={MANAGER_FACE_SEAT.WORDS} />
@@ -1662,7 +1646,7 @@ export function AutomationRow({
                   modifiers={[
                     font({ textStyle: TYPE_ROLE.ROW_LINE }),
                     foregroundStyle(colors.TEXT_MUTED),
-                    lineLimit(2),
+                    lineLimit(wordLines),
                   ]}
                 >
                   {lastLine}
