@@ -1,6 +1,6 @@
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { SettingsDialogSection } from "@repo/ui";
-import { CloudCogIcon, GLYPH } from "@repo/ui/icons";
+import { CloudCogIcon, GLYPH, PlugIcon } from "@repo/ui/icons";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 
 export const MANAGER_SETTINGS_SECTION = {
@@ -8,6 +8,7 @@ export const MANAGER_SETTINGS_SECTION = {
   PEOPLE: "people",
   AUTOMATIONS: "automations",
   MEMORY: "memory",
+  CONNECTIONS: "connections",
   CLOUD_ENVIRONMENT: "cloud-environment",
 } as const;
 
@@ -33,6 +34,7 @@ const PRIVATE_MANAGER_SETTINGS_SECTIONS: typeof MANAGER_SETTINGS_SECTIONS = [
   ...MANAGER_SETTINGS_SECTIONS.map((section) =>
     section.id === MANAGER_SETTINGS_SECTION.PEOPLE ? { ...section, title: "Members" } : section,
   ),
+  { id: MANAGER_SETTINGS_SECTION.CONNECTIONS, title: "Connections", icon: <PlugIcon /> },
   {
     id: MANAGER_SETTINGS_SECTION.CLOUD_ENVIRONMENT,
     title: "Cloud environment",

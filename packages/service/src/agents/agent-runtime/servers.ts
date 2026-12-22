@@ -6,15 +6,11 @@ import {
   takeAgentMentionedServers,
 } from "@repo/database/models/agent-store";
 import { listConnectedCustomMcpServers } from "@repo/database/models/custom-mcp-server-store";
-import {
-  type ManagerServers,
-  readManagerServers,
-} from "@repo/database/models/manager-member-store";
+import { readManagerServers } from "@repo/database/models/manager-member-store";
 import {
   callAccountNames,
   INTEGRATION_GRANT,
   INTEGRATION_GRANT_OF,
-  INTEGRATION_IS_PERSONAL,
   INTEGRATION_LABEL_MAX,
   INTEGRATION_NAME,
   INTEGRATION_PROVIDER_LIST,
@@ -159,16 +155,6 @@ const allowanceOf = (agent: Agent) =>
     ? readManagerServers(agent.privateManagerId)
     : Effect.succeedNone;
 
-function allows(
-  { allowedServers, shared }: ManagerServers,
-  connectionName: string,
-  provider?: IntegrationProvider,
-): boolean {
-  const personal = provider === undefined || INTEGRATION_IS_PERSONAL[provider];
-
-  return allowedServers.includes(connectionName) && !(shared && personal);
-}
-
 export function turnServers(
   admitted: AdmittedConversation,
   policy: ConnectionPolicy,
@@ -211,8 +197,8 @@ export function turnServers(
 
     if (onPrivateSide(agent.value) && Option.isNone(allowance)) return SERVERS_OFF;
 
-    const allowed = (connectionName: string, provider?: IntegrationProvider) =>
-      Option.isNone(allowance) || allows(allowance.value, connectionName, provider);
+    const allowed = (connectionName: string) =>
+      Option.isNone(allowance) || allowance.value.includes(connectionName);
 
     const { disabledServers } = agent.value;
     const mentioned = [...turnMentions, ...(yield* takenMentions(policy, userId, conversationId))];
@@ -225,13 +211,11 @@ export function turnServers(
     return {
       on: true,
       account: userId,
-      connections: handed.filter(
-        (each) => switchedOn(each) && allowed(each.connectionName, each.provider),
-      ),
+      connections: handed.filter((each) => switchedOn(each) && allowed(each.connectionName)),
       customServers: custom
         .map((row) => ({ connectionName: row.name, url: row.url }))
         .filter((each) => switchedOn(each) && allowed(each.connectionName)),
-      unconnected: unconnected.filter((provider) => allowed(provider, provider)),
+      unconnected: unconnected.filter((provider) => allowed(provider)),
     } as const;
   }).pipe(
     Effect.catchCause((cause) =>

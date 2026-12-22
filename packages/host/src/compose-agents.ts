@@ -416,6 +416,8 @@ export type AgentClient = Pick<
   | "addMember"
   | "removeMember"
   | "makePrivate"
+  | "allowedServers"
+  | "allowServers"
   | "environment"
   | "saveVariables"
   | "deleteVariable"
@@ -2512,6 +2514,9 @@ function composed(
     AGENTS_ADD_MEMBER: ({ agentId, userId }) => asked(client.addMember(agentId, userId)),
     AGENTS_REMOVE_MEMBER: ({ agentId, userId }) => asked(client.removeMember(agentId, userId)),
     AGENTS_MAKE_PRIVATE: ({ agentId }) => asked(client.makePrivate(agentId)),
+    AGENTS_ALLOWED_SERVERS: ({ agentId }) => asked(client.allowedServers(agentId)),
+    AGENTS_ALLOW_SERVERS: ({ agentId, allowedServers }) =>
+      asked(client.allowServers(agentId, allowedServers)),
     AGENTS_ENVIRONMENT: ({ agentId }) => asked(client.environment(agentId)),
     AGENTS_ENVIRONMENT_SAVE: ({ agentId, ...request }) =>
       asked(client.saveVariables(agentId, request)),

@@ -11,6 +11,13 @@ import {
   type AgentPage,
   type AgentSummary,
 } from "@repo/features/agent-wire";
+import {
+  INTEGRATION_PROVIDER,
+  INTEGRATION_PROVIDER_LIST,
+  INTEGRATION_STATUS,
+  type IntegrationProvider,
+  type IntegrationStatus,
+} from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_MEMBER_FAILURE } from "@repo/features/manager-members-view";
 import { TASKS_READ } from "@repo/features/tasks-view";
@@ -505,4 +512,97 @@ test("a workspace admin is told who will own and pay for a Manager before it is 
   );
   await vi.waitFor(() => expect(document.body.textContent).toContain("It's on Slack"));
   expect(made).toEqual([MANAGER.id]);
+});
+
+function connectionSwitch(name: string): HTMLElement | null {
+  return document.querySelector<HTMLElement>(`[role="switch"][aria-label="${name}"]`);
+}
+
+function connectionsAnswer(
+  ownerId: string,
+  sent: (readonly string[])[],
+  saved: Promise<void> = Promise.resolve(),
+) {
+  const shared = answersFor(true, () => ({ variables: [] }));
+  let allowedServers: readonly string[] = ["github"];
+
+  return (request: AnyAct): Promise<FakeActAnswer> => {
+    switch (request.kind) {
+      case ACT_KIND.AGENTS_MEMBERS:
+        return Promise.resolve({
+          status: FAKE_ANSWER.DONE,
+          value: {
+            agentId: MANAGER.id,
+            members: [
+              { userId: ownerId, owner: true },
+              { userId: ownerId === READER.userId ? HEIR.userId : READER.userId, owner: false },
+            ],
+          },
+        });
+      case ACT_KIND.AGENTS_ALLOW_SERVERS:
+        sent.push(request.payload.allowedServers);
+
+        return saved.then(() => {
+          allowedServers = request.payload.allowedServers;
+
+          return { status: FAKE_ANSWER.DONE, value: { allowedServers } };
+        });
+      case ACT_KIND.AGENTS_ALLOWED_SERVERS:
+        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { allowedServers } });
+      case ACT_KIND.CUSTOM_MCP_SERVERS_READ:
+        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { servers: [] } });
+      default:
+        return shared(request);
+    }
+  };
+}
+
+const CONNECTED: ReadonlySet<IntegrationProvider> = new Set([
+  INTEGRATION_PROVIDER.GITHUB,
+  INTEGRATION_PROVIDER.LINEAR,
+  INTEGRATION_PROVIDER.GMAIL,
+]);
+
+// SAFETY: every provider is listed.
+const STANDINGS = Object.fromEntries(
+  INTEGRATION_PROVIDER_LIST.map((provider) => [
+    provider,
+    CONNECTED.has(provider) ? INTEGRATION_STATUS.CONNECTED : INTEGRATION_STATUS.DISCONNECTED,
+  ]),
+) as Record<IntegrationProvider, IntegrationStatus>;
+
+const CONNECTIONS_STATE: Parameters<typeof handState>[1] = {
+  account: signedInAs({ id: READER.userId, email: READER.email, name: READER.name }).account,
+  [LIVE_READ.WORKSPACE_MEMBERS]: { [TEAM.id]: { rows: { members: [READER, HEIR] } } },
+  [LIVE_READ.INTEGRATIONS]: { [READER.userId]: { rows: { integrations: STANDINGS } } },
+};
+
+test("a private Manager's owner turning on a second connection while the first is saving keeps both", async () => {
+  const sent: (readonly string[])[] = [];
+  const saved = Promise.withResolvers<void>();
+  const answer = connectionsAnswer(READER.userId, sent, saved.promise);
+  const on = (name: string) => connectionSwitch(name)?.getAttribute("aria-checked");
+  await openSettings(answer, [TEAM], CONNECTIONS_STATE);
+  await press("Connections");
+  await vi.waitFor(() => expect(on("Linear")).toBe("false"));
+
+  await act(async () => connectionSwitch("Linear")?.click());
+  await vi.waitFor(() => expect(on("Linear")).toBe("true"));
+  await act(async () => connectionSwitch("Gmail")?.click());
+  await vi.waitFor(() => expect(on("Gmail")).toBe("true"));
+  await act(async () => saved.resolve());
+
+  await vi.waitFor(() => expect(sent.at(-1)).toEqual(["github", "linear", "gmail"]));
+  expect(on("Linear")).toBe("true");
+});
+
+test("a member who does not own a private Manager sees only its connections and can't change them", async () => {
+  const sent: (readonly string[])[] = [];
+  await openSettings(connectionsAnswer(HEIR.userId, sent), [TEAM], CONNECTIONS_STATE);
+  await press("Connections");
+  await vi.waitFor(() => expect(connectionSwitch("GitHub")).not.toBeNull());
+  expect(connectionSwitch("Linear")).toBeNull();
+
+  await act(async () => connectionSwitch("GitHub")?.click());
+  expect(sent).toEqual([]);
 });

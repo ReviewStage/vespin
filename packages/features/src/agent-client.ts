@@ -268,7 +268,7 @@ import {
   managerChatReactRequestSchema,
   managerChatThreadDeleteRequestSchema,
 } from "./manager-chat-live.js";
-import type { ManagerMembersAnswerView } from "./manager-members-view.js";
+import type { ManagerMembersAnswerView, ManagerServersAnswerView } from "./manager-members-view.js";
 import { type ManagerCreateRequest, managerCreateRequestSchema } from "./manager-wire.js";
 import { MEMORY_QUERY } from "./memory-wire.js";
 import type { LinkedMessageKey } from "./message-preview-wire.js";
@@ -1688,6 +1688,22 @@ export class HostedAgentClient {
 
   members(agentId: string): Effect.Effect<ManagerMembersAnswerView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.managerMembers.list, { id: agentId });
+  }
+
+  allowedServers(
+    agentId: string,
+  ): Effect.Effect<ManagerServersAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.managerMembers.servers, { id: agentId });
+  }
+
+  allowServers(
+    agentId: string,
+    allowedServers: readonly string[],
+  ): Effect.Effect<ManagerServersAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.managerMembers.allowServers, {
+      params: { id: agentId },
+      body: { allowedServers },
+    });
   }
 
   addMember(

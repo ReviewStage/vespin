@@ -174,6 +174,7 @@ import {
   MANAGER_MEMBER_FAILURE,
   type ManagerMembersAnswerView,
   type ManagerMemberWire,
+  type ManagerServersAnswerView,
 } from "@repo/features/manager-members-view";
 import {
   type ManagerThreadMessage,
@@ -6424,6 +6425,18 @@ function membersMoved(
   return { agentId, members: privateMembers };
 }
 
+let privateServers: readonly string[] = [INTEGRATION_PROVIDER.GITHUB, INTEGRATION_PROVIDER.LINEAR];
+
+function serversAllowed(
+  agentId: string,
+  allowedServers: readonly string[] = privateServers,
+): ManagerServersAnswerView {
+  if (agentId !== AGENT.DOCS_MANAGER) return { failure: MANAGER_MEMBER_FAILURE.NOT_FOUND };
+  privateServers = allowedServers;
+
+  return { allowedServers };
+}
+
 function followerAdded(userId: string) {
   return (followers: readonly AgentFollowerWire[]) =>
     followers.some((each) => each.userId === userId)
@@ -7170,6 +7183,9 @@ const ANSWERS: StagedAnswers = {
   },
   [ACT_KIND.AGENTS_REMOVE_MEMBER]: ({ agentId, userId }) =>
     membersMoved(agentId, (members) => members.filter((each) => each.userId !== userId)),
+  [ACT_KIND.AGENTS_ALLOWED_SERVERS]: ({ agentId }) => serversAllowed(agentId),
+  [ACT_KIND.AGENTS_ALLOW_SERVERS]: ({ agentId, allowedServers }) =>
+    serversAllowed(agentId, allowedServers),
   [ACT_KIND.AGENTS_ENVIRONMENT]: ({ agentId }) => managerVariablesAnswer(agentId),
   [ACT_KIND.AGENTS_ENVIRONMENT_SAVE]: managerVariablesSaved,
   [ACT_KIND.AGENTS_ENVIRONMENT_DELETE]: ({ agentId, name }) =>
