@@ -144,6 +144,17 @@ describe("agentImages", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 
+  it.effect("a launch queued before a new image was named leaves the new one downloading", () =>
+    Effect.gen(function* () {
+      const { images, wanted, pulls } = yield* macWith([OLD]);
+      yield* SubscriptionRef.set(wanted, NEW);
+      yield* (yield* Queue.take(pulls)).answered;
+      yield* images.booted(OLD);
+
+      expect((yield* pulledAfterWaiting(pulls)).image).toBe(imageOf(NEW));
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  );
+
   it.effect("beats and launches naming an image share one download", () =>
     Effect.gen(function* () {
       const { images, wanted, pulls } = yield* macWith([OLD]);

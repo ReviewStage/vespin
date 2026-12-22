@@ -60,7 +60,7 @@ export const agentImages = Effect.fnUntraced(function* (dependencies: AgentImage
   );
 
   const booted = Effect.fnUntraced(function* (digest: string) {
-    yield* SubscriptionRef.set(wanted, digest);
+    yield* SubscriptionRef.update(wanted, (named) => named ?? digest);
     const image = referenceOf(digest);
     const booting = bootedOf(image, yield* recentImages);
 
