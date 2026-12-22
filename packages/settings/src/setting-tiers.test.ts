@@ -33,9 +33,9 @@ test("a setup card for an account page leaves the workspace where the member has
   expect(
     setupPlaceOf({
       key: "a-row-from-a-later-release",
-      destination: { page: "agents", anchor: "always-allowed", workspaceId: "workspace-b" },
+      destination: { page: "hosts", anchor: "hosts-list", workspaceId: "workspace-b" },
     }),
-  ).toStrictEqual({ link: { page: "agents" }, anchor: "always-allowed" });
+  ).toStrictEqual({ link: { page: "hosts" }, anchor: "hosts-list" });
 });
 
 test("workingStyleFrom falls back to Check with me on unknown values", () => {
