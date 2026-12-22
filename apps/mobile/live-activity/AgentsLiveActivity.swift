@@ -68,8 +68,6 @@ struct ActivityContentView: View {
       }
       .padding(.horizontal, LiveMetric.lockHorizontal)
       .padding(.vertical, LiveMetric.lockVertical)
-      .activityBackgroundTint(Color("Ground"))
-      .activitySystemActionForegroundColor(Color("Text"))
     }
   }
 }
