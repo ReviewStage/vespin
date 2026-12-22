@@ -344,15 +344,12 @@ env:
       - tapOn:
           id: "BackButton"
           index: -1
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - swipe:
-          start: "50%, 40%"
-          end: "50%, 54%"
-          duration: 1500
-      - waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Name"
+    direction: UP
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 5000
 - tapOn:
     id: "manager-face"
 - tapOn: "Emoji"
