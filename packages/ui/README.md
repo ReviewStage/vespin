@@ -438,9 +438,15 @@ refused in review, and drawn with `RenamableName` instead.
 `pnpm lint` runs `tools/oxlint/vespin/style-guard.ts`, which reads every
 stylesheet and every Tailwind class string (in `@apply`, and in the modules
 under `packages/ui/src/`, `packages/panel/src/`, and each app's `src/`, tests
-aside) and refuses a literal where a token goes. The token sheets
-(`src/tokens/`, `src/tailwind/theme.css`) and any `:root` block, where a token
-is defined, are not read. A Tailwind utility passes where this theme maps its
+aside) and refuses a literal where a token goes. The rules below skip the token
+sheets (`src/tokens/`, `src/tailwind/theme.css`) and any `:root` block, where a
+token is defined. `geist-token` reads those sheets instead: a color literal
+there is one of `geist.css`'s, and a type size, leading, weight, tracking, or
+corner reads a `--geist-*` step or is a proportion (`em`, `%`, a bare ratio). A
+token outside Geist is named with its reason in
+`tools/oxlint/vespin/geist-exceptions.json`. Geist's own two sheets and the
+identity sheets (`identity.css`, `manager-face.css`, `file-icon.css`) are not
+read. A Tailwind utility passes where this theme maps its
 name onto a token (`text-body`, `rounded-menu`, `ease-pane`, `bg-primary`) and
 is refused where it reaches Tailwind's own scale (`text-sm`, `font-medium`,
 `rounded-md`, `bg-red-500`).

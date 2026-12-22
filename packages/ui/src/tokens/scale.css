@@ -27,7 +27,7 @@
   --ui-icon-20: 20px;
   --ui-icon-40: 40px;
 
-  --ui-weight-regular: 400;
-  --ui-weight-medium: 500;
-  --ui-weight-semibold: 600;
+  --ui-weight-regular: var(--geist-copy-14-weight);
+  --ui-weight-medium: var(--geist-strong-weight);
+  --ui-weight-semibold: var(--geist-heading-16-weight);
 }
