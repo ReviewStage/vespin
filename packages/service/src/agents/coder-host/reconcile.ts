@@ -3,9 +3,9 @@ import {
   type LapsedTurnEnd,
   type LostTurnEnd,
   RUNNER_LOST_DETAIL,
-  runningTurnIds,
   settleLapsedTurns,
   settleRunnerLostTurns,
+  turnIdsLostWithDevice,
 } from "@repo/database/models/abandoned-turns";
 import {
   type AgentBootRow,
@@ -362,7 +362,7 @@ const deviceRunTaken = (
   now: number,
 ) =>
   Effect.gen(function* () {
-    const turnIds = yield* runningTurnIds(agent.conversationId);
+    const turnIds = yield* turnIdsLostWithDevice(agent.conversationId, new Date(now));
 
     if (turnIds.length === 0) return [];
     const launch = yield* latestDeviceAgentLaunch(agent.userId, agent.id);

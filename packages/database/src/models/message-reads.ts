@@ -847,6 +847,7 @@ export interface LatestTurn {
   readonly leaseUntil?: Date | null;
   readonly waitsUntil?: Date | null;
   readonly waitsOnCap?: boolean;
+  readonly waitsOnDevice?: boolean;
   readonly model: string | null;
   readonly usage: StoredTurnUsage | null;
   readonly fastRefused: boolean;
@@ -866,6 +867,7 @@ const LatestTurnRowSchema = Schema.Struct({
   leaseUntil: Schema.NullOr(InstantColumnSchema),
   waitsUntil: Schema.NullOr(InstantColumnSchema),
   waitsOnCap: Schema.Boolean,
+  waitsOnDevice: Schema.Boolean,
   model: Schema.NullOr(Schema.String),
   usage: Schema.NullOr(TurnUsageColumnSchema),
   fastRefused: Schema.Boolean,
@@ -896,6 +898,7 @@ const findLatestTurns = SqlSchema.findAll({
           leaseUntil: turns.leaseUntil,
           waitsUntil: turns.waitsUntil,
           waitsOnCap: turns.waitsOnCap,
+          waitsOnDevice: turns.waitsOnDevice,
           model: turns.model,
           usage: turns.usage,
           fastRefused: turns.fastRefused,
