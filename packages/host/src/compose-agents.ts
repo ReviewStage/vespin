@@ -412,6 +412,9 @@ export type AgentClient = Pick<
   | "changeInstructions"
   | "followers"
   | "viewers"
+  | "environment"
+  | "saveVariables"
+  | "deleteVariable"
   | "follow"
   | "setFollowerMachines"
   | "changeFollower"
@@ -2501,6 +2504,10 @@ function composed(
     AGENTS_INSTRUCTIONS: declaredWrite(dependencies.pool, instructed),
     AGENTS_FOLLOWERS: ({ agentId }) => asked(client.followers(agentId)),
     AGENTS_VIEWERS: ({ agentId }) => asked(client.viewers(agentId)),
+    AGENTS_ENVIRONMENT: ({ agentId }) => asked(client.environment(agentId)),
+    AGENTS_ENVIRONMENT_SAVE: ({ agentId, ...request }) =>
+      asked(client.saveVariables(agentId, request)),
+    AGENTS_ENVIRONMENT_DELETE: ({ agentId, name }) => asked(client.deleteVariable(agentId, name)),
     AGENTS_FOLLOW: followersAtOnce(
       ({ agentId }, userId) => ({ agentId, userId, to: { follows: true } }),
       ({ agentId }) => asked(client.follow(agentId, true)),

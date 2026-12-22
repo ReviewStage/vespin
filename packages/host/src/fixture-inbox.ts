@@ -22,6 +22,11 @@ import {
   APPROVAL_STATUS_OF_ANSWER,
 } from "@repo/features/agent-approval-wire";
 import {
+  AGENT_ENVIRONMENT_FAILURE,
+  type AgentEnvironmentAnswerView,
+  type AgentVariablesSaveAnswerView,
+} from "@repo/features/agent-environment-view";
+import {
   AGENT_FOLLOWER_FAILURE,
   type AgentFollowersAnswerView,
 } from "@repo/features/agent-followers-view";
@@ -243,6 +248,7 @@ import {
 import { MP4_TYPE } from "@repo/features/video-signature";
 import type { ViewChoiceLiveRow } from "@repo/features/view-choice-live";
 import type { ViewChoiceWrite } from "@repo/features/view-choice-wire";
+import type { WorkspaceEnvironmentAnswer } from "@repo/features/workspace-environment-wire";
 import {
   INVITATION_ROLE,
   type WorkspaceInvitation,
@@ -6012,6 +6018,7 @@ function stagedAgentPage(held: AgentSummary): AgentPage {
     workspaceId: FIXTURE_IDS.WORKSPACE,
     repository: repositories[0] ?? null,
     repositories,
+    ...(held.id === AGENT.DOCS_MANAGER ? { isPrivate: true } : undefined),
   };
 }
 
@@ -6278,6 +6285,81 @@ function followersMoved(
   managerFollowers = move(managerFollowers);
 
   return { agentId, followers: managerFollowers };
+}
+
+const WEAK_FIXTURE_SECRET = /^(?:.{0,7}|[A-Za-z_]*)$/;
+
+let managerVariables: WorkspaceEnvironmentAnswer["variables"] = [
+  {
+    name: "CMS_API_TOKEN",
+    secret: true,
+    createdAt: LANDED - 6 * DAY,
+    updatedAt: LANDED - 2 * HOUR,
+    createdBy: CHARLES,
+    updatedBy: DEAN,
+  },
+  {
+    name: "DOCS_REGION",
+    secret: false,
+    value: "us-east-1",
+    createdAt: LANDED - 6 * DAY,
+    updatedAt: LANDED - 6 * DAY,
+    createdBy: DEAN,
+  },
+];
+
+function managerVariablesAnswer(agentId: string): AgentEnvironmentAnswerView {
+  return agentId === AGENT.DOCS_MANAGER
+    ? { variables: managerVariables }
+    : { failure: AGENT_ENVIRONMENT_FAILURE.NOT_FOUND };
+}
+
+function managerVariablesSaved({
+  agentId,
+  secret,
+  variables,
+}: PortActPayload<typeof ACT_KIND.AGENTS_ENVIRONMENT_SAVE>): AgentVariablesSaveAnswerView {
+  if (agentId !== AGENT.DOCS_MANAGER) return { failure: AGENT_ENVIRONMENT_FAILURE.NOT_FOUND };
+
+  const saved = variables.map(({ name, value }) => {
+    const standing = managerVariables.find((each) => each.name === name);
+
+    return { name, value, standing, hidden: secret || standing?.secret === true };
+  });
+
+  const weak = saved.find(({ hidden, value }) => hidden && WEAK_FIXTURE_SECRET.test(value));
+
+  if (weak !== undefined) {
+    return {
+      failure: AGENT_ENVIRONMENT_FAILURE.SECRET_NOT_REDACTABLE,
+      message: `${weak.name} wasn't saved. Use at least 8 characters, with a number or a symbol other than _, so it can be hidden in transcripts.`,
+    };
+  }
+
+  const names = new Set(saved.map(({ name }) => name));
+
+  managerVariables = [
+    ...managerVariables.filter((each) => !names.has(each.name)),
+    ...saved.map(({ name, value, standing, hidden }) => ({
+      name,
+      secret: hidden,
+      ...(hidden ? undefined : { value }),
+      createdAt: standing?.createdAt ?? LANDED,
+      updatedAt: LANDED,
+      createdBy: standing?.createdBy ?? DEAN,
+      ...(standing === undefined ? undefined : { updatedBy: DEAN }),
+    })),
+  ];
+
+  return managerVariablesAnswer(agentId);
+}
+
+function managerVariableDeleted(agentId: string, name: string): AgentEnvironmentAnswerView {
+  if (agentId === AGENT.DOCS_MANAGER) {
+    managerVariables = managerVariables.filter((each) => each.name !== name);
+  }
+
+  return managerVariablesAnswer(agentId);
 }
 
 function followerAdded(userId: string) {
@@ -7016,6 +7098,10 @@ const ANSWERS: StagedAnswers = {
 
     return { shared: null };
   },
+  [ACT_KIND.AGENTS_ENVIRONMENT]: ({ agentId }) => managerVariablesAnswer(agentId),
+  [ACT_KIND.AGENTS_ENVIRONMENT_SAVE]: managerVariablesSaved,
+  [ACT_KIND.AGENTS_ENVIRONMENT_DELETE]: ({ agentId, name }) =>
+    managerVariableDeleted(agentId, name),
   [ACT_KIND.AGENTS_FOLLOWERS]: ({ agentId }) => followersMoved(agentId, (followers) => followers),
   [ACT_KIND.AGENTS_FOLLOW]: ({ agentId }) => followersMoved(agentId, followerAdded(DEAN.userId)),
   [ACT_KIND.AGENTS_UNFOLLOW]: ({ agentId }) =>

@@ -22,6 +22,11 @@ import {
   agentPermissionModeRequestSchema,
   approvalAnswerRequestSchema,
 } from "./agent-approval-wire.js";
+import type {
+  AgentEnvironmentAnswerView,
+  AgentVariablesSaveAnswerView,
+} from "./agent-environment-view.js";
+import type { AgentVariablesSaveRequest } from "./agent-environment-wire.js";
 import type { AgentFollowersAnswerView } from "./agent-followers-view.js";
 import {
   AGENT_ARCHIVE_RENAMES,
@@ -1675,6 +1680,26 @@ export class HostedAgentClient {
     agentId: string,
   ): Effect.Effect<AgentFollowersAnswerView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.agentFollowers.list, { id: agentId });
+  }
+
+  environment(
+    agentId: string,
+  ): Effect.Effect<AgentEnvironmentAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.agentEnvironment.list, { id: agentId });
+  }
+
+  saveVariables(
+    agentId: string,
+    body: AgentVariablesSaveRequest,
+  ): Effect.Effect<AgentVariablesSaveAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.agentEnvironment.save, { params: { id: agentId }, body });
+  }
+
+  deleteVariable(
+    agentId: string,
+    name: string,
+  ): Effect.Effect<AgentEnvironmentAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.agentEnvironment.delete, { id: agentId, name });
   }
 
   viewers(agentId: string): Effect.Effect<AgentViewersAnswerView, never, HttpClient.HttpClient> {

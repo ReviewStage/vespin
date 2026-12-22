@@ -14,6 +14,7 @@ export const QUERY_ROOT = {
   WORKSPACE_BILLING_ACTIVITY: "workspace-billing-activity",
   WORKSPACE_MACHINES: "workspace-machines",
   AGENT_VIEWERS: "agent-viewers",
+  AGENT_ENVIRONMENT: "agent-environment",
   COMPUTER_USE_STATUS_ASKED: "computer-use-status-asked",
   WORKSPACE_BILLING_SETUP_AWAITED: "workspace-billing-setup-awaited",
   MENTION_AGENTS: "mention-agents",
@@ -61,6 +62,7 @@ export const QUERY_ROOT = {
 
 const ACCOUNT_SCOPED_ROOTS: ReadonlySet<unknown> = new Set<string>([
   QUERY_ROOT.AGENT_VIEWERS,
+  QUERY_ROOT.AGENT_ENVIRONMENT,
   QUERY_ROOT.WORKSPACE_AGENTS,
   QUERY_ROOT.PAGE_SOURCE,
   QUERY_ROOT.AGENT_PART,

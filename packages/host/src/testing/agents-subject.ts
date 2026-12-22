@@ -862,6 +862,9 @@ function fakeService() {
       }),
     followers: () => Effect.succeed(UNANSWERED_CALL),
     viewers: () => Effect.succeed(UNANSWERED_CALL),
+    environment: () => Effect.succeed(UNANSWERED_CALL),
+    saveVariables: () => Effect.succeed(UNANSWERED_CALL),
+    deleteVariable: () => Effect.succeed(UNANSWERED_CALL),
     follow: (agentId, following) =>
       Effect.map(followGate, () => {
         asked.push(`follow:${agentId}:${following}`);

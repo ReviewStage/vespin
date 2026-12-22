@@ -1152,6 +1152,7 @@ const agentPageSchema = EffectSchema.Struct({
   repositories: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
   instructions: EffectSchema.optionalKey(EffectSchema.String),
   branch: EffectSchema.optionalKey(EffectSchema.String),
+  isPrivate: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
 export type AgentPage = typeof agentPageSchema.Type;
@@ -1307,6 +1308,7 @@ export function listedAgentOfPage(page: AgentPage): ListedAgent {
     branch: _branch,
     repositories: _repositories,
     instructions: _instructions,
+    isPrivate: _isPrivate,
     ...agent
   } = page;
 
