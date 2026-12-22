@@ -22,12 +22,14 @@ const decodeCreate = Schema.decodeUnknownSync(
 interface Pull {
   readonly image: string;
   readonly answered: Effect.Effect<void>;
+  readonly cutOff: Effect.Effect<void>;
 }
 
 const pullingSmolvm = (socket: string) =>
   Effect.gen(function* () {
     const pulls = yield* Queue.unbounded<Pull>();
     const standing = new Set<string>();
+    const deletes = { refusing: 0 };
 
     yield* Effect.acquireRelease(
       Effect.callback<ReturnType<typeof createServer>>((resume) => {
@@ -36,6 +38,13 @@ const pullingSmolvm = (socket: string) =>
           request.on("data", (chunk: Buffer) => chunks.push(chunk));
           request.on("end", () => {
             response.setHeader("content-type", "application/json");
+
+            if (request.method === "DELETE" && deletes.refusing > 0) {
+              deletes.refusing -= 1;
+              response.statusCode = 500;
+
+              return response.end("{}");
+            }
 
             if (request.method === "DELETE") {
               standing.delete(path.basename(request.url ?? ""));
@@ -51,6 +60,10 @@ const pullingSmolvm = (socket: string) =>
                 standing.add(name);
                 response.end("{}");
               }),
+              cutOff: Effect.sync(() => {
+                standing.add(name);
+                response.destroy();
+              }),
             });
           });
         });
@@ -64,7 +77,7 @@ const pullingSmolvm = (socket: string) =>
         }),
     );
 
-    return { pulls, standing };
+    return { pulls, standing, deletes };
   });
 
 const macWith = (cached: readonly string[], freeBytes: number = SMOLVM_DISK.SEED_MIN_FREE_BYTES) =>
@@ -147,6 +160,22 @@ describe("agentImages", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 
+  it.effect("a VM left by a refused delete is deleted later, with no second download", () =>
+    Effect.gen(function* () {
+      const { wanted, pulls, cache, standing, deletes } = yield* macWith([OLD]);
+      yield* SubscriptionRef.set(wanted, NEW);
+      const pull = yield* Queue.take(pulls);
+      yield* cache([NEW, OLD]);
+      deletes.refusing = 1;
+      yield* pull.answered;
+      yield* waitedOut;
+
+      expect(deletes.refusing).toBe(0);
+      expect(standing.size).toBe(0);
+      expect(yield* Queue.size(pulls)).toBe(0);
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  );
+
   it.effect("an image cached before the host started is not downloaded again", () =>
     Effect.gen(function* () {
       const { wanted, pulls } = yield* macWith([NEW]);
@@ -202,12 +231,13 @@ describe("agentImages", () => {
 
   it.effect("a download cut off by a lost network leaves the cached image and starts again", () =>
     Effect.gen(function* () {
-      const { images, wanted, pulls } = yield* macWith([OLD]);
+      const { images, wanted, pulls, standing } = yield* macWith([OLD]);
       yield* SubscriptionRef.set(wanted, NEW);
-      yield* (yield* Queue.take(pulls)).answered;
+      yield* (yield* Queue.take(pulls)).cutOff;
 
       expect(yield* images.booted(NEW)).toBe(imageOf(OLD));
       expect((yield* pulledAfterWaiting(pulls)).image).toBe(imageOf(NEW));
+      expect(standing.size).toBe(0);
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 

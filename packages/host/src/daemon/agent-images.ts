@@ -73,11 +73,13 @@ export const agentImages = Effect.fnUntraced(function* (dependencies: AgentImage
     Effect.map(recentImages, (recent) => recent.some(([cached]) => cached === image));
 
   const pulled = Effect.fnUntraced(function* (image: string) {
+    const deleted = smolvmDelete(socket, AGENT_IMAGE_WARMING.NAME);
+    yield* deleted;
+
+    if (yield* isCached(image)) return true;
     const free = yield* diskFreeBytes(machines);
 
     if (free !== undefined && free < SMOLVM_DISK.SEED_MIN_FREE_BYTES) return false;
-    const deleted = smolvmDelete(socket, AGENT_IMAGE_WARMING.NAME);
-    yield* deleted;
 
     yield* smolvmCreate(socket, {
       name: AGENT_IMAGE_WARMING.NAME,
@@ -91,7 +93,9 @@ export const agentImages = Effect.fnUntraced(function* (dependencies: AgentImage
       overlayGb: HOST_VM_DISK.OVERLAY_GB,
       diskVolumes: HOST_VM_DISK.VOLUMES,
       guestSubnet: HOST_VM_GUEST_SUBNET,
-    }).pipe(Effect.ensuring(Effect.ignore(deleted)));
+    }).pipe(Effect.onError(() => Effect.ignore(deleted)));
+
+    yield* deleted;
 
     return yield* isCached(image);
   });
@@ -104,7 +108,7 @@ export const agentImages = Effect.fnUntraced(function* (dependencies: AgentImage
       Effect.tap((cached) =>
         cached
           ? Effect.void
-          : Effect.logWarning("the agent image was not cached; it is pulled again in 5 minutes"),
+          : Effect.logWarning("the agent image was not made ready; it is tried again in 5 minutes"),
       ),
     );
 
@@ -120,7 +124,7 @@ export const agentImages = Effect.fnUntraced(function* (dependencies: AgentImage
     Effect.gen(function* () {
       yield* asking;
       const digest = yield* nextWanted(() => true);
-      const cached = (yield* isCached(referenceOf(digest))) || (yield* warmed(digest));
+      const cached = yield* warmed(digest);
       const changed = nextWanted((next) => next !== digest);
 
       yield* cached

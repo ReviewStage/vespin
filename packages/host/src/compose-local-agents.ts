@@ -306,6 +306,12 @@ export function composeLocalAgents(
     const beat = Effect.flatMap(
       dependencies.update?.beating ?? Effect.succeed(undefined),
       (updating) => asked(client.beat(deviceId, updating)),
+    ).pipe(
+      Effect.tap((heard) =>
+        dependencies.image === undefined || heard?.image === undefined
+          ? Effect.void
+          : SubscriptionRef.set(dependencies.image, heard.image),
+      ),
     );
 
     const timedBeat = <A>(beat: Effect.Effect<A | undefined>) =>
@@ -1107,11 +1113,7 @@ export function composeLocalAgents(
         const followedBeat = (heard: HeardBeat | undefined) =>
           Effect.gen(function* () {
             yield* reconciledBeat(heard);
-            const { update, image } = dependencies;
-
-            if (image !== undefined && heard?.beat.image !== undefined) {
-              yield* SubscriptionRef.set(image, heard.beat.image);
-            }
+            const { update } = dependencies;
 
             if (update === undefined || heard === undefined) return;
             yield* update.heard(heard.beat.release);

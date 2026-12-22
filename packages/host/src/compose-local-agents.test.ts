@@ -26,7 +26,16 @@ import {
 import { HOST_TARGET } from "@repo/features/host-release";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
-import { Clock, ConfigProvider, Deferred, Duration, Effect, Layer, Stream } from "effect";
+import {
+  Clock,
+  ConfigProvider,
+  Deferred,
+  Duration,
+  Effect,
+  Layer,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { type SystemErrorTag, systemError } from "effect/PlatformError";
 import { TestClock } from "effect/testing";
@@ -68,6 +77,8 @@ const SHELL_GATEWAY = {
 };
 
 const SECRET_ENV = { APP_RUNNER_TOKEN: "runner-secret" };
+
+const PINNED_IMAGE = `sha256:${"a".repeat(64)}`;
 
 const RUNNER = "/opt/vespin-host/node/bin/node";
 const CLIS = fakeClis();
@@ -131,6 +142,7 @@ const followingDevice = (
     readonly worktreeStands?: boolean;
     readonly switchedOn?: Stream.Stream<boolean>;
     readonly identityUnset?: boolean;
+    readonly image?: SubscriptionRef.SubscriptionRef<string | undefined>;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -247,7 +259,7 @@ const followingDevice = (
         Effect.gen(function* () {
           beats.push(registered.length);
           said.push(updating);
-          const answer = { openLaunches: [...service.held] };
+          const answer = { openLaunches: [...service.held], image: PINNED_IMAGE };
           const { release } = service;
           yield* Effect.sleep(service.beatTakes);
 
@@ -353,6 +365,7 @@ const followingDevice = (
       switchedOn: options.switchedOn ?? Stream.make(true),
       client,
       update: options.update,
+      image: options.image,
     }).pipe(Effect.provide(services), Effect.provideService(Clock.Clock, clock));
 
     yield* composer.lifetime.pipe(Effect.provideService(Clock.Clock, clock));
@@ -392,6 +405,18 @@ it.effect(
         );
       }),
     ),
+);
+
+it.effect("a Mac still in setup hears which agent image to download", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const image = yield* SubscriptionRef.make<string | undefined>(undefined);
+      yield* followingDevice((preparing) => Effect.andThen(preparing, Effect.never), { image });
+      yield* until(() => SubscriptionRef.getUnsafe(image) !== undefined);
+
+      assert.equal(yield* SubscriptionRef.get(image), PINNED_IMAGE);
+    }),
+  ),
 );
 
 it.effect(
