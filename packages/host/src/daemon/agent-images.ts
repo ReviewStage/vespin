@@ -2,7 +2,7 @@ import {
   SANDBOX_IMAGE_REPOSITORY,
   SANDBOX_REQUEST_BOUNDS,
 } from "@repo/features/sandbox-request-wire";
-import { Clock, Duration, Effect, Option, Stream, SubscriptionRef } from "effect";
+import { Duration, Effect, Option, Stream, SubscriptionRef } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { smolvmCreate, smolvmDelete } from "../node/smolvm/smolvm-client.js";
 import { HOST_VM_DISK, HOST_VM_EGRESS_RULES, HOST_VM_GUEST_SUBNET } from "./host-vms.js";
@@ -15,13 +15,11 @@ import {
 
 export const AGENT_IMAGE_WARMING = {
   NAME: "vespin-image-warm",
-  EVERY: Duration.minutes(5),
+  RETRY_AFTER: Duration.minutes(5),
   WITHIN: Duration.millis(SANDBOX_REQUEST_BOUNDS.CREATE_DEADLINE_MS),
   VCPUS: 1,
   MEMORY_MB: 1024,
 } as const;
-
-const MS_PER_SECOND = 1000;
 
 interface AgentImagesDependencies {
   readonly socket: string;
@@ -71,18 +69,13 @@ export const agentImages = Effect.fnUntraced(function* (dependencies: AgentImage
     return booting;
   });
 
-  const cachedSince = (image: string, startedAt: number) =>
-    Effect.map(recentImages, (recent) =>
-      recent.some(
-        ([cached, usedAt]) => cached === image && usedAt >= Math.floor(startedAt / MS_PER_SECOND),
-      ),
-    );
+  const isCached = (image: string) =>
+    Effect.map(recentImages, (recent) => recent.some(([cached]) => cached === image));
 
   const pulled = Effect.fnUntraced(function* (image: string) {
     const free = yield* diskFreeBytes(machines);
 
     if (free !== undefined && free < SMOLVM_DISK.SEED_MIN_FREE_BYTES) return false;
-    const startedAt = yield* Clock.currentTimeMillis;
     const deleted = smolvmDelete(socket, AGENT_IMAGE_WARMING.NAME);
     yield* deleted;
 
@@ -100,7 +93,7 @@ export const agentImages = Effect.fnUntraced(function* (dependencies: AgentImage
       guestSubnet: HOST_VM_GUEST_SUBNET,
     }).pipe(Effect.ensuring(Effect.ignore(deleted)));
 
-    return yield* cachedSince(image, startedAt);
+    return yield* isCached(image);
   });
 
   const warmed = (digest: string) =>
@@ -108,7 +101,7 @@ export const agentImages = Effect.fnUntraced(function* (dependencies: AgentImage
       Effect.timeoutOption(AGENT_IMAGE_WARMING.WITHIN),
       Effect.map(Option.getOrElse(() => false)),
       Effect.orElseSucceed(() => false),
-      Effect.flatMap((cached) =>
+      Effect.tap((cached) =>
         cached
           ? Effect.void
           : Effect.logWarning("the agent image was not cached; it is pulled again in 5 minutes"),
@@ -127,11 +120,12 @@ export const agentImages = Effect.fnUntraced(function* (dependencies: AgentImage
     Effect.gen(function* () {
       yield* asking;
       const digest = yield* nextWanted(() => true);
-      yield* warmed(digest);
-      yield* Effect.raceFirst(
-        Effect.sleep(AGENT_IMAGE_WARMING.EVERY),
-        nextWanted((next) => next !== digest),
-      );
+      const cached = (yield* isCached(referenceOf(digest))) || (yield* warmed(digest));
+      const changed = nextWanted((next) => next !== digest);
+
+      yield* cached
+        ? changed
+        : Effect.raceFirst(Effect.sleep(AGENT_IMAGE_WARMING.RETRY_AFTER), changed);
     }),
   );
 

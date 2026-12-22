@@ -11,6 +11,7 @@ import { SMOLVM_DISK } from "./smolvm-disk.js";
 
 const OLD = `sha256:${"a".repeat(64)}`;
 const NEW = `sha256:${"b".repeat(64)}`;
+const NEWER = `sha256:${"c".repeat(64)}`;
 
 const imageOf = (digest: string) => `ghcr.io/reviewstage/agent-image@${digest}`;
 
@@ -102,13 +103,19 @@ const nextTick = Effect.promise(() => new Promise<void>((resolve) => setImmediat
 const pulledAfterWaiting = (pulls: Queue.Queue<Pull>) =>
   Effect.raceFirst(
     Queue.take(pulls),
-    Effect.forever(Effect.andThen(TestClock.adjust(AGENT_IMAGE_WARMING.EVERY), nextTick)),
+    Effect.forever(Effect.andThen(TestClock.adjust(AGENT_IMAGE_WARMING.RETRY_AFTER), nextTick)),
   );
+
+const waitedOut = Effect.forEach(
+  Array.from({ length: 50 }),
+  () => Effect.andThen(TestClock.adjust(AGENT_IMAGE_WARMING.RETRY_AFTER), nextTick),
+  { discard: true },
+);
 
 describe("agentImages", () => {
   it.effect("an agent started while a new image downloads boots the last cached one", () =>
     Effect.gen(function* () {
-      const { images, wanted, pulls, cache, standing } = yield* macWith([OLD]);
+      const { images, wanted, pulls, cache } = yield* macWith([OLD]);
       yield* SubscriptionRef.set(wanted, NEW);
       const pull = yield* Queue.take(pulls);
 
@@ -119,11 +126,34 @@ describe("agentImages", () => {
       yield* pull.answered;
 
       expect(yield* images.booted(NEW)).toBe(imageOf(NEW));
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  );
 
-      const again = yield* pulledAfterWaiting(pulls);
+  it.effect("an image once cached is not downloaded again until another is named", () =>
+    Effect.gen(function* () {
+      const { wanted, pulls, cache, standing } = yield* macWith([OLD]);
+      yield* SubscriptionRef.set(wanted, NEW);
+      const pull = yield* Queue.take(pulls);
+      yield* cache([NEW, OLD]);
+      yield* pull.answered;
+      yield* waitedOut;
 
-      expect(again.image).toBe(imageOf(NEW));
+      expect(yield* Queue.size(pulls)).toBe(0);
       expect(standing.size).toBe(0);
+
+      yield* SubscriptionRef.set(wanted, NEWER);
+
+      expect((yield* Queue.take(pulls)).image).toBe(imageOf(NEWER));
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  );
+
+  it.effect("an image cached before the host started is not downloaded again", () =>
+    Effect.gen(function* () {
+      const { wanted, pulls } = yield* macWith([NEW]);
+      yield* SubscriptionRef.set(wanted, NEW);
+      yield* waitedOut;
+
+      expect(yield* Queue.size(pulls)).toBe(0);
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 
@@ -163,7 +193,7 @@ describe("agentImages", () => {
 
       yield* SubscriptionRef.set(wanted, NEW);
       yield* Effect.all([images.booted(NEW), images.booted(NEW)], { concurrency: 2 });
-      yield* TestClock.adjust(AGENT_IMAGE_WARMING.EVERY);
+      yield* TestClock.adjust(AGENT_IMAGE_WARMING.RETRY_AFTER);
       yield* nextTick;
 
       expect(yield* Queue.size(pulls)).toBe(0);
@@ -187,7 +217,7 @@ describe("agentImages", () => {
       const pulling = yield* Effect.forkChild(Queue.take(pulls));
       yield* SubscriptionRef.set(wanted, NEW);
       yield* nextTick;
-      yield* TestClock.adjust(AGENT_IMAGE_WARMING.EVERY);
+      yield* TestClock.adjust(AGENT_IMAGE_WARMING.RETRY_AFTER);
       yield* nextTick;
 
       expect(pulling.pollUnsafe()).toBeUndefined();
