@@ -66,8 +66,7 @@ onFlowComplete:
       - runFlow:
           file: subflows/tree-row.yaml
           env:
-            ROW: "Managers"
-            ROW_ID: "none"
+            ROW: "Chief of Staff"
       - runFlow:
           file: subflows/tree-row.yaml
           env:
@@ -111,16 +110,15 @@ onFlowComplete:
       - runFlow:
           file: subflows/tree-row.yaml
           env:
-            ROW: "Managers"
+            ROW: "Chief of Staff"
             DIRECTION: UP
-            ROW_ID: "none"
-      - tapOn: "Managers(, [0-9]+)?"
+      - tapOn: "Agents of Chief of Staff"
       - waitForAnimationToEnd
       - assertNotVisible:
           id: "task-row"
           text: "Release manager"
       - takeScreenshot: sidebar-managers-folded
-      - tapOn: "Managers(, [0-9]+)?"
+      - tapOn: "Agents of Chief of Staff"
       - waitForAnimationToEnd
       - setOrientation: PORTRAIT
       - waitForAnimationToEnd

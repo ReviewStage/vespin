@@ -614,7 +614,8 @@
         "apps/mobile/src/agents/use-dms.ts",
         "apps/mobile/src/sidebar-folds.ts",
         "packages/features/src/sidebar-agents-model.ts",
-        "packages/ui-native/src/agent-tree.tsx",
+        "packages/ui-native/src/agent-tree",
+        "packages/ui-native/src/row-lineage.tsx",
         "packages/ui-native/src/home-tiles.tsx"
       ],
       "flows": ["dms", "managers", "ipad-sidebar", "large-titles"]

@@ -24,18 +24,27 @@ env:
       - assertVisible:
           id: "home-tile-automations"
       - assertVisible: "Pinned(, [0-9]+)?"
-      - assertVisible: "Managers(, [0-9]+)?"
-      - assertVisible: "View options"
-      - assertVisible: "Add"
+      - assertNotVisible: "Managers(, [0-9]+)?"
+      - assertVisible:
+          text: "Chief of Staff"
+          below:
+            text: "Pinned(, [0-9]+)?"
+      - assertVisible:
+          text: "Release manager"
+          below:
+            text: "Chief of Staff"
       - waitForAnimationToEnd
-      - assertVisible: "Release manager"
       - assertNotVisible: "Cache workspace logos at the edge"
       - takeScreenshot: dms-list
-      - tapOn: "View options"
-      - waitForAnimationToEnd
+      - runFlow:
+          file: subflows/row-menu.yaml
+          env:
+            ROW: "Chief of Staff"
+            ITEM: "Collapse all"
+      - assertVisible: "New Manager"
       - assertVisible: "Sort by"
       - assertVisible: "Expand all"
-      - takeScreenshot: dms-view-options
+      - takeScreenshot: dms-chief-menu
       - runFlow:
           file: subflows/dismiss.yaml
       - runFlow:
@@ -51,7 +60,6 @@ env:
           text: "Cache workspace logos at the edge"
           below:
             text: "Release manager"
-      - assertVisible: ".*Agents shown"
       - waitForAnimationToEnd
       - takeScreenshot: dms-expanded
       - scrollUntilVisible:
@@ -71,22 +79,28 @@ env:
       - extendedWaitUntil:
           notVisible: "Cache workspace logos at the edge"
           timeout: 10000
-      - assertNotVisible: ".*Agents shown"
       - waitForAnimationToEnd
       - takeScreenshot: dms-folded
       - tapOn: "Agents of Release manager"
       - extendedWaitUntil:
           visible: "Cache workspace logos at the edge"
           timeout: 10000
-      - assertVisible: ".*Agents shown"
-      - assertVisible: "View options"
       - tapOn: "Agents of Release manager"
       - extendedWaitUntil:
           notVisible: "Cache workspace logos at the edge"
           timeout: 10000
-      - assertNotVisible: ".*Agents shown"
+      - tapOn: "Agents of Chief of Staff"
+      - extendedWaitUntil:
+          notVisible: "Release manager"
+          timeout: 10000
+      - waitForAnimationToEnd
+      - takeScreenshot: dms-chief-folded
+      - tapOn: "Agents of Chief of Staff"
+      - extendedWaitUntil:
+          visible: "Release manager"
+          timeout: 10000
       - scrollUntilVisible:
-          element: "Docs manager"
+          element: "Triage manager"
           direction: DOWN
       - waitForAnimationToEnd
       - takeScreenshot: dms-list-scrolled

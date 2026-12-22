@@ -1450,8 +1450,14 @@ export function ListSection({
       </VStack>
     );
 
+  const apart = header === undefined && plainList && parted && sectionLook === SECTION_LOOK.HOME;
+
   const grounded =
-    headRow !== undefined ? undefined : header === undefined || !plainList ? (
+    headRow !== undefined ? undefined : apart ? (
+      <HStack modifiers={[edges, frame({ height: SPACE.S4 }), accessibilityHidden(true)]}>
+        <Spacer />
+      </HStack>
+    ) : header === undefined || !plainList ? (
       header
     ) : sectionLook !== SECTION_LOOK.CAPTION && parted ? (
       <VStack spacing={0} modifiers={[edges, padding({ top: SPACE_OFF_GRID.S5_5 })]}>

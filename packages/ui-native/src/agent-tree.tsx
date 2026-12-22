@@ -5,6 +5,7 @@ import {
   type AgentTreeLine,
   type AgentTreeTop,
   agentTreeLines,
+  type RowLineage,
 } from "./agent-tree-model.js";
 import type { Glyph } from "./glyph.js";
 import type { LongPressGroup } from "./list-row.js";
@@ -27,7 +28,11 @@ export type AgentTreeGroup<Agent> = {
   readonly tops: readonly AgentTreeTop<Agent>[];
 };
 
-export type AgentTreeNest = { readonly depth: number; readonly fold: AgentTreeFold | undefined };
+export type AgentTreeNest = {
+  readonly depth: number;
+  readonly fold: AgentTreeFold | undefined;
+  readonly lineage: RowLineage | undefined;
+};
 
 type AgentRowDraw<Agent> = (agent: Agent, nest: AgentTreeNest) => ReactElement;
 
@@ -66,7 +71,7 @@ export function AgentTree<Agent>({
               data={agentTreeLines(group.tops)}
               keyOf={(line: AgentTreeLine<Agent>) => keyOf(line.agent)}
             >
-              {(line) => row(line.agent, { depth: line.depth, fold: line.fold })}
+              {({ agent, depth, fold, lineage }) => row(agent, { depth, fold, lineage })}
             </RowForEach>
           </ListSection>
         );

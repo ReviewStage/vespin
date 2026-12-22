@@ -114,6 +114,15 @@ export const MARK_SIZE = {
   RINGED_ROOM: 10,
 } as const;
 
+export const LINEAGE_SIZE = {
+  LINE: 1,
+  HALF_LINE: 0.5,
+  RADIUS: RADIUS.S,
+  PAST_CORNER: SPACE.S3,
+  GAP: SPACE_OFF_GRID.S0_5,
+  SIDEBAR_REACH: SPACE.S1,
+} as const;
+
 export const PRESS_SIZE = 44;
 
 export const ROW_MIN_HEIGHT = PRESS_SIZE;
@@ -152,7 +161,7 @@ export const LAYOUT_SIZE = {
   HOME_ROW: {
     VERTICAL: (PRESS_SIZE - MARK_SIZE.ROW_MARK) / 2,
     GAP: SPACE.S3,
-    NEST: SPACE.S3,
+    NEST: SPACE_OFF_GRID.S4_5,
   },
   OUTLINED_BUTTON: { HEIGHT: SPACE.S8, RADIUS: RADIUS_OFF_GRID.BLOCK },
   REACTION: { HEIGHT: 26 },

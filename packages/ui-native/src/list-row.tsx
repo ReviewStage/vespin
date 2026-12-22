@@ -69,6 +69,7 @@ import {
   useSizeScale,
   useVoiceOver,
 } from "./accessibility.js";
+import type { RowLineage } from "./agent-tree-model.js";
 import { RowAsking, type RowQuestion } from "./asks.js";
 import { FoldCaretButton } from "./fold-caret.js";
 import { font } from "./font.js";
@@ -110,6 +111,7 @@ import {
 import { useAgeWhile, useMinuteWhile } from "./minute.js";
 import { PickedCheck } from "./picked-check.js";
 import { ReminderDue } from "./reminder-mark.js";
+import { LineagedRow } from "./row-lineage.js";
 import {
   choiceLook,
   filledGroups,
@@ -156,6 +158,7 @@ import {
   LAYOUT_SIZE,
   LEAD_COLUMN,
   type LeadColumn,
+  LINEAGE_SIZE,
   MARK_SIZE,
   PRESS_SIZE,
   RADIUS,
@@ -413,6 +416,7 @@ type TaskRowProps = RowActs &
     readonly fold?: RowFold | undefined;
     readonly agentsFold?: RowFold | undefined;
     readonly depth?: number | undefined;
+    readonly lineage?: RowLineage | undefined;
   };
 
 export function actionButton(
@@ -1883,6 +1887,7 @@ export function TaskRow(props: TaskRowProps) {
     fold,
     agentsFold,
     depth = 0,
+    lineage,
   } = props;
 
   const colors = useColors();
@@ -2016,12 +2021,27 @@ export function TaskRow(props: TaskRowProps) {
     </HStack>
   );
 
+  const lined =
+    lineage === undefined ? (
+      row
+    ) : (
+      <LineagedRow
+        id={id}
+        lineage={lineage}
+        step={column}
+        lead={lead}
+        reach={look.vertical + (system ? LINEAGE_SIZE.SIDEBAR_REACH : 0)}
+      >
+        {row}
+      </LineagedRow>
+    );
+
   return (
     <RowFrame
       {...props}
       id={id}
       testId={ROW_TEST_ID.TASK}
-      row={row}
+      row={lined}
       vertical={grouped ? ROW_INSET.CARD_VERTICAL : look.vertical}
       indent={indent}
       dot={false}
