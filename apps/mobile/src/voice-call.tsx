@@ -207,7 +207,7 @@ export function VoiceCallProvider({ children }: { readonly children: ReactNode }
   const [session] = useState<VoiceCallSession>(() =>
     voiceCallSession({
       connect,
-      open: async ({ agentId, sdp }) => {
+      open: async ({ agentId, sdp, starter }) => {
         const state = queryClient.getQueryData(appStateQuery.queryKey);
 
         const voice =
@@ -223,7 +223,7 @@ export function VoiceCallProvider({ children }: { readonly children: ReactNode }
             answer.failure === AGENT_CALL_FAILURE.OPENAI_KEY_MISSING
               ? VOICE_CALL_FAILURE.OPENAI_KEY_MISSING
               : VOICE_CALL_FAILURE.NOT_STARTED,
-          words: callRefusalWords(answer),
+          words: callRefusalWords(answer, starter),
         };
       },
       now: () => Date.now(),
@@ -350,7 +350,11 @@ export interface AgentTalk {
   };
 }
 
-export function useAgentTalk(agentId: string, taskId: string | null | undefined): AgentTalk {
+export function useAgentTalk(
+  agentId: string,
+  taskId: string | null | undefined,
+  starter: string | undefined,
+): AgentTalk {
   const voice = useVoiceCall();
   const [asking, setAsking] = useState(false);
   const { call } = voice;
@@ -363,7 +367,7 @@ export function useAgentTalk(agentId: string, taskId: string | null | undefined)
   const start = () => {
     setAsking(false);
 
-    if (taskId !== undefined) voice.start({ agentId, taskId });
+    if (taskId !== undefined) voice.start({ agentId, taskId, starter });
   };
 
   const switching = {

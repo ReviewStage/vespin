@@ -38,6 +38,7 @@ export interface VoiceCallState {
 export interface VoiceCallInto {
   readonly agentId: string;
   readonly taskId: string | null;
+  readonly starter?: string | undefined;
 }
 
 export interface VoiceCallPeerEvents {
@@ -80,6 +81,7 @@ export interface VoiceCallSessionSeams {
   readonly open: (offer: {
     readonly agentId: string;
     readonly sdp: string;
+    readonly starter: string | undefined;
   }) => Promise<VoiceCallOpened>;
   readonly now: () => number;
   readonly onChange: (call: VoiceCallState | undefined) => void;
@@ -263,7 +265,7 @@ export function voiceCallSession(seams: VoiceCallSessionSeams): VoiceCallSession
     const { made, sdp } = got;
 
     if (generation !== held.asked) return made.release();
-    const answer = await seams.open({ agentId: into.agentId, sdp });
+    const answer = await seams.open({ agentId: into.agentId, sdp, starter: into.starter });
 
     if ("failure" in answer) {
       releaseAbandoned(held);

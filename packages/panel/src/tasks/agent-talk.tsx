@@ -24,6 +24,7 @@ const SWITCH_QUESTION = {
 export interface TalkInto {
   readonly agentId: string;
   readonly taskId: string | null;
+  readonly starter: string | undefined;
 }
 
 export interface NewAgentTalk {

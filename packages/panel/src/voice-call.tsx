@@ -254,7 +254,7 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
           events,
         );
       },
-      open: async ({ agentId, sdp }) => {
+      open: async ({ agentId, sdp, starter }) => {
         const state = queryClient.getQueryData(appStateQuery.queryKey);
 
         const voice =
@@ -270,7 +270,7 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
             answer.failure === AGENT_CALL_FAILURE.OPENAI_KEY_MISSING
               ? VOICE_CALL_FAILURE.OPENAI_KEY_MISSING
               : VOICE_CALL_FAILURE.NOT_STARTED,
-          words: callRefusalWords(answer),
+          words: callRefusalWords(answer, starter),
         };
       },
       now: () => Date.now(),

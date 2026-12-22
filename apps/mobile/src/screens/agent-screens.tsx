@@ -15,6 +15,7 @@ import {
   messageRefusalWords,
   type RefusedAgent,
 } from "@repo/features/agent-refusal-words";
+import { teammateStarter } from "@repo/features/agent-starter";
 import { agentAtWork, offersStop } from "@repo/features/agent-status";
 import {
   AGENT_BRIEF,
@@ -1440,7 +1441,7 @@ const AgentConversation = memo(function AgentConversation({
     : undefined;
 
   const copyable = address !== undefined || copiable;
-  const talk = useAgentTalk(id, shown?.taskId);
+  const talk = useAgentTalk(id, shown?.taskId, teammateStarter(agent?.startedBy, readerId));
   const blank = shown?.brief === AGENT_BRIEF.BLANK && origin === undefined;
   const callStands = (calls?.length ?? 0) > 0;
   const emptyLine = blank ? blankAgentLine(callStands, talk.stage) : TRANSCRIPT_WORDS.EMPTY;
