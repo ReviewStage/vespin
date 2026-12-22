@@ -581,6 +581,31 @@ const openManagerApp = Effect.gen(function* () {
   return { ...app, owner, conversationId: manager.conversationId, chip };
 });
 
+const openProductApp = Effect.fnUntraced(function* (owner: string, organizationId: string) {
+  const { id } = yield* openManagerAgent(owner, organizationId);
+  const app = { organizationId, agentId: id, appId: `A-${id}` };
+  const database = yield* Database;
+  yield* database.update(agentTable).set({ title: "Product" }).where(eq(agentTable.id, id));
+  yield* createSlackManagerApp(RING, {
+    ...app,
+    teamId: "T0001",
+    clientId: "3.4",
+    clientSecret: Redacted.make("product-client-secret-fixture"),
+    signingSecret: Redacted.make("product-signing-secret-fixture"),
+    createdByUserId: owner,
+    handle: "Product Manager",
+  });
+  yield* installSlackManagerApp(RING, {
+    ...app,
+    botToken: Redacted.make("xoxb-product"),
+    botUserId: "U0PRODUCT",
+    botId: "B0PRODUCT",
+    scopes: ["chat:write"],
+  });
+
+  return id;
+});
+
 function managerRequest(
   agentId: string,
   leaf: "events" | "interactivity",
@@ -846,6 +871,7 @@ it.layer(SUITE)("our Slack route", (it) => {
       yield* database.insert(user).values({ id: teammate, name: "Charles", email: "c@app.test" });
       yield* joinWorkspace(organizationId, teammate);
       yield* recordSlackMemberLookup(organizationId, teammate, "U0CHARLES");
+      const product = yield* openProductApp(owner, organizationId);
 
       const [workspace] = yield* database
         .select({ slug: organization.slug })
@@ -877,7 +903,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           agentId,
           "events",
           dm(
-            `<@U0MANAGER> where do we stand on pricing, <@U0CHARLES> and <@${OUTSIDE_SLACK_USER.ID}>? See <#C0001|feedback>, <!here>, <!subteam^S0123456789|@team> and <!subteam^S0123456790>, not \`<!subteam^S0123456790>\``,
+            `<@U0MANAGER> where do we stand on pricing, <@U0CHARLES> <@U0PRODUCT> and <@${OUTSIDE_SLACK_USER.ID}>? See <#C0001|feedback>, <!here>, <!subteam^S0123456789|@team> and <!subteam^S0123456790>, not \`<!subteam^S0123456790>\``,
             "1700000004.000100",
           ),
         ),
@@ -893,7 +919,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         {
           metadata: {
             channel: "slack",
-            words: `${chip} where do we stand on pricing, [@Charles](https://vespin.dev/${workspace?.slug}/person/${teammate}) and [@Hunter *ops*](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2F2026-01-01%2Fhunter_192.png)? See #feedback, @here, [@team](mention://slack-usergroup/S0123456789) and [@design](mention://slack-usergroup/S0123456790), not \`<!subteam^S0123456790>\``,
+            words: `${chip} where do we stand on pricing, [@Charles](https://vespin.dev/${workspace?.slug}/person/${teammate}) [@Product](https://vespin.dev/${workspace?.slug}/agent/${product}) and [@Hunter *ops*](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2F2026-01-01%2Fhunter_192.png)? See #feedback, @here, [@team](mention://slack-usergroup/S0123456789) and [@design](mention://slack-usergroup/S0123456790), not \`<!subteam^S0123456790>\``,
             url: "https://team.slack.com/archives/D0MANAGER/p1700000004000100",
           },
           sender: owner,
@@ -1525,6 +1551,20 @@ it.layer(SUITE)("our Slack route", (it) => {
         const root = chat[0]?.id ?? "";
         const agentSessions = fakeAgentSessions().agentSessions("deployment");
         const named = { ...manager, title: "Pricing" };
+        const product = yield* openProductApp(owner, workspaceId);
+
+        const [workspace] = yield* database
+          .select({ slug: organization.slug })
+          .from(organization)
+          .where(eq(organization.id, workspaceId));
+
+        const teammate = `user-${randomUUID()}`;
+        yield* database
+          .insert(user)
+          .values({ id: teammate, name: "Charles", email: `${teammate}@app.test` });
+        yield* joinWorkspace(workspaceId, teammate);
+        yield* recordSlackMemberLookup(workspaceId, teammate, "U0CHARLES");
+        const productChip = `[@Product](https://vespin.dev/${workspace?.slug}/agent/${product})`;
 
         const chatAnswer = () =>
           runSendToUser(
@@ -1536,7 +1576,7 @@ it.layer(SUITE)("our Slack route", (it) => {
               clientKey: "call-2",
             },
             unparsedWire({
-              text: "Friday, as planned, [@Hunter](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2Fhunter_192.png), cc [@team](mention://slack-usergroup/S0123456789), <!subteam^S0123456790> <#C0123456789>. <@U0OUTSIDE> and <@U0NOBODY>, can you confirm, not `<@U0NOBODY>`?",
+              text: `Friday, as planned, [@Hunter](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2Fhunter_192.png), cc [@team](mention://slack-usergroup/S0123456789), <!subteam^S0123456790> <#C0123456789>. <@U0OUTSIDE> and <@U0NOBODY>, can you confirm, not \`<@U0NOBODY>\`? <@U0PRODUCT> and <@U0CHARLES> too.`,
               thread_ts: root,
             }),
             () => Promise.reject(new Error("no sandbox")),
@@ -1559,7 +1599,7 @@ it.layer(SUITE)("our Slack route", (it) => {
               "C0001",
               "1700000003.000100",
               "Pricing",
-              "Friday, as planned, <@U0OUTSIDE>, cc <!subteam^S0123456789>, <!subteam^S0123456790> <#C0123456789>. <@U0OUTSIDE> and <@U0NOBODY>, can you confirm, not `<@U0NOBODY>`?",
+              `Friday, as planned, <@U0OUTSIDE>, cc <!subteam^S0123456789>, <!subteam^S0123456790> <#C0123456789>. <@U0OUTSIDE> and <@U0NOBODY>, can you confirm, not \`<@U0NOBODY>\`? ${productChip} and <@U0CHARLES> too.`,
             ],
             ["C0001", "1700000003.000100", "Ada Lovelace", "Thanks !channel!"],
           ],
@@ -1584,7 +1624,7 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         assert.equal(
           managerAnswer?.text,
-          "Friday, as planned, [@Hunter](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2Fhunter_192.png), cc [@team](mention://slack-usergroup/S0123456789), [@design](mention://slack-usergroup/S0123456790) <#C0123456789>. [@Hunter *ops*](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2F2026-01-01%2Fhunter_192.png) and [@U0NOBODY](mention://slack-user/U0NOBODY), can you confirm, not `<@U0NOBODY>`?",
+          `Friday, as planned, [@Hunter](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2Fhunter_192.png), cc [@team](mention://slack-usergroup/S0123456789), [@design](mention://slack-usergroup/S0123456790) <#C0123456789>. [@Hunter *ops*](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2F2026-01-01%2Fhunter_192.png) and [@U0NOBODY](mention://slack-user/U0NOBODY), can you confirm, not \`<@U0NOBODY>\`? ${productChip} and [@Charles](https://vespin.dev/${workspace?.slug}/person/${teammate}) too.`,
         );
 
         assert.match(

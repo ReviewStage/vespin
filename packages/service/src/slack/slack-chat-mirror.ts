@@ -9,6 +9,7 @@ import {
   slackHeardOfChatMessage,
   slackPostOfChatMessage,
   slackThreadOfChatRoot,
+  workspaceSlackInstallation,
 } from "@repo/database/models/slack-installation-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import { inboxItem } from "@repo/database/schemas/inbox";
@@ -63,7 +64,7 @@ import {
   slackMarkdownBlock,
   slackOpenInBlock,
 } from "./slack-markdown.js";
-import { slackMentionsNamed } from "./slack-mention-names.js";
+import { slackMentionNaming, slackMentionsNamed } from "./slack-mention-names.js";
 import { withSlackMentions } from "./slack-message-tool.js";
 import { slackPageFilesOf } from "./slack-page-files.js";
 import type { SlackSender } from "./slack-sender.js";
@@ -347,13 +348,10 @@ export function managerWordsNamed(
   return slackMentionsNamed(
     Effect.gen(function* () {
       const bot = yield* (yield* SlackBot).forAgent(manager);
-      const workspace = yield* workspaceStepOf(manager.userId, manager.organizationId);
+      const installation = yield* workspaceSlackInstallation(manager.organizationId);
+      const teamId = Option.getOrUndefined(installation)?.teamId;
 
-      return {
-        workspace,
-        slackCard: bot.userCard,
-        usergroupHandles: bot.usergroupHandles,
-      };
+      return yield* slackMentionNaming(bot, manager.organizationId, manager.userId, teamId);
     }),
     text,
   );
