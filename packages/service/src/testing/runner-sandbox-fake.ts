@@ -80,6 +80,7 @@ type Hooks = {
   onWrite?: ((files: ReadonlyMap<string, string>) => void) | undefined;
   runExit?: ((args: readonly string[]) => number) | undefined;
   runStdout?: ((args: readonly string[]) => string | undefined) | undefined;
+  runStderr?: ((args: readonly string[]) => string | undefined) | undefined;
   onRun?:
     | ((
         env: Readonly<Record<string, string>>,
@@ -184,7 +185,7 @@ export function runnerSandboxApi(
       return {
         exitCode: hooks.runExit?.(ask.args) ?? 0,
         stdout: hooks.runStdout?.(ask.args) ?? "",
-        stderr: "",
+        stderr: hooks.runStderr?.(ask.args) ?? "",
       };
     },
     start: async (command) => {
