@@ -4,6 +4,23 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.68.1 — 2026-12-22
+
+### Improvements
+
+- Agents held at a usage limit show as paused, with the reset time and a way to
+  switch models
+  ([#15872](https://github.com/ReviewStage/vespin/pull/15872))
+- Add a Manager from a New Manager row under the Chief of Staff in the sidebar
+  ([#15892](https://github.com/ReviewStage/vespin/pull/15892))
+
+### Fixes
+
+- Fixed a to-do reply's done count sitting below its words
+  ([#15889](https://github.com/ReviewStage/vespin/pull/15889))
+- Fixed the Vespin chip's color and clipped edge to match other agents' chips
+  ([#15885](https://github.com/ReviewStage/vespin/pull/15885))
+
 ## 0.68.0 — 2026-12-22
 
 ### Private Managers
