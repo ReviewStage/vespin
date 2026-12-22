@@ -46,7 +46,6 @@ import {
   ACTOR_STATE,
   type Actor,
   type ActorState,
-  APP_ACTOR,
   type AssigneeFace,
   actorName,
   type GitHubActor,
@@ -631,14 +630,6 @@ export function PersonCard({
   );
 }
 
-export function AppCard(): React.JSX.Element {
-  return (
-    <HoverCard data-actor-card={ACTOR_KIND.APP}>
-      <ActorHead actor={APP_ACTOR} />
-    </HoverCard>
-  );
-}
-
 const SOMEONE_NOTES = {
   [SOMEONE_REASON.FORMER]: "No longer in this workspace",
   [SOMEONE_REASON.DELETED]: "This account was deleted",
@@ -813,7 +804,7 @@ const ACTOR_CARD: ActorCards = {
   [ACTOR_KIND.PERSON]: (actor) => <PersonCard actor={actor} />,
   [ACTOR_KIND.SOMEONE]: (actor) => <SomeoneCard actor={actor} />,
   [ACTOR_KIND.GITHUB]: (actor) => <GitHubCard actor={actor} />,
-  [ACTOR_KIND.APP]: () => <AppCard />,
+  [ACTOR_KIND.APP]: () => undefined,
   [ACTOR_KIND.AGENT]: (actor) =>
     actor.agentId === undefined ? undefined : (
       <AgentHoverCard actor={actor} agentId={actor.agentId} />
@@ -874,7 +865,7 @@ export function ActorRef({
       state={githubBot(actor) ? <BotBadge actor={actor} /> : undefined}
       heard={leftWithFace(actor) ? LEFT_WORDS : undefined}
       onPress={open === undefined ? undefined : () => open()}
-      hint={carded ? undefined : false}
+      hint={carded && (faceOnly || actor.kind !== ACTOR_KIND.APP) ? undefined : false}
       hintLabel={actorName(actor)}
       card={card ?? actorCard(actor)}
       data-actor-ref=""

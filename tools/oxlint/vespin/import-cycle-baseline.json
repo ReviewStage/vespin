@@ -20,7 +20,6 @@
     "packages/panel/src/tasks/pull-request-card.tsx"
   ],
   "packages/panel/src/entities/entity-card.tsx": [
-    "packages/panel/src/actor-ref.tsx",
     "packages/panel/src/desktop/tab-card.tsx",
     "packages/panel/src/tasks/chip-cards.tsx",
     "packages/panel/src/tasks/inbox-item-chip.tsx",
