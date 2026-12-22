@@ -22,6 +22,7 @@ import { automation, automationRun } from "../../schemas/automation.js";
 import { inboxItem } from "../../schemas/inbox.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
 import { managerMember } from "../../schemas/manager-member.js";
+import { conversations, turns } from "../../schemas/storage.js";
 import { task as taskTable } from "../../schemas/task.js";
 import { taskBlock } from "../../schemas/task-block.js";
 import { taskFollower } from "../../schemas/task-follower.js";
@@ -40,6 +41,7 @@ import {
   openManagerAgent,
   openPrivateManager,
   openPrivateTask,
+  openRunningTurn,
   openTaskAgent,
   openWorkspace,
 } from "../../testing/index.js";
@@ -62,7 +64,7 @@ import {
   addManagerMember,
   listManagerMembers,
   makeManagerPrivate,
-  managersOfSoleMember,
+  managersOwnedBy,
   removeManagerMember,
 } from "../manager-member-store.js";
 import { searchMessages } from "../message-search.js";
@@ -429,6 +431,9 @@ it.layer(getTestDB())(
             const { workspace, manager, creator, invited, others } = yield* openTeam;
             const [, , teammate = ""] = others;
             yield* joinManager(manager.id, teammate);
+            const { conversationId } = manager;
+            const turnId = yield* openRunningTurn({ userId: creator, conversationId }, []);
+            const asked = yield* openInboxItem(creator, workspace, null, manager.id, true);
 
             for (const [userId, addedAt] of [
               [creator, "2026-10-01T00:00:00Z"],
@@ -451,12 +456,39 @@ it.layer(getTestDB())(
               [invited, MEMBER],
             ]);
 
+            const accounts = yield* Effect.all([
+              db
+                .select({ userId: agentTable.userId })
+                .from(agentTable)
+                .where(eq(agentTable.id, manager.id)),
+              db
+                .select({ userId: conversations.userId })
+                .from(conversations)
+                .where(eq(conversations.id, conversationId)),
+              db.select({ userId: turns.userId }).from(turns).where(eq(turns.id, turnId)),
+              db
+                .select({ userId: inboxItem.userId })
+                .from(inboxItem)
+                .where(eq(inboxItem.id, asked)),
+            ]);
+
+            expect(accounts.flat().map(({ userId }) => userId)).toEqual([
+              teammate,
+              teammate,
+              teammate,
+              teammate,
+            ]);
+
             yield* joinWorkspace(workspace, creator);
             expect(Option.isNone(yield* readVisibleAgent(creator, manager.id))).toBe(true);
 
-            expect(yield* managersOfSoleMember(workspace, teammate)).toEqual([]);
+            expect(yield* managersOwnedBy(workspace, teammate)).toEqual([
+              { id: manager.id, shared: true },
+            ]);
             yield* removeWorkspaceMember(workspace, invited);
-            expect(yield* managersOfSoleMember(workspace, teammate)).toEqual([manager.id]);
+            expect(yield* managersOwnedBy(workspace, teammate)).toEqual([
+              { id: manager.id, shared: false },
+            ]);
           }),
       );
     });

@@ -1,6 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { listAgentsOfLeaver, readVisibleAgent } from "@repo/database/models/agent-store";
-import { managersOfSoleMember } from "@repo/database/models/manager-member-store";
+import { listAgentsOfLeaver } from "@repo/database/models/agent-store";
 import {
   handOverWorkspace,
   removeWorkspaceMember,
@@ -17,7 +16,7 @@ import { Effect, Option } from "effect";
 import { archivedAgent } from "../agents/agent-change.js";
 import { everyTurnStoppedByStarter } from "../agents/coder-host/stop.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
-import { emptiedManagerClosed, heirTold } from "../agents/manager-members.js";
+import { heirTold, ownedManagersLeaving } from "../agents/manager-members.js";
 import { deploymentSandboxDeletes } from "../agents/session-sandboxes.js";
 import { leaverAutomationsPaused } from "../automations/automation-cadence.js";
 import {
@@ -88,23 +87,6 @@ const leaverAgentsStopped = Effect.fn("web/leaverAgentsStopped")(function* (
   );
 });
 
-const leaverManagersClosed = Effect.fn("web/leaverManagersClosed")(function* (
-  workspaceId: string,
-  leaverId: string,
-) {
-  const emptied = yield* hostedStoreOrUnavailable(managersOfSoleMember(workspaceId, leaverId));
-  yield* Effect.forEach(
-    emptied,
-    (managerId) =>
-      Effect.gen(function* () {
-        const manager = yield* hostedStoreOrUnavailable(readVisibleAgent(leaverId, managerId));
-
-        if (Option.isSome(manager)) yield* emptiedManagerClosed(leaverId, manager.value);
-      }),
-    { discard: true },
-  );
-});
-
 const leaverSettled = (workspaceId: string, leaverId: string) =>
   leaverAutomationsPaused(workspaceId, leaverId).pipe(
     Effect.catch((failure) =>
@@ -119,7 +101,7 @@ const memberDeparted = Effect.fn("web/memberDeparted")(function* (
   leaverId: string,
 ) {
   yield* leaverAgentsStopped(workspaceId, leaverId);
-  yield* leaverManagersClosed(workspaceId, leaverId);
+  yield* ownedManagersLeaving(workspaceId, leaverId);
   const departures = yield* hostedStoreOrUnavailable(removeWorkspaceMember(workspaceId, leaverId));
   yield* Effect.forEach(departures, (departure) => heirTold(leaverId, departure), {
     discard: true,

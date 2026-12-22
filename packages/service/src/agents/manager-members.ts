@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import {
   type Agent,
   listAgentsOfLeaver,
@@ -8,6 +9,7 @@ import {
 } from "@repo/database/models/agent-store";
 import {
   addManagerMember,
+  leaveWorkspaceManagers,
   listManagerMembers,
   type ManagerDeparture,
   type ManagerMember,
@@ -15,9 +17,11 @@ import {
   type ManagerNotMadePrivate,
   type ManagerOwnerHeld,
   makeManagerPrivate,
+  managersOwnedBy,
   managerToMakePrivate,
   removeManagerMember,
 } from "@repo/database/models/manager-member-store";
+import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { MANAGER_MEMBER_ROLE } from "@repo/database/storage-vocabulary";
@@ -25,7 +29,7 @@ import { AGENT_ARCHIVER, AGENT_KIND } from "@repo/features/agent-wire";
 import type { ManagerMembersAnswer } from "@repo/features/manager-members-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { failureKind } from "@repo/runtime/effect";
-import { Effect, Option } from "effect";
+import { Clock, Effect, Option } from "effect";
 import { managedWorkspace } from "../accounts/workspace-access.js";
 import { managerAutomationsPaused } from "../automations/automation-cadence.js";
 import {
@@ -36,9 +40,11 @@ import {
 import { archivedAgent } from "./agent-change.js";
 import { onPrivateSide } from "./answer-reach.js";
 import { MANAGER_SAID, writeManagerSaid } from "./coder-host/manager-chat-row.js";
+import { routedSessions } from "./coder-host/runtime-sessions.js";
 import { everyTurnStoppedByStarter } from "./coder-host/stop.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { deploymentSandboxDeletes } from "./session-sandboxes.js";
+import { describeUnreachable, SESSION_RESET_OUTCOME } from "./sessions/agent-sessions.js";
 
 const STOPPER = storeWriter({ tools: CODER_TOOL_SET });
 
@@ -121,16 +127,78 @@ export const addManagerMemberAsked = Effect.fn("web/addManagerMember")(function*
   return answerOf(managerId, members.value);
 });
 
-export const emptiedManagerClosed = Effect.fn("web/emptiedManagerClosed")(function* (
-  leaverId: string,
+const sessionEnded = Effect.fn("web/managerSessionEnded")(function* (manager: Agent) {
+  const { userId, conversationId } = manager;
+  yield* everyTurnStoppedByStarter(STOPPER, [manager]);
+
+  const sessionId = yield* hostedStoreOrUnavailable(
+    recordedRuntimeSession({ userId, conversationId }),
+  );
+
+  if (sessionId !== undefined) {
+    const ended = yield* (yield* routedSessions(userId)).reset(sessionId).pipe(
+      Effect.map(({ outcome }) => outcome !== SESSION_RESET_OUTCOME.FAILED),
+      Effect.catchTag("SessionUnreachable", (failure) =>
+        Effect.as(
+          Effect.logWarning(
+            `a private Manager's session was not ended: ${describeUnreachable(failure)}`,
+          ),
+          false,
+        ),
+      ),
+    );
+
+    if (!ended) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
+  }
+
+  const now = yield* Clock.currentTimeMillis;
+  yield* hostedStoreOrUnavailable(
+    Effect.flatMap(STOPPER, (writer) => settleRunnerLostTurns(writer, conversationId, now)),
+  );
+});
+
+const ownerLeaving = Effect.fn("web/managerOwnerLeaving")(function* (
   manager: Agent,
+  shared: boolean,
 ) {
+  yield* sessionEnded(manager);
+
+  if (shared) return;
+  const leaverId = manager.userId;
   yield* archivedAgent(deploymentSandboxDeletes, STOPPER, leaverId, manager, true, {
     by: AGENT_ARCHIVER.APP,
     userId: leaverId,
     reason: LAST_MEMBER_LEFT,
   });
   yield* hostedStoreOrUnavailable(managerAutomationsPaused(manager.id));
+});
+
+export const ownedManagersLeaving = Effect.fn("web/ownedManagersLeaving")(function* (
+  workspaceId: string,
+  leaverId: string,
+) {
+  const owned = yield* hostedStoreOrUnavailable(managersOwnedBy(workspaceId, leaverId));
+  yield* Effect.forEach(
+    owned,
+    ({ id, shared }) =>
+      Effect.gen(function* () {
+        const manager = yield* hostedStoreOrUnavailable(readVisibleAgent(leaverId, id));
+
+        if (Option.isSome(manager)) yield* ownerLeaving(manager.value, shared);
+      }),
+    { discard: true },
+  );
+});
+
+export const managersHandedOn = Effect.fn("web/managersHandedOn")(function* (
+  leaverId: string,
+  workspaceId: string,
+) {
+  yield* ownedManagersLeaving(workspaceId, leaverId);
+  const departures = yield* hostedStoreOrUnavailable(leaveWorkspaceManagers(workspaceId, leaverId));
+  yield* Effect.forEach(departures, (departure) => heirTold(leaverId, departure), {
+    discard: true,
+  });
 });
 
 export const heirTold = (leaverId: string, { managerId, heirId }: ManagerDeparture) =>
@@ -143,14 +211,11 @@ export const heirTold = (leaverId: string, { managerId, heirId }: ManagerDepartu
     const leaver = names.get(leaverId) ?? NAMELESS.LEAVER;
     const heir = names.get(heirId) ?? NAMELESS.HEIR;
 
-    const said = yield* writeManagerSaid(
-      { ...manager.value, userId: heirId },
-      {
-        clientKey: randomUUID(),
-        text: `${leaver} left, so ${heir} now owns this Manager.`,
-        attachments: [],
-      },
-    );
+    const said = yield* writeManagerSaid(manager.value, {
+      clientKey: randomUUID(),
+      text: `${leaver} left, so ${heir} now owns this Manager.`,
+      attachments: [],
+    });
 
     if (said.kind !== MANAGER_SAID.KEPT) {
       yield* Effect.logWarning(`a private Manager's new owner was not told: ${said.kind}`);
@@ -185,7 +250,10 @@ export const removeManagerMemberAsked = Effect.fn("web/removeManagerMember")(fun
     agents.filter((agent) => agent.privateManagerId === managerId),
   );
 
-  if (members.length === 1) yield* emptiedManagerClosed(removedId, manager);
+  if (removed.role === MANAGER_MEMBER_ROLE.OWNER) {
+    yield* ownerLeaving(manager, members.length > 1);
+  }
+
   const departure = yield* permitted(removeManagerMember(userId, managerId, removedId));
 
   if (Option.isNone(departure)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -205,14 +273,10 @@ export const managerMadePrivateAsked = Effect.fn("web/makeManagerPrivate")(funct
   yield* managedWorkspace(userId, manager.organizationId);
 
   if (onPrivateSide(manager)) return yield* listManagerMembersAsked(userId, managerId);
-  const { starterId } = yield* permitted(managerToMakePrivate(managerId));
+  yield* permitted(managerToMakePrivate(managerId));
 
-  const agents = yield* hostedStoreOrUnavailable(listAgentsUnderManager(managerId));
-
-  yield* everyTurnStoppedByStarter(
-    STOPPER,
-    agents.filter((agent) => agent.userId !== userId && agent.userId !== starterId),
-  );
+  const under = yield* hostedStoreOrUnavailable(listAgentsUnderManager(managerId));
+  yield* everyTurnStoppedByStarter(STOPPER, [manager, ...under]);
 
   return answerOf(managerId, yield* permitted(makeManagerPrivate(userId, managerId)));
 });

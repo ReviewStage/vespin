@@ -1,7 +1,7 @@
-import { AGENT_KIND, MANAGER_ROLE } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_MACHINE, MANAGER_ROLE } from "@repo/features/agent-wire";
 import { and, asc, eq, exists, inArray, ne, not, or, type SQL, sql } from "drizzle-orm";
 import { Data, DateTime, Effect, Option, Schema } from "effect";
-import { SqlSchema } from "effect/sql";
+import { SqlClient, SqlSchema } from "effect/sql";
 import {
   Database,
   type DatabaseServices,
@@ -11,9 +11,15 @@ import {
 } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentFollower } from "../schemas/agent-follower.js";
+import { agentRunnerRecord } from "../schemas/agent-runner-record.js";
 import { automation } from "../schemas/automation.js";
+import { conversationUsage } from "../schemas/conversation-usage.js";
+import { inboxItem } from "../schemas/inbox.js";
 import { managerMember } from "../schemas/manager-member.js";
+import { nativeCallKey } from "../schemas/native-call-key.js";
+import { runnerLine } from "../schemas/runner-line.js";
 import { slackManagerApp } from "../schemas/slack-manager-app.js";
+import { conversations, messages, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskBlock } from "../schemas/task-block.js";
 import { taskFollower } from "../schemas/task-follower.js";
@@ -45,6 +51,10 @@ export interface ManagerDeparture {
   readonly managerId: string;
   readonly heirId: string | null;
 }
+
+const OwnedManagerSchema = Schema.Struct({ id: Schema.String, shared: Schema.Boolean });
+
+export type OwnedManager = typeof OwnedManagerSchema.Type;
 
 const SHARED_MANAGER = and(
   eq(agentTable.kind, AGENT_KIND.MANAGER),
@@ -92,29 +102,30 @@ const lockPrivateManagersOf = SqlSchema.findAll({
     ),
 });
 
-const findManagersOfSoleMember = SqlSchema.findAll({
+const findOwnedManagers = SqlSchema.findAll({
   Request: Schema.Struct({ organizationId: Schema.String, userId: Schema.String }),
-  Result: Schema.Struct({ id: Schema.String }),
+  Result: OwnedManagerSchema,
   execute: ({ organizationId, userId }) =>
     Database.use((db) =>
       db
-        .select({ id: agentTable.id })
+        .select({
+          id: agentTable.id,
+          shared: sql<boolean>`${exists(
+            queryBuilder
+              .select({ one: managerMember.userId })
+              .from(managerMember)
+              .where(
+                and(eq(managerMember.agentId, agentTable.id), ne(managerMember.userId, userId)),
+              ),
+          )}`,
+        })
         .from(agentTable)
         .where(
           and(
             eq(agentTable.organizationId, organizationId),
             PRIVATE_MANAGER,
+            eq(agentTable.userId, userId),
             memberOfManager(userId, agentTable.id),
-            not(
-              exists(
-                queryBuilder
-                  .select({ one: managerMember.userId })
-                  .from(managerMember)
-                  .where(
-                    and(eq(managerMember.agentId, agentTable.id), ne(managerMember.userId, userId)),
-                  ),
-              ),
-            ),
           ),
         ),
     ),
@@ -218,6 +229,102 @@ const updateOwner = SqlSchema.void({
         .set({ role: MANAGER_MEMBER_ROLE.OWNER })
         .where(and(eq(managerMember.agentId, managerId), eq(managerMember.userId, userId))),
     ),
+});
+
+const updateManagerAccount = SqlSchema.findAll({
+  Request: MemberKeySchema,
+  Result: Schema.Struct({ conversationId: Schema.String }),
+  execute: ({ managerId, userId }) =>
+    Database.use((db) =>
+      db
+        .update(agentTable)
+        .set({
+          userId,
+          payer: null,
+          subscriptionId: null,
+          runnerTokenHash: null,
+          machine: AGENT_MACHINE.VERCEL,
+          deviceId: null,
+          targetDeviceId: null,
+          sandboxProvider: null,
+        })
+        .where(eq(agentTable.id, managerId))
+        .returning({ conversationId: agentTable.conversationId }),
+    ),
+});
+
+const findConversationTree = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: (conversationId) =>
+    SqlClient.SqlClient.use(
+      (client) => client`
+        with recursive tree(id) as (
+          select ${conversationId}::uuid
+          union
+          select child.id from conversations child join tree on child.parent_conversation_id = tree.id
+        )
+        select id from tree`,
+    ),
+});
+
+const updateConversationsAccount = SqlSchema.void({
+  Request: Schema.Struct({ userId: Schema.String, ids: Schema.Array(Schema.String) }),
+  execute: ({ userId, ids }) =>
+    Database.use((db) =>
+      Effect.all(
+        [
+          db
+            .update(conversations)
+            .set({ userId, runtimeSessionId: null })
+            .where(inArray(conversations.id, [...ids])),
+          ...[messages, turns, conversationUsage, nativeCallKey].map((table) =>
+            db
+              .update(table)
+              .set({ userId })
+              .where(inArray(table.conversationId, [...ids])),
+          ),
+        ],
+        { discard: true },
+      ),
+    ),
+});
+
+const updateThreadsAccount = SqlSchema.void({
+  Request: MemberKeySchema,
+  execute: ({ managerId, userId }) =>
+    Database.use((db) =>
+      db.update(inboxItem).set({ userId }).where(eq(inboxItem.agentId, managerId)),
+    ),
+});
+
+const deleteRunner = SqlSchema.void({
+  Request: Schema.String,
+  execute: (managerId) =>
+    Database.use((db) =>
+      Effect.all(
+        [
+          db.delete(agentRunnerRecord).where(eq(agentRunnerRecord.agentId, managerId)),
+          db.delete(runnerLine).where(eq(runnerLine.agentId, managerId)),
+        ],
+        { discard: true },
+      ),
+    ),
+});
+
+const handedTo = Effect.fnUntraced(function* (
+  managerId: string,
+  heirId: string,
+): Effect.fn.Return<void, StoreFailure, DatabaseServices> {
+  yield* updateOwner({ managerId, userId: heirId });
+
+  for (const { conversationId } of yield* updateManagerAccount({ managerId, userId: heirId })) {
+    const tree = yield* findConversationTree(conversationId);
+    yield* updateConversationsAccount({ userId: heirId, ids: tree.map(({ id }) => id) });
+  }
+
+  yield* updateThreadsAccount({ managerId, userId: heirId });
+  yield* deleteRunner(managerId);
 });
 
 function tasksUnder(managerId: string) {
@@ -378,7 +485,7 @@ const departed = Effect.fnUntraced(function* (
   const owned = Option.isSome(left) && left.value.role === MANAGER_MEMBER_ROLE.OWNER;
 
   if (!owned || longest === undefined) return { managerId, heirId: null };
-  yield* updateOwner({ managerId, userId: longest.userId });
+  yield* handedTo(managerId, longest.userId);
 
   return { managerId, heirId: longest.userId };
 });
@@ -389,13 +496,11 @@ export function listManagerMembers(
   return findMembers(managerId);
 }
 
-export function managersOfSoleMember(
+export function managersOwnedBy(
   organizationId: string,
   userId: string,
-): ManagerMemberEffect<readonly string[]> {
-  return Effect.map(findManagersOfSoleMember({ organizationId, userId }), (rows) =>
-    rows.map((row) => row.id),
-  );
+): ManagerMemberEffect<readonly OwnedManager[]> {
+  return findOwnedManagers({ organizationId, userId });
 }
 
 export function addManagerMember(
@@ -449,8 +554,10 @@ export function leaveWorkspaceManagers(
   organizationId: string,
   userId: string,
 ): ManagerMemberEffect<readonly ManagerDeparture[]> {
-  return Effect.flatMap(lockPrivateManagersOf({ organizationId, userId }), (managers) =>
-    Effect.forEach(managers, ({ id }) => departed(id, userId)),
+  return inTransaction(
+    Effect.flatMap(lockPrivateManagersOf({ organizationId, userId }), (managers) =>
+      Effect.forEach(managers, ({ id }) => departed(id, userId)),
+    ),
   );
 }
 

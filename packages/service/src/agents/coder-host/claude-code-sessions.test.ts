@@ -57,7 +57,16 @@ import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { runnerLine } from "@repo/database/schemas/runner-line";
 import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
+import {
+  DEVICE_LAYOUT,
+  getTestDB,
+  joinManager,
+  joinWorkspace,
+  openAccount,
+  openPrivateManager,
+  openWorkspace,
+  startTask,
+} from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import {
   AGENT_FAILURE,
@@ -182,6 +191,7 @@ import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { hostSandboxOf, hostVmSandbox } from "../machine/host-sandbox.js";
 import { HOST_NAMED_WORKSPACE_TO_AGENT, type SandboxRunner } from "../machine/sandbox-checkout.js";
 import { sandboxMachineLayer } from "../machine/sandbox-machine.js";
+import { removeManagerMemberAsked } from "../manager-members.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { homeOf } from "../sandbox-home.js";
@@ -323,7 +333,7 @@ const openAgentWithoutPlan = Effect.gen(function* () {
   return { userId, agent: started.value.agent };
 });
 
-const savePlanSealedWith = (userId: string, sealedWith: string) =>
+const savePlanSealedWith = (userId: string, sealedWith: string, token = PLAN_TOKEN) =>
   Effect.gen(function* () {
     const ring = parseKeyRing(Redacted.make(sealedWith));
     assert.ok(Result.isSuccess(ring));
@@ -338,7 +348,7 @@ const savePlanSealedWith = (userId: string, sealedWith: string) =>
       userId,
       owner.provider,
       owner.kind,
-      sealProviderKey(ring.success, owner, Redacted.make(PLAN_TOKEN)),
+      sealProviderKey(ring.success, owner, Redacted.make(token)),
       "sk-ant-oat…oken",
       null,
       new Date(0),
@@ -4179,6 +4189,55 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         expect(launched.texts.some((text) => text.includes("Ship the fix"))).toBe(true);
         expect(launched.texts.some((text) => text.includes("Second message"))).toBe(true);
+      }),
+  );
+
+  it.effect(
+    "a private Manager's turn after its owner leaves runs in a new sandbox on the new owner's credentials",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const leaver = yield* openAccount;
+        const heir = yield* openAccount;
+        const workspace = yield* openWorkspace(leaver);
+        yield* joinWorkspace(workspace, heir);
+        yield* savePlanSealedWith(leaver, RING, "sk-ant-oat01-leaver");
+        yield* savePlanSealedWith(heir, RING, "sk-ant-oat01-heir");
+        const manager = yield* openPrivateManager(leaver, workspace);
+        yield* joinManager(manager.id, heir);
+
+        const sessionsOf = (userId: string) =>
+          sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
+
+        const theirs = yield* sessionsOf(leaver);
+        const ours = yield* sessionsOf(heir);
+        const before = yield* deliveredOpen(theirs, yield* writtenLine(manager, "Plan the week."));
+        assert.ok(before.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+
+        const reached = Layer.succeed(NativeAgentSessions, {
+          sessions: (_runtime, account) =>
+            Option.some(Effect.succeed(account === leaver ? theirs : ours)),
+        });
+
+        yield* removeManagerMemberAsked(leaver, manager.id, leaver).pipe(
+          Effect.provide(Layer.merge(services(api), reached)),
+        );
+
+        const owned = Option.getOrThrow(yield* readAgent(heir, manager.id));
+        const line = yield* writtenLine(owned, "Carry on.");
+        const { conversationId } = owned;
+        expect(yield* recordedRuntimeSession({ userId: heir, conversationId })).toBeUndefined();
+
+        const after = yield* deliveredOpen(ours, line);
+        expect(after.outcome).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
+
+        const tokens = api.commands
+          .filter((command) => launchBearer(command) !== undefined)
+          .map((command) => command.env[RUNNER_ENV.CLAUDE_TOKEN]);
+
+        expect(tokens).toEqual(["sk-ant-oat01-leaver", "sk-ant-oat01-heir"]);
+        expect(api.sandboxes.map(({ deleted }) => deleted)).toEqual([true, false]);
+        expect(owned.userId).toBe(heir);
       }),
   );
 });

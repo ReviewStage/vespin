@@ -5,6 +5,7 @@ import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { automation } from "@repo/database/schemas/automation";
+import { turns } from "@repo/database/schemas/storage";
 import {
   getTestDB,
   joinManager,
@@ -22,6 +23,7 @@ import {
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
+import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
@@ -134,7 +136,28 @@ it.layer(services)("a private Manager's members", (it) => {
         );
       }
 
+      const [queued] = yield* Database.use((db) =>
+        db
+          .insert(turns)
+          .values({
+            userId: starter,
+            conversationId: manager.conversationId,
+            origin: TURN_ORIGIN.TYPED,
+            status: TURN_STATUS.QUEUED,
+          })
+          .returning({ id: turns.id }),
+      );
+
       const made = yield* managerMadePrivateAsked(admin, manager.id);
+
+      const stopped = yield* Database.use((db) =>
+        db
+          .select({ status: turns.status })
+          .from(turns)
+          .where(eq(turns.id, queued?.id ?? "")),
+      );
+
+      expect(stopped).toEqual([{ status: TURN_STATUS.CANCELED }]);
       expect(made.members).toHaveLength(2);
       expect(made.members).toEqual(
         expect.arrayContaining([
