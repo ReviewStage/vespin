@@ -43,8 +43,9 @@ command output, web pages, screenshots, and answers from your integrations.
 
 ### Voice and dictation
 
-Call and dictation audio go to OpenAI on our key. We store no audio, only
-lengths and call transcripts, in the agent's conversation.
+Call and dictation audio, and any screen you share on a call, go to OpenAI on
+our key. We store no audio or screens, only lengths and call transcripts, in the
+agent's conversation.
 
 ### Repository and GitHub data
 
@@ -57,11 +58,10 @@ read the repository, and stay after they are deleted in Vespin.
 ### Credentials and environment variables
 
 API keys, tokens, plan sign-ins, and environment variables you save are
-encrypted with AES-256-GCM and never included in logs, analytics, error
-reports, or recordings. We send a key to its provider to check it, and to the
-sandbox or machine that runs your agent, where the agent and its commands can
-read it. A private Manager's environment variables are deleted when its last
-member leaves.
+encrypted with AES-256-GCM and never in logs, analytics, error reports, or
+recordings. We send a key to its provider to check it, and to the sandbox or
+machine running your agent, where the agent and its commands can read it. A
+private Manager's variables are deleted when its last member leaves.
 
 ### Integrations
 

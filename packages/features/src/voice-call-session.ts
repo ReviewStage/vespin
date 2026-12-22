@@ -11,6 +11,7 @@ const LIVE_EVENT = {
   CLOSE: "session.close",
   STARTED: "session.started",
   CLOSED: "session.closed",
+  INSTRUCTIONS_APPEND: "session.instructions.append",
 } as const;
 
 type LiveClientEvent = (typeof LIVE_EVENT)["MUTE" | "UNMUTE" | "CLOSE"];
@@ -48,7 +49,7 @@ export interface VoiceCallPeerEvents {
   readonly onFailed: () => void;
 }
 
-export interface VoiceCallPeer {
+export interface VoiceCallPeer<Screen = never> {
   readonly offer: () => Promise<string>;
   readonly answer: (sdp: string) => Promise<void>;
   readonly channelOpen: () => boolean;
@@ -56,11 +57,12 @@ export interface VoiceCallPeer {
   readonly closeChannel: () => void;
   readonly silenceMicrophone: (muted: boolean) => void;
   readonly silenceSpeaker: (muted: boolean) => void;
+  readonly screen?: Screen | undefined;
   readonly release: () => void;
 }
 
-export type VoiceCallConnected =
-  | { readonly peer: VoiceCallPeer }
+export type VoiceCallConnected<Screen = never> =
+  | { readonly peer: VoiceCallPeer<Screen> }
   | {
       readonly refused:
         | typeof VOICE_CALL_FAILURE.MICROPHONE_DENIED
@@ -76,8 +78,8 @@ type VoiceCallOpened =
       readonly words?: string | undefined;
     };
 
-export interface VoiceCallSessionSeams {
-  readonly connect: (events: VoiceCallPeerEvents) => Promise<VoiceCallConnected>;
+export interface VoiceCallSessionSeams<Screen = never> {
+  readonly connect: (events: VoiceCallPeerEvents) => Promise<VoiceCallConnected<Screen>>;
   readonly open: (offer: {
     readonly agentId: string;
     readonly sdp: string;
@@ -88,14 +90,21 @@ export interface VoiceCallSessionSeams {
   readonly onFailure: (failure: VoiceCallFailure, cause: unknown, words?: string) => void;
 }
 
-export interface VoiceCallSession {
+export interface VoiceCallSession<Screen = never> {
   readonly current: () => VoiceCallState | undefined;
+  readonly screen: () => Screen | undefined;
   readonly start: (into: VoiceCallInto) => void;
   readonly startLanding: (landing: Promise<VoiceCallInto | undefined>) => void;
   readonly end: () => void;
   readonly hangUp: () => void;
   readonly setMicrophoneMuted: (muted: boolean) => void;
   readonly setSpeakerMuted: (muted: boolean) => void;
+  readonly instruct: (instruction: LiveInstruction) => void;
+}
+
+interface LiveInstruction {
+  readonly eventId: string;
+  readonly content: string;
 }
 
 const readServerEvent = readEither(EffectSchema.Struct({ type: EffectSchema.String }), {
@@ -114,7 +123,16 @@ function liveClientEvent(type: LiveClientEvent): string {
   return JSON.stringify({ type });
 }
 
-function releasedOnce(peer: VoiceCallPeer): VoiceCallPeer {
+function liveInstruction(instruction: LiveInstruction): string {
+  return JSON.stringify({
+    type: LIVE_EVENT.INSTRUCTIONS_APPEND,
+    event_id: instruction.eventId,
+    delegation_id: null,
+    content: instruction.content,
+  });
+}
+
+function releasedOnce<Screen>(peer: VoiceCallPeer<Screen>): VoiceCallPeer<Screen> {
   let released = false;
 
   return {
@@ -139,15 +157,17 @@ function connectingInto(into: VoiceCallInto): VoiceCallState {
   };
 }
 
-interface Attempt {
+interface Attempt<Screen> {
   readonly asked: number;
-  made: VoiceCallPeer | undefined;
+  made: VoiceCallPeer<Screen> | undefined;
   abandoned: boolean;
 }
 
-export function voiceCallSession(seams: VoiceCallSessionSeams): VoiceCallSession {
+export function voiceCallSession<Screen = never>(
+  seams: VoiceCallSessionSeams<Screen>,
+): VoiceCallSession<Screen> {
   let call: VoiceCallState | undefined;
-  let attempt: Attempt | undefined;
+  let attempt: Attempt<Screen> | undefined;
   let generation = 0;
   let sessionStarted = false;
 
@@ -156,7 +176,7 @@ export function voiceCallSession(seams: VoiceCallSessionSeams): VoiceCallSession
     seams.onChange(next);
   };
 
-  const tell = (held: VoiceCallPeer, type: LiveClientEvent) => {
+  const tell = (held: VoiceCallPeer<Screen>, type: LiveClientEvent) => {
     if (held.channelOpen()) held.send(liveClientEvent(type));
   };
 
@@ -188,11 +208,11 @@ export function voiceCallSession(seams: VoiceCallSessionSeams): VoiceCallSession
     return true;
   };
 
-  const releaseAbandoned = (held: Attempt) => {
+  const releaseAbandoned = (held: Attempt<Screen>) => {
     if (held.abandoned) held.made?.release();
   };
 
-  const eventsOf = (held: Attempt): VoiceCallPeerEvents => ({
+  const eventsOf = (held: Attempt<Screen>): VoiceCallPeerEvents => ({
     onMessage: (text) => {
       const type = liveEventType(text);
 
@@ -229,7 +249,7 @@ export function voiceCallSession(seams: VoiceCallSessionSeams): VoiceCallSession
     },
   });
 
-  const readied = async (held: Attempt) => {
+  const readied = async (held: Attempt<Screen>) => {
     const connected = await seams.connect(eventsOf(held));
 
     if ("refused" in connected) return connected;
@@ -243,7 +263,7 @@ export function voiceCallSession(seams: VoiceCallSessionSeams): VoiceCallSession
     return { made, sdp: await made.offer() };
   };
 
-  const open = async (held: Attempt, landing: Promise<VoiceCallInto | undefined>) => {
+  const open = async (held: Attempt<Screen>, landing: Promise<VoiceCallInto | undefined>) => {
     const ready = readied(held);
     const into = await landing;
 
@@ -287,18 +307,18 @@ export function voiceCallSession(seams: VoiceCallSessionSeams): VoiceCallSession
     if (call !== undefined) change({ ...call, stage: VOICE_CALL_STAGE.ENDING });
   };
 
-  const attemptAfresh = (): Attempt => {
+  const attemptAfresh = (): Attempt<Screen> => {
     if (call !== undefined) end();
     else if (attempt !== undefined) drop(generation);
     generation += 1;
-    const held: Attempt = { asked: generation, made: undefined, abandoned: false };
+    const held: Attempt<Screen> = { asked: generation, made: undefined, abandoned: false };
     attempt = held;
     sessionStarted = false;
 
     return held;
   };
 
-  const opened = (held: Attempt, landing: Promise<VoiceCallInto | undefined>) => {
+  const opened = (held: Attempt<Screen>, landing: Promise<VoiceCallInto | undefined>) => {
     open(held, landing).catch((cause: unknown) => {
       releaseAbandoned(held);
       fail(held.asked, VOICE_CALL_FAILURE.NOT_STARTED, cause);
@@ -343,13 +363,21 @@ export function voiceCallSession(seams: VoiceCallSessionSeams): VoiceCallSession
     change({ ...call, speakerMuted: muted });
   };
 
+  const instruct = (instruction: LiveInstruction) => {
+    const held = peerNow();
+
+    if (held?.channelOpen()) held.send(liveInstruction(instruction));
+  };
+
   return {
     current: () => call,
+    screen: () => peerNow()?.screen,
     start,
     startLanding,
     end,
     hangUp,
     setMicrophoneMuted,
     setSpeakerMuted,
+    instruct,
   };
 }

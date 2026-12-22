@@ -18,7 +18,9 @@ export type OpenedMicrophone =
   | { readonly stream: MediaStream }
   | { readonly refused: MicrophoneRefusal };
 
-export function useOpenMicrophone(): () => Promise<OpenedMicrophone> {
+export function useOpenMicrophone(
+  audioOf?: (chosen: MediaTrackConstraints) => true | MediaTrackConstraints,
+): () => Promise<OpenedMicrophone> {
   const { mutateAsync: askMicrophone } = useMutation(actMutation(ACT_KIND.MICROPHONE_REQUEST));
   const { mutateAsync: routeMicrophone } = useMutation(actMutation(ACT_KIND.MICROPHONE_ROUTE));
   const queryClient = useQueryClient();
@@ -46,7 +48,8 @@ export function useOpenMicrophone(): () => Promise<OpenedMicrophone> {
           : Promise.resolve(undefined);
       },
       enumerate: () => navigator.mediaDevices.enumerateDevices(),
-      open: (audio) => navigator.mediaDevices.getUserMedia({ audio, video: false }),
+      open: (audio) =>
+        navigator.mediaDevices.getUserMedia({ audio: audioOf?.(audio) ?? audio, video: false }),
     }).catch(() => undefined);
 
     return stream === undefined ? { refused: MICROPHONE_REFUSAL.FAILED } : { stream };

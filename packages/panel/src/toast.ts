@@ -9,7 +9,7 @@ import {
 import { useEffect, useRef } from "react";
 import { failureOfConnection, reportShownFailure, type ShownFailure } from "./failure-report.js";
 
-interface ToastAction {
+export interface ToastAction {
   readonly label: string;
   readonly href?: string | undefined;
   readonly onPress: () => void;
