@@ -1175,6 +1175,9 @@ const takeForkEnded = Effect.fn("agent-runner/gemini/takeForkEnded")(function* (
   if (fork.running !== prompt) return undefined;
   fork.running = undefined;
   launch.forkUsage = usageAdded(launch.forkUsage, answer.usage);
+  yield* Effect.logInfo(
+    `agent-runner: a fork read ${answer.usage?.cachedReadTokens ?? 0} cached and ${answer.usage?.inputTokens ?? 0} uncached input tokens`,
+  );
   const waiting = fork.waiting;
   fork.waiting = [];
 
