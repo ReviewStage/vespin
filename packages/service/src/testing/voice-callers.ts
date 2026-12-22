@@ -21,6 +21,8 @@ export const LIVE_REPLAYED = 2;
 
 export const VOICE_CALLER_KEY = "sk-proj-account-test-key-00000000000voice";
 
+export const VESPIN_VOICE_KEY = "vespin-voice-test-key";
+
 const RING = `1:${Buffer.alloc(32, 5).toString("base64")}`;
 
 export const VOICE_CALLER_ENVIRONMENT: HostedEnvironmentValues = {
@@ -33,7 +35,7 @@ export const VOICE_CALLER_ENVIRONMENT: HostedEnvironmentValues = {
   githubWebhookSecret: undefined,
   providerKeyEncryptionKeys: Redacted.make(RING),
   titleAnthropicApiKey: undefined,
-  voiceOpenAiApiKey: undefined,
+  voiceOpenAiApiKey: Redacted.make(VESPIN_VOICE_KEY),
   suggestionsOpenAiApiKey: undefined,
   previewApiKeys: {},
   onPreview: false,
@@ -74,6 +76,7 @@ export function fakeLiveSession(
 ) {
   const said: LiveEvent[] = [];
   const sent: string[] = [];
+  const attachedWith: string[] = [];
   const askedToClose = Deferred.makeUnsafe<void>();
   const connections = new Set<Queue.Queue<LiveEvent, Cause.Done>>();
 
@@ -97,8 +100,9 @@ export function fakeLiveSession(
     });
 
   const layer = Layer.succeed(LiveSidebands, {
-    attach: () =>
+    attach: (_sessionId: string, key: Redacted.Redacted) =>
       Effect.gen(function* () {
+        attachedWith.push(Redacted.value(key));
         const connection = yield* Queue.make<LiveEvent, Cause.Done>();
 
         for (const event of said.slice(-LIVE_REPLAYED)) Queue.offerUnsafe(connection, event);
@@ -124,7 +128,7 @@ export function fakeLiveSession(
       }),
   });
 
-  return { say, sent, askedToClose, layer };
+  return { say, sent, attachedWith, askedToClose, layer };
 }
 
 export const openVoiceCall = Effect.gen(function* () {

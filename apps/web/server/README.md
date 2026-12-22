@@ -98,7 +98,7 @@ functions, which need the Vercel team's WebSockets feature and Fluid compute.
 | `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` | The GitHub App ([docs](../../../packages/service/docs/github-app.md)) |
 | `PROVIDER_KEY_ENCRYPTION_KEYS` | Key ring that seals accounts' provider keys |
 | `TITLE_ANTHROPIC_API_KEY` | Generates task and agent titles |
-| `VOICE_OPENAI_API_KEY` | Transcribes every dictation on Vespin's own OpenAI key; unset turns dictation off |
+| `VOICE_OPENAI_API_KEY` | Opens every voice call and transcribes every dictation on Vespin's own OpenAI key; unset turns both off |
 | `SUGGESTIONS_OPENAI_API_KEY` | Suggests the next reply in a Manager's thread on Vespin's own OpenAI key; unset turns suggestions off |
 | `CRON_SECRET` | Authenticates scheduled jobs |
 | `APP_DEPLOYMENT_ORIGIN` | Overrides the origin agent runners report to |

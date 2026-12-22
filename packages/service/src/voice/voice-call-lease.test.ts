@@ -9,6 +9,7 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
 import { Effect, Fiber, Layer, Option, Queue } from "effect";
 import { TestClock } from "effect/testing";
+import { expect } from "vitest";
 import { HostedEnvironment } from "../environment.js";
 import {
   recordingProductAnalytics,
@@ -20,6 +21,7 @@ import {
   fakeLiveSession,
   LIVE_REPLAYED,
   openVoiceCall,
+  VESPIN_VOICE_KEY,
   VOICE_CALLER_ENVIRONMENT,
 } from "../testing/voice-callers.js";
 import { LIVE_SIDEBAND_EVENT } from "./live-sideband.js";
@@ -86,9 +88,10 @@ const countedCalls = (callerId: string) =>
 const world = (
   session: ReturnType<typeof fakeLiveSession>,
   leases: { readonly layer: Layer.Layer<never> },
+  environment = VOICE_CALLER_ENVIRONMENT,
 ) =>
   Layer.mergeAll(
-    Layer.succeed(HostedEnvironment, VOICE_CALLER_ENVIRONMENT),
+    Layer.succeed(HostedEnvironment, environment),
     session.layer,
     leases.layer,
     ANALYTICS.layer,
@@ -151,6 +154,31 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
           },
         ]);
         assert.deepEqual(session.sent, []);
+        expect(session.attachedWith).toEqual([VESPIN_VOICE_KEY, VESPIN_VOICE_KEY]);
+      }),
+  );
+
+  it.effect(
+    "with no Vespin voice key set, a lease never attaches on the caller's own key and lets the call go",
+    () =>
+      Effect.gen(function* () {
+        const { call, callerId } = yield* openVoiceCall;
+        const session = fakeLiveSession(undefined);
+        const leases = yield* recordingLeases(true);
+        const { observe } = yield* hearing;
+
+        const held = yield* holdVoiceCall(
+          { callId: call.id, callerId, epoch: 1, delivery: 1 },
+          observe,
+        ).pipe(
+          Effect.provide(
+            world(session, leases, { ...VOICE_CALLER_ENVIRONMENT, voiceOpenAiApiKey: undefined }),
+          ),
+        );
+
+        expect(held).toBe(VOICE_CALL_HELD.GONE);
+        expect(session.attachedWith).toEqual([]);
+        expect(Option.isNone(yield* readVoiceCall(callerId, call.id))).toBe(true);
       }),
   );
 });
