@@ -2,7 +2,6 @@ import {
   agentEnvironmentAnswerViewSchema,
   agentEnvironmentParamsSchema,
   agentVariableDeleteParamsSchema,
-  agentVariablesSaveAnswerViewSchema,
   agentVariablesSaveParamsSchema,
 } from "@repo/features/agent-environment-view";
 import {
@@ -498,7 +497,7 @@ export const AGENT_ACTS = declaredActs({
   }),
   AGENTS_ENVIRONMENT_SAVE: hostAct({
     input: agentVariablesSaveParamsSchema,
-    output: agentVariablesSaveAnswerViewSchema,
+    output: agentEnvironmentAnswerViewSchema,
     refusal: "Could not save those variables on this system.",
     panelOnly: true,
     door: ACT.REMOTE_WORK,

@@ -24,7 +24,6 @@ import {
 import {
   AGENT_ENVIRONMENT_FAILURE,
   type AgentEnvironmentAnswerView,
-  type AgentVariablesSaveAnswerView,
 } from "@repo/features/agent-environment-view";
 import {
   AGENT_FOLLOWER_FAILURE,
@@ -6287,8 +6286,6 @@ function followersMoved(
   return { agentId, followers: managerFollowers };
 }
 
-const WEAK_FIXTURE_SECRET = /^(?:.{0,7}|[A-Za-z_]*)$/;
-
 let managerVariables: WorkspaceEnvironmentAnswer["variables"] = [
   {
     name: "CMS_API_TOKEN",
@@ -6318,7 +6315,7 @@ function managerVariablesSaved({
   agentId,
   secret,
   variables,
-}: PortActPayload<typeof ACT_KIND.AGENTS_ENVIRONMENT_SAVE>): AgentVariablesSaveAnswerView {
+}: PortActPayload<typeof ACT_KIND.AGENTS_ENVIRONMENT_SAVE>): AgentEnvironmentAnswerView {
   if (agentId !== AGENT.DOCS_MANAGER) return { failure: AGENT_ENVIRONMENT_FAILURE.NOT_FOUND };
 
   const saved = variables.map(({ name, value }) => {
@@ -6326,15 +6323,6 @@ function managerVariablesSaved({
 
     return { name, value, standing, hidden: secret || standing?.secret === true };
   });
-
-  const weak = saved.find(({ hidden, value }) => hidden && WEAK_FIXTURE_SECRET.test(value));
-
-  if (weak !== undefined) {
-    return {
-      failure: AGENT_ENVIRONMENT_FAILURE.SECRET_NOT_REDACTABLE,
-      message: `${weak.name} wasn't saved. Use at least 8 characters, with a number or a symbol other than _, so it can be hidden in transcripts.`,
-    };
-  }
 
   const names = new Set(saved.map(({ name }) => name));
 

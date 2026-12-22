@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import {
   AGENT_ENVIRONMENT_FAILURE,
   type AgentEnvironmentAnswerView,
-  type AgentVariablesSaveAnswerView,
 } from "@repo/features/agent-environment-view";
 import {
   AGENT_KIND,
@@ -277,12 +276,11 @@ const TEAM: Workspace = {
 
 const TOKEN = { name: "BANK_TOKEN", secret: true, createdAt: 1, updatedAt: 1 } as const;
 
-const REFUSAL =
-  "BANK_TOKEN wasn't saved. Use at least 8 characters, with a number or a symbol other than _, so it can be hidden in transcripts.";
+const REFUSAL = "This Manager can't be found. It may be gone.";
 
 function answersFor(
   isPrivate: boolean,
-  save: () => AgentVariablesSaveAnswerView,
+  save: () => AgentEnvironmentAnswerView,
   list: () => AgentEnvironmentAnswerView = () => ({ variables: [] }),
 ): (request: AnyAct) => Promise<FakeActAnswer> {
   return (request) => {
@@ -337,16 +335,13 @@ async function type(selector: string, next: string): Promise<void> {
   });
 }
 
-test("a private Manager's settings keep a refused secret in its dialog and list it once it is saved", async () => {
+test("a private Manager's settings keep a secret whose save is refused in its dialog and list it once it is saved", async () => {
   let refusing = true;
 
   await openSettings(
     answersFor(
       true,
-      () =>
-        refusing
-          ? { failure: AGENT_ENVIRONMENT_FAILURE.SECRET_NOT_REDACTABLE, message: REFUSAL }
-          : { variables: [TOKEN] },
+      () => (refusing ? { failure: AGENT_ENVIRONMENT_FAILURE.NOT_FOUND } : { variables: [TOKEN] }),
       () => ({ variables: refusing ? [] : [TOKEN] }),
     ),
   );

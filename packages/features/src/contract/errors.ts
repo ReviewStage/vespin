@@ -2,7 +2,6 @@ import type { ErrorMapItem } from "@orpc/contract";
 import { optionalReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { approvalSettledDataSchema } from "../agent-approval-wire.js";
-import { secretNotRedactableDataSchema } from "../agent-environment-wire.js";
 import { localAgentRefusalSchema, refusedDeviceSchema } from "../agent-wire.js";
 import { billingRequiredDataSchema } from "../billing-refusal-wire.js";
 import {
@@ -50,7 +49,6 @@ export const HOSTED_REFUSAL_DATA = {
   [HOSTED_API_ERROR.HOST_UPGRADE_NEEDED]: hostUpgradeNeededDataSchema,
   [HOSTED_API_ERROR.HOST_PAIRING_HELD]: hostPairingHeldDataSchema,
   [HOSTED_API_ERROR.APPROVAL_SETTLED]: approvalSettledDataSchema,
-  [HOSTED_API_ERROR.SECRET_NOT_REDACTABLE]: secretNotRedactableDataSchema,
 } as const satisfies Partial<
   Record<HostedApiError, EffectSchema.Struct<EffectSchema.Struct.Fields>>
 >;
@@ -148,7 +146,4 @@ export const HOSTED_ERRORS = {
   [HOSTED_API_ERROR.ID_TAKEN]: {},
   [HOSTED_API_ERROR.UPLOAD_NOT_KEPT]: {},
   [HOSTED_API_ERROR.SANDBOX_SIZE_FIXED]: {},
-  [HOSTED_API_ERROR.SECRET_NOT_REDACTABLE]: declaredData(
-    HOSTED_REFUSAL_DATA[HOSTED_API_ERROR.SECRET_NOT_REDACTABLE],
-  ),
 } as const satisfies Record<HostedApiError, ErrorMapItem>;

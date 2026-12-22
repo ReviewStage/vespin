@@ -1,7 +1,6 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   type AgentEnvironmentAnswerView,
-  type AgentVariablesSaveAnswerView,
   agentVariablesRefusedWords,
 } from "@repo/features/agent-environment-view";
 import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
@@ -54,7 +53,7 @@ function useManagerVariables(agentId: string): VariablesSource {
   );
 
   const written = async (
-    sent: Promise<AgentEnvironmentAnswerView | AgentVariablesSaveAnswerView>,
+    sent: Promise<AgentEnvironmentAnswerView>,
     refused: string,
     landed?: () => void,
   ): Promise<ActionResult> => {
