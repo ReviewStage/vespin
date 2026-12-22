@@ -273,9 +273,13 @@ const ManagerOfBotSchema = Schema.Struct({
 export type SlackManagerOfBot = typeof ManagerOfBotSchema.Type;
 
 const findByBotUserId = SqlSchema.findOneOption({
-  Request: Schema.Struct({ organizationId: Schema.String, botUserId: Schema.String }),
+  Request: Schema.Struct({
+    userId: Schema.String,
+    organizationId: Schema.String,
+    botUserId: Schema.String,
+  }),
   Result: ManagerOfBotSchema,
-  execute: ({ organizationId, botUserId }) =>
+  execute: ({ userId, organizationId, botUserId }) =>
     Database.use((db) =>
       db
         .select({ agentId: agentTable.id, title: agentTable.title, model: agentTable.model })
@@ -289,6 +293,7 @@ const findByBotUserId = SqlSchema.findOneOption({
         )
         .where(
           and(
+            agentVisibleTo(userId),
             eq(slackManagerApp.organizationId, organizationId),
             eq(slackManagerApp.botUserId, botUserId),
             isNull(AGENT_PRIVATE_MANAGER_ID),
@@ -519,10 +524,11 @@ export function slackManagerAppByAgentId(
 }
 
 export function slackManagerOfBotUser(
+  userId: string,
   organizationId: string,
   botUserId: string,
 ): TaskStoreEffect<Option.Option<SlackManagerOfBot>> {
-  return findByBotUserId({ organizationId, botUserId });
+  return findByBotUserId({ userId, organizationId, botUserId });
 }
 
 export function isSlackManagerAppId(appId: string): TaskStoreEffect<boolean> {

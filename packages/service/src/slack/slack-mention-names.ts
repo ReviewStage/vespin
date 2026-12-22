@@ -50,7 +50,7 @@ export const slackMentionNaming = Effect.fnUntraced(function* (
 ) {
   const naming: SlackMentionNaming = {
     workspace: yield* workspaceStepOf(userId, organizationId),
-    managerOf: (slackUserId) => slackManagerOfBotUser(organizationId, slackUserId),
+    managerOf: (slackUserId) => slackManagerOfBotUser(userId, organizationId, slackUserId),
     memberOf: (slackUserId) =>
       teamId === undefined
         ? Effect.succeedNone
