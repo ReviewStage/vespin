@@ -609,25 +609,13 @@ it.layer(SUITE)("an automation's runs", (it) => {
   );
 
   it.effect(
-    "a run of a private Manager's automation whose creator was removed from it fails as manager-unreachable and starts nothing, and only that automation is turned off",
+    "a run of a private Manager's automation whose creator was removed from it fails as manager-unreachable and starts nothing, and three in a row turn it off",
     () =>
       Effect.gen(function* () {
-        const { owner, automation, workspaceId } = yield* openAutomation();
+        const { automation, workspaceId } = yield* openAutomation();
         const other = yield* openAccount;
         yield* joinWorkspace(workspaceId, other);
         const manager = yield* openPrivateManager(other, workspaceId);
-
-        const kept = Option.getOrThrow(
-          yield* createAutomation(owner, {
-            organizationId: workspaceId,
-            name: "Kept sweep",
-            trigger: automation.trigger,
-            action: automation.action,
-            guards: automation.guards,
-            nextRunAt: automation.nextRunAt,
-            webhookSecretHash: null,
-          }),
-        );
 
         yield* Database.use((db) =>
           db
@@ -638,30 +626,28 @@ it.layer(SUITE)("an automation's runs", (it) => {
 
         const agentSessions = fakeAgentSessions();
 
-        const outcome = yield* executeAutomationRun(
-          agentSessions.sessionsFor,
-          yield* runNow({ ...automation, privateManagerId: manager.id }),
-        ).pipe(Effect.provide(services));
+        for (const _run of [1, 2, 3]) {
+          const outcome = yield* executeAutomationRun(
+            agentSessions.sessionsFor,
+            yield* runNow({ ...automation, privateManagerId: manager.id }),
+          ).pipe(Effect.provide(services));
 
-        expect(outcome).toEqual({
-          status: AUTOMATION_RUN_STATUS.FAILED,
-          reason: AUTOMATION_RUN_REASON.MANAGER_UNREACHABLE,
-        });
+          expect(outcome).toEqual({
+            status: AUTOMATION_RUN_STATUS.FAILED,
+            reason: AUTOMATION_RUN_REASON.MANAGER_UNREACHABLE,
+          });
+        }
+
         expect(agentSessions.opened).toEqual([]);
 
         const rows = yield* Database.use((db) =>
           db
-            .select({ id: automationTable.id, enabled: automationTable.enabled })
+            .select({ enabled: automationTable.enabled })
             .from(automationTable)
-            .where(eq(automationTable.organizationId, workspaceId)),
+            .where(eq(automationTable.id, automation.id)),
         );
 
-        expect(new Map(rows.map(({ id, enabled }) => [id, enabled]))).toEqual(
-          new Map([
-            [automation.id, false],
-            [kept.id, true],
-          ]),
-        );
+        expect(rows).toEqual([{ enabled: false }]);
       }),
   );
 

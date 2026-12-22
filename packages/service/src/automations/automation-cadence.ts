@@ -4,7 +4,6 @@ import {
   type Automation,
   pauseAutomationsOfLeaver,
   pauseAutomationsOfManager,
-  pauseUnreachableAutomation,
   readAutomationToRun,
   recordAutomationRun,
   type ScheduledAutomation,
@@ -275,11 +274,6 @@ const pauseKept = Effect.fnUntraced(function* (automation: Automation) {
 
 export const managerAutomationsPaused = (managerId: string) =>
   Effect.flatMap(pauseAutomationsOfManager(managerId), (paused) =>
-    Effect.forEach(paused, pauseKept, { discard: true }),
-  );
-
-export const unreachableAutomationPaused = (automationId: string) =>
-  Effect.flatMap(pauseUnreachableAutomation(automationId), (paused) =>
     Effect.forEach(paused, pauseKept, { discard: true }),
   );
 

@@ -4201,8 +4201,8 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const heir = yield* openAccount;
         const workspace = yield* openWorkspace(leaver);
         yield* joinWorkspace(workspace, heir);
-        yield* savePlanSealedWith(leaver, RING, "sk-ant-oat01-leaver");
-        yield* savePlanSealedWith(heir, RING, "sk-ant-oat01-heir");
+        yield* savePlanSealedWith(leaver, RING, "leaver-plan-token");
+        yield* savePlanSealedWith(heir, RING, "heir-plan-token");
         const manager = yield* openPrivateManager(leaver, workspace);
         yield* joinManager(manager.id, heir);
 
@@ -4235,7 +4235,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           .filter((command) => launchBearer(command) !== undefined)
           .map((command) => command.env[RUNNER_ENV.CLAUDE_TOKEN]);
 
-        expect(tokens).toEqual(["sk-ant-oat01-leaver", "sk-ant-oat01-heir"]);
+        expect(tokens).toEqual(["leaver-plan-token", "heir-plan-token"]);
         expect(api.sandboxes.map(({ deleted }) => deleted)).toEqual([true, false]);
         expect(owned.userId).toBe(heir);
       }),

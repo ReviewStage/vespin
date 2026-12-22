@@ -1,5 +1,5 @@
 import { AGENT_KIND, AGENT_MACHINE, MANAGER_ROLE } from "@repo/features/agent-wire";
-import { and, asc, eq, exists, inArray, ne, not, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, exists, inArray, not, or, type SQL, sql } from "drizzle-orm";
 import { Data, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import {
@@ -11,7 +11,6 @@ import {
 } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentFollower } from "../schemas/agent-follower.js";
-import { agentRunnerRecord } from "../schemas/agent-runner-record.js";
 import { automation } from "../schemas/automation.js";
 import { conversationUsage } from "../schemas/conversation-usage.js";
 import { inboxItem } from "../schemas/inbox.js";
@@ -33,8 +32,6 @@ export type ManagerMemberEffect<A, E = never> = Effect.Effect<
   DatabaseServices
 >;
 
-export class ManagerOwnerHeld extends Data.TaggedError("ManagerOwnerHeld") {}
-
 export class ManagerNotMadePrivate extends Data.TaggedError("ManagerNotMadePrivate") {}
 
 const MemberKeySchema = Schema.Struct({ managerId: Schema.String, userId: Schema.String });
@@ -51,10 +48,6 @@ export interface ManagerDeparture {
   readonly managerId: string;
   readonly heirId: string | null;
 }
-
-const OwnedManagerSchema = Schema.Struct({ id: Schema.String, shared: Schema.Boolean });
-
-export type OwnedManager = typeof OwnedManagerSchema.Type;
 
 const SHARED_MANAGER = and(
   eq(agentTable.kind, AGENT_KIND.MANAGER),
@@ -104,28 +97,17 @@ const lockPrivateManagersOf = SqlSchema.findAll({
 
 const findOwnedManagers = SqlSchema.findAll({
   Request: Schema.Struct({ organizationId: Schema.String, userId: Schema.String }),
-  Result: OwnedManagerSchema,
+  Result: Schema.Struct({ id: Schema.String }),
   execute: ({ organizationId, userId }) =>
     Database.use((db) =>
       db
-        .select({
-          id: agentTable.id,
-          shared: sql<boolean>`${exists(
-            queryBuilder
-              .select({ one: managerMember.userId })
-              .from(managerMember)
-              .where(
-                and(eq(managerMember.agentId, agentTable.id), ne(managerMember.userId, userId)),
-              ),
-          )}`,
-        })
+        .select({ id: agentTable.id })
         .from(agentTable)
         .where(
           and(
             eq(agentTable.organizationId, organizationId),
             PRIVATE_MANAGER,
             eq(agentTable.userId, userId),
-            memberOfManager(userId, agentTable.id),
           ),
         ),
     ),
@@ -298,18 +280,10 @@ const updateThreadsAccount = SqlSchema.void({
     ),
 });
 
-const deleteRunner = SqlSchema.void({
+const deleteRunnerLines = SqlSchema.void({
   Request: Schema.String,
   execute: (managerId) =>
-    Database.use((db) =>
-      Effect.all(
-        [
-          db.delete(agentRunnerRecord).where(eq(agentRunnerRecord.agentId, managerId)),
-          db.delete(runnerLine).where(eq(runnerLine.agentId, managerId)),
-        ],
-        { discard: true },
-      ),
-    ),
+    Database.use((db) => db.delete(runnerLine).where(eq(runnerLine.agentId, managerId))),
 });
 
 const handedTo = Effect.fnUntraced(function* (
@@ -324,7 +298,7 @@ const handedTo = Effect.fnUntraced(function* (
   }
 
   yield* updateThreadsAccount({ managerId, userId: heirId });
-  yield* deleteRunner(managerId);
+  yield* deleteRunnerLines(managerId);
 });
 
 function tasksUnder(managerId: string) {
@@ -499,7 +473,7 @@ export function listManagerMembers(
 export function managersOwnedBy(
   organizationId: string,
   userId: string,
-): ManagerMemberEffect<readonly OwnedManager[]> {
+): ManagerMemberEffect<readonly { readonly id: string }[]> {
   return findOwnedManagers({ organizationId, userId });
 }
 
@@ -532,18 +506,10 @@ export function removeManagerMember(
   userId: string,
   managerId: string,
   removedId: string,
-): ManagerMemberEffect<Option.Option<ManagerDeparture>, ManagerOwnerHeld> {
+): ManagerMemberEffect<Option.Option<ManagerDeparture>> {
   return inTransaction(
     Effect.gen(function* () {
       if (Option.isNone(yield* lockPrivateManager({ managerId, userId }))) return Option.none();
-      const members = yield* findMembers(managerId);
-      const removed = members.find((each) => each.userId === removedId);
-
-      if (removed === undefined) return Option.none();
-
-      if (removed.role === MANAGER_MEMBER_ROLE.OWNER && removedId !== userId) {
-        return yield* new ManagerOwnerHeld();
-      }
 
       return Option.some(yield* departed(managerId, removedId));
     }),

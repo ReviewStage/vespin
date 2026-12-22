@@ -64,7 +64,7 @@ import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_API_ERROR } from "../http/http.js";
 import type { HostedRefusal } from "../http/http-effect.js";
 import type { ModelChoiceRefused } from "../providers/model-catalog.js";
-import { leaverAutomationsPaused, unreachableAutomationPaused } from "./automation-cadence.js";
+import { leaverAutomationsPaused } from "./automation-cadence.js";
 import { automationRunFailed, reconcileRunOutcome } from "./run-failures.js";
 
 type ActedRun = AutomationRun & {
@@ -704,7 +704,7 @@ const outcomeOf = Effect.fnUntraced(function* (
           decision.automation.id,
         );
       } else {
-        yield* unreachableAutomationPaused(decision.automation.id);
+        yield* automationRunFailed(run.id);
       }
 
       return {

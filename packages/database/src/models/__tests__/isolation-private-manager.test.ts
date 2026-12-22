@@ -386,41 +386,36 @@ it.layer(getTestDB())(
         }),
       );
 
-      it.effect(
-        "are removed by a member alone, the owner only by themselves, and hold none of its work after",
-        () =>
-          Effect.gen(function* () {
-            const { db, manager, creator, invited, others, task } = yield* openPrivateWork;
-            yield* updateTask(creator, task.id, { assigneeId: invited });
-            yield* db.insert(agentFollower).values({ agentId: manager.id, userId: invited });
+      it.effect("are removed by a member alone, and hold none of its work after", () =>
+        Effect.gen(function* () {
+          const { db, manager, creator, invited, others, task } = yield* openPrivateWork;
+          yield* updateTask(creator, task.id, { assigneeId: invited });
+          yield* db.insert(agentFollower).values({ agentId: manager.id, userId: invited });
 
-            for (const userId of others) {
-              expect(Option.isNone(yield* removeManagerMember(userId, manager.id, invited))).toBe(
-                true,
-              );
-            }
-
-            const held = yield* Effect.flip(removeManagerMember(invited, manager.id, creator));
-            expect(held._tag).toBe("ManagerOwnerHeld");
-
-            expect(yield* removeManagerMember(creator, manager.id, invited)).toEqual(
-              Option.some({ managerId: manager.id, heirId: null }),
+          for (const userId of others) {
+            expect(Option.isNone(yield* removeManagerMember(userId, manager.id, invited))).toBe(
+              true,
             );
-            expect(yield* memberIds(manager.id)).toEqual([[creator, OWNER]]);
-            expect(Option.isNone(yield* readTask(invited, task.id))).toBe(true);
-            expect(
-              yield* db
-                .select({ assignee: taskTable.assigneeId })
-                .from(taskTable)
-                .where(eq(taskTable.id, task.id)),
-            ).toEqual([{ assignee: null }]);
-            expect(
-              yield* db.select().from(taskFollower).where(eq(taskFollower.userId, invited)),
-            ).toEqual([]);
-            expect(
-              yield* db.select().from(agentFollower).where(eq(agentFollower.userId, invited)),
-            ).toEqual([]);
-          }),
+          }
+
+          expect(yield* removeManagerMember(creator, manager.id, invited)).toEqual(
+            Option.some({ managerId: manager.id, heirId: null }),
+          );
+          expect(yield* memberIds(manager.id)).toEqual([[creator, OWNER]]);
+          expect(Option.isNone(yield* readTask(invited, task.id))).toBe(true);
+          expect(
+            yield* db
+              .select({ assignee: taskTable.assigneeId })
+              .from(taskTable)
+              .where(eq(taskTable.id, task.id)),
+          ).toEqual([{ assignee: null }]);
+          expect(
+            yield* db.select().from(taskFollower).where(eq(taskFollower.userId, invited)),
+          ).toEqual([]);
+          expect(
+            yield* db.select().from(agentFollower).where(eq(agentFollower.userId, invited)),
+          ).toEqual([]);
+        }),
       );
 
       it.effect(
@@ -482,13 +477,7 @@ it.layer(getTestDB())(
             yield* joinWorkspace(workspace, creator);
             expect(Option.isNone(yield* readVisibleAgent(creator, manager.id))).toBe(true);
 
-            expect(yield* managersOwnedBy(workspace, teammate)).toEqual([
-              { id: manager.id, shared: true },
-            ]);
-            yield* removeWorkspaceMember(workspace, invited);
-            expect(yield* managersOwnedBy(workspace, teammate)).toEqual([
-              { id: manager.id, shared: false },
-            ]);
+            expect(yield* managersOwnedBy(workspace, teammate)).toEqual([{ id: manager.id }]);
           }),
       );
     });

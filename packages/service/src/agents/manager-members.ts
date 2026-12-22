@@ -15,7 +15,6 @@ import {
   type ManagerMember,
   type ManagerMemberEffect,
   type ManagerNotMadePrivate,
-  type ManagerOwnerHeld,
   makeManagerPrivate,
   managersOwnedBy,
   managerToMakePrivate,
@@ -49,8 +48,6 @@ import { describeUnreachable, SESSION_RESET_OUTCOME } from "./sessions/agent-ses
 const STOPPER = storeWriter({ tools: CODER_TOOL_SET });
 
 const LAST_MEMBER_LEFT = "Its last member left.";
-
-const NAMELESS = { LEAVER: "The owner", HEIR: "another member" } as const;
 
 function answerOf(agentId: string, members: readonly ManagerMember[]): ManagerMembersAnswer {
   return {
@@ -87,15 +84,13 @@ const privateManager = (userId: string, managerId: string) =>
   );
 
 function permitted<A>(
-  write: ManagerMemberEffect<A, ManagerOwnerHeld | ManagerNotMadePrivate>,
+  write: ManagerMemberEffect<A, ManagerNotMadePrivate>,
 ): Effect.Effect<A, HostedRefusal, DatabaseServices> {
   return Effect.flatMap(
     hostedStoreOrUnavailable(
       write.pipe(
         Effect.map((written): Option.Option<A> => Option.some(written)),
-        Effect.catchTag(["ManagerOwnerHeld", "ManagerNotMadePrivate"], () =>
-          Effect.succeed(Option.none<A>()),
-        ),
+        Effect.catchTag("ManagerNotMadePrivate", () => Effect.succeed(Option.none<A>())),
       ),
     ),
     Option.match({
@@ -129,7 +124,6 @@ export const addManagerMemberAsked = Effect.fn("web/addManagerMember")(function*
 
 const sessionEnded = Effect.fn("web/managerSessionEnded")(function* (manager: Agent) {
   const { userId, conversationId } = manager;
-  yield* everyTurnStoppedByStarter(STOPPER, [manager]);
 
   const sessionId = yield* hostedStoreOrUnavailable(
     recordedRuntimeSession({ userId, conversationId }),
@@ -157,13 +151,11 @@ const sessionEnded = Effect.fn("web/managerSessionEnded")(function* (manager: Ag
   );
 });
 
-const ownerLeaving = Effect.fn("web/managerOwnerLeaving")(function* (
-  manager: Agent,
-  shared: boolean,
-) {
+const ownerLeaving = Effect.fn("web/managerOwnerLeaving")(function* (manager: Agent) {
   yield* sessionEnded(manager);
+  const members = yield* hostedStoreOrUnavailable(listManagerMembers(manager.id));
 
-  if (shared) return;
+  if (members.length > 1) return;
   const leaverId = manager.userId;
   yield* archivedAgent(deploymentSandboxDeletes, STOPPER, leaverId, manager, true, {
     by: AGENT_ARCHIVER.APP,
@@ -180,11 +172,11 @@ export const ownedManagersLeaving = Effect.fn("web/ownedManagersLeaving")(functi
   const owned = yield* hostedStoreOrUnavailable(managersOwnedBy(workspaceId, leaverId));
   yield* Effect.forEach(
     owned,
-    ({ id, shared }) =>
+    ({ id }) =>
       Effect.gen(function* () {
         const manager = yield* hostedStoreOrUnavailable(readVisibleAgent(leaverId, id));
 
-        if (Option.isSome(manager)) yield* ownerLeaving(manager.value, shared);
+        if (Option.isSome(manager)) yield* ownerLeaving(manager.value);
       }),
     { discard: true },
   );
@@ -208,8 +200,10 @@ export const heirTold = (leaverId: string, { managerId, heirId }: ManagerDepartu
 
     if (Option.isNone(manager)) return;
     const names = yield* readAccountNames([leaverId, heirId]);
-    const leaver = names.get(leaverId) ?? NAMELESS.LEAVER;
-    const heir = names.get(heirId) ?? NAMELESS.HEIR;
+    const leaver = names.get(leaverId);
+    const heir = names.get(heirId);
+
+    if (leaver === undefined || heir === undefined) return;
 
     const said = yield* writeManagerSaid(manager.value, {
       clientKey: randomUUID(),
@@ -251,10 +245,12 @@ export const removeManagerMemberAsked = Effect.fn("web/removeManagerMember")(fun
   );
 
   if (removed.role === MANAGER_MEMBER_ROLE.OWNER) {
-    yield* ownerLeaving(manager, members.length > 1);
+    yield* ownerLeaving(manager);
   }
 
-  const departure = yield* permitted(removeManagerMember(userId, managerId, removedId));
+  const departure = yield* hostedStoreOrUnavailable(
+    removeManagerMember(userId, managerId, removedId),
+  );
 
   if (Option.isNone(departure)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   yield* heirTold(removedId, departure.value);

@@ -772,12 +772,6 @@ const writeManagerPaused = SqlSchema.findAll({
   execute: ({ managerId, now }) => enabledPaused(now, eq(automation.privateManagerId, managerId)),
 });
 
-const writeUnreachablePaused = SqlSchema.findAll({
-  Request: Schema.Struct({ id: Schema.String, now: Schema.Date }),
-  Result: AutomationRowSchema,
-  execute: ({ id, now }) => enabledPaused(now, eq(automation.id, id)),
-});
-
 const findAutomationToRun = SqlSchema.findOneOption({
   Request: Schema.String,
   Result: AutomationRowSchema,
@@ -1439,10 +1433,6 @@ export function pauseAutomationsOfManager(
   managerId: string,
 ): TaskStoreEffect<readonly Automation[]> {
   return Effect.flatMap(DateTime.nowAsDate, (now) => writeManagerPaused({ managerId, now }));
-}
-
-export function pauseUnreachableAutomation(id: string): TaskStoreEffect<readonly Automation[]> {
-  return Effect.flatMap(DateTime.nowAsDate, (now) => writeUnreachablePaused({ id, now }));
 }
 
 export function runArchivableAgentsOf(
