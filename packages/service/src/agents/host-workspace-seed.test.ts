@@ -11,6 +11,7 @@ import {
 import { device } from "@repo/database/schemas/device";
 import { getTestDB, openHost } from "@repo/database/testing";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
+import { SandboxUnavailable } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
@@ -214,12 +215,32 @@ it.layer(getTestDB())("a Mac's workspace seed build", (it) => {
       const copies = () => sandbox.state.commands.filter((command) => command.detached).length;
       const copied = copies();
       yield* recordHostWorkspaceSeedImage(key, base, OLDER);
+      const mac = yield* Effect.provide(Effect.service(HostSandbox), services);
+
+      const undeleted = yield* seedBuildOpened(key).pipe(
+        Effect.provideService(HostSandbox, {
+          ...mac,
+          delete: (name) =>
+            Effect.flatMap(mac.get(name), (standing) =>
+              standing === undefined
+                ? mac.delete(name)
+                : Effect.fail(new SandboxUnavailable({ detail: "the Mac went to sleep" })),
+            ),
+        }),
+        Effect.provide(services),
+        Effect.flip,
+      );
+
+      expect(undeleted._tag).toBe("SandboxUnavailable");
+      expect(Option.map(yield* hostWorkspaceSeed(key), (seed) => seed.imageDigest)).toEqual(
+        Option.some(OLDER),
+      );
 
       expect(yield* seedBuildOpened(key).pipe(Effect.provide(services))).toBeNull();
 
       expect(yield* hostWorkspaceSeed(key)).toEqual(built);
       expect(Option.map(built, (seed) => seed.imageDigest)).toEqual(Option.some(PINNED));
-      expect(opened).toEqual(["vespin-seed-empty-v1.qcow2", base]);
+      expect(opened).toEqual(["vespin-seed-empty-v1.qcow2", base, base]);
       expect(published).toEqual([base]);
       expect(copies()).toBe(copied);
       expect(yield* sandbox.service.get(builder.name)).toBeUndefined();

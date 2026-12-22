@@ -258,7 +258,13 @@ export const seedBuildOpened = Effect.fn("web/seedBuildOpened")(function* (
   const api = yield* HostSandbox;
   const pinned = yield* api.pinnedImage;
 
-  if (Option.isNone(pinned)) return null;
+  if (Option.isNone(pinned)) {
+    return yield* new SandboxUnavailable({
+      retryable: false,
+      detail: "the deployment has no pinned host image",
+    });
+  }
+
   const imageDigest = pinned.value;
   const seed = yield* hostWorkspaceSeed(key);
   const held = heldIn(seed);
@@ -273,14 +279,19 @@ export const seedBuildOpened = Effect.fn("web/seedBuildOpened")(function* (
 
   const fromSeed = Option.isSome(seed)
     ? yield* builderOpened(key, seed.value.base).pipe(
-        Effect.tap(() => recordHostWorkspaceSeedImage(key, seed.value.base, imageDigest)),
         Effect.map((place) => ({ place, held })),
         Effect.catchTag("SandboxGone", () => Effect.succeed(undefined)),
       )
     : undefined;
 
+  const imageRecorded =
+    Option.isSome(seed) && fromSeed !== undefined
+      ? recordHostWorkspaceSeedImage(key, seed.value.base, imageDigest)
+      : Effect.void;
+
   if (fromSeed !== undefined && whole) {
     yield* api.delete(fromSeed.place.name);
+    yield* imageRecorded;
     yield* Effect.logInfo("a Mac's workspace seed took a new image");
 
     return null;
@@ -292,7 +303,7 @@ export const seedBuildOpened = Effect.fn("web/seedBuildOpened")(function* (
   };
 
   const pruned = standing.filter((folder) => !wanted.has(folder));
-  yield* prunedIn(api, place, pruned).pipe(
+  yield* Effect.andThen(imageRecorded, prunedIn(api, place, pruned)).pipe(
     Effect.onError(() => Effect.ignore(api.delete(place.name))),
   );
 
