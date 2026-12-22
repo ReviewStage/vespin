@@ -179,7 +179,9 @@ export const supportAccess = () =>
         async (ctx) => {
           const { userId } = ctx.context.session.session;
           await ctx.context.internalAdapter.updateUser(userId, { supportAccessUntil: null });
-          const sessions = await ctx.context.internalAdapter.listSessions(userId);
+          const sessions = await ctx.context.internalAdapter.listSessions(userId, {
+            onlyActiveSessions: true,
+          });
 
           const impersonations = sessions.flatMap((row) =>
             isImpersonation(row) ? [row.token] : [],
