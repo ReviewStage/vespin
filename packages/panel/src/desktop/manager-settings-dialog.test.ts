@@ -522,9 +522,10 @@ function connectionsAnswer(
   ownerId: string,
   sent: (readonly string[])[],
   saved: Promise<void> = Promise.resolve(),
+  allowedFirst: readonly string[] = ["github"],
 ) {
   const shared = answersFor(true, () => ({ variables: [] }));
-  let allowedServers: readonly string[] = ["github"];
+  let allowedServers = allowedFirst;
 
   return (request: AnyAct): Promise<FakeActAnswer> => {
     switch (request.kind) {
@@ -594,6 +595,17 @@ test("a private Manager's owner turning on a second connection while the first i
 
   await vi.waitFor(() => expect(sent.at(-1)).toEqual(["github", "linear", "gmail"]));
   expect(on("Linear")).toBe("true");
+});
+
+test("a private Manager's owner can turn off a connection they have since disconnected", async () => {
+  const sent: (readonly string[])[] = [];
+  const answer = connectionsAnswer(READER.userId, sent, undefined, ["github", "notion"]);
+  await openSettings(answer, [TEAM], CONNECTIONS_STATE);
+  await press("Connections");
+  await vi.waitFor(() => expect(connectionSwitch("Notion")).not.toBeNull());
+
+  await act(async () => connectionSwitch("Notion")?.click());
+  await vi.waitFor(() => expect(sent).toEqual([["github"]]));
 });
 
 test("a member who does not own a private Manager sees only its connections and can't change them", async () => {

@@ -154,6 +154,12 @@ function ConnectionsUnread({
   );
 }
 
+function allowedServer(connection: string): ShownServer {
+  const provider = integrationConnectionOf(connection)?.provider;
+
+  return { connection, name: provider === undefined ? connection : INTEGRATION_NAME[provider] };
+}
+
 function OwnerServers({
   agentId,
   allowed,
@@ -185,10 +191,17 @@ function OwnerServers({
       status === INTEGRATION_STATUS.CONNECTED || status === INTEGRATION_STATUS.EXPIRED,
   });
 
+  const usable: readonly ShownServer[] = [
+    ...connected,
+    ...custom.switches.map(({ name }) => ({ connection: name, name })),
+  ];
+
+  const gone = allowed.filter((name) => !usable.some(({ connection }) => connection === name));
+
   return (
     <>
       <ServerSwitches
-        servers={[...connected, ...custom.switches.map(({ name }) => ({ connection: name, name }))]}
+        servers={[...usable, ...gone.map(allowedServer)]}
         allowed={isPending ? variables : allowed}
         onChange={mutate}
       />
@@ -202,12 +215,6 @@ function OwnerServers({
       ) : null}
     </>
   );
-}
-
-function allowedServer(connection: string): ShownServer {
-  const provider = integrationConnectionOf(connection)?.provider;
-
-  return { connection, name: provider === undefined ? connection : INTEGRATION_NAME[provider] };
 }
 
 export function ManagerConnectionsSection({
