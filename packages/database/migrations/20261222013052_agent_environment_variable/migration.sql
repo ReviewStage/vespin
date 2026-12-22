@@ -16,8 +16,6 @@ ALTER TABLE "agent_environment_variable" ADD CONSTRAINT "agent_environment_varia
 ALTER TABLE "agent_environment_variable" ADD CONSTRAINT "agent_environment_variable_created_by_user_id_fkey" FOREIGN KEY ("created_by") REFERENCES "user"("id") ON DELETE SET NULL;--> statement-breakpoint
 ALTER TABLE "agent_environment_variable" ADD CONSTRAINT "agent_environment_variable_updated_by_user_id_fkey" FOREIGN KEY ("updated_by") REFERENCES "user"("id") ON DELETE SET NULL;
 --> statement-breakpoint
--- A private Manager's secrets go with its last member, and its allowed servers with the owner who allowed them, however the
--- member row is deleted: by leaving, or by an account's foreign key cascade.
 CREATE FUNCTION "manager_member_left"() RETURNS trigger LANGUAGE plpgsql AS $manager_member_left$
 BEGIN
 	IF NOT EXISTS (SELECT 1 FROM "manager_member" WHERE "agent_id" = OLD."agent_id") THEN
