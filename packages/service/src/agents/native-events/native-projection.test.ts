@@ -5,8 +5,18 @@ import { RUN_EVENT } from "../../core.js";
 import { claudeCodeMoments } from "./claude-code-moments.js";
 import { codexMoments } from "./codex-moments.js";
 import { geminiMoments } from "./gemini-moments.js";
-import type { NativeHeld, NativeMoment } from "./native-moments.js";
-import { NATIVE_WRITE, type NativeProjection, projectMoments } from "./native-projection.js";
+import {
+  NATIVE_ENDING,
+  NATIVE_MOMENT,
+  type NativeHeld,
+  type NativeMoment,
+} from "./native-moments.js";
+import {
+  activityTold,
+  NATIVE_WRITE,
+  type NativeProjection,
+  projectMoments,
+} from "./native-projection.js";
 
 const SESSION = "00000000-0000-4000-8000-000000000001";
 
@@ -108,13 +118,16 @@ const PROVIDERS: readonly Provider[] = [
   },
 ];
 
-function activities({ harness, read }: Provider, messages: readonly WireValue[]) {
+function told(
+  harness: Harness,
+  batches: readonly ((held: NativeHeld) => readonly NativeMoment[])[],
+) {
   let state: NativeProjection = { session: SESSION };
 
-  return messages.flatMap((message, sequence) => {
+  return batches.flatMap((momentsOf, sequence) => {
     const calls = state.turn?.calls ?? {};
 
-    const moments = read(message, {
+    const moments = momentsOf({
       callName: (callId) => calls[callId],
       session: SESSION,
       sequence,
@@ -134,14 +147,22 @@ function activities({ harness, read }: Provider, messages: readonly WireValue[])
       report: () => undefined,
     });
 
-    state = projected.state;
+    const { state: next, writes } = activityTold(projected.state, SESSION);
+    state = next;
 
-    return projected.writes.flatMap((write) =>
+    return writes.flatMap((write) =>
       write.kind === NATIVE_WRITE.EVENT && write.event.kind === RUN_EVENT.ACTIVITY_CHANGED
         ? [write.event.activity]
         : [],
     );
   });
+}
+
+function activities({ harness, read }: Provider, messages: readonly WireValue[]) {
+  return told(
+    harness,
+    messages.map((message) => (held) => read(message, held)),
+  );
 }
 
 describe("a turn's live activity", () => {
@@ -177,5 +198,26 @@ describe("a turn's live activity", () => {
         delta("**Fixing the write**"),
       ]),
     ).toEqual(["Reading the store", "Fixing the write"]);
+  });
+
+  it("drops a stopped attempt's call, so taking the line again does not bring its words back", () => {
+    const started: NativeMoment = {
+      kind: NATIVE_MOMENT.TOOL_STARTED,
+      callId: "call_1",
+      name: "Bash",
+      input: { command: "pnpm test" },
+      summary: "Run the tests",
+    };
+
+    expect(
+      told("claude_code", [
+        () => [started],
+        () => [
+          { kind: NATIVE_MOMENT.SESSION_LOST },
+          { kind: NATIVE_MOMENT.ENDED, ending: NATIVE_ENDING.FAILED },
+        ],
+        () => [{ kind: NATIVE_MOMENT.LINE_ACCEPTED, clientId: SESSION }],
+      ]),
+    ).toEqual(["Run the tests", null]);
   });
 });

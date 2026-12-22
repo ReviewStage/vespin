@@ -380,6 +380,18 @@ function unknownCall(called: string, input: UnparsedWireValue): UnknownCallResul
   };
 }
 
+function eventWrite(turn: Turn, conversationId: string, body: RunEventBody): NativeWrite {
+  return {
+    kind: NATIVE_WRITE.EVENT,
+    event: {
+      ...body,
+      conversationId: sessionKey(conversationId),
+      turnId: turn.id,
+      sequence: turn.told + 1,
+    },
+  };
+}
+
 class Fold {
   state: NativeProjection;
   readonly writes: NativeWrite[] = [];
@@ -396,18 +408,9 @@ class Fold {
   }
 
   #tell(turn: Turn, body: RunEventBody): Turn {
-    const told = turn.told + 1;
-    this.writes.push({
-      kind: NATIVE_WRITE.EVENT,
-      event: {
-        ...body,
-        conversationId: sessionKey(this.#context.conversationId),
-        turnId: turn.id,
-        sequence: told,
-      },
-    });
+    this.writes.push(eventWrite(turn, this.#context.conversationId, body));
 
-    return { ...turn, told };
+    return { ...turn, told: turn.told + 1 };
   }
 
   turn(): Turn {
@@ -492,23 +495,6 @@ class Fold {
   #hear(text: string): void {
     const turn = this.#step(undefined);
     this.#setTurn({ ...turn, heard: thinkingHeard(turn.heard ?? NOTHING_HEARD, text) });
-  }
-
-  tellActivity(): void {
-    const turn = this.state.turn;
-
-    if (turn === undefined) return;
-    const { activity: told, ...rest } = turn;
-    const activity = activityOf(turn);
-
-    if (activity === told) return;
-
-    this.#setTurn(
-      this.#tell(activity === undefined ? rest : { ...rest, activity }, {
-        kind: RUN_EVENT.ACTIVITY_CHANGED,
-        activity: activity ?? null,
-      }),
-    );
   }
 
   #words(grow: (draft: Draft) => Draft): void {
@@ -854,6 +840,8 @@ class Fold {
       compactionFailed: _compaction,
       limited: _limited,
       waiting: _waiting,
+      labels: _labels,
+      heard: _heard,
       ...kept
     } = turn;
 
@@ -880,6 +868,8 @@ class Fold {
       limited: _limited,
       sessionLost: _lost,
       waiting: _waiting,
+      labels: _labels,
+      heard: _heard,
       ...kept
     } = turn;
 
@@ -1263,7 +1253,33 @@ export function projectMoments(
   const fold = new Fold(state, context);
 
   for (const moment of moments) fold.fold(moment);
-  fold.tellActivity();
 
   return { state: fold.state, writes: fold.writes };
+}
+
+export function activityTold(state: NativeProjection, conversationId: string): Projected {
+  const { turn } = state;
+
+  if (turn === undefined) return { state, writes: [] };
+  const { activity: told, ...rest } = turn;
+  const activity = activityOf(turn);
+
+  if (activity === told) return { state, writes: [] };
+
+  return {
+    state: {
+      ...state,
+      turn: {
+        ...rest,
+        told: turn.told + 1,
+        ...(activity === undefined ? undefined : { activity }),
+      },
+    },
+    writes: [
+      eventWrite(turn, conversationId, {
+        kind: RUN_EVENT.ACTIVITY_CHANGED,
+        activity: activity ?? null,
+      }),
+    ],
+  };
 }
