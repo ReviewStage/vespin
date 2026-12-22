@@ -1123,6 +1123,7 @@ it.layer(SUITE)("a plan's limit reached while the next launch has chosen a key",
         agent.organizationId,
         PROVIDER_KEY_KIND.API_KEY,
       );
+
       const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
 
       expect({
