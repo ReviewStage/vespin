@@ -87,6 +87,7 @@ import {
   discardedSessionForgotten,
   isRecordedSandbox,
   openAgentSandbox,
+  pausedResumed,
   putAwaySandbox,
   recordedSandboxName,
   reopenedOf,
@@ -181,7 +182,7 @@ import {
   type RunnerRecord,
   type SandboxSetup,
 } from "./agent-machine.js";
-import { runsInCloudSandbox, runsOnHostVm } from "./in-sandbox.js";
+import { pauseKeepsRunner, runsInCloudSandbox, runsOnHostVm } from "./in-sandbox.js";
 import { LAUNCH_STEP, launchStepsSummed, launchStepTimed } from "./launch-steps.js";
 import {
   copyUploaded,
@@ -679,6 +680,7 @@ function foundOf(
   session: string,
   sandbox: AgentSandbox,
   record: Option.Option<AgentRunnerRecord>,
+  keepsRunner: boolean,
 ): FoundPlace {
   const own = Option.getOrUndefined(
     Option.filter(record, (each) => each.sandboxName === sandbox.name),
@@ -690,6 +692,7 @@ function foundOf(
       : undefined;
 
   const kept: KeptPlace = { userId, sandbox };
+  const ended = ENDED_STATUSES.has(sandbox.status);
 
   return {
     machine: AGENT_MACHINE.VERCEL,
@@ -697,7 +700,9 @@ function foundOf(
     agentId: sandbox.agentId,
     name: nameOfSandbox(sandbox.name),
     running,
-    ended: ENDED_STATUSES.has(sandbox.status),
+    ended,
+    pauseKeepsRunner: keepsRunner,
+    frozen: keepsRunner && ended && own !== undefined && own.commandId !== null,
     runner: own === undefined ? undefined : runnerInSession(session, sandbox, own),
     launch: own === undefined ? undefined : markOf(own),
     // SAFETY: what is kept is this machine's own to read back in `discard` and `resume`; no caller reads it.
@@ -953,13 +958,18 @@ function lifecycleOver(
         }),
         ([sandbox, record]) =>
           Option.map(Option.fromNullishOr(sandbox), (found) =>
-            foundOf(userId, session, found, record),
+            foundOf(userId, session, found, record, pauseKeepsRunner(api.provider)),
           ),
       ),
 
     recordRunner: recordedIn,
 
     writeGitHubCredential: (place, credential) => githubCredentialWritten(api, place, credential),
+
+    wake: (found) =>
+      Effect.asVoid(Effect.provideContext(pausedResumed(api, found.session), context)).pipe(
+        Effect.withSpan("web/wakeFrozenRunner"),
+      ),
 
     stop: (place) => Effect.provideContext(putAwaySandbox(api, place), context),
 
@@ -2044,6 +2054,8 @@ export function sandboxLifecycle(
 
     writeGitHubCredential: (place, credential) =>
       at(place.session, (on) => on.writeGitHubCredential(place, credential)),
+
+    wake: (found) => at(found.session, (on) => on.wake(found)),
 
     stop: (place) => at(place.session, (on) => on.stop(place)),
 

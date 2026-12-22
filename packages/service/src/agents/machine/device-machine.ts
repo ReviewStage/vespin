@@ -449,6 +449,8 @@ function deviceMachineOver(
         ? Effect.fail(unavailable())
         : Effect.succeed({ place: found.running, created: false }),
 
+    wake: () => Effect.void,
+
     stop: () => Effect.void,
 
     discard: () => Effect.void,

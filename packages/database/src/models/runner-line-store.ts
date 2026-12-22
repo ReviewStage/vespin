@@ -590,9 +590,14 @@ function agentLockedWithoutWait(userId: string, agentId: string) {
   );
 }
 
+export const IDLE_RUNNER_TOKEN = { CLEARED: "cleared", KEPT: "kept" } as const;
+
+type IdleRunnerToken = (typeof IDLE_RUNNER_TOKEN)[keyof typeof IDLE_RUNNER_TOKEN];
+
 export function retireIdleRunner(
   userId: string,
   agentId: string,
+  token: IdleRunnerToken = IDLE_RUNNER_TOKEN.CLEARED,
 ): RunnerLineEffect<RunnerRetirement> {
   if (!isUuid(agentId)) return Effect.succeed({ retired: true, bearer: null });
 
@@ -607,12 +612,19 @@ export function retireIdleRunner(
         return { retired: false, heldBy: RUNNER_RETIRE_HOLD.AGENT_HELD } as const;
       }
 
-      const cleared = yield* clearIdleRunnerToken({ userId, agentId });
+      if (token === IDLE_RUNNER_TOKEN.CLEARED) {
+        const cleared = yield* clearIdleRunnerToken({ userId, agentId });
 
-      if (Option.isSome(cleared)) return { retired: true, bearer: cleared.value.bearer } as const;
+        if (Option.isSome(cleared)) return { retired: true, bearer: cleared.value.bearer } as const;
+      }
+
       const holds = yield* findRetireHolds({ userId, agentId });
 
       if (Option.isNone(holds)) return { retired: true, bearer: null } as const;
+
+      if (token === IDLE_RUNNER_TOKEN.KEPT && !holds.value.lineWaiting && !holds.value.turnAtWork) {
+        return { retired: true, bearer: null } as const;
+      }
 
       if (holds.value.lineWaiting && !holds.value.turnAtWork) {
         return { retired: false, heldBy: RUNNER_RETIRE_HOLD.LINE_WAITING } as const;

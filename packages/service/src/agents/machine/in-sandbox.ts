@@ -31,6 +31,10 @@ export function sandboxLacks(agent: SandboxedAgent, capability: SandboxCapabilit
   return provider !== undefined && !sandboxProviderCan(provider, capability);
 }
 
+export function pauseKeepsRunner(provider: string): boolean {
+  return provider === SANDBOX_PROVIDER.INSTABOX;
+}
+
 const HOST_VM = { TAKES_WORKSPACE_SETUP: true } as const;
 
 export function takesWorkspaceSetup(
