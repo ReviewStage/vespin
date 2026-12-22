@@ -14,6 +14,7 @@ import {
   type InboxFeedCounted,
   type LaterHeld,
   NOTICE_KIND,
+  type ThreadsHeld,
 } from "../agent-notices.js";
 import { type AppState, type AppTranscripts, OWN_TRANSCRIPT } from "../app-state.js";
 import {
@@ -129,6 +130,19 @@ function feedCountedSelect() {
 
 function selectNotifies(state: AppState): boolean {
   return state.settings?.stored.turnNotifications ?? APP_SETTING_DEFAULTS.turnNotifications;
+}
+
+function threadsHeldSelect() {
+  return memoizedSelect(
+    (state: AppState) => [selectInboxReader(state), state[LIVE_READ.MANAGER_THREADS]],
+    (readerId, held): ThreadsHeld | undefined => {
+      const read = readerId === undefined ? undefined : held[readerId];
+
+      return readerId === undefined || read?.rows === undefined || read.kept === true
+        ? undefined
+        : { readerId, threads: read.rows.threads };
+    },
+  );
 }
 
 function selectLaterHeld(state: AppState): LaterHeld | undefined {
@@ -289,6 +303,10 @@ export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNot
     onInboxChanged: (inbox) => state.update({ inbox }),
     inboxFeed: Stream.map(Stream.zipLatest(feedCounted, failedAgents), ([counted, agents]) =>
       counted === undefined ? undefined : { ...counted, agents },
+    ),
+    threads: Stream.changesWith(
+      Stream.map(state.changes, threadsHeldSelect()),
+      (one, other) => one === other,
     ),
     later: Stream.changesWith(Stream.map(state.changes, selectLaterHeld), sameLater),
     remindsLater,

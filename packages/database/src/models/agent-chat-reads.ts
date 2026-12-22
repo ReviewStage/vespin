@@ -1,11 +1,12 @@
-import { eq, sql } from "drizzle-orm";
-import { Effect, Schema } from "effect";
+import { and, eq, sql } from "drizzle-orm";
+import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentRead } from "../schemas/agent-read.js";
 import type { AgentStoreEffect } from "./agent-store.js";
+import { InstantColumnSchema } from "./columns.js";
 
 const markLooked = SqlSchema.findAll({
   Request: Schema.Struct({
@@ -57,6 +58,28 @@ const stampSaid = SqlSchema.void({
         .where(eq(agentTable.id, agentId)),
     ),
 });
+
+const findReadThrough = SqlSchema.findOneOption({
+  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
+  Result: Schema.Struct({ readThrough: InstantColumnSchema }),
+  execute: ({ userId, agentId }) =>
+    Database.use((db) =>
+      db
+        .select({ readThrough: agentRead.readThrough })
+        .from(agentRead)
+        .where(and(eq(agentRead.userId, userId), eq(agentRead.agentId, agentId))),
+    ),
+});
+
+export function readAgentReadThrough(
+  userId: string,
+  agentId: string,
+): AgentStoreEffect<Date | null> {
+  return Effect.map(
+    findReadThrough({ userId, agentId }),
+    Option.match({ onNone: () => null, onSome: ({ readThrough }) => readThrough }),
+  );
+}
 
 export function markAgentRead(
   userId: string,

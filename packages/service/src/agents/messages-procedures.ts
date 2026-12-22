@@ -79,7 +79,7 @@ import {
   undoInboxMessageEdit,
 } from "../inbox/inbox-store.js";
 import { accountMiddleware, type HostedContext, heldReadMiddleware, hosted } from "../orpc/base.js";
-import { pushThreadSettled } from "../push/inbox-pushes.js";
+import { pushChatMentions, pushThreadSettled } from "../push/inbox-pushes.js";
 import {
   editChatAnswerInSlack,
   mirrorChatReactionToSlack,
@@ -586,6 +586,10 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
             text: words.text,
             showLinked: showLinked === true,
           });
+          yield* afterResponse(
+            "a chat message's mention pushes",
+            pushChatMentions(context.userId, agent.id, { id: messageId, text: words.text }),
+          );
         }
 
         if (chat.threadRoot !== null && outcome !== STEER_OUTCOME.REPEATED) {

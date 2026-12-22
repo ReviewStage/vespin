@@ -306,6 +306,8 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         const notIn = yield* say(owner, first, "Not in", 8);
         yield* say(owner, first, "Still not", 10, notIn);
         yield* say(reader, first, "No replies", 11);
+        yield* say(owner, first, `Only mentioned ${mention}`, 15);
+        yield* say(reader, first, `Named myself ${mention}`, 16);
         const hidden = yield* say(outsider, elsewhere, `Elsewhere ${mention}`, 12);
         yield* say(outsider, elsewhere, "Hidden", 13, hidden);
 
@@ -314,6 +316,7 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         assert.deepEqual(
           threads.map((thread) => [thread.agentId, thread.root.text, thread.replyCount]),
           [
+            [first, `Only mentioned ${mention}`, 0],
             [second, "Asked", 1],
             [second, `Mentioned ${mention}`, 1],
             [first, "Wrote in", 4],

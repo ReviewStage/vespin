@@ -12,6 +12,7 @@ const TakenHoldSchema = Schema.Struct({
   inboxItemId: Schema.NullOr(Schema.String),
   agentId: Schema.NullOr(Schema.String),
   turnId: Schema.NullOr(Schema.String),
+  chatId: Schema.NullOr(Schema.String),
   heldAt: Schema.Date,
   lastActiveAt: Schema.NullOr(Schema.Date),
 });
@@ -36,21 +37,22 @@ const upsertThreadHold = SqlSchema.void({
     ),
 });
 
-const upsertTurnHold = SqlSchema.void({
+const upsertAgentHold = SqlSchema.void({
   Request: Schema.Struct({
     userId: Schema.String,
     agentId: Schema.String,
-    turnId: Schema.String,
+    turnId: Schema.NullOr(Schema.String),
+    chatId: Schema.NullOr(Schema.String),
     now: Schema.Date,
   }),
-  execute: ({ userId, agentId, turnId, now }) =>
+  execute: ({ userId, agentId, turnId, chatId, now }) =>
     Database.use((db) =>
       db
         .insert(heldPush)
-        .values({ userId, agentId, turnId, heldAt: now })
+        .values({ userId, agentId, turnId, chatId, heldAt: now })
         .onConflictDoUpdate({
           target: [heldPush.userId, heldPush.agentId],
-          set: { turnId, heldAt: now },
+          set: { turnId, chatId, heldAt: now },
         }),
     ),
 });
@@ -97,6 +99,7 @@ const deleteAbsentHolds = SqlSchema.findAll({
           inboxItemId: heldPush.inboxItemId,
           agentId: heldPush.agentId,
           turnId: heldPush.turnId,
+          chatId: heldPush.chatId,
           heldAt: heldPush.heldAt,
           lastActiveAt: sql<Date | null>`(${queryBuilder
             .select({ lastActiveAt: memberPresence.lastActiveAt })
@@ -135,7 +138,17 @@ export function holdTurnPush(
   turnId: string,
 ): HeldPushEffect<void> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    upsertTurnHold({ userId, agentId, turnId, now }),
+    upsertAgentHold({ userId, agentId, turnId, chatId: null, now }),
+  );
+}
+
+export function holdMentionPush(
+  userId: string,
+  agentId: string,
+  chatId: string,
+): HeldPushEffect<void> {
+  return Effect.flatMap(DateTime.nowAsDate, (now) =>
+    upsertAgentHold({ userId, agentId, turnId: null, chatId, now }),
   );
 }
 

@@ -48,6 +48,13 @@ const CHAT_REMINDER = {
   chatId: "chat-5",
 };
 
+const MENTION = {
+  aps: APS,
+  kind: PUSH_KIND.MENTION,
+  agentId: "agent-6",
+  chatId: "chat-6",
+};
+
 const RUN_FAILED = {
   aps: { ...APS, category: "agent-run-failed" },
   kind: "run-failed",
@@ -113,6 +120,12 @@ describe("inboxPushResponseOf", () => {
       request: pushed(DECIDE),
       action: { actionId: INBOX_PUSH_ACTION.MARK_DONE },
       response: { route: "/inbox/catch-up?item=item-1" },
+    },
+    {
+      name: "a mention opens the message it was made in",
+      request: pushed(MENTION),
+      action: TAP,
+      response: { route: "/agents/agent-6?message=chat-6" },
     },
     {
       name: "a failed run opens its agent's page",

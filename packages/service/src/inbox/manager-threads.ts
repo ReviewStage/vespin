@@ -103,10 +103,20 @@ const CLOSED_BY_AGENT = and(
   isNotNull(inboxItem.closedReason),
 );
 
-const IS_THREAD = sql`(coalesce(${repliesField(REPLIES_FIELD.COUNT)}, 0) > 0 or ${askKeyedBy(THREAD_ROOT.id)})`;
-
 function mentionOf(userId: string): string {
   return `/person/${userId})`;
+}
+
+function rootMentions(userId: string): SQL {
+  return sql`strpos(${THREAD_ROOT.text}, ${mentionOf(userId)}) > 0`;
+}
+
+function isThreadFor(userId: string): SQL {
+  return sql`(
+    coalesce(${repliesField(REPLIES_FIELD.COUNT)}, 0) > 0
+    or ${askKeyedBy(THREAD_ROOT.id)}
+    or (${THREAD_ROOT.authorUserId} <> ${userId} and ${rootMentions(userId)})
+  )`;
 }
 
 function repliesOf(userId: string) {
@@ -147,7 +157,7 @@ function repliesOf(userId: string) {
 function memberIsIn(userId: string): SQL {
   return sql`(
     ${THREAD_ROOT.authorUserId} = ${userId}
-    or strpos(${THREAD_ROOT.text}, ${mentionOf(userId)}) > 0
+    or ${rootMentions(userId)}
     or ${askOf(userId, THREAD_ROOT.id)}
     or ${repliesField(REPLIES_FIELD.MEMBER_IN)}
   )`;
@@ -220,7 +230,7 @@ export function threadsMemberIsIn(
     selection,
     and(
       workspaceId === undefined ? undefined : eq(agentTable.organizationId, workspaceId),
-      IS_THREAD,
+      isThreadFor(userId),
       memberIsIn(userId),
       before,
       unreadOnly ? THREAD_UNREAD : undefined,

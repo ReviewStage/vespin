@@ -24,11 +24,13 @@ import {
   type FeedSources,
   feedBadge,
   inboxFeedEntries,
+  unreadTeammateMentions,
 } from "@repo/features/inbox-feed-model";
 import type { LaterLiveRow } from "@repo/features/later-live";
 import { LATER_FILTER, laterFilterOf, nextDueAt } from "@repo/features/later-model";
 import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
+import type { ManagerThreadView } from "@repo/features/manager-threads-live";
 import { countWords, TERM } from "@repo/features/words";
 import { SOUND_WHEN, type SoundWhen } from "@repo/settings";
 import type { CompletionSound } from "@repo/wire/app-settings";
@@ -42,17 +44,21 @@ const BURST = Duration.millis(1500);
 
 const UNNAMED_AGENT = "Your agent";
 
+const MESSAGE_TERM = { one: "message", many: "messages" } as const;
+
 export const NOTICE_KIND = {
   MACHINE_COMMAND_ASK: "mac-command-ask",
   AGENT_FINISHED: "agent-finished",
   ITEM_ASKED: "item-asked",
   LATER_DUE: "later-due",
+  MENTIONED: "mentioned",
 } as const;
 
 export type NoticeSubject =
   | { readonly kind: typeof NOTICE_KIND.MACHINE_COMMAND_ASK; readonly askId: string }
   | { readonly kind: typeof NOTICE_KIND.AGENT_FINISHED; readonly agentId: string }
   | { readonly kind: typeof NOTICE_KIND.ITEM_ASKED; readonly itemId: string }
+  | { readonly kind: typeof NOTICE_KIND.MENTIONED; readonly messageId: string }
   | { readonly kind: typeof NOTICE_KIND.LATER_DUE; readonly laterId: string };
 
 interface SoundChoice {
@@ -62,7 +68,10 @@ interface SoundChoice {
 }
 
 interface Told {
-  readonly kind: typeof NOTICE_KIND.AGENT_FINISHED | typeof NOTICE_KIND.ITEM_ASKED;
+  readonly kind:
+    | typeof NOTICE_KIND.AGENT_FINISHED
+    | typeof NOTICE_KIND.ITEM_ASKED
+    | typeof NOTICE_KIND.MENTIONED;
   readonly title: string;
   readonly body: string;
   readonly place: LinkDestination;
@@ -118,6 +127,7 @@ export interface AgentNoticesDependencies {
   accounts: Stream.Stream<string | undefined>;
   onInboxChanged: (inbox: AppInboxSlice) => void;
   inboxFeed: Stream.Stream<InboxFeedCounted | undefined>;
+  threads: Stream.Stream<ThreadsHeld | undefined>;
   later: Stream.Stream<LaterHeld | undefined>;
   remindsLater: boolean;
   sound: () => SoundChoice;
@@ -125,6 +135,11 @@ export interface AgentNoticesDependencies {
   taskName: (taskId: string) => string | undefined;
   open: (place: LinkDestination) => void;
   report: (line: string) => void;
+}
+
+export interface ThreadsHeld {
+  readonly readerId: string;
+  readonly threads: readonly ManagerThreadView[];
 }
 
 export interface LaterHeld {
@@ -273,9 +288,13 @@ function noticeOf(burst: readonly Told[]): Omit<AgentNotice, "subject" | "onClic
   const finished = burst.filter((told) => told.kind === NOTICE_KIND.AGENT_FINISHED);
   const asked = burst.length - finished.length;
 
+  const askers = burst.some((told) => told.kind === NOTICE_KIND.MENTIONED)
+    ? countWords(asked, MESSAGE_TERM)
+    : agentsCounted(asked);
+
   const said = [
     ...(finished.length > 0 ? [`${agentsCounted(finished.length)} finished`] : []),
-    ...(asked > 0 ? [`${finished.length > 0 ? asked : agentsCounted(asked)} need you`] : []),
+    ...(asked > 0 ? [`${finished.length > 0 ? asked : askers} need you`] : []),
   ];
 
   const newest = burst.at(-1);
@@ -399,6 +418,7 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
     let badged: InboxAnswered = NOTHING_WAITING;
     let feed: InboxFeedCounted | undefined;
     let later: LaterHeld | undefined;
+    let mentionsHeard: { readonly readerId: string; readonly through: number } | undefined;
     let laterUpcoming: ReadonlyMap<string, number> = new Map();
 
     function postLaterDue(row: LaterLiveRow): Effect.Effect<void> {
@@ -417,6 +437,49 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
           body: markdownPlainText(row.subject.preview),
           onClick: () => dependencies.open(place),
         });
+      });
+    }
+
+    function observeMentions(held: ThreadsHeld | undefined): Effect.Effect<void> {
+      return Effect.gen(function* () {
+        if (held === undefined) return;
+        const { readerId, threads } = held;
+
+        if (mentionsHeard?.readerId !== readerId) {
+          const newest = Math.max(0, ...threads.map((thread) => thread.lastActivityAt));
+          mentionsHeard = { readerId, through: newest };
+
+          return;
+        }
+
+        const { through } = mentionsHeard;
+
+        const mentions = threads
+          .flatMap((thread) => unreadTeammateMentions(thread, readerId))
+          .filter((message) => message.createdAt > through);
+
+        if (mentions.length === 0) return;
+
+        mentionsHeard = {
+          readerId,
+          through: Math.max(...mentions.map((message) => message.createdAt)),
+        };
+
+        const { markdownPlainText } = yield* Effect.promise(
+          () => import("@repo/features/markdown-plain-text"),
+        );
+
+        for (const { id, agentId, authorName, text } of mentions) {
+          heard(
+            { kind: NOTICE_KIND.MENTIONED, messageId: id },
+            {
+              kind: NOTICE_KIND.MENTIONED,
+              title: authorName,
+              body: markdownPlainText(text),
+              place: { kind: LINK_DESTINATION.MESSAGE, agentId, messageId: id },
+            },
+          );
+        }
       });
     }
 
@@ -751,6 +814,17 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
                 `the Inbox feed could not be counted: ${defect instanceof Error ? defect.message : String(defect)}`,
               ),
             ),
+        ),
+      ),
+    );
+    yield* Effect.forkScoped(
+      Stream.runForEach(dependencies.threads, (held) =>
+        Effect.catchDefect(observeMentions(held), (defect) =>
+          Effect.sync(() =>
+            report(
+              `the threads' mentions could not be noted: ${defect instanceof Error ? defect.message : String(defect)}`,
+            ),
+          ),
         ),
       ),
     );

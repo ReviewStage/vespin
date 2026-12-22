@@ -14,6 +14,7 @@ export const PUSH_KIND = {
   SETTLED: "settled",
   REMINDER: "reminder",
   AGENTS: "agents",
+  MENTION: "mention",
 } as const;
 
 export const PUSH_CATEGORY = {
@@ -87,12 +88,19 @@ const chatReminderPushSchema = EffectSchema.Struct({
   chatId: idSchema,
 });
 
+const mentionPushSchema = EffectSchema.Struct({
+  kind: EffectSchema.Literal(PUSH_KIND.MENTION),
+  agentId: idSchema,
+  chatId: idSchema,
+});
+
 const inboxPushSchema = EffectSchema.Union([
   threadPushSchema,
   runFailedPushSchema,
   settledPushSchema,
   threadReminderPushSchema,
   chatReminderPushSchema,
+  mentionPushSchema,
 ]);
 
 export type InboxPush = typeof inboxPushSchema.Type;

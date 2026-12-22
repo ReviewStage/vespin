@@ -27,6 +27,7 @@ import {
   readManagerChatThread,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
+import { registerPushDevice } from "@repo/database/models/push-device-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { saveDescriptionText, updateTask } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
@@ -59,6 +60,7 @@ import {
 } from "@repo/features/automation-wire";
 import { CLIENT_HEADER, CLIENT_PLATFORM, HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
+import { PUSH_KIND } from "@repo/features/inbox-push-wire";
 import {
   INBOX_APPROVAL_OPTION,
   INBOX_ASK,
@@ -82,6 +84,7 @@ import {
 } from "@repo/features/installed-skill-wire";
 import { MANAGER_CHAT_AUTHOR, managerChatEditAnswerSchema } from "@repo/features/manager-chat-live";
 import { AGENT_DEFAULT_CHOICE } from "@repo/features/models-wire";
+import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import {
   PROPOSAL_SETUP_KEY,
@@ -122,6 +125,7 @@ import { settleSetupAsks, settleWorkspaceSetupAsks } from "../inbox/setup-asks.j
 import type { WebServices } from "../runtime.js";
 import {
   ACCOUNT_INBOX,
+  AGENT_CHAT_MESSAGES,
   AGENT_MESSAGES,
   chatMessagePath,
   fakeAgentSessions,
@@ -146,6 +150,7 @@ import {
   type ThreadPost,
   userTexts,
 } from "../testing/agents-app-support.js";
+import { recordingApnsSender } from "../testing/apns-fake.js";
 import { openedPagePolicy, SANDBOXED_PAGE } from "../testing/content-policy.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import { AGENT_CALLER, type AgentCall } from "./agent-tools.js";
@@ -846,6 +851,65 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
       return { ...asked, said };
     });
+
+  it.effect(
+    "a teammate mentioned in a Manager chat message or in an Inbox answer is pushed each once",
+    () => {
+      const apns = recordingApnsSender();
+
+      return Effect.gen(function* () {
+        const { other, owner, task, agent, ask, message, item, askId } = yield* askedOnManagerChat(
+          fakeAgentSessions(),
+        );
+
+        yield* joinWorkspace(task.workspaceId, other);
+        yield* registerPushDevice(other, {
+          token: randomUUID().replaceAll("-", "").repeat(2),
+          environment: PUSH_ENVIRONMENT.SANDBOX,
+          bundleId: "dev.vespin.ios",
+        });
+        const mention = `[@Teammate](https://vespin.dev/stage/person/${other})`;
+        const clientKey = randomUUID();
+
+        const chat = () =>
+          ask(
+            request(AGENT_CHAT_MESSAGES, owner, {
+              method: "POST",
+              id: agent.id,
+              body: { text: `From chat ${mention}`, clientKey },
+            }),
+          );
+
+        const answer = {
+          text: `From the Inbox ${mention}`,
+          clientKey: randomUUID(),
+          attachments: [],
+          answers: { ask: askId, reply: INBOX_REPLY.CHOSE, choices: ["Approve the icon"] },
+        };
+
+        assert.deepEqual(
+          [
+            (yield* chat()).status,
+            (yield* chat()).status,
+            (yield* message(item.id, answer)).status,
+            (yield* message(item.id, answer)).status,
+          ],
+          [
+            HOSTED_HTTP_STATUS.ACCEPTED,
+            HOSTED_HTTP_STATUS.ACCEPTED,
+            HOSTED_HTTP_STATUS.OK,
+            HOSTED_HTTP_STATUS.OK,
+          ],
+        );
+        assert.deepEqual(
+          apns.sent
+            .filter(({ payload }) => payload["kind"] === PUSH_KIND.MENTION)
+            .map(({ payload }) => payload.aps.alert?.body),
+          ["From chat @Teammate", "From the Inbox @Teammate"],
+        );
+      }).pipe(Effect.provide(apns.layer));
+    },
+  );
 
   it.effect(
     "a plain reply from the member an ask waits on answers it in their own words, though the client sent no answer",

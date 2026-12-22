@@ -3,7 +3,9 @@ import { beforeAll, it } from "@effect/vitest";
 import type { LaterLiveRow } from "@repo/features/later-live";
 import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
-import { APP_SETTING_DEFAULTS, SOUND_WHEN } from "@repo/settings";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import type { ManagerThreadMessage, ManagerThreadView } from "@repo/features/manager-threads-live";
+import { APP_SETTING_DEFAULTS, SOUND_WHEN, type SoundWhen } from "@repo/settings";
 import { Duration, Effect, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import {
@@ -12,6 +14,7 @@ import {
   createAgentNotices,
   type LaterHeld,
   NOTICE_KIND,
+  type ThreadsHeld,
 } from "./agent-notices.js";
 
 const DUE_IN = Duration.minutes(1);
@@ -56,6 +59,7 @@ function launched(posted: AgentNotice[], opened: LinkDestination[], remindsLater
       accounts: Stream.never,
       onInboxChanged: () => undefined,
       inboxFeed: Stream.never,
+      threads: Stream.never,
       later: Stream.fromQueue(later),
       remindsLater,
       sound: () => ({
@@ -151,4 +155,133 @@ it.effect(
         },
       ]);
     }),
+);
+
+const READER = "reader";
+
+const TEAMMATE = "teammate";
+
+const MENTION = `[@Reader](https://vespin.dev/stage/person/${READER})`;
+
+function said(id: string, authorUserId: string, text: string, at: number): ManagerThreadMessage {
+  return {
+    agentId: "manager-1",
+    id,
+    seq: at,
+    clientKey: id,
+    authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+    authorUserId,
+    authorName: authorUserId === TEAMMATE ? "Ada Lovelace" : "Reader",
+    text,
+    attachments: [],
+    threadRoot: null,
+    broadcast: false,
+    turnId: null,
+    lineId: null,
+    createdAt: at,
+    editedAt: null,
+    reactions: [],
+  };
+}
+
+function threadOf(root: ManagerThreadMessage): ManagerThreadView {
+  return {
+    agentId: root.agentId,
+    rootId: root.id,
+    rootSeq: root.seq,
+    latestSeq: root.seq,
+    replyCount: 0,
+    managerTitle: "Product",
+    managerFace: null,
+    lastActivityAt: root.createdAt,
+    unread: false,
+    readThrough: null,
+    markedUnread: false,
+    remindAt: null,
+    remindThrough: null,
+    root,
+    replies: [],
+    askedEarlier: [],
+  };
+}
+
+const mentionsTold = (when: SoundWhen, notifies: boolean) =>
+  Effect.gen(function* () {
+    const posted: AgentNotice[] = [];
+    const opened: LinkDestination[] = [];
+    const chimed: string[] = [];
+    const threads = yield* Queue.unbounded<ThreadsHeld | undefined>();
+    yield* createAgentNotices({
+      onUnseenChanged: () => undefined,
+      onPanelFocusChanged: () => () => undefined,
+      signedInAs: () => "reader@example.com",
+      accountId: () => READER,
+      onAccountChanged: () => () => undefined,
+      followAccountInbox: () => Stream.never,
+      accounts: Stream.never,
+      onInboxChanged: () => undefined,
+      inboxFeed: Stream.never,
+      threads: Stream.fromQueue(threads),
+      later: Stream.never,
+      remindsLater: false,
+      sound: () => ({
+        when,
+        sound: APP_SETTING_DEFAULTS.completionSound,
+        askSound: APP_SETTING_DEFAULTS.askSound,
+      }),
+      notify: () => notifies,
+      taskName: () => undefined,
+      open: (place) => opened.push(place),
+      report: () => undefined,
+    }).pipe(
+      Effect.provideService(AgentNoticeDoors, {
+        post: (notice) => posted.push(notice),
+        badge: () => undefined,
+        chime: (sound) => chimed.push(sound),
+      }),
+    );
+
+    const standing = threadOf(said("standing", TEAMMATE, `Earlier ${MENTION}`, 10));
+    const fresh = threadOf(said("fresh", TEAMMATE, `**Look** at this, ${MENTION}`, 20));
+
+    const others = [
+      threadOf(said("own", READER, `Note to ${MENTION}`, 21)),
+      threadOf(said("plain", TEAMMATE, "No one named", 22)),
+      threadOf(said("older-page", TEAMMATE, `Long ago ${MENTION}`, 1)),
+    ];
+
+    yield* Queue.offer(threads, { readerId: READER, threads: [standing] });
+    yield* settle;
+    yield* Queue.offer(threads, { readerId: READER, threads: [fresh, standing, ...others] });
+    yield* settle;
+    yield* Queue.offer(threads, undefined);
+    yield* Queue.offer(threads, { readerId: READER, threads: [fresh, standing, ...others] });
+    yield* settle;
+    yield* TestClock.adjust(Duration.seconds(5));
+    yield* settle;
+    posted[0]?.onClick();
+
+    return { posted: posted.map(({ title, body }) => ({ title, body })), opened, chimed };
+  });
+
+it.effect(
+  "a teammate's new mention is told once, with the Needs you sound, and opens its message; the reader's own, one standing at launch, and one off an older page are not",
+  () =>
+    Effect.gen(function* () {
+      const told = yield* mentionsTold(SOUND_WHEN.BACKGROUND, true);
+
+      assert.deepEqual(told, {
+        posted: [{ title: "Ada Lovelace", body: "Look at this, @Reader" }],
+        opened: [{ kind: LINK_DESTINATION.MESSAGE, agentId: "manager-1", messageId: "fresh" }],
+        chimed: [APP_SETTING_DEFAULTS.askSound],
+      });
+    }),
+);
+
+it.effect("a teammate's mention is silent where the reader turned sounds and notices off", () =>
+  Effect.gen(function* () {
+    const told = yield* mentionsTold(SOUND_WHEN.OFF, false);
+
+    assert.deepEqual([told.posted, told.chimed], [[], []]);
+  }),
 );

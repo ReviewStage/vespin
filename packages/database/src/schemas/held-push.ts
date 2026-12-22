@@ -15,6 +15,7 @@ export const heldPush = pgTable(
     inboxItemId: uuid("inbox_item_id").references(() => inboxItem.id, { onDelete: "cascade" }),
     agentId: uuid("agent_id").references(() => agentTable.id, { onDelete: "cascade" }),
     turnId: text("turn_id"),
+    chatId: text("chat_id"),
     heldAt: timestamptz("held_at").notNull(),
   },
   (table) => [
@@ -22,7 +23,7 @@ export const heldPush = pgTable(
     uniqueIndex("held_push_user_agent").on(table.userId, table.agentId),
     check(
       "held_push_one_subject",
-      sql`(${table.inboxItemId} is not null) <> (${table.agentId} is not null and ${table.turnId} is not null)`,
+      sql`(${table.inboxItemId} is not null) <> (${table.agentId} is not null and (${table.turnId} is not null) <> (${table.chatId} is not null))`,
     ),
   ],
 );

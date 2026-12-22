@@ -1,5 +1,6 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { LATER_SUBJECT, type LaterSubjectKind } from "@repo/database/later-vocabulary";
+import { readAgentReadThrough } from "@repo/database/models/agent-chat-reads";
 import {
   type Agent,
   type AgentLatestTurn,
@@ -12,6 +13,7 @@ import {
   transactionArmingDueChecks,
 } from "@repo/database/models/due-checks";
 import {
+  holdMentionPush,
   holdThreadPush,
   holdTurnPush,
   readOverdueHolders,
@@ -25,13 +27,17 @@ import {
   readOverdueLaterReminders,
   takeDueLaterItems,
 } from "@repo/database/models/later-items";
+import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { latestTurnsOf, turnSendersOf } from "@repo/database/models/message-reads";
 import { readLastActive } from "@repo/database/models/presence-store";
 import { listPushDevices, type PushDevice } from "@repo/database/models/push-device-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
+import { readThreadMarks } from "@repo/database/models/thread-reads";
 import { turnAsker } from "@repo/database/models/turn-asker";
+import { readAccountNames } from "@repo/database/models/workspace-store";
 import type { SettledAgentTurn } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import {
   agentFailureWords,
   LIMIT_REACHED_WORDS,
@@ -53,6 +59,7 @@ import {
   recommendedLabels,
 } from "@repo/features/inbox-wire";
 import { clippedWords, markdownPlainText } from "@repo/features/markdown-plain-text";
+import { MENTION_KIND, mentionsIn } from "@repo/features/mention-link";
 import { agentName } from "@repo/features/model-label";
 import { PRESENCE } from "@repo/features/presence-wire";
 import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
@@ -176,7 +183,8 @@ interface MemberNotification {
 
 type HoldSubject =
   | { readonly itemId: string }
-  | { readonly agentId: string; readonly turnId: string };
+  | { readonly agentId: string; readonly turnId: string }
+  | { readonly agentId: string; readonly chatId: string };
 
 interface InboxPushIds {
   readonly itemId: string;
@@ -447,7 +455,9 @@ function holdFor(userId: string, subject: HoldSubject, presentUntil: number) {
   const held =
     "itemId" in subject
       ? holdThreadPush(userId, subject.itemId)
-      : holdTurnPush(userId, subject.agentId, subject.turnId);
+      : "chatId" in subject
+        ? holdMentionPush(userId, subject.agentId, subject.chatId)
+        : holdTurnPush(userId, subject.agentId, subject.turnId);
 
   return transactionArmingDueChecks(
     Effect.andThen(
@@ -698,6 +708,81 @@ export function pushThreadPost(
   });
 }
 
+interface ChatMention {
+  readonly chatId: string;
+  readonly authorName: string;
+  readonly text: string;
+}
+
+function mentionNotification(
+  userId: string,
+  agent: Agent,
+  { chatId, authorName, text }: ChatMention,
+): Effect.Effect<NotificationCompose, never, DatabaseServices> {
+  return Effect.gen(function* () {
+    const taskName = yield* readTaskName(userId, agent.taskId);
+    const alert = alertOf(authorName, bodyWords(text), contextSubtitle(agentName(agent), taskName));
+
+    const payload = (badge: number): ApnsPayload => ({
+      aps: {
+        alert,
+        "thread-id": agent.taskId ?? agent.id,
+        "mutable-content": 1,
+        sound: "default",
+        badge,
+      },
+      kind: PUSH_KIND.MENTION,
+      agentId: agent.id,
+      chatId,
+    });
+
+    return (badge) => ({
+      pushType: APNS_PUSH_TYPE.ALERT,
+      collapseId: chatId,
+      payload: withMarkdown(payload(badge), text, alert.body),
+    });
+  });
+}
+
+export function pushChatMentions(
+  senderId: string,
+  agentId: string,
+  chat: { readonly id: string; readonly text: string },
+): Effect.Effect<void, StoreFailure, DatabaseServices> {
+  const mentioned = new Set(
+    mentionsIn(chat.text, null).flatMap(({ mention }) =>
+      mention.kind === MENTION_KIND.PERSON && mention.userId !== senderId ? [mention.userId] : [],
+    ),
+  );
+
+  if (mentioned.size === 0) return Effect.void;
+
+  return Effect.gen(function* () {
+    const authorName = (yield* readAccountNames([senderId])).get(senderId);
+
+    if (authorName === undefined) return;
+
+    yield* Effect.forEach(
+      mentioned,
+      (userId) =>
+        Effect.gen(function* () {
+          const agent = yield* readVisibleAgent(userId, agentId);
+
+          if (Option.isNone(agent)) return;
+
+          const compose = yield* mentionNotification(userId, agent.value, {
+            chatId: chat.id,
+            authorName,
+            text: chat.text,
+          });
+
+          yield* pushToMember(userId, compose, { agentId, chatId: chat.id });
+        }),
+      { discard: true },
+    );
+  });
+}
+
 export function pushThreadSettled(
   itemId: string,
 ): Effect.Effect<void, StoreFailure, DatabaseServices> {
@@ -780,9 +865,32 @@ function stillStandingTurn(userId: string, agentId: string, turnId: string) {
   });
 }
 
+function stillUnreadMention(userId: string, agentId: string, chatId: string) {
+  return Effect.gen(function* () {
+    const agent = yield* readVisibleAgent(userId, agentId);
+    const message = yield* readManagerChatMessage(userId, agentId, chatId);
+
+    if (Option.isNone(agent) || Option.isNone(message)) return Option.none();
+    const { authorName, text, threadRoot, createdAt } = message.value;
+
+    const [thread] = yield* readThreadMarks(userId, THREAD_KIND.MANAGER_CHAT, [
+      { agentId, threadId: threadRoot ?? chatId },
+    ]);
+
+    const chatRead = threadRoot === null ? yield* readAgentReadThrough(userId, agentId) : null;
+    const reads = [thread?.readThrough ?? null, chatRead];
+
+    if (reads.some((through) => through !== null && through >= createdAt)) return Option.none();
+
+    return Option.some(
+      yield* mentionNotification(userId, agent.value, { chatId, authorName, text }),
+    );
+  });
+}
+
 function heldNotification(hold: TakenHold) {
   return Effect.gen(function* () {
-    const { userId, inboxItemId, agentId, turnId } = hold;
+    const { userId, inboxItemId, agentId, turnId, chatId } = hold;
 
     if (inboxItemId !== null) {
       const post = yield* stillWaitingPost(userId, inboxItemId);
@@ -796,6 +904,10 @@ function heldNotification(hold: TakenHold) {
       );
 
       return Option.fromUndefinedOr(threadPostNotification(post.value, subtitle));
+    }
+
+    if (agentId !== null && chatId !== null) {
+      return yield* stillUnreadMention(userId, agentId, chatId);
     }
 
     if (agentId === null || turnId === null) return Option.none();

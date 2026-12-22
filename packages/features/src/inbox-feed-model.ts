@@ -35,7 +35,11 @@ import {
   type StartTitlePiece,
 } from "./inbox-wire.js";
 import { chatAskMessage } from "./manager-chat-ask.js";
-import { MANAGER_CHAT_INTENT, type ManagerChatIntent } from "./manager-chat-live.js";
+import {
+  MANAGER_CHAT_AUTHOR,
+  MANAGER_CHAT_INTENT,
+  type ManagerChatIntent,
+} from "./manager-chat-live.js";
 import type { ManagerThreadMessage, ManagerThreadView } from "./manager-threads-live.js";
 import { MENTION_KIND, mentionsIn } from "./mention-link.js";
 import { type NewLineMessage, wroteThroughOf } from "./new-line-model.js";
@@ -298,6 +302,18 @@ function threadMessageMentions(
     (readThrough === null || message.createdAt > readThrough) &&
     message.authorUserId !== readerId &&
     mentionsReader(message.text, readerId)
+  );
+}
+
+export function unreadTeammateMentions(
+  thread: ManagerThreadView,
+  readerId: string,
+): readonly ManagerThreadMessage[] {
+  return threadMessagesOf(thread).filter(
+    (message) =>
+      message.authorKind === MANAGER_CHAT_AUTHOR.PERSON &&
+      message.authorUserId !== null &&
+      threadMessageMentions(message, thread.readThrough, readerId),
   );
 }
 

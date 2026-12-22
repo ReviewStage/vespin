@@ -1,0 +1,2 @@
+ALTER TABLE "held_push" ADD COLUMN "chat_id" text;--> statement-breakpoint
+ALTER TABLE "held_push" DROP CONSTRAINT "held_push_one_subject", ADD CONSTRAINT "held_push_one_subject" CHECK (("inbox_item_id" is not null) <> ("agent_id" is not null and ("turn_id" is not null) <> ("chat_id" is not null)));

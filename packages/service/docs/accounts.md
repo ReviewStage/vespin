@@ -442,13 +442,17 @@ the signer alone, the provider token into the authorization header alone, and
 a log line names a status and Apple's reason, never a token, a payload, or a
 key.
 
-`inbox-pushes.ts` decides when to push, in three kinds of its own
+`inbox-pushes.ts` decides when to push, in four kinds of its own
 (`PUSH_KIND`) so one can be dropped alone: an agent's post that asks the
 member its thread waits on something (decide, do, or answer), any other post
 of an agent's on such a thread, both from the coding agent's thread tool
 (`agents/coder-host/inbox.ts`), and a failed turn of an agent the member
 started, from the settled-turn listener (`agents/coder-host/settled-turns.ts`);
-a Stop and a turn that finished well push nothing. A thread waits on one
+a Stop and a turn that finished well push nothing. The fourth is a member's
+message in a Manager's chat or its threads that mentions a teammate
+(`pushChatMentions`): it goes to each member mentioned who can open the
+Manager, never the sender, under the sender's name, and a held one is dropped
+once its thread or chat is read. A thread waits on one
 member, as its Slack DM does, and only that member's phones are pushed. An
 alert says the thread's or the agent's title over the message's first line,
 its `thread-id` the task (or the agent with none), its `category`

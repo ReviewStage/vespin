@@ -94,6 +94,7 @@ import {
   type MemberAnswer,
   recordedAnswerHanded,
   replyChatOf,
+  replyMentionsPushed,
   retiredRefusal,
   settledForAgent,
   threadLine,
@@ -396,13 +397,20 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
       asChat,
     );
 
-    yield* steerAgent(agentSessions, writer, userId, agent.value, {
+    const steered = yield* steerAgent(agentSessions, writer, userId, agent.value, {
       ...heard,
       attachments: note.files,
       clientKey,
       sender: yield* memberSenderOf(userId),
       metadata: threadLine(THREAD_LINE_EVENT.CLOSE, itemId),
     });
+
+    yield* replyMentionsPushed(
+      userId,
+      taken.agentId,
+      "chat" in heard ? heard.chat : undefined,
+      steered,
+    );
   });
 
   yield* handedOver.pipe(
@@ -616,7 +624,8 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     const agentSessions = yield* routedSessions<TypedTurn>(userId);
     const note = yield* chatThreadNote(agent.value, item.key);
     const chat = yield* replyChatOf(userId, agent.value, item, { text, clientKey });
-    yield* steerAgent(agentSessions, writer, userId, agent.value, {
+
+    const steered = yield* steerAgent(agentSessions, writer, userId, agent.value, {
       text: `${inboxThreadMessage(item, text)}${note}`,
       attachments,
       clientKey,
@@ -624,6 +633,8 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
       metadata: threadLine(THREAD_LINE_EVENT.MESSAGE, item.id),
       ...(chat === undefined ? undefined : { chat }),
     });
+
+    yield* replyMentionsPushed(userId, item.agentId, chat, steered);
   });
 
   yield* handedOver.pipe(

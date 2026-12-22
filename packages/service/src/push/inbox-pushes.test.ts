@@ -20,6 +20,7 @@ import {
 import { stampPresence } from "@repo/database/models/presence-store";
 import { registerPushDevice, setPushDeviceNotify } from "@repo/database/models/push-device-store";
 import { createTask } from "@repo/database/models/task-store";
+import { markThreadRead } from "@repo/database/models/thread-reads";
 import {
   type SettledAgentTurn,
   SettledTurnListener,
@@ -29,14 +30,20 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages, turns } from "@repo/database/schemas/storage";
-import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import {
+  CONVERSATION_RUNTIME,
+  MESSAGE_SENDER,
+  VISIBILITY,
+} from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
+  joinWorkspace,
   openInboxItem,
   openManagerAgent,
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
+import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { DEVICE_LAUNCH_STEP } from "@repo/features/device-agent-wire";
 import { PUSH_CATEGORY, PUSH_KIND } from "@repo/features/inbox-push-wire";
@@ -81,6 +88,7 @@ import { recordingApnsSender } from "../testing/apns-fake.js";
 import {
   heldPushDueCheck,
   laterReminderDueCheck,
+  pushChatMentions,
   pushSettledTurn,
   pushThreadPost,
   pushThreadSettled,
@@ -1368,4 +1376,90 @@ it.layer(getTestDB())("PR 1 push copy, suppression, subtitles, and TTL", (it) =>
       );
     },
   );
+});
+
+const mentionOf = (userId: string) => `[@Someone](https://vespin.dev/stage/person/${userId})`;
+
+const teammatesOnManager = Effect.gen(function* () {
+  const sender = yield* memberAwayPhone;
+  const teammate = yield* memberAwayPhone;
+  const outsider = yield* memberAwayPhone;
+  const workspaceId = yield* openWorkspace(sender);
+  yield* joinWorkspace(workspaceId, teammate);
+  const manager = yield* openManagerAgent(sender, workspaceId);
+
+  return { sender, teammate, outsider, manager };
+});
+
+it.layer(getTestDB())("a teammate mention's phone alert", (it) => {
+  it.effect(
+    "reaches the mentioned teammate under the sender's name, never the sender, nor anyone who can't open the chat",
+    () => {
+      const apns = recordingApnsSender();
+
+      return Effect.gen(function* () {
+        const { sender, teammate, outsider, manager } = yield* teammatesOnManager;
+        const chatId = randomUUID();
+        const mentions = [sender, teammate, teammate, outsider].map(mentionOf).join(" ");
+
+        yield* pushChatMentions(sender, manager.id, { id: chatId, text: `**Look** ${mentions}` });
+
+        expect(apns.sent).toHaveLength(1);
+        expect(apns.sent[0]?.payload).toMatchObject({
+          kind: PUSH_KIND.MENTION,
+          agentId: manager.id,
+          chatId,
+          aps: {
+            alert: { title: "Test User", body: "Look @Someone @Someone @Someone @Someone" },
+            sound: "default",
+          },
+        });
+
+        yield* (yield* Database)
+          .update(agentTable)
+          .set({ visibility: VISIBILITY.PRIVATE })
+          .where(eq(agentTable.id, manager.id));
+        yield* pushChatMentions(sender, manager.id, { id: chatId, text: mentions });
+
+        expect(apns.sent).toHaveLength(1);
+      }).pipe(
+        Effect.provide(dueCheckListener),
+        Effect.provide(Layer.mergeAll(apns.layer, noNetwork, memorySandbox().layer)),
+      );
+    },
+  );
+
+  it.effect("waits while the teammate is at their desk, then goes out only if still unread", () => {
+    const apns = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      const { sender, teammate, manager } = yield* teammatesOnManager;
+      const text = `Look ${mentionOf(teammate)}`;
+
+      const mentionedAtDesk = Effect.gen(function* () {
+        yield* stampPresence(teammate);
+        const { chatId } = yield* chatMessageOf(sender, manager.id, text);
+        yield* pushChatMentions(sender, manager.id, { id: chatId, text });
+
+        return chatId;
+      });
+
+      const read = yield* mentionedAtDesk;
+      yield* markThreadRead(
+        teammate,
+        { agentId: manager.id, kind: THREAD_KIND.MANAGER_CHAT, threadId: read },
+        yield* DateTime.nowAsDate,
+      );
+      yield* TestClock.adjust(Duration.minutes(3));
+      expect(apns.sent).toEqual([]);
+
+      const unread = yield* mentionedAtDesk;
+      expect(apns.sent).toEqual([]);
+      yield* TestClock.adjust(Duration.minutes(3));
+      expect(apns.sent.map(({ payload }) => payload["chatId"])).toEqual([unread]);
+    }).pipe(
+      Effect.provide(dueCheckListener),
+      Effect.provide(Layer.mergeAll(apns.layer, noNetwork, memorySandbox().layer)),
+    );
+  });
 });

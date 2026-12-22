@@ -29,7 +29,12 @@ import { Effect, Option } from "effect";
 import { inboxReplyChat } from "../agents/coder-host/manager-chat-line.js";
 import { chatThreadNote } from "../agents/coder-host/manager-chat-row.js";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
-import { agentTakingMessage, steerAgent } from "../agents/coder-host/steer.js";
+import {
+  agentTakingMessage,
+  STEER_OUTCOME,
+  type SteerChat,
+  steerAgent,
+} from "../agents/coder-host/steer.js";
 import type { TypedTurn } from "../agents/sessions/agent-sessions.js";
 import { memberSenderOf } from "../auth/caller-connection.js";
 import { reconsiderRunArchive } from "../automations/run-archive.js";
@@ -41,7 +46,7 @@ import {
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
-import { pushThreadSettled } from "../push/inbox-pushes.js";
+import { pushChatMentions, pushThreadSettled } from "../push/inbox-pushes.js";
 import { refreshItemWaitersAfterResponse } from "../push/live-activities.js";
 import { postChatAnswerToSlack, redrawChatAskInSlack } from "../slack/slack-chat-mirror.js";
 import {
@@ -70,6 +75,20 @@ export function threadSettled(itemId: string) {
     afterResponse("a settled thread's push", pushThreadSettled(itemId)),
     afterResponse("a settled ask's Slack post", redrawChatAskInSlack(itemId)),
   );
+}
+
+export function replyMentionsPushed(
+  userId: string,
+  agentId: string,
+  chat: SteerChat | undefined,
+  outcome: Effect.Success<ReturnType<typeof steerAgent>>,
+) {
+  return chat?.text === undefined || outcome === STEER_OUTCOME.REPEATED
+    ? Effect.void
+    : afterResponse(
+        "a chat reply's mention pushes",
+        pushChatMentions(userId, agentId, { id: chat.id, text: chat.text }),
+      );
 }
 
 export function settledForAgent(agentId: string, itemId: string) {
@@ -147,7 +166,7 @@ export const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
       asChat,
     );
 
-    yield* steerAgent(agentSessions, writer, userId, agent.value, {
+    const outcome = yield* steerAgent(agentSessions, writer, userId, agent.value, {
       ...heard,
       ...(heardFrom === undefined ? undefined : { text: `${heardFrom.lead}\n\n${heard.text}` }),
       attachments,
@@ -156,6 +175,15 @@ export const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
       pressedBy: message.pressedBy,
       metadata: threadLine(THREAD_LINE_EVENT.ANSWER, itemId),
     });
+
+    if (heardFrom === undefined) {
+      yield* replyMentionsPushed(
+        userId,
+        agentId,
+        "chat" in heard ? heard.chat : undefined,
+        outcome,
+      );
+    }
   });
 
   const handed = Effect.catchIf(handedOver, retiredRefusal, () => Effect.void);
