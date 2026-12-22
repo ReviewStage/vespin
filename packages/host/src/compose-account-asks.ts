@@ -22,7 +22,7 @@ import { samePrefix } from "@repo/features/allowed-command-model";
 import { allowedCommandsAnswerSchema } from "@repo/features/allowed-command-wire";
 import { COMPOSER_DRAFTS_READ } from "@repo/features/composer-draft-live";
 import { looksLikeCredential } from "@repo/features/credential-shape";
-import { GATE_CLOSED_BY } from "@repo/features/failure-facts";
+import { type FailureFacts, GATE_CLOSED_BY } from "@repo/features/failure-facts";
 import { githubTokenAnswerSchema } from "@repo/features/github-token-wire";
 import { HOSTS_READ } from "@repo/features/host-live";
 import type { DevicePresenceAnswer } from "@repo/features/host-wire";
@@ -31,11 +31,7 @@ import type { LIVE_READ } from "@repo/features/live-wire";
 import { MACHINE_ASKS_READ } from "@repo/features/machine-ask-live";
 import { MACHINES_READ } from "@repo/features/machine-live";
 import { WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
-import {
-  CHATGPT_DEVICE_LOGIN,
-  type ProviderKeysAnswer,
-  providerKeysAnswerSchema,
-} from "@repo/features/provider-key-wire";
+import { CHATGPT_DEVICE_LOGIN, type ProviderKeysAnswer } from "@repo/features/provider-key-wire";
 import { VIEW_CHOICES_READ } from "@repo/features/view-choice-live";
 import { GATEWAY_METHOD } from "@repo/gateway";
 import {
@@ -106,6 +102,7 @@ import {
   memoryForget,
   memorySave,
 } from "./memory-follow.js";
+import { type WorkspaceKeys, workspaceKeys } from "./provider-keys-workspaces.js";
 import {
   ALLOWED_COMMANDS_KIND,
   allowedCommandWritten,
@@ -284,23 +281,18 @@ interface FetchedReads {
   readonly presenceHold: AccountHeld;
   readonly keys: HeldFetch<string, AppProviderKeyList>;
   readonly keysHold: AccountHeld;
-  readonly keysShown: KeysShown;
+  readonly keysAt: KeysAt;
+  readonly byWorkspace: WorkspaceKeys;
   readonly token: HeldFetch<string, AppGitHubToken>;
   readonly tokenHold: AccountHeld;
   readonly commands: HeldFetch<string, AppAllowedCommandList>;
   readonly commandsHold: AccountHeld;
 }
 
-interface KeysShown {
-  laid: boolean;
-  laidFor: string | undefined;
-  switched: boolean;
-}
-
-function keysLaid(keysShown: KeysShown, workspaceId: string | undefined): void {
-  keysShown.laid = true;
-  keysShown.laidFor = workspaceId;
-  keysShown.switched = false;
+interface KeysAt {
+  asking: string | undefined;
+  waiting: boolean;
+  laid: { readonly userId: string; readonly workspaceId: string | undefined } | undefined;
 }
 
 function deviceSettled(answer: ChatGptDevicePollAnswerView): boolean {
@@ -319,11 +311,6 @@ function keyListOf(answer: ProviderKeysAnswer): AppProviderKeyList {
     ? { keys: answer.keys }
     : { keys: answer.keys, subscriptions: answer.subscriptions };
 }
-
-const keptProviderKeysSchema = Schema.Struct({
-  keys: providerKeysAnswerSchema.fields.keys,
-  subscriptions: providerKeysAnswerSchema.fields.subscriptions,
-});
 
 const keptGitHubTokenSchema = Schema.Struct({ token: githubTokenAnswerSchema.fields.token });
 
@@ -498,39 +485,59 @@ function fetchedReads(
     const gate = gateOf(dependencies);
     const presence = yield* fetchedPresence(dependencies, asked);
     const shown = keysWorkspaceOf(dependencies);
-    const keysShown: KeysShown = { laid: false, laidFor: undefined, switched: false };
+    const keysWorkspace = dependencies.keysWorkspace;
+
+    const byWorkspace = workspaceKeys({
+      shown,
+      waits: keysWorkspace !== undefined,
+      held: dependencies.held,
+    });
+
+    const keysAt: KeysAt = { asking: undefined, waiting: false, laid: undefined };
 
     const keys = yield* heldFetch<typeof LIVE_READ.PROVIDER_KEYS, string>({
-      kept: keptAccountRead(
-        dependencies,
-        "providerKeys",
-        keptProviderKeysSchema,
-        (list: AppProviderKeyList) => list,
-        (kept): AppProviderKeyList => kept,
-      ),
+      kept: NOT_STORED,
       empty: NO_KEYS_HELD,
       path: (userId) => [userId],
       gate,
       focus,
       fetch: (userId, held) =>
         userId === accountId()
-          ? Effect.gen(function* () {
-              const workspaceId = yield* shown();
+          ? Effect.gen(function* (): Effect.fn.Return<
+              Option.Option<AppProviderKeyList>,
+              FailureFacts
+            > {
+              keysAt.waiting = true;
+              const workspaceId = yield* byWorkspace.told;
+              keysAt.waiting = false;
+              keysAt.asking = workspaceId;
+
+              if (held === undefined) {
+                const kept = yield* byWorkspace.listed(userId, workspaceId);
+
+                if (kept !== undefined) yield* keys.shown(userId, kept, false);
+              }
+
               const answer = yield* asked(client.readProviderKeys(workspaceId));
 
               if ("failure" in answer) return yield* unfetched(answer.cause);
-
-              if ((yield* shown()) !== workspaceId) return Option.none();
-              keysLaid(keysShown, workspaceId);
               const list = keyListOf(answer);
+              yield* byWorkspace.keep(userId, workspaceId, list);
+              keysAt.laid = { userId, workspaceId };
               const moved = held !== undefined && JSON.stringify(held) !== JSON.stringify(list);
 
               if (moved) yield* dependencies.modelsMoved;
 
               return Option.some(list);
-            })
+            }).pipe(
+              Effect.ensuring(
+                Effect.sync(() => {
+                  keysAt.waiting = false;
+                  keysAt.asking = undefined;
+                }),
+              ),
+            )
           : Effect.succeed(Option.none()),
-      refuses: () => keysShown.switched,
       tell: yield* besidePool(
         dependencies.pool,
         PROVIDER_KEYS_KIND,
@@ -538,20 +545,32 @@ function fetchedReads(
       ),
     });
 
-    const keysMoved = dependencies.keysWorkspace?.moved;
+    const workspaceMoved = Effect.gen(function* () {
+      const userId = accountId();
+      const next = yield* shown();
 
-    if (keysMoved !== undefined) {
+      if (userId === undefined || next === undefined) return;
+      const laid = keysAt.laid;
+
+      if (laid?.userId !== userId || laid.workspaceId !== next) {
+        const read = yield* byWorkspace.listed(userId, next);
+        const overtakes = keysAt.asking !== undefined && keysAt.asking !== next;
+        yield* keys.shown(userId, read, overtakes);
+        keysAt.laid = { userId, workspaceId: next };
+        yield* dependencies.modelsMoved;
+      }
+
+      const delivers = keysAt.waiting || keysAt.asking === next;
+      byWorkspace.heard();
+
+      if (!delivers) yield* retriedFor(accountId, keys);
+    });
+
+    if (keysWorkspace !== undefined) {
       yield* Effect.forkScoped(
         Effect.scoped(
-          Effect.flatMap(keysMoved, (moves) =>
-            Stream.runForEach(moves, () =>
-              Effect.andThen(
-                Effect.map(shown(), (next) => {
-                  keysShown.switched = keysShown.laid && keysShown.laidFor !== next;
-                }),
-                retriedFor(accountId, keys),
-              ),
-            ),
+          Effect.flatMap(keysWorkspace.moved, (moves) =>
+            Stream.runForEach(moves, () => workspaceMoved),
           ),
         ),
       );
@@ -616,7 +635,8 @@ function fetchedReads(
       commandsHold: yield* accountHeld(commands, accountId),
       keys,
       keysHold: yield* accountHeld(keys, accountId),
-      keysShown,
+      keysAt,
+      byWorkspace,
       token,
       tokenHold: yield* accountHeld(token, accountId),
     };
@@ -627,26 +647,37 @@ function writesAnswered(
   dependencies: AccountAsksDependencies,
   {
     keys,
-    keysShown,
+    keysAt,
+    byWorkspace,
     token,
     commands,
-  }: Pick<FetchedReads, "keys" | "keysShown" | "token" | "commands">,
+  }: Pick<FetchedReads, "keys" | "keysAt" | "byWorkspace" | "token" | "commands">,
 ) {
   const shown = keysWorkspaceOf(dependencies);
 
   const keysAnswered = (sentFor: string | undefined, answer: ProviderKeysAnswerView) =>
-    Effect.flatMap(shown(), (workspaceId) => {
+    Effect.suspend(() => {
       const userId = dependencies.accountId();
 
-      return userId === undefined || workspaceId !== sentFor || !("keys" in answer)
-        ? Effect.void
-        : Effect.andThen(
-            Effect.andThen(
-              Effect.sync(() => keysLaid(keysShown, sentFor)),
-              keys.answered(userId, keyListOf(answer)),
-            ),
-            dependencies.modelsMoved,
-          );
+      if (userId === undefined || !("keys" in answer)) return Effect.void;
+      const list = keyListOf(answer);
+
+      return Effect.andThen(
+        byWorkspace.keep(userId, sentFor, list),
+        Effect.flatMap(shown(), (workspaceId) =>
+          workspaceId === sentFor
+            ? Effect.andThen(
+                Effect.andThen(
+                  Effect.sync(() => {
+                    keysAt.laid = { userId, workspaceId: sentFor };
+                  }),
+                  keys.answered(userId, list),
+                ),
+                dependencies.modelsMoved,
+              )
+            : Effect.void,
+        ),
+      );
     });
 
   const inShown = <A>(call: (workspaceId: string | undefined) => Effect.Effect<A>) =>
