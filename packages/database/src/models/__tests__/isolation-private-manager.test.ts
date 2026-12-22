@@ -13,16 +13,22 @@ import { MESSAGE_SEARCH_SORT, messageSearchWords } from "@repo/features/message-
 import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { and, eq, inArray } from "drizzle-orm";
-import { Effect, Option } from "effect";
+import { Effect, Option, Schema, Stream } from "effect";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
+import { agentFollower } from "../../schemas/agent-follower.js";
 import { member, user } from "../../schemas/auth.js";
 import { automation, automationRun } from "../../schemas/automation.js";
 import { inboxItem } from "../../schemas/inbox.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
 import { managerMember } from "../../schemas/manager-member.js";
+import { task as taskTable } from "../../schemas/task.js";
+import { taskBlock } from "../../schemas/task-block.js";
+import { taskFollower } from "../../schemas/task-follower.js";
 import { taskPageVersion } from "../../schemas/task-page.js";
 import { MANAGER_MEMBER_ROLE, VISIBILITY } from "../../storage-vocabulary.js";
+import { SyncListener } from "../../sync/listener.js";
+import { SyncNotificationSchema, TOPIC } from "../../sync/notification.js";
 import {
   getTestDB,
   joinManager,
@@ -52,7 +58,15 @@ import {
   takeOverAutomationCommitted,
   updateAutomation,
 } from "../automation-store.js";
+import {
+  addManagerMember,
+  listManagerMembers,
+  makeManagerPrivate,
+  managersOfSoleMember,
+  removeManagerMember,
+} from "../manager-member-store.js";
 import { searchMessages } from "../message-search.js";
+import { removeWorkspaceMember } from "../organization-store.js";
 import { addTaskBlock } from "../task-block-store.js";
 import { listPages, readPageById, writePage } from "../task-pages.js";
 import { createTask, listTasks, readTask, setTaskParent, updateTask } from "../task-store.js";
@@ -117,6 +131,11 @@ const openPrivateWork = Effect.gen(function* () {
 
   return { ...team, db, task, coder };
 });
+
+const memberIds = (managerId: string) =>
+  Effect.map(listManagerMembers(managerId), (members) =>
+    members.map(({ userId, role }) => [userId, role]),
+  );
 
 const removed = {
   standsStopped: () => Effect.succeed(true),
@@ -331,6 +350,275 @@ it.layer(getTestDB())(
 
             expect(made._tag).toBe("TaskManagerRefused");
           }
+        }),
+      );
+    });
+
+    describe("its members", () => {
+      const { OWNER, MEMBER } = MANAGER_MEMBER_ROLE;
+
+      it.effect("are added by a member alone, and only from the workspace", () =>
+        Effect.gen(function* () {
+          const { manager, creator, invited, others, task } = yield* openPrivateWork;
+          const [, , teammate] = others;
+          const outsider = yield* openAccount;
+
+          for (const userId of others) {
+            expect(Option.isNone(yield* addManagerMember(userId, manager.id, userId))).toBe(true);
+          }
+
+          expect(Option.isNone(yield* addManagerMember(invited, manager.id, outsider))).toBe(true);
+          expect(yield* memberIds(manager.id)).toHaveLength(2);
+
+          expect(Option.isSome(yield* addManagerMember(invited, manager.id, teammate ?? ""))).toBe(
+            true,
+          );
+          expect(yield* memberIds(manager.id)).toEqual(
+            expect.arrayContaining([
+              [creator, OWNER],
+              [invited, MEMBER],
+              [teammate, MEMBER],
+            ]),
+          );
+          expect(Option.isSome(yield* readTask(teammate ?? "", task.id))).toBe(true);
+        }),
+      );
+
+      it.effect(
+        "are removed by a member alone, the owner only by themselves, and hold none of its work after",
+        () =>
+          Effect.gen(function* () {
+            const { db, manager, creator, invited, others, task } = yield* openPrivateWork;
+            yield* updateTask(creator, task.id, { assigneeId: invited });
+            yield* db.insert(agentFollower).values({ agentId: manager.id, userId: invited });
+
+            for (const userId of others) {
+              expect(Option.isNone(yield* removeManagerMember(userId, manager.id, invited))).toBe(
+                true,
+              );
+            }
+
+            const held = yield* Effect.flip(removeManagerMember(invited, manager.id, creator));
+            expect(held._tag).toBe("ManagerOwnerHeld");
+
+            expect(yield* removeManagerMember(creator, manager.id, invited)).toEqual(
+              Option.some({ managerId: manager.id, heirId: null }),
+            );
+            expect(yield* memberIds(manager.id)).toEqual([[creator, OWNER]]);
+            expect(Option.isNone(yield* readTask(invited, task.id))).toBe(true);
+            expect(
+              yield* db
+                .select({ assignee: taskTable.assigneeId })
+                .from(taskTable)
+                .where(eq(taskTable.id, task.id)),
+            ).toEqual([{ assignee: null }]);
+            expect(
+              yield* db.select().from(taskFollower).where(eq(taskFollower.userId, invited)),
+            ).toEqual([]);
+            expect(
+              yield* db.select().from(agentFollower).where(eq(agentFollower.userId, invited)),
+            ).toEqual([]);
+          }),
+      );
+
+      it.effect(
+        "an owner who leaves the workspace hands it to the longest-standing member, and gets nothing back on rejoining",
+        () =>
+          Effect.gen(function* () {
+            const db = yield* Database;
+            const { workspace, manager, creator, invited, others } = yield* openTeam;
+            const [, , teammate = ""] = others;
+            yield* joinManager(manager.id, teammate);
+
+            for (const [userId, addedAt] of [
+              [creator, "2026-10-01T00:00:00Z"],
+              [teammate, "2026-10-02T00:00:00Z"],
+              [invited, "2026-10-03T00:00:00Z"],
+            ] as const) {
+              yield* db
+                .update(managerMember)
+                .set({ addedAt: new Date(addedAt) })
+                .where(
+                  and(eq(managerMember.agentId, manager.id), eq(managerMember.userId, userId)),
+                );
+            }
+
+            expect(yield* removeWorkspaceMember(workspace, creator)).toEqual([
+              { managerId: manager.id, heirId: teammate },
+            ]);
+            expect(yield* memberIds(manager.id)).toEqual([
+              [teammate, OWNER],
+              [invited, MEMBER],
+            ]);
+
+            yield* joinWorkspace(workspace, creator);
+            expect(Option.isNone(yield* readVisibleAgent(creator, manager.id))).toBe(true);
+
+            expect(yield* managersOfSoleMember(workspace, teammate)).toEqual([]);
+            yield* removeWorkspaceMember(workspace, invited);
+            expect(yield* managersOfSoleMember(workspace, teammate)).toEqual([manager.id]);
+          }),
+      );
+    });
+
+    describe("a public Manager made private", () => {
+      it.effect(
+        "hides its tasks and automations from all but its starter and the admin, and cuts what crossed",
+        () =>
+          Effect.gen(function* () {
+            const db = yield* Database;
+            const owner = yield* openAccount;
+            const starter = yield* openAccount;
+            const teammate = yield* openAccount;
+            const workspace = yield* openWorkspace(owner);
+            yield* joinWorkspace(workspace, starter);
+            yield* joinWorkspace(workspace, teammate);
+            const manager = yield* openManagerAgent(starter, workspace);
+            const other = yield* openManagerAgent(starter, workspace);
+
+            const made = (
+              name: string,
+              placed: { readonly managerAgentId?: string; readonly parentTaskId?: string } = {},
+            ) => createTask(starter, { organizationId: workspace, name, ...placed });
+
+            const open = yield* made("Open");
+            const under = yield* made("Under", { managerAgentId: manager.id });
+
+            const within = yield* made("Within", {
+              managerAgentId: manager.id,
+              parentTaskId: under.id,
+            });
+
+            const crossing = yield* made("Crossing", {
+              managerAgentId: manager.id,
+              parentTaskId: open.id,
+            });
+
+            const childOutside = yield* made("Child outside", { parentTaskId: under.id });
+            yield* addTaskBlock(starter, { blockedTaskId: open.id, blockerTaskId: under.id });
+            yield* addTaskBlock(starter, { blockedTaskId: within.id, blockerTaskId: under.id });
+            yield* updateTask(starter, under.id, { assigneeId: teammate });
+            const coder = yield* openTaskAgent(teammate, workspace, under.id);
+
+            const automated = (target: string) =>
+              Effect.map(createAutomation(starter, sweep(workspace, target)), Option.getOrThrow);
+
+            const onManager = yield* automated(manager.id);
+            const onCoder = yield* automated(coder);
+            const onOther = yield* automated(other.id);
+
+            yield* makeManagerPrivate(owner, manager.id);
+
+            expect(yield* memberIds(manager.id)).toEqual(
+              expect.arrayContaining([
+                [starter, MANAGER_MEMBER_ROLE.OWNER],
+                [owner, MANAGER_MEMBER_ROLE.MEMBER],
+              ]),
+            );
+
+            const reads = (userId: string) =>
+              Effect.gen(function* () {
+                const tasks = yield* listTasks(userId, workspace);
+                const automations = yield* listAutomations(userId);
+
+                return {
+                  manager: Option.isSome(yield* readVisibleAgent(userId, manager.id)),
+                  coder: Option.isSome(yield* readVisibleAgent(userId, coder)),
+                  tasks: tasks.map(({ id }) => id).toSorted(),
+                  automations: automations.map(({ id }) => id).toSorted(),
+                };
+              });
+
+            const everything = {
+              manager: true,
+              coder: true,
+              tasks: [open.id, under.id, within.id, crossing.id, childOutside.id].toSorted(),
+              automations: [onManager.id, onCoder.id, onOther.id].toSorted(),
+            };
+
+            expect(yield* reads(starter)).toEqual(everything);
+            expect(yield* reads(owner)).toEqual(everything);
+            expect(yield* reads(teammate)).toEqual({
+              manager: false,
+              coder: false,
+              tasks: [open.id, childOutside.id].toSorted(),
+              automations: [onOther.id],
+            });
+
+            const standing = yield* db
+              .select({
+                id: taskTable.id,
+                parent: taskTable.parentTaskId,
+                assignee: taskTable.assigneeId,
+              })
+              .from(taskTable)
+              .where(eq(taskTable.organizationId, workspace));
+
+            expect(new Map(standing.map(({ id, parent }) => [id, parent]))).toEqual(
+              new Map([
+                [open.id, null],
+                [under.id, null],
+                [within.id, under.id],
+                [crossing.id, null],
+                [childOutside.id, null],
+              ]),
+            );
+            expect(standing.some(({ assignee }) => assignee === teammate)).toBe(false);
+            expect(
+              yield* db.select().from(taskFollower).where(eq(taskFollower.userId, teammate)),
+            ).toEqual([]);
+
+            const blocks = yield* db
+              .select({ blocked: taskBlock.blockedTaskId })
+              .from(taskBlock)
+              .where(eq(taskBlock.blockerTaskId, under.id));
+
+            expect(blocks).toEqual([{ blocked: within.id }]);
+          }),
+      );
+
+      it.effect("wakes the workspace's open automation lists", () =>
+        Effect.gen(function* () {
+          const owner = yield* openAccount;
+          const workspace = yield* openWorkspace(owner);
+          const manager = yield* openManagerAgent(owner, workspace);
+          yield* createAutomation(owner, sweep(workspace, manager.id));
+          const { payloads } = yield* (yield* SyncListener).listen;
+
+          yield* makeManagerPrivate(owner, manager.id);
+
+          const woken = yield* payloads.pipe(
+            Stream.mapEffect((payload) => Schema.decodeEffect(SyncNotificationSchema)(payload)),
+            Stream.filter(
+              (heard) =>
+                "t" in heard &&
+                heard.t.some(
+                  ([kind, id]) => kind === TOPIC.WORKSPACE_AUTOMATIONS && id === workspace,
+                ),
+            ),
+            Stream.runHead,
+          );
+
+          expect(Option.isSome(woken)).toBe(true);
+        }),
+      );
+
+      it.effect("is not a Chief of Staff, nor one whose starter left the workspace", () =>
+        Effect.gen(function* () {
+          const owner = yield* openAccount;
+          const starter = yield* openAccount;
+          const workspace = yield* openWorkspace(owner);
+          yield* joinWorkspace(workspace, starter);
+          const chief = yield* openChiefOfStaff(starter, workspace);
+          const left = yield* openManagerAgent(starter, workspace);
+          yield* leaveWorkspace(workspace, starter);
+
+          for (const { id } of [chief, left]) {
+            const refused = yield* Effect.flip(makeManagerPrivate(owner, id));
+            expect(refused._tag).toBe("ManagerNotMadePrivate");
+          }
+
+          expect(Option.isSome(yield* readVisibleAgent(owner, left.id))).toBe(true);
         }),
       );
     });

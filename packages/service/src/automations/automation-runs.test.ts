@@ -609,6 +609,63 @@ it.layer(SUITE)("an automation's runs", (it) => {
   );
 
   it.effect(
+    "a run of a private Manager's automation whose creator was removed from it fails as manager-unreachable and starts nothing, and only that automation is turned off",
+    () =>
+      Effect.gen(function* () {
+        const { owner, automation, workspaceId } = yield* openAutomation();
+        const other = yield* openAccount;
+        yield* joinWorkspace(workspaceId, other);
+        const manager = yield* openPrivateManager(other, workspaceId);
+
+        const kept = Option.getOrThrow(
+          yield* createAutomation(owner, {
+            organizationId: workspaceId,
+            name: "Kept sweep",
+            trigger: automation.trigger,
+            action: automation.action,
+            guards: automation.guards,
+            nextRunAt: automation.nextRunAt,
+            webhookSecretHash: null,
+          }),
+        );
+
+        yield* Database.use((db) =>
+          db
+            .update(automationTable)
+            .set({ privateManagerId: manager.id })
+            .where(eq(automationTable.id, automation.id)),
+        );
+
+        const agentSessions = fakeAgentSessions();
+
+        const outcome = yield* executeAutomationRun(
+          agentSessions.sessionsFor,
+          yield* runNow({ ...automation, privateManagerId: manager.id }),
+        ).pipe(Effect.provide(services));
+
+        expect(outcome).toEqual({
+          status: AUTOMATION_RUN_STATUS.FAILED,
+          reason: AUTOMATION_RUN_REASON.MANAGER_UNREACHABLE,
+        });
+        expect(agentSessions.opened).toEqual([]);
+
+        const rows = yield* Database.use((db) =>
+          db
+            .select({ id: automationTable.id, enabled: automationTable.enabled })
+            .from(automationTable)
+            .where(eq(automationTable.organizationId, workspaceId)),
+        );
+
+        expect(new Map(rows.map(({ id, enabled }) => [id, enabled]))).toEqual(
+          new Map([
+            [automation.id, false],
+            [kept.id, true],
+          ]),
+        );
+      }),
+  );
+
+  it.effect(
     "a run's agent archived as its run finishes has its sandbox released by the next sweep, while a member's own agent used as long ago keeps its sandbox",
     () =>
       Effect.gen(function* () {

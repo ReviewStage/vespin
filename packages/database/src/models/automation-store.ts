@@ -298,7 +298,7 @@ export function failedRunToldTo(userId: string): SQL | undefined {
   );
 }
 
-function privateAutomationReadableBy(userId: string): SQL {
+function privateAutomationReadableBy(userId: string | typeof automation.userId): SQL {
   const targetReadable = exists(
     queryBuilder
       .select({ id: agentTable.id })
@@ -743,6 +743,15 @@ const writeSpent = SqlSchema.void({
     ),
 });
 
+const enabledPaused = (now: Date, which: SQL | undefined) =>
+  Database.use((db) =>
+    db
+      .update(automation)
+      .set({ enabled: false, updatedAt: now })
+      .where(and(which, eq(automation.enabled, true)))
+      .returning(AUTOMATION_COLUMNS),
+  );
+
 const writeLeaverPaused = SqlSchema.findAll({
   Request: Schema.Struct({
     organizationId: Schema.String,
@@ -751,19 +760,22 @@ const writeLeaverPaused = SqlSchema.findAll({
   }),
   Result: AutomationRowSchema,
   execute: ({ organizationId, userId, now }) =>
-    Database.use((db) =>
-      db
-        .update(automation)
-        .set({ enabled: false, updatedAt: now })
-        .where(
-          and(
-            eq(automation.organizationId, organizationId),
-            eq(automation.userId, userId),
-            eq(automation.enabled, true),
-          ),
-        )
-        .returning(AUTOMATION_COLUMNS),
+    enabledPaused(
+      now,
+      and(eq(automation.organizationId, organizationId), eq(automation.userId, userId)),
     ),
+});
+
+const writeManagerPaused = SqlSchema.findAll({
+  Request: Schema.Struct({ managerId: Schema.String, now: Schema.Date }),
+  Result: AutomationRowSchema,
+  execute: ({ managerId, now }) => enabledPaused(now, eq(automation.privateManagerId, managerId)),
+});
+
+const writeUnreachablePaused = SqlSchema.findAll({
+  Request: Schema.Struct({ id: Schema.String, now: Schema.Date }),
+  Result: AutomationRowSchema,
+  execute: ({ id, now }) => enabledPaused(now, eq(automation.id, id)),
 });
 
 const findAutomationToRun = SqlSchema.findOneOption({
@@ -1423,6 +1435,16 @@ export function pauseAutomationsOfLeaver(
   );
 }
 
+export function pauseAutomationsOfManager(
+  managerId: string,
+): TaskStoreEffect<readonly Automation[]> {
+  return Effect.flatMap(DateTime.nowAsDate, (now) => writeManagerPaused({ managerId, now }));
+}
+
+export function pauseUnreachableAutomation(id: string): TaskStoreEffect<readonly Automation[]> {
+  return Effect.flatMap(DateTime.nowAsDate, (now) => writeUnreachablePaused({ id, now }));
+}
+
 export function runArchivableAgentsOf(
   agentId: string,
 ): TaskStoreEffect<readonly ArchivableRunAgent[]> {
@@ -1444,22 +1466,31 @@ export function settleRunArchive(runId: string): TaskStoreEffect<void> {
   return Effect.flatMap(DateTime.nowAsDate, (now) => writeArchiveSettled({ runId, now }));
 }
 
-const findCreatorMembership = SqlSchema.findAll({
+const findCreatorStanding = SqlSchema.findOneOption({
   Request: Schema.String,
-  Result: Schema.Struct({ id: Schema.String }),
+  Result: Schema.Struct({ member: Schema.Boolean, reads: Schema.Boolean }),
   execute: (automationId) =>
     Database.use((db) =>
       db
-        .select({ id: automation.id })
+        .select({
+          member: sql<boolean>`${memberOfAutomationWorkspace(automation.userId)}`,
+          reads: sql<boolean>`${privateAutomationReadableBy(automation.userId)}`,
+        })
         .from(automation)
-        .where(
-          and(eq(automation.id, automationId), memberOfAutomationWorkspace(automation.userId)),
-        ),
+        .where(eq(automation.id, automationId)),
     ),
 });
 
-export function creatorStillMember(automationId: string): TaskStoreEffect<boolean> {
-  return Effect.map(findCreatorMembership(automationId), (rows) => rows.length > 0);
+export function creatorLostReason(
+  automationId: string,
+): TaskStoreEffect<AutomationRunReason | undefined> {
+  return Effect.map(findCreatorStanding(automationId), (standing) => {
+    if (Option.isNone(standing) || !standing.value.member) {
+      return AUTOMATION_RUN_REASON.CREATOR_LEFT;
+    }
+
+    return standing.value.reads ? undefined : AUTOMATION_RUN_REASON.MANAGER_UNREACHABLE;
+  });
 }
 
 export function withAutomationLocked<A, E, R>(

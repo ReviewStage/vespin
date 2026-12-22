@@ -9,7 +9,7 @@ import {
   attachRunTask,
   automationRunsOn,
   claimAutomationRun,
-  creatorStillMember,
+  creatorLostReason,
   failClaimedRun,
   readAutomationToRun,
   settleAutomationRun,
@@ -64,7 +64,7 @@ import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_API_ERROR } from "../http/http.js";
 import type { HostedRefusal } from "../http/http-effect.js";
 import type { ModelChoiceRefused } from "../providers/model-catalog.js";
-import { leaverAutomationsPaused } from "./automation-cadence.js";
+import { leaverAutomationsPaused, unreachableAutomationPaused } from "./automation-cadence.js";
 import { automationRunFailed, reconcileRunOutcome } from "./run-failures.js";
 
 type ActedRun = AutomationRun & {
@@ -458,9 +458,9 @@ const decide = (automationId: string, run: ActedRun, bypassPause = false) =>
       if (Option.isNone(read)) return { kind: DECISION.TAKEN } satisfies Decision;
       const automation = read.value;
 
-      if (!(yield* creatorStillMember(automationId))) {
-        const reason = AUTOMATION_RUN_REASON.CREATOR_LEFT;
+      const reason = yield* creatorLostReason(automationId);
 
+      if (reason !== undefined) {
         const settled = yield* settleAutomationRun(run.id, {
           status: AUTOMATION_RUN_STATUS.FAILED,
           reason,
@@ -703,6 +703,8 @@ const outcomeOf = Effect.fnUntraced(function* (
           decision.automation.userId,
           decision.automation.id,
         );
+      } else {
+        yield* unreachableAutomationPaused(decision.automation.id);
       }
 
       return {

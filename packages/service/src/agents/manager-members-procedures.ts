@@ -1,0 +1,37 @@
+import { pathUuid, type UserIdResolver } from "../http/http-effect.js";
+import { accountMiddleware, hosted } from "../orpc/base.js";
+import {
+  addManagerMemberAsked,
+  listManagerMembersAsked,
+  managerMadePrivateAsked,
+  removeManagerMemberAsked,
+} from "./manager-members.js";
+
+export interface ManagerMembersProcedureSeams {
+  resolveUserId: UserIdResolver;
+}
+
+export function managerMembersProcedures(seams: ManagerMembersProcedureSeams) {
+  const members = hosted.managerMembers.use(accountMiddleware(seams.resolveUserId));
+
+  return {
+    list: members.list.effect(function* ({ input, context }) {
+      return yield* listManagerMembersAsked(context.userId, yield* pathUuid(input.id));
+    }),
+    add: members.add.effect(function* ({ input, context }) {
+      const managerId = yield* pathUuid(input.params.id);
+
+      return yield* addManagerMemberAsked(context.userId, managerId, input.body.userId);
+    }),
+    remove: members.remove.effect(function* ({ input, context }) {
+      return yield* removeManagerMemberAsked(
+        context.userId,
+        yield* pathUuid(input.id),
+        input.userId,
+      );
+    }),
+    makePrivate: members.makePrivate.effect(function* ({ input, context }) {
+      return yield* managerMadePrivateAsked(context.userId, yield* pathUuid(input.id));
+    }),
+  };
+}

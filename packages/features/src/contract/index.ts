@@ -26,6 +26,7 @@ import { linkPreviewsContract } from "./link-previews.js";
 import { liveContract } from "./live.js";
 import { liveActivitiesContract } from "./live-activities.js";
 import { machineCommandsContract } from "./machine-commands.js";
+import { managerMembersContract } from "./manager-members.js";
 import { mcpClientsContract } from "./mcp-clients.js";
 import { mediaCommentsContract } from "./media-comments.js";
 import { messagesContract } from "./messages.js";
@@ -76,6 +77,7 @@ export type HostedContract = {
   admin: typeof adminContract;
   agentBrowserTabs: typeof agentBrowserTabsContract;
   agentFollowers: typeof agentFollowersContract;
+  managerMembers: typeof managerMembersContract;
   agentPages: typeof agentPagesContract;
   agentPorts: typeof agentPortsContract;
   agentPullRequests: typeof agentPullRequestsContract;
@@ -135,6 +137,7 @@ export const hostedContract: HostedContract = {
   admin: adminContract,
   agentBrowserTabs: agentBrowserTabsContract,
   agentFollowers: agentFollowersContract,
+  managerMembers: managerMembersContract,
   agentPages: agentPagesContract,
   agentPorts: agentPortsContract,
   agentPullRequests: agentPullRequestsContract,

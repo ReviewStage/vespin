@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import {
@@ -14,8 +14,9 @@ import { answerApproval, listPendingApprovals } from "@repo/database/models/agen
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
+import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import { CONVERSATION_RUNTIME, VISIBILITY } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
   joinWorkspace,
@@ -30,6 +31,7 @@ import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wi
 import { INTEGRATION_PROVIDER, type IntegrationProvider } from "@repo/features/integration-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
+import { eq } from "drizzle-orm";
 import {
   DateTime,
   Duration,
@@ -524,6 +526,32 @@ it.layer(SUITE)("the integrations' door", (it) => {
         assert.ok(Result.isSuccess(called), JSON.stringify(called));
         assert.deepEqual(heard.calls, [{ name: "list_issues", arguments: {} }]);
       }),
+  );
+
+  it.effect("a private Manager is handed none of its starter's connections", () =>
+    Effect.gen(function* () {
+      const { owner, admitted } = yield* managerAskedByDean;
+      const heard = hearing();
+      const services = doorServices(linearTokenOf(owner), heard, []);
+      expect(yield* nativeAgentConnections(admitted).pipe(Effect.provide(services))).toContain(
+        LINEAR,
+      );
+
+      yield* Database.use((db) =>
+        db
+          .update(agentTable)
+          .set({ visibility: VISIBILITY.PRIVATE })
+          .where(eq(agentTable.userId, owner)),
+      );
+
+      const called = yield* callConnectionTool(admitted, LINEAR, "list_issues", {}).pipe(
+        Effect.provide(services),
+      );
+
+      expect(yield* nativeAgentConnections(admitted).pipe(Effect.provide(services))).toEqual([]);
+      expect(Result.isFailure(called)).toBe(true);
+      expect(heard.calls).toEqual([]);
+    }),
   );
 
   it.effect(

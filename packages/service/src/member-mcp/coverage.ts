@@ -467,6 +467,12 @@ export const MEMBER_MCP_EXCLUSIONS = {
     counts: SCREEN_ONLY,
   },
   sent: { list: SCREEN_ONLY },
+  managerMembers: {
+    list: MEMBER_ONLY,
+    add: MEMBER_ONLY,
+    remove: MEMBER_ONLY,
+    makePrivate: MEMBER_ONLY,
+  },
   agentFollowers: {
     list: SCREEN_ONLY,
     follow: MEMBER_ONLY,

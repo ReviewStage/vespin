@@ -1,5 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { listAgentsOfLeaver } from "@repo/database/models/agent-store";
+import { listAgentsOfLeaver, readVisibleAgent } from "@repo/database/models/agent-store";
+import { managersOfSoleMember } from "@repo/database/models/manager-member-store";
 import {
   handOverWorkspace,
   removeWorkspaceMember,
@@ -16,6 +17,7 @@ import { Effect, Option } from "effect";
 import { archivedAgent } from "../agents/agent-change.js";
 import { everyTurnStoppedByStarter } from "../agents/coder-host/stop.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
+import { emptiedManagerClosed, heirTold } from "../agents/manager-members.js";
 import { deploymentSandboxDeletes } from "../agents/session-sandboxes.js";
 import { leaverAutomationsPaused } from "../automations/automation-cadence.js";
 import {
@@ -69,7 +71,9 @@ const leaverAgentsStopped = Effect.fn("web/leaverAgentsStopped")(function* (
   const agents = yield* hostedStoreOrUnavailable(listAgentsOfLeaver(workspaceId, leaverId));
   yield* everyTurnStoppedByStarter(STOPPER, agents);
   yield* Effect.forEach(
-    agents.filter((agent) => agent.kind === AGENT_KIND.MANAGER && !isChiefOfStaff(agent)),
+    agents.filter(
+      (agent) => agent.kind === AGENT_KIND.MANAGER && !isChiefOfStaff(agent) && !agent.isPrivate,
+    ),
     (manager) =>
       archivedAgent(deploymentSandboxDeletes, STOPPER, leaverId, manager, true, {
         by: AGENT_ARCHIVER.APP,
@@ -84,6 +88,27 @@ const leaverAgentsStopped = Effect.fn("web/leaverAgentsStopped")(function* (
   );
 });
 
+const leaverManagersClosed = Effect.fn("web/leaverManagersClosed")(function* (
+  workspaceId: string,
+  leaverId: string,
+) {
+  const emptied = yield* hostedStoreOrUnavailable(managersOfSoleMember(workspaceId, leaverId));
+  yield* Effect.forEach(
+    emptied,
+    (managerId) =>
+      Effect.gen(function* () {
+        const manager = yield* hostedStoreOrUnavailable(readVisibleAgent(leaverId, managerId));
+
+        if (Option.isSome(manager)) yield* emptiedManagerClosed(leaverId, manager.value);
+      }).pipe(
+        Effect.catch((refusal) =>
+          Effect.logWarning(`an emptied private Manager was not closed: ${refusal.error}`),
+        ),
+      ),
+    { discard: true },
+  );
+});
+
 const leaverSettled = (workspaceId: string, leaverId: string) =>
   leaverAutomationsPaused(workspaceId, leaverId).pipe(
     Effect.catch((failure) =>
@@ -92,6 +117,19 @@ const leaverSettled = (workspaceId: string, leaverId: string) =>
       ),
     ),
   );
+
+const memberDeparted = Effect.fn("web/memberDeparted")(function* (
+  workspaceId: string,
+  leaverId: string,
+) {
+  yield* leaverAgentsStopped(workspaceId, leaverId);
+  yield* leaverManagersClosed(workspaceId, leaverId);
+  const departures = yield* hostedStoreOrUnavailable(removeWorkspaceMember(workspaceId, leaverId));
+  yield* Effect.forEach(departures, (departure) => heirTold(leaverId, departure), {
+    discard: true,
+  });
+  yield* leaverSettled(workspaceId, leaverId);
+});
 
 export function memberChanged(
   userId: string,
@@ -116,9 +154,7 @@ export const workspaceMemberRemove = Effect.fn("web/workspaceMemberRemove")(func
   const role = yield* otherMemberRole(userId, workspace.id, removed);
 
   if (!removesMember(workspace.role, role)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-  yield* leaverAgentsStopped(workspace.id, removed);
-  yield* hostedStoreOrUnavailable(removeWorkspaceMember(workspace.id, removed));
-  yield* leaverSettled(workspace.id, removed);
+  yield* memberDeparted(workspace.id, removed);
   yield* memberChanged(userId, workspace.id, SERVER_WORKSPACE_MEMBER_ACTION.REMOVE);
 
   return yield* membersNow(workspace.id);
@@ -167,9 +203,7 @@ export const workspaceLeave = Effect.fn("web/workspaceLeave")(function* (
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   }
 
-  yield* leaverAgentsStopped(workspace.id, userId);
-  yield* hostedStoreOrUnavailable(removeWorkspaceMember(workspace.id, userId));
-  yield* leaverSettled(workspace.id, userId);
+  yield* memberDeparted(workspace.id, userId);
   yield* memberChanged(userId, workspace.id, SERVER_WORKSPACE_MEMBER_ACTION.LEAVE);
 
   return { workspaceId: workspace.id };
