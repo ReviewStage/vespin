@@ -279,6 +279,7 @@ function namingLines(
   ownTask: OwnTask | undefined,
   workspace: string,
   posts: boolean,
+  publishes: boolean,
 ): string[] {
   const home = `${LINK_ORIGIN}/${workspace}`;
   const item = posts ? " `/inbox/<item-id>`," : "";
@@ -288,7 +289,11 @@ function namingLines(
       ? ""
       : ` a file \`[@store.ts](https://github.com/${repository}/blob/HEAD/<path>)\`,`;
 
-  const pullRequest = `a pull request \`[@#42 Fix the refresh](https://github.com/${repository ?? EXAMPLE_REPOSITORY}/pull/42)\` (never a bare \`#42\`)`;
+  const pullRequest = `a pull request \`[@#42 Fix the refresh](https://github.com/${repository ?? EXAMPLE_REPOSITORY}/pull/42)\``;
+
+  const pasted = publishes
+    ? `: paste the \`mention\` that \`${AGENT_TOOL.OPEN_PULL_REQUEST}\` answers`
+    : "";
 
   const things =
     ownTask === undefined
@@ -297,6 +302,7 @@ function namingLines(
 
   return [
     `Name what the developer can open as a mention, \`[@name](target)\`, which ${PRODUCT_NAME} draws as a chip:${things}.`,
+    `Name a pull request to people and agents only by its mention${pasted}. Never write \`#42\` or \`PR #42\`, as plain text or in backticks, and never put a mention in backticks, which draws no chip.`,
     `Name a thing of ours by the id a tool answered, under \`${home}\`: \`/agent/<agent-id>\`, \`/task/<task-id>\`, \`/automation/<automation-id>\`, \`/person/<user-id>\`,${item} \`/task/<task-id>/page/<page-id>\`, or \`/agent/<agent-id>/page/<page-id>\` for a page on no task.`,
     "Tag a person by their mention link, never a bare `@Name`.",
     "Write a date or time to people as a date chip, `[@<label>](mention://date/<ISO>)`, with its offset for a time (`mention://date/2026-11-24T20:49-05:00`) and a range as `<start>/<end>`, never as typed UTC.",
@@ -419,7 +425,7 @@ export function coderInstructions(
           closed: !memberToken && wakesOff.includes(GITHUB_WAKE.CLOSED),
           dequeued: !memberToken && wakesOff.includes(GITHUB_WAKE.DEQUEUED),
         })),
-    ...namingLines(repository, ownTask, workspace, posts || asks),
+    ...namingLines(repository, ownTask, workspace, posts || asks, publishes),
   ];
 
   return lines.join("\n");

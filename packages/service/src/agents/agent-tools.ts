@@ -63,6 +63,7 @@ import {
   AGENT_MACHINE,
   AGENT_STATUS,
   type AgentFailure,
+  type AgentPullRequest,
   type AgentPullRequestAnswer,
   type AgentRunsOnRequest,
   type AgentStartFrom,
@@ -86,6 +87,7 @@ import {
 } from "@repo/features/device-agent-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
 import { HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
+import { mentionMarkdownLink } from "@repo/features/link-grammar";
 import { cleanMachineName, machineName } from "@repo/features/machine-name";
 import { type ManagerFace, managerFacePickSchema } from "@repo/features/manager-face";
 import { resolvedManagerInstructions } from "@repo/features/manager-templates";
@@ -1012,7 +1014,7 @@ export const CODER_READ_AGENT_TOOL = {
   name: AGENT_TOOL.READ_AGENT,
   description:
     "Read one agent of your workspace by its id, on any task and started by any member: " +
-    `what ${AGENT_TOOL.LIST_AGENTS} says of it, the branch it pushed and its pull request, ` +
+    `what ${AGENT_TOOL.LIST_AGENTS} says of it, the branch it pushed and its pull request, whose mention is its link ready to paste, ` +
     `and ${TRANSCRIPT_PAGE_WORDS} Pass includeInstructions: true to also read a Manager's ` +
     "resolved standing instructions on agent.instructions (for example, before editing them " +
     `with ${AGENT_TOOL.UPDATE_AGENT}). Read one to learn why an agent went quiet, what it is ` +
@@ -2223,6 +2225,12 @@ const agentStandingOf = (caller: AgentCaller, agentId: string, includeInstructio
     });
   });
 
+export function pullRequestMention(
+  pullRequest: Pick<AgentPullRequest, "number" | "title" | "url">,
+): string {
+  return mentionMarkdownLink(`#${pullRequest.number} ${pullRequest.title}`, pullRequest.url);
+}
+
 export function runReadAgent(
   call: AgentReadCall,
   input: UnparsedWireValue,
@@ -2245,6 +2253,7 @@ export function runReadAgent(
       if (Option.isNone(found)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
       const { agent, reading, queue } = found.value;
       const published = yield* publishedOf(callerUserId(call.caller), agent);
+      const pullRequest = published?.pullRequest ?? null;
       const read = yield* transcriptPage(agent, page);
 
       if (read === undefined) return agentToolRejected(AGENT_TOOL_REFUSAL.UNREADABLE_TRANSCRIPT);
@@ -2254,7 +2263,15 @@ export function runReadAgent(
         agent: reading,
         ...(published === undefined
           ? undefined
-          : { published: { branch: published.branch, pullRequest: published.pullRequest } }),
+          : {
+              published: {
+                branch: published.branch,
+                pullRequest:
+                  pullRequest === null
+                    ? null
+                    : { ...pullRequest, mention: pullRequestMention(pullRequest) },
+              },
+            }),
         ...(queue === undefined ? undefined : { queue }),
         ...pageAnswer(page, read, readAgentEntry),
       };

@@ -24,6 +24,7 @@ import {
   callerUserId,
   cutOnLine,
   orStoreRefusal,
+  pullRequestMention,
   standingsOf,
 } from "./agent-tools.js";
 import { githubReadRefusal } from "./asked-pull-request.js";
@@ -75,7 +76,7 @@ const readChangesAsked = Schema.decodeUnknownResult(READ_AGENT_CHANGES_INPUT);
 
 export const READ_AGENT_CHANGES_WORDS =
   "as its Pull request and Changes tabs show it: the repository it works in, the branch it " +
-  "pushed, and the pull request from it as GitHub holds it now, with its number, title, link, " +
+  "pushed, and the pull request from it as GitHub holds it now, with its number, title, link, mention ready to paste, " +
   `state (${Object.values(PULL_REQUEST_STATE).join(", ")}), the head commit it stands on ` +
   `(headSha), which a merge names, its checks (${Object.values(CHECK_SUMMARY).join(", ")}), ` +
   "the lines it adds and removes, who opened it, its reviewers and where each stands, its " +
@@ -168,6 +169,7 @@ export function runReadAgentChanges(
         branch,
         pullRequest: {
           ...pullRequest,
+          mention: pullRequestMention(pullRequest),
           ...(headSha === undefined ? undefined : { headSha }),
           ...(writtenAs === undefined ? undefined : { writtenAs }),
           files: files.map((file) => ({
