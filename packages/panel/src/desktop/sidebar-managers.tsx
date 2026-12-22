@@ -12,12 +12,14 @@ import {
 } from "@repo/features/workspace-managers-model";
 import {
   BUTTON_SIZE,
+  GAP,
   GROUP_ACTION_STATE,
   GroupAction,
   GroupHeader,
   IconButton,
   NavItem,
   PlusIcon,
+  Stack,
   Tooltip,
   useMenu,
 } from "@repo/ui";
@@ -413,26 +415,31 @@ export function ChiefOfStaffGroup({
       aria-label={SIDEBAR_AGENT_HEAD.CHIEF_OF_STAFF}
       data-row-drop={drops === undefined ? undefined : MANAGERS_DROP_ZONE}
     >
-      <ChiefOfStaffWorkContext value={work}>
-        <ReplayMask>
-          <AgentRun
-            tops={tops}
-            tasks={tasks}
-            shown={tasks.shown && inSight}
-            runs={runs}
-            drops={false}
-            onMove={undefined}
-            onDropOut={
-              dropOut === undefined
-                ? undefined
-                : (agent, zone, at) => {
-                    if (agent.id !== chief.id) dropOut(agent, zone, at);
-                  }
-            }
-            onCarried={drops?.onCarried}
-          />
-        </ReplayMask>
-      </ChiefOfStaffWorkContext>
+      <Stack gap={GAP.ROW}>
+        <ChiefOfStaffWorkContext value={work}>
+          <ReplayMask>
+            <AgentRun
+              tops={tops}
+              tasks={tasks}
+              shown={tasks.shown && inSight}
+              runs={runs}
+              drops={false}
+              onMove={undefined}
+              onDropOut={
+                dropOut === undefined
+                  ? undefined
+                  : (agent, zone, at) => {
+                      if (agent.id !== chief.id) dropOut(agent, zone, at);
+                    }
+              }
+              onCarried={drops?.onCarried}
+            />
+          </ReplayMask>
+        </ChiefOfStaffWorkContext>
+        <NavItem icon={<PlusIcon />} onClick={() => askNewManager.current()}>
+          {NEW_MANAGER}
+        </NavItem>
+      </Stack>
       <NewManagerCard tasks={tasks} asking={askNewManager} onOpen={onOpen} />
     </nav>
   );
