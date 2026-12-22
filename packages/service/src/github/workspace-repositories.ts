@@ -379,7 +379,7 @@ export const setWorkspaceTokenRepositories = /* @__PURE__ */ Effect.fnUntraced(f
         named,
       );
 
-  yield* workspaceDriveBuildStarted(workspaceId);
+  yield* workspaceSeedBuildsStarted(workspaceId);
 
   return yield* workspaceTokenRepositories(userId, workspaceId);
 });
