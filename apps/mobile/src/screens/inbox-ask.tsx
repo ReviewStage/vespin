@@ -83,6 +83,7 @@ import {
   composerHead,
   DICTATION_PHASE,
   DockChips,
+  type DroppedPictures,
   GLYPH,
   HeadedAsk,
   HeldAsk,
@@ -875,8 +876,8 @@ export function ThreadComposer({
     above:
       onUnarchive === undefined ? undefined : <DockChips chips={[archivedChip(onUnarchive)]} />,
     dictation: dictated.dictation,
-    onDropPictures: (uris: readonly string[], unreadable: number) =>
-      void attaching.drop(uris, unreadable),
+    onDropPictures: (dropped: DroppedPictures | Promise<DroppedPictures>) =>
+      void attaching.drop(dropped),
     onLongPaste: pasteText,
     focusAsk,
     addMenu: {

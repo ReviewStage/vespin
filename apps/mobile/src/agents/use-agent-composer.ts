@@ -66,6 +66,7 @@ import {
   type QueuedLine,
   type SaidPicture,
   sentPictures,
+  type TakeDroppedPictures,
   wordsHandedBack,
 } from "@repo/ui-native";
 import { sentLineId } from "@repo/wire/host-ids";
@@ -149,7 +150,7 @@ export interface AgentComposer {
   readonly send: ComposerSend;
   readonly sendQueues: boolean;
   readonly attach: AttachPresses | undefined;
-  readonly dropPictures: ((uris: readonly string[], unreadable: number) => void) | undefined;
+  readonly dropPictures: TakeDroppedPictures | undefined;
   readonly pasteText: ((words: string) => boolean) | undefined;
   readonly stop: (() => void) | undefined;
   readonly stopping: boolean;
@@ -380,7 +381,8 @@ export function useAgentComposer(
         });
       }
 
-      if (ask.pictures !== undefined && ask.pictures.length > 0) pictures.drop(ask.pictures, 0);
+      if (ask.pictures !== undefined && ask.pictures.length > 0)
+        pictures.drop({ uris: ask.pictures, unreadable: 0 });
 
       if (ask.read !== undefined) pictures.adopt(ask.read);
     },

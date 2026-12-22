@@ -76,6 +76,10 @@ public final class PillFieldModule: Module {
       AsyncFunction("blur") { (view: PillFieldView) in
         view.blur()
       }
+
+      AsyncFunction("pastedPictures") { (view: PillFieldView, paste: Int) async -> [String] in
+        await view.pastedPictures(paste)
+      }
     }
 
     View(DocumentFieldView.self) {
@@ -767,6 +771,8 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   let onOffer = EventDispatcher()
   let onBareOffer = EventDispatcher()
   let onPastePictures = EventDispatcher()
+  private var newestPaste = 0
+  private var pastes: [Int: Task<[String], Never>] = [:]
 
   var pastesPictures = false
 
@@ -1613,9 +1619,14 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     if !plan.words.isEmpty { textView.insertText(plan.words) }
     guard pastesPictures else { return true }
 
-    let kept = keptPastedPictures(plan, from: board)
-    onPastePictures(["uris": kept.uris, "dropped": kept.pasted])
+    newestPaste += 1
+    pastes[newestPaste] = keepingPictures(pastedProviders(plan, from: board))
+    onPastePictures(["paste": newestPaste, "pasted": plan.pictures.count + plan.paths])
     return true
+  }
+
+  func pastedPictures(_ paste: Int) async -> [String] {
+    await pastes.removeValue(forKey: paste)?.value ?? []
   }
 
   func copySelection() {

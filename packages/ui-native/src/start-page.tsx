@@ -47,7 +47,7 @@ import { font } from "./font.js";
 import { GlassDock } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
-import { dropPictures, replayShownGlyph } from "./interactions.js";
+import { dropPictures, replayShownGlyph, type TakeDroppedPictures } from "./interactions.js";
 import { choiceContent, type MenuChoice } from "./list-row.js";
 import { AgentTile, HarnessMark, RepositoryPicture, TaskStatusMark } from "./marks.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
@@ -334,7 +334,7 @@ type StartPageProps = {
   readonly head?: ReactNode;
   readonly words: StartWords;
   readonly skills?: StartSkills | undefined;
-  readonly onDropPictures?: ((uris: readonly string[], unreadable: number) => void) | undefined;
+  readonly onDropPictures?: TakeDroppedPictures | undefined;
   readonly notes: readonly string[];
   readonly add: StartAdd;
   readonly chips: ReactNode;

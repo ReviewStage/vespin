@@ -23,7 +23,7 @@ import {
 import { PASTED_TEXT_BYTES, pastedFile } from "@repo/features/long-paste";
 import { type PendingPicture, reservedPictures } from "@repo/features/picture-chips";
 import { encodeWithin, PICTURE_LONG_EDGE } from "@repo/features/picture-fit";
-import type { AttachedPicture } from "@repo/ui-native";
+import type { AttachedPicture, DroppedPictures, TakeDroppedPictures } from "@repo/ui-native";
 import { Predicate } from "effect";
 import { randomUUID } from "expo-crypto";
 import { File } from "expo-file-system";
@@ -36,6 +36,7 @@ import {
 } from "expo-image-picker";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { cameraAvailable, type PickedNativeFile, pickFiles } from "./native-interactions-module.js";
+import { takeDropped } from "./take-dropped.js";
 
 const PICTURE_QUALITY = 0.8;
 
@@ -356,7 +357,7 @@ export interface AttachedPictures {
   readonly files: readonly AgentAttachment[] | undefined;
   readonly refusal: string | undefined;
   readonly attach: AttachPresses;
-  readonly drop: (uris: readonly string[], unreadable: number) => void;
+  readonly drop: TakeDroppedPictures;
   readonly adopt: (contents: readonly (ReadPicture | undefined)[]) => void;
   readonly opening: boolean;
   readonly reading: boolean;
@@ -587,7 +588,7 @@ export interface Attaching {
   readonly pending: readonly PendingPicture[];
   readonly reading: boolean;
   readonly attach: AttachPresses;
-  readonly drop: (uris: readonly string[], unreadable: number) => Promise<void>;
+  readonly drop: (dropped: DroppedPictures | Promise<DroppedPictures>) => Promise<void>;
   readonly adopt: (contents: ReadContents) => void;
   readonly letGo: (id: string) => void;
 }
@@ -676,10 +677,10 @@ export function useAttaching(input: {
       camera: pressOf(ATTACH_SOURCE.CAMERA),
       files: pressOf(ATTACH_SOURCE.FILES),
     },
-    drop: (uris, unreadable) =>
-      readInto(readDropped(uris, bounds), reserve(uris.length, uris), unreadable).catch(
-        (cause: unknown) => console.error("The dropped pictures were not read.", cause),
-      ),
+    drop: (dropped) =>
+      takeDropped(dropped, setReads, ({ uris, unreadable }) =>
+        readInto(readDropped(uris, bounds), reserve(uris.length, uris), unreadable),
+      ).catch((cause: unknown) => console.error("The dropped pictures were not read.", cause)),
     adopt: (contents) => add(contents, reserve(contents.length)),
     letGo: (id) => reservations.settle([id]),
   };
@@ -743,7 +744,7 @@ export function useAttachedPictures(
 
   const open = useEffectEvent(() => {
     if (opensWith === undefined || opensWith.length === 0) return;
-    void attaching.drop(opensWith, 0).finally(() => setOpening(false));
+    void attaching.drop({ uris: opensWith, unreadable: 0 }).finally(() => setOpening(false));
   });
 
   useEffect(() => open(), []);
@@ -764,7 +765,7 @@ export function useAttachedPictures(
     files: pictures.length === 0 ? undefined : pictures.map(({ file }) => file),
     refusal: pictureRefusal(pictures, bounds),
     attach: attaching.attach,
-    drop: (uris, unreadable) => void attaching.drop(uris, unreadable),
+    drop: (dropped) => void attaching.drop(dropped),
     adopt: (contents) => {
       if (contents.length > 0) attaching.adopt(contents);
     },

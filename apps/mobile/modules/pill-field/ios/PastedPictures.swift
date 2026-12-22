@@ -71,22 +71,32 @@ private func write(_ data: Data, as fileExtension: String) -> String? {
   }
 }
 
-private func keptPicture(_ board: UIPasteboard, item: Int) -> String? {
-  let set = IndexSet(integer: item)
-  let types = board.types(forItemSet: set)?.first ?? []
-
-  for type in types where conforms(type, to: .image) {
-    if let data = board.data(forPasteboardType: type, inItemSet: set)?.first, UIImage(data: data) != nil {
-      return write(data, as: UTType(type)?.preferredFilenameExtension ?? "png")
+private func bytes(of provider: NSItemProvider, as type: String) async -> Data? {
+  await withCheckedContinuation { continuation in
+    _ = provider.loadDataRepresentation(forTypeIdentifier: type) { data, _ in
+      continuation.resume(returning: data)
     }
-    if let image = board.values(forPasteboardType: type, inItemSet: set)?.first as? UIImage,
-      let jpeg = image.jpegData(compressionQuality: pastedPictureQuality)
-    {
-      return write(jpeg, as: "jpg")
+  }
+}
+
+private func jpeg(of provider: NSItemProvider) async -> Data? {
+  guard provider.canLoadObject(ofClass: UIImage.self) else { return nil }
+
+  return await withCheckedContinuation { continuation in
+    _ = provider.loadObject(ofClass: UIImage.self) { image, _ in
+      continuation.resume(returning: (image as? UIImage)?.jpegData(compressionQuality: pastedPictureQuality))
+    }
+  }
+}
+
+private func keptPicture(_ provider: NSItemProvider) async -> String? {
+  for type in provider.registeredTypeIdentifiers where conforms(type, to: .image) {
+    if let data = await bytes(of: provider, as: type), UIImage(data: data) != nil {
+      return write(data, as: UTType(type)?.preferredFilenameExtension ?? "png")
     }
   }
 
-  return nil
+  return await jpeg(of: provider).flatMap { write($0, as: "jpg") }
 }
 
 func pastePlan(_ items: [PastedItem]) -> PastePlan? {
@@ -113,8 +123,20 @@ func pastedItems(_ board: UIPasteboard) -> [PastedItem] {
   }
 }
 
-func keptPastedPictures(_ plan: PastePlan, from board: UIPasteboard) -> (uris: [String], pasted: Int) {
-  let uris = plan.pictures.compactMap { keptPicture(board, item: $0) }
+func pastedProviders(_ plan: PastePlan, from board: UIPasteboard) -> [NSItemProvider] {
+  guard !plan.pictures.isEmpty else { return [] }
 
-  return (uris, plan.pictures.count + plan.paths)
+  let providers = board.itemProviders
+  return plan.pictures.filter(providers.indices.contains).map { providers[$0] }
+}
+
+func keepingPictures(_ providers: [NSItemProvider]) -> Task<[String], Never> {
+  Task.detached(priority: .userInitiated) {
+    var uris: [String] = []
+    for provider in providers {
+      if let uri = await keptPicture(provider) { uris.append(uri) }
+    }
+
+    return uris
+  }
 }

@@ -33,6 +33,7 @@ import {
 import { useChipMarkOf } from "./chip-mark.js";
 import type { TakenWords } from "./composer-press.js";
 import { FieldRowContext } from "./field-row.js";
+import type { DroppedPictures } from "./interactions.js";
 import { type KeyField, KeyHeardContext } from "./key-heard.js";
 import {
   type BareMentionOffer,
@@ -111,7 +112,7 @@ interface PillFieldProps {
   readonly files?: ReadonlySet<string> | undefined;
   readonly thumbnails?: ReadonlyMap<string, string> | undefined;
   readonly onPicturePress?: ((name: string) => void) | undefined;
-  readonly onPastePictures?: ((uris: readonly string[], unreadable: number) => void) | undefined;
+  readonly onPastePictures?: ((pictures: Promise<DroppedPictures>) => void) | undefined;
   readonly repository?: string | null | undefined;
   readonly placeholder?: string | undefined;
   readonly placeholderInReplay?: boolean | undefined;
@@ -334,9 +335,14 @@ export function PillField({
       testID={testID}
       onWords={onWords}
       onPastePictures={({ nativeEvent }) => {
-        const unreadable = Math.max(0, nativeEvent.dropped - nativeEvent.uris.length);
+        const { paste, pasted } = nativeEvent;
+        const reading = native.current?.pastedPictures(paste);
 
-        if (nativeEvent.dropped > 0) onPastePictures?.(nativeEvent.uris, unreadable);
+        if (reading === undefined) return;
+
+        onPastePictures?.(
+          reading.then((uris) => ({ uris, unreadable: Math.max(0, pasted - uris.length) })),
+        );
       }}
       onHeight={({ nativeEvent }) => {
         onHeight?.(nativeEvent.height);

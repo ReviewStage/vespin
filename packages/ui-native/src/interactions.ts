@@ -218,9 +218,14 @@ const decodeHeaderMenuEvent = Schema.decodeUnknownOption(HeaderMenuEventSchema);
 const decodeDroppedPictures = Schema.decodeUnknownOption(DroppedPicturesSchema);
 const decodeDroppedLink = Schema.decodeUnknownOption(DroppedLinkSchema);
 
-export function dropPictures(
-  onDrop: (uris: readonly string[], unreadable: number) => void,
-): ModifierConfig {
+export interface DroppedPictures {
+  readonly uris: readonly string[];
+  readonly unreadable: number;
+}
+
+export type TakeDroppedPictures = (pictures: DroppedPictures | Promise<DroppedPictures>) => void;
+
+export function dropPictures(onDrop: (pictures: DroppedPictures) => void): ModifierConfig {
   return createModifierWithEventListener(
     MODIFIER.DROP_PICTURES,
     flow(
@@ -230,7 +235,7 @@ export function dropPictures(
         onSome: ({ uris, dropped }) => {
           const unreadable = Math.max(0, (dropped ?? uris.length) - uris.length);
 
-          if (uris.length + unreadable > 0) onDrop(uris, unreadable);
+          if (uris.length + unreadable > 0) onDrop({ uris, unreadable });
         },
       }),
     ),
