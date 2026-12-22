@@ -79,5 +79,5 @@ env:
     text: "Make private"
     index: -1
 - extendedWaitUntil:
-    notVisible: "Make private"
+    notVisible: "Mak(e|ing) private"
     timeout: 10000

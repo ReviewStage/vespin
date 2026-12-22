@@ -24,6 +24,7 @@ import {
   ActionRow,
   Avatar,
   BAR_TITLE,
+  BUZZ,
   CHOICE_MARK,
   ConfirmAsk,
   FailedReadRow,
@@ -80,6 +81,7 @@ import {
   useRepositoryPick,
 } from "../tasks/use-start.js";
 import { useTasksWorkspace } from "../tasks/use-tasks.js";
+import { useWrite } from "../use-write.js";
 
 const WORDS = {
   NEW_MANAGER: "New Manager",
@@ -270,8 +272,13 @@ function VisibilitySections({
 
 export function NewManagerScreen() {
   const { proposal } = useLocalSearchParams<{ proposal?: string }>();
+  const workspace = useTasksWorkspace();
 
-  return proposal === undefined ? <NewManagerForm /> : <ProposedNewManager proposal={proposal} />;
+  return proposal === undefined ? (
+    <NewManagerForm key={workspace?.id} workspace={workspace} />
+  ) : (
+    <ProposedNewManager proposal={proposal} />
+  );
 }
 
 function ProposedNewManager({ proposal }: { readonly proposal: string }) {
@@ -299,19 +306,19 @@ function ProposedNewManager({ proposal }: { readonly proposal: string }) {
     );
   }
 
-  return <NewManagerForm key={proposed.subject} proposed={{ ...proposed, workspace }} />;
+  return <NewManagerForm key={proposed.subject} workspace={workspace} proposed={proposed} />;
 }
 
 function NewManagerForm({
+  workspace,
   proposed,
 }: {
-  readonly proposed?: (Proposed<ManagerProposal> & { readonly workspace: Workspace }) | undefined;
+  readonly workspace: Workspace | undefined;
+  readonly proposed?: Proposed<ManagerProposal> | undefined;
 }) {
   const asked = proposed?.request;
   const router = useRouter();
   const leave = useCloseSheet();
-  const chosenWorkspace = useTasksWorkspace();
-  const workspace = proposed?.workspace ?? chosenWorkspace;
   const repositories = useRepositoryPick(workspace);
   const manages = workspace !== undefined && managesWorkspace(workspace);
 
@@ -515,7 +522,8 @@ function MakePrivateSection({ agent }: { readonly agent: ListedAgent }) {
   const [asking, setAsking] = useState(false);
   const [made, setMade] = useState(false);
 
-  const making = useAsyncAction(() => managerNotMadePrivateNote(MANAGER_MEMBER_FAILURE.UNANSWERED));
+  const write = useWrite();
+  const making = useAsyncAction(() => ACT_UNREACHED_WORDS);
 
   if (
     made ||
@@ -527,15 +535,20 @@ function MakePrivateSection({ agent }: { readonly agent: ListedAgent }) {
     return null;
 
   const make = () => {
-    void making
-      .run(() =>
-        acts[ACT_KIND.AGENTS_MAKE_PRIVATE]({ agentId: agent.id }).then((answer) =>
+    void making.run(() => {
+      let refusal: string | undefined;
+
+      return write(() => acts[ACT_KIND.AGENTS_MAKE_PRIVATE]({ agentId: agent.id }), {
+        refused: (answer) =>
           "failure" in answer ? managerNotMadePrivateNote(answer.failure) : undefined,
-        ),
-      )
-      .then((went) => {
-        if (went) setMade(true);
-      });
+        unanswered: managerNotMadePrivateNote(MANAGER_MEMBER_FAILURE.UNANSWERED),
+        went: BUZZ.SUCCESS,
+        done: () => setMade(true),
+        inPlace: (words) => {
+          refusal = words;
+        },
+      }).then(() => refusal);
+    });
   };
 
   return (
