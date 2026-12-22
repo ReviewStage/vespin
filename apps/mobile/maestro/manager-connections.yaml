@@ -38,6 +38,8 @@ env:
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: manager-connections
-- tapOn: "Notion"
+- tapOn:
+    text: "Notion · Relay"
+    point: "92%, 50%"
 - waitForAnimationToEnd
 - takeScreenshot: manager-connections-on
