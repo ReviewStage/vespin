@@ -315,7 +315,6 @@ function OwnAgentHead({
   away,
   phoneStart,
   instructions,
-  onCall,
 }: {
   tasks: TasksControl;
   agents: AgentsControl;
@@ -324,7 +323,6 @@ function OwnAgentHead({
   away: TaskHeadBack | undefined;
   phoneStart: React.ReactNode;
   instructions: RefObject<(() => void) | undefined>;
-  onCall: () => void;
 }): React.JSX.Element {
   const { shown } = tasks;
   const titleMenu = useMenu(shown);
@@ -413,7 +411,7 @@ function OwnAgentHead({
     />
   );
 
-  const call = <ListedAgentCallButton agent={agent} control={agents} onStart={onCall} />;
+  const call = <ListedAgentCallButton agent={agent} control={agents} />;
 
   const settings =
     onSettings === undefined ? null : (
@@ -788,12 +786,6 @@ function OwnAgentPage({
     threadAlone.current = split.alone;
   });
 
-  const showChat = () => {
-    if (manager) setView(MANAGER_VIEW.MESSAGES);
-
-    if (threadAlone.current) setBesideThread(undefined);
-  };
-
   const askedAt = messageAsked?.ask;
   const asksThread = messageAsked?.thread === true;
   useEffect(() => {
@@ -991,7 +983,6 @@ function OwnAgentPage({
                   away={away}
                   phoneStart={phoneStart}
                   instructions={instructions}
-                  onCall={showChat}
                 />
                 {split.crowded ? viewTabs : null}
                 <SideSplit

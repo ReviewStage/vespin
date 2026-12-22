@@ -39,7 +39,6 @@ import {
 import { afterPaint } from "@repo/ui/after-paint";
 import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
-import { STRIP_TAB_KIND } from "@repo/ui/tab-strip-model";
 import { APP_PANEL_TAB, type AppPanelTab } from "@repo/wire/app-settings";
 import { Outlet, useMatch } from "@tanstack/react-router";
 import {
@@ -64,7 +63,7 @@ import { AdminCollectionPage, AdminPlaceFrameProvider } from "../admin/chrome/pa
 import type { AdminView } from "../admin/routing.js";
 import { useAppCommand } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
-import { CallAgentShown, CallCardDock } from "../call/standing-call.js";
+import { CallCardDock } from "../call/standing-call.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { selectDemoRun } from "../demo-run.js";
 import { DRAFTS_AND_SENT_WORDS, SEARCH_WORDS } from "../history-titles.js";
@@ -1070,21 +1069,6 @@ export function DesktopShell({
       ? region.task
       : undefined;
 
-  const columnTab = tasks.mainTabs.tab;
-
-  const columnAgent =
-    standingIn ||
-    tasks.history.open ||
-    tasks.sidePanel.fullScreen ||
-    columnTab === undefined ||
-    isOverviewTab(columnTab) ||
-    columnTab.kind !== STRIP_TAB_KIND.AGENT
-      ? undefined
-      : columnTab.agent;
-
-  const agentShown =
-    tab === APP_PANEL_TAB.TASKS ? (tasks.agentView.agentId ?? columnAgent) : undefined;
-
   const unreadTask = useNamedTask(
     tab === APP_PANEL_TAB.TASKS &&
       !standingIn &&
@@ -1255,9 +1239,7 @@ export function DesktopShell({
   return (
     <NewWorkspaceOpener value={newWorkspace.onOpen}>
       <ShellPlacesContext value={places}>
-        <CallAgentShown value={agentShown}>
-          <Outlet />
-        </CallAgentShown>
+        <Outlet />
       </ShellPlacesContext>
     </NewWorkspaceOpener>
   );
@@ -1424,8 +1406,8 @@ export function ShellPlaces(): React.JSX.Element {
               </KeptPage>
             ) : null}
           </main>
-          {barShown ? <MobileBar tasks={tasks} /> : null}
           <CallCardDock docked={sidebar.collapsed} surface={CALL_CARD_SURFACE.FLOATING} />
+          {barShown ? <MobileBar tasks={tasks} /> : null}
           {sidebar.overlay !== PANE_FLOAT.CLOSED && room === SHELL_ROOM.WIDE ? (
             <div className="sidebar-float-claim" />
           ) : null}

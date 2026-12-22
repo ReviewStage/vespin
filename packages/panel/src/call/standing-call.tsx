@@ -27,16 +27,7 @@ const UNNAMED_AGENT = "Agent";
 
 const NO_MESSAGES: readonly AgentTranscriptMessage[] = [];
 
-interface StandingCard {
-  readonly agentId: string;
-  readonly card: CallCardOf;
-}
-
-const StandingCardContext = createContext<StandingCard | undefined>(undefined);
-
-const CallAgentShownContext = createContext<string | undefined>(undefined);
-
-export const CallAgentShown = CallAgentShownContext.Provider;
+const StandingCardContext = createContext<CallCardOf | undefined>(undefined);
 
 function bounded(words: string): string {
   return words.slice(0, VOICE_BOUNDS.MAX_CARD_CHARS);
@@ -133,14 +124,9 @@ export function StandingCallProvider({
     [presses],
   );
 
-  const value = useMemo<StandingCard | undefined>(
+  const value = useMemo<CallCardOf | undefined>(
     () =>
-      standing === null
-        ? undefined
-        : {
-            agentId: standing.agentId,
-            card: { ...callCardOf(standing, presses), levels: voice.levels },
-          },
+      standing === null ? undefined : { ...callCardOf(standing, presses), levels: voice.levels },
     [standing, presses, voice.levels],
   );
 
@@ -149,9 +135,8 @@ export function StandingCallProvider({
 
 export function useCallCardStanding(docked: boolean): boolean {
   const standing = useContext(StandingCardContext);
-  const agentShown = useContext(CallAgentShownContext);
 
-  return docked && standing !== undefined && standing.agentId !== agentShown;
+  return docked && standing !== undefined;
 }
 
 export function CallCardDock({
@@ -162,10 +147,7 @@ export function CallCardDock({
   surface: CallCardSurface;
 }): React.JSX.Element | null {
   const standing = useContext(StandingCardContext);
-  const agentShown = useContext(CallAgentShownContext);
-
-  const card =
-    docked && standing !== undefined && standing.agentId !== agentShown ? standing.card : undefined;
+  const card = docked ? standing : undefined;
 
   const { held: drawn, onExited } = useHeldThroughExit(card);
 

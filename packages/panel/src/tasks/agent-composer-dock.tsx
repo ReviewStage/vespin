@@ -73,7 +73,6 @@ function DrawnComposerDock({
   place,
   wording,
   firstAsk,
-  talks = true,
   takesFocus = true,
   sendable = true,
   unpaid,
@@ -107,7 +106,6 @@ function DrawnComposerDock({
   };
   wording?: ComposerWords | undefined;
   firstAsk?: string | undefined;
-  talks?: boolean | undefined;
   takesFocus?: boolean | undefined;
   sendable?: boolean | undefined;
   unpaid?: ConnectFailure | undefined;
@@ -149,7 +147,6 @@ function DrawnComposerDock({
           <AgentComposer
             {...box}
             uploadsMedia
-            talks={talks && !archived}
             takesFocus={takesFocus}
             sendable={sendable}
             unpaid={unpaid}
