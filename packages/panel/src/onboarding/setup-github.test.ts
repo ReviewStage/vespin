@@ -97,7 +97,7 @@ function mountSetup(listing: Partial<GitHubRepositoriesAnswer>): HTMLElement {
 
 function pressable(role: string, words: string): HTMLElement {
   const found = [...document.body.querySelectorAll<HTMLElement>(`[role="${role}"]`)].find(
-    (one) => (one.closest("label") ?? one).textContent?.includes(words) === true,
+    (one) => (one.getAttribute("aria-label") ?? one.textContent)?.includes(words) === true,
   );
 
   if (found === undefined) throw new Error(`No ${role} says ${words}.`);
@@ -141,7 +141,7 @@ test("a token with nothing added yet adds every repository it reaches in one wri
   ]);
 });
 
-test("the list's header box is mixed while some are checked and checks the rest, and clears them once all are", async () => {
+test("the box beside Search is mixed while some are checked and checks the rest, and clears them once all are", async () => {
   const sent: unknown[] = [];
 
   fakeActPort({
@@ -167,7 +167,7 @@ test("the list's header box is mixed while some are checked and checks the rest,
   mountSetup({ installed: true, repositories: [relay, ledger] });
 
   const all = await vi.waitFor(() => {
-    const box = pressable("checkbox", "Select all");
+    const box = pressable("checkbox", "Select none");
     expect(box.getAttribute("aria-checked")).toBe("true");
 
     return box;

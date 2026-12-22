@@ -40,6 +40,7 @@ import {
   type ChoiceOption,
   ErrorLine,
   GAP,
+  Inline,
   MARK_PROVIDER,
   NoticeCard,
   ProviderButton,
@@ -55,6 +56,7 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
+  Tooltip,
   WaitingLine,
 } from "@repo/ui";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
@@ -302,7 +304,8 @@ function RepositoryChecklist({
   const choosable = shown.flatMap((one) => (one.disabled === undefined ? [one.fullName] : []));
   const chosen = choosable.filter((one) => list.checked.includes(one));
 
-  const every = chosen.length === choosable.length;
+  const every = chosen.length > 0 && chosen.length === choosable.length;
+  const everyLabel = every ? SELECTION_WORDS.SELECT_NONE : SELECTION_WORDS.SELECT_ALL;
 
   const chooseEvery = (all: boolean) => {
     onToggleEvery(all ? choosable.filter((one) => !chosen.includes(one)) : chosen, all);
@@ -335,20 +338,30 @@ function RepositoryChecklist({
 
   return (
     <Stack gap={GAP.CONTROL}>
-      <SearchField
-        label={WORDS.SEARCH}
-        placeholder={WORDS.SEARCH}
-        value={query}
-        onChange={setQuery}
-      />
-      <SettingsSection>
-        {readOnly || choosable.length === 0 ? null : (
-          <SettingsLine>
-            <Checkbox checked={every} mixed={chosen.length > 0 && !every} onChange={chooseEvery}>
-              {SELECTION_WORDS.SELECT_ALL}
-            </Checkbox>
-          </SettingsLine>
+      <Inline wrap={false}>
+        {readOnly || list.rows.length === 0 ? null : (
+          <Tooltip label={everyLabel} fixedCopy>
+            <span className="flex flex-none ps-[calc(var(--ui-settings-row-inline)+var(--ui-space-2))]">
+              <Checkbox
+                label={everyLabel}
+                checked={every}
+                mixed={chosen.length > 0 && !every}
+                disabled={choosable.length === 0}
+                onChange={chooseEvery}
+              />
+            </span>
+          </Tooltip>
         )}
+        <div className="min-w-0 flex-1">
+          <SearchField
+            label={WORDS.SEARCH}
+            placeholder={WORDS.SEARCH}
+            value={query}
+            onChange={setQuery}
+          />
+        </div>
+      </Inline>
+      <SettingsSection>
         {options.length === 0 ? (
           <SettingsLine>{empty}</SettingsLine>
         ) : (
