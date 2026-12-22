@@ -113,7 +113,7 @@ export function RecipientField(props: RecipientFieldProps) {
               alignment: "leading",
             }),
             ...BAR_GLASS,
-            padding({ horizontal: SPACE.S4, vertical: SPACE.S2 }),
+            padding({ horizontal: SPACE.S4, bottom: SPACE.S2 }),
           ]}
         >
           <Text modifiers={[type, foregroundStyle(colors.TEXT_MUTED)]}>{lead}</Text>

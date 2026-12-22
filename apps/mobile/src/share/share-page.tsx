@@ -174,36 +174,38 @@ export function SharePage(props: SharePageProps) {
   const listing = typed.trim() !== "";
 
   const body = listing ? (
-    <RowList
-      look={LIST_LOOK.PLAIN}
-      picking={{ picked: [], onPick: pick }}
-      searched={typed}
-      empty={
-        chiefFound === undefined && kinds.length === 0 ? (
-          <EmptyState title={SHARE_PAGE_WORDS.NO_MATCH} symbol={GLYPH.SEARCH} />
-        ) : undefined
-      }
-    >
-      {chiefFound === undefined ? null : (
-        <ListSection leadColumn={LEAD_COLUMN.ROW}>
-          <RecipientRow row={chiefFound} />
-        </ListSection>
-      )}
-      {kinds.map((section) =>
-        section.kind === SHARE_DESTINATION_KIND.THREAD ? null : (
-          <ListSection
-            key={section.kind}
-            title={KIND_HEAD[section.kind].title}
-            glyph={KIND_HEAD[section.kind].glyph}
-            leadColumn={LEAD_COLUMN.ROW}
-          >
-            {section.rows.filter(isRecipient).map((row) => (
-              <RecipientRow key={row.id} row={row} />
-            ))}
+    <Screen>
+      <RowList
+        look={LIST_LOOK.PLAIN}
+        picking={{ picked: [], onPick: pick }}
+        searched={typed}
+        empty={
+          chiefFound === undefined && kinds.length === 0 ? (
+            <EmptyState title={SHARE_PAGE_WORDS.NO_MATCH} symbol={GLYPH.SEARCH} />
+          ) : undefined
+        }
+      >
+        {chiefFound === undefined ? null : (
+          <ListSection leadColumn={LEAD_COLUMN.ROW}>
+            <RecipientRow row={chiefFound} />
           </ListSection>
-        ),
-      )}
-    </RowList>
+        )}
+        {kinds.map((section) =>
+          section.kind === SHARE_DESTINATION_KIND.THREAD ? null : (
+            <ListSection
+              key={section.kind}
+              title={KIND_HEAD[section.kind].title}
+              glyph={KIND_HEAD[section.kind].glyph}
+              leadColumn={LEAD_COLUMN.ROW}
+            >
+              {section.rows.filter(isRecipient).map((row) => (
+                <RecipientRow key={row.id} row={row} />
+              ))}
+            </ListSection>
+          ),
+        )}
+      </RowList>
+    </Screen>
   ) : picked === undefined ? null : (
     <ShareChatPane
       key={picked.id}
@@ -248,9 +250,7 @@ export function SharePage(props: SharePageProps) {
         }
       >
         <View style={[styles.page, { backgroundColor: colors.GROUND }]}>
-          <View style={[styles.page, { paddingTop: listing ? toRoom : 0 }]}>
-            <Screen>{body}</Screen>
-          </View>
+          <View style={[styles.page, { paddingTop: listing ? toRoom : 0 }]}>{body}</View>
           <RecipientField
             lead={SHARE_PAGE_WORDS.TO_LEAD}
             picked={
