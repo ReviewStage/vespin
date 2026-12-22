@@ -216,6 +216,7 @@ it.layer(getTestDB())("a transcript's pictures", (it) => {
           .where(eq(agentTable.id, agentId));
 
         expect(row).toBeDefined();
+
         if (row === undefined) return;
         const conversationId = row.conversationId;
         const target: ConversationTarget = { userId: owner, conversationId };
@@ -380,18 +381,21 @@ it.layer(getTestDB())("a transcript's pictures", (it) => {
           .where(eq(agentTable.id, agentId));
 
         expect(row).toBeDefined();
+
         if (row === undefined) return;
         const conversationId = row.conversationId;
         const target: ConversationTarget = { userId: owner, conversationId };
 
         const before = yield* keepConversationPicture(target, picture(60_001, 4096, WEBM_TYPE));
         const after = yield* keepConversationPicture(target, picture(60_002, 4096, WEBM_TYPE));
+
         const image = yield* keepConversationPicture(
           target,
           picture(60_003, 4096, INBOX_IMAGE_TYPE.PNG),
         );
 
         expect(Option.isSome(before) && Option.isSome(after) && Option.isSome(image)).toBe(true);
+
         if (Option.isNone(before) || Option.isNone(after) || Option.isNone(image)) return;
 
         const comparison = { beforeId: before.value.id, beforeLabel: "main", afterLabel: "pr" };
