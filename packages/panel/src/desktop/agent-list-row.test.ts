@@ -12,7 +12,7 @@ import {
 import { LIVE_READ } from "@repo/features/live-wire";
 import { OWN_TRANSCRIPT } from "@repo/host/app-state";
 import { ReplayMask, showsInReplay } from "@repo/ui/session-replay-marks";
-import { act, createElement } from "react";
+import { act, type ComponentProps, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
 import { listedRowSubject } from "../tasks/agent-ref.js";
@@ -299,7 +299,10 @@ test("a sidebar agent row in a masked run shows its waiting count and time in a 
   expect(showsInReplay(container.querySelector('[aria-label="Failed"]'))).toBe(false);
 });
 
-function markedFailed(agent: AgentSummary): boolean {
+function markedFailed(
+  agent: AgentSummary,
+  parent?: Pick<ComponentProps<typeof AgentListRow>, "started" | "fold">,
+): boolean {
   writeAppState(stateWith({}, {}));
   const agents = agentsControl();
   const container = document.body.appendChild(document.createElement("ul"));
@@ -322,12 +325,13 @@ function markedFailed(agent: AgentSummary): boolean {
           look: AGENT_ROW_LOOK.SIDEBAR,
           onPress: () => undefined,
           onOpenPullRequest: () => undefined,
+          ...parent,
         }),
       ),
     ),
   );
 
-  return container.querySelector('[aria-label="Failed"]') !== null;
+  return container.querySelector('[aria-label*="ailed"]') !== null;
 }
 
 test("a failed agent's sidebar row is marked failed until another agent continues it, and a fork leaves the mark", () => {
@@ -341,4 +345,16 @@ test("a failed agent's sidebar row is marked failed until another agent continue
   expect(markedFailed(failed)).toBe(true);
   expect(markedFailed({ ...failed, continuedBy: [{ ...by, forked: true }] })).toBe(true);
   expect(markedFailed({ ...failed, continuedBy: [{ ...by, forked: false }] })).toBe(false);
+});
+
+test("an agent's row is marked for a failed agent it started only while that agent is folded away, and for its own failure always", () => {
+  const parent = coder("4e5f6a7b-8c9d-4e0f-8a1b-2c3d4e5f6a7b", "Split the importer");
+  const started = { working: 0, failed: 1 };
+  const fold = (open: boolean) => ({ open, label: "Agents", onOpenChange: () => undefined });
+
+  expect(markedFailed(parent, { started, fold: fold(false) })).toBe(true);
+  expect(markedFailed(parent, { started, fold: fold(true) })).toBe(false);
+  expect(
+    markedFailed({ ...parent, status: AGENT_STATUS.FAILED }, { started, fold: fold(true) }),
+  ).toBe(true);
 });

@@ -305,6 +305,7 @@ function ManagerAgentRow({
         pullRequestUnmasked
         runsOn={false}
         fold={fold}
+        failureShownBelow={open && steps.at(-1)?.mark?.kind === PROGRESS_MARK.FAILED}
         chosen={undefined}
         more={more}
         onPress={() => tasks.onShowAgent(task.id, agent.id)}

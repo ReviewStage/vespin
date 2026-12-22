@@ -152,6 +152,7 @@ export function AgentListRow({
   fold,
   work,
   started,
+  failureShownBelow = false,
   look = AGENT_ROW_LOOK.LIST,
   shortcut,
   pullRequestUnmasked,
@@ -177,6 +178,7 @@ export function AgentListRow({
   fold?: ListRowFold | undefined;
   work?: readonly MenuEntry[] | undefined;
   started?: StartedAgentsStanding | undefined;
+  failureShownBelow?: boolean | undefined;
   look?: AgentRowLook | undefined;
   shortcut?: ListRowShortcut | undefined;
   pullRequestUnmasked?: boolean | undefined;
@@ -322,8 +324,8 @@ export function AgentListRow({
   const runsOnMark = runsOn ? <RunsOnPlace agent={agent} devices={macs} /> : null;
 
   const endMark =
-    agentEndMark(agent, true) ??
-    (started === undefined || started.failed === 0
+    (failureShownBelow ? undefined : agentEndMark(agent, true)) ??
+    (started === undefined || started.failed === 0 || fold?.open === true
       ? null
       : failedUnderMark(startedHeard(started.failed, STARTED_STANDING.FAILED)));
 

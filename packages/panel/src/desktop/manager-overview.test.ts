@@ -244,6 +244,28 @@ test("an agent's chevron opens and closes its steps, whose check names a replay 
   expect(agents.textContent).not.toContain(CHECK_NAME);
 });
 
+test("a failed agent's row drops its failed mark while its steps show the failure", async () => {
+  const [first] = CODERS;
+
+  if (first === undefined) throw new Error("No agent is staged.");
+
+  const failed: ListedAgent = {
+    ...first,
+    status: AGENT_STATUS.FAILED,
+    milestones: [{ kind: AGENT_MILESTONE.FAILED, at: NOW - 30_000 }],
+  };
+
+  const page = await drawOverview({ ...LISTED, taskAgents: [MANAGER, failed] });
+  const agents = sectionOf(page, "Agents");
+  const chevron = agents.querySelector<HTMLElement>(CHEVRON);
+  const marks = () => agents.querySelectorAll('[aria-label="Failed"]').length;
+
+  expect(marks()).toBe(1);
+  act(() => chevron?.click());
+  expect(wordsIn(agents, "Failed")).toHaveLength(1);
+  expect(marks()).toBe(1);
+});
+
 test("an agent with no steps has no chevron", async () => {
   const bare = CODERS.map(({ milestones: _milestones, ...coder }) => coder);
   const page = await drawOverview({ ...LISTED, taskAgents: [MANAGER, ...bare] });
