@@ -48,7 +48,7 @@ const WORDS = {
   SLACK: "Can the invite email say who sent it? Ours read like spam.",
 } as const;
 
-const CARRY_ON_PROMPT = `From ${PRODUCT_NAME}: your previous turn was interrupted before it ended: your run stopped answering before the turn ended. Nothing was sent to you meanwhile. Whatever that turn had under way may be half done: check the state of your work first, your files, your branch, and any command or background task it had running, then carry on from where it stopped. If it had finished, say so and end your turn.`;
+const CARRY_ON_PROMPT = `From ${PRODUCT_NAME}: your previous turn was interrupted before it ended: your run stopped answering before the turn ended. Nothing was sent to you meanwhile. Whatever that turn had under way may be half done: check the state of your work first, your files, your branch, and any command or background task it had running, then carry on from where it stopped. If your sandbox expired meanwhile, you are on a fresh one: files you had not pushed to your branch were lost with the old one, so rebuild what your branch lacks before you go on. If it had finished, say so and end your turn.`;
 
 type Sender = NonNullable<AgentTranscriptMessage["sentBy"]>;
 
