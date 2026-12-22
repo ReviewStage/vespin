@@ -28,9 +28,11 @@ export function TranscriptReadFailed({
       {TRANSCRIPT_FAILED_LINE}
     </ErrorState>
   ) : (
-    <ErrorState failure={failure} onRetry={onRetry}>
-      {TRANSCRIPT_FAILED_LINE}
-    </ErrorState>
+    <div className="agent-log-actions">
+      <ErrorState failure={failure} onRetry={onRetry}>
+        {TRANSCRIPT_FAILED_LINE}
+      </ErrorState>
+    </div>
   );
 }
 

@@ -21,6 +21,7 @@ import { createRoot } from "react-dom/client";
 import { expect, onTestFinished, test } from "vitest";
 
 const COLUMN_WIDTH = 508;
+const CONTENT_INSET = 17;
 
 Object.assign(document.documentElement.dataset, { uiProfile: "web", uiDensity: "compact" });
 
@@ -96,4 +97,54 @@ test("every bar over the composer starts its glyph and ends its action on the sa
 
   expect(ends[1]).toEqual(ends[0]);
   expect(edge(dock, "svg", "left")).toBe(ends[0]?.glyph);
+});
+
+test("what ends a turn starts on the words' line and ends on the composer's outer edge", () => {
+  const pane = drawn(
+    h(
+      "div",
+      { className: "places-shell" },
+      h(
+        "div",
+        { className: "desktop-main" },
+        h(
+          "div",
+          { className: "desktop-agent" },
+          h(
+            "div",
+            { className: "conversation-log" },
+            h("p", null, "Pushed to the branch."),
+            h(
+              "div",
+              { className: "agent-log-row" },
+              h(
+                "div",
+                { className: "agent-log-actions" },
+                h(TurnEnd, { failure: UNREPORTED.INPUT, press: connect, children: "Failed" }),
+              ),
+            ),
+            h(
+              "div",
+              { className: "agent-log-row" },
+              h("section", { className: "agent-log-box" }, "Usage limit"),
+            ),
+          ),
+          h(
+            "div",
+            { className: "agent-tab-foot" },
+            h("div", { className: "agent-composer" }, h("form", null, "Send a follow-up")),
+          ),
+        ),
+      ),
+    ),
+    COLUMN_WIDTH + 2 * 24,
+  );
+
+  const outer = { left: edge(pane, "form", "left"), right: edge(pane, "form", "right") };
+
+  expect(edge(pane, "svg", "left")).toBe(outer.left + CONTENT_INSET);
+  expect(edge(pane, ".conversation-log > p", "left")).toBe(outer.left + CONTENT_INSET);
+  expect(edge(pane, "button", "right")).toBe(outer.right);
+  expect(edge(pane, "section", "left")).toBe(outer.left);
+  expect(edge(pane, "section", "right")).toBe(outer.right);
 });

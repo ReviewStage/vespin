@@ -1915,7 +1915,7 @@ function ManagerChatTabBody({
           />
         )}
         {ended === undefined ? null : (
-          <div className="agent-end flex flex-col items-start gap-control-gap">
+          <div className="agent-end agent-log-actions flex flex-col items-start gap-control-gap">
             {ended === undefined ? null : (
               <AgentEndRow
                 ended={ended}

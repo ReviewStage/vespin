@@ -659,10 +659,22 @@ body,
   --conversation-column-inset: var(--content-inset);
 }
 
+:is(.desktop-agent, .side-panel-content, .manager-thread-pane) {
+  --conversation-content-outset: 0px;
+  --conversation-box-inset: var(--conversation-column-inset);
+  --conversation-content-inset: calc(
+    var(--conversation-box-inset) +
+    var(--conversation-content-outset)
+  );
+}
+
+:is(.desktop-agent, .side-panel-content, .manager-thread-pane)
+  :is(.conversation-log, .agent-log-skeleton) {
+  padding-inline: var(--conversation-content-inset);
+}
+
 :is(.desktop-agent, .side-panel-content, .manager-thread-pane)
   :is(
-    .conversation-log,
-    .agent-log-skeleton,
     .agent-todos-dock,
     .agent-published-dock,
     .agent-threads-dock,
@@ -675,7 +687,7 @@ body,
     .draft-fork-dock,
     .agent-tab-foot .agent-composer
   ) {
-  padding-inline: var(--conversation-column-inset);
+  padding-inline: var(--conversation-box-inset);
 }
 
 .desktop-agent .agent-composer .agent-composer-input {
@@ -1150,12 +1162,12 @@ body,
 }
 .desktop-agent .agent-computer-float,
 .side-panel-content .agent-computer-float {
-  inset-inline-end: var(--conversation-column-inset);
+  inset-inline-end: var(--conversation-box-inset);
 }
 @container agent-tab-foot (width < 480px) {
   .desktop-agent .agent-computer-float,
   .side-panel-content .agent-computer-float {
-    inset-inline-start: var(--conversation-column-inset);
+    inset-inline-start: var(--conversation-box-inset);
   }
 }
 
@@ -1694,25 +1706,9 @@ body,
 :where(:root):not([data-ui-room="narrow"])
   .places-shell
   > .desktop-main
-  :is(.desktop-agent, .manager-thread-pane)
-  :is(
-    .agent-todos-dock,
-    .agent-published-dock,
-    .agent-threads-dock,
-    .agent-follow-offer-dock,
-    .agent-computer-dock,
-    .agent-queue-dock,
-    .device-hold-dock,
-    .usage-hold-dock,
-    .agent-goal-dock,
-    .draft-fork-dock,
-    .agent-tab-foot .agent-composer
-  ) {
-  padding-inline: calc(var(--conversation-column-inset) - var(--row-inset));
-}
-
-:where(:root):not([data-ui-room="narrow"]) .places-shell > .desktop-main .manager-thread-ask {
-  margin-inline: calc(-1 * var(--row-inset));
+  :is(.desktop-agent, .manager-thread-pane) {
+  --conversation-content-outset: calc(var(--ui-space-16) + 1px);
+  --conversation-box-inset: calc(var(--conversation-column-inset) - var(--row-inset));
 }
 
 :where(:root):not([data-ui-room="narrow"])

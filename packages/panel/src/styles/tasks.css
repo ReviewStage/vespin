@@ -1348,6 +1348,7 @@ summary button[data-tool-agent-ref]:focus-visible {
 
 .manager-thread-ask:not(:empty) {
   margin-block-start: auto;
+  margin-inline: calc(-1 * var(--conversation-content-outset, 0px));
   padding-block-start: var(--ui-block-gap);
 }
 
@@ -2107,6 +2108,19 @@ svg.lucide {
 
 .comment-field[data-variant="edit"] {
   container-name: none;
+}
+
+.agent-log-row {
+  margin-inline: calc(-1 * var(--conversation-content-outset, 0px));
+  padding-inline: var(--conversation-content-outset, 0px);
+}
+
+.agent-log-box {
+  margin-inline: calc(-1 * var(--conversation-content-outset, 0px));
+}
+
+.agent-log-actions {
+  margin-inline-end: calc(-1 * var(--conversation-content-outset, 0px));
 }
 
 .agent-log-row > :not(:last-child) {
