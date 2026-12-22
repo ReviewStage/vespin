@@ -27,7 +27,12 @@ import {
 } from "@repo/features/description-comment-wire";
 import type { DescriptionSection } from "@repo/features/description-sections";
 import { fileMarkers } from "@repo/features/file-marker";
-import { type CommentHolder, commentPlace, commentSubjectOf } from "@repo/features/link-grammar";
+import {
+  type CommentHolder,
+  commentPlace,
+  commentSubjectOf,
+  LINK_DESTINATION,
+} from "@repo/features/link-grammar";
 import type { FrameBox, PagePicked } from "@repo/features/page-pick";
 import { readMarkStay } from "@repo/features/read-mark-stay";
 import { MESSAGE_BLOCK, messageBlocks, messageText, replyOf } from "@repo/features/reply-quote";
@@ -172,7 +177,11 @@ import { useFindOpen } from "../find-in-tab.js";
 import { MarkdownMessage } from "../markdown-message.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { centerWithin } from "../scroll-within.js";
-import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import {
+  useAgentPending,
+  useTaskListCollections,
+  useTaskListRow,
+} from "../task-list-collections.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import { AgentActorRef, type AgentSubject, agentSubject, NOTHING_HELD } from "./agent-ref.js";
 import { attachmentChips } from "./attached-file-chips.js";
@@ -205,6 +214,8 @@ import { EDITOR_ROOM_CLASS } from "./description-document-editor.js";
 import type { EditAgents } from "./edit-ref.js";
 import { useWordFiles, type WordFiles } from "./file-chips.js";
 import { MEDIA_REVIEW_LEAD, useMediaReview } from "./media-review.js";
+import { listedSubject } from "./mentioned-agent-card.js";
+import { useMentionedPlace } from "./mentioned-place.js";
 import { MessageBox, useMessageBox } from "./message-box.js";
 import { keyedLinks, MESSAGE_MENU_CHORD } from "./message-menu-chords.js";
 import { pagePinGroups } from "./page-pin-groups.js";
@@ -221,7 +232,7 @@ import { PendingWords } from "./pending-comments.js";
 import { pressPlace, ReplyPress, roomAround } from "./reply-to-selection.js";
 import { useMentionLink } from "./task-mentions.js";
 import { useHeldUnread, useUnreadListed } from "./unread-listing.js";
-import { useOpenLink } from "./use-open-link.js";
+import { useOpenLink, useOpenPlace } from "./use-open-link.js";
 import {
   useWordsDatePicker,
   WordsDatePickerRoom,
@@ -424,19 +435,45 @@ const COMMENT_WORDS = {
   PIN_UNREAD: ", unread",
 } as const;
 
-type WriterSubjectResult = { subject: AgentSubject; elsewhere: boolean };
+interface WriterSubject {
+  readonly subject: AgentSubject;
+  readonly models: EditAgents["models"];
+  readonly onOpen: (() => void) | undefined;
+}
 
 function useWriterSubject(
   agents: EditAgents | undefined,
   writer: DescriptionCommentWriter,
-): (WriterSubjectResult & { readonly agentId: string }) | undefined {
+): WriterSubject | undefined {
   const agentId = writer.actor === DESCRIPTION_COMMENT_ACTOR.AGENT ? writer.agentId : undefined;
   const line = useTaskListRow(useTaskListCollections().agents, agentId);
+  const place = useMentionedPlace();
+  const openPlace = useOpenPlace();
+  useAgentPending(agentId);
 
-  if (agents === undefined || agentId === undefined) return undefined;
-  const subject = agentSubject(agents.listedNow(), agentId, NOTHING_HELD, false, line);
+  if (agentId === undefined) return undefined;
 
-  return { agentId, subject, elsewhere: subject.agent === undefined && line !== undefined };
+  if (agents?.agentNow(agentId) !== undefined) {
+    return {
+      subject: agentSubject(agents.listedNow(), agentId, NOTHING_HELD, false),
+      models: agents.models,
+      onOpen: () => agents.onOpen?.(agentId),
+    };
+  }
+
+  return {
+    subject: listedSubject(agentId, line, place),
+    models: place.models,
+    onOpen:
+      line === undefined || openPlace === undefined
+        ? undefined
+        : () =>
+            openPlace({
+              kind: LINK_DESTINATION.AGENT,
+              ...(line.taskId === null ? undefined : { taskId: line.taskId }),
+              agentId,
+            }),
+  };
 }
 
 type UseWriterResult = { author: CommentAuthor; nameRef: ReactNode };
@@ -448,19 +485,10 @@ function useWriter(
   const person = usePerson(writer.by);
   const written = useWriterSubject(agents, writer);
 
-  if (written !== undefined && agents !== undefined) {
-    const { agentId, subject, elsewhere } = written;
-
+  if (written !== undefined) {
     return {
-      author: commentAuthor(subject.tile),
-      nameRef: (
-        <AgentActorRef
-          subject={subject}
-          models={agents.models}
-          onOpen={elsewhere ? undefined : () => agents.onOpen?.(agentId)}
-          nameOnly
-        />
-      ),
+      author: commentAuthor(written.subject.tile),
+      nameRef: <AgentActorRef {...written} nameOnly />,
     };
   }
 

@@ -74,16 +74,20 @@ function useTaskFoot(agent: AgentSummary | undefined): CardFoot | undefined {
     : taskChipFoot(agent.taskId, known);
 }
 
-function listedSubject(agent: AgentSummary, place: MentionedAgentsPlace): AgentSubject {
+export function listedSubject(
+  agentId: string,
+  agent: AgentSummary | undefined,
+  place: MentionedAgentsPlace,
+): AgentSubject {
   return agentSubject(
     {
-      agents: [agent],
+      agents: agent === undefined ? undefined : [agent],
       archived: undefined,
       models: place.models,
       me: place.me,
       pullRequests: NO_PULL_REQUESTS,
     },
-    agent.id,
+    agentId,
     NOTHING_HELD,
     false,
   );
@@ -109,7 +113,7 @@ export function MentionedAgentCard({
 
   return tabCard({
     kind: TAB_KIND.AGENT,
-    subject: listedSubject(agent, place),
+    subject: listedSubject(agentId, agent, place),
     models: place.models,
     foot,
   });
@@ -181,7 +185,7 @@ function OwnedPullRequestCard({
 
   const card = tabCard({
     kind: TAB_KIND.CHANGES,
-    subject: listedSubject(agent, place),
+    subject: listedSubject(agentId, agent, place),
     models: place.models,
     pullRequest,
     people: undefined,
