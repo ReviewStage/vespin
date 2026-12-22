@@ -3,6 +3,7 @@ import type { ManagerFace } from "./manager-face.js";
 
 export interface PendingManager {
   readonly key: string;
+  readonly accountId: string | undefined;
   readonly workspaceId: string;
   readonly name: string;
   readonly face: ManagerFace | undefined;
@@ -76,9 +77,11 @@ export interface ManagersWithPending {
 export function managersWithPending(
   managers: readonly ListedAgent[],
   pending: readonly PendingManager[],
-  workspaceId: string,
+  { workspaceId, accountId }: Pick<PendingManager, "workspaceId" | "accountId">,
 ): ManagersWithPending {
-  const mine = pending.filter((each) => each.workspaceId === workspaceId);
+  const mine = pending.filter(
+    (each) => each.workspaceId === workspaceId && each.accountId === accountId,
+  );
 
   if (mine.length === 0) return { managers, carried: [] };
   const ids = new Set(managers.map((agent) => agent.id));

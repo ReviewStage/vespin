@@ -144,9 +144,10 @@ export function useListedMembers(workspaceId: string | undefined): readonly List
   );
 }
 
-export function useMemberPictures(): PictureOf {
+export function useMemberPictures(workspaceId?: string): PictureOf {
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
-  const members = useMembers(useChosenWorkspaceId());
+  const chosenId = useChosenWorkspaceId();
+  const members = useMembers(workspaceId ?? chosenId);
 
   const readerId = account === undefined ? undefined : signedInAccountId(account);
 

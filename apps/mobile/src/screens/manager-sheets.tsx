@@ -1,22 +1,38 @@
-import { AGENT_BOUNDS } from "@repo/features/agent-wire";
+import { teammateStarter } from "@repo/features/agent-starter";
+import { AGENT_BOUNDS, type ListedAgent } from "@repo/features/agent-wire";
 import { IOS_TAB, iosAgentRoute, iosRouteOnTab } from "@repo/features/ios-app-links";
 import type { ManagerFace } from "@repo/features/manager-face";
+import {
+  MANAGER_MEMBER_FAILURE,
+  MANAGER_MEMBERS_WORDS,
+  MANAGER_VISIBILITY_WORDS,
+  managerMadePrivateLines,
+  managerNotMadePrivateNote,
+} from "@repo/features/manager-members-view";
 import { agentName } from "@repo/features/model-label";
 import type { ManagerProposal } from "@repo/features/setup-proposal-wire";
 import { SHOWN_AGENT } from "@repo/features/shown-agent-read";
+import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
 import { NO_REPOSITORY } from "@repo/features/task-list-model";
 import { ACT_UNREACHED_WORDS, loadingWords, readFailedWords } from "@repo/features/words";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { ACT_KIND } from "@repo/host/acts";
+import { selectAccountId, selectWorkspaces } from "@repo/host/app-state-reads";
 import {
+  ActionRow,
+  Avatar,
   BAR_TITLE,
+  BUZZ,
   CHOICE_MARK,
+  ConfirmAsk,
   FailedReadRow,
   FOOTER_TONE,
   GLYPH,
   ListSection,
   LoadingRow,
+  MARK_SIZE,
   ManagerFaceRow,
   MenuPickRow,
   MenuRow,
@@ -36,7 +52,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { FaceSheet } from "../agents/face-ask.js";
 import { useHandedAgent } from "../agents/handed-agent.js";
 import { useRecentFaces } from "../agents/recent-faces.js";
@@ -52,7 +68,10 @@ import { useAgentModelPick } from "../agents/use-agent-model.js";
 import { useCreateManager } from "../agents/use-managers.js";
 import { useCloseSheet } from "../close-sheet.js";
 import { appStateQuery } from "../host/app-state-query.js";
+import { useHostActs } from "../host/host-provider.js";
 import { type Proposed, useProposedManager } from "../inbox/proposal-edit-route.js";
+import { useHeldMembers, useListedMembers, useMemberPictures } from "../member-pictures.js";
+import { heldNote } from "../refusal-place.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import { SheetBar } from "../sheet-bar.js";
 import {
@@ -63,6 +82,7 @@ import {
   useRepositoryPick,
 } from "../tasks/use-start.js";
 import { useTasksWorkspace } from "../tasks/use-tasks.js";
+import { useWrite } from "../use-write.js";
 
 const WORDS = {
   NEW_MANAGER: "New Manager",
@@ -91,6 +111,13 @@ const WORDS = {
   INSTRUCTIONS_PLACEHOLDER: "What it owns, how it works, who to ask…",
   PROPOSED_INSTRUCTIONS: "It starts with the instructions proposed for it.",
 } as const;
+
+const VISIBILITY = { PUBLIC: "public", PRIVATE: "private" } as const;
+
+const VISIBILITY_OPTIONS = [
+  { id: VISIBILITY.PUBLIC, label: MANAGER_VISIBILITY_WORDS.PUBLIC },
+  { id: VISIBILITY.PRIVATE, label: MANAGER_VISIBILITY_WORDS.PRIVATE, symbol: GLYPH.PRIVATE },
+] as const;
 
 const NO_REPOSITORY_ID = "no-repository";
 const NO_REPOSITORY_OPTION = { id: NO_REPOSITORY_ID, label: NO_REPOSITORY } as const;
@@ -194,10 +221,81 @@ function FaceRow({
   );
 }
 
+function VisibilitySections({
+  value,
+  onChange,
+  workspaceId,
+}: {
+  readonly value: readonly string[] | undefined;
+  readonly onChange: (next: readonly string[] | undefined) => void;
+  readonly workspaceId: string | undefined;
+}) {
+  const members = useListedMembers(workspaceId);
+  const held = useHeldMembers(workspaceId);
+  const pictureOf = useMemberPictures(workspaceId);
+  const reader = members.filter(({ you }) => you).map(({ userId }) => userId);
+
+  return (
+    <>
+      <ListSection>
+        <MenuPickRow
+          label={MANAGER_VISIBILITY_WORDS.LABEL}
+          options={VISIBILITY_OPTIONS}
+          picked={value === undefined ? VISIBILITY.PUBLIC : VISIBILITY.PRIVATE}
+          onPick={(picked) => onChange(picked === VISIBILITY.PRIVATE ? (value ?? []) : undefined)}
+        />
+      </ListSection>
+      {value === undefined ? null : (
+        <ListSection title={MANAGER_MEMBERS_WORDS.HEAD}>
+          {held.members !== undefined ? (
+            <PickRows
+              options={members.map(({ userId, name, you }) => ({
+                id: userId,
+                label: name,
+                hint: you ? FOLLOWING_WORDS.YOU : undefined,
+                mark: (
+                  <Avatar
+                    name={name}
+                    id={userId}
+                    picture={pictureOf(userId)}
+                    size={MARK_SIZE.FACE}
+                  />
+                ),
+                disabled: you,
+              }))}
+              picked={[...reader, ...value]}
+              onPick={(userId) =>
+                onChange(
+                  value.includes(userId)
+                    ? value.filter((each) => each !== userId)
+                    : [...value, userId],
+                )
+              }
+            />
+          ) : held.failed ? (
+            <FailedReadRow
+              label={MANAGER_MEMBERS_WORDS.UNREAD}
+              act={TRY_AGAIN_WORDS}
+              onPress={held.retry}
+            />
+          ) : (
+            <LoadingRow words={MANAGER_MEMBERS_WORDS.READING} />
+          )}
+        </ListSection>
+      )}
+    </>
+  );
+}
+
 export function NewManagerScreen() {
   const { proposal } = useLocalSearchParams<{ proposal?: string }>();
+  const workspace = useTasksWorkspace();
 
-  return proposal === undefined ? <NewManagerForm /> : <ProposedNewManager proposal={proposal} />;
+  return proposal === undefined ? (
+    <NewManagerForm key={workspace?.id} workspace={workspace} />
+  ) : (
+    <ProposedNewManager proposal={proposal} />
+  );
 }
 
 function ProposedNewManager({ proposal }: { readonly proposal: string }) {
@@ -225,19 +323,19 @@ function ProposedNewManager({ proposal }: { readonly proposal: string }) {
     );
   }
 
-  return <NewManagerForm key={proposed.subject} proposed={{ ...proposed, workspace }} />;
+  return <NewManagerForm key={proposed.subject} workspace={workspace} proposed={proposed} />;
 }
 
 function NewManagerForm({
+  workspace,
   proposed,
 }: {
-  readonly proposed?: (Proposed<ManagerProposal> & { readonly workspace: Workspace }) | undefined;
+  readonly workspace: Workspace | undefined;
+  readonly proposed?: Proposed<ManagerProposal> | undefined;
 }) {
   const asked = proposed?.request;
   const router = useRouter();
   const leave = useCloseSheet();
-  const chosenWorkspace = useTasksWorkspace();
-  const workspace = proposed?.workspace ?? chosenWorkspace;
   const repositories = useRepositoryPick(workspace);
   const manages = workspace !== undefined && managesWorkspace(workspace);
 
@@ -256,6 +354,7 @@ function NewManagerForm({
   const [runsOn, setRunsOn] = useState(asked === undefined ? CLOUD : runsOnPicked(asked.runsOn));
   const [face, setFace] = useState<ManagerFace | undefined>(asked?.face);
   const [facePicking, setFacePicking] = useState(false);
+  const [privateTo, setPrivateTo] = useState<readonly string[] | undefined>(undefined);
 
   const chosen = picks ?? (repositories.picked === undefined ? [] : [repositories.picked]);
 
@@ -290,6 +389,7 @@ function NewManagerForm({
         face,
         instructions: asked?.instructions,
         proposal: proposed?.subject,
+        privateTo,
       }).then((made) => {
         if ("refused" in made) return made.refused;
 
@@ -336,6 +436,14 @@ function NewManagerForm({
           <ListSection footer={face === undefined ? WORDS.FACE_PICKED_FOR_YOU : undefined}>
             <FaceRow face={face} onPress={() => setFacePicking(true)} />
           </ListSection>
+          <VisibilitySections
+            value={privateTo}
+            onChange={(next) => {
+              setPrivateTo(next);
+              changed();
+            }}
+            workspaceId={workspace?.id}
+          />
           <ListSection
             title={WORDS.REPOSITORIES}
             footer={
@@ -423,6 +531,80 @@ function NewManagerForm({
   );
 }
 
+interface MakePrivate {
+  readonly section: ReactNode;
+  readonly ask: ReactNode;
+}
+
+function useMakePrivate(agent: ListedAgent | undefined): MakePrivate | undefined {
+  const acts = useHostActs();
+  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const workspace = workspaces.find((each) => each.id === agent?.workspaceId);
+  const [asking, setAsking] = useState(false);
+  const [made, setMade] = useState(false);
+
+  const [note, setNote] = useState<string | undefined>(undefined);
+  const [heldOwnNote] = useState(() => heldNote(setNote));
+  useEffect(() => {
+    heldOwnNote.hold();
+
+    return heldOwnNote.letGo;
+  }, [heldOwnNote]);
+
+  const write = useWrite();
+  const making = useAsyncAction(() => ACT_UNREACHED_WORDS);
+
+  if (
+    agent === undefined ||
+    made ||
+    agent.isPrivate === true ||
+    isChiefOfStaff(agent) ||
+    workspace === undefined ||
+    !managesWorkspace(workspace)
+  )
+    return undefined;
+
+  const make = () => {
+    void making.run(() => {
+      setNote(undefined);
+
+      return write(() => acts[ACT_KIND.AGENTS_MAKE_PRIVATE]({ agentId: agent.id }), {
+        refused: (answer) =>
+          "failure" in answer ? managerNotMadePrivateNote(answer.failure) : undefined,
+        unanswered: managerNotMadePrivateNote(MANAGER_MEMBER_FAILURE.UNANSWERED),
+        went: BUZZ.SUCCESS,
+        done: () => setMade(true),
+        inPlace: heldOwnNote.inPlace,
+      }).then(() => undefined);
+    });
+  };
+
+  return {
+    section: (
+      <ListSection footer={note} footerTone={FOOTER_TONE.FAILURE}>
+        <ValueRow label={MANAGER_VISIBILITY_WORDS.LABEL} value={MANAGER_VISIBILITY_WORDS.PUBLIC} />
+        <ActionRow
+          label={making.running ? MANAGER_VISIBILITY_WORDS.MAKING : MANAGER_VISIBILITY_WORDS.MAKE}
+          disabled={making.running}
+          onPress={() => setAsking(true)}
+        />
+      </ListSection>
+    ),
+    ask: (
+      <ConfirmAsk
+        title={`Make ${agentName(agent)} private?`}
+        message={managerMadePrivateLines(teammateStarter(agent.startedBy, readerId)).join("\n")}
+        act={MANAGER_VISIBILITY_WORDS.MAKE}
+        destructive
+        presented={asking}
+        onDismiss={() => setAsking(false)}
+        onAct={make}
+      />
+    ),
+  };
+}
+
 export function ManagerSettingsScreen() {
   const { agent: agentId = "" } = useLocalSearchParams<{ agent: string }>();
   const leave = useCloseSheet();
@@ -431,6 +613,7 @@ export function ManagerSettingsScreen() {
   const handed = useHandedAgent(agentId);
   const agent = read.agent ?? (read.settled ? undefined : handed);
   const settled = read.agent !== undefined;
+  const makePrivate = useMakePrivate(read.agent);
   const repositories = useAgentRepositories(agentId, agent?.repository);
   const actions = useAgentActions(agentId, undefined);
   useAgentTranscript(agentId);
@@ -537,10 +720,12 @@ export function ManagerSettingsScreen() {
                 <RepositoriesRow agentId={agentId} repositories={repositories} />
                 <ValueRow label={WORDS.MACHINE} value={agent.mac?.name ?? WORDS.CLOUD} />
               </ListSection>
+              {makePrivate?.section}
             </>
           )}
         </SettingsForm>
       </Screen>
+      {makePrivate?.ask}
     </>
   );
 }

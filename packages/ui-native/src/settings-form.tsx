@@ -774,6 +774,7 @@ export type PickOption = {
   readonly symbol?: Glyph | undefined;
   readonly mark?: ReactNode | undefined;
   readonly lead?: ChoiceMark | undefined;
+  readonly disabled?: boolean | undefined;
 };
 
 type PickRowsProps = {
@@ -813,6 +814,7 @@ export function PickRows({ options, picked, onPick }: PickRowsProps) {
             accessibilityLabel(option.label),
             ...(option.hint === undefined ? [] : [accessibilityValue(option.hint)]),
             ...(pickedIds.includes(option.id) ? [accessibilityAddTraits(["isSelected"])] : []),
+            disabled(option.disabled === true),
             listRowBackground(colors.RAISED),
           ]}
         >
@@ -826,7 +828,13 @@ export function PickRows({ options, picked, onPick }: PickRowsProps) {
                 <Image {...glyphImage(option.symbol)} color={colors.TEXT_MUTED} />
               ))}
             <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
-              <Text modifiers={[foregroundStyle(colors.TEXT)]}>{option.label}</Text>
+              <Text
+                modifiers={[
+                  foregroundStyle(option.disabled === true ? colors.TEXT_MUTED : colors.TEXT),
+                ]}
+              >
+                {option.label}
+              </Text>
               {option.hint === undefined ? null : (
                 <Text
                   modifiers={[

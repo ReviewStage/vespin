@@ -1,0 +1,83 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Agents
+- extendedWaitUntil:
+    visible: "Chief of Staff"
+    timeout: 30000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn: "More"
+      - extendedWaitUntil:
+          visible: "New Manager"
+          timeout: 10000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - runFlow:
+          file: subflows/tree-row.yaml
+          env:
+            ROW: "Managers"
+            ROW_ID: "none"
+      - longPressOn: "Managers(, [0-9]+)?"
+- tapOn: "New Manager"
+- extendedWaitUntil:
+    visible: "Visibility"
+    timeout: 10000
+- inputText: "Launch captain"
+- pressKey: Enter
+- waitForAnimationToEnd
+- takeScreenshot: manager-visibility-public
+- tapOn: "Public"
+- tapOn: "Private"
+- extendedWaitUntil:
+    visible: "Members"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: manager-visibility-private
+- tapOn: "Cancel"
+- runFlow:
+    file: subflows/tree-row.yaml
+    env:
+      ROW: "Release manager"
+- tapOn: "Release manager"
+- extendedWaitUntil:
+    visible:
+      id: "agent-title-menu"
+    timeout: 15000
+- tapOn:
+    id: "agent-title-menu"
+- extendedWaitUntil:
+    visible: "Settings…"
+    timeout: 10000
+- tapOn: "Settings…"
+- scrollUntilVisible:
+    element: "Make private"
+    direction: DOWN
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: manager-visibility-settings
+- tapOn: "Make private"
+- extendedWaitUntil:
+    visible: "Make Release manager private\\?"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: manager-visibility-confirm
+- tapOn:
+    text: "Make private"
+    index: 0
+- extendedWaitUntil:
+    notVisible: "Mak(e|ing) private"
+    timeout: 10000
