@@ -486,7 +486,7 @@ function startWorkLines(place: ManagerPlace): readonly string[] {
       : "";
 
   return [
-    `When work comes in, first find the Manager whose area it falls in, public or private, by its name and purpose.${lookup} Where one fits, hand it the work with \`${AGENT_TOOL.MESSAGE_AGENT}\`: what your member asked for, in their words, what you know, and what to report back. That Manager makes the tasks and starts the agents, so make and start none for it yourself. Where work spans several Managers' areas, hand each its part.`,
+    `When work comes in, first find the Manager whose area it falls in, public or private, by its name and purpose.${lookup} Where one fits, hand it the work with \`${AGENT_TOOL.MESSAGE_AGENT}\`: what your member asked for, in their words, what you know, and what to report back. That Manager makes the tasks and starts the agents, so make and start none for it yourself. Where work spans several Managers' areas, hand each its part. Where the call answers with a note that the Manager cannot answer you, wait for no report: follow the work yourself with \`${AGENT_TOOL.LIST_TASKS}\` and \`${AGENT_TOOL.READ_AGENT}\`, as something you took on to watch, and tell your member how it goes.`,
     ...managerRosterLines(roster),
     `Only where no Manager fits, or your member asks you to run the work directly, start it under yourself: ${start}`,
   ];

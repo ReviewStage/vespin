@@ -414,11 +414,13 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         const adasText = yield* render(adasChief);
         const bensText = yield* render(bensChief);
 
-        expect(adasText).toContain(`- frontend (\`${shared.id}\`, public): You own the web UI.`);
         expect(adasText).toContain(
-          `- backend (\`${adas.id}\`, private): Own the APIs and services`,
+          `- "frontend" (\`${shared.id}\`, public): "You own the web UI."`,
         );
-        expect(adasText).toContain(`- qa (\`${both.id}\`, private)\n`);
+        expect(adasText).toContain(
+          `- "backend" (\`${adas.id}\`, private): "Own the APIs and services`,
+        );
+        expect(adasText).toContain(`- "qa" (\`${both.id}\`, private)\n`);
         expect(adasText).not.toContain("- Reuse components.");
         expect(adasText).not.toContain("and services ".repeat(20));
 
@@ -453,7 +455,7 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
 
     const delegating = managerInstructions({ ...chief, roster }, true);
     const handOver = delegating.indexOf(`hand it the work with \`${AGENT_TOOL.MESSAGE_AGENT}\``);
-    const listed = delegating.indexOf("- backend (`manager-backend`, private): Own the APIs.");
+    const listed = delegating.indexOf('- "backend" (`manager-backend`, private): "Own the APIs."');
     const direct = delegating.indexOf("Only where no Manager fits, or your member asks you to run");
 
     expect(handOver).toBeGreaterThan(-1);
@@ -461,6 +463,8 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
     expect(direct).toBeGreaterThan(listed);
     expect(delegating.indexOf(AGENT_TOOL.CREATE_TASK)).toBeGreaterThan(direct);
     expect(delegating).not.toContain("To start work, first make a task");
+
+    expect(delegating).toContain("cannot answer you, wait for no report: follow the work yourself");
 
     const unlisted = managerInstructions(chief, true);
     expect(unlisted).toContain(`Look for one with \`${AGENT_TOOL.LIST_AGENTS}\``);
