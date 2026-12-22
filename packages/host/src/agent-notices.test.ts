@@ -3,7 +3,8 @@ import { beforeAll, it } from "@effect/vitest";
 import type { LaterLiveRow } from "@repo/features/later-live";
 import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
-import { APP_SETTING_DEFAULTS, SOUND_WHEN } from "@repo/settings";
+import { APP_SETTING_DEFAULTS, SOUND_WHEN, type SoundWhen } from "@repo/settings";
+import type { CompletionSound } from "@repo/wire/app-settings";
 import { Duration, Effect, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import {
@@ -43,12 +44,25 @@ function laterRow(id: string, remindAt: number): LaterLiveRow {
 
 const settle = Effect.repeat(Effect.yieldNow, { times: 20 });
 
-function launched(posted: AgentNotice[], opened: LinkDestination[], remindsLater = true) {
+interface Launch {
+  readonly remindsLater?: boolean;
+  readonly soundWhen?: SoundWhen;
+  readonly focused?: boolean;
+  readonly chimed?: CompletionSound[];
+}
+
+function launched(posted: AgentNotice[], opened: LinkDestination[], launch: Launch = {}) {
+  const { remindsLater = true, soundWhen = SOUND_WHEN.OFF, focused = false, chimed = [] } = launch;
+
   return Effect.gen(function* () {
     const later = yield* Queue.unbounded<LaterHeld | undefined>();
     yield* createAgentNotices({
       onUnseenChanged: () => undefined,
-      onPanelFocusChanged: () => () => undefined,
+      onPanelFocusChanged: (listener) => {
+        listener(focused);
+
+        return () => undefined;
+      },
       signedInAs: () => "reader@example.com",
       accountId: () => "reader",
       onAccountChanged: () => () => undefined,
@@ -59,7 +73,7 @@ function launched(posted: AgentNotice[], opened: LinkDestination[], remindsLater
       later: Stream.fromQueue(later),
       remindsLater,
       sound: () => ({
-        when: SOUND_WHEN.OFF,
+        when: soundWhen,
         sound: APP_SETTING_DEFAULTS.completionSound,
         askSound: APP_SETTING_DEFAULTS.askSound,
       }),
@@ -71,7 +85,7 @@ function launched(posted: AgentNotice[], opened: LinkDestination[], remindsLater
       Effect.provideService(AgentNoticeDoors, {
         post: (notice) => posted.push(notice),
         badge: () => undefined,
-        chime: () => undefined,
+        chime: (sound) => chimed.push(sound),
       }),
     );
 
@@ -129,7 +143,7 @@ it.effect(
 
       yield* Effect.scoped(
         Effect.gen(function* () {
-          const tell = yield* launched(posted, opened, false);
+          const tell = yield* launched(posted, opened, { remindsLater: false });
           const later = laterRow("off-desktop", dueAt * 4);
           yield* tell({ rows: [later], fresh: true });
           yield* TestClock.adjust(Duration.times(DUE_IN, 3));
@@ -151,4 +165,28 @@ it.effect(
         },
       ]);
     }),
+);
+
+it.effect.each([
+  { soundWhen: SOUND_WHEN.BACKGROUND, focused: false, chimes: 1, posts: 1 },
+  { soundWhen: SOUND_WHEN.BACKGROUND, focused: true, chimes: 0, posts: 0 },
+  { soundWhen: SOUND_WHEN.ALWAYS, focused: true, chimes: 1, posts: 0 },
+  { soundWhen: SOUND_WHEN.OFF, focused: false, chimes: 0, posts: 1 },
+])(
+  "a due Later item sounds as an ask does with the sound $soundWhen and the panel focused: $focused",
+  ({ soundWhen, focused, chimes, posts }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const posted: AgentNotice[] = [];
+        const chimed: CompletionSound[] = [];
+        const tell = yield* launched(posted, [], { soundWhen, focused, chimed });
+
+        yield* tell({ rows: [laterRow("due", Duration.toMillis(DUE_IN))], fresh: true });
+        yield* TestClock.adjust(DUE_IN);
+        yield* settle;
+
+        assert.deepEqual(chimed, Array(chimes).fill(APP_SETTING_DEFAULTS.askSound));
+        assert.equal(posted.length, posts);
+      }),
+    ),
 );

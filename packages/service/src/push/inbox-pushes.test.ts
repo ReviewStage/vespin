@@ -10,6 +10,7 @@ import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/
 import {
   completeLaterItem,
   putLaterItem,
+  remindLaterItem,
   removeLaterItem,
   uncompleteLaterItem,
 } from "@repo/database/models/later-items";
@@ -18,7 +19,11 @@ import {
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
 import { stampPresence } from "@repo/database/models/presence-store";
-import { registerPushDevice, setPushDeviceNotify } from "@repo/database/models/push-device-store";
+import {
+  listPushDevices,
+  registerPushDevice,
+  setPushDeviceNotify,
+} from "@repo/database/models/push-device-store";
 import { createTask } from "@repo/database/models/task-store";
 import {
   type SettledAgentTurn,
@@ -639,35 +644,63 @@ it.layer(getTestDB())("a Later reminder's phone alert", (it) => {
     },
   );
 
-  it.effect("waits for an away-only phone's member to leave before it is taken", () => {
-    const sender = recordingApnsSender();
+  it.effect(
+    "reaches an always phone as it comes due and an away-only phone once its member leaves, unless completed or moved by then",
+    () => {
+      const sender = recordingApnsSender();
 
-    return Effect.gen(function* () {
-      yield* TestClock.setTime(REMINDED_AT.getTime());
-      const userId = yield* memberAwayPhone;
-      const workspaceId = yield* openWorkspace(userId);
-      const manager = yield* openManagerAgent(userId, workspaceId);
-      const { messageId } = yield* askOfNewItem(userId, workspaceId, manager.id);
-      yield* putLaterItem(userId, messageSubject(messageId), IN_AN_HOUR);
-      yield* TestClock.setTime(IN_AN_HOUR.getTime());
-      yield* stampPresence(userId);
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(REMINDED_AT.getTime());
+        const userId = yield* memberAwayPhone;
+        const [away] = yield* listPushDevices(userId);
 
-      const held = yield* laterReminderDueCheck.handle(userId, IN_AN_HOUR.getTime());
+        const always = {
+          token: randomUUID().replaceAll("-", "").repeat(2),
+          environment: PUSH_ENVIRONMENT.SANDBOX,
+        };
 
-      assert.deepEqual(
-        [held, sender.sent.length],
-        [dueCheckMoved(IN_AN_HOUR.getTime() + PRESENCE.WINDOW_MS), 0],
+        yield* registerPushDevice(userId, { ...always, bundleId: "dev.vespin.ios" });
+        yield* setPushDeviceNotify(userId, always, PUSH_NOTIFY.ALWAYS);
+        const workspaceId = yield* openWorkspace(userId);
+        const manager = yield* openManagerAgent(userId, workspaceId);
+
+        const remind = Effect.gen(function* () {
+          const { messageId } = yield* askOfNewItem(userId, workspaceId, manager.id);
+
+          return yield* putLaterItem(userId, messageSubject(messageId), IN_AN_HOUR);
+        });
+
+        const standing = yield* remind;
+        const completed = yield* remind;
+        const moved = yield* remind;
+        yield* TestClock.setTime(IN_AN_HOUR.getTime());
+        yield* stampPresence(userId);
+
+        const sentTo = (token: string | undefined) =>
+          sender.sent
+            .filter(({ device }) => device.token === token)
+            .map(({ payload }) => payload["laterItemId"]);
+
+        yield* laterReminderDueCheck.handle(userId, IN_AN_HOUR.getTime());
+
+        expect(new Set(sentTo(always.token))).toEqual(
+          new Set([standing.id, completed.id, moved.id]),
+        );
+        expect(sentTo(away?.token)).toEqual([]);
+
+        yield* completeLaterItem(userId, completed.id);
+        yield* remindLaterItem(userId, moved.id, IN_TWO_HOURS);
+        yield* TestClock.adjust(PRESENCE.WINDOW_MS);
+        yield* heldPushDueCheck.handle(userId, yield* Clock.currentTimeMillis);
+
+        expect(sentTo(away?.token)).toEqual([standing.id]);
+        expect(sentTo(always.token)).toHaveLength(3);
+      }).pipe(
+        Effect.provideService(DueCheckListener, { heard: () => Effect.void }),
+        Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
       );
-
-      yield* TestClock.adjust(PRESENCE.WINDOW_MS);
-      yield* laterReminderDueCheck.handle(userId, IN_AN_HOUR.getTime() + PRESENCE.WINDOW_MS);
-
-      assert.equal(sender.sent.length, 1);
-    }).pipe(
-      Effect.provideService(DueCheckListener, { heard: () => Effect.void }),
-      Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
-    );
-  });
+    },
+  );
 
   it.effect("is armed again when a reminder is brought back after its check settled", () => {
     const sender = recordingApnsSender();

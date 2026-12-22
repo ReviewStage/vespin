@@ -26,7 +26,6 @@ import {
   createInProcessBridge,
   createOperatorClient,
   initialAppState,
-  linkClientNotices,
   linkNetworkWatch,
   linkSessionReload,
   type OperatorClient,
@@ -94,6 +93,7 @@ import { usableOpfsDisk } from "./web-kept-collections";
 import { storeFreeFor, webLocalStore } from "./web-local-store";
 import {
   askTabNotifications,
+  linkTabNotices,
   onTabShownChanged,
   tabNotificationsStatus,
   webNoticeDoors,
@@ -501,7 +501,7 @@ const composedWeb = (
         );
       };
 
-      const notices = yield* linkClientNotices({
+      const notices = yield* linkTabNotices({
         state,
         host: operator.host,
         taskList: assembly.taskListMoves,
@@ -512,9 +512,7 @@ const composedWeb = (
             made.events.onShowLink({ workspace: "", place });
           },
         },
-        onPanelFocusChanged: onTabShownChanged,
         report,
-        remindsLater: false,
       }).pipe(Effect.provideService(AgentNoticeDoors, doors));
 
       const count: AppPlatform["recordSurfaceEvent"] = (name, properties) => {

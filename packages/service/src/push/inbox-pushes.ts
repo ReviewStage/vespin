@@ -12,6 +12,7 @@ import {
   transactionArmingDueChecks,
 } from "@repo/database/models/due-checks";
 import {
+  holdReminderPush,
   holdThreadPush,
   holdTurnPush,
   readOverdueHolders,
@@ -22,6 +23,7 @@ import {
   type LaterItem,
   nextLaterReminder,
   readLaterMessage,
+  readNotifiedLaterItem,
   readOverdueLaterReminders,
   takeDueLaterItems,
 } from "@repo/database/models/later-items";
@@ -176,7 +178,8 @@ interface MemberNotification {
 
 type HoldSubject =
   | { readonly itemId: string }
-  | { readonly agentId: string; readonly turnId: string };
+  | { readonly agentId: string; readonly turnId: string }
+  | { readonly laterItemId: string };
 
 interface InboxPushIds {
   readonly itemId: string;
@@ -447,7 +450,9 @@ function holdFor(userId: string, subject: HoldSubject, presentUntil: number) {
   const held =
     "itemId" in subject
       ? holdThreadPush(userId, subject.itemId)
-      : holdTurnPush(userId, subject.agentId, subject.turnId);
+      : "laterItemId" in subject
+        ? holdReminderPush(userId, subject.laterItemId)
+        : holdTurnPush(userId, subject.agentId, subject.turnId);
 
   return transactionArmingDueChecks(
     Effect.andThen(
@@ -782,7 +787,7 @@ function stillStandingTurn(userId: string, agentId: string, turnId: string) {
 
 function heldNotification(hold: TakenHold) {
   return Effect.gen(function* () {
-    const { userId, inboxItemId, agentId, turnId } = hold;
+    const { userId, inboxItemId, agentId, turnId, laterItemId } = hold;
 
     if (inboxItemId !== null) {
       const post = yield* stillWaitingPost(userId, inboxItemId);
@@ -796,6 +801,14 @@ function heldNotification(hold: TakenHold) {
       );
 
       return Option.fromUndefinedOr(threadPostNotification(post.value, subtitle));
+    }
+
+    if (laterItemId !== null) {
+      const item = yield* readNotifiedLaterItem(userId, laterItemId);
+
+      return Option.isNone(item)
+        ? Option.none()
+        : yield* REMINDER_OF[item.value.subjectKind](userId, item.value);
     }
 
     if (agentId === null || turnId === null) return Option.none();
@@ -959,12 +972,12 @@ const REMINDER_OF: Record<LaterSubjectKind, ReminderOf> = {
   [LATER_SUBJECT.MESSAGE]: messageReminder,
 };
 
-function sendReminder(userId: string, devices: readonly PushDevice[], item: LaterItem) {
+function sendReminder(userId: string, item: LaterItem) {
   return Effect.gen(function* () {
     const compose = yield* REMINDER_OF[item.subjectKind](userId, item);
 
     if (Option.isNone(compose)) return;
-    yield* sendToDevices(userId, devices, compose.value);
+    yield* pushToMember(userId, compose.value, { laterItemId: item.id });
   }).pipe(
     Effect.catch((failure) =>
       Effect.logWarning(`a reminder push was not sent: ${failureKind(failure)}`),
@@ -982,24 +995,12 @@ export const laterReminderDueCheck: DueCheckHandler = {
 
       if (due.getTime() > now) return dueCheckMoved(due.getTime());
 
-      const devices = (yield* listPushDevices(userId)).filter(
-        (device) => device.notify !== PUSH_NOTIFY.NEVER,
-      );
-
-      const always = devices.filter((device) => device.notify === PUSH_NOTIFY.ALWAYS);
-
-      const present = devices.some((device) => device.notify === PUSH_NOTIFY.AWAY)
-        ? yield* presentUntil(userId, now)
-        : Option.none<number>();
-
-      if (Option.isSome(present) && always.length === 0) return dueCheckMoved(present.value);
       const taken = yield* takeDueLaterItems(userId);
 
-      yield* Effect.forEach(
-        taken.items,
-        (item) => sendReminder(userId, Option.isSome(present) ? always : devices, item),
-        { concurrency: LATER_REMINDER_SENDS.CONCURRENCY, discard: true },
-      );
+      yield* Effect.forEach(taken.items, (item) => sendReminder(userId, item), {
+        concurrency: LATER_REMINDER_SENDS.CONCURRENCY,
+        discard: true,
+      });
 
       const next = yield* nextLaterReminder(userId);
 

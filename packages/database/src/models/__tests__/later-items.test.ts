@@ -4,7 +4,7 @@ import { it } from "@effect/vitest";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { and, eq } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
@@ -27,6 +27,7 @@ import {
   listLaterItems,
   nextLaterReminder,
   putLaterItem,
+  readNotifiedLaterItem,
   remindLaterItem,
   removeLaterItem,
   takeDueLaterItems,
@@ -241,6 +242,7 @@ it.layer(getTestDB())("a reader's Later items", (it) => {
     Effect.gen(function* () {
       const { owner, other, ask } = yield* openReaderOfMessages;
       const own = yield* putLaterItem(owner, messageSubject(ask), LONG_PAST);
+      yield* takeDueLaterItems(owner);
       const before = yield* listLaterItems(owner);
 
       assert.deepEqual(yield* listLaterItems(other), []);
@@ -250,6 +252,8 @@ it.layer(getTestDB())("a reader's Later items", (it) => {
       assert.equal(yield* removeLaterItem(other, own.id), undefined);
       assert.deepEqual(yield* takeDueLaterItems(other), { items: [], txid: undefined });
       assert.equal(yield* nextLaterReminder(other), null);
+      assert.ok(Option.isSome(yield* readNotifiedLaterItem(owner, own.id)));
+      assert.ok(Option.isNone(yield* readNotifiedLaterItem(other, own.id)));
 
       const theirs = yield* putLaterItem(other, messageSubject(ask), null);
 

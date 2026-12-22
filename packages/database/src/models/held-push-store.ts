@@ -12,6 +12,7 @@ const TakenHoldSchema = Schema.Struct({
   inboxItemId: Schema.NullOr(Schema.String),
   agentId: Schema.NullOr(Schema.String),
   turnId: Schema.NullOr(Schema.String),
+  laterItemId: Schema.NullOr(Schema.String),
   heldAt: Schema.Date,
   lastActiveAt: Schema.NullOr(Schema.Date),
 });
@@ -51,6 +52,20 @@ const upsertTurnHold = SqlSchema.void({
         .onConflictDoUpdate({
           target: [heldPush.userId, heldPush.agentId],
           set: { turnId, heldAt: now },
+        }),
+    ),
+});
+
+const upsertReminderHold = SqlSchema.void({
+  Request: Schema.Struct({ userId: Schema.String, laterItemId: Schema.String, now: Schema.Date }),
+  execute: ({ userId, laterItemId, now }) =>
+    Database.use((db) =>
+      db
+        .insert(heldPush)
+        .values({ userId, laterItemId, heldAt: now })
+        .onConflictDoUpdate({
+          target: [heldPush.userId, heldPush.laterItemId],
+          set: { heldAt: now },
         }),
     ),
 });
@@ -97,6 +112,7 @@ const deleteAbsentHolds = SqlSchema.findAll({
           inboxItemId: heldPush.inboxItemId,
           agentId: heldPush.agentId,
           turnId: heldPush.turnId,
+          laterItemId: heldPush.laterItemId,
           heldAt: heldPush.heldAt,
           lastActiveAt: sql<Date | null>`(${queryBuilder
             .select({ lastActiveAt: memberPresence.lastActiveAt })
@@ -136,6 +152,12 @@ export function holdTurnPush(
 ): HeldPushEffect<void> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
     upsertTurnHold({ userId, agentId, turnId, now }),
+  );
+}
+
+export function holdReminderPush(userId: string, laterItemId: string): HeldPushEffect<void> {
+  return Effect.flatMap(DateTime.nowAsDate, (now) =>
+    upsertReminderHold({ userId, laterItemId, now }),
   );
 }
 

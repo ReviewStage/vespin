@@ -164,6 +164,25 @@ const findOwnItems = SqlSchema.findAll({
     ),
 });
 
+const findNotifiedItem = SqlSchema.findOneOption({
+  Request: OwnRowSchema,
+  Result: LaterItemRowSchema,
+  execute: ({ userId, id }) =>
+    Database.use((db) =>
+      db
+        .select(LATER_ITEM_COLUMNS)
+        .from(laterItem)
+        .where(
+          and(
+            eq(laterItem.userId, userId),
+            eq(laterItem.id, id),
+            isNull(laterItem.completedAt),
+            isNotNull(laterItem.notifiedAt),
+          ),
+        ),
+    ),
+});
+
 const markDueNotified = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, now: Schema.Date }),
   Result: Schema.Struct({ ...LaterItemRowSchema.fields, txid: Schema.String }),
@@ -308,6 +327,13 @@ export function takeDueLaterItems(userId: string): LaterItemsEffect<LaterItemsTa
       txid: txidOf(rows),
     })),
   );
+}
+
+export function readNotifiedLaterItem(
+  userId: string,
+  id: string,
+): LaterItemsEffect<Option.Option<LaterItem>> {
+  return findNotifiedItem({ userId, id });
 }
 
 export function nextLaterReminder(userId: string): LaterItemsEffect<Date | null> {
