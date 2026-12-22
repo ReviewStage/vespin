@@ -1519,7 +1519,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("a voice call's chat thread", (it) => {
   it.effect(
-    "a call's lines share one thread rooted at the member's first line even when the voice's answer is written first, with its request and the Manager's reply in it, while a turn the call did not cause answers at the top",
+    "a call's lines share one thread rooted at the voice's opening line, with its request and the Manager's reply in it, while a turn the call did not cause answers at the top",
     () =>
       Effect.gen(function* () {
         const manager = yield* openManager;
@@ -1528,8 +1528,12 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a voice call's chat thread", (i
         const callId = randomUUID();
 
         const spoken = [
-          { key: randomUUID(), speaker: VOICE_SPEAKER.VOICE, text: "Doing well, what's up?" },
-          { key: randomUUID(), speaker: VOICE_SPEAKER.CALLER, text: "Hey, how's it going?" },
+          {
+            key: randomUUID(),
+            speaker: VOICE_SPEAKER.VOICE,
+            text: "Hey Dean, what can I help you with?",
+          },
+          { key: randomUUID(), speaker: VOICE_SPEAKER.CALLER, text: "Is the build green?" },
           { key: randomUUID(), speaker: VOICE_SPEAKER.CALLER, text: "Ship it once it's green." },
         ];
 
@@ -1547,7 +1551,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a voice call's chat thread", (i
           ),
         );
 
-        const root = lines[1]?.id;
+        const root = lines[0]?.id;
         const asking = spoken[2]?.key ?? "";
         const request = yield* spokenLineChat(manager.userId, manager, asking);
 
@@ -1616,7 +1620,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a voice call's chat thread", (i
           strangerReads: Option.isNone(strangerReads),
           elsewhere: elsewhere.thread_ts,
         }).toEqual({
-          lines: [root, null, root],
+          lines: [null, root, root],
           request: root,
           reply: root,
           asks: [
