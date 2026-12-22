@@ -13,6 +13,7 @@ describe("geistViolations", () => {
     "--ui-color-text: var(--geist-gray-1000)",
     "--ui-color-text: light-dark(#171717, #ededed)",
     "--ui-color-tint: color-mix(in srgb, var(--ui-color-accent) 12%, transparent)",
+    "--color-link-underline: color-mix(in srgb, currentColor 32%, transparent)",
     "--ui-type-body-size: var(--geist-copy-14-size)",
     "--ui-type-reading-leading: calc(24 / 16)",
     "--radius-disc: 50%",
@@ -23,6 +24,7 @@ describe("geistViolations", () => {
 
   it.each([
     "--ui-color-text: #123456",
+    "--ui-color-text: red",
     "--ui-color-text: light-dark(#171717, #123456)",
     "--ui-color-scrim: rgba(0, 0, 0, 0.5)",
     "--ui-type-body-size: 15px",
