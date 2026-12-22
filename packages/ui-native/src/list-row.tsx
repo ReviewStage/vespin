@@ -233,6 +233,14 @@ export type RowHeadLook = (typeof ROW_HEAD_LOOK)[keyof typeof ROW_HEAD_LOOK];
 
 export const TaskRowLookContext = createContext<RowHeadLook>(ROW_HEAD_LOOK.HOME);
 
+export function useOnHomeColumn(): boolean {
+  const look = useContext(TaskRowLookContext);
+  const grouped = useContext(RowGroupedContext);
+  const system = useContext(RowSystemLookContext);
+
+  return look === ROW_HEAD_LOOK.AGENTS && !grouped && !system;
+}
+
 const TITLE_LOOK = {
   PLAIN: "plain",
   MARKED: "marked",

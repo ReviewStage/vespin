@@ -92,7 +92,7 @@ import {
   stackScrollEdge,
 } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
-import { type LongPressGroup, ROW_HEAD_LOOK } from "./list-row.js";
+import { type LongPressGroup, ROW_HEAD_LOOK, TaskRowLookContext } from "./list-row.js";
 import { Avatar, RepositoryPicture, ToneGlyph } from "./marks.js";
 import { type ListNarrowing, NewAbovePill, useListNewAbove } from "./new-above.js";
 import { OFFLINE_READ, useServiceReached } from "./offline-read-model.js";
@@ -634,6 +634,14 @@ export function PartedSections({ children }: { readonly children: ReactNode }) {
       {section}
     </SectionPartedContext>
   ));
+}
+
+export function HomeSections({ children }: { readonly children: ReactNode }) {
+  return (
+    <TaskRowLookContext value={ROW_HEAD_LOOK.AGENTS}>
+      <PartedSections>{children}</PartedSections>
+    </TaskRowLookContext>
+  );
 }
 
 export function SidebarRule() {
@@ -1271,7 +1279,12 @@ export function ListSection({
   const dark = useColorScheme() === "dark";
   const sides = useReadingSides();
 
-  const headerLead = leadColumn === undefined ? inset.lead : inset.margin + leadColumn.gutter;
+  const headerLead =
+    leadColumn !== undefined
+      ? inset.margin + leadColumn.gutter
+      : sectionLook === SECTION_LOOK.HOME
+        ? inset.margin
+        : inset.lead;
 
   const setFolded = (next: boolean) => {
     setOwn(next);
