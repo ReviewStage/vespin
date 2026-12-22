@@ -76,7 +76,6 @@ import {
   useInboxDraftStandings,
   useInboxDraftsBeside,
   useThreadPicksStandings,
-  withoutPicks,
 } from "../composer-drafts.js";
 import {
   holderInboxQuery,
@@ -1046,7 +1045,7 @@ export function useInboxDraftsLetGo(
   const { taskId } = scope;
   const standings = useInboxDraftStandings();
   const threadPicks = useThreadPicksStandings();
-  const { drop, update } = useDraftWriter();
+  const { drop, lapsePicks } = useDraftWriter();
   const { board, drawn, whole } = control;
   const items = useMemo(() => [...board.open, ...board.settled], [board]);
   useEffect(() => {
@@ -1061,7 +1060,7 @@ export function useInboxDraftsLetGo(
         asked.every((item) => caughtUp(item, kept)) &&
         !asked.some((item) => picksStandOn(kept.revision, true, item));
 
-      if (lapsed) update(kept.place, withoutPicks);
+      if (lapsed) lapsePicks(kept.place);
     }
 
     if (taskId === undefined) return;
@@ -1080,10 +1079,10 @@ export function useInboxDraftsLetGo(
       );
     });
 
-    for (const kept of lapsed) update(kept.place, withoutPicks);
+    for (const kept of lapsed) lapsePicks(kept.place);
 
     if (gone.length > 0) drop((place) => gone.some((kept) => Equal.equals(kept.place, place)));
-  }, [drawn, items, whole, taskId, standings, threadPicks, drop, update]);
+  }, [drawn, items, whole, taskId, standings, threadPicks, drop, lapsePicks]);
 }
 
 function useInboxCardDrafts(
