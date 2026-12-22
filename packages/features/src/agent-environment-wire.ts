@@ -2,6 +2,7 @@ import { Schema as EffectSchema } from "effect";
 import { savedVariablesSchema } from "./workspace-environment-wire.js";
 
 export const agentVariablesSaveRequestSchema = EffectSchema.Struct({
+  secret: EffectSchema.Boolean,
   variables: savedVariablesSchema,
 });
 

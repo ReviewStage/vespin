@@ -284,6 +284,8 @@ export const hostedKeyRing: Effect.Effect<KeyRing, HostedRefusal, HostedEnvironm
   },
 );
 
+export const keyRingIfHeld = Effect.map(Effect.option(hostedKeyRing), Option.getOrUndefined);
+
 export const keyRingMiddleware = middlewareGen<HostedContext, { readonly ring: KeyRing }>(
   function* ({ next }) {
     const ring = yield* hostedKeyRing;

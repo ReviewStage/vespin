@@ -24,7 +24,7 @@ const SealedFieldsSchema = Schema.Struct({
   sealedValue: Schema.String,
 });
 
-const ListedRowSchema = Schema.Struct({
+export const ListedVariableRowSchema = Schema.Struct({
   name: Schema.String,
   secret: Schema.Boolean,
   createdAt: InstantColumnSchema,
@@ -68,7 +68,7 @@ const sealedColumns = {
 
 const findListed = SqlSchema.findAll({
   Request: Schema.String,
-  Result: ListedRowSchema,
+  Result: ListedVariableRowSchema,
   execute: (organizationId) =>
     Database.use((db) =>
       db
@@ -175,26 +175,28 @@ function memberOf(userId: string | null, name: string | null): WorkspaceVariable
   return userId === null || name === null ? undefined : { userId, name };
 }
 
+export function listedVariable(row: typeof ListedVariableRowSchema.Type): ListedWorkspaceVariable {
+  return {
+    name: row.name,
+    secret: row.secret,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    createdBy: memberOf(row.createdById, row.createdByName),
+    updatedBy: memberOf(row.updatedById, row.updatedByName),
+    config: row.secret
+      ? undefined
+      : {
+          keyVersion: row.keyVersion,
+          sealedDataKey: row.sealedDataKey,
+          sealedValue: row.sealedValue,
+        },
+  };
+}
+
 export function listWorkspaceVariables(
   organizationId: string,
 ): EnvironmentEffect<readonly ListedWorkspaceVariable[]> {
-  return Effect.map(findListed(organizationId), (rows) =>
-    rows.map((row) => ({
-      name: row.name,
-      secret: row.secret,
-      createdAt: row.createdAt,
-      updatedAt: row.updatedAt,
-      createdBy: memberOf(row.createdById, row.createdByName),
-      updatedBy: memberOf(row.updatedById, row.updatedByName),
-      config: row.secret
-        ? undefined
-        : {
-            keyVersion: row.keyVersion,
-            sealedDataKey: row.sealedDataKey,
-            sealedValue: row.sealedValue,
-          },
-    })),
-  );
+  return Effect.map(findListed(organizationId), (rows) => rows.map(listedVariable));
 }
 
 export function setWorkspaceVariables(

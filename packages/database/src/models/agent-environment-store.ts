@@ -1,6 +1,6 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { Effect, Option, Redacted, Result, Schema } from "effect";
+import { Data, Effect, Option, Redacted, Result, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import {
   Database,
@@ -17,6 +17,11 @@ import {
   openAgentVariable,
   type SealedWorkspaceVariable,
 } from "./provider-key-seal.js";
+import {
+  ListedVariableRowSchema,
+  type ListedWorkspaceVariable,
+  listedVariable,
+} from "./workspace-environment-store.js";
 import { memberOfManager } from "./workspace-store.js";
 
 type EnvironmentEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -24,23 +29,12 @@ type EnvironmentEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 const creator = alias(user, "creator");
 const updater = alias(user, "updater");
 
-const ListedRowSchema = Schema.Struct({
-  name: Schema.String,
-  createdAt: InstantColumnSchema,
-  updatedAt: InstantColumnSchema,
-  createdById: Schema.NullOr(Schema.String),
-  createdByName: Schema.NullOr(Schema.String),
-  updatedById: Schema.NullOr(Schema.String),
-  updatedByName: Schema.NullOr(Schema.String),
-});
-
-export type ListedAgentVariable = typeof ListedRowSchema.Type;
-
 const SealedRowSchema = Schema.Struct({
   name: Schema.String,
   keyVersion: Schema.Int,
   sealedDataKey: Schema.String,
   sealedValue: Schema.String,
+  secret: Schema.Boolean,
 });
 
 const StampSchema = Schema.Struct({ name: Schema.String, updatedAt: InstantColumnSchema });
@@ -48,11 +42,23 @@ const StampSchema = Schema.Struct({ name: Schema.String, updatedAt: InstantColum
 export interface SetAgentVariable {
   readonly name: string;
   readonly sealed: SealedWorkspaceVariable;
+  readonly redactable: boolean;
 }
+
+export class AgentSecretNotRedactable extends Data.TaggedError("AgentSecretNotRedactable")<{
+  readonly name: string;
+}> {}
+
+const sealedColumns = {
+  keyVersion: variable.keyVersion,
+  sealedDataKey: variable.sealedDataKey,
+  sealedValue: variable.sealedValue,
+  secret: variable.secret,
+};
 
 const findListed = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, managerId: Schema.String }),
-  Result: ListedRowSchema,
+  Result: ListedVariableRowSchema,
   execute: ({ userId, managerId }) =>
     Database.use((db) =>
       db
@@ -64,6 +70,7 @@ const findListed = SqlSchema.findAll({
           createdByName: creator.name,
           updatedById: updater.id,
           updatedByName: updater.name,
+          ...sealedColumns,
         })
         .from(variable)
         .leftJoin(creator, eq(creator.id, variable.createdBy))
@@ -79,12 +86,7 @@ const findSealed = SqlSchema.findAll({
   execute: (managerId) =>
     Database.use((db) =>
       db
-        .select({
-          name: variable.name,
-          keyVersion: variable.keyVersion,
-          sealedDataKey: variable.sealedDataKey,
-          sealedValue: variable.sealedValue,
-        })
+        .select({ name: variable.name, ...sealedColumns })
         .from(variable)
         .where(eq(variable.agentId, managerId))
         .orderBy(asc(variable.name)),
@@ -104,13 +106,14 @@ const findStamps = SqlSchema.findAll({
     ),
 });
 
-const upsertRow = SqlSchema.void({
+const upsertRow = SqlSchema.findAll({
   Request: Schema.Struct({
     agentId: Schema.String,
     ...SealedRowSchema.fields,
     by: Schema.String,
     now: Schema.Date,
   }),
+  Result: Schema.Struct({ secret: Schema.Boolean }),
   execute: ({ by, now, ...row }) =>
     Database.use((db) =>
       db
@@ -122,10 +125,12 @@ const upsertRow = SqlSchema.void({
             keyVersion: row.keyVersion,
             sealedDataKey: row.sealedDataKey,
             sealedValue: row.sealedValue,
+            secret: sql`${variable.secret} or ${row.secret}`,
             updatedBy: by,
             updatedAt: now,
           },
-        }),
+        })
+        .returning({ secret: variable.secret }),
     ),
 });
 
@@ -137,11 +142,11 @@ const deleteRow = SqlSchema.void({
     ),
 });
 
-function asMember(
+function asMember<E>(
   userId: string,
   managerId: string,
-  write: EnvironmentEffect<void>,
-): EnvironmentEffect<boolean> {
+  write: Effect.Effect<void, E, DatabaseServices>,
+): Effect.Effect<boolean, E | StoreFailure, DatabaseServices> {
   return inTransaction(
     Effect.gen(function* () {
       if (Option.isNone(yield* lockPrivateManager({ managerId, userId }))) return false;
@@ -155,22 +160,30 @@ function asMember(
 export function listAgentVariables(
   userId: string,
   managerId: string,
-): EnvironmentEffect<readonly ListedAgentVariable[]> {
-  return findListed({ userId, managerId });
+): EnvironmentEffect<readonly ListedWorkspaceVariable[]> {
+  return Effect.map(findListed({ userId, managerId }), (rows) => rows.map(listedVariable));
 }
 
 export function setAgentVariables(
   userId: string,
   managerId: string,
   variables: readonly SetAgentVariable[],
+  secret: boolean,
   now: Date,
-): EnvironmentEffect<boolean> {
+): Effect.Effect<boolean, AgentSecretNotRedactable | StoreFailure, DatabaseServices> {
   return asMember(
     userId,
     managerId,
     Effect.forEach(
       variables,
-      ({ name, sealed }) => upsertRow({ agentId: managerId, name, ...sealed, by: userId, now }),
+      ({ name, sealed, redactable }) =>
+        Effect.flatMap(
+          upsertRow({ agentId: managerId, name, ...sealed, secret, by: userId, now }),
+          (saved) =>
+            !redactable && saved.some((row) => row.secret)
+              ? Effect.fail(new AgentSecretNotRedactable({ name }))
+              : Effect.void,
+        ),
       { discard: true },
     ),
   );
@@ -190,23 +203,31 @@ export function agentVariableStamps(
   return findStamps(managerId);
 }
 
+export interface OpenedAgentEnvironment {
+  readonly environment: Readonly<Record<string, string>>;
+  readonly secrets: readonly string[];
+}
+
 export const openAgentEnvironment = /* @__PURE__ */ Effect.fnUntraced(function* (
   ring: KeyRing,
   organizationId: string,
   managerId: string,
-): Effect.fn.Return<Readonly<Record<string, string>>, StoreFailure, DatabaseServices> {
+): Effect.fn.Return<OpenedAgentEnvironment, StoreFailure, DatabaseServices> {
   const environment: Record<string, string> = {};
+  const secrets: string[] = [];
 
-  for (const { name, ...sealed } of yield* findSealed(managerId)) {
+  for (const { name, secret, ...sealed } of yield* findSealed(managerId)) {
     const opened = openAgentVariable(ring, { organizationId, agentId: managerId, name }, sealed);
 
     if (Result.isFailure(opened)) {
-      yield* Effect.logWarning("a private Manager's secret cannot be opened");
+      yield* Effect.logWarning("a private Manager's variable cannot be opened");
       continue;
     }
 
     environment[name] = Redacted.value(opened.success);
+
+    if (secret) secrets.push(name);
   }
 
-  return environment;
+  return { environment, secrets };
 });

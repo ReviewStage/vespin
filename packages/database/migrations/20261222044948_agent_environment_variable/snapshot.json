@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "b394cb42-b4cb-49d4-ab95-56442954c083",
+  "id": "e5e079e3-a859-4cc8-bda8-1c9e7a15f1df",
   "prevIds": ["06126e1b-4caa-483e-b17f-295518140ce9", "4750e747-1ffd-4800-9af4-e8fcc17af788"],
   "ddl": [
     {
@@ -3233,6 +3233,19 @@
       "generated": null,
       "identity": null,
       "name": "sealed_value",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_environment_variable"
+    },
+    {
+      "type": "boolean",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "secret",
       "entityType": "columns",
       "schema": "public",
       "table": "agent_environment_variable"

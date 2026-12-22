@@ -145,7 +145,13 @@ const openPrivateWork = Effect.gen(function* () {
 const SEALED = { keyVersion: 1, sealedDataKey: "sealed-key", sealedValue: "sealed-value" };
 
 const savedBy = (userId: string, managerId: string, name = "BANK_TOKEN") =>
-  setAgentVariables(userId, managerId, [{ name, sealed: SEALED }], new Date(0));
+  setAgentVariables(
+    userId,
+    managerId,
+    [{ name, sealed: SEALED, redactable: true }],
+    true,
+    new Date(0),
+  );
 
 const storedNames = (managerId: string) =>
   Effect.map(

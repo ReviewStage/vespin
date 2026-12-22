@@ -4,6 +4,7 @@ CREATE TABLE "agent_environment_variable" (
 	"key_version" integer NOT NULL,
 	"sealed_data_key" text NOT NULL,
 	"sealed_value" text NOT NULL,
+	"secret" boolean NOT NULL,
 	"created_by" text,
 	"updated_by" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
