@@ -4,6 +4,7 @@ import {
   type ManagerMembersAnswerView,
   type ManagerMemberWire,
   managerHeir,
+  managerLeaveLine,
   managerMemberRefusedNote,
 } from "@repo/features/manager-members-view";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -129,12 +130,7 @@ function useLeave({
     confirmFailure(FAILURE_SURFACE.MANAGER_SETTINGS),
   );
 
-  const body =
-    members.length === 1
-      ? WORDS.LAST_MEMBER
-      : heir === undefined
-        ? undefined
-        : `${heirPerson.name} becomes the owner and pays for it.`;
+  const body = managerLeaveLine(members, heir === undefined ? undefined : heirPerson.name);
 
   const dialog = (
     <ConfirmDialog

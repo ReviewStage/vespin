@@ -106,3 +106,12 @@ export function managerHeir(
 
   return leaver?.owner === true ? members.find((member) => member.userId !== leaverId) : undefined;
 }
+
+export function managerLeaveLine(
+  members: readonly ManagerMemberWire[],
+  heirName: string | undefined,
+): string | undefined {
+  if (members.length === 1) return MANAGER_MEMBERS_WORDS.LAST_MEMBER;
+
+  return heirName === undefined ? undefined : `${heirName} becomes the owner and pays for it.`;
+}

@@ -126,13 +126,15 @@ const REPOSITORIES_ROUTE = "/manager-settings/repositories";
 
 const FACE_ROUTE = "/manager-settings/face";
 
+const MEMBERS_ROUTE = "/manager-settings/members";
+
 const REPOSITORIES_ROW_ID = "manager-repositories";
 
 const NAME_FIELD_ID = "manager-name";
 
 const INSTRUCTIONS_FIELD_ID = "manager-instructions";
 
-function PushedBar({
+export function PushedBar({
   title,
   act,
 }: {
@@ -721,6 +723,17 @@ export function ManagerSettingsScreen() {
                 <ValueRow label={WORDS.MACHINE} value={agent.mac?.name ?? WORDS.CLOUD} />
               </ListSection>
               {makePrivate?.section}
+              {agent.isPrivate === true ? (
+                <ListSection>
+                  <PushRow
+                    label={MANAGER_MEMBERS_WORDS.HEAD}
+                    goes={PUSH_ROW_GOES.PAGE}
+                    onPress={() =>
+                      router.push({ pathname: MEMBERS_ROUTE, params: { agent: agentId } })
+                    }
+                  />
+                </ListSection>
+              ) : null}
             </>
           )}
         </SettingsForm>
