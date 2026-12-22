@@ -1,0 +1,124 @@
+:root {
+  --geist-heading-72-size: 72px;
+  --geist-heading-72-leading: 72px;
+  --geist-heading-72-weight: 600;
+  --geist-heading-72-tracking: -4.32px;
+  --geist-heading-64-size: 64px;
+  --geist-heading-64-leading: 64px;
+  --geist-heading-64-weight: 600;
+  --geist-heading-64-tracking: -3.84px;
+  --geist-heading-56-size: 56px;
+  --geist-heading-56-leading: 56px;
+  --geist-heading-56-weight: 600;
+  --geist-heading-56-tracking: -3.36px;
+  --geist-heading-48-size: 48px;
+  --geist-heading-48-leading: 56px;
+  --geist-heading-48-weight: 600;
+  --geist-heading-48-tracking: -2.88px;
+  --geist-heading-40-size: 40px;
+  --geist-heading-40-leading: 48px;
+  --geist-heading-40-weight: 600;
+  --geist-heading-40-tracking: -2.4px;
+  --geist-heading-32-size: 32px;
+  --geist-heading-32-leading: 40px;
+  --geist-heading-32-weight: 600;
+  --geist-heading-32-tracking: -1.28px;
+  --geist-heading-24-size: 24px;
+  --geist-heading-24-leading: 32px;
+  --geist-heading-24-weight: 600;
+  --geist-heading-24-tracking: -0.96px;
+  --geist-heading-20-size: 20px;
+  --geist-heading-20-leading: 26px;
+  --geist-heading-20-weight: 600;
+  --geist-heading-20-tracking: -0.4px;
+  --geist-heading-16-size: 16px;
+  --geist-heading-16-leading: 24px;
+  --geist-heading-16-weight: 600;
+  --geist-heading-16-tracking: -0.32px;
+  --geist-heading-14-size: 14px;
+  --geist-heading-14-leading: 20px;
+  --geist-heading-14-weight: 600;
+  --geist-heading-14-tracking: -0.28px;
+
+  --geist-button-16-size: 16px;
+  --geist-button-16-leading: 20px;
+  --geist-button-16-weight: 500;
+  --geist-button-14-size: 14px;
+  --geist-button-14-leading: 20px;
+  --geist-button-14-weight: 500;
+  --geist-button-12-size: 12px;
+  --geist-button-12-leading: 16px;
+  --geist-button-12-weight: 500;
+
+  --geist-label-20-size: 20px;
+  --geist-label-20-leading: 32px;
+  --geist-label-20-weight: 400;
+  --geist-label-18-size: 18px;
+  --geist-label-18-leading: 20px;
+  --geist-label-18-weight: 400;
+  --geist-label-16-size: 16px;
+  --geist-label-16-leading: 20px;
+  --geist-label-16-weight: 400;
+  --geist-label-14-size: 14px;
+  --geist-label-14-leading: 20px;
+  --geist-label-14-weight: 400;
+  --geist-label-13-size: 13px;
+  --geist-label-13-leading: 16px;
+  --geist-label-13-weight: 400;
+  --geist-label-12-size: 12px;
+  --geist-label-12-leading: 16px;
+  --geist-label-12-weight: 400;
+
+  --geist-copy-24-size: 24px;
+  --geist-copy-24-leading: 36px;
+  --geist-copy-24-weight: 400;
+  --geist-copy-20-size: 20px;
+  --geist-copy-20-leading: 36px;
+  --geist-copy-20-weight: 400;
+  --geist-copy-18-size: 18px;
+  --geist-copy-18-leading: 28px;
+  --geist-copy-18-weight: 400;
+  --geist-copy-16-size: 16px;
+  --geist-copy-16-leading: 24px;
+  --geist-copy-16-weight: 400;
+  --geist-copy-14-size: 14px;
+  --geist-copy-14-leading: 20px;
+  --geist-copy-14-weight: 400;
+  --geist-copy-13-size: 13px;
+  --geist-copy-13-leading: 18px;
+  --geist-copy-13-weight: 400;
+  --geist-strong-weight: 500;
+
+  --geist-space-half: 2px;
+  --geist-space-1x: 4px;
+  --geist-space-1-half: 6px;
+  --geist-space-2x: 8px;
+  --geist-space-2-half: 10px;
+  --geist-space-3x: 12px;
+  --geist-space-4x: 16px;
+  --geist-space-5x: 20px;
+  --geist-space-6x: 24px;
+  --geist-space-8x: 32px;
+  --geist-space-10x: 40px;
+  --geist-space-12x: 48px;
+  --geist-space-16x: 64px;
+  --geist-space-24x: 96px;
+
+  --geist-radius-mark: 4px;
+  --geist-radius-base: 6px;
+  --geist-radius-large: 8px;
+  --geist-radius-surface: 12px;
+  --geist-radius-fullscreen: 16px;
+  --geist-radius-full: 9999px;
+}
+
+[data-ui-profile] {
+  --geist-shadow-small: 0 1px 2px light-dark(#0000000a, #00000029);
+  --geist-shadow-medium:
+    0 2px 2px light-dark(#0000000a, #00000052), 0 8px 8px -8px light-dark(#0000000a, #00000029);
+  --geist-shadow-large: 0 2px 2px #0000000a, 0 8px 16px -4px #0000000a;
+  --geist-shadow-tooltip: 0 1px 1px #00000005, 0 4px 8px #0000000a;
+  --geist-shadow-menu: 0 1px 1px #00000005, 0 4px 8px -4px #0000000a, 0 16px 24px -8px #0000000f;
+  --geist-shadow-modal: 0 1px 1px #00000005, 0 8px 16px -4px #0000000a, 0 24px 32px -8px #0000000f;
+  --geist-shadow-fullscreen: var(--geist-shadow-modal);
+}

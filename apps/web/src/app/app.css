@@ -1,6 +1,5 @@
 @import "@fontsource-variable/geist/wght.css";
 @import "@fontsource-variable/geist-mono/wght.css";
-@import "@fontsource-variable/bricolage-grotesque/wght.css";
 @import "@repo/panel/styles/index.css";
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source(none);

@@ -17,185 +17,179 @@
 [data-ui-profile="desktop"] {
   --ui-color-ink-inverse: var(--ui-color-ground);
 
-  --ui-color-code-text: light-dark(#1f2328, #e6edf3);
-  --ui-color-text-soft: light-dark(#666666, var(--geist-gray-700));
+  --ui-color-code-text: var(--geist-gray-1000);
+  --ui-color-text-soft: light-dark(var(--geist-gray-900), var(--geist-gray-700));
   --ui-color-fill-hover: var(--geist-gray-alpha-100);
-  --ui-color-fill-selected: var(--geist-gray-alpha-300);
+  --ui-color-fill-selected: var(--geist-gray-alpha-200);
   --ui-color-fill-current: color-mix(in srgb, var(--ui-color-accent-text) 12%, transparent);
-  --ui-color-fill-pressed: var(--geist-gray-alpha-500);
-  --ui-color-border: light-dark(var(--geist-gray-400), var(--geist-gray-300));
-  --ui-color-border-strong: light-dark(var(--geist-gray-alpha-500), var(--geist-gray-alpha-400));
+  --ui-color-fill-pressed: var(--geist-gray-alpha-300);
+  --ui-color-border: var(--geist-gray-400);
+  --ui-color-border-strong: var(--geist-gray-alpha-400);
   --ui-color-border-selected: var(--geist-gray-alpha-600);
-  --ui-color-border-menu-open: var(--ui-color-border-selected);
-  --ui-color-input: light-dark(#fff, rgba(0, 0, 0, 0.4));
-  --ui-color-input-focus: light-dark(#fff, rgba(0, 0, 0, 0.55));
-  --ui-color-match: light-dark(rgba(0, 0, 0, 0.09), rgba(255, 255, 255, 0.16));
-  --ui-color-scrollbar: light-dark(rgba(0, 0, 0, 0.2), rgba(255, 255, 255, 0.18));
+  --ui-color-border-menu-open: var(--geist-gray-alpha-600);
+  --ui-color-input: var(--geist-background-100);
+  --ui-color-input-focus: var(--geist-background-100);
+  --ui-color-match: var(--geist-gray-alpha-300);
+  --ui-color-scrollbar: var(--geist-gray-alpha-500);
 
-  --ui-color-on-danger: #fff;
+  --ui-color-on-danger: var(--geist-white);
   --ui-color-on-attention: var(--ui-color-on-accent);
-  --ui-color-neutral-tint: color-mix(in srgb, var(--ui-color-text-muted) 14%, transparent);
-  --ui-color-working-tint: color-mix(in srgb, var(--ui-color-working) 14%, transparent);
-  --ui-color-starting-tint: color-mix(in srgb, var(--ui-color-starting) 14%, transparent);
-  --ui-color-attention-tint: color-mix(in srgb, var(--ui-color-attention) 14%, transparent);
-  --ui-color-attention-wash: light-dark(
-    color-mix(in srgb, var(--ui-color-attention) 6%, transparent),
-    color-mix(in srgb, var(--ui-color-attention) 4%, transparent)
-  );
-  --ui-color-complete-tint: color-mix(in srgb, var(--ui-color-complete) 14%, transparent);
-  --ui-color-merged-tint: color-mix(in srgb, var(--ui-color-merged) 14%, transparent);
-  --ui-color-danger-tint: color-mix(in srgb, var(--ui-color-danger-text) 14%, transparent);
+  --ui-color-neutral-tint: var(--geist-gray-alpha-200);
+  --ui-color-working-tint: var(--geist-blue-200);
+  --ui-color-starting-tint: var(--geist-amber-200);
+  --ui-color-attention-tint: var(--geist-amber-200);
+  --ui-color-attention-wash: var(--geist-amber-100);
+  --ui-color-complete-tint: var(--geist-green-200);
+  --ui-color-merged-tint: var(--geist-purple-200);
+  --ui-color-danger-tint: var(--geist-red-200);
 
-  --ui-color-switch-track: light-dark(rgba(0, 0, 0, 0.14), rgba(255, 255, 255, 0.09));
-  --ui-color-switch-thumb: light-dark(#fff, rgba(255, 255, 255, 0.95));
-  --ui-color-thumb: light-dark(#fff, rgba(255, 255, 255, 0.13));
-  --ui-color-tooltip: #0a0a0a;
-  --ui-color-tooltip-edge: rgba(255, 255, 255, 0.1);
-  --ui-color-tooltip-text: rgba(255, 255, 255, 0.95);
-  --ui-color-tooltip-chord: rgba(255, 255, 255, 0.5);
+  --ui-color-switch-track: var(--geist-gray-400);
+  --ui-color-switch-thumb: light-dark(var(--geist-white), var(--geist-gray-1000));
+  --ui-color-thumb: light-dark(var(--geist-white), var(--geist-gray-200));
+  --ui-color-tooltip: var(--geist-gray-1000);
+  --ui-color-tooltip-edge: var(--geist-gray-1000);
+  --ui-color-tooltip-text: var(--geist-background-100);
+  --ui-color-tooltip-chord: var(--geist-gray-500);
 
   --ui-color-veil: rgba(0, 0, 0, 0.56);
-  --ui-color-on-veil: #fff;
-  --ui-color-find-match: light-dark(rgba(255, 204, 0, 0.42), rgba(255, 214, 10, 0.3));
-  --ui-color-find-current: #ff9f0a;
-  --ui-color-on-find-current: #000;
+  --ui-color-on-veil: var(--geist-white);
+  --ui-color-find-match: var(--geist-amber-400);
+  --ui-color-find-current: var(--geist-amber-800);
+  --ui-color-on-find-current: var(--geist-black);
 
   --ui-color-scrim: light-dark(rgba(0, 0, 0, 0.25), rgba(0, 0, 0, 0.55));
   --ui-color-shadow-soft: light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.4));
   --ui-color-shadow: light-dark(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.5));
   --ui-color-shadow-deep: light-dark(rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.6));
-  --ui-shadow-card:
-    light-dark(#0000000a, #00000052) 0 2px 2px, light-dark(#0000000a, #00000029) 0 8px 8px -8px;
+  --ui-shadow-card: var(--geist-shadow-medium);
   --ui-color-float-solid: light-dark(var(--ui-color-sidebar), var(--ui-color-overlay));
   --ui-color-float: color-mix(in srgb, var(--ui-color-float-solid) 80%, transparent);
-  --ui-shadow-switch-thumb:
-    0 1px 2px light-dark(rgba(0, 0, 0, 0.25), transparent),
-    0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.08), transparent);
+  --ui-shadow-switch-thumb: var(--geist-shadow-small);
 
-  --ui-color-chart-1: #008d7d;
-  --ui-color-chart-2: #9f00f4;
-  --ui-color-chart-3: #279141;
-  --ui-color-chart-4: #e4106e;
-  --ui-color-chart-5: #8f8f8f;
+  --ui-color-chart-1: var(--geist-teal-800);
+  --ui-color-chart-2: var(--geist-purple-700);
+  --ui-color-chart-3: var(--geist-green-800);
+  --ui-color-chart-4: var(--geist-pink-800);
+  --ui-color-chart-5: var(--geist-gray-700);
 }
 
 [data-ui-profile="web"],
 [data-ui-profile="web"][data-ui-theme="light"] {
   --ui-color-ink-inverse: var(--ui-color-ground);
 
-  --ui-color-code-text: #1f2328;
-  --ui-color-text-soft: #666666;
+  --ui-color-code-text: var(--geist-gray-1000);
+  --ui-color-text-soft: var(--geist-gray-900);
   --ui-color-fill-hover: var(--geist-gray-alpha-100);
-  --ui-color-fill-selected: var(--geist-gray-alpha-300);
+  --ui-color-fill-selected: var(--geist-gray-alpha-200);
   --ui-color-fill-current: color-mix(in srgb, var(--ui-color-accent-text) 12%, transparent);
-  --ui-color-fill-pressed: var(--geist-gray-alpha-500);
+  --ui-color-fill-pressed: var(--geist-gray-alpha-300);
   --ui-color-border: var(--geist-gray-400);
-  --ui-color-border-strong: var(--geist-gray-alpha-500);
-  --ui-color-border-selected: var(--geist-gray-1000);
+  --ui-color-border-strong: var(--geist-gray-alpha-400);
+  --ui-color-border-selected: var(--geist-gray-alpha-600);
   --ui-color-border-menu-open: var(--geist-gray-alpha-600);
   --ui-color-input: var(--geist-background-100);
   --ui-color-input-focus: var(--geist-background-100);
-  --ui-color-match: rgba(0, 0, 0, 0.09);
-  --ui-color-scrollbar: rgba(0, 0, 0, 0.2);
+  --ui-color-match: var(--geist-gray-alpha-300);
+  --ui-color-scrollbar: var(--geist-gray-alpha-500);
 
-  --ui-color-on-danger: #fff;
+  --ui-color-on-danger: var(--geist-white);
   --ui-color-on-attention: var(--ui-color-on-accent);
-  --ui-color-neutral-tint: color-mix(in srgb, var(--ui-color-text-muted) 14%, transparent);
-  --ui-color-working-tint: color-mix(in srgb, var(--ui-color-working) 14%, transparent);
-  --ui-color-starting-tint: color-mix(in srgb, var(--ui-color-starting) 14%, transparent);
-  --ui-color-attention-tint: color-mix(in srgb, var(--ui-color-attention) 14%, transparent);
-  --ui-color-attention-wash: color-mix(in srgb, var(--ui-color-attention) 6%, transparent);
-  --ui-color-complete-tint: color-mix(in srgb, var(--ui-color-complete) 14%, transparent);
-  --ui-color-merged-tint: color-mix(in srgb, var(--ui-color-merged) 14%, transparent);
-  --ui-color-danger-tint: color-mix(in srgb, var(--ui-color-danger-text) 14%, transparent);
+  --ui-color-neutral-tint: var(--geist-gray-alpha-200);
+  --ui-color-working-tint: var(--geist-blue-200);
+  --ui-color-starting-tint: var(--geist-amber-200);
+  --ui-color-attention-tint: var(--geist-amber-200);
+  --ui-color-attention-wash: var(--geist-amber-100);
+  --ui-color-complete-tint: var(--geist-green-200);
+  --ui-color-merged-tint: var(--geist-purple-200);
+  --ui-color-danger-tint: var(--geist-red-200);
 
-  --ui-color-switch-track: rgba(0, 0, 0, 0.14);
-  --ui-color-switch-thumb: #fff;
-  --ui-color-thumb: oklch(1 0 0);
-  --ui-color-tooltip: #0a0a0a;
-  --ui-color-tooltip-edge: rgba(255, 255, 255, 0.1);
-  --ui-color-tooltip-text: rgba(255, 255, 255, 0.95);
-  --ui-color-tooltip-chord: rgba(255, 255, 255, 0.5);
+  --ui-color-switch-track: var(--geist-gray-400);
+  --ui-color-switch-thumb: var(--geist-white);
+  --ui-color-thumb: var(--geist-white);
+  --ui-color-tooltip: var(--geist-gray-1000);
+  --ui-color-tooltip-edge: var(--geist-gray-1000);
+  --ui-color-tooltip-text: var(--geist-background-100);
+  --ui-color-tooltip-chord: var(--geist-gray-500);
 
   --ui-color-veil: rgba(0, 0, 0, 0.56);
-  --ui-color-on-veil: #fff;
-  --ui-color-find-match: rgba(255, 204, 0, 0.42);
-  --ui-color-find-current: #ff9f0a;
-  --ui-color-on-find-current: #000;
+  --ui-color-on-veil: var(--geist-white);
+  --ui-color-find-match: var(--geist-amber-400);
+  --ui-color-find-current: var(--geist-amber-800);
+  --ui-color-on-find-current: var(--geist-black);
 
   --ui-color-scrim: rgba(0, 0, 0, 0.25);
   --ui-color-shadow-soft: rgba(0, 0, 0, 0.08);
   --ui-color-shadow: rgba(0, 0, 0, 0.12);
   --ui-color-shadow-deep: rgba(0, 0, 0, 0.2);
-  --ui-shadow-card: 0 2px 2px #0000000a, 0 8px 8px -8px #0000000a;
+  --ui-shadow-card: var(--geist-shadow-medium);
   --ui-color-float-solid: var(--ui-color-sidebar);
   --ui-color-float: color-mix(in srgb, var(--ui-color-float-solid) 80%, transparent);
-  --ui-shadow-switch-thumb: 0 1px 2px rgba(0, 0, 0, 0.25), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+  --ui-shadow-switch-thumb: var(--geist-shadow-small);
 
-  --ui-color-chart-1: #008d7d;
-  --ui-color-chart-2: #9f00f4;
-  --ui-color-chart-3: #279141;
-  --ui-color-chart-4: #e4106e;
-  --ui-color-chart-5: #8f8f8f;
+  --ui-color-chart-1: var(--geist-teal-800);
+  --ui-color-chart-2: var(--geist-purple-700);
+  --ui-color-chart-3: var(--geist-green-800);
+  --ui-color-chart-4: var(--geist-pink-800);
+  --ui-color-chart-5: var(--geist-gray-700);
 }
 
 [data-ui-profile="web"][data-ui-theme="dark"] {
   --ui-color-ink-inverse: var(--ui-color-ground);
 
-  --ui-color-code-text: #e6edf3;
+  --ui-color-code-text: var(--geist-gray-1000);
   --ui-color-text-soft: var(--geist-gray-700);
   --ui-color-fill-hover: var(--geist-gray-alpha-100);
-  --ui-color-fill-selected: var(--geist-gray-alpha-300);
+  --ui-color-fill-selected: var(--geist-gray-alpha-200);
   --ui-color-fill-current: color-mix(in srgb, var(--ui-color-accent-text) 12%, transparent);
-  --ui-color-fill-pressed: var(--geist-gray-alpha-500);
-  --ui-color-border: var(--geist-gray-300);
+  --ui-color-fill-pressed: var(--geist-gray-alpha-300);
+  --ui-color-border: var(--geist-gray-400);
   --ui-color-border-strong: var(--geist-gray-alpha-400);
-  --ui-color-border-selected: var(--geist-gray-1000);
+  --ui-color-border-selected: var(--geist-gray-alpha-600);
   --ui-color-border-menu-open: var(--geist-gray-alpha-600);
-  --ui-color-input: var(--ui-color-overlay);
-  --ui-color-input-focus: var(--ui-color-overlay);
-  --ui-color-match: rgba(255, 255, 255, 0.16);
-  --ui-color-scrollbar: rgba(255, 255, 255, 0.18);
+  --ui-color-input: var(--geist-background-100);
+  --ui-color-input-focus: var(--geist-background-100);
+  --ui-color-match: var(--geist-gray-alpha-300);
+  --ui-color-scrollbar: var(--geist-gray-alpha-500);
 
-  --ui-color-on-danger: #fff;
+  --ui-color-on-danger: var(--geist-white);
   --ui-color-on-attention: var(--ui-color-on-accent);
-  --ui-color-neutral-tint: color-mix(in srgb, var(--ui-color-text-muted) 14%, transparent);
-  --ui-color-working-tint: color-mix(in srgb, var(--ui-color-working) 14%, transparent);
-  --ui-color-starting-tint: color-mix(in srgb, var(--ui-color-starting) 14%, transparent);
-  --ui-color-attention-tint: color-mix(in srgb, var(--ui-color-attention) 14%, transparent);
-  --ui-color-attention-wash: color-mix(in srgb, var(--ui-color-attention) 4%, transparent);
-  --ui-color-complete-tint: color-mix(in srgb, var(--ui-color-complete) 14%, transparent);
-  --ui-color-merged-tint: color-mix(in srgb, var(--ui-color-merged) 14%, transparent);
-  --ui-color-danger-tint: color-mix(in srgb, var(--ui-color-danger-text) 14%, transparent);
+  --ui-color-neutral-tint: var(--geist-gray-alpha-200);
+  --ui-color-working-tint: var(--geist-blue-200);
+  --ui-color-starting-tint: var(--geist-amber-200);
+  --ui-color-attention-tint: var(--geist-amber-200);
+  --ui-color-attention-wash: var(--geist-amber-100);
+  --ui-color-complete-tint: var(--geist-green-200);
+  --ui-color-merged-tint: var(--geist-purple-200);
+  --ui-color-danger-tint: var(--geist-red-200);
 
-  --ui-color-switch-track: rgba(255, 255, 255, 0.09);
-  --ui-color-switch-thumb: rgba(255, 255, 255, 0.95);
-  --ui-color-thumb: rgba(255, 255, 255, 0.13);
-  --ui-color-tooltip: #0a0a0a;
-  --ui-color-tooltip-edge: rgba(255, 255, 255, 0.1);
-  --ui-color-tooltip-text: rgba(255, 255, 255, 0.95);
-  --ui-color-tooltip-chord: rgba(255, 255, 255, 0.5);
+  --ui-color-switch-track: var(--geist-gray-400);
+  --ui-color-switch-thumb: var(--geist-gray-1000);
+  --ui-color-thumb: var(--geist-gray-200);
+  --ui-color-tooltip: var(--geist-gray-1000);
+  --ui-color-tooltip-edge: var(--geist-gray-1000);
+  --ui-color-tooltip-text: var(--geist-background-100);
+  --ui-color-tooltip-chord: var(--geist-gray-500);
 
   --ui-color-veil: rgba(0, 0, 0, 0.56);
-  --ui-color-on-veil: #fff;
-  --ui-color-find-match: rgba(255, 214, 10, 0.3);
-  --ui-color-find-current: #ff9f0a;
-  --ui-color-on-find-current: #000;
+  --ui-color-on-veil: var(--geist-white);
+  --ui-color-find-match: var(--geist-amber-400);
+  --ui-color-find-current: var(--geist-amber-800);
+  --ui-color-on-find-current: var(--geist-black);
 
   --ui-color-scrim: rgba(0, 0, 0, 0.55);
   --ui-color-shadow-soft: rgba(0, 0, 0, 0.4);
   --ui-color-shadow: rgba(0, 0, 0, 0.5);
   --ui-color-shadow-deep: rgba(0, 0, 0, 0.6);
-  --ui-shadow-card: 0 2px 2px #00000052, 0 8px 8px -8px #00000029;
+  --ui-shadow-card: var(--geist-shadow-medium);
   --ui-color-float-solid: var(--ui-color-overlay);
   --ui-color-float: color-mix(in srgb, var(--ui-color-float-solid) 80%, transparent);
-  --ui-shadow-switch-thumb: none;
+  --ui-shadow-switch-thumb: var(--geist-shadow-small);
 
-  --ui-color-chart-1: #008d7d;
-  --ui-color-chart-2: #9f00f4;
-  --ui-color-chart-3: #279141;
-  --ui-color-chart-4: #e4106e;
-  --ui-color-chart-5: #8f8f8f;
+  --ui-color-chart-1: var(--geist-teal-800);
+  --ui-color-chart-2: var(--geist-purple-700);
+  --ui-color-chart-3: var(--geist-green-800);
+  --ui-color-chart-4: var(--geist-pink-800);
+  --ui-color-chart-5: var(--geist-gray-700);
 }
 
 [data-ui-profile] {
@@ -203,7 +197,7 @@
 }
 
 [data-ui-profile] {
-  --ui-color-selection: light-dark(#b3d7ff, #354c6a);
+  --ui-color-selection: var(--geist-blue-400);
 }
 
 [data-ui-profile] {

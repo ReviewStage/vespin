@@ -40,9 +40,6 @@ catalogs:
     '@expo/ui':
       specifier: 58.0.27
       version: 58.0.27
-    '@fontsource-variable/bricolage-grotesque':
-      specifier: 5.3.2
-      version: 5.3.2
     '@fontsource-variable/geist':
       specifier: 5.3.1
       version: 5.3.1
@@ -427,9 +424,6 @@ importers:
 
   apps/catalog:
     dependencies:
-      '@fontsource-variable/bricolage-grotesque':
-        specifier: 'catalog:'
-        version: 5.3.2
       '@fontsource-variable/geist':
         specifier: 'catalog:'
         version: 5.3.1
@@ -895,9 +889,6 @@ importers:
       '@effect/sql-pg':
         specifier: 'catalog:'
         version: 4.0.4(effect@4.0.4)
-      '@fontsource-variable/bricolage-grotesque':
-        specifier: 'catalog:'
-        version: 5.3.2
       '@fontsource-variable/geist':
         specifier: 'catalog:'
         version: 5.3.1
@@ -3927,9 +3918,6 @@ packages:
 
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
-
-  '@fontsource-variable/bricolage-grotesque@5.3.2':
-    resolution: {integrity: sha512-Q4zdPkiFwxUc4xSvYU5fUrmBErcyiB/Il1ovE91Esz5GG/IzVHRK5GJsYmc/TINqlWnoM8UVqJkpjP7x2awYIQ==}
 
   '@fontsource-variable/geist-mono@5.3.1':
     resolution: {integrity: sha512-v56FPkAweNYp/9XlfU2pTs+8nDAKDuP8VGyXty/95BDJjEuGftAY7sWQ58C7iQF2MXM4rL2zGlpzPDIEGJWebw==}
@@ -14016,8 +14004,6 @@ snapshots:
       react-dom: 19.2.8(react@19.2.8)
 
   '@floating-ui/utils@0.2.12': {}
-
-  '@fontsource-variable/bricolage-grotesque@5.3.2': {}
 
   '@fontsource-variable/geist-mono@5.3.1': {}
 

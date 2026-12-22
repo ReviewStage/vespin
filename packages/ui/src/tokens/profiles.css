@@ -10,7 +10,7 @@
   --ui-font-display: var(--ui-font-sans);
 
   --ui-control-height: 32px;
-  --ui-control-radius: var(--ui-radius-10);
+  --ui-control-radius: var(--ui-radius-6);
   --ui-control-icon: var(--ui-icon-16);
   --ui-touch-target: 44px;
   --ui-pane-bar-height: calc(var(--ui-control-height) + 2 * var(--ui-tight-gap) + 1px);
@@ -33,11 +33,11 @@
   --ui-block-gap: var(--ui-space-12);
   --ui-row-inset: var(--ui-space-8);
   --ui-list-inset: var(--ui-space-12);
-  --ui-page-inset: var(--ui-space-48);
+  --ui-page-inset: var(--ui-space-40);
   --ui-page-inset-narrow: var(--ui-space-24);
   --ui-list-gap: var(--ui-space-2);
   --ui-sidebar-row-height: var(--ui-control-height);
-  --ui-sidebar-text-size: 15px;
+  --ui-sidebar-text-size: var(--ui-type-label-size);
   --ui-sidebar-row-gap: var(--ui-list-gap);
   --ui-sidebar-places-gap: var(--ui-list-gap);
   --ui-sidebar-group-gap: var(--ui-section-gap);
@@ -50,7 +50,7 @@
   --ui-task-row-block: var(--ui-space-6);
   --ui-composer-least-lines: 1;
   --ui-sheet-gap: var(--ui-space-8);
-  --ui-sheet-radius: var(--ui-radius-14);
+  --ui-sheet-radius: var(--ui-radius-12);
   --ui-title-bar-inset: var(--ui-space-8);
   --ui-avatar-row: var(--ui-space-20);
   --ui-avatar-account: 26px;
@@ -60,40 +60,43 @@
   --ui-settings-measure: 640px;
   --ui-wide-measure: 1040px;
 
-  --ui-type-body-size: 15px;
-  --ui-type-body-leading: 22px;
-  --ui-type-label-size: 15px;
-  --ui-type-label-leading: 20px;
-  --ui-type-caption-size: 13px;
-  --ui-type-caption-leading: 18px;
-  --ui-type-section-size: 15px;
-  --ui-type-section-leading: 20px;
-  --ui-type-dialog-size: 18px;
-  --ui-type-dialog-leading: 24px;
-  --ui-type-title-size: 28px;
-  --ui-type-title-leading: 36px;
-  --ui-type-reading-size: 16px;
-  --ui-type-reading-leading: 1.6;
+  --ui-type-body-size: var(--geist-copy-14-size);
+  --ui-type-body-leading: var(--geist-copy-14-leading);
+  --ui-type-label-size: var(--geist-label-14-size);
+  --ui-type-label-leading: var(--geist-label-14-leading);
+  --ui-type-caption-size: var(--geist-copy-13-size);
+  --ui-type-caption-leading: var(--geist-copy-13-leading);
+  --ui-type-section-size: var(--geist-heading-16-size);
+  --ui-type-section-leading: var(--geist-heading-16-leading);
+  --ui-type-dialog-size: var(--geist-heading-20-size);
+  --ui-type-dialog-leading: var(--geist-heading-20-leading);
+  --ui-type-title-size: var(--geist-heading-24-size);
+  --ui-type-title-leading: var(--geist-heading-24-leading);
+  --ui-type-reading-size: var(--geist-copy-16-size);
+  --ui-type-reading-leading: calc(24 / 16);
 
-  --ui-type-group-size: var(--ui-type-caption-size);
-  --ui-type-group-leading: var(--ui-type-caption-leading);
-  --ui-type-tag-size: var(--ui-type-caption-size);
-  --ui-type-tag-leading: var(--ui-type-caption-leading);
-  --ui-type-toolbar-title-size: 17px;
-  --ui-type-toolbar-title-leading: 22px;
+  --ui-type-group-size: var(--geist-label-13-size);
+  --ui-type-group-leading: var(--geist-label-13-leading);
+  --ui-type-tag-size: var(--geist-label-12-size);
+  --ui-type-tag-leading: var(--geist-label-12-leading);
+  --ui-type-toolbar-title-size: var(--geist-heading-16-size);
+  --ui-type-toolbar-title-leading: var(--geist-heading-16-leading);
 
-  --ui-type-body-weight: var(--ui-weight-regular);
-  --ui-type-label-weight: var(--ui-weight-medium);
-  --ui-type-caption-weight: var(--ui-weight-regular);
-  --ui-type-group-weight: var(--ui-weight-medium);
-  --ui-type-tag-weight: var(--ui-weight-medium);
-  --ui-type-section-weight: var(--ui-weight-semibold);
-  --ui-type-dialog-weight: var(--ui-weight-semibold);
-  --ui-type-toolbar-title-weight: var(--ui-weight-semibold);
-  --ui-type-title-weight: var(--ui-weight-semibold);
-  --ui-type-reading-weight: var(--ui-weight-regular);
+  --ui-type-body-weight: var(--geist-copy-14-weight);
+  --ui-type-label-weight: var(--geist-strong-weight);
+  --ui-type-caption-weight: var(--geist-copy-13-weight);
+  --ui-type-group-weight: var(--geist-strong-weight);
+  --ui-type-tag-weight: var(--geist-strong-weight);
+  --ui-type-section-weight: var(--geist-heading-16-weight);
+  --ui-type-dialog-weight: var(--geist-heading-20-weight);
+  --ui-type-toolbar-title-weight: var(--geist-heading-16-weight);
+  --ui-type-title-weight: var(--geist-heading-24-weight);
+  --ui-type-reading-weight: var(--geist-copy-14-weight);
   --ui-type-emphasis-weight: var(--ui-weight-semibold);
-  --ui-type-title-tracking: -0.01em;
+  --ui-type-section-tracking: var(--geist-heading-16-tracking);
+  --ui-type-dialog-tracking: var(--geist-heading-20-tracking);
+  --ui-type-toolbar-title-tracking: var(--geist-heading-16-tracking);
+  --ui-type-title-tracking: var(--geist-heading-24-tracking);
 
   --ui-settings-row-block: var(--ui-space-12);
   --ui-settings-row-inline: var(--ui-space-16);
@@ -106,7 +109,7 @@
 
   --ui-text-area-grow-max: 320px;
 
-  --ui-card-radius: var(--ui-radius-14);
+  --ui-card-radius: var(--ui-radius-12);
   --ui-card-inset: var(--ui-space-24);
   --ui-card-inset-compact: var(--ui-space-16);
   --ui-card-inset-snug: var(--ui-space-12);
@@ -136,13 +139,12 @@
   --ui-dialog-media-min-width: 360px;
   --ui-dialog-media-max-width: 1200px;
   --ui-dialog-inset: var(--ui-space-20);
-  --ui-dialog-radius: var(--ui-radius-14);
+  --ui-dialog-radius: var(--ui-radius-12);
   --ui-dialog-action-gap: var(--ui-space-8);
   --ui-dialog-action-width: 80px;
-  --ui-dialog-shadow: 0 16px 56px var(--ui-color-shadow);
+  --ui-dialog-shadow: var(--geist-shadow-modal);
   --ui-dialog-drop-shadow:
-    0 0 0 2px color-mix(in srgb, var(--ui-color-accent) 70%, transparent),
-    0 24px 64px var(--ui-color-shadow-deep);
+    0 0 0 2px color-mix(in srgb, var(--ui-color-accent) 70%, transparent), var(--geist-shadow-modal);
   --ui-dialog-room: calc(
     var(--ui-stage-height) -
     max(var(--ui-space-24), env(safe-area-inset-top, 0px)) -
@@ -177,12 +179,12 @@
     min(var(--ui-stage-height) - var(--ui-space-8), var(--ui-command-full))
   );
 
-  --ui-tooltip-radius: 7px;
-  --ui-tooltip-shadow: 0 4px 14px var(--ui-color-shadow);
+  --ui-tooltip-radius: var(--ui-radius-8);
+  --ui-tooltip-shadow: var(--geist-shadow-tooltip);
   --ui-tooltip-max-width: calc(var(--ui-stage-width) - 12px);
   --ui-tooltip-card-width: 280px;
 
-  --ui-hover-card-code-size: 12px;
+  --ui-hover-card-code-size: var(--geist-label-12-size);
   --ui-hover-card-glyph: 14px;
   --ui-hover-card-list-height: min(
     calc(7.5 * var(--ui-menu-row-height)),
@@ -190,14 +192,12 @@
   );
 
   --ui-menu-row-height: 34px;
-  --ui-menu-row-radius: var(--ui-radius-8);
-  --ui-menu-inset: var(--ui-space-4);
+  --ui-menu-row-radius: var(--ui-radius-6);
+  --ui-menu-inset: var(--ui-space-6);
   --ui-menu-radius: calc(var(--ui-menu-row-radius) + var(--ui-menu-inset));
   --ui-menu-glyph: 16px;
-  --ui-menu-shadow: 0 8px 32px var(--ui-color-shadow-soft);
-  --ui-float-shadow:
-    0 0 0 1px var(--ui-color-border-strong), 0 2px 4px var(--ui-color-shadow-soft),
-    0 12px 24px -6px var(--ui-color-shadow), 0 32px 80px -8px var(--ui-color-shadow-deep);
+  --ui-menu-shadow: var(--geist-shadow-menu);
+  --ui-float-shadow: 0 0 0 1px var(--ui-color-border-strong), var(--geist-shadow-fullscreen);
   --ui-float-backdrop: blur(32px) saturate(170%);
   --ui-popover-width-narrow: 280px;
   --ui-popover-width-regular: 340px;
@@ -224,10 +224,10 @@
 [data-ui-profile="web"] {
   --ui-font-sans: "Geist Variable", -apple-system, blinkmacsystemfont, "Segoe UI", sans-serif;
   --ui-font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
-  --ui-font-display: "Bricolage Grotesque Variable", "Arial Narrow", sans-serif;
+  --ui-font-display: var(--ui-font-sans);
 
   --ui-control-height: 44px;
-  --ui-control-radius: var(--ui-radius-10);
+  --ui-control-radius: var(--ui-radius-6);
   --ui-control-icon: var(--ui-icon-16);
   --ui-touch-target: 44px;
   --ui-pane-bar-height: calc(var(--ui-control-height) + 2 * var(--ui-tight-gap) + 1px);
@@ -267,7 +267,7 @@
   --ui-task-row-block: var(--ui-space-6);
   --ui-composer-least-lines: 1;
   --ui-sheet-gap: var(--ui-space-8);
-  --ui-sheet-radius: var(--ui-radius-14);
+  --ui-sheet-radius: var(--ui-radius-12);
   --ui-title-bar-inset: var(--ui-space-8);
   --ui-avatar-row: var(--ui-space-20);
   --ui-avatar-account: 26px;
@@ -277,40 +277,43 @@
   --ui-settings-measure: 640px;
   --ui-wide-measure: 1040px;
 
-  --ui-type-body-size: 16px;
-  --ui-type-body-leading: 24px;
-  --ui-type-label-size: 14px;
-  --ui-type-label-leading: 20px;
-  --ui-type-caption-size: 12px;
-  --ui-type-caption-leading: 16px;
-  --ui-type-section-size: 16px;
-  --ui-type-section-leading: 24px;
-  --ui-type-dialog-size: 20px;
-  --ui-type-dialog-leading: 28px;
-  --ui-type-title-size: 28px;
-  --ui-type-title-leading: 36px;
-  --ui-type-reading-size: var(--ui-type-body-size);
-  --ui-type-reading-leading: 1.6;
+  --ui-type-body-size: var(--geist-copy-16-size);
+  --ui-type-body-leading: var(--geist-copy-16-leading);
+  --ui-type-label-size: var(--geist-label-14-size);
+  --ui-type-label-leading: var(--geist-label-14-leading);
+  --ui-type-caption-size: var(--geist-label-12-size);
+  --ui-type-caption-leading: var(--geist-label-12-leading);
+  --ui-type-section-size: var(--geist-heading-16-size);
+  --ui-type-section-leading: var(--geist-heading-16-leading);
+  --ui-type-dialog-size: var(--geist-heading-20-size);
+  --ui-type-dialog-leading: var(--geist-heading-20-leading);
+  --ui-type-title-size: var(--geist-heading-24-size);
+  --ui-type-title-leading: var(--geist-heading-24-leading);
+  --ui-type-reading-size: var(--geist-copy-16-size);
+  --ui-type-reading-leading: calc(24 / 16);
 
-  --ui-type-group-size: var(--ui-type-caption-size);
-  --ui-type-group-leading: var(--ui-type-caption-leading);
-  --ui-type-tag-size: var(--ui-type-caption-size);
-  --ui-type-tag-leading: var(--ui-type-caption-leading);
-  --ui-type-toolbar-title-size: 15px;
-  --ui-type-toolbar-title-leading: 20px;
+  --ui-type-group-size: var(--geist-label-13-size);
+  --ui-type-group-leading: var(--geist-label-13-leading);
+  --ui-type-tag-size: var(--geist-label-12-size);
+  --ui-type-tag-leading: var(--geist-label-12-leading);
+  --ui-type-toolbar-title-size: var(--geist-heading-16-size);
+  --ui-type-toolbar-title-leading: var(--geist-heading-16-leading);
 
-  --ui-type-body-weight: var(--ui-weight-regular);
-  --ui-type-label-weight: var(--ui-weight-medium);
-  --ui-type-caption-weight: var(--ui-weight-regular);
-  --ui-type-group-weight: var(--ui-weight-medium);
-  --ui-type-tag-weight: var(--ui-weight-medium);
-  --ui-type-section-weight: var(--ui-weight-semibold);
-  --ui-type-dialog-weight: var(--ui-weight-semibold);
-  --ui-type-toolbar-title-weight: var(--ui-weight-semibold);
-  --ui-type-title-weight: var(--ui-weight-semibold);
-  --ui-type-reading-weight: var(--ui-weight-regular);
+  --ui-type-body-weight: var(--geist-copy-16-weight);
+  --ui-type-label-weight: var(--geist-strong-weight);
+  --ui-type-caption-weight: var(--geist-label-12-weight);
+  --ui-type-group-weight: var(--geist-strong-weight);
+  --ui-type-tag-weight: var(--geist-strong-weight);
+  --ui-type-section-weight: var(--geist-heading-16-weight);
+  --ui-type-dialog-weight: var(--geist-heading-20-weight);
+  --ui-type-toolbar-title-weight: var(--geist-heading-16-weight);
+  --ui-type-title-weight: var(--geist-heading-24-weight);
+  --ui-type-reading-weight: var(--geist-copy-16-weight);
   --ui-type-emphasis-weight: var(--ui-weight-semibold);
-  --ui-type-title-tracking: -0.01em;
+  --ui-type-section-tracking: var(--geist-heading-16-tracking);
+  --ui-type-dialog-tracking: var(--geist-heading-20-tracking);
+  --ui-type-toolbar-title-tracking: var(--geist-heading-16-tracking);
+  --ui-type-title-tracking: var(--geist-heading-24-tracking);
 
   --ui-settings-row-block: var(--ui-space-12);
   --ui-settings-row-inline: var(--ui-space-16);
@@ -323,7 +326,7 @@
 
   --ui-text-area-grow-max: 320px;
 
-  --ui-card-radius: var(--ui-radius-14);
+  --ui-card-radius: var(--ui-radius-12);
   --ui-card-inset: var(--ui-space-24);
   --ui-card-inset-compact: var(--ui-space-16);
   --ui-card-inset-snug: var(--ui-space-12);
@@ -353,13 +356,12 @@
   --ui-dialog-media-min-width: 360px;
   --ui-dialog-media-max-width: 1200px;
   --ui-dialog-inset: var(--ui-space-20);
-  --ui-dialog-radius: var(--ui-radius-14);
+  --ui-dialog-radius: var(--ui-radius-12);
   --ui-dialog-action-gap: var(--ui-space-8);
   --ui-dialog-action-width: 80px;
-  --ui-dialog-shadow: 0 16px 56px var(--ui-color-shadow);
+  --ui-dialog-shadow: var(--geist-shadow-modal);
   --ui-dialog-drop-shadow:
-    0 0 0 2px color-mix(in srgb, var(--ui-color-accent) 70%, transparent),
-    0 24px 64px var(--ui-color-shadow-deep);
+    0 0 0 2px color-mix(in srgb, var(--ui-color-accent) 70%, transparent), var(--geist-shadow-modal);
   --ui-dialog-room: calc(
     var(--ui-stage-height) -
     max(var(--ui-space-24), env(safe-area-inset-top, 0px)) -
@@ -394,12 +396,12 @@
     min(var(--ui-stage-height) - var(--ui-space-8), var(--ui-command-full))
   );
 
-  --ui-tooltip-radius: 7px;
-  --ui-tooltip-shadow: 0 4px 14px var(--ui-color-shadow);
+  --ui-tooltip-radius: var(--ui-radius-8);
+  --ui-tooltip-shadow: var(--geist-shadow-tooltip);
   --ui-tooltip-max-width: calc(var(--ui-stage-width) - 12px);
   --ui-tooltip-card-width: 280px;
 
-  --ui-hover-card-code-size: 11px;
+  --ui-hover-card-code-size: var(--geist-label-12-size);
   --ui-hover-card-glyph: 14px;
   --ui-hover-card-list-height: min(
     calc(7.5 * var(--ui-menu-row-height)),
@@ -407,14 +409,12 @@
   );
 
   --ui-menu-row-height: 44px;
-  --ui-menu-row-radius: var(--ui-radius-8);
-  --ui-menu-inset: var(--ui-space-4);
+  --ui-menu-row-radius: var(--ui-radius-6);
+  --ui-menu-inset: var(--ui-space-6);
   --ui-menu-radius: calc(var(--ui-menu-row-radius) + var(--ui-menu-inset));
   --ui-menu-glyph: 16px;
-  --ui-menu-shadow: 0 8px 32px var(--ui-color-shadow-soft);
-  --ui-float-shadow:
-    0 0 0 1px var(--ui-color-border-strong), 0 2px 4px var(--ui-color-shadow-soft),
-    0 12px 24px -6px var(--ui-color-shadow), 0 32px 80px -8px var(--ui-color-shadow-deep);
+  --ui-menu-shadow: var(--geist-shadow-menu);
+  --ui-float-shadow: 0 0 0 1px var(--ui-color-border-strong), var(--geist-shadow-fullscreen);
   --ui-float-backdrop: blur(32px) saturate(170%);
   --ui-popover-width-narrow: 280px;
   --ui-popover-width-regular: 340px;
@@ -443,34 +443,34 @@
     --ui-control-height: 32px;
     --ui-control-inset: var(--ui-space-12);
     --ui-select-field-width: 200px;
-    --ui-page-inset: var(--ui-space-48);
+    --ui-page-inset: var(--ui-space-40);
     --ui-sidebar-row-height: var(--ui-control-height);
-    --ui-sidebar-text-size: 15px;
+    --ui-sidebar-text-size: var(--ui-type-label-size);
     --ui-sidebar-row-gap: var(--ui-list-gap);
     --ui-sidebar-places-gap: var(--ui-list-gap);
 
-    --ui-type-body-size: 15px;
-    --ui-type-body-leading: 22px;
-    --ui-type-label-size: 15px;
-    --ui-type-label-leading: 20px;
-    --ui-type-section-size: 15px;
-    --ui-type-section-leading: 20px;
-    --ui-type-dialog-size: 18px;
-    --ui-type-dialog-leading: 24px;
-    --ui-type-title-size: 28px;
-    --ui-type-title-leading: 36px;
-    --ui-type-reading-size: 16px;
-    --ui-type-caption-size: 13px;
-    --ui-type-caption-leading: 18px;
-    --ui-type-toolbar-title-size: 17px;
-    --ui-type-toolbar-title-leading: 22px;
+    --ui-type-body-size: var(--geist-copy-14-size);
+    --ui-type-body-leading: var(--geist-copy-14-leading);
+    --ui-type-label-size: var(--geist-label-14-size);
+    --ui-type-label-leading: var(--geist-label-14-leading);
+    --ui-type-section-size: var(--geist-heading-16-size);
+    --ui-type-section-leading: var(--geist-heading-16-leading);
+    --ui-type-dialog-size: var(--geist-heading-20-size);
+    --ui-type-dialog-leading: var(--geist-heading-20-leading);
+    --ui-type-title-size: var(--geist-heading-24-size);
+    --ui-type-title-leading: var(--geist-heading-24-leading);
+    --ui-type-reading-size: var(--geist-copy-16-size);
+    --ui-type-caption-size: var(--geist-copy-13-size);
+    --ui-type-caption-leading: var(--geist-copy-13-leading);
+    --ui-type-toolbar-title-size: var(--geist-heading-16-size);
+    --ui-type-toolbar-title-leading: var(--geist-heading-16-leading);
 
     --ui-settings-row-min-height: 60px;
     --ui-settings-row-compact-min-height: 34px;
     --ui-settings-row-list-block: var(--ui-space-8);
     --ui-settings-row-list-min-height: 44px;
 
-    --ui-hover-card-code-size: 12px;
+    --ui-hover-card-code-size: var(--geist-label-12-size);
 
     --ui-menu-row-height: 34px;
   }

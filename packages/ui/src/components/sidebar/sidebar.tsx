@@ -16,7 +16,7 @@ export function SidebarIdentity({
 }): React.JSX.Element {
   return (
     <div className="sidebar-identity flex items-center gap-ui-12 px-row-inset pt-ui-2 pb-section-gap">
-      <span className="grid size-ui-40 flex-none place-items-center rounded-ui-14 bg-fill-strong">
+      <span className="grid size-ui-40 flex-none place-items-center rounded-ui-12 bg-fill-strong">
         <span className="grid size-ui-24">{mark}</span>
       </span>
       <span className="flex min-w-0 flex-col">

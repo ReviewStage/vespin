@@ -66,7 +66,7 @@ const FOLDERS = `${NAME} [data-item-flattened-subitems] > [data-item-flattened-s
 const OPEN_ROW = '[data-type="item"][data-item-selected="true"]';
 
 const SHEET = `
-${OPEN_ROW} { box-shadow: 0 0 0 1px var(--ui-color-border), 0 1px 2px var(--ui-color-shadow-soft); }
+${OPEN_ROW} { box-shadow: 0 0 0 1px var(--ui-color-border), var(--geist-shadow-small); }
 ${HALVES} > div:first-child, ${FOLDERS} { flex: 0 1 max-content; min-width: 0; }
 ${HALVES} > div:last-child, ${FOLDERS}:last-child { flex: 0 999999 max-content; min-width: 0; }
 ${CUT}[data-truncate-container="fruncate"] [data-truncate-content] { direction: ltr; }

@@ -38,27 +38,28 @@ draws them imports right after `styles.css`.
 
 Every token is a `--ui-*` custom property under `src/tokens/`.
 
-- **Base scale** (`scale.css`), the same in every app: `--ui-space-{0,2,4,6,8,12,16,20,24,32,40,48,64,96}`,
-  `--ui-radius-{6,8,10,14,full}`, and `--ui-weight-{regular,medium,semibold,bold}`
-  (400, 500, 600, 700).
+- **Base scale** (`scale.css`), the same in every app: `--ui-space-{0,2,4,6,8,10,12,16,20,24,32,40,48,64,96}`,
+  `--ui-radius-{4,6,8,12,16,full}`, and `--ui-weight-{regular,medium,semibold}`
+  (400, 500, 600).
 - **Roles** (`profiles.css`), set by both profiles; a component reads a role,
   never a base value at its call site:
 
   | Role | Desktop | Web | Web, compact |
   | --- | ---: | ---: | ---: |
   | `--ui-control-height` | 32px | 44px | 32px |
-  | `--ui-control-radius` | 10px | 10px | 10px |
+  | `--ui-control-radius` | 6px | 6px | 6px |
   | `--ui-pane-bar-height` (`PaneBar`) | 41px | 53px | 41px |
   | `--ui-control-icon` | 16px | 16px | 16px |
-  | `--ui-type-body-*` (size / leading) | 15 / 22 | 16 / 24 | 15 / 22 |
-  | `--ui-type-label-*` | 15 / 20 | 14 / 20 | 15 / 20 |
-  | `--ui-type-caption-*` | 13 / 18 | 12 / 16 | 13 / 18 |
-  | `--ui-type-section-*` | 15 / 20 | 16 / 24 | 15 / 20 |
-  | `--ui-type-dialog-*` | 18 / 24 | 20 / 28 | 18 / 24 |
-  | `--ui-type-title-*` | 28 / 36 | 28 / 36 | 28 / 36 |
-  | `--ui-type-group-*`, `--ui-type-tag-*` | 13 / 18 | 12 / 16 | 13 / 18 |
-  | `--ui-type-toolbar-title-*` | 17 / 22 | 15 / 20 | 17 / 22 |
-  | `--ui-page-inset` | 48px (24px under 480px of content) | 24px | 24px |
+  | `--ui-type-body-*` (size / leading) | copy 14 / 20 | copy 16 / 24 | copy 14 / 20 |
+  | `--ui-type-label-*` | label 14 / 20 | label 14 / 20 | label 14 / 20 |
+  | `--ui-type-caption-*` | copy 13 / 18 | label 12 / 16 | copy 13 / 18 |
+  | `--ui-type-section-*` | heading 16 / 24 | heading 16 / 24 | heading 16 / 24 |
+  | `--ui-type-dialog-*` | heading 20 / 26 | heading 20 / 26 | heading 20 / 26 |
+  | `--ui-type-title-*` | heading 24 / 32 | heading 24 / 32 | heading 24 / 32 |
+  | `--ui-type-group-*` | label 13 / 16 | label 13 / 16 | label 13 / 16 |
+  | `--ui-type-tag-*` | label 12 / 16 | label 12 / 16 | label 12 / 16 |
+  | `--ui-type-toolbar-title-*` | heading 16 / 24 | heading 16 / 24 | heading 16 / 24 |
+  | `--ui-page-inset` | 40px (24px under 480px of content) | 24px | 40px |
   | `--ui-control-gap`, `--ui-icon-gap` | 8px | 8px | 8px |
   | `--ui-icon-gap-compact`, `--ui-icon-gap-regular` (with `--ui-icon-gap` the row step) | 4 / 6px | 4 / 6px | 4 / 6px |
   | `--ui-field-gap`, `--ui-section-gap` | 16px | 16px | 16px |
@@ -85,8 +86,8 @@ Every token is a `--ui-*` custom property under `src/tokens/`.
   rows (caption size, medium, muted by default); `tag` is a badge's, a chip's,
   a tooltip's, and a compact button's words (caption size, medium);
   `emphasis` is the weight a word takes to stand out of its role's own (an
-  unread row, the current page). Only a title carries tracking
-  (`--ui-type-title-tracking`). A component's sheet names no weight, no
+  unread row, the current page). Only a heading carries tracking,
+  Geist's for its size (`--ui-type-<role>-tracking`, which `text-<role>` sets). A component's sheet names no weight, no
   tracking, and no pixel size of its own, and a utility reads a role's
   (`font-label`, `font-tag`, `text-group`). Words that count or tell time
   (`Time`, `Badge`, a count part) draw tabular figures themselves.
@@ -111,6 +112,10 @@ Every token is a `--ui-*` custom property under `src/tokens/`.
   The settings-row, card, dialog, and menu roles beside them (`--ui-settings-row-*`,
   `--ui-card-*`, `--ui-dialog-*`, `--ui-menu-*`) are set the same way, both profiles setting
   one set of names.
+- **Geist** (`geist-scale.css`, `geist.css`): the type scale, spacing, corners,
+  shadows, and color steps of https://vercel.com/geist, under `--geist-*`. The
+  scale, the roles, and the palette name these; a component never does, a
+  material's shadow (`--geist-shadow-*`) aside.
 - **Palette** (`palettes.css`): semantic colors, `--ui-color-*` (`text`,
   `text-muted`, `ground`, `surface`, `overlay`, `fill-*`, `border*`, `accent*`,
   `danger*`, `focus-ring`, …), set by both profiles in both themes. The

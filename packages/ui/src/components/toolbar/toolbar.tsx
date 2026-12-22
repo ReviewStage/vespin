@@ -60,11 +60,9 @@ const TAG = "ui-toolbar-tag flex-none";
 const DETAIL =
   "ui-toolbar-detail min-w-0 flex-[0_1000_auto] text-body text-muted-foreground [&_svg]:inline-block [&_svg]:size-control-icon [&_svg]:align-middle";
 
-const TITLE =
-  "ui-toolbar-title m-0 -ml-ui-6 pl-ui-6 text-toolbar-title font-toolbar-title tracking-title";
+const TITLE = "ui-toolbar-title m-0 -ml-ui-6 pl-ui-6 text-toolbar-title font-toolbar-title";
 
-const TITLE_PRESS_HEADING =
-  "ui-toolbar-title m-0 min-w-0 text-toolbar-title font-toolbar-title tracking-title";
+const TITLE_PRESS_HEADING = "ui-toolbar-title m-0 min-w-0 text-toolbar-title font-toolbar-title";
 
 const TITLE_PRESS =
   "ui-toolbar-title-press inline-flex h-control max-w-full items-center gap-icon-gap rounded-control bg-transparent px-ui-8 transition-colors duration-(--ui-duration-hover) ease-motion-exit hover:bg-muted [&_svg]:size-control-icon";

@@ -41,7 +41,7 @@
     width: var(--coach-pane-width);
     height: var(--coach-pane-height);
     border: var(--ui-focus-ring-width) solid var(--ui-color-on-veil);
-    border-radius: var(--ui-radius-10);
+    border-radius: var(--ui-radius-8);
     animation: ui-permission-coach-fade var(--ui-duration-quick) var(--ui-motion-exit) backwards;
   }
 

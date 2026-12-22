@@ -5,6 +5,11 @@
    scale, both profiles, both themes. A role names one of these; none is
    drawn with directly. */
 
+[data-ui-profile] {
+  --geist-black: #000000;
+  --geist-white: #ffffff;
+}
+
 [data-ui-profile="desktop"] {
   --geist-background-100: light-dark(#ffffff, #0a0a0a);
   --geist-background-200: light-dark(#fafafa, #000000);

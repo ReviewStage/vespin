@@ -66,7 +66,7 @@
     ui-card-shrink var(--ui-duration-exit) var(--ui-motion-exit) both;
   --radius-ui-6: var(--ui-radius-6);
   --radius-ui-8: var(--ui-radius-8);
-  --radius-ui-10: var(--ui-radius-10);
+  --radius-ui-4: var(--ui-radius-4);
   --radius-ui-full: var(--ui-radius-full);
   --radius-control: var(--ui-control-radius);
   --radius-menu-row: var(--ui-menu-row-radius);
@@ -98,6 +98,7 @@
   --font-body: var(--ui-font-sans);
   --text-title: var(--ui-type-title-size);
   --text-title--line-height: var(--ui-type-title-leading);
+  --text-title--letter-spacing: var(--ui-type-title-tracking);
   --leading-body: var(--ui-type-body-leading);
   --text-body-size: var(--ui-type-body-size);
   --text-touch: max(16px, 1em);
@@ -205,8 +206,9 @@
 
   --spacing-row-mark: 14px;
   --spacing-section-gap: var(--ui-section-gap);
-  --tracking-identity: -0.01em;
-  --radius-ui-14: var(--ui-radius-14);
+  --tracking-identity: var(--ui-type-dialog-tracking);
+  --radius-ui-12: var(--ui-radius-12);
+  --radius-ui-16: var(--ui-radius-16);
   --spacing-settings-row-block: var(--ui-settings-row-block);
   --spacing-settings-row-inline: var(--ui-settings-row-inline);
   --spacing-settings-row: var(--ui-settings-row-min-height);
@@ -321,6 +323,7 @@
   --leading-caption: var(--ui-type-caption-leading);
   --text-section: var(--ui-type-section-size);
   --text-section--line-height: var(--ui-type-section-leading);
+  --text-section--letter-spacing: var(--ui-type-section-tracking);
   --text-hover-card-code: var(--ui-hover-card-code-size);
   --font-sans: var(--ui-font-sans);
   --font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
@@ -450,12 +453,12 @@
   --font-weight-section: var(--ui-type-section-weight);
   --font-weight-emphasis: var(--ui-type-emphasis-weight);
   --font-weight-title: var(--ui-type-title-weight);
-  --tracking-title: var(--ui-type-title-tracking);
   --animate-menu-leave: ui-menu-leave var(--ui-duration-exit) var(--ui-motion-exit) forwards;
   --z-index-menu: var(--ui-z-menu);
   --z-index-menu-over-dialog: calc(var(--ui-z-dialog) + 1);
   --text-dialog: var(--ui-type-dialog-size);
   --text-dialog--line-height: var(--ui-type-dialog-leading);
+  --text-dialog--letter-spacing: var(--ui-type-dialog-tracking);
   --radius-breadcrumb: var(--ui-radius-6);
   --spacing-breadcrumb-gap: var(--ui-space-4);
   --spacing-breadcrumb-pill-block: var(--ui-space-2);
@@ -511,9 +514,9 @@
   --spacing-toast-line-gap: var(--ui-space-2);
   --spacing-toast-glyph-inset: calc((var(--ui-control-height) - var(--ui-control-icon)) / 2);
   --spacing-toast-text-inset: calc((var(--ui-control-height) - var(--ui-type-section-leading)) / 2);
-  --radius-toast: var(--ui-radius-14);
-  --shadow-toast: 0 1px 2px var(--ui-color-shadow-soft), 0 12px 36px var(--ui-color-shadow);
-  --shadow-toast-dismiss: 0 1px 3px var(--ui-color-shadow-soft);
+  --radius-toast: var(--ui-radius-12);
+  --shadow-toast: var(--geist-shadow-menu);
+  --shadow-toast-dismiss: var(--geist-shadow-small);
   --z-index-toast: var(--ui-z-toast);
 
   --color-chip: var(--ui-color-chip);
@@ -603,8 +606,8 @@
   --radius-card: var(--ui-card-radius);
   --radius-card-thin-inner: calc(var(--ui-card-radius) - var(--ui-card-inset-thin));
   --radius-card-raised: var(--ui-radius-8);
-  --shadow-card-soft: 0 1px 2px var(--ui-color-shadow-soft);
-  --shadow-card-lift: 0 2px 6px var(--ui-color-shadow-soft);
+  --shadow-card-soft: var(--geist-shadow-small);
+  --shadow-card-lift: var(--geist-shadow-medium);
   --shadow-card: var(--ui-shadow-card);
 
   --spacing-workspace-ref-lift: max(0px, calc((14px - 1lh) / 2));
@@ -688,6 +691,7 @@
 
   --text-toolbar-title: var(--ui-type-toolbar-title-size);
   --text-toolbar-title--line-height: var(--ui-type-toolbar-title-leading);
+  --text-toolbar-title--letter-spacing: var(--ui-type-toolbar-title-tracking);
   --font-weight-toolbar-title: var(--ui-type-toolbar-title-weight);
   --leading-reading: var(--ui-type-reading-leading);
   --radius-text-link: 2px;
@@ -826,8 +830,8 @@
   --container-public-page: 700px;
   --container-public-page-wide: 860px;
   --container-public-page-lead: 34rem;
-  --text-public-page-lead: 1.125rem;
-  --text-public-page-lead--line-height: 1.75rem;
+  --text-public-page-lead: var(--geist-copy-18-size);
+  --text-public-page-lead--line-height: var(--geist-copy-18-leading);
   --leading-public-page-hero: var(--ui-display-hero-leading, var(--ui-type-title-leading));
   --font-weight-public-page-hero: var(--ui-display-hero-weight, var(--ui-type-title-weight));
   --tracking-public-page-hero: var(--ui-display-hero-tracking, normal);
@@ -835,11 +839,10 @@
   --color-public-page-banner: color-mix(in srgb, var(--ui-color-ground) 85%, transparent);
   --blur-public-page-banner: 12px;
   --spacing-public-media-reach: calc(50% - min(960px / 2, 50cqw - var(--ui-page-inset)));
-  --radius-public-media: var(--ui-radius-14);
-  --shadow-public-media:
-    0 20px 25px -5px var(--ui-color-shadow-soft), 0 8px 10px -6px var(--ui-color-shadow-soft);
+  --radius-public-media: var(--ui-radius-12);
+  --shadow-public-media: var(--geist-shadow-modal);
   --container-auth-card: 430px;
-  --shadow-auth-card: 0 24px 80px var(--ui-color-shadow-soft);
+  --shadow-auth-card: var(--geist-shadow-modal);
   --spacing-auth-ring: 56px;
   --spacing-auth-mark: 52px;
   --spacing-auth-exit-clearance: max(

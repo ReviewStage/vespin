@@ -192,7 +192,7 @@ const PANEL_SHELL = {
     "heir-least",
     "settings-search-clearance",
   ],
-  radius: ["ui-14"],
+  radius: ["ui-12"],
 } as const;
 
 const PANEL_SIDE = {
@@ -372,7 +372,7 @@ const merge = extendTailwindMerge({
         ...CONTENT_TEXT["font-weight"],
         ...PAGE_PATTERNS["font-weight"],
       ],
-      tracking: ["title", ...PANEL_SHELL.tracking, ...TASK_SURFACES.tracking],
+      tracking: [...PANEL_SHELL.tracking, ...TASK_SURFACES.tracking],
       leading: [
         "body",
         ...FEEDBACK_DISPLAY.leading,
@@ -474,7 +474,7 @@ const merge = extendTailwindMerge({
         "menu-toolbar",
         "ui-6",
         "ui-8",
-        "ui-10",
+        "ui-4",
         "ui-full",
         "choice-segment",
         "choice-box",

@@ -1,7 +1,7 @@
 @layer components {
   .ui-prose :is(h1, h2, h3) {
     font-weight: var(--ui-type-section-weight);
-    letter-spacing: var(--ui-type-title-tracking);
+    letter-spacing: var(--ui-type-section-tracking);
   }
 
   .ui-prose :is(ul, ol) {
@@ -74,7 +74,7 @@
 
   .ui-markdown-heading {
     font-weight: var(--ui-type-section-weight);
-    letter-spacing: var(--ui-type-title-tracking);
+    letter-spacing: var(--ui-type-section-tracking);
   }
 
   .ui-markdown-heading[data-level="1"] {
@@ -228,6 +228,7 @@
     margin: var(--ui-space-64) 0 var(--ui-space-16);
     font-size: var(--ui-type-dialog-size);
     line-height: var(--ui-type-dialog-leading);
+    letter-spacing: var(--ui-type-dialog-tracking);
   }
 
   .ui-prose-document h3 {
@@ -272,7 +273,7 @@
     max-height: calc(100cqi * 1591 / 2400);
     margin: var(--ui-space-24) auto;
     border: 1px solid var(--ui-color-border);
-    border-radius: var(--ui-radius-14);
+    border-radius: var(--ui-radius-12);
   }
 
   .ui-prose-document a > img {

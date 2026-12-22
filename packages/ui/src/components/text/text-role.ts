@@ -21,6 +21,6 @@ export const TEXT_ROLE_CLASS = {
   [TEXT_VARIANT.GROUP]: "text-group font-group",
   [TEXT_VARIANT.SECTION]: "text-section font-section",
   [TEXT_VARIANT.DIALOG]: "text-dialog font-dialog",
-  [TEXT_VARIANT.TOOLBAR_TITLE]: "text-toolbar-title font-toolbar-title tracking-title",
-  [TEXT_VARIANT.TITLE]: "text-title font-title tracking-title",
+  [TEXT_VARIANT.TOOLBAR_TITLE]: "text-toolbar-title font-toolbar-title",
+  [TEXT_VARIANT.TITLE]: "text-title font-title",
 } as const satisfies Record<TextRole, string>;

@@ -6,16 +6,16 @@
 
 [data-ui-profile="desktop"] {
   --ui-color-ground: light-dark(#ffffff, #0a0a0a);
-  --ui-color-surface: light-dark(#ffffff, #1a1a1a);
-  --ui-color-overlay: light-dark(#ffffff, #1a1a1a);
+  --ui-color-surface: light-dark(#ffffff, #0a0a0a);
+  --ui-color-overlay: light-dark(#ffffff, #0a0a0a);
   --ui-color-sidebar: light-dark(#fafafa, #000000);
   --ui-color-sidebar-ink: light-dark(#4d4d4d, #a1a1a1);
   --ui-color-well: light-dark(#fafafa, #000000);
   --ui-color-code-ground: light-dark(#fafafa, #000000);
-  --ui-color-chip: light-dark(#ffffff, #1a1a1a);
-  --ui-color-chip-hover: light-dark(#f2f2f2, #1f1f1f);
-  --ui-color-chip-selected: light-dark(#ebebeb, #292929);
-  --ui-color-chip-edge: light-dark(#ebebeb, #292929);
+  --ui-color-chip: light-dark(#ffffff, #0a0a0a);
+  --ui-color-chip-hover: light-dark(#f2f2f2, #1a1a1a);
+  --ui-color-chip-selected: light-dark(#ebebeb, #1f1f1f);
+  --ui-color-chip-edge: light-dark(#ebebeb, #2e2e2e);
   --ui-color-chip-edge-strong: light-dark(#c9c9c9, #454545);
   --ui-color-fill-strong: light-dark(#00000014, #ffffff17);
   --ui-color-ink: light-dark(#000000, #ffffff);
@@ -85,16 +85,16 @@
 
 [data-ui-profile="web"][data-ui-theme="dark"] {
   --ui-color-ground: #0a0a0a;
-  --ui-color-surface: #1a1a1a;
-  --ui-color-overlay: #1a1a1a;
+  --ui-color-surface: #0a0a0a;
+  --ui-color-overlay: #0a0a0a;
   --ui-color-sidebar: #000000;
   --ui-color-sidebar-ink: #a1a1a1;
   --ui-color-well: #000000;
   --ui-color-code-ground: #000000;
-  --ui-color-chip: #1a1a1a;
-  --ui-color-chip-hover: #1f1f1f;
-  --ui-color-chip-selected: #292929;
-  --ui-color-chip-edge: #292929;
+  --ui-color-chip: #0a0a0a;
+  --ui-color-chip-hover: #1a1a1a;
+  --ui-color-chip-selected: #1f1f1f;
+  --ui-color-chip-edge: #2e2e2e;
   --ui-color-chip-edge-strong: #454545;
   --ui-color-fill-strong: #ffffff17;
   --ui-color-ink: #ffffff;

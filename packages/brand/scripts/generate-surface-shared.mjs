@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { BRAND, FILE_ICON, FILE_TYPE_INK, IDENTITY, MANAGER_FACE } from "./brand-palette.mjs";
 import { everyLucideName, lucideAssetName } from "./every-lucide-symbol.mjs";
 import { fileTypeIconArt, fileTypeRules } from "./file-type-icons.mjs";
-import { GEIST } from "./geist.mjs";
+import { GEIST, GEIST_BLACK, GEIST_WHITE } from "./geist.mjs";
 import { MARK } from "./keel-mark.mjs";
 import { markTemplate, symbolTemplate } from "./lucide-symbols.mjs";
 import {
@@ -759,6 +759,11 @@ function uiGeistCss() {
    Geist's colors (https://vercel.com/geist/colors), every step of every
    scale, both profiles, both themes. A role names one of these; none is
    drawn with directly. */
+
+[data-ui-profile] {
+  --geist-black: ${GEIST_BLACK};
+  --geist-white: ${GEIST_WHITE};
+}
 
 [data-ui-profile="desktop"] {
 ${block(pair)}

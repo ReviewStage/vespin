@@ -53,7 +53,7 @@ const EMAIL_STYLE = {
   FONT: "font-family:Geist,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif",
   HEADING: `color:${LIGHT.TEXT};font-size:22px;font-weight:700;letter-spacing:-0.02em;line-height:1.3;margin:0`,
   HEADING_FONT:
-    "font-family:'Bricolage Grotesque',Geist,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif",
+    "font-family:Geist,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif",
   PICTURE_CELL: "padding:0 0 24px",
   PICTURE: "display:block;border:0;outline:none",
   TILE: `background-color:${LIGHT.TEXT};color:${LIGHT.SURFACE};font-size:20px;font-weight:600;text-align:center`,

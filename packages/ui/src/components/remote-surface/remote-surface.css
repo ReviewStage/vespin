@@ -19,9 +19,9 @@
   max-width: calc(100% - var(--ui-space-24));
   padding: var(--ui-space-6) var(--ui-space-12);
   border: 1px solid var(--ui-color-card-edge);
-  border-radius: var(--ui-radius-10);
+  border-radius: var(--ui-radius-8);
   background: var(--ui-color-surface);
-  box-shadow: 0 8px 24px var(--ui-color-shadow);
+  box-shadow: var(--geist-shadow-menu);
   transform: translateX(-50%);
   pointer-events: none;
 }
