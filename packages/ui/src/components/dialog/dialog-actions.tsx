@@ -102,7 +102,7 @@ export function DialogActions(props: DialogActionsProps): React.JSX.Element {
   if (props.act === undefined) {
     return (
       <Button
-        variant={BUTTON_VARIANT.QUIET}
+        variant={BUTTON_VARIANT.OUTLINE}
         disabled={props.busy === true}
         onClick={props.onCancel}
       >
@@ -118,7 +118,7 @@ export function DialogActions(props: DialogActionsProps): React.JSX.Element {
     <>
       <Button
         ref={props.cancelRef}
-        variant={BUTTON_VARIANT.QUIET}
+        variant={BUTTON_VARIANT.OUTLINE}
         disabled={settling}
         onClick={props.onCancel}
       >

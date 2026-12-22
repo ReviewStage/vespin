@@ -50,15 +50,17 @@
 
   .ui-button[data-variant="outline"] {
     --ui-button-edge: var(--ui-color-border-strong);
+    --ui-button-ground: var(--ui-color-input);
+    --ui-button-fill: var(--ui-color-input);
   }
 
   .ui-button[data-variant="subtle"] {
     --ui-button-ink: var(--ui-color-text-muted);
   }
 
-  .ui-button[data-variant="primary"] {
-    --ui-button-fill: var(--ui-color-accent);
-    --ui-button-ink: var(--ui-color-on-accent);
+  .ui-button:is([data-variant="primary"], [data-variant="ink"]) {
+    --ui-button-fill: var(--ui-color-text);
+    --ui-button-ink: var(--ui-color-ground);
   }
 
   .ui-button[data-variant="attention"] {
@@ -73,12 +75,8 @@
 
   .ui-button[data-variant="danger-outline"] {
     --ui-button-edge: var(--ui-color-border-strong);
+    --ui-button-fill: var(--ui-color-input);
     --ui-button-ink: var(--ui-color-danger-text);
-  }
-
-  .ui-button[data-variant="ink"] {
-    --ui-button-fill: var(--ui-color-text);
-    --ui-button-ink: var(--ui-color-ground);
   }
 
   .ui-button[data-variant="media"] {
@@ -97,12 +95,12 @@
   }
 
   .ui-button[data-variant="working-tint"] {
-    --ui-button-fill: color-mix(in srgb, var(--ui-color-working) 14%, transparent);
+    --ui-button-fill: var(--ui-color-working-tint);
     --ui-button-ink: var(--ui-color-working);
   }
 
   .ui-button[data-variant="danger-tint"] {
-    --ui-button-fill: color-mix(in srgb, var(--ui-color-danger) 14%, transparent);
+    --ui-button-fill: var(--ui-color-danger-tint);
     --ui-button-ink: var(--ui-color-danger-text);
   }
 
@@ -114,7 +112,7 @@
     [aria-haspopup][aria-expanded="true"],
     :active:not(:disabled, [aria-disabled="true"])
   ) {
-    --ui-button-fill: color-mix(in srgb, var(--ui-color-danger) 16%, transparent);
+    --ui-button-fill: var(--ui-color-danger-tint);
   }
 
   .ui-button[data-variant="row"]:is(:focus-visible, [aria-expanded="true"]):not(
@@ -138,7 +136,7 @@
   }
 
   .ui-button[data-variant="danger"][aria-pressed="true"] {
-    --ui-button-fill: color-mix(in srgb, var(--ui-color-danger) 16%, transparent);
+    --ui-button-fill: var(--ui-color-danger-tint);
     --ui-button-ink: var(--ui-color-danger-text);
   }
 
@@ -213,23 +211,23 @@
         :disabled,
         [aria-disabled="true"]
       ) {
-      --ui-button-fill: color-mix(in srgb, var(--ui-color-danger) 24%, transparent);
+      --ui-button-fill: var(--ui-color-danger-tint-hover);
     }
 
     .ui-button[data-variant="working-tint"]:hover:not(:disabled, [aria-disabled="true"]) {
-      --ui-button-fill: color-mix(in srgb, var(--ui-color-working) 22%, transparent);
+      --ui-button-fill: var(--ui-color-working-tint-hover);
     }
 
     .ui-button[data-variant="danger-tint"]:hover:not(:disabled, [aria-disabled="true"]) {
-      --ui-button-fill: color-mix(in srgb, var(--ui-color-danger) 22%, transparent);
+      --ui-button-fill: var(--ui-color-danger-tint-hover);
     }
 
     .ui-button[data-variant="danger-outline"]:hover:not(:disabled, [aria-disabled="true"]) {
-      --ui-button-fill: color-mix(in srgb, var(--ui-color-danger) 12%, transparent);
+      --ui-button-fill: var(--ui-color-danger-tint);
     }
 
     .ui-button[data-variant="danger-quiet"]:hover:not(:disabled, [aria-disabled="true"]) {
-      --ui-button-fill: color-mix(in srgb, var(--ui-color-danger) 12%, transparent);
+      --ui-button-fill: var(--ui-color-danger-tint);
     }
   }
 
@@ -245,7 +243,6 @@
 
   @media (hover: hover) {
     .ui-button:is(
-        [data-variant="primary"],
         [data-variant="attention"],
         [data-variant="danger"]:not([aria-pressed])
       ):hover:not(:disabled, [aria-disabled="true"]) {
@@ -253,22 +250,27 @@
     }
   }
 
-  .ui-button:is(
-    [data-variant="primary"],
-    [data-variant="attention"],
-    [data-variant="danger"]:not([aria-pressed])
-  ):active:not(:disabled, [aria-disabled="true"]) {
+  .ui-button:is([data-variant="attention"], [data-variant="danger"]:not([aria-pressed])):active:not(
+    :disabled,
+    [aria-disabled="true"]
+  ) {
     filter: brightness(0.92);
   }
 
   @media (hover: hover) {
-    .ui-button[data-variant="ink"]:hover:not(:disabled, [aria-disabled="true"]) {
-      opacity: 0.85;
+    .ui-button:is([data-variant="primary"], [data-variant="ink"]):hover:not(
+        :disabled,
+        [aria-disabled="true"]
+      ) {
+      --ui-button-fill: var(--ui-color-fill-ink-hover);
     }
   }
 
-  .ui-button[data-variant="ink"]:active:not(:disabled, [aria-disabled="true"]) {
-    opacity: 0.7;
+  .ui-button:is([data-variant="primary"], [data-variant="ink"]):active:not(
+    :disabled,
+    [aria-disabled="true"]
+  ) {
+    --ui-button-fill: var(--ui-color-fill-ink-pressed);
   }
 
   .ui-button-face {
@@ -294,24 +296,34 @@
     }
   }
 
-  .ui-button[aria-disabled="true"]:not([aria-busy="true"], [data-done="true"], [data-read-only]) {
-    --ui-button-fill-faded: color-mix(in srgb, var(--ui-button-fill) 45%, transparent);
-    background: var(--ui-button-fill-faded);
-    color: color-mix(in srgb, var(--ui-button-ink) 45%, transparent);
+  .ui-button:is(:disabled, [aria-disabled="true"]):not(
+    [aria-busy="true"],
+    [data-done="true"],
+    [data-read-only]
+  ) {
+    --ui-button-edge: var(--ui-color-border-strong);
+    background: var(--ui-color-fill-disabled);
+    color: var(--ui-color-text-disabled);
+  }
+
+  .ui-button:is(
+    [data-variant="quiet"],
+    [data-variant="subtle"],
+    [data-variant="media"],
+    [data-variant="row"],
+    [data-variant="danger-quiet"]
+  ):is(:disabled, [aria-disabled="true"]):not(
+    [aria-busy="true"],
+    [data-done="true"],
+    [data-read-only]
+  ) {
+    --ui-button-edge: transparent;
+    background: transparent;
   }
 
   .ui-button[data-read-only] .ui-button-words {
     -webkit-user-select: text;
     user-select: text;
-  }
-
-  .ui-button[data-submit]:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) {
-    --ui-button-fill: var(--ui-color-fill-strong);
-    --ui-button-ink: var(--ui-color-text-muted);
-    background: var(--ui-button-fill);
-    color: var(--ui-button-ink);
-    opacity: 1;
-    filter: none;
   }
 
   .ui-button[data-done="true"] .ui-button-face {

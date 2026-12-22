@@ -174,7 +174,6 @@ function buttonLook({
   iconOnly,
   busy = false,
   settled = false,
-  fades = true,
 }: {
   variant: ButtonVariant | undefined;
   size: IconButtonSize | undefined;
@@ -182,7 +181,6 @@ function buttonLook({
   iconOnly: boolean;
   busy?: boolean;
   settled?: boolean;
-  fades?: boolean;
 }): ButtonLook {
   const box = boxSize(variant, size, iconOnly);
 
@@ -192,7 +190,6 @@ function buttonLook({
     className: cn(
       "ui-button",
       busy ? "cursor-progress" : settled ? "cursor-default" : PRESSABLE_CURSOR,
-      fades && "disabled:opacity-disabled",
     ),
   };
 }
@@ -435,7 +432,6 @@ export function Button({
         iconOnly: false,
         busy,
         settled: shown || state["aria-disabled"] === true,
-        fades: !readOnly,
       })}
       data-size={size === BUTTON_SIZE.COMPACT ? BUTTON_SIZE.COMPACT : undefined}
       data-read-only={readOnly || undefined}
@@ -619,7 +615,6 @@ export function IconButton({
         iconOnly: true,
         busy,
         settled: landed || state["aria-disabled"] === true,
-        fades: submit === undefined,
       })}
       data-icon-only="true"
       data-size={size === undefined || size === BUTTON_SIZE.CONTROL ? undefined : size}

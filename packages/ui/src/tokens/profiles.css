@@ -11,6 +11,8 @@
 
   --ui-control-height: 32px;
   --ui-control-radius: var(--ui-radius-6);
+  --ui-switch-height: 14px;
+  --ui-switch-width: 28px;
   --ui-control-icon: var(--ui-icon-16);
   --ui-touch-target: 44px;
   --ui-pane-bar-height: calc(var(--ui-control-height) + 2 * var(--ui-tight-gap) + 1px);
@@ -120,8 +122,8 @@
   --ui-tool-chip-width: 240px;
   --ui-inline-ref-bleed: 3px;
 
-  --ui-dialog-confirm-width: 400px;
-  --ui-dialog-wide-width: 520px;
+  --ui-dialog-confirm-width: 540px;
+  --ui-dialog-wide-width: 540px;
   --ui-dialog-composer-width: 720px;
   --ui-dialog-sections-list-width: 220px;
   --ui-dialog-sections-width: calc(
@@ -191,7 +193,7 @@
     calc(var(--ui-stage-height) * 0.4)
   );
 
-  --ui-menu-row-height: 34px;
+  --ui-menu-row-height: 36px;
   --ui-menu-row-radius: var(--ui-radius-6);
   --ui-menu-inset: var(--ui-space-6);
   --ui-menu-radius: calc(var(--ui-menu-row-radius) + var(--ui-menu-inset));
@@ -228,6 +230,8 @@
 
   --ui-control-height: 44px;
   --ui-control-radius: var(--ui-radius-6);
+  --ui-switch-height: var(--ui-space-24);
+  --ui-switch-width: var(--ui-space-40);
   --ui-control-icon: var(--ui-icon-16);
   --ui-touch-target: 44px;
   --ui-pane-bar-height: calc(var(--ui-control-height) + 2 * var(--ui-tight-gap) + 1px);
@@ -337,8 +341,8 @@
   --ui-tool-chip-width: 240px;
   --ui-inline-ref-bleed: 3px;
 
-  --ui-dialog-confirm-width: 400px;
-  --ui-dialog-wide-width: 520px;
+  --ui-dialog-confirm-width: 540px;
+  --ui-dialog-wide-width: 540px;
   --ui-dialog-composer-width: 720px;
   --ui-dialog-sections-list-width: 220px;
   --ui-dialog-sections-width: calc(
@@ -441,6 +445,8 @@
 @media not all and (pointer: coarse) {
   [data-ui-profile="web"][data-ui-density="compact"] {
     --ui-control-height: 32px;
+    --ui-switch-height: 14px;
+    --ui-switch-width: 28px;
     --ui-control-inset: var(--ui-space-12);
     --ui-select-field-width: 200px;
     --ui-page-inset: var(--ui-space-40);
@@ -472,6 +478,6 @@
 
     --ui-hover-card-code-size: var(--geist-label-12-size);
 
-    --ui-menu-row-height: 34px;
+    --ui-menu-row-height: 36px;
   }
 }

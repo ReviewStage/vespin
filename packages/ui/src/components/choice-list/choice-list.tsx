@@ -74,7 +74,7 @@ const ROW_ACROSS = "flex-[1_1_0] items-start";
 const CONTROL =
   "ui-choice-control inline-grid flex-none place-items-center size-4 box-border border-[1.5px] border-solid transition-[background-color,border-color] duration-(--ui-duration-hover) ease-motion-exit";
 
-const CONTROL_ACCENT_FILL = "border-accent-fill bg-accent-fill";
+const CONTROL_ACCENT_FILL = "border-foreground bg-foreground";
 
 const CONTROL_TONE_FILL = "border-tone-ink bg-tone-ink";
 
@@ -84,8 +84,8 @@ const CONTROL_MARK = {
 } as const;
 
 const CONTROL_INK = {
-  radio: { accent: "after:bg-on-accent", toned: "after:bg-ground" },
-  box: { accent: "after:border-on-accent", toned: "after:border-ground" },
+  radio: { accent: "after:bg-ground", toned: "after:bg-ground" },
+  box: { accent: "after:border-ground", toned: "after:border-ground" },
 } as const;
 
 const PILL_MARK =
@@ -93,7 +93,7 @@ const PILL_MARK =
 
 const PILL_MARK_STATE = {
   rest: "border-muted-foreground",
-  picked: "border-accent-fill bg-accent-fill text-on-accent",
+  picked: "border-foreground bg-foreground text-ground",
 } as const;
 
 const CARD = "ui-choice-card relative isolate flex flex-col gap-2 p-3 rounded-control";

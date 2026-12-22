@@ -40,7 +40,7 @@ const ANCHORED = '[data-anchored="true"]';
 const STRIP =
   "ui-tabs relative flex min-w-0 items-center gap-list-gap overscroll-x-contain [scrollbar-width:none]";
 
-const TAB_BOX = "ui-tab flex items-center rounded-control text-label font-label";
+const TAB_BOX = "ui-tab flex items-center rounded-control text-label font-text";
 
 const TAB_BUTTON =
   "ui-tab-button relative flex min-w-0 flex-[1_1_auto] items-center gap-icon-gap h-control m-0 [border:0] rounded-[inherit] bg-transparent bg-none text-inherit [font:inherit]";

@@ -2,7 +2,7 @@
   .ui-toast-stack {
     right: var(--ui-space-16);
     bottom: calc(var(--ui-space-16) + var(--ui-keyboard-inset));
-    width: min(340px, calc(var(--ui-stage-width) - 2 * var(--ui-space-16)));
+    width: min(420px, calc(var(--ui-stage-width) - 2 * var(--ui-space-16)));
   }
 
   :root[data-ui-room="narrow"] .ui-toast-stack {
@@ -12,7 +12,7 @@
       var(--ui-space-8)
     );
     width: min(
-      340px,
+      420px,
       calc(
         var(--ui-stage-width) -
         2 *
