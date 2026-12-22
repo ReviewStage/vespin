@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
 import { createGzip } from "node:zlib";
-import type { ProviderInstance } from "computesdk";
+import type { CommandResult, ProviderInstance } from "computesdk";
 import { pack } from "tar-stream";
 import type { SandboxFileBytes } from "../compute-sandbox.js";
 import type { SandboxFile } from "../vocabulary.js";
@@ -14,7 +14,11 @@ const SHARED_UMASK = "0022";
 
 const COMMAND_TIMEOUT_MS = 180_000;
 
-const MISSING_FILE_PATTERN = /no such file or directory/iu;
+const READ_CHUNK_BYTES = 512 * 1024;
+
+const MISSING_FILE_PATTERN = /no such file/iu;
+
+const FILE_SIZE_PATTERN = /^\d+$/u;
 
 interface TarFileEntry {
   readonly name: string;
@@ -183,12 +187,51 @@ async function writeComputeFiles(
   if (relative.length > 0) await extractBatch(instance, relative, ".", signal);
 }
 
-function readProducerCommand(maxBytes: number): string {
-  if (maxBytes === Number.POSITIVE_INFINITY) return 'cat -- "$p"';
+function byteLimit(maxBytes: number): number {
+  if (maxBytes === Number.POSITIVE_INFINITY) return maxBytes;
 
-  const limit = Number.isFinite(maxBytes) ? Math.max(0, Math.floor(maxBytes)) : 0;
+  return Number.isFinite(maxBytes) ? Math.max(0, Math.floor(maxBytes)) : 0;
+}
 
-  return `head -c ${limit} -- "$p"`;
+function firstChunkScript(path: string, maxBytes: number): string {
+  return [
+    "LC_ALL=C",
+    "export LC_ALL",
+    `p=${shellWord(path)}`,
+    'if [ -d "$p" ]; then printf "is a directory: %s\\n" "$p" >&2; exit 1; fi',
+    'size=$(wc -c < "$p") || exit 1',
+    "size=$(($size))",
+    `count=${maxBytes}`,
+    'if [ "$size" -lt "$count" ]; then count=$size; fi',
+    'printf "%s\\n" "$size"',
+    'if [ "$count" -gt 0 ]; then head -c "$count" < "$p" | base64; fi',
+  ].join("\n");
+}
+
+function laterChunkScript(path: string, offset: number, byteCount: number): string {
+  return `tail -c +${offset + 1} < ${shellWord(path)} | head -c ${byteCount} | base64`;
+}
+
+function readFailure(result: CommandResult): Error {
+  const detail = result.stderr.trim();
+
+  return new Error(
+    detail === ""
+      ? `failed to read file (exit ${result.exitCode})`
+      : `failed to read file (exit ${result.exitCode}): ${detail}`,
+  );
+}
+
+function decodedChunk(encoded: string, expectedBytes: number): Buffer {
+  const chunk = Buffer.from(encoded, "base64");
+
+  if (chunk.byteLength !== expectedBytes) {
+    throw new Error(
+      `failed to read file: got ${chunk.byteLength} of the ${expectedBytes} bytes asked for`,
+    );
+  }
+
+  return chunk;
 }
 
 async function readComputeFile(
@@ -198,35 +241,44 @@ async function readComputeFile(
   signal: AbortSignal,
 ): Promise<Uint8Array | undefined> {
   signal.throwIfAborted();
-  const quotedPath = shellWord(path);
-  const producer = readProducerCommand(maxBytes);
+  const limit = byteLimit(maxBytes);
 
-  const script = [
-    "LC_ALL=C",
-    "export LC_ALL",
-    `p=${quotedPath}`,
-    'if [ -d "$p" ]; then printf "is a directory: %s\\n" "$p" >&2; exit 1; fi',
-    "exec 3>&1",
-    `hs=$( { { ${producer}; printf '%s' $? >&4; } | base64 >&3; } 4>&1 )`,
-    "bs=$?",
-    '[ "$hs" = 0 ] && [ "$bs" = 0 ]',
-  ].join("\n");
+  const first = await instance.runCommand(
+    firstChunkScript(path, Math.min(READ_CHUNK_BYTES, limit)),
+    { timeout: COMMAND_TIMEOUT_MS },
+  );
 
-  const result = await instance.runCommand(script, { timeout: COMMAND_TIMEOUT_MS });
+  if (first.exitCode !== 0) {
+    if (MISSING_FILE_PATTERN.test(first.stderr)) return undefined;
 
-  if (result.exitCode !== 0) {
-    if (MISSING_FILE_PATTERN.test(result.stderr)) return undefined;
-
-    const detail = result.stderr.trim();
-
-    throw new Error(
-      detail === ""
-        ? `failed to read file (exit ${result.exitCode})`
-        : `failed to read file (exit ${result.exitCode}): ${detail}`,
-    );
+    throw readFailure(first);
   }
 
-  return new Uint8Array(Buffer.from(result.stdout, "base64"));
+  const sizeEnd = first.stdout.indexOf("\n");
+  const size = first.stdout.slice(0, Math.max(0, sizeEnd));
+
+  if (!FILE_SIZE_PATTERN.test(size)) throw new Error("failed to read file: its size is missing");
+
+  const expected = Math.min(Number(size), limit);
+
+  const chunks = [
+    decodedChunk(first.stdout.slice(sizeEnd + 1), Math.min(READ_CHUNK_BYTES, expected)),
+  ];
+
+  for (let offset = READ_CHUNK_BYTES; offset < expected; offset += READ_CHUNK_BYTES) {
+    signal.throwIfAborted();
+    const byteCount = Math.min(READ_CHUNK_BYTES, expected - offset);
+
+    const next = await instance.runCommand(laterChunkScript(path, offset, byteCount), {
+      timeout: COMMAND_TIMEOUT_MS,
+    });
+
+    if (next.exitCode !== 0) throw readFailure(next);
+
+    chunks.push(decodedChunk(next.stdout, byteCount));
+  }
+
+  return new Uint8Array(Buffer.concat(chunks, expected));
 }
 
 export const COMPUTE_FILE_BYTES: SandboxFileBytes = {
