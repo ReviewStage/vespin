@@ -66,6 +66,7 @@ export function AgentTree<Agent>({
             add={group.add}
             options={group.options}
             menu={group.menu}
+            apart={!headed}
           >
             <RowForEach
               data={agentTreeLines(group.tops)}
