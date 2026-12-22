@@ -7,15 +7,25 @@
   "exports": {
     ".": "./src/index.js",
     "./in-process": "./src/in-process/index.js",
-    "./testing": "./src/testing/index.js"
+    "./testing": "./src/testing/index.js",
+    "./vercel-workflow": "./src/vercel-workflow/index.js"
   },
   "types": "./src/index.ts",
   "scripts": {
     "test:vitest": "tu-select-js vitest",
     "typecheck": "tsc --project tsconfig.json"
   },
+  "peerDependencies": {
+    "workflow": "^5.9.0"
+  },
+  "peerDependenciesMeta": {
+    "workflow": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "workflow": "5.9.0"
   }
 }

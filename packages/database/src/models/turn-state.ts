@@ -37,6 +37,7 @@ import { conversations, messages, turns } from "../schemas/storage.js";
 import { TurnUsageColumnSchema } from "./columns.js";
 import { keepTurnUsage } from "./conversation-usage.js";
 import { armDueCheck, DUE_CHECK_KIND } from "./due-checks.js";
+import { switchPendingSql } from "./handed-switch.js";
 import { noReceiptOfLine } from "./message-reads.js";
 import { QUIET_TASK_SUBJECT, quietTaskChecksArmed } from "./task-stalls.js";
 
@@ -690,6 +691,41 @@ const findWaitedTurn = SqlSchema.findOneOption({
         })
         .from(turns)
         .where(and(eq(turns.id, turnId), waitingTurn(), isNotNull(turns.waitsUntil))),
+    ),
+});
+
+const SettledTurnRowSchema = Schema.Struct({
+  userId: Schema.String,
+  conversationId: Schema.String,
+  status: TurnStatusSchema,
+  failure: Schema.NullOr(Schema.String),
+  failureDetail: Schema.NullOr(Schema.String),
+  queuedAt: Schema.Date,
+  startedAt: Schema.NullOr(Schema.Date),
+  settledAt: Schema.Date,
+  switchPending: Schema.Boolean,
+});
+
+const findSettledTurn = SqlSchema.findOneOption({
+  Request: Schema.Struct({ turnId: Schema.String }),
+  Result: SettledTurnRowSchema,
+  execute: ({ turnId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          userId: turns.userId,
+          conversationId: turns.conversationId,
+          status: turns.status,
+          failure: turns.failure,
+          failureDetail: turns.failureDetail,
+          queuedAt: turns.queuedAt,
+          startedAt: turns.startedAt,
+          settledAt: sql<Date>`${turns.settledAt}`.mapWith(turns.settledAt),
+          switchPending: switchPendingSql,
+        })
+        .from(turns)
+        .innerJoin(conversations, eq(conversations.id, turns.conversationId))
+        .where(and(eq(turns.id, turnId), isNotNull(turns.settledAt))),
     ),
 });
 
@@ -1411,6 +1447,33 @@ export function waitedTurnOf(
   turnId: string,
 ): TurnStateEffect<Option.Option<{ readonly waitsUntil: Date; readonly status: TurnStatus }>> {
   return findWaitedTurn({ turnId });
+}
+
+export interface SettledTurnRead {
+  readonly userId: string;
+  readonly conversationId: string;
+  readonly turnId: string;
+  readonly status: TurnStatus;
+  readonly failure: string | null;
+  readonly failureDetail: string | null;
+  readonly ranMs: number;
+  readonly switchPending: boolean;
+}
+
+export function settledTurnOf(turnId: string): TurnStateEffect<Option.Option<SettledTurnRead>> {
+  return Effect.map(
+    findSettledTurn({ turnId }),
+    Option.map((row) => ({
+      userId: row.userId,
+      conversationId: row.conversationId,
+      turnId,
+      status: row.status,
+      failure: row.failure,
+      failureDetail: row.failureDetail,
+      ranMs: Math.max(0, row.settledAt.getTime() - (row.startedAt ?? row.queuedAt).getTime()),
+      switchPending: row.switchPending,
+    })),
+  );
 }
 
 export function releaseWaitedTurn(

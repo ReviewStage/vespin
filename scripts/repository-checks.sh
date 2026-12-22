@@ -74,6 +74,13 @@ node --input-type=module -e '
       globals: /\b(Buffer|process)\.\w+/,
     },
     {
+      name: "@repo/durable-agent/vercel-workflow, which imports only the workflow peer,",
+      root: "packages/durable-agent/src",
+      entries: ["vercel-workflow/index.ts"],
+      forbidden: /^(?!workflow(\/|$))[^.]/,
+      globals: /\b(Buffer|process)\.\w+/,
+    },
+    {
       name: "@repo/features relay doors the host composes",
       root: "packages/features/src",
       entries: ["relay-socket.ts", "relay-credential.ts", "port-forward-tunnel.ts"],

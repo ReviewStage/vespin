@@ -62,6 +62,7 @@
         "server/workflows/workspace-drive-build.ts",
         "server/workflows/agent-repository-copy.ts",
         "server/workflows/host-seed-build.ts",
+        "server/workflows/turn-settled.ts",
         "server/workflows/web-workflow-steps.ts",
         "src/*.tsx",
         "src/app/main.tsx",
