@@ -62,7 +62,7 @@ import { hostedKeyRing } from "../orpc/base.js";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
 import { ANY_METHOD } from "../route.js";
 import { hmacVerifier, readDelivery } from "../triggers/trigger-source.js";
-import { memberIn, slackEventInbound, slackManagerInbound } from "./slack-agent-starts.js";
+import { slackEventInbound, slackManagerInbound } from "./slack-agent-starts.js";
 import { SlackBot, type SlackTeammate, type SlackWorkspaceBot } from "./slack-bot.js";
 import {
   answeredAhead,
@@ -78,6 +78,7 @@ import {
 } from "./slack-chat-asks.js";
 import { redrawChatAskInSlack } from "./slack-chat-mirror.js";
 import { SLACK_INBOUND } from "./slack-inbound-bounds.js";
+import { memberIn } from "./slack-member.js";
 import { slackManagerReactionInbound, slackReactionInbound } from "./slack-reactions.js";
 
 const SLACK_EVENTS_PATH = "/api/slack/events";

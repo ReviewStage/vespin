@@ -11,10 +11,8 @@ import {
   moveSlackAgentThread,
   recordSlackAgentThread,
   recordSlackHeardMessage,
-  recordSlackMemberLookup,
   type SlackThread,
   slackAgentThreadAt,
-  slackMemberByEmail,
   slackMessagePostedAs,
   slackStartRepository,
   slackTeamWorkspaces,
@@ -50,7 +48,6 @@ import { EMPTY_INBOX_DRAFT, inboxThreadSend } from "@repo/features/inbox-draft";
 import { readersItem } from "@repo/features/inbox-list-model";
 import { INBOX_IMAGE_TYPE } from "@repo/features/inbox-wire";
 import { measuredMedia, sniffMediaType, startsLikePdf } from "@repo/features/media-signature";
-import { agentName } from "@repo/features/model-label";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { escapeHtmlText } from "@repo/features/text-escape";
@@ -82,7 +79,7 @@ import { agentTakingMessage, steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { fencedWithin } from "../agents/fenced-text.js";
 import { memberMessaged } from "../agents/idle-check-ins.js";
-import { agentLink, workspaceStepOf } from "../agents/written-mentions.js";
+import { agentLink } from "../agents/written-mentions.js";
 import { TURN_FAILURE } from "../core.js";
 import { HostedEnvironment } from "../environment.js";
 import { workspaceRepository } from "../github/workspace-repository.js";
@@ -109,9 +106,10 @@ import {
 import { openChatAskInSlackThread, type SlackPresser, slackAnswerer } from "./slack-chat-asks.js";
 import { actOnSlackEdit, type SlackEdited, type SlackEditScope } from "./slack-heard-edits.js";
 import { slackOpenInBlock } from "./slack-markdown.js";
+import { memberIn } from "./slack-member.js";
 import {
   type SlackMentionNaming,
-  type SlackNamedAgent,
+  slackMentionNaming,
   slackTextsNamed,
 } from "./slack-mention-names.js";
 import { slackSenderOf } from "./slack-sender.js";
@@ -692,59 +690,6 @@ function refusalReply(what: string, cause: unknown): SlackMessageContent {
   return plainReply(`${PRODUCT_NAME} couldn't ${what} (${slug}).`);
 }
 
-export const memberIn = Effect.fnUntraced(function* (
-  bot: SlackWorkspaceBot,
-  email: Effect.Effect<Option.Option<string>, SlackBotFailure>,
-  organizationId: string,
-  addressed: { readonly teamId: string; readonly slackUserId: string },
-) {
-  const kept = yield* bot.memberOf(addressed.teamId, addressed.slackUserId);
-
-  if (Option.isSome(kept)) return kept;
-
-  const held = yield* email.pipe(
-    Effect.catchTag("SlackBotFailure", (failure) =>
-      Effect.as(
-        Effect.logWarning("a Slack person's email was not read, so no member is matched by it", {
-          failure: failure.message,
-        }),
-        Option.none<string>(),
-      ),
-    ),
-  );
-
-  if (Option.isNone(held)) return Option.none<string>();
-  const found = yield* slackMemberByEmail(organizationId, held.value);
-
-  if (Option.isSome(found)) {
-    yield* recordSlackMemberLookup(organizationId, found.value, addressed.slackUserId);
-  }
-
-  return found;
-});
-
-const mentionNaming = Effect.fnUntraced(function* (
-  bot: SlackWorkspaceBot,
-  addressed: SlackAddressed,
-  organizationId: string,
-  userId: string,
-  agents: ReadonlyMap<string, SlackNamedAgent> = new Map(),
-) {
-  const naming: SlackMentionNaming = {
-    workspace: yield* workspaceStepOf(userId, organizationId),
-    agents,
-    memberOf: (slackUserId) =>
-      memberIn(bot, bot.userEmail(slackUserId), organizationId, {
-        teamId: addressed.teamId,
-        slackUserId,
-      }),
-    slackCard: bot.userCard,
-    usergroupHandles: bot.usergroupHandles,
-  };
-
-  return naming;
-});
-
 const namedAddressed = Effect.fnUntraced(function* (
   naming: SlackMentionNaming,
   heard: SlackAddressed,
@@ -1071,12 +1016,7 @@ const sendToAgent = Effect.fnUntraced(function* (
     return;
   }
 
-  const ownBot =
-    bot.managerApp && heard.botUserId !== undefined
-      ? new Map([[heard.botUserId, { agentId: agent.value.id, name: agentName(agent.value) }]])
-      : undefined;
-
-  const naming = yield* mentionNaming(bot, heard, organizationId, userId, ownBot);
+  const naming = yield* slackMentionNaming(bot, organizationId, userId, heard.teamId);
   const { addressed, earlierLines } = yield* namedAddressed(naming, heard, earlier);
 
   if (teammate === undefined) yield* memberMessaged(userId);
@@ -1253,7 +1193,7 @@ const startFromSlack = Effect.fnUntraced(function* (
     heard.threadTs === undefined ? [] : yield* bot.threadMessages(heard.channel, thread);
 
   const earlier = earlierInThread(messages, heard);
-  const naming = yield* mentionNaming(bot, heard, organizationId, userId);
+  const naming = yield* slackMentionNaming(bot, organizationId, userId, heard.teamId);
   const { addressed, earlierLines } = yield* namedAddressed(naming, heard, earlier);
   const permalink = yield* linkOrNone(bot.permalink(addressed.channel, addressed.ts));
   const { attachments, stored } = yield* sharedFiles(bot, addressed.files);

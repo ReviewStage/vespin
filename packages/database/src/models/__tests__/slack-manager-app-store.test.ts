@@ -23,6 +23,7 @@ import {
   slackManagerAppByAppId,
   slackManagerAppOfAgent,
   slackManagerAppStandings,
+  slackManagerOfBotUser,
   uninstallSlackManagerApp,
 } from "../slack-manager-app-store.js";
 
@@ -112,6 +113,20 @@ it.layer(getTestDB())("a Manager's own Slack app", (it) => {
               token: BOT_TOKEN,
             }),
           }),
+        );
+
+        const theirs = yield* openManager;
+
+        assert.deepEqual(
+          Option.map(
+            yield* slackManagerOfBotUser(organizationId, "U0001"),
+            (manager) => manager.agentId,
+          ),
+          Option.some(agentId),
+        );
+        assert.equal(
+          Option.isNone(yield* slackManagerOfBotUser(theirs.organizationId, "U0001")),
+          true,
         );
 
         const db = yield* Database;

@@ -22,8 +22,8 @@ import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { reactionNamed } from "../agents/reaction-emoji.js";
-import { memberIn } from "./slack-agent-starts.js";
 import { SlackBot, type SlackWorkspaceBot } from "./slack-bot.js";
+import { memberIn } from "./slack-member.js";
 
 const SLACK_REACTION_EVENT = {
   ADDED: "reaction_added",

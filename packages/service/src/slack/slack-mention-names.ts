@@ -1,4 +1,8 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import {
+  type SlackManagerOfBot,
+  slackManagerOfBotUser,
+} from "@repo/database/models/slack-manager-app-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import {
   insideCode,
@@ -6,9 +10,11 @@ import {
   slackUsergroupMention,
   slackUserMention,
 } from "@repo/features/mention-link";
+import { agentName } from "@repo/features/model-label";
 import { Effect, Option } from "effect";
-import { writtenMention } from "../agents/written-mentions.js";
-import type { SlackBotFailure, SlackTeammate } from "./slack-bot.js";
+import { workspaceStepOf, writtenMention } from "../agents/written-mentions.js";
+import type { SlackTeammate, SlackWorkspaceBot } from "./slack-bot.js";
+import { memberIn } from "./slack-member.js";
 
 const SLACK_USER_MENTION = /<@([A-Z0-9]+)(?:\|[^>]*)?>/gu;
 
@@ -24,27 +30,39 @@ const SLACK_USER_ID = /^[UW][A-Z0-9]+$/u;
 
 const NAMES_LOOKED_UP = 20;
 
-export interface SlackNamedAgent {
-  readonly agentId: string;
-  readonly name: string;
-}
-
-export interface SlackCardNaming {
+export interface SlackMentionNaming {
   readonly workspace: string;
-  readonly slackCard: (
+  readonly managerOf: (
     slackUserId: string,
-  ) => Effect.Effect<Option.Option<SlackTeammate>, SlackBotFailure>;
-  readonly usergroupHandles: Effect.Effect<ReadonlyMap<string, string>, SlackBotFailure>;
-}
-
-export interface SlackMentionNaming extends SlackCardNaming {
-  readonly agents: ReadonlyMap<string, SlackNamedAgent>;
+  ) => Effect.Effect<Option.Option<SlackManagerOfBot>, StoreFailure, DatabaseServices>;
   readonly memberOf: (
     slackUserId: string,
   ) => Effect.Effect<Option.Option<string>, StoreFailure, DatabaseServices>;
+  readonly slackCard: SlackWorkspaceBot["userCard"];
+  readonly usergroupHandles: SlackWorkspaceBot["usergroupHandles"];
 }
 
-function cardOrNone(naming: SlackCardNaming, slackUserId: string) {
+export const slackMentionNaming = Effect.fnUntraced(function* (
+  bot: SlackWorkspaceBot,
+  organizationId: string,
+  userId: string,
+  teamId: string | undefined,
+) {
+  const naming: SlackMentionNaming = {
+    workspace: yield* workspaceStepOf(userId, organizationId),
+    managerOf: (slackUserId) => slackManagerOfBotUser(organizationId, slackUserId),
+    memberOf: (slackUserId) =>
+      teamId === undefined
+        ? Effect.succeedNone
+        : memberIn(bot, bot.userEmail(slackUserId), organizationId, { teamId, slackUserId }),
+    slackCard: bot.userCard,
+    usergroupHandles: bot.usergroupHandles,
+  };
+
+  return naming;
+});
+
+function cardOrNone(naming: SlackMentionNaming, slackUserId: string) {
   return naming.slackCard(slackUserId).pipe(
     Effect.catchTag("SlackBotFailure", (failure) =>
       Effect.as(
@@ -57,7 +75,7 @@ function cardOrNone(naming: SlackCardNaming, slackUserId: string) {
   );
 }
 
-function handlesOrNone(naming: SlackCardNaming) {
+function handlesOrNone(naming: SlackMentionNaming) {
   return naming.usergroupHandles.pipe(
     Effect.catchTag("SlackBotFailure", (failure) =>
       Effect.as(
@@ -82,12 +100,12 @@ const writtenPerson = Effect.fnUntraced(function* (
   naming: SlackMentionNaming,
   slackUserId: string,
 ) {
-  const agent = naming.agents.get(slackUserId);
+  const manager = yield* naming.managerOf(slackUserId);
 
-  if (agent !== undefined) {
-    const mention = { kind: MENTION_KIND.AGENT, agentId: agent.agentId } as const;
+  if (Option.isSome(manager)) {
+    const mention = { kind: MENTION_KIND.AGENT, agentId: manager.value.agentId } as const;
 
-    return writtenMention(mention, agent.name, naming.workspace);
+    return writtenMention(mention, agentName(manager.value), naming.workspace);
   }
 
   const member = yield* naming.memberOf(slackUserId);
@@ -117,7 +135,7 @@ function unnamedSlackUser(workspace: string, slackUserId: string): string {
 }
 
 const writtenSlackUser = Effect.fnUntraced(function* (
-  naming: SlackCardNaming,
+  naming: SlackMentionNaming,
   slackUserId: string,
 ) {
   const named = Option.filter(
@@ -135,12 +153,25 @@ const writtenSlackUser = Effect.fnUntraced(function* (
   });
 });
 
+const writtenPeople = Effect.fnUntraced(function* (
+  naming: SlackMentionNaming,
+  ids: ReadonlySet<string>,
+) {
+  const people = new Map<string, string>();
+
+  for (const id of [...ids].slice(0, NAMES_LOOKED_UP)) {
+    people.set(id, yield* writtenPerson(naming, id));
+  }
+
+  return people;
+});
+
 function outsideCode(text: string, pattern: RegExp) {
   return [...text.matchAll(pattern)].filter((match) => !insideCode(text, match.index));
 }
 
 const usergroupsNamed = Effect.fnUntraced(function* (
-  naming: SlackCardNaming,
+  naming: SlackMentionNaming,
   texts: readonly string[],
 ) {
   const unlabeled = texts.some((text) =>
@@ -174,13 +205,9 @@ function peopleNamed(
   );
 }
 
-const slackWordsNamed = Effect.fnUntraced(function* (naming: SlackCardNaming, markdown: string) {
+const slackWordsNamed = Effect.fnUntraced(function* (naming: SlackMentionNaming, markdown: string) {
   const ids = new Set(outsideCode(markdown, SLACK_USER_MENTION).map(([, id]) => id ?? ""));
-  const people = new Map<string, string>();
-
-  for (const id of [...ids].slice(0, NAMES_LOOKED_UP)) {
-    people.set(id, yield* writtenSlackUser(naming, id));
-  }
+  const people = yield* writtenPeople(naming, ids);
 
   const [named = markdown] = yield* usergroupsNamed(naming, [markdown]);
   const [written = named] = peopleNamed(naming.workspace, people, [named]);
@@ -189,9 +216,9 @@ const slackWordsNamed = Effect.fnUntraced(function* (naming: SlackCardNaming, ma
 });
 
 export function slackMentionsNamed<E, R>(
-  naming: Effect.Effect<SlackCardNaming, E, R>,
+  naming: Effect.Effect<SlackMentionNaming, E, R>,
   markdown: string,
-): Effect.Effect<string, E, R> {
+): Effect.Effect<string, E | StoreFailure, R | DatabaseServices> {
   if (
     outsideCode(markdown, SLACK_USERGROUP).length === 0 &&
     outsideCode(markdown, SLACK_USER_MENTION).length === 0
@@ -209,11 +236,7 @@ export const slackTextsNamed = Effect.fnUntraced(function* (
     texts.flatMap((text) => [...text.matchAll(SLACK_USER_MENTION)].map(([, id]) => id ?? "")),
   );
 
-  const people = new Map<string, string>();
-
-  for (const id of [...ids].slice(0, NAMES_LOOKED_UP)) {
-    people.set(id, yield* writtenPerson(naming, id));
-  }
+  const people = yield* writtenPeople(naming, ids);
 
   const groups = yield* usergroupsNamed(naming, texts);
 
