@@ -22,10 +22,15 @@ const SERVICE_UNAVAILABLE = 503;
 
 const UNREACHED = { reason: REPOSITORY_UNREACHED.GONE, repository: "Acme/Relay" };
 
-function account(token: string | undefined) {
+function account(standing: string | undefined) {
+  let token = standing;
+
   return accountBearer({
-    readAccessToken: () => Effect.succeed(token),
-    refreshAccount: () => Effect.void,
+    readAccessToken: () => Effect.sync(() => token),
+    refreshAccount: () =>
+      Effect.sync(() => {
+        token = undefined;
+      }),
     readAccountKey: () => Effect.succeed("account-1"),
   });
 }
@@ -110,7 +115,7 @@ it.effect.each<Row>([
     expected: { failure: "unanswered", cause: { _tag: FAILURE_FACT.INPUT_REFUSED } },
   },
   {
-    behavior: "a live read's refused bearer is signed out",
+    behavior: "a live read's bearer refused and then let go is signed out",
     status: HTTP_STATUS.UNAUTHORIZED,
     body: { error: HOSTED_API_ERROR.INVALID_TOKEN },
     call: (hosted) => hostedCall(hosted.mcpClients.list, undefined, { live: true }),

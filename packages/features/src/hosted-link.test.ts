@@ -9,7 +9,7 @@ import {
 } from "@repo/wire/testing";
 import { Effect, Fiber, Random } from "effect";
 import { TestClock } from "effect/testing";
-import { accountBearer, CALL_FAULT, type CallCredential } from "./account-call.js";
+import { accountBearer, CALL_FAULT, type CallCredential, fixedBearer } from "./account-call.js";
 import {
   askHosted,
   HOSTED_DEADLINE,
@@ -129,12 +129,12 @@ it.effect("a 401 whose renewal answers for another account is not retried under 
   }),
 );
 
-it.effect("a 401 that renewal cannot change stands as the refusal it is", () =>
+it.effect("a 401 to a bearer nothing renews stands as the refusal it is", () =>
   Effect.gen(function* () {
     const recording = recordingHttpClient(() => invalidToken());
 
     const failure = yield* Effect.flip(
-      Effect.provide(askModels(account(["stale"])), recording.layer),
+      Effect.provide(askModels(fixedBearer("revoked")), recording.layer),
     );
 
     assert.deepEqual(
@@ -142,6 +142,26 @@ it.effect("a 401 that renewal cannot change stands as the refusal it is", () =>
       new HostedRefused({ refusal: HOSTED_API_ERROR.INVALID_TOKEN, traceId: traceOf(failure) }),
     );
     assert.equal(recording.requests.length, 1);
+  }),
+);
+
+it.effect.each([
+  { renewal: "leaves the token as it was", tokens: ["stale"] },
+  { renewal: "brings a token refused as well", tokens: ["stale", "fresh"] },
+])("a 401 whose renewal $renewal is no answer while the account stands", ({ tokens }) =>
+  Effect.gen(function* () {
+    const recording = recordingHttpClient(() => invalidToken());
+
+    const failure = yield* Effect.flip(
+      Effect.provide(askModels(account([...tokens])), recording.layer),
+    );
+
+    assert.deepEqual(
+      failure,
+      new HostedUnanswered({ fault: CALL_FAULT.UNRENEWED, traceId: traceOf(failure) }),
+    );
+    assert.equal(writeUntakenOf(hostedFailureFacts(failure)), WRITE_UNTAKEN.UNANSWERED);
+    assert.equal(recording.requests.length, tokens.length);
   }),
 );
 

@@ -58,6 +58,7 @@ export interface HostedServiceOptions extends HostedServiceTarget {
 export const CALL_FAULT = {
   NO_CREDENTIAL: "no-credential",
   HOLDER_CHANGED: "holder-changed",
+  UNRENEWED: "unrenewed",
   NETWORK: "network",
 } as const;
 
@@ -320,6 +321,11 @@ export function accountCall(options: AccountCallOptions): AccountCallEffects {
 
       yield* renew(current);
       const renewal = yield* identify(current);
+      const renewable = current.renew !== undefined && identity.authorization !== undefined;
+
+      if (renewal && renewable && renewal.authorization === identity.authorization) {
+        return { failure: { fault: CALL_FAULT.UNRENEWED } };
+      }
 
       if (!renewal || renewal.authorization === identity.authorization) {
         const standing = yield* settled(withinDeadline(read(first.read.refusal)));
@@ -331,9 +337,13 @@ export function accountCall(options: AccountCallOptions): AccountCallEffects {
         return { failure: { fault: CALL_FAULT.HOLDER_CHANGED } };
       }
 
-      const retried = yield* settled(attempt(request, renewal.authorization, read));
+      const retried = yield* settled(attemptDecidingRefusal(request, renewal.authorization, read));
 
-      return "read" in retried ? { answer: retried.read } : retried;
+      if (!("read" in retried)) return retried;
+
+      return "refusal" in retried.read
+        ? { failure: { fault: CALL_FAULT.UNRENEWED } }
+        : retried.read;
     });
   }
 
