@@ -613,6 +613,7 @@ const UuidSchema = Schema.String.check(Schema.isPattern(UUID_PATTERN));
 const MessageLineSchema = Schema.Struct({
   type: Schema.Literal(INPUT_LINE.MESSAGE),
   uuid: Schema.optionalKey(UuidSchema),
+  thread: Schema.optionalKey(Schema.String),
   content: Schema.Array(ContentBlockSchema),
   resent: Schema.optionalKey(Schema.Boolean),
   compact: Schema.optionalKey(Schema.Boolean),

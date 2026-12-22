@@ -33,7 +33,7 @@ import {
   clearAgyRelayAccess,
   writeAgyMcpConfig,
 } from "./agy-mcp.js";
-import { GEMINI_BASE_URL, openAgySessionProxy } from "./agy-session-proxy.js";
+import { type AgySessionProxy, GEMINI_BASE_URL, openAgySessionProxy } from "./agy-session-proxy.js";
 import { readAgyUsage } from "./agy-usage.js";
 import {
   type Approvals,
@@ -119,6 +119,8 @@ const ACP = {
   INITIALIZE: "initialize",
   SESSION_NEW: "session/new",
   SESSION_LOAD: "session/load",
+  SESSION_FORK: "session/fork",
+  SESSION_CLOSE: "session/close",
   SET_CONFIG_OPTION: "session/set_config_option",
   SET_MODEL: "session/set_model",
   PROMPT: "session/prompt",
@@ -150,6 +152,8 @@ const COMMAND_KIND = "execute";
 
 const STOP_CANCELED = "cancelled";
 
+const STOP_DONE = "end_turn";
+
 const AGY_ERROR = /^\n⚠ [^\n]+\n?$/u;
 
 const OPTION_KIND = {
@@ -176,6 +180,9 @@ const OPTION_KINDS_OF: Record<OptionChoice, readonly OptionKind[]> = {
 const CANCELED_OUTCOME = { outcome: { outcome: "cancelled" } } as const;
 
 const COMPACT_COMMAND = "/compact";
+
+const FORK_NOTE =
+  "<parallel_answer>You are a copy of your main session, which is at work on another thread right now. Answer this message alone, and leave the other thread's work to your main session.</parallel_answer>";
 
 const AGY_LOG_FILE = `${AGY_FOLDER.IN_HOME}/vespin-acp.log`;
 
@@ -265,6 +272,9 @@ const InitializeResultSchema = Schema.Struct({
       promptCapabilities: Schema.optionalKey(
         Schema.Struct({ image: Schema.optionalKey(Schema.Boolean) }),
       ),
+      sessionCapabilities: Schema.optionalKey(
+        Schema.NullOr(Schema.Struct({ fork: Schema.optionalKey(Schema.Json) })),
+      ),
     }),
   ),
 });
@@ -315,6 +325,7 @@ const SessionUpdateSchema = Schema.Struct({
 
 const HeardUpdateSchema = Schema.Struct({
   sessionUpdate: Schema.String,
+  messageId: Schema.optionalKey(Schema.NullOr(Schema.String)),
   toolCallId: Schema.optionalKey(Schema.String),
   kind: Schema.optionalKey(Schema.NullOr(Schema.String)),
   status: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -361,6 +372,25 @@ interface Steered {
   readonly outgoing: Outgoing;
 }
 
+interface PromptAnswer {
+  readonly stopReason: string | undefined;
+  readonly usage: Usage | undefined;
+  readonly error: string | undefined;
+  readonly refused: boolean;
+}
+
+interface ForkPrompt {
+  readonly heard: Heard;
+  readonly outgoing: Outgoing;
+}
+
+interface Fork {
+  readonly sessionId: string;
+  readonly thread: string;
+  running: ForkPrompt | undefined;
+  waiting: Outgoing[];
+}
+
 interface Superseded {
   readonly stopReason: string | undefined;
   readonly usage: Usage | undefined;
@@ -373,18 +403,18 @@ const SIGNAL = {
   PROMPT_SILENT: "prompt_silent",
   EXITED: "exited",
   CUT_OFF: "cut_off",
+  FORK_ENDED: "fork_ended",
 } as const;
 
 type Signal =
   | { readonly kind: typeof SIGNAL.LINE; readonly text: string }
   | { readonly kind: typeof SIGNAL.INPUT_CLOSED }
+  | ({ readonly kind: typeof SIGNAL.PROMPT_ENDED; readonly prompt: Prompt } & PromptAnswer)
   | {
-      readonly kind: typeof SIGNAL.PROMPT_ENDED;
-      readonly prompt: Prompt;
-      readonly stopReason: string | undefined;
-      readonly usage: Usage | undefined;
-      readonly error: string | undefined;
-      readonly refused: boolean;
+      readonly kind: typeof SIGNAL.FORK_ENDED;
+      readonly fork: Fork;
+      readonly prompt: ForkPrompt;
+      readonly answer: PromptAnswer;
     }
   | { readonly kind: typeof SIGNAL.CANCEL_UNANSWERED; readonly prompt: Prompt }
   | { readonly kind: typeof SIGNAL.PROMPT_SILENT; readonly prompt: Prompt }
@@ -415,6 +445,9 @@ interface Seen {
   posting: boolean;
   replayedMember: boolean;
   heard: Heard | undefined;
+  sessionId: string | undefined;
+  lastMessage: string | undefined;
+  readonly forks: Map<string, Fork>;
 }
 
 interface GeminiLaunch {
@@ -426,6 +459,10 @@ interface GeminiLaunch {
   readonly sessionId: string;
   readonly lost: boolean;
   readonly images: boolean;
+  readonly proxy: AgySessionProxy | undefined;
+  readonly threads: Set<string>;
+  settledMessage: string | undefined;
+  forkUsage: Usage | undefined;
   state: LaunchState;
   waiting: Outgoing[];
   compactNext: Outgoing | undefined;
@@ -638,6 +675,37 @@ function hear(heard: Heard, update: Schema.Json, now: number) {
   else heard.calls.delete(toolCallId);
 }
 
+function noteLastMessage(seen: Seen, heard: typeof HeardUpdateSchema.Type) {
+  switch (heard.sessionUpdate) {
+    case GEMINI_UPDATE.AGENT_MESSAGE_CHUNK:
+      seen.lastMessage = heard.messageId ?? undefined;
+
+      return;
+    case GEMINI_UPDATE.USER_MESSAGE_CHUNK:
+    case GEMINI_UPDATE.TOOL_CALL:
+      seen.lastMessage = undefined;
+  }
+}
+
+const takeForkUpdate = Effect.fnUntraced(function* (
+  seen: Seen,
+  fork: Fork,
+  { params, ...notification }: GeminiNotification,
+) {
+  if (fork.running !== undefined) hear(fork.running.heard, params.update, yield* monotonicMillis);
+  const kind = Option.getOrUndefined(decodeHeardUpdate(params.update))?.sessionUpdate;
+  const parent = seen.sessionId;
+
+  if (
+    parent === undefined ||
+    (kind !== GEMINI_UPDATE.TOOL_CALL && kind !== GEMINI_UPDATE.TOOL_CALL_UPDATE)
+  ) {
+    return;
+  }
+
+  yield* seen.context.sink.emit({ ...notification, params: { ...params, sessionId: parent } });
+});
+
 function takeNotification(seen: Seen, method: string, message: Schema.Json): Effect.Effect<void> {
   const update = decodeSessionUpdate(message);
 
@@ -646,7 +714,15 @@ function takeNotification(seen: Seen, method: string, message: Schema.Json): Eff
   }
 
   const notification: GeminiNotification = update.value;
+  const { sessionId } = notification.params;
+  const fork = [...seen.forks.values()].find((each) => each.sessionId === sessionId);
+
+  if (fork !== undefined) return takeForkUpdate(seen, fork, notification);
+
+  if (seen.sessionId !== undefined && seen.sessionId !== sessionId) return Effect.void;
   const heard = decodeHeardUpdate(notification.params.update);
+
+  if (Option.isSome(heard)) noteLastMessage(seen, heard.value);
 
   if (!seen.posting) {
     if (Option.isSome(heard) && heard.value.sessionUpdate === GEMINI_UPDATE.USER_MESSAGE_CHUNK) {
@@ -808,6 +884,40 @@ function agyErrorOf(said: string): string | undefined {
   return AGY_ERROR.test(said) ? said.trim() : undefined;
 }
 
+const UNREADABLE_ANSWER: PromptAnswer = {
+  stopReason: undefined,
+  usage: undefined,
+  error: "agy's answer to the prompt is unreadable",
+  refused: false,
+};
+
+function promptAnswer(
+  agent: JsonRpcChild,
+  sessionId: string,
+  content: readonly Schema.Json[],
+): Effect.Effect<PromptAnswer> {
+  return agent.request(ACP.PROMPT, { sessionId, prompt: [...content] }, undefined).pipe(
+    Effect.match({
+      onSuccess: (result) =>
+        Option.match(decodePromptResult(result), {
+          onNone: () => UNREADABLE_ANSWER,
+          onSome: ({ stopReason, usage }) => ({
+            stopReason,
+            usage: usage ?? undefined,
+            error: undefined,
+            refused: false,
+          }),
+        }),
+      onFailure: (failure) => ({
+        stopReason: undefined,
+        usage: undefined,
+        error: failure.detail,
+        refused: failure.code === JSON_RPC_INTERNAL && STEER_REFUSED.test(failure.detail),
+      }),
+    }),
+  );
+}
+
 const follow = Effect.fn("agent-runner/gemini/follow")(function* (
   launch: GeminiLaunch,
   prompt: Prompt,
@@ -815,37 +925,13 @@ const follow = Effect.fn("agent-runner/gemini/follow")(function* (
 ) {
   const { agent, sessionId, context, signals } = launch;
 
-  const answered = agent.request(ACP.PROMPT, { sessionId, prompt: [...content] }, undefined).pipe(
-    Effect.match({
-      onSuccess: (result): Signal =>
-        Option.match(decodePromptResult(result), {
-          onNone: () => ({
-            kind: SIGNAL.PROMPT_ENDED,
-            prompt,
-            stopReason: undefined,
-            usage: undefined,
-            error: "agy's answer to the prompt is unreadable",
-            refused: false,
-          }),
-          onSome: ({ stopReason, usage }) => ({
-            kind: SIGNAL.PROMPT_ENDED,
-            prompt,
-            stopReason,
-            usage: usage ?? undefined,
-            error: undefined,
-            refused: false,
-          }),
-        }),
-      onFailure: (failure): Signal => ({
-        kind: SIGNAL.PROMPT_ENDED,
-        prompt,
-        stopReason: undefined,
-        usage: undefined,
-        error: failure.detail,
-        refused: failure.code === JSON_RPC_INTERNAL && STEER_REFUSED.test(failure.detail),
-      }),
-    }),
-    Effect.flatMap((signal) => Effect.andThen(context.trace.settled, Queue.offer(signals, signal))),
+  const answered = promptAnswer(agent, sessionId, content).pipe(
+    Effect.flatMap((answer) =>
+      Effect.andThen(
+        context.trace.settled,
+        Queue.offer(signals, { kind: SIGNAL.PROMPT_ENDED, prompt, ...answer }),
+      ),
+    ),
   );
 
   const silent = watchSilence(
@@ -862,12 +948,18 @@ const follow = Effect.fn("agent-runner/gemini/follow")(function* (
   });
 });
 
+const freshHeard = Effect.map(
+  monotonicMillis,
+  (at): Heard => ({ at, calls: new Set(), commands: new Set(), said: "" }),
+);
+
 const sendPrompt = Effect.fn("agent-runner/gemini/sendPrompt")(function* (
   launch: GeminiLaunch,
   messages: readonly Outgoing[],
   compact: boolean,
 ) {
   const outgoing = merged(messages);
+  yield* retireForks(launch);
   yield* applyModel(launch);
   const first = outgoing.lines[0];
 
@@ -892,13 +984,9 @@ const sendPrompt = Effect.fn("agent-runner/gemini/sendPrompt")(function* (
   launch.conversed = true;
   launch.superseded = undefined;
 
-  const heard: Heard = {
-    at: yield* monotonicMillis,
-    calls: new Set(),
-    commands: new Set(),
-    said: "",
-  };
-
+  launch.settledMessage = compact ? undefined : launch.seen.lastMessage;
+  launch.seen.lastMessage = undefined;
+  const heard = yield* freshHeard;
   const prompt: Prompt = { heard, compact, steered: undefined, answered: false };
   launch.seen.heard = prompt.heard;
   launch.state = { kind: LAUNCH_STATE.PROMPT, prompt, stopping: false };
@@ -955,6 +1043,178 @@ function steerable(launch: GeminiLaunch, running: Prompt, asked: boolean): boole
   );
 }
 
+function forksRunning(launch: GeminiLaunch): boolean {
+  return [...launch.seen.forks.values()].some((fork) => fork.running !== undefined);
+}
+
+const promptFork = Effect.fn("agent-runner/gemini/promptFork")(function* (
+  launch: GeminiLaunch,
+  fork: Fork,
+  outgoing: Outgoing,
+) {
+  yield* accepted(launch, outgoing.lines, undefined);
+  const content = yield* contentOf(launch, outgoing, `${outgoing.text}\n\n${FORK_NOTE}`);
+  const prompt: ForkPrompt = { heard: yield* freshHeard, outgoing };
+  fork.running = prompt;
+
+  const ended = (answer: PromptAnswer): Signal => ({
+    kind: SIGNAL.FORK_ENDED,
+    fork,
+    prompt,
+    answer,
+  });
+
+  const silent = watchSilence(
+    prompt.heard,
+    GEMINI_UNANSWERED.SILENCE_MS,
+    launch.signals,
+    ended({ ...UNREADABLE_ANSWER, error: GEMINI_SILENT_DETAIL }),
+    "a forked Gemini prompt",
+  );
+
+  const answered = promptAnswer(launch.agent, fork.sessionId, content).pipe(
+    Effect.flatMap((answer) => Queue.offer(launch.signals, ended(answer))),
+  );
+
+  yield* Effect.forkScoped(Effect.andThen(Effect.forkChild(silent), answered), {
+    startImmediately: true,
+  });
+});
+
+const openFork = Effect.fn("agent-runner/gemini/openFork")(function* (
+  launch: GeminiLaunch,
+  thread: string,
+) {
+  const { proxy, settledMessage, sessionId } = launch;
+
+  if (
+    proxy === undefined ||
+    settledMessage === undefined ||
+    launch.seen.rules.mode !== PERMISSION_MODE.FULL_ACCESS
+  ) {
+    return undefined;
+  }
+
+  const made = yield* launch.agent
+    .request(
+      ACP.SESSION_FORK,
+      {
+        sessionId,
+        cwd: launch.context.config.cwd,
+        mcpServers: [],
+        _meta: { jetbrains: { air: { fork: { messageId: settledMessage } } } },
+      },
+      REQUEST_TIMEOUT.DEFAULT,
+    )
+    .pipe(Effect.map(decodeSessionOpened), Effect.option, Effect.map(Option.flatten));
+
+  if (Option.isNone(made)) {
+    yield* Effect.logWarning("agent-runner: agy made no fork, so the message joins the turn");
+
+    return undefined;
+  }
+
+  const fork: Fork = { sessionId: made.value.sessionId, thread, running: undefined, waiting: [] };
+  proxy.speakAs(fork.sessionId, sessionId);
+  launch.seen.forks.set(thread, fork);
+
+  return fork;
+});
+
+const takenByFork = Effect.fn("agent-runner/gemini/takenByFork")(function* (
+  launch: GeminiLaunch,
+  thread: string | undefined,
+  outgoing: Outgoing,
+) {
+  const { state } = launch;
+
+  if (thread === undefined || launch.threads.has(thread)) return false;
+
+  if (state.kind === LAUNCH_STATE.PROMPT && (state.stopping || state.prompt.compact)) return false;
+  const standing = launch.seen.forks.get(thread);
+
+  if (standing?.running !== undefined) {
+    standing.waiting.push(outgoing);
+
+    return true;
+  }
+
+  if (state.kind === LAUNCH_STATE.IDLE) return false;
+  const fork = standing ?? (yield* openFork(launch, thread));
+
+  if (fork === undefined) return false;
+  yield* promptFork(launch, fork, outgoing);
+
+  return true;
+});
+
+const closeFork = Effect.fn("agent-runner/gemini/closeFork")(function* (
+  launch: GeminiLaunch,
+  fork: Fork,
+) {
+  launch.seen.forks.delete(fork.thread);
+  launch.threads.add(fork.thread);
+  yield* launch.agent
+    .request(ACP.SESSION_CLOSE, { sessionId: fork.sessionId }, REQUEST_TIMEOUT.DEFAULT)
+    .pipe(Effect.ignore, Effect.forkScoped);
+});
+
+const retireForks = Effect.fn("agent-runner/gemini/retireForks")(function* (launch: GeminiLaunch) {
+  const settled = [...launch.seen.forks.values()].filter((fork) => fork.running === undefined);
+  yield* Effect.forEach(settled, (fork) => closeFork(launch, fork), { discard: true });
+});
+
+const cancelForks = Effect.fn("agent-runner/gemini/cancelForks")(function* (launch: GeminiLaunch) {
+  for (const fork of launch.seen.forks.values()) {
+    if (fork.waiting.length > 0) launch.threads.add(fork.thread);
+    launch.waiting.push(...fork.waiting);
+    fork.waiting = [];
+
+    if (fork.running !== undefined) {
+      yield* launch.agent.notify(ACP.CANCEL, { sessionId: fork.sessionId });
+    }
+  }
+});
+
+const takeForkEnded = Effect.fn("agent-runner/gemini/takeForkEnded")(function* (
+  launch: GeminiLaunch,
+  { fork, prompt, answer }: Extract<Signal, { kind: typeof SIGNAL.FORK_ENDED }>,
+) {
+  if (fork.running !== prompt) return undefined;
+  fork.running = undefined;
+  launch.forkUsage = usageAdded(launch.forkUsage, answer.usage);
+  yield* Effect.logInfo(
+    `agent-runner: a fork read ${answer.usage?.cachedReadTokens ?? 0} cached and ${answer.usage?.inputTokens ?? 0} uncached input tokens`,
+  );
+  const waiting = fork.waiting;
+  fork.waiting = [];
+
+  const error =
+    answer.error ??
+    (answer.stopReason === STOP_CANCELED ? undefined : agyErrorOf(prompt.heard.said));
+
+  if (error !== undefined) {
+    yield* Effect.logWarning(
+      "agent-runner: a fork failed, so its message goes to the main session",
+    );
+    yield* launch.agent.notify(ACP.CANCEL, { sessionId: fork.sessionId });
+    yield* closeFork(launch, fork);
+    yield* handToParent(launch, merged([prompt.outgoing, ...waiting]), false);
+
+    return undefined;
+  }
+
+  if (waiting.length > 0) {
+    yield* promptFork(launch, fork, merged(waiting));
+
+    return undefined;
+  }
+
+  const parentDone = launch.state.kind === LAUNCH_STATE.IDLE && !launch.state.warm;
+
+  return parentDone && !forksRunning(launch) ? yield* settle(launch) : undefined;
+});
+
 const startCompact = Effect.fn("agent-runner/gemini/startCompact")(function* (
   launch: GeminiLaunch,
   outgoing: Outgoing,
@@ -975,8 +1235,27 @@ const cancel = Effect.fn("agent-runner/gemini/cancel")(function* (
   prompt: Prompt,
 ) {
   yield* denyWaiting(launch.approvals, APPROVAL_BY.ABORTED);
+  yield* cancelForks(launch);
   yield* launch.agent.notify(ACP.CANCEL, { sessionId: launch.sessionId });
   yield* awaitCancel(launch.signals, { kind: SIGNAL.CANCEL_UNANSWERED, prompt });
+});
+
+const handToParent = Effect.fn("agent-runner/gemini/handToParent")(function* (
+  launch: GeminiLaunch,
+  outgoing: Outgoing,
+  asked: boolean,
+) {
+  const { state } = launch;
+
+  if (state.kind === LAUNCH_STATE.IDLE) return yield* sendPrompt(launch, [outgoing], false);
+
+  if (!state.stopping && steerable(launch, state.prompt, asked)) {
+    return yield* steer(launch, state.prompt, outgoing);
+  }
+
+  launch.waiting.push(outgoing);
+
+  return undefined;
 });
 
 const takeMessage = Effect.fn("agent-runner/gemini/takeMessage")(function* (
@@ -984,9 +1263,14 @@ const takeMessage = Effect.fn("agent-runner/gemini/takeMessage")(function* (
   line: Extract<InputLine, { type: typeof INPUT_LINE.MESSAGE }>,
 ) {
   yield* launch.context.trace.taken;
+  const outgoing = outgoingOf(line.uuid ?? randomUUID(), line.content);
+
+  if (line.compact !== true && (yield* takenByFork(launch, line.thread, outgoing))) {
+    return undefined;
+  }
+
   const asked = (yield* Ref.get(launch.approvals.waiting)).size > 0;
   yield* denyForMessage(launch.approvals, line.content);
-  const outgoing = outgoingOf(line.uuid ?? randomUUID(), line.content);
 
   if (launch.lost) {
     const opening = line.uuid === undefined ? undefined : yield* launch.snapshot(line.uuid);
@@ -998,26 +1282,18 @@ const takeMessage = Effect.fn("agent-runner/gemini/takeMessage")(function* (
   const { state } = launch;
 
   if (line.compact === true) {
-    if (state.kind === LAUNCH_STATE.IDLE) return yield* startCompact(launch, outgoing);
+    if (state.kind === LAUNCH_STATE.IDLE && !forksRunning(launch)) {
+      return yield* startCompact(launch, outgoing);
+    }
+
     const asked = launch.compactNext;
     launch.compactNext = asked === undefined ? outgoing : merged([asked, outgoing]);
 
     return undefined;
   }
 
-  if (state.kind === LAUNCH_STATE.IDLE) {
-    yield* sendPrompt(launch, [outgoing], false);
-
-    return undefined;
-  }
-
-  if (!state.stopping && steerable(launch, state.prompt, asked)) {
-    yield* steer(launch, state.prompt, outgoing);
-
-    return undefined;
-  }
-
-  launch.waiting.push(outgoing);
+  if (line.thread !== undefined) launch.threads.add(line.thread);
+  yield* handToParent(launch, outgoing, asked);
 
   return undefined;
 });
@@ -1034,7 +1310,12 @@ const takeStop = Effect.fn("agent-runner/gemini/takeStop")(function* (
 
   const { state } = launch;
 
-  if (state.kind !== LAUNCH_STATE.PROMPT) return ended(RUNNER_END.STOPPED);
+  if (state.kind !== LAUNCH_STATE.PROMPT) {
+    yield* cancelForks(launch);
+
+    return launch.waiting.length === 0 ? ended(RUNNER_END.STOPPED) : yield* settle(launch);
+  }
+
   launch.state = { ...state, stopping: true };
   yield* cancel(launch, state.prompt);
 
@@ -1114,6 +1395,12 @@ const settle = Effect.fn("agent-runner/gemini/settle")(function* (launch: Gemini
     return undefined;
   }
 
+  if (forksRunning(launch)) return undefined;
+
+  if (launch.forkUsage !== undefined) {
+    yield* sayEnded(launch, STOP_DONE, undefined, false);
+  }
+
   launch.open = false;
   const compact = launch.compactNext;
 
@@ -1131,6 +1418,8 @@ const turnOver = Effect.fn("agent-runner/gemini/turnOver")(function* (launch: Ge
     return ended(RUNNER_END.TURN_ENDED);
   }
 
+  yield* retireForks(launch);
+  launch.threads.clear();
   launch.state = { kind: LAUNCH_STATE.IDLE, warm: true };
   const files = yield* turnFilesOf(launch);
   yield* launch.context.sink.emit({
@@ -1163,6 +1452,24 @@ const sayQuota = Effect.fn("agent-runner/gemini/sayQuota")(function* (
   });
 });
 
+const sayEnded = Effect.fn("agent-runner/gemini/sayEnded")(function* (
+  launch: GeminiLaunch,
+  stopReason: string,
+  own: Usage | undefined,
+  compact: boolean,
+) {
+  const usage = usageAdded(own, launch.forkUsage);
+  launch.forkUsage = undefined;
+
+  yield* launch.context.sink.emit({
+    type: GEMINI_EVENT.PROMPT_ENDED,
+    sessionId: launch.sessionId,
+    stopReason,
+    ...(usage === undefined ? undefined : { usage }),
+    ...(compact ? { compact: true } : undefined),
+  });
+});
+
 const announceEnded = Effect.fn("agent-runner/gemini/announceEnded")(function* (
   launch: GeminiLaunch,
   prompt: Prompt,
@@ -1176,13 +1483,7 @@ const announceEnded = Effect.fn("agent-runner/gemini/announceEnded")(function* (
 
   if (reason === undefined) return;
 
-  yield* launch.context.sink.emit({
-    type: GEMINI_EVENT.PROMPT_ENDED,
-    sessionId: launch.sessionId,
-    stopReason: reason,
-    ...(total === undefined ? undefined : { usage: total }),
-    ...(prompt.compact ? { compact: true } : undefined),
-  });
+  yield* sayEnded(launch, reason, total, prompt.compact);
 });
 
 const takePromptEnded = Effect.fn("agent-runner/gemini/takePromptEnded")(function* (
@@ -1229,6 +1530,8 @@ const takePromptEnded = Effect.fn("agent-runner/gemini/takePromptEnded")(functio
 
   launch.state = IDLE;
   launch.seen.heard = undefined;
+
+  if (prompt.compact) launch.seen.lastMessage = undefined;
   const stopReason = refusedSteer ? launch.superseded?.stopReason : signal.stopReason;
   yield* announceEnded(
     launch,
@@ -1298,13 +1601,16 @@ function takeSignal(
       const idle =
         launch.state.kind === LAUNCH_STATE.IDLE &&
         launch.waiting.length === 0 &&
-        launch.compactNext === undefined;
+        launch.compactNext === undefined &&
+        !forksRunning(launch);
 
       return Effect.succeed(idle ? ended(RUNNER_END.INPUT_CLOSED) : undefined);
     }
 
     case SIGNAL.PROMPT_ENDED:
       return takePromptEnded(launch, signal);
+    case SIGNAL.FORK_ENDED:
+      return takeForkEnded(launch, signal);
     case SIGNAL.CANCEL_UNANSWERED:
       return Effect.succeed(cancelUnanswered(turnOf(launch, signal.prompt)));
     case SIGNAL.PROMPT_SILENT:
@@ -1460,6 +1766,9 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
     posting: false,
     replayedMember: false,
     heard: undefined,
+    sessionId: undefined,
+    lastMessage: undefined,
+    forks: new Map(),
   };
 
   const plan = agyToolPlanFor(servers, config.toolLists);
@@ -1593,6 +1902,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
       const capabilities = answered?.agentCapabilities;
       const images = capabilities?.promptCapabilities?.image === true;
       const loads = capabilities?.loadSession === true;
+      const forks = capabilities?.sessionCapabilities?.fork !== undefined;
 
       const stoppedBeforeSession = Option.getOrUndefined(yield* Deferred.poll(stopped));
 
@@ -1627,9 +1937,11 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
         );
       }
 
-      return { agent, images, session, executable };
+      return { agent, images, session, executable, proxy: forks ? proxy : undefined };
     }),
   );
+
+  seen.sessionId = opened.session.sessionId;
 
   const launch: GeminiLaunch = {
     seen,
@@ -1640,6 +1952,10 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
     sessionId: opened.session.sessionId,
     lost: opened.session.lost,
     images: opened.images,
+    proxy: opened.proxy,
+    threads: new Set(),
+    settledMessage: undefined,
+    forkUsage: undefined,
     state: { kind: LAUNCH_STATE.IDLE, warm: config.warm === true },
     waiting: [],
     compactNext: undefined,
@@ -1717,6 +2033,7 @@ const closeLaunch = Effect.fn("agent-runner/gemini/closeLaunch")(function* (
   outcome: LaunchOutcome,
 ) {
   const { state } = launch;
+  yield* cancelForks(launch);
 
   if (state.kind === LAUNCH_STATE.PROMPT) {
     yield* denyWaiting(launch.approvals, APPROVAL_BY.ENDED);

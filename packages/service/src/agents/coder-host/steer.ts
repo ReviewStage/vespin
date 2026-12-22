@@ -200,6 +200,10 @@ function chatHeader(name: string, chat: SteerChat): string {
   return `${name}, message ${chat.id}${thread}:`;
 }
 
+function threadOf(chat: SteerChat | undefined) {
+  return chat === undefined ? undefined : { thread: chat.threadRoot ?? chat.id };
+}
+
 function headingOf(label: string | undefined, header: string | undefined): string | undefined {
   const pieces = [label, header].filter((piece) => piece !== undefined);
 
@@ -210,7 +214,7 @@ function chatReaderOf(agent: Agent, line: LostLine): string | null {
   return line.sender === MESSAGE_SENDER.SLACK ? agent.userId : line.senderUserId;
 }
 
-const chatHeaderOfLine = (agent: Agent, line: LostLine) => {
+const chatOfLostLine = (agent: Agent, line: LostLine) => {
   const reader = chatReaderOf(agent, line);
 
   return agent.kind !== AGENT_KIND.MANAGER || reader === null
@@ -219,8 +223,7 @@ const chatHeaderOfLine = (agent: Agent, line: LostLine) => {
         readManagerChatMessageOfLine(reader, agent.id, line.id),
         Option.match({
           onNone: () => undefined,
-          onSome: (message) =>
-            chatHeader(message.authorName, { id: message.id, threadRoot: message.threadRoot }),
+          onSome: ({ id, threadRoot, authorName }) => ({ id, threadRoot, authorName }),
         }),
       );
 };
@@ -652,6 +655,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
     ...(line.metadata?.channel === MESSAGE_CHANNEL.VOICE ? { spoken: true } : undefined),
     message: turnContent(line.text, attachments, mentioned, heading),
     lineId: sentLineId(line.clientKey),
+    ...threadOf(line.chat),
   };
 
   const send = handedToHarness(agentSessions, sessionId, message, outcome);
@@ -783,7 +787,12 @@ export const lostLineMessage = (target: ConversationTarget, agent: Agent, line: 
         ? yield* teammateLabel(agent, { kind: MESSAGE_SENDER.MEMBER, userId: line.senderUserId })
         : undefined;
 
-    const heading = headingOf(label, yield* chatHeaderOfLine(agent, line));
+    const chat = yield* chatOfLostLine(agent, line);
+
+    const heading = headingOf(
+      label,
+      chat === undefined ? undefined : chatHeader(chat.authorName, chat),
+    );
 
     const message: SessionMessage<TypedTurn> = {
       conversationId: target.conversationId,
@@ -795,6 +804,7 @@ export const lostLineMessage = (target: ConversationTarget, agent: Agent, line: 
         : undefined),
       message: turnContent(read.text, files.flat(), read.mentioned, heading),
       lineId: line.clientId,
+      ...threadOf(chat),
     };
 
     return message;

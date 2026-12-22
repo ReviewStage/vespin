@@ -134,6 +134,7 @@ export interface SessionMessage<Turn extends SessionTurn = SessionTurn> {
   readonly message: string | UserContent;
   readonly timeZone?: string;
   readonly lineId?: string;
+  readonly thread?: string;
 }
 
 export const MACHINE_UP = {
