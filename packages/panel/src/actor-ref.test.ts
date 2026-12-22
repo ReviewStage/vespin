@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 
 import { LINK_DESTINATION, type ReadLink } from "@repo/features/link-grammar";
-import { ACTOR_KIND, ACTOR_STATE, slackPersonActor } from "@repo/ui/actor-model";
+import { ACTOR_KIND, ACTOR_STATE, APP_ACTOR, slackPersonActor } from "@repo/ui/actor-model";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
-import { ACTOR_SIZE, ActorMark, ActorRef, commentAuthor } from "./actor-ref.js";
+import { ACTOR_SIZE, ActorMark, ActorRef, actorCard, commentAuthor } from "./actor-ref.js";
 import { OpenLinkProvider } from "./tasks/use-open-link.js";
 
 declare global {
@@ -98,4 +98,9 @@ test("pressing a Manager's face or name opens the Manager, as a person's face op
 
   const place = { kind: LINK_DESTINATION.AGENT, agentId: "manager-1" };
   expect(opened).toEqual([place, place]);
+});
+
+test("the Vespin chip has no hover card, while a person's still does", () => {
+  expect(actorCard(APP_ACTOR)).toBeUndefined();
+  expect(actorCard(ADA)).toBeDefined();
 });

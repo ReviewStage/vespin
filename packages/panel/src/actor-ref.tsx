@@ -46,7 +46,6 @@ import {
   ACTOR_STATE,
   type Actor,
   type ActorState,
-  APP_ACTOR,
   type AssigneeFace,
   actorName,
   type GitHubActor,
@@ -259,7 +258,7 @@ function Face({
       return (
         <GlyphSquare
           name={actorName(actor)}
-          glyph={<ProductMark small />}
+          glyph={<ProductMark fill inherit small />}
           size={size}
           tiled={tiled}
           branded={actor.onGitHub === true}
@@ -329,7 +328,7 @@ export function commentAuthor(actor: Actor): CommentAuthor {
       return {
         name: actorName(actor),
         outline: AVATAR_OUTLINE.SQUARE,
-        glyph: <ProductMark small />,
+        glyph: <ProductMark fill inherit small />,
       };
     case ACTOR_KIND.AGENT:
       return {
@@ -418,7 +417,8 @@ export function ActorMark({
         "[--state-glyph-size:var(--spacing-avatar-glyph-share)] [&_.state-glyph>:is(svg,img)]:size-full",
         squared(actor) ? "rounded-avatar-square" : "rounded-disc",
         actor.kind === ACTOR_KIND.APP &&
-          "text-working [&_.ui-product-mark]:size-actor-mark-share! [&_.ui-product-mark]:text-inherit",
+          actor.onGitHub === true &&
+          "[&_.ui-product-mark]:size-actor-mark-share!",
         actor.kind === ACTOR_KIND.SOMEONE && "text-muted-foreground",
         grayed(actor) && "bg-actor-tile [&>*]:opacity-80 [&>*]:grayscale",
         ringOf(actor, pile, tiled),
@@ -630,14 +630,6 @@ export function PersonCard({
   );
 }
 
-export function AppCard(): React.JSX.Element {
-  return (
-    <HoverCard data-actor-card={ACTOR_KIND.APP}>
-      <ActorHead actor={APP_ACTOR} />
-    </HoverCard>
-  );
-}
-
 const SOMEONE_NOTES = {
   [SOMEONE_REASON.FORMER]: "No longer in this workspace",
   [SOMEONE_REASON.DELETED]: "This account was deleted",
@@ -812,7 +804,7 @@ const ACTOR_CARD: ActorCards = {
   [ACTOR_KIND.PERSON]: (actor) => <PersonCard actor={actor} />,
   [ACTOR_KIND.SOMEONE]: (actor) => <SomeoneCard actor={actor} />,
   [ACTOR_KIND.GITHUB]: (actor) => <GitHubCard actor={actor} />,
-  [ACTOR_KIND.APP]: () => <AppCard />,
+  [ACTOR_KIND.APP]: () => undefined,
   [ACTOR_KIND.AGENT]: (actor) =>
     actor.agentId === undefined ? undefined : (
       <AgentHoverCard actor={actor} agentId={actor.agentId} />
@@ -873,7 +865,7 @@ export function ActorRef({
       state={githubBot(actor) ? <BotBadge actor={actor} /> : undefined}
       heard={leftWithFace(actor) ? LEFT_WORDS : undefined}
       onPress={open === undefined ? undefined : () => open()}
-      hint={carded ? undefined : false}
+      hint={carded && (faceOnly || actor.kind !== ACTOR_KIND.APP) ? undefined : false}
       hintLabel={actorName(actor)}
       card={card ?? actorCard(actor)}
       data-actor-ref=""
