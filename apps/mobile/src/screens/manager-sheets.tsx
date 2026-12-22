@@ -52,7 +52,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { FaceSheet } from "../agents/face-ask.js";
 import { useHandedAgent } from "../agents/handed-agent.js";
 import { useRecentFaces } from "../agents/recent-faces.js";
@@ -514,11 +514,16 @@ function NewManagerForm({
   );
 }
 
-function MakePrivateSection({ agent }: { readonly agent: ListedAgent }) {
+interface MakePrivate {
+  readonly section: ReactNode;
+  readonly ask: ReactNode;
+}
+
+function useMakePrivate(agent: ListedAgent | undefined): MakePrivate | undefined {
   const acts = useHostActs();
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
-  const workspace = workspaces.find((each) => each.id === agent.workspaceId);
+  const workspace = workspaces.find((each) => each.id === agent?.workspaceId);
   const [asking, setAsking] = useState(false);
   const [made, setMade] = useState(false);
 
@@ -526,13 +531,14 @@ function MakePrivateSection({ agent }: { readonly agent: ListedAgent }) {
   const making = useAsyncAction(() => ACT_UNREACHED_WORDS);
 
   if (
+    agent === undefined ||
     made ||
     agent.isPrivate === true ||
     isChiefOfStaff(agent) ||
     workspace === undefined ||
     !managesWorkspace(workspace)
   )
-    return null;
+    return undefined;
 
   const make = () => {
     void making.run(() => {
@@ -551,8 +557,8 @@ function MakePrivateSection({ agent }: { readonly agent: ListedAgent }) {
     });
   };
 
-  return (
-    <>
+  return {
+    section: (
       <ListSection footer={making.refusal} footerTone={FOOTER_TONE.FAILURE}>
         <ValueRow label={MANAGER_VISIBILITY_WORDS.LABEL} value={MANAGER_VISIBILITY_WORDS.PUBLIC} />
         <ActionRow
@@ -561,6 +567,8 @@ function MakePrivateSection({ agent }: { readonly agent: ListedAgent }) {
           onPress={() => setAsking(true)}
         />
       </ListSection>
+    ),
+    ask: (
       <ConfirmAsk
         title={`Make ${agentName(agent)} private?`}
         message={managerMadePrivateLines(teammateStarter(agent.startedBy, readerId)).join("\n")}
@@ -570,8 +578,8 @@ function MakePrivateSection({ agent }: { readonly agent: ListedAgent }) {
         onDismiss={() => setAsking(false)}
         onAct={make}
       />
-    </>
-  );
+    ),
+  };
 }
 
 export function ManagerSettingsScreen() {
@@ -582,6 +590,7 @@ export function ManagerSettingsScreen() {
   const handed = useHandedAgent(agentId);
   const agent = read.agent ?? (read.settled ? undefined : handed);
   const settled = read.agent !== undefined;
+  const makePrivate = useMakePrivate(read.agent);
   const repositories = useAgentRepositories(agentId, agent?.repository);
   const actions = useAgentActions(agentId, undefined);
   useAgentTranscript(agentId);
@@ -688,11 +697,12 @@ export function ManagerSettingsScreen() {
                 <RepositoriesRow agentId={agentId} repositories={repositories} />
                 <ValueRow label={WORDS.MACHINE} value={agent.mac?.name ?? WORDS.CLOUD} />
               </ListSection>
-              {settled ? <MakePrivateSection agent={agent} /> : null}
+              {makePrivate?.section}
             </>
           )}
         </SettingsForm>
       </Screen>
+      {makePrivate?.ask}
     </>
   );
 }
