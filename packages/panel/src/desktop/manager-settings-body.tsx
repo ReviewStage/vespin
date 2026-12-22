@@ -99,7 +99,7 @@ const WORDS = {
 
 type SettingsManager = ManagerSettingsSubject & {
   readonly workspaceId: string | undefined;
-  readonly isPrivate: boolean | undefined;
+  readonly readPrivate: boolean | undefined;
   readonly instructions: string | undefined;
   readonly instructionsKept: boolean;
   readonly instructionsUnread:
@@ -383,7 +383,7 @@ function GeneralSection({
         <ModelRow agent={agent} me={agents.me} box={box} />
         <InstructionsRow agent={agent} agents={agents} onSaved={onReread} />
         {agent.workspaceId === undefined ||
-        agent.isPrivate !== false ||
+        agent.readPrivate !== false ||
         isChiefOfStaff(agent) ? null : (
           <MakeManagerPrivateRow
             agent={agent}
@@ -393,7 +393,7 @@ function GeneralSection({
             onMade={onReread}
           />
         )}
-        {agent.workspaceId === undefined || agent.isPrivate === true ? null : (
+        {agent.workspaceId === undefined || agent.readPrivate === true ? null : (
           <ManagerSlackAppRow workspaceId={agent.workspaceId} agentId={agent.id} />
         )}
       </SettingsSection>
@@ -542,7 +542,7 @@ export function ManagerSettingsBody({
   const manager: SettingsManager = {
     ...agent,
     workspaceId,
-    isPrivate: page.agent === undefined ? undefined : page.agent.isPrivate === true,
+    readPrivate: page.agent === undefined ? undefined : page.agent.isPrivate === true,
     instructions,
     instructionsKept: page.kept,
     instructionsUnread:
