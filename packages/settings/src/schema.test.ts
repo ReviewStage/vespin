@@ -60,7 +60,7 @@ test("the Sounds switch reads either sound value as on, and turning it on plays 
     return value !== turns?.off;
   };
 
-  expect([undefined, ...Object.values(SOUND_WHEN)].map(on)).toEqual([false, false, true, true]);
+  expect([undefined, ...Object.values(SOUND_WHEN)].map(on)).toEqual([true, false, true, true]);
 
   const turns = switchOf(SOUND_WHEN.OFF).turns;
 

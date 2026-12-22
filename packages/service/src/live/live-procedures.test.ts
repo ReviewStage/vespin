@@ -518,7 +518,6 @@ it.layer(getTestDB())("the account's live reads", (it) => {
           {
             agent: { model: "openai/gpt-6.1-sol", effort: "medium" },
             chaptersModel: CHAPTERS_MODEL.SONNET,
-            slackNotifications: true,
             sounds: {
               list: [danaSound],
               choices: { [SOUND_CLIP_SLOT.FINISH]: undefined, [SOUND_CLIP_SLOT.ASK]: danaSound.id },

@@ -19,7 +19,7 @@ import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { useYourSounds } from "./your-sounds.js";
 
 const PLAY = {
-  [APP_SETTING_SCHEMA.completionSound.field]: "Play the sound for a finish",
+  [APP_SETTING_SCHEMA.completionSound.field]: "Play the sound for replies and updates",
   [APP_SETTING_SCHEMA.askSound.field]: "Play the sound for something that needs you",
 } as const;
 

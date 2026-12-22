@@ -36,7 +36,7 @@ export const ACCOUNT_PREFERENCES_READ = liveRead({
         agentEffort: Schema.NullOr(Schema.String),
         agentContextWindow: Schema.NullOr(Schema.String),
         chaptersModel: Schema.NullOr(Schema.String),
-        slackNotifications: Schema.NullOr(Schema.Boolean),
+        slackNotifications: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
         runsOnMachine: Schema.optionalKey(Schema.NullOr(Schema.String)),
         runsOnDeviceId: Schema.optionalKey(Schema.NullOr(Schema.String)),
         storedDigest: Schema.optionalKey(Schema.String),
@@ -102,7 +102,6 @@ export function accountSoundsOfLiveRows(
 export interface AccountPreferencesLive {
   readonly agent: ModelChoice | undefined;
   readonly chaptersModel: ChaptersPick;
-  readonly slackNotifications: boolean;
   readonly sounds: AccountSounds;
   readonly runsOn?: TaskRunsOnRequest | undefined;
 }
@@ -154,7 +153,6 @@ export function accountPreferencesOfLiveRows(
   return {
     agent: row === undefined ? undefined : storedAgentChoice(row),
     chaptersModel: chaptersModelFrom(row?.chaptersModel),
-    slackNotifications: row?.slackNotifications !== false,
     sounds,
     runsOn: row === undefined ? undefined : storedRunsOn(row),
   };

@@ -763,7 +763,7 @@ const ACME_REPOSITORIES = ["vespin", "web", "api"].map((name, index) => ({
 
 let slackMemberConnected = true;
 
-let acmeSlackBot: WorkspaceSlackBot = {
+const acmeSlackBot: WorkspaceSlackBot = {
   configured: true,
   team: { id: "T0STAGE", name: "Stage" },
   notifications: true,
@@ -1521,11 +1521,6 @@ const ANSWERS: StagedAnswers = {
     url: null,
     failure: SLACK_MANAGER_APP_FAILURE.TOKEN_REFUSED,
   }),
-  [ACT_KIND.WORKSPACE_SLACK_BOT_NOTIFICATIONS]: ({ notifications }) => {
-    acmeSlackBot = { ...acmeSlackBot, notifications };
-
-    return acmeSlackBot;
-  },
   [ACT_KIND.ALLOWED_COMMANDS_WRITE]: (write) => allowedCommandWritten(write),
   [ACT_KIND.WORKSPACE_ENVIRONMENT_LIST]: () => ({ variables: acmeVariables }),
   [ACT_KIND.WORKSPACE_ENVIRONMENT_PUT]: ({ name, value }) =>
@@ -1811,7 +1806,6 @@ const STAGED_PREFERENCES: AppAccountPreferences = {
     rows: {
       agent: { model: "anthropic/claude-opus-5.5", effort: "high" },
       chaptersModel: CHAPTERS_MODEL.SONNET,
-      slackNotifications: true,
       sounds: { list: [], choices: { finish: undefined, ask: undefined } },
     },
   },
