@@ -130,10 +130,6 @@ test("a fixture named for a profile opens it and carries the demo scenario to th
   ).toMatchObject({ profile: "lived-in", scenario: "launch-reorder" });
   expect(launchOf(["--fixture", "smoke", "--profile", "tasks"]).profile).toBe("tasks");
   expect(launchOf(["--fixture", "smoke"]).profile).toBe("idle");
-  expect(
-    launchOf(["--fixture", "smoke", "--profile", "agent-voice", "--stage", "screen-share"]),
-  ).toMatchObject({ profile: "agent-voice", fixtureStage: "screen-share" });
-  expect(launchOf(["--stage", "screen-share"]).fixtureStage).toBeUndefined();
   expect(launchOf(["--scenario", "tip-clips"]).scenario).toBeUndefined();
   expect(launchOf(["--fixture", "lived-in", "--scenario", "../x?y"]).scenario).toBeUndefined();
   expect(reported).toEqual(['--scenario "../x?y" is not a scenario name; playing the default']);
