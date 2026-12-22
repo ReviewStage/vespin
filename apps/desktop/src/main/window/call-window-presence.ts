@@ -1,6 +1,6 @@
 import type { WebContents } from "electron";
 
-export const CALL_WINDOW_BOUNDS = { WIDTH: 264, HEIGHT: 92, INSET: 8 } as const;
+export const CALL_WINDOW_BOUNDS = { WIDTH: 264, HEIGHT: 78, INSET: 8 } as const;
 
 export interface CallWindowPoint {
   readonly x: number;
