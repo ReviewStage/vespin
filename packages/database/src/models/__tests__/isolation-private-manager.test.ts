@@ -573,17 +573,17 @@ it.layer(getTestDB())(
               Option.getOrThrow(servers),
             );
 
-            expect(yield* allowed).toEqual({ allowedServers: [], shared: true });
+            expect(yield* allowed).toEqual([]);
 
             for (const userId of [invited, ...others]) {
               expect(yield* allowManagerServers(userId, manager.id, ["linear"])).toBe(false);
             }
 
             expect(yield* allowManagerServers(creator, manager.id, ["linear"])).toBe(true);
-            expect(yield* allowed).toEqual({ allowedServers: ["linear"], shared: true });
+            expect(yield* allowed).toEqual(["linear"]);
 
             yield* removeManagerMember(creator, manager.id, creator);
-            expect(yield* allowed).toEqual({ allowedServers: [], shared: false });
+            expect(yield* allowed).toEqual([]);
             expect(yield* allowManagerServers(creator, manager.id, ["linear"])).toBe(false);
             expect(yield* allowManagerServers(invited, manager.id, ["linear"])).toBe(true);
           }),

@@ -468,15 +468,11 @@ const findManagerServers = SqlSchema.findOneOption({
   Request: Schema.String,
   Result: Schema.Struct({
     allowedServers: Schema.NullOr(Schema.Array(Schema.String)),
-    memberCount: Schema.Number,
   }),
   execute: (managerId) =>
     Database.use((db) =>
       db
-        .select({
-          allowedServers: agentTable.allowedServers,
-          memberCount: sql<number>`(select count(*)::int from ${managerMember} where ${eq(managerMember.agentId, agentTable.id)})`,
-        })
+        .select({ allowedServers: agentTable.allowedServers })
         .from(agentTable)
         .where(and(eq(agentTable.id, managerId), PRIVATE_MANAGER)),
     ),
@@ -505,20 +501,12 @@ const updateAllowedServers = SqlSchema.findAll({
     ),
 });
 
-export interface ManagerServers {
-  readonly allowedServers: readonly string[];
-  readonly shared: boolean;
-}
-
 export function readManagerServers(
   managerId: string,
-): ManagerMemberEffect<Option.Option<ManagerServers>> {
+): ManagerMemberEffect<Option.Option<readonly string[]>> {
   return Effect.map(
     findManagerServers(managerId),
-    Option.map(({ allowedServers, memberCount }) => ({
-      allowedServers: allowedServers ?? [],
-      shared: memberCount !== 1,
-    })),
+    Option.map(({ allowedServers }) => allowedServers ?? []),
   );
 }
 

@@ -114,6 +114,8 @@ import {
   managerMemberParamsSchema,
   managerMembersAnswerViewSchema,
   managerMembersParamsSchema,
+  managerServersAnswerViewSchema,
+  managerServersParamsSchema,
 } from "@repo/features/manager-members-view";
 import { managerCreateRequestSchema } from "@repo/features/manager-wire";
 import {
@@ -520,6 +522,22 @@ export const AGENT_ACTS = declaredActs({
     input: managerMembersParamsSchema,
     output: managerMembersAnswerViewSchema,
     refusal: "Could not make that Manager private on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_ALLOWED_SERVERS: hostAct({
+    input: managerMembersParamsSchema,
+    output: managerServersAnswerViewSchema,
+    refusal: "Could not read that Manager's connections on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_ALLOW_SERVERS: hostAct({
+    input: managerServersParamsSchema,
+    output: managerServersAnswerViewSchema,
+    refusal: "Could not change that Manager's connections on this system.",
     panelOnly: true,
     door: ACT.REMOTE_WORK,
     unanswered: AGENT_UNANSWERED,

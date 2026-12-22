@@ -588,7 +588,7 @@ it.layer(SUITE)("the integrations' door", (it) => {
   );
 
   it.effect(
-    "a private Manager loses its owner's personal servers once it has a second member",
+    "a private Manager keeps every server its owner allowed it once it has a second member",
     () =>
       Effect.gen(function* () {
         const { owner, dean, admitted, managerId } = yield* managerAskedByDean;
@@ -600,7 +600,7 @@ it.layer(SUITE)("the integrations' door", (it) => {
         expect(yield* handed).toEqual([LINEAR, "tracker"]);
 
         yield* joinManager(managerId, dean);
-        expect(yield* handed).toEqual([LINEAR]);
+        expect(yield* handed).toEqual([LINEAR, "tracker"]);
       }),
   );
 

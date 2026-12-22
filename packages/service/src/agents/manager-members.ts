@@ -291,7 +291,7 @@ export const managerServersAsked = Effect.fn("web/managerServers")(function* (
 
   if (Option.isNone(servers)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-  return { allowedServers: servers.value.allowedServers };
+  return { allowedServers: servers.value };
 });
 
 export const managerServersAllowed = Effect.fn("web/allowManagerServers")(function* (

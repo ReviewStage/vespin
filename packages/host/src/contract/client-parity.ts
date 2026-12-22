@@ -161,6 +161,9 @@ const IOS = {
   MANAGER_MEMBERS: notYet(
     "A private Manager's members are listed and changed on the desktop and the web first; iOS follows as its own task",
   ),
+  MANAGER_CONNECTIONS: notYet(
+    "A private Manager's connections are listed and changed on the desktop and the web first; iOS follows as its own task",
+  ),
   MANAGER_ENVIRONMENT: notYet(
     "A private Manager's environment variables are listed and changed on the desktop and the web first; iOS follows as its own task",
   ),
@@ -390,6 +393,8 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_ADD_MEMBER]: panel(IOS.MANAGER_MEMBERS),
   [PORT_ACT_KIND.AGENTS_REMOVE_MEMBER]: panel(IOS.MANAGER_MEMBERS),
   [PORT_ACT_KIND.AGENTS_MAKE_PRIVATE]: panel(IOS.MANAGER_MEMBERS),
+  [PORT_ACT_KIND.AGENTS_ALLOWED_SERVERS]: panel(IOS.MANAGER_CONNECTIONS),
+  [PORT_ACT_KIND.AGENTS_ALLOW_SERVERS]: panel(IOS.MANAGER_CONNECTIONS),
   [PORT_ACT_KIND.AGENTS_ENVIRONMENT]: panel(IOS.MANAGER_ENVIRONMENT),
   [PORT_ACT_KIND.AGENTS_ENVIRONMENT_SAVE]: panel(IOS.MANAGER_ENVIRONMENT),
   [PORT_ACT_KIND.AGENTS_ENVIRONMENT_DELETE]: panel(IOS.MANAGER_ENVIRONMENT),

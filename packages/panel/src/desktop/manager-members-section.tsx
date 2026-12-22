@@ -37,7 +37,7 @@ const WORDS = MANAGER_MEMBERS_WORDS;
 
 const memberUnreached = unreachedAs(MANAGER_MEMBER_FAILURE.UNANSWERED);
 
-function managerMembersQuery(agentId: string) {
+export function managerMembersQuery(agentId: string) {
   return queryOptions({
     queryKey: [QUERY_ROOT.AGENT_MEMBERS, agentId],
     queryFn: () => askAct(ACT_KIND.AGENTS_MEMBERS, { agentId }),

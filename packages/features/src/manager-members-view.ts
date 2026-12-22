@@ -1,7 +1,7 @@
 import { Schema as EffectSchema } from "effect";
 import { managerMembersContract } from "./contract/manager-members.js";
 import { answerView, failureSetOf } from "./hosted-failure.js";
-import type { ManagerMembersAnswer } from "./manager-members-wire.js";
+import { type ManagerMembersAnswer, managerServersSchema } from "./manager-members-wire.js";
 import { taskAssigneeIdSchema } from "./task-wire.js";
 
 export const managerMembersParamsSchema = EffectSchema.Struct({
@@ -11,6 +11,11 @@ export const managerMembersParamsSchema = EffectSchema.Struct({
 export const managerMemberParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   userId: taskAssigneeIdSchema,
+});
+
+export const managerServersParamsSchema = EffectSchema.Struct({
+  ...managerMembersParamsSchema.fields,
+  ...managerServersSchema.fields,
 });
 
 export const MANAGER_MEMBER_FAILURE = failureSetOf({
@@ -27,6 +32,10 @@ export const managerMembersAnswerViewSchema = answerView(managerMembersContract.
 
 export type ManagerMembersAnswerView = typeof managerMembersAnswerViewSchema.Type;
 
+export const managerServersAnswerViewSchema = answerView(managerMembersContract.allowServers);
+
+export type ManagerServersAnswerView = typeof managerServersAnswerViewSchema.Type;
+
 export type ManagerMemberWire = ManagerMembersAnswer["members"][number];
 
 export const MANAGER_MEMBERS_WORDS = {
@@ -39,6 +48,15 @@ export const MANAGER_MEMBERS_WORDS = {
   LAST_MEMBER: "You're the last member. It will be archived, and nobody can open it again.",
   READING: "Loading members",
   UNREAD: "Couldn't load members.",
+} as const;
+
+export const MANAGER_CONNECTIONS_WORDS = {
+  CONNECTIONS: "connections",
+  NONE: "No connections",
+  LOCKED: "Only the owner can change this.",
+  READING: "Loading connections",
+  UNREAD: "Couldn't load connections.",
+  UNSAVED: "Couldn't change the connections.",
 } as const;
 
 export function managerMemberRefusedNote(failure: ManagerMemberFailure): string {

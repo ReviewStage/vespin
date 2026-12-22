@@ -53,6 +53,7 @@ import type { AgentsControl } from "../tasks/use-agents.js";
 import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { AutomationRows } from "./automations-page.js";
 import { MakeManagerPrivateRow } from "./make-manager-private-row.js";
+import { ManagerConnectionsSection } from "./manager-connections-section.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
 import { ManagerMembersSection } from "./manager-members-section.js";
 import { ManagerPeopleSection } from "./manager-people-section.js";
@@ -590,6 +591,9 @@ export function ManagerSettingsBody({
       ) : null}
       {section === MANAGER_SETTINGS_SECTION.MEMORY && !unread ? (
         <MemoryOfManager agent={manager} />
+      ) : null}
+      {section === MANAGER_SETTINGS_SECTION.CONNECTIONS && !unread ? (
+        <ManagerConnectionsSection agentId={agent.id} workspaceId={workspaceId} />
       ) : null}
       {section === MANAGER_SETTINGS_SECTION.CLOUD_ENVIRONMENT && !unread ? (
         <ManagerVariablesSection agentId={agent.id} workspaceId={workspaceId} />
