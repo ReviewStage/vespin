@@ -423,6 +423,13 @@ function OwnAgentHead({
       </Tooltip>
     );
 
+  const tag =
+    agent.isPrivate === true ? (
+      <ReplayPrivate>
+        <Badge icon={<GLYPH.PRIVATE_CHANNEL />}>{PRIVATE_WORD}</Badge>
+      </ReplayPrivate>
+    ) : undefined;
+
   return (
     <>
       {away === undefined ? (
@@ -431,13 +438,7 @@ function OwnAgentHead({
           title={editing ? (rename.asked ?? label) : label}
           titleMenu={{ contextMenu: titleMenu.contextMenu(), keyMenu: titleMenu.keyMenu }}
           titleEdit={titleEdit}
-          tag={
-            agent.isPrivate === true ? (
-              <ReplayPrivate>
-                <Badge icon={<GLYPH.PRIVATE_CHANNEL />}>{PRIVATE_WORD}</Badge>
-              </ReplayPrivate>
-            ) : undefined
-          }
+          tag={tag}
           actions={
             <>
               {call}
@@ -452,6 +453,7 @@ function OwnAgentHead({
           start={ownChief ? phoneStart : <PhoneBack back={away} />}
           title={editing ? (rename.asked ?? label) : label}
           titleEdit={titleEdit}
+          tag={tag}
           end={
             <>
               {call}

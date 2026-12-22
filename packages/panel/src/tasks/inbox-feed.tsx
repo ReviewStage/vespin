@@ -2384,6 +2384,7 @@ function ManagerThreadCard({
     <FeedCard
       current={current}
       place={place}
+      placeMark={manager?.isPrivate === true ? <PrivateLock /> : undefined}
       title={title?.drawn}
       titleWords={title?.words}
       drop={{ target: pane.target, overlay: <PaneDropOverlay pane={pane} /> }}
@@ -2559,6 +2560,7 @@ function AgentFailedCard({
   return (
     <FeedCard
       place={task?.name ?? label}
+      placeMark={task === undefined && agent.isPrivate === true ? <PrivateLock /> : undefined}
       glyph={
         <PlaceMark
           entity={
