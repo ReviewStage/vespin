@@ -3,7 +3,6 @@ import { agentAtWork, usageHoldOf } from "@repo/features/agent-status";
 import {
   AGENT_KIND,
   AGENT_SOURCE,
-  type AgentStatus,
   type AgentSummary,
   type ListedAgent,
 } from "@repo/features/agent-wire";
@@ -153,19 +152,11 @@ export function listedRowSubject(
   return { name, tile: agentActor(agent, name), agent, read };
 }
 
-export interface AgentLine {
-  readonly title: string | null;
-  readonly model: string;
-  readonly automationName?: string | undefined;
-  readonly status?: AgentStatus | undefined;
-}
-
 export function agentSubject(
   agents: Pick<AgentsControl, "agents" | "archived" | "models" | "me" | "pullRequests">,
   agentId: string,
   held: HeldTranscripts,
   chosen: boolean,
-  line?: AgentLine | undefined,
 ): AgentSubject {
   const agent =
     agents.agents?.find((each) => each.id === agentId) ??
@@ -183,18 +174,20 @@ export function agentSubject(
       writing: false,
       startedAt: undefined,
       movedAt: undefined,
-      state: agents.agents === undefined || line !== undefined ? undefined : UNLISTED_WORDS,
+      state: agents.agents === undefined ? undefined : UNLISTED_WORDS,
     }),
     choice: undefined,
     transcript: undefined,
   };
 
-  const name = line === undefined ? TAB_WORDS.AGENT : agentName(line, agents.models);
+  const name = TAB_WORDS.AGENT;
 
-  const tile: Actor =
-    line === undefined
-      ? { kind: ACTOR_KIND.AGENT, name, provider: undefined, state: ACTOR_STATE.REST }
-      : agentActor(line, name);
+  const tile: Actor = {
+    kind: ACTOR_KIND.AGENT,
+    name,
+    provider: undefined,
+    state: ACTOR_STATE.REST,
+  };
 
   return { name, tile, read: () => reading };
 }
