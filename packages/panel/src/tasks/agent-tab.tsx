@@ -2846,7 +2846,9 @@ function AgentTranscriptView({
   }
 
   if (failed) {
-    return <TranscriptReadFailed failedWith={failedWith} agentId={agentId} onRetry={onRetry} />;
+    return (
+      <TranscriptReadFailed failedWith={failedWith} agentId={agentId} onRetry={onRetry} centered />
+    );
   }
 
   if (reading && ended === undefined) return null;

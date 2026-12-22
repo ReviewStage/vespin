@@ -12,6 +12,7 @@ import {
   CHOICE_BAR_SIZE,
   ChoiceBar,
   type ChoiceItem,
+  ERROR_STATE_PLACEMENT,
   ErrorState,
   Fill,
   KEPT_SCROLL,
@@ -185,37 +186,20 @@ export function versionDiffOf(read: {
 const VERSION_FAILED = readFailedWords("the version");
 
 function VersionContent({
-  viewing,
+  read,
   view,
   title,
   section,
   task,
-  onRetry,
 }: {
-  viewing: ViewedVersion;
+  read: Exclude<ViewedVersion["read"], { kind: typeof HISTORY_READ.FAILED }>;
   view: VersionViewMode;
   title: string | undefined;
   section: number | undefined;
   task: MentionedTask | undefined;
-  onRetry: () => void;
 }): React.JSX.Element {
-  const { read } = viewing;
-
   if (read.kind === HISTORY_READ.READING)
     return <VersionSkeleton title={title} section={section} />;
-
-  if (read.kind === HISTORY_READ.FAILED) {
-    return (
-      <div className={VERSION_NOTE}>
-        <ErrorState
-          failure={unreadShown(FAILURE_SURFACE.DESCRIPTION_VERSION_READ)}
-          onRetry={onRetry}
-        >
-          {VERSION_FAILED}
-        </ErrorState>
-      </div>
-    );
-  }
 
   const diff =
     view === VERSION_VIEW_MODE.FULL
@@ -277,19 +261,11 @@ export function useVersionRestore(
   return { busy, onRestore };
 }
 
-function VersionPageFrame({
+function VersionDocument({
   version,
-  lead,
-  title,
-  actions,
-  phoneGroups,
   children,
 }: {
-  version?: number | undefined;
-  lead?: React.ReactNode;
-  title: React.ReactNode;
-  actions: React.ReactNode;
-  phoneGroups?: (() => readonly (readonly MenuEntry[])[]) | undefined;
+  version: number | undefined;
   children: React.ReactNode;
 }): React.JSX.Element {
   const scroller = useRef<HTMLDivElement>(null);
@@ -299,6 +275,26 @@ function VersionPageFrame({
     version === undefined ? undefined : String(version),
   );
 
+  return <DocumentScroll ref={scroller}>{children}</DocumentScroll>;
+}
+
+function VersionPageFrame({
+  version,
+  lead,
+  title,
+  actions,
+  phoneGroups,
+  failed,
+  children,
+}: {
+  version?: number | undefined;
+  lead?: React.ReactNode;
+  title: React.ReactNode;
+  actions: React.ReactNode;
+  phoneGroups?: (() => readonly (readonly MenuEntry[])[]) | undefined;
+  failed?: React.ReactNode;
+  children?: React.ReactNode;
+}): React.JSX.Element {
   const titled = (
     <Text
       as={TEXT_ELEMENT.H1}
@@ -329,7 +325,7 @@ function VersionPageFrame({
         />
       )}
       <Fill className="desktop-document @container/description-document">
-        <DocumentScroll ref={scroller}>{children}</DocumentScroll>
+        {failed ?? <VersionDocument version={version}>{children}</VersionDocument>}
       </Fill>
     </>
   );
@@ -414,15 +410,21 @@ export function VersionView({
         ],
         ...phoneFindGroups(),
       ]}
+      failed={
+        read.kind === HISTORY_READ.FAILED ? (
+          <ErrorState
+            failure={unreadShown(FAILURE_SURFACE.DESCRIPTION_VERSION_READ)}
+            onRetry={onRetry}
+            placement={ERROR_STATE_PLACEMENT.CENTERED}
+          >
+            {VERSION_FAILED}
+          </ErrorState>
+        ) : undefined
+      }
     >
-      <VersionContent
-        viewing={viewing}
-        view={view}
-        title={title}
-        section={section}
-        task={task}
-        onRetry={onRetry}
-      />
+      {read.kind === HISTORY_READ.FAILED ? null : (
+        <VersionContent read={read} view={view} title={title} section={section} task={task} />
+      )}
     </VersionPageFrame>
   );
 }

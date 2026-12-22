@@ -3992,7 +3992,11 @@ function OpenedFeed({
                 <ErrorState
                   failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
                   onRetry={onRetry}
-                  placement={ERROR_STATE_PLACEMENT.ROWS}
+                  placement={
+                    ordered.entries.length === 0
+                      ? ERROR_STATE_PLACEMENT.CENTERED
+                      : ERROR_STATE_PLACEMENT.ROWS
+                  }
                 >
                   {INBOX_NOT_READ}
                 </ErrorState>

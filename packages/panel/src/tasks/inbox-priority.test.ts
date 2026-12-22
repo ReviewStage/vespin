@@ -238,9 +238,11 @@ function renderPriority({
   agents,
   opened,
   threads = [],
+  failed = false,
 }: {
   agents: readonly ListedAgent[];
   opened: LinkDestination[];
+  failed?: boolean;
   threads?: readonly ManagerThreadView[];
 }) {
   writeExperiments(
@@ -276,7 +278,7 @@ function renderPriority({
             whole: new Map(shown.map((each) => [each.id, each])),
             marks: NO_MARKS,
             reading: false,
-            failed: false,
+            failed,
             onRetry: undefined,
             shown: true,
             head: null,
@@ -325,6 +327,15 @@ test("Priority Inbox bar and re-ranked banner draw a clickable Chief of Staff ch
     { kind: LINK_DESTINATION.AGENT, agentId: CHIEF_ID },
     { kind: LINK_DESTINATION.AGENT, agentId: CHIEF_ID },
   ]);
+});
+
+test("Priority Inbox that could not be read says so alone, never that you are caught up", async () => {
+  const { page, rerender } = renderPriority({ agents: [], opened: [], failed: true });
+  await rerender([]);
+
+  expect(page.querySelectorAll('[role="alert"]')).toHaveLength(1);
+  expect(page.textContent).toContain("Couldn't load");
+  expect(page.textContent).not.toContain("caught up");
 });
 
 test("Priority Inbox falls back to plain Chief of Staff text when no Chief of Staff agent is listed", async () => {
