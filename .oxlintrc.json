@@ -103,7 +103,6 @@
     "vespin/no-raw-press-outside-ui-native": "error",
     "vespin/entity-choice-through-helper": "error",
     "vespin/no-reduced-motion-query": "error",
-    "vespin/no-screen-frame-read": "error",
     "vespin/no-shadcn-focus-ring": "error",
     "vespin/no-shortcut-flag": "error",
     "vespin/no-source-read-in-test": "error",

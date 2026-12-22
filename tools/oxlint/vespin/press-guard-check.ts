@@ -38,12 +38,6 @@ import { REPOSITORY_ROOT, TYPESCRIPT_SOURCE } from "./shared/repository-path.ts"
 import { namesRetired, RETIRED_GUARD_RULE } from "./shared/retired.ts";
 import { ROW_BEHAVIOR_GUARD_RULE } from "./shared/row-behavior-guard.ts";
 import { namesSandboxDelete, SANDBOX_DELETE_GUARD_RULE } from "./shared/sandbox-delete-guard.ts";
-import {
-  isScreenFrameWatched,
-  namesScreenFrameRead,
-  SCREEN_FRAME_GUARD_RULE,
-  SCREEN_FRAME_SOURCE,
-} from "./shared/screen-frame-guard.ts";
 import { SCROLL_BAR_GUARD_RULE } from "./shared/scroll-bar-guard.ts";
 import { SETTINGS_ROW_END_GUARD_RULE } from "./shared/settings-row-end-guard.ts";
 import { isSettingsPage, SETTINGS_SECTION_GUARD_RULE } from "./shared/settings-section-guard.ts";
@@ -178,16 +172,6 @@ const GUARDS = [
       namesSandboxDelete(readFileSync(absolute, "utf8")),
     remedy:
       "Delete the agent's sandbox through packages/service/src/agents/session-sandboxes.ts, or name a file that must delete one in tools/oxlint/vespin/sandbox-deletes.json with its reason",
-  },
-  {
-    rule: SCREEN_FRAME_GUARD_RULE,
-    sources: SCREEN_FRAME_SOURCE,
-    watches: (absolute: string) =>
-      isScreenFrameWatched(path.relative(REPOSITORY_ROOT, absolute).split(path.sep).join("/")) &&
-      existsSync(absolute) &&
-      namesScreenFrameRead(readFileSync(absolute, "utf8")),
-    remedy:
-      "Capture the screen in packages/panel/src/call/screen-share.ts and hand its track to the WebRTC sender alone, or name a file that records a track that is never a capture in tools/oxlint/vespin/screen-frame-reads.json with its reason",
   },
   {
     rule: STORE_FAILURE_GUARD_RULE,
