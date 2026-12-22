@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SCREEN_SHARE_FAILURE, type ScreenShareFailure } from "./screen-share.js";
 
 export const SHARED_INSTRUCTION = "The developer started sharing their screen with you.";
@@ -12,5 +13,7 @@ export const SHARE_FAILURE_NOTE = {
   Exclude<ScreenShareFailure, typeof SCREEN_SHARE_FAILURE.CANCELED>,
   string
 >;
+
+export const APP_SHARE_BLOCKED_NOTE = `Your system blocked screen sharing. Allow ${PRODUCT_NAME} in System Settings › Privacy & Security › Screen Recording, then try again.`;
 
 export const OPEN_SETTINGS = "Open Settings";
