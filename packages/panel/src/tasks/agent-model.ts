@@ -582,11 +582,11 @@ export function workingLineWords(phase: WorkingPhase): string {
 }
 
 export function liveTurnWords(
-  { turnId, phase }: Pick<TabTurn, "turnId" | "phase">,
-  messages: readonly AgentTranscriptMessage[],
+  { phase }: Pick<TabTurn, "phase">,
+  messages: readonly Pick<AgentTranscriptMessage, "activity">[],
 ): string | undefined {
   if (phase !== WORKING_PHASE.WORKING) return undefined;
-  const activity = messages.findLast(({ id }) => id === turnId)?.activity;
+  const activity = messages.findLast((message) => message.activity !== undefined)?.activity;
 
   return activity === undefined || activity.endsWith("…") ? activity : `${activity}…`;
 }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { FIND_SKIP_ATTRIBUTE } from "../../find-skip.js";
 import { useClipped } from "../../use-clipped.js";
 
@@ -10,7 +10,13 @@ interface Shown {
   readonly flip: number;
 }
 
-export function LiveStatus({ words }: { words: string }): React.JSX.Element {
+export function LiveStatus({
+  words,
+  after,
+}: {
+  words: string;
+  after?: ReactNode;
+}): React.JSX.Element {
   const [shown, setShown] = useState<Shown>({ words, leaving: undefined, flip: 0 });
 
   const [measured, clipped] = useClipped(shown.words);
@@ -47,6 +53,9 @@ export function LiveStatus({ words }: { words: string }): React.JSX.Element {
           </span>
         )}
       </span>
+      {after === undefined || after === null ? null : (
+        <span className="ui-live-status-after">{after}</span>
+      )}
     </span>
   );
 }

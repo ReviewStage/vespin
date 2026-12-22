@@ -16,6 +16,10 @@
     mask-image: linear-gradient(to left, transparent, #000 var(--ui-label-fade));
   }
 
+  .ui-live-status-after {
+    flex: none;
+  }
+
   .ui-live-status-words,
   .ui-live-status-leaving,
   .ui-live-status-light-words {

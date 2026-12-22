@@ -94,12 +94,13 @@ export function WorkingLine({
   heard?: string;
 }): ReactNode {
   useAnnounce(ANNOUNCE.POLITE, heard ?? words);
+  const time = startedAt === undefined ? null : <WorkingTime startedAt={startedAt} />;
 
   return (
     <NoteLine look={NOTE_LINE_LOOK.INSET} selectable data-working="">
       {live !== undefined ? (
         <ReplayPrivate>
-          <LiveStatus words={live} />
+          <LiveStatus words={live} after={time} />
         </ReplayPrivate>
       ) : after === undefined ? (
         words
@@ -108,7 +109,7 @@ export function WorkingLine({
           {words.trimEnd()} {after}
         </span>
       )}
-      {startedAt === undefined ? null : <WorkingTime startedAt={startedAt} />}
+      {live === undefined ? time : null}
     </NoteLine>
   );
 }

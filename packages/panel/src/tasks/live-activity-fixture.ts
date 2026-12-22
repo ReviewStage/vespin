@@ -91,7 +91,7 @@ function turnJournal(): AgentTranscriptMessage {
   const activity = STAGES[turn.stage];
 
   return {
-    id: turn.id,
+    id: `${turn.id}-journal`,
     role: MESSAGE_ROLE.ASSISTANT,
     parts: [{ type: "step-start" }],
     startedAt: turn.startedAt,
