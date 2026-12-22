@@ -346,6 +346,9 @@ function agentTurnOf(turn: AgentLatestTurn | undefined): AgentTurn | undefined {
     ...(failure === undefined ? undefined : { failure }),
     ...(turn.waitsUntil == null ? undefined : { waitsUntil: turn.waitsUntil.getTime() }),
     ...(turn.waitsUntil != null && turn.waitsOnCap === true ? { waitsOnCap: true } : undefined),
+    ...(turn.status === TURN_STATUS.QUEUED && turn.waitsOnDevice === true
+      ? { waitsOnDevice: true }
+      : undefined),
   };
 }
 

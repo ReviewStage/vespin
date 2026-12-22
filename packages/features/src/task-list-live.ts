@@ -4,6 +4,7 @@ import {
   literalsReadingUnknown,
   optionalReadingUnknown,
   readingUnknownAs,
+  TURN_STATUS,
 } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { AGENT_PERMISSION_MODE, agentPendingApprovalSchema } from "./agent-approval-wire.js";
@@ -189,6 +190,7 @@ const agentLiveRowSchema = EffectSchema.Struct({
   settledAt: EffectSchema.NullOr(countedNumber),
   waitsUntil: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   waitsOnCap: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.Boolean)),
+  waitsOnDevice: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.Boolean)),
   cancelRequestedAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   leaseUntil: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   turnSessionEnded: EffectSchema.NullOr(EffectSchema.Boolean),
@@ -418,6 +420,9 @@ function agentTurnOf(row: AgentLiveRow): AgentTurn | undefined {
     ...(failure === undefined ? undefined : { failure }),
     ...(row.waitsUntil == null ? undefined : { waitsUntil: row.waitsUntil }),
     ...(row.waitsUntil != null && row.waitsOnCap === true ? { waitsOnCap: true } : undefined),
+    ...(row.turnStatus === TURN_STATUS.QUEUED && row.waitsOnDevice === true
+      ? { waitsOnDevice: true }
+      : undefined),
   };
 }
 

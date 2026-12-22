@@ -1812,7 +1812,7 @@ function ManagerChatTabBody({
   const phase =
     standing.phase === WORKING_PHASE.STARTING || standing.phase === WORKING_PHASE.WORKING
       ? undefined
-      : workingLineWords(standing.phase, standing.waitsUntil, standing.waitsOnCap);
+      : workingLineWords(standing.phase, standing.waitsUntil, standing.waitsOnCap, agent.mac?.name);
 
   const turnLine = managerWorkingLine(view, {
     working: standing.working,

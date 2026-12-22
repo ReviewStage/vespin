@@ -333,6 +333,7 @@ const agentTurnSchema = EffectSchema.Struct({
   failure: EffectSchema.optionalKey(agentFailureSchema),
   waitsUntil: EffectSchema.optionalKey(countedNumber),
   waitsOnCap: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  waitsOnDevice: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 });
 
 export type AgentTurn = typeof agentTurnSchema.Type;

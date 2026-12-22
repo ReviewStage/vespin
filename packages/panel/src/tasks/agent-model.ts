@@ -559,6 +559,7 @@ export const WORKING_PHASE = {
   WORKING: "working",
   STOPPING: "stopping",
   WAITING: "waiting",
+  WAITING_ON_DEVICE: "waiting-on-device",
 } as const;
 
 export type WorkingPhase = (typeof WORKING_PHASE)[keyof typeof WORKING_PHASE];
@@ -569,14 +570,19 @@ const WORKING_PHASE_WORDS = {
   [WORKING_PHASE.WORKING]: "Working…",
   [WORKING_PHASE.STOPPING]: "Stopping…",
   [WORKING_PHASE.WAITING]: "Waiting for your usage limit to reset…",
+  [WORKING_PHASE.WAITING_ON_DEVICE]: "Waiting for Mac to come online",
 } as const satisfies Record<WorkingPhase, string>;
 
 export function workingLineWords(
   phase: WorkingPhase,
   waitsUntil?: number,
   waitsOnCap = false,
+  deviceName?: string,
   now: number = Date.now(),
 ): string {
+  if (phase === WORKING_PHASE.WAITING_ON_DEVICE && deviceName !== undefined && deviceName !== "")
+    return `Waiting for ${deviceName} to come online`;
+
   if (phase !== WORKING_PHASE.WAITING || waitsUntil === undefined)
     return WORKING_PHASE_WORDS[phase];
 
@@ -635,6 +641,8 @@ function workingPhaseOf(
   if (turn.stopAsked === true) return WORKING_PHASE.STOPPING;
 
   if (turn.waitsUntil !== undefined) return WORKING_PHASE.WAITING;
+
+  if (turn.waitsOnDevice === true) return WORKING_PHASE.WAITING_ON_DEVICE;
 
   return turn.status === TURN_STATUS.QUEUED ? WORKING_PHASE.STARTING : WORKING_PHASE.WORKING;
 }
