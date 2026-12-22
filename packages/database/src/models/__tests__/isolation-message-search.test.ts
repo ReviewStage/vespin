@@ -616,6 +616,7 @@ it.layer(getTestDB())("message search", (it) => {
         const owner = yield* openAccount;
         const workspaceId = yield* openWorkspace(owner);
         const named = yield* taskDescribed(owner, workspaceId, "Quandrifold export", "Ship it.");
+
         const described = yield* taskDescribed(
           owner,
           workspaceId,
