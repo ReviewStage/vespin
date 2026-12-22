@@ -12,7 +12,7 @@ import {
 } from "effect";
 import { WebSocket } from "ws";
 import { EXCESS_KEYS, unparsedWire, valueFromJsonText, type WireValue } from "../core.js";
-import { SOCKET_CLOSE_CODE, voiceSocket } from "../http/socket.js";
+import { SOCKET_CLOSE_CODE, type VoiceFrame, voiceSocket } from "../http/socket.js";
 import { HOSTED_OPENAI_DEFAULTS } from "../providers/openai.js";
 import { LIVE_SESSION } from "./live-session.js";
 import { VOICE_CALL_LEASE } from "./voice-call-bounds.js";
@@ -33,6 +33,12 @@ const HANDSHAKE_TIMEOUT_MS = 10_000;
 const PASSING_REFUSALS: ReadonlySet<number> = new Set([408, 429]);
 
 const UNAVAILABLE_STATUS = 503;
+
+const VIDEO_EVENT = /\.video\./u;
+
+const TYPE_KEY = "type";
+
+const KEYED_STRING = /\s*:\s*"((?:[^"\\]|\\.)*)"/uy;
 
 const LiveEventHeadSchema = Schema.Struct({ type: Schema.String, event_id: Schema.String });
 
@@ -79,13 +85,61 @@ export function closedSeconds(event: LiveEvent): Option.Option<number> {
   return Result.isSuccess(read) ? Option.some(read.success.usage.seconds) : Option.none();
 }
 
+function stringEnd(text: string, start: number): number {
+  let at = start + 1;
+
+  while (at < text.length && text[at] !== '"') at += text[at] === "\\" ? 2 : 1;
+
+  return at;
+}
+
+function typeKeyAt(text: string, start: number, end: number): boolean {
+  return end - start - 1 === TYPE_KEY.length && text.startsWith(TYPE_KEY, start + 1);
+}
+
+function topLevelType(text: string): string | undefined {
+  let depth = 0;
+
+  for (let at = 0; at < text.length; at += 1) {
+    const char = text[at];
+
+    if (char === "{" || char === "[") depth += 1;
+    else if (char === "}" || char === "]") depth -= 1;
+    else if (char === '"') {
+      const end = stringEnd(text, at);
+
+      if (depth === 1 && typeKeyAt(text, at, end)) {
+        KEYED_STRING.lastIndex = end + 1;
+        const value = KEYED_STRING.exec(text);
+
+        if (value !== null) return value[1];
+      }
+
+      at = end;
+    }
+  }
+
+  return undefined;
+}
+
 function eventOf(text: string): Option.Option<LiveEvent> {
+  const rawType = topLevelType(text);
+
+  if (rawType !== undefined && VIDEO_EVENT.test(rawType)) return Option.none();
   const body = valueFromJsonText(text);
   const head = readEither(LiveEventHeadSchema, { excess: EXCESS_KEYS.DROP })(unparsedWire(body));
 
-  if (Result.isFailure(head)) return Option.none();
+  if (Result.isFailure(head) || VIDEO_EVENT.test(head.success.type)) return Option.none();
 
   return Option.some({ type: head.success.type, eventId: head.success.event_id, body });
+}
+
+export function liveEventsOf(frames: Stream.Stream<VoiceFrame>): Stream.Stream<LiveEvent> {
+  return Stream.filterMap(frames, (frame) => {
+    const event = "text" in frame ? eventOf(frame.text) : Option.none();
+
+    return Option.isSome(event) ? Result.succeed(event.value) : Result.fail(undefined);
+  });
 }
 
 function attachUrl(sessionId: string): string {
@@ -131,13 +185,7 @@ const attachOverWs = (
     socket.resume();
 
     return {
-      events: frames.frames.pipe(
-        Stream.filterMap((frame) => {
-          const event = "text" in frame ? eventOf(frame.text) : Option.none();
-
-          return Option.isSome(event) ? Result.succeed(event.value) : Result.fail(undefined);
-        }),
-      ),
+      events: liveEventsOf(frames.frames),
       send: (event) => frames.send({ text: JSON.stringify(event) }),
     };
   });

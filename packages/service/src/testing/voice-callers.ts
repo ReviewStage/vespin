@@ -15,7 +15,8 @@ import type { WireValue } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { type Cause, Deferred, Effect, Layer, Queue, Redacted, Result, Stream } from "effect";
 import type { HostedEnvironmentValues } from "../environment.js";
-import { LIVE_SIDEBAND_EVENT, type LiveEvent, LiveSidebands } from "../voice/live-sideband.js";
+import type { VoiceFrame } from "../http/socket.js";
+import { LIVE_SIDEBAND_EVENT, LiveSidebands, liveEventsOf } from "../voice/live-sideband.js";
 
 export const LIVE_REPLAYED = 2;
 
@@ -76,43 +77,49 @@ export function fakeLiveSession(
   closingSeconds: number | undefined,
   told?: Queue.Queue<{ readonly type: string }>,
 ) {
-  const said: LiveEvent[] = [];
+  const said: VoiceFrame[] = [];
   const sent: string[] = [];
   const attachedWith: string[] = [];
   const askedToClose = Deferred.makeUnsafe<void>();
-  const connections = new Set<Queue.Queue<LiveEvent, Cause.Done>>();
+  const connections = new Set<Queue.Queue<VoiceFrame, Cause.Done>>();
+
+  const sayFrame = (text: string, closing = false) =>
+    Effect.sync(() => {
+      const frame = { text };
+      said.push(frame);
+
+      for (const connection of connections) Queue.offerUnsafe(connection, frame);
+
+      if (closing) {
+        for (const connection of connections) Queue.endUnsafe(connection);
+      }
+    });
 
   const say = (
     type: string,
     extra: { readonly [key: string]: WireValue } = {},
     named = `event_${said.length + 1}`,
   ) =>
-    Effect.sync(() => {
-      const eventId = named;
-      const event: LiveEvent = { type, eventId, body: { type, event_id: eventId, ...extra } };
-      said.push(event);
-
-      for (const connection of connections) Queue.offerUnsafe(connection, event);
-
-      if (type === LIVE_SIDEBAND_EVENT.CLOSED) {
-        for (const connection of connections) Queue.endUnsafe(connection);
-      }
-
-      return eventId;
-    });
+    Effect.as(
+      sayFrame(
+        JSON.stringify({ type, event_id: named, ...extra }),
+        type === LIVE_SIDEBAND_EVENT.CLOSED,
+      ),
+      named,
+    );
 
   const layer = Layer.succeed(LiveSidebands, {
     attach: (_sessionId: string, key: Redacted.Redacted) =>
       Effect.gen(function* () {
         attachedWith.push(Redacted.value(key));
-        const connection = yield* Queue.make<LiveEvent, Cause.Done>();
+        const connection = yield* Queue.make<VoiceFrame, Cause.Done>();
 
         for (const event of said.slice(-LIVE_REPLAYED)) Queue.offerUnsafe(connection, event);
         connections.add(connection);
         yield* Effect.addFinalizer(() => Effect.sync(() => connections.delete(connection)));
 
         return {
-          events: Stream.fromQueue(connection),
+          events: liveEventsOf(Stream.fromQueue(connection)),
           send: (event: { readonly type: string }) =>
             Effect.gen(function* () {
               sent.push(event.type);
@@ -130,7 +137,7 @@ export function fakeLiveSession(
       }),
   });
 
-  return { say, sent, attachedWith, askedToClose, layer };
+  return { say, sayFrame, sent, attachedWith, askedToClose, layer };
 }
 
 export const openVoiceCall = Effect.gen(function* () {
