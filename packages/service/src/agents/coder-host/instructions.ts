@@ -241,6 +241,7 @@ function publishLines(
   wakesOff: readonly GitHubWake[],
   posts: boolean,
   workingStyle: WorkingStyle | undefined,
+  branchSlug: string,
 ): string[] {
   const from = startBranch === null ? "the default branch" : `\`${startBranch}\``;
 
@@ -250,7 +251,7 @@ function publishLines(
       : ` with \`base: "${startBranch}"\` and \`draft: false\``;
 
   return [
-    `Work on a branch named \`${CODER.BRANCH_PREFIX}<slug>\` cut from ${from}, never on ${from} itself, unless your first message names an open pull request's branch to push to.`,
+    `Work on a branch named \`${CODER.BRANCH_PREFIX}${branchSlug}\` cut from ${from}, never on ${from} itself, unless your first message names an open pull request's branch to push to.`,
     authorshipLine(authorship),
     `Open a pull request with \`${AGENT_TOOL.OPEN_PULL_REQUEST}\`${base}, never \`gh pr create\`${posts ? ", and post it in a thread once it is ready for review" : ""}.`,
     `Say how you checked your pull request with \`${AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE}\`.`,
@@ -259,6 +260,17 @@ function publishLines(
       ? "You work on the developer's own GitHub token, so `gh pr` does not work: use `gh api repos/{owner}/{repo}/…`, and read your pull request's reviews yourself, since nothing on it reaches you."
       : githubLine(wakesOff),
     ...(workingStyle === undefined ? [] : [CODER_WORKING_STYLE_LINE[workingStyle]]),
+  ];
+}
+
+function privateLines(inRepository: boolean): string[] {
+  return [
+    "You work for a private Manager: only its members see its chat, its tasks, and the agents on them. You may read public Managers, tasks, agents, and automations, but you change, start, and message none, and what you make stays under your private Manager. Assign work to, and ask, only its members.",
+    ...(inRepository
+      ? [
+          "Name neither your private Manager nor its tasks in a branch, a commit, or a pull request, which anyone who reads the repository can see.",
+        ]
+      : []),
   ];
 }
 
@@ -347,6 +359,8 @@ export function coderInstructions(
   const read =
     brief === AGENT_BRIEF.DESCRIPTION ? "" : ` (read it first with \`${AGENT_TOOL.READ_TASK}\`)`;
 
+  const privateSide = standing.open.has(TOOL_GATE.PRIVATE_MANAGER);
+
   const lines = [
     ...(chats
       ? []
@@ -360,6 +374,7 @@ export function coderInstructions(
     ...machineLines(machine, repository !== null),
     ...checkoutCopyLines(machine, repository, startBranch),
     ...(posts && !chats ? [UNCLEAR_LINE] : []),
+    ...(privateSide ? privateLines(repository !== null) : []),
     ...(publishes
       ? publishLines(
           authorship,
@@ -368,6 +383,7 @@ export function coderInstructions(
           wakesOff,
           posts && !chats,
           chats ? undefined : workingStyle,
+          privateSide ? `update-${own.id.slice(0, 8)}` : "<slug>",
         )
       : []),
     ...(showsPages
@@ -451,6 +467,7 @@ function chiefOfStaffLines(place: ManagerPlace): readonly string[] {
   return [
     `You keep your member's Inbox in order: when asked to rank it, or when its open asks changed since your last ranking, read them with \`${AGENT_TOOL.LIST_OPEN_ASKS}\` and pass the whole order with \`${AGENT_TOOL.RANK_INBOX}\`, most pressing first, each with a tier and a few words on why.`,
     `When your member hands you an Inbox item, it is closed for them as With Chief of Staff and is yours: read its thread (\`${AGENT_TOOL.READ_THREAD}\`), follow up with its agent (\`${AGENT_TOOL.MESSAGE_AGENT}\`), and see it through. Never answer an ask in your member's name or as if they decided it; where it still needs them, send them a \`${AGENT_TOOL.SEND_TO_USER}\` message with an \`ask\`, which lands back in their Inbox.`,
+    `You see the private Managers your member belongs to, their tasks, and their agents. Hand private work to its private Manager with \`${AGENT_TOOL.MESSAGE_AGENT}\`, and never put what is private to one in a public Manager, task, agent, or message.`,
   ];
 }
 

@@ -53,8 +53,9 @@ import {
   updateAutomation,
 } from "../automation-store.js";
 import { searchMessages } from "../message-search.js";
+import { addTaskBlock } from "../task-block-store.js";
 import { listPages, readPageById, writePage } from "../task-pages.js";
-import { createTask, listTasks, readTask, updateTask } from "../task-store.js";
+import { createTask, listTasks, readTask, setTaskParent, updateTask } from "../task-store.js";
 import { itemVisibleTo, visibleManagerIds } from "../workspace-store.js";
 
 const SECRET_WORD = "zanzibar";
@@ -234,6 +235,103 @@ it.layer(getTestDB())(
               expect(Option.isNone(yield* readVisibleAgent(userId, coder))).toBe(true);
             }
           }),
+      );
+    });
+
+    describe("its tasks, which never cross to the public side", () => {
+      const openBothSides = Effect.gen(function* () {
+        const work = yield* openPrivateWork;
+        const { workspace, creator } = work;
+        const shared = yield* openManagerAgent(creator, workspace);
+        const elsewhere = yield* openPrivateManager(creator, workspace);
+        const open = yield* createTask(creator, { organizationId: workspace, name: "Open" });
+
+        return { ...work, shared, elsewhere, open };
+      });
+
+      it.effect("a private task takes no Manager change or move that leaves its Manager", () =>
+        Effect.gen(function* () {
+          const { creator, invited, manager, shared, elsewhere, task, open } = yield* openBothSides;
+          const other = yield* openWorkspace(creator);
+
+          for (const changes of [
+            { managerAgentId: null },
+            { managerAgentId: shared.id },
+            { managerAgentId: elsewhere.id },
+            { organizationId: other },
+          ]) {
+            const refused = yield* Effect.flip(updateTask(creator, task.id, changes));
+            expect(refused._tag).toBe("TaskManagerRefused");
+          }
+
+          const taken = yield* Effect.flip(
+            updateTask(creator, open.id, { managerAgentId: manager.id }),
+          );
+
+          expect(taken._tag).toBe("TaskManagerRefused");
+          expect(Option.isSome(yield* readTask(invited, task.id))).toBe(true);
+          expect(Option.isSome(yield* updateTask(creator, task.id, { name: "Renamed" }))).toBe(
+            true,
+          );
+        }),
+      );
+
+      it.effect("a private task is assigned to the Manager's members alone", () =>
+        Effect.gen(function* () {
+          const { workspace, creator, invited, others, manager, task } = yield* openPrivateWork;
+
+          for (const assigneeId of others) {
+            const changed = yield* Effect.flip(updateTask(creator, task.id, { assigneeId }));
+            expect(changed._tag).toBe("TaskAssigneeNotMember");
+
+            const made = yield* Effect.flip(
+              createTask(creator, {
+                organizationId: workspace,
+                name: "Theirs",
+                managerAgentId: manager.id,
+                assigneeId,
+              }),
+            );
+
+            expect(made._tag).toBe("TaskAssigneeNotMember");
+          }
+
+          expect(Option.isSome(yield* updateTask(creator, task.id, { assigneeId: invited }))).toBe(
+            true,
+          );
+        }),
+      );
+
+      it.effect("no parent and no block joins a private task to a public one", () =>
+        Effect.gen(function* () {
+          const { workspace, creator, manager, shared, task, open } = yield* openBothSides;
+
+          for (const [child, parent] of [
+            [task.id, open.id],
+            [open.id, task.id],
+          ] as const) {
+            const parented = yield* Effect.flip(setTaskParent(creator, child, parent));
+            expect(parented._tag).toBe("TaskParentUnreached");
+
+            const blocked = yield* Effect.flip(
+              addTaskBlock(creator, { blockedTaskId: child, blockerTaskId: parent }),
+            );
+
+            expect(blocked._tag).toBe("TaskBlockAcrossWorkspaces");
+          }
+
+          for (const placed of [
+            { parentTaskId: task.id },
+            { parentTaskId: task.id, managerAgentId: shared.id },
+            { parentTaskId: open.id, managerAgentId: manager.id },
+          ]) {
+            const made = yield* Effect.flip(
+              createTask(creator, { organizationId: workspace, name: "Child", ...placed }),
+            );
+
+            expect(made._tag).toBe("TaskManagerRefused");
+          }
+        }),
       );
     });
 
@@ -420,6 +518,44 @@ it.layer(getTestDB())(
             }
 
             expect(Option.isSome(yield* readAutomation(invited, made.id))).toBe(true);
+          }),
+      );
+
+      it.effect(
+        "an automation of the Manager's that starts new agents, or lands on a coding agent since deleted, stays its members' alone",
+        () =>
+          Effect.gen(function* () {
+            const { db, workspace, manager, creator, invited, others, coder } =
+              yield* openPrivateWork;
+
+            const shared = yield* openManagerAgent(creator, workspace);
+
+            const starting = Option.getOrThrow(
+              yield* createAutomation(creator, {
+                ...sweep(workspace, manager.id),
+                targetKind: AUTOMATION_TARGET.NEW_AGENT,
+                targetAgentId: null,
+                privateManagerId: manager.id,
+              }),
+            );
+
+            const onCoder = Option.getOrThrow(
+              yield* createAutomation(creator, sweep(workspace, coder)),
+            );
+
+            yield* db.delete(agentTable).where(eq(agentTable.id, coder));
+
+            for (const { id } of [starting, onCoder]) {
+              expect(Option.isSome(yield* readAutomation(invited, id))).toBe(true);
+
+              for (const userId of others) {
+                expect(Option.isNone(yield* readAutomation(userId, id))).toBe(true);
+              }
+
+              expect(
+                Option.isNone(yield* updateAutomation(creator, id, { targetAgentId: shared.id })),
+              ).toBe(true);
+            }
           }),
       );
 

@@ -8,6 +8,7 @@ import {
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { Effect, Option } from "effect";
 import { answeredWorkspace } from "../accounts/workspace-access.js";
+import { onPrivateSide } from "../agents/answer-reach.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -29,7 +30,10 @@ export const workspaceManager = Effect.fn("web/slackManagerAppManager")(function
 
   const agent = Option.filter(
     yield* hostedStoreOrUnavailable(readVisibleAgent(userId, agentId)),
-    (found) => found.organizationId === organizationId && found.kind === AGENT_KIND.MANAGER,
+    (found) =>
+      found.organizationId === organizationId &&
+      found.kind === AGENT_KIND.MANAGER &&
+      !onPrivateSide(found),
   );
 
   if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);

@@ -3,6 +3,7 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { readAgent, readVisibleAgent } from "@repo/database/models/agent-store";
 import { readPageById } from "@repo/database/models/task-pages";
 import { askAddressee } from "@repo/database/models/turn-asker";
+import { isManagerMember } from "@repo/database/models/workspace-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_BOUNDS, MANAGER_ROLE, type ManagerRole } from "@repo/features/agent-wire";
 import {
@@ -389,6 +390,8 @@ export const INBOX_REFUSAL = {
   NOT_YOUR_MEMBER:
     "Not posted: you are your member's Chief of Staff, which no one else sees, so you ask only them; " +
     `leave to out, or name them. Work that needs someone else, hand to a shared Manager with ${AGENT_TOOL.MESSAGE_AGENT}, which asks them.`,
+  NOT_MANAGER_MEMBER:
+    "Not posted: only your private Manager's members can see what you post, and the member you addressed is none of them; name one who is.",
   NO_AGENT: "Not done: this conversation is no agent's.",
   UNAVAILABLE: "Not done: the service could not reach its store.",
 } as const;
@@ -1181,7 +1184,29 @@ function placeOf(
   post: UnkeyedPost,
   key: string | undefined,
 ): InboxStoreEffect<Result.Result<ThreadPlace, string>> {
-  return Effect.map(placeNamed(agent, post, key), (place) => servedPlace(agent, place));
+  return Effect.flatMap(placeNamed(agent, post, key), (place) =>
+    membersPlace(agent, servedPlace(agent, place)),
+  );
+}
+
+function membersPlace(
+  agent: ThreadPoster,
+  place: Result.Result<ThreadPlace, string>,
+): InboxStoreEffect<Result.Result<ThreadPlace, string>> {
+  const addresseeId = Result.isSuccess(place) ? place.success.addresseeId : undefined;
+
+  if (addresseeId === undefined) return Effect.succeed(place);
+
+  return Effect.gen(function* () {
+    const reach = yield* selfReach(agent);
+
+    if (Option.isNone(reach) || !reach.value.onPrivateSide) return place;
+    const { privateManagerId } = reach.value;
+
+    return privateManagerId !== null && (yield* isManagerMember(addresseeId, privateManagerId))
+      ? place
+      : Result.fail(INBOX_REFUSAL.NOT_MANAGER_MEMBER);
+  });
 }
 
 function placeNamed(

@@ -16,7 +16,7 @@ import {
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { task } from "../schemas/task.js";
 import { taskBlock } from "../schemas/task-block.js";
-import { reachableTask, taskReachableBy } from "./workspace-store.js";
+import { reachableTask, TASK_PRIVATE_MANAGER_ID, taskReachableBy } from "./workspace-store.js";
 
 export type TaskBlockEffect<A, E = never> = Effect.Effect<A, StoreFailure | E, DatabaseServices>;
 
@@ -52,11 +52,19 @@ const findReachableTask = SqlSchema.findOneOption({
 
 const lockReachableTasks = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, taskIds: Schema.Array(Schema.String) }),
-  Result: Schema.Struct({ id: Schema.String, organizationId: Schema.String }),
+  Result: Schema.Struct({
+    id: Schema.String,
+    organizationId: Schema.String,
+    privateManagerId: Schema.NullOr(Schema.String),
+  }),
   execute: ({ userId, taskIds }) =>
     Database.use((db) =>
       db
-        .select({ id: task.id, organizationId: task.organizationId })
+        .select({
+          id: task.id,
+          organizationId: task.organizationId,
+          privateManagerId: TASK_PRIVATE_MANAGER_ID,
+        })
         .from(task)
         .where(and(inArray(task.id, taskIds), taskReachableBy(userId)))
         .orderBy(asc(task.id))
@@ -179,7 +187,11 @@ function lockedPair(
     if (reached.length !== taskIds.length) return Option.none();
     const [first, second] = reached;
 
-    if (first === undefined || first.organizationId !== second?.organizationId) {
+    if (
+      first === undefined ||
+      first.organizationId !== second?.organizationId ||
+      first.privateManagerId !== second.privateManagerId
+    ) {
       return yield* new TaskBlockAcrossWorkspaces();
     }
 

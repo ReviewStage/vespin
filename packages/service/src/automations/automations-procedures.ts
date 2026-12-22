@@ -65,6 +65,7 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
         made,
         SERVER_AUTOMATION_SOURCE.MEMBER,
         runsOn,
+        null,
       );
 
       yield* settleProposalAsk(

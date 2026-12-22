@@ -1,4 +1,4 @@
-import { readVisibleAgent } from "@repo/database/models/agent-store";
+import { type Agent, readVisibleAgent } from "@repo/database/models/agent-store";
 import {
   type MemoryRecallTally,
   tallyMemoryRecalls,
@@ -26,6 +26,7 @@ import {
   type WorkspaceStoreEffect,
   workspaceOf,
 } from "@repo/database/models/workspace-store";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import { looksLikeCredential } from "@repo/features/credential-shape";
 import type { MemorySaveAnswer, MemorySummary } from "@repo/features/memory-wire";
 import { managesAs } from "@repo/features/workspace-role";
@@ -426,6 +427,22 @@ export function listWorkspaceMemoriesSince(
 
 export function managerMemories(managerId: string): MemoryScope {
   return { kind: MEMORY_SCOPE.WORKSPACE_AND_MANAGER, managerId };
+}
+
+export function memoryManagerOf(
+  agent: Pick<Agent, "id" | "kind" | "privateManagerId">,
+): string | undefined {
+  if (agent.privateManagerId !== null) return agent.privateManagerId;
+
+  return agent.kind === AGENT_KIND.MANAGER ? agent.id : undefined;
+}
+
+export function memoriesRecalledBy(
+  agent: Pick<Agent, "id" | "kind" | "privateManagerId">,
+): MemoryScope {
+  const managerId = memoryManagerOf(agent);
+
+  return managerId === undefined ? WORKSPACE_MEMORIES : managerMemories(managerId);
 }
 
 export function correctionScope(

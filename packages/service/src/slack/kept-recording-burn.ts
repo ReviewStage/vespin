@@ -10,7 +10,13 @@ import { isVideoType, MEDIA_EXTENSION } from "@repo/features/conversation-pictur
 import type { RecordingComparisonWire, RecordingMark } from "@repo/features/recording-wire";
 import { MAX_MEDIA_FILE_BYTES, MP4_TYPE } from "@repo/features/video-signature";
 import { Effect, Option } from "effect";
-import { agentAnswerReach, answerableTaskIds } from "../agents/answer-reach.js";
+import {
+  agentAnswerReach,
+  answerableTaskIds,
+  holderRefusal,
+  SIDE_USE,
+  sharedAbroad,
+} from "../agents/answer-reach.js";
 import type { InboxSandboxDoor } from "../agents/coder-host/inbox-image.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { attachmentBytes } from "../storage/attachment-bytes.js";
@@ -149,24 +155,43 @@ export const storeBurnedComparisonSlackVideo = (
     },
   );
 
-export function readReachedKeptMedia(
-  agent: Agent,
-  id: string,
-): Effect.Effect<Option.Option<KeptMedia>, StoreFailure, DatabaseServices> {
-  return Effect.gen(function* () {
+const readShownMedia = (agent: Agent, id: string) =>
+  Effect.gen(function* () {
     const reader = { userId: agent.userId, organizationId: agent.organizationId };
     const found = yield* readWorkspaceShownPicture(reader, id);
 
     if (Option.isNone(found)) return Option.none();
-    const { picture, taskId, comparison } = found.value;
-    const media = { id, picture, ...(comparison === undefined ? undefined : { comparison }) };
+    const { picture, taskId, agentId, comparison } = found.value;
+    const media: KeptMedia = { id, picture, comparison };
+    const reach = sharedAbroad(agentAnswerReach(agent));
 
-    if (taskId === null || taskId === agent.taskId) return Option.some(media);
-    const reached = yield* answerableTaskIds(agentAnswerReach(agent), agent.userId, [taskId]);
+    if (taskId === agent.taskId && taskId !== null) return Option.some({ media, shared: true });
 
-    return reached.has(taskId) ? Option.some(media) : Option.none();
+    if (taskId !== null) {
+      const reached = yield* answerableTaskIds(reach, agent.userId, [taskId]);
+
+      return Option.some({ media, shared: reached.has(taskId) });
+    }
+
+    const held = { taskId, agentId };
+    const hidden = yield* holderRefusal(reach, agent.userId, held, SIDE_USE.READ, "hidden");
+
+    return Option.some({ media, shared: hidden === undefined });
   });
-}
+
+export const readSharedKeptMedia = (
+  agent: Agent,
+  id: string,
+): Effect.Effect<Option.Option<KeptMedia>, StoreFailure, DatabaseServices> =>
+  Effect.map(readShownMedia(agent, id), (found) =>
+    Option.isSome(found) && found.value.shared ? Option.some(found.value.media) : Option.none(),
+  );
+
+export const keptFromSlack = (
+  agent: Agent,
+  id: string,
+): Effect.Effect<boolean, StoreFailure, DatabaseServices> =>
+  Effect.map(readShownMedia(agent, id), (found) => Option.isSome(found) && !found.value.shared);
 
 export function keptMediaName(media: KeptMedia): string {
   return `${media.id}.${MEDIA_EXTENSION[media.picture.contentType]}`;
@@ -241,7 +266,7 @@ export const burnedKeptMedia = (
       beforeId === undefined
         ? undefined
         : Option.getOrUndefined(
-            yield* readReachedKeptMedia(agent, beforeId).pipe(
+            yield* readSharedKeptMedia(agent, beforeId).pipe(
               Effect.tapError(logStoreFailure),
               Effect.orElseSucceed(() => Option.none<KeptMedia>()),
             ),

@@ -42,6 +42,7 @@ import {
 } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { readAccountPerson } from "../accounts/account-person.js";
+import { onPrivateSide } from "../agents/answer-reach.js";
 import { type ConnectorService, IntegrationConnect } from "../integrations/integration-connect.js";
 import { readIntegrationConnections } from "../integrations/integration-store.js";
 import { BlobStore, logBlobStoreFailure } from "../storage/blob-store.js";
@@ -1593,6 +1594,8 @@ export const slackBotFromEnvironment: Layer.Layer<
 
     const forAgent: SlackBotService["forAgent"] = (agent) =>
       Effect.gen(function* () {
+        if (onPrivateSide(agent)) return yield* sharedBotFor(forWorkspace, agent);
+
         const app = yield* slackManagerAppOfAgent(ring.value, agent.organizationId, agent.id).pipe(
           Effect.catch((failure) =>
             Effect.as(

@@ -244,7 +244,7 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
   );
 
   it.effect(
-    "a Manager's agent ends its description with who asked, linked to the chat message or the Slack thread the line came from, and its own page",
+    "a Manager's agent ends its description with who asked, linked to the chat message or the Slack thread the line came from, and its own page, and on a private task links neither",
     () =>
       Effect.gen(function* () {
         const managers = yield* openManagersAgent(52);
@@ -314,6 +314,18 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
         assert.equal(
           JSON.parse(fromSlack.openings[0]?.body ?? "{}").body,
           `${INPUT.body}\n\n${footer(SLACK_PERMALINK)}`,
+        );
+
+        const onPrivateTask = {
+          ...managers,
+          agent: { ...agent, isPrivate: true, privateManagerId: manager.agent.id },
+        };
+
+        const fromPrivate = yield* open(onPrivateTask, managers.target, opened);
+
+        assert.equal(
+          JSON.parse(fromPrivate.openings[0]?.body ?? "{}").body,
+          `${INPUT.body}\n\n${footer("").replace("[Requested by Dana Owner]()", "Requested by Dana Owner")}`,
         );
       }),
   );

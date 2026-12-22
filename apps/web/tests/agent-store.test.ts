@@ -107,6 +107,7 @@ function listedLine({
   managerTemplate: _managerTemplate,
   instructions: _instructions,
   isPrivate: _isPrivate,
+  privateManagerId: _privateManagerId,
   ...row
 }: Agent) {
   const brief =

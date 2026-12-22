@@ -50,7 +50,11 @@ import {
   type KeptRecordingPair,
   sampleOf,
 } from "../../inbox/inbox-store.js";
-import { burnedKeptRecording, readReachedKeptMedia } from "../../slack/kept-recording-burn.js";
+import {
+  burnedKeptRecording,
+  keptFromSlack,
+  readSharedKeptMedia,
+} from "../../slack/kept-recording-burn.js";
 import type { SlackBot, SlackUpload } from "../../slack/slack-bot.js";
 import { managerWordsNamed, postChatReplyToSlack } from "../../slack/slack-chat-mirror.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
@@ -393,7 +397,7 @@ function keptSlackVideo(
   if (!isLowercaseUuid(path)) return Effect.succeed(undefined);
 
   return Effect.gen(function* () {
-    const media = yield* readReachedKeptMedia(manager, path);
+    const media = yield* readSharedKeptMedia(manager, path);
 
     if (Option.isNone(media) || !isVideoType(media.value.picture.contentType)) return undefined;
     const { picture, comparison } = media.value;
@@ -402,7 +406,7 @@ function keptSlackVideo(
     const before =
       beforeId === undefined
         ? undefined
-        : Option.getOrUndefined(yield* readReachedKeptMedia(manager, beforeId));
+        : Option.getOrUndefined(yield* readSharedKeptMedia(manager, beforeId));
 
     const burned = yield* burnedKeptRecording(sandbox, media.value, before, {});
 
@@ -435,6 +439,8 @@ function slackPictureOf(
     if (!("id" in attachment) || extension === undefined) return undefined;
     const title = attachment.caption ?? attachment.name;
     const titled = title === undefined || title === "" ? undefined : { title };
+
+    if (isLowercaseUuid(path) && (yield* keptFromSlack(manager, path))) return undefined;
     const video = yield* keptSlackVideo(manager, sandbox, path);
 
     if (video !== undefined) {

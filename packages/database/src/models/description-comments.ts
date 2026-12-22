@@ -367,11 +367,19 @@ const PageAskSchema = Schema.Struct({ userId: Schema.String, pageId: Schema.Stri
 
 const findPage = SqlSchema.findOneOption({
   Request: PageAskSchema,
-  Result: Schema.Struct({ workspaceId: Schema.String, taskId: Schema.NullOr(Schema.String) }),
+  Result: Schema.Struct({
+    workspaceId: Schema.String,
+    taskId: Schema.NullOr(Schema.String),
+    agentId: Schema.NullOr(Schema.String),
+  }),
   execute: ({ userId, pageId }) =>
     Database.use((db) =>
       db
-        .select({ workspaceId: taskPageVersion.workspaceId, taskId: taskPageVersion.taskId })
+        .select({
+          workspaceId: taskPageVersion.workspaceId,
+          taskId: taskPageVersion.taskId,
+          agentId: taskPageVersion.agentId,
+        })
         .from(taskPageVersion)
         .where(and(eq(taskPageVersion.pageId, pageId), pageReadableBy(userId)))
         .orderBy(desc(taskPageVersion.version))
@@ -2246,6 +2254,31 @@ export function readCommentThreadHome(
       taskId,
       workspaceId: homedIn,
     }));
+  });
+}
+
+export interface CommentThreadHolder {
+  readonly taskId: string | null;
+  readonly agentId: string | null;
+}
+
+export function readCommentThreadHolder(
+  userId: string,
+  threadId: string,
+): TaskStoreEffect<Option.Option<CommentThreadHolder>> {
+  return Effect.gen(function* () {
+    const place = isUuid(threadId)
+      ? yield* threadReached(userId, threadId, REACH.READ, undefined)
+      : Option.none();
+
+    if (Option.isNone(place)) return Option.none();
+    const { home, taskId } = place.value;
+
+    if (taskId !== null) return Option.some({ taskId, agentId: null });
+
+    if ("attachmentId" in home) return yield* readCommentPicture(userId, home.attachmentId);
+
+    return "pageId" in home ? yield* findPage({ userId, pageId: home.pageId }) : Option.none();
   });
 }
 

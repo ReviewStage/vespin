@@ -165,7 +165,10 @@ import {
   answerableAgents,
   answerableTaskIds,
   answerReachOf,
+  PUBLIC_READ_ONLY,
   privateToAnother,
+  taskWriteRefusal,
+  writesAgent,
 } from "./answer-reach.js";
 import { queueOnPage } from "./coder-host/agent-queue-page.js";
 import {
@@ -1689,6 +1692,15 @@ export const workspaceAgentOf = (caller: AgentCaller, agentId: string) =>
     });
   });
 
+const writableAgentOf = (caller: AgentCaller, agentId: string) =>
+  Effect.map(workspaceAgentOf(caller, agentId), (found) => {
+    if (Option.isNone(found)) return Result.fail(AGENT_TOOL_REFUSAL.NO_AGENT);
+
+    return writesAgent(answerReachOf(callerAgent(caller)), found.value.agent)
+      ? Result.succeed(found.value)
+      : Result.fail(PUBLIC_READ_ONLY);
+  });
+
 export const answerableAgentOf = (caller: AgentCaller, agentId: string) =>
   Effect.gen(function* () {
     const found = yield* workspaceAgentOf(caller, agentId);
@@ -2651,6 +2663,15 @@ export function runStartAgent(
         if (!reached) return agentToolRejected(START_AGENT_REFUSAL.NO_SUCH_TASK);
       }
 
+      const sideRefused = yield* taskWriteRefusal(
+        answerReachOf(calling),
+        userId,
+        taskId,
+        from === undefined ? START_AGENT_REFUSAL.NO_SUCH_TASK : START_AGENT_REFUSAL.NO_SOURCE,
+      );
+
+      if (sideRefused !== undefined) return agentToolRejected(sideRefused);
+
       const branchless =
         from === undefined
           ? yield* branchNeededRefusal(caller, taskId, asked.success.branch, "Not started")
@@ -3036,6 +3057,15 @@ export function runUpdateTask(
         return agentToolRejected(UPDATE_TASK_REFUSAL.NO_TASK);
       }
 
+      const sideRefused = yield* taskWriteRefusal(
+        answerReachOf(callerAgent(caller)),
+        userId,
+        taskId,
+        UPDATE_TASK_REFUSAL.NO_TASK,
+      );
+
+      if (sideRefused !== undefined) return agentToolRejected(sideRefused);
+
       const placing =
         sectionId === undefined
           ? undefined
@@ -3219,10 +3249,10 @@ export function runStopAgent(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const found = yield* workspaceAgentOf(caller, agentId);
+      const found = yield* writableAgentOf(caller, agentId);
 
-      if (Option.isNone(found)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
-      const { agent, task } = found.value;
+      if (Result.isFailure(found)) return agentToolRejected(found.failure);
+      const { agent, task } = found.success;
       const stop = yield* Effect.result(stopOf(call, agent));
 
       if (Result.isFailure(stop)) {
@@ -3280,10 +3310,10 @@ const archiveOrBringBack = (
   orStoreRefusal(
     Effect.gen(function* () {
       const { caller } = call;
-      const found = yield* workspaceAgentOf(caller, agentId);
+      const found = yield* writableAgentOf(caller, agentId);
 
-      if (Option.isNone(found)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
-      const { agent, task } = found.value;
+      if (Result.isFailure(found)) return agentToolRejected(found.failure);
+      const { agent, task } = found.success;
 
       if (archived && isChiefOfStaff(agent)) {
         return agentToolRejected(ARCHIVE_AGENT_REFUSAL.CHIEF_OF_STAFF);
@@ -3360,18 +3390,18 @@ export function runUpdateAgent(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const found = yield* workspaceAgentOf(caller, agentId);
+      const found = yield* writableAgentOf(caller, agentId);
 
-      if (Option.isNone(found)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
-      const { task } = found.value;
+      if (Result.isFailure(found)) return agentToolRejected(found.failure);
+      const { task } = found.success;
 
-      if (title !== undefined && isChiefOfStaff(found.value.agent)) {
+      if (title !== undefined && isChiefOfStaff(found.success.agent)) {
         return agentToolRejected(UPDATE_AGENT_REFUSAL.CHIEF_OF_STAFF_NAME);
       }
 
       if (
         (face !== undefined || instructions !== undefined) &&
-        found.value.agent.kind !== AGENT_KIND.MANAGER
+        found.success.agent.kind !== AGENT_KIND.MANAGER
       ) {
         return agentToolRejected(UPDATE_AGENT_REFUSAL.NOT_A_MANAGER);
       }
@@ -3389,7 +3419,7 @@ export function runUpdateAgent(
       const routeRead =
         asked === undefined
           ? undefined
-          : yield* Effect.result(choiceRouteOf(found.value.agent, asked));
+          : yield* Effect.result(choiceRouteOf(found.success.agent, asked));
 
       if (routeRead !== undefined && Result.isFailure(routeRead)) {
         const { failure } = routeRead;
@@ -3431,8 +3461,8 @@ export function runUpdateAgent(
 
       const chosen = yield* Effect.result(
         choice === undefined
-          ? changedAgent(member, found.value.agent, changes)
-          : agentChoiceWritten(member, found.value.agent, choice, changes),
+          ? changedAgent(member, found.success.agent, changes)
+          : agentChoiceWritten(member, found.success.agent, choice, changes),
       );
 
       if (Result.isFailure(chosen)) return yield* choiceWriteRejected(chosen.failure);

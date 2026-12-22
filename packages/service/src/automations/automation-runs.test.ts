@@ -36,6 +36,8 @@ import {
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
+  openAccount,
+  openPrivateManager,
   openRunningTurn,
   startTask,
 } from "@repo/database/testing";
@@ -346,6 +348,32 @@ const runRow = (runId: string) =>
   );
 
 it.layer(SUITE)("an automation's runs", (it) => {
+  it.effect(
+    "a private Manager's automation starts its agent on a private task of that Manager",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, automation, workspaceId } = yield* openAutomation();
+        const manager = yield* openPrivateManager(owner, workspaceId);
+        const teammate = yield* openAccount;
+        yield* joinWorkspace(workspaceId, teammate);
+
+        yield* Database.use((db) =>
+          db
+            .update(automationTable)
+            .set({ privateManagerId: manager.id })
+            .where(eq(automationTable.id, automation.id)),
+        );
+
+        const run = yield* runNow({ ...automation, privateManagerId: manager.id });
+        const agentId = yield* agentOfRun(agentSessions, run);
+        const started = Option.getOrThrow(yield* readAgent(owner, agentId));
+
+        expect(started.privateManagerId).toBe(manager.id);
+        expect(Option.isNone(yield* readAgent(teammate, agentId))).toBe(true);
+      }),
+  );
+
   it.effect(
     "the agent an automation hands every run to keeps a scheduled run's trail, and a member's run that starts it names no requester on it, since its later runs reuse that agent",
     () =>

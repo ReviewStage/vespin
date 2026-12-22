@@ -57,6 +57,9 @@ export const automation = pgTable(
     targetAgentId: uuid("target_agent_id").references(() => agentTable.id, {
       onDelete: "set null",
     }),
+    privateManagerId: uuid("private_manager_id").references(() => agentTable.id, {
+      onDelete: "cascade",
+    }),
     archiveSuccessful: boolean("archive_successful").notNull().default(false),
     slackDelivery: boolean("slack_delivery").notNull().default(false),
     preset: text("preset"),

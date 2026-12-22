@@ -68,6 +68,7 @@ import { readEither } from "@repo/wire/effect";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Duration, Effect, Exit, Option, Predicate, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { onPrivateSide } from "../agents/answer-reach.js";
 import { calledId } from "../agents/called-id.js";
 import { linkCause, recordedOrigins, type WorkCause } from "../agents/coder-host/from-message.js";
 import { slackThreadChat } from "../agents/coder-host/manager-chat-line.js";
@@ -1059,7 +1060,7 @@ const sendToAgent = Effect.fnUntraced(function* (
 ) {
   const agent = Option.filter(
     yield* agentTakingMessage(userId, agentId, readVisibleAgent),
-    (read) => read.archivedAt === null,
+    (read) => read.archivedAt === null && !onPrivateSide(read),
   );
 
   if (Option.isNone(agent)) {
@@ -1670,7 +1671,7 @@ export function postTurnToSlack(
 
     if (!slack.configured) return;
 
-    if (Option.isNone(agent)) return;
+    if (Option.isNone(agent) || onPrivateSide(agent.value)) return;
     const bot = yield* slack.forAgent(agent.value);
 
     if (!bot.connected) return;

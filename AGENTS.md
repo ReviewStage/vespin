@@ -68,7 +68,8 @@ never hand-build one. A missing control or variant is added there.
 - A member's message that links to a Vespin chat or thread message keeps a
   copy of that message's author, time, words, and the name of its chat or
   thread, as the sender could read it, for anyone who can read the member's
-  message, unless the sender chose Only show link.
+  message, unless the sender chose Only show link. A link to a private Manager's
+  message keeps that copy only inside the same private Manager.
 - Stored files are shown only to those who can open what they belong to, and
   become unreachable once it is deleted. Saved secrets are sealed at rest.
   Disconnecting a Google account purges its results, as Google requires.

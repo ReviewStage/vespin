@@ -2,6 +2,7 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { readPageById } from "@repo/database/models/task-pages";
 import { decodeMention, homeLinksIn, MENTION_KIND } from "@repo/features/mention-link";
 import { Effect, Option } from "effect";
+import { type AnswerReach, seesPageOf } from "../agents/answer-reach.js";
 import { SANDBOX_DOOR_MAX_BYTES } from "../agents/workspace-mcp/sandbox-door.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { standalonePageDocument } from "../pages/standalone-page-document.js";
@@ -49,33 +50,40 @@ function pageUploadOf(
   userId: string,
   workspaceId: string,
   pageId: string,
+  reach: AnswerReach,
 ): Effect.Effect<
   Option.Option<{ readonly title: string; readonly bytes: Uint8Array }>,
   StoreFailure,
   DatabaseServices
 > {
-  return Effect.map(readPageById(userId, pageId, undefined), (found) =>
-    Option.flatMap(found, ({ workspaceId: home, page }) => {
-      if (home !== workspaceId) return Option.none();
-      const bytes = encoder.encode(standalonePageDocument(page.title, page.html));
+  return Effect.gen(function* () {
+    const found = yield* readPageById(userId, pageId, undefined);
 
-      return Option.some({ title: page.title, bytes });
-    }),
-  );
+    if (Option.isNone(found) || found.value.workspaceId !== workspaceId) return Option.none();
+    const { page, home } = found.value;
+
+    if (!(yield* seesPageOf(reach, userId, home))) return Option.none();
+    const bytes = encoder.encode(standalonePageDocument(page.title, page.html));
+
+    return Option.some({ title: page.title, bytes });
+  });
 }
 
 export function slackPageFilesOf(
   userId: string,
   workspaceId: string,
   text: string,
+  reach: AnswerReach,
 ): Effect.Effect<readonly SlackUpload[], never, DatabaseServices> {
+  if (reach.onPrivateSide) return Effect.succeed([]);
+
   return Effect.gen(function* () {
     const taken = new Set<string>();
     const uploads: SlackUpload[] = [];
     let room = SANDBOX_DOOR_MAX_BYTES;
 
     for (const pageId of pageIdsIn(text).slice(0, MAX_PAGE_FILES)) {
-      const page = yield* pageUploadOf(userId, workspaceId, pageId).pipe(
+      const page = yield* pageUploadOf(userId, workspaceId, pageId, reach).pipe(
         Effect.tapError(logStoreFailure),
         Effect.orElseSucceed(() => Option.none()),
       );

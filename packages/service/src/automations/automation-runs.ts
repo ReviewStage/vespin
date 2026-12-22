@@ -567,10 +567,15 @@ const runTaskOf = Effect.fnUntraced(function* (
         githubAccess: GITHUB_ACCESS.APP,
         status: TASK_STATUS.IN_PROGRESS,
         assigneeId: userId,
+        ...(automation.privateManagerId === null
+          ? undefined
+          : { managerAgentId: automation.privateManagerId }),
         text: "",
       }).pipe(
         Effect.as(true),
-        Effect.catchTag("TaskAssigneeNotMember", () => Effect.succeed(false)),
+        Effect.catchTag(["TaskAssigneeNotMember", "TaskManagerRefused"], () =>
+          Effect.succeed(false),
+        ),
       );
 
       if (!made) return Option.none<string>();

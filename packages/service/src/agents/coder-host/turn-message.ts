@@ -8,7 +8,6 @@ import {
 } from "@repo/database/models/agent-store";
 import { readDescriptionCommentThreads } from "@repo/database/models/description-comments";
 import { listRevisions } from "@repo/database/models/description-revisions";
-import { WORKSPACE_MEMORIES } from "@repo/database/models/memory-store";
 import { turnsBefore } from "@repo/database/models/message-reads";
 import { pendingRunnerHanded } from "@repo/database/models/runner-line-store";
 import { readTask } from "@repo/database/models/task-store";
@@ -17,7 +16,7 @@ import { AGENT_KIND } from "@repo/features/agent-wire";
 import { workingStyleFrom } from "@repo/settings";
 import type { WireValue } from "@repo/wire";
 import { Effect, Option, Result, Schema } from "effect";
-import { managerMemories, matchWorkspaceMemories } from "../../accounts/workspace-memories.js";
+import { matchWorkspaceMemories, memoriesRecalledBy } from "../../accounts/workspace-memories.js";
 import { SERVER_MEMORY_SEARCH_VIA } from "../../events/server-events.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { standingContext } from "../agent-runtime/standing-context.js";
@@ -160,7 +159,7 @@ const memoriesOf = (agent: Agent, words: string) =>
       agent.userId,
       agent.organizationId,
       words,
-      agent.kind === AGENT_KIND.MANAGER ? managerMemories(agent.id) : WORKSPACE_MEMORIES,
+      memoriesRecalledBy(agent),
     );
 
     if (Option.isNone(searched)) return undefined;

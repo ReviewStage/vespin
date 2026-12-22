@@ -60,6 +60,7 @@ const proposalConfirmed: SetupConfirm = (reach, ask) => {
         { ...request, id, workspaceId: reach.workspaceId },
         SERVER_AUTOMATION_SOURCE.MEMBER,
         runsOn,
+        null,
       ),
       ({ automation }) =>
         automation.name === request.name ? Effect.void : Effect.fail(HOSTED_REFUSAL.ID_TAKEN),

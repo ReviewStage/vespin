@@ -136,6 +136,7 @@ import {
 import { TaskAgentUnstopped } from "./task-store.js";
 import {
   AGENT_IS_PRIVATE,
+  AGENT_PRIVATE_MANAGER_ID,
   agentMessageableBy,
   agentReachableBy,
   agentVisibleTo,
@@ -179,6 +180,7 @@ export interface Agent {
   readonly face?: ManagerFace | null;
   readonly managerRole?: ManagerRole | null;
   readonly isPrivate: boolean;
+  readonly privateManagerId: string | null;
   readonly managerTemplate?: ManagerTemplate | null;
   readonly instructions?: string | null;
   readonly createdAt: Date;
@@ -195,7 +197,10 @@ export function agentTaskId(agent: Pick<Agent, "id" | "taskId">): string {
 }
 
 export interface AgentLine
-  extends Omit<Agent, "automationOrigin" | "descriptionSnapshot" | "prompt" | "isPrivate"> {
+  extends Omit<
+    Agent,
+    "automationOrigin" | "descriptionSnapshot" | "prompt" | "isPrivate" | "privateManagerId"
+  > {
   readonly automationName: string | null;
   readonly brief: AgentBrief;
 }
@@ -328,6 +333,7 @@ const AGENT_COLUMNS = {
   face: agentTable.face,
   managerRole: agentTable.managerRole,
   isPrivate: AGENT_IS_PRIVATE,
+  privateManagerId: AGENT_PRIVATE_MANAGER_ID,
   managerTemplate: agentTable.managerTemplate,
   instructions: agentTable.instructions,
   createdAt: agentTable.createdAt,
@@ -393,6 +399,7 @@ export function agentLineOf(agent: Agent): AgentLine {
     managerTemplate: _managerTemplate,
     instructions: _instructions,
     isPrivate: _isPrivate,
+    privateManagerId: _privateManagerId,
     ...line
   } = agent;
 
@@ -501,6 +508,7 @@ const AgentRowSchema = Schema.Struct({
   face: Schema.NullOr(managerFaceSchema),
   managerRole: Schema.NullOr(Schema.Literals(Object.values(MANAGER_ROLE))),
   isPrivate: Schema.Boolean,
+  privateManagerId: Schema.NullOr(Schema.String),
   managerTemplate: Schema.NullOr(Schema.Literals(MANAGER_TEMPLATES)),
   instructions: Schema.NullOr(Schema.String),
   createdAt: InstantColumnSchema,
@@ -517,6 +525,7 @@ const {
   managerTemplate: _managerTemplate,
   instructions: _instructions,
   isPrivate: _isPrivate,
+  privateManagerId: _privateManagerId,
   ...LINE_ROW_FIELDS
 } = AgentRowSchema.fields;
 
