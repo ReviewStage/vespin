@@ -278,6 +278,7 @@ export type NewAgent = AgentPlace & {
   readonly managerRole?: ManagerRole | undefined;
   readonly managerTemplate?: ManagerTemplate | undefined;
   readonly instructions?: string | undefined;
+  readonly privateTo?: readonly string[] | undefined;
 };
 
 export interface NewAgentRepository {
@@ -750,13 +751,25 @@ const insertAgent = SqlSchema.findOne({
     ),
 });
 
-const insertManagerOwner = SqlSchema.void({
-  Request: Schema.Struct({ agentId: Schema.String, userId: Schema.String, now: Schema.Date }),
-  execute: ({ agentId, userId, now }) =>
+const insertManagerMembers = SqlSchema.void({
+  Request: Schema.Struct({
+    agentId: Schema.String,
+    ownerId: Schema.String,
+    memberIds: Schema.Array(Schema.String),
+    now: Schema.Date,
+  }),
+  execute: ({ agentId, ownerId, memberIds, now }) =>
     Database.use((db) =>
-      db
-        .insert(managerMember)
-        .values({ agentId, userId, role: MANAGER_MEMBER_ROLE.OWNER, addedAt: now }),
+      db.insert(managerMember).values([
+        { agentId, userId: ownerId, role: MANAGER_MEMBER_ROLE.OWNER, addedAt: now },
+        ...memberIds.map((userId) => ({
+          agentId,
+          userId,
+          role: MANAGER_MEMBER_ROLE.MEMBER,
+          addedBy: ownerId,
+          addedAt: now,
+        })),
+      ]),
     ),
 });
 
@@ -2723,6 +2736,12 @@ export function createAgent(
           return Option.some({ agent: held.value, created: false });
         }
 
+        const memberIds = (started.privateTo ?? []).filter((memberId) => memberId !== userId);
+
+        for (const memberId of memberIds) {
+          if (!(yield* isWorkspaceMember(memberId, organizationId))) return Option.none();
+        }
+
         const now = yield* DateTime.nowAsDate;
 
         const conversation = yield* insertAgentConversation({
@@ -2731,7 +2750,8 @@ export function createAgent(
           now,
         }).pipe(Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)));
 
-        const servesOne = started.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF;
+        const isPrivate =
+          started.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF || started.privateTo !== undefined;
 
         const { txid, ...row } = yield* insertAgent({
           ...(started.id === undefined ? undefined : { id: started.id }),
@@ -2765,7 +2785,7 @@ export function createAgent(
           sandboxProvider: started.sandboxProvider ?? null,
           permissionMode: started.permissionMode ?? AGENT_PERMISSION_MODE.FULL_ACCESS,
           managerRole: started.managerRole ?? null,
-          visibility: servesOne ? VISIBILITY.PRIVATE : VISIBILITY.PUBLIC,
+          visibility: isPrivate ? VISIBILITY.PRIVATE : VISIBILITY.PUBLIC,
           managerTemplate:
             (started.kind === AGENT_KIND.MANAGER ? started.managerTemplate : undefined) ?? null,
           instructions:
@@ -2773,7 +2793,9 @@ export function createAgent(
           now,
         }).pipe(Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)));
 
-        if (servesOne) yield* insertManagerOwner({ agentId: row.id, userId, now });
+        if (isPrivate) {
+          yield* insertManagerMembers({ agentId: row.id, ownerId: userId, memberIds, now });
+        }
 
         const made =
           row.kind === AGENT_KIND.MANAGER

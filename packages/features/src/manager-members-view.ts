@@ -17,6 +17,7 @@ export const MANAGER_MEMBER_FAILURE = failureSetOf({
   list: managerMembersContract.list,
   add: managerMembersContract.add,
   remove: managerMembersContract.remove,
+  makePrivate: managerMembersContract.makePrivate,
 });
 
 export type ManagerMemberFailure =
@@ -48,6 +49,34 @@ export function managerMemberRefusedNote(failure: ManagerMemberFailure): string 
       return "This Manager or person can't be found.";
     default:
       return "Couldn't change the members.";
+  }
+}
+
+export const MANAGER_VISIBILITY_WORDS = {
+  LABEL: "Visibility",
+  PUBLIC: "Public",
+  PRIVATE: "Private",
+  MAKE: "Make private",
+  MAKING: "Making private",
+} as const;
+
+export function managerMadePrivateLines(starter: string | undefined): readonly string[] {
+  return [
+    `Only ${starter === undefined ? "you" : `${starter} and you`} can open it and its tasks.`,
+    starter === undefined ? "You own it and pay for it." : `${starter} owns it and pays for it.`,
+    "Everyone else is unassigned, and links to other tasks are removed.",
+    "It can't be made public again.",
+  ];
+}
+
+export function managerNotMadePrivateNote(failure: ManagerMemberFailure): string {
+  switch (failure) {
+    case MANAGER_MEMBER_FAILURE.NOT_PERMITTED:
+      return "It's on Slack, or the person who started it left the workspace.";
+    case MANAGER_MEMBER_FAILURE.NOT_FOUND:
+      return "This Manager can't be found.";
+    default:
+      return "Couldn't make it private.";
   }
 }
 

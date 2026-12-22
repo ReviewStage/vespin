@@ -1707,6 +1707,12 @@ export class HostedAgentClient {
     return hostedCall(this.#hosted.managerMembers.remove, { id: agentId, userId });
   }
 
+  makePrivate(
+    agentId: string,
+  ): Effect.Effect<ManagerMembersAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.managerMembers.makePrivate, { id: agentId });
+  }
+
   saveVariables(
     agentId: string,
     body: AgentVariablesSaveRequest,

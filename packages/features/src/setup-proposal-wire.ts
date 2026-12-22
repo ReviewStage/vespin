@@ -26,7 +26,7 @@ const automationProposalSchema = EffectSchema.Struct({
 const managerProposalSchema = EffectSchema.Struct({
   kind: EffectSchema.Literal(SETUP_PROPOSAL_KIND.MANAGER),
   request: managerCreateRequestSchema.mapFields(
-    Struct.omit(["id", "idempotencyKey", "workspaceId", "proposal"]),
+    Struct.omit(["id", "idempotencyKey", "workspaceId", "proposal", "privateTo"]),
   ),
 });
 

@@ -4,8 +4,9 @@ import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
-import { readAgent, readAgentRouting } from "@repo/database/models/agent-store";
+import { readAgent, readAgentRouting, readVisibleAgent } from "@repo/database/models/agent-store";
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
+import { listManagerMembers } from "@repo/database/models/manager-member-store";
 import { removeProviderKey } from "@repo/database/models/provider-key-store";
 import {
   claimRuntimeSession,
@@ -18,6 +19,7 @@ import { user } from "@repo/database/schemas/auth";
 import { device } from "@repo/database/schemas/device";
 import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages } from "@repo/database/schemas/storage";
+import { MANAGER_MEMBER_ROLE } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import {
@@ -304,6 +306,48 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         );
         assert.ok(Result.isFailure(manager));
         assert.equal(manager.failure, HOSTED_REFUSAL.ID_TAKEN);
+      }),
+  );
+
+  it.effect(
+    "a Manager made private is read by its creator and the members named with it, never by another in the workspace, and naming someone outside the workspace makes none",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openConnectedWorkspace;
+        const named = yield* openGithubUser();
+        const other = yield* openGithubUser();
+        const outsider = yield* openGithubUser();
+        yield* joinWorkspace(workspaceId, named);
+        yield* joinWorkspace(workspaceId, other);
+        const { agentSessions } = fakeAgentSessions();
+
+        const made = (privateTo: readonly string[]) =>
+          Effect.result(
+            startManager(agentSessions, owner, {
+              idempotencyKey: randomUUID(),
+              workspaceId,
+              name: "Fundraise",
+              runsOn: { machine: AGENT_MACHINE.VERCEL },
+              model: AGENT_DEFAULT_CHOICE.model,
+              effort: "high",
+              privateTo,
+            }).pipe(Effect.provide(services)),
+          );
+
+        const refused = yield* made([outsider]);
+        const { agent } = Result.getOrThrow(yield* made([named]));
+
+        const members = yield* listManagerMembers(agent.id);
+
+        expect(Result.isFailure(refused) && refused.failure).toEqual(HOSTED_REFUSAL.NOT_FOUND);
+        expect(members.map(({ userId, role }) => [userId, role]).sort()).toEqual(
+          [
+            [owner, MANAGER_MEMBER_ROLE.OWNER],
+            [named, MANAGER_MEMBER_ROLE.MEMBER],
+          ].sort(),
+        );
+        expect(Option.isSome(yield* readVisibleAgent(named, agent.id))).toBe(true);
+        expect(Option.isNone(yield* readVisibleAgent(other, agent.id))).toBe(true);
       }),
   );
 
