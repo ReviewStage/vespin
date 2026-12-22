@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";
@@ -94,11 +94,11 @@ it.layer(getTestDB())("a member's own MCP servers", (it) => {
       const before = yield* readCustomMcpServer(dean, "tracker");
       const at = new Date(2);
 
-      assert.equal(yield* renameCustomMcpServer(charles, held.id, { name: "taken", at }), false);
-      assert.equal(yield* replaceCustomMcpServer({ ...held, userId: charles, at }), false);
-      assert.deepEqual(yield* readCustomMcpServer(dean, "tracker"), before);
-      assert.equal(yield* renameCustomMcpServer(dean, held.id, { name: "docs", at }), true);
-      assert.deepEqual(yield* readCustomMcpServer(dean, "docs"), { ...before, name: "docs" });
+      expect(yield* renameCustomMcpServer(charles, held.id, { name: "taken", at })).toBe(false);
+      expect(yield* replaceCustomMcpServer({ ...held, userId: charles, at })).toBe(false);
+      expect(yield* readCustomMcpServer(dean, "tracker")).toEqual(before);
+      expect(yield* renameCustomMcpServer(dean, held.id, { name: "docs", at })).toBe(true);
+      expect(yield* readCustomMcpServer(dean, "docs")).toEqual({ ...before, name: "docs" });
     }),
   );
 
@@ -111,10 +111,9 @@ it.layer(getTestDB())("a member's own MCP servers", (it) => {
       yield* replaceCustomMcpServer({ ...held, url, at: new Date(2) });
       yield* keepCustomMcpTools(held, { tools: [], at: new Date(3) });
 
-      assert.deepEqual(
+      expect(
         (yield* listCustomMcpServers(dean)).map((each) => ({ url: each.url, tools: each.tools })),
-        [{ url, tools: TOOLS }],
-      );
+      ).toEqual([{ url, tools: TOOLS }]);
     }),
   );
 });

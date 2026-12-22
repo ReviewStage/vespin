@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { CUSTOM_MCP_AUTH } from "@repo/features/custom-mcp-wire";
 import { type ActPortClient, INTEGRATION_ACT_KIND } from "@repo/host/contract";
-import { test } from "vitest";
+import { expect, test } from "vitest";
 import { type ConnectBrowser, connectTabs } from "../src/app/connect-tab";
 
 const SIGN_IN_URL = "https://mcp.example.com/authorize";
@@ -142,5 +142,5 @@ test("renaming a custom MCP server opens no tab", async () => {
 
   await client[INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_UPDATE]({ server: "docs", name: "wiki" });
 
-  assert.deepEqual(tabs, []);
+  expect(tabs).toEqual([]);
 });
