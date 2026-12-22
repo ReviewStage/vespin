@@ -46,6 +46,14 @@ import {
 } from "./approvals.js";
 import { CheckoutSnapshots } from "./checkout-snapshot.js";
 import {
+  exchangeWords,
+  type ForkCall,
+  type ForkExchange,
+  noteForkCall,
+  readForkExchanges,
+  writeForkExchanges,
+} from "./fork-exchange.js";
+import {
   AgyToolCallSchema,
   kindOf,
   PERMISSION_ANSWER,
@@ -381,6 +389,7 @@ interface PromptAnswer {
 
 interface ForkPrompt {
   readonly heard: Heard;
+  readonly calls: Map<string, ForkCall>;
   readonly outgoing: Outgoing;
 }
 
@@ -463,6 +472,8 @@ interface GeminiLaunch {
   readonly threads: Set<string>;
   settledMessage: string | undefined;
   forkUsage: Usage | undefined;
+  exchanges: readonly ForkExchange[];
+  readonly keepExchanges: (exchanges: readonly ForkExchange[]) => Effect.Effect<void>;
   state: LaunchState;
   waiting: Outgoing[];
   compactNext: Outgoing | undefined;
@@ -703,6 +714,7 @@ const takeForkUpdate = Effect.fnUntraced(function* (
     return;
   }
 
+  if (fork.running !== undefined) noteForkCall(fork.running.calls, params.update);
   yield* seen.context.sink.emit({ ...notification, params: { ...params, sessionId: parent } });
 });
 
@@ -973,11 +985,13 @@ const sendPrompt = Effect.fn("agent-runner/gemini/sendPrompt")(function* (
 
   const instructions = launch.instructionsDue ? (launch.context.config.instructions ?? "") : "";
 
+  const words = compact ? outgoing.text : yield* withExchanges(launch, outgoing.text);
+
   const text = compact
     ? COMPACT_COMMAND
     : instructions.length > 0
-      ? withInstructions(instructions, outgoing.text)
-      : outgoing.text;
+      ? withInstructions(instructions, words)
+      : words;
 
   const content = yield* contentOf(launch, outgoing, text);
   launch.instructionsDue = compact;
@@ -1047,6 +1061,41 @@ function forksRunning(launch: GeminiLaunch): boolean {
   return [...launch.seen.forks.values()].some((fork) => fork.running !== undefined);
 }
 
+function exchangeOf(fork: Fork, prompt: ForkPrompt, finished: boolean): ForkExchange {
+  return {
+    thread: fork.thread,
+    message: prompt.outgoing.text,
+    said: prompt.heard.said,
+    calls: [...prompt.calls.values()],
+    finished,
+  };
+}
+
+const keepExchanges = Effect.fn("agent-runner/gemini/keepExchanges")(function* (
+  launch: GeminiLaunch,
+) {
+  const underWay = [...launch.seen.forks.values()].flatMap((fork) =>
+    fork.running === undefined ? [] : [exchangeOf(fork, fork.running, false)],
+  );
+
+  yield* launch.keepExchanges([...launch.exchanges, ...underWay]);
+});
+
+const withExchanges = Effect.fn("agent-runner/gemini/withExchanges")(function* (
+  launch: GeminiLaunch,
+  text: string,
+) {
+  const { exchanges } = launch;
+
+  if (exchanges.length === 0) return text;
+  launch.exchanges = [];
+
+  for (const { thread } of exchanges) launch.threads.add(thread);
+  yield* keepExchanges(launch);
+
+  return [text, ...exchanges.map(exchangeWords)].join("\n\n");
+});
+
 const promptFork = Effect.fn("agent-runner/gemini/promptFork")(function* (
   launch: GeminiLaunch,
   fork: Fork,
@@ -1054,8 +1103,9 @@ const promptFork = Effect.fn("agent-runner/gemini/promptFork")(function* (
 ) {
   yield* accepted(launch, outgoing.lines, undefined);
   const content = yield* contentOf(launch, outgoing, `${outgoing.text}\n\n${FORK_NOTE}`);
-  const prompt: ForkPrompt = { heard: yield* freshHeard, outgoing };
+  const prompt: ForkPrompt = { heard: yield* freshHeard, calls: new Map(), outgoing };
   fork.running = prompt;
+  yield* keepExchanges(launch);
 
   const ended = (answer: PromptAnswer): Signal => ({
     kind: SIGNAL.FORK_ENDED,
@@ -1199,10 +1249,28 @@ const takeForkEnded = Effect.fn("agent-runner/gemini/takeForkEnded")(function* (
     );
     yield* launch.agent.notify(ACP.CANCEL, { sessionId: fork.sessionId });
     yield* closeFork(launch, fork);
-    yield* handToParent(launch, merged([prompt.outgoing, ...waiting]), false);
+    yield* keepExchanges(launch);
+    const handed = merged([prompt.outgoing, ...waiting]);
+
+    yield* handToParent(
+      launch,
+      prompt.calls.size === 0
+        ? handed
+        : {
+            ...handed,
+            text: `${handed.text}\n\n${exchangeWords(exchangeOf(fork, prompt, false))}`,
+          },
+      false,
+    );
 
     return undefined;
   }
+
+  launch.exchanges = [
+    ...launch.exchanges,
+    exchangeOf(fork, prompt, answer.stopReason !== STOP_CANCELED),
+  ];
+  yield* keepExchanges(launch);
 
   if (waiting.length > 0) {
     yield* promptFork(launch, fork, merged(waiting));
@@ -1956,6 +2024,15 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
     threads: new Set(),
     settledMessage: undefined,
     forkUsage: undefined,
+    exchanges: readForkExchanges(home, opened.session.sessionId),
+    keepExchanges: (exchanges) =>
+      Effect.try(() => writeForkExchanges(home, opened.session.sessionId, exchanges)).pipe(
+        Effect.catch((failure) =>
+          Effect.logWarning(
+            `agent-runner: the forks' exchanges were not kept: ${detailOf(failure.cause)}`,
+          ),
+        ),
+      ),
     state: { kind: LAUNCH_STATE.IDLE, warm: config.warm === true },
     waiting: [],
     compactNext: undefined,
@@ -2033,6 +2110,7 @@ const closeLaunch = Effect.fn("agent-runner/gemini/closeLaunch")(function* (
   outcome: LaunchOutcome,
 ) {
   const { state } = launch;
+  yield* keepExchanges(launch);
   yield* cancelForks(launch);
 
   if (state.kind === LAUNCH_STATE.PROMPT) {
