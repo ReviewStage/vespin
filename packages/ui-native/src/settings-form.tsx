@@ -506,6 +506,7 @@ export function PictureRow({
 
 type ToggleRowProps = {
   readonly label: string;
+  readonly mark?: IntegrationMarkAsset | undefined;
   readonly detail?: string | undefined;
   readonly on: boolean;
   readonly disabled?: boolean | undefined;
@@ -521,6 +522,7 @@ interface ToggleRowLink {
 
 export function ToggleRow({
   label,
+  mark,
   detail,
   on,
   disabled: off = false,
@@ -542,7 +544,14 @@ export function ToggleRow({
         ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
       ]}
     >
-      <Text modifiers={[foregroundStyle(colors.TEXT)]}>{label}</Text>
+      {mark === undefined ? (
+        <Text modifiers={[foregroundStyle(colors.TEXT)]}>{label}</Text>
+      ) : (
+        <HStack spacing={SPACE_OFF_GRID.S2_5}>
+          <ConnectionMark mark={mark} />
+          <Text modifiers={[foregroundStyle(colors.TEXT)]}>{label}</Text>
+        </HStack>
+      )}
       {detail === undefined ? null : (
         <Text
           modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)]}

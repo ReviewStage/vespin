@@ -1,5 +1,6 @@
 import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
+import { MANAGER_CONNECTIONS_WORDS } from "@repo/features/manager-members-view";
 import type { SettingsDialogSection } from "@repo/ui";
 import { CloudCogIcon, GLYPH, PlugIcon } from "@repo/ui/icons";
 import { EntityGlyph } from "../entities/entity-glyph.js";
@@ -35,7 +36,11 @@ const PRIVATE_MANAGER_SETTINGS_SECTIONS: typeof MANAGER_SETTINGS_SECTIONS = [
   ...MANAGER_SETTINGS_SECTIONS.map((section) =>
     section.id === MANAGER_SETTINGS_SECTION.PEOPLE ? { ...section, title: "Members" } : section,
   ),
-  { id: MANAGER_SETTINGS_SECTION.CONNECTIONS, title: "Connections", icon: <PlugIcon /> },
+  {
+    id: MANAGER_SETTINGS_SECTION.CONNECTIONS,
+    title: MANAGER_CONNECTIONS_WORDS.HEAD,
+    icon: <PlugIcon />,
+  },
   {
     id: MANAGER_SETTINGS_SECTION.CLOUD_ENVIRONMENT,
     title: CLOUD_ENVIRONMENT_HEAD.PAGE,

@@ -610,6 +610,7 @@
         "managers",
         "manager-visibility",
         "manager-members",
+        "manager-connections",
         "manager-environment",
         "manager-chat",
         "manager-chat-asked",

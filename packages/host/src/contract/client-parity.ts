@@ -158,9 +158,6 @@ const IOS = {
   AGENT_VIEWERS: notYet(
     "Who else is viewing an agent shows on the desktop and the web first; iOS follows as its own task",
   ),
-  MANAGER_CONNECTIONS: notYet(
-    "A private Manager's connections are listed and changed on the desktop and the web first; iOS follows as its own task",
-  ),
   MANAGER_PEOPLE: notYet(
     "iOS's Manager Settings has no People section yet, so a Manager's followers are listed and changed on the desktop and the web",
   ),
@@ -387,8 +384,8 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_ADD_MEMBER]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_REMOVE_MEMBER]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MAKE_PRIVATE]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_ALLOWED_SERVERS]: panel(IOS.MANAGER_CONNECTIONS),
-  [PORT_ACT_KIND.AGENTS_ALLOW_SERVERS]: panel(IOS.MANAGER_CONNECTIONS),
+  [PORT_ACT_KIND.AGENTS_ALLOWED_SERVERS]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_ALLOW_SERVERS]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_ENVIRONMENT]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_ENVIRONMENT_SAVE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_ENVIRONMENT_DELETE]: EVERYWHERE,

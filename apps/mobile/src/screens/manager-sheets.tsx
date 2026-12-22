@@ -4,6 +4,7 @@ import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { IOS_TAB, iosAgentRoute, iosRouteOnTab } from "@repo/features/ios-app-links";
 import type { ManagerFace } from "@repo/features/manager-face";
 import {
+  MANAGER_CONNECTIONS_WORDS,
   MANAGER_MEMBER_FAILURE,
   MANAGER_MEMBERS_WORDS,
   MANAGER_VISIBILITY_WORDS,
@@ -127,6 +128,8 @@ const REPOSITORIES_ROUTE = "/manager-settings/repositories";
 const FACE_ROUTE = "/manager-settings/face";
 
 const MEMBERS_ROUTE = "/manager-settings/members";
+
+const CONNECTIONS_ROUTE = "/manager-settings/connections";
 
 const ENVIRONMENT_ROUTE = "/manager-settings/environment";
 
@@ -724,6 +727,13 @@ export function ManagerSettingsScreen() {
                     goes={PUSH_ROW_GOES.PAGE}
                     onPress={() =>
                       router.push({ pathname: MEMBERS_ROUTE, params: { agent: agentId } })
+                    }
+                  />
+                  <PushRow
+                    label={MANAGER_CONNECTIONS_WORDS.HEAD}
+                    goes={PUSH_ROW_GOES.PAGE}
+                    onPress={() =>
+                      router.push({ pathname: CONNECTIONS_ROUTE, params: { agent: agentId } })
                     }
                   />
                   <PushRow
