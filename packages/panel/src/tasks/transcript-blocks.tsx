@@ -49,13 +49,11 @@ import {
 import {
   agentCallLine,
   CALL_KIND,
-  CALL_MARK,
   CALL_WORDS,
   type CallKind,
   type CallLine,
   calledFile,
   callLine,
-  callPlace,
   isAgentCallKind,
   isCommandKind,
   type MadeCallKind,
@@ -193,7 +191,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import { ACTOR_SIZE, ActorGlyph, ActorLine, ActorMark, ActorRef } from "../actor-ref.js";
+import { ACTOR_SIZE, ActorGlyph, ActorMark, ActorRef } from "../actor-ref.js";
 import { FoldBody } from "../ai-elements/fold.js";
 import { MessageResponse } from "../ai-elements/message.js";
 import {
@@ -1608,13 +1606,14 @@ export function TranscriptTool({
 
   const line = reacted?.lineOf(calledLine) ?? calledLine;
   const command = isCommandKind(kind);
-  const macOwner = useContext(MacOwnerContext);
   const route = useContext(RoutedMachineContext);
 
   const unanswered =
     state === TOOL_PART_STATE.INPUT_STREAMING || state === TOOL_PART_STATE.INPUT_AVAILABLE;
 
-  const onMachine = machine ?? (unanswered ? route?.(namedMachine) : undefined);
+  const onMachine =
+    machine ?? (unanswered || namedMachine !== undefined ? route?.(namedMachine) : undefined);
+
   const machineCall = kind === CALL_KIND.MACHINE_COMMAND || kind === CALL_KIND.COMPUTER;
   const namedBelow = machineCall && machine !== undefined && notRunNamesMachine(notRun);
 
@@ -1663,17 +1662,6 @@ export function TranscriptTool({
           (command && input.kind === TOOL_BLOCK.COMMAND) || (!search && blockSays(input, subject))
         }
         placeChip={onMachineChip ?? serverChip}
-        place={
-          namedBelow ? undefined : machineCall && macOwner !== undefined ? (
-            <ActorLine>
-              {"On "}
-              <ActorRef actor={macOwner} sentence possessive />
-              {" Mac"}
-            </ActorLine>
-          ) : mcp || search ? undefined : (
-            callPlace({ kind, server }, CALL_MARK.LEADS)
-          )
-        }
         status={held?.status ?? (notRun === undefined ? undefined : machineNotRunLabel(notRun))}
         paused={held?.waiting}
         refused={refused}

@@ -11,7 +11,6 @@ import {
   type ToolBlock,
 } from "@repo/features/tool-call-block";
 import {
-  Badge,
   CARD_CORNER,
   CARD_LOOK,
   CARD_PADDING,
@@ -91,7 +90,6 @@ export interface ToolHeaderProps {
   chip?: ReactNode | undefined;
   subjectIsCode?: boolean;
   subjectInBody?: boolean;
-  place?: ReactNode | undefined;
   placeChip?: ReactNode | undefined;
   status?: ReactNode | undefined;
   paused?: boolean | undefined;
@@ -106,7 +104,6 @@ export function ToolLine({
   subject,
   chip,
   subjectIsCode = true,
-  place,
   placeChip,
   status,
   paused = false,
@@ -120,7 +117,6 @@ export function ToolLine({
   | "subject"
   | "chip"
   | "subjectIsCode"
-  | "place"
   | "placeChip"
   | "status"
   | "paused"
@@ -155,13 +151,8 @@ export function ToolLine({
           </span>
         )}
       </span>
-      {placeChip !== undefined ? (
+      {placeChip === undefined ? null : (
         <span className="tool-place flex flex-none items-center"> {placeChip}</span>
-      ) : place === undefined ? null : (
-        <span className="tool-place flex flex-none">
-          {" "}
-          <Badge>{place}</Badge>
-        </span>
       )}
       {status === undefined ? null : (
         <span className="tool-status flex-none whitespace-nowrap text-muted-foreground">
@@ -199,7 +190,6 @@ export function ToolHeader({
   chip,
   subjectIsCode = true,
   subjectInBody = false,
-  place,
   placeChip,
   status,
   paused,
@@ -217,7 +207,6 @@ export function ToolHeader({
         subject={previewed ? subject : undefined}
         chip={chip}
         subjectIsCode={subjectIsCode}
-        place={place}
         placeChip={placeChip}
         status={status}
         paused={paused}

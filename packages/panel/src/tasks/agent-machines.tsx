@@ -1,5 +1,5 @@
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
-import { machineName } from "@repo/features/machine-name";
+import { cleanMachineName, machineName } from "@repo/features/machine-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { DefaultMachine, WorkspaceToolsAnswer } from "@repo/features/workspace-tools-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -61,12 +61,28 @@ interface CallRouteMachine {
 
 export type CallRoute = (named: string | undefined) => CallRouteMachine | undefined;
 
+function machineNamed(
+  machines: readonly DefaultMachine[],
+  named: string,
+): DefaultMachine | undefined {
+  const byId = machines.find((listed) => listed.id === named);
+
+  if (byId !== undefined) return byId;
+  const wanted = cleanMachineName(named).toLowerCase();
+
+  const byName = machines.filter(
+    (listed) => cleanMachineName(listed.name).toLowerCase() === wanted,
+  );
+
+  return byName.length === 1 ? byName[0] : undefined;
+}
+
 function callRouteOf(tools: WorkspaceToolsAnswer | undefined): CallRoute {
   const routed = tools?.runOnMac?.machine;
   const machines = tools?.machines ?? [];
 
   return (named) => {
-    const machine = named === undefined ? routed : machines.find((listed) => listed.id === named);
+    const machine = named === undefined ? routed : machineNamed(machines, named);
 
     return machine === undefined ? undefined : { id: machine.id, name: machine.name };
   };
