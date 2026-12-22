@@ -78,7 +78,9 @@ appId: dev.vespin.ios
 - takeScreenshot: new-agent-picked
 - tapOn:
     id: "new-agent-attach"
-- assertVisible: "Photos"
+- assertVisible: "Take Photo or Video"
+- assertVisible: "Photo Library"
+- assertVisible: "Choose Files"
 - assertVisible: "Machine"
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-add
@@ -86,7 +88,7 @@ appId: dev.vespin.ios
     file: subflows/dismiss.yaml
     env:
       POINT: "50%, 40%"
-- assertNotVisible: "Photos"
+- assertNotVisible: "Photo Library"
 - tapOn: "Send"
 - extendedWaitUntil:
     notVisible: "Ask to make changes"

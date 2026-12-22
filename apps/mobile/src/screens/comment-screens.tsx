@@ -49,6 +49,7 @@ import { setStringAsync } from "expo-clipboard";
 import { randomUUID } from "expo-crypto";
 import { type Href, Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { attachMenu } from "../attach-menu.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useMemberPictures } from "../member-pictures.js";
 import { useNewestNote } from "../newest-note.js";
@@ -427,7 +428,7 @@ function CommentThread({
           onSend: reply.send,
           head: fieldHead(reply.pictures, replyNote),
           dictation: replyDictated.dictation,
-          onAdd: reply.pictures.attach,
+          addMenu: attachMenu(reply.pictures.attach),
           onDropPictures: reply.pictures.drop,
         }
       : {
@@ -626,7 +627,7 @@ function NewCommentSheet({
     onSend: start.onSend,
     head: fieldHead(start.pictures, note),
     dictation: dictated.dictation,
-    onAdd: start.pictures.attach,
+    addMenu: attachMenu(start.pictures.attach),
     onDropPictures: start.pictures.drop,
   };
 

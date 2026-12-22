@@ -239,7 +239,6 @@ type ComposerProps = {
   readonly sendHeld?: boolean | undefined;
   readonly sendAs?: ComposerSendAs | undefined;
   readonly sendLabel?: string | undefined;
-  readonly onAdd?: (() => void) | undefined;
   readonly addMenu?: ComposerMenu | undefined;
   readonly call?: ComposerCall | undefined;
   readonly onStop?: (() => void) | undefined;
@@ -750,37 +749,12 @@ const ADD_TEST_ID = "composer-add";
 
 function AddPress({
   menu,
-  onAdd,
   testId = ADD_TEST_ID,
 }: {
   readonly menu?: ComposerMenu | undefined;
-  readonly onAdd?: (() => void) | undefined;
   readonly testId?: string | undefined;
 }) {
-  const colors = useColors();
-  const addSize = useScaledSize(MARK_SIZE.ACTION_GLYPH);
-
-  if (menu !== undefined) return <AddMenu menu={menu} testId={testId} />;
-
-  if (onAdd === undefined) return null;
-
-  return (
-    <Button
-      onPress={onAdd}
-      modifiers={[
-        buttonStyle("borderless"),
-        accessibilityLabel(ADD_LABEL),
-        accessibilityIdentifier(testId),
-      ]}
-    >
-      <Image
-        {...glyphImage(GLYPH.ADD)}
-        size={addSize}
-        color={colors.TEXT}
-        modifiers={PRESS_FRAME}
-      />
-    </Button>
-  );
+  return menu === undefined ? null : <AddMenu menu={menu} testId={testId} />;
 }
 
 interface ComposerParts {
@@ -889,7 +863,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
 
   const pill = standsAsPill(props.look);
   const apart = pillStandsApart({ pill, oneLine, focused, words });
-  const leads = pill && !apart && (props.addMenu !== undefined || props.onAdd !== undefined);
+  const leads = pill && !apart && props.addMenu !== undefined;
 
   const focusChanged = (now: boolean) => {
     setFocused(now);
@@ -1035,7 +1009,7 @@ function ComposerRow({
   readonly props: ComposerProps;
   readonly parts: ComposerParts;
 }) {
-  const { addMenu, onAdd, tools, trailing, testIds, dictation } = props;
+  const { addMenu, tools, trailing, testIds, dictation } = props;
   const [widths, setWidths] = useState<RowWidths>(UNMEASURED);
   const scale = useTextScale();
 
@@ -1052,7 +1026,7 @@ function ComposerRow({
   const start = (
     <HStack spacing={TOOL_SPACING}>
       <HStack modifiers={[onGeometryChange(({ width }) => measured("add")(width))]}>
-        <AddPress menu={addMenu} onAdd={onAdd} testId={testIds?.add} />
+        <AddPress menu={addMenu} testId={testIds?.add} />
       </HStack>
       <CapsuleScroll onWhole={measured("capsules")}>{tools}</CapsuleScroll>
     </HStack>
@@ -1197,9 +1171,7 @@ function FieldLine({
   const pickedApart = pill && large && props.trailing !== undefined && !calling && !dictating;
   const motion = useComposerMotion(parts.apart);
 
-  const add = pill ? (
-    <AddPress menu={props.addMenu} onAdd={props.onAdd} testId={props.testIds?.add} />
-  ) : null;
+  const add = pill ? <AddPress menu={props.addMenu} testId={props.testIds?.add} /> : null;
 
   const end = pill ? <PillEnd props={props} parts={parts} pickedApart={pickedApart} /> : null;
 

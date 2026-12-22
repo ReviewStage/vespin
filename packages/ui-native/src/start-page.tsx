@@ -321,7 +321,6 @@ type StartWords = {
 
 type StartAdd = {
   readonly menu?: ComposerMenu | undefined;
-  readonly onAdd?: (() => void) | undefined;
 };
 
 type StartSkills = {
@@ -440,7 +439,6 @@ export function ConversationStartPage(props: ConversationStartPageProps) {
           sendable={ready}
           onSend={ready || dictating ? onStart : undefined}
           addMenu={add.menu}
-          onAdd={add.onAdd}
           call={onTalk === undefined ? undefined : { kind: COMPOSER_CALL.TALK, onTalk }}
           head={head}
           trailing={props.trailing}

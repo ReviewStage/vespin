@@ -107,6 +107,7 @@ import { useChatFaces, useManagerThreadLooks, useThreadNewLine } from "../agents
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { usePlaceAddress } from "../agents/use-place-address.js";
+import { attachMenu } from "../attach-menu.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { drawSetupResult } from "../inbox/setup-cards.js";
 import { useInboxThread } from "../inbox/use-inbox.js";
@@ -183,7 +184,7 @@ function ChatThreadComposer({
       onSent,
     ),
     sendLabel: onUnarchive === undefined ? undefined : ARCHIVED_SEND_LABEL,
-    onAdd: composer.attach,
+    addMenu: attachMenu(composer.attach),
     dictation: dictated.dictation,
     onDropPictures: composer.dropPictures,
     onLongPaste: composer.pasteText,
