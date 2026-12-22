@@ -2,7 +2,7 @@
 
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
-import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
 import { act, type ComponentProps, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -57,18 +57,21 @@ function drawn(props: Partial<ComponentProps<typeof UsageHoldDock>>) {
 }
 
 test("an agent at the member's own cap says so and when it resets, and offers the cap and the model", () => {
-  const onOpenPlans = vi.fn();
-  const onSwitchModel = vi.fn();
-  const dock = drawn({ onOpenPlans, onSwitchModel });
+  const opened: (ModelProvider | "models" | undefined)[] = [];
+
+  const dock = drawn({
+    onOpenPlans: (provider) => opened.push(provider),
+    onSwitchModel: () => opened.push("models"),
+  });
 
   expect(dock.words).toContain("Claude is at the usage cap you set. Resets");
   expect(dock.words).toContain("in 47m");
   expect(dock.actions).toEqual(["Adjust usage cap", "Switch model"]);
 
   dock.press("Adjust usage cap");
-  expect(onOpenPlans).toHaveBeenCalledExactlyOnceWith(MODEL_PROVIDER.ANTHROPIC);
+  expect(opened).toEqual([MODEL_PROVIDER.ANTHROPIC]);
   dock.press("Switch model");
-  expect(onSwitchModel).toHaveBeenCalledOnce();
+  expect(opened).toEqual([MODEL_PROVIDER.ANTHROPIC, "models"]);
 });
 
 test("a provider's limit and a teammate's cap offer no cap to adjust", () => {

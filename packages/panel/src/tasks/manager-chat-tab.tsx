@@ -1819,8 +1819,10 @@ function ManagerChatTabBody({
       ? undefined
       : workingLineWords(standing.phase);
 
+  const paused = standing.heldForDevice || standing.usageHold !== undefined;
+
   const turnLine = managerWorkingLine(view, {
-    working: standing.working && !standing.heldForDevice && standing.usageHold === undefined,
+    working: standing.working && (!paused || view.live.length > 0),
     name,
     waiting: approvals.waiting,
     phase,
@@ -1858,12 +1860,13 @@ function ManagerChatTabBody({
         {workingLine === undefined ? null : (
           <ChatWorkingLine
             line={workingLine}
+            paused={paused}
             face={agent.face}
             toggle={liveWork}
             work={() => (
               <TurnWorkRows
                 parts={view.live}
-                moving
+                moving={!paused}
                 delegation={delegation}
                 reactions={transcript.reactions}
               />

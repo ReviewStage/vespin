@@ -36,7 +36,7 @@ import { VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows, UNSEQUENCED } from "@repo/host/pool-rows";
 import { ThreadReplies } from "@repo/ui";
-import { TURN_STATUS, type TurnStatus } from "@repo/wire";
+import { MESSAGE_ROLE, TURN_STATUS, type TurnStatus } from "@repo/wire";
 import { act, createElement, createRef, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
@@ -1906,4 +1906,68 @@ test("ChatMessageAsk renders inline fields and Send for an answer ask with field
     itemId: oneItem.id,
     answers: { ask: oneAskId, reply: INBOX_REPLY.CHOSE, choices: ["Wait"] },
   });
+});
+
+test("a Manager held at a usage limit mid-turn keeps the work it did open to its reader, and draws no working line", async () => {
+  installScrollIntoView();
+  handState({}, { [LIVE_READ.MANAGER_CHAT]: { [MANAGER]: { rows: { messages: [] } } } });
+  const turnId = "0b7f3c2e-5d41-4c8a-9e2f-1a6b7c8d9e04";
+
+  pushedTranscripts(() => [
+    {
+      messages: [
+        {
+          id: turnId,
+          role: MESSAGE_ROLE.ASSISTANT,
+          parts: [{ type: "text", text: "Reading the merged pull requests." }],
+          startedAt: 1_000,
+        },
+      ],
+      cursor: "0:0",
+      status: AGENT_STATUS.RUNNING,
+      title: null,
+    },
+  ]);
+
+  const held: AgentSummary = {
+    ...FAILED_BOOT,
+    status: AGENT_STATUS.RUNNING,
+    turnId,
+    turn: {
+      id: turnId,
+      queuedAt: 1_000,
+      status: TURN_STATUS.RUNNING,
+      waitsUntil: Date.now() + 60 * 60_000,
+    },
+  };
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+
+  await act(async () =>
+    root.render(
+      withQueryClient(
+        createElement(ManagerChatTab, {
+          agent: held,
+          control: agentsControl({ agents: [held] }),
+          shown: true,
+        }),
+      ),
+    ),
+  );
+  await settle();
+
+  const show = [...container.querySelectorAll("summary")].find(
+    (summary) => summary.textContent === "Show work",
+  );
+
+  assert.ok(show !== undefined, container.textContent ?? "");
+  assert.ok(!(container.textContent ?? "").includes("is working"));
+
+  await act(async () => show.click());
+  await settle();
+
+  const text = container.textContent ?? "";
+  assert.ok(text.includes("Reading the merged pull requests."), text);
 });
