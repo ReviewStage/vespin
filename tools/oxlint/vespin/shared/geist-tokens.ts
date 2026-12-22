@@ -22,6 +22,19 @@ export const GEIST_EXCEPTIONS: Readonly<Record<string, string>> = Schema.decodeU
 
 const HEX = /#[0-9a-f]{3,8}\b/giu;
 const COLOR_FUNCTION = /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/iu;
+const COLOR_TOKEN = /^--(?:ui-)?color-/u;
+const VARIABLE_NAME = /--[\w-]+/gu;
+const COLOR_WORD = /(?<![\w#-])[a-z][a-z-]*/giu;
+const TAKEN_COLOR_WORDS: ReadonlySet<string> = new Set([
+  "var",
+  "light-dark",
+  "color-mix",
+  "in",
+  "srgb",
+  "oklab",
+  "transparent",
+  "currentcolor",
+]);
 const SCALE_TOKEN =
   /^--(?:radius|text|leading|tracking|font-weight)-|^--ui-(?:type|weight|radius)-|^--ui-display-[\w-]+-size$|-(?:radius|leading|tracking|weight)$/u;
 const WEIGHT_TOKEN = /weight/u;
@@ -43,9 +56,16 @@ export function geistSteps(sheet: string): ReadonlySet<string> {
   return new Set([...sheet.matchAll(HEX)].map(([hex]) => hex.toLowerCase()));
 }
 
+function holdsNamedColor(value: string): boolean {
+  return [...value.replace(VARIABLE_NAME, " ").matchAll(COLOR_WORD)].some(
+    ([word]) => !TAKEN_COLOR_WORDS.has(word.toLowerCase()),
+  );
+}
+
 function offGeist(token: string, value: string, steps: ReadonlySet<string>): boolean {
   if (COLOR_FUNCTION.test(value)) return true;
   if ([...value.matchAll(HEX)].some(([hex]) => !steps.has(hex.toLowerCase()))) return true;
+  if (COLOR_TOKEN.test(token) && holdsNamedColor(value)) return true;
   if (!SCALE_TOKEN.test(token)) return false;
   return FIXED_LENGTH.test(value) || (WEIGHT_TOKEN.test(token) && FIXED_WEIGHT.test(value));
 }
