@@ -434,6 +434,8 @@ function sounded(sound: CompletionSound | undefined, draw: (stage: Stage) => voi
       return;
     }
 
+    waiting = undefined;
+
     if (still !== undefined) cut(context, still);
     const out = context.createGain();
     out.connect(bus);

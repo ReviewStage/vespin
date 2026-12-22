@@ -114,6 +114,16 @@ test("a suspended context plays only the latest sound, once it resumes", async (
   expect(heard).toEqual(KNOCK_HZ);
 });
 
+test("a sound played before the resume settles replaces the one waiting on it", async () => {
+  opensAs = "suspended";
+  playCompletionSound(COMPLETION_SOUND.CHIME);
+
+  for (const context of contexts) context.state = "running";
+  playCompletionSound(COMPLETION_SOUND.KNOCK);
+  await contexts[0]?.resumed();
+  expect(heard).toEqual(KNOCK_HZ);
+});
+
 test("a sound held back by the autoplay policy is not played long after it was asked for", async () => {
   opensAs = "suspended";
   playCompletionSound(COMPLETION_SOUND.CHIME);
