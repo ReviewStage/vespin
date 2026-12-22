@@ -3716,7 +3716,7 @@ test("update_task names its task and the tasks it blocks by their keys, read in 
   );
 });
 
-test("read_task reads a teammate's task of the caller's workspace by its id or its key with its description as saved, cuts a long description on a line, and reads no task of another workspace", async () => {
+test("read_task reads a teammate's task of the caller's workspace by its id or its key with its description as saved, reads a long description on from each nextOffset, and reads no task of another workspace", async () => {
   const { workspaceId, plans: taskIds, agents } = await openWorkspaces();
   const { caller, teammates } = agents;
   const agentSessions = await fakeCoderSessions(workspaceId);
@@ -3735,7 +3735,14 @@ test("read_task reads a teammate's task of the caller's workspace by its id or i
     [read.task.name, read.task.isYourTask, read.task.startedByUserId],
     ["Billing", false, teammates.userId],
   );
-  assert.deepEqual(read.description, { text: description, saved: true, leftOutChars: 0 });
+  assert.deepEqual(read.description, {
+    text: description,
+    offset: 0,
+    totalChars: description.length,
+    leftOutChars: 0,
+    nextOffset: null,
+    saved: true,
+  });
   const own = await call(AGENT_TOOL.READ_TASK, { taskId: taskIds.invitations });
   assert.equal(isRecord(own.task) && own.task.isYourTask, true, JSON.stringify(own));
 
@@ -3753,13 +3760,50 @@ test("read_task reads a teammate's task of the caller's workspace by its id or i
   const line = `${"x".repeat(999)}\n`;
   const long = line.repeat(41);
   await database.run(saveDescriptionText(teammates.userId, taskIds.billing, long));
-  const cut = await call(AGENT_TOOL.READ_TASK, { taskId: taskIds.billing });
-  assert.ok(
-    isRecord(cut.description) && isWireString(cut.description.text),
-    JSON.stringify(cut).slice(0, 200),
-  );
-  assert.equal(cut.description.text, line.repeat(40).slice(0, -1));
-  assert.equal(cut.description.leftOutChars, long.length - (line.length * 40 - 1));
+
+  const readAt = async (offset?: number) =>
+    (
+      await call(AGENT_TOOL.READ_TASK, {
+        taskId: taskIds.billing,
+        ...(offset === undefined ? undefined : { offset }),
+      })
+    ).description;
+
+  expect(await readAt()).toEqual({
+    text: line.repeat(40),
+    offset: 0,
+    totalChars: 41_000,
+    leftOutChars: 1_000,
+    nextOffset: 40_000,
+    saved: true,
+  });
+
+  for (const [offset, text] of [
+    [40_000, line],
+    [41_000, ""],
+    [50_000, ""],
+  ] as const) {
+    expect(await readAt(offset)).toEqual({
+      text,
+      offset,
+      totalChars: 41_000,
+      leftOutChars: 0,
+      nextOffset: null,
+      saved: true,
+    });
+  }
+
+  const emoji = `${"a".repeat(39_999)}🚀b`;
+  await database.run(saveDescriptionText(teammates.userId, taskIds.billing, emoji));
+  expect(await readAt()).toMatchObject({ text: "a".repeat(39_999), nextOffset: 39_999 });
+  expect(await readAt(39_999)).toMatchObject({ text: "🚀b", nextOffset: null });
+
+  for (const offset of [-1, 1.5]) {
+    expect(await call(AGENT_TOOL.READ_TASK, { taskId: taskIds.billing, offset })).toEqual({
+      status: ACTION_RESULT_STATUS.REJECTED,
+      reason: READ_TASK_REFUSAL.UNREADABLE,
+    });
+  }
 
   const briefed = await database.run(
     createTask(teammates.userId, {

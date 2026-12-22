@@ -122,12 +122,13 @@ The workspace's tasks, newest first, 50 a page, with how many match in all, each
 
 ### read_task
 
-One task, by its id or its key, such as ACME-42: its key, status, priority, repository, assignee, blockers, brief, description, and its pages, each with the agent that showed it.
+One task, by its id or its key, such as ACME-42: its key, status, priority, repository, assignee, blockers, brief, description, and its pages, each with the agent that showed it. The description comes at most 40,000 characters a read; where its `nextOffset` is not null, call again with `offset` set to `nextOffset` for the rest.
 
 | Input | Type | Description |
 | --- | --- | --- |
 | `workspace` | string | The slug of the workspace that must hold the task; optional. (1 to 48 characters) |
 | `taskId` | string, required | The task to read, by the id list_tasks answered or by its key, such as ACME-42, whose prefix must be its workspace's. (1 to 64 characters) |
+| `offset` | integer | How many of the description's characters to pass over: the nextOffset an earlier read answered, to read on from there; leave it out for the start. (at least 0) |
 
 ### create_task
 
@@ -212,13 +213,14 @@ The history of a task's description, newest first, 50 a page: each revision's nu
 
 ### read_description_revision
 
-The whole description as it stood after one revision, cut at 40000 characters. Read the revision before it to see what it changed.
+The whole description as it stood after one revision, at most 40,000 characters a read. Where `nextOffset` is not null, call again with the same `seq` and `offset` set to `nextOffset` for the rest. Read the revision before it to see what it changed.
 
 | Input | Type | Description |
 | --- | --- | --- |
 | `workspace` | string | The slug of the workspace that must hold the task; optional. (1 to 48 characters) |
 | `taskId` | string, required | The task whose description's history to read, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace. (1 to 64 characters) |
 | `seq` | integer, required | The revision to read, by the number list_description_revisions answered. (at least 1) |
+| `offset` | integer | How many of the revision's characters to pass over: the nextOffset an earlier read of the same revision answered, to read on from there; leave it out for the start. (at least 0) |
 
 ### restore_description_revision
 

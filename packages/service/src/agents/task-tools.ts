@@ -45,7 +45,6 @@ import {
   callerAgent,
   callerUserId,
   callerWorkspace,
-  cutOnLine,
   FROM_MESSAGE_INPUT,
   isYourTaskOf,
   NAME_WORDS,
@@ -53,6 +52,7 @@ import {
   repositoryRefusalWords,
   TASK_PRIORITY_WORDS,
   taskStandingOf,
+  textChunkFrom,
 } from "./agent-tools.js";
 import {
   answerReachOf,
@@ -89,7 +89,7 @@ export const DESCRIPTION_TEXT_READ_CHARS = 40_000;
 export const READ_TASK_REFUSAL = {
   UNREADABLE:
     `Not read: name the task in taskId by the id ${AGENT_TOOL.LIST_TASKS} answered or by its ` +
-    "key, such as ACME-42.",
+    "key, such as ACME-42; offset, where given, is a whole number from 0.",
   NO_TASK:
     "Not read: no task of your workspace has that id or key; " +
     `${AGENT_TOOL.LIST_TASKS} names them.`,
@@ -108,6 +108,13 @@ const READ_TASK_INPUT = Schema.Struct({
     `The task to read, by the id ${AGENT_TOOL.LIST_TASKS} answered or by its key, such as ` +
       "ACME-42, whose prefix must be its workspace's.",
   ),
+  offset: Schema.optionalKey(
+    describeWire(
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+      "How many of the description's characters to pass over: the nextOffset an earlier read " +
+        "answered, to read on from there; leave it out for the start.",
+    ),
+  ),
 });
 
 const readTaskAsked = Schema.decodeUnknownResult(READ_TASK_INPUT);
@@ -120,8 +127,10 @@ export const READ_TASK_TOOL = {
     "repository, who started it (startedBy, and startedByUserId to " +
     "link them by), whether it is the task you work on, the brief the developer started it with, " +
     "the tasks it is blocked by and the tasks it blocks, its followers, " +
-    `and its description as last saved, cut on a line at ${DESCRIPTION_TEXT_READ_CHARS} characters with how many were ` +
-    "left out. Read one before you start an agent on it, or to learn what another task is about.",
+    `and its description as last saved, at most ${DESCRIPTION_TEXT_READ_CHARS} characters a read, cut after a ` +
+    "line where one ends within them. Where the description's nextOffset is not null, more is " +
+    "left: call again with offset: nextOffset for the rest. Read one " +
+    "before you start an agent on it, or to learn what another task is about.",
   inputSchema: READ_TASK_INPUT,
 } as const;
 
@@ -187,7 +196,13 @@ export function runReadTask(
       }
 
       const { step, name } = yield* workspaceNamingOf(userId, workspace.value);
-      const description = cutOnLine(text, DESCRIPTION_TEXT_READ_CHARS);
+
+      const description = textChunkFrom(
+        text,
+        asked.success.offset ?? 0,
+        DESCRIPTION_TEXT_READ_CHARS,
+      );
+
       const blocks = yield* taskBlockReadings(userId, task, reach);
 
       const followers = yield* followerReadingsOf(userId, [task.id]);
@@ -207,11 +222,7 @@ export function runReadTask(
           ...blocks,
           followers: (followers.get(task.id) ?? []).map((follower) => ({ ...follower })),
         },
-        description: {
-          text: description.text,
-          saved,
-          leftOutChars: description.leftOutChars,
-        },
+        description: { ...description, saved },
       };
     }),
   );
