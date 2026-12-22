@@ -19,6 +19,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskRunsOnRequest } from "@repo/features/task-wire";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import {
   CHIP_LOOK,
   CHIP_WIDTH,
@@ -73,6 +74,7 @@ import {
 import { useNewTaskShown } from "../tasks/use-new-task.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useToast } from "../toast.js";
+import { useAppStateSlice } from "../use-app-state.js";
 import { RecentManagerFacePicker } from "./manager-face-recent.js";
 import { ManagerVisibilityField } from "./manager-visibility-field.js";
 import { managerAsked, managerLetGo, managerMade } from "./pending-managers.js";
@@ -446,6 +448,7 @@ export function useNewManagerDialog({
     confirm.ask();
   };
 
+  const accountId = useAppStateSlice(selectAccountId);
   const { mutateAsync: createManager } = useMutation(actMutation(ACT_KIND.AGENTS_CREATE_MANAGER));
 
   const createAtOnce = (sent: ManagerSent) => {
@@ -454,6 +457,7 @@ export function useNewManagerDialog({
 
     managerAsked({
       key: idempotencyKey,
+      accountId,
       workspaceId: request.workspaceId,
       name: request.name,
       face: request.face,

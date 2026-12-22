@@ -412,6 +412,7 @@ export function useCreateManager(
 ): (ask: ManagerAsk) => Promise<ManagerMade> {
   const acts = useHostActs();
   const write = useWrite();
+  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
   const sent = useRef<{ readonly ask: ManagerAsk; readonly key: string } | undefined>(undefined);
 
   return async (ask) => {
@@ -449,6 +450,7 @@ export function useCreateManager(
       () => {
         managerAsked({
           key,
+          accountId,
           workspaceId,
           name: ask.name,
           face: ask.face,
