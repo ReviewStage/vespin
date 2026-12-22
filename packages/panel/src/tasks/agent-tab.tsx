@@ -417,6 +417,7 @@ import {
   useUndeliveredLines,
   useUnsentLines,
 } from "./undelivered-mark.js";
+import { UsageHoldDock, usagePayingHarness } from "./usage-hold.js";
 import { type HeldComposer, useAgentComposer } from "./use-agent-composer.js";
 import { useAgentEndDoors } from "./use-agent-end-doors.js";
 import { useAgentPullRequest } from "./use-agent-pull-request.js";
@@ -2406,8 +2407,6 @@ function AgentTranscriptView({
   failedWith,
   working,
   phase = WORKING_PHASE.WORKING,
-  waitsUntil,
-  waitsOnCap = false,
   approvals,
   turnId,
   startedAt,
@@ -2456,8 +2455,6 @@ function AgentTranscriptView({
   failedWith?: unknown;
   working: boolean;
   phase?: WorkingPhase;
-  waitsUntil?: number | undefined;
-  waitsOnCap?: boolean | undefined;
   approvals?: AgentApprovalsControl | undefined;
   turnId?: string | null | undefined;
   startedAt?: number | undefined;
@@ -2497,10 +2494,6 @@ function AgentTranscriptView({
   const currentParts = lastTurn !== undefined && lastTurn.id === turnId ? agentParts(lastTurn) : [];
 
   const lastPart = currentParts.at(-1);
-
-  const waitingNotice = currentParts.some(
-    (part) => part.kind === AGENT_PART.USAGE_LIMIT && part.notice.resetsAt === waitsUntil,
-  );
 
   const endsOnNotice =
     lastPart?.kind === AGENT_PART.USAGE_LIMIT && lastPart.notice.resetsAt === null;
@@ -2670,7 +2663,7 @@ function AgentTranscriptView({
 
     const workingWords = waitsOnYou
       ? waitingOnYouWords(approvals.waiting)
-      : workingLineWords(phase, waitsUntil, waitsOnCap);
+      : workingLineWords(phase);
 
     const persists = persistent && !waitsOnYou && phase === WORKING_PHASE.WORKING;
 
@@ -2688,7 +2681,7 @@ function AgentTranscriptView({
               ))}
             </div>
           )}
-          {!working || waitingNotice ? null : persists ? (
+          {!working ? null : persists ? (
             <PersistentLine startedAt={startedAt} sleeping={sleepsNow(messages)} />
           ) : (
             <WorkingLine startedAt={startedAt} words={workingWords} />
@@ -3059,6 +3052,7 @@ function AgentTabView({
   const editorNow = { agentId: agent.id, keywords, skills };
   const editorProps = useRef(editorNow);
   const [appsRoom, setAppsRoom] = useState(0);
+  const [modelAsked, setModelAsked] = useState(0);
   editorProps.current = editorNow;
   const editor = useCallback(() => editorProps.current, []);
 
@@ -3307,8 +3301,6 @@ function AgentTabView({
                                 boot={bootFailed ? bootDrawn : undefined}
                                 starting={bootFailed ? undefined : bootDrawn}
                                 phase={standing.phase}
-                                waitsUntil={standing.waitsUntil}
-                                waitsOnCap={standing.waitsOnCap}
                                 turnId={standing.turnId ?? agent.turnId}
                                 startedAt={
                                   !counts
@@ -3417,6 +3409,18 @@ function AgentTabView({
         {standing.heldForDevice ? (
           <DeviceHoldDock mac={agent.mac} onCancel={readOnly ? undefined : stop} />
         ) : null}
+        {standing.usageHold === undefined ? null : (
+          <UsageHoldDock
+            hold={standing.usageHold}
+            harness={usagePayingHarness(transcript.payer, agent)}
+            subscriptionId={transcript.payerSubscriptionId}
+            own={starter === undefined}
+            onSwitchModel={
+              boxOpen && box.model !== undefined ? () => setModelAsked((was) => was + 1) : undefined
+            }
+            onOpenPlans={readOnly ? undefined : onOpenApiKeys}
+          />
+        )}
         {readOnly ? null : (
           <AgentComposerDock
             agent={agent}
@@ -3433,6 +3437,7 @@ function AgentTabView({
             closedRemedy={closedRemedy}
             queue={dockQueue}
             place={dockPlace}
+            modelAsked={modelAsked}
             takesDrops
           />
         )}

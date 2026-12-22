@@ -1,5 +1,5 @@
 import { agentParts, isDelegation } from "@repo/features/agent-parts";
-import { agentAtWork } from "@repo/features/agent-status";
+import { agentAtWork, type UsageHold } from "@repo/features/agent-status";
 import type {
   AgentPullRequest,
   AgentStatus,
@@ -15,6 +15,7 @@ import {
   LATEST_ACTIVITY,
   latestActivity,
 } from "@repo/features/transcript-copy";
+import { usageHoldWords } from "@repo/features/usage-limit-words";
 import {
   AVATAR_SIZE,
   HOVER_CARD_ROW_LOOK,
@@ -51,12 +52,14 @@ import { WorkingTime } from "./working-time.js";
 
 export const CARD_CORNER = {
   WORKING: "working",
+  HELD: "held",
   ENDED: "ended",
   NONE: "none",
 } as const;
 
 export type CardCorner =
   | { readonly kind: typeof CARD_CORNER.WORKING; readonly startedAt: number | undefined }
+  | { readonly kind: typeof CARD_CORNER.HELD; readonly hold: UsageHold }
   | {
       readonly kind: typeof CARD_CORNER.ENDED;
       readonly state: string | undefined;
@@ -108,15 +111,22 @@ function Corner({ corner }: { corner: CardCorner }): React.JSX.Element | null {
           {corner.at === undefined ? null : <Time at={corner.at} now={now} hint={false} />}
         </>
       );
+    case CARD_CORNER.HELD:
     case CARD_CORNER.NONE:
       return null;
   }
 }
 
 function cornerSays(corner: CardCorner): boolean {
-  if (corner.kind === CARD_CORNER.NONE) return false;
+  if (corner.kind === CARD_CORNER.NONE || corner.kind === CARD_CORNER.HELD) return false;
 
   return corner.kind !== CARD_CORNER.WORKING || corner.startedAt !== undefined;
+}
+
+function HeldNote({ hold }: { hold: UsageHold }): React.JSX.Element {
+  const now = useMinute();
+
+  return <HoverCardNote>{usageHoldWords(undefined, hold, now)}</HoverCardNote>;
 }
 
 export function StartedBy({
@@ -320,6 +330,7 @@ export function AgentCardHead({
       {corner.kind === CARD_CORNER.WORKING ? (
         <VisuallyHidden>{glyphStateWords(GLYPH_STATE.WORKING, false)}</VisuallyHidden>
       ) : null}
+      {corner.kind === CARD_CORNER.HELD ? <HeldNote hold={corner.hold} /> : null}
     </>
   );
 }

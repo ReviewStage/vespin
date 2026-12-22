@@ -41,4 +41,22 @@ describe("tabTurnOf", () => {
     expect(standingOf({})).toMatchObject(going);
     expect(standingOf({ waitsOnDevice: true, stopAsked: true })).toMatchObject(going);
   });
+
+  it("holds a turn for its usage limit, drawing no working line, unless its Mac holds it or it is stopped", () => {
+    const resetsAt = 60_000;
+
+    expect(standingOf({ waitsUntil: resetsAt })).toMatchObject({
+      usageHold: { resetsAt, onCap: false },
+      drawsLine: false,
+    });
+    expect(standingOf({ waitsUntil: resetsAt, waitsOnCap: true }).usageHold).toEqual({
+      resetsAt,
+      onCap: true,
+    });
+    expect(standingOf({ waitsUntil: resetsAt, waitsOnDevice: true }).usageHold).toBeUndefined();
+    expect(standingOf({ waitsUntil: resetsAt, stopAsked: true })).toMatchObject({
+      usageHold: undefined,
+      drawsLine: true,
+    });
+  });
 });

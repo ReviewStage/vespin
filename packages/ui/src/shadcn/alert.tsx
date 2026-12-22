@@ -11,7 +11,7 @@ const alertVariants = cva("ui-banner flex-none @container/ui-banner", {
         "box-border min-h-pane-bar border-b border-banner-strip-edge bg-banner-strip py-tight-gap pr-banner-strip-end pl-banner-strip-start",
       card: "box-border p-banner-card",
       row: "",
-      inset: "py-banner-strip-block pr-banner-strip-end pl-banner-strip-start",
+      inset: "py-banner-strip-block pr-banner-inset-end pl-banner-inset-start",
     },
     glyphed: {
       true: "",

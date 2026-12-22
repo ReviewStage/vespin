@@ -1,4 +1,9 @@
-import { USAGE_LIMIT_AGENT, type UsageLimitNotice } from "@repo/wire/ui-messages";
+import {
+  USAGE_LIMIT_AGENT,
+  type UsageLimitAgent,
+  type UsageLimitNotice,
+} from "@repo/wire/ui-messages";
+import type { UsageHold } from "./agent-status.js";
 import { PROVIDER_KEY_KIND, type SubscriptionKeySummary } from "./provider-key-wire.js";
 import { dueText } from "./time-format.js";
 
@@ -14,8 +19,22 @@ export const PLAN_CAPS_WORDS = {
   RESUMES_AT: "Resumes at",
 } as const;
 
-export function planCapsWaitWords(resetsAt: number, now: number = Date.now()): string {
-  return `${PLAN_CAPS_WORDS.REACHED}. ${PLAN_CAPS_WORDS.RESUMES_AT} ${dueText(resetsAt, now)}`;
+export const USAGE_HOLD_WORDS = {
+  SWITCH_MODEL: "Switch model",
+  ADJUST_CAP: "Adjust cap",
+} as const;
+
+export function usageHoldWords(
+  agent: UsageLimitAgent | undefined,
+  hold: UsageHold,
+  now: number,
+  capPercent?: number,
+): string {
+  const cap = capPercent === undefined ? "usage cap" : `${capPercent}% cap`;
+  const at = hold.onCap ? cap : "usage limit";
+  const held = agent === undefined ? `At ${at}` : `${agent} at ${at}`;
+
+  return `${held}. Resets ${dueText(hold.resetsAt, now)}`;
 }
 
 export function usageLimitTitle(notice: UsageLimitNotice): string {

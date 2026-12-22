@@ -141,6 +141,28 @@ export function heldForDevice(
   return turn?.waitsOnDevice === true && turn.stopAsked !== true;
 }
 
+export interface UsageHold {
+  readonly resetsAt: number;
+  readonly onCap: boolean;
+}
+
+export function usageHoldOf(turn: AgentTurn | undefined): UsageHold | undefined {
+  if (
+    turn?.waitsUntil === undefined ||
+    turn.stopAsked === true ||
+    !turnOpen(turn) ||
+    heldForDevice(turn)
+  ) {
+    return undefined;
+  }
+
+  return { resetsAt: turn.waitsUntil, onCap: turn.waitsOnCap === true };
+}
+
+export function turnHeld(turn: AgentTurn | undefined): boolean {
+  return heldForDevice(turn) || usageHoldOf(turn) !== undefined;
+}
+
 export function newerTurn(
   a: AgentTurn | undefined,
   b: AgentTurn | undefined,

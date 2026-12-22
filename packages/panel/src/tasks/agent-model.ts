@@ -7,7 +7,10 @@ import {
   heldForDevice,
   newerTurn,
   turnAgentStatus,
+  turnHeld,
   turnOpen,
+  type UsageHold,
+  usageHoldOf,
 } from "@repo/features/agent-status";
 import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
 import {
@@ -64,9 +67,7 @@ import {
 import { PULL_REQUEST_STATE_LABEL, QUEUED_LABEL } from "@repo/features/pull-request-model";
 import { inPullRequestOrder } from "@repo/features/task-agents-model";
 import type { DescriptionEditor, TaskPullRequestLine } from "@repo/features/task-wire";
-import { dueText } from "@repo/features/time-format";
 import { githubLineOf, slackLineOf } from "@repo/features/transcript-lines";
-import { planCapsWaitWords } from "@repo/features/usage-limit-words";
 import { isAgentTurn, opensTurn } from "@repo/features/voice-call-lines";
 import { andList, countWords, readFailedWords, TERM } from "@repo/features/words";
 import type { FormerMember, WorkspaceMember } from "@repo/features/workspace-wire";
@@ -260,6 +261,7 @@ export function agentActor(
   agent: {
     readonly model: string;
     readonly status?: AgentStatus | undefined;
+    readonly turn?: AgentTurn | undefined;
     readonly face?: ManagerFace | undefined;
   },
   name: string,
@@ -269,7 +271,7 @@ export function agentActor(
     name,
     provider: providerOf(agent.model),
     state:
-      agent.status === undefined
+      agent.status === undefined || turnHeld(agent.turn)
         ? ACTOR_STATE.REST
         : ACTOR_STATE_OF_GLYPH[agentGlyphState(agent.status)],
     ...(agent.face === undefined ? undefined : { face: agent.face }),
@@ -564,7 +566,6 @@ export const WORKING_PHASE = {
   STARTING: "starting",
   WORKING: "working",
   STOPPING: "stopping",
-  WAITING: "waiting",
 } as const;
 
 export type WorkingPhase = (typeof WORKING_PHASE)[keyof typeof WORKING_PHASE];
@@ -574,21 +575,10 @@ const WORKING_PHASE_WORDS = {
   [WORKING_PHASE.STARTING]: "Starting…",
   [WORKING_PHASE.WORKING]: "Working…",
   [WORKING_PHASE.STOPPING]: "Stopping…",
-  [WORKING_PHASE.WAITING]: "Waiting for your usage limit to reset…",
 } as const satisfies Record<WorkingPhase, string>;
 
-export function workingLineWords(
-  phase: WorkingPhase,
-  waitsUntil?: number,
-  waitsOnCap = false,
-  now: number = Date.now(),
-): string {
-  if (phase !== WORKING_PHASE.WAITING || waitsUntil === undefined)
-    return WORKING_PHASE_WORDS[phase];
-
-  if (waitsOnCap) return planCapsWaitWords(waitsUntil, now);
-
-  return `Waiting for your usage limit to reset at ${dueText(waitsUntil, now)}`;
+export function workingLineWords(phase: WorkingPhase): string {
+  return WORKING_PHASE_WORDS[phase];
 }
 
 export interface TabTurn {
@@ -596,9 +586,8 @@ export interface TabTurn {
   readonly working: boolean;
   readonly drawsLine: boolean;
   readonly heldForDevice: boolean;
+  readonly usageHold: UsageHold | undefined;
   readonly phase: WorkingPhase;
-  readonly waitsUntil: number | undefined;
-  readonly waitsOnCap: boolean;
   readonly status: AgentStatus;
   readonly failure: AgentFailure | undefined;
 }
@@ -613,6 +602,7 @@ export function tabTurnOf(agent: Pick<AgentSummary, "status" | "turn">, sends: T
   const turn = newerTurn(agent.turn, sends.turn);
   const open = turn === undefined ? agentAtWork(agent.status) : turnOpen(turn);
   const held = open && !sends.rewinding && heldForDevice(turn);
+  const usageHold = sends.rewinding ? undefined : usageHoldOf(turn);
 
   const status =
     turn === undefined
@@ -622,11 +612,10 @@ export function tabTurnOf(agent: Pick<AgentSummary, "status" | "turn">, sends: T
   return {
     turnId: turn?.id,
     working: open || sends.unanswered || sends.rewinding,
-    drawsLine: (open && !held) || sends.rewinding,
+    drawsLine: (open && !held && usageHold === undefined) || sends.rewinding,
     heldForDevice: held,
+    usageHold,
     phase: workingPhaseOf(turn, open, sends.rewinding),
-    waitsUntil: open ? turn?.waitsUntil : undefined,
-    waitsOnCap: open && turn?.waitsOnCap === true,
     status,
     failure: settledFailure({ status, turn }),
   };
@@ -642,8 +631,6 @@ function workingPhaseOf(
   if (turn === undefined || !open) return WORKING_PHASE.STARTING;
 
   if (turn.stopAsked === true) return WORKING_PHASE.STOPPING;
-
-  if (turn.waitsUntil !== undefined) return WORKING_PHASE.WAITING;
 
   return turn.status === TURN_STATUS.QUEUED ? WORKING_PHASE.STARTING : WORKING_PHASE.WORKING;
 }

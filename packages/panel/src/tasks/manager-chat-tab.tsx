@@ -246,6 +246,7 @@ import {
   useLineRemedies,
   useSentLineMarks,
 } from "./undelivered-mark.js";
+import { UsageHoldDock, usagePayingHarness } from "./usage-hold.js";
 import {
   fileUrl,
   type MessageSender,
@@ -1437,6 +1438,7 @@ function useManagerChatBox({
     readonly unpaid?: ConnectFailure | undefined;
     readonly takesDrops?: boolean | undefined;
     readonly suggestsIn?: string | undefined;
+    readonly modelAsked?: number | undefined;
   }) => (
     <>
       <AgentComposerDock
@@ -1460,6 +1462,7 @@ function useManagerChatBox({
         unpaid={wiring.unpaid}
         takesDrops={wiring.takesDrops}
         suggestsIn={wiring.suggestsIn}
+        modelAsked={wiring.modelAsked}
         replyDoor={wiring.replyScope === undefined ? undefined : replyDoor}
       />
       {wiring.replyScope === undefined || ends.continuedNote !== undefined ? null : (
@@ -1544,6 +1547,7 @@ function ManagerChatTabBody({
   const { members, former } = useMemberDirectory();
   const macOwner = useKept(macOwnerOf(agent.startedBy, members, control.me, former), sameFields);
   const [appsRoom, setAppsRoom] = useState(0);
+  const [modelAsked, setModelAsked] = useState(0);
 
   const dockLines = useMemo(
     () =>
@@ -1813,10 +1817,12 @@ function ManagerChatTabBody({
   const phase =
     standing.phase === WORKING_PHASE.STARTING || standing.phase === WORKING_PHASE.WORKING
       ? undefined
-      : workingLineWords(standing.phase, standing.waitsUntil, standing.waitsOnCap);
+      : workingLineWords(standing.phase);
+
+  const paused = standing.heldForDevice || standing.usageHold !== undefined;
 
   const turnLine = managerWorkingLine(view, {
-    working: standing.working && !standing.heldForDevice,
+    working: standing.working && (!paused || view.live.length > 0),
     name,
     waiting: approvals.waiting,
     phase,
@@ -1854,12 +1860,13 @@ function ManagerChatTabBody({
         {workingLine === undefined ? null : (
           <ChatWorkingLine
             line={workingLine}
+            paused={paused}
             face={agent.face}
             toggle={liveWork}
             work={() => (
               <TurnWorkRows
                 parts={view.live}
-                moving
+                moving={!paused}
                 delegation={delegation}
                 reactions={transcript.reactions}
               />
@@ -1994,6 +2001,18 @@ function ManagerChatTabBody({
               {standing.heldForDevice ? (
                 <DeviceHoldDock mac={agent.mac} onCancel={() => control.onStop(agent.id)} />
               ) : null}
+              {standing.usageHold === undefined ? null : (
+                <UsageHoldDock
+                  hold={standing.usageHold}
+                  harness={usagePayingHarness(transcript.payer, agent)}
+                  subscriptionId={transcript.payerSubscriptionId}
+                  own={starter === undefined}
+                  onSwitchModel={
+                    box.model === undefined ? undefined : () => setModelAsked((was) => was + 1)
+                  }
+                  onOpenPlans={control.onOpenApiKeys}
+                />
+              )}
               <div className="manager-chat-box contents" ref={boxRef}>
                 {chatBox.dock({
                   box,
@@ -2005,6 +2024,7 @@ function ManagerChatTabBody({
                   unpaid: chief ? chiefBox.unpaid : undefined,
                   takesFocus: !(chief && phone),
                   takesDrops: true,
+                  modelAsked,
                 })}
               </div>
             </AgentTabFoot>
