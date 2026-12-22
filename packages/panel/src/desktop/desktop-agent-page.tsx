@@ -117,6 +117,7 @@ import {
   skillFilePressed,
 } from "../tasks/open-skill-file.js";
 import { ChosenPageAsk } from "../tasks/page-ask-dock.js";
+import { PrivateLock } from "../tasks/private-name.js";
 import { ManagerGlyph } from "../tasks/tab-look.js";
 import { COLUMN, pressTab, TAB_PRESS, type TabPressed } from "../tasks/tab-press.js";
 import { PULL_REQUEST_VIEW, THREAD_PANE_WIDTH } from "../tasks/task-tab-model.js";
@@ -453,14 +454,15 @@ function OwnAgentHead({
           start={ownChief ? phoneStart : <PhoneBack back={away} />}
           title={editing ? (rename.asked ?? label) : label}
           titleEdit={titleEdit}
-          tag={tag}
+          titleStart={editing ? undefined : lead}
+          titleEnd={!editing && agent.isPrivate === true ? <PrivateLock /> : undefined}
           end={
             <>
               {call}
               {more}
             </>
           }
-          corners={ownChief ? TOOLBAR_CORNERS.FIT : undefined}
+          corners={TOOLBAR_CORNERS.FIT}
         />
       )}
       {titleMenu.drawn === undefined ? null : (
