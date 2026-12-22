@@ -102,6 +102,7 @@ const STAND_IN: DescriptionEditorModule = {
       },
       selectionBox: () => undefined,
       toggleMark: () => undefined,
+      toggleQuote: () => undefined,
       turnInto: () => undefined,
       setLink: () => undefined,
       focus: () => undefined,

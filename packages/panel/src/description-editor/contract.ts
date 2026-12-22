@@ -22,6 +22,7 @@ export interface EditorFormat {
   readonly cell: boolean;
   readonly marks: readonly WritingMark[];
   readonly block: WritingBlock | undefined;
+  readonly quoted: boolean;
   readonly link: string | undefined;
 }
 
@@ -33,6 +34,7 @@ export interface EditorFormatDoors {
 export interface EditorFormatting {
   readonly selectionBox: () => EditorBox | undefined;
   readonly toggleMark: (mark: Exclude<WritingMark, typeof WRITING_MARK.LINK>) => void;
+  readonly toggleQuote: () => void;
   readonly turnInto: (block: WritingBlock) => void;
   readonly setLink: (href: string | undefined) => void;
   readonly focus: () => void;

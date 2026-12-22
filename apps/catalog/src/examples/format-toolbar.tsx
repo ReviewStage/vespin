@@ -29,14 +29,22 @@ function useMarks(initial: readonly WritingMark[]) {
   return [marks, toggle] as const;
 }
 
+function useQuote() {
+  const [pressed, setPressed] = useState(false);
+
+  return { pressed, onToggle: () => setPressed((was) => !was) };
+}
+
 function DescriptionToolbar(): React.JSX.Element {
   const [marks, toggle] = useMarks([WRITING_MARK.BOLD, WRITING_MARK.LINK]);
   const [block, setBlock] = useState<WritingBlock>(WRITING_BLOCK.HEADING_2);
+  const quote = useQuote();
 
   return (
     <FormatToolbar
       marks={marks}
       onMark={toggle}
+      quote={quote}
       turnInto={{ current: block, onTurn: setBlock }}
       onComment={ignore}
     />
@@ -45,11 +53,13 @@ function DescriptionToolbar(): React.JSX.Element {
 
 function SpanningToolbar(): React.JSX.Element {
   const [marks, toggle] = useMarks([WRITING_MARK.ITALIC]);
+  const quote = useQuote();
 
   return (
     <FormatToolbar
       marks={marks}
       onMark={toggle}
+      quote={quote}
       turnInto={{ current: undefined, onTurn: ignore }}
       onComment={ignore}
     />
@@ -58,8 +68,9 @@ function SpanningToolbar(): React.JSX.Element {
 
 function ComposerToolbar(): React.JSX.Element {
   const [marks, toggle] = useMarks([WRITING_MARK.CODE]);
+  const quote = useQuote();
 
-  return <FormatToolbar marks={marks} onMark={toggle} />;
+  return <FormatToolbar marks={marks} onMark={toggle} quote={quote} />;
 }
 
 function TurnInto(): React.JSX.Element {

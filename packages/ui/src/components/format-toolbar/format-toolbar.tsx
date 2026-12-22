@@ -2,6 +2,7 @@ import {
   APP_COMMAND,
   SHORTCUT_KEY,
   type ShortcutChord,
+  WRITING_BLOCK,
   WRITING_MARK,
   WRITING_SHORTCUTS,
   type WritingBlock,
@@ -25,9 +26,11 @@ const FORMAT_TOOLBAR_WORDS = {
   COMMENT: "Comment",
 } as const;
 
-const MARK_GROUPS: readonly (readonly WritingMark[])[] = [
-  [WRITING_MARK.BOLD, WRITING_MARK.ITALIC, WRITING_MARK.STRIKE, WRITING_MARK.CODE],
-  [WRITING_MARK.LINK],
+const LOOK_MARKS: readonly WritingMark[] = [
+  WRITING_MARK.BOLD,
+  WRITING_MARK.ITALIC,
+  WRITING_MARK.STRIKE,
+  WRITING_MARK.CODE,
 ];
 
 const LINK_CHORD: ShortcutChord = { key: SHORTCUT_KEY.K };
@@ -42,10 +45,42 @@ export interface FormatToolbarTurnInto {
   readonly onTurn: (block: WritingBlock) => void;
 }
 
+export interface FormatToolbarQuote {
+  readonly pressed: boolean;
+  readonly onToggle: () => void;
+}
+
 function markChord(mark: WritingMark): ShortcutChord | undefined {
   const shortcut: WritingShortcut = WRITING_SHORTCUTS[mark];
 
   return mark === WRITING_MARK.LINK ? LINK_CHORD : shortcut.chord;
+}
+
+function GlyphPress({
+  action,
+  chord,
+  pressed,
+  onPress,
+}: {
+  action: WritingMark | typeof WRITING_BLOCK.QUOTE;
+  chord: ShortcutChord | undefined;
+  pressed: boolean;
+  onPress: () => void;
+}): React.JSX.Element {
+  const { label } = WRITING_SHORTCUTS[action];
+
+  return (
+    <Tooltip label={label} chord={chord} fixedCopy>
+      <IconButton
+        roving
+        keepFocus
+        icon={<WritingGlyph action={action} />}
+        label={label}
+        pressed={pressed}
+        onClick={onPress}
+      />
+    </Tooltip>
+  );
 }
 
 function TurnIntoPress({ turnInto }: { turnInto: FormatToolbarTurnInto }): React.JSX.Element {
@@ -82,10 +117,28 @@ function TurnIntoPress({ turnInto }: { turnInto: FormatToolbarTurnInto }): React
 function pressGroups(props: {
   marks: readonly WritingMark[];
   onMark: (mark: WritingMark) => void;
+  quote?: FormatToolbarQuote | undefined;
   turnInto?: FormatToolbarTurnInto | undefined;
   onComment?: (() => void) | undefined;
 }): Press[][] {
-  const { turnInto, onComment } = props;
+  const { quote, turnInto, onComment } = props;
+
+  const quoting: Press[] =
+    quote === undefined
+      ? []
+      : [
+          {
+            key: WRITING_BLOCK.QUOTE,
+            draw: () => (
+              <GlyphPress
+                action={WRITING_BLOCK.QUOTE}
+                chord={WRITING_SHORTCUTS[WRITING_BLOCK.QUOTE].chord}
+                pressed={quote.pressed}
+                onPress={quote.onToggle}
+              />
+            ),
+          },
+        ];
 
   const turn: Press[] =
     turnInto === undefined
@@ -117,45 +170,44 @@ function pressGroups(props: {
           },
         ];
 
-  const marks = MARK_GROUPS.map((group) =>
-    group.map(
-      (mark): Press => ({
-        key: mark,
-        draw: () => (
-          <Tooltip label={WRITING_SHORTCUTS[mark].label} chord={markChord(mark)} fixedCopy>
-            <IconButton
-              roving
-              keepFocus
-              icon={<WritingGlyph action={mark} />}
-              label={WRITING_SHORTCUTS[mark].label}
-              pressed={props.marks.includes(mark)}
-              onClick={() => props.onMark(mark)}
-            />
-          </Tooltip>
-        ),
-      }),
+  const markPress = (mark: WritingMark): Press => ({
+    key: mark,
+    draw: () => (
+      <GlyphPress
+        action={mark}
+        chord={markChord(mark)}
+        pressed={props.marks.includes(mark)}
+        onPress={() => props.onMark(mark)}
+      />
     ),
-  );
+  });
 
-  return [turn, ...marks, comment].filter((group) => group.length > 0);
+  return [
+    turn,
+    LOOK_MARKS.map(markPress),
+    [markPress(WRITING_MARK.LINK), ...quoting],
+    comment,
+  ].filter((group) => group.length > 0);
 }
 
 export function FormatToolbar({
   marks,
   onMark,
+  quote,
   turnInto,
   onComment,
   ref,
 }: {
   marks: readonly WritingMark[];
   onMark: (mark: WritingMark) => void;
+  quote?: FormatToolbarQuote | undefined;
   turnInto?: FormatToolbarTurnInto | undefined;
   onComment?: (() => void) | undefined;
   ref?: Ref<HTMLDivElement> | undefined;
 }): React.JSX.Element {
   const roving = useRovingKeys<HTMLDivElement>({ orientation: ROVING_ORIENTATION.HORIZONTAL });
   const box = useMemo(() => joinRefs(ref, roving.ref), [ref, roving.ref]);
-  const groups = pressGroups({ marks, onMark, turnInto, onComment });
+  const groups = pressGroups({ marks, onMark, quote, turnInto, onComment });
 
   return (
     <MenuSurface
