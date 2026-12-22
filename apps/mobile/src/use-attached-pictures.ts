@@ -12,6 +12,7 @@ import {
   takeWithinBounds,
 } from "@repo/features/attachment-bounds";
 import { chipSize } from "@repo/features/attachment-model";
+import { cameraRefusal } from "@repo/features/camera-refusal";
 import {
   isPictureName,
   nextPictureName,
@@ -34,7 +35,6 @@ import {
   requestCameraPermissionsAsync,
 } from "expo-image-picker";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { cameraRefusal } from "./camera-refusal.js";
 import { cameraAvailable, type PickedNativeFile, pickFiles } from "./native-interactions-module.js";
 
 const PICTURE_QUALITY = 0.8;
