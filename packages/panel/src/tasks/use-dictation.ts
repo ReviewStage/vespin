@@ -9,7 +9,6 @@ import { Duration, Effect } from "effect";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import type { ComposerEditorHandle, ComposerMark } from "../description-editor/contract.js";
-import { MICROPHONE_USE } from "./microphone-choice.js";
 import { MICROPHONE_REFUSAL, useOpenMicrophone } from "./use-open-microphone.js";
 
 export const DICTATION_PHASE = {
@@ -83,7 +82,7 @@ export function useDictation(input: {
   onNote: (note: string | undefined) => void;
 }): DictationControl {
   const { mutateAsync: sendClip } = useMutation(actMutation(ACT_KIND.DICTATION_TRANSCRIBE));
-  const openMicrophone = useOpenMicrophone(MICROPHONE_USE.DICTATION);
+  const openMicrophone = useOpenMicrophone();
   const [phase, setPhase] = useState<DictationPhase>(DICTATION_PHASE.IDLE);
   const [analyzer, setAnalyzer] = useState<AnalyserNode | undefined>(undefined);
   const [startedAt, setStartedAt] = useState<number | undefined>(undefined);

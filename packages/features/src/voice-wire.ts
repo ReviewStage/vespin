@@ -19,11 +19,6 @@ export type VoiceCallStage = (typeof VOICE_CALL_STAGE)[keyof typeof VOICE_CALL_S
 
 const cardText = EffectSchema.String.check(EffectSchema.isMaxLength(VOICE_BOUNDS.MAX_CARD_CHARS));
 
-const STANDING_SHARE_STAGE = {
-  STARTING: "starting",
-  SHARING: "sharing",
-} as const;
-
 export const STANDING_SHARE_SURFACE = {
   WINDOW: "window",
   SCREEN: "screen",
@@ -34,7 +29,6 @@ export type StandingShareSurface =
   (typeof STANDING_SHARE_SURFACE)[keyof typeof STANDING_SHARE_SURFACE];
 
 const standingShareSchema = EffectSchema.Struct({
-  stage: EffectSchema.Literals(Object.values(STANDING_SHARE_STAGE)),
   surface: EffectSchema.Literals(Object.values(STANDING_SHARE_SURFACE)),
   name: EffectSchema.optionalKey(cardText),
 });

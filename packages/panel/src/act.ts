@@ -63,10 +63,7 @@ const UNSTAGED_IN_DEMO = { unstaged: true } as const;
 function stagedAnswer(
   kind: PortActKind,
   payload: PortActPayload<PortActKind>,
-):
-  | { readonly answer: PortActResult<PortActKind> | Promise<PortActResult<PortActKind>> }
-  | typeof UNSTAGED_IN_DEMO
-  | undefined {
+): { readonly answer: PortActResult<PortActKind> } | typeof UNSTAGED_IN_DEMO | undefined {
   const fixture = loadedTasksFixture();
 
   if (fixture === undefined) return undefined;

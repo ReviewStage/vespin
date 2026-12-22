@@ -1,6 +1,5 @@
 import { messageWords } from "@repo/features/agent-parts";
 import type { AgentSender, AgentTranscriptMessage } from "@repo/features/agent-wire";
-import { workingTime } from "@repo/features/time-format";
 import type { CallSpan } from "@repo/features/voice-call-lines";
 import { CALL_MARK_WORDS, callLengthWords } from "@repo/features/voice-call-words";
 import {
@@ -17,8 +16,6 @@ import { MESSAGE_ROLE } from "@repo/wire";
 import { Fragment } from "react";
 import { ActorRef } from "../actor-ref.js";
 import { Message, MessageContent } from "../ai-elements/message.js";
-import { type CallShareMark, SHARE_MARK_KIND } from "../call/share-marks.js";
-import { STOPPED_MARK_WORDS, sharedMarkWords } from "../call/share-words.js";
 import { CopyMessageAction } from "./copy-message.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 
@@ -111,47 +108,6 @@ export function CallEnds({
           </CallMark>
         );
       })}
-    </>
-  );
-}
-
-function ShareMarkWords({ mark }: { mark: CallShareMark }): React.JSX.Element {
-  if (mark.kind === SHARE_MARK_KIND.SHARED) {
-    return (
-      <Fragment>
-        {sharedMarkWords(mark.surface)}
-        <span aria-hidden="true">·</span>
-        <Time at={mark.at} look={TIME_LOOK.DAY} />
-      </Fragment>
-    );
-  }
-
-  return (
-    <Fragment>
-      {STOPPED_MARK_WORDS}
-      <span aria-hidden="true">·</span>
-      <span className="tabular-nums">{workingTime(mark.lengthMs)}</span>
-    </Fragment>
-  );
-}
-
-export function CallShareMarks({
-  marks,
-}: {
-  marks: readonly CallShareMark[] | undefined;
-}): React.JSX.Element | null {
-  if (marks === undefined) return null;
-
-  return (
-    <>
-      {marks.map((mark, at) => (
-        <CallMark
-          key={at}
-          end={mark.kind === SHARE_MARK_KIND.SHARED ? CALL_MARK_END.SHARE : CALL_MARK_END.SHARE_END}
-        >
-          <ShareMarkWords mark={mark} />
-        </CallMark>
-      ))}
     </>
   );
 }
