@@ -373,10 +373,10 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
       const accountKey = yield* readAccountPreferenceAccountKey();
 
       if (!accountKey) return;
+      const shown = yield* store.showWorkspace(accountKey, workspaceId);
       const told = toldWorkspace !== workspaceId;
       toldWorkspace = workspaceId;
       toldWorkspaces.add(workspaceId);
-      const shown = yield* store.showWorkspace(accountKey, workspaceId);
 
       if (shown.changed.length > 0) {
         yield* applyAccountPreferenceSideEffects(shown, shown.changed);
