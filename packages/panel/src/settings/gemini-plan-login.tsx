@@ -31,7 +31,7 @@ import { refusalCause, refusedShown } from "../failure-report.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 
 const WORDS = {
-  STARTING: "Starting Gemini's sign-in",
+  STARTING: "Starting Google sign in. This may take a few seconds.",
   SIGN_IN: "Sign in with the Google account whose plan your agents run on",
   SIGN_IN_PAGE: "Open Google's sign-in page",
   CODE: "Code Google shows",
