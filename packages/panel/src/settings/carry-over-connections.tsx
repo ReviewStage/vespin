@@ -1,194 +1,166 @@
 import {
   HARNESS_INFO,
   HARNESSES_DRAWN,
-  keyStanding,
-  keysOf,
-  planStanding,
-  plansOf,
+  harnessReady,
 } from "@repo/features/agent-credentials-model";
-import {
-  type OtherWorkspaceProviders,
-  PROVIDER_KEY_KIND,
-  PROVIDER_KEY_STATUS,
-  type ProviderKeyProvider,
-  type ProviderKeysAnswer,
-} from "@repo/features/provider-key-wire";
+import type { OtherWorkspaceProviders, ProviderKeysAnswer } from "@repo/features/provider-key-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import {
-  BANNER_LOOK,
-  BUTTON_SIZE,
+  Badge,
   BUTTON_VARIANT,
   Button,
-  Checkbox,
+  CARD_LOOK,
+  CARD_PADDING,
+  CARD_SHADOW,
+  Card,
   GAP,
-  NoticeCard,
-  PlugIcon,
-  SETTINGS_ROW_CONTROLS,
-  SettingsRow,
-  SettingsSection,
+  HarnessMark,
+  Inline,
+  JUSTIFY,
   Stack,
+  TEXT_VARIANT,
+  Text,
 } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
+import { useId } from "react";
 import { actMutation } from "../act-mutations.js";
+import { TILE_SIZE, WorkspaceTile } from "../desktop/workspace-tile.js";
+import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { rejectedWith, useRefusalToast } from "./instant-writes.js";
 
-export const COPY_CONNECTIONS_FAILED = "Couldn't add your connections. Try again.";
+export const CONNECT_ANOTHER_PROVIDER = "Connect another provider";
 
-export function connectedProvidersOf(
+export function hasConnectedProvider(answer: ProviderKeysAnswer): boolean {
+  return HARNESSES_DRAWN.some((provider) => harnessReady(answer, provider));
+}
+
+export function connectionSources(
   answer: ProviderKeysAnswer | undefined,
-): readonly ProviderKeyProvider[] {
-  if (answer === undefined) return [];
-
-  return HARNESSES_DRAWN.filter(
-    (provider) =>
-      plansOf(answer, provider).some(
-        (plan) =>
-          plan.kind !== PROVIDER_KEY_KIND.CHATGPT_OAUTH &&
-          planStanding(plan) &&
-          plan.status !== PROVIDER_KEY_STATUS.LIMIT_REACHED,
-      ) || keysOf(answer, provider).some((key) => keyStanding(key.status)),
-  );
+): readonly OtherWorkspaceProviders[] {
+  return answer === undefined || hasConnectedProvider(answer) ? [] : (answer.otherWorkspaces ?? []);
 }
 
-function joinProviders(providers: readonly ProviderKeyProvider[]): string {
-  const ordered = HARNESSES_DRAWN.filter((provider) => providers.includes(provider));
-
-  const names = (ordered.length > 0 ? ordered : providers).map(
-    (provider) => HARNESS_INFO[provider].name,
-  );
-
-  if (names.length <= 1) return names[0] ?? "";
-
-  if (names.length === 2) return `${names[0]} & ${names[1]}`;
-
-  return `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
-}
-
-function carryOverTitle(source: OtherWorkspaceProviders): React.JSX.Element {
-  const count = source.providers.length;
-  const noun = count === 1 ? "connection" : "connections";
-
-  return (
-    <>
-      {`Use your existing ${joinProviders(source.providers)} ${noun} from `}
-      <ReplayMask>{source.workspaceName}</ReplayMask>
-    </>
-  );
-}
-
-export function addFromLabel(source: OtherWorkspaceProviders): React.JSX.Element {
-  return (
-    <>
-      {"Add from "}
-      <ReplayMask>{source.workspaceName}</ReplayMask>
-    </>
-  );
-}
-
-export interface CopyConnectionsState {
-  readonly copyingFrom: string | undefined;
-  readonly copy: (sourceWorkspaceId: string) => Promise<void>;
-}
-
-export function useCopyConnections(workspaceId: string | undefined): CopyConnectionsState {
-  const { mutateAsync: copyProviderKeys } = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_COPY));
+export function useCopyConnections(workspaceId: string | undefined, onCopied?: () => void) {
+  const mutation = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_COPY));
   const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_SAVE);
-  const [copyingFrom, setCopyingFrom] = useState<string | undefined>(undefined);
+  const failed = () => refusalToast(rejectedWith("Couldn't add your connections. Try again."));
 
-  const copy = useCallback(
-    async (sourceWorkspaceId: string) => {
-      if (workspaceId === undefined || copyingFrom !== undefined) return;
-      setCopyingFrom(sourceWorkspaceId);
-
-      try {
-        const answer = await copyProviderKeys({ sourceWorkspaceId, workspaceId });
-
-        if ("failure" in answer) refusalToast(rejectedWith(COPY_CONNECTIONS_FAILED));
-      } catch {
-        refusalToast(rejectedWith(COPY_CONNECTIONS_FAILED));
-      } finally {
-        setCopyingFrom(undefined);
-      }
+  return {
+    copyingFrom: mutation.isPending ? mutation.variables.sourceWorkspaceId : undefined,
+    copy(sourceWorkspaceId: string) {
+      if (workspaceId === undefined || mutation.isPending) return;
+      mutation.mutate(
+        { sourceWorkspaceId, workspaceId },
+        {
+          onError: failed,
+          onSuccess: (answer) => {
+            if ("failure" in answer || !hasConnectedProvider(answer)) failed();
+            else onCopied?.();
+          },
+        },
+      );
     },
-    [workspaceId, copyingFrom, copyProviderKeys, refusalToast],
-  );
-
-  return { copyingFrom, copy };
+  };
 }
 
-export function CarryOverCard({
-  sources,
-  workspaceId,
-}: {
-  sources: readonly OtherWorkspaceProviders[];
-  workspaceId: string;
-}): React.JSX.Element | null {
-  const { copyingFrom, copy } = useCopyConnections(workspaceId);
-
-  if (sources.length === 0) return null;
-
-  return (
-    <Stack gap={GAP.SECTION}>
-      {sources.map((source) => {
-        const copying = copyingFrom === source.workspaceId;
-
-        return (
-          <NoticeCard
-            key={source.workspaceId}
-            look={BANNER_LOOK.CARD}
-            glyph={<PlugIcon />}
-            title={carryOverTitle(source)}
-            actions={
-              <Button
-                size={BUTTON_SIZE.CONTROL}
-                variant={BUTTON_VARIANT.PRIMARY}
-                busy={copying}
-                busyLabel="Adding"
-                disabled={copyingFrom !== undefined}
-                onClick={() => void copy(source.workspaceId)}
-              >
-                {addFromLabel(source)}
-              </Button>
-            }
-          />
-        );
-      })}
-    </Stack>
-  );
-}
-
-export function CarryOverOption({
+export function ConnectionSource({
   source,
-  checked,
-  disabled,
-  onChange,
-}: {
+  copyingFrom,
+  copy,
+  onboarding = false,
+  multiple = false,
+  onConnect,
+}: ReturnType<typeof useCopyConnections> & {
   source: OtherWorkspaceProviders;
-  checked: boolean;
-  disabled: boolean;
-  onChange: (checked: boolean) => void;
+  onboarding?: boolean;
+  multiple?: boolean;
+  onConnect?: () => void;
 }): React.JSX.Element {
+  const id = useId();
+
+  const workspace = useAppStateSlice(selectWorkspaces)?.find(
+    (one) => one.id === source.workspaceId,
+  );
+
+  const tile = (
+    <ReplayPrivate>
+      <WorkspaceTile
+        workspace={workspace ?? { id: source.workspaceId, name: source.workspaceName }}
+        size={TILE_SIZE.HEAD}
+      />
+    </ReplayPrivate>
+  );
+
+  const title = (
+    <Text variant={onboarding ? TEXT_VARIANT.SECTION : TEXT_VARIANT.LABEL} id={id}>
+      {onboarding ? (multiple ? "From " : "Connections from ") : "Your connections from "}
+      <ReplayPrivate>{source.workspaceName}</ReplayPrivate>
+    </Text>
+  );
+
+  const providers = (
+    <Inline gap={GAP.ITEM}>
+      {HARNESSES_DRAWN.filter((provider) => source.providers.includes(provider)).map((provider) => (
+        <Badge key={provider} icon={<HarnessMark provider={provider} />}>
+          {HARNESS_INFO[provider].name}
+        </Badge>
+      ))}
+    </Inline>
+  );
+
+  const add = (
+    <Button
+      variant={onboarding ? BUTTON_VARIANT.INK : BUTTON_VARIANT.PRIMARY}
+      aria-describedby={id}
+      busy={copyingFrom === source.workspaceId}
+      busyLabel="Adding"
+      disabled={copyingFrom !== undefined && copyingFrom !== source.workspaceId}
+      onClick={() => copy(source.workspaceId)}
+    >
+      Add all
+    </Button>
+  );
+
+  if (onboarding) {
+    return (
+      <Card look={CARD_LOOK.TINT} padding={CARD_PADDING.NONE} shadow={CARD_SHADOW.NONE}>
+        <Stack gap={GAP.BLOCK} className="p-ui-16 pointer-coarse:p-ui-12">
+          <Inline justify={JUSTIFY.BETWEEN} wrap={false}>
+            <Inline gap={GAP.BLOCK} wrap={false}>
+              {tile}
+              {title}
+            </Inline>
+            {add}
+          </Inline>
+          {providers}
+        </Stack>
+      </Card>
+    );
+  }
+
   return (
-    <SettingsSection>
-      <SettingsRow
-        leading={<PlugIcon />}
-        controls={SETTINGS_ROW_CONTROLS.BESIDE}
-        labelsControl
-        label={carryOverTitle(source)}
-      >
-        {(control) => (
-          <Checkbox
-            id={control.controlId}
-            label="Use existing connections"
-            checked={checked}
-            disabled={disabled}
-            onChange={onChange}
-          />
+    <Inline
+      justify={JUSTIFY.BETWEEN}
+      gap={GAP.BLOCK}
+      className="px-settings-row-inline py-settings-row-block"
+    >
+      <Inline gap={GAP.BLOCK} wrap={false}>
+        {tile}
+        <Stack gap={GAP.ITEM}>
+          {title}
+          {providers}
+        </Stack>
+      </Inline>
+      <Inline>
+        {onConnect === undefined ? null : (
+          <Button variant={BUTTON_VARIANT.QUIET} onClick={onConnect}>
+            {CONNECT_ANOTHER_PROVIDER}
+          </Button>
         )}
-      </SettingsRow>
-    </SettingsSection>
+        {add}
+      </Inline>
+    </Inline>
   );
 }

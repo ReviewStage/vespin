@@ -1,13 +1,17 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import { harnessNameOf } from "@repo/features/agent-runtime-models";
 import { FAILURE_REASON } from "@repo/features/failure-remedy";
 import { type CatalogModel, MODEL_PROVIDERS, type ModelProvider } from "@repo/features/models-wire";
+import { heldValue } from "@repo/host/held-read";
 import {
   BANNER_LOOK,
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
   type ButtonSize,
+  CARD_LOOK,
+  CARD_PADDING,
+  CARD_SHADOW,
+  Card,
   HarnessMark,
   LIST_VARIANT,
   List,
@@ -15,11 +19,12 @@ import {
   NoticeCard,
   PlugIcon,
 } from "@repo/ui";
-import { useQuery } from "@tanstack/react-query";
-import { usePreferencesWorkspace } from "../account-choices.js";
-import { providerKeysQuery } from "../live-reads.js";
-import { addFromLabel, useCopyConnections } from "../settings/carry-over-connections.js";
-import { selectAccount, useAppStateSlice } from "../use-app-state.js";
+import { usePreferencesWorkspace, useProviderKeys } from "../account-choices.js";
+import {
+  ConnectionSource,
+  connectionSources,
+  useCopyConnections,
+} from "../settings/carry-over-connections.js";
 import type { ConnectFailure } from "./agent-model.js";
 import { useRepositoryRemedy } from "./repository-remedy.js";
 
@@ -109,26 +114,25 @@ export function ConnectAgentBanner({
   const agent = useConnectAgent(models, unpaid, look);
   const { title, line } = agent;
   const anyPaid = models.some((model) => model.credentialMissing !== true);
-  const accountId = signedInAccountId(useAppStateSlice(selectAccount));
   const workspaceId = usePreferencesWorkspace();
-  const keys = useQuery(providerKeysQuery(anyPaid ? undefined : accountId, workspaceId));
-  const carryOverSource = anyPaid ? undefined : keys.data?.otherWorkspaces?.[0];
-  const { copyingFrom, copy } = useCopyConnections(workspaceId);
+  const keys = useProviderKeys(anyPaid ? undefined : workspaceId);
+  const source = anyPaid ? undefined : connectionSources(heldValue(keys.held))[0];
+  const copying = useCopyConnections(workspaceId);
+
+  if (source !== undefined) {
+    return (
+      <Card look={CARD_LOOK.OUTLINE} padding={CARD_PADDING.FLUSH} shadow={CARD_SHADOW.NONE}>
+        <ConnectionSource
+          source={source}
+          {...copying}
+          onConnect={() => agent.connect(unpaid.provider)}
+        />
+      </Card>
+    );
+  }
 
   const actions = (size: ButtonSize) => (
     <>
-      {carryOverSource === undefined ? null : (
-        <Button
-          size={size}
-          variant={BUTTON_VARIANT.PRIMARY}
-          busy={copyingFrom === carryOverSource.workspaceId}
-          busyLabel="Adding"
-          disabled={copyingFrom !== undefined}
-          onClick={() => void copy(carryOverSource.workspaceId)}
-        >
-          {addFromLabel(carryOverSource)}
-        </Button>
-      )}
       {agent.offered.length > 1 ? (
         <Button
           size={size}

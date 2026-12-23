@@ -74,7 +74,7 @@ export function useTeamForm({
   onDone,
 }: {
   made: TeamMade | undefined;
-  onCreated: (workspaceId: string) => void | Promise<void>;
+  onCreated: (workspaceId: string) => void;
   onDone: (refused: readonly string[]) => void;
 }): TeamFormState {
   const { mutateAsync: createWorkspace } = useMutation(actMutation(ACT_KIND.WORKSPACE_CREATE));
@@ -151,7 +151,7 @@ export function useTeamForm({
 
       if (workspaceId === undefined) {
         workspaceId = (await createWorkspace({ name: trimmed })).id;
-        await onCreated(workspaceId);
+        onCreated(workspaceId);
       } else if (renamed) {
         await renameWorkspace({ workspaceId, name: trimmed });
       }

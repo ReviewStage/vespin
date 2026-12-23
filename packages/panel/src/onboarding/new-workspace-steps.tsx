@@ -1,29 +1,20 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import { GITHUB_APPROVAL_WORDS } from "@repo/features/github-held-elsewhere";
-import type { OtherWorkspaceProviders } from "@repo/features/provider-key-wire";
-import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { NEW_WORKSPACE_WORDS } from "@repo/features/workspace-settings-words";
-import { ACT_KIND } from "@repo/host/acts";
-import { AuthPage, AuthStepFoot, GAP, ProductMark, Stack } from "@repo/ui";
+import { heldValue } from "@repo/host/held-read";
+import { AuthPage, AuthStepFoot, ProductMark } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
-import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { actMutation } from "../act-mutations.js";
-import { providerKeysQuery } from "../live-reads.js";
-import {
-  CarryOverOption,
-  COPY_CONNECTIONS_FAILED,
-  connectedProvidersOf,
-} from "../settings/carry-over-connections.js";
-import { rejectedWith, useRefusalToast } from "../settings/instant-writes.js";
+import { PreferencesWorkspaceProvider, useProviderKeys } from "../account-choices.js";
+import { AgentConnectSection } from "../settings/agent-auth-section.js";
+import { hasConnectedProvider } from "../settings/carry-over-connections.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { GitHubSetup, useGitHubApprovalPending, useGitHubReached } from "./setup-github.js";
 import { TeamForm, useTeamForm } from "./setup-team.js";
 
 const STEP = {
   TEAM: 0,
-  GITHUB: 1,
+  AGENTS: 1,
+  GITHUB: 2,
 } as const;
 
 type Step = (typeof STEP)[keyof typeof STEP];
@@ -43,25 +34,8 @@ function NewWorkspaceStep({ tasks, onClose }: NewWorkspaceStepsProps): React.JSX
   const [at, setAt] = useState<Step>(STEP.TEAM);
   const [made, setMade] = useState<string | undefined>(undefined);
   const github = useGitHubReached();
-  const [carryOver, setCarryOver] = useState(true);
+  const keys = heldValue(useProviderKeys(at === STEP.AGENTS ? made : undefined).held);
   const approvalPending = useGitHubApprovalPending(made);
-  const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const currentWorkspaceId = tasks.newTask.workspaceId;
-  const currentWorkspace = tasks.newTask.workspaces.find((one) => one.id === currentWorkspaceId);
-  const keys = useQuery(providerKeysQuery(accountId, currentWorkspaceId));
-  const { mutateAsync: copyProviderKeys } = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_COPY));
-  const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_SAVE);
-
-  const currentProviders = connectedProvidersOf(keys.data);
-
-  const carryOverSource: OtherWorkspaceProviders | undefined =
-    currentWorkspace !== undefined && currentProviders.length > 0
-      ? {
-          workspaceId: currentWorkspace.id,
-          workspaceName: currentWorkspace.name,
-          providers: currentProviders,
-        }
-      : keys.data?.otherWorkspaces?.[0];
 
   const nameField = useRef<HTMLInputElement | null>(null);
   useEffect(() => nameField.current?.focus(), []);
@@ -72,26 +46,12 @@ function NewWorkspaceStep({ tasks, onClose }: NewWorkspaceStepsProps): React.JSX
       made === undefined
         ? undefined
         : { id: made, name: tasks.newTask.workspaces.find((one) => one.id === made)?.name },
-    onCreated: async (workspaceId) => {
+    onCreated: (workspaceId) => {
       setMade(workspaceId);
-
-      if (carryOver && carryOverSource !== undefined) {
-        try {
-          const answer = await copyProviderKeys({
-            sourceWorkspaceId: carryOverSource.workspaceId,
-            workspaceId,
-          });
-
-          if ("failure" in answer) refusalToast(rejectedWith(COPY_CONNECTIONS_FAILED));
-        } catch {
-          refusalToast(rejectedWith(COPY_CONNECTIONS_FAILED));
-        }
-      }
-
       onChooseWorkspace(workspaceId);
     },
     onDone: (failed) => {
-      if (failed.length === 0) setAt(STEP.GITHUB);
+      if (failed.length === 0) setAt(STEP.AGENTS);
     },
   });
 
@@ -112,11 +72,37 @@ function NewWorkspaceStep({ tasks, onClose }: NewWorkspaceStepsProps): React.JSX
       leave();
     };
 
-    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("keydown", onKey);
 
-    return () => window.removeEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey);
   }, [leave]);
   const exit = { label: made === undefined ? "Cancel" : "Close", onPress: leave };
+
+  if (at === STEP.AGENTS && made !== undefined) {
+    const next = () => setAt(STEP.GITHUB);
+    const connected = keys !== undefined && hasConnectedProvider(keys);
+
+    return (
+      <AuthPage
+        mark={<ProductMark />}
+        exit={exit}
+        title="Connect agents"
+        foot={
+          <AuthStepFoot
+            at={STEP.AGENTS + 1}
+            total={TOTAL}
+            onBack={() => setAt(STEP.TEAM)}
+            onSkip={connected ? undefined : next}
+            next={connected ? { label: "Continue", onPress: next } : undefined}
+          />
+        }
+      >
+        <PreferencesWorkspaceProvider value={made}>
+          <AgentConnectSection onCopied={next} />
+        </PreferencesWorkspaceProvider>
+      </AuthPage>
+    );
+  }
 
   if (at === STEP.GITHUB && made !== undefined) {
     return (
@@ -128,7 +114,7 @@ function NewWorkspaceStep({ tasks, onClose }: NewWorkspaceStepsProps): React.JSX
           <AuthStepFoot
             at={STEP.GITHUB + 1}
             total={TOTAL}
-            onBack={github.saving ? undefined : () => setAt(STEP.TEAM)}
+            onBack={github.saving ? undefined : () => setAt(STEP.AGENTS)}
             onSkip={github.ready || approvalPending ? undefined : leave}
             next={
               github.ready
@@ -155,9 +141,6 @@ function NewWorkspaceStep({ tasks, onClose }: NewWorkspaceStepsProps): React.JSX
       mark={<ProductMark />}
       exit={exit}
       title={NEW_WORKSPACE_WORDS.TITLE}
-      description={
-        made === undefined ? "Tasks, agents, and repositories, shared with your team." : undefined
-      }
       foot={
         <AuthStepFoot
           at={STEP.TEAM + 1}
@@ -172,17 +155,7 @@ function NewWorkspaceStep({ tasks, onClose }: NewWorkspaceStepsProps): React.JSX
         />
       }
     >
-      <Stack gap={GAP.SECTION}>
-        <TeamForm form={teamForm} nameRef={nameField} disabled={busy} />
-        {made === undefined && carryOverSource !== undefined ? (
-          <CarryOverOption
-            source={carryOverSource}
-            checked={carryOver}
-            disabled={busy}
-            onChange={setCarryOver}
-          />
-        ) : null}
-      </Stack>
+      <TeamForm form={teamForm} nameRef={nameField} disabled={busy} />
     </AuthPage>
   );
 }
