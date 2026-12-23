@@ -131,6 +131,7 @@ export function answerBoundRead<Read extends AnyLiveRead>(read: BoundLiveRead<Re
         : undefined;
 
     const looked = admitted === undefined ? read : { ...read, topics: () => admitted };
+
     const parts = boundParts(looked, bound, asked, context.request).pipe(
       Effect.provideService(LiveHold, liveHoldOf(presentedClient(context.request.headers))),
       Effect.result,
