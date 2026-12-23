@@ -4,11 +4,13 @@ import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Effect, Redacted } from "effect";
 import { openCursorTools } from "./cursor-tools.js";
 import { MCP_STARTUP, type McpServer } from "./mcp-servers.js";
-import { MCP_SERVER, RUNNER_ENV } from "./protocol.js";
+import { MCP_SERVER, mcpToolName, RUNNER_ENV } from "./protocol.js";
 
 const OURS_URL = "https://app.test/runner/mcp";
 
 const INTEGRATION_URL = "https://app.test/runner/mcp/integration";
+
+const PAGED_URL = "https://app.test/runner/mcp/paged";
 
 const LONG = "d".repeat(6_500);
 
@@ -54,6 +56,19 @@ const answering = fakeHttpClientLayer(async (url, init) => {
   if (body.id === undefined) return new Response(null, { status: 202 });
 
   if (body.method === "tools/call") return callAnswer(body.params.arguments.ask, body.id);
+
+  if (url === PAGED_URL && body.method === "tools/list") {
+    const page = Number(body.params?.cursor ?? 1);
+
+    return Response.json({
+      jsonrpc: "2.0",
+      id: body.id,
+      result: {
+        tools: [{ name: `page_${page}`, inputSchema: { type: "object" } }],
+        ...(page < 3 ? { nextCursor: String(page + 1) } : undefined),
+      },
+    });
+  }
 
   const result =
     body.method === "initialize"
@@ -122,5 +137,17 @@ it.effect("answers Cursor's call with the server's result, or says why there is 
       content: [{ type: "text", text: "chat_send could not be reached" }],
       isError: true,
     });
+  }).pipe(Effect.scoped, Effect.provide(answering)),
+);
+
+it.effect("hands Cursor the tools of every page a server lists", () =>
+  Effect.gen(function* () {
+    const tools = yield* openCursorTools([serverAt("paged", PAGED_URL)], Redacted.make("bearer"));
+    yield* tools.ready;
+
+    assert.deepEqual(
+      Object.keys(tools.current()),
+      ["page_1", "page_2", "page_3"].map((name) => mcpToolName("paged", name)),
+    );
   }).pipe(Effect.scoped, Effect.provide(answering)),
 );
