@@ -68,6 +68,11 @@ import { HostSeedBuilds } from "../agents/host-workspace-seed.js";
 import type { SessionsForAccount } from "../automations/automation-runs.js";
 import { DUE_CHECK_OUTCOME } from "../due-checks/due-check-handler.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
+import {
+  recordingProductAnalytics,
+  SERVER_EVENT,
+  SERVER_TASK_SOURCE,
+} from "../events/server-events.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import { tasksRead } from "../live/reads/tasks.js";
@@ -296,6 +301,8 @@ const MODEL_CATALOG = modelCatalogOf([
 
 const SEEDS_ASKED: HostWorkspaceSeedKey[] = [];
 
+const ANALYTICS = recordingProductAnalytics();
+
 const openWebhook = (
   github: FakeGitHub,
   secret: string | undefined,
@@ -313,6 +320,7 @@ const openWebhook = (
       github.layer,
       MODEL_CATALOG,
       HARNESS.layer,
+      ANALYTICS.layer,
       Layer.succeed(HostSeedBuilds, {
         started: (key) => Effect.sync(() => void SEEDS_ASKED.push(key)),
       }),
@@ -900,6 +908,44 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         );
 
         assert.deepEqual(started, []);
+      }),
+  );
+  it.effect(
+    "a member's mention on an issue counts one task made, however often GitHub sends it",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        const installation = installationOfRelay();
+        const { workspaceId } = yield* startTask(owner, { name: "Elsewhere" });
+        yield* connectWorkspaceGitHub(workspaceId, installation);
+        const github = githubReaching([installation]);
+
+        const comment = commentDelivery(
+          installation.id,
+          { number: 9, pullRequest: false },
+          `@${GITHUB_FIXTURE.SLUG} please fix this`,
+          MEMBER_WRITER,
+        );
+
+        const tasksCounted = () =>
+          ANALYTICS.recorded.filter(
+            (event) => event.userId === owner && event.name === SERVER_EVENT.TASK_CREATE,
+          );
+
+        const counted = [
+          {
+            name: SERVER_EVENT.TASK_CREATE,
+            userId: owner,
+            workspaceId,
+            properties: { source: SERVER_TASK_SOURCE.GITHUB },
+          },
+        ];
+
+        yield* answer(github, SECRET, delivery("issue_comment", comment));
+        expect(tasksCounted()).toEqual(counted);
+
+        yield* answer(github, SECRET, delivery("issue_comment", comment));
+        expect(tasksCounted()).toEqual(counted);
       }),
   );
   it.effect(
