@@ -39,9 +39,7 @@ export const TASK_OPEN_MENU = {
   REPOSITORY: "repository",
 } as const;
 
-export type TaskOpenMenuKind =
-  | (typeof TASK_OPEN_MENU)[keyof typeof TASK_OPEN_MENU]
-  | TaskRelationKind;
+type TaskOpenMenuKind = (typeof TASK_OPEN_MENU)[keyof typeof TASK_OPEN_MENU] | TaskRelationKind;
 
 export interface TaskOpenMenu {
   readonly taskId: string;
