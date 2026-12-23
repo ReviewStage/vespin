@@ -83,6 +83,7 @@
     "babel-preset-expo": "58.0.24",
     "tsx": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "yaml": "2.9.1"
   }
 }
