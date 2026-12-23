@@ -39,6 +39,7 @@ export const DESKTOP_LIVE = {
   WINDOWS_CHANGED: "Desktop.windowsChanged",
   WINDOWS_EVERY_MS: 1000,
   TYPE_CHUNK: 16,
+  INPUT_DEADLINE_MS: 10_000,
 } as const;
 
 const DESKTOP_BRIDGE = {
@@ -53,10 +54,11 @@ const DESKTOP_BRIDGE = {
 
 const DESKTOP_BRIDGE_START_EXIT = { NOT_STARTED: 6 } as const;
 
-const DESKTOP_BRIDGE_SOURCE = `"use strict";
+export const DESKTOP_BRIDGE_SOURCE = `"use strict";
 const { spawn, execFile } = require("node:child_process");
-const [display, width, height, fps, quality, target, notch, most, typeDelay] = process.argv.slice(-9);
+const [display, width, height, fps, quality, target, notch, most, typeDelay, inputDeadline] = process.argv.slice(-10);
 const env = { ...process.env, DISPLAY: display };
+const input = { env, timeout: Number(inputDeadline) };
 process.stdout.on("error", () => {});
 const say = (line) => process.stdout.write(JSON.stringify(line) + "\\n");
 if (process.stdin.isTTY) process.stdin.setRawMode(true);
@@ -78,7 +80,7 @@ const xdo = (args, after = () => {}) => {
   chain = chain.then(() => new Promise((done) => {
     if (queuedIn !== turn) return done();
     try {
-      execFile("xdotool", args, { env }, (error) => {
+      execFile("xdotool", args, input, (error) => {
         after(error);
         done();
       });
@@ -93,7 +95,7 @@ const releaseHeld = () => new Promise((done) => {
   keysHeld.clear();
   buttonsHeld.clear();
   if (args.length === 0) return done();
-  try { execFile("xdotool", args, { env }, () => done()); } catch { done(); }
+  try { execFile("xdotool", args, input, () => done()); } catch { done(); }
 });
 let wheel = { x: 0, y: 0 };
 const letGo = () => {
@@ -439,6 +441,7 @@ function startDesktopBridge(): CommandAsk {
       String(DESKTOP_LIVE.WHEEL_NOTCH),
       String(DESKTOP_LIVE.MAX_WHEEL_CLICKS),
       String(SANDBOX_DESKTOP.TYPE_DELAY_MS),
+      String(DESKTOP_LIVE.INPUT_DEADLINE_MS),
     ],
   };
 }

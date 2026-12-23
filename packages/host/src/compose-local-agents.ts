@@ -386,6 +386,7 @@ export function composeLocalAgents(
       Effect.gen(function* () {
         const handle = yield* ChildProcess.make(shell, ["-l", "-c", 'printf %s "$PATH"'], {
           stdin: "ignore",
+          forceKillAfter: KILL_GRACE,
         });
 
         const printed = yield* Stream.mkString(Stream.decodeText(handle.stdout));
@@ -406,6 +407,7 @@ export function composeLocalAgents(
             env: variables,
             extendEnv: false,
             stdin: "ignore",
+            forceKillAfter: KILL_GRACE,
           });
 
           const printed = yield* Stream.mkString(Stream.decodeText(handle.stdout));
@@ -437,6 +439,7 @@ export function composeLocalAgents(
 
         const handle = yield* ChildProcess.make(shell, ["-l", "-i", "-c", print], {
           stdin: "ignore",
+          forceKillAfter: KILL_GRACE,
         });
 
         const printed = yield* Stream.mkString(Stream.decodeText(handle.stdout));
@@ -570,7 +573,10 @@ export function composeLocalAgents(
               (handle) => handle.exitCode,
             ),
           ).pipe(
-            Effect.map(Number),
+            Effect.timeoutOption(WORKTREE_DEADLINE),
+            Effect.map((finished) =>
+              Option.isSome(finished) ? Number(finished.value) : undefined,
+            ),
             Effect.orElseSucceed(() => undefined),
           );
         };
@@ -795,7 +801,7 @@ export function composeLocalAgents(
                   }),
                   (handle) => handle.exitCode,
                 ),
-              ),
+              ).pipe(Effect.timeoutOption(WORKTREE_DEADLINE)),
             );
           });
 
