@@ -167,7 +167,7 @@ interface KeysReader {
   readonly ring: KeyRing;
 }
 
-const keysWorkspaceOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+export const keysWorkspaceOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   asked: string | undefined,
 ) {
