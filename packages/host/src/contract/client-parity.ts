@@ -65,6 +65,9 @@ const WEB = {
 } as const;
 
 const IOS = {
+  AUTOMATION_RUNS_CHART: notYet(
+    "Daily automation runs chart is offered on the desktop and the web first; iOS follows as its own task",
+  ),
   COMMENT_READ_MARKS: notYet(
     "Opening a comment thread marks it read on the desktop and the web first; iOS follows as its own task",
   ),
@@ -460,6 +463,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AUTOMATIONS_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.AUTOMATIONS_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.AUTOMATIONS_RUNS_OLDER]: EVERYWHERE,
+  [PORT_ACT_KIND.AUTOMATIONS_RUNS_DAILY]: panel(IOS.AUTOMATION_RUNS_CHART),
   [PORT_ACT_KIND.AUTOMATIONS_WORKSPACE_RUNS_OLDER]: EVERYWHERE,
 
   [PORT_ACT_KIND.BROWSER_LIVE_ATTACH]: desktopOnly(WEB.LIVE_VIEW, IOS.DESK_TOOLS),

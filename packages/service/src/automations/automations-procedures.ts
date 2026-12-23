@@ -1,5 +1,6 @@
 import {
   AUTOMATION_ACCESS,
+  dailyAutomationRuns,
   listAutomationRuns,
   listAutomationRunsBefore,
   listAutomations,
@@ -7,8 +8,16 @@ import {
   readAutomation,
 } from "@repo/database/models/automation-store";
 import { AUTOMATION_BOUNDS } from "@repo/features/automation-wire";
+import {
+  cappedRange,
+  dayOf,
+  dayStart,
+  lastDays,
+  rangeThrough,
+  shiftedDay,
+} from "@repo/features/day-range";
 import { PROPOSAL_SETUP_KEY } from "@repo/features/setup-proposal-wire";
-import { Array as Arr, Effect, Option } from "effect";
+import { Array as Arr, Clock, Effect, Option } from "effect";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import type { TypedTurn } from "../agents/sessions/agent-sessions.js";
 import { SERVER_AUTOMATION_SOURCE } from "../events/server-events.js";
@@ -32,6 +41,8 @@ import {
   runSummaries,
   summaryOf,
 } from "./automation-writes.js";
+
+const DEFAULT_RUNS_RANGE_DAYS = 30;
 
 export interface AutomationsProcedureSeams {
   resolveUserId: UserIdResolver;
@@ -175,6 +186,33 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
       );
 
       return { runs: yield* runSummaries(userId, runs) };
+    }),
+
+    runsDaily: automations.runsDaily.effect(function* ({ input, context: { userId } }) {
+      const id = yield* pathUuid(input.id);
+      const automation = yield* hostedStoreOrUnavailable(readAutomation(userId, id));
+
+      if (Option.isNone(automation)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+      const now = yield* Clock.currentTimeMillis;
+      const today = dayOf(new Date(now));
+
+      const requested =
+        input.from !== undefined && input.to !== undefined
+          ? cappedRange({ from: input.from, to: input.to }, AUTOMATION_BOUNDS.MAX_RUNS_RANGE_DAYS)
+          : lastDays(today, DEFAULT_RUNS_RANGE_DAYS);
+
+      const range = rangeThrough(requested, today);
+      const from = dayStart(range.from);
+      const to = dayStart(shiftedDay(range.to, 1));
+      const days = yield* hostedStoreOrUnavailable(dailyAutomationRuns(userId, id, from, to));
+
+      return {
+        from: range.from,
+        to: range.to,
+        generatedAt: now,
+        days,
+      };
     }),
 
     workspaceRuns: automations.workspaceRuns.effect(function* ({ input, context: { userId } }) {

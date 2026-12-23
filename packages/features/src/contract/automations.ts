@@ -8,9 +8,11 @@ import {
   automationAnswerSchema,
   automationChangeRequestSchema,
   automationCreateRequestSchema,
+  automationDaySchema,
   automationDeletedAnswerSchema,
   automationListAnswerSchema,
   automationRunAnswerSchema,
+  automationRunDailyAnswerSchema,
   automationRunRequestSchema,
   automationRunsAnswerSchema,
   automationWorkspaceRunsAnswerSchema,
@@ -104,6 +106,17 @@ export const automationsContract = {
     .meta(openapi({ method: HTTP_METHOD.GET, path: `${AUTOMATION_PATH}/runs` as const }))
     .input(EffectSchema.Struct({ ...pathId, before: EffectSchema.optionalKey(wireUuidSchema) }))
     .output(EffectSchema.flip(automationRunsAnswerSchema)),
+  runsDaily: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
+    .meta(openapi({ method: HTTP_METHOD.GET, path: `${AUTOMATION_PATH}/runs/daily` as const }))
+    .input(
+      EffectSchema.Struct({
+        ...pathId,
+        from: EffectSchema.optionalKey(automationDaySchema),
+        to: EffectSchema.optionalKey(automationDaySchema),
+      }),
+    )
+    .output(EffectSchema.flip(automationRunDailyAnswerSchema)),
   workspaceRuns: declaredProcedure
     .meta(openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.AUTOMATION_WORKSPACE_RUNS }))
     .input(

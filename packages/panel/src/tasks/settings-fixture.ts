@@ -123,7 +123,7 @@ import { NOTIFICATIONS_STATUS } from "@repo/settings/settings-controls";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
 import { fixtureAdminRead } from "../admin/admin-fixture.js";
 import { appStateQuery } from "../use-app-state.js";
-import { FIXTURE_MANAGER_ID } from "./automations-fixture.js";
+import { FIXTURE_MANAGER_ID, stagedAutomationRunsDaily } from "./automations-fixture.js";
 import { fixtureClient } from "./tasks-fixture-loader.js";
 
 const NOW = Date.parse("2026-10-24T09:00:00Z");
@@ -1630,6 +1630,7 @@ const ANSWERS: StagedAnswers = {
     stagedTokensAnswer(stagedRange(asked), asked.userId, asked.provider),
   [ACT_KIND.WORKSPACE_BILLING_ACTIVITY]: (asked) =>
     stagedActivityAnswer(stagedRange(asked), asked.userId),
+  [ACT_KIND.AUTOMATIONS_RUNS_DAILY]: (asked) => stagedAutomationRunsDaily(asked),
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ]: () => acmeSandboxSize,
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_PUT]: ({ vcpus }) => {
     acmeSandboxSize = { ...acmeSandboxSize, vcpus };

@@ -312,6 +312,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
   },
   events: { record: INTERNAL },
   automations: {
+    runsDaily: SCREEN_ONLY,
     workspaceRuns: SCREEN_ONLY,
   },
   github: {

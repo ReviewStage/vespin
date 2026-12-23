@@ -1,3 +1,5 @@
+import { BOOT_PHASE } from "@repo/features/agent-boot";
+import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
 import { AGENT_BRIEF, AGENT_MACHINE, type AgentRunsOnRequest } from "@repo/features/agent-wire";
 import type { StoredAutomationPreset } from "@repo/features/automation-presets";
 import {
@@ -29,7 +31,7 @@ import {
 } from "@repo/features/automation-wire";
 import type { TriggerEvent, TriggerProvider } from "@repo/features/trigger-catalog";
 import { failureKind } from "@repo/runtime/effect";
-import { TURN_STATUS } from "@repo/wire";
+import { TURN_STATUS, TURN_UNFINISHED } from "@repo/wire";
 import {
   and,
   asc,
@@ -41,6 +43,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  lt,
   lte,
   not,
   or,
@@ -591,6 +594,134 @@ const findRunsBefore = findRows({
 });
 
 export type AutomationRunInWorkspace = RowOf<typeof findWorkspaceRunsBefore>;
+
+const RUN_FIRED_DAY = sql<string>`to_char(${automationRun.firedAt} at time zone 'UTC', 'YYYY-MM-DD')`;
+
+const DailyAutomationRunSchema = Schema.Struct({
+  day: Schema.String,
+  succeeded: Schema.Number,
+  failed: Schema.Number,
+  skipped: Schema.Number,
+  inProgress: Schema.Number,
+});
+
+export type DailyAutomationRun = typeof DailyAutomationRunSchema.Type;
+
+const laterAgentRun = alias(automationRun, "later_agent_run");
+
+const findDailyRuns = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    automationId: Schema.String,
+    from: Schema.Date,
+    to: Schema.Date,
+  }),
+  Result: DailyAutomationRunSchema,
+  execute: ({ userId, automationId, from, to }) =>
+    Database.use((db) => {
+      const latestTurn = queryBuilder
+        .select({
+          id: turns.id,
+          status: turns.status,
+          cancelRequestedAt: turns.cancelRequestedAt,
+        })
+        .from(turns)
+        .where(eq(turns.conversationId, agentTable.conversationId))
+        .orderBy(desc(turns.queuedAt), desc(turns.id))
+        .limit(1)
+        .as("latest_turn");
+
+      const handedOn = exists(
+        queryBuilder
+          .select({ id: laterAgentRun.id })
+          .from(laterAgentRun)
+          .where(
+            and(
+              eq(laterAgentRun.agentId, automationRun.agentId),
+              sql`(${laterAgentRun.firedAt}, ${laterAgentRun.id}) > (${automationRun.firedAt}, ${automationRun.id})`,
+            ),
+          ),
+      );
+
+      const unfinishedTurn = sql`${latestTurn.status} in (${sql.join(
+        TURN_UNFINISHED.map((each) => sql`${each}`),
+        sql`, `,
+      )})`;
+
+      const bootStarting = sql`${agentBootTable.phase} in (${sql.join(
+        [BOOT_PHASE.STARTING, BOOT_PHASE.BUILDING, BOOT_PHASE.HANDING_OFF].map(
+          (each) => sql`${each}`,
+        ),
+        sql`, `,
+      )})`;
+
+      const bootFailed = eq(agentBootTable.phase, BOOT_PHASE.FAILED);
+
+      const startupGraceEnd = sql`${agentTable.createdAt} + (${STARTING_GRACE_MILLIS} * interval '1 millisecond')`;
+
+      const withinGrace = and(isNull(agentBootTable.phase), sql`now() < ${startupGraceEnd}`);
+
+      const pastGrace = and(isNull(agentBootTable.phase), sql`now() >= ${startupGraceEnd}`);
+
+      const startedActive = and(
+        eq(automationRun.status, AUTOMATION_RUN_STATUS.STARTED),
+        not(handedOn),
+      );
+
+      const startedInProgress = and(
+        startedActive,
+        or(
+          and(isNotNull(latestTurn.id), unfinishedTurn, isNull(latestTurn.cancelRequestedAt)),
+          and(isNull(latestTurn.id), isNotNull(agentTable.id), or(bootStarting, withinGrace)),
+        ),
+      );
+
+      const startedFailed = and(
+        startedActive,
+        or(
+          and(isNotNull(latestTurn.id), eq(latestTurn.status, TURN_STATUS.FAILED)),
+          and(isNull(latestTurn.id), isNotNull(agentTable.id), or(bootFailed, pastGrace)),
+        ),
+      );
+
+      const isSkipped = eq(automationRun.status, AUTOMATION_RUN_STATUS.SKIPPED);
+
+      const isInProgress = or(
+        eq(automationRun.status, AUTOMATION_RUN_STATUS.QUEUED),
+        startedInProgress,
+      );
+
+      const isFailed = or(eq(automationRun.status, AUTOMATION_RUN_STATUS.FAILED), startedFailed);
+
+      const isSucceeded = and(
+        eq(automationRun.status, AUTOMATION_RUN_STATUS.STARTED),
+        sql`not coalesce(${startedInProgress}, false)`,
+        sql`not coalesce(${startedFailed}, false)`,
+      );
+
+      return db
+        .select({
+          day: RUN_FIRED_DAY,
+          succeeded: sql<number>`count(*) filter (where ${isSucceeded})::int`,
+          failed: sql<number>`count(*) filter (where ${isFailed})::int`,
+          skipped: sql<number>`count(*) filter (where ${isSkipped})::int`,
+          inProgress: sql<number>`count(*) filter (where ${isInProgress})::int`,
+        })
+        .from(automationRun)
+        .leftJoin(agentTable, and(eq(agentTable.id, automationRun.agentId), agentVisibleTo(userId)))
+        .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
+        .leftJoinLateral(latestTurn, sql`true`)
+        .where(
+          and(
+            historyOf(userId, automationId),
+            gte(automationRun.firedAt, from),
+            lt(automationRun.firedAt, to),
+          ),
+        )
+        .groupBy(RUN_FIRED_DAY)
+        .orderBy(asc(RUN_FIRED_DAY));
+    }),
+});
 
 const findWorkspaceRunsBefore = findRows({
   Request: Schema.Struct({
@@ -1327,6 +1458,15 @@ export function listWorkspaceRunsBefore(
     before,
     limit: Math.min(Math.max(limit, 1), MAX_RUNS_READ),
   });
+}
+
+export function dailyAutomationRuns(
+  userId: string,
+  automationId: string,
+  from: Date,
+  to: Date,
+): TaskStoreEffect<readonly DailyAutomationRun[]> {
+  return findDailyRuns({ userId, automationId, from, to });
 }
 
 export function automationRunByKey(

@@ -5,6 +5,7 @@ import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { readAgent } from "@repo/database/models/agent-store";
 import { readAgentOriginsUngated } from "@repo/database/models/origins";
 import { ORIGIN_KIND } from "@repo/database/origin-vocabulary";
+import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { member as memberTable } from "@repo/database/schemas/auth";
 import {
   automationRun as automationRunTable,
@@ -21,6 +22,7 @@ import {
   startTask,
 } from "@repo/database/testing";
 import { automationPath, HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
+import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { AGENT_FAILURE, AGENT_STATUS } from "@repo/features/agent-wire";
 import {
   AUTOMATION_RUNS_READ,
@@ -42,6 +44,7 @@ import {
   automationAnswerSchema,
   automationListAnswerSchema,
   automationRunAnswerSchema,
+  automationRunDailyAnswerSchema,
   automationRunsAnswerSchema,
   automationWorkspaceRunsAnswerSchema,
   GITHUB_TRIGGER_EVENT,
@@ -94,6 +97,9 @@ import { automationsProcedures } from "./automations-procedures.js";
 const automationRunPath = (automationId: string): string => `${automationPath(automationId)}/run`;
 
 const automationRunsPath = (automationId: string): string => `${automationPath(automationId)}/runs`;
+
+const automationRunsDailyPath = (automationId: string, query?: string): string =>
+  `${automationPath(automationId)}/runs/daily${query === undefined ? "" : `?${query}`}`;
 
 const ANALYTICS = recordingProductAnalytics();
 
@@ -1362,6 +1368,187 @@ it.layer(getTestDB())("the automation routes", (it) => {
         });
 
         expect(replayManual.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
+      }),
+  );
+
+  it.effect(
+    "aggregates daily automation runs by outcome within a range and isolates across workspaces",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, task, ask } = yield* openAccounts;
+
+        const { automation } = readAnswer(
+          automationAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+          yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
+            method: "POST",
+            body: weekdays(task.workspaceId),
+          }),
+        );
+
+        const now = yield* Clock.currentTimeMillis;
+        const dayMs = 86_400_000;
+        const todayStart = Math.floor(now / dayMs) * dayMs;
+        const dayTwoAgo = new Date(todayStart - 2 * dayMs + 3_600_000);
+        const dayOneAgo = new Date(todayStart - dayMs + 3_600_000);
+        const dayOutside = new Date(todayStart - 10 * dayMs + 3_600_000);
+        const dayKey = (at: Date) => at.toISOString().slice(0, 10);
+
+        yield* Database.use((tx) =>
+          tx.insert(automationRunTable).values([
+            {
+              automationId: automation.id,
+              userId: owner,
+              dedupeKey: `ok-${randomUUID()}`,
+              firing: { kind: AUTOMATION_FIRING.MANUAL },
+              status: AUTOMATION_RUN_STATUS.STARTED,
+              firedAt: dayTwoAgo,
+              settledAt: new Date(dayTwoAgo.getTime() + 60_000),
+            },
+            {
+              automationId: automation.id,
+              userId: owner,
+              dedupeKey: `fail-${randomUUID()}`,
+              firing: { kind: AUTOMATION_FIRING.MANUAL },
+              status: AUTOMATION_RUN_STATUS.FAILED,
+              firedAt: dayTwoAgo,
+              settledAt: new Date(dayTwoAgo.getTime() + 1_000),
+            },
+            {
+              automationId: automation.id,
+              userId: owner,
+              dedupeKey: `skip-${randomUUID()}`,
+              firing: { kind: AUTOMATION_FIRING.MANUAL },
+              status: AUTOMATION_RUN_STATUS.SKIPPED,
+              firedAt: dayTwoAgo,
+              settledAt: new Date(dayTwoAgo.getTime() + 1_000),
+            },
+            {
+              automationId: automation.id,
+              userId: owner,
+              dedupeKey: `queued-${randomUUID()}`,
+              firing: { kind: AUTOMATION_FIRING.MANUAL },
+              status: AUTOMATION_RUN_STATUS.QUEUED,
+              firedAt: dayOneAgo,
+              settledAt: null,
+            },
+            {
+              automationId: automation.id,
+              userId: owner,
+              dedupeKey: `old-${randomUUID()}`,
+              firing: { kind: AUTOMATION_FIRING.MANUAL },
+              status: AUTOMATION_RUN_STATUS.STARTED,
+              firedAt: dayOutside,
+              settledAt: new Date(dayOutside.getTime() + 60_000),
+            },
+          ]),
+        );
+
+        const from = dayKey(new Date(todayStart - 3 * dayMs));
+        const to = dayKey(new Date(todayStart));
+
+        const startRun = () =>
+          Effect.map(
+            ask(automationRunPath(automation.id), owner, {
+              method: "POST",
+              body: { idempotencyKey: randomUUID() },
+            }),
+            (answer) =>
+              readAnswer(automationRunAnswerSchema, HOSTED_HTTP_STATUS.CREATED, answer).run,
+          );
+
+        const startingRun = yield* startRun();
+        const bootFailedRun = yield* startRun();
+        const pausedRun = yield* startRun();
+        const failedTurnRun = yield* startRun();
+
+        const startingAgent = Option.getOrThrow(
+          yield* readAgent(owner, startingRun.agent?.id ?? ""),
+        );
+
+        const bootFailedAgent = Option.getOrThrow(
+          yield* readAgent(owner, bootFailedRun.agent?.id ?? ""),
+        );
+
+        const pausedAgent = Option.getOrThrow(yield* readAgent(owner, pausedRun.agent?.id ?? ""));
+
+        const failedTurnAgent = Option.getOrThrow(
+          yield* readAgent(owner, failedTurnRun.agent?.id ?? ""),
+        );
+
+        const deadlineAt = new Date(now + 60_000);
+
+        yield* Database.use((tx) => tx.delete(turns).where(eq(turns.userId, owner)));
+
+        yield* Database.use((tx) =>
+          tx
+            .insert(agentBootTable)
+            .values([
+              {
+                agentId: startingAgent.id,
+                phase: BOOT_PHASE.STARTING,
+                phaseAt: new Date(now),
+                deadlineAt,
+              },
+              {
+                agentId: bootFailedAgent.id,
+                phase: BOOT_PHASE.FAILED,
+                phaseAt: new Date(now),
+                deadlineAt,
+              },
+            ])
+            .onConflictDoUpdate({
+              target: agentBootTable.agentId,
+              set: { phase: BOOT_PHASE.FAILED },
+            }),
+        );
+
+        yield* Database.use((tx) =>
+          tx
+            .update(agentBootTable)
+            .set({ phase: BOOT_PHASE.STARTING })
+            .where(eq(agentBootTable.agentId, startingAgent.id)),
+        );
+
+        yield* Database.use((tx) =>
+          tx.insert(turns).values([
+            {
+              userId: owner,
+              conversationId: pausedAgent.conversationId,
+              origin: TURN_ORIGIN.TYPED,
+              status: TURN_STATUS.PAUSED,
+            },
+            {
+              userId: owner,
+              conversationId: failedTurnAgent.conversationId,
+              origin: TURN_ORIGIN.TYPED,
+              status: TURN_STATUS.FAILED,
+              failure: TURN_FAILURE.MODEL,
+              settledAt: new Date(now),
+            },
+          ]),
+        );
+
+        const answer = readAnswer(
+          automationRunDailyAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* ask(automationRunsDailyPath(automation.id, `from=${from}&to=${to}`), owner),
+        );
+
+        expect(answer.from).toBe(from);
+        expect(answer.to).toBe(to);
+        expect(answer.days).toEqual([
+          { day: dayKey(dayTwoAgo), succeeded: 1, failed: 1, skipped: 1, inProgress: 0 },
+          { day: dayKey(dayOneAgo), succeeded: 0, failed: 0, skipped: 0, inProgress: 1 },
+          { day: dayKey(new Date(todayStart)), succeeded: 0, failed: 2, skipped: 0, inProgress: 2 },
+        ]);
+
+        const outsiderRead = yield* ask(
+          automationRunsDailyPath(automation.id, `from=${from}&to=${to}`),
+          other,
+        );
+
+        expect(outsiderRead.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
       }),
   );
 });
