@@ -2302,12 +2302,6 @@ function composed(
     const messageOnce = ({ itemId, ...request }: AgentInboxMessageParams) =>
       asked(client.messageInbox(itemId, request));
 
-    const messaged = inboxWrite<AgentInboxMessageParams, AgentInboxMessagedView>(
-      ({ itemId }) => [itemId],
-      messageChange,
-      messageOnce,
-    );
-
     const queuedMessaged = inboxWrite<AgentInboxMessageParams, AgentInboxMessagedView>(
       ({ itemId }) => [itemId],
       messageChange,
@@ -2329,11 +2323,7 @@ function composed(
       },
     );
 
-    const message = declaredEither(
-      (params: AgentInboxMessageParams) => (params.attachments ?? []).length === 0,
-      declaredWrite(dependencies.pool, queuedMessaged),
-      declaredWrite(dependencies.pool, messaged),
-    );
+    const message = declaredWrite(dependencies.pool, queuedMessaged);
 
     const messageBeside = (_params: AgentInboxMessageParams) => [
       anyBeside({
@@ -2447,7 +2437,6 @@ function composed(
   const messageWritten = messageWrites({
     pool: dependencies.pool,
     on: () => dependencies.messagesOn?.() === true,
-    send: declaredWrite(dependencies.pool, chatSent),
     sendOnce: declaredWrite(dependencies.pool, chatSentOnce),
     edit: threadWritten.edited,
     react: threadWritten.reacted,
@@ -2533,12 +2522,12 @@ function composed(
     AGENTS_MANAGER_CHAT_THREAD_OLDER: ({ agentId, root, before }) =>
       managerChats.threads.older(new ManagerChatThreadKey({ agentId, root }), before),
     AGENTS_MESSAGE: declaredWrite(dependencies.pool, sent, {
-      read: (read) =>
+      read: (params) =>
         Effect.tap(
           Effect.map(Clock.currentTimeMillis, (sentAt) => ({
-            ...read,
+            params,
             sentAt,
-            sentBy: dependencies.accountId(),
+            sentBy: dependencies.accountId() ?? null,
           })),
           queues.messageAsked,
         ),
@@ -2945,6 +2934,7 @@ function composed(
     },
     queueable: () => [
       anyWrite(started),
+      anyWrite(sent),
       anyWrite(renamed),
       anyWrite(pinned),
       ...(keptLean() ? leanWrites : wholeWrites).queueable,

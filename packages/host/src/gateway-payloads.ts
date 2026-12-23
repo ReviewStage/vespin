@@ -67,6 +67,7 @@ const queuedInboxMessageSchema = Schema.Struct({
   itemId: Schema.String,
   taskId: Schema.NullOr(Schema.String),
   text: Schema.String,
+  attachments: Schema.optional(Schema.Array(heldRow<AgentAttachment>())),
   answers: Schema.optional(inboxAnswersSchema),
   revision: Schema.optional(Schema.Number),
   at: Schema.Number,

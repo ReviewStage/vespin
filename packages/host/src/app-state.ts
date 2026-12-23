@@ -270,6 +270,7 @@ export interface AppQueuedInboxMessageSend {
   readonly itemId: string;
   readonly taskId: string | null;
   readonly text: string;
+  readonly attachments?: readonly AgentAttachment[] | undefined;
   readonly answers?: InboxAnswers | undefined;
   readonly revision?: number | undefined;
   readonly at: number;
