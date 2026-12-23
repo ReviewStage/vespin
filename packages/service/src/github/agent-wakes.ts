@@ -311,13 +311,6 @@ const CommentDeliverySchema = Schema.Struct({
   issue: Schema.Struct({ number: Schema.Int, pull_request: Schema.optionalKey(Schema.Unknown) }),
 });
 
-const CheckedPullRequestsSchema = Schema.Array(
-  Schema.Struct({
-    number: Schema.Int,
-    head: Schema.optionalKey(Schema.Struct({ ref: Schema.String })),
-  }),
-);
-
 const CheckSuiteDeliverySchema = Schema.Struct({
   action: Schema.String,
   repository: Schema.Struct({ full_name: Schema.String, html_url: Schema.String }),
@@ -327,7 +320,7 @@ const CheckSuiteDeliverySchema = Schema.Struct({
     conclusion: Schema.NullOr(Schema.String),
     updated_at: Schema.String,
     app: CheckAppSchema,
-    pull_requests: CheckedPullRequestsSchema,
+    pull_requests: Schema.Array(Schema.Struct({ number: Schema.Int })),
   }),
 });
 
@@ -345,7 +338,12 @@ const CheckRunDeliverySchema = Schema.Struct({
         status: Schema.optionalKey(Schema.NullOr(Schema.String)),
       }),
     ),
-    pull_requests: CheckedPullRequestsSchema,
+    pull_requests: Schema.Array(
+      Schema.Struct({
+        number: Schema.Int,
+        head: Schema.optionalKey(Schema.Struct({ ref: Schema.String })),
+      }),
+    ),
   }),
 });
 
@@ -551,13 +549,6 @@ function branchesOf(named: readonly (string | null | undefined)[]): readonly str
   return named.filter(Predicate.isString);
 }
 
-function checkedBranchesOf(
-  headBranch: string | null | undefined,
-  pullRequests: typeof CheckedPullRequestsSchema.Type,
-): readonly string[] {
-  return branchesOf([...new Set([headBranch, ...pullRequests.map((pr) => pr.head?.ref)])]);
-}
-
 function checksMovedWake(
   repository: { readonly full_name: string; readonly html_url: string },
   branches: readonly string[],
@@ -594,7 +585,7 @@ export function checksCompletedWakeOf(
 
       return checksMovedWake(
         repository,
-        checkedBranchesOf(suite.head_branch, suite.pull_requests),
+        branchesOf([suite.head_branch]),
         suite.head_sha,
         suite.pull_requests[0]?.number,
         { by: `${suite.app?.slug ?? "github"}${BOT_LOGIN_SUFFIX}`, ...appAvatarOf(suite.app) },
@@ -607,13 +598,21 @@ export function checksCompletedWakeOf(
 
       if (Result.isFailure(read) || read.success.action !== WAKE_ACTION.COMPLETED) return undefined;
       const { repository, check_run: run } = read.success;
-      const suiteInFlight = SUITE_IN_FLIGHT_STATUSES.has(run.check_suite?.status ?? "");
+      const suiteBranch = run.check_suite?.head_branch;
 
-      if (suiteInFlight && !isFailingConclusion(run.conclusion ?? "")) return undefined;
+      const branches = branchesOf([
+        ...new Set([suiteBranch, ...run.pull_requests.map((pr) => pr.head?.ref)]),
+      ]);
+
+      const suiteWakesLater =
+        SUITE_IN_FLIGHT_STATUSES.has(run.check_suite?.status ?? "") &&
+        branches.every((branch) => branch === suiteBranch);
+
+      if (suiteWakesLater && !isFailingConclusion(run.conclusion ?? "")) return undefined;
 
       return checksMovedWake(
         repository,
-        checkedBranchesOf(run.check_suite?.head_branch, run.pull_requests),
+        branches,
         run.head_sha,
         run.pull_requests[0]?.number,
         { by: `${run.app?.slug ?? "github"}${BOT_LOGIN_SUFFIX}`, ...appAvatarOf(run.app) },

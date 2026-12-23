@@ -909,7 +909,10 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
     }
   });
   it("wakes on a completed check run unless it passed while its own suite is still in flight", () => {
-    const wakeKind = (conclusion: string, suite: { readonly status?: string | null }) =>
+    const wakeKind = (
+      conclusion: string,
+      suite: { readonly status?: string | null; readonly head_branch?: string | null },
+    ) =>
       checksCompletedWakeOf(
         "check_run",
         {
@@ -937,34 +940,14 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
       }
     }
 
-    for (const suite of [{ status: "completed" }, { status: null }, {}]) {
+    for (const suite of [
+      { status: "completed" },
+      { status: null },
+      {},
+      { status: "in_progress", head_branch: null },
+      { status: "in_progress", head_branch: "feature/same-head" },
+    ]) {
       expect(wakeKind("success", suite)).toBe("checks-completed");
-    }
-  });
-  it("wakes on a completed check suite for its head branch and every pull request's branch", () => {
-    const wokenBranches = (headBranch: string | null) =>
-      checksCompletedWakeOf(
-        "check_suite",
-        {
-          action: "completed",
-          repository: { ...repository, html_url: `https://github.com/${RELAY_FULL_NAME}` },
-          check_suite: {
-            head_branch: headBranch,
-            head_sha: HEAD_SHA,
-            conclusion: "success",
-            updated_at: "2026-12-23T12:00:00Z",
-            app: { slug: "github-actions", id: 15_368 },
-            pull_requests: [
-              { number: 41, head: { ref: "feature/checks" } },
-              { number: 42, head: { ref: "feature/same-head" } },
-            ],
-          },
-        },
-        0,
-      )?.branches;
-
-    for (const headBranch of ["feature/checks", null]) {
-      expect(wokenBranches(headBranch)).toEqual(["feature/checks", "feature/same-head"]);
     }
   });
   it.effect(
