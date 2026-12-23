@@ -80,6 +80,8 @@ export * from "./device-agent.js";
 
 export * from "./device-login-limit.js";
 
+export * from "./domains.js";
+
 export * from "./favorite.js";
 
 export * from "./github-approval-request.js";

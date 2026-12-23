@@ -1,9 +1,10 @@
-import { index, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
+import { index, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
+import { agents } from "./domains.js";
 
-export const agentViewer = pgTable(
+export const agentViewer = agents.table(
   "agent_viewer",
   {
     agentId: uuid("agent_id")

@@ -3,12 +3,13 @@ import type {
   RetiredWorkspaceExperiment,
   WorkspaceExperiment,
 } from "@repo/settings";
-import { boolean, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
+import { boolean, primaryKey, text } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { organization, user } from "./auth.js";
+import { iam } from "./domains.js";
 
-export const workspaceExperiment = pgTable(
-  "workspace_experiment",
+export const workspaceExperiment = iam.table(
+  "experiment",
   {
     organizationId: text("organization_id")
       .notNull()

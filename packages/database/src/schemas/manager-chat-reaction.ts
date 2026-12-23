@@ -1,12 +1,13 @@
 import { MANAGER_CHAT_AUTHOR, type ManagerChatAuthor } from "@repo/features/manager-chat-live";
 import { sql } from "drizzle-orm";
-import { check, foreignKey, index, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { check, foreignKey, index, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { literal, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
+import { comms } from "./domains.js";
 import { inboxMessage } from "./inbox-message.js";
 
-export const managerChatReaction = pgTable(
+export const managerChatReaction = comms.table(
   "manager_chat_reaction",
   {
     agentId: uuid("agent_id")

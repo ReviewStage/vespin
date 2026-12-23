@@ -1,8 +1,9 @@
-import { index, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { index, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { organization } from "./auth.js";
+import { runtime } from "./domains.js";
 
-export const sandboxOwnerTable = pgTable(
+export const sandboxOwnerTable = runtime.table(
   "sandbox_owner",
   {
     sandboxName: text("sandbox_name").primaryKey(),

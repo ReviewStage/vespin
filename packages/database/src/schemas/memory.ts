@@ -1,10 +1,11 @@
 import { sql } from "drizzle-orm";
-import { index, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { index, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz, tsvector } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization, user } from "./auth.js";
+import { work } from "./domains.js";
 
-export const memory = pgTable(
+export const memory = work.table(
   "memory",
   {
     id: uuid("id").primaryKey().defaultRandom(),
@@ -29,7 +30,7 @@ export const memory = pgTable(
   ],
 );
 
-export const memoryRecall = pgTable(
+export const memoryRecall = work.table(
   "memory_recall",
   {
     id: uuid("id").primaryKey().defaultRandom(),

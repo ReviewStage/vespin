@@ -5,6 +5,17 @@ export default defineConfig({
   schema: "./src/schemas/index.ts",
   out: "./migrations",
   migrations: { schema: "public", table: "__drizzle_migrations" },
+  schemaFilter: [
+    "public",
+    "iam",
+    "work",
+    "agents",
+    "comms",
+    "runtime",
+    "media",
+    "integrations",
+    "ops",
+  ],
   strict: true,
   verbose: true,
 });

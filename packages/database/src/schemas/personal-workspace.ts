@@ -1,8 +1,9 @@
-import { pgTable, text } from "drizzle-orm/pg-core";
+import { text } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { organization, user } from "./auth.js";
+import { iam } from "./domains.js";
 
-export const personalWorkspace = pgTable("personal_workspace", {
+export const personalWorkspace = iam.table("personal_workspace", {
   userId: text("user_id")
     .primaryKey()
     .references(() => user.id, { onDelete: "cascade" }),

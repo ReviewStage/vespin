@@ -328,7 +328,7 @@ async function agentUnderId(userId: string, taskId: string, id: string): Promise
   const defaultTo = (value: string) =>
     database.run(
       Database.use((db) =>
-        db.execute(sql.raw(`alter table agent alter column id set default ${value}`)),
+        db.execute(sql.raw(`alter table agents.agent alter column id set default ${value}`)),
       ),
     );
 

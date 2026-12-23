@@ -870,14 +870,14 @@ const claimsRefusedFor = (agentId: string) =>
           `create function ${REFUSED_LEASE}() returns trigger language plpgsql as $$ begin raise exception 'the store refused the claim'; end $$`,
         ),
         sql.unsafe(
-          `create trigger ${REFUSED_LEASE} before insert on agent_runner_lease for each row when (new.agent_id = '${agentId}') execute function ${REFUSED_LEASE}()`,
+          `create trigger ${REFUSED_LEASE} before insert on agents.runner_lease for each row when (new.agent_id = '${agentId}') execute function ${REFUSED_LEASE}()`,
         ),
       ),
     ),
     () =>
       Effect.flatMap(SqlClient.SqlClient, (sql) =>
         Effect.andThen(
-          sql.unsafe(`drop trigger ${REFUSED_LEASE} on agent_runner_lease`),
+          sql.unsafe(`drop trigger ${REFUSED_LEASE} on agents.runner_lease`),
           sql.unsafe(`drop function ${REFUSED_LEASE}()`),
         ),
       ).pipe(Effect.orDie),

@@ -1,9 +1,10 @@
-import { index, integer, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { index, integer, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
+import { integrations } from "./domains.js";
 
-export const githubMentionAgent = pgTable(
+export const githubMentionAgent = integrations.table(
   "github_mention_agent",
   {
     agentId: uuid("agent_id")

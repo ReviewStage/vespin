@@ -19,7 +19,6 @@ import {
   boolean,
   index,
   jsonb,
-  pgTable,
   text,
   uniqueIndex,
   uuid,
@@ -27,9 +26,10 @@ import {
 import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization, user } from "./auth.js";
+import { work } from "./domains.js";
 import { task } from "./task.js";
 
-export const automation = pgTable(
+export const automation = work.table(
   "automation",
   {
     id: uuid("id").primaryKey().defaultRandom(),
@@ -76,7 +76,7 @@ export const automation = pgTable(
   ],
 );
 
-export const automationRun = pgTable(
+export const automationRun = work.table(
   "automation_run",
   {
     id: uuid("id").primaryKey().defaultRandom(),

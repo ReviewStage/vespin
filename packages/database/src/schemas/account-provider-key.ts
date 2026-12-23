@@ -15,11 +15,11 @@ import {
   index,
   integer,
   jsonb,
-  pgTable,
   text,
 } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { member, user } from "./auth.js";
+import { integrations } from "./domains.js";
 
 export interface StoredUsageWindow {
   readonly usedPercent: number;
@@ -33,8 +33,8 @@ export interface StoredResetCredits {
   readonly credits?: readonly { readonly id: string; readonly expiresAt?: number }[];
 }
 
-export const accountProviderKey = pgTable(
-  "account_provider_key",
+export const accountProviderKey = integrations.table(
+  "provider_key",
   {
     id: text("id").primaryKey().default(sql`gen_random_uuid()::text`),
     organizationId: text("organization_id").notNull(),
@@ -83,7 +83,7 @@ export const accountProviderKey = pgTable(
   ],
 );
 
-export const accountChatGptDeviceLogin = pgTable(
+export const accountChatGptDeviceLogin = integrations.table(
   "account_chatgpt_device_login",
   {
     loginId: text("login_id").primaryKey(),
@@ -106,7 +106,7 @@ export const accountChatGptDeviceLogin = pgTable(
   ],
 );
 
-export const accountGeminiPlanLogin = pgTable(
+export const accountGeminiPlanLogin = integrations.table(
   "account_gemini_plan_login",
   {
     loginId: text("login_id").primaryKey(),

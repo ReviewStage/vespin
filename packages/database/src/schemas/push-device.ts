@@ -3,11 +3,12 @@ import {
   type PushEnvironment,
   type PushNotify,
 } from "@repo/features/push-device-wire";
-import { index, integer, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { index, integer, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { createdAt, timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
+import { comms } from "./domains.js";
 
-export const pushDevice = pgTable(
+export const pushDevice = comms.table(
   "push_device",
   {
     id: uuid("id").defaultRandom().primaryKey(),

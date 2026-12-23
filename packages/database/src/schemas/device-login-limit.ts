@@ -1,10 +1,11 @@
-import { pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
+import { primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import type { ConversationRuntime } from "../storage-vocabulary.js";
 import { timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
 import { device } from "./device.js";
+import { iam } from "./domains.js";
 
-export const deviceLoginLimit = pgTable(
+export const deviceLoginLimit = iam.table(
   "device_login_limit",
   {
     userId: text("user_id")

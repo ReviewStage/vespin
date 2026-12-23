@@ -1,8 +1,9 @@
-import { index, integer, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
+import { index, integer, primaryKey, text } from "drizzle-orm/pg-core";
 import type { BaseSnapshotState } from "../base-snapshot-vocabulary.js";
 import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
+import { runtime } from "./domains.js";
 
-export const baseSnapshotTable = pgTable(
+export const baseSnapshotTable = runtime.table(
   "base_snapshot",
   {
     provider: text("provider").notNull(),

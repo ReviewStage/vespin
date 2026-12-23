@@ -2,21 +2,13 @@ import type { HostedApiError } from "@repo/features";
 import type { QueuePause } from "@repo/features/agent-queue-wire";
 import type { AgentAttachment } from "@repo/features/agent-wire";
 import { sql } from "drizzle-orm";
-import {
-  boolean,
-  index,
-  integer,
-  jsonb,
-  pgTable,
-  text,
-  uniqueIndex,
-  uuid,
-} from "drizzle-orm/pg-core";
+import { boolean, index, integer, jsonb, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
+import { agents } from "./domains.js";
 
-export const queuedMessage = pgTable(
+export const queuedMessage = agents.table(
   "queued_message",
   {
     id: uuid("id").primaryKey(),
@@ -45,7 +37,7 @@ export const queuedMessage = pgTable(
   ],
 );
 
-export const agentQueue = pgTable("agent_queue", {
+export const agentQueue = agents.table("queue", {
   agentId: uuid("agent_id")
     .primaryKey()
     .references(() => agentTable.id, { onDelete: "cascade" }),

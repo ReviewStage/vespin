@@ -1,8 +1,9 @@
-import { pgTable, text } from "drizzle-orm/pg-core";
+import { text } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
+import { comms } from "./domains.js";
 
-export const memberPresence = pgTable("member_presence", {
+export const memberPresence = comms.table("presence", {
   userId: text("user_id")
     .primaryKey()
     .references(() => user.id, { onDelete: "cascade" }),

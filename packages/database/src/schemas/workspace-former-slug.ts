@@ -1,9 +1,10 @@
-import { index, pgTable, text } from "drizzle-orm/pg-core";
+import { index, text } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { organization } from "./auth.js";
+import { iam } from "./domains.js";
 
-export const workspaceFormerSlug = pgTable(
-  "workspace_former_slug",
+export const workspaceFormerSlug = iam.table(
+  "former_slug",
   {
     slug: text("slug").primaryKey(),
     organizationId: text("organization_id")

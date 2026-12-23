@@ -70,7 +70,7 @@ const queueOtherKind = (userId: string) =>
     const id = randomUUID();
     const queuedAt = (yield* now).toISOString();
     yield* db.execute(
-      sql`INSERT INTO machine_command (id, user_id, kind, timeout_seconds, queued_at)
+      sql`INSERT INTO runtime.machine_command (id, user_id, kind, timeout_seconds, queued_at)
           VALUES (${id}, ${userId}, 'browser', 30, ${queuedAt})`,
     );
 

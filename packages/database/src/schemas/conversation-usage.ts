@@ -1,10 +1,11 @@
-import { doublePrecision, index, integer, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
+import { doublePrecision, index, integer, text, unique, uuid } from "drizzle-orm/pg-core";
 import { user } from "./auth.js";
+import { agents } from "./domains.js";
 import { conversations } from "./storage.js";
 
 const tokens = (name: string) => doublePrecision(name).notNull();
 
-export const conversationUsage = pgTable(
+export const conversationUsage = agents.table(
   "conversation_usage",
   {
     conversationId: uuid("conversation_id")
@@ -21,7 +22,7 @@ export const conversationUsage = pgTable(
   (table) => [index("conversation_usage_user").on(table.userId)],
 );
 
-export const conversationUsageModels = pgTable(
+export const conversationUsageModels = agents.table(
   "conversation_usage_models",
   {
     id: uuid("id").primaryKey().defaultRandom(),

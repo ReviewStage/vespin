@@ -1,8 +1,9 @@
-import { boolean, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
+import { boolean, primaryKey, text } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
+import { integrations } from "./domains.js";
 
-export const githubRepositoryRead = pgTable(
+export const githubRepositoryRead = integrations.table(
   "github_repository_read",
   {
     userId: text("user_id")

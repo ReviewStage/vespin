@@ -20,7 +20,6 @@ import {
   foreignKey,
   index,
   jsonb,
-  pgTable,
   text,
   unique,
   uniqueIndex,
@@ -30,6 +29,7 @@ import { searchDocument, trigramIndexed } from "../search-expressions.js";
 import { literal, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { oauthClient, user } from "./auth.js";
+import { comms } from "./domains.js";
 import { inboxItem } from "./inbox.js";
 import { turns } from "./storage.js";
 
@@ -47,7 +47,7 @@ export interface InboxThreadSummary {
   readonly asked: readonly string[];
 }
 
-export const inboxMessage = pgTable(
+export const inboxMessage = comms.table(
   "inbox_message",
   {
     id: uuid("id").primaryKey().defaultRandom(),

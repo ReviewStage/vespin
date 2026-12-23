@@ -1,21 +1,14 @@
 import type { AgentBrowserTabOpener } from "@repo/features/agent-browser-tab-wire";
 import type { BrowserCursorKind } from "@repo/features/browser-agent-actions";
-import {
-  doublePrecision,
-  index,
-  integer,
-  pgTable,
-  text,
-  uniqueIndex,
-  uuid,
-} from "drizzle-orm/pg-core";
+import { doublePrecision, index, integer, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { createdAt, timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
+import { agents } from "./domains.js";
 import { conversations } from "./storage.js";
 import { task } from "./task.js";
 
-export const agentBrowserTab = pgTable(
-  "agent_browser_tab",
+export const agentBrowserTab = agents.table(
+  "browser_tab",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     conversationId: uuid("conversation_id")

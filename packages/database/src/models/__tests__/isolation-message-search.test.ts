@@ -96,7 +96,7 @@ const said = (
     const chatId = `chat-${randomUUID()}`;
     const written = author ?? INBOX_MESSAGE_AUTHOR.MEMBER;
 
-    const [row] = yield* sql<{ readonly id: string }>`insert into inbox_message
+    const [row] = yield* sql<{ readonly id: string }>`insert into comms.inbox_message
       (agent_id, chat_id, author, user_id, author_name, text, created_at, thread_root, broadcast)
       values (${agentId}, ${chatId}, ${written}, ${userId ?? null}, ${written === INBOX_MESSAGE_AUTHOR.MEMBER ? "Ada Quill" : "Release Manager"}, ${text}, ${at ?? "2026-11-01T12:00:00Z"}::timestamptz, ${threadRoot ?? null}, ${broadcast ?? false})
       returning id::text as id`;
@@ -260,7 +260,7 @@ it.layer(getTestDB())("message search", (it) => {
           "The ledger needs a look.",
         );
 
-        const [linked] = yield* sql<{ readonly id: string }>`insert into inbox_message
+        const [linked] = yield* sql<{ readonly id: string }>`insert into comms.inbox_message
           (agent_id, chat_id, item_id, author, author_name, text, created_at)
           values (${manager.id}, ${`chat-${randomUUID()}`}, ${posted.itemId}, ${INBOX_MESSAGE_AUTHOR.AGENT}, 'Release Manager', 'The brambleworth figures moved to the chat.', now())
           returning id::text as id`;
@@ -330,7 +330,7 @@ it.layer(getTestDB())("message search", (it) => {
           true,
         );
 
-        const [linked] = yield* sql<{ readonly id: string }>`insert into inbox_message
+        const [linked] = yield* sql<{ readonly id: string }>`insert into comms.inbox_message
           (agent_id, chat_id, item_id, author, author_name, text, created_at)
           values (${manager.id}, ${`chat-${randomUUID()}`}, ${asked.itemId}, ${INBOX_MESSAGE_AUTHOR.AGENT}, 'Release Manager', 'The quillotine format moved to the chat.', now())
           returning id::text as id`;
@@ -363,10 +363,10 @@ it.layer(getTestDB())("message search", (it) => {
           "The quillotine export shipped.",
         );
 
-        yield* sql`insert into inbox_message (item_id, author, user_id, text, created_at)
+        yield* sql`insert into comms.inbox_message (item_id, author, user_id, text, created_at)
           values (${turned.itemId}, ${INBOX_MESSAGE_AUTHOR.MEMBER}, ${owner}, 'Teal, please.', now())`;
 
-        yield* sql`insert into inbox_message (item_id, author, user_id, text, answers, created_at)
+        yield* sql`insert into comms.inbox_message (item_id, author, user_id, text, answers, created_at)
           values (${settled.itemId}, ${INBOX_MESSAGE_AUTHOR.MEMBER}, ${owner}, 'Below it.', ${JSON.stringify({ ask: settled.messageId })}::jsonb, now())`;
 
         yield* db
@@ -723,9 +723,9 @@ it.layer(getTestDB())("message search", (it) => {
           "Is the glimmerquay build signed?",
         );
 
-        yield* sql`insert into inbox_message (item_id, author, text, created_at)
+        yield* sql`insert into comms.inbox_message (item_id, author, text, created_at)
           select ${posted.itemId}, ${INBOX_MESSAGE_AUTHOR.AGENT}, 'Before the ask came this.', created_at - interval '1 minute'
-          from inbox_message where id = ${posted.messageId}`;
+          from comms.inbox_message where id = ${posted.messageId}`;
 
         const planned = yield* taskDescribed(
           owner,
@@ -760,7 +760,7 @@ it.layer(getTestDB())("message search", (it) => {
       const quiet = yield* openManagerAgent(owner, workspaceId);
       const sql = yield* SqlClient.SqlClient;
 
-      yield* sql`insert into inbox_message (agent_id, chat_id, author, author_name, text, created_at)
+      yield* sql`insert into comms.inbox_message (agent_id, chat_id, author, author_name, text, created_at)
         select ${busy.id}, 'chat-busy-' || n, ${INBOX_MESSAGE_AUTHOR.AGENT}, 'Release Manager',
           'Plorvex check ' || n, '2026-11-10T00:00:00Z'::timestamptz + n * interval '1 minute'
         from generate_series(1, 150) as n`;

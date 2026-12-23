@@ -1,8 +1,9 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
+import { check, index, integer, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import { bound, literal, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
+import { comms } from "./domains.js";
 import { inboxItem } from "./inbox.js";
 
 const TIER = { NOW: "now", NEXT: "next", LATER: "later" } as const;
@@ -13,7 +14,7 @@ const BOUNDS = {
   MAX_BUNDLE_CHARS: 40,
 } as const;
 
-export const inboxRanking = pgTable(
+export const inboxRanking = comms.table(
   "inbox_ranking",
   {
     id: uuid("id").primaryKey().defaultRandom(),
@@ -33,7 +34,7 @@ const TIERS = sql.join(
   sql`, `,
 );
 
-export const inboxRank = pgTable(
+export const inboxRank = comms.table(
   "inbox_rank",
   {
     rankingId: uuid("ranking_id")

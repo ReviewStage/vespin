@@ -1,8 +1,9 @@
-import { index, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { index, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
+import { comms } from "./domains.js";
 import { inboxMessage } from "./inbox-message.js";
 
-export const inboxMessageVersion = pgTable(
+export const inboxMessageVersion = comms.table(
   "inbox_message_version",
   {
     id: uuid("id").primaryKey().defaultRandom(),

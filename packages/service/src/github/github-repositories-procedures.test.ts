@@ -852,7 +852,7 @@ it.layer(getTestDB())("the token repositories route", (it) => {
         END;
         $$ LANGUAGE plpgsql`);
       yield* sql.unsafe(
-        "CREATE TRIGGER removal_lost BEFORE DELETE ON workspace_token_repository FOR EACH ROW EXECUTE FUNCTION removal_lost()",
+        "CREATE TRIGGER removal_lost BEFORE DELETE ON work.workspace_token_repository FOR EACH ROW EXECUTE FUNCTION removal_lost()",
       );
 
       const refused = yield* answer(
@@ -865,7 +865,7 @@ it.layer(getTestDB())("the token repositories route", (it) => {
         }),
       );
 
-      yield* sql.unsafe("DROP TRIGGER removal_lost ON workspace_token_repository");
+      yield* sql.unsafe("DROP TRIGGER removal_lost ON work.workspace_token_repository");
 
       const kept = yield* listWorkspaceTokenRepositories(member, workspace);
 

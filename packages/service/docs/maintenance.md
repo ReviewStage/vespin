@@ -53,7 +53,7 @@ one Metronome customer, its ingest alias the workspace's id, with one
 contract on our rate card from the 1st of the month of its earliest unsent
 charge, billed on the 1st with a recurring credit of the included usage. Both
 are made the first time a workspace has usage to send and kept in
-`workspace_billing`. Each charge is one event whose transaction id is the
+`iam.billing`. Each charge is one event whose transaction id is the
 charge's id, so Metronome counts one sent twice once, and a charge is stamped
 `sent_at` once Metronome took it. A 429, a 5xx, or no answer in time fails
 the delivery and the queue delivers it again; Metronome's other refusals are
@@ -85,7 +85,7 @@ Stripe's webhook (`apps/web/server/routes/billing/stripe-webhook.ts`,
 makes the saved card the customer's default, links the workspace's
 Metronome customer and contract to Stripe from the start of the current
 period, and records the Stripe customer; it keeps a default card after a
-Portal change, and sets `workspace_billing.blocked_at` while an invoice is
+Portal change, and sets `billing.blocked_at` while an invoice is
 marked uncollectible, clearing it once one is paid.
 
 The sweep ends what no request will. `MaintenanceSweeps`

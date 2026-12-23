@@ -124,7 +124,7 @@ test("a signed-in account creates, renames, and joins no organization over HTTP,
     const slugs = await readRows(
       Effect.flatMap(
         SqlClient.SqlClient,
-        (sql) => sql`select slug from organization order by slug`,
+        (sql) => sql`select slug from iam.organization order by slug`,
       ),
       SlugRowSchema,
     );

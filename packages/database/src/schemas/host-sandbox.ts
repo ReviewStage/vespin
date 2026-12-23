@@ -1,8 +1,9 @@
 import type { DeviceArch } from "@repo/features/device-agent-wire";
-import { index, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { index, jsonb, text, uuid } from "drizzle-orm/pg-core";
 import { createdAt, timestamptz } from "./_helpers.js";
 import { organization, user } from "./auth.js";
 import { device } from "./device.js";
+import { runtime } from "./domains.js";
 
 export const HOST_SANDBOX_KIND = {
   AGENT: "agent",
@@ -20,7 +21,7 @@ export const HOST_SANDBOX_STATE = {
 
 export type HostSandboxState = (typeof HOST_SANDBOX_STATE)[keyof typeof HOST_SANDBOX_STATE];
 
-export const hostSandboxTable = pgTable(
+export const hostSandboxTable = runtime.table(
   "host_sandbox",
   {
     name: text("name").primaryKey(),

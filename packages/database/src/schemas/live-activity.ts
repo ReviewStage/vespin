@@ -1,9 +1,10 @@
 import { sql } from "drizzle-orm";
-import { index, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { index, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
+import { comms } from "./domains.js";
 import { pushDevice } from "./push-device.js";
 
-export const liveActivity = pgTable(
+export const liveActivity = comms.table(
   "live_activity",
   {
     pushDeviceId: uuid("push_device_id")

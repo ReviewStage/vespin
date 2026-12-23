@@ -1,8 +1,9 @@
 import type { SandboxRecordKind } from "@repo/wire";
-import { pgTable, primaryKey, text } from "drizzle-orm/pg-core";
+import { primaryKey, text } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
+import { runtime } from "./domains.js";
 
-export const sandboxNamespaceRecordTable = pgTable(
+export const sandboxNamespaceRecordTable = runtime.table(
   "sandbox_namespace_record",
   {
     provider: text("provider").notNull(),

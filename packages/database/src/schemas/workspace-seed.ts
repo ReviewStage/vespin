@@ -1,8 +1,9 @@
-import { pgTable, primaryKey, text } from "drizzle-orm/pg-core";
+import { primaryKey, text } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { organization } from "./auth.js";
+import { runtime } from "./domains.js";
 
-export const workspaceSeedTable = pgTable(
+export const workspaceSeedTable = runtime.table(
   "workspace_seed",
   {
     organizationId: text("organization_id")

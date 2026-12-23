@@ -1,11 +1,12 @@
 import type { DescriptionActor } from "@repo/features/task-wire";
-import { integer, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
+import { integer, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
+import { work } from "./domains.js";
 import { task } from "./task.js";
 
-export const descriptionRevision = pgTable(
+export const descriptionRevision = work.table(
   "description_revision",
   {
     taskId: uuid("task_id")

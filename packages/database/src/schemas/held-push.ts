@@ -1,12 +1,13 @@
 import { sql } from "drizzle-orm";
-import { check, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { check, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
+import { comms } from "./domains.js";
 import { inboxItem } from "./inbox.js";
 import { laterItem } from "./later-item.js";
 
-export const heldPush = pgTable(
+export const heldPush = comms.table(
   "held_push",
   {
     id: uuid("id").primaryKey().defaultRandom(),

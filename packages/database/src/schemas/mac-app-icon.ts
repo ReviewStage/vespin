@@ -1,8 +1,9 @@
 import { COMPUTER_BOUNDS } from "@repo/features/machine-command-wire";
 import { sql } from "drizzle-orm";
-import { check, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
+import { check, primaryKey, text } from "drizzle-orm/pg-core";
 import { bound, literal, timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
+import { runtime } from "./domains.js";
 
 export const MAC_APP_ICON_STANDING = {
   DRAWN: "drawn",
@@ -12,7 +13,7 @@ export const MAC_APP_ICON_STANDING = {
 
 export type MacAppIconStanding = (typeof MAC_APP_ICON_STANDING)[keyof typeof MAC_APP_ICON_STANDING];
 
-export const macAppIcon = pgTable(
+export const macAppIcon = runtime.table(
   "mac_app_icon",
   {
     userId: text("user_id")

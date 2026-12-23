@@ -1,8 +1,9 @@
 import { sql } from "drizzle-orm";
-import { index, integer, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
+import { index, integer, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import { agentTable } from "./agent.js";
+import { agents } from "./domains.js";
 
-export const agentRepository = pgTable(
+export const agentRepository = agents.table(
   "agent_repository",
   {
     agentId: uuid("agent_id")

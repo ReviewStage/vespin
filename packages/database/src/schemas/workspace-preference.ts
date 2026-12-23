@@ -1,8 +1,9 @@
-import { boolean, pgTable, text } from "drizzle-orm/pg-core";
+import { boolean, text } from "drizzle-orm/pg-core";
 import { updatedAt } from "./_helpers.js";
 import { organization, user } from "./auth.js";
+import { iam } from "./domains.js";
 
-export const workspacePreference = pgTable("workspace_preference", {
+export const workspacePreference = iam.table("workspace_preference", {
   organizationId: text("organization_id")
     .primaryKey()
     .references(() => organization.id, { onDelete: "cascade" }),

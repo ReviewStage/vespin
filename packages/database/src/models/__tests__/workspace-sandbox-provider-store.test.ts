@@ -38,7 +38,7 @@ it.layer(getTestDB())("a workspace's default sandbox provider", (it) => {
         Effect.flatMap(
           SqlClient.SqlClient,
           (client) =>
-            client`insert into workspace_sandbox_provider (organization_id, provider) values (${workspace}, ${SANDBOX_PROVIDER.HOST})`,
+            client`insert into work.workspace_sandbox_provider (organization_id, provider) values (${workspace}, ${SANDBOX_PROVIDER.HOST})`,
         ),
       );
 

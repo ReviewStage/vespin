@@ -1,10 +1,11 @@
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
-import { bigint, index, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
+import { bigint, index, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
+import { agents } from "./domains.js";
 
-export const agentRunnerRecord = pgTable(
-  "agent_runner_record",
+export const agentRunnerRecord = agents.table(
+  "runner_record",
   {
     userId: text("user_id")
       .notNull()

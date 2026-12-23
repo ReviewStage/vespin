@@ -469,12 +469,12 @@ const receiptLost = (sql: SqlClient.SqlClient) =>
       BEGIN RAISE EXCEPTION 'the receipt was lost'; END;
       $$ LANGUAGE plpgsql`),
     sql.unsafe(
-      "CREATE TRIGGER receipt_lost BEFORE INSERT ON write_receipt FOR EACH ROW EXECUTE FUNCTION receipt_lost()",
+      "CREATE TRIGGER receipt_lost BEFORE INSERT ON ops.write_receipt FOR EACH ROW EXECUTE FUNCTION receipt_lost()",
     ),
   );
 
 const receiptFound = (sql: SqlClient.SqlClient) =>
-  sql.unsafe("DROP TRIGGER receipt_lost ON write_receipt");
+  sql.unsafe("DROP TRIGGER receipt_lost ON ops.write_receipt");
 
 const sending = (userId: string) =>
   Effect.gen(function* () {
@@ -615,16 +615,16 @@ it.layer(getTestDB())("a keyed write that leaves nothing written", (it) => {
         };
 
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`update "agent" set "archived_at" = now() where "id" = ${agentId}`;
+        yield* sql`update "agents"."agent" set "archived_at" = now() where "id" = ${agentId}`;
         yield* sql.unsafe(`
         CREATE OR REPLACE FUNCTION delivery_lost() RETURNS trigger AS $$
         BEGIN RAISE EXCEPTION 'the delivery was lost'; END;
         $$ LANGUAGE plpgsql`);
         yield* sql.unsafe(
-          "CREATE TRIGGER delivery_lost BEFORE UPDATE ON agent FOR EACH ROW EXECUTE FUNCTION delivery_lost()",
+          "CREATE TRIGGER delivery_lost BEFORE UPDATE ON agents.agent FOR EACH ROW EXECUTE FUNCTION delivery_lost()",
         );
         const first = yield* send(asked, key);
-        yield* sql.unsafe("DROP TRIGGER delivery_lost ON agent");
+        yield* sql.unsafe("DROP TRIGGER delivery_lost ON agents.agent");
         const reopened = yield* stands((item) => item.status === INBOX_STATUS.OPEN);
         const replayed = yield* send(asked, key);
 

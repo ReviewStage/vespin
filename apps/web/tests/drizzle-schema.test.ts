@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { DRIZZLE_MIGRATIONS, EFFECT_MIGRATIONS_TABLE } from "@repo/database/core/migrator";
 import * as schema from "@repo/database/schemas";
 import { openHostedStoreTestDatabase } from "@repo/database/testing";
-import { getColumns, getTableName, is } from "drizzle-orm";
+import { getColumns, is } from "drizzle-orm";
 import { getTableConfig, PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -13,8 +13,8 @@ const database = await openHostedStoreTestDatabase();
 afterAll(() => database.close());
 
 const UNDECLARED_TABLES: ReadonlySet<string> = new Set([
-  DRIZZLE_MIGRATIONS.TABLE,
-  EFFECT_MIGRATIONS_TABLE,
+  `${DRIZZLE_MIGRATIONS.SCHEMA}.${DRIZZLE_MIGRATIONS.TABLE}`,
+  `${DRIZZLE_MIGRATIONS.SCHEMA}.${EFFECT_MIGRATIONS_TABLE}`,
 ]);
 
 const EXACT_COLUMN_TYPES: ReadonlySet<string> = new Set([
@@ -57,8 +57,9 @@ function declaredTables(): ReadonlyMap<string, Table> {
   for (const exported of Object.values(schema)) {
     if (!is(exported, PgTable)) continue;
     const primaryKey = new Set<string>();
+    const config = getTableConfig(exported);
 
-    for (const composite of getTableConfig(exported).primaryKeys) {
+    for (const composite of config.primaryKeys) {
       for (const column of composite.columns) primaryKey.add(column.name);
     }
 
@@ -72,7 +73,10 @@ function declaredTables(): ReadonlyMap<string, Table> {
       columns.set(column.name, { type, notNull: column.notNull });
     }
 
-    tables.set(getTableName(exported), { columns, primaryKey });
+    tables.set(`${config.schema ?? DRIZZLE_MIGRATIONS.SCHEMA}.${config.name}`, {
+      columns,
+      primaryKey,
+    });
   }
 
   return tables;
@@ -106,20 +110,25 @@ async function migratedTables(): Promise<ReadonlyMap<string, Table>> {
       const sql = yield* SqlClient.SqlClient;
 
       const columns = yield* sql`
-        select table_name, column_name, data_type, udt_name, is_nullable
-        from information_schema.columns
-        where table_schema = 'public'
+        select columns.table_schema || '.' || columns.table_name as table_name, column_name,
+          data_type, udt_name, is_nullable
+        from information_schema.columns as columns
+        join information_schema.tables as tables
+          on tables.table_schema = columns.table_schema and tables.table_name = columns.table_name
+        where columns.table_schema not in ('pg_catalog', 'information_schema')
+          and tables.table_type = 'BASE TABLE'
         order by table_name, ordinal_position
       `;
 
       const keyColumns = yield* sql`
-        select constraints.table_name, usage.column_name
+        select constraints.table_schema || '.' || constraints.table_name as table_name,
+          usage.column_name
         from information_schema.table_constraints as constraints
         join information_schema.key_column_usage as usage
           on usage.constraint_schema = constraints.constraint_schema
           and usage.constraint_name = constraints.constraint_name
-        where constraints.table_schema = 'public'
-          and constraints.constraint_type = 'PRIMARY KEY'
+          and usage.table_name = constraints.table_name
+        where constraints.constraint_type = 'PRIMARY KEY'
       `;
 
       return { columns, keyColumns };

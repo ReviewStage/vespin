@@ -1,8 +1,9 @@
-import { pgTable, primaryKey, text } from "drizzle-orm/pg-core";
+import { primaryKey, text } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { organization } from "./auth.js";
+import { work } from "./domains.js";
 
-export const workspaceDriveRepository = pgTable(
+export const workspaceDriveRepository = work.table(
   "workspace_drive_repository",
   {
     organizationId: text("organization_id")

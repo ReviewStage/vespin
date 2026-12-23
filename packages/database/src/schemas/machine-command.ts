@@ -6,13 +6,14 @@ import {
   type MachineCommandResult,
 } from "@repo/features/machine-command-wire";
 import { sql } from "drizzle-orm";
-import { check, index, integer, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { check, index, integer, jsonb, text, uuid } from "drizzle-orm/pg-core";
 import { bound, bytea, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
 import { device } from "./device.js";
+import { runtime } from "./domains.js";
 
-export const machineCommand = pgTable(
+export const machineCommand = runtime.table(
   "machine_command",
   {
     id: uuid("id").primaryKey(),
@@ -38,15 +39,15 @@ export const machineCommand = pgTable(
   ],
 );
 
-export const machineCommandListener = pgTable("machine_command_listener", {
+export const machineCommandListener = runtime.table("command_listener", {
   userId: text("user_id")
     .primaryKey()
     .references(() => user.id, { onDelete: "cascade" }),
   seenAt: timestamptz("seen_at").notNull(),
 });
 
-export const machineCommandDeviceListener = pgTable(
-  "machine_command_device_listener",
+export const machineCommandDeviceListener = runtime.table(
+  "command_device_listener",
   {
     deviceId: uuid("device_id")
       .primaryKey()

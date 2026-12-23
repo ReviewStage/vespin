@@ -1,8 +1,9 @@
-import { boolean, integer, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, integer, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { createdAt, updatedAt } from "./_helpers.js";
 import { organization, user } from "./auth.js";
+import { work } from "./domains.js";
 
-export const workspaceEnvironmentVariable = pgTable(
+export const workspaceEnvironmentVariable = work.table(
   "workspace_environment_variable",
   {
     id: uuid("id").primaryKey().defaultRandom(),

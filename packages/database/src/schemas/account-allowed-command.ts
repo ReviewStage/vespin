@@ -1,12 +1,13 @@
 import { COMMAND_PREFIX } from "@repo/wire";
 import { sql } from "drizzle-orm";
-import { check, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
+import { check, text, unique, uuid } from "drizzle-orm/pg-core";
 import { bound, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
+import { agents } from "./domains.js";
 
-export const accountAllowedCommand = pgTable(
-  "account_allowed_command",
+export const accountAllowedCommand = agents.table(
+  "allowed_command",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     userId: text("user_id")

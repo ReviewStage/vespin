@@ -19,7 +19,6 @@ import {
   index,
   integer,
   jsonb,
-  pgTable,
   primaryKey,
   text,
   uniqueIndex,
@@ -30,8 +29,9 @@ import { VISIBILITY, type Visibility } from "../storage-vocabulary.js";
 import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
 import { agentTable, type StoredArchive } from "./agent.js";
 import { organization, user } from "./auth.js";
+import { work } from "./domains.js";
 
-export const task = pgTable(
+export const task = work.table(
   "task",
   {
     id: uuid("id").primaryKey().defaultRandom(),
@@ -92,14 +92,14 @@ export const task = pgTable(
   ],
 );
 
-export const taskNumberCounter = pgTable("task_number_counter", {
+export const taskNumberCounter = work.table("task_number_counter", {
   organizationId: text("organization_id")
     .primaryKey()
     .references(() => organization.id, { onDelete: "cascade" }),
   lastNumber: integer("last_number").notNull(),
 });
 
-export const taskNumberForward = pgTable(
+export const taskNumberForward = work.table(
   "task_number_forward",
   {
     organizationId: text("organization_id")

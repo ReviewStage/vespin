@@ -1,12 +1,13 @@
 import type { PageShower } from "@repo/features/page-wire";
-import { index, integer, jsonb, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
+import { index, integer, jsonb, text, unique, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization } from "./auth.js";
+import { work } from "./domains.js";
 import { task } from "./task.js";
 
-export const taskPageVersion = pgTable(
-  "task_page_version",
+export const taskPageVersion = work.table(
+  "page_version",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     workspaceId: text("workspace_id")

@@ -1,12 +1,13 @@
 import type { TaskSectionIcon } from "@repo/features/task-section-wire";
-import { index, jsonb, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
+import { index, jsonb, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization, user } from "./auth.js";
+import { work } from "./domains.js";
 import { task } from "./task.js";
 
-export const taskSection = pgTable(
-  "task_section",
+export const taskSection = work.table(
+  "section",
   {
     id: uuid("id").primaryKey(),
     userId: text("user_id")
@@ -26,8 +27,8 @@ export const taskSection = pgTable(
   ],
 );
 
-export const taskSectionEntry = pgTable(
-  "task_section_entry",
+export const taskSectionEntry = work.table(
+  "section_task",
   {
     userId: text("user_id")
       .notNull()
@@ -48,8 +49,8 @@ export const taskSectionEntry = pgTable(
   ],
 );
 
-export const agentSectionEntry = pgTable(
-  "agent_section_entry",
+export const agentSectionEntry = work.table(
+  "section_agent",
   {
     userId: text("user_id")
       .notNull()

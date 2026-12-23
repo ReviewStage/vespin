@@ -32,7 +32,6 @@ import {
   index,
   integer,
   jsonb,
-  pgTable,
   text,
   uniqueIndex,
   uuid,
@@ -42,6 +41,7 @@ import { bound, literal, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization, user } from "./auth.js";
 import { composerDraft } from "./composer-draft.js";
+import { comms, media } from "./domains.js";
 import { inboxItem } from "./inbox.js";
 import { inboxMessage } from "./inbox-message.js";
 import { conversations } from "./storage.js";
@@ -88,7 +88,7 @@ const ownerColumns = (table: OwnerColumns) => [
 export const ownedByTaskAlone = (table: OwnerColumns & { readonly taskId: AnyPgColumn }) =>
   sql`(${table.taskId} is not null and num_nonnulls(${sql.join(ownerColumns(table), sql`, `)}) = 0)`;
 
-export const attachment = pgTable(
+export const attachment = media.table(
   "attachment",
   {
     id: uuid("id").primaryKey().defaultRandom(),
@@ -195,7 +195,7 @@ export function servedColumns(playable: PlayableVideoType) {
   };
 }
 
-export const descriptionCommentThread = pgTable(
+export const descriptionCommentThread = comms.table(
   "description_comment_thread",
   {
     id: uuid("id").primaryKey().defaultRandom(),
@@ -247,7 +247,7 @@ export const descriptionCommentThread = pgTable(
   ],
 );
 
-export const descriptionComment = pgTable(
+export const descriptionComment = comms.table(
   "description_comment",
   {
     id: uuid("id").primaryKey().defaultRandom(),

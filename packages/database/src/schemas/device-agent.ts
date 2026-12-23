@@ -6,13 +6,14 @@ import type {
 } from "@repo/features/device-agent-wire";
 import type { SandboxRequestKind } from "@repo/features/sandbox-request-wire";
 import { sql } from "drizzle-orm";
-import { bigint, index, integer, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { bigint, index, integer, jsonb, text, uuid } from "drizzle-orm/pg-core";
 import { bytea, createdAt, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
 import { device } from "./device.js";
+import { runtime } from "./domains.js";
 
-export const deviceAgentLine = pgTable(
+export const deviceAgentLine = runtime.table(
   "device_agent_line",
   {
     id: uuid("id").primaryKey().defaultRandom(),
@@ -45,7 +46,7 @@ export const deviceAgentLine = pgTable(
   ],
 );
 
-export const deviceAgentRequest = pgTable(
+export const deviceAgentRequest = runtime.table(
   "device_agent_request",
   {
     id: uuid("id").primaryKey(),
@@ -73,7 +74,7 @@ export const deviceAgentRequest = pgTable(
   ],
 );
 
-export const sandboxRequest = pgTable(
+export const sandboxRequest = runtime.table(
   "sandbox_request",
   {
     id: uuid("id").primaryKey(),

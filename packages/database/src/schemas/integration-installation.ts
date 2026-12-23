@@ -1,13 +1,14 @@
 import type { TriggerProvider } from "@repo/features/trigger-catalog";
-import { index, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
+import { index, primaryKey, text } from "drizzle-orm/pg-core";
 import type {
   InstallIntentProvider,
   IntegrationInstallationStatus,
 } from "../integration-vocabulary.js";
 import { timestamptz } from "./_helpers.js";
 import { organization, user } from "./auth.js";
+import { integrations } from "./domains.js";
 
-export const integrationInstallation = pgTable(
+export const integrationInstallation = integrations.table(
   "integration_installation",
   {
     provider: text("provider").$type<TriggerProvider>().notNull(),
@@ -29,7 +30,7 @@ export const integrationInstallation = pgTable(
   ],
 );
 
-export const integrationInstallIntent = pgTable("integration_install_intent", {
+export const integrationInstallIntent = integrations.table("integration_install_intent", {
   stateHash: text("state_hash").primaryKey(),
   provider: text("provider").$type<InstallIntentProvider>().notNull(),
   userId: text("user_id")

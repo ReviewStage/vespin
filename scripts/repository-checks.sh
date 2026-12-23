@@ -577,6 +577,36 @@ node --input-type=module -e '
   }
 ' "$APP_REPO_ROOT"
 
+node --input-type=module -e '
+  import { readdirSync, readFileSync } from "node:fs";
+  import path from "node:path";
+  const database = path.join(process.argv[1], "packages/database");
+  const schemas = path.join(database, "src/schemas");
+  const errors = [];
+  const fileOf = new Map();
+  for (const file of readdirSync(schemas)) {
+    const text = readFileSync(path.join(schemas, file), "utf8");
+    if (/\bpgTable\b/.test(text)) errors.push(`${file}: declares a table in public; use a schema from domains.ts`);
+    for (const [, name] of text.matchAll(/\.table\(\s*"([^"]+)"/g)) {
+      if (fileOf.has(name)) errors.push(`${file}: ${name} is already the name of a table in ${fileOf.get(name)}`);
+      fileOf.set(name, file);
+    }
+  }
+  const migrations = path.join(database, "migrations");
+  for (const folder of readdirSync(migrations)) {
+    if (folder < "20261223172000") continue;
+    const dropped = [...readFileSync(path.join(migrations, folder, "migration.sql"), "utf8").matchAll(/DROP TABLE (?:IF EXISTS )?(?:"?\w+"?\.)?"?(\w+)"?/gi)];
+    if (dropped.length === 0) continue;
+    const { ddl } = JSON.parse(readFileSync(path.join(migrations, folder, "snapshot.json"), "utf8"));
+    const kept = new Set(ddl.flatMap((entity) => (entity.entityType === "tables" ? [entity.name] : [])));
+    for (const [, name] of dropped) if (kept.has(name)) errors.push(`${folder}: drops ${name}, which its snapshot still declares; move it with ALTER TABLE … SET SCHEMA`);
+  }
+  if (errors.length > 0) {
+    console.error(`error: every table stands in one domain schema under a name of its own (packages/database/README.md, "Domains"):\n${errors.join("\n")}`);
+    process.exit(1);
+  }
+' "$APP_REPO_ROOT"
+
 privacy_word_budget=2000
 privacy_words=$(wc -w <"$APP_REPO_ROOT/PRIVACY.md")
 if ((privacy_words > privacy_word_budget)); then

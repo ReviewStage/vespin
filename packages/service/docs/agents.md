@@ -248,7 +248,7 @@ user and drives Claude Code through its Agent SDK or Codex through its app
 server. It posts numbered batches of the harness's events to
 `/api/agents/runner-events` (`src/agents/native-events/runner-events-app.ts`),
 which reads them into the store through the store writer under the
-conversation's lock, so an agent's turns land as `turns` rows naming its model
+conversation's lock, so an agent's turns land as `agents.turn` rows naming its model
 and effort and its `messages` rows as `UIMessage`s, and a batch posted again
 writes nothing twice; and it takes the developer's lines from
 `/api/agents/runner-lines` (`runner-lines-app.ts`), a held read woken through

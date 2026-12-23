@@ -1,7 +1,8 @@
 import { sql } from "drizzle-orm";
-import { index, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
+import { index, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
+import { runtime } from "./domains.js";
 
 export const AGENT_SANDBOX_STATE = {
   LIVE: "live",
@@ -17,7 +18,7 @@ export const AGENT_SANDBOX_TRANSITIONS = {
   [AGENT_SANDBOX_STATE.RELEASED]: [AGENT_SANDBOX_STATE.LIVE],
 } as const satisfies Record<AgentSandboxState, readonly AgentSandboxState[]>;
 
-export const agentSandboxTable = pgTable(
+export const agentSandboxTable = runtime.table(
   "agent_sandbox",
   {
     sandboxName: text("sandbox_name").primaryKey(),
@@ -39,7 +40,7 @@ export const agentSandboxTable = pgTable(
   ],
 );
 
-export const agentSandboxTerminalTable = pgTable(
+export const agentSandboxTerminalTable = runtime.table(
   "agent_sandbox_terminal",
   {
     sandboxName: text("sandbox_name")
@@ -62,7 +63,7 @@ export const AGENT_SANDBOX_BEAT_KIND = {
 export type AgentSandboxBeatKind =
   (typeof AGENT_SANDBOX_BEAT_KIND)[keyof typeof AGENT_SANDBOX_BEAT_KIND];
 
-export const agentSandboxBeatTable = pgTable(
+export const agentSandboxBeatTable = runtime.table(
   "agent_sandbox_beat",
   {
     sandboxName: text("sandbox_name")

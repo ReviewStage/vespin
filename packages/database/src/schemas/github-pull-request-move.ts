@@ -1,7 +1,8 @@
-import { bigint, index, integer, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
+import { bigint, index, integer, primaryKey, text } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
+import { integrations } from "./domains.js";
 
-export const githubPullRequestMove = pgTable(
+export const githubPullRequestMove = integrations.table(
   "github_pull_request_move",
   {
     repositoryId: bigint("repository_id", { mode: "number" }).notNull(),

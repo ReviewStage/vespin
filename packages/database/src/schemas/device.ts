@@ -8,11 +8,12 @@ import type {
 } from "@repo/features/device-agent-wire";
 import type { AllowedAppLook, MachineCommandMode } from "@repo/features/machine-command-wire";
 import { sql } from "drizzle-orm";
-import { boolean, index, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, index, jsonb, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { createdAt, timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
+import { runtime } from "./domains.js";
 
-export const device = pgTable(
+export const device = runtime.table(
   "device",
   {
     id: uuid("id").primaryKey(),

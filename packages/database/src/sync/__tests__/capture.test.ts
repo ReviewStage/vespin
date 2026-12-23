@@ -212,7 +212,7 @@ const loggedRows = (table: string, txids: readonly string[]) =>
     (sql) =>
       sql<{
         key: unknown;
-      }>`select key from sync_log where table_name = ${table} and txid::text in ${sql.in(txids)}`,
+      }>`select key from ops.sync_log where table_name = ${table} and txid::text in ${sql.in(txids)}`,
   );
 
 it.layer(getTestDB())("a Manager chat's capture", (it) => {
@@ -229,51 +229,51 @@ it.layer(getTestDB())("a Manager chat's capture", (it) => {
         const messageKey = { agent_id: agentId, message_id: "a1a1a1a1", inbox_message_id: null };
 
         yield* expectTopicsFire(
-          sql`insert into inbox_message (author, text, agent_id, chat_id, author_name, client_key, created_at, growing) values ('agent', 'Cutting', ${agentId}, 'a1a1a1a1', 'Release manager', ${randomUUID()}, now(), true)`,
+          sql`insert into comms.inbox_message (author, text, agent_id, chat_id, author_name, client_key, created_at, growing) values ('agent', 'Cutting', ${agentId}, 'a1a1a1a1', 'Release manager', ${randomUUID()}, now(), true)`,
           [agent, chats],
         );
 
         yield* expectTopicsFire(
-          sql`update inbox_message set line_id = gen_random_uuid() where agent_id = ${agentId} and chat_id = 'a1a1a1a1'`,
+          sql`update comms.inbox_message set line_id = gen_random_uuid() where agent_id = ${agentId} and chat_id = 'a1a1a1a1'`,
           [agent],
         );
 
         yield* expectTopicsFire(
-          sql`update inbox_message set text = 'Cutting the release' where agent_id = ${agentId} and chat_id = 'a1a1a1a1'`,
+          sql`update comms.inbox_message set text = 'Cutting the release' where agent_id = ${agentId} and chat_id = 'a1a1a1a1'`,
           [agent],
         );
 
         yield* expectTopicsFire(
-          sql`update inbox_message set growing = false where agent_id = ${agentId} and chat_id = 'a1a1a1a1'`,
+          sql`update comms.inbox_message set growing = false where agent_id = ${agentId} and chat_id = 'a1a1a1a1'`,
           [agent, chats],
         );
 
         const reacted = yield* expectTopicsFire(
-          sql`insert into manager_chat_reaction (agent_id, message_id, reactor_kind, kind, emoji, created_at) values (${agentId}, 'a1a1a1a1', ${MANAGER_CHAT_AUTHOR.AGENT}, 'eyes', '👀', now())`,
+          sql`insert into comms.manager_chat_reaction (agent_id, message_id, reactor_kind, kind, emoji, created_at) values (${agentId}, 'a1a1a1a1', ${MANAGER_CHAT_AUTHOR.AGENT}, 'eyes', '👀', now())`,
           [agent, chats],
         );
 
         const unreacted = yield* expectTopicsFire(
-          sql`delete from manager_chat_reaction where agent_id = ${agentId}`,
+          sql`delete from comms.manager_chat_reaction where agent_id = ${agentId}`,
           [agent, chats],
         );
 
         const pinned = yield* expectTopicsFire(
-          sql`insert into manager_chat_pin (agent_id, message_id, pinned_by_kind, pinned_at) values (${agentId}, 'a1a1a1a1', ${MANAGER_CHAT_AUTHOR.AGENT}, now())`,
+          sql`insert into comms.manager_chat_pin (agent_id, message_id, pinned_by_kind, pinned_at) values (${agentId}, 'a1a1a1a1', ${MANAGER_CHAT_AUTHOR.AGENT}, now())`,
           [agent, chats],
         );
 
         const unpinned = yield* expectTopicsFire(
-          sql`delete from manager_chat_pin where agent_id = ${agentId}`,
+          sql`delete from comms.manager_chat_pin where agent_id = ${agentId}`,
           [agent, chats],
         );
 
         const [root] = yield* sql<{
           id: string;
-        }>`select id from inbox_message where agent_id = ${agentId} and chat_id = 'a1a1a1a1'`;
+        }>`select id from comms.inbox_message where agent_id = ${agentId} and chat_id = 'a1a1a1a1'`;
 
         const replied = yield* expectTopicsFire(
-          sql`insert into inbox_message (author, text, agent_id, chat_id, thread_root, author_name, client_key, created_at) values ('agent', 'Cut', ${agentId}, 'b1b1b1b1', 'a1a1a1a1', 'Release manager', ${randomUUID()}, now())`,
+          sql`insert into comms.inbox_message (author, text, agent_id, chat_id, thread_root, author_name, client_key, created_at) values ('agent', 'Cut', ${agentId}, 'b1b1b1b1', 'a1a1a1a1', 'Release manager', ${randomUUID()}, now())`,
           [agent, chats],
         );
 
@@ -306,7 +306,7 @@ it.layer(getTestDB())("a task's reach", (it) => {
         const { id, workspaceId } = yield* startTask(owner, { name: "Payroll" });
 
         const { txids } = yield* expectTopicsFire(
-          sql`update task set github_access = 'token' where id = ${id}`,
+          sql`update work.task set github_access = 'token' where id = ${id}`,
           [
             [TOPIC.TASK, id],
             [TOPIC.WORKSPACE, workspaceId],
@@ -315,7 +315,7 @@ it.layer(getTestDB())("a task's reach", (it) => {
 
         const logged = yield* sql<{
           readonly topics: readonly (readonly [string, string])[];
-        }>`select topics from sync_log where table_name = 'task' and txid::text in ${sql.in(txids)}`;
+        }>`select topics from ops.sync_log where table_name = 'task' and txid::text in ${sql.in(txids)}`;
 
         assert.deepEqual(
           logged.flatMap((row) => row.topics.filter(([kind]) => kind === TOPIC.REACH)),
@@ -333,7 +333,7 @@ it.layer(getTestDB())("a task's description save", (it) => {
       const { id } = yield* startTask(owner, { name: "Payroll" });
 
       yield* expectTopicsFire(
-        sql`update task set description = 'Pay on the first', updated_at = now() where id = ${id}`,
+        sql`update work.task set description = 'Pay on the first', updated_at = now() where id = ${id}`,
         [[TOPIC.TASK, id]],
       );
     }),
@@ -351,15 +351,15 @@ it.layer(getTestDB())("a browser tab's capture", (it) => {
       const [agent] = yield* sql<{
         agentId: string;
         taskId: string;
-      }>`select id as "agentId", task_id as "taskId" from agent where conversation_id = ${conversationId}`;
+      }>`select id as "agentId", task_id as "taskId" from agents.agent where conversation_id = ${conversationId}`;
 
       const { agentId, taskId } = agent ?? assert.fail("no agent");
       const tabId = randomUUID();
 
-      yield* sql`insert into agent_browser_tab (id, conversation_id, task_id, target_id, address, opened_by, created_at) values (${tabId}, ${conversationId}, ${taskId}, 'target-1', 'http://localhost:3000/', 'agent', now())`;
+      yield* sql`insert into agents.browser_tab (id, conversation_id, task_id, target_id, address, opened_by, created_at) values (${tabId}, ${conversationId}, ${taskId}, 'target-1', 'http://localhost:3000/', 'agent', now())`;
 
       const pointed = yield* expectTopicsFire(
-        sql`update agent_browser_tab set cursor_x = 12, cursor_y = 34, cursor_at = now() where id = ${tabId}`,
+        sql`update agents.browser_tab set cursor_x = 12, cursor_y = 34, cursor_at = now() where id = ${tabId}`,
         [
           [TOPIC.TASK, taskId],
           [TOPIC.AGENT, agentId],
@@ -368,7 +368,7 @@ it.layer(getTestDB())("a browser tab's capture", (it) => {
 
       const [logged] = yield* sql<{
         topics: unknown;
-      }>`select topics from sync_log where table_name = 'agent_browser_tab' and txid::text in ${sql.in(pointed.txids)}`;
+      }>`select topics from ops.sync_log where table_name = 'agent_browser_tab' and txid::text in ${sql.in(pointed.txids)}`;
 
       assert.deepEqual(logged?.topics, [
         [TOPIC.AGENT, agentId],
@@ -385,8 +385,8 @@ const openChildConversation = Effect.gen(function* () {
   const parent = yield* openAgentConversation(owner, workspaceId);
   const child = yield* openAgentConversation(owner, workspaceId);
 
-  yield* sql`update conversations set parent_conversation_id = ${parent} where id = ${child}`;
-  yield* sql`insert into messages (user_id, conversation_id, seq, client_id, role, parts, placed_at) values (${owner}, ${child}, 0, 'streamed', 'assistant', '[]'::jsonb, now())`;
+  yield* sql`update agents.conversation set parent_conversation_id = ${parent} where id = ${child}`;
+  yield* sql`insert into comms.messages (user_id, conversation_id, seq, client_id, role, parts, placed_at) values (${owner}, ${child}, 0, 'streamed', 'assistant', '[]'::jsonb, now())`;
 
   return { sql, parent, child };
 });
@@ -397,7 +397,7 @@ it.layer(getTestDB())("a child conversation's journal", (it) => {
       const { sql, child } = yield* openChildConversation;
 
       yield* expectTopicsFire(
-        sql`with bumped as (update conversations set journal_revision = journal_revision + 1 where id = ${child} returning id) update messages set parts = '[{"type":"text","text":"Hello"}]'::jsonb where conversation_id in (select id from bumped)`,
+        sql`with bumped as (update agents.conversation set journal_revision = journal_revision + 1 where id = ${child} returning id) update comms.messages set parts = '[{"type":"text","text":"Hello"}]'::jsonb where conversation_id in (select id from bumped)`,
         [[TOPIC.CONVERSATION, child]],
       );
     }),
@@ -408,7 +408,7 @@ it.layer(getTestDB())("a child conversation's journal", (it) => {
       const { sql, parent, child } = yield* openChildConversation;
 
       yield* expectTopicsFire(
-        sql`update conversations set journal_revision = journal_revision + 1, rewound_revision = journal_revision + 1 where id = ${child}`,
+        sql`update agents.conversation set journal_revision = journal_revision + 1, rewound_revision = journal_revision + 1 where id = ${child}`,
         [
           [TOPIC.CONVERSATION, child],
           [TOPIC.CONVERSATION, parent],

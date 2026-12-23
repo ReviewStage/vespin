@@ -244,7 +244,7 @@ const findConversationTree = SqlSchema.findAll({
         with recursive tree(id) as (
           select ${conversationId}::uuid
           union
-          select child.id from conversations child join tree on child.parent_conversation_id = tree.id
+          select child.id from agents.conversation child join tree on child.parent_conversation_id = tree.id
         )
         select id from tree`,
     ),

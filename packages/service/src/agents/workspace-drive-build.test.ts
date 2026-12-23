@@ -285,11 +285,11 @@ const builtOn = (
 const sizeStoreUnreadable = <A, E, R>(use: Effect.Effect<A, E, R>) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) =>
     Effect.acquireUseRelease(
-      sql`ALTER TABLE workspace_sandbox_size RENAME TO workspace_sandbox_size_unreadable`,
+      sql`ALTER TABLE work.workspace_sandbox_size RENAME TO workspace_sandbox_size_unreadable`,
       () => use,
       () =>
         Effect.orDie(
-          sql`ALTER TABLE workspace_sandbox_size_unreadable RENAME TO workspace_sandbox_size`,
+          sql`ALTER TABLE work.workspace_sandbox_size_unreadable RENAME TO workspace_sandbox_size`,
         ),
     ),
   );

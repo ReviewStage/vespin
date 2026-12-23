@@ -1600,9 +1600,9 @@ it.layer(getTestDB())(
                     begin
                       if new.organization_id = '${workspaceId}' then
                         if new.user_id = '${owner}' and new.name <> 'mutated-on-takeover' then
-                          update automation set name = 'mutated-on-takeover' where id = new.id;
+                          update work.automation set name = 'mutated-on-takeover' where id = new.id;
                         elsif new.user_id <> '${owner}' and new.name <> 'mutated-after-write' then
-                          update automation set name = 'mutated-after-write' where id = new.id;
+                          update work.automation set name = 'mutated-after-write' where id = new.id;
                         end if;
                       end if;
                       return new;
@@ -1611,7 +1611,7 @@ it.layer(getTestDB())(
                   `);
                   yield* sql.unsafe(`
                     create trigger ${triggerName}
-                    after insert or update on automation
+                    after insert or update on work.automation
                     for each row execute function ${fnName}()
                   `);
 
@@ -1646,7 +1646,7 @@ it.layer(getTestDB())(
                   expect(taken.txid).toMatch(/^\d+$/u);
                 }),
                 sql
-                  .unsafe(`drop trigger if exists ${triggerName} on automation`)
+                  .unsafe(`drop trigger if exists ${triggerName} on work.automation`)
                   .pipe(
                     Effect.andThen(sql.unsafe(`drop function if exists ${fnName}()`)),
                     Effect.ignore,

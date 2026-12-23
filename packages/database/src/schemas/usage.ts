@@ -1,7 +1,8 @@
-import { doublePrecision, integer, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
+import { doublePrecision, integer, primaryKey, text } from "drizzle-orm/pg-core";
 import { user } from "./auth.js";
+import { ops } from "./domains.js";
 
-export const hostedUsage = pgTable(
+export const hostedUsage = ops.table(
   "hosted_usage",
   {
     userId: text("user_id")

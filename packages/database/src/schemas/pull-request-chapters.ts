@@ -1,13 +1,14 @@
-import { index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { index, integer, jsonb, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import type {
   PullRequestChaptersFailure,
   PullRequestChaptersStatus,
 } from "../pull-request-chapters-vocabulary.js";
 import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
 import { organization, user } from "./auth.js";
+import { integrations } from "./domains.js";
 
-export const pullRequestChapters = pgTable(
-  "pull_request_chapters",
+export const pullRequestChapters = integrations.table(
+  "pull_request_chapter",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     organizationId: text("organization_id")

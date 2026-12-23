@@ -1,9 +1,10 @@
-import { index, integer, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { index, integer, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { createdAt, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
+import { agents } from "./domains.js";
 
-export const agentWakeupTable = pgTable(
-  "agent_wakeup",
+export const agentWakeupTable = agents.table(
+  "wakeup",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     agentId: uuid("agent_id")

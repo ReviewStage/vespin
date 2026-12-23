@@ -1,8 +1,9 @@
-import { pgTable, primaryKey, text } from "drizzle-orm/pg-core";
+import { primaryKey, text } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
+import { ops } from "./domains.js";
 
-export const writeReceipt = pgTable(
+export const writeReceipt = ops.table(
   "write_receipt",
   {
     userId: text("user_id")

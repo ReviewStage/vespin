@@ -1,9 +1,10 @@
-import { pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
+import { primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
+import { comms } from "./domains.js";
 import { conversations } from "./storage.js";
 
-export const nativeCallKey = pgTable(
+export const nativeCallKey = comms.table(
   "native_call_key",
   {
     userId: text("user_id")

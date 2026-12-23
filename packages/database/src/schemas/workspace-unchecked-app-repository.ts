@@ -1,9 +1,10 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { organization, user } from "./auth.js";
+import { work } from "./domains.js";
 
-export const workspaceUncheckedAppRepository = pgTable(
+export const workspaceUncheckedAppRepository = work.table(
   "workspace_unchecked_app_repository",
   {
     id: uuid("id").defaultRandom().primaryKey(),

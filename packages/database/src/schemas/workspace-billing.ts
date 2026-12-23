@@ -1,9 +1,10 @@
-import { pgTable, text, uniqueIndex } from "drizzle-orm/pg-core";
+import { text, uniqueIndex } from "drizzle-orm/pg-core";
 import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
 import { organization } from "./auth.js";
+import { iam } from "./domains.js";
 
-export const workspaceBillingTable = pgTable(
-  "workspace_billing",
+export const workspaceBillingTable = iam.table(
+  "billing",
   {
     organizationId: text("organization_id")
       .primaryKey()

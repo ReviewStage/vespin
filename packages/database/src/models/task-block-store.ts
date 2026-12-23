@@ -135,9 +135,9 @@ const findCycle = SqlSchema.findOneOption({
       SqlClient.SqlClient,
       (client) => client`
         with recursive downstream(id) as (
-          select blocked_task_id from task_block where blocker_task_id = ${blockedTaskId}
+          select blocked_task_id from work.task_block where blocker_task_id = ${blockedTaskId}
           union
-          select block.blocked_task_id from task_block block
+          select block.blocked_task_id from work.task_block block
             join downstream on block.blocker_task_id = downstream.id
         )
         select id::text as id from downstream where id = ${blockerTaskId} limit 1`,

@@ -1,10 +1,11 @@
 import { sql } from "drizzle-orm";
-import { bigint, check, index, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, check, index, jsonb, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { USAGE_KIND, type UsageFigures, type UsageKind } from "../usage-vocabulary.js";
 import { createdAt, literal, timestamptz } from "./_helpers.js";
 import { organization } from "./auth.js";
+import { ops } from "./domains.js";
 
-export const usageChargeTable = pgTable(
+export const usageChargeTable = ops.table(
   "usage_charge",
   {
     id: uuid("id").primaryKey().defaultRandom(),

@@ -4,7 +4,6 @@ import {
   boolean,
   index,
   integer,
-  pgTable,
   text,
   uniqueIndex,
   uuid,
@@ -13,10 +12,11 @@ import { searchDocument, trigramIndexed } from "../search-expressions.js";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization, user } from "./auth.js";
+import { comms } from "./domains.js";
 import { inboxMessage } from "./inbox-message.js";
 import { task } from "./task.js";
 
-export const inboxItem = pgTable(
+export const inboxItem = comms.table(
   "inbox_item",
   {
     id: uuid("id").primaryKey().defaultRandom(),

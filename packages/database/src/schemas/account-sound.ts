@@ -10,7 +10,6 @@ import {
   foreignKey,
   index,
   integer,
-  pgTable,
   primaryKey,
   text,
   unique,
@@ -18,9 +17,10 @@ import {
 } from "drizzle-orm/pg-core";
 import { bound, bytea, literal, timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
+import { iam, media } from "./domains.js";
 
-export const accountSound = pgTable(
-  "account_sound",
+export const accountSound = media.table(
+  "sound",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     userId: text("user_id")
@@ -47,8 +47,8 @@ export const accountSound = pgTable(
   ],
 );
 
-export const accountSoundChoice = pgTable(
-  "account_sound_choice",
+export const accountSoundChoice = iam.table(
+  "sound_choice",
   {
     userId: text("user_id")
       .notNull()

@@ -255,7 +255,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
         yield* Effect.flatMap(
           SqlClient.SqlClient,
           (client) =>
-            client`insert into agent_session_sandbox (session_id, agent_id, provider, instance_id, recorded_at) values (${ask.sessionId}, ${ask.agentId}, ${FIXTURE_PROVIDER}, 'agent-sandbox-production', ${ask.recordedAt})`,
+            client`insert into runtime.agent_session_sandbox (session_id, agent_id, provider, instance_id, recorded_at) values (${ask.sessionId}, ${ask.agentId}, ${FIXTURE_PROVIDER}, 'agent-sandbox-production', ${ask.recordedAt})`,
         );
 
         assert.equal(Option.getOrUndefined(yield* sessionSandboxOf(ask.sessionId))?.namespace, "");
@@ -524,7 +524,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
           "create function refuse_instance_deleted() returns trigger language plpgsql as $$ begin raise exception 'refused'; end $$",
         );
         yield* client.unsafe(
-          "create trigger refuse_instance_deleted before update of instance_deleted_at on agent_session_sandbox for each row when (new.instance_deleted_at is not null) execute function refuse_instance_deleted()",
+          "create trigger refuse_instance_deleted before update of instance_deleted_at on runtime.agent_session_sandbox for each row when (new.instance_deleted_at is not null) execute function refuse_instance_deleted()",
         );
 
         const recorded = yield* Effect.exit(
@@ -533,7 +533,9 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
           Effect.ensuring(
             Effect.orDie(
               Effect.andThen(
-                client.unsafe("drop trigger refuse_instance_deleted on agent_session_sandbox"),
+                client.unsafe(
+                  "drop trigger refuse_instance_deleted on runtime.agent_session_sandbox",
+                ),
                 client.unsafe("drop function refuse_instance_deleted()"),
               ),
             ),

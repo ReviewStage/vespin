@@ -1,9 +1,10 @@
-import { integer, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { integer, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
+import { work } from "./domains.js";
 import { task } from "./task.js";
 
-export const taskStall = pgTable("task_stall", {
+export const taskStall = work.table("stall", {
   taskId: uuid("task_id")
     .primaryKey()
     .references(() => task.id, { onDelete: "cascade" }),
