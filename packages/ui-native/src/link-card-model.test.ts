@@ -55,7 +55,7 @@ describe("linkCardFacts", () => {
       line: "#131 · Merged",
       title: "Resend an expired invite",
       lines: { additions: 208, deletions: 41 },
-      heard: "pull request #131, Merged, Resend an expired invite",
+      heard: "pull request #131, Merged, Resend an expired invite, 208 added, 41 removed",
     });
   });
 
@@ -81,6 +81,10 @@ describe("linkCardFacts", () => {
       title: "Resend an invite",
     });
     expect(factsOf(`[@#131](${PULL})`)).toMatchObject({ line: "Pull request", title: "#131" });
+    expect(factsOf(`[@Resend an invite](${PULL})`)).toMatchObject({
+      line: "Pull request",
+      title: "Resend an invite",
+    });
   });
 
   it("titles any other link's card with its name, over its kind or its site", () => {

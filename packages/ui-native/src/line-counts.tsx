@@ -14,6 +14,7 @@ import {
 } from "@repo/features/changed-files";
 import { font } from "./font.js";
 import type { InkedWords } from "./interactions.js";
+import { lineCountsHeard } from "./line-counts-model.js";
 import { Text } from "./text.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
 import { SPACE } from "./tokens/space.js";
@@ -40,10 +41,6 @@ export function changesSubtitle(colors: BrandColors, changed: ChangesTally): rea
       ? { words: run.words }
       : { words: run.words, ink: lineCountInk(colors, run.count) },
   );
-}
-
-export function lineCountsHeard(additions: number, deletions: number): string {
-  return `${additions} added, ${deletions} removed`;
 }
 
 export function LineCounts({
