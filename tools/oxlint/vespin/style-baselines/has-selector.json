@@ -26,7 +26,6 @@
   "packages/ui/src/components/settings-page/settings-page.css": 3,
   "packages/ui/src/components/settings-row/settings-row.css": 7,
   "packages/ui/src/components/settings-section/settings-section.css": 3,
-  "packages/ui/src/components/switch/switch.tsx": 1,
   "packages/ui/src/components/task-row/task-row.css": 5,
   "packages/ui/src/components/toast/toast.tsx": 1,
   "packages/ui/src/components/toolbar/toolbar.css": 3

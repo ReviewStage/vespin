@@ -168,9 +168,6 @@ export const SELECTION_WORDS = {
   SELECT_NONE: "Select none",
   DESELECT_ALL: "Deselect all",
   SELECT_ITEMS: "Select items",
-  SELECT: "Select",
-  ALL: "All",
-  NONE: "None",
 } as const;
 
 const NEW_INBOX_ITEM: Noun = {

@@ -5,7 +5,6 @@ import {
   CodeCardHeader,
   CodeEditor,
   CodePreview,
-  FileCodeCard,
   SetupChangeCard,
   SetupChangeChip,
   SetupRepositoryChip,
@@ -173,16 +172,6 @@ function CodeCards(): React.JSX.Element {
           copied={COLORED}
           actions={<TextButton onClick={() => {}}>Open file</TextButton>}
           copy={copyToClipboard}
-        />
-      </CatalogSection>
-      <CatalogSection id="code-card-file-open" title="A file's lines, with the file's opening">
-        <FileCodeCard
-          title="packages/ui/src/cut.ts"
-          label="packages/ui/src/cut.ts, Line 3"
-          body="The lines, as the caller draws them."
-          copied="export const cut = 40;"
-          copy={copyToClipboard}
-          onOpen={() => {}}
         />
       </CatalogSection>
       <CatalogSection id="code-card-header-picker" title="The header alone, its language a press">

@@ -48,10 +48,4 @@
     padding-block: var(--ui-public-page-ruled);
     border-top: 1px solid var(--ui-color-border);
   }
-
-  .ui-public-media > * {
-    display: block;
-    width: 100%;
-    height: auto;
-  }
 }

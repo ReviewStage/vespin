@@ -176,15 +176,3 @@ export function ErrorState(
     </Line>
   );
 }
-
-export function RetryRowLabel({ failure }: { failure: string }): React.JSX.Element {
-  return (
-    <>
-      <span role="alert">{failure}</span>{" "}
-      <span className="ui-retry-row-label ml-ui-4 inline-flex items-baseline gap-icon-gap-compact font-emphasis">
-        <RetryIcon />
-        {VERB.TRY_AGAIN}
-      </span>
-    </>
-  );
-}

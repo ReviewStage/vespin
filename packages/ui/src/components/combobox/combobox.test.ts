@@ -7,7 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import { ComboboxListBox, ComboboxOptionItem } from "../../index.js";
 import { Announcer } from "../announcer/announcer.js";
-import { Combobox, ComboboxList, type ComboboxOption, comboboxOptionId } from "./combobox.js";
+import { ComboboxList, type ComboboxOption, comboboxOptionId } from "./combobox.js";
 import { useComboboxField } from "./use-combobox-field.js";
 
 declare global {
@@ -47,23 +47,45 @@ function Fruit({ chosen, entered }: { chosen: string[]; entered: string[] }): Re
       : [],
   );
 
-  return createElement(Combobox, {
-    label: "Fruit",
-    listLabel: "Fruit",
-    value,
-    onChange: (typed: string) => {
-      setValue(typed);
-      setActive(0);
-      setShut(false);
-    },
-    groups: [{ label: "Fruit", options }],
-    open: !shut,
+  const open = !shut && options.length > 0;
+
+  const keys = useComboboxField({
+    open,
     active,
+    count: options.length,
+    controls: "fruit",
+    activeId: comboboxOptionId("fruit", active),
     onActiveChange: setActive,
-    onChoose: (_index: number, option: ComboboxOption) => chosen.push(option.id),
+    onChoose: (index) => chosen.push(options[index]?.id ?? ""),
     onEnter: () => entered.push(value),
     onEscape: () => setShut(true),
   });
+
+  return createElement(
+    "div",
+    null,
+    createElement("input", {
+      ...keys.field,
+      "aria-label": "Fruit",
+      value,
+      onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
+        setValue(event.target.value);
+        setActive(0);
+        setShut(false);
+      },
+      onKeyDown: keys.onKeyDown,
+    }),
+    open
+      ? createElement(ComboboxList, {
+          id: "fruit",
+          label: "Fruit",
+          groups: [{ label: "Fruit", options }],
+          active,
+          onActiveChange: setActive,
+          onChoose: (_index: number, option: ComboboxOption) => chosen.push(option.id),
+        })
+      : null,
+  );
 }
 
 function mount() {
