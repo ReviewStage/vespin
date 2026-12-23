@@ -1,0 +1,85 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		A10000000000000000000001 = {
+			isa = PBXProject;
+			buildConfigurationList = A10000000000000000000008;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			knownRegions = (en, Base);
+			mainGroup = A10000000000000000000002;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (A10000000000000000000003);
+		};
+		A10000000000000000000002 = {
+			isa = PBXGroup;
+			children = (A10000000000000000000005, A10000000000000000000006);
+			sourceTree = "<group>";
+		};
+		A10000000000000000000003 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000009;
+			buildPhases = (A10000000000000000000004);
+			buildRules = ();
+			dependencies = ();
+			name = ScrollHitch;
+			productName = ScrollHitch;
+			productReference = A10000000000000000000006;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		A10000000000000000000004 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (A10000000000000000000007);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A10000000000000000000005 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ScrollHitchTests.swift;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000006 = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			path = ScrollHitch.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		A10000000000000000000007 = { isa = PBXBuildFile; fileRef = A10000000000000000000005; };
+		A10000000000000000000008 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (A1000000000000000000000A);
+			defaultConfigurationName = Release;
+		};
+		A10000000000000000000009 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (A1000000000000000000000B);
+			defaultConfigurationName = Release;
+		};
+		A1000000000000000000000A = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				SDKROOT = iphonesimulator;
+			};
+			name = Release;
+		};
+		A1000000000000000000000B = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.vespin.scrollhitch;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+	};
+	rootObject = A10000000000000000000001;
+}
