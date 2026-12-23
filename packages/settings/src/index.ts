@@ -178,6 +178,8 @@ export {
   WORKSPACE_PREFERENCE_FIELDS,
 } from "./schema-access.js";
 
+export { SEEN_IDS_MAX } from "./seen-ids.js";
+
 export {
   joinedTeamOf,
   SETUP_GATE,

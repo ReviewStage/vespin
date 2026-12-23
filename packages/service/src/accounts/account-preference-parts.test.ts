@@ -1,11 +1,21 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
+import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
+import { LINK_OPEN } from "@repo/features/link-open";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
-import { EXPERIMENT, WORKING_STYLE } from "@repo/settings";
+import { LIVE_VOICE } from "@repo/features/voices";
+import {
+  AGENT_ENTER,
+  COMMIT_AUTHOR,
+  EXPERIMENT,
+  PULL_REQUEST_OPEN,
+  SOUND_WHEN,
+  WORKING_STYLE,
+} from "@repo/settings";
 import {
   HTTP_METHOD,
   isRecord,
@@ -13,6 +23,7 @@ import {
   unparsedWire,
   type WireBoundaryInput,
 } from "@repo/wire";
+import { COMPLETION_SOUND } from "@repo/wire/app-settings";
 import { noNetwork } from "@repo/wire/testing";
 import { Clock, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
@@ -244,6 +255,47 @@ it.layer(getTestDB())("a member who turned the Inbox off", (it) => {
 
       assert.equal(partOf(yield* ask(request(owner, { inbox: false })), "inbox"), true);
       assert.equal(partOf(yield* ask(request(owner)), "inbox"), true);
+    }),
+  );
+});
+
+it.layer(getTestDB())("the preferences a write keeps as sent", (it) => {
+  const chosen = {
+    linkOpen: LINK_OPEN.MAC_APP,
+    pullRequestOpen: PULL_REQUEST_OPEN.GITHUB,
+    agentEnter: AGENT_ENTER.QUEUE,
+    commitAuthor: COMMIT_AUTHOR.DEVELOPER,
+    agentPermissionMode: AGENT_PERMISSION_MODE.ASK,
+    workingStyle: WORKING_STYLE.BALANCED,
+    setupFinished: false,
+    setupPlace: JSON.stringify({ audience: "me", at: 1 }),
+    soundWhen: SOUND_WHEN.ALWAYS,
+    completionSound: COMPLETION_SOUND.PING,
+    askSound: COMPLETION_SOUND.PING,
+    voice: LIVE_VOICE.ASH,
+    turnNotifications: false,
+    githubWakesOff: JSON.stringify(["review"]),
+    newAgentServersOff: JSON.stringify(["linear"]),
+    workspaceOrder: JSON.stringify(["workspace-a"]),
+    inbox: true,
+    lineNumbers: false,
+  };
+
+  it.effect("answers each one back, and refuses a write holding a value it cannot read", () =>
+    Effect.gen(function* () {
+      const { owner, ask } = yield* openAccounts;
+      yield* openWorkspace(owner);
+
+      const written = yield* ask(request(owner, chosen));
+      expect(written.status).toBe(HOSTED_HTTP_STATUS.OK);
+      expect((yield* ask(request(owner))).body).toMatchObject(chosen);
+
+      for (const field of Object.keys(chosen)) {
+        const refused = yield* ask(request(owner, { [field]: 7 }));
+        expect(refused.status, field).toBe(HOSTED_HTTP_STATUS.BAD_REQUEST);
+      }
+
+      expect((yield* ask(request(owner))).body).toMatchObject(chosen);
     }),
   );
 });

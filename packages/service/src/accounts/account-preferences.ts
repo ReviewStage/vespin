@@ -16,6 +16,7 @@ import { withoutPersistent } from "@repo/features/model-effort";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
+  type AccountPreferenceField,
   accountPreferencesFromWire,
   accountPreferencesParts,
   DIFF_DISPLAY_FIELDS,
@@ -58,6 +59,44 @@ import {
 import { onboardingSurveyAnswered } from "./onboarding-survey-response.js";
 
 const isWorkspacePreferenceKey = Schema.is(Schema.Literals(WORKSPACE_PREFERENCE_KEYS));
+
+const PLAIN_PREFERENCE_FIELDS = [
+  "linkOpen",
+  "pullRequestOpen",
+  "agentEnter",
+  "commitAuthor",
+  "agentPermissionMode",
+  "workingStyle",
+  "setupFinished",
+  "setupPlace",
+  "soundWhen",
+  "completionSound",
+  "askSound",
+  "voice",
+  "turnNotifications",
+  "githubWakesOff",
+  "newAgentServersOff",
+  "workspaceOrder",
+  "inbox",
+  ...DIFF_DISPLAY_FIELDS,
+] as const satisfies readonly (AccountPreferenceField & keyof AccountPreferencesWrite)[];
+
+const MERGED_PREFERENCE_FIELDS = [
+  "onboardingSurvey",
+  "introsSeen",
+  "tipsSeen",
+] as const satisfies readonly (AccountPreferenceField & keyof AccountPreferencesWrite)[];
+
+type HandledPreferenceField =
+  | (typeof PLAIN_PREFERENCE_FIELDS)[number]
+  | (typeof MERGED_PREFERENCE_FIELDS)[number];
+
+const HANDLED_PREFERENCE_FIELDS = [
+  ...PLAIN_PREFERENCE_FIELDS,
+  ...MERGED_PREFERENCE_FIELDS,
+] as const satisfies [AccountPreferenceField] extends [HandledPreferenceField]
+  ? readonly AccountPreferenceField[]
+  : never;
 
 export interface AccountPreferenceSeams {
   readPreferences: (
@@ -207,28 +246,8 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (
     body.preferences === undefined &&
-    body.linkOpen === undefined &&
-    body.pullRequestOpen === undefined &&
-    body.agentEnter === undefined &&
-    body.commitAuthor === undefined &&
-    body.agentPermissionMode === undefined &&
-    body.workingStyle === undefined &&
-    body.setupFinished === undefined &&
-    body.setupPlace === undefined &&
-    body.soundWhen === undefined &&
-    body.completionSound === undefined &&
-    body.askSound === undefined &&
-    body.voice === undefined &&
-    body.turnNotifications === undefined &&
-    body.onboardingSurvey === undefined &&
-    body.introsSeen === undefined &&
-    body.tipsSeen === undefined &&
-    body.githubWakesOff === undefined &&
-    body.newAgentServersOff === undefined &&
-    body.workspaceOrder === undefined &&
-    body.inbox === undefined &&
     body.showTips === undefined &&
-    DIFF_DISPLAY_FIELDS.every((field) => body[field] === undefined) &&
+    HANDLED_PREFERENCE_FIELDS.every((field) => body[field] === undefined) &&
     body.agent === undefined &&
     body.chaptersModel === undefined &&
     body.experiments === undefined
@@ -243,115 +262,6 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
 
     if (preferences === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
     write.preferences = preferences;
-  }
-
-  if (body.linkOpen !== undefined) {
-    const linkOpen = ownPreferenceFromWire("linkOpen", body.linkOpen);
-
-    if (linkOpen === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-    write.linkOpen = linkOpen;
-  }
-
-  if (body.pullRequestOpen !== undefined) {
-    const pullRequestOpen = ownPreferenceFromWire("pullRequestOpen", body.pullRequestOpen);
-
-    if (pullRequestOpen === undefined) {
-      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-    }
-
-    write.pullRequestOpen = pullRequestOpen;
-  }
-
-  if (body.agentEnter !== undefined) {
-    const agentEnter = ownPreferenceFromWire("agentEnter", body.agentEnter);
-
-    if (agentEnter === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-    write.agentEnter = agentEnter;
-  }
-
-  if (body.commitAuthor !== undefined) {
-    const commitAuthor = ownPreferenceFromWire("commitAuthor", body.commitAuthor);
-
-    if (commitAuthor === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-    write.commitAuthor = commitAuthor;
-  }
-
-  if (body.agentPermissionMode !== undefined) {
-    const agentPermissionMode = ownPreferenceFromWire(
-      "agentPermissionMode",
-      body.agentPermissionMode,
-    );
-
-    if (agentPermissionMode === undefined) {
-      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-    }
-
-    write.agentPermissionMode = agentPermissionMode;
-  }
-
-  if (body.workingStyle !== undefined) {
-    const workingStyle = ownPreferenceFromWire("workingStyle", body.workingStyle);
-
-    if (workingStyle === undefined) {
-      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-    }
-
-    write.workingStyle = workingStyle;
-  }
-
-  if (body.setupFinished !== undefined) {
-    const setupFinished = ownPreferenceFromWire("setupFinished", body.setupFinished);
-
-    if (setupFinished === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-    write.setupFinished = setupFinished;
-  }
-
-  if (body.setupPlace !== undefined) {
-    const setupPlace = ownPreferenceFromWire("setupPlace", body.setupPlace);
-
-    if (setupPlace === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-    write.setupPlace = setupPlace;
-  }
-
-  if (body.soundWhen !== undefined) {
-    const soundWhen = ownPreferenceFromWire("soundWhen", body.soundWhen);
-
-    if (soundWhen === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-    write.soundWhen = soundWhen;
-  }
-
-  if (body.completionSound !== undefined) {
-    const completionSound = ownPreferenceFromWire("completionSound", body.completionSound);
-
-    if (completionSound === undefined) {
-      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-    }
-
-    write.completionSound = completionSound;
-  }
-
-  if (body.askSound !== undefined) {
-    const askSound = ownPreferenceFromWire("askSound", body.askSound);
-
-    if (askSound === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-    write.askSound = askSound;
-  }
-
-  if (body.voice !== undefined) {
-    const voice = ownPreferenceFromWire("voice", body.voice);
-
-    if (voice === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-    write.voice = voice;
-  }
-
-  if (body.turnNotifications !== undefined) {
-    const turnNotifications = ownPreferenceFromWire("turnNotifications", body.turnNotifications);
-
-    if (turnNotifications === undefined) {
-      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-    }
-
-    write.turnNotifications = turnNotifications;
   }
 
   if (body.onboardingSurvey !== undefined) {
@@ -380,35 +290,7 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
     write.tipsSeen = tipsSeen;
   }
 
-  if (body.githubWakesOff !== undefined) {
-    const githubWakesOff = ownPreferenceFromWire("githubWakesOff", body.githubWakesOff);
-
-    if (githubWakesOff === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-    write.githubWakesOff = githubWakesOff;
-  }
-
-  if (body.newAgentServersOff !== undefined) {
-    const newAgentServersOff = ownPreferenceFromWire("newAgentServersOff", body.newAgentServersOff);
-
-    if (newAgentServersOff === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-    write.newAgentServersOff = newAgentServersOff;
-  }
-
-  if (body.workspaceOrder !== undefined) {
-    const workspaceOrder = ownPreferenceFromWire("workspaceOrder", body.workspaceOrder);
-
-    if (workspaceOrder === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-    write.workspaceOrder = workspaceOrder;
-  }
-
-  if (body.inbox !== undefined) {
-    const inbox = ownPreferenceFromWire("inbox", body.inbox);
-
-    if (inbox === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-    write.inbox = inbox;
-  }
-
-  for (const field of DIFF_DISPLAY_FIELDS) {
+  for (const field of PLAIN_PREFERENCE_FIELDS) {
     if (body[field] === undefined) continue;
     const chosen = ownPreferenceFromWire(field, body[field]);
 
