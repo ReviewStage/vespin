@@ -1,44 +1,17 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   DOCUMENT_EDITOR_STATE,
-  type DocumentEditor,
-  editorAnswered,
   editorCloseAsked,
   editorCloses,
-  editorKeptMine,
   editorOpened,
-  editorRefused,
-  editorRetried,
-  editorSent,
-  editorTookTheirs,
   editorTyped,
   leavingSave,
   pendingSave,
 } from "@repo/features/description-edit-model";
-import { KEEP_MINE, lastEditConflict } from "@repo/features/description-edit-words";
-import type { TasksEditAnswer } from "@repo/features/tasks-view";
-import { ACT_UNREACHED_WORDS } from "@repo/features/words";
-import { ACT_KIND } from "@repo/host/acts";
-import {
-  alertFailure,
-  askToChoose,
-  type CaretAtWord,
-  type DocumentFieldHandle,
-  type DocumentPageMentions,
-} from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+import type { CaretAtWord, DocumentFieldHandle, DocumentPageMentions } from "@repo/ui-native";
 import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
-import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs } from "../host/host-provider.js";
-import {
-  copyMine,
-  DESCRIPTION_EDIT_WORDS,
-  problemOf,
-  refusalOf,
-} from "../screens/description-edit-screens.js";
 import { useDocumentMentions } from "../use-document-mentions.js";
-import { useWrite, WRITE_SUBJECT } from "../use-write.js";
+import { useDescriptionSave } from "./use-description-save.js";
 
 const SAVE_PAUSE_MS = 1_000;
 
@@ -139,122 +112,27 @@ export function useInlineDescription(
   body: string,
   chrome: InlineChrome,
 ): InlineDescription {
-  const acts = useHostActs();
-  const write = useWrite();
   const [editing, setEditing] = useState(false);
-  const [editor, setEditor] = useState(() => editorOpened(body));
-  const live = useRef(editor);
   const field = useRef<DocumentFieldHandle | null>(null);
-  const standing = useRef(true);
 
-  const { data: readerId } = useQuery({
-    ...appStateQuery,
-    select: (state) => signedInAccountId(state.account),
+  const { editor, live, problem, update, save } = useDescriptionSave({
+    taskId,
+    body,
+    onSettled: ({ settled, standing, save: saveAgain }) => {
+      if (!standing && settled.state.kind === DOCUMENT_EDITOR_STATE.EDITING) {
+        const leaving = leavingSave(settled);
+
+        if (leaving !== undefined) saveAgain(leaving);
+      }
+    },
+    onTookTheirs: () => setEditing(false),
   });
-
-  const update = (next: DocumentEditor) => {
-    live.current = next;
-    setEditor(next);
-  };
 
   const { mentions: offered, onAtWord } = useDocumentMentions(
     { workspaceId, taskId, description: editing ? editor.draft : undefined },
     field,
     editing,
   );
-
-  const conflict =
-    editor.state.kind === DOCUMENT_EDITOR_STATE.CONFLICT
-      ? lastEditConflict(editor.state.by, readerId)
-      : undefined;
-
-  const askConflict = (held: DocumentEditor) => {
-    if (held.state.kind !== DOCUMENT_EDITOR_STATE.CONFLICT) return;
-    const words = lastEditConflict(held.state.by, readerId);
-
-    askToChoose({
-      title: words.note,
-      acts: [
-        {
-          label: KEEP_MINE,
-          onPress: () => {
-            update(editorKeptMine(live.current));
-            save();
-          },
-        },
-        { label: DESCRIPTION_EDIT_WORDS.COPY_MINE, onPress: () => copyMine(live.current.draft) },
-        {
-          label: words.take,
-          destructive: true,
-          onPress: () => {
-            update(editorTookTheirs(live.current));
-            setEditing(false);
-          },
-        },
-      ],
-    });
-  };
-
-  const save = (request = pendingSave(editorRetried(live.current))) => {
-    const now = live.current;
-
-    if (taskId === undefined || now.sending !== undefined || request === undefined) return;
-
-    if (now.state.kind === DOCUMENT_EDITOR_STATE.CONFLICT) {
-      askConflict(now);
-
-      return;
-    }
-
-    update(editorSent(editorRetried(now), request));
-    let answered: TasksEditAnswer | undefined;
-    let refusal: string | undefined;
-    let noticed = false;
-
-    void write(
-      () =>
-        acts[ACT_KIND.TASKS_EDIT]({ taskId, edit: request }).then((answer) => {
-          answered = answer;
-
-          return answer;
-        }),
-      {
-        refused: (answer) => refusalOf(live.current, answer, readerId),
-        subject: { kind: WRITE_SUBJECT.TASK_DESCRIPTION, id: taskId },
-        inPlace: (words, said) => {
-          refusal = words;
-          noticed = said;
-        },
-      },
-    ).then(() => {
-      const settled =
-        answered === undefined
-          ? editorRefused(live.current, refusal ?? ACT_UNREACHED_WORDS)
-          : editorAnswered(live.current, answered);
-
-      update(settled);
-
-      if (!standing.current) {
-        if (settled.state.kind === DOCUMENT_EDITOR_STATE.EDITING) save(leavingSave(settled));
-
-        return;
-      }
-
-      if (settled.state.kind === DOCUMENT_EDITOR_STATE.CONFLICT) {
-        askConflict(settled);
-
-        return;
-      }
-
-      if (settled.state.kind !== DOCUMENT_EDITOR_STATE.FAILED || noticed) return;
-      alertFailure({
-        message: refusal ?? settled.state.note,
-        retry: () => {
-          if (standing.current) save();
-        },
-      });
-    });
-  };
 
   const saveRef = useRef(save);
 
@@ -275,20 +153,22 @@ export function useInlineDescription(
   }, [editing, editor]);
 
   useEffect(() => {
+    const saveLeaving = () => {
+      field.current?.flush();
+      const leaving = leavingSave(live.current);
+
+      if (leaving !== undefined) saveRef.current(leaving);
+    };
+
     const listener = AppState.addEventListener("change", (state) => {
-      if (state !== "active") {
-        field.current?.flush();
-        saveRef.current(leavingSave(live.current));
-      }
+      if (state !== "active") saveLeaving();
     });
 
     return () => {
       listener.remove();
-      field.current?.flush();
-      saveRef.current(leavingSave(live.current));
-      standing.current = false;
+      saveLeaving();
     };
-  }, []);
+  }, [live]);
 
   const known = useRef<readonly string[]>([body]);
 
@@ -310,7 +190,7 @@ export function useInlineDescription(
     )
       return;
     update(editorOpened(body));
-  }, [editing, body]);
+  }, [editing, body, live, update]);
 
   const start = () => {
     field.current?.focus();
@@ -370,7 +250,7 @@ export function useInlineDescription(
     onChange: (words) => update(editorTyped(live.current, words)),
     editable: true,
     sending: editor.sending?.description.value,
-    problem: problemOf(editor, conflict?.note),
+    problem,
     onAtWord,
     mentions: offered,
   };
