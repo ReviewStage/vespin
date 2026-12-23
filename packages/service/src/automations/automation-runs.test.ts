@@ -70,6 +70,8 @@ import { HANDOVER_REFUSAL } from "../agents/coder-host/bounds.js";
 import { releaseUnusedSandboxes } from "../agents/session-sandboxes.js";
 import {
   type AgentSessions,
+  KEY_REFUSAL,
+  type KeyRefusal,
   PLAN_REFUSAL,
   type PlanRefusal,
   SESSION_CANCEL_OUTCOME,
@@ -123,7 +125,13 @@ interface Opened {
   readonly message: SessionMessage;
 }
 
-function fakeAgentSessions(options: { readonly refusing?: () => PlanRefusal | undefined } = {}) {
+type CredentialRefusal =
+  | { readonly planRefusal: PlanRefusal }
+  | { readonly keyRefusal: KeyRefusal };
+
+function fakeAgentSessions(
+  options: { readonly refusing?: () => CredentialRefusal | undefined } = {},
+) {
   const opened: Opened[] = [];
   const sent: { readonly sessionId: string; readonly message: SessionMessage }[] = [];
 
@@ -137,13 +145,13 @@ function fakeAgentSessions(options: { readonly refusing?: () => PlanRefusal | un
         }),
       send: (sessionId, message) =>
         Effect.sync(() => {
-          const planRefusal = options.refusing?.();
+          const refusal = options.refusing?.();
 
-          if (planRefusal !== undefined) {
+          if (refusal !== undefined) {
             return {
               outcome: SESSION_SEND_OUTCOME.FAILED,
               status: 403,
-              planRefusal,
+              ...refusal,
             } as const;
           }
 
@@ -878,7 +886,7 @@ it.layer(SUITE)("an automation's runs", (it) => {
   );
 
   it.effect(
-    "a run refused because no usable plan is connected fails as a missing credential and is not retried, whether the hand-over or the started turn is refused",
+    "a run refused because no usable plan or key is connected fails as a missing credential and is not retried, whether the hand-over or the started turn is refused",
     () =>
       Effect.gen(function* () {
         const unretried = {
@@ -901,14 +909,29 @@ it.layer(SUITE)("an automation's runs", (it) => {
 
         const firedAt = new Date(yield* Clock.currentTimeMillis);
 
-        for (const refusal of [PLAN_REFUSAL.NONE, PLAN_REFUSAL.SIGNED_OUT]) {
-          let refusing: PlanRefusal | undefined;
+        const refusals = [
+          {
+            refusal: { planRefusal: PLAN_REFUSAL.NONE },
+            detail: HANDOVER_REFUSAL.PLAN[PLAN_REFUSAL.NONE],
+          },
+          {
+            refusal: { planRefusal: PLAN_REFUSAL.SIGNED_OUT },
+            detail: HANDOVER_REFUSAL.PLAN[PLAN_REFUSAL.SIGNED_OUT],
+          },
+          {
+            refusal: { keyRefusal: KEY_REFUSAL.UNREADABLE },
+            detail: HANDOVER_REFUSAL.KEY[KEY_REFUSAL.UNREADABLE],
+          },
+        ];
+
+        for (const { refusal, detail } of refusals) {
+          let refusing: CredentialRefusal | undefined;
           const agentSessions = fakeAgentSessions({ refusing: () => refusing });
           const { owner, automation } = yield* openAutomation();
 
           const started = yield* runNow(automation, firedAt);
           const agentId = yield* agentOfRun(agentSessions, started);
-          yield* agentTurnFailed(owner, agentId, HANDOVER_REFUSAL.PLAN[refusal]);
+          yield* agentTurnFailed(owner, agentId, detail);
           expect(yield* standingOf(automation, started)).toEqual(unretried);
 
           refusing = refusal;

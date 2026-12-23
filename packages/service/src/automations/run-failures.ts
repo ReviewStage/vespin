@@ -18,6 +18,7 @@ import { AUTOMATION_RUN_REASON, type AutomationRunReason } from "@repo/features/
 import { causeKind } from "@repo/runtime/effect";
 import { TURN_STATUS } from "@repo/wire";
 import { Clock, Duration, Effect, Option } from "effect";
+import { CODER_REFUSAL } from "../agents/coder-host/bounds.js";
 import { CARRY_ON_OUTCOME, decidedCarryOn } from "../agents/coder-host/carry-on.js";
 import { agentFailureOf } from "../agents/coder-host/status.js";
 import { TURN_FAILURE } from "../core.js";
@@ -48,7 +49,9 @@ const CREDENTIAL_FAILURES: ReadonlySet<AgentFailure | undefined> = new Set([
 ]);
 
 function reasonOfTurnFailure(turn: AgentLatestTurn): AutomationRunReason {
-  if (CREDENTIAL_FAILURES.has(agentFailureOf(turn))) {
+  const keyUnreadable = turn.failureDetail?.includes(CODER_REFUSAL.ACCOUNT_KEY_UNREADABLE) === true;
+
+  if (keyUnreadable || CREDENTIAL_FAILURES.has(agentFailureOf(turn))) {
     return AUTOMATION_RUN_REASON.CREDENTIAL_MISSING;
   }
 
