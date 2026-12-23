@@ -92,7 +92,7 @@ import {
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { SETUP_RESULT } from "@repo/features/tool-call-model";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { EXPERIMENT, SOUND_WHEN, WORKING_STYLE } from "@repo/settings";
+import { APP_SETTING_SCHEMA, EXPERIMENT, SOUND_WHEN, WORKING_STYLE } from "@repo/settings";
 import { EXPERIMENT_ANCHOR, SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import type { WireBoundaryInput, WireValue } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
@@ -111,6 +111,8 @@ import {
 import { HttpRouter } from "effect/http";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
+import { writeOwnPreferences } from "../accounts/account-preferences.js";
+import { accountProcedureSeams } from "../accounts/account-seams.js";
 import { authApp } from "../auth/auth-app.js";
 import { authDatabaseHooks } from "../auth/auth-counts.js";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
@@ -1061,6 +1063,53 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         yield* run(
           settleWorkspaceSetupAsks(owner, task.workspaceId, SETTINGS_SEARCH_ROW.WORKSPACE_RENAME),
         );
+
+        assert.deepEqual(
+          [afterElsewhere, yield* statusNow()],
+          [INBOX_STATUS.OPEN, INBOX_STATUS.ANSWERED],
+        );
+      }),
+  );
+
+  it.effect(
+    "a working style saved in one workspace settles that workspace's open setup card and leaves another workspace's open",
+    () =>
+      Effect.gen(function* () {
+        const { owner, task, post, read, run } = yield* openInbox();
+
+        const asked = yield* post({
+          key: "working-style",
+          title: "Pick a working style",
+          body: "Let agents work on their own.",
+          ask: {
+            type: INBOX_ASK.SETUP,
+            card: SETUP_CARD.CONFIRM,
+            key: APP_SETTING_SCHEMA.workingStyle.field,
+            title: "Pick a working style",
+            change: { from: WORKING_STYLE.BALANCED, to: WORKING_STYLE.AUTONOMOUS },
+          },
+          needsReply: false,
+        });
+
+        assert.ok(Result.isSuccess(asked));
+
+        const statusNow = () =>
+          Effect.map(
+            read(),
+            (page) => page.items.find((each) => each.id === asked.success.id)?.status,
+          );
+
+        const write = (workspaceId: string) =>
+          run(
+            writeOwnPreferences(accountProcedureSeams(), owner, {
+              workspaceId,
+              workingStyle: WORKING_STYLE.AUTONOMOUS,
+            }),
+          );
+
+        yield* write(yield* openWorkspace(owner));
+        const afterElsewhere = yield* statusNow();
+        yield* write(task.workspaceId);
 
         assert.deepEqual(
           [afterElsewhere, yield* statusNow()],

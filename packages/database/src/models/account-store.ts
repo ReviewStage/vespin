@@ -52,7 +52,7 @@ import { user } from "../schemas/auth.js";
 import { accountPreference, workspaceMemberPreference } from "../schemas/preferences.js";
 import { InstantColumnSchema } from "./columns.js";
 
-const WORKSPACE_PREFERENCE_KEYS = ["agentPermissionMode", "workingStyle", "voice"] as const;
+export const WORKSPACE_PREFERENCE_KEYS = ["agentPermissionMode", "workingStyle", "voice"] as const;
 
 type WorkspacePreferenceKey = (typeof WORKSPACE_PREFERENCE_KEYS)[number];
 

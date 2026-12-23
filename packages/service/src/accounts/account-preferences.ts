@@ -5,6 +5,7 @@ import {
   type AccountPreferencesWritten,
   type AccountSeamEffect,
   accountWideWrite,
+  WORKSPACE_PREFERENCE_KEYS,
 } from "@repo/database/models/account-store";
 import type { TaskStoreFailure } from "@repo/database/models/task-store";
 import type { accountPreferencesWriteSchema } from "@repo/features/account-wire";
@@ -43,7 +44,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
-import { settleSetupAsks } from "../inbox/setup-asks.js";
+import { settleSetupAsks, settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
 import { CursorModelCatalog, withCursorModels } from "../providers/cursor-models.js";
 import {
   type AccountFastOffer,
@@ -54,6 +55,8 @@ import {
   validateModelChoice,
 } from "../providers/model-catalog.js";
 import { onboardingSurveyAnswered } from "./onboarding-survey-response.js";
+
+const isWorkspacePreferenceKey = Schema.is(Schema.Literals(WORKSPACE_PREFERENCE_KEYS));
 
 export interface AccountPreferenceSeams {
   readPreferences: (
@@ -449,7 +452,10 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
   const answered = onboardingSurveyFrom(write.onboardingSurvey);
   yield* Effect.forEach(
     Object.keys(write).filter(isPreferenceSettingKey),
-    (key) => settleSetupAsks(userId, key),
+    (key) =>
+      workspaceId !== undefined && isWorkspacePreferenceKey(key)
+        ? settleWorkspaceSetupAsks(userId, workspaceId, key)
+        : settleSetupAsks(userId, key),
     { discard: true },
   );
 
