@@ -1157,10 +1157,12 @@ function AgentPartView({
 }): ReactNode {
   switch (part.kind) {
     case AGENT_PART.USAGE_LIMIT:
-      return (
+      return part.notice.moved === undefined ? (
         <div className="agent-log-box">
           <TranscriptUsageLimitNotice notice={part.notice} />
         </div>
+      ) : (
+        <TranscriptUsageLimitNotice notice={part.notice} />
       );
     case AGENT_PART.CONNECTION_LOST:
       return (
@@ -2504,7 +2506,9 @@ function AgentTranscriptView({
   const lastPart = currentParts.at(-1);
 
   const endsOnNotice =
-    lastPart?.kind === AGENT_PART.USAGE_LIMIT && lastPart.notice.resetsAt === null;
+    lastPart?.kind === AGENT_PART.USAGE_LIMIT &&
+    lastPart.notice.moved === undefined &&
+    lastPart.notice.resetsAt === null;
 
   const limitEnded = turnEnded?.failure === AGENT_FAILURE.PLAN_LIMIT;
 

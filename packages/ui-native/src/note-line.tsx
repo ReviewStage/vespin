@@ -38,7 +38,7 @@ export function NoteLine({
         accessibilityElementsHidden
       />
       <Text
-        numberOfLines={large ? undefined : 2}
+        numberOfLines={large ? undefined : 3}
         style={{ flex: 1, fontSize: ROLE_SIZE.ROW_LINE, color: colors.TEXT_MUTED }}
       >
         {words}

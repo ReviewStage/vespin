@@ -227,6 +227,7 @@ import {
   type TurnRow,
 } from "@repo/features/turn-rows";
 import {
+  usageLimitLine,
   usageLimitNext,
   usageLimitPauseStanding,
   usageLimitTitle,
@@ -298,6 +299,7 @@ export const NOTICE_MARK = {
   GOAL_PAUSED: "goal-paused",
   GOAL_RESUMED: "goal-resumed",
   RESOLVED: "resolved",
+  USAGE_LIMIT_MOVED: "usage-limit-moved",
 } as const;
 
 export type NoticeMark = (typeof NOTICE_MARK)[keyof typeof NOTICE_MARK];
@@ -1932,6 +1934,14 @@ function noticeOf(
 }
 
 function usageLimitNotice(notice: UsageLimitNotice, now: number, next: boolean): TranscriptNotice {
+  if (notice.moved !== undefined) {
+    return {
+      kind: TRANSCRIPT_NOTICE.LINE,
+      mark: NOTICE_MARK.USAGE_LIMIT_MOVED,
+      words: usageLimitLine(notice),
+    };
+  }
+
   return {
     kind: TRANSCRIPT_NOTICE.USAGE_LIMIT,
     title: usageLimitTitle(notice),

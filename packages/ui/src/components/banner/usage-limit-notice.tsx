@@ -1,5 +1,6 @@
 import {
   RESET_CREDIT_WORDS,
+  usageLimitLine,
   usageLimitNext,
   usageLimitTitle,
 } from "@repo/features/usage-limit-words";
@@ -7,6 +8,7 @@ import type { UsageLimitNotice as Notice } from "@repo/wire/ui-messages";
 import { GLYPH } from "../../icons/icons.js";
 import { STATUS_TONE } from "../../status-tone.js";
 import { BUTTON_VARIANT, Button } from "../button/button.js";
+import { NOTE_LINE_LOOK, NoteLine } from "../note-line/note-line.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import { BANNER_GLYPH, BANNER_LOOK, Banner } from "./banner.js";
 
@@ -29,6 +31,14 @@ export function UsageLimitNotice({
   look?: UsageLimitNoticeLook | undefined;
   reset?: UsageLimitReset | undefined;
 }): React.JSX.Element {
+  if (notice.moved !== undefined) {
+    return (
+      <NoteLine look={NOTE_LINE_LOOK.STEP} glyph={<GLYPH.CARRY_ON />} data-usage-limit-moved="">
+        {usageLimitLine(notice)}
+      </NoteLine>
+    );
+  }
+
   return (
     <Banner
       look={BANNER_LOOK.CARD}

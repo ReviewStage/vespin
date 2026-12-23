@@ -18,6 +18,7 @@ import { managerChatView } from "@repo/features/manager-chat-view";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PILL_KIND, PILL_RUN, typedPillRuns, typedRunsMarkdown } from "@repo/features/pill-words";
 import { MESSAGE_ROLE } from "@repo/wire";
+import { USAGE_LIMIT_AGENT, USAGE_LIMIT_PART, type UsageLimitNotice } from "@repo/wire/ui-messages";
 import { describe, expect, it } from "vitest";
 import {
   chatCardPictures,
@@ -30,6 +31,7 @@ import {
   sentByAgentIds,
   shownMediaIds,
   TRANSCRIPT_ITEM,
+  TRANSCRIPT_NOTICE,
   type TranscriptItem,
   transcriptItems,
 } from "./transcript-model.js";
@@ -538,6 +540,42 @@ describe("a message another agent sent into an agent's transcript", () => {
       harness: MODEL_PROVIDER.ANTHROPIC,
     });
     expect(sentByAgentIds(items)).toEqual([sender]);
+  });
+});
+
+describe("a usage limit in an agent's transcript", () => {
+  const noticeFor = (notice: UsageLimitNotice) =>
+    transcriptItems(
+      [
+        {
+          id: "turn-1",
+          role: MESSAGE_ROLE.ASSISTANT,
+          parts: [{ type: USAGE_LIMIT_PART, data: notice }],
+          startedAt: 1_000,
+          finishedAt: 2_000,
+        },
+      ],
+      {
+        writing: false,
+        readerId: TEAMMATE.userId,
+        toggles: NO_TOGGLES,
+        now: 2_000,
+        pullRequests: [],
+      },
+    ).find((item) => item.kind === TRANSCRIPT_ITEM.NOTICE)?.notice;
+
+  it("is a quiet line where the agent carried on, and a card where it stopped", () => {
+    const stopped = { agent: USAGE_LIMIT_AGENT.CLAUDE, resetsAt: null };
+
+    expect(noticeFor({ ...stopped, moved: { from: "Ultra", to: "API key" } })).toMatchObject({
+      kind: TRANSCRIPT_NOTICE.LINE,
+      words: "Claude usage limit reached on Ultra. Continuing on API key",
+    });
+    expect(noticeFor(stopped)).toMatchObject({
+      kind: TRANSCRIPT_NOTICE.USAGE_LIMIT,
+      title: "Claude usage limit reached",
+      next: "Send a message to continue",
+    });
   });
 });
 

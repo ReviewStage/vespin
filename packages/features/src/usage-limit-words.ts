@@ -51,6 +51,10 @@ export function usageLimitNext(notice: UsageLimitNotice, now: number = Date.now(
   return `Resumes at ${dueText(notice.resetsAt, now)}`;
 }
 
+export function usageLimitLine(notice: UsageLimitNotice): string {
+  return `${usageLimitTitle(notice)}. ${usageLimitNext(notice)}`;
+}
+
 export function usageLimitPauseStanding(
   notice: UsageLimitNotice,
   now: number = Date.now(),
