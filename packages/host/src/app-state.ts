@@ -504,7 +504,7 @@ export interface AppThisMacHost {
 
 export type AppThisMacHosts = Readonly<Record<string, AppHostRead<AppThisMacHost>>>;
 
-export type AppWorkspaceMembersRead = AppHostRead<WorkspaceMembersAnswer>;
+type AppWorkspaceMembersRead = AppHostRead<WorkspaceMembersAnswer>;
 
 export type AppWorkspaceMembers = Readonly<Record<string, AppWorkspaceMembersRead>>;
 

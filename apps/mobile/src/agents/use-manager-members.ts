@@ -13,7 +13,6 @@ import { BUZZ } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
 import { useHeldMembers } from "../member-pictures.js";
 import { useWrite } from "../use-write.js";
 import { useShownAgentRead } from "./use-agent.js";
@@ -42,7 +41,6 @@ export function useManagerMembers(agentId: string): ManagerMembers {
   const shown = useShownAgentRead(agentId);
   const workspaceId = shown.agent?.workspaceId;
   const directory = useHeldMembers(workspaceId);
-  useLiveFollow(workspaceId, (id) => acts[ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]({ workspaceId: id }));
 
   const queryKey = [MANAGER_MEMBERS_QUERY, readerId ?? "", agentId];
 

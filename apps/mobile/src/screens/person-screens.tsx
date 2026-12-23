@@ -68,13 +68,13 @@ import { automationRoute } from "../automations/automation-routes.js";
 import { useAutomationActs, useWorkspaceAutomations } from "../automations/use-automations.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow, useLiveFollowsOf } from "../host/live-follow.js";
+import { useLiveFollowsOf } from "../host/live-follow.js";
 import { useHeld } from "../host/use-held.js";
 import { useInboxGroupsIn } from "../inbox/inbox-groups.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useLater } from "../later/use-later.js";
 import { PLATFORM_SYMBOL } from "../machine-symbol.js";
-import { useMemberPictures } from "../member-pictures.js";
+import { useHeldMembers, useMemberPictures } from "../member-pictures.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { useOnOwnTab } from "../tab-route.js";
@@ -86,7 +86,6 @@ import {
   useListingAsks,
   useTasksListing,
 } from "../tasks/use-tasks.js";
-import { heldMembers } from "../workspace-people.js";
 import { AutomationListRow } from "./automation-screens.js";
 import { InboxItemRows } from "./inbox-screens.js";
 import {
@@ -250,25 +249,19 @@ function PersonPage({
   readonly workspace: Workspace;
   readonly userId: string;
 }) {
-  const acts = useHostActs();
   const router = useRouter();
   const colors = useColors();
   const onOwnTab = useOnOwnTab();
   const now = useMinute();
   const workspaceId = workspace.id;
-  useLiveFollow(workspaceId, (each) =>
-    acts[ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]({ workspaceId: each }),
-  );
-
-  const membersHeld = useHeld(useCallback(heldMembers(workspaceId), [workspaceId]));
+  const held = useHeldMembers(workspaceId);
 
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
   const readerId = account === undefined ? undefined : signedInAccountId(account);
   const you = userId === readerId;
   const pictureOf = useMemberPictures();
-  const rows = heldValue(membersHeld);
-  const members = rows?.members;
-  const former = rows === undefined ? undefined : (rows.former ?? NOBODY_LEFT);
+  const members = held.members;
+  const former = members === undefined ? undefined : (held.former ?? NOBODY_LEFT);
   const member = members?.find((each) => each.userId === userId);
   const left = former?.find((each) => each.userId === userId);
 
@@ -427,7 +420,6 @@ function PersonPage({
 
   const tasksById = new Map(tasks.map((task) => [task.id, task]));
   const membersRead = members !== undefined && former !== undefined;
-  const failed = membersHeld.standing === HELD_STANDING.NEVER_FAILED;
 
   const bar = (
     <>
@@ -450,16 +442,12 @@ function PersonPage({
         <Screen>
           {membersRead ? (
             <EmptyState title={PERSON_PAGE_WORDS.OUTSIDE} symbol={GLYPH.NOT_FOUND} />
-          ) : failed ? (
+          ) : held.failed ? (
             <EmptyState
               title={personWords(PERSON_SECTION_WORDS.UNREAD, you)}
               symbol={GLYPH.FAILED}
               readFailed
-              retry={() =>
-                void acts[ACT_KIND.WORKSPACE_MEMBERS_RETRY]({ workspaceId }).catch(
-                  (cause: unknown) => console.error("Failed to refetch members.", cause),
-                )
-              }
+              retry={held.retry}
             />
           ) : (
             <EmptyState title={loadingWords("their profile")} symbol={GLYPH.PERSON} loading />
