@@ -107,14 +107,15 @@ export function ManagerPinsList({
   const { threads = NO_THREADS, standing, retry } = useManagerPins(id);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
   const { entries, inboxRead } = usePinnedEntries(id, threads, readerId);
-  const retryInbox = useInboxItemsRetry(useInboxStanding(inboxRead));
+  const inbox = useInboxStanding(inboxRead);
+  const retryInbox = useInboxItemsRetry();
   const workspaceId = useAgentRow(id)?.workspaceId;
   const { removeDue } = useRemind();
   const later = useLater();
   const sections = useMemo(() => [{ key: MANAGER_VIEW.CHAT_PINS, entries }], [entries]);
 
   const refresh = useCallback(async () => {
-    await Promise.all([retryInbox?.(), retry()]);
+    await Promise.all([retryInbox(), retry()]);
   }, [retryInbox, retry]);
 
   return (
@@ -135,9 +136,9 @@ export function ManagerPinsList({
           later={later}
           removeDue={removeDue}
           failure={
-            retryInbox === undefined || entries.length === 0
-              ? undefined
-              : { label: INBOX_NOT_READ, act: TRY_AGAIN_WORDS, onPress: () => void retryInbox() }
+            inbox === HELD_STANDING.NEVER_FAILED && entries.length > 0
+              ? { label: INBOX_NOT_READ, act: TRY_AGAIN_WORDS, onPress: () => void retryInbox() }
+              : undefined
           }
           look={FEED_CARD_LOOK.THREAD}
         />
