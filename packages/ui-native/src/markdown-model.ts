@@ -1,5 +1,5 @@
 import { type FenceRow, fenceRows, fenceTitle } from "@repo/features/code-fence";
-import { dateChipText, dateToday } from "@repo/features/date-mention";
+import { dateChipText } from "@repo/features/date-mention";
 import { type Draft, draftKindOf, readDraft } from "@repo/features/draft-text";
 import {
   ENTITY_KIND,
@@ -264,8 +264,6 @@ interface SpelledMarker {
 interface Reader {
   readonly reading: MarkdownReading;
   readonly definitions: Definitions;
-  readonly onDate: (() => void) | undefined;
-  readonly pictures: MarkdownReading["pictures"];
   readonly spelled?: readonly SpelledMarker[] | undefined;
   readonly kept?: ReadonlyMap<string, string> | undefined;
   readonly htmlDepth?: number | undefined;
@@ -331,11 +329,7 @@ const NO_NAMES = {
   automations: new Map(),
 } as const;
 
-function linkChip(
-  href: string,
-  label: string,
-  { reading, onDate }: Reader,
-): MarkdownChip | undefined {
+function linkChip(href: string, label: string, reading: MarkdownReading): MarkdownChip | undefined {
   const chip = linkChipOf(label, href, reading.repository);
 
   if (chip === undefined) return undefined;
@@ -350,7 +344,6 @@ function linkChip(
   }
 
   if (chip.mention.kind === MENTION_KIND.DATE) {
-    onDate?.();
     const name = dateChipText(chip.mention, reading.now, reading.zone);
 
     return chipOf(MENTION_KIND.DATE, name, { kind: LINK_TARGET.NONE });
@@ -402,7 +395,7 @@ function linkRunOf(
     return { kind: MARKDOWN_RUN.LINK, target: linkTarget(agentHref), runs: runs() };
   }
 
-  const chip = linkChip(href, words, reader);
+  const chip = linkChip(href, words, reader.reading);
 
   if (chip !== undefined) return { kind: MARKDOWN_RUN.CHIP, chip };
 
@@ -483,7 +476,7 @@ function wordsWithPictures(
   marks: WordMarks,
   reader: Reader,
 ): MarkdownRun[] {
-  const { pictures } = reader;
+  const { pictures } = reader.reading;
 
   if (pictures === undefined) return wordsOrLinks(text, marks, reader);
   const runs: MarkdownRun[] = [];
@@ -1357,17 +1350,8 @@ export function markdownBlocks(
   written: string,
   reading: MarkdownReading,
 ): readonly MarkdownBlock[] {
-  return readBlocks(written, reading);
-}
-
-function readBlocks(
-  written: string,
-  reading: MarkdownReading,
-  onDate?: () => void,
-  pictures = reading.pictures,
-): readonly MarkdownBlock[] {
   if (markdownTooDeep(written)) return [{ kind: MARKDOWN_BLOCK.CODE, text: written }];
-  const kept = pictures === undefined ? undefined : picturesKept(written, pictures);
+  const kept = reading.pictures === undefined ? undefined : picturesKept(written, reading.pictures);
 
   const words = kept?.words ?? written;
   const tree = keptMarkdownTree(words);
@@ -1376,8 +1360,6 @@ function readBlocks(
   const blocks = blocksOf(tree.children, {
     reading,
     definitions: definitionsIn(tree),
-    onDate,
-    pictures,
     spelled,
     kept: kept?.names,
   });
@@ -1391,132 +1373,3 @@ function readBlocks(
     ? [{ kind: MARKDOWN_BLOCK.PARAGRAPH, runs: wordsRun(written.trim(), PLAIN) }]
     : blocks;
 }
-
-const KEPT_BLOCKS_MOST = 256;
-const KEPT_CHARACTERS_MOST = 500_000;
-
-type BlockOptions = Pick<
-  MarkdownReading,
-  "repository" | "typed" | "quoteLines" | "githubWords" | "diagrams" | "marked"
->;
-
-interface KeptBlocks extends BlockOptions {
-  readonly written: string;
-  readonly blocks: readonly MarkdownBlock[];
-  readonly pictured: ReadonlyMap<string, boolean> | undefined;
-  readonly calendar: { readonly zone: string; readonly day: string | undefined } | undefined;
-}
-
-function sameMarks(first: readonly MarkedWords[] = [], next: readonly MarkedWords[] = []): boolean {
-  return (
-    first.length === next.length &&
-    first.every(({ from, to, id }, at) => {
-      const span = next[at];
-
-      return span?.from === from && span.to === to && span.id === id;
-    })
-  );
-}
-
-function sameReading(kept: KeptBlocks, reading: MarkdownReading): boolean {
-  const { pictures, marked } = reading;
-
-  if (
-    kept.repository !== reading.repository ||
-    kept.typed !== (reading.typed === true) ||
-    kept.quoteLines !== (reading.quoteLines === true) ||
-    kept.githubWords !== (reading.githubWords === true) ||
-    kept.diagrams !== (reading.diagrams === true) ||
-    !sameMarks(kept.marked, marked) ||
-    (kept.pictured === undefined) !== (pictures === undefined)
-  ) {
-    return false;
-  }
-
-  if (pictures !== undefined && kept.pictured !== undefined) {
-    for (const [name, has] of kept.pictured) if (pictures.has(name) !== has) return false;
-  }
-
-  if (kept.calendar === undefined) return true;
-  const { now, zone } = reading;
-
-  return kept.calendar.zone === zone && kept.calendar.day === dateToday(now, zone);
-}
-
-export function createMarkdownBlockCache(limit = KEPT_BLOCKS_MOST): typeof markdownBlocks {
-  const byWords = new Map<string, Set<KeptBlocks>>();
-  const recent = new Set<KeptBlocks>();
-  let characters = 0;
-
-  return (written, reading) => {
-    if (limit <= 0 || written.length > KEPT_CHARACTERS_MOST)
-      return markdownBlocks(written, reading);
-
-    const variants = byWords.get(written) ?? new Set<KeptBlocks>();
-
-    for (const variant of variants) {
-      if (!sameReading(variant, reading)) continue;
-      recent.delete(variant);
-      recent.add(variant);
-
-      return variant.blocks;
-    }
-
-    const memberships = new Map<string, boolean>();
-    const supplied = reading.pictures;
-
-    const pictures =
-      supplied === undefined
-        ? undefined
-        : {
-            has(name: string) {
-              const present = supplied.has(name);
-              memberships.set(name, present);
-
-              return present;
-            },
-          };
-
-    let dated = false;
-
-    const onDate = () => {
-      dated = true;
-    };
-
-    const blocks = readBlocks(written, reading, onDate, pictures);
-
-    const kept: KeptBlocks = {
-      written,
-      blocks,
-      repository: reading.repository,
-      typed: reading.typed === true,
-      quoteLines: reading.quoteLines === true,
-      githubWords: reading.githubWords === true,
-      diagrams: reading.diagrams === true,
-      marked: reading.marked?.map(({ from, to, id }) => ({ from, to, id })),
-      pictured: pictures === undefined ? undefined : memberships,
-      calendar: dated
-        ? { day: dateToday(reading.now, reading.zone), zone: reading.zone }
-        : undefined,
-    };
-
-    variants.add(kept);
-    byWords.set(written, variants);
-    recent.add(kept);
-    characters += written.length;
-
-    for (const oldest of recent) {
-      if (recent.size <= limit && characters <= KEPT_CHARACTERS_MOST) break;
-      recent.delete(oldest);
-      characters -= oldest.written.length;
-      const siblings = byWords.get(oldest.written);
-      siblings?.delete(oldest);
-
-      if (siblings?.size === 0) byWords.delete(oldest.written);
-    }
-
-    return blocks;
-  };
-}
-
-export const cachedMarkdownBlocks = createMarkdownBlockCache();

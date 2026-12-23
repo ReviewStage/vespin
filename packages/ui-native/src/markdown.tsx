@@ -11,11 +11,11 @@ import { Predicate } from "effect";
 import { SymbolView } from "expo-symbols";
 import {
   type ComponentRef,
-  Fragment,
   type ReactElement,
   type ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -64,7 +64,6 @@ import { useLinkStanding } from "./link-standings.js";
 import {
   COLUMN_ALIGN,
   type ColumnAlign,
-  cachedMarkdownBlocks,
   heardLine,
   LINK_TARGET,
   type LinkTarget,
@@ -79,6 +78,7 @@ import {
   type MarkdownLook,
   type MarkdownRun,
   type MarkedWords,
+  markdownBlocks,
   proseType,
 } from "./markdown-model.js";
 import { MediaBox } from "./media-box.js";
@@ -227,7 +227,6 @@ function chipDrop(drawing: Drawing, markSide: number, edge = 0): ViewStyle {
 
 interface NamedChips {
   readonly blocks: readonly MarkdownBlock[];
-  readonly row: string | undefined;
   readonly chips: ReadonlyMap<MarkdownChip, string>;
 }
 
@@ -236,7 +235,6 @@ const NO_NAMED_CHIPS: ReadonlyMap<MarkdownChip, string> = new Map();
 const NO_LINK_CARDS: ReadonlyMap<MarkdownBlock, MarkdownChip> = new Map();
 
 interface Drawing {
-  readonly recycledRow: string | undefined;
   readonly colors: BrandColors;
   readonly fontScale: number;
   readonly prose: TextStyle;
@@ -608,9 +606,9 @@ function RunView({ run, drawing }: { readonly run: MarkdownRun; readonly drawing
     }
 
     case MARKDOWN_RUN.CHIP:
-      return <MentionChip key={drawing.recycledRow} chip={run.chip} drawing={drawing} />;
+      return <MentionChip chip={run.chip} drawing={drawing} />;
     case MARKDOWN_RUN.PICTURE:
-      return <PictureChip key={drawing.recycledRow} name={run.name} drawing={drawing} />;
+      return <PictureChip name={run.name} drawing={drawing} />;
     case MARKDOWN_RUN.BREAK:
       return <Text>{"\n"}</Text>;
   }
@@ -944,7 +942,7 @@ function ItemNumber({
   readonly firstLine: FirstLine | undefined;
   readonly drawing: Drawing;
 }) {
-  const [own, setOwn] = useState<number | undefined>(undefined);
+  const [own, setOwn] = useRecycledRowState<number | undefined>(undefined);
 
   const drop =
     firstLine === undefined || own === undefined ? 0 : Math.max(0, firstLine.baseline - own);
@@ -1003,7 +1001,7 @@ function ListItem({
   readonly indent: number;
   readonly drawing: Drawing;
 }) {
-  const [firstLine, setFirstLine] = useState<FirstLine | undefined>(undefined);
+  const [firstLine, setFirstLine] = useRecycledRowState<FirstLine | undefined>(undefined);
 
   const onFirstLine = (line: FirstLine) =>
     setFirstLine((held) =>
@@ -1056,11 +1054,16 @@ function SidewaysScroll({
   readonly children: ReactNode;
 }) {
   const scroller = useRef<ScrollViewInstance>(null);
+  const row = useRecycledRow();
   const [card, setCard] = useState(0);
   const [content, setContent] = useState(0);
-  const [atStart, setAtStart] = useState(true);
-  const [atEnd, setAtEnd] = useState(false);
+  const [atStart, setAtStart] = useRecycledRowState(true);
+  const [atEnd, setAtEnd] = useRecycledRowState(false);
   const wider = card > 0 && content > card + EDGE_SLACK;
+
+  useLayoutEffect(() => {
+    if (row !== undefined) scroller.current?.scrollTo({ x: 0, animated: false });
+  }, [row]);
 
   useEffect(() => {
     if (wider) scroller.current?.flashScrollIndicators();
@@ -1102,7 +1105,7 @@ function TableView({
   readonly drawing: Drawing;
 }) {
   const { colors, fontScale } = drawing;
-  const [widths, setWidths] = useState<readonly number[]>([]);
+  const [widths, setWidths] = useRecycledRowState<readonly number[]>([], [fontScale]);
 
   const measured = (column: number, width: number) =>
     setWidths((held) => {
@@ -1193,13 +1196,13 @@ function CodeView({
         </Text>
       )}
       {rows === undefined ? (
-        <SidewaysScroll key={drawing.recycledRow} ground={colors.WELL} lines={styles.wellLines}>
+        <SidewaysScroll ground={colors.WELL} lines={styles.wellLines}>
           <Text selectable style={face}>
             {text}
           </Text>
         </SidewaysScroll>
       ) : (
-        <SidewaysScroll key={drawing.recycledRow} ground={colors.WELL}>
+        <SidewaysScroll ground={colors.WELL}>
           <View style={styles.rows}>
             {rows.map((row, at) => (
               <Text
@@ -1316,10 +1319,11 @@ export function Picture({
 }: PictureProps) {
   const colors = useColors();
   const source = usePictureRef(ref);
-  const [natural, setNatural] = useState<MediaSize | undefined>(undefined);
   const heard = alt === "" ? "Picture" : alt;
 
   const uri = source == null ? source : pictureUri(source);
+
+  const [natural, setNatural] = useRecycledRowState<MediaSize | undefined>(undefined, [uri]);
 
   const kept: Kept | undefined =
     uri == null ? undefined : { kind: KEPT_KIND.PICTURE, source: uri, name: heard };
@@ -1578,12 +1582,12 @@ function BlockView({
       return card === undefined ? (
         <Line runs={block.runs} drawing={drawing} onFirstLine={onFirstLine} after={after} />
       ) : (
-        <MentionCard key={drawing.recycledRow} chip={card} drawing={drawing} />
+        <MentionCard chip={card} drawing={drawing} />
       );
     }
 
     case MARKDOWN_BLOCK.LIST:
-      return <ListView key={drawing.recycledRow} block={block} drawing={drawing} />;
+      return <ListView block={block} drawing={drawing} />;
     case MARKDOWN_BLOCK.QUOTE:
       return (
         <Quote>
@@ -1597,17 +1601,12 @@ function BlockView({
     case MARKDOWN_BLOCK.ALERT:
       return <AlertView block={block} drawing={drawing} />;
     case MARKDOWN_BLOCK.TABLE:
-      return (
-        <Fragment key={drawing.recycledRow}>
-          <TableView key={drawing.fontScale} block={block} drawing={drawing} />
-        </Fragment>
-      );
+      return <TableView block={block} drawing={drawing} />;
     case MARKDOWN_BLOCK.CODE:
       return <CodeView text={block.text} title={block.title} rows={block.rows} drawing={drawing} />;
     case MARKDOWN_BLOCK.DIAGRAM:
       return (
         <DiagramBlock
-          key={drawing.recycledRow}
           code={block.code}
           codeView={<CodeView text={block.code} drawing={drawing} />}
           picture={(picture, alt) => (
@@ -1621,9 +1620,7 @@ function BlockView({
         />
       );
     case MARKDOWN_BLOCK.DRAFT:
-      return (
-        <DraftCard key={drawing.recycledRow} draft={block.draft} onOpenLink={drawing.openLink} />
-      );
+      return <DraftCard draft={block.draft} onOpenLink={drawing.openLink} />;
     case MARKDOWN_BLOCK.RULE:
       return (
         <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: colors.CHIP_EDGE }} />
@@ -1632,7 +1629,6 @@ function BlockView({
       return (
         <CaptionedMedia caption={block.caption}>
           <PictureBlock
-            key={drawing.recycledRow}
             source={block.source}
             alt={block.alt}
             caption={block.caption}
@@ -1791,31 +1787,26 @@ export function Markdown({
   const markOf = useChipMarkOf();
   const viewPictures = usePicturesView();
   const [measured, setMeasured] = useRecycledRowState<number | undefined>(undefined, [width]);
-  const row = useRecycledRow();
 
-  const blocks = useMemo(() => {
-    let zone: string | undefined;
-
-    return cachedMarkdownBlocks(words, {
-      repository,
-      now: Date.now(),
-      get zone() {
-        zone ??= readerZone();
-
-        return zone;
-      },
-      typed,
-      quoteLines,
-      githubWords,
-      diagrams,
-      pictures: wordPictures,
-      marked,
-    });
-  }, [words, repository, typed, quoteLines, githubWords, diagrams, wordPictures, marked]);
+  const blocks = useMemo(
+    () =>
+      markdownBlocks(words, {
+        repository,
+        now: Date.now(),
+        zone: readerZone(),
+        typed,
+        quoteLines,
+        githubWords,
+        diagrams,
+        pictures: wordPictures,
+        marked,
+      }),
+    [words, repository, typed, quoteLines, githubWords, diagrams, wordPictures, marked],
+  );
 
   const cards = useMemo(() => linkCardsOf(blocks, linkCards), [blocks, linkCards]);
 
-  const [named, setNamed] = useState<NamedChips>({ blocks, row, chips: NO_NAMED_CHIPS });
+  const [named, setNamed] = useState<NamedChips>({ blocks, chips: NO_NAMED_CHIPS });
 
   const onNamed = useCallback(
     (chip: MarkdownChip, heard: string) =>
@@ -1828,19 +1819,16 @@ export function Markdown({
         if (own) chips.delete(chip);
         else chips.set(chip, heard);
 
-        return { ...held, chips };
+        return { blocks: held.blocks, chips };
       }),
     [],
   );
 
-  if (named.blocks !== blocks || named.row !== row) {
-    setNamed({ blocks, row, chips: NO_NAMED_CHIPS });
-  }
+  if (named.blocks !== blocks) setNamed({ blocks, chips: NO_NAMED_CHIPS });
 
   const prose = proseOf(look, colors);
 
   const drawing: Drawing = {
-    recycledRow: row,
     colors,
     fontScale,
     prose,
