@@ -28,7 +28,7 @@ import {
   type MessageRole,
   type SlackLineMetadata,
 } from "@repo/wire";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Clock, Effect, Exit, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
@@ -982,6 +982,42 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
             assert.deepEqual(yield* machineCommandResult(owner, queued.id), Option.some(RESULT));
             assert.deepEqual(yield* machineCommandResult(other, queued.id), Option.none());
           }),
+      );
+
+      it.effect("deleting an agent takes back its unclaimed command", () =>
+        Effect.gen(function* () {
+          const { owner } = yield* openAccounts;
+          const since = yield* now;
+          const studio = yield* openDevice(owner, "Studio");
+          const agentId = yield* openAgentOnOwnTask(owner, yield* openWorkspace(owner));
+          yield* queueMachineCommand(owner, command(), studio, agentId);
+
+          yield* Database.use((db) => db.delete(agentTable).where(eq(agentTable.id, agentId)));
+
+          assert.deepEqual(yield* claimMachineCommands(owner, since, SHELL_ONLY, studio), []);
+        }),
+      );
+
+      it.effect("a result the previous deployment wrote through its view stands", () =>
+        Effect.gen(function* () {
+          const { owner } = yield* openAccounts;
+          const since = yield* now;
+          const queued = command();
+          yield* queueMachineCommand(owner, queued);
+          yield* claimMachineCommands(owner, since, SHELL_ONLY);
+
+          yield* Database.use((db) =>
+            db.execute(
+              sql`update machine_command set result = ${JSON.stringify(RESULT)}::jsonb where id = ${queued.id}`,
+            ),
+          );
+
+          assert.equal(
+            yield* settleMachineCommand(owner, queued.id, { ...RESULT, exitCode: 1 }),
+            false,
+          );
+          assert.deepEqual(yield* machineCommandResult(owner, queued.id), Option.some(RESULT));
+        }),
       );
 
       it.effect(

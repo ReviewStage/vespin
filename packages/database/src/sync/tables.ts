@@ -17,11 +17,12 @@ import { agentSandboxTable } from "../schemas/agent-sandbox.js";
 import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
 import { automation, automationRun } from "../schemas/automation.js";
+import { COMMAND_FAMILY, command } from "../schemas/command.js";
 import { commentThreadRead } from "../schemas/comment-thread-read.js";
 import { composerDraft } from "../schemas/composer-draft.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
 import { device } from "../schemas/device.js";
-import { deviceAgentLine, deviceAgentRequest, sandboxRequest } from "../schemas/device-agent.js";
+import { deviceAgentLine } from "../schemas/device-agent.js";
 import { githubApprovalRequest } from "../schemas/github-approval-request.js";
 import { githubInstallation } from "../schemas/github-installation.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
@@ -36,7 +37,6 @@ import { installedSkill } from "../schemas/installed-skill.js";
 import { integrationConnection } from "../schemas/integration.js";
 import { integrationInstallation } from "../schemas/integration-installation.js";
 import { laterItem } from "../schemas/later-item.js";
-import { machineCommand } from "../schemas/machine-command.js";
 import { machineCommandAsk } from "../schemas/machine-command-ask.js";
 import { managerChatPin } from "../schemas/manager-chat-pin.js";
 import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
@@ -571,10 +571,14 @@ const inboxRankSync = defineSyncTable(inboxRank, {
   logKey: [inboxRank.rankingId, inboxRank.itemId],
 });
 
-export const machineCommandSync = defineSyncTable(machineCommand, {
-  topics: [{ kind: TOPIC.ACCOUNT, column: machineCommand.userId }],
-  ignore: [machineCommand.recording, machineCommand.agentId],
+export const commandSync = defineSyncTable(command, {
+  topics: [
+    { kind: TOPIC.ACCOUNT, column: command.userId },
+    { kind: TOPIC.DEVICE, column: command.deviceId },
+  ],
+  ignore: [command.sealedArgs, command.bytes, command.recording],
   log: LOG.EVERY,
+  logOf: { column: command.family, value: COMMAND_FAMILY.MACHINE_COMMAND },
 });
 
 export const machineCommandAskSync = defineSyncTable(machineCommandAsk, {
@@ -639,22 +643,6 @@ export const deviceAgentLineSync = defineSyncTable(deviceAgentLine, {
     { kind: TOPIC.AGENT, column: deviceAgentLine.agentId },
   ],
   ignore: [deviceAgentLine.payload],
-});
-
-const deviceAgentRequestSync = defineSyncTable(deviceAgentRequest, {
-  topics: [
-    { kind: TOPIC.ACCOUNT, column: deviceAgentRequest.userId },
-    { kind: TOPIC.DEVICE, column: deviceAgentRequest.deviceId },
-  ],
-  ignore: [deviceAgentRequest.bytes],
-});
-
-const sandboxRequestSync = defineSyncTable(sandboxRequest, {
-  topics: [
-    { kind: TOPIC.ACCOUNT, column: sandboxRequest.userId },
-    { kind: TOPIC.DEVICE, column: sandboxRequest.deviceId },
-  ],
-  ignore: [sandboxRequest.sealedArgs],
 });
 
 export const descriptionCommentThreadSync = defineSyncTable(descriptionCommentThread, {
@@ -1029,7 +1017,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   laterItemSync,
   inboxRankingSync,
   inboxRankSync,
-  machineCommandSync,
+  commandSync,
   machineCommandAskSync,
   accountPreferenceSync,
   workspaceMemberPreferenceSync,
@@ -1049,8 +1037,6 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   agentFollowerSync,
   managerMemberSync,
   deviceAgentLineSync,
-  deviceAgentRequestSync,
-  sandboxRequestSync,
   descriptionCommentThreadSync,
   descriptionCommentSync,
   inboxItemSync,

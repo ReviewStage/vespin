@@ -18,7 +18,7 @@ import {
   syncDrift,
 } from "../../testing/index.js";
 import { TOPIC } from "../notification.js";
-import { defineSyncTable, TOPIC_ON } from "../sync-table.js";
+import { defineSyncTable, LOG, TOPIC_ON } from "../sync-table.js";
 import { SYNC_TABLES } from "../tables.js";
 
 const PROBE_PARENT = pgTable("sync_probe_parent", {
@@ -414,6 +414,40 @@ it.layer(getTestDB())("a child conversation's journal", (it) => {
           [TOPIC.CONVERSATION, parent],
         ],
       );
+    }),
+  );
+});
+
+const FAMILIES = pgTable("sync_families", {
+  id: uuid("id").primaryKey(),
+  family: text("family").notNull(),
+  workspaceId: text("workspace_id").notNull(),
+});
+
+const familiesSync = defineSyncTable(FAMILIES, {
+  topics: [{ kind: TOPIC.WORKSPACE, column: FAMILIES.workspaceId }],
+  log: LOG.EVERY,
+  logOf: { column: FAMILIES.family, value: "followed" },
+});
+
+it.layer(getTestDB())("a synced table that logs the rows of one value", (it) => {
+  it.effect("logs their inserts, updates and deletes, and none of another value's", () =>
+    Effect.gen(function* () {
+      const client = yield* SqlClient.SqlClient;
+      const [followed, other] = [randomUUID(), randomUUID()];
+      yield* client.unsafe(
+        "create table sync_families (id uuid primary key, family text not null, workspace_id text not null)",
+      );
+      yield* installSyncTables([familiesSync]);
+      yield* client`insert into sync_families values (${followed}, 'followed', 'a'), (${other}, 'other', 'a')`;
+      yield* client`update sync_families set workspace_id = 'b'`;
+      yield* client`delete from sync_families`;
+
+      const logged = yield* client`
+        select key -> 0 ->> 'id' as id from sync_log where table_name = 'sync_families'
+      `;
+
+      assert.deepEqual(logged, [{ id: followed }, { id: followed }, { id: followed }]);
     }),
   );
 });

@@ -5,8 +5,8 @@ import {
   claimSandboxRequest,
   sandboxRequestsWaiting,
 } from "@repo/database/models/sandbox-request-store";
+import { command } from "@repo/database/schemas/command";
 import { device } from "@repo/database/schemas/device";
-import { sandboxRequest } from "@repo/database/schemas/device-agent";
 import { DEVICE_ARCH, type DeviceAgentObject } from "@repo/features/device-agent-wire";
 import {
   SANDBOX_FAILURE_CODE,
@@ -140,10 +140,7 @@ function answerOf(mac: FakeMac, name: string, kind: string): SandboxOutcome {
 const sealedOf = (id: string) =>
   Effect.map(
     Database.use((db) =>
-      db
-        .select({ sealed: sandboxRequest.sealedArgs })
-        .from(sandboxRequest)
-        .where(eq(sandboxRequest.id, id)),
+      db.select({ sealed: command.sealedArgs }).from(command).where(eq(command.id, id)),
     ),
     (rows) => rows[0]?.sealed ?? "",
   );
