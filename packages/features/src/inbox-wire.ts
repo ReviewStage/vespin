@@ -28,6 +28,7 @@ import { commitShaSchema } from "./link-grammar.js";
 import { fenceOpened } from "./markdown-fence.js";
 import { LINK_PIECE, type LinkPiece, linkLabels, linkPieces, linkSpans } from "./mention-link.js";
 import { agentPagePlaceSchema, pageVersionNumberSchema, taskPagePlaceSchema } from "./page-wire.js";
+import { parsedUrl } from "./parsed-url.js";
 import { readMarkSchema } from "./read-mark.js";
 import {
   type RecordingComparisonWire,
@@ -365,16 +366,8 @@ const LINKED_MEDIA_EXTENSION: ReadonlyMap<string, LinkedMedia> = new Map([
   ["mp4", LINKED_MEDIA.RECORDING],
 ]);
 
-function addressOf(url: string): URL | undefined {
-  try {
-    return new URL(url);
-  } catch {
-    return undefined;
-  }
-}
-
 export function linkedMediaOf(url: string): LinkedMedia | undefined {
-  const address = addressOf(url);
+  const address = parsedUrl(url);
 
   if (address === undefined || address.protocol !== "https:") return undefined;
 

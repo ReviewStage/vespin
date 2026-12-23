@@ -28,6 +28,7 @@ import {
 } from "@repo/ui/tab-strip-model";
 import { absurd, Option, Predicate, Schema } from "effect";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { readKeptOption, writeKept } from "../kept-storage.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useWindowStore } from "../window-store.js";
 import {
@@ -340,8 +341,6 @@ interface HeldState extends Omit<SidePanelState, "tabs" | "tab" | "tasks" | "pin
 const NO_CHOICES: TaskTabs = { opened: [], closed: [] };
 
 const storedSidePanel = Schema.fromJsonString(sidePanelStateSchema);
-const decodeStored = Schema.decodeUnknownOption(storedSidePanel);
-const encodeStored = Schema.encodeSync(storedSidePanel);
 
 const storedSession = Schema.fromJsonString(sessionSidePanelSchema);
 const decodeSession = Schema.decodeUnknownOption(storedSession);
@@ -1520,14 +1519,6 @@ function storedForSession(state: HeldState): SessionSidePanel {
   };
 }
 
-function storedText(): string | null {
-  try {
-    return window.localStorage.getItem(STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
 function withSessionTabs(shared: SidePanelState, session: SessionSidePanel): SessionSidePanel {
   const tasks = Object.fromEntries([
     ...Object.entries(session.tasks ?? {}),
@@ -1566,7 +1557,7 @@ function withSessionTabs(shared: SidePanelState, session: SessionSidePanel): Ses
 }
 
 function readStored(): HeldState {
-  const shared = Option.getOrElse(decodeStored(storedText()), () => FIRST_LAUNCH);
+  const shared = Option.getOrElse(readKeptOption(STORAGE_KEY, storedSidePanel), () => FIRST_LAUNCH);
   const session = decodeSession(readSidePanelSession());
 
   return settled(
@@ -1954,9 +1945,7 @@ export function useSidePanel(
   useEffect(() => {
     if (staged !== undefined) return;
 
-    try {
-      window.localStorage.setItem(STORAGE_KEY, encodeStored(stored(kept)));
-    } catch {}
+    writeKept(STORAGE_KEY, storedSidePanel, stored(kept));
 
     writeSidePanelSession(encodeSession(storedForSession(kept)));
   }, [staged, kept]);

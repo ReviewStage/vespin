@@ -1,3 +1,4 @@
+import { parsedUrl } from "@repo/features/parsed-url";
 import { POSTHOG_PROXY } from "@repo/features/posthog-proxy";
 import { Predicate } from "effect";
 import type { CapturedNetworkRequest, PostHog } from "posthog-js";
@@ -88,13 +89,9 @@ function isLogsScript(script: HTMLScriptElement): boolean {
 }
 
 function scrubAuthUrl(value: string): string {
-  let url: URL;
+  const url = parsedUrl(value);
 
-  try {
-    url = new URL(value);
-  } catch {
-    return value;
-  }
+  if (url === undefined) return value;
 
   if (AUTH_PATHS.has(url.pathname)) return `${url.origin}${url.pathname}`;
   const query = withoutAuthParams(url.search);
