@@ -16,6 +16,7 @@ import {
 } from "@repo/ui/tab-strip-model";
 import { absurd, Option, Schema } from "effect";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { keptList, keptRecord } from "./kept-schema.js";
 import { stripTabKept, stripTabStays } from "./strip-tab-kinds.js";
 import { isOverviewTab, MAIN_TAB, type OverviewTab } from "./task-tab-model.js";
 
@@ -41,16 +42,16 @@ const keptTabSchema = Schema.Union([
 const keptViewedSchema = Schema.Struct({ tab: keptTabSchema, at: Schema.Number });
 
 const taskChoicesSchema = Schema.Struct({
-  recent: Schema.optional(Schema.Array(keptTabSchema)),
-  order: Schema.optional(Schema.Array(keptTabSchema)),
-  viewedAt: Schema.optional(Schema.Array(keptViewedSchema)),
+  recent: Schema.optional(keptList(keptTabSchema)),
+  order: Schema.optional(keptList(keptTabSchema)),
+  viewedAt: Schema.optional(keptList(keptViewedSchema)),
 });
 
 const mainTabsSchema = Schema.Struct({
-  closedAgents: Schema.Array(Schema.String),
-  dozing: Schema.optional(Schema.Array(Schema.String)),
-  openArchived: Schema.optional(Schema.Array(Schema.String)),
-  tasks: Schema.Record(Schema.String, taskChoicesSchema),
+  closedAgents: keptList(Schema.String),
+  dozing: Schema.optional(keptList(Schema.String)),
+  openArchived: Schema.optional(keptList(Schema.String)),
+  tasks: keptRecord(taskChoicesSchema),
 });
 
 type MainTabsState = typeof mainTabsSchema.Type;
