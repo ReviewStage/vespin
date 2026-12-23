@@ -13,6 +13,7 @@ import {
 import { Context, Data, Duration, Effect, Option, Redacted, Schema, type Scope } from "effect";
 import { WebSocket } from "ws";
 import { authSecrets } from "../auth/auth-deployment.js";
+import { SANDBOX_BROWSER } from "./browser/sandbox-browser.js";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
 
 export const SANDBOX_SERVICE_PORT = {
@@ -20,6 +21,7 @@ export const SANDBOX_SERVICE_PORT = {
   TUNNEL_BRIDGE: 9401,
   PREVIEW_RELAY: 9402,
   DESKTOP_BRIDGE: 9403,
+  BROWSER_DEVTOOLS: SANDBOX_BROWSER.DEVTOOLS_PORT,
 } as const;
 
 const ROUTE_TOKEN_NAME = "route-token";
