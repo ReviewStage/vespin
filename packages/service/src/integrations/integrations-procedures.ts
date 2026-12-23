@@ -32,7 +32,7 @@ import {
   hostedCarriesBearer,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
-import { type SetupSettleServices, settleSetupAsks } from "../inbox/setup-asks.js";
+import { type SetupSettleServices, settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import {
   GITHUB_GRANT_REFUSAL,
@@ -212,7 +212,7 @@ const settledSignIn = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 
   if (completed) {
-    yield* settleSetupAsks(row.userId, row.provider);
+    yield* settleWorkspaceSetupAsks(row.userId, row.organizationId, row.provider);
     yield* recordServerEvent(
       SERVER_EVENT.INTEGRATION_CONNECTION_CREATE,
       { userId: row.userId },

@@ -424,6 +424,7 @@ function composed(
     open: Effect.gen(function* () {
       yield* tools.open;
       yield* clients.hold.open;
+      yield* integrations.open;
     }),
     reset: Effect.gen(function* () {
       yield* tools.end;
