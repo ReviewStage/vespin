@@ -1,6 +1,6 @@
 import { connect } from "node:net";
 import { Context, Data, Duration, Effect, Layer, Predicate, Schedule } from "effect";
-import type { CodexErrorInfo } from "./codex-protocol/v2/index.js";
+import type { CodexErrorInfo } from "./codex-protocol/index.js";
 import { CODEX_ERROR_INFO, codexErrorKind, RUNNER_RECONNECT } from "./protocol.js";
 
 const CLAUDE_CODE_CONNECTION_WORDS: readonly string[] = [
