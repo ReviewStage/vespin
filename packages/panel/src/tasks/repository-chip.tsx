@@ -184,33 +184,50 @@ function repositoryRows(
   );
 }
 
-function useMenuPlace() {
-  const [open, setOpen] = useState(false);
+function useMenuPlace(controlled?: {
+  readonly open?: boolean | undefined;
+  readonly onClose?: (() => void) | undefined;
+}) {
+  const [localOpen, setLocalOpen] = useState(false);
+  const controlledOpen = controlled?.open === true;
+  const open = localOpen || controlledOpen;
   const drawn = useDisclosure(open);
   const menuId = useId();
   const room = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const wasControlledOpen = useRef(false);
+
+  if (controlledOpen && !wasControlledOpen.current) {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }
+
+  wasControlledOpen.current = controlledOpen;
 
   return {
     open,
     drawn,
     menuId,
     room,
-    ask: () => {
-      opener.current =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      setOpen(true);
-    },
     press: (from: HTMLElement) => {
       opener.current = from;
-      setOpen(!open);
+
+      if (open) {
+        setLocalOpen(false);
+        controlled?.onClose?.();
+      } else {
+        setLocalOpen(true);
+      }
     },
     close: () => {
-      setOpen(false);
+      setLocalOpen(false);
+      controlled?.onClose?.();
       opener.current?.focus();
     },
     leave: (left: EventTarget | null) => {
-      if (!(left instanceof Node && room.current?.contains(left))) setOpen(false);
+      if (!(left instanceof Node && room.current?.contains(left))) {
+        setLocalOpen(false);
+        controlled?.onClose?.();
+      }
     },
   };
 }
@@ -265,8 +282,8 @@ interface RepositoryMenuProps {
   pending?: boolean | undefined;
   owed?: boolean | undefined;
   onListed?: ((repositories: readonly string[]) => void) | undefined;
-  openRequest?: number | undefined;
-  onAsked?: ((request: number) => void) | undefined;
+  open?: boolean | undefined;
+  onClose?: (() => void) | undefined;
   align?: PopoverAlign | undefined;
   omit?: readonly string[] | undefined;
 }
@@ -439,15 +456,8 @@ function useRepositoryListing(
 }
 
 export function useRepositoryMenu(props: RepositoryMenuProps): RepositoryMenu {
-  const { openRequest, onAsked, value } = props;
-  const place = useMenuPlace();
-  const answered = useRef<number | undefined>(undefined);
-  useEffect(() => {
-    if (openRequest === undefined || openRequest === 0 || openRequest === answered.current) return;
-    answered.current = openRequest;
-    place.ask();
-    onAsked?.(openRequest);
-  }, [openRequest, onAsked, place.ask]);
+  const { open, onClose, value } = props;
+  const place = useMenuPlace({ open, onClose });
 
   const listing = useRepositoryListing(props, place.drawn.mounted, (pick) => {
     place.close();

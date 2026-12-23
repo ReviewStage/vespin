@@ -205,6 +205,13 @@ export function useMoveTaskDialog(
   const others = task === undefined ? [] : moveTargets(tasks.workspaces, task);
   const offered = task !== undefined && others.length > 0 && mayMoveTask(task, tasks.me);
   const [picked, setPicked] = useState<string | undefined>(undefined);
+  const [forTask, setForTask] = useState(task?.id);
+
+  if (forTask !== task?.id) {
+    setForTask(task?.id);
+    setPicked(undefined);
+  }
+
   const moving = useMutation(tasks.moveTask);
   const repository = task?.repository ?? null;
 
@@ -237,12 +244,12 @@ export function useMoveTaskDialog(
   );
 
   const confirm = useConfirmDialog(
-    { subject: offered, surfaceOpen: tasks.shown },
+    { subject: offered, subjectKey: task?.id, surfaceOpen: tasks.shown },
     moveAct,
     confirmFailure(FAILURE_SURFACE.TASK_MOVE),
   );
 
-  const form = useFormDialog(confirm, chosen !== undefined);
+  const form = useFormDialog(confirm, chosen !== undefined, task?.id);
 
   return {
     ask: offered

@@ -146,11 +146,7 @@ import {
   TAB_PRESS,
   useColumnKeys,
 } from "./tab-press.js";
-import {
-  type RelationMenuAsk,
-  type RepositoryMenuAsk,
-  useTaskMenus,
-} from "./task-repository-menus.js";
+import { type TaskOpenMenu, useTaskMenus } from "./task-repository-menus.js";
 import { isOverviewTab, MAIN_TAB, SIDE_PANEL_TAB } from "./task-tab-model.js";
 import { loadedTasksFixture } from "./tasks-fixture-loader.js";
 import type { ThreadAsked, ThreadReveal } from "./thread-reveal.js";
@@ -339,9 +335,9 @@ export interface TasksControl {
   taskPlaceStands: boolean;
   onShowFile: (taskId: string, ref: CodeRef, commit: string | undefined) => void;
   onReopenClosedTab: (() => void) | undefined;
-  repositoryMenu: RepositoryMenuAsk | undefined;
+  openMenu: TaskOpenMenu | undefined;
+  onCloseMenu: () => void;
   onChangeRepository: (taskId: string) => void;
-  relationMenu: RelationMenuAsk | undefined;
   onAddRelation: (taskId: string, kind: TaskRelationKind) => void;
   onMoveTask: (
     taskId: string,
@@ -1774,7 +1770,20 @@ export function useTasksTab(input: {
     else standTaskPlace(taskId);
   };
 
-  const menus = useTaskMenus({ activeTaskId: viewed.activeTaskId, select, showTask });
+  const showTaskOverview = (taskId: string) => {
+    showTask(taskId);
+
+    if (sidePanel.fullScreen) sidePanel.onToggleFullScreen();
+
+    if (input.room === SHELL_ROOM.NARROW) sidePanel.onSetOpen(false);
+    mainTabs.onShow(taskId, MAIN_TAB.OVERVIEW);
+  };
+
+  const menus = useTaskMenus({
+    activeTaskId: viewed.activeTaskId,
+    overviewShown: isOverviewTab(mainTabs.tab) && !sidePanel.fullScreen,
+    showOverview: showTaskOverview,
+  });
 
   const liveOnTask = (taskId: string, tab: MainTab) => {
     if (isOverviewTab(tab) || tab.kind !== STRIP_TAB_KIND.AGENT) return true;

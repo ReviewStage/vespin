@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
 
-import assert from "node:assert/strict";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, test } from "vitest";
+import { afterEach, beforeAll, expect, test } from "vitest";
 import { neverBusyAct } from "../../confirm-state.js";
 import { KeptPane } from "../kept-pane/kept-pane.js";
 import { CONFIRM_LOSS, ConfirmDialog, useConfirmDialog } from "./confirm-dialog.js";
@@ -40,9 +39,9 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function Asked(): React.JSX.Element {
+function Asked({ subjectKey }: { subjectKey?: string }): React.JSX.Element {
   const confirm = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
+    { subject: true, subjectKey, surfaceOpen: true },
     neverBusyAct(() => undefined),
     () => NO_FAILURE,
   );
@@ -64,9 +63,26 @@ test("a confirm asked on a kept page closes when the page is hidden and stays cl
 
   draw(true);
   act(() => ask?.());
-  assert.equal(dialogOpen(), true);
+  expect(dialogOpen()).toBe(true);
 
   draw(false);
   draw(true);
-  assert.equal(dialogOpen(), false);
+  expect(dialogOpen()).toBe(false);
+});
+
+test("a confirm asked about one subject closes when its surface moves to another, and stays closed on the way back", () => {
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+
+  const draw = (subjectKey: string) =>
+    act(() => root?.render(createElement(Asked, { subjectKey })));
+
+  draw("task-a");
+  act(() => ask?.());
+  expect(dialogOpen()).toBe(true);
+
+  draw("task-b");
+  expect(dialogOpen()).toBe(false);
+
+  draw("task-a");
+  expect(dialogOpen()).toBe(false);
 });

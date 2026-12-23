@@ -14,6 +14,7 @@ export type ConfirmStage = (typeof CONFIRM_STAGE)[keyof typeof CONFIRM_STAGE];
 export interface ConfirmSurroundings {
   subject: boolean;
   surfaceOpen: boolean;
+  subjectKey?: string | undefined;
 }
 
 function confirmStage(
@@ -80,10 +81,18 @@ export function useConfirm(
   failure: ConfirmFailure,
 ): HeldConfirm {
   const [held, setHeld] = useState<ConfirmStage>(CONFIRM_STAGE.RESTING);
+  const [heldKey, setHeldKey] = useState(surroundings.subjectKey);
   const [answered, setAnswered] = useState(false);
   const [ran, setRan] = useState(false);
   const newestRan = useRef(ran);
   newestRan.current = ran;
+
+  if (heldKey !== surroundings.subjectKey) {
+    setHeldKey(surroundings.subjectKey);
+    setHeld(CONFIRM_STAGE.RESTING);
+    setAnswered(false);
+    setRan(false);
+  }
 
   if (held === CONFIRM_STAGE.ACTING && answered && !act.busy) {
     setHeld(CONFIRM_STAGE.RESTING);

@@ -45,7 +45,7 @@
   "packages/panel/src/tasks/mention-picker.tsx": 1,
   "packages/panel/src/tasks/message-box.tsx": 1,
   "packages/panel/src/tasks/pull-request-description.tsx": 3,
-  "packages/panel/src/tasks/repository-chip.tsx": 2,
+  "packages/panel/src/tasks/repository-chip.tsx": 1,
   "packages/panel/src/tasks/skill-picker.tsx": 1,
   "packages/panel/src/tasks/use-description-editing.ts": 3,
   "packages/panel/src/tasks/use-description-history.ts": 1,

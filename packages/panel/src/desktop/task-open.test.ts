@@ -14,7 +14,7 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_VIEW } from "@repo/features/manager-overview-model";
 import { PAGE_OWNER, PAGE_SHOWER } from "@repo/features/page-wire";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
-import type { Task } from "@repo/features/task-wire";
+import { TASK_PRIORITY, TASK_STATUS, type Task } from "@repo/features/task-wire";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
 import { IDLE_TASKS_VIEW, TASKS_READ, type TasksView } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
@@ -45,7 +45,7 @@ import {
   useRoutedStanding,
   useWindowHistory,
 } from "../places/window-history.js";
-import { SHELL_ROOM } from "../shell-room.js";
+import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useTaskRoute } from "../task-route.js";
 import { MAIN_TAB } from "../tasks/task-tab-model.js";
 import { loadTasksFixture } from "../tasks/tasks-fixture-loader.js";
@@ -145,7 +145,7 @@ function opened(input: { read: boolean; listed: boolean }): TasksControl {
   });
 }
 
-function mount(tasks: TasksControl) {
+function mount(tasks: TasksControl, room: ShellRoom = SHELL_ROOM.WIDE) {
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   roots.push(root);
@@ -158,6 +158,7 @@ function mount(tasks: TasksControl) {
             createElement(DesktopTasks, {
               looks: NO_LOOKS,
               tasks: next,
+              room,
             }),
           ),
         ),
@@ -255,6 +256,61 @@ const ACME = {
   role: WORKSPACE_ROLE.MEMBER,
   github: null,
 };
+
+const ADA = {
+  userId: "ada",
+  name: "Ada",
+  email: "ada@acme.test",
+  role: WORKSPACE_ROLE.OWNER,
+  joinedAt: 1,
+};
+
+const GRACE = {
+  userId: "grace",
+  name: "Grace",
+  email: "grace@acme.test",
+  role: WORKSPACE_ROLE.MEMBER,
+  joinedAt: 2,
+};
+
+test("the open task's menu offers every member of its workspace as assignee", async () => {
+  const row = { ...ROW, status: TASK_STATUS.TODO, priority: TASK_PRIORITY.NONE };
+
+  handState(
+    {},
+    {
+      tasks: { ...IDLE_TASKS_VIEW, tasks: [row] },
+      [LIVE_READ.WORKSPACE_MEMBERS]: { [PERSONAL.id]: { rows: { members: [ADA, GRACE] } } },
+    },
+  );
+
+  const read = opened({ read: true, listed: true });
+
+  const page = mount(
+    {
+      ...read,
+      workspaces: [PERSONAL],
+      me: ADA.userId,
+      mainTabs: { ...read.mainTabs, tab: MAIN_TAB.OVERVIEW },
+    },
+    SHELL_ROOM.NARROW,
+  );
+
+  await settle();
+
+  act(() => page.container.querySelector<HTMLElement>('[aria-label="Task actions"]')?.click());
+  await settle();
+
+  const item = (name: string) =>
+    [...document.querySelectorAll<HTMLElement>("[role^=menuitem]")].find((each) =>
+      each.textContent?.includes(name),
+    );
+
+  act(() => item("Assignee")?.click());
+  await settle();
+
+  expect(item(GRACE.name)).toBeDefined();
+});
 
 const LISTED = {
   ...IDLE_TASKS_VIEW,
@@ -912,10 +968,12 @@ test("a link to a page its task does not list for the reader says it is not foun
   const tasks = opened({ read: true, listed: true });
   let sidePanel: SidePanelControl | undefined;
 
+  const row = { ...ROW, status: TASK_STATUS.TODO, priority: TASK_PRIORITY.NONE };
+
   handState(
     {},
     {
-      tasks: { ...IDLE_TASKS_VIEW, tasks: [ROW] },
+      tasks: { ...IDLE_TASKS_VIEW, tasks: [row] },
       [LIVE_READ.PAGES]: { [PAGE_OWNER.TASK]: { alerts: { rows: [] } }, [PAGE_OWNER.AGENT]: {} },
     },
   );
