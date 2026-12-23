@@ -26,6 +26,7 @@ import {
   PULL_REQUEST_ACTION,
   PULL_REQUEST_WRITE_OUTCOME,
   type PullRequestAction,
+  type PullRequestActionRequest,
   REACTION,
   REVIEW_EVENT,
   type Reaction,
@@ -271,6 +272,68 @@ export function mergeActionFor(pullRequest: AgentOverviewPullRequest): MergeActi
   if (merging === undefined || pullRequest.state !== PULL_REQUEST_STATE.OPEN) return undefined;
 
   return mergeActionOf(pullRequest.merge, merging, pullRequest.canBypassRules === true);
+}
+
+export interface MergeRequest {
+  readonly words: string;
+  readonly request: Extract<PullRequestActionRequest, { readonly action: MergeWrite }>;
+}
+
+export function mergeRequestOf(
+  action: MergeAction,
+  method: MergeMethod,
+  headSha: string,
+): MergeRequest;
+export function mergeRequestOf(
+  action: MergeAction | undefined,
+  method: MergeMethod | undefined,
+  headSha: string,
+): MergeRequest | undefined;
+export function mergeRequestOf(
+  action: MergeAction | undefined,
+  method: MergeMethod | undefined,
+  headSha: string,
+): MergeRequest | undefined {
+  switch (action) {
+    case MERGE_ACTION.MERGE:
+      if (method === undefined) return undefined;
+
+      return {
+        words: MERGE_PRESS_WORDS[method],
+        request: { action: PULL_REQUEST_ACTION.MERGE, method, headSha },
+      };
+    case MERGE_ACTION.BYPASS:
+      if (method === undefined) return undefined;
+
+      return {
+        words: MERGE_WORDS.BYPASS,
+        request: { action: PULL_REQUEST_ACTION.MERGE, method, headSha, bypass: true },
+      };
+    case MERGE_ACTION.ENABLE_AUTO_MERGE:
+      if (method === undefined) return undefined;
+
+      return {
+        words: MERGE_WORDS.ENABLE_AUTO_MERGE,
+        request: { action: PULL_REQUEST_ACTION.ENABLE_AUTO_MERGE, method, headSha },
+      };
+    case MERGE_ACTION.MERGE_WHEN_READY:
+      return {
+        words: MERGE_WORDS.MERGE_WHEN_READY,
+        request: { action: PULL_REQUEST_ACTION.ENABLE_AUTO_MERGE, headSha },
+      };
+    case MERGE_ACTION.DISABLE_AUTO_MERGE:
+      return {
+        words: MERGE_WORDS.DISABLE_AUTO_MERGE,
+        request: { action: PULL_REQUEST_ACTION.DISABLE_AUTO_MERGE },
+      };
+    case MERGE_ACTION.DEQUEUE:
+      return {
+        words: MERGE_WORDS.DEQUEUE,
+        request: { action: PULL_REQUEST_ACTION.DEQUEUE },
+      };
+    case undefined:
+      return undefined;
+  }
 }
 
 export function isLivePullRequest(pullRequest: AgentOverviewPullRequest): boolean {

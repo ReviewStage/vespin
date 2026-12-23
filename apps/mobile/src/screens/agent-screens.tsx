@@ -71,13 +71,12 @@ import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { cardTitle } from "@repo/features/plain-words";
 import {
   MERGE_ACTION,
-  MERGE_PRESS_WORDS,
   MERGE_WORDS,
   mergeActionFor,
+  mergeRequestOf,
   pullRequestMarkLabel,
   pullRequestMarkState,
 } from "@repo/features/pull-request-model";
-import { PULL_REQUEST_ACTION } from "@repo/features/pull-request-write-wire";
 import { RUN_ACTION_WORDS, runActionMenuLabel } from "@repo/features/run-actions-model";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
@@ -444,19 +443,14 @@ function useAutomationAddress(
 
 function cardMergeOf(pullRequest: AgentOverviewPullRequest | undefined) {
   const action = pullRequest === undefined ? undefined : mergeActionFor(pullRequest);
-  const headSha = pullRequest?.merging?.headSha ?? "";
-  const method = pullRequest?.merging?.methods[0];
 
-  if (action === MERGE_ACTION.MERGE_WHEN_READY) {
-    const request = { action: PULL_REQUEST_ACTION.ENABLE_AUTO_MERGE, headSha } as const;
+  if (action !== MERGE_ACTION.MERGE && action !== MERGE_ACTION.MERGE_WHEN_READY) return undefined;
 
-    return { words: MERGE_WORDS.MERGE_WHEN_READY, request };
-  }
-
-  if (action !== MERGE_ACTION.MERGE || method === undefined) return undefined;
-  const request = { action: PULL_REQUEST_ACTION.MERGE, method, headSha } as const;
-
-  return { words: MERGE_PRESS_WORDS[method], request };
+  return mergeRequestOf(
+    action,
+    pullRequest?.merging?.methods[0],
+    pullRequest?.merging?.headSha ?? "",
+  );
 }
 
 function CardMergeAsk({

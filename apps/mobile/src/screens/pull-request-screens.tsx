@@ -47,10 +47,10 @@ import {
   MERGE_ACTION,
   MERGE_BUSY_WORDS,
   MERGE_METHOD_WORDS,
-  MERGE_PRESS_WORDS,
   MERGE_WORDS,
   type MergeAction,
   mergeActionFor,
+  mergeRequestOf,
   mergeSentence,
   PULL_REQUEST_READ_WORDS,
   PULL_REQUEST_STATE_ACTION_WORDS,
@@ -276,63 +276,21 @@ interface MergeAsk {
 
 const MERGE_ASK: MergeAsk = { title: MERGE_WORDS.MERGE_QUESTION };
 
-interface MergePress {
-  readonly words: string;
+interface MergeLook {
   readonly prominent: boolean;
-  readonly request: PullRequestActionRequest;
   readonly ask: MergeAsk | undefined;
 }
 
-function mergePressOf(
-  action: MergeAction | undefined,
-  method: MergeMethod | undefined,
-  headSha: string,
-): MergePress | undefined {
-  switch (action) {
-    case MERGE_ACTION.MERGE:
-      if (method === undefined) return undefined;
-
-      return {
-        words: MERGE_PRESS_WORDS[method],
-        prominent: true,
-        request: { action: PULL_REQUEST_ACTION.MERGE, method, headSha },
-        ask: MERGE_ASK,
-      };
-    case MERGE_ACTION.ENABLE_AUTO_MERGE:
-      if (method === undefined) return undefined;
-
-      return {
-        words: MERGE_WORDS.ENABLE_AUTO_MERGE,
-        prominent: false,
-        request: { action: PULL_REQUEST_ACTION.ENABLE_AUTO_MERGE, method, headSha },
-        ask: MERGE_ASK,
-      };
-    case MERGE_ACTION.MERGE_WHEN_READY:
-      return {
-        words: MERGE_WORDS.MERGE_WHEN_READY,
-        prominent: true,
-        request: { action: PULL_REQUEST_ACTION.ENABLE_AUTO_MERGE, headSha },
-        ask: MERGE_ASK,
-      };
-    case MERGE_ACTION.DISABLE_AUTO_MERGE:
-      return {
-        words: MERGE_WORDS.DISABLE_AUTO_MERGE,
-        prominent: false,
-        request: { action: PULL_REQUEST_ACTION.DISABLE_AUTO_MERGE },
-        ask: undefined,
-      };
-    case MERGE_ACTION.DEQUEUE:
-      return {
-        words: MERGE_WORDS.DEQUEUE,
-        prominent: false,
-        request: { action: PULL_REQUEST_ACTION.DEQUEUE },
-        ask: { title: MERGE_WORDS.DEQUEUE_QUESTION, message: QUEUE_WARNING },
-      };
-    case MERGE_ACTION.BYPASS:
-    case undefined:
-      return undefined;
-  }
-}
+const MERGE_LOOK = {
+  [MERGE_ACTION.MERGE]: { prominent: true, ask: MERGE_ASK },
+  [MERGE_ACTION.ENABLE_AUTO_MERGE]: { prominent: false, ask: MERGE_ASK },
+  [MERGE_ACTION.MERGE_WHEN_READY]: { prominent: true, ask: MERGE_ASK },
+  [MERGE_ACTION.DISABLE_AUTO_MERGE]: { prominent: false, ask: undefined },
+  [MERGE_ACTION.DEQUEUE]: {
+    prominent: false,
+    ask: { title: MERGE_WORDS.DEQUEUE_QUESTION, message: QUEUE_WARNING },
+  },
+} as const satisfies Record<Exclude<MergeAction, typeof MERGE_ACTION.BYPASS>, MergeLook>;
 
 interface ShownPress {
   readonly words: string;
@@ -379,21 +337,21 @@ function shownPressOf(
   method: MergeMethod | undefined,
   pending: PullRequestWrites["pending"],
 ): ShownPress | undefined {
-  const press = mergePressOf(
-    offeredActionOf(pullRequest),
-    method,
-    pullRequest?.merging?.headSha ?? "",
-  );
+  const action = offeredActionOf(pullRequest);
 
-  if (press === undefined) return undefined;
+  if (action === undefined || action === MERGE_ACTION.BYPASS) return undefined;
+  const merge = mergeRequestOf(action, method, pullRequest?.merging?.headSha ?? "");
+
+  if (merge === undefined) return undefined;
+  const look = MERGE_LOOK[action];
   const busy = isMergeWrite(pending) ? pending : undefined;
 
   return {
-    words: busy === undefined ? press.words : MERGE_BUSY_WORDS[busy],
-    prominent: press.prominent,
+    words: busy === undefined ? merge.words : MERGE_BUSY_WORDS[busy],
+    prominent: look.prominent,
     disabled: pending !== undefined,
-    ask: press.ask,
-    request: press.request,
+    ask: look.ask,
+    request: merge.request,
   };
 }
 
