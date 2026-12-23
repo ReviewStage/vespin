@@ -97,8 +97,7 @@ const sweep = (organizationId: string, targetAgentId: string) => ({
   guards: AUTOMATION_DEFAULT_GUARDS,
   nextRunAt: new Date("2026-10-15T01:00:00Z"),
   webhookSecretHash: null,
-  targetKind: AUTOMATION_TARGET.SAME_AGENT,
-  targetAgentId,
+  target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: targetAgentId },
 });
 
 const openTeam = Effect.gen(function* () {
@@ -950,8 +949,7 @@ it.layer(getTestDB())(
             const starting = Option.getOrThrow(
               yield* createAutomation(creator, {
                 ...sweep(workspace, manager.id),
-                targetKind: AUTOMATION_TARGET.NEW_AGENT,
-                targetAgentId: null,
+                target: { kind: AUTOMATION_TARGET.NEW_AGENT },
                 privateManagerId: manager.id,
               }),
             );
@@ -970,7 +968,11 @@ it.layer(getTestDB())(
               }
 
               expect(
-                Option.isNone(yield* updateAutomation(creator, id, { targetAgentId: shared.id })),
+                Option.isNone(
+                  yield* updateAutomation(creator, id, {
+                    target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: shared.id },
+                  }),
+                ),
               ).toBe(true);
             }
           }),

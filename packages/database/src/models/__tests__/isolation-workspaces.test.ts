@@ -6,6 +6,7 @@ import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
   AUTOMATION_FIRING,
+  AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
@@ -55,6 +56,7 @@ import {
   WORKSPACE_ROLE,
 } from "../../testing/index.js";
 import {
+  type AutomationChanges,
   automationRunPayload,
   createAutomation,
   createAutomationCommitted,
@@ -1450,6 +1452,33 @@ it.layer(getTestDB())(
 
               assert.equal(yield* deleteAutomation(owner, made.id), true);
               assert.deepEqual(yield* readAutomation(owner, made.id), Option.none());
+            }),
+        );
+
+        it.effect(
+          "a change of an automation's target replaces its kind and agent together, and any other change keeps both",
+          () =>
+            Effect.gen(function* () {
+              const owner = yield* openAccount;
+              const workspaceId = yield* openWorkspace(owner);
+              const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
+              const made = Option.getOrThrow(yield* createAutomation(owner, nightly(workspaceId)));
+
+              const changed = (changes: AutomationChanges) =>
+                Effect.map(
+                  updateAutomation(owner, made.id, changes),
+                  Option.map(({ targetKind, targetAgentId }) => ({ targetKind, targetAgentId })),
+                );
+
+              const onAgent = { targetKind: AUTOMATION_TARGET.SAME_AGENT, targetAgentId: agentId };
+
+              expect(
+                yield* changed({ target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId } }),
+              ).toEqual(Option.some(onAgent));
+              expect(yield* changed({ name: "Renamed" })).toEqual(Option.some(onAgent));
+              expect(yield* changed({ target: { kind: AUTOMATION_TARGET.NEW_AGENT } })).toEqual(
+                Option.some({ targetKind: AUTOMATION_TARGET.NEW_AGENT, targetAgentId: null }),
+              );
             }),
         );
 
