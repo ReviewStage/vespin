@@ -427,6 +427,7 @@
     {
       "paths": [
         "apps/mobile/src/tasks/comment-refusals.ts",
+        "apps/mobile/src/tasks/comment-start-drafts.ts",
         "apps/mobile/src/tasks/use-comments.ts",
         "apps/mobile/src/screens/comment-screens.tsx",
         "apps/mobile/src/screens/page-comment-screens.tsx",
