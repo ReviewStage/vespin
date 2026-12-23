@@ -80,14 +80,12 @@ export function RecipientField(props: RecipientFieldProps) {
     text.set(holding ? HOLD : "");
   }, [holding, text]);
 
-  const pickedName = picked?.name;
   const heldPick = useRef(false);
 
   useEffect(() => {
-    if (pickedName !== undefined) void field.current?.blur();
-    else if (heldPick.current) void field.current?.focus();
-    heldPick.current = pickedName !== undefined;
-  }, [pickedName]);
+    if (!holding && heldPick.current) void field.current?.focus();
+    heldPick.current = holding;
+  }, [holding]);
 
   useEffect(() => {
     if (autoFocus) void field.current?.focus();

@@ -117,6 +117,8 @@ export function SharePage(props: SharePageProps) {
     setChosen({ id });
     setTyped("");
 
+    if (id !== undefined) pills.field.current?.focus();
+
     return true;
   };
 
