@@ -8,6 +8,7 @@ import {
 } from "@repo/features/agent-view";
 import {
   AGENT_BRIEF,
+  AGENT_FAILURE,
   AGENT_STATUS,
   type AgentStatus,
   type AgentSummary,
@@ -20,6 +21,7 @@ import { loadMarkdown } from "@repo/ui/markdown-load";
 import { MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { mp4Bytes } from "@repo/wire/testing";
+import { USAGE_LIMIT_AGENT, USAGE_LIMIT_PART } from "@repo/wire/ui-messages";
 import { Effect } from "effect";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -611,4 +613,45 @@ test("a turn held for an offline Mac draws its banner and no working line, offer
     assert.equal(container.querySelector("[data-working]"), null);
     assert.equal(cancels.length, readOnly ? 0 : 1);
   }
+});
+
+test("a turn that stops at a usage limit right after a failover says it stopped, beside the failover", async () => {
+  const stopped: AgentSummary = {
+    ...AGENT_SUMMARY,
+    status: AGENT_STATUS.FAILED,
+    turnId: "turn-2",
+    turn: {
+      id: "turn-2",
+      queuedAt: 90_000,
+      status: TURN_STATUS.FAILED,
+      failure: AGENT_FAILURE.PLAN_LIMIT,
+    },
+  };
+
+  const failover: AgentTranscriptMessage = {
+    id: "turn-2",
+    role: MESSAGE_ROLE.ASSISTANT,
+    parts: [
+      {
+        type: USAGE_LIMIT_PART,
+        data: {
+          agent: USAGE_LIMIT_AGENT.CLAUDE,
+          resetsAt: null,
+          moved: { from: "Ultra", to: "API key" },
+        },
+      },
+    ],
+    startedAt: 90_000,
+    finishedAt: 95_000,
+  };
+
+  const tab = await drawnTab([failover], stopped, [AGENT_STATUS.FAILED, AGENT_STATUS.FAILED]);
+  await tab.landRow();
+
+  expect(tab.container.textContent).toContain(
+    "Claude usage limit reached on Ultra. Continuing on API key",
+  );
+  expect(tab.container.textContent).toContain(
+    "Claude usage limit reachedSend a message to continue",
+  );
 });
