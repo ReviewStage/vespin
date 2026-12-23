@@ -1405,14 +1405,28 @@ function composerHtml(words: string, files: ReadonlyMap<string, CopiedFile>): st
   return host.innerHTML;
 }
 
-function shownAs(page: Document): string {
-  const parts = [...page.body.querySelectorAll("*")].map((element) => [
-    element.localName,
-    element.getAttribute("href"),
-    element.textContent,
-  ]);
+const SHOWN_ATTRIBUTES = ["href", "start", COPIED_CHIP.TARGET] as const;
 
-  return JSON.stringify([page.body.textContent.trim(), parts]);
+function shownParts(node: ParentNode & globalThis.Node): unknown[] {
+  return [...node.childNodes].flatMap((child): unknown[] => {
+    if (child instanceof Text) {
+      return node.nodeName === "BODY" && child.data.trim() === "" ? [] : [child.data];
+    }
+
+    if (!(child instanceof Element)) return [];
+
+    return [
+      [
+        child.localName,
+        SHOWN_ATTRIBUTES.map((name) => child.getAttribute(name)),
+        shownParts(child),
+      ],
+    ];
+  });
+}
+
+function shownAs(page: Document): string {
+  return JSON.stringify(shownParts(page.body));
 }
 
 function pastedMessage(html: string): string {

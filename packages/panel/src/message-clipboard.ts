@@ -18,7 +18,7 @@ const TASK_BOX = { DONE: "☑ ", OPEN: "☐ " } as const;
 const HTML_BREAK = /^<br\s*\/?>$/iu;
 const HTML_COMMENT = /^<!--[\s\S]*-->$/u;
 
-const LINKED_TO = /^\((?:https?:\/\/|mailto:)/iu;
+const LINKED_TO = /^\(<?(?:https?:\/\/|mailto:)/iu;
 
 const FILE_SLOT = /\uE000(\d+)\uE001/gu;
 

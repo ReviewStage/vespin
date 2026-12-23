@@ -550,15 +550,31 @@ test("a copied message edited in another app pastes as it now reads, not as it w
 });
 
 test.each([
-  ["a space removed", "Ship tonight", "Shiptonight", "Shiptonight"],
-  ["a link moved", "https://a.example", "https://b.example", "[notes](https://b.example)"],
-  ["bold taken off", "<strong>main</strong>", "main", "main"],
-])("a copied message pastes as edited with %s", async (_edit, from, to, expected) => {
-  const copied = messageFormatted(
-    "Ship tonight **main** [notes](https://a.example)",
-    new Map(),
-  ).html;
-
+  ["a space removed", "Ship tonight", "Ship tonight", "Shiptonight", "Shiptonight"],
+  [
+    "a link moved",
+    "[notes](https://a.example)",
+    "https://a.example",
+    "https://b.example",
+    "[notes](https://b.example)",
+  ],
+  ["bold taken off", "Ship **main**", "<strong>main</strong>", "main", "Ship main"],
+  [
+    "bold moved to a like word",
+    "**x** x",
+    "<strong>x</strong> x",
+    "x <strong>x</strong>",
+    "x **x**",
+  ],
+  [
+    "a mention moved",
+    "[@Due](mention://date/2026-12-23)",
+    'data-target="mention://date/2026-12-23"',
+    'data-target="mention://date/2026-12-24"',
+    "[@Due](mention://date/2026-12-24)",
+  ],
+])("a copied message pastes as edited with %s", async (_edit, words, from, to, expected) => {
+  const copied = messageFormatted(words, new Map()).html;
   const body = copied.indexOf("<p>");
   const edited = copied.slice(0, body) + copied.slice(body).replace(from, to);
   const tab = await drawnTab([]);
@@ -567,9 +583,7 @@ test.each([
   pressInComposer(tab.container, "Enter");
   await settle();
 
-  const [sent] = tab.sent;
-  expect(sent?.text).toContain(expected);
-  expect(sent?.text).not.toBe("Ship tonight **main** [notes](https://a.example)");
+  expect(tab.sent.map((each) => each.text.trim())).toEqual([expected]);
 });
 
 test("a turn held for an offline Mac draws its banner and no working line, offering Cancel only where the transcript can be written to", async () => {
