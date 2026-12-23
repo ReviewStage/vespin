@@ -6,6 +6,8 @@ import {
   type InboxAnyHolder,
   type InboxListed,
   type InboxSearch,
+  READING_INBOX,
+  SEARCHING_OLDER_INBOX,
 } from "./inbox-list-model.js";
 import { agentName } from "./model-label.js";
 import { storedTitle } from "./plain-words.js";
@@ -14,7 +16,7 @@ import { type SearchSubject, searchHit } from "./search-score.js";
 import { searchTokens } from "./search-tokens.js";
 import { searchedTasks } from "./task-tree-model.js";
 import type { TaskSummary } from "./task-wire.js";
-import { countWords, type Noun, TERM } from "./words.js";
+import { countWords, loadingWords, type Noun, TERM } from "./words.js";
 import { taskKey } from "./workspace-key.js";
 import type { WorkspaceMember } from "./workspace-wire.js";
 
@@ -124,6 +126,54 @@ export function showAllHeard(kind: SearchSection, total: number): string {
 
 export function shownOfWords(shown: number, total: number): string {
   return `Showing ${shown} of ${total}.`;
+}
+
+export interface SearchReads {
+  readonly inboxReading: boolean;
+  readonly inboxSearching: boolean;
+  readonly tasksReading: boolean;
+  readonly agentsReading: boolean;
+  readonly peopleReading: boolean;
+  readonly automationsReading: boolean;
+  readonly settingsReading: boolean;
+  readonly messagesReading: boolean;
+}
+
+const ALL_READING_ORDER = [
+  SEARCH_SECTION.TASKS,
+  SEARCH_SECTION.AGENTS,
+  SEARCH_SECTION.PEOPLE,
+  SEARCH_SECTION.AUTOMATIONS,
+  SEARCH_SECTION.INBOX,
+  SEARCH_SECTION.SETTINGS,
+  SEARCH_SECTION.MESSAGES,
+] as const satisfies readonly SearchSection[];
+
+export function searchReadingWords(reads: SearchReads, scope: SearchScope): string | undefined {
+  switch (scope) {
+    case SEARCH_SCOPE.PEOPLE:
+      return reads.peopleReading ? loadingWords("the members") : undefined;
+    case SEARCH_SCOPE.AUTOMATIONS:
+      return reads.automationsReading ? loadingWords("the automations") : undefined;
+    case SEARCH_SCOPE.INBOX:
+      if (reads.inboxReading) return READING_INBOX;
+
+      return reads.inboxSearching ? SEARCHING_OLDER_INBOX : undefined;
+    case SEARCH_SCOPE.TASKS:
+      return reads.tasksReading ? loadingWords("your tasks") : undefined;
+    case SEARCH_SCOPE.AGENTS:
+      return reads.agentsReading ? loadingWords("the agents") : undefined;
+    case SEARCH_SCOPE.SETTINGS:
+      return reads.settingsReading ? loadingWords("settings") : undefined;
+    case SEARCH_SCOPE.MESSAGES:
+      return reads.messagesReading ? loadingWords("the messages") : undefined;
+    case SEARCH_SCOPE.ALL:
+      if (reads.inboxReading) return READING_INBOX;
+
+      return ALL_READING_ORDER.map((section) => searchReadingWords(reads, section)).find(
+        (words) => words !== undefined,
+      );
+  }
 }
 
 const SEARCH_RESULT_NOUN = { one: "result", many: "results" } as const satisfies Noun;
