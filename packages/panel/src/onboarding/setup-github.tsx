@@ -34,6 +34,7 @@ import { managesWorkspace } from "@repo/features/workspace-role";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   ALIGN,
+  ANNOUNCE,
   AVATAR_OUTLINE,
   AVATAR_SIZE,
   Avatar,
@@ -584,8 +585,10 @@ export function AppInstall({
   const [opened, setOpened] = useState(false);
   const [approvalAction, setApprovalAction] = useState<ApprovalAction | undefined>(undefined);
   const refusal = moveGitHub.error?.message ?? connectGitHub.error?.message;
+  const connectRefusal = connectGitHub.error?.message;
 
   const install = (action?: ApprovalAction) => {
+    moveGitHub.reset();
     setApprovalAction(action);
     void connectGitHub.mutateAsync({ workspaceId }).then(
       () => {
@@ -597,6 +600,11 @@ export function AppInstall({
   };
 
   const shownRefusal = replayMaskedError(refusedShown(refusal, FAILURE_SURFACE.WORKSPACE_GITHUB));
+
+  const shownConnectRefusal = replayMaskedError(
+    refusedShown(connectRefusal, FAILURE_SURFACE.WORKSPACE_GITHUB),
+  );
+
   const error = <ErrorLine error={shownRefusal} />;
 
   const tokenGate =
@@ -667,13 +675,13 @@ export function AppInstall({
     );
   }
 
-  if (opened && shownRefusal !== undefined) {
+  if (opened && shownConnectRefusal !== undefined) {
     return (
       <Stack gap={GAP.CONTROL}>
         <HeldElsewhereNotices workspaceId={workspaceId} />
         <Card look={CARD_LOOK.WELL} corner={CARD_CORNER.CARD} padding={CARD_PADDING.COMPACT}>
           <Stack gap={GAP.TIGHT}>
-            <Inline justify={JUSTIFY.BETWEEN} align={ALIGN.CENTER} gap={GAP.CONTROL} wrap={false}>
+            <Inline justify={JUSTIFY.BETWEEN} align={ALIGN.CENTER} gap={GAP.CONTROL}>
               <Inline gap={GAP.ICON} align={ALIGN.CENTER} wrap={false}>
                 <span
                   className="inline-flex flex-none text-danger [&>svg]:size-control-icon"
@@ -695,14 +703,7 @@ export function AppInstall({
                 {VERB.TRY_AGAIN}
               </Button>
             </Inline>
-            <Text
-              as={TEXT_ELEMENT.P}
-              variant={TEXT_VARIANT.CAPTION}
-              tone={TEXT_TONE.MUTED}
-              role="alert"
-            >
-              {shownRefusal.words}
-            </Text>
+            <ErrorLine level={ANNOUNCE.ALERT} error={shownConnectRefusal} />
           </Stack>
         </Card>
         {tokenSubtle}
@@ -715,7 +716,7 @@ export function AppInstall({
       <Stack gap={GAP.CONTROL}>
         <HeldElsewhereNotices workspaceId={workspaceId} />
         <Card look={CARD_LOOK.WELL} corner={CARD_CORNER.CARD} padding={CARD_PADDING.COMPACT}>
-          <Inline justify={JUSTIFY.BETWEEN} align={ALIGN.CENTER} gap={GAP.CONTROL} wrap={false}>
+          <Inline justify={JUSTIFY.BETWEEN} align={ALIGN.CENTER} gap={GAP.CONTROL}>
             <Inline gap={GAP.ICON} align={ALIGN.CENTER} wrap={false}>
               <Spinner
                 label={WORDS.WAITING}

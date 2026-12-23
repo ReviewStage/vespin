@@ -385,9 +385,7 @@ test("replaces the waiting spinner with an in-card error and Try again when reop
 
   await vi.waitFor(() => {
     expect(document.body.textContent).toContain("Couldn't connect GitHub");
-    expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(
-      "Could not connect.",
-    );
+    expect(document.body.textContent).toContain("Could not connect.");
   });
 
   expect(document.body.textContent).not.toContain("Waiting for GitHub");
@@ -446,4 +444,54 @@ test("pending admin approval renders Pending admin approval with Check approval 
   await vi.waitFor(() =>
     expect(sent).toEqual([{ workspaceId: WORKSPACE_ID }, { workspaceId: WORKSPACE_ID }]),
   );
+});
+
+test("connecting a different account after a failed move enters the waiting state without showing the stale move error", async () => {
+  fakeActPort({
+    [ACT_KIND.WORKSPACE_GITHUB_MOVE]: () => Promise.reject(new Error("Move failed")),
+    [ACT_KIND.WORKSPACE_GITHUB_CONNECT]: () => Promise.resolve(),
+  });
+
+  mountInstall([
+    {
+      id: "workspace-personal",
+      name: "Ada Lovelace",
+      role: WORKSPACE_ROLE.OWNER,
+      github: { login: "acme-org", active: true },
+      githubInstallations: [{ installationId: 1, login: "acme-org", active: true }],
+    },
+    {
+      id: WORKSPACE_ID,
+      name: "Acme",
+      role: WORKSPACE_ROLE.OWNER,
+      github: null,
+      githubInstallations: [],
+    },
+  ]);
+
+  const moveButton = await vi.waitFor(() => {
+    const button = [...document.body.querySelectorAll("button")].find(
+      (one) => one.textContent === "Move here",
+    );
+
+    if (button === undefined) throw new Error("Move here not mounted");
+
+    return button;
+  });
+
+  await act(async () => moveButton.click());
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Could not connect."));
+
+  const connectDifferent = [...document.body.querySelectorAll("button")].find(
+    (one) => one.textContent === "Connect a different account",
+  );
+
+  await act(async () => connectDifferent?.click());
+
+  await vi.waitFor(() => {
+    expect(document.body.textContent).toContain("Waiting for GitHub");
+    expect(document.body.querySelector('[role="status"]')).not.toBeNull();
+  });
+
+  expect(document.body.textContent).not.toContain("Couldn't connect GitHub");
 });
