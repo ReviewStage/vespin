@@ -160,9 +160,10 @@
     {
       "paths": [
         "apps/mobile/src/app/(app)/settings/cloud-environment",
-        "apps/mobile/src/app/(app)/variable-value/"
+        "apps/mobile/src/app/(app)/variable-value/",
+        "apps/mobile/src/variables-section.tsx"
       ],
-      "flows": ["settings-cloud-environment"]
+      "flows": ["settings-cloud-environment", "manager-environment"]
     },
     {
       "paths": ["apps/mobile/src/app/(app)/settings/feedback"],
@@ -609,6 +610,7 @@
         "managers",
         "manager-visibility",
         "manager-members",
+        "manager-environment",
         "manager-chat",
         "manager-chat-asked",
         "manager-thread",

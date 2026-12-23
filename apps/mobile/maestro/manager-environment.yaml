@@ -1,0 +1,62 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Agents
+- extendedWaitUntil:
+    visible: "Chief of Staff"
+    timeout: 30000
+- runFlow:
+    file: subflows/tree-row.yaml
+    env:
+      ROW: "Docs manager"
+- tapOn: "Docs manager"
+- extendedWaitUntil:
+    visible:
+      id: "agent-title-menu"
+    timeout: 15000
+- tapOn:
+    id: "agent-title-menu"
+- extendedWaitUntil:
+    visible: "Settings…"
+    timeout: 10000
+- tapOn: "Settings…"
+- scrollUntilVisible:
+    element: "Cloud environment"
+    direction: DOWN
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: manager-environment-settings
+- tapOn: "Cloud environment"
+- extendedWaitUntil:
+    visible: "CMS_API_TOKEN"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: manager-environment
+- tapOn: "Add variable"
+- inputText: "SENTRY_DSN"
+- tapOn: "Next"
+- extendedWaitUntil:
+    visible:
+      id: "variable-value-field"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: manager-environment-value
+- tapOn:
+    id: "variable-value-field"
+- inputText: "example"
+- tapOn: "Save"
+- extendedWaitUntil:
+    notVisible:
+      id: "variable-value-field"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "SENTRY_DSN"
+    timeout: 10000
