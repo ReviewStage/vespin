@@ -165,16 +165,16 @@ export const acknowledgeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (Option.isNone(stored)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const { clientKey } = asked;
+  const wroteNow = stored.value.answerKey !== clientKey;
 
-  const counted =
-    stored.value.answerKey === clientKey
-      ? Effect.void
-      : recordServerEventIn(
-          SERVER_EVENT.INBOX_ANSWER_SEND,
-          userId,
-          readVisibleAgentWorkspace(userId, stored.value.item.agentId),
-          {},
-        );
+  const counted = wroteNow
+    ? recordServerEventIn(
+        SERVER_EVENT.INBOX_ANSWER_SEND,
+        userId,
+        readVisibleAgentWorkspace(userId, stored.value.item.agentId),
+        {},
+      )
+    : Effect.void;
 
   const written = yield* takenNod(userId, stored.value, asked);
 
@@ -200,7 +200,7 @@ export const acknowledgeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     writer,
     userId,
     taken,
-    { text: inboxAnswerMessage(taken, NOD), clientKey, attachments: [] },
+    { text: inboxAnswerMessage(taken, NOD), clientKey, attachments: [], wroteNow },
     counted,
   );
 
@@ -409,7 +409,12 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* handedOver.pipe(
     Effect.catchIf(retiredRefusal, () => Effect.void),
     Effect.onError(() =>
-      undeliveredUndone(itemId, withdrawInboxClose(userId, itemId, clientKey, writeReceiptUndone)),
+      repeated
+        ? Effect.void
+        : undeliveredUndone(
+            itemId,
+            withdrawInboxClose(userId, itemId, clientKey, writeReceiptUndone),
+          ),
     ),
   );
 

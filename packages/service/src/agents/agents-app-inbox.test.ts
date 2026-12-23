@@ -28,6 +28,7 @@ import {
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
 import { listManagerMembers } from "@repo/database/models/manager-member-store";
+import { removeProviderKey } from "@repo/database/models/provider-key-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { saveDescriptionText, updateTask } from "@repo/database/models/task-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
@@ -51,6 +52,7 @@ import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
 import {
   AGENT_KIND,
   AGENT_MACHINE,
+  AGENT_PAYER,
   agentAnswerSchema,
   agentMessagesAnswerSchema,
 } from "@repo/features/agent-wire";
@@ -92,6 +94,7 @@ import {
 } from "@repo/features/installed-skill-wire";
 import { MANAGER_CHAT_AUTHOR, managerChatEditAnswerSchema } from "@repo/features/manager-chat-live";
 import { AGENT_DEFAULT_CHOICE } from "@repo/features/models-wire";
+import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import {
   PRIVATE_PROPOSAL_API_VERSION,
@@ -133,6 +136,7 @@ import { answerInboxAsk, postInboxThread, readOpenAsk } from "../inbox/inbox-sto
 import { answeredAsMember } from "../inbox/member-answer.js";
 import { settleSetupAsks, settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
 import type { WebServices } from "../runtime.js";
+import { agentPaidBy } from "../testing/agent-payer.js";
 import {
   ACCOUNT_INBOX,
   AGENT_MESSAGES,
@@ -1986,6 +1990,31 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         yield* joinWorkspace(task.workspaceId, other);
         assert.deepEqual(yield* closing(first.success, other), taken);
       }),
+  );
+
+  it.effect("a delivered close stays closed when its retry cannot reach the agent", () =>
+    Effect.gen(function* () {
+      const { owner, task, agent, post, read, close } = yield* openInbox();
+      const posted = yield* post(QUESTION);
+      assert.ok(Result.isSuccess(posted));
+      const { id, revision } = posted.success;
+      const sent = { revision, clientKey: randomUUID(), text: "Not needed now." };
+
+      const delivered = yield* close(id, sent);
+      yield* agentPaidBy(agent.id, AGENT_PAYER.API_KEY, null);
+      yield* removeProviderKey(
+        owner,
+        task.workspaceId,
+        PROVIDER_KEY_PROVIDER.ANTHROPIC,
+        PROVIDER_KEY_KIND.API_KEY,
+      );
+      const retried = yield* close(id, sent);
+
+      assert.equal(delivered.status, HOSTED_HTTP_STATUS.OK);
+      assert.equal(retried.status, HOSTED_HTTP_STATUS.CONFLICT);
+      const standing = (yield* read()).items.find((item) => item.id === id);
+      assert.equal(standing?.status, INBOX_STATUS.CLOSED);
+    }),
   );
 
   const managerOpened = Effect.gen(function* () {
