@@ -2,6 +2,7 @@ import { ServiceReach } from "@repo/features";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import type { SlicedLiveRows } from "@repo/features/live-read";
 import {
+  LIVE_READ_HOLD,
   LIVE_SIGNED_OUT,
   liveDigestOf,
   liveDigestOn,
@@ -650,7 +651,7 @@ export function followTakingRows<
   return Effect.flatMap(Effect.sync(first.take), followed);
 }
 
-const SYNC_STALL = Duration.seconds(30);
+const SYNC_STALL = Duration.sum(LIVE_READ_HOLD, Duration.seconds(5));
 
 export const FOLLOW_RESEAL = { FIRST: Duration.seconds(2), LONGEST: Duration.minutes(1) } as const;
 

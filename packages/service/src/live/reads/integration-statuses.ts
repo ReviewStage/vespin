@@ -12,10 +12,11 @@ import { accountIntegrationConnect } from "../../integrations/integration-connec
 import { storedStatusWord } from "../../integrations/integration-store.js";
 import { signInIssuedSince } from "../../integrations/integrations-app.js";
 import { instantParam } from "../../sync/live-param.js";
-import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
+import { bindLiveRead, liveRowsStatement, QUIET_LOOK } from "../live-read-binding.js";
 
 export const integrationStatusesRead = bindLiveRead(INTEGRATION_STATUSES_READ, {
   reads: [integrationConnectionSync],
+  look: QUIET_LOOK,
   topics: ({ userId }) => [[TOPIC.ACCOUNT_INTEGRATIONS, userId]],
   statements: ({ userId, workspaceId, issuedSince }) => ({
     connections: liveRowsStatement(

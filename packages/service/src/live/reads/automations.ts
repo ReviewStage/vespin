@@ -51,7 +51,7 @@ import { CARRY_ON } from "../../agents/coder-host/carry-on.js";
 import { failureWordOf } from "../../agents/coder-host/status.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { sessionEndedOf } from "../agent-standing.js";
-import { bindLiveRead, liveRowsStatement, outerJoined } from "../live-read-binding.js";
+import { bindLiveRead, liveRowsStatement, outerJoined, QUIET_LOOK } from "../live-read-binding.js";
 
 export const AUTOMATION_RUNS_HELD = AUTOMATION_BOUNDS.RUNS_PAGE;
 
@@ -213,6 +213,7 @@ function runAgentColumns(userId: string, latest: ReturnType<typeof runTurnOf>) {
 
 export const automationsRead = bindLiveRead(AUTOMATIONS_READ, {
   reads: AUTOMATION_READS,
+  look: QUIET_LOOK,
   topics: ({ workspaceId }) => [[TOPIC.WORKSPACE_AUTOMATIONS, workspaceId]],
   statements: ({ userId, workspaceId }) => {
     const lastRun = queryBuilder

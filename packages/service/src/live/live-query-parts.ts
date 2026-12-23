@@ -16,6 +16,7 @@ import { NO_TOPICS } from "../sync/watch.js";
 import { LIVE_ANSWER_ATTRIBUTE } from "./answer-span.js";
 import {
   LIVE_POLL_HOLD,
+  LiveHold,
   PARTS_READ,
   type PartRead,
   type PartsRead,
@@ -48,7 +49,7 @@ const heldParts = /* @__PURE__ */ Effect.fnUntraced(function* <Part extends stri
   gated: Effect.Effect<Option.Option<LookGate>>,
   onWoken?: (heardAt: number) => Effect.Effect<void>,
 ): Effect.fn.Return<ReadParts<Part>, HostedRefusal, R> {
-  const held = yield* heldOrStanding(looked, moved, topics, look, LIVE_POLL_HOLD.HOLD, gated);
+  const held = yield* heldOrStanding(looked, moved, topics, look, yield* LiveHold, gated);
 
   if (!held.moved) return held.read;
   const answer = yield* read;

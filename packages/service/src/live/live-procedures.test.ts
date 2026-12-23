@@ -178,6 +178,7 @@ import {
   LIVE_POLL,
   LIVE_POLL_URL,
   LIVE_READ_HOLD,
+  LIVE_READ_HOLD_API_VERSION,
   LIVE_USER_QUERY,
   liveDigestOf,
   type SealedLiveQueryWire,
@@ -691,7 +692,7 @@ it.layer(getTestDB())("a task's live reads", (it) => {
         const db = yield* Database;
         const savedAt = new Date(Date.UTC(2026, 11, 4, 10, 30));
         yield* db.update(task).set({ updatedAt: savedAt }).where(eq(task.id, started.id));
-        yield* TestClock.adjust(Duration.seconds(25));
+        yield* TestClock.adjust(LIVE_READ_HOLD);
         const ended = yield* Fiber.join(held);
         assert.equal(liveDigestOf(ended), after, "the hold's last reading, unmoved");
         assert.equal(ended.description.rows, undefined);
@@ -2600,9 +2601,9 @@ it.layer(getTestDB())("the account's hosts' live read", (it) => {
           ["fra-03"],
         );
 
-        const askHosts = (sync: string) =>
+        const askHosts = (sync: string, build?: Readonly<Record<string, string>>) =>
           Effect.map(
-            askHeld(owner, "/api/live/hosts", sync),
+            askHeld(owner, "/api/live/hosts", sync, undefined, build && { build }),
             (body) => Schema.decodeUnknownSync(HOSTS_READ.answer)(body).queries.hosts,
           );
 
@@ -2620,6 +2621,23 @@ it.layer(getTestDB())("the account's hosts' live read", (it) => {
         );
         const next = held.sync?.next;
         assert.ok(next !== undefined);
+
+        const heldFor = (apiVersion: number, seconds: number) =>
+          Effect.gen(function* () {
+            const build = {
+              [CLIENT_HEADER.CLIENT]: "desktop/1.0.0",
+              [CLIENT_HEADER.API_VERSION]: String(apiVersion),
+            };
+
+            const holding = yield* Effect.forkChild(askHosts(next, build));
+            yield* TestClock.adjust(Duration.seconds(seconds - 1));
+            assert.equal(holding.pollUnsafe(), undefined, `API ${apiVersion} is still held`);
+            yield* TestClock.adjust(Duration.seconds(1));
+            assert.deepEqual((yield* Fiber.join(holding)).rows, []);
+          });
+
+        yield* heldFor(LIVE_READ_HOLD_API_VERSION - 1, 25);
+        yield* heldFor(LIVE_READ_HOLD_API_VERSION, 55);
 
         const collected = yield* pollHostPairing(pollSecretHash, `secret-${randomUUID()}`);
         assert.equal(collected.status, HOST_PAIRING_POLL_STATUS.APPROVED);

@@ -86,7 +86,7 @@ export function hostedCall<
   HttpClient.HttpClient
 > {
   const { poll } = options;
-  const held = poll?.after === undefined ? undefined : HOSTED_DEADLINE.HELD;
+  const held = poll?.after === undefined ? undefined : HOSTED_DEADLINE.LIVE;
 
   return Effect.catch(
     askHosted(
@@ -126,7 +126,7 @@ export function askLiveRead<Read extends AnyLiveRead, As extends HostedRenames =
   const past = sync !== undefined && sync !== "";
   const follows = sync !== undefined || poll !== undefined;
   const whole = !past && follows && read.mode === LIVE_MODE.DELTA && poll?.after === undefined;
-  const deadline = past ? HOSTED_DEADLINE.HELD : whole ? HOSTED_DEADLINE.WHOLE : undefined;
+  const deadline = past ? HOSTED_DEADLINE.LIVE : whole ? HOSTED_DEADLINE.WHOLE : undefined;
 
   return hostedCall(procedure, input, {
     live: true,

@@ -26,7 +26,7 @@ import {
 import { WORKSPACES_READ } from "@repo/features/workspace-live";
 import { and, eq, sql } from "drizzle-orm";
 import { readerAndWorkspaceTopics } from "../../sync/reader-topics.js";
-import { bindLiveRead, liveRowsStatement, outerJoined } from "../live-read-binding.js";
+import { bindLiveRead, liveRowsStatement, outerJoined, QUIET_LOOK } from "../live-read-binding.js";
 
 export const workspacesRead = bindLiveRead(WORKSPACES_READ, {
   reads: [
@@ -40,6 +40,7 @@ export const workspacesRead = bindLiveRead(WORKSPACES_READ, {
     workspaceExperimentSync,
     invitationSync,
   ],
+  look: QUIET_LOOK,
   topics: ({ userId }) => readerAndWorkspaceTopics(userId),
   statements: ({ userId }) => ({
     workspaces: liveRowsStatement(
