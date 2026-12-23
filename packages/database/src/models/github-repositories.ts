@@ -1,6 +1,6 @@
 import { and, eq, lt, ne, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { Effect, Option, Schema } from "effect";
+import { Array as Arr, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
@@ -14,6 +14,7 @@ import { repositoryPin } from "../schemas/repository-pin.js";
 import { task } from "../schemas/task.js";
 import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
 import { workspaceUncheckedAppRepository } from "../schemas/workspace-unchecked-app-repository.js";
+import { repositoryIdNamed } from "./repository-ids.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
 export interface RepositorySighting {
@@ -58,7 +59,7 @@ const lockSeen = SqlSchema.findOneOption({
             ? eq(githubRepository.id, id)
             : and(eq(githubRepository.id, id), ne(githubRepository.fullName, fullName)),
         )
-        .for("update"),
+        .for("no key update"),
     ),
 });
 
@@ -72,6 +73,30 @@ const updateSeen = SqlSchema.void({
         .where(eq(githubRepository.id, id)),
     ),
 });
+
+const REGISTERED_AT_ONCE = 1_000;
+
+export function registerGitHubRepositories(
+  sightings: readonly RepositorySighting[],
+): TaskStoreEffect<void> {
+  return Effect.forEach(
+    Arr.chunksOf(sightings, REGISTERED_AT_ONCE),
+    (chunk) =>
+      Database.use((db) =>
+        db
+          .insert(githubRepository)
+          .values(
+            chunk.map(({ id, fullName, updatedAt }) => ({
+              id,
+              fullName,
+              githubUpdatedAt: updatedAt,
+            })),
+          )
+          .onConflictDoNothing(),
+      ),
+    { discard: true },
+  );
+}
 
 function namedAs(column: SQLWrapper, from: string): SQL {
   return sql`lower(${column}) = ${from.toLowerCase()}`;
@@ -153,6 +178,7 @@ const copyPins = SqlSchema.void({
             .select({
               userId: repositoryPin.userId,
               repository: sql<string>`${to}::text`.as("repository"),
+              repositoryId: repositoryIdNamed(to).as("repository_id"),
               pinnedAt: sql<Date>`min(${repositoryPin.pinnedAt})`.as("pinned_at"),
             })
             .from(repositoryPin)
@@ -184,6 +210,7 @@ const copyReads = SqlSchema.void({
             .select({
               userId: githubRepositoryRead.userId,
               repository: sql<string>`${to.toLowerCase()}::text`.as("repository"),
+              repositoryId: repositoryIdNamed(to).as("repository_id"),
               readable: githubRepositoryRead.readable,
               checkedAt: githubRepositoryRead.checkedAt,
             })

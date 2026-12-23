@@ -7,6 +7,7 @@ import { GITHUB_INSTALLATION_STATUS } from "../github-installation-vocabulary.js
 import { account, member } from "../schemas/auth.js";
 import { githubInstallation } from "../schemas/github-installation.js";
 import { githubMentionAgent } from "../schemas/github-mention.js";
+import { repositoryIdNamed } from "./repository-ids.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
 const MentionPlaceSchema = Schema.Struct({
@@ -70,6 +71,7 @@ const insertMentionAgent = SqlSchema.void({
           agentId: row.agentId,
           userId: row.userId,
           repository: row.repository,
+          repositoryId: repositoryIdNamed(row.repository),
           number: row.number,
           createdAt: row.now,
         })

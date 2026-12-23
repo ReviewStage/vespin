@@ -10,6 +10,7 @@ import { InstantColumnSchema } from "@repo/database/models/columns";
 import {
   noteGitHubRepository,
   type RepositorySighting,
+  registerGitHubRepositories,
 } from "@repo/database/models/github-repositories";
 import { uncheckedAppRepositoryNames } from "@repo/database/models/workspace-unchecked-app-repository-store";
 import { account } from "@repo/database/schemas/auth";
@@ -835,6 +836,10 @@ function sightingOf(record: RepositoryRecord): RepositorySighting {
   return { id: record.id, fullName: record.full_name, updatedAt: record.updated_at ?? new Date(0) };
 }
 
+function listedSighting({ id, fullName, updatedAt }: GitHubRepository): RepositorySighting[] {
+  return id === undefined ? [] : [{ id, fullName, updatedAt: new Date(updatedAt) }];
+}
+
 function combinedRepositories(repositories: readonly GitHubRepository[]): GitHubRepository[] {
   const seen = new Set<string>();
 
@@ -1292,9 +1297,11 @@ function githubAppServiceOver(
 
       if (live.length === 0) return Option.none<WorkspaceListing>();
       const listed = yield* Effect.forEach(live, (one) => repositoriesOf(one));
+      const repositories = combinedRepositories(listed.flat());
+      yield* registerGitHubRepositories(repositories.flatMap(listedSighting));
 
       return Option.some<WorkspaceListing>({
-        repositories: combinedRepositories(listed.flat()),
+        repositories,
         installations: live.map((one) => ({
           installationId: one.id,
           ...(one.accountLogin !== undefined && { login: one.accountLogin }),

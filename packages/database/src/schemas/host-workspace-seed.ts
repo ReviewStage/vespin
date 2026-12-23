@@ -2,6 +2,7 @@ import { bigint, index, integer, pgTable, primaryKey, text, uuid } from "drizzle
 import { timestamptz } from "./_helpers.js";
 import { organization, user } from "./auth.js";
 import { device } from "./device.js";
+import { repositoryId } from "./github-repository.js";
 
 export const hostWorkspaceSeedTable = pgTable(
   "host_workspace_seed",
@@ -18,6 +19,7 @@ export const hostWorkspaceSeedTable = pgTable(
     generation: integer("generation").notNull(),
     base: text("base").notNull(),
     repositories: text("repositories").array().notNull(),
+    repositoryIds: bigint("repository_ids", { mode: "number" }).array(),
     sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
     imageDigest: text("image_digest"),
     publishedAt: timestamptz("published_at").notNull(),
@@ -42,8 +44,12 @@ export const hostWorkspaceSeedFailureTable = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     repository: text("repository").notNull(),
+    repositoryId: repositoryId(),
     failure: text("failure").notNull(),
     failedAt: timestamptz("failed_at").notNull(),
   },
-  (table) => [primaryKey({ columns: [table.organizationId, table.deviceId, table.repository] })],
+  (table) => [
+    primaryKey({ columns: [table.organizationId, table.deviceId, table.repository] }),
+    index("host_workspace_seed_failure_repository_id").on(table.repositoryId),
+  ],
 );

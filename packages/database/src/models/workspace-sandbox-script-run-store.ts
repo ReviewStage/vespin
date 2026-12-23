@@ -6,6 +6,7 @@ import { Database, type DatabaseServices, type StoreFailure } from "../core/quer
 import { agentTable } from "../schemas/agent.js";
 import { workspaceSandboxScriptRun as run } from "../schemas/workspace-sandbox-script-run.js";
 import { InstantColumnSchema } from "./columns.js";
+import { repositoryIdNamed } from "./repository-ids.js";
 import { agentVisibleTo } from "./workspace-store.js";
 
 const ScriptSchema = Schema.Literals(Object.values(CLOUD_SETUP_SCRIPT));
@@ -45,7 +46,11 @@ const upsertRun = SqlSchema.void({
     Database.use((db) =>
       db
         .insert(run)
-        .values({ ...write, repository: write.repository?.toLowerCase() ?? null })
+        .values({
+          ...write,
+          repository: write.repository?.toLowerCase() ?? null,
+          repositoryId: repositoryIdNamed(write.repository),
+        })
         .onConflictDoUpdate({
           target: [run.organizationId, run.script, run.repository],
           set: { agentId: write.agentId, exitCode: write.exitCode, ranAt: write.ranAt },

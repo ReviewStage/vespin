@@ -5,6 +5,7 @@ import type {
 } from "../pull-request-chapters-vocabulary.js";
 import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
 import { organization, user } from "./auth.js";
+import { repositoryId } from "./github-repository.js";
 
 export const pullRequestChapters = pgTable(
   "pull_request_chapters",
@@ -14,6 +15,7 @@ export const pullRequestChapters = pgTable(
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
     repository: text("repository").notNull(),
+    repositoryId: repositoryId(),
     pullRequestNumber: integer("pull_request_number").notNull(),
     baseSha: text("base_sha").notNull(),
     headSha: text("head_sha").notNull(),
@@ -35,6 +37,7 @@ export const pullRequestChapters = pgTable(
       table.pullRequestNumber,
       table.headSha,
     ),
+    index("pull_request_chapters_repository_id").on(table.repositoryId),
     index("pull_request_chapters_latest").on(
       table.organizationId,
       table.repository,

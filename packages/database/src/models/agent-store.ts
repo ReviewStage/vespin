@@ -133,6 +133,7 @@ import {
   latestTurnsOfReached,
   type TurnUsageRow,
 } from "./message-reads.js";
+import { repositoryIdNamed } from "./repository-ids.js";
 import { TaskAgentUnstopped } from "./task-store.js";
 import {
   AGENT_IS_PRIVATE,
@@ -729,6 +730,7 @@ const insertAgent = SqlSchema.findOne({
           descriptionSnapshot: write.descriptionSnapshot,
           prompt: write.prompt,
           repository: write.repository,
+          repositoryId: repositoryIdNamed(write.repository),
           startBranch: write.startBranch,
           disabledServers: write.disabledServers,
           mentionedServers: write.mentionedServers,
@@ -787,6 +789,7 @@ const insertAgentRepositories = SqlSchema.void({
           agentId,
           position: index + 1,
           repository: extra.repository,
+          repositoryId: repositoryIdNamed(extra.repository),
           baseBranch: extra.baseBranch,
         })),
       ),

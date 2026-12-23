@@ -5,6 +5,7 @@ import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { Effect, Option, Redacted, Result } from "effect";
+import { SqlClient } from "effect/sql";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import { AUTH_SECRET_ENVIRONMENT, GITHUB_APP_ENVIRONMENT } from "../auth/auth-deployment.js";
 import {
@@ -407,7 +408,7 @@ it.layer(getTestDB())("a repository on a member's own token", (it) => {
   );
 
   it.effect(
-    "a workspace's repositories are listed most recently pushed first, whatever GitHub last updated",
+    "a workspace's repositories are listed most recently pushed first, whatever GitHub last updated, and each is registered under its id",
     () =>
       Effect.gen(function* () {
         const installation: InstallationFixture = {
@@ -439,6 +440,18 @@ it.layer(getTestDB())("a repository on a member's own token", (it) => {
         assert.ok(Option.isSome(listing));
         assert.deepEqual(
           listing.value.repositories.map((one) => one.fullName),
+          ["octo-org/pushed", "octo-org/starred"],
+        );
+
+        const client = yield* SqlClient.SqlClient;
+
+        const registered = yield* client<{ readonly fullName: string }>`
+          select full_name as "fullName" from github_repository
+          where full_name like 'octo-org/%' order by full_name
+        `;
+
+        assert.deepEqual(
+          registered.map((one) => one.fullName),
           ["octo-org/pushed", "octo-org/starred"],
         );
       }).pipe(Effect.provide(overNoGitHub(fixtureGitHubApp(GITHUB_APP_SETTINGS)))),

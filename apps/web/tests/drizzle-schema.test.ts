@@ -19,6 +19,7 @@ const UNDECLARED_TABLES: ReadonlySet<string> = new Set([
 
 const EXACT_COLUMN_TYPES: ReadonlySet<string> = new Set([
   "bigint",
+  "bigint[]",
   "boolean",
   "bytea",
   "double precision",
@@ -38,6 +39,8 @@ const SERIAL_TYPES: ReadonlyMap<string, string> = new Map([
 ]);
 
 const ARRAY_DATA_TYPE = "ARRAY";
+
+const ARRAY_ELEMENT_TYPES: ReadonlyMap<string, string> = new Map([["int8", "bigint"]]);
 
 const IS_NULLABLE = { NO: "NO" } as const;
 
@@ -97,7 +100,9 @@ const decodeKeyColumn = Schema.decodeUnknownSync(KeyColumnRow);
 function columnType(row: Schema.Schema.Type<typeof ColumnRow>): string {
   if (row.data_type !== ARRAY_DATA_TYPE) return row.data_type;
 
-  return `${row.udt_name.replace(/^_/, "")}[]`;
+  const element = row.udt_name.replace(/^_/, "");
+
+  return `${ARRAY_ELEMENT_TYPES.get(element) ?? element}[]`;
 }
 
 async function migratedTables(): Promise<ReadonlyMap<string, Table>> {

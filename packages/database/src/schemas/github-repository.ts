@@ -6,3 +6,8 @@ export const githubRepository = pgTable("github_repository", {
   fullName: text("full_name").notNull(),
   githubUpdatedAt: timestamptz("github_updated_at").notNull(),
 });
+
+export const repositoryId = () =>
+  bigint("repository_id", { mode: "number" }).references(() => githubRepository.id, {
+    onDelete: "restrict",
+  });

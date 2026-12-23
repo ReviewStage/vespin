@@ -75,6 +75,7 @@ import { readLastEdit, readSectionWriters } from "./description-revisions.js";
 import { type Device, devicesNamed } from "./device-store.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
 import { settleAgentInboxItems, settleTaskInboxItems } from "./inbox-settle.js";
+import { repositoryIdNamed } from "./repository-ids.js";
 import { taskMadeByRun } from "./run-tasks.js";
 import {
   leaveTaskBlocks,
@@ -858,6 +859,7 @@ function taskValues(write: typeof TaskInsertSchema.Type) {
     creatorAgentId: write.creatorAgentId,
     fromMessage: write.fromMessage,
     repository: write.repository,
+    repositoryId: repositoryIdNamed(write.repository),
     githubAccess: write.githubAccess,
     parentTaskId: write.parentTaskId,
     description: write.description,
@@ -1137,7 +1139,12 @@ const applyChanges = SqlSchema.findOne({
     Database.use((db) =>
       db
         .update(task)
-        .set(changes)
+        .set({
+          ...changes,
+          ...(changes.repository === undefined
+            ? undefined
+            : { repositoryId: repositoryIdNamed(changes.repository) }),
+        })
         .where(reachableTask(userId, taskId))
         .returning({ ...TASK_COLUMNS, txid: CURRENT_TXID }),
     ),

@@ -11,6 +11,7 @@ import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { repositoryPin } from "../schemas/repository-pin.js";
 import { lockAccount } from "./account-store.js";
 import { InstantColumnSchema } from "./columns.js";
+import { repositoryIdNamed } from "./repository-ids.js";
 import type { TaskStoreEffect } from "./task-store.js";
 import { writeReceiptKept } from "./write-receipts.js";
 
@@ -41,7 +42,12 @@ const insertPin = SqlSchema.findAll({
     Database.use((db) =>
       db
         .insert(repositoryPin)
-        .values({ userId: write.userId, repository: write.repository, pinnedAt: write.now })
+        .values({
+          userId: write.userId,
+          repository: write.repository,
+          repositoryId: repositoryIdNamed(write.repository),
+          pinnedAt: write.now,
+        })
         .onConflictDoNothing()
         .returning(TXID_RETURNING),
     ),

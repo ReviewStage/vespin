@@ -41,6 +41,7 @@ import { accountProviderKey } from "./account-provider-key.js";
 import { organization, user } from "./auth.js";
 import { automation, automationRun } from "./automation.js";
 import { device } from "./device.js";
+import { repositoryId } from "./github-repository.js";
 import { conversations } from "./storage.js";
 import { task } from "./task.js";
 
@@ -132,6 +133,7 @@ export const agentTable = pgTable(
     descriptionSnapshot: text("description_snapshot"),
     prompt: text("prompt"),
     repository: text("repository"),
+    repositoryId: repositoryId(),
     branch: text("branch"),
     startBranch: text("start_branch"),
     title: text("title"),
@@ -198,6 +200,7 @@ export const agentTable = pgTable(
     index("agent_device_live")
       .on(table.deviceId)
       .where(sql`${table.deviceId} is not null and ${table.archivedAt} is null`),
+    index("agent_repository_id").on(table.repositoryId),
     index("agent_on_branch")
       .on(sql`lower(${table.repository})`, table.branch)
       .where(sql`${table.branch} is not null`),
