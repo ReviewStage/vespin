@@ -1,8 +1,8 @@
 import type { DescriptionActor } from "@repo/features/task-wire";
-import { integer, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
+import { index, integer, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
-import { user } from "./auth.js";
+import { organization, user } from "./auth.js";
 import { task } from "./task.js";
 
 export const descriptionRevision = pgTable(
@@ -11,6 +11,9 @@ export const descriptionRevision = pgTable(
     taskId: uuid("task_id")
       .notNull()
       .references(() => task.id, { onDelete: "cascade" }),
+    organizationId: text("organization_id").references(() => organization.id, {
+      onDelete: "cascade",
+    }),
     seq: integer("seq").notNull(),
     actor: text("actor").$type<DescriptionActor>().notNull(),
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
@@ -22,5 +25,8 @@ export const descriptionRevision = pgTable(
     at: timestamptz("at").notNull(),
     restoredFrom: integer("restored_from"),
   },
-  (table) => [primaryKey({ columns: [table.taskId, table.seq] })],
+  (table) => [
+    primaryKey({ columns: [table.taskId, table.seq] }),
+    index("description_revision_organization").on(table.organizationId, table.startedAt),
+  ],
 );

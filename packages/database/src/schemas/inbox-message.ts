@@ -29,7 +29,7 @@ import {
 import { searchDocument, trigramIndexed } from "../search-expressions.js";
 import { literal, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
-import { oauthClient, user } from "./auth.js";
+import { oauthClient, organization, user } from "./auth.js";
 import { inboxItem } from "./inbox.js";
 import { turns } from "./storage.js";
 
@@ -51,6 +51,9 @@ export const inboxMessage = pgTable(
   "inbox_message",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: text("organization_id").references(() => organization.id, {
+      onDelete: "cascade",
+    }),
     itemId: uuid("item_id").references(() => inboxItem.id, { onDelete: "cascade" }),
     author: text("author").$type<InboxMessageAuthor>().notNull(),
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
@@ -82,6 +85,7 @@ export const inboxMessage = pgTable(
     suggestion: text("suggestion"),
   },
   (table) => [
+    index("inbox_message_organization").on(table.organizationId, table.createdAt),
     index("inbox_message_item_created").on(table.itemId, table.createdAt),
     uniqueIndex("inbox_message_client_key")
       .on(table.itemId, table.clientKey)

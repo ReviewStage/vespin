@@ -31,12 +31,15 @@ import {
   type MessageSender,
 } from "../storage-vocabulary.js";
 import { createdAt, literal, timestamptz } from "./_helpers.js";
-import { user } from "./auth.js";
+import { organization, user } from "./auth.js";
 
 export const conversations = pgTable(
   "conversations",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: text("organization_id").references(() => organization.id, {
+      onDelete: "cascade",
+    }),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -68,6 +71,7 @@ export const conversations = pgTable(
     uniqueIndex("conversations_standing_main")
       .on(table.userId)
       .where(sql`${table.kind} = ${literal(CONVERSATION_KIND.MAIN)}`),
+    index("conversations_organization").on(table.organizationId, table.createdAt),
     index("conversations_user_kind").on(table.userId, table.kind),
     index("conversations_runtime_session")
       .on(table.runtimeSessionId)

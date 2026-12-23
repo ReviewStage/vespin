@@ -15,7 +15,8 @@ import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { EpochMillisColumnSchema, InstantColumnSchema } from "./columns.js";
 import { deleteConversations } from "./conversation-delete.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
-import { settleManagerChatLines } from "./manager-chat-messages.js";
+import { lockManager, settleManagerChatLines } from "./manager-chat-messages.js";
+import { workspaceOfAgent } from "./parent-workspace.js";
 import { agentVisibleTo } from "./workspace-store.js";
 
 type VoiceCallEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -76,7 +77,12 @@ const insertOne = SqlSchema.findOne({
   }),
   Result: VoiceCallRowSchema,
   execute: (opened) =>
-    Database.use((db) => db.insert(voiceCallTable).values(opened).returning(voiceCallColumns)),
+    Database.use((db) =>
+      db
+        .insert(voiceCallTable)
+        .values({ ...opened, organizationId: workspaceOfAgent(opened.agentId) })
+        .returning(voiceCallColumns),
+    ),
 });
 
 const findOfCaller = SqlSchema.findOneOption({
@@ -323,6 +329,7 @@ export function insertVoiceCall(opened: VoiceCallOpened): VoiceCallEffect<VoiceC
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
+        yield* lockManager(opened.agentId);
         yield* lockAgentConversation(opened.agentId);
 
         return yield* insertOne(opened).pipe(Effect.catchTag("NoSuchElementError", Effect.die));

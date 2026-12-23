@@ -43,6 +43,7 @@ import { type AgentStoreEffect, containing } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
 import { keepInboxMessageVersions } from "./inbox-message-versions.js";
 import { deleteChatThreadsQuotes } from "./message-quotes.js";
+import { workspaceOfAgent } from "./parent-workspace.js";
 import { agentReachableBy } from "./workspace-store.js";
 
 export const MANAGER_SAID_EDIT = {
@@ -346,6 +347,7 @@ const insertMessage = SqlSchema.findAll({
             .insert(inboxMessage)
             .values({
               ...chat,
+              organizationId: workspaceOfAgent(row.agentId),
               clientKey,
               author: CHAT_AUTHOR_STORED[authorKind],
               userId: authorUserId,
@@ -598,7 +600,7 @@ const findSaidStanding = SqlSchema.findOneOption({
     ),
 });
 
-const lockManager = SqlSchema.void({
+export const lockManager = SqlSchema.void({
   Request: Schema.String,
   execute: (agentId) =>
     Database.use((db) =>

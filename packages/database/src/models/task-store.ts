@@ -45,7 +45,7 @@ import {
   UNKNOWN_AGENT_LABEL,
   UNTITLED_TASK_NAME,
 } from "@repo/features/task-wire";
-import { and, desc, eq, gte, inArray, isNull, ne, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import { Data, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import {
@@ -58,13 +58,16 @@ import {
 import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
 import { agentTable, type StoredArchive } from "../schemas/agent.js";
 import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
+import { descriptionRevision } from "../schemas/description-revision.js";
 import { inboxItem } from "../schemas/inbox.js";
+import { inboxMessage } from "../schemas/inbox-message.js";
 import { conversations } from "../schemas/storage.js";
 import { task, taskNumberCounter } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { taskPin } from "../schemas/task-pin.js";
 import { taskRead } from "../schemas/task-read.js";
 import { taskSectionEntry } from "../schemas/task-section.js";
+import { voiceCallTable } from "../schemas/voice-call.js";
 import { VISIBILITY, type Visibility } from "../storage-vocabulary.js";
 import { agentAutomationNameSql } from "./agent-name.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
@@ -1720,6 +1723,56 @@ const followingAgentsAndInbox = Effect.fnUntraced(function* (
   );
   yield* Database.use((db) =>
     db.update(inboxItem).set({ organizationId }).where(eq(inboxItem.taskId, taskId)),
+  );
+  yield* Database.use((db) => {
+    const conversationsOfTask = db
+      .select({ id: agentTable.conversationId })
+      .from(agentTable)
+      .where(eq(agentTable.taskId, taskId));
+
+    return db
+      .update(conversations)
+      .set({ organizationId })
+      .where(
+        or(
+          inArray(conversations.id, conversationsOfTask),
+          inArray(conversations.parentConversationId, conversationsOfTask),
+        ),
+      );
+  });
+  yield* Database.use((db) =>
+    db
+      .update(inboxMessage)
+      .set({ organizationId })
+      .where(
+        or(
+          inArray(
+            inboxMessage.itemId,
+            db.select({ id: inboxItem.id }).from(inboxItem).where(eq(inboxItem.taskId, taskId)),
+          ),
+          inArray(
+            inboxMessage.agentId,
+            db.select({ id: agentTable.id }).from(agentTable).where(eq(agentTable.taskId, taskId)),
+          ),
+        ),
+      ),
+  );
+  yield* Database.use((db) =>
+    db
+      .update(voiceCallTable)
+      .set({ organizationId })
+      .where(
+        inArray(
+          voiceCallTable.agentId,
+          db.select({ id: agentTable.id }).from(agentTable).where(eq(agentTable.taskId, taskId)),
+        ),
+      ),
+  );
+  yield* Database.use((db) =>
+    db
+      .update(descriptionRevision)
+      .set({ organizationId })
+      .where(eq(descriptionRevision.taskId, taskId)),
   );
   yield* Database.use((db) =>
     db.update(attachment).set({ organizationId }).where(eq(attachment.taskId, taskId)),

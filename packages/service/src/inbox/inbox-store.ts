@@ -30,6 +30,7 @@ import {
 } from "@repo/database/models/manager-chat-messages";
 import { deleteThreadMessageQuotes } from "@repo/database/models/message-quotes";
 import { linkOrigins, readAgentOriginsUngated } from "@repo/database/models/origins";
+import { workspaceOfInboxItem } from "@repo/database/models/parent-workspace";
 import {
   QUIET_TASK_SUBJECT,
   quietTaskChecksTried,
@@ -718,7 +719,11 @@ const insertMessageRow = SqlSchema.findOneOption({
     Database.use((db) =>
       db
         .insert(inboxMessage)
-        .values({ ...message, createdAt: now })
+        .values({
+          ...message,
+          organizationId: workspaceOfInboxItem(message.itemId),
+          createdAt: now,
+        })
         .onConflictDoNothing()
         .returning({ id: inboxMessage.id }),
     ),
