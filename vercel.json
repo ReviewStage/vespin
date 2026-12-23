@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "main": true,
+      "agent/natural-keys-bounds": true,
       "**": false
     }
   },
