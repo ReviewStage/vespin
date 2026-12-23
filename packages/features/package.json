@@ -184,7 +184,7 @@
     "./emoji-model": "./src/emoji-model.js",
     "./emoji-wire": "./src/emoji-wire.js",
     "./slack-emoji": "./src/slack-emoji.js",
-    "./slack-emoji-names": "./src/slack-emoji-names.js",
+    "./slack-emoji-names": "./src/generated/slack-emoji-names.js",
     "./manager-connections-model": "./src/manager-connections-model.js",
     "./manager-face": "./src/manager-face.js",
     "./manager-face-ink": "./src/manager-face-ink.js",
