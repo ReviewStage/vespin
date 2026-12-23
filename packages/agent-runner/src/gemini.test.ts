@@ -20,6 +20,7 @@ import { afterEach, expect, vi } from "vitest";
 import { answerAgyContextHook } from "./agy-context.js";
 import { agyPath } from "./agy-install.js";
 import { AGY_MCP_RELAY_ARG, AGY_RELAY_BEARER } from "./agy-mcp.js";
+import { withInstructions } from "./launch-loop.js";
 import { AGY_PIN } from "./pins.js";
 import {
   GEMINI_EVENT,
@@ -1231,5 +1232,54 @@ it.effect(
         [false, true, true],
       );
       assert.equal(postedOf(service.applied, GEMINI_EVENT.PROMPT_ENDED).length, 2);
+    }),
+);
+
+it.effect.each([
+  { name: "the same instructions", told: [INSTRUCTIONS], resent: false },
+  { name: "older instructions", told: ["Older."], resent: true },
+  { name: "older then the same instructions", told: ["Older.", INSTRUCTIONS], resent: false },
+  { name: "the same then other instructions", told: [INSTRUCTIONS, "Other."], resent: true },
+  { name: "no instructions", told: [], resent: true },
+])(
+  "a resumed conversation that replays $name is told the current ones once, only where they differ",
+  ({ told, resent }) =>
+    Effect.gen(function* () {
+      const service = fakeService();
+
+      const replay = [...told.map((each) => withInstructions(each, "Hello.")), "Go on."].map(
+        (text) => ({
+          sessionUpdate: GEMINI_UPDATE.USER_MESSAGE_CHUNK,
+          content: { type: "text", text },
+        }),
+      );
+
+      const { agy, write, run } = yield* launch(
+        [
+          {
+            sessions: [FAKE_SESSION],
+            replay,
+            prompts: [{ updates: RECORDED_TURN }, { updates: RECORDED_TURN }],
+          },
+        ],
+        service,
+      );
+
+      yield* write({ ...CONFIG, warm: true, session: FAKE_SESSION });
+      yield* write(message("Once more.", LINE.FIRST));
+      yield* until(() => postedOf(service.applied, RUNNER_EVENT.IDLE).length === 1);
+      yield* write(message("And again.", LINE.SECOND));
+      yield* until(() => postedOf(service.applied, RUNNER_EVENT.IDLE).length === 2);
+      yield* write({ type: INPUT_LINE.RETIRE });
+      yield* Fiber.join(run);
+
+      const texts = [
+        resent ? withInstructions(INSTRUCTIONS, "Once more.") : "Once more.",
+        "And again.",
+      ];
+
+      expect(receivedParams(agy.spawned[0], "session/prompt")).toEqual(
+        texts.map((text) => ({ sessionId: FAKE_SESSION, prompt: [{ type: "text", text }] })),
+      );
     }),
 );

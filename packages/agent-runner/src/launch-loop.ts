@@ -59,8 +59,10 @@ export function merged(messages: readonly Outgoing[]): Outgoing {
   };
 }
 
+export const INSTRUCTIONS_OPENING = "<coder_instructions>\n";
+
 export function withInstructions(instructions: string, text: string): string {
-  return `<coder_instructions>\n${instructions}\n</coder_instructions>\n\n${text}`;
+  return `${INSTRUCTIONS_OPENING}${instructions}\n</coder_instructions>\n\n${text}`;
 }
 
 export const monotonicMillis = Effect.map(Clock.monotonicTimeNanos, (nanos) =>
