@@ -44,7 +44,13 @@ import type {
   GitHubRepositoryIssueAnswer,
   GitHubRepositoryPullRequestAnswer,
 } from "./github-repositories-wire.js";
-import { askLiveRead, type HostedPoll, hostedCall } from "./hosted-call.js";
+import {
+  admittedCall,
+  askLiveRead,
+  type HostedPoll,
+  hostedCall,
+  INPUT_REFUSED,
+} from "./hosted-call.js";
 import { HOSTED_CALL_FAILURE } from "./hosted-failure.js";
 import { HOSTED_DEADLINE, type HostedClient, hostedClient } from "./hosted-link.js";
 import { imageBodyOf, imageBodyUnread } from "./image-body.js";
@@ -105,7 +111,6 @@ import {
 import {
   type BlockCallFailure,
   BROWSER_TAB_RENAMES,
-  DESCRIPTION_COMMENT_CALL_FAILURE,
   type FollowerCallFailure,
   type ParentCallFailure,
   PICTURE_KEEP_FAILURE,
@@ -163,8 +168,6 @@ const KEEP_REFUSED = {
   (typeof DESCRIPTION_ATTACHMENT_REFUSAL)[keyof typeof DESCRIPTION_ATTACHMENT_REFUSAL],
   (typeof PICTURE_KEEP_FAILURE)[keyof typeof PICTURE_KEEP_FAILURE]
 >;
-
-const COMMENT_UNANSWERED = { failure: DESCRIPTION_COMMENT_CALL_FAILURE.UNANSWERED } as const;
 
 export type TaskMarks = Pick<TaskUpdateRequest, "pinned" | "pinPosition" | "readMark">;
 
@@ -305,18 +308,14 @@ export class HostedTaskClient {
     taskId: string,
     request: DescriptionCommentStart,
   ): Effect.Effect<TasksCommentAnswer, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(descriptionCommentStartRequestSchema)(request),
-    );
-
-    if (admitted === undefined) return Effect.succeed(COMMENT_UNANSWERED);
-
-    return Effect.map(
-      hostedCall(this.#hosted.descriptionComments.start, {
-        params: { id: taskId },
-        body: admitted,
-      }),
-      (started) => ("failure" in started ? bareFailure(started) : started.body),
+    return admittedCall(descriptionCommentStartRequestSchema, request, (admitted) =>
+      Effect.map(
+        hostedCall(this.#hosted.descriptionComments.start, {
+          params: { id: taskId },
+          body: admitted,
+        }),
+        (started) => ("failure" in started ? bareFailure(started) : started.body),
+      ),
     );
   }
 
@@ -325,50 +324,42 @@ export class HostedTaskClient {
     threadId: string,
     request: DescriptionCommentActionRequest,
   ): Effect.Effect<TasksCommentAnswer, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(descriptionCommentActionRequestSchema)(request),
-    );
-
-    if (admitted === undefined) return Effect.succeed(COMMENT_UNANSWERED);
-
-    return Effect.map(
-      hostedCall(this.#hosted.descriptionComments.act, {
-        params: { id: taskId, thread: threadId },
-        body: admitted,
-      }),
-      (acted) => ("failure" in acted ? bareFailure(acted) : acted),
+    return admittedCall(descriptionCommentActionRequestSchema, request, (admitted) =>
+      Effect.map(
+        hostedCall(this.#hosted.descriptionComments.act, {
+          params: { id: taskId, thread: threadId },
+          body: admitted,
+        }),
+        (acted) => ("failure" in acted ? bareFailure(acted) : acted),
+      ),
     );
   }
 
   startMediaComment(
     request: DescriptionCommentStart,
   ): Effect.Effect<TasksCommentAnswer, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(descriptionCommentMediaStartSchema)(request));
-
-    if (admitted === undefined) return Effect.succeed(COMMENT_UNANSWERED);
-
-    return Effect.map(
-      hostedCall(this.#hosted.mediaComments.start, {
-        params: { id: admitted.media.id },
-        body: admitted,
-      }),
-      (started) => ("failure" in started ? bareFailure(started) : started.body),
+    return admittedCall(descriptionCommentMediaStartSchema, request, (admitted) =>
+      Effect.map(
+        hostedCall(this.#hosted.mediaComments.start, {
+          params: { id: admitted.media.id },
+          body: admitted,
+        }),
+        (started) => ("failure" in started ? bareFailure(started) : started.body),
+      ),
     );
   }
 
   startPageComment(
     request: DescriptionCommentStart,
   ): Effect.Effect<TasksCommentAnswer, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(descriptionCommentPageStartSchema)(request));
-
-    if (admitted === undefined) return Effect.succeed(COMMENT_UNANSWERED);
-
-    return Effect.map(
-      hostedCall(this.#hosted.pageComments.start, {
-        params: { id: admitted.page.id },
-        body: admitted,
-      }),
-      (started) => ("failure" in started ? bareFailure(started) : started.body),
+    return admittedCall(descriptionCommentPageStartSchema, request, (admitted) =>
+      Effect.map(
+        hostedCall(this.#hosted.pageComments.start, {
+          params: { id: admitted.page.id },
+          body: admitted,
+        }),
+        (started) => ("failure" in started ? bareFailure(started) : started.body),
+      ),
     );
   }
 
@@ -376,18 +367,14 @@ export class HostedTaskClient {
     threadId: string,
     request: DescriptionCommentActionRequest,
   ): Effect.Effect<TasksCommentAnswer, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(descriptionCommentActionRequestSchema)(request),
-    );
-
-    if (admitted === undefined) return Effect.succeed(COMMENT_UNANSWERED);
-
-    return Effect.map(
-      hostedCall(this.#hosted.mediaComments.act, {
-        params: { thread: threadId },
-        body: admitted,
-      }),
-      (acted) => ("failure" in acted ? bareFailure(acted) : acted),
+    return admittedCall(descriptionCommentActionRequestSchema, request, (admitted) =>
+      Effect.map(
+        hostedCall(this.#hosted.mediaComments.act, {
+          params: { thread: threadId },
+          body: admitted,
+        }),
+        (acted) => ("failure" in acted ? bareFailure(acted) : acted),
+      ),
     );
   }
 
@@ -395,16 +382,14 @@ export class HostedTaskClient {
     threadId: string,
     readMark: ReadMark,
   ): Effect.Effect<TasksCommentMarkAnswer, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(commentReadMarkRequestSchema)({ readMark }));
-
-    if (admitted === undefined) return Effect.succeed({ failure: TASK_CALL_FAILURE.UNANSWERED });
-
-    return Effect.map(
-      hostedCall(this.#hosted.mediaComments.markRead, {
-        params: { thread: threadId },
-        body: admitted,
-      }),
-      (marked) => ("failure" in marked ? bareFailure(marked) : marked),
+    return admittedCall(commentReadMarkRequestSchema, { readMark }, (admitted) =>
+      Effect.map(
+        hostedCall(this.#hosted.mediaComments.markRead, {
+          params: { thread: threadId },
+          body: admitted,
+        }),
+        (marked) => ("failure" in marked ? bareFailure(marked) : marked),
+      ),
     );
   }
 
@@ -421,12 +406,10 @@ export class HostedTaskClient {
   mediaCommentCounts(
     ids: readonly string[],
   ): Effect.Effect<TasksMediaCommentCountsAnswer, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(mediaCommentCountsRequestSchema)({ ids }));
-
-    if (admitted === undefined) return Effect.succeed({ failure: TASK_CALL_FAILURE.UNANSWERED });
-
-    return Effect.map(hostedCall(this.#hosted.mediaComments.counts, admitted), (counted) =>
-      "failure" in counted ? { failure: TASK_CALL_FAILURE.UNANSWERED } : counted,
+    return admittedCall(mediaCommentCountsRequestSchema, { ids }, (admitted) =>
+      Effect.map(hostedCall(this.#hosted.mediaComments.counts, admitted), (counted) =>
+        "failure" in counted ? { failure: TASK_CALL_FAILURE.UNANSWERED } : counted,
+      ),
     );
   }
 
@@ -500,15 +483,13 @@ export class HostedTaskClient {
     never,
     HttpClient.HttpClient
   > {
-    const admitted = Result.getOrUndefined(readEither(descriptionEditRequestSchema)(edit));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return Effect.map(
-      hostedCall(
-        this.#hosted.tasks.editDescription,
-        { params: { id: taskId }, body: admitted },
-        keyedReading(key),
+      admittedCall(descriptionEditRequestSchema, edit, (admitted) =>
+        hostedCall(
+          this.#hosted.tasks.editDescription,
+          { params: { id: taskId }, body: admitted },
+          keyedReading(key),
+        ),
       ),
       (edited) =>
         "failure" in edited
@@ -541,14 +522,14 @@ export class HostedTaskClient {
     never,
     HttpClient.HttpClient
   > {
-    const admitted = Result.getOrUndefined(readEither(taskUpdateRequestSchema)({ repository }));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return Effect.map(this.#update(taskId, admitted), (changed) =>
-      "failure" in changed
-        ? failedAs(changed, [TASK_CALL_FAILURE.REPOSITORY_NOT_REACHABLE])
-        : succeeded(changed),
+    return Effect.map(
+      admittedCall(taskUpdateRequestSchema, { repository }, (admitted) =>
+        this.#update(taskId, admitted),
+      ),
+      (changed) =>
+        "failure" in changed
+          ? failedAs(changed, [TASK_CALL_FAILURE.REPOSITORY_NOT_REACHABLE])
+          : succeeded(changed),
     );
   }
 
@@ -556,17 +537,17 @@ export class HostedTaskClient {
     taskId: string,
     workspaceId: string,
   ): Effect.Effect<TaskCallResult<TaskWritten, TaskCallFailure>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(taskUpdateRequestSchema)({ workspaceId }));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return Effect.map(this.#update(taskId, admitted), (changed) =>
-      "failure" in changed
-        ? failedAs(changed, [
-            TASK_CALL_FAILURE.NOT_FOUND,
-            TASK_CALL_FAILURE.REPOSITORY_NOT_REACHABLE,
-          ])
-        : succeeded(changed),
+    return Effect.map(
+      admittedCall(taskUpdateRequestSchema, { workspaceId }, (admitted) =>
+        this.#update(taskId, admitted),
+      ),
+      (changed) =>
+        "failure" in changed
+          ? failedAs(changed, [
+              TASK_CALL_FAILURE.NOT_FOUND,
+              TASK_CALL_FAILURE.REPOSITORY_NOT_REACHABLE,
+            ])
+          : succeeded(changed),
     );
   }
 
@@ -574,15 +555,13 @@ export class HostedTaskClient {
     taskId: string,
     block: TaskBlockRequest,
   ): Effect.Effect<TaskCallResult<TaskWritten, BlockCallFailure>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(taskBlockRequestSchema)(block));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return Effect.map(
-      hostedCall(
-        this.#hosted.tasks.block,
-        { params: { id: taskId }, body: admitted },
-        { as: TASK_BLOCK_RENAMES },
+      admittedCall(taskBlockRequestSchema, block, (admitted) =>
+        hostedCall(
+          this.#hosted.tasks.block,
+          { params: { id: taskId }, body: admitted },
+          { as: TASK_BLOCK_RENAMES },
+        ),
       ),
       (changed) => ("failure" in changed ? failedResult(changed) : succeeded(writtenOf(changed))),
     );
@@ -592,15 +571,13 @@ export class HostedTaskClient {
     taskId: string,
     parent: TaskParentRequest,
   ): Effect.Effect<TaskCallResult<TaskWritten, ParentCallFailure>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(taskParentRequestSchema)(parent));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return Effect.map(
-      hostedCall(
-        this.#hosted.tasks.parent,
-        { params: { id: taskId }, body: admitted },
-        { as: TASK_RENAMES },
+      admittedCall(taskParentRequestSchema, parent, (admitted) =>
+        hostedCall(
+          this.#hosted.tasks.parent,
+          { params: { id: taskId }, body: admitted },
+          { as: TASK_RENAMES },
+        ),
       ),
       (changed) => ("failure" in changed ? failedResult(changed) : succeeded(writtenOf(changed))),
     );
@@ -610,15 +587,13 @@ export class HostedTaskClient {
     taskId: string,
     relation: TaskRelationChangeRequest,
   ): Effect.Effect<TaskCallResult<TaskWritten, RelationCallFailure>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(taskRelationChangeRequestSchema)(relation));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return Effect.map(
-      hostedCall(
-        this.#hosted.tasks.relation,
-        { params: { id: taskId }, body: admitted },
-        { as: TASK_BLOCK_RENAMES },
+      admittedCall(taskRelationChangeRequestSchema, relation, (admitted) =>
+        hostedCall(
+          this.#hosted.tasks.relation,
+          { params: { id: taskId }, body: admitted },
+          { as: TASK_BLOCK_RENAMES },
+        ),
       ),
       (changed) => ("failure" in changed ? failedResult(changed) : succeeded(writtenOf(changed))),
     );
@@ -1071,7 +1046,7 @@ export class HostedTaskClient {
   ): Effect.Effect<TaskCallResult<TaskStarted, StartCallFailure>, never, HttpClient.HttpClient> {
     const admitted = Result.getOrUndefined(readEither(taskCreateRequestSchema)(request));
 
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+    if (admitted === undefined) return Effect.succeed({ ok: false, ...INPUT_REFUSED });
     const deadline = admitted.agent === undefined ? HOSTED_DEADLINE.USUAL : HOSTED_DEADLINE.START;
 
     const reading = {

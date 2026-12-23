@@ -999,7 +999,10 @@ export const tasksMediaCommentCountsParamsSchema = mediaCommentCountsRequestSche
 
 export const tasksMediaCommentCountsAnswerSchema = EffectSchema.Union([
   descriptionCommentMediaCountsAnswerSchema,
-  EffectSchema.Struct({ failure: EffectSchema.Literal(TASK_CALL_FAILURE.UNANSWERED) }),
+  EffectSchema.Struct({
+    failure: EffectSchema.Literal(TASK_CALL_FAILURE.UNANSWERED),
+    cause: EffectSchema.optionalKey(failureFactsSchema),
+  }),
 ]);
 
 export type TasksMediaCommentCountsAnswer = typeof tasksMediaCommentCountsAnswerSchema.Type;
