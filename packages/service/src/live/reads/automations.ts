@@ -18,9 +18,13 @@ import {
   automationRunSync,
   automationSync,
   conversationsSync,
+  githubPersonalTokenSync,
+  githubRepositoryReadSync,
   managerMemberSync,
   memberSync,
   messagesSync,
+  originLinkSync,
+  taskSync,
   turnsSync,
 } from "@repo/database/sync/tables";
 import type { AgentFailure } from "@repo/features/agent-wire";
@@ -69,6 +73,10 @@ const AUTOMATION_READS = [
   conversationsSync,
   memberSync,
   managerMemberSync,
+  githubPersonalTokenSync,
+  githubRepositoryReadSync,
+  taskSync,
+  originLinkSync,
 ];
 
 const runChild = alias(agentTable, "run_child");

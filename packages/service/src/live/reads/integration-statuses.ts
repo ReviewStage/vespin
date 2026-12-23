@@ -2,7 +2,7 @@ import { queryBuilder } from "@repo/database/core/query";
 import { workspaceReachableBy } from "@repo/database/models/workspace-store";
 import { integrationConnection } from "@repo/database/schemas/integration";
 import { TOPIC } from "@repo/database/sync/notification";
-import { integrationConnectionSync } from "@repo/database/sync/tables";
+import { integrationConnectionSync, memberSync } from "@repo/database/sync/tables";
 import { INTEGRATION_STATUSES_READ } from "@repo/features/integration-live";
 import { INTEGRATION_PROVIDER_LIST } from "@repo/features/integration-wire";
 import { and, eq, sql } from "drizzle-orm";
@@ -15,7 +15,7 @@ import { instantParam } from "../../sync/live-param.js";
 import { bindLiveRead, liveRowsStatement, QUIET_LOOK } from "../live-read-binding.js";
 
 export const integrationStatusesRead = bindLiveRead(INTEGRATION_STATUSES_READ, {
-  reads: [integrationConnectionSync],
+  reads: [integrationConnectionSync, memberSync],
   look: QUIET_LOOK,
   topics: ({ userId }) => [[TOPIC.ACCOUNT_INTEGRATIONS, userId]],
   statements: ({ userId, workspaceId, issuedSince }) => ({

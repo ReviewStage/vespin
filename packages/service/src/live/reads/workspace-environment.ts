@@ -3,7 +3,7 @@ import { workspaceReachableBy } from "@repo/database/models/workspace-store";
 import { user } from "@repo/database/schemas/auth";
 import { workspaceEnvironmentVariable as variable } from "@repo/database/schemas/workspace-environment-variable";
 import { TOPIC } from "@repo/database/sync/notification";
-import { memberSync, workspaceEnvironmentVariableSync } from "@repo/database/sync/tables";
+import { memberSync, userSync, workspaceEnvironmentVariableSync } from "@repo/database/sync/tables";
 import { WORKSPACE_ENVIRONMENT_READ } from "@repo/features/workspace-environment-live";
 import { and, eq } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -17,7 +17,7 @@ const creator = alias(user, "creator");
 const updater = alias(user, "updater");
 
 export const workspaceEnvironmentRead = bindLiveRead(WORKSPACE_ENVIRONMENT_READ, {
-  reads: [workspaceEnvironmentVariableSync, memberSync],
+  reads: [workspaceEnvironmentVariableSync, memberSync, userSync],
   topics: ({ userId, workspaceId }) => [
     [TOPIC.WORKSPACE_ENVIRONMENT, workspaceId],
     [TOPIC.ACCOUNT, userId],

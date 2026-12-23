@@ -286,6 +286,8 @@ export const managerThreadsRead = bindLiveRead(MANAGER_THREADS_READ, {
     inboxMessageSync,
     managerChatReactionSync,
     managerChatPinSync,
+    slackAgentThreadSync,
+    attachmentSync,
     agentSync,
     memberSync,
     userSync,
