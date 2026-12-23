@@ -6,7 +6,6 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { INTEGRATION_ROW_STATUS } from "../integration-vocabulary.js";
-import { agentTable } from "../schemas/agent.js";
 import { member, user } from "../schemas/auth.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { integrationConnection } from "../schemas/integration.js";
@@ -364,26 +363,6 @@ const findUnresolvedConnections = SqlSchema.findAll({
     ),
 });
 
-const findLatestRepository = SqlSchema.findOneOption({
-  Request: Schema.Struct({ organizationId: Schema.String, userId: Schema.String }),
-  Result: Schema.Struct({ repository: Schema.String }),
-  execute: ({ organizationId, userId }) =>
-    Database.use((db) =>
-      db
-        .select({ repository: sql<string>`${agentTable.repository}` })
-        .from(agentTable)
-        .where(
-          and(
-            eq(agentTable.organizationId, organizationId),
-            eq(agentTable.userId, userId),
-            isNotNull(agentTable.repository),
-          ),
-        )
-        .orderBy(desc(agentTable.createdAt))
-        .limit(1),
-    ),
-});
-
 const SlackThreadSchema = Schema.Struct({
   organizationId: Schema.String,
   channelId: Schema.String,
@@ -391,6 +370,15 @@ const SlackThreadSchema = Schema.Struct({
 });
 
 export type SlackThread = typeof SlackThreadSchema.Type;
+
+const SlackThreadOriginSchema = Schema.Literals(Object.values(SLACK_THREAD_ORIGIN));
+
+const SlackHeldThreadSchema = Schema.Struct({
+  ...SlackThreadSchema.fields,
+  origin: SlackThreadOriginSchema,
+});
+
+export type SlackHeldThread = typeof SlackHeldThreadSchema.Type;
 
 export type SlackAgentThread = SlackThread & {
   readonly agentId: string;
@@ -413,7 +401,7 @@ const insertAgentThread = SqlSchema.void({
     agentId: Schema.String,
     userId: Schema.String,
     postedTurnId: Schema.NullOr(Schema.String),
-    origin: Schema.Literals(Object.values(SLACK_THREAD_ORIGIN)),
+    origin: SlackThreadOriginSchema,
     startTs: Schema.NullOr(Schema.String),
     now: Schema.Date,
   }),
@@ -468,13 +456,23 @@ const updateAgentThread = SqlSchema.void({
     ),
 });
 
+const SlackThreadHolderSchema = Schema.Struct({
+  agentId: Schema.String,
+  userId: Schema.String,
+  origin: SlackThreadOriginSchema,
+});
+
 const findAgentThread = SqlSchema.findOneOption({
   Request: SlackThreadSchema,
-  Result: Schema.Struct({ agentId: Schema.String, userId: Schema.String }),
+  Result: SlackThreadHolderSchema,
   execute: ({ organizationId, channelId, threadTs }) =>
     Database.use((db) =>
       db
-        .select({ agentId: slackAgentThread.agentId, userId: slackAgentThread.userId })
+        .select({
+          agentId: slackAgentThread.agentId,
+          userId: slackAgentThread.userId,
+          origin: slackAgentThread.origin,
+        })
         .from(slackAgentThread)
         .where(
           and(
@@ -507,7 +505,7 @@ const postedThread = alias(slackAgentThread, "posted_thread");
 
 const claimThreadTurn = SqlSchema.findOneOption({
   Request: Schema.Struct({ agentId: Schema.String, turnId: Schema.String }),
-  Result: SlackThreadSchema,
+  Result: SlackHeldThreadSchema,
   execute: ({ agentId, turnId }) =>
     Database.use((db) =>
       db
@@ -542,25 +540,28 @@ const claimThreadTurn = SqlSchema.findOneOption({
           organizationId: slackAgentThread.organizationId,
           channelId: slackAgentThread.channelId,
           threadTs: slackAgentThread.threadTs,
+          origin: slackAgentThread.origin,
         }),
     ),
 });
 
 const findCurrentThread = SqlSchema.findOneOption({
-  Request: Schema.Struct({ agentId: Schema.String }),
-  Result: SlackThreadSchema,
-  execute: ({ agentId }) =>
+  Request: Schema.Struct({ agentId: Schema.String, channelId: Schema.NullOr(Schema.String) }),
+  Result: SlackHeldThreadSchema,
+  execute: ({ agentId, channelId }) =>
     Database.use((db) =>
       db
         .select({
           organizationId: slackAgentThread.organizationId,
           channelId: slackAgentThread.channelId,
           threadTs: slackAgentThread.threadTs,
+          origin: slackAgentThread.origin,
         })
         .from(slackAgentThread)
         .where(
           and(
             eq(slackAgentThread.agentId, agentId),
+            channelId === null ? undefined : eq(slackAgentThread.channelId, channelId),
             sql`${slackAgentThread.activeAt} > ${NOT_YET_ACTIVE}`,
           ),
         )
@@ -600,7 +601,7 @@ const findChatRoot = SqlSchema.findOneOption({
 
 const findThreadOfChatRoot = SqlSchema.findOneOption({
   Request: Schema.Struct({ agentId: Schema.String, root: Schema.String }),
-  Result: SlackThreadSchema,
+  Result: SlackHeldThreadSchema,
   execute: ({ agentId, root }) =>
     Database.use((db) =>
       db
@@ -608,6 +609,7 @@ const findThreadOfChatRoot = SqlSchema.findOneOption({
           organizationId: slackAgentThread.organizationId,
           channelId: slackAgentThread.channelId,
           threadTs: slackAgentThread.threadTs,
+          origin: slackAgentThread.origin,
         })
         .from(slackAgentThread)
         .where(and(eq(slackAgentThread.agentId, agentId), eq(slackAgentThread.chatRoot, root))),
@@ -1332,16 +1334,6 @@ export function slackUnresolvedConnections(
   return findUnresolvedConnections(organizationId);
 }
 
-export function slackStartRepository(
-  organizationId: string,
-  userId: string,
-): TaskStoreEffect<Option.Option<string>> {
-  return Effect.map(
-    findLatestRepository({ organizationId, userId }),
-    Option.map((row) => row.repository),
-  );
-}
-
 export function recordSlackAgentThread(thread: NewSlackAgentThread): TaskStoreEffect<void> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
     insertAgentThread({
@@ -1367,25 +1359,28 @@ export function slackAgentThreadAt(
   organizationId: string,
   channelId: string,
   threadTs: string,
-): TaskStoreEffect<Option.Option<{ readonly agentId: string; readonly userId: string }>> {
+): TaskStoreEffect<Option.Option<typeof SlackThreadHolderSchema.Type>> {
   return findAgentThread({ organizationId, channelId, threadTs });
 }
 
 export function claimSlackThreadTurn(
   agentId: string,
   turnId: string,
-): TaskStoreEffect<Option.Option<SlackThread>> {
+): TaskStoreEffect<Option.Option<SlackHeldThread>> {
   return claimThreadTurn({ agentId, turnId });
 }
 
-export function currentSlackThread(agentId: string): TaskStoreEffect<Option.Option<SlackThread>> {
-  return findCurrentThread({ agentId });
+export function currentSlackThread(
+  agentId: string,
+  channelId?: string,
+): TaskStoreEffect<Option.Option<SlackHeldThread>> {
+  return findCurrentThread({ agentId, channelId: channelId ?? null });
 }
 
 export function slackThreadOfChatRoot(
   agentId: string,
   root: string,
-): TaskStoreEffect<Option.Option<SlackThread>> {
+): TaskStoreEffect<Option.Option<SlackHeldThread>> {
   return findThreadOfChatRoot({ agentId, root });
 }
 
@@ -1447,4 +1442,3 @@ export function claimSlackThreadChatRoot(
     return Option.map(yield* findChatRoot(thread), (row) => row.chatRoot);
   });
 }
-

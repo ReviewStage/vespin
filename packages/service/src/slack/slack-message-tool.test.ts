@@ -15,7 +15,7 @@ import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
 import { accountPreference } from "@repo/database/schemas/preferences";
 import { messages } from "@repo/database/schemas/storage";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { calledPicturesOf } from "@repo/features/agent-pictures-model";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -640,6 +640,7 @@ it.layer(getTestDB())("send_slack_message's chat line", (it) => {
               organizationId: manager.organizationId,
               channelId: "D0001",
               threadTs: "1700000000.000101",
+              origin: SLACK_THREAD_ORIGIN.AGENT_POST,
             },
             posts: [undefined, "1700000000.000101"],
           },

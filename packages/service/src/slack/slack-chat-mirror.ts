@@ -47,6 +47,7 @@ import {
   type SlackUpload,
   type SlackWorkspaceBot,
   slackFailureWords,
+  slackThreadBot,
 } from "./slack-bot.js";
 import {
   type ChatAsk,
@@ -557,7 +558,7 @@ export function postChatReplyToSlack(
     const bot: SlackAgentBot =
       "member" in author
         ? { ...(yield* slack.forWorkspace(organizationId)), managerApp: false }
-        : yield* slack.forAgent(manager);
+        : yield* slackThreadBot(slack, manager, thread.value);
 
     if (!bot.connected) return false;
 

@@ -19,7 +19,11 @@ import {
 } from "@repo/database/models/slack-installation-store";
 import { slackManagerAppOfAgent } from "@repo/database/models/slack-manager-app-store";
 import type { TaskStoreEffect } from "@repo/database/models/task-store";
-import { SLACK_MANAGER_APP_STATE } from "@repo/database/storage-vocabulary";
+import {
+  SLACK_MANAGER_APP_STATE,
+  SLACK_THREAD_ORIGIN,
+  type SlackThreadOrigin,
+} from "@repo/database/storage-vocabulary";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { failureKind } from "@repo/runtime/effect";
 import type { WireRecord } from "@repo/wire";
@@ -1385,6 +1389,16 @@ function sharedBotFor(
 
     return voicedBy(bot, yield* slackSenderOf(agent));
   });
+}
+
+export function slackThreadBot(
+  slack: SlackBotService,
+  agent: Agent,
+  thread: { readonly origin: SlackThreadOrigin },
+): Effect.Effect<SlackAgentBot, StoreFailure, DatabaseServices> {
+  return thread.origin === SLACK_THREAD_ORIGIN.START
+    ? sharedBotFor(slack.forWorkspace, agent)
+    : slack.forAgent(agent);
 }
 
 export const slackBotConfigured: Effect.Effect<boolean, never, SlackBot | SlackApp> = Effect.gen(

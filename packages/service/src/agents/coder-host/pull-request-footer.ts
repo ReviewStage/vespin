@@ -14,7 +14,7 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { escapePattern } from "@repo/features/text-escape";
 import { Effect, Option, Predicate } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
-import { SlackBot, type SlackBotFailure } from "../../slack/slack-bot.js";
+import { SlackBot, type SlackBotFailure, slackThreadBot } from "../../slack/slack-bot.js";
 import { onPrivateSide } from "../answer-reach.js";
 import { workspaceStepOf } from "../written-mentions.js";
 
@@ -123,7 +123,7 @@ const chatLineSlackLink = (readerId: string, managerId: string, root: string) =>
 
     if (Option.isNone(manager)) return Option.none<string>();
     const slack = yield* SlackBot;
-    const bot = yield* slack.forAgent(manager.value);
+    const bot = yield* slackThreadBot(slack, manager.value, thread.value);
 
     return yield* slackLinkOrNone(bot.permalink(thread.value.channelId, thread.value.threadTs));
   });
