@@ -39,7 +39,7 @@ import {
   NOT_KEPT,
   type WriteDeclaration,
 } from "@repo/sync";
-import { Data, Effect, Schema, type Scope } from "effect";
+import { Data, Effect, Schema, type Scope, Stream } from "effect";
 import { type AppAccountPreferences, type AppHostReads, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
@@ -305,6 +305,37 @@ export function heldAccountPreferences(
 export interface PreferenceRows {
   readonly shown: () => readonly string[];
   readonly held: () => readonly string[];
+}
+
+export function holdToldPreferences(
+  preferences: Pick<HeldSlice<AccountPreferencesKey>, "hold">,
+  rows: PreferenceRows,
+  moved: Effect.Effect<Stream.Stream<void>, never, Scope.Scope> | undefined,
+  userId: string,
+): Effect.Effect<void> {
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const holding = new Set<string>();
+
+      const holdTold = Effect.suspend(() =>
+        Effect.forEach(
+          rows.held().filter((workspaceId) => !holding.has(workspaceId)),
+          (workspaceId) => {
+            holding.add(workspaceId);
+
+            return preferences.hold(new AccountPreferencesKey({ userId, workspaceId }));
+          },
+          { discard: true },
+        ),
+      );
+
+      yield* holdTold;
+
+      if (moved !== undefined) yield* Stream.runForEach(yield* moved, () => holdTold);
+
+      yield* Effect.never;
+    }),
+  );
 }
 
 export function agentDefaultWritten(
