@@ -10,7 +10,7 @@ import { NoteLine } from "./note-line.js";
 import { Press } from "./press.js";
 import { toneColor, useColors } from "./tokens/colors.js";
 import { LAYOUT_SIZE, MARK_SIZE, RADIUS, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
-import { STATUS_TONE } from "./tokens/status-tone.js";
+import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 import {
   NOTICE_MARK,
@@ -38,6 +38,11 @@ const NOTICE_GLYPH = {
   [NOTICE_MARK.RESOLVED]: GLYPH.RESOLVED,
   [NOTICE_MARK.USAGE_LIMIT_MOVED]: GLYPH.CARRY_ON,
 } as const satisfies Record<NoticeMark, Glyph>;
+
+const NOTICE_TONE: Partial<Record<NoticeMark, StatusTone>> = {
+  [NOTICE_MARK.GOAL_MET]: STATUS_TONE.COMPLETE,
+  [NOTICE_MARK.USAGE_LIMIT_MOVED]: STATUS_TONE.ATTENTION,
+};
 
 const styles = StyleSheet.create({
   card: {
@@ -271,11 +276,7 @@ export function NoticeRow({
         <NoteLine
           glyph={NOTICE_GLYPH[notice.mark]}
           words={notice.words}
-          glyphInk={
-            notice.mark === NOTICE_MARK.GOAL_MET
-              ? toneColor(colors, STATUS_TONE.COMPLETE)
-              : undefined
-          }
+          glyphInk={toneColor(colors, NOTICE_TONE[notice.mark] ?? STATUS_TONE.NEUTRAL)}
         />
       );
     case TRANSCRIPT_NOTICE.CONNECTION_LOST:

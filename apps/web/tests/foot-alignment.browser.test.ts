@@ -1,4 +1,5 @@
 import "../src/app/app.css";
+import { MessageContent } from "@repo/panel/ai-elements/message";
 import {
   BANNER_LOOK,
   Banner,
@@ -122,7 +123,7 @@ test("an unboxed turn end stays on the words' lines and a card spans the compose
             h(
               "div",
               { className: "agent-log-row" },
-              h("section", { className: "agent-log-box" }, "Usage limit"),
+              h(MessageContent, null, h("section", { className: "agent-log-box" }, "Usage limit")),
             ),
           ),
           h(
@@ -143,4 +144,10 @@ test("an unboxed turn end stays on the words' lines and a card spans the compose
   expect(edge(pane, "button", "right")).toBe(outer.right + CONTENT_INSET);
   expect(edge(pane, "section", "left")).toBe(outer.left);
   expect(edge(pane, "section", "right")).toBe(outer.right);
+
+  const card = pane.querySelector("section");
+  card?.scrollIntoView();
+  const box = card?.getBoundingClientRect() ?? new DOMRect();
+
+  expect(document.elementFromPoint(box.left + 1, box.top + box.height / 2)).toBe(card);
 });

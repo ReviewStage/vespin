@@ -1,6 +1,6 @@
 import type { HTMLAttributes, ReactNode } from "react";
 import { ICON_SIZE } from "../../icons/icon-size.js";
-import { GlyphSlot } from "../glyph-slot/glyph-slot.js";
+import { GLYPH_INK, type GlyphInk, GlyphSlot } from "../glyph-slot/glyph-slot.js";
 
 export const NOTE_LINE_LOOK = {
   CENTERED: "centered",
@@ -33,6 +33,7 @@ export function NoteLine({
   fill = false,
   selectable = false,
   glyph,
+  glyphInk = GLYPH_INK.MUTED,
   children,
   ...props
 }: HintProps &
@@ -42,6 +43,7 @@ export function NoteLine({
     fill?: boolean;
     selectable?: boolean;
     glyph?: ReactNode;
+    glyphInk?: GlyphInk;
     children: ReactNode;
   }): React.JSX.Element {
   return (
@@ -53,7 +55,11 @@ export function NoteLine({
       data-selectable={selectable ? "" : undefined}
       role={status ? "status" : undefined}
     >
-      {glyph === undefined ? null : <GlyphSlot size={ICON_SIZE.MEDIUM}>{glyph}</GlyphSlot>}
+      {glyph === undefined ? null : (
+        <GlyphSlot size={ICON_SIZE.MEDIUM} ink={glyphInk}>
+          {glyph}
+        </GlyphSlot>
+      )}
       {children}
     </p>
   );

@@ -16,6 +16,7 @@
     "./admin/chrome/page-header": "./src/admin/chrome/page-header.js",
     "./admin/admin-views": "./src/admin/admin-views.js",
     "./admin/gate-words": "./src/admin/gate-words.js",
+    "./ai-elements/message": "./src/ai-elements/message.js",
     "./admin/prefs": "./src/admin/prefs.js",
     "./admin/routing": "./src/admin/routing.js",
     "./admin/sources.css": "./src/admin/sources.css",
