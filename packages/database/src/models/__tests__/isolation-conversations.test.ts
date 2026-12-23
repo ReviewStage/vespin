@@ -24,6 +24,7 @@ import { Database } from "../../core/query.js";
 import { agentRead } from "../../schemas/agent-read.js";
 import { user } from "../../schemas/auth.js";
 import { claudeSessionEntries } from "../../schemas/claude-session-entry.js";
+import { runnerLine } from "../../schemas/runner-line.js";
 import { conversations, messages, turns } from "../../schemas/storage.js";
 import {
   CONVERSATION_KIND,
@@ -82,7 +83,12 @@ import {
   withNativeProjection,
 } from "../native-projection-store.js";
 import { claimRuntimeSession } from "../recorded-session.js";
-import { acceptRunnerLine, queueRunnerLine, runnerLinesPast } from "../runner-line-store.js";
+import {
+  ANY_LAUNCH,
+  acceptRunnerLine,
+  queueRunnerLine,
+  runnerLinesPast,
+} from "../runner-line-store.js";
 import { type ConversationTarget, readSentLine, storeWriter } from "../writer.js";
 
 it.layer(getTestDB())(
@@ -1206,6 +1212,28 @@ it.layer(getTestDB())(
         Effect.map(runnerLinesPast(userId, agentId, { launch, after, limit: LIMIT }), (lines) =>
           lines.map((line) => line.text),
         );
+
+      it.effect("a line queued again keeps one row, on the launch that first claimed it", () =>
+        Effect.gen(function* () {
+          const owner = yield* openAccount;
+          const lineId = yield* lineSent(owner, "sent twice");
+          const line = { agentId: owner.agentId, text: "sent twice", lineId };
+
+          const first = yield* queueRunnerLine(owner.userId, { ...line, launch: ANY_LAUNCH });
+          const again = yield* queueRunnerLine(owner.userId, { ...line, launch: LAUNCH.FIRST });
+          const late = yield* queueRunnerLine(owner.userId, { ...line, launch: LAUNCH.NEXT });
+
+          const rows = yield* Effect.flatMap(Database, (db) =>
+            db
+              .select({ seq: runnerLine.seq, launch: runnerLine.launch })
+              .from(runnerLine)
+              .where(eq(runnerLine.agentId, owner.agentId)),
+          );
+
+          expect([again, late]).toStrictEqual([first, first]);
+          expect(rows).toStrictEqual([{ seq: Option.getOrThrow(first), launch: LAUNCH.FIRST }]);
+        }),
+      );
 
       it.effect("no account queues for, reads, or acknowledges another's agent", () =>
         Effect.gen(function* () {

@@ -31,6 +31,7 @@ type EntryEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
 const PAGE_ENTRIES = 20_000;
 const PAGE_BYTES = 2 * 1024 * 1024;
+const PAGE_STEP_ENTRIES = 64;
 
 const { CODEX_PROJECT, CURSOR_PROJECT } = RUNNER_TRANSCRIPTS;
 
@@ -306,37 +307,45 @@ const findPage = SqlSchema.findAll({
       const inResume = client`(stored.id >= ${startFrom} or stored.resume_role is null or stored.resume_role = ${RESUME_ROLE.OTHER})`;
 
       const nextAfter = (from: Statement.Fragment) => client`(
-        select candidate.id, candidate.entry, candidate.blob_bytes from (${eachProjectKey(
+        select candidate.* from (${eachProjectKey(
           client,
           projectKey,
           (key) => client`(
-            select stored.id, stored.entry, stored.blob_bytes from claude_session_entries stored
+            select stored.id, stored.entry, stored.blob_keys, stored.blob_bytes
+              from claude_session_entries stored
               where stored.conversation_id = ${conversationId}
                 and stored.project_key = ${key} and stored.session_id = ${sessionId}
                 and ${ofSubpath}
                 and stored.id > ${from}
                 and ${inResume}
-              order by stored.subpath, stored.id limit 1)`,
+              order by stored.subpath, stored.id limit ${PAGE_STEP_ENTRIES})`,
         )}) candidate
-          order by candidate.id limit 1)`;
+          order by candidate.id limit ${PAGE_STEP_ENTRIES})`;
+
+      const place = client`row_number() over (order by step.id)`;
+      const bytes = client`octet_length(step.entry::text)::bigint + coalesce(step.blob_bytes, 0)`;
+      const reached = client`sum(${bytes}) over (order by step.id)`;
 
       return client`
-        with recursive walk(id, n, running) as (
-          (select step.id, 1, octet_length(step.entry::text)::bigint + coalesce(step.blob_bytes, 0)
+        with recursive walk(id, n, running, bytes, entry, blob_keys) as (
+          (select step.id, ${place}, ${reached}::bigint, ${bytes}, step.entry::text, step.blob_keys
             from ${nextAfter(client`${after ?? 0}`)} step
             join conversations on conversations.id = ${conversationId}
             where conversations.user_id = ${userId})
           union all
-          (select step.id, walk.n + 1,
-              walk.running + octet_length(step.entry::text) + coalesce(step.blob_bytes, 0)
+          (select step.id, walk.n + ${place}, (walk.running + ${reached})::bigint, ${bytes},
+              step.entry::text, step.blob_keys
             from walk cross join lateral ${nextAfter(client.literal("walk.id"))} step
-            where walk.n <= ${PAGE_ENTRIES} and (walk.n = 1 or walk.running <= ${PAGE_BYTES}))
+            where walk.n % ${PAGE_STEP_ENTRIES} = 0 and walk.n <= ${PAGE_ENTRIES}
+              and walk.running <= ${PAGE_BYTES})
         )
         select walk.id::text as id,
           case when walk.n <= ${PAGE_ENTRIES} and (walk.n = 1 or walk.running <= ${PAGE_BYTES})
-            then stored.entry::text end as entry,
-          stored.blob_keys as "blobKeys"
-          from walk join claude_session_entries stored on stored.id = walk.id
+            then walk.entry end as entry,
+          walk.blob_keys as "blobKeys"
+          from walk
+          where walk.n <= ${PAGE_ENTRIES + 1}
+            and (walk.n <= 2 or walk.running - walk.bytes <= ${PAGE_BYTES})
           order by walk.id`;
     }),
 });
