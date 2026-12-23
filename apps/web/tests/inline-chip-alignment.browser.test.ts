@@ -9,7 +9,7 @@ import { expect, onTestFinished, test } from "vitest";
 
 Object.assign(document.documentElement.dataset, { uiProfile: "web", uiDensity: "compact" });
 
-function glyphBox(glyph: ReactNode): { height: number; offCenter: number } {
+function glyphBox(glyph: ReactNode) {
   const line = document.body.appendChild(document.createElement("p"));
   const root = createRoot(line);
 
