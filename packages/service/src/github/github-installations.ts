@@ -186,6 +186,27 @@ const lockMemberRole = SqlSchema.findOneOption({
     ),
 });
 
+const findInstallationByAccountId = SqlSchema.findOneOption({
+  Request: Schema.Number,
+  Result: Schema.Struct({
+    organizationId: Schema.String,
+    accountLogin: Schema.String,
+    status: InstallationStatusSchema,
+  }),
+  execute: (accountId) =>
+    Database.use((db) =>
+      db
+        .select({
+          organizationId: githubInstallation.organizationId,
+          accountLogin: githubInstallation.accountLogin,
+          status: githubInstallation.status,
+        })
+        .from(githubInstallation)
+        .where(eq(githubInstallation.accountId, accountId))
+        .limit(1),
+    ),
+});
+
 const lockInstallationByAccountId = SqlSchema.findOneOption({
   Request: Schema.Number,
   Result: Schema.Struct({
@@ -452,14 +473,14 @@ export function linkInstallationAs(
   installation: ConnectedInstallation,
 ): Effect.Effect<LinkOutcome, StoreFailure, DatabaseServices> {
   const checked = Effect.gen(function* () {
-    const existing = yield* lockInstallationByAccountId(installation.accountId);
+    const seen = yield* findInstallationByAccountId(installation.accountId);
 
     if (
-      Option.isSome(existing) &&
-      existing.value.organizationId !== organizationId &&
-      existing.value.status !== GITHUB_INSTALLATION_STATUS.DELETED
+      Option.isSome(seen) &&
+      seen.value.organizationId !== organizationId &&
+      seen.value.status !== GITHUB_INSTALLATION_STATUS.DELETED
     ) {
-      const sourceOrganizationId = existing.value.organizationId;
+      const sourceOrganizationId = seen.value.organizationId;
 
       const { first: sourceStanding, second: targetStanding } = yield* lockTwoMemberRoles(
         userId,
@@ -475,21 +496,31 @@ export function linkInstallationAs(
         return LINK_OUTCOME.ALREADY_CONNECTED;
       }
 
-      const now = yield* DateTime.nowAsDate;
-      const { suspended, ...ids } = installation;
+      const locked = yield* lockInstallationByAccountId(installation.accountId);
 
-      const status = suspended
-        ? GITHUB_INSTALLATION_STATUS.SUSPENDED
-        : GITHUB_INSTALLATION_STATUS.ACTIVE;
+      if (
+        Option.isSome(locked) &&
+        locked.value.organizationId === sourceOrganizationId &&
+        locked.value.status !== GITHUB_INSTALLATION_STATUS.DELETED
+      ) {
+        const now = yield* DateTime.nowAsDate;
+        const { suspended, ...ids } = installation;
 
-      yield* transferInstallationByAccountId({ organizationId, ...ids, status, now });
-      yield* migrateWorkspaceUncheckedAppRepositories(sourceOrganizationId, organizationId, [
-        existing.value.accountLogin,
-        installation.accountLogin,
-      ]);
-      yield* clearGitHubApprovalRequest(organizationId);
+        const status = suspended
+          ? GITHUB_INSTALLATION_STATUS.SUSPENDED
+          : GITHUB_INSTALLATION_STATUS.ACTIVE;
 
-      return LINK_OUTCOME.LINKED;
+        yield* transferInstallationByAccountId({ organizationId, ...ids, status, now });
+        yield* migrateWorkspaceUncheckedAppRepositories(sourceOrganizationId, organizationId, [
+          locked.value.accountLogin,
+          installation.accountLogin,
+        ]);
+        yield* clearGitHubApprovalRequest(organizationId);
+
+        return LINK_OUTCOME.LINKED;
+      }
+
+      return yield* linkInstallation(organizationId, installation);
     }
 
     const standing = yield* lockMemberRole({ userId, organizationId });

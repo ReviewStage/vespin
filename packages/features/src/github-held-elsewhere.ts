@@ -9,6 +9,8 @@ export const GITHUB_HELD_WORDS = {
     TAIL: ".",
   },
   MOVE_LINE: "Repositories and webhooks will move to this workspace.",
+  MOVE: "Move ",
+  FROM: " from ",
   MOVE_PREFIX: "Move from ",
   MOVING: "Moving",
 } as const;

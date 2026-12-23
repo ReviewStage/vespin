@@ -264,10 +264,15 @@ test("offers 1-click move when the user manages both the source and target works
   );
 
   const moveButton = [...document.body.querySelectorAll("button")].find((one) =>
-    one.textContent?.includes("Move from Ada Lovelace"),
+    one.textContent?.includes("Move acme-org from Ada Lovelace"),
   );
 
   expect(moveButton).toBeDefined();
+  expect(
+    [...document.body.querySelectorAll("button")].some((one) =>
+      one.textContent?.includes("Connect a different account"),
+    ),
+  ).toBe(true);
   await act(async () => moveButton?.click());
   await vi.waitFor(() =>
     expect(sent).toEqual([{ workspaceId: WORKSPACE_ID, sourceWorkspaceId: "workspace-personal" }]),

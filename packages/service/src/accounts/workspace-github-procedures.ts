@@ -68,7 +68,7 @@ export function workspaceGithubProcedures(seams: WorkspaceGithubProcedureSeams) 
         return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
       }
 
-      yield* hostedStoreOrUnavailable(workspaceMacSeedsWarmed(input.workspaceId));
+      yield* workspaceMacSeedsWarmed(input.workspaceId).pipe(Effect.ignore);
 
       const workspace = yield* hostedStoreOrUnavailable(
         workspaceOf(context.userId, input.workspaceId),

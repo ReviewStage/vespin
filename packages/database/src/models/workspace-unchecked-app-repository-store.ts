@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, type SQL, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
@@ -120,7 +120,7 @@ export function uncheckedAppRepositoryNames(
   return Effect.map(findNames({ organizationId }), (rows) => rows.map((row) => row.repository));
 }
 
-const copyRows = SqlSchema.void({
+const moveOwnerRows = SqlSchema.void({
   Request: Schema.Struct({
     sourceOrganizationId: Schema.String,
     targetOrganizationId: Schema.String,
@@ -128,49 +128,35 @@ const copyRows = SqlSchema.void({
   }),
   execute: ({ sourceOrganizationId, targetOrganizationId, ownerLogins }) =>
     Database.use((db) =>
-      db
-        .insert(workspaceUncheckedAppRepository)
-        .select((qb) =>
-          qb
-            .select({
-              id: sql<string>`gen_random_uuid()`.as("id"),
-              organizationId: sql<string>`${targetOrganizationId}`.as("organization_id"),
-              repository: workspaceUncheckedAppRepository.repository,
-              uncheckedByUserId: workspaceUncheckedAppRepository.uncheckedByUserId,
-              uncheckedAt: workspaceUncheckedAppRepository.uncheckedAt,
-            })
-            .from(workspaceUncheckedAppRepository)
-            .where(
-              and(
-                eq(workspaceUncheckedAppRepository.organizationId, sourceOrganizationId),
-                inArray(
-                  sql`lower(split_part(${workspaceUncheckedAppRepository.repository}, '/', 1))`,
-                  [...ownerLogins],
-                ),
-              ),
-            ),
+      db.execute(sql`
+        with removed as (
+          delete from ${workspaceUncheckedAppRepository}
+          where ${workspaceUncheckedAppRepository.organizationId} = ${sourceOrganizationId}
+            and lower(split_part(${workspaceUncheckedAppRepository.repository}, '/', 1)) in (${sql.join(
+              ownerLogins.map((login) => sql`${login}`),
+              sql`, `,
+            )})
+          returning
+            ${workspaceUncheckedAppRepository.repository} as repository,
+            ${workspaceUncheckedAppRepository.uncheckedByUserId} as unchecked_by_user_id,
+            ${workspaceUncheckedAppRepository.uncheckedAt} as unchecked_at
         )
-        .onConflictDoNothing(),
-    ),
-});
-
-const deleteOwnerRows = SqlSchema.void({
-  Request: Schema.Struct({
-    organizationId: Schema.String,
-    ownerLogins: Schema.Array(Schema.String),
-  }),
-  execute: ({ organizationId, ownerLogins }) =>
-    Database.use((db) =>
-      db
-        .delete(workspaceUncheckedAppRepository)
-        .where(
-          and(
-            eq(workspaceUncheckedAppRepository.organizationId, organizationId),
-            inArray(sql`lower(split_part(${workspaceUncheckedAppRepository.repository}, '/', 1))`, [
-              ...ownerLogins,
-            ]),
-          ),
-        ),
+        insert into ${workspaceUncheckedAppRepository} (
+          id,
+          organization_id,
+          repository,
+          unchecked_by_user_id,
+          unchecked_at
+        )
+        select
+          gen_random_uuid(),
+          ${targetOrganizationId},
+          removed.repository,
+          removed.unchecked_by_user_id,
+          removed.unchecked_at
+        from removed
+        on conflict do nothing
+      `),
     ),
 });
 
@@ -195,8 +181,9 @@ export function migrateWorkspaceUncheckedAppRepositories(
 
   if (normalized.length === 0) return Effect.void;
 
-  return Effect.andThen(
-    copyRows({ sourceOrganizationId, targetOrganizationId, ownerLogins: normalized }),
-    deleteOwnerRows({ organizationId: sourceOrganizationId, ownerLogins: normalized }),
-  );
+  return moveOwnerRows({
+    sourceOrganizationId,
+    targetOrganizationId,
+    ownerLogins: normalized,
+  });
 }
