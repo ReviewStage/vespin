@@ -8,6 +8,7 @@ import { task } from "@repo/database/schemas/task";
 import { taskPageVersion } from "@repo/database/schemas/task-page";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
+  agentSync,
   attachmentSync,
   commentThreadReadSync,
   descriptionCommentSync,
@@ -16,10 +17,12 @@ import {
   githubRepositoryReadSync,
   managerMemberSync,
   memberSync,
+  taskPageVersionSync,
   taskSync,
   userSync,
 } from "@repo/database/sync/tables";
 import { PAGE_COMMENTS_READ } from "@repo/features/description-comment-live";
+import { PAGE_OWNER } from "@repo/features/page-wire";
 import { and, eq, exists, isNotNull, isNull, not, or, type SQL, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
@@ -171,8 +174,13 @@ function pageCommentsTopics({ userId, id }: PageCommentsParams) {
     [TOPIC.ACCOUNT, userId],
     ...Option.match(page, {
       onNone: (): readonly SyncTopic[] => [],
-      onSome: ({ taskId }): readonly SyncTopic[] =>
-        taskId === null ? [] : [[TOPIC.TASK, taskId] as const],
+      onSome: ({ home }): readonly SyncTopic[] => {
+        if (home === null) return [];
+
+        return home.kind === PAGE_OWNER.TASK
+          ? [[TOPIC.TASK, home.taskId]]
+          : [[TOPIC.AGENT, home.agentId]];
+      },
     }),
   ]);
 }
@@ -185,6 +193,8 @@ export const pageCommentsRead = bindLiveRead(PAGE_COMMENTS_READ, {
     attachmentSync,
     userSync,
     taskSync,
+    taskPageVersionSync,
+    agentSync,
     memberSync,
     githubPersonalTokenSync,
     githubRepositoryReadSync,

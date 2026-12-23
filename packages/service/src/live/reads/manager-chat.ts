@@ -14,6 +14,7 @@ import {
   managerChatReactionSync,
   managerMemberSync,
   memberSync,
+  slackAgentThreadSync,
   userSync,
 } from "@repo/database/sync/tables";
 import { AGENT_KIND } from "@repo/features/agent-wire";
@@ -165,6 +166,7 @@ export const CHAT_READS = [
   inboxMessageSync,
   managerChatReactionSync,
   managerChatPinSync,
+  slackAgentThreadSync,
   agentSync,
   memberSync,
   userSync,

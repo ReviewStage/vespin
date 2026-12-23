@@ -1,0 +1,180 @@
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
+import { expect, it } from "@effect/vitest";
+import type { LiveStatement } from "@repo/database/core/live-statement";
+import * as schemas from "@repo/database/schemas";
+import { hostedContract } from "@repo/features/contract";
+import { LIVE_PARAM } from "@repo/features/live-read";
+import { THREAD_KEY } from "@repo/features/messages-live";
+import { is } from "drizzle-orm";
+import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
+import { Option, Predicate } from "effect";
+import type { LiveReadName, SyncMoved } from "../sync/live-query.js";
+import type { BoundLiveRead } from "./live-read-binding.js";
+
+const READS_FOLDER = join(import.meta.dirname, "reads");
+
+const ID = "00000000-0000-4000-8000-000000000001";
+
+const TABLES: ReadonlySet<string> = new Set(
+  Object.values(schemas).flatMap((value) =>
+    is(value, PgTable) ? [getTableConfig(value).name] : [],
+  ),
+);
+
+interface Unwatched {
+  readonly tables: readonly string[];
+  readonly reads?: readonly LiveReadName[];
+  readonly because: string;
+}
+
+const UNWATCHED: readonly Unwatched[] = [
+  {
+    tables: ["origin"],
+    because: "an origin is written once, before the origin_link that brings it into a read",
+  },
+  {
+    tables: ["agent_session_sandbox"],
+    because: "it only leads to the agent_sandbox row, which is written again as the machine boots",
+  },
+  {
+    tables: ["oauth_client"],
+    because: "it only names the app a message or an edit came through, registered before either",
+  },
+  {
+    tables: ["slack_chat_message"],
+    because: "it only adds a message's Slack link, which waits for the message's next change",
+  },
+  {
+    tables: ["messages", "origin_link"],
+    reads: [
+      "inboxItems",
+      "inboxThread",
+      "taskInbox",
+      "managerChat",
+      "managerChatThread",
+      "managerChatPins",
+      "managerThreads",
+      "managerThreadRows",
+      "managerChatPinRows",
+      "messages",
+    ],
+    because: "they say where an inbox_message came from, which is settled as that row is written",
+  },
+  {
+    tables: ["inbox_message"],
+    reads: ["inbox", "tasks", "taskRows", "taskRelations", "taskPage", "taskSearch", "personPage"],
+    because: "it only says who asked for a task or agent, or which thread a reminder is on",
+  },
+  {
+    tables: ["task"],
+    reads: ["agentFollowers"],
+    because: "the read serves only an agent on no task, so its task's reach is never asked",
+  },
+  {
+    tables: ["agent"],
+    reads: ["taskPages", "taskRecord"],
+    because: "an agent decides a page's reach only where the page is on no task",
+  },
+  {
+    tables: ["agent", "inbox_message", "task", "user"],
+    reads: ["later"],
+    because: "an item's words are read as the list moves, not on every write in the workspace",
+  },
+];
+
+const MOVED: SyncMoved = {
+  keys: () => [ID],
+  topics: () => [ID],
+  named: () => [{ key: ID, topics: [ID] }],
+};
+
+function isBoundRead(value: unknown): value is BoundLiveRead {
+  return (
+    Predicate.hasProperty(value, "declaration") &&
+    Predicate.hasProperty(value, "reads") &&
+    Predicate.hasProperty(value, "statements")
+  );
+}
+
+async function boundReads(): Promise<readonly BoundLiveRead[]> {
+  const files = (await readdir(READS_FOLDER)).filter(
+    (file) => file.endsWith(".ts") && !file.endsWith(".test.ts"),
+  );
+
+  const modules: readonly object[] = await Promise.all(
+    files.map((file) => import(join(READS_FOLDER, file))),
+  );
+
+  return modules.flatMap((module) => Object.values(module).filter(isBoundRead));
+}
+
+function sampleParams(read: BoundLiveRead): readonly Readonly<Record<string, string>>[] {
+  const named = (optional: string, kind: string) =>
+    Object.fromEntries(
+      Object.entries(read.declaration.params).map(([key, param]) => {
+        if (read.name === "messages" && key === "kind") return [key, kind];
+
+        return [key, param === LIVE_PARAM.USER || param === LIVE_PARAM.ID ? ID : optional];
+      }),
+    );
+
+  return ["", "1"].flatMap((optional) =>
+    Object.values(THREAD_KEY).map((kind) => named(optional, kind)),
+  );
+}
+
+function statementsOf(read: BoundLiveRead): readonly LiveStatement[] {
+  const { delta } = read;
+
+  return sampleParams(read).flatMap((params) => {
+    const parts = [
+      read.statements(params),
+      read.statements(params, "1"),
+      delta?.statements(params, MOVED),
+      delta?.page?.statements(params, { keys: [ID], first: true }),
+    ].flatMap((built) =>
+      built === undefined ? [] : Object.values<LiveStatement>(Option.getOrThrow(built)),
+    );
+
+    const beside = [
+      delta?.lost?.(params, MOVED),
+      ...Object.values(delta?.withheld?.(params, MOVED) ?? {}),
+    ].flatMap((built) => (built === undefined ? [] : [Option.getOrThrow(built)]));
+
+    return [...parts, ...beside];
+  });
+}
+
+function tablesIn(statement: LiveStatement): readonly string[] {
+  return [...statement.sql.matchAll(/\b(?:from|join)\s+(?:lateral\s+)?\(*"?(\w+)"?(?![\w".])/giu)]
+    .flatMap(([, name]) => (name === undefined ? [] : [name]))
+    .filter((name) => TABLES.has(name));
+}
+
+const READS = await boundReads();
+
+it("finds every live read the contract serves", () => {
+  expect(READS.map((read) => read.name).sort()).toEqual(Object.keys(hostedContract.live).sort());
+});
+
+it.each(READS.map((read) => [read.name, read] as const))(
+  "%s lists in its reads every table its statements read",
+  (name, read) => {
+    const watched = new Set(read.reads.map((table) => table.name));
+
+    const exempt = new Set(
+      UNWATCHED.flatMap(({ tables, reads }) =>
+        reads === undefined || reads.includes(name) ? tables : [],
+      ),
+    );
+
+    const missing = new Set(
+      statementsOf(read)
+        .flatMap(tablesIn)
+        .filter((table) => !watched.has(table) && !exempt.has(table)),
+    );
+
+    expect([...missing].sort()).toEqual([]);
+  },
+);
