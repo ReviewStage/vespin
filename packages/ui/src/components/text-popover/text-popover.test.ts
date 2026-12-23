@@ -37,18 +37,16 @@ test("clicking opens the popover and keeps links inside it clickable", () => {
   const opened: string[] = [];
 
   mount(
-    createElement(
-      TextPopover,
-      { label: "Not working?" },
-      createElement(
-        OutsideLink,
-        {
-          href: "https://chatgpt.com/settings/security",
-          open: (href) => opened.push(href),
+    createElement(TextPopover, {
+      label: "Not working?",
+      children: createElement(OutsideLink, {
+        href: "https://chatgpt.com/settings/security",
+        open: (href) => {
+          opened.push(href);
         },
-        "ChatGPT Settings → Security",
-      ),
-    ),
+        children: "ChatGPT Settings → Security",
+      }),
+    }),
   );
 
   const trigger = document.querySelector<HTMLButtonElement>("button");
@@ -74,7 +72,10 @@ test("uses the dialog layer when mounted inside a modal dialog", () => {
     createElement(
       "div",
       { "aria-modal": "true" },
-      createElement(TextPopover, { label: "Not working?" }, "Turn on device code authorization."),
+      createElement(TextPopover, {
+        label: "Not working?",
+        children: "Turn on device code authorization.",
+      }),
     ),
   );
 
