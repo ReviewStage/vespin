@@ -27,11 +27,10 @@ We store the content you and your agents create in a workspace: tasks,
 descriptions and their history, comments, messages, inbox items, pages,
 attachments, and saved memories. Members of a workspace can see its content
 and who has its agents open, except tasks on repositories their GitHub access
-doesn't reach and other members' private agents. Your drafts stay on the device
-you write them on, though earlier versions of the apps sync them to your other
-devices; only you can see them. A message that links to another Vespin message
-keeps a copy of it for anyone who can read yours. Content is not end-to-end
-encrypted. No one at Vespin reads it except to run and secure the Service, at
+doesn't reach and other members' private agents. Drafts, visible only to
+you, stay on your device; earlier versions sync them. A message that links to
+another Vespin message keeps a copy of it for anyone who can read yours. Content
+is not end-to-end encrypted. No one at Vespin reads it except to run and secure the Service, at
 your request, or where the law requires; signing in as you requires the
 support access in section 4.
 
