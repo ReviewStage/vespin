@@ -38,11 +38,10 @@ import {
   type DataTableColumns,
   DataTableSkeleton,
 } from "@repo/ui/data-table";
-import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { AccountCell, AccountCellSkeleton } from "../accounts-table/accounts-table.js";
 import { useAdminDoors } from "../admin-doors.js";
-import { adminWorkspacesQuery, useAdminSignOut } from "../admin-queries.js";
+import { adminWorkspacesQuery, useAdminRead, useAdminSignOut } from "../admin-queries.js";
 import {
   type AdminRosterChoice,
   type AdminScreenShell,
@@ -279,7 +278,7 @@ export function WorkspacesScreen({
     onOpenAccount: (id: string) => void;
     onOpenWorkspace: (id: string) => void;
   }): React.JSX.Element {
-  const { reads, gate, address } = useAdminDoors();
+  const { address } = useAdminDoors();
   const [query, setQuery] = useState(() => address?.search() ?? "");
 
   const changeQuery = (typed: string) => {
@@ -298,7 +297,7 @@ export function WorkspacesScreen({
   };
 
   const asked = workspacesReadQuery(hideAdmins, sharedOnly, useSettledSearch(searchTerm(query)));
-  const read = useQuery({ ...adminWorkspacesQuery(reads, asked), enabled: !gate.heldAtGate?.() });
+  const { read, gate } = useAdminRead((reads) => adminWorkspacesQuery(reads, asked));
   const withdraw = useAdminSignOut(onSignOut);
   const signOut = () => withdraw.mutate();
 

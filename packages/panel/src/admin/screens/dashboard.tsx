@@ -10,14 +10,12 @@ import { formatCount, formatPercent } from "@repo/features/number-format";
 import { formatDate } from "@repo/features/time-format";
 import { readFailedWords } from "@repo/features/words";
 import { ACCOUNTS_SORT_KEY, type AccountsDetailColumn } from "@repo/ui/accounts-sort";
-import { useQuery } from "@tanstack/react-query";
 import {
   ACCOUNTS_TABLE_MIN_WIDTH,
   AccountsTable,
   AccountsTableSkeleton,
 } from "../accounts-table/accounts-table.js";
-import { useAdminDoors } from "../admin-doors.js";
-import { adminMetricsQuery, useAdminSignOut } from "../admin-queries.js";
+import { adminMetricsQuery, useAdminRead, useAdminSignOut } from "../admin-queries.js";
 import {
   type AdminRosterChoice,
   type AdminScreenShell,
@@ -266,12 +264,9 @@ export function DashboardScreen({
     onOpenAccount: (id: string) => void;
     onOpenDay: (day: string) => void;
   }): React.JSX.Element {
-  const { reads, gate } = useAdminDoors();
-
-  const read = useQuery({
-    ...adminMetricsQuery(reads, windowedReadQuery(hideAdmins, windowDays)),
-    enabled: !gate.heldAtGate?.(),
-  });
+  const { read, gate } = useAdminRead((reads) =>
+    adminMetricsQuery(reads, windowedReadQuery(hideAdmins, windowDays)),
+  );
 
   const withdraw = useAdminSignOut(onSignOut);
   const signOut = () => withdraw.mutate();
