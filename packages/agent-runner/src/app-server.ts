@@ -16,7 +16,11 @@ const REQUEST_TIMEOUT = {
   DEFAULT: Duration.seconds(30),
 } as const;
 
-const OPENING_METHODS: ReadonlySet<string> = new Set(["thread/start", "thread/resume"]);
+const OPENING_METHODS: ReadonlySet<string> = new Set([
+  "initialize",
+  "thread/start",
+  "thread/resume",
+]);
 
 const itemParamsSchema = Schema.Struct({
   threadId: Schema.String,
