@@ -67,6 +67,12 @@ tables yet, and only the mirror writes them, except `message.pinned_*`.
 is missing or holds differently, and with `--write` first copies the missing
 ones. It can be stopped and run again.
 
+`reaction` and `message.pinned_*` copy `agent_message_reaction`,
+`manager_chat_reaction`, and `manager_chat_pin` the same way, through triggers
+on those tables. A mark on a message with no `message` row yet is skipped, so
+the backfill copies marks after messages. `agent_message_reaction.line_id` is a
+`messages.client_id` in the reactor's own conversation, not a message id.
+
 ### The history transfer
 
 Until every database has run it once, the runner first copies the old
