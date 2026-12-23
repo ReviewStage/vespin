@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "main": true,
+      "agent/claim-write-receipt-first-preview": true,
       "**": false
     }
   },
