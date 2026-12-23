@@ -549,6 +549,29 @@ test("a copied message edited in another app pastes as it now reads, not as it w
   ]);
 });
 
+test.each([
+  ["a space removed", "Ship tonight", "Shiptonight", "Shiptonight"],
+  ["a link moved", "https://a.example", "https://b.example", "[notes](https://b.example)"],
+  ["bold taken off", "<strong>main</strong>", "main", "main"],
+])("a copied message pastes as edited with %s", async (_edit, from, to, expected) => {
+  const copied = messageFormatted(
+    "Ship tonight **main** [notes](https://a.example)",
+    new Map(),
+  ).html;
+
+  const body = copied.indexOf("<p>");
+  const edited = copied.slice(0, body) + copied.slice(body).replace(from, to);
+  const tab = await drawnTab([]);
+  await tab.landRow();
+  await tab.paste([], "", new Map([["text/html", edited]]));
+  pressInComposer(tab.container, "Enter");
+  await settle();
+
+  const [sent] = tab.sent;
+  expect(sent?.text).toContain(expected);
+  expect(sent?.text).not.toBe("Ship tonight **main** [notes](https://a.example)");
+});
+
 test("a turn held for an offline Mac draws its banner and no working line, offering Cancel only where the transcript can be written to", async () => {
   const held: AgentSummary = {
     ...AGENT_SUMMARY,

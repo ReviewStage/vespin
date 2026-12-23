@@ -1405,8 +1405,14 @@ function composerHtml(words: string, files: ReadonlyMap<string, CopiedFile>): st
   return host.innerHTML;
 }
 
-function shownWords(page: Document): string {
-  return page.body.textContent.replace(/\s+/gu, "");
+function shownAs(page: Document): string {
+  const parts = [...page.body.querySelectorAll("*")].map((element) => [
+    element.localName,
+    element.getAttribute("href"),
+    element.textContent,
+  ]);
+
+  return JSON.stringify([page.body.textContent.trim(), parts]);
 }
 
 function pastedMessage(html: string): string {
@@ -1429,7 +1435,7 @@ function pastedMessage(html: string): string {
   const carried = new Map(files);
   const whole = new DOMParser().parseFromString(messageFormatted(words, carried).html, "text/html");
 
-  return shownWords(copied) === shownWords(whole) ? composerHtml(words, carried) : html;
+  return shownAs(copied) === shownAs(whole) ? composerHtml(words, carried) : html;
 }
 
 const PARKED_MOST = 32;

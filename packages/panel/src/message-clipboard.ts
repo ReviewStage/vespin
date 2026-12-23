@@ -18,6 +18,8 @@ const TASK_BOX = { DONE: "☑ ", OPEN: "☐ " } as const;
 const HTML_BREAK = /^<br\s*\/?>$/iu;
 const HTML_COMMENT = /^<!--[\s\S]*-->$/u;
 
+const LINKED_TO = /^\((?:https?:\/\/|mailto:)/iu;
+
 const FILE_SLOT = /\uE000(\d+)\uE001/gu;
 
 interface Slotted {
@@ -31,6 +33,7 @@ function slotted(words: string): Slotted {
   let at = 0;
 
   for (const marker of fileMarkers(words)) {
+    if (LINKED_TO.test(words.slice(marker.end))) continue;
     kept += `${words.slice(at, marker.start)}\uE000${String(names.length)}\uE001`;
     names.push(marker.name);
     at = marker.end;
@@ -185,14 +188,22 @@ function htmlItem(item: ListItem): string {
 }
 
 function htmlLink(label: string, inside: string, href: string): string {
-  if (!SAFE_LINK.test(href)) return escapeHtml(mentionName(label));
+  const name = escapeHtml(mentionName(label));
+  const chip = `${COPIED_CHIP.ATTRIBUTE}="${COPIED_CHIP.MENTION}"`;
+
+  if (!SAFE_LINK.test(href)) {
+    return mayNameChip(href)
+      ? `<span ${chip} ${COPIED_CHIP.TARGET}="${escapeHtml(href)}">${name}</span>`
+      : name;
+  }
+
   const address = `href="${escapeHtml(href)}"`;
 
   if (isBareLink(label, href)) return `<a ${address}>${inside}</a>`;
 
   if (mentionName(label) === label && !mayNameChip(href)) return `<a ${address}>${inside}</a>`;
 
-  return `<a ${address} ${COPIED_CHIP.ATTRIBUTE}="${COPIED_CHIP.MENTION}">${escapeHtml(mentionName(label))}</a>`;
+  return `<a ${address} ${chip}>${name}</a>`;
 }
 
 function htmlOf(node: Nodes): string {

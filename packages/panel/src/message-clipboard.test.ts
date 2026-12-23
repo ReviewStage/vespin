@@ -140,3 +140,15 @@ test("a formatted copy writes a message's own HTML as words and drops an unsafe 
 
   expect(insideOf(html)).toBe("<p>&lt;img src=x onerror=alert(1)&gt; go</p>");
 });
+
+test("a file name written as a link's label keeps its link", () => {
+  const { html, text } = messageFormatted(
+    "Read [File: report.md](https://example.com/report)",
+    NO_FILES,
+  );
+
+  expect(insideOf(html)).toBe(
+    '<p>Read <a href="https://example.com/report">File: report.md</a></p>',
+  );
+  expect(text).toBe("Read File: report.md");
+});
