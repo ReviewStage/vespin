@@ -10,7 +10,6 @@ import {
   type ActPortDependencies,
   type AgentProceduresDependencies,
   actPortFor,
-  clientSettingSideEffects,
   createActPortHandler,
   type PlatformActProcedures,
   refusedPlatformProcedures,
@@ -374,7 +373,7 @@ function portDependencies(
       acts: operator.acts,
       reporterOf: (actor) => (actor.sender === window ? reporter : undefined),
       lastSettings: () => operator.settings(),
-      sideEffects: clientSettingSideEffects({ applyLoginItem: () => {} }),
+      applyLoginItem: () => {},
     },
     tasks: {
       acts: operator.acts,
