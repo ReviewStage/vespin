@@ -149,7 +149,12 @@ export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice
   const held = useModelsRead();
   const reached = useServiceReached();
   const read = held?.rows;
-  const { data: fallback } = useQuery({ ...appStateQuery, select: selectAgentDefault });
+
+  const { data: fallback } = useQuery({
+    ...appStateQuery,
+    select: selectAgentDefault(workspaceId),
+  });
+
   const [picked, setPicked] = useState<ModelChoice | undefined>(seed);
   const catalog = read?.models ?? NO_MODELS;
 

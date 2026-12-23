@@ -545,7 +545,9 @@ export type AppProviderKeys = Readonly<Record<string, AppHostRead<AppProviderKey
 
 export type AppModels = Readonly<Record<string, AppHostRead<ModelsAnswer>>>;
 
-export type AppAccountPreferences = Readonly<Record<string, AppHostRead<AccountPreferencesLive>>>;
+export type AppAccountPreferences = Readonly<
+  Record<string, Readonly<Record<string, AppHostRead<AccountPreferencesLive>>>>
+>;
 
 export type AppLinkStanding = GitHubRepositoryPullRequestAnswer | GitHubRepositoryIssueAnswer;
 
@@ -982,7 +984,7 @@ interface HostReadSliceEntry {
 }
 
 export const HOST_READ_SLICE = {
-  [LIVE_READ.ACCOUNT_PREFERENCES]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.ACCOUNT_PREFERENCES]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.AGENT_ORIGINS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.AGENT_SUGGESTION]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.AGENT_FOLLOWERS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },

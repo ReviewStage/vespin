@@ -785,8 +785,14 @@ function accountIds(accountId: string | undefined): readonly string[] | undefine
   return accountId === undefined ? undefined : [accountId];
 }
 
-export const accountPreferencesQuery = (accountId: string | undefined) =>
-  liveReadQuery(LIVE_READ.ACCOUNT_PREFERENCES, accountIds(accountId));
+export const accountPreferencesQuery = (
+  accountId: string | undefined,
+  workspaceId: string | undefined,
+) =>
+  liveReadQuery(
+    LIVE_READ.ACCOUNT_PREFERENCES,
+    accountId === undefined || workspaceId === undefined ? undefined : [accountId, workspaceId],
+  );
 
 export const modelsQuery = (accountId: string | undefined) =>
   liveReadQuery(LIVE_READ.MODELS, accountIds(accountId));
