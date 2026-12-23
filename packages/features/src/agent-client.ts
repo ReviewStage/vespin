@@ -791,15 +791,10 @@ export class HostedAgentClient {
   startChatGptDeviceLogin(
     params: ChatGptDeviceStartParams,
   ): Effect.Effect<ChatGptDeviceStartAnswerView, never, HttpClient.HttpClient> {
-    const start = {
-      ...(params?.workspaceId === undefined ? undefined : { workspaceId: params.workspaceId }),
-      ...(params?.add === true ? { add: true } : undefined),
-    };
-
-    return hostedCall(
-      this.#hosted.account.startChatGptDeviceLogin,
-      Object.keys(start).length === 0 ? undefined : start,
-    );
+    return hostedCall(this.#hosted.account.startChatGptDeviceLogin, {
+      workspaceId: params.workspaceId,
+      ...(params.add === true ? { add: true } : undefined),
+    });
   }
 
   pollChatGptDeviceLogin(
@@ -825,10 +820,6 @@ export class HostedAgentClient {
   startGeminiPlanLogin(
     params: GeminiPlanStartParams,
   ): Effect.Effect<GeminiPlanStartAnswerView, never, HttpClient.HttpClient> {
-    if (params === undefined || Object.keys(params).length === 0) {
-      return hostedCall(this.#hosted.account.startGeminiPlanLogin, undefined);
-    }
-
     const admitted = Result.getOrUndefined(readEither(geminiPlanLoginStartRequestSchema)(params));
 
     if (admitted === undefined) return Effect.succeed(UNANSWERED);
@@ -936,9 +927,7 @@ export class HostedAgentClient {
         ...(params.subscriptionId === undefined
           ? undefined
           : { [PROVIDER_KEY_QUERY.SUBSCRIPTION_ID]: params.subscriptionId }),
-        ...(params.workspaceId === undefined
-          ? undefined
-          : { [PROVIDER_KEY_QUERY.WORKSPACE_ID]: params.workspaceId }),
+        [PROVIDER_KEY_QUERY.WORKSPACE_ID]: params.workspaceId,
       },
     });
   }

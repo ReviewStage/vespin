@@ -1,8 +1,13 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "6ac5a279-9cde-44f5-b365-be37d7d53ba3",
-  "prevIds": ["f58a84d3-7f52-4c34-9394-58528d6d333c"],
+  "id": "dd312deb-d45c-4793-9891-c6841c7ec56a",
+  "prevIds": [
+    "8a9973b9-1912-46e3-ab57-a102701da697",
+    "b30e73cb-3c37-46c0-aa24-90da53c74205",
+    "e6f911ee-37af-456d-8565-3269a4addd17",
+    "fba90d1b-9578-4fd2-bfda-8c2e0d2a1e97"
+  ],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -1164,19 +1169,6 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "organization_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "account_chatgpt_device_login"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
       "name": "user_id",
       "entityType": "columns",
       "schema": "public",
@@ -1256,19 +1248,6 @@
       "generated": null,
       "identity": null,
       "name": "login_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "account_gemini_plan_login"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "organization_id",
       "entityType": "columns",
       "schema": "public",
       "table": "account_gemini_plan_login"
@@ -1399,19 +1378,6 @@
       "generated": null,
       "identity": null,
       "name": "id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "account_provider_key"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "organization_id",
       "entityType": "columns",
       "schema": "public",
       "table": "account_provider_key"
@@ -22058,13 +22024,6 @@
       "nameExplicit": true,
       "columns": [
         {
-          "value": "organization_id",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        },
-        {
           "value": "user_id",
           "isExpression": false,
           "asc": true,
@@ -28716,19 +28675,6 @@
       "table": "account_chatgpt_device_login"
     },
     {
-      "nameExplicit": true,
-      "columns": ["organization_id", "user_id"],
-      "schemaTo": "public",
-      "tableTo": "member",
-      "columnsTo": ["organization_id", "user_id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "name": "account_chatgpt_device_login_member_fk",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "account_chatgpt_device_login"
-    },
-    {
       "nameExplicit": false,
       "columns": ["user_id"],
       "schemaTo": "public",
@@ -28742,19 +28688,6 @@
       "table": "account_gemini_plan_login"
     },
     {
-      "nameExplicit": true,
-      "columns": ["organization_id", "user_id"],
-      "schemaTo": "public",
-      "tableTo": "member",
-      "columnsTo": ["organization_id", "user_id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "name": "account_gemini_plan_login_member_fk",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "account_gemini_plan_login"
-    },
-    {
       "nameExplicit": false,
       "columns": ["user_id"],
       "schemaTo": "public",
@@ -28763,19 +28696,6 @@
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "name": "account_provider_key_user_id_user_id_fk",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "account_provider_key"
-    },
-    {
-      "nameExplicit": true,
-      "columns": ["organization_id", "user_id"],
-      "schemaTo": "public",
-      "tableTo": "member",
-      "columnsTo": ["organization_id", "user_id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "name": "account_provider_key_member_fk",
       "entityType": "fks",
       "schema": "public",
       "table": "account_provider_key"

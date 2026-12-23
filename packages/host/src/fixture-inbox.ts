@@ -5129,7 +5129,11 @@ function stagedInboxAppState(
             : reactedManagerThreads(),
       },
     },
-    [LIVE_READ.MODELS]: { [DEAN.userId]: { rows: MODELS } },
+    [LIVE_READ.MODELS]: {
+      [DEAN.userId]: Object.fromEntries(
+        FIXTURE_PREFERENCE_WORKSPACES.map((workspaceId) => [workspaceId, { rows: MODELS }]),
+      ),
+    },
     [LIVE_READ.ACCOUNT_PREFERENCES]: {
       ...state[LIVE_READ.ACCOUNT_PREFERENCES],
       [DEAN.userId]: {

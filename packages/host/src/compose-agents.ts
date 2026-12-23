@@ -208,6 +208,11 @@ import {
   type PreferenceRows,
 } from "./account-preferences-follow.js";
 import {
+  type AccountWorkspaceKey,
+  type ShownWorkspace,
+  toldWorkspacesHeld,
+} from "./account-workspace.js";
+import {
   AgentFollowersKey,
   type FollowerMove,
   followerWrite,
@@ -480,7 +485,7 @@ export type PullRequestClient = Pick<
   | "githubImage"
 >;
 
-export type KeptModels = HeldKept<string, ModelsAnswer>;
+export type KeptModels = HeldKept<AccountWorkspaceKey, ModelsAnswer>;
 
 interface PreferenceWorkspace {
   readonly shown: () => Effect.Effect<string | undefined>;
@@ -501,6 +506,7 @@ export interface AgentsDependencies extends AccountGateDependencies {
   kept: KeptContent;
   focus: WindowFocus;
   keptModels?: KeptModels;
+  modelsWorkspace: ShownWorkspace;
   held?: HeldKeptStore | undefined;
   keptManagerThreads?: HeldKeptStore | undefined;
   keptPullRequests?: HeldKeptStore | undefined;
@@ -1238,7 +1244,7 @@ interface PartsHeld {
 
 interface FetchedReads {
   readonly tools: HeldFetch<string, WorkspaceToolsAnswer>;
-  readonly models: HeldFetch<string, ModelsAnswer>;
+  readonly models: HeldFetch<AccountWorkspaceKey, ModelsAnswer>;
   readonly modelsHold: AccountHeld;
   readonly shownAgents: HeldFetch<string, AgentPage>;
 }
@@ -1352,18 +1358,18 @@ function fetchedReads(
       ),
     });
 
-    const modelsAsked = Effect.suspend(() =>
-      Effect.map(asked(client.models()), (answer) =>
+    const modelsAsked = (workspaceId: string) =>
+      Effect.map(asked(client.models(workspaceId)), (answer) =>
         "failure" in answer ? Option.none() : Option.some(answer),
-      ),
-    );
+      );
 
-    const models = yield* heldFetch<typeof LIVE_READ.MODELS, string>({
+    const models = yield* heldFetch<typeof LIVE_READ.MODELS, AccountWorkspaceKey>({
       empty: NO_KEYS_HELD,
-      path: (userId) => [userId],
+      path: ({ userId, workspaceId }) => [userId, workspaceId],
       gate,
       focus,
-      fetch: (userId) => (userId === accountId() ? modelsAsked : Effect.succeed(Option.none())),
+      fetch: ({ userId, workspaceId }) =>
+        userId === accountId() ? modelsAsked(workspaceId) : Effect.succeed(Option.none()),
       kept:
         dependencies.keptModels === undefined
           ? NOT_STORED
@@ -1392,7 +1398,10 @@ function fetchedReads(
     return {
       tools,
       models,
-      modelsHold: yield* accountHeld(models, accountId),
+      modelsHold: yield* accountHeld(
+        toldWorkspacesHeld(models, dependencies.modelsWorkspace),
+        accountId,
+      ),
       shownAgents,
     };
   });
@@ -2736,12 +2745,7 @@ function composed(
     },
     AGENTS_MODELS_FOLLOW: {
       hold: () => modelsHold.hold,
-      retry: () =>
-        Effect.suspend(() => {
-          const userId = dependencies.accountId();
-
-          return userId === undefined ? Effect.void : models.retry(userId);
-        }),
+      retry: () => models.reread(({ userId }) => userId === dependencies.accountId()),
     },
     AGENTS_TRANSCRIPT: {
       hold: (transcript) =>

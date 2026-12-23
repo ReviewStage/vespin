@@ -30,6 +30,7 @@ import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import type { UsageLimitNotice as Notice } from "@repo/wire/ui-messages";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createContext, type ReactNode, useContext, useRef, useState } from "react";
+import { usePreferencesWorkspace } from "./account-choices.js";
 import { askAct } from "./act.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "./confirm-act.js";
 import { confirmFailure } from "./failure-report.js";
@@ -82,6 +83,8 @@ export function ResetCreditCard({ plan }: { plan: SubscriptionKeySummary }): Rea
   );
 }
 
+const NO_WORKSPACE = "No workspace is shown to spend the reset credit in.";
+
 export interface ResetCreditOffer {
   readonly words: string;
   readonly use: () => void;
@@ -96,12 +99,17 @@ export function useResetCreditOffer(
   const key = useRef("");
   const [askedOn, setAskedOn] = useState<string | undefined>(undefined);
 
+  const workspaceId = usePreferencesWorkspace();
+
   const spend = useMutation({
     mutationFn: (subscriptionId: string) =>
-      askAct(ACT_KIND.PROVIDER_KEYS_USE_RESET_CREDIT, {
-        subscriptionId,
-        idempotencyKey: key.current,
-      }),
+      workspaceId === undefined
+        ? Promise.reject(new Error(NO_WORKSPACE))
+        : askAct(ACT_KIND.PROVIDER_KEYS_USE_RESET_CREDIT, {
+            subscriptionId,
+            idempotencyKey: key.current,
+            workspaceId,
+          }),
   });
 
   const act = useConfirmAct(spend, {
@@ -154,7 +162,7 @@ export function useResetCreditOffer(
 
 function useOwnPlan(planId: string | undefined): SubscriptionKeySummary | undefined {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const keys = useQuery(providerKeysQuery(accountId)).data;
+  const keys = useQuery(providerKeysQuery(accountId, usePreferencesWorkspace())).data;
 
   return planId === undefined ? undefined : keys?.subscriptions?.find((one) => one.id === planId);
 }

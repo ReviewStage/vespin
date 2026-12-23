@@ -161,14 +161,24 @@ function ownHosts(
 function ownModels(
   held: AppStateSnapshot[typeof LIVE_READ.MODELS],
 ): AppStateSnapshot[typeof LIVE_READ.MODELS] {
-  const read = held[LIVED_IN_ME.userId];
-  const macs = read?.rows?.macs;
+  const mine = held[LIVED_IN_ME.userId];
 
-  if (read?.rows === undefined || macs === undefined) return held;
+  if (mine === undefined) return held;
 
   return {
     ...held,
-    [LIVED_IN_ME.userId]: { ...read, rows: { ...read.rows, macs: macs.map(ownMachine) } },
+    [LIVED_IN_ME.userId]: Object.fromEntries(
+      Object.entries(mine).map(([workspaceId, read]) => {
+        const macs = read.rows?.macs;
+
+        return [
+          workspaceId,
+          read.rows === undefined || macs === undefined
+            ? read
+            : { ...read, rows: { ...read.rows, macs: macs.map(ownMachine) } },
+        ];
+      }),
+    ),
   };
 }
 

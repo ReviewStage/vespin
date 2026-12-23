@@ -56,6 +56,7 @@ import {
   type AppManagerChatThread,
   type AppMemories,
   type AppMessageSends,
+  type AppProviderKeyList,
   type AppQueuedMessageSend,
   type AppRefusedMessageSend,
   type AppState,
@@ -1029,10 +1030,28 @@ export function selectPoolThread(
   return (state) => state[LIVE_READ.POOL_THREAD][agentId]?.[root];
 }
 
-export function selectModels(state: AppStateSnapshot): AppHostRead<ModelsAnswer> | undefined {
-  const accountId = signedInAccountId(state.account);
+export function selectModels(
+  workspaceId: string | undefined,
+): (state: AppStateSnapshot) => AppHostRead<ModelsAnswer> | undefined {
+  return (state) => {
+    const accountId = signedInAccountId(state.account);
 
-  return accountId === undefined ? undefined : state[LIVE_READ.MODELS][accountId];
+    return accountId === undefined || workspaceId === undefined
+      ? undefined
+      : state[LIVE_READ.MODELS][accountId]?.[workspaceId];
+  };
+}
+
+export function selectProviderKeys(
+  workspaceId: string | undefined,
+): (state: AppStateSnapshot) => AppHostRead<AppProviderKeyList> | undefined {
+  return (state) => {
+    const accountId = signedInAccountId(state.account);
+
+    return accountId === undefined || workspaceId === undefined
+      ? undefined
+      : state[LIVE_READ.PROVIDER_KEYS][accountId]?.[workspaceId];
+  };
 }
 
 export function selectIntegrations(
@@ -1105,7 +1124,10 @@ export function selectAgentDefault(
 
     if (preferences?.rows === undefined && preferences?.failed !== true) return undefined;
 
-    return agentDefaultOf(preferences?.rows?.agent, state[LIVE_READ.MODELS][accountId] ?? {});
+    return agentDefaultOf(
+      preferences?.rows?.agent,
+      state[LIVE_READ.MODELS][accountId]?.[workspaceId] ?? {},
+    );
   };
 }
 

@@ -1,4 +1,5 @@
 CREATE UNIQUE INDEX IF NOT EXISTS "member_organization_user_unique" ON "member" ("organization_id","user_id");--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "agent_org_user_created" ON "agent" ("organization_id","user_id","created_at");--> statement-breakpoint
 CREATE OR REPLACE FUNCTION home_workspace_of(p_user_id text, p_except text DEFAULT NULL) RETURNS text LANGUAGE sql STABLE AS $$
   SELECT m.organization_id
   FROM member m

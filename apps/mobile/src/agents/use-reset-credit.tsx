@@ -11,6 +11,7 @@ import { randomUUID } from "expo-crypto";
 import { type ReactElement, useState } from "react";
 import { useAgentKeys } from "../agent-keys/agent-keys.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useTasksWorkspace } from "../tasks/use-tasks.js";
 import { useWrite } from "../use-write.js";
 
 interface ResetCreditOffer {
@@ -28,6 +29,7 @@ interface AskedSpend {
 export function useResetCredit(planId: string | undefined, wanted: boolean): ResetCreditOffer {
   const acts = useHostActs();
   const write = useWrite();
+  const workspaceId = useTasksWorkspace()?.id;
   const keys = useAgentKeys(wanted && planId !== undefined).answer;
 
   const plan =
@@ -37,26 +39,32 @@ export function useResetCredit(planId: string | undefined, wanted: boolean): Res
   const [busy, setBusy] = useState(false);
 
   const spend = ({ subscriptionId, idempotencyKey }: AskedSpend) =>
-    void write(
-      () => {
-        setBusy(true);
+    workspaceId === undefined
+      ? undefined
+      : void write(
+          () => {
+            setBusy(true);
 
-        return Promise.resolve(
-          acts[ACT_KIND.PROVIDER_KEYS_USE_RESET_CREDIT]({ subscriptionId, idempotencyKey }),
-        ).finally(() => setBusy(false));
-      },
-      {
-        refused: (answer) =>
-          "failure" in answer || answer.resetCredit === undefined
-            ? RESET_CREDIT_WORDS.NOT_SPENT
-            : answer.resetCredit === RESET_CREDIT_OUTCOME.NO_CREDIT
-              ? RESET_CREDIT_WORDS.NO_CREDIT
-              : undefined,
-        retry: (answer) =>
-          !("resetCredit" in answer) || answer.resetCredit !== RESET_CREDIT_OUTCOME.NO_CREDIT,
-        went: BUZZ.SUCCESS,
-      },
-    );
+            return Promise.resolve(
+              acts[ACT_KIND.PROVIDER_KEYS_USE_RESET_CREDIT]({
+                subscriptionId,
+                idempotencyKey,
+                workspaceId,
+              }),
+            ).finally(() => setBusy(false));
+          },
+          {
+            refused: (answer) =>
+              "failure" in answer || answer.resetCredit === undefined
+                ? RESET_CREDIT_WORDS.NOT_SPENT
+                : answer.resetCredit === RESET_CREDIT_OUTCOME.NO_CREDIT
+                  ? RESET_CREDIT_WORDS.NO_CREDIT
+                  : undefined,
+            retry: (answer) =>
+              !("resetCredit" in answer) || answer.resetCredit !== RESET_CREDIT_OUTCOME.NO_CREDIT,
+            went: BUZZ.SUCCESS,
+          },
+        );
 
   const ask =
     asked === undefined ? null : (

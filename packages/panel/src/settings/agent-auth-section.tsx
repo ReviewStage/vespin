@@ -119,6 +119,7 @@ import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Option } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { usePreferencesWorkspace } from "../account-choices.js";
 import { actMutation } from "../act-mutations.js";
 import { appPlatform } from "../app-platform.js";
 import { useConfirmAct } from "../confirm-act.js";
@@ -137,6 +138,7 @@ import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { ChatGptDeviceLogin } from "./chatgpt-device-login.js";
 import { GeminiPlanLogin } from "./gemini-plan-login.js";
 import { rejectedWith, useRefusalToast } from "./instant-writes.js";
+import { KeysWorkspaceProvider, useKeysWorkspace } from "./keys-workspace.js";
 import { ReadFailed } from "./marks.js";
 import { useStopAt } from "./plan-stop-at.js";
 import { usageRefreshAnswered, usageRefreshFailed } from "./usage-refresh-outcome.js";
@@ -381,7 +383,7 @@ function usePastedSecret({
   keyKind: PastedKeyKind;
   credentialKind: CredentialSaveKind;
   throughGateway: boolean;
-  payload: (key: string) => PortActPayload<typeof ACT_KIND.PROVIDER_KEYS_SAVE>;
+  payload: (key: string) => SavePayload;
   failed: string;
   refused: (rejection: ProviderKeyRejection) => string;
   onKept: () => void;
@@ -389,6 +391,8 @@ function usePastedSecret({
   const { mutateAsync: sendProviderKeysSave } = useMutation(
     actMutation(ACT_KIND.PROVIDER_KEYS_SAVE),
   );
+
+  const workspaceId = useKeysWorkspace();
 
   const [pasted, setPasted] = useState("");
   const [rejection, setRejection] = useState<PastedRejection | undefined>(undefined);
@@ -450,7 +454,7 @@ function usePastedSecret({
     setPasted(checked.key);
     setRejection(undefined);
     setChecking(true);
-    void sendProviderKeysSave(payload(checked.key)).then(
+    void sendProviderKeysSave({ ...payload(checked.key), workspaceId }).then(
       (answer) => {
         if ("failure" in answer) {
           refuse(failed, KEY_REJECTION_STAGE.SERVER, KEY_SAVE_FAILURE_REASON.SAVE_FAILED);
@@ -498,6 +502,8 @@ function keyFirst(provider: SettingsProvider): PasteFirstStep {
   };
 }
 
+type SavePayload = Omit<PortActPayload<typeof ACT_KIND.PROVIDER_KEYS_SAVE>, "workspaceId">;
+
 interface PasteKind {
   readonly provider: SettingsProvider;
   readonly keyKind: PastedKeyKind;
@@ -505,10 +511,7 @@ interface PasteKind {
   readonly first: PasteFirstStep;
   readonly label: string;
   readonly placeholder: string;
-  readonly payload: (
-    key: string,
-    baseUrl?: string | null,
-  ) => PortActPayload<typeof ACT_KIND.PROVIDER_KEYS_SAVE>;
+  readonly payload: (key: string, baseUrl?: string | null) => SavePayload;
   readonly failed: string;
   readonly refused: (rejection: ProviderKeyRejection) => string;
   readonly gateway?: { readonly saved: string | undefined; readonly required: boolean };
@@ -746,9 +749,10 @@ function usePlanRemoval(
   const refused = PLAN_DISCONNECT_REFUSED[provider];
   const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_REMOVE);
   const { mutateAsync: removeAtOnce } = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_REMOVE));
+  const workspaceId = useKeysWorkspace();
 
   const disconnect = useCallback((): Promise<ActionResult> => {
-    const removal = { provider, kind: plan.kind, subscriptionId: plan.id };
+    const removal = { provider, kind: plan.kind, subscriptionId: plan.id, workspaceId };
 
     void removeAtOnce(removal)
       .catch(() => undefined)
@@ -761,7 +765,16 @@ function usePlanRemoval(
       .then(refusalToast);
 
     return Promise.resolve(ACCEPTED_KEY);
-  }, [onUnconfirmed, provider, plan.kind, plan.id, refused, refusalToast, removeAtOnce]);
+  }, [
+    onUnconfirmed,
+    provider,
+    plan.kind,
+    plan.id,
+    workspaceId,
+    refused,
+    refusalToast,
+    removeAtOnce,
+  ]);
 
   const removalAct = useConfirmAct(keyRemoving, {
     send: disconnect,
@@ -781,10 +794,12 @@ function useKeyRemoval(provider: SettingsProvider, key: ProviderKeySummary): Dia
   const keyId = key.id;
   const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_REMOVE);
   const { mutateAsync: removeAtOnce } = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_REMOVE));
+  const workspaceId = useKeysWorkspace();
 
   const remove = useCallback((): Promise<ActionResult> => {
     const removal = {
       provider,
+      workspaceId,
       ...(keyId === undefined ? undefined : { subscriptionId: keyId }),
     };
 
@@ -797,7 +812,7 @@ function useKeyRemoval(provider: SettingsProvider, key: ProviderKeySummary): Dia
       .then(refusalToast);
 
     return Promise.resolve(ACCEPTED_KEY);
-  }, [provider, keyId, refusalToast, removeAtOnce]);
+  }, [provider, keyId, workspaceId, refusalToast, removeAtOnce]);
 
   const removalAct = useConfirmAct(keyRemoving, {
     send: remove,
@@ -850,6 +865,7 @@ function useCredentialOrder(
   credentials: readonly Credential[],
 ): UseCredentialOrderResult {
   const reordering = useMutation(actMutation(ACT_KIND.SUBSCRIPTIONS_REORDER));
+  const workspaceId = useKeysWorkspace();
   const sentOrder = reordering.isPending ? reordering.variables.subscriptionIds : undefined;
   const byId = new Map(credentials.map((credential) => [credential.id, credential]));
 
@@ -874,7 +890,7 @@ function useCredentialOrder(
 
     if (moved === undefined || from === to) return;
     ids.splice(to, 0, moved);
-    reordering.mutate({ provider, kind, subscriptionIds: ids });
+    reordering.mutate({ provider, kind, subscriptionIds: ids, workspaceId });
   };
 
   return { ordered, move, refused };
@@ -885,6 +901,7 @@ function useCredentialRename(
   credentials: readonly Credential[],
 ): RenameWrite {
   const renaming = useMutation(actMutation(ACT_KIND.SUBSCRIPTION_RENAME));
+  const workspaceId = useKeysWorkspace();
   const plan = keepsPlan(provider) ? HARNESS_PLAN[provider].plan : PROVIDER_KEY_KIND.API_KEY;
 
   const plans = new Set(
@@ -897,6 +914,7 @@ function useCredentialRename(
       kind: plans.has(subscriptionId) ? plan : PROVIDER_KEY_KIND.API_KEY,
       subscriptionId,
       label,
+      workspaceId,
     }),
     asked: ({ subscriptionId, label }) => ({ subjectId: subscriptionId, name: label ?? "" }),
     refused: (answer) => "failure" in answer,
@@ -1133,12 +1151,13 @@ function PlanRow({
   const rename = useInlineRename(plan.id, renames);
   const openLink = useOpenLink();
   const refresh = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_REFRESH_USAGE));
+  const workspaceId = useKeysWorkspace();
   const working = useWorkingToast();
 
   const refreshUsage = () => {
     const settle = working(WORDS.REFRESHING_USAGE);
 
-    void refresh.mutateAsync({ subscriptionId: plan.id }).then(
+    void refresh.mutateAsync({ subscriptionId: plan.id, workspaceId }).then(
       (answer) => settle(usageRefreshAnswered(answer, plan)),
       (cause: unknown) => settle(usageRefreshFailed(cause)),
     );
@@ -1881,6 +1900,7 @@ function HarnessCredentials({
 
 type UseCredentialsResult = {
   answer: ProviderKeysAnswer | undefined;
+  workspaceId: string | undefined;
   readFailed: boolean;
   readError: unknown;
   retry: () => void;
@@ -1898,7 +1918,8 @@ function useCredentials({
   onConnected?: ((connected: boolean) => void) | undefined;
 }): UseCredentialsResult {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const keys = useQuery(providerKeysQuery(signedIn ? accountId : undefined));
+  const workspaceId = usePreferencesWorkspace();
+  const keys = useQuery(providerKeysQuery(signedIn ? accountId : undefined, workspaceId));
   const retryKeys = useMutation(providerKeysRetryMutation());
   const answer = keys.data;
   const readFailed = keys.isError;
@@ -1912,7 +1933,13 @@ function useCredentials({
     onConnected(harnesses.some((provider) => harnessReady(answer, provider)));
   }, [answer, onConnected, harnesses]);
 
-  return { answer, readFailed, readError: keys.error, retry: () => retryKeys.mutate() };
+  return {
+    answer,
+    workspaceId,
+    readFailed,
+    readError: keys.error,
+    retry: () => retryKeys.mutate(),
+  };
 }
 
 interface PageAlignment {
@@ -1946,7 +1973,7 @@ function CredentialLists({
   onKeys?: ((keys: readonly ProviderKeySummary[]) => void) | undefined;
   onConnected?: ((connected: boolean) => void) | undefined;
 }): React.JSX.Element {
-  const { answer, readFailed, readError, retry } = useCredentials({
+  const { answer, workspaceId, readFailed, readError, retry } = useCredentials({
     signedIn,
     harnesses: HARNESSES_DRAWN,
     onKeys,
@@ -1963,7 +1990,7 @@ function CredentialLists({
     );
   }
 
-  if (answer === undefined) {
+  if (answer === undefined || workspaceId === undefined) {
     return readFailed ? (
       <SettingsSection>
         <ReadFailed
@@ -1987,22 +2014,24 @@ function CredentialLists({
   const aligned = pageAlignment(answer, HARNESSES_DRAWN, Date.now());
 
   return (
-    <ReplayMask>
-      <Stack gap={gap}>
-        {HARNESSES_DRAWN.map((provider) => (
-          <HarnessCredentials
-            key={provider}
-            provider={provider}
-            answer={answer}
-            open={open?.provider === provider ? open : undefined}
-            onOpen={(steps) => setOpen({ ...steps, provider })}
-            onClose={() => setOpen(undefined)}
-            aligned={aligned}
-            folds={folds}
-          />
-        ))}
-      </Stack>
-    </ReplayMask>
+    <KeysWorkspaceProvider value={workspaceId}>
+      <ReplayMask>
+        <Stack gap={gap}>
+          {HARNESSES_DRAWN.map((provider) => (
+            <HarnessCredentials
+              key={provider}
+              provider={provider}
+              answer={answer}
+              open={open?.provider === provider ? open : undefined}
+              onOpen={(steps) => setOpen({ ...steps, provider })}
+              onClose={() => setOpen(undefined)}
+              aligned={aligned}
+              folds={folds}
+            />
+          ))}
+        </Stack>
+      </ReplayMask>
+    </KeysWorkspaceProvider>
   );
 }
 

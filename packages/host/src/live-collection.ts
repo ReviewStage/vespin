@@ -405,10 +405,6 @@ export interface HeldBudget {
 export interface HeldRows<Key, Rows> {
   readonly rowsOf: (key: Key) => Rows | undefined;
   readonly lay: (key: Key, rows: Rows) => void;
-  readonly shown: (
-    key: Key,
-    read: { readonly rows: Rows; readonly kept: boolean } | undefined,
-  ) => void;
   readonly paged: (key: Key, step: (rows: Rows | undefined) => Rows | undefined) => boolean;
   readonly forget: (key: Key) => Effect.Effect<void>;
   readonly unserve: (key: Key) => void;
@@ -717,18 +713,6 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
       lay: (key, rows) => {
         MutableHashMap.remove(sizes, key);
         lay(key, readOf(key)?.kept === true ? { rows, kept: true } : { rows });
-      },
-      shown: (key, read) => {
-        MutableHashMap.remove(sizes, key);
-        MutableHashMap.remove(served, key);
-        lay(
-          key,
-          read === undefined
-            ? UNREAD
-            : read.kept
-              ? { rows: read.rows, kept: true }
-              : { rows: read.rows },
-        );
       },
       paged: (key, step) => {
         const rows = step(answers(key).rows());

@@ -31,6 +31,7 @@ import { dismissBrowser, openBrowserAsync } from "expo-web-browser";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useCloseSheet } from "../close-sheet.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useTasksWorkspace } from "../tasks/use-tasks.js";
 
 const WORDS = {
   TITLE: "Codex plan",
@@ -62,6 +63,7 @@ const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
 function useDeviceLogin(onConnected: () => void): DeviceLogin {
   const acts = useHostActs();
+  const workspaceId = useTasksWorkspace()?.id;
   const [standing, setStanding] = useState<Standing>(STARTING);
   const starts = useRef(0);
   const connected = useRef(onConnected);
@@ -70,10 +72,11 @@ function useDeviceLogin(onConnected: () => void): DeviceLogin {
   }, [onConnected]);
 
   const start = useCallback(() => {
+    if (workspaceId === undefined) return;
     starts.current += 1;
     const mine = starts.current;
     setStanding(STARTING);
-    void acts[ACT_KIND.CHATGPT_DEVICE_START]({ add: true })
+    void acts[ACT_KIND.CHATGPT_DEVICE_START]({ add: true, workspaceId })
       .catch(() => UNANSWERED)
       .then((answer) => {
         if (mine !== starts.current) {
@@ -90,7 +93,7 @@ function useDeviceLogin(onConnected: () => void): DeviceLogin {
             : { kind: STANDING.WAITING, login: answer },
         );
       });
-  }, [acts]);
+  }, [acts, workspaceId]);
 
   useEffect(() => {
     start();
