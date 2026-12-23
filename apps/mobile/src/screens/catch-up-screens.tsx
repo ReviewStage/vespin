@@ -25,7 +25,6 @@ import { inboxRowOf } from "@repo/features/inbox-digest";
 import type { InboxDraft } from "@repo/features/inbox-draft";
 import { agentFeedEntries, inboxLineMessage } from "@repo/features/inbox-feed-model";
 import {
-  holderName,
   holderRepository,
   INBOX_READ_MARK,
   isUnread,
@@ -94,6 +93,7 @@ import { usePushStood } from "../push-stood.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
 import { appSidebarNow } from "../sidebar-shown.js";
 import { SPLIT_TAB } from "../split-route.js";
+import { stackBarMenu } from "../stack-bar-menu.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useBarRoom } from "../use-bar-room.js";
 import { type AskSeen, ThreadComposer } from "./inbox-ask.js";
@@ -119,6 +119,8 @@ type PlannedLeave =
       readonly resolve?: ((sent: boolean) => void) | undefined;
     };
 
+const MORE = { label: "More", symbol: GLYPH.MORE } as const;
+
 const CARD_STYLE = { flex: 1 } as const;
 
 const BEHIND_FALLBACK_MS = 450;
@@ -134,6 +136,24 @@ const RIGHT_FACE_GLYPH = GLYPH.CHECK;
 const DeckFront = createContext<string | undefined>(undefined);
 
 const DeckFlying = createContext(false);
+
+interface CardMenu {
+  readonly id: string;
+  readonly menu: BarMenu;
+}
+
+const DeckMenu = createContext<(shown: CardMenu) => void>(() => undefined);
+
+function DeckBarMenu({ id, menu }: CardMenu) {
+  const front = useContext(DeckFront) === id;
+  const show = useContext(DeckMenu);
+
+  useEffect(() => {
+    if (front) show({ id, menu });
+  }, [front, show, id, menu]);
+
+  return null;
+}
 
 const LEFT_FACE = {
   title: CATCH_UP_WORDS.SKIP,
@@ -315,10 +335,7 @@ function DeckThreadCard({
   const newFrom =
     freshNewFrom !== undefined && !hiddenIds.has(freshNewFrom) ? freshNewFrom : undefined;
 
-  const writer = (thread.messages.find((message) => message.writer.agent) ?? thread.messages[0])
-    ?.writer;
-
-  if (writer === undefined) return null;
+  if (thread.messages.length === 0) return null;
 
   const committed = (side: SwipeSide) => {
     const planned = leavingAs.current;
@@ -399,14 +416,11 @@ function DeckThreadCard({
     });
   };
 
-  const names = [task === undefined ? holderName(thread.holder) : thread.agentName];
-
   const unread = isUnread(item);
   const { laterMenu } = thread;
 
-  const pillMenu: BarMenu = {
-    label: names.join(" · "),
-    symbol: GLYPH.MORE,
+  const cardMenu: BarMenu = {
+    ...MORE,
     choices: [],
     actions: [],
     groups: [
@@ -442,6 +456,7 @@ function DeckThreadCard({
   return thread.withPictures(
     <>
       <DeckChatPlace item={listed.item} place={chatPlace} />
+      <DeckBarMenu id={id} menu={cardMenu} />
       <DeckSwipeCard
         ref={card}
         label={thread.title}
@@ -463,7 +478,6 @@ function DeckThreadCard({
       >
         <CatchUpFace>
           <CatchUpCard
-            pill={{ writer, names, menu: pillMenu }}
             title={thread.title}
             opening={thread.opening}
             messages={shownMessages}
@@ -636,6 +650,7 @@ export function CatchUpScreen() {
   const [undoLater, setUndoLater] = useState<ReadonlyMap<string, LaterSubject>>(() => new Map());
 
   const [keyboardUp, setKeyboardUp] = useState(false);
+  const [cardMenu, setCardMenu] = useState<CardMenu | undefined>(undefined);
   const cards = useRef(new Map<string, CardDoor>());
   const redirected = useRef(false);
   const heldRoute = useHeldRoute();
@@ -803,6 +818,9 @@ export function CatchUpScreen() {
 
   const backShown = nextBack !== undefined && flying === undefined;
 
+  const frontMenu =
+    cardMenu !== undefined && cardMenu.id === deck.front ? cardMenu.menu : undefined;
+
   const slots = catchUpSlots(run.order, {
     front: deck.front,
     behind: deck.behind,
@@ -859,11 +877,18 @@ export function CatchUpScreen() {
           </Stack.Toolbar.Button>
         </Stack.Toolbar>
       ) : null}
-      {backShown ? (
+      {backShown || frontMenu !== undefined ? (
         <Stack.Toolbar placement="right">
-          <Stack.Toolbar.Button accessibilityLabel={nextBack.label} onPress={stepBack}>
-            {nextBack.label}
-          </Stack.Toolbar.Button>
+          {backShown ? (
+            <Stack.Toolbar.Button
+              icon={glyphSymbol(GLYPH.UNDO)}
+              accessibilityLabel={nextBack.label}
+              onPress={stepBack}
+            >
+              {nextBack.label}
+            </Stack.Toolbar.Button>
+          ) : null}
+          {frontMenu === undefined ? null : stackBarMenu(frontMenu)}
         </Stack.Toolbar>
       ) : null}
       <FocusedCatchUpDeck
@@ -881,15 +906,17 @@ export function CatchUpScreen() {
         acts={acts}
         testID="catch-up-deck"
       >
-        <DeckFront value={deck.front}>
-          <DeckFlying value={flying !== undefined}>
-            {slots.map((id) => (
-              <CatchUpSlot key={id} front={id === deck.front}>
-                <DeckCard id={id} keyboardUp={keyboardUp} doors={doors} />
-              </CatchUpSlot>
-            ))}
-          </DeckFlying>
-        </DeckFront>
+        <DeckMenu value={setCardMenu}>
+          <DeckFront value={deck.front}>
+            <DeckFlying value={flying !== undefined}>
+              {slots.map((id) => (
+                <CatchUpSlot key={id} front={id === deck.front}>
+                  <DeckCard id={id} keyboardUp={keyboardUp} doors={doors} />
+                </CatchUpSlot>
+              ))}
+            </DeckFlying>
+          </DeckFront>
+        </DeckMenu>
       </FocusedCatchUpDeck>
     </FacesAtRest>
   );

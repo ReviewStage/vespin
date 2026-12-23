@@ -178,7 +178,7 @@ export function CatchUpDeck({
 
   const side = Math.max(SPACE.S3, readingSides(width));
 
-  const restingTop = (barRoom ?? insets.top) + SPACE.S3;
+  const restingTop = (barRoom ?? insets.top) + SPACE.S1;
   const raisedTop = insets.top + SPACE.S2;
   const bottomInset = Math.max(insets.bottom, SPACE.S3);
   const restingBottom = bottomInset + footHeight + SPACE.S3;

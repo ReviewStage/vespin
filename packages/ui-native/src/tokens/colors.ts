@@ -19,11 +19,8 @@ export type BrandColors = {
     | "DECK_GROUND"
     | "DECK_CARD"
     | "DECK_CARD_EDGE"
-    | "DECK_DIVIDER"
     | "DECK_ASK"
     | "DECK_ASK_EDGE"
-    | "DECK_PILL"
-    | "DECK_PILL_EDGE"
     | "DECK_ACCENT"
     | "DECK_ON_ACCENT"]: string;
 };
@@ -33,11 +30,8 @@ const DECK_PALETTE = {
     DECK_GROUND: "#f5f2f0",
     DECK_CARD: "#ffffff",
     DECK_CARD_EDGE: "#e1dedc",
-    DECK_DIVIDER: "#ece8e5",
     DECK_ASK: "#f9f6f4",
     DECK_ASK_EDGE: "#e6e2de",
-    DECK_PILL: "#f5f2f0",
-    DECK_PILL_EDGE: "#e6e2de",
     DECK_ACCENT: "#a7611b",
     DECK_ON_ACCENT: "#ffffff",
   },
@@ -45,11 +39,8 @@ const DECK_PALETTE = {
     DECK_GROUND: "#0f0d0b",
     DECK_CARD: "#1b1816",
     DECK_CARD_EDGE: "#2c2825",
-    DECK_DIVIDER: "#292522",
     DECK_ASK: "#13100e",
     DECK_ASK_EDGE: "#272320",
-    DECK_PILL: "#262220",
-    DECK_PILL_EDGE: "#342f2c",
     DECK_ACCENT: "#cf7b26",
     DECK_ON_ACCENT: "#120f0d",
   },
@@ -81,9 +72,7 @@ function strongerContrast(colors: BrandColors): BrandColors {
     CHIP_EDGE: colors.TEXT_MUTED,
     ACCENT_EDGE: colors.ACCENT,
     DECK_CARD_EDGE: colors.TEXT_MUTED,
-    DECK_DIVIDER: colors.CHIP_EDGE_STRONG,
     DECK_ASK_EDGE: colors.TEXT_MUTED,
-    DECK_PILL_EDGE: colors.TEXT_MUTED,
     DANGER: colors.DANGER_TEXT,
   };
 }
