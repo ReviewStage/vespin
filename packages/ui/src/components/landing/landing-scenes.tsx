@@ -1,6 +1,13 @@
-import { MANAGER_TEMPLATE_DRAFT, MANAGER_TEMPLATES } from "@repo/features/manager-templates";
+import { MANAGER_CHAT_INTRO, managerChatIntro } from "@repo/features/manager-greeting";
+import { MANAGER_VISIBILITY_WORDS } from "@repo/features/manager-members-view";
+import {
+  MANAGER_TEMPLATE_DRAFT,
+  MANAGER_TEMPLATES,
+  type ManagerTemplate,
+} from "@repo/features/manager-templates";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { dayRuleText } from "@repo/features/time-format";
 import { THEME } from "@repo/settings";
 import { type ReactNode, useRef } from "react";
 import { GLYPH, InboxIcon, ListTodoIcon, ZapIcon } from "../../icons/icons.js";
@@ -12,23 +19,31 @@ import { PROFILE, surfaceAttributes } from "../../tokens/surface.js";
 import { AVATAR_SIZE } from "../avatar/avatar.js";
 import { Badge } from "../badge/badge.js";
 import { BarItem, BarItems } from "../bar-item/bar-item.js";
-import { BUTTON_VARIANT, Button } from "../button/button.js";
+import { BUTTON_SIZE, BUTTON_VARIANT, Button } from "../button/button.js";
 import { CARD_LOOK, Card } from "../card/card.js";
-import { CHOICE_LOOK, CHOICE_SELECT, ChoiceList } from "../choice-list/choice-list.js";
+import { CHOICE_BAR_LOOK, ChoiceBar } from "../choice-bar/choice-bar.js";
+import {
+  CHOICE_DENSITY,
+  CHOICE_LOOK,
+  CHOICE_SELECT,
+  ChoiceList,
+  type ChoiceOption,
+} from "../choice-list/choice-list.js";
 import { CODE_CARD_TITLE, CodeCard } from "../code-card/code-card.js";
 import { Comment, type CommentAuthor } from "../comment/comment.js";
 import { FormField } from "../form-field/form-field.js";
-import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
+import { LabeledRule } from "../labeled-rule/labeled-rule.js";
 import {
-  SUGGESTION_CARD_COLUMNS,
-  SuggestionCard,
-  SuggestionCardGrid,
-} from "../suggestion-card/suggestion-card.js";
+  MANAGER_FACE_SIZE,
+  ManagerFace,
+  ManagerFaceNewSeat,
+} from "../manager-face/manager-face.js";
 import { TEXT_ELEMENT, TEXT_TONE, Text } from "../text/text.js";
 import { TEXT_VARIANT } from "../text/text-role.js";
 import { TextArea, TextField } from "../text-field/text-field.js";
 import {
   DESKTOP_PLACE,
+  DesktopFrame,
   DesktopSidebar,
   LandingSearch,
   MANAGER,
@@ -48,6 +63,7 @@ import {
   LandingFeed,
   LandingInboxHead,
   type LandingNotice,
+  ManagerComposer,
   ManagerPageHead,
   ManagerRef,
   MEMBER_SPEAKER,
@@ -101,7 +117,44 @@ const CHIEF_AIM = new Map<number, string | null>([
 
 const CHIEF_PRESSES: ReadonlySet<number> = new Set([CHIEF_BEAT.TYPE, CHIEF_BEAT.SENT]);
 
-const PICKED_TEMPLATE = MANAGER_TEMPLATE_DRAFT.backend;
+const PICKED = "backend";
+
+const PICKED_TEMPLATE = MANAGER_TEMPLATE_DRAFT[PICKED];
+
+const SCRATCH = "scratch";
+
+const START_OPTIONS: readonly ChoiceOption<typeof SCRATCH | ManagerTemplate>[] = [
+  {
+    value: SCRATCH,
+    label: "Start from scratch",
+    mark: <ManagerFaceNewSeat size={MANAGER_FACE_SIZE.MESSAGE} />,
+  },
+  ...MANAGER_TEMPLATES.map((template) => {
+    const draft = MANAGER_TEMPLATE_DRAFT[template];
+
+    return {
+      value: template,
+      label: draft.name,
+      mark: <ManagerFace face={draft.face} size={MANAGER_FACE_SIZE.MESSAGE} />,
+      below: (
+        <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+          {draft.charter}
+        </Text>
+      ),
+    };
+  }),
+];
+
+const VISIBILITY = { PUBLIC: "public", PRIVATE: "private" } as const;
+
+const VISIBILITY_ITEMS = [
+  { value: VISIBILITY.PUBLIC, label: MANAGER_VISIBILITY_WORDS.PUBLIC },
+  {
+    value: VISIBILITY.PRIVATE,
+    label: MANAGER_VISIBILITY_WORDS.PRIVATE,
+    icon: <GLYPH.PRIVATE_CHANNEL />,
+  },
+];
 
 const STARTER = { ISSUES: "issues", ENDPOINTS: "endpoints", MIGRATION: "migration" } as const;
 
@@ -127,8 +180,8 @@ const MANAGERS_BEATS: readonly number[] = [1500, 800, 450, 1500, 700, 450, 700, 
 
 const MANAGERS_AIM = new Map<number, string | null>([
   [MANAGERS_BEAT.GRID, null],
-  [MANAGERS_BEAT.AIM_TEMPLATE, ".ui-landing-templates .ui-suggestion-card"],
-  [MANAGERS_BEAT.AIM_CREATE, ".ui-landing-new-manager-acts button"],
+  [MANAGERS_BEAT.AIM_TEMPLATE, `.ui-landing-templates button[data-value="${PICKED}"]`],
+  [MANAGERS_BEAT.AIM_CREATE, ".ui-landing-new-manager-acts > :last-child"],
   [MANAGERS_BEAT.HELLO, null],
 ]);
 
@@ -250,16 +303,18 @@ function Entering({ shown, children }: { shown: boolean; children: ReactNode }):
 
 function ChatPage({
   manager,
+  asking,
   composer,
   children,
 }: {
   manager: ManagerId;
+  asking?: boolean | undefined;
   composer: ReactNode;
   children: ReactNode;
 }): React.JSX.Element {
   return (
     <section className="ui-landing-chat" aria-label={TEAM[manager].name}>
-      <ManagerPageHead manager={manager} />
+      <ManagerPageHead manager={manager} asking={asking} />
       <div className="ui-landing-chat-log">
         <span className="ui-landing-chat-room" aria-hidden="true" />
         <div className="ui-landing-chat-lines">{children}</div>
@@ -314,8 +369,8 @@ function ChiefScene(): React.JSX.Element {
           <ChatPage
             manager={MANAGER.CHIEF}
             composer={
-              <ChatComposer
-                label="Send a follow-up"
+              <ManagerComposer
+                manager={MANAGER.CHIEF}
                 words={draft}
                 typing={beat === CHIEF_BEAT.TYPE}
               />
@@ -346,24 +401,17 @@ function ChiefScene(): React.JSX.Element {
   );
 }
 
-function TemplateGrid(): React.JSX.Element {
+function StartFrom({ picked }: { picked: boolean }): React.JSX.Element {
   return (
     <div className="ui-landing-templates">
-      <SuggestionCardGrid columns={SUGGESTION_CARD_COLUMNS.THREE}>
-        {MANAGER_TEMPLATES.map((template) => {
-          const draft = MANAGER_TEMPLATE_DRAFT[template];
-
-          return (
-            <SuggestionCard
-              key={template}
-              glyph={<ManagerFace face={draft.face} size={MANAGER_FACE_SIZE.MESSAGE} />}
-              name={draft.name}
-              detail={draft.charter}
-              onPress={still}
-            />
-          );
-        })}
-      </SuggestionCardGrid>
+      <ChoiceList
+        legend="Start from"
+        options={START_OPTIONS}
+        value={[picked ? PICKED : SCRATCH]}
+        look={CHOICE_LOOK.ROWS}
+        density={CHOICE_DENSITY.COMPACT}
+        onChange={still}
+      />
     </div>
   );
 }
@@ -374,41 +422,87 @@ function TemplateForm(): React.JSX.Element {
       <FormField label="Name">
         {(control) => <TextField field={control} value={PICKED_TEMPLATE.name} onChange={still} />}
       </FormField>
-      <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-        {`From the ${PICKED_TEMPLATE.name} template.`}
-      </Text>
-      <FormField label="Instructions" optional>
+      <FormField label={MANAGER_VISIBILITY_WORDS.LABEL}>
+        {() => (
+          <div>
+            <ChoiceBar
+              label={MANAGER_VISIBILITY_WORDS.LABEL}
+              look={CHOICE_BAR_LOOK.SEGMENTED}
+              value={VISIBILITY.PUBLIC}
+              items={VISIBILITY_ITEMS}
+              onChange={still}
+            />
+          </div>
+        )}
+      </FormField>
+      <FormField label="Instructions">
         {(control) => (
           <TextArea
             field={control}
             value={PICKED_TEMPLATE.instructions}
-            rows={5}
+            rows={4}
             onChange={still}
           />
         )}
       </FormField>
-      <div className="ui-landing-new-manager-acts">
-        <Button variant={BUTTON_VARIANT.PRIMARY} onClick={still}>
-          Create Manager
-        </Button>
-      </div>
     </div>
   );
 }
 
-function NewManager({ form }: { form: boolean }): React.JSX.Element {
+function NewManager({ beat }: { beat: number }): React.JSX.Element {
   return (
     <section className="ui-landing-new-manager" aria-label="New Manager">
       <div className="ui-landing-new-manager-head">
-        <Text as={TEXT_ELEMENT.H2} variant={TEXT_VARIANT.SECTION}>
+        <Text as={TEXT_ELEMENT.H2} variant={TEXT_VARIANT.DIALOG}>
           New Manager
         </Text>
         <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-          Start from a template, then make it yours. Everything stays editable.
+          Start from scratch or a template. Everything stays editable in its settings.
         </Text>
       </div>
-      {form ? <TemplateForm /> : <TemplateGrid />}
+      {beat >= MANAGERS_BEAT.FORM ? (
+        <TemplateForm />
+      ) : (
+        <StartFrom picked={beat >= MANAGERS_BEAT.PICK} />
+      )}
+      <div className="ui-landing-new-manager-acts">
+        <Button variant={BUTTON_VARIANT.QUIET} onClick={still}>
+          Cancel
+        </Button>
+        <Button
+          variant={BUTTON_VARIANT.PRIMARY}
+          disabled={beat < MANAGERS_BEAT.PICK}
+          onClick={still}
+        >
+          Create
+        </Button>
+      </div>
     </section>
+  );
+}
+
+function ChatIntro({ manager }: { manager: ManagerId }): React.JSX.Element {
+  const { name } = TEAM[manager];
+
+  return (
+    <>
+      <header className="ui-landing-chat-intro">
+        <ManagerMark manager={manager} size={MANAGER_FACE_SIZE.HEADER} />
+        <Text as={TEXT_ELEMENT.H2} variant={TEXT_VARIANT.TITLE}>
+          {name}
+        </Text>
+        <Text tone={TEXT_TONE.MUTED}>{managerChatIntro(name)}</Text>
+        <Button
+          variant={BUTTON_VARIANT.OUTLINE}
+          size={BUTTON_SIZE.COMPACT}
+          icon={<GLYPH.RENAME />}
+          onClick={still}
+        >
+          {MANAGER_CHAT_INTRO.EDIT}
+        </Button>
+      </header>
+      <LabeledRule>{dayRuleText(STORY_NOW, STORY_NOW)}</LabeledRule>
+    </>
   );
 }
 
@@ -428,11 +522,16 @@ function ManagerHello({ beat }: { beat: number }): React.JSX.Element {
       />
     </ChatComposer>
   ) : (
-    <ChatComposer label="Send a follow-up" />
+    <ManagerComposer manager={MANAGER.BACKEND} />
   );
 
   return (
-    <ChatPage manager={MANAGER.BACKEND} composer={composer}>
+    <ChatPage
+      manager={MANAGER.BACKEND}
+      asking={reached(MANAGERS_BEAT.STARTERS)}
+      composer={composer}
+    >
+      <ChatIntro manager={MANAGER.BACKEND} />
       <TeamMessage from={managerSpeaker(MANAGER.BACKEND)} ago={0}>
         <Text>{`Hi, I'm ${PICKED_TEMPLATE.name}.`}</Text>
       </TeamMessage>
@@ -468,11 +567,7 @@ function ManagersScene(): React.JSX.Element {
     >
       <div className="ui-landing-closeup-cards" inert>
         <ColumnCard>
-          {beat >= MANAGERS_BEAT.HELLO ? (
-            <ManagerHello beat={beat} />
-          ) : (
-            <NewManager form={beat >= MANAGERS_BEAT.FORM} />
-          )}
+          {beat >= MANAGERS_BEAT.HELLO ? <ManagerHello beat={beat} /> : <NewManager beat={beat} />}
         </ColumnCard>
       </div>
       <DemoPointer point={point} pressed={MANAGERS_PRESSES.has(beat)} />
@@ -695,21 +790,17 @@ function KeysScene(): React.JSX.Element {
 
 function DesktopChief(): React.JSX.Element {
   return (
-    <div className="ui-landing-app">
-      <DesktopSidebar place={DESKTOP_PLACE.MANAGER} manager={MANAGER.CHIEF} />
-      <div className="ui-landing-main ui-landing-main-page">
-        <CardSearch />
-        <div className="ui-landing-main-sheet">
-          <ChatPage manager={MANAGER.CHIEF} composer={<ChatComposer label="Send a follow-up" />}>
-            <TeamMessage from={MEMBER_SPEAKER} ago={90}>
-              <Text>{CHIEF_ASK}</Text>
-            </TeamMessage>
-            <ChiefHandOff />
-            <ChiefCheckIn />
-          </ChatPage>
-        </div>
-      </div>
-    </div>
+    <DesktopFrame
+      sidebar={<DesktopSidebar place={DESKTOP_PLACE.MANAGER} manager={MANAGER.CHIEF} />}
+    >
+      <ChatPage manager={MANAGER.CHIEF} composer={<ManagerComposer manager={MANAGER.CHIEF} />}>
+        <TeamMessage from={MEMBER_SPEAKER} ago={90}>
+          <Text>{CHIEF_ASK}</Text>
+        </TeamMessage>
+        <ChiefHandOff />
+        <ChiefCheckIn />
+      </ChatPage>
+    </DesktopFrame>
   );
 }
 
