@@ -189,11 +189,19 @@ function useMenuPlace(controlled?: {
   readonly onClose?: (() => void) | undefined;
 }) {
   const [localOpen, setLocalOpen] = useState(false);
-  const open = localOpen || controlled?.open === true;
+  const controlledOpen = controlled?.open === true;
+  const open = localOpen || controlledOpen;
   const drawn = useDisclosure(open);
   const menuId = useId();
   const room = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const wasControlledOpen = useRef(false);
+
+  if (controlledOpen && !wasControlledOpen.current) {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }
+
+  wasControlledOpen.current = controlledOpen;
 
   return {
     open,

@@ -258,7 +258,16 @@ export function TaskRelationAsked({
   const drawn = useDisclosure(kind !== undefined);
   const menuId = useId();
   const box = useRef<HTMLSpanElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const wasOpen = useRef(false);
+  const isOpen = kind !== undefined;
   const [forTask, setForTask] = useState(task.id);
+
+  if (isOpen && !wasOpen.current) {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }
+
+  wasOpen.current = isOpen;
 
   if (forTask !== task.id) {
     setForTask(task.id);
@@ -269,6 +278,7 @@ export function TaskRelationAsked({
 
   const close = () => {
     onClose?.();
+    opener.current?.focus();
   };
 
   if (!drawn.mounted || shown === undefined) return null;
@@ -285,7 +295,7 @@ export function TaskRelationAsked({
         menuRef={drawn.ref}
         onClose={close}
         onLeave={(left) => {
-          if (!(left instanceof Node && box.current?.contains(left))) close();
+          if (!(left instanceof Node && box.current?.contains(left))) onClose?.();
         }}
       />
     </span>

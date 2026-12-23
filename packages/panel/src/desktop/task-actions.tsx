@@ -608,7 +608,7 @@ export function useTaskMenuItems(
   );
 
   const deletion = useConfirmDialog(
-    { subject: task !== undefined, surfaceOpen: tasks.shown },
+    { subject: task !== undefined, subjectKey: taskId, surfaceOpen: tasks.shown },
     deletionAct,
     confirmFailure(FAILURE_SURFACE.TASK_DELETE, { taskId }),
   );

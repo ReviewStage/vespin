@@ -89,20 +89,38 @@ export interface TaskMenus {
 }
 
 export function useTaskMenus(doors: {
+  readonly activeTaskId: string | undefined;
+  readonly overviewShown: boolean;
   readonly showOverview: (taskId: string) => void;
 }): TaskMenus {
   const [openMenu, setOpenMenu] = useState<TaskOpenMenu | undefined>(undefined);
-  const { showOverview } = doors;
+  const [wasShown, setWasShown] = useState(false);
+  const { activeTaskId, overviewShown, showOverview } = doors;
+
+  const shownNow = openMenu !== undefined && overviewShown && openMenu.taskId === activeTaskId;
+
+  if (shownNow && !wasShown) {
+    setWasShown(true);
+  } else if (!shownNow && wasShown) {
+    setWasShown(false);
+
+    if (openMenu !== undefined) setOpenMenu(undefined);
+  }
 
   return {
     openMenu,
-    onCloseMenu: () => setOpenMenu(undefined),
+    onCloseMenu: () => {
+      setWasShown(false);
+      setOpenMenu(undefined);
+    },
     onChangeRepository: (taskId) => {
       showOverview(taskId);
+      setWasShown(false);
       setOpenMenu({ taskId, kind: TASK_OPEN_MENU.REPOSITORY });
     },
     onAddRelation: (taskId, kind) => {
       showOverview(taskId);
+      setWasShown(false);
       setOpenMenu({ taskId, kind });
     },
   };

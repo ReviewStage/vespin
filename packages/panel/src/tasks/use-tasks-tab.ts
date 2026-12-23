@@ -1771,7 +1771,11 @@ export function useTasksTab(input: {
     mainTabs.onShow(taskId, MAIN_TAB.OVERVIEW);
   };
 
-  const menus = useTaskMenus({ showOverview: showTaskOverview });
+  const menus = useTaskMenus({
+    activeTaskId: viewed.activeTaskId,
+    overviewShown: isOverviewTab(mainTabs.tab) && !sidePanel.fullScreen,
+    showOverview: showTaskOverview,
+  });
 
   const liveOnTask = (taskId: string, tab: MainTab) => {
     if (isOverviewTab(tab) || tab.kind !== STRIP_TAB_KIND.AGENT) return true;

@@ -22,8 +22,16 @@ afterEach(() => {
   menus = undefined;
 });
 
-function Probe({ showOverview }: { showOverview: (taskId: string) => void }): null {
-  menus = useTaskMenus({ showOverview });
+function Probe({
+  activeTaskId,
+  overviewShown,
+  showOverview,
+}: {
+  activeTaskId: string | undefined;
+  overviewShown: boolean;
+  showOverview: (taskId: string) => void;
+}): null {
+  menus = useTaskMenus({ activeTaskId, overviewShown, showOverview });
 
   return null;
 }
@@ -31,12 +39,27 @@ function Probe({ showOverview }: { showOverview: (taskId: string) => void }): nu
 test("useTaskMenus switches to overview, sets openMenu, and clears it on close", () => {
   const shown: string[] = [];
   root = createRoot(document.createElement("div"));
-  act(() => root?.render(createElement(Probe, { showOverview: (id) => shown.push(id) })));
 
+  const draw = (activeTaskId: string | undefined, overviewShown: boolean) => {
+    act(() =>
+      root?.render(
+        createElement(Probe, {
+          activeTaskId,
+          overviewShown,
+          showOverview: (id) => shown.push(id),
+        }),
+      ),
+    );
+  };
+
+  draw("task-1", false);
   expect(menus?.openMenu).toBeUndefined();
 
   act(() => menus?.onChangeRepository("task-1"));
   expect(shown).toEqual(["task-1"]);
+  expect(menus?.openMenu).toEqual({ taskId: "task-1", kind: TASK_OPEN_MENU.REPOSITORY });
+
+  draw("task-1", true);
   expect(menus?.openMenu).toEqual({ taskId: "task-1", kind: TASK_OPEN_MENU.REPOSITORY });
 
   act(() => menus?.onCloseMenu());
@@ -46,6 +69,12 @@ test("useTaskMenus switches to overview, sets openMenu, and clears it on close",
   expect(shown).toEqual(["task-1", "task-2"]);
   expect(menus?.openMenu).toEqual({ taskId: "task-2", kind: TASK_RELATION_KIND.SUB_TASK });
 
-  act(() => menus?.onCloseMenu());
+  draw("task-2", true);
+  expect(menus?.openMenu).toEqual({ taskId: "task-2", kind: TASK_RELATION_KIND.SUB_TASK });
+
+  draw("task-2", false);
+  expect(menus?.openMenu).toBeUndefined();
+
+  draw("task-2", true);
   expect(menus?.openMenu).toBeUndefined();
 });
