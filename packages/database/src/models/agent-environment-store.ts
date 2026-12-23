@@ -8,6 +8,7 @@ import {
   inTransaction,
   type StoreFailure,
 } from "../core/query.js";
+import { findRows } from "../core/rows.js";
 import { agentEnvironmentVariable as variable } from "../schemas/agent-environment-variable.js";
 import { user } from "../schemas/auth.js";
 import { InstantColumnSchema } from "./columns.js";
@@ -17,11 +18,7 @@ import {
   openAgentVariable,
   type SealedWorkspaceVariable,
 } from "./provider-key-seal.js";
-import {
-  ListedVariableRowSchema,
-  type ListedWorkspaceVariable,
-  listedVariable,
-} from "./workspace-environment-store.js";
+import { type ListedWorkspaceVariable, listedVariable } from "./workspace-environment-store.js";
 import { memberOfManager } from "./workspace-store.js";
 
 type EnvironmentEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -51,9 +48,8 @@ const sealedColumns = {
   secret: variable.secret,
 };
 
-const findListed = SqlSchema.findAll({
+const findListed = findRows({
   Request: Schema.Struct({ userId: Schema.String, managerId: Schema.String }),
-  Result: ListedVariableRowSchema,
   execute: ({ userId, managerId }) =>
     Database.use((db) =>
       db

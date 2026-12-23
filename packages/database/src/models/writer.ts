@@ -94,6 +94,7 @@ import {
 } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import { findRowOption, type RowOf } from "../core/rows.js";
 import { CURRENT_TXID } from "../core/txid.js";
 import {
   conversations,
@@ -110,7 +111,7 @@ import {
 } from "../storage-vocabulary.js";
 import { expireTurnApprovals } from "./agent-approvals.js";
 import { dataUrl, type HandedFile, lineParts, receivedPartsOf } from "./attached-file-parts.js";
-import { EpochMillisColumnSchema, InstantColumnSchema, nullable } from "./columns.js";
+import { EpochMillisColumnSchema, nullable } from "./columns.js";
 import {
   DispatchClaimHeld,
   dispatchClaimStands,
@@ -576,8 +577,6 @@ const TurnStatusSchema = Schema.Literals(Object.values(TURN_STATUS));
 
 const RowIdSchema = Schema.Struct({ id: Schema.String });
 
-const InsertedRowSchema = Schema.Struct({ id: Schema.String, txid: Schema.String });
-
 const ConversationTargetSchema = Schema.Struct({
   userId: Schema.String,
   conversationId: Schema.String,
@@ -585,21 +584,12 @@ const ConversationTargetSchema = Schema.Struct({
 
 const SequenceSchema = Schema.Struct({ next: EpochMillisColumnSchema });
 
-const MessageRowSchema = Schema.Struct({
-  id: Schema.String,
+const MESSAGE_ROW_DECODERS = {
   parts: StoredPartsColumnSchema,
   metadata: Schema.NullOr(MessageMetadataColumnSchema),
-  finishedAt: Schema.NullOr(InstantColumnSchema),
-});
+};
 
-type MessageRow = Schema.Schema.Type<typeof MessageRowSchema>;
-
-const TurnRowSchema = Schema.Struct({
-  status: TurnStatusSchema,
-  queuedAt: Schema.Date,
-  startedAt: Schema.NullOr(Schema.Date),
-  cancelRequestedAt: Schema.NullOr(Schema.Date),
-});
+type MessageRow = RowOf<typeof findMessageByClientId>;
 
 const MessageInsertSchema = Schema.Struct({
   userId: Schema.String,
@@ -664,9 +654,8 @@ const allocateMessageSequence = SqlSchema.findOneOption({
     ),
 });
 
-const findTurn = SqlSchema.findOneOption({
+const findTurn = findRowOption({
   Request: Schema.Struct({ turnId: Schema.String, conversationId: Schema.String }),
-  Result: TurnRowSchema,
   execute: (request) =>
     Database.use((db) =>
       db
@@ -681,9 +670,9 @@ const findTurn = SqlSchema.findOneOption({
     ),
 });
 
-const findMessageByClientId = SqlSchema.findOneOption({
+const findMessageByClientId = findRowOption({
   Request: Schema.Struct({ conversationId: Schema.String, clientId: Schema.String }),
-  Result: MessageRowSchema,
+  decode: MESSAGE_ROW_DECODERS,
   execute: (request) =>
     Database.use((db) =>
       db
@@ -725,9 +714,8 @@ const findNoteTurnStart = SqlSchema.findOneOption({
     ),
 });
 
-const insertMessageRow = SqlSchema.findOneOption({
+const insertMessageRow = findRowOption({
   Request: MessageInsertSchema,
-  Result: InsertedRowSchema,
   execute: (row) =>
     Database.use((db) =>
       db
@@ -1064,7 +1052,7 @@ const allocateMessageSeq = /* @__PURE__ */ Effect.fnUntraced(function* (
 function turnRow(
   context: WriterContext,
   turnId: string,
-): Write<Option.Option<typeof TurnRowSchema.Type>> {
+): Write<Option.Option<RowOf<typeof findTurn>>> {
   return findTurn({ turnId, conversationId: context.target.conversationId });
 }
 

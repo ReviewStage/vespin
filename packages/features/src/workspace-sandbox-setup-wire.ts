@@ -1,3 +1,4 @@
+import { itemKind, optionalReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { githubRepositoryFullNameSchema } from "./link-grammar.js";
 import { countedNumber, wireUuidSchema } from "./service-wire.js";
@@ -125,7 +126,13 @@ export type RunAction = typeof runActionSchema.Type;
 
 const repositoryRunActionsSchema = EffectSchema.Struct({
   repository: EffectSchema.String,
-  actions: EffectSchema.Array(runActionSchema),
+  actions: EffectSchema.Array(
+    EffectSchema.Struct({
+      ...runActionSchema.fields,
+      icon: itemKind(runActionSchema.fields.icon),
+      availableIn: itemKind(runActionSchema.fields.availableIn),
+    }),
+  ),
   updatedAt: countedNumber,
 });
 
@@ -135,7 +142,7 @@ export const workspaceSandboxSetupAnswerSchema = EffectSchema.Struct({
   install: EffectSchema.NullOr(savedScriptSchema),
   setups: EffectSchema.Array(repositorySetupSchema),
   archives: EffectSchema.Array(repositorySetupSchema),
-  runActions: EffectSchema.optionalKey(EffectSchema.Array(repositoryRunActionsSchema)),
+  runActions: optionalReadingUnknown(EffectSchema.Array(repositoryRunActionsSchema)),
 });
 
 export type WorkspaceSandboxSetupAnswer = typeof workspaceSandboxSetupAnswerSchema.Type;

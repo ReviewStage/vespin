@@ -2,6 +2,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, min, sql } from "d
 import { Clock, DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRowOption, findRows, type RowOf } from "../core/rows.js";
 import { CURRENT_TXID, TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { LATER_SUBJECT } from "../later-vocabulary.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
@@ -16,17 +17,7 @@ export interface LaterSubject {
   readonly messageId: string;
 }
 
-const LaterItemRowSchema = Schema.Struct({
-  id: Schema.String,
-  subjectKind: Schema.Literals(Object.values(LATER_SUBJECT)),
-  messageId: Schema.NullOr(Schema.String),
-  savedAt: InstantColumnSchema,
-  remindAt: Schema.NullOr(InstantColumnSchema),
-  completedAt: Schema.NullOr(InstantColumnSchema),
-  notifiedAt: Schema.NullOr(InstantColumnSchema),
-});
-
-export type LaterItem = typeof LaterItemRowSchema.Type;
+export type LaterItem = RowOf<typeof findOwnItems>;
 
 export interface LaterItemPut {
   readonly id: string;
@@ -151,9 +142,8 @@ const deleteOwnItem = SqlSchema.findAll({
     ),
 });
 
-const findOwnItems = SqlSchema.findAll({
+const findOwnItems = findRows({
   Request: Schema.Struct({ userId: Schema.String }),
-  Result: LaterItemRowSchema,
   execute: ({ userId }) =>
     Database.use((db) =>
       db
@@ -164,9 +154,8 @@ const findOwnItems = SqlSchema.findAll({
     ),
 });
 
-const findNotifiedItem = SqlSchema.findOneOption({
+const findNotifiedItem = findRowOption({
   Request: OwnRowSchema,
-  Result: LaterItemRowSchema,
   execute: ({ userId, id }) =>
     Database.use((db) =>
       db
@@ -183,9 +172,8 @@ const findNotifiedItem = SqlSchema.findOneOption({
     ),
 });
 
-const markDueNotified = SqlSchema.findAll({
+const markDueNotified = findRows({
   Request: Schema.Struct({ userId: Schema.String, now: Schema.Date }),
-  Result: Schema.Struct({ ...LaterItemRowSchema.fields, txid: Schema.String }),
   execute: ({ userId, now }) =>
     Database.use((db) =>
       db

@@ -14,10 +14,10 @@ import { and, desc, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
+import { findRow, findRowOption, findRows, type RowOf } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
-import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect } from "./task-store.js";
 import {
   pageReadableBy,
@@ -33,13 +33,9 @@ const OwnerSchema = Schema.Union([
 
 const OwnerKeySchema = Schema.Struct({ userId: Schema.String, owner: OwnerSchema });
 
-const PageLineRowSchema = Schema.Struct({
-  pageId: Schema.String,
-  title: Schema.String,
-  version: Schema.Number,
-  at: InstantColumnSchema,
+const PAGE_LINE_ROW_DECODERS = {
   shownBy: Schema.NullOr(pageShowerSchema),
-});
+};
 
 const PAGE_LINE_COLUMNS = {
   pageId: taskPageVersion.pageId,
@@ -154,7 +150,7 @@ const findRevisable = SqlSchema.findOneOption({
     ),
 });
 
-const insertVersion = SqlSchema.findOne({
+const insertVersion = findRow({
   Request: Schema.Struct({
     workspaceId: Schema.String,
     taskId: Schema.NullOr(Schema.String),
@@ -166,14 +162,14 @@ const insertVersion = SqlSchema.findOne({
     shownBy: pageShowerSchema,
     at: Schema.Date,
   }),
-  Result: PageLineRowSchema,
+  decode: PAGE_LINE_ROW_DECODERS,
   execute: (row) =>
     Database.use((db) => db.insert(taskPageVersion).values(row).returning(PAGE_LINE_COLUMNS)),
 });
 
-const findPageLines = SqlSchema.findAll({
+const findPageLines = findRows({
   Request: OwnerKeySchema,
-  Result: PageLineRowSchema,
+  decode: PAGE_LINE_ROW_DECODERS,
   execute: ({ userId, owner }) => {
     const newest = queryBuilder
       .selectDistinctOn([taskPageVersion.pageId], PAGE_LINE_COLUMNS)
@@ -186,13 +182,13 @@ const findPageLines = SqlSchema.findAll({
   },
 });
 
-const findVersion = SqlSchema.findOneOption({
+const findVersion = findRowOption({
   Request: Schema.Struct({
     ...OwnerKeySchema.fields,
     pageId: Schema.String,
     version: Schema.Number,
   }),
-  Result: Schema.Struct({ ...PageLineRowSchema.fields, html: Schema.String }),
+  decode: PAGE_LINE_ROW_DECODERS,
   execute: ({ userId, owner, pageId, version }) =>
     Database.use((db) =>
       db
@@ -210,19 +206,13 @@ const findVersion = SqlSchema.findOneOption({
     ),
 });
 
-const findPageById = SqlSchema.findOneOption({
+const findPageById = findRowOption({
   Request: Schema.Struct({
     userId: Schema.String,
     pageId: Schema.String,
     version: Schema.NullOr(Schema.Number),
   }),
-  Result: Schema.Struct({
-    ...PageLineRowSchema.fields,
-    html: Schema.String,
-    workspaceId: Schema.String,
-    taskId: Schema.NullOr(Schema.String),
-    agentId: Schema.NullOr(Schema.String),
-  }),
+  decode: PAGE_LINE_ROW_DECODERS,
   execute: ({ userId, pageId, version }) =>
     Database.use((db) =>
       db
@@ -246,7 +236,7 @@ const findPageById = SqlSchema.findOneOption({
     ),
 });
 
-function lineOf(row: typeof PageLineRowSchema.Type): PageLine {
+function lineOf(row: RowOf<typeof insertVersion>): PageLine {
   return {
     id: row.pageId,
     title: row.title,

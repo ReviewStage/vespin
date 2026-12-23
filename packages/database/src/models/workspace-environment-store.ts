@@ -3,9 +3,9 @@ import { alias } from "drizzle-orm/pg-core";
 import { Effect, Redacted, Result, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRows, type RowOf } from "../core/rows.js";
 import { user } from "../schemas/auth.js";
 import { workspaceEnvironmentVariable as variable } from "../schemas/workspace-environment-variable.js";
-import { InstantColumnSchema } from "./columns.js";
 import {
   type KeyRing,
   openWorkspaceVariable,
@@ -22,18 +22,6 @@ const SealedFieldsSchema = Schema.Struct({
   keyVersion: Schema.Int,
   sealedDataKey: Schema.String,
   sealedValue: Schema.String,
-});
-
-export const ListedVariableRowSchema = Schema.Struct({
-  name: Schema.String,
-  secret: Schema.Boolean,
-  createdAt: InstantColumnSchema,
-  updatedAt: InstantColumnSchema,
-  createdById: Schema.NullOr(Schema.String),
-  createdByName: Schema.NullOr(Schema.String),
-  updatedById: Schema.NullOr(Schema.String),
-  updatedByName: Schema.NullOr(Schema.String),
-  ...SealedFieldsSchema.fields,
 });
 
 interface WorkspaceVariableMember {
@@ -66,9 +54,8 @@ const sealedColumns = {
   sealedValue: variable.sealedValue,
 };
 
-const findListed = SqlSchema.findAll({
+const findListed = findRows({
   Request: Schema.String,
-  Result: ListedVariableRowSchema,
   execute: (organizationId) =>
     Database.use((db) =>
       db
@@ -175,7 +162,7 @@ function memberOf(userId: string | null, name: string | null): WorkspaceVariable
   return userId === null || name === null ? undefined : { userId, name };
 }
 
-export function listedVariable(row: typeof ListedVariableRowSchema.Type): ListedWorkspaceVariable {
+export function listedVariable(row: RowOf<typeof findListed>): ListedWorkspaceVariable {
   return {
     name: row.name,
     secret: row.secret,

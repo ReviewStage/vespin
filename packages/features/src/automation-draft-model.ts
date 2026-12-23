@@ -12,6 +12,7 @@ import {
 import type { AutomationChangeParams, AutomationCreateParams } from "./automation-view.js";
 import {
   AUTOMATION_ACTION,
+  AUTOMATION_ACTION_UNREAD,
   AUTOMATION_BOUNDS,
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
@@ -118,6 +119,7 @@ export interface AutomationDraft {
   readonly choice: ModelChoice | null;
   readonly archiveSuccessful: boolean;
   readonly disabledServers: readonly string[];
+  readonly unread: boolean;
 }
 
 export interface GitHubTriggerSettings {
@@ -451,6 +453,7 @@ export function automationDraft(
       choice: null,
       archiveSuccessful: true,
       disabledServers: [],
+      unread: false,
     };
   }
 
@@ -487,6 +490,7 @@ export function automationDraft(
     choice: automation.action.choice ?? null,
     archiveSuccessful: automation.archiveSuccessful ?? false,
     disabledServers: automation.action.disabledServers ?? [],
+    unread: automation.action.kind === AUTOMATION_ACTION_UNREAD,
   };
 }
 
@@ -517,12 +521,15 @@ export function draftProblems(
     `Keep the name under ${AUTOMATION_BOUNDS.MAX_NAME_CHARS} characters.`,
   );
 
-  const prompt = textProblem(
-    draft.prompt,
-    AUTOMATION_BOUNDS.MAX_PROMPT_CHARS,
-    "Tell the agent what to do.",
-    `Keep the prompt under ${formatCount(AUTOMATION_BOUNDS.MAX_PROMPT_CHARS)} characters.`,
-  );
+  const prompt =
+    opened?.unread === true
+      ? `This automation uses a setting this version cannot read. Update ${PRODUCT_NAME} to change it.`
+      : textProblem(
+          draft.prompt,
+          AUTOMATION_BOUNDS.MAX_PROMPT_CHARS,
+          "Tell the agent what to do.",
+          `Keep the prompt under ${formatCount(AUTOMATION_BOUNDS.MAX_PROMPT_CHARS)} characters.`,
+        );
 
   const read = readSchedule(scheduleOf(draft), now);
 

@@ -4,13 +4,12 @@ import {
   type DeviceArch,
   type DeviceMachine,
   type DevicePlatform,
-  deviceSetupSchema,
-  hostUpdateSchema,
 } from "@repo/features/device-agent-wire";
 import { and, asc, eq, exists, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import { findRows, type RowOf } from "../core/rows.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
 import { device } from "../schemas/device.js";
@@ -37,22 +36,7 @@ const HostCallerSchema = Schema.Struct({
 
 export type HostCaller = typeof HostCallerSchema.Type;
 
-const HostRowSchema = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  platform: Schema.Literals(Object.values(DEVICE_PLATFORM)),
-  machineId: Schema.NullOr(Schema.String),
-  model: Schema.NullOr(Schema.String),
-  lastSeenAt: Schema.Date,
-  version: Schema.NullOr(Schema.String),
-  home: Schema.NullOr(Schema.String),
-  setup: Schema.NullOr(deviceSetupSchema),
-  setupFailure: Schema.NullOr(Schema.String),
-  update: Schema.NullOr(hostUpdateSchema),
-  updateFailure: Schema.NullOr(Schema.String),
-});
-
-export type HostRow = typeof HostRowSchema.Type;
+export type HostRow = RowOf<typeof findHosts>;
 
 const KeptSchema = Schema.Struct({ id: Schema.String });
 
@@ -179,9 +163,8 @@ const writeVersion = SqlSchema.void({
     Database.use((db) => db.update(device).set({ version }).where(eq(device.id, id))),
 });
 
-const findHosts = SqlSchema.findAll({
+const findHosts = findRows({
   Request: Schema.Struct({ userId: Schema.String, now: Schema.Date }),
-  Result: HostRowSchema,
   execute: ({ userId, now }) =>
     Database.use((db) =>
       db

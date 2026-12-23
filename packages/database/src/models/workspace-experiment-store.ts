@@ -12,10 +12,10 @@ import { and, eq, ne, notInArray, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import { findRows } from "../core/rows.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { organization } from "../schemas/auth.js";
 import { workspaceExperiment } from "../schemas/workspace-experiment.js";
-import { InstantColumnSchema } from "./columns.js";
 
 const SERVED_ON = [
   { experiment: GRADUATED_WORKSPACE_EXPERIMENT.HARNESS_SWITCH, at: HARNESS_SWITCH_GRADUATED_AT },
@@ -65,18 +65,10 @@ export interface WorkspaceExperimentChange {
   readonly by: string;
 }
 
-const StandingRowSchema = Schema.Struct({
-  experiment: Schema.String,
-  on: Schema.Boolean,
-  changedBy: Schema.NullOr(Schema.String),
-  changedAt: InstantColumnSchema,
-});
-
 const WorkspaceExperimentSchema = Schema.Literals(WORKSPACE_EXPERIMENT_LIST);
 
-const findStandings = SqlSchema.findAll({
+const findStandings = findRows({
   Request: Schema.String,
-  Result: StandingRowSchema,
   execute: (organizationId) =>
     Database.use((db) =>
       db

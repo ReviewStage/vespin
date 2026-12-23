@@ -39,7 +39,7 @@ import { WireValueSchema } from "@repo/wire";
 import { COMPLETION_SOUNDS, type CompletionSound } from "@repo/wire/app-settings";
 import { and, eq, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
-import { DateTime, Effect, Option, Schema } from "effect";
+import { DateTime, Effect, Option, Record, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import {
   Database,
@@ -47,6 +47,7 @@ import {
   inTransaction,
   type StoreFailure,
 } from "../core/query.js";
+import { findRow, findRowOption, type RowOf } from "../core/rows.js";
 import { CURRENT_TXID } from "../core/txid.js";
 import { user } from "../schemas/auth.js";
 import { accountPreference, workspaceMemberPreference } from "../schemas/preferences.js";
@@ -149,47 +150,15 @@ const PREFERENCE_COLUMNS = {
   ...DIFF_DISPLAY_COLUMNS,
 };
 
-const PreferenceRowSchema = Schema.Struct({
-  linkOpen: Schema.NullOr(Schema.String),
-  pullRequestOpen: Schema.NullOr(Schema.String),
-  agentEnter: Schema.NullOr(Schema.String),
-  commitAuthor: Schema.NullOr(Schema.String),
-  agentPermissionMode: Schema.NullOr(Schema.String),
-  workingStyle: Schema.NullOr(Schema.String),
-  setupFinished: Schema.NullOr(Schema.Boolean),
-  setupPlace: Schema.NullOr(Schema.String),
-  soundWhen: Schema.NullOr(Schema.String),
-  completionSound: Schema.NullOr(Schema.String),
-  askSound: Schema.NullOr(Schema.String),
-  voice: Schema.NullOr(Schema.String),
-  turnNotifications: Schema.NullOr(Schema.Boolean),
-  onboardingSurvey: Schema.NullOr(Schema.String),
-  introsSeen: Schema.NullOr(Schema.String),
-  tipsSeen: Schema.NullOr(Schema.String),
-  githubWakesOff: Schema.NullOr(Schema.String),
-  newAgentServersOff: Schema.NullOr(Schema.String),
-  workspaceOrder: Schema.NullOr(Schema.String),
-  inbox: Schema.NullOr(Schema.Boolean),
-  agentModel: Schema.NullOr(Schema.String),
-  agentEffort: Schema.NullOr(Schema.String),
-  agentContextWindow: Schema.NullOr(contextWindowSchema),
-  chaptersModel: Schema.NullOr(Schema.String),
+const PREFERENCE_ROW_DECODERS = {
   experiments: Schema.NullOr(WireValueSchema),
-  updatedAt: Schema.NullOr(InstantColumnSchema),
-  lineNumbers: Schema.NullOr(Schema.Boolean),
-  wordWrap: Schema.NullOr(Schema.Boolean),
-  diffLayout: Schema.NullOr(Schema.String),
-  diffIndicators: Schema.NullOr(Schema.String),
-  inlineDiff: Schema.NullOr(Schema.String),
-  diffBackgrounds: Schema.NullOr(Schema.Boolean),
-  diffDarkTheme: Schema.NullOr(Schema.String),
-  diffLightTheme: Schema.NullOr(Schema.String),
-  diffFont: Schema.NullOr(Schema.String),
-  diffLigatures: Schema.NullOr(Schema.Boolean),
-  diffMinimizeComments: Schema.NullOr(Schema.Boolean),
-});
+};
 
-type PreferenceRow = typeof PreferenceRowSchema.Type;
+type StoredPreferenceRow = RowOf<typeof findPreference>;
+
+type PreferenceRow = {
+  readonly [Column in keyof StoredPreferenceRow]: StoredPreferenceRow[Column] | null;
+};
 
 function diffDisplayOf(row: PreferenceRow): Partial<Record<DiffDisplayField, string | boolean>> {
   return Object.fromEntries(
@@ -235,9 +204,9 @@ function snapshotOf(row: PreferenceRow): AccountPreferencesRow {
   };
 }
 
-const findPreference = SqlSchema.findOneOption({
+const findPreference = findRowOption({
   Request: Schema.String,
-  Result: PreferenceRowSchema,
+  decode: PREFERENCE_ROW_DECODERS,
   execute: (userId) =>
     Database.use((db) =>
       db
@@ -257,16 +226,7 @@ const MEMBER_PREFERENCE_COLUMNS = {
   voice: workspaceMemberPreference.voice,
 };
 
-const MemberPreferenceRowSchema = Schema.Struct({
-  agentModel: Schema.NullOr(Schema.String),
-  agentEffort: Schema.NullOr(Schema.String),
-  agentContextWindow: Schema.NullOr(contextWindowSchema),
-  agentPermissionMode: Schema.NullOr(Schema.String),
-  workingStyle: Schema.NullOr(Schema.String),
-  voice: Schema.NullOr(Schema.String),
-});
-
-type MemberPreferenceRow = typeof MemberPreferenceRowSchema.Type;
+type MemberPreferenceRow = RowOf<typeof findMemberPreference>;
 
 const NO_MEMBER_PREFERENCE: MemberPreferenceRow = {
   agentModel: null,
@@ -279,9 +239,8 @@ const NO_MEMBER_PREFERENCE: MemberPreferenceRow = {
 
 const MemberKeySchema = Schema.Struct({ userId: Schema.String, workspaceId: Schema.String });
 
-const findMemberPreference = SqlSchema.findOneOption({
+const findMemberPreference = findRowOption({
   Request: MemberKeySchema,
-  Result: MemberPreferenceRowSchema,
   execute: ({ userId, workspaceId }) =>
     Database.use((db) =>
       db
@@ -312,9 +271,7 @@ export function readAccountPreferences(
   );
 }
 
-const EMPTY_PREFERENCE_ROW: PreferenceRow = Schema.decodeUnknownSync(PreferenceRowSchema)(
-  Object.fromEntries(Object.keys(PreferenceRowSchema.fields).map((key) => [key, null])),
-);
+const EMPTY_PREFERENCE_ROW: PreferenceRow = Record.map(PREFERENCE_COLUMNS, () => null);
 
 export function readMemberPreferences(
   userId: string,
@@ -491,9 +448,9 @@ function seenIdsUnionSql(column: AnyPgColumn, written: string) {
   return sql`(select jsonb_agg(id order by id)::text from (select id from (select jsonb_array_elements_text(coalesce(${column}, '[]')::jsonb) as id union select jsonb_array_elements_text(${written}::jsonb)) as merged order by id limit ${SEEN_IDS_STORED_MAX}) as ids)`;
 }
 
-const upsertPreference = SqlSchema.findOne({
+const upsertPreference = findRow({
   Request: PreferenceWriteSchema,
-  Result: Schema.Struct({ ...PreferenceRowSchema.fields, txid: Schema.String }),
+  decode: PREFERENCE_ROW_DECODERS,
   execute: (write) => {
     const columns = writtenColumns(write);
 

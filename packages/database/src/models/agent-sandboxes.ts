@@ -32,6 +32,7 @@ import {
   queryBuilder,
   type StoreFailure,
 } from "../core/query.js";
+import { findRowOption, type RowOf } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
 import {
   AGENT_SANDBOX_STATE,
@@ -103,17 +104,13 @@ export interface AgentSandboxReleaseBounds {
 
 const BoundsSchema = Schema.Struct({ usedBy: Schema.Date, archivedBy: Schema.Date });
 
-export interface AgentSandboxUse {
-  readonly sandboxName: string;
-  readonly at: Date;
-  readonly writtenBefore: Date;
-}
-
 const UseSchema = Schema.Struct({
   sandboxName: Schema.String,
   at: Schema.Date,
   writtenBefore: Schema.Date,
 });
+
+export type AgentSandboxUse = typeof UseSchema.Type;
 
 const upsertOpen = SqlSchema.void({
   Request: Schema.Struct({ ...UseSchema.fields, agentId: Schema.String }),
@@ -155,17 +152,7 @@ const StateSchema = Schema.Literals([
   AGENT_SANDBOX_STATE.RELEASED,
 ]);
 
-const ReleaseRowSchema = Schema.Struct({
-  sandboxName: Schema.String,
-  agentId: Schema.String,
-  userId: Schema.String,
-  conversationId: Schema.String,
-  usedAt: Schema.Date,
-  archivedAt: Schema.NullOr(Schema.Date),
-  state: StateSchema,
-});
-
-export type AgentSandboxRelease = typeof ReleaseRowSchema.Type;
+export type AgentSandboxRelease = RowOf<typeof findRelease>;
 
 function releaseWanted(bounds: AgentSandboxReleaseBounds, releasing: boolean) {
   return releasing
@@ -328,9 +315,8 @@ const markReleasing = SqlSchema.findAll({
     ),
 });
 
-const findRelease = SqlSchema.findOneOption({
+const findRelease = findRowOption({
   Request: Schema.Struct({ sandboxName: Schema.String }),
-  Result: ReleaseRowSchema,
   execute: ({ sandboxName }) =>
     Database.use((db) =>
       db

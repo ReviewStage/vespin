@@ -317,9 +317,16 @@ function SidebarSection({
     if (!end.kept) return;
     const title = end.value === "" ? section.title : end.value;
 
-    if (title === section.title && sameIcon(icon, section.icon)) return;
+    const iconKept = sameIcon(icon, section.icon);
+
+    if (title === section.title && iconKept) return;
     context.dialogs.write([
-      { kind: TASK_SECTION_WRITE.EDIT, id: section.id, title, icon: icon ?? null },
+      {
+        kind: TASK_SECTION_WRITE.EDIT,
+        id: section.id,
+        title,
+        ...(iconKept ? undefined : { icon: icon ?? null }),
+      },
     ]);
   };
 

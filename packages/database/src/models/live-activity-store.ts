@@ -7,6 +7,7 @@ import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, min, or, sql }
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import { findRows } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { laterItem } from "../schemas/later-item.js";
@@ -128,8 +129,6 @@ const LiveActivityReadSchema = Schema.Struct({
   activityToken: Schema.NullOr(Schema.String),
 });
 
-const ClaimedRowSchema = Schema.Struct({ pushDeviceId: Schema.String });
-
 const findOwnPhone = SqlSchema.findOneOption({
   Request: OwnPhoneSchema,
   Result: Schema.Struct({ id: Schema.String }),
@@ -191,9 +190,8 @@ const clearOwnActivity = SqlSchema.void({
     ),
 });
 
-const clearOwnActivityAsRead = SqlSchema.findAll({
+const clearOwnActivityAsRead = findRows({
   Request: Schema.Struct({ ...OwnRowSchema.fields, read: LiveActivityReadSchema }),
-  Result: ClaimedRowSchema,
   execute: ({ userId, pushDeviceId, read }) =>
     Database.use((db) =>
       db
@@ -226,14 +224,13 @@ const clearOwnStartToken = SqlSchema.void({
     ),
 });
 
-const claimOwnStart = SqlSchema.findAll({
+const claimOwnStart = findRows({
   Request: Schema.Struct({
     ...OwnRowSchema.fields,
     startToken: Schema.String,
     read: LiveActivityReadSchema,
     now: Schema.Date,
   }),
-  Result: ClaimedRowSchema,
   execute: ({ userId, pushDeviceId, startToken, read, now }) =>
     Database.use((db) =>
       db
@@ -333,9 +330,8 @@ const findOwnActivities = SqlSchema.findAll({
     ),
 });
 
-const pullOwnRefreshDue = SqlSchema.findAll({
+const pullOwnRefreshDue = findRows({
   Request: Schema.Struct({ userId: Schema.String, dueAt: Schema.Date }),
-  Result: ClaimedRowSchema,
   execute: ({ userId, dueAt }) =>
     Database.use((db) =>
       db
@@ -351,13 +347,12 @@ const pullOwnRefreshDue = SqlSchema.findAll({
     ),
 });
 
-const updateOwnRefreshDue = SqlSchema.findAll({
+const updateOwnRefreshDue = findRows({
   Request: Schema.Struct({
     ...OwnRowSchema.fields,
     read: Schema.NullOr(Schema.Date),
     dueAt: Schema.NullOr(Schema.Date),
   }),
-  Result: ClaimedRowSchema,
   execute: ({ userId, pushDeviceId, read, dueAt }) =>
     Database.use((db) =>
       db

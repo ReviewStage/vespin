@@ -21,6 +21,7 @@ import { and, asc, desc, eq, lt, lte, notInArray, sql } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRowOption, findRows, type RowOf } from "../core/rows.js";
 import { CURRENT_TXID, TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { attachment } from "../schemas/attachment.js";
 import { composerDraft, composerDraftClear } from "../schemas/composer-draft.js";
@@ -54,22 +55,16 @@ const CLEAR_AHEAD_ALLOWED = sql`interval '5 minutes'`;
 
 const PLACE_LOCK_SEED = 61;
 
-const ComposerDraftRowSchema = Schema.Struct({
-  id: Schema.String,
-  organizationId: Schema.String,
-  placeKey: Schema.String,
+const COMPOSER_DRAFT_ROW_DECODERS = {
   place: composerDraftPlaceRowSchema,
-  text: Schema.String,
   choices: Schema.NullOr(Schema.Array(Schema.String)),
   values: Schema.NullOr(Schema.Array(inboxFormValueSchema)),
   steps: Schema.NullOr(Schema.Array(Schema.Number)),
   press: Schema.NullOr(literalsReadingUnknown(Object.values(INBOX_REPLY), INBOX_REPLY.ANSWERED)),
-  revision: Schema.NullOr(Schema.Number),
   files: Schema.NullOr(Schema.Array(composerDraftFileSchema)),
-  updatedAt: InstantColumnSchema,
-});
+};
 
-export type StoredComposerDraft = typeof ComposerDraftRowSchema.Type;
+export type StoredComposerDraft = RowOf<typeof findDrafts>;
 
 export interface ComposerDraftToKeep {
   readonly organizationId: string;
@@ -117,12 +112,12 @@ const COMPOSER_DRAFT_COLUMNS = {
   updatedAt: composerDraft.updatedAt,
 };
 
-const findDrafts = SqlSchema.findAll({
+const findDrafts = findRows({
   Request: Schema.Struct({
     userId: Schema.String,
     organizationId: Schema.NullOr(Schema.String),
   }),
-  Result: ComposerDraftRowSchema,
+  decode: COMPOSER_DRAFT_ROW_DECODERS,
   execute: ({ userId, organizationId }) =>
     Database.use((db) =>
       db
@@ -139,13 +134,13 @@ const findDrafts = SqlSchema.findAll({
     ),
 });
 
-const findOneDraft = SqlSchema.findOneOption({
+const findOneDraft = findRowOption({
   Request: Schema.Struct({
     userId: Schema.String,
     organizationId: Schema.String,
     placeKey: Schema.String,
   }),
-  Result: ComposerDraftRowSchema,
+  decode: COMPOSER_DRAFT_ROW_DECODERS,
   execute: ({ userId, organizationId, placeKey }) =>
     Database.use((db) =>
       db
@@ -161,7 +156,7 @@ const findOneDraft = SqlSchema.findOneOption({
     ),
 });
 
-const upsertDraftQuery = SqlSchema.findOneOption({
+const upsertDraftQuery = findRowOption({
   Request: Schema.Struct({
     userId: Schema.String,
     organizationId: Schema.String,
@@ -175,7 +170,7 @@ const upsertDraftQuery = SqlSchema.findOneOption({
     revision: Schema.NullOr(Schema.Number),
     updatedAt: Schema.Date,
   }),
-  Result: Schema.Struct({ ...ComposerDraftRowSchema.fields, txid: Schema.String }),
+  decode: COMPOSER_DRAFT_ROW_DECODERS,
   execute: ({
     userId,
     organizationId,
@@ -347,16 +342,8 @@ function lockingPlace(userId: string, organizationId: string, placeKey: string) 
   );
 }
 
-const FileRowSchema = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  contentType: Schema.String,
-  byteCount: Schema.Number,
-});
-
-const findDraftFiles = SqlSchema.findAll({
+const findDraftFiles = findRows({
   Request: Schema.Struct({ draftId: Schema.String }),
-  Result: FileRowSchema,
   execute: ({ draftId }) =>
     Database.use((db) =>
       db
@@ -419,12 +406,12 @@ const insertDraftFile = SqlSchema.void({
     ),
 });
 
-const writeDraftFiles = SqlSchema.findOneOption({
+const writeDraftFiles = findRowOption({
   Request: Schema.Struct({
     draftId: Schema.String,
     files: Schema.NullOr(Schema.Array(composerDraftFileSchema)),
   }),
-  Result: ComposerDraftRowSchema,
+  decode: COMPOSER_DRAFT_ROW_DECODERS,
   execute: ({ draftId, files }) =>
     Database.use((db) =>
       db
