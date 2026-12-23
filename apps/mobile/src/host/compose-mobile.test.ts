@@ -4,6 +4,7 @@ import { AUTH_SESSION_END } from "@repo/credentials";
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { READ_MARK } from "@repo/features/read-mark";
 import { ACT_KIND } from "@repo/host/acts";
 import { RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
@@ -170,6 +171,44 @@ it.effect(
         expect(
           yield* markedWithin(STAGE_TURNS, () => inboxRows.row(itemId)?.unread === unread),
         ).toBe(true);
+      }),
+    ),
+);
+
+it.effect(
+  "keeps a Manager thread the Inbox fixture stages unread as read once it is marked so",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* ownFolder;
+        const { acts, bridge } = yield* standingHost(root, RUN_PROFILE.INBOX);
+
+        const versionNow = Effect.promise(() => bridge.requestAppState()).pipe(
+          Effect.map((state) => state.version),
+        );
+
+        const threadsNow = Effect.promise(() => bridge.requestAppState()).pipe(
+          Effect.map((state) =>
+            Object.values(state[LIVE_READ.MANAGER_THREADS]).flatMap(
+              (held) => held.rows?.threads ?? [],
+            ),
+          ),
+        );
+
+        expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
+        const [staged] = yield* threadsNow;
+
+        if (staged === undefined) throw new Error("The Inbox fixture stages no Manager thread.");
+        const { agentId, rootId: thread } = staged;
+
+        expect(staged.unread).toBe(true);
+
+        yield* Effect.promise(() =>
+          acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, thread, readMark: READ_MARK.READ }),
+        );
+
+        expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
+        expect((yield* threadsNow).find(({ rootId }) => rootId === thread)?.unread).toBe(false);
       }),
     ),
 );

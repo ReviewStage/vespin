@@ -446,6 +446,7 @@ export interface ChatThreadMark {
   readonly replies: number;
   readonly repliers: readonly ChatSender[];
   readonly words: string;
+  readonly unread: boolean;
   readonly reason?: ThreadReason | undefined;
 }
 
@@ -741,7 +742,7 @@ interface ReaderThreadsReading {
   readonly live: boolean;
   readonly threads: readonly (Pick<
     ManagerThreadView,
-    "agentId" | "rootId" | "latestSeq" | "replyCount" | "lastActivityAt"
+    "agentId" | "rootId" | "latestSeq" | "replyCount" | "lastActivityAt" | "unread"
   > & {
     readonly replies: readonly { readonly id: string }[];
     readonly askedEarlier: readonly { readonly id: string }[];
@@ -763,6 +764,7 @@ interface ChatThreadsReading {
   readonly reasons: ReadonlyMap<string, ThreadReason>;
   readonly asks: readonly ChatThreadAsk<Pick<InboxItem, "key">>[];
   readonly summaries: ReadonlyMap<string, ManagerChatThreadSummary>;
+  readonly reader: ReaderThreadsReading | undefined;
   readonly sending?: readonly ManagerChatSending[] | undefined;
   readonly readerName?: string | undefined;
 }
@@ -2729,13 +2731,18 @@ function replierSender(replier: ChatThreadReplier, reading: TranscriptReading): 
   };
 }
 
+function readerThreadOf(readerThreads: ReaderThreadsReading | undefined, root: string) {
+  return readerThreads?.live === true
+    ? newestReaderThread(readerThreads.threads, readerThreads.agentId, root)
+    : undefined;
+}
+
 function freshSummaries(
   view: ManagerChatView,
   readerThreads: ReaderThreadsReading | undefined,
 ): ReadonlyMap<string, ManagerChatThreadSummary> {
   const messages = view.top.map(({ message }) => message);
   const newest = newestChatPage(messages.toReversed());
-  const reader = readerThreads?.live === true ? readerThreads : undefined;
 
   return new Map(
     messages.flatMap(({ id, threadRoot, thread }) =>
@@ -2746,10 +2753,7 @@ function freshSummaries(
               id,
               fresherThreadSummary(thread, {
                 live: newest.has(id),
-                thread:
-                  reader === undefined
-                    ? undefined
-                    : newestReaderThread(reader.threads, reader.agentId, id),
+                thread: readerThreadOf(readerThreads, id),
                 open: readerThreads?.open?.root === id ? readerThreads.open.summary : undefined,
               }),
             ] as const,
@@ -2807,6 +2811,7 @@ function threadMarkOf(
     replies: replies.count,
     repliers: replies.repliers.map((replier) => replierSender(replier, reading)),
     words,
+    unread: replies.count > 0 && readerThreadOf(threads.reader, root)?.unread === true,
     reason,
   };
 }
@@ -2967,6 +2972,7 @@ export function managerChatItems(
       reasons: reading.threadReasons ?? NO_REASONS,
       asks: reading.asks ?? [],
       summaries,
+      reader: reading.readerThreads,
       sending: reading.sending,
       readerName: reading.readerName,
     }),
