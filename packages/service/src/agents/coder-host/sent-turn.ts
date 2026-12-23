@@ -33,7 +33,8 @@ import {
 } from "./harness-commands.js";
 import { coderInstructionsWith } from "./native-agent-sessions.js";
 import { harnessOf } from "./native-runtime.js";
-import { type RunnerFile, runnerContent } from "./runner-message.js";
+import type { RunnerFile } from "./runner-message.js";
+import { runnerContent } from "./runner-sessions.js";
 import { lostLineMessage } from "./steer.js";
 import { timeWithLead } from "./turn-context.js";
 
