@@ -1,4 +1,4 @@
-import { type Statement, TOKEN, type Token } from "./tokens.ts";
+import { readStatements, type Statement, TOKEN, type Token } from "./tokens.ts";
 
 export const OPERATION = {
   CREATE_TABLE: "create-table",
@@ -39,7 +39,11 @@ export interface AddedConstraint {
 }
 
 export type Operation =
-  | { readonly kind: typeof OPERATION.CREATE_TABLE; readonly table: string }
+  | {
+      readonly kind: typeof OPERATION.CREATE_TABLE;
+      readonly table: string;
+      readonly guarded: boolean;
+    }
   | { readonly kind: typeof OPERATION.RENAME_TABLE; readonly table: string; readonly to: string }
   | {
       readonly kind: typeof OPERATION.RENAME_COLUMN;
@@ -447,9 +451,9 @@ function created(reader: Reader): Operation[] {
   if (!reader.words("temporary") && !reader.words("temp")) reader.words("unlogged");
 
   if (reader.words("table") || reader.words("materialized", "view")) {
-    reader.words("if", "not", "exists");
+    const guarded = reader.words("if", "not", "exists");
 
-    return [{ kind: OPERATION.CREATE_TABLE, table: reader.name() }];
+    return [{ kind: OPERATION.CREATE_TABLE, table: reader.name(), guarded }];
   }
 
   return [{ kind: OPERATION.OTHER }];
@@ -512,4 +516,22 @@ export function operationsOf({ tokens }: Statement): Operation[] {
   }
 
   return [{ kind: OPERATION.OTHER }];
+}
+
+const DDL_STARTS: ReadonlySet<string> = new Set(["create", "alter", "drop", "reindex"]);
+const BLOCK_OPENERS: ReadonlySet<string> = new Set(["begin", "then", "else", "loop"]);
+
+export function operationsInBlock(body: string): Operation[] {
+  return readStatements(body).flatMap((statement) => {
+    const start = statement.tokens.findIndex(
+      (token, index) =>
+        token.kind === TOKEN.WORD &&
+        DDL_STARTS.has(token.text) &&
+        (index === 0 || BLOCK_OPENERS.has(statement.tokens[index - 1]?.text ?? "")),
+    );
+
+    return start === -1
+      ? []
+      : operationsOf({ ...statement, tokens: statement.tokens.slice(start) });
+  });
 }

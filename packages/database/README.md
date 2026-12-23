@@ -60,7 +60,8 @@ An online folder opens with `-- vespin:online <table>…`
 (`online-not-idempotent`), and no exclusive lock
 beside a backfill (`online-lock-with-backfill`). A `DO` block that writes rows
 commits inside its loop, and a `CALL` needs a marker, since the check cannot see
-its procedure.
+its procedure. Schema changes inside a `DO` block follow the ordinary rules
+above, and `EXECUTE` counts as a write.
 
 In both, `drop-still-declared` refuses dropping or renaming a table or column
 the parent snapshot still declares: remove it from the schema module in one

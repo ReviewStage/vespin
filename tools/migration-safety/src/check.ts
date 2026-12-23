@@ -5,9 +5,10 @@ import {
   hasWords,
   OPERATION,
   type Operation,
+  operationsInBlock,
   operationsOf,
 } from "./operations.ts";
-import { readStatements, type Statement, type Token } from "./tokens.ts";
+import { readStatements, type Statement, TOKEN, type Token } from "./tokens.ts";
 
 export const RULE = {
   INDEX: "index-in-transaction",
@@ -67,9 +68,18 @@ function varcharLength(type: string): number | undefined {
 
 class Tables {
   readonly #before = new Map<string, string | undefined>();
+  readonly #declared: () => Declared;
+
+  constructor(declared: () => Declared) {
+    this.#declared = declared;
+  }
 
   apply(operation: Operation): void {
-    if (operation.kind === OPERATION.CREATE_TABLE) this.#before.set(operation.table, undefined);
+    if (operation.kind === OPERATION.CREATE_TABLE) {
+      const stood = operation.guarded && this.#declared().tables.has(operation.table);
+
+      if (!stood) this.#before.set(operation.table, undefined);
+    }
 
     if (operation.kind === OPERATION.RENAME_TABLE) {
       this.#before.set(operation.to, this.nameBefore(operation.table));
@@ -226,6 +236,7 @@ interface Block {
 
 const WRITES: ReadonlySet<string> = new Set(["insert", "update", "delete", "merge"]);
 const NOT_A_WRITE_AFTER: ReadonlySet<string> = new Set(["on", "for", "key"]);
+const TRIGGER_TARGET: ReadonlySet<string> = new Set(["function", "procedure"]);
 
 function commitsInLoop(tokens: readonly Token[]): boolean {
   let loops = 0;
@@ -244,9 +255,9 @@ function readBlock(body: string): Block {
   return {
     writes: tokens.some(
       (token, index) =>
-        token.kind === "word" &&
-        WRITES.has(token.text) &&
-        !NOT_A_WRITE_AFTER.has(tokens[index - 1]?.text ?? ""),
+        token.kind === TOKEN.WORD &&
+        ((WRITES.has(token.text) && !NOT_A_WRITE_AFTER.has(tokens[index - 1]?.text ?? "")) ||
+          (token.text === "execute" && !TRIGGER_TARGET.has(tokens[index + 1]?.text ?? ""))),
     ),
     commits: commitsInLoop(tokens),
     alters: hasWords(tokens, "alter", "table") || hasWords(tokens, "lock", "table"),
@@ -355,7 +366,6 @@ function readMarkers(statement: Statement): Markers {
 }
 
 function checkFolder(migrations: Migrations, folder: Folder): Finding[] {
-  const tables = new Tables();
   let snapshot: Declared | undefined;
 
   const declared = (): Declared => {
@@ -363,6 +373,8 @@ function checkFolder(migrations: Migrations, folder: Folder): Finding[] {
 
     return snapshot;
   };
+
+  const tables = new Tables(declared);
 
   const provesNotNull = (table: string, column: string): boolean =>
     migrations.provesNotNullBefore(folder.name, table, column);
@@ -389,7 +401,15 @@ function checkFolder(migrations: Migrations, folder: Folder): Finding[] {
         ...neverBroken(operation),
         ...dropBroken(operation, tables, declared),
         ...(folder.online
-          ? onlineBroken(operation, backfills)
+          ? [
+              ...onlineBroken(operation, backfills),
+              ...(operation.kind === OPERATION.DO ? operationsInBlock(operation.body) : [])
+                .filter(({ kind }) => kind !== OPERATION.VALIDATE)
+                .flatMap((inner) => [
+                  ...dropBroken(inner, tables, declared),
+                  ...transactionBroken(inner, tables, declared, provesNotNull),
+                ]),
+            ]
           : transactionBroken(operation, tables, declared, provesNotNull)),
       ];
 
