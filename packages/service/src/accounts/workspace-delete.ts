@@ -13,7 +13,7 @@ import { revokeIntegrationGrant } from "../integrations/integration-connect.js";
 import { readWorkspaceIntegrationConnections } from "../integrations/integration-store.js";
 import { ownedWorkspace } from "./workspace-access.js";
 import { afterWorkspaceDeletion, beforeWorkspaceDeletion } from "./workspace-deletion.js";
-import { memberChanged } from "./workspace-member-operations.js";
+import { endedGrantResultsPurged, memberChanged } from "./workspace-member-operations.js";
 import { listMembers } from "./workspace-members.js";
 
 const DELETE_AGENTS_PAGE = 100;
@@ -90,6 +90,7 @@ export const workspaceDelete = Effect.fn("web/workspaceDelete")(function* (
   yield* everyTurnStoppedByStarter(STOPPER, agents);
   const pending = yield* hostedStoreOrUnavailable(beforeWorkspaceDeletion(workspace.id));
   const grants = yield* hostedStoreOrUnavailable(readWorkspaceIntegrationConnections(workspace.id));
+  yield* endedGrantResultsPurged(grants);
   const deleted = yield* hostedStoreOrUnavailable(deleteWorkspaceRows(workspace.id, ifAlone));
 
   if (!deleted) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);

@@ -110,14 +110,14 @@ const leaverGrants = (workspaceId: string, leaverId: string) =>
     readIntegrationConnections({ organizationId: workspaceId, userId: leaverId }),
   );
 
-const leaverResultsPurged = (grants: readonly IntegrationConnectionRow[]) =>
+export const endedGrantResultsPurged = (grants: readonly IntegrationConnectionRow[]) =>
   Effect.forEach(
     grants,
     (grant) =>
       purgeConnectionResults(grant, grant.connectionName, RESULTS_PURGED_ON.ACCESS_ENDED).pipe(
         Effect.catch((failure) =>
           Effect.logWarning(
-            `a removed member's integration results were not deleted: ${failureKind(failure)}`,
+            `an ended grant's integration results were not deleted: ${failureKind(failure)}`,
           ),
         ),
       ),
@@ -131,7 +131,7 @@ const memberDeparted = Effect.fn("web/memberDeparted")(function* (
   yield* leaverAgentsStopped(workspaceId, leaverId);
   yield* ownedManagersLeaving(workspaceId, leaverId);
   const grants = yield* leaverGrants(workspaceId, leaverId);
-  yield* leaverResultsPurged(grants);
+  yield* endedGrantResultsPurged(grants);
   const departures = yield* hostedStoreOrUnavailable(removeWorkspaceMember(workspaceId, leaverId));
   yield* Effect.forEach(grants, revokeIntegrationGrant, { discard: true });
   yield* Effect.forEach(departures, (departure) => heirTold(leaverId, departure), {
