@@ -28,10 +28,12 @@ import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   bigint,
+  foreignKey,
   index,
   jsonb,
   pgTable,
   text,
+  unique,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -175,6 +177,14 @@ export const agentTable = pgTable(
     fromMessage: jsonb("from_message").$type<FromMessage>(),
   },
   (table) => [
+    unique("agent_id_organization_id").on(table.id, table.organizationId),
+    foreignKey({
+      name: "agent_task_organization_fk",
+      columns: [table.taskId, table.organizationId],
+      foreignColumns: [task.id, task.organizationId],
+    })
+      .onUpdate("cascade")
+      .onDelete("cascade"),
     uniqueIndex("agent_user_idempotency").on(table.userId, table.idempotencyKey),
     index("agent_task_created").on(table.taskId, table.createdAt),
     index("agent_user_live").on(table.userId).where(sql`${table.archivedAt} is null`),
