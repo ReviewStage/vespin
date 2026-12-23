@@ -213,7 +213,7 @@
     "better-auth": "catalog:",
     "drizzle-orm": "catalog:",
     "effect": "catalog:",
-    "minisearch": "7.2.0",
+    "minisearch": "7.3.0",
     "pg": "catalog:",
     "request-filtering-agent": "3.3.2",
     "undici": "8.14.1",
