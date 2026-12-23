@@ -26,6 +26,7 @@ import { hmacVerifier } from "../triggers/trigger-source.js";
 import { BillingEnvironment, type BillingEnvironmentValues } from "./billing-environment.js";
 import { linkMetronomeToStripe, MetronomeCallFailed } from "./metronome.js";
 import {
+  hasUncollectibleInvoice,
   newestPaymentMethod,
   StripeCallFailed,
   setDefaultPaymentMethod,
@@ -51,7 +52,14 @@ const STRIPE_EVENT = {
   CUSTOMER_UPDATED: "customer.updated",
   INVOICE_UNCOLLECTIBLE: "invoice.marked_uncollectible",
   INVOICE_PAID: "invoice.paid",
+  INVOICE_VOIDED: "invoice.voided",
 } as const;
+
+const INVOICE_EVENTS: ReadonlySet<string> = new Set([
+  STRIPE_EVENT.INVOICE_UNCOLLECTIBLE,
+  STRIPE_EVENT.INVOICE_PAID,
+  STRIPE_EVENT.INVOICE_VOIDED,
+]);
 
 const SETUP_MODE = "setup";
 
@@ -198,14 +206,16 @@ const customerUpdated = Effect.fn("web/stripeCustomerUpdated")(function* (
   if (newest !== null) yield* setDefaultPaymentMethod(key, customer.id, newest);
 });
 
-const invoiceSettled = Effect.fn("web/stripeInvoiceSettled")(function* (
+const invoiceChanged = Effect.fn("web/stripeInvoiceChanged")(function* (
+  key: Redacted.Redacted,
   object: UnparsedWireValue,
-  blockedAt: Date | null,
 ) {
   const customer = objectOf(readInvoice, object)?.customer;
 
   if (customer == null) return;
-  yield* hostedStoreOrUnavailable(setStripeCustomerBlocked(customer, blockedAt));
+  const checkedAt = new Date(yield* Clock.currentTimeMillis);
+  const blocked = yield* hasUncollectibleInvoice(key, customer);
+  yield* hostedStoreOrUnavailable(setStripeCustomerBlocked(customer, blocked, checkedAt));
 });
 
 const deliveryEndpoint = /* @__PURE__ */ Effect.fn("web/stripeWebhookEndpoint")(
@@ -252,10 +262,8 @@ const deliveryEndpoint = /* @__PURE__ */ Effect.fn("web/stripeWebhookEndpoint")(
         yield* checkoutCompleted(environment, key, object);
       } else if (event.type === STRIPE_EVENT.CUSTOMER_UPDATED) {
         yield* customerUpdated(key, object);
-      } else if (event.type === STRIPE_EVENT.INVOICE_UNCOLLECTIBLE) {
-        yield* invoiceSettled(object, new Date(now));
-      } else if (event.type === STRIPE_EVENT.INVOICE_PAID) {
-        yield* invoiceSettled(object, null);
+      } else if (INVOICE_EVENTS.has(event.type)) {
+        yield* invoiceChanged(key, object);
       }
     });
 

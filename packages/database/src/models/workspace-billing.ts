@@ -1,4 +1,4 @@
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
@@ -98,15 +98,28 @@ const findOfStripeCustomer = SqlSchema.findOneOption({
 const updateBlocked = SqlSchema.findAll({
   Request: Schema.Struct({
     stripeCustomerId: Schema.String,
-    blockedAt: Schema.NullOr(Schema.Date),
+    blocked: Schema.Boolean,
+    checkedAt: Schema.Date,
   }),
   Result: Schema.Struct({ organizationId: Schema.String }),
-  execute: ({ stripeCustomerId, blockedAt }) =>
+  execute: ({ stripeCustomerId, blocked, checkedAt }) =>
     Database.use((db) =>
       db
         .update(workspaceBillingTable)
-        .set({ blockedAt, updatedAt: sql`now()` })
-        .where(eq(workspaceBillingTable.stripeCustomerId, stripeCustomerId))
+        .set({
+          blockedAt: blocked ? sql`coalesce(${workspaceBillingTable.blockedAt}, now())` : null,
+          blockedCheckedAt: checkedAt,
+          updatedAt: sql`now()`,
+        })
+        .where(
+          and(
+            eq(workspaceBillingTable.stripeCustomerId, stripeCustomerId),
+            or(
+              isNull(workspaceBillingTable.blockedCheckedAt),
+              lt(workspaceBillingTable.blockedCheckedAt, checkedAt),
+            ),
+          ),
+        )
         .returning({ organizationId: workspaceBillingTable.organizationId }),
     ),
 });
@@ -165,7 +178,11 @@ export function workspaceBillingOfStripeCustomer(
 
 export function setStripeCustomerBlocked(
   stripeCustomerId: string,
-  blockedAt: Date | null,
+  blocked: boolean,
+  checkedAt: Date,
 ): AgentStoreEffect<boolean> {
-  return Effect.map(updateBlocked({ stripeCustomerId, blockedAt }), (rows) => rows.length > 0);
+  return Effect.map(
+    updateBlocked({ stripeCustomerId, blocked, checkedAt }),
+    (rows) => rows.length > 0,
+  );
 }

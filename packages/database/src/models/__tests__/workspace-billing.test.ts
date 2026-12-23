@@ -80,14 +80,14 @@ it.layer(getTestDB())("workspace billing", (it) => {
         yield* recordStripeCustomer(workspace, stripe);
       }
 
-      const blockedAt = new Date("2026-12-09T00:00:00Z");
+      const checkedAt = new Date("2026-12-09T00:00:00Z");
 
-      assert.equal(yield* setStripeCustomerBlocked(acmeStripe, blockedAt), true);
-      assert.equal(yield* setStripeCustomerBlocked(`cus_${randomUUID()}`, blockedAt), false);
+      assert.equal(yield* setStripeCustomerBlocked(acmeStripe, true, checkedAt), true);
+      assert.equal(yield* setStripeCustomerBlocked(`cus_${randomUUID()}`, true, checkedAt), false);
 
       const blocked = yield* workspaceBillings([acme, globex]);
 
-      assert.deepEqual(blocked.get(acme)?.blockedAt, blockedAt);
+      assert.notEqual(blocked.get(acme)?.blockedAt, null);
       assert.equal(blocked.get(globex)?.blockedAt, null);
       assert.deepEqual(
         Option.map(
@@ -97,9 +97,26 @@ it.layer(getTestDB())("workspace billing", (it) => {
         Option.some(globex),
       );
 
-      yield* setStripeCustomerBlocked(acmeStripe, null);
+      yield* setStripeCustomerBlocked(acmeStripe, false, new Date("2026-12-09T00:01:00Z"));
 
       assert.equal((yield* workspaceBillings([acme])).get(acme)?.blockedAt, null);
+    }),
+  );
+
+  it.effect("ignores a blocked answer read from Stripe before the one it stands on", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const acme = yield* openWorkspace(owner);
+      const stripe = `cus_${randomUUID()}`;
+      yield* recordMetronomeCustomer(acme, `customer-${acme}`);
+      yield* recordStripeCustomer(acme, stripe);
+
+      const earlier = new Date("2026-12-09T00:00:00Z");
+      const later = new Date("2026-12-09T00:01:00Z");
+
+      assert.equal(yield* setStripeCustomerBlocked(stripe, false, later), true);
+      assert.equal(yield* setStripeCustomerBlocked(stripe, true, earlier), false);
+      assert.equal(Option.getOrThrow(yield* workspaceBilling(acme)).blockedAt, null);
     }),
   );
 });

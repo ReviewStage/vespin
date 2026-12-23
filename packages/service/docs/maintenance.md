@@ -85,8 +85,10 @@ Stripe's webhook (`apps/web/server/routes/billing/stripe-webhook.ts`,
 makes the saved card the customer's default, links the workspace's
 Metronome customer and contract to Stripe from the start of the current
 period, and records the Stripe customer; it keeps a default card after a
-Portal change, and sets `workspace_billing.blocked_at` while an invoice is
-marked uncollectible, clearing it once one is paid.
+Portal change. When an invoice is marked uncollectible, paid, or voided, it
+asks Stripe whether the customer has any uncollectible invoice and sets or
+clears `workspace_billing.blocked_at` from the answer. `blocked_checked_at`
+holds when Stripe was asked, and an answer from an earlier ask is not written.
 
 The sweep ends what no request will. `MaintenanceSweeps`
 (`src/maintenance/maintenance-sweep.ts`) runs its sweeps in turn and

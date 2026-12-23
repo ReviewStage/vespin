@@ -12,6 +12,7 @@ export const workspaceBillingTable = pgTable(
     metronomeContractId: text("metronome_contract_id"),
     stripeCustomerId: text("stripe_customer_id"),
     blockedAt: timestamptz("blocked_at"),
+    blockedCheckedAt: timestamptz("blocked_checked_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
