@@ -1,8 +1,9 @@
 import { SANDBOX_VCPU_SIZES, type SandboxVcpus } from "@repo/wire";
 import { eq, inArray } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
-import { SqlSchema } from "effect/sql";
+import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { workspacePreference as preference } from "../schemas/workspace-preference.js";
 import { workspaceSandboxSize as size } from "../schemas/workspace-sandbox-size.js";
 
 type SizeEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -30,14 +31,34 @@ const findAllVcpus = SqlSchema.findAll({
     ),
 });
 
+const VcpusWriteSchema = Schema.Struct({
+  organizationId: Schema.String,
+  vcpus: VcpusSchema,
+  now: Schema.Date,
+});
+
 const upsertVcpus = SqlSchema.void({
-  Request: Schema.Struct({ organizationId: Schema.String, vcpus: VcpusSchema, now: Schema.Date }),
+  Request: VcpusWriteSchema,
   execute: ({ organizationId, vcpus, now }) =>
     Database.use((db) =>
       db
         .insert(size)
         .values({ organizationId, vcpus, updatedAt: now })
         .onConflictDoUpdate({ target: size.organizationId, set: { vcpus, updatedAt: now } }),
+    ),
+});
+
+const upsertPreferredVcpus = SqlSchema.void({
+  Request: VcpusWriteSchema,
+  execute: ({ organizationId, vcpus, now }) =>
+    Database.use((db) =>
+      db
+        .insert(preference)
+        .values({ organizationId, sandboxVcpus: vcpus, updatedAt: now })
+        .onConflictDoUpdate({
+          target: preference.organizationId,
+          set: { sandboxVcpus: vcpus, updatedAt: now },
+        }),
     ),
 });
 
@@ -69,5 +90,9 @@ export function setWorkspaceSandboxVcpus(
   vcpus: SandboxVcpus,
   now: Date,
 ): SizeEffect<void> {
-  return upsertVcpus({ organizationId, vcpus, now });
+  const write = { organizationId, vcpus, now };
+
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(Effect.andThen(upsertVcpus(write), upsertPreferredVcpus(write))),
+  );
 }

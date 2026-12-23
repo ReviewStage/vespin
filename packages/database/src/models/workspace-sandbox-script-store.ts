@@ -12,6 +12,7 @@ import { and, asc, eq, type SQL, sql } from "drizzle-orm";
 import { Effect, type Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { workspacePreference as preference } from "../schemas/workspace-preference.js";
 import {
   workspaceInstallScript as install,
   workspaceRepositoryRunAction as runAction,
@@ -124,6 +125,31 @@ const deleteInstall = SqlSchema.findAll({
         .delete(install)
         .where(eq(install.organizationId, organizationId))
         .returning({ organizationId: install.organizationId }),
+    ),
+});
+
+const upsertPreferredInstall = SqlSchema.void({
+  Request: ScriptWriteSchema,
+  execute: ({ organizationId, script, now }) => {
+    const saved = { installScript: script, installScriptSavedAt: now, updatedAt: now };
+
+    return Database.use((db) =>
+      db
+        .insert(preference)
+        .values({ organizationId, ...saved })
+        .onConflictDoUpdate({ target: preference.organizationId, set: saved }),
+    );
+  },
+});
+
+const clearPreferredInstall = SqlSchema.void({
+  Request: Schema.String,
+  execute: (organizationId) =>
+    Database.use((db) =>
+      db
+        .update(preference)
+        .set({ installScript: null, installScriptSavedAt: null, updatedAt: sql`now()` })
+        .where(eq(preference.organizationId, organizationId)),
     ),
 });
 
@@ -291,11 +317,24 @@ export function setInstallScript(
   script: string,
   now: Date,
 ): ScriptEffect<void> {
-  return upsertInstall({ organizationId, script, now });
+  const write = { organizationId, script, now };
+
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(Effect.andThen(upsertInstall(write), upsertPreferredInstall(write))),
+  );
 }
 
 export function removeInstallScript(organizationId: string): ScriptEffect<boolean> {
-  return Effect.map(deleteInstall(organizationId), (rows) => rows.length > 0);
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.gen(function* () {
+        const removed = yield* deleteInstall(organizationId);
+        yield* clearPreferredInstall(organizationId);
+
+        return removed.length > 0;
+      }),
+    ),
+  );
 }
 
 export const setRepositorySetup = /* @__PURE__ */ Effect.fnUntraced(function* (
