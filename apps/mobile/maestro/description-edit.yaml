@@ -58,8 +58,8 @@ env:
 - takeScreenshot: description-edit-bar
 - inputText: " "
 - tapOn: "Mention"
-- inputText: "Ad"
-- assertVisible: '(?s).*Only an admin can add[^\n]*@Ad[^\n]*\nGoal.*'
+- inputText: "De"
+- assertVisible: '(?s).*Only an admin can add[^\n]*@De[^\n]*\nGoal.*'
 - assertVisible:
     text: "Dean Stratakos"
     below: "People"
@@ -131,7 +131,7 @@ env:
     timeout: 10000
 - inputText: " for "
 - tapOn: "Mention"
-- inputText: "Ad"
+- inputText: "De"
 - assertVisible:
     text: "Dean Stratakos"
     below: "People"
