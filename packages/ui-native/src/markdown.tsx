@@ -11,6 +11,7 @@ import { Predicate } from "effect";
 import { SymbolView } from "expo-symbols";
 import {
   type ComponentRef,
+  Fragment,
   type ReactElement,
   type ReactNode,
   useCallback,
@@ -1097,15 +1098,24 @@ function SidewaysScroll({
   );
 }
 
-function TableView({
-  block,
-  drawing,
-}: {
+type TableViewProps = {
   readonly block: Extract<MarkdownBlock, { kind: typeof MARKDOWN_BLOCK.TABLE }>;
   readonly drawing: Drawing;
-}) {
+};
+
+function RecycledTableView({ block, drawing }: TableViewProps) {
+  const row = useRecycledRow();
+
+  return (
+    <Fragment key={row}>
+      <TableView key={drawing.fontScale} block={block} drawing={drawing} />
+    </Fragment>
+  );
+}
+
+function TableView({ block, drawing }: TableViewProps) {
   const { colors, fontScale } = drawing;
-  const [widths, setWidths] = useRecycledRowState<readonly number[]>([], [fontScale]);
+  const [widths, setWidths] = useState<readonly number[]>([]);
 
   const measured = (column: number, width: number) =>
     setWidths((held) => {
@@ -1601,7 +1611,7 @@ function BlockView({
     case MARKDOWN_BLOCK.ALERT:
       return <AlertView block={block} drawing={drawing} />;
     case MARKDOWN_BLOCK.TABLE:
-      return <TableView block={block} drawing={drawing} />;
+      return <RecycledTableView block={block} drawing={drawing} />;
     case MARKDOWN_BLOCK.CODE:
       return <CodeView text={block.text} title={block.title} rows={block.rows} drawing={drawing} />;
     case MARKDOWN_BLOCK.DIAGRAM:
