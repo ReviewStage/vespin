@@ -1075,14 +1075,33 @@ export function heldManagerChats(
           ),
           pins.end,
         ),
-        slice.end,
+        Effect.andThen(
+          slice.end,
+          Effect.sync(() => {
+            answeredReads.clear();
+            failedReads.clear();
+          }),
+        ),
       ),
     );
+
+    const forget = Effect.fnUntraced(function* (agentId: string) {
+      yield* slice.forget(agentId);
+      yield* pins.forget(agentId);
+
+      for (const root of threadRoots.get(agentId) ?? []) {
+        yield* threads.forget(new ManagerChatThreadKey({ agentId, root }));
+      }
+
+      threadRoots.delete(agentId);
+      answeredReads.delete(agentId);
+      failedReads.delete(agentId);
+    });
 
     return {
       ...slice,
       open: Effect.andThen(slice.open, Effect.andThen(threads.open, pins.open)),
-      forget: (agentId) => Effect.andThen(slice.forget(agentId), pins.forget(agentId)),
+      forget,
       end,
       threads: { ...threads, older: threadOlder },
       pins,

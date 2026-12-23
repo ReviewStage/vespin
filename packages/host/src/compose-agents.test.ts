@@ -3710,6 +3710,44 @@ it.effect(
     }).pipe(Effect.provide(localPlatform)),
 );
 
+it.effect("a deleted Manager leaves no chat, pins or thread held", () =>
+  Effect.gen(function* () {
+    const harness = yield* subject({ agentListed: () => AGENT });
+    harness.live.managerChat.set(chatRows(3, 1));
+    harness.live.managerChatPins.set(pinnedRows(1));
+    harness.live.managerChatThread.set({ ...chatRows(3, 2), root: [chatRow(1)] });
+    yield* harness.open;
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* harness.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
+        yield* harness.acts.AGENTS_MANAGER_CHAT_PINS_FOLLOW.hold({ agentId: AGENT_ID });
+        yield* harness.acts.AGENTS_MANAGER_CHAT_THREAD_FOLLOW.hold({
+          agentId: AGENT_ID,
+          root: "message-1",
+        });
+        yield* settled;
+      }),
+    );
+
+    const held = () => ({
+      chat: harness.managerChats().at(-1)?.[AGENT_ID] !== undefined,
+      pins: harness.managerChatPins().at(-1)?.[AGENT_ID] !== undefined,
+      thread: harness.managerChatThreads().at(-1)?.[AGENT_ID]?.["message-1"] !== undefined,
+    });
+
+    const before = held();
+    yield* harness.acts.AGENTS_DELETE({ agentId: AGENT_ID });
+
+    assert.deepEqual(
+      { before, after: held() },
+      {
+        before: { chat: true, pins: true, thread: true },
+        after: { chat: false, pins: false, thread: false },
+      },
+    );
+  }),
+);
+
 it.effect(
   "a message on its way whose row lands in a gap of a Manager's chat is let go as the gap is read",
   () =>
@@ -3843,6 +3881,34 @@ it.effect(
         },
         { sent: [SENT_KEY], failed: { cause: OFFLINE.cause } },
       );
+    }),
+);
+
+it.effect(
+  "a Manager's chat read before a sign-out says its first read failed after the next sign-in",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject({ agentListed: () => AGENT });
+      harness.live.managerChat.set(chatRows(3, 1));
+      yield* harness.open;
+      yield* harness.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
+      yield* settled;
+
+      yield* harness.reset;
+      harness.live.managerChat.refuse(OFFLINE);
+      yield* harness.open;
+      yield* settled;
+      harness.answerChat({ failure: AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT });
+      yield* harness.acts.AGENTS_CHAT_SEND({
+        agentId: AGENT_ID,
+        clientKey: SENT_KEY,
+        text: "Plan my week",
+      });
+      yield* settled;
+
+      assert.deepEqual(harness.managerChats().at(-1)?.[AGENT_ID]?.rows?.failed, {
+        cause: OFFLINE.cause,
+      });
     }),
 );
 
