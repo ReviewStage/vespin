@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { assert, it } from "@effect/vitest";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Duration, Effect, Option, Schema } from "effect";
@@ -123,5 +124,52 @@ it.effect.each([
       { archiveSeconds: asked[0]?.archiveSeconds, endsBy: opened.endsBy },
       { archiveSeconds: expected.archiveSeconds, endsBy: expected.endsBy },
     );
+  }),
+);
+
+it.effect("files reach an Instabox box as one owner-only archive and one command", () =>
+  Effect.gen(function* () {
+    vi.stubEnv("INSTABOX_API_KEY", "fixture-key");
+    const asked: { readonly route: string; readonly mode: string | null }[] = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      const route = url.pathname.replace(`/v1/machines/${MACHINE_ID}/`, "");
+
+      if (route === url.pathname) return hostedInstabox(url, init);
+      asked.push({ route, mode: url.searchParams.get("mode") });
+
+      if (route === "files") {
+        const sent = Buffer.from(await new Response(init?.body).arrayBuffer());
+
+        return answered(
+          200,
+          JSON.stringify({
+            size: sent.byteLength,
+            sha256: createHash("sha256").update(sent).digest("hex"),
+          }),
+        );
+      }
+
+      return answered(200, JSON.stringify({ stdout: "", stderr: "", exitCode: 0 }));
+    });
+
+    const registry = yield* sandboxRegistry(yield* cloudSandboxEntries, {
+      deploymentDefault: SANDBOX_PROVIDER.VERCEL,
+      unextendedCap: Duration.minutes(5),
+    });
+
+    const sandbox = yield* registry.cloud(SANDBOX_PROVIDER.INSTABOX);
+    const opened = yield* sandbox.create(CREATE_ASK);
+    asked.length = 0;
+
+    yield* sandbox.writeFiles(opened, [
+      { path: "/tmp/fixture.txt", contents: new TextEncoder().encode("ok"), mode: 0o644 },
+    ]);
+
+    assert.deepEqual(asked, [
+      { route: "files", mode: "0600" },
+      { route: "exec", mode: null },
+    ]);
   }),
 );

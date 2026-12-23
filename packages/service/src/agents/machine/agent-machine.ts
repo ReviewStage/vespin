@@ -98,8 +98,11 @@ export interface FoundPlace {
   readonly frozen?: boolean | undefined;
 }
 
-interface ResumedPlace {
+export type RunnerDigests = ReadonlyMap<string, string>;
+
+export interface ResumedPlace {
   readonly place: MachinePlace;
+  readonly runnerDigests?: RunnerDigests | undefined;
   readonly created: boolean;
   readonly setUpDue?: boolean;
 }
@@ -161,6 +164,7 @@ export interface MachineOpen<B, EB, RB> {
 
 export interface OpenedPlace {
   readonly place: MachinePlace;
+  readonly runnerDigests?: RunnerDigests | undefined;
   readonly name: MachineName;
   readonly checkoutPath: string;
   readonly finishCheckout: Effect.Effect<void, { readonly _tag: string }>;
@@ -173,6 +177,8 @@ export interface RunnerLaunch<A, E, R, EL, RL, ES = never, RS = never> {
   readonly userId: string;
   readonly agentId: string;
   readonly name: MachineName;
+  readonly runnerDigests?: RunnerDigests | undefined;
+  readonly skills?: Effect.Effect<readonly SandboxFile[], StoreFailure, DatabaseServices>;
   readonly started?: Effect.Effect<void, ES, RS>;
   readonly ready: Effect.Effect<A, E, R>;
   readonly mark: RunnerMark;

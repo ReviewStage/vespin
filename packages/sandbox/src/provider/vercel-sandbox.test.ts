@@ -483,3 +483,27 @@ it.effect.each([
     expect(failed(failure)).toEqual(answer);
   }),
 );
+
+it.effect("files reach a Vercel sandbox staged in an archive only their owner can read", () =>
+  Effect.gen(function* () {
+    const box = runningBox();
+    vi.spyOn(VercelSandbox, "get").mockResolvedValue(box);
+    vi.spyOn(box, "runCommand").mockRejectedValue(answered(503, "unavailable", "busy"));
+    const staged = vi.spyOn(box, "writeFiles").mockResolvedValue();
+    const removed = vi.spyOn(box.fs, "rm").mockResolvedValue();
+
+    yield* Effect.flip(
+      (yield* vercelSandbox).writeFiles(NAME, [
+        { path: "/tmp/fixture.txt", contents: new TextEncoder().encode("ok"), mode: 0o644 },
+      ]),
+    );
+
+    const [archive] = staged.mock.calls[0]?.[0] ?? [];
+
+    assert.strictEqual(archive?.mode, 0o600);
+    assert.deepEqual(
+      removed.mock.calls.map(([path]) => path),
+      [archive?.path],
+    );
+  }),
+);

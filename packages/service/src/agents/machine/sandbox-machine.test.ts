@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { randomInt, randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
 import {
   chmod,
   mkdir,
@@ -30,6 +30,7 @@ import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { temporaryDirectory } from "@repo/runtime/testing";
 import { SandboxRegistry } from "@repo/sandbox";
 import {
+  MEMORY_CALL,
   MEMORY_PROVIDER,
   type MemorySandboxHooks,
   memorySandbox,
@@ -862,6 +863,84 @@ it.effect(
         last: ran.at(-1)?.ask.command,
       }).toEqual({ listed: false, installed: true, uploaded: ["runner two"], last: "node" });
     }).pipe(Effect.provide(Layer.merge(getTestDB(), NO_GITHUB))),
+);
+
+const RUNNER_UPLOAD_PATH = `/tmp/agent-runner/${RUNNER_FILE}`;
+
+const SKILL_FILE = {
+  path: "/tmp/agent-installed-skills/skills/notes/SKILL.md",
+  contents: new TextEncoder().encode("# Notes"),
+  mode: 0o644,
+};
+
+const digestsOf = (words: string) =>
+  new Map([[RUNNER_FILE, createHash("sha256").update(words).digest("hex")]]);
+
+it.effect.each([
+  {
+    name: "a new box holding an older runner gets the runner and the skills in one write, its digests never read again",
+    digests: digestsOf("runner zero"),
+    expected: { written: [RUNNER_UPLOAD_PATH, SKILL_FILE.path], writes: 1, listed: 0 },
+  },
+  {
+    name: "a new box holding no runner gets the runner and the skills in one write, its digests never read again",
+    digests: new Map<string, string>(),
+    expected: { written: [RUNNER_UPLOAD_PATH, SKILL_FILE.path], writes: 1, listed: 0 },
+  },
+  {
+    name: "a new box holding this deploy's runner gets the skills alone",
+    digests: digestsOf("runner one"),
+    expected: { written: [SKILL_FILE.path], writes: 1, listed: 0 },
+  },
+  {
+    name: "a box whose runner nothing listed has it listed once before the write",
+    digests: undefined,
+    expected: { written: [RUNNER_UPLOAD_PATH, SKILL_FILE.path], writes: 1, listed: 1 },
+  },
+])("$name", ({ digests, expected }) =>
+  Effect.gen(function* () {
+    const calls = { writes: 0 };
+
+    const { sandboxes, userId, agentId, session, standing, context } = yield* forkStanding(
+      undefined,
+      {
+        refuse: (call) => {
+          if (call === MEMORY_CALL.WRITE) calls.writes += 1;
+
+          return undefined;
+        },
+      },
+    );
+
+    yield* sandboxMachine((effect) => Effect.runPromise(effect), context)
+      .launchRunner(
+        {
+          machine: AGENT_MACHINE.VERCEL,
+          session,
+          name: nameOf(standing.name),
+          running: runningOf(standing.running),
+        },
+        {
+          env: {},
+          userId,
+          agentId,
+          name: nameOf(standing.name),
+          runnerDigests: digests,
+          skills: Effect.succeed([SKILL_FILE]),
+          ready: Effect.succeed("ready"),
+          mark: { firstSequence: 0 },
+          firstLines: () => Effect.succeed(undefined),
+          abandon: () => Effect.void,
+        },
+      )
+      .pipe(Effect.provideService(AgentImage, fixtureAgentImage(runnerOf("runner one"))));
+
+    expect({
+      written: sandboxes.state.files.map((each) => each.file.path),
+      writes: calls.writes,
+      listed: sandboxes.state.commands.filter((each) => each.ask.args.includes("sha256sum")).length,
+    }).toEqual(expected);
+  }).pipe(Effect.provide(Layer.merge(getTestDB(), NO_GITHUB))),
 );
 
 const CHECKOUT_CONFIG = "/workspace/repository/.git/config";

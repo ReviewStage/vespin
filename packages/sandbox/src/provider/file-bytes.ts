@@ -8,7 +8,9 @@ import type { SandboxFile } from "../vocabulary.js";
 
 const UPLOAD_TEMP_PREFIX = "/tmp/.vespin-files-";
 
-const ARCHIVE_FILENAME = "archive.tgz.b64";
+const ARCHIVE_SUFFIX = ".tgz.b64";
+
+const ARCHIVE_MODE = 0o600;
 
 const SHARED_UMASK = "0022";
 
@@ -91,15 +93,6 @@ async function packTarGz(entries: readonly TarFileEntry[]): Promise<Buffer> {
   return collected;
 }
 
-async function cleanupStaging(
-  instance: ProviderInstance,
-  tempDir: string,
-  tempPath: string,
-): Promise<void> {
-  await instance.filesystem.remove(tempPath).catch(() => undefined);
-  await instance.filesystem.remove(tempDir).catch(() => undefined);
-}
-
 async function extractBatch(
   instance: ProviderInstance,
   entries: readonly TarFileEntry[],
@@ -108,36 +101,16 @@ async function extractBatch(
 ): Promise<void> {
   signal.throwIfAborted();
   const encoded = (await packTarGz(entries)).toString("base64");
-  const tempDir = `${UPLOAD_TEMP_PREFIX}${randomUUID()}`;
-  const tempPath = `${tempDir}/${ARCHIVE_FILENAME}`;
-  const quotedTempDir = shellWord(tempDir);
-  const quotedTempPath = shellWord(tempPath);
-  const quotedDir = shellWord(directory);
+  const archivePath = `${UPLOAD_TEMP_PREFIX}${randomUUID()}${ARCHIVE_SUFFIX}`;
 
   try {
     signal.throwIfAborted();
-
-    const prepared = await instance.runCommand(`mkdir -m 0700 -- ${quotedTempDir}`, {
-      timeout: COMMAND_TIMEOUT_MS,
-    });
-
-    if (prepared.exitCode !== 0) {
-      const detail = prepared.stderr.trim();
-
-      throw new Error(
-        detail === ""
-          ? `failed to prepare upload directory (exit ${prepared.exitCode})`
-          : `failed to prepare upload directory (exit ${prepared.exitCode}): ${detail}`,
-      );
-    }
-
-    signal.throwIfAborted();
-    await instance.filesystem.writeFile(tempPath, encoded);
+    await instance.filesystem.writeFile(archivePath, encoded, { mode: ARCHIVE_MODE });
 
     signal.throwIfAborted();
 
     const result = await instance.runCommand(
-      `d=${quotedTempDir}; f=${quotedTempPath}; trap 'rm -rf -- "$d"' EXIT; umask ${SHARED_UMASK}; base64 -d "$f" | tar -xzpof - -C ${quotedDir}`,
+      `f=${shellWord(archivePath)}; trap 'rm -f -- "$f"' EXIT; umask ${SHARED_UMASK}; base64 -d "$f" | tar -xzpof - -C ${shellWord(directory)}`,
       { timeout: COMMAND_TIMEOUT_MS },
     );
 
@@ -151,7 +124,7 @@ async function extractBatch(
       );
     }
   } catch (cause) {
-    await cleanupStaging(instance, tempDir, tempPath);
+    await instance.filesystem.remove(archivePath).catch(() => undefined);
     throw cause;
   }
 }

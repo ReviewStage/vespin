@@ -1104,7 +1104,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       name: "holds this deploy's runner",
       stale: false,
       garbled: false,
-      exit: 0,
       unreadable: false,
       uploads: false,
     },
@@ -1112,7 +1111,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       name: "holds an older runner",
       stale: true,
       garbled: false,
-      exit: 0,
       unreadable: false,
       uploads: true,
     },
@@ -1120,15 +1118,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       name: "answers garbled digests",
       stale: false,
       garbled: true,
-      exit: 0,
-      unreadable: false,
-      uploads: true,
-    },
-    {
-      name: "fails its digest read",
-      stale: false,
-      garbled: false,
-      exit: 1,
       unreadable: false,
       uploads: true,
     },
@@ -1136,7 +1125,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       name: "holds this deploy's runner where the agent cannot read it",
       stale: false,
       garbled: false,
-      exit: 0,
       unreadable: true,
       uploads: true,
     },
@@ -1155,16 +1143,13 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         return row.garbled ? `${digest.slice(0, 12)}  ${file.name}` : `${digest}  ${file.name}`;
       }).join("\n");
 
-      const digestRead = (args: readonly string[]) => args.includes(RUNNER_UNIT.BUNDLE);
-      const asAgent = (args: readonly string[]) => args[args.indexOf("-u") + 1] === "agent";
+      const digestRead = (args: readonly string[]) => args.join(" ").includes("sha256sum");
 
-      api.hooks.runStdout = (args) => (digestRead(args) ? listed : undefined);
+      const asAgent = (args: readonly string[]) =>
+        args.join(" ").includes(`-u ${AGENT_USER} sha256sum`);
 
-      api.hooks.runExit = (args) => {
-        if (!digestRead(args)) return 0;
-
-        return row.unreadable && asAgent(args) ? 1 : row.exit;
-      };
+      api.hooks.runStdout = (args) =>
+        digestRead(args) && !(row.unreadable && asAgent(args)) ? listed : undefined;
 
       const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
 
@@ -1184,6 +1169,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         [uploaded.includes(`/tmp/agent-runner/${RUNNER_UNIT.BUNDLE}`), installs],
         [row.uploads, row.uploads],
       );
+      assert.equal(api.runs.filter((run) => digestRead(run.args)).length, 1);
       assert.deepEqual(api.commands[0]?.args, ["/opt/agent/agent-runner/agent-runner.mjs"]);
     }),
   );
