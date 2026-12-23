@@ -365,6 +365,7 @@ describe("a settings store that keeps no account of its own", () => {
         sessionAccountEmail: () => Effect.sync(() => signedIn.email),
         fileSystem: yield* FileSystem.FileSystem,
         path: yield* Path.Path,
+        report: () => undefined,
       });
     });
 

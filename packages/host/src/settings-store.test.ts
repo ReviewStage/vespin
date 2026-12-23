@@ -155,6 +155,7 @@ function storeIn(
   options: {
     cipher?: SecretCipher;
     tokenVault?: TokenVault;
+    report?: (message: string) => void;
   } = {},
 ): PromisedSettingsStore {
   const config: SettingsStoreOptions = {
@@ -162,6 +163,7 @@ function storeIn(
     cipher: options.cipher ?? testCipher(),
     fileSystem: FILE_SYSTEM,
     path: PATH,
+    report: options.report ?? (() => undefined),
     ...(options.tokenVault === undefined ? undefined : { tokenVault: options.tokenVault }),
   };
 
@@ -392,6 +394,7 @@ function storeWithFailingWrites(
     tokenVault,
     fileSystem: failingWrites(failing),
     path: PATH,
+    report: () => undefined,
   });
 }
 
@@ -505,6 +508,85 @@ test("tokens a failed sign-out or an uninstall left in the vault are cleared by 
   assert.equal(vault.held(), undefined);
 });
 
+const CORRUPTED = {
+  KEEPING_ACCOUNT: (contents: string) => contents.trimEnd().slice(0, -1),
+  LOSING_ACCOUNT: (contents: string) => contents.slice(0, contents.indexOf('"email"')),
+} as const;
+
+test.for([
+  { corrupted: CORRUPTED.KEEPING_ACCOUNT, account: TEST_ACCOUNT },
+  { corrupted: CORRUPTED.LOSING_ACCOUNT, account: undefined },
+])(
+  "a corrupt settings file is kept aside and reported once, and neither a read nor a change clears the vault",
+  async ({ corrupted, account }, t) => {
+    const directory = await temporaryDirectory(t, "settings-");
+    const vault = memoryVault();
+    await storeIn(directory, { tokenVault: vault }).setAccount(TEST_ACCOUNT);
+    const tokens = vault.held();
+    const corrupt = corrupted(await readSettingsFile(directory));
+    await fs.writeFile(path.join(directory, SETTINGS_FILE_NAME), corrupt);
+
+    const reports: string[] = [];
+    const report = (message: string) => reports.push(message);
+    const store = storeIn(directory, { tokenVault: vault, report });
+
+    expect(await store.readAccount()).toEqual(account);
+    await store.set("zoom", 150);
+
+    expect(vault.held()).toBe(tokens);
+    const aside = (await fs.readdir(directory)).filter((name) => name !== SETTINGS_FILE_NAME);
+    expect(aside).toHaveLength(1);
+    expect(await fs.readFile(path.join(directory, aside[0] ?? ""), "utf8")).toBe(corrupt);
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toContain(aside[0]);
+    expect(reports[0]).toContain("a valid JSON string");
+    expect(reports[0]).not.toContain(TEST_ACCOUNT.email);
+
+    const relaunched = storeIn(directory, { tokenVault: vault, report });
+    expect(await relaunched.readAccount()).toEqual(account);
+    expect((await relaunched.snapshot()).stored.zoom).toBe(150);
+    expect(reports).toHaveLength(1);
+  },
+);
+
+test("a settings file this user may not read fails the read and the change, and leaves the vault and the file alone", async (t) => {
+  const directory = await temporaryDirectory(t, "settings-");
+  const vault = memoryVault();
+  await storeIn(directory, { tokenVault: vault }).setAccount(TEST_ACCOUNT);
+  const tokens = vault.held();
+  const contents = await readSettingsFile(directory);
+
+  const store = awaitedStoreOf(
+    new SettingsStore({
+      directory: () => directory,
+      cipher: testCipher(),
+      tokenVault: vault,
+      fileSystem: {
+        ...FILE_SYSTEM,
+        readFileString: (filePath) =>
+          Effect.fail(
+            systemError({
+              // oxlint-disable-next-line anti-slop-effect/no-manual-tagged-construction -- Effect's systemError takes its tag as data
+              _tag: "PermissionDenied",
+              module: "FileSystem",
+              method: "readFileString",
+              pathOrDescriptor: filePath,
+              cause: Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" }),
+            }),
+          ),
+      },
+      path: PATH,
+      report: () => undefined,
+    }),
+    SERVICES,
+  );
+
+  await expect(store.readAccount()).rejects.toThrow();
+  await expect(store.set("zoom", 150)).rejects.toThrow();
+  expect(vault.held()).toBe(tokens);
+  expect(await readSettingsFile(directory)).toBe(contents);
+});
+
 it.effect(
   "refuses to store an account when encrypted storage is unavailable, as a typed failure",
   () =>
@@ -516,6 +598,7 @@ it.effect(
         cipher: testCipher(false),
         fileSystem: FILE_SYSTEM,
         path: PATH,
+        report: () => undefined,
       });
 
       const refused = yield* Effect.flip(store.setAccount(TEST_ACCOUNT));
@@ -536,6 +619,7 @@ it.effect("two stores on one file, as two browser tabs are, each keep the other'
         cipher: undefined,
         fileSystem: FILE_SYSTEM,
         path: PATH,
+        report: () => undefined,
       });
 
     const first = tab();

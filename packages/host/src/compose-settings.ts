@@ -110,6 +110,7 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
         ),
       fileSystem,
       path,
+      report,
       ...(Option.isSome(changedElsewhere) ? { writer: kernel.createId() } : undefined),
     });
 

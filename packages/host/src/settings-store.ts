@@ -18,7 +18,18 @@ import {
   type WireValue,
 } from "@repo/wire";
 import { declareReader } from "@repo/wire/effect";
-import { Data, Effect, Exit, Option, Result, Schema, Semaphore, type Types } from "effect";
+import {
+  Clock,
+  Data,
+  Effect,
+  Exit,
+  Option,
+  Result,
+  Schema,
+  SchemaIssue,
+  Semaphore,
+  type Types,
+} from "effect";
 import { Base64 } from "effect/encoding";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -85,6 +96,7 @@ export interface SettingsStoreOptions {
   sessionAccountEmail?: () => Effect.Effect<string | undefined>;
   fileSystem: FileSystem.FileSystem;
   path: Path.Path;
+  report: (message: string) => void;
   writer?: string;
 }
 
@@ -580,15 +592,39 @@ const decodePersistedSettingsFile = Schema.decodeUnknownResult(
   Schema.fromJsonString(PersistedSettingsSchema),
 );
 
+const formatIssue = SchemaIssue.makeFormatterDefault();
+
+class SettingsUnreadable extends Data.TaggedError("SettingsUnreadable")<{
+  readonly issue: SchemaIssue.Issue;
+}> {
+  override get message(): string {
+    return `The settings file could not be decoded: ${formatIssue(this.issue)}`;
+  }
+}
+
 function parsePersistedSettings(
   source: string,
   keepsOwnAccount: boolean,
-): PersistedSettings | undefined {
-  const decoded = decodePersistedSettingsFile(source);
+): Result.Result<PersistedSettings, SettingsUnreadable> {
+  return decodePersistedSettingsFile(source).pipe(
+    Result.map((decoded) => settledPersistedSettings(decoded, keepsOwnAccount)),
+    Result.mapError(({ issue }) => new SettingsUnreadable({ issue })),
+  );
+}
 
-  return Result.isSuccess(decoded)
-    ? settledPersistedSettings(decoded.success, keepsOwnAccount)
-    : undefined;
+const ACCOUNT_IN_TEXT = /"account"\s*:\s*(\{(?:[^{}"]|"(?:[^"\\]|\\.)*")*\})/;
+
+function accountInCorruptText(source: string): PersistedAccount | undefined {
+  const text = ACCOUNT_IN_TEXT.exec(source)?.[1];
+
+  if (text === undefined) return undefined;
+
+  return Result.getOrUndefined(
+    Result.map(
+      Result.try(() => JSON.parse(text)),
+      storedAccount,
+    ),
+  );
 }
 
 export class SettingsStore {
@@ -599,13 +635,15 @@ export class SettingsStore {
   readonly #sessionAccountEmail: (() => Effect.Effect<string | undefined>) | undefined;
   readonly #fileSystem: FileSystem.FileSystem;
   readonly #path: Path.Path;
+  readonly #report: (message: string) => void;
   readonly #writer: string | undefined;
   #held: PersistedSettings | undefined;
   readonly #reads = Semaphore.makeUnsafe(1);
   #carried: WireRecord = {};
   readonly #writes = Semaphore.makeUnsafe(1);
   readonly #accounts = Semaphore.makeUnsafe(1);
-  #strayCleared = false;
+  #strayTokensSettled = false;
+  #undecryptableReported = false;
   #unwritten: StoredAccount | undefined;
   #accountRead: string | undefined;
 
@@ -926,6 +964,7 @@ export class SettingsStore {
     this.#sessionAccountEmail = options.sessionAccountEmail;
     this.#fileSystem = options.fileSystem;
     this.#path = options.path;
+    this.#report = options.report;
     this.#writer = options.writer;
   }
 
@@ -1002,13 +1041,13 @@ export class SettingsStore {
   #clearStrayTokens(): Effect.Effect<void, PlatformError> {
     const vault = this.#vault;
 
-    if (vault === undefined || this.#strayCleared) return Effect.void;
+    if (vault === undefined || this.#strayTokensSettled) return Effect.void;
 
     return this.#accounts.withPermits(1)(
       Effect.gen({ self: this }, function* () {
         if ((yield* this.#load()).account !== undefined) return;
         yield* vault.clear;
-        this.#strayCleared = true;
+        this.#strayTokensSettled = true;
       }),
     );
   }
@@ -1250,7 +1289,7 @@ export class SettingsStore {
   ): Effect.Effect<void, PlatformError> {
     return this.#writes.withPermits(1)(
       Effect.gen({ self: this }, function* () {
-        const persisted = yield* this.#rereadForWrite();
+        const persisted = yield* this.#reread();
         const mutated = mutate(persisted);
 
         if (!mutated) return;
@@ -1282,13 +1321,17 @@ export class SettingsStore {
 
     if (!cipher) return undefined;
 
-    const plain = Result.flatMap(Base64.decode(cipherText), (bytes) =>
-      Result.try(() => cipher.decrypt(bytes)),
+    const tokens = Base64.decode(cipherText).pipe(
+      Result.flatMap((bytes) => Result.try(() => cipher.decrypt(bytes))),
+      Result.flatMap(decodeAccountTokens),
     );
 
-    if (Result.isFailure(plain)) return undefined;
+    if (Result.isFailure(tokens) && !this.#undecryptableReported) {
+      this.#undecryptableReported = true;
+      this.#report("The stored sign-in could not be decrypted.");
+    }
 
-    return Result.getOrUndefined(decodeAccountTokens(plain.success));
+    return Result.getOrUndefined(tokens);
   }
 
   #load(): Effect.Effect<PersistedSettings, PlatformError> {
@@ -1309,16 +1352,6 @@ export class SettingsStore {
     return Effect.asVoid(this.#reread());
   }
 
-  #rereadForWrite(): Effect.Effect<PersistedSettings, PlatformError> {
-    if (this.#writer !== undefined) return this.#reread();
-
-    return Effect.catch(this.#reread(), (error) => {
-      const held = this.#held;
-
-      return held === undefined ? Effect.fail(error) : Effect.succeed(held);
-    });
-  }
-
   #reread(): Effect.Effect<PersistedSettings, PlatformError> {
     return this.#reads.withPermits(1)(
       Effect.tap(this.#readPersisted(), (persisted) =>
@@ -1330,28 +1363,49 @@ export class SettingsStore {
   }
 
   #readPersisted(): Effect.Effect<PersistedSettings, PlatformError> {
-    return Effect.map(this.#onFileSystem(readSettingsFileText(this.#directory())), (source) => {
+    return Effect.gen({ self: this }, function* () {
+      const source = yield* this.#onFileSystem(readSettingsFileText(this.#directory()));
       this.#carried = {};
 
       if (source === undefined) return defaultPersistedSettings();
       const parsed = parsePersistedSettings(source, this.#keepsOwnAccount());
 
-      if (parsed === undefined) return defaultPersistedSettings();
+      if (Result.isFailure(parsed)) return yield* this.#recoverCorrupt(source, parsed.failure);
       this.#carried = carriedSettingsFields(source);
 
-      return parsed;
+      return parsed.success;
     });
   }
 
-  #write(persisted: PersistedSettings): Effect.Effect<void, PlatformError> {
+  #recoverCorrupt(
+    source: string,
+    unreadable: SettingsUnreadable,
+  ): Effect.Effect<PersistedSettings, PlatformError> {
+    return Effect.gen({ self: this }, function* () {
+      const account = accountInCorruptText(source);
+
+      const recovered: PersistedSettings = {
+        ...defaultPersistedSettings(),
+        ...(account ? { account } : undefined),
+      };
+
+      const keepOldAs = `settings.corrupt-${yield* Clock.currentTimeMillis}.json`;
+      yield* this.#write(recovered, keepOldAs);
+      this.#strayTokensSettled = true;
+      this.#report(`${unreadable.message}. It was kept as ${keepOldAs}.`);
+
+      return recovered;
+    });
+  }
+
+  #write(persisted: PersistedSettings, keepOldAs?: string): Effect.Effect<void, PlatformError> {
     const written = { ...encodePersistedSettings(persisted), ...this.#carried };
 
     return this.#onFileSystem(
-      writeSettingsFileAtomic(
-        this.#directory(),
-        `${JSON.stringify(written, undefined, 2)}\n`,
-        this.#writer,
-      ),
+      writeSettingsFileAtomic(this.#directory(), `${JSON.stringify(written, undefined, 2)}\n`, {
+        writer: this.#writer,
+        keepOldAs,
+      }),
     );
   }
 

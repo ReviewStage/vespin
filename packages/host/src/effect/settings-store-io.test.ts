@@ -49,7 +49,7 @@ describe("writeSettingsFileAtomic", () => {
         const fileSystem = yield* FileSystem.FileSystem;
 
         const writes = Array.from({ length: 8 }, (_, index) =>
-          writeSettingsFileAtomic(directory, `{"version":${index}}\n`, `tab-${index}`),
+          writeSettingsFileAtomic(directory, `{"version":${index}}\n`, { writer: `tab-${index}` }),
         );
 
         yield* Effect.all(writes, { concurrency: "unbounded" });
