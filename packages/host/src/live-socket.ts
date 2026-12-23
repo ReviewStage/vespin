@@ -29,6 +29,7 @@ const LIVE_SOCKET_BOUNDS = {
     Duration.seconds(FUNCTION_DURATION_LIMIT_SECONDS),
     Duration.sum(DRAIN, FUNCTION_ROOM),
   ),
+  ASKED_UNTIL: Duration.subtract(Duration.seconds(FUNCTION_DURATION_LIMIT_SECONDS), DRAIN),
   DRAIN,
   OPEN_WITHIN: Duration.seconds(10),
   HTTP_AFTER_FAILED_OPEN: Duration.seconds(30),
@@ -61,7 +62,7 @@ const CONNECTION = {
 
 type Connection =
   | { readonly kind: typeof CONNECTION.NONE }
-  | { readonly kind: typeof CONNECTION.OPENING }
+  | { readonly kind: typeof CONNECTION.OPENING; readonly rotated: StandingSocket | undefined }
   | { readonly kind: typeof CONNECTION.OPEN; readonly standing: StandingSocket }
   | { readonly kind: typeof CONNECTION.HTTP; readonly until: number };
 
@@ -188,6 +189,13 @@ export function liveSocketClient(
       return standing;
     });
 
+    const askable = (standing: StandingSocket | undefined, now: number) =>
+      standing !== undefined &&
+      !standing.ended &&
+      now - standing.openedAt < Duration.toMillis(LIVE_SOCKET_BOUNDS.ASKED_UNTIL)
+        ? standing
+        : undefined;
+
     const openNext = Effect.gen(function* () {
       const opened = yield* open;
 
@@ -212,10 +220,11 @@ export function liveSocketClient(
 
     const socketFor = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
+      let rotated: StandingSocket | undefined;
 
       switch (connection.kind) {
         case CONNECTION.OPENING:
-          return undefined;
+          return askable(connection.rotated, now);
         case CONNECTION.HTTP:
           if (now < connection.until) return undefined;
           break;
@@ -226,7 +235,7 @@ export function liveSocketClient(
             now - standing.openedAt < Duration.toMillis(LIVE_SOCKET_BOUNDS.ROTATE_AFTER);
 
           if (!standing.ended && fresh) return standing;
-          yield* Effect.forkIn(Effect.delay(end(standing), LIVE_SOCKET_BOUNDS.DRAIN), scope);
+          rotated = standing;
           break;
         }
 
@@ -238,10 +247,14 @@ export function liveSocketClient(
         }
       }
 
-      connection = { kind: CONNECTION.OPENING };
-      yield* Effect.forkIn(openNext, scope);
+      connection = { kind: CONNECTION.OPENING, rotated };
 
-      return undefined;
+      const drained =
+        rotated === undefined ? Effect.void : Effect.delay(end(rotated), LIVE_SOCKET_BOUNDS.DRAIN);
+
+      yield* Effect.forkIn(Effect.andThen(openNext, drained), scope);
+
+      return askable(rotated, now);
     });
 
     const ask = (standing: StandingSocket, url: URL) =>
