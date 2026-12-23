@@ -53,6 +53,7 @@ export interface SandboxCapabilities {
   readonly snapshotEventual: boolean;
   readonly sizes: boolean;
   readonly pause: boolean;
+  readonly pauseKeepsMemory: boolean;
   readonly stdin: boolean;
   readonly volumes: boolean;
 }

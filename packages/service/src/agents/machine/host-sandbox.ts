@@ -1118,6 +1118,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
       snapshotEventual: false,
       sizes: false,
       pause: true,
+      pauseKeepsMemory: false,
       stdin: false,
       volumes: false,
     },

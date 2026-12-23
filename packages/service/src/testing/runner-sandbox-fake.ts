@@ -123,7 +123,12 @@ function runView(command: MemoryCommand): FakeRun {
 export function runnerSandboxApi(
   plan: Pick<
     MemorySandboxHooks,
-    "machines" | "pauses" | "snapshotLeaves" | "snapshotKeepsSource" | "snapshotsPending"
+    | "machines"
+    | "pauses"
+    | "pauseKeepsMemory"
+    | "snapshotLeaves"
+    | "snapshotKeepsSource"
+    | "snapshotsPending"
   > = {},
 ) {
   const hooks: Hooks = {};
