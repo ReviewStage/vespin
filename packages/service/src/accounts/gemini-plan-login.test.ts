@@ -17,6 +17,7 @@ import type { WireBoundaryInput } from "@repo/wire";
 import {
   Cause,
   Clock,
+  Deferred,
   Effect,
   Fiber,
   Layer,
@@ -522,6 +523,42 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
       assert.ok(answeredIn <= 5_000, `answered in ${answeredIn} ms`);
       assert.equal(connected.body.outcome, GEMINI_PLAN_LOGIN.CONNECTED);
     }),
+  );
+
+  it.effect.each([
+    { path: "agy is still signing in", writesLogin: false, standing: GEMINI_PLAN_LOGIN.SIGNING_IN },
+    { path: "it connected", writesLogin: true, standing: GEMINI_PLAN_LOGIN.CONNECTED },
+  ])(
+    "a poll stalled on its box neither holds up a code nor refuses the login once $path",
+    ({ writesLogin, standing }) =>
+      Effect.gen(function* () {
+        const { owner, sandbox, ask } = yield* openAccounts(writesLogin);
+        const { service, registry } = sandbox;
+        const loginId = String((yield* ask(owner, PATH.START)).body.loginId);
+        const stalled = yield* Deferred.make<void>();
+        const exited = yield* Deferred.make<number>();
+
+        const commandExit = () =>
+          Effect.andThen(Deferred.succeed(stalled, undefined), Deferred.await(exited));
+
+        const sandboxes = Layer.succeed(SandboxRegistry, {
+          ...registry,
+          cloud: () => Effect.succeed({ ...service, commandExit }),
+        });
+
+        const polling = yield* Effect.forkChild(
+          ask(owner, PATH.POLL, { loginId }, "POST", false, sandboxes),
+        );
+
+        yield* Deferred.await(stalled);
+        const coded = yield* ask(owner, PATH.CODE, { loginId, code: CODE });
+        yield* Deferred.succeed(exited, 0);
+        const polled = yield* Fiber.join(polling);
+
+        assert.equal(coded.body.outcome, standing);
+        assert.equal(polled.body.outcome, standing);
+        assert.deepEqual(countedRejections(owner), []);
+      }),
   );
 
   it.effect("a deployment whose sandboxes take no native stdin refuses the login up front", () =>

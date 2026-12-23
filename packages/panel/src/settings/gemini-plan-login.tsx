@@ -188,7 +188,14 @@ function useGeminiPlanLogin(landing: GeminiPlanLoginStartRequest, onConnected: (
   const outcome = standing.kind === STANDING.STANDING ? standing.outcome : undefined;
 
   useEffect(() => {
-    if (login === undefined || outcome === undefined) return;
+    if (
+      login === undefined ||
+      outcome === undefined ||
+      outcome === GEMINI_PLAN_LOGIN.AWAITING_CODE
+    ) {
+      return;
+    }
+
     let waiting = true;
     void sendWait({
       loginId: login.loginId,
