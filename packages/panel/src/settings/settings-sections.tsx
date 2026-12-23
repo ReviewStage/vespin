@@ -150,7 +150,6 @@ export const SECTION = {
   CUSTOM_MCP_SERVERS: SETTINGS_SEARCH_ROW.CUSTOM_MCP_SERVERS,
   INTEGRATION_ACCOUNTS: "integration-accounts",
   ABOUT_UPDATES: "about-updates",
-  ABOUT_DEVELOPER: "about-developer",
   SHORTCUTS_GROUP: "shortcuts-group",
   SHORTCUTS_WRITING: "shortcuts-writing",
   SHORTCUTS_FILES_CHANGED: "shortcuts-files-changed",
@@ -441,11 +440,6 @@ const SETTINGS_SECTIONS = {
   [SECTION.ABOUT_UPDATES]: {
     found: SECTION_FOUND.PAGE,
     head: "Updates",
-  },
-  [SECTION.ABOUT_DEVELOPER]: {
-    found: SECTION_FOUND.ROWS,
-    rows: SECTION_ROWS.SCHEMA,
-    head: "Developer",
   },
   [SECTION.SHORTCUTS_GROUP]: {
     found: SECTION_FOUND.ROWS,

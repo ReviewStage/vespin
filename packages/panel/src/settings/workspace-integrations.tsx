@@ -590,23 +590,18 @@ function LinearLinkRow({
   );
 }
 
-function LinearDisconnects({
+function LinearDisconnect({
   workspace,
-  linear,
+  organization,
 }: {
   workspace: Workspace;
-  linear: WorkspaceLinear;
+  organization: WorkspaceLinearOrganization;
 }): React.JSX.Element {
   const { mutateAsync: sendWorkspaceLinearDisconnect, ...linearLeaving } = useMutation(
     actMutation(ACT_KIND.WORKSPACE_LINEAR_DISCONNECT),
   );
 
   const workspaceId = workspace.id;
-  const [leaving, setLeaving] = useState<WorkspaceLinearOrganization>();
-
-  const stillListed =
-    leaving !== undefined &&
-    linear.organizations.some((one) => one.organizationId === leaving.organizationId);
 
   const disconnectRefusalToast = useRefusalToast(FAILURE_SURFACE.WORKSPACE_LINEAR_DISCONNECT);
 
@@ -614,9 +609,7 @@ function LinearDisconnects({
     linearLeaving,
     {
       send: () =>
-        leaving === undefined
-          ? Promise.resolve()
-          : sendWorkspaceLinearDisconnect({ workspaceId, organizationId: leaving.organizationId }),
+        sendWorkspaceLinearDisconnect({ workspaceId, organizationId: organization.organizationId }),
       answered: () => ANSWER_ACCEPTED,
       failed: refusedWith,
     },
@@ -624,44 +617,21 @@ function LinearDisconnects({
   );
 
   const disconnect = useConfirmDialog(
-    { subject: stillListed, surfaceOpen: true },
+    { subject: true, surfaceOpen: true },
     disconnectAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_LINEAR_DISCONNECT),
   );
 
-  const lone = linear.organizations.length === 1;
-
   return (
-    <SettingsSection>
-      {linear.organizations.map((organization) => (
-        <SettingsRow
-          key={organization.organizationId}
-          label={
-            lone || organization.name === undefined ? (
-              "Disconnect Linear"
-            ) : (
-              <>
-                Disconnect <ReplayMask>{organization.name}</ReplayMask>
-              </>
-            )
-          }
-          description="Its issues and comments stop triggering this workspace's automations."
-        >
-          {() => (
-            <Button
-              variant={BUTTON_VARIANT.DANGER_OUTLINE}
-              busy={disconnect.busy && leaving?.organizationId === organization.organizationId}
-              busyLabel={DISCONNECT.RUNNING}
-              onClick={() => {
-                setLeaving(organization);
-                disconnect.ask();
-              }}
-            >
-              {DISCONNECT.PRESS}
-            </Button>
-          )}
-        </SettingsRow>
-      ))}
+    <>
+      <Button
+        variant={BUTTON_VARIANT.DANGER_OUTLINE}
+        busy={disconnect.busy}
+        busyLabel={DISCONNECT.RUNNING}
+        onClick={disconnect.ask}
+      >
+        {DISCONNECT.PRESS}
+      </Button>
       <ConfirmDialog
         open
         confirm={disconnect}
@@ -675,7 +645,7 @@ function LinearDisconnects({
           loss: CONFIRM_LOSS.AFFECTS_OTHERS,
         }}
       />
-    </SettingsSection>
+    </>
   );
 }
 
@@ -694,28 +664,29 @@ function LinearPage({
     );
   }
 
+  const manages = managesWorkspace(workspace);
+
   return (
-    <>
-      <SettingsSection>
-        {linear.organizations.map((organization) => (
-          <SettingsRow
-            key={organization.organizationId}
-            leading={MARK[INTEGRATION_PROVIDER.LINEAR]}
-            label={
-              organization.name === undefined ? (
-                INTEGRATION_NAME[INTEGRATION_PROVIDER.LINEAR]
-              ) : (
-                <ReplayMask>{organization.name}</ReplayMask>
-              )
-            }
-            description="Its issues and comments start this workspace's automations"
-          />
-        ))}
-      </SettingsSection>
-      {managesWorkspace(workspace) ? (
-        <LinearDisconnects workspace={workspace} linear={linear} />
-      ) : null}
-    </>
+    <SettingsSection>
+      {linear.organizations.map((organization) => (
+        <SettingsRow
+          key={organization.organizationId}
+          leading={MARK[INTEGRATION_PROVIDER.LINEAR]}
+          label={
+            organization.name === undefined ? (
+              INTEGRATION_NAME[INTEGRATION_PROVIDER.LINEAR]
+            ) : (
+              <ReplayMask>{organization.name}</ReplayMask>
+            )
+          }
+          description="Its issues and comments start this workspace's automations"
+        >
+          {() =>
+            manages ? <LinearDisconnect workspace={workspace} organization={organization} /> : null
+          }
+        </SettingsRow>
+      ))}
+    </SettingsSection>
   );
 }
 
