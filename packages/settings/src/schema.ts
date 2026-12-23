@@ -467,7 +467,6 @@ export const APP_SETTING_SCHEMA = {
     field: "askSound",
     id: APP_SETTING_ID.ASK_SOUND,
     label: "When something needs you",
-    detail: "A question for you, or a command waiting on your Mac",
     values: ASK_SOUNDS,
     token: (sound) => sound,
     optionLabel: (sound) => COMPLETION_SOUND_LABEL[sound],
