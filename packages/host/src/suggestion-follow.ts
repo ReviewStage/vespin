@@ -45,6 +45,7 @@ function followSuggestion(
             return "failure" in sealed ? pushedFailure(sealed, stands()) : sealed;
           })
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+    rows: AGENT_SUGGESTION_READ.rows,
     decode: (parts, delta) =>
       Option.map(readSuggestions(parts.suggestion), (suggestions) => ({ suggestions, delta })),
     publish: (read, cause) =>

@@ -89,6 +89,7 @@ function followersRows(agentId: string) {
         }),
       }),
     ),
+    Schema.annotate({ title: AGENT_FOLLOWERS_READ.name }),
   );
 }
 

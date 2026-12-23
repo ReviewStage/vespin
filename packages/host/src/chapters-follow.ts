@@ -4,6 +4,7 @@ import {
   type ChaptersGenerator,
   type PullRequestChaptersLiveAnswer,
   pullRequestChaptersOfLive,
+  REPOSITORY_PULL_REQUEST_CHAPTERS_READ,
   sameGenerator,
 } from "@repo/features/pull-request-chapters-live";
 import {
@@ -105,6 +106,7 @@ function followChapters(
             }),
           )
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+    rows: REPOSITORY_PULL_REQUEST_CHAPTERS_READ.rows,
     decode: (parts) => Option.some(parts.chapters),
     publish: (chapters, cause) =>
       Effect.sync(() => {
