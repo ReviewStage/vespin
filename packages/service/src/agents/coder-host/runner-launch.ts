@@ -39,6 +39,7 @@ import type { SandboxFile } from "@repo/sandbox";
 import { Duration, Effect, Option, Redacted, Ref } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { agentSpanAttributes, sentryRunnerTrace } from "../../observability/sentry.js";
+import type { RepositoryCredential } from "../github-credential.js";
 import {
   LaunchRefused,
   type MachineLayout,
@@ -62,6 +63,7 @@ import { CODER } from "./bounds.js";
 import {
   type AgentRepositoryRead,
   type CheckoutRefused,
+  type CheckoutServices,
   launchGitHubCredential,
   repositoryCredentialOf,
 } from "./checkout.js";
@@ -151,6 +153,26 @@ function launchFingerprint(
     .slice(0, FINGERPRINT_CHARS);
 }
 
+export const launchCredential = (
+  ctx: RunnerContext,
+  agent: Agent,
+  repositoryToken?: Effect.Effect<AgentRepositoryRead | undefined, CheckoutRefused>,
+) => {
+  const target: ConversationTarget = { userId: ctx.userId, conversationId: agent.conversationId };
+
+  if (!runsInSandbox(agent)) return Effect.succeed(undefined);
+
+  if (repositoryToken === undefined || agent.githubAccess !== GITHUB_ACCESS.TOKEN) {
+    return launchGitHubCredential(target, agent);
+  }
+
+  return Effect.flatMap(repositoryToken, (read) =>
+    read === undefined
+      ? launchGitHubCredential(target, agent)
+      : Effect.succeed(repositoryCredentialOf(read)),
+  );
+};
+
 const LAUNCH_SPAN = "web/agentLaunch";
 
 export const prepared = <FE, FR>(
@@ -163,7 +185,11 @@ export const prepared = <FE, FR>(
   credential: PaidLaunch,
   from: Effect.Effect<ResumedSession, FE, FR>,
   queuedFirst?: OpenedLine,
-  repositoryToken?: Effect.Effect<AgentRepositoryRead | undefined, CheckoutRefused>,
+  github: Effect.Effect<
+    RepositoryCredential | undefined,
+    CheckoutRefused,
+    CheckoutServices
+  > = launchCredential(ctx, agent),
 ) =>
   Effect.gen(function* () {
     const bearer = randomBytes(BEARER_BYTES).toString("base64url");
@@ -267,21 +293,7 @@ export const prepared = <FE, FR>(
 
     const variables = yield* environmentStampsOf(agent, kind);
 
-    const githubMinting = yield* Effect.cached(
-      Effect.exit(
-        !runsInSandbox(agent)
-          ? Effect.succeed(undefined)
-          : repositoryToken !== undefined && agent.githubAccess === GITHUB_ACCESS.TOKEN
-            ? Effect.flatMap(repositoryToken, (read) =>
-                read === undefined
-                  ? launchGitHubCredential(target, agent)
-                  : Effect.succeed(repositoryCredentialOf(read)),
-              )
-            : launchGitHubCredential(target, agent),
-      ),
-    );
-
-    const github = Effect.flatMap(githubMinting, (minted) => minted);
+    const githubMinted = yield* Effect.cached(github);
 
     const [launch, environment, integrations] = yield* Effect.all(
       [made, agentEnvironmentOf(agent, kind), ctx.options.integrations(agent)],
@@ -290,7 +302,7 @@ export const prepared = <FE, FR>(
 
     return {
       ...launch,
-      github,
+      github: githubMinted,
       env: {
         ...besideHandedGateway(environment, credential.env),
         ...credential.env,
@@ -316,7 +328,8 @@ export const launch = <AE, AR>(
     readonly name: MachineName;
     readonly running: MachinePlace;
     readonly session: string;
-    readonly runnerDigests: RunnerDigests | undefined;
+    readonly runnerDigests?: RunnerDigests | undefined;
+    readonly booted?: boolean | undefined;
   },
   layout: MachineLayout,
   first: RunnerMessage | undefined,
@@ -368,9 +381,11 @@ export const launch = <AE, AR>(
           ? waitingFilesWritten(ctx, agent, place.running, layout.fetchesFiles)
           : Effect.void,
         layout.linesRead ? clearRunnerLines(ctx.userId, agent.id) : Effect.void,
-        ctx.machine
-          .writeGitHubCredential(place.running, made.github)
-          .pipe(launchStepTimed(LAUNCH_STEP.GITHUB_TOKEN)),
+        place.booted === true
+          ? Effect.void
+          : ctx.machine
+              .writeGitHubCredential(place.running, made.github)
+              .pipe(launchStepTimed(LAUNCH_STEP.GITHUB_TOKEN)),
       ],
       { concurrency: "unbounded", discard: true },
     ).pipe(Effect.withSpan("web/runnerLaunchReady"));

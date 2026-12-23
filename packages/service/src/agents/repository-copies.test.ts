@@ -69,6 +69,7 @@ async function nearestFolder(path: string): Promise<string> {
 
 function ownerSplitFiles(root: string): SandboxFileBytes {
   return {
+    stage: () => Promise.reject(new Error("a repository copy stages no files")),
     write: async (_instance, files) => {
       for (const file of files) {
         const path = under(root, file.path);

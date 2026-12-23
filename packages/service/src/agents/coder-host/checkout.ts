@@ -14,6 +14,7 @@ import { AGENT_AUTHOR, type AgentAuthor } from "@repo/features/agent-wire";
 import type { CheckoutIdentity } from "@repo/features/checkout-identity";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { automationRun } from "@repo/features/model-label";
+import type { CommandRun } from "@repo/sandbox";
 import {
   appAuthors,
   COMMIT_AUTHOR,
@@ -43,9 +44,11 @@ import {
 } from "../github-credential.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
-  claimWorkspaceCheckout,
+  type BootCheckout,
+  CHECKOUT_FELL_BACK,
+  type CheckoutSource,
   cloneRepository,
-  linkWorkspaceFolder,
+  gitRefusal,
   REPOSITORY_REFUSAL,
   type RepositoryRefusal,
   type RepositorySandbox,
@@ -540,41 +543,30 @@ export const cloneAgentRepository = /* @__PURE__ */ Effect.fn("web/cloneAgentRep
   },
 );
 
-export const claimAgentCheckout = /* @__PURE__ */ Effect.fn("web/claimAgentCheckout")(function* (
+export function agentBootCheckout(
   agent: Pick<WithRepository<Agent>, "repository" | "startBranch">,
-  sandbox: RepositorySandbox,
-  read: CheckoutRepositoryRead,
-  folder: string,
-  heldAt: string = folder,
-): Effect.fn.Return<void, CheckoutRefused> {
-  const claim = (branch: string) =>
-    claimWorkspaceCheckout(
-      sandbox,
-      {
-        fullName: read.fullName,
-        branch,
-        defaultBranch: read.defaultBranch,
-        recordedAs: agent.repository,
-        folder: heldAt,
-      },
-      read.bearer.token,
-      read.access,
-    );
+  read: Pick<AgentRepositoryRead, "fullName" | "defaultBranch">,
+  plan: AgentCheckoutPlan,
+  source: CheckoutSource,
+): BootCheckout {
+  return {
+    fullName: read.fullName,
+    recordedAs: agent.repository,
+    branch: agent.startBranch ?? read.defaultBranch,
+    defaultBranch: read.defaultBranch,
+    identity: plan.identity,
+    source,
+  };
+}
 
-  const claimed = yield* claim(agent.startBranch ?? read.defaultBranch).pipe(
-    Effect.catchIf(
-      (failure) => failure.branchMissing === true && canFallbackToDefaultBranch(agent, read),
-      () =>
-        Effect.logWarning(FALLBACK_BRANCH_WARNING).pipe(Effect.andThen(claim(read.defaultBranch))),
-    ),
-    Effect.mapError(refusedWith),
-  );
+export const bootCheckoutFellBack = (stdout: string) =>
+  stdout.split("\n").includes(CHECKOUT_FELL_BACK)
+    ? Effect.logWarning(FALLBACK_BRANCH_WARNING)
+    : Effect.void;
 
-  if (claimed && heldAt === folder) return;
-
-  if (!claimed) yield* cloneAgentRepository(agent, sandbox, read);
-  yield* linkWorkspaceFolder(sandbox, folder).pipe(Effect.mapError(refusedWith));
-});
+export function bootCheckoutRefused(ran: CommandRun): CheckoutRefused {
+  return refusedWith(gitRefusal(ran));
+}
 
 const MAKE_WORKING_FOLDER = `mkdir -p ${CODER.CHECKOUT_PATH}`;
 

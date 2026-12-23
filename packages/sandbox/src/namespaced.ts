@@ -216,6 +216,8 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
       within(SANDBOX_CALL.KILL, target, () => sandbox.kill(target, commandId)),
     writeFiles: (target, files) =>
       within(SANDBOX_CALL.FS_WRITE, target, () => sandbox.writeFiles(target, files)),
+    stageFiles: (target, files) =>
+      within(SANDBOX_CALL.FS_WRITE, target, () => sandbox.stageFiles(target, files)),
     readFile: (target, path, maxBytes) =>
       within(SANDBOX_CALL.FS_READ, target, () => sandbox.readFile(target, path, maxBytes)),
     touch: (name, bound) => within(SANDBOX_CALL.TOUCH, name, () => sandbox.touch(name, bound)),

@@ -21,14 +21,14 @@ import {
   recordSessionSnapshot,
   settledSessionSandbox,
 } from "@repo/database/models/agent-session-sandboxes";
-import { readAgent } from "@repo/database/models/agent-store";
+import { hasRepository, readAgent } from "@repo/database/models/agent-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { temporaryDirectory } from "@repo/runtime/testing";
-import { SandboxRegistry } from "@repo/sandbox";
+import { type CommandRun, SandboxRegistry } from "@repo/sandbox";
 import {
   MEMORY_CALL,
   MEMORY_PROVIDER,
@@ -37,7 +37,7 @@ import {
   sandboxRegistryOver,
 } from "@repo/sandbox/testing";
 import { eq, sql } from "drizzle-orm";
-import { Brand, Context, Effect, Layer, Option, Redacted, Result } from "effect";
+import { Brand, Context, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
 import { expect, vi } from "vitest";
 import {
   BLOB_STORE_FAILURE,
@@ -55,6 +55,7 @@ import {
   openGithubUser,
 } from "../../testing/github-app-fake.js";
 import { AgentImage } from "../coder-host/agent-image.js";
+import { agentRepositoryRead } from "../coder-host/checkout.js";
 import {
   boxGitCredentialClaims,
   boxGitCredentialKey,
@@ -1140,4 +1141,169 @@ it.effect(
         Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
       ),
     ),
+);
+
+const BOOT_SECRET = "runner-secret-fixture";
+
+const SETUP_SCRIPTS = { install: "echo installed", repository: "echo set up", environment: {} };
+
+const freshBoot = (bootstrap: CommandRun) =>
+  Effect.gen(function* () {
+    const id = randomInt(100_000, 1_000_000_000);
+
+    const installation: InstallationFixture = {
+      id,
+      login: "Acme",
+      accountId: id + 1,
+      repositories: [{ owner: "Acme", name: "Api" }],
+    };
+
+    const calls = { writes: 0 };
+
+    const sandboxes = memorySandbox({
+      refuse: (call) => {
+        if (call === MEMORY_CALL.WRITE) calls.writes += 1;
+
+        return undefined;
+      },
+      run: ({ ask }) =>
+        ask.args.some((arg) => arg.endsWith("/bootstrap.sh")) ? bootstrap : undefined,
+    });
+
+    const userId = yield* openGithubUser();
+    const workspaceId = yield* openWorkspace(userId);
+    yield* connectWorkspaceGitHub(workspaceId, installation);
+    const agentId = yield* openAgentOnOwnTask(userId, workspaceId);
+    const session = `wrun_${randomUUID()}`;
+
+    yield* Database.use((db) =>
+      db
+        .update(agentTable)
+        .set({ sandboxProvider: MEMORY_PROVIDER })
+        .where(eq(agentTable.id, agentId)),
+    );
+
+    const context = Context.add(
+      yield* Effect.context<DatabaseServices>(),
+      SandboxRegistry,
+      sandboxes.registry,
+    );
+
+    const machine = sandboxMachine((effect) => Effect.runPromise(effect), context);
+    const agent = Option.getOrThrow(yield* readAgent(userId, agentId));
+    assert.ok(hasRepository(agent));
+    const target = { userId, conversationId: agent.conversationId };
+    const logged: string[] = [];
+
+    const opened = yield* Effect.gen(function* () {
+      const read = yield* agentRepositoryRead(target, agent);
+
+      return yield* Effect.result(
+        machine.open(
+          {
+            session,
+            target,
+            agent,
+            harness: "Claude Code",
+            beside: Effect.void,
+            repositoryToken: Effect.succeed(read),
+            setup: Effect.succeed(SETUP_SCRIPTS),
+            skills: Effect.succeed([SKILL_FILE]),
+          },
+          (place) =>
+            machine.launchRunner(place.place, {
+              env: { SECRET: BOOT_SECRET },
+              userId,
+              agentId,
+              name: place.name,
+              ready: Effect.succeed("ready"),
+              mark: { firstSequence: 0 },
+              firstLines: () => Effect.succeed(undefined),
+              abandon: () => Effect.void,
+            }),
+        ),
+      );
+    }).pipe(
+      Effect.provide(githubReaching([installation]).layer),
+      Effect.provide(
+        Logger.layer([
+          Logger.make((options) => {
+            logged.push([options.message].flat().map(String).join(" "));
+          }),
+        ]),
+      ),
+      Effect.provideService(AgentImage, fixtureAgentImage(runnerOf("runner one"))),
+    );
+
+    return { opened, sandboxes, calls, logged };
+  });
+
+it.effect(
+  "a new repository box boots in one write and one command, then starts its setup and its runner with the runner's secrets in no file and no other command",
+  () =>
+    Effect.gen(function* () {
+      const { opened, sandboxes, calls, logged } = yield* freshBoot({
+        exitCode: 0,
+        stdout: "\nVESPIN_BOOT_MS handover=40 checkout=2100 ready=90\n",
+        stderr: "",
+      });
+
+      const { commands, files } = sandboxes.state;
+      const paths = files.map((each) => each.file.path);
+      const runner = commands.find((each) => each.ask.command === "node");
+
+      const elsewhere = JSON.stringify([
+        commands.filter((each) => each !== runner).map((each) => each.ask),
+        files.map((each) => new TextDecoder().decode(each.file.contents)),
+      ]);
+
+      expect(Result.isSuccess(opened)).toBe(true);
+      expect({
+        writes: calls.writes,
+        ran: commands.filter((each) => !each.detached).length,
+        started: commands
+          .filter((each) => each.detached)
+          .map((each) => each.ask.command)
+          .toSorted(),
+        standing: sandboxes.state.sandboxes.size,
+      }).toEqual({ writes: 1, ran: 1, started: ["bash", "node"], standing: 1 });
+      expect(paths).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(/^\/tmp\/\.vespin-boot-[^/]+\/bootstrap\.sh$/u),
+          RUNNER_UPLOAD_PATH,
+          SKILL_FILE.path,
+          "/tmp/vespin-setup/install.sh",
+          "/tmp/vespin-setup/setup.sh",
+        ]),
+      );
+      expect(runner?.ask.env?.SECRET).toBe(BOOT_SECRET);
+      expect(elsewhere).not.toContain(BOOT_SECRET);
+      expect(logged).toEqual(
+        expect.arrayContaining([
+          "launch step workspace handover: 40 ms, done",
+          "launch step checkout: 2100 ms, done",
+          "launch step ready script: 90 ms, done",
+        ]),
+      );
+    }).pipe(Effect.provide(getTestDB())),
+);
+
+it.effect.each([
+  { stage: "handover", failure: "SandboxUnavailable" },
+  { stage: "checkout", failure: "CheckoutRefused" },
+  { stage: "ready", failure: "SandboxUnavailable" },
+])(
+  "a new box whose bootstrap fails at $stage is deleted as $failure, its runner never started",
+  (row) =>
+    Effect.gen(function* () {
+      const { opened, sandboxes } = yield* freshBoot({
+        exitCode: 1,
+        stdout: `\nVESPIN_BOOT_MS ${row.stage}=5\nVESPIN_BOOT_FAIL ${row.stage} 128\n`,
+        stderr: "fatal: refused",
+      });
+
+      expect(Result.isFailure(opened) && opened.failure._tag).toBe(row.failure);
+      expect(sandboxes.state.sandboxes.size).toBe(0);
+      expect(sandboxes.state.commands.filter((each) => each.detached)).toEqual([]);
+    }).pipe(Effect.provide(getTestDB())),
 );

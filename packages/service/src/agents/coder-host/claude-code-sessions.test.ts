@@ -198,10 +198,9 @@ import { STORED_FILE_OPTION } from "../attached-files.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { hostSandboxOf, hostVmSandbox } from "../machine/host-sandbox.js";
-import { HOST_NAMED_WORKSPACE_TO_AGENT, type SandboxRunner } from "../machine/sandbox-checkout.js";
+import type { SandboxRunner } from "../machine/sandbox-checkout.js";
 import { sandboxMachineLayer } from "../machine/sandbox-machine.js";
 import { removeManagerMemberAsked } from "../manager-members.js";
-import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { homeOf } from "../sandbox-home.js";
 import { recordedSandboxBeat, touchAgentSandbox } from "../sandbox-use.js";
@@ -302,13 +301,15 @@ function machineOver<E, R>(
   return sandboxMachineLayer({ run }).pipe(Layer.provide(http));
 }
 
-function readyingScript(api: ReturnType<typeof runnerSandboxApi>): string {
+function bootstrapScript(api: ReturnType<typeof runnerSandboxApi>): string {
   return (
-    api.runs.findLast(
-      (run) => run.args[0] === "-n" && run.args[1] === "bash" && run.args[2] === "-c",
-    )?.args[3] ?? ""
+    api.uploads
+      .flatMap((upload) => [...upload])
+      .findLast(([path]) => path.endsWith("/bootstrap.sh"))?.[1] ?? ""
   );
 }
+
+const RUNNER_INSTALLED = "install -o root -g root -m 0444 -t /opt/agent/agent-runner ";
 
 const FIXTURE_IMAGE = Layer.succeed(AgentImage, fixtureAgentImage(RUNNER_FILES));
 
@@ -895,7 +896,7 @@ const claimsRefusedFor = (agentId: string) =>
   );
 
 const isClone = (run: { readonly env: Readonly<Record<string, string>> }) =>
-  Object.hasOwn(run.env, REPOSITORY_SANDBOX_CONTRACT.VARIABLE.URL);
+  Object.values(run.env).some((value) => value.startsWith("Authorization: Basic "));
 
 const turnQueuedFor = (
   agent: Agent,
@@ -1171,50 +1172,65 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       unreadable: true,
       uploads: true,
     },
-  ])("a launch on a machine that $name uploads the runner only where it differs", (row) =>
-    Effect.gen(function* () {
-      const api = runnerSandboxApi();
-      const { userId, agent } = yield* openAgent;
+  ])(
+    "a launch on a machine that $name uploads the runner only where it differs once its sandbox comes back",
+    (row) =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
 
-      const listed = RUNNER_FILES.map((file) => {
-        const digest = createHash("sha256")
-          .update(
-            row.stale && file.name === RUNNER_UNIT.BUNDLE ? "// last week's runner" : file.contents,
-          )
-          .digest("hex");
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
 
-        return row.garbled ? `${digest.slice(0, 12)}  ${file.name}` : `${digest}  ${file.name}`;
-      }).join("\n");
+        const opened = yield* deliveredOpen(
+          sessions,
+          yield* writtenLine(agent, "Fix the invitations."),
+        );
 
-      const digestRead = (args: readonly string[]) => args.join(" ").includes("sha256sum");
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* runnerTook(agent.id);
+        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+        yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
+        api.idleStop();
+        const before = { runs: api.runs.length, uploads: api.uploads.length };
 
-      const asAgent = (args: readonly string[]) =>
-        args.join(" ").includes(`-u ${AGENT_USER} sha256sum`);
+        const listed = RUNNER_FILES.map((file) => {
+          const digest = createHash("sha256")
+            .update(
+              row.stale && file.name === RUNNER_UNIT.BUNDLE
+                ? "// last week's runner"
+                : file.contents,
+            )
+            .digest("hex");
 
-      api.hooks.runStdout = (args) =>
-        digestRead(args) && !(row.unreadable && asAgent(args)) ? listed : undefined;
+          return row.garbled ? `${digest.slice(0, 12)}  ${file.name}` : `${digest}  ${file.name}`;
+        }).join("\n");
 
-      const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
+        const digestRead = (args: readonly string[]) => args.join(" ").includes("sha256sum");
 
-      const opened = yield* deliveredOpen(
-        sessions,
-        yield* writtenLine(agent, "Fix the invitations."),
-      );
+        const asAgent = (args: readonly string[]) =>
+          args.join(" ").includes(`-u ${AGENT_USER} sha256sum`);
 
-      assert.equal(opened.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
-      const uploaded = api.uploads.flatMap((upload) => [...upload.keys()]);
+        api.hooks.runStdout = (args) =>
+          digestRead(args) && !(row.unreadable && asAgent(args)) ? listed : undefined;
 
-      const installs = readyingScript(api).includes(
-        "install -o root -g root -m 0444 -t /opt/agent/agent-runner ",
-      );
+        yield* sessions.send(opened.sessionId, yield* writtenLine(agent, "Now the emails."));
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
 
-      assert.deepEqual(
-        [uploaded.includes(`/tmp/agent-runner/${RUNNER_UNIT.BUNDLE}`), installs],
-        [row.uploads, row.uploads],
-      );
-      assert.equal(api.runs.filter((run) => digestRead(run.args)).length, 1);
-      assert.deepEqual(api.commands[0]?.args, ["/opt/agent/agent-runner/agent-runner.mjs"]);
-    }),
+        const runs = api.runs.slice(before.runs);
+        const uploaded = api.uploads.slice(before.uploads).flatMap((upload) => [...upload.keys()]);
+
+        assert.deepEqual(
+          [
+            uploaded.includes(`/tmp/agent-runner/${RUNNER_UNIT.BUNDLE}`),
+            runs.some((run) => run.args.at(-1)?.includes(RUNNER_INSTALLED)),
+          ],
+          [row.uploads, row.uploads],
+        );
+        assert.equal(runs.filter((run) => digestRead(run.args)).length, 1);
+        assert.deepEqual(api.commands[1]?.args, ["/opt/agent/agent-runner/agent-runner.mjs"]);
+      }),
   );
 
   it.effect(
@@ -1244,23 +1260,13 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           yield* recordedRuntimeSession({ userId, conversationId: agent.conversationId }),
           opened.sessionId,
         );
-        assert.ok(
-          api.runs.some((run) => run.args.join(" ").includes("mkdir -p /workspace/repository")),
-        );
-
-        assert.ok(
-          api.runs.some(
-            (run) =>
-              run.args[0] === "-n" && (run.args.at(-1) ?? "").includes("core.sharedRepository"),
-          ),
-        );
+        assert.equal(api.runs.length, 1);
+        const booted = bootstrapScript(api);
+        assert.ok(booted.includes("mkdir -p /workspace/repository"));
+        assert.ok(booted.includes("core.sharedRepository"));
         const uploaded = new Map(api.uploads.flatMap((upload) => [...upload]));
 
-        const installed = readyingScript(api)
-          .split("\n")
-          .find((line) =>
-            line.startsWith("install -o root -g root -m 0444 -t /opt/agent/agent-runner "),
-          );
+        const installed = booted.split("\n").find((line) => line.startsWith(RUNNER_INSTALLED));
 
         for (const file of RUNNER_FILES) {
           const upload = `/tmp/agent-runner/${file.name}`;
@@ -1898,8 +1904,8 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       Effect.gen(function* () {
         const api = runnerSandboxApi();
         const { userId, agent } = yield* openAgent;
-        const handover = HOST_NAMED_WORKSPACE_TO_AGENT.args.join(" ");
-        api.hooks.runExit = (args) => (args.join(" ") === handover ? 1 : 0);
+        api.hooks.runExit = () => 1;
+        api.hooks.runStdout = () => "\nVESPIN_BOOT_MS handover=12\nVESPIN_BOOT_FAIL handover 1\n";
 
         const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
           Effect.provide(services(api)),
@@ -1917,7 +1923,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           failure: latest.get(agent.conversationId)?.failure,
         }).toEqual({
           handed: TURN_HANDOVER.FAILED,
-          detail: REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE,
+          detail: expect.stringContaining(REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE),
           failure: TURN_FAILURE.SANDBOX,
         });
       }),
@@ -2025,8 +2031,18 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           Effect.provide(services(api)),
         );
 
-        const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
+        const opened = yield* deliveredOpen(
+          sessions,
+          yield* writtenLine(agent, "Fix the invitations."),
+        );
+
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* runnerTook(agent.id);
+        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+        yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
+        api.idleStop();
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* sessions.send(opened.sessionId, yield* writtenLine(agent, "Now the emails."));
 
         yield* Database.use((db) =>
           db.execute(
@@ -2048,12 +2064,13 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           sessions.deliverTurn(opened.sessionId, agent.conversationId),
         );
 
-        expect(Result.isFailure(failed)).toBe(true);
-        expect((yield* newestTurn(agent)).status).toBe(TURN_STATUS.QUEUED);
-
         yield* Database.use((db) =>
           db.execute(sql.raw("DROP TRIGGER readied_unforgotten ON agent_session_sandbox")),
         );
+
+        expect(Result.isFailure(failed)).toBe(true);
+        expect((yield* newestTurn(agent)).status).toBe(TURN_STATUS.QUEUED);
+
         const handed = yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
 
         expect(handed).not.toBe(TURN_HANDOVER.FAILED);
@@ -2826,7 +2843,13 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           ),
         );
         assert.ok(written.includes(workspaceToken));
-        assert.ok(commands.some((line) => line.includes(`sudo -n -u ${AGENT_USER}`)));
+        assert.ok(
+          written.some(
+            (text) =>
+              text.startsWith("#!/usr/bin/env bash") &&
+              text.includes(`'sudo' '-n' '-H' '-u' '${AGENT_USER}'`),
+          ),
+        );
         assert.equal(cloudRunner?.env[RUNNER_ENV.CLAUDE_TOKEN], PLAN_TOKEN);
         assert.ok(
           cloudBearer !== undefined &&
@@ -3086,7 +3109,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const startsAtClone: number[] = [];
 
         api.hooks.onRun = async (env) => {
-          if (!Object.hasOwn(env, REPOSITORY_SANDBOX_CONTRACT.VARIABLE.URL)) return;
+          if (!isClone({ env })) return;
           startsAtClone.push(api.commands.length);
           cloning.resolve();
           await cloned.promise;
@@ -3142,7 +3165,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const failing = new WeakSet<readonly string[]>();
 
         api.hooks.onRun = async (env, _command, args) => {
-          if (row.fails && Object.hasOwn(env, REPOSITORY_SANDBOX_CONTRACT.VARIABLE.URL)) {
+          if (row.fails && isClone({ env })) {
             failing.add(args);
           }
         };
