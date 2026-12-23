@@ -38,6 +38,7 @@ import {
 } from "../../schemas/auth.js";
 import { integrationConnection } from "../../schemas/integration.js";
 import { slackInstallation } from "../../schemas/slack-installation.js";
+import { workspacePreference } from "../../schemas/workspace-preference.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
   acceptInvitation,
@@ -538,6 +539,43 @@ it.layer(getTestDB())(
 
             const vcpusOf = yield* workspaceSandboxVcpusOf([acme, beta], 2);
             assert.deepEqual([vcpusOf(acme), vcpusOf(beta)], [4, 2]);
+          }),
+      );
+
+      it.effect(
+        "is kept on the workspace's preferences beside its install script, each written without the other",
+        () =>
+          Effect.gen(function* () {
+            const acme = yield* openAccountWorkspace;
+            const beta = yield* openAccountWorkspace;
+            const scriptSavedAt = new Date("2026-11-15T13:00:00Z");
+            const resizedAt = new Date("2026-11-15T14:00:00Z");
+
+            const preferred = (organizationId: string) =>
+              Database.use((db) =>
+                db
+                  .select({
+                    vcpus: workspacePreference.sandboxVcpus,
+                    script: workspacePreference.installScript,
+                    savedAt: workspacePreference.installScriptSavedAt,
+                  })
+                  .from(workspacePreference)
+                  .where(eq(workspacePreference.organizationId, organizationId)),
+              );
+
+            yield* setInstallScript(beta, "echo beta", scriptSavedAt);
+            yield* setWorkspaceSandboxVcpus(acme, 8, AT);
+            yield* setInstallScript(acme, "echo acme", scriptSavedAt);
+            yield* setWorkspaceSandboxVcpus(acme, 4, resizedAt);
+            assert.deepEqual(yield* preferred(acme), [
+              { vcpus: 4, script: "echo acme", savedAt: scriptSavedAt },
+            ]);
+
+            yield* removeInstallScript(acme);
+            assert.deepEqual(yield* preferred(acme), [{ vcpus: 4, script: null, savedAt: null }]);
+            assert.deepEqual(yield* preferred(beta), [
+              { vcpus: null, script: "echo beta", savedAt: scriptSavedAt },
+            ]);
           }),
       );
     });
