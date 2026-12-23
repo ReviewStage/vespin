@@ -244,6 +244,8 @@ async function relaunched(device: Device) {
 
 it("restores a draft's words, picks, pictures, and time after a relaunch, and nothing once it is sent", async () => {
   const device = deviceInMemory();
+  let now = 1_000;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 1));
   keepOn(device);
 
   const file = { name: "Picture 1", mediaType: "image/png", data: "iVBORw0KGgo=" } as const;
@@ -269,6 +271,7 @@ it("restores a draft's words, picks, pictures, and time after a relaunch, and no
   after.clearSentAgentDraft("manager-e", "thread-e");
   const last = await relaunched(device);
   expect(last.localAgentDrafts()).toEqual([]);
+  clock.mockRestore();
   followDraftsAccount(false);
 });
 
