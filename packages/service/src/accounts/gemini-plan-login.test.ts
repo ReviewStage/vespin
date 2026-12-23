@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { agyInstallScript } from "@repo/agent-runner/agy-install";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { openProviderKey } from "@repo/database/models/provider-key-seal";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
@@ -13,9 +12,20 @@ import {
   PROVIDER_KEY_PROVIDER,
 } from "@repo/features/provider-key-wire";
 import { SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
-import { type MemoryCommand, memorySandbox } from "@repo/sandbox/testing";
+import { MEMORY_CALL, type MemoryCommand, memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
-import { Cause, Clock, Effect, Layer, Logger, Option, Predicate, Redacted, Result } from "effect";
+import {
+  Cause,
+  Clock,
+  Effect,
+  Fiber,
+  Layer,
+  Logger,
+  Option,
+  Predicate,
+  Redacted,
+  Result,
+} from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import type { AgentBaseSeam } from "../agents/coder-host/agent-image.js";
@@ -74,8 +84,10 @@ const countedRejections = (userId: string) =>
 const loginCommand = (commands: readonly MemoryCommand[]) =>
   commands.find((command) => command.detached);
 
-const agySandbox = (writesLogin: boolean, installs: boolean) => {
+const agySandbox = (agy: { writesLogin: boolean }, starts: boolean) => {
   const sandbox = memorySandbox({
+    refuse: (call) =>
+      call === MEMORY_CALL.START && !starts ? { message: "the box ran nothing" } : undefined,
     run: (command) => {
       const script = command.ask.args.at(-1) ?? "";
       const coded = loginCommand(sandbox.state.commands)?.input.includes(`${CODE}\n`) === true;
@@ -88,15 +100,12 @@ const agySandbox = (writesLogin: boolean, installs: boolean) => {
         script.includes(AGY_PATH.AUTH_STATE)
       ) {
         const lines =
-          coded && writesLogin
+          coded && agy.writesLogin
             ? [TOKEN_FILE, AUTH_STATE_FILE].map((file) => Buffer.from(file).toString("base64"))
             : ["", ""];
 
         return { exitCode: 0, stdout: `${lines.join("\n")}\n`, stderr: "" };
       }
-
-      if (script === agyInstallScript())
-        return { exitCode: installs ? 0 : 1, stdout: "", stderr: "" };
 
       return { exitCode: 1, stdout: "", stderr: "" };
     },
@@ -122,7 +131,7 @@ const baseRebuiltWhenGone: AgentBaseSeam = (create) =>
 const baseRefused: AgentBaseSeam = () =>
   Effect.fail(new SandboxUnavailable({ retryable: true, detail: BASE_REFUSED }));
 
-const openAccounts = (writesLogin = true, installs = true, agentBase = baseGiven) =>
+const openAccounts = (writesLogin = true, starts = true, agentBase = baseGiven) =>
   Effect.gen(function* () {
     const db = yield* Database;
     const [owner, other] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
@@ -146,7 +155,8 @@ const openAccounts = (writesLogin = true, installs = true, agentBase = baseGiven
       });
     }
 
-    const sandbox = agySandbox(writesLogin, installs);
+    const agy = { writesLogin };
+    const sandbox = agySandbox(agy, starts);
     const deferred = keptAfterResponse();
     const logged: string[] = [];
 
@@ -199,7 +209,16 @@ const openAccounts = (writesLogin = true, installs = true, agentBase = baseGiven
         return { status: response.status, body: answered, text };
       });
 
-    return { owner, other, workspace, sandbox, ask, logged, deferred };
+    return { owner, other, workspace, sandbox, agy, ask, logged, deferred };
+  });
+
+const waitedOut = <A, E, R>(asked: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const asking = yield* Effect.forkChild(asked);
+
+    while (asking.pollUnsafe() === undefined) yield* TestClock.adjust("1 second");
+
+    return yield* Fiber.join(asking);
   });
 
 const PATH = {
@@ -217,6 +236,7 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         const { owner, other, workspace, sandbox, ask, logged } = yield* openAccounts();
         const started = yield* ask(owner, PATH.START);
         assert.equal(started.status, 200);
+        assert.equal(started.body.loginUrl, SIGN_IN_URL);
         const loginId = String(started.body.loginId);
 
         const waiting = yield* ask(owner, PATH.POLL, { loginId });
@@ -243,7 +263,7 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         assert.equal(login?.ask.command, "sh");
         assert.match(
           login?.ask.args.at(-1) ?? "",
-          / acp --login > '\/home\/agent\/agy-login\.out' 2>&1$/u,
+          /^exec > '\/home\/agent\/agy-login\.out' 2>&1\n[\s\S]* acp --login$/u,
         );
         assert.equal(
           login !== undefined && "stdin" in login.ask ? login.ask.stdin : undefined,
@@ -256,7 +276,7 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         );
 
         const coded = yield* ask(owner, PATH.CODE, { loginId, code: ` ${CODE}\n` });
-        assert.equal(coded.body.outcome, GEMINI_PLAN_LOGIN.SIGNING_IN);
+        assert.equal(coded.body.outcome, GEMINI_PLAN_LOGIN.CONNECTED);
         assert.deepEqual(login?.input, [`${CODE}\n`]);
         assert.ok(
           !sandbox.state.commands.some((command) => command.ask.args.join(" ").includes(CODE)),
@@ -265,6 +285,11 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
           !sandbox.state.files.some(({ file }) =>
             Buffer.from(file.contents).toString("utf8").includes(CODE),
           ),
+        );
+
+        assert.deepEqual(
+          ANALYTICS.recorded.filter((event) => event.userId === owner).map((event) => event.name),
+          [SERVER_EVENT.PROVIDER_KEY_CREATE],
         );
 
         const connected = yield* ask(owner, PATH.POLL, { loginId });
@@ -352,11 +377,11 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
       Effect.gen(function* () {
         const { owner, ask, deferred } = yield* openAccounts(true, false);
         const provisioned = Effect.andThen(deferred.run, deferred.run);
-        const canceled = yield* ask(owner, PATH.START, undefined, "POST", true);
+        const canceled = yield* waitedOut(ask(owner, PATH.START, undefined, "POST", true));
         yield* ask(owner, PATH.CANCEL, { loginId: String(canceled.body.loginId) });
         yield* provisioned;
         const afterCancel = countedRejections(owner);
-        yield* ask(owner, PATH.START, undefined, "POST", true);
+        yield* waitedOut(ask(owner, PATH.START, undefined, "POST", true));
         yield* provisioned;
 
         assert.deepEqual(afterCancel, []);
@@ -364,6 +389,64 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
           { provider: "google", kind: "gemini_plan", rejection: "refused" },
         ]);
       }),
+  );
+
+  it.effect("a code answers with the keys of the workspace its login was started in", () =>
+    Effect.gen(function* () {
+      const { owner, ask } = yield* openAccounts();
+      const db = yield* Database;
+      const second = `org-${randomUUID()}`;
+      const createdAt = new Date(Date.now() + 60_000);
+      yield* db
+        .insert(organization)
+        .values({ id: second, name: "Second", slug: second, createdAt });
+      yield* db.insert(member).values({
+        id: randomUUID(),
+        organizationId: second,
+        userId: owner,
+        role: "member",
+        createdAt,
+      });
+
+      const started = yield* ask(owner, PATH.START, { workspaceId: second });
+      const loginId = String(started.body.loginId);
+      const coded = yield* ask(owner, PATH.CODE, { loginId, code: CODE });
+      const again = yield* ask(owner, PATH.CODE, { loginId, code: CODE });
+      const kept = yield* listProviderKeyRows(owner, second, PROVIDER_KEY_KIND.GEMINI_PLAN);
+
+      assert.equal(kept.length, 1);
+
+      for (const answer of [coded, again]) {
+        assert.equal(answer.body.outcome, GEMINI_PLAN_LOGIN.CONNECTED);
+        assert.ok(answer.text.includes(`"id":"${kept[0]?.id}"`));
+      }
+    }),
+  );
+
+  it.effect("a box still opening and a sign-in still running are left to the poll", () =>
+    Effect.gen(function* () {
+      const { owner, agy, ask, deferred } = yield* openAccounts(false);
+      const started = yield* waitedOut(ask(owner, PATH.START, undefined, "POST", true));
+      const loginId = String(started.body.loginId);
+      const opening = yield* ask(owner, PATH.POLL, { loginId });
+      yield* deferred.run;
+      const waiting = yield* ask(owner, PATH.POLL, { loginId });
+      const coded = yield* ask(owner, PATH.CODE, { loginId, code: CODE });
+      agy.writesLogin = true;
+      const connected = yield* ask(owner, PATH.POLL, { loginId });
+
+      assert.equal(started.status, 200);
+      assert.ok(!("loginUrl" in started.body));
+      assert.deepEqual(
+        [opening, waiting, coded, connected].map((answer) => answer.body.outcome),
+        [
+          GEMINI_PLAN_LOGIN.STARTING,
+          GEMINI_PLAN_LOGIN.AWAITING_CODE,
+          GEMINI_PLAN_LOGIN.SIGNING_IN,
+          GEMINI_PLAN_LOGIN.CONNECTED,
+        ],
+      );
+    }),
   );
 
   it.effect("a base the image cannot give answers unavailable, says why, and opens no login", () =>

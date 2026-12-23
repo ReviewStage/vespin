@@ -163,8 +163,11 @@ function useGeminiPlanLogin(landing: GeminiPlanLoginStartRequest, onConnected: (
         setStanding({
           kind: STANDING.STANDING,
           login: answer,
-          outcome: GEMINI_PLAN_LOGIN.STARTING,
-          loginUrl: undefined,
+          outcome:
+            answer.loginUrl === undefined
+              ? GEMINI_PLAN_LOGIN.STARTING
+              : GEMINI_PLAN_LOGIN.AWAITING_CODE,
+          loginUrl: answer.loginUrl,
         });
       });
   }, [workspaceId, sendStart, sendCancel]);
