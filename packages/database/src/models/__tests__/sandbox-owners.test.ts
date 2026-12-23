@@ -58,7 +58,7 @@ it.layer(getTestDB())("a sandbox's owner", (it) => {
         db.delete(agentTable).where(eq(agentTable.id, agentId)),
       );
 
-      assert.deepEqual(yield* sandboxOwner(sandboxName), Option.some(record));
+      assert.deepEqual(yield* sandboxOwner(sandboxName), Option.some({ ...record, agentId: null }));
     }),
   );
 

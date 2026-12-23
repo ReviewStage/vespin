@@ -373,21 +373,76 @@ const stampStop = SqlSchema.findAll({
   },
 });
 
-const deleteQueued = SqlSchema.void({
-  Request: Schema.Struct({ turnId: Schema.String, conversationId: Schema.String }),
-  execute: (row) =>
+const DroppedTurnsSchema = Schema.Struct({
+  conversationId: Schema.String,
+  turnIds: Schema.Array(Schema.String),
+});
+
+const lockTurns = SqlSchema.findAll({
+  Request: Schema.Struct({
+    ...DroppedTurnsSchema.fields,
+    statuses: Schema.Array(TurnStatusSchema),
+  }),
+  Result: IdSchema,
+  execute: ({ conversationId, turnIds, statuses }) =>
     Database.use((db) =>
       db
-        .delete(turns)
+        .select({ id: turns.id })
+        .from(turns)
         .where(
           and(
-            eq(turns.id, row.turnId),
-            eq(turns.conversationId, row.conversationId),
-            eq(turns.status, TURN_STATUS.QUEUED),
+            eq(turns.conversationId, conversationId),
+            inArray(turns.id, [...turnIds]),
+            inArray(turns.status, [...statuses]),
+          ),
+        )
+        .orderBy(asc(turns.id))
+        .for("update"),
+    ),
+});
+
+const withdrawAwaiting = SqlSchema.void({
+  Request: DroppedTurnsSchema,
+  execute: ({ conversationId, turnIds }) =>
+    Database.use((db) =>
+      db
+        .update(messages)
+        .set({ withdrawnAt: sql`now()` })
+        .where(
+          and(
+            eq(messages.conversationId, conversationId),
+            inArray(messages.awaitsTurnId, [...turnIds]),
+            isNull(messages.turnId),
+            isNull(messages.withdrawnAt),
           ),
         ),
     ),
 });
+
+const deleteTurnRows = SqlSchema.void({
+  Request: DroppedTurnsSchema,
+  execute: ({ conversationId, turnIds }) =>
+    Database.use((db) =>
+      db
+        .delete(turns)
+        .where(and(eq(turns.conversationId, conversationId), inArray(turns.id, [...turnIds]))),
+    ),
+});
+
+export function deleteTurns(
+  conversationId: string,
+  turnIds: readonly string[],
+  statuses: readonly TurnStatus[] = Object.values(TURN_STATUS),
+): TurnStateEffect<void> {
+  return Effect.gen(function* () {
+    const locked = yield* lockTurns({ conversationId, turnIds, statuses });
+
+    if (locked.length === 0) return;
+    const dropped = { conversationId, turnIds: locked.map((turn) => turn.id) };
+    yield* withdrawAwaiting(dropped);
+    yield* deleteTurnRows(dropped);
+  });
+}
 
 const settleKept = SqlSchema.void({
   Request: Schema.Struct({ conversationId: Schema.String, turnId: Schema.String }),
@@ -1285,7 +1340,7 @@ export function dropAwaitingNothing(
         const left = yield* findUntaken({ conversationId: target.conversationId, turnId });
 
         if (left.length === 0)
-          yield* deleteQueued({ turnId, conversationId: target.conversationId });
+          yield* deleteTurns(target.conversationId, [turnId], [TURN_STATUS.QUEUED]);
       }),
     { discard: true },
   ).pipe(
