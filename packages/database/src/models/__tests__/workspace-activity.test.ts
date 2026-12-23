@@ -85,7 +85,12 @@ it.layer(getTestDB())("a workspace's month of work", (it) => {
           .where(eq(agentTable.id, october));
 
         yield* openedPullRequest(ada, first, mergedPullRequest(1, "2026-11-10T00:00:00Z"));
-        yield* openedPullRequest(ada, second, mergedPullRequest(1, "2026-11-10T00:00:00Z"));
+        yield* openedPullRequest(
+          ada,
+          second,
+          mergedPullRequest(1, "2026-11-10T00:00:00Z"),
+          "Acme/API",
+        );
         yield* openedPullRequest(grace, graces, mergedPullRequest(1, "2026-11-10T00:00:00Z"));
         yield* openedPullRequest(ada, first, mergedPullRequest(2, "2026-12-01T00:00:00Z"));
         yield* openedPullRequest(ada, second, pullRequest(3));
