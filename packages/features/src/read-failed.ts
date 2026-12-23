@@ -1,11 +1,8 @@
 export interface ReadQuery {
   readonly isError: boolean;
-  readonly data?: unknown;
+  readonly data?: object | undefined;
 }
 
 export function readFailed(query: ReadQuery): boolean {
-  return (
-    query.isError ||
-    (typeof query.data === "object" && query.data !== null && "failure" in query.data)
-  );
+  return query.isError || (query.data !== undefined && "failure" in query.data);
 }

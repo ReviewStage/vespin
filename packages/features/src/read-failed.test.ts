@@ -28,11 +28,6 @@ describe("readFailed", () => {
       query: { isError: false, data: undefined },
       expected: false,
     },
-    {
-      case: "null data with no query error",
-      query: { isError: false, data: null },
-      expected: false,
-    },
   ])("$case: $expected", ({ query, expected }) => {
     expect(readFailed(query)).toBe(expected);
   });
