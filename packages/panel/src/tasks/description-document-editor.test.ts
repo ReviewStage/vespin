@@ -113,7 +113,6 @@ const STAND_IN: DescriptionEditorModule = {
   },
   mountComposer: () => assert.fail("the description document mounts no message box"),
   mountPrompt: () => assert.fail("the description document mounts no prompt editor"),
-  messageClipboard: () => assert.fail("the description document copies no message"),
 };
 
 const diagramPicture = (code: string, appearance: string) =>

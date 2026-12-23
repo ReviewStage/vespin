@@ -11,6 +11,7 @@ import {
 } from "./description-editor/contract.js";
 import { descriptionEditor } from "./description-editor/index.js";
 import { mountPromptEditor } from "./description-editor/prompt-editor.js";
+import { messageFormatted } from "./message-clipboard.js";
 import { PromptEditor } from "./prompt-editor.js";
 import { installEditorLayout } from "./testing/composer.js";
 import { withQueryClient } from "./testing/copy-feedback.js";
@@ -30,10 +31,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function pastePlain(target: HTMLElement | null, text: string): void {
+function pastePlain(target: HTMLElement | null, text: string, html = ""): void {
   const event = new Event("paste", { bubbles: true, cancelable: true });
+
+  const flavors = new Map([
+    ["text/plain", text],
+    ["text/html", html],
+  ]);
+
   Object.defineProperty(event, "clipboardData", {
-    value: { getData: (type: string) => (type === "text/plain" ? text : "") },
+    value: { getData: (type: string) => flavors.get(type) ?? "" },
   });
   target?.dispatchEvent(event);
 }
@@ -256,6 +263,32 @@ describe("PromptEditor", () => {
     handle.chooseSkillAtMention("triage");
     expect(host.querySelectorAll('[data-chip="skill"]')).toHaveLength(3);
 
+    handle.destroy();
+  });
+
+  test("a formatted message copy pastes with its mention still a mention", () => {
+    const host = document.body.appendChild(document.createElement("div"));
+
+    const handle = mountPromptEditor(host, {
+      markdown: "",
+      label: "Instructions",
+      className: "test-prompt",
+      editable: true,
+      onDraft: () => undefined,
+      mentions: {
+        onTrigger: () => undefined,
+        drawMention: () => () => undefined,
+        pasted: () => undefined,
+        namesChip: () => false,
+        keyTargets: new Map(),
+      },
+    });
+
+    const words = "Ship **main** by [@Dec 23](mention://date/2026-12-23)";
+    const { html, text } = messageFormatted(words, new Map());
+    pastePlain(host.querySelector<HTMLElement>(EDITOR_ROOT_SELECTOR), text, html);
+
+    expect(handle.markdown().trim()).toBe(words);
     handle.destroy();
   });
 

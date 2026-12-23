@@ -24,6 +24,7 @@ import { Effect } from "effect";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { messageFormatted } from "../message-clipboard.js";
 import { fakeActPort, fakeActPortCalls, fakeAppBridge } from "../testing/app-bridge.js";
 import { handState, type ListedAppState, stateWith } from "../testing/app-state.js";
 import {
@@ -513,6 +514,76 @@ test("words copied from a line with a chip paste back into the box as that chip,
   expect(tab.sent.map((each) => each.text)).toEqual([
     `Ask [@Digest](${digest}) about [@the tile](${task})`,
   ]);
+});
+
+test("a formatted message copied whole pastes back into the box as its Markdown, its file a chip again", async () => {
+  const words = "## Plan\n\n- **Ship** `main`\n- See [File: notes.md]\n\n```ts\nrun();\n```";
+  const notes = { mediaType: "text/markdown", data: btoa("# Notes") };
+  const copied = messageFormatted(words, new Map([["notes.md", notes]]));
+  const tab = await drawnTab([]);
+  await tab.landRow();
+  await tab.paste([], copied.text, new Map([["text/html", copied.html]]));
+
+  pressInComposer(tab.container, "Enter");
+  await settle();
+
+  expect(tab.sent).toEqual([
+    expect.objectContaining({
+      text: words,
+      attachments: [expect.objectContaining({ name: "notes.md", data: notes.data })],
+    }),
+  ]);
+});
+
+test("a copied message edited in another app pastes as it now reads, not as it was copied", async () => {
+  const copied = messageFormatted("Ship **main** tonight", new Map());
+  const edited = `${copied.html.replace("tonight</p>", "tomorrow</p>")}<p>And tell Ada</p>`;
+  const tab = await drawnTab([]);
+  await tab.landRow();
+  await tab.paste([], "", new Map([["text/html", edited]]));
+  pressInComposer(tab.container, "Enter");
+  await settle();
+
+  expect(tab.sent.map((each) => each.text)).toEqual([
+    expect.stringMatching(/^Ship \*\*main\*\* tomorrow\s+And tell Ada$/u),
+  ]);
+});
+
+test.each([
+  ["a space removed", "Ship tonight", "Ship tonight", "Shiptonight", "Shiptonight"],
+  [
+    "a link moved",
+    "[notes](https://a.example)",
+    "https://a.example",
+    "https://b.example",
+    "[notes](https://b.example)",
+  ],
+  ["bold taken off", "Ship **main**", "<strong>main</strong>", "main", "Ship main"],
+  [
+    "bold moved to a like word",
+    "**x** x",
+    "<strong>x</strong> x",
+    "x <strong>x</strong>",
+    "x **x**",
+  ],
+  [
+    "a mention moved",
+    "[@Due](mention://date/2026-12-23)",
+    'data-target="mention://date/2026-12-23"',
+    'data-target="mention://date/2026-12-24"',
+    "[@Due](mention://date/2026-12-24)",
+  ],
+])("a copied message pastes as edited with %s", async (_edit, words, from, to, expected) => {
+  const copied = messageFormatted(words, new Map()).html;
+  const body = copied.indexOf("<p>");
+  const edited = copied.slice(0, body) + copied.slice(body).replace(from, to);
+  const tab = await drawnTab([]);
+  await tab.landRow();
+  await tab.paste([], "", new Map([["text/html", edited]]));
+  pressInComposer(tab.container, "Enter");
+  await settle();
+
+  expect(tab.sent.map((each) => each.text.trim())).toEqual([expected]);
 });
 
 test("a turn held for an offline Mac draws its banner and no working line, offering Cancel only where the transcript can be written to", async () => {
