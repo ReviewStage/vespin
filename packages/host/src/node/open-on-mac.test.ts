@@ -195,6 +195,33 @@ test(
   GIT_DEADLINE,
 );
 
+test(
+  "an agent starting from a branch in a clone made earlier sees origin's default branch as it stands now",
+  async (t) => {
+    const { scratch, origin, push, shell, state } = await fixture(t);
+    git(origin, ["branch", "--move", "main", "trunk"]);
+    git(origin, ["checkout", "--quiet", "trunk"]);
+    const agent = (name: string) => path.join(scratch, "agents", name, "repository");
+
+    const script = (name: string) =>
+      agentWorktreeScript({
+        repository: "acme/app",
+        clone: cloneFolder(state, "acme/app"),
+        worktree: agent(name),
+        agentId: name,
+        branch: "agent/fix-relay",
+        remote: origin,
+      });
+
+    run(scratch, shell, script("first"));
+    const landed = push("landed on trunk\n");
+    run(scratch, shell, script("second"));
+
+    assert.equal(git(agent("second"), ["rev-parse", "origin/trunk"]), landed);
+  },
+  GIT_DEADLINE,
+);
+
 async function emptyOrigin(t: Parameters<typeof temporaryDirectory>[0], initial: string) {
   const scratch = await temporaryDirectory(t, "open-on-mac-empty-");
   const origin = path.join(scratch, "origin");

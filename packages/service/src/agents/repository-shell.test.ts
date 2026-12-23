@@ -196,6 +196,49 @@ it.effect(
 );
 
 it.effect(
+  "claiming a workspace checkout onto a pull request's branch brings the default branch up to origin's, so the branch's diff lists only its own files",
+  (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "repository-shell-"));
+      const env = yield* Effect.promise(() => gitEnvironment(root));
+      const remote = yield* Effect.promise(() => upstream(root, env));
+      yield* Effect.promise(async () => {
+        await git(remote, env, "branch", "--move", "main", "trunk");
+        await git(root, env, "clone", "--quiet", "--single-branch", remote, "acme-relay");
+        await writeFile(join(remote, "landed.txt"), "on trunk\n");
+        await git(remote, env, "add", "-A");
+        await git(remote, env, "commit", "--quiet", "-m", "landed on trunk");
+        await git(remote, env, "checkout", "--quiet", "-b", "feat/relay");
+        await writeFile(join(remote, "mine.txt"), "the pull request's own\n");
+        await git(remote, env, "add", "-A");
+        await git(remote, env, "commit", "--quiet", "-m", "the pull request's change");
+      });
+
+      yield* claimAgentCheckout(
+        { repository: REPOSITORY, startBranch: "feat/relay" },
+        localSandbox(root, env),
+        {
+          fullName: REPOSITORY,
+          defaultBranch: "trunk",
+          bearer: { token: Redacted.make("token") },
+          access: { kind: "app" },
+        },
+        "acme-relay",
+      );
+
+      const checkout = join(root, "repository");
+
+      const read = (...args: string[]) => Effect.promise(() => git(checkout, env, ...args));
+
+      expect({
+        branch: yield* read("rev-parse", "--abbrev-ref", "HEAD"),
+        sinceLocal: yield* read("diff", "--name-only", "trunk..HEAD"),
+        sinceOrigin: yield* read("diff", "--name-only", "origin/trunk..HEAD"),
+      }).toEqual({ branch: "feat/relay", sinceLocal: "mine.txt", sinceOrigin: "mine.txt" });
+    }),
+);
+
+it.effect(
   "cloning an agent does not fall back to the default branch when origin itself cannot be reached",
   (t) =>
     Effect.gen(function* () {
