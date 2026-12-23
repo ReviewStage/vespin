@@ -6,11 +6,13 @@ import { readStatements, type Statement } from "./tokens.ts";
 const ROOT_ID = "00000000-0000-0000-0000-000000000000";
 const SNAPSHOT_HEAD_BYTES = 1024;
 const SNAPSHOT_ID = /"id":\s*"([^"]+)"/;
-const ONLINE_HEADER = /^--\s*vespin:online\b/;
+const ONLINE_MARK = "-- vespin:online";
+const ONLINE_HEADER = /^-- vespin:online(?: [a-z_][a-z0-9_]*)+$/;
 
 export interface Folder {
   readonly name: string;
   readonly online: boolean;
+  readonly headerMalformed: boolean;
   readonly statements: readonly Statement[];
 }
 
@@ -52,8 +54,9 @@ export class Migrations {
 
     if (kept !== undefined) return kept;
     const source = readFileSync(join(this.#directory, name, "migration.sql"), "utf8");
-    const online = ONLINE_HEADER.test(source);
-    const folder = { name, online, statements: readStatements(source) };
+    const online = source.startsWith(ONLINE_MARK);
+    const headerMalformed = online && !ONLINE_HEADER.test(source.split(/\r?\n/, 1)[0] ?? "");
+    const folder = { name, online, headerMalformed, statements: readStatements(source) };
     this.#folders.set(name, folder);
 
     return folder;

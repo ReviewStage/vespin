@@ -55,8 +55,9 @@ An ordinary folder may not, on a table it did not create:
 | `volatile-default` | `ADD COLUMN` with a serial, identity, stored expression, or a default calling a function not known to be steady | The column alone, `SET DEFAULT`, and an online backfill |
 | `online-only-statement` | `VALIDATE CONSTRAINT`, `REINDEX` | An online folder |
 
-An online folder, whose first line is `-- vespin:online`, holds only statements
-that are safe to run again (`online-not-idempotent`), and no exclusive lock
+An online folder opens with `-- vespin:online <table>…`
+(`online-header-malformed`). It holds only statements that are safe to run again
+(`online-not-idempotent`), and no exclusive lock
 beside a backfill (`online-lock-with-backfill`). A `DO` block that writes rows
 commits each batch.
 

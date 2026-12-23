@@ -24,7 +24,7 @@ export const KEPT_COMMENT_MARKERS: readonly RegExp[] = [
   /^#\s*turnstile:/,
   /^\/\/\s*swift-tools-version:/,
   /^<!--\s*\/?boot-frame\b/,
-  /^--\s*vespin:online\b/,
+  /^-- vespin:online(?: [a-z_][a-z0-9_]*)+$/,
   /^--\s*vespin:migration-safety allow [\w-]+ \S/,
 ];
 

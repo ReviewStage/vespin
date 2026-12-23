@@ -1,4 +1,4 @@
--- vespin:online
+-- vespin:online task
 SET statement_timeout = '30s';
 --> statement-breakpoint
 DROP INDEX CONCURRENTLY IF EXISTS "task_owner";

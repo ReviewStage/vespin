@@ -1,4 +1,4 @@
--- vespin:online
+-- vespin:online task
 DO $$
 DECLARE
 	changed integer;

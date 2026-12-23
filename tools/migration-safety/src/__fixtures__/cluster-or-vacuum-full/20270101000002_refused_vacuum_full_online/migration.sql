@@ -1,2 +1,2 @@
--- vespin:online
+-- vespin:online task
 VACUUM (FULL, ANALYZE) "task";

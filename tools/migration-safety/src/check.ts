@@ -20,6 +20,7 @@ export const RULE = {
   NEVER: "cluster-or-vacuum-full",
   IDEMPOTENT: "online-not-idempotent",
   MIXED: "online-lock-with-backfill",
+  HEADER: "online-header-malformed",
   MARKER: "marker-malformed",
 } as const;
 
@@ -37,8 +38,10 @@ interface Broken {
   readonly message: string;
 }
 
+const UNALLOWABLE: ReadonlySet<string> = new Set([RULE.NEVER, RULE.HEADER, RULE.MARKER]);
+
 const ALLOWABLE: ReadonlySet<string> = new Set(
-  Object.values(RULE).filter((rule) => rule !== RULE.NEVER && rule !== RULE.MARKER),
+  Object.values(RULE).filter((rule) => !UNALLOWABLE.has(rule)),
 );
 
 const MARKER = /^--\s*vespin:migration-safety\b\s*(.*)$/;
@@ -140,7 +143,7 @@ function transactionBroken(
 ): Broken[] {
   const online = (what: string): Broken => ({
     rule: RULE.ONLINE_ONLY,
-    message: `${what} belongs in an online folder (-- vespin:online)`,
+    message: `${what} belongs in an online folder (-- vespin:online <table>)`,
   });
 
   if (operation.kind === OPERATION.REINDEX) return [online("REINDEX")];
@@ -150,7 +153,7 @@ function transactionBroken(
       {
         rule: RULE.INDEX,
         message:
-          "CREATE INDEX CONCURRENTLY cannot run in a transaction: move it to an online folder (-- vespin:online)",
+          "CREATE INDEX CONCURRENTLY cannot run in a transaction: move it to an online folder (-- vespin:online <table>)",
       },
     ];
   }
@@ -165,7 +168,7 @@ function transactionBroken(
       return [
         {
           rule: RULE.INDEX,
-          message: `an index on ${table} blocks its writes while it builds: use CREATE INDEX CONCURRENTLY IF NOT EXISTS in an online folder (-- vespin:online)`,
+          message: `an index on ${table} blocks its writes while it builds: use CREATE INDEX CONCURRENTLY IF NOT EXISTS in an online folder (-- vespin:online <table>)`,
         },
       ];
     case OPERATION.VALIDATE:
@@ -354,7 +357,19 @@ function checkFolder(migrations: Migrations, folder: Folder): Finding[] {
 
   const backfills = folder.statements.flatMap(operationsOf).some(isBackfill);
 
-  return folder.statements.flatMap((statement) => {
+  const header: Finding[] = folder.headerMalformed
+    ? [
+        {
+          folder: folder.name,
+          line: 1,
+          rule: RULE.HEADER,
+          message:
+            "an online folder opens with `-- vespin:online <table>...`, naming every table it works on",
+        },
+      ]
+    : [];
+
+  const found = folder.statements.flatMap((statement) => {
     const { allowed, malformed } = readMarkers(statement);
 
     const broken = operationsOf(statement).flatMap((operation) => {
@@ -383,6 +398,8 @@ function checkFolder(migrations: Migrations, folder: Folder): Finding[] {
         .map((one) => ({ folder: folder.name, line: statement.tokens[0]?.line ?? 1, ...one })),
     ];
   });
+
+  return [...header, ...found];
 }
 
 export function checkMigrations(directory: string, baseline: readonly string[]): Finding[] {
