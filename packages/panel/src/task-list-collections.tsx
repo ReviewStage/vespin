@@ -17,7 +17,7 @@ import {
   type RowHeard,
   rowKeysInGroup,
 } from "@repo/host/task-list-row-readers";
-import { parentOfTask } from "@repo/host/task-list-windows";
+import { newestTaskFirst, parentOfTask } from "@repo/host/task-list-windows";
 import {
   type ChangeMessage,
   type Collection,
@@ -26,8 +26,10 @@ import {
   createLiveQueryCollection,
   eq,
   gt,
+  type InitialQueryBuilder,
   inArray,
   or,
+  type Ref,
   useLiveQuery,
 } from "@tanstack/react-db";
 import {
@@ -167,18 +169,48 @@ export function useNamedTask(
   );
 }
 
+function inWorkspaceNewestFirst(
+  q: InitialQueryBuilder,
+  tasks: Collection<TaskSummary, string>,
+  workspaceId: string | undefined,
+) {
+  const all = q
+    .from({ task: tasks })
+    .orderBy(({ task }) => task.createdAt, "desc")
+    .orderBy(({ task }) => task.id, { direction: "desc", stringSort: "lexical" });
+
+  return workspaceId === undefined
+    ? all
+    : all.where(({ task }) => eq(task.workspaceId, workspaceId));
+}
+
+function withoutAgents<Task extends TaskSummary | Ref<TaskSummary>>(task: Task) {
+  return { ...task, agents: undefined };
+}
+
+function tasksListed(
+  tasks: Collection<TaskSummary, string>,
+  listed: readonly { readonly id: string }[],
+): readonly TaskSummary[] {
+  return listed.flatMap(({ id }) => tasks.get(id) ?? []);
+}
+
+function namedPinnedFirst(
+  rows: readonly TaskSummary[],
+  typedNames: TaskNames,
+  order: NamedOrder,
+): readonly TaskSummary[] {
+  const named = renamedTasks(rows, typedNames);
+
+  if (order === NAMED_ORDER.STARTED) return named;
+  const { pinned, rest } = sidebarTasks(named);
+
+  return [...pinned, ...rest];
+}
+
 function namedTasksLive(tasks: Collection<TaskSummary, string>, workspaceId: string | undefined) {
   return createLiveQueryCollection({
-    query: (q) => {
-      const all = q
-        .from({ task: tasks })
-        .orderBy(({ task }) => task.createdAt, "desc")
-        .orderBy(({ task }) => task.id, { direction: "desc", stringSort: "lexical" });
-
-      return workspaceId === undefined
-        ? all
-        : all.where(({ task }) => eq(task.workspaceId, workspaceId));
-    },
+    query: (q) => inWorkspaceNewestFirst(q, tasks, workspaceId),
     startSync: true,
     gcTime: RELEASED_QUERY_GC_MS,
   });
@@ -222,15 +254,10 @@ export function useNamedTasks(
     asked ? namedTasksQuery(collections.tasks, workspaceId) : undefined,
   ).data;
 
-  return useMemo(() => {
-    if (every === undefined) return NO_NAMED_TASKS;
-    const named = renamedTasks(every, typedNames);
-
-    if (order === NAMED_ORDER.STARTED) return named;
-    const { pinned, rest } = sidebarTasks(named);
-
-    return [...pinned, ...rest];
-  }, [every, typedNames, order]);
+  return useMemo(
+    () => (every === undefined ? NO_NAMED_TASKS : namedPinnedFirst(every, typedNames, order)),
+    [every, typedNames, order],
+  );
 }
 
 export type TasksAbout =
@@ -248,13 +275,7 @@ export function useTasksAbout(
   const { taskIds } = about;
 
   const { data } = useLiveQuery((q) => {
-    const all = q
-      .from({ task: collections.tasks })
-      .orderBy(({ task }) => task.createdAt, "desc")
-      .orderBy(({ task }) => task.id, { direction: "desc", stringSort: "lexical" });
-
-    const held =
-      workspaceId === undefined ? all : all.where(({ task }) => eq(task.workspaceId, workspaceId));
+    const held = inWorkspaceNewestFirst(q, collections.tasks, workspaceId);
 
     const about =
       userId === undefined
@@ -277,24 +298,17 @@ export function useTasksAbout(
       const agentsAt = coalesce(task.agents?.activityAt, 0);
 
       return {
-        ...task,
-        agents: undefined,
+        ...withoutAgents(task),
         activeAt: caseWhen(gt(agentsAt, task.updatedAt), agentsAt, task.updatedAt),
       };
     });
   });
 
-  return useMemo(() => {
-    const rows = data.flatMap((row): TaskSummary[] => {
-      const task = collections.tasks.get(row.id);
-
-      return task === undefined ? [] : [task];
-    });
-
-    const { pinned, rest } = sidebarTasks(renamedTasks(rows, typedNames));
-
-    return [...pinned, ...rest];
-  }, [data, collections.tasks, typedNames]);
+  return useMemo(
+    () =>
+      namedPinnedFirst(tasksListed(collections.tasks, data), typedNames, NAMED_ORDER.PINNED_FIRST),
+    [data, collections.tasks, typedNames],
+  );
 }
 
 export function useNamedTasksAtRest(
@@ -308,33 +322,18 @@ export function useNamedTasksAtRest(
   const { data } = useLiveQuery((q) => {
     if (!asked) return undefined;
 
-    const all = q
-      .from({ task: collections.tasks })
-      .orderBy(({ task }) => task.createdAt, "desc")
-      .orderBy(({ task }) => task.id, { direction: "desc", stringSort: "lexical" });
-
-    const held =
-      workspaceId === undefined ? all : all.where(({ task }) => eq(task.workspaceId, workspaceId));
-
-    return held.select(({ task }) => ({ ...task, agents: undefined }));
+    return inWorkspaceNewestFirst(q, collections.tasks, workspaceId).select(({ task }) =>
+      withoutAgents(task),
+    );
   });
 
-  return useMemo(() => {
-    if (data === undefined) return NO_NAMED_TASKS;
-
-    const rows = data.flatMap((row): TaskSummary[] => {
-      const task = collections.tasks.get(row.id);
-
-      return task === undefined ? [] : [task];
-    });
-
-    const named = renamedTasks(rows, typedNames);
-
-    if (order === NAMED_ORDER.STARTED) return named;
-    const { pinned, rest } = sidebarTasks(named);
-
-    return [...pinned, ...rest];
-  }, [data, collections.tasks, typedNames, order]);
+  return useMemo(
+    () =>
+      data === undefined
+        ? NO_NAMED_TASKS
+        : namedPinnedFirst(tasksListed(collections.tasks, data), typedNames, order),
+    [data, collections.tasks, typedNames, order],
+  );
 }
 
 function failedIn(agents: Iterable<ListedAgent>): readonly ListedAgent[] {
@@ -674,8 +673,8 @@ function onlyAgentsMoved(change: ChangeMessage<TaskSummary, string>): boolean {
   const was = change.previousValue;
 
   if (change.type !== "update" || was === undefined) return false;
-  const wasShown = Object.entries({ ...was, agents: undefined });
-  const nowShown = new Map(Object.entries({ ...change.value, agents: undefined }));
+  const wasShown = Object.entries(withoutAgents(was));
+  const nowShown = new Map(Object.entries(withoutAgents(change.value)));
 
   return (
     wasShown.length === nowShown.size &&
@@ -697,11 +696,9 @@ function workspaceTasksNow(
 ): readonly TaskSummary[] {
   const ofWorkspace = tasks.toArray
     .filter((task) => task.workspaceId === workspaceId)
-    .sort((one, other) => other.createdAt - one.createdAt || (other.id < one.id ? -1 : 1));
+    .sort(newestTaskFirst);
 
-  const { pinned, rest } = sidebarTasks(renamedTasks(ofWorkspace, typedNames));
-
-  return [...pinned, ...rest];
+  return namedPinnedFirst(ofWorkspace, typedNames, NAMED_ORDER.PINNED_FIRST);
 }
 
 export function useWorkspaceTasksWhileOpen(
@@ -875,7 +872,7 @@ export function useManagerRepository(
       .from({ task: collections.tasks })
       .where(({ task }) => eq(task.workspaceId, workspaceId))
       .where(({ task }) => eq(task.manager?.agentId, managerId))
-      .select(({ task }) => ({ ...task, agents: undefined })),
+      .select(({ task }) => withoutAgents(task)),
   );
 
   return useMemo(() => mostUsedRepository(data, own), [data, own]);
