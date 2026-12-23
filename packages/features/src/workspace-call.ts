@@ -35,6 +35,7 @@ const WORKSPACE_CALLS = {
   setTokenRepository: githubContract.setTokenRepository,
   setTokenRepositories: githubContract.setTokenRepositories,
   setAppRepository: githubContract.setAppRepository,
+  setAppRepositories: githubContract.setAppRepositories,
 };
 
 export const WORKSPACE_CALL_FAILURE = failureSetOf(WORKSPACE_CALLS, { as: WORKSPACE_RENAMES });

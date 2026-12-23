@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { GITHUB_ACCOUNT_TYPE } from "@repo/database/github-installation-vocabulary";
 import {
   addWorkspaceTokenRepositories,
   listWorkspaceTokenRepositories,
 } from "@repo/database/models/workspace-token-repository-store";
 import { user } from "@repo/database/schemas/auth";
+import { workspaceUncheckedAppRepository } from "@repo/database/schemas/workspace-unchecked-app-repository";
 import {
   getTestDB,
   joinWorkspace,
@@ -47,7 +49,8 @@ import {
   openTokenMember,
 } from "../testing/github-app-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
-import type { GitHubApp } from "./github-app.js";
+import { GitHubApp } from "./github-app.js";
+import { linkInstallation } from "./github-installations.js";
 import { githubProcedures } from "./github-procedures.js";
 import { type PullRequestLinks, pullRequestLinksLayer } from "./pull-request-links.js";
 
@@ -892,7 +895,126 @@ const askAppRepository = (
     }),
   );
 
+const APP_GRANTS = ["relay", "ledger", "Atlas"].map((name) => ({ owner: "acme", name }));
+
+const appRepositoryNames = (repositories: readonly GitHubRepository[] | undefined) =>
+  (repositories ?? []).map((one) => one.fullName).toSorted();
+
+const LATER_GRANTS = [...APP_GRANTS, { owner: "acme", name: "brand-new" }];
+
+const granting = (installationId: number, repositories: InstallationFixture["repositories"]) =>
+  githubReaching([{ id: installationId, login: "acme", repositories }], GITHUB_APP_WITH_TOKENS);
+
+const installationRow = (installationId: number) => ({
+  installationId,
+  accountId: 50_000 + installationId,
+  accountLogin: "acme",
+});
+
+const openBearer = Effect.map(openGithubUser(), (owner) => ({
+  owner,
+  bearers: new Map([[`Bearer ${owner}`, owner]]),
+}));
+
+const readRepositories = (
+  bearers: ReadonlyMap<string, string>,
+  github: FakeGitHub,
+  userId: string,
+  workspaceId: string,
+) =>
+  answer(
+    bearers,
+    github,
+    new Request(
+      new URL(`${HOSTED_SERVICE_PATH.GITHUB_REPOSITORIES}?workspaceId=${workspaceId}`, ORIGIN),
+      { headers: { authorization: `Bearer ${userId}` } },
+    ),
+  ).pipe(Effect.map(listed));
+
 it.layer(getTestDB())("the App repositories route", (it) => {
+  it.effect(
+    "a new installation starts with nothing checked, one write checks every repository named, and one GitHub adds later stays unchecked",
+    () =>
+      Effect.gen(function* () {
+        const { owner, bearers } = yield* openBearer;
+        const github = granting(7341, APP_GRANTS);
+        const workspace = yield* openWorkspace(owner);
+
+        yield* linkInstallation(workspace, {
+          ...installationRow(7341),
+          accountType: GITHUB_ACCOUNT_TYPE.ORGANIZATION,
+          suspended: false,
+        });
+
+        const before = yield* readRepositories(bearers, github, owner, workspace);
+
+        const every = listed(
+          yield* answer(
+            bearers,
+            github,
+            new Request(new URL(HOSTED_SERVICE_PATH.GITHUB_APP_REPOSITORIES_SET, ORIGIN), {
+              method: "PUT",
+              headers: { authorization: `Bearer ${owner}`, "content-type": "application/json" },
+              body: JSON.stringify({
+                workspaceId: workspace,
+                repositories: ["ACME/relay", "acme/ledger", "acme/atlas"],
+                checked: true,
+              }),
+            }),
+          ),
+        );
+
+        const grown = granting(7341, LATER_GRANTS);
+        const later = yield* readRepositories(bearers, grown, owner, workspace);
+
+        assert.deepEqual(
+          [before, every, later].map((one) => [
+            appRepositoryNames(one.repositories),
+            appRepositoryNames(one.unchecked),
+          ]),
+          [
+            [[], ["acme/Atlas", "acme/ledger", "acme/relay"]],
+            [["acme/Atlas", "acme/ledger", "acme/relay"], []],
+            [["acme/Atlas", "acme/ledger", "acme/relay"], ["acme/brand-new"]],
+          ],
+        );
+      }),
+  );
+
+  it.effect(
+    "an installation from before repositories were chosen keeps every one but those unchecked, whether a task or the list reads it first, and one GitHub adds later stays unchecked",
+    () =>
+      Effect.gen(function* () {
+        const { owner, bearers } = yield* openBearer;
+        const github = granting(7351, APP_GRANTS);
+        const workspace = yield* openInstallationWorkspace(owner, installationRow(7351));
+
+        yield* Database.use((db) =>
+          db.insert(workspaceUncheckedAppRepository).values({
+            organizationId: workspace,
+            repository: "Acme/Ledger",
+            uncheckedByUserId: owner,
+            uncheckedAt: new Date(1),
+          }),
+        );
+
+        const reached = yield* Effect.gen(function* () {
+          const app = yield* GitHubApp;
+
+          return yield* Effect.forEach(["acme/relay", "acme/ledger"], (name) =>
+            app.repositoryReach(workspace, name, undefined),
+          );
+        }).pipe(Effect.provide(github.layer));
+
+        const grown = granting(7351, LATER_GRANTS);
+        const later = yield* readRepositories(bearers, grown, owner, workspace);
+
+        assert.deepEqual(reached.map(Result.isSuccess), [true, false]);
+        assert.deepEqual(appRepositoryNames(later.repositories), ["acme/Atlas", "acme/relay"]);
+        assert.deepEqual(appRepositoryNames(later.unchecked), ["acme/brand-new", "acme/ledger"]);
+      }),
+  );
+
   it.effect(
     "a workspace's owner unchecks one of the App's repositories, which the listing moves out of those a task may start on, a plain member may not, a name the App does not list is not found, and a check moves it back",
     () =>

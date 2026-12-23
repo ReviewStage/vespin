@@ -319,6 +319,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     claim: NEEDS_BROWSER,
     disconnect: SECURITY,
     setAppRepository: NOT_YET_BUILT,
+    setAppRepositories: NOT_YET_BUILT,
   },
   githubToken: { read: SECRET, save: SECRET, remove: SECRET },
   hosts: {

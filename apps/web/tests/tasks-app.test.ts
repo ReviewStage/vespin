@@ -5,7 +5,7 @@ import { Database } from "@repo/database/core/query";
 import { DESCRIPTION_REVISION } from "@repo/database/models/description-revisions";
 import { writePage } from "@repo/database/models/task-pages";
 import { createTask } from "@repo/database/models/task-store";
-import { setWorkspaceAppRepositoryChecked } from "@repo/database/models/workspace-unchecked-app-repository-store";
+import { setWorkspaceAppRepositoriesChecked } from "@repo/database/models/workspace-app-repository-store";
 import { user } from "@repo/database/schemas/auth";
 import {
   fakeWorkspaceSeams,
@@ -56,6 +56,7 @@ import {
   type InstallationFixture,
   NO_GITHUB,
   openGithubUser,
+  repositoryIdOf,
   type SentToGitHub,
 } from "@repo/service/testing/github-app-fake";
 import { hostedFetchAsClient } from "@repo/service/testing/hosted-client";
@@ -749,6 +750,8 @@ it.layer(getTestDB())("the plan routes", (it) => {
         const { owner, ask } = yield* openAccounts(githubReaching([relay]));
         const workspaceId = yield* openConnectedWorkspace(owner, relay);
 
+        const relayId = repositoryIdOf({ owner: "Acme", name: "Relay" });
+
         const start = () =>
           ask(
             request(TASKS, owner, {
@@ -757,15 +760,9 @@ it.layer(getTestDB())("the plan routes", (it) => {
             }),
           );
 
-        yield* setWorkspaceAppRepositoryChecked(
-          owner,
-          workspaceId,
-          "Acme/Relay",
-          false,
-          new Date(),
-        );
+        yield* setWorkspaceAppRepositoriesChecked(owner, workspaceId, [relayId], false, new Date());
         const unchecked = yield* start();
-        yield* setWorkspaceAppRepositoryChecked(owner, workspaceId, "Acme/Relay", true, new Date());
+        yield* setWorkspaceAppRepositoriesChecked(owner, workspaceId, [relayId], true, new Date());
         const checked = yield* start();
 
         assert.deepEqual(

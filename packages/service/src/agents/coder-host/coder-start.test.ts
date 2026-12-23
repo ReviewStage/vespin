@@ -13,7 +13,7 @@ import {
   recordedRuntimeSession,
 } from "@repo/database/models/recorded-session";
 import { createTask } from "@repo/database/models/task-store";
-import { setWorkspaceAppRepositoryChecked } from "@repo/database/models/workspace-unchecked-app-repository-store";
+import { setWorkspaceAppRepositoriesChecked } from "@repo/database/models/workspace-app-repository-store";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
 import { device } from "@repo/database/schemas/device";
@@ -65,6 +65,7 @@ import {
   githubReaching,
   type InstallationFixture,
   openGithubUser,
+  repositoryIdOf,
 } from "../../testing/github-app-fake.js";
 import { putAwaySandbox } from "../agent-sandbox-open.js";
 import { startRefusalWords } from "../agent-tools.js";
@@ -968,10 +969,10 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
         const ask = yield* promptAsk(owner, workspaceId);
-        yield* setWorkspaceAppRepositoryChecked(
+        yield* setWorkspaceAppRepositoriesChecked(
           owner,
           workspaceId,
-          RELAY_REPOSITORY,
+          [repositoryIdOf(RELAY)],
           false,
           new Date(),
         );

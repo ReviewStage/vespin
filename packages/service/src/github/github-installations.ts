@@ -52,6 +52,7 @@ const WorkspaceInstallationSchema = Schema.Struct({
   installationId: Schema.Number,
   accountLogin: Schema.String,
   status: InstallationStatusSchema,
+  optOut: Schema.Boolean,
   updatedAt: Schema.Date,
 });
 
@@ -142,6 +143,7 @@ const upsertInstallation = SqlSchema.findOneOption({
           accountLogin: row.accountLogin,
           accountType: row.accountType,
           status: row.status,
+          optOut: false,
           createdAt: row.now,
           updatedAt: row.now,
         })
@@ -153,6 +155,7 @@ const upsertInstallation = SqlSchema.findOneOption({
             accountLogin: row.accountLogin,
             accountType: row.accountType,
             status: sql`case when ${sameWorkspace} and ${githubInstallation.installationId} = ${row.installationId} then ${githubInstallation.status} else ${row.status} end`,
+            optOut: sql`${sameWorkspace} and ${githubInstallation.optOut}`,
             createdAt: sql`case when ${sameWorkspace} then ${githubInstallation.createdAt} else ${row.now} end`,
             updatedAt: row.now,
           },
@@ -213,6 +216,7 @@ const findInstallationsOfWorkspace = SqlSchema.findAll({
           installationId: githubInstallation.installationId,
           accountLogin: githubInstallation.accountLogin,
           status: githubInstallation.status,
+          optOut: githubInstallation.optOut,
           updatedAt: githubInstallation.updatedAt,
         })
         .from(githubInstallation)

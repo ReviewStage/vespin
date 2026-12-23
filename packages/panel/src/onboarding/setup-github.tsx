@@ -67,7 +67,7 @@ import {
   useMutationState,
   useQuery,
 } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { ActVariables } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { refusedShown } from "../failure-report.js";
@@ -207,7 +207,10 @@ function useManages(workspaceId: string): boolean {
   return workspace === undefined || managesWorkspace(workspace);
 }
 
-const APP_CHECK_KINDS = [ACT_KIND.WORKSPACE_APP_REPOSITORY_SET] as const;
+const APP_CHECK_KINDS = [
+  ACT_KIND.WORKSPACE_APP_REPOSITORY_SET,
+  ACT_KIND.WORKSPACE_APP_REPOSITORIES_SET,
+] as const;
 
 const TOKEN_CHECK_KINDS = [
   ACT_KIND.WORKSPACE_TOKEN_REPOSITORY_SET,
@@ -522,6 +525,10 @@ function AppRepositories({
     actMutation(ACT_KIND.WORKSPACE_APP_REPOSITORY_SET),
   );
 
+  const { mutateAsync: setAppRepositories } = useMutation(
+    actMutation(ACT_KIND.WORKSPACE_APP_REPOSITORIES_SET),
+  );
+
   const manages = useManages(workspaceId);
 
   const toggle = (repository: string, checked: boolean) => {
@@ -535,42 +542,10 @@ function AppRepositories({
       refusal={checks.refusal}
       onToggle={toggle}
       onToggleEvery={(repositories, checked) => {
-        for (const one of repositories) toggle(one, checked);
+        setAppRepositories({ workspaceId, repositories, checked }).then(onTaken, () => undefined);
       }}
     />
   );
-}
-
-function useEveryTokenRepository(
-  open: boolean,
-  held: boolean,
-  list: Checklist,
-  app: Checklist,
-  tokens: TokenRepositories,
-): void {
-  const picked = useRef(false);
-  const none = list.checked.length === 0;
-  const { changeEvery } = tokens;
-
-  useEffect(() => {
-    if (picked.current || !held || !open) return;
-
-    if (!none) {
-      picked.current = true;
-
-      return;
-    }
-
-    const onApp = new Set(app.rows.map((one) => one.fullName.toLowerCase()));
-
-    const every = list.rows
-      .map((one) => one.fullName)
-      .filter((one) => !onApp.has(one.toLowerCase()));
-
-    if (every.length === 0) return;
-    picked.current = true;
-    changeEvery(every, true);
-  }, [held, open, none, list.rows, app.rows, changeEvery]);
 }
 
 function TokenRepositoriesTab({
@@ -654,7 +629,6 @@ export function GitHubSetup({
     if (read) setChosen((was) => was ?? opening);
   }, [read, opening]);
   const tab = chosen ?? opening;
-  useEveryTokenRepository(known && tab === GITHUB_ACCESS.TOKEN, held === true, token, app, tokens);
 
   return (
     <Stack gap={GAP.FIELD}>

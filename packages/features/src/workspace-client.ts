@@ -81,6 +81,7 @@ import {
   type WorkspaceMachinesAnswer,
   type WorkspaceMember,
   type WorkspacePhotoType,
+  workspaceAppRepositoriesRequestSchema,
   workspaceAppRepositoryRequestSchema,
   workspaceCreateRequestSchema,
   workspaceDeleteRequestSchema,
@@ -506,6 +507,23 @@ export class HostedWorkspaceClient {
 
     return resultOf(
       hostedCall(this.#hosted.github.setAppRepository, admitted, { as: WORKSPACE_RENAMES }),
+      (answer) => answer,
+    );
+  }
+
+  setAppRepositories(
+    workspaceId: string,
+    repositories: readonly string[],
+    checked: boolean,
+  ): Effect.Effect<WorkspaceCallResult<GitHubRepositoriesAnswer>, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(
+      readEither(workspaceAppRepositoriesRequestSchema)({ workspaceId, repositories, checked }),
+    );
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return resultOf(
+      hostedCall(this.#hosted.github.setAppRepositories, admitted, { as: WORKSPACE_RENAMES }),
       (answer) => answer,
     );
   }

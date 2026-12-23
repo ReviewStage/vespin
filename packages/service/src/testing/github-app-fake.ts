@@ -3,13 +3,14 @@ import { Database } from "@repo/database/core/query";
 import { saveGitHubToken } from "@repo/database/models/github-token-store";
 import { parseKeyRing, sealGitHubToken } from "@repo/database/models/provider-key-seal";
 import { account, user } from "@repo/database/schemas/auth";
+import { workspaceAppRepository } from "@repo/database/schemas/workspace-app-repository";
 import { GITHUB_REPOSITORY_SELECTION } from "@repo/features/github-repositories-wire";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import { type GitHubHold, GitHubHoldStore, type GitHubRateScope } from "@repo/github";
 import { fakeHttpClient, fakeHttpClientLayer } from "@repo/wire/testing";
 import { symmetricEncrypt } from "better-auth/crypto";
 import Bottleneck from "bottleneck";
-import { Clock, Effect, Layer, Redacted, Result } from "effect";
+import { Clock, DateTime, Effect, Layer, Redacted, Result } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import {
   GitHubApp,
@@ -547,13 +548,36 @@ export function githubReaching(
   }, app);
 }
 
-export const connectWorkspaceGitHub = (organizationId: string, installation: InstallationFixture) =>
+const linkWorkspaceGitHub = (organizationId: string, installation: InstallationFixture) =>
   linkInstallation(organizationId, {
     installationId: installation.id,
     accountId: installation.accountId ?? 50_000 + installation.id,
     accountLogin: installation.login,
     accountType: installation.accountType ?? "User",
     suspended: installation.suspendedAt !== undefined,
+  });
+
+export const connectWorkspaceGitHub = (organizationId: string, installation: InstallationFixture) =>
+  Effect.gen(function* () {
+    const linked = yield* linkWorkspaceGitHub(organizationId, installation);
+    const checkedAt = yield* DateTime.nowAsDate;
+
+    if (installation.repositories.length > 0) {
+      yield* Database.use((db) =>
+        db
+          .insert(workspaceAppRepository)
+          .values(
+            installation.repositories.map((repository) => ({
+              organizationId,
+              repositoryId: repositoryIdOf(repository),
+              checkedAt,
+            })),
+          )
+          .onConflictDoNothing(),
+      );
+    }
+
+    return linked;
   });
 
 const sealed = (token: string): Effect.Effect<string> =>

@@ -1,5 +1,9 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
+  checkedAppRepositoryIds,
+  setWorkspaceAppRepositoriesChecked,
+} from "@repo/database/models/workspace-app-repository-store";
+import {
   isWorkspaceMember,
   personalWorkspaceOf,
   workspaceOf,
@@ -11,10 +15,6 @@ import {
   type WorkspaceTokenRepositoryRow,
   workspaceTokenRepositoryAdder,
 } from "@repo/database/models/workspace-token-repository-store";
-import {
-  listWorkspaceUncheckedAppRepositories,
-  setWorkspaceAppRepositoryChecked,
-} from "@repo/database/models/workspace-unchecked-app-repository-store";
 import type { GitHubIssueSummary, GitHubPullRequestSummary } from "@repo/features";
 import {
   byLastPushed,
@@ -46,6 +46,7 @@ import { type RepositoryTreeRead, readRepositoryTree } from "../tasks/task-tree.
 import {
   GitHubApp,
   type GitHubWorkspaceReadFailure,
+  isChecked,
   markRefusedToken,
   type WorkspaceListing,
 } from "./github-app.js";
@@ -94,10 +95,10 @@ function pickedRepositories(
   throughApp: readonly GitHubRepository[],
   onToken: readonly GitHubRepository[],
   added: readonly WorkspaceTokenRepositoryRow[],
-  unchecked: ReadonlySet<string>,
+  checked: ReadonlySet<number>,
 ): PickedRepositories {
-  const checkedApp = throughApp.filter((one) => !unchecked.has(nameKey(one.fullName)));
-  const uncheckedApp = throughApp.filter((one) => unchecked.has(nameKey(one.fullName)));
+  const checkedApp = throughApp.filter((one) => isChecked(checked, one));
+  const uncheckedApp = throughApp.filter((one) => !isChecked(checked, one));
   const listed = new Set(checkedApp.map((one) => nameKey(one.fullName)));
   const ownByName = new Map(onToken.map((one) => [nameKey(one.fullName), one]));
 
@@ -181,12 +182,12 @@ const answeredListing = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<GitHubRepositoriesAnswer, HostedRefusal, DatabaseServices> {
   const { listed, installationUrl, own } = read;
 
-  const [added, unchecked] = Option.isNone(workspace)
-    ? [[], []]
+  const [added, checked] = Option.isNone(workspace)
+    ? [[], new Set<number>()]
     : yield* hostedStoreOrUnavailable(
         Effect.all([
           listWorkspaceTokenRepositories(userId, workspace.value),
-          listWorkspaceUncheckedAppRepositories(userId, workspace.value),
+          checkedAppRepositoryIds(workspace.value),
         ]),
       );
 
@@ -196,7 +197,7 @@ const answeredListing = /* @__PURE__ */ Effect.fnUntraced(function* (
       Option.match(listed, { onNone: () => [], onSome: (listing) => listing.repositories }),
       Option.getOrElse(own, () => []),
       added,
-      new Set(unchecked.map((row) => nameKey(row.repository))),
+      checked,
     ),
     installations: Option.match(listed, {
       onNone: () => [],
@@ -379,9 +380,13 @@ export const setWorkspaceTokenRepositories = /* @__PURE__ */ Effect.fnUntraced(f
   return yield* workspaceTokenRepositories(userId, workspaceId);
 });
 
-export const setWorkspaceAppRepository = /* @__PURE__ */ Effect.fnUntraced(function* (
+export const setWorkspaceAppRepositories = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  change: { readonly workspaceId: string; readonly repository: string; readonly checked: boolean },
+  change: {
+    readonly workspaceId: string;
+    readonly repositories: readonly string[];
+    readonly checked: boolean;
+  },
 ): Effect.fn.Return<GitHubRepositoriesAnswer, HostedRefusal, WorkspaceRepositoriesServices> {
   const workspace = yield* hostedStoreOrUnavailable(workspaceOf(userId, change.workspaceId));
 
@@ -390,30 +395,37 @@ export const setWorkspaceAppRepository = /* @__PURE__ */ Effect.fnUntraced(funct
   if (!managesWorkspace(workspace.value)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   const place = Option.some(change.workspaceId);
   const read = yield* readGitHubListing(userId, place);
+  const names = new Set(change.repositories.map(nameKey));
 
-  const named = Option.flatMap(read.listed, (listing) =>
-    Option.fromUndefinedOr(
-      listing.repositories.find((one) => nameKey(one.fullName) === nameKey(change.repository)),
-    ),
-  );
+  const named = Option.match(read.listed, {
+    onNone: () => [],
+    onSome: ({ repositories }) =>
+      repositories.flatMap(({ id, fullName }) =>
+        id !== undefined && names.has(nameKey(fullName)) ? [id] : [],
+      ),
+  });
 
-  if (Option.isNone(named)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  if (named.length === 0) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const now = yield* DateTime.nowAsDate;
 
   yield* hostedStoreOrUnavailable(
-    setWorkspaceAppRepositoryChecked(
-      userId,
-      change.workspaceId,
-      named.value.fullName,
-      change.checked,
-      now,
-    ),
+    setWorkspaceAppRepositoriesChecked(userId, change.workspaceId, named, change.checked, now),
   );
 
   yield* workspaceSeedBuildsStarted(change.workspaceId);
 
   return yield* answeredListing(userId, place, read);
 });
+
+export function setWorkspaceAppRepository(
+  userId: string,
+  {
+    repository,
+    ...change
+  }: { readonly workspaceId: string; readonly repository: string; readonly checked: boolean },
+) {
+  return setWorkspaceAppRepositories(userId, { ...change, repositories: [repository] });
+}
 
 export const readPlaceFile = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,

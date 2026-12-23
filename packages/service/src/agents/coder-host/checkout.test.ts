@@ -9,6 +9,7 @@ import {
 } from "@repo/database/models/agent-store";
 import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
 import { createTask } from "@repo/database/models/task-store";
+import { setWorkspaceAppRepositoriesChecked } from "@repo/database/models/workspace-app-repository-store";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
@@ -35,6 +36,7 @@ import {
   type InstallationFixture,
   openGithubUser,
   openTokenMember,
+  repositoryIdOf,
   type SentToGitHub,
 } from "../../testing/github-app-fake.js";
 import { sandboxDouble } from "../../testing/repository-sandbox.js";
@@ -317,7 +319,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
   );
 
   it.effect(
-    "agentGitHubCredential mints workspace-wide GitHub App read and write tokens for both repo and repo-less coding agents",
+    "agentGitHubCredential mints workspace-wide GitHub App read and write tokens for both repo and repo-less coding agents, and names only what stays checked once one is unchecked",
     () =>
       Effect.gen(function* () {
         const installation: InstallationFixture = {
@@ -362,6 +364,16 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
           agentGitHubCredential(repoTarget, repoAgent, GIT_CREDENTIAL_ACCESS.WRITE),
           agentGitHubCredential(repoLessTarget, repoLessAgent, GIT_CREDENTIAL_ACCESS.READ),
           agentGitHubCredential(repoLessTarget, repoLessAgent, GIT_CREDENTIAL_ACCESS.WRITE),
+          Effect.andThen(
+            setWorkspaceAppRepositoriesChecked(
+              repoTarget.userId,
+              workspaceId,
+              [repositoryIdOf({ owner: RELAY.owner, name: "api" })],
+              false,
+              new Date(1),
+            ),
+            agentGitHubCredential(repoLessTarget, repoLessAgent, GIT_CREDENTIAL_ACCESS.READ),
+          ),
         ]).pipe(Effect.provide(github.layer));
 
         for (const credential of [repoRead, repoWrite, repoLessRead, repoLessWrite]) {
@@ -377,8 +389,10 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
           .map((sent) => JSON.parse(sent.body));
 
         expect(mints).toEqual([
+          { permissions: { metadata: "read" } },
           { permissions: { contents: "read" } },
           { permissions: { contents: "write", pull_requests: "write" } },
+          { repositories: [RELAY.name], permissions: { contents: "read" } },
         ]);
       }),
   );
