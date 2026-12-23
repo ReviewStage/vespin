@@ -102,11 +102,11 @@ const replaceParts = SqlSchema.void({
       SqlClient.SqlClient,
       (client) => client`
         with bumped as (
-          update conversations set journal_revision = journal_revision + 1
+          update agents.conversation set journal_revision = journal_revision + 1
             where id = ${conversationId} and user_id = ${userId}
             returning journal_revision
         )
-        update messages
+        update comms.messages
           set parts = ${parts}::jsonb, revision = (select journal_revision from bumped)
           where id = ${id} and conversation_id = ${conversationId} and user_id = ${userId}
             and exists (select 1 from bumped)`,
@@ -195,7 +195,7 @@ const findToolPartHolders = SqlSchema.findAll({
       (client) => client`
         select distinct messages.user_id as "userId", part ->> 'type' as "type",
             part -> 'input' ->> 'connection' as "connection"
-          from messages cross join lateral jsonb_array_elements(messages.parts) part
+          from comms.messages cross join lateral jsonb_array_elements(messages.parts) part
           where (${client.or(
             partTypes.map((type) => client`messages.parts @> ${JSON.stringify([{ type }])}::jsonb`),
           )})

@@ -7,12 +7,12 @@ import {
   index,
   integer,
   jsonb,
-  pgTable,
   primaryKey,
   text,
   uuid,
 } from "drizzle-orm/pg-core";
 import { createdAt } from "./_helpers.js";
+import { agents, media } from "./domains.js";
 import { conversations } from "./storage.js";
 
 export const RESUME_ROLE = {
@@ -23,8 +23,8 @@ export const RESUME_ROLE = {
 
 export type ResumeRole = (typeof RESUME_ROLE)[keyof typeof RESUME_ROLE];
 
-export const claudeSessionEntries = pgTable(
-  "claude_session_entries",
+export const claudeSessionEntries = agents.table(
+  "claude_session_entry",
   {
     id: bigserial("id", { mode: "number" }).primaryKey(),
     conversationId: uuid("conversation_id")
@@ -56,8 +56,8 @@ export const claudeSessionEntries = pgTable(
   ],
 );
 
-export const claudeBrokenSessions = pgTable(
-  "claude_broken_sessions",
+export const claudeBrokenSessions = agents.table(
+  "claude_broken_session",
   {
     conversationId: uuid("conversation_id")
       .notNull()
@@ -68,7 +68,7 @@ export const claudeBrokenSessions = pgTable(
   (table) => [primaryKey({ columns: [table.conversationId, table.sessionId] })],
 );
 
-export const claudeSessionBlob = pgTable(
+export const claudeSessionBlob = media.table(
   "claude_session_blob",
   {
     key: text("key").primaryKey(),

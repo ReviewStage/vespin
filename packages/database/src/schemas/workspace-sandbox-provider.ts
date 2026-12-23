@@ -1,10 +1,11 @@
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { sql } from "drizzle-orm";
-import { check, pgTable, text } from "drizzle-orm/pg-core";
+import { check, text } from "drizzle-orm/pg-core";
 import { literal, updatedAt } from "./_helpers.js";
 import { organization } from "./auth.js";
+import { work } from "./domains.js";
 
-export const workspaceSandboxProvider = pgTable(
+export const workspaceSandboxProvider = work.table(
   "workspace_sandbox_provider",
   {
     organizationId: text("organization_id")

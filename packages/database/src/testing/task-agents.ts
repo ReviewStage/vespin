@@ -149,10 +149,12 @@ export const openChiefOfStaff = (userId: string, workspaceId: string) =>
 export const madeChiefOfStaffInPlace = (agentId: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    yield* sql`alter table "agent" disable trigger "agent_role_fixed"`;
+    yield* sql`alter table "agents"."agent" disable trigger "agent_role_fixed"`;
 
-    yield* sql`update "agent" set "manager_role" = ${MANAGER_ROLE.CHIEF_OF_STAFF}, "serves_user_id" = "user_id" where "id" = ${agentId}`.pipe(
-      Effect.ensuring(Effect.orDie(sql`alter table "agent" enable trigger "agent_role_fixed"`)),
+    yield* sql`update "agents"."agent" set "manager_role" = ${MANAGER_ROLE.CHIEF_OF_STAFF}, "serves_user_id" = "user_id" where "id" = ${agentId}`.pipe(
+      Effect.ensuring(
+        Effect.orDie(sql`alter table "agents"."agent" enable trigger "agent_role_fixed"`),
+      ),
     );
   });
 
@@ -168,7 +170,7 @@ export const openInboxItem = (
     const id = randomUUID();
     const now = new Date(yield* Clock.currentTimeMillis);
     const sql = yield* SqlClient.SqlClient;
-    yield* sql`insert into inbox_item (id, user_id, task_id, organization_id, agent_id, key, revision, version, title, needs_reply, status, posted_at, updated_at)
+    yield* sql`insert into comms.inbox_item (id, user_id, task_id, organization_id, agent_id, key, revision, version, title, needs_reply, status, posted_at, updated_at)
       values (${id}, ${userId}, ${taskId}, ${organizationId}, ${agentId}, ${randomUUID()}, 1, 5, 'Which base?', ${asking}, ${INBOX_STATUS.OPEN}, ${now}, ${now})`;
 
     const ask = {
@@ -179,7 +181,7 @@ export const openInboxItem = (
 
     const [message] = yield* sql<{
       readonly id: string;
-    }>`insert into inbox_message (item_id, author, text, ask, created_at)
+    }>`insert into comms.inbox_message (item_id, author, text, ask, created_at)
       values (${id}, ${INBOX_MESSAGE_AUTHOR.AGENT}, 'Rebase onto main?', ${asking ? JSON.stringify(ask) : null}::jsonb, ${now})
       returning id`;
 

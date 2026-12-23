@@ -1,8 +1,9 @@
-import { bigint, pgTable, text } from "drizzle-orm/pg-core";
+import { bigint, text } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { organization, user } from "./auth.js";
+import { integrations } from "./domains.js";
 
-export const githubInstallIntent = pgTable("github_install_intent", {
+export const githubInstallIntent = integrations.table("github_install_intent", {
   stateHash: text("state_hash").primaryKey(),
   userId: text("user_id")
     .notNull()

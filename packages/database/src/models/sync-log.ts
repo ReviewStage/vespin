@@ -3,6 +3,7 @@ import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { syncLog } from "../schemas/sync-log.js";
+import { loggedNamesOf, tableNameOf } from "../sync/logged-names.js";
 
 type SyncLogEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -84,7 +85,7 @@ const findStanding = SqlSchema.findOne({
       (client) => client`
         select pg_snapshot_xmin(standing)::text as settled,
           (pg_snapshot_xmax(standing)::text::bigint - pg_snapshot_xmin(standing)::text::bigint)::text as behind,
-          (select txid from sync_log order by txid limit 1)::text as floor
+          (select txid from ops.sync_log order by txid limit 1)::text as floor
         from pg_current_snapshot() as standing`,
     ),
 });
@@ -107,11 +108,11 @@ const findWindow = SqlSchema.findOne({
       SqlClient.SqlClient,
       (client) => client`
         select
-          (select txid from sync_log order by txid limit 1)::text as floor,
+          (select txid from ops.sync_log order by txid limit 1)::text as floor,
           coalesce((
             select jsonb_agg(taken) from (
               select table_name as "table", key, topics, jsonb_agg(distinct txid::text) as txids
-              from sync_log
+              from ops.sync_log
               where txid >= ${past} and txid < ${settled}
                 and table_name in (select jsonb_array_elements_text(${tables}::jsonb))
                 and (
@@ -146,12 +147,12 @@ const findTail = SqlSchema.findOne({
         )
         select standing.settled::text as settled,
           (standing.ahead - standing.settled)::text as behind,
-          (select txid from sync_log order by txid limit 1)::text as floor,
+          (select txid from ops.sync_log order by txid limit 1)::text as floor,
           coalesce((
             select jsonb_agg(logged order by logged.txid) from (
               select sync_log.txid, table_name as "table", key, topics,
                 jsonb_build_array(sync_log.txid::text) as txids
-              from sync_log
+              from ops.sync_log
               where ${past}::bigint is not null
                 and sync_log.txid >= ${past}::bigint and sync_log.txid < standing.settled
               order by sync_log.txid
@@ -177,6 +178,10 @@ const deletePrunable = SqlSchema.findAll({
         .returning({ txid: syncLog.txid });
     }),
 });
+
+function underTableName(row: SyncLogRow): SyncLogRow {
+  return { ...row, table: tableNameOf(row.table) };
+}
 
 export function syncStanding(): SyncLogEffect<SyncStanding> {
   return findStanding(undefined).pipe(
@@ -239,12 +244,15 @@ export function readSyncWindow(ask: SyncWindowAsk): SyncLogEffect<SyncWindow> {
   return findWindow({
     past: ask.past,
     settled: ask.settled,
-    tables: JSON.stringify(ask.tables),
-    anyTopic: JSON.stringify(ask.anyTopic),
+    tables: JSON.stringify(loggedNamesOf(ask.tables)),
+    anyTopic: JSON.stringify(loggedNamesOf(ask.anyTopic)),
     topics: JSON.stringify(ask.topics),
     most: SYNC_LOG.MOST,
   }).pipe(
-    Effect.map(({ floor, rows }) => ({ floor: floor ?? undefined, ...syncWindowOf(rows, ask) })),
+    Effect.map(({ floor, rows }) => ({
+      floor: floor ?? undefined,
+      ...syncWindowOf(rows.map(underTableName), ask),
+    })),
     Effect.catchTag("NoSuchElementError", (error) => Effect.die(error)),
   );
 }
@@ -255,7 +263,7 @@ export function readSyncTail(ask: SyncTailAsk): SyncLogEffect<SyncTail> {
       settled,
       behind,
       floor: floor ?? undefined,
-      rows: rows.slice(0, ask.most),
+      rows: rows.slice(0, ask.most).map(underTableName),
       overflowed: rows.length > ask.most,
     })),
     Effect.catchTag("NoSuchElementError", (error) => Effect.die(error)),

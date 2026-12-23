@@ -108,7 +108,9 @@ const upsertDeviceListener = SqlSchema.findAll({
           target: machineCommandDeviceListener.deviceId,
           set: { seenAt: now, cpuPercent, memoryPercent },
         })
-        .returning({ inserted: sql<boolean>`(${machineCommandDeviceListener}.xmax = 0)` }),
+        .returning({
+          inserted: sql<boolean>`(old.${sql.identifier(machineCommandDeviceListener.deviceId.name)} is null)`,
+        }),
     ),
 });
 

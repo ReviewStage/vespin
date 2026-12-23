@@ -1,9 +1,10 @@
-import { pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
+import { agents } from "./domains.js";
 import { conversations } from "./storage.js";
 
-export const agentDesktopDriver = pgTable("agent_desktop_driver", {
+export const agentDesktopDriver = agents.table("desktop_driver", {
   conversationId: uuid("conversation_id")
     .primaryKey()
     .references(() => conversations.id, { onDelete: "cascade" }),

@@ -1,8 +1,9 @@
-import { pgTable, uuid } from "drizzle-orm/pg-core";
+import { uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
+import { agents } from "./domains.js";
 
-export const agentRunnerLeaseTable = pgTable("agent_runner_lease", {
+export const agentRunnerLeaseTable = agents.table("runner_lease", {
   agentId: uuid("agent_id")
     .primaryKey()
     .references(() => agentTable.id, { onDelete: "cascade" }),

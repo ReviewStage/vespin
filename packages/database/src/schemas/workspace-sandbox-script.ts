@@ -6,11 +6,12 @@ import {
   type RunActionAvailability,
 } from "@repo/features/workspace-sandbox-setup-wire";
 import { sql } from "drizzle-orm";
-import { boolean, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, integer, jsonb, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { createdAt, updatedAt } from "./_helpers.js";
 import { organization } from "./auth.js";
+import { work } from "./domains.js";
 
-export const workspaceInstallScript = pgTable("workspace_install_script", {
+export const workspaceInstallScript = work.table("workspace_install_script", {
   organizationId: text("organization_id")
     .primaryKey()
     .references(() => organization.id, { onDelete: "cascade" }),
@@ -19,7 +20,7 @@ export const workspaceInstallScript = pgTable("workspace_install_script", {
   updatedAt: updatedAt(),
 });
 
-export const workspaceRepositorySetup = pgTable(
+export const workspaceRepositorySetup = work.table(
   "workspace_repository_setup",
   {
     id: uuid("id").defaultRandom().primaryKey(),
@@ -44,8 +45,8 @@ export const workspaceRepositorySetup = pgTable(
   ],
 );
 
-export const workspaceRepositoryRunAction = pgTable(
-  "workspace_repository_run_action",
+export const workspaceRepositoryRunAction = work.table(
+  "run_action",
   {
     id: uuid("id").defaultRandom().primaryKey(),
     organizationId: text("organization_id")

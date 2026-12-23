@@ -1,12 +1,13 @@
 import type { MachineAskDecision, MachineAskSubject } from "@repo/features/machine-ask-wire";
-import { index, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { index, jsonb, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
 import { device } from "./device.js";
+import { runtime } from "./domains.js";
 
-export const machineCommandAsk = pgTable(
-  "machine_command_ask",
+export const machineCommandAsk = runtime.table(
+  "command_ask",
   {
     id: uuid("id").primaryKey(),
     userId: text("user_id")

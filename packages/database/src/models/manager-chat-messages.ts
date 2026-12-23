@@ -71,7 +71,7 @@ export const MANAGER_CHAT_OUTCOME = {
 
 const MESSAGE_ID_DIGITS = 8;
 
-const NEXT_SEQ = sql<number>`nextval(pg_get_serial_sequence('inbox_message', 'seq'))`;
+const NEXT_SEQ = sql<number>`default`;
 
 const ManagerChatMessageSchema = Schema.Struct({
   id: Schema.String,

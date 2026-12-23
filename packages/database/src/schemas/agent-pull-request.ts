@@ -1,9 +1,10 @@
 import { sql } from "drizzle-orm";
-import { index, integer, jsonb, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
+import { index, integer, jsonb, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import { createdAt } from "./_helpers.js";
 import { agentTable, type StoredPullRequest } from "./agent.js";
+import { agents } from "./domains.js";
 
-export const agentPullRequest = pgTable(
+export const agentPullRequest = agents.table(
   "agent_pull_request",
   {
     agentId: uuid("agent_id")

@@ -162,7 +162,7 @@ without being sent anywhere. Saves are braked at ten an hour per account
 on each instance, so the endpoint is no oracle for keys that are not the
 caller's. Neither the key nor what the provider said of it is logged.
 
-A key is kept in `account_provider_key` (migration `20261005002640_account_provider_key`), sealed by
+A key is kept in `integrations.provider_key` (migration `20261005002640_account_provider_key`), sealed by
 `packages/database/src/models/provider-key-seal.ts`: AES-256-GCM under a data key drawn
 for that save, the data key wrapped under the deployment's key-encryption
 key, with the account and provider bound as additional data on both seals
@@ -258,8 +258,8 @@ in `sandbox_firewall`, sealed under the ring, which the rewrap does not
 move; no release since `20261204204105_sandbox_firewall_undeclare` writes or
 reads one, and a row is a stopped session's a day and an hour after its last
 write. The rewrap
-does not move a workspace's environment variables (`workspace_environment_variable`)
-or a private Manager's (`agent_environment_variable`) either, and its counts
+does not move a workspace's environment variables (`work.workspace_environment_variable`)
+or a private Manager's (`agents.agent_environment_variable`) either, and its counts
 leave them out: before dropping a version, check that
 `select count(*) from workspace_environment_variable where key_version = <old>`
 answers none, and the same of `agent_environment_variable`, and keep the
@@ -273,14 +273,14 @@ whose ring it would need.
 `src/accounts/sounds-procedures.ts` answers `/api/account/sounds` on the
 hosted oRPC router, the sounds an account keeps of its own, each a clip
 under a name it gave (`@repo/database/models/account-sounds`, the
-`account_sound` table, deleted with the account): `GET ?id=` answers one's
+`media.sound` table, deleted with the account): `GET ?id=` answers one's
 bytes in base64 under its type with their SHA-256, or null; `POST` adds one
 sent as a `data:` URL under its name, whose label must be the type its bytes
 open as (`@repo/features/audio-signature`: WAV, MP3, M4A, AAC, or Ogg), and
 chooses it at once for the sound its body names, if any; `PATCH` renames one;
 and `DELETE ?id=` removes one with every choice of it.
 `/api/account/sounds/choice` (`PUT`) sets which of them one of the account's
-two sounds plays (`finish` or `ask`; the `account_sound_choice` table, which
+two sounds plays (`finish` or `ask`; the `iam.sound_choice` table, which
 names a sound by its account and id together, so it can name no other
 account's). No bound is set on how many sounds an account keeps or how long
 one plays; a clip is held only to the 3.3 MB a request sent as base64 can
@@ -296,7 +296,7 @@ its hash changed.
 (`PUT`) on the hosted oRPC router: one of the account's view choices (a sort,
 a filter, a fold), kept for a workspace or for the account, or forgotten
 with a null value (`@repo/database/models/account-view-choices`, the
-`account_view_choice` table, deleted with its account or its workspace).
+`iam.view_choice` table, deleted with its account or its workspace).
 Each key is declared once in `@repo/features/view-choice-wire`'s
 `VIEW_CHOICE`, with whether it is a workspace's or the account's and the
 Schema its value reads through; a value its key does not hold, or a place

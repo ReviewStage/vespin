@@ -5,27 +5,18 @@ import {
 } from "@repo/features/composer-draft-wire";
 import { INBOX_REPLY, type InboxFormValue, type InboxReplyKind } from "@repo/features/inbox-wire";
 import { sql } from "drizzle-orm";
-import {
-  check,
-  index,
-  integer,
-  jsonb,
-  pgTable,
-  primaryKey,
-  text,
-  unique,
-  uuid,
-} from "drizzle-orm/pg-core";
+import { check, index, integer, jsonb, primaryKey, text, unique, uuid } from "drizzle-orm/pg-core";
 import { bound, literal, timestamptz } from "./_helpers.js";
 import { organization, user } from "./auth.js";
+import { comms } from "./domains.js";
 
 const REPLY_KINDS = sql.join(
   Object.values(INBOX_REPLY).map((kind) => literal(kind)),
   sql`, `,
 );
 
-export const composerDraft = pgTable(
-  "composer_draft",
+export const composerDraft = comms.table(
+  "draft",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     userId: text("user_id")
@@ -69,7 +60,7 @@ export const composerDraft = pgTable(
   ],
 );
 
-export const composerDraftClear = pgTable(
+export const composerDraftClear = comms.table(
   "composer_draft_clear",
   {
     userId: text("user_id")

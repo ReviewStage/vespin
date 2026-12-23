@@ -1,9 +1,10 @@
 import type { MessagePreview } from "@repo/features/message-preview-wire";
-import { jsonb, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
+import { jsonb, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
+import { comms } from "./domains.js";
 
-export const messageQuote = pgTable(
+export const messageQuote = comms.table(
   "message_quote",
   {
     holderAgentId: uuid("holder_agent_id")

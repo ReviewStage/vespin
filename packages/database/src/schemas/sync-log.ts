@@ -1,7 +1,8 @@
-import { bigint, index, jsonb, pgTable, text } from "drizzle-orm/pg-core";
+import { bigint, index, jsonb, text } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
+import { ops } from "./domains.js";
 
-export const syncLog = pgTable(
+export const syncLog = ops.table(
   "sync_log",
   {
     txid: bigint("txid", { mode: "number" }).notNull(),

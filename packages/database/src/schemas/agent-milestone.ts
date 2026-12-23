@@ -1,9 +1,10 @@
 import type { AgentMilestoneKind, ReviewState } from "@repo/features/agent-wire";
-import { bigint, index, integer, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
+import { bigint, index, integer, text, unique, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
+import { agents } from "./domains.js";
 
-export const agentMilestone = pgTable(
+export const agentMilestone = agents.table(
   "agent_milestone",
   {
     seq: bigint("seq", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),

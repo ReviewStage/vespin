@@ -1,10 +1,11 @@
 import { ROUNDS_MODE, type RoundsMode } from "@repo/features/chief-of-staff-rounds";
-import { index, integer, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { index, integer, text, uuid } from "drizzle-orm/pg-core";
 import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
+import { agents } from "./domains.js";
 
-export const chiefOfStaffRound = pgTable(
+export const chiefOfStaffRound = agents.table(
   "chief_of_staff_round",
   {
     agentId: uuid("agent_id")

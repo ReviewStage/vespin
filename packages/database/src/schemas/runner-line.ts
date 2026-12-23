@@ -1,9 +1,10 @@
 import type { WireValue } from "@repo/wire";
 import { sql } from "drizzle-orm";
-import { bigint, index, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, index, jsonb, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { createdAt, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
+import { agents } from "./domains.js";
 
 export interface StoredRunnerLineFile {
   readonly path: string;
@@ -20,7 +21,7 @@ export interface InlineRunnerLineFile {
 
 export type RunnerLineFile = StoredRunnerLineFile | InlineRunnerLineFile;
 
-export const runnerLine = pgTable(
+export const runnerLine = agents.table(
   "runner_line",
   {
     id: uuid("id").primaryKey().defaultRandom(),

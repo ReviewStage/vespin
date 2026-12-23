@@ -1,13 +1,14 @@
 import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import { SANDBOX_VCPU_SIZES, type SandboxVcpus } from "@repo/wire";
 import { sql } from "drizzle-orm";
-import { check, integer, pgTable, text } from "drizzle-orm/pg-core";
+import { check, integer, text } from "drizzle-orm/pg-core";
 import { updatedAt } from "./_helpers.js";
 import { organization } from "./auth.js";
+import { work } from "./domains.js";
 
 const SIZES = sql.raw(SANDBOX_VCPU_SIZES.join(", "));
 
-export const workspaceSandboxSize = pgTable(
+export const workspaceSandboxSize = work.table(
   "workspace_sandbox_size",
   {
     organizationId: text("organization_id")

@@ -1,9 +1,10 @@
-import { boolean, index, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
+import { boolean, index, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
+import { comms } from "./domains.js";
 import { task } from "./task.js";
 
-export const taskRead = pgTable(
+export const taskRead = comms.table(
   "task_read",
   {
     userId: text("user_id")

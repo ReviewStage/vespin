@@ -30,7 +30,6 @@ import {
   bigint,
   index,
   jsonb,
-  pgTable,
   text,
   uniqueIndex,
   uuid,
@@ -41,6 +40,7 @@ import { accountProviderKey } from "./account-provider-key.js";
 import { organization, user } from "./auth.js";
 import { automation, automationRun } from "./automation.js";
 import { device } from "./device.js";
+import { agents } from "./domains.js";
 import { conversations } from "./storage.js";
 import { task } from "./task.js";
 
@@ -97,7 +97,7 @@ export interface StoredPublishedRead {
   readonly pushed: boolean;
 }
 
-export const agentTable = pgTable(
+export const agentTable = agents.table(
   "agent",
   {
     id: uuid("id").primaryKey().defaultRandom(),
@@ -207,7 +207,7 @@ export const agentTable = pgTable(
   ],
 );
 
-export const agentDelegationTable = pgTable("agent_delegation", {
+export const agentDelegationTable = agents.table("delegation", {
   childConversationId: uuid("child_conversation_id")
     .primaryKey()
     .references(() => conversations.id, { onDelete: "cascade" }),

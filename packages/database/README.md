@@ -5,6 +5,31 @@ The hosted store's schema, queries, and migrations. The schema modules under
 statement (`src/core/query.ts`'s `Database`). `AGENTS.md`'s Drizzle idioms say
 how to write a query and roll out a migration.
 
+## Domains
+
+Every table is declared in one of the eight Postgres schemas in
+`src/schemas/domains.ts`, the one its owning aggregate lives in:
+
+| Schema | What it holds |
+| --- | --- |
+| `iam` | Identity, tenancy, and a member's or workspace's own settings |
+| `work` | Tasks, pages, sections, pins, memory, automations, origins, and workspace configuration |
+| `agents` | The agent control plane, transcripts, and runner state |
+| `comms` | Messages, the Inbox, read state, notifications, and calls |
+| `runtime` | Devices, host pairing, sandboxes, and the command queue |
+| `media` | Stored bytes and blob bookkeeping |
+| `integrations` | GitHub, Slack, MCP, provider keys, and outbound OAuth flows |
+| `ops` | Logs, ledgers, idempotency, and admin |
+
+`public` holds the migration history and functions, and no declared table.
+A table's bare name is unique across the schemas, because `sync_log.table_name`
+names a table without its schema. `scripts/repository-checks.sh` holds both.
+Raw SQL names a table with its schema: a pooled session outlives a deploy, so
+no query relies on `search_path`.
+
+Until the next deploy, `public` also holds a view under each table's old name,
+which the instances of the deploy before the move read and write through.
+
 ## Migrations
 
 | Command | What it does |
@@ -50,6 +75,11 @@ migration, then `sync:render` it with the table's name, which drops the
 table's triggers before the migration's statements and creates them after.
 The drift check (`src/sync/__tests__/capture.test.ts`) fails until the
 migrated database carries exactly what the declarations render.
+
+A table renamed while old instances still read `sync_log` keeps its old name in
+the log (`src/sync/logged-names.ts`). Reads match both names and answer the
+table's own, so a later deploy can switch the triggers to the new name, and one
+`SYNC_LOG.KEEP_MS` after that can drop the entry.
 
 ### The history transfer
 

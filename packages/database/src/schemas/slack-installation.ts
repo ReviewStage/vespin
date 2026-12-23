@@ -5,7 +5,6 @@ import {
   foreignKey,
   index,
   integer,
-  pgTable,
   primaryKey,
   text,
   uniqueIndex,
@@ -15,9 +14,10 @@ import { SLACK_THREAD_ORIGIN, type SlackThreadOrigin } from "../storage-vocabula
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization, user } from "./auth.js";
+import { integrations } from "./domains.js";
 import { inboxMessage } from "./inbox-message.js";
 
-export const slackInstallation = pgTable(
+export const slackInstallation = integrations.table(
   "slack_installation",
   {
     organizationId: text("organization_id")
@@ -49,7 +49,7 @@ export const slackInstallation = pgTable(
   ],
 );
 
-export const slackMember = pgTable(
+export const slackMember = integrations.table(
   "slack_member",
   {
     organizationId: text("organization_id")
@@ -72,7 +72,7 @@ export const slackMember = pgTable(
   ],
 );
 
-export const slackAgentThread = pgTable(
+export const slackAgentThread = integrations.table(
   "slack_agent_thread",
   {
     organizationId: text("organization_id")
@@ -103,7 +103,7 @@ export const slackAgentThread = pgTable(
   ],
 );
 
-export const slackChannelRepository = pgTable(
+export const slackChannelRepository = integrations.table(
   "slack_channel_repository",
   {
     organizationId: text("organization_id")
@@ -116,7 +116,7 @@ export const slackChannelRepository = pgTable(
   (t) => [primaryKey({ columns: [t.organizationId, t.channelId] })],
 );
 
-export const slackChatMessage = pgTable(
+export const slackChatMessage = integrations.table(
   "slack_chat_message",
   {
     agentId: uuid("agent_id").notNull(),
@@ -142,7 +142,7 @@ export const slackChatMessage = pgTable(
   ],
 );
 
-export const slackHeardMessage = pgTable(
+export const slackHeardMessage = integrations.table(
   "slack_heard_message",
   {
     organizationId: text("organization_id")

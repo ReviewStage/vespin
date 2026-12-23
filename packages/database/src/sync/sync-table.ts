@@ -1,5 +1,6 @@
 import { getColumnTable } from "drizzle-orm";
 import { getTableConfig, type PgColumn, type PgTable } from "drizzle-orm/pg-core";
+import { loggedNameOf } from "./logged-names.js";
 import type { TopicKind } from "./notification.js";
 
 export const SYNC_OBJECT_PREFIX = "app_sync_";
@@ -62,6 +63,7 @@ export interface SyncColumnTopic {
 }
 
 export interface SyncTableLookup {
+  readonly schema: string | undefined;
   readonly table: string;
   readonly key: string;
   readonly by: string;
@@ -69,12 +71,14 @@ export interface SyncTableLookup {
 }
 
 export interface SyncTableLog {
+  readonly name: string;
   readonly writes: SyncLogWrites;
   readonly key: readonly string[];
   readonly updatesOf: readonly string[];
 }
 
 export interface SyncTable {
+  readonly schema: string | undefined;
   readonly name: string;
   readonly watched: readonly string[];
   readonly ignored: readonly string[];
@@ -107,8 +111,11 @@ function lookupOf<T extends PgTable>(table: T, lookup: SyncLookup<T>): SyncTable
 
   if (lookup.topics.length === 0) throw new Error("a lookup names no topics");
 
+  const through = getTableConfig(lookup.through);
+
   return {
-    table: getTableConfig(lookup.through).name,
+    schema: through.schema,
+    table: through.name,
     key: lookup.key.name,
     by: lookup.by.name,
     topics: lookup.topics.map((topic) => ({
@@ -137,8 +144,6 @@ export function defineSyncTable<T extends PgTable>(
   { topics, ignore = [], log, logUpdatesOf = [], logKey }: SyncTableOptions<T>,
 ): SyncTable {
   const config = getTableConfig(table);
-
-  if (config.schema !== undefined) throw new Error(`${config.name} is synced outside public`);
 
   if (Buffer.byteLength(`${SYNC_OBJECT_PREFIX}${config.name}`) > IDENTIFIER_BYTES) {
     throw new Error(`${config.name} is too long a name for its sync function`);
@@ -206,6 +211,7 @@ export function defineSyncTable<T extends PgTable>(
   }
 
   return {
+    schema: config.schema,
     name: config.name,
     watched: config.columns.flatMap((column) => (ignored.has(column.name) ? [] : [column.name])),
     ignored: [...ignored],
@@ -220,6 +226,7 @@ export function defineSyncTable<T extends PgTable>(
       log === undefined
         ? undefined
         : {
+            name: loggedNameOf(config.name),
             writes: log,
             key: logKey === undefined ? primaryKeyOf(table) : logKey.map(({ name }) => name),
             updatesOf: logUpdatesOf.map((column) => column.name),

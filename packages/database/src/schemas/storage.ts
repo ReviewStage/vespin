@@ -18,7 +18,6 @@ import {
   index,
   integer,
   jsonb,
-  pgTable,
   text,
   unique,
   uniqueIndex,
@@ -32,9 +31,10 @@ import {
 } from "../storage-vocabulary.js";
 import { createdAt, literal, timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
+import { agents, comms } from "./domains.js";
 
-export const conversations = pgTable(
-  "conversations",
+export const conversations = agents.table(
+  "conversation",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     userId: text("user_id")
@@ -100,7 +100,7 @@ export function standingLine(table: {
   return sql`(${table.withdrawnAt} is null or ${table.turnId} is not null)`;
 }
 
-export const messages = pgTable(
+export const messages = comms.table(
   "messages",
   {
     id: uuid("id").primaryKey().defaultRandom(),
@@ -148,8 +148,8 @@ export interface StoredTurnUsage extends RunUsage {
   readonly byModel?: readonly RunModelUsage[];
 }
 
-export const turns = pgTable(
-  "turns",
+export const turns = agents.table(
+  "turn",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     userId: text("user_id")
@@ -205,8 +205,8 @@ export const turns = pgTable(
   ],
 );
 
-export const dispatchWaiters = pgTable(
-  "dispatch_waiters",
+export const dispatchWaiters = agents.table(
+  "dispatch_waiter",
   {
     place: bigint("place", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
     conversationId: uuid("conversation_id")

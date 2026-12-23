@@ -46,7 +46,7 @@ it.layer(getTestDB())("a held read's look on the instance's tail", (it) => {
 
         for (const write of WRITES) {
           const inserted = yield* sql<{ readonly txid: string }>`
-            insert into sync_log (txid, table_name, key, topics)
+            insert into ops.sync_log (txid, table_name, key, topics)
             values (pg_current_xact_id()::text::bigint, ${write.table}, ${JSON.stringify([{ id: write.wakes }])}::jsonb, ${JSON.stringify([write.topic])}::jsonb)
             returning txid::text as txid`;
 

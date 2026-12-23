@@ -1,9 +1,10 @@
-import { bigint, integer, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { bigint, integer, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
+import { comms } from "./domains.js";
 
-export const voiceCallTable = pgTable("voice_call", {
+export const voiceCallTable = comms.table("voice_call", {
   id: uuid("id").primaryKey().defaultRandom(),
   liveSessionId: text("live_session_id").notNull(),
   callerId: text("caller_id")

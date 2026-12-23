@@ -1,9 +1,10 @@
-import { index, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
+import { index, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
+import { work } from "./domains.js";
 import { task } from "./task.js";
 
-export const taskPin = pgTable(
+export const taskPin = work.table(
   "task_pin",
   {
     userId: text("user_id")

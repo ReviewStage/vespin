@@ -1,9 +1,10 @@
 import { sql } from "drizzle-orm";
-import { check, index, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
+import { check, index, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
+import { comms } from "./domains.js";
 
-export const agentMessageReaction = pgTable(
+export const agentMessageReaction = comms.table(
   "agent_message_reaction",
   {
     senderAgentId: uuid("sender_agent_id")

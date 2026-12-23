@@ -1,11 +1,12 @@
 import { sql } from "drizzle-orm";
-import { check, index, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { check, index, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { SLACK_MANAGER_APP_STATE, type SlackManagerAppState } from "../storage-vocabulary.js";
 import { literal, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization, user } from "./auth.js";
+import { integrations } from "./domains.js";
 
-export const slackManagerApp = pgTable(
+export const slackManagerApp = integrations.table(
   "slack_manager_app",
   {
     agentId: uuid("agent_id")

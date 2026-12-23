@@ -99,7 +99,7 @@ it.layer(getTestDB())("a Manager chat's pins", (it) => {
         const loggedPins = (txid: string | undefined) =>
           sql<{
             txid: string;
-          }>`select txid::text as txid from sync_log where table_name = 'manager_chat_pin' and txid::text = ${txid ?? ""}`;
+          }>`select txid::text as txid from ops.sync_log where table_name = 'manager_chat_pin' and txid::text = ${txid ?? ""}`;
 
         const txidOf = (outcome: Effect.Success<ReturnType<typeof pinManagerChat>>) =>
           outcome.status === MANAGER_CHAT_PIN_OUTCOME.DONE ? outcome.txid : undefined;

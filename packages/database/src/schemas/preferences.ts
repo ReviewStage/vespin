@@ -12,20 +12,12 @@ import type {
   WorkingStyle,
 } from "@repo/settings";
 import type { CompletionSound } from "@repo/wire/app-settings";
-import {
-  boolean,
-  foreignKey,
-  index,
-  jsonb,
-  pgTable,
-  primaryKey,
-  text,
-  uuid,
-} from "drizzle-orm/pg-core";
+import { boolean, foreignKey, index, jsonb, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import { createdAt, timestamptz } from "./_helpers.js";
 import { member, user } from "./auth.js";
+import { iam } from "./domains.js";
 
-export const accountPreference = pgTable("account_preference", {
+export const accountPreference = iam.table("account_preference", {
   userId: text("user_id")
     .primaryKey()
     .notNull()
@@ -74,7 +66,7 @@ export const accountPreference = pgTable("account_preference", {
   updatedAt: timestamptz("updated_at"),
 });
 
-export const workspaceMemberPreference = pgTable(
+export const workspaceMemberPreference = iam.table(
   "workspace_member_preference",
   {
     organizationId: text("organization_id").notNull(),

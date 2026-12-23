@@ -31,6 +31,12 @@ function quoteIdentifier(name: string): string {
   return `"${name.replaceAll('"', '""')}"`;
 }
 
+function quoteTable({ schema, name }: Pick<SyncTable, "schema" | "name">): string {
+  return schema === undefined
+    ? quoteIdentifier(name)
+    : `${quoteIdentifier(schema)}.${quoteIdentifier(name)}`;
+}
+
 function quoteLiteral(text: string): string {
   return `'${text.replaceAll("'", "''")}'`;
 }
@@ -89,7 +95,7 @@ function lookedUp(
 
   return [
     "sync_topics := sync_topics || coalesce((",
-    `\t\t\tSELECT jsonb_agg("sync_lookup"."topic") FROM ${parent}`,
+    `\t\t\tSELECT jsonb_agg("sync_lookup"."topic") FROM ${quoteTable({ schema: lookup.schema, name: lookup.table })}`,
     `\t\t\tCROSS JOIN LATERAL (VALUES ${pairs}) AS "sync_lookup"("topic")`,
     `\t\t\tWHERE ${parent}.${quoteIdentifier(lookup.key)} = ${record}.${quoteIdentifier(lookup.by)}`,
     "\t\t), '[]');",
@@ -142,7 +148,7 @@ function logColumns(): string {
   return columns.map((column) => quoteIdentifier(column.name)).join(", ");
 }
 
-function logStatements(table: SyncTable, log: SyncTableLog): readonly string[] {
+function logStatements(log: SyncTableLog): readonly string[] {
   return [
     "IF TG_OP <> 'INSERT' THEN",
     `\tsync_keys := sync_keys || jsonb_build_array(${keyJson(log.key, RECORD.OLD)});`,
@@ -150,8 +156,8 @@ function logStatements(table: SyncTable, log: SyncTableLog): readonly string[] {
     "IF TG_OP <> 'DELETE' THEN",
     `\tsync_keys := sync_keys || jsonb_build_array(${keyJson(log.key, RECORD.NEW)});`,
     "END IF;",
-    `INSERT INTO ${quoteIdentifier(getTableConfig(syncLog).name)} (${logColumns()}) SELECT`,
-    `\tpg_current_xact_id()::text::bigint, ${quoteLiteral(table.name)},`,
+    `INSERT INTO ${quoteTable(getTableConfig(syncLog))} (${logColumns()}) SELECT`,
+    `\tpg_current_xact_id()::text::bigint, ${quoteLiteral(log.name)},`,
     `\t(SELECT jsonb_agg(DISTINCT "value") FROM jsonb_array_elements(sync_keys)),`,
     `\tcoalesce((SELECT jsonb_agg(DISTINCT "value") FROM jsonb_array_elements(sync_topics) WHERE "value" ->> 1 IS NOT NULL), '[]');`,
   ];
@@ -165,8 +171,8 @@ function rowsLogged(log: SyncTableLog): string {
   return ["TG_OP <> 'UPDATE'", ...changed].join(" OR ");
 }
 
-function logBlock(table: SyncTable, log: SyncTableLog): string {
-  const statements = logStatements(table, log);
+function logBlock(log: SyncTableLog): string {
+  const statements = logStatements(log);
 
   if (log.writes === LOG.EVERY) return statements.map((line) => `\t${line}`).join("\n");
 
@@ -222,7 +228,7 @@ function functionStatement(table: SyncTable): string {
     "BEGIN",
     recordBlock(table, RECORD.OLD),
     recordBlock(table, RECORD.NEW),
-    ...(log === undefined ? [] : [logBlock(table, log)]),
+    ...(log === undefined ? [] : [logBlock(log)]),
     notifyBlock(table),
     "\tRETURN NULL;",
     "END",
@@ -239,7 +245,7 @@ function updateCondition(table: SyncTable): string {
 }
 
 export function renderSyncTable(table: SyncTable): SyncStatements {
-  const on = quoteIdentifier(table.name);
+  const on = quoteTable(table);
   const execute = `EXECUTE FUNCTION ${quoteIdentifier(syncFunctionName(table))}()`;
 
   return {

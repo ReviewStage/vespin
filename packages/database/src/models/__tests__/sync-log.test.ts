@@ -3,6 +3,7 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";
 import { syncLog } from "../../schemas/sync-log.js";
+import { tableNameOf } from "../../sync/logged-names.js";
 import { TOPIC } from "../../sync/notification.js";
 import { getTestDB } from "../../testing/index.js";
 import { readSyncWindow, type SyncWindow, syncWindowOf } from "../sync-log.js";
@@ -10,8 +11,8 @@ import { readSyncWindow, type SyncWindow, syncWindowOf } from "../sync-log.js";
 const PAST = 9_000_000_000;
 
 const ASK = {
-  tables: ["task", "messages", "turns"],
-  anyTopic: ["turns"],
+  tables: ["task", "messages", "turn"],
+  anyTopic: ["turn"],
   topics: [
     [TOPIC.WORKSPACE, "w-1"],
     [TOPIC.ACCOUNT, "a-1"],
@@ -23,12 +24,13 @@ const ASK = {
 const HELD = [
   ["on-account", true],
   ["on-any-topic", false],
+  ["on-any-topic-renamed", false],
   ["on-conversation", true],
   ["on-reach", true],
   ["on-workspace", true],
 ] as const;
 
-const HELD_TXIDS = [1, 2, 3, 4, 9].map((txid) => String(PAST + txid)).toSorted();
+const HELD_TXIDS = [1, 2, 3, 4, 10].map((txid) => String(PAST + txid)).toSorted();
 
 function heldOf(window: Pick<SyncWindow, "rows" | "txids">) {
   return {
@@ -62,20 +64,21 @@ it.layer(getTestDB())("a sync window", (it) => {
           logged(3, "task", "on-reach", [[TOPIC.REACH, "a-1"]]),
           logged(4, "messages", "on-conversation", [[TOPIC.CONVERSATION, "c-1"]]),
           logged(5, "turns", "on-any-topic", [[TOPIC.CONVERSATION, "c-2"]]),
-          logged(6, "task", "elsewhere", [[TOPIC.WORKSPACE, "w-2"]]),
-          logged(7, "task", "same-id-other-kind", [[TOPIC.TASK, "w-1"]]),
-          logged(8, "agent", "unread-table", [[TOPIC.WORKSPACE, "w-1"]]),
-          logged(9, "task", "on-workspace", [[TOPIC.WORKSPACE, "w-1"]]),
+          logged(6, "turn", "on-any-topic-renamed", [[TOPIC.CONVERSATION, "c-2"]]),
+          logged(7, "task", "elsewhere", [[TOPIC.WORKSPACE, "w-2"]]),
+          logged(8, "task", "same-id-other-kind", [[TOPIC.TASK, "w-1"]]),
+          logged(9, "agent", "unread-table", [[TOPIC.WORKSPACE, "w-1"]]),
+          logged(10, "task", "on-workspace", [[TOPIC.WORKSPACE, "w-1"]]),
         ];
 
         yield* db
           .insert(syncLog)
-          .values([...rows, logged(10, "task", "past-settled", [[TOPIC.WORKSPACE, "w-1"]])]);
+          .values([...rows, logged(11, "task", "past-settled", [[TOPIC.WORKSPACE, "w-1"]])]);
 
         const expected = { rows: HELD, txids: HELD_TXIDS };
 
         assert.deepEqual(
-          heldOf(yield* readSyncWindow({ past: PAST + 1, settled: PAST + 10, ...ASK })),
+          heldOf(yield* readSyncWindow({ past: PAST + 1, settled: PAST + 11, ...ASK })),
           expected,
           "the window the store reads",
         );
@@ -84,7 +87,7 @@ it.layer(getTestDB())("a sync window", (it) => {
           heldOf(
             syncWindowOf(
               rows.map(({ txid, tableName, key, topics }) => ({
-                table: tableName,
+                table: tableNameOf(tableName),
                 key,
                 topics,
                 txids: [String(txid)],

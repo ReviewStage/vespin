@@ -1,9 +1,10 @@
-import { boolean, integer, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
+import { boolean, integer, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import { createdAt, updatedAt } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
+import { agents } from "./domains.js";
 
-export const agentEnvironmentVariable = pgTable(
+export const agentEnvironmentVariable = agents.table(
   "agent_environment_variable",
   {
     agentId: uuid("agent_id")

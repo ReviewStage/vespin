@@ -6,13 +6,14 @@ import {
   type InstalledSkillSource,
 } from "@repo/features/installed-skill-wire";
 import { sql } from "drizzle-orm";
-import { boolean, check, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, jsonb, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { bound, bytea, createdAt, literal, updatedAt } from "./_helpers.js";
 import { organization, user } from "./auth.js";
+import { integrations } from "./domains.js";
 
 const MAX_MAIN_FILE_BYTES = 64 * 1024;
 
-export const installedSkill = pgTable(
+export const installedSkill = integrations.table(
   "installed_skill",
   {
     id: uuid("id").primaryKey().defaultRandom(),
@@ -49,7 +50,7 @@ export const installedSkill = pgTable(
   ],
 );
 
-export const installedSkillFile = pgTable(
+export const installedSkillFile = integrations.table(
   "installed_skill_file",
   {
     id: uuid("id").primaryKey().defaultRandom(),

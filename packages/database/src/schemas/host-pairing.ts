@@ -1,8 +1,9 @@
 import type { DeviceArch, DevicePlatform } from "@repo/features/device-agent-wire";
-import { index, integer, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { index, integer, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
 import { device } from "./device.js";
+import { runtime } from "./domains.js";
 
 export const HOST_PAIRING_STATUS = {
   PENDING: "pending",
@@ -12,7 +13,7 @@ export const HOST_PAIRING_STATUS = {
 
 export type HostPairingStatus = (typeof HOST_PAIRING_STATUS)[keyof typeof HOST_PAIRING_STATUS];
 
-export const hostPairing = pgTable(
+export const hostPairing = runtime.table(
   "host_pairing",
   {
     id: uuid("id").primaryKey().defaultRandom(),
@@ -38,7 +39,7 @@ export const hostPairing = pgTable(
   ],
 );
 
-export const hostPairingGuess = pgTable("host_pairing_guess", {
+export const hostPairingGuess = runtime.table("host_pairing_guess", {
   userId: text("user_id")
     .primaryKey()
     .references(() => user.id, { onDelete: "cascade" }),

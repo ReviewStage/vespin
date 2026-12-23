@@ -1,10 +1,11 @@
 import type { ReplyButtonAction } from "@repo/features/reply-button-wire";
-import { index, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { index, jsonb, text, uuid } from "drizzle-orm/pg-core";
 import { createdAt, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
+import { comms } from "./domains.js";
 
-export const replyButtonTable = pgTable(
+export const replyButtonTable = comms.table(
   "reply_button",
   {
     id: uuid("id").primaryKey().defaultRandom(),

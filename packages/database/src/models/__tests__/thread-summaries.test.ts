@@ -47,7 +47,7 @@ const storedSummary = (agentId: string, rootId = ROOT) =>
 
     const [root] = yield* sql<{
       summary: InboxThreadSummary | null;
-    }>`select thread_summary as summary from inbox_message where agent_id = ${agentId} and chat_id = ${rootId}`;
+    }>`select thread_summary as summary from comms.inbox_message where agent_id = ${agentId} and chat_id = ${rootId}`;
 
     const summary = root?.summary ?? null;
 
@@ -108,12 +108,12 @@ it.layer(getTestDB())("a thread root's stored summary", (it) => {
           asked: [],
         });
 
-        yield* sql`insert into inbox_item (user_id, organization_id, agent_id, key, revision, version, title, needs_reply, status, posted_at, updated_at)
+        yield* sql`insert into comms.inbox_item (user_id, organization_id, agent_id, key, revision, version, title, needs_reply, status, posted_at, updated_at)
           values (${owner}, ${workspaceId}, ${agentId}, 'c1c1c1c1', 1, 5, 'Go?', true, ${INBOX_STATUS.OPEN}, now(), now())`;
 
         assert.deepEqual((yield* storedSummary(agentId))?.asked, ["c1c1c1c1"]);
 
-        yield* sql`delete from inbox_message where agent_id = ${agentId} and chat_id = 'b1b1b1b1'`;
+        yield* sql`delete from comms.inbox_message where agent_id = ${agentId} and chat_id = 'b1b1b1b1'`;
 
         assert.deepEqual(yield* storedSummary(agentId), {
           count: 1,
@@ -122,7 +122,7 @@ it.layer(getTestDB())("a thread root's stored summary", (it) => {
           asked: ["c1c1c1c1"],
         });
 
-        yield* sql`delete from inbox_message where agent_id = ${agentId} and chat_id = 'c1c1c1c1'`;
+        yield* sql`delete from comms.inbox_message where agent_id = ${agentId} and chat_id = 'c1c1c1c1'`;
 
         assert.equal(yield* storedSummary(agentId), null, "a root left with no replies has none");
       }),
@@ -134,7 +134,7 @@ it.layer(getTestDB())("a thread root's stored summary", (it) => {
       const { owner, agentId } = yield* openThread;
 
       yield* write(owner, said(agentId, { id: "d1d1d1d1", text: "Another topic" }));
-      yield* sql`update inbox_message set id = gen_random_uuid(), thread_root = 'd1d1d1d1' where agent_id = ${agentId} and chat_id = 'c1c1c1c1'`;
+      yield* sql`update comms.inbox_message set id = gen_random_uuid(), thread_root = 'd1d1d1d1' where agent_id = ${agentId} and chat_id = 'c1c1c1c1'`;
 
       assert.deepEqual(
         [

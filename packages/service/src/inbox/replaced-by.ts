@@ -5,11 +5,7 @@ import { type AnyColumn, getTableName, type SQL, sql } from "drizzle-orm";
 
 export const REPLACED_IN_THREAD = "Asked again later in this thread.";
 
-const ITEMS = getTableName(inboxItem);
-
-const MESSAGES = getTableName(inboxMessage);
-
-const REPLACED = ITEMS;
+const REPLACED = getTableName(inboxItem);
 
 const REPLACING = "replacing_item";
 
@@ -27,11 +23,11 @@ function chatThreadOf(table: string): SQL {
 
 export const REPLACED_BY = sql<InboxReplacement | null>`case when ${at(REPLACED, inboxItem.closedReason)} = ${REPLACED_IN_THREAD} then (
   select jsonb_build_object('id', ${at(REPLACING, inboxItem.id)}, 'key', ${at(REPLACING, inboxItem.key)}, 'title', ${at(REPLACING, inboxItem.title)})
-  from ${sql.identifier(ITEMS)} as ${sql.identifier(REPLACING)}
-  inner join ${sql.identifier(MESSAGES)} as ${sql.identifier(SIBLING)}
+  from ${inboxItem} as ${sql.identifier(REPLACING)}
+  inner join ${inboxMessage} as ${sql.identifier(SIBLING)}
     on ${at(SIBLING, inboxMessage.agentId)} = ${at(REPLACING, inboxItem.agentId)}
     and ${at(SIBLING, inboxMessage.chatId)} = ${at(REPLACING, inboxItem.key)}
-  inner join ${sql.identifier(MESSAGES)} as ${sql.identifier(NAMED)}
+  inner join ${inboxMessage} as ${sql.identifier(NAMED)}
     on ${at(NAMED, inboxMessage.agentId)} = ${at(REPLACED, inboxItem.agentId)}
     and ${at(NAMED, inboxMessage.chatId)} = ${at(REPLACED, inboxItem.key)}
     and ${chatThreadOf(NAMED)} = ${chatThreadOf(SIBLING)}
@@ -48,7 +44,7 @@ const ASKED_IN = "item_chat_message";
 
 export const CHAT_THREAD = sql<string | null>`(
   select ${chatThreadOf(ASKED_IN)}
-  from ${sql.identifier(MESSAGES)} as ${sql.identifier(ASKED_IN)}
+  from ${inboxMessage} as ${sql.identifier(ASKED_IN)}
   where ${at(ASKED_IN, inboxMessage.agentId)} = ${at(REPLACED, inboxItem.agentId)}
     and ${at(ASKED_IN, inboxMessage.chatId)} = ${at(REPLACED, inboxItem.key)}
 )`;

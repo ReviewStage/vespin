@@ -1,9 +1,10 @@
 import type { CustomMcpAuth, CustomMcpStatus } from "@repo/features/custom-mcp-wire";
-import { integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { integer, jsonb, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
 import { user } from "./auth.js";
+import { integrations } from "./domains.js";
 
-export const customMcpServer = pgTable(
+export const customMcpServer = integrations.table(
   "custom_mcp_server",
   {
     id: uuid("id").primaryKey().defaultRandom(),

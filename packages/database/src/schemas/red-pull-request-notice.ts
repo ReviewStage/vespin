@@ -1,9 +1,10 @@
-import { index, integer, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
+import { index, integer, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization } from "./auth.js";
+import { comms } from "./domains.js";
 
-export const redPullRequestNotice = pgTable(
+export const redPullRequestNotice = comms.table(
   "red_pull_request_notice",
   {
     organizationId: text("organization_id")

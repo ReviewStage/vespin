@@ -437,7 +437,7 @@ it.layer(getTestDB())("the account's live reads", (it) => {
         yield* queueMachineCommand(dana, shell);
         const queuedAt = new Date(yield* Clock.currentTimeMillis).toISOString();
         yield* db.execute(
-          sql`INSERT INTO machine_command (id, user_id, kind, timeout_seconds, queued_at)
+          sql`INSERT INTO runtime.machine_command (id, user_id, kind, timeout_seconds, queued_at)
               VALUES (${randomUUID()}, ${dana}, 'browser', 30, ${queuedAt})`,
         );
 

@@ -103,7 +103,7 @@ it.effect("reads a stored row past 16 MiB, as a long turn's open message grows",
   Effect.gen(function* () {
     const parts = "a".repeat(PARTS_BYTES);
     const client = yield* webPgClient({ stream: answersOneRow(parts) });
-    const rows = yield* client<{ readonly parts: string }>`select parts from messages`;
+    const rows = yield* client<{ readonly parts: string }>`select parts from comms.messages`;
 
     expect(rows.map((row) => row.parts.length)).toEqual([PARTS_BYTES]);
   }).pipe(Effect.scoped, Effect.provide(Reactivity.layer)),

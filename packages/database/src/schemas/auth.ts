@@ -5,15 +5,15 @@ import {
   index,
   integer,
   jsonb,
-  pgTable,
   text,
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { iam } from "./domains.js";
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
 
-export const user = pgTable("user", {
+export const user = iam.table("user", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   email: text("email").notNull().unique(),
@@ -33,7 +33,7 @@ export const user = pgTable("user", {
   timeZone: text("time_zone"),
 });
 
-export const session = pgTable(
+export const session = iam.table(
   "session",
   {
     id: text("id").primaryKey(),
@@ -54,7 +54,7 @@ export const session = pgTable(
   (table) => [index("session_userId_idx").on(table.userId)],
 );
 
-export const account = pgTable(
+export const account = iam.table(
   "account",
   {
     id: text("id").primaryKey(),
@@ -78,7 +78,7 @@ export const account = pgTable(
   (table) => [index("account_userId_idx").on(table.userId)],
 );
 
-export const verification = pgTable(
+export const verification = iam.table(
   "verification",
   {
     id: text("id").primaryKey(),
@@ -94,7 +94,7 @@ export const verification = pgTable(
   (table) => [index("verification_identifier_idx").on(table.identifier)],
 );
 
-export const jwks = pgTable("jwks", {
+export const jwks = iam.table("jwks", {
   id: text("id").primaryKey(),
   publicKey: text("public_key").notNull(),
   privateKey: text("private_key").notNull(),
@@ -104,7 +104,7 @@ export const jwks = pgTable("jwks", {
   crv: text("crv"),
 });
 
-export const oauthClient = pgTable(
+export const oauthClient = iam.table(
   "oauth_client",
   {
     id: text("id").primaryKey(),
@@ -149,7 +149,7 @@ export const oauthClient = pgTable(
   (table) => [index("oauthClient_userId_idx").on(table.userId)],
 );
 
-export const oauthRefreshToken = pgTable(
+export const oauthRefreshToken = iam.table(
   "oauth_refresh_token",
   {
     id: text("id").primaryKey(),
@@ -185,7 +185,7 @@ export const oauthRefreshToken = pgTable(
   ],
 );
 
-export const oauthAccessToken = pgTable(
+export const oauthAccessToken = iam.table(
   "oauth_access_token",
   {
     id: text("id").primaryKey(),
@@ -219,7 +219,7 @@ export const oauthAccessToken = pgTable(
   ],
 );
 
-export const oauthConsent = pgTable(
+export const oauthConsent = iam.table(
   "oauth_consent",
   {
     id: text("id").primaryKey(),
@@ -240,7 +240,7 @@ export const oauthConsent = pgTable(
   ],
 );
 
-export const oauthResource = pgTable("oauth_resource", {
+export const oauthResource = iam.table("oauth_resource", {
   id: text("id").primaryKey(),
   identifier: text("identifier").notNull().unique(),
   name: text("name").notNull(),
@@ -258,7 +258,7 @@ export const oauthResource = pgTable("oauth_resource", {
   metadata: jsonb("metadata"),
 });
 
-export const oauthClientResource = pgTable(
+export const oauthClientResource = iam.table(
   "oauth_client_resource",
   {
     id: text("id").primaryKey(),
@@ -281,19 +281,19 @@ export const oauthClientResource = pgTable(
   ],
 );
 
-export const oauthClientAssertion = pgTable("oauth_client_assertion", {
+export const oauthClientAssertion = iam.table("oauth_client_assertion", {
   id: text("id").primaryKey(),
   expiresAt: timestamptz("expires_at").notNull(),
 });
 
-export const rateLimit = pgTable("rate_limit", {
+export const rateLimit = iam.table("rate_limit", {
   id: text("id").primaryKey(),
   key: text("key").notNull().unique(),
   count: integer("count").notNull(),
   lastRequest: bigint("last_request", { mode: "number" }).notNull(),
 });
 
-export const organization = pgTable("organization", {
+export const organization = iam.table("organization", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   slug: text("slug").notNull().unique(),
@@ -302,7 +302,7 @@ export const organization = pgTable("organization", {
   metadata: text("metadata"),
 });
 
-export const member = pgTable(
+export const member = iam.table(
   "member",
   {
     id: text("id").primaryKey(),
@@ -323,7 +323,7 @@ export const member = pgTable(
   ],
 );
 
-export const invitation = pgTable(
+export const invitation = iam.table(
   "invitation",
   {
     id: text("id").primaryKey(),

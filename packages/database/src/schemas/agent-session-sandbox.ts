@@ -1,9 +1,10 @@
 import { sql } from "drizzle-orm";
-import { boolean, index, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { boolean, index, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
+import { runtime } from "./domains.js";
 
-export const agentSessionSandboxTable = pgTable(
+export const agentSessionSandboxTable = runtime.table(
   "agent_session_sandbox",
   {
     sessionId: text("session_id").primaryKey(),

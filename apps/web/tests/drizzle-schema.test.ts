@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { DRIZZLE_MIGRATIONS, EFFECT_MIGRATIONS_TABLE } from "@repo/database/core/migrator";
 import * as schema from "@repo/database/schemas";
 import { openHostedStoreTestDatabase } from "@repo/database/testing";
-import { getColumns, getTableName, is } from "drizzle-orm";
+import { getColumns, is } from "drizzle-orm";
 import { getTableConfig, PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -47,6 +47,7 @@ interface Column {
 }
 
 interface Table {
+  readonly schema: string;
   readonly columns: ReadonlyMap<string, Column>;
   readonly primaryKey: ReadonlySet<string>;
 }
@@ -57,8 +58,9 @@ function declaredTables(): ReadonlyMap<string, Table> {
   for (const exported of Object.values(schema)) {
     if (!is(exported, PgTable)) continue;
     const primaryKey = new Set<string>();
+    const config = getTableConfig(exported);
 
-    for (const composite of getTableConfig(exported).primaryKeys) {
+    for (const composite of config.primaryKeys) {
       for (const column of composite.columns) primaryKey.add(column.name);
     }
 
@@ -72,13 +74,18 @@ function declaredTables(): ReadonlyMap<string, Table> {
       columns.set(column.name, { type, notNull: column.notNull });
     }
 
-    tables.set(getTableName(exported), { columns, primaryKey });
+    tables.set(config.name, {
+      schema: config.schema ?? DRIZZLE_MIGRATIONS.SCHEMA,
+      columns,
+      primaryKey,
+    });
   }
 
   return tables;
 }
 
 const ColumnRow = Schema.Struct({
+  table_schema: Schema.String,
   table_name: Schema.String,
   column_name: Schema.String,
   data_type: Schema.String,
@@ -87,6 +94,7 @@ const ColumnRow = Schema.Struct({
 });
 
 const KeyColumnRow = Schema.Struct({
+  table_schema: Schema.String,
   table_name: Schema.String,
   column_name: Schema.String,
 });
@@ -106,30 +114,38 @@ async function migratedTables(): Promise<ReadonlyMap<string, Table>> {
       const sql = yield* SqlClient.SqlClient;
 
       const columns = yield* sql`
-        select table_name, column_name, data_type, udt_name, is_nullable
-        from information_schema.columns
-        where table_schema = 'public'
-        order by table_name, ordinal_position
+        select columns.table_schema, columns.table_name, column_name,
+          data_type, udt_name, is_nullable
+        from information_schema.columns as columns
+        join information_schema.tables as tables
+          on tables.table_schema = columns.table_schema and tables.table_name = columns.table_name
+        where columns.table_schema not in ('pg_catalog', 'information_schema')
+          and tables.table_type = 'BASE TABLE'
+        order by columns.table_name, ordinal_position
       `;
 
       const keyColumns = yield* sql`
-        select constraints.table_name, usage.column_name
+        select constraints.table_schema, constraints.table_name,
+          usage.column_name
         from information_schema.table_constraints as constraints
         join information_schema.key_column_usage as usage
           on usage.constraint_schema = constraints.constraint_schema
           and usage.constraint_name = constraints.constraint_name
-        where constraints.table_schema = 'public'
-          and constraints.constraint_type = 'PRIMARY KEY'
+          and usage.table_name = constraints.table_name
+        where constraints.constraint_type = 'PRIMARY KEY'
       `;
 
       return { columns, keyColumns };
     }),
   );
 
-  const tables = new Map<string, { columns: Map<string, Column>; primaryKey: Set<string> }>();
+  const tables = new Map<
+    string,
+    { schema: string; columns: Map<string, Column>; primaryKey: Set<string> }
+  >();
 
-  const of = (name: string) => {
-    const table = tables.get(name) ?? { columns: new Map(), primaryKey: new Set<string>() };
+  const of = ({ table_schema: schema, table_name: name }: typeof KeyColumnRow.Type) => {
+    const table = tables.get(name) ?? { schema, columns: new Map(), primaryKey: new Set<string>() };
     tables.set(name, table);
 
     return table;
@@ -137,7 +153,7 @@ async function migratedTables(): Promise<ReadonlyMap<string, Table>> {
 
   for (const row of read.columns.map((row) => decodeColumn(row))) {
     if (UNDECLARED_TABLES.has(row.table_name)) continue;
-    of(row.table_name).columns.set(row.column_name, {
+    of(row).columns.set(row.column_name, {
       type: columnType(row),
       notNull: row.is_nullable === IS_NULLABLE.NO,
     });
@@ -145,7 +161,7 @@ async function migratedTables(): Promise<ReadonlyMap<string, Table>> {
 
   for (const row of read.keyColumns.map((row) => decodeKeyColumn(row))) {
     if (UNDECLARED_TABLES.has(row.table_name)) continue;
-    of(row.table_name).primaryKey.add(row.column_name);
+    of(row).primaryKey.add(row.column_name);
   }
 
   return tables;
@@ -161,6 +177,12 @@ test("every declared column carries the type and the nullability the migrated da
 
   for (const table of SHARED_TABLES) {
     const migrated = MIGRATED.get(table)?.columns;
+    const declaredIn = DECLARED.get(table)?.schema;
+    const migratedIn = MIGRATED.get(table)?.schema;
+
+    if (declaredIn !== migratedIn) {
+      drift.push(`${table}: declared in ${declaredIn}, migrated in ${migratedIn}`);
+    }
 
     for (const [column, declared] of DECLARED.get(table)?.columns ?? []) {
       const actual = migrated?.get(column);

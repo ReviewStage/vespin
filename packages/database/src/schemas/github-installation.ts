@@ -1,12 +1,13 @@
-import { bigint, index, pgTable, text } from "drizzle-orm/pg-core";
+import { bigint, index, text } from "drizzle-orm/pg-core";
 import type {
   GitHubAccountType,
   GitHubInstallationStatus,
 } from "../github-installation-vocabulary.js";
 import { timestamptz } from "./_helpers.js";
 import { organization } from "./auth.js";
+import { integrations } from "./domains.js";
 
-export const githubInstallation = pgTable(
+export const githubInstallation = integrations.table(
   "github_installation",
   {
     installationId: bigint("installation_id", { mode: "number" }).primaryKey(),

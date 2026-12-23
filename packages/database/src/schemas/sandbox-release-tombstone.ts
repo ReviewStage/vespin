@@ -1,8 +1,9 @@
 import { sql } from "drizzle-orm";
-import { check, index, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { check, index, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
+import { runtime } from "./domains.js";
 
-export const sandboxReleaseTombstoneTable = pgTable(
+export const sandboxReleaseTombstoneTable = runtime.table(
   "sandbox_release_tombstone",
   {
     id: uuid("id").primaryKey().defaultRandom(),

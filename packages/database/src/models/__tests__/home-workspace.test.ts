@@ -150,7 +150,7 @@ it.layer(getTestDB())("a member's home workspace", (it) => {
         const home = yield* openWorkspace(userId);
         const { ANTHROPIC } = PROVIDER_KEY_PROVIDER;
         const { API_KEY } = PROVIDER_KEY_KIND;
-        yield* client`insert into account_provider_key (user_id, provider, kind, key_version, sealed_data_key, sealed_key, hint, status, status_at, created_at) values (${userId}, ${ANTHROPIC}, ${API_KEY}, 1, 'wrap', 'legacy', '…l', ${PROVIDER_KEY_STATUS.UNVERIFIED}, now(), now())`;
+        yield* client`insert into integrations.provider_key (user_id, provider, kind, key_version, sealed_data_key, sealed_key, hint, status, status_at, created_at) values (${userId}, ${ANTHROPIC}, ${API_KEY}, 1, 'wrap', 'legacy', '…l', ${PROVIDER_KEY_STATUS.UNVERIFIED}, now(), now())`;
 
         const rows = yield* listProviderKeyRows(userId, home, API_KEY);
         expect(rows.map((row) => row.sealedKey)).toEqual(["legacy"]);

@@ -1083,9 +1083,9 @@ const findAmongAncestors = SqlSchema.findOneOption({
       SqlClient.SqlClient,
       (client) => client`
         with recursive upward(id, parent_task_id) as (
-          select id, parent_task_id from task where id = ${parentTaskId}
+          select id, parent_task_id from work.task where id = ${parentTaskId}
           union
-          select task.id, task.parent_task_id from task
+          select task.id, task.parent_task_id from work.task
             join upward on task.id = upward.parent_task_id
         )
         select id::text as id from upward where id = ${taskId} limit 1`,

@@ -1,9 +1,10 @@
-import { pgTable, primaryKey, text } from "drizzle-orm/pg-core";
+import { primaryKey, text } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
+import { integrations } from "./domains.js";
 import { slackInstallation } from "./slack-installation.js";
 
-export const slackConfigToken = pgTable(
+export const slackConfigToken = integrations.table(
   "slack_config_token",
   {
     organizationId: text("organization_id")

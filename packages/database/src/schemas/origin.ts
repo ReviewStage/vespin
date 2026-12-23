@@ -1,14 +1,5 @@
 import { type SQL, sql } from "drizzle-orm";
-import {
-  check,
-  foreignKey,
-  index,
-  integer,
-  pgTable,
-  text,
-  uniqueIndex,
-  uuid,
-} from "drizzle-orm/pg-core";
+import { check, foreignKey, index, integer, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import {
   ORIGIN_KIND,
   ORIGIN_LINK_HOW,
@@ -21,6 +12,7 @@ import { createdAt, literal } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization, user } from "./auth.js";
 import { automationRun } from "./automation.js";
+import { work } from "./domains.js";
 import { inboxMessage } from "./inbox-message.js";
 import { task } from "./task.js";
 
@@ -29,7 +21,7 @@ const literals = (values: Readonly<Record<string, string>>) =>
 
 const allOf = (...conditions: readonly SQL[]) => sql.join([...conditions], sql` and `);
 
-export const origin = pgTable(
+export const origin = work.table(
   "origin",
   {
     id: uuid("id").primaryKey().defaultRandom(),
@@ -83,7 +75,7 @@ export const origin = pgTable(
   ],
 );
 
-export const originLink = pgTable(
+export const originLink = work.table(
   "origin_link",
   {
     id: uuid("id").primaryKey().defaultRandom(),

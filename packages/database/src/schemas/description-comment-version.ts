@@ -1,8 +1,9 @@
-import { index, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { index, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { descriptionComment } from "./attachment.js";
+import { comms } from "./domains.js";
 
-export const descriptionCommentVersion = pgTable(
+export const descriptionCommentVersion = comms.table(
   "description_comment_version",
   {
     id: uuid("id").primaryKey().defaultRandom(),

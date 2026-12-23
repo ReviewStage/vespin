@@ -1,8 +1,9 @@
-import { index, pgTable, text } from "drizzle-orm/pg-core";
+import { index, text } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
+import { integrations } from "./domains.js";
 
-export const githubConnectIntent = pgTable(
+export const githubConnectIntent = integrations.table(
   "github_connect_intent",
   {
     id: text("id").primaryKey(),

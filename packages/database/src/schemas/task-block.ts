@@ -1,9 +1,10 @@
 import { sql } from "drizzle-orm";
-import { check, index, pgTable, primaryKey, uuid } from "drizzle-orm/pg-core";
+import { check, index, primaryKey, uuid } from "drizzle-orm/pg-core";
 import { createdAt } from "./_helpers.js";
+import { work } from "./domains.js";
 import { task } from "./task.js";
 
-export const taskBlock = pgTable(
+export const taskBlock = work.table(
   "task_block",
   {
     blockerTaskId: uuid("blocker_task_id")

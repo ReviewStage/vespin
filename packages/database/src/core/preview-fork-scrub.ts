@@ -95,7 +95,7 @@ export const recordProductionDatabase = /* @__PURE__ */ Effect.fn("web/recordPro
     const sql = yield* SqlClient.SqlClient;
 
     yield* sql`
-      insert into production_database (database_host) values (${host})
+      insert into ops.production_database (database_host) values (${host})
       on conflict (database_host) do nothing
     `;
 
@@ -152,7 +152,7 @@ const scrub = (databaseHost: string) =>
     const sql = yield* SqlClient.SqlClient;
 
     const production = yield* sql<{ readonly database_host: string }>`
-      select database_host from production_database
+      select database_host from ops.production_database
     `;
 
     if (production.length === 0) {
@@ -171,7 +171,7 @@ const scrub = (databaseHost: string) =>
     }
 
     const marked = yield* sql<{ readonly database_host: string }>`
-      insert into preview_fork_scrub (database_host) values (${databaseHost})
+      insert into ops.preview_fork_scrub (database_host) values (${databaseHost})
       on conflict (database_host) do nothing
       returning database_host
     `;
@@ -183,7 +183,7 @@ const scrub = (databaseHost: string) =>
     const turns = counted(
       yield* sql<CountRow>`
         with settled as (
-          update turns
+          update agents.turn
           set status = ${TURN_STATUS.CANCELED},
             settled_at = now(),
             cancel_requested_at = coalesce(cancel_requested_at, now())
@@ -191,11 +191,11 @@ const scrub = (databaseHost: string) =>
           returning id, conversation_id
         ),
         projected as (
-          update conversations
+          update agents.conversation
           set native_projection = native_projection - 'turn'
           from settled
-          where conversations.id = settled.conversation_id
-            and conversations.native_projection->'turn'->>'id' = settled.id::text
+          where conversation.id = settled.conversation_id
+            and conversation.native_projection->'turn'->>'id' = settled.id::text
         )
         select count(*) as count from settled
       `,
@@ -203,21 +203,21 @@ const scrub = (databaseHost: string) =>
 
     const runnerLeases = counted(
       yield* sql<CountRow>`
-        with gone as (delete from agent_runner_lease returning 1)
+        with gone as (delete from agents.runner_lease returning 1)
         select count(*) as count from gone
       `,
     );
 
     const sessionClaims = counted(
       yield* sql<CountRow>`
-        with gone as (delete from session_claim returning 1)
+        with gone as (delete from runtime.session_claim returning 1)
         select count(*) as count from gone
       `,
     );
 
     const queuedMessages = counted(
       yield* sql<CountRow>`
-        with gone as (delete from queued_message returning 1)
+        with gone as (delete from agents.queued_message returning 1)
         select count(*) as count from gone
       `,
     );
@@ -225,7 +225,7 @@ const scrub = (databaseHost: string) =>
     const pausedQueues = counted(
       yield* sql<CountRow>`
         with resumed as (
-          update agent_queue set paused_because = null, paused_refusal = null
+          update agents.queue set paused_because = null, paused_refusal = null
           where paused_because is not null or paused_refusal is not null
           returning 1
         )
@@ -235,7 +235,7 @@ const scrub = (databaseHost: string) =>
 
     const wakeups = counted(
       yield* sql<CountRow>`
-        with gone as (delete from agent_wakeup returning 1)
+        with gone as (delete from agents.wakeup returning 1)
         select count(*) as count from gone
       `,
     );
@@ -243,7 +243,7 @@ const scrub = (databaseHost: string) =>
     const automations = counted(
       yield* sql<CountRow>`
         with disabled as (
-          update automation set enabled = false, updated_at = now()
+          update work.automation set enabled = false, updated_at = now()
           where enabled
           returning 1
         )
@@ -254,7 +254,7 @@ const scrub = (databaseHost: string) =>
     const automationRuns = counted(
       yield* sql<CountRow>`
         with skipped as (
-          update automation_run
+          update work.automation_run
           set status = ${AUTOMATION_RUN_STATUS.SKIPPED},
             reason = ${AUTOMATION_RUN_REASON.PAUSED},
             settled_at = now()

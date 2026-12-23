@@ -1,9 +1,10 @@
-import { bigint, index, integer, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
+import { bigint, index, integer, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { organization, user } from "./auth.js";
 import { device } from "./device.js";
+import { runtime } from "./domains.js";
 
-export const hostWorkspaceSeedTable = pgTable(
+export const hostWorkspaceSeedTable = runtime.table(
   "host_workspace_seed",
   {
     organizationId: text("organization_id")
@@ -29,7 +30,7 @@ export const hostWorkspaceSeedTable = pgTable(
   ],
 );
 
-export const hostWorkspaceSeedFailureTable = pgTable(
+export const hostWorkspaceSeedFailureTable = runtime.table(
   "host_workspace_seed_failure",
   {
     organizationId: text("organization_id")

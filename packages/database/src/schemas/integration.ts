@@ -1,10 +1,11 @@
 import type { IntegrationRowStatus } from "@repo/features/integration-row-wire";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
-import { index, jsonb, pgTable, text, uniqueIndex } from "drizzle-orm/pg-core";
+import { index, jsonb, text, uniqueIndex } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
+import { integrations } from "./domains.js";
 
-export const integrationConnection = pgTable(
+export const integrationConnection = integrations.table(
   "integration_connection",
   {
     id: text("id").primaryKey(),

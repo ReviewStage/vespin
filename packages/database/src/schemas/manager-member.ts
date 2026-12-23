@@ -1,10 +1,11 @@
-import { index, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
+import { index, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import { MANAGER_MEMBER_ROLE, type ManagerMemberRole } from "../storage-vocabulary.js";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
+import { agents } from "./domains.js";
 
-export const managerMember = pgTable(
+export const managerMember = agents.table(
   "manager_member",
   {
     agentId: uuid("agent_id")

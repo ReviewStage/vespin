@@ -4,22 +4,15 @@ import type {
   ApprovalStatus,
 } from "@repo/features/agent-approval-wire";
 import { sql } from "drizzle-orm";
-import {
-  type AnyPgColumn,
-  index,
-  jsonb,
-  pgTable,
-  text,
-  uniqueIndex,
-  uuid,
-} from "drizzle-orm/pg-core";
+import { type AnyPgColumn, index, jsonb, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { createdAt, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
+import { agents } from "./domains.js";
 import { conversations, turns } from "./storage.js";
 
-export const agentApproval = pgTable(
-  "agent_approval",
+export const agentApproval = agents.table(
+  "approval",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     agentId: uuid("agent_id")

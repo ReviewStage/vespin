@@ -1,10 +1,11 @@
 import type { ViewChoiceKey } from "@repo/features/view-choice-wire";
-import { index, jsonb, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
+import { index, jsonb, text, unique, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { organization, user } from "./auth.js";
+import { iam } from "./domains.js";
 
-export const accountViewChoice = pgTable(
-  "account_view_choice",
+export const accountViewChoice = iam.table(
+  "view_choice",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     userId: text("user_id")

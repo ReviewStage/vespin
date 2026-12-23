@@ -1,11 +1,12 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, index, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, index, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import { THREAD_KIND, type ThreadKind } from "../thread-read-vocabulary.js";
 import { literal, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
+import { comms } from "./domains.js";
 
-export const threadRead = pgTable(
+export const threadRead = comms.table(
   "thread_read",
   {
     userId: text("user_id")

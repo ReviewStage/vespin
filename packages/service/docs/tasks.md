@@ -243,7 +243,7 @@ lays it out are `src/chapters/chapters-prompt.ts`.
 
 ## Hosted conversation store
 
-The `conversations`, `messages`, and `turns` tables hold the agents'
+The `agents.conversation`, `comms.messages`, and `agents.turn` tables hold the agents'
 conversations per account: an agent's conversation and its workers',
 their messages, and the turns that ran over them.
 Every row is keyed by
@@ -259,7 +259,7 @@ answer as it came, and which a route handler composes into the one effect
 
 `20261013123642_dead_tables_drop` dropped the tables and columns nothing
 read or wrote any more — `events`, `provider_cursors`, `provider_key` (not
-the BYOK keys, which are `account_provider_key`), `roster_snapshot`,
+the BYOK keys, which are `integrations.provider_key`), `roster_snapshot`,
 `transcript_mark`, `observation_pass`, `workspace_file`,
 `workspace_embedding`, `devices`, `account_workspace_preference`,
 `introduction_usage`, `account_preference.default_workspace_provider`, and
@@ -294,8 +294,8 @@ of either, naming no row and holding no foreign key. Nothing in these tables
 is sealed: the content is readable by an operator.
 
 The store writer, `packages/database/src/models/writer.ts`, is the one path by which a
-`messages` or `turns` row is written: the writer is the one server module
-with an insert, an update, or a delete over `messages` or `turns`, whether as a
+`messages` or `turn` row is written: the writer is the one server module
+with an insert, an update, or a delete over `messages` or `turn`, whether as a
 Drizzle table imported from the schema or in the text of a statement, and the
 modules that name one at all are the writer and the two readers. It
 consumes the turn run event stream (`RunEvent`, every kind of turn)

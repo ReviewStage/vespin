@@ -1,11 +1,12 @@
 import { sql } from "drizzle-orm";
-import { check, index, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { check, index, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { LATER_SUBJECT, type LaterSubjectKind } from "../later-vocabulary.js";
 import { literal, timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
+import { comms } from "./domains.js";
 import { inboxMessage } from "./inbox-message.js";
 
-export const laterItem = pgTable(
+export const laterItem = comms.table(
   "later_item",
   {
     id: uuid("id").primaryKey().defaultRandom(),

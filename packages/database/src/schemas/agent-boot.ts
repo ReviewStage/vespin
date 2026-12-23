@@ -1,10 +1,11 @@
 import type { BootFailure, BootPhase, BootStep } from "@repo/features/agent-boot";
-import { index, integer, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { index, integer, text, uuid } from "drizzle-orm/pg-core";
 import { createdAt, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
+import { agents } from "./domains.js";
 
-export const agentBootTable = pgTable(
-  "agent_boot",
+export const agentBootTable = agents.table(
+  "boot",
   {
     agentId: uuid("agent_id")
       .primaryKey()

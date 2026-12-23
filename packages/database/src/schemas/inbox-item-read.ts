@@ -1,10 +1,11 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
+import { comms } from "./domains.js";
 import { inboxItem } from "./inbox.js";
 
-export const inboxItemRead = pgTable(
+export const inboxItemRead = comms.table(
   "inbox_item_read",
   {
     id: uuid("id").primaryKey().defaultRandom(),
