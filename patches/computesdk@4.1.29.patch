@@ -145,7 +145,7 @@ index b50282046344d27b3229909aa3918ea216052acc..d45fa6af59c19ae920148dd8eef03462
 -export { type BlaxelProviderConfig, type BrowserExtension, type BrowserExtensionManager, type BrowserExtensionMethods, type BrowserLog, type BrowserLogManager, type BrowserLogMethods, type BrowserPageMethods, type BrowserPageOperations, type BrowserPool, type BrowserPoolManager, type BrowserPoolMethods, type BrowserProfile, type BrowserProfileManager, type BrowserProfileMethods, type BrowserProvider, type BrowserProviderConfig, type BrowserRecording, type BrowserRecordingManager, type BrowserRecordingMethods, type BrowserSession, type BrowserSessionManager, type BrowserSessionMethods, type CallableCompute, type CloudflareProviderConfig, type CodeResult, type CodesandboxProviderConfig, type CommandResult$1 as CommandResult, type CommandRunner, type ComputeAPI, type ComputeConfig, type ComputeCreateVolumeOptions, type ConfigGate, type ConfigStamp, type CreateBrowserExtensionOptions, type CreateBrowserPoolOptions, type CreateBrowserProfileOptions, type CreateBrowserSessionOptions, type CreateComputeConfig, type CreateInstanceOptions$1 as CreateInstanceOptions, type CreateInstanceParams, type CreateInstanceParamsWithOptionalProvider, type CreateSandboxOptions, type CreateSandboxParams, type CreateSandboxParamsWithOptionalProvider, type CreateSnapshotOptions, type CreateTemplateOptions, type CreateVolumeOptions, DEFAULT_BASE_URL, DEFAULT_READ_BYTES, DEFAULT_RETENTION_MS, type DaemonConfig, type DaytonaProviderConfig, type DownloadResult, type E2BProviderConfig, EGRESS_SHIM_DIR, type ExplicitComputeConfig, type ExtractProviderInstanceType, type ExtractProviderSandboxType, type FileEntry$1 as FileEntry, INSTANCE_SIZE_MEMORY_TOLERANCE, INSTANCE_SIZE_PROFILES, type InfraProvider, type InfraProviderConfig, type InfraProviderMethods, type InstallConfig, type InstanceEgressInfo, type InstanceEgressOptions, type InstanceFileSystem, type InstanceInfo, type Instance as InstanceInterface, type InstanceLifecycleResult, type InstanceMethods, type InstanceResourceOptions, type InstanceSizeClass, InstanceSizeError, type InstanceSizeErrorCode, type InstanceSizeManager, type InstanceSizeMetadata, type InstanceSizeNativeOptions, type InstanceSizeNativeValue, type InstanceSizeProfile, type InstanceSizeResolution, type InstanceSizeResolver, type InstanceSizeResources, type InstanceSizeStatus, type InstanceSizeSupport, KILLED_RETENTION_MS, type LifetimeCapabilities, type ListOptions, type ListResult, type ListSnapshotsOptions, type ListTemplatesOptions, type ListVolumesOptions, MARKET_CODES, MAX_LONG_POLL_MS, type ModalProviderConfig, type PathView, type PauseCapabilities, type PdfOptions, PlatformApiError, type PlatformApiErrorCode, type PlatformAuth, type PlatformByokMode, PlatformClient, PlatformClientError, type PlatformClientErrorCode, type CommandResult as PlatformCommandResult, type PlatformConfig, type PlatformCreateOptions, type PlatformErrorEnvelope, type FileEntry as PlatformFileEntry, type PlatformRouterOptions, type PlatformSize, type PlatformStrategy, type ProcessHandle, type ProcessRuntimeOptions, type ProcessStatus, type ProcessTier, type Provider, type ProviderBrowserSession, type ProviderConfig, type ProviderInstance, type ProviderInstanceManager, type ProviderSandbox, type ProviderSandboxManager, type ProviderSnapshotManager, type ProviderTemplateManager, type ProviderVolumeManager, type ProxyConfig, REGION_CLASSES, REGION_MODES, REPLY_END, REPLY_MARKER, type RailwayProviderConfig, type RegionClass, RegionError, type RegionErrorCode, type RegionManager, type RegionMode, type RegionPlacement, type RegionPlacementKind, type RegionRequest, type RegionResolution, type RegionResolver, type RegionSupport, type RequestOpts, type RunCommandOptions, type RunloopLaunchParameters, type RunloopProviderConfig, SHELL_TIER_TOOLS, START_FAILURE_EXIT_CODE, type SandboxCost, type SandboxDetail, type SandboxEgressInfo, type SandboxEgressOptions, type SandboxFileSystem, type SandboxInfo, type Sandbox as SandboxInterface, type SandboxMethods, type SandboxPlan, type SandboxPlanRate, type SandboxPlanResponse, type SandboxPlanWalkEntry, type SandboxProcess, type SandboxProcessStatus, type SandboxResourceOptions, type SandboxSnapshot, type SandboxSummary, type ScreenshotOptions, ShellFileSystem, type ShellJobRead, type ShellLogRecord, type ShellProcessHandle, type ShellProcessOptions, ShellProcessRuntime, ShellProcessUnsupportedError, ShellStateNotPersistentError, type Snapshot, type SnapshotCapabilities, type SnapshotMethods, type StartProcessOptions, type StorageObject, type StorageProvider, type StoredPlatformAuth, type StoredPlatformAuthResolver, type StreamedProcess, TIMEOUT_EXIT_CODE, type TemplateMethods, type TypedComputeAPI, type TypedProviderInstance, type TypedProviderSandbox, type UploadOptions, type VercelProviderConfig, type VercelSandboxResources, type Volume, type VolumeMethods, type VolumeMount, type VolumeRef, applyInstanceSizePatch, applyRegionPatch, assertInstanceSizeSupported, assertJobId, assertRegionSupported, attachShellProcess, calculateBackoff, closeStdinScript, codeForStatus, compute, confirmScript, createCompute, createConfigGate, createConfigStamp, createInstanceSizeManager, createRegionManager, defineBrowserProvider, defineInfraProvider, defineProvider, errorDetails, errorText, escapeShellArg, getInstanceSizeProfile, getRegionClass, getRegionClasses, getRegionMode, getRegionRequest, hasInstanceSizeRequest, instanceEgressEnvVars, instanceSizeMemoryFloorMiB, isInstanceSizeManager, isRegionClass, isRegionManager, isSecurePlatformTransport, isTrustedPlatformHost, isUnifiedVolumeMounts, isValidInstanceSizeShape, killScript, launchScript, nextInstanceSizeVcpus, normalizeSignal, parseFramedLog, platform, readInstanceEgress, readSandboxEgress, readScript, readShellJob, readSseEvents, readSseNamedEvents, regionIdsFor, resolvePlatformAuth, resolveRegionRequest, resolveVolumeRef, runCommandViaShell, runFile, sandboxEgressEnvVars, settleDryRunResponse, setupInstanceEgress, setupSandboxEgress, shQuote, singleLine, startShellProcess, streamCommandViaProcess, supervisorFile, toErrorEnvelope, validateInstanceSizeOptions, withVolumeSettle, writeStdinScript };
 +export { type BlaxelProviderConfig, type BrowserExtension, type BrowserExtensionManager, type BrowserExtensionMethods, type BrowserLog, type BrowserLogManager, type BrowserLogMethods, type BrowserPageMethods, type BrowserPageOperations, type BrowserPool, type BrowserPoolManager, type BrowserPoolMethods, type BrowserProfile, type BrowserProfileManager, type BrowserProfileMethods, type BrowserProvider, type BrowserProviderConfig, type BrowserRecording, type BrowserRecordingManager, type BrowserRecordingMethods, type BrowserSession, type BrowserSessionManager, type BrowserSessionMethods, type CallableCompute, type CloudflareProviderConfig, type CodeResult, type CodesandboxProviderConfig, type CommandResult$1 as CommandResult, type CommandRunner, type ComputeAPI, type ComputeConfig, type ComputeCreateVolumeOptions, type ConfigGate, type ConfigStamp, type CreateBrowserExtensionOptions, type CreateBrowserPoolOptions, type CreateBrowserProfileOptions, type CreateBrowserSessionOptions, type CreateComputeConfig, type CreateInstanceOptions$1 as CreateInstanceOptions, type CreateInstanceParams, type CreateInstanceParamsWithOptionalProvider, type CreateSandboxOptions, type CreateSandboxParams, type CreateSandboxParamsWithOptionalProvider, type CreateSnapshotOptions, type CreateTemplateOptions, type CreateVolumeOptions, DEFAULT_BASE_URL, DEFAULT_READ_BYTES, DEFAULT_RETENTION_MS, type DaemonConfig, type DaytonaProviderConfig, type DownloadResult, type E2BProviderConfig, EGRESS_SHIM_DIR, type ExplicitComputeConfig, type ExtractProviderInstanceType, type ExtractProviderSandboxType, type FileEntry$1 as FileEntry, INSTANCE_SIZE_MEMORY_TOLERANCE, INSTANCE_SIZE_PROFILES, type InfraProvider, type InfraProviderConfig, type InfraProviderMethods, type InstallConfig, type InstanceEgressInfo, type InstanceEgressOptions, type InstanceFileSystem, type InstanceInfo, type Instance as InstanceInterface, type InstanceLifecycleResult, type InstanceMethods, type InstanceResourceOptions, type InstanceSizeClass, InstanceSizeError, type InstanceSizeErrorCode, type InstanceSizeManager, type InstanceSizeMetadata, type InstanceSizeNativeOptions, type InstanceSizeNativeValue, type InstanceSizeProfile, type InstanceSizeResolution, type InstanceSizeResolver, type InstanceSizeResources, type InstanceSizeStatus, type InstanceSizeSupport, KILLED_RETENTION_MS, type LifetimeCapabilities, type ListOptions, type ListResult, type ListSnapshotsOptions, type ListTemplatesOptions, type ListVolumesOptions, MARKET_CODES, MAX_LONG_POLL_MS, type ModalProviderConfig, type PathView, type PauseCapabilities, type PdfOptions, PlatformApiError, type PlatformApiErrorCode, type PlatformAuth, type PlatformByokMode, PlatformClient, PlatformClientError, type PlatformClientErrorCode, type CommandResult as PlatformCommandResult, type PlatformConfig, type PlatformCreateOptions, type PlatformErrorEnvelope, type FileEntry as PlatformFileEntry, type PlatformRouterOptions, type PlatformSize, type PlatformStrategy, type ProcessHandle, ProcessWaitTimeoutError, type ProcessRuntimeOptions, type ProcessStatus, type ProcessTier, type Provider, type ProviderBrowserSession, type ProviderConfig, type ProviderInstance, type ProviderInstanceManager, type ProviderSandbox, type ProviderSandboxManager, type ProviderSnapshotManager, type ProviderTemplateManager, type ProviderVolumeManager, type ProxyConfig, REGION_CLASSES, REGION_MODES, REPLY_END, REPLY_MARKER, type RailwayProviderConfig, type RegionClass, RegionError, type RegionErrorCode, type RegionManager, type RegionMode, type RegionPlacement, type RegionPlacementKind, type RegionRequest, type RegionResolution, type RegionResolver, type RegionSupport, type RequestOpts, type RunCommandOptions, type RunloopLaunchParameters, type RunloopProviderConfig, SHELL_TIER_TOOLS, START_FAILURE_EXIT_CODE, type SandboxCost, type SandboxDetail, type SandboxEgressInfo, type SandboxEgressOptions, type SandboxFileSystem, type SandboxInfo, type Sandbox as SandboxInterface, type SandboxMethods, type SandboxPlan, type SandboxPlanRate, type SandboxPlanResponse, type SandboxPlanWalkEntry, type SandboxProcess, type SandboxProcessStatus, type SandboxResourceOptions, type SandboxSnapshot, type SandboxSummary, type ScreenshotOptions, ShellFileSystem, type ShellJobRead, type ShellLogRecord, type ShellProcessHandle, type ShellProcessOptions, ShellProcessRuntime, ShellProcessUnsupportedError, ShellStateNotPersistentError, type Snapshot, type SnapshotCapabilities, type SnapshotMethods, type StartProcessOptions, type StorageObject, type StorageProvider, type StoredPlatformAuth, type StoredPlatformAuthResolver, type StreamedProcess, TIMEOUT_EXIT_CODE, type TemplateMethods, type TypedComputeAPI, type TypedProviderInstance, type TypedProviderSandbox, type UploadOptions, type VercelProviderConfig, type VercelSandboxResources, type Volume, type VolumeMethods, type VolumeMount, type VolumeRef, applyInstanceSizePatch, applyRegionPatch, assertInstanceSizeSupported, assertJobId, assertRegionSupported, attachShellProcess, calculateBackoff, closeStdinScript, codeForStatus, compute, confirmScript, createCompute, createConfigGate, createConfigStamp, createInstanceSizeManager, createRegionManager, defineBrowserProvider, defineInfraProvider, defineProvider, errorDetails, errorText, escapeShellArg, getInstanceSizeProfile, getRegionClass, getRegionClasses, getRegionMode, getRegionRequest, hasInstanceSizeRequest, instanceEgressEnvVars, instanceSizeMemoryFloorMiB, isInstanceSizeManager, isRegionClass, isRegionManager, isSecurePlatformTransport, isTrustedPlatformHost, isUnifiedVolumeMounts, isValidInstanceSizeShape, killScript, launchScript, nextInstanceSizeVcpus, normalizeSignal, parseFramedLog, platform, readInstanceEgress, readSandboxEgress, readScript, readShellJob, readSseEvents, readSseNamedEvents, regionIdsFor, resolvePlatformAuth, resolveRegionRequest, resolveVolumeRef, runCommandViaShell, runFile, sandboxEgressEnvVars, settleDryRunResponse, setupInstanceEgress, setupSandboxEgress, shQuote, singleLine, startShellProcess, streamCommandViaProcess, supervisorFile, toErrorEnvelope, validateInstanceSizeOptions, withVolumeSettle, writeStdinScript };
 diff --git a/dist/index.js b/dist/index.js
-index 1b822459c448b6c2e027c57eb9fd1b4e514361eb..915c0644b72d87dbb846b9bcfc7956cbe8b43cac 100644
+index 1b822459c448b6c2e027c57eb9fd1b4e514361eb..34e9225e51b4a7564be5f8e75ffb9f39fc8e1e36 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -53,6 +53,7 @@ __export(index_exports, {
@@ -185,7 +185,7 @@ index 1b822459c448b6c2e027c57eb9fd1b4e514361eb..915c0644b72d87dbb846b9bcfc7956cb
        if (settled) return this.result(read, startedAt);
      }
    }
-@@ -1061,13 +1073,14 @@ var ShellFileSystem = class {
+@@ -1061,23 +1073,25 @@ var ShellFileSystem = class {
      const p = shQuote(path);
      return decode(await this.exec(`[ -f ${p} ] || exit ${NOT_FOUND_EXIT}; base64 < ${p}`, "open", path));
    }
@@ -197,12 +197,25 @@ index 1b822459c448b6c2e027c57eb9fd1b4e514361eb..915c0644b72d87dbb846b9bcfc7956cb
      const chunks = [];
      for (let i = 0; i < encoded.length; i += WRITE_CHUNK_CHARS) chunks.push(encoded.slice(i, i + WRITE_CHUNK_CHARS));
 -    const mkParent = `d=$(dirname ${p}) && mkdir -p "$d"`;
-+    const restricted = options?.mode === void 0 ? "" : ` && : > ${tmp} && chmod ${options.mode.toString(8)} ${tmp}`;
++    const restricted = options?.mode === void 0 ? "" : ` && : > ${tmp} && chmod 600 ${tmp}`;
++    const place = `${options?.mode === void 0 ? "" : `chmod ${options.mode.toString(8)} ${tmp} && `}mv -f ${tmp} ${p}`;
 +    const mkParent = `d=$(dirname ${p}) && mkdir -p "$d"${restricted}`;
      try {
        if (chunks.length <= 1) {
-         await this.exec(`${mkParent} && printf '%s' '${chunks[0] ?? ""}' | base64 -d > ${tmp} && mv -f ${tmp} ${p}`, "write", path);
-@@ -1580,8 +1593,8 @@ var SupportedFileSystem = class {
+-        await this.exec(`${mkParent} && printf '%s' '${chunks[0] ?? ""}' | base64 -d > ${tmp} && mv -f ${tmp} ${p}`, "write", path);
++        await this.exec(`${mkParent} && printf '%s' '${chunks[0] ?? ""}' | base64 -d > ${tmp} && ${place}`, "write", path);
+         return;
+       }
+       await this.exec(`${mkParent} && printf '%s' '${chunks[0]}' | base64 -d > ${tmp}`, "write", path);
+       for (const chunk of chunks.slice(1)) {
+         await this.exec(`printf '%s' '${chunk}' | base64 -d >> ${tmp}`, "write", path);
+       }
+-      await this.exec(`mv -f ${tmp} ${p}`, "write", path);
++      await this.exec(place, "write", path);
+     } catch (err) {
+       await this.run(`rm -f ${tmp}`).catch(() => {
+       });
+@@ -1580,8 +1594,8 @@ var SupportedFileSystem = class {
    async readFile(path) {
      return this.methods.readFile(this.instance, path, this.allMethods.runCommand);
    }
@@ -213,7 +226,7 @@ index 1b822459c448b6c2e027c57eb9fd1b4e514361eb..915c0644b72d87dbb846b9bcfc7956cb
    }
    async mkdir(path) {
      return this.methods.mkdir(this.instance, path, this.allMethods.runCommand);
-@@ -1902,11 +1915,12 @@ var GeneratedInstance = class {
+@@ -1902,11 +1916,12 @@ var GeneratedInstance = class {
          const deadline = waitOptions?.timeout !== void 0 ? startedAt + waitOptions.timeout : void 0;
          while (true) {
            const remaining = deadline !== void 0 ? deadline - Date.now() : DAEMON_WAIT_CHUNK_MS;
@@ -228,7 +241,7 @@ index 1b822459c448b6c2e027c57eb9fd1b4e514361eb..915c0644b72d87dbb846b9bcfc7956cb
              { wait: jobId, timeoutMs: chunk },
              "process wait",
              {
-@@ -1915,6 +1929,7 @@ var GeneratedInstance = class {
+@@ -1915,6 +1930,7 @@ var GeneratedInstance = class {
                timeout: chunk + 5e3
              }
            );
@@ -236,7 +249,7 @@ index 1b822459c448b6c2e027c57eb9fd1b4e514361eb..915c0644b72d87dbb846b9bcfc7956cb
            const snapshot = waitInvocation.command;
            if (snapshot.status === "running") {
              continue;
-@@ -2206,11 +2221,11 @@ var GeneratedInstanceManager = class {
+@@ -2206,11 +2222,11 @@ var GeneratedInstanceManager = class {
      if (!result) {
        return null;
      }
@@ -253,7 +266,7 @@ index 1b822459c448b6c2e027c57eb9fd1b4e514361eb..915c0644b72d87dbb846b9bcfc7956cb
    }
    async list() {
      const results = await this.methods.list(this.config);
-@@ -4318,6 +4333,7 @@ var compute = new Proxy(
+@@ -4318,6 +4334,7 @@ var compute = new Proxy(
    ShellFileSystem,
    ShellProcessRuntime,
    ShellProcessUnsupportedError,
@@ -262,7 +275,7 @@ index 1b822459c448b6c2e027c57eb9fd1b4e514361eb..915c0644b72d87dbb846b9bcfc7956cb
    TIMEOUT_EXIT_CODE,
    applyInstanceSizePatch,
 diff --git a/dist/index.mjs b/dist/index.mjs
-index 2f6a8913140b55649385ec464b008b51ccf2e38a..f6fb38bee5972fbe995a3a9f94735d6ab9693665 100644
+index 2f6a8913140b55649385ec464b008b51ccf2e38a..969ad4da0f7e0c06c60f39773ec57f89a43d347d 100644
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
 @@ -374,6 +374,15 @@ var ShellStateNotPersistentError = class extends ShellProcessUnsupportedError {
@@ -294,7 +307,7 @@ index 2f6a8913140b55649385ec464b008b51ccf2e38a..f6fb38bee5972fbe995a3a9f94735d6a
        if (settled) return this.result(read, startedAt);
      }
    }
-@@ -937,13 +948,14 @@ var ShellFileSystem = class {
+@@ -937,23 +948,25 @@ var ShellFileSystem = class {
      const p = shQuote(path);
      return decode(await this.exec(`[ -f ${p} ] || exit ${NOT_FOUND_EXIT}; base64 < ${p}`, "open", path));
    }
@@ -306,12 +319,25 @@ index 2f6a8913140b55649385ec464b008b51ccf2e38a..f6fb38bee5972fbe995a3a9f94735d6a
      const chunks = [];
      for (let i = 0; i < encoded.length; i += WRITE_CHUNK_CHARS) chunks.push(encoded.slice(i, i + WRITE_CHUNK_CHARS));
 -    const mkParent = `d=$(dirname ${p}) && mkdir -p "$d"`;
-+    const restricted = options?.mode === void 0 ? "" : ` && : > ${tmp} && chmod ${options.mode.toString(8)} ${tmp}`;
++    const restricted = options?.mode === void 0 ? "" : ` && : > ${tmp} && chmod 600 ${tmp}`;
++    const place = `${options?.mode === void 0 ? "" : `chmod ${options.mode.toString(8)} ${tmp} && `}mv -f ${tmp} ${p}`;
 +    const mkParent = `d=$(dirname ${p}) && mkdir -p "$d"${restricted}`;
      try {
        if (chunks.length <= 1) {
-         await this.exec(`${mkParent} && printf '%s' '${chunks[0] ?? ""}' | base64 -d > ${tmp} && mv -f ${tmp} ${p}`, "write", path);
-@@ -1456,8 +1468,8 @@ var SupportedFileSystem = class {
+-        await this.exec(`${mkParent} && printf '%s' '${chunks[0] ?? ""}' | base64 -d > ${tmp} && mv -f ${tmp} ${p}`, "write", path);
++        await this.exec(`${mkParent} && printf '%s' '${chunks[0] ?? ""}' | base64 -d > ${tmp} && ${place}`, "write", path);
+         return;
+       }
+       await this.exec(`${mkParent} && printf '%s' '${chunks[0]}' | base64 -d > ${tmp}`, "write", path);
+       for (const chunk of chunks.slice(1)) {
+         await this.exec(`printf '%s' '${chunk}' | base64 -d >> ${tmp}`, "write", path);
+       }
+-      await this.exec(`mv -f ${tmp} ${p}`, "write", path);
++      await this.exec(place, "write", path);
+     } catch (err) {
+       await this.run(`rm -f ${tmp}`).catch(() => {
+       });
+@@ -1456,8 +1469,8 @@ var SupportedFileSystem = class {
    async readFile(path) {
      return this.methods.readFile(this.instance, path, this.allMethods.runCommand);
    }
@@ -322,7 +348,7 @@ index 2f6a8913140b55649385ec464b008b51ccf2e38a..f6fb38bee5972fbe995a3a9f94735d6a
    }
    async mkdir(path) {
      return this.methods.mkdir(this.instance, path, this.allMethods.runCommand);
-@@ -1778,11 +1790,12 @@ var GeneratedInstance = class {
+@@ -1778,11 +1791,12 @@ var GeneratedInstance = class {
          const deadline = waitOptions?.timeout !== void 0 ? startedAt + waitOptions.timeout : void 0;
          while (true) {
            const remaining = deadline !== void 0 ? deadline - Date.now() : DAEMON_WAIT_CHUNK_MS;
@@ -337,7 +363,7 @@ index 2f6a8913140b55649385ec464b008b51ccf2e38a..f6fb38bee5972fbe995a3a9f94735d6a
              { wait: jobId, timeoutMs: chunk },
              "process wait",
              {
-@@ -1791,6 +1804,7 @@ var GeneratedInstance = class {
+@@ -1791,6 +1805,7 @@ var GeneratedInstance = class {
                timeout: chunk + 5e3
              }
            );
@@ -345,7 +371,7 @@ index 2f6a8913140b55649385ec464b008b51ccf2e38a..f6fb38bee5972fbe995a3a9f94735d6a
            const snapshot = waitInvocation.command;
            if (snapshot.status === "running") {
              continue;
-@@ -2082,11 +2096,11 @@ var GeneratedInstanceManager = class {
+@@ -2082,11 +2097,11 @@ var GeneratedInstanceManager = class {
      if (!result) {
        return null;
      }
@@ -362,7 +388,7 @@ index 2f6a8913140b55649385ec464b008b51ccf2e38a..f6fb38bee5972fbe995a3a9f94735d6a
    }
    async list() {
      const results = await this.methods.list(this.config);
-@@ -4193,6 +4207,7 @@ export {
+@@ -4193,6 +4208,7 @@ export {
    ShellFileSystem,
    ShellProcessRuntime,
    ShellProcessUnsupportedError,

@@ -361,7 +361,7 @@ patchedDependencies:
     hash: eb7ce1d5d17dd47cd5da85b0dad13b1b392baa92ecdcc9a1be0273801fe96ebf
     path: patches/@xterm__addon-webgl@0.19.0.patch
   computesdk@4.1.29:
-    hash: 027503dae4d29ba35f7a25ac14e1aa8fbb9db2fd623755d7c94000313fd6df4b
+    hash: 95d79dd3707f99cc4232eb2b0ebe03c54692d0bc884d25895ec6bf263c0dfec4
     path: patches/computesdk@4.1.29.patch
   drizzle-orm@1.0.0-rc.4:
     hash: 7eca027493ea68b0777e0306d382bf89cdd6217b8c3377c6d44e7911303f9f5b
@@ -1698,7 +1698,7 @@ importers:
         version: 4.1.0
       computesdk:
         specifier: 'catalog:'
-        version: 4.1.29(patch_hash=027503dae4d29ba35f7a25ac14e1aa8fbb9db2fd623755d7c94000313fd6df4b)
+        version: 4.1.29(patch_hash=95d79dd3707f99cc4232eb2b0ebe03c54692d0bc884d25895ec6bf263c0dfec4)
       effect:
         specifier: 'catalog:'
         version: 4.0.4
@@ -13123,25 +13123,25 @@ snapshots:
     dependencies:
       '@computesdk/provider': 2.1.35
       '@insforge/instabox-sdk': 0.11.0(patch_hash=1c4f6a5c92d200aeef87a242955a292261ebb1cd27bc7d4a8a401a004c81a9c8)
-      computesdk: 4.1.29(patch_hash=027503dae4d29ba35f7a25ac14e1aa8fbb9db2fd623755d7c94000313fd6df4b)
+      computesdk: 4.1.29(patch_hash=95d79dd3707f99cc4232eb2b0ebe03c54692d0bc884d25895ec6bf263c0dfec4)
 
   '@computesdk/provider@2.1.35':
     dependencies:
       '@computesdk/cmd': 0.4.2
-      computesdk: 4.1.29(patch_hash=027503dae4d29ba35f7a25ac14e1aa8fbb9db2fd623755d7c94000313fd6df4b)
+      computesdk: 4.1.29(patch_hash=95d79dd3707f99cc4232eb2b0ebe03c54692d0bc884d25895ec6bf263c0dfec4)
       daemond: 0.1.11
 
   '@computesdk/sail@1.0.35(patch_hash=6e3e58bc156bae018eae79edc022e2d6793c6543e0f776847179bcef4c26860b)':
     dependencies:
       '@computesdk/provider': 2.1.35
       '@sailresearch/sdk': 0.18.3(patch_hash=d1aee429260283463c47b0ddbbead11c1c25a84c87c3990acf581213b12aea44)
-      computesdk: 4.1.29(patch_hash=027503dae4d29ba35f7a25ac14e1aa8fbb9db2fd623755d7c94000313fd6df4b)
+      computesdk: 4.1.29(patch_hash=95d79dd3707f99cc4232eb2b0ebe03c54692d0bc884d25895ec6bf263c0dfec4)
 
   '@computesdk/vercel@1.7.67(patch_hash=432debfd125caf81909c9275cfdd598ade84336060776bb3d41154a65033d7f5)':
     dependencies:
       '@computesdk/provider': 2.1.35
       '@vercel/sandbox': 4.1.0
-      computesdk: 4.1.29(patch_hash=027503dae4d29ba35f7a25ac14e1aa8fbb9db2fd623755d7c94000313fd6df4b)
+      computesdk: 4.1.29(patch_hash=95d79dd3707f99cc4232eb2b0ebe03c54692d0bc884d25895ec6bf263c0dfec4)
       ms: 2.1.3
     transitivePeerDependencies:
       - bare-abort-controller
@@ -17887,7 +17887,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  computesdk@4.1.29(patch_hash=027503dae4d29ba35f7a25ac14e1aa8fbb9db2fd623755d7c94000313fd6df4b):
+  computesdk@4.1.29(patch_hash=95d79dd3707f99cc4232eb2b0ebe03c54692d0bc884d25895ec6bf263c0dfec4):
     dependencies:
       '@benchsdk/cli': 0.9.5
       '@computesdk/cmd': 0.4.2
