@@ -251,19 +251,15 @@ leaving the sealed key itself untouched, and moves members' GitHub
 personal access tokens (`github_personal_token`, sealed under the same ring
 by `src/github/github-token-procedures.ts`) the same way, and answers counts: the version,
 moved, already current, changed meanwhile, and unreadable. Run it again
-until nothing is changed meanwhile; once nothing names the old version,
-and a day and an hour has passed since, drop it from the list and redeploy.
-The wait is for a release still serving that kept a runner launch's swaps
-in `sandbox_firewall`, sealed under the ring, which the rewrap does not
-move; no release since `20261204204105_sandbox_firewall_undeclare` writes or
-reads one, and a row is a stopped session's a day and an hour after its last
-write. The rewrap
-does not move a workspace's environment variables (`workspace_environment_variable`)
-or a private Manager's (`agent_environment_variable`) either, and its counts
-leave them out: before dropping a version, check that
-`select count(*) from workspace_environment_variable where key_version = <old>`
-answers none, and the same of `agent_environment_variable`, and keep the
-version until each one they count is set again or removed, since dropping it leaves their values unopenable. A row counted unreadable reads
+until nothing is changed meanwhile.
+
+Do not drop the old version yet. The rewrap does not cover every kind of
+secret sealed under the ring, and its counts leave out the ones it misses:
+`custom_mcp_server`, `slack_installation`, `slack_member`,
+`slack_manager_app`, `slack_config_token`, `workspace_environment_variable`,
+and `agent_environment_variable`. Dropping a version leaves any value in them
+still sealed under it unopenable, so keep every old version in the list until
+the rewrap covers them all. A row counted unreadable reads
 `unreadable` to its account, which is told to replace it. It is not a
 migration, since a migration holds no key and runs before the deployment
 whose ring it would need.
