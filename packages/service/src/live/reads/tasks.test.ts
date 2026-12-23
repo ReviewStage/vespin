@@ -111,15 +111,12 @@ import {
 import { withTaskAgents } from "../../agents/task-agents.js";
 import { TURN_FAILURE } from "../../core.js";
 import { type SyncMoved, syncMovedOf } from "../../sync/live-query.js";
-import {
-  personPageRead,
-  TASK_LIST_TABLES,
-  taskPageRead,
-  taskRelationsRead,
-  taskRowsRead,
-  taskSearchRead,
-  tasksRead,
-} from "./tasks.js";
+import { personPageRead } from "./person-page.js";
+import { TASK_LIST_TABLES } from "./task-list-statements.js";
+import { taskPageRead } from "./task-page.js";
+import { taskRelationsRead, taskRowsRead } from "./task-rows.js";
+import { taskSearchRead } from "./task-search.js";
+import { tasksRead } from "./tasks.js";
 
 const NOW = Date.parse("2026-10-15T09:00:00Z");
 
