@@ -13,6 +13,7 @@ import { USER_ROLE } from "../admin/admin-access.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import { accountProcedures } from "./account-procedures.js";
@@ -20,22 +21,6 @@ import { accountProcedureSeams } from "./account-seams.js";
 
 const ORIGIN = "https://app.test";
 const ACCESS_PATH = "/api/account/access";
-
-const NO_ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
-  providerKeyEncryptionKeys: undefined,
-  titleAnthropicApiKey: undefined,
-  voiceOpenAiApiKey: undefined,
-  suggestionsOpenAiApiKey: undefined,
-  previewApiKeys: {},
-  onPreview: false,
-};
 
 interface Answer {
   readonly status: number;
@@ -70,7 +55,7 @@ const openAccounts = () =>
     return {
       admin,
       member,
-      ask: (request: Request, environment: HostedEnvironmentValues = NO_ENVIRONMENT) =>
+      ask: (request: Request, environment: HostedEnvironmentValues = noHostedEnvironment) =>
         answer(procedures, request, environment),
     };
   });

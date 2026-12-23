@@ -117,6 +117,7 @@ import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-confi
 import { fixtureAgentImage } from "./agent-image-fake.js";
 import { memoryBlobStore } from "./blob-store-fake.js";
 import { hostedFetchAsClient } from "./hosted-client.js";
+import { noHostedEnvironment } from "./hosted-environment.js";
 
 export const ORIGIN = "https://app.test";
 export const TASK_AGENTS = "/api/tasks/agents";
@@ -390,19 +391,8 @@ export function fakeAgentSessions(
 }
 
 const NO_KEYS: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
+  ...noHostedEnvironment,
   providerKeyEncryptionKeys: AGENT_KEY_RING,
-  titleAnthropicApiKey: undefined,
-  voiceOpenAiApiKey: undefined,
-  suggestionsOpenAiApiKey: undefined,
-  previewApiKeys: {},
-  onPreview: false,
 };
 
 const ANALYTICS = recordingProductAnalytics();

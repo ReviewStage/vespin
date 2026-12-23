@@ -13,9 +13,10 @@ import { SqlClient } from "effect/sql";
 import { afterEach, beforeEach, vi } from "vitest";
 import { accountProcedures } from "../accounts/account-procedures.js";
 import { accountProcedureSeams } from "../accounts/account-seams.js";
-import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
+import { HostedEnvironment } from "../environment.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import { SESSION_COOKIE_CACHE } from "./auth-policy.js";
@@ -29,22 +30,6 @@ const DAY_MS = 24 * 60 * 60_000;
 const DUE_EXPIRY = NOW.getTime() + 5 * DAY_MS;
 
 const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
-
-const NO_ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
-  providerKeyEncryptionKeys: undefined,
-  titleAnthropicApiKey: undefined,
-  voiceOpenAiApiKey: undefined,
-  suggestionsOpenAiApiKey: undefined,
-  previewApiKeys: {},
-  onPreview: false,
-};
 
 interface StoredSession {
   expiresAt: Date;
@@ -130,7 +115,7 @@ it.layer(getTestDB())("a browser's session read", (it) => {
           Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
           Layer.succeed(Database, yield* Database),
           Layer.succeed(Clock.Clock, yield* Clock.Clock),
-          Layer.succeed(HostedEnvironment, NO_ENVIRONMENT),
+          Layer.succeed(HostedEnvironment, noHostedEnvironment),
           noNetwork,
           modelCatalogOf([]),
           integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),

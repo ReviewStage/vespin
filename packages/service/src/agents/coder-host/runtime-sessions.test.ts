@@ -70,6 +70,7 @@ import {
   type InstallationFixture,
   openGithubUser,
 } from "../../testing/github-app-fake.js";
+import { noHostedEnvironment } from "../../testing/hosted-environment.js";
 import { agentChoiceWritten } from "../agent-change.js";
 import { warmedAgent } from "../agent-lifecycle.js";
 import {
@@ -268,19 +269,8 @@ const RING = `1:${Buffer.alloc(32, 7).toString("base64")}`;
 
 function environment(): Layer.Layer<HostedEnvironment> {
   const values: HostedEnvironmentValues = {
-    posthogPersonalApiKey: undefined,
-    posthogProjectId: undefined,
-    posthogApiHost: undefined,
-    posthogProjectApiKey: undefined,
-    posthogIngestHost: undefined,
-    cronSecret: undefined,
-    githubWebhookSecret: undefined,
+    ...noHostedEnvironment,
     providerKeyEncryptionKeys: Redacted.make(RING),
-    titleAnthropicApiKey: undefined,
-    voiceOpenAiApiKey: undefined,
-    suggestionsOpenAiApiKey: undefined,
-    previewApiKeys: {},
-    onPreview: false,
   };
 
   return Layer.succeed(HostedEnvironment, values);
