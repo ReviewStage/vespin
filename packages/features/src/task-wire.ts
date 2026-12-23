@@ -530,7 +530,12 @@ export const DESCRIPTION_ACTOR = {
 
 export type DescriptionActor = (typeof DESCRIPTION_ACTOR)[keyof typeof DESCRIPTION_ACTOR];
 
-export type TaskCreatorActor = Exclude<DescriptionActor, typeof DESCRIPTION_ACTOR.EARLIER>;
+export const TASK_CREATOR_ACTOR = {
+  DEVELOPER: DESCRIPTION_ACTOR.DEVELOPER,
+  AGENT: DESCRIPTION_ACTOR.AGENT,
+} as const;
+
+export type TaskCreatorActor = (typeof TASK_CREATOR_ACTOR)[keyof typeof TASK_CREATOR_ACTOR];
 
 const taskOriginSchema = EffectSchema.Struct({
   actor: EffectSchema.Literal(DESCRIPTION_ACTOR.AGENT),

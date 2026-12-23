@@ -27,6 +27,7 @@ import {
   descriptionEditsSchema,
   isTaskSettled,
   TASK_BLOCK_RELATION,
+  TASK_CREATOR_ACTOR,
   TASK_MODE,
   TASK_STATUS,
   type Task,
@@ -214,10 +215,7 @@ function newestAgentColumn<T>(column: typeof agentTable.machine | typeof agentTa
   return sql<T | null>`(${newest})`;
 }
 
-const TaskCreatorActorSchema = Schema.Literals([
-  DESCRIPTION_ACTOR.DEVELOPER,
-  DESCRIPTION_ACTOR.AGENT,
-]);
+const TaskCreatorActorSchema = Schema.Literals(Object.values(TASK_CREATOR_ACTOR));
 
 const TASK_SUMMARY_COLUMNS = {
   id: task.id,

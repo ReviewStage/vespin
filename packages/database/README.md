@@ -38,6 +38,17 @@ table sits in `public` rather than Drizzle's default `drizzle` schema, because
 `20261013123642_dead_tables_drop` drops that schema and would take the table
 with it partway through a fresh database's run.
 
+### Closed sets
+
+A `text` column holding one of a fixed set of values carries a CHECK named
+`<table>_<column>_known`, built from the column's vocabulary object by `known`
+(`src/schemas/_helpers.ts`; `knownEach` for an array). Adding a value to the
+vocabulary needs a migration in the same PR or an earlier one: drop the
+constraint and add it `NOT VALID` in one folder, and `VALIDATE CONSTRAINT` in a
+later one. Remove a value only once no deployed build writes it and no row
+holds it. Columns whose values come from elsewhere (model ids, efforts, MIME
+types, API error codes) and experiment names carry none.
+
 ### Vespin Sync's capture
 
 A synced table is declared in `src/sync/tables.ts` (`defineSyncTable`): the

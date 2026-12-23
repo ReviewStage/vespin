@@ -12,7 +12,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { SLACK_THREAD_ORIGIN, type SlackThreadOrigin } from "../storage-vocabulary.js";
-import { timestamptz } from "./_helpers.js";
+import { known, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization, user } from "./auth.js";
 import { inboxMessage } from "./inbox-message.js";
@@ -100,6 +100,7 @@ export const slackAgentThread = pgTable(
     uniqueIndex("slack_agent_thread_chat_root")
       .on(t.agentId, t.chatRoot)
       .where(sql`${t.chatRoot} is not null`),
+    known(t.origin, SLACK_THREAD_ORIGIN),
   ],
 );
 

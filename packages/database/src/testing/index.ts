@@ -2,6 +2,8 @@ export * from "./accounts.js";
 
 export * from "./attachment-bodies.js";
 
+export * from "./closed-sets.js";
+
 export * from "./devices.js";
 
 export * from "./host-sandboxes.js";

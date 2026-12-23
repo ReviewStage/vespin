@@ -15,6 +15,7 @@ afterAll(() => database.close());
 const UNDECLARED_TABLES: ReadonlySet<string> = new Set([
   DRIZZLE_MIGRATIONS.TABLE,
   EFFECT_MIGRATIONS_TABLE,
+  "_cleanup_message_sender",
 ]);
 
 const EXACT_COLUMN_TYPES: ReadonlySet<string> = new Set([
@@ -185,4 +186,54 @@ test("every declared column carries the type and the nullability the migrated da
   }
 
   assert.deepEqual(drift, []);
+});
+
+const KnownCheckRow = Schema.Struct({
+  name: Schema.String,
+  validated: Schema.Boolean,
+  column: Schema.String,
+  type: Schema.String,
+  expression: Schema.String,
+});
+
+const decodeKnownCheck = Schema.decodeUnknownSync(KnownCheckRow);
+
+test("every closed-set column refuses a value outside its vocabulary, and only the session entries await validation", async () => {
+  const declared = Object.values(schema)
+    .flatMap((exported) => (is(exported, PgTable) ? getTableConfig(exported).checks : []))
+    .map((constraint) => constraint.name)
+    .filter((name) => name.endsWith("_known"));
+
+  const { checks, admitted } = await database.run(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+
+      const rows = yield* sql`
+        select conname as name, convalidated as validated, quote_ident(attname) as column,
+          format_type(atttypid, null) as type, pg_get_expr(conbin, conrelid) as expression
+        from pg_constraint
+        join pg_attribute on attrelid = conrelid and attnum = conkey[1]
+        where contype = 'c' and conname like '%\\_known'
+      `;
+
+      const checks = rows.map((row) => decodeKnownCheck(row));
+
+      const probes = checks.map(({ name, column, type, expression }) => {
+        const value = type === "text[]" ? "array['no-such-value']" : "'no-such-value'";
+
+        return `select '${name}' as name from (select ${value}::${type} as ${column}) as probe where ${expression}`;
+      });
+
+      const admitted = yield* sql.unsafe(probes.join(" union all "));
+
+      return { checks, admitted };
+    }),
+  );
+
+  assert.deepEqual(checks.map((check) => check.name).sort(), [...new Set(declared)].sort());
+  assert.deepEqual(
+    checks.filter((check) => !check.validated).map((check) => check.name),
+    ["claude_session_entries_resume_role_known"],
+  );
+  assert.deepEqual(admitted, []);
 });

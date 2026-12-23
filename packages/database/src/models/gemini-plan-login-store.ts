@@ -1,4 +1,7 @@
-import { GEMINI_PLAN_LOGIN, type GeminiPlanLoginSettled } from "@repo/features/provider-key-wire";
+import {
+  GEMINI_PLAN_LOGIN_SETTLED,
+  type GeminiPlanLoginSettled,
+} from "@repo/features/provider-key-wire";
 import { and, eq, isNull, ne, or } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
@@ -14,11 +17,7 @@ export interface GeminiPlanLoginOwner {
 
 const LOGIN_LOCK = 53;
 
-const SettledSchema = Schema.Literals([
-  GEMINI_PLAN_LOGIN.CONNECTED,
-  GEMINI_PLAN_LOGIN.EXPIRED,
-  GEMINI_PLAN_LOGIN.REFUSED,
-]);
+const SettledSchema = Schema.Literals(Object.values(GEMINI_PLAN_LOGIN_SETTLED));
 
 const OwnerSchema = Schema.Struct({ userId: Schema.String, loginId: Schema.String });
 

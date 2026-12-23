@@ -1,10 +1,11 @@
 import {
+  PUSH_ENVIRONMENT,
   PUSH_NOTIFY,
   type PushEnvironment,
   type PushNotify,
 } from "@repo/features/push-device-wire";
 import { index, integer, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
-import { createdAt, timestamptz } from "./_helpers.js";
+import { createdAt, known, timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
 
 export const pushDevice = pgTable(
@@ -28,5 +29,7 @@ export const pushDevice = pgTable(
   (table) => [
     uniqueIndex("push_device_environment_token").on(table.environment, table.token),
     index("push_device_user").on(table.userId),
+    known(table.environment, PUSH_ENVIRONMENT),
+    known(table.notify, PUSH_NOTIFY),
   ],
 );

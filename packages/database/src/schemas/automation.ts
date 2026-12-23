@@ -1,7 +1,11 @@
-import type { AgentMachineKind } from "@repo/features/agent-wire";
+import { AGENT_MACHINE, type AgentMachineKind } from "@repo/features/agent-wire";
 import {
+  AUTOMATION_PAUSED_REASON,
+  AUTOMATION_RUN_REASON,
+  AUTOMATION_RUN_STATUS,
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
+  AUTOMATION_TRIGGER,
   type AutomationActionJson,
   type AutomationFiring,
   type AutomationGuards,
@@ -24,7 +28,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
+import { createdAt, known, timestamptz, updatedAt } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization, user } from "./auth.js";
 import { task } from "./task.js";
@@ -73,6 +77,11 @@ export const automation = pgTable(
     index("automation_next_run").on(table.nextRunAt).where(sql`${table.nextRunAt} is not null`),
     index("automation_trigger_kind").on(table.triggerKind),
     index("automation_org_scope_created").on(table.organizationId, table.scope, table.createdAt),
+    known(table.scope, AUTOMATION_SCOPE),
+    known(table.pausedFor, AUTOMATION_PAUSED_REASON),
+    known(table.triggerKind, AUTOMATION_TRIGGER),
+    known(table.targetKind, AUTOMATION_TARGET),
+    known(table.runsOnMachine, AGENT_MACHINE),
   ],
 );
 
@@ -119,5 +128,7 @@ export const automationRun = pgTable(
       .on(table.automationId, table.settledAt)
       .where(sql`${table.claimedAt} is not null`),
     index("automation_run_retry_of").on(table.retryOf).where(sql`${table.retryOf} is not null`),
+    known(table.status, AUTOMATION_RUN_STATUS),
+    known(table.reason, AUTOMATION_RUN_REASON),
   ],
 );

@@ -23,7 +23,13 @@ import { sandboxRequestsWaiting } from "@repo/database/models/sandbox-request-st
 import { agentTable } from "@repo/database/schemas/agent";
 import { device } from "@repo/database/schemas/device";
 import { HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
-import { getTestDB, openAccount, openAgentOnOwnTask, openHost } from "@repo/database/testing";
+import {
+  admitLaterBuildsValues,
+  getTestDB,
+  openAccount,
+  openAgentOnOwnTask,
+  openHost,
+} from "@repo/database/testing";
 import { AGENT_MACHINE, MAC_PRESENCE } from "@repo/features/agent-wire";
 import { DEVICE_CAPABILITY, DEVICE_VMS_UNAVAILABLE } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
@@ -1238,6 +1244,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
       Effect.gen(function* () {
         const { api, ask, mac, deviceId } = yield* openHostAgent(true);
 
+        yield* admitLaterBuildsValues(device.vmsUnavailable);
         yield* Database.use((db) =>
           db.update(device).set({ vmsUnavailable: stored }).where(eq(device.id, deviceId)),
         );

@@ -7,7 +7,8 @@ import {
   queueMachineCommand,
 } from "@repo/database/models/machine-command-store";
 import { user } from "@repo/database/schemas/auth";
-import { getTestDB } from "@repo/database/testing";
+import { machineCommand } from "@repo/database/schemas/machine-command";
+import { admitLaterBuildsValues, getTestDB } from "@repo/database/testing";
 import {
   MACHINE_COMMANDS_READ,
   machineCommandsOfLiveRows,
@@ -69,6 +70,7 @@ const queueOtherKind = (userId: string) =>
     const db = yield* Database;
     const id = randomUUID();
     const queuedAt = (yield* now).toISOString();
+    yield* admitLaterBuildsValues(machineCommand.kind);
     yield* db.execute(
       sql`INSERT INTO machine_command (id, user_id, kind, timeout_seconds, queued_at)
           VALUES (${id}, ${userId}, 'browser', 30, ${queuedAt})`,

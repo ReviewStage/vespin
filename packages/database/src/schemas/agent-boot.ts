@@ -1,6 +1,13 @@
-import type { BootFailure, BootPhase, BootStep } from "@repo/features/agent-boot";
+import {
+  BOOT_FAILURE,
+  BOOT_PHASE,
+  BOOT_STEP,
+  type BootFailure,
+  type BootPhase,
+  type BootStep,
+} from "@repo/features/agent-boot";
 import { index, integer, pgTable, text, uuid } from "drizzle-orm/pg-core";
-import { createdAt, timestamptz } from "./_helpers.js";
+import { createdAt, known, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 
 export const agentBootTable = pgTable(
@@ -17,5 +24,10 @@ export const agentBootTable = pgTable(
     step: text("step").$type<BootStep>(),
     createdAt: createdAt(),
   },
-  (table) => [index("agent_boot_deadline").on(table.deadlineAt)],
+  (table) => [
+    index("agent_boot_deadline").on(table.deadlineAt),
+    known(table.phase, BOOT_PHASE),
+    known(table.failure, BOOT_FAILURE),
+    known(table.step, BOOT_STEP),
+  ],
 );

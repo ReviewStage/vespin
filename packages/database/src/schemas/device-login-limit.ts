@@ -1,6 +1,6 @@
 import { pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
-import type { ConversationRuntime } from "../storage-vocabulary.js";
-import { timestamptz } from "./_helpers.js";
+import { CONVERSATION_RUNTIME, type ConversationRuntime } from "../storage-vocabulary.js";
+import { known, timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
 import { device } from "./device.js";
 
@@ -16,5 +16,8 @@ export const deviceLoginLimit = pgTable(
     runtime: text("runtime").$type<ConversationRuntime>().notNull(),
     resetsAt: timestamptz("resets_at").notNull(),
   },
-  (table) => [primaryKey({ columns: [table.deviceId, table.runtime] })],
+  (table) => [
+    primaryKey({ columns: [table.deviceId, table.runtime] }),
+    known(table.runtime, CONVERSATION_RUNTIME),
+  ],
 );

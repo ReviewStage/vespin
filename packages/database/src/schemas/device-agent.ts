@@ -1,13 +1,16 @@
-import type {
-  DeviceAgentLineKind,
-  DeviceAgentObject,
-  DeviceAgentRequestKind,
-  DeviceLaunchStep,
+import {
+  DEVICE_AGENT_LINE_KIND,
+  DEVICE_AGENT_REQUEST_KIND,
+  DEVICE_LAUNCH_STEP,
+  type DeviceAgentLineKind,
+  type DeviceAgentObject,
+  type DeviceAgentRequestKind,
+  type DeviceLaunchStep,
 } from "@repo/features/device-agent-wire";
-import type { SandboxRequestKind } from "@repo/features/sandbox-request-wire";
+import { SANDBOX_REQUEST_KIND, type SandboxRequestKind } from "@repo/features/sandbox-request-wire";
 import { sql } from "drizzle-orm";
 import { bigint, index, integer, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
-import { bytea, createdAt, timestamptz } from "./_helpers.js";
+import { bytea, createdAt, known, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
 import { device } from "./device.js";
@@ -42,6 +45,8 @@ export const deviceAgentLine = pgTable(
     index("device_agent_line_open_launch")
       .on(table.deviceId, table.seq)
       .where(sql`${table.kind} = 'launch' and ${table.settledAt} is null`),
+    known(table.kind, DEVICE_AGENT_LINE_KIND),
+    known(table.launchStep, DEVICE_LAUNCH_STEP),
   ],
 );
 
@@ -70,6 +75,7 @@ export const deviceAgentRequest = pgTable(
       .on(table.deviceId, table.createdAt)
       .where(sql`${table.claimedAt} is null`),
     index("device_agent_request_user_created").on(table.userId, table.createdAt),
+    known(table.kind, DEVICE_AGENT_REQUEST_KIND),
   ],
 );
 
@@ -96,5 +102,6 @@ export const sandboxRequest = pgTable(
       .on(table.deviceId, table.createdAt)
       .where(sql`${table.claimedAt} is null`),
     index("sandbox_request_user_created").on(table.userId, table.createdAt),
+    known(table.kind, SANDBOX_REQUEST_KIND),
   ],
 );

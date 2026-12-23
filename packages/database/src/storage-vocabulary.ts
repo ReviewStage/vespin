@@ -1,4 +1,5 @@
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
+import { TURN_STATUS } from "@repo/wire";
 
 export const CONVERSATION_KIND = {
   MAIN: "main",
@@ -20,6 +21,11 @@ export const NATIVE_RUNTIMES = Object.values(CONVERSATION_RUNTIME).filter(
   (runtime): runtime is Exclude<ConversationRuntime, typeof CONVERSATION_RUNTIME.RETIRED> =>
     runtime !== CONVERSATION_RUNTIME.RETIRED,
 );
+
+export const STORED_TURN_STATUS = {
+  ...TURN_STATUS,
+  CANCELED_NEXT: "canceled",
+} as const;
 
 export {
   MESSAGE_SENDER,

@@ -1,7 +1,9 @@
-import type {
-  AgentPendingApproval,
-  ApprovalSettledBy,
-  ApprovalStatus,
+import {
+  type AgentPendingApproval,
+  APPROVAL_SETTLED_BY,
+  APPROVAL_STATUS,
+  type ApprovalSettledBy,
+  type ApprovalStatus,
 } from "@repo/features/agent-approval-wire";
 import { sql } from "drizzle-orm";
 import {
@@ -13,7 +15,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { createdAt, timestamptz } from "./_helpers.js";
+import { createdAt, known, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
 import { conversations, turns } from "./storage.js";
@@ -49,5 +51,7 @@ export const agentApproval = pgTable(
       .on(table.agentId, table.createdAt)
       .where(sql`${table.settledAt} is null`),
     index("agent_approval_turn_pending").on(table.turnId).where(sql`${table.settledAt} is null`),
+    known(table.status, APPROVAL_STATUS),
+    known(table.settledBy, APPROVAL_SETTLED_BY),
   ],
 );

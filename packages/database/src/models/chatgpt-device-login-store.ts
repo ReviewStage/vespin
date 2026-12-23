@@ -1,4 +1,7 @@
-import { CHATGPT_DEVICE_LOGIN, type ChatGptDeviceSettled } from "@repo/features/provider-key-wire";
+import {
+  CHATGPT_DEVICE_SETTLED,
+  type ChatGptDeviceSettled,
+} from "@repo/features/provider-key-wire";
 import { and, eq, lte } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
@@ -8,11 +11,7 @@ import { InstantColumnSchema } from "./columns.js";
 import type { DeviceLoginOwner } from "./provider-key-seal.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
 
-const SettledSchema = Schema.Literals([
-  CHATGPT_DEVICE_LOGIN.CONNECTED,
-  CHATGPT_DEVICE_LOGIN.EXPIRED,
-  CHATGPT_DEVICE_LOGIN.REFUSED,
-]);
+const SettledSchema = Schema.Literals(Object.values(CHATGPT_DEVICE_SETTLED));
 
 const OwnerSchema = Schema.Struct({ userId: Schema.String, loginId: Schema.String });
 

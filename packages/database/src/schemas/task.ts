@@ -4,6 +4,7 @@ import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-reposito
 import {
   DESCRIPTION_ACTOR,
   type DescriptionEdits,
+  TASK_CREATOR_ACTOR,
   TASK_MODE,
   TASK_PRIORITY,
   TASK_STATUS,
@@ -27,7 +28,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { taskSearchDocument, trigramIndexed } from "../search-expressions.js";
 import { VISIBILITY, type Visibility } from "../storage-vocabulary.js";
-import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
+import { createdAt, known, timestamptz, updatedAt } from "./_helpers.js";
 import { agentTable, type StoredArchive } from "./agent.js";
 import { organization, user } from "./auth.js";
 
@@ -89,6 +90,12 @@ export const task = pgTable(
     index("task_name_search_trigram").using("gin", trigramIndexed(table.name)),
     index("task_description_search_trigram").using("gin", trigramIndexed(table.description)),
     check("task_parent_not_self", sql`${table.parentTaskId} <> ${table.id}`),
+    known(table.mode, TASK_MODE),
+    known(table.status, TASK_STATUS),
+    known(table.priority, TASK_PRIORITY),
+    known(table.visibility, VISIBILITY),
+    known(table.creatorActor, TASK_CREATOR_ACTOR),
+    known(table.githubAccess, GITHUB_ACCESS),
   ],
 );
 

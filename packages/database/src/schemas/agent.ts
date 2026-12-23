@@ -3,8 +3,10 @@ import {
   type AgentPermissionMode,
 } from "@repo/features/agent-approval-wire";
 import {
+  AGENT_AUTHOR,
   AGENT_KIND,
   AGENT_MACHINE,
+  AGENT_PAYER,
   type AgentArchiver,
   type AgentAuthor,
   type AgentKind,
@@ -22,8 +24,8 @@ import {
 import type { AutomationFiring } from "@repo/features/automation-wire";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
-import type { ManagerTemplate } from "@repo/features/manager-templates";
-import type { SandboxProviderKey } from "@repo/wire";
+import { MANAGER_TEMPLATE, type ManagerTemplate } from "@repo/features/manager-templates";
+import { SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -36,7 +38,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { VISIBILITY, type Visibility } from "../storage-vocabulary.js";
-import { createdAt, literal, timestamptz } from "./_helpers.js";
+import { createdAt, known, literal, timestamptz } from "./_helpers.js";
 import { accountProviderKey } from "./account-provider-key.js";
 import { organization, user } from "./auth.js";
 import { automation, automationRun } from "./automation.js";
@@ -204,6 +206,17 @@ export const agentTable = pgTable(
     uniqueIndex("agent_chief_of_staff")
       .on(table.organizationId, table.servesUserId)
       .where(sql`${table.managerRole} = ${literal(MANAGER_ROLE.CHIEF_OF_STAFF)}`),
+    known(table.contextWindow, CONTEXT_WINDOW),
+    known(table.managerRole, MANAGER_ROLE),
+    known(table.managerTemplate, MANAGER_TEMPLATE),
+    known(table.author, AGENT_AUTHOR),
+    known(table.githubAccess, GITHUB_ACCESS),
+    known(table.payer, AGENT_PAYER),
+    known(table.visibility, VISIBILITY),
+    known(table.kind, AGENT_KIND),
+    known(table.machine, AGENT_MACHINE),
+    known(table.sandboxProvider, SANDBOX_PROVIDER),
+    known(table.permissionMode, AGENT_PERMISSION_MODE),
   ],
 );
 

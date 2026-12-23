@@ -1,6 +1,6 @@
 import { ROUNDS_MODE, type RoundsMode } from "@repo/features/chief-of-staff-rounds";
 import { index, integer, pgTable, text, uuid } from "drizzle-orm/pg-core";
-import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
+import { createdAt, known, timestamptz, updatedAt } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
 
@@ -27,5 +27,6 @@ export const chiefOfStaffRound = pgTable(
   (table) => [
     index("chief_of_staff_round_next").on(table.nextRoundAt),
     index("chief_of_staff_round_user").on(table.userId),
+    known(table.mode, ROUNDS_MODE),
   ],
 );

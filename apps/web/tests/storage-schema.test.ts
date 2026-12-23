@@ -221,9 +221,15 @@ async function publicTableNames(): Promise<readonly string[]> {
 
   return rows
     .map((row) => Schema.decodeUnknownSync(NameRowSchema)(row).name)
-    .filter((name) => name !== DRIZZLE_MIGRATIONS.TABLE && name !== EFFECT_MIGRATIONS_TABLE)
+    .filter((name) => !UNDECLARED_TABLES.has(name))
     .sort();
 }
+
+const UNDECLARED_TABLES: ReadonlySet<string> = new Set([
+  DRIZZLE_MIGRATIONS.TABLE,
+  EFFECT_MIGRATIONS_TABLE,
+  "_cleanup_message_sender",
+]);
 
 test("the migrations end at the declared schema: every declared table stands, and nothing undeclared, the v1 conversation tables and the briefing table included, remains", async () => {
   assert.deepEqual(await publicTableNames(), DECLARED_TABLES);

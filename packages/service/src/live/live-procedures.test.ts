@@ -86,6 +86,7 @@ import { descriptionRevision } from "@repo/database/schemas/description-revision
 import { device } from "@repo/database/schemas/device";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { machineCommand } from "@repo/database/schemas/machine-command";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerMember } from "@repo/database/schemas/manager-member";
 import { repositoryPin } from "@repo/database/schemas/repository-pin";
@@ -103,6 +104,7 @@ import {
 import { inboxItemSync } from "@repo/database/sync/tables";
 import {
   acceptInvitation,
+  admitLaterBuildsValues,
   DEVICE_LAYOUT,
   fakeWorkspaceSeams,
   getTestDB,
@@ -436,6 +438,7 @@ it.layer(getTestDB())("the account's live reads", (it) => {
 
         yield* queueMachineCommand(dana, shell);
         const queuedAt = new Date(yield* Clock.currentTimeMillis).toISOString();
+        yield* admitLaterBuildsValues(machineCommand.kind);
         yield* db.execute(
           sql`INSERT INTO machine_command (id, user_id, kind, timeout_seconds, queued_at)
               VALUES (${randomUUID()}, ${dana}, 'browser', 30, ${queuedAt})`,

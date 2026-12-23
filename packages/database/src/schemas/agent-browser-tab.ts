@@ -1,5 +1,8 @@
-import type { AgentBrowserTabOpener } from "@repo/features/agent-browser-tab-wire";
-import type { BrowserCursorKind } from "@repo/features/browser-agent-actions";
+import {
+  AGENT_BROWSER_TAB_OPENER,
+  type AgentBrowserTabOpener,
+} from "@repo/features/agent-browser-tab-wire";
+import { BROWSER_CURSOR_KIND, type BrowserCursorKind } from "@repo/features/browser-agent-actions";
 import {
   doublePrecision,
   index,
@@ -9,7 +12,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { createdAt, timestamptz } from "./_helpers.js";
+import { createdAt, known, timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
 import { conversations } from "./storage.js";
 import { task } from "./task.js";
@@ -43,5 +46,7 @@ export const agentBrowserTab = pgTable(
   (table) => [
     uniqueIndex("agent_browser_tab_conversation_target").on(table.conversationId, table.targetId),
     index("agent_browser_tab_task_created").on(table.taskId, table.createdAt),
+    known(table.openedBy, AGENT_BROWSER_TAB_OPENER),
+    known(table.cursorKind, BROWSER_CURSOR_KIND),
   ],
 );

@@ -12,6 +12,7 @@ import { descriptionRevision } from "@repo/database/schemas/description-revision
 import { conversations, messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_KIND, CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
+  admitLaterBuildsValues,
   DEVICE_LAYOUT,
   getTestDB,
   joinWorkspace,
@@ -353,6 +354,7 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
       Effect.gen(function* () {
         const { owner, other, task, ask } = yield* openTask();
         const now = yield* DateTime.nowAsDate;
+        yield* admitLaterBuildsValues(descriptionRevision.actor);
         yield* Database.use((db) =>
           db.insert(descriptionRevision).values({
             taskId: task.id,
