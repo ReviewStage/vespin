@@ -165,7 +165,6 @@ import { useWriterOpen } from "../inbox/writer-open.js";
 import type { Later } from "../later/use-later.js";
 import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
 import { lowerKeyboard } from "../native-interactions-module.js";
-import { NotificationAskCard, useNotificationAsked } from "../notification-ask.js";
 import { useOpenLink } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { LinkWorkspace } from "../tasks/link-standings.js";
@@ -1982,8 +1981,6 @@ export function InboxFeedList({
     [doors],
   );
 
-  const asked = useNotificationAsked();
-
   return (
     <LinkWorkspace id={workspaceId}>
       <FeedList
@@ -1993,8 +1990,6 @@ export function InboxFeedList({
         swipesOf={swipesOf}
         onRefresh={onRefresh}
         empty={empty}
-        lead={<NotificationAskCard asked={asked} />}
-        leadShown={asked !== undefined}
         catchUp={catchUp}
         failure={failure}
         onAtEnd={onAtEnd}

@@ -21,7 +21,12 @@ import { useAppNotReadyCount } from "../../app-ready.js";
 import { useCrashReportAccount, useCrashReports } from "../../crash-reports.js";
 import { useKeptDraftFiles } from "../../device-draft-files.js";
 import { appStateQuery } from "../../host/app-state-query.js";
-import { launchPillField, launchSharePage, launchSwipeCard } from "../../host/launch-arguments.js";
+import {
+  launchPillField,
+  launchSharePage,
+  launchStubsAuthServer,
+  launchSwipeCard,
+} from "../../host/launch-arguments.js";
 import { useHostConnectLink } from "../../host-connect-link.js";
 import { useRefusedMessagesKept, useRefusedStartsKept } from "../../inbox/use-thread-answer.js";
 import { useInboxWidget } from "../../inbox-widget/use-inbox-widget.js";
@@ -30,8 +35,9 @@ import { useKeptOpenCount } from "../../kept-open-count.js";
 import { useLaunchLoadCount } from "../../launch-load.js";
 import { useLiveActivity } from "../../live-activity/use-live-activity.js";
 import { MenuCommands } from "../../menu-commands/menu-commands.js";
+import { useNotificationPrompt } from "../../notification-permission.js";
 import { useInboxNotifications } from "../../notifications.js";
-import { useKeptStandingSignOut, usePushRegistration } from "../../push-device.js";
+import { useFixtureRun, useKeptStandingSignOut, usePushRegistration } from "../../push-device.js";
 import { useResumeLoadCount } from "../../resume-load.js";
 import { useCommentDraftsSignOut } from "../../screens/comment-screens.js";
 import { useRecentOpenedSignOut } from "../../search/recent-opened.js";
@@ -182,6 +188,9 @@ export default function GuardedScreens() {
   useHoldPlacesStanding(
     tabsStand && !launchSharePage() && !launchPillField() && !launchSwipeCard(),
   );
+
+  const fixture = useFixtureRun();
+  useNotificationPrompt(tabsStand && !fixture && !launchStubsAuthServer());
 
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const colors = useColors();
