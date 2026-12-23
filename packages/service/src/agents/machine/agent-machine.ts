@@ -172,15 +172,17 @@ export interface MachineOpen<B, EB, RB> {
   readonly beside: Effect.Effect<B, EB, RB>;
   readonly repositoryToken: Effect.Effect<AgentRepositoryRead | undefined, CheckoutRefused>;
   readonly setup?: Effect.Effect<SandboxSetup | undefined> | undefined;
+  readonly skills?: Effect.Effect<readonly SandboxFile[], StoreFailure>;
+  readonly credential?: Effect.Effect<RepositoryCredential | undefined, CheckoutRefused>;
 }
 
 export interface OpenedPlace {
   readonly place: MachinePlace;
-  readonly runnerDigests?: RunnerDigests | undefined;
   readonly name: MachineName;
   readonly checkoutPath: string;
   readonly finishCheckout: Effect.Effect<void, { readonly _tag: string }>;
   readonly path?: LaunchPath;
+  readonly booted?: boolean;
   readonly sourceMissed?: boolean;
 }
 

@@ -1186,6 +1186,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         });
       }),
     writeFiles: (target, files) => written(target, files),
+    stageFiles: (target, files) => Effect.as(written(target, files), ":"),
     readFile: (target, path, maxBytes) =>
       Effect.map(
         ran(target, {

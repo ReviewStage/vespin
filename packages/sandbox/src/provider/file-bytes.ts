@@ -93,26 +93,46 @@ async function packTarGz(entries: readonly TarFileEntry[]): Promise<Buffer> {
   return collected;
 }
 
+interface StagedArchive {
+  readonly path: string;
+  readonly landing: string;
+}
+
+async function archiveStaged(
+  instance: ProviderInstance,
+  entries: readonly TarFileEntry[],
+  directory: string,
+  signal: AbortSignal,
+): Promise<StagedArchive> {
+  signal.throwIfAborted();
+  const encoded = (await packTarGz(entries)).toString("base64");
+  const path = `${UPLOAD_TEMP_PREFIX}${randomUUID()}${ARCHIVE_SUFFIX}`;
+
+  try {
+    signal.throwIfAborted();
+    await instance.filesystem.writeFile(path, encoded, { mode: ARCHIVE_MODE });
+    signal.throwIfAborted();
+  } catch (cause) {
+    await instance.filesystem.remove(path).catch(() => undefined);
+    throw cause;
+  }
+
+  return {
+    path,
+    landing: `f=${shellWord(path)}; trap 'rm -f -- "$f"' EXIT; umask ${SHARED_UMASK}; base64 -d "$f" | tar -xzpof - -C ${shellWord(directory)}`,
+  };
+}
+
 async function extractBatch(
   instance: ProviderInstance,
   entries: readonly TarFileEntry[],
   directory: string,
   signal: AbortSignal,
 ): Promise<void> {
-  signal.throwIfAborted();
-  const encoded = (await packTarGz(entries)).toString("base64");
-  const archivePath = `${UPLOAD_TEMP_PREFIX}${randomUUID()}${ARCHIVE_SUFFIX}`;
+  const { path, landing } = await archiveStaged(instance, entries, directory, signal);
 
   try {
-    signal.throwIfAborted();
-    await instance.filesystem.writeFile(archivePath, encoded, { mode: ARCHIVE_MODE });
-
-    signal.throwIfAborted();
-
-    const result = await instance.runCommand(
-      `f=${shellWord(archivePath)}; trap 'rm -f -- "$f"' EXIT; umask ${SHARED_UMASK}; base64 -d "$f" | tar -xzpof - -C ${shellWord(directory)}`,
-      { timeout: COMMAND_TIMEOUT_MS },
-    );
+    const result = await instance.runCommand(landing, { timeout: COMMAND_TIMEOUT_MS });
 
     if (result.exitCode !== 0) {
       const detail = result.stderr.trim();
@@ -124,24 +144,16 @@ async function extractBatch(
       );
     }
   } catch (cause) {
-    await instance.filesystem.remove(archivePath).catch(() => undefined);
+    await instance.filesystem.remove(path).catch(() => undefined);
     throw cause;
   }
 }
 
-async function writeComputeFiles(
-  instance: ProviderInstance,
-  files: readonly SandboxFile[],
-  signal: AbortSignal,
-): Promise<void> {
-  const unique = lastOfEachPath(files);
-
-  if (unique.length === 0) return;
-
+function entriesOf(files: readonly SandboxFile[]) {
   const absolute: TarFileEntry[] = [];
   const relative: TarFileEntry[] = [];
 
-  for (const file of unique) {
+  for (const file of lastOfEachPath(files)) {
     const path = normalizedPath(file.path);
 
     if (path.startsWith("/")) {
@@ -154,6 +166,29 @@ async function writeComputeFiles(
       relative.push({ name: path, contents: file.contents, mode: file.mode });
     }
   }
+
+  return { absolute, relative };
+}
+
+async function stageComputeFiles(
+  instance: ProviderInstance,
+  files: readonly SandboxFile[],
+  signal: AbortSignal,
+): Promise<string> {
+  const { absolute, relative } = entriesOf(files);
+  const [stray] = relative;
+
+  if (stray !== undefined) throw new Error(`cannot stage a relative path: ${stray.name}`);
+
+  return (await archiveStaged(instance, absolute, "/", signal)).landing;
+}
+
+async function writeComputeFiles(
+  instance: ProviderInstance,
+  files: readonly SandboxFile[],
+  signal: AbortSignal,
+): Promise<void> {
+  const { absolute, relative } = entriesOf(files);
 
   if (absolute.length > 0) await extractBatch(instance, absolute, "/", signal);
 
@@ -256,5 +291,6 @@ async function readComputeFile(
 
 export const COMPUTE_FILE_BYTES: SandboxFileBytes = {
   write: writeComputeFiles,
+  stage: stageComputeFiles,
   read: readComputeFile,
 };

@@ -327,6 +327,11 @@ export interface SandboxFileBytes {
     files: readonly SandboxFile[],
     signal: AbortSignal,
   ) => Promise<void>;
+  readonly stage: (
+    instance: ProviderInstance,
+    files: readonly SandboxFile[],
+    signal: AbortSignal,
+  ) => Promise<string>;
   readonly read: (
     instance: ProviderInstance,
     path: string,
@@ -933,26 +938,29 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       if (input.close) yield* called(SANDBOX_CALL.CMD, (signal) => stdin.closed(signal));
     });
 
-  const uploadedTo = (instance: ProviderInstance, files: readonly SandboxFile[]) =>
-    called(
-      SANDBOX_CALL.FS_WRITE,
-      (signal) => fileBytes.write(instance, files, signal),
-      fileRefusal,
-    ).pipe(
-      Effect.timeoutOrElse({
-        duration: FILE_BYTES_BOUND,
-        orElse: () =>
-          Effect.fail(
-            unavailable(
-              SANDBOX_CALL.FS_WRITE,
-              `writing ${files.length} files outlasted ${Duration.format(FILE_BYTES_BOUND)}`,
+  const uploaded = <A>(
+    target: SandboxTarget,
+    files: readonly SandboxFile[],
+    write: (
+      instance: ProviderInstance,
+      files: readonly SandboxFile[],
+      signal: AbortSignal,
+    ) => Promise<A>,
+  ) =>
+    withReached(SANDBOX_CALL.FS_WRITE, target, (instance) =>
+      called(SANDBOX_CALL.FS_WRITE, (signal) => write(instance, files, signal), fileRefusal).pipe(
+        Effect.timeoutOrElse({
+          duration: FILE_BYTES_BOUND,
+          orElse: () =>
+            Effect.fail(
+              unavailable(
+                SANDBOX_CALL.FS_WRITE,
+                `writing ${files.length} files outlasted ${Duration.format(FILE_BYTES_BOUND)}`,
+              ),
             ),
-          ),
-      }),
+        }),
+      ),
     );
-
-  const uploaded = (target: SandboxTarget, files: readonly SandboxFile[]) =>
-    withReached(SANDBOX_CALL.FS_WRITE, target, (instance) => uploadedTo(instance, files));
 
   const readOf = (target: SandboxTarget, path: string, maxBytes: number) =>
     withReached(SANDBOX_CALL.FS_READ, target, (instance) =>
@@ -1180,7 +1188,8 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           Effect.catchIf(isGone, () => Effect.void),
         ),
       ),
-    writeFiles: (target, files) => neutral(uploaded(target, files)),
+    writeFiles: (target, files) => neutral(uploaded(target, files, fileBytes.write)),
+    stageFiles: (target, files) => neutral(uploaded(target, files, fileBytes.stage)),
     readFile: (target, path, maxBytes) => neutral(readOf(target, path, maxBytes)),
     snapshot: (target) =>
       neutral(

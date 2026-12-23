@@ -74,6 +74,10 @@ export interface SandboxService {
     target: SandboxTarget,
     files: readonly SandboxFile[],
   ) => Effect.Effect<void, SandboxError>;
+  readonly stageFiles: (
+    target: SandboxTarget,
+    files: readonly SandboxFile[],
+  ) => Effect.Effect<string, SandboxError>;
   readonly readFile: (
     target: SandboxTarget,
     path: string,

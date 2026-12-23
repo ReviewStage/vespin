@@ -440,3 +440,31 @@ it.effect("removes the staged archive when upload rejects after writing", (conte
     ).toBe(true);
   }),
 );
+
+it.effect(
+  "stages files in one upload and no command, and its landing line extracts them and removes the archive",
+  (context) =>
+    Effect.gen(function* () {
+      const { root, recorded, service } = yield* localSandbox(context);
+      const opened = yield* service.create(CREATE_ASK);
+      const script = join(root, "boot/it's bootstrap.sh");
+
+      const landing = yield* service.stageFiles(opened, [
+        { path: script, contents: new TextEncoder().encode("#!/bin/sh\n"), mode: 0o700 },
+      ]);
+
+      expect(recorded.writes).toHaveLength(1);
+      expect(recorded.writeModes).toEqual([0o600]);
+      expect(recorded.commands).toEqual([]);
+      expect(existsSync(script)).toBe(false);
+
+      const landed = yield* Effect.promise(() =>
+        runLocalCommand(root, landing, undefined, undefined),
+      );
+
+      expect(landed.exitCode).toBe(0);
+      expect(readFileSync(script, "utf8")).toBe("#!/bin/sh\n");
+      expect(modeOf(script)).toBe(0o700);
+      expect(existsSync(stagedArchive(recorded))).toBe(false);
+    }),
+);

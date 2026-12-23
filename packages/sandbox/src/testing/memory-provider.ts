@@ -818,6 +818,11 @@ export function memoryInstanceName(instance: Pick<ProviderInstance, "getInstance
 
 export const memoryFileBytes: SandboxFileBytes = {
   write: async (instance, files) => memoryBoxOf(instance).files.write(memoryBoxOf(instance), files),
+  stage: async (instance, files) => {
+    memoryBoxOf(instance).files.write(memoryBoxOf(instance), files);
+
+    return ":";
+  },
   read: async (instance, path, maxBytes) =>
     memoryBoxOf(instance).files.read(memoryBoxOf(instance), path, maxBytes),
 };

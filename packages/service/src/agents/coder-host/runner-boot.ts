@@ -28,7 +28,7 @@ import { runningLogId } from "./agent-log.js";
 import { agentRepositoryRead, type CheckoutServices } from "./checkout.js";
 import { nativeSkillFiles } from "./native-skills.js";
 import type { PaidLaunch, RunnerContext } from "./runner-context.js";
-import { launch, noteFolded, prepared } from "./runner-launch.js";
+import { launch, launchCredential, noteFolded, prepared } from "./runner-launch.js";
 import type { OpenedLine } from "./runner-lines.js";
 import type { RunnerMessage } from "./runner-message.js";
 import { type ResumedSession, resumedSessionOf, resumedSessionWhen } from "./runner-resume.js";
@@ -100,7 +100,7 @@ export const openedPlace = (
   sessionId: string,
   layout: MachineLayout,
   first: RunnerMessage | undefined,
-  credential: PaidLaunch,
+  paid: PaidLaunch,
   queuedFirst?: OpenedLine,
   sandboxOpened: Effect.Effect<void> = Effect.void,
   path?: LaunchPath,
@@ -125,6 +125,14 @@ export const openedPlace = (
         ),
       );
 
+      const skillFiles = yield* Effect.cached(
+        Effect.provideContext(installedSkillFiles(target, agent, layout), services),
+      );
+
+      const credential = yield* Effect.cached(
+        Effect.provideContext(launchCredential(ctx, agent, repositoryToken), services),
+      );
+
       yield* ctx.machine.open(
         {
           session: sessionId,
@@ -133,9 +141,11 @@ export const openedPlace = (
           harness: HARNESS_SPEC[ctx.harness.harness].name,
           repositoryToken,
           setup: Effect.provideContext(sandboxSetupOf(agent, kind), services),
+          skills: skillFiles,
+          credential,
           beside: Effect.all(
             [
-              installedSkillFiles(target, agent, layout),
+              skillFiles,
               Effect.exit(
                 prepared(
                   ctx,
@@ -144,10 +154,10 @@ export const openedPlace = (
                   kind,
                   layout,
                   first,
-                  credential,
+                  paid,
                   resumedSessionOf(ctx, agent, layout, ctx.harness.sessionsInPlace !== true),
                   queuedFirst,
-                  repositoryToken,
+                  credential,
                 ),
               ),
             ],
@@ -174,13 +184,13 @@ export const openedPlace = (
                     name: opened.name,
                     running: opened.place,
                     session: sessionId,
-                    runnerDigests: opened.runnerDigests,
+                    booted: opened.booted,
                   },
                   layout,
                   first,
                   ready,
                   opened.finishCheckout,
-                  Effect.succeed(skills),
+                  Effect.succeed(opened.booted === true ? [] : skills),
                   path ?? opened.path,
                 ),
             ).pipe(Effect.tapError(() => discardedWhereAgentGone(ctx, agent, sessionId))),
