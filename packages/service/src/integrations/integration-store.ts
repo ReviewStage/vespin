@@ -275,6 +275,7 @@ const updateConnected = SqlSchema.findAll({
           label: sql`coalesce(nullif(${integrationConnection.label}, ''), ${label})`,
           connectedAt: at,
           tools: null,
+          toolsHash: null,
           toolsListedAt: null,
           updatedAt: at,
         })

@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
+import { Database } from "@repo/database/core/query";
+import { integrationConnection } from "@repo/database/schemas/integration";
 import { getTestDB } from "@repo/database/testing";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { noNetwork } from "@repo/wire/testing";
+import { eq } from "drizzle-orm";
 import { DateTime, Effect, Layer } from "effect";
 import { openGithubUser } from "../testing/github-app-fake.js";
 import { firstIntegrationAccount } from "../testing/integration-connect.js";
@@ -41,6 +44,45 @@ it.layer(Layer.mergeAll(getTestDB(), noNetwork))("the tools kept on a grant", (i
 
       assert.deepEqual(yield* readStoredTools(mine.grant), { tools: TOOLS, listedAt });
       assert.equal(yield* readStoredTools(theirs.grant), undefined);
+    }),
+  );
+
+  it.effect(
+    "an unchanged list leaves the kept tools unwritten, and a changed one replaces them",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const { userId, grant } = yield* connectedMember;
+        const start = (yield* DateTime.nowAsDate).getTime();
+        const [first, second, third] = [new Date(start), new Date(start + 1), new Date(start + 2)];
+        const marked = [{ name: "marked" }];
+        const changed = [{ name: "list_projects" }];
+
+        yield* storeTools(grant, TOOLS, first);
+        yield* db
+          .update(integrationConnection)
+          .set({ tools: marked })
+          .where(eq(integrationConnection.userId, userId));
+
+        yield* storeTools(grant, TOOLS, second);
+        expect(yield* readStoredTools(grant)).toEqual({ tools: marked, listedAt: second });
+
+        yield* storeTools(grant, changed, third);
+        expect(yield* readStoredTools(grant)).toEqual({ tools: changed, listedAt: third });
+      }),
+  );
+
+  it.effect("the same list is kept again after the member signs in again", () =>
+    Effect.gen(function* () {
+      const { userId, grant } = yield* connectedMember;
+      yield* storeTools(grant, TOOLS, yield* DateTime.nowAsDate);
+      yield* beginIntegrationSignIn(userId, firstIntegrationAccount(userId, LINEAR), "again");
+      yield* completeIntegrationSignIn(userId, LINEAR, "again");
+      expect(yield* readStoredTools(grant)).toBeUndefined();
+
+      const listedAt = yield* DateTime.nowAsDate;
+      yield* storeTools(grant, TOOLS, listedAt);
+      expect(yield* readStoredTools(grant)).toEqual({ tools: TOOLS, listedAt });
     }),
   );
 });

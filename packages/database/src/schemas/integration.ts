@@ -20,6 +20,7 @@ export const integrationConnection = pgTable(
     stateIssuedAt: timestamptz("state_issued_at"),
     connectedAt: timestamptz("connected_at"),
     tools: jsonb("tools").$type<unknown>(),
+    toolsHash: text("tools_hash"),
     toolsListedAt: timestamptz("tools_listed_at"),
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),
   },

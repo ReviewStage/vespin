@@ -80,8 +80,6 @@ type CustomMcpOAuthUpdate = Extract<
 
 const SIGN_IN_WINDOW = Duration.minutes(15);
 
-const decodeTools = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown));
-
 export function keepableTools(tools: readonly McpToolSchema[]): boolean {
   return !JSON.stringify(tools).includes("\\u0000");
 }
@@ -137,10 +135,7 @@ function wireServer(ring: KeyRing | undefined, userId: string, row: ListedCustom
     url: row.url,
     auth: row.auth,
     status: row.status,
-    tools: Option.match(decodeTools(row.tools), {
-      onNone: () => 0,
-      onSome: (tools) => tools.length,
-    }),
+    tools: row.toolCount,
     createdAt: row.createdAt.getTime(),
     ...(ring === undefined ? undefined : shownCredential(openedOf(ring, userId, row))),
   };

@@ -42,6 +42,7 @@ import {
   callMcpTool,
   confirmationAnswered,
   listMcpToolSchemas,
+  MCP_DIALECT,
   MCP_TOOLS_FAILURE,
   type McpCallRound,
   type McpConfirmation,
@@ -527,7 +528,12 @@ export function callConnectionTool(
       );
 
     const eliciting = integrationDialect(provider);
-    const known = yield* knownTools(name, connection.value, grant.success, from);
+
+    const known =
+      eliciting === MCP_DIALECT.STATELESS_ELICITING
+        ? yield* knownTools(name, connection.value, grant.success, from)
+        : [];
+
     const knownTool = known.find((each) => each.name === tool);
     const dialect = toolCallDialect(provider, knownTool);
 

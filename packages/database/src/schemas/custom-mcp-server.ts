@@ -20,6 +20,7 @@ export const customMcpServer = pgTable(
     state: text("state"),
     stateIssuedAt: timestamptz("state_issued_at"),
     tools: jsonb("tools").$type<unknown>().notNull(),
+    toolsHash: text("tools_hash"),
     toolsListedAt: timestamptz("tools_listed_at").notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

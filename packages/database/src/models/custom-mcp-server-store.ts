@@ -11,6 +11,7 @@ import { Database, type DatabaseServices, type StoreFailure } from "../core/quer
 import { customMcpServer as server } from "../schemas/custom-mcp-server.js";
 import { InstantColumnSchema } from "./columns.js";
 import type { SealedCustomMcpCredential } from "./provider-key-seal.js";
+import { toolsHashOf } from "./tools-hash.js";
 
 type CustomMcpEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -27,7 +28,7 @@ const ListedRowSchema = Schema.Struct({
   keyVersion: Schema.NullOr(Schema.Int),
   sealedDataKey: Schema.NullOr(Schema.String),
   sealedCredential: Schema.NullOr(Schema.String),
-  tools: Schema.Unknown,
+  toolCount: Schema.Int,
   createdAt: InstantColumnSchema,
 });
 
@@ -38,7 +39,7 @@ export interface ListedCustomMcpServer {
   readonly auth: CustomMcpAuth;
   readonly status: CustomMcpStatus;
   readonly sealed: SealedCustomMcpCredential | undefined;
-  readonly tools: unknown;
+  readonly toolCount: number;
   readonly createdAt: Date;
 }
 
@@ -50,10 +51,12 @@ export interface NewCustomMcpServer {
   readonly auth: CustomMcpAuth;
   readonly status: CustomMcpStatus;
   readonly sealed: SealedCustomMcpCredential | undefined;
-  readonly tools: unknown;
+  readonly tools: readonly unknown[];
   readonly at: Date;
   readonly state?: string;
 }
+
+const ToolsSchema = Schema.Array(Schema.Unknown);
 
 const IdRowSchema = Schema.Struct({ id: Schema.String });
 
@@ -173,7 +176,7 @@ const completeRow = SqlSchema.findAll({
   Request: Schema.Struct({
     id: Schema.String,
     state: Schema.String,
-    tools: Schema.Unknown,
+    tools: ToolsSchema,
     at: Schema.Date,
     ...SealedRequestFields,
   }),
@@ -186,6 +189,7 @@ const completeRow = SqlSchema.findAll({
           ...sealed,
           status: CUSTOM_MCP_STATUS.CONNECTED,
           tools,
+          toolsHash: toolsHashOf(tools),
           toolsListedAt: at,
           state: null,
           stateIssuedAt: null,
@@ -222,7 +226,7 @@ const findListed = SqlSchema.findAll({
           keyVersion: server.keyVersion,
           sealedDataKey: server.sealedDataKey,
           sealedCredential: server.sealedCredential,
-          tools: server.tools,
+          toolCount: sql<number>`jsonb_array_length(${server.tools})`,
           createdAt: server.createdAt,
         })
         .from(server)
@@ -258,7 +262,7 @@ const insertRow = SqlSchema.findAll({
     keyVersion: Schema.NullOr(Schema.Int),
     sealedDataKey: Schema.NullOr(Schema.String),
     sealedCredential: Schema.NullOr(Schema.String),
-    tools: Schema.Unknown,
+    tools: ToolsSchema,
     at: Schema.Date,
     state: Schema.NullOr(Schema.String),
   }),
@@ -271,6 +275,7 @@ const insertRow = SqlSchema.findAll({
           ...row,
           state,
           stateIssuedAt: state === null ? null : at,
+          toolsHash: toolsHashOf(row.tools),
           toolsListedAt: at,
           createdAt: at,
           updatedAt: at,
@@ -309,7 +314,7 @@ const replaceRow = SqlSchema.findAll({
     keyVersion: Schema.NullOr(Schema.Int),
     sealedDataKey: Schema.NullOr(Schema.String),
     sealedCredential: Schema.NullOr(Schema.String),
-    tools: Schema.Unknown,
+    tools: ToolsSchema,
     at: Schema.Date,
     state: Schema.NullOr(Schema.String),
   }),
@@ -322,6 +327,7 @@ const replaceRow = SqlSchema.findAll({
           ...row,
           state,
           stateIssuedAt: state === null ? null : at,
+          toolsHash: toolsHashOf(row.tools),
           toolsListedAt: at,
           updatedAt: at,
         })
@@ -433,7 +439,7 @@ export function beginCustomMcpSignIn(
 
 export function completeCustomMcpSignIn(
   id: string,
-  signIn: CustomMcpSignIn & { readonly tools: unknown },
+  signIn: CustomMcpSignIn & { readonly tools: readonly unknown[] },
 ): CustomMcpEffect<boolean> {
   const { sealed, ...rest } = signIn;
 
@@ -444,31 +450,33 @@ export function endCustomMcpSignIn(state: string): CustomMcpEffect<void> {
   return endRow(state);
 }
 
-const ConnectedRowSchema = Schema.Struct({
-  ...HeldRowSchema.fields,
-  tools: Schema.Unknown,
-});
-
-export interface ConnectedCustomMcpServer extends HeldCustomMcpServer {
-  readonly tools: unknown;
+function ofConnected(userId: string, name: string | undefined) {
+  return and(
+    eq(server.userId, userId),
+    eq(server.status, CUSTOM_MCP_STATUS.CONNECTED),
+    name === undefined ? undefined : eq(server.name, name),
+  );
 }
 
 const findConnected = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, name: Schema.optionalKey(Schema.String) }),
-  Result: ConnectedRowSchema,
+  Result: HeldRowSchema,
   execute: ({ userId, name }) =>
     Database.use((db) =>
       db
-        .select({ ...HELD_COLUMNS, tools: server.tools })
+        .select(HELD_COLUMNS)
         .from(server)
-        .where(
-          and(
-            eq(server.userId, userId),
-            eq(server.status, CUSTOM_MCP_STATUS.CONNECTED),
-            name === undefined ? undefined : eq(server.name, name),
-          ),
-        )
+        .where(ofConnected(userId, name))
         .orderBy(asc(server.name)),
+    ),
+});
+
+const findConnectedTools = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, name: Schema.String }),
+  Result: Schema.Struct({ tools: Schema.Unknown }),
+  execute: ({ userId, name }) =>
+    Database.use((db) =>
+      db.select({ tools: server.tools }).from(server).where(ofConnected(userId, name)),
     ),
 });
 
@@ -483,19 +491,39 @@ function sameConnection(id: string, url: string, read: string | null) {
 
 const ReadCredentialSchema = Schema.NullOr(Schema.String);
 
+const touchTools = SqlSchema.findAll({
+  Request: Schema.Struct({
+    id: Schema.String,
+    url: Schema.String,
+    read: ReadCredentialSchema,
+    toolsHash: Schema.String,
+    at: Schema.Date,
+  }),
+  Result: IdRowSchema,
+  execute: ({ id, url, read, toolsHash, at }) =>
+    Database.use((db) =>
+      db
+        .update(server)
+        .set({ toolsListedAt: at })
+        .where(and(sameConnection(id, url, read), eq(server.toolsHash, toolsHash)))
+        .returning({ id: server.id }),
+    ),
+});
+
 const keepTools = SqlSchema.void({
   Request: Schema.Struct({
     id: Schema.String,
     url: Schema.String,
     read: ReadCredentialSchema,
-    tools: Schema.Unknown,
+    toolsHash: Schema.String,
+    tools: ToolsSchema,
     at: Schema.Date,
   }),
-  execute: ({ id, url, read, tools, at }) =>
+  execute: ({ id, url, read, toolsHash, tools, at }) =>
     Database.use((db) =>
       db
         .update(server)
-        .set({ tools, toolsListedAt: at })
+        .set({ tools, toolsHash, toolsListedAt: at })
         .where(sameConnection(id, url, read)),
     ),
 });
@@ -533,25 +561,26 @@ const expireRow = SqlSchema.void({
     ),
 });
 
-function connectedOf(row: typeof ConnectedRowSchema.Type): ConnectedCustomMcpServer {
-  const { tools, ...held } = row;
-
-  return { ...heldOf(held), tools };
-}
-
 export function listConnectedCustomMcpServers(
   userId: string,
-): CustomMcpEffect<readonly ConnectedCustomMcpServer[]> {
-  return Effect.map(findConnected({ userId }), (rows) => rows.map(connectedOf));
+): CustomMcpEffect<readonly HeldCustomMcpServer[]> {
+  return Effect.map(findConnected({ userId }), (rows) => rows.map(heldOf));
 }
 
 export function readConnectedCustomMcpServer(
   userId: string,
   name: string,
-): CustomMcpEffect<ConnectedCustomMcpServer | undefined> {
+): CustomMcpEffect<HeldCustomMcpServer | undefined> {
   return Effect.map(findConnected({ userId, name }), (rows) =>
-    rows[0] === undefined ? undefined : connectedOf(rows[0]),
+    rows[0] === undefined ? undefined : heldOf(rows[0]),
   );
+}
+
+export function readConnectedCustomMcpTools(
+  userId: string,
+  name: string,
+): CustomMcpEffect<unknown> {
+  return Effect.map(findConnectedTools({ userId, name }), (rows) => rows[0]?.tools);
 }
 
 export interface CustomMcpConnection {
@@ -570,9 +599,14 @@ function readOf(connection: CustomMcpConnection) {
 
 export function keepCustomMcpTools(
   connection: CustomMcpConnection,
-  kept: { readonly tools: unknown; readonly at: Date },
+  kept: { readonly tools: readonly unknown[]; readonly at: Date },
 ): CustomMcpEffect<void> {
-  return keepTools({ ...readOf(connection), ...kept });
+  const { tools, at } = kept;
+  const read = { ...readOf(connection), toolsHash: toolsHashOf(tools), at };
+
+  return Effect.flatMap(touchTools(read), (touched) =>
+    touched.length > 0 ? Effect.void : keepTools({ ...read, tools }),
+  );
 }
 
 export function keepCustomMcpGrant(
