@@ -26,13 +26,14 @@ import {
 } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { writeAgyContext } from "./agy-context.js";
-import { agyInstallScript } from "./agy-install.js";
+import { agyInstallScript, quoted } from "./agy-install.js";
 import {
   agyServersUnlisted,
   agyToolPlanFor,
   clearAgyRelayAccess,
   writeAgyMcpConfig,
 } from "./agy-mcp.js";
+import { GEMINI_BASE_URL, openAgySessionProxy } from "./agy-session-proxy.js";
 import { readAgyUsage } from "./agy-usage.js";
 import {
   type Approvals,
@@ -492,6 +493,7 @@ function agyEnvironment(
   env: Readonly<Record<string, string | undefined>>,
   login: Login,
   bashEnv: string,
+  baseUrl: string | undefined,
 ) {
   return {
     ...env,
@@ -505,6 +507,7 @@ function agyEnvironment(
     ...(login.kind === GEMINI_LOGIN.PLAN ? PLAN_AGY_ENV : undefined),
     [RUNNER_ENV.GEMINI_API_KEY]: login.kind === GEMINI_LOGIN.API_KEY ? login.apiKey : undefined,
     [BASH_ENV]: bashEnv,
+    [GEMINI_BASE_URL]: baseUrl,
   };
 }
 
@@ -512,10 +515,16 @@ function usageEnvironment(env: Readonly<Record<string, string | undefined>>, hom
   return { PATH: env.PATH, HOME: home, ...AGY_ENV, ...PLAN_AGY_ENV };
 }
 
-function writeBashEnv(): string {
+function writeBashEnv(baseUrl: string | undefined): string {
   const folder = mkdtempSync(join(tmpdir(), "vespin-agy-"));
   const path = join(folder, "bash-env.sh");
-  writeFileSync(path, `unset ${RUNNER_ENV.GEMINI_API_KEY} ${BASH_ENV}\n`, {
+
+  const ownBaseUrl =
+    baseUrl === undefined
+      ? `unset ${GEMINI_BASE_URL}`
+      : `export ${GEMINI_BASE_URL}=${quoted(baseUrl)}`;
+
+  writeFileSync(path, `unset ${RUNNER_ENV.GEMINI_API_KEY} ${BASH_ENV}\n${ownBaseUrl}\n`, {
     mode: 0o644,
   });
 
@@ -1494,7 +1503,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
       });
 
       const bashEnv = yield* Effect.try({
-        try: writeBashEnv,
+        try: () => writeBashEnv(env[GEMINI_BASE_URL]),
         catch: (cause) =>
           new GeminiFailed({ detail: `agy's shell file could not be written: ${detailOf(cause)}` }),
       });
@@ -1529,13 +1538,23 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
           }),
       });
 
+      const proxy =
+        config.manager === true && login.kind === GEMINI_LOGIN.API_KEY
+          ? yield* openAgySessionProxy(env[GEMINI_BASE_URL]).pipe(
+              Effect.mapError(
+                ({ detail }) =>
+                  new GeminiFailed({ detail: `agy's session proxy could not open: ${detail}` }),
+              ),
+            )
+          : undefined;
+
       const agent = yield* spawnJsonRpc(
         AGY,
         {
           executable,
           args: agyArgs(home),
           cwd: config.cwd,
-          env: agyEnvironment(env, login, bashEnv),
+          env: agyEnvironment(env, login, bashEnv, proxy?.url ?? env[GEMINI_BASE_URL]),
         },
         {
           onNotification: (method, message) => takeNotification(seen, method, message),
