@@ -35,14 +35,14 @@ const WORDS = {
   STARTING: "Starting Google sign in. This may take a few seconds.",
   SIGN_IN: "Sign in with the Google account whose plan your agents run on",
   SIGN_IN_PAGE: "Open Google's sign-in page",
-  CODE: "Code Google shows",
-  CODE_PLACEHOLDER: "Paste the code",
+  CODE: "Paste the code Google shows",
+  CODE_PLACEHOLDER: "4/0A…",
   SENDING: "Signing in",
   SIGNING_IN: "Waiting for Gemini to sign in",
   START_FAILED: "Couldn't start Gemini's sign-in. Try again.",
   START_UNSUPPORTED: "Gemini's sign-in can't run on this deployment's sandboxes.",
   WAIT_FAILED: "Couldn't reach Gemini to finish connecting. Try again.",
-  CODE_FAILED: "Couldn't hand Gemini the code. Try again.",
+  CODE_FAILED: "Couldn't send the code. Try again.",
 } as const;
 
 const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
