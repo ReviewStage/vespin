@@ -647,7 +647,7 @@ export const lockAccount = SqlSchema.findOneOption({
   Result: Schema.Struct({ id: Schema.String }),
   execute: (userId) =>
     Database.use((db) =>
-      db.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update"),
+      db.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("no key update"),
     ),
 });
 

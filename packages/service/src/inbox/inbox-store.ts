@@ -46,7 +46,11 @@ import {
   TASK_IS_PRIVATE,
   TASK_PRIVATE_MANAGER_ID,
 } from "@repo/database/models/workspace-store";
-import { writeReceiptKept, writeReceiptUndone } from "@repo/database/models/write-receipts";
+import {
+  type ReceiptedWrite,
+  withWriteReceipt,
+  withWriteReceiptUndone,
+} from "@repo/database/models/write-receipts";
 import { ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { agentPullRequest } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -4125,27 +4129,32 @@ export function withdrawInboxAnswer(
   userId: string,
   itemId: string,
   answerKey: string,
-  receipt: InboxStoreEffect<void> = writeReceiptKept,
+  receipted: ReceiptedWrite = withWriteReceipt,
 ): InboxStoreEffect<Option.Option<InboxItem>> {
   return transactionArmingDueChecks(
-    Effect.gen(function* () {
-      const now = yield* DateTime.nowAsDate;
-      const answering = yield* findAnsweringMessage({ itemId, clientKey: answerKey });
-      const openAsk = Option.isSome(answering) ? answering.value.answers.ask : null;
-      const withdrawn = yield* withdrawAnswer({ userId, itemId, answerKey, openAsk, now });
+    receipted(
+      Effect.gen(function* () {
+        const now = yield* DateTime.nowAsDate;
+        const answering = yield* findAnsweringMessage({ itemId, clientKey: answerKey });
+        const openAsk = Option.isSome(answering) ? answering.value.answers.ask : null;
+        const withdrawn = yield* withdrawAnswer({ userId, itemId, answerKey, openAsk, now });
 
-      if (Option.isNone(withdrawn)) return Option.none();
+        if (Option.isNone(withdrawn)) return Option.none();
 
-      if (openAsk !== null) {
-        yield* reopenAskOrNone(itemId, openAsk);
-        yield* deleteMessage({ itemId, clientKey: answerKey });
-      }
+        if (openAsk !== null) {
+          yield* reopenAskOrNone(itemId, openAsk);
+          yield* deleteMessage({ itemId, clientKey: answerKey });
+        }
 
-      yield* upsertRead({ userId, itemId });
-      yield* receipt;
+        yield* upsertRead({ userId, itemId });
 
-      return Option.map(yield* findItem({ userId, itemId }), (row) => storedItem(row, userId).item);
-    }),
+        return Option.map(
+          yield* findItem({ userId, itemId }),
+          (row) => storedItem(row, userId).item,
+        );
+      }),
+      Option.isSome,
+    ),
   );
 }
 
@@ -4197,54 +4206,50 @@ function closeAsMember(
   const noted = note.kept || note.text !== "" || note.files.length > 0;
   const { id } = note;
 
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client
-      .withTransaction(
-        Effect.gen(function* () {
-          const now = yield* DateTime.nowAsDate;
+  return withWriteReceipt(
+    Effect.gen(function* () {
+      const now = yield* DateTime.nowAsDate;
 
-          if (yield* keyTaken(itemId, closeKey)) return Option.none();
-          const closed = yield* memberCloseItem({ userId, itemId, revision, closeKey, now });
+      if (yield* keyTaken(itemId, closeKey)) return Option.none();
+      const closed = yield* memberCloseItem({ userId, itemId, revision, closeKey, now });
 
-          if (Option.isNone(closed)) return Option.none();
+      if (Option.isNone(closed)) return Option.none();
 
-          const kept =
-            !noted ||
-            (yield* keptMemberMessage({
-              userId,
-              itemId,
-              clientKey: closeKey,
-              words: note.text,
-              files: note.files,
-              answers: null,
-              now,
-              id,
-            }));
+      const kept =
+        !noted ||
+        (yield* keptMemberMessage({
+          userId,
+          itemId,
+          clientKey: closeKey,
+          words: note.text,
+          files: note.files,
+          answers: null,
+          now,
+          id,
+        }));
 
-          if (!kept) return yield* new CloseNoteTaken();
+      if (!kept) return yield* new CloseNoteTaken();
 
-          const withdrawn = yield* settleOpenAsks({
-            itemId,
-            except: null,
-            status: INBOX_ASK_STATUS.WITHDRAWN,
-            withdrawnReason: null,
-            withdrawnAt: now.getTime(),
-            withdrawnBy: userId,
-          });
+      const withdrawn = yield* settleOpenAsks({
+        itemId,
+        except: null,
+        status: INBOX_ASK_STATUS.WITHDRAWN,
+        withdrawnReason: null,
+        withdrawnAt: now.getTime(),
+        withdrawnBy: userId,
+      });
 
-          yield* finishSettledAsksLater(withdrawn);
-          yield* upsertRead({ userId, itemId });
-          yield* writeReceiptKept;
-          const { txid } = closed.value;
+      yield* finishSettledAsksLater(withdrawn);
+      yield* upsertRead({ userId, itemId });
+      const { txid } = closed.value;
 
-          return Option.map(yield* findItem({ userId, itemId }), (row) => ({
-            ...storedItem(row, userId).item,
-            txid,
-          }));
-        }),
-      )
-      .pipe(Effect.catchTag("CloseNoteTaken", () => Effect.succeedNone)),
-  );
+      return Option.map(yield* findItem({ userId, itemId }), (row) => ({
+        ...storedItem(row, userId).item,
+        txid,
+      }));
+    }),
+    Option.isSome,
+  ).pipe(Effect.catchTag("CloseNoteTaken", () => Effect.succeedNone));
 }
 
 const withdrawClose = SqlSchema.findOneOption({
@@ -4317,32 +4322,37 @@ export function withdrawInboxClose(
   userId: string,
   itemId: string,
   closeKey: string,
-  receipt: InboxStoreEffect<void> = writeReceiptKept,
+  receipted: ReceiptedWrite = withWriteReceipt,
   closedReason: string | null = null,
 ): InboxStoreEffect<Option.Option<InboxItem>> {
   return transactionArmingDueChecks(
-    Effect.gen(function* () {
-      const now = yield* DateTime.nowAsDate;
-      const openAsk = yield* askTheCloseWithdrew(itemId, closedReason);
+    receipted(
+      Effect.gen(function* () {
+        const now = yield* DateTime.nowAsDate;
+        const openAsk = yield* askTheCloseWithdrew(itemId, closedReason);
 
-      const withdrawn = yield* withdrawClose({
-        userId,
-        itemId,
-        closeKey,
-        closedReason,
-        openAsk,
-        now,
-      });
+        const withdrawn = yield* withdrawClose({
+          userId,
+          itemId,
+          closeKey,
+          closedReason,
+          openAsk,
+          now,
+        });
 
-      if (Option.isNone(withdrawn)) return Option.none();
-      yield* deleteMessage({ itemId, clientKey: closeKey });
+        if (Option.isNone(withdrawn)) return Option.none();
+        yield* deleteMessage({ itemId, clientKey: closeKey });
 
-      if (openAsk !== null) yield* reopenAskOrNone(itemId, openAsk);
-      yield* upsertRead({ userId, itemId });
-      yield* receipt;
+        if (openAsk !== null) yield* reopenAskOrNone(itemId, openAsk);
+        yield* upsertRead({ userId, itemId });
 
-      return Option.map(yield* findItem({ userId, itemId }), (row) => storedItem(row, userId).item);
-    }),
+        return Option.map(
+          yield* findItem({ userId, itemId }),
+          (row) => storedItem(row, userId).item,
+        );
+      }),
+      Option.isSome,
+    ),
   );
 }
 
@@ -4388,34 +4398,32 @@ export function handOffInboxItem(
   revision: number,
   handOffKey: string,
 ): InboxStoreEffect<Option.Option<InboxItemWritten>> {
-  const handOff = Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        const now = yield* DateTime.nowAsDate;
-        const handed = yield* handOffItem({ userId, itemId, revision, handOffKey, now });
+  const handOff = withWriteReceipt(
+    Effect.gen(function* () {
+      const now = yield* DateTime.nowAsDate;
+      const handed = yield* handOffItem({ userId, itemId, revision, handOffKey, now });
 
-        if (Option.isNone(handed)) return Option.none();
+      if (Option.isNone(handed)) return Option.none();
 
-        const withdrawn = yield* settleOpenAsks({
-          itemId,
-          except: null,
-          status: INBOX_ASK_STATUS.WITHDRAWN,
-          withdrawnReason: INBOX_SETTLED_REASON.WITH_CHIEF_OF_STAFF,
-          withdrawnAt: now.getTime(),
-          withdrawnBy: userId,
-        });
+      const withdrawn = yield* settleOpenAsks({
+        itemId,
+        except: null,
+        status: INBOX_ASK_STATUS.WITHDRAWN,
+        withdrawnReason: INBOX_SETTLED_REASON.WITH_CHIEF_OF_STAFF,
+        withdrawnAt: now.getTime(),
+        withdrawnBy: userId,
+      });
 
-        yield* finishSettledAsksLater(withdrawn);
-        yield* upsertRead({ userId, itemId });
-        yield* writeReceiptKept;
-        const { txid } = handed.value;
+      yield* finishSettledAsksLater(withdrawn);
+      yield* upsertRead({ userId, itemId });
+      const { txid } = handed.value;
 
-        return Option.map(yield* findItem({ userId, itemId }), (row) => ({
-          ...storedItem(row, userId).item,
-          txid,
-        }));
-      }),
-    ),
+      return Option.map(yield* findItem({ userId, itemId }), (row) => ({
+        ...storedItem(row, userId).item,
+        txid,
+      }));
+    }),
+    Option.isSome,
   );
 
   return quietTasksArmedAround(itemId, handOff, (handed) => Option.some(handed.agentId));
@@ -4430,7 +4438,7 @@ export function withdrawInboxHandOff(
     userId,
     itemId,
     handOffKey,
-    writeReceiptUndone,
+    withWriteReceiptUndone,
     INBOX_SETTLED_REASON.WITH_CHIEF_OF_STAFF,
   );
 }
@@ -4532,25 +4540,23 @@ export function acknowledgeInboxItem(
   revision: number,
   answerKey: string,
 ): InboxStoreEffect<Option.Option<InboxItemWritten>> {
-  const nod = Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        const now = yield* DateTime.nowAsDate;
+  const nod = withWriteReceipt(
+    Effect.gen(function* () {
+      const now = yield* DateTime.nowAsDate;
 
-        if (yield* keyTaken(itemId, answerKey)) return Option.none();
-        const nodded = yield* acknowledgeNotice({ userId, itemId, revision, answerKey, now });
+      if (yield* keyTaken(itemId, answerKey)) return Option.none();
+      const nodded = yield* acknowledgeNotice({ userId, itemId, revision, answerKey, now });
 
-        if (Option.isNone(nodded)) return Option.none();
-        yield* upsertRead({ userId, itemId });
-        yield* writeReceiptKept;
-        const { txid } = nodded.value;
+      if (Option.isNone(nodded)) return Option.none();
+      yield* upsertRead({ userId, itemId });
+      const { txid } = nodded.value;
 
-        return Option.map(yield* findItem({ userId, itemId }), (row) => ({
-          ...storedItem(row, userId).item,
-          txid,
-        }));
-      }),
-    ),
+      return Option.map(yield* findItem({ userId, itemId }), (row) => ({
+        ...storedItem(row, userId).item,
+        txid,
+      }));
+    }),
+    Option.isSome,
   );
 
   return quietTasksArmedAround(itemId, nod, (nodded) => Option.some(nodded.agentId));
