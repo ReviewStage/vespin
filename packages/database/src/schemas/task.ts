@@ -3,6 +3,7 @@ import type { DescriptionAgentEdit } from "@repo/features/description-notes";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import {
   DESCRIPTION_ACTOR,
+  type DescriptionActor,
   type DescriptionEdits,
   TASK_MODE,
   TASK_PRIORITY,
@@ -32,7 +33,6 @@ import { VISIBILITY, type Visibility } from "../storage-vocabulary.js";
 import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
 import { agentTable, type StoredArchive } from "./agent.js";
 import { organization, user } from "./auth.js";
-import { descriptionRevision } from "./description-revision.js";
 
 export const task = pgTable(
   "task",
@@ -99,6 +99,27 @@ export const task = pgTable(
       foreignColumns: [descriptionRevision.taskId, descriptionRevision.seq],
     }),
   ],
+);
+
+export const descriptionRevision = pgTable(
+  "description_revision",
+  {
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => task.id, { onDelete: "cascade" }),
+    seq: integer("seq").notNull(),
+    actor: text("actor").$type<DescriptionActor>().notNull(),
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    agentId: uuid("agent_id").references(() => agentTable.id, { onDelete: "set null" }),
+    viaClientId: text("via_client_id"),
+    description: text("description").notNull(),
+    changes: integer("changes").notNull(),
+    startedAt: timestamptz("started_at").notNull(),
+    at: timestamptz("at").notNull(),
+    restoredFrom: integer("restored_from"),
+    agentEdits: jsonb("agent_edits").$type<readonly DescriptionAgentEdit[]>(),
+  },
+  (table) => [primaryKey({ columns: [table.taskId, table.seq] })],
 );
 
 export const taskNumberCounter = pgTable("task_number_counter", {

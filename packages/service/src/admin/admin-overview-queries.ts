@@ -11,11 +11,10 @@ import { agentPullRequest } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { member, session, user } from "@repo/database/schemas/auth";
 import { automationRun } from "@repo/database/schemas/automation";
-import { descriptionRevision } from "@repo/database/schemas/description-revision";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { integrationConnection } from "@repo/database/schemas/integration";
-import { task } from "@repo/database/schemas/task";
+import { descriptionRevision, task } from "@repo/database/schemas/task";
 import {
   DAILY_COUNT,
   type DailyCount,

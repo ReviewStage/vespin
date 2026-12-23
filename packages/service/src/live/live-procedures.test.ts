@@ -82,7 +82,6 @@ import { agentDelegationTable, agentTable } from "@repo/database/schemas/agent";
 import { agentBrowserTab } from "@repo/database/schemas/agent-browser-tab";
 import { attachment } from "@repo/database/schemas/attachment";
 import { member, user } from "@repo/database/schemas/auth";
-import { descriptionRevision } from "@repo/database/schemas/description-revision";
 import { device } from "@repo/database/schemas/device";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
@@ -90,7 +89,7 @@ import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerMember } from "@repo/database/schemas/manager-member";
 import { repositoryPin } from "@repo/database/schemas/repository-pin";
 import { conversations, messages, turns } from "@repo/database/schemas/storage";
-import { task } from "@repo/database/schemas/task";
+import { descriptionRevision, task } from "@repo/database/schemas/task";
 import { taskBlock } from "@repo/database/schemas/task-block";
 import { taskSection } from "@repo/database/schemas/task-section";
 import {

@@ -8,10 +8,9 @@ import { WORKSPACE_NAME } from "@repo/database/models/workspace-store";
 import { agentPullRequest } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { invitation, member, organization, user } from "@repo/database/schemas/auth";
-import { descriptionRevision } from "@repo/database/schemas/description-revision";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
 import { personalWorkspace } from "@repo/database/schemas/personal-workspace";
-import { task } from "@repo/database/schemas/task";
+import { descriptionRevision, task } from "@repo/database/schemas/task";
 import {
   ADMIN_METRICS_SCOPE,
   ADMIN_WORKSPACES_KIND,

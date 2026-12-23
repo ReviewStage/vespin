@@ -30,8 +30,7 @@ import { Database, type DatabaseServices, type StoreFailure } from "../core/quer
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
 import { oauthClient, user } from "../schemas/auth.js";
-import { descriptionRevision } from "../schemas/description-revision.js";
-import { task } from "../schemas/task.js";
+import { descriptionRevision, task } from "../schemas/task.js";
 import { InstantColumnSchema } from "./columns.js";
 import { taskReachableBy } from "./workspace-store.js";
 

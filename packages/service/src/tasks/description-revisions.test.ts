@@ -9,8 +9,7 @@ import {
 } from "@repo/database/models/description-revisions";
 import { createTask, readTask } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
-import { descriptionRevision } from "@repo/database/schemas/description-revision";
-import { task } from "@repo/database/schemas/task";
+import { descriptionRevision, task } from "@repo/database/schemas/task";
 import { getTestDB, openTaskAgent, startTask } from "@repo/database/testing";
 import type { DescriptionNote } from "@repo/features/description-notes";
 import { DESCRIPTION_ACTOR, type TaskOrigin } from "@repo/features/task-wire";

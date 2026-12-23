@@ -19,7 +19,6 @@ import { invitation, member, organization, user } from "../schemas/auth.js";
 import { automation, automationRun } from "../schemas/automation.js";
 import { commentThreadRead } from "../schemas/comment-thread-read.js";
 import { composerDraft } from "../schemas/composer-draft.js";
-import { descriptionRevision } from "../schemas/description-revision.js";
 import { device } from "../schemas/device.js";
 import { deviceAgentLine, deviceAgentRequest, sandboxRequest } from "../schemas/device-agent.js";
 import { githubApprovalRequest } from "../schemas/github-approval-request.js";
@@ -54,7 +53,7 @@ import {
   slackInstallation,
 } from "../schemas/slack-installation.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
-import { task } from "../schemas/task.js";
+import { descriptionRevision, task } from "../schemas/task.js";
 import { taskBlock } from "../schemas/task-block.js";
 import { taskFollower } from "../schemas/task-follower.js";
 import { taskPageVersion } from "../schemas/task-page.js";
