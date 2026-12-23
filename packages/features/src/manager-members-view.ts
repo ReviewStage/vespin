@@ -52,6 +52,7 @@ export const MANAGER_MEMBERS_WORDS = {
 } as const;
 
 export const MANAGER_CONNECTIONS_WORDS = {
+  HEAD: "Connections",
   CONNECTIONS: "connections",
   NONE: "No connections",
   LOCKED: "Only the owner can change this.",

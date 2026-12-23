@@ -120,11 +120,7 @@ export function serverName(
   connection: string,
   accounts: readonly IntegrationAccount[],
 ): string {
-  const accountName = serverAccountName(connection, accounts);
-
-  return accountName === undefined
-    ? INTEGRATION_NAME[provider]
-    : `${INTEGRATION_NAME[provider]} · ${accountName}`;
+  return namedServer(provider, connection, accounts).name;
 }
 
 export function serverRows(input: {
@@ -148,15 +144,11 @@ export function serverRows(input: {
       const status = input.statusOf(connection);
       const health = input.healthOf(connection);
       const signIn = input.signInOf(connection);
-      const accountName = serverAccountName(connection, accounts);
 
       return {
-        provider,
-        connection,
+        ...namedServer(provider, connection, accounts),
         ...(account !== undefined ? { account } : undefined),
         accounts: accounts.length,
-        name: serverName(provider, connection, accounts),
-        ...(accountName !== undefined ? { accountName } : undefined),
         kind: kindOf(status, health, signIn, input.readFailed),
         on: !input.disabled.includes(connection),
         ...wordsOf(provider, status, health, signIn),
@@ -286,6 +278,20 @@ export interface NamedServer {
   readonly provider: IntegrationProvider;
   readonly connection: string;
   readonly name: string;
+  readonly accountName?: string;
+}
+
+function namedServer(
+  provider: IntegrationProvider,
+  connection: string,
+  accounts: readonly IntegrationAccount[],
+): NamedServer {
+  const accountName = serverAccountName(connection, accounts);
+  const name = INTEGRATION_NAME[provider];
+
+  return accountName === undefined
+    ? { provider, connection, name }
+    : { provider, connection, name: `${name} · ${accountName}`, accountName };
 }
 
 export function namedServers(input: {
@@ -299,11 +305,7 @@ export function namedServers(input: {
     const servers: readonly NamedServer[] =
       accounts.length === 0
         ? [{ provider, connection: provider, name: INTEGRATION_NAME[provider] }]
-        : accounts.map((account) => ({
-            provider,
-            connection: account.connection,
-            name: serverName(provider, account.connection, accounts),
-          }));
+        : accounts.map((account) => namedServer(provider, account.connection, accounts));
 
     return servers.filter((server) => input.standing(input.statusOf(server.connection)));
   });
