@@ -55,7 +55,7 @@ export const ACCOUNT_ITEMS_PAGES: PagedRows<AccountInboxItemsLiveRows> = {
 
 const NO_ITEMS: AppInboxItems = { [INBOX_SCOPE_KIND.TASK]: {} };
 
-const INBOX_ITEMS_ROWS = liveRowsInSlices(INBOX_ITEMS_READ.parts);
+const INBOX_ITEMS_ROWS = liveRowsInSlices(INBOX_ITEMS_READ);
 
 const storedCursorSchema = Schema.Struct({
   at: Schema.optionalKey(Schema.String),
