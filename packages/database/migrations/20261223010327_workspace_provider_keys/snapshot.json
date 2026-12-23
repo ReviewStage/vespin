@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "f58a84d3-7f52-4c34-9394-58528d6d333c",
+  "id": "ce257fbd-3e9c-4c8c-ae74-b865041b4621",
   "prevIds": [
     "8a9973b9-1912-46e3-ab57-a102701da697",
     "b30e73cb-3c37-46c0-aa24-90da53c74205",
@@ -22143,6 +22143,41 @@
       "method": "btree",
       "concurrently": false,
       "name": "agent_org_created",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "agent"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "organization_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "user_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "created_at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "agent_org_user_created",
       "entityType": "indexes",
       "schema": "public",
       "table": "agent"

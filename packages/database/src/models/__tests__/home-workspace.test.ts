@@ -22,7 +22,7 @@ import { homeWorkspaceOf } from "../home-workspace.js";
 import { listProviderKeyRows, saveProviderKey } from "../provider-key-store.js";
 import { updateTask } from "../task-store.js";
 
-const MIGRATION = "20261222222601_workspace_provider_keys";
+const MIGRATION = "20261223010327_workspace_provider_keys";
 
 const CLEARS = 'UPDATE "agent" a SET "subscription_id" = NULL';
 
