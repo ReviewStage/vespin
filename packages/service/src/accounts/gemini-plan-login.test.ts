@@ -498,6 +498,32 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
     }),
   );
 
+  it.effect("a box that never says agy ended leaves the code to the poll within 5 seconds", () =>
+    Effect.gen(function* () {
+      const { owner, sandbox, ask } = yield* openAccounts();
+      const { service, registry } = sandbox;
+      const loginId = String((yield* ask(owner, PATH.START)).body.loginId);
+
+      const sandboxes = Layer.succeed(SandboxRegistry, {
+        ...registry,
+        cloud: () => Effect.succeed({ ...service, commandExit: () => Effect.never }),
+      });
+
+      const sentAt = yield* Clock.currentTimeMillis;
+
+      const coded = yield* waitedOut(
+        ask(owner, PATH.CODE, { loginId, code: CODE }, "POST", false, sandboxes),
+      );
+
+      const answeredIn = (yield* Clock.currentTimeMillis) - sentAt;
+      const connected = yield* ask(owner, PATH.POLL, { loginId });
+
+      assert.equal(coded.body.outcome, GEMINI_PLAN_LOGIN.SIGNING_IN);
+      assert.ok(answeredIn <= 5_000, `answered in ${answeredIn} ms`);
+      assert.equal(connected.body.outcome, GEMINI_PLAN_LOGIN.CONNECTED);
+    }),
+  );
+
   it.effect("a deployment whose sandboxes take no native stdin refuses the login up front", () =>
     Effect.gen(function* () {
       const { owner, sandbox, ask } = yield* openAccounts();

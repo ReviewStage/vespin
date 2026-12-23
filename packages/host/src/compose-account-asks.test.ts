@@ -7,9 +7,10 @@ import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { GITHUB_TOKEN_REJECTION } from "@repo/features/github-token-wire";
 import { LATER_SUBJECT, type LaterRow } from "@repo/features/later-wire";
 import { MEMORY_SAVED } from "@repo/features/memory-wire";
-import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
+import { GEMINI_PLAN_LOGIN, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { isRecord, isWireArray, type UnparsedWireValue } from "@repo/wire";
 import { Deferred, Effect, Fiber, PubSub, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import { afterEach, expect, vi } from "vitest";
 import { WORKSPACE_OWN_MEMORIES } from "./app-state.js";
 
@@ -557,6 +558,46 @@ it.effect(
       assert.deepEqual(taken, [[kept, "Run pnpm before a push.", true]]);
       assert.deepEqual(shown(saved), [[kept, "Run pnpm before a push.", true]], "a refusal goes");
     }),
+);
+
+it.effect("a Google AI login is not polled while its code is being sent, and is again after", () =>
+  Effect.gen(function* () {
+    const answered = yield* Deferred.make<void>();
+    let polls = 0;
+
+    const { acts, client } = yield* subject();
+    vi.spyOn(client, "pollGeminiPlanLogin").mockImplementation(() =>
+      Effect.sync(() => {
+        polls += 1;
+
+        return { outcome: GEMINI_PLAN_LOGIN.SIGNING_IN };
+      }),
+    );
+    vi.spyOn(client, "sendGeminiPlanLoginCode").mockImplementation(() =>
+      Effect.as(Deferred.await(answered), { outcome: GEMINI_PLAN_LOGIN.SIGNING_IN }),
+    );
+
+    const waiting = yield* Effect.forkChild(
+      acts.GEMINI_PLAN_WAIT({
+        loginId: "login-1",
+        intervalSeconds: 3,
+        since: GEMINI_PLAN_LOGIN.AWAITING_CODE,
+      }),
+    );
+
+    const sending = yield* Effect.forkChild(
+      acts.GEMINI_PLAN_CODE({ loginId: "login-1", code: "4/code" }),
+    );
+
+    yield* TestClock.adjust("30 seconds");
+    const whileSending = polls;
+    yield* Deferred.succeed(answered, undefined);
+    yield* Fiber.join(sending);
+    yield* TestClock.adjust("3 seconds");
+
+    assert.equal(whileSending, 0);
+    assert.deepEqual(yield* Fiber.join(waiting), { outcome: GEMINI_PLAN_LOGIN.SIGNING_IN });
+  }),
 );
 
 it.effect(

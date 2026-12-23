@@ -528,7 +528,12 @@ const codeSent = (owner: GeminiPlanLoginOwner, code: Redacted.Redacted<string>) 
 
       yield* recordGeminiPlanLoginCodeSent(owner, now);
 
-      return { sent: true, sandboxName: row.sandboxName, commandId: row.commandId } as const;
+      return {
+        ...unsent(GEMINI_PLAN_LOGIN.SIGNING_IN),
+        sent: true,
+        sandboxName: row.sandboxName,
+        commandId: row.commandId,
+      } as const;
     }),
   );
 
@@ -537,12 +542,17 @@ export const sendGeminiPlanLoginCode = /* @__PURE__ */ Effect.fnUntraced(functio
   code: Redacted.Redacted<string>,
   ring: KeyRing,
 ) {
-  const handed = yield* codeSent(owner, code);
+  const [spent, handed] = yield* Effect.timed(codeSent(owner, code));
 
   if (!handed.sent) return handed.answer;
 
   const api = yield* Sandbox;
-  yield* Effect.ignore(api.commandExit(handed.sandboxName, handed.commandId, CODE_WAIT));
+
+  const waited = yield* api
+    .commandExit(handed.sandboxName, handed.commandId, CODE_WAIT)
+    .pipe(Effect.ignore, Effect.timeoutOption(Duration.subtract(CODE_WAIT, spent)));
+
+  if (Option.isNone(waited)) return handed.answer;
 
   return yield* pollGeminiPlanLogin(owner, ring);
 }, onAccountSandbox);

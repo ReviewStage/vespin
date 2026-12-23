@@ -736,6 +736,7 @@ function actsOf(
 
   const instantly = atOnce(dependencies);
   const loginsIn = new Map<string, string>();
+  const codesSending = new Set<string>();
 
   const loginStarted = (
     answer: ChatGptDeviceStartAnswerView | GeminiPlanStartAnswerView,
@@ -828,8 +829,13 @@ function actsOf(
       ),
     GEMINI_PLAN_WAIT: ({ loginId, intervalSeconds, since }) => {
       const interval = Duration.seconds(intervalSeconds);
-      const poll = Effect.suspend(() => asked(client.pollGeminiPlanLogin({ loginId })));
       const drawn: GeminiPlanPollAnswerView = { outcome: since };
+
+      const poll = Effect.suspend(() =>
+        codesSending.has(loginId)
+          ? Effect.succeed(drawn)
+          : asked(client.pollGeminiPlanLogin({ loginId })),
+      );
 
       return Effect.andThen(
         Effect.sleep(interval),
@@ -840,9 +846,11 @@ function actsOf(
       ).pipe(Effect.flatMap((answer) => loginAnswered(loginId, answer)));
     },
     GEMINI_PLAN_CODE: (code) =>
-      Effect.flatMap(asked(client.sendGeminiPlanLoginCode(code)), (answer) =>
-        loginAnswered(code.loginId, answer),
-      ),
+      Effect.acquireUseRelease(
+        Effect.sync(() => codesSending.add(code.loginId)),
+        () => asked(client.sendGeminiPlanLoginCode(code)),
+        () => Effect.sync(() => codesSending.delete(code.loginId)),
+      ).pipe(Effect.flatMap((answer) => loginAnswered(code.loginId, answer))),
     GEMINI_PLAN_CANCEL: (login) =>
       Effect.flatMap(asked(client.cancelGeminiPlanLogin(login)), (answer) =>
         loginAnswered(login.loginId, answer),
