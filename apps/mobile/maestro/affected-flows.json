@@ -321,6 +321,9 @@
     {
       "paths": [
         "apps/mobile/src/drafts/",
+        "apps/mobile/src/device-draft-files.ts",
+        "apps/mobile/src/kept-draft-files.ts",
+        "apps/mobile/src/agents/composer-drafts.ts",
         "apps/mobile/src/screens/drafts-screens.tsx",
         "apps/mobile/src/app/(app)/(tabs)/(agents,tasks,automations,search)/drafts/",
         "packages/features/src/drafts-sent-model.ts",

@@ -1,4 +1,3 @@
-import { Equal } from "effect";
 import { type AgentAttachment, base64Bytes } from "./agent-wire.js";
 import type { ComposerDraftClear } from "./composer-draft-clear.js";
 import type {
@@ -92,18 +91,6 @@ function inboxDraftHasCloudContent(draft: InboxCloudContent): boolean {
     draft.values.length > 0 ||
     (draft.steps ?? []).length > 0 ||
     draft.press !== undefined
-  );
-}
-
-export function sameInboxCloudContent(one: InboxCloudContent, other: InboxCloudContent): boolean {
-  return (
-    one.note === other.note &&
-    one.attachments.length === other.attachments.length &&
-    one.attachments.every((file, at) => file === other.attachments[at]) &&
-    Equal.equals(one.choices, other.choices) &&
-    Equal.equals(one.values, other.values) &&
-    Equal.equals(one.steps ?? [], other.steps ?? []) &&
-    one.press === other.press
   );
 }
 

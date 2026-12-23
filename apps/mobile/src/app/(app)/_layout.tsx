@@ -19,7 +19,7 @@ import { MachineAsks } from "../../agents/machine-asks.js";
 import { useHeldSendsSignOut } from "../../agents/use-agent-composer.js";
 import { useAppNotReadyCount } from "../../app-ready.js";
 import { useCrashReportAccount, useCrashReports } from "../../crash-reports.js";
-import { useKeptDraftFiles } from "../../device-draft-files.js";
+import { useKeptDrafts } from "../../device-draft-files.js";
 import { appStateQuery } from "../../host/app-state-query.js";
 import {
   launchPillField,
@@ -28,7 +28,11 @@ import {
   launchSwipeCard,
 } from "../../host/launch-arguments.js";
 import { useHostConnectLink } from "../../host-connect-link.js";
-import { useRefusedMessagesKept, useRefusedStartsKept } from "../../inbox/use-thread-answer.js";
+import {
+  useInboxDraftsSignOut,
+  useRefusedMessagesKept,
+  useRefusedStartsKept,
+} from "../../inbox/use-thread-answer.js";
 import { useInboxWidget } from "../../inbox-widget/use-inbox-widget.js";
 import { useInputLagCount } from "../../input-lag.js";
 import { useKeptOpenCount } from "../../kept-open-count.js";
@@ -53,7 +57,6 @@ import { useSystemActivity } from "../../system-activity/use-system-activity.js"
 import { useCommentRefusalsSignOut } from "../../tasks/comment-refusals.js";
 import { useHandedTaskSignOut } from "../../tasks/handed-task.js";
 import { usePageDraftsSignOut } from "../../tasks/use-page-comments.js";
-import { useComposerDraftsSync } from "../../use-composer-drafts-sync.js";
 import { useNoticeForAccount, useOfflineNotice } from "../../use-write.js";
 import { useWorkspaceShownTold } from "../../workspace-shown.js";
 
@@ -140,7 +143,7 @@ function RootKept({
   useSystemActivity(signedIn);
   useRecentOpenedSignOut(signedIn);
   useComposerDraftsSignOut(signedIn);
-  useComposerDraftsSync(signedIn);
+  useInboxDraftsSignOut(signedIn);
   useChiefAsksSignOut(signedIn);
   usePageDraftsSignOut(signedIn);
   useKeptStandingSignOut(signedIn);
@@ -170,7 +173,7 @@ export default function GuardedScreens() {
     select: (state) => state.account.status === ACCOUNT_STATUS.SIGNED_IN,
   });
 
-  useKeptDraftFiles(signedIn);
+  useKeptDrafts(signedIn);
 
   const { data: updateNeeded = false } = useQuery({
     ...appStateQuery,

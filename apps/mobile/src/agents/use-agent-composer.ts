@@ -31,9 +31,6 @@ import {
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
 import { PRODUCT_KEY_SURFACE } from "@repo/features/analytics";
-import type { ComposerDraftClear } from "@repo/features/composer-draft-clear";
-import type { AgentDraftPlace } from "@repo/features/composer-draft-sync";
-import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import type { InboxDraft } from "@repo/features/inbox-draft";
 import { type AnswerEdit, answerEdited, answerEditSaves } from "@repo/features/inbox-settled-asks";
 import { chiefWordsLaid } from "@repo/features/ios-chief-ask-link";
@@ -75,7 +72,6 @@ import { sentLineId } from "@repo/wire/host-ids";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { composerDraftSync } from "../composer-draft-sync.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { donateManagerSuggestion } from "../share-suggestion.js";
@@ -92,11 +88,11 @@ import { useWrite } from "../use-write.js";
 import { useChiefAskLaid } from "./chief-ask.js";
 import {
   clearSentAgentDraft,
+  heardAgentDraft,
   keepDraft,
   keepPictures,
   keptDraft,
   keptPictures,
-  subscribeRemoteAgentDraft,
 } from "./composer-drafts.js";
 
 const PLACEHOLDER = "Send a follow-up";
@@ -275,76 +271,22 @@ export function useAgentComposer(
   const [settling, setSettling] = useState<string | undefined>(undefined);
   const [seenEdited, setSeenEdited] = useState(false);
 
-  const workspaceId = agent?.workspaceId;
-  const agentTaskId = agent?.taskId ?? null;
-
-  const agentPlace = useMemo(
-    (): AgentDraftPlace => ({
-      kind: COMPOSER_DRAFT_PLACE.AGENT,
-      taskId: agentTaskId,
-      agentId,
-      ...(draftAs === undefined ? undefined : { thread: draftAs }),
-    }),
-    [agentTaskId, agentId, draftAs],
-  );
-
-  const ownWordsNow = useRef(words);
-
-  useEffect(() => {
-    ownWordsNow.current = words;
-  }, [words]);
-
-  const noteOwnDraft = useCallback(
-    (nextWords: string) => {
-      ownWordsNow.current = nextWords;
-
-      if (
-        workspaceId === undefined ||
-        editingNow.current !== undefined ||
-        rewritingNow.current !== undefined
-      ) {
-        return;
-      }
-
-      composerDraftSync.noteAgentDraft(
-        workspaceId,
-        agentPlace,
-        nextWords,
-        keptPictures(agentId, draftAs).map((picture) => picture.file),
-      );
-    },
-    [workspaceId, agentPlace, agentId, draftAs, editingNow, rewritingNow],
-  );
-
-  useEffect(() => () => composerDraftSync.flushAgentDraft(agentId, draftAs), [agentId, draftAs]);
-
   const stashed = editing ?? rewriting;
 
   const pictures = useAttachedPictures(setNote, undefined, undefined, {
     held: keptPictures(agentId, draftAs),
-    keep: (held) => {
-      const was = keptPictures(agentId, draftAs);
-      const now = stashed?.pictures ?? held;
-      keepPictures(agentId, draftAs, now);
-
-      const moved =
-        was.length !== now.length || was.some((picture, at) => picture.file !== now[at]?.file);
-
-      if (stashed === undefined && moved) noteOwnDraft(ownWordsNow.current);
-    },
+    keep: (held) => keepPictures(agentId, draftAs, stashed?.pictures ?? held),
   });
 
-  const replacePictures = useEffectEvent((remote: readonly HeldPicture[]) =>
-    pictures.replace(remote),
-  );
+  const replacePictures = useEffectEvent((kept: readonly HeldPicture[]) => pictures.replace(kept));
 
   useEffect(
     () =>
-      subscribeRemoteAgentDraft(agentId, draftAs, (remoteWords, remotePictures) => {
+      heardAgentDraft(agentId, draftAs, (keptWords, keptHeld) => {
         if (editingNow.current === undefined && rewritingNow.current === undefined) {
-          setWords(remoteWords);
+          setWords(keptWords);
 
-          if (remotePictures !== undefined) replacePictures(remotePictures);
+          if (keptHeld !== undefined) replacePictures(keptHeld);
 
           return;
         }
@@ -352,7 +294,7 @@ export function useAgentComposer(
         const laid = <Stash extends EditStash | Rewriting>(stash: Stash | undefined) =>
           stash === undefined
             ? stash
-            : { ...stash, words: remoteWords, pictures: remotePictures ?? stash.pictures };
+            : { ...stash, words: keptWords, pictures: keptHeld ?? stash.pictures };
 
         setEditing(laid);
         setRewriting(laid);
@@ -369,23 +311,13 @@ export function useAgentComposer(
       const asked = ask.words;
 
       if (asked !== undefined) {
-        setWords((typed) => {
-          const next = chiefWordsLaid(typed, asked);
-          noteOwnDraft(next);
-
-          return next;
-        });
+        setWords((typed) => chiefWordsLaid(typed, asked));
       }
 
       const typedOut = (ask.pasted ?? []).filter((words) => !pictures.pasteText(words));
 
       if (typedOut.length > 0) {
-        setWords((typed) => {
-          const next = typedOut.reduce(chiefWordsLaid, typed);
-          noteOwnDraft(next);
-
-          return next;
-        });
+        setWords((typed) => typedOut.reduce(chiefWordsLaid, typed));
       }
 
       if (ask.pictures !== undefined && ask.pictures.length > 0)
@@ -453,14 +385,6 @@ export function useAgentComposer(
     [reachesModel, session, reachesGoal, openModels, write, acts, agentId],
   );
 
-  const onOwnWords = useCallback(
-    (typed: string) => {
-      setWords(typed);
-      noteOwnDraft(typed);
-    },
-    [noteOwnDraft],
-  );
-
   const keptThumbnails = useKnownPictureThumbnails(
     PICTURE_OWNER.AGENT,
     agentId,
@@ -470,7 +394,7 @@ export function useAgentComposer(
   const pills = useComposerPills(
     {
       words,
-      onWords: onOwnWords,
+      onWords: setWords,
       pictures,
       keptFiles: rewriting?.line.files,
       keptThumbnails,
@@ -492,7 +416,6 @@ export function useAgentComposer(
           : { workspaceId: agent.workspaceId, repository: agent.repository },
     thread === undefined ? PRODUCT_KEY_SURFACE.AGENT : PRODUCT_KEY_SURFACE.THREAD_REPLY,
     commands,
-    () => composerDraftSync.flushAgentDraft(agentId, draftAs),
   );
 
   const mounted = useRef(true);
@@ -542,12 +465,7 @@ export function useAgentComposer(
       return;
     }
 
-    setWords((typed) => {
-      const next = wordsHandedBack(sent.words, typed);
-      noteOwnDraft(next);
-
-      return next;
-    });
+    setWords((typed) => wordsHandedBack(sent.words, typed));
     pictures.putBack(sent.pictures);
   };
 
@@ -590,7 +508,6 @@ export function useAgentComposer(
     setNote(undefined);
 
     clearSentAgentDraft(agentId, draftAs);
-    const clearsDraft = composerDraftSync.clearAgentDraftOnSend(agentPlace);
 
     const saying = {
       inPlace: (words: string) => handBack(sent, words),
@@ -598,7 +515,7 @@ export function useAgentComposer(
     } as const;
 
     if (chat) {
-      sendChat(sent, attachments?.attachments, clearsDraft);
+      sendChat(sent, attachments?.attachments);
 
       return true;
     }
@@ -609,7 +526,6 @@ export function useAgentComposer(
         id: sent.id,
         text,
         ...attachments,
-        clearsDraft,
       } as const;
 
       write(() => acts[ACT_KIND.AGENTS_QUEUE]({ agentId, change }), {
@@ -630,7 +546,6 @@ export function useAgentComposer(
       clientKey: sent.id,
       ...attachments,
       steers,
-      clearsDraft,
       ...(taskId === undefined ? undefined : { taskId: taskId }),
     });
 
@@ -664,11 +579,7 @@ export function useAgentComposer(
     });
   };
 
-  const sendChat = (
-    sent: Sent,
-    attachments: readonly AgentAttachment[] | undefined,
-    clearsDraft?: ComposerDraftClear,
-  ) => {
+  const sendChat = (sent: Sent, attachments: readonly AgentAttachment[] | undefined) => {
     heldSends.set(sent.id, sent);
     void write(
       () =>
@@ -678,7 +589,6 @@ export function useAgentComposer(
           clientKey: sent.id,
           ...(attachments === undefined ? undefined : { attachments: [...attachments] }),
           ...(thread === undefined ? undefined : { threadRoot: thread }),
-          ...(clearsDraft === undefined ? undefined : { clearsDraft }),
         }),
       {
         went: BUZZ.LIGHT,
@@ -818,7 +728,6 @@ export function useAgentComposer(
           clientKey,
           ...(line.attachments === undefined ? undefined : { attachments: line.attachments }),
           ...(line.threadRoot === undefined ? undefined : { threadRoot: line.threadRoot }),
-          ...(line.clearsDraft === undefined ? undefined : { clearsDraft: line.clearsDraft }),
           retry: true,
         }),
       {
@@ -1079,7 +988,6 @@ export function useAgentComposer(
     words,
     onWords: (typed) => {
       setWords(typed);
-      noteOwnDraft(typed);
       setNote(undefined);
     },
     sendable: (pictures.files !== undefined || rewriting?.line.answer !== undefined) && !clearing,
