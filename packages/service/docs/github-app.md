@@ -60,6 +60,10 @@ and those its members added on their own GitHub personal access token
 repository GitHub grants later stays unchecked. A check is a
 `workspace_app_repository` row under GitHub's repository id, so a rename or a
 transfer keeps it.
+A token minted for a whole workspace names the checked repositories, so one
+GitHub grants while it lives stays out of its reach. GitHub names at most 500
+on a token: past that, a workspace with everything checked is minted one for
+the whole installation, and any other the 500 updated last.
 
 An installation linked before repositories were chosen has `opt_out` set
 (`github_installation`): it reached every repository but the workspace's

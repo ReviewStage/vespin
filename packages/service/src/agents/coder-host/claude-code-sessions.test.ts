@@ -2678,9 +2678,9 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const [cloudAsk] = cloud.created;
         assert.ok(cloudAsk !== undefined);
 
-        const workspaceToken = `ghs_fixture_listing_${installation.id}`;
+        const listingToken = `ghs_fixture_listing_${installation.id}`;
 
-        const writeHeader = `Basic ${Buffer.from(`x-access-token:${workspaceToken}`).toString("base64")}`;
+        const writeHeader = `Basic ${Buffer.from(`x-access-token:${GITHUB_FIXTURE_INSTALLATION_TOKEN}`).toString("base64")}`;
 
         assert.equal(onHost.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
         assert.equal(inCloud.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
@@ -2709,7 +2709,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
               text.includes(`Authorization: ${writeHeader}`),
           ),
         );
-        assert.ok(written.includes(workspaceToken));
+        assert.ok(written.includes(GITHUB_FIXTURE_INSTALLATION_TOKEN));
         assert.ok(commands.some((line) => line.includes(`sudo -n -u ${AGENT_USER}`)));
         assert.equal(cloudRunner?.env[RUNNER_ENV.CLAUDE_TOKEN], PLAN_TOKEN);
         assert.ok(
@@ -2730,7 +2730,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         for (const said of [...commands, rows, ...logged, ...spanned]) {
           for (const secret of [
             GITHUB_FIXTURE_INSTALLATION_TOKEN,
-            workspaceToken,
+            listingToken,
             writeHeader,
             PLAN_TOKEN,
           ]) {

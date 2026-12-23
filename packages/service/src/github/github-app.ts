@@ -1773,17 +1773,19 @@ function githubAppServiceOver(
           .toSorted((left, right) => right.updatedAt - left.updatedAt);
 
         if (checked.length === 0) return Option.none();
+        const nameable = checked.length <= TOKEN_REPOSITORIES_MAX;
         const every = checked.length === granted.length;
 
-        if (!every && checked.length > TOKEN_REPOSITORIES_MAX) {
+        if (!every && !nameable) {
           yield* Effect.logWarning(
             `a workspace token names ${TOKEN_REPOSITORIES_MAX} of ${checked.length} checked repositories`,
           );
         }
 
-        const repositories = every
-          ? undefined
-          : checked.slice(0, TOKEN_REPOSITORIES_MAX).map((one) => one.name);
+        const repositories =
+          every && !nameable
+            ? undefined
+            : checked.slice(0, TOKEN_REPOSITORIES_MAX).map((one) => one.name);
 
         const bearer = yield* mint(
           on.id,

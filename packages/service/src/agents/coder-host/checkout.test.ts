@@ -319,7 +319,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
   );
 
   it.effect(
-    "agentGitHubCredential mints workspace-wide GitHub App read and write tokens for both repo and repo-less coding agents, and names only what stays checked once one is unchecked",
+    "agentGitHubCredential mints GitHub App read and write tokens naming every checked repository for both repo and repo-less coding agents, and only what stays checked once one is unchecked",
     () =>
       Effect.gen(function* () {
         const installation: InstallationFixture = {
@@ -380,7 +380,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
           expect(credential?.access).toEqual({ kind: GITHUB_ACCESS.APP });
           expect(credential?.fullName).toBe(RELAY.owner);
           expect(credential === undefined ? undefined : Redacted.value(credential.token)).toBe(
-            `ghs_fixture_listing_${installation.id}`,
+            GITHUB_FIXTURE_INSTALLATION_TOKEN,
           );
         }
 
@@ -390,8 +390,11 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
 
         expect(mints).toEqual([
           { permissions: { metadata: "read" } },
-          { permissions: { contents: "read" } },
-          { permissions: { contents: "write", pull_requests: "write" } },
+          { repositories: [RELAY.name, "api"], permissions: { contents: "read" } },
+          {
+            repositories: [RELAY.name, "api"],
+            permissions: { contents: "write", pull_requests: "write" },
+          },
           { repositories: [RELAY.name], permissions: { contents: "read" } },
         ]);
       }),
