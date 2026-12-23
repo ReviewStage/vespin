@@ -46,6 +46,19 @@ const slackListedChannelSchema = EffectSchema.Struct({
   member: EffectSchema.Boolean,
 });
 
+export const workspaceSlackBotChannelsAnswerSchema = EffectSchema.Struct({
+  channels: EffectSchema.Array(
+    EffectSchema.Struct({
+      id: EffectSchema.String,
+      name: EffectSchema.String,
+      private: EffectSchema.Boolean,
+      joined: EffectSchema.Boolean,
+    }),
+  ),
+});
+
+export type WorkspaceSlackBotChannels = typeof workspaceSlackBotChannelsAnswerSchema.Type;
+
 export const workspaceSlackBotAnswerSchema = EffectSchema.Struct({
   configured: EffectSchema.Boolean,
   team: EffectSchema.optionalKey(slackTeamSchema),

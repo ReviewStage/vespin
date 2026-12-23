@@ -98,6 +98,9 @@ const ChannelsSchema = Schema.Struct({
       topic: Schema.optional(Schema.Struct({ value: Schema.optional(Schema.String) })),
     }),
   ),
+  response_metadata: Schema.optional(
+    Schema.Struct({ next_cursor: Schema.optional(Schema.String) }),
+  ),
 });
 
 const ChannelInfoSchema = Schema.Struct({ channel: Schema.Struct({ name: Schema.String }) });
@@ -125,6 +128,34 @@ function succeeded(what: string) {
       ),
     );
 }
+
+const listedChannels = Effect.fnUntraced(function* (api: SlackWebApi) {
+  const channels: SlackChannel[] = [];
+  let cursor: string | undefined;
+
+  do {
+    const answer = yield* api(SLACK_METHOD.CONVERSATIONS_LIST, {
+      types: CHANNEL_TYPES,
+      exclude_archived: "true",
+      limit: CHANNELS_READ,
+      ...(cursor === undefined ? undefined : { cursor }),
+    }).pipe(Effect.flatMap(readAnswer(SLACK_METHOD.CONVERSATIONS_LIST, ChannelsSchema)));
+
+    for (const channel of answer.channels) {
+      channels.push({
+        id: channel.id,
+        name: channel.name,
+        private: channel.is_private === true,
+        member: channel.is_member === true,
+        topic: channel.topic?.value ?? "",
+      });
+    }
+
+    cursor = answer.response_metadata?.next_cursor || undefined;
+  } while (cursor !== undefined);
+
+  return channels;
+});
 
 export function slackWorkspaceBotOver(
   organizationId: string,
@@ -320,28 +351,7 @@ export function slackWorkspaceBotOver(
         (answer) => new Map(answer.usergroups.map((group) => [group.id, group.handle] as const)),
       ),
     ),
-    channels: api(SLACK_METHOD.CONVERSATIONS_LIST, {
-      types: CHANNEL_TYPES,
-      exclude_archived: "true",
-      limit: CHANNELS_READ,
-    }).pipe(
-      Effect.flatMap((answer) =>
-        readAnswer(SLACK_METHOD.CONVERSATIONS_LIST, ChannelsSchema)(answer),
-      ),
-      Effect.map((answer) =>
-        Option.some(
-          answer.channels.map(
-            (channel): SlackChannel => ({
-              id: channel.id,
-              name: channel.name,
-              private: channel.is_private === true,
-              member: channel.is_member === true,
-              topic: channel.topic?.value ?? "",
-            }),
-          ),
-        ),
-      ),
-    ),
+    channels: Effect.map(listedChannels(api), Option.some),
     join: (channel) =>
       api(SLACK_METHOD.CONVERSATIONS_JOIN, { channel }).pipe(
         Effect.as(true),

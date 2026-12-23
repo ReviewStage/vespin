@@ -13,9 +13,9 @@ import {
 import { fencedWithin } from "../agents/fenced-text.js";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../core.js";
 import { type SlackBot, type SlackThreadMessage, slackFailureWords } from "./slack-bot.js";
+import { reachedChannels } from "./slack-channels.js";
 import {
   reachChannel,
-  reachedChannels,
   reachSlack,
   readsPrivateChannels,
   SLACK_REACH_REFUSAL,
@@ -48,7 +48,7 @@ const READ_NOTE =
 
 const CHANNEL = describeWire(
   Schema.Trim.check(Schema.isNonEmpty()),
-  `A channel the bot is in, by the id or name ${AGENT_TOOL.LIST_SLACK_CHANNELS} answered, or your own thread's channel.`,
+  `A channel the bot has joined, by the id or name ${AGENT_TOOL.LIST_SLACK_CHANNELS} answered, or your own thread's channel.`,
 );
 
 const LIST_SLACK_CHANNELS_INPUT = Schema.Struct({});
@@ -88,11 +88,14 @@ const readReactInput = Schema.decodeUnknownResult(REACT_SLACK_INPUT);
 export const LIST_SLACK_CHANNELS_TOOL = {
   name: AGENT_TOOL.LIST_SLACK_CHANNELS,
   description:
-    "List the Slack channels the Slack bot is in, where you may post and read as it: each " +
-    "with its `id`, `name`, whether it is `private`, and its `topic`, and your own current " +
-    "Slack thread where you have one. A " +
-    "channel not listed is one the bot is not in; ask a person to add the bot there. Answers " +
-    "`accepted` with them, or `rejected` and why.",
+    "List the Slack team's channels as the Slack bot sees them: each with its `id`, `name`, " +
+    "whether it is `private`, whether the bot has `joined` it, and its `topic`, and your own " +
+    "current Slack thread where you have one. You may post and read as the bot only where it has " +
+    `joined; ask a person to add it elsewhere. An automation ${AGENT_TOOL.SAVE_AUTOMATION} makes ` +
+    "on a public channel's messages joins that channel itself. Private channels are listed only " +
+    "for a Manager with its own Slack app, and only those the app is in; a person adds the bot " +
+    "to one with /invite. " +
+    "Answers `accepted` with them, or `rejected` and why.",
   inputSchema: LIST_SLACK_CHANNELS_INPUT,
 } as const;
 
@@ -128,12 +131,13 @@ const listedChannels = Effect.fn("web/slackAgentChannels")(function* (reach: Sla
   const readsPrivate = readsPrivateChannels(reach.bot);
 
   for (const channel of listed.value) {
-    if (!channel.member || (channel.private && !readsPrivate)) continue;
+    if (channel.private && !readsPrivate) continue;
 
     channels.push({
       id: channel.id,
       name: channel.name,
       private: channel.private,
+      joined: channel.member,
       topic: channel.topic,
     });
   }

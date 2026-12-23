@@ -30,6 +30,7 @@ import {
 import { listManagerMembers } from "@repo/database/models/manager-member-store";
 import { removeProviderKey } from "@repo/database/models/provider-key-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
+import { linkSlackInstallation } from "@repo/database/models/slack-installation-store";
 import { saveDescriptionText, updateTask } from "@repo/database/models/task-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
@@ -136,6 +137,7 @@ import { answerInboxAsk, postInboxThread, readOpenAsk } from "../inbox/inbox-sto
 import { answeredAsMember } from "../inbox/member-answer.js";
 import { settleSetupAsks, settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
 import type { WebServices } from "../runtime.js";
+import { SlackBot, SlackBotFailure, type SlackWebApi, slackBotOver } from "../slack/slack-bot.js";
 import { agentPaidBy } from "../testing/agent-payer.js";
 import {
   ACCOUNT_INBOX,
@@ -2228,6 +2230,75 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         },
       );
     }),
+  );
+
+  it.effect(
+    "saving an automation on Slack channels joins the bot to a public one and says which need an invite",
+    () =>
+      Effect.gen(function* () {
+        const { owner, manager, run } = yield* managerOpened;
+        const joined: (string | undefined)[] = [];
+
+        const slack: SlackWebApi = (method, args) => {
+          if (method === "conversations.join") {
+            joined.push(args.channel);
+
+            return Effect.succeed({ ok: true });
+          }
+
+          return method === "conversations.list"
+            ? Effect.succeed({
+                ok: true,
+                channels: [
+                  { id: "C0001", name: "release", is_member: true },
+                  { id: "C0002", name: "feedback", is_member: false },
+                  { id: "G0001", name: "founders", is_member: true, is_private: true },
+                ],
+              })
+            : Effect.fail(new SlackBotFailure({ method }));
+        };
+
+        yield* linkSlackInstallation({
+          organizationId: manager.organizationId,
+          teamId: "T0001",
+          teamName: "Team",
+          userId: owner,
+        });
+
+        const saved = yield* run(
+          runSaveOrProposeAutomation(
+            { ...managerCall(manager), clientKey: randomUUID() },
+            unparsedWire({
+              name: "Feedback triage",
+              prompt: "Triage the post.",
+              trigger: {
+                kind: AUTOMATION_TRIGGER.INTEGRATION,
+                provider: "slack",
+                event: "message-posted",
+                filters: { channel: ["#release", "#Feedback", "founders", "elsewhere"] },
+              },
+              repositories: [],
+              model: AGENT_DEFAULT_CHOICE.model,
+              effort: AGENT_DEFAULT_CHOICE.effort,
+              scope: AUTOMATION_SCOPE.PERSONAL,
+              archiveSuccessful: false,
+              runsOn: { machine: AGENT_MACHINE.VERCEL },
+            }),
+            () => assert.fail("the sandbox was opened"),
+          ).pipe(Effect.provideService(SlackBot, slackBotOver(slack))),
+        );
+
+        expect(saved).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          slackChannels: [
+            { channel: "#release", status: "joined" },
+            { channel: "#Feedback", status: "joined" },
+            { channel: "founders", status: "needs-invite" },
+            { channel: "elsewhere", status: "needs-invite" },
+          ],
+        });
+        expect(joined).toEqual(["C0002"]);
+      }),
   );
 
   it.effect(

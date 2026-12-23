@@ -210,6 +210,7 @@ export const HOSTED_SERVICE_PATH = {
   WORKSPACE_SLACK_BOT_NOTIFICATIONS: "/api/workspaces/slack-bot/notifications",
   WORKSPACE_SLACK_BOT_REPOSITORY: "/api/workspaces/slack-bot/repository",
   WORKSPACE_SLACK_BOT_CHANNEL: "/api/workspaces/slack-bot/channel",
+  WORKSPACE_SLACK_BOT_CHANNELS: "/api/workspaces/slack-bot/channels",
   SLACK_CONFIG_TOKEN: "/api/workspaces/slack-config-token",
   SLACK_CONFIG_TOKEN_REMOVE: "/api/workspaces/slack-config-token/remove",
   SLACK_MEMBER_TOKEN: "/api/workspaces/slack-member-token",
