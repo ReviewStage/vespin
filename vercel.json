@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "main": true,
+      "agent/workspace-conversation-deletion-preview": true,
       "**": false
     }
   },
