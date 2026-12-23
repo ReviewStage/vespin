@@ -325,6 +325,12 @@ export function slackWorkspaceBotOver(
           readAnswer(SLACK_METHOD.CHAT_GET_PERMALINK, PermalinkSchema)(answer),
         ),
         Effect.map((answer) => Option.some(answer.permalink)),
+        Effect.catch((cause) =>
+          Effect.as(
+            Effect.logWarning("The Slack bot could not read a message's link", cause.message),
+            Option.none<string>(),
+          ),
+        ),
       ),
     userEmail: (slackUserId) =>
       api(SLACK_METHOD.USERS_INFO, { user: slackUserId }).pipe(

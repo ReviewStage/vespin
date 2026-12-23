@@ -14,7 +14,7 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { escapePattern } from "@repo/features/text-escape";
 import { Effect, Option, Predicate } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
-import { SlackBot, type SlackBotFailure } from "../../slack/slack-bot.js";
+import { SlackBot } from "../../slack/slack-bot.js";
 import { onPrivateSide } from "../answer-reach.js";
 import { workspaceStepOf } from "../written-mentions.js";
 
@@ -88,20 +88,6 @@ function footerLine(parts: FooterParts): string {
   return [FOOTER_MARK.OPEN, `<sub>${line.join(SEPARATOR)}</sub>`, FOOTER_MARK.CLOSE].join("\n");
 }
 
-function slackLinkOrNone(link: Effect.Effect<Option.Option<string>, SlackBotFailure>) {
-  return link.pipe(
-    Effect.catchTag("SlackBotFailure", (failure) =>
-      Effect.as(
-        Effect.logWarning(
-          "A pull request's footer leaves out the Slack link it could not read",
-          failure.message,
-        ),
-        Option.none<string>(),
-      ),
-    ),
-  );
-}
-
 const slackOrigin = (
   workspaceId: string,
   channel: string,
@@ -111,7 +97,7 @@ const slackOrigin = (
     const slack = yield* SlackBot;
     const bot = yield* slack.forWorkspace(workspaceId);
 
-    return yield* slackLinkOrNone(bot.permalink(channel, ts));
+    return yield* bot.permalink(channel, ts);
   });
 
 const chatLineSlackLink = (readerId: string, managerId: string, root: string) =>
@@ -125,7 +111,7 @@ const chatLineSlackLink = (readerId: string, managerId: string, root: string) =>
     const slack = yield* SlackBot;
     const bot = yield* slack.forAgent(manager.value);
 
-    return yield* slackLinkOrNone(bot.permalink(thread.value.channelId, thread.value.threadTs));
+    return yield* bot.permalink(thread.value.channelId, thread.value.threadTs);
   });
 
 const chatLineOf = (
