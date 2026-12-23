@@ -7,8 +7,6 @@ export const GITHUB_HELD_WORDS = {
     LEAD: "A GitHub account can be connected to only one workspace. To work in its repositories, use ",
     TAIL: ".",
   },
-  STUCK:
-    "Don't see your account? If GitHub shows it as already installed, it's connected to another workspace. Choose another account or organization on GitHub.",
 } as const;
 
 export const GITHUB_APPROVAL_WORDS = {
