@@ -1,6 +1,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { queuedTurnOf, turnStatusOf, turnsAwaitingRunner } from "@repo/database/models/turn-state";
 import {
+  HandOverListener,
   type QueuedAgentTurn,
   QueuedTurnListener,
   storeWriter,
@@ -36,13 +37,17 @@ const turnMessageSchema = Schema.Struct({
   userId: Schema.String,
   conversationId: Schema.String,
   turnId: Schema.String,
+  guard: Schema.optional(Schema.Boolean),
 });
+
+type TurnMessage = typeof turnMessageSchema.Type;
 
 const decodeTurnMessage = Schema.decodeUnknownEffect(turnMessageSchema);
 
 export const TURN_PUBLISH = {
   KEYED: "keyed",
   UNKEYED: "unkeyed",
+  GUARD: "guard",
 } as const;
 
 type TurnPublish = (typeof TURN_PUBLISH)[keyof typeof TURN_PUBLISH];
@@ -66,7 +71,7 @@ function deliveredAgainAfter(again: Duration.Duration): QueueAnswer {
 }
 
 const consumeTurnDelivery = /* @__PURE__ */ Effect.fn("web/consumeTurnDelivery")(function* (
-  message: WireValue | QueuedAgentTurn,
+  message: WireValue | TurnMessage,
 ): Effect.fn.Return<QueueAnswer, unknown, DatabaseServices> {
   const delivered = yield* Effect.option(decodeTurnMessage(message));
 
@@ -82,6 +87,17 @@ const consumeTurnDelivery = /* @__PURE__ */ Effect.fn("web/consumeTurnDelivery")
     const status = yield* turnStatusOf(turn.conversationId, turn.turnId);
 
     if (!Option.contains(status, TURN_STATUS.QUEUED)) return QUEUE_ACKNOWLEDGED;
+
+    if (turn.guard === true) {
+      const queue = yield* TurnQueue;
+      const { userId, conversationId, turnId } = turn;
+      const sent = yield* queue.publish({ userId, conversationId, turnId }, TURN_PUBLISH.KEYED);
+
+      return sent === TURN_SENT.SENT
+        ? QUEUE_ACKNOWLEDGED
+        : deliveredAgainAfter(TURN_DELIVERY.FAILED_AGAIN);
+    }
+
     const handover = yield* turnHandedOver(turn);
 
     if (handover === TURN_HANDOVER.BUSY) return deliveredAgainAfter(TURN_DELIVERY.BUSY_AGAIN);
@@ -96,22 +112,37 @@ const consumeTurnDelivery = /* @__PURE__ */ Effect.fn("web/consumeTurnDelivery")
   }).pipe(Effect.annotateLogs({ ...agentLogIds(turn), turnId: turn.turnId }));
 });
 
+function turnMessage(turn: QueuedAgentTurn, how: TurnPublish): TurnMessage {
+  const { userId, conversationId, turnId } = turn;
+
+  return {
+    userId,
+    conversationId,
+    turnId,
+    ...(how === TURN_PUBLISH.GUARD ? { guard: true } : undefined),
+  };
+}
+
 function sendOptions(turn: QueuedAgentTurn, how: TurnPublish) {
   const retentionSeconds = Math.ceil(Duration.toSeconds(TURN_DELIVERY.RETENTION));
 
-  return how === TURN_PUBLISH.KEYED
-    ? { retentionSeconds, idempotencyKey: turn.turnId }
-    : { retentionSeconds };
+  switch (how) {
+    case TURN_PUBLISH.KEYED:
+      return { retentionSeconds, idempotencyKey: turn.turnId };
+    case TURN_PUBLISH.UNKEYED:
+      return { retentionSeconds };
+    case TURN_PUBLISH.GUARD:
+      return {
+        retentionSeconds,
+        delaySeconds: Math.ceil(Duration.toSeconds(TURN_DELIVERY.GUARD_AFTER)),
+      };
+  }
 }
 
 const VERCEL_TURN_QUEUE: TurnQueueService = {
   publish: (turn, how) =>
     Effect.tryPromise(() =>
-      send(
-        TURN_DELIVERY.TOPIC,
-        { userId: turn.userId, conversationId: turn.conversationId, turnId: turn.turnId },
-        sendOptions(turn, how),
-      ),
+      send(TURN_DELIVERY.TOPIC, turnMessage(turn, how), sendOptions(turn, how)),
     ).pipe(
       Effect.timeoutOption(TURN_DELIVERY.PUBLISH_WAIT),
       Effect.flatMap((sent) =>
@@ -136,10 +167,12 @@ const outsideTransaction = Effect.flatMap(SqlClient.SqlClient, (client) =>
   Effect.map(Effect.context<DatabaseServices>(), Context.omit(client.transactionService)),
 );
 
-const deliveredInProcess = (turn: QueuedAgentTurn, until: number) =>
+const deliveredInProcess = (message: TurnMessage, until: number) =>
   Effect.gen(function* () {
+    if (message.guard === true) yield* Effect.sleep(TURN_DELIVERY.GUARD_AFTER);
+
     while (true) {
-      const answer = yield* consumeTurnDelivery(turn).pipe(
+      const answer = yield* consumeTurnDelivery(message).pipe(
         Effect.catchCause((cause) =>
           Cause.hasInterruptsOnly(cause)
             ? Effect.failCause(cause)
@@ -173,7 +206,7 @@ function inProcessTurnQueue(): TurnQueueService {
         if (how === TURN_PUBLISH.KEYED) kept.set(turn.turnId, until);
         const services = yield* outsideTransaction;
         yield* Effect.forkDetach(
-          deliveredInProcess(turn, until).pipe(Effect.provideContext(services)),
+          deliveredInProcess(turnMessage(turn, how), until).pipe(Effect.provideContext(services)),
         );
 
         return TURN_SENT.SENT;
@@ -234,9 +267,14 @@ export const queuedTurnRepublished = /* @__PURE__ */ Effect.fnUntraced(function*
   yield* turnPublished({ ...target, turnId: queued.value }, TURN_PUBLISH.UNKEYED);
 });
 
-export const queuedTurnListener = Layer.succeed(QueuedTurnListener, {
-  heard: (turn) => turnPublished(turn, TURN_PUBLISH.KEYED),
-});
+export const queuedTurnListener = Layer.merge(
+  Layer.succeed(QueuedTurnListener, {
+    heard: (turn) => turnPublished(turn, TURN_PUBLISH.KEYED),
+  }),
+  Layer.succeed(HandOverListener, {
+    starting: (turn) => turnPublished(turn, TURN_PUBLISH.GUARD),
+  }),
+);
 
 export const republishQueuedTurns = /* @__PURE__ */ Effect.fn("web/republishQueuedTurns")(
   function* (now: number, queuedFor: Duration.Duration) {

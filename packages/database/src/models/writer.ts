@@ -232,6 +232,11 @@ export class QueuedTurnListener extends Context.Service<
   { readonly heard: (turn: QueuedAgentTurn) => Effect.Effect<void, never, DatabaseServices> }
 >()("QueuedTurnListener") {}
 
+export class HandOverListener extends Context.Service<
+  HandOverListener,
+  { readonly starting: (turn: QueuedAgentTurn) => Effect.Effect<void, never, DatabaseServices> }
+>()("HandOverListener") {}
+
 export const STORE_WRITE_EFFECT = {
   WRITTEN: "written",
   REPEATED: "repeated",
@@ -3006,6 +3011,25 @@ function queuedAfterCommit(
   );
 }
 
+function handedOver<A>(
+  target: ConversationTarget,
+  queuedTurnId: string | undefined,
+  dispatch: Effect.Effect<A>,
+): Effect.Effect<A, never, DatabaseServices> {
+  if (queuedTurnId === undefined) return dispatch;
+
+  return Effect.flatMap(Effect.serviceOption(HandOverListener), (listener) =>
+    Option.isNone(listener)
+      ? dispatch
+      : Effect.map(
+          Effect.all([listener.value.starting({ ...target, turnId: queuedTurnId }), dispatch], {
+            concurrency: "unbounded",
+          }),
+          ([, dispatched]) => dispatched,
+        ),
+  );
+}
+
 function startedAfterCommit(
   started: readonly StartedAgentTurn[],
 ): Effect.Effect<void, never, DatabaseServices> {
@@ -3159,7 +3183,11 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
         return answer;
       }
 
-      const dispatched = yield* dispatchedWithinDeadline(dispatch, target.conversationId).pipe(
+      const dispatched = yield* handedOver(
+        target,
+        written.queuedTurnId,
+        dispatchedWithinDeadline(dispatch, target.conversationId),
+      ).pipe(
         Effect.tapCause(() =>
           Effect.ignore(releaseDispatchClaim(target.conversationId, written.claim)),
         ),
@@ -3226,7 +3254,11 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
 
         const sent = held.waitsOnDevice
           ? true
-          : yield* dispatchedWithinDeadline(dispatch(line), target.conversationId).pipe(
+          : yield* handedOver(
+              target,
+              held.queuedTurnId,
+              dispatchedWithinDeadline(dispatch(line), target.conversationId),
+            ).pipe(
               Effect.tapCause(() =>
                 Effect.ignore(releaseDispatchClaim(target.conversationId, held.claim)),
               ),
