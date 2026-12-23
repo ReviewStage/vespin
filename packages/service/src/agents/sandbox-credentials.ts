@@ -24,6 +24,7 @@ const CREDENTIAL_FILES: readonly string[] = [
   AGY_SIGN_IN.TOKEN,
   AGY_SIGN_IN.AUTH_STATE,
   `${PORT_PROXY.BEARER_FILE}*`,
+  `${PORT_PROXY.ROUTE_TOKEN_FILE}*`,
 ];
 
 const CREDENTIALS_CLEAR_MARK = "credentials-cleared";

@@ -216,6 +216,8 @@ const keptState = (root: string) =>
 
 const HOME_FILES = {
   AGENT: {
+    "agent/.agent/port-proxy/route-token": "route-token-fixture",
+    "agent/.agent/port-proxy/route-token.staged-1f2e": "route-token-fixture",
     "agent/.config/vespin/git-credential-token": "Authorization: Bearer box-fixture",
     "agent/.config/vespin/gh-login": "ghs_login_fixture",
     "agent/.config/vespin/github-token": "ghs_legacy_fixture",
@@ -227,6 +229,8 @@ const HOME_FILES = {
   DEFAULT: {
     "default/.agent/port-proxy/bearer": "proxy-bearer-fixture",
     "default/.agent/port-proxy/bearer.staged-1f2e": "proxy-bearer-fixture",
+    "default/.agent/port-proxy/route-token": "route-token-fixture",
+    "default/.agent/port-proxy/route-token.staged-1f2e": "route-token-fixture",
     "default/.config/vespin/git-credential-token": "Authorization: Bearer box-fixture",
     "default/.config/gh/hosts.yml": "github.com:\n    oauth_token: ghs_gh_fixture",
   },
