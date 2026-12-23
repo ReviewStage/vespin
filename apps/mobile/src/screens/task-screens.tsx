@@ -71,6 +71,7 @@ import { isPendingManager } from "@repo/features/pending-managers-model";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { pullRequestMarkLabel } from "@repo/features/pull-request-model";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
+import { withAskStatus } from "@repo/features/status-ask-model";
 import {
   agentLastMovedAt,
   agentRunsOnWords,
@@ -348,6 +349,7 @@ import {
 import type { TaskRelationWrites } from "../tasks/use-relations.js";
 import { useDevicePlatform } from "../tasks/use-start.js";
 import {
+  type AskingTaskOverview,
   type ReadListing,
   type RowAsks,
   type StatusQuestion,
@@ -1943,7 +1945,7 @@ function agentState(status: AgentStatus): AgentRowState {
 }
 
 function standingMenus(
-  overview: TaskOverview,
+  overview: AskingTaskOverview,
   members: readonly ListedMember[],
   photoOf: (userId: string) => MenuPhotoFile | undefined,
 ): StandingMenus {
@@ -1952,7 +1954,7 @@ function standingMenus(
   return {
     status: {
       label: WORDS.STATUS,
-      choices: statusSubmenu(task, overview.setStatus).choices,
+      choices: statusSubmenu(task, overview.askStatus).choices,
     },
     priority: {
       label: WORDS.PRIORITY,
@@ -2018,7 +2020,7 @@ function OverviewHead({
   overview,
   onUnderBar,
 }: {
-  readonly overview: TaskOverview;
+  readonly overview: AskingTaskOverview;
   readonly onUnderBar?: ((under: boolean) => void) | undefined;
 }) {
   const { task } = overview;
@@ -2114,7 +2116,7 @@ function RelatedTaskRow({
   kind,
   listing,
 }: {
-  readonly overview: TaskOverview;
+  readonly overview: AskingTaskOverview;
   readonly id: string;
   readonly kind: TaskRelationKind;
   readonly listing: RowListing;
@@ -2143,7 +2145,7 @@ function RelatedTaskRow({
       name={other?.name ?? WORDS.UNLISTED_TASK}
       status={other?.status}
       faded={other !== undefined && taskFinished(other)}
-      statusMenu={other === undefined ? undefined : statusSubmenu(other, overview.setStatus)}
+      statusMenu={other === undefined ? undefined : statusSubmenu(other, overview.askStatus)}
       relation={sub ? undefined : TASK_RELATION_WORDS[kind]}
       relationMark={
         sub
@@ -2156,7 +2158,7 @@ function RelatedTaskRow({
             }
       }
       trailingActions={[
-        ...(sub && other !== undefined ? settleSwipes(other, overview.setStatus) : []),
+        ...(sub && other !== undefined ? settleSwipes(other, overview.askStatus) : []),
         ...relation,
       ]}
       menu={[relation, ...(acts?.menu ?? [])]}
@@ -2231,7 +2233,7 @@ function useRelatedRowsListing(
   );
 }
 
-function OverviewRelations({ overview }: { readonly overview: TaskOverview }) {
+function OverviewRelations({ overview }: { readonly overview: AskingTaskOverview }) {
   const openRelation = useOpenRelation();
   const { task, document, tasks } = overview;
   const [subTasksFolded, setSubTasksFolded] = useState(false);
@@ -3668,7 +3670,7 @@ function OverviewPage({
 }: {
   readonly chrome?: InlineChrome | undefined;
   readonly onHeadUnderBar?: ((under: boolean) => void) | undefined;
-  readonly overview: TaskOverview;
+  readonly overview: AskingTaskOverview;
   readonly onRefresh: () => Promise<void>;
   readonly asking: AgentAsking;
   readonly drawn: DescriptionDrawn;
@@ -3867,7 +3869,7 @@ function useTaskDetail(
   const moveDoor = useMoveTaskDoor();
   const held = useTaskOverview(selected);
   const { setStatus, askDelete } = doors;
-  const overview = held === undefined ? undefined : { ...held, setStatus };
+  const overview = held === undefined ? undefined : withAskStatus(held, setStatus);
   const history = useHistoryDoor();
   const editDoor = useEditDescriptionDoor();
   const asking = useAgentRowAsk();
@@ -4031,7 +4033,7 @@ export function TaskScreen() {
 
   const { setStatus, question } = useStatusAsk(statusDoors);
 
-  const overview = held === undefined ? undefined : { ...held, setStatus };
+  const overview = held === undefined ? undefined : withAskStatus(held, setStatus);
   const { remove } = useTaskWrites();
   const deletion = useDeleteAsk(remove, () => router.back());
   const newAgent = useNewAgent();

@@ -95,6 +95,7 @@
     "./composer-draft-view": "./src/composer-draft-view.js",
     "./composer-draft-wire": "./src/composer-draft-wire.js",
     "./live-wire": "./src/live-wire.js",
+    "./status-ask-model": "./src/status-ask-model.js",
     "./tasks-model": "./src/tasks-model.js",
     "./tasks-page-model": "./src/tasks-page-model.js",
     "./transcript-copy": "./src/transcript-copy.js",
