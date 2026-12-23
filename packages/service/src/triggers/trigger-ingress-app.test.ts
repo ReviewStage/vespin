@@ -13,11 +13,16 @@ import {
   AUTOMATION_TRIGGER,
   type IntegrationTrigger,
 } from "@repo/features/automation-wire";
-import { SENTRY_TRIGGER_EVENT, TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
+import {
+  SENTRY_LEVEL,
+  SENTRY_TRIGGER_EVENT,
+  TRIGGER_PROVIDER,
+} from "@repo/features/trigger-catalog";
 import type { WireBoundaryInput } from "@repo/wire";
 import { Clock, Effect, Layer, Option, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { openGithubUser } from "../testing/github-app-fake.js";
 import { LinearApp, linearAppService } from "./linear/linear-app-config.js";
@@ -182,6 +187,33 @@ it.layer(getTestDB())("the trigger ingress", (it) => {
 
       assert.deepEqual(answer, { status: HOSTED_HTTP_STATUS.ACCEPTED, body: { queued: 1 } });
       assert.equal((yield* listAutomationRuns(owner, automation.id)).length, 1);
+    }),
+  );
+
+  it.effect("a match is queued behind 100 older automations whose filters do not match", () =>
+    Effect.gen(function* () {
+      const { owner, workspaceId, installation } = yield* openWorkspace;
+      const { ask } = yield* standing(SETTINGS);
+
+      yield* Effect.replicateEffect(
+        sentryAutomation(owner, workspaceId, SENTRY_TRIGGER_EVENT.ISSUE_CREATED, {
+          level: [SENTRY_LEVEL.DEBUG],
+        }),
+        100,
+      );
+      yield* TestClock.adjust("1 second");
+
+      const newest = yield* sentryAutomation(
+        owner,
+        workspaceId,
+        SENTRY_TRIGGER_EVENT.ISSUE_CREATED,
+        { level: [SENTRY_LEVEL.FATAL] },
+      );
+
+      const answer = yield* ask(delivery("issue", fixture("issue-created", installation)));
+
+      assert.deepEqual(answer, { status: HOSTED_HTTP_STATUS.ACCEPTED, body: { queued: 1 } });
+      assert.equal((yield* listAutomationRuns(owner, newest.id)).length, 1);
     }),
   );
 

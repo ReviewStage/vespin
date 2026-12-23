@@ -9,8 +9,6 @@ import { Effect } from "effect";
 import { AutomationCadence } from "../automations/automation-cadence.js";
 import { integrationFiltersMatch, type NormalizedEvent } from "./trigger-source.js";
 
-const MAXIMUM_AUTOMATIONS = 100;
-
 export const integrationEventHeard = Effect.fnUntraced(function* (
   provider: TriggerProvider,
   organizationId: string,
@@ -27,12 +25,7 @@ export const queueIntegrationEvent = Effect.fnUntraced(function* (
   event: NormalizedEvent,
   firedAt: number,
 ) {
-  const listening = yield* integrationAutomationsOn(
-    organizationId,
-    provider,
-    event.event,
-    MAXIMUM_AUTOMATIONS,
-  );
+  const listening = yield* integrationAutomationsOn(organizationId, provider, event.event);
 
   const cadence = yield* AutomationCadence;
   const applied = triggerEventFilters(provider, event.event);

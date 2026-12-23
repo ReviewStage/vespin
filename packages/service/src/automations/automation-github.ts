@@ -49,8 +49,6 @@ const AGENT_OPENING_ACTIONS: ReadonlySet<string> = new Set([
   "ready_for_review",
 ]);
 
-const MAXIMUM_AUTOMATIONS = 100;
-
 const LabelSchema = Schema.Struct({ name: Schema.String });
 
 const RepositorySchema = Schema.Struct({
@@ -453,11 +451,9 @@ function triggerMatches(trigger: AutomationTrigger, read: GitHubEventRead): bool
 }
 
 const queueRunsOf = Effect.fnUntraced(function* (deliveryId: string, read: GitHubEventRead) {
-  const listening = (yield* githubAutomationsOn(
-    read.repository,
-    read.event,
-    MAXIMUM_AUTOMATIONS,
-  )).filter((automation) => triggerMatches(automation.trigger, read));
+  const listening = (yield* githubAutomationsOn(read.repository, read.event)).filter((automation) =>
+    triggerMatches(automation.trigger, read),
+  );
 
   const firedAt = yield* Clock.currentTimeMillis;
   const cadence = yield* AutomationCadence;
