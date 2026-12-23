@@ -3,6 +3,7 @@ import { expect, it } from "@effect/vitest";
 import { WORKSPACE_CALL_FAILURE } from "@repo/features";
 import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
+import { FAILURE_FACT } from "@repo/features/failure-facts";
 import {
   LIVE_POLL_URL,
   LIVE_READ,
@@ -94,6 +95,22 @@ it.effect(
       assert.deepEqual(last()?.workspaces, []);
       assert.equal(service.live.workspaces.held(), 0, "a sign-out lets their poll go");
     }),
+);
+
+it.effect("a refused workspace create carries its trace", () =>
+  Effect.gen(function* () {
+    const service = fakeService([]);
+    service.editCause = {
+      _tag: FAILURE_FACT.HOSTED_UNANSWERED,
+      status: 503,
+      traceId: "0af7651916cd43dd8448eb211c80319c",
+    };
+
+    const { workspaces } = yield* subject(service);
+    const refused = yield* Effect.flip(workspaces.acts.WORKSPACE_CREATE({ name: "Refused" }));
+
+    expect(refused).toMatchObject({ cause: service.editCause });
+  }),
 );
 
 it.effect(

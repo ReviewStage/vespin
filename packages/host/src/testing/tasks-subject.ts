@@ -1144,7 +1144,10 @@ export function fakeService(tasks: Task[]): FakeService {
         Effect.sync(() => {
           service.reads.push(`create:${name}`);
 
-          if (name !== RELAY.name) return UNANSWERED_WORKSPACE;
+          if (name !== RELAY.name) {
+            return { ...UNANSWERED_WORKSPACE, cause: service.editCause } as const;
+          }
+
           service.memberships = [...service.memberships, RELAY];
 
           return { ok: true, answer: RELAY } as const;

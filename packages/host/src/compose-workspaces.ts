@@ -166,9 +166,14 @@ const GITHUB_PAGE_UNANSWERED = { failure: TASK_CALL_FAILURE.UNANSWERED } as cons
 
 const WORKSPACE_UNANSWERED = { failure: WORKSPACE_CALL_FAILURE.UNANSWERED } as const;
 
+interface WorkspaceFailed {
+  readonly failure: WorkspaceCallFailure;
+  readonly cause?: FailureFacts;
+}
+
 type TasksWorkspaceAppRepositoryAnswer =
   | { readonly listing: GitHubRepositoriesAnswer }
-  | { readonly failure: WorkspaceCallFailure };
+  | WorkspaceFailed;
 
 const WORKSPACE_REFUSAL: Partial<Record<WorkspaceCallFailure, string>> = {
   [WORKSPACE_CALL_FAILURE.NOT_PERMITTED]: WORKSPACE_NOT_PERMITTED_REFUSAL,
@@ -322,9 +327,15 @@ function isFailed<Answer>(
 
 function workspaceAnswered<const Field extends string>(field: Field) {
   return <Value>(
-    answer: { readonly [Key in Field]: Value } | { readonly failure: WorkspaceCallFailure },
+    answer: { readonly [Key in Field]: Value } | WorkspaceFailed,
   ): Effect.Effect<Value, ActRefused> =>
-    "failure" in answer ? workspaceRefused(answer.failure) : Effect.succeed(answer[field]);
+    "failure" in answer
+      ? workspaceRefused(answer.failure, answer.cause)
+      : Effect.succeed(answer[field]);
+}
+
+function workspaceFailed({ failure, cause }: WorkspaceFailed): WorkspaceFailed {
+  return cause === undefined ? { failure } : { failure, cause };
 }
 
 const KEPT_WORKSPACES = 16;
@@ -355,7 +366,7 @@ function keptWorkspaceRead<Rows, Kept>(
 }
 
 function slackBotOf(answer: WorkspaceCallResult<WorkspaceSlackBot>): TasksWorkspaceSlackBotAnswer {
-  return answer.ok ? { slackBot: answer.answer } : { failure: answer.failure };
+  return answer.ok ? { slackBot: answer.answer } : workspaceFailed(answer);
 }
 
 function membersMoved(
@@ -777,7 +788,7 @@ function workspaceTokenRepositories({ dependencies, served, gate }: WorkspacesRe
               ? Effect.map(served(call(set)), (changed) =>
                   changed.ok
                     ? { answer: { repositories: changed.answer }, repositories: changed.answer }
-                    : { refused: { failure: changed.failure } },
+                    : { refused: workspaceFailed(changed) },
                 )
               : Effect.succeed({ refused: WORKSPACE_UNANSWERED }),
           WORKSPACE_UNANSWERED,
@@ -949,7 +960,7 @@ function workspaceWritten(
           answer: { workspace: written.answer },
           workspace: written.answer,
         }
-      : { refused: { failure: written.failure } },
+      : { refused: workspaceFailed(written) },
   );
 }
 
@@ -974,7 +985,7 @@ function memberWritten(
           answer: { members: written.answer },
           moved: membersMoved(written.answer, userIds),
         }
-      : { refused: { failure: written.failure } },
+      : { refused: workspaceFailed(written) },
   );
 }
 
@@ -993,7 +1004,7 @@ function workspaceRowActs(
   | "WORKSPACE_LEAVE"
   | "WORKSPACE_DELETE"
 > {
-  const { dependencies, served, gate } = reach;
+  const { dependencies } = reach;
   const { client } = dependencies;
 
   const workspaceRenamed = workspaceWrite<
@@ -1072,15 +1083,7 @@ function workspaceRowActs(
   });
 
   return {
-    WORKSPACE_CREATE: ({ name }) =>
-      Effect.gen(function* () {
-        if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
-        const made = yield* served(client.workspaces.create(name));
-
-        return yield* workspaceAnswered("workspace")(
-          made.ok ? { workspace: made.answer } : { failure: made.failure },
-        );
-      }),
+    WORKSPACE_CREATE: ({ name }) => workspaceAsked(reach, client.workspaces.create(name)),
     WORKSPACE_RENAME: declaredWrite(dependencies.pool, workspaceRenamed, {
       read: (rename: TasksWorkspaceRenameParams) =>
         Effect.succeed({ ...rename, rows: list.rows() }),
@@ -1103,39 +1106,38 @@ function workspaceRowActs(
     }),
     WORKSPACE_PHOTO_SET: ({ workspaceId, photo }) =>
       Effect.gen(function* () {
-        if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
-        const written = yield* served(client.workspaces.setPhoto(workspaceId, photo));
+        const written = yield* workspaceAsked(
+          reach,
+          client.workspaces.setPhoto(workspaceId, photo),
+        );
 
-        if (!written.ok) return yield* workspaceRefused(written.failure);
-        yield* list.rows().answered(written.answer);
+        yield* list.rows().answered(written);
 
-        return written.answer;
+        return written;
       }),
     WORKSPACE_TRANSFER: ({ workspaceId, userId }) =>
       Effect.gen(function* () {
-        if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
-        const handedOver = yield* served(client.workspaces.transfer(workspaceId, userId));
-
-        if (!handedOver.ok) return yield* workspaceRefused(handedOver.failure);
-        yield* people.membersReads.moved(
-          workspaceId,
-          membersMoved(handedOver.answer, [userId, dependencies.accountId()]),
+        const handedOver = yield* workspaceAsked(
+          reach,
+          client.workspaces.transfer(workspaceId, userId),
         );
 
-        return handedOver.answer;
+        yield* people.membersReads.moved(
+          workspaceId,
+          membersMoved(handedOver, [userId, dependencies.accountId()]),
+        );
+
+        return handedOver;
       }),
     WORKSPACE_LEAVE: ({ workspaceId }) =>
       Effect.gen(function* () {
-        if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
         const open = dependencies.tasks.openTaskLeaving();
 
         const leave = Effect.tap(client.workspaces.leave(workspaceId), (answer) =>
           answer.ok && open.workspaceId === workspaceId ? open.close : Effect.void,
         );
 
-        const left = yield* served(leave);
-
-        if (!left.ok) return yield* workspaceRefused(left.failure);
+        yield* workspaceAsked(reach, leave);
         const readerId = dependencies.accountId();
 
         if (readerId !== undefined) {
@@ -1144,16 +1146,13 @@ function workspaceRowActs(
       }),
     WORKSPACE_DELETE: ({ workspaceId, ifAlone }) =>
       Effect.gen(function* () {
-        if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
         const open = dependencies.tasks.openTaskLeaving();
 
         const remove = Effect.tap(client.workspaces.delete(workspaceId, ifAlone), (answer) =>
           answer.ok && open.workspaceId === workspaceId ? open.close : Effect.void,
         );
 
-        const deleted = yield* served(remove);
-
-        if (!deleted.ok) return yield* workspaceRefused(deleted.failure);
+        yield* workspaceAsked(reach, remove);
       }),
   };
 }
@@ -1202,19 +1201,19 @@ function workspacePeopleActs(
                 ? {
                     answer: { invitations: pending.answer },
                   }
-                : { refused: { failure: pending.failure } },
+                : { refused: workspaceFailed(pending) },
           )
         : Effect.succeed({ refused: WORKSPACE_UNANSWERED }),
   );
 
   const invited = invitationsReads.invite<
-    { readonly invitation: WorkspaceInvitation } | { readonly failure: WorkspaceCallFailure }
+    { readonly invitation: WorkspaceInvitation } | WorkspaceFailed
   >(({ workspaceId, email, role }) =>
     gate()
       ? Effect.map(served(client.workspaces.invite(workspaceId, email, role)), (made) =>
           made.ok
             ? { answer: { invitation: made.answer }, made: made.answer }
-            : { refused: { failure: made.failure } },
+            : { refused: workspaceFailed(made) },
         )
       : Effect.succeed({ refused: WORKSPACE_UNANSWERED }),
   );
@@ -1243,11 +1242,9 @@ function workspacePeopleActs(
   };
 }
 
-function workspaceConnectionActs({
-  dependencies,
-  served,
-  gate,
-}: WorkspacesReach): Pick<
+function workspaceConnectionActs(
+  reach: WorkspacesReach,
+): Pick<
   HostActTable<typeof WORKSPACE_ACTS>,
   | "WORKSPACE_GITHUB_CONNECT"
   | "WORKSPACE_GITHUB_DISCONNECT"
@@ -1258,34 +1255,16 @@ function workspaceConnectionActs({
   | "WORKSPACE_SLACK_BOT_INSTALL"
   | "WORKSPACE_SLACK_BOT_DISCONNECT"
 > {
+  const { dependencies, served, gate } = reach;
   const { client } = dependencies;
 
   return {
     WORKSPACE_GITHUB_CONNECT: ({ workspaceId }) =>
-      Effect.gen(function* () {
-        if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
-        const begun = yield* served(client.workspaces.githubConnect(workspaceId));
-
-        if (!begun.ok) return yield* workspaceRefused(begun.failure);
-
-        return begun.answer;
-      }),
+      workspaceAsked(reach, client.workspaces.githubConnect(workspaceId)),
     WORKSPACE_GITHUB_DISCONNECT: ({ workspaceId }) =>
-      Effect.gen(function* () {
-        if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
-        const disconnected = yield* served(client.workspaces.githubDisconnect(workspaceId));
-
-        if (!disconnected.ok) return yield* workspaceRefused(disconnected.failure);
-      }),
+      Effect.asVoid(workspaceAsked(reach, client.workspaces.githubDisconnect(workspaceId))),
     WORKSPACE_LINEAR_INSTALL: ({ workspaceId }) =>
-      Effect.gen(function* () {
-        if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
-        const begun = yield* served(client.workspaces.linearInstall(workspaceId));
-
-        if (!begun.ok) return yield* workspaceRefused(begun.failure);
-
-        return begun.answer;
-      }),
+      workspaceAsked(reach, client.workspaces.linearInstall(workspaceId)),
     WORKSPACE_LINEAR_DISCONNECT: declaredWrite(
       dependencies.pool,
       linearDisconnect(({ workspaceId, organizationId }) =>
@@ -1293,21 +1272,14 @@ function workspaceConnectionActs({
           ? Effect.map(
               served(client.workspaces.linearDisconnect(workspaceId, organizationId)),
               (linear): TasksWorkspaceLinearAnswer =>
-                linear.ok ? { linear: linear.answer } : { failure: linear.failure },
+                linear.ok ? { linear: linear.answer } : workspaceFailed(linear),
             )
           : Effect.succeed(WORKSPACE_UNANSWERED),
       ),
       { answered: workspaceAnswered("linear") },
     ),
     WORKSPACE_SENTRY_INSTALL: ({ workspaceId }) =>
-      Effect.gen(function* () {
-        if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
-        const begun = yield* served(client.workspaces.sentryInstall(workspaceId));
-
-        if (!begun.ok) return yield* workspaceRefused(begun.failure);
-
-        return begun.answer;
-      }),
+      workspaceAsked(reach, client.workspaces.sentryInstall(workspaceId)),
     WORKSPACE_SENTRY_DISCONNECT: declaredWrite(
       dependencies.pool,
       sentryDisconnect(({ workspaceId, installationId }) =>
@@ -1315,21 +1287,14 @@ function workspaceConnectionActs({
           ? Effect.map(
               served(client.workspaces.sentryDisconnect(workspaceId, installationId)),
               (sentry): TasksWorkspaceSentryAnswer =>
-                sentry.ok ? { sentry: sentry.answer } : { failure: sentry.failure },
+                sentry.ok ? { sentry: sentry.answer } : workspaceFailed(sentry),
             )
           : Effect.succeed(WORKSPACE_UNANSWERED),
       ),
       { answered: workspaceAnswered("sentry") },
     ),
     WORKSPACE_SLACK_BOT_INSTALL: ({ workspaceId }) =>
-      Effect.gen(function* () {
-        if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
-        const begun = yield* served(client.workspaces.slackBotInstall(workspaceId));
-
-        if (!begun.ok) return yield* workspaceRefused(begun.failure);
-
-        return begun.answer;
-      }),
+      workspaceAsked(reach, client.workspaces.slackBotInstall(workspaceId)),
     WORKSPACE_SLACK_BOT_DISCONNECT: declaredWrite(
       dependencies.pool,
       slackBotDisconnect(({ workspaceId }) =>
@@ -1365,7 +1330,7 @@ function workspaceSettingActs(
                 (changed) =>
                   changed.ok
                     ? { answer: { listing: changed.answer }, listing: changed.answer }
-                    : { refused: { failure: changed.failure } },
+                    : { refused: workspaceFailed(changed) },
               )
             : Effect.succeed({ refused: WORKSPACE_UNANSWERED }),
         WORKSPACE_UNANSWERED,

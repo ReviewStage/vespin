@@ -475,7 +475,10 @@ export type FollowerCallFailure = (typeof FOLLOWER_CALL_FAILURES)[number];
 
 export const tasksFollowersAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({ followers: EffectSchema.Array(taskFollowerSchema) }),
-  EffectSchema.Struct({ failure: EffectSchema.Literals(FOLLOWER_CALL_FAILURES) }),
+  EffectSchema.Struct({
+    failure: EffectSchema.Literals(FOLLOWER_CALL_FAILURES),
+    cause: EffectSchema.optionalKey(failureFactsSchema),
+  }),
 ]);
 
 export type TasksFollowersAnswer = typeof tasksFollowersAnswerSchema.Type;
@@ -806,6 +809,7 @@ export type TasksPageSourceAnswer = typeof tasksPageSourceAnswerSchema.Type;
 
 const workspaceCallFailureSchema = EffectSchema.Struct({
   failure: EffectSchema.Literals(Object.values(WORKSPACE_CALL_FAILURE)),
+  cause: EffectSchema.optionalKey(failureFactsSchema),
 });
 
 export const tasksWorkspaceCreateParamsSchema = workspaceCreateRequestSchema;
