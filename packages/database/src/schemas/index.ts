@@ -212,8 +212,6 @@ export * from "./task-section.js";
 
 export * from "./task-stall.js";
 
-export * from "./thread.js";
-
 export * from "./thread-read.js";
 
 export * from "./usage.js";

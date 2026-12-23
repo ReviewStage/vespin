@@ -129,10 +129,12 @@ it.layer(getTestDB())("the message mirror", (it) => {
   it.effect("keeps a chat reply in its root's thread, with the summary, edits, and pin", () =>
     Effect.gen(function* () {
       const { sql, manager } = yield* openWorld;
+
       const source = yield* sql<{
         readonly id: string;
         readonly chatId: string;
       }>`select id, chat_id as "chatId" from inbox_message where agent_id = ${manager.id}`;
+
       const rootId = source.find((row) => row.chatId === ROOT)?.id;
       const replyId = source.find((row) => row.chatId === REPLY)?.id;
 
@@ -145,6 +147,7 @@ it.layer(getTestDB())("the message mirror", (it) => {
           m.edit_history as "edits", m.pinned_at is not null as "pinned", root.thread_id as "rootThread"
         from message m join thread t on t.id = m.thread_id join message root on root.id = t.parent_message_id
         where m.id = ${replyId ?? null}`;
+
       expect(reply).toEqual({
         parent: rootId,
         replies: "1",
@@ -171,10 +174,12 @@ it.layer(getTestDB())("the message mirror", (it) => {
     Effect.gen(function* () {
       const { sql, owner, workspaceId, manager } = yield* openWorld;
       const guest = yield* openAccount;
+
       const { id: taskId } = yield* createTask(owner, {
         organizationId: workspaceId,
         name: "Icon",
       });
+
       const agentId = yield* openTaskAgent(owner, workspaceId, taskId);
       const itemId = yield* openInboxItem(owner, workspaceId, taskId, agentId, true);
       const { commentId } = yield* commentOn(taskId, { workspaceId, author: guest });
@@ -207,10 +212,12 @@ it.layer(getTestDB())("the message mirror", (it) => {
   it.effect("backfills rows written before it, and takes a reply to one not yet copied", () =>
     Effect.gen(function* () {
       const { sql, owner, workspaceId, manager } = yield* openWorld;
+
       const { id: taskId } = yield* createTask(owner, {
         organizationId: workspaceId,
         name: "Icon",
       });
+
       yield* commentOn(taskId, { workspaceId, author: owner });
       yield* openRunningTurn({ userId: owner, conversationId: manager.conversationId }, [
         { member: owner },

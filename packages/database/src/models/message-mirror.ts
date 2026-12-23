@@ -2,7 +2,7 @@ import { Duration, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import type { SqlError } from "effect/sql/SqlError";
 
-const BATCH_ROWS = 1000;
+const BATCH_ROWS = 250;
 
 const BATCH_PAUSE = Duration.millis(150);
 
