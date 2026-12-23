@@ -23,6 +23,10 @@ import {
   readMessageReactions,
 } from "@repo/database/models/manager-chat-reactions";
 import { removeProviderKey } from "@repo/database/models/provider-key-store";
+import {
+  linkSlackInstallation,
+  recordSlackChatMessage,
+} from "@repo/database/models/slack-installation-store";
 import { createTask, readTask } from "@repo/database/models/task-store";
 import { markThreadDone, readThreadMarks } from "@repo/database/models/thread-reads";
 import { storeWriter } from "@repo/database/models/writer";
@@ -100,6 +104,7 @@ import { expect, vi } from "vitest";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { postInboxThread } from "../inbox/inbox-store.js";
 import { managerThreadsRead } from "../live/reads/manager-threads.js";
+import type { SlackWebApi } from "../slack/slack-bot.js";
 import { CLIENT_UPLOAD_LANDING_SECONDS } from "../storage/client-uploads.js";
 import {
   AGENT,
@@ -2352,6 +2357,98 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         assert.deepEqual(
           yield* edit(other, "m1", "Never mind."),
           refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
+        );
+      }),
+  );
+
+  it.effect(
+    "a member's edit of their own Manager chat message rewrites its post in Slack without its shared files' markers, and one with no post there changes nothing in Slack",
+    () =>
+      Effect.gen(function* () {
+        const updates: Readonly<Record<string, string>>[] = [];
+
+        const slack: SlackWebApi = (method, args) => {
+          if (method === "chat.update") updates.push(args);
+
+          return Effect.succeed({ ok: true });
+        };
+
+        const agentSessions = fakeAgentSessions();
+        const opened = yield* openTask({ agentSessions, slack });
+        const { owner, ask } = opened;
+        const { agent } = yield* agentStartedOn(opened, agentSessions, { running: false });
+        const db = yield* Database;
+
+        yield* db
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER })
+          .where(eq(agentTable.id, agent.id));
+
+        const manager = Option.getOrThrow(yield* readAgent(owner, agent.id));
+        const { organizationId } = manager;
+        yield* linkSlackInstallation({
+          organizationId,
+          teamId: "T0001",
+          teamName: "Team",
+          userId: owner,
+        });
+
+        const write = (id: string) =>
+          Effect.flatMap(Clock.currentTimeMillis, (now) =>
+            writeManagerChatMessage(owner, {
+              agentId: agent.id,
+              id,
+              clientKey: randomUUID(),
+              authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+              authorUserId: owner,
+              authorName: "Ada",
+              text: "[Picture 1] Send the invites Friday.",
+              attachments: [{ name: "Picture 1", mediaType: "image/png", url: "" }],
+              inReplyTo: null,
+              broadcast: false,
+              turnId: null,
+              lineId: null,
+              now: new Date(now),
+            }),
+          );
+
+        yield* write("mirrored");
+        yield* write("unmirrored");
+        yield* recordSlackChatMessage({
+          agentId: agent.id,
+          chatId: "mirrored",
+          organizationId,
+          channelId: "C0001",
+          ts: "1700000000.000200",
+          managerApp: false,
+          direct: false,
+        });
+
+        const edit = (messageId: string) =>
+          ask(
+            request(chatMessagePath(messageId), owner, {
+              method: "PATCH",
+              id: agent.id,
+              body: { text: "[Picture 1] Send the invites Monday.", clientKey: randomUUID() },
+            }),
+          );
+
+        for (const messageId of ["unmirrored", "mirrored"]) {
+          assert.equal(
+            readAnswer(managerChatEditAnswerSchema, HOSTED_HTTP_STATUS.OK, yield* edit(messageId))
+              .changed,
+            true,
+          );
+        }
+
+        assert.deepEqual(
+          updates.map(({ channel, ts, text, blocks }) => [
+            channel,
+            ts,
+            text,
+            blocks?.includes("(edited)"),
+          ]),
+          [["C0001", "1700000000.000200", "Send the invites Monday.", true]],
         );
       }),
   );
