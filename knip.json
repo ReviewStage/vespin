@@ -109,7 +109,7 @@
     },
     "packages/agent-runner": {
       "project": ["src/**", "scripts/**"],
-      "ignore": ["src/codex-protocol/**"]
+      "ignore": ["src/codex-protocol/generated-from.ts"]
     },
     "tools/bench": {
       "entry": [
