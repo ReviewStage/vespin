@@ -46,5 +46,11 @@ env:
     id: "notion"
     enabled: true
 - assertVisible: "3 of 5 on"
+- assertVisible:
+    id: "notion"
+    checked: true
+- assertVisible:
+    id: "notion-2"
+    checked: false
 - waitForAnimationToEnd
 - takeScreenshot: manager-connections-on
