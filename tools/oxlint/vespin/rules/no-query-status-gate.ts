@@ -24,7 +24,7 @@ export const noQueryStatusGateRule = defineRule({
         "Disallow drawing from a live read's loading status in the panel and the app roots: a held read draws only through `useHeld`.",
     },
     messages: {
-      gate: "`{{field}}` gates a draw on a live read's loading status, so the surface waits on the read instead of drawing what the host holds. Read it through `useHeld` (`packages/panel/src/live-reads.ts`), which answers what stands, kept or live, and draws Try again only where nothing was ever read.",
+      gate: "`{{field}}` gates a draw on a live read's loading status, so the surface waits on the read instead of drawing what the host holds. Read it through `useHeld` (`packages/panel/src/live-reads.ts`), which answers what stands, kept or live, and draws Try again only where nothing was ever read; a file that must read the status goes in `tools/oxlint/vespin/query-status-exceptions.json` with its task and reason.",
       staleException:
         "This file no longer reads a live read's loading status, so `tools/oxlint/vespin/query-status-exceptions.json` lists it for nothing. Delete its row.",
     },

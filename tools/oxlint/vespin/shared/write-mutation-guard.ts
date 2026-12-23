@@ -1,8 +1,6 @@
 import { ACT_USE, PORT_ACT_USE } from "../../../../packages/host/src/contract/kinds.ts";
 import { type Baseline, readBaseline } from "./baseline.ts";
 
-export const WRITE_MUTATION_GUARD_RULE = "vespin/write-through-mutation";
-
 const PORT_CALLERS: ReadonlySet<string> = new Set([
   "packages/panel/src/act.ts",
   "packages/panel/src/act-mutations.ts",

@@ -1,5 +1,3 @@
-export const SKELETON_GUARD_RULE = "vespin/skeleton-through-components";
-
 export const SKELETON_BLOCKS: ReadonlySet<string> = new Set(["Skeleton", "SkeletonRegion"]);
 
 export function isSkeletonComponent(name: string): boolean {

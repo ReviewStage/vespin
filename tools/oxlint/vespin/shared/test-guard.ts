@@ -2,9 +2,6 @@ import type { ESTree } from "@oxlint/plugins";
 
 import { repositoryPathOf } from "./repository-path.ts";
 
-export const SKIPPED_TEST_GUARD_RULE = "vespin/no-focused-or-skipped-test";
-export const SOURCE_READ_GUARD_RULE = "vespin/no-source-read-in-test";
-
 export const TEST_SOURCE = /\.test\.(?:[cm]?[jt]sx?)$/u;
 
 const TEST_TREE = /(?:^|\/)(?:tests|testing)\//u;

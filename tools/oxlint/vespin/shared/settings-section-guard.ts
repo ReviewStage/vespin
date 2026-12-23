@@ -1,7 +1,5 @@
 import { repositoryPathOf } from "./repository-path.ts";
 
-export const SETTINGS_SECTION_GUARD_RULE = "vespin/settings-section-declared";
-
 const SETTINGS_PAGES = "packages/panel/src/settings/";
 
 export const SETTINGS_SECTION = "SettingsSection";
