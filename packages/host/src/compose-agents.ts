@@ -203,6 +203,7 @@ import {
   agentDefaultWritten,
   chaptersProviderWritten,
   heldAccountPreferences,
+  holdToldPreferences,
   keptAccountPreferences,
   type PreferenceRows,
 } from "./account-preferences-follow.js";
@@ -1054,30 +1055,11 @@ export function composeAgents(
     const preferenceRows = dependencies.preferenceWorkspace?.rows ?? NO_PREFERENCE_ROWS;
 
     const holdPreferences = (userId: string) =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const holding = new Set<string>();
-
-          const holdTold = Effect.forEach(
-            preferenceRows.held(),
-            (workspaceId) => {
-              if (holding.has(workspaceId)) return Effect.void;
-              holding.add(workspaceId);
-
-              return preferences.hold(new AccountPreferencesKey({ userId, workspaceId }));
-            },
-            { discard: true },
-          );
-
-          yield* holdTold;
-          const moved = dependencies.preferenceWorkspace?.moved;
-
-          if (moved !== undefined) {
-            yield* Stream.runForEach(yield* moved, () => holdTold);
-          }
-
-          yield* Effect.never;
-        }),
+      holdToldPreferences(
+        preferences,
+        preferenceRows,
+        dependencies.preferenceWorkspace?.moved,
+        userId,
       );
 
     const retryShownPreferences = Effect.suspend(() => {
