@@ -8,8 +8,9 @@ import {
   recordAgentRunnerToken,
   restoreAgentRunnerToken,
 } from "@repo/database/models/agent-store";
+import { underDispatchClaim } from "@repo/database/models/dispatch-claim";
 import { holdingAgentLines, runnerLineWaitingSince } from "@repo/database/models/runner-line-store";
-import { storeWriter } from "@repo/database/models/writer";
+import { storeWriter, unsentTurnLines } from "@repo/database/models/writer";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { TURN_FAILURE } from "@repo/features/turn-run";
@@ -24,7 +25,7 @@ import { type FoundPlace, LaunchRefused } from "../machine/agent-machine.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { onSessionSandbox } from "../sandbox-placement.js";
 import { touchAgentSandbox } from "../sandbox-use.js";
-import { PLAN_REFUSAL, RUNTIME_REFUSAL } from "../sessions/agent-sessions.js";
+import { PLAN_REFUSAL, RUNTIME_REFUSAL, SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
 import { agentFailureSaid, agentLogIds, keptFailureWords } from "./agent-log.js";
 import { CODER } from "./bounds.js";
 import { CheckoutRefused } from "./checkout.js";
@@ -44,9 +45,12 @@ import {
 } from "./runner-failure.js";
 import { holdingRunnerIfFree } from "./runner-lease.js";
 import { deliveredTo } from "./runner-lines.js";
+import { openSession } from "./runner-open.js";
 import { foundAwake, letGo, onAnotherMode } from "./runner-place.js";
 import { resumedSessionOf } from "./runner-resume.js";
+import { sentTo } from "./runner-send.js";
 import { refusedLineEnd, TURN_HANDOVER, type TurnHandover } from "./runtime-sessions.js";
+import { lostLineMessage } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 import { TURN_DELIVERY } from "./turn-delivery-bounds.js";
 
@@ -198,6 +202,38 @@ const deliveredHolding = (ctx: RunnerContext, sessionId: string, delivered: Agen
     return yield* launchedHandover(ctx, agent);
   });
 
+const unsentLinesSent = (ctx: RunnerContext, sessionId: string, agent: Agent) =>
+  Effect.gen(function* () {
+    if (Option.isSome(yield* runnerLineWaitingSince(ctx.userId, agent.id))) {
+      return Option.some(sessionId);
+    }
+
+    const target = { userId: ctx.userId, conversationId: agent.conversationId };
+
+    if ((yield* unsentTurnLines(target, agent.id)).length === 0) return Option.some(sessionId);
+
+    return yield* underDispatchClaim(
+      agent.conversationId,
+      Effect.gen(function* () {
+        let session = sessionId;
+
+        for (const line of yield* unsentTurnLines(target, agent.id)) {
+          const message = yield* lostLineMessage(target, agent, line);
+          const sent = yield* sentTo(ctx, agent, session, message);
+
+          const taken =
+            sent.outcome === SESSION_SEND_OUTCOME.RETIRED ? yield* openSession(ctx, message) : sent;
+
+          if (taken.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) return Option.none<string>();
+          session = taken.sessionId;
+          yield* Effect.logWarning("a queued turn's line had never been sent and was sent again");
+        }
+
+        return Option.some(session);
+      }),
+    ).pipe(Effect.catchTag(["DispatchClaimHeld", "RunnerLeaseBusy"], () => Effect.succeedNone));
+  });
+
 const launchedHandover = (ctx: RunnerContext, agent: Agent) =>
   Effect.map(readAgentOfConversation(ctx.userId, agent.conversationId), (now) =>
     Option.isSome(now) && permissionModeOf(now.value) !== permissionModeOf(agent)
@@ -321,11 +357,17 @@ export const deliverTurn = (ctx: RunnerContext, sessionId: string, conversationI
 
     if (Option.isNone(agent)) return TURN_HANDOVER.UNREACHED;
 
-    return yield* holdingRunnerIfFree(
-      agent.value.id,
-      deliveredHolding(ctx, sessionId, agent.value),
-    ).pipe(
-      Effect.map(Option.getOrElse((): TurnHandover => TURN_HANDOVER.BUSY)),
+    return yield* unsentLinesSent(ctx, sessionId, agent.value).pipe(
+      Effect.flatMap(
+        Option.match({
+          onNone: () => Effect.succeed<TurnHandover>(TURN_HANDOVER.AWAITED),
+          onSome: (standing) =>
+            Effect.map(
+              holdingRunnerIfFree(agent.value.id, deliveredHolding(ctx, standing, agent.value)),
+              Option.getOrElse((): TurnHandover => TURN_HANDOVER.BUSY),
+            ),
+        }),
+      ),
       Effect.catch((failure) =>
         Effect.flatMap(heldForDevice(ctx, agent.value, failure), (held) =>
           held ? Effect.succeed(TURN_HANDOVER.WAITING) : settledIfDeviceAway(agent.value, failure),

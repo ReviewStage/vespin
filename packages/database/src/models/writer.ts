@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { VOICE_SPEAKER, type VoiceSpeaker } from "@repo/features/agent-wire";
 import { type AutomationFiring, FIRING_HANDS_OUTSIDE_WORDS } from "@repo/features/automation-wire";
+import { DEVICE_AGENT_LINE_KIND } from "@repo/features/device-agent-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatAttachment } from "@repo/features/manager-chat-live";
 import {
   RUN_EVENT,
@@ -76,7 +77,20 @@ import {
   type UIMessage,
   type UITools,
 } from "ai";
-import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, not, notExists, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  not,
+  notExists,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
   Cause,
@@ -96,6 +110,8 @@ import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { findRowOption, type RowOf } from "../core/rows.js";
 import { CURRENT_TXID } from "../core/txid.js";
+import { deviceAgentLine } from "../schemas/device-agent.js";
+import { runnerLine } from "../schemas/runner-line.js";
 import {
   conversations,
   messages,
@@ -2521,6 +2537,72 @@ export function turnWaitingLines(
   turnId: string,
 ): Effect.Effect<readonly LostLine[], StoreFailure, DatabaseServices> {
   return findTurnWaitingLines({ ...target, turnId });
+}
+
+const findUnsentTurnLines = SqlSchema.findAll({
+  Request: Schema.Struct({ ...ConversationTargetSchema.fields, agentId: Schema.String }),
+  Result: LostLineSchema,
+  execute: (key) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: messages.id,
+          clientId: messages.clientId,
+          parts: messages.parts,
+          sender: messages.sender,
+          senderUserId: messages.senderUserId,
+          metadata: messages.metadata,
+        })
+        .from(messages)
+        .innerJoin(
+          turns,
+          and(eq(turns.id, messages.awaitsTurnId), eq(turns.status, TURN_STATUS.QUEUED)),
+        )
+        .where(
+          and(
+            eq(messages.userId, key.userId),
+            eq(messages.conversationId, key.conversationId),
+            eq(messages.role, MESSAGE_ROLE.USER),
+            isNull(messages.turnId),
+            isNull(messages.withdrawnAt),
+            notExists(
+              queryBuilder
+                .select({ id: runnerLine.id })
+                .from(runnerLine)
+                .where(
+                  and(
+                    eq(runnerLine.agentId, key.agentId),
+                    sql`${runnerLine.lineId}::text = ${messages.clientId}`,
+                  ),
+                ),
+            ),
+            notExists(
+              queryBuilder
+                .select({ id: deviceAgentLine.id })
+                .from(deviceAgentLine)
+                .where(
+                  and(
+                    eq(deviceAgentLine.userId, key.userId),
+                    eq(deviceAgentLine.agentId, key.agentId),
+                    inArray(deviceAgentLine.kind, [
+                      DEVICE_AGENT_LINE_KIND.LAUNCH,
+                      DEVICE_AGENT_LINE_KIND.MESSAGE,
+                    ]),
+                    gte(deviceAgentLine.createdAt, messages.createdAt),
+                  ),
+                ),
+            ),
+          ),
+        )
+        .orderBy(asc(messages.seq)),
+    ),
+});
+
+export function unsentTurnLines(
+  target: ConversationTarget,
+  agentId: string,
+): Effect.Effect<readonly LostLine[], StoreFailure, DatabaseServices> {
+  return findUnsentTurnLines({ ...target, agentId });
 }
 
 const findLostLines = SqlSchema.findAll({
