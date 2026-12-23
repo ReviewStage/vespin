@@ -21,6 +21,7 @@ const database = await openHostedStoreTestDatabase();
 afterAll(() => database.close());
 
 const DECLARED_TABLES = [
+  "_cleanup_github_repository_dedupe",
   "account",
   "account_allowed_command",
   "account_chatgpt_device_login",

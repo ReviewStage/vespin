@@ -1,12 +1,13 @@
 import { and, eq, lt, ne, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentPullRequest } from "../schemas/agent-pull-request.js";
 import { agentRepository } from "../schemas/agent-repository.js";
 import { automation } from "../schemas/automation.js";
+import { githubPullRequestMove } from "../schemas/github-pull-request-move.js";
 import { githubRepository } from "../schemas/github-repository.js";
 import { githubRepositoryRead } from "../schemas/github-repository-read.js";
 import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
@@ -42,25 +43,77 @@ const insertSeen = SqlSchema.void({
     ),
 });
 
-const lockSeen = SqlSchema.findOneOption({
+const lockSeen = SqlSchema.findAll({
   Request: Schema.Struct({ ...SightingSchema.fields, named: Schema.Boolean }),
-  Result: Schema.Struct({ fullName: Schema.String, githubUpdatedAt: Schema.Date }),
+  Result: SightingSchema,
   execute: ({ id, fullName, named }) =>
     Database.use((db) =>
       db
         .select({
+          id: githubRepository.id,
           fullName: githubRepository.fullName,
-          githubUpdatedAt: githubRepository.githubUpdatedAt,
+          updatedAt: githubRepository.githubUpdatedAt,
         })
         .from(githubRepository)
         .where(
-          named
-            ? eq(githubRepository.id, id)
-            : and(eq(githubRepository.id, id), ne(githubRepository.fullName, fullName)),
+          or(
+            named
+              ? eq(githubRepository.id, id)
+              : and(eq(githubRepository.id, id), ne(githubRepository.fullName, fullName)),
+            and(ne(githubRepository.id, id), namedAs(githubRepository.fullName, fullName)),
+          ),
         )
+        .orderBy(githubRepository.id)
         .for("update"),
     ),
 });
+
+const ReplacementSchema = Schema.Struct({ stale: Schema.Number, live: Schema.Number });
+
+const copyMoves = SqlSchema.void({
+  Request: ReplacementSchema,
+  execute: ({ stale, live }) =>
+    Database.use((db) =>
+      db
+        .insert(githubPullRequestMove)
+        .select((qb) =>
+          qb
+            .select({
+              repositoryId: sql<number>`${live}::bigint`.as("repository_id"),
+              number: githubPullRequestMove.number,
+              headRef: githubPullRequestMove.headRef,
+              headSha: githubPullRequestMove.headSha,
+              movedAt: githubPullRequestMove.movedAt,
+              overviewMovedAt: githubPullRequestMove.overviewMovedAt,
+            })
+            .from(githubPullRequestMove)
+            .where(eq(githubPullRequestMove.repositoryId, stale)),
+        )
+        .onConflictDoNothing(),
+    ),
+});
+
+const deleteCopiedMoves = SqlSchema.void({
+  Request: ReplacementSchema,
+  execute: ({ stale }) =>
+    Database.use((db) =>
+      db.delete(githubPullRequestMove).where(eq(githubPullRequestMove.repositoryId, stale)),
+    ),
+});
+
+const deleteReplaced = SqlSchema.void({
+  Request: ReplacementSchema,
+  execute: ({ stale }) =>
+    Database.use((db) => db.delete(githubRepository).where(eq(githubRepository.id, stale))),
+});
+
+function replaceRepository(replacement: typeof ReplacementSchema.Type): TaskStoreEffect<void> {
+  return Effect.gen(function* () {
+    yield* copyMoves(replacement);
+    yield* deleteCopiedMoves(replacement);
+    yield* deleteReplaced(replacement);
+  });
+}
 
 const updateSeen = SqlSchema.void({
   Request: SightingSchema,
@@ -377,18 +430,26 @@ export function noteGitHubRepository(sighting: RepositorySighting): TaskStoreEff
     client.withTransaction(
       Effect.gen(function* () {
         yield* insertSeen(seen);
-        const stood = yield* lockSeen({ ...seen, named });
+        const locked = yield* lockSeen({ ...seen, named });
 
-        if (Option.isNone(stood) && !named) return;
+        if (locked.length === 0 && !named) return;
+
+        if (locked.some(({ updatedAt }) => updatedAt.getTime() > sighting.updatedAt.getTime())) {
+          return;
+        }
+
+        const stood = locked.find(({ id }) => id === sighting.id);
+        const replaced = locked.find(({ id }) => id !== sighting.id);
         const formerNames = new Set<string>();
 
-        if (Option.isSome(stood)) {
-          if (stood.value.githubUpdatedAt.getTime() > sighting.updatedAt.getTime()) return;
+        if (replaced !== undefined) {
+          yield* replaceRepository({ stale: replaced.id, live: sighting.id });
+          yield* insertSeen(seen);
+        }
 
-          if (stood.value.fullName !== sighting.fullName) {
-            yield* updateSeen(seen);
-            formerNames.add(stood.value.fullName);
-          }
+        if (stood !== undefined && stood.fullName !== sighting.fullName) {
+          yield* updateSeen(seen);
+          formerNames.add(stood.fullName);
         }
 
         if (named) formerNames.add(sighting.formerly);
