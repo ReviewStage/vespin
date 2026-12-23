@@ -388,7 +388,7 @@ const READIED_UNFORGOTTEN = "the sandbox's readied runner could not be forgotten
 
 const readiedForgotten = (session: string, name: string) =>
   forgetSessionSandboxReadied(session, name).pipe(
-    Effect.mapError(() => new SandboxUnavailable({ detail: READIED_UNFORGOTTEN })),
+    Effect.mapError(() => new SandboxUnavailable({ retryable: true, detail: READIED_UNFORGOTTEN })),
   );
 
 const checkoutRecorded = (place: MachinePlace) =>
@@ -412,7 +412,9 @@ const CHECKOUT_UNFORGOTTEN = "the sandbox's finished checkout could not be forgo
 
 const checkoutForgotten = (session: string, name: string) =>
   forgetSessionSandboxCheckedOut(session, name).pipe(
-    Effect.mapError(() => new SandboxUnavailable({ detail: CHECKOUT_UNFORGOTTEN })),
+    Effect.mapError(
+      () => new SandboxUnavailable({ retryable: true, detail: CHECKOUT_UNFORGOTTEN }),
+    ),
   );
 
 const WORKING_FOLDER_MADE = `sudo ${AGENT_USER_SUDO.join(" ")} -- mkdir -p ${CODER.CHECKOUT_PATH}`;

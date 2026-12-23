@@ -1986,6 +1986,53 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
+    "a launch whose store fails to forget the sandbox's readied runner is taken again and leaves its turn queued",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+
+        yield* Database.use((db) =>
+          db.execute(
+            sql.raw(`
+              CREATE FUNCTION readied_unforgotten() RETURNS trigger AS $$
+              BEGIN RAISE EXCEPTION 'the store is away'; END;
+              $$ LANGUAGE plpgsql`),
+          ),
+        );
+        yield* Database.use((db) =>
+          db.execute(
+            sql.raw(
+              "CREATE TRIGGER readied_unforgotten BEFORE UPDATE OF readied_runner ON agent_session_sandbox FOR EACH ROW WHEN (NEW.readied_runner IS NULL) EXECUTE FUNCTION readied_unforgotten()",
+            ),
+          ),
+        );
+
+        const failed = yield* Effect.result(
+          sessions.deliverTurn(opened.sessionId, agent.conversationId),
+        );
+
+        expect(Result.isFailure(failed)).toBe(true);
+        expect((yield* newestTurn(agent)).status).toBe(TURN_STATUS.QUEUED);
+
+        yield* Database.use((db) =>
+          db.execute(sql.raw("DROP TRIGGER readied_unforgotten ON agent_session_sandbox")),
+        );
+        const handed = yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+
+        expect(handed).not.toBe(TURN_HANDOVER.FAILED);
+        expect((yield* newestTurn(agent)).status).toBe(TURN_STATUS.QUEUED);
+      }),
+  );
+
+  it.effect(
     "a message whose sender was killed before it reached the sandbox is sent once by its turn's delivery, after the dead hand-over's claim expires",
     () =>
       Effect.gen(function* () {
