@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { user } from "@repo/database/schemas/auth";
 import {
@@ -20,12 +20,13 @@ import {
 import { workspaceSentryAnswerSchema } from "@repo/features/sentry-install-wire";
 import type { WireBoundaryInput } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
-import { Clock, type Context, Effect, Layer, Option, Redacted, Schema } from "effect";
+import { Clock, type Context, Duration, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import type { WebServices } from "../../runtime.js";
 import { sessionOfBearer, signedInHeaders } from "../../testing/bearer-session.js";
+import { announcingClock, driven } from "../../testing/clock-driven.js";
 import { hostedFetchAsClient } from "../../testing/hosted-client.js";
 import { SentryApp, type SentryAppSettings, sentryAppService } from "./sentry-app-config.js";
 import { sentryInstallApp } from "./sentry-install-app.js";
@@ -57,11 +58,14 @@ interface SentryCall {
 
 function sentryApi(codes: ReadonlyMap<string, string>) {
   const heard: SentryCall[] = [];
+  const stalled = { now: false };
 
   const layer = fakeHttpClientLayer(async (url, init) => {
     const { pathname } = new URL(url);
     const method = init.method ?? "GET";
     heard.push({ method, path: pathname, bearer: new Headers(init.headers).get("authorization") });
+
+    if (stalled.now) return new Promise<Response>(() => undefined);
 
     const [, installationId, rest] =
       /^\/api\/0\/sentry-app-installations\/([^/]+)\/(.*)$/u.exec(pathname) ?? [];
@@ -98,7 +102,7 @@ function sentryApi(codes: ReadonlyMap<string, string>) {
     return Response.json({}, { status: 404 });
   });
 
-  return { layer, heard };
+  return { layer, heard, stalled };
 }
 
 const standing = (
@@ -430,6 +434,30 @@ it.layer(getTestDB())("a workspace's Sentry installation", (it) => {
           configured: true,
           installations: [{ installationId: othersId, account: ORG_SLUG }],
         });
+      }),
+  );
+
+  it.effect(
+    "an install whose Sentry calls never answer lands as unavailable and links nothing",
+    () =>
+      Effect.gen(function* () {
+        const { clock, asleep } = yield* announcingClock;
+        const group = yield* standing(SETTINGS).pipe(Effect.provideService(Clock.Clock, clock));
+        const { admin, workspaceId } = yield* team;
+        const installationId = group.installed(randomUUID());
+        const begun = yield* group.install(admin, workspaceId);
+        group.sentry.stalled.now = true;
+
+        const fiber = yield* Effect.forkChild(
+          group.returned(begun.state ?? "", installationId, undefined, admin),
+        );
+
+        const landing = yield* driven({ fiber, asleep }, Duration.seconds(10));
+        const read = yield* group.read(admin, workspaceId);
+
+        expect(landing).toBe(landed(INTEGRATION_LANDING_STATUS.UNAVAILABLE));
+        expect(group.sentry.heard).toHaveLength(1);
+        expect(read.body).toEqual({ configured: true, installations: [] });
       }),
   );
 });
