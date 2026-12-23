@@ -694,11 +694,12 @@ function wholeLanding(
       const homed = held.filter((message) => inThread(key, message));
       const kept = homed.filter((message) => !local(message));
       const left = kept.filter((message) => message.seq >= floor && !carried.has(message.id));
-      const replaced = [...landedLocals([...answered, ...homed])];
+      const leftIds = new Set(left.map((message) => message.id));
+      const standing = homed.filter((message) => !leftIds.has(message.id));
 
       return {
         rows: answered,
-        gone: [...left.map((message) => message.id), ...replaced],
+        gone: [...leftIds, ...landedLocals([...answered, ...standing])],
         gaps: wholeGaps(stood, key, answered, kept, floor),
       };
     },
@@ -756,7 +757,9 @@ function deltaLanding(
   return Effect.map(
     readOnce(() => homeQuery(stood.collection, key)),
     (held) => {
-      const goneSet = new Set([...gone, ...landedLocals([...answered, ...held])]);
+      const left = new Set(gone);
+      const standing = held.filter((message) => !left.has(message.id));
+      const goneSet = new Set([...left, ...landedLocals([...answered, ...standing])]);
 
       return {
         rows: [

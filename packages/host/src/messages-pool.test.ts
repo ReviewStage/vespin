@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
+import { HOSTED_API_ERROR } from "@repo/features";
 import type {
   AgentChatSendAnswerView,
   AgentInboxMessagedView,
@@ -39,6 +40,7 @@ import { nodeKeptCollections } from "@repo/sync/testing";
 import { createLiveQueryCollection, eq, isNull } from "@tanstack/db";
 import { Duration, Effect, Exit, Fiber, Option, Queue, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
+import { expect } from "vitest";
 import type { AppPoolRows, AppPoolThreads } from "./app-state.js";
 import { INBOX_ITEM, INBOX_THREAD, type PlacedInboxRow, placedRow } from "./inbox-collections.js";
 import { inboxStarts } from "./inbox-starts.js";
@@ -2182,6 +2184,62 @@ it.effect(
         ],
       );
       assert.equal("id" in (yield* Queue.take(thread.asks)), false);
+      yield* follow.close;
+    }),
+);
+
+const ASK_ID = "00000000-0000-4000-8000-0000000000a5";
+
+const TAKEN_BACK_ITEM = { itemId: "item-a", agentId: null, chatId: null };
+
+const TAKEN_BACK_ASK = message(ASK_ID, 1, TAKEN_BACK_ITEM);
+
+it.effect.each([
+  { name: "a delta", dropping: { rows: [], past: "11", gone: ["landed"] } },
+  { name: "a whole answer", dropping: { rows: [TAKEN_BACK_ASK] } },
+])(
+  "an answer the service takes back leaves its refused reply in the thread once $name drops the landed row",
+  ({ dropping }) =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+      const thread = yield* chatDrawn(follow, POOL_INDEX.ITEM, "item-a");
+      yield* follow.answered({ rows: [TAKEN_BACK_ASK], next: "10" });
+      yield* thread.until((rows) => rows.length === 1);
+
+      const answer = thread.writes.messaged(
+        declaredWrite(follow.pool, {
+          kind: MESSAGE,
+          keys: () => [],
+          change: () => () => ({}),
+          send: () => Effect.die("an Inbox message without files is sent on the queued path"),
+        }),
+      );
+
+      const answers = { ask: ASK_ID, reply: INBOX_REPLY.CHOSE, choices: ["Merge now"] };
+
+      const answering = yield* Effect.forkChild(
+        answer({ itemId: "item-a", clientKey: SENT_KEY, text: "Merge now", answers }),
+      );
+
+      yield* thread.until(holdsSent);
+      const landed = message("landed", 2, { ...TAKEN_BACK_ITEM, clientKey: SENT_KEY, answers });
+      yield* follow.answered({ rows: [landed], past: "10", next: "11" });
+      yield* thread.until((rows) => rows.some(({ id }) => id === "landed"));
+
+      const refusal = {
+        failure: AGENT_CALL_FAILURE.UNANSWERED,
+        cause: { _tag: FAILURE_FACT.HOSTED_REFUSED, refusal: HOSTED_API_ERROR.UNAVAILABLE },
+      } as const;
+
+      yield* Queue.offer(thread.messaged, refusal);
+      yield* Fiber.join(answering);
+      yield* follow.answered({ ...dropping, next: "12" });
+      yield* follow.sealed;
+
+      expect(thread.frames.at(-1)?.map(({ id, refused }) => [id, refused?.failure])).toEqual([
+        [SENT_KEY, AGENT_CALL_FAILURE.UNANSWERED],
+        [ASK_ID, undefined],
+      ]);
       yield* follow.close;
     }),
 );

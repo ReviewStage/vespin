@@ -37,6 +37,7 @@ export const CODER = {
     SEND_WAIT: Duration.seconds(20),
     POLL: Duration.millis(250),
   },
+  SEND_REACH: Duration.seconds(15),
   RUNNER_WARM: Duration.minutes(30),
   RUNNER_WARM_SLACK: Duration.minutes(2),
   MANAGER_WARM: Duration.minutes(5),
