@@ -239,6 +239,11 @@ it.layer(getTestDB())("the message mirror", (it) => {
       yield* TestClock.adjust("10 seconds");
       yield* Fiber.join(backfill);
       yield* expectInStep;
+
+      yield* sql`update message set broadcast = true where chat_id = 'd1d1d1d1' and author_agent_id = ${manager.id}`;
+      yield* sql`update message set edit_history = '[{"text":"Never written"}]' where thread_id = ${manager.id}`;
+      const drift = yield* readMessageMirrorDrift;
+      expect([drift.inboxRoots.differing, drift.inboxReplies.differing]).toEqual([1, 1]);
     }),
   );
 });

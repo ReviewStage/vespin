@@ -22,7 +22,7 @@ const COMMENT_THREADS: MirroredSource = {
   mirror: "thread_from_description_comment",
   rows: "true",
   differs:
-    "(s.workspace_id, s.task_id, s.attachment_id, s.page_id, s.quote, s.status, s.revision, s.updated_at) is distinct from (t.organization_id, t.task_id, t.attachment_id, t.page_id, t.quote, t.status, t.revision, t.updated_at)",
+    "(s.workspace_id, s.task_id, s.attachment_id, s.page_id, s.page_version, s.page_element, s.scope, s.quote, s.anchor_from, s.anchor_to, s.section, s.media_id, s.media_region, s.media_timestamp_ms, s.status, s.revision, s.created_at, s.updated_at) is distinct from (t.organization_id, t.task_id, t.attachment_id, t.page_id, t.page_version, t.page_element, t.scope, t.quote, t.anchor_from, t.anchor_to, t.section, t.media_id, t.media_region, t.media_timestamp_ms, t.status, t.revision, t.created_at, t.updated_at)",
 };
 
 const COMMENTS: MirroredSource = {
@@ -30,12 +30,17 @@ const COMMENTS: MirroredSource = {
   target: "message",
   mirror: "message_from_description_comment",
   rows: "true",
-  differs:
-    "(s.thread_id, s.seq::bigint, s.client_key, s.kind, s.user_id, s.agent_id, s.words, s.edited_at) is distinct from (t.thread_id, t.seq, t.client_key, t.entry_kind, t.author_user_id, t.author_agent_id, t.text, t.edited_at)",
+  differs: [
+    "(s.thread_id, (s.seq::bigint), s.client_key, (case s.actor when 'member' then 'user' else 'assistant' end), s.kind, s.actor, s.user_id, s.agent_id, s.asked_actor, s.asked_agent_id, s.words, s.created_at, s.edited_at) is distinct from (t.thread_id, t.seq, t.client_key, t.role, t.entry_kind, t.author_kind, t.author_user_id, t.author_agent_id, t.asked_actor, t.asked_agent_id, t.text, t.created_at, t.edited_at)",
+    "(select array_agg(v.words order by v.replaced_at, v.id) from description_comment_version v where v.comment_id = s.id) is distinct from (select array_agg(e.edit ->> 'text' order by e.place) from jsonb_array_elements(t.edit_history) with ordinality e(edit, place))",
+  ].join(" or "),
 };
 
-const INBOX_DIFFERS =
-  "(s.seq, s.client_key, s.chat_id, s.item_id, s.user_id, s.text, s.item_text, s.ask, s.answers, s.attachments, s.turn_id, s.growing, s.edited_at) is distinct from (t.seq, t.client_key, t.chat_id, t.inbox_item_id, t.author_user_id, t.text, t.item_text, t.ask, t.answers, t.attachments, t.turn_id, t.growing, t.edited_at)";
+const INBOX_DIFFERS = [
+  "((case when s.chat_id is null then s.item_id when s.thread_root is null then s.agent_id else (select r.id from inbox_message r where r.agent_id = s.agent_id and r.chat_id = s.thread_root) end), s.seq, s.client_key, s.chat_id, s.item_id, (case s.author when 'member' then 'user' else 'assistant' end), s.author, s.user_id, (case when s.author = 'agent' then coalesce(s.agent_id, (select i.agent_id from inbox_item i where i.id = s.item_id)) end), s.slack_author, s.via_client_id, s.addressee_id, s.text, s.item_text, s.ask, s.answers, s.attachments, s.intent, s.suggestion, s.broadcast, s.growing, s.turn_id, s.line_id, s.created_at, s.edited_at) is distinct from (t.thread_id, t.seq, t.client_key, t.chat_id, t.inbox_item_id, t.role, t.author_kind, t.author_user_id, t.author_agent_id, t.external_author, t.via_client_id, t.addressee_user_id, t.text, t.item_text, t.ask, t.answers, t.attachments, t.intent, t.suggestion, t.broadcast, t.growing, t.turn_id, t.line_id, t.created_at, t.edited_at)",
+  "(select array_agg(v.text order by v.replaced_at, v.id) from inbox_message_version v where v.message_id = s.id) is distinct from (select array_agg(e.edit ->> 'text' order by e.place) from jsonb_array_elements(t.edit_history) with ordinality e(edit, place))",
+  "exists (select 1 from thread c where c.parent_message_id = s.id and c.thread_summary is distinct from s.thread_summary)",
+].join(" or ");
 
 const INBOX_ROOTS: MirroredSource = {
   table: "inbox_message",
@@ -52,8 +57,10 @@ const TRANSCRIPTS: MirroredSource = {
   target: "message",
   mirror: "message_from_transcript",
   rows: "true",
-  differs:
-    "(s.conversation_id, s.seq, s.client_id, s.role, s.sender, s.turn_id, s.awaits_turn_id, s.finished_at, s.withdrawn_at) is distinct from (t.thread_id, t.seq, t.client_key, t.role, t.author_kind, t.turn_id, t.awaits_turn_id, t.finished_at, t.withdrawn_at) or (s.finished_at is not null and (s.revision, s.metadata, s.parts) is distinct from (t.revision, t.metadata, t.parts))",
+  differs: [
+    "(s.conversation_id, s.seq, s.client_id, s.role, s.sender, s.sender_user_id, s.sender_agent_id, s.sender_automation_id, s.sender_model, (case when s.sender <> 'member' and num_nonnulls(s.sender_agent_id, s.sender_automation_id) = 0 then s.sender_name end), s.via_client_id, s.turn_id, s.awaits_turn_id, s.taken_after_step, s.created_at, s.placed_at, s.finished_at, s.withdrawn_at) is distinct from (t.thread_id, t.seq, t.client_key, t.role, t.author_kind, t.author_user_id, t.author_agent_id, t.author_automation_id, t.author_model, t.external_author ->> 'name', t.via_client_id, t.turn_id, t.awaits_turn_id, t.taken_after_step, t.created_at, t.placed_at, t.finished_at, t.withdrawn_at)",
+    "case when s.finished_at is null then num_nonnulls(t.revision, t.metadata, t.parts) > 0 else (s.revision, s.metadata, s.parts) is distinct from (t.revision, t.metadata, t.parts) end",
+  ].join(" or "),
 };
 
 const MIRRORED_SOURCES = {
