@@ -37,6 +37,7 @@ import {
   type TasksWorkspaceAppRepositorySetParams,
   type TasksWorkspaceExperimentSetParams,
   type TasksWorkspaceInvitationsAnswer,
+  type TasksWorkspaceInviteBatchParams,
   type TasksWorkspaceInviteParams,
   type TasksWorkspaceLinearAnswer,
   type TasksWorkspaceMemberRemoveParams,
@@ -244,6 +245,7 @@ export interface WorkspacesClient {
     | "leave"
     | "delete"
     | "invite"
+    | "inviteBatch"
     | "cancelInvitation"
   >;
   github: Pick<HostedGitHubConnectionClient, "status" | "connect" | "disconnect">;
@@ -1168,6 +1170,7 @@ function workspacePeopleActs(
   | "WORKSPACE_MEMBER_REMOVE"
   | "WORKSPACE_MEMBER_ROLE"
   | "WORKSPACE_INVITE"
+  | "WORKSPACE_INVITE_BATCH"
   | "WORKSPACE_INVITATION_CANCEL"
 > {
   const { dependencies, served, gate } = reach;
@@ -1239,6 +1242,22 @@ function workspacePeopleActs(
       answered: workspaceAnswered("members"),
     }),
     WORKSPACE_INVITE: invitedAtOnce,
+    WORKSPACE_INVITE_BATCH: (input: TasksWorkspaceInviteBatchParams) =>
+      Effect.gen(function* () {
+        if (!gate()) return yield* workspaceRefused(WORKSPACE_CALL_FAILURE.UNANSWERED);
+
+        const answer = yield* served(
+          client.workspaces.inviteBatch(input.workspaceId, input.emails, input.role),
+        );
+
+        if (!answer.ok) return yield* workspaceRefused(answer.failure, answer.cause);
+
+        for (const one of answer.answer.invitations) {
+          yield* invitationsReads.made(input.workspaceId, one);
+        }
+
+        return answer.answer;
+      }),
     WORKSPACE_INVITATION_CANCEL: declaredWrite(dependencies.pool, invitationCanceled, {
       answered: workspaceAnswered("invitations"),
     }),

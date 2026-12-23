@@ -24,6 +24,7 @@ import {
   tasksWorkspaceDeleteParamsSchema,
   tasksWorkspaceExperimentSetParamsSchema,
   tasksWorkspaceInvitationCancelParamsSchema,
+  tasksWorkspaceInviteBatchParamsSchema,
   tasksWorkspaceInviteParamsSchema,
   tasksWorkspaceLeaveParamsSchema,
   tasksWorkspaceLinearDisconnectParamsSchema,
@@ -47,7 +48,10 @@ import {
   workspaceVariablePutRequestSchema,
   workspaceVariablesSaveRequestSchema,
 } from "@repo/features/workspace-environment-wire";
-import { workspaceInvitationSchema } from "@repo/features/workspace-invitation-wire";
+import {
+  workspaceInvitationSchema,
+  workspaceInviteBatchAnswerSchema,
+} from "@repo/features/workspace-invitation-wire";
 import {
   workspaceInstallScriptPutRequestSchema,
   workspaceRepositorySetupPutRequestSchema,
@@ -109,6 +113,13 @@ export const WORKSPACE_ACTS = declaredActs({
     input: tasksWorkspaceInviteParamsSchema,
     output: workspaceInvitationSchema,
     refusal: "Could not invite that address on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+  }),
+  WORKSPACE_INVITE_BATCH: hostAct({
+    input: tasksWorkspaceInviteBatchParamsSchema,
+    output: workspaceInviteBatchAnswerSchema,
+    refusal: "Could not invite those addresses on this system.",
     panelOnly: true,
     door: ACT.REMOTE_WORK,
   }),

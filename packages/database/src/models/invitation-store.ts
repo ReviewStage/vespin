@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, inArray } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
@@ -78,6 +78,22 @@ const findMemberOfEmail = SqlSchema.findOneOption({
     ),
 });
 
+const findMemberEmails = SqlSchema.findAll({
+  Request: Schema.Struct({
+    organizationId: Schema.String,
+    emails: Schema.Array(Schema.String),
+  }),
+  Result: Schema.Struct({ email: Schema.String }),
+  execute: ({ organizationId, emails }) =>
+    Database.use((db) =>
+      db
+        .select({ email: user.email })
+        .from(member)
+        .innerJoin(user, eq(user.id, member.userId))
+        .where(and(eq(member.organizationId, organizationId), inArray(user.email, [...emails]))),
+    ),
+});
+
 const insertInvitation = findRow({
   Request: InvitationMadeSchema,
   execute: (made) =>
@@ -85,6 +101,17 @@ const insertInvitation = findRow({
       db
         .insert(invitation)
         .values({ ...made, status: INVITATION_STATUS.PENDING })
+        .returning(INVITATION_COLUMNS),
+    ),
+});
+
+const insertInvitations = findRows({
+  Request: Schema.Array(InvitationMadeSchema),
+  execute: (made) =>
+    Database.use((db) =>
+      db
+        .insert(invitation)
+        .values(made.map((one) => ({ ...one, status: INVITATION_STATUS.PENDING })))
         .returning(INVITATION_COLUMNS),
     ),
 });
@@ -128,12 +155,31 @@ export function isWorkspaceMemberAddress(
   return Effect.map(findMemberOfEmail({ organizationId, email }), Option.isSome);
 }
 
+export function workspaceMemberAddresses(
+  organizationId: string,
+  emails: readonly string[],
+): InvitationStoreEffect<readonly string[]> {
+  if (emails.length === 0) return Effect.succeed([]);
+
+  return Effect.map(findMemberEmails({ organizationId, emails }), (rows) =>
+    rows.map((row) => row.email.toLowerCase()),
+  );
+}
+
 export function createWorkspaceInvitation(
   made: InvitationMade,
 ): InvitationStoreEffect<InvitationRow> {
   return insertInvitation({ ...made, id: randomUUID() }).pipe(
     Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)),
   );
+}
+
+export function createWorkspaceInvitations(
+  made: readonly InvitationMade[],
+): InvitationStoreEffect<readonly InvitationRow[]> {
+  if (made.length === 0) return Effect.succeed([]);
+
+  return insertInvitations(made.map((one) => ({ ...one, id: randomUUID() })));
 }
 
 export function cancelWorkspaceInvitation(

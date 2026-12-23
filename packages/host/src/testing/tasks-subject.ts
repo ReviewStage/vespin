@@ -1378,6 +1378,27 @@ export function fakeService(tasks: Task[]): FakeService {
 
           return { ok: true, answer: made } as const;
         }),
+      inviteBatch: (workspaceId, emails, role) =>
+        Effect.sync(() => {
+          service.reads.push(`inviteBatch:${workspaceId}:${emails.join(",")}`);
+
+          if (service.notPermitted) return NOT_PERMITTED_WORKSPACE;
+
+          const invitations: WorkspaceInvitation[] = emails.map((email) => ({
+            id: `inv-${email}`,
+            email,
+            role: role === WORKSPACE_ROLE.ADMIN ? WORKSPACE_ROLE.ADMIN : WORKSPACE_ROLE.MEMBER,
+            expiresAt: "2026-10-16T12:00:00.000Z",
+            acceptUrl: `https://vespin.dev/accept-invitation.html?id=inv-${email}`,
+          }));
+
+          service.invitations[workspaceId] = [
+            ...(service.invitations[workspaceId] ?? []),
+            ...invitations,
+          ];
+
+          return { ok: true, answer: { invitations, refused: [] } } as const;
+        }),
       cancelInvitation: (workspaceId, invitationId) =>
         Effect.sync(() => {
           service.reads.push(`cancel:${workspaceId}:${invitationId}`);

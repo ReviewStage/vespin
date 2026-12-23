@@ -550,6 +550,7 @@ export const MANAGER_EXCLUSIONS = {
   workspaceGithub: { connect: NEEDS_BROWSER, disconnect: RETIRED, move: NOT_YET_BUILT },
   workspaceInvitations: {
     offer: NEEDS_BROWSER,
+    inviteBatch: SCREEN_ONLY,
   },
   workspaceLinear: {
     install: NEEDS_BROWSER,

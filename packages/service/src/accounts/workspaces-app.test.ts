@@ -16,8 +16,10 @@ import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import {
   invitationOfferAnswerSchema,
+  WORKSPACE_INVITE_REFUSAL,
   workspaceInvitationAnswerSchema,
   workspaceInvitationsAnswerSchema,
+  workspaceInviteBatchAnswerSchema,
 } from "@repo/features/workspace-invitation-wire";
 import {
   WORKSPACE_INVITATIONS_READ,
@@ -218,6 +220,7 @@ const HOSTED_PATHS: ReadonlySet<string> = new Set([
   HOSTED_SERVICE_PATH.WORKSPACE_GITHUB_DISCONNECT,
   HOSTED_SERVICE_PATH.WORKSPACE_GITHUB_MOVE,
   HOSTED_SERVICE_PATH.WORKSPACES_INVITATIONS,
+  HOSTED_SERVICE_PATH.WORKSPACES_INVITATIONS_BATCH,
   HOSTED_SERVICE_PATH.WORKSPACES_INVITATIONS_CANCEL,
   HOSTED_SERVICE_PATH.WORKSPACES_INVITATION_OFFER,
   HOSTED_SERVICE_PATH.WORKSPACES,
@@ -2157,4 +2160,119 @@ it.effect("the photo's address is not found once the photo it names is replaced 
       assert.equal(removed.status, HOSTED_HTTP_STATUS.NOT_FOUND);
     }).pipe(Effect.provide(plugin.database));
   }),
+);
+
+const invitingBatch = (
+  plugin: WorkspacePlugin,
+  userId: string,
+  workspaceId: string,
+  emails: readonly string[],
+  role = "member",
+) =>
+  postedAs(plugin, userId, HOSTED_SERVICE_PATH.WORKSPACES_INVITATIONS_BATCH, {
+    workspaceId,
+    emails,
+    role,
+  });
+
+it.effect(
+  "batch invitations accept valid addresses, report per-email refusals, enforce isolation and roles, and keep single-email invitations working",
+  () =>
+    Effect.gen(function* () {
+      const plugin = yield* openWorkspacePlugin;
+      yield* Effect.gen(function* () {
+        const ada = yield* openGithubAccount("Ada Lovelace");
+        const grace = yield* openGithubAccount("Grace Hopper");
+        const sam = yield* openGithubAccount("Sam Member");
+        const outsider = yield* openGithubAccount("Olive Outsider");
+
+        const acme = yield* openTeam(plugin.api, ada, [
+          { userId: grace, role: "admin" },
+          { userId: sam, role: "member" },
+        ]);
+
+        const single = readAs(
+          yield* inviting(plugin, ada, acme, "existing@example.com"),
+          workspaceInvitationAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+        );
+
+        expect(single.invitation.email).toBe("existing@example.com");
+
+        const mailedBefore = RESEND.requests.length;
+
+        const allOk = readAs(
+          yield* invitingBatch(plugin, ada, acme, ["first@example.com", "second@example.com"]),
+          workspaceInviteBatchAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+        );
+
+        expect(allOk.invitations.map((one) => one.email)).toEqual([
+          "first@example.com",
+          "second@example.com",
+        ]);
+        expect(allOk.refused).toEqual([]);
+        expect(RESEND.requests.length - mailedBefore).toBe(2);
+
+        const partial = readAs(
+          yield* invitingBatch(plugin, grace, acme, [
+            "fresh@example.com",
+            "existing@example.com",
+            `${sam}@app.test`,
+            "FRESH@example.com",
+            "not-an-email",
+          ]),
+          workspaceInviteBatchAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+        );
+
+        expect(partial.invitations.map((one) => one.email)).toEqual(["fresh@example.com"]);
+        expect(partial.refused).toEqual([
+          { email: "existing@example.com", reason: WORKSPACE_INVITE_REFUSAL.ALREADY_INVITED },
+          { email: `${sam}@app.test`, reason: WORKSPACE_INVITE_REFUSAL.ALREADY_INVITED },
+          { email: "fresh@example.com", reason: WORKSPACE_INVITE_REFUSAL.ALREADY_INVITED },
+          { email: "not-an-email", reason: WORKSPACE_INVITE_REFUSAL.INVALID_EMAIL },
+        ]);
+
+        const adminAskingAdmin = yield* invitingBatch(
+          plugin,
+          grace,
+          acme,
+          ["lead@example.com"],
+          "admin",
+        );
+
+        expect(adminAskingAdmin.status).toBe(HOSTED_HTTP_STATUS.FORBIDDEN);
+
+        const ownerAskingAdmin = readAs(
+          yield* invitingBatch(plugin, ada, acme, ["lead@example.com"], "admin"),
+          workspaceInviteBatchAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+        );
+
+        expect(
+          ownerAskingAdmin.invitations.map((one) => ({ email: one.email, role: one.role })),
+        ).toEqual([{ email: "lead@example.com", role: "admin" }]);
+
+        const memberAsking = yield* invitingBatch(plugin, sam, acme, ["nope@example.com"]);
+        expect(memberAsking.status).toBe(HOSTED_HTTP_STATUS.FORBIDDEN);
+
+        const outsiderAsking = yield* invitingBatch(plugin, outsider, acme, ["nope@example.com"]);
+        expect(outsiderAsking.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
+
+        const listed = readAs(
+          yield* readUnderToken(plugin, ada, invitationsAt(acme)),
+          workspaceInvitationsAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+        );
+
+        expect(listed.invitations.map((one) => one.email).toSorted()).toEqual([
+          "existing@example.com",
+          "first@example.com",
+          "fresh@example.com",
+          "lead@example.com",
+          "second@example.com",
+        ]);
+      }).pipe(Effect.provide(plugin.database));
+    }),
 );

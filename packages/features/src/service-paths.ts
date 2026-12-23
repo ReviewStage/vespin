@@ -237,6 +237,7 @@ export const HOSTED_SERVICE_PATH = {
   WORKSPACES_LEAVE: "/api/workspaces/leave",
   WORKSPACES_DELETE: "/api/workspaces/delete",
   WORKSPACES_INVITATIONS: "/api/workspaces/invitations",
+  WORKSPACES_INVITATIONS_BATCH: "/api/workspaces/invitations/batch",
   WORKSPACES_INVITATIONS_CANCEL: "/api/workspaces/invitations/cancel",
   WORKSPACES_INVITATION_OFFER: "/api/workspaces/invitations/offer",
 } as const;
