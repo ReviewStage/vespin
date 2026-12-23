@@ -74,6 +74,7 @@ import { cachedFile, cachedPicture, cachedPlayed, KEPT_MEDIA, keptMedia } from "
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
 import { useHeld } from "../host/use-held.js";
+import { logRefused } from "../log-refused.js";
 import { type PictureShown, usePictureShownCount } from "../picture-shown.js";
 import { serviceFile } from "../service-file.js";
 import { useAgentPullRequestRow, useAgentRow } from "../tasks/task-windows.js";
@@ -101,10 +102,6 @@ type SentFiles = ReadonlyMap<string, ReadonlyMap<string, string | null>>;
 interface SentFileSources {
   readonly source: (message: string, key: string) => string | null | undefined;
   readonly retry: (message: string, key: string) => void;
-}
-
-function refused(what: string): (cause: unknown) => void {
-  return (error) => console.error(`${what} did not land.`, error);
 }
 
 function selectTasksListStatus(state: AppStateSnapshot): TasksRead {
@@ -165,7 +162,7 @@ export function useShownAgentRead(agentId: string): ShownAgentRead {
   });
 
   const retry = useCallback(() => {
-    acts[ACT_KIND.AGENTS_SHOWN_RETRY]({ agentId }).catch(refused("Reading the agent again"));
+    acts[ACT_KIND.AGENTS_SHOWN_RETRY]({ agentId }).catch(logRefused("Reading the agent again"));
   }, [acts, agentId]);
 
   return { agent, standing, settled, failed: standing === SHOWN_AGENT.UNREAD, retry };
@@ -208,7 +205,7 @@ export function useAgentRepositories(
   const reason = read.failureReason;
 
   useEffect(() => {
-    if (failures > 0) refused("An agent's repositories")(reason);
+    if (failures > 0) logRefused("An agent's repositories")(reason);
   }, [failures, reason]);
 
   return useMemo(() => named ?? (checkout == null ? [] : [checkout]), [named, checkout]);
@@ -254,7 +251,7 @@ export function useKeepAgentChoice(agentId: string): () => void {
 
   return useCallback(() => {
     acts[ACT_KIND.AGENTS_SHOWN_RETRY]({ agentId }).catch(
-      refused("Reading the agent again after its model changed"),
+      logRefused("Reading the agent again after its model changed"),
     );
   }, [acts, agentId]);
 }
@@ -525,7 +522,7 @@ export function useManagerChatRetry(agentId: string): () => void {
 
   return useCallback(() => {
     acts[ACT_KIND.AGENTS_MANAGER_CHAT_RETRY]({ agentId }).catch(
-      refused("Reading the Manager's chat again"),
+      logRefused("Reading the Manager's chat again"),
     );
   }, [acts, agentId]);
 }
@@ -562,7 +559,7 @@ export function useManagerChatThreadRetry(agentId: string, root: string): () => 
 
   return useCallback(() => {
     acts[ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_RETRY]({ agentId, root }).catch(
-      refused("Reading the thread again"),
+      logRefused("Reading the thread again"),
     );
   }, [acts, agentId, root]);
 }
@@ -821,7 +818,7 @@ export function useWholeParts(agentId: string, callId?: string): WholeParts {
                 : { state: WHOLE_PART.FAILED },
             ),
           (cause: unknown) => {
-            refused("A part of the transcript")(cause);
+            logRefused("A part of the transcript")(cause);
             land(cut, { state: WHOLE_PART.FAILED });
           },
         );
@@ -905,7 +902,7 @@ export function usePageHtml(
         if (!current || landed || !("page" in answer)) return;
         keptDrawn = true;
         draw(answer.page);
-      }, refused("The kept page"));
+      }, logRefused("The kept page"));
     }
 
     const outlives = () =>
@@ -942,7 +939,7 @@ export function usePageHtml(
         draw(answer.page);
       },
       (cause: unknown) => {
-        refused("The page")(cause);
+        logRefused("The page")(cause);
         landed = true;
 
         if (current) failed();
@@ -1002,7 +999,7 @@ function useOlderReads<Before extends string | number>(
 
       reads.ask(agentId, before, again, () =>
         ask(before).then(olderAnswerStanding, (cause: unknown) => {
-          refused(what)(cause);
+          logRefused(what)(cause);
 
           return OLDER_READ.FAILED;
         }),
@@ -1067,7 +1064,7 @@ function useGapReads(
       ask(before).then(
         (answer) => settle(before, "failure" in answer ? GAP_ASKED.FAILED : GAP_ASKED.ANSWERED),
         (cause: unknown) => {
-          refused(what)(cause);
+          logRefused(what)(cause);
           settle(before, GAP_ASKED.FAILED);
         },
       );
@@ -1139,7 +1136,7 @@ export function useTranscriptRetry(agentId: string, callId?: string): () => void
 
   return useCallback(() => {
     acts[ACT_KIND.AGENTS_TRANSCRIPT_RETRY](transcriptKey(agentId, callId)).catch(
-      refused("Reading the transcript again"),
+      logRefused("Reading the transcript again"),
     );
   }, [acts, agentId, callId]);
 }

@@ -49,6 +49,7 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } fro
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useHeld } from "../host/use-held.js";
+import { logRefused } from "../log-refused.js";
 import type { PictureOf } from "../member-pictures.js";
 import { FileGone, type ServiceFile, serviceFile } from "../service-file.js";
 import {
@@ -152,10 +153,6 @@ export function useTaskComments(
   return heldValue(useTaskCommentsRead(taskId, pageId)) ?? NO_THREADS;
 }
 
-function commentsRetryLost(cause: unknown): void {
-  console.error("Failed to refetch comments.", cause);
-}
-
 export function useTaskCommentsRetry(taskId: string, pageId?: string | undefined): () => void {
   const acts = useHostActs();
 
@@ -163,7 +160,7 @@ export function useTaskCommentsRetry(taskId: string, pageId?: string | undefined
     acts[ACT_KIND.TASKS_COMMENTS_RETRY]({
       taskId,
       ...(pageId === undefined ? undefined : { pageId }),
-    }).catch(commentsRetryLost);
+    }).catch(logRefused("Reading the comments again"));
   }, [taskId, pageId, acts]);
 }
 

@@ -29,6 +29,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useHeld } from "../host/use-held.js";
+import { logRefused } from "../log-refused.js";
 import { type LaterMenu, useLaterPick } from "../screens/inbox-remind.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 
@@ -215,7 +216,7 @@ export function useLater(): Later {
       retry: () =>
         acts[ACT_KIND.LATER_RETRY]().then(
           () => undefined,
-          () => undefined,
+          logRefused("Reading the later list again"),
         ),
       later: laterOn,
       remove: (subject) => {

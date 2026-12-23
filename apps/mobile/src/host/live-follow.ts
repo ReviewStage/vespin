@@ -1,10 +1,7 @@
 import { useEffect, useEffectEvent, useRef } from "react";
+import { logRefused } from "../log-refused.js";
 
 type OpenedFollow = AsyncIteratorObject<unknown, unknown, unknown>;
-
-function refused(what: string): (cause: unknown) => void {
-  return (error) => console.error(`${what} failed.`, error);
-}
 
 function holdFollow(open: () => Promise<OpenedFollow>): () => void {
   let held = true;
@@ -24,11 +21,11 @@ function holdFollow(open: () => Promise<OpenedFollow>): () => void {
     }
   };
 
-  open().then(drain).catch(refused("Following a live read"));
+  open().then(drain).catch(logRefused("Following a live read"));
 
   return () => {
     held = false;
-    stream?.return?.().catch(refused("Letting a live read go"));
+    stream?.return?.().catch(logRefused("Letting a live read go"));
   };
 }
 

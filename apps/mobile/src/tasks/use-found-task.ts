@@ -14,6 +14,7 @@ import { useCallback, useMemo } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useHeld } from "../host/use-held.js";
+import { logRefused } from "../log-refused.js";
 import { useTaskRow, useTaskWindowRead } from "./task-windows.js";
 
 const TASK_BY_NUMBER_QUERY = "task-by-number";
@@ -44,10 +45,6 @@ export interface HeldTaskNamed {
 
 const NONE_NAMED: readonly HeldTaskNamed[] = [];
 
-function retryLost(cause: unknown): void {
-  console.error("Failed to refetch the task.", cause);
-}
-
 function unlistedFound(
   taskId: string,
   own: HeldStanding | undefined,
@@ -59,7 +56,7 @@ function unlistedFound(
       taskId,
       standing: HELD_STANDING.NEVER_FAILED,
       retry: () => {
-        acts[ACT_KIND.TASKS_HELD_RETRY]({ taskId }).catch(retryLost);
+        acts[ACT_KIND.TASKS_HELD_RETRY]({ taskId }).catch(logRefused("Reading the task again"));
       },
     };
   }
@@ -71,7 +68,7 @@ function unlistedFound(
       taskId,
       standing: HELD_STANDING.NEVER_FAILED,
       retry: () => {
-        acts[ACT_KIND.TASKS_REFRESH]().catch(retryLost);
+        acts[ACT_KIND.TASKS_REFRESH]().catch(logRefused("Reading the task list again"));
       },
     };
   }
