@@ -8,7 +8,6 @@ import {
   type SyncTable,
   type SyncTableLog,
   type SyncTableLookup,
-  subjectLogName,
   TOPIC_ON,
 } from "./sync-table.js";
 
@@ -154,10 +153,10 @@ function loggedName(table: SyncTable, log: SyncTableLog): string {
 
   if (log.subjects === undefined) return own;
 
-  const named = log.subjects.map((column) => {
+  const named = log.subjects.map(({ column, name }) => {
     const subject = quoteIdentifier(column);
 
-    return `WHEN coalesce(NEW.${subject}, OLD.${subject}) IS NOT NULL THEN ${quoteLiteral(subjectLogName(table.name, column))}`;
+    return `WHEN coalesce(NEW.${subject}, OLD.${subject}) IS NOT NULL THEN ${quoteLiteral(name)}`;
   });
 
   return `CASE ${named.join(" ")} ELSE ${own} END`;

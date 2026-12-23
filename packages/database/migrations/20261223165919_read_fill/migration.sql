@@ -57,28 +57,28 @@ BEGIN
 		INSERT INTO "read" ("user_id", "agent_id", "read_through", "marked_unread")
 		VALUES (NEW."user_id", NEW."agent_id", NEW."read_through", NEW."marked_unread")
 		ON CONFLICT ("user_id", "agent_id") WHERE "agent_id" IS NOT NULL AND "thread_root_message_id" IS NULL
-		DO UPDATE SET "read_through" = excluded."read_through", "marked_unread" = excluded."marked_unread";
+		DO UPDATE SET "read_through" = CASE WHEN OLD."read_through" IS DISTINCT FROM NEW."read_through" THEN excluded."read_through" ELSE "read"."read_through" END, "marked_unread" = CASE WHEN OLD."marked_unread" IS DISTINCT FROM NEW."marked_unread" THEN excluded."marked_unread" ELSE "read"."marked_unread" END;
 	ELSIF TG_TABLE_NAME = 'task_read' THEN
 		INSERT INTO "read" ("user_id", "task_id", "read_through", "marked_unread")
 		VALUES (NEW."user_id", NEW."task_id", NEW."read_through", NEW."marked_unread")
 		ON CONFLICT ("user_id", "task_id") WHERE "task_id" IS NOT NULL
-		DO UPDATE SET "read_through" = excluded."read_through", "marked_unread" = excluded."marked_unread";
+		DO UPDATE SET "read_through" = CASE WHEN OLD."read_through" IS DISTINCT FROM NEW."read_through" THEN excluded."read_through" ELSE "read"."read_through" END, "marked_unread" = CASE WHEN OLD."marked_unread" IS DISTINCT FROM NEW."marked_unread" THEN excluded."marked_unread" ELSE "read"."marked_unread" END;
 	ELSIF TG_TABLE_NAME = 'inbox_item_read' THEN
 		INSERT INTO "read" ("user_id", "inbox_item_id", "read_through", "marked_unread")
 		VALUES (NEW."user_id", NEW."item_id", NEW."read_through", NEW."marked_unread")
 		ON CONFLICT ("user_id", "inbox_item_id") WHERE "inbox_item_id" IS NOT NULL
-		DO UPDATE SET "read_through" = excluded."read_through", "marked_unread" = excluded."marked_unread";
+		DO UPDATE SET "read_through" = CASE WHEN OLD."read_through" IS DISTINCT FROM NEW."read_through" THEN excluded."read_through" ELSE "read"."read_through" END, "marked_unread" = CASE WHEN OLD."marked_unread" IS DISTINCT FROM NEW."marked_unread" THEN excluded."marked_unread" ELSE "read"."marked_unread" END;
 	ELSIF TG_TABLE_NAME = 'comment_thread_read' THEN
 		INSERT INTO "read" ("user_id", "comment_thread_id", "read_through", "marked_unread")
 		VALUES (NEW."user_id", NEW."thread_id", NEW."read_through", NEW."marked_unread")
 		ON CONFLICT ("user_id", "comment_thread_id") WHERE "comment_thread_id" IS NOT NULL
-		DO UPDATE SET "read_through" = excluded."read_through", "marked_unread" = excluded."marked_unread";
+		DO UPDATE SET "read_through" = CASE WHEN OLD."read_through" IS DISTINCT FROM NEW."read_through" THEN excluded."read_through" ELSE "read"."read_through" END, "marked_unread" = CASE WHEN OLD."marked_unread" IS DISTINCT FROM NEW."marked_unread" THEN excluded."marked_unread" ELSE "read"."marked_unread" END;
 	ELSIF TG_TABLE_NAME = 'thread_read' THEN
 		INSERT INTO "read" ("user_id", "agent_id", "thread_root_message_id", "read_through", "marked_unread", "done_through")
 		SELECT NEW."user_id", NEW."agent_id", "root"."id", NEW."read_through", NEW."marked_unread", NEW."done_through"
 		FROM "inbox_message" AS "root" WHERE "root"."agent_id" = NEW."agent_id" AND "root"."chat_id" = NEW."thread_id"
 		ON CONFLICT ("user_id", "thread_root_message_id") WHERE "thread_root_message_id" IS NOT NULL
-		DO UPDATE SET "read_through" = excluded."read_through", "marked_unread" = excluded."marked_unread", "done_through" = excluded."done_through";
+		DO UPDATE SET "read_through" = CASE WHEN OLD."read_through" IS DISTINCT FROM NEW."read_through" THEN excluded."read_through" ELSE "read"."read_through" END, "marked_unread" = CASE WHEN OLD."marked_unread" IS DISTINCT FROM NEW."marked_unread" THEN excluded."marked_unread" ELSE "read"."marked_unread" END, "done_through" = CASE WHEN OLD."done_through" IS DISTINCT FROM NEW."done_through" THEN excluded."done_through" ELSE "read"."done_through" END;
 	END IF;
 	RETURN NULL;
 END
@@ -95,14 +95,14 @@ CREATE TRIGGER "read_mirror" AFTER INSERT OR UPDATE ON "comment_thread_read" FOR
 CREATE TRIGGER "read_mirror" AFTER INSERT OR UPDATE ON "thread_read" FOR EACH ROW EXECUTE FUNCTION "read_mirror"();
 --> statement-breakpoint
 INSERT INTO "sync_log" ("txid", "at", "table_name", "key", "topics")
-SELECT "logged"."txid", "logged"."at", 'read.' || "subject"."new_key", "moved"."key", "logged"."topics"
+SELECT "logged"."txid", "logged"."at", "subject"."new_name", "moved"."key", "logged"."topics"
 FROM "sync_log" AS "logged"
 INNER JOIN (VALUES
-	('agent_read', 'agent_id', 'agent_id'),
-	('task_read', 'task_id', 'task_id'),
-	('inbox_item_read', 'item_id', 'inbox_item_id'),
-	('comment_thread_read', 'thread_id', 'comment_thread_id')
-) AS "subject"("table_name", "old_key", "new_key") ON "subject"."table_name" = "logged"."table_name"
+	('agent_read', 'agent_id', 'agent_id', 'read.agent_id'),
+	('task_read', 'task_id', 'task_id', 'read.task_id'),
+	('inbox_item_read', 'item_id', 'inbox_item_id', 'read.inbox_item_id'),
+	('comment_thread_read', 'thread_id', 'comment_thread_id', 'read.comment_thread_id')
+) AS "subject"("table_name", "old_key", "new_key", "new_name") ON "subject"."table_name" = "logged"."table_name"
 CROSS JOIN LATERAL (
 	SELECT jsonb_agg(DISTINCT jsonb_build_object("subject"."new_key", "each" ->> "subject"."old_key")) AS "key"
 	FROM jsonb_array_elements("logged"."key") AS "each"

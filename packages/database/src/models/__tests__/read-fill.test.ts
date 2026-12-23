@@ -1,6 +1,5 @@
-import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import {
@@ -85,8 +84,7 @@ it.layer(getTestDB())("the five read tables' marks", (it) => {
       const fills = yield* statementsWriting("read");
       yield* Effect.forEach([...fills, ...fills], (statement) => sql.unsafe(statement));
 
-      assert.deepEqual(
-        yield* marksOf(reader),
+      expect(yield* marksOf(reader)).toEqual(
         new Map([
           [agentId, [EARLIER, false, null]],
           [taskId, [null, true, null]],
@@ -109,14 +107,39 @@ it.layer(getTestDB())("the five read tables' marks", (it) => {
       yield* sql`update comment_thread_read set read_through = ${LATER} where user_id = ${reader}`;
       yield* sql`update thread_read set done_through = null, marked_unread = true where user_id = ${reader}`;
 
-      assert.deepEqual(
-        yield* marksOf(reader),
+      expect(yield* marksOf(reader)).toEqual(
         new Map([
           [agentId, [LATER, false, null]],
           [taskId, [LATER, false, null]],
           [itemId, [EARLIER, true, null]],
           [commentThreadId, [LATER, false, null]],
           [rootId, [EARLIER, true, null]],
+        ]),
+      );
+    }),
+  );
+
+  it.effect("keep what the new release wrote where an old write left it unchanged", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const { reader, agentId, taskId, itemId, rootId, commentThreadId } = yield* openSubjects;
+
+      yield* sql`update read set read_through = ${LATER} where user_id = ${reader} and task_id is null`;
+      yield* sql`update read set marked_unread = false where user_id = ${reader} and task_id = ${taskId}`;
+
+      yield* sql`update agent_read set marked_unread = true where user_id = ${reader}`;
+      yield* sql`update task_read set read_through = ${LATER} where user_id = ${reader}`;
+      yield* sql`update inbox_item_read set marked_unread = true where user_id = ${reader}`;
+      yield* sql`update comment_thread_read set marked_unread = true where user_id = ${reader}`;
+      yield* sql`update thread_read set done_through = null where user_id = ${reader}`;
+
+      expect(yield* marksOf(reader)).toEqual(
+        new Map([
+          [agentId, [LATER, true, null]],
+          [taskId, [LATER, false, null]],
+          [itemId, [LATER, true, null]],
+          [commentThreadId, [LATER, true, null]],
+          [rootId, [LATER, false, null]],
         ]),
       );
     }),
@@ -141,8 +164,8 @@ it.layer(getTestDB())("the five read tables' marks", (it) => {
       const carried = yield* statementsWriting("sync_log");
       yield* Effect.forEach(carried, (statement) => sql.unsafe(statement));
 
-      assert.equal(captured.length, 5);
-      assert.deepEqual(yield* logged, captured);
+      expect(captured).toHaveLength(5);
+      expect(yield* logged).toEqual(captured);
     }),
   );
 });

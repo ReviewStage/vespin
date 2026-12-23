@@ -760,11 +760,11 @@ const readSync = defineSyncTable(readTable, {
     readTable.commentThreadId,
   ],
   logBySubject: [
-    readTable.threadRootMessageId,
-    readTable.agentId,
-    readTable.taskId,
-    readTable.inboxItemId,
-    readTable.commentThreadId,
+    { column: readTable.threadRootMessageId, name: "read.thread_root_message_id" },
+    { column: readTable.agentId, name: "read.agent_id" },
+    { column: readTable.taskId, name: "read.task_id" },
+    { column: readTable.inboxItemId, name: "read.inbox_item_id" },
+    { column: readTable.commentThreadId, name: "read.comment_thread_id" },
   ],
 });
 

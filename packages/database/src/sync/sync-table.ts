@@ -31,6 +31,11 @@ interface SyncOwnTopic<T extends PgTable> {
   readonly naming?: readonly ColumnOf<T>[];
 }
 
+interface SyncLogSubject<T extends PgTable> {
+  readonly column: ColumnOf<T>;
+  readonly name: string;
+}
+
 interface SyncLookupTopic<T extends PgTable> {
   readonly kind: TopicKind;
   readonly column: PgColumn;
@@ -53,7 +58,7 @@ export interface SyncTableOptions<T extends PgTable> {
   readonly log?: SyncLogWrites;
   readonly logUpdatesOf?: readonly ColumnOf<T>[];
   readonly logKey?: readonly ColumnOf<T>[];
-  readonly logBySubject?: readonly ColumnOf<T>[];
+  readonly logBySubject?: readonly SyncLogSubject<T>[];
 }
 
 export interface SyncColumnTopic {
@@ -75,7 +80,7 @@ export interface SyncTableLog {
   readonly writes: SyncLogWrites;
   readonly key: readonly string[];
   readonly updatesOf: readonly string[];
-  readonly subjects?: readonly string[];
+  readonly subjects?: readonly { readonly column: string; readonly name: string }[];
 }
 
 export interface SyncTable {
@@ -207,7 +212,7 @@ export function defineSyncTable<T extends PgTable>(
     throw new Error(`${config.name} names its log's subjects but is not logged`);
   }
 
-  for (const column of logBySubject) assertColumnOf(table, column, "a log's subject");
+  for (const { column } of logBySubject) assertColumnOf(table, column, "a log's subject");
 
   for (const column of logUpdatesOf) {
     assertColumnOf(table, column, "a logged update's column");
@@ -240,19 +245,19 @@ export function defineSyncTable<T extends PgTable>(
             updatesOf: logUpdatesOf.map((column) => column.name),
             ...(logBySubject.length === 0
               ? undefined
-              : { subjects: logBySubject.map((column) => column.name) }),
+              : {
+                  subjects: logBySubject.map(({ column, name }) => ({ column: column.name, name })),
+                }),
           },
   };
 }
 
-export function subjectLogName(table: string, subject: string): string {
-  return `${table}.${subject}`;
-}
-
 export function syncSubject(table: SyncTable, column: PgColumn): SyncTable {
-  if (!table.log?.subjects?.includes(column.name)) {
+  const subject = table.log?.subjects?.find((each) => each.column === column.name);
+
+  if (subject === undefined) {
     throw new Error(`${table.name} logs no rows by their ${column.name}`);
   }
 
-  return { ...table, name: subjectLogName(table.name, column.name) };
+  return { ...table, name: subject.name };
 }
