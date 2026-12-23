@@ -943,13 +943,8 @@ export function useHeldTaskInbox(input: {
       if (fromDevice && reply.startsThread === true) return;
       note(item.id, undefined);
 
-      if (!fromDevice) {
-        sendReply(item, queuedReply(item.id, reply, reply.key));
+      if (fromDevice) undeliveredReplies.set((now) => now.filter((each) => each.key !== reply.key));
 
-        return;
-      }
-
-      undeliveredReplies.set((now) => now.filter((each) => each.key !== reply.key));
       const revision = undeliveredRetryRevision(item, reply);
       sendReply(item, queuedReply(item.id, { ...reply, revision }, reply.key));
     },
