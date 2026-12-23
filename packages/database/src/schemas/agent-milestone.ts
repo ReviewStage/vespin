@@ -2,6 +2,7 @@ import type { AgentMilestoneKind, ReviewState } from "@repo/features/agent-wire"
 import { bigint, index, integer, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
+import { repositoryId } from "./github-repository.js";
 
 export const agentMilestone = pgTable(
   "agent_milestone",
@@ -13,6 +14,7 @@ export const agentMilestone = pgTable(
     kind: text("kind").$type<AgentMilestoneKind>().notNull(),
     at: timestamptz("at").notNull(),
     repository: text("repository").notNull(),
+    repositoryId: repositoryId(),
     number: integer("number").notNull(),
     failedChecks: text("failed_checks").array(),
     by: text("by"),
@@ -21,6 +23,7 @@ export const agentMilestone = pgTable(
   },
   (table) => [
     index("agent_milestone_agent").on(table.agentId, table.at, table.seq),
+    index("agent_milestone_repository_id").on(table.repositoryId),
     unique("agent_milestone_review").on(table.agentId, table.reviewId),
   ],
 );

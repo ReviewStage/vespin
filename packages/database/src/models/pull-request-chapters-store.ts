@@ -9,6 +9,7 @@ import {
 } from "../pull-request-chapters-vocabulary.js";
 import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
 import { InstantColumnSchema } from "./columns.js";
+import { repositoryIdNamed } from "./repository-ids.js";
 
 export const CHAPTER_GENERATION_STALE_MS = 5 * 60_000;
 
@@ -123,6 +124,7 @@ const upsertClaim = SqlSchema.findAll({
         .insert(pullRequestChapters)
         .values({
           ...request,
+          repositoryId: repositoryIdNamed(request.repository),
           status: PULL_REQUEST_CHAPTERS_STATUS.GENERATING,
           startedAt: now,
           createdAt: now,

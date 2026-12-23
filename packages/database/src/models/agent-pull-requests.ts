@@ -7,6 +7,7 @@ import { agentTable, type StoredPullRequest } from "../schemas/agent.js";
 import { agentPullRequest } from "../schemas/agent-pull-request.js";
 import { recordPullRequestMilestones } from "./agent-milestones.js";
 import { type AgentStoreEffect, newlyMerged, PublishedColumnSchema } from "./agent-store.js";
+import { repositoryIdNamed, resolvedRepositoryId } from "./repository-ids.js";
 import { agentReachableBy } from "./workspace-store.js";
 
 export interface AgentPullRequestRead {
@@ -95,10 +96,18 @@ const upsertAgentPullRequest = SqlSchema.void({
     Database.use((db) =>
       db
         .insert(agentPullRequest)
-        .values({ agentId, repository, number: pullRequest.number, headBranch, pullRequest })
+        .values({
+          agentId,
+          repository,
+          repositoryId: repositoryIdNamed(repository),
+          number: pullRequest.number,
+          headBranch,
+          pullRequest,
+        })
         .onConflictDoUpdate({
           target: [agentPullRequest.agentId, agentPullRequest.repository, agentPullRequest.number],
           set: {
+            repositoryId: resolvedRepositoryId(agentPullRequest.repositoryId),
             headBranch: sql`excluded.head_branch`,
             pullRequest: sql`excluded.pull_request`,
           },

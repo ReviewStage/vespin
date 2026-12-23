@@ -7,6 +7,7 @@ import { githubInstallation } from "../schemas/github-installation.js";
 import { workspaceDriveRepository } from "../schemas/workspace-drive-repository.js";
 import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
 import type { AgentStoreEffect } from "./agent-store.js";
+import { repositoryIdNamed, resolvedRepositoryId } from "./repository-ids.js";
 
 const HomeSchema = Schema.Struct({ provider: Schema.String, namespace: Schema.String });
 
@@ -119,11 +120,21 @@ const upsertRepositories = SqlSchema.void({
       db
         .insert(workspaceDriveRepository)
         .values(
-          repositories.map((repository) => ({ organizationId, ...home, repository, addedAt: at })),
+          repositories.map((repository) => ({
+            organizationId,
+            ...home,
+            repository,
+            repositoryId: repositoryIdNamed(repository),
+            addedAt: at,
+          })),
         )
         .onConflictDoUpdate({
           target: KEY,
-          set: { addedAt: sql`excluded.added_at`, failure: null },
+          set: {
+            repositoryId: resolvedRepositoryId(workspaceDriveRepository.repositoryId),
+            addedAt: sql`excluded.added_at`,
+            failure: null,
+          },
         }),
     ),
 });
@@ -143,13 +154,18 @@ const upsertFailures = SqlSchema.void({
             organizationId,
             ...home,
             repository,
+            repositoryId: repositoryIdNamed(repository),
             addedAt: at,
             failure,
           })),
         )
         .onConflictDoUpdate({
           target: KEY,
-          set: { addedAt: sql`excluded.added_at`, failure: sql`excluded.failure` },
+          set: {
+            repositoryId: resolvedRepositoryId(workspaceDriveRepository.repositoryId),
+            addedAt: sql`excluded.added_at`,
+            failure: sql`excluded.failure`,
+          },
           setWhere: isNotNull(workspaceDriveRepository.failure),
         }),
     ),

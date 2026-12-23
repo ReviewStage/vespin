@@ -16,6 +16,7 @@ import {
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
+  bigint,
   boolean,
   index,
   jsonb,
@@ -50,6 +51,7 @@ export const automation = pgTable(
     nextRunAt: timestamptz("next_run_at"),
     webhookSecretHash: text("webhook_secret_hash"),
     repositories: jsonb("repositories").$type<readonly string[]>().notNull().default([]),
+    repositoryIds: bigint("repository_ids", { mode: "number" }).array(),
     targetKind: text("target_kind")
       .$type<AutomationTargetKind>()
       .notNull()

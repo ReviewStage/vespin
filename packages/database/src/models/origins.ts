@@ -25,6 +25,7 @@ import { agentTable } from "../schemas/agent.js";
 import { automation, automationRun } from "../schemas/automation.js";
 import { origin, originLink } from "../schemas/origin.js";
 import { task } from "../schemas/task.js";
+import { repositoryIdNamed } from "./repository-ids.js";
 import {
   agentReachableBy,
   agentVisibleTo,
@@ -174,6 +175,7 @@ function subjectColumns(subject: OriginSubject) {
       return {
         ...NO_SUBJECT_COLUMNS,
         repository: subject.repository.toLowerCase(),
+        repositoryId: repositoryIdNamed(subject.repository),
         pullRequestNumber: subject.number,
       };
     case ORIGIN_SUBJECT.MESSAGE:

@@ -30,6 +30,7 @@ import { VISIBILITY, type Visibility } from "../storage-vocabulary.js";
 import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
 import { agentTable, type StoredArchive } from "./agent.js";
 import { organization, user } from "./auth.js";
+import { repositoryId } from "./github-repository.js";
 
 export const task = pgTable(
   "task",
@@ -66,6 +67,7 @@ export const task = pgTable(
     description: text("description").notNull(),
     descriptionEdits: jsonb("description_edits").$type<DescriptionEdits>(),
     repository: text("repository"),
+    repositoryId: repositoryId(),
     githubAccess: text("github_access").$type<GitHubAccess>().notNull().default(GITHUB_ACCESS.APP),
     brief: text("brief"),
     completedAt: timestamptz("completed_at"),
@@ -76,6 +78,7 @@ export const task = pgTable(
     fromMessage: jsonb("from_message").$type<FromMessage>(),
   },
   (table) => [
+    index("task_repository_id").on(table.repositoryId),
     index("task_user_created").on(table.userId, table.createdAt),
     index("task_organization_created").on(table.organizationId, table.createdAt),
     uniqueIndex("task_organization_number").on(table.organizationId, table.number),

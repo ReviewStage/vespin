@@ -1,6 +1,6 @@
-import { and, eq, lt, ne, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { and, eq, inArray, lt, ne, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { Effect, Option, Schema } from "effect";
+import { Array as Arr, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
@@ -14,6 +14,7 @@ import { repositoryPin } from "../schemas/repository-pin.js";
 import { task } from "../schemas/task.js";
 import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
 import { workspaceUncheckedAppRepository } from "../schemas/workspace-unchecked-app-repository.js";
+import { repositoryIdNamed, resolvedRepositoryId } from "./repository-ids.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
 export interface RepositorySighting {
@@ -58,7 +59,7 @@ const lockSeen = SqlSchema.findOneOption({
             ? eq(githubRepository.id, id)
             : and(eq(githubRepository.id, id), ne(githubRepository.fullName, fullName)),
         )
-        .for("update"),
+        .for("no key update"),
     ),
 });
 
@@ -153,13 +154,17 @@ const copyPins = SqlSchema.void({
             .select({
               userId: repositoryPin.userId,
               repository: sql<string>`${to}::text`.as("repository"),
+              repositoryId: repositoryIdNamed(to).as("repository_id"),
               pinnedAt: sql<Date>`min(${repositoryPin.pinnedAt})`.as("pinned_at"),
             })
             .from(repositoryPin)
             .where(and(namedAs(repositoryPin.repository, from), ne(repositoryPin.repository, to)))
             .groupBy(repositoryPin.userId),
         )
-        .onConflictDoNothing(),
+        .onConflictDoUpdate({
+          target: [repositoryPin.userId, repositoryPin.repository],
+          set: { repositoryId: resolvedRepositoryId(repositoryPin.repositoryId) },
+        }),
     ),
 });
 
@@ -184,13 +189,17 @@ const copyReads = SqlSchema.void({
             .select({
               userId: githubRepositoryRead.userId,
               repository: sql<string>`${to.toLowerCase()}::text`.as("repository"),
+              repositoryId: repositoryIdNamed(to).as("repository_id"),
               readable: githubRepositoryRead.readable,
               checkedAt: githubRepositoryRead.checkedAt,
             })
             .from(githubRepositoryRead)
             .where(eq(githubRepositoryRead.repository, from.toLowerCase())),
         )
-        .onConflictDoNothing(),
+        .onConflictDoUpdate({
+          target: [githubRepositoryRead.userId, githubRepositoryRead.repository],
+          set: { repositoryId: resolvedRepositoryId(githubRepositoryRead.repositoryId) },
+        }),
     ),
 });
 
@@ -396,5 +405,54 @@ export function noteGitHubRepository(sighting: RepositorySighting): TaskStoreEff
         for (const from of formerNames) yield* relabel({ from, to: sighting.fullName });
       }),
     ),
+  );
+}
+
+const REGISTERED_AT_ONCE = 1_000;
+
+const insertListed = (sightings: Arr.NonEmptyReadonlyArray<RepositorySighting>) =>
+  Database.use((db) =>
+    db
+      .insert(githubRepository)
+      .values(
+        sightings.map(({ id, fullName, updatedAt }) => ({
+          id,
+          fullName,
+          githubUpdatedAt: updatedAt,
+        })),
+      )
+      .onConflictDoNothing(),
+  );
+
+const storedNames = (sightings: Arr.NonEmptyReadonlyArray<RepositorySighting>) =>
+  Database.use((db) =>
+    db
+      .select({ id: githubRepository.id, fullName: githubRepository.fullName })
+      .from(githubRepository)
+      .where(
+        inArray(
+          githubRepository.id,
+          sightings.map(({ id }) => id),
+        ),
+      ),
+  );
+
+export function registerGitHubRepositories(
+  sightings: readonly RepositorySighting[],
+): TaskStoreEffect<void> {
+  return Effect.forEach(
+    Arr.chunksOf(sightings, REGISTERED_AT_ONCE),
+    (chunk) =>
+      Effect.gen(function* () {
+        yield* insertListed(chunk);
+        const stored = new Map((yield* storedNames(chunk)).map((row) => [row.id, row.fullName]));
+
+        yield* Effect.forEach(
+          chunk.filter(({ id, fullName }) => stored.get(id) !== fullName),
+          noteGitHubRepository,
+          { discard: true },
+        );
+      }),
+    { discard: true },
   );
 }
