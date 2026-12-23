@@ -122,6 +122,7 @@ import type { KeptWords } from "../kept-words.js";
 import type { TurnsPool } from "../turns-pool.js";
 import { windowFocus } from "../window-focus.js";
 import { type PolledLive, polledLive } from "./polled-live.js";
+import { recordingEmit } from "./recording-emit.js";
 import { tellingsOf } from "./told-live.js";
 
 export const TASK_ID = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
@@ -1754,8 +1755,9 @@ export function subject(
 
     const kernel = {
       runMode: { sendsNetwork: options.sendsNetwork ?? true },
-      emit: (kind: GatewayEventKind, payload: WireValue) =>
-        void events.push({ kind, payload, asked: service.asked.length }),
+      emit: recordingEmit((kind, payload) =>
+        events.push({ kind, payload, asked: service.asked.length }),
+      ),
       now: () => NOW,
       createId: (() => {
         let made = 0;

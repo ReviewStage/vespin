@@ -75,7 +75,7 @@ export type SettingsUpdateResult = ActionResult & {
   reason?: string;
 };
 
-const appSettingsSchema = Schema.declare(
+export const appSettingsSchema = Schema.declare(
   (value): value is AppSettings =>
     Predicate.isObject(value) &&
     Predicate.isObject(value.stored) &&

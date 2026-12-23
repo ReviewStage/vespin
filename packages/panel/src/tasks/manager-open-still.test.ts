@@ -46,7 +46,7 @@ import {
   useParams,
 } from "@tanstack/react-router";
 import { Effect } from "effect";
-import { act, createElement, Profiler } from "react";
+import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
 import { AgentRoutePage } from "../desktop/desktop-agent-page.js";
@@ -221,8 +221,23 @@ function assertStill(frames: readonly Frame[]): void {
   }
 }
 
-function lay(patch: (document: NonNullable<ReturnType<typeof documentNow>>) => object): void {
-  act(() => {
+const PAINT_TURNS = 30;
+
+async function asPainted(update: () => void): Promise<void> {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+  update();
+
+  for (let turn = 0; turn < PAINT_TURNS; turn += 1) {
+    await new Promise((next) => setTimeout(next));
+  }
+
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+}
+
+function lay(
+  patch: (document: NonNullable<ReturnType<typeof documentNow>>) => object,
+): Promise<void> {
+  return asPainted(() => {
     testQueryClientNow().setQueryData(appStateQuery.queryKey, (document) =>
       document === undefined
         ? undefined
@@ -255,6 +270,8 @@ function standLong(): void {
 }
 
 const roots: Root[] = [];
+
+const watches: MutationObserver[] = [];
 
 async function openKept(
   chat: AppManagerChat,
@@ -341,20 +358,19 @@ async function openKept(
   const drawn = createRoot(container);
   roots.push(drawn);
 
-  const onRender = () => {
+  const watch = new MutationObserver(() => {
     const rows = drawnRows(container);
 
     if (rows.length > 0) frames.push({ rows, held: heldKeys() });
-  };
+  });
 
-  act(() =>
+  watch.observe(container, { childList: true, characterData: true, subtree: true });
+  watches.push(watch);
+
+  await asPainted(() =>
     drawn.render(
       withQueryClient(
-        createElement(
-          Profiler,
-          { id: "manager-page", onRender },
-          createElement(RoutedExitsProvider, null, createElement(RouterProvider, { router })),
-        ),
+        createElement(RoutedExitsProvider, null, createElement(RouterProvider, { router })),
       ),
     ),
   );
@@ -378,6 +394,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const watch of watches.splice(0)) watch.disconnect();
+
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.innerHTML = "";
   vi.restoreAllMocks();
@@ -393,11 +411,13 @@ test("a kept chat holds still as the newest page meets it, a new message's ask a
     "a kept ask is drawn in the chat's first frame",
   );
 
-  lay(() => ({ [LIVE_READ.INBOX_ITEMS]: itemsSlice([askOn(58), askOn(62)]) }));
-  lay(() => ({ [LIVE_READ.MANAGER_CHAT]: chatSlice({ messages: said_(62, 13), before: 13 }) }));
+  await lay(() => ({ [LIVE_READ.INBOX_ITEMS]: itemsSlice([askOn(58), askOn(62)]) }));
+  await lay(() => ({
+    [LIVE_READ.MANAGER_CHAT]: chatSlice({ messages: said_(62, 13), before: 13 }),
+  }));
   await settleQueries();
 
-  lay(() => ({
+  await lay(() => ({
     [LIVE_READ.INBOX_ITEMS]: itemsSlice([askOn(58), askOn(62), askOn(63)]),
     [LIVE_READ.MANAGER_CHAT]: chatSlice({ messages: said_(63, 13), before: 13 }),
   }));
@@ -416,7 +436,7 @@ test("a kept chat under a newest page standing past it holds still, the messages
   standLong();
   const { frames, older } = await openKept({ messages: said_(60, 11), before: 11 }, []);
 
-  lay(() => ({
+  await lay(() => ({
     [LIVE_READ.MANAGER_CHAT]: chatSlice({
       messages: [...said_(200, 151), ...said_(60, 11)],
       before: 11,
@@ -456,7 +476,7 @@ test.each([
 );
 
 function scrollLogTo(log: Element, top: number): void {
-  Object.defineProperty(log, "scrollTop", { configurable: true, get: () => top, set: () => {} });
+  log.scrollTop = top;
   log.dispatchEvent(new Event("scroll"));
 }
 
@@ -570,7 +590,7 @@ test("a gap the reader's wheel read once asks for no next page as that page land
   const later = Date.now() + 1_000;
   vi.spyOn(Date, "now").mockReturnValue(later);
   vi.spyOn(performance, "now").mockReturnValue(performance.now() + 1_000);
-  lay(() => ({
+  await lay(() => ({
     [LIVE_READ.MANAGER_CHAT]: chatSlice({
       messages: [...said_(152, 101), ...said_(3, 1)],
       gaps: [{ above: 101, below: 3 }],
@@ -608,7 +628,7 @@ test("a gap the reader's wheel read once reads no page after the reader's moment
 
   for (const above of [101, 51, 21]) {
     now += 400;
-    lay(() => ({
+    await lay(() => ({
       [LIVE_READ.MANAGER_CHAT]: chatSlice({
         messages: [...said_(152, above), ...said_(3, 1)],
         gaps: [{ above, below: 3 }],
@@ -644,7 +664,7 @@ test("one wheel turn reads one page of a gap, however fast its pages land", asyn
   await settleQueries();
 
   for (const above of [101, 51, 21]) {
-    lay(() => ({
+    await lay(() => ({
       [LIVE_READ.MANAGER_CHAT]: chatSlice({
         messages: [...said_(152, above), ...said_(3, 1)],
         gaps: [{ above, below: 3 }],
@@ -735,7 +755,7 @@ test("the message over a gap holds its head as the reader's read closes the gap 
     "the message over the gap opens its run, under the Manager's name",
   );
 
-  lay(() => ({ [LIVE_READ.MANAGER_CHAT]: chatSlice({ messages: said_(12, 1) }) }));
+  await lay(() => ({ [LIVE_READ.MANAGER_CHAT]: chatSlice({ messages: said_(12, 1) }) }));
   await settleQueries();
 
   assert.equal(wordsOf(frames.at(-1), 11), over, "message 11 says what it said");
@@ -748,7 +768,7 @@ test("a new message whose ask rides on the chat's own read is drawn with it from
     askOn(58),
   ]);
 
-  lay(() => ({
+  await lay(() => ({
     [LIVE_READ.MANAGER_CHAT]: chatSlice({
       messages: said_(61, 12),
       before: 12,
@@ -756,7 +776,7 @@ test("a new message whose ask rides on the chat's own read is drawn with it from
     }),
   }));
   await settleQueries();
-  lay(() => ({ [LIVE_READ.INBOX_ITEMS]: itemsSlice([askOn(58), askOn(61)]) }));
+  await lay(() => ({ [LIVE_READ.INBOX_ITEMS]: itemsSlice([askOn(58), askOn(61)]) }));
   await settleQueries();
 
   const first = frames.find((frame) => wordsOf(frame, 61) !== undefined);
@@ -939,7 +959,7 @@ test("a Chief of Staff's chat, read by its own messages, opens on a full screen 
 
   assert.deepEqual(older, [], "no page is read above the drawn rows as the chat opens");
 
-  lay(() => ({
+  await lay(() => ({
     [LIVE_READ.MANAGER_CHAT]: chatSlice({ messages: [said(401), ...messages], before: 110 }),
   }));
   await settleQueries();
@@ -972,7 +992,7 @@ test("a thread never opened before, its root older than the chat's pages read, r
     root: root.id,
   });
 
-  lay(() => ({
+  await lay(() => ({
     [LIVE_READ.MANAGER_CHAT_THREAD]: {
       [MANAGER.id]: { [root.id]: { rows: { messages: replies, root } } },
     },
@@ -1047,7 +1067,7 @@ test("a drawn row's thread summary holds as the reader's threads land a delivery
     "the row says its thread's replies from its first frame",
   );
 
-  lay(() => ({
+  await lay(() => ({
     [LIVE_READ.MANAGER_THREADS]: {
       [READER.userId]: {
         kept: true,

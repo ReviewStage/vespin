@@ -2,8 +2,22 @@
 
 The throwaway patch every release's pictures were taken with, applied to that
 release's tag (`git apply` on a clean checkout of it), and how each picture was
-captured and framed. A redo starts here: apply the patch, adjust what needs
-adjusting, and capture with the same profile, zoom, and crop.
+captured and framed. A redo starts here: restore the patch, apply it, adjust
+what needs adjusting, and capture with the same profile, zoom, and crop.
+
+The patches for 0.67.0 and earlier, every `v*.patch` named below, are kept in
+git history at `89db2a39ec`, not in the tree. Restore one with:
+
+```sh
+P=.agents/skills/changelog-screenshots/staging/releases
+mkdir -p .context/shots
+git show 89db2a39ec:$P/v0.67.0.patch > .context/shots/staging.patch
+```
+
+`git ls-tree --name-only 89db2a39ec $P/` lists them. A new release's patch is
+committed here with its pictures and replaces the one before it; the change
+that deletes the older patch adds the commit that still holds it to this file.
+
 0.12.0's staging lives one level up, as `shots/` and `hooks-0.12.0.patch`; 0.13.0's patch is that module carried onto `v0.13.0`, with its hooks moved to where 0.13.0 keeps them.
 
 | Release | Tag | Picture | Profile | Zoom | Crop (`x,y,width,height` points) |

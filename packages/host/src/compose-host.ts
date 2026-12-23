@@ -44,7 +44,6 @@ import {
 import { agentName } from "@repo/features/model-label";
 import { SYNC_FAMILY, type SyncSwitch } from "@repo/features/sync-families";
 import {
-  carried,
   GATEWAY_EVENT,
   GATEWAY_METHOD,
   type GatewayMethodTable,
@@ -416,7 +415,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const focus = yield* windowFocus;
 
     const offlineRefused = offlineRefusedCount((count) =>
-      kernel.emit(GATEWAY_EVENT.OFFLINE_REFUSED_CHANGED, carried({ count })),
+      kernel.emit(GATEWAY_EVENT.OFFLINE_REFUSED_CHANGED, { count }),
     );
 
     const backend: LocalStoreBackendSeam | undefined = Option.isSome(localBackend)
@@ -440,7 +439,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const wordsUnheard = keptWords.heard(() => {
       wordsMoved += 1;
-      kernel.emit(GATEWAY_EVENT.INBOX_WORDS_MOVED, carried({ moved: wordsMoved }));
+      kernel.emit(GATEWAY_EVENT.INBOX_WORDS_MOVED, { moved: wordsMoved });
     });
 
     yield* Effect.addFinalizer(() => Effect.sync(wordsUnheard));
@@ -1090,7 +1089,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const publishSyncApplied = (families: readonly SyncSwitch[]) => {
       syncApplied = families;
-      kernel.emit(GATEWAY_EVENT.SYNC_APPLIED_CHANGED, carried({ families }));
+      kernel.emit(GATEWAY_EVENT.SYNC_APPLIED_CHANGED, { families });
     };
 
     const openKept = (session: KeepingSession, stand: Effect.Effect<void>, stopped: number) =>
@@ -1317,11 +1316,11 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           const access = yield* account.accessState;
 
           return {
-            settings: carried(snapshot),
-            account: carried(account.snapshot()),
-            sessionReplay: carried(replay),
-            access: carried(access),
-            syncApplied: carried(syncApplied),
+            settings: snapshot,
+            account: account.snapshot(),
+            sessionReplay: replay,
+            access: access,
+            syncApplied: syncApplied,
           };
         }),
     };

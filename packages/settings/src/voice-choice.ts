@@ -10,10 +10,7 @@ import {
   type LiveVoicePresentation,
   type LiveVoiceProfile,
   type LiveVoiceRegion,
-  LiveVoiceSchema,
 } from "@repo/features/voices";
-import type { UnparsedWireValue } from "@repo/wire";
-import { Schema } from "effect";
 
 type Names<Value extends string> = { readonly [Each in Value]: string };
 
@@ -44,12 +41,6 @@ const PRESENTATION_NAME = {
 
 const LANGUAGE_ORDER: readonly LiveVoiceLanguage[] = Object.values(LIVE_VOICE_LANGUAGE);
 const REGION_ORDER: readonly LiveVoiceRegion[] = Object.values(LIVE_VOICE_REGION);
-
-const readsLiveVoice = Schema.is(LiveVoiceSchema);
-
-export function isLiveVoice(value: UnparsedWireValue): value is LiveVoice {
-  return readsLiveVoice(value);
-}
 
 function groupRank(profile: LiveVoiceProfile): readonly [number, number] {
   const region = profile.region === undefined ? -1 : REGION_ORDER.indexOf(profile.region);

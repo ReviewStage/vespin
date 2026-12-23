@@ -46,6 +46,7 @@
     "./panel-spans": "./src/panel-spans.js",
     "./surface-open-span": "./src/surface-open-span.js",
     "./places/link-places": "./src/places/link-places.js",
+    "./places/scroll-kept": "./src/places/scroll-kept.js",
     "./places/window-steps": "./src/places/window-steps.js",
     "./send-traces": "./src/send-traces.js",
     "./query-client": "./src/query-client.js",

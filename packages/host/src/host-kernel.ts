@@ -1,7 +1,7 @@
 import { LINK_ORIGIN } from "@repo/features/link-home";
-import { type GatewayEventKind, NODE_CAPABILITY_STATUS, NodeRegistry } from "@repo/gateway";
-import type { WireValue } from "@repo/wire";
+import { NODE_CAPABILITY_STATUS, NodeRegistry } from "@repo/gateway";
 import { Effect } from "effect";
+import type { EmitGatewayEvent } from "./gateway-payloads.js";
 import { HOST_NODE_CAPABILITY } from "./node-capabilities.js";
 import type { RunMode } from "./run-mode.js";
 
@@ -14,7 +14,7 @@ export interface HostKernel {
   readonly accountBaseUrl: string;
   readonly hostedServiceBaseUrl: string;
   readonly nodes: NodeRegistry;
-  emit: (kind: GatewayEventKind, payload: WireValue) => void;
+  readonly emit: EmitGatewayEvent;
   openExternalThroughNode: (url: string) => Promise<void>;
 }
 
@@ -43,7 +43,7 @@ export interface HostKernelParts {
   readonly now: () => number;
   readonly createId: () => string;
   readonly report: (message: string) => void;
-  readonly emit: (kind: GatewayEventKind, payload: WireValue) => void;
+  readonly emit: EmitGatewayEvent;
 }
 
 export function hostKernelOver(parts: HostKernelParts): HostKernel {

@@ -177,7 +177,6 @@ function followPeople(
         kept: {
           ...KEPT_LIST.MEMBERS,
           workspace: workspaceId,
-          row: WORKSPACE_MEMBERS_READ.parts.members.row,
         },
       });
 
@@ -187,7 +186,6 @@ function followPeople(
         kept: {
           ...KEPT_LIST.FORMER,
           workspace: workspaceId,
-          row: WORKSPACE_MEMBERS_READ.parts.former.row,
         },
       });
 

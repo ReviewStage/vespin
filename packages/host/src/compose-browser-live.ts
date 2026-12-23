@@ -9,7 +9,6 @@ import {
 import { openedUnderCredential } from "@repo/features/relay-credential";
 import type { OpenTerminalSocket, TerminalSocket } from "@repo/features/relay-socket";
 import {
-  carried,
   GATEWAY_EVENT,
   GATEWAY_METHOD,
   type GatewayMethodHandler,
@@ -60,7 +59,7 @@ export function browserLiveConcern(
   const closed = (connectionId: string, code: number) =>
     Effect.sync(() => {
       connections.delete(connectionId);
-      kernel.emit(GATEWAY_EVENT.BROWSER_LIVE_CLOSED, carried({ connectionId, code }));
+      kernel.emit(GATEWAY_EVENT.BROWSER_LIVE_CLOSED, { connectionId, code });
     });
 
   const session = (connectionId: string, connection: Connection, address: string) =>
@@ -80,10 +79,7 @@ export function browserLiveConcern(
           if (!("text" in arrival)) return Effect.void;
 
           return Effect.sync(() =>
-            kernel.emit(
-              GATEWAY_EVENT.BROWSER_LIVE_MESSAGE,
-              carried({ connectionId, text: arrival.text }),
-            ),
+            kernel.emit(GATEWAY_EVENT.BROWSER_LIVE_MESSAGE, { connectionId, text: arrival.text }),
           );
         });
         yield* closed(connectionId, code ?? BROWSER_LIVE_ABNORMAL_CLOSE);
@@ -155,10 +151,10 @@ export function browserLiveConcern(
     yield* FiberMap.clear(fibers);
 
     for (const connectionId of ended) {
-      kernel.emit(
-        GATEWAY_EVENT.BROWSER_LIVE_CLOSED,
-        carried({ connectionId, code: BROWSER_LIVE_ABNORMAL_CLOSE }),
-      );
+      kernel.emit(GATEWAY_EVENT.BROWSER_LIVE_CLOSED, {
+        connectionId,
+        code: BROWSER_LIVE_ABNORMAL_CLOSE,
+      });
     }
   });
 

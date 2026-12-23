@@ -7,8 +7,7 @@ import type { SDKMessage as CursorSdkMessage, ModelCallCompletedUpdate } from "@
 import { UUID_PATTERN, type WireValue } from "@repo/wire";
 import type { GoalNotice } from "@repo/wire/ui-messages";
 import { Option, Predicate, Schema } from "effect";
-import type { ServerNotification } from "./codex-protocol/index.js";
-import type { CodexErrorInfo } from "./codex-protocol/v2/index.js";
+import type { CodexErrorInfo, ServerNotification } from "./codex-protocol/index.js";
 
 export const RUNNER_ENV = {
   BEARER: "APP_RUNNER_TOKEN",

@@ -1,8 +1,11 @@
 import { CHATGPT_DEVICE_WORDS } from "@repo/features/agent-credentials-model";
-import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
-  CHATGPT_DEVICE_FAILURE_MESSAGE,
-  CHATGPT_DEVICE_LOGIN,
+  chatGptDeviceLoginModel,
+  DEVICE_LOGIN_STANDING,
+  DEVICE_LOGIN_STARTING,
+  type DeviceLoginStanding,
+} from "@repo/features/chatgpt-device-login-model";
+import {
   type ChatGptDeviceStartAnswer,
   CREDENTIAL_SAVE_KIND,
   KEY_REJECTION_STAGE,
@@ -32,7 +35,7 @@ import {
 } from "@repo/ui";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useMutation } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { refusalCause, refusedShown } from "../failure-report.js";
@@ -41,27 +44,7 @@ import { useKeysWorkspace } from "./keys-workspace.js";
 
 const WORDS = CHATGPT_DEVICE_WORDS;
 
-const STANDING = {
-  STARTING: "starting",
-  WAITING: "waiting",
-  FAILED: "failed",
-} as const;
-
-const DEVICE_LOGIN_FAILURE_REASON = {
-  START_FAILED: "start_failed",
-  WAIT_FAILED: "wait_failed",
-} as const;
-
-type Standing =
-  | { readonly kind: typeof STANDING.STARTING }
-  | { readonly kind: typeof STANDING.WAITING; readonly login: ChatGptDeviceStartAnswer }
-  | { readonly kind: typeof STANDING.FAILED; readonly words: string; readonly reason: string };
-
-const STARTING: Standing = { kind: STANDING.STARTING };
-
-const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
-
-type UseDeviceLoginResult = { standing: Standing; retry: () => void };
+type UseDeviceLoginResult = { standing: DeviceLoginStanding; retry: () => void };
 
 function useDeviceLogin(add: boolean, onConnected: () => void): UseDeviceLoginResult {
   const { mutateAsync: sendChatgptDeviceStart } = useMutation(
@@ -77,89 +60,28 @@ function useDeviceLogin(add: boolean, onConnected: () => void): UseDeviceLoginRe
   );
 
   const workspaceId = useKeysWorkspace();
-  const [standing, setStanding] = useState<Standing>(STARTING);
-  const starts = useRef(0);
+  const [standing, setStanding] = useState(DEVICE_LOGIN_STARTING);
   const connected = useRef(onConnected);
   connected.current = onConnected;
 
-  const start = useCallback(() => {
-    starts.current += 1;
-    const mine = starts.current;
-    setStanding(STARTING);
-    void sendChatgptDeviceStart(add ? { add, workspaceId } : { workspaceId })
-      .catch(() => UNANSWERED)
-      .then((answer) => {
-        if (mine !== starts.current) {
-          if (!("failure" in answer)) {
-            sendChatgptDeviceCancel({ loginId: answer.loginId });
-          }
+  const model = useMemo(
+    () =>
+      chatGptDeviceLoginModel({
+        start: sendChatgptDeviceStart,
+        wait: sendChatgptDeviceWait,
+        cancel: (login) => sendChatgptDeviceCancel(login),
+        shown: setStanding,
+      }),
+    [sendChatgptDeviceStart, sendChatgptDeviceWait, sendChatgptDeviceCancel],
+  );
 
-          return;
-        }
+  const start = useCallback(
+    () => model.start(add ? { add, workspaceId } : { workspaceId }, () => connected.current()),
+    [model, add, workspaceId],
+  );
 
-        setStanding(
-          "failure" in answer
-            ? {
-                kind: STANDING.FAILED,
-                words: WORDS.START_FAILED,
-                reason: DEVICE_LOGIN_FAILURE_REASON.START_FAILED,
-              }
-            : { kind: STANDING.WAITING, login: answer },
-        );
-      });
-  }, [add, workspaceId, sendChatgptDeviceStart, sendChatgptDeviceCancel]);
-
-  useEffect(() => {
-    start();
-
-    return () => {
-      starts.current += 1;
-    };
-  }, [start]);
-
-  const login = standing.kind === STANDING.WAITING ? standing.login : undefined;
-  useEffect(() => {
-    if (login === undefined) return;
-    const { loginId, intervalSeconds } = login;
-    let waiting = true;
-    void sendChatgptDeviceWait({ loginId, intervalSeconds })
-      .catch(() => UNANSWERED)
-      .then((answer) => {
-        if (!waiting) return;
-        waiting = false;
-
-        if ("failure" in answer) {
-          setStanding({
-            kind: STANDING.FAILED,
-            words: WORDS.WAIT_FAILED,
-            reason: DEVICE_LOGIN_FAILURE_REASON.WAIT_FAILED,
-          });
-
-          return;
-        }
-
-        const { outcome } = answer;
-
-        if (outcome === CHATGPT_DEVICE_LOGIN.CONNECTED) {
-          connected.current();
-
-          return;
-        }
-
-        if (outcome === CHATGPT_DEVICE_LOGIN.PENDING) return;
-        setStanding({
-          kind: STANDING.FAILED,
-          words: answer.message ?? CHATGPT_DEVICE_FAILURE_MESSAGE[outcome],
-          reason: outcome,
-        });
-      });
-
-    return () => {
-      if (!waiting) return;
-      waiting = false;
-      sendChatgptDeviceCancel({ loginId });
-    };
-  }, [login, sendChatgptDeviceWait, sendChatgptDeviceCancel]);
+  useEffect(start, [start]);
+  useEffect(() => model.stop, [model]);
 
   return { standing, retry: start };
 }
@@ -202,9 +124,9 @@ export function ChatGptDeviceLogin({
 }): React.JSX.Element {
   const { standing, retry } = useDeviceLogin(add, onConnected);
 
-  return standing.kind === STANDING.STARTING ? (
+  return standing.kind === DEVICE_LOGIN_STANDING.STARTING ? (
     <WaitingLine>{WORDS.GETTING_CODE}</WaitingLine>
-  ) : standing.kind === STANDING.WAITING ? (
+  ) : standing.kind === DEVICE_LOGIN_STANDING.WAITING ? (
     <CodeSteps login={standing.login} />
   ) : (
     <Stack gap={GAP.CONTROL}>

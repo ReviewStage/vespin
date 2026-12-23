@@ -107,6 +107,13 @@ test("nothing on the envelope survives except what the allowlist names", () => {
     at: AT,
     properties: { [PRODUCT_EVENT_PROPERTY.APP_VERSION]: "0.2.0" },
   });
+  expect(
+    productEventFromWire({
+      name: PRODUCT_EVENT.ACCOUNT_SIGN_IN,
+      at: AT,
+      properties: { email: "someone@example.test" },
+    }),
+  ).toEqual({ name: PRODUCT_EVENT.ACCOUNT_SIGN_IN, at: AT, properties: {} });
 });
 
 test("an experiment's switch is counted by its key, on or off, and whose choice it was, an older build's as the account's, and by nothing it does not list", () => {

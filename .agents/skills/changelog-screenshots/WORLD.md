@@ -54,8 +54,8 @@ stageshow card) draws Stage's Slack and `ReviewStage/vespin`'s GitHub with the
 same names and portraits, and a Manager's face from `assets/manager-face-*.png`.
 A page or picture an agent shows inside Vespin is a screen of Vespin itself.
 
-The patches for 0.64.0 and earlier under `staging/releases/` stage an earlier
-invented company. A retake keeps such a patch's hooks, layout, and crop, and
+The patches for 0.64.0 and earlier, in git history
+(`staging/releases/README.md`), stage an earlier invented company. A retake keeps such a patch's hooks, layout, and crop, and
 swaps its data for this world.
 
 ## Time

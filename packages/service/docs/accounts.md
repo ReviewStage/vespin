@@ -14,7 +14,7 @@ the one place that hands the procedures a real user table and a real preferences
 store, which `apps/web/server/orpc-route.ts` hands the router; the reads and the writes themselves are
 `packages/database/src/models/account-store.ts`'s effects over the ambient `SqlClient`,
 handed to the procedures as the effects they are rather than run at the seam, and
-that store names no database and reaches no auth session, so `apps/web/tests/hosted-account-store.test.ts`
+that store names no database and reaches no auth session, so `packages/database/src/models/__tests__/hosted-account-store.test.ts`
 exercises the snapshot's replacement against a real dialect. The erasure itself is Better Auth's own `/delete-user`, which the
 Mac and the browser call under their Better Auth session; its `beforeDelete`
 and `afterDelete` run the erasure's own steps (`src/accounts/account-deletion.ts`)

@@ -19,6 +19,7 @@ import {
 import {
   type EntityPool,
   type HeldRows,
+  ROWS_IN_COLLECTION,
   type RowCollection,
   type RowKind,
   readByField,
@@ -167,11 +168,16 @@ const sameOpened = Schema.toEquivalence(openedSchema);
 
 const sameHead = Schema.toEquivalence(transcriptHeadSchema);
 
-const KEPT_TURNS = { name: "turns", kind: SWITCHED_STORED.TURN.name } as const;
+const KEPT_TURNS = {
+  name: "turns",
+  kind: SWITCHED_STORED.TURN.name,
+  row: ROWS_IN_COLLECTION,
+} as const;
 
 const KEPT_HEADS = {
   name: "transcriptHeads",
   kind: SWITCHED_STORED.TRANSCRIPT_HEAD.name,
+  row: ROWS_IN_COLLECTION,
 } as const;
 
 interface WindowRows {

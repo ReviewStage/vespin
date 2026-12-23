@@ -42,7 +42,13 @@ import {
 import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import {
+  Database,
+  type DatabaseServices,
+  MessagesUnreadable,
+  queryBuilder,
+  type StoreFailure,
+} from "../core/query.js";
 import {
   conversations,
   messages,
@@ -89,6 +95,15 @@ export type MessageListRead =
       readonly seq: number;
       readonly path: SchemaPath;
     };
+
+export function readRecords(
+  read: MessageListRead,
+): Effect.Effect<readonly StoredMessageRecord[], MessagesUnreadable> {
+  if (read.ok) return Effect.succeed(read.value);
+  const { conversationId, seq, refusal } = read;
+
+  return Effect.fail(new MessagesUnreadable({ conversationId, seq, refusal }));
+}
 
 type MessageRow = {
   readonly id: string;

@@ -9,7 +9,7 @@ import {
 } from "@repo/features/analytics";
 import { ProductEventSender } from "@repo/features/analytics/sender";
 import { layerNamedOnService } from "@repo/features/client-identity";
-import { carried, GATEWAY_EVENT, GATEWAY_METHOD, invalid } from "@repo/gateway";
+import { GATEWAY_EVENT, GATEWAY_METHOD, invalid } from "@repo/gateway";
 import { catchAllButInterrupt } from "@repo/runtime/effect";
 import {
   ACCOUNT_PREFERENCE_FIELDS,
@@ -398,7 +398,7 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
       reporter?: string,
     ): void {
       kernel.emit(GATEWAY_EVENT.SETTINGS_CHANGED, {
-        settings: carried(settings),
+        settings: settings,
         ...(reporter !== undefined ? { reporter } : undefined),
       });
       PubSub.publishUnsafe(toldPulses, undefined);
@@ -510,7 +510,7 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
     const methods: HostMethodTable = {
       [GATEWAY_METHOD.SETTINGS_SNAPSHOT]: () =>
         Effect.map(Effect.orDie(store.snapshot()), (snapshot) => ({
-          settings: carried(snapshot),
+          settings: snapshot,
         })),
       [GATEWAY_METHOD.ANALYTICS_RECORD]: (params) => {
         const event = productEventFromWire(params.event);

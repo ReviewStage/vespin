@@ -31,8 +31,8 @@ import { connectDesktopLive } from "../agents/desktop/desktop-live-bridge.js";
 import { sandboxDesktopOver } from "../agents/desktop/sandbox-desktop.js";
 import { recordedSandboxBeat, recordedSandboxBeatReleased } from "../agents/sandbox-use.js";
 import { recordServerEventIn, SERVER_EVENT } from "../events/server-events.js";
+import type { BrowserLiveDependencies } from "./contract.js";
 import { desktopLiveDependencies } from "./desktop.js";
-import type { BrowserLiveDependencies } from "./relay.js";
 import type { BrowserLiveRoutes } from "./service.js";
 
 export type BrowserLiveServices =

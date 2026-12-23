@@ -484,6 +484,16 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
           yield* ask(request(`/api/agents/${agent.id}/messages/not-an-id/parts/1`, owner)),
           notFound,
         );
+
+        const db = yield* Database;
+        yield* db
+          .update(messages)
+          .set({ parts: sql`'[{"type":"text"}]'::jsonb` })
+          .where(eq(messages.id, journal));
+        assert.deepEqual(
+          yield* part(owner, 1),
+          refusal(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE),
+        );
       }),
   );
 
