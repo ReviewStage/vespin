@@ -17,6 +17,13 @@ const MARK = "desktop-bridge-test";
 
 const DISPLAY = ":78";
 
+interface MouseInput {
+  readonly type: "mousePressed" | "mouseMoved";
+  readonly button?: "left";
+  readonly x: number;
+  readonly y: number;
+}
+
 const runningBridge = (context: TestContext) =>
   Effect.gen(function* () {
     const folder = yield* Effect.promise(() => temporaryDirectory(context));
@@ -91,7 +98,7 @@ it.effect(
     ),
 );
 
-it.effect("runs the next input after a click and a release that never exit", (context) =>
+it.effect("keeps taking input after a press and a release that never exit", (context) =>
   Effect.scoped(
     Effect.gen(function* () {
       const folder = yield* Effect.promise(() => temporaryDirectory(context));
@@ -135,7 +142,7 @@ it.effect("runs the next input after a click and a release that never exit", (co
         (running) => Effect.sync(() => running.kill("SIGKILL")),
       );
 
-      const send = (method: string, params: object) =>
+      const send = (method: string, params: MouseInput | Record<string, never>) =>
         session.stdin.write(`${JSON.stringify({ id: 1, method, params })}\n`);
 
       const ran = (lines: readonly string[]) =>
@@ -154,6 +161,9 @@ it.effect("runs the next input after a click and a release that never exit", (co
       send(DESKTOP_LIVE.LET_GO, {});
       send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
       yield* ran([press, "mouseup 1", "mousemove 5 5"]);
+
+      send(DESKTOP_LIVE.LET_GO, {});
+      yield* ran([press, "mouseup 1", "mousemove 5 5", "mouseup 1"]);
     }),
   ),
 );

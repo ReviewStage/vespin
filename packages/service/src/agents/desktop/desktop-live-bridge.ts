@@ -92,10 +92,16 @@ const releaseHeld = () => new Promise((done) => {
     ...[...keysHeld.values()].flatMap((keysym) => ["keyup", keysym]),
     ...[...buttonsHeld].flatMap((button) => ["mouseup", button]),
   ];
-  keysHeld.clear();
-  buttonsHeld.clear();
   if (args.length === 0) return done();
-  try { execFile("xdotool", args, input, () => done()); } catch { done(); }
+  try {
+    execFile("xdotool", args, input, (error) => {
+      if (!error) {
+        keysHeld.clear();
+        buttonsHeld.clear();
+      }
+      done();
+    });
+  } catch { done(); }
 });
 let wheel = { x: 0, y: 0 };
 const letGo = () => {
