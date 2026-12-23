@@ -81,7 +81,10 @@ it.layer(getTestDB())("the message a steered worker's new work came from", (it) 
         const whileSteered = yield* credited;
 
         yield* Database.use((db) =>
-          db.update(turns).set({ status: TURN_STATUS.SETTLED }).where(eq(turns.id, steered)),
+          db
+            .update(turns)
+            .set({ status: TURN_STATUS.SETTLED, settledAt: new Date(0) })
+            .where(eq(turns.id, steered)),
         );
         const afterSteered = yield* credited;
 
