@@ -10,6 +10,7 @@ import {
   AGENT_TOOL,
   ALIASED_TOOL,
   GEMINI_TOOL,
+  isGeminiWebTool,
   RENAMED_TOOL,
   WORKSPACE_MCP_SERVER_NAMES,
 } from "@repo/features/agent-tools";
@@ -316,7 +317,7 @@ function storedCall(call: ToolCall): StoredCall {
     lazyMcpCall(call) ?? storedMcpCall(call.toolCallId, name, mcpArguments(call.rawInput));
 
   if (mcp !== undefined) return mcp;
-  const tool = KIND_TOOL.get(call.kind ?? "");
+  const tool = isGeminiWebTool(name) ? GEMINI_TOOL.TOOL : KIND_TOOL.get(call.kind ?? "");
   const path = pathOf(call);
 
   switch (tool) {

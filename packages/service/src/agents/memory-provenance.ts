@@ -13,7 +13,14 @@ import {
 } from "@repo/database/models/message-reads";
 import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { AGENT_TOOL, CLAUDE_CODE_TOOL, CODEX_TOOL, CURSOR_TOOL } from "@repo/features/agent-tools";
+import {
+  AGENT_TOOL,
+  CLAUDE_CODE_TOOL,
+  CODEX_TOOL,
+  CURSOR_TOOL,
+  GEMINI_TOOL,
+  isGeminiWebTool,
+} from "@repo/features/agent-tools";
 import { automationRun } from "@repo/features/model-label";
 import { toolPartName } from "@repo/wire/ui-messages";
 import { Effect, Predicate } from "effect";
@@ -88,6 +95,24 @@ function calledTool(part: {
   return toolPartName(part.type);
 }
 
+function readsWeb(part: {
+  readonly type: string;
+  readonly toolName?: unknown;
+  readonly input?: unknown;
+}): boolean {
+  const tool = calledTool(part);
+
+  if (tool === undefined) return false;
+
+  if (tool !== GEMINI_TOOL.TOOL) return WEB_READS.has(tool);
+
+  return (
+    Predicate.hasProperty(part.input, "name") &&
+    Predicate.isString(part.input.name) &&
+    isGeminiWebTool(part.input.name)
+  );
+}
+
 const automationLine = (agent: Agent, messageId: string) =>
   Effect.map(
     lineSendersOf({ userId: agent.userId, conversationId: agent.conversationId }, [messageId]),
@@ -144,9 +169,7 @@ const readTheWeb = (agent: Agent, turnId: string) =>
     (journal) => {
       if (!journal.ok) return undefined;
 
-      return journal.value.some((record) =>
-        record.message.parts.some((part) => WEB_READS.has(calledTool(part) ?? "")),
-      );
+      return journal.value.some((record) => record.message.parts.some(readsWeb));
     },
   );
 
