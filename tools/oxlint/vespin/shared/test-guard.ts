@@ -28,17 +28,6 @@ export function literalText(node: ESTree.Node | null | undefined): string | unde
   return undefined;
 }
 
-export function calleeName(callee: ESTree.Node): string | undefined {
-  if (callee.type === "Identifier") return callee.name;
-  if (
-    callee.type === "MemberExpression" &&
-    !callee.computed &&
-    callee.property.type === "Identifier"
-  )
-    return callee.property.name;
-  return undefined;
-}
-
 export function nodesWithin(
   node: ESTree.Node | null | undefined,
   resolve: (name: string) => ESTree.Node | undefined = () => undefined,
