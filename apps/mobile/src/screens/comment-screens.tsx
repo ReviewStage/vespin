@@ -55,6 +55,7 @@ import { useMemberPictures } from "../member-pictures.js";
 import { useNewestNote } from "../newest-note.js";
 import { LINK_OPENS, useOpenLink } from "../open-link.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
+import { openingThread, sentBack, standingThread } from "../tasks/comment-refusals.js";
 import { LinkWorkspace } from "../tasks/link-standings.js";
 import {
   type CommentReply,
@@ -71,11 +72,7 @@ import {
   useTaskCommentsRead,
   useTaskCommentsRetry,
 } from "../tasks/use-comments.js";
-import {
-  type PageSpot,
-  usePageCommentStart,
-  useStandingPageThread,
-} from "../tasks/use-page-comments.js";
+import { type PageSpot, usePageCommentStart } from "../tasks/use-page-comments.js";
 import { type TaskOverview, useTaskOverview } from "../tasks/use-tasks.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider } from "../use-pictures.js";
@@ -219,20 +216,6 @@ const READING_DESCRIPTION = loadingWords("the description");
 
 const DESCRIPTION_UNREAD = readFailedWords("the description");
 
-type Reopening = {
-  readonly taskId: string;
-  readonly from: string;
-  readonly to: string;
-  readonly quote: string;
-  readonly again: string;
-};
-
-const standingThreads = new Map<string, (reopening: Reopening) => void>();
-
-const openingThreads = new Set<string>();
-
-const earlyRefusals = new Map<string, Reopening>();
-
 interface MeasuredBlock {
   readonly text: string;
   readonly block: StartSpan;
@@ -250,7 +233,6 @@ export function useCommentDraftsSignOut(signedIn: boolean): void {
       forgetStartDrafts();
       selectedSpans.clear();
       refusedBlocks.clear();
-      earlyRefusals.clear();
     }
 
     wasSignedIn.current = signedIn;
@@ -387,29 +369,7 @@ function CommentThread({
   const editField = useRef<PillFieldHandle | null>(null);
   const { editing } = commentActsOf;
 
-  useFocusEffect(
-    useCallback(() => {
-      const reopen = (reopening: Reopening) => {
-        const { taskId: task, ...span } = reopening;
-        router.replace({ pathname: COMMENT_ROUTE.NEW, params: { task, ...span } });
-      };
-
-      standingThreads.set(id, reopen);
-      openingThreads.delete(id);
-      const early = earlyRefusals.get(id);
-
-      if (early !== undefined) {
-        earlyRefusals.delete(id);
-        reopen(early);
-      }
-
-      return () => {
-        standingThreads.delete(id);
-      };
-    }, [id, router]),
-  );
-
-  useStandingPageThread(pageId === undefined ? undefined : id);
+  useFocusEffect(useCallback(() => standingThread(id, (to) => router.replace(to)), [id, router]));
 
   const agents = commentAgents([...(overview?.agents ?? []), ...(overview?.archived ?? [])]);
 
@@ -756,31 +716,18 @@ function NewDescriptionComment({ params }: { readonly params: NewCommentParams }
     const measured = held;
 
     const threadId = start.send(typed, (refused, noticed) => {
-      const reopening = { taskId: task, from, to, quote, again: refused.threadId };
-      const reopen = standingThreads.get(refused.threadId);
+      const { threadId: again, note } = refused;
+      const params = { task, from, to, quote, again };
+      refusedBlocks.set(again, measured);
 
-      if (reopen !== undefined || openingThreads.has(refused.threadId)) {
-        refusedBlocks.set(refused.threadId, measured);
-      }
+      if (sentBack(again, { pathname: COMMENT_ROUTE.NEW, params })) return;
+      refusedBlocks.delete(again);
 
-      if (reopen !== undefined) {
-        reopen(reopening);
-
-        return;
-      }
-
-      if (openingThreads.delete(refused.threadId)) {
-        earlyRefusals.set(refused.threadId, reopening);
-
-        return;
-      }
-
-      if (!noticed) alertFailure({ message: refused.note });
+      if (!noticed) alertFailure({ message: note });
     });
 
     if (threadId === undefined) return false;
-    earlyRefusals.delete(threadId);
-    openingThreads.add(threadId);
+    openingThread(threadId);
     router.replace({ pathname: COMMENT_ROUTE.THREAD, params: { id: threadId, task } });
 
     return true;

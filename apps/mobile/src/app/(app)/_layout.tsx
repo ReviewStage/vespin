@@ -50,6 +50,7 @@ import { useHoldPlacesStanding, useHoldSheetCovers } from "../../split-columns.j
 import { deduplicatePushRouter } from "../../stack-router.js";
 import { SpotlightIndex } from "../../system-activity/spotlight-index.js";
 import { useSystemActivity } from "../../system-activity/use-system-activity.js";
+import { useCommentRefusalsSignOut } from "../../tasks/comment-refusals.js";
 import { useHandedTaskSignOut } from "../../tasks/handed-task.js";
 import { usePageDraftsSignOut } from "../../tasks/use-page-comments.js";
 import { useComposerDraftsSync } from "../../use-composer-drafts-sync.js";
@@ -144,6 +145,7 @@ function RootKept({
   usePageDraftsSignOut(signedIn);
   useKeptStandingSignOut(signedIn);
   useCommentDraftsSignOut(signedIn);
+  useCommentRefusalsSignOut(signedIn);
   useHeldSendsSignOut(signedIn);
   useHandedAgentSignOut(signedIn);
   useHandedTaskSignOut(signedIn);
