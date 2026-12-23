@@ -21,7 +21,9 @@ appId: dev.vespin.ios
       id: "catch-up-deck"
 - takeScreenshot: catch-up-resting
 - tapOn:
-    id: "catch-up-pill"
+    text: "More"
+    above:
+      id: "catch-up-deck"
 - extendedWaitUntil:
     visible: "Open thread"
     timeout: 10000
@@ -29,7 +31,7 @@ appId: dev.vespin.ios
 - assertVisible: "Copy link"
 - assertVisible: "Mark as read"
 - assertVisible: "Later"
-- takeScreenshot: catch-up-pill-menu
+- takeScreenshot: catch-up-more-menu
 - tapOn: "Later"
 - extendedWaitUntil:
     visible: "Just set aside"
@@ -108,6 +110,10 @@ appId: dev.vespin.ios
 - assertVisible: "9 left"
 - assertVisible: ".*audit log line needs a schema change.*"
 - assertVisible: "Close"
+- assertVisible:
+    text: "More"
+    above:
+      id: "catch-up-deck"
 - takeScreenshot: catch-up-skipped
 - tapOn:
     text: "Undo"
