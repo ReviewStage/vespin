@@ -25,6 +25,7 @@ import {
   inboxClosedMessage,
   inboxStartTitle,
   inboxThreadMessage,
+  threadLineNoted,
 } from "@repo/features/inbox-wire";
 import { QUOTE_PLACE } from "@repo/features/message-preview-wire";
 import { READ_MARK } from "@repo/features/read-mark";
@@ -616,7 +617,7 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     const note = yield* chatThreadNote(agent.value, item.key);
     const chat = yield* replyChatOf(userId, agent.value, item, { text, clientKey });
     yield* steerAgent(agentSessions, writer, userId, agent.value, {
-      text: `${inboxThreadMessage(item, text)}${note}`,
+      text: threadLineNoted(inboxThreadMessage(item, text), item.key, note),
       attachments,
       clientKey,
       sender: yield* memberSenderOf(userId),

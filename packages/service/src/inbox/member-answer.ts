@@ -22,6 +22,7 @@ import {
   inboxAnswersReply,
   inboxHeardMessage,
   inboxTodoTicks,
+  threadLineNoted,
 } from "@repo/features/inbox-wire";
 import { setupAnsweredWords } from "@repo/features/setup-card-model";
 import { MESSAGE_CHANNEL, THREAD_LINE_EVENT, type ThreadLineMetadata } from "@repo/wire";
@@ -364,7 +365,9 @@ export const heardAs = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (line.askKey === undefined) return { text: line.text };
 
-  return { text: `${line.text}${yield* chatThreadNote(agent, line.askKey)}` };
+  const note = yield* chatThreadNote(agent, line.askKey);
+
+  return { text: threadLineNoted(line.text, line.askKey, note) };
 });
 
 export function replyChatOf(

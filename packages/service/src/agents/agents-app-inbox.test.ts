@@ -83,6 +83,7 @@ import {
   inboxTakenBackSchema,
   SETUP_CARD,
   setupSettleRefusal,
+  threadLineWords,
 } from "@repo/features/inbox-wire";
 import {
   INSTALLED_SKILL_SCOPE,
@@ -104,7 +105,7 @@ import { SETUP_RESULT } from "@repo/features/tool-call-model";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { APP_SETTING_SCHEMA, EXPERIMENT, SOUND_WHEN, WORKING_STYLE } from "@repo/settings";
 import { EXPERIMENT_ANCHOR, SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
-import type { WireBoundaryInput, WireValue } from "@repo/wire";
+import { THREAD_LINE_EVENT, type WireBoundaryInput, type WireValue } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
 import {
   Cause,
@@ -1445,6 +1446,38 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         );
         assert.ok(heard.includes(`message ${said.id} in thread a1b2c3d4:`), heard);
         assert.ok(heard.includes('Answering your ask \\"App icon: sign off?\\": Chose'), heard);
+      }),
+  );
+
+  it.effect(
+    "a Manager hears which chat message an ask stands on in the header of its answer and of a reply, never among the member's words",
+    () =>
+      Effect.gen(function* () {
+        const { post, message, transcript } = yield* askedOnManagerChat(fakeAgentSessions());
+        const { key } = APP_ICON_ASK;
+        const asked = yield* post({ ...CONNECT_GMAIL, key });
+        assert.ok(Result.isSuccess(asked));
+        const { id } = asked.success;
+
+        yield* message(id, {
+          text: "",
+          clientKey: randomUUID(),
+          answers: { ask: openAskOf(asked.success), reply: INBOX_REPLY.DECLINED },
+        });
+        yield* message(id, { text: "Maybe later.", clientKey: randomUUID() });
+
+        const { lines } = yield* transcript();
+        const answer = lines.find((line) => line?.includes("Thread answer on")) ?? "";
+        const reply = lines.find((line) => line?.includes("Thread message on")) ?? "";
+        const noted = `(key ${key}; this ask stands on your chat message ${key}: reply with chat_send in thread_ts ${key}):`;
+
+        assert.ok(answer.includes(noted), answer);
+        assert.ok(reply.includes(noted), reply);
+        assert.match(
+          threadLineWords(answer, THREAD_LINE_EVENT.ANSWER),
+          /^[^:]+ chose Not now, so nothing changed\.$/u,
+        );
+        assert.equal(threadLineWords(reply, THREAD_LINE_EVENT.MESSAGE), "Maybe later.");
       }),
   );
 

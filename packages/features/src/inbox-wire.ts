@@ -1624,6 +1624,15 @@ const KEY_CLOSES = "):";
 
 const PARAGRAPH = "\n\n";
 
+export function threadLineNoted(text: string, key: string, note: string): string {
+  if (note === "") return text;
+
+  return text.replace(
+    `${KEY_OPENS}${key}${KEY_CLOSES}`,
+    () => `${KEY_OPENS}${key}; ${note}${KEY_CLOSES}`,
+  );
+}
+
 export function threadLineWords(text: string, event: ThreadLineMetadata["event"]): string {
   const cut = text.indexOf(PARAGRAPH);
   const head = cut === -1 ? text : text.slice(0, cut);
