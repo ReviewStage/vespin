@@ -14,9 +14,10 @@ import {
   type QueuedMessageRow,
   refuseQueuedMessage,
 } from "@repo/database/models/agent-queue-store";
-import { type Agent, readAgentOfConversation } from "@repo/database/models/agent-store";
+import { type Agent, readAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import type { HandedFile } from "@repo/database/models/attached-file-parts";
 import { latestTurnsOfReached } from "@repo/database/models/message-reads";
+import type { WaitedTurn } from "@repo/database/models/turn-state";
 import { type SettledAgentTurn, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { QUEUE_PAUSE, type QueuePause } from "@repo/features/agent-queue-wire";
@@ -45,7 +46,7 @@ import {
 } from "./carry-on.js";
 import { type QueueSessions, routedSessions } from "./runtime-sessions.js";
 import { agentFailureOf, statusOfStanding } from "./status.js";
-import { STEER_DELIVERY, steerAgentWritten } from "./steer.js";
+import { handWaitedTurnsOn, STEER_DELIVERY, steerAgentWritten } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 class CloudSandboxDiskFull extends Data.TaggedError("CloudSandboxDiskFull")<{
@@ -238,6 +239,17 @@ const handOnQueue = Effect.fn("web/handOnQueue")(function* (
 
   if (Option.isSome(claimed)) yield* sendClaimed(sessionsFor, agent, claimed.value);
 });
+
+export const resumedWithQueue = (agent: Agent) =>
+  Effect.fnUntraced(function* (released: readonly WaitedTurn[]) {
+    yield* handWaitedTurnsOn(released);
+    const now = yield* readAgent(agent.userId, agent.id);
+
+    if (Option.isNone(now)) return;
+    const claimed = yield* claimQueueHead(agent.id);
+
+    if (Option.isSome(claimed)) yield* sendClaimed(routedSessions, now.value, claimed.value);
+  });
 
 export const queueAtTouch = Effect.fn("web/queueAtTouch")(function* (
   sessionsFor: QueueSessions,

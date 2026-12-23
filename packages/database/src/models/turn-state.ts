@@ -832,6 +832,34 @@ const pushQueued = SqlSchema.void({
     ),
 });
 
+function releasedEarlyAt(at: Date) {
+  return {
+    waitsUntil: null,
+    capFrom: sql`case when ${turns.capFrom} > ${at.toISOString()}::timestamptz then ${at.toISOString()}::timestamptz else ${turns.capFrom} end`,
+    leaseUntil: sql`case when ${turns.status} = ${TURN_STATUS.RUNNING} then ${progressBy(at).toISOString()}::timestamptz else ${turns.leaseUntil} end`,
+  };
+}
+
+const releaseConversationWaits = SqlSchema.findAll({
+  Request: Schema.Struct({ conversationId: Schema.String, at: Schema.Date }),
+  Result: WaitedTurnSchema,
+  execute: ({ conversationId, at }) =>
+    Database.use((db) =>
+      db
+        .update(turns)
+        .set(releasedEarlyAt(at))
+        .where(
+          and(eq(turns.conversationId, conversationId), waitingTurn(), isNotNull(turns.waitsUntil)),
+        )
+        .returning({
+          userId: turns.userId,
+          conversationId: turns.conversationId,
+          turnId: turns.id,
+          status: turns.status,
+        }),
+    ),
+});
+
 const releasePlanWaits = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, at: Schema.Date }),
   Result: WaitedTurnSchema,
@@ -839,11 +867,7 @@ const releasePlanWaits = SqlSchema.findAll({
     Database.use((db) =>
       db
         .update(turns)
-        .set({
-          waitsUntil: null,
-          capFrom: sql`case when ${turns.capFrom} > ${at.toISOString()}::timestamptz then ${at.toISOString()}::timestamptz else ${turns.capFrom} end`,
-          leaseUntil: sql`case when ${turns.status} = ${TURN_STATUS.RUNNING} then ${progressBy(at).toISOString()}::timestamptz else ${turns.leaseUntil} end`,
-        })
+        .set(releasedEarlyAt(at))
         .where(
           and(
             inArray(turns.status, [TURN_STATUS.RUNNING, TURN_STATUS.QUEUED]),
@@ -1542,16 +1566,28 @@ export function overdueWaitedTurns(
   return findOverdueWaited({ before, limit });
 }
 
+const releasedDeadlinesArmed = (released: readonly WaitedTurn[], at: Date) =>
+  Effect.forEach(
+    released.filter((turn) => turn.status === TURN_STATUS.RUNNING),
+    (turn) => armedTurnDeadline(turn.turnId, progressBy(at)),
+    { discard: true },
+  );
+
 export function releasePlanWaitedTurns(
   userId: string,
   at: Date,
 ): TurnStateEffect<readonly WaitedTurn[]> {
   return Effect.tap(releasePlanWaits({ userId, at }), (released) =>
-    Effect.forEach(
-      released.filter((turn) => turn.status === TURN_STATUS.RUNNING),
-      (turn) => armedTurnDeadline(turn.turnId, progressBy(at)),
-      { discard: true },
-    ),
+    releasedDeadlinesArmed(released, at),
+  );
+}
+
+export function releaseConversationWaitedTurns(
+  conversationId: string,
+  at: Date,
+): TurnStateEffect<readonly WaitedTurn[]> {
+  return Effect.tap(releaseConversationWaits({ conversationId, at }), (released) =>
+    releasedDeadlinesArmed(released, at),
   );
 }
 

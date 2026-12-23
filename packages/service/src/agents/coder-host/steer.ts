@@ -112,6 +112,7 @@ import {
   routedSessions,
 } from "./runtime-sessions.js";
 import { switchedBeforeSend } from "./switch.js";
+import { turnExecuting } from "./switch-pending.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 import { TURN_PUBLISH, turnPublished } from "./turn-delivery.js";
 
@@ -552,8 +553,8 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
 
   const standing = Option.getOrUndefined(routing);
 
-  if (standing?.pendingSwitch != null && (yield* Effect.fromResult(read.running)) === undefined) {
-    const switched = yield* switchedBeforeSend(agent, standing.runtime);
+  if (standing?.pendingSwitch != null && !turnExecuting(yield* Effect.fromResult(read.running))) {
+    const switched = yield* switchedBeforeSend(agent, standing.runtime, handWaitedTurnsOn);
 
     if (Option.isSome(switched)) {
       return yield* steerAgentWritten(
@@ -574,7 +575,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
 
     const pending = Option.getOrUndefined(routing)?.pendingSwitch ?? null;
 
-    if (pending !== null && (yield* Effect.fromResult(read.running)) !== undefined) {
+    if (pending !== null && turnExecuting(yield* Effect.fromResult(read.running))) {
       return yield* heldBehindSwitch(userId, agent, steered);
     }
   }

@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { RUNNER_END, RUNNER_EVENT } from "@repo/agent-runner/protocol";
 import { Database, type DatabaseServices, type StoreFailure } from "@repo/database/core/query";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
+import { agentQueueNow, queueSentLine } from "@repo/database/models/agent-queue-store";
 import {
   type Agent,
   createAgent,
+  latestTurnsOfReached,
   readAgent,
   readAgentRouting,
 } from "@repo/database/models/agent-store";
@@ -30,36 +33,50 @@ import {
   type ProviderKeyProvider,
 } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { MESSAGE_ROLE, SANDBOX_PROVIDER, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
+import {
+  MESSAGE_ROLE,
+  SANDBOX_PROVIDER,
+  TURN_ORIGIN,
+  TURN_STATUS,
+  type WireRecord,
+} from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
+import { noNetwork } from "@repo/wire/testing";
 import { GOAL_PART } from "@repo/wire/ui-messages";
 import { eq, sql } from "drizzle-orm";
-import { Clock, Effect, Layer, Option, Redacted, Result } from "effect";
+import { Clock, Duration, Effect, Layer, Option, Redacted, Result } from "effect";
 import { afterEach, vi } from "vitest";
 import { USER_ROLE } from "../../admin/admin-access.js";
 import { HOSTED_API_ERROR, type HostedApiError } from "../../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
+import { keptAfterResponse } from "../../http/after-response.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { text, transcriptRow } from "../../testing/agents-app-support.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import {
+  eventsRoute,
   instructionsHolding,
+  numbered,
   RIG_ENVIRONMENT,
   RIG_ORIGIN,
   rigKeyRing,
   sandboxLaunch,
+  writtenLine,
 } from "../../testing/runner-rig.js";
 import { runnerSandboxApi } from "../../testing/runner-sandbox-fake.js";
 import { agentChoiceWritten } from "../agent-change.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
+import type { TypedTurn } from "../sessions/agent-sessions.js";
 import { AgentImage } from "./agent-image.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
 import { codexSessions } from "./codex-sessions.js";
 import { geminiSessions } from "./gemini-sessions.js";
 import type { RunnerSessionsOptions } from "./runner-sessions.js";
-import { NativeAgentSessions } from "./runtime-sessions.js";
+import { NativeAgentSessions, routedSessions } from "./runtime-sessions.js";
+import { STEER_OUTCOME, steerAgentWritten } from "./steer.js";
 import { switchedAgent } from "./switch.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
+import { TURN_SENT, TurnQueue } from "./turn-delivery.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
@@ -67,6 +84,9 @@ const CLAUDE = "anthropic/claude-opus-5.5";
 const GPT = "openai/gpt-6.1-sol";
 const CURSOR = "cursor/composer-2.5";
 const GEMINI = "google/gemini-4-neon";
+
+const PROMPT = "Fix the invitations.";
+const NEXT = "Start with the emails.";
 
 const PG_MESSAGE_LIMIT_BYTES = 16 * 1024 * 1024;
 
@@ -210,7 +230,7 @@ const harnessesOf = (userId: string) =>
     const codex = yield* codexSessions(options).pipe(Effect.provide(built));
     const gemini = yield* geminiSessions(options).pipe(Effect.provide(built));
 
-    const reached = Layer.succeed(NativeAgentSessions, {
+    const sessions = Layer.succeed(NativeAgentSessions, {
       sessions: (runtime, account) =>
         account !== userId
           ? Option.none()
@@ -223,10 +243,72 @@ const harnessesOf = (userId: string) =>
                 : Option.none(),
     });
 
+    const reached = Layer.merge(sessions, noNetwork);
+
     const launches = Effect.forEach(api.commands, (command) => sandboxLaunch(userId, command));
 
-    return { api, sequence, claude, codex, gemini, reached, launches };
+    return { api, sequence, claude, codex, gemini, sessions, reached, launches };
   });
+
+const claudePlan = (userId: string, workspaceId: string) => {
+  const owner = {
+    userId,
+    provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+    kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+  };
+
+  return saveProviderKey(
+    userId,
+    workspaceId,
+    owner.provider,
+    owner.kind,
+    sealProviderKey(rigKeyRing(), owner, Redacted.make(`sk-ant-oat01-${randomUUID()}`)),
+    "sk-ant-oat…",
+    null,
+    new Date(0),
+  );
+};
+
+const CLAUDE_TOP = { parent_tool_use_id: null, session_id: "00000000-0000-4000-8000-000000000001" };
+
+const claudeLimited = (lineId: string, resetsAt: number): readonly unknown[] => [
+  { type: RUNNER_EVENT.ACCEPTED, uuid: lineId },
+  { type: "system", subtype: "init", ...CLAUDE_TOP },
+  {
+    type: "rate_limit_event",
+    rate_limit_info: {
+      status: "rejected",
+      rateLimitType: "five_hour",
+      resetsAt: resetsAt / 1000,
+    },
+    uuid: randomUUID(),
+    ...CLAUDE_TOP,
+  },
+  {
+    type: "assistant",
+    message: {
+      id: "msg_limit",
+      content: [{ type: "text", text: "You've hit your session limit" }],
+    },
+    error: "rate_limit",
+    uuid: randomUUID(),
+    ...CLAUDE_TOP,
+  },
+  { type: "result", subtype: "success", is_error: true, ...CLAUDE_TOP },
+  { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
+];
+
+const codexTurn = (method: string, turn: WireRecord) => ({
+  method,
+  params: { threadId: "00000000-0000-4000-8000-000000000002", turnId: "turn-1", turn },
+});
+
+const codexFinished = (lineIds: readonly string[]): readonly unknown[] => [
+  ...lineIds.map((uuid) => ({ type: RUNNER_EVENT.ACCEPTED, uuid })),
+  codexTurn("turn/started", { id: "turn-1" }),
+  codexTurn("turn/completed", { id: "turn-1", status: "completed" }),
+  { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
+];
 
 const agentNow = (agent: Agent) =>
   Effect.map(readAgent(agent.userId, agent.id), (read) => Option.getOrThrow(read));
@@ -321,7 +403,12 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
       yield* refusedCase.standing?.(agent) ?? Effect.void;
 
       const switched = yield* Effect.result(
-        switchedAgent(userId, agent, { model: refusedCase.to, effort: "high" }).pipe(
+        switchedAgent(
+          userId,
+          agent,
+          { model: refusedCase.to, effort: "high" },
+          () => Effect.void,
+        ).pipe(
           Effect.provide(reached),
           refusedCase.deployment === undefined
             ? (effect) => effect
@@ -417,6 +504,182 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
         row.kept,
       );
     }),
+  );
+
+  it.effect.each([
+    { name: "resumes its prompt", queued: false, followUp: false, texts: [PROMPT] },
+    {
+      name: "resumes its prompt and hands over the queued message",
+      queued: true,
+      followUp: false,
+      texts: [PROMPT, NEXT],
+    },
+    {
+      name: "resumes its prompt and takes a message sent before the switch lands",
+      queued: false,
+      followUp: true,
+      texts: [PROMPT, NEXT],
+    },
+  ])("a switch while a turn waits out a usage limit applies at once and $name", (row) =>
+    Effect.gen(function* () {
+      const { userId, agent } = yield* accountWith({
+        keys: [PROVIDER_KEY_PROVIDER.OPENAI],
+        model: CLAUDE,
+      });
+
+      yield* claudePlan(userId, agent.organizationId);
+      const harnesses = yield* harnessesOf(userId);
+      const post = yield* eventsRoute(harnesses.sessions);
+      const sent = yield* writtenLine(agent, PROMPT);
+      const opened = yield* harnesses.claude.open(sent);
+      assert.ok("sessionId" in opened, JSON.stringify(opened));
+      yield* harnesses.claude.deliverTurn(opened.sessionId, agent.conversationId);
+      const [limitedOn] = harnesses.api.commands;
+      assert.ok(limitedOn !== undefined);
+      const first = yield* sandboxLaunch(userId, limitedOn);
+      const resetsAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(Duration.hours(1));
+      const limited = numbered(first.firstSequence, claudeLimited(sent.lineId, resetsAt));
+      harnesses.sequence.next = first.firstSequence + limited.length;
+      assert.equal(yield* post(first, limited), 200);
+
+      const latest = Effect.map(latestTurnsOfReached([agent.conversationId]), (read) =>
+        read.get(agent.conversationId),
+      );
+
+      const paused = yield* latest;
+      assert.equal(paused?.waitsUntil?.getTime(), resetsAt);
+
+      const next = {
+        text: NEXT,
+        clientKey: randomUUID(),
+        sender: { kind: MESSAGE_SENDER.MEMBER, userId },
+      } as const;
+
+      if (row.queued) {
+        yield* queueSentLine(agent.id, userId, {
+          id: randomUUID(),
+          sendKey: next.clientKey,
+          text: next.text,
+          line: { sender: next.sender },
+        });
+      }
+
+      const kept = keptAfterResponse();
+
+      yield* agentChoiceWritten(userId, agent, { model: GPT, effort: "high" }).pipe(
+        Effect.provide(
+          row.followUp ? Layer.merge(harnesses.reached, kept.layer) : harnesses.reached,
+        ),
+      );
+
+      if (row.followUp) {
+        const written = yield* Effect.flatMap(routedSessions<TypedTurn>(userId), (sessions) =>
+          steerAgentWritten(sessions, storeWriter({ tools: CODER_TOOL_SET }), userId, agent, next),
+        ).pipe(Effect.provide(harnesses.reached));
+
+        assert.equal(written.outcome, STEER_OUTCOME.SENT);
+        yield* kept.run;
+      }
+
+      const [, resumedOn, ...further] = harnesses.api.commands;
+      assert.ok(resumedOn !== undefined);
+      assert.equal(further.length, 0);
+      const second = yield* sandboxLaunch(userId, resumedOn);
+
+      const handed = (yield* runnerLinesPast(userId, agent.id, {
+        launch: second.firstSequence,
+        after: 0,
+        limit: 50,
+      })).map((line) => line.text);
+
+      const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
+
+      const finished = numbered(
+        second.firstSequence,
+        codexFinished(
+          row.texts.length === 1 ? [sent.lineId] : [sent.lineId, sentLineId(next.clientKey)],
+        ),
+      );
+
+      assert.equal(yield* post(second, finished), 200);
+      const ended = yield* latest;
+
+      assert.deepEqual(
+        {
+          texts: second.texts,
+          replays: handed.filter((line) => line.includes("The developer switched you from")).length,
+          runtime: routing.runtime,
+          pending: routing.pendingSwitch,
+          queued: (yield* agentQueueNow(agent.id)).messages.length,
+          sameTurn: ended?.id === paused?.id,
+          status: ended?.status,
+        },
+        {
+          texts: row.texts,
+          replays: 1,
+          runtime: CONVERSATION_RUNTIME.CODEX,
+          pending: null,
+          queued: 0,
+          sameTurn: true,
+          status: TURN_STATUS.SETTLED,
+        },
+      );
+    }),
+  );
+
+  it.effect(
+    "a switch while a turn waits for its limit's reset before it ever started hands its message to the new harness",
+    () =>
+      Effect.gen(function* () {
+        const { userId, agent } = yield* accountWith({ keys: EVERY_KEY, model: CLAUDE });
+        const harnesses = yield* harnessesOf(userId);
+        const target = { userId, conversationId: agent.conversationId };
+        const sent = yield* writtenLine(agent, PROMPT);
+        const opened = yield* harnesses.claude.open(sent);
+        assert.ok("sessionId" in opened, JSON.stringify(opened));
+        yield* harnesses.claude.deliverTurn(opened.sessionId, agent.conversationId);
+        const [refused] = harnesses.api.commands;
+        assert.ok(refused !== undefined);
+        harnesses.api.exit(refused, 1);
+
+        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+        const now = yield* Clock.currentTimeMillis;
+        yield* writer.holdQueuedTurns(
+          target,
+          new Date(now + Duration.toMillis(Duration.hours(1))),
+          Duration.toMillis(Duration.hours(1)),
+        );
+
+        const published: string[] = [];
+
+        yield* agentChoiceWritten(userId, agent, { model: GPT, effort: "high" }).pipe(
+          Effect.provide(harnesses.reached),
+          Effect.provideService(TurnQueue, {
+            publish: (turn) =>
+              Effect.sync(() => {
+                published.push(turn.turnId);
+
+                return TURN_SENT.SENT;
+              }),
+          }),
+        );
+
+        const turn = (yield* latestTurnsOfReached([agent.conversationId])).get(
+          agent.conversationId,
+        );
+
+        assert.deepEqual(published, [turn?.id]);
+        yield* harnesses.codex.deliverTurn(opened.sessionId, agent.conversationId);
+        const resumedOn = harnesses.api.commands.at(-1);
+        assert.ok(resumedOn !== undefined && resumedOn !== refused);
+        const launched = yield* sandboxLaunch(userId, resumedOn);
+        const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
+
+        assert.deepEqual(
+          [routing.runtime, launched.texts, turn?.waitsUntil],
+          [CONVERSATION_RUNTIME.CODEX, [PROMPT], null],
+        );
+      }),
   );
 
   it.effect(
