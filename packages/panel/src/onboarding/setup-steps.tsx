@@ -219,6 +219,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   const setAt = (step: number) => move({ at: step });
   const [agent, setAgent] = useState(false);
   const [reached, setReached] = useState<GitHubReached | undefined>(undefined);
+  const [tokenOpen, setTokenOpen] = useState(false);
   const onConnected = useCallback((connected: boolean) => setAgent(connected), []);
   const reachedNow = useRef<GitHubReached | undefined>(undefined);
 
@@ -504,7 +505,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
           <AuthStepFoot
             at={at + 1}
             total={steps.length}
-            onBack={back}
+            onBack={tokenOpen ? () => setTokenOpen(false) : back}
             onSkip={connected || leftUnread || approvalPending ? undefined : skip}
             next={
               connected
@@ -517,7 +518,13 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
         }
       >
         {workspaceId === undefined ? null : (
-          <GitHubInstallStep key={workspaceId} workspaceId={workspaceId} onReached={onReached} />
+          <GitHubInstallStep
+            key={workspaceId}
+            workspaceId={workspaceId}
+            tokenOpen={tokenOpen}
+            onTokenOpen={setTokenOpen}
+            onReached={onReached}
+          />
         )}
       </AuthPage>
     ) : (
