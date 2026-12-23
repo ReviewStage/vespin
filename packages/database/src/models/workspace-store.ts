@@ -794,10 +794,6 @@ export function agentVisibleTo(userId: string): SQL {
   return sql`(${agentReachableBy(userId)} and ${agentTaskReachedBy(userId)})`;
 }
 
-export function agentMessageableBy(userId: string): SQL {
-  return sql`(${memberOfWorkspace(userId, agentTable.organizationId)} and ${agentSeenBy(userId)} and ${agentTaskReachedBy(userId)})`;
-}
-
 function agentTaskReachedBy(userId: string): SQL {
   const taskReached = exists(
     queryBuilder

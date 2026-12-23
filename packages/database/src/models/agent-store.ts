@@ -138,7 +138,6 @@ import { TaskAgentUnstopped } from "./task-store.js";
 import {
   AGENT_IS_PRIVATE,
   AGENT_PRIVATE_MANAGER_ID,
-  agentMessageableBy,
   agentReachableBy,
   agentVisibleTo,
   isWorkspaceMember,
@@ -2436,7 +2435,7 @@ const findMessageableAgent = findRowOption({
       db
         .select(AGENT_COLUMNS)
         .from(agentTable)
-        .where(and(eq(agentTable.id, agentId), agentMessageableBy(userId)))
+        .where(and(eq(agentTable.id, agentId), agentVisibleTo(userId)))
         .limit(1),
     ),
 });
