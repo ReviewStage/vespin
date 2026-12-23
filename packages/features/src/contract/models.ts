@@ -6,7 +6,7 @@ import { HOSTED_SERVICE_PATH } from "../service-paths.js";
 import { workspaceIdSchema } from "../task-wire.js";
 import { declaredProcedure, exactInput } from "./base.js";
 
-export const modelsRequestSchema = EffectSchema.Struct({
+const modelsRequestSchema = EffectSchema.Struct({
   workspaceId: EffectSchema.optionalKey(workspaceIdSchema),
 });
 
