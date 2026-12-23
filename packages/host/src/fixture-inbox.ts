@@ -105,14 +105,12 @@ import {
   INBOX_FIELD,
   INBOX_MESSAGE_AUTHOR,
   INBOX_OPTION_MEDIA,
-  INBOX_PRIORITY_TIER,
   INBOX_REPLY,
   INBOX_STATUS,
   INBOX_TAKE_BACK,
   INBOX_WIRE_VERSION,
   type InboxItem,
   type InboxMessage,
-  type InboxPriority,
   inboxReadAskSchema,
 } from "@repo/features/inbox-wire";
 import {
@@ -264,7 +262,6 @@ import {
   type WorkspaceMachine,
   type WorkspaceMembersAnswer,
 } from "@repo/features/workspace-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { TURN_STATUS } from "@repo/wire";
 import { Array as Arr, Option, Schema } from "effect";
 import { ACT_KIND } from "./acts.js";
@@ -439,7 +436,6 @@ const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX_MANAGER_ASKED,
   RUN_PROFILE.INBOX_ASKS,
   RUN_PROFILE.INBOX_DEVICE_MESSAGES,
-  RUN_PROFILE.INBOX_PRIORITY,
   RUN_PROFILE.PERSON,
   RUN_PROFILE.TASKS_OPEN,
   RUN_PROFILE.LIVED_IN,
@@ -4799,126 +4795,12 @@ const REPOSITORIES: GitHubRepositoriesAnswer = {
   installationUrl: "https://github.com/apps/vespin/installations/new",
 };
 
-const PRIORITY_RANKING = {
-  rankingId: "5f0c2b7e-9d4a-4e6b-8a31-2c7d9e1f4a60",
-  rankedAt: LANDED - 12 * MINUTE,
-} as const;
-
-type FixtureRank = Omit<InboxPriority, "rankingId" | "rankedAt" | "position">;
-
-const ROUNDING_RULES = {
-  tier: INBOX_PRIORITY_TIER.LATER,
-  reason: "One rounding rule settles both",
-  bundle: "Rounding rules",
-} as const;
-
-const RANKED_IN_ORDER: readonly (readonly [string, FixtureRank])[] = [
-  [fixtureId(60), { tier: INBOX_PRIORITY_TIER.NOW, reason: "Unblocks today's release" }],
-  [fixtureId(2), { tier: INBOX_PRIORITY_TIER.NOW, reason: "Blocks the invites preview" }],
-  [fixtureId(61), { tier: INBOX_PRIORITY_TIER.NEXT, reason: "Sets what the release ships" }],
-  [fixtureId(1), { tier: INBOX_PRIORITY_TIER.NEXT, reason: "Teammate invitations waits on it" }],
-  [fixtureId(11), { tier: INBOX_PRIORITY_TIER.NEXT, reason: "The digest can't send until then" }],
-  [fixtureId(22), ROUNDING_RULES],
-  [fixtureId(23), ROUNDING_RULES],
-  [fixtureId(12), { tier: INBOX_PRIORITY_TIER.LATER, reason: "Copy, with no deadline" }],
-  [fixtureId(3), { tier: INBOX_PRIORITY_TIER.LATER, reason: "Needed before the rate limit" }],
-  [fixtureId(6), { tier: INBOX_PRIORITY_TIER.LATER, reason: "A design call, no deadline" }],
-  [fixtureId(10), { tier: INBOX_PRIORITY_TIER.LATER, reason: "A recording to review" }],
-];
-
-const RERANKED_IN_ORDER: readonly (readonly [string, FixtureRank])[] = [
-  ...RANKED_IN_ORDER.slice(0, 2),
-  [fixtureId(4), { tier: INBOX_PRIORITY_TIER.NOW, reason: "Members can be added twice" }],
-  ...RANKED_IN_ORDER.slice(2, 7),
-  [fixtureId(24), ROUNDING_RULES],
-  ...RANKED_IN_ORDER.slice(7, 8),
-  [fixtureId(5), { tier: INBOX_PRIORITY_TIER.LATER, reason: "Copy, with no deadline" }],
-  ...RANKED_IN_ORDER.slice(8),
-];
-
-function numbered(
-  ranks: readonly (readonly [string, FixtureRank])[],
-): ReadonlyMap<string, Omit<InboxPriority, "rankingId" | "rankedAt">> {
-  return new Map(ranks.map(([itemId, rank], at) => [itemId, { ...rank, position: at + 1 }]));
-}
-
-const RANKED_ASKS = numbered(RANKED_IN_ORDER);
-
-const RERANKED_ASKS = numbered(RERANKED_IN_ORDER);
-
-const RERANKING_ID = "8e3d1a4f-2b6c-4d7e-9f80-3a5b6c7d8e91";
-
-let rerankedAt: number | undefined;
-
-const rankedItems = new WeakMap<
-  readonly InboxItem[],
-  Map<number | undefined, readonly InboxItem[]>
->();
-
-function ranked(items: readonly InboxItem[]): readonly InboxItem[] {
-  const byRanking = rankedItems.get(items) ?? new Map<number | undefined, readonly InboxItem[]>();
-  rankedItems.set(items, byRanking);
-  const kept = byRanking.get(rerankedAt);
-
-  if (kept !== undefined) return kept;
-
-  const ranking =
-    rerankedAt === undefined
-      ? { ranks: RANKED_ASKS, at: PRIORITY_RANKING }
-      : { ranks: RERANKED_ASKS, at: { rankingId: RERANKING_ID, rankedAt: rerankedAt } };
-
-  const made = items.map((each) => {
-    const rank = ranking.ranks.get(each.id);
-
-    return rank === undefined ? each : { ...each, priority: { ...ranking.at, ...rank } };
-  });
-
-  byRanking.set(rerankedAt, made);
-
-  return made;
-}
-
-function priorityAppState(state: AppStateSnapshot): AppStateSnapshot {
-  const read = state[LIVE_READ.INBOX_ITEMS].rows;
-
-  if (read === undefined) return state;
-
-  const rows = {
-    ...read,
-    [INBOX_SCOPE_KIND.TASK]: Object.fromEntries(
-      Object.entries(read[INBOX_SCOPE_KIND.TASK]).map(([taskId, items]) => [taskId, ranked(items)]),
-    ),
-    agents: Object.fromEntries(
-      Object.entries(read.agents ?? {}).map(([agentId, items]) => [agentId, ranked(items)]),
-    ),
-  };
-
-  return {
-    ...state,
-    ...(state.settings === undefined
-      ? undefined
-      : {
-          settings: {
-            ...state.settings,
-            experiments: {
-              ...state.settings.experiments,
-              [EXPERIMENT.INBOX_VIEWS]: true,
-              [EXPERIMENT.INBOX_PRIORITY_VIEW]: true,
-            },
-          },
-        }),
-    [LIVE_READ.INBOX_ITEMS]: { ...state[LIVE_READ.INBOX_ITEMS], rows },
-  };
-}
-
 export function inboxAppState(
   state: AppStateSnapshot,
   workspaceIds: readonly string[],
 ): AppStateSnapshot {
   if (!STAGED_PROFILES.has(state.run.profile)) return state;
   const laid = stagedInboxAppState(state, workspaceIds);
-
-  if (state.run.profile === RUN_PROFILE.INBOX_PRIORITY) return priorityAppState(laid);
 
   return state.run.profile === RUN_PROFILE.INBOX_DEVICE_MESSAGES
     ? deviceMessagesAppState(laid, DEVICE_ITEMS, DEVICE_MARKS, DEVICE_UNTWINNED)
@@ -5624,107 +5506,6 @@ export function threadRemindersAppState(
   );
 
   return { ...state, [LIVE_READ.MANAGER_THREADS]: laid };
-}
-
-const FIXTURE_RANKING = {
-  ID: "7f3c2a10-5b6e-4c8d-9a1f-2e4b6c8d0a12",
-  RERANKED_ID: "7f3c2a10-5b6e-4c8d-9a1f-2e4b6c8d0a13",
-  AT: LANDED - 20 * MINUTE,
-  NOW: 2,
-  NEXT: 3,
-  BUNDLE: "Approvals",
-  BUNDLED: 2,
-  REASONS: [
-    "Unblocks the release",
-    "Two agents wait on this",
-    "Quick yes or no",
-    "Customer is waiting",
-    "Needs your review",
-    "Low risk, can batch",
-    "Same approval as the rest",
-    "Same approval as the rest",
-  ],
-} as const;
-
-export type FixtureRanks = ReadonlyMap<string, InboxPriority>;
-
-function openFeedItems(
-  state: Pick<AppStateSnapshot, typeof LIVE_READ.INBOX_ITEMS>,
-): readonly InboxItem[] {
-  const { rows } = state[LIVE_READ.INBOX_ITEMS];
-
-  if (rows === undefined) return [];
-
-  const held = [
-    ...Object.values(rows[INBOX_SCOPE_KIND.TASK]),
-    ...Object.values(rows.agents ?? {}),
-  ].flat();
-
-  return held
-    .filter((item) => item.status === INBOX_STATUS.OPEN)
-    .toSorted((a, b) => b.postedAt - a.postedAt || a.id.localeCompare(b.id));
-}
-
-function ranksOf(
-  items: readonly InboxItem[],
-  ranking: { readonly rankingId: string; readonly rankedAt: number },
-): FixtureRanks {
-  const bundledFrom = items.length - FIXTURE_RANKING.BUNDLED;
-
-  return new Map(
-    items.map((item, position) => {
-      const tier =
-        position < FIXTURE_RANKING.NOW
-          ? INBOX_PRIORITY_TIER.NOW
-          : position < FIXTURE_RANKING.NOW + FIXTURE_RANKING.NEXT
-            ? INBOX_PRIORITY_TIER.NEXT
-            : INBOX_PRIORITY_TIER.LATER;
-
-      const bundled =
-        tier === INBOX_PRIORITY_TIER.LATER && position >= bundledFrom
-          ? { bundle: FIXTURE_RANKING.BUNDLE }
-          : undefined;
-
-      return [
-        item.id,
-        {
-          ...ranking,
-          position,
-          tier,
-          reason:
-            FIXTURE_RANKING.REASONS[position % FIXTURE_RANKING.REASONS.length] ??
-            FIXTURE_RANKING.REASONS[0],
-          ...bundled,
-        },
-      ];
-    }),
-  );
-}
-
-export function fixtureFirstRanks(state: AppStateSnapshot): FixtureRanks {
-  const [, ...ranked] = openFeedItems(state);
-
-  return ranksOf(ranked, { rankingId: FIXTURE_RANKING.ID, rankedAt: FIXTURE_RANKING.AT });
-}
-
-export function fixtureRerankedRanks(
-  state: Pick<AppStateSnapshot, typeof LIVE_READ.INBOX_ITEMS>,
-  rankedAt: number,
-): FixtureRanks {
-  return ranksOf(openFeedItems(state), { rankingId: FIXTURE_RANKING.RERANKED_ID, rankedAt });
-}
-
-export function inboxPriorityAppState(
-  state: AppStateSnapshot,
-  ranks: FixtureRanks,
-): AppStateSnapshot {
-  if (ranks.size === 0) return state;
-
-  return feedItemsChanged(state, (item) => {
-    const priority = ranks.get(item.id);
-
-    return priority === undefined || item.priority === priority ? item : { ...item, priority };
-  });
 }
 
 export function inboxRemindersAppState(
@@ -7618,11 +7399,6 @@ const ANSWERS: StagedAnswers = {
     const replied = { ...thread, entries: [...thread.entries, reply] };
 
     return { thread: keepChanged(replied) };
-  },
-  [ACT_KIND.AGENTS_INBOX_RANK_NOW]: () => {
-    rerankedAt ??= Date.now();
-
-    return { queued: true };
   },
   [ACT_KIND.AGENTS_INBOX_READ_ALL]: () => ({
     marked: [...INBOXES.values()].flat().filter(({ unread }) => unread === true).length,

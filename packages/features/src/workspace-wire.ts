@@ -296,6 +296,17 @@ export const workspaceTokenRepositoryRequestSchema = EffectSchema.Struct({
   added: EffectSchema.Boolean,
 });
 
+const TOKEN_REPOSITORIES_MAX = 500;
+
+export const workspaceTokenRepositoriesRequestSchema = EffectSchema.Struct({
+  workspaceId: workspaceIdSchema,
+  repositories: EffectSchema.Array(githubRepositoryFullNameSchema).check(
+    EffectSchema.isMinLength(1),
+    EffectSchema.isMaxLength(TOKEN_REPOSITORIES_MAX),
+  ),
+  added: EffectSchema.Boolean,
+});
+
 export const workspaceAppRepositoryRequestSchema = EffectSchema.Struct({
   workspaceId: workspaceIdSchema,
   repository: githubRepositoryFullNameSchema,

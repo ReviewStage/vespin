@@ -75,6 +75,7 @@ export interface TokenRepositories {
   readonly listed: readonly WorkspaceTokenRepository[];
   readonly retry: () => void;
   readonly change: (repository: string, added: boolean) => Promise<string | undefined>;
+  readonly changeEvery: (repositories: readonly string[], added: boolean) => void;
   readonly remove: (repository: string) => void;
 }
 
@@ -93,6 +94,10 @@ export function useTokenRepositories(workspaceId: string): TokenRepositories {
     actMutation(ACT_KIND.WORKSPACE_TOKEN_REPOSITORY_SET),
   );
 
+  const { mutate: changeTokenRepositories } = useMutation(
+    actMutation(ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_SET),
+  );
+
   const { mutate: removeTokenRepository } = useMutation(
     pressMutation(ACT_KIND.WORKSPACE_TOKEN_REPOSITORY_SET),
   );
@@ -107,6 +112,12 @@ export function useTokenRepositories(workspaceId: string): TokenRepositories {
         (refused: Error) => refused.message,
       ),
     [changeTokenRepository, workspaceId],
+  );
+
+  const changeEvery = useCallback(
+    (repositories: readonly string[], added: boolean) =>
+      changeTokenRepositories({ workspaceId, repositories, added }),
+    [changeTokenRepositories, workspaceId],
   );
 
   const remove = useCallback(
@@ -125,6 +136,7 @@ export function useTokenRepositories(workspaceId: string): TokenRepositories {
     listed: read.data ?? NONE_LISTED,
     retry: () => retry({ workspaceId }),
     change,
+    changeEvery,
     remove,
   };
 }

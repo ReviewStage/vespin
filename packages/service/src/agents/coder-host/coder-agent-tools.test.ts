@@ -22,6 +22,7 @@ import {
 import { listRevisions } from "@repo/database/models/description-revisions";
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
+import { listManagerMembers } from "@repo/database/models/manager-member-store";
 import {
   listMemories,
   listPinnedMemories,
@@ -213,7 +214,7 @@ import { REACT_TO_AGENT_REFUSAL } from "./agent-react.js";
 import { CODER_REFUSAL } from "./bounds.js";
 import { DESCRIPTION_EDIT_REFUSAL } from "./description-edit.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
-import { runCreateManager } from "./manager-create.js";
+import { CREATE_MANAGER_REFUSAL, runCreateManager } from "./manager-create.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import type { SummaryModelOf } from "./replay-summary.js";
 import { NativeAgentSessions, sessionsRouter } from "./runtime-sessions.js";
@@ -787,6 +788,7 @@ test("list_agents names every other agent of the caller's workspace, on any task
     model: OPUS,
     modelName: "Opus 5.5",
     effort: "high",
+    isPrivate: false,
     activity: null,
     lastActivityAt: null,
   };
@@ -2824,27 +2826,55 @@ test("message_agent hands another agent of the workspace the words under the sen
   assert.equal(agentSessions.sent.length, sentBefore);
 });
 
-test("message_agent from a Chief of Staff closes on how to answer it only for its own member's agent, and tells it a teammate's Manager cannot answer", async () => {
-  const { workspaceId, agents } = await openWorkspaces();
+test("a Chief of Staff and a teammate's public Manager message each other, while a teammate's coding agent and private Manager never reach it, and none of them reads it", async () => {
+  const { workspaceId, elsewhere, agents } = await openWorkspaces();
   const served = agents.caller.userId;
   const teammate = agents.teammates.userId;
   const chief = await managerOn(served, workspaceId, MANAGER_ROLE.CHIEF_OF_STAFF);
   const manager = await managerOn(teammate, workspaceId);
+  const secret = await database.run(openPrivateManager(teammate, workspaceId));
+  const secretSession = sessionId();
+
+  const claimed = await database.run(claimRuntimeSession(secret, secretSession, new Date(NOW)));
+  expect(claimed).toBe(true);
+
   const agentSessions = await fakeCoderSessions(workspaceId);
-  const asChief = await peerCaller(hostOf(), chief, agentSessions.services);
-  const asManager = await peerCaller(hostOf(), manager, agentSessions.services);
+  const caller = (agent: CallingAgent) => peerCaller(hostOf(), agent, agentSessions.services);
+  const asChief = await caller(chief);
+  const asManager = await caller(manager);
+  const chiefId = await idOfAgent(chief);
+  const managerId = await idOfAgent(manager);
+  const noAgent = { status: ACTION_RESULT_STATUS.REJECTED, reason: MESSAGE_AGENT_REFUSAL.NO_AGENT };
+  const lastWords = () => sentWords(agentSessions.sent.at(-1)?.body);
 
-  const idOf = async (agent: CallingAgent) =>
-    Option.getOrThrow(
-      await database.run(readAgentOfConversation(agent.userId, agent.conversationId)),
-    ).id;
+  const asked = await asChief(
+    AGENT_TOOL.MESSAGE_AGENT,
+    { agentId: managerId, text: NOTE },
+    "asked",
+  );
 
-  const chiefId = await idOf(chief);
-  const managerId = await idOf(manager);
+  expect(asked.status, JSON.stringify(asked)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+  expect(asked).not.toHaveProperty("note");
+  expect(lastWords().endsWith(`${NOTE}\n\n${agentMessageReplyLine(chiefId)}`)).toBe(true);
+
+  expect(await asManager(AGENT_TOOL.REACT_TO_AGENT, { agentId: chiefId, name: "eyes" })).toEqual({
+    status: ACTION_RESULT_STATUS.ACCEPTED,
+    messageId: asked.messageId,
+  });
+
+  const answered = await asManager(
+    AGENT_TOOL.MESSAGE_AGENT,
+    { agentId: chiefId, text: NOTE },
+    "answered",
+  );
+
+  expect(answered.status, JSON.stringify(answered)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+  expect(answered).not.toHaveProperty("note");
+  expect(lastWords().endsWith(`${NOTE}\n\n${agentMessageReplyLine(managerId)}`)).toBe(true);
 
   const oneWay = await asChief(
     AGENT_TOOL.MESSAGE_AGENT,
-    { agentId: managerId, text: NOTE },
+    { agentId: agents.teammates.id, text: NOTE },
     "one-way",
   );
 
@@ -2852,27 +2882,48 @@ test("message_agent from a Chief of Staff closes on how to answer it only for it
     status: ACTION_RESULT_STATUS.ACCEPTED,
     note: expect.stringContaining("cannot answer you with message_agent"),
   });
+  expect(agentMessageWords(lastWords())).toBe(NOTE);
+  expect(lastWords().endsWith(` to you:\n\n${NOTE}`)).toBe(true);
 
-  const oneWayWords = sentWords(agentSessions.sent.at(-1)?.body);
-  expect(oneWayWords.endsWith(` to you:\n\n${NOTE}`), oneWayWords).toBe(true);
-  expect(agentMessageWords(oneWayWords)).toBe(NOTE);
+  const handed = agentSessions.sent.length;
 
-  expect(
-    await asManager(AGENT_TOOL.MESSAGE_AGENT, { agentId: chiefId, text: NOTE }, "answer"),
-  ).toEqual({ status: ACTION_RESULT_STATUS.REJECTED, reason: MESSAGE_AGENT_REFUSAL.NO_AGENT });
+  for (const outside of [agents.teammates, { ...secret, sessionId: secretSession }]) {
+    const call = await caller(outside);
 
-  const twoWay = await asChief(
+    expect(
+      await call(AGENT_TOOL.MESSAGE_AGENT, { agentId: chiefId, text: NOTE }, randomUUID()),
+    ).toEqual(noAgent);
+  }
+
+  const elsewheresManager = await caller(await managerOn(agents.otherWorkspaces.userId, elsewhere));
+
+  for (const [call, agentId] of [
+    [elsewheresManager, chiefId],
+    [await caller(await managerOn(served, workspaceId)), secret.id],
+    [asChief, secret.id],
+  ] as const) {
+    expect(await call(AGENT_TOOL.MESSAGE_AGENT, { agentId, text: NOTE }, randomUUID())).toEqual(
+      noAgent,
+    );
+  }
+
+  const nearby = await asManager(
     AGENT_TOOL.MESSAGE_AGENT,
-    { agentId: agents.caller.id, text: NOTE },
-    "two-way",
+    { agentId: chiefId.slice(0, 8), text: NOTE },
+    "prefix",
   );
 
-  expect(twoWay.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
-  expect(twoWay).not.toHaveProperty("note");
-  const twoWayWords = sentWords(agentSessions.sent.at(-1)?.body);
-  expect(twoWayWords.endsWith(`${NOTE}\n\n${agentMessageReplyLine(chiefId)}`), twoWayWords).toBe(
-    true,
-  );
+  expect(nearby).toEqual(noAgent);
+  expect(agentSessions.sent.length).toBe(handed);
+
+  expect(listedIds(await asManager(AGENT_TOOL.LIST_AGENTS, {}), "agents")).not.toContain(chiefId);
+
+  for (const tool of [AGENT_TOOL.READ_AGENT, AGENT_TOOL.READ_AGENT_CHANGES]) {
+    expect(await asManager(tool, { agentId: chiefId })).toEqual({
+      status: ACTION_RESULT_STATUS.REJECTED,
+      reason: AGENT_TOOL_REFUSAL.NO_AGENT,
+    });
+  }
 });
 
 test("react_to_agent puts the receiver's reaction on the message message_agent answered for, in the sender's transcript, waking no one", async () => {
@@ -3717,7 +3768,7 @@ test("update_task names its task and the tasks it blocks by their keys, read in 
   );
 });
 
-test("read_task reads a teammate's task of the caller's workspace by its id or its key with its description as saved, cuts a long description on a line, and reads no task of another workspace", async () => {
+test("read_task reads a teammate's task of the caller's workspace by its id or its key with its description as saved, reads a long description on from each nextOffset, and reads no task of another workspace", async () => {
   const { workspaceId, plans: taskIds, agents } = await openWorkspaces();
   const { caller, teammates } = agents;
   const agentSessions = await fakeCoderSessions(workspaceId);
@@ -3736,7 +3787,14 @@ test("read_task reads a teammate's task of the caller's workspace by its id or i
     [read.task.name, read.task.isYourTask, read.task.startedByUserId],
     ["Billing", false, teammates.userId],
   );
-  assert.deepEqual(read.description, { text: description, saved: true, leftOutChars: 0 });
+  assert.deepEqual(read.description, {
+    text: description,
+    offset: 0,
+    totalChars: description.length,
+    leftOutChars: 0,
+    nextOffset: null,
+    saved: true,
+  });
   const own = await call(AGENT_TOOL.READ_TASK, { taskId: taskIds.invitations });
   assert.equal(isRecord(own.task) && own.task.isYourTask, true, JSON.stringify(own));
 
@@ -3754,13 +3812,50 @@ test("read_task reads a teammate's task of the caller's workspace by its id or i
   const line = `${"x".repeat(999)}\n`;
   const long = line.repeat(41);
   await database.run(saveDescriptionText(teammates.userId, taskIds.billing, long));
-  const cut = await call(AGENT_TOOL.READ_TASK, { taskId: taskIds.billing });
-  assert.ok(
-    isRecord(cut.description) && isWireString(cut.description.text),
-    JSON.stringify(cut).slice(0, 200),
-  );
-  assert.equal(cut.description.text, line.repeat(40).slice(0, -1));
-  assert.equal(cut.description.leftOutChars, long.length - (line.length * 40 - 1));
+
+  const readAt = async (offset?: number) =>
+    (
+      await call(AGENT_TOOL.READ_TASK, {
+        taskId: taskIds.billing,
+        ...(offset === undefined ? undefined : { offset }),
+      })
+    ).description;
+
+  expect(await readAt()).toEqual({
+    text: line.repeat(40),
+    offset: 0,
+    totalChars: 41_000,
+    leftOutChars: 1_000,
+    nextOffset: 40_000,
+    saved: true,
+  });
+
+  for (const [offset, text] of [
+    [40_000, line],
+    [41_000, ""],
+    [50_000, ""],
+  ] as const) {
+    expect(await readAt(offset)).toEqual({
+      text,
+      offset,
+      totalChars: 41_000,
+      leftOutChars: 0,
+      nextOffset: null,
+      saved: true,
+    });
+  }
+
+  const emoji = `${"a".repeat(39_999)}🚀b`;
+  await database.run(saveDescriptionText(teammates.userId, taskIds.billing, emoji));
+  expect(await readAt()).toMatchObject({ text: "a".repeat(39_999), nextOffset: 39_999 });
+  expect(await readAt(39_999)).toMatchObject({ text: "🚀b", nextOffset: null });
+
+  for (const offset of [-1, 1.5]) {
+    expect(await call(AGENT_TOOL.READ_TASK, { taskId: taskIds.billing, offset })).toEqual({
+      status: ACTION_RESULT_STATUS.REJECTED,
+      reason: READ_TASK_REFUSAL.UNREADABLE,
+    });
+  }
 
   const briefed = await database.run(
     createTask(teammates.userId, {
@@ -5059,6 +5154,72 @@ test("what an agent on a private task makes stays under its private Manager, and
   expect(await database.run(listMemories(workspaceId, WORKSPACE_MEMORIES))).toEqual([]);
   const recalled = await insider(AGENT_TOOL.SEARCH_MEMORY, { query: "lead" });
   expect(JSON.stringify(recalled)).toContain("The lead is Zed.");
+});
+
+test("a Chief of Staff makes a private Manager for its member and those it names, listed and read as private, while a shared or private Manager makes none", async () => {
+  const { workspaceId, agents, alice, manager, caller } = await openSides();
+  const bob = agents.teammates.userId;
+  const outsider = await database.createUser();
+  const chief = await caller(await managerOn(alice, workspaceId, MANAGER_ROLE.CHIEF_OF_STAFF));
+  const shared = await managerOn(alice, workspaceId);
+  const sharedId = await idOfAgent(shared);
+  const asked = { name: "Fundraise", model: OPUS, effort: "low" };
+
+  const make = async (
+    call: typeof chief,
+    input: Readonly<Record<string, WireBoundaryInput>>,
+  ): Promise<WireRecord> => call(AGENT_TOOL.CREATE_MANAGER, { ...asked, ...input }, randomUUID());
+
+  const membersOf = async (input: Readonly<Record<string, WireBoundaryInput>>) => {
+    const made = await make(chief, input);
+    const id = isRecord(made.agent) ? String(made.agent.id) : assert.fail(JSON.stringify(made));
+    const read = await chief(AGENT_TOOL.READ_AGENT, { agentId: id });
+    const members = await database.run(listManagerMembers(id));
+
+    return {
+      isPrivate: isRecord(read.agent) ? read.agent.isPrivate : undefined,
+      members: members.map(({ userId }) => userId).sort(),
+    };
+  };
+
+  const both = { isPrivate: true, members: [alice, bob].sort() };
+  const mention = `[@Bob](https://vespin.dev/acme/person/${bob})`;
+
+  expect(await membersOf({ privateTo: [] })).toEqual({ isPrivate: true, members: [alice] });
+  expect(await membersOf({ privateTo: [mention, alice] })).toEqual(both);
+  expect(await membersOf({ privateTo: [bob, mention] })).toEqual(both);
+  expect(await membersOf({})).toEqual({ isPrivate: false, members: [] });
+
+  const listed = await chief(AGENT_TOOL.LIST_AGENTS, { manager: true });
+  const rows = isWireArray(listed.agents) ? listed.agents.filter(isRecord) : [];
+  const privacy = new Map(rows.map(({ id, isPrivate }) => [id, isPrivate]));
+  expect([privacy.get(manager.id), privacy.get(sharedId)]).toEqual([true, false]);
+
+  const refused = async (call: typeof chief, input: Readonly<Record<string, WireBoundaryInput>>) =>
+    (await make(call, input)).reason;
+
+  expect(await refused(chief, { privateTo: [outsider] })).toBe(
+    CREATE_MANAGER_REFUSAL.NOT_IN_WORKSPACE,
+  );
+
+  const deputy = await caller(shared);
+
+  for (const input of [
+    { privateTo: [] },
+    { privateTo: [bob] },
+    { privateTo: [bob], propose: true },
+  ]) {
+    expect(await refused(deputy, input)).toBe(CREATE_MANAGER_REFUSAL.SHARED_CALLER);
+  }
+
+  const session = sessionId();
+  const own = { userId: alice, conversationId: manager.conversationId };
+  expect(await database.run(claimRuntimeSession(own, session, new Date(NOW)))).toBe(true);
+  const insider = await caller({ ...own, sessionId: session });
+
+  for (const input of [{}, { privateTo: [] }]) {
+    expect((await make(insider, input)).status).toBe(ACTION_RESULT_STATUS.REJECTED);
+  }
 });
 
 test("a Chief of Staff hands work to its member's private and shared Managers alike, and a private agent answers its own member's Chief of Staff but never a teammate's", async () => {

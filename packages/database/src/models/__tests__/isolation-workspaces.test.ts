@@ -162,9 +162,9 @@ import {
 } from "../workspace-slug-store.js";
 import { claimSoleWorkspace, listWorkspaces, workspacesWithTasks } from "../workspace-store.js";
 import {
-  addWorkspaceTokenRepository,
+  addWorkspaceTokenRepositories,
   listWorkspaceTokenRepositories,
-  removeWorkspaceTokenRepository,
+  removeWorkspaceTokenRepositories,
   workspaceTokenRepositoryAdder,
 } from "../workspace-token-repository-store.js";
 
@@ -616,11 +616,15 @@ it.layer(getTestDB())(
             const workspace = yield* openWorkspace(dean);
             yield* joinWorkspace(workspace, charles);
 
-            yield* addWorkspaceTokenRepository(charles, workspace, "acme/relay", new Date(1));
-            yield* addWorkspaceTokenRepository(dean, workspace, "Acme/Relay", new Date(2));
-            yield* addWorkspaceTokenRepository(dean, workspace, "acme/site", new Date(3));
-            yield* removeWorkspaceTokenRepository(outsider, workspace, "acme/site", dean);
-            yield* removeWorkspaceTokenRepository(dean, workspace, "acme/relay", dean);
+            yield* addWorkspaceTokenRepositories(charles, workspace, ["acme/relay"], new Date(1));
+            yield* addWorkspaceTokenRepositories(dean, workspace, ["Acme/Relay"], new Date(2));
+            yield* addWorkspaceTokenRepositories(dean, workspace, ["acme/site"], new Date(3));
+            yield* removeWorkspaceTokenRepositories(outsider, workspace, [
+              { repository: "acme/site", addedByUserId: dean },
+            ]);
+            yield* removeWorkspaceTokenRepositories(dean, workspace, [
+              { repository: "acme/relay", addedByUserId: dean },
+            ]);
 
             assert.deepEqual(yield* listWorkspaceTokenRepositories(dean, workspace), [
               { repository: "acme/site", addedByUserId: dean, addedAt: 3 },
@@ -637,7 +641,9 @@ it.layer(getTestDB())(
               ),
             );
 
-            yield* removeWorkspaceTokenRepository(charles, workspace, "ACME/relay", charles);
+            yield* removeWorkspaceTokenRepositories(charles, workspace, [
+              { repository: "ACME/relay", addedByUserId: charles },
+            ]);
             assert.deepEqual(
               (yield* listWorkspaceTokenRepositories(charles, workspace)).map(
                 (row) => row.repository,

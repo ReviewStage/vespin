@@ -992,7 +992,8 @@ export const LIST_AGENTS_TOOL = {
     `each with its id, title, model and effort, status (${Object.values(AGENT_STATUS).join(", ")}; ` +
     `${COMPLETED_STATUS_WORDS}) and why where it failed, ` +
     "its branch, one line of what it last did, its task and whether that is yours, " +
-    "whether it is archived, and a Manager's face. The agents that matter to you come first: the agent that started you and " +
+    "whether it is archived, whether it is private (isPrivate: a private Manager or an agent on " +
+    "its tasks, which only that Manager's members see), and a Manager's face. The agents that matter to you come first: the agent that started you and " +
     "the agents you started, then those on your task, then the rest, the newest started first, at most " +
     `${WORKSPACE_AGENTS_LIST_LIMIT} a page, with nextOffset where more stand. ` +
     "Failed covers a session that ended for good, which no message reaches again: tell the " +
@@ -1514,6 +1515,7 @@ interface AgentReading {
   readonly task: AgentTask | null;
   readonly onYourTask?: boolean;
   readonly archived: boolean;
+  readonly isPrivate: boolean;
   readonly title: string;
   readonly model: string;
   readonly modelName: string;
@@ -1592,6 +1594,7 @@ const readAgentReading = (
     id: agent.id,
     ...task,
     archived: agent.archivedAt !== null,
+    isPrivate: agent.isPrivate,
     title: agent.title ?? agent.model,
     model: agent.model,
     modelName: modelLabel(agent.model, offered),
@@ -3731,8 +3734,8 @@ export function runListMemberModels(
   return orStoreRefusal(modelsListed(userId, workspaceId, undefined));
 }
 
-interface PageCut {
-  readonly html: string;
+interface TextChunk {
+  readonly text: string;
   readonly offset: number;
   readonly totalChars: number;
   readonly leftOutChars: number;
@@ -3752,19 +3755,19 @@ export function cutOnLine(text: string, maximumChars: number): TextCut {
   return { text: kept, leftOutChars: text.length - kept.length };
 }
 
-function pageCut(html: string, offset: number): PageCut {
-  const totalChars = html.length;
+export function textChunkFrom(text: string, offset: number, maximumChars: number): TextChunk {
+  const totalChars = text.length;
 
-  if (totalChars - offset <= READ_PAGE_CHARS) {
-    return { html: html.slice(offset), offset, totalChars, leftOutChars: 0, nextOffset: null };
+  if (totalChars - offset <= maximumChars) {
+    return { text: text.slice(offset), offset, totalChars, leftOutChars: 0, nextOffset: null };
   }
 
-  const window = html.slice(offset, offset + READ_PAGE_CHARS);
+  const window = text.slice(offset, offset + maximumChars);
   const lineEnd = window.lastIndexOf("\n");
   const chunk = lineEnd === -1 ? wellFormedSoFar(window) : window.slice(0, lineEnd + 1);
   const nextOffset = offset + chunk.length;
 
-  return { html: chunk, offset, totalChars, leftOutChars: totalChars - nextOffset, nextOffset };
+  return { text: chunk, offset, totalChars, leftOutChars: totalChars - nextOffset, nextOffset };
 }
 
 type PageStanding =
@@ -3842,6 +3845,8 @@ export function runReadPage(
 
       if (Option.isNone(standing)) return agentToolRejected(READ_PAGE_REFUSAL.NO_PAGE);
 
+      const { text: html, ...place } = textChunkFrom(page.html, offset, READ_PAGE_CHARS);
+
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
         page: {
@@ -3850,7 +3855,8 @@ export function runReadPage(
           version: page.version,
           newestVersion,
           ...standing.value,
-          ...pageCut(page.html, offset),
+          html,
+          ...place,
         },
       };
     }),

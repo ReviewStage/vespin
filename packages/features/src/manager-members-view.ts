@@ -3,6 +3,7 @@ import { managerMembersContract } from "./contract/manager-members.js";
 import { answerView, failureSetOf } from "./hosted-failure.js";
 import { type ManagerMembersAnswer, managerServersSchema } from "./manager-members-wire.js";
 import { taskAssigneeIdSchema } from "./task-wire.js";
+import { andList } from "./words.js";
 
 export const managerMembersParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
@@ -77,6 +78,10 @@ export const MANAGER_VISIBILITY_WORDS = {
   MAKE: "Make private",
   MAKING: "Making private",
 } as const;
+
+export function managerPrivateToWords(others: readonly string[]): string {
+  return `Private to ${andList(["you", ...others])}`;
+}
 
 export function managerMadePrivateLines(starter: string | undefined): readonly string[] {
   return [

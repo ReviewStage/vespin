@@ -5,7 +5,6 @@ import { Option, Schema } from "effect";
 export const EXPERIMENT = {
   QUIET_TASK_NUDGES: "quiet-task-nudges",
   INBOX_VIEWS: "inbox-views",
-  INBOX_PRIORITY_VIEW: "inbox-priority-view",
   SANDBOX_INSTABOX: "sandbox-instabox",
   CHIEF_OF_STAFF_ROUNDS: "chief-of-staff-rounds",
   SUGGESTED_REPLIES: "suggested-replies",
@@ -110,18 +109,7 @@ export const EXPERIMENTS = [
     scope: EXPERIMENT_SCOPE.ACCOUNT,
     listed: true,
     name: "Inbox views",
-    detail:
-      "Add the prototype Mail and Priority views beside Focus and Feed in the Inbox's view menu.",
-    owner: "Dean",
-    since: "2026-12-11",
-  },
-  {
-    key: EXPERIMENT.INBOX_PRIORITY_VIEW,
-    scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: false,
-    name: "Priority Inbox",
-    detail:
-      "Open the Inbox on Chief of Staff's ranking: Now, Next, and Later, each ask with its reason.",
+    detail: "Add the prototype Mail view beside Focus and Feed in the Inbox's view menu.",
     owner: "Dean",
     since: "2026-12-11",
   },

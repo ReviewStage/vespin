@@ -65,6 +65,7 @@ import {
   clearRunnerLines,
   firstWaitingRunnerLine,
   holdingAgentLines,
+  IDLE_RUNNER_TOKEN,
   notedRunnerLine,
   queueRunnerLine,
   RUNNER_RETIRE_HOLD,
@@ -846,6 +847,16 @@ function deliveredTo(
     : machine.writeLine(runner.handle, stdinText(lines));
 }
 
+const foundAwake = (machine: MachineLifecycle, userId: string, sessionId: string) =>
+  Effect.gen(function* () {
+    const found = yield* machine.findPlace(userId, sessionId);
+
+    if (Option.isNone(found) || found.value.frozen !== true) return found;
+    yield* machine.wake(found.value);
+
+    return yield* machine.findPlace(userId, sessionId);
+  });
+
 function stopWritten(machine: MachineLifecycle, runner: RecordedRunner) {
   return machine.wrote(runner.handle, stdinText([stopLine(runner.mark.firstSequence)]));
 }
@@ -1114,9 +1125,11 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
             const warmForMs = !runsInSandbox(agent)
               ? Duration.toMillis(Duration.sum(CODER.RUNNER_WARM, CODER.RUNNER_WARM_SLACK))
-              : agent.kind === AGENT_KIND.MANAGER
-                ? Duration.toMillis(CODER.MANAGER_WARM)
-                : undefined;
+              : (yield* agentPlacedSandbox(agent.id)).capabilities.pauseKeepsMemory
+                ? Duration.toMillis(CODER.FROZEN_WARM)
+                : agent.kind === AGENT_KIND.MANAGER
+                  ? Duration.toMillis(CODER.MANAGER_WARM)
+                  : undefined;
 
             return {
               config: {
@@ -2041,7 +2054,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       });
 
     const placeForSend = (sessionId: string, agent: Agent, handsOn: boolean) =>
-      machine.findPlace(userId, sessionId).pipe(
+      foundAwake(machine, userId, sessionId).pipe(
         Effect.map((found): SendPlace => ({ kind: SEND_PLACE.FOUND, found })),
         Effect.catchIf(
           (failure) => handsOn && cloudSandboxUnavailable(failure),
@@ -2359,7 +2372,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       bearer: typeof HALT_BEARER.KEEP | undefined,
     ) =>
       Effect.gen(function* () {
-        const found = yield* machine.findPlace(userId, sessionId);
+        const found = yield* foundAwake(machine, userId, sessionId);
 
         if (Option.isNone(found)) return;
         const agent = yield* agentOf(conversationId);
@@ -2570,7 +2583,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         const turn = (yield* latestTurnsOfReached([conversationId])).get(conversationId);
 
         if (turn?.status === TURN_STATUS.RUNNING) return;
-        const found = yield* machine.findPlace(userId, sessionId);
+        const found = yield* foundAwake(machine, userId, sessionId);
 
         if (Option.isNone(found) || found.value.agentId !== agent.id) return;
 
@@ -3216,10 +3229,11 @@ const stopDeclined = (sandboxName: string, heldBy: readonly StopHeldBy[]) =>
 const runnerRetiredIfIdle = (
   userId: string,
   agentId: string,
+  token: (typeof IDLE_RUNNER_TOKEN)[keyof typeof IDLE_RUNNER_TOKEN],
   declined: (heldBy: readonly StopHeldBy[]) => Effect.Effect<void>,
 ) =>
   Effect.gen(function* () {
-    const retirement = yield* retireIdleRunner(userId, agentId);
+    const retirement = yield* retireIdleRunner(userId, agentId, token);
 
     if (!retirement.retired) {
       yield* declined([retirement.heldBy]);
@@ -3300,6 +3314,7 @@ const stoppedHolding = (
 
     const onHostVm = found.value.sandboxProvider === SANDBOX_PROVIDER.HOST;
     const holding = beats ?? (onHostVm ? undefined : WORK_BEATS);
+    const freezes = runner !== undefined && found.value.pauseKeepsRunner === true;
 
     for (const held of new Set([sandboxName, recorded ?? sandboxName])) {
       const holds = yield* agentSandboxHeld(held, now, holding);
@@ -3318,12 +3333,25 @@ const stoppedHolding = (
 
     const stopped = yield* Effect.uninterruptibleMask((interruptible) =>
       Effect.gen(function* () {
-        const retired = yield* runnerRetiredIfIdle(userId, agentId, (heldBy) =>
-          stopDeclined(sandboxName, heldBy),
+        const retired = yield* runnerRetiredIfIdle(
+          userId,
+          agentId,
+          freezes ? IDLE_RUNNER_TOKEN.KEPT : IDLE_RUNNER_TOKEN.CLEARED,
+          (heldBy) => stopDeclined(sandboxName, heldBy),
         );
 
         if (Option.isNone(retired)) return false;
         const bearer = retired.value;
+
+        if (freezes) {
+          yield* interruptible(machine.stop(running));
+
+          if (!(yield* runnerMayBeAtWork(agentId))) return true;
+
+          yield* foundAwake(machine, userId, sessionId);
+
+          return false;
+        }
 
         const runnerRestored = Effect.andThen(
           runner === undefined

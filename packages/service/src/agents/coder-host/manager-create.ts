@@ -1,19 +1,21 @@
+import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND, AGENT_MACHINE, managerInstructionsSchema } from "@repo/features/agent-wire";
 import { managerFacePickSchema } from "@repo/features/manager-face";
+import { managerPrivateToWords } from "@repo/features/manager-members-view";
 import {
   MANAGER_TEMPLATE_DRAFT,
   MANAGER_TEMPLATES,
   type ManagerTemplate,
 } from "@repo/features/manager-templates";
-import { type ManagerCreateRequest, managerCreateRequestSchema } from "@repo/features/manager-wire";
+import { MANAGER_BOUNDS, managerCreateRequestSchema } from "@repo/features/manager-wire";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { type ModelChoice, modelChoiceSchema } from "@repo/features/models-wire";
 import { SETUP_PROPOSAL_KIND } from "@repo/features/setup-proposal-wire";
 import { isRecord, type WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
-import { ACTION_RESULT_STATUS, HOSTED_API_ERROR, type UnparsedWireValue } from "../../core.js";
+import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../../core.js";
 import { ModelChoiceRefused } from "../../providers/model-catalog.js";
 import {
   AGENT_TOOL_REFUSAL,
@@ -29,8 +31,10 @@ import {
   orStoreRefusal,
   startRefusalWords,
 } from "../agent-tools.js";
+import { answerReachOf } from "../answer-reach.js";
 import { calledId } from "../called-id.js";
 import { PROPOSE_INPUT, proposalCardPosted } from "../proposal-cards.js";
+import { assigneeIdOf, memberLinkWrittenSchema } from "../task-assignee.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { causeOfCall } from "./from-message.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
@@ -38,15 +42,18 @@ import { REUSE_FIRST_WORDS } from "./manager-match.js";
 import { startManager } from "./manager-start.js";
 import { acceptedAgentChoice } from "./start.js";
 
-const CREATE_MANAGER_REFUSAL = {
+export const CREATE_MANAGER_REFUSAL = {
   UNREADABLE:
     "Not made: pass a name or a template, and optionally a face, " +
-    "instructions, and a model with its effort; nothing else is read.",
+    "instructions, a model with its effort, and privateTo; nothing else is read.",
   NOT_MANAGER: "Not made: only a Manager makes another Manager.",
   MESSAGE_GONE: `Not made: ${AGENT_TOOL.CREATE_MANAGER} takes no message. Make the Manager without it, with what it should own as its instructions, then hand it the work with ${AGENT_TOOL.MESSAGE_AGENT}.`,
   NOT_IN_WORKSPACE:
     "Not made: privateTo names someone who is not a member of the workspace; " +
     `${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} names its members.`,
+  SHARED_CALLER:
+    "Not made: the whole workspace reads your chat, so you make no private Manager. The member " +
+    "can make it in New Manager or ask their Chief of Staff.",
   NO_DEFAULT: `Not made: the member's default model is not offered to them; name a model and effort ${AGENT_TOOL.LIST_MODELS} lists.`,
 } as const;
 
@@ -91,6 +98,15 @@ const CREATE_MANAGER_INPUT = Schema.Struct({
       "The reasoning effort, as the model lists it; given with the model or not at all.",
     ),
   ),
+  privateTo: Schema.optionalKey(
+    describeWire(
+      Schema.Array(memberLinkWrittenSchema).check(Schema.isMaxLength(MANAGER_BOUNDS.MAX_MEMBERS)),
+      "Makes it private: the workspace members who can open it beside the member who started you, " +
+        `each by their mention link or userId as ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} answers it; ` +
+        "empty for that member alone. Left out, everyone in the workspace can open it. A private " +
+        "Manager can't be made public.",
+    ),
+  ),
   fromMessage: FROM_MESSAGE_INPUT,
   propose: PROPOSE_INPUT,
 });
@@ -102,6 +118,7 @@ export const CREATE_MANAGER_TOOL = {
   description:
     "Make a new Manager in your workspace, owned by the member who started you, only when a member asks you for one. " +
     "A Manager such as the Chief of Staff may make one from a starter template, as when it suggests a team; the template fills in what you leave out. " +
+    "Pass privateTo for a private Manager, which only a member's Chief of Staff makes. " +
     "To suggest one they didn't ask for, pass propose: true, which sends them a card to approve it or edit it first. " +
     "It introduces itself to the member when made; to hand it work, message it with message_agent after. " +
     `${REUSE_FIRST_WORDS} ` +
@@ -167,12 +184,34 @@ function managerAskedOf(
   const made = filledFromTemplate(asked.success);
 
   if (made === undefined) return Result.fail(agentToolRejected(CREATE_MANAGER_REFUSAL.UNREADABLE));
+
   const calling = callerAgent(call.caller);
 
-  return calling !== undefined && calling.kind !== AGENT_KIND.MANAGER
-    ? Result.fail(agentToolRejected(CREATE_MANAGER_REFUSAL.NOT_MANAGER))
+  if (calling !== undefined && calling.kind !== AGENT_KIND.MANAGER) {
+    return Result.fail(agentToolRejected(CREATE_MANAGER_REFUSAL.NOT_MANAGER));
+  }
+
+  return made.privateTo !== undefined && answerReachOf(calling)?.seesPrivate === false
+    ? Result.fail(agentToolRejected(CREATE_MANAGER_REFUSAL.SHARED_CALLER))
     : Result.succeed(made);
 }
+
+const privateToOf = (userId: string, workspaceId: string, made: ManagerMade) =>
+  Effect.gen(function* () {
+    if (made.privateTo === undefined) return Result.succeed(undefined);
+
+    const named = new Set(made.privateTo.map((written) => assigneeIdOf(written) ?? written));
+
+    const others = [...named].filter((memberId) => memberId !== userId);
+
+    for (const memberId of others) {
+      if (!(yield* isWorkspaceMember(memberId, workspaceId))) {
+        return Result.fail(CREATE_MANAGER_REFUSAL.NOT_IN_WORKSPACE);
+      }
+    }
+
+    return Result.succeed(others);
+  });
 
 const managerChoiceOf = (userId: string, workspaceId: string, made: ManagerMade) =>
   acceptedAgentChoiceOf(
@@ -186,7 +225,6 @@ const managerChoiceOf = (userId: string, workspaceId: string, made: ManagerMade)
 export function runCreateManager(
   call: AgentCall,
   input: UnparsedWireValue,
-  privateTo?: ManagerCreateRequest["privateTo"],
 ): Effect.Effect<WireRecord, never, AgentToolServices> {
   const asked = managerAskedOf(call, input);
 
@@ -208,6 +246,10 @@ export function runCreateManager(
 
       if (Result.isFailure(cause)) return agentToolRejected(cause.failure);
 
+      const privateTo = yield* privateToOf(userId, workspace.value, made);
+
+      if (Result.isFailure(privateTo)) return agentToolRejected(privateTo.failure);
+
       const started = yield* startManager(
         Effect.succeed(call.agentSessions),
         userId,
@@ -220,17 +262,13 @@ export function runCreateManager(
           effort: choice.success.effort,
           ...(made.face === undefined ? undefined : { face: made.face }),
           ...(made.instructions === undefined ? undefined : { instructions: made.instructions }),
-          ...(privateTo === undefined ? undefined : { privateTo }),
+          ...(privateTo.success === undefined ? undefined : { privateTo: privateTo.success }),
         },
         cause.success,
       ).pipe(Effect.result);
 
       if (Result.isFailure(started)) {
-        return agentToolRejected(
-          privateTo !== undefined && started.failure.error === HOSTED_API_ERROR.NOT_FOUND
-            ? CREATE_MANAGER_REFUSAL.NOT_IN_WORKSPACE
-            : startRefusalWords(started.failure),
-        );
+        return agentToolRejected(startRefusalWords(started.failure));
       }
 
       const { id } = started.success.agent;
@@ -267,6 +305,14 @@ export function runCreateOrProposeManager(
       const cause = yield* causeOfCall(callerAgent(call.caller), made.fromMessage);
 
       if (Result.isFailure(cause)) return agentToolRejected(cause.failure);
+      const workspace = yield* callerWorkspace(call.caller);
+
+      if (Option.isNone(workspace)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
+      const asked = yield* privateToOf(userId, workspace.value, made);
+
+      if (Result.isFailure(asked)) return agentToolRejected(asked.failure);
+      const privateTo = asked.success;
+      const names = yield* readAccountNames(privateTo ?? []);
       const { model, effort } = choice.success;
 
       const request = {
@@ -276,11 +322,16 @@ export function runCreateOrProposeManager(
         effort,
         ...(made.face === undefined ? undefined : { face: made.face }),
         ...(made.instructions === undefined ? undefined : { instructions: made.instructions }),
+        ...(privateTo === undefined ? undefined : { privateTo }),
       };
 
       return yield* proposalCardPosted(call, sandbox, {
         subject: calledId(userId, call.clientKey),
         name: made.name,
+        detail:
+          privateTo === undefined
+            ? undefined
+            : managerPrivateToWords(privateTo.map((memberId) => names.get(memberId) ?? memberId)),
         proposal: { kind: SETUP_PROPOSAL_KIND.MANAGER, request },
       });
     }),

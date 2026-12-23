@@ -3,7 +3,6 @@ import { text } from "node:stream/consumers";
 import {
   NodeChildProcessSpawner,
   NodeFileSystem,
-  NodeHttpClient,
   NodePath,
   NodeRuntime,
 } from "@effect/platform-node";
@@ -16,6 +15,7 @@ import { RunnerUnconfigured } from "./launch.js";
 import { RUNNER_END, RUNNER_EXIT } from "./protocol.js";
 import { providerProbeLive } from "./reconnect.js";
 import { runAgent } from "./runner.js";
+import { SERVICE_AGENT, serviceHttp } from "./service-http.js";
 
 const stdin: AsyncIterable<string> = {
   [Symbol.asyncIterator]: () =>
@@ -46,7 +46,7 @@ const main = runAgent({ lines: stdinLines, env: process.env }).pipe(
     Layer.mergeAll(
       claudeCodeLive,
       providerProbeLive,
-      NodeHttpClient.layerUndici,
+      serviceHttp(),
       spawner,
       checkoutSnapshotsLive(process.env).pipe(Layer.provide(spawner)),
     ),
@@ -71,7 +71,7 @@ const relay = Effect.gen(function* () {
   }
 
   const { Agent, setGlobalDispatcher } = yield* Effect.promise(() => import("undici"));
-  setGlobalDispatcher(new Agent({ headersTimeout: 0, bodyTimeout: 0 }));
+  setGlobalDispatcher(new Agent({ ...SERVICE_AGENT, headersTimeout: 0, bodyTimeout: 0 }));
   yield* runAgyMcpRelay(relayUrl, relayServer, toolTimeoutSeconds, bearer, {
     stdin: process.stdin,
     stdout: process.stdout,

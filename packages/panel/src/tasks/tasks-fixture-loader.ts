@@ -152,7 +152,6 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
           kind === ACT_KIND.AGENTS_CHAT_EDIT ||
           kind === ACT_KIND.AGENTS_INBOX_OLDER_PAGE ||
           kind === ACT_KIND.AGENTS_INBOX_SEARCH ||
-          kind === ACT_KIND.AGENTS_INBOX_RANK_NOW ||
           kind === ACT_KIND.AGENTS_INBOX_CLOSE ||
           kind === ACT_KIND.AGENTS_INBOX_ANSWER ||
           kind === ACT_KIND.AGENTS_INBOX_TAKE_BACK ||

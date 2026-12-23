@@ -19,11 +19,7 @@ import {
   type DueCheckHandler,
   type DueCheckServices,
 } from "../due-checks/due-check-handler.js";
-import {
-  CHECK_IN_IDLE_AFTER,
-  CHECK_IN_LEARNING_LINES,
-  CHECK_IN_RANK_LINE,
-} from "./chief-of-staff-check-in.js";
+import { CHECK_IN_IDLE_AFTER, CHECK_IN_LEARNING_LINES } from "./chief-of-staff-check-in.js";
 import {
   bookedAfter,
   isServingChief,
@@ -47,7 +43,6 @@ export const ROUND_PROMPT = {
   MORNING: [
     "It's your morning round, the first of the member's day.",
     ...ROUND_LINES,
-    CHECK_IN_RANK_LINE,
     ...CHECK_IN_LEARNING_LINES,
   ].join("\n"),
 } as const;

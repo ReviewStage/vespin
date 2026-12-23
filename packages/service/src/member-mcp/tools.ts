@@ -216,7 +216,6 @@ import {
   CODER_READ_AGENT_TOOL,
   callerUserId,
   callerWorkspaceId,
-  cutOnLine,
   LIST_AGENTS_TOOL,
   LIST_MODELS_REFUSAL,
   LIST_TASKS_TOOL,
@@ -244,6 +243,7 @@ import {
   START_PAYER_WORDS,
   TASKS_LIST_LIMIT,
   TRANSCRIPT_PAGE_WORDS,
+  textChunkFrom,
   UPDATE_AGENT_TOOL,
   UPDATE_TASK_REFUSAL,
   UPDATE_TASK_TOOL,
@@ -908,22 +908,25 @@ const MEMBER_READ_TASK_TOOL = memberMcpTool({
     MEMBER_READ_TASK_NAMING +
     "its followers (each with their name and id, " +
     "whether they are its assignee, and whether its agents may use their machines; " +
-    "absent where the workspace keeps none), and its description as last saved, cut on a " +
-    `line at ${DESCRIPTION_TEXT_READ_CHARS} characters with how many were left out, and its pages ` +
+    "absent where the workspace keeps none), its description as last saved, at most " +
+    `${DESCRIPTION_TEXT_READ_CHARS} characters a read, cut after a line where one ends within ` +
+    "them (where its nextOffset is not null, call again with offset: nextOffset for the rest), " +
+    "and its pages " +
     "(each with its id, title, newestVersion, and shownBy, the agent that showed it by its agentId " +
     `and name, null for none), which ${MEMBER_MCP_TOOL.READ_PAGE} reads. ` +
     `${MEMBER_MCP_TOOL.LIST_AGENTS} with its taskId names the agents on it.`,
   input: MemberReadTaskInputSchema,
   annotations: READ_ONLY,
-  run: ({ workspace, taskId }) =>
+  run: ({ workspace, ...asked }) =>
     Effect.gen(function* () {
+      const { taskId } = asked;
       const ref = cliTaskRefOf(taskId);
 
       if (ref === undefined) return agentToolRejected(READ_TASK_REFUSAL.UNREADABLE);
 
       if (workspace !== undefined) {
         return yield* listAsMember(workspace, (call) =>
-          Effect.flatMap(runReadTask(call, { taskId }), (answer) => withTaskPages(call, answer)),
+          Effect.flatMap(runReadTask(call, asked), (answer) => withTaskPages(call, answer)),
         );
       }
 
@@ -931,7 +934,7 @@ const MEMBER_READ_TASK_TOOL = memberMcpTool({
         { taskId },
         { opening: "Not read", noTask: READ_TASK_REFUSAL.NO_TASK },
         (call, held) =>
-          Effect.flatMap(runReadTask(call, { taskId: held }), (answer) =>
+          Effect.flatMap(runReadTask(call, { ...asked, taskId: held }), (answer) =>
             withTaskPages(call, answer),
           ),
       );
@@ -1722,6 +1725,13 @@ const ReadDescriptionRevisionInputSchema = Schema.Struct({
   workspace: TASK_WORKSPACE_INPUT,
   taskId: HISTORY_TASK_INPUT,
   seq: revisionSeqInput("The revision to read"),
+  offset: Schema.optionalKey(
+    describeWire(
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+      "How many of the revision's characters to pass over: the nextOffset an earlier read of the " +
+        "same revision answered, to read on from there; leave it out for the start.",
+    ),
+  ),
 });
 
 const RestoreDescriptionRevisionInputSchema = Schema.Struct({
@@ -1781,9 +1791,10 @@ const READ_DESCRIPTION_REVISION_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.READ_DESCRIPTION_REVISION,
   description:
     "Read one revision of a task's description, by its taskId and the revision's number (seq): the " +
-    `whole description as it stood after that revision, cut on a line at ${DESCRIPTION_TEXT_READ_CHARS} ` +
-    "characters with how many were left out. Read the revision before it, seq less one, to see what " +
-    `it changed.`,
+    `whole description as it stood after that revision, at most ${DESCRIPTION_TEXT_READ_CHARS} ` +
+    "characters a read, cut after a line where one ends within them. Where nextOffset is not " +
+    "null, call again with the same seq and offset: nextOffset for the rest. Read the " +
+    "revision before it, seq less one, to see what it changed.",
   input: ReadDescriptionRevisionInputSchema,
   annotations: READ_ONLY,
   run: (asked) =>
@@ -1793,11 +1804,16 @@ const READ_DESCRIPTION_REVISION_TOOL = memberMcpTool({
           return agentToolRejected(DESCRIPTION_HISTORY_REFUSAL.NO_REVISION);
         }
 
-        const text = cutOnLine(revision.value.description.body, DESCRIPTION_TEXT_READ_CHARS);
-
         return {
           status: ACTION_RESULT_STATUS.ACCEPTED,
-          revision: { seq: asked.seq, text: text.text, leftOutChars: text.leftOutChars },
+          revision: {
+            seq: asked.seq,
+            ...textChunkFrom(
+              revision.value.description.body,
+              asked.offset ?? 0,
+              DESCRIPTION_TEXT_READ_CHARS,
+            ),
+          },
         };
       }),
     ),
@@ -1961,8 +1977,8 @@ const MEMBER_CREATE_MANAGER_TOOL = memberMcpTool({
     `made; to hand it work, message it with ${MEMBER_MCP_TOOL.MESSAGE_AGENT} after.`,
   input: CreateManagerInputSchema,
   annotations: ADDITIVE,
-  run: ({ workspace, privateTo, ...asked }) =>
-    listWriteAsMember(workspace, (call) => runCreateManager(call, asked, privateTo)),
+  run: ({ workspace, ...asked }) =>
+    listWriteAsMember(workspace, (call) => runCreateManager(call, asked)),
 });
 
 const PRIVATE_MANAGER_ID_INPUT = describeWire(

@@ -30,6 +30,7 @@ import {
   Badge,
   BUTTON_VARIANT,
   Button,
+  CHECKBOX_SIZE,
   CHOICE_BAR_LOOK,
   CHOICE_DENSITY,
   CHOICE_LOOK,
@@ -40,7 +41,6 @@ import {
   type ChoiceOption,
   ErrorLine,
   GAP,
-  Inline,
   MARK_PROVIDER,
   NoticeCard,
   ProviderButton,
@@ -190,11 +190,13 @@ function countOf(checked: number): string | undefined {
   return checked === 0 ? undefined : String(checked);
 }
 
-function useHeldToken(): boolean {
+function useHeldToken(): boolean | undefined {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
   const held = useQuery(githubTokenQuery(accountId));
 
   const token = held.data?.token;
+
+  if (held.data === undefined && !held.isError) return undefined;
 
   return !held.isError && token != null && token.sending !== true;
 }
@@ -205,9 +207,14 @@ function useManages(workspaceId: string): boolean {
   return workspace === undefined || managesWorkspace(workspace);
 }
 
-type CheckKind =
-  | typeof ACT_KIND.WORKSPACE_APP_REPOSITORY_SET
-  | typeof ACT_KIND.WORKSPACE_TOKEN_REPOSITORY_SET;
+const APP_CHECK_KINDS = [ACT_KIND.WORKSPACE_APP_REPOSITORY_SET] as const;
+
+const TOKEN_CHECK_KINDS = [
+  ACT_KIND.WORKSPACE_TOKEN_REPOSITORY_SET,
+  ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_SET,
+] as const;
+
+type CheckKind = (typeof APP_CHECK_KINDS | typeof TOKEN_CHECK_KINDS)[number];
 
 type CheckSent = ActVariables<CheckKind>;
 
@@ -227,29 +234,31 @@ interface Checks {
 function standingOf(
   mutation: Mutation<unknown, Error, CheckSent>,
   workspaceId: string,
-): CheckStanding | undefined {
+): readonly CheckStanding[] {
   const { variables, status, error } = mutation.state;
 
-  if (variables === undefined || variables.workspaceId !== workspaceId) return undefined;
+  if (variables === undefined || variables.workspaceId !== workspaceId) return [];
+  const names = "repositories" in variables ? variables.repositories : [variables.repository];
 
-  return {
-    key: variables.repository.toLowerCase(),
+  return names.map((name) => ({
+    key: name.toLowerCase(),
     checked: "checked" in variables ? variables.checked : variables.added,
     pending: status === "pending",
     refusal: status === "error" ? error?.message : undefined,
-  };
+  }));
 }
 
-function useChecks(kind: CheckKind, workspaceId: string): Checks {
-  const sent = useMutationState<CheckStanding | undefined, Mutation<unknown, Error, CheckSent>>({
-    filters: { mutationKey: [kind] },
+function useChecks(kinds: readonly CheckKind[], workspaceId: string): Checks {
+  const sent = useMutationState<readonly CheckStanding[], Mutation<unknown, Error, CheckSent>>({
+    filters: {
+      predicate: ({ options }) => kinds.some((kind) => kind === options.mutationKey?.[0]),
+    },
     select: (mutation) => standingOf(mutation, workspaceId),
   });
 
   const latest = new Map<string, CheckStanding>();
 
-  for (const one of sent) {
-    if (one === undefined) continue;
+  for (const one of sent.flat()) {
     latest.delete(one.key);
     latest.set(one.key, one);
   }
@@ -279,11 +288,13 @@ function RepositoryChecklist({
   readOnly = false,
   refusal,
   onToggle,
+  onToggleEvery,
 }: {
   list: Checklist;
   readOnly?: boolean;
   refusal: string | undefined;
   onToggle: (fullName: string, checked: boolean) => void;
+  onToggleEvery: (fullNames: readonly string[], checked: boolean) => void;
 }): React.JSX.Element {
   const pictures = useRepositoryPictures();
   const [query, setQuery] = useState("");
@@ -295,8 +306,7 @@ function RepositoryChecklist({
   const every = chosen.length === choosable.length;
 
   const chooseEvery = (all: boolean) => {
-    if (!all) for (const one of chosen) onToggle(one, false);
-    else for (const one of choosable) if (!chosen.includes(one)) onToggle(one, true);
+    onToggleEvery(all ? choosable.filter((one) => !chosen.includes(one)) : chosen, all);
   };
 
   const options: readonly ChoiceOption<string>[] = shown.map((one) => {
@@ -326,23 +336,25 @@ function RepositoryChecklist({
 
   return (
     <Stack gap={GAP.CONTROL}>
-      <Inline wrap={false} growFirst>
-        <SearchField
-          label={WORDS.SEARCH}
-          placeholder={WORDS.SEARCH}
-          value={query}
-          onChange={setQuery}
-        />
-        {readOnly || choosable.length === 0 ? null : (
-          <Checkbox
-            label={every ? SELECTION_WORDS.SELECT_NONE : SELECTION_WORDS.SELECT_ALL}
-            checked={chosen.length > 0 && every}
-            mixed={chosen.length > 0 && !every}
-            onChange={chooseEvery}
-          />
-        )}
-      </Inline>
+      <SearchField
+        label={WORDS.SEARCH}
+        placeholder={WORDS.SEARCH}
+        value={query}
+        onChange={setQuery}
+      />
       <SettingsSection>
+        {readOnly || choosable.length === 0 ? null : (
+          <div className="box-content flex min-h-ui-24 items-center px-settings-row-inline py-row-inset">
+            <Checkbox
+              size={CHECKBOX_SIZE.CHOICE}
+              checked={every}
+              mixed={chosen.length > 0 && !every}
+              onChange={chooseEvery}
+            >
+              {SELECTION_WORDS.SELECT_ALL}
+            </Checkbox>
+          </div>
+        )}
         {options.length === 0 ? (
           <SettingsLine>{empty}</SettingsLine>
         ) : (
@@ -522,23 +534,26 @@ function AppRepositories({
       readOnly={!manages}
       refusal={checks.refusal}
       onToggle={toggle}
+      onToggleEvery={(repositories, checked) => {
+        for (const one of repositories) toggle(one, checked);
+      }}
     />
   );
 }
 
-function useNewestTokenRepository(
+function useEveryTokenRepository(
+  open: boolean,
   held: boolean,
-  ready: boolean,
   list: Checklist,
+  app: Checklist,
   tokens: TokenRepositories,
 ): void {
   const picked = useRef(false);
-  const newest = list.rows.find((one) => one.disabled === undefined)?.fullName;
   const none = list.checked.length === 0;
-  const { change } = tokens;
+  const { changeEvery } = tokens;
 
   useEffect(() => {
-    if (picked.current || !held || !ready) return;
+    if (picked.current || !held || !open) return;
 
     if (!none) {
       picked.current = true;
@@ -546,26 +561,30 @@ function useNewestTokenRepository(
       return;
     }
 
-    if (newest === undefined) return;
+    const onApp = new Set(app.rows.map((one) => one.fullName.toLowerCase()));
+
+    const every = list.rows
+      .map((one) => one.fullName)
+      .filter((one) => !onApp.has(one.toLowerCase()));
+
+    if (every.length === 0) return;
     picked.current = true;
-    void change(newest, true);
-  }, [held, ready, none, newest, change]);
+    changeEvery(every, true);
+  }, [held, open, none, list.rows, app.rows, changeEvery]);
 }
 
 function TokenRepositoriesTab({
+  held,
   tokens,
   list,
   checks,
-  ready,
 }: {
+  held: boolean;
   tokens: TokenRepositories;
   list: Checklist;
   checks: Checks;
-  ready: boolean;
 }): React.JSX.Element {
   const save = useGitHubTokenSave();
-  const held = useHeldToken();
-  useNewestTokenRepository(held, ready, list, tokens);
 
   if (!held) return <GitHubTokenPaste onSave={save} />;
 
@@ -573,7 +592,14 @@ function TokenRepositoriesTab({
     void tokens.change(repository, checked);
   };
 
-  return <RepositoryChecklist list={list} refusal={checks.refusal} onToggle={toggle} />;
+  return (
+    <RepositoryChecklist
+      list={list}
+      refusal={checks.refusal}
+      onToggle={toggle}
+      onToggleEvery={tokens.changeEvery}
+    />
+  );
 }
 
 export interface GitHubReached {
@@ -594,8 +620,8 @@ export function GitHubSetup({
   const app = appChecklist(listing);
   const onApp = new Set(app.checked.map((one) => one.toLowerCase()));
   const token = tokenChecklist(listing, tokens, onApp);
-  const appChecks = useChecks(ACT_KIND.WORKSPACE_APP_REPOSITORY_SET, workspaceId);
-  const tokenChecks = useChecks(ACT_KIND.WORKSPACE_TOKEN_REPOSITORY_SET, workspaceId);
+  const appChecks = useChecks(APP_CHECK_KINDS, workspaceId);
+  const tokenChecks = useChecks(TOKEN_CHECK_KINDS, workspaceId);
 
   const access =
     confirmedOf(app.checked, appChecks) > 0
@@ -615,10 +641,12 @@ export function GitHubSetup({
     if (!holding) onReached({ access, known });
   }, [access, known, holding, onReached]);
   const installed = listing.data?.installed === true && app.rows.length > 0;
-  const onTokenAlone = !installed && token.checked.length > 0;
+  const held = useHeldToken();
+  const onTokenAlone = !installed && (held === true || token.checked.length > 0);
   const opening = onTokenAlone ? GITHUB_ACCESS.TOKEN : GITHUB_ACCESS.APP;
 
   const read =
+    held !== undefined &&
     (listing.data !== undefined || listing.isError) &&
     tokens.read !== TOKEN_REPOSITORIES_READ.READING;
 
@@ -626,6 +654,7 @@ export function GitHubSetup({
     if (read) setChosen((was) => was ?? opening);
   }, [read, opening]);
   const tab = chosen ?? opening;
+  useEveryTokenRepository(known && tab === GITHUB_ACCESS.TOKEN, held === true, token, app, tokens);
 
   return (
     <Stack gap={GAP.FIELD}>
@@ -641,7 +670,12 @@ export function GitHubSetup({
         stretch
       />
       {tab === GITHUB_ACCESS.TOKEN ? (
-        <TokenRepositoriesTab tokens={tokens} list={token} checks={tokenChecks} ready={known} />
+        <TokenRepositoriesTab
+          held={held === true}
+          tokens={tokens}
+          list={token}
+          checks={tokenChecks}
+        />
       ) : installed ? (
         <AppRepositories
           workspaceId={workspaceId}

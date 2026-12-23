@@ -5,9 +5,9 @@ import {
   workspaceOf,
 } from "@repo/database/models/workspace-store";
 import {
-  addWorkspaceTokenRepository,
+  addWorkspaceTokenRepositories,
   listWorkspaceTokenRepositories,
-  removeWorkspaceTokenRepository,
+  removeWorkspaceTokenRepositories,
   type WorkspaceTokenRepositoryRow,
   workspaceTokenRepositoryAdder,
 } from "@repo/database/models/workspace-token-repository-store";
@@ -262,7 +262,7 @@ const addTokenRepository = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (reach.success.access !== GITHUB_ACCESS.TOKEN) return;
   const now = yield* DateTime.nowAsDate;
   yield* hostedStoreOrUnavailable(
-    addWorkspaceTokenRepository(userId, workspaceId, reach.success.repository.fullName, now),
+    addWorkspaceTokenRepositories(userId, workspaceId, [reach.success.repository.fullName], now),
   );
 });
 
@@ -286,7 +286,9 @@ const removeTokenRepository = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   yield* hostedStoreOrUnavailable(
-    removeWorkspaceTokenRepository(userId, workspaceId, repository, adder.value),
+    removeWorkspaceTokenRepositories(userId, workspaceId, [
+      { repository, addedByUserId: adder.value },
+    ]),
   );
 });
 
@@ -308,6 +310,73 @@ export const setWorkspaceTokenRepository = /* @__PURE__ */ Effect.fnUntraced(fun
   yield* workspaceSeedBuildsStarted(change.workspaceId);
 
   return yield* workspaceTokenRepositories(userId, change.workspaceId);
+});
+
+const addTokenRepositories = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  workspaceId: string,
+  named: ReadonlySet<string>,
+): Effect.fn.Return<void, HostedRefusal, WorkspaceRepositoriesServices> {
+  const { addable = [] } = yield* listWorkspaceRepositories(userId, workspaceId);
+  const now = yield* DateTime.nowAsDate;
+
+  yield* hostedStoreOrUnavailable(
+    addWorkspaceTokenRepositories(
+      userId,
+      workspaceId,
+      addable.flatMap((one) => (named.has(nameKey(one.fullName)) ? [one.fullName] : [])),
+      now,
+    ),
+  );
+});
+
+const removeTokenRepositories = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  workspace: { readonly id: string; readonly manages: boolean },
+  named: ReadonlySet<string>,
+): Effect.fn.Return<void, HostedRefusal, DatabaseServices> {
+  const rows = yield* hostedStoreOrUnavailable(
+    listWorkspaceTokenRepositories(userId, workspace.id),
+  );
+
+  const leaving = rows.filter((row) => named.has(nameKey(row.repository)));
+
+  if (!workspace.manages && leaving.some((row) => row.addedByUserId !== userId)) {
+    return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  }
+
+  yield* hostedStoreOrUnavailable(removeWorkspaceTokenRepositories(userId, workspace.id, leaving));
+});
+
+export const setWorkspaceTokenRepositories = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  change: {
+    readonly workspaceId: string;
+    readonly repositories: readonly string[];
+    readonly added: boolean;
+  },
+): Effect.fn.Return<
+  WorkspaceTokenRepositoriesAnswer,
+  HostedRefusal,
+  WorkspaceRepositoriesServices
+> {
+  const { workspaceId, added } = change;
+  const workspace = yield* hostedStoreOrUnavailable(workspaceOf(userId, workspaceId));
+
+  if (Option.isNone(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  const named = new Set(change.repositories.map(nameKey));
+
+  yield* added
+    ? addTokenRepositories(userId, workspaceId, named)
+    : removeTokenRepositories(
+        userId,
+        { id: workspaceId, manages: managesWorkspace(workspace.value) },
+        named,
+      );
+
+  yield* workspaceSeedBuildsStarted(workspaceId);
+
+  return yield* workspaceTokenRepositories(userId, workspaceId);
 });
 
 export const setWorkspaceAppRepository = /* @__PURE__ */ Effect.fnUntraced(function* (

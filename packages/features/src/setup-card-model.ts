@@ -237,6 +237,13 @@ export function setupManagerFace(
   );
 }
 
+export function setupManagerPrivate(card: SetupCardView): boolean {
+  return (
+    card.proposal?.kind === SETUP_PROPOSAL_KIND.MANAGER &&
+    card.proposal.request.privateTo !== undefined
+  );
+}
+
 function namedOf(facts: SetupCardFacts): SetupNamed | undefined {
   const kind = KEY_NAMED.get(facts.key);
 

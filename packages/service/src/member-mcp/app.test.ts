@@ -17,13 +17,13 @@ import {
   readDescriptionCommentThreads,
   startDescriptionCommentThread,
 } from "@repo/database/models/description-comments";
-import { listRevisions } from "@repo/database/models/description-revisions";
+import { listRevisions, recordRevision } from "@repo/database/models/description-revisions";
 import { completeLaterItem } from "@repo/database/models/later-items";
 import { listMemories, rememberMemory } from "@repo/database/models/memory-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { writePage } from "@repo/database/models/task-pages";
 import { listTaskSections, writeTaskSections } from "@repo/database/models/task-section-store";
-import { createTask, readTask } from "@repo/database/models/task-store";
+import { createTask, readTask, saveDescriptionText } from "@repo/database/models/task-store";
 import { openWorkspaceEnvironment } from "@repo/database/models/workspace-environment-store";
 import {
   readRunActions,
@@ -2184,9 +2184,10 @@ const decodePicturedAnswer = Schema.decodeUnknownSync(
 );
 
 const SEAT_PLAN_HTML = `<style>\n${"A".repeat(40_001)}`;
+const SEAT_PLAN_DESCRIPTION = `${"A".repeat(39_999)}\nSeats`;
 
 it.effect(
-  "reading a task lists its pages with who showed them, reading a page takes the offset to read on from, and reading an agent or its transcript hands back the pictures it showed as image content, at most the bound, passing over one whose file is gone, unless the read leaves them out",
+  "reading a task lists its pages with who showed them, reading a page, a task, or a description's revision takes the offset to read on from, and reading an agent or its transcript hands back the pictures it showed as image content, at most the bound, passing over one whose file is gone, unless the read leaves them out",
   () =>
     Effect.gen(function* () {
       const blobs = memoryBlobStore();
@@ -2207,6 +2208,16 @@ it.effect(
 
         const conversationId = agent!.conversationId;
         const target = { userId: member.userId, conversationId };
+        yield* saveDescriptionText(member.userId, task.id, SEAT_PLAN_DESCRIPTION);
+        yield* recordRevision({
+          taskId: task.id,
+          writer: { actor: DESCRIPTION_ACTOR.DEVELOPER },
+          userId: member.userId,
+          before: "",
+          after: SEAT_PLAN_DESCRIPTION,
+          changes: 1,
+          savedBefore: Option.none(),
+        });
 
         const page = yield* writePage(
           member.userId,
@@ -2300,6 +2311,28 @@ it.effect(
 
       const task = yield* call(MEMBER_MCP_TOOL.READ_TASK, { taskId: rows.taskId });
 
+      const inWorkspace = yield* call(MEMBER_MCP_TOOL.READ_TASK, {
+        workspace: `workspace-${rows.workspace}`,
+        taskId: rows.taskId,
+        offset: 40_000,
+      });
+
+      const readOn = yield* call(MEMBER_MCP_TOOL.READ_TASK, {
+        taskId: rows.taskId,
+        offset: 40_000,
+      });
+
+      const revision = yield* call(MEMBER_MCP_TOOL.READ_DESCRIPTION_REVISION, {
+        taskId: rows.taskId,
+        seq: 1,
+      });
+
+      const revisionReadOn = yield* call(MEMBER_MCP_TOOL.READ_DESCRIPTION_REVISION, {
+        taskId: rows.taskId,
+        seq: 1,
+        offset: 40_000,
+      });
+
       const pageRead = yield* call(MEMBER_MCP_TOOL.READ_PAGE, {
         pageId: rows.pageId,
         version: 1,
@@ -2327,6 +2360,28 @@ it.effect(
           shownBy: { agentId: rows.agentId },
         },
       ]);
+
+      const opening = {
+        text: SEAT_PLAN_DESCRIPTION.slice(0, 40_000),
+        offset: 0,
+        totalChars: 40_005,
+        leftOutChars: 5,
+        nextOffset: 40_000,
+      };
+
+      const rest = {
+        text: "Seats",
+        offset: 40_000,
+        totalChars: 40_005,
+        leftOutChars: 0,
+        nextOffset: null,
+      };
+
+      expect(task.answer.description).toMatchObject(opening);
+      expect(readOn.answer.description).toMatchObject(rest);
+      expect(inWorkspace.answer.description).toMatchObject(rest);
+      expect(revision.answer.revision).toEqual({ seq: 1, ...opening });
+      expect(revisionReadOn.answer.revision).toEqual({ seq: 1, ...rest });
 
       expect(pageRead.answer.page).toMatchObject({
         html: "A".repeat(40_000),

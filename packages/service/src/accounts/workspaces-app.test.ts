@@ -737,7 +737,7 @@ it.effect("an installation connected to one workspace is refused for a second", 
 );
 
 it.effect(
-  "a workspace's first installation keeps only its most recently pushed repository checked, and builds its Mac's seed",
+  "a workspace's first installation leaves every repository it grants checked, and builds its Mac's seed",
   () =>
     Effect.gen(function* () {
       const { seams, database } = yield* openWorkspacePlugin;
@@ -773,8 +773,7 @@ it.effect(
         });
 
         assert.equal(linked, GITHUB_INSTALL_STATUS.CONNECTED);
-        const unchecked = yield* uncheckedAppRepositoryNames(workspace.id);
-        assert.deepEqual([...unchecked].sort(), ["acme/atlas", "acme/ledger"]);
+        assert.deepEqual([...(yield* uncheckedAppRepositoryNames(workspace.id))], []);
         expect(SEEDS_ASKED).toEqual([{ userId: ada, deviceId, organizationId: workspace.id }]);
       }).pipe(Effect.provide(database));
     }),

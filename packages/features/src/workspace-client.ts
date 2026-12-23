@@ -94,6 +94,7 @@ import {
   workspacePullRequestFooterSetRequestSchema,
   workspaceRenameRequestSchema,
   workspaceSlugSetRequestSchema,
+  workspaceTokenRepositoriesRequestSchema,
   workspaceTokenRepositoryRequestSchema,
   workspaceTransferSchema,
 } from "./workspace-wire.js";
@@ -467,6 +468,27 @@ export class HostedWorkspaceClient {
 
     return resultOf(
       hostedCall(this.#hosted.github.setTokenRepository, admitted, { as: WORKSPACE_RENAMES }),
+      (answer) => answer.repositories,
+    );
+  }
+
+  setTokenRepositories(
+    workspaceId: string,
+    repositories: readonly string[],
+    added: boolean,
+  ): Effect.Effect<
+    WorkspaceCallResult<readonly WorkspaceTokenRepository[]>,
+    never,
+    HttpClient.HttpClient
+  > {
+    const admitted = Result.getOrUndefined(
+      readEither(workspaceTokenRepositoriesRequestSchema)({ workspaceId, repositories, added }),
+    );
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return resultOf(
+      hostedCall(this.#hosted.github.setTokenRepositories, admitted, { as: WORKSPACE_RENAMES }),
       (answer) => answer.repositories,
     );
   }

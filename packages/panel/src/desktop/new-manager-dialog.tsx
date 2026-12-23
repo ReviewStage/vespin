@@ -641,7 +641,7 @@ export function useNewManagerDialog({
       );
       setFace(request?.face);
       setInstructions(request?.instructions ?? "");
-      setPrivateTo(undefined);
+      setPrivateTo(request?.privateTo);
       setFrom(SCRATCH);
       newTask.readModels();
       confirm.ask();

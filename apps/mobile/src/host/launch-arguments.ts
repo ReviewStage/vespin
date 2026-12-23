@@ -12,7 +12,6 @@ const LAUNCH_ARGUMENT = {
   LIVE_ACTIVITY: "liveActivity",
   MACHINE_ASK: "machineAsk",
   SETUP_OWED: "setupOwed",
-  INBOX_VIEW: "inboxView",
   INBOX_STORED: "inboxStored",
   INBOX_LATE: "inboxLate",
   UNSENT_SENDS: "unsentSends",
@@ -177,15 +176,6 @@ export function launchMachineAsk(): boolean {
 
 export function launchSetupOwed(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.SETUP_OWED);
-}
-
-const PRIORITY_INBOX_VIEW = "priority";
-
-export function launchInboxPriority(): boolean {
-  return (
-    launchFixtureProfile() !== undefined &&
-    LAUNCH[LAUNCH_ARGUMENT.INBOX_VIEW] === PRIORITY_INBOX_VIEW
-  );
 }
 
 export function launchInboxStored(): boolean {

@@ -1620,8 +1620,6 @@ const AGENT_TOOL_VIEWS = {
   [AGENT_TOOL.SETTINGS]: ({ input, output }) => namedCall(CALL_KIND.OTHER, input, output, "key"),
   [AGENT_TOOL.LIST_OPEN_ASKS]: ({ input, output }) =>
     namedCall(CALL_KIND.OTHER, input, output, undefined),
-  [AGENT_TOOL.RANK_INBOX]: ({ input, output }) =>
-    namedCall(CALL_KIND.OTHER, input, output, undefined),
   [AGENT_TOOL.SKILLS]: ({ input, output }) => namedCall(CALL_KIND.OTHER, input, output, "action"),
   [AGENT_TOOL.WORKSPACE_SETUP]: ({ input, output }) =>
     namedCall(CALL_KIND.OTHER, input, output, "subject"),
@@ -1702,6 +1700,8 @@ const RETIRED_TOOL_VIEWS = {
     namedCall(CALL_KIND.ADD_SUGGESTION, input, output, "label"),
   [RETIRED_TOOL.CREATE_AUTOMATION]: SAVED_AUTOMATION_CALL,
   [RETIRED_TOOL.UPDATE_AUTOMATION]: SAVED_AUTOMATION_CALL,
+  [RETIRED_TOOL.RANK_INBOX]: ({ input, output }) =>
+    namedCall(CALL_KIND.OTHER, input, output, undefined),
 } as const satisfies Record<RetiredTool, ToolReader>;
 
 const OTHER_TOOL_VIEWS = {

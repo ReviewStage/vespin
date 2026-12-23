@@ -679,6 +679,11 @@ const settingUp = (command: { readonly command: string; readonly args: readonly 
 const onTwoProviders = (
   fallback: ReturnType<typeof runnerSandboxApi>,
   placed: ReturnType<typeof runnerSandboxApi>,
+  second: ReturnType<typeof memorySandboxEntry> = memorySandboxEntry(
+    SANDBOX_PROVIDER.HOST,
+    placed.memory,
+    true,
+  ),
 ) =>
   Layer.mergeAll(
     fallback.sandboxLayer,
@@ -686,10 +691,7 @@ const onTwoProviders = (
     Layer.effect(
       SandboxRegistry,
       sandboxRegistry(
-        [
-          memorySandboxEntry(SANDBOX_PROVIDER.VERCEL, fallback.memory, true),
-          memorySandboxEntry(SANDBOX_PROVIDER.HOST, placed.memory, true),
-        ],
+        [memorySandboxEntry(SANDBOX_PROVIDER.VERCEL, fallback.memory, true), second],
         { deploymentDefault: SANDBOX_PROVIDER.VERCEL, unextendedCap: Duration.hours(5) },
       ),
     ),
@@ -3685,6 +3687,80 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         expect(stopped).toBe(true);
         expect(running.length).toBeGreaterThan(0);
         expect(running.filter((command) => command.exitCode === null)).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "an idle runner on a sandbox whose pause keeps its memory is frozen with its sandbox, and the next message wakes it rather than launching another",
+    () =>
+      Effect.gen(function* () {
+        const placed = runnerSandboxApi({ pauses: true, pauseKeepsMemory: true });
+
+        const sandboxes = onTwoProviders(runnerSandboxApi(), placed, {
+          ...memorySandboxEntry(SANDBOX_PROVIDER.SAIL, placed.memory, true),
+          sessionOf: (_instance, info) => String(info.createdAt.getTime()),
+        });
+
+        const { userId, agent } = yield* openAgent;
+        yield* placedOn(agent.id, SANDBOX_PROVIDER.SAIL);
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(placed, sandboxes)),
+        );
+
+        const opened = yield* deliveredOpen(
+          sessions,
+          yield* writtenLine(agent, "Fix the invitations."),
+        );
+
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* runnerTook(agent.id);
+        yield* openTurnsEnded(agent);
+        const bearer = Option.getOrThrow(yield* readAgentRouting(userId, agent.id)).runnerTokenHash;
+
+        const idled = yield* runnerIdled({
+          target: { userId, conversationId: agent.conversationId },
+          sessionId: opened.sessionId,
+          sequence: 1,
+        }).pipe(Effect.provide(services(placed, sandboxes)));
+
+        const atIdle = {
+          idled,
+          statuses: placed.sandboxes.map((each) => each.status),
+          alive: placed.commands.map((command) => command.exitCode === null),
+          bearer: Option.getOrThrow(yield* readAgentRouting(userId, agent.id)).runnerTokenHash,
+        };
+
+        yield* TestClock.adjust(Duration.hours(2));
+
+        const sent = yield* sessions.send(
+          opened.sessionId,
+          yield* writtenLine(agent, "Now the emails."),
+        );
+
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+
+        const [runner] = placed.commands;
+        assert.ok(runner !== undefined);
+        const { config } = yield* launchRead(runner, readClaudeCodeConfig);
+
+        assert.notEqual(bearer, null);
+        assert.deepEqual(atIdle, {
+          idled: true,
+          statuses: [SANDBOX_STATUS.STOPPED],
+          alive: [true],
+          bearer,
+        });
+        assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+        assert.deepEqual(
+          placed.sandboxes.map((each) => each.status),
+          [SANDBOX_STATUS.RUNNING],
+        );
+        assert.deepEqual(
+          placed.commands.map((command) => command.exitCode === null),
+          [true],
+        );
+        assert.ok((config.warmForMs ?? 0) > Duration.toMillis(Duration.hours(24)));
       }),
   );
 

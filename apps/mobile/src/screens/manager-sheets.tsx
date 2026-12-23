@@ -354,7 +354,7 @@ function NewManagerForm({
   const [runsOn, setRunsOn] = useState(asked === undefined ? CLOUD : runsOnPicked(asked.runsOn));
   const [face, setFace] = useState<ManagerFace | undefined>(asked?.face);
   const [facePicking, setFacePicking] = useState(false);
-  const [privateTo, setPrivateTo] = useState<readonly string[] | undefined>(undefined);
+  const [privateTo, setPrivateTo] = useState<readonly string[] | undefined>(asked?.privateTo);
 
   const chosen = picks ?? (repositories.picked === undefined ? [] : [repositories.picked]);
 

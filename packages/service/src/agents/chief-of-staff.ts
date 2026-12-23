@@ -67,12 +67,13 @@ const CHECK_IN = {
   NAME: CHECK_IN_NAME,
   CRON: SCHEDULE_PRESET.WEEKDAYS,
   FALLBACK_ZONE: "UTC",
-  PROMPT: [...CHECK_IN_INTRO_LINES, CHECK_IN_RANK_LINE, ...CHECK_IN_LEARNING_LINES].join("\n"),
+  PROMPT: [...CHECK_IN_INTRO_LINES, ...CHECK_IN_LEARNING_LINES].join("\n"),
 } as const;
 
 const PREVIOUS_CHECK_IN_PROMPTS: ReadonlySet<string> = new Set([
   CHECK_IN_INTRO_LINES.join("\n"),
   [...CHECK_IN_INTRO_LINES, CHECK_IN_RANK_LINE].join("\n"),
+  [...CHECK_IN_INTRO_LINES, CHECK_IN_RANK_LINE, ...CHECK_IN_LEARNING_LINES].join("\n"),
 ]);
 
 export function resolvedChiefOfStaffCheckInPrompt(

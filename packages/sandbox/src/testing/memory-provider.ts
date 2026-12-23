@@ -139,6 +139,7 @@ export interface MemorySandboxHooks {
   readonly fixedLifetime?: boolean;
   readonly keepsNoSnapshots?: boolean;
   readonly pauses?: boolean;
+  readonly pauseKeepsMemory?: boolean;
   readonly routedAt?: (name: string, port: number) => string;
 }
 
@@ -680,6 +681,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
               resume: async (handle: MemoryHandle) => {
                 resumed(recordOf(handle));
               },
+              pauseCapabilities: { memory: hooks.pauseKeepsMemory === true },
             }
           : undefined),
         getInfo: async (handle) => {

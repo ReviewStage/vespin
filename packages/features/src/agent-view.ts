@@ -61,7 +61,6 @@ import {
   inboxItemSchema,
   inboxMessageRequestSchema,
   inboxMessageSchema,
-  inboxRankNowRequestSchema,
   inboxReadAllRequestSchema,
   inboxStartRequestSchema,
   inboxTakeBackRequestSchema,
@@ -1347,12 +1346,6 @@ export const agentInboxStartParamsSchema = EffectSchema.Struct({
 });
 
 export type AgentInboxStartParams = typeof agentInboxStartParamsSchema.Type;
-
-export const agentInboxRankNowParamsSchema = inboxRankNowRequestSchema;
-
-export const agentInboxRankNowViewSchema = answerView(inboxContract.rankNow);
-
-export type AgentInboxRankNowView = typeof agentInboxRankNowViewSchema.Type;
 
 export const agentInboxItemHomeParamsSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,

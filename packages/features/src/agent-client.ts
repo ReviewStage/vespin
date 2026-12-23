@@ -48,7 +48,6 @@ import {
   type AgentInboxAttachmentView,
   type AgentInboxItemHomeView,
   type AgentInboxMessagedView,
-  type AgentInboxRankNowView,
   type AgentInboxReadAllView,
   type AgentInboxReadStateView,
   type AgentInboxTakenBackView,
@@ -239,7 +238,6 @@ import {
   inboxCloseRequestSchema,
   inboxHandOffRequestSchema,
   inboxMessageRequestSchema,
-  inboxRankNowRequestSchema,
   inboxReadAllRequestSchema,
   inboxStartRequestSchema,
   inboxTakeBackRequestSchema,
@@ -2060,16 +2058,6 @@ export class HostedAgentClient {
     if (body === undefined) return Effect.succeed(UNANSWERED);
 
     return hostedCall(this.#hosted.inbox.start, body, { deadline: HOSTED_DEADLINE.STEER });
-  }
-
-  rankInboxNow(
-    request: typeof inboxRankNowRequestSchema.Type,
-  ): Effect.Effect<AgentInboxRankNowView, never, HttpClient.HttpClient> {
-    const body = wireRequestOf(inboxRankNowRequestSchema, request);
-
-    if (body === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.inbox.rankNow, body);
   }
 
   inboxItemHome(

@@ -272,7 +272,7 @@ function applySetupGitHubApproval(state: AppStateSnapshot): AppStateSnapshot {
 export const FIXTURE_STAGES = {
   [FIXTURE_STAGE.THREAD_DRAFT]: {
     name: FIXTURE_STAGE.THREAD_DRAFT,
-    profiles: [RUN_PROFILE.INBOX, RUN_PROFILE.INBOX_LARGE, RUN_PROFILE.INBOX_PRIORITY],
+    profiles: [RUN_PROFILE.INBOX, RUN_PROFILE.INBOX_LARGE],
     description: "Pre-populate an unsent reply draft on the top Inbox thread",
     apply: applyThreadDraft,
   },

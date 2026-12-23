@@ -10,7 +10,7 @@ import { listAutomations } from "@repo/database/models/automation-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey, setProviderKeyStatus } from "@repo/database/models/provider-key-store";
 import { getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
-import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { AGENT_TOOL, RETIRED_TOOL } from "@repo/features/agent-tools";
 import { MANAGER_ROLE } from "@repo/features/agent-wire";
 import { BUILT_IN_AUTOMATION } from "@repo/features/automation-presets";
 import { AUTOMATION_ACTION, AUTOMATION_TARGET } from "@repo/features/automation-wire";
@@ -31,6 +31,7 @@ import {
 import { AGENT_KEY_RING, connectAgentApiKeys } from "../testing/agent-credentials.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
 import { chiefOfStaffEnsured, resolvedChiefOfStaffCheckInPrompt } from "./chief-of-staff.js";
+import { CHECK_IN_LEARNING_LINES } from "./chief-of-staff-check-in.js";
 
 const REFUSING_CADENCE = {
   keep: () => Effect.fail(new AutomationCadenceUnavailable({ operation: "keep", code: "refused" })),
@@ -217,7 +218,7 @@ it("serves the live weekday check-in prompt to existing Chiefs of Staff while ke
 
   const withRanking = [
     original,
-    `Then, if their open asks changed since your last ranking, rank their Inbox: read them with \`${AGENT_TOOL.LIST_OPEN_ASKS}\` and pass the whole order with \`${AGENT_TOOL.RANK_INBOX}\`.`,
+    `Then, if their open asks changed since your last ranking, rank their Inbox: read them with \`${AGENT_TOOL.LIST_OPEN_ASKS}\` and pass the whole order with \`${RETIRED_TOOL.RANK_INBOX}\`.`,
   ].join("\n");
 
   const fromOriginal = resolvedChiefOfStaffCheckInPrompt(
@@ -236,7 +237,20 @@ it("serves the live weekday check-in prompt to existing Chiefs of Staff while ke
     { managerRole: MANAGER_ROLE.CHIEF_OF_STAFF },
   );
 
+  const fromRankingAndLearning = resolvedChiefOfStaffCheckInPrompt(
+    {
+      preset: BUILT_IN_AUTOMATION.CHIEF_OF_STAFF_CHECK_IN,
+      action: {
+        kind: AUTOMATION_ACTION.AGENT,
+        prompt: [withRanking, ...CHECK_IN_LEARNING_LINES].join("\n"),
+      },
+    },
+    { managerRole: MANAGER_ROLE.CHIEF_OF_STAFF },
+  );
+
   expect(fromOriginal).toBe(fromRanking);
+  expect(fromOriginal).toBe(fromRankingAndLearning);
+  expect(fromOriginal).not.toContain(RETIRED_TOOL.RANK_INBOX);
   expect(fromOriginal).toContain("workingStyle");
   expect(fromOriginal).toContain("last 6 invisible pull requests");
   expect(fromOriginal).toContain("Undo card");
