@@ -2233,7 +2233,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   );
 
   it.effect(
-    "saving an automation on Slack channels joins the bot to a public one and says which need an invite",
+    "saving or resuming an automation on Slack channels joins the bot to a public one and says which need an invite",
     () =>
       Effect.gen(function* () {
         const { owner, manager, run } = yield* managerOpened;
@@ -2298,6 +2298,15 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           ],
         });
         expect(joined).toEqual(["C0002"]);
+
+        yield* run(
+          runSaveOrProposeAutomation(
+            { ...managerCall(manager), clientKey: randomUUID() },
+            unparsedWire({ automationId: readMade(saved).automation.id, enabled: true }),
+            () => assert.fail("the sandbox was opened"),
+          ).pipe(Effect.provideService(SlackBot, slackBotOver(slack))),
+        );
+        expect(joined).toEqual(["C0002", "C0002"]);
       }),
   );
 

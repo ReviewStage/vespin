@@ -4,7 +4,7 @@ import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import { Effect, Option } from "effect";
 import { SlackBot, type SlackChannel, type SlackWorkspaceBot } from "./slack-bot.js";
 
-export const SLACK_CHANNEL_STATUS = {
+const SLACK_CHANNEL_STATUS = {
   JOINED: "joined",
   NEEDS_INVITE: "needs-invite",
   UNANSWERED: "unanswered",
@@ -70,8 +70,6 @@ export const joinTriggerChannels = Effect.fn("web/joinTriggerChannels")(function
 
   if (named.length === 0) return undefined;
   const bot = yield* (yield* SlackBot).forWorkspace(organizationId);
-
-  if (!bot.connected) return undefined;
   const listed = yield* reachedChannels(bot);
 
   if (Option.isNone(listed)) {

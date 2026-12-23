@@ -493,6 +493,7 @@ export const createAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
       automation: yield* summaryOf(userId, held.value),
       webhookSecret: undefined,
       txid: undefined,
+      slackChannels: yield* joinTriggerChannels(standing.organizationId, held.value.trigger),
     };
   }
 
@@ -579,9 +580,9 @@ export const changeAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
     webhookSecret,
     txid: written.value.txid,
     slackChannels:
-      asked.trigger === undefined
+      asked.trigger === undefined && asked.enabled !== true
         ? undefined
-        : yield* joinTriggerChannels(standing.organizationId, asked.trigger),
+        : yield* joinTriggerChannels(standing.organizationId, written.value.automation.trigger),
   };
 });
 
