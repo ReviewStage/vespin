@@ -29,7 +29,7 @@ into the description of the task the call names, the agent's own or any other of
 its workspace, through the description's one write (`description-notes.ts`): an open
 question the agent met with the assumption it goes on under, a fact it
 corrected in the code, a decision it made. The save is journaled on the task's
-row (`task.agent_edits`, the last fifty, the agent's id and its notes as
+row and on the revision it went into (`agent_edits`, the last fifty, the agent's id and its notes as
 taken) and named from the agent's row at read time, so the window's "Updated
 by" line and the "recent edits by agents" every agent on the task
 is handed say what the row says now, and a turn may take only so many

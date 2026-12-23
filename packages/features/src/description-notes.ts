@@ -146,13 +146,15 @@ function journaledNote(note: DescriptionNote): DescriptionAgentEdit["notes"][num
   return note.text === "" ? { kind: NOTE_KIND.REMOVE, find } : { ...note, find };
 }
 
+export interface AgentEditTaken {
+  readonly agentId: string;
+  readonly at: number;
+  readonly notes: readonly DescriptionNote[];
+}
+
 export function withAgentEdit(
   journal: readonly DescriptionAgentEdit[],
-  edit: {
-    readonly agentId: string;
-    readonly at: number;
-    readonly notes: readonly DescriptionNote[];
-  },
+  edit: AgentEditTaken,
 ): readonly DescriptionAgentEdit[] {
   return [...journal, { ...edit, notes: edit.notes.map(journaledNote) }].slice(
     -TASK_AGENT_EDITS_KEPT,

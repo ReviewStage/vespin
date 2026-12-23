@@ -6,7 +6,7 @@ import { Database } from "@repo/database/core/query";
 import { createAgent } from "@repo/database/models/agent-store";
 import { listRevisions } from "@repo/database/models/description-revisions";
 import { user } from "@repo/database/schemas/auth";
-import { descriptionRevision } from "@repo/database/schemas/description-revision";
+import { descriptionRevision } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
 import { revisionsOfLiveRows, TASK_HISTORY_READ } from "@repo/features/task-history-live";

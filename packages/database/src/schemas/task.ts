@@ -3,6 +3,7 @@ import type { DescriptionAgentEdit } from "@repo/features/description-notes";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import {
   DESCRIPTION_ACTOR,
+  type DescriptionActor,
   type DescriptionEdits,
   TASK_MODE,
   TASK_PRIORITY,
@@ -16,9 +17,11 @@ import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   check,
+  foreignKey,
   index,
   integer,
   jsonb,
+  type PgTableExtraConfigValue,
   pgTable,
   primaryKey,
   text,
@@ -65,6 +68,7 @@ export const task = pgTable(
       .default(sql`'[]'::jsonb`),
     description: text("description").notNull(),
     descriptionEdits: jsonb("description_edits").$type<DescriptionEdits>(),
+    headSeq: integer("head_seq"),
     repository: text("repository"),
     githubAccess: text("github_access").$type<GitHubAccess>().notNull().default(GITHUB_ACCESS.APP),
     brief: text("brief"),
@@ -75,7 +79,7 @@ export const task = pgTable(
     readThrough: timestamptz("read_through"),
     fromMessage: jsonb("from_message").$type<FromMessage>(),
   },
-  (table) => [
+  (table): PgTableExtraConfigValue[] => [
     index("task_user_created").on(table.userId, table.createdAt),
     index("task_organization_created").on(table.organizationId, table.createdAt),
     uniqueIndex("task_organization_number").on(table.organizationId, table.number),
@@ -89,7 +93,33 @@ export const task = pgTable(
     index("task_name_search_trigram").using("gin", trigramIndexed(table.name)),
     index("task_description_search_trigram").using("gin", trigramIndexed(table.description)),
     check("task_parent_not_self", sql`${table.parentTaskId} <> ${table.id}`),
+    foreignKey({
+      name: "task_head_revision_fk",
+      columns: [table.id, table.headSeq],
+      foreignColumns: [descriptionRevision.taskId, descriptionRevision.seq],
+    }),
   ],
+);
+
+export const descriptionRevision = pgTable(
+  "description_revision",
+  {
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => task.id, { onDelete: "cascade" }),
+    seq: integer("seq").notNull(),
+    actor: text("actor").$type<DescriptionActor>().notNull(),
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    agentId: uuid("agent_id").references(() => agentTable.id, { onDelete: "set null" }),
+    viaClientId: text("via_client_id"),
+    description: text("description").notNull(),
+    changes: integer("changes").notNull(),
+    startedAt: timestamptz("started_at").notNull(),
+    at: timestamptz("at").notNull(),
+    restoredFrom: integer("restored_from"),
+    agentEdits: jsonb("agent_edits").$type<readonly DescriptionAgentEdit[]>(),
+  },
+  (table) => [primaryKey({ columns: [table.taskId, table.seq] })],
 );
 
 export const taskNumberCounter = pgTable("task_number_counter", {

@@ -1,5 +1,4 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { recordRevision } from "@repo/database/models/description-revisions";
 import {
   addTaskBlock,
   lockTasksForBlocks,
@@ -11,7 +10,6 @@ import {
 import {
   createTaskCommitted,
   createTaskCommittedOnce,
-  forgetDescriptionEdits,
   type NewTask,
   readTask,
   readTaskHeader,
@@ -243,18 +241,15 @@ function createTaskRelated(
   );
 }
 
-type RevisionWriter = Parameters<typeof recordRevision>[0]["writer"];
-
 export type TaskCreateAsked = Omit<
   NewTask,
-  "repository" | "githubAccess" | "assigneeId" | "managerAgentId"
+  "repository" | "githubAccess" | "assigneeId" | "managerAgentId" | "viaClientId"
 > & {
   readonly id?: string;
   readonly repository?: string | null;
   readonly assigneeId?: string | null;
   readonly managerAgentId?: string | null;
   readonly relations: readonly TaskCreateRelation[];
-  readonly writer?: RevisionWriter;
   readonly cause?: WorkCause;
 };
 
@@ -279,7 +274,6 @@ export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
 > {
   const {
     relations,
-    writer,
     cause,
     organizationId,
     repository,
@@ -335,41 +329,19 @@ export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
     ...(managerAgentId === null ? undefined : { managerAgentId }),
     ...(inheritedManagerAgentId === null ? undefined : { inheritedManagerAgentId }),
     ...(parent === undefined ? undefined : { parentTaskId: parent.id }),
+    viaClientId: yield* viaClientOf(userId),
   };
 
-  const text = started.text ?? "";
   const write = createTaskRelated(userId, started, beside);
 
-  const revised = (taskId: string) =>
-    text === "" || writer === undefined
-      ? Effect.void
-      : Effect.andThen(
-          Effect.flatMap(viaClientOf(userId), (viaClientId) =>
-            recordRevision({
-              taskId,
-              writer,
-              userId,
-              before: "",
-              after: text,
-              changes: 1,
-              savedBefore: Option.none(),
-              viaClientId,
-            }),
-          ),
-          forgetDescriptionEdits(taskId),
-        );
-
-  const linked = (taskId: string) =>
-    cause === undefined ? Effect.void : linkCause({ kind: ORIGIN_SUBJECT.TASK, taskId }, cause);
-
   const created =
-    (text === "" || writer === undefined) && cause === undefined
+    cause === undefined
       ? yield* write
       : yield* Effect.flatMap(SqlClient.SqlClient, (client) =>
           client.withTransaction(
             Effect.tap(write, (made) =>
               made.made
-                ? Effect.andThen(revised(made.task.task.id), linked(made.task.task.id))
+                ? linkCause({ kind: ORIGIN_SUBJECT.TASK, taskId: made.task.task.id }, cause)
                 : Effect.void,
             ),
           ),

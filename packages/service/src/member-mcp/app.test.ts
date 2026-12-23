@@ -17,7 +17,7 @@ import {
   readDescriptionCommentThreads,
   startDescriptionCommentThread,
 } from "@repo/database/models/description-comments";
-import { listRevisions, recordRevision } from "@repo/database/models/description-revisions";
+import { listRevisions } from "@repo/database/models/description-revisions";
 import { completeLaterItem } from "@repo/database/models/later-items";
 import { listMemories, rememberMemory } from "@repo/database/models/memory-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
@@ -2209,15 +2209,6 @@ it.effect(
         const conversationId = agent!.conversationId;
         const target = { userId: member.userId, conversationId };
         yield* saveDescriptionText(member.userId, task.id, SEAT_PLAN_DESCRIPTION);
-        yield* recordRevision({
-          taskId: task.id,
-          writer: { actor: DESCRIPTION_ACTOR.DEVELOPER },
-          userId: member.userId,
-          before: "",
-          after: SEAT_PLAN_DESCRIPTION,
-          changes: 1,
-          savedBefore: Option.none(),
-        });
 
         const page = yield* writePage(
           member.userId,
