@@ -147,6 +147,7 @@ const DECLARED_TABLES = [
   "production_database",
   "pull_request_chapters",
   "push_device",
+  "reaction",
   "red_pull_request_notice",
   "queued_message",
   "rate_limit",
