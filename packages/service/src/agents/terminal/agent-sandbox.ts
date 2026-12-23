@@ -190,7 +190,7 @@ export interface AgentSandboxService {
   ) => Effect.Effect<void, SandboxError>;
 }
 
-export interface TerminalSession {
+interface TerminalSession {
   readonly sessionId: string;
   readonly name: string;
   readonly sandboxSessionId: string;

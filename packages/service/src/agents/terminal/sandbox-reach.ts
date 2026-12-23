@@ -50,7 +50,7 @@ export const reachedShellSession = /* @__PURE__ */ Effect.fnUntraced(function* (
   return reached;
 });
 
-export function hostsNoShell(agent: Agent): boolean {
+function hostsNoShell(agent: Agent): boolean {
   return sandboxLacks(agent, SANDBOX_CAPABILITY.INTERACTIVE);
 }
 

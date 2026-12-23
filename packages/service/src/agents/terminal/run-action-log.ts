@@ -182,37 +182,13 @@ const WRAPPER_SCRIPT = [
   'exit "$status"',
 ].join("\n");
 
-export const FOLLOWED_RUN_SCRIPT = [
-  `run=$1`,
-  SHELL_TIER_ALIVE_SCRIPT,
-  `if [ -f "$run/${SHELL_TIER_FILE.PID}" ]; then`,
-  `  if [ ! -f "$run/${FILE.EXIT}" ] && alive "$run"; then`,
-  `    tail -c +1 -F --pid="$(cat "$run/${SHELL_TIER_FILE.PID}")" "$run/${FILE.LOG}" 2>/dev/null`,
-  `  else cat "$run/${FILE.LOG}" 2>/dev/null`,
-  "  fi",
-  `elif [ -f "$run/${FILE.EXIT}" ]; then cat "$run/${FILE.LOG}" 2>/dev/null`,
-  "else",
-  "  at=0",
-  "  while :; do",
-  `    ended=; { [ -f "$run/${FILE.EXIT}" ] || [ ! -d "$run" ]; } && ended=1`,
-  `    size=$(wc -c < "$run/${FILE.LOG}" 2>/dev/null || echo 0)`,
-  `    [ "$size" -gt "$at" ] && tail -c +"$((at + 1))" "$run/${FILE.LOG}" | head -c "$((size - at))"`,
-  "    at=$size",
-  '    [ -n "$ended" ] && break',
-  "    sleep 0.2",
-  "  done",
-  "fi",
-  `for _ in 1 2 3 4 5; do [ -f "$run/${FILE.EXIT}" ] && break; sleep 0.2; done`,
-  `exit "$(cat "$run/${FILE.EXIT}" 2>/dev/null || echo 0)"`,
-].join("\n");
-
 const readId = readEither(wireUuidSchema);
 
 function shell(text: string, args: readonly string[]): CommandAsk {
   return { command: "sh", args: ["-c", text, "sh", ...args] };
 }
 
-export function runFolderOf(runId: string): string {
+function runFolderOf(runId: string): string {
   return `${RUN_ACTION_LOG.ROOT}/${runId}`;
 }
 

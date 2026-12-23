@@ -2,7 +2,6 @@ import { BROWSER_LIVE } from "@repo/features/browser-live-wire";
 import { FUNCTION_DURATION_LIMIT_SECONDS } from "@repo/features/function-duration-limit";
 import { LIVE_SOCKET } from "@repo/features/live-wire";
 import { SANDBOX_TUNNEL } from "@repo/features/sandbox-tunnel-wire";
-import { TERMINAL_RELAY } from "@repo/features/terminal-wire";
 import { BASE_SNAPSHOT_BUILD } from "@repo/service/agents/base-snapshot-build-bounds";
 import { TURN_DELIVERY } from "@repo/service/agents/coder-host/turn-delivery-bounds";
 import { SANDBOX_RELEASE } from "@repo/service/agents/sandbox-release-bounds";
@@ -99,7 +98,6 @@ const GROUPS: readonly GroupDefinition[] = [
 ];
 
 const STANDALONE_ROUTES: readonly string[] = [
-  TERMINAL_RELAY.PATH,
   SANDBOX_TUNNEL.PATH,
   BROWSER_LIVE.PATH,
   LIVE_SOCKET.PATH,
