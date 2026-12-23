@@ -1,9 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, gt, inArray } from "drizzle-orm";
+import { and, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
-import { findRow, findRowOption, findRows, type RowOf } from "../core/rows.js";
+import {
+  Database,
+  type DatabaseServices,
+  inTransaction,
+  type StoreFailure,
+} from "../core/query.js";
+import { findRowOption, findRows, type RowOf } from "../core/rows.js";
 import type { ManagedWorkspaceDatabase } from "../core/scoped-db.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
 import { INVITATION_STATUS } from "../storage-vocabulary.js";
@@ -105,14 +110,25 @@ const findMemberEmails = SqlSchema.findAll({
     ),
 });
 
-const insertInvitation = findRow({
-  Request: InvitationMadeSchema,
-  execute: (made) =>
+const cancelExpired = SqlSchema.void({
+  Request: Schema.Struct({
+    organizationId: Schema.String,
+    emails: Schema.Array(Schema.String),
+    now: Schema.Date,
+  }),
+  execute: ({ organizationId, emails, now }) =>
     Database.use((db) =>
       db
-        .insert(invitation)
-        .values({ ...made, status: INVITATION_STATUS.PENDING })
-        .returning(INVITATION_COLUMNS),
+        .update(invitation)
+        .set({ status: INVITATION_STATUS.CANCELED })
+        .where(
+          and(
+            eq(invitation.organizationId, organizationId),
+            inArray(sql`lower(${invitation.email})`, [...emails]),
+            eq(invitation.status, INVITATION_STATUS.PENDING),
+            lte(invitation.expiresAt, now),
+          ),
+        ),
     ),
 });
 
@@ -123,6 +139,7 @@ const insertInvitations = findRows({
       db
         .insert(invitation)
         .values(made.map((one) => ({ ...one, status: INVITATION_STATUS.PENDING })))
+        .onConflictDoNothing()
         .returning(INVITATION_COLUMNS),
     ),
 });
@@ -194,19 +211,29 @@ function invitationFrom(
 export function createWorkspaceInvitation(
   db: ManagedWorkspaceDatabase,
   made: InvitationMade,
-): InvitationStoreEffect<InvitationRow> {
-  return insertInvitation(invitationFrom(db, made)).pipe(
-    Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)),
+): InvitationStoreEffect<Option.Option<InvitationRow>> {
+  return Effect.map(createWorkspaceInvitations(db, [made], made.createdAt), ([row]) =>
+    Option.fromUndefinedOr(row),
   );
 }
 
 export function createWorkspaceInvitations(
   db: ManagedWorkspaceDatabase,
   made: readonly InvitationMade[],
+  now: Date,
 ): InvitationStoreEffect<readonly InvitationRow[]> {
   if (made.length === 0) return Effect.succeed([]);
 
-  return insertInvitations(made.map((one) => invitationFrom(db, one)));
+  return inTransaction(
+    Effect.andThen(
+      cancelExpired({
+        organizationId: db.workspace.id,
+        emails: made.map((one) => one.email.toLowerCase()),
+        now,
+      }),
+      insertInvitations(made.map((one) => invitationFrom(db, one))),
+    ),
+  );
 }
 
 export function cancelWorkspaceInvitation(

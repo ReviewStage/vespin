@@ -108,6 +108,7 @@ import {
 import {
   cancelWorkspaceInvitation,
   createWorkspaceInvitation,
+  createWorkspaceInvitations,
   isWorkspaceMemberAddress,
   pendingWorkspaceInvitations,
 } from "../invitation-store.js";
@@ -745,12 +746,15 @@ it.layer(getTestDB())(
             const betaDb = yield* workspaceDb(ada, beta, WORKSPACE_ROLE.OWNER);
 
             const made = (db: OwnedWorkspaceDatabase, email: string) =>
-              createWorkspaceInvitation(db, {
-                email,
-                role: WORKSPACE_ROLE.MEMBER,
-                createdAt: NOW,
-                expiresAt: LATER,
-              });
+              Effect.map(
+                createWorkspaceInvitation(db, {
+                  email,
+                  role: WORKSPACE_ROLE.MEMBER,
+                  createdAt: NOW,
+                  expiresAt: LATER,
+                }),
+                Option.getOrThrow,
+              );
 
             const grace = yield* made(acmeDb, "grace@app.test");
             const alan = yield* made(acmeDb, "alan@app.test");
@@ -780,6 +784,35 @@ it.layer(getTestDB())(
               [alan.id],
             );
             assert.deepEqual(yield* pendingWorkspaceInvitations(acmeDb, LATER), []);
+          }),
+      );
+
+      it.effect(
+        "an address holds one pending invitation in a workspace, whatever its case, and another workspace's own",
+        () =>
+          Effect.gen(function* () {
+            const ada = yield* openAccount;
+            const acme = yield* workspaceDb(ada, yield* openWorkspace(ada), WORKSPACE_ROLE.OWNER);
+            const beta = yield* workspaceDb(ada, yield* openWorkspace(ada), WORKSPACE_ROLE.OWNER);
+
+            const made = (db: OwnedWorkspaceDatabase, ...emails: readonly string[]) =>
+              Effect.map(
+                createWorkspaceInvitations(
+                  db,
+                  emails.map((email) => ({
+                    email,
+                    role: WORKSPACE_ROLE.MEMBER,
+                    createdAt: NOW,
+                    expiresAt: LATER,
+                  })),
+                  NOW,
+                ),
+                (rows) => rows.map((row) => row.email),
+              );
+
+            expect(yield* made(acme, "grace@app.test")).toEqual(["grace@app.test"]);
+            expect(yield* made(acme, "Grace@App.test", "alan@app.test")).toEqual(["alan@app.test"]);
+            expect(yield* made(beta, "grace@app.test")).toEqual(["grace@app.test"]);
           }),
       );
 

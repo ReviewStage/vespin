@@ -167,12 +167,14 @@ export const workspaceInvite = Effect.fn("web/workspaceInvite")(function* (
     }),
   );
 
+  if (Option.isNone(made)) return yield* Effect.fail(HOSTED_REFUSAL.ALREADY_INVITED);
+
   yield* recordServerEvent(
     SERVER_EVENT.WORKSPACE_INVITE_SEND,
     { userId: db.userId, workspaceId: workspace.id },
     { role: input.role },
   );
-  const [invitation] = pendingInvitations([made], origin, now);
+  const [invitation] = pendingInvitations([made.value], origin, now);
 
   if (invitation === undefined) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
   yield* emailInvitations([invitation], workspace, db.userId, new URL(invitation.acceptUrl).origin);
@@ -248,7 +250,17 @@ export const workspaceInviteBatch = Effect.fn("web/workspaceInviteBatch")(functi
     });
   }
 
-  const createdRows = yield* hostedStoreOrUnavailable(createWorkspaceInvitations(scoped, toCreate));
+  const createdRows = yield* hostedStoreOrUnavailable(
+    createWorkspaceInvitations(scoped, toCreate, createdAt),
+  );
+
+  const createdEmails = new Set(createdRows.map((one) => one.email));
+
+  for (const { email } of toCreate) {
+    if (createdEmails.has(email)) continue;
+    refused.push({ email, reason: WORKSPACE_INVITE_REFUSAL.ALREADY_INVITED });
+  }
+
   const invitations = pendingInvitations(createdRows, origin, now);
 
   if (invitations.length !== createdRows.length) {
