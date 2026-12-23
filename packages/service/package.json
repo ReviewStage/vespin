@@ -211,6 +211,7 @@
     "drizzle-orm": "catalog:",
     "effect": "catalog:",
     "entities": "9.0.0",
+    "ipaddr.js": "2.5.0",
     "minisearch": "7.3.0",
     "parse5": "8.1.1",
     "pg": "catalog:",
