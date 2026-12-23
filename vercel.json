@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "main": true,
+      "agent/oauth-intent-preview": true,
       "**": false
     }
   },
