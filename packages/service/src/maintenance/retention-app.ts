@@ -1,5 +1,13 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
+  countReleasedAgentSandboxes,
+  countRunnerLinesOfArchivedAgents,
+  countUnusedAutomationRuns,
+  deleteReleasedAgentSandboxes,
+  deleteRunnerLinesOfArchivedAgents,
+  deleteUnusedAutomationRuns,
+} from "@repo/database/models/operational-row-retention";
+import {
   countSessionEntriesPastRetention,
   sessionEntryRetentionBatches,
 } from "@repo/database/models/session-entry-retention";
@@ -9,8 +17,11 @@ import type { HostedEnvironment } from "../environment.js";
 import { type CronMonitor, sentryCronCheckIns } from "../observability/sentry.js";
 import type { WebRoutes } from "../route.js";
 import {
+  AGENT_SANDBOX_RETENTION,
+  AUTOMATION_RUN_RETENTION,
   MAINTENANCE_RETENTION_PATH,
   RETENTION,
+  RUNNER_LINE_RETENTION,
   SESSION_ENTRY_RETENTION,
 } from "./maintenance-bounds.js";
 import { deletedInBatches, type RetentionBounds } from "./retention-batches.js";
@@ -50,8 +61,31 @@ class RetentionSweepsFailed extends Data.TaggedError("RetentionSweepsFailed")<{
   readonly answer: RetentionAnswer;
 }> {}
 
-const sessionEntriesBefore = (now: Date) =>
-  new Date(now.getTime() - Duration.toMillis(SESSION_ENTRY_RETENTION.KEEP_FOR));
+const keptSince = (now: Date, keepFor: Duration.Duration) =>
+  new Date(now.getTime() - Duration.toMillis(keepFor));
+
+const sessionEntriesBefore = (now: Date) => keptSince(now, SESSION_ENTRY_RETENTION.KEEP_FOR);
+
+const rowSweep = (
+  name: string,
+  bounds: {
+    readonly LIVE_FLAG: string;
+    readonly KEEP_FOR: Duration.Duration;
+    readonly ROWS_PER_BATCH: number;
+    readonly ROWS_PER_RUN: number;
+    readonly BUDGET: Duration.Duration;
+  },
+  counts: (before: Date, limit: number) => RowsEffect,
+  deletes: (before: Date, limit: number) => RowsEffect,
+): RetentionSweep => ({
+  name,
+  liveFlag: bounds.LIVE_FLAG,
+  rowsPerBatch: bounds.ROWS_PER_BATCH,
+  rowsPerRun: bounds.ROWS_PER_RUN,
+  budget: bounds.BUDGET,
+  eligible: (now, limit) => counts(keptSince(now, bounds.KEEP_FOR), limit),
+  batches: (now) => Effect.succeed((limit) => deletes(keptSince(now, bounds.KEEP_FOR), limit)),
+});
 
 const RETENTION_SWEEPS: readonly RetentionSweep[] = [
   {
@@ -63,6 +97,24 @@ const RETENTION_SWEEPS: readonly RetentionSweep[] = [
     eligible: (now, limit) => countSessionEntriesPastRetention(sessionEntriesBefore(now), limit),
     batches: (now) => sessionEntryRetentionBatches(sessionEntriesBefore(now)),
   },
+  rowSweep(
+    "runnerLines",
+    RUNNER_LINE_RETENTION,
+    countRunnerLinesOfArchivedAgents,
+    deleteRunnerLinesOfArchivedAgents,
+  ),
+  rowSweep(
+    "agentSandboxes",
+    AGENT_SANDBOX_RETENTION,
+    countReleasedAgentSandboxes,
+    deleteReleasedAgentSandboxes,
+  ),
+  rowSweep(
+    "automationRuns",
+    AUTOMATION_RUN_RETENTION,
+    countUnusedAutomationRuns,
+    deleteUnusedAutomationRuns,
+  ),
 ];
 
 const sweepRan = (

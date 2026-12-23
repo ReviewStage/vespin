@@ -154,6 +154,20 @@ after it; a run ends when nothing is left, or at its cap of rows or its time.
   row, its entries outside the conversation such as titles, and its subagents'
   transcripts.
 
+The other three (`packages/database/src/models/operational-row-retention.ts`)
+delete at most 20,000 rows a run each:
+
+- `runnerLines` (`RUNNER_LINE_RETENTION_LIVE`) deletes the `runner_line` rows of
+  agents archived more than 30 days ago.
+- `agentSandboxes` (`AGENT_SANDBOX_RETENTION_LIVE`) deletes `agent_sandbox` rows
+  that are released and were last used more than 90 days ago. The
+  `sandbox_owner` row, which charges are attributed by, stays.
+- `automationRuns` (`AUTOMATION_RUN_RETENTION_LIVE`) deletes `automation_run`
+  rows settled more than 90 days ago. It keeps each automation's newest run, and
+  any run that started an agent that still exists, is named by a task, is the
+  origin of other work, or handed an agent words from outside the workspace,
+  which `run_on_mac` refuses on.
+
 ## The maintenance group
 
 `src/maintenance/maintenance-app.ts` is a route group of one path —
