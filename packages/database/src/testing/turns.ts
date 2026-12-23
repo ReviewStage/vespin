@@ -83,6 +83,28 @@ export const openRunningTurn = (
     return turn.id;
   });
 
+export const openMemberLine = (target: {
+  readonly userId: string;
+  readonly conversationId: string;
+}) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+    written += 1;
+    const id = randomUUID();
+    yield* db.insert(messages).values({
+      id,
+      ...target,
+      seq: written,
+      clientId: randomUUID(),
+      role: MESSAGE_ROLE.USER,
+      parts: [{ type: "text", text: TEST_LINE_WORDS }],
+      placedAt: new Date(written * 1_000),
+      ...senderColumns({ member: target.userId }),
+    });
+
+    return id;
+  });
+
 export const takeChatLine = (
   manager: { readonly id: string; readonly userId: string; readonly conversationId: string },
   line: TestChatLine,

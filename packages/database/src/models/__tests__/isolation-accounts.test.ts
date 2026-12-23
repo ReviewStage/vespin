@@ -39,6 +39,7 @@ import { turns } from "../../schemas/storage.js";
 import { task } from "../../schemas/task.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
+  DEVICE_LAYOUT,
   getTestDB,
   joinWorkspace,
   openAccount,
@@ -77,6 +78,7 @@ import {
   settleChatGptDeviceLogin,
   withChatGptDeviceLoginLocked,
 } from "../chatgpt-device-login-store.js";
+import { registerDevice } from "../device-store.js";
 import {
   beginGeminiPlanLogin,
   dropGeminiPlanLogin,
@@ -186,7 +188,12 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
     {
       model: "an account's last Runs on pick",
       keep: (owner) =>
-        Effect.as(keepRunsOnPick(owner, { machine: AGENT_MACHINE.DEVICE, deviceId: STUDIO }), ""),
+        registerDevice(owner, { id: STUDIO, name: "Studio", ...DEVICE_LAYOUT }).pipe(
+          Effect.andThen(
+            keepRunsOnPick(owner, { machine: AGENT_MACHINE.DEVICE, deviceId: STUDIO }),
+          ),
+          Effect.as(""),
+        ),
       read: (account) => readRunsOnPick(account),
       asOwner: Option.some({ machine: AGENT_MACHINE.DEVICE, deviceId: STUDIO }),
       asOther: Option.none(),

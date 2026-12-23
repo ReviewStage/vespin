@@ -6,7 +6,6 @@ import {
   AUTOMATION_DEFAULT_GUARDS,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
-import { MESSAGE_ROLE } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { expect } from "vitest";
@@ -17,7 +16,13 @@ import { memory, memoryRecall } from "../../schemas/memory.js";
 import { accountPreference } from "../../schemas/preferences.js";
 import { conversations, messages } from "../../schemas/storage.js";
 import { CONVERSATION_KIND } from "../../storage-vocabulary.js";
-import { DEVICE_LAYOUT, getTestDB, openAccount, openWorkspace } from "../../testing/index.js";
+import {
+  DEVICE_LAYOUT,
+  getTestDB,
+  openAccount,
+  openMemberLine,
+  openWorkspace,
+} from "../../testing/index.js";
 import { registerDevice } from "../device-store.js";
 import { keepRunsOnPick } from "../runs-on-pick.js";
 
@@ -67,22 +72,12 @@ it.layer(getTestDB())("a deleted parent", (it) => {
       const userId = yield* openAccount;
       const organizationId = yield* openWorkspace(userId);
       const conversationId = randomUUID();
-      const messageId = randomUUID();
       const memoryId = randomUUID();
       const now = new Date(0);
       yield* db
         .insert(conversations)
         .values({ id: conversationId, userId, kind: CONVERSATION_KIND.AGENT });
-      yield* db.insert(messages).values({
-        id: messageId,
-        userId,
-        conversationId,
-        seq: 1,
-        clientId: messageId,
-        role: MESSAGE_ROLE.USER,
-        parts: [],
-        placedAt: now,
-      });
+      const messageId = yield* openMemberLine({ userId, conversationId });
       yield* db.insert(memory).values({
         id: memoryId,
         organizationId,
