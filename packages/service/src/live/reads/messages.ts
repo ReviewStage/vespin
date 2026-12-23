@@ -5,7 +5,12 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
-import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
+import {
+  chatColumns,
+  inboxMessage,
+  SHOWN_AUTHOR_USER_ID,
+  SLACK_AUTHOR_NAME,
+} from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
 import { slackAgentThread } from "@repo/database/schemas/slack-installation";
@@ -69,8 +74,6 @@ import {
   managerChatMessageColumns,
   replierNameOf,
   replierPictureOf,
-  SHOWN_AUTHOR_USER_ID,
-  SLACK_AUTHOR_NAME,
   SLACK_THREAD_COLUMNS,
   settlesAsk,
 } from "../manager-chat-rows.js";

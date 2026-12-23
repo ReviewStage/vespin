@@ -19,7 +19,7 @@ import {
 import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
 import { Clock, Effect, Option } from "effect";
 import { agentToolRejected, orStoreRefusal } from "../agents/agent-tools.js";
-import { settledMessages, threadLineOf, UNNAMED_WRITER } from "../agents/coder-host/inbox.js";
+import { memberWriterOf, settledMessages, threadLineOf } from "../agents/coder-host/inbox.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { ACTION_RESULT_STATUS, HOSTED_API_ERROR, type WireRecord } from "../core.js";
 import type { HostedRefusal } from "../http/http-effect.js";
@@ -88,9 +88,9 @@ type ThreadOrder = (typeof THREAD_ORDER)[keyof typeof THREAD_ORDER];
 function writerOf(message: InboxMessage, userId: string): string {
   if (message.author === INBOX_MESSAGE_AUTHOR.AGENT) return "agent";
 
-  if (message.member === undefined) return UNNAMED_WRITER;
+  const writer = memberWriterOf(message);
 
-  return message.member.userId === userId ? "you" : message.member.name;
+  return writer.userId === userId ? "you" : writer.name;
 }
 
 function orderOf(item: InboxItem, userId: string): ThreadOrder {
