@@ -2,14 +2,6 @@ DROP TRIGGER IF EXISTS "app_sync_update" ON "task";
 --> statement-breakpoint
 DROP TRIGGER IF EXISTS "app_sync_write" ON "task";
 --> statement-breakpoint
-INSERT INTO "task_read" ("user_id", "task_id", "read_through")
-SELECT m."user_id", t."id", t."read_through"
-FROM "task" t
-JOIN "member" m ON m."organization_id" = t."organization_id"
-WHERE t."read_through" IS NOT NULL
-ON CONFLICT ("user_id", "task_id") DO UPDATE SET "read_through" = excluded."read_through"
-WHERE "task_read"."read_through" IS NULL;
---> statement-breakpoint
 CREATE OR REPLACE FUNCTION "app_sync_task"() RETURNS trigger LANGUAGE plpgsql AS $app_sync$
 DECLARE
 	sync_topics jsonb := '[]';
