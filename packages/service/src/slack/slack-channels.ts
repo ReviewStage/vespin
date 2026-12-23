@@ -3,6 +3,7 @@ import { AUTOMATION_TRIGGER, type AutomationTrigger } from "@repo/features/autom
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import { Effect, Option } from "effect";
 import { SlackBot, type SlackChannel, type SlackWorkspaceBot } from "./slack-bot.js";
+import { SLACK_CALL_DEADLINE } from "./slack-web-api.js";
 
 const SLACK_CHANNEL_STATUS = {
   JOINED: "joined",
@@ -36,8 +37,9 @@ export function channelNamed(
 ): SlackChannel | undefined {
   const name = named.replace(/^#/u, "").toLowerCase();
 
-  return channels.find(
-    (channel) => channel.id.toLowerCase() === name || channel.name.toLowerCase() === name,
+  return (
+    channels.find((channel) => channel.id.toLowerCase() === name) ??
+    channels.find((channel) => channel.name.toLowerCase() === name)
   );
 }
 
@@ -70,16 +72,21 @@ export const joinTriggerChannels = Effect.fn("web/joinTriggerChannels")(function
 
   if (named.length === 0) return undefined;
   const bot = yield* (yield* SlackBot).forWorkspace(organizationId);
-  const listed = yield* reachedChannels(bot);
 
-  if (Option.isNone(listed)) {
-    return named.map((channel) => ({ channel, status: SLACK_CHANNEL_STATUS.UNANSWERED }));
-  }
+  const standings = yield* Effect.gen(function* () {
+    const listed = yield* reachedChannels(bot);
 
-  return yield* Effect.forEach(named, (channel) =>
-    Effect.map(joinedStatus(bot, channelNamed(listed.value, channel)), (status) => ({
-      channel,
-      status,
-    })),
+    if (Option.isNone(listed)) return undefined;
+
+    return yield* Effect.forEach(named, (channel) =>
+      Effect.map(joinedStatus(bot, channelNamed(listed.value, channel)), (status) => ({
+        channel,
+        status,
+      })),
+    );
+  }).pipe(Effect.timeoutOption(SLACK_CALL_DEADLINE), Effect.map(Option.getOrUndefined));
+
+  return (
+    standings ?? named.map((channel) => ({ channel, status: SLACK_CHANNEL_STATUS.UNANSWERED }))
   );
 });
