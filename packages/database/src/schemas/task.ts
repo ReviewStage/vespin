@@ -89,6 +89,7 @@ export const task = pgTable(
     index("task_name_search_trigram").using("gin", trigramIndexed(table.name)),
     index("task_description_search_trigram").using("gin", trigramIndexed(table.description)),
     check("task_parent_not_self", sql`${table.parentTaskId} <> ${table.id}`),
+    check("task_number_bound", sql`${table.number} > 0`),
   ],
 );
 

@@ -150,6 +150,33 @@ it.layer(getTestDB())("the task sections route", (it) => {
     }),
   );
 
+  it.effect("a title the account already keeps in the workspace is refused with its section", () =>
+    Effect.gen(function* () {
+      const { owner, ask } = yield* openAccounts;
+      const workspaceId = yield* openWorkspace(owner);
+      const id = randomUUID();
+
+      const create = (sectionId: string, title: string) =>
+        ask(
+          request(owner, {
+            method: "PUT",
+            body: { kind: TASK_SECTION_WRITE.CREATE, id: sectionId, workspaceId, title },
+          }),
+        );
+
+      const made = sectionsOf(yield* create(id, "Launch"));
+
+      assert.deepEqual(yield* create(randomUUID(), "launch"), {
+        status: HOSTED_HTTP_STATUS.CONFLICT,
+        body: {
+          error: HOSTED_API_ERROR.ALREADY_EXISTS,
+          existingSection: { id, title: "Launch" },
+        },
+      });
+      assert.deepEqual(sectionsOf(yield* ask(request(owner))), made);
+    }),
+  );
+
   it.effect(
     "a body that is not a write, a write the account cannot make, a bearer that names no account, and a method the path does not answer are refused",
     () =>

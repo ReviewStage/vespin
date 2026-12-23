@@ -1,4 +1,14 @@
-import { doublePrecision, index, integer, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import {
+  check,
+  doublePrecision,
+  index,
+  integer,
+  pgTable,
+  text,
+  unique,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { user } from "./auth.js";
 import { conversations } from "./storage.js";
 
@@ -18,7 +28,13 @@ export const conversationUsage = pgTable(
     outputTokens: tokens("output_tokens"),
     cachedInputTokens: tokens("cached_input_tokens"),
   },
-  (table) => [index("conversation_usage_user").on(table.userId)],
+  (table) => [
+    index("conversation_usage_user").on(table.userId),
+    check(
+      "conversation_usage_counts_bound",
+      sql`${table.turns} >= 0 and ${table.inputTokens} >= 0 and ${table.outputTokens} >= 0 and ${table.cachedInputTokens} >= 0`,
+    ),
+  ],
 );
 
 export const conversationUsageModels = pgTable(
@@ -38,5 +54,9 @@ export const conversationUsageModels = pgTable(
     unique("conversation_usage_models_conversation_model")
       .on(table.conversationId, table.model)
       .nullsNotDistinct(),
+    check(
+      "conversation_usage_models_counts_bound",
+      sql`${table.inputTokens} >= 0 and ${table.outputTokens} >= 0 and ${table.cachedInputTokens} >= 0 and ${table.cacheWriteTokens} >= 0`,
+    ),
   ],
 );

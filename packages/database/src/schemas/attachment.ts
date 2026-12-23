@@ -151,6 +151,7 @@ export const attachment = pgTable(
       "attachment_one_owner",
       sql`(num_nonnulls(${sql.join(ownerColumns(table), sql`, `)}) = 1 or ${ownedByTaskAlone(table)}) and (${table.inboxMessageId} is null or ${table.inboxItemId} is not null)`,
     ),
+    check("attachment_bytes_not_negative", sql`${table.byteCount} >= 0`),
     check(
       "attachment_bytes_bound",
       sql`(${table.conversationId} is null or ${table.byteCount} <= ${bound(CONVERSATION_PICTURE_BOUNDS.MAX_IMAGE_BYTES)} or (${isVideo(table)} and ${table.byteCount} <= ${bound(MAX_MEDIA_FILE_BYTES)})) and (not ${ownedByTaskAlone(table)} or ${table.byteCount} <= ${bound(PICTURE_BOUNDS.MAX_BYTES)} or (${isVideo(table)} and ${table.byteCount} <= ${bound(MAX_MEDIA_FILE_BYTES)}) or (${isPdf(table)} and ${table.byteCount} <= ${bound(AGENT_BOUNDS.MAX_PDF_BYTES)}))`,

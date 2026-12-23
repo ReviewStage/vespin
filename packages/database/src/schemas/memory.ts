@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { index, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { index, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { timestamptz, tsvector } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization, user } from "./auth.js";
@@ -26,6 +26,11 @@ export const memory = pgTable(
     index("memory_agent").on(table.agentId).where(sql`${table.agentId} is not null`),
     index("memory_manager").on(table.managerId).where(sql`${table.managerId} is not null`),
     index("memory_search").using("gin", table.search),
+    uniqueIndex("memory_text").on(
+      table.organizationId,
+      sql`coalesce(${table.managerId}::text, '')`,
+      sql`md5(${table.text})`,
+    ),
   ],
 );
 

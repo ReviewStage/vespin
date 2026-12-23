@@ -10,6 +10,7 @@ import {
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   doublePrecision,
   foreignKey,
   index,
@@ -75,6 +76,7 @@ export const accountProviderKey = pgTable(
       table.kind,
       table.position,
     ),
+    check("account_provider_key_usage_percent_bound", sql`${table.usagePercent} between 0 and 100`),
     foreignKey({
       name: "account_provider_key_member_fk",
       columns: [table.organizationId, table.userId],

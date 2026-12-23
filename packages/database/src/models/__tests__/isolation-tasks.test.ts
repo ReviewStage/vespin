@@ -17,12 +17,13 @@ import {
   type TaskSummary,
 } from "@repo/features/task-wire";
 import { eq } from "drizzle-orm";
-import { Clock, DateTime, Effect, Option, Result } from "effect";
+import { Clock, DateTime, Effect, Exit, Option, Predicate, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { organization } from "../../schemas/auth.js";
 import { conversations } from "../../schemas/storage.js";
+import { taskSection } from "../../schemas/task-section.js";
 import { CONVERSATION_KIND, CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
   getTestDB,
@@ -1081,6 +1082,46 @@ it.layer(getTestDB())(
               agentEntries: [],
             });
           }),
+      );
+
+      it.effect("a member keeps one section of a title in a workspace", () =>
+        Effect.gen(function* () {
+          const db = yield* Database;
+          const { dean, charles, workspace } = yield* openSharedWorkspace;
+          const elsewhere = yield* openWorkspace(dean);
+          const [launch, later] = [randomUUID(), randomUUID()];
+          yield* written(dean, create(workspace, "Launch", launch));
+          yield* written(dean, create(workspace, "Later", later));
+          yield* written(dean, create(elsewhere, "Launch"));
+          yield* written(charles, create(workspace, "Launch"));
+
+          const edit = (id: string, title: string): TaskSectionWrite => ({
+            kind: TASK_SECTION_WRITE.EDIT,
+            id,
+            title,
+            icon: null,
+          });
+
+          for (const write of [create(workspace, "launch"), edit(later, "LAUNCH")]) {
+            const taken = yield* Effect.flip(writeTaskSections(dean, write));
+            assert.ok(Predicate.isTagged(taken, "TaskSectionTitleTaken"));
+            assert.equal(taken.section.id, launch);
+          }
+
+          yield* written(dean, edit(launch, "LAUNCH"));
+
+          const repeated = yield* Effect.exit(
+            db.insert(taskSection).values({
+              id: randomUUID(),
+              userId: dean,
+              organizationId: workspace,
+              title: " launch ",
+              createdAt: yield* DateTime.nowAsDate,
+            }),
+          );
+
+          assert.ok(Exit.isFailure(repeated));
+        }),
       );
 
       it.effect("a section is made only in a workspace its maker is a member of", () =>

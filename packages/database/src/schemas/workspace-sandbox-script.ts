@@ -6,7 +6,16 @@ import {
   type RunActionAvailability,
 } from "@repo/features/workspace-sandbox-setup-wire";
 import { sql } from "drizzle-orm";
-import { boolean, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  check,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { createdAt, updatedAt } from "./_helpers.js";
 import { organization } from "./auth.js";
 
@@ -73,5 +82,6 @@ export const workspaceRepositoryRunAction = pgTable(
     uniqueIndex("workspace_repository_run_action_repository_default")
       .on(table.organizationId, sql`lower(${table.repository})`)
       .where(sql`${table.isDefault}`),
+    check("workspace_repository_run_action_position_bound", sql`${table.position} >= 0`),
   ],
 );
