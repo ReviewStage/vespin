@@ -9,18 +9,7 @@ import type {
   SendOptions,
   SteerAckOutcome,
 } from "@cursor/sdk";
-import {
-  Data,
-  Duration,
-  Effect,
-  Option,
-  Queue,
-  Result,
-  Schedule,
-  Schema,
-  type Scope,
-  Stream,
-} from "effect";
+import { Data, Duration, Effect, Option, Queue, Result, Schema, type Scope, Stream } from "effect";
 import { CheckoutSnapshots } from "./checkout-snapshot.js";
 import { type CursorAgentHandle, type CursorRun, CursorSdk } from "./cursor-sdk.js";
 import { linkInstalledSkills } from "./cursor-skills.js";
@@ -72,6 +61,7 @@ import {
   RUNNER_UNANSWERED,
   type TurnFilesSummary,
 } from "./protocol.js";
+import { STORE_RETRY } from "./service-retry.js";
 import { RUNNER_SPAN } from "./trace.js";
 import { transcriptStore } from "./transcripts.js";
 
@@ -105,9 +95,6 @@ const STEER_OUTCOME = {
 const STORE_UNREAD = "the agent's Cursor store could not be read from the service";
 
 const STORE_UNKEPT = "the agent's Cursor store could not be kept at the service";
-
-const STORE_RETRIES = 2;
-const STORE_RETRY_DELAY = Duration.seconds(1);
 
 const NO_KEY = "no Cursor API key was handed to the launch";
 
@@ -821,7 +808,7 @@ const closeLaunch = Effect.fn("agent-runner/cursor/closeLaunch")(function* (
   launch.agent.close();
 
   const kept = yield* launch.store.mirror.pipe(
-    Effect.retry({ times: STORE_RETRIES, schedule: Schedule.exponential(STORE_RETRY_DELAY) }),
+    Effect.retry(STORE_RETRY),
     Effect.as(true),
     Effect.catch(() => Effect.succeed(false)),
   );

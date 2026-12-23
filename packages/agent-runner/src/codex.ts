@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { GOAL_ASK, type GoalAsk, goalAskOf } from "@repo/wire/ui-messages";
 import {
+  type Cause,
   Data,
   Duration,
   Effect,
@@ -60,6 +61,7 @@ import {
   openRolloutMirror,
   type RolloutMirror,
   restoreRollouts,
+  rolloutFailureKind,
 } from "./codex-rollout.js";
 import { askPlanTokens, type CodexTokenFailed } from "./codex-token.js";
 import { JsonRpcError, type JsonRpcRequest, JsonRpcRequestFailed } from "./json-rpc.js";
@@ -117,6 +119,7 @@ import {
   probeTargetOf,
   providerTargetOf,
 } from "./reconnect.js";
+import { STORE_RETRY } from "./service-retry.js";
 import { RUNNER_SPAN } from "./trace.js";
 import { transcriptStore } from "./transcripts.js";
 
@@ -825,6 +828,18 @@ const ROLLOUT_UNREAD = "the thread's rollout could not be read from the service"
 
 class RolloutUnread extends Data.TaggedError("RolloutUnread") {}
 
+const ROLLOUT_UNKEPT = "the thread's rollout could not be kept at the service";
+
+class RolloutUnkept extends Data.TaggedError("RolloutUnkept") {}
+
+function openFailureDetail(failure: RolloutUnread | RolloutUnkept | JsonRpcError): string {
+  if (Predicate.isTagged(failure, "RolloutUnread")) return ROLLOUT_UNREAD;
+
+  if (Predicate.isTagged(failure, "RolloutUnkept")) return ROLLOUT_UNKEPT;
+
+  return `${failure.method}: ${failure.detail}`;
+}
+
 const openAppServer = Effect.fn("agent-runner/openAppServer")(function* (
   launch: Pick<
     CodexLaunch,
@@ -987,7 +1002,12 @@ const revertedBefore = Effect.fn("agent-runner/codex/revertedBefore")(function* 
       }),
     );
 
-    if (Option.isNone(page)) return undefined;
+    if (Option.isNone(page)) {
+      return yield* new JsonRpcError({
+        method: METHOD.THREAD_TURNS_LIST,
+        detail: "no turns in the answer",
+      });
+    }
 
     const taking = page.value.data.find((turn) =>
       turn.items.some((item) => item.type === "userMessage" && item.clientId === rewindBefore),
@@ -1001,10 +1021,22 @@ const revertedBefore = Effect.fn("agent-runner/codex/revertedBefore")(function* 
 
       const reverted = decodeThreadAnswer(answer);
 
-      return Option.isSome(reverted) ? (reverted.value.thread.path ?? undefined) : undefined;
+      if (Option.isNone(reverted)) {
+        return yield* new JsonRpcError({
+          method: METHOD.THREAD_REVERT,
+          detail: "no thread in the answer",
+        });
+      }
+
+      return reverted.value.thread.path ?? undefined;
     }
 
-    if (page.value.nextCursor === null) return undefined;
+    if (page.value.nextCursor === null) {
+      yield* Effect.logWarning("agent-runner: the thread holds no message to rewind before");
+
+      return undefined;
+    }
+
     cursor = page.value.nextCursor;
   }
 });
@@ -1226,8 +1258,20 @@ function mirrored(launch: Pick<CodexLaunch, "mirror">) {
   if (launch.mirror === undefined) return Effect.void;
 
   return mirrorRollout(launch.mirror).pipe(
-    Effect.catch(() => Effect.logWarning("agent-runner: the rollout was not mirrored")),
+    Effect.catch((error) =>
+      Effect.logWarning(`agent-runner: the rollout was not mirrored: ${rolloutFailureKind(error)}`),
+    ),
   );
+}
+
+function unkept(error: Cause.UnknownError) {
+  return Effect.logWarning(
+    `agent-runner: the rollout was not kept: ${rolloutFailureKind(error)}`,
+  ).pipe(Effect.andThen(Effect.fail(new RolloutUnkept())));
+}
+
+function keptRollout(mirror: RolloutMirror) {
+  return mirrorRollout(mirror).pipe(Effect.retry(STORE_RETRY), Effect.catch(unkept));
 }
 
 const takeTurnCompleted = Effect.fn("agent-runner/codex/takeTurnCompleted")(function* (
@@ -1690,61 +1734,49 @@ export const runCodex = Effect.fn("agent-runner/runCodex")(function* (
   ).pipe(Effect.result);
 
   if (Result.isFailure(opened)) {
-    const failure = opened.failure;
-
-    return ended(
-      RUNNER_END.FAILED,
-      Predicate.isTagged(failure, "RolloutUnread")
-        ? ROLLOUT_UNREAD
-        : `${failure.method}: ${failure.detail}`,
-    );
+    return ended(RUNNER_END.FAILED, openFailureDetail(opened.failure));
   }
 
   const { path, forked, ...server } = opened.success;
 
-  const reverting =
-    config.threadId !== undefined && config.rewindBefore !== undefined
-      ? revertedBefore(server.server, server.threadId, config.rewindBefore).pipe(
-          Effect.catch((error) =>
-            Effect.as(
-              Effect.logWarning(`agent-runner: the thread was not rewound: ${error.method}`),
-              undefined,
-            ),
-          ),
-        )
-      : Effect.succeed(undefined);
-
-  const segment = yield* reverting;
   const resumed = config.threadId !== undefined && !forked;
 
-  if (store !== undefined && path !== undefined && segment !== undefined && !resumed) {
-    const forked = yield* openRolloutMirror(
-      store.store,
-      store.codexHome,
-      server.threadId,
-      path,
-      false,
-    ).pipe(Effect.option);
+  const mirroring = yield* Effect.gen(function* () {
+    const segment =
+      config.threadId !== undefined && config.rewindBefore !== undefined
+        ? yield* revertedBefore(server.server, server.threadId, config.rewindBefore).pipe(
+            Effect.tapError((error) =>
+              Effect.logWarning(`agent-runner: the thread was not rewound: ${error.method}`),
+            ),
+          )
+        : undefined;
 
-    if (Option.isSome(forked)) {
-      yield* mirrorRollout(forked.value).pipe(
-        Effect.catch(() => Effect.logWarning("agent-runner: the forked rollout was not mirrored")),
+    if (store === undefined) return undefined;
+
+    const opening = (rollout: string, held: boolean) =>
+      openRolloutMirror(store.store, store.codexHome, server.threadId, rollout, held).pipe(
+        Effect.catch(unkept),
       );
+
+    if (path !== undefined && segment !== undefined && !resumed) {
+      yield* keptRollout(yield* opening(path, false));
     }
+
+    const mirroredPath = segment ?? path;
+
+    return mirroredPath === undefined
+      ? undefined
+      : yield* opening(mirroredPath, resumed && segment === undefined);
+  }).pipe(
+    Effect.tapError(() => Scope.close(server.serverScope, Exit.void)),
+    Effect.result,
+  );
+
+  if (Result.isFailure(mirroring)) {
+    return ended(RUNNER_END.FAILED, openFailureDetail(mirroring.failure));
   }
 
-  const mirroredPath = segment ?? path;
-
-  const mirror =
-    store === undefined || mirroredPath === undefined
-      ? undefined
-      : yield* openRolloutMirror(
-          store.store,
-          store.codexHome,
-          server.threadId,
-          mirroredPath,
-          resumed && segment === undefined,
-        ).pipe(Effect.option, Effect.map(Option.getOrUndefined));
+  const mirror = mirroring.success;
 
   const standing = yield* standingGoal(server.server, server.threadId);
 
@@ -1796,8 +1828,18 @@ export const runCodex = Effect.fn("agent-runner/runCodex")(function* (
 
   yield* denyWaiting(approvals, APPROVAL_BY.ENDED);
   yield* Scope.close(launch.serverScope, Exit.void);
-  yield* mirrored(launch);
+
+  const kept =
+    mirror === undefined ||
+    (yield* keptRollout(mirror).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    ));
+
   const files = yield* turnFilesOf(launch);
 
-  return files === undefined ? outcome : { ...outcome, files };
+  const settled =
+    kept || outcome.end === RUNNER_END.FAILED ? outcome : ended(RUNNER_END.FAILED, ROLLOUT_UNKEPT);
+
+  return files === undefined ? settled : { ...settled, files };
 });

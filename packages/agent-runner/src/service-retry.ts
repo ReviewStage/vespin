@@ -5,6 +5,11 @@ const RETRY = {
   LONGEST: Duration.seconds(30),
 } as const;
 
+export const STORE_RETRY = {
+  times: 2,
+  schedule: Schedule.exponential(Duration.seconds(1)),
+} as const;
+
 const TRANSIENT_STATUS = new Set([408, 429]);
 
 const SERVER_ERROR = 500;
