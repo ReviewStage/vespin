@@ -666,6 +666,11 @@ const CommittedAgentRowSchema = Schema.Struct({
   txid: Schema.String,
 });
 
+const standingAgentId = (agentId: string) =>
+  sql<
+    string | null
+  >`(select ${agentTable.id} from ${agentTable} where ${agentTable.id} = ${agentId} for key share)`;
+
 const insertAgent = SqlSchema.findOne({
   Request: Schema.Struct({
     id: Schema.optionalKey(Schema.String),
@@ -718,6 +723,8 @@ const insertAgent = SqlSchema.findOne({
           automationOrigin: write.automationOrigin,
           automationRunId: write.automationRunId,
           startedFrom: write.startedFrom,
+          startedFromAgentId:
+            write.startedFrom === null ? null : standingAgentId(write.startedFrom.agentId),
           source: write.source,
           startedByAgentId: write.startedByAgentId,
           fromMessage: write.fromMessage,
