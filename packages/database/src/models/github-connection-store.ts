@@ -1,67 +1,20 @@
-import { randomBytes } from "node:crypto";
 import {
   GITHUB_CONNECT_CLAIM,
   type GitHubConnectClaim,
   type GitHubConnection,
 } from "@repo/features/github-connection-wire";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
-import { and, desc, eq, gt, lte } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { DateTime, Duration, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import { OAUTH_INTENT_FLOW } from "../oauth-intent-vocabulary.js";
 import { account } from "../schemas/auth.js";
-import { githubConnectIntent } from "../schemas/github-connect-intent.js";
 import { InstantColumnSchema } from "./columns.js";
+import { openStateIntent, readStateIntent } from "./oauth-intent-store.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
 const GITHUB_CONNECT_INTENT_LIFETIME = Duration.minutes(10);
-
-const INTENT_ID_BYTES = 32;
-
-const insertIntent = SqlSchema.void({
-  Request: Schema.Struct({
-    id: Schema.String,
-    userId: Schema.String,
-    now: Schema.Date,
-    expiresAt: Schema.Date,
-  }),
-  execute: (intent) =>
-    Database.use((db) =>
-      db.insert(githubConnectIntent).values({
-        id: intent.id,
-        userId: intent.userId,
-        expiresAt: intent.expiresAt,
-        createdAt: intent.now,
-      }),
-    ),
-});
-
-const deleteExpiredIntents = SqlSchema.void({
-  Request: Schema.Struct({ userId: Schema.String, now: Schema.Date }),
-  execute: (key) =>
-    Database.use((db) =>
-      db
-        .delete(githubConnectIntent)
-        .where(
-          and(
-            eq(githubConnectIntent.userId, key.userId),
-            lte(githubConnectIntent.expiresAt, key.now),
-          ),
-        ),
-    ),
-});
-
-const findStandingIntent = SqlSchema.findOneOption({
-  Request: Schema.Struct({ id: Schema.String, now: Schema.Date }),
-  Result: Schema.Struct({ userId: Schema.String }),
-  execute: (key) =>
-    Database.use((db) =>
-      db
-        .select({ userId: githubConnectIntent.userId })
-        .from(githubConnectIntent)
-        .where(and(eq(githubConnectIntent.id, key.id), gt(githubConnectIntent.expiresAt, key.now))),
-    ),
-});
 
 const GitHubAccountTokensSchema = Schema.Struct({
   accessToken: Schema.NullOr(Schema.String),
@@ -102,14 +55,12 @@ function usableAt(row: GitHubAccountTokens, now: Date): boolean {
 }
 
 export function openGitHubConnectIntent(userId: string): TaskStoreEffect<string> {
-  return Effect.gen(function* () {
-    const now = yield* DateTime.now;
-    const id = randomBytes(INTENT_ID_BYTES).toString("base64url");
-    const expiresAt = DateTime.toDate(DateTime.addDuration(now, GITHUB_CONNECT_INTENT_LIFETIME));
-    yield* deleteExpiredIntents({ userId, now: DateTime.toDate(now) });
-    yield* insertIntent({ id, userId, now: DateTime.toDate(now), expiresAt });
-
-    return id;
+  return openStateIntent({
+    flow: OAUTH_INTENT_FLOW.GITHUB_CONNECT,
+    userId,
+    organizationId: null,
+    provider: null,
+    lifetime: GITHUB_CONNECT_INTENT_LIFETIME,
   });
 }
 
@@ -117,16 +68,20 @@ export function claimGitHubConnectIntent(
   intentId: string,
   userId: string,
 ): TaskStoreEffect<GitHubConnectClaim> {
-  return Effect.gen(function* () {
-    const now = DateTime.toDate(yield* DateTime.now);
-    const standing = yield* findStandingIntent({ id: intentId, now });
-
-    if (Option.isNone(standing)) return GITHUB_CONNECT_CLAIM.EXPIRED;
-
-    return standing.value.userId === userId
-      ? GITHUB_CONNECT_CLAIM.CLAIMED
-      : GITHUB_CONNECT_CLAIM.OTHER_ACCOUNT;
-  });
+  return Effect.map(
+    readStateIntent({
+      flow: OAUTH_INTENT_FLOW.GITHUB_CONNECT,
+      provider: null,
+      state: intentId,
+    }),
+    Option.match({
+      onNone: () => GITHUB_CONNECT_CLAIM.EXPIRED,
+      onSome: (standing) =>
+        standing.userId === userId
+          ? GITHUB_CONNECT_CLAIM.CLAIMED
+          : GITHUB_CONNECT_CLAIM.OTHER_ACCOUNT,
+    }),
+  );
 }
 
 export function githubConnection(userId: string): TaskStoreEffect<GitHubConnection> {

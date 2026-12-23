@@ -88,7 +88,7 @@ account's first workspace.
   refuses as taken is never adopted (`createLinkedOrganization`), and the
   workspace takes it with a random suffix.
 - `POST /api/workspaces/github/connect { workspaceId }`, for an owner or admin,
-  writes a `github_install_intent` row (the SHA-256 of a random state, the
+  writes an `oauth_intent` row (the SHA-256 of a random state, the
   account, the workspace, an hour's expiry) and answers `{ url }`: the App's
   install address with that `state`. A member is `not-permitted` (403); a
   workspace the account is not in is `not-found`.

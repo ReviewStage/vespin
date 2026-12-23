@@ -1,0 +1,189 @@
+import { createHash, randomBytes } from "node:crypto";
+import { and, eq, exists, gt, isNull, lte } from "drizzle-orm";
+import { DateTime, type Duration, Effect, type Option, Schema } from "effect";
+import { SqlSchema } from "effect/sql";
+import { Database, type DatabaseClient } from "../core/query.js";
+import { INSTALL_INTENT_PROVIDER, type InstallIntentProvider } from "../integration-vocabulary.js";
+import { OAUTH_INTENT_FLOW } from "../oauth-intent-vocabulary.js";
+import { member } from "../schemas/auth.js";
+import { oauthIntent } from "../schemas/oauth-intent.js";
+import { adoptStateIntent, type StateIntentFlow } from "./oauth-intent-adoption.js";
+import type { TaskStoreEffect } from "./task-store.js";
+
+const STATE_BYTES = 32;
+
+const FlowSchema = Schema.Literals(Object.values(OAUTH_INTENT_FLOW));
+
+const ProviderSchema = Schema.NullOr(Schema.Literals(Object.values(INSTALL_INTENT_PROVIDER)));
+
+const StateIntentSchema = Schema.Struct({
+  userId: Schema.String,
+  organizationId: Schema.NullOr(Schema.String),
+  installationId: Schema.NullOr(Schema.Number),
+});
+
+export type StateIntent = typeof StateIntentSchema.Type;
+
+export interface StateIntentToOpen {
+  readonly flow: StateIntentFlow;
+  readonly userId: string;
+  readonly organizationId: string | null;
+  readonly provider: InstallIntentProvider | null;
+  readonly lifetime: Duration.Duration;
+}
+
+export interface StateIntentToFind {
+  readonly flow: StateIntentFlow;
+  readonly provider: InstallIntentProvider | null;
+  readonly state: string;
+}
+
+const STATE_INTENT_COLUMNS = {
+  userId: oauthIntent.userId,
+  organizationId: oauthIntent.organizationId,
+  installationId: oauthIntent.installationId,
+};
+
+const StandingSchema = Schema.Struct({
+  flow: FlowSchema,
+  provider: ProviderSchema,
+  stateHash: Schema.String,
+  now: Schema.Date,
+});
+
+const standing = (key: typeof StandingSchema.Type) =>
+  and(
+    eq(oauthIntent.stateHash, key.stateHash),
+    eq(oauthIntent.flow, key.flow),
+    key.provider === null ? isNull(oauthIntent.provider) : eq(oauthIntent.provider, key.provider),
+    gt(oauthIntent.expiresAt, key.now),
+  );
+
+const deleteLapsed = SqlSchema.void({
+  Request: Schema.Struct({ flow: FlowSchema, userId: Schema.String, now: Schema.Date }),
+  execute: ({ flow, userId, now }) =>
+    Database.use((db) =>
+      db
+        .delete(oauthIntent)
+        .where(
+          and(
+            eq(oauthIntent.userId, userId),
+            eq(oauthIntent.flow, flow),
+            lte(oauthIntent.expiresAt, now),
+          ),
+        ),
+    ),
+});
+
+const insertStateIntent = SqlSchema.void({
+  Request: Schema.Struct({
+    flow: FlowSchema,
+    stateHash: Schema.String,
+    userId: Schema.String,
+    organizationId: Schema.NullOr(Schema.String),
+    provider: ProviderSchema,
+    expiresAt: Schema.Date,
+    createdAt: Schema.Date,
+  }),
+  execute: (row) => Database.use((db) => db.insert(oauthIntent).values(row)),
+});
+
+const findStanding = SqlSchema.findOneOption({
+  Request: StandingSchema,
+  Result: StateIntentSchema,
+  execute: (key) =>
+    Database.use((db) => db.select(STATE_INTENT_COLUMNS).from(oauthIntent).where(standing(key))),
+});
+
+const deleteStanding = SqlSchema.findOneOption({
+  Request: StandingSchema,
+  Result: StateIntentSchema,
+  execute: (key) =>
+    Database.use((db) =>
+      db.delete(oauthIntent).where(standing(key)).returning(STATE_INTENT_COLUMNS),
+    ),
+});
+
+const updateInstallation = SqlSchema.findOneOption({
+  Request: Schema.Struct({ ...StandingSchema.fields, installationId: Schema.Number }),
+  Result: StateIntentSchema,
+  execute: ({ installationId, ...key }) =>
+    Database.use((db) =>
+      db
+        .update(oauthIntent)
+        .set({ installationId })
+        .where(standing(key))
+        .returning(STATE_INTENT_COLUMNS),
+    ),
+});
+
+export const ownerStillMember = (db: DatabaseClient) =>
+  exists(
+    db
+      .select({ id: member.id })
+      .from(member)
+      .where(
+        and(
+          eq(member.userId, oauthIntent.userId),
+          eq(member.organizationId, oauthIntent.organizationId),
+        ),
+      ),
+  );
+
+function stateHashOf(state: string): string {
+  return createHash("sha256").update(state).digest("hex");
+}
+
+const adopted = ({ flow, provider, state }: StateIntentToFind) =>
+  Effect.gen(function* () {
+    const stateHash = stateHashOf(state);
+    yield* adoptStateIntent(flow, state, stateHash);
+
+    return { flow, provider, stateHash, now: yield* DateTime.nowAsDate };
+  });
+
+export function deleteLapsedIntents(
+  flow: typeof FlowSchema.Type,
+  userId: string,
+  now: Date,
+): TaskStoreEffect<void> {
+  return deleteLapsed({ flow, userId, now });
+}
+
+export function openStateIntent(intent: StateIntentToOpen): TaskStoreEffect<string> {
+  const { lifetime, ...row } = intent;
+
+  return Effect.gen(function* () {
+    const state = randomBytes(STATE_BYTES).toString("base64url");
+    const now = yield* DateTime.now;
+    const createdAt = DateTime.toDateUtc(now);
+    yield* deleteLapsedIntents(row.flow, row.userId, createdAt);
+    yield* insertStateIntent({
+      ...row,
+      stateHash: stateHashOf(state),
+      expiresAt: DateTime.toDateUtc(DateTime.addDuration(now, lifetime)),
+      createdAt,
+    });
+
+    return state;
+  });
+}
+
+export function readStateIntent(
+  asked: StateIntentToFind,
+): TaskStoreEffect<Option.Option<StateIntent>> {
+  return Effect.flatMap(adopted(asked), findStanding);
+}
+
+export function spendStateIntent(
+  asked: StateIntentToFind,
+): TaskStoreEffect<Option.Option<StateIntent>> {
+  return Effect.flatMap(adopted(asked), deleteStanding);
+}
+
+export function recordIntentInstallation(
+  asked: StateIntentToFind,
+  installationId: number,
+): TaskStoreEffect<Option.Option<StateIntent>> {
+  return Effect.flatMap(adopted(asked), (key) => updateInstallation({ ...key, installationId }));
+}
