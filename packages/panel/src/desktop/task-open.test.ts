@@ -100,6 +100,8 @@ beforeEach(installScrollIntoView);
 afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.innerHTML = "";
+  localStorage.clear();
+  sessionStorage.clear();
 });
 
 function heldTranscript() {
@@ -739,6 +741,40 @@ test("a link to a Manager's page opened from elsewhere opens the page beside the
 
   assert.equal(tab.control().sidePanel.open, true);
   assert.deepEqual(tab.control().sidePanel.tab, pageTab(pageId));
+});
+
+test("a link to a Manager's page abandoned for another navigation does not open when visiting the Manager later", async () => {
+  const manager: ListedAgent = {
+    ...AGENT,
+    id: MANAGER_ID,
+    taskId: null,
+    workspaceId: PERSONAL.id,
+    repository: null,
+    title: "Release manager",
+    kind: AGENT_KIND.MANAGER,
+  };
+
+  const pageId = "3c9e5a7b-1d2f-4e4c-8b6a-8f0d2c4e6a8b";
+  const listed = { ...LISTED, taskAgents: [manager] };
+  handState({}, { tasks: listed });
+  fakeActPort({ ...fakeActPortCalls(), [ACT_KIND.TASKS_SELECT]: () => Promise.resolve(true) });
+
+  const tab = mountTab(listed);
+  await settle();
+  act(() => {
+    tab.control().onOpenLink({
+      workspace: PERSONAL.slug,
+      place: { kind: LINK_DESTINATION.PAGE, agentId: manager.id, pageId },
+    });
+    tab.control().onSelect("alerts");
+  });
+  await settle();
+
+  act(() => tab.control().agentView.onOpen(manager.id));
+  await settle();
+
+  expect(tab.control().sidePanel.open).toBe(false);
+  expect(tab.control().sidePanel.tab).not.toEqual(pageTab(pageId));
 });
 
 test("a page chosen in a Manager's side panel stands on the Manager", async () => {
