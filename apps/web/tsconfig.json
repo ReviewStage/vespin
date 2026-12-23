@@ -9,8 +9,10 @@
     "server/**/*.ts",
     "tests/**/*.ts",
     "e2e/**/*.ts",
+    "e2e-service/**/*.ts",
     "scripts/**/*.ts",
     "playwright.config.ts",
+    "playwright.service.config.ts",
     "vite.config.ts"
   ],
   "references": [
