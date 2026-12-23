@@ -526,19 +526,18 @@ if [[ -z "$api_floor" ]]; then
     printf 'error: HOSTED_API_FLOOR is no longer a literal in packages/service/src/orpc/handler.ts\n' >&2
     exit 1
 fi
-released_tags=$(git ls-remote --tags --refs https://github.com/ReviewStage/vespin.git | sed -n 's|^.*refs/tags/||p')
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    git -C "$APP_REPO_ROOT" fetch --quiet --depth=1 --filter=blob:none origin 'refs/tags/*:refs/tags/*'
+fi
+released_tags=$(git -C "$APP_REPO_ROOT" tag --list)
+client_identity=packages/features/src/client-identity.ts
 for client_prefix in v host-v cli-v ios-v; do
     newest_tag=$(grep -E "^${client_prefix}[0-9]+\.[0-9]+\.[0-9]+$" <<<"$released_tags" | sort -V | tail -n 1 || true)
     [[ -z "$newest_tag" ]] && continue
-    identity_response=$(curl -sS -w '\n%{http_code}' \
-        "https://raw.githubusercontent.com/ReviewStage/vespin/$newest_tag/packages/features/src/client-identity.ts")
-    identity_status=${identity_response##*$'\n'}
-    [[ "$identity_status" == 404 ]] && continue
-    if [[ "$identity_status" != 200 ]]; then
-        printf 'error: could not read client-identity.ts at %s (HTTP %s)\n' "$newest_tag" "$identity_status" >&2
-        exit 1
-    fi
-    released_version=$(sed -n 's/^export const HOSTED_API_VERSION = \([0-9][0-9]*\)[^0-9].*$/\1/p' <<<"${identity_response%$'\n'*}")
+    identity_entry=$(git -C "$APP_REPO_ROOT" ls-tree --full-tree "refs/tags/$newest_tag" -- "$client_identity")
+    [[ -z "$identity_entry" ]] && continue
+    identity_source=$(git -C "$APP_REPO_ROOT" show "refs/tags/$newest_tag:$client_identity")
+    released_version=$(sed -n 's/^export const HOSTED_API_VERSION = \([0-9][0-9]*\)[^0-9].*$/\1/p' <<<"$identity_source")
     if [[ -z "$released_version" ]]; then
         printf 'error: HOSTED_API_VERSION can no longer be read from client-identity.ts at %s\n' "$newest_tag" >&2
         exit 1
