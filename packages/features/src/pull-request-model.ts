@@ -194,7 +194,7 @@ export const MERGE_ACTION = {
 
 export type MergeAction = (typeof MERGE_ACTION)[keyof typeof MERGE_ACTION];
 
-export const MERGE_PRESS_WORDS = {
+const MERGE_PRESS_WORDS = {
   [MERGE_METHOD.MERGE]: "Merge pull request",
   [MERGE_METHOD.SQUASH]: "Squash and merge",
   [MERGE_METHOD.REBASE]: "Rebase and merge",
