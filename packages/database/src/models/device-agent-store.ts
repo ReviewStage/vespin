@@ -38,6 +38,7 @@ import { agentTable } from "../schemas/agent.js";
 import { device } from "../schemas/device.js";
 import { deviceAgentLine, deviceAgentRequest } from "../schemas/device-agent.js";
 import { conversations } from "../schemas/storage.js";
+import { nudgingPurgeOfDeleted } from "./attachment-blob-tombstones.js";
 
 type DeviceAgentEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -81,8 +82,11 @@ export type DeviceAgentWaitingRequest = typeof WaitingRequestSchema.Type;
 
 const AnswerRowSchema = Schema.Struct({
   kind: RequestKindSchema,
+  blobKey: Schema.NullOr(Schema.String),
   bytes: Schema.NullOr(Schema.Uint8Array),
 });
+
+export type StoredDeviceAgentAnswer = typeof AnswerRowSchema.Type;
 
 const decodeAnswer = Schema.decodeUnknownEffect(deviceAgentAnswerSchema);
 
@@ -90,7 +94,7 @@ const ANSWER_LINE_END = 0x0a;
 
 const UPLOADED_MARK = "1";
 
-function answerBytes(answer: DeviceAgentAnswer): Uint8Array | null {
+export function deviceAgentAnswerBytes(answer: DeviceAgentAnswer): Uint8Array | null {
   const encoder = new TextEncoder();
 
   if (answer.kind === DEVICE_AGENT_REQUEST_KIND.READ_FILE) return answer.bytes;
@@ -149,14 +153,14 @@ function probeOf(kept: Uint8Array): ProbeAnswerRead {
   };
 }
 
+interface KindBytes {
+  readonly kind: DeviceAgentRequestKind;
+  readonly bytes: Uint8Array | null;
+}
+
 function answerOf(
-  row: typeof AnswerRowSchema.Type,
-):
-  | typeof AnswerRowSchema.Type
-  | DiffAnswerRead
-  | ProbeAnswerRead
-  | UploadAnswerRead
-  | FetchAnswerRead {
+  row: KindBytes,
+): KindBytes | DiffAnswerRead | ProbeAnswerRead | UploadAnswerRead | FetchAnswerRead {
   const bytes = row.bytes ?? new Uint8Array();
 
   if (row.kind === DEVICE_AGENT_REQUEST_KIND.PROBE_FILE) return probeOf(bytes);
@@ -727,15 +731,16 @@ const claimRequest = SqlSchema.findOneOption({
 const writeAnswer = SqlSchema.findAll({
   Request: Schema.Struct({
     ...DeviceRowKeySchema.fields,
-    answer: deviceAgentAnswerSchema,
+    blobKey: Schema.NullOr(Schema.String),
+    byteCount: Schema.NullOr(Schema.Number),
     now: Schema.Date,
   }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, deviceId, id, answer, now }) =>
+  execute: ({ userId, deviceId, id, blobKey, byteCount, now }) =>
     Database.use((db) =>
       db
         .update(deviceAgentRequest)
-        .set({ settledAt: now, bytes: answerBytes(answer) })
+        .set({ settledAt: now, bytesBlobKey: blobKey, byteCount })
         .where(
           and(
             eq(deviceAgentRequest.id, id),
@@ -757,6 +762,7 @@ const findAnswer = SqlSchema.findOneOption({
       db
         .select({
           kind: deviceAgentRequest.kind,
+          blobKey: deviceAgentRequest.bytesBlobKey,
           bytes: deviceAgentRequest.bytes,
         })
         .from(deviceAgentRequest)
@@ -770,13 +776,17 @@ const findAnswer = SqlSchema.findOneOption({
     ),
 });
 
-const deleteRequest = SqlSchema.void({
+const DeletedRequestSchema = Schema.Struct({ blobKey: Schema.NullOr(Schema.String) });
+
+const deleteRequest = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, id: Schema.String }),
+  Result: DeletedRequestSchema,
   execute: ({ userId, id }) =>
     Database.use((db) =>
       db
         .delete(deviceAgentRequest)
-        .where(and(eq(deviceAgentRequest.id, id), eq(deviceAgentRequest.userId, userId))),
+        .where(and(eq(deviceAgentRequest.id, id), eq(deviceAgentRequest.userId, userId)))
+        .returning({ blobKey: deviceAgentRequest.bytesBlobKey }),
     ),
 });
 
@@ -948,15 +958,15 @@ const writeGoneSettled = SqlSchema.void({
     ),
 });
 
-const deleteExpiredRequests = SqlSchema.void({
+const deleteExpiredRequests = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, before: Schema.Date }),
+  Result: DeletedRequestSchema,
   execute: ({ userId, before }) =>
     Database.use((db) =>
       db
         .delete(deviceAgentRequest)
-        .where(
-          and(eq(deviceAgentRequest.userId, userId), lt(deviceAgentRequest.createdAt, before)),
-        ),
+        .where(and(eq(deviceAgentRequest.userId, userId), lt(deviceAgentRequest.createdAt, before)))
+        .returning({ blobKey: deviceAgentRequest.bytesBlobKey }),
     ),
 });
 
@@ -1176,27 +1186,39 @@ export function answerDeviceAgentRequest(
   userId: string,
   deviceId: string,
   id: string,
-  answer: DeviceAgentAnswer,
+  stored: { readonly blobKey: string; readonly byteCount: number } | null,
 ): DeviceAgentEffect<boolean> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.map(writeAnswer({ userId, deviceId, id, answer, now }), (rows) => rows.length > 0),
+    Effect.map(
+      writeAnswer({
+        userId,
+        deviceId,
+        id,
+        blobKey: stored?.blobKey ?? null,
+        byteCount: stored?.byteCount ?? null,
+        now,
+      }),
+      (rows) => rows.length > 0,
+    ),
   );
 }
 
 export function deviceAgentRequestAnswer(
   userId: string,
   id: string,
-): DeviceAgentEffect<Option.Option<DeviceAgentAnswer>> {
-  return Effect.flatMap(findAnswer({ userId, id }), (row) =>
-    Option.match(row, {
-      onNone: () => Effect.succeed(Option.none()),
-      onSome: (answer) => Effect.map(decodeAnswer(answerOf(answer)), Option.some),
-    }),
-  );
+): DeviceAgentEffect<Option.Option<StoredDeviceAgentAnswer>> {
+  return findAnswer({ userId, id });
+}
+
+export function deviceAgentAnswerOf(
+  kind: DeviceAgentRequestKind,
+  bytes: Uint8Array | null,
+): Effect.Effect<DeviceAgentAnswer, Schema.SchemaError> {
+  return decodeAnswer(answerOf({ kind, bytes }));
 }
 
 export function withdrawDeviceAgentRequest(userId: string, id: string): DeviceAgentEffect<void> {
-  return deleteRequest({ userId, id });
+  return nudgingPurgeOfDeleted(deleteRequest({ userId, id }));
 }
 
 export function withdrawUnclaimedDeviceAgentLine(
@@ -1219,6 +1241,6 @@ export function withdrawExpiredDeviceAgentRows(
 ): DeviceAgentEffect<void> {
   return Effect.andThen(
     deleteExpiredLines({ userId, before }),
-    deleteExpiredRequests({ userId, before }),
+    nudgingPurgeOfDeleted(deleteExpiredRequests({ userId, before })),
   );
 }

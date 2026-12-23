@@ -5,7 +5,6 @@ import { MACHINE_LISTENER_FRESH_MS } from "@repo/database/models/device-store";
 import {
   claimMachineCommand,
   claimMachineCommands,
-  machineCommandRecording,
   machineCommandResult,
   machineCommandsWaiting,
   macListeningSince,
@@ -40,6 +39,7 @@ import { describeWire, readEither } from "@repo/wire/effect";
 import { Clock, Duration, Effect, Option, Result, Schema } from "effect";
 import { heldUntil } from "../http/held-read.js";
 import { logStoreFailure } from "../http/store-failure.js";
+import { readMachineCommandRecording } from "../storage/queue-bytes.js";
 import { COMMAND_DESCRIPTION } from "./command-description.js";
 import {
   MACHINE_ROUTE,
@@ -344,9 +344,9 @@ function askMacHeard(
       const result = yield* awaitedResult(userId, queued);
 
       if (Option.isSome(result) && isRecorded(result.value)) {
-        const recording = yield* machineCommandRecording(userId, queued.id);
+        const recording = yield* readMachineCommandRecording(userId, queued.id);
 
-        return Option.some({ result: result.value, recording: Option.getOrUndefined(recording) });
+        return Option.some({ result: result.value, recording });
       }
 
       return Option.map(result, (each) => ({ result: each, recording: undefined }));

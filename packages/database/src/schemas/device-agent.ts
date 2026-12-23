@@ -6,7 +6,7 @@ import type {
 } from "@repo/features/device-agent-wire";
 import type { SandboxRequestKind } from "@repo/features/sandbox-request-wire";
 import { sql } from "drizzle-orm";
-import { bigint, index, integer, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { bigint, check, index, integer, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { bytea, createdAt, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
@@ -61,6 +61,8 @@ export const deviceAgentRequest = pgTable(
     kind: text("kind").$type<DeviceAgentRequestKind>().notNull(),
     args: jsonb("args").$type<DeviceAgentObject>().notNull(),
     bytes: bytea("bytes"),
+    bytesBlobKey: text("bytes_blob_key"),
+    byteCount: bigint("byte_count", { mode: "number" }),
     createdAt: createdAt(),
     claimedAt: timestamptz("claimed_at"),
     settledAt: timestamptz("settled_at"),
@@ -70,6 +72,10 @@ export const deviceAgentRequest = pgTable(
       .on(table.deviceId, table.createdAt)
       .where(sql`${table.claimedAt} is null`),
     index("device_agent_request_user_created").on(table.userId, table.createdAt),
+    check(
+      "device_agent_request_bytes_blob",
+      sql`(${table.bytesBlobKey} is null) = (${table.byteCount} is null)`,
+    ),
   ],
 );
 
