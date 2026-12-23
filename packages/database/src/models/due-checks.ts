@@ -15,7 +15,6 @@ export const DUE_CHECK_KIND = {
   LATER_REMINDER: "later-reminder",
   QUIET_TASK: "quiet-task",
   HOST_VM_IDLE: "host-vm-idle",
-  INBOX_RANK: "inbox-rank",
   UNQUEUED_PULL_REQUEST: "unqueued-pull-request",
   CHIEF_OF_STAFF_ROUND: "chief-of-staff-round",
 } as const;

@@ -2,7 +2,6 @@ import { EXPERIMENT, type ExperimentChoices } from "./experiments.js";
 
 export const INBOX_VIEW = {
   FEED: "feed",
-  PRIORITY: "priority",
   FOCUS: "focus",
   MAIL: "mail",
 } as const;

@@ -29,7 +29,6 @@ import {
 } from "../tasks/inbox-feed.js";
 import { InboxFocus } from "../tasks/inbox-focus.js";
 import { InboxMail } from "../tasks/inbox-mail.js";
-import { InboxPriority } from "../tasks/inbox-priority.js";
 import { useLaterOverdue } from "../tasks/later-list.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import type { InboxReadMarks } from "../tasks/use-inbox-read-marks.js";
@@ -58,7 +57,6 @@ export const INBOX_VIEW_WORDS = {
   LABEL: "Inbox views",
   INBOX: "Inbox",
   [INBOX_HEAD_VIEW.FEED]: "Feed",
-  [INBOX_HEAD_VIEW.PRIORITY]: "Priority",
   [INBOX_HEAD_VIEW.FOCUS]: "Focus",
   [INBOX_HEAD_VIEW.MAIL]: "Mail",
   [INBOX_HEAD_VIEW.LATER]: LATER_LIST_WORDS.TITLE,
@@ -69,7 +67,6 @@ export const INBOX_VIEW_WORDS = {
 
 const INBOX_VIEW_GLYPH = {
   [INBOX_HEAD_VIEW.FEED]: <GLYPH.INBOX />,
-  [INBOX_HEAD_VIEW.PRIORITY]: <GLYPH.GOAL />,
   [INBOX_HEAD_VIEW.FOCUS]: <GLYPH.CARD_STACK />,
   [INBOX_HEAD_VIEW.MAIL]: <MailIcon />,
 } as const satisfies Record<InboxView, React.ReactNode>;
@@ -325,16 +322,6 @@ export function InboxViewPanes({
           pagesOlder={view === INBOX_HEAD_VIEW.FEED && feed.pagesOlder === true}
         />
       </Fill>
-      {view === INBOX_HEAD_VIEW.PRIORITY ? (
-        <Fill as={FILL_ELEMENT.SECTION} aria-label={INBOX_VIEW_WORDS[INBOX_HEAD_VIEW.PRIORITY]}>
-          <InboxPriority
-            {...listing}
-            managerId={managerId}
-            shown={tasks.shown}
-            onViewThread={onViewThread}
-          />
-        </Fill>
-      ) : null}
       {view === INBOX_HEAD_VIEW.FOCUS ? (
         <Fill as={FILL_ELEMENT.SECTION} aria-label={INBOX_VIEW_WORDS[INBOX_HEAD_VIEW.FOCUS]}>
           <InboxFocus

@@ -1158,12 +1158,6 @@ function fakeService() {
 
         return { agentId: ITEM.agentId, taskId: TASK_ID, workspaceId: "workspace-1" };
       }),
-    rankInboxNow: ({ workspaceId }) =>
-      Effect.sync(() => {
-        asked.push(`inbox-rank-now:${workspaceId}`);
-
-        return { queued: true };
-      }),
     markInboxItemUnread: (itemId) =>
       Effect.sync(() => {
         asked.push(`inbox-unread:${itemId}`);

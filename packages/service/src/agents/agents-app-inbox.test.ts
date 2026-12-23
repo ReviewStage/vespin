@@ -69,6 +69,7 @@ import {
   inboxAnswerSchema,
   inboxItemHomeSchema,
   inboxMessagedSchema,
+  inboxRankNowSchema,
   inboxReadAllSchema,
   inboxReadStateSchema,
   inboxTakenBackSchema,
@@ -473,6 +474,23 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           marked: 0,
         });
       }),
+  );
+
+  it.effect("still answers a released client's Re-prioritize, queueing nothing", () =>
+    Effect.gen(function* () {
+      const { owner, task, ask } = yield* openInbox();
+
+      const asked = yield* ask(
+        request(HOSTED_SERVICE_PATH.INBOX_RANK, owner, {
+          method: "PUT",
+          body: { workspaceId: task.workspaceId },
+        }),
+      );
+
+      expect(readAnswer(inboxRankNowSchema, HOSTED_HTTP_STATUS.OK, asked)).toEqual({
+        queued: false,
+      });
+    }),
   );
 
   it.effect(

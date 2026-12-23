@@ -352,11 +352,11 @@ const FEED_WORDS = {
 
 const READER_SCROLLS = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
 
-export const FEED_CARD_ESTIMATE_PX = 400;
+const FEED_CARD_ESTIMATE_PX = 400;
 
 const FEED_ROW_ESTIMATE_PX = 40;
 
-export const FEED_CARD_GAP_PX = 12;
+const FEED_CARD_GAP_PX = 12;
 
 const NO_MESSAGES: readonly InboxMessage[] = [];
 
@@ -646,17 +646,6 @@ const ShownRepliesContext = createContext<ShownHolds | undefined>(undefined);
 
 const EarlierOpenContext = createContext<Set<string> | undefined>(undefined);
 
-export function HeldCardStates({ children }: { children: ReactNode }): React.JSX.Element {
-  const [newLines] = useState(newLineHolds);
-  const [earlierOpened] = useState(() => new Set<string>());
-
-  return (
-    <NewLinesContext.Provider value={newLines}>
-      <EarlierOpenContext.Provider value={earlierOpened}>{children}</EarlierOpenContext.Provider>
-    </NewLinesContext.Provider>
-  );
-}
-
 function useEarlierOpen(itemId: string, allReplies: boolean): [boolean, () => void] {
   const opened = useContext(EarlierOpenContext);
   const [open, setOpen] = useState(() => allReplies || opened?.has(itemId) === true);
@@ -878,31 +867,7 @@ function cardFolds(): CardFolds {
   };
 }
 
-export interface CardFoldPlaces {
-  readonly open: CardFoldPlace;
-  readonly handled: CardFoldPlace;
-}
-
-export function useCardFoldPlaces(): CardFoldPlaces {
-  const [places] = useState(() => ({
-    open: { folds: cardFolds(), openAtFirst: true },
-    handled: { folds: cardFolds(), openAtFirst: false },
-  }));
-
-  return places;
-}
-
-export function CardFoldsIn({
-  place,
-  children,
-}: {
-  place: CardFoldPlace;
-  children: ReactNode;
-}): React.JSX.Element {
-  return <CardFoldsContext.Provider value={place}>{children}</CardFoldsContext.Provider>;
-}
-
-export function openAsksOf(rows: readonly InboxRow[]): readonly string[] {
+function openAsksOf(rows: readonly InboxRow[]): readonly string[] {
   return rows.flatMap((row) =>
     row.status === INBOX_STATUS.OPEN
       ? [row.id, ...row.digest.openAsks.map((message) => message.id)]
@@ -922,7 +887,7 @@ function foldOpen(
   return choice.open;
 }
 
-export function useCardFold(key: string, asks: readonly string[]): FeedCardFold | undefined {
+function useCardFold(key: string, asks: readonly string[]): FeedCardFold | undefined {
   const place = useContext(CardFoldsContext);
   const chosen = useSelector(place?.folds.chosen ?? NO_CHOSEN_FOLDS, (held) => held.get(key));
   const open = foldOpen(chosen, asks, place?.openAtFirst ?? true);
@@ -1625,24 +1590,16 @@ function TaskThreadBody({
   );
 }
 
-export interface FeedCardRanked {
-  readonly mark: ReactNode;
-  readonly need: string | undefined;
-  readonly why?: ReactNode;
-}
-
 function TaskThreadCard({
   entry,
   whole,
   doors,
   near,
-  ranked,
 }: {
   entry: FeedTaskThread<InboxAnyHolder, InboxRow>;
   whole: InboxItem | undefined;
   doors: CardDoors;
   near: boolean;
-  ranked?: FeedCardRanked | undefined;
 }): React.JSX.Element {
   const { tasks, agents, acts, onViewThread } = doors;
   const { holder } = entry;
@@ -1696,8 +1653,7 @@ function TaskThreadCard({
       glyph={<PlaceMark entity={holderEntity(holder, entry.item.agentId)} name={place} />}
       onOpenPlace={openPlace}
       unread={entry.unread}
-      need={ranked?.need ?? (entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need])}
-      mark={ranked?.mark}
+      need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
       reminder={feedReminderMark(entry, removeDue)}
       settled={settled}
       fold={fold}
@@ -1719,7 +1675,6 @@ function TaskThreadCard({
               frame={(messages, box) => (
                 <>
                   {messages}
-                  <RankedWhyPart>{ranked?.why}</RankedWhyPart>
                   <ReplyBoxPart>{box}</ReplyBoxPart>
                 </>
               )}
@@ -2028,13 +1983,11 @@ function ManagerThreadCard({
   doors,
   near,
   pinned,
-  ranked,
 }: {
   entry: FeedManagerThread<InboxAnyHolder, InboxRow>;
   doors: CardDoors;
   near: boolean;
   pinned?: CardPinned | undefined;
-  ranked?: FeedCardRanked | undefined;
 }): React.JSX.Element {
   const { tasks, agents, acts } = doors;
   const readerId = tasks.me;
@@ -2352,7 +2305,6 @@ function ManagerThreadCard({
             })}
           </div>
         </AgentPicturesProvider>
-        <RankedWhyPart>{ranked?.why}</RankedWhyPart>
         {manager === undefined || !near ? null : (
           <LazyBoundary
             fallback={null}
@@ -2393,10 +2345,9 @@ function ManagerThreadCard({
       }
       onOpenPlace={openManager}
       unread={entry.unread}
-      need={ranked?.need ?? (entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need])}
+      need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
       mark={
-        ranked?.mark ??
-        (thread.root.slackMirrored === true ? <ChatSlackMark message={thread.root} /> : undefined)
+        thread.root.slackMirrored === true ? <ChatSlackMark message={thread.root} /> : undefined
       }
       reminder={feedReminderMark(entry, onRemoveDue)}
       settled={head.settled}
@@ -2606,44 +2557,30 @@ function entryHolding(
   );
 }
 
-function RankedWhyPart({ children }: { children: ReactNode }): ReactNode {
-  return children === null || children === undefined ? null : (
-    <div className="ps-channel-text pb-ui-4">{children}</div>
-  );
-}
-
 function ReplyBoxPart({ children }: { children: ReactNode }): ReactNode {
   return children === null || children === undefined ? null : (
     <div data-place-part="box">{children}</div>
   );
 }
 
-export function FeedEntryCard({
+function FeedEntryCard({
   entry,
   whole,
   doors,
   near,
-  ranked,
 }: {
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>;
   whole: ReadonlyMap<string, InboxItem>;
   doors: CardDoors;
   near: boolean;
-  ranked?: FeedCardRanked | undefined;
 }): React.JSX.Element {
   switch (entry.kind) {
     case FEED_ENTRY.TASK_THREAD:
       return (
-        <TaskThreadCard
-          entry={entry}
-          whole={whole.get(entry.item.id)}
-          doors={doors}
-          near={near}
-          ranked={ranked}
-        />
+        <TaskThreadCard entry={entry} whole={whole.get(entry.item.id)} doors={doors} near={near} />
       );
     case FEED_ENTRY.MANAGER_THREAD:
-      return <ManagerThreadCard entry={entry} doors={doors} near={near} ranked={ranked} />;
+      return <ManagerThreadCard entry={entry} doors={doors} near={near} />;
     case FEED_ENTRY.AGENT_FAILED:
       return entry.limitReached === undefined ? (
         <AgentFailedCard entry={entry} doors={doors} />
@@ -2692,7 +2629,7 @@ export function toggleEntryRead(
 
 type ViewedEntries = ReadonlyMap<string, FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>>;
 
-export function useEntryViewReads(
+function useEntryViewReads(
   root: RefObject<HTMLElement | null>,
   shown: boolean,
   entries: ViewedEntries,
@@ -2710,7 +2647,7 @@ export function useEntryViewReads(
   });
 }
 
-export function ViewedCard({
+function ViewedCard({
   viewKey,
   children,
 }: {
@@ -2750,35 +2687,6 @@ function OlderReach({ onNear }: { onNear: (near: boolean) => void }): React.JSX.
   }, [near, onNear]);
 
   return <div ref={place} className="inbox-feed-older-reach" aria-hidden />;
-}
-
-export function HandledOlderReach({
-  readerId,
-  workspaceId,
-  shown,
-}: {
-  readerId: string | undefined;
-  workspaceId: string | undefined;
-  shown: boolean;
-}): React.JSX.Element {
-  const older = useInboxOlderPages(readerId, workspaceId, shown);
-
-  return (
-    <>
-      <OlderReach key={older.landed} onNear={older.onAtEnd} />
-      {older.onRetry === undefined ? null : (
-        <ReplayUnmask>
-          <ErrorState
-            failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
-            onRetry={older.onRetry}
-            placement={ERROR_STATE_PLACEMENT.ROWS}
-          >
-            {FEED_WORDS.HANDLED_NOT_READ}
-          </ErrorState>
-        </ReplayUnmask>
-      )}
-    </>
-  );
 }
 
 function FeedCards({ children }: { children: ReactNode }): React.JSX.Element {
@@ -2955,24 +2863,7 @@ function InboxSections({
   );
 }
 
-export function useCardDoors({
-  tasks,
-  agents,
-  marks,
-  onViewThread,
-}: Pick<CardDoors, "tasks" | "agents" | "onViewThread"> & {
-  marks: InboxReadMarks;
-}): CardDoors {
-  const acts = useFeedActs(marks);
-  const resolve = useInboxResolver();
-
-  return useMemo(
-    () => ({ tasks, agents, acts, resolve, onViewThread }),
-    [tasks, agents, acts, resolve, onViewThread],
-  );
-}
-
-export function InboxFeedSkeleton(): React.JSX.Element {
+function InboxFeedSkeleton(): React.JSX.Element {
   return (
     <SkeletonRegion label={FEED_WORDS.READING}>
       <FeedCards>
@@ -3363,7 +3254,7 @@ function itemFindWords(
   return [holderName(holder), item.title, ...thread.map((each) => each.text)].join("\n");
 }
 
-export function feedFindRow(
+function feedFindRow(
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
   whole: ReadonlyMap<string, InboxItem>,
   models: AgentsControl["models"],
@@ -3393,7 +3284,7 @@ export function feedFindRow(
   return { key: entry.key, words: words.join("\n") };
 }
 
-export function feedFindRows(
+function feedFindRows(
   stream: RefObject<HTMLElement | null>,
   bringIn: (key: string) => boolean,
 ): FindRowsHandle {
