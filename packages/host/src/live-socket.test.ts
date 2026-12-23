@@ -1,5 +1,4 @@
-import assert from "node:assert/strict";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { fixedBearer, HOSTED_SERVICE_PATH } from "@repo/features";
 import { CLIENT_PLATFORM, HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { type LiveSocketAsk, liveSocketAskSchema } from "@repo/features/live-wire";
@@ -124,44 +123,39 @@ it.effect(
       Effect.gen(function* () {
         const { relay, http, client, poll } = yield* subject;
 
-        assert.deepEqual(yield* Fiber.join(yield* poll), { status: 200, text: HTTP_BODY });
+        expect(yield* Fiber.join(yield* poll)).toStrictEqual({ status: 200, text: HTTP_BODY });
         const socket = yield* relay.opened;
-        assert.deepEqual(relay.addresses, [
+        expect(relay.addresses).toStrictEqual([
           `wss://app.test/api/live/socket?vespin-client=desktop%2F0.30.0&vespin-api-version=${HOSTED_API_VERSION} Bearer token-1`,
         ]);
         yield* socket.reading;
 
         const polled = yield* poll;
         const ask = yield* socket.asked;
-        assert.equal(ask.path, "/api/live/tasks?userId=user-1&poll=true&after=d1");
+        expect(ask.path).toBe("/api/live/tasks?userId=user-1&poll=true&after=d1");
         yield* socket.answer(ask.id, 200, JSON.stringify({ rows: [] }));
-        assert.deepEqual(yield* Fiber.join(polled), {
+        expect(yield* Fiber.join(polled)).toStrictEqual({
           status: 200,
           text: JSON.stringify({ rows: [] }),
         });
 
         const wrote = yield* client.execute(HttpClientRequest.put(INBOX_READ));
-        assert.equal(wrote.status, 200);
-        assert.deepEqual(
-          http.asked,
-          [`GET ${TASKS_POLL}`, `PUT ${INBOX_READ}`],
-          "a write never rides the socket",
-        );
+        expect(wrote.status).toBe(200);
+        expect(http.asked, "a write never rides the socket").toStrictEqual([
+          `GET ${TASKS_POLL}`,
+          `PUT ${INBOX_READ}`,
+        ]);
 
         const refused = yield* poll;
         const stale = yield* socket.asked;
         yield* socket.answer(stale.id, 401, JSON.stringify({ error: "invalid-token" }));
-        assert.deepEqual(yield* Fiber.join(refused), { status: 200, text: HTTP_BODY });
-        assert.deepEqual(http.asked, [
+        expect(yield* Fiber.join(refused)).toStrictEqual({ status: 200, text: HTTP_BODY });
+        expect(http.asked).toStrictEqual([
           `GET ${TASKS_POLL}`,
           `PUT ${INBOX_READ}`,
           `GET ${TASKS_POLL}`,
         ]);
-        assert.equal(
-          socket.state.closed,
-          true,
-          "the socket whose credential was refused is closed",
-        );
+        expect(socket.state.closed, "the socket whose credential was refused is closed").toBe(true);
       }),
     ),
 );
@@ -177,7 +171,7 @@ it.effect(
         yield* Fiber.join(yield* poll);
         const first = yield* relay.opened;
         yield* first.reading;
-        assert.equal(http.asked.length, 1);
+        expect(http.asked.length).toBe(1);
 
         yield* TestClock.adjust("725 seconds");
         yield* relay.gate.close;
@@ -186,7 +180,7 @@ it.effect(
           const polled = yield* poll;
           const ask = yield* first.asked;
           yield* first.answer(ask.id, 200, "{}");
-          assert.deepEqual(yield* Fiber.join(polled), overSocket);
+          expect(yield* Fiber.join(polled)).toStrictEqual(overSocket);
         }
 
         yield* relay.gate.open;
@@ -196,15 +190,15 @@ it.effect(
         const polled = yield* poll;
         const ask = yield* second.asked;
         yield* second.answer(ask.id, 200, "{}");
-        assert.deepEqual(yield* Fiber.join(polled), overSocket);
-        assert.equal(http.asked.length, 1, "no read went over HTTP while the socket rotated");
+        expect(yield* Fiber.join(polled)).toStrictEqual(overSocket);
+        expect(http.asked.length, "no read went over HTTP while the socket rotated").toBe(1);
 
-        assert.equal(first.state.closed, false);
+        expect(first.state.closed).toBe(false);
         yield* TestClock.adjust("40 seconds");
-        assert.equal(first.state.closed, true, "the rotated socket is closed once drained");
+        expect(first.state.closed, "the rotated socket is closed once drained").toBe(true);
 
         yield* TestClock.adjust("800 seconds");
-        assert.deepEqual(yield* Fiber.join(yield* poll), { status: 200, text: HTTP_BODY });
+        expect(yield* Fiber.join(yield* poll)).toStrictEqual({ status: 200, text: HTTP_BODY });
       }),
     ),
 );
