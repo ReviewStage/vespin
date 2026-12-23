@@ -28,9 +28,8 @@ Every command here runs from `apps/mobile`.
 | `xcrun simctl launch booted dev.vespin.ios -sentryTest js` | Send Sentry a test report from a live launch (`native` crashes the app instead, sent on the next launch), to check a build's reports arrive symbolicated (`src/crash-reports.ts`); `xcrun devicectl device process launch --device <iPhone> dev.vespin.ios -sentryTest js` does it on a connected iPhone |
 | `scripts/simulator-build.sh` | Generate `ios/` and build a Release app for the simulator, its bundle embedded, naming the `.app` on its last line |
 | `scripts/simulator-bundle.sh [--skip-share \| --with-share] <base .app> <output .app>` | Copy a simulator app built before with this checkout's JavaScript as its bundle (and its share extension's when share-extension inputs differ from the base app's recorded fingerprint or `--with-share` is passed, skipped with `--skip-share`), and the images they require, signed ad hoc with the base's entitlements, naming the copy on its last line: a JavaScript change seen in a minute rather than a native build, over a base built from the same native sources, which `pnpm exec fingerprint fingerprint:generate --platform ios` hashes |
-| `scripts/simulator-screenshots.sh [--flows inbox,tasks] <app> <output> <simulator>...` | Install that app on each named simulator, pinned to an iOS version by an `@` where named so (`"iPad Pro 11-inch (M5)@26.5"`), run every flow under `maestro/` on it, or only those `--flows` names (`notification` for the notification flow), in the light appearance and the dark, with the screenshots under `<output>/<simulator slug>/<appearance>/`, and shut the simulator down |
-| `git diff --name-only origin/main... \| scripts/affected-flows.sh` | Name the flows a change affects, comma-separated, saying why on standard error: those a pull request runs on the Mac mini |
-| `git diff --name-only origin/main... \| scripts/affected-flows.sh --simulators` | Name the simulators those flows run on, saying why on standard error |
+| `scripts/simulator-screenshots.sh [--flows inbox,tasks \| --tags smoke,inbox] <app> <output> <simulator>...` | Install that app on each named simulator, pinned to an iOS version by an `@` where named so (`"iPad Pro 11-inch (M5)@26.5"`), run every flow under `maestro/` on it, or only those `--flows` names (`notification` for the notification flow) or those carrying any of the tags `--tags` names, in the light appearance and the dark, with the screenshots under `<output>/<simulator slug>/<appearance>/`, and shut the simulator down |
+| `grep '^tags:' maestro/*.yaml maestro/notification/*.yaml` | List each flow's tags |
 | `scripts/ios26-audit.sh <app>` | Fail where a binary of that app imports a SwiftUI, SwiftUICore or UIKit symbol strongly that iOS 26.5 does not export, as the nightly check's native build does |
 | `xcrun simctl io booted screenshot shot.png` | One screenshot of the booted simulator by hand |
 | `pnpm export:ios` | Bundle the app with Metro, as CI's Linux job does; it catches a module Hermes cannot resolve |
@@ -94,9 +93,9 @@ cloud device service, and never dispatch `ios-simulators.yml` from an agent.
   (`scripts/ios26-audit.sh`, from the lists under `scripts/ios26-exports/`),
   and fails, skipping the flows and keeping nothing, where a binary imports
   one of their symbols strongly that iOS 26.5 lacks, since the app would
-  stop at launch there. It runs the flows on the simulators the map's
-  `simulators` names, each on iOS 27.2 and pinned to its runtime by an `@`
-  after its name (`iPhone 18 Pro@27.2`), which
+  stop at launch there. It runs the flows on the simulators its
+  `EVERY_SIMULATOR` names, each on iOS 27.2 and pinned to its runtime by an
+  `@` after its name (`iPhone 18 Pro@27.2`), which
   `scripts/simulator-screenshots.sh` takes. No iOS 26 lane runs there: the
   image has no iOS 26 runtime, and the 26.5 one it downloads has failed its
   first boot, so iOS 26's launches are checked on the Mac mini. Each
@@ -107,24 +106,20 @@ cloud device service, and never dispatch `ios-simulators.yml` from an agent.
   version (`iphone-18-pro-ios-27.2`), kept whether or not the flows passed,
   or ran past their limit.
 
-On the Mac mini, a pull request runs the flows its change affects, which
-`scripts/affected-flows.sh` reads from the changed paths: a changed flow
-runs itself, a changed subflow every flow that runs it, and any other path
-the flows `maestro/affected-flows.json` gives it, or the map's few smoke
-flows where the map leaves it out; past the map's limit, the smoke flows,
-the changed flows, and an even sample of the rest by name up to the limit.
-A path the map gives no flows, such as a test or this file, runs none. They
-run on the iPhone 18 Pro always, the iPad Pro 11-inch (M5) only where a
-changed path or a flow the change runs is the iPad's (split views, the
-sidebar, the window size class, `ipad-` flows), and the iPhone Duo only
-where one is the Duo's (the side rail, the window size class, `duo-`
-flows), as `scripts/affected-flows.sh --simulators` reads them. A change
-only the iPad or the Duo draws adds its paths to that simulator's in the
-map.
+On the Mac mini, a pull request runs the flows of the features it changes,
+picked by the `tags` each flow names in its header:
+`scripts/simulator-screenshots.sh --tags inbox,asks`. A change to shared UI,
+navigation, or the app's start adds `smoke`. A change to a flow, or to a
+subflow, names that flow, or some that run the subflow, with `--flows`
+instead. A change to tests or documents alone runs none. They run on the iPhone 18 Pro always, the iPad
+Pro 11-inch (M5) only where the change touches split views, the sidebar, or
+the window size class (tag `ipad`), and the iPhone Duo only where it touches
+the side rail or the window size class.
 
 A pull request merges on the Linux checks alone, and device problems also
-show in the nightly run and the TestFlight builds. A new screen's flow is
-added to the map beside the paths it covers, so a change to them runs it.
+show in the nightly run and the TestFlight builds. A new flow names its
+features on one `tags: [inbox, asks]` line under its `appId`, which
+`scripts/repository-checks.sh` holds.
 A nightly or manual run's artifacts are read like this:
 
 ```

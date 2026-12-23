@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [navigation, ipad]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 onFlowComplete:

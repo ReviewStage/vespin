@@ -210,6 +210,15 @@ if [[ -n "$untyped_flow_arguments" ]]; then
     exit 1
 fi
 
+untagged_flows=$(find "$APP_REPO_ROOT/apps/mobile/maestro" "$APP_REPO_ROOT/apps/mobile/maestro/notification" \
+    -maxdepth 1 -name '*.yaml' ! -name config.yaml \
+    -exec grep -LE '^tags: \[[a-z-]+(, [a-z-]+)*\]$' {} + | sort | sed "s#^$APP_REPO_ROOT/##" || true)
+if [[ -n "$untagged_flows" ]]; then
+    printf 'error: a Maestro flow names no features on a `tags: [<tag>, <tag>]` line, which `simulator-screenshots.sh --tags` picks it by:\n%s\n' \
+        "$untagged_flows" >&2
+    exit 1
+fi
+
 undeclared_packages() {
     local manifest=$1
     shift

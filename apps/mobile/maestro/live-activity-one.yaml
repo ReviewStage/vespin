@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [live-activity]
 ---
 - launchApp:
     clearState: true
