@@ -105,9 +105,11 @@ const endCall = Effect.fnUntraced(function* (
   if (!deleted || Option.isNone(seconds)) return;
   const now = yield* Clock.currentTimeMillis;
 
-  yield* spendVoiceMeter({ userId: call.callerId, seconds: seconds.value, now }).pipe(
-    Effect.catch(logStoreFailure),
-  );
+  yield* spendVoiceMeter({
+    userId: call.callerId,
+    seconds: Math.ceil(seconds.value),
+    now,
+  }).pipe(Effect.catch(logStoreFailure));
 
   const harness = Option.flatMapNullishOr(routing, (agent) => harnessOf(agent.runtime));
 

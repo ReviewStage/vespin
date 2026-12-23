@@ -5,10 +5,12 @@ import { Database } from "@repo/database/core/query";
 import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { user } from "@repo/database/schemas/auth";
+import { hostedUsage } from "@repo/database/schemas/usage";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import type { WireBoundaryInput } from "@repo/wire";
 import { HTTP_STATUS, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
+import { eq } from "drizzle-orm";
 import { Cause, type Context, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { recordingProductAnalytics } from "../events/server-events.js";
@@ -259,6 +261,23 @@ it.layer(getTestDB())("the dictation route", (it) => {
         );
         expect(unset.calls).toEqual([]);
       }),
+  );
+
+  it.effect("a clip's part of a second is metered as a whole one", () =>
+    Effect.gen(function* () {
+      const { userId, ask } = yield* openAccount();
+
+      yield* ask(clip(userId, { durationMs: 9_250 }));
+
+      const metered = yield* Database.use((db) =>
+        db
+          .select({ calls: hostedUsage.calls, seconds: hostedUsage.dictationSeconds })
+          .from(hostedUsage)
+          .where(eq(hostedUsage.userId, userId)),
+      );
+
+      expect(metered).toEqual([{ calls: 1, seconds: 10 }]);
+    }),
   );
 
   it.effect("a clip past two minutes is refused as too large before the clip is read at all", () =>

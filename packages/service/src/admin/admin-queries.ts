@@ -171,7 +171,7 @@ const readUserMetrics = /* @__PURE__ */ Effect.fn("web/readUserMetrics")(functio
 });
 
 export const SIGNUP_WEEK = sql<string>`to_char(date_trunc('week', ${user.createdAt} at time zone 'UTC'), 'YYYY-MM-DD')`;
-const ACTIVITY_WEEK = sql<string>`to_char(date_trunc('week', ${hostedUsage.day}::date), 'YYYY-MM-DD')`;
+const ACTIVITY_WEEK = sql<string>`to_char(date_trunc('week', ${hostedUsage.day}), 'YYYY-MM-DD')`;
 
 const CohortSizeRowSchema = Schema.Struct({
   week: Schema.String,
