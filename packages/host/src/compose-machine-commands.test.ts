@@ -43,6 +43,7 @@ import {
 } from "./computer-use-helper.js";
 import { Environment, reporterLayer } from "./effect/seams.js";
 import { MACHINE_COMMAND_DECISION, type MachineCommandDecision } from "./machine-command-ask.js";
+import { recordingEmit } from "./testing/recording-emit.js";
 import { scriptedSpawner } from "./testing/scripted-spawner.js";
 import { windowFocus } from "./window-focus.js";
 
@@ -511,7 +512,7 @@ const subject = (
     const moves = yield* PubSub.unbounded<void>();
 
     const dependencies: MachineCommandsDependencies = {
-      kernel: { runMode: { sendsNetwork: true }, now: () => NOW, emit },
+      kernel: { runMode: { sendsNetwork: true }, now: () => NOW, emit: recordingEmit(emit) },
       account: { capabilitiesActive: () => gate.signedIn },
       accountId: () => gate.account ?? ACCOUNT,
       mode: Effect.sync(() => gate.mode),

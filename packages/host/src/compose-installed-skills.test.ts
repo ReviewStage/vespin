@@ -13,6 +13,7 @@ import {
   type InstalledSkillsDependencies,
 } from "./compose-installed-skills.js";
 import { polledLive } from "./testing/polled-live.js";
+import { recordingEmit } from "./testing/recording-emit.js";
 import { tellingsOf } from "./testing/told-live.js";
 import { windowFocus } from "./window-focus.js";
 
@@ -96,7 +97,7 @@ const subject = Effect.gen(function* () {
   const skills = yield* composeInstalledSkills({
     kernel: {
       runMode: { sendsNetwork: true },
-      emit: (kind, payload) => void events.push({ kind, payload }),
+      emit: recordingEmit((kind, payload) => events.push({ kind, payload })),
     },
     account: { capabilitiesActive: () => true },
     accountId: () => "user-dana",

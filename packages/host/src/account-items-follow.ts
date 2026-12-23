@@ -8,7 +8,13 @@ import {
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { liveRowsInSlices } from "@repo/features/live-read";
 import { type TaskSummary, taskSummarySchema } from "@repo/features/task-wire";
-import { type EntityPool, ephemeral, type HeldRows, NOT_KEPT } from "@repo/sync";
+import {
+  type EntityPool,
+  ephemeral,
+  type HeldRows,
+  NOT_KEPT,
+  ROWS_IN_COLLECTION,
+} from "@repo/sync";
 import { Deferred, Effect, Option, Record, Schema } from "effect";
 import { ACCOUNT_ITEMS_PAGES, followStoredItems, readOnceGone } from "./account-items-stored.js";
 import type { AppInboxItems, AppInboxRead } from "./app-state.js";
@@ -481,7 +487,7 @@ export function followAccountItems(
 
             return handed === undefined ? undefined : (txid) => confirmWrite(handed, txid);
           },
-          kept: KEPT_LIST.INBOX,
+          kept: { ...KEPT_LIST.INBOX, row: ROWS_IN_COLLECTION },
           owns: true,
         });
 

@@ -1,5 +1,3 @@
-import type { GatewayEventKind } from "@repo/gateway";
-import type { WireValue } from "@repo/wire";
 import { Clock, Config, Context, Deferred, Effect, Layer, Option } from "effect";
 import {
   ACCOUNT_BASE_URL_VARIABLE,
@@ -47,13 +45,13 @@ const kernelEmit = /* @__PURE__ */ Effect.fnUntraced(function* (
   service: LateService<GatewayService>,
 ): Effect.fn.Return<HostKernel["emit"]> {
   let standing: GatewayService | undefined;
-  const pending: Array<{ readonly kind: GatewayEventKind; readonly payload: WireValue }> = [];
+  const pending: Array<(emit: HostKernel["emit"]) => void> = [];
 
   yield* Effect.forkDetach(
     Effect.map(service.value, (resolved) => {
       standing = resolved;
 
-      for (const queued of pending) resolved.emit(queued.kind, queued.payload);
+      for (const queued of pending) queued(resolved.emit);
       pending.length = 0;
     }),
   );
@@ -62,7 +60,7 @@ const kernelEmit = /* @__PURE__ */ Effect.fnUntraced(function* (
     if (standing) {
       standing.emit(kind, payload);
     } else {
-      pending.push({ kind, payload });
+      pending.push((emit) => emit(kind, payload));
     }
   };
 });

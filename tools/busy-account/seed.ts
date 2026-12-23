@@ -39,6 +39,7 @@ import {
   entityPool,
   ephemeral,
   NOT_KEPT,
+  ROWS_IN_COLLECTION,
   type RowCollection,
   type RowKind,
 } from "@repo/sync";
@@ -1086,7 +1087,7 @@ const keepInboxWhole = (
 
         const threads = yield* pool.stand(INBOX_THREAD, {
           owns: true,
-          kept: KEPT_LIST.INBOX,
+          kept: { ...KEPT_LIST.INBOX, row: ROWS_IN_COLLECTION },
           redraw: () => Effect.void,
           confirmation: () => undefined,
         });

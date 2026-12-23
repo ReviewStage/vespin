@@ -144,7 +144,7 @@ import {
   type WorkspaceToolsAnswer,
   workspaceToolsAnswerSchema,
 } from "@repo/features/workspace-tools-wire";
-import { carried, GATEWAY_EVENT, GATEWAY_METHOD } from "@repo/gateway";
+import { GATEWAY_EVENT, GATEWAY_METHOD } from "@repo/gateway";
 import {
   type AnyWrite,
   anyBeside,
@@ -785,16 +785,15 @@ export function composeAgents(
     });
 
     const tellItems = (read: AppInboxRead) =>
-      Effect.sync(() => dependencies.kernel.emit(GATEWAY_EVENT.INBOX_ITEMS_CHANGED, carried(read)));
+      Effect.sync(() => dependencies.kernel.emit(GATEWAY_EVENT.INBOX_ITEMS_CHANGED, read));
 
     const older = olderInboxItems({
       pool: dependencies.pool,
       ...(dependencies.inboxKeeping === undefined
         ? undefined
         : { inboxKeeping: dependencies.inboxKeeping }),
-      tell: (read) => dependencies.kernel.emit(GATEWAY_EVENT.INBOX_OLDER_CHANGED, carried(read)),
-      tellFound: (found) =>
-        dependencies.kernel.emit(GATEWAY_EVENT.INBOX_FOUND_CHANGED, carried(found)),
+      tell: (read) => dependencies.kernel.emit(GATEWAY_EVENT.INBOX_OLDER_CHANGED, read),
+      tellFound: (found) => dependencies.kernel.emit(GATEWAY_EVENT.INBOX_FOUND_CHANGED, found),
     });
 
     const pins = settledPins();
@@ -1052,7 +1051,7 @@ export function composeAgents(
       gate,
       pool: dependencies.pool,
       tell: (held: AppAccountPreferences) =>
-        dependencies.kernel.emit(GATEWAY_EVENT.ACCOUNT_PREFERENCES_CHANGED, carried(held)),
+        dependencies.kernel.emit(GATEWAY_EVENT.ACCOUNT_PREFERENCES_CHANGED, held),
       kept: dependencies.held === undefined ? undefined : keptAccountPreferences(dependencies.held),
       storedMoved: dependencies.accountSettingsMoved,
     });
@@ -2420,7 +2419,7 @@ function composed(
     send: (request) => asked(client.startInboxThread(request)),
     confirm: accountWide.confirm,
     held: accountWide.held,
-    tell: (told) => kernel.emit(GATEWAY_EVENT.INBOX_STARTS_CHANGED, carried(told)),
+    tell: (told) => kernel.emit(GATEWAY_EVENT.INBOX_STARTS_CHANGED, told),
     now: () => kernel.now(),
     on: () => dependencies.messagesOn?.() === true,
     sender: () => dependencies.reader?.(),
@@ -2451,7 +2450,7 @@ function composed(
     sender: () => dependencies.reader?.(),
     now: kernel.now,
     stood: messagesStood,
-    tell: (told) => kernel.emit(GATEWAY_EVENT.MESSAGE_SENDS_CHANGED, carried(told)),
+    tell: (told) => kernel.emit(GATEWAY_EVENT.MESSAGE_SENDS_CHANGED, told),
     taskIdOf: (itemId) =>
       dependencies.pool.row(INBOX_THREAD, itemId)?.taskId ??
       dependencies.pool.row(INBOX_ITEM, itemId)?.taskId ??
@@ -2776,7 +2775,7 @@ function composed(
   };
 
   const tellAccountInbox = (answer: AgentAccountInboxAnswerView) =>
-    Effect.sync(() => kernel.emit(GATEWAY_EVENT.ACCOUNT_INBOX_CHANGED, carried(answer)));
+    Effect.sync(() => kernel.emit(GATEWAY_EVENT.ACCOUNT_INBOX_CHANGED, answer));
 
   let accountReader: string | undefined;
   let accountAnswered = false;
