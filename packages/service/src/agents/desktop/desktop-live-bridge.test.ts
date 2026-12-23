@@ -1,6 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
-import { createServer as createNetServer } from "node:net";
 import { join } from "node:path";
 import { it } from "@effect/vitest";
 import { temporaryDirectory } from "@repo/wire/testing";
@@ -13,46 +12,67 @@ const MARK = "desktop-bridge-test";
 
 const DISPLAY = ":78";
 
-const freePort = Effect.promise(
-  () =>
-    new Promise<number>((done, fail) => {
-      const server = createNetServer();
-      server.once("error", fail);
-      server.listen(0, "127.0.0.1", () => {
-        const address = server.address();
-        const port = address !== null && typeof address !== "string" ? address.port : 0;
-        server.close(() => done(port));
-      });
-    }),
-);
+const LAUNCHER_SOURCE = `"use strict";
+const http = require("node:http");
+const createServer = http.createServer;
+http.createServer = (...args) => {
+  const server = createServer.apply(http, args);
+  server.once("listening", () => process.stdout.write(String(server.address().port) + "\\n"));
+  return server;
+};
+require(process.env.BRIDGE_SERVER);
+`;
 
-const waitReady = (port: number) =>
-  Effect.promise(async () => {
-    for (let attempt = 0; attempt < 50; attempt += 1) {
-      try {
-        const response = await fetch(`http://127.0.0.1:${port}/`);
-        if (response.headers.get("x-vespin-desktop-bridge") === MARK) return;
-      } catch {}
-      await new Promise((done) => setTimeout(done, 25));
-    }
-    throw new Error("desktop bridge server did not become ready");
-  });
+const readBoundPort = (child: ChildProcess) =>
+  Effect.promise(
+    () =>
+      new Promise<number>((done, fail) => {
+        let output = "";
+        const onData = (chunk: Buffer) => {
+          output += chunk.toString("utf8");
+          const newline = output.indexOf("\n");
+          if (newline < 0) return;
+          const port = Number(output.slice(0, newline));
+          cleanup();
+          if (Number.isInteger(port) && port > 0) done(port);
+          else fail(new Error(`invalid port: ${output}`));
+        };
+        const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
+          cleanup();
+          fail(new Error(`desktop bridge exited early (code=${code}, signal=${signal})`));
+        };
+        const onError = (error: Error) => {
+          cleanup();
+          fail(error);
+        };
+        const cleanup = () => {
+          child.stdout?.off("data", onData);
+          child.off("exit", onExit);
+          child.off("error", onError);
+        };
+        child.stdout?.on("data", onData);
+        child.once("exit", onExit);
+        child.once("error", onError);
+      }),
+  );
 
 const runningBridge = (context: TestContext) =>
   Effect.gen(function* () {
     const folder = yield* Effect.promise(() => temporaryDirectory(context));
+    const launcherFile = join(folder, "launcher.cjs");
     const serverFile = join(folder, "server.cjs");
     const sessionFile = join(folder, "session.cjs");
+    writeFileSync(launcherFile, LAUNCHER_SOURCE);
     writeFileSync(serverFile, DESKTOP_SERVER_SOURCE);
     writeFileSync(
       sessionFile,
       'process.stdin.resume(); process.stdout.write("{\\"bridge\\":\\"ready\\"}\\n");\n',
     );
-    const port = yield* freePort;
     const child: ChildProcess = yield* Effect.acquireRelease(
       Effect.sync(() =>
-        spawn(process.execPath, ["--no-warnings", serverFile, String(port), sessionFile, MARK], {
-          stdio: "ignore",
+        spawn(process.execPath, ["--no-warnings", launcherFile, "0", sessionFile, MARK], {
+          env: { ...process.env, BRIDGE_SERVER: serverFile },
+          stdio: ["ignore", "pipe", "ignore"],
         }),
       ),
       (running) =>
@@ -65,7 +85,7 @@ const runningBridge = (context: TestContext) =>
             }),
         ),
     );
-    yield* waitReady(port);
+    const port = yield* readBoundPort(child);
     return { port, child };
   });
 
