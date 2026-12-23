@@ -195,9 +195,9 @@ import {
   TEXT_ELEMENT,
   TEXT_VARIANT,
   Text,
-  USAGE_LIMIT_NOTICE_LOOK,
   UsageLimitNotice,
   useKeptAnnounce,
+  WorkerUsageLimit,
 } from "@repo/ui";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import {
@@ -704,9 +704,7 @@ export function ToolCallView({
       <SetupCallCard tool={part.tool} input={part.input} output={part.output} />
       <SentReactions part={part} />
       {part.outOfMemory === undefined ? null : <OutOfMemoryOffer outOfMemory={part.outOfMemory} />}
-      {limit === undefined ? null : (
-        <UsageLimitNotice notice={limit} look={USAGE_LIMIT_NOTICE_LOOK.TITLE} />
-      )}
+      {limit === undefined ? null : <WorkerUsageLimit notice={limit} />}
     </>
   );
 }
@@ -778,7 +776,7 @@ function DelegationRow({
         };
 
   return (
-    <>
+    <div className="flex min-w-0 flex-col gap-tight-gap">
       <TranscriptSubagent
         callId={part.callId}
         job={view.title ?? (cardTitle(view.task, links) || CALL_WORDS[CALL_KIND.WORKER].verb)}
@@ -792,10 +790,8 @@ function DelegationRow({
         }
         body={body}
       />
-      {limit === undefined ? null : (
-        <UsageLimitNotice notice={limit} look={USAGE_LIMIT_NOTICE_LOOK.TITLE} />
-      )}
-    </>
+      {limit === undefined ? null : <WorkerUsageLimit notice={limit} />}
+    </div>
   );
 }
 
@@ -1157,12 +1153,10 @@ function AgentPartView({
 }): ReactNode {
   switch (part.kind) {
     case AGENT_PART.USAGE_LIMIT:
-      return part.notice.moved === undefined ? (
+      return (
         <div className="agent-log-box">
           <TranscriptUsageLimitNotice notice={part.notice} />
         </div>
-      ) : (
-        <TranscriptUsageLimitNotice notice={part.notice} />
       );
     case AGENT_PART.CONNECTION_LOST:
       return (

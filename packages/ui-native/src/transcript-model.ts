@@ -227,7 +227,6 @@ import {
   type TurnRow,
 } from "@repo/features/turn-rows";
 import {
-  usageLimitLine,
   usageLimitNext,
   usageLimitPauseStanding,
   usageLimitTitle,
@@ -250,12 +249,7 @@ import {
   UNKNOWN_ACTION_STATUS,
   type WireValue,
 } from "@repo/wire";
-import {
-  GOAL_EVENT,
-  TOOL_PART_STATE,
-  type ToolPartState,
-  type UsageLimitNotice,
-} from "@repo/wire/ui-messages";
+import { GOAL_EVENT, TOOL_PART_STATE, type ToolPartState } from "@repo/wire/ui-messages";
 import { emojiIndex } from "./emoji-index.js";
 import type { MediaSize } from "./media-frame.js";
 
@@ -287,6 +281,7 @@ export const TRANSCRIPT_NOTICE = {
   CONNECTION_LOST: "connection-lost",
   GOAL_CARD: "goal-card",
   USAGE_LIMIT: "usage-limit",
+  WORKER_LIMIT: "worker-limit",
 } as const;
 
 export const NOTICE_MARK = {
@@ -299,7 +294,6 @@ export const NOTICE_MARK = {
   GOAL_PAUSED: "goal-paused",
   GOAL_RESUMED: "goal-resumed",
   RESOLVED: "resolved",
-  USAGE_LIMIT_MOVED: "usage-limit-moved",
 } as const;
 
 export type NoticeMark = (typeof NOTICE_MARK)[keyof typeof NOTICE_MARK];
@@ -327,9 +321,10 @@ export type TranscriptNotice =
   | {
       readonly kind: typeof TRANSCRIPT_NOTICE.USAGE_LIMIT;
       readonly title: string;
-      readonly next: string | undefined;
+      readonly next: string;
       readonly pause: boolean;
-    };
+    }
+  | { readonly kind: typeof TRANSCRIPT_NOTICE.WORKER_LIMIT; readonly words: string };
 
 const TRANSCRIPT_PIECE = {
   LINE: "line",
@@ -1666,7 +1661,7 @@ function callItems(
             ...base,
             place: pieceOf(base.place, TRANSCRIPT_PIECE.NOTICE),
             kind: TRANSCRIPT_ITEM.NOTICE,
-            notice: usageLimitNotice(limit, reading.now, false),
+            notice: { kind: TRANSCRIPT_NOTICE.WORKER_LIMIT, words: usageLimitTitle(limit) },
           },
         ];
 
@@ -1799,7 +1794,7 @@ function workerItems(
             ...base,
             place: pieceOf(base.place, TRANSCRIPT_PIECE.NOTICE),
             kind: TRANSCRIPT_ITEM.NOTICE,
-            notice: usageLimitNotice(limit, reading.now, false),
+            notice: { kind: TRANSCRIPT_NOTICE.WORKER_LIMIT, words: usageLimitTitle(limit) },
           },
         ];
 
@@ -1925,29 +1920,17 @@ function noticeOf(
         waiting: part.notice.restoredAt === null,
       };
     case AGENT_PART.USAGE_LIMIT:
-      return usageLimitNotice(part.notice, reading.now, true);
+      return {
+        kind: TRANSCRIPT_NOTICE.USAGE_LIMIT,
+        title: usageLimitTitle(part.notice),
+        next: usageLimitNext(part.notice, reading.now),
+        pause: usageLimitPauseStanding(part.notice, reading.now),
+      };
     case AGENT_PART.GOAL:
       return goalNotice(goalNoticeShown(part.notice, reading.goals), place, reading.toggles);
     default:
       return undefined;
   }
-}
-
-function usageLimitNotice(notice: UsageLimitNotice, now: number, next: boolean): TranscriptNotice {
-  if (notice.moved !== undefined) {
-    return {
-      kind: TRANSCRIPT_NOTICE.LINE,
-      mark: NOTICE_MARK.USAGE_LIMIT_MOVED,
-      words: usageLimitLine(notice),
-    };
-  }
-
-  return {
-    kind: TRANSCRIPT_NOTICE.USAGE_LIMIT,
-    title: usageLimitTitle(notice),
-    next: next ? usageLimitNext(notice, now) : undefined,
-    pause: next && usageLimitPauseStanding(notice, now),
-  };
 }
 
 export function standsUsagePause(items: readonly TranscriptItem[]): boolean {

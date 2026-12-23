@@ -4,18 +4,14 @@ import {
   usageLimitTitle,
 } from "@repo/features/usage-limit-words";
 import type { UsageLimitNotice as Notice } from "@repo/wire/ui-messages";
+import { ICON_SIZE } from "../../icons/icon-size.js";
 import { GLYPH } from "../../icons/icons.js";
 import { STATUS_TONE } from "../../status-tone.js";
 import { BUTTON_VARIANT, Button } from "../button/button.js";
-import { GLYPH_INK } from "../glyph-slot/glyph-slot.js";
-import { NOTE_LINE_LOOK, NoteLine } from "../note-line/note-line.js";
+import { GLYPH_INK, GlyphSlot } from "../glyph-slot/glyph-slot.js";
+import { CHAT_RUN, CHAT_SIDE, ChatBubble } from "../message/chat-bubble.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import { BANNER_GLYPH, BANNER_LOOK, Banner } from "./banner.js";
-
-export const USAGE_LIMIT_NOTICE_LOOK = { FULL: "full", TITLE: "title" } as const;
-
-export type UsageLimitNoticeLook =
-  (typeof USAGE_LIMIT_NOTICE_LOOK)[keyof typeof USAGE_LIMIT_NOTICE_LOOK];
 
 export interface UsageLimitReset {
   readonly use: () => void;
@@ -24,31 +20,11 @@ export interface UsageLimitReset {
 
 export function UsageLimitNotice({
   notice,
-  look = USAGE_LIMIT_NOTICE_LOOK.FULL,
   reset,
 }: {
   notice: Notice;
-  look?: UsageLimitNoticeLook | undefined;
   reset?: UsageLimitReset | undefined;
 }): React.JSX.Element {
-  if (notice.moved !== undefined) {
-    return (
-      <NoteLine
-        look={NOTE_LINE_LOOK.STEP}
-        glyph={<GLYPH.CARRY_ON />}
-        glyphInk={GLYPH_INK.ATTENTION}
-        data-usage-limit-moved=""
-      >
-        <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION}>
-          {usageLimitTitle(notice)}.{" "}
-          <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-            {usageLimitNext(notice)}
-          </Text>
-        </Text>
-      </NoteLine>
-    );
-  }
-
   return (
     <Banner
       look={BANNER_LOOK.CARD}
@@ -71,11 +47,22 @@ export function UsageLimitNotice({
       <Text as={TEXT_ELEMENT.P} variant={TEXT_VARIANT.LABEL}>
         {usageLimitTitle(notice)}
       </Text>
-      {look === USAGE_LIMIT_NOTICE_LOOK.TITLE ? null : (
-        <Text as={TEXT_ELEMENT.P} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-          {usageLimitNext(notice)}
-        </Text>
-      )}
+      <Text as={TEXT_ELEMENT.P} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+        {usageLimitNext(notice)}
+      </Text>
     </Banner>
+  );
+}
+
+export function WorkerUsageLimit({ notice }: { notice: Notice }): React.JSX.Element {
+  return (
+    <ChatBubble side={CHAT_SIDE.RECEIVED} run={CHAT_RUN.ALONE}>
+      <span className="flex items-center gap-icon-gap" data-worker-usage-limit="">
+        <GlyphSlot size={ICON_SIZE.MEDIUM} ink={GLYPH_INK.ATTENTION}>
+          <GLYPH.TIME />
+        </GlyphSlot>
+        {usageLimitTitle(notice)}
+      </span>
+    </ChatBubble>
   );
 }

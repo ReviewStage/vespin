@@ -1,7 +1,9 @@
+import { CHAT_RUN, CHAT_SIDE } from "@repo/features/chat-place";
 import { SymbolView } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
+import { ChatBubble } from "./chat-bubble.js";
 import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
 import { InlineHost } from "./inline-host.js";
 import { Markdown } from "./markdown.js";
@@ -10,7 +12,7 @@ import { NoteLine } from "./note-line.js";
 import { Press } from "./press.js";
 import { toneColor, useColors } from "./tokens/colors.js";
 import { LAYOUT_SIZE, MARK_SIZE, RADIUS, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
-import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
+import { STATUS_TONE } from "./tokens/status-tone.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 import {
   NOTICE_MARK,
@@ -36,13 +38,7 @@ const NOTICE_GLYPH = {
   [NOTICE_MARK.GOAL_PAUSED]: GLYPH.GOAL_PAUSED,
   [NOTICE_MARK.GOAL_RESUMED]: GLYPH.GOAL_RESUMED,
   [NOTICE_MARK.RESOLVED]: GLYPH.RESOLVED,
-  [NOTICE_MARK.USAGE_LIMIT_MOVED]: GLYPH.CARRY_ON,
 } as const satisfies Record<NoticeMark, Glyph>;
-
-const NOTICE_TONE: Partial<Record<NoticeMark, StatusTone>> = {
-  [NOTICE_MARK.GOAL_MET]: STATUS_TONE.COMPLETE,
-  [NOTICE_MARK.USAGE_LIMIT_MOVED]: STATUS_TONE.ATTENTION,
-};
 
 const styles = StyleSheet.create({
   card: {
@@ -66,6 +62,7 @@ const styles = StyleSheet.create({
     padding: CARD_PADDING,
   },
   lostWords: { flex: 1, gap: SPACE_OFF_GRID.S0_5 },
+  workerLimit: { flexDirection: "row", alignItems: "center", gap: SPACE.S2 },
   limitPress: { alignSelf: "flex-start", marginTop: SPACE.S1 },
   body: { borderTopWidth: StyleSheet.hairlineWidth, padding: CARD_PADDING },
 });
@@ -121,7 +118,7 @@ function UsageLimitCard({
   reset,
 }: {
   readonly title: string;
-  readonly next: string | undefined;
+  readonly next: string;
   readonly reset: UsageLimitReset | undefined;
 }) {
   const colors = useColors();
@@ -142,13 +139,11 @@ function UsageLimitCard({
         accessibilityElementsHidden
       />
       <View style={styles.lostWords}>
-        <View accessible accessibilityLabel={next === undefined ? title : `${title}. ${next}`}>
+        <View accessible accessibilityLabel={`${title}. ${next}`}>
           <Text style={{ fontSize: ROLE_SIZE.ROW_LINE, fontWeight: "500", color: colors.TEXT }}>
             {title}
           </Text>
-          {next === undefined ? null : (
-            <Text style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>{next}</Text>
-          )}
+          <Text style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>{next}</Text>
         </View>
         {reset === undefined ? null : (
           <View style={styles.limitPress}>
@@ -165,6 +160,27 @@ function UsageLimitCard({
         )}
       </View>
     </View>
+  );
+}
+
+function WorkerLimitBubble({ words }: { readonly words: string }) {
+  const colors = useColors();
+  const glyph = useScaledSize(MARK_SIZE.GLYPH);
+
+  return (
+    <ChatBubble side={CHAT_SIDE.RECEIVED} run={CHAT_RUN.ALONE}>
+      <View accessible accessibilityLabel={words} style={styles.workerLimit}>
+        <SymbolView
+          name={glyphSymbol(GLYPH.TIME)}
+          size={glyph}
+          tintColor={toneColor(colors, STATUS_TONE.ATTENTION)}
+          accessibilityElementsHidden
+        />
+        <Text style={{ flexShrink: 1, fontSize: ROLE_SIZE.MESSAGE.SIZE, color: colors.TEXT }}>
+          {words}
+        </Text>
+      </View>
+    </ChatBubble>
   );
 }
 
@@ -276,7 +292,11 @@ export function NoticeRow({
         <NoteLine
           glyph={NOTICE_GLYPH[notice.mark]}
           words={notice.words}
-          glyphInk={toneColor(colors, NOTICE_TONE[notice.mark] ?? STATUS_TONE.NEUTRAL)}
+          glyphInk={
+            notice.mark === NOTICE_MARK.GOAL_MET
+              ? toneColor(colors, STATUS_TONE.COMPLETE)
+              : undefined
+          }
         />
       );
     case TRANSCRIPT_NOTICE.CONNECTION_LOST:
@@ -295,6 +315,8 @@ export function NoticeRow({
           reset={notice.pause ? reset : undefined}
         />
       );
+    case TRANSCRIPT_NOTICE.WORKER_LIMIT:
+      return <WorkerLimitBubble words={notice.words} />;
     case TRANSCRIPT_NOTICE.GOAL_CARD:
       return (
         <GoalCard

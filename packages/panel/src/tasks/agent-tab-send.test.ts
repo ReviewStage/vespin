@@ -615,7 +615,7 @@ test("a turn held for an offline Mac draws its banner and no working line, offer
   }
 });
 
-test("a turn that stops at a usage limit right after a failover says it stopped, beside the failover", async () => {
+test("a turn that stops at a usage limit right after a failover says both", async () => {
   const stopped: AgentSummary = {
     ...AGENT_SUMMARY,
     status: AGENT_STATUS.FAILED,
@@ -649,7 +649,7 @@ test("a turn that stops at a usage limit right after a failover says it stopped,
   await tab.landRow();
 
   expect(tab.container.textContent).toContain(
-    "Claude usage limit reached on Ultra. Continuing on API key",
+    "Claude usage limit reached on UltraContinuing on API key",
   );
   expect(tab.container.textContent).toContain(
     "Claude usage limit reachedSend a message to continue",
