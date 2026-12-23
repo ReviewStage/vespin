@@ -35,7 +35,8 @@ import {
   fakeSandboxApi,
   recordedFakeSandbox,
 } from "../testing/agent-browser-fake.js";
-import { type BrowserLiveDependencies, type BrowserLiveViewer, relayBrowserTab } from "./relay.js";
+import type { BrowserLiveDependencies, BrowserLiveViewer } from "./contract.js";
+import { relayBrowserTab } from "./relay.js";
 
 const SESSION = "wrun_live_fixture";
 const TARGET = "page-live";

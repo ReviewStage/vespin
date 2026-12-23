@@ -14,7 +14,7 @@ import { instantParam } from "../../sync/live-param.js";
 import { bindLiveRead } from "../live-read-binding.js";
 import { itemsReaderOf, itemsWindowFor, recentClient, settledFromAdmitted } from "./inbox-items.js";
 import { SCOPE_INBOX_READS } from "./scope-inbox.js";
-import { inboxHoldersStatements, TASK_LIST_TABLES } from "./tasks.js";
+import { inboxHoldersStatements, TASK_LIST_TABLES } from "./task-list-statements.js";
 
 const PastWord = Schema.StringFromBase64Url.pipe(
   Schema.decodeTo(

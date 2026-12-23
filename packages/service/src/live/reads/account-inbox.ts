@@ -24,7 +24,7 @@ import { Clock, Effect } from "effect";
 import { accountInboxLiveStatements, accountInboxTaskIds } from "../../inbox/inbox-store.js";
 import { instantParam } from "../../sync/live-param.js";
 import { bindLiveRead, liveRowsStatement, ownOrder } from "../live-read-binding.js";
-import { inboxOutsideStatements, TASK_LIST_TABLES } from "./tasks.js";
+import { inboxOutsideStatements, TASK_LIST_TABLES } from "./task-list-statements.js";
 
 function failedRunsStatement(userId: string) {
   return liveRowsStatement(
