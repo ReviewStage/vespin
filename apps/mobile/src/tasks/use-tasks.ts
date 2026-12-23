@@ -111,7 +111,6 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useChosenWorkspace } from "../chosen-workspace.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useWholeListRead } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
@@ -138,6 +137,7 @@ import {
   useTaskWindow,
   useTaskWindowRead,
 } from "./task-windows.js";
+import { useTasksWorkspace } from "./tasks-workspace.js";
 import { useTreeView } from "./tree-view.js";
 import { useFollowWrite } from "./use-following.js";
 import { useHeldTasksNamed } from "./use-found-task.js";
@@ -148,12 +148,6 @@ const NO_TASK_IDS: readonly string[] = [];
 
 function refused(what: string): (cause: unknown) => void {
   return (error) => console.error(`${what} failed.`, error);
-}
-
-export function useTasksWorkspace(): Workspace | undefined {
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-
-  return useChosenWorkspace(workspaces).chosen;
 }
 
 export function useWaiting(workspaceId: string | undefined): InboxWaiting {

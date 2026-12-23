@@ -19,6 +19,7 @@ import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "./testin
 import { fakeAppPlatform, QUIET_PANEL } from "./testing/app-platform.js";
 import { handHostReads, handState } from "./testing/app-state.js";
 import { withQueryClient } from "./testing/copy-feedback.js";
+import { inShownWorkspace } from "./testing/shown-workspace.js";
 
 const AT = Date.UTC(2026, 9, 20, 12);
 
@@ -74,13 +75,15 @@ async function settle(): Promise<void> {
 
 const transcriptOn = (planId: string) =>
   withQueryClient(
-    createElement(TranscriptAgentOn, {
-      agentId: "agent-1",
-      planId,
-      children: createElement(TranscriptUsageLimitNotice, {
-        notice: { agent: USAGE_LIMIT_AGENT.CODEX, resetsAt: Date.now() + 60 * 60 * 1000 },
+    inShownWorkspace(
+      createElement(TranscriptAgentOn, {
+        agentId: "agent-1",
+        planId,
+        children: createElement(TranscriptUsageLimitNotice, {
+          notice: { agent: USAGE_LIMIT_AGENT.CODEX, resetsAt: Date.now() + 60 * 60 * 1000 },
+        }),
       }),
-    }),
+    ),
   );
 
 const button = (within: Element | Document, words: string) =>

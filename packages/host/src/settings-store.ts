@@ -333,9 +333,15 @@ function storedExperiments(value: UnparsedWireValue): PersistedExperiments | und
   return choices === undefined ? undefined : { accountEmail: held.accountEmail, choices };
 }
 
+interface KeptModelsKey {
+  readonly userId: string;
+  readonly workspaceId: string;
+}
+
 interface PersistedModels {
   accountEmail: string;
   userId: string;
+  workspaceId: string;
   answer: ModelsAnswer;
 }
 
@@ -347,11 +353,18 @@ function storedModels(value: UnparsedWireValue): PersistedModels | undefined {
   if (!held || !isWireString(held.accountEmail) || !held.accountEmail) return undefined;
 
   if (!isWireString(held.userId) || !held.userId) return undefined;
+
+  if (!isWireString(held.workspaceId) || !held.workspaceId) return undefined;
   const answer = decodeModelsAnswer(held.answer);
 
   return Option.isNone(answer)
     ? undefined
-    : { accountEmail: held.accountEmail, userId: held.userId, answer: answer.value };
+    : {
+        accountEmail: held.accountEmail,
+        userId: held.userId,
+        workspaceId: held.workspaceId,
+        answer: answer.value,
+      };
 }
 
 export interface KeptProductEventDay {
@@ -814,7 +827,7 @@ export class SettingsStore {
     });
   }
 
-  keptModels(userId: string): Effect.Effect<ModelsAnswer | undefined, PlatformError> {
+  keptModels(key: KeptModelsKey): Effect.Effect<ModelsAnswer | undefined, PlatformError> {
     return Effect.gen({ self: this }, function* () {
       const persisted = yield* this.#load();
       const accountEmail = (yield* this.#accountEmailOf())(persisted);
@@ -822,13 +835,14 @@ export class SettingsStore {
 
       return accountEmail !== undefined &&
         models?.accountEmail === accountEmail &&
-        models.userId === userId
+        models.userId === key.userId &&
+        models.workspaceId === key.workspaceId
         ? models.answer
         : undefined;
     });
   }
 
-  keepModels(userId: string, answer: ModelsAnswer): Effect.Effect<void, PlatformError> {
+  keepModels(key: KeptModelsKey, answer: ModelsAnswer): Effect.Effect<void, PlatformError> {
     return Effect.gen({ self: this }, function* () {
       const signedIn = yield* this.#accountEmailOf();
       yield* this.#mutate((persisted) => {
@@ -839,13 +853,17 @@ export class SettingsStore {
 
         if (
           models?.accountEmail === accountEmail &&
-          models.userId === userId &&
+          models.userId === key.userId &&
+          models.workspaceId === key.workspaceId &&
           JSON.stringify(models.answer) === JSON.stringify(answer)
         ) {
           return undefined;
         }
 
-        return { ...persisted, models: { accountEmail, userId, answer } };
+        return {
+          ...persisted,
+          models: { accountEmail, userId: key.userId, workspaceId: key.workspaceId, answer },
+        };
       });
     });
   }

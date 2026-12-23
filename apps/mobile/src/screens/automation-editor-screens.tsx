@@ -169,13 +169,13 @@ import { SETTINGS_ROUTE } from "../settings-button.js";
 import { SheetBar } from "../sheet-bar.js";
 import { LinkWorkspace } from "../tasks/link-standings.js";
 import { useAgentWindow } from "../tasks/task-windows.js";
+import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import {
   effortOptions,
   modelOptions,
   useModelCatalog,
   useRepositoryPick,
 } from "../tasks/use-start.js";
-import { useTasksWorkspace } from "../tasks/use-tasks.js";
 import { useDocumentMentions } from "../use-document-mentions.js";
 import { DISCARD_CHANGES_WORDS, DISCARD_WORDS, useKeptWords } from "../use-kept-words.js";
 import { useWrite } from "../use-write.js";

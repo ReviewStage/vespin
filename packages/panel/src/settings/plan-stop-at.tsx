@@ -24,6 +24,7 @@ import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { useFormDialog } from "../desktop/use-form-dialog.js";
 import { failureShown } from "../failure-report.js";
+import { useKeysWorkspace } from "./keys-workspace.js";
 import { SwitchRow } from "./switch-row.js";
 
 const WORDS = CREDENTIAL_WORDS;
@@ -41,6 +42,7 @@ export interface StopAt {
 
 export function useStopAt(plan: SubscriptionKeySummary): StopAt {
   const stopping = useMutation(actMutation(ACT_KIND.SUBSCRIPTION_STOP_AT));
+  const workspaceId = useKeysWorkspace();
   const [capped, setCapped] = useState(false);
   const [typed, setTyped] = useState("");
   const field = useRef<HTMLInputElement | null>(null);
@@ -59,7 +61,7 @@ export function useStopAt(plan: SubscriptionKeySummary): StopAt {
     send: () =>
       asked === undefined
         ? Promise.resolve()
-        : stopping.mutateAsync({ subscriptionId: plan.id, stopAtPercent: asked }),
+        : stopping.mutateAsync({ subscriptionId: plan.id, stopAtPercent: asked, workspaceId }),
     answered: (answer) => ("failure" in answer ? STOP_AT_REFUSED : ANSWER_ACCEPTED),
     failed: () => STOP_AT_REFUSED,
   });

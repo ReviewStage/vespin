@@ -63,6 +63,7 @@ import { useLiveFollow } from "../host/live-follow.js";
 import { useHeld } from "../host/use-held.js";
 import { useMenuRepositoryPictures } from "../menu-photos.js";
 import { useRecentTasks } from "./task-windows.js";
+import { useTasksWorkspace } from "./tasks-workspace.js";
 
 const NO_MODELS: readonly CatalogModel[] = [];
 
@@ -125,7 +126,8 @@ export function useDevicePlatform(deviceId: string | undefined): DevicePlatform 
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
   const following = deviceId === undefined ? undefined : signedInAccountId(account);
   useLiveFollow(following, () => acts[ACT_KIND.AGENTS_MODELS_FOLLOW]());
-  const { data } = useQuery({ ...appStateQuery, select: selectModels });
+  const workspaceId = useTasksWorkspace()?.id;
+  const { data } = useQuery({ ...appStateQuery, select: selectModels(workspaceId) });
 
   if (deviceId === undefined) return undefined;
 
@@ -140,8 +142,9 @@ function useModelsRead(): AppHostRead<ModelsAnswer> | undefined {
   const acts = useHostActs();
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
   useLiveFollow(signedInAccountId(account), () => acts[ACT_KIND.AGENTS_MODELS_FOLLOW]());
+  const workspaceId = useTasksWorkspace()?.id;
 
-  return useQuery({ ...appStateQuery, select: selectModels }).data;
+  return useQuery({ ...appStateQuery, select: selectModels(workspaceId) }).data;
 }
 
 export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice): ModelPick {
