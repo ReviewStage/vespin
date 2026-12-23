@@ -63,6 +63,7 @@
     "./styles/tasks.css": "./src/styles/tasks.css",
     "./task-list-collections": "./src/task-list-collections.js",
     "./tasks/microphone-choice": "./src/tasks/microphone-choice.js",
+    "./tasks/pull-request-mark": "./src/tasks/pull-request-mark.js",
     "./tasks/tasks-fixture-loader": "./src/tasks/tasks-fixture-loader.js",
     "./testing/action-label": "./src/testing/action-label.js",
     "./testing/app-bridge": "./src/testing/app-bridge.js",

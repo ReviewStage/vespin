@@ -203,7 +203,7 @@ function rootClass({
 }
 
 const GLYPH =
-  "ui-inline-ref-glyph empty:hidden [--ui-glyph-size:1em] [&>svg]:size-[1em] [&>.ui-status-glyph>svg]:size-[1em]";
+  "ui-inline-ref-glyph empty:hidden [--ui-glyph-size:1em] [&>svg]:size-[1em]! [&>.ui-status-glyph>svg]:size-[1em]!";
 
 const LINE_GLYPH = `${GLYPH} inline-flex flex-none items-center justify-center`;
 
