@@ -5,14 +5,21 @@ import {
   listWorkspaceAgents,
   type NewestTurnAsked,
   readAgent,
+  readChosenIdHolder,
   readMessageableAgent,
   readVisibleAgent,
   taskNamesOf,
 } from "@repo/database/models/agent-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import { AGENT_BOUNDS, AGENT_STATUS, type AgentStatus } from "@repo/features/agent-wire";
+import {
+  AGENT_BOUNDS,
+  AGENT_KIND,
+  AGENT_STATUS,
+  type AgentStatus,
+} from "@repo/features/agent-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/link-grammar";
 import { type TaskStatus, taskStatusSchema } from "@repo/features/task-wire";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { describeWire } from "@repo/wire/effect";
 import { Clock, Data, Effect, Option, Result, Schema } from "effect";
 import { isRecord, TURN_STATUS, type UnparsedWireValue, wireUuidSchema } from "../core.js";
@@ -388,10 +395,21 @@ export const workspaceMessageableAgent = (
   userId: string,
   workspaceId: string,
   agentId: string,
+  sender: Pick<Agent, "kind" | "isPrivate">,
 ): Effect.Effect<Option.Option<Agent>, StoreFailure, DatabaseServices> =>
-  Effect.map(readMessageableAgent(userId, agentId), (found) =>
-    Option.filter(found, (agent) => agent.organizationId === workspaceId),
-  );
+  Effect.gen(function* () {
+    const found = yield* readMessageableAgent(userId, agentId);
+    const inWorkspace = (agent: Agent) => agent.organizationId === workspaceId;
+
+    if (Option.isSome(found) || sender.kind !== AGENT_KIND.MANAGER || sender.isPrivate) {
+      return Option.filter(found, inWorkspace);
+    }
+
+    return Option.filter(
+      yield* readChosenIdHolder(agentId),
+      (agent) => inWorkspace(agent) && isChiefOfStaff(agent),
+    );
+  });
 
 export const workspaceAgentsByIdPrefix = (
   userId: string,
