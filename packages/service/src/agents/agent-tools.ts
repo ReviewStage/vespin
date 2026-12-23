@@ -3723,8 +3723,8 @@ export function runListMemberModels(
   return orStoreRefusal(modelsListed(userId, undefined));
 }
 
-interface PageCut {
-  readonly html: string;
+interface TextChunk {
+  readonly text: string;
   readonly offset: number;
   readonly totalChars: number;
   readonly leftOutChars: number;
@@ -3744,19 +3744,19 @@ export function cutOnLine(text: string, maximumChars: number): TextCut {
   return { text: kept, leftOutChars: text.length - kept.length };
 }
 
-function pageCut(html: string, offset: number): PageCut {
-  const totalChars = html.length;
+export function textChunkFrom(text: string, offset: number, maximumChars: number): TextChunk {
+  const totalChars = text.length;
 
-  if (totalChars - offset <= READ_PAGE_CHARS) {
-    return { html: html.slice(offset), offset, totalChars, leftOutChars: 0, nextOffset: null };
+  if (totalChars - offset <= maximumChars) {
+    return { text: text.slice(offset), offset, totalChars, leftOutChars: 0, nextOffset: null };
   }
 
-  const window = html.slice(offset, offset + READ_PAGE_CHARS);
+  const window = text.slice(offset, offset + maximumChars);
   const lineEnd = window.lastIndexOf("\n");
   const chunk = lineEnd === -1 ? wellFormedSoFar(window) : window.slice(0, lineEnd + 1);
   const nextOffset = offset + chunk.length;
 
-  return { html: chunk, offset, totalChars, leftOutChars: totalChars - nextOffset, nextOffset };
+  return { text: chunk, offset, totalChars, leftOutChars: totalChars - nextOffset, nextOffset };
 }
 
 type PageStanding =
@@ -3834,6 +3834,8 @@ export function runReadPage(
 
       if (Option.isNone(standing)) return agentToolRejected(READ_PAGE_REFUSAL.NO_PAGE);
 
+      const { text: html, ...place } = textChunkFrom(page.html, offset, READ_PAGE_CHARS);
+
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
         page: {
@@ -3842,7 +3844,8 @@ export function runReadPage(
           version: page.version,
           newestVersion,
           ...standing.value,
-          ...pageCut(page.html, offset),
+          html,
+          ...place,
         },
       };
     }),
