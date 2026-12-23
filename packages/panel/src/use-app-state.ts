@@ -77,15 +77,14 @@ class AppStateUnread extends Data.TaggedError("AppStateUnread")<{
 }> {}
 
 function staged(state: AppStateSnapshot): Promise<AppStateSnapshot> {
-  return loadTasksFixture().then(() => {
-    const fixture = loadedTasksFixture();
+  return Promise.all([loadTasksFixture(), import("./tasks/fixture-drafts.js")]).then(
+    ([, { keepFixtureDrafts }]) => {
+      const laid = loadedTasksFixture()?.fixtureAppState(state) ?? state;
+      keepFixtureDrafts(laid);
 
-    if (fixture === undefined) return state;
-    const laid = fixture.fixtureAppState(state);
-    fixture.keepFixtureDrafts(laid);
-
-    return laid;
-  });
+      return laid;
+    },
+  );
 }
 
 const firstRead: Effect.Effect<AppStateSnapshot, AppStateUnread> = Effect.flatMap(

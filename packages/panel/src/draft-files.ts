@@ -107,6 +107,10 @@ async function inFiles<Read>(
   }
 }
 
+function wrote(): true {
+  return true;
+}
+
 let queue: Promise<void> = Promise.resolve();
 
 function inTurn<Read>(work: () => Promise<Read>): Promise<Read> {
@@ -119,16 +123,12 @@ function inTurn<Read>(work: () => Promise<Read>): Promise<Read> {
   return turn;
 }
 
-function wrote(): undefined {
-  return undefined;
-}
-
 export function keepDraftFiles(
   owner: string,
   place: string,
   files: readonly AgentAttachment[],
   alone: boolean,
-): Promise<void> {
+): Promise<boolean> {
   return inTurn(() =>
     inFiles(
       "readwrite",
@@ -138,14 +138,14 @@ export function keepDraftFiles(
 
         return wrote;
       },
-      undefined,
+      false,
     ),
   );
 }
 
-export function readDraftFiles(owner: string): Promise<readonly KeptDraftFiles[]> {
+export function readDraftFiles(owner: string): Promise<readonly KeptDraftFiles[] | undefined> {
   return inTurn(() =>
-    inFiles<readonly KeptDraftFiles[]>(
+    inFiles<readonly KeptDraftFiles[] | undefined>(
       "readonly",
       (store, on) => {
         const request = store.getAll(ownerRange(on.keyRange, owner));
@@ -153,12 +153,12 @@ export function readDraftFiles(owner: string): Promise<readonly KeptDraftFiles[]
         return () =>
           request.result.flatMap((entry) => Option.toArray(Option.map(decodeEntry(entry), keptOf)));
       },
-      [],
+      undefined,
     ),
   );
 }
 
-export function forgetDraftFiles(owner: string): Promise<void> {
+export function forgetDraftFiles(owner: string): Promise<boolean> {
   return inTurn(() =>
     inFiles(
       "readwrite",
@@ -167,12 +167,12 @@ export function forgetDraftFiles(owner: string): Promise<void> {
 
         return wrote;
       },
-      undefined,
+      false,
     ),
   );
 }
 
-export function moveDraftFiles(from: string, to: string): Promise<void> {
+export function moveDraftFiles(from: string, to: string): Promise<boolean> {
   return inTurn(() =>
     inFiles(
       "readwrite",
@@ -196,7 +196,7 @@ export function moveDraftFiles(from: string, to: string): Promise<void> {
 
         return wrote;
       },
-      undefined,
+      false,
     ),
   );
 }

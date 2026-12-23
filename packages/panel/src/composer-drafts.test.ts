@@ -25,6 +25,7 @@ import {
 } from "./composer-drafts.js";
 import { DesktopTasks } from "./desktop/desktop-tasks.js";
 import { prefetchAgentPlaces } from "./desktop/pages-on-demand.js";
+import { keepDraftFiles, readDraftFiles } from "./draft-files.js";
 
 import { inboxBoard } from "./tasks/inbox-model.js";
 import type { MessageSender } from "./tasks/use-agent-composer.js";
@@ -506,6 +507,42 @@ test("a draft an earlier build synced still opens on the device that holds it", 
   expect(app.box()).toBe("Expire invites");
 });
 
+function keptBy(accountId: string, place: DraftPlace, text: string) {
+  return JSON.stringify([{ accountId, place, text }]);
+}
+
+test("a window its member returns to holds the files another window put on a draft, and lets go those it sent", async () => {
+  keepsFiles();
+  const held = draftHolder(DEAN, REPLY_PLACE);
+  const alone = draftHolder(DEAN, CHAT_PLACE);
+  await act(async () => {
+    await readDraftFiles(DEAN.id);
+  });
+
+  const text = "Like this [Picture 1] ";
+  window.localStorage.setItem("app.composerDrafts", keptBy(DEAN.id, REPLY_PLACE, text));
+  await keepDraftFiles(DEAN.id, JSON.stringify(REPLY_PLACE), [PICTURE], false);
+  await keepDraftFiles(DEAN.id, JSON.stringify(CHAT_PLACE), [PICTURE], true);
+
+  const returned = () =>
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+
+  returned();
+  expect(held.draft()).toEqual(EMPTY_DRAFT);
+  await vi.waitFor(() => expect(held.draft().text).toBe(text));
+  expect(held.draft().attachments).toEqual([PICTURE]);
+  expect(alone.draft().attachments).toEqual([PICTURE]);
+
+  window.localStorage.setItem("app.composerDrafts", "[]");
+  await keepDraftFiles(DEAN.id, JSON.stringify(REPLY_PLACE), [], false);
+  await keepDraftFiles(DEAN.id, JSON.stringify(CHAT_PLACE), [], false);
+  returned();
+  await vi.waitFor(() => expect(held.draft()).toEqual(EMPTY_DRAFT));
+  expect(alone.draft()).toEqual(EMPTY_DRAFT);
+});
+
 const THREAD_ASK: InboxItem = {
   id: "ask-1",
   agentId: "manager-1",
@@ -550,4 +587,12 @@ test("an ask answered elsewhere lets a draft's picks go and keeps its words", ()
 
   show({ ...THREAD_ASK, status: INBOX_STATUS.ANSWERED });
   expect(held.draft()).toMatchObject({ text: "No special handling", choices: [] });
+
+  show(THREAD_ASK);
+  held.update((was) => ({ ...was, choices: ["No"], revision: 1 }));
+  leaveWindow();
+  window.localStorage.setItem("app.composerDrafts", "[]");
+  show({ ...THREAD_ASK, status: INBOX_STATUS.ANSWERED });
+  leaveWindow();
+  expect(keptWords(), "sent with its answer from another window").toEqual([]);
 });
