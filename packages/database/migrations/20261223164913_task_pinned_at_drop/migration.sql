@@ -1,8 +1,3 @@
--- Contract step of dropping "task"."pinned_at", whose expand step was
--- 20261108080422_task_pinned_at_undeclare: no deployment since declares, reads or writes it. No row of
--- production held a value on 2026-12-23. The capture is rendered again around the drop. The lock is taken
--- first with the retry of 20261208202636_attachment_drop_bytea, so no live write queues behind a waiting
--- ALTER; the drop itself only changes the catalog.
 SET LOCAL statement_timeout = '150s';
 --> statement-breakpoint
 DO $$
