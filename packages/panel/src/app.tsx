@@ -556,12 +556,9 @@ function DrawnTask({
     } else if (place.kind === LINK_DESTINATION.ADMIN) {
       openAdmin(adminViewOfLink(place));
     } else {
-      const inTaskPlace =
-        routedHere?.place === ROUTED_PLACE.INBOX ||
-        routedHere?.place === ROUTED_PLACE.AGENT ||
-        routedHere?.place === ROUTED_PLACE.UNKNOWN_WORKSPACE;
+      const entersTasks = routedStanding && !routedHere.place.inTaskPlace;
 
-      tasks.onOpenLink(link, routedStanding && !inTaskPlace ? countTasksTab : undefined);
+      tasks.onOpenLink(link, entersTasks ? countTasksTab : undefined);
     }
   });
 
