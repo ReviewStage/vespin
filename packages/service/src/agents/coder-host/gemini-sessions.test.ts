@@ -520,7 +520,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
   );
 
   it.effect(
-    "a plan its sign-in was refused on is passed over for the key, and with no key the agent is refused as signed out and nothing is launched",
+    "a plan its sign-in was refused on is passed over for the key, and with no key the agent is refused as signed out, or as missing a plan where none is connected, and nothing is launched",
     () =>
       Effect.gen(function* () {
         const outcomeOf = (credentials: Credentials, onHostVm = false) =>
@@ -556,6 +556,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
           PLAN_REFUSAL.SIGNED_OUT,
           0,
         ]);
+        assert.deepEqual(yield* outcomeOf({}), [SESSION_SEND_OUTCOME.FAILED, PLAN_REFUSAL.NONE, 0]);
       }),
   );
 

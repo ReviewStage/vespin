@@ -112,6 +112,8 @@ export const MESSAGE_AGENT_REFUSAL = {
   RETIRED:
     "Not sent: that agent's session has ended for good, so nothing reaches it; only a new agent goes on from its work, " +
     `which ${AGENT_TOOL.START_AGENT} starts with that agent's id as its from.`,
+  CREDENTIAL_MISSING:
+    "Not sent: no plan or API key is connected to pay for that agent, so it cannot run until its starter connects one in Settings.",
   PLAN_SIGNED_OUT:
     "Not sent: the plan that pays for that agent is signed out, so it cannot run until its starter signs in again in Settings.",
   PLAN_UNREACHABLE:
@@ -133,6 +135,7 @@ const REFUSAL_WORDS: ReadonlyMap<string, string> = new Map([
   [HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE, MESSAGE_AGENT_REFUSAL.NOT_REACHABLE],
   [HOSTED_API_ERROR.AGENT_NOT_READY, MESSAGE_AGENT_REFUSAL.NOT_READY],
   [HOSTED_API_ERROR.AGENT_RETIRED, MESSAGE_AGENT_REFUSAL.RETIRED],
+  [HOSTED_API_ERROR.AGENT_CREDENTIAL_MISSING, MESSAGE_AGENT_REFUSAL.CREDENTIAL_MISSING],
   [HOSTED_API_ERROR.AGENT_PLAN_SIGNED_OUT, MESSAGE_AGENT_REFUSAL.PLAN_SIGNED_OUT],
   [HOSTED_API_ERROR.AGENT_PLAN_UNREACHABLE, MESSAGE_AGENT_REFUSAL.PLAN_UNREACHABLE],
   [HOSTED_API_ERROR.AGENT_PLAN_LIMIT_REACHED, MESSAGE_AGENT_REFUSAL.PLAN_LIMIT_REACHED],
