@@ -258,7 +258,7 @@ export function ChatComposer({
             {tools ? (
               <Chip look={CHIP_LOOK.TOOLBAR} chevron onClick={still}>
                 <ChipName>
-                  Opus 5.6 <span className="ui-hero-effort">High</span>
+                  Opus 5.6 <span className="ui-hero-effort">Medium</span>
                 </ChipName>
               </Chip>
             ) : null}
