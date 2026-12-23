@@ -224,7 +224,10 @@ it.effect("an online migration that could not be run again after a failure is re
       Effect.gen(function* () {
         const { folder, write } = yield* syntheticMigrationsFolder;
         yield* write(FIRST);
-        yield* write(SECOND, `-- vespin:online first\ncreate index "bare" on "${FIRST}" (id)`);
+        yield* write(
+          SECOND,
+          `-- vespin:online first\n/* why */ create index "bare" on "${FIRST}" (id)`,
+        );
 
         const refused = yield* Effect.flip(runWebMigrations(folder));
 

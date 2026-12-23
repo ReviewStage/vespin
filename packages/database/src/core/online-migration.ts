@@ -5,7 +5,7 @@ import type { SqlError } from "effect/sql/SqlError";
 
 const ONLINE_MARK = /^-- vespin:online(?=\s|$)/;
 
-const LEADING_COMMENTS = /^(?:\s|--[^\n]*(?:\n|$))*/;
+const LEADING_COMMENTS = /^(?:\s|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*/;
 
 const INDEX_BUILD = /^create\s+(?:unique\s+)?index\b/i;
 
