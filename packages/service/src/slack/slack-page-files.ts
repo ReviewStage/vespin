@@ -1,30 +1,18 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { readPageById } from "@repo/database/models/task-pages";
 import { decodeMention, homeLinksIn, MENTION_KIND } from "@repo/features/mention-link";
+import { PAGE_FILE_EXTENSION, pageFileStem } from "@repo/features/page-wire";
+import { standalonePageDocument } from "@repo/features/standalone-page-document";
 import { Effect, Option } from "effect";
 import { type AnswerReach, seesPageOf } from "../agents/answer-reach.js";
 import { SANDBOX_DOOR_MAX_BYTES } from "../agents/workspace-mcp/sandbox-door.js";
 import { logStoreFailure } from "../http/store-failure.js";
-import { standalonePageDocument } from "../pages/standalone-page-document.js";
 import type { SlackUpload } from "./slack-bot.js";
-
-const PAGE_FILE_EXTENSION = ".html";
-
-const PAGE_FILE_FALLBACK = "page";
-
-const PAGE_SLUG_CHARS = 60;
 
 const MAX_PAGE_FILES = 10;
 
-const NOT_SLUG = /[^a-z0-9]+/gu;
-
-const EDGE_DASHES = /^-+|-+$/gu;
-
 function pageFileName(title: string, taken: ReadonlySet<string>): string {
-  const base =
-    title.toLowerCase().replace(NOT_SLUG, "-").slice(0, PAGE_SLUG_CHARS).replace(EDGE_DASHES, "") ||
-    PAGE_FILE_FALLBACK;
-
+  const base = pageFileStem(title);
   let name = `${base}${PAGE_FILE_EXTENSION}`;
 
   for (let count = 2; taken.has(name); count += 1) {

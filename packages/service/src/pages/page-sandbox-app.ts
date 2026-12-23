@@ -2,6 +2,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { readPageVersion } from "@repo/database/models/task-pages";
 import { withPageScripts } from "@repo/features/page-find";
 import { sandboxPageResponseHeaders } from "@repo/features/page-policy";
+import { standalonePageDocument } from "@repo/features/standalone-page-document";
 import { HTTP_METHOD } from "@repo/wire";
 import { Clock, Effect, Layer, Option, type Scope } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -21,7 +22,6 @@ import {
   readPageLink,
   readPageShareLink,
 } from "./page-links.js";
-import { standalonePageDocument } from "./standalone-page-document.js";
 
 export type PageSandboxAppServices = DatabaseServices | PageLinks;
 

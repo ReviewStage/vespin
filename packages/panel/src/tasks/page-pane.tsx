@@ -21,7 +21,12 @@ import {
   type PagePicked,
   pagePickAnswerSchema,
 } from "@repo/features/page-pick";
-import type { PageLine, PagePlace } from "@repo/features/page-wire";
+import {
+  PAGE_FILE_EXTENSION,
+  type PageLine,
+  type PagePlace,
+  pageFileStem,
+} from "@repo/features/page-wire";
 import {
   PAGE_ZOOM_ACTUAL,
   PAGE_ZOOM_KEY,
@@ -30,6 +35,7 @@ import {
   pageZoomWords,
 } from "@repo/features/page-zoom";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { standalonePageDocument } from "@repo/features/standalone-page-document";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { CodeLines, TasksPageSourceAnswer } from "@repo/features/tasks-view";
 import { countWords, loadingWords, TERM } from "@repo/features/words";
@@ -40,6 +46,7 @@ import {
   CornerCount,
   cn,
   cssCustomProperties,
+  DownloadIcon,
   ERROR_STATE_PLACEMENT,
   ErrorState,
   FILL_ELEMENT,
@@ -53,6 +60,7 @@ import {
   ResizeEdge,
   Skeleton,
   SkeletonRegion,
+  STATUS_TONE,
   TEXT_ELEMENT,
   TEXT_VARIANT,
   Text,
@@ -125,6 +133,7 @@ import {
 import { openPageInBrowserItem } from "../open-in-browser-item.js";
 import { SHORTCUT_SUBJECT, shortcutSubject, useShortcutTarget } from "../shortcut-target.js";
 import { usePhoneRoom } from "../stage-room.js";
+import { useToast } from "../toast.js";
 import {
   COMMENTS_FILTER,
   type CommentsFilter,
@@ -140,6 +149,7 @@ import {
 } from "./comment-focus.js";
 import { COMMENTS_COLUMN, useCommentsColumn } from "./comments-column.js";
 import type { PageComments } from "./description-comments.js";
+import { useSaveText } from "./file-menu.js";
 import { FramePictures } from "./frame-pictures.js";
 import { useFrameKeys } from "./page-keys.js";
 import { PageOutline, usePageOutline } from "./page-outline.js";
@@ -545,6 +555,8 @@ function sourceRead(source: UseQueryResult<TasksPageSourceAnswer>): SourceRead {
 
 const PAGE_SOURCE_NAME = "page.html";
 
+const SOURCE_UNREAD = "Couldn't load the page's source.";
+
 const NO_NOTES: readonly WholeFileNote[] = [];
 
 function PageSource({
@@ -574,7 +586,7 @@ function PageSource({
         onRetry={onRetry}
         placement={ERROR_STATE_PLACEMENT.CENTERED}
       >
-        Couldn't load the page's source.
+        {SOURCE_UNREAD}
       </ErrorState>
     );
   }
@@ -597,18 +609,41 @@ function PageSource({
   );
 }
 
-function copySourceAction(
-  read: SourceRead | undefined,
-  copy: (text: string, words: string) => void,
-): MenuAction {
-  return {
-    label: "Copy source",
-    icon: <GLYPH.COPY />,
-    disabled: read?.kind !== SOURCE_READ.READY,
-    onSelect: () => {
-      if (read?.kind === SOURCE_READ.READY) copy(sourceText(read.lines), "Source copied");
+function useSourceActions(place: PagePlace, page: PageLine, version: number): MenuAction[] {
+  const queryClient = useQueryClient();
+  const copyWithToast = useCopyToast();
+  const saveText = useSaveText();
+  const show = useToast();
+
+  const withSource = (use: (text: string) => void) =>
+    queryClient.fetchQuery(pageSourceQueryOptions(place, page.id, version)).then(
+      ({ lines }) => use(sourceText(lines)),
+      (cause: unknown) =>
+        show({
+          words: SOURCE_UNREAD,
+          tone: STATUS_TONE.DANGER,
+          failure: { surface: FAILURE_SURFACE.PAGE_READ, cause },
+        }),
+    );
+
+  return [
+    {
+      label: "Copy source",
+      icon: <GLYPH.COPY />,
+      onSelect: () => void withSource((text) => copyWithToast(text, "Source copied")),
     },
-  };
+    {
+      label: "Download HTML",
+      icon: <DownloadIcon />,
+      onSelect: () =>
+        void withSource((text) =>
+          saveText(
+            `${pageFileStem(page.title)}${PAGE_FILE_EXTENSION}`,
+            standalonePageDocument(page.title, text),
+          ),
+        ),
+    },
+  ];
 }
 
 const VERSION_ROW = "Version";
@@ -928,7 +963,6 @@ function PagePaneBody({
 
   const columnShown = commenting.column || (pins.hidden && linkedOpen);
 
-  const copyWithToast = useCopyToast();
   const queryClient = useQueryClient();
   const step = (to: number) => setChosen(to === page.version ? undefined : to);
   const showingSource = view === PAGE_VIEW.SOURCE;
@@ -938,7 +972,6 @@ function PagePaneBody({
     enabled: showingSource,
   });
 
-  const source = showingSource || sourceQuery.isSuccess ? sourceRead(sourceQuery) : undefined;
   const toggleLabel = showingSource ? "View page" : "View source";
   const toggleView = () => setView(showingSource ? PAGE_VIEW.PAGE : PAGE_VIEW.SOURCE);
   const commentsLabel = columnShown ? "Hide comments" : "Show comments";
@@ -1043,7 +1076,7 @@ function PagePaneBody({
     void queryClient.resetQueries({ queryKey: pageSourcesKey(place, page.id) });
   };
 
-  const copySource = copySourceAction(source, copyWithToast);
+  const sourceActions = useSourceActions(place, page, version);
 
   const viewSourceAction: MenuAction = {
     label: toggleLabel,
@@ -1078,13 +1111,13 @@ function PagePaneBody({
           versionSteps,
           [...commentsAction, ...pinsAction, viewSourceAction, reloadAction],
           zoom,
-          showingSource ? [settings.action, copySource] : [],
+          showingSource ? [settings.action, ...sourceActions] : sourceActions,
           linkActions,
         ].filter((group) => group.length > 0)
       : [
           versionSteps,
           bar?.menu === false ? linkActions : inBrowser,
-          showingSource ? [copySource] : [],
+          sourceActions,
           zoom,
           [...pinsAction, viewSourceAction, reloadAction],
         ].filter((group) => group.length > 0),
@@ -1093,7 +1126,7 @@ function PagePaneBody({
   const barMenuGroups = [
     versionSteps,
     [...pinsAction, viewSourceAction, reloadAction],
-    showingSource ? [copySource] : [],
+    sourceActions,
     zoom,
     linkActions,
   ].filter((group) => group.length > 0);
@@ -1187,7 +1220,7 @@ function PagePaneBody({
             <PageSource
               title={page.title}
               version={`${page.id}@${version}`}
-              read={source ?? SOURCE_READING}
+              read={sourceRead(sourceQuery)}
               onRetry={() => void sourceQuery.refetch()}
             />
           ) : (
