@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
-import { AGENT_SANDBOX_STATE } from "../../schemas/agent-sandbox.js";
+import { AGENT_SANDBOX_STATE, agentSandboxTable } from "../../schemas/agent-sandbox.js";
 import { device } from "../../schemas/device.js";
 import { HOST_SANDBOX_STATE, hostSandboxTable } from "../../schemas/host-sandbox.js";
 import {
@@ -21,9 +21,11 @@ import {
 import {
   agentSandboxRelease,
   markAgentSandboxReleasing,
+  recordAgentSandboxBooting,
   recordAgentSandboxOpen,
   recordAgentSandboxReleasesAttempted,
   releasableAgentSandboxes,
+  settleAgentSandboxRelease,
   settleDeletedHostSandboxReleases,
 } from "../agent-sandboxes.js";
 import { adoptedSessionSandbox } from "../agent-session-sandboxes.js";
@@ -193,6 +195,27 @@ it.layer(getTestDB())("an agent's sandbox release", (it) => {
       assert.deepEqual(yield* stateOf(live), Option.some(AGENT_SANDBOX_STATE.RELEASED));
       assert.deepEqual(yield* stateOf(stuck), Option.some(AGENT_SANDBOX_STATE.RELEASED));
       assert.deepEqual(yield* stateOf(standing), Option.some(AGENT_SANDBOX_STATE.LIVE));
+    }),
+  );
+
+  it.effect("leaves no boot under way on a sandbox released before it finished booting", () =>
+    Effect.gen(function* () {
+      const { owner } = yield* openAccounts;
+      const agentId = yield* openAgentOnOwnTask(owner, yield* openWorkspace(owner));
+      const sandboxName = `sandbox-${randomUUID()}`;
+      yield* recordAgentSandboxBooting(agentId, sandboxName, USED);
+      yield* releasing(sandboxName);
+
+      yield* settleAgentSandboxRelease(sandboxName, AGENT_SANDBOX_STATE.RELEASED);
+
+      const rows = yield* Database.use((db) =>
+        db
+          .select({ state: agentSandboxTable.state, bootingSince: agentSandboxTable.bootingSince })
+          .from(agentSandboxTable)
+          .where(eq(agentSandboxTable.sandboxName, sandboxName)),
+      );
+
+      expect(rows).toEqual([{ state: AGENT_SANDBOX_STATE.RELEASED, bootingSince: null }]);
     }),
   );
 

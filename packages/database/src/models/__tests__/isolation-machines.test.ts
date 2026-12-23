@@ -757,6 +757,34 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
         }),
     );
 
+    it.effect.each([
+      ["removed as a host", (userId: string, id: string) => removeHost(userId, id)],
+      ["removed as a machine", (userId: string, id: string) => removeMachine(userId, id)],
+      [
+        "folded into its new id",
+        (userId: string) => enrolledHost(userId, { name: "Air", machineId: "e".repeat(64) }),
+      ],
+    ] as const)("a default machine is no longer the default once %s", ([, remove]) =>
+      Effect.gen(function* () {
+        const { owner } = yield* openAccounts;
+        const { id } = yield* enrolledHost(owner, { name: "Air", machineId: "e".repeat(64) });
+        yield* Database.use((db) =>
+          db.update(device).set({ isDefault: true }).where(eq(device.id, id)),
+        );
+
+        yield* remove(owner, id);
+
+        const [row] = yield* Database.use((db) =>
+          db
+            .select({ removedAt: device.removedAt, isDefault: device.isDefault })
+            .from(device)
+            .where(eq(device.id, id)),
+        );
+
+        expect(row).toEqual({ removedAt: expect.any(Date), isDefault: false });
+      }),
+    );
+
     it.effect("a fold never reaches another account's Mac on the same machine", () =>
       Effect.gen(function* () {
         const { owner, other } = yield* openAccounts;
