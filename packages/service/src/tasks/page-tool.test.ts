@@ -132,6 +132,7 @@ it.layer(getTestDB())("show_page", (it) => {
         ["-1.5svh", "<STYLE>p { margin-top: -1.5svh }</STYLE>"],
         ["50LVH", "<style>/* 10vh */ p { height: 50LVH }</style>"],
         [".5vb", "<style>p { block-size: .5vb }"],
+        ["45vh", `<style>p{background:url("x.svg#r(4)'");height:45vh}</style>`],
         ["60vh", '<div title="a > b" style="max-height: 60vh">x</div>'],
         ["10dvb", "<div style='height:10dvb'>x</div>"],
         ["20svb", "<div style=height:20svb>x</div>"],
