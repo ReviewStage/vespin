@@ -39,7 +39,7 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { Database } from "../core/query.js";
+import { Database, inReadSnapshot } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { member, organization, user } from "../schemas/auth.js";
 import { inboxItem } from "../schemas/inbox.js";
@@ -57,8 +57,6 @@ export interface MessageSearch {
   readonly filters: MessageSearchWireFilters;
   readonly sort: MessageSearchSort;
 }
-
-const ONE_SNAPSHOT = "set transaction isolation level repeatable read, read only";
 
 const STATEMENT_TIMEOUT = "set local statement_timeout = '2s'";
 
@@ -1105,10 +1103,6 @@ function withSnippets(
 
 export function searchMessages(search: MessageSearch) {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      client
-        .unsafe(ONE_SNAPSHOT)
-        .pipe(Effect.andThen(client.unsafe(STATEMENT_TIMEOUT)), Effect.andThen(searched(search))),
-    ),
+    inReadSnapshot(Effect.andThen(client.unsafe(STATEMENT_TIMEOUT), searched(search))),
   );
 }
