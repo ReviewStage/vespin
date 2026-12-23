@@ -1,5 +1,10 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
+  githubAvatarAt,
+  githubUserAvatarUrl,
+  PERSON_PICTURE_PIXELS,
+} from "@repo/features/account-picture";
+import {
   GITHUB_APPROVAL_WORDS,
   GITHUB_HELD_WORDS,
   type GitHubHeldElsewhere,
@@ -27,10 +32,17 @@ import {
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { ACT_KIND } from "@repo/host/acts";
 import {
+  AVATAR_OUTLINE,
+  AVATAR_SIZE,
+  Avatar,
   Badge,
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
+  CARD_LOOK,
+  CARD_PADDING,
+  CARD_SHADOW,
+  Card,
   CHECKBOX_SIZE,
   CHOICE_BAR_LOOK,
   CHOICE_DENSITY,
@@ -42,6 +54,8 @@ import {
   type ChoiceOption,
   ErrorLine,
   GAP,
+  Inline,
+  JUSTIFY,
   MARK_PROVIDER,
   NoticeCard,
   PROVIDER_MARK_SIZE,
@@ -54,12 +68,14 @@ import {
   SettingsLine,
   SettingsSection,
   Stack,
+  TEXT_BUTTON_LINES,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
+  TextButton,
   WaitingLine,
 } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayMask, ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   type Mutation,
   type UseQueryResult,
@@ -68,7 +84,7 @@ import {
   useMutationState,
   useQuery,
 } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ActVariables } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { refusedShown } from "../failure-report.js";
@@ -470,6 +486,73 @@ export function useGitHubApprovalPending(workspaceId: string | undefined): boole
   return workspace !== undefined && githubApprovalPending(workspace);
 }
 
+function GitHubMoveCard({
+  held,
+  destination,
+  busy,
+  disabled,
+  onMove,
+}: {
+  held: GitHubHeldElsewhere;
+  destination: string;
+  busy: boolean;
+  disabled: boolean;
+  onMove: () => void;
+}): React.JSX.Element {
+  const accountId = useId();
+  const pictures = useRepositoryPictures();
+  const [login] = held.logins;
+
+  return (
+    <Card look={CARD_LOOK.TINT} padding={CARD_PADDING.NONE} shadow={CARD_SHADOW.NONE}>
+      <Stack gap={GAP.BLOCK} className="p-ui-16 pointer-coarse:p-ui-12">
+        <Inline justify={JUSTIFY.BETWEEN} wrap={false}>
+          <Inline gap={GAP.BLOCK} wrap={false} className="pointer-coarse:gap-ui-8">
+            <ReplayPrivate>
+              {login !== undefined && held.logins.length === 1 ? (
+                <Avatar
+                  name={login}
+                  src={
+                    pictures
+                      ? githubAvatarAt(githubUserAvatarUrl({ login }), PERSON_PICTURE_PIXELS)
+                      : undefined
+                  }
+                  size={AVATAR_SIZE.CARD}
+                  outline={AVATAR_OUTLINE.SQUARE}
+                  decorative
+                />
+              ) : (
+                <ProviderMark provider={MARK_PROVIDER.GITHUB} size={PROVIDER_MARK_SIZE.ROW} />
+              )}
+            </ReplayPrivate>
+            <Stack gap={GAP.NONE} id={accountId}>
+              <Text variant={TEXT_VARIANT.SECTION}>
+                <ReplayPrivate>{andList(held.logins)}</ReplayPrivate>
+              </Text>
+              <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+                From <ReplayPrivate>{held.name}</ReplayPrivate>
+              </Text>
+            </Stack>
+          </Inline>
+          <Button
+            variant={BUTTON_VARIANT.INK}
+            aria-describedby={accountId}
+            busy={busy}
+            busyLabel={GITHUB_HELD_WORDS.MOVING}
+            disabled={disabled}
+            onClick={onMove}
+          >
+            Move here
+          </Button>
+        </Inline>
+        <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+          Repositories and webhooks move to <ReplayPrivate>{destination}</ReplayPrivate>.
+        </Text>
+      </Stack>
+    </Card>
+  );
+}
+
 export function AppInstall({
   workspaceId,
   onTokenInstead,
@@ -477,13 +560,13 @@ export function AppInstall({
   workspaceId: string;
   onTokenInstead?: (() => void) | undefined;
 }): React.JSX.Element {
-  const held = useHeldElsewhere(workspaceId);
+  const workspaces = useAppStateSlice(selectWorkspaces) ?? [];
+  const workspace = workspaces.find(({ id }) => id === workspaceId);
+  const held = githubHeldElsewhere(workspaces, workspaceId);
   const movable = held.filter((one) => one.canMove);
   const readOnlyHeld = held.filter((one) => !one.canMove);
-  const pending = useGitHubApprovalPending(workspaceId);
   const connectGitHub = useMutation(actMutation(ACT_KIND.WORKSPACE_GITHUB_CONNECT));
   const moveGitHub = useMutation(actMutation(ACT_KIND.WORKSPACE_GITHUB_MOVE));
-  const [movingFrom, setMovingFrom] = useState<string | undefined>(undefined);
   const [opened, setOpened] = useState(false);
   const refusal = moveGitHub.error?.message ?? connectGitHub.error?.message;
 
@@ -492,14 +575,6 @@ export function AppInstall({
       () => setOpened(true),
       () => undefined,
     );
-  };
-
-  const moveFrom = (sourceWorkspaceId: string) => {
-    setMovingFrom(sourceWorkspaceId);
-    void moveGitHub
-      .mutateAsync({ workspaceId, sourceWorkspaceId })
-      .catch(() => undefined)
-      .finally(() => setMovingFrom(undefined));
   };
 
   const error = (
@@ -513,7 +588,7 @@ export function AppInstall({
       </Button>
     );
 
-  if (pending) {
+  if (workspace !== undefined && githubApprovalPending(workspace)) {
     return (
       <Stack gap={GAP.CONTROL}>
         <NoticeCard
@@ -559,40 +634,32 @@ export function AppInstall({
     );
   }
 
-  if (movable.length > 0) {
+  if (workspace !== undefined && movable.length > 0) {
+    const movingFrom = moveGitHub.isPending ? moveGitHub.variables.sourceWorkspaceId : undefined;
+
     return (
       <Stack gap={GAP.FIELD}>
-        <Stack gap={GAP.CONTROL}>
-          {movable.map((one, index) => (
-            <Button
+        <Stack gap={GAP.BLOCK}>
+          {movable.map((one) => (
+            <GitHubMoveCard
               key={one.workspaceId}
-              variant={index === 0 ? BUTTON_VARIANT.INK : BUTTON_VARIANT.OUTLINE}
-              size={BUTTON_SIZE.GATE}
-              icon={<ProviderMark provider={MARK_PROVIDER.GITHUB} size={PROVIDER_MARK_SIZE.ICON} />}
-              busy={moveGitHub.isPending && movingFrom === one.workspaceId}
-              busyLabel={GITHUB_HELD_WORDS.MOVING}
-              disabled={moveGitHub.isPending && movingFrom !== one.workspaceId}
-              onClick={() => moveFrom(one.workspaceId)}
-            >
-              {GITHUB_HELD_WORDS.MOVE}
-              <ReplayMask>{andList(one.logins)}</ReplayMask>
-              {GITHUB_HELD_WORDS.FROM}
-              <ReplayMask>{one.name}</ReplayMask>
-            </Button>
+              held={one}
+              destination={workspace.name}
+              busy={movingFrom === one.workspaceId}
+              disabled={
+                connectGitHub.isPending || (moveGitHub.isPending && movingFrom !== one.workspaceId)
+              }
+              onMove={() => moveGitHub.mutate({ workspaceId, sourceWorkspaceId: one.workspaceId })}
+            />
           ))}
-          <div className="text-center">
-            <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-              {GITHUB_HELD_WORDS.MOVE_LINE}
-            </Text>
-          </div>
           {readOnlyHeld.map((one) => (
             <HeldElsewhereNotice key={one.workspaceId} workspaceId={workspaceId} held={one} />
           ))}
           {error}
-        </Stack>
-        <div className="flex flex-col items-center gap-ui-2">
           <Button
-            variant={BUTTON_VARIANT.QUIET}
+            variant={BUTTON_VARIANT.OUTLINE}
+            size={BUTTON_SIZE.GATE}
+            icon={<ProviderMark provider={MARK_PROVIDER.GITHUB} size={PROVIDER_MARK_SIZE.ICON} />}
             busy={connectGitHub.isPending}
             busyLabel={WORDS.OPENING}
             disabled={moveGitHub.isPending}
@@ -600,16 +667,19 @@ export function AppInstall({
           >
             {WORDS.CONNECT_DIFFERENT}
           </Button>
-          {onTokenInstead === undefined ? null : (
-            <Button
-              variant={BUTTON_VARIANT.QUIET}
-              disabled={moveGitHub.isPending}
-              onClick={onTokenInstead}
-            >
+        </Stack>
+        {onTokenInstead === undefined ? null : (
+          <Text
+            variant={TEXT_VARIANT.CAPTION}
+            tone={TEXT_TONE.MUTED}
+            className="text-center"
+            inert={moveGitHub.isPending || connectGitHub.isPending}
+          >
+            <TextButton lines={TEXT_BUTTON_LINES.WHOLE} onClick={onTokenInstead}>
               {WORDS.TOKEN_QUIET}
-            </Button>
-          )}
-        </div>
+            </TextButton>
+          </Text>
+        )}
       </Stack>
     );
   }

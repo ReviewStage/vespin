@@ -223,7 +223,7 @@ function GitHubPage({ workspace }: { workspace: Workspace }): React.JSX.Element 
           }
         </SettingsRow>
       </SettingsSection>
-      <HeldElsewhereNotices workspaceId={workspace.id} />
+      {connected ? null : <HeldElsewhereNotices workspaceId={workspace.id} />}
       <SettingsSection
         {...settingsSectionHead(SECTION_HEAD.GITHUB_ACCOUNTS)}
         action={

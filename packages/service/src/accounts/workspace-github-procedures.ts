@@ -70,13 +70,7 @@ export function workspaceGithubProcedures(seams: WorkspaceGithubProcedureSeams) 
 
       yield* workspaceMacSeedsWarmed(input.workspaceId).pipe(Effect.ignore);
 
-      const workspace = yield* hostedStoreOrUnavailable(
-        workspaceOf(context.userId, input.workspaceId),
-      );
-
-      if (Option.isNone(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-      return { workspace: workspace.value };
+      return { workspaceId: input.workspaceId };
     }),
   };
 }

@@ -1266,7 +1266,7 @@ export function fakeService(tasks: Task[]): FakeService {
                 : each,
           );
 
-          return { ok: true, answer: moved } as const;
+          return { ok: true, answer: workspaceId } as const;
         }),
       linearInstall: () => Effect.succeed(UNANSWERED_WORKSPACE),
       linearDisconnect: () => Effect.succeed(UNANSWERED_WORKSPACE),

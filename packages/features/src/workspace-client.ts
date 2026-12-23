@@ -273,14 +273,14 @@ export class HostedWorkspaceClient {
   githubMove(
     workspaceId: string,
     sourceWorkspaceId: string,
-  ): Effect.Effect<WorkspaceCallResult<Workspace>, never, HttpClient.HttpClient> {
+  ): Effect.Effect<WorkspaceCallResult<string>, never, HttpClient.HttpClient> {
     return resultOf(
       admittedCall(
         workspaceGithubMoveRequestSchema,
         { workspaceId, sourceWorkspaceId },
         (admitted) => hostedCall(this.#hosted.workspaceGithub.move, admitted),
       ),
-      (answer) => answer.workspace,
+      (answer) => answer.workspaceId,
     );
   }
 

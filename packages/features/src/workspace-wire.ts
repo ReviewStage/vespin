@@ -212,6 +212,8 @@ export const workspaceGithubMoveRequestSchema = EffectSchema.Struct({
   sourceWorkspaceId: workspaceIdSchema,
 });
 
+export const workspaceGithubMoveAnswerSchema = workspaceGithubRequestSchema;
+
 export const workspaceGithubConnectAnswerSchema = EffectSchema.Struct({
   url: EffectSchema.String.check(EffectSchema.isNonEmpty()),
 });

@@ -28,6 +28,7 @@ import {
   type Workspace,
   workspaceAnswerSchema,
   workspaceGithubConnectAnswerSchema,
+  workspaceGithubMoveAnswerSchema,
   workspaceMembersAnswerSchema,
   workspaceOfSlug,
   workspacesAnswerSchema,
@@ -802,8 +803,13 @@ it.effect(
           }),
         );
 
-        const { workspace } = readAs(moved, workspaceAnswerSchema, HOSTED_HTTP_STATUS.OK);
-        assert.deepEqual(workspace.github, { login: "acme", active: true });
+        const { workspaceId } = readAs(
+          moved,
+          workspaceGithubMoveAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+        );
+
+        assert.equal(workspaceId, target.id);
 
         const workspaces = yield* workspacesOf(seams, github, ada);
         assert.equal(githubOf(workspaces, source.id), null);
