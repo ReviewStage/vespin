@@ -517,12 +517,23 @@ const OPTION_FILE_REFUSALS: SandboxImageRefusals = {
   UNREADABLE: "Not posted: an option's media file could not be read from your sandbox:",
 };
 
-export const UNNAMED_WRITER = "someone";
+const UNNAMED_WRITER = "someone";
+
+interface InboxWriter {
+  readonly name: string;
+  readonly userId?: string;
+}
+
+export function memberWriterOf(message: InboxMessage): InboxWriter {
+  if (message.slackAuthor !== undefined) return { name: message.slackAuthor.name };
+
+  return message.member ?? { name: UNNAMED_WRITER };
+}
 
 function writerOf(message: InboxMessage, own: boolean): string {
   if (message.author === INBOX_MESSAGE_AUTHOR.AGENT) return own ? "you" : "agent";
 
-  return message.member?.name ?? UNNAMED_WRITER;
+  return memberWriterOf(message).name;
 }
 
 function askLineOf(ask: InboxReadAsk): AgentAskLine {
@@ -545,9 +556,11 @@ function answersLineOf(answers: InboxAnswers): Omit<InboxAnswers, "ask"> {
 }
 
 export function threadLineOf(message: InboxMessage, from: string): AgentThreadLine {
+  const { userId } = memberWriterOf(message);
+
   return {
     from,
-    ...(message.member === undefined ? undefined : { fromUserId: message.member.userId }),
+    ...(userId === undefined ? undefined : { fromUserId: userId }),
     text: message.text,
     ...(message.files === undefined
       ? undefined

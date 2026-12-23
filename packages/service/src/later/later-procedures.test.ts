@@ -19,6 +19,7 @@ import {
   laterWrittenSchema,
 } from "@repo/features/later-wire";
 import { HTTP_METHOD, type WireRecord } from "@repo/wire";
+import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -182,6 +183,21 @@ it.layer(getTestDB())("the account's Later items", (it) => {
         assert.deepEqual(
           [onChat.subject.chatId, onChat.subject.preview],
           [chat.chatId, "Tag it v2?"],
+        );
+
+        yield* (yield* Database)
+          .update(inboxMessage)
+          .set({
+            author: INBOX_MESSAGE_AUTHOR.MEMBER,
+            userId: owner,
+            slackAuthor: { name: "Maya" },
+          })
+          .where(eq(inboxMessage.chatId, chat.chatId));
+        const fromSlack = written(yield* put(owner, chat));
+        assert.ok(fromSlack.subject.kind === LATER_SUBJECT.MESSAGE);
+        assert.deepEqual(
+          [fromSlack.subject.authorUserId, fromSlack.subject.authorName],
+          [null, "Maya"],
         );
 
         assert.equal(yield* statusOf(put(outsider, item)), NOT_FOUND);

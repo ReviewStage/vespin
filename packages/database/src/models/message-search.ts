@@ -43,7 +43,7 @@ import { Database } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { member, organization, user } from "../schemas/auth.js";
 import { inboxItem } from "../schemas/inbox.js";
-import { inboxMessage } from "../schemas/inbox-message.js";
+import { inboxMessage, SHOWN_AUTHOR_USER_ID, SLACK_AUTHOR_NAME } from "../schemas/inbox-message.js";
 import { task } from "../schemas/task.js";
 import { searchDocument, searchTrigram, taskSearchDocument } from "../search-expressions.js";
 import { AGENT_SHOWN_NAME } from "./agent-store.js";
@@ -227,7 +227,7 @@ const MESSAGE_SCOPE: SourceScope = {
   from: (from) => {
     switch (from.kind) {
       case MESSAGE_SEARCH_FROM.MEMBER:
-        return sql`(${inboxMessage.author} = ${INBOX_MESSAGE_AUTHOR.MEMBER} and ${inboxMessage.userId} in ${membersNamed(from.name)})`;
+        return sql`(${inboxMessage.author} = ${INBOX_MESSAGE_AUTHOR.MEMBER} and ${SHOWN_AUTHOR_USER_ID} in ${membersNamed(from.name)})`;
       case MESSAGE_SEARCH_FROM.AGENTS:
         return sql`${inboxMessage.author} = ${INBOX_MESSAGE_AUTHOR.AGENT}`;
       case MESSAGE_SEARCH_FROM.AGENT:
@@ -335,7 +335,7 @@ const CHAT_OWNER = sql<string>`coalesce(${agentTable.servesUserId}, ${agentTable
 function messageWeight(userId: string, isItem: SQL): SQL {
   const addressee = sql`coalesce(${inboxMessage.addresseeId}, (case when ${isItem} then ${ITEM_WAITS_ON} when ${inboxMessage.threadRoot} is not null then ${THREAD_STARTER} end), ${CHAT_OWNER})`;
 
-  return sql`(case when ${inboxMessage.author} = ${INBOX_MESSAGE_AUTHOR.MEMBER} and ${inboxMessage.userId} = ${userId} then ${weightOf(AUTHOR_WEIGHT.OWN)} when ${inboxMessage.author} = ${INBOX_MESSAGE_AUTHOR.AGENT} and ${addressee} = ${userId} then ${weightOf(AUTHOR_WEIGHT.ADDRESSED)} else ${weightOf(AUTHOR_WEIGHT.OTHER)} end)`;
+  return sql`(case when ${inboxMessage.author} = ${INBOX_MESSAGE_AUTHOR.MEMBER} and ${SHOWN_AUTHOR_USER_ID} = ${userId} then ${weightOf(AUTHOR_WEIGHT.OWN)} when ${inboxMessage.author} = ${INBOX_MESSAGE_AUTHOR.AGENT} and ${addressee} = ${userId} then ${weightOf(AUTHOR_WEIGHT.ADDRESSED)} else ${weightOf(AUTHOR_WEIGHT.OTHER)} end)`;
 }
 
 function itemWeight(userId: string): SQL {
@@ -406,10 +406,10 @@ function messagesFound({ search, match, keyed, without }: SourceAsk) {
           sql<ManagerChatAuthor | null>`(case ${inboxMessage.author} when ${INBOX_MESSAGE_AUTHOR.MEMBER} then ${MANAGER_CHAT_AUTHOR.PERSON} else ${MANAGER_CHAT_AUTHOR.AGENT} end)`.as(
             "authorKind",
           ),
-        authorUserId: sql<string | null>`${inboxMessage.userId}`.as("authorUserId"),
+        authorUserId: SHOWN_AUTHOR_USER_ID.as("authorUserId"),
         authorName: sql<
           string | null
-        >`coalesce(${inboxMessage.authorName}, (select ${user.name} from ${user} where ${user.id} = ${inboxMessage.userId}), case when ${inboxMessage.author} = ${INBOX_MESSAGE_AUTHOR.AGENT} then ${AGENT_SHOWN_NAME} end)`.as(
+        >`coalesce(${SLACK_AUTHOR_NAME}, ${inboxMessage.authorName}, (select ${user.name} from ${user} where ${user.id} = ${inboxMessage.userId}), case when ${inboxMessage.author} = ${INBOX_MESSAGE_AUTHOR.AGENT} then ${AGENT_SHOWN_NAME} end)`.as(
           "authorName",
         ),
         at: epochMillis(inboxMessage.createdAt).as("at"),
