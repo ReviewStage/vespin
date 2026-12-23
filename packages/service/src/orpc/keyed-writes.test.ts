@@ -649,7 +649,6 @@ const underKey = <A, E, R>(userId: string, key: string, write: Effect.Effect<A, 
     Effect.provideService(write, KeyedWrite, {
       userId,
       key,
-      keptMs: IDEMPOTENCY_KEY.RECEIPT_KEPT_MS,
       claim,
     }),
   );

@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { Duration, Effect } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import { getTestDB } from "../../testing/index.js";
+import { getTestDB, openAccount } from "../../testing/index.js";
 import { keepPartitions, PARTITION_PERIOD, type PartitionedTable } from "../partitions.js";
 
 const NOW = Date.UTC(2027, 0, 20, 12);
@@ -18,6 +18,27 @@ const partitionsOf = (table: string) =>
   });
 
 it.layer(getTestDB())("partition upkeep", (it) => {
+  it.effect("a key's receipt is claimed once, whichever day's partition a retry lands in", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const owner = yield* openAccount;
+
+      const claimedAt = (writtenAt: string) =>
+        Effect.map(
+          sql`
+            insert into write_receipt (user_id, key, written_at)
+            values (${owner}, 'once', now() + ${writtenAt}::interval)
+            on conflict do nothing returning key`,
+          (rows) => rows.length,
+        );
+
+      yield* keepPartitions(Date.now());
+      expect(yield* claimedAt("0 days")).toBe(1);
+      expect(yield* claimedAt("0 days")).toBe(0);
+      expect(yield* claimedAt("7 days")).toBe(0);
+    }),
+  );
+
   it.effect(
     "drops a day of sync_log whole with every later row at or under its highest txid, once a row above it stands",
     () =>

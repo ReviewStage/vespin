@@ -1,6 +1,5 @@
 import { pruneMachineAsks } from "@repo/database/models/machine-command-ask-store";
 import { keepPartitions } from "@repo/database/models/partitions";
-import { pruneSyncLog } from "@repo/database/models/sync-log";
 import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry, VercelSnapshots } from "@repo/sandbox";
 import { Cause, Clock, Data, Duration, Effect } from "effect";
@@ -41,21 +40,6 @@ class ReconcileStepsFailed extends Data.TaggedError("ReconcileStepsFailed")<{
   readonly answer: ReconcileAnswer;
 }> {}
 
-const syncLogPruned = (now: number) =>
-  Effect.gen(function* () {
-    const until =
-      (yield* Clock.currentTimeMillis) + Duration.toMillis(MAINTENANCE_RECONCILE.SYNC_LOG_BUDGET);
-
-    let pruned = 0;
-
-    while (true) {
-      const batch = yield* pruneSyncLog(new Date(now));
-      pruned += batch;
-
-      if (batch === 0 || (yield* Clock.currentTimeMillis) >= until) return pruned;
-    }
-  });
-
 const RECONCILE_STEPS: readonly ReconcileStep[] = [
   {
     name: "dueChecks",
@@ -66,7 +50,6 @@ const RECONCILE_STEPS: readonly ReconcileStep[] = [
         MAINTENANCE_RECONCILE.OVERDUE_PER_KIND,
       ),
   },
-  { name: "pruneSyncLog", caught: syncLogPruned },
   {
     name: "partitions",
     caught: (now) =>

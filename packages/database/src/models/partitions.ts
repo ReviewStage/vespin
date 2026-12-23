@@ -1,3 +1,4 @@
+import { IDEMPOTENCY_KEY } from "@repo/features";
 import { Duration, Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { type DatabaseServices, inTransaction, type StoreFailure } from "../core/query.js";
@@ -204,6 +205,11 @@ const PARTITIONED_TABLES: readonly PartitionedTable[] = [
   },
   { name: "usage_charge", period: PARTITION_PERIOD.MONTH, retention: undefined },
   { name: "hosted_usage", period: PARTITION_PERIOD.MONTH, retention: Duration.days(396) },
+  {
+    name: "write_receipt",
+    period: PARTITION_PERIOD.DAY,
+    retention: Duration.millis(IDEMPOTENCY_KEY.RECEIPT_KEPT_MS),
+  },
 ];
 
 const tableKept = (table: PartitionedTable, now: number): PartitionEffect<PartitionUpkeep> =>

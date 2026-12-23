@@ -1,5 +1,15 @@
 import { sql } from "drizzle-orm";
-import { bigint, check, index, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import {
+  bigint,
+  check,
+  index,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { USAGE_KIND, type UsageFigures, type UsageKind } from "../usage-vocabulary.js";
 import { createdAt, literal, timestamptz } from "./_helpers.js";
 import { organization } from "./auth.js";
@@ -7,7 +17,7 @@ import { organization } from "./auth.js";
 export const usageChargeTable = pgTable(
   "usage_charge",
   {
-    id: uuid("id").primaryKey().defaultRandom(),
+    id: uuid("id").notNull().defaultRandom(),
     organizationId: text("organization_id")
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
@@ -21,7 +31,8 @@ export const usageChargeTable = pgTable(
     createdAt: createdAt(),
   },
   (table) => [
-    uniqueIndex("usage_charge_source").on(table.kind, table.sourceId),
+    primaryKey({ columns: [table.id, table.occurredAt] }),
+    uniqueIndex("usage_charge_source").on(table.kind, table.sourceId, table.occurredAt),
     index("usage_charge_organization_month").on(
       table.organizationId,
       table.occurredAt,

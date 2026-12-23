@@ -1,4 +1,4 @@
-import { and, eq, lt } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Context, DateTime, Effect, Option, Ref, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import {
@@ -66,27 +66,11 @@ function deleteReceipt(
   );
 }
 
-function pruneReceipts(
-  userId: string,
-  keptMs: number,
-): Effect.Effect<void, StoreFailure, DatabaseServices> {
-  return Effect.gen(function* () {
-    const now = yield* DateTime.nowAsDate;
-    const before = new Date(now.getTime() - keptMs);
-    yield* Database.use((db) =>
-      db
-        .delete(writeReceipt)
-        .where(and(eq(writeReceipt.userId, userId), lt(writeReceipt.writtenAt, before))),
-    );
-  });
-}
-
 export function keepWriteReceipt(
   userId: string,
   key: string,
-  keptMs: number,
 ): Effect.Effect<void, StoreFailure, DatabaseServices> {
-  return Effect.andThen(claimReceipt(userId, key), pruneReceipts(userId, keptMs));
+  return Effect.asVoid(claimReceipt(userId, key));
 }
 
 export const RECEIPT_CLAIM = {
@@ -102,7 +86,6 @@ export class KeyedWrite extends Context.Service<
   {
     readonly userId: string;
     readonly key: string;
-    readonly keptMs: number;
     readonly claim: Ref.Ref<ReceiptClaim>;
   }
 >()("@repo/database/KeyedWrite") {}
@@ -113,7 +96,7 @@ export type ReceiptedWrite = <A, E, R>(
 ) => Effect.Effect<A, E | StoreFailure, R | DatabaseServices>;
 
 function claimedThenWritten<A, E, R>(
-  { userId, key, keptMs, claim }: KeyedWrite["Service"],
+  { userId, key, claim }: KeyedWrite["Service"],
   write: Effect.Effect<A, E, R>,
   landed: (written: A) => boolean,
 ): Effect.Effect<A, E | StoreFailure, R | DatabaseServices> {
@@ -127,9 +110,7 @@ function claimedThenWritten<A, E, R>(
     yield* Ref.set(claim, RECEIPT_CLAIM.OWN);
     const written = yield* write;
 
-    if (landed(written)) {
-      yield* pruneReceipts(userId, keptMs);
-    } else {
+    if (!landed(written)) {
       yield* deleteReceipt(userId, key);
       yield* Ref.set(claim, RECEIPT_CLAIM.UNCLAIMED);
     }

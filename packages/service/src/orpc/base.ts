@@ -324,7 +324,6 @@ function receiptMiddleware(kept: ReceiptKept) {
     const keyed = Context.add(context["effect/context"], KeyedWrite, {
       userId,
       key,
-      keptMs: IDEMPOTENCY_KEY.RECEIPT_KEPT_MS,
       claim,
     });
 
@@ -342,7 +341,7 @@ function receiptMiddleware(kept: ReceiptKept) {
 
     if ((yield* Ref.get(claim)) === RECEIPT_CLAIM.OWN) return answered;
 
-    yield* keepWriteReceipt(userId, key, IDEMPOTENCY_KEY.RECEIPT_KEPT_MS).pipe(
+    yield* keepWriteReceipt(userId, key).pipe(
       Effect.catch((failure) => Effect.logWarning("a write's receipt was not kept", failure)),
     );
 

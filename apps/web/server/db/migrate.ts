@@ -8,7 +8,9 @@ import {
   recordProductionDatabase,
   scrubForkedPreviewDatabase,
 } from "@repo/database/core/preview-fork-scrub";
-import { Config, Effect, Redacted } from "effect";
+import { databaseOverPgClient } from "@repo/database/core/query";
+import { keepPartitions } from "@repo/database/models/partitions";
+import { Clock, Config, Effect, Layer, Redacted } from "effect";
 
 export const migrationConnectionString = Config.Redacted("DATABASE_URL_UNPOOLED");
 
@@ -23,6 +25,14 @@ const migrateConfiguredDatabase = Effect.gen(function* () {
   );
 
   yield* Effect.logInfo(`Applied ${applied.length} migrations`, applied);
+
+  const kept = yield* waitingOutNeonComputeLimit(
+    Effect.flatMap(Clock.currentTimeMillis, (now) => keepPartitions(now)).pipe(
+      Effect.provide(Layer.provideMerge(databaseOverPgClient, client)),
+    ),
+  );
+
+  yield* Effect.logInfo("Partition upkeep", kept);
 
   const production = yield* waitingOutNeonComputeLimit(
     recordProductionDatabase(process.env, Redacted.value(url)).pipe(Effect.provide(client)),

@@ -1,14 +1,10 @@
-import { lt, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
-import { syncLog } from "../schemas/sync-log.js";
+import type { DatabaseServices, StoreFailure } from "../core/query.js";
 
 type SyncLogEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
 export const SYNC_LOG = {
-  KEEP_MS: 3 * 24 * 60 * 60 * 1_000,
-  PRUNE_TRANSACTIONS: 5_000,
   MOST: 50_000,
 } as const;
 
@@ -68,8 +64,6 @@ export interface SyncTail extends SyncStanding {
   readonly rows: readonly SyncLogRow[];
   readonly overflowed: boolean;
 }
-
-const SETTLED_TXID = sql`pg_snapshot_xmin(pg_current_snapshot())::text::bigint`;
 
 const findStanding = SqlSchema.findOne({
   Request: Schema.Void,
@@ -162,22 +156,6 @@ const findTail = SqlSchema.findOne({
     ),
 });
 
-const deletePrunable = SqlSchema.findAll({
-  Request: Schema.Struct({ youngAfter: Schema.Date, transactions: Schema.Int }),
-  Result: Schema.Struct({ txid: Schema.Number }),
-  execute: ({ youngAfter, transactions }) =>
-    Database.use((db) => {
-      const firstYoung = sql`(select ${syncLog.txid} from ${syncLog} where ${syncLog.at} > ${youngAfter.toISOString()}::timestamptz order by ${syncLog.txid} limit 1)`;
-      const newest = sql`(select ${syncLog.txid} from ${syncLog} order by ${syncLog.txid} desc limit 1)`;
-      const sweepEnd = sql`(select distinct ${syncLog.txid} from ${syncLog} order by ${syncLog.txid} offset ${transactions} limit 1)`;
-
-      return db
-        .delete(syncLog)
-        .where(lt(syncLog.txid, sql`least(${firstYoung}, ${SETTLED_TXID}, ${newest}, ${sweepEnd})`))
-        .returning({ txid: syncLog.txid });
-    }),
-});
-
 export function syncStanding(): SyncLogEffect<SyncStanding> {
   return findStanding(undefined).pipe(
     Effect.map(({ settled, behind, floor }) => ({ settled, behind, floor: floor ?? undefined })),
@@ -259,15 +237,5 @@ export function readSyncTail(ask: SyncTailAsk): SyncLogEffect<SyncTail> {
       overflowed: rows.length > ask.most,
     })),
     Effect.catchTag("NoSuchElementError", (error) => Effect.die(error)),
-  );
-}
-
-export function pruneSyncLog(now: Date): SyncLogEffect<number> {
-  return Effect.map(
-    deletePrunable({
-      youngAfter: new Date(now.getTime() - SYNC_LOG.KEEP_MS),
-      transactions: SYNC_LOG.PRUNE_TRANSACTIONS,
-    }),
-    (rows) => rows.length,
   );
 }

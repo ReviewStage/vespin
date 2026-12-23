@@ -175,7 +175,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
       keep: (owner) =>
         Effect.gen(function* () {
           const key = randomUUID();
-          yield* keepWriteReceipt(owner, key, 30 * 24 * 60 * 60_000);
+          yield* keepWriteReceipt(owner, key);
 
           return key;
         }),

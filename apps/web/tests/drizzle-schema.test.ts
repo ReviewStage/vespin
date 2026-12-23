@@ -20,6 +20,7 @@ const EXACT_COLUMN_TYPES: ReadonlySet<string> = new Set([
   "bigint",
   "boolean",
   "bytea",
+  "date",
   "double precision",
   "integer",
   "jsonb",

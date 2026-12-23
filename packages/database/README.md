@@ -136,6 +136,13 @@ A unique index on a partitioned table holds its partition key, and a migration
 runs while the previous deployment serves, so an insert that names a conflict
 target loses it one deployment before the table is partitioned.
 
+`write_receipt`'s key spans partitions, which no unique index can hold, so its
+`write_receipt_claim` trigger does: an insert locks its user and key, and is
+passed over when any partition already holds them.
+
+`db:migrate` runs the same upkeep after its migrations, for a database no
+schedule calls.
+
 ### The history transfer
 
 Until every database has run it once, the runner first copies the old
