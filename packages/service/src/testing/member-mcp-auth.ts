@@ -191,6 +191,7 @@ export interface MemberMcpStandingOptions {
   readonly catalog?: readonly OfferedModel[];
   readonly pageSandbox?: PageSandbox;
   readonly blobStore?: Layer.Layer<never>;
+  readonly reporting?: Layer.Layer<never>;
 }
 
 export function memberMcpStanding(options: MemberMcpStandingOptions = {}) {
@@ -221,6 +222,7 @@ export function memberMcpStanding(options: MemberMcpStandingOptions = {}) {
       Layer.succeed(SlackBot, slackBotOver(undefined)),
       Layer.succeed(SlackApp, slackAppService(undefined, [])),
       options.blobStore ?? Layer.empty,
+      options.reporting ?? Layer.empty,
     );
 
     yield* seedRows.pipe(Effect.provide(services));
