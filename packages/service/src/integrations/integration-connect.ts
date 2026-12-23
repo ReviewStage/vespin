@@ -5,6 +5,7 @@ import {
   INTEGRATION_PROVIDER_LIST,
   type IntegrationProvider,
 } from "@repo/features/integration-wire";
+import { parsedUrl } from "@repo/features/parsed-url";
 import {
   ConnectError,
   ConnectorInstallationRequiredError,
@@ -114,11 +115,7 @@ function failureOf(cause: unknown): IntegrationConnectFailure {
 }
 
 function isBrowserAddress(url: string): boolean {
-  try {
-    return new URL(url).protocol === "https:";
-  } catch {
-    return false;
-  }
+  return parsedUrl(url)?.protocol === "https:";
 }
 
 const NOT_CONFIGURED = new IntegrationConnectFailure({

@@ -30,6 +30,7 @@ import {
   type ReviewState,
 } from "@repo/features/agent-wire";
 import { githubImageOf, imageTypeOfPath } from "@repo/features/github-image";
+import { parsedUrl } from "@repo/features/parsed-url";
 import { REACTION, type Reaction } from "@repo/features/pull-request-write-wire";
 import type { GitHubFailure } from "@repo/github";
 import {
@@ -2581,11 +2582,7 @@ const GITHUB_DEPLOYMENT_STATE = new Map<string, DeploymentState>([
 function deploymentUrlOf(spelled: string | null | undefined): string | null {
   if (spelled === null || spelled === undefined) return null;
 
-  try {
-    return new URL(spelled).protocol === "https:" ? spelled : null;
-  } catch {
-    return null;
-  }
+  return parsedUrl(spelled)?.protocol === "https:" ? spelled : null;
 }
 
 function deploymentOf(node: typeof DeploymentSchema.Type): PullRequestDeployment | undefined {
