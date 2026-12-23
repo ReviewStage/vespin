@@ -1,6 +1,6 @@
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import type { InboxItem } from "@repo/features/inbox-wire";
-import { type EntityPool, ephemeral, NOT_KEPT } from "@repo/sync";
+import { type EntityPool, ephemeral, NOT_KEPT, ROWS_IN_COLLECTION } from "@repo/sync";
 import { Effect, type Scope } from "effect";
 import type { AppInboxItems } from "./app-state.js";
 import { INBOX_THREAD, placedRow } from "./inbox-collections.js";
@@ -36,7 +36,7 @@ export function fixtureInboxStore(
     const threads = yield* pool.stand(INBOX_THREAD, {
       redraw: () => Effect.void,
       confirmation: () => undefined,
-      kept: KEPT_LIST.INBOX,
+      kept: { ...KEPT_LIST.INBOX, row: ROWS_IN_COLLECTION },
       owns: true,
     });
 

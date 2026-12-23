@@ -5,7 +5,7 @@ import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { AGENT_CURSOR_START, AGENT_STATUS } from "@repo/features/agent-wire";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { type CollectionsStore, entityPool, rowOf } from "@repo/sync";
+import { type CollectionsStore, entityPool, ROWS_IN_COLLECTION, rowOf } from "@repo/sync";
 import { nodeKeptCollections } from "@repo/sync/testing";
 import { MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
 import { createLiveQueryCollection } from "@tanstack/db";
@@ -597,7 +597,7 @@ it.effect(
       const seeded = yield* first.pool.stand(TURN, {
         redraw: () => Effect.void,
         confirmation: () => undefined,
-        kept: { name: "turns", kind: SWITCHED_STORED.TURN.name },
+        kept: { name: "turns", kind: SWITCHED_STORED.TURN.name, row: ROWS_IN_COLLECTION },
         owns: true,
       });
 
@@ -641,7 +641,7 @@ it.effect(
       const stray = yield* first.pool.stand(TURN, {
         redraw: () => Effect.void,
         confirmation: () => undefined,
-        kept: { name: "turns", kind: SWITCHED_STORED.TURN.name },
+        kept: { name: "turns", kind: SWITCHED_STORED.TURN.name, row: ROWS_IN_COLLECTION },
         owns: true,
       });
 

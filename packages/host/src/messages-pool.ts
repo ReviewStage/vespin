@@ -14,6 +14,7 @@ import {
   fieldKind,
   type HeldRows,
   ROW_GONE,
+  ROWS_IN_COLLECTION,
   type RowCollection,
   type RowKind,
   readByField,
@@ -147,7 +148,11 @@ export const MESSAGE: RowKind<PooledMessage, MessageChange> = {
   first: (rows) => drawnQueries(rows, WARMED_CHAT, MESSAGES_FIRST_DRAWN).window,
 };
 
-const KEPT_MESSAGES = { name: "messages", kind: SWITCHED_STORED.MESSAGE.name } as const;
+const KEPT_MESSAGES = {
+  name: "messages",
+  kind: SWITCHED_STORED.MESSAGE.name,
+  row: ROWS_IN_COLLECTION,
+} as const;
 
 export type MessagesAnswer = SealedRead<MessagesPart> & {
   readonly queries: { readonly asks?: SealedLiveQueryWire };

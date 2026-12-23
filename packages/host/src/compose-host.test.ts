@@ -12,7 +12,7 @@ import type { WorkspacesLiveAnswer } from "@repo/features/workspace-live";
 import { GATEWAY_EVENT, GATEWAY_METHOD } from "@repo/gateway";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import type { KeptName } from "@repo/sync";
-import { isRecord, type WireValue } from "@repo/wire";
+import { jsonRoundTrip, type WireValue } from "@repo/wire";
 import { type RecordedRequest, recordingHttpClient } from "@repo/wire/testing";
 import {
   Context,
@@ -47,6 +47,12 @@ import type { SecretCipher as SecretCipherType } from "./settings-store.js";
 import { fixedAccountSource } from "./testing/fixed-account-source.js";
 import { machineOver } from "./testing/host-machine.js";
 import { agentListRow, planListRow } from "./testing/task-list-rows.js";
+
+const READY_LIST = Schema.Struct({ listStatus: Schema.Literal(TASKS_READ.READY) });
+
+const decodeSyncApplied = Schema.decodeUnknownOption(
+  Schema.Struct({ syncApplied: Schema.Array(Schema.String) }),
+);
 
 describe("the account's local database", () => {
   const SIGNED_IN = {
@@ -208,7 +214,9 @@ describe("the account's local database", () => {
         syncApplied: Effect.map(
           Context.get(built, HostAssemblyTag).gateway.call(GATEWAY_METHOD.CLIENT_BOOTSTRAP),
           (answer) =>
-            answer.ok && isRecord(answer.result) ? answer.result.syncApplied : undefined,
+            answer.ok
+              ? Option.getOrUndefined(decodeSyncApplied(answer.result))?.syncApplied
+              : undefined,
         ),
         signOut: Effect.suspend(() => gate?.stopCapabilities ?? Effect.die("never opened")),
       };
@@ -446,7 +454,10 @@ describe("the account's local database", () => {
 
       const assembly = Context.get(built, HostAssemblyTag);
       const told: WireValue[] = [];
-      assembly.gateway.on(GATEWAY_EVENT.LIVE_READ_CHANGED, (payload) => void told.push(payload));
+      assembly.gateway.on(
+        GATEWAY_EVENT.LIVE_READ_CHANGED,
+        ({ payload }) => void told.push(jsonRoundTrip(payload) ?? null),
+      );
 
       return {
         built,
@@ -903,11 +914,14 @@ describe("the account's local database", () => {
             Deferred.doneUnsafe(retired, Effect.void);
           });
 
-          Context.get(built, HostAssemblyTag).gateway.on(GATEWAY_EVENT.TASKS_CHANGED, (payload) => {
-            if (JSON.stringify(payload).includes(ACME_TASK.id)) {
-              Deferred.doneUnsafe(listed, Effect.void);
-            }
-          });
+          Context.get(built, HostAssemblyTag).gateway.on(
+            GATEWAY_EVENT.TASKS_CHANGED,
+            ({ payload }) => {
+              if (JSON.stringify(payload).includes(ACME_TASK.id)) {
+                Deferred.doneUnsafe(listed, Effect.void);
+              }
+            },
+          );
           const opening = Context.get(built, HostOpeningTag);
           yield* opening.begin;
           yield* opening.opened;
@@ -928,9 +942,12 @@ describe("the account's local database", () => {
             Deferred.doneUnsafe(retired, Effect.void);
           });
 
-          Context.get(built, HostAssemblyTag).gateway.on(GATEWAY_EVENT.TASKS_CHANGED, (payload) => {
-            listStood ||= isRecord(payload) && payload.listStatus === TASKS_READ.READY;
-          });
+          Context.get(built, HostAssemblyTag).gateway.on(
+            GATEWAY_EVENT.TASKS_CHANGED,
+            ({ payload }) => {
+              listStood ||= Schema.is(READY_LIST)(payload);
+            },
+          );
           const opening = Context.get(built, HostOpeningTag);
           yield* opening.begin;
           yield* opening.opened;

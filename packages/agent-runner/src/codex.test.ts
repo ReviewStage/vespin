@@ -362,6 +362,25 @@ it.effect(
     }),
 );
 
+it.effect("skips an item app-server tells without its item and still ends the turn", () =>
+  Effect.gen(function* () {
+    const service = fakeService("What exact line");
+    const malformed = { method: "item/started", params: { threadId: THREAD } };
+
+    const turn: Exchange = { ...RESUMED_TURN, reply: [malformed, ...RESUMED_TURN.reply] };
+    const { write, run, logged } = yield* launch([{ exchanges: [...RESUME, turn] }], service);
+
+    yield* write({ ...CONFIG, threadId: THREAD });
+    yield* write(message("What exact line did you first write to PROBE.md?", LINE.FIRST));
+
+    expect(yield* Fiber.join(run)).toBe(RUNNER_END.TURN_ENDED);
+    expect(
+      logged.filter((line) => line.includes("skipped app-server's item/started")),
+    ).toHaveLength(1);
+    expect(service.applied.map((each) => each.message)).not.toContainEqual(malformed);
+  }),
+);
+
 it.effect("ends the launch as failed when app-server exits, its secrets taken out of why", () =>
   Effect.gen(function* () {
     const service = fakeService();

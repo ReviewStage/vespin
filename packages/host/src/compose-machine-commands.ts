@@ -46,7 +46,7 @@ import { MACHINES_READ, machinesOfLiveRows } from "@repo/features/machine-live";
 import { MACHINE_REFUSAL_NEXT } from "@repo/features/machine-refusal-words";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { RECORDING_FAILURE } from "@repo/features/recording-wire";
-import { carried, GATEWAY_EVENT } from "@repo/gateway";
+import { GATEWAY_EVENT } from "@repo/gateway";
 import {
   Clock,
   Config,
@@ -577,10 +577,9 @@ export function composeMachineCommands(
       });
 
     const tellAsks = () =>
-      kernel.emit(
-        GATEWAY_EVENT.MACHINE_COMMAND_ASKS_CHANGED,
-        carried({ asks: [...asks.values()].map((held) => held.ask) }),
-      );
+      kernel.emit(GATEWAY_EVENT.MACHINE_COMMAND_ASKS_CHANGED, {
+        asks: [...asks.values()].map((held) => held.ask),
+      });
 
     const consent = (
       shown: (times: { readonly askedAt: number; readonly expiresAt: number }) => MachineCommandAsk,
@@ -1136,7 +1135,7 @@ export function composeMachineCommands(
 
       kernel.emit(
         GATEWAY_EVENT.MACHINE_COMMAND_DEVICE_CHANGED,
-        carried(now === undefined ? {} : { deviceId: now }),
+        now === undefined ? {} : { deviceId: now },
       );
     });
 

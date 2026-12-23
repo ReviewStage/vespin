@@ -142,6 +142,7 @@ import { KEPT_CONTENT_CHARACTERS, keptContent } from "../kept-content.js";
 import type { AgentRow } from "../task-list-rows.js";
 import { windowFocus } from "../window-focus.js";
 import { type PolledLive, polledLive } from "./polled-live.js";
+import { recordingEmit } from "./recording-emit.js";
 
 type TasksActName = keyof typeof TASKS_ACTS;
 
@@ -1999,7 +2000,7 @@ export function subject(
       runMode: { sendsNetwork: options.sendsNetwork ?? true },
       now: () => 0,
       createId: () => INVITES,
-      emit: (kind: GatewayEventKind, payload: WireValue) => {
+      emit: recordingEmit((kind, payload) => {
         if (kind === GATEWAY_EVENT.LIVE_READ_CHANGED) {
           // SAFETY: a live follow's slice is told as its name and the slice whole (`liveTold`).
           const { read, held } = payload as { read: LiveRead; held: WireValue };
@@ -2024,7 +2025,7 @@ export function subject(
           if (waiter.wanted(read.success))
             Deferred.doneUnsafe(waiter.seen, Effect.succeed(read.success));
         }
-      },
+      }),
     };
 
     const member = () => ({ userId: options.accountId?.() ?? "user-dana", name: "Dana" });
@@ -2068,7 +2069,7 @@ export function subject(
       act: Name,
       input: ActInput<(typeof TASKS_ACTS)[Name]>,
     ): Effect.Effect<ActOutput<(typeof TASKS_ACTS)[Name]>>;
-    function call(method: GatewayMethod, params?: WireRecord): Effect.Effect<WireValue>;
+    function call(method: GatewayMethod, params?: WireRecord): Effect.Effect<unknown>;
     function call(
       name: TasksActName | GatewayMethod,
       params: ActInput<(typeof TASKS_ACTS)[TasksActName]> | WireRecord = {},

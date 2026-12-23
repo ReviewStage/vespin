@@ -140,7 +140,7 @@ import {
   tasksSetStandingParamsSchema,
   type tasksSettledPageAnswerSchema,
 } from "@repo/features/tasks-view";
-import { carried, GATEWAY_EVENT, GATEWAY_METHOD, readParams } from "@repo/gateway";
+import { GATEWAY_EVENT, GATEWAY_METHOD, readParams } from "@repo/gateway";
 import {
   type AnyWrite,
   anyWrite,
@@ -1054,7 +1054,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
     view = { ...kept, ...lists };
     published = view;
-    kernel.emit(GATEWAY_EVENT.TASKS_CHANGED, carried(view));
+    kernel.emit(GATEWAY_EVENT.TASKS_CHANGED, view);
 
     if (view.listStatus === TASKS_READ.READY) laid();
   }
@@ -4035,7 +4035,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           "reading a page names its task, the page, and its version",
         );
 
-        return carried<TasksPageAnswer>(yield* pageRead(read));
+        return yield* pageRead(read);
       }),
   };
 

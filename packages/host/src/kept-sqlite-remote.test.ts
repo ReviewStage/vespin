@@ -194,6 +194,28 @@ it.effect("a call after the store's process exits fails rather than waiting on i
   }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
+it.effect("a call the store's process answers in another call's shape fails", () =>
+  Effect.gen(function* () {
+    const misanswering: SpawnKeptStoreProcess = (parent) => ({
+      send: ({ id, call }) =>
+        queueMicrotask(() =>
+          parent.onMessage(
+            call === KEPT_STORE_CALL.SIZED ? { id, value: { fileBytes: "4096" } } : { id },
+          ),
+        ),
+      kill: () => parent.onExit(),
+    });
+
+    const store = yield* Effect.promise(() => portedKeptStore(misanswering, "", UNBOUNDED));
+
+    const [sized, claimed] = yield* Effect.promise(() =>
+      Promise.allSettled([store.sized?.(), store.adapter.claimCacheGeneration?.(KIND.name)]),
+    );
+
+    assert.deepEqual([sized?.status, claimed?.status], ["rejected", "rejected"]);
+  }),
+);
+
 it.effect(
   "a newest-first window on a kind brings its own rows across the port, not the kind's",
   () =>

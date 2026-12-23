@@ -3,7 +3,7 @@ import type { ThisMacHostSetAnswerView } from "@repo/features/agent-view";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { HOST_RELEASE } from "@repo/features/host-release";
 import { HOST_WIRE } from "@repo/features/host-wire";
-import { carried, GATEWAY_EVENT } from "@repo/gateway";
+import { GATEWAY_EVENT } from "@repo/gateway";
 import type { KeepAwake } from "@repo/settings";
 import { cappedExponential } from "@repo/wire/effect";
 import {
@@ -198,7 +198,7 @@ export function composeThisMacHost(
       const held: AppThisMacHosts =
         userId === undefined ? NO_KEYS_HELD : { [userId]: { rows: thisMac } };
 
-      kernel.emit(GATEWAY_EVENT.THIS_MAC_HOST_CHANGED, carried(held));
+      kernel.emit(GATEWAY_EVENT.THIS_MAC_HOST_CHANGED, held);
     });
 
     const ownedHere = MutableRef.make<string | undefined>(undefined);

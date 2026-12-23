@@ -14,8 +14,7 @@ import {
   terminalShellParamsSchema,
 } from "@repo/features/terminal-view";
 import type { RunActionOutputAnswer } from "@repo/features/terminal-wire";
-import { carried, GATEWAY_EVENT, GATEWAY_METHOD, RefusedRefusal, readParams } from "@repo/gateway";
-import type { WireValue } from "@repo/wire";
+import { GATEWAY_EVENT, GATEWAY_METHOD, RefusedRefusal, readParams } from "@repo/gateway";
 import { Duration, Effect, FiberMap, Result, type Scope } from "effect";
 import { Base64 } from "effect/encoding";
 import * as HttpClient from "effect/http/HttpClient";
@@ -139,23 +138,20 @@ function composed(
   const tell = (connection: Connection, state: TerminalConnection, code?: number) =>
     Effect.sync(() => {
       Object.assign(connection, { told: state, toldCode: code });
-      kernel.emit(
-        GATEWAY_EVENT.TERMINAL_STATE,
-        carried({
-          connectionId: connection.connectionId,
-          state,
-          ...(code === undefined ? undefined : { code }),
-        }),
-      );
+      kernel.emit(GATEWAY_EVENT.TERMINAL_STATE, {
+        connectionId: connection.connectionId,
+        state,
+        ...(code === undefined ? undefined : { code }),
+      });
     });
 
   const shown = (connection: Connection, bytes: Uint8Array) =>
     Effect.sync(() => {
       if (bytes.length === 0) return;
-      kernel.emit(
-        GATEWAY_EVENT.TERMINAL_OUTPUT,
-        carried({ connectionId: connection.connectionId, data: Base64.encode(bytes) }),
-      );
+      kernel.emit(GATEWAY_EVENT.TERMINAL_OUTPUT, {
+        connectionId: connection.connectionId,
+        data: Base64.encode(bytes),
+      });
     });
 
   const read = (connection: Connection, answer: RunActionOutputAnswer) =>
@@ -255,7 +251,7 @@ function composed(
 
   const asked = <Answer extends object>(
     call: Effect.Effect<Answer, never, HttpClient.HttpClient>,
-  ): Effect.Effect<WireValue, RefusedRefusal> =>
+  ): Effect.Effect<Answer, RefusedRefusal> =>
     Effect.gen(function* () {
       if (!gate()) return yield* Effect.fail(new RefusedRefusal({ message: "signed out" }));
       const answer = yield* Effect.provideService(call, HttpClient.HttpClient, http);
@@ -264,7 +260,7 @@ function composed(
         return yield* Effect.fail(new RefusedRefusal({ message: "the service did not answer" }));
       }
 
-      return carried(answer);
+      return answer;
     });
 
   const methods: ShellMethods = {

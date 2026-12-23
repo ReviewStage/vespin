@@ -131,17 +131,65 @@ export type KeptStoreFailure = typeof keptStoreFailureSchema.Type;
 export type SpawnKeptStoreProcess = SpawnAskedProcess<KeptStoreRequest>;
 
 interface Pending {
-  readonly resolve: (value: KeptStoreValue) => void;
+  readonly settle: (answer: KeptStoreAnswer) => void;
   readonly reject: (cause: Error) => void;
 }
 
 const decodeAnswer = Schema.decodeUnknownOption(keptStoreAnswerSchema);
 
-const UNSIZED = "the kept collections' store answered no size";
-
-const decodeSize = Schema.decodeUnknownOption(
-  Schema.Struct({ fileBytes: Schema.Number, evictedKinds: Schema.Number }),
+const keptRowsAnswerSchema = Schema.mutable(
+  Schema.Array(
+    Schema.Struct({
+      key: Schema.Union([Schema.String, Schema.Number]),
+      value: Schema.Record(Schema.String, Schema.Unknown),
+      metadata: Schema.optionalKey(Schema.Unknown),
+    }),
+  ),
 );
+
+const collectionMetadataSchema = Schema.mutable(
+  Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.Unknown })),
+);
+
+const cacheGenerationClaimSchema = Schema.Struct({
+  storageCollectionId: Schema.String,
+  claimId: Schema.String,
+  expiresAtMs: Schema.optionalKey(Schema.Number),
+});
+
+const ADAPTER_ANSWER = {
+  [KEPT_STORE_CALL.LOAD_SUBSET]: keptRowsAnswerSchema,
+  [KEPT_STORE_CALL.LOAD_RESUME_SNAPSHOT]: Schema.Struct({
+    rows: keptRowsAnswerSchema,
+    keySet: Schema.optionalKey(
+      Schema.Struct({ status: Schema.Literals(["unknown", "consistent", "incompatible"]) }),
+    ),
+    sourceProgressCompatible: Schema.optionalKey(Schema.Boolean),
+    collectionMetadata: collectionMetadataSchema,
+    latestTerm: Schema.Number,
+    latestSeq: Schema.Number,
+    latestRowVersion: Schema.Number,
+    resetEpoch: Schema.Number,
+  }),
+  [KEPT_STORE_CALL.APPLY_COMMITTED_TX]: Schema.Void,
+  [KEPT_STORE_CALL.ENSURE_INDEX]: Schema.Void,
+  [KEPT_STORE_CALL.MARK_INDEX_REMOVED]: Schema.Void,
+  [KEPT_STORE_CALL.LOAD_COLLECTION_METADATA]: collectionMetadataSchema,
+  [KEPT_STORE_CALL.SCAN_ROWS]: keptRowsAnswerSchema,
+  [KEPT_STORE_CALL.CLAIM_CACHE_GENERATION]: cacheGenerationClaimSchema,
+  [KEPT_STORE_CALL.ROTATE_CACHE_GENERATION]: cacheGenerationClaimSchema,
+  [KEPT_STORE_CALL.RELEASE_CACHE_GENERATION_CLAIM]: Schema.Void,
+  [KEPT_STORE_CALL.RENEW_CACHE_GENERATION_CLAIM]: Schema.UndefinedOr(Schema.Number),
+  [KEPT_STORE_CALL.SETTLE_CACHE_CLAIMS]: Schema.Void,
+} as const satisfies {
+  readonly [Call in AdapterCall]: Schema.Schema<Awaited<ReturnType<AdapterMethods[Call]>>>;
+};
+
+const wordsRowsSchema = Schema.Array(
+  Schema.Record(Schema.String, Schema.Union([Schema.Null, Schema.Number, Schema.String])),
+);
+
+const sizeSchema = Schema.Struct({ fileBytes: Schema.Number, evictedKinds: Schema.Number });
 
 function transported(options: LoadSubsetOptions): LoadSubsetOptions {
   // SAFETY: a transported subset is the same request with its signal and subscription left behind and its expressions plain, which the store's adapter reads by their `type`, as a coordinator's leader does.
@@ -170,14 +218,10 @@ export function portedKeptStore(
     const answer = decodeAnswer(message);
 
     if (Option.isNone(answer)) return;
-    const { id, value, failed } = answer.value;
+    const { id } = answer.value;
     const waiting = pending.get(id);
     pending.delete(id);
-
-    if (failed !== undefined) return waiting?.reject(failureOf(failed));
-
-    // SAFETY: the store's process answers each call with what the same call of the store it holds resolved to.
-    waiting?.resolve(value as KeptStoreValue);
+    waiting?.settle(answer.value);
   };
 
   const exited = () => {
@@ -189,10 +233,19 @@ export function portedKeptStore(
 
   const child = spawn({ onMessage: answered, onExit: exited });
 
-  const sent = (request: KeptStoreRequest) =>
-    new Promise<KeptStoreValue>((resolve, reject) => {
+  const sent = <Value>(request: KeptStoreRequest, schema: Schema.Schema<Value>) =>
+    new Promise<Value>((resolve, reject) => {
       if (gone !== undefined) return reject(gone);
-      pending.set(request.id, { resolve, reject });
+
+      const settle = ({ value, failed }: KeptStoreAnswer) => {
+        if (failed !== undefined) return reject(failureOf(failed));
+
+        if (!Schema.is(schema)(value))
+          return reject(new Error(`the kept collections' store misanswered ${request.call}`));
+        resolve(value);
+      };
+
+      pending.set(request.id, { settle, reject });
       child.send(request);
     });
 
@@ -202,12 +255,8 @@ export function portedKeptStore(
     return lastId;
   };
 
-  const asked = <Call extends AdapterCall>(
-    call: Call,
-    args: Parameters<AdapterMethods[Call]>,
-  ): ReturnType<AdapterMethods[Call]> =>
-    // SAFETY: the store's process answers an adapter call with what the same method of the adapter it holds resolved to.
-    sent({ id: nextId(), call, args }) as ReturnType<AdapterMethods[Call]>;
+  const asked = <Call extends AdapterCall>(call: Call, args: Parameters<AdapterMethods[Call]>) =>
+    sent<(typeof ADAPTER_ANSWER)[Call]["Type"]>({ id: nextId(), call, args }, ADAPTER_ANSWER[call]);
 
   const adapter: PersistenceAdapter = {
     supportsSourceProgress: true,
@@ -243,7 +292,7 @@ export function portedKeptStore(
     args: KeptStoreRequest["args"],
   ) => {
     // SAFETY: each words call's arguments are the tuple the request schema declares for that call.
-    await sent({ id: nextId(), call, args } as KeptStoreRequest);
+    await sent({ id: nextId(), call, args } as KeptStoreRequest, Schema.Void);
   };
 
   const words = async (wordsFile: string): Promise<SqlitePrimitives> => {
@@ -253,36 +302,36 @@ export function portedKeptStore(
       exec: (sql) => wordsSaid(KEPT_WORDS_CALL.EXEC, [sql]),
       run: (sql, params) => wordsSaid(KEPT_WORDS_CALL.RUN, [sql, [...params]]),
       all: (sql, params) =>
-        // SAFETY: the store's process answers a words read with the rows its words database read.
-        sent({ id: nextId(), call: KEPT_WORDS_CALL.ALL, args: [sql, [...params]] }) as Promise<
-          readonly SqliteRow[]
-        >,
+        sent(
+          { id: nextId(), call: KEPT_WORDS_CALL.ALL, args: [sql, [...params]] },
+          wordsRowsSchema,
+        ),
       close: () => wordsSaid(KEPT_WORDS_CALL.CLOSE, []),
     };
   };
 
-  const sized = async (): Promise<KeptStoreSize> => {
-    const size = decodeSize(await sent({ id: nextId(), call: KEPT_STORE_CALL.SIZED, args: [] }));
-
-    if (Option.isNone(size)) throw new Error(UNSIZED);
-
-    return size.value;
-  };
+  const sized = (): Promise<KeptStoreSize> =>
+    sent({ id: nextId(), call: KEPT_STORE_CALL.SIZED, args: [] }, sizeSchema);
 
   const store: KeptSqliteStore = {
     adapter,
     sized,
     words,
     opened: async (name) => {
-      await sent({ id: nextId(), call: KEPT_STORE_CALL.OPENED, args: [name] });
+      await sent({ id: nextId(), call: KEPT_STORE_CALL.OPENED, args: [name] }, Schema.Void);
     },
     close: async () => {
-      await sent({ id: nextId(), call: KEPT_STORE_CALL.CLOSE, args: [] }).catch(() => undefined);
+      await sent({ id: nextId(), call: KEPT_STORE_CALL.CLOSE, args: [] }, Schema.Void).catch(
+        () => undefined,
+      );
       child.kill();
     },
   };
 
-  return sent({ id: nextId(), call: KEPT_STORE_CALL.OPEN, args: [file, budgetBytes] }).then(
+  return sent(
+    { id: nextId(), call: KEPT_STORE_CALL.OPEN, args: [file, budgetBytes] },
+    Schema.Void,
+  ).then(
     () => store,
     (cause: unknown) => {
       child.kill();

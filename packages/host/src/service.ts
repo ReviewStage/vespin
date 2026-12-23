@@ -1,14 +1,13 @@
 import {
   GATEWAY_CLIENT_ROLE,
   GATEWAY_EVENT,
-  type GatewayEventKind,
   type GatewayHost,
   type GatewayMethodTable,
   gatewayHost,
   type NodeRegistry,
   nodeSnapshotToWire,
 } from "@repo/gateway";
-import type { WireValue } from "@repo/wire";
+import type { EmitGatewayEvent } from "./gateway-payloads.js";
 import { HOST_OPERATOR_CLIENT_ID } from "./node-capabilities.js";
 
 export interface GatewayServiceDependencies {
@@ -18,7 +17,7 @@ export interface GatewayServiceDependencies {
 
 export interface GatewayService {
   readonly gateway: GatewayHost;
-  readonly emit: (kind: GatewayEventKind, payload: WireValue) => void;
+  readonly emit: EmitGatewayEvent;
   readonly nodes: NodeRegistry;
 }
 
