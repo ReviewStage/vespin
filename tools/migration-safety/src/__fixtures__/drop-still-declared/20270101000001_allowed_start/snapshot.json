@@ -1,0 +1,39 @@
+{
+  "version": "8",
+  "dialect": "postgres",
+  "id": "00000000-0000-0000-0000-000000000001",
+  "prevIds": ["00000000-0000-0000-0000-000000000000"],
+  "ddl": [
+    {
+      "entityType": "tables",
+      "schema": "public",
+      "name": "task"
+    },
+    {
+      "entityType": "columns",
+      "schema": "public",
+      "table": "task",
+      "name": "size",
+      "type": "integer"
+    },
+    {
+      "entityType": "columns",
+      "schema": "public",
+      "table": "task",
+      "name": "slug",
+      "type": "text"
+    },
+    {
+      "entityType": "tables",
+      "schema": "public",
+      "name": "note"
+    },
+    {
+      "entityType": "columns",
+      "schema": "public",
+      "table": "note",
+      "name": "id",
+      "type": "uuid"
+    }
+  ]
+}

@@ -12,7 +12,7 @@ export interface Token {
   readonly line: number;
 }
 
-export interface LineComment {
+interface LineComment {
   readonly text: string;
   readonly line: number;
 }
@@ -33,7 +33,7 @@ const WORD = /[A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*/y;
 const NUMBER = /\d[\w.]*/y;
 const SYMBOL = /::|[\s\S]/y;
 
-export class SqlUnreadable extends Error {}
+class SqlUnreadable extends Error {}
 
 function blockCommentEnd(source: string, start: number, line: number): number {
   const edge = new RegExp(BLOCK_COMMENT_EDGE);

@@ -1,0 +1,1 @@
+ALTER TABLE "task" ALTER COLUMN "owner_id" SET NOT NULL, ALTER "slug" SET NOT NULL;
