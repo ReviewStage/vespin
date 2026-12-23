@@ -60,6 +60,8 @@ published.
   ([#16152](https://github.com/ReviewStage/vespin/pull/16152))
 - Fixed the feedback form waiting without end when sending failed
   ([#16107](https://github.com/ReviewStage/vespin/pull/16107))
+- Fixed a Manager's page opening on its own when you came back to it later
+  ([#16163](https://github.com/ReviewStage/vespin/pull/16163))
 
 ### Misc
 
