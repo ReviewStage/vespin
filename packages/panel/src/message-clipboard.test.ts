@@ -99,6 +99,15 @@ test("a formatted copy carries the files it holds, and names the ones it does no
   expect(text).toBe("See [Picture 1], [File: my_notes_v2.md] and [File: gone.txt]");
 });
 
+test("a formatted copy links a reference-style link to the address its definition names", () => {
+  const { html } = messageFormatted(
+    "Read [the guide][Docs]\n\n[docs]: https://example.com/a",
+    NO_FILES,
+  );
+
+  expect(insideOf(html)).toBe('<p>Read <a href="https://example.com/a">the guide</a></p>');
+});
+
 test("a formatted copy writes a message's own HTML as words and drops an unsafe address", () => {
   const { html } = messageFormatted(
     "<img src=x onerror=alert(1)> [go](javascript:alert(1))",

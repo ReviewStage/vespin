@@ -47,13 +47,42 @@ function filled(text: string, names: readonly string[], file: (name: string) => 
   });
 }
 
+function addressReferences(node: Nodes, addresses: ReadonlyMap<string, string>): void {
+  if (!("children" in node)) return;
+
+  for (const child of node.children) {
+    const linked = child.type === "linkReference";
+
+    if (linked || child.type === "imageReference") {
+      const url = addresses.get(child.identifier) ?? "";
+      Object.assign(child, { type: linked ? "link" : "image", url });
+    }
+
+    addressReferences(child, addresses);
+  }
+}
+
 function treeOf(words: string): Root {
-  return markdownTooDeep(words)
-    ? {
-        type: "root",
-        children: [{ type: "paragraph", children: [{ type: "text", value: words }] }],
-      }
-    : markdownTree(words);
+  if (markdownTooDeep(words)) {
+    const paragraph = {
+      type: "paragraph" as const,
+      children: [{ type: "text" as const, value: words }],
+    };
+
+    return { type: "root", children: [paragraph] };
+  }
+
+  const tree = markdownTree(words);
+
+  const addresses = new Map(
+    tree.children.flatMap((node): [string, string][] =>
+      node.type === "definition" ? [[node.identifier, node.url]] : [],
+    ),
+  );
+
+  addressReferences(tree, addresses);
+
+  return tree;
 }
 
 function taskBox(item: ListItem): string {
