@@ -37,9 +37,14 @@ env:
     visible: "Your connections"
     timeout: 10000
 - waitForAnimationToEnd
+- assertVisible: "2 of 5 on"
 - takeScreenshot: manager-connections
 - tapOn:
-    text: "Notion · Relay"
-    point: "92%, 50%"
+    id: "notion"
+    point: "84%, 50%"
+- assertVisible:
+    id: "notion"
+    enabled: true
+- assertVisible: "3 of 5 on"
 - waitForAnimationToEnd
 - takeScreenshot: manager-connections-on

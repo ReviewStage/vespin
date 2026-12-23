@@ -731,6 +731,7 @@ export function ManagerSettingsScreen() {
                   />
                   <PushRow
                     label={MANAGER_CONNECTIONS_WORDS.HEAD}
+                    symbol={GLYPH.PLUG}
                     goes={PUSH_ROW_GOES.PAGE}
                     onPress={() =>
                       router.push({ pathname: CONNECTIONS_ROUTE, params: { agent: agentId } })

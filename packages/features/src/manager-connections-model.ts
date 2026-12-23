@@ -2,10 +2,13 @@ import { type NamedServer, namedServers } from "./agent-servers-model.js";
 import {
   INTEGRATION_NAME,
   INTEGRATION_STATUS,
+  type IntegrationStatus,
   integrationConnectionOf,
 } from "./integration-wire.js";
 
-export type ManagerServer = Pick<NamedServer, "connection" | "name">;
+export interface ManagerServer extends Pick<NamedServer, "connection" | "name" | "accountName"> {
+  readonly status?: IntegrationStatus | undefined;
+}
 
 export interface ManagerServerChange {
   readonly connection: string;
@@ -46,5 +49,8 @@ export function ownerManagerServers({
   const usable = [...connected, ...custom.map((name) => ({ connection: name, name }))];
   const gone = allowed.filter((name) => !usable.some(({ connection }) => connection === name));
 
-  return [...usable, ...gone.map(allowedManagerServer)];
+  return [...usable, ...gone.map(allowedManagerServer)].map((server) => ({
+    ...server,
+    status: statusOf(server.connection),
+  }));
 }

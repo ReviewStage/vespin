@@ -547,12 +547,14 @@ export function ToggleRow({
       {mark === undefined ? (
         <Text modifiers={[foregroundStyle(colors.TEXT)]}>{label}</Text>
       ) : (
-        <HStack spacing={SPACE_OFF_GRID.S2_5}>
-          <ConnectionMark mark={mark} />
-          <Text modifiers={[foregroundStyle(colors.TEXT)]}>{label}</Text>
-        </HStack>
+        <ConnectionBody
+          lead={<ConnectionMark mark={mark} />}
+          name={label}
+          lines={detail === undefined ? [] : [{ text: detail }]}
+          end={null}
+        />
       )}
-      {detail === undefined ? null : (
+      {mark !== undefined || detail === undefined ? null : (
         <Text
           modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)]}
         >
