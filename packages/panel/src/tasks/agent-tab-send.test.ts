@@ -648,10 +648,8 @@ test("a turn that stops at a usage limit right after a failover says both", asyn
   const tab = await drawnTab([failover], stopped, [AGENT_STATUS.FAILED, AGENT_STATUS.FAILED]);
   await tab.landRow();
 
+  expect(tab.container.textContent).toContain("Ultra hit its limit. Continued on API key.");
   expect(tab.container.textContent).toContain(
-    "Claude usage limit reached on UltraContinuing on API key",
-  );
-  expect(tab.container.textContent).toContain(
-    "Claude usage limit reachedSend a message to continue",
+    "Claude plan hit its limit. Send a message to continue.",
   );
 });

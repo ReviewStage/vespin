@@ -227,7 +227,7 @@ import {
   type TurnRow,
 } from "@repo/features/turn-rows";
 import {
-  usageLimitNext,
+  usageLimitLine,
   usageLimitPauseStanding,
   usageLimitTitle,
 } from "@repo/features/usage-limit-words";
@@ -320,8 +320,8 @@ export type TranscriptNotice =
     }
   | {
       readonly kind: typeof TRANSCRIPT_NOTICE.USAGE_LIMIT;
-      readonly title: string;
-      readonly next: string;
+      readonly words: string;
+      readonly stopped: boolean;
       readonly pause: boolean;
     }
   | { readonly kind: typeof TRANSCRIPT_NOTICE.WORKER_LIMIT; readonly words: string };
@@ -1919,13 +1919,17 @@ function noticeOf(
         caption: connectionLostCaption(part.notice, reading.now),
         waiting: part.notice.restoredAt === null,
       };
-    case AGENT_PART.USAGE_LIMIT:
+    case AGENT_PART.USAGE_LIMIT: {
+      const { said, next } = usageLimitLine(part.notice, reading.now);
+
       return {
         kind: TRANSCRIPT_NOTICE.USAGE_LIMIT,
-        title: usageLimitTitle(part.notice),
-        next: usageLimitNext(part.notice, reading.now),
+        words: `${said} ${next}`,
+        stopped: part.notice.moved === undefined,
         pause: usageLimitPauseStanding(part.notice, reading.now),
       };
+    }
+
     case AGENT_PART.GOAL:
       return goalNotice(goalNoticeShown(part.notice, reading.goals), place, reading.toggles);
     default:

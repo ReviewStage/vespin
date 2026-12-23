@@ -565,7 +565,7 @@ describe("a usage limit in an agent's transcript", () => {
       },
     ).find((item) => item.kind === TRANSCRIPT_ITEM.NOTICE)?.notice;
 
-  it("is the agent's own card whether it carried on or stopped, and a worker's own words where a worker stopped", () => {
+  it("is the agent's own line whether it carried on or stopped, and a worker's own words where a worker stopped", () => {
     const stopped = { agent: USAGE_LIMIT_AGENT.CLAUDE, resetsAt: null };
 
     expect(
@@ -575,13 +575,13 @@ describe("a usage limit in an agent's transcript", () => {
       }),
     ).toMatchObject({
       kind: TRANSCRIPT_NOTICE.USAGE_LIMIT,
-      title: "Claude usage limit reached on Ultra",
-      next: "Continuing on API key",
+      words: "Ultra hit its limit. Continued on API key.",
+      stopped: false,
     });
     expect(noticeFor({ type: USAGE_LIMIT_PART, data: stopped })).toMatchObject({
       kind: TRANSCRIPT_NOTICE.USAGE_LIMIT,
-      title: "Claude usage limit reached",
-      next: "Send a message to continue",
+      words: "Claude plan hit its limit. Send a message to continue.",
+      stopped: true,
     });
     expect(
       noticeFor({

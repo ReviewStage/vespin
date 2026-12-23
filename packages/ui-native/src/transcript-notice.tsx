@@ -2,10 +2,8 @@ import { CHAT_RUN, CHAT_SIDE } from "@repo/features/chat-place";
 import { SymbolView } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
-import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { ChatBubble } from "./chat-bubble.js";
 import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
-import { InlineHost } from "./inline-host.js";
 import { Markdown } from "./markdown.js";
 import { NativeText as Text } from "./native-text.js";
 import { NoteLine } from "./note-line.js";
@@ -63,7 +61,14 @@ const styles = StyleSheet.create({
   },
   lostWords: { flex: 1, gap: SPACE_OFF_GRID.S0_5 },
   workerLimit: { flexDirection: "row", alignItems: "center", gap: SPACE.S2 },
-  limitPress: { alignSelf: "flex-start", marginTop: SPACE.S1 },
+  limit: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SPACE.S2,
+    minHeight: LAYOUT_SIZE.CARD_LINE,
+  },
+  limitWords: { flexShrink: 1, flexDirection: "row", flexWrap: "wrap", columnGap: SPACE.S1 },
+  limitRule: { flex: 1, height: StyleSheet.hairlineWidth },
   body: { borderTopWidth: StyleSheet.hairlineWidth, padding: CARD_PADDING },
 });
 
@@ -112,53 +117,47 @@ export interface UsageLimitReset {
   readonly use: () => void;
 }
 
-function UsageLimitCard({
-  title,
-  next,
+function UsageLimitLine({
+  words,
+  stopped,
   reset,
 }: {
-  readonly title: string;
-  readonly next: string;
+  readonly words: string;
+  readonly stopped: boolean;
   readonly reset: UsageLimitReset | undefined;
 }) {
   const colors = useColors();
   const glyph = useScaledSize(MARK_SIZE.GLYPH);
 
   return (
-    <View
-      style={[
-        styles.card,
-        styles.lost,
-        { backgroundColor: colors.SURFACE, borderColor: colors.CHIP_EDGE },
-      ]}
-    >
+    <View style={styles.limit}>
       <SymbolView
         name={glyphSymbol(GLYPH.TIME)}
         size={glyph}
-        tintColor={toneColor(colors, STATUS_TONE.ATTENTION)}
+        tintColor={stopped ? toneColor(colors, STATUS_TONE.ATTENTION) : colors.TEXT_MUTED}
         accessibilityElementsHidden
       />
-      <View style={styles.lostWords}>
-        <View accessible accessibilityLabel={`${title}. ${next}`}>
-          <Text style={{ fontSize: ROLE_SIZE.ROW_LINE, fontWeight: "500", color: colors.TEXT }}>
-            {title}
-          </Text>
-          <Text style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>{next}</Text>
-        </View>
+      <View style={styles.limitWords}>
+        <Text style={{ fontSize: ROLE_SIZE.ROW_LINE, color: colors.TEXT_MUTED }}>{words}</Text>
         {reset === undefined ? null : (
-          <View style={styles.limitPress}>
-            <InlineHost matchContents>
-              <Button
-                label={reset.busy ? reset.running : reset.words}
-                look={BUTTON_LOOK.BORDERED}
-                size={BUTTON_SIZE.SMALL}
-                disabled={reset.busy}
-                onPress={reset.use}
-              />
-            </InlineHost>
-          </View>
+          <Press
+            accessibilityRole="button"
+            disabled={reset.busy}
+            hitSlop={SPACE.S3}
+            onPress={reset.use}
+          >
+            <Text
+              style={{
+                fontSize: ROLE_SIZE.ROW_LINE,
+                color: reset.busy ? colors.TEXT_MUTED : colors.TEXT,
+              }}
+            >
+              {reset.busy ? reset.running : reset.words}
+            </Text>
+          </Press>
         )}
       </View>
+      <View style={[styles.limitRule, { backgroundColor: colors.CHIP_EDGE }]} />
     </View>
   );
 }
@@ -309,9 +308,9 @@ export function NoticeRow({
       );
     case TRANSCRIPT_NOTICE.USAGE_LIMIT:
       return (
-        <UsageLimitCard
-          title={notice.title}
-          next={notice.next}
+        <UsageLimitLine
+          words={notice.words}
+          stopped={notice.stopped}
           reset={notice.pause ? reset : undefined}
         />
       );

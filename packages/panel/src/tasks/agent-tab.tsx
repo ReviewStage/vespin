@@ -1153,11 +1153,7 @@ function AgentPartView({
 }): ReactNode {
   switch (part.kind) {
     case AGENT_PART.USAGE_LIMIT:
-      return (
-        <div className="agent-log-box">
-          <TranscriptUsageLimitNotice notice={part.notice} />
-        </div>
-      );
+      return <TranscriptUsageLimitNotice notice={part.notice} />;
     case AGENT_PART.CONNECTION_LOST:
       return (
         <div className="agent-log-box">
@@ -2508,9 +2504,7 @@ function AgentTranscriptView({
 
   const limitNotice =
     limitEnded && !endsOnNotice && noticeHarness !== undefined ? (
-      <div className="agent-log-box">
-        <UsageLimitNotice notice={{ agent: usageLimitAgentOf(noticeHarness), resetsAt: null }} />
-      </div>
+      <UsageLimitNotice notice={{ agent: usageLimitAgentOf(noticeHarness), resetsAt: null }} />
     ) : undefined;
 
   const ended = endsOnNotice || limitNotice !== undefined ? undefined : turnEnded;

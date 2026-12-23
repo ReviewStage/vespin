@@ -123,7 +123,11 @@ test("an unboxed turn end stays on the words' lines and a card spans the compose
             h(
               "div",
               { className: "agent-log-row" },
-              h(MessageContent, null, h("section", { className: "agent-log-box" }, "Usage limit")),
+              h(
+                MessageContent,
+                null,
+                h("section", { className: "agent-log-box" }, "Connection lost"),
+              ),
             ),
           ),
           h(

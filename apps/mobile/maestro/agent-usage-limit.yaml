@@ -18,9 +18,9 @@ env:
 - extendedWaitUntil:
     visible: "Try again on the plan."
     timeout: 30000
-- assertVisible: "Codex usage limit reached. Resumes at.*"
+- assertVisible: "Codex plan hit its limit. Back at.*"
 - assertVisible: "Use 1 of 2 resets"
-- assertVisible: "Codex usage limit reached. Send a message to continue"
+- assertVisible: "Codex plan hit its limit. Send a message to continue."
 - waitForAnimationToEnd
 - takeScreenshot: agent-usage-limit-paused
 - tapOn: "Use 1 of 2 resets"
@@ -44,7 +44,7 @@ env:
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
-      ELEMENT: "Codex usage limit reached on ChatGPT Pro. Continuing on OpenAI API key"
+      ELEMENT: "ChatGPT Pro hit its limit. Continued on OpenAI API key."
       DIRECTION: UP
       BESIDE: ${FLOATING_TABS}
 - waitForAnimationToEnd
