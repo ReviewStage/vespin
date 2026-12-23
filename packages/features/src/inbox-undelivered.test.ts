@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import { inboxThreadMessages } from "./inbox-list-model.js";
 import { inboxAnsweredAsks } from "./inbox-settled-asks.js";
 import {
+  sentReplyWords,
   type UndeliveredReply,
   undeliveredAnswers,
+  undeliveredRetryRevision,
   undeliveredSettled,
   withoutUndeliveredAnswers,
   withUndelivered,
@@ -121,5 +123,34 @@ describe("an answer that was not delivered", () => {
     const withdrawn = itemOf([asked(INBOX_ASK_STATUS.WITHDRAWN)]);
 
     expect([...undeliveredSettled([REFUSED], [withdrawn])]).toEqual([]);
+  });
+
+  it("treats the same reply words under a new revision as a different send, so it gets a new key", () => {
+    const first = { text: "Approved.", attachments: [], revision: 1 };
+
+    expect(sentReplyWords(first)).toBe(sentReplyWords({ ...first }));
+    expect(sentReplyWords(first)).not.toBe(sentReplyWords({ ...first, revision: 2 }));
+    expect(sentReplyWords(first)).not.toBe(sentReplyWords({ ...first, revision: undefined }));
+  });
+
+  it("fills in the item revision on retry only when the reply lacks one and the item awaits a nod", () => {
+    const notice: InboxItem = {
+      ...itemOf([
+        {
+          id: ASK_ID,
+          author: INBOX_MESSAGE_AUTHOR.AGENT,
+          text: "Shipped the fix.",
+          createdAt: 1,
+        },
+      ]),
+      revision: 4,
+      needsReply: false,
+    };
+
+    const asking = { ...itemOf([asked(INBOX_ASK_STATUS.OPEN)]), revision: 4 };
+
+    expect(undeliveredRetryRevision(notice, { revision: undefined })).toBe(4);
+    expect(undeliveredRetryRevision(notice, { revision: 2 })).toBe(2);
+    expect(undeliveredRetryRevision(asking, { revision: undefined })).toBeUndefined();
   });
 });

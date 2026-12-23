@@ -36,11 +36,13 @@ import {
 import { INBOX_PUSH_PRESS, type ThreadPushPress } from "@repo/features/inbox-push-wire";
 import {
   filesLost,
+  sentReplyWords,
   UNHEARD_UNDELIVERED,
   type UndeliveredReply,
   undeliveredDraft,
   undeliveredHoldsWords,
   undeliveredOn,
+  undeliveredRetryRevision,
   undeliveredTakenBack,
   withUndelivered,
 } from "@repo/features/inbox-undelivered";
@@ -194,10 +196,6 @@ interface ReplySent {
   readonly attachments: readonly AgentAttachment[];
   readonly answers?: InboxAnswers | undefined;
   readonly revision?: number | undefined;
-}
-
-function sentWords({ text, attachments, answers }: ReplySent): string {
-  return JSON.stringify([text, attachments.map(({ name, data }) => [name, data]), answers]);
 }
 
 function heardRefusal(cause: unknown): boolean {
@@ -1340,7 +1338,7 @@ export function useThreadAnswer(
     if (!fromBox && asked !== undefined && answerOut(heldNow(itemId), asked)) return false;
 
     const edited = fromBox ? heldNow(itemId).edited : undefined;
-    const key = edited?.words === sentWords(message) ? edited.key : randomUUID();
+    const key = edited?.words === sentReplyWords(message) ? edited.key : randomUUID();
 
     const clears = fromBox || !emptyDraft(sending);
 
@@ -1609,7 +1607,8 @@ export function useThreadAnswer(
     }
 
     if (heldNow(itemId).sending.has(key)) return;
-    sendReply(line, key, line.at);
+    const revision = undeliveredRetryRevision(item, line);
+    sendReply({ ...line, revision }, key, line.at);
   };
 
   const editUndelivered = (key: string) => {
@@ -1630,7 +1629,7 @@ export function useThreadAnswer(
         note: undefined,
         ...(line.startsThread === true
           ? { asNew: true, started: { key, words: line.text, attachments: line.attachments } }
-          : { edited: { key, words: sentWords(line) } }),
+          : { edited: { key, words: sentReplyWords(line) } }),
       };
     });
 
