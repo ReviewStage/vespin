@@ -27,101 +27,121 @@ const STYLE_RULE = {
 export type StyleRule = (typeof STYLE_RULE)[keyof typeof STYLE_RULE];
 
 export const STYLE_RULES: Readonly<
-  Record<StyleRule, { readonly refuses: string; readonly backlog: boolean }>
+  Record<StyleRule, { readonly refuses: string; readonly fix: string; readonly backlog: boolean }>
 > = {
   [STYLE_RULE.COLOR]: {
     refuses: "a color literal (hex, rgb(), hsl(), oklch(), a palette utility) outside a token",
+    fix: "read a palette role (`--ui-color-*`, `bg-primary`), adding a missing color to `palettes.css`",
     backlog: true,
   },
   [STYLE_RULE.TYPE]: {
     refuses: "a literal font size or weight, in a declaration or a Tailwind utility",
+    fix: "draw the words with `Text`, or read a type role (`--ui-type-*-size`, `--ui-weight-*`, `text-body`)",
     backlog: true,
   },
   [STYLE_RULE.RADIUS]: {
     refuses: "a literal corner radius, 50% among them",
+    fix: "read a radius role (`--ui-control-radius`, `--ui-radius-full`, `rounded-menu`) or a factor of one",
     backlog: true,
   },
   [STYLE_RULE.ELLIPSIS]: {
     refuses: "`text-overflow: ellipsis` or `truncate`: a cut line fades",
+    fix: "mask the end with `linear-gradient(to left, transparent, #000 var(--ui-label-fade))` as `ListRow` does; a name in a chip, pill, or badge takes `Text`'s `truncate`",
     backlog: true,
   },
   [STYLE_RULE.DURATION]: {
     refuses:
       "a literal duration or delay, except on an endless loop that answers a play-state token",
+    fix: "read a motion token (`--ui-duration-*`, `--ui-*-delay`)",
     backlog: false,
   },
   [STYLE_RULE.EASING]: {
     refuses: "a literal easing (`ease`, `linear`, `cubic-bezier()`) where a motion token goes",
+    fix: "read `--ui-spring`, `--ui-spring-fast`, `--ui-motion-exit`, or `--ui-motion-pane`; drop a hover's `ease`, which is the default",
     backlog: true,
   },
   [STYLE_RULE.PICKER_WIDTH]: {
     refuses:
       "a literal width on a picker's, popover's or menu's selector: it hangs at one of `POPOVER_WIDTH`'s three tokens",
+    fix: "pass one of `POPOVER_WIDTH`'s widths to `AnchoredPopover` or `RectFloat`, and let what it holds fill it",
     backlog: false,
   },
   [STYLE_RULE.SPACING]: {
     refuses:
       "a pixel or rem literal on `padding`, `margin`, `gap`, `row-gap` or `column-gap` in the panel's stylesheets: the spacing role or scale step is read (0, `1px` and `auto` pass)",
+    fix: "read a spacing role (`--ui-list-gap`, `--ui-tight-gap`, `--ui-row-inset`, `--ui-section-gap`), or a `--ui-space-*` step where none fits",
     backlog: true,
   },
   [STYLE_RULE.CURSOR]: {
     refuses:
       "the pointing hand spelled out (`cursor: pointer`, `cursor-pointer`) or a cursor chosen per profile: a control reads `cursor-press` (`--ui-cursor-press`), a real link `cursor-link` (`--ui-cursor-link`)",
+    fix: "use `cursor-press` on a control, `cursor-link` on a real link, `cursor-default` on one that takes no press, and `cursor-progress` on a busy one",
     backlog: false,
   },
   [STYLE_RULE.HAS_OVER_ANY]: {
     refuses:
       "a `:has()` on an ancestor or an earlier sibling of a subject that is any element (`> *`, `> :not(.a)`): the browser then restyles the whole window for every element added under it, so the state is said on the subject's parent or by an attribute the component sets",
+    fix: "say the state on the subject's parent, or by an attribute the component sets",
     backlog: false,
   },
   [STYLE_RULE.HAS]: {
     refuses:
       "a `:has()`, or Tailwind's `has-*` variant, that reads what a component draws or holds, or what the keyboard holds (its children, a descendant's class, attribute, or focus): the browser checks it again on every change under its subject, which made each task's opening restyle every row, so the component says it by an attribute it sets, and what the keyboard holds is read from the root's `data-keyboard` under `:focus-within` (`keyboard-modality.ts`), never `:has(:focus-visible)`",
+    fix: 'set an attribute on the subject from the component that draws it and read that, as `ListRow` does with `data-acts`; read keyboard focus as `:is(:where(:root[data-keyboard="true"]) :focus-within)`',
     backlog: true,
   },
   [STYLE_RULE.BAR_CORNER]: {
     refuses:
       "a corner radius on a bar's own box (`.ui-pane-bar`, `.ui-toolbar`), in a stylesheet or as a `rounded-*` beside its class: the sheet rounds the bar standing at its top, once, in `packages/panel/src/styles/shell.css` (\"The sheet's top\"), so no page rounds its own",
+    fix: "drop it: a bar at a sheet's top takes its corner from \"The sheet's top\" in `packages/panel/src/styles/shell.css`",
     backlog: false,
   },
   [STYLE_RULE.CRUMB_WIDTH]: {
     refuses:
       "a path's crumb drawn wider than its words: a `min-width` above zero, or a share of the room with no `max-width: max-content` on the sheet's crumbs, stands a gap before the next chevron",
+    fix: "give the crumb its floor as its basis, `flex: 1 0 <floor>`, capped at `max-width: max-content`",
     backlog: false,
   },
   [STYLE_RULE.GRID_COLUMNS]: {
     refuses:
       "a grid that places its items (`place-items-*`, `justify-items-*`) and names no columns: its one `auto` column grows to its item's widest line, so a card or a sheet centered in it stands off the screen's edge on a phone",
+    fix: "name the columns, `grid-cols-1`, under the grid's own variants, or an `auto` column grows past a phone's screen",
     backlog: true,
   },
   [STYLE_RULE.EDGE_CLIP]: {
     refuses:
       "a box that rounds its corners, draws a border, and clips what it holds (`overflow` hidden or clip): Chromium clips a layer it composites apart, a playing video's among them, at the box's outer corner and paints it over the border's curve, so the box keeps its border and `@repo/ui`'s `EdgeClip` clips inside it",
+    fix: "keep the border, corner, and ground on the frame, and clip what it holds with `EdgeClip` inside it",
     backlog: true,
   },
   [STYLE_RULE.EDGE_RING]: {
     refuses:
       "a card's or a sheet's edge (`--ui-color-card-edge`, or its theme alias `--color-card-edge`) drawn past its box, as a box-shadow ring that is not `inset`, an outline, or a `ring-*`/`shadow-*`/`outline-*` utility: it falls on whatever stands beside the box, and a neighbor painted after it covers it (the Settings list's ground cut the sheet's left edge off on the web), so the edge is a border inside the box, as `@repo/ui`'s `Card` draws it. A stylesheet counts one per selector the rule names, so a box joining a counted rule is refused too",
+    fix: "draw the edge as a border inside the box, `border border-card-edge`, as `Card` does",
     backlog: true,
   },
   [STYLE_RULE.FOLD_MOTION]: {
     refuses:
       "a fold that moves: a transition or animation on a fold's body, root, or chevron (`.ui-disclosure-body`, `[data-disclosure]`, `.ui-disclosure-turn`), since every fold opens and closes at once, its chevron turned with no turn between",
+    fix: "drop it: every fold opens and closes at once",
     backlog: true,
   },
   [STYLE_RULE.DRAG_REGION]: {
     refuses:
       "`-webkit-app-region: drag` on anything but a window's title strip that `tools/oxlint/vespin/title-strips.json` names with its reason: Electron counts a drag region in DOM order whatever stands over it, a hidden page's among them, and swallows every press under it with no event and no error, so only the title strip drags and the controls in it are `no-drag`",
+    fix: "draw a `.desktop-drag-strip`, or add a window's new title strip to `title-strips.json` with its reason",
     backlog: false,
   },
   [STYLE_RULE.LAYOUT_MOTION]: {
     refuses:
       "a transition of a size or a place in the layout (width, height, padding, margin, inset, font size, or `all`): it re-shapes the text on every frame, so a size lands at once and what travels moves by `transform`, `opacity`, or `clip-path`. The public site's bar (`.ui-landing-bar-in`) alone glides",
+    fix: "animate `transform`, `opacity`, or `clip-path`, or let the layout jump",
     backlog: true,
   },
   [STYLE_RULE.NATIVE_MOTION]: {
     refuses:
       "`@starting-style` (the engine skips some properties transitioned from it, `clip-path` among them: animate from a keyframe with `backwards` fill) or `scroll-snap-type` (a motion the tokens cannot stop)",
+    fix: "enter with a keyframe animation, and scroll without snapping",
     backlog: false,
   },
 };
