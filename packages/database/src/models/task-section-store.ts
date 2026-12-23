@@ -28,7 +28,7 @@ import {
   taskReachableBy,
   workspaceReachableBy,
 } from "./workspace-store.js";
-import { writeReceiptKept } from "./write-receipts.js";
+import { withWriteReceipt } from "./write-receipts.js";
 
 const SECTION_ROW_DECODERS = {
   icon: Schema.NullOr(taskSectionIconSchema),
@@ -597,20 +597,18 @@ export function writeTaskSections(
   userId: string,
   write: TaskSectionWrite,
 ): SectionCreateEffect<Option.Option<TaskSectionsWritten>> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        if (Option.isNone(yield* lockAccount(userId))) return Option.none();
-        const applied = yield* applyWrite(userId, write);
+  return withWriteReceipt(
+    Effect.gen(function* () {
+      if (Option.isNone(yield* lockAccount(userId))) return Option.none();
+      const applied = yield* applyWrite(userId, write);
 
-        if (Option.isNone(applied)) return Option.none();
-        const sections = yield* listTaskSections(userId);
-        const txid = applied.value;
-        yield* writeReceiptKept;
+      if (Option.isNone(applied)) return Option.none();
+      const sections = yield* listTaskSections(userId);
+      const txid = applied.value;
 
-        return Option.some(txid === undefined ? sections : { ...sections, txid });
-      }),
-    ),
+      return Option.some(txid === undefined ? sections : { ...sections, txid });
+    }),
+    Option.isSome,
   );
 }
 

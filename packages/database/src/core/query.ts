@@ -36,13 +36,15 @@ export type DatabaseServices = Database | SqlClient.SqlClient;
 
 export type QueryError = SqlError | EffectDrizzleQueryError;
 
+export class WriteReceiptTaken extends Data.TaggedError("WriteReceiptTaken") {}
+
 export class MessagesUnreadable extends Data.TaggedError("MessagesUnreadable")<{
   readonly conversationId: string;
   readonly seq: number;
   readonly refusal: SchemaRefusal;
 }> {}
 
-export type StoreFailure = QueryError | Schema.SchemaError | MessagesUnreadable;
+export type StoreFailure = QueryError | Schema.SchemaError | WriteReceiptTaken | MessagesUnreadable;
 
 export function inTransaction<A, E>(
   effect: Effect.Effect<A, E, DatabaseServices>,

@@ -8,7 +8,7 @@ import { TXID_RETURNING, TxidRowSchema } from "@repo/database/core/txid";
 import { LATER_SUBJECT } from "@repo/database/later-vocabulary";
 import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
 import { completeLaterItemsOn, putLaterItem } from "@repo/database/models/later-items";
-import { writeReceiptKept } from "@repo/database/models/write-receipts";
+import { withWriteReceipt } from "@repo/database/models/write-receipts";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { laterItem } from "@repo/database/schemas/later-item";
@@ -158,9 +158,7 @@ export function clearThreadReminders(
   thread: ThreadMessages,
   dueAt: Date | null,
 ): LaterRemindersEffect<string | undefined> {
-  return transactionArmingDueChecks(
-    Effect.tap(clearedAmong(userId, thread, null, dueAt), () => writeReceiptKept),
-  );
+  return transactionArmingDueChecks(withWriteReceipt(clearedAmong(userId, thread, null, dueAt)));
 }
 
 export function remindThreadMessage(
@@ -170,13 +168,14 @@ export function remindThreadMessage(
   until: Date,
 ): LaterRemindersEffect<string> {
   return transactionArmingDueChecks(
-    Effect.gen(function* () {
-      yield* clearedAmong(userId, thread, messageId, null);
-      const put = yield* putLaterItem(userId, { kind: LATER_SUBJECT.MESSAGE, messageId }, until);
-      yield* writeReceiptKept;
+    withWriteReceipt(
+      Effect.gen(function* () {
+        yield* clearedAmong(userId, thread, messageId, null);
+        const put = yield* putLaterItem(userId, { kind: LATER_SUBJECT.MESSAGE, messageId }, until);
 
-      return put.txid;
-    }),
+        return put.txid;
+      }),
+    ),
   );
 }
 

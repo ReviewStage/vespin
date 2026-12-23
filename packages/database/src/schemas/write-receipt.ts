@@ -11,5 +11,5 @@ export const writeReceipt = pgTable(
     key: text("key").notNull(),
     writtenAt: timestamptz("written_at").notNull(),
   },
-  (table) => [primaryKey({ columns: [table.userId, table.key] })],
+  (table) => [primaryKey({ columns: [table.userId, table.key, table.writtenAt] })],
 );

@@ -213,6 +213,7 @@ async function publicTableNames(): Promise<readonly string[]> {
       return yield* sql`
         select table_name as name from information_schema.tables
         where table_schema = 'public' and table_type = 'BASE TABLE'
+          and table_name::text not in (select inhrelid::regclass::text from pg_inherits)
       `;
     }),
   );

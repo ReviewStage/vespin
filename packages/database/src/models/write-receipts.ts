@@ -1,7 +1,12 @@
-import { and, eq, lt } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Context, DateTime, Effect, Option, Ref, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import {
+  Database,
+  type DatabaseServices,
+  type StoreFailure,
+  WriteReceiptTaken,
+} from "../core/query.js";
 import { writeReceipt } from "../schemas/write-receipt.js";
 
 const findReceipt = SqlSchema.findAll({
@@ -24,91 +29,132 @@ export function writeReceiptStands(
   return Effect.map(findReceipt({ userId, key }), (rows) => rows.length > 0);
 }
 
-export function keepWriteReceipt(
-  userId: string,
-  key: string,
-  keptMs: number,
-): Effect.Effect<void, StoreFailure, DatabaseServices> {
-  return Effect.gen(function* () {
-    const now = yield* DateTime.nowAsDate;
-    const before = new Date(now.getTime() - keptMs);
-    yield* Database.use((db) =>
+const insertReceipt = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, key: Schema.String, now: Schema.Date }),
+  Result: Schema.Struct({ key: Schema.String }),
+  execute: ({ userId, key, now }) =>
+    Database.use((db) =>
       db
         .insert(writeReceipt)
         .values({ userId, key, writtenAt: now })
-        .onConflictDoNothing({ target: [writeReceipt.userId, writeReceipt.key] }),
-    );
-    yield* Database.use((db) =>
-      db
-        .delete(writeReceipt)
-        .where(and(eq(writeReceipt.userId, userId), lt(writeReceipt.writtenAt, before))),
-    );
+        .onConflictDoNothing()
+        .returning({ key: writeReceipt.key }),
+    ),
+});
+
+function claimReceipt(
+  userId: string,
+  key: string,
+): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
+  return Effect.gen(function* () {
+    const now = yield* DateTime.nowAsDate;
+
+    return (yield* insertReceipt({ userId, key, now })).length > 0;
   });
 }
+
+function deleteReceipt(
+  userId: string,
+  key: string,
+): Effect.Effect<void, StoreFailure, DatabaseServices> {
+  return Effect.asVoid(
+    Database.use((db) =>
+      db
+        .delete(writeReceipt)
+        .where(and(eq(writeReceipt.userId, userId), eq(writeReceipt.key, key))),
+    ),
+  );
+}
+
+export function keepWriteReceipt(
+  userId: string,
+  key: string,
+): Effect.Effect<void, StoreFailure, DatabaseServices> {
+  return Effect.asVoid(claimReceipt(userId, key));
+}
+
+export const RECEIPT_CLAIM = {
+  UNCLAIMED: "unclaimed",
+  OWN: "own",
+  ANOTHERS: "anothers",
+} as const;
+
+export type ReceiptClaim = (typeof RECEIPT_CLAIM)[keyof typeof RECEIPT_CLAIM];
 
 export class KeyedWrite extends Context.Service<
   KeyedWrite,
   {
     readonly userId: string;
     readonly key: string;
-    readonly keptMs: number;
-    readonly kept: Ref.Ref<boolean>;
+    readonly claim: Ref.Ref<ReceiptClaim>;
   }
 >()("@repo/database/KeyedWrite") {}
 
-export const writeReceiptKept: Effect.Effect<void, StoreFailure, DatabaseServices> = Effect.gen(
-  function* () {
-    const keyed = yield* Effect.serviceOption(KeyedWrite);
+export type ReceiptedWrite = <A, E, R>(
+  write: Effect.Effect<A, E, R>,
+  landed?: (written: A) => boolean,
+) => Effect.Effect<A, E | StoreFailure, R | DatabaseServices>;
 
-    if (Option.isNone(keyed)) return;
-    const { userId, key, keptMs, kept } = keyed.value;
+function claimedThenWritten<A, E, R>(
+  { userId, key, claim }: KeyedWrite["Service"],
+  write: Effect.Effect<A, E, R>,
+  landed: (written: A) => boolean,
+): Effect.Effect<A, E | StoreFailure, R | DatabaseServices> {
+  return Effect.gen(function* () {
+    if (!(yield* claimReceipt(userId, key))) {
+      yield* Ref.set(claim, RECEIPT_CLAIM.ANOTHERS);
 
-    if (yield* Ref.get(kept)) return;
-    const client = yield* SqlClient.SqlClient;
-
-    if (Option.isNone(yield* Effect.serviceOption(client.transactionService))) {
-      return yield* Effect.die(
-        new Error("writeReceiptKept: a keyed write keeps its receipt inside its own transaction."),
-      );
+      return yield* new WriteReceiptTaken();
     }
 
-    yield* keepWriteReceipt(userId, key, keptMs);
-    yield* Ref.set(kept, true);
-  },
-);
+    yield* Ref.set(claim, RECEIPT_CLAIM.OWN);
+    const written = yield* write;
 
-export const writeReceiptUndone: Effect.Effect<void, StoreFailure, DatabaseServices> = Effect.gen(
-  function* () {
-    const keyed = yield* Effect.serviceOption(KeyedWrite);
-
-    if (Option.isNone(keyed)) return;
-    const { userId, key, kept } = keyed.value;
-
-    if (!(yield* Ref.get(kept))) return;
-    const client = yield* SqlClient.SqlClient;
-
-    if (Option.isNone(yield* Effect.serviceOption(client.transactionService))) {
-      return yield* Effect.die(
-        new Error("writeReceiptUndone: a keyed write gives back its receipt inside its own undo."),
-      );
+    if (!landed(written)) {
+      yield* deleteReceipt(userId, key);
+      yield* Ref.set(claim, RECEIPT_CLAIM.UNCLAIMED);
     }
 
-    yield* Database.use((db) =>
-      db
-        .delete(writeReceipt)
-        .where(and(eq(writeReceipt.userId, userId), eq(writeReceipt.key, key))),
-    );
-    yield* Ref.set(kept, false);
-  },
-);
-
-export function withWriteReceipt<A, E>(
-  write: Effect.Effect<A, E, DatabaseServices>,
-  landed: (written: A) => boolean = () => true,
-): Effect.Effect<A, E | StoreFailure, DatabaseServices> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.tap(write, (written) => (landed(written) ? writeReceiptKept : Effect.void)),
-    ),
-  );
+    return written;
+  });
 }
+
+export const withWriteReceipt: ReceiptedWrite = (write, landed = () => true) =>
+  Effect.gen(function* () {
+    const client = yield* SqlClient.SqlClient;
+    const keyed = Option.getOrUndefined(yield* Effect.serviceOption(KeyedWrite));
+
+    if (keyed === undefined || (yield* Ref.get(keyed.claim)) === RECEIPT_CLAIM.OWN) {
+      return yield* client.withTransaction(write);
+    }
+
+    return yield* client
+      .withTransaction(claimedThenWritten(keyed, write, landed))
+      .pipe(
+        Effect.onError(() =>
+          Ref.update(keyed.claim, (claim) =>
+            claim === RECEIPT_CLAIM.OWN ? RECEIPT_CLAIM.UNCLAIMED : claim,
+          ),
+        ),
+      );
+  });
+
+export const withWriteReceiptUndone: ReceiptedWrite = (undo, landed = () => true) =>
+  Effect.gen(function* () {
+    const client = yield* SqlClient.SqlClient;
+    const keyed = Option.getOrUndefined(yield* Effect.serviceOption(KeyedWrite));
+
+    if (keyed === undefined || (yield* Ref.get(keyed.claim)) !== RECEIPT_CLAIM.OWN) {
+      return yield* client.withTransaction(undo);
+    }
+
+    const undone = yield* client.withTransaction(
+      Effect.tap(undo, (written) =>
+        landed(written) ? deleteReceipt(keyed.userId, keyed.key) : Effect.void,
+      ),
+    );
+
+    if (landed(undone)) yield* Ref.set(keyed.claim, RECEIPT_CLAIM.UNCLAIMED);
+
+    return undone;
+  });

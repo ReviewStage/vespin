@@ -1,4 +1,3 @@
-import assert from "node:assert/strict";
 import { DRIZZLE_MIGRATIONS, EFFECT_MIGRATIONS_TABLE } from "@repo/database/core/migrator";
 import * as schema from "@repo/database/schemas";
 import { openHostedStoreTestDatabase } from "@repo/database/testing";
@@ -6,7 +5,7 @@ import { getColumns, getTableName, is } from "drizzle-orm";
 import { getTableConfig, PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import { afterAll, test } from "vitest";
+import { afterAll, expect, test } from "vitest";
 
 const database = await openHostedStoreTestDatabase();
 
@@ -21,6 +20,7 @@ const EXACT_COLUMN_TYPES: ReadonlySet<string> = new Set([
   "bigint",
   "boolean",
   "bytea",
+  "date",
   "double precision",
   "integer",
   "jsonb",
@@ -184,5 +184,13 @@ test("every declared column carries the type and the nullability the migrated da
     }
   }
 
-  assert.deepEqual(drift, []);
+  expect(drift).toEqual([]);
+});
+
+test("every migrated table has a primary key", () => {
+  const keyless = [...MIGRATED].flatMap(([name, { primaryKey }]) =>
+    primaryKey.size === 0 ? [name] : [],
+  );
+
+  expect(keyless).toEqual([]);
 });

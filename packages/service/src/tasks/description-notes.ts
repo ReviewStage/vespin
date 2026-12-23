@@ -13,7 +13,7 @@ import {
   type StoredTask,
   saveDescriptionText,
 } from "@repo/database/models/task-store";
-import { writeReceiptKept } from "@repo/database/models/write-receipts";
+import { withWriteReceipt } from "@repo/database/models/write-receipts";
 import { applyDocumentEdit, type DescriptionEditRequest } from "@repo/features/description-edit";
 import {
   applyNotesToText,
@@ -32,7 +32,6 @@ import {
   type Task,
 } from "@repo/features/task-wire";
 import { Clock, Effect, Option, Result } from "effect";
-import { SqlClient } from "effect/sql";
 import { viaClientOf } from "../auth/caller-connection.js";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
 import { logStoreFailure } from "../http/store-failure.js";
@@ -140,7 +139,7 @@ interface DescriptionConflict {
   readonly by?: DescriptionLastEdit;
 }
 
-function savedUnderLock<T extends TextTaken, F>(
+function savedUnderLock<T extends TextTaken, F extends { readonly status: string }>(
   binding: DescriptionBinding,
   writer: DescriptionWriter,
   take: (
@@ -205,12 +204,10 @@ function savedUnderLock<T extends TextTaken, F>(
       );
     }
 
-    yield* writeReceiptKept;
-
     return { status: DESCRIPTION_SAVE_STATUS.SAVED, task: saved.value, taken, moved, txid };
   });
 
-  return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(locked));
+  return withWriteReceipt(locked, ({ status }) => status === DESCRIPTION_SAVE_STATUS.SAVED);
 }
 
 function reachedStore<A>(

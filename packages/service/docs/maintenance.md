@@ -41,7 +41,7 @@ idle stop; an open whose check the queue did not take is refused. The check's
 consumer reads that sandbox's sessions by name, charges those that ended with
 their figures in, and books itself again five minutes on while one is still
 up or awaits its figures; a sandbox gone has nothing left to read. The ledger
-takes an item once by its kind and source id, so the two never double-count,
+takes an item once by its kind, source id, and end time, so the two never double-count,
 and a session no `sandbox_owner` row names is logged and passed by. It always
 runs, whether or not billing is live.
 

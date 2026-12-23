@@ -74,7 +74,6 @@ export const MAINTENANCE_RECONCILE = {
   OVERDUE_PER_KIND: 1_000,
   TURN_QUEUED_FOR: Duration.minutes(2),
   RUN_MARGIN: Duration.seconds(30),
-  SYNC_LOG_BUDGET: Duration.seconds(30),
 } as const;
 
 export const VERCEL_RETENTION = {
