@@ -31,6 +31,7 @@ import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { type ModelChoice, modelChoiceSchema } from "@repo/features/models-wire";
 import { SOUND_CLIP_SLOT, type Sound, UNSAVED_SOUND_SHA256 } from "@repo/features/sound-clip-wire";
 import {
+  declaredWrite,
   type EntityPool,
   ephemeral,
   type FieldChange,
@@ -39,7 +40,7 @@ import {
   NOT_KEPT,
   type WriteDeclaration,
 } from "@repo/sync";
-import { Data, Effect, Schema, type Scope } from "effect";
+import { Data, Effect, Schema, type Scope, Stream } from "effect";
 import { type AppAccountPreferences, type AppHostReads, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
@@ -307,23 +308,75 @@ export interface PreferenceRows {
   readonly held: () => readonly string[];
 }
 
-export function agentDefaultWritten(
-  send: (choice: ModelChoice) => Effect.Effect<AgentDefaultAnswer>,
+export function holdToldPreferences(
+  preferences: Pick<HeldSlice<AccountPreferencesKey>, "hold">,
   rows: PreferenceRows,
-): WriteDeclaration<AccountPreferencesPoolRow, PreferencesChange, ModelChoice, AgentDefaultAnswer> {
+  moved: Effect.Effect<Stream.Stream<void>, never, Scope.Scope> | undefined,
+  userId: string,
+): Effect.Effect<void> {
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const holding = new Set<string>();
+
+      const holdTold = Effect.suspend(() =>
+        Effect.forEach(
+          rows.held().filter((workspaceId) => !holding.has(workspaceId)),
+          (workspaceId) => {
+            holding.add(workspaceId);
+
+            return preferences.hold(new AccountPreferencesKey({ userId, workspaceId }));
+          },
+          { discard: true },
+        ),
+      );
+
+      const moves = moved === undefined ? Stream.empty : yield* moved;
+      yield* holdTold;
+      yield* Stream.runForEach(moves, () => holdTold);
+
+      yield* Effect.never;
+    }),
+  );
+}
+
+interface AgentDefaultWrite {
+  readonly choice: ModelChoice;
+  readonly workspaceId: string | undefined;
+}
+
+function agentDefaultWritten(
+  send: (write: AgentDefaultWrite) => Effect.Effect<AgentDefaultAnswer>,
+): WriteDeclaration<
+  AccountPreferencesPoolRow,
+  PreferencesChange,
+  AgentDefaultWrite,
+  AgentDefaultAnswer
+> {
   return {
     kind: ACCOUNT_PREFERENCES,
-    keys: rows.shown,
-    change: (choice) => () => ({
-      agentModel: choice.model,
-      agentEffort: choice.effort,
-      agentContextWindow: choice.contextWindow ?? null,
-    }),
-    send: (choice) =>
-      Effect.map(send(choice), (answer) =>
+    keys: ({ workspaceId }) => (workspaceId === undefined ? [] : [workspaceId]),
+    change:
+      ({ choice }) =>
+      () => ({
+        agentModel: choice.model,
+        agentEffort: choice.effort,
+        agentContextWindow: choice.contextWindow ?? null,
+      }),
+    send: (write) =>
+      Effect.map(send(write), (answer) =>
         "choice" in answer ? { answer, txid: answer.txid } : { refused: answer },
       ),
   };
+}
+
+export function agentDefaultWrite(
+  pool: EntityPool,
+  shown: () => Effect.Effect<string | undefined>,
+  send: (write: AgentDefaultWrite) => Effect.Effect<AgentDefaultAnswer>,
+) {
+  return declaredWrite(pool, agentDefaultWritten(send), {
+    read: (choice: ModelChoice) => Effect.map(shown(), (workspaceId) => ({ choice, workspaceId })),
+  });
 }
 
 export function chaptersProviderWritten(

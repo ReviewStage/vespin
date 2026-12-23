@@ -200,9 +200,10 @@ import {
 } from "./account-items-follow.js";
 import {
   AccountPreferencesKey,
-  agentDefaultWritten,
+  agentDefaultWrite,
   chaptersProviderWritten,
   heldAccountPreferences,
+  holdToldPreferences,
   keptAccountPreferences,
   type PreferenceRows,
 } from "./account-preferences-follow.js";
@@ -1054,30 +1055,11 @@ export function composeAgents(
     const preferenceRows = dependencies.preferenceWorkspace?.rows ?? NO_PREFERENCE_ROWS;
 
     const holdPreferences = (userId: string) =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const holding = new Set<string>();
-
-          const holdTold = Effect.forEach(
-            preferenceRows.held(),
-            (workspaceId) => {
-              if (holding.has(workspaceId)) return Effect.void;
-              holding.add(workspaceId);
-
-              return preferences.hold(new AccountPreferencesKey({ userId, workspaceId }));
-            },
-            { discard: true },
-          );
-
-          yield* holdTold;
-          const moved = dependencies.preferenceWorkspace?.moved;
-
-          if (moved !== undefined) {
-            yield* Stream.runForEach(yield* moved, () => holdTold);
-          }
-
-          yield* Effect.never;
-        }),
+      holdToldPreferences(
+        preferences,
+        preferenceRows,
+        dependencies.preferenceWorkspace?.moved,
+        userId,
       );
 
     const retryShownPreferences = Effect.suspend(() => {
@@ -2492,16 +2474,10 @@ function composed(
           )
         : asked(call);
     },
-    AGENTS_DEFAULT_WRITE: declaredWrite(
+    AGENTS_DEFAULT_WRITE: agentDefaultWrite(
       dependencies.pool,
-      agentDefaultWritten(
-        (choice) =>
-          Effect.flatMap(
-            (dependencies.preferenceWorkspace?.shown ?? HOME_PREFERENCES)(),
-            (workspaceId) => asked(client.writeDefault(choice, workspaceId)),
-          ),
-        dependencies.preferenceWorkspace?.rows ?? NO_PREFERENCE_ROWS,
-      ),
+      dependencies.preferenceWorkspace?.shown ?? HOME_PREFERENCES,
+      ({ choice, workspaceId }) => asked(client.writeDefault(choice, workspaceId)),
     ),
     AGENTS_CHAPTERS_PROVIDER_WRITE: declaredWrite(
       dependencies.pool,
