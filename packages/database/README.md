@@ -21,5 +21,12 @@ The hosted store's schema, queries, and migrations.
   SQL that can run twice.
 - Dropping a column takes two deployments
   ([how](../../apps/web/server/README.md#dropping-a-column)).
+- Every foreign key names its `ON DELETE`. A column naming who did something on
+  a row the workspace keeps is `SET NULL`; a row that is one member's own is
+  `CASCADE`, as are the Slack mappings, which mean nothing once Slack is
+  disconnected. `memory.manager_id` is `CASCADE` because a memory without one is
+  read by the whole workspace.
+- `user_id` on `agent`, `conversations`, `messages`, `turns`, `automation`, and
+  `automation_run` is still `CASCADE`: their readers must accept null first.
 - Keep the history table in `public`: an old migration drops the `drizzle`
   schema.

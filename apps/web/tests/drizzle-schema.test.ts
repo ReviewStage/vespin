@@ -186,3 +186,19 @@ test("every declared column carries the type and the nullability the migrated da
 
   assert.deepEqual(drift, []);
 });
+
+test("every foreign key says what deleting the row it references does", async () => {
+  const unsaid = await database.run(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+
+      return yield* sql`
+        select conrelid::regclass::text as table_name, conname
+        from pg_constraint
+        where contype = 'f' and confdeltype = 'a' and connamespace = 'public'::regnamespace
+      `;
+    }),
+  );
+
+  assert.deepEqual(unsaid, []);
+});
