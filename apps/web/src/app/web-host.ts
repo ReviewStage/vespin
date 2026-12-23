@@ -5,7 +5,7 @@ import type { LinkPlatform } from "@repo/features/link-open";
 import { PAGE_IN_MAC_APP_PATH } from "@repo/features/page-frame";
 import { TERMINAL_PORT_CHANNEL } from "@repo/features/terminal-acts";
 import { BUILD_TOO_OLD_WORDS } from "@repo/features/words";
-import { DrawsGaps, FirstDrawn, ReadsThreadsApart, runModeFor } from "@repo/host";
+import { FirstDrawn, runModeFor } from "@repo/host";
 import {
   type ActPortDependencies,
   type AgentProceduresDependencies,
@@ -261,8 +261,6 @@ function seamLayers(
   return Layer.mergeAll(
     Layer.succeed(StateRoot, STATE_ROOT),
     Layer.succeed(FirstDrawn, Deferred.await(drawn)),
-    Layer.succeed(DrawsGaps, true),
-    Layer.succeed(ReadsThreadsApart, true),
     Layer.succeed(RunMode, runModeFor({ capture: false, fixture: fixture !== undefined })),
     Layer.succeed(AppIdentity, {
       appVersion,

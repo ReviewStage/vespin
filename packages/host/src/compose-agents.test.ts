@@ -3430,14 +3430,14 @@ it.effect(
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("compose-agents-chat-");
       const before = yield* chatLaunch(stateRoot);
-      before.live.managerChat.set(chatRows(151, 101));
-      before.live.managerChatOlder.set(chatRows(101, 52));
+      before.live.managerChat.set(chatRows(151, 121));
+      before.live.managerChatOlder.set(chatRows(121, 92));
 
       yield* Effect.scoped(
         Effect.gen(function* () {
           yield* before.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
           yield* settled;
-          yield* before.acts.AGENTS_MANAGER_CHAT_OLDER({ agentId: AGENT_ID, before: 102 });
+          yield* before.acts.AGENTS_MANAGER_CHAT_OLDER({ agentId: AGENT_ID, before: 122 });
         }),
       );
 
@@ -3448,7 +3448,7 @@ it.effect(
 
       assert.deepEqual(
         { kept: kept?.kept, seqs: kept?.rows?.messages.map((message) => message.seq) },
-        { kept: true, seqs: steps(52, 151).toReversed() },
+        { kept: true, seqs: steps(92, 151).toReversed() },
       );
     }).pipe(Effect.provide(localPlatform)),
 );
@@ -3541,7 +3541,7 @@ it.effect(
         agentListed: () => ({ ...AGENT, workspaceId: "workspace-managers" }),
       });
 
-      harness.live.managerChat.set(chatRows(151, 101));
+      harness.live.managerChat.set(chatRows(151, 121));
       yield* harness.open;
       yield* harness.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
       yield* settled;
@@ -3555,11 +3555,11 @@ it.effect(
         }),
       );
 
-      harness.live.managerChat.set(chatRows(260, 210));
+      harness.live.managerChat.set(chatRows(220, 190));
       yield* nextPoll;
       const sent = harness.managerChats().at(-1)?.[AGENT_ID]?.rows?.sending?.length;
-      harness.live.managerChatOlder.set(chatRows(210, 160));
-      yield* harness.acts.AGENTS_MANAGER_CHAT_OLDER({ agentId: AGENT_ID, before: 211 });
+      harness.live.managerChatOlder.set(chatRows(190, 160));
+      yield* harness.acts.AGENTS_MANAGER_CHAT_OLDER({ agentId: AGENT_ID, before: 191 });
       const chat = harness.managerChats().at(-1)?.[AGENT_ID]?.rows;
 
       assert.deepEqual(

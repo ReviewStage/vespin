@@ -1735,7 +1735,6 @@ export function subject(
     inboxKeepingKnown?: Effect.Effect<void>;
     messagesOn?: () => boolean;
     turns?: TurnsPool;
-    drawsGaps?: boolean;
     keptWords?: KeptWords;
     keptModels?: KeptModels;
     held?: HeldKeptStore;
@@ -1779,7 +1778,6 @@ export function subject(
 
     const composing = composeAgents({
       kernel,
-      drawsGaps: options.drawsGaps ?? true,
       ...(options.inboxKeeping === undefined ? undefined : { inboxKeeping: options.inboxKeeping }),
       ...(options.inboxKeepingKnown === undefined
         ? undefined

@@ -7,13 +7,7 @@ import type { ServiceReach } from "@repo/features";
 import { PRODUCT_PLATFORM } from "@repo/features/analytics";
 import { readerZone } from "@repo/features/date-mention";
 import { listenOnLoopbackOverNet, openTerminalSocketOverWs } from "@repo/features/node";
-import {
-  DrawsGaps,
-  FirstDrawn,
-  GateWatch,
-  ReadsThreadsApart,
-  type SecretCipher as SecretCipherSeam,
-} from "@repo/host";
+import { FirstDrawn, GateWatch, type SecretCipher as SecretCipherSeam } from "@repo/host";
 import { serviceReachLayer } from "@repo/host/client";
 import {
   ALL_HOST_PLATFORM_CONCERNS,
@@ -116,8 +110,6 @@ function hostSeamLayersFor(dependencies: HostSeamDependencies) {
     Layer.succeed(ShutdownSignal, { notify: () => config.quit() }),
     Layer.succeed(GateWatch, watchLaunchGate),
     Layer.succeed(FirstDrawn, launchDrawn),
-    Layer.succeed(DrawsGaps, true),
-    Layer.succeed(ReadsThreadsApart, true),
   );
 }
 

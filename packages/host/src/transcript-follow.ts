@@ -519,7 +519,6 @@ function toldTranscript(
   page: AgentTranscriptPage,
   queueRevision: number | undefined,
   read: AppTranscriptRead | undefined,
-  drawsGaps: boolean,
 ): AppTranscript {
   const pages = stood?.pages ?? 0;
 
@@ -542,7 +541,7 @@ function toldTranscript(
             apply: applyMessagesPage,
             dropsNewer:
               stood?.word === undefined || stood.pages === 0 || said.rewound !== stood.word.rewound,
-            drawsGaps,
+            drawsGaps: true,
             moved: movedLater,
           },
         )
@@ -809,7 +808,7 @@ function forgetCursor(held: HeldTranscript): Effect.Effect<void> {
 
 export function heldUnanswered(held: HeldTranscript, cause: FailureFacts): Effect.Effect<void> {
   return Effect.suspend(() =>
-    held.redrawn(toldTranscript(held.rows(), unansweredPage(cause), undefined, undefined, false)),
+    held.redrawn(toldTranscript(held.rows(), unansweredPage(cause), undefined, undefined)),
   );
 }
 
@@ -828,7 +827,6 @@ export function followTranscript<Key>(
   key: Key,
   reads: TranscriptReads,
   held: HeldTranscript,
-  drawsGaps: boolean,
 ): Effect.Effect<void> {
   return Effect.scoped(
     Effect.gen(function* () {
@@ -845,7 +843,7 @@ export function followTranscript<Key>(
 
       const tell = (page: AgentTranscriptPage, read?: AppTranscriptRead) =>
         Effect.suspend(() => {
-          const told = toldTranscript(held.rows(), page, revision, read, drawsGaps);
+          const told = toldTranscript(held.rows(), page, revision, read);
 
           return "failure" in page && page.failure !== AGENT_CALL_FAILURE.NOT_FOUND
             ? held.redrawn(told)
