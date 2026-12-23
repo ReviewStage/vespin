@@ -25,6 +25,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useChosenInbox } from "../inbox/inbox-groups.js";
 import { type PhoneFeedEntry, useEntriesKept } from "../inbox/use-inbox-feed.js";
 import { useLater } from "../later/use-later.js";
+import { useAgentRow } from "../tasks/task-windows.js";
 import { InboxFeedList } from "./inbox-feed.js";
 import { useRemind } from "./inbox-remind.js";
 import { AgentFeedBar } from "./inbox-screens.js";
@@ -64,22 +65,17 @@ function PinsEmpty({
   return <EmptyState title={CHAT_PINS_TAB_WORDS.EMPTY_TITLE} symbol={GLYPH.PIN} />;
 }
 
-interface PinnedEntries {
-  readonly entries: readonly PhoneFeedEntry[];
-  readonly workspaceId: string | undefined;
-}
-
 function usePinnedEntries(
   managerId: string,
   threads: readonly ManagerThreadView[],
   readerId: string | undefined,
-): PinnedEntries {
+): readonly PhoneFeedEntry[] {
   const reach = useMemo(
     (): InboxReach => ({ kind: INBOX_REACH.AGENT, agentId: managerId }),
     [managerId],
   );
 
-  const { groups, chosen } = useChosenInbox(reach);
+  const { groups } = useChosenInbox(reach);
   const now = useMinute();
 
   const entries = useMemo(
@@ -94,7 +90,7 @@ function usePinnedEntries(
     [groups, threads, readerId, now, managerId],
   );
 
-  return { entries: useEntriesKept(entries), workspaceId: chosen?.id };
+  return useEntriesKept(entries);
 }
 
 export function ManagerPinsList({
@@ -106,7 +102,8 @@ export function ManagerPinsList({
 }) {
   const { threads = NO_THREADS, standing, retry } = useManagerPins(id);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
-  const { entries, workspaceId } = usePinnedEntries(id, threads, readerId);
+  const entries = usePinnedEntries(id, threads, readerId);
+  const workspaceId = useAgentRow(id)?.workspaceId;
   const { removeDue } = useRemind();
   const later = useLater();
   const sections = useMemo(() => [{ key: MANAGER_VIEW.CHAT_PINS, entries }], [entries]);
