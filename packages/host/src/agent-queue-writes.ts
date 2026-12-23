@@ -95,7 +95,7 @@ type QueuedWrite = QueueWrite & {
   readonly steered?: SendingMessage;
 };
 
-export const AGENT_MESSAGE_QUEUED_WRITE = "agents.message";
+const AGENT_MESSAGE_QUEUED_WRITE = "agents.message";
 
 const messageWriteSchema = Schema.Struct({
   params: agentMessageParamsSchema,
@@ -734,7 +734,11 @@ export function agentQueues(
               } satisfies Refused<AgentAgentAnswer>;
             }
 
-            if (rewinds !== undefined) {
+            const alreadyRewound = refusedOf(agentId).some(
+              (each) => each.id === line.id && each.refused?.rewound === true,
+            );
+
+            if (rewinds !== undefined && !alreadyRewound) {
               const rewound = yield* sends.rewind(agentId, rewinds.messageId);
 
               if ("failure" in rewound) {

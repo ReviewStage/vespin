@@ -201,4 +201,46 @@ describe("unsentSendsOf", () => {
       filesLost: false,
     });
   });
+
+  it("carries attachment counts onto queued and refused file-only Inbox replies", () => {
+    const file = { name: "shot.png", mediaType: "image/png", data: "AAAA" } as const;
+
+    const summary = unsentSendsOf({
+      queued: [
+        {
+          kind: UNSENT_SEND_KIND.INBOX_MESSAGE,
+          key: "queued-file-only",
+          itemId: "item-1",
+          taskId: "task-1",
+          text: "",
+          attachments: [file],
+          at: 100,
+        },
+      ],
+      refused: [
+        {
+          kind: UNSENT_SEND_KIND.INBOX_MESSAGE,
+          key: "refused-file-only",
+          itemId: "item-2",
+          taskId: "task-2",
+          text: "",
+          attachments: [file, file],
+          at: 200,
+          failure: AGENT_CALL_FAILURE.NOT_PERMITTED,
+        },
+      ],
+      refusedWhy: whyOf,
+    });
+
+    expect(summary.queued[0]).toMatchObject({
+      key: "queued-file-only",
+      files: 1,
+      filesLost: false,
+    });
+    expect(summary.failed[0]).toMatchObject({
+      key: "refused-file-only",
+      files: 2,
+      filesLost: false,
+    });
+  });
 });

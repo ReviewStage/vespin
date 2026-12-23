@@ -806,6 +806,85 @@ it.effect(
 );
 
 it.effect(
+  "an edit-and-resend interrupted after rewind replays without calling rewind a second time",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-rewind-outbox-");
+      const localScope = yield* Scope.make();
+
+      const firstLocal = yield* localCopy(yield* sqliteBackend(stateRoot)).pipe(
+        Scope.provide(localScope),
+      );
+
+      const firstScope = yield* Scope.make();
+
+      const firstPool = yield* entityPool({
+        mintKey: () => "rewind-outbox-key-1",
+        store: firstLocal.store,
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      }).pipe(Scope.provide(firstScope));
+
+      const before = yield* subject({ pool: firstPool }).pipe(Scope.provide(firstScope));
+      yield* firstLocal.open("user-dana", before.refused);
+      yield* before.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+
+      const inFlight = yield* Deferred.make<void>();
+      before.answerMessage({ agent: AGENT }, Deferred.await(inFlight));
+
+      yield* Effect.forkIn(
+        before.acts.AGENTS_MESSAGE({ ...SENT, rewinds: { messageId: "msg-1" } }),
+        firstScope,
+      );
+      yield* settled;
+
+      assert.deepEqual(
+        before.asked.filter((ask) => ask.startsWith("rewind:")),
+        [`rewind:${AGENT_ID}:msg-1`],
+      );
+
+      yield* Scope.close(localScope, Exit.void);
+      yield* Scope.close(firstScope, Exit.void);
+
+      const secondScope = yield* Scope.make();
+
+      const secondLocal = yield* localCopy(yield* sqliteBackend(stateRoot)).pipe(
+        Scope.provide(secondScope),
+      );
+
+      const secondPool = yield* entityPool({
+        mintKey: () => "rewind-outbox-key-2",
+        store: secondLocal.store,
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      }).pipe(Scope.provide(secondScope));
+
+      const after = yield* subject({ pool: secondPool }).pipe(Scope.provide(secondScope));
+      const waiting = (yield* secondLocal.open("user-dana", after.refused)) ?? [];
+      assert.equal(waiting.length, 1);
+
+      yield* secondPool.requeue(waiting, after.queueable);
+      after.answerMessage({ agent: AGENT });
+      yield* secondPool.resend;
+      yield* settled;
+
+      assert.deepEqual(
+        after.asked.filter((ask) => ask.startsWith("rewind:")),
+        [],
+      );
+      assert.deepEqual(
+        after.asked.filter((ask) => ask.startsWith("message:")),
+        [`message:${AGENT_ID}:${SENT_KEY}:${SENT.text}`],
+      );
+      assert.equal(secondPool.queued().length, 0);
+      assert.deepEqual(after.refused.kept(), []);
+
+      yield* Scope.close(secondScope, Exit.void);
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
   "a message one account sent, on its way or refused, is never drawn for another account signed in to the same host",
   () =>
     Effect.gen(function* () {
