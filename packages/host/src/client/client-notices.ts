@@ -24,6 +24,7 @@ import {
   selectInboxHoldings,
   selectInboxReader,
 } from "../app-state-reads.js";
+import { defectReported } from "../defect-reported.js";
 import type { HostOperator } from "../host-operator.js";
 import type { ListMove } from "../list-moves.js";
 import type { TaskListMoved } from "../task-list-moved.js";
@@ -244,13 +245,7 @@ export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNot
   const tasks = new Map<string, TaskSummary>();
 
   const forkReported = (refresh: Effect.Effect<void>, what: string): void => {
-    fork(
-      Effect.catchDefect(Effect.withErrorReporting(refresh, { defectsOnly: true }), (defect) =>
-        Effect.sync(() =>
-          report(`${what} failed: ${defect instanceof Error ? defect.message : String(defect)}`),
-        ),
-      ),
-    );
+    fork(defectReported(refresh, `${what} failed`, report));
   };
 
   const failed = new Map<string, ListedAgent>();
@@ -314,17 +309,13 @@ export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNot
 
   yield* Effect.forkScoped(
     Stream.runForEach(yield* taskList, (moved) =>
-      Effect.catchDefect(
+      defectReported(
         Effect.andThen(
           Effect.sync(() => observeList(moved, tasks, notices)),
           Effect.suspend(() => SubscriptionRef.set(failedListed, failedAgentsOf(moved, failed))),
         ),
-        (defect) =>
-          Effect.sync(() =>
-            report(
-              `the agents on tasks could not be noted: ${defect instanceof Error ? defect.message : String(defect)}`,
-            ),
-          ),
+        "the agents on tasks could not be noted",
+        report,
       ),
     ),
   );
@@ -333,14 +324,10 @@ export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNot
     Stream.runForEach(
       Stream.changes(Stream.map(state.changes, (document) => document[LIVE_READ.TRANSCRIPT])),
       (held) =>
-        Effect.catchDefect(
+        defectReported(
           Effect.sync(() => observeTranscripts(held, noted, notices)),
-          (defect) =>
-            Effect.sync(() =>
-              report(
-                `the agents' transcripts could not be noted: ${defect instanceof Error ? defect.message : String(defect)}`,
-              ),
-            ),
+          "the agents' transcripts could not be noted",
+          report,
         ),
     ),
   );

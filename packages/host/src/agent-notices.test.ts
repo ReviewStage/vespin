@@ -14,7 +14,7 @@ import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-gram
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { APP_SETTING_DEFAULTS, SOUND_WHEN, type SoundWhen } from "@repo/settings";
 import type { CompletionSound } from "@repo/wire/app-settings";
-import { Duration, Effect, Queue, Stream } from "effect";
+import { Cause, Duration, Effect, ErrorReporter, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import {
   type AgentNotice,
@@ -487,4 +487,51 @@ it.effect(
         expect(counts).toEqual([4, 3, 4, 0]);
       }),
     ),
+);
+
+it.effect("a defect noting an Inbox answer reaches error reporting as well as the log", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const defect = new Error("the account could not be read");
+      const logged: string[] = [];
+      const reported: unknown[] = [];
+      yield* createAgentNotices({
+        onUnseenChanged: () => undefined,
+        onPanelFocusChanged: () => () => undefined,
+        signedInAs: () => {
+          throw defect;
+        },
+        accountId: () => READER,
+        onAccountChanged: () => () => undefined,
+        followAccountInbox: () => Stream.make({ items: [], tasks: [], cursor: "1", readAt: 0 }),
+        accounts: Stream.make("reader@example.com"),
+        onInboxChanged: () => undefined,
+        inboxFeed: Stream.never,
+        later: Stream.never,
+        remindsLater: false,
+        sound: () => ({ when: SOUND_WHEN.OFF, sound: UPDATE_SOUND, askSound: NEEDS_YOU_SOUND }),
+        notify: () => false,
+        tasks: new Map(),
+        open: () => undefined,
+        report: (line) => logged.push(line),
+      }).pipe(
+        Effect.provideService(AgentNoticeDoors, {
+          post: () => undefined,
+          badge: () => undefined,
+          waitingCount: () => undefined,
+          chime: () => undefined,
+        }),
+        Effect.provideService(
+          ErrorReporter.CurrentErrorReporters,
+          new Set([ErrorReporter.make(({ cause }) => reported.push(Cause.squash(cause)))]),
+        ),
+      );
+      yield* settle;
+
+      expect(reported).toEqual([defect]);
+      expect(logged).toEqual([
+        "the inbox answer could not be noted: the account could not be read",
+      ]);
+    }),
+  ),
 );
