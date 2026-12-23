@@ -367,9 +367,18 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
         [QUEUE.body, note.body].sort(),
       );
 
+      const drawn = { key: QUEUE.key, body: "![Form](shots/form.png)" };
+      const drawnKey = randomUUID();
+      const sandbox = sandboxHolding("shots/form.png", pngBytes(4, 3));
+      yield* post(agent, drawn, sandbox, drawnKey);
+
+      expect((yield* post(agent, drawn, noSandbox, drawnKey)).status).toBe(
+        ACTION_RESULT_STATUS.ACCEPTED,
+      );
+
       yield* post(agent, note);
 
-      expect((yield* onlyItem(agent)).thread).toHaveLength(3);
+      expect((yield* onlyItem(agent)).thread).toHaveLength(4);
     }),
   );
 

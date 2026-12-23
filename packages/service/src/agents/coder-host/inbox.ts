@@ -1407,13 +1407,11 @@ export function postToInbox(
     const standing =
       post.ask === undefined ? undefined : yield* openAskStanding(agent, key, post.replaces);
 
-    if (standing !== undefined) {
-      const repeated = yield* repeatedInboxPost(agent, key, clientKey);
+    const repeated = yield* repeatedInboxPost(agent, key, clientKey);
 
-      return Option.isSome(repeated)
-        ? yield* written(agent, repeated.value)
-        : inboxRejected(standing);
-    }
+    if (Option.isSome(repeated)) return yield* written(agent, repeated.value);
+
+    if (standing !== undefined) return inboxRejected(standing);
 
     const ready = yield* readyPost(agent, input, post, key, sandbox);
 
