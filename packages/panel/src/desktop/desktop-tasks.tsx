@@ -80,7 +80,7 @@ import { HERE } from "../places/pressed-address.js";
 import { useAutomationsDoor, useVersionHistoryDoor } from "../places/routed-doors.js";
 import { renameWrite } from "../rename-write.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
-import { useSteadyDoor } from "../steady-door.js";
+import { useSteadyDoor, useSteadyDrawRead } from "../steady-door.js";
 import { useNamedTask, useParentTask, useTaskListCollections } from "../task-list-collections.js";
 import { AgentCard, agentSubject } from "../tasks/agent-ref.js";
 import { AgentViewers } from "../tasks/agent-viewers.js";
@@ -757,8 +757,8 @@ function DescriptionDocument({
 
   const openAgent = useSteadyDoor(openAgentColumn);
   const openAgentTab = useSteadyDoor(openColumnTab);
-  const agentLookDoor = useSteadyDoor(agentLook);
-  const pullRequestCardDoor = useSteadyDoor(pullRequestCard);
+  const agentLookDoor = useSteadyDrawRead(agentLook);
+  const pullRequestCardDoor = useSteadyDrawRead(pullRequestCard);
   const openMentionedFileDoor = useSteadyDoor(openMentionedFile);
 
   const { onFork: forkDoor, onContinue: continueDoor } = useAgentDraftDoors(
