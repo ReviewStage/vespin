@@ -275,14 +275,15 @@ const mentionsHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (
 ) {
   const { userId } = comment;
 
-  const writer = yield* writerOf(userId, thread).pipe(
-    Effect.catch(() => Effect.succeed(undefined)),
-  );
+  const writer = yield* Effect.option(writerOf(userId, thread));
+  const handOvers = handedTo(thread, comment.words, Option.getOrUndefined(writer));
+
+  if (Option.isNone(writer)) return handOvers.map(({ to }) => to);
 
   const unsent: DescriptionCommentAsked[] = [];
   const taking: { readonly to: DescriptionCommentAsked; readonly agent: CommentRecipient }[] = [];
 
-  for (const { to, owed } of handedTo(thread, comment.words, writer)) {
+  for (const { to, owed } of handOvers) {
     const agent = yield* askableAgent(userId, home, to).pipe(
       Effect.catch(() => Effect.succeed(undefined)),
     );
@@ -512,18 +513,20 @@ const reviewThreads = /* @__PURE__ */ Effect.fnUntraced(function* (
   along: readonly string[],
 ) {
   const held: DescriptionCommentThread[] = [];
+  let allRead = true;
   const named = new Set(along);
   named.delete(thread.id);
 
   for (const id of named) {
-    const read = yield* hostedStoreOrUnavailable(
-      reviewedThread(comment.userId, home, thread, id),
-    ).pipe(Effect.catch(() => Effect.succeed(Option.none<DescriptionCommentThread>())));
+    const read = yield* Effect.option(
+      hostedStoreOrUnavailable(reviewedThread(comment.userId, home, thread, id)),
+    );
 
-    if (Option.isSome(read)) held.push(read.value);
+    if (Option.isNone(read)) allRead = false;
+    else if (Option.isSome(read.value)) held.push(read.value.value);
   }
 
-  return [...held, thread];
+  return { threads: [...held, thread], allRead };
 });
 
 const reviewHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -533,11 +536,8 @@ const reviewHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (
   along: readonly string[],
 ) {
   const { userId } = comment;
-  const threads = yield* reviewThreads(thread, comment, home, along);
-
-  const writer = yield* writerOf(userId, thread).pipe(
-    Effect.catch(() => Effect.succeed(undefined)),
-  );
+  const { threads, allRead } = yield* reviewThreads(thread, comment, home, along);
+  const writer = yield* Effect.option(writerOf(userId, thread));
 
   const asked = new Map<
     string | undefined,
@@ -551,7 +551,7 @@ const reviewHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (
   for (const each of threads) {
     const words = each.id === thread.id ? comment.words : (heldWordsOf(each, userId) ?? "");
 
-    for (const { to, owed } of handedTo(each, words, writer)) {
+    for (const { to, owed } of handedTo(each, words, Option.getOrUndefined(writer))) {
       const was = asked.get(to.agentId);
 
       if (was === undefined) asked.set(to.agentId, { to, owed, threads: [each] });
@@ -561,6 +561,8 @@ const reviewHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (
       }
     }
   }
+
+  if (!allRead || Option.isNone(writer)) return [...asked.values()].map(({ to }) => to);
 
   const unsent: DescriptionCommentAsked[] = [];
 
