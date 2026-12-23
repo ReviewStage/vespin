@@ -1,7 +1,8 @@
 import type { ESTree } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
 
-import { calleeName, isWatchedTest, nodesWithin } from "../shared/test-guard.ts";
+import { calleeName } from "../shared/jsx.ts";
+import { isWatchedTest, nodesWithin } from "../shared/test-guard.ts";
 
 const FILE_READERS: ReadonlySet<string> = new Set(["readFile", "readFileSync"]);
 

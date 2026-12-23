@@ -29,6 +29,10 @@ const tester = new RuleTester();
 tester.run("no-query-status-gate", noQueryStatusGateRule, {
   valid: [
     {
+      code: `${LIVE}const feed = useQuery(inboxItemsQuery());\nconst { [status]: held } = feed;`,
+      filename: PANEL_FILE,
+    },
+    {
       code: `${LIVE}const feed = useHeld(inboxItemsQuery());\nconst reading = feed.standing;`,
       filename: PANEL_FILE,
     },

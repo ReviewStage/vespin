@@ -1,6 +1,7 @@
 import type { ESTree } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
 
+import { keyName } from "../shared/jsx.ts";
 import {
   isLiveReadsSource,
   QUERY_HOOKS,
@@ -9,12 +10,6 @@ import {
   watchesQueryStatus,
 } from "../shared/query-status-guard.ts";
 import { repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
-
-function keyName(key: ESTree.Node): string | undefined {
-  if (key.type === "Identifier") return key.name;
-
-  return key.type === "Literal" && typeof key.value === "string" ? key.value : undefined;
-}
 
 export const noQueryStatusGateRule = defineRule({
   meta: {
@@ -107,7 +102,7 @@ export const noQueryStatusGateRule = defineRule({
 
         for (const property of node.id.properties) {
           if (property.type !== "Property") continue;
-          const field = keyName(property.key);
+          const field = keyName(property);
 
           if (field !== undefined && STATUS_FIELDS.has(field)) report(property, field);
         }

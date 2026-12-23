@@ -30,7 +30,7 @@ export const asyncPressNeedsBusyRule = defineRule({
     },
     messages: {
       noBusy:
-        "`<{{tag}}>`'s press is async and the button passes no `busy`. Pass `busy` and `busyLabel` (`useBusyPress` holds them) so a slow answer shows it is working.",
+        "`<{{tag}}>`'s press is async and the button passes no `busy`. Pass `busy` and `busyLabel` (`useAsyncAction`'s `running` is the `busy`) so a slow answer shows it is working.",
       staleBaseline:
         "This file holds {{found}} such button(s), {{says}} (tools/oxlint/vespin/busy-baseline.json; delete the row at 0).",
     },
