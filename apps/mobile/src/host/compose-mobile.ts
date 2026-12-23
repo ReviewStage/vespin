@@ -20,7 +20,6 @@ import {
   ACT_PORT_CROSSING,
   type ActPortDependencies,
   type AgentProceduresDependencies,
-  clientSettingSideEffects,
   createActPortHandler,
   feedbackProcedures,
   inProcessChannel,
@@ -286,7 +285,7 @@ function portDependencies(
       acts: operator.acts,
       reporterOf: (actor) => (actor.sender === APP_SCREENS ? reporter : undefined),
       lastSettings: () => operator.settings(),
-      sideEffects: clientSettingSideEffects({ applyLoginItem: () => {} }),
+      applyLoginItem: () => {},
     },
     tasks: {
       acts: operator.acts,

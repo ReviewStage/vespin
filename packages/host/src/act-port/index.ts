@@ -57,8 +57,6 @@ export {
 
 export { WindowPushes } from "./push-procedures.js";
 
-export { clientSettingSideEffects } from "./settings-procedures.js";
-
 export {
   shellReadProcedures,
   type TerminalPortSeam,

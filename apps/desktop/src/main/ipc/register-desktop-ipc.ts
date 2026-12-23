@@ -17,7 +17,6 @@ import {
 } from "@repo/features/terminal-acts";
 import {
   browserLiveProcedures,
-  clientSettingSideEffects,
   createActPortHandler,
   macShellProcedures,
   type PlatformActProcedures,
@@ -313,7 +312,7 @@ export function registerDesktopIpc(services: DesktopServices): void {
             return contents === undefined ? undefined : windows.reporterOf(contents);
           },
           lastSettings: () => operator.settings(),
-          sideEffects: clientSettingSideEffects({ applyLoginItem: windows.applyLoginItem }),
+          applyLoginItem: windows.applyLoginItem,
         },
         tasks: {
           acts: operator.acts,
