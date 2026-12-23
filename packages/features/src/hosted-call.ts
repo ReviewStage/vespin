@@ -1,8 +1,10 @@
 import type { ORPCError } from "@orpc/client";
 import type { ORPCErrorFromErrorMap } from "@orpc/contract";
-import { Effect, Predicate } from "effect";
+import type { UnparsedWireValue } from "@repo/wire";
+import { readEither } from "@repo/wire/effect";
+import { Effect, Predicate, Result, type Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
-import type { FailureFacts } from "./failure-facts.js";
+import { FAILURE_FACT, type FailureFacts } from "./failure-facts.js";
 import {
   HOSTED_CALL_FAILURE,
   type HostedFailed,
@@ -99,6 +101,22 @@ export function hostedCall<
       // SAFETY: `failedOf` spells the failure as `HostedFailed` types it, from the refusals the link let through, which are the procedure's declared ones.
       Effect.succeed(failedOf(failed, options) as HostedFailed<DeclaredBy<Failure>, As, Live>),
   );
+}
+
+export const INPUT_REFUSED = {
+  failure: HOSTED_CALL_FAILURE.UNANSWERED,
+  cause: { _tag: FAILURE_FACT.INPUT_REFUSED },
+} as const;
+
+export function admittedCall<Admitted extends Schema.ConstraintDecoder<unknown>, Answer, Needs>(
+  schema: Admitted,
+  params: UnparsedWireValue,
+  call: (admitted: Admitted["Type"]) => Effect.Effect<Answer, never, Needs>,
+): Effect.Effect<Answer | typeof INPUT_REFUSED, never, Needs> {
+  return Result.match(readEither(schema)(params), {
+    onFailure: () => Effect.succeed(INPUT_REFUSED),
+    onSuccess: call,
+  });
 }
 
 export function askLiveRead<Read extends AnyLiveRead, As extends HostedRenames = NoRenames>(
