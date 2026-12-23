@@ -1,7 +1,5 @@
 import { isTestOrSupportFile } from "./test-guard.ts";
 
-export const IMPORT_BOUNDARY_GUARD_RULE = "vespin/import-boundary";
-
 interface ImportBoundary {
   readonly within: RegExp;
   readonly refuses: RegExp;
@@ -51,18 +49,6 @@ export function crossedBoundary(file: string, source: string): string | undefine
       within.test(file) && outside?.test(file) !== true && refuses.test(source),
   )?.instead;
 }
-
-export function isBounded(file: string): boolean {
-  return (
-    !isTestOrSupportFile(file) &&
-    !GENERATED.test(file) &&
-    IMPORT_BOUNDARIES.some(
-      ({ within, outside }) => within.test(file) && outside?.test(file) !== true,
-    )
-  );
-}
-
-const GENERATED = /^packages\/agent-runner\/src\/codex-protocol\//u;
 
 const HOST_SOURCE = /^packages\/host\/src\//u;
 const HOST_EDGE = /^packages\/host\/src\/(?:node\/|fixture-)/u;
