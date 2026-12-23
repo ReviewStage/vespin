@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "main": true,
+      "agent/attachment-workspace-backfill-preview": true,
       "**": false
     }
   },
