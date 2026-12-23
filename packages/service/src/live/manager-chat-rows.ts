@@ -6,7 +6,7 @@ import {
   chatColumns,
   inboxMessage,
   SHOWN_AUTHOR_USER_ID,
-  SLACK_AUTHOR_NAME,
+  slackAuthorNameOf,
 } from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
@@ -26,6 +26,7 @@ import {
   type ManagerChatAuthor,
   type SlackUnsent,
 } from "@repo/features/manager-chat-live";
+import { SENDER_NAME } from "@repo/features/transcript-window";
 import { MESSAGE_CHANNEL } from "@repo/wire";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -245,7 +246,7 @@ export function managerChatMessageColumns(userId: string) {
       clientKey: chatColumns.clientKey,
       authorKind: chatColumns.authorKind,
       authorUserId: SHOWN_AUTHOR_USER_ID,
-      authorName: sql<string>`coalesce(${SLACK_AUTHOR_NAME}, ${chatColumns.authorName})`,
+      authorName: chatColumns.authorName,
       viaClientId: chatColumns.viaClientId,
       viaName: chatColumns.viaName,
       text: chatColumns.text,
@@ -285,7 +286,7 @@ export function replierNameOf(replier: SQL): SQL<string> {
     case when ${replier} ->> 'kind' = ${MANAGER_CHAT_AUTHOR.AGENT}
       then (select ${agentTable.title} from ${agentTable} where ${agentTable.id} = ${inboxMessage.agentId}) end,
     ${replier} ->> 'name',
-    ''
+    ${SENDER_NAME.FORMER_MEMBER}
   )`;
 }
 
@@ -306,7 +307,7 @@ export function replierPictureOf(replier: SQL): SQL<string | null> {
       and ${replierLine.threadRoot} = ${inboxMessage.chatId}
       and ${replierLine.author} = ${INBOX_MESSAGE_AUTHOR.MEMBER}
       and ${replierLine.userId} is null
-      and ${replierLine.authorName} = ${replier} ->> 'name'
+      and ${slackAuthorNameOf(replierLine)} = ${replier} ->> 'name'
     order by ${replierLine.seq} desc
     limit 1
   ) end`;
