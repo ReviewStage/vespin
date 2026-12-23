@@ -65,10 +65,11 @@ import {
 } from "@repo/database/sync/tables";
 import { BOOT_PHASE, type WireBootPhase } from "@repo/features/agent-boot";
 import { SANDBOX_STATE, type SandboxState } from "@repo/features/agent-sandbox-wire";
-import { type AgentFailure, CONTEXT_WINDOW } from "@repo/features/agent-wire";
+import { AGENT_MACHINE, type AgentFailure, CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import { NO_TASK_OWNER, TASK_LIST_READ } from "@repo/features/task-list-live";
 import { TASK_BLOCK_RELATION, TASK_SETTLED } from "@repo/features/task-wire";
-import { SANDBOX_LEASE_TTL } from "@repo/sandbox";
+import { SANDBOX_CAPABILITY, SANDBOX_LEASE_TTL, type SandboxCapability } from "@repo/sandbox";
+import { SANDBOX_PROVIDER_KEYS } from "@repo/wire";
 import {
   and,
   asc,
@@ -86,6 +87,7 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { Duration } from "effect";
 import { failureWordOf } from "../../agents/coder-host/status.js";
+import { sandboxLacks } from "../../agents/machine/in-sandbox.js";
 import { UNCHOSEN_SANDBOX_VCPUS } from "../../agents/sandbox-home.js";
 import {
   lastSettledAtIn,
@@ -268,6 +270,25 @@ export function issuesStatement() {
   );
 }
 
+function sandboxOfAgentLacks(capability: SandboxCapability): SQL<boolean> {
+  const lacking = Object.values(AGENT_MACHINE).flatMap((machine) =>
+    [null, ...SANDBOX_PROVIDER_KEYS].flatMap((sandboxProvider) =>
+      sandboxLacks({ machine, sandboxProvider }, capability)
+        ? [
+            and(
+              eq(agentTable.machine, machine),
+              sandboxProvider === null
+                ? isNull(agentTable.sandboxProvider)
+                : eq(agentTable.sandboxProvider, sandboxProvider),
+            ),
+          ]
+        : [],
+    ),
+  );
+
+  return sql<boolean>`coalesce(${or(...lacking) ?? sql`false`}, false)`;
+}
+
 const PENDING_CHOICE = sql`(${conversations.nativeHanded} -> ${HANDED_SWITCH_KEY.PENDING}::text -> 'choice')`;
 
 export function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
@@ -317,6 +338,9 @@ export function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
         machine: sql<string | null>`${agentTable.machine}`,
         deviceId: agentTable.deviceId,
         deviceName: outerJoined(device.name),
+        portsUnavailable: sandboxOfAgentLacks(SANDBOX_CAPABILITY.PORTS),
+        interactiveUnavailable: sandboxOfAgentLacks(SANDBOX_CAPABILITY.INTERACTIVE),
+        takeoverUnavailable: sandboxOfAgentLacks(SANDBOX_CAPABILITY.DRIVE_FORK),
         pinPosition: agentPin.position,
         turnId: outerJoined(latest.id),
         turnStatus: outerJoined(latest.status),

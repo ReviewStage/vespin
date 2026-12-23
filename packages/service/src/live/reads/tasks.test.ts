@@ -111,6 +111,7 @@ import {
 import { withTaskAgents } from "../../agents/task-agents.js";
 import { TURN_FAILURE } from "../../core.js";
 import { type SyncMoved, syncMovedOf } from "../../sync/live-query.js";
+import { movedOntoHostVm } from "../../testing/host-vm-agent.js";
 import { personPageRead } from "./person-page.js";
 import { TASK_LIST_TABLES } from "./task-list-statements.js";
 import { taskPageRead } from "./task-page.js";
@@ -1048,6 +1049,27 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           "the child and both its parents are sent, each counted anew",
         );
       }),
+  );
+
+  it.effect("say what an agent on a host VM cannot do, and nothing of a cloud agent", () =>
+    Effect.gen(function* () {
+      const owner = yield* openUser;
+      const { id: taskId } = yield* startTask(owner, { name: "Host agents" });
+      const cloud = yield* openAgent(owner, { taskId }, 60_000);
+      const hosted = yield* openAgent(owner, { taskId }, 60_000);
+      yield* movedOntoHostVm(owner, hosted.id, "Studio Mac");
+
+      const summaries = taskAgentsOfLiveRows(yield* liveRowsOf(owner), NOW);
+
+      const unavailableOn = (id: string) => {
+        const agent = summaries.find((each) => each.id === id);
+
+        return [agent?.portsUnavailable, agent?.interactiveUnavailable, agent?.takeoverUnavailable];
+      };
+
+      expect(unavailableOn(hosted.id)).toEqual([true, true, true]);
+      expect(unavailableOn(cloud.id)).toEqual([undefined, undefined, undefined]);
+    }),
   );
 
   it.effect("carry a Manager's notice only to the member it is for", () =>
