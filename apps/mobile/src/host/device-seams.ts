@@ -5,6 +5,7 @@ import { Duration, Effect } from "effect";
 import { randomUUID } from "expo-crypto";
 import { Directory, File, Paths } from "expo-file-system";
 import { openURL } from "expo-linking";
+import { setBadgeCountAsync } from "expo-notifications";
 import { openDatabaseAsync, openDatabaseSync } from "expo-sqlite";
 import { AppState } from "react-native";
 import { keepHostLine } from "../crash-reports.js";
@@ -92,6 +93,12 @@ const renewalWindow: AccountRenewalWindow = {
   }),
 };
 
+function setBadgeCount(count: number): void {
+  setBadgeCountAsync(count).catch((cause: unknown) =>
+    console.error("The app icon's badge was not set.", cause),
+  );
+}
+
 export function deviceSeams(): DeviceSeams {
   return {
     fileSystem: expoFileSystem({ File, Directory }),
@@ -115,6 +122,7 @@ export function deviceSeams(): DeviceSeams {
     tokenVault: keychainTokens,
     authSession: webAuthSession,
     keepShareToken,
+    setBadgeCount,
     localDatabaseDriver: keptFilesProtected(
       expoSqliteDriver(openDatabaseSync, openDatabaseAsync, onAwayChanged),
       protectUntilFirstUnlock,

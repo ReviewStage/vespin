@@ -105,7 +105,7 @@ export const SETUP_GATE = {
 
 export type SetupGate = (typeof SETUP_GATE)[keyof typeof SETUP_GATE];
 
-export function setupGate(account: {
+type SetupReading = {
   readonly id: string | undefined;
   readonly fresh: boolean | undefined;
   readonly finished: boolean;
@@ -113,7 +113,9 @@ export function setupGate(account: {
   readonly started: boolean;
   readonly invited: boolean | undefined;
   readonly agent: boolean | undefined;
-}): SetupGate {
+};
+
+export function setupGate(account: SetupReading): SetupGate {
   if (account.id === undefined || account.finished) return SETUP_GATE.NONE;
 
   if (account.started) return account.accountRead ? SETUP_GATE.OWED : SETUP_GATE.WAIT;
@@ -135,4 +137,15 @@ export function setupGate(account: {
     account.agent === undefined;
 
   return unread ? SETUP_GATE.WAIT : SETUP_GATE.OWED;
+}
+
+export function setupMayCome(account: SetupReading): boolean {
+  const gate = setupGate({
+    ...account,
+    accountRead: true,
+    invited: account.invited ?? true,
+    agent: account.agent ?? false,
+  });
+
+  return gate !== SETUP_GATE.NONE;
 }

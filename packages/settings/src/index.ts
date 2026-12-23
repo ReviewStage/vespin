@@ -188,6 +188,7 @@ export {
   setupAtOf,
   setupGate,
   setupInvitedOf,
+  setupMayCome,
   setupPlaceOf,
   setupSteps,
   setupStepsOn,

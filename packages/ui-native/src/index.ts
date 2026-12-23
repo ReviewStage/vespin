@@ -486,8 +486,6 @@ export {
 
 export { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
 
-export { PermissionAsk, type PermissionAskProps } from "./permission-ask.js";
-
 export { PersonHead } from "./person-head.js";
 
 export { PictureSet, type SetPicture } from "./picture-set.js";

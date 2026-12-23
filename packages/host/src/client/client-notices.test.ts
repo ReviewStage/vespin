@@ -60,6 +60,7 @@ const askedWith = (turnNotifications: boolean) =>
         Effect.provideService(AgentNoticeDoors, {
           post: (notice) => posted.push(notice),
           badge: () => undefined,
+          waitingCount: () => undefined,
           chime: (sound) => chimed.push(sound),
         }),
       );

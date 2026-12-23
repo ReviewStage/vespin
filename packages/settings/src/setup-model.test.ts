@@ -2,10 +2,13 @@ import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { describe, expect, it } from "vitest";
 import {
   SETUP_AUDIENCE,
+  SETUP_GATE,
   SETUP_STEP,
   SETUP_SURFACE,
   type SetupPlace,
   setupAtOf,
+  setupGate,
+  setupMayCome,
   setupPlaceOf,
   setupSteps,
   setupStepsOn,
@@ -68,4 +71,33 @@ describe("setupAtOf", () => {
       expect(setupSteps(audience)[setupAtOf(place)]).toBe(SETUP_STEP.GITHUB);
     },
   );
+});
+
+const INVITED = {
+  id: "account-1",
+  fresh: false,
+  finished: false,
+  accountRead: true,
+  started: false,
+  invited: true,
+  agent: undefined,
+} as const;
+
+describe("setupMayCome", () => {
+  it("holds for an invited member while the tabs stand and the models are unread", () => {
+    expect(setupGate(INVITED)).toBe(SETUP_GATE.NONE);
+    expect(setupMayCome(INVITED)).toBe(true);
+    expect(setupGate({ ...INVITED, agent: false })).toBe(SETUP_GATE.OWED);
+  });
+
+  it("holds while the workspaces or the task list are unread", () => {
+    expect(setupMayCome({ ...INVITED, invited: undefined })).toBe(true);
+    expect(setupMayCome({ ...INVITED, invited: false, fresh: undefined })).toBe(true);
+  });
+
+  it("lets go once the account needs no setup", () => {
+    expect(setupMayCome({ ...INVITED, finished: true })).toBe(false);
+    expect(setupMayCome({ ...INVITED, agent: true })).toBe(false);
+    expect(setupMayCome({ ...INVITED, invited: false })).toBe(false);
+  });
 });

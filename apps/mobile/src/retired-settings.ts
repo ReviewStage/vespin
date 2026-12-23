@@ -1,6 +1,6 @@
 import { Settings } from "react-native";
 
-const RETIRED_KEYS = ["newTaskDrafts"] as const;
+const RETIRED_KEYS = ["newTaskDrafts", "notificationAskDismissed"] as const;
 
 export function forgetRetiredSettings(): void {
   const kept = RETIRED_KEYS.filter((key) => Settings.get(key) !== undefined);

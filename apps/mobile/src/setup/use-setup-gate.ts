@@ -13,6 +13,7 @@ import {
   type SetupGate,
   setupGate,
   setupInvitedOf,
+  setupMayCome,
   setupPlaceFrom,
 } from "@repo/settings";
 import { useQuery } from "@tanstack/react-query";
@@ -30,7 +31,12 @@ const selectTaskWorkspaces = (state: AppStateSnapshot) => state.tasks.taskWorksp
 const selectWorkspacesFailed = (state: AppStateSnapshot) =>
   state.tasks.workspacesStatus === TASKS_READ.FAILED;
 
-export function useSetupGate(signedIn: boolean): SetupGate {
+type UseSetupGateResult = {
+  readonly gate: SetupGate;
+  readonly mayCome: boolean;
+};
+
+export function useSetupGate(signedIn: boolean): UseSetupGateResult {
   const acts = useHostActs();
   const [startedHere, setStartedHere] = useState<string>();
   const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
@@ -69,7 +75,7 @@ export function useSetupGate(signedIn: boolean): SetupGate {
   const owable = !finished && (fresh || started || invited === true);
   useLiveFollow(owable ? accountId : undefined, () => acts[ACT_KIND.AGENTS_MODELS_FOLLOW]());
 
-  const gate = setupGate({
+  const reading = {
     id: accountId,
     fresh,
     finished,
@@ -77,11 +83,14 @@ export function useSetupGate(signedIn: boolean): SetupGate {
     started,
     invited,
     agent,
-  });
+  };
+
+  const gate = setupGate(reading);
+  const mayCome = setupMayCome({ ...reading, fresh: listRead ? fresh : undefined });
 
   useEffect(() => {
     if (gate === SETUP_GATE.OWED && accountId !== undefined) setStartedHere(accountId);
   }, [gate, accountId]);
 
-  return gate;
+  return { gate, mayCome };
 }
