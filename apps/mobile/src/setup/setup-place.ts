@@ -19,4 +19,6 @@ export type { SetupPlaceRead };
 
 export const useStoredSetupPlace = store.useStoredPlace;
 
+export const forgetStoredSetupPlace = store.forget;
+
 export const useSetupPlace = store.useSetupPlace;
