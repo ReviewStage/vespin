@@ -7,8 +7,7 @@ import {
   roundOfAgent,
   roundsDueBy,
 } from "@repo/database/models/chief-of-staff-rounds";
-import { APP_LINE_METADATA, storeWriter } from "@repo/database/models/writer";
-import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import { APP_LINE, storeWriter } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { isMorningRoundAt, ROUNDS_MODE, roundsDayOf } from "@repo/features/chief-of-staff-rounds";
 import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
@@ -71,10 +70,7 @@ const steeredRound: RoundSteer = (userId, chief, line) =>
         {
           text: line.text,
           clientKey: line.clientKey,
-          sender: { kind: MESSAGE_SENDER.APP },
-          metadata: APP_LINE_METADATA,
-          serverWords: "",
-          mentionWords: "",
+          ...APP_LINE,
         },
       );
     }),
