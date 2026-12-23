@@ -135,9 +135,6 @@
       "entry": ["demo-postgres.ts"],
       "project": ["*.ts"]
     },
-    "tools/manager-switch-check": {
-      "project": ["src/**"]
-    },
     "tools/migration-safety": {
       "entry": ["src/cli.ts"],
       "project": ["src/**"]

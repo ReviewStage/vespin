@@ -2267,31 +2267,6 @@ importers:
         specifier: 'catalog:'
         version: 7.0.2
 
-  tools/manager-switch-check:
-    dependencies:
-      '@effect/platform-node':
-        specifier: 'catalog:'
-        version: 4.0.4(effect@4.0.4)(redis@6.2.1)
-      '@repo/credentials':
-        specifier: workspace:*
-        version: link:../../packages/credentials
-      '@repo/features':
-        specifier: workspace:*
-        version: link:../../packages/features
-      effect:
-        specifier: 'catalog:'
-        version: 4.0.4
-    devDependencies:
-      '@types/node':
-        specifier: 'catalog:'
-        version: 26.6.12
-      tsx:
-        specifier: 'catalog:'
-        version: 4.23.16
-      typescript:
-        specifier: 'catalog:'
-        version: 7.0.2
-
   tools/migration-safety:
     devDependencies:
       '@types/node':
