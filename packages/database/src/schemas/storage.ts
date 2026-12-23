@@ -141,6 +141,9 @@ export const messages = pgTable(
       .on(table.conversationId, table.seq)
       .where(turnlessUserLine(table)),
     index("messages_turn").on(table.turnId).where(sql`${table.turnId} is not null`),
+    index("messages_sender_user_id")
+      .on(table.senderUserId)
+      .where(sql`${table.senderUserId} is not null`),
   ],
 );
 
