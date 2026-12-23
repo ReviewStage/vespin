@@ -110,12 +110,15 @@ import {
   type SavedMemoryWords,
   STREAMED_AGENT_CHANGE,
   STREAMED_AGENT_ID,
+  type StagedThreadMark,
   savedMemoriesAppState,
   streamedTurnAppState,
+  type ThreadMarks,
   type ThreadReminder,
   type ThreadReminders,
   type ThreadResolves,
   type TopLanding,
+  threadMarksAppState,
   threadRemindersAppState,
   threadResolveOf,
   topChiefOfStaffAppState,
@@ -196,6 +199,10 @@ const NO_REMINDERS: InboxReminders = new Map();
 const THREAD_REMINDERS = new WeakMap<object, ThreadReminders>();
 
 const NO_THREAD_REMINDERS: ThreadReminders = new Map();
+
+const THREAD_MARKS = new WeakMap<object, ThreadMarks>();
+
+const NO_THREAD_MARKS: ThreadMarks = new Map();
 
 const INBOX_READ_MARKS = new WeakMap<object, InboxReadMarks>();
 
@@ -973,9 +980,12 @@ export function stageFixture(
 
   const landings = TOP_LANDED.get(state) ?? NO_TOP_LANDINGS;
 
-  const threaded = managerThreadGapAppState(
-    managerChatThreadsAppState(topChiefOfStaffAppState(sendsKept, landings), landings),
-    THREAD_GAPS_READ.get(state) ?? 0,
+  const threaded = threadMarksAppState(
+    managerThreadGapAppState(
+      managerChatThreadsAppState(topChiefOfStaffAppState(sendsKept, landings), landings),
+      THREAD_GAPS_READ.get(state) ?? 0,
+    ),
+    THREAD_MARKS.get(state) ?? NO_THREAD_MARKS,
   );
 
   const landedRows = LANDED_ROWS.get(state) ?? NO_LANDED_ROWS;
@@ -1414,6 +1424,19 @@ function keepThreadReminder(
   const { thread, until, messageId } = act.payload;
   const held = THREAD_REMINDERS.get(state) ?? NO_THREAD_REMINDERS;
   THREAD_REMINDERS.set(state, new Map(held).set(thread, { until, messageId }));
+  stageFixture(state);
+}
+
+function keepThreadMark(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  act: PortActCall,
+): void {
+  if (act.kind !== ACT_KIND.AGENTS_MARK_READ || act.payload.thread === undefined) return;
+  const { agentId, thread } = act.payload;
+  const held = THREAD_MARKS.get(state) ?? NO_THREAD_MARKS;
+  const byRoot = new Map<string, StagedThreadMark>(held.get(agentId));
+  byRoot.set(thread, { press: act.payload, at: Date.now() });
+  THREAD_MARKS.set(state, new Map(held).set(agentId, byRoot));
   stageFixture(state);
 }
 
@@ -1878,6 +1901,7 @@ export function fixtureActs(
         keepMove(state, act);
         keepReminder(state, act);
         keepThreadReminder(state, act);
+        keepThreadMark(state, act);
         keepInboxReadMark(state, act);
         keepChoice(state, act);
         keepQueue(state, act);
