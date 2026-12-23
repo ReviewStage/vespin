@@ -13,6 +13,7 @@ import {
 import { Database } from "@repo/database/core/query";
 import {
   createAgent,
+  readAgent,
   readAgentRouting,
   recordAgentRunnerToken,
 } from "@repo/database/models/agent-store";
@@ -31,9 +32,16 @@ import {
 } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { conversations, messages, turns } from "@repo/database/schemas/storage";
+import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
-import { AGENT_FAILURE, AGENT_KIND, AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
+import {
+  AGENT_ARCHIVER,
+  AGENT_FAILURE,
+  AGENT_KIND,
+  AGENT_PAYER,
+  type AgentPayer,
+} from "@repo/features/agent-wire";
 import { PERSISTENT_EFFORT } from "@repo/features/models-wire";
 import {
   PROVIDER_KEY_KIND,
@@ -56,6 +64,7 @@ import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { DUE_CHECK_ACTED } from "../../due-checks/due-check-handler.js";
 import { DUE_CHECK_HANDLERS } from "../../due-checks/due-check-handlers.js";
+import { HostedEnvironment } from "../../environment.js";
 import {
   recordingProductAnalytics,
   SERVER_EVENT,
@@ -64,8 +73,10 @@ import {
 } from "../../events/server-events.js";
 import type { AfterResponse } from "../../http/after-response.js";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
+import { SlackBot, slackBotOver } from "../../slack/slack-bot.js";
 import { agentPaidBy } from "../../testing/agent-payer.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
+import { RIG_ENVIRONMENT } from "../../testing/runner-rig.js";
 import { CODER_REFUSAL } from "../coder-host/bounds.js";
 import { NATIVE_SESSION_PREFIX } from "../coder-host/native-runtime.js";
 import {
@@ -74,6 +85,7 @@ import {
   RUNNER_CHOICE,
   TURN_HANDOVER,
 } from "../coder-host/runtime-sessions.js";
+import { settledTurnListener } from "../coder-host/settled-turns.js";
 import { agentFailureOf } from "../coder-host/status.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
 import {
@@ -434,6 +446,43 @@ it.layer(SUITE)("the runner events route", (it) => {
           ],
         );
       }),
+  );
+
+  it.effect("one batch that starts and ends a turn reopens a done task and keeps its agent", () =>
+    Effect.gen(function* () {
+      const agent = yield* agentWithBearer;
+
+      const post = yield* standingWith(
+        {},
+        settledTurnListener.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              NO_GITHUB,
+              Layer.succeed(HostedEnvironment, RIG_ENVIRONMENT),
+              Layer.succeed(SlackBot, slackBotOver(undefined)),
+              memorySandbox().layer,
+            ),
+          ),
+        ),
+      );
+
+      yield* Database.use((db) =>
+        db
+          .update(taskTable)
+          .set({
+            status: TASK_STATUS.DONE,
+            doneBy: { by: AGENT_ARCHIVER.MEMBER, userId: agent.userId },
+          })
+          .where(eq(taskTable.id, agent.taskId)),
+      );
+
+      const landed = yield* post(agent.bearer, workflowTurn(agent.lineId));
+      const kept = Option.getOrThrow(yield* readAgent(agent.userId, agent.agentId));
+
+      expect(landed.status).toBe(HOSTED_HTTP_STATUS.OK);
+      expect(yield* taskStatusOf(agent.userId, agent.taskId)).toBe(TASK_STATUS.IN_PROGRESS);
+      expect(kept.archivedAt).toBeNull();
+    }),
   );
 
   it.effect(
