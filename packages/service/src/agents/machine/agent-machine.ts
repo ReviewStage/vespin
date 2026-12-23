@@ -293,36 +293,12 @@ export interface AgentMachineService {
   readonly selfUpload: (
     session: string,
   ) => Effect.Effect<SelfUpload | undefined, SandboxError | LaunchRefused>;
-  readonly phoneVideo: (
-    session: string,
-    path: string,
-  ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
-  readonly phoneAudio: (
-    session: string,
-    path: string,
-  ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
-  readonly burnedVideo: (
-    session: string,
-    path: string,
-    marks: readonly RecordingMark[],
-  ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
   readonly renderRecordingGif: (
     session: string,
     options: {
       readonly bytes: Uint8Array;
       readonly extension: string;
       readonly marks: readonly RecordingMark[];
-    },
-  ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
-  readonly burnedComparisonVideo: (
-    session: string,
-    options: {
-      readonly beforePath: string;
-      readonly afterPath: string;
-      readonly beforeMarks: readonly RecordingMark[];
-      readonly afterMarks: readonly RecordingMark[];
-      readonly beforeLabel?: string | undefined;
-      readonly afterLabel?: string | undefined;
     },
   ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
   readonly renderComparison: (

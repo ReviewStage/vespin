@@ -68,16 +68,8 @@ export function agentSandboxDoors<R>(
 
           return bytes === undefined ? null : streamOf(bytes);
         },
-        phoneVideo: async ({ path }: { readonly path: string }) =>
-          (await ask((each) => each.phoneVideo(sessionId, path))) ?? null,
-        phoneAudio: async ({ path }: { readonly path: string }) =>
-          (await ask((each) => each.phoneAudio(sessionId, path))) ?? null,
-        burnedVideo: async ({ path, marks }) =>
-          (await ask((each) => each.burnedVideo(sessionId, path, marks))) ?? null,
         renderRecordingGif: async (options) =>
           (await ask((each) => each.renderRecordingGif(sessionId, options))) ?? null,
-        burnedComparisonVideo: async (options) =>
-          (await ask((each) => each.burnedComparisonVideo(sessionId, options))) ?? null,
         renderComparison: async (options) =>
           (await ask((each) => each.renderComparison(sessionId, options))) ?? null,
         writeFile: (file: { readonly name: string; readonly contents: Uint8Array }) =>

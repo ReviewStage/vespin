@@ -132,6 +132,37 @@ const selfUploadingSandbox =
     },
   });
 
+const burningSandbox =
+  (
+    store: MemoryBlobStore,
+    burned: Uint8Array,
+    onMarks: (marks: readonly RecordingMark[]) => void = () => undefined,
+  ): InboxSandboxDoor =>
+  () => {
+    const land = (upload: { readonly url: string }) => {
+      store.acceptUpload(upload.url, CONVERSATION_MEDIA_TYPE.MP4, burned);
+
+      return Promise.resolve(true);
+    };
+
+    return Promise.resolve({
+      checkout: CODER.CHECKOUT_PATH,
+      readFile: () => Promise.resolve(null),
+      writeFile: ({ name }) => Promise.resolve(`/attachments/${name}`),
+      selfUpload: {
+        probe: () => Promise.resolve(null),
+        upload: () => Promise.resolve(),
+        uploadPhoneCopy: () => Promise.resolve(false),
+        uploadBurnedVideo: (_path, marks, upload) => {
+          onMarks(marks);
+
+          return land(upload);
+        },
+        uploadBurnedComparisonVideo: (_options, upload) => land(upload),
+      },
+    });
+  };
+
 const unlandedSandbox =
   (whole: Uint8Array, read: Uint8Array): InboxSandboxDoor =>
   async () => ({
@@ -445,17 +476,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
         const slack = yield* mirroredSlackThread(manager);
         const burns: (readonly RecordingMark[])[] = [];
 
-        const sandbox: InboxSandboxDoor = () =>
-          Promise.resolve({
-            checkout: CODER.CHECKOUT_PATH,
-            readFile: () => Promise.resolve(null),
-            writeFile: ({ name }) => Promise.resolve(`/attachments/${name}`),
-            burnedVideo: ({ marks }) => {
-              burns.push(marks);
-
-              return Promise.resolve(BURNED);
-            },
-          });
+        const sandbox = burningSandbox(blobs, BURNED, (marks) => burns.push(marks));
 
         const posted = yield* runSendToUser(
           callOf(manager, randomUUID()),
@@ -517,13 +538,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
         ]);
         const slack = yield* mirroredSlackThread(manager);
 
-        const sandbox: InboxSandboxDoor = () =>
-          Promise.resolve({
-            checkout: CODER.CHECKOUT_PATH,
-            readFile: () => Promise.resolve(null),
-            writeFile: ({ name }) => Promise.resolve(`/attachments/${name}`),
-            burnedComparisonVideo: () => Promise.resolve(BURNED),
-          });
+        const sandbox = burningSandbox(blobs, BURNED);
 
         const posted = yield* runSendToUser(
           callOf(manager, randomUUID()),

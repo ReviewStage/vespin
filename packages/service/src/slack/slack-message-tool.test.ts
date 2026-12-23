@@ -453,42 +453,45 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
 
       const beforePath = "before.webm";
       const afterPath = "after.webm";
+
+      const recordings = new Map([
+        [posix.resolve(CODER.CHECKOUT_PATH, beforePath), beforeWebm],
+        [posix.resolve(CODER.CHECKOUT_PATH, afterPath), afterWebm],
+      ]);
+
       let receivedBeforeLabel: string | undefined;
       let receivedAfterLabel: string | undefined;
 
       const sandbox: InboxSandboxDoor = () =>
         Promise.resolve({
           checkout: CODER.CHECKOUT_PATH,
-          readFile: ({ path }) => {
-            if (path === posix.resolve(CODER.CHECKOUT_PATH, beforePath)) {
+          readFile: () => Promise.reject(new Error("read whole")),
+          selfUpload: {
+            probe: (path, headBytes) => {
+              const bytes = recordings.get(path);
+
               return Promise.resolve(
-                new ReadableStream({
-                  start(c) {
-                    c.enqueue(beforeWebm);
-                    c.close();
-                  },
-                }),
+                bytes === undefined
+                  ? null
+                  : { size: bytes.byteLength, head: bytes.subarray(0, headBytes) },
               );
-            }
+            },
+            upload: (path, upload) =>
+              Promise.resolve(
+                store.acceptUpload(
+                  upload.url,
+                  upload.headers["x-content-type"] ?? "",
+                  recordings.get(path) ?? new Uint8Array(),
+                ),
+              ),
+            uploadPhoneCopy: () => Promise.resolve(false),
+            uploadBurnedComparisonVideo: (options, upload) => {
+              receivedBeforeLabel = options.beforeLabel;
+              receivedAfterLabel = options.afterLabel;
+              store.acceptUpload(upload.url, upload.headers["x-content-type"] ?? "", burnedPairMp4);
 
-            if (path === posix.resolve(CODER.CHECKOUT_PATH, afterPath)) {
-              return Promise.resolve(
-                new ReadableStream({
-                  start(c) {
-                    c.enqueue(afterWebm);
-                    c.close();
-                  },
-                }),
-              );
-            }
-
-            return Promise.resolve(null);
-          },
-          burnedComparisonVideo: (options) => {
-            receivedBeforeLabel = options.beforeLabel;
-            receivedAfterLabel = options.afterLabel;
-
-            return Promise.resolve(burnedPairMp4);
+              return Promise.resolve(true);
+            },
           },
         });
 
@@ -727,8 +730,12 @@ interface KeptBurn {
 
 const BURNED = mp4Bytes(20, 14);
 
-const keptBurnSandbox = (seen: KeptBurn): InboxSandboxDoor => {
-  const read = (path: string) => seen.written.get(path);
+const keptBurnSandbox = (store: MemoryBlobStore, seen: KeptBurn): InboxSandboxDoor => {
+  const land = (upload: { readonly url: string }) => {
+    store.acceptUpload(upload.url, CONVERSATION_MEDIA_TYPE.MP4, BURNED);
+
+    return Promise.resolve(true);
+  };
 
   return () =>
     Promise.resolve({
@@ -740,15 +747,20 @@ const keptBurnSandbox = (seen: KeptBurn): InboxSandboxDoor => {
 
         return Promise.resolve(path);
       },
-      burnedVideo: ({ path, marks }) => {
-        seen.single.push({ path, marks });
+      selfUpload: {
+        probe: () => Promise.reject(new Error("a sandbox path was read")),
+        upload: () => Promise.reject(new Error("a sandbox path was read")),
+        uploadPhoneCopy: () => Promise.resolve(false),
+        uploadBurnedVideo: (path, marks, upload) => {
+          seen.single.push({ path, marks });
 
-        return Promise.resolve(read(path) === undefined ? null : BURNED);
-      },
-      burnedComparisonVideo: (options) => {
-        seen.pairs.push({ ...options });
+          return seen.written.has(path) ? land(upload) : Promise.resolve(false);
+        },
+        uploadBurnedComparisonVideo: (options, upload) => {
+          seen.pairs.push({ ...options });
 
-        return Promise.resolve(BURNED);
+          return land(upload);
+        },
       },
     });
 };
@@ -784,7 +796,7 @@ const sentKept = (caller: Agent, store: MemoryBlobStore, input: KeptInput) =>
     const answer = yield* runSendSlackMessage(
       { caller: { kind: AGENT_CALLER.AGENT, agent: caller }, clientKey: randomUUID() },
       unparsedWire({ text: "The invite flow.", channel: CHANNEL, ...input }),
-      keptBurnSandbox(seen),
+      keptBurnSandbox(store, seen),
     ).pipe(
       Effect.provideService(SlackBot, slackBotOver(slack, transfer)),
       Effect.provide(store.layer),

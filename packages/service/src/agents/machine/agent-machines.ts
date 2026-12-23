@@ -40,16 +40,8 @@ function routedLifecycle(cloud: MachineLifecycle, mac: DeviceMachineService): Ma
     writeFile: (session, file) => bySession(session, (machine) => machine.writeFile(session, file)),
     diffCheckout: (session, range) =>
       bySession(session, (machine) => machine.diffCheckout(session, range)),
-    phoneVideo: (session, path) =>
-      bySession(session, (machine) => machine.phoneVideo(session, path)),
-    phoneAudio: (session, path) =>
-      bySession(session, (machine) => machine.phoneAudio(session, path)),
-    burnedVideo: (session, path, marks) =>
-      bySession(session, (machine) => machine.burnedVideo(session, path, marks)),
     renderRecordingGif: (session, options) =>
       bySession(session, (machine) => machine.renderRecordingGif(session, options)),
-    burnedComparisonVideo: (session, options) =>
-      bySession(session, (machine) => machine.burnedComparisonVideo(session, options)),
     renderComparison: (session, options) =>
       bySession(session, (machine) => machine.renderComparison(session, options)),
     selfUpload: (session) => bySession(session, (machine) => machine.selfUpload(session)),
