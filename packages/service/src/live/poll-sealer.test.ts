@@ -1,21 +1,19 @@
 import { expect, it } from "@effect/vitest";
 import { liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
-import { member, user } from "@repo/database/schemas/auth";
-import { getTestDB, planOf } from "@repo/database/testing";
-import { eq, sql } from "drizzle-orm";
+import { getTestDB } from "@repo/database/testing";
+import { sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { pollSealer } from "./poll-sealer.js";
 
-const joined = queryBuilder
-  .select({ count: sql`count(*)` })
-  .from(member)
-  .where(eq(member.userId, user.id));
+const ROWS = 3;
 
 const statement = Option.getOrThrow(
   liveStatementOf(
-    queryBuilder.select({ id: user.id, joined: sql`(${joined})`.as("joined") }).from(user),
+    queryBuilder
+      .select({ evaluated: sql`evaluated(live_source.id)`.as("evaluated") })
+      .from(sql`generate_series(1, ${ROWS}::int) as live_source(id)`),
   ),
 );
 
@@ -23,23 +21,18 @@ it.layer(getTestDB())("a live read's digest", (it) => {
   it.effect("computes each row's columns once", () =>
     Effect.gen(function* () {
       const client = yield* SqlClient.SqlClient;
-      const asked: string[] = [];
+      yield* client.unsafe("create sequence evaluations");
+      yield* client.unsafe(
+        "create function evaluated(id int) returns bigint language sql stable as $$ select nextval('evaluations') $$",
+      );
 
-      const recording = new Proxy(client, {
-        get: (target, key, receiver) =>
-          key === "unsafe"
-            ? (text: string, params?: readonly unknown[]) => {
-                asked.push(text);
+      yield* pollSealer(client).digest(statement);
 
-                return target.unsafe(text, params);
-              }
-            : Reflect.get(target, key, receiver),
-      });
+      const [evaluations] = yield* client.unsafe<{ readonly count: number }>(
+        "select last_value::int as count from evaluations",
+      );
 
-      yield* pollSealer(recording).digest(statement);
-      const plan = yield* planOf(asked[0] ?? "");
-
-      expect(plan.match(/ on member\b/gu)).toHaveLength(1);
+      expect(evaluations?.count).toBe(ROWS);
     }),
   );
 });
