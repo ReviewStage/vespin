@@ -175,7 +175,7 @@ export function runClaimed(run: RunStanding): SQL {
   return sql`(${run.status} = ${AUTOMATION_RUN_STATUS.STARTED} and ${run.claimedAt} is not null)`;
 }
 
-export function runStarted(run: RunStanding): SQL {
+function runStarted(run: RunStanding): SQL {
   return sql`(${run.status} = ${AUTOMATION_RUN_STATUS.STARTED} and ${run.claimedAt} is null)`;
 }
 
