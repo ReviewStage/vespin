@@ -2,8 +2,9 @@ import { Schema } from "effect";
 import type { AgentAttachment } from "./agent-wire.js";
 import { type ComposerDraftClear, composerDraftClearSchema } from "./composer-draft-clear.js";
 import { failureFactsSchema } from "./failure-facts.js";
+import { inboxRowOf } from "./inbox-digest.js";
 import { answeredDraft, EMPTY_INBOX_DRAFT, type InboxDraft } from "./inbox-draft.js";
-import { knownAsk } from "./inbox-list-model.js";
+import { awaitsNod, knownAsk } from "./inbox-list-model.js";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -275,4 +276,25 @@ export function undeliveredTakenBack(now: InboxDraft, went: InboxDraft): InboxDr
     note: [went.note, now.note].filter((words) => words.trim() !== "").join("\n"),
     attachments: [...went.attachments, ...now.attachments],
   };
+}
+
+export function sentReplyWords({
+  text,
+  attachments,
+  answers,
+  revision,
+}: Pick<UndeliveredReply, "text" | "attachments" | "answers" | "revision">): string {
+  return JSON.stringify([
+    text,
+    attachments.map(({ name, mediaType, data }) => [name, mediaType, data]),
+    answers,
+    revision,
+  ]);
+}
+
+export function undeliveredRetryRevision(
+  item: InboxItem,
+  reply: Pick<UndeliveredReply, "revision">,
+): number | undefined {
+  return reply.revision ?? (awaitsNod(inboxRowOf(item)) ? item.revision : undefined);
 }

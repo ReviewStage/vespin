@@ -17,11 +17,14 @@ import { awaitsNod } from "@repo/features/inbox-list-model";
 import {
   BEHIND_UNDELIVERED,
   filesLost,
+  sentReplyWords,
   UNHEARD_UNDELIVERED,
   type UndeliveredFailure,
   type UndeliveredReply,
   undeliveredDraft,
   undeliveredOn,
+  undeliveredRetryRevision,
+  undeliveredTakenBack,
 } from "@repo/features/inbox-undelivered";
 import {
   INBOX_REPLY,
@@ -88,7 +91,7 @@ import { useInboxArrivals } from "./inbox-arrivals.js";
 import { type InboxBoardView, type InboxNote, inboxBoard } from "./inbox-model.js";
 import { undeliveredReplies } from "./inbox-undelivered.js";
 import { pendingOf } from "./item-thread-rows.js";
-import { type HeldUpdate, heldUpdateOver, joinedAhead } from "./refused-send.js";
+import { type HeldUpdate, heldUpdateOver } from "./refused-send.js";
 import { sentAttachments, useMessagesFromDevice } from "./thread-rows.js";
 import { INBOX_ITEMS_REACH, useInboxItems } from "./use-inbox-items.js";
 
@@ -348,10 +351,6 @@ interface ReplySent {
   readonly showLinked?: true | undefined;
 }
 
-function sentWords({ text, attachments, answers, revision }: ReplySent): string {
-  return JSON.stringify([text, attachments, answers, revision]);
-}
-
 function queuedReply(itemId: string, sent: ReplySent, key: string): QueuedReply {
   const { text, attachments, answers, revision, showLinked } = sent;
   const at = Date.now();
@@ -465,7 +464,18 @@ function caughtUp(item: InboxItem, draft: Pick<Draft, "revision">): boolean {
   return draft.revision === undefined || item.revision >= draft.revision;
 }
 
-function keptDraft(draft: InboxDraft, revision: number): Draft {
+function inboxDraftOf(draft: Draft): InboxDraft {
+  return {
+    choices: draft.choices,
+    values: draft.values,
+    note: draft.text,
+    attachments: inlineAttachmentsOf(draft.attachments),
+    steps: draft.steps,
+    press: draft.press,
+  };
+}
+
+function keptDraft(draft: InboxDraft, revision: number | undefined): Draft {
   return {
     revision,
     text: draft.note,
@@ -475,16 +485,6 @@ function keptDraft(draft: InboxDraft, revision: number): Draft {
     steps: draft.steps,
     press: draft.press,
   };
-}
-
-function withTakenBack(now: Draft, went: Draft): Draft {
-  if (holdsNothing(now)) return went;
-
-  return { ...(holdsPicks(now) ? now : went), ...joinedAhead(went, now) };
-}
-
-function draftOfUndelivered(item: InboxItem, reply: UndeliveredReply): Draft {
-  return keptDraft(undeliveredDraft(item.thread ?? [], reply), item.revision);
 }
 
 function holdsNothing(draft: Draft): boolean {
@@ -912,7 +912,7 @@ export function useHeldTaskInbox(input: {
 
       const sent = { ...message, showLinked };
 
-      const key = keyFor(attempts.current, item.id, sentWords(sent));
+      const key = keyFor(attempts.current, item.id, sentReplyWords(sent));
       note(item.id, undefined);
       writer.update(draftPlace(item, draftsOn), () => EMPTY_DRAFT);
       sendReply(item, queuedReply(item.id, sent, key), settled);
@@ -946,7 +946,7 @@ export function useHeldTaskInbox(input: {
       }
 
       undeliveredReplies.set((now) => now.filter((each) => each.key !== reply.key));
-      const revision = reply.revision ?? (awaitsNod(inboxRowOf(item)) ? item.revision : undefined);
+      const revision = undeliveredRetryRevision(item, reply);
       sendReply(item, queuedReply(item.id, { ...reply, revision }, reply.key));
     },
     [note, sendReply, fromDevice],
@@ -959,9 +959,16 @@ export function useHeldTaskInbox(input: {
       note(item.id, undefined);
 
       if (reply.startsThread !== true)
-        attempts.current.set(item.id, { key, words: sentWords(reply) });
-      const went = draftOfUndelivered(item, reply);
-      writer.update(draftPlace(item, draftsOn), (now) => withTakenBack(now, went));
+        attempts.current.set(item.id, { key, words: sentReplyWords(reply) });
+      const went = undeliveredDraft(item.thread ?? [], reply);
+      writer.update(draftPlace(item, draftsOn), (now) => {
+        const taken = undeliveredTakenBack(inboxDraftOf(now), went);
+
+        return {
+          ...now,
+          ...keptDraft(taken, holdsPicks(now) ? now.revision : item.revision),
+        };
+      });
     },
     [note, writer, draftsOn, letGo],
   );
@@ -1082,16 +1089,7 @@ function useInboxCardDrafts(
 
       const kept = now === undefined ? undefined : draftOfItem(now, item);
 
-      return kept === undefined
-        ? EMPTY_INBOX_DRAFT
-        : {
-            choices: kept.choices,
-            values: kept.values,
-            note: kept.text,
-            attachments: inlineAttachmentsOf(kept.attachments),
-            steps: kept.steps,
-            press: kept.press,
-          };
+      return kept === undefined ? EMPTY_INBOX_DRAFT : inboxDraftOf(kept);
     },
     [drafts, writer],
   );
