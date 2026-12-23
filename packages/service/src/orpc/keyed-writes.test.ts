@@ -62,6 +62,7 @@ import {
 } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
+import { expect } from "vitest";
 import { agentsProcedures } from "../agents/agents-procedures.js";
 import { sessionSandboxesLayer } from "../agents/session-sandboxes.js";
 import { AgentSandbox } from "../agents/terminal/agent-sandbox.js";
@@ -638,8 +639,8 @@ it.layer(getTestDB())("a keyed write whose key another request takes after its r
       const answer = yield* send(asked, randomUUID());
       yield* keyGivenBack(sql);
 
-      assert.deepEqual(answer, ALREADY_WRITTEN);
-      assert.equal(yield* landed, false);
+      expect(answer).toEqual(ALREADY_WRITTEN);
+      expect(yield* landed).toBe(false);
     }),
   );
 });
@@ -687,9 +688,9 @@ it.layer(getTestDB())("a task created again under its key while the first is sti
     Effect.gen(function* () {
       const { first, second, tasks } = yield* sentWhileFirstIsOpen(Effect.void);
 
-      assert.ok(Exit.isSuccess(first));
-      assert.ok(Result.isFailure(second) && second.failure instanceof WriteReceiptTaken);
-      assert.equal(tasks, 1);
+      expect(Exit.isSuccess(first)).toBe(true);
+      expect(second).toEqual(Result.fail(new WriteReceiptTaken()));
+      expect(tasks).toBe(1);
     }),
   );
 
@@ -697,9 +698,9 @@ it.layer(getTestDB())("a task created again under its key while the first is sti
     Effect.gen(function* () {
       const { first, second, tasks } = yield* sentWhileFirstIsOpen(Effect.fail("the write failed"));
 
-      assert.ok(Exit.isFailure(first));
-      assert.ok(Result.isSuccess(second));
-      assert.equal(tasks, 1);
+      expect(Exit.isFailure(first)).toBe(true);
+      expect(Result.isSuccess(second)).toBe(true);
+      expect(tasks).toBe(1);
     }),
   );
 });
