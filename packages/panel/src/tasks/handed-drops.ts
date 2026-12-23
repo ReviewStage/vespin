@@ -1,5 +1,5 @@
 import { DROP_PAYLOAD, type Dropped } from "@repo/ui";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 export interface HandedDrop {
   readonly files: readonly File[];
@@ -23,9 +23,11 @@ function joinedWords(was: string | undefined, now: string | undefined): string |
   return now === undefined ? was : `${was}\n${now}`;
 }
 
-export function forgetHandedDrops(): void {
-  handed.clear();
-  unheard.clear();
+export function useHandedDropsOwner(account: string | undefined): void {
+  useLayoutEffect(() => {
+    handed.clear();
+    unheard.clear();
+  }, [account]);
 }
 
 export function handDrop(to: string, drop: HandedDrop): boolean {

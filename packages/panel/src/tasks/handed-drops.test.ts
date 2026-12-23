@@ -5,16 +5,15 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import {
-  forgetHandedDrops,
   type HandedDrop,
   handDrop,
   handedOf,
   useDropsHanded,
   useHandedDrops,
+  useHandedDropsOwner,
 } from "./handed-drops.js";
 
 afterEach(() => {
-  forgetHandedDrops();
   vi.useRealTimers();
 });
 
@@ -103,6 +102,24 @@ test("a composer ready a minute after the drop still receives its files", () => 
 
   expect(page.took).toEqual([{ files: [picture], words: undefined }]);
   page.unmount();
+});
+
+function AccountWindow({ account, took }: { account: string; took: HandedDrop[] | undefined }) {
+  useHandedDropsOwner(account);
+
+  return took === undefined ? null : createElement(Composer, { to: "agent-shared", took });
+}
+
+test("a drop one account made never reaches the next account's composer", () => {
+  const took: HandedDrop[] = [];
+  const root = createRoot(document.createElement("div"));
+  act(() => root.render(createElement(AccountWindow, { account: "ada", took: undefined })));
+  handDrop("agent-shared", { files: [], words: "for ada" });
+
+  act(() => root.render(createElement(AccountWindow, { account: "grace", took })));
+
+  expect(took).toEqual([]);
+  act(() => root.unmount());
 });
 
 test("a blank drop hands nothing and opens nothing", () => {

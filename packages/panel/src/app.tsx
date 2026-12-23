@@ -110,7 +110,7 @@ import { ShellRoomContext, type StageRoom, useStageRoom } from "./stage-room.js"
 import { useSteadyDoor } from "./steady-door.js";
 import { useTaskListCollections } from "./task-list-collections.js";
 import { useTaskRoute } from "./task-route.js";
-import { forgetHandedDrops } from "./tasks/handed-drops.js";
+import { useHandedDropsOwner } from "./tasks/handed-drops.js";
 import { MediaCommentsProvider } from "./tasks/media-comments-context.js";
 import { MessageRevealProvider } from "./tasks/message-links.js";
 import { type RepositoryRemedyDoors, RepositoryRemedyProvider } from "./tasks/repository-remedy.js";
@@ -830,9 +830,9 @@ function AppWindow(): React.JSX.Element {
     void forgetAccountReads(queryClient);
     forgetUndo();
     forgetScreenSnapshots();
-    forgetHandedDrops();
   }, [queryClient, accountKey]);
   useTerminalsOwner(accountKey);
+  useHandedDropsOwner(accountKey);
   useToastsOwner(accountKey);
   useDraftsOwner(account?.status === ACCOUNT_STATUS.SIGNED_IN ? account : undefined);
   useDraftsCloudSync(
