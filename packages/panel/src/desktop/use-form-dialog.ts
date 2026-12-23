@@ -16,11 +16,22 @@ export interface FormDialog {
   act: Pick<DialogAct, "onPress" | "busy" | "disabled" | "landed" | "onShown">;
 }
 
-export function useFormDialog(confirm: DialogConfirm, valid: boolean): FormDialog {
+export function useFormDialog(
+  confirm: DialogConfirm,
+  valid: boolean,
+  subjectKey?: string | undefined,
+): FormDialog {
   const { stage, rejection } = confirm;
   const acting = stage === CONFIRM_STAGE.ACTING;
   const [wasActing, setWasActing] = useState(acting);
   const [landed, setLanded] = useState(false);
+  const [heldKey, setHeldKey] = useState(subjectKey);
+
+  if (heldKey !== subjectKey) {
+    setHeldKey(subjectKey);
+    setWasActing(false);
+    setLanded(false);
+  }
 
   if (acting !== wasActing) {
     setWasActing(acting);

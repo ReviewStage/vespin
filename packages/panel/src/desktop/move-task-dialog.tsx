@@ -249,7 +249,7 @@ export function useMoveTaskDialog(
     confirmFailure(FAILURE_SURFACE.TASK_MOVE),
   );
 
-  const form = useFormDialog(confirm, chosen !== undefined);
+  const form = useFormDialog(confirm, chosen !== undefined, task?.id);
 
   return {
     ask: offered
