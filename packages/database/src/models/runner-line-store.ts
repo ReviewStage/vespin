@@ -97,13 +97,37 @@ const insertLine = SqlSchema.findAll({
             .from(agentTable)
             .where(and(eq(agentTable.id, agentId), eq(agentTable.userId, userId))),
         )
-        .onConflictDoUpdate({
-          target: [runnerLine.agentId, runnerLine.lineId],
-          targetWhere: isNotNull(runnerLine.lineId),
-          set: {
-            launch: sql`case when ${runnerLine.launch} = ${ANY_LAUNCH} then excluded.launch else ${runnerLine.launch} end`,
-          },
+        .returning({ seq: runnerLine.seq }),
+    ),
+});
+
+const writeRelaunched = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    agentId: Schema.String,
+    launch: Schema.Number,
+    lineId: Schema.String,
+  }),
+  Result: Schema.Struct({ seq: Schema.Number }),
+  execute: ({ userId, agentId, launch, lineId }) =>
+    Database.use((db) =>
+      db
+        .update(runnerLine)
+        .set({
+          launch: sql`case when ${runnerLine.launch} = ${ANY_LAUNCH} then ${launch}::bigint else ${runnerLine.launch} end`,
         })
+        .where(
+          and(
+            eq(runnerLine.agentId, agentId),
+            eq(runnerLine.lineId, lineId),
+            exists(
+              queryBuilder
+                .select({ id: agentTable.id })
+                .from(agentTable)
+                .where(and(eq(agentTable.id, agentId), eq(agentTable.userId, userId))),
+            ),
+          ),
+        )
         .returning({ seq: runnerLine.seq }),
     ),
 });
@@ -652,6 +676,18 @@ export function queueRunnerLine(
       const now = yield* DateTime.nowAsDate;
       const before = new Date(now.getTime() - Duration.toMillis(RUNNER_LINE_EXPIRY));
       yield* deleteExpired({ userId, agentId: line.agentId, before });
+
+      const kept =
+        line.lineId === undefined
+          ? []
+          : yield* writeRelaunched({
+              userId,
+              agentId: line.agentId,
+              launch: line.launch,
+              lineId: line.lineId,
+            });
+
+      if (kept[0] !== undefined) return Option.some(kept[0].seq);
 
       const rows = yield* insertLine({
         userId,
