@@ -3760,6 +3760,69 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
+    "a message to a frozen runner whose sandbox does not wake in time is queued before the hand-over's deadline, and its delivery leaves one runner, which takes it",
+    () =>
+      Effect.gen(function* () {
+        const placed = runnerSandboxApi({ pauses: true, pauseKeepsMemory: true });
+
+        const sandboxes = onTwoProviders(runnerSandboxApi(), placed, {
+          ...memorySandboxEntry(SANDBOX_PROVIDER.SAIL, placed.memory, true),
+          sessionOf: (_instance, info) => String(info.createdAt.getTime()),
+        });
+
+        const { userId, agent } = yield* openAgent;
+        yield* placedOn(agent.id, SANDBOX_PROVIDER.SAIL);
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(placed, sandboxes)),
+        );
+
+        const opened = yield* deliveredOpen(
+          sessions,
+          yield* writtenLine(agent, "Fix the invitations."),
+        );
+
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* runnerTook(agent.id);
+        yield* openTurnsEnded(agent);
+
+        yield* runnerIdled({
+          target: { userId, conversationId: agent.conversationId },
+          sessionId: opened.sessionId,
+          sequence: 1,
+        }).pipe(Effect.provide(services(placed, sandboxes)));
+
+        const waking = yield* Deferred.make<void>();
+
+        const hung = registrySlowed((sandbox) => ({
+          ...sandbox,
+          resume: () => Effect.andThen(Deferred.succeed(waking, undefined), Effect.never),
+        })).pipe(Layer.provide(sandboxes));
+
+        const slowed = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(placed, Layer.merge(sandboxes, hung))),
+        );
+
+        const line = yield* writtenLine(agent, "Now the emails.");
+        const sending = yield* Effect.forkChild(slowed.send(opened.sessionId, line));
+        yield* Deferred.await(waking);
+        yield* TestClock.adjust(Duration.seconds(20));
+        const sent = sending.pollUnsafe();
+
+        assert.ok(sent !== undefined && Exit.isSuccess(sent));
+        assert.equal(sent.value.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        const [taking, ...others] = placed.commands.filter((command) => command.exitCode === null);
+        assert.ok(taking !== undefined);
+        const launched = yield* sandboxLaunch(userId, taking);
+
+        assert.deepEqual(others, []);
+        assert.ok(launched.texts.some((text) => text.includes("Now the emails.")));
+      }),
+  );
+
+  it.effect(
     "a turn lost while its sandbox was paused in place leaves no runner beside the one its next turn launches",
     () =>
       Effect.gen(function* () {

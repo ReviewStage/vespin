@@ -8,7 +8,7 @@ import {
 } from "@repo/features/inbox-live";
 import type { InboxItem, InboxMessage } from "@repo/features/inbox-wire";
 import { Effect, Option, Schema } from "effect";
-import type { LiveFailure, SyncStanding } from "./live-follow.js";
+import { answersWhole, type LiveFailure, type SyncStanding } from "./live-follow.js";
 
 const SHORT_READS = 4;
 
@@ -49,7 +49,7 @@ export function threadsLaid(
   held: (itemId: string) => readonly InboxMessage[] | undefined,
   read: InboxThreadRead,
 ): Effect.Effect<ThreadsLaid> {
-  if (standing?.past === undefined) {
+  if (answersWhole(standing)) {
     return Effect.succeed({ items: inboxOfLiveRows(rows), whole: true });
   }
 

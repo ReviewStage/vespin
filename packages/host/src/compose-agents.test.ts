@@ -3935,13 +3935,14 @@ it.effect(
 );
 
 it.effect(
-  "a whole answer of the account's items in pages is asked a page after another and kept on disk as every page named, an item kept before that no page carries let go with its messages and their words",
+  "a whole answer of the account's items in pages is asked a page after another and kept on disk as every page named, an item kept before that no page carries let go with its messages and their words, and so is a message its item's page leaves out",
   () =>
     Effect.gen(function* () {
       const root = yield* temporaryDirectoryScoped("compose-agents-stored-paged-");
       const heldMessage = "3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d";
       const otherMessage = "4b5c6d7e-8f9a-4b0c-9d1e-2f3a4b5c6d7e";
       const thirdMessage = "5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f";
+      const takenBack = "6d7e8f9a-0b1c-4d2e-9f3a-4b5c6d7e8f9a";
       const quit = yield* Scope.make();
       const first = yield* Scope.provide(quit)(keptLaunch(root));
       first.sealItems(LIVE_ANSWERED);
@@ -3949,9 +3950,16 @@ it.effect(
       yield* settled;
 
       first.live.items.set({
-        stamps: [stampOf(HELD_ITEM, TASK_ID)],
-        items: [{ ...ITEM_ROW, ...HELD_ITEM }],
-        messages: [messageRowOf(HELD_ITEM, heldMessage, 1)],
+        stamps: [stampOf(HELD_ITEM, TASK_ID), stampOf(OTHER_ITEM, OTHER_TASK_ID)],
+        items: [
+          { ...ITEM_ROW, ...HELD_ITEM },
+          { ...ITEM_ROW, ...OTHER_ITEM },
+        ],
+        messages: [
+          messageRowOf(HELD_ITEM, heldMessage, 1),
+          messageRowOf(OTHER_ITEM, otherMessage, 2),
+          messageRowOf(OTHER_ITEM, takenBack, 4),
+        ],
         files: [],
       });
 
@@ -3990,8 +3998,9 @@ it.effect(
           held: yield* searchedThreads(next, ["at 1"]),
           first: yield* searchedThreads(next, ["at 2"]),
           last: yield* searchedThreads(next, ["at 3"]),
+          takenBack: yield* searchedThreads(next, ["at 4"]),
         },
-        { held: [], first: [OTHER_ITEM.id], last: [third.id] },
+        { held: [], first: [OTHER_ITEM.id], last: [third.id], takenBack: [] },
       );
     }).pipe(Effect.provide(keptPlatform)),
 );

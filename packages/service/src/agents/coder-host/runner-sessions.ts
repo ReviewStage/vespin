@@ -2055,6 +2055,16 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
     const placeForSend = (sessionId: string, agent: Agent, handsOn: boolean) =>
       foundAwake(machine, userId, sessionId).pipe(
+        Effect.timeoutOrElse({
+          duration: CODER.SEND_REACH,
+          orElse: () =>
+            Effect.fail(
+              new SandboxUnavailable({
+                retryable: true,
+                detail: `waking a sandbox for a send outlasted ${Duration.format(CODER.SEND_REACH)}`,
+              }),
+            ),
+        }),
         Effect.map((found): SendPlace => ({ kind: SEND_PLACE.FOUND, found })),
         Effect.catchIf(
           (failure) => handsOn && cloudSandboxUnavailable(failure),
