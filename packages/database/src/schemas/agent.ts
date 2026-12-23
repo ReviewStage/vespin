@@ -40,8 +40,8 @@ import { createdAt, literal, timestamptz } from "./_helpers.js";
 import { accountProviderKey } from "./account-provider-key.js";
 import { organization, user } from "./auth.js";
 import { automation, automationRun } from "./automation.js";
+import { conversations } from "./conversation.js";
 import { device } from "./device.js";
-import { conversations } from "./storage.js";
 import { task } from "./task.js";
 
 export interface StoredAgentStep {

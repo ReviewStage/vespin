@@ -78,6 +78,7 @@ import { MANAGER_THREADS_CLAIMS, MANAGER_THREADS_READ } from "@repo/features/man
 import { MENTION_KIND, mentionMarkdown } from "@repo/features/mention-link";
 import {
   AGENT_LINE_PREVIEW_API_VERSION,
+  DELETED_AGENT_ID,
   messagePreviewAnswerSchema,
 } from "@repo/features/message-preview-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
@@ -2162,6 +2163,21 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
 
         expect(yield* previewed(owner, AGENT_LINE_PREVIEW_API_VERSION - 1)).toEqual(notFound);
         expect(yield* previewed(other, AGENT_LINE_PREVIEW_API_VERSION)).toEqual(notFound);
+
+        yield* Database.use((db) =>
+          db.update(messages).set({ senderAgentId: null }).where(eq(messages.clientId, messageId)),
+        );
+
+        const orphaned = readAnswer(
+          messagePreviewAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* previewed(owner, AGENT_LINE_PREVIEW_API_VERSION),
+        );
+
+        expect(orphaned.preview).toMatchObject({
+          authorAgentId: DELETED_AGENT_ID,
+          authorName: "Worker",
+        });
       }),
   );
 });

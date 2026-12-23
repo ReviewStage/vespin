@@ -21,62 +21,16 @@ import {
   pgTable,
   text,
   unique,
-  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import {
-  CONVERSATION_KIND,
-  type ConversationKind,
-  type ConversationRuntime,
-  type MessageSender,
-} from "../storage-vocabulary.js";
+import type { MessageSender } from "../storage-vocabulary.js";
 import { createdAt, literal, timestamptz } from "./_helpers.js";
+import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
+import { automation } from "./automation.js";
+import { conversations } from "./conversation.js";
 
-export const conversations = pgTable(
-  "conversations",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
-    kind: text("kind").$type<ConversationKind>().notNull(),
-    title: text("title"),
-    parentConversationId: uuid("parent_conversation_id").references(
-      (): AnyPgColumn => conversations.id,
-      { onDelete: "cascade" },
-    ),
-    runtimeSessionId: text("runtime_session_id"),
-    createdAt: createdAt(),
-    lastActivityAt: timestamptz("last_activity_at").notNull().defaultNow(),
-    nextMessageSeq: bigint("next_message_seq", { mode: "number" }).notNull().default(1),
-    journalRevision: bigint("journal_revision", { mode: "number" }).notNull().default(0),
-    label: text("label"),
-    expectsCompletion: boolean("expects_completion").notNull().default(true),
-    runtime: text("runtime").$type<ConversationRuntime>(),
-    nativeSession: text("native_session"),
-    nativeSequence: bigint("native_sequence", { mode: "number" }),
-    nativeProjection: jsonb("native_projection"),
-    rewoundRevision: bigint("rewound_revision", { mode: "number" }),
-    nativeRewind: text("native_rewind"),
-    nativeHanded: jsonb("native_handed"),
-    dispatchClaim: uuid("dispatch_claim"),
-    dispatchClaimedAt: timestamptz("dispatch_claimed_at"),
-    dispatchLine: uuid("dispatch_line"),
-  },
-  (table) => [
-    uniqueIndex("conversations_standing_main")
-      .on(table.userId)
-      .where(sql`${table.kind} = ${literal(CONVERSATION_KIND.MAIN)}`),
-    index("conversations_user_kind").on(table.userId, table.kind),
-    index("conversations_runtime_session")
-      .on(table.runtimeSessionId)
-      .where(sql`${table.runtimeSessionId} is not null`),
-    index("conversations_parent")
-      .on(table.parentConversationId)
-      .where(sql`${table.parentConversationId} is not null`),
-  ],
-);
+export { conversations } from "./conversation.js";
 
 export function turnlessUserLine(table: {
   readonly role: SQLWrapper;
@@ -124,12 +78,18 @@ export const messages = pgTable(
     senderUserId: text("sender_user_id").references(() => user.id, { onDelete: "set null" }),
     senderName: text("sender_name"),
     senderModel: text("sender_model"),
-    senderAgentId: uuid("sender_agent_id"),
-    senderAutomationId: uuid("sender_automation_id"),
+    senderAgentId: uuid("sender_agent_id").references((): AnyPgColumn => agentTable.id, {
+      onDelete: "set null",
+    }),
+    senderAutomationId: uuid("sender_automation_id").references((): AnyPgColumn => automation.id, {
+      onDelete: "set null",
+    }),
     viaClientId: text("via_client_id"),
     takenAfterStep: integer("taken_after_step"),
     withdrawnAt: timestamptz("withdrawn_at"),
-    awaitsTurnId: uuid("awaits_turn_id"),
+    awaitsTurnId: uuid("awaits_turn_id").references((): AnyPgColumn => turns.id, {
+      onDelete: "set null",
+    }),
   },
   (table) => [
     unique("messages_conversation_client").on(table.conversationId, table.clientId),
@@ -141,6 +101,15 @@ export const messages = pgTable(
       .on(table.conversationId, table.seq)
       .where(turnlessUserLine(table)),
     index("messages_turn").on(table.turnId).where(sql`${table.turnId} is not null`),
+    index("messages_awaits_turn")
+      .on(table.awaitsTurnId)
+      .where(sql`${table.awaitsTurnId} is not null`),
+    index("messages_sender_agent")
+      .on(table.senderAgentId)
+      .where(sql`${table.senderAgentId} is not null`),
+    index("messages_sender_automation")
+      .on(table.senderAutomationId)
+      .where(sql`${table.senderAutomationId} is not null`),
   ],
 );
 
@@ -181,7 +150,9 @@ export const turns = pgTable(
     endsBy: timestamptz("ends_by"),
     attempt: bigint("attempt", { mode: "number" }).notNull().default(0),
     cancelRequestKey: text("cancel_request_key"),
-    cancelRequestedBy: uuid("cancel_requested_by"),
+    cancelRequestedBy: uuid("cancel_requested_by").references((): AnyPgColumn => agentTable.id, {
+      onDelete: "set null",
+    }),
     fastRefused: boolean("fast_refused").notNull().default(false),
     descriptionNotesTaken: integer("description_notes_taken").notNull().default(0),
     snapshotCommit: text("snapshot_commit"),
@@ -192,6 +163,9 @@ export const turns = pgTable(
   },
   (table) => [
     index("turns_by_user").on(table.userId),
+    index("turns_cancel_requested_by")
+      .on(table.cancelRequestedBy)
+      .where(sql`${table.cancelRequestedBy} is not null`),
     index("turns_conversation_queued").on(
       table.conversationId,
       table.queuedAt.desc().nullsFirst(),

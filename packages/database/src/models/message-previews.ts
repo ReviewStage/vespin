@@ -1,6 +1,6 @@
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type StoreFailure } from "../core/query.js";
@@ -10,6 +10,7 @@ import { user } from "../schemas/auth.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { messages, standingLine } from "../schemas/storage.js";
+import { MESSAGE_SENDER } from "../storage-vocabulary.js";
 import { InstantColumnSchema } from "./columns.js";
 import { inboxMessageReachableBy } from "./inbox-message-reach.js";
 import { agentVisibleTo } from "./workspace-store.js";
@@ -102,7 +103,7 @@ export function readLinkedMessage(
 }
 
 const LinkedAgentLineSchema = Schema.Struct({
-  senderAgentId: Schema.String,
+  senderAgentId: Schema.NullOr(Schema.String),
   senderName: Schema.NullOr(Schema.String),
   text: Schema.String,
   placedAt: InstantColumnSchema,
@@ -135,7 +136,7 @@ const findLinkedAgentLine = SqlSchema.findOneOption({
             eq(agentTable.id, agentId),
             eq(messages.clientId, messageId),
             eq(messages.role, MESSAGE_ROLE.USER),
-            isNotNull(messages.senderAgentId),
+            eq(messages.sender, MESSAGE_SENDER.AGENT),
             sql`${messages.metadata} ->> 'channel' = ${MESSAGE_CHANNEL.AGENT_MESSAGE}`,
             standingLine(messages),
             agentVisibleTo(userId),

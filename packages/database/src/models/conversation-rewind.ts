@@ -32,7 +32,7 @@ import { transactionArmingDueChecks } from "./due-checks.js";
 import { switchKeysAlone } from "./handed-switch.js";
 import { deleteRewoundManagerChat } from "./manager-chat-messages.js";
 import { QUIET_TASK_SUBJECT, quietTaskChecksArmed } from "./task-stalls.js";
-import { settleKeptTurn } from "./turn-state.js";
+import { deleteTurns, settleKeptTurn } from "./turn-state.js";
 import type { ConversationTarget } from "./writer.js";
 
 export const REWIND_REFUSAL = {
@@ -197,16 +197,6 @@ const deleteCutChat = (target: ConversationTarget, cut: typeof CutRowsSchema.Typ
       lineKeys: lines.flatMap((line) => (line.lineKey === null ? [] : [line.lineKey])),
     });
   });
-
-const deleteTurns = SqlSchema.void({
-  Request: Schema.Struct({ conversationId: Schema.String, turnIds: Schema.Array(Schema.String) }),
-  execute: ({ conversationId, turnIds }) =>
-    Database.use((db) =>
-      db
-        .delete(turns)
-        .where(and(eq(turns.conversationId, conversationId), inArray(turns.id, [...turnIds]))),
-    ),
-});
 
 const markRewound = SqlSchema.void({
   Request: Schema.Struct({
@@ -448,7 +438,7 @@ const cut = (target: ConversationTarget, messageId: string, place: number) =>
       yield* expireTurnApprovals(conversationId, first, new Date(yield* Clock.currentTimeMillis));
     }
 
-    if (dropped.length > 0) yield* deleteTurns({ conversationId, turnIds: dropped });
+    if (dropped.length > 0) yield* deleteTurns(conversationId, dropped);
 
     if (turnIds.length > 0) {
       yield* quietTaskChecksArmed(QUIET_TASK_SUBJECT.CONVERSATION, conversationId);
