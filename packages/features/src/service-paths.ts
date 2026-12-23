@@ -173,6 +173,7 @@ export const HOSTED_SERVICE_PATH = {
   GITHUB_CONNECT_CLAIM: "/api/github/connect/claim",
   GITHUB_TOKEN: "/api/github/token",
   GITHUB_TOKEN_REPOSITORIES: "/api/github/token-repositories",
+  GITHUB_TOKEN_REPOSITORIES_SET: "/api/github/token-repositories/set",
   GITHUB_APP_REPOSITORIES: "/api/github/app-repositories",
   GITHUB_CONNECTION: "/api/github/connection",
   GITHUB_DISCONNECT: "/api/github/disconnect",

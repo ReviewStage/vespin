@@ -101,7 +101,9 @@ export const MEMBER_MCP_COVERAGE = {
   [MEMBER_MCP_TOOL.LIST_AGENT_PORTS]: { agentPorts: ["list", "shared"] },
   [MEMBER_MCP_TOOL.SHARE_AGENT_PORT]: { agentPorts: ["share", "unshare"] },
   [MEMBER_MCP_TOOL.LIST_REPOSITORIES]: { github: ["repositories", "tokenRepositories"] },
-  [MEMBER_MCP_TOOL.SET_TOKEN_REPOSITORY]: { github: ["setTokenRepository"] },
+  [MEMBER_MCP_TOOL.SET_TOKEN_REPOSITORY]: {
+    github: ["setTokenRepository", "setTokenRepositories"],
+  },
   [MEMBER_MCP_TOOL.READ_REPOSITORY_FILE]: { github: ["repositoryFile"], taskFiles: ["file"] },
   [MEMBER_MCP_TOOL.LIST_REPOSITORY_FOLDER]: { github: ["repositoryTree"], taskFiles: ["tree"] },
   [MEMBER_MCP_TOOL.LIST_REPOSITORY_SKILLS]: { github: ["repositorySkills"] },

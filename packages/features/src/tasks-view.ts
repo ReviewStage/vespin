@@ -105,6 +105,7 @@ import {
   workspaceRenameRequestSchema,
   workspaceSchema,
   workspaceSlugSetRequestSchema,
+  workspaceTokenRepositoriesRequestSchema,
   workspaceTokenRepositoryRequestSchema,
   workspaceTransferSchema,
 } from "./workspace-wire.js";
@@ -899,6 +900,12 @@ export const tasksWorkspaceTokenRepositorySetParamsSchema = workspaceTokenReposi
 
 export type TasksWorkspaceTokenRepositorySetParams =
   typeof tasksWorkspaceTokenRepositorySetParamsSchema.Type;
+
+export const tasksWorkspaceTokenRepositoriesSetParamsSchema =
+  workspaceTokenRepositoriesRequestSchema;
+
+export type TasksWorkspaceTokenRepositoriesSetParams =
+  typeof tasksWorkspaceTokenRepositoriesSetParamsSchema.Type;
 
 export const tasksWorkspaceAppRepositorySetParamsSchema = workspaceAppRepositoryRequestSchema;
 

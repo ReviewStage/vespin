@@ -35,6 +35,7 @@ import {
   tasksWorkspaceSentryDisconnectParamsSchema,
   tasksWorkspaceSlugSetParamsSchema,
   tasksWorkspaceTokenRepositoriesParamsSchema,
+  tasksWorkspaceTokenRepositoriesSetParamsSchema,
   tasksWorkspaceTokenRepositorySetParamsSchema,
   tasksWorkspaceTransferParamsSchema,
   workspacePeopleFollowSchema,
@@ -231,6 +232,13 @@ export const WORKSPACE_ACTS = declaredActs({
   }),
   WORKSPACE_TOKEN_REPOSITORY_SET: hostAct({
     input: tasksWorkspaceTokenRepositorySetParamsSchema,
+    output: EffectSchema.Array(workspaceTokenRepositorySchema),
+    refusal: "Could not change that workspace's repositories on this system.",
+    panelOnly: true,
+    door: ACT.ROW_WRITE,
+  }),
+  WORKSPACE_TOKEN_REPOSITORIES_SET: hostAct({
+    input: tasksWorkspaceTokenRepositoriesSetParamsSchema,
     output: EffectSchema.Array(workspaceTokenRepositorySchema),
     refusal: "Could not change that workspace's repositories on this system.",
     panelOnly: true,

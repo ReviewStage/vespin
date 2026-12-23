@@ -28,6 +28,7 @@ import {
 } from "../task-wire.js";
 import {
   workspaceAppRepositoryRequestSchema,
+  workspaceTokenRepositoriesRequestSchema,
   workspaceTokenRepositoryRequestSchema,
 } from "../workspace-wire.js";
 import { bodyCap, declaredProcedure, exactInput, refuses } from "./base.js";
@@ -36,6 +37,8 @@ import { taskFileQueryFields } from "./task-files.js";
 const CLAIM_BODY_BYTES = 1_024;
 
 const TOKEN_REPOSITORY_BODY_BYTES = 1_024;
+
+const TOKEN_REPOSITORIES_BODY_BYTES = 128 * 1_024;
 
 const APP_REPOSITORY_BODY_BYTES = TOKEN_REPOSITORY_BODY_BYTES;
 
@@ -103,6 +106,14 @@ export const githubContract = {
     .meta(bodyCap(TOKEN_REPOSITORY_BODY_BYTES))
     .meta(openapi({ method: HTTP_METHOD.PUT, path: HOSTED_SERVICE_PATH.GITHUB_TOKEN_REPOSITORIES }))
     .input(exactInput(workspaceTokenRepositoryRequestSchema))
+    .output(EffectSchema.flip(workspaceTokenRepositoriesAnswerSchema)),
+  setTokenRepositories: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED))
+    .meta(bodyCap(TOKEN_REPOSITORIES_BODY_BYTES))
+    .meta(
+      openapi({ method: HTTP_METHOD.PUT, path: HOSTED_SERVICE_PATH.GITHUB_TOKEN_REPOSITORIES_SET }),
+    )
+    .input(exactInput(workspaceTokenRepositoriesRequestSchema))
     .output(EffectSchema.flip(workspaceTokenRepositoriesAnswerSchema)),
   setAppRepository: declaredProcedure
     .errors(refuses(HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED))

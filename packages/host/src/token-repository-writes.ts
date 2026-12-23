@@ -1,5 +1,5 @@
 import type { WorkspaceTokenRepository } from "@repo/features/github-repositories-wire";
-import type { TasksWorkspaceTokenRepositorySetParams } from "@repo/features/tasks-view";
+import type { TasksWorkspaceTokenRepositoriesSetParams } from "@repo/features/tasks-view";
 import {
   type EntityPool,
   ephemeral,
@@ -36,13 +36,13 @@ const TOKEN_REPOSITORIES: RowKind<TokenRepositoriesRow, TokenRepositoriesChange>
   },
 };
 
-interface TokenRepositorySet extends TasksWorkspaceTokenRepositorySetParams {
+interface TokenRepositoriesSet extends TasksWorkspaceTokenRepositoriesSetParams {
   readonly addedBy: string;
   readonly addedAt: number;
   readonly session: number;
 }
 
-type TokenRepositorySetWritten<Answer> =
+type TokenRepositoriesSetWritten<Answer> =
   | { readonly answer: Answer; readonly repositories: readonly WorkspaceTokenRepository[] }
   | { readonly refused: Answer };
 
@@ -58,28 +58,27 @@ export interface TokenRepositoryWritesDependencies {
 
 export interface TokenRepositoryWrites {
   readonly drawn: (lists: AppTokenRepositories) => AppTokenRepositories;
-  readonly set: <Answer>(
-    send: (set: TokenRepositorySet) => Effect.Effect<TokenRepositorySetWritten<Answer>>,
+  readonly set: <Answer, Input extends TokenRepositoriesSet>(
+    send: (set: Input) => Effect.Effect<TokenRepositoriesSetWritten<Answer>>,
     unsent: Answer,
-  ) => WriteDeclaration<TokenRepositoriesRow, TokenRepositoriesChange, TokenRepositorySet, Answer>;
+  ) => WriteDeclaration<TokenRepositoriesRow, TokenRepositoriesChange, Input, Answer>;
   readonly session: () => number;
   readonly letGo: Effect.Effect<void>;
 }
 
-function names(repository: WorkspaceTokenRepository, fullName: string): boolean {
-  return repository.fullName.toLowerCase() === fullName.toLowerCase();
-}
+function listedAfter(set: TokenRepositoriesSet): TokenRepositoriesChange["listed"] {
+  const { addedBy, addedAt } = set;
+  const named = new Set(set.repositories.map((fullName) => fullName.toLowerCase()));
 
-function listedAfter(set: TokenRepositorySet): TokenRepositoriesChange["listed"] {
   return (repositories) => {
-    const kept = repositories.filter((each) => !names(each, set.repository));
+    if (!set.added) return repositories.filter((each) => !named.has(each.fullName.toLowerCase()));
+    const listed = new Set(repositories.map((each) => each.fullName.toLowerCase()));
 
-    if (!set.added) return kept.length === repositories.length ? repositories : kept;
+    const arrived = set.repositories
+      .filter((fullName) => !listed.has(fullName.toLowerCase()))
+      .map((fullName) => ({ fullName, addedBy, addedAt, removable: true }));
 
-    if (kept.length !== repositories.length) return repositories;
-    const { repository: fullName, addedBy, addedAt } = set;
-
-    return [{ fullName, addedBy, addedAt, removable: true }, ...repositories];
+    return [...arrived, ...repositories];
   };
 }
 
@@ -106,15 +105,10 @@ export function tokenRepositoryWrites(
         beside.standing().map((change) => ({ key: change.workspaceId, change: change.listed })),
       );
 
-    const set = <Answer>(
-      send: (set: TokenRepositorySet) => Effect.Effect<TokenRepositorySetWritten<Answer>>,
+    const set = <Answer, Input extends TokenRepositoriesSet>(
+      send: (set: Input) => Effect.Effect<TokenRepositoriesSetWritten<Answer>>,
       unsent: Answer,
-    ): WriteDeclaration<
-      TokenRepositoriesRow,
-      TokenRepositoriesChange,
-      TokenRepositorySet,
-      Answer
-    > => ({
+    ): WriteDeclaration<TokenRepositoriesRow, TokenRepositoriesChange, Input, Answer> => ({
       kind: TOKEN_REPOSITORIES,
       keys: ({ workspaceId }) => [workspaceId],
       change: (input) => {

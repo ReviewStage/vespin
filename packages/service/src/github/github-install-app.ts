@@ -1,14 +1,12 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { recordGitHubApprovalRequest } from "@repo/database/models/github-approval-request-store";
 import { workspaceOf } from "@repo/database/models/workspace-store";
-import { setWorkspaceAppRepositoryChecked } from "@repo/database/models/workspace-unchecked-app-repository-store";
 import {
   GITHUB_INSTALL_STATUS,
   type GitHubInstallStatus,
   githubInstallLandingPath,
   HOSTED_SERVICE_PATH,
 } from "@repo/features";
-import { byLastPushed } from "@repo/features/github-repositories-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { generateRandomString } from "better-auth/crypto";
 import { DateTime, Effect, Layer, Option } from "effect";
@@ -170,26 +168,6 @@ const authorizedInstallation = /* @__PURE__ */ Effect.fn("web/authorizedInstalla
   return Option.some({ installationId, accountId, accountLogin, accountType, suspended });
 });
 
-const checkNewestOnly = (userId: string, organizationId: string) =>
-  Effect.gen(function* () {
-    const app = yield* GitHubApp;
-    const listed = yield* app.workspaceListing(organizationId);
-
-    if (Option.isNone(listed)) return;
-    const [, ...older] = [...listed.value.repositories].sort(byLastPushed);
-    const now = yield* DateTime.nowAsDate;
-
-    yield* Effect.forEach(
-      older,
-      (one) => setWorkspaceAppRepositoryChecked(userId, organizationId, one.fullName, false, now),
-      { discard: true },
-    );
-  }).pipe(
-    Effect.catch((failure) =>
-      Effect.logWarning("A first install's repositories stayed all checked.", failure),
-    ),
-  );
-
 const connectInstallation = /* @__PURE__ */ Effect.fn("web/connectInstallation")(function* (
   seams: InstallCallbackSeams,
   request: Request,
@@ -232,8 +210,6 @@ const connectInstallation = /* @__PURE__ */ Effect.fn("web/connectInstallation")
     linked === LINK_OUTCOME.LINKED &&
     !held.some((each) => each.installationId === installationId)
   ) {
-    if (held.length === 0) yield* checkNewestOnly(userId, organizationId);
-
     yield* recordServerEvent(
       SERVER_EVENT.GITHUB_APP_INSTALL,
       { userId, workspaceId: organizationId },

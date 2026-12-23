@@ -14,6 +14,12 @@ import {
   rovingItem,
   useRovingKeys,
 } from "../roving-keys/roving-keys.js";
+import {
+  CHOICE_BOX_CORNER,
+  CHOICE_BOX_FRAME,
+  CHOICE_BOX_MARK,
+  CHOICE_BOX_MARK_INK,
+} from "./choice-box.js";
 
 export const CHOICE_SELECT = {
   ONE: "one",
@@ -71,8 +77,10 @@ const ROW_LOOK = {
 
 const ROW_ACROSS = "flex-[1_1_0] items-start";
 
-const CONTROL =
-  "ui-choice-control inline-grid flex-none place-items-center size-4 box-border border-[1.5px] border-solid transition-[background-color,border-color] duration-(--ui-duration-hover) ease-motion-exit";
+const CONTROL = cn(
+  "ui-choice-control inline-grid flex-none place-items-center box-border border-solid transition-[background-color,border-color] duration-(--ui-duration-hover) ease-motion-exit",
+  CHOICE_BOX_FRAME,
+);
 
 const CONTROL_ACCENT_FILL = "border-accent-fill bg-accent-fill";
 
@@ -80,12 +88,12 @@ const CONTROL_TONE_FILL = "border-tone-ink bg-tone-ink";
 
 const CONTROL_MARK = {
   radio: "after:size-1.5 after:rounded-[50%] after:content-['']",
-  box: "after:w-2 after:h-1 after:mt-[-2px] after:border-b-2 after:border-l-2 after:[transform:rotate(-45deg)] after:content-['']",
+  box: CHOICE_BOX_MARK,
 } as const;
 
 const CONTROL_INK = {
   radio: { accent: "after:bg-on-accent", toned: "after:bg-ground" },
-  box: { accent: "after:border-on-accent", toned: "after:border-ground" },
+  box: { accent: CHOICE_BOX_MARK_INK, toned: "after:border-ground" },
 } as const;
 
 const PILL_MARK =
@@ -309,7 +317,7 @@ function ChoiceControl({
     <span
       className={cn(
         CONTROL,
-        radio ? "rounded-[50%]" : "rounded-choice-box",
+        radio ? "rounded-[50%]" : CHOICE_BOX_CORNER,
         inCard
           ? "mt-0 self-center [:disabled>&]:opacity-disabled"
           : "self-start mt-[calc((var(--ui-type-body-leading)-var(--ui-space-16))/2)]",

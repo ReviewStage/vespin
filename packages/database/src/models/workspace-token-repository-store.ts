@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, not, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, not, or, type SQL, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
@@ -17,6 +17,13 @@ export interface WorkspaceTokenRepositoryRow {
   readonly repository: string;
   readonly addedByUserId: string;
   readonly addedAt: number;
+}
+
+function namedAnyRepository(repositories: readonly string[]): SQL {
+  return inArray(
+    sql`lower(${workspaceTokenRepository.repository})`,
+    repositories.map((repository) => repository.toLowerCase()),
+  );
 }
 
 function namedRepository(repository: string): SQL {
@@ -74,8 +81,10 @@ const findAdder = SqlSchema.findOneOption({
     ),
 });
 
-const deleteLeftRow = SqlSchema.void({
-  Request: Schema.Struct({ organizationId: Schema.String, repository: Schema.String }),
+const RepositoriesSchema = Schema.Array(Schema.String);
+
+const deleteLeftRows = SqlSchema.void({
+  Request: Schema.Struct({ organizationId: Schema.String, repositories: RepositoriesSchema }),
   execute: (key) =>
     Database.use((db) =>
       db
@@ -83,31 +92,40 @@ const deleteLeftRow = SqlSchema.void({
         .where(
           and(
             eq(workspaceTokenRepository.organizationId, key.organizationId),
-            namedRepository(key.repository),
+            namedAnyRepository(key.repositories),
             not(ADDER_STANDS),
           ),
         ),
     ),
 });
 
-const insertRow = SqlSchema.void({
-  Request: Schema.Struct({ ...KeySchema.fields, now: Schema.Date }),
+const insertRows = SqlSchema.void({
+  Request: Schema.Struct({
+    ...PlaceSchema.fields,
+    repositories: RepositoriesSchema,
+    now: Schema.Date,
+  }),
   execute: (write) =>
     Database.use((db) =>
       db
         .insert(workspaceTokenRepository)
-        .values({
-          organizationId: write.organizationId,
-          repository: write.repository,
-          addedByUserId: write.userId,
-          addedAt: write.now,
-        })
+        .values(
+          write.repositories.map((repository) => ({
+            organizationId: write.organizationId,
+            repository,
+            addedByUserId: write.userId,
+            addedAt: write.now,
+          })),
+        )
         .onConflictDoNothing(),
     ),
 });
 
-const deleteRow = SqlSchema.void({
-  Request: Schema.Struct({ ...KeySchema.fields, addedByUserId: Schema.String }),
+const deleteRows = SqlSchema.void({
+  Request: Schema.Struct({
+    ...PlaceSchema.fields,
+    rows: Schema.Array(Schema.Struct({ repository: Schema.String, addedByUserId: Schema.String })),
+  }),
   execute: (key) =>
     Database.use((db) =>
       db
@@ -115,8 +133,14 @@ const deleteRow = SqlSchema.void({
         .where(
           and(
             eq(workspaceTokenRepository.organizationId, key.organizationId),
-            namedRepository(key.repository),
-            eq(workspaceTokenRepository.addedByUserId, key.addedByUserId),
+            or(
+              ...key.rows.map((row) =>
+                and(
+                  namedRepository(row.repository),
+                  eq(workspaceTokenRepository.addedByUserId, row.addedByUserId),
+                ),
+              ),
+            ),
             workspaceReachableBy(key.userId, workspaceTokenRepository.organizationId),
           ),
         ),
@@ -136,17 +160,19 @@ export function listWorkspaceTokenRepositories(
   );
 }
 
-export function addWorkspaceTokenRepository(
+export function addWorkspaceTokenRepositories(
   userId: string,
   organizationId: string,
-  repository: string,
+  repositories: readonly string[],
   now: Date,
 ): TaskStoreEffect<void> {
+  if (repositories.length === 0) return Effect.void;
+
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.andThen(
-        deleteLeftRow({ organizationId, repository }),
-        insertRow({ userId, organizationId, repository, now }),
+        deleteLeftRows({ organizationId, repositories }),
+        insertRows({ userId, organizationId, repositories, now }),
       ),
     ),
   );
@@ -163,11 +189,12 @@ export function workspaceTokenRepositoryAdder(
   );
 }
 
-export function removeWorkspaceTokenRepository(
+export function removeWorkspaceTokenRepositories(
   userId: string,
   organizationId: string,
-  repository: string,
-  addedByUserId: string,
+  rows: readonly Pick<WorkspaceTokenRepositoryRow, "repository" | "addedByUserId">[],
 ): TaskStoreEffect<void> {
-  return deleteRow({ userId, organizationId, repository, addedByUserId });
+  if (rows.length === 0) return Effect.void;
+
+  return deleteRows({ userId, organizationId, rows });
 }
