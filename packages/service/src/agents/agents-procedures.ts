@@ -89,6 +89,7 @@ import {
   writeReceiptMiddleware,
 } from "../orpc/base.js";
 import type { ModelChoiceRefused } from "../providers/model-catalog.js";
+import { refreshLiveActivitiesAfterResponse } from "../push/live-activities.js";
 import { pushedManagerSlackApp } from "../slack/slack-manager-app-procedures.js";
 import { agentChoiceWritten, archivedAgent, changedAgent, hostedChange } from "./agent-change.js";
 import {
@@ -339,6 +340,8 @@ const remindedThread = /* @__PURE__ */ Effect.fnUntraced(function* (
               : remindThreadMessage(userId, thread, found.value, new Date(until)),
         ),
   );
+
+  yield* refreshLiveActivitiesAfterResponse([userId]);
 
   return { thread: root, remindAt: until, ...(txid === undefined ? undefined : { txid }) };
 });

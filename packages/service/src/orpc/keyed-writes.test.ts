@@ -18,7 +18,9 @@ import { listRepositoryPins } from "@repo/database/models/repository-pin-store";
 import { listTaskSections } from "@repo/database/models/task-section-store";
 import { readTask } from "@repo/database/models/task-store";
 import { readThreadMarks, type ThreadReadMark } from "@repo/database/models/thread-reads";
+import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   fakeWorkspaceSeams,
@@ -45,7 +47,7 @@ import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
-import type { WireBoundaryInput } from "@repo/wire";
+import { TURN_ORIGIN, TURN_STATUS, type WireBoundaryInput } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Clock, type Context, Duration, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
@@ -64,7 +66,8 @@ import {
   readInboxItem,
 } from "../inbox/inbox-store.js";
 import { laterProcedures } from "../later/later-procedures.js";
-import type { ApnsSender } from "../push/apns.js";
+import { APNS_PUSH_TYPE, type ApnsSender } from "../push/apns.js";
+import { LIVE_ACTIVITY_CAUSE, refreshLiveActivity } from "../push/live-activities.js";
 import type { WebServices } from "../runtime.js";
 import { saveNotes } from "../tasks/description-notes.js";
 import { taskSectionsProcedures } from "../tasks/task-sections-procedures.js";
@@ -170,6 +173,7 @@ const chatted = (userId: string) =>
       .where(eq(inboxMessage.chatId, root));
 
     return {
+      manager,
       path: `/api/agents/${manager.id}/chat-threads/${root}`,
       marked,
       subject: { kind: LATER_SUBJECT.MESSAGE, agentId: manager.id, chatId: root },
@@ -653,5 +657,60 @@ it.layer(getTestDB())("a keyed write that leaves nothing written", (it) => {
           body: { error: HOSTED_API_ERROR.ALREADY_WRITTEN },
         });
       }),
+  );
+});
+
+it.layer(getTestDB())("a reminder on a Manager's thread that holds a waiting ask", (it) => {
+  it.effect("takes the ask off its member's live activity, and clearing it puts the ask back", () =>
+    Effect.gen(function* () {
+      const userId = yield* openTokenMember();
+      const { manager, messageId, path } = yield* chatted(userId);
+      const itemId = yield* openInboxItem(userId, manager.organizationId, null, manager.id, true);
+      const db = yield* Database;
+      yield* db.update(inboxMessage).set({ itemId }).where(eq(inboxMessage.id, messageId));
+      yield* db
+        .update(inboxItem)
+        .set({ openAskMessageId: messageId })
+        .where(eq(inboxItem.id, itemId));
+
+      const now = new Date(yield* Clock.currentTimeMillis);
+      yield* db.insert(turns).values({
+        userId,
+        conversationId: manager.conversationId,
+        origin: TURN_ORIGIN.TYPED,
+        status: TURN_STATUS.RUNNING,
+        queuedAt: now,
+        startedAt: now,
+      });
+
+      const phone = recordingApnsSender();
+      const device = { token: randomUUID(), environment: PUSH_ENVIRONMENT.PRODUCTION };
+      yield* registerPushDevice(userId, { ...device, bundleId: "dev.vespin.ios" });
+      yield* registerLiveActivityToken(userId, device, LIVE_ACTIVITY_TOKEN.START, randomUUID());
+
+      yield* refreshLiveActivity(userId, LIVE_ACTIVITY_CAUSE.ASKED).pipe(
+        Effect.provide(phone.layer),
+      );
+
+      yield* registerLiveActivityToken(userId, device, LIVE_ACTIVITY_TOKEN.ACTIVITY, randomUUID());
+
+      const send = yield* sending(userId, phone.layer);
+
+      const remind = (until: number | null) =>
+        Effect.andThen(
+          TestClock.adjust(Duration.minutes(1)),
+          send({ method: "PUT", path: `${path}/remind`, body: { until } }, randomUUID()),
+        );
+
+      const until = (yield* Clock.currentTimeMillis) + Duration.toMillis(Duration.hours(1));
+      const answers = [yield* remind(until), yield* remind(null)];
+
+      expect(answers.map(succeeded)).toEqual([true, true]);
+      expect(
+        phone.sent
+          .filter((push) => push.pushType === APNS_PUSH_TYPE.LIVE_ACTIVITY)
+          .map((push) => push.payload.aps["content-state"]?.waiting),
+      ).toEqual([1, 0, 1]);
+    }),
   );
 });
