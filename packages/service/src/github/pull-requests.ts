@@ -513,16 +513,7 @@ function readChecks<A>(
     checks: [],
   };
 
-  return githubRead(request, schema).pipe(
-    Effect.map(tally),
-    Effect.catchTag("GitHubNotFound", () => Effect.succeed(none)),
-    Effect.catchTag("GitHubForbidden", () =>
-      Effect.as(
-        Effect.logWarning(`the GitHub App may not read a head's ${what}; the checks read as none`),
-        none,
-      ),
-    ),
-  );
+  return readOr(what, Effect.map(githubRead(request, schema), tally), none);
 }
 
 export function headChecksOf(
@@ -1411,18 +1402,7 @@ function readListed<A>(
   schema: Schema.Decoder<A>,
   checksOf: (answer: A) => readonly PullRequestCheck[],
 ): Read<readonly PullRequestCheck[]> {
-  const none: readonly PullRequestCheck[] = [];
-
-  return githubRead(request, schema).pipe(
-    Effect.map(checksOf),
-    Effect.catchTag("GitHubNotFound", () => Effect.succeed(none)),
-    Effect.catchTag("GitHubForbidden", () =>
-      Effect.as(
-        Effect.logWarning(`the GitHub App may not read a head's ${what}; none are listed`),
-        none,
-      ),
-    ),
-  );
+  return readOr(what, Effect.map(githubRead(request, schema), checksOf), []);
 }
 
 interface EntryWords {
