@@ -52,7 +52,7 @@ import { type SettingsDoors, useSettingsPanel, useShownUpdate } from "./app-sett
 import { useAutomationsRoute } from "./automations-route.js";
 import { useBillingShown, useOpenTaskBilling } from "./billing.js";
 import { StandingCallProvider } from "./call/standing-call.js";
-import { useDraftsCloudSync, useDraftsOwner } from "./composer-drafts.js";
+import { useDraftsOwner } from "./composer-drafts.js";
 import { ServiceReachedByWindow } from "./connection.js";
 import { DemoStrip } from "./demo-banner.js";
 import { DemoInvite } from "./demo-invite.js";
@@ -134,6 +134,7 @@ import { useReadyToast, useUpdatedToast } from "./update-toast.js";
 import { useAccountGitHub } from "./use-account-github.js";
 import { useActiveBeat } from "./use-active-beat.js";
 import {
+  appStateIn,
   selectAccount,
   selectAdminAccess,
   selectAdminAccessPending,
@@ -835,10 +836,16 @@ function AppWindow(): React.JSX.Element {
   useHandedDropsOwner(accountKey);
   useToastsOwner(accountKey);
   useDraftsOwner(account?.status === ACCOUNT_STATUS.SIGNED_IN ? account : undefined);
-  useDraftsCloudSync(
-    account?.status === ACCOUNT_STATUS.SIGNED_IN ? account.id : undefined,
-    taskListCollections,
-  );
+  const fixtureMode = run?.fixtureMode === true;
+  useEffect(() => {
+    if (!fixtureMode || accountKey === undefined) return;
+
+    void import("./tasks/fixture-drafts.js").then(({ keepFixtureDrafts }) => {
+      const state = appStateIn(queryClient);
+
+      if (state !== undefined) keepFixtureDrafts(state);
+    });
+  }, [queryClient, fixtureMode, accountKey]);
   useDescriptionWordsOwner();
   const settingsRoute = useRef<SettingsRoute | undefined>(undefined);
   const [feedbackKind, setFeedbackKind] = useState<FeedbackKind>();

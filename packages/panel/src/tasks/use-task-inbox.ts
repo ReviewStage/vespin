@@ -11,7 +11,6 @@ import {
   INBOX_SCOPE_KIND,
 } from "@repo/features/agent-view";
 import { type AgentAttachment, inlineAttachmentsOf } from "@repo/features/agent-wire";
-import type { ComposerDraftClear } from "@repo/features/composer-draft-clear";
 import {
   type InboxFields,
   inboxAskingThread,
@@ -67,6 +66,7 @@ import {
   type Draft,
   type DraftPlace,
   draftOfItem,
+  EMPTY_DRAFT,
   foldAskDrafts,
   holdsPicks,
   inboxItemPlace,
@@ -76,6 +76,7 @@ import {
   useInboxDraftStandings,
   useInboxDraftsBeside,
   useThreadPicksStandings,
+  withoutPicks,
 } from "../composer-drafts.js";
 import {
   holderInboxQuery,
@@ -350,7 +351,6 @@ interface ReplySent {
   readonly answers?: InboxAnswers | undefined;
   readonly revision?: number | undefined;
   readonly showLinked?: true | undefined;
-  readonly clearsDraft?: ComposerDraftClear | undefined;
 }
 
 function sentWords({ text, attachments, answers, revision }: ReplySent): string {
@@ -358,7 +358,7 @@ function sentWords({ text, attachments, answers, revision }: ReplySent): string 
 }
 
 function queuedReply(itemId: string, sent: ReplySent, key: string): QueuedReply {
-  const { text, attachments, answers, revision, showLinked, clearsDraft } = sent;
+  const { text, attachments, answers, revision, showLinked } = sent;
   const at = Date.now();
 
   return {
@@ -369,7 +369,6 @@ function queuedReply(itemId: string, sent: ReplySent, key: string): QueuedReply 
       ...(answers === undefined ? undefined : { answers }),
       ...(revision === undefined ? undefined : { revision }),
       ...(showLinked === undefined ? undefined : { showLinked }),
-      ...(clearsDraft === undefined ? undefined : { clearsDraft }),
       clientKey: key,
     },
     at,
@@ -387,15 +386,7 @@ function undeliveredOf(
   taskId: string | null,
   { why, failed }: Undelivered,
 ): UndeliveredReply {
-  const {
-    itemId,
-    clientKey: key,
-    text,
-    attachments,
-    answers,
-    revision,
-    clearsDraft,
-  } = reply.params;
+  const { itemId, clientKey: key, text, attachments, answers, revision } = reply.params;
 
   return {
     key,
@@ -406,7 +397,6 @@ function undeliveredOf(
     files: attachments?.length ?? 0,
     ...(answers === undefined ? undefined : { answers }),
     ...(revision === undefined ? undefined : { revision }),
-    ...(clearsDraft === undefined ? undefined : { clearsDraft }),
     at: reply.at,
     why,
     failed,
@@ -938,8 +928,8 @@ export function useHeldTaskInbox(input: {
 
       const key = keyFor(attempts.current, item.id, sentWords(sent));
       note(item.id, undefined);
-      const clearsDraft = writer.sent(draftPlace(item, draftsOn));
-      sendReply(item, queuedReply(item.id, { ...sent, clearsDraft }, key), settled);
+      writer.update(draftPlace(item, draftsOn), () => EMPTY_DRAFT);
+      sendReply(item, queuedReply(item.id, sent, key), settled);
     },
     [note, writer, draftsOn, sendReply, readerId],
   );
@@ -1045,7 +1035,7 @@ export function useInboxDraftsLetGo(
   const { taskId } = scope;
   const standings = useInboxDraftStandings();
   const threadPicks = useThreadPicksStandings();
-  const { drop, lapsePicks } = useDraftWriter();
+  const { drop, update } = useDraftWriter();
   const { board, drawn, whole } = control;
   const items = useMemo(() => [...board.open, ...board.settled], [board]);
   useEffect(() => {
@@ -1060,7 +1050,7 @@ export function useInboxDraftsLetGo(
         asked.every((item) => caughtUp(item, kept)) &&
         !asked.some((item) => picksStandOn(kept.revision, true, item));
 
-      if (lapsed) lapsePicks(kept.place);
+      if (lapsed) update(kept.place, withoutPicks);
     }
 
     if (taskId === undefined) return;
@@ -1079,10 +1069,10 @@ export function useInboxDraftsLetGo(
       );
     });
 
-    for (const kept of lapsed) lapsePicks(kept.place);
+    for (const kept of lapsed) update(kept.place, withoutPicks);
 
     if (gone.length > 0) drop((place) => gone.some((kept) => Equal.equals(kept.place, place)));
-  }, [drawn, items, whole, taskId, standings, threadPicks, drop, lapsePicks]);
+  }, [drawn, items, whole, taskId, standings, threadPicks, drop, update]);
 }
 
 function useInboxCardDrafts(

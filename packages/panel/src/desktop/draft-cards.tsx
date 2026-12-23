@@ -4,7 +4,6 @@ import type {
   AgentMessageParams,
 } from "@repo/features/agent-view";
 import { type AgentSummary, inlineAttachmentsOf } from "@repo/features/agent-wire";
-import type { ComposerDraftClear } from "@repo/features/composer-draft-clear";
 import {
   DRAFTS_SENT_WORDS,
   draftPickSummary,
@@ -45,6 +44,7 @@ import { actMutation } from "../act-mutations.js";
 import {
   DRAFT_PLACE,
   draftOfItem,
+  EMPTY_DRAFT,
   holdsPicks,
   type KeptDraft,
   type ListedDraftPlace,
@@ -221,22 +221,6 @@ function draftSendPlan(input: {
   };
 }
 
-function clearing(
-  command: DraftSendCommand,
-  clearsDraft: ComposerDraftClear | undefined,
-): DraftSendCommand {
-  if (clearsDraft === undefined) return command;
-
-  switch (command.kind) {
-    case ACT_KIND.AGENTS_INBOX_MESSAGE:
-      return { kind: command.kind, params: { ...command.params, clearsDraft } };
-    case ACT_KIND.AGENTS_CHAT_SEND:
-      return { kind: command.kind, params: { ...command.params, clearsDraft } };
-    case ACT_KIND.AGENTS_MESSAGE:
-      return { kind: command.kind, params: { ...command.params, clearsDraft } };
-  }
-}
-
 function useDraftSender(): (command: DraftSendCommand) => Promise<DraftSent> {
   const { mutateAsync: inboxMessage } = useMutation(actMutation(ACT_KIND.AGENTS_INBOX_MESSAGE));
   const { mutateAsync: chatSend } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_SEND));
@@ -289,7 +273,8 @@ function useDraftSend(
       return;
     }
 
-    void sendDraft(clearing(command, writer.sent(place))).then((sent) => {
+    writer.update(place, () => EMPTY_DRAFT);
+    void sendDraft(command).then((sent) => {
       if (sent.sent) return;
 
       writer.update(place, () => draft);
