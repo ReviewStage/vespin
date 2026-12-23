@@ -168,7 +168,7 @@ export function useInlineDescription(
       listener.remove();
       saveLeaving();
     };
-  }, []);
+  }, [live]);
 
   const known = useRef<readonly string[]>([body]);
 
@@ -190,7 +190,7 @@ export function useInlineDescription(
     )
       return;
     update(editorOpened(body));
-  }, [editing, body]);
+  }, [editing, body, live, update]);
 
   const start = () => {
     field.current?.focus();

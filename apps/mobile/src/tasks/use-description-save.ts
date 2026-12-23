@@ -20,7 +20,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import { alertFailure, askToChoose, BUZZ, type Buzz, buzz } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
@@ -120,11 +120,11 @@ export function useDescriptionSave({
       ? lastEditConflict(editor.state.by, readerId)
       : undefined;
 
-  const update = (next: DocumentEditor) => {
+  const update = useCallback((next: DocumentEditor) => {
     live.current = next;
 
     if (standing.current) setEditor(next);
-  };
+  }, []);
 
   const askConflict = (held: DocumentEditor) => {
     if (held.state.kind !== DOCUMENT_EDITOR_STATE.CONFLICT) return;
