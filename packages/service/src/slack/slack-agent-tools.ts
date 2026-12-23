@@ -22,7 +22,6 @@ import {
   SLACK_USE,
   type SlackReach,
   slackMessageAuthor,
-  slackMessageLink,
 } from "./slack-reach.js";
 
 const READ_LIMIT = { DEFAULT: 15, MAX: 50 } as const;
@@ -331,7 +330,7 @@ export function runReactSlack(
 
       const [link, author] = yield* Effect.all(
         [
-          slackMessageLink(reach.bot, channel.success.id, message),
+          reach.bot.permalink(channel.success.id, message),
           slackMessageAuthor(reach.bot, channel.success.id, message),
         ],
         { concurrency: "unbounded" },

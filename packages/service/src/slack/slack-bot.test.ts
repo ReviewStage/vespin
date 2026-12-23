@@ -387,7 +387,7 @@ it.layer(getTestDB())("the Slack bot", (it) => {
   );
 
   it.effect(
-    "hands a call Slack refuses to its caller with Slack's code, and posts a message whose file Slack would not take saying so",
+    "hands a call Slack refuses to its caller with Slack's code, answers no link where Slack refuses one, and posts a message whose file Slack would not take saying so",
     () => {
       const posted: Readonly<Record<string, string>>[] = [];
 
@@ -411,7 +411,6 @@ it.layer(getTestDB())("the Slack bot", (it) => {
 
         const refused = yield* Effect.all([
           Effect.flip(bot.post("C0002", CONTENT)),
-          Effect.flip(bot.permalink("C0001", "1.0")),
           Effect.flip(bot.userName("U0001")),
           Effect.flip(bot.channels),
           Effect.flip(bot.message("C0001", "1.0")),
@@ -419,11 +418,11 @@ it.layer(getTestDB())("the Slack bot", (it) => {
 
         expect(refused.map((failure) => failure.message)).toEqual([
           "Slack answered chat.postMessage with ratelimited",
-          "Slack answered chat.getPermalink with ratelimited",
           "Slack answered users.info with ratelimited",
           "Slack answered conversations.list with ratelimited",
           "Slack answered conversations.replies with ratelimited",
         ]);
+        expect(yield* bot.permalink("C0001", "1.0")).toEqual(Option.none());
         expect(yield* Effect.flip(bot.download("https://files.slack.com/a.png", 10))).toEqual(
           new SlackFileFailure(),
         );

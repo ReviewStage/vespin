@@ -102,23 +102,6 @@ export const reachChannel = Effect.fn("web/reachSlackChannel")(function* (
   return Result.succeed({ id: channel.id, name: channel.name });
 });
 
-export function slackMessageLink(
-  bot: SlackAgentBot,
-  channel: string,
-  ts: string,
-): Effect.Effect<Option.Option<string>> {
-  return bot
-    .permalink(channel, ts)
-    .pipe(
-      Effect.catchTag("SlackBotFailure", (failure) =>
-        Effect.as(
-          Effect.logWarning("A Slack message's link was not read", failure.message),
-          Option.none<string>(),
-        ),
-      ),
-    );
-}
-
 export function slackMessageAuthor(
   bot: SlackAgentBot,
   channel: string,

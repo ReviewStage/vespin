@@ -52,7 +52,6 @@ import {
 } from "./slack-agent-prompts.js";
 import type {
   SlackAgentBot,
-  SlackBotFailure,
   SlackTeammate,
   SlackThreadMessage,
   SlackWorkspaceBot,
@@ -71,19 +70,6 @@ const NAMED_REPOSITORY = /(?:^|\s)([A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+)(?=
 const THREAD_LATEST_HANDED = 50;
 
 const HEARD_EMOJI = "eyes";
-
-function linkOrNone(link: Effect.Effect<Option.Option<string>, SlackBotFailure>) {
-  return link.pipe(
-    Effect.catchTag("SlackBotFailure", (failure) =>
-      Effect.as(
-        Effect.logWarning("a Slack message's link was not read, so the agent goes without it", {
-          failure: failure.message,
-        }),
-        Option.none<string>(),
-      ),
-    ),
-  );
-}
 
 const namedAddressed = Effect.fnUntraced(function* (
   naming: SlackMentionNaming,
@@ -238,7 +224,7 @@ export const sendToAgent = Effect.fnUntraced(function* (
   const { addressed, earlierLines } = yield* namedAddressed(naming, heard, earlier);
 
   if (teammate === undefined) yield* memberMessaged(userId);
-  const permalink = yield* linkOrNone(bot.permalink(addressed.channel, addressed.ts));
+  const permalink = yield* bot.permalink(addressed.channel, addressed.ts);
   const { attachments, stored } = yield* sharedFiles(bot, addressed.files);
   const manager = agent.value.kind === AGENT_KIND.MANAGER;
   const kept = { organizationId, channelId: addressed.channel, threadTs: threadOf(addressed) };
@@ -421,7 +407,7 @@ export const startFromSlack = Effect.fnUntraced(function* (
   const earlier = earlierInThread(messages, heard);
   const naming = yield* slackMentionNaming(bot, organizationId, userId, heard.teamId);
   const { addressed, earlierLines } = yield* namedAddressed(naming, heard, earlier);
-  const permalink = yield* linkOrNone(bot.permalink(addressed.channel, addressed.ts));
+  const permalink = yield* bot.permalink(addressed.channel, addressed.ts);
   const { attachments, stored } = yield* sharedFiles(bot, addressed.files);
   const made = yield* Effect.result(slackTaskOf(addressed, organizationId, userId, repository));
 
