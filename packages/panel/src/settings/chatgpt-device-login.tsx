@@ -1,4 +1,7 @@
-import { CHATGPT_DEVICE_WORDS } from "@repo/features/agent-credentials-model";
+import {
+  CHATGPT_DEVICE_WORDS,
+  CHATGPT_SECURITY_SETTINGS_URL,
+} from "@repo/features/agent-credentials-model";
 import {
   chatGptDeviceLoginModel,
   DEVICE_LOGIN_STANDING,
@@ -15,6 +18,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
+  ALIGN,
   ANNOUNCE,
   BUTTON_VARIANT,
   Button,
@@ -31,6 +35,7 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
+  TextPopover,
   WaitingLine,
 } from "@repo/ui";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
@@ -92,12 +97,7 @@ function CodeSteps({ login }: { login: ChatGptDeviceStartAnswer }): React.JSX.El
 
   return (
     <OutsideSteps waiting={WORDS.WAITING}>
-      <Step number={1} title={WORDS.TURN_ON} state={STEP_STATE.CURRENT}>
-        <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-          {WORDS.TURN_ON_HINT}
-        </Text>
-      </Step>
-      <Step number={2} title={WORDS.ENTER_CODE} state={STEP_STATE.CURRENT}>
+      <Step number={1} title={WORDS.ENTER_CODE} state={STEP_STATE.CURRENT}>
         <ReplayMask>
           <CopyField
             label={WORDS.CODE}
@@ -107,9 +107,23 @@ function CodeSteps({ login }: { login: ChatGptDeviceStartAnswer }): React.JSX.El
             width={COPY_FIELD_WIDTH.HUG}
           />
         </ReplayMask>
-        <OutsideLink href={url} open={openLink}>
-          {WORDS.VERIFICATION_PAGE}
-        </OutsideLink>
+        <Inline gap={GAP.FIELD} align={ALIGN.BASELINE}>
+          <OutsideLink href={url} open={openLink}>
+            {WORDS.VERIFICATION_PAGE}
+          </OutsideLink>
+          <TextPopover label={WORDS.NOT_WORKING}>
+            <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+              {WORDS.TURN_ON_BEFORE}
+              <OutsideLink href={CHATGPT_SECURITY_SETTINGS_URL} open={openLink}>
+                {WORDS.SETTINGS_SECURITY}
+              </OutsideLink>
+              {WORDS.TURN_ON_AFTER}
+            </Text>
+            <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+              {WORDS.TURN_ON_HINT}
+            </Text>
+          </TextPopover>
+        </Inline>
       </Step>
     </OutsideSteps>
   );

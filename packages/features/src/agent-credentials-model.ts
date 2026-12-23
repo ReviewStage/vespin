@@ -482,10 +482,15 @@ export function pastedKeyRejectionWords(
     : keyRejectionWords(target.provider, PROVIDER_KEY_REJECTION.INVALID);
 }
 
+export const CHATGPT_SECURITY_SETTINGS_URL = "https://chatgpt.com/settings/security";
+
 export const CHATGPT_DEVICE_WORDS = {
-  TURN_ON: "In ChatGPT Settings → Security, turn on device code authorization for Codex",
+  NOT_WORKING: "Not working?",
+  SETTINGS_SECURITY: "ChatGPT Settings → Security",
+  TURN_ON_BEFORE: "Turn on device code authorization for Codex in ",
+  TURN_ON_AFTER: ".",
   TURN_ON_HINT:
-    "If you don't see this option, ask your workspace admin to enable device code authentication for Codex CLI",
+    "If you don't see this option, ask your workspace admin to enable device code authentication for Codex CLI.",
   CODE: "Code",
   ENTER_CODE:
     "Sign in with your Codex account, select your workspace if prompted, and enter the code:",
