@@ -378,10 +378,32 @@ export function useAttachedFiles<Uploaded extends UploadedAttachment = never>(
     },
   };
 
+  const heldRef = useRef<readonly Held<Uploaded>[]>(options.holder?.attachments ?? own);
+  const externalRef = useRef(options.holder?.attachments);
+
+  if (options.holder?.attachments !== externalRef.current) {
+    externalRef.current = options.holder?.attachments;
+
+    if (options.holder !== undefined) heldRef.current = options.holder.attachments;
+  }
+
   const latest = useRef(options);
   latest.current = options;
-  const holderNow = () => latest.current.holder ?? ownHolder;
-  const heldNow = () => latest.current.holder?.attachments ?? ownNow.current;
+  const heldNow = () => (latest.current.holder === undefined ? ownNow.current : heldRef.current);
+
+  const updateHeld = (next: (now: readonly Held<Uploaded>[]) => readonly Held<Uploaded>[]) => {
+    const holder = latest.current.holder;
+
+    if (holder === undefined) {
+      ownHolder.update(next);
+
+      return;
+    }
+
+    heldRef.current = next(heldRef.current);
+    holder.update(next);
+  };
+
   const [reading, setReading] = useState(0);
 
   const [opened] = useState(
@@ -464,7 +486,7 @@ export function useAttachedFiles<Uploaded extends UploadedAttachment = never>(
     };
 
     const taken = withFiles(heldNow(), kept, most);
-    holderNow().update((now) => withFiles(now, kept, most).attachments);
+    updateHeld((now) => withFiles(now, kept, most).attachments);
     onRefusal(taken.refusal);
 
     const gone = chipped.filter(
@@ -569,14 +591,14 @@ export function useAttachedFiles<Uploaded extends UploadedAttachment = never>(
       latest.current.onRefusal(undefined);
       minted.current.add(file.name);
       placed.current.add(file.name);
-      holderNow().update((now) => withFiles(now, read, most).attachments);
+      updateHeld((now) => withFiles(now, read, most).attachments);
 
       return true;
     },
     now: heldNow,
     set: (next) => {
       latest.current.onRefusal(undefined);
-      holderNow().update(() => next);
+      updateHeld(() => next);
     },
     drop,
     settle: () => {
@@ -612,7 +634,7 @@ export function useAttachedFiles<Uploaded extends UploadedAttachment = never>(
       for (const name of marked) placed.current.add(name);
 
       if (gone.length === 0 && back.length === 0) return;
-      holderNow().update((now) => [
+      updateHeld((now) => [
         ...now.filter((file) => !gone.includes(file)),
         ...back.filter((file) => !now.some((each) => each.name === file.name)),
       ]);

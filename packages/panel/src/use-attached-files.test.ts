@@ -8,7 +8,7 @@ import {
 } from "@repo/features/agent-wire";
 import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-failure";
 import { mp4Bytes, pngBytes } from "@repo/wire/testing";
-import { act, createElement } from "react";
+import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it } from "vitest";
 import { installShownFailureReporter } from "./failure-report.js";
@@ -247,21 +247,64 @@ it("uploads screenshots past the inline budget so four screenshots attach with p
   expect(chips.every((chip) => chip.url.startsWith("data:image/png;base64,"))).toBe(true);
 });
 
-it("serializes rapid screenshot pastes so the third overflows to upload instead of racing inline room", async () => {
-  const box = uploading();
-  await box.attach([pngFile("a.png", 1_300_000)]);
-  await box.attach([pngFile("b.png", 1_300_000)]);
-  await box.attach([pngFile("c.png", 1_300_000)]);
-  box.unmount();
-  const held = box.written.at(-1) ?? [];
+it("serializes rapid screenshot pastes against an async React-state holder without racing inline room", async () => {
+  fakeAppBridge({});
+  const uploaded: [string, string, number][] = [];
+  const refusals: (string | undefined)[] = [];
+  let latestHeld: readonly (AgentAttachment | UploadedAttachment)[] = [];
+  let attached: AttachedFiles<UploadedAttachment> | undefined;
+  let count = 0;
 
-  expect(box.uploaded).toStrictEqual([["c.png", AGENT_ATTACHMENT_TYPE.PNG, 1_300_000]]);
-  expect(held.map((file) => [file.name, "upload" in file ? "upload" : "inline"])).toStrictEqual([
+  function AsyncHolderProbe() {
+    const [files, setFiles] = useState<readonly (AgentAttachment | UploadedAttachment)[]>([]);
+    latestHeld = files;
+
+    attached = useAttachedFiles<UploadedAttachment>({
+      onRefusal: (words) => refusals.push(words),
+      holder: {
+        attachments: files,
+        update: (next) => setFiles(next),
+      },
+      upload: (put, name, mediaType) => {
+        uploaded.push([name, mediaType, put.size]);
+        count += 1;
+
+        return Promise.resolve({
+          name,
+          mediaType,
+          upload: `async-upload-${count}`,
+          byteCount: put.size,
+        });
+      },
+    });
+
+    return null;
+  }
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  act(() => root.render(createElement(AsyncHolderProbe)));
+
+  await act(async () => {
+    attached?.attach([pngFile("a.png", 1_300_000)]);
+    attached?.attach([pngFile("b.png", 1_300_000)]);
+    attached?.attach([pngFile("c.png", 1_300_000)]);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  });
+
+  act(() => root.unmount());
+  container.remove();
+
+  expect(uploaded).toStrictEqual([["c.png", AGENT_ATTACHMENT_TYPE.PNG, 1_300_000]]);
+  expect(
+    latestHeld.map((file) => [file.name, "upload" in file ? "upload" : "inline"]),
+  ).toStrictEqual([
     ["a.png", "inline"],
     ["b.png", "inline"],
     ["c.png", "upload"],
   ]);
-  expect(box.refusals.filter((words) => words !== undefined)).toStrictEqual([]);
+  expect(refusals.filter((words) => words !== undefined)).toStrictEqual([]);
 });
 
 it("fittedAttachments overflows inline images past 3 MB to presigned uploads with previews", async () => {

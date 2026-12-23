@@ -175,19 +175,24 @@ export function runnerContent(message: string | UserContent, at: RunnerFiles): R
     if (isImageMediaType(mediaType) && base64 !== undefined) {
       const contents = new Uint8Array(Buffer.from(base64, "base64"));
 
-      if (
-        at.fileImages === true &&
-        at.fetches &&
-        inlineImageBytes + contents.byteLength > AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES
-      ) {
+      if (inlineImageBytes + contents.byteLength > AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES) {
         const name = part.type === "file" ? (part.filename ?? "image") : "image";
         const path = `${at.attachments}/${at.lineId}/${attachmentFileName(name, index)}`;
         files.push({ path, contents, mode: ATTACHMENT_FILE_MODE });
 
+        if (at.fileImages === true && at.fetches) {
+          return [
+            {
+              type: "image" as const,
+              source: { type: "file" as const, media_type: mediaType, path },
+            },
+          ];
+        }
+
         return [
           {
-            type: "image" as const,
-            source: { type: "file" as const, media_type: mediaType, path },
+            type: "text" as const,
+            text: writtenFileLine(name, mediaType, path, contents.byteLength),
           },
         ];
       }
