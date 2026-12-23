@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 const TEST = "ScrollHitchTests/testTasksScrollHitchRate()";
 const SCROLL_METRIC = "com.apple.dt.XCTMetric_OSSignpost-Scroll_DraggingAndDeceleration.";
@@ -61,7 +62,7 @@ export function readScrollHitchRun(tests: readonly TestMetrics[]) {
   return { hitchRateMsPerSec, scrollDurationSeconds };
 }
 
-if (import.meta.main) {
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [output, timestamp, commit, command, simulatorJson, xcode, ...files] =
     process.argv.slice(2);
 
