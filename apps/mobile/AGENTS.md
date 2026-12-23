@@ -36,6 +36,8 @@ A shell in React, drawn by SwiftUI through `@expo/ui`. Its logic lives in
   no piece for. Where nothing standard does what was asked, ask before building
   a lookalike.
 - Layout follows the window, never the device.
+- Session replay masks all text and media. Unmask only fixed app words, never a
+  member's content, a name, or a secret.
 - Every write goes through `useWrite`. What went is silent. What did not says
   why, in place where it can.
 - Rows, menus, and words match the desktop panel's.

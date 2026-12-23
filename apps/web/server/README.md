@@ -45,7 +45,7 @@ deployment still serves, and Drizzle names every declared column in an insert:
 | `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` | Better Auth's signing secret and production base URL |
 | `BETTER_AUTH_PROXY_SECRET` | Shared secret for OAuth sign-in on Preview deployments |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in |
-| `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` | The GitHub App ([setup](../../../packages/service/docs/setup.md#github-app)) |
+| `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_WEBHOOK_SECRET` | The GitHub App ([setup](../../../packages/service/docs/setup.md#github-app)) |
 | `PROVIDER_KEY_ENCRYPTION_KEYS` | Key ring that seals stored secrets ([setup](../../../packages/service/docs/setup.md#key-ring)) |
 | `TITLE_ANTHROPIC_API_KEY` | Generates task and agent titles |
 | `VOICE_OPENAI_API_KEY` | Opens every voice call and transcribes every dictation on Vespin's own OpenAI key; unset turns both off |

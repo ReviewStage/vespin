@@ -41,6 +41,9 @@ spending limit, never a member's.
   `https://vespin.dev/api/github/installed/authorized`.
 - "Request user authorization (OAuth) during installation" stays off: it
   disables the Setup URL.
+- Webhook URL: `https://vespin.dev/api/github/webhook`. Set
+  `GITHUB_APP_WEBHOOK_SECRET` to the App's webhook secret, or every delivery is
+  refused.
 - Events, beside the installation ones GitHub always sends: Issues, Push,
   Release, Repository, and those `src/github/github-webhook-event.ts` lists. A
   trigger whose event is missing never fires, and nothing says so.
@@ -181,6 +184,9 @@ Neon and Slack are plain OAuth connectors over a client of ours:
 vercel connect create mcp.neon.tech --name neon --connector-type oauth --data @"$HOME/oauth.json" --json
 vercel connect create mcp.slack.com --name slack-mcp --connector-type oauth --data @"$HOME/oauth.json" --json
 ```
+
+Once a connector works, delete `~/client.json`, `~/patch.json`, and
+`~/oauth.json`: they hold client secrets.
 
 ### Slack
 

@@ -20,7 +20,7 @@ the gate in each worktree you build. Never commit the lift.
 
 ```sh
 git worktree add ../vespin-before origin/main      # then ./scripts/bootstrap.sh there
-# in each worktree:
+# in each worktree, with /tmp/bench-before and port 4310 in ../vespin-before:
 sed -i.bak 's/if (!import.meta.env.DEV) return undefined;/if (false) return undefined;/' \
   apps/web/src/app/web-fixture.ts
 (cd apps/web && NODE_OPTIONS=--max-old-space-size=8192 npx vite build --minify false --outDir /tmp/bench-after)
