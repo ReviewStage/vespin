@@ -228,7 +228,7 @@ export const workspaceInvitationAnswerSchema = EffectSchema.Struct({
   invitation: workspaceInvitationSchema,
 });
 
-export const workspaceInviteRefusedSchema = EffectSchema.Struct({
+const workspaceInviteRefusedSchema = EffectSchema.Struct({
   email: EffectSchema.String,
   reason: workspaceInviteRefusalReadSchema,
 });
