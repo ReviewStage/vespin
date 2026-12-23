@@ -67,7 +67,7 @@ const TOKEN_FILE = '{"access_token":"ya29.test-access","refresh_token":"1//test-
 const AUTH_STATE_FILE = '{"authMethod":"oauth-personal"}';
 const GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v2/userinfo";
 
-function jwtWithPayload(payload: Record<string, unknown>): string {
+function jwtWithPayload(payload: { readonly email?: string }): string {
   const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" })).toString("base64url");
   const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
 
@@ -630,6 +630,7 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
           workspace,
           PROVIDER_KEY_KIND.GEMINI_PLAN,
         );
+
         expect(jwtRow?.accountEmail).toBe("from-jwt@example.com");
         expect(first.text).toContain('"email":"from-jwt@example.com"');
 
@@ -671,6 +672,7 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
           workspace,
           PROVIDER_KEY_KIND.GEMINI_PLAN,
         );
+
         expect(initial?.accountEmail).toBe("alice@example.com");
         expect(first.text).toContain('"email":"alice@example.com"');
 
