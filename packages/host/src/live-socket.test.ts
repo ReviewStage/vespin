@@ -47,8 +47,6 @@ const scriptedSocket = Effect.gen(function* () {
               ),
             )
           : Effect.void,
-      pause: Effect.void,
-      resume: Effect.void,
     },
   };
 
