@@ -19,11 +19,11 @@ import { heldValue } from "@repo/host/held-read";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import { Badge, PlayIcon, SplitButton, STATUS_TONE, useKeptShownWhile, useMenu } from "@repo/ui";
+import { Badge, PlayIcon, SplitButton, useKeptShownWhile, useMenu } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { askAct } from "../act.js";
+import { askAct, toastFailure } from "../act.js";
 import { useAppCommand } from "../app-commands.js";
 import { ActionMenu, type MenuAction, type MenuSubmenu } from "../desktop/action-menu.js";
 import type { ShownShell } from "../desktop/agent-actions.js";
@@ -38,7 +38,6 @@ import {
   useShortcutTarget,
 } from "../shortcut-target.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
-import { showToast } from "../toast.js";
 import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { localRunsQuery, runActionGlyph, shellsQuery } from "./run-action-shells.js";
 import type { HeldAction } from "./terminal-held.js";
@@ -75,23 +74,6 @@ function useRunPlace(agentId: string) {
   );
 }
 
-function pressFailed(
-  kind:
-    | typeof ACT_KIND.AGENTS_RUN_ACTION
-    | typeof ACT_KIND.AGENTS_RUN_ACTION_STOP
-    | typeof ACT_KIND.MAC_SHELL_RUN_ACTION
-    | typeof ACT_KIND.MAC_SHELL_STOP_ACTION,
-  agentId: string,
-  cause: unknown,
-  words: string,
-): void {
-  showToast({
-    words,
-    tone: STATUS_TONE.DANGER,
-    failure: { surface: FAILURE_SURFACE.ACT, act: kind, cause, about: failureAboutOf({ agentId }) },
-  });
-}
-
 async function runAction(
   queries: QueryClient,
   agentId: string,
@@ -102,13 +84,21 @@ async function runAction(
   if (stopped) await askAct(ACT_KIND.TERMINAL_RESUME, { agentId }).catch(() => undefined);
 
   const answer = await askAct(ACT_KIND.AGENTS_RUN_ACTION, { agentId, actionId: action.id }).catch(
-    (cause: unknown) => ({ failure: cause }),
+    (cause: unknown) => ({ cause }),
   );
 
   await queries.invalidateQueries({ queryKey: [QUERY_ROOT.AGENT_SHELLS, agentId] });
 
   if ("terminal" in answer) onShowShell?.({ ...answer.terminal, action: heldOf(action) });
-  else pressFailed(ACT_KIND.AGENTS_RUN_ACTION, agentId, answer, WORDS.NOT_RUN);
+  else {
+    toastFailure({
+      words: WORDS.NOT_RUN,
+      surface: FAILURE_SURFACE.ACT,
+      act: ACT_KIND.AGENTS_RUN_ACTION,
+      cause: answer,
+      about: failureAboutOf({ agentId }),
+    });
+  }
 }
 
 function heldOf(action: HeldAction): HeldAction {
@@ -126,14 +116,22 @@ async function runLocalAction(
     actionId: action.id,
     title: action.label,
     command: action.command,
-  }).catch((cause: unknown) => ({ failure: cause }));
+  }).catch((cause: unknown) => ({ cause }));
 
   await queries.invalidateQueries({ queryKey: [QUERY_ROOT.MAC_RUN_ACTIONS, agentId] });
 
   if ("terminal" in answer) {
     const { id, title } = answer.terminal;
     onShowShell?.({ id, title, action: heldOf(action), kind: TERMINAL_KIND.LOCAL });
-  } else pressFailed(ACT_KIND.MAC_SHELL_RUN_ACTION, agentId, answer.failure, WORDS.NOT_RUN);
+  } else {
+    toastFailure({
+      words: WORDS.NOT_RUN,
+      surface: FAILURE_SURFACE.ACT,
+      act: ACT_KIND.MAC_SHELL_RUN_ACTION,
+      cause: answer.cause,
+      about: failureAboutOf({ agentId }),
+    });
+  }
 }
 
 async function stopLocalAction(
@@ -152,7 +150,13 @@ async function stopLocalAction(
   await queries.invalidateQueries({ queryKey: [QUERY_ROOT.MAC_RUN_ACTIONS, agentId] });
 
   if (failure === undefined) return true;
-  pressFailed(ACT_KIND.MAC_SHELL_STOP_ACTION, agentId, failure.cause, WORDS.NOT_STOPPED);
+  toastFailure({
+    words: WORDS.NOT_STOPPED,
+    surface: FAILURE_SURFACE.ACT,
+    act: ACT_KIND.MAC_SHELL_STOP_ACTION,
+    cause: failure.cause,
+    about: failureAboutOf({ agentId }),
+  });
 
   return false;
 }
@@ -165,7 +169,7 @@ async function stopAction(
   const answer = await askAct(ACT_KIND.AGENTS_RUN_ACTION_STOP, {
     agentId,
     actionId: action.id,
-  }).catch((cause: unknown) => ({ failure: cause }));
+  }).catch((cause: unknown) => ({ cause }));
 
   if ("terminals" in answer) {
     queries.setQueryData([QUERY_ROOT.AGENT_SHELLS, agentId], answer);
@@ -173,7 +177,13 @@ async function stopAction(
     return true;
   }
 
-  pressFailed(ACT_KIND.AGENTS_RUN_ACTION_STOP, agentId, answer, WORDS.NOT_STOPPED);
+  toastFailure({
+    words: WORDS.NOT_STOPPED,
+    surface: FAILURE_SURFACE.ACT,
+    act: ACT_KIND.AGENTS_RUN_ACTION_STOP,
+    cause: answer,
+    about: failureAboutOf({ agentId }),
+  });
 
   return false;
 }
@@ -204,7 +214,13 @@ export function useRunActionPress(agentId: string, local: boolean): UseRunAction
     );
 
     if (action === undefined) {
-      pressFailed(ACT_KIND.MAC_SHELL_RUN_ACTION, agentId, undefined, WORDS.NOT_RUN);
+      toastFailure({
+        words: WORDS.NOT_RUN,
+        surface: FAILURE_SURFACE.ACT,
+        act: ACT_KIND.MAC_SHELL_RUN_ACTION,
+        cause: undefined,
+        about: failureAboutOf({ agentId }),
+      });
 
       return undefined;
     }

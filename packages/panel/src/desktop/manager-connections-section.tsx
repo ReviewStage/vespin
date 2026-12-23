@@ -24,7 +24,6 @@ import {
   SettingsRowMark,
   SettingsRowsSkeleton,
   SettingsSection,
-  STATUS_TONE,
 } from "@repo/ui";
 import { actorName } from "@repo/ui/actor-model";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -35,7 +34,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { askAct, unreachedAs } from "../act.js";
+import { askAct, toastFailure, unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useIntegrationStatuses } from "../integration-statuses.js";
@@ -45,7 +44,6 @@ import { CUSTOM_MCP_WORDS } from "../settings/custom-mcp-form.js";
 import { ReadFailed } from "../settings/marks.js";
 import { SwitchRow } from "../settings/switch-row.js";
 import { useCustomServers } from "../tasks/custom-servers.js";
-import { useToast } from "../toast.js";
 import { managerMembersQuery } from "./manager-members-section.js";
 import { useWorkspacePerson } from "./manager-people-section.js";
 
@@ -63,7 +61,6 @@ function allowedServersQuery(agentId: string) {
 
 function useAllowServers(agentId: string) {
   const client = useQueryClient();
-  const toast = useToast();
   const query = allowedServersQuery(agentId);
   const mutationKey = [ACT_KIND.AGENTS_ALLOW_SERVERS, agentId];
   const { mutateAsync } = useMutation(actMutation(ACT_KIND.AGENTS_ALLOW_SERVERS));
@@ -86,11 +83,12 @@ function useAllowServers(agentId: string) {
       save(change).catch(unreachedAs(MANAGER_MEMBER_FAILURE.UNANSWERED)),
     onSuccess: (answer) => {
       if ("failure" in answer) {
-        toast({
+        toastFailure({
           replayUnmasked: true,
           words: WORDS.UNSAVED,
-          tone: STATUS_TONE.DANGER,
-          failure: { surface: FAILURE_SURFACE.MANAGER_SETTINGS, cause: answer, about: { agentId } },
+          surface: FAILURE_SURFACE.MANAGER_SETTINGS,
+          cause: answer,
+          about: { agentId },
         });
       }
 

@@ -20,11 +20,12 @@ import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { RUN_ACTION_PLACE } from "@repo/features/workspace-sandbox-setup-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HOST_CAPABILITY } from "@repo/settings";
-import { POPOVER_WIDTH, STATUS_TONE } from "@repo/ui";
+import { POPOVER_WIDTH } from "@repo/ui";
 import { GLYPH, SmileIcon } from "@repo/ui/icons";
 import { type InlineRename, useInlineRename } from "@repo/ui/use-inline-rename";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
+import { toastFailure } from "../act.js";
 import { pressMutation } from "../act-mutations.js";
 import { appPlatform } from "../app-platform.js";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
@@ -44,7 +45,6 @@ import type { TerminalKind } from "../tasks/terminal-session.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import type { SidePanelControl } from "../tasks/use-side-panel.js";
 import { useOpenLocalTab, useShowShellTab } from "../tasks/use-terminal-session.js";
-import { useToast } from "../toast.js";
 import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { type MenuAction, type MenuEntry, type MenuSubmenu, rowMenuGroups } from "./action-menu.js";
 import { useAgentArchive, useAgentUnarchive } from "./agent-archive.js";
@@ -354,7 +354,6 @@ export function useAgentActions(
     shown,
   );
 
-  const toast = useToast();
   const { onOpenLocal } = terminals;
 
   const macTerminal = useAppStateSlice(selectCapability(HOST_CAPABILITY.MAC_TERMINAL)) === true;
@@ -374,15 +373,12 @@ export function useAgentActions(
     void agents.onFace(agent.id, face).then((answer) => {
       if (!("failure" in answer)) return;
 
-      toast({
+      toastFailure({
         replayUnmasked: true,
         words: MANAGER_FACE_FAILED,
-        tone: STATUS_TONE.DANGER,
-        failure: {
-          surface: FAILURE_SURFACE.MANAGER_FACE,
-          cause: answer,
-          about: { agentId: agent.id },
-        },
+        surface: FAILURE_SURFACE.MANAGER_FACE,
+        cause: answer,
+        about: { agentId: agent.id },
       });
     });
   };

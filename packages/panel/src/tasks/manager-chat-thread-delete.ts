@@ -2,12 +2,11 @@ import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features
 import { CHAT_THREAD_DELETE_WORDS } from "@repo/features/manager-chat-view";
 import { FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
-import { STATUS_TONE } from "@repo/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
+import { toastFailure } from "../act.js";
 import { pressMutation } from "../act-mutations.js";
 import { QUERY_ROOT } from "../query-keys.js";
-import { showToast } from "../toast.js";
 import type { ThreadDeleteOffer } from "./chat-message-actions.js";
 
 export type ChatThreadDelete = (root: string) => void;
@@ -45,15 +44,12 @@ export function useChatThreadDelete(agentId: string): ChatThreadDelete {
             return;
           }
 
-          showToast({
+          toastFailure({
             words: CHAT_THREAD_DELETE_WORDS.REFUSED,
-            tone: STATUS_TONE.DANGER,
-            failure: {
-              surface: FAILURE_SURFACE.ACT,
-              act: ACT_KIND.AGENTS_CHAT_THREAD_DELETE,
-              cause: answer,
-              about: failureAboutOf({ agentId }),
-            },
+            surface: FAILURE_SURFACE.ACT,
+            act: ACT_KIND.AGENTS_CHAT_THREAD_DELETE,
+            cause: answer,
+            about: failureAboutOf({ agentId }),
           });
         },
         () => undefined,

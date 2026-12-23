@@ -1,19 +1,26 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { ORPCError } from "@orpc/client";
 import {
+  FAILURE_KIND,
   FAILURE_SURFACE,
+  type ShownFailureReport,
   type ShownFailureSentry,
   sendShownFailure,
 } from "@repo/features/shown-failure";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { TasksPinParams } from "@repo/features/tasks-view";
+import { ACT_KIND } from "@repo/host/acts";
+import { ACT_ERROR } from "@repo/host/contract";
 import { STATUS_TONE } from "@repo/ui";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { installShownFailureReporter } from "./failure-report.js";
-import { testQueryClientNow, withQueryClient } from "./testing/copy-feedback.js";
+import { useRunActionPress } from "./tasks/run-actions-button.js";
+import { fakeActPort } from "./testing/app-bridge.js";
+import { settledWrites, testQueryClientNow, withQueryClient } from "./testing/copy-feedback.js";
 import { listedTaskRows } from "./testing/history-rows.js";
 import { standingToastWords } from "./testing/toast.js";
 import {
@@ -286,4 +293,44 @@ test("a working toast that settles with a chip keeps the focus it held", () => {
 
   assert.deepEqual(standing(), ["Opened Teammate invitations"]);
   assert.equal(document.activeElement, dismiss);
+});
+
+test("a refused run-action or stop-action act is reported as a refusal, not an unexpected error", async () => {
+  const reports: ShownFailureReport[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_RUN_ACTION]: () =>
+      Promise.reject(new ORPCError(ACT_ERROR.REFUSED, { message: "Refused" })),
+    [ACT_KIND.AGENTS_RUN_ACTION_STOP]: () =>
+      Promise.reject(new ORPCError(ACT_ERROR.REFUSED, { message: "Refused" })),
+  });
+
+  const uninstall = installShownFailureReporter((report) => {
+    reports.push(report);
+
+    return undefined;
+  }, testQueryClientNow());
+
+  let press: ReturnType<typeof useRunActionPress> | undefined;
+
+  function Runner(): null {
+    press = useRunActionPress("agent-fixture", false);
+
+    return null;
+  }
+
+  const container = document.body.appendChild(document.createElement("div"));
+  root = createRoot(container);
+  act(() => root?.render(withQueryClient(createElement(Runner))));
+
+  act(() => press?.run({ id: "action-1" }));
+  await settledWrites();
+  act(() => press?.stop({ id: "action-1" }));
+  await settledWrites();
+  uninstall();
+
+  expect(reports.map((report) => ({ act: report.act, kind: report.kind }))).toEqual([
+    { act: ACT_KIND.AGENTS_RUN_ACTION, kind: FAILURE_KIND.REFUSED },
+    { act: ACT_KIND.AGENTS_RUN_ACTION_STOP, kind: FAILURE_KIND.REFUSED },
+  ]);
 });

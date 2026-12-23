@@ -16,13 +16,12 @@ import {
   SettingsRowsSkeleton,
   SettingsRowValue,
   SettingsSection,
-  STATUS_TONE,
   useConfirmDialog,
 } from "@repo/ui";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { askAct, unreachedAs } from "../act.js";
+import { askAct, toastFailure, unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, actorMarkWidth, PersonName } from "../actor-ref.js";
 import { ANSWER_ACCEPTED, refusedWith, sameAnswer, useConfirmAct } from "../confirm-act.js";
@@ -31,7 +30,6 @@ import { useWorkspaceDirectory } from "../member-directory.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { ReadFailed } from "../settings/marks.js";
 import { MenuRow } from "../settings/menu-row.js";
-import { useToast } from "../toast.js";
 import { AddPerson, ManagerMachinesSection, useWorkspacePerson } from "./manager-people-section.js";
 
 const WORDS = MANAGER_MEMBERS_WORDS;
@@ -54,7 +52,6 @@ function membersOf(
 
 function useMemberWrites(agentId: string) {
   const client = useQueryClient();
-  const toast = useToast();
   const { mutateAsync: sendAdd } = useMutation(actMutation(ACT_KIND.AGENTS_ADD_MEMBER));
   const { mutateAsync: sendRemove } = useMutation(actMutation(ACT_KIND.AGENTS_REMOVE_MEMBER));
 
@@ -64,11 +61,12 @@ function useMemberWrites(agentId: string) {
     const answer = await sent.catch(memberUnreached);
 
     if ("failure" in answer) {
-      toast({
+      toastFailure({
         replayUnmasked: true,
         words: managerMemberRefusedNote(answer.failure),
-        tone: STATUS_TONE.DANGER,
-        failure: { surface: FAILURE_SURFACE.MANAGER_SETTINGS, cause: answer, about: { agentId } },
+        surface: FAILURE_SURFACE.MANAGER_SETTINGS,
+        cause: answer,
+        about: { agentId },
       });
     }
 
