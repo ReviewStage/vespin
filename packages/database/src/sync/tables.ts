@@ -46,6 +46,7 @@ import { originLink } from "../schemas/origin.js";
 import { personalWorkspace } from "../schemas/personal-workspace.js";
 import { accountPreference, workspaceMemberPreference } from "../schemas/preferences.js";
 import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
+import { readTable } from "../schemas/read.js";
 import { repositoryPin } from "../schemas/repository-pin.js";
 import { runnerLine } from "../schemas/runner-line.js";
 import {
@@ -74,7 +75,7 @@ import {
 } from "../schemas/workspace-sandbox-script.js";
 import { workspaceSandboxSize } from "../schemas/workspace-sandbox-size.js";
 import { TOPIC } from "./notification.js";
-import { defineSyncTable, LOG, type SyncTable, TOPIC_ON } from "./sync-table.js";
+import { defineSyncTable, LOG, type SyncTable, syncSubject, TOPIC_ON } from "./sync-table.js";
 
 const TASK_UNWATCHED_COLUMNS = [
   task.description,
@@ -522,29 +523,6 @@ export const agentPinSync = defineSyncTable(agentPin, {
   log: LOG.EVERY,
 });
 
-export const taskReadSync = defineSyncTable(taskRead, {
-  topics: [{ kind: TOPIC.ACCOUNT, column: taskRead.userId }],
-  log: LOG.EVERY,
-});
-
-export const commentThreadReadSync = defineSyncTable(commentThreadRead, {
-  topics: [{ kind: TOPIC.ACCOUNT, column: commentThreadRead.userId }],
-  log: LOG.EVERY,
-});
-
-export const agentReadSync = defineSyncTable(agentRead, {
-  topics: [{ kind: TOPIC.ACCOUNT, column: agentRead.userId }],
-  log: LOG.EVERY,
-});
-
-export const threadReadSync = defineSyncTable(threadRead, {
-  topics: [
-    { kind: TOPIC.ACCOUNT, column: threadRead.userId },
-    { kind: TOPIC.ACCOUNT_INBOX, column: threadRead.userId },
-  ],
-  log: LOG.EVERY,
-});
-
 export const laterItemSync = defineSyncTable(laterItem, {
   topics: [
     { kind: TOPIC.ACCOUNT, column: laterItem.userId },
@@ -755,14 +733,18 @@ export const inboxMessageSync = defineSyncTable(inboxMessage, {
   ],
 });
 
-export const inboxItemReadSync = defineSyncTable(inboxItemRead, {
+const readSync = defineSyncTable(readTable, {
   topics: [
-    { kind: TOPIC.ACCOUNT, column: inboxItemRead.userId },
-    { kind: TOPIC.ACCOUNT_INBOX, column: inboxItemRead.userId },
+    { kind: TOPIC.ACCOUNT, column: readTable.userId },
+    {
+      kind: TOPIC.ACCOUNT_INBOX,
+      column: readTable.userId,
+      naming: [readTable.inboxItemId, readTable.threadRootMessageId],
+    },
     {
       through: inboxItem,
       key: inboxItem.id,
-      by: inboxItemRead.itemId,
+      by: readTable.inboxItemId,
       topics: [
         { kind: TOPIC.TASK, column: inboxItem.taskId },
         { kind: TOPIC.AGENT, column: inboxItem.agentId },
@@ -770,8 +752,70 @@ export const inboxItemReadSync = defineSyncTable(inboxItemRead, {
     },
   ],
   log: LOG.EVERY,
-  logKey: [inboxItemRead.id, inboxItemRead.itemId],
+  logKey: [
+    readTable.agentId,
+    readTable.taskId,
+    readTable.inboxItemId,
+    readTable.threadRootMessageId,
+    readTable.commentThreadId,
+  ],
+  logBySubject: [
+    { column: readTable.threadRootMessageId, name: "read.thread_root_message_id" },
+    { column: readTable.agentId, name: "read.agent_id" },
+    { column: readTable.taskId, name: "read.task_id" },
+    { column: readTable.inboxItemId, name: "read.inbox_item_id" },
+    { column: readTable.commentThreadId, name: "read.comment_thread_id" },
+  ],
 });
+
+export const agentReadSync = syncSubject(readSync, readTable.agentId);
+
+export const taskReadSync = syncSubject(readSync, readTable.taskId);
+
+export const inboxItemReadSync = syncSubject(readSync, readTable.inboxItemId);
+
+export const threadReadSync = syncSubject(readSync, readTable.threadRootMessageId);
+
+export const commentThreadReadSync = syncSubject(readSync, readTable.commentThreadId);
+
+const MIRRORED_READ_SYNC = [
+  defineSyncTable(agentRead, {
+    topics: [{ kind: TOPIC.ACCOUNT, column: agentRead.userId }],
+    log: LOG.EVERY,
+  }),
+  defineSyncTable(taskRead, {
+    topics: [{ kind: TOPIC.ACCOUNT, column: taskRead.userId }],
+    log: LOG.EVERY,
+  }),
+  defineSyncTable(commentThreadRead, {
+    topics: [{ kind: TOPIC.ACCOUNT, column: commentThreadRead.userId }],
+    log: LOG.EVERY,
+  }),
+  defineSyncTable(threadRead, {
+    topics: [
+      { kind: TOPIC.ACCOUNT, column: threadRead.userId },
+      { kind: TOPIC.ACCOUNT_INBOX, column: threadRead.userId },
+    ],
+    log: LOG.EVERY,
+  }),
+  defineSyncTable(inboxItemRead, {
+    topics: [
+      { kind: TOPIC.ACCOUNT, column: inboxItemRead.userId },
+      { kind: TOPIC.ACCOUNT_INBOX, column: inboxItemRead.userId },
+      {
+        through: inboxItem,
+        key: inboxItem.id,
+        by: inboxItemRead.itemId,
+        topics: [
+          { kind: TOPIC.TASK, column: inboxItem.taskId },
+          { kind: TOPIC.AGENT, column: inboxItem.agentId },
+        ],
+      },
+    ],
+    log: LOG.EVERY,
+    logKey: [inboxItemRead.id, inboxItemRead.itemId],
+  }),
+];
 
 export const attachmentSync = defineSyncTable(attachment, {
   topics: [
@@ -1022,10 +1066,6 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   repositoryPinSync,
   taskPinSync,
   agentPinSync,
-  taskReadSync,
-  commentThreadReadSync,
-  agentReadSync,
-  threadReadSync,
   laterItemSync,
   inboxRankingSync,
   inboxRankSync,
@@ -1055,7 +1095,8 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   descriptionCommentSync,
   inboxItemSync,
   inboxMessageSync,
-  inboxItemReadSync,
+  readSync,
+  ...MIRRORED_READ_SYNC,
   attachmentSync,
   automationSync,
   automationRunSync,

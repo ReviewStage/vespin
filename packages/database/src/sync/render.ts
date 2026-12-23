@@ -40,7 +40,13 @@ export function syncFunctionName(table: SyncTable): string {
 }
 
 function topicJson(topic: SyncColumnTopic, owner: string): string {
-  return `jsonb_build_array(${quoteLiteral(topic.kind)}, ${owner}.${quoteIdentifier(topic.column)}::text)`;
+  const id = `${owner}.${quoteIdentifier(topic.column)}::text`;
+  const naming = (topic.naming ?? []).map((column) => `${owner}.${quoteIdentifier(column)}`);
+
+  const named =
+    naming.length === 0 ? id : `CASE WHEN num_nonnulls(${naming.join(", ")}) > 0 THEN ${id} END`;
+
+  return `jsonb_build_array(${quoteLiteral(topic.kind)}, ${named})`;
 }
 
 function topicsAdded(topics: readonly SyncColumnTopic[], record: Record): string {
@@ -142,6 +148,20 @@ function logColumns(): string {
   return columns.map((column) => quoteIdentifier(column.name)).join(", ");
 }
 
+function loggedName(table: SyncTable, log: SyncTableLog): string {
+  const own = quoteLiteral(table.name);
+
+  if (log.subjects === undefined) return own;
+
+  const named = log.subjects.map(({ column, name }) => {
+    const subject = quoteIdentifier(column);
+
+    return `WHEN coalesce(NEW.${subject}, OLD.${subject}) IS NOT NULL THEN ${quoteLiteral(name)}`;
+  });
+
+  return `CASE ${named.join(" ")} ELSE ${own} END`;
+}
+
 function logStatements(table: SyncTable, log: SyncTableLog): readonly string[] {
   return [
     "IF TG_OP <> 'INSERT' THEN",
@@ -151,7 +171,7 @@ function logStatements(table: SyncTable, log: SyncTableLog): readonly string[] {
     `\tsync_keys := sync_keys || jsonb_build_array(${keyJson(log.key, RECORD.NEW)});`,
     "END IF;",
     `INSERT INTO ${quoteIdentifier(getTableConfig(syncLog).name)} (${logColumns()}) SELECT`,
-    `\tpg_current_xact_id()::text::bigint, ${quoteLiteral(table.name)},`,
+    `\tpg_current_xact_id()::text::bigint, ${loggedName(table, log)},`,
     `\t(SELECT jsonb_agg(DISTINCT "value") FROM jsonb_array_elements(sync_keys)),`,
     `\tcoalesce((SELECT jsonb_agg(DISTINCT "value") FROM jsonb_array_elements(sync_topics) WHERE "value" ->> 1 IS NOT NULL), '[]');`,
   ];

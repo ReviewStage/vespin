@@ -54,10 +54,10 @@ import { attachment, servedColumns } from "@repo/database/schemas/attachment";
 import { member, oauthClient, organization, user } from "@repo/database/schemas/auth";
 import { automation } from "@repo/database/schemas/automation";
 import { inboxItem } from "@repo/database/schemas/inbox";
-import { inboxItemRead } from "@repo/database/schemas/inbox-item-read";
 import { chatColumnsOf, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { inboxMessageAlias } from "@repo/database/schemas/inbox-message-alias";
 import { laterItem } from "@repo/database/schemas/later-item";
+import { READ_KEY, readTable } from "@repo/database/schemas/read";
 import { task } from "@repo/database/schemas/task";
 import { taskBlock } from "@repo/database/schemas/task-block";
 import { INBOX_ATTACHMENT_KIND } from "@repo/database/storage-vocabulary";
@@ -394,24 +394,24 @@ const ITEM_UPDATED_AT = sql`${ITEM_TABLE}.${sql.identifier(inboxItem.updatedAt.n
 const ITEM_READ_THROUGH = sql`${ITEM_TABLE}.${sql.identifier(inboxItem.readThrough.name)}`;
 
 const READ = {
-  itemId: qualified(inboxItemRead, inboxItemRead.itemId),
-  userId: qualified(inboxItemRead, inboxItemRead.userId),
-  readThrough: qualified(inboxItemRead, inboxItemRead.readThrough),
-  markedUnread: qualified(inboxItemRead, inboxItemRead.markedUnread),
+  itemId: qualified(readTable, readTable.inboxItemId),
+  userId: qualified(readTable, readTable.userId),
+  readThrough: qualified(readTable, readTable.readThrough),
+  markedUnread: qualified(readTable, readTable.markedUnread),
 };
 
 function unreadFor(readerId: string): SQL<boolean> {
   const noMarker = sql`${ITEM_UPDATED_AT} > coalesce(${ITEM_READ_THROUGH}, '-infinity'::timestamptz)`;
 
-  return sql<boolean>`coalesce((select ${READ.markedUnread} or ${ITEM_UPDATED_AT} > coalesce(greatest(${READ.readThrough}, ${ITEM_READ_THROUGH}), '-infinity'::timestamptz) from ${inboxItemRead} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId}), ${noMarker})`;
+  return sql<boolean>`coalesce((select ${READ.markedUnread} or ${ITEM_UPDATED_AT} > coalesce(greatest(${READ.readThrough}, ${ITEM_READ_THROUGH}), '-infinity'::timestamptz) from ${readTable} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId}), ${noMarker})`;
 }
 
 function markedUnreadFor(readerId: string): SQL<boolean> {
-  return sql<boolean>`coalesce((select ${READ.markedUnread} from ${inboxItemRead} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId}), false)`;
+  return sql<boolean>`coalesce((select ${READ.markedUnread} from ${readTable} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId}), false)`;
 }
 
 function readThroughFor(readerId: string): SQL<Date | null> {
-  const own = sql`from ${inboxItemRead} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId}`;
+  const own = sql`from ${readTable} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId}`;
 
   return sql<Date | null>`case when exists (select 1 ${own}) then (select case when ${READ.markedUnread} then ${READ.readThrough} else greatest(${READ.readThrough}, ${ITEM_READ_THROUGH}) end ${own}) else ${ITEM_READ_THROUGH} end`;
 }
@@ -2520,7 +2520,7 @@ function goneAmong(table: typeof inboxMessage | typeof attachment, keys: readonl
 function movedTaskItems(taskId: string, moved: SyncMoved): SQL {
   const messages = moved.keys(inboxMessageSync, inboxMessage.id);
   const files = moved.keys(attachmentSync, attachment.id);
-  const marks = moved.keys(inboxItemReadSync, inboxItemRead.id);
+  const marks = moved.keys(inboxItemReadSync, readTable.inboxItemId);
   const members = moved.topics(memberSync, TOPIC.ACCOUNT);
 
   const assigned =
@@ -2558,7 +2558,7 @@ function movedTaskItems(taskId: string, moved: SyncMoved): SQL {
       liveKeysIn(inboxItem.id, moved.keys(inboxItemSync, inboxItem.id)),
       itemsOf(inboxMessage.itemId, inboxMessage, inboxMessage.id, messages),
       itemsOf(attachment.inboxItemId, attachment, attachment.id, files),
-      itemsOf(inboxItemRead.itemId, inboxItemRead, inboxItemRead.id, marks),
+      liveKeysIn(inboxItem.id, marks),
       remindedItems(moved),
       liveKeysIn(inboxItem.addresseeId, members),
       assigned,
@@ -2775,11 +2775,11 @@ function excluded(column: AnyPgColumn): SQL {
 }
 
 const READ_ON = {
-  readThrough: sql`greatest(${inboxItemRead.readThrough}, ${excluded(inboxItemRead.readThrough)})`,
+  readThrough: sql`greatest(${readTable.readThrough}, ${excluded(readTable.readThrough)})`,
   markedUnread: false,
 };
 
-const READ_MOVES = sql`${inboxItemRead.markedUnread} or ${inboxItemRead.readThrough} is null or ${inboxItemRead.readThrough} < ${excluded(inboxItemRead.readThrough)}`;
+const READ_MOVES = sql`${readTable.markedUnread} or ${readTable.readThrough} is null or ${readTable.readThrough} < ${excluded(readTable.readThrough)}`;
 
 const ReaderItemSchema = Schema.Struct({ userId: Schema.String, itemId: Schema.String });
 
@@ -2791,24 +2791,24 @@ const upsertRead = SqlSchema.findOneOption({
   execute: ({ userId, itemId }) =>
     Database.use((db) =>
       db
-        .insert(inboxItemRead)
+        .insert(readTable)
         .select(
           db
             .select({
-              itemId: inboxItem.id,
-              userId: sql<string>`${userId}::text`.as(inboxItemRead.userId.name),
+              inboxItemId: inboxItem.id,
+              userId: sql<string>`${userId}::text`.as(readTable.userId.name),
               readThrough: inboxItem.updatedAt,
-              markedUnread: sql<boolean>`false`.as(inboxItemRead.markedUnread.name),
+              markedUnread: sql<boolean>`false`.as(readTable.markedUnread.name),
             })
             .from(inboxItem)
             .where(and(eq(inboxItem.id, itemId), itemVisibleTo(userId))),
         )
         .onConflictDoUpdate({
-          target: [inboxItemRead.itemId, inboxItemRead.userId],
+          ...READ_KEY.INBOX_ITEM,
           set: READ_ON,
           setWhere: READ_MOVES,
         })
-        .returning({ itemId: inboxItemRead.itemId, txid: CURRENT_TXID }),
+        .returning({ itemId: sql<string>`${readTable.inboxItemId}`, txid: CURRENT_TXID }),
     ),
 });
 
@@ -2818,23 +2818,23 @@ const upsertUnread = SqlSchema.findOneOption({
   execute: ({ userId, itemId }) =>
     Database.use((db) =>
       db
-        .insert(inboxItemRead)
+        .insert(readTable)
         .select(
           db
             .select({
-              itemId: inboxItem.id,
-              userId: sql<string>`${userId}::text`.as(inboxItemRead.userId.name),
-              markedUnread: sql<boolean>`true`.as(inboxItemRead.markedUnread.name),
+              inboxItemId: inboxItem.id,
+              userId: sql<string>`${userId}::text`.as(readTable.userId.name),
+              markedUnread: sql<boolean>`true`.as(readTable.markedUnread.name),
             })
             .from(inboxItem)
             .where(and(eq(inboxItem.id, itemId), itemVisibleTo(userId))),
         )
         .onConflictDoUpdate({
-          target: [inboxItemRead.itemId, inboxItemRead.userId],
+          ...READ_KEY.INBOX_ITEM,
           set: { markedUnread: true },
-          setWhere: sql`not ${inboxItemRead.markedUnread}`,
+          setWhere: sql`not ${readTable.markedUnread}`,
         })
-        .returning({ itemId: inboxItemRead.itemId, txid: CURRENT_TXID }),
+        .returning({ itemId: sql<string>`${readTable.inboxItemId}`, txid: CURRENT_TXID }),
     ),
 });
 
@@ -2844,23 +2844,23 @@ const upsertSeen = SqlSchema.findOneOption({
   execute: ({ userId, itemId }) =>
     Database.use((db) =>
       db
-        .insert(inboxItemRead)
+        .insert(readTable)
         .select(
           db
             .select({
-              itemId: inboxItem.id,
-              userId: sql<string>`${userId}::text`.as(inboxItemRead.userId.name),
+              inboxItemId: inboxItem.id,
+              userId: sql<string>`${userId}::text`.as(readTable.userId.name),
               readThrough: inboxItem.updatedAt,
             })
             .from(inboxItem)
             .where(and(eq(inboxItem.id, itemId), itemVisibleTo(userId))),
         )
         .onConflictDoUpdate({
-          target: [inboxItemRead.itemId, inboxItemRead.userId],
+          ...READ_KEY.INBOX_ITEM,
           set: { readThrough: READ_ON.readThrough },
-          setWhere: sql`${inboxItemRead.readThrough} is null or ${inboxItemRead.readThrough} < ${excluded(inboxItemRead.readThrough)}`,
+          setWhere: sql`${readTable.readThrough} is null or ${readTable.readThrough} < ${excluded(readTable.readThrough)}`,
         })
-        .returning({ itemId: inboxItemRead.itemId, txid: CURRENT_TXID }),
+        .returning({ itemId: sql<string>`${readTable.inboxItemId}`, txid: CURRENT_TXID }),
     ),
 });
 
@@ -2893,26 +2893,26 @@ const upsertUnreadThrough = SqlSchema.findOneOption({
   execute: ({ userId, itemId, through }) =>
     Database.use((db) =>
       db
-        .insert(inboxItemRead)
+        .insert(readTable)
         .select(
           db
             .select({
-              itemId: inboxItem.id,
-              userId: sql<string>`${userId}::text`.as(inboxItemRead.userId.name),
+              inboxItemId: inboxItem.id,
+              userId: sql<string>`${userId}::text`.as(readTable.userId.name),
               readThrough: sql<Date>`${through.toISOString()}::timestamptz`.as(
-                inboxItemRead.readThrough.name,
+                readTable.readThrough.name,
               ),
-              markedUnread: sql<boolean>`true`.as(inboxItemRead.markedUnread.name),
+              markedUnread: sql<boolean>`true`.as(readTable.markedUnread.name),
             })
             .from(inboxItem)
             .where(and(eq(inboxItem.id, itemId), itemVisibleTo(userId))),
         )
         .onConflictDoUpdate({
-          target: [inboxItemRead.itemId, inboxItemRead.userId],
-          set: { readThrough: excluded(inboxItemRead.readThrough), markedUnread: true },
-          setWhere: sql`not ${inboxItemRead.markedUnread} or ${inboxItemRead.readThrough} is distinct from ${excluded(inboxItemRead.readThrough)}`,
+          ...READ_KEY.INBOX_ITEM,
+          set: { readThrough: excluded(readTable.readThrough), markedUnread: true },
+          setWhere: sql`not ${readTable.markedUnread} or ${readTable.readThrough} is distinct from ${excluded(readTable.readThrough)}`,
         })
-        .returning({ itemId: inboxItemRead.itemId, txid: CURRENT_TXID }),
+        .returning({ itemId: sql<string>`${readTable.inboxItemId}`, txid: CURRENT_TXID }),
     ),
 });
 
@@ -2946,14 +2946,14 @@ const upsertAllRead = SqlSchema.findAll({
   execute: ({ userId, workspaceId }) =>
     Database.use((db) =>
       db
-        .insert(inboxItemRead)
+        .insert(readTable)
         .select(
           db
             .select({
-              itemId: inboxItem.id,
-              userId: sql<string>`${userId}::text`.as(inboxItemRead.userId.name),
+              inboxItemId: inboxItem.id,
+              userId: sql<string>`${userId}::text`.as(readTable.userId.name),
               readThrough: inboxItem.updatedAt,
-              markedUnread: sql<boolean>`false`.as(inboxItemRead.markedUnread.name),
+              markedUnread: sql<boolean>`false`.as(readTable.markedUnread.name),
             })
             .from(inboxItem)
             .where(
@@ -2965,11 +2965,11 @@ const upsertAllRead = SqlSchema.findAll({
             ),
         )
         .onConflictDoUpdate({
-          target: [inboxItemRead.itemId, inboxItemRead.userId],
+          ...READ_KEY.INBOX_ITEM,
           set: READ_ON,
           setWhere: READ_MOVES,
         })
-        .returning({ itemId: inboxItemRead.itemId, txid: CURRENT_TXID }),
+        .returning({ itemId: sql<string>`${readTable.inboxItemId}`, txid: CURRENT_TXID }),
     ),
 });
 

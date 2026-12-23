@@ -25,12 +25,11 @@ import {
 import {
   agentPin,
   agentPullRequest,
-  agentRead,
   conversations,
   device,
+  readTable,
   taskFollower,
   taskPin,
-  taskRead,
 } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentApproval } from "@repo/database/schemas/agent-approval";
@@ -210,13 +209,13 @@ function tasksStatement(userId: string, narrowed: SQL = sql`true`) {
         blockedBy: taskBlockIdsFor(userId, TASK_BLOCK_RELATION.BLOCKED_BY),
         blocks: taskBlockIdsFor(userId, TASK_BLOCK_RELATION.BLOCKS),
         madeByRun: sql<boolean>`${taskMadeByRun(task.id)}`,
-        markedUnread: sql<boolean>`coalesce(${taskRead.markedUnread}, false)`,
+        markedUnread: sql<boolean>`coalesce(${readTable.markedUnread}, false)`,
         followerIds: followersColumnOf<string>(taskFollower.userId),
         followerMachines: followersColumnOf<boolean>(taskFollower.machines),
       },
       instants: {
         pinnedAt: outerJoined(taskPin.pinnedAt),
-        readThrough: sql<Date>`coalesce(${taskRead.readThrough}, ${task.readThrough}, ${task.createdAt})`,
+        readThrough: sql<Date>`coalesce(${readTable.readThrough}, ${task.readThrough}, ${task.createdAt})`,
         completedAt: task.completedAt,
         createdAt: task.createdAt,
         updatedAt: task.updatedAt,
@@ -227,7 +226,7 @@ function tasksStatement(userId: string, narrowed: SQL = sql`true`) {
         .select(selection)
         .from(task)
         .leftJoin(taskPin, and(eq(taskPin.taskId, task.id), eq(taskPin.userId, userId)))
-        .leftJoin(taskRead, and(eq(taskRead.taskId, task.id), eq(taskRead.userId, userId)))
+        .leftJoin(readTable, and(eq(readTable.taskId, task.id), eq(readTable.userId, userId)))
         .leftJoin(user, eq(user.id, task.userId))
         .leftJoin(assignee, eq(assignee.id, task.assigneeId))
         .leftJoin(
@@ -357,7 +356,7 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
         sandboxState: SANDBOX_STATE_OF_AGENT,
         bootPhase: sql<WireBootPhase | null>`case when ${agentBootTable.phase} = ${BOOT_PHASE.BUILDING} then ${BOOT_PHASE.STARTING} else ${agentBootTable.phase} end`,
         sandboxRunsUntil: SANDBOX_RUNS_UNTIL_OF_AGENT,
-        markedUnread: sql<boolean>`coalesce(${agentRead.markedUnread}, false)`,
+        markedUnread: sql<boolean>`coalesce(${readTable.markedUnread}, false)`,
         notice: sql<
           AgentRow["notice"]
         >`case when ${agentTable.notice} ->> 'to' = ${userId} then ${agentTable.notice} end`,
@@ -365,7 +364,7 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
       instants: {
         archivedAt: agentTable.archivedAt,
         pinnedAt: outerJoined(agentPin.pinnedAt),
-        readThrough: sql<Date>`coalesce(${agentRead.readThrough}, ${agentTable.createdAt})`,
+        readThrough: sql<Date>`coalesce(${readTable.readThrough}, ${agentTable.createdAt})`,
         saidAt: agentTable.saidAt,
         messagedAt: readerMessagedAtIn(agentTable.conversationId, userId),
         createdAt: agentTable.createdAt,
@@ -386,8 +385,12 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
         .from(agentTable)
         .leftJoin(agentPin, and(eq(agentPin.agentId, agentTable.id), eq(agentPin.userId, userId)))
         .leftJoin(
-          agentRead,
-          and(eq(agentRead.agentId, agentTable.id), eq(agentRead.userId, userId)),
+          readTable,
+          and(
+            eq(readTable.agentId, agentTable.id),
+            eq(readTable.userId, userId),
+            isNull(readTable.threadRootMessageId),
+          ),
         )
         .leftJoin(starter, eq(starter.id, agentTable.userId))
         .leftJoin(archiver, eq(archiver.id, sql`${agentTable.archivedBy} ->> 'userId'`))
@@ -475,7 +478,7 @@ function movedPlans(moved: SyncMoved): SQL {
       liveKeysIn(task.id, [
         ...tasks,
         ...moved.keys(taskPinSync, taskPin.taskId),
-        ...moved.keys(taskReadSync, taskRead.taskId),
+        ...moved.keys(taskReadSync, readTable.taskId),
         ...moved.keys(taskBlockSync, taskBlock.blockedTaskId),
         ...moved.keys(taskBlockSync, taskBlock.blockerTaskId),
         ...moved.keys(taskFollowerSync, taskFollower.taskId),
@@ -504,7 +507,7 @@ function movedAgents(moved: SyncMoved): SQL {
       liveKeysIn(agentTable.id, [
         ...agents,
         ...moved.keys(agentPinSync, agentPin.agentId),
-        ...moved.keys(agentReadSync, agentRead.agentId),
+        ...moved.keys(agentReadSync, readTable.agentId),
         ...moved.keys(agentPullRequestSync, agentPullRequest.agentId),
         ...moved.topics(agentMilestoneSync, TOPIC.AGENT),
         ...moved.topics(agentApprovalSync, TOPIC.AGENT),

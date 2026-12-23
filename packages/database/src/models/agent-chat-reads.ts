@@ -1,14 +1,13 @@
 import { type ManagerNotice, managerNoticeSchema } from "@repo/features/agent-wire";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
-import { agentRead } from "../schemas/agent-read.js";
 import { chatColumns, inboxMessage } from "../schemas/inbox-message.js";
-import { threadRead } from "../schemas/thread-read.js";
-import { THREAD_KIND } from "../thread-read-vocabulary.js";
+import { READ_KEY, readTable } from "../schemas/read.js";
 import type { AgentStoreEffect } from "./agent-store.js";
 
 const markLooked = SqlSchema.findAll({
@@ -22,12 +21,12 @@ const markLooked = SqlSchema.findAll({
   execute: ({ userId, agentId, now, opened }) =>
     Database.use((db) =>
       db
-        .insert(agentRead)
+        .insert(readTable)
         .values({ userId, agentId, readThrough: now })
         .onConflictDoUpdate({
-          target: [agentRead.userId, agentRead.agentId],
+          ...READ_KEY.AGENT,
           set: {
-            readThrough: sql`greatest(${agentRead.readThrough}, excluded.read_through)`,
+            readThrough: sql`greatest(${readTable.readThrough}, excluded.read_through)`,
             ...(opened ? { markedUnread: false } : undefined),
           },
         })
@@ -41,10 +40,10 @@ const markUnread = SqlSchema.findAll({
   execute: ({ userId, agentId, through }) =>
     Database.use((db) =>
       db
-        .insert(agentRead)
+        .insert(readTable)
         .values({ userId, agentId, readThrough: through, markedUnread: true })
         .onConflictDoUpdate({
-          target: [agentRead.userId, agentRead.agentId],
+          ...READ_KEY.AGENT,
           set: { readThrough: sql`excluded.read_through`, markedUnread: true },
         })
         .returning(TXID_RETURNING),
@@ -68,6 +67,12 @@ const stampNotice = SqlSchema.void({
     Database.use((db) => db.update(agentTable).set({ notice }).where(eq(agentTable.id, agentId))),
 });
 
+const CHAT_MARK = alias(readTable, "chat_mark");
+
+const THREAD_MARK = alias(readTable, "thread_mark");
+
+const THREAD_ROOT = alias(inboxMessage, "thread_root_message");
+
 const findUnreadMessage = SqlSchema.findOneOption({
   Request: Schema.Struct({
     userId: Schema.String,
@@ -80,21 +85,30 @@ const findUnreadMessage = SqlSchema.findOneOption({
       db
         .select({ text: chatColumns.text })
         .from(inboxMessage)
-        .leftJoin(agentRead, and(eq(agentRead.agentId, agentId), eq(agentRead.userId, userId)))
         .leftJoin(
-          threadRead,
+          CHAT_MARK,
           and(
-            eq(threadRead.agentId, agentId),
-            eq(threadRead.userId, userId),
-            eq(threadRead.threadKind, THREAD_KIND.MANAGER_CHAT),
-            sql`${threadRead.threadId} = coalesce(${chatColumns.threadRoot}, ${chatColumns.id})`,
+            eq(CHAT_MARK.agentId, agentId),
+            eq(CHAT_MARK.userId, userId),
+            isNull(CHAT_MARK.threadRootMessageId),
           ),
+        )
+        .leftJoin(
+          THREAD_ROOT,
+          and(
+            eq(THREAD_ROOT.agentId, inboxMessage.agentId),
+            sql`${THREAD_ROOT.chatId} = coalesce(${chatColumns.threadRoot}, ${chatColumns.id})`,
+          ),
+        )
+        .leftJoin(
+          THREAD_MARK,
+          and(eq(THREAD_MARK.userId, userId), eq(THREAD_MARK.threadRootMessageId, THREAD_ROOT.id)),
         )
         .where(
           and(
             eq(chatColumns.agentId, agentId),
             eq(chatColumns.id, messageId),
-            sql`coalesce(greatest(${agentRead.readThrough}, ${threadRead.readThrough}) < ${chatColumns.createdAt}, true)`,
+            sql`coalesce(greatest(${CHAT_MARK.readThrough}, ${THREAD_MARK.readThrough}) < ${chatColumns.createdAt}, true)`,
           ),
         ),
     ),

@@ -118,7 +118,6 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
-import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import {
   ACCOUNT_PREFERENCES_READ,
   accountPreferencesOfLiveRows,
@@ -5071,11 +5070,7 @@ it.layer(getTestDB())("the messages read", (it) => {
         const root = yield* sayInChat(dana, agentId, "Cut the release?", null);
         const reply = yield* sayInChat(eli, agentId, "Tonight", root);
 
-        yield* markThreadUnread(
-          eli,
-          { agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId: root },
-          new Date("2026-11-24T11:00:00Z"),
-        );
+        yield* markThreadUnread(eli, { agentId, threadId: root }, new Date("2026-11-24T11:00:00Z"));
 
         const marked = (reader: string) =>
           Effect.map(askThreadRows(reader), (answer) =>
@@ -5123,7 +5118,7 @@ it.layer(getTestDB())("the messages read", (it) => {
 
       yield* markThreadUnread(
         dana,
-        { agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId: second },
+        { agentId, threadId: second },
         new Date("2026-11-24T11:00:00Z"),
       );
 
@@ -5198,7 +5193,7 @@ it.layer(getTestDB())("the messages read", (it) => {
 
         yield* markThreadUnread(
           dana,
-          { agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId: first },
+          { agentId, threadId: first },
           new Date("2026-11-24T11:00:00Z"),
         );
 

@@ -10,7 +10,7 @@ import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { CURRENT_TXID } from "../core/txid.js";
 import { descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
-import { commentThreadRead } from "../schemas/comment-thread-read.js";
+import { READ_KEY, readTable } from "../schemas/read.js";
 import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
@@ -26,15 +26,15 @@ export const COMMENT_READS_SINCE = new Date("2026-12-16T20:00:00.000Z");
 export function readerMarkOn(readerId: string): SQL {
   return (
     and(
-      eq(commentThreadRead.threadId, descriptionCommentThread.id),
-      eq(commentThreadRead.userId, readerId),
+      eq(readTable.commentThreadId, descriptionCommentThread.id),
+      eq(readTable.userId, readerId),
     ) ?? sql`false`
   );
 }
 
-export const READER_READ_THROUGH = sql<Date>`coalesce(${commentThreadRead.readThrough}, ${COMMENT_READS_SINCE.toISOString()}::timestamptz)`;
+export const READER_READ_THROUGH = sql<Date>`coalesce(${readTable.readThrough}, ${COMMENT_READS_SINCE.toISOString()}::timestamptz)`;
 
-export const READER_MARKED_UNREAD = sql<boolean>`coalesce(${commentThreadRead.markedUnread}, false)`;
+export const READER_MARKED_UNREAD = sql<boolean>`coalesce(${readTable.markedUnread}, false)`;
 
 export function openUnreadFor(readerId: string): SQL {
   return sql`(${descriptionCommentThread.status} = ${DESCRIPTION_COMMENT_STATUS.OPEN} and (${READER_MARKED_UNREAD} or exists (select 1 from ${descriptionComment} where ${descriptionComment.threadId} = ${descriptionCommentThread.id} and ${descriptionComment.kind} = ${DESCRIPTION_COMMENT_ENTRY.COMMENT} and ${descriptionComment.createdAt} > ${READER_READ_THROUGH} and not (${descriptionComment.actor} = ${DESCRIPTION_COMMENT_ACTOR.MEMBER} and ${descriptionComment.userId} is not distinct from ${readerId}))))`;
@@ -52,15 +52,13 @@ const MarkRequestSchema = Schema.Struct({
   now: Schema.Date,
 });
 
-const THREAD_KEY = [commentThreadRead.userId, commentThreadRead.threadId];
-
 const MARK_RETURNING = {
-  readThrough: commentThreadRead.readThrough,
-  markedUnread: commentThreadRead.markedUnread,
+  readThrough: readTable.readThrough,
+  markedUnread: readTable.markedUnread,
   txid: CURRENT_TXID,
 };
 
-const READ_THROUGH_KEPT = sql`greatest(${commentThreadRead.readThrough}, excluded.read_through)`;
+const READ_THROUGH_KEPT = sql`greatest(${readTable.readThrough}, excluded.read_through)`;
 
 const markLooked = SqlSchema.findOne({
   Request: Schema.Struct({ ...MarkRequestSchema.fields, opened: Schema.Boolean }),
@@ -68,10 +66,10 @@ const markLooked = SqlSchema.findOne({
   execute: ({ userId, threadId, now, opened }) =>
     Database.use((db) =>
       db
-        .insert(commentThreadRead)
-        .values({ userId, threadId, readThrough: now })
+        .insert(readTable)
+        .values({ userId, commentThreadId: threadId, readThrough: now })
         .onConflictDoUpdate({
-          target: THREAD_KEY,
+          ...READ_KEY.COMMENT_THREAD,
           set: {
             readThrough: READ_THROUGH_KEPT,
             ...(opened ? { markedUnread: false } : undefined),
@@ -87,9 +85,9 @@ const markUnread = SqlSchema.findOne({
   execute: ({ userId, threadId }) =>
     Database.use((db) =>
       db
-        .insert(commentThreadRead)
-        .values({ userId, threadId, markedUnread: true })
-        .onConflictDoUpdate({ target: THREAD_KEY, set: { markedUnread: true } })
+        .insert(readTable)
+        .values({ userId, commentThreadId: threadId, markedUnread: true })
+        .onConflictDoUpdate({ ...READ_KEY.COMMENT_THREAD, set: { markedUnread: true } })
         .returning(MARK_RETURNING),
     ),
 });
@@ -99,9 +97,12 @@ const markWritten = SqlSchema.void({
   execute: ({ userId, threadId, now }) =>
     Database.use((db) =>
       db
-        .insert(commentThreadRead)
-        .values({ userId, threadId, readThrough: now })
-        .onConflictDoUpdate({ target: THREAD_KEY, set: { readThrough: READ_THROUGH_KEPT } }),
+        .insert(readTable)
+        .values({ userId, commentThreadId: threadId, readThrough: now })
+        .onConflictDoUpdate({
+          ...READ_KEY.COMMENT_THREAD,
+          set: { readThrough: READ_THROUGH_KEPT },
+        }),
     ),
 });
 

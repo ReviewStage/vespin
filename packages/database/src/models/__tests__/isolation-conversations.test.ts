@@ -21,9 +21,9 @@ import { Duration, Effect, Option, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { Database } from "../../core/query.js";
-import { agentRead } from "../../schemas/agent-read.js";
 import { user } from "../../schemas/auth.js";
 import { claudeSessionEntries } from "../../schemas/claude-session-entry.js";
+import { readTable } from "../../schemas/read.js";
 import { conversations, messages, turns } from "../../schemas/storage.js";
 import {
   CONVERSATION_KIND,
@@ -228,15 +228,15 @@ it.layer(getTestDB())(
           const db = yield* Database;
 
           const rows = yield* db
-            .select({ readThrough: agentRead.readThrough, markedUnread: agentRead.markedUnread })
-            .from(agentRead)
-            .where(and(eq(agentRead.userId, userId), eq(agentRead.agentId, agentId)));
+            .select({ readThrough: readTable.readThrough, markedUnread: readTable.markedUnread })
+            .from(readTable)
+            .where(and(eq(readTable.userId, userId), eq(readTable.agentId, agentId)));
 
           const [mark] = rows;
 
           return mark === undefined
             ? undefined
-            : [mark.readThrough.toISOString(), mark.markedUnread];
+            : [mark.readThrough?.toISOString(), mark.markedUnread];
         });
 
       it.effect("a member's look moves their own mark alone, and never moves it back", () =>

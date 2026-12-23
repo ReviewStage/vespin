@@ -24,7 +24,6 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
-import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH, IDEMPOTENCY_KEY } from "@repo/features";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { hostedContract } from "@repo/features/contract";
@@ -149,11 +148,8 @@ const chatted = (userId: string) =>
     });
 
     const marked = (stands: (mark: ThreadReadMark) => boolean) =>
-      Effect.map(
-        readThreadMarks(userId, THREAD_KIND.MANAGER_CHAT, [
-          { agentId: manager.id, threadId: root },
-        ]),
-        (marks) => marks.some(stands),
+      Effect.map(readThreadMarks(userId, [{ agentId: manager.id, threadId: root }]), (marks) =>
+        marks.some(stands),
       );
 
     const [message] = yield* (yield* Database)

@@ -28,6 +28,12 @@ interface SyncOwnTopic<T extends PgTable> {
   readonly column: ColumnOf<T>;
   readonly on?: TopicOn;
   readonly changes?: readonly ColumnOf<T>[];
+  readonly naming?: readonly ColumnOf<T>[];
+}
+
+interface SyncLogSubject<T extends PgTable> {
+  readonly column: ColumnOf<T>;
+  readonly name: string;
 }
 
 interface SyncLookupTopic<T extends PgTable> {
@@ -52,6 +58,7 @@ export interface SyncTableOptions<T extends PgTable> {
   readonly log?: SyncLogWrites;
   readonly logUpdatesOf?: readonly ColumnOf<T>[];
   readonly logKey?: readonly ColumnOf<T>[];
+  readonly logBySubject?: readonly SyncLogSubject<T>[];
 }
 
 export interface SyncColumnTopic {
@@ -59,6 +66,7 @@ export interface SyncColumnTopic {
   readonly column: string;
   readonly on: TopicOn;
   readonly changes: readonly string[];
+  readonly naming?: readonly string[];
 }
 
 export interface SyncTableLookup {
@@ -72,6 +80,7 @@ export interface SyncTableLog {
   readonly writes: SyncLogWrites;
   readonly key: readonly string[];
   readonly updatesOf: readonly string[];
+  readonly subjects?: readonly { readonly column: string; readonly name: string }[];
 }
 
 export interface SyncTable {
@@ -134,7 +143,7 @@ function primaryKeyOf(table: PgTable): readonly string[] {
 
 export function defineSyncTable<T extends PgTable>(
   table: T,
-  { topics, ignore = [], log, logUpdatesOf = [], logKey }: SyncTableOptions<T>,
+  { topics, ignore = [], log, logUpdatesOf = [], logKey, logBySubject = [] }: SyncTableOptions<T>,
 ): SyncTable {
   const config = getTableConfig(table);
 
@@ -161,6 +170,8 @@ export function defineSyncTable<T extends PgTable>(
     }
 
     for (const column of topic.changes ?? []) assertColumnOf(table, column, "a topic's change");
+
+    for (const column of topic.naming ?? []) assertColumnOf(table, column, "a topic's subject");
   }
 
   const ignored = new Set(ignore.map((column) => column.name));
@@ -197,6 +208,12 @@ export function defineSyncTable<T extends PgTable>(
     }
   }
 
+  if (logBySubject.length > 0 && log === undefined) {
+    throw new Error(`${config.name} names its log's subjects but is not logged`);
+  }
+
+  for (const { column } of logBySubject) assertColumnOf(table, column, "a log's subject");
+
   for (const column of logUpdatesOf) {
     assertColumnOf(table, column, "a logged update's column");
 
@@ -214,6 +231,9 @@ export function defineSyncTable<T extends PgTable>(
       column: topic.column.name,
       on: topic.on ?? TOPIC_ON.WRITE,
       changes: (topic.changes ?? []).map((column) => column.name),
+      ...(topic.naming === undefined
+        ? undefined
+        : { naming: topic.naming.map((column) => column.name) }),
     })),
     lookups,
     log:
@@ -223,6 +243,21 @@ export function defineSyncTable<T extends PgTable>(
             writes: log,
             key: logKey === undefined ? primaryKeyOf(table) : logKey.map(({ name }) => name),
             updatesOf: logUpdatesOf.map((column) => column.name),
+            ...(logBySubject.length === 0
+              ? undefined
+              : {
+                  subjects: logBySubject.map(({ column, name }) => ({ column: column.name, name })),
+                }),
           },
   };
+}
+
+export function syncSubject(table: SyncTable, column: PgColumn): SyncTable {
+  const subject = table.log?.subjects?.find((each) => each.column === column.name);
+
+  if (subject === undefined) {
+    throw new Error(`${table.name} logs no rows by their ${column.name}`);
+  }
+
+  return { ...table, name: subject.name };
 }
