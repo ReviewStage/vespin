@@ -494,6 +494,7 @@ function fetchedReads(
     });
 
     const keysAt: KeysAt = { asking: undefined, waiting: false, laid: undefined };
+    const movesScope = yield* Effect.scope;
 
     const keys = yield* heldFetch<typeof LIVE_READ.PROVIDER_KEYS, string>({
       kept: NOT_STORED,
@@ -563,7 +564,7 @@ function fetchedReads(
       const delivers = keysAt.waiting || keysAt.asking === next;
       byWorkspace.heard();
 
-      if (!delivers) yield* retriedFor(accountId, keys);
+      if (!delivers) yield* Effect.forkIn(retriedFor(accountId, keys), movesScope);
     });
 
     if (keysWorkspace !== undefined) {
