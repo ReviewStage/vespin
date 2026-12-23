@@ -3,14 +3,15 @@ import { Database } from "@repo/database/core/query";
 import { saveGitHubToken } from "@repo/database/models/github-token-store";
 import { parseKeyRing, sealGitHubToken } from "@repo/database/models/provider-key-seal";
 import { account, user } from "@repo/database/schemas/auth";
-import { workspaceAppRepository } from "@repo/database/schemas/workspace-app-repository";
+import { githubInstallation } from "@repo/database/schemas/github-installation";
 import { GITHUB_REPOSITORY_SELECTION } from "@repo/features/github-repositories-wire";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import { type GitHubHold, GitHubHoldStore, type GitHubRateScope } from "@repo/github";
 import { fakeHttpClient, fakeHttpClientLayer } from "@repo/wire/testing";
 import { symmetricEncrypt } from "better-auth/crypto";
 import Bottleneck from "bottleneck";
-import { Clock, DateTime, Effect, Layer, Redacted, Result } from "effect";
+import { and, eq } from "drizzle-orm";
+import { Clock, Effect, Layer, Redacted, Result } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import {
   GitHubApp,
@@ -560,22 +561,18 @@ const linkWorkspaceGitHub = (organizationId: string, installation: InstallationF
 export const connectWorkspaceGitHub = (organizationId: string, installation: InstallationFixture) =>
   Effect.gen(function* () {
     const linked = yield* linkWorkspaceGitHub(organizationId, installation);
-    const checkedAt = yield* DateTime.nowAsDate;
 
-    if (installation.repositories.length > 0) {
-      yield* Database.use((db) =>
-        db
-          .insert(workspaceAppRepository)
-          .values(
-            installation.repositories.map((repository) => ({
-              organizationId,
-              repositoryId: repositoryIdOf(repository),
-              checkedAt,
-            })),
-          )
-          .onConflictDoNothing(),
-      );
-    }
+    yield* Database.use((db) =>
+      db
+        .update(githubInstallation)
+        .set({ checkedRepositoryIds: installation.repositories.map(repositoryIdOf) })
+        .where(
+          and(
+            eq(githubInstallation.installationId, installation.id),
+            eq(githubInstallation.organizationId, organizationId),
+          ),
+        ),
+    );
 
     return linked;
   });

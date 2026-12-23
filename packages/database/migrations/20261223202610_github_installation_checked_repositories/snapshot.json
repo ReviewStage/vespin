@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "e4385fa5-2e1a-4df2-9e64-95283c243fc1",
+  "id": "f30a1dc0-215f-4d82-bf00-a11530ba6005",
   "prevIds": ["e2ea759d-96e2-455d-854b-d6e753e69de3"],
   "ddl": [
     {
@@ -985,12 +985,6 @@
     {
       "isRlsEnabled": false,
       "name": "voice_call",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "workspace_app_repository",
       "entityType": "tables",
       "schema": "public"
     },
@@ -11057,14 +11051,14 @@
       "table": "github_installation"
     },
     {
-      "type": "boolean",
+      "type": "bigint",
       "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "true",
+      "notNull": false,
+      "dimensions": 1,
+      "default": null,
       "generated": null,
       "identity": null,
-      "name": "opt_out",
+      "name": "checked_repository_ids",
       "entityType": "columns",
       "schema": "public",
       "table": "github_installation"
@@ -20965,58 +20959,6 @@
       "entityType": "columns",
       "schema": "public",
       "table": "voice_call"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "organization_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_app_repository"
-    },
-    {
-      "type": "bigint",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "repository_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_app_repository"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "checked_by_user_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_app_repository"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "checked_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_app_repository"
     },
     {
       "type": "text",
@@ -33067,32 +33009,6 @@
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
-      "name": "workspace_app_repository_organization_id_organization_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "workspace_app_repository"
-    },
-    {
-      "nameExplicit": false,
-      "columns": ["checked_by_user_id"],
-      "schemaTo": "public",
-      "tableTo": "user",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "SET NULL",
-      "name": "workspace_app_repository_checked_by_user_id_user_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "workspace_app_repository"
-    },
-    {
-      "nameExplicit": false,
-      "columns": ["organization_id"],
-      "schemaTo": "public",
-      "tableTo": "organization",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
       "name": "workspace_billing_organization_id_organization_id_fkey",
       "entityType": "fks",
       "schema": "public",
@@ -33767,14 +33683,6 @@
       "entityType": "pks",
       "schema": "public",
       "table": "hosted_usage"
-    },
-    {
-      "columns": ["organization_id", "repository_id"],
-      "nameExplicit": false,
-      "name": "workspace_app_repository_pkey",
-      "entityType": "pks",
-      "schema": "public",
-      "table": "workspace_app_repository"
     },
     {
       "columns": ["organization_id", "provider", "namespace", "repository"],

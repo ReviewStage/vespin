@@ -5,7 +5,6 @@ import { Database } from "@repo/database/core/query";
 import { DESCRIPTION_REVISION } from "@repo/database/models/description-revisions";
 import { writePage } from "@repo/database/models/task-pages";
 import { createTask } from "@repo/database/models/task-store";
-import { setWorkspaceAppRepositoriesChecked } from "@repo/database/models/workspace-app-repository-store";
 import { user } from "@repo/database/schemas/auth";
 import {
   fakeWorkspaceSeams,
@@ -41,7 +40,7 @@ import {
   type UserInfoEndpoint,
 } from "@repo/service/auth/bearer";
 import { recordingProductAnalytics } from "@repo/service/events/server-events";
-import { LINK_OUTCOME } from "@repo/service/github/github-installations";
+import { LINK_OUTCOME, setAppRepositoriesChecked } from "@repo/service/github/github-installations";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "@repo/service/http/http";
 import { modelCatalogOf } from "@repo/service/providers/model-catalog";
 import type { WebServices } from "@repo/service/runtime";
@@ -750,7 +749,12 @@ it.layer(getTestDB())("the plan routes", (it) => {
         const { owner, ask } = yield* openAccounts(githubReaching([relay]));
         const workspaceId = yield* openConnectedWorkspace(owner, relay);
 
-        const relayId = repositoryIdOf({ owner: "Acme", name: "Relay" });
+        const granted = [
+          {
+            installationId: relay.id,
+            repositoryIds: [repositoryIdOf({ owner: "Acme", name: "Relay" })],
+          },
+        ];
 
         const start = () =>
           ask(
@@ -760,9 +764,9 @@ it.layer(getTestDB())("the plan routes", (it) => {
             }),
           );
 
-        yield* setWorkspaceAppRepositoriesChecked(owner, workspaceId, [relayId], false, new Date());
+        yield* setAppRepositoriesChecked(owner, workspaceId, granted, false);
         const unchecked = yield* start();
-        yield* setWorkspaceAppRepositoriesChecked(owner, workspaceId, [relayId], true, new Date());
+        yield* setAppRepositoriesChecked(owner, workspaceId, granted, true);
         const checked = yield* start();
 
         assert.deepEqual(

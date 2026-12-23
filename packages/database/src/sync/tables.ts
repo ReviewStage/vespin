@@ -473,7 +473,7 @@ export const githubApprovalRequestSync = defineSyncTable(githubApprovalRequest, 
 
 export const githubInstallationSync = defineSyncTable(githubInstallation, {
   topics: [{ kind: TOPIC.WORKSPACE, column: githubInstallation.organizationId }],
-  ignore: [githubInstallation.optOut],
+  ignore: [githubInstallation.checkedRepositoryIds],
 });
 
 export const githubPersonalTokenSync = defineSyncTable(githubPersonalToken, {

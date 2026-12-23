@@ -220,8 +220,6 @@ export * from "./usage-charge.js";
 
 export * from "./voice-call.js";
 
-export * from "./workspace-app-repository.js";
-
 export * from "./workspace-billing.js";
 
 export * from "./workspace-drive-repository.js";

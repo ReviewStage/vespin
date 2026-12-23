@@ -57,19 +57,19 @@ installations of the App connected to it grant
 (`src/github/github-installations.ts`), one installation per GitHub account,
 and those its members added on their own GitHub personal access token
 (`github_personal_token`). A new installation starts with none checked, and a
-repository GitHub grants later stays unchecked. A check is a
-`workspace_app_repository` row under GitHub's repository id, so a rename or a
-transfer keeps it.
+repository GitHub grants later stays unchecked. An installation's checks are
+GitHub's repository ids in `github_installation.checked_repository_ids`, so a
+rename keeps them.
 A token minted for a whole workspace names the checked repositories, so one
 GitHub grants while it lives stays out of its reach. GitHub names at most 500
 on a token: past that, a workspace with everything checked is minted one for
 the whole installation, and any other the 500 updated last.
 
-An installation linked before repositories were chosen has `opt_out` set
-(`github_installation`): it reached every repository but the workspace's
+An installation linked before repositories were chosen has null there: it
+reached every repository but the workspace's
 `workspace_unchecked_app_repository` rows. The first time its repositories are
-listed, `carryOverOptOut` checks every one the listing holds but those, and
-clears `opt_out`, in one transaction. A listing that fails changes nothing.
+listed, `carryOverUnchecked` checks every one the listing holds but those, only
+while the column is still null. A listing that fails changes nothing.
 
 No member's sign-in is asked what it reaches, so a member who never signed in with GitHub reads, plans, and starts
 agents on the installations' repositories all the same. Where no

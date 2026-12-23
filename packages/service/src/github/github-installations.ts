@@ -7,13 +7,14 @@ import {
   type GitHubInstallationStatus,
 } from "@repo/database/github-installation-vocabulary";
 import { clearGitHubApprovalRequest } from "@repo/database/models/github-approval-request-store";
-import { WORKSPACE_NAME } from "@repo/database/models/workspace-store";
+import { WORKSPACE_NAME, workspaceReachableBy } from "@repo/database/models/workspace-store";
 import { member, organization } from "@repo/database/schemas/auth";
 import { githubInstallIntent } from "@repo/database/schemas/github-install-intent";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
+import { workspaceUncheckedAppRepository } from "@repo/database/schemas/workspace-unchecked-app-repository";
 import { managesAs } from "@repo/features/workspace-role";
 import { roleOf } from "@repo/features/workspace-wire";
-import { and, asc, eq, gt, ne, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, isNull, ne, type SQL, sql } from "drizzle-orm";
 import { DateTime, Duration, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 
@@ -52,9 +53,13 @@ const WorkspaceInstallationSchema = Schema.Struct({
   installationId: Schema.Number,
   accountLogin: Schema.String,
   status: InstallationStatusSchema,
-  optOut: Schema.Boolean,
+  checkedRepositoryIds: Schema.NullOr(Schema.Array(Schema.Number)),
   updatedAt: Schema.Date,
 });
+
+function repositoryIdArray(repositoryIds: readonly number[]): SQL {
+  return sql`${sql.param([...repositoryIds], githubInstallation.checkedRepositoryIds)}::bigint[]`;
+}
 
 function stateHashOf(state: string): string {
   return createHash("sha256").update(state).digest("hex");
@@ -143,7 +148,7 @@ const upsertInstallation = SqlSchema.findOneOption({
           accountLogin: row.accountLogin,
           accountType: row.accountType,
           status: row.status,
-          optOut: false,
+          checkedRepositoryIds: [],
           createdAt: row.now,
           updatedAt: row.now,
         })
@@ -155,7 +160,7 @@ const upsertInstallation = SqlSchema.findOneOption({
             accountLogin: row.accountLogin,
             accountType: row.accountType,
             status: sql`case when ${sameWorkspace} and ${githubInstallation.installationId} = ${row.installationId} then ${githubInstallation.status} else ${row.status} end`,
-            optOut: sql`${sameWorkspace} and ${githubInstallation.optOut}`,
+            checkedRepositoryIds: sql`case when ${sameWorkspace} then ${githubInstallation.checkedRepositoryIds} else ${repositoryIdArray([])} end`,
             createdAt: sql`case when ${sameWorkspace} then ${githubInstallation.createdAt} else ${row.now} end`,
             updatedAt: row.now,
           },
@@ -216,12 +221,95 @@ const findInstallationsOfWorkspace = SqlSchema.findAll({
           installationId: githubInstallation.installationId,
           accountLogin: githubInstallation.accountLogin,
           status: githubInstallation.status,
-          optOut: githubInstallation.optOut,
+          checkedRepositoryIds: githubInstallation.checkedRepositoryIds,
           updatedAt: githubInstallation.updatedAt,
         })
         .from(githubInstallation)
         .where(eq(githubInstallation.organizationId, organizationId))
         .orderBy(asc(githubInstallation.createdAt), asc(githubInstallation.installationId)),
+    ),
+});
+
+const RepositoryIdsSchema = Schema.Array(Schema.Number);
+
+const addCheckedIds = SqlSchema.void({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    organizationId: Schema.String,
+    installationId: Schema.Number,
+    repositoryIds: RepositoryIdsSchema,
+  }),
+  execute: ({ userId, organizationId, installationId, repositoryIds }) =>
+    Database.use((db) =>
+      db
+        .update(githubInstallation)
+        .set({
+          checkedRepositoryIds: sql`array(select distinct id from unnest(${githubInstallation.checkedRepositoryIds} || ${repositoryIdArray(repositoryIds)}) as checked(id) order by id)`,
+        })
+        .where(
+          and(
+            eq(githubInstallation.installationId, installationId),
+            eq(githubInstallation.organizationId, organizationId),
+            isNotNull(githubInstallation.checkedRepositoryIds),
+            workspaceReachableBy(userId, githubInstallation.organizationId),
+          ),
+        ),
+    ),
+});
+
+const removeCheckedIds = SqlSchema.void({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    organizationId: Schema.String,
+    repositoryIds: RepositoryIdsSchema,
+  }),
+  execute: ({ userId, organizationId, repositoryIds }) =>
+    Database.use((db) =>
+      db
+        .update(githubInstallation)
+        .set({
+          checkedRepositoryIds: sql`array(select id from unnest(${githubInstallation.checkedRepositoryIds}) as checked(id) where id <> all(${repositoryIdArray(repositoryIds)}) order by id)`,
+        })
+        .where(
+          and(
+            eq(githubInstallation.organizationId, organizationId),
+            isNotNull(githubInstallation.checkedRepositoryIds),
+            workspaceReachableBy(userId, githubInstallation.organizationId),
+          ),
+        ),
+    ),
+});
+
+const findUncheckedNames = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: Schema.Struct({ repository: Schema.String }),
+  execute: (organizationId) =>
+    Database.use((db) =>
+      db
+        .select({ repository: workspaceUncheckedAppRepository.repository })
+        .from(workspaceUncheckedAppRepository)
+        .where(eq(workspaceUncheckedAppRepository.organizationId, organizationId)),
+    ),
+});
+
+const writeCarriedOver = SqlSchema.void({
+  Request: Schema.Struct({
+    organizationId: Schema.String,
+    installationId: Schema.Number,
+    repositoryIds: RepositoryIdsSchema,
+  }),
+  execute: ({ organizationId, installationId, repositoryIds }) =>
+    Database.use((db) =>
+      db
+        .update(githubInstallation)
+        .set({ checkedRepositoryIds: [...repositoryIds] })
+        .where(
+          and(
+            eq(githubInstallation.installationId, installationId),
+            eq(githubInstallation.organizationId, organizationId),
+            isNull(githubInstallation.checkedRepositoryIds),
+          ),
+        ),
     ),
 });
 
@@ -377,4 +465,67 @@ export function memberWorkspaceOnOwner(
   excludingOrganizationId: string,
 ): Effect.Effect<Option.Option<{ id: string; name: string }>, StoreFailure, DatabaseServices> {
   return findMemberWorkspaceOnOwner({ userId, owner, excludingOrganizationId });
+}
+
+export interface InstallationRepositories {
+  readonly installationId: number;
+  readonly repositoryIds: readonly number[];
+}
+
+export interface GrantedRepository {
+  readonly id: number;
+  readonly fullName: string;
+}
+
+export function checkedIn(installations: readonly WorkspaceInstallation[]): ReadonlySet<number> {
+  return new Set(installations.flatMap((one) => one.checkedRepositoryIds ?? []));
+}
+
+export function checkedAppRepositoryIds(
+  organizationId: string,
+): Effect.Effect<ReadonlySet<number>, StoreFailure, DatabaseServices> {
+  return Effect.map(installationsOfWorkspace(organizationId), checkedIn);
+}
+
+export function setAppRepositoriesChecked(
+  userId: string,
+  organizationId: string,
+  granted: readonly InstallationRepositories[],
+  checked: boolean,
+): Effect.Effect<void, StoreFailure, DatabaseServices> {
+  if (!checked) {
+    return removeCheckedIds({
+      userId,
+      organizationId,
+      repositoryIds: granted.flatMap((one) => one.repositoryIds),
+    });
+  }
+
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.forEach(granted, (one) => addCheckedIds({ userId, organizationId, ...one }), {
+        discard: true,
+      }),
+    ),
+  );
+}
+
+export function carryOverUnchecked(
+  organizationId: string,
+  installationId: number,
+  granted: readonly GrantedRepository[],
+): Effect.Effect<void, StoreFailure, DatabaseServices> {
+  return Effect.gen(function* () {
+    const unchecked = new Set(
+      (yield* findUncheckedNames(organizationId)).map((row) => row.repository.toLowerCase()),
+    );
+
+    yield* writeCarriedOver({
+      organizationId,
+      installationId,
+      repositoryIds: granted
+        .flatMap((one) => (unchecked.has(one.fullName.toLowerCase()) ? [] : [one.id]))
+        .toSorted((left, right) => left - right),
+    });
+  });
 }

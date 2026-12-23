@@ -9,7 +9,6 @@ import {
 } from "@repo/database/models/agent-store";
 import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
 import { createTask } from "@repo/database/models/task-store";
-import { setWorkspaceAppRepositoriesChecked } from "@repo/database/models/workspace-app-repository-store";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
@@ -24,7 +23,7 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { COMMIT_AUTHOR } from "@repo/settings";
 import { Effect, Option, Redacted } from "effect";
 import { expect } from "vitest";
-import { LINK_OUTCOME } from "../../github/github-installations.js";
+import { LINK_OUTCOME, setAppRepositoriesChecked } from "../../github/github-installations.js";
 import {
   connectWorkspaceGitHub,
   GITHUB_APP_WITH_TOKENS,
@@ -365,12 +364,16 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
           agentGitHubCredential(repoLessTarget, repoLessAgent, GIT_CREDENTIAL_ACCESS.READ),
           agentGitHubCredential(repoLessTarget, repoLessAgent, GIT_CREDENTIAL_ACCESS.WRITE),
           Effect.andThen(
-            setWorkspaceAppRepositoriesChecked(
+            setAppRepositoriesChecked(
               repoTarget.userId,
               workspaceId,
-              [repositoryIdOf({ owner: RELAY.owner, name: "api" })],
+              [
+                {
+                  installationId: installation.id,
+                  repositoryIds: [repositoryIdOf({ owner: RELAY.owner, name: "api" })],
+                },
+              ],
               false,
-              new Date(1),
             ),
             agentGitHubCredential(repoLessTarget, repoLessAgent, GIT_CREDENTIAL_ACCESS.READ),
           ),

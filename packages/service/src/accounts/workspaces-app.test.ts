@@ -4,7 +4,6 @@ import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { registerDevice } from "@repo/database/models/device-store";
 import type { HostWorkspaceSeedKey } from "@repo/database/models/host-workspace-seeds";
-import { checkedAppRepositoryIds } from "@repo/database/models/workspace-app-repository-store";
 import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { account, invitation, member, organization, user } from "@repo/database/schemas/auth";
@@ -61,6 +60,7 @@ import { SESSION_RESET_OUTCOME, type SessionTurn } from "../agents/sessions/agen
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { GitHubApp } from "../github/github-app.js";
 import { githubInstallApp } from "../github/github-install-app.js";
+import { checkedAppRepositoryIds } from "../github/github-installations.js";
 import { setWorkspaceAppRepositories } from "../github/workspace-repositories.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import {

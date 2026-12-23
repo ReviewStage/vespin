@@ -11,10 +11,6 @@ import {
   noteGitHubRepository,
   type RepositorySighting,
 } from "@repo/database/models/github-repositories";
-import {
-  carryOverOptOut,
-  checkedAppRepositoryIds,
-} from "@repo/database/models/workspace-app-repository-store";
 import { account } from "@repo/database/schemas/auth";
 import {
   byLastPushed,
@@ -66,7 +62,6 @@ import {
   ConfigProvider,
   Context,
   Data,
-  DateTime,
   Duration,
   Effect,
   Exit,
@@ -84,6 +79,10 @@ import { AUTH_SECRET_ENVIRONMENT, GITHUB_APP_ENVIRONMENT } from "../auth/auth-de
 import { type GitHubRepository, text } from "../core.js";
 import { HostedEnvironment, present, presentSecret } from "../environment.js";
 import {
+  carryOverUnchecked,
+  checkedAppRepositoryIds,
+  checkedIn,
+  type InstallationRepositories,
   installationsOfWorkspace,
   mendInstallationStatus,
   type WorkspaceInstallation,
@@ -202,6 +201,7 @@ export interface WorkspaceListing {
     readonly login?: string;
     readonly repositorySelection: GitHubRepositorySelection;
   }[];
+  readonly granted: readonly InstallationRepositories[];
 }
 
 export interface GitHubUser {
@@ -1268,6 +1268,12 @@ function githubAppServiceOver(
       (minted) => repositoriesOnInstallationToken(minted.client),
     );
 
+  const carriesUnchecked = (
+    connected: readonly WorkspaceInstallation[],
+    reached: GitHubInstallation,
+  ) =>
+    connected.some((one) => one.installationId === reached.id && one.checkedRepositoryIds === null);
+
   const grantedRepositoriesOf = (
     organizationId: string,
     connected: readonly WorkspaceInstallation[],
@@ -1276,11 +1282,11 @@ function githubAppServiceOver(
     Effect.gen(function* () {
       const granted = yield* repositoriesOf(reached.id);
 
-      if (connected.some((one) => one.installationId === reached.id && one.optOut)) {
-        yield* carryOverOptOut(
-          { organizationId, installationId: reached.id },
+      if (carriesUnchecked(connected, reached)) {
+        yield* carryOverUnchecked(
+          organizationId,
+          reached.id,
           granted.flatMap(({ id, fullName }) => (id === undefined ? [] : [{ id, fullName }])),
-          yield* DateTime.nowAsDate,
         );
       }
 
@@ -1326,15 +1332,22 @@ function githubAppServiceOver(
       if (live.length === 0) return Option.none<WorkspaceListing>();
 
       const listed = yield* Effect.forEach(live, (one) =>
-        grantedRepositoriesOf(organizationId, connected, one),
+        Effect.map(grantedRepositoriesOf(organizationId, connected, one), (repositories) => ({
+          installationId: one.id,
+          repositories,
+        })),
       );
 
       return Option.some<WorkspaceListing>({
-        repositories: combinedRepositories(listed.flat()),
+        repositories: combinedRepositories(listed.flatMap((one) => one.repositories)),
         installations: live.map((one) => ({
           installationId: one.id,
           ...(one.accountLogin !== undefined && { login: one.accountLogin }),
           repositorySelection: one.repositorySelection,
+        })),
+        granted: listed.map(({ installationId, repositories }) => ({
+          installationId,
+          repositoryIds: repositories.flatMap(({ id }) => (id === undefined ? [] : [id])),
         })),
       });
     });
@@ -1469,9 +1482,10 @@ function githubAppServiceOver(
       }
 
       const { installation, repository } = reached.success;
-      const optOut = connected.some((one) => one.installationId === installation.id && one.optOut);
 
-      if (optOut) yield* grantedRepositoriesOf(organizationId, connected, installation);
+      if (carriesUnchecked(connected, installation)) {
+        yield* grantedRepositoriesOf(organizationId, connected, installation);
+      }
 
       if (isChecked(yield* checkedAppRepositoryIds(organizationId), repository)) return reached;
 
@@ -1585,10 +1599,7 @@ function githubAppServiceOver(
         const [owner = ""] = key.fullName.split("/");
         const reached = kept.success;
 
-        const checked = isChecked(
-          yield* checkedAppRepositoryIds(key.organizationId),
-          reached.repository,
-        );
+        const checked = isChecked(checkedIn(linked), reached.repository);
 
         const stands =
           reached.access === GITHUB_ACCESS.TOKEN
@@ -1758,7 +1769,10 @@ function githubAppServiceOver(
         if (Option.isNone(kept) || kept.value.suspended) return Option.none();
         const on = kept.value;
 
-        if (first.optOut) yield* grantedRepositoriesOf(organizationId, linked, on);
+        if (carriesUnchecked(linked, on)) {
+          yield* grantedRepositoriesOf(organizationId, linked, on);
+        }
+
         const checkedIds = yield* checkedAppRepositoryIds(organizationId);
 
         const grantKey = new GrantKey({

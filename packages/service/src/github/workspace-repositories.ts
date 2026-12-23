@@ -1,9 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
-  checkedAppRepositoryIds,
-  setWorkspaceAppRepositoriesChecked,
-} from "@repo/database/models/workspace-app-repository-store";
-import {
   isWorkspaceMember,
   personalWorkspaceOf,
   workspaceOf,
@@ -50,6 +46,7 @@ import {
   markRefusedToken,
   type WorkspaceListing,
 } from "./github-app.js";
+import { checkedAppRepositoryIds, setAppRepositoriesChecked } from "./github-installations.js";
 import {
   githubReachOrRefusal,
   githubReadOrRefusal,
@@ -399,17 +396,26 @@ export const setWorkspaceAppRepositories = /* @__PURE__ */ Effect.fnUntraced(fun
 
   const named = Option.match(read.listed, {
     onNone: () => [],
-    onSome: ({ repositories }) =>
-      repositories.flatMap(({ id, fullName }) =>
-        id !== undefined && names.has(nameKey(fullName)) ? [id] : [],
-      ),
+    onSome: ({ repositories, granted }) => {
+      const ids = new Set(
+        repositories.flatMap(({ id, fullName }) =>
+          id !== undefined && names.has(nameKey(fullName)) ? [id] : [],
+        ),
+      );
+
+      return granted
+        .map(({ installationId, repositoryIds }) => ({
+          installationId,
+          repositoryIds: repositoryIds.filter((id) => ids.has(id)),
+        }))
+        .filter((one) => one.repositoryIds.length > 0);
+    },
   });
 
   if (named.length === 0) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  const now = yield* DateTime.nowAsDate;
 
   yield* hostedStoreOrUnavailable(
-    setWorkspaceAppRepositoriesChecked(userId, change.workspaceId, named, change.checked, now),
+    setAppRepositoriesChecked(userId, change.workspaceId, named, change.checked),
   );
 
   yield* workspaceSeedBuildsStarted(change.workspaceId);

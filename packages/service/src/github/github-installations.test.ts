@@ -16,10 +16,12 @@ import { TestClock } from "effect/testing";
 import { openGithubUser } from "../testing/github-app-fake.js";
 import {
   type ConnectedInstallation,
+  carryOverUnchecked,
   installationsOfWorkspace,
   LINK_OUTCOME,
   linkInstallation,
   linkInstallationAs,
+  setAppRepositoriesChecked,
   setInstallationStatus,
 } from "./github-installations.js";
 
@@ -61,7 +63,104 @@ const rowsOfAccount = (accountId: number) =>
       .where(eq(githubInstallation.accountId, accountId)),
   );
 
+const checkedOf = (installationId: number) =>
+  Database.use((db) =>
+    Effect.map(
+      db
+        .select({ checked: githubInstallation.checkedRepositoryIds })
+        .from(githubInstallation)
+        .where(eq(githubInstallation.installationId, installationId)),
+      ([row]) => row?.checked,
+    ),
+  );
+
+const uncarried = (installationId: number) =>
+  Database.use((db) =>
+    db
+      .update(githubInstallation)
+      .set({ checkedRepositoryIds: null })
+      .where(eq(githubInstallation.installationId, installationId)),
+  );
+
 it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) => {
+  it.effect(
+    "a member's check lands once on the installation that grants it, an uncheck clears it from every installation of the workspace, and an outsider changes neither",
+    () =>
+      Effect.gen(function* () {
+        const [owner, outsider] = [yield* openGithubUser(), yield* openGithubUser()];
+        const workspace = yield* openWorkspace(owner);
+        const [first, second] = [freshInstallation("acme-org"), freshInstallation("acme-labs")];
+        yield* linkInstallation(workspace, first);
+        yield* linkInstallation(workspace, second);
+
+        const on = (repositoryIds: readonly number[]) => [
+          { installationId: first.installationId, repositoryIds },
+        ];
+
+        const both = Effect.forEach([first, second], (one) => checkedOf(one.installationId));
+        const fresh = yield* both;
+
+        yield* setAppRepositoriesChecked(
+          owner,
+          workspace,
+          [...on([13, 11]), { installationId: second.installationId, repositoryIds: [11, 21] }],
+          true,
+        );
+        yield* setAppRepositoriesChecked(owner, workspace, on([12, 11]), true);
+        yield* setAppRepositoriesChecked(outsider, workspace, on([14]), true);
+        yield* setAppRepositoriesChecked(outsider, workspace, on([12]), false);
+        const checked = yield* both;
+        yield* setAppRepositoriesChecked(owner, workspace, on([11]), false);
+
+        assert.deepEqual(fresh, [[], []]);
+        assert.deepEqual(checked, [
+          [11, 12, 13],
+          [11, 21],
+        ]);
+        assert.deepEqual(yield* both, [[12, 13], [21]]);
+      }),
+  );
+
+  it.effect(
+    "an installation from before repositories were chosen takes no check until it is carried over, is carried over once, keeps its checks on a reinstall, and starts with none in another workspace",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        const workspace = yield* openWorkspace(owner);
+        const elsewhere = yield* openWorkspace(owner);
+        const installation = freshInstallation();
+        const { installationId } = installation;
+        yield* linkInstallation(workspace, installation);
+        yield* uncarried(installationId);
+
+        yield* setAppRepositoriesChecked(
+          owner,
+          workspace,
+          [{ installationId, repositoryIds: [11] }],
+          true,
+        );
+        const before = yield* checkedOf(installationId);
+
+        yield* carryOverUnchecked(workspace, installationId, [
+          { id: 12, fullName: "octo-org/site" },
+          { id: 11, fullName: "octo-org/relay" },
+        ]);
+        yield* carryOverUnchecked(workspace, installationId, [
+          { id: 13, fullName: "octo-org/later" },
+        ]);
+        yield* setInstallationStatus(installationId, GITHUB_INSTALLATION_STATUS.DELETED);
+        const again = { ...installation, installationId: installationId + 1 };
+        yield* linkInstallation(workspace, again);
+        const reinstalled = yield* checkedOf(again.installationId);
+        yield* setInstallationStatus(again.installationId, GITHUB_INSTALLATION_STATUS.DELETED);
+        yield* linkInstallation(elsewhere, again);
+
+        assert.equal(before, null);
+        assert.deepEqual(reinstalled, [11, 12]);
+        assert.deepEqual(yield* checkedOf(again.installationId), []);
+      }),
+  );
+
   it.effect(
     "a reinstall on the account moves its row onto the new installation within its workspace, keeping its first moment, and another workspace cannot take it",
     () =>

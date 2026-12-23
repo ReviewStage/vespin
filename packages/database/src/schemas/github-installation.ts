@@ -1,4 +1,4 @@
-import { bigint, boolean, index, pgTable, text } from "drizzle-orm/pg-core";
+import { bigint, index, pgTable, text } from "drizzle-orm/pg-core";
 import type {
   GitHubAccountType,
   GitHubInstallationStatus,
@@ -17,7 +17,7 @@ export const githubInstallation = pgTable(
     accountLogin: text("account_login").notNull(),
     accountType: text("account_type").$type<GitHubAccountType>().notNull(),
     status: text("status").$type<GitHubInstallationStatus>().notNull(),
-    optOut: boolean("opt_out").notNull().default(true),
+    checkedRepositoryIds: bigint("checked_repository_ids", { mode: "number" }).array(),
     createdAt: timestamptz("created_at").notNull(),
     updatedAt: timestamptz("updated_at").notNull(),
   },

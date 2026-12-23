@@ -13,7 +13,6 @@ import {
   recordedRuntimeSession,
 } from "@repo/database/models/recorded-session";
 import { createTask } from "@repo/database/models/task-store";
-import { setWorkspaceAppRepositoriesChecked } from "@repo/database/models/workspace-app-repository-store";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
 import { device } from "@repo/database/schemas/device";
@@ -51,6 +50,7 @@ import {
   SERVER_EVENT,
   SERVER_HOST_VMS_UNREPORTED,
 } from "../../events/server-events.js";
+import { setAppRepositoriesChecked } from "../../github/github-installations.js";
 import {
   credentialMissing,
   HOSTED_REFUSAL,
@@ -206,7 +206,7 @@ const openConnectedWorkspace = Effect.gen(function* () {
   assert.ok(installation);
   yield* connectWorkspaceGitHub(workspaceId, installation);
 
-  return { owner, workspaceId };
+  return { owner, workspaceId, installation };
 });
 
 const promptAsk = (owner: string, workspaceId: string, repository = RELAY_REPOSITORY) =>
@@ -967,14 +967,13 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
     "a Start on a task whose repository a member unchecked in the workspace since it was written is refused as not reachable and starts nothing",
     () =>
       Effect.gen(function* () {
-        const { owner, workspaceId } = yield* openConnectedWorkspace;
+        const { owner, workspaceId, installation } = yield* openConnectedWorkspace;
         const ask = yield* promptAsk(owner, workspaceId);
-        yield* setWorkspaceAppRepositoriesChecked(
+        yield* setAppRepositoriesChecked(
           owner,
           workspaceId,
-          [repositoryIdOf(RELAY)],
+          [{ installationId: installation.id, repositoryIds: [repositoryIdOf(RELAY)] }],
           false,
-          new Date(),
         );
         const { opened, agentSessions } = fakeAgentSessions();
 

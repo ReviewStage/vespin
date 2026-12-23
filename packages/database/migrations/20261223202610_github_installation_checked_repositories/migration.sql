@@ -1,0 +1,1 @@
+ALTER TABLE "github_installation" ADD COLUMN "checked_repository_ids" bigint[];

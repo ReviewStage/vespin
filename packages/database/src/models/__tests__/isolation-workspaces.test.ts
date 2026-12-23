@@ -126,10 +126,6 @@ import {
 } from "../slack-installation-store.js";
 import { createTask } from "../task-store.js";
 import {
-  checkedAppRepositoryIds,
-  setWorkspaceAppRepositoriesChecked,
-} from "../workspace-app-repository-store.js";
-import {
   forgetWorkspaceDriveRepositories,
   recordWorkspaceDriveRepositories,
   workspaceDriveRepositories,
@@ -655,26 +651,6 @@ it.layer(getTestDB())(
               ["acme/site"],
             );
           }),
-      );
-    });
-
-    describe("a workspace's checked App repositories", () => {
-      it.effect("a member checks and unchecks them, and an outsider changes none", () =>
-        Effect.gen(function* () {
-          const [dean, outsider] = [yield* openAccount, yield* openAccount];
-          const workspace = yield* openWorkspace(dean);
-          const elsewhere = yield* openWorkspace(outsider);
-          const at = new Date(1);
-
-          yield* setWorkspaceAppRepositoriesChecked(dean, workspace, [11, 12, 13], true, at);
-          yield* setWorkspaceAppRepositoriesChecked(outsider, workspace, [14], true, at);
-          yield* setWorkspaceAppRepositoriesChecked(outsider, workspace, [11], false, at);
-          yield* setWorkspaceAppRepositoriesChecked(outsider, elsewhere, [11], true, at);
-          yield* setWorkspaceAppRepositoriesChecked(dean, workspace, [12], false, at);
-
-          assert.deepEqual([...(yield* checkedAppRepositoryIds(workspace))].toSorted(), [11, 13]);
-          assert.deepEqual([...(yield* checkedAppRepositoryIds(elsewhere))], [11]);
-        }),
       );
     });
 

@@ -187,7 +187,6 @@ const DECLARED_TABLES = [
   "user",
   "verification",
   "voice_call",
-  "workspace_app_repository",
   "workspace_billing",
   "workspace_drive_repository",
   "workspace_environment_variable",
