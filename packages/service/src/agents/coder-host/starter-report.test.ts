@@ -244,7 +244,7 @@ it.layer(SUITE)("a started agent's final message handed to its starter", (it) =>
       const db = yield* Database;
       yield* db
         .update(agentTable)
-        .set({ organizationId: elsewhere })
+        .set({ taskId: null, organizationId: elsewhere })
         .where(eq(agentTable.id, starter.id));
 
       yield* endedAt(agent, RUN_STATUS.FAILED, T0, REPORT).pipe(
