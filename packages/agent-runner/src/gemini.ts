@@ -67,6 +67,7 @@ import {
   detailOf,
   ended,
   forwardLines,
+  INSTRUCTIONS_OPENING,
   LOOP_SIGNAL,
   type Heard as LoopHeard,
   merged,
@@ -413,6 +414,7 @@ interface Seen {
   readonly allowedForAgent: Map<string, Set<string>>;
   posting: boolean;
   replayedMember: boolean;
+  replayedInstructions: boolean;
   heard: Heard | undefined;
 }
 
@@ -642,6 +644,16 @@ function takeNotification(seen: Seen, method: string, message: Schema.Json): Eff
   if (!seen.posting) {
     if (Option.isSome(heard) && heard.value.sessionUpdate === GEMINI_UPDATE.USER_MESSAGE_CHUNK) {
       seen.replayedMember = true;
+
+      const text = Option.match(decodeChunkText(heard.value.content), {
+        onSome: (chunk) => chunk.text,
+        onNone: () => "",
+      });
+
+      if (text.startsWith(INSTRUCTIONS_OPENING)) {
+        const current = withInstructions(seen.context.config.instructions ?? "", "");
+        seen.replayedInstructions = text.startsWith(current);
+      }
     }
 
     return Effect.void;
@@ -1450,6 +1462,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
     allowedForAgent,
     posting: false,
     replayedMember: false,
+    replayedInstructions: false,
     heard: undefined,
   };
 
@@ -1630,7 +1643,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
     effort: config.effort,
     modelId: "",
     configOptions: opened.session.configOptions,
-    instructionsDue: opened.session.made || !seen.replayedMember,
+    instructionsDue: opened.session.made || !seen.replayedInstructions,
     conversed: !opened.session.made && seen.replayedMember,
     accepted: new Set(),
     open: false,
