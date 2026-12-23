@@ -65,7 +65,7 @@ const DECLARED_TABLES = [
   "chief_of_staff_round",
   "claude_broken_sessions",
   "claude_session_blob",
-  "claude_session_entries",
+  "claude_session_entry",
   "comment_thread_read",
   "composer_draft",
   "composer_draft_clear",
@@ -211,8 +211,8 @@ async function publicTableNames(): Promise<readonly string[]> {
       const sql = yield* SqlClient.SqlClient;
 
       return yield* sql`
-        select table_name as name from information_schema.tables
-        where table_schema = 'public' and table_type = 'BASE TABLE'
+        select relname as name from pg_class
+        where relnamespace = 'public'::regnamespace and relkind in ('r', 'p') and not relispartition
       `;
     }),
   );

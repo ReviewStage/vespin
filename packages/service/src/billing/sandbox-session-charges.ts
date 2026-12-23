@@ -29,6 +29,7 @@ export const chargedSessions = Effect.fn("web/chargedSandboxSessions")(function*
   const unowned: string[] = [];
   const unpricedRegions = new Set<string>();
   let unpriced = 0;
+  let unstopped = 0;
 
   for (const session of ended) {
     const owner = owners.get(session.sandboxName ?? "");
@@ -39,6 +40,8 @@ export const chargedSessions = Effect.fn("web/chargedSandboxSessions")(function*
     } else if (priced === undefined) {
       unpriced += 1;
       unpricedRegions.add(session.region);
+    } else if (session.stoppedAt === undefined) {
+      unstopped += 1;
     } else {
       charges.push({
         organizationId: owner.organizationId,
@@ -47,7 +50,7 @@ export const chargedSessions = Effect.fn("web/chargedSandboxSessions")(function*
         sourceId: session.id,
         figures: { sandboxName: owner.sandboxName, ...priced.figures },
         amountMicroUsd: priced.amountMicroUsd,
-        occurredAt: new Date(session.stoppedAt ?? session.createdAt),
+        occurredAt: new Date(session.stoppedAt),
       });
     }
   }
@@ -71,6 +74,10 @@ export const chargedSessions = Effect.fn("web/chargedSandboxSessions")(function*
     );
   }
 
+  if (unstopped > 0) {
+    yield* Effect.logWarning(`ended sandbox sessions with no stop time passed by: ${unstopped}`);
+  }
+
   const run: SandboxSessionChargeRun = {
     ended: ended.length,
     charged,
@@ -84,7 +91,9 @@ export const chargedSessions = Effect.fn("web/chargedSandboxSessions")(function*
 
 export function figuresAwaited(session: SandboxSession): boolean {
   return (
-    session.ended === SESSION_END.STOPPED &&
-    (session.activeCpuMs === undefined || session.networkTransfer === undefined)
+    session.ended !== undefined &&
+    (session.stoppedAt === undefined ||
+      (session.ended === SESSION_END.STOPPED &&
+        (session.activeCpuMs === undefined || session.networkTransfer === undefined)))
   );
 }

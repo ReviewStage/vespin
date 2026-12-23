@@ -46,7 +46,7 @@ const readSyncObjects = Effect.gen(function* () {
   const triggerRows = yield* sql<{ table: string; name: string; definition: string }>`
     select c.relname as "table", t.tgname as "name", pg_get_triggerdef(t.oid) as "definition"
     from pg_trigger t join pg_class c on c.oid = t.tgrelid
-    where not t.tgisinternal and starts_with(t.tgname, ${SYNC_OBJECT_PREFIX})
+    where not t.tgisinternal and t.tgparentid = 0 and starts_with(t.tgname, ${SYNC_OBJECT_PREFIX})
   `;
 
   const functionRows = yield* sql<{ name: string; definition: string }>`

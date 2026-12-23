@@ -9,7 +9,7 @@ import {
   loadSessionEntryPage,
   type SessionEntry,
 } from "@repo/database/models/claude-session-entries";
-import { claudeSessionEntries } from "@repo/database/schemas";
+import { claudeSessionEntry } from "@repo/database/schemas";
 import {
   getTestDB,
   openAccount,
@@ -68,9 +68,9 @@ const appendedAndLoaded = (userId: string, conversationId: string, entry: Sessio
 
     const [row] = yield* Effect.flatMap(Database, (db) =>
       db
-        .select({ entry: claudeSessionEntries.entry })
-        .from(claudeSessionEntries)
-        .where(eq(claudeSessionEntries.conversationId, conversationId)),
+        .select({ entry: claudeSessionEntry.entry })
+        .from(claudeSessionEntry)
+        .where(eq(claudeSessionEntry.conversationId, conversationId)),
     );
 
     return {
@@ -106,7 +106,7 @@ const insertedEntry = (
   blobBytes: number,
 ) =>
   Effect.flatMap(Database, (db) =>
-    db.insert(claudeSessionEntries).values({
+    db.insert(claudeSessionEntry).values({
       conversationId,
       ...KEY,
       entry,
@@ -200,6 +200,32 @@ it.layer(Layer.mergeAll(getTestDB(), blobs.layer))("a transcript's base64 kept i
       const first = yield* loadSessionEntryPage(userId, conversationId, KEY, null);
 
       assert.deepEqual([first.entries.length, first.next !== null], [1, true]);
+    }),
+  );
+
+  it.effect("pages a long session whole and in order, past the first step and the byte bound", () =>
+    Effect.gen(function* () {
+      const userId = yield* openAccount;
+      const conversationId = yield* conversationOf(userId);
+      const wrote = Array.from({ length: 200 }, (_, index) => imageEntry(String(index)));
+
+      yield* Effect.forEach(
+        wrote,
+        (entry) => insertedEntry(conversationId, entry, [`key-${entry.uuid}`], 20_000),
+        { discard: true },
+      );
+
+      const first = yield* loadSessionEntryPage(userId, conversationId, KEY, null);
+      const second = yield* loadSessionEntryPage(userId, conversationId, KEY, first.next);
+
+      assert.deepEqual(
+        [...first.entries, ...second.entries].map((stored) => stored.entry),
+        wrote,
+      );
+      assert.deepEqual(
+        [first.entries.length > 64, first.entries.length < 105, second.next],
+        [true, true, null],
+      );
     }),
   );
 

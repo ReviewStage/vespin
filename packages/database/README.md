@@ -121,6 +121,25 @@ table's triggers before the migration's statements and creates them after.
 The drift check (`src/sync/__tests__/capture.test.ts`) fails until the
 migrated database carries exactly what the declarations render.
 
+### Partitioned tables
+
+`src/models/partitions.ts` lists each table partitioned by time, its period,
+and how long its partitions are kept. The maintenance reconcile's `partitions`
+step creates partitions 14 days or 2 months ahead, and detaches and drops
+those past their retention; a listed table that is not partitioned yet is
+passed by. There is no `DEFAULT` partition, so a write with none fails. A
+partition is named `<table>_<yyyymmdd>` for the day it starts, and an
+unattached table of that name past its retention is dropped as a drop an
+earlier run left unfinished.
+
+A `sync_log` partition is emptied before it is detached, in one transaction
+with the later rows at or under its highest `txid`, so the log's lowest `txid`
+is never below a row a reader can no longer find.
+
+A unique index on a partitioned table holds its partition key, and a migration
+runs while the previous deployment serves, so an insert that names a conflict
+target loses it one deployment before the table is partitioned.
+
 ### The history transfer
 
 Until every database has run it once, the runner first copies the old

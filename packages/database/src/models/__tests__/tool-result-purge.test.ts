@@ -7,7 +7,7 @@ import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";
 import { attachment } from "../../schemas/attachment.js";
-import { claudeSessionEntries } from "../../schemas/claude-session-entry.js";
+import { claudeSessionEntry } from "../../schemas/claude-session-entry.js";
 import { conversations, messages } from "../../schemas/storage.js";
 import { CONVERSATION_KIND } from "../../storage-vocabulary.js";
 import { getTestDB, openAccounts } from "../../testing/index.js";
@@ -92,7 +92,7 @@ const conversationWithMail = (userId: string, sharedWithIssue = false) =>
       });
     }
 
-    yield* db.insert(claudeSessionEntries).values({
+    yield* db.insert(claudeSessionEntry).values({
       conversationId,
       projectKey: "project",
       sessionId: randomUUID(),
@@ -114,9 +114,9 @@ const standing = (conversationId: string) =>
       .orderBy(messages.seq);
 
     const entries = yield* db
-      .select({ id: claudeSessionEntries.id })
-      .from(claudeSessionEntries)
-      .where(eq(claudeSessionEntries.conversationId, conversationId));
+      .select({ id: claudeSessionEntry.id })
+      .from(claudeSessionEntry)
+      .where(eq(claudeSessionEntry.conversationId, conversationId));
 
     const pictures = yield* db
       .select({ id: attachment.id })
