@@ -64,7 +64,11 @@ import {
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import type { ModelCatalog } from "../providers/model-catalog.js";
-import { AutomationCadence, cadenceOrUnavailable } from "./automation-cadence.js";
+import {
+  AutomationCadence,
+  cadenceOrUnavailable,
+  schedulesForgotten,
+} from "./automation-cadence.js";
 import { executeAutomationRun, type SessionsForAccount } from "./automation-runs.js";
 
 const WEBHOOK_SECRET_BYTES = 32;
@@ -581,15 +585,7 @@ export const removeAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
   const deleted = yield* hostedStoreOrUnavailable(deleteAutomationCommitted(userId, standing.id));
 
   if (Option.isNone(deleted)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-  yield* (yield* AutomationCadence)
-    .forget(standing)
-    .pipe(
-      Effect.catch((failure) =>
-        Effect.logWarning(
-          `a deleted automation's schedule stands: ${failure.code ?? "unreachable"}`,
-        ),
-      ),
-    );
+  yield* schedulesForgotten([standing]);
   yield* recordServerEvent(
     SERVER_EVENT.AUTOMATION_CHANGE,
     { userId, workspaceId: standing.organizationId },
