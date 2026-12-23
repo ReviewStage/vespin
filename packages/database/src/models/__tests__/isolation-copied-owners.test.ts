@@ -19,6 +19,7 @@ const openWorld = Effect.gen(function* () {
   const stranger = yield* openAccount;
   const workspace = yield* openWorkspace(member);
   const elsewhere = yield* openWorkspace(stranger);
+
   const { id: taskId } = yield* createTask(member, {
     organizationId: workspace,
     name: "Flaky tests",
