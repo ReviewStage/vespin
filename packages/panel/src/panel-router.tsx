@@ -20,7 +20,6 @@ import {
 } from "@tanstack/react-router";
 import { Schema } from "effect";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 import { App } from "./app.js";
 import {
   AdminRouteLoading,
@@ -660,38 +659,6 @@ const routeTree = rootRoute.addChildren([
   nowhereRoute,
 ]);
 
-type MatchesCommit = ReturnType<typeof createRouter>["startTransition"];
-
-interface RoutesShown {
-  startTransition: MatchesCommit;
-  readonly state: { readonly matches: readonly { readonly routeId: string }[] };
-}
-
-function sameRoutes(
-  shown: readonly { readonly routeId: string }[],
-  next: readonly { readonly routeId: string }[],
-): boolean {
-  return (
-    shown.length === next.length && shown.every((match, at) => match.routeId === next[at]?.routeId)
-  );
-}
-
-function commitNewRoutesAtOnce(router: RoutesShown): void {
-  let given = router.startTransition;
-
-  Object.defineProperty(router, "startTransition", {
-    configurable: true,
-    get: () => given,
-    set: (next: MatchesCommit) => {
-      given = (draw, expected) => {
-        if (sameRoutes(router.state.matches, expected)) return next(draw, expected);
-
-        return flushSync(() => next(() => flushSync(draw), expected));
-      };
-    },
-  });
-}
-
 export function createPanelRouter(history: RouterHistory, queryClient: QueryClient) {
   const router = createRouter({
     routeTree,
@@ -700,8 +667,6 @@ export function createPanelRouter(history: RouterHistory, queryClient: QueryClie
     parseSearch: readSearch,
     stringifySearch: writeSearch,
   });
-
-  commitNewRoutesAtOnce(router);
 
   const commit = router.commitLocation;
   router.commitLocation = (next) =>
