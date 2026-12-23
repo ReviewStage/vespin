@@ -42,6 +42,7 @@ import {
   automationAnswerSchema,
   automationListAnswerSchema,
   automationRunAnswerSchema,
+  automationRunDailyAnswerSchema,
   automationRunsAnswerSchema,
   automationWorkspaceRunsAnswerSchema,
   GITHUB_TRIGGER_EVENT,
@@ -94,6 +95,9 @@ import { automationsProcedures } from "./automations-procedures.js";
 const automationRunPath = (automationId: string): string => `${automationPath(automationId)}/run`;
 
 const automationRunsPath = (automationId: string): string => `${automationPath(automationId)}/runs`;
+
+const automationRunsDailyPath = (automationId: string, query?: string): string =>
+  `${automationPath(automationId)}/runs/daily${query === undefined ? "" : `?${query}`}`;
 
 const ANALYTICS = recordingProductAnalytics();
 
@@ -1362,6 +1366,104 @@ it.layer(getTestDB())("the automation routes", (it) => {
         });
 
         expect(replayManual.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
+      }),
+  );
+
+  it.effect(
+    "aggregates daily automation runs by outcome within a range and isolates across workspaces",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, task, ask } = yield* openAccounts;
+
+        const { automation } = readAnswer(
+          automationAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+          yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
+            method: "POST",
+            body: weekdays(task.workspaceId),
+          }),
+        );
+
+        const now = yield* Clock.currentTimeMillis;
+        const dayMs = 86_400_000;
+        const todayStart = Math.floor(now / dayMs) * dayMs;
+        const dayTwoAgo = new Date(todayStart - 2 * dayMs + 3_600_000);
+        const dayOneAgo = new Date(todayStart - dayMs + 3_600_000);
+        const dayOutside = new Date(todayStart - 10 * dayMs + 3_600_000);
+        const dayKey = (at: Date) => at.toISOString().slice(0, 10);
+
+        yield* Database.use((tx) =>
+          tx.insert(automationRunTable).values([
+            {
+              automationId: automation.id,
+              userId: owner,
+              dedupeKey: `ok-${randomUUID()}`,
+              firing: { kind: AUTOMATION_FIRING.MANUAL },
+              status: AUTOMATION_RUN_STATUS.STARTED,
+              firedAt: dayTwoAgo,
+              settledAt: new Date(dayTwoAgo.getTime() + 60_000),
+            },
+            {
+              automationId: automation.id,
+              userId: owner,
+              dedupeKey: `fail-${randomUUID()}`,
+              firing: { kind: AUTOMATION_FIRING.MANUAL },
+              status: AUTOMATION_RUN_STATUS.FAILED,
+              firedAt: dayTwoAgo,
+              settledAt: new Date(dayTwoAgo.getTime() + 1_000),
+            },
+            {
+              automationId: automation.id,
+              userId: owner,
+              dedupeKey: `skip-${randomUUID()}`,
+              firing: { kind: AUTOMATION_FIRING.MANUAL },
+              status: AUTOMATION_RUN_STATUS.SKIPPED,
+              firedAt: dayTwoAgo,
+              settledAt: new Date(dayTwoAgo.getTime() + 1_000),
+            },
+            {
+              automationId: automation.id,
+              userId: owner,
+              dedupeKey: `queued-${randomUUID()}`,
+              firing: { kind: AUTOMATION_FIRING.MANUAL },
+              status: AUTOMATION_RUN_STATUS.QUEUED,
+              firedAt: dayOneAgo,
+              settledAt: null,
+            },
+            {
+              automationId: automation.id,
+              userId: owner,
+              dedupeKey: `old-${randomUUID()}`,
+              firing: { kind: AUTOMATION_FIRING.MANUAL },
+              status: AUTOMATION_RUN_STATUS.STARTED,
+              firedAt: dayOutside,
+              settledAt: new Date(dayOutside.getTime() + 60_000),
+            },
+          ]),
+        );
+
+        const from = dayKey(new Date(todayStart - 3 * dayMs));
+        const to = dayKey(new Date(todayStart));
+
+        const answer = readAnswer(
+          automationRunDailyAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* ask(automationRunsDailyPath(automation.id, `from=${from}&to=${to}`), owner),
+        );
+
+        expect(answer.from).toBe(from);
+        expect(answer.to).toBe(to);
+        expect(answer.days).toEqual([
+          { day: dayKey(dayTwoAgo), succeeded: 1, failed: 1, skipped: 1, inProgress: 0 },
+          { day: dayKey(dayOneAgo), succeeded: 0, failed: 0, skipped: 0, inProgress: 1 },
+        ]);
+
+        const outsiderRead = yield* ask(
+          automationRunsDailyPath(automation.id, `from=${from}&to=${to}`),
+          other,
+        );
+
+        expect(outsiderRead.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
       }),
   );
 });

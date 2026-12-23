@@ -295,7 +295,7 @@ export const MANAGER_EXCLUSIONS = {
     stopRunAction: CODING_AGENT,
     runActionOutput: SCREEN_ONLY,
   },
-  automations: { workspaceRuns: SCREEN_ONLY },
+  automations: { runsDaily: SCREEN_ONLY, workspaceRuns: SCREEN_ONLY },
   billing: {
     status: SCREEN_ONLY,
     members: SCREEN_ONLY,

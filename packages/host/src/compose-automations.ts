@@ -87,6 +87,7 @@ export type AutomationsClient = Pick<
   | "runNow"
   | "replaceWebhookSecret"
   | "runs"
+  | "runsDaily"
   | "workspaceRuns"
   | "liveRead"
 >;
@@ -1020,6 +1021,7 @@ function composed(
         return { automation: replaced.automation, webhookSecret: secret };
       }),
     AUTOMATIONS_RUNS_OLDER: olderRuns,
+    AUTOMATIONS_RUNS_DAILY: (params) => asked(client.runsDaily(params)),
     AUTOMATIONS_WORKSPACE_RUNS_OLDER: olderWorkspaceRuns,
     AUTOMATIONS_FOLLOW: {
       hold: ({ kind, id }) => slices[kind].hold(id),

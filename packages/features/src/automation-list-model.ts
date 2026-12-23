@@ -9,12 +9,15 @@ import { onceInstant, scheduleNextRuns } from "./automation-schedule.js";
 import {
   AUTOMATION_BOUNDS,
   AUTOMATION_FIRING,
+  AUTOMATION_RUN_OUTCOME,
   AUTOMATION_RUN_REASON,
   AUTOMATION_RUN_STATUS,
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
   type AutomationListGroup,
+  type AutomationRunDailyDay,
+  type AutomationRunOutcome,
   type AutomationRunReason,
   type AutomationRunSummary,
   type AutomationScope,
@@ -33,6 +36,7 @@ import {
   scheduleRunsOnce,
 } from "./automation-wire.js";
 import { readerZone } from "./date-mention.js";
+import { type DayRange, dayOf } from "./day-range.js";
 import { GLYPH_STATE, GLYPH_STATE_WORDS, STOPPED_WORDS } from "./glyph-state.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import { titlesNothing } from "./task-wire.js";
@@ -514,6 +518,66 @@ export function automationRunStanding(run: AutomationRunSummary | null): Automat
     default:
       return AUTOMATION_RUN_STANDING.REST;
   }
+}
+
+export function automationRunOutcome(run: AutomationRunSummary): AutomationRunOutcome {
+  switch (run.status) {
+    case AUTOMATION_RUN_STATUS.SKIPPED:
+      return AUTOMATION_RUN_OUTCOME.SKIPPED;
+    case AUTOMATION_RUN_STATUS.FAILED:
+      return AUTOMATION_RUN_OUTCOME.FAILED;
+    case AUTOMATION_RUN_STATUS.QUEUED:
+      return AUTOMATION_RUN_OUTCOME.IN_PROGRESS;
+    case AUTOMATION_RUN_STATUS.STARTED:
+      switch (run.agent?.status) {
+        case AGENT_STATUS.STARTING:
+        case AGENT_STATUS.RUNNING:
+          return AUTOMATION_RUN_OUTCOME.IN_PROGRESS;
+        case AGENT_STATUS.FAILED:
+          return AUTOMATION_RUN_OUTCOME.FAILED;
+        default:
+          return AUTOMATION_RUN_OUTCOME.SUCCEEDED;
+      }
+  }
+}
+
+export function aggregateAutomationRunDays(
+  runs: readonly AutomationRunSummary[],
+  range: DayRange,
+): readonly AutomationRunDailyDay[] {
+  const byDay = new Map<
+    string,
+    { succeeded: number; failed: number; skipped: number; inProgress: number }
+  >();
+
+  for (const run of runs) {
+    const day = dayOf(new Date(run.firedAt));
+
+    if (day < range.from || day > range.to) continue;
+
+    const bucket = byDay.get(day) ?? { succeeded: 0, failed: 0, skipped: 0, inProgress: 0 };
+
+    switch (automationRunOutcome(run)) {
+      case AUTOMATION_RUN_OUTCOME.SUCCEEDED:
+        bucket.succeeded += 1;
+        break;
+      case AUTOMATION_RUN_OUTCOME.FAILED:
+        bucket.failed += 1;
+        break;
+      case AUTOMATION_RUN_OUTCOME.SKIPPED:
+        bucket.skipped += 1;
+        break;
+      case AUTOMATION_RUN_OUTCOME.IN_PROGRESS:
+        bucket.inProgress += 1;
+        break;
+    }
+
+    byDay.set(day, bucket);
+  }
+
+  return [...byDay.entries()]
+    .toSorted(([a], [b]) => a.localeCompare(b))
+    .map(([day, counts]) => ({ day, ...counts }));
 }
 
 export function automationNext(automation: AutomationSummary): AutomationNext {

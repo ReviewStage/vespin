@@ -48,20 +48,22 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { ExternalLinkIcon } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ACTOR_SIZE, ActorMark, actorMarkWidth, automationRunActor } from "../actor-ref.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { useLinkItems, useOpenInTab } from "../copy-link-item.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
 import { centerWithin, scrollerOf } from "../scroll-within.js";
+import { defaultUsageRange, UsageRangePicker, usageToday } from "../settings/usage-range.js";
 import { stateEndMark } from "../state-glyph.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { type MenuAction, rowMenu } from "./action-menu.js";
 import { AUTOMATION_ROW_META } from "./automation-list-frame.js";
+import { AutomationRunsChart } from "./automation-runs-chart.js";
 import { RUNS_PANEL_WIDTH, type RunsPanel } from "./folded-groups.js";
 import { PhoneFindButton, PhoneHead } from "./phone-head.js";
-import type { RunsRead } from "./use-automation-runs.js";
+import { type RunsRead, useAutomationRunsDaily } from "./use-automation-runs.js";
 
 const RUNS = "Runs";
 
@@ -273,9 +275,15 @@ function RunsBody({
   onReplay,
 }: RunsShown & { headed: boolean }): React.JSX.Element {
   const now = useMinute();
+  const [today] = useState(usageToday);
+  const [range, setRange] = useState(() => defaultUsageRange(today));
   const runsScroll = useRef<HTMLDivElement>(null);
   usePlaceKept(runsScroll, KEPT_SCROLL.AUTOMATION_RUNS, automationId);
   const reached = runs !== undefined && "runs" in runs ? runs.runs.at(-1)?.id : undefined;
+
+  const hasRuns = runs !== undefined && "runs" in runs && runs.runs.length > 0;
+  const chartShown = created && automationId !== undefined && (runs === undefined || hasRuns);
+  const daily = useAutomationRunsDaily(chartShown ? automationId : undefined, range);
 
   const linkedDrawn =
     runs !== undefined && "runs" in runs && runs.runs.some((run) => run.id === linkedRun);
@@ -288,11 +296,25 @@ function RunsBody({
     <ScrollArea ref={runsScroll}>
       <div className="automation-runs-body flex min-h-full flex-col gap-control-gap p-ui-16">
         {headed ? (
-          <div className="automation-runs-head px-ui-2">
+          <div className="automation-runs-head flex flex-wrap items-center justify-between gap-ui-8 px-ui-2">
             <Text variant={TEXT_VARIANT.SECTION} tone={TEXT_TONE.MUTED} as={TEXT_ELEMENT.H2}>
               Runs
             </Text>
+            {chartShown ? (
+              <UsageRangePicker range={range} today={today} onRange={setRange} />
+            ) : null}
           </div>
+        ) : chartShown ? (
+          <div className="automation-runs-range flex justify-end px-ui-2">
+            <UsageRangePicker range={range} today={today} onRange={setRange} />
+          </div>
+        ) : null}
+        {chartShown ? (
+          <AutomationRunsChart
+            automationId={automationId}
+            read={daily.read}
+            onRetry={daily.retry}
+          />
         ) : null}
         {!created ? (
           <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}>

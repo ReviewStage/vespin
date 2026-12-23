@@ -2,18 +2,32 @@ import {
   AUTOMATION_CALL_FAILURE,
   AUTOMATION_FOLLOW,
   type AutomationFollow,
+  type AutomationRunsDailyView,
   type AutomationRunView,
 } from "@repo/features/automation-view";
-import type { AutomationRunSummary, AutomationWorkspaceRun } from "@repo/features/automation-wire";
+import type {
+  AutomationRunDailyAnswer,
+  AutomationRunSummary,
+  AutomationWorkspaceRun,
+} from "@repo/features/automation-wire";
+import type { DayRange } from "@repo/features/day-range";
 import { ACT_KIND } from "@repo/host/acts";
-import { type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  queryOptions,
+  type UseQueryResult,
+  useMutation,
+  useQuery,
+} from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
+import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import {
   automationRunsQuery,
   automationsRetryMutation,
   automationWorkspaceRunsQuery,
 } from "../live-reads.js";
+import { QUERY_ROOT } from "../query-keys.js";
 
 export type RunsRead =
   | {
@@ -28,6 +42,56 @@ const RUNS_FAILED = { failed: true } as const;
 const UNANSWERED = { failure: AUTOMATION_CALL_FAILURE.UNANSWERED } as const;
 
 const NO_RUNS: readonly AutomationRunSummary[] = [];
+
+const RUNS_DAILY_FRESH_MS = 30_000;
+
+export function automationRunsDailyQuery(automationId: string, range: DayRange) {
+  return queryOptions({
+    queryKey: [QUERY_ROOT.AUTOMATION_RUNS_DAILY, automationId, range.from, range.to],
+    queryFn: (): Promise<AutomationRunsDailyView> =>
+      askAct(ACT_KIND.AUTOMATIONS_RUNS_DAILY, {
+        automationId,
+        from: range.from,
+        to: range.to,
+      }),
+    staleTime: RUNS_DAILY_FRESH_MS,
+    retry: false,
+    refetchOnWindowFocus: true,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export type RunsDailyRead =
+  | { readonly answer: AutomationRunDailyAnswer }
+  | { readonly failed: true }
+  | undefined;
+
+export function useAutomationRunsDaily(automationId: string | undefined, range: DayRange) {
+  const query = useQuery({
+    ...automationRunsDailyQuery(automationId ?? "", range),
+    enabled: automationId !== undefined,
+  });
+
+  const data = query.data;
+  const isError = query.isError;
+  const refetch = query.refetch;
+
+  const read = useMemo((): RunsDailyRead => {
+    if (automationId === undefined) return undefined;
+
+    if (data !== undefined) {
+      return "failure" in data ? RUNS_FAILED : { answer: data };
+    }
+
+    return isError ? RUNS_FAILED : undefined;
+  }, [automationId, data, isError]);
+
+  const retry = useCallback(() => {
+    void refetch();
+  }, [refetch]);
+
+  return { read, retry };
+}
 
 function useRunsRead<Run>(
   kind: AutomationFollow["kind"],

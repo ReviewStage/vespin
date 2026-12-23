@@ -41,6 +41,7 @@ export const AUTOMATION_BOUNDS = {
   MAX_RUNS_READ: 100,
   RUNS_PAGE: 50,
   WORKSPACE_RUNS_PAGE: 100,
+  MAX_RUNS_RANGE_DAYS: 90,
   MAX_SUBJECT_COOLDOWN_HOURS: 168,
 } as const;
 
@@ -469,6 +470,16 @@ export const AUTOMATION_RUN_STATUS = {
 export type AutomationRunStatus =
   (typeof AUTOMATION_RUN_STATUS)[keyof typeof AUTOMATION_RUN_STATUS];
 
+export const AUTOMATION_RUN_OUTCOME = {
+  SUCCEEDED: "succeeded",
+  FAILED: "failed",
+  SKIPPED: "skipped",
+  IN_PROGRESS: "in-progress",
+} as const;
+
+export type AutomationRunOutcome =
+  (typeof AUTOMATION_RUN_OUTCOME)[keyof typeof AUTOMATION_RUN_OUTCOME];
+
 export const AUTOMATION_RUN_REASON = {
   CONCURRENCY: "concurrency",
   DAILY_CAP: "daily-cap",
@@ -671,3 +682,28 @@ export type AutomationWorkspaceRun = typeof automationWorkspaceRunSchema.Type;
 export const automationWorkspaceRunsAnswerSchema = EffectSchema.Struct({
   runs: EffectSchema.Array(automationWorkspaceRunSchema),
 });
+
+const AUTOMATION_DAY_PATTERN = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+
+export const automationDaySchema = EffectSchema.String.check(
+  EffectSchema.isPattern(AUTOMATION_DAY_PATTERN),
+);
+
+export const automationRunDailyDaySchema = EffectSchema.Struct({
+  day: EffectSchema.String,
+  succeeded: countedNumber,
+  failed: countedNumber,
+  skipped: countedNumber,
+  inProgress: countedNumber,
+});
+
+export type AutomationRunDailyDay = typeof automationRunDailyDaySchema.Type;
+
+export const automationRunDailyAnswerSchema = EffectSchema.Struct({
+  from: EffectSchema.String,
+  to: EffectSchema.String,
+  generatedAt: countedNumber,
+  days: EffectSchema.Array(automationRunDailyDaySchema),
+});
+
+export type AutomationRunDailyAnswer = typeof automationRunDailyAnswerSchema.Type;
