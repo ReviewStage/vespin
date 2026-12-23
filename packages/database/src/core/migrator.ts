@@ -33,7 +33,7 @@ const FOLDER_OF_TAG: ReadonlyMap<string, string> = new Map(
   Object.entries(EFFECT_MIGRATION_FOLDERS),
 );
 
-export class MigrationFolderUnreadable extends Data.TaggedError("MigrationFolderUnreadable")<{
+class MigrationFolderUnreadable extends Data.TaggedError("MigrationFolderUnreadable")<{
   readonly folder: string;
   readonly cause: unknown;
   readonly message: string;
