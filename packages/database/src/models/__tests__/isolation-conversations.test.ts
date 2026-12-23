@@ -400,8 +400,16 @@ it.layer(getTestDB())(
           const owner = yield* openAgent;
           const other = yield* openAgent;
           const turnId = randomUUID();
+          const db = yield* Database;
+          yield* db.insert(turns).values({
+            id: turnId,
+            userId: owner.userId,
+            conversationId: owner.conversationId,
+            origin: TURN_ORIGIN.TYPED,
+            status: TURN_STATUS.QUEUED,
+          });
 
-          yield* (yield* Database).insert(messages).values({
+          yield* db.insert(messages).values({
             userId: owner.userId,
             conversationId: owner.conversationId,
             seq: 1,
