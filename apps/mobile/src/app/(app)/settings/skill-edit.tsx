@@ -48,7 +48,6 @@ import {
   ScopePicker,
   Screen,
   SettingsForm,
-  ToggleRow,
   TRY_AGAIN_WORDS,
   useColors,
   WORDS_LOOK,
@@ -83,7 +82,6 @@ const TEST_IDS = {
   NAME: "skill-name",
   DESCRIPTION: "skill-description",
   INSTRUCTIONS: "skill-instructions",
-  AUTOMATIC: "skill-automatic",
 } as const;
 
 const UNANSWERED = { failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED } as const;
@@ -483,13 +481,6 @@ function SkillForms({
           onWords={(description) => setForm((held) => ({ ...held, description }))}
           testId={TEST_IDS.DESCRIPTION}
           disabled={sending}
-        />
-        <ToggleRow
-          label={SKILLS_LINE.AUTOMATIC}
-          on={form.modelInvocable}
-          disabled={sending}
-          onChange={(modelInvocable) => setForm((held) => ({ ...held, modelInvocable }))}
-          testId={TEST_IDS.AUTOMATIC}
         />
       </ListSection>
       <ListSection title={SKILLS_LINE.INSTRUCTIONS} footer={instructionsFooter}>

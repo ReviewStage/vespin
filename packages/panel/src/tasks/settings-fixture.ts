@@ -565,7 +565,6 @@ function skillDraft(text: string, chosen: string | undefined): InstalledSkillDra
     form: {
       name: found.name,
       description: found.description,
-      modelInvocable: true,
       instructions: found.instructions,
     },
     leftOut: found.leftOut,

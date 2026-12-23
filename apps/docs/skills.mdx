@@ -22,4 +22,4 @@ Any member can add a skill for the workspace. Only the member who added it, an o
 
 Claude Code, Codex, and Cursor agents in the cloud load installed skills. Gemini agents don't, and neither do agents on your own [machines](/machines).
 
-An agent decides when to use a skill from the skill's description. To use one yourself, type `/` in the message box and pick it. To stop agents from choosing it on their own, turn off **Allow agents to use this skill automatically**.
+An agent decides when to use a skill from the skill's description. To use one yourself, type `/` in the message box and pick it. To stop agents from choosing it on their own, add `disable-model-invocation: true` to the frontmatter of the `SKILL.md` you paste.
