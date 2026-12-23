@@ -324,6 +324,31 @@ const inspectSeedDir = Effect.fnUntraced(function* (
   return { key, dir, mtimeMs, files, hasPublishedDisk } satisfies SeedEntry;
 });
 
+const evictSeed = Effect.fnUntraced(function* (
+  seedsRoot: string,
+  seed: SeedEntry,
+  nonce: number,
+  recentCutoff: number,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const lockPath = path.join(seedsRoot, `${seed.key}${SCRATCH.LOCK_SUFFIX}`);
+  const lockMtime = yield* newestMtimeMs(fileSystem, lockPath);
+
+  if (lockMtime !== undefined && lockMtime > recentCutoff) return false;
+
+  const evicting = path.join(seedsRoot, `${SCRATCH.EVICTING_PREFIX}${seed.key}-${nonce}`);
+
+  const renamed = yield* fileSystem.rename(seed.dir, evicting).pipe(
+    Effect.as(true),
+    Effect.orElseSucceed(() => false),
+  );
+
+  if (!renamed) return false;
+  yield* removedQuietly(fileSystem, evicting);
+
+  return true;
+});
+
 export const pruneSmolvmImageSeeds = Effect.fnUntraced(function* (
   machinesDir: string,
   options?: ImageSeedPruneOptions,
@@ -376,22 +401,9 @@ export const pruneSmolvmImageSeeds = Effect.fnUntraced(function* (
 
       if (seed.mtimeMs > recentCutoff) continue;
 
-      const lockPath = path.join(seedsRoot, `${seed.key}${SCRATCH.LOCK_SUFFIX}`);
-      const lockMtime = yield* newestMtimeMs(fileSystem, lockPath);
-
-      if (lockMtime !== undefined && lockMtime > recentCutoff) continue;
-
       nonce += 1;
-      const evicting = path.join(seedsRoot, `${SCRATCH.EVICTING_PREFIX}${seed.key}-${nonce}`);
 
-      const renamed = yield* fileSystem.rename(seed.dir, evicting).pipe(
-        Effect.as(true),
-        Effect.orElseSucceed(() => false),
-      );
-
-      if (!renamed) continue;
-      removed += 1;
-      yield* removedQuietly(fileSystem, evicting);
+      if (yield* evictSeed(seedsRoot, seed, nonce, recentCutoff)) removed += 1;
     }
 
     if (published.length <= 1) continue;
@@ -412,24 +424,11 @@ export const pruneSmolvmImageSeeds = Effect.fnUntraced(function* (
     for (const seed of published) {
       if (seed.key === newestKey || seed.mtimeMs > recentCutoff) continue;
 
-      const lockPath = path.join(seedsRoot, `${seed.key}${SCRATCH.LOCK_SUFFIX}`);
-      const lockMtime = yield* newestMtimeMs(fileSystem, lockPath);
-
-      if (lockMtime !== undefined && lockMtime > recentCutoff) continue;
-
       if (seed.files.some((file) => referenced.has(file))) continue;
 
       nonce += 1;
-      const evicting = path.join(seedsRoot, `${SCRATCH.EVICTING_PREFIX}${seed.key}-${nonce}`);
 
-      const renamed = yield* fileSystem.rename(seed.dir, evicting).pipe(
-        Effect.as(true),
-        Effect.orElseSucceed(() => false),
-      );
-
-      if (!renamed) continue;
-      removed += 1;
-      yield* removedQuietly(fileSystem, evicting);
+      if (yield* evictSeed(seedsRoot, seed, nonce, recentCutoff)) removed += 1;
     }
   }
 
