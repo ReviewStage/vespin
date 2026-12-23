@@ -36,6 +36,7 @@ export function useManagerVariableWrites(agentId: string): ManagerVariableWrites
     void write(act, {
       refused: refusedAs(unsent),
       unanswered: unsent,
+      retry: true,
       went: BUZZ.SUCCESS,
       done: () => void client.invalidateQueries({ queryKey: [MANAGER_ENVIRONMENT_QUERY, agentId] }),
     });
