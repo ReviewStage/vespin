@@ -969,6 +969,7 @@ private final class PlaybackBar: UIVisualEffectView {
   private var duration: NSKeyValueObservation?
   private var ticks: Any?
   private var muted = false
+  private var scrubbing = false
   private var seeking = false
   private var resumes = false
 
@@ -1038,6 +1039,7 @@ private final class PlaybackBar: UIVisualEffectView {
     if let ticks { player?.removeTimeObserver(ticks) }
     ticks = nil
     player = next
+    scrubbing = false
     seeking = false
     resumes = false
     next?.isMuted = muted
@@ -1061,7 +1063,7 @@ private final class PlaybackBar: UIVisualEffectView {
     let length = seconds.isFinite ? seconds : 0
     timeline.isEnabled = length > 0
     timeline.maximumValue = Float(max(length, 1))
-    if !timeline.isTracking, !seeking { timeline.value = Float(player?.currentTime().seconds ?? 0) }
+    if !scrubbing, !seeking { timeline.value = Float(player?.currentTime().seconds ?? 0) }
     let total = Int(length.rounded())
     let at = min(Int(timeline.value), total)
     elapsed.text = clock(at)
@@ -1098,12 +1100,19 @@ private final class PlaybackBar: UIVisualEffectView {
   }
 
   private func beginScrub() {
-    resumes = player?.timeControlStatus != .paused
+    scrubbing = true
+    resumes = resumes || player?.timeControlStatus != .paused
     player?.pause()
     onActivity()
   }
 
   private func endScrub() {
+    scrubbing = false
+    resume()
+  }
+
+  private func resume() {
+    guard !scrubbing, !seeking else { return }
     if resumes, !ended { player?.play() }
     resumes = false
     refresh()
@@ -1123,7 +1132,7 @@ private final class PlaybackBar: UIVisualEffectView {
       Task { @MainActor in
         guard let self, self.player === player else { return }
         self.seeking = false
-        if self.timeline.value != target { self.seek() }
+        if self.timeline.value != target { self.seek() } else { self.resume() }
       }
     }
   }
