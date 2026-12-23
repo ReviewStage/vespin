@@ -35,7 +35,6 @@ export const FAILURE_SURFACE = {
   AGENT_QUEUE_CHANGE: "agent_queue.change",
   AGENT_QUEUE_DELETE: "agent_queue.delete",
   AGENT_RENAME: "agent.rename",
-  AGENT_REPLY_BUTTON_PRESS: "agent_reply_button.press",
   AGENT_REWIND: "agent.rewind",
   AGENT_CLEAR: "agent.clear",
   AGENT_SEND: "agent.send",

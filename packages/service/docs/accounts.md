@@ -252,12 +252,7 @@ personal access tokens (`github_personal_token`, sealed under the same ring
 by `src/github/github-token-procedures.ts`) the same way, and answers counts: the version,
 moved, already current, changed meanwhile, and unreadable. Run it again
 until nothing is changed meanwhile; once nothing names the old version,
-and a day and an hour has passed since, drop it from the list and redeploy.
-The wait is for a release still serving that kept a runner launch's swaps
-in `sandbox_firewall`, sealed under the ring, which the rewrap does not
-move; no release since `20261204204105_sandbox_firewall_undeclare` writes or
-reads one, and a row is a stopped session's a day and an hour after its last
-write. The rewrap
+drop it from the list and redeploy. The rewrap
 does not move a workspace's environment variables (`workspace_environment_variable`)
 or a private Manager's (`agent_environment_variable`) either, and its counts
 leave them out: before dropping a version, check that

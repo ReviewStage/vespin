@@ -27,8 +27,6 @@ const sendActionSchema = EffectSchema.Struct({
 
 const replyButtonActionSchema = EffectSchema.Union([startActionSchema, sendActionSchema]);
 
-export type ReplyButtonAction = typeof replyButtonActionSchema.Type;
-
 const BUTTON_STEP = { AGENT: "agent", BUTTON: "button" } as const;
 
 export interface ReplyButtonLink {
