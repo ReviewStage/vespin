@@ -23,13 +23,12 @@ import {
   workspacesWithTasks,
 } from "@repo/database/models/workspace-store";
 import {
-  agentPin,
   agentPullRequest,
   agentRead,
   conversations,
   device,
+  pin,
   taskFollower,
-  taskPin,
   taskRead,
 } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -47,7 +46,6 @@ import {
   agentApprovalSync,
   agentBootSync,
   agentMilestoneSync,
-  agentPinSync,
   agentPullRequestSync,
   agentReadSync,
   agentSandboxSync,
@@ -62,9 +60,9 @@ import {
   memberSync,
   messagesSync,
   originLinkSync,
+  pinSync,
   taskBlockSync,
   taskFollowerSync,
-  taskPinSync,
   taskReadSync,
   taskSync,
   turnsSync,
@@ -195,7 +193,7 @@ function tasksStatement(userId: string, narrowed: SQL = sql`true`) {
         managerAgentId: outerJoined(manager.id),
         managerName: sql<string | null>`coalesce(${manager.title}, ${manager.model})`,
         managerFace: outerJoined(manager.face),
-        pinPosition: taskPin.position,
+        pinPosition: pin.position,
         status: task.status,
         priority: task.priority,
         number: task.number,
@@ -215,7 +213,7 @@ function tasksStatement(userId: string, narrowed: SQL = sql`true`) {
         followerMachines: followersColumnOf<boolean>(taskFollower.machines),
       },
       instants: {
-        pinnedAt: outerJoined(taskPin.pinnedAt),
+        pinnedAt: outerJoined(pin.pinnedAt),
         readThrough: sql<Date>`coalesce(${taskRead.readThrough}, ${task.readThrough}, ${task.createdAt})`,
         completedAt: task.completedAt,
         createdAt: task.createdAt,
@@ -226,7 +224,7 @@ function tasksStatement(userId: string, narrowed: SQL = sql`true`) {
       queryBuilder
         .select(selection)
         .from(task)
-        .leftJoin(taskPin, and(eq(taskPin.taskId, task.id), eq(taskPin.userId, userId)))
+        .leftJoin(pin, and(eq(pin.taskId, task.id), eq(pin.userId, userId)))
         .leftJoin(taskRead, and(eq(taskRead.taskId, task.id), eq(taskRead.userId, userId)))
         .leftJoin(user, eq(user.id, task.userId))
         .leftJoin(assignee, eq(assignee.id, task.assigneeId))
@@ -241,17 +239,17 @@ function tasksStatement(userId: string, narrowed: SQL = sql`true`) {
 function pinnedTaskOf(userId: string): SQL {
   const pinnedAgentTasks = queryBuilder
     .select({ taskId: agentTable.taskId })
-    .from(agentPin)
-    .innerJoin(agentTable, eq(agentTable.id, agentPin.agentId))
-    .where(eq(agentPin.userId, userId));
+    .from(pin)
+    .innerJoin(agentTable, eq(agentTable.id, pin.agentId))
+    .where(eq(pin.userId, userId));
 
   return (
     or(
       exists(
         queryBuilder
           .select({ one: sql`1` })
-          .from(taskPin)
-          .where(and(eq(taskPin.taskId, task.id), eq(taskPin.userId, userId))),
+          .from(pin)
+          .where(and(eq(pin.taskId, task.id), eq(pin.userId, userId))),
       ),
       sql`${task.id} in (${pinnedAgentTasks})`,
     ) ?? sql`false`
@@ -343,7 +341,7 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
         machine: sql<string | null>`${agentTable.machine}`,
         deviceId: agentTable.deviceId,
         deviceName: outerJoined(device.name),
-        pinPosition: agentPin.position,
+        pinPosition: pin.position,
         turnId: outerJoined(latest.id),
         turnStatus: outerJoined(latest.status),
         cancelRequested: sql<boolean | null>`${isNotNull(latest.cancelRequestedAt)}`,
@@ -364,7 +362,7 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
       },
       instants: {
         archivedAt: agentTable.archivedAt,
-        pinnedAt: outerJoined(agentPin.pinnedAt),
+        pinnedAt: outerJoined(pin.pinnedAt),
         readThrough: sql<Date>`coalesce(${agentRead.readThrough}, ${agentTable.createdAt})`,
         saidAt: agentTable.saidAt,
         messagedAt: readerMessagedAtIn(agentTable.conversationId, userId),
@@ -384,7 +382,7 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
       queryBuilder
         .select(selection)
         .from(agentTable)
-        .leftJoin(agentPin, and(eq(agentPin.agentId, agentTable.id), eq(agentPin.userId, userId)))
+        .leftJoin(pin, and(eq(pin.agentId, agentTable.id), eq(pin.userId, userId)))
         .leftJoin(
           agentRead,
           and(eq(agentRead.agentId, agentTable.id), eq(agentRead.userId, userId)),
@@ -468,13 +466,13 @@ function movedPlans(moved: SyncMoved): SQL {
   const ofPinnedAgent = sql`(${queryBuilder
     .select({ taskId: agentTable.taskId })
     .from(agentTable)
-    .where(liveKeysIn(agentTable.id, moved.keys(agentPinSync, agentPin.agentId)))})`;
+    .where(liveKeysIn(agentTable.id, moved.keys(pinSync, pin.agentId)))})`;
 
   return (
     or(
       liveKeysIn(task.id, [
         ...tasks,
-        ...moved.keys(taskPinSync, taskPin.taskId),
+        ...moved.keys(pinSync, pin.taskId),
         ...moved.keys(taskReadSync, taskRead.taskId),
         ...moved.keys(taskBlockSync, taskBlock.blockedTaskId),
         ...moved.keys(taskBlockSync, taskBlock.blockerTaskId),
@@ -497,13 +495,13 @@ function movedAgents(moved: SyncMoved): SQL {
   const ofPinnedAgent = sql`(${queryBuilder
     .select({ taskId: agentTable.taskId })
     .from(agentTable)
-    .where(liveKeysIn(agentTable.id, moved.keys(agentPinSync, agentPin.agentId)))})`;
+    .where(liveKeysIn(agentTable.id, moved.keys(pinSync, pin.agentId)))})`;
 
   return (
     or(
       liveKeysIn(agentTable.id, [
         ...agents,
-        ...moved.keys(agentPinSync, agentPin.agentId),
+        ...moved.keys(pinSync, pin.agentId),
         ...moved.keys(agentReadSync, agentRead.agentId),
         ...moved.keys(agentPullRequestSync, agentPullRequest.agentId),
         ...moved.topics(agentMilestoneSync, TOPIC.AGENT),
@@ -519,7 +517,7 @@ function movedAgents(moved: SyncMoved): SQL {
       ]),
       liveKeysIn(agentTable.taskId, [
         ...moved.keys(taskSync, task.id),
-        ...moved.keys(taskPinSync, taskPin.taskId),
+        ...moved.keys(pinSync, pin.taskId),
       ]),
       sql`${agentTable.taskId} in ${ofPinnedAgent}`,
       liveKeysIn(agentTable.userId, members),
@@ -540,10 +538,9 @@ export const TASK_LIST_TABLES = [
   taskSync,
   taskBlockSync,
   taskFollowerSync,
-  taskPinSync,
+  pinSync,
   taskReadSync,
   agentSync,
-  agentPinSync,
   agentReadSync,
   agentPullRequestSync,
   agentMilestoneSync,
@@ -566,7 +563,7 @@ export const TASK_LIST_TABLES = [
 ];
 
 function withheldTasks(userId: string, moved: SyncMoved) {
-  const named = [...moved.keys(taskSync, task.id), ...moved.keys(taskPinSync, taskPin.taskId)];
+  const named = [...moved.keys(taskSync, task.id), ...moved.keys(pinSync, pin.taskId)];
 
   return liveStatementOf(
     queryBuilder
@@ -577,10 +574,7 @@ function withheldTasks(userId: string, moved: SyncMoved) {
 }
 
 function withheldAgents(userId: string, moved: SyncMoved) {
-  const named = [
-    ...moved.keys(agentSync, agentTable.id),
-    ...moved.keys(agentPinSync, agentPin.agentId),
-  ];
+  const named = [...moved.keys(agentSync, agentTable.id), ...moved.keys(pinSync, pin.agentId)];
 
   return liveStatementOf(
     queryBuilder
@@ -614,14 +608,11 @@ function touchedTasks(moved: SyncMoved): readonly string[] {
 function unseenSubject(userId: string, moved: SyncMoved) {
   const tasks = [
     ...moved.keys(taskSync, task.id),
-    ...moved.keys(taskPinSync, taskPin.taskId),
+    ...moved.keys(pinSync, pin.taskId),
     ...touchedTasks(moved),
   ];
 
-  const agents = [
-    ...moved.keys(agentSync, agentTable.id),
-    ...moved.keys(agentPinSync, agentPin.agentId),
-  ];
+  const agents = [...moved.keys(agentSync, agentTable.id), ...moved.keys(pinSync, pin.agentId)];
 
   return {
     tasks: liveStatementOf(
@@ -659,12 +650,12 @@ function subjectDelta<Params extends { readonly userId: string }>(
     own: {
       tasks: [
         taskSync,
-        { table: taskPinSync, column: taskPin.taskId },
+        { table: pinSync, column: pin.taskId },
         { table: agentSync, topic: TOPIC.TASK },
         { table: taskBlockSync, topic: TOPIC.TASK },
         { table: taskSync, topic: TOPIC.TASK_PARENT },
       ],
-      agents: [agentSync, { table: agentPinSync, column: agentPin.agentId }],
+      agents: [agentSync, { table: pinSync, column: pin.agentId }],
     },
     withheld: ({ userId }: Params, moved: SyncMoved) => unseenSubject(userId, moved),
     lost: ({ userId }: Params, moved: SyncMoved) => lostReach(userId, moved),
@@ -693,8 +684,8 @@ export const tasksRead = bindLiveRead(TASK_LIST_READ, {
     whole: TASK_ADMISSION_TABLES,
     anyTopic: [messagesSync, conversationsSync],
     own: {
-      tasks: [taskSync, { table: taskPinSync, column: taskPin.taskId }],
-      agents: [agentSync, { table: agentPinSync, column: agentPin.agentId }],
+      tasks: [taskSync, { table: pinSync, column: pin.taskId }],
+      agents: [agentSync, { table: pinSync, column: pin.agentId }],
     },
     withheld: ({ userId }, moved) => ({
       tasks: withheldTasks(userId, moved),

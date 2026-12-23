@@ -30,6 +30,7 @@ import {
   notePullRequestsMoved,
   PULL_REQUEST_MOVE,
 } from "@repo/database/models/github-pull-request-moves";
+import { noteGitHubRepository } from "@repo/database/models/github-repositories";
 import {
   approveHostPairing,
   openHostPairing,
@@ -88,7 +89,7 @@ import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerMember } from "@repo/database/schemas/manager-member";
-import { repositoryPin } from "@repo/database/schemas/repository-pin";
+import { pin as pinTable } from "@repo/database/schemas/pin";
 import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { taskBlock } from "@repo/database/schemas/task-block";
@@ -4191,7 +4192,7 @@ const askParts = (
 
 it.layer(getTestDB())("the task family's reads in delta mode", (it) => {
   it.effect(
-    "a member past its sync id is answered its own sections, pins and view choices that moved, a deleted pin gone, and none of a teammate's, rows or gone",
+    "a member past its sync id is answered its own sections, pins and view choices that moved, a renamed or deleted pin answered whole, and none of a teammate's, rows or gone",
     () =>
       Effect.gen(function* () {
         const dana = yield* openUser;
@@ -4216,8 +4217,15 @@ it.layer(getTestDB())("the task family's reads in delta mode", (it) => {
             ([row]) => row?.id ?? assert.fail("no section"),
           );
 
-        const pin = (userId: string, repository: string) =>
-          db.insert(repositoryPin).values({ userId, repository, pinnedAt: now });
+        const seen = (id: number, fullName: string) =>
+          noteGitHubRepository({ id, fullName, updatedAt: now });
+
+        yield* seen(7101, "acme/relay");
+        yield* seen(7102, "acme/ledger");
+        yield* seen(7103, "acme/web");
+
+        const pin = (userId: string, githubRepositoryId: number) =>
+          db.insert(pinTable).values({ userId, githubRepositoryId, pinnedAt: now });
 
         const choice = (userId: string, key: ViewChoiceKey) =>
           Effect.map(
@@ -4230,8 +4238,8 @@ it.layer(getTestDB())("the task family's reads in delta mode", (it) => {
 
         const danasSection = yield* section(dana, "Launch");
         yield* section(eli, "Billing");
-        yield* pin(dana, "acme/relay");
-        yield* pin(eli, "acme/ledger");
+        yield* pin(dana, 7101);
+        yield* pin(eli, 7102);
         yield* choice(eli, VIEW_CHOICE_KEY.SIDEBAR_PINNED_FOLDED);
 
         const sidebar = yield* askParts(SIDEBAR_READ, dana, "/api/live/sidebar", "");
@@ -4242,10 +4250,7 @@ it.layer(getTestDB())("the task family's reads in delta mode", (it) => {
 
         const danasNext = yield* section(dana, "Docs");
         yield* section(eli, "Hiring");
-        yield* pin(eli, "acme/web");
-        yield* db
-          .delete(repositoryPin)
-          .where(and(eq(repositoryPin.userId, dana), eq(repositoryPin.repository, "acme/relay")));
+        yield* pin(eli, 7103);
         const danasChoice = yield* choice(dana, VIEW_CHOICE_KEY.SIDEBAR_PINNED_FOLDED);
         yield* choice(eli, VIEW_CHOICE_KEY.SIDEBAR_FOLLOWING_FOLDED);
 
@@ -4268,11 +4273,36 @@ it.layer(getTestDB())("the task family's reads in delta mode", (it) => {
             keysOf(movedSidebar.sections, "id"),
             movedSidebar.sections?.gone,
             keysOf(movedSidebar.pins, "repository"),
-            movedSidebar.pins?.gone,
             keysOf(movedChoices.choices, "id"),
             movedChoices.choices?.gone,
           ],
-          [[danasNext], undefined, [], ["acme/relay"], [danasChoice], undefined],
+          [[danasNext], undefined, [], [danasChoice], undefined],
+        );
+
+        const sidebarPast = (from: typeof sidebar) =>
+          askParts(
+            SIDEBAR_READ,
+            dana,
+            "/api/live/sidebar",
+            from.sections?.sync?.next ?? assert.fail("no sync id"),
+          );
+
+        yield* noteGitHubRepository({
+          id: 7101,
+          fullName: "acme/relay-next",
+          updatedAt: new Date(now.getTime() + 1),
+        });
+        const renamed = yield* sidebarPast(movedSidebar);
+        yield* db.delete(pinTable).where(eq(pinTable.userId, dana));
+        const unpinned = yield* sidebarPast(renamed);
+
+        assert.deepEqual(
+          [renamed, unpinned].map(({ pins }) => [keysOf(pins, "repository"), pins?.sync?.past]),
+          [
+            [["acme/relay-next"], undefined],
+            [[], undefined],
+          ],
+          "a pin that moves or whose repository is renamed answers every pin whole",
         );
       }),
   );

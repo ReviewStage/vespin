@@ -94,13 +94,13 @@ import {
   type StoredPullRequest,
   type StoredStartedFrom,
 } from "../schemas/agent.js";
-import { agentPin } from "../schemas/agent-pin.js";
 import { agentPullRequest } from "../schemas/agent-pull-request.js";
 import { agentRepository } from "../schemas/agent-repository.js";
 import { oauthClient, user } from "../schemas/auth.js";
 import { automationRun } from "../schemas/automation.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { managerMember } from "../schemas/manager-member.js";
+import { pin } from "../schemas/pin.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import {
@@ -2589,7 +2589,7 @@ const insertAgentPin = SqlSchema.findOneOption({
   execute: ({ userId, agentId, now }) =>
     Database.use((db) =>
       db
-        .insert(agentPin)
+        .insert(pin)
         .values({ userId, agentId: agentId, pinnedAt: now })
         .onConflictDoNothing()
         .returning({ txid: CURRENT_TXID }),
@@ -2607,10 +2607,11 @@ const placeAgentPin = SqlSchema.findOneOption({
   execute: ({ userId, agentId, position, now }) =>
     Database.use((db) =>
       db
-        .insert(agentPin)
+        .insert(pin)
         .values({ userId, agentId: agentId, position, pinnedAt: now })
         .onConflictDoUpdate({
-          target: [agentPin.userId, agentPin.agentId],
+          target: [pin.userId, pin.agentId],
+          targetWhere: isNotNull(pin.agentId),
           set: { position },
         })
         .returning({ txid: CURRENT_TXID }),
@@ -2623,8 +2624,8 @@ const deleteAgentPin = SqlSchema.findOneOption({
   execute: ({ userId, agentId }) =>
     Database.use((db) =>
       db
-        .delete(agentPin)
-        .where(and(eq(agentPin.userId, userId), eq(agentPin.agentId, agentId)))
+        .delete(pin)
+        .where(and(eq(pin.userId, userId), eq(pin.agentId, agentId)))
         .returning({ txid: CURRENT_TXID }),
     ),
 });

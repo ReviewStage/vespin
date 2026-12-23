@@ -6,7 +6,8 @@ import {
   sectionReadableBy,
 } from "@repo/database/models/task-section-store";
 import { agentTable } from "@repo/database/schemas/agent";
-import { repositoryPin } from "@repo/database/schemas/repository-pin";
+import { githubRepository } from "@repo/database/schemas/github-repository";
+import { pin } from "@repo/database/schemas/pin";
 import { task } from "@repo/database/schemas/task";
 import {
   agentSectionEntry,
@@ -17,7 +18,8 @@ import { TOPIC } from "@repo/database/sync/notification";
 import {
   agentSectionEntrySync,
   agentSync,
-  repositoryPinSync,
+  githubRepositorySync,
+  pinSync,
   taskSectionEntrySync,
   taskSectionSync,
   taskSync,
@@ -27,6 +29,8 @@ import { and, eq, or, type SQL, sql } from "drizzle-orm";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
 import { TASK_ADMISSION_TABLES } from "./task-reach.js";
+
+const PINNED_REPOSITORY_TABLES = [pinSync, githubRepositorySync];
 
 interface SidebarNarrowed {
   readonly sections?: SQL;
@@ -98,14 +102,15 @@ function sidebarStatements(userId: string, narrowed: SidebarNarrowed = {}) {
       SIDEBAR_READ.parts.pins,
       {
         ordered: false,
-        columns: { repository: repositoryPin.repository },
-        instants: { pinnedAt: repositoryPin.pinnedAt },
+        columns: { repository: githubRepository.fullName },
+        instants: { pinnedAt: pin.pinnedAt },
       },
       (selection) =>
         queryBuilder
           .select(selection)
-          .from(repositoryPin)
-          .where(and(eq(repositoryPin.userId, userId), narrowed.pins)),
+          .from(pin)
+          .innerJoin(githubRepository, eq(githubRepository.id, pin.githubRepositoryId))
+          .where(and(eq(pin.userId, userId), narrowed.pins)),
     ),
   };
 }
@@ -131,10 +136,7 @@ function movedSidebar(moved: SyncMoved): SidebarNarrowed {
         ),
         liveKeysIn(agentSectionEntry.sectionId, sections),
       ) ?? sql`false`,
-    pins: liveKeysIn(
-      repositoryPin.repository,
-      moved.keys(repositoryPinSync, repositoryPin.repository),
-    ),
+    pins: sql`false`,
   };
 }
 
@@ -143,7 +145,7 @@ export const sidebarRead = bindLiveRead(SIDEBAR_READ, {
     taskSectionSync,
     taskSectionEntrySync,
     agentSectionEntrySync,
-    repositoryPinSync,
+    ...PINNED_REPOSITORY_TABLES,
     taskSync,
     agentSync,
     ...TASK_ADMISSION_TABLES,
@@ -151,13 +153,12 @@ export const sidebarRead = bindLiveRead(SIDEBAR_READ, {
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
   statements: ({ userId }) => sidebarStatements(userId),
   delta: {
-    whole: TASK_ADMISSION_TABLES,
+    whole: [...TASK_ADMISSION_TABLES, ...PINNED_REPOSITORY_TABLES],
     anyTopic: [],
     own: {
       sections: taskSectionSync,
       entries: { table: taskSectionEntrySync, column: taskSectionEntry.taskId },
       agentEntries: { table: agentSectionEntrySync, column: agentSectionEntry.agentId },
-      pins: { table: repositoryPinSync, column: repositoryPin.repository },
     },
     statements: ({ userId }, moved) => sidebarStatements(userId, movedSidebar(moved)),
   },

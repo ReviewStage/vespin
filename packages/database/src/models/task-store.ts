@@ -45,7 +45,7 @@ import {
   UNKNOWN_AGENT_LABEL,
   UNTITLED_TASK_NAME,
 } from "@repo/features/task-wire";
-import { and, desc, eq, gte, inArray, isNull, ne, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, ne, type SQL, sql } from "drizzle-orm";
 import { Data, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import {
@@ -59,10 +59,10 @@ import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
 import { agentTable, type StoredArchive } from "../schemas/agent.js";
 import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
 import { inboxItem } from "../schemas/inbox.js";
+import { pin } from "../schemas/pin.js";
 import { conversations } from "../schemas/storage.js";
 import { task, taskNumberCounter } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
-import { taskPin } from "../schemas/task-pin.js";
 import { taskRead } from "../schemas/task-read.js";
 import { taskSectionEntry } from "../schemas/task-section.js";
 import { VISIBILITY, type Visibility } from "../storage-vocabulary.js";
@@ -319,7 +319,7 @@ const TaskKeySchema = Schema.Struct({ userId: Schema.String, taskId: Schema.Stri
 const TaskIdRowSchema = Schema.Struct({ id: Schema.String });
 
 function readersPin(userId: string): SQL | undefined {
-  return and(eq(taskPin.taskId, task.id), eq(taskPin.userId, userId));
+  return and(eq(pin.taskId, task.id), eq(pin.userId, userId));
 }
 
 function readersMark(userId: string): SQL | undefined {
@@ -351,9 +351,9 @@ const findPin = SqlSchema.findOneOption({
   execute: ({ userId, taskId }) =>
     Database.use((db) =>
       db
-        .select({ pinnedAt: taskPin.pinnedAt, pinPosition: taskPin.position })
-        .from(taskPin)
-        .where(and(eq(taskPin.userId, userId), eq(taskPin.taskId, taskId)))
+        .select({ pinnedAt: pin.pinnedAt, pinPosition: pin.position })
+        .from(pin)
+        .where(and(eq(pin.userId, userId), eq(pin.taskId, taskId)))
         .limit(1),
     ),
 });
@@ -364,7 +364,7 @@ const insertPin = SqlSchema.findOneOption({
   execute: ({ userId, taskId, now }) =>
     Database.use((db) =>
       db
-        .insert(taskPin)
+        .insert(pin)
         .values({ userId, taskId, pinnedAt: now })
         .onConflictDoNothing()
         .returning({ txid: CURRENT_TXID }),
@@ -382,9 +382,13 @@ const placePin = SqlSchema.findOneOption({
   execute: ({ userId, taskId, position, now }) =>
     Database.use((db) =>
       db
-        .insert(taskPin)
+        .insert(pin)
         .values({ userId, taskId, position, pinnedAt: now })
-        .onConflictDoUpdate({ target: [taskPin.userId, taskPin.taskId], set: { position } })
+        .onConflictDoUpdate({
+          target: [pin.userId, pin.taskId],
+          targetWhere: isNotNull(pin.taskId),
+          set: { position },
+        })
         .returning({ txid: CURRENT_TXID }),
     ),
 });
@@ -395,8 +399,8 @@ const removePin = SqlSchema.findOneOption({
   execute: ({ userId, taskId }) =>
     Database.use((db) =>
       db
-        .delete(taskPin)
-        .where(and(eq(taskPin.userId, userId), eq(taskPin.taskId, taskId)))
+        .delete(pin)
+        .where(and(eq(pin.userId, userId), eq(pin.taskId, taskId)))
         .returning({ txid: CURRENT_TXID }),
     ),
 });
@@ -923,8 +927,8 @@ const findTasks = SqlSchema.findAll({
       db
         .select({
           ...TASK_SUMMARY_COLUMNS,
-          pinnedAt: taskPin.pinnedAt,
-          pinPosition: taskPin.position,
+          pinnedAt: pin.pinnedAt,
+          pinPosition: pin.position,
           ...READER_MARK_COLUMNS,
           blocked: taskBlockedFor(userId),
           blockedBy: taskBlockIdsFor(userId, TASK_BLOCK_RELATION.BLOCKED_BY),
@@ -932,7 +936,7 @@ const findTasks = SqlSchema.findAll({
           madeByRun: taskMadeByRun(task.id),
         })
         .from(task)
-        .leftJoin(taskPin, readersPin(userId))
+        .leftJoin(pin, readersPin(userId))
         .leftJoin(taskRead, readersMark(userId))
         .where(
           and(

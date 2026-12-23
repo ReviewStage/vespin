@@ -7,6 +7,7 @@ import { LATER_SUBJECT as STORED_SUBJECT } from "@repo/database/later-vocabulary
 import { readAgent } from "@repo/database/models/agent-store";
 import { ensureChiefOfStaff } from "@repo/database/models/chief-of-staff";
 import { DESCRIPTION_REVISION, listRevisions } from "@repo/database/models/description-revisions";
+import { noteGitHubRepository } from "@repo/database/models/github-repositories";
 import { listLaterItems, putLaterItem } from "@repo/database/models/later-items";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { listRepositoryPins } from "@repo/database/models/repository-pin-store";
@@ -428,14 +429,17 @@ const COVERED = {
   },
   repositoryPins: {
     set: (userId) =>
-      Effect.succeed({
-        asked: {
-          method: "PUT",
-          path: "/api/repository-pins",
-          body: { repository: "acme/relay", pinned: true },
+      Effect.as(
+        noteGitHubRepository({ id: 7401, fullName: "acme/relay", updatedAt: new Date(0) }),
+        {
+          asked: {
+            method: "PUT",
+            path: "/api/repository-pins",
+            body: { repository: "acme/relay", pinned: true },
+          },
+          landed: Effect.map(listRepositoryPins(userId), (pins) => pins.length > 0),
         },
-        landed: Effect.map(listRepositoryPins(userId), (pins) => pins.length > 0),
-      }),
+      ),
   },
 } satisfies Record<string, Record<string, KeyedRow>>;
 

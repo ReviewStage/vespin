@@ -426,8 +426,8 @@ default as it was. The same PATCH taking `{ pinned }` pins the agent, on a
 task or on none, for the asking member alone, or unpins it (`pinAgent`),
 gated as the member's read of the agent is (`agentVisibleTo`), its task's
 reach among it, so an agent they cannot see is neither pinned nor unpinned:
-a pin is the account's own row of `agent_pin`, as a task's is of
-`plan_pin`, kept from the first pin's instant and gone with the agent or the
+a pin is the account's own row of `pin`, as a task's or a repository's
+is, kept from the first pin's instant and gone with the agent or the
 account, and the task list's live follow carries the reader's pins of agents
 on a task as `taskAgentPins`.
 `POST /api/agents/{id}/stop` is the harness's cancel of the turn under way, a

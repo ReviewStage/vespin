@@ -21,8 +21,8 @@ import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { agentApproval } from "../../schemas/agent-approval.js";
-import { agentPin } from "../../schemas/agent-pin.js";
 import { member, organization, user } from "../../schemas/auth.js";
+import { pin } from "../../schemas/pin.js";
 import { conversations, turns } from "../../schemas/storage.js";
 import { task } from "../../schemas/task.js";
 import {
@@ -912,9 +912,9 @@ it.layer(getTestDB())(
               const db = yield* Database;
 
               const pins = yield* db
-                .select({ userId: agentPin.userId })
-                .from(agentPin)
-                .where(eq(agentPin.agentId, agentId));
+                .select({ userId: pin.userId })
+                .from(pin)
+                .where(eq(pin.agentId, agentId));
 
               const left = yield* db
                 .select({ id: conversations.id })

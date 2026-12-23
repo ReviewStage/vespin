@@ -3,12 +3,13 @@ import {
   type RepositoryPin,
   type RepositoryPinsWritten,
 } from "@repo/features/task-wire";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
-import { Database } from "../core/query.js";
+import { Database, queryBuilder } from "../core/query.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
-import { repositoryPin } from "../schemas/repository-pin.js";
+import { githubRepository } from "../schemas/github-repository.js";
+import { pin } from "../schemas/pin.js";
 import { lockAccount } from "./account-store.js";
 import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect } from "./task-store.js";
@@ -21,27 +22,50 @@ const PinRowSchema = Schema.Struct({
 
 const PinKeySchema = Schema.Struct({ userId: Schema.String, repository: Schema.String });
 
+function namedRepository(fullName: string): SQL {
+  return sql`lower(${githubRepository.fullName}) = lower(${fullName})`;
+}
+
 const findPins = SqlSchema.findAll({
   Request: Schema.String,
   Result: PinRowSchema,
   execute: (userId) =>
     Database.use((db) =>
       db
-        .select({ repository: repositoryPin.repository, pinnedAt: repositoryPin.pinnedAt })
-        .from(repositoryPin)
-        .where(eq(repositoryPin.userId, userId))
-        .orderBy(desc(repositoryPin.pinnedAt), asc(repositoryPin.repository)),
+        .select({ repository: githubRepository.fullName, pinnedAt: pin.pinnedAt })
+        .from(pin)
+        .innerJoin(githubRepository, eq(githubRepository.id, pin.githubRepositoryId))
+        .where(eq(pin.userId, userId))
+        .orderBy(desc(pin.pinnedAt), asc(githubRepository.fullName)),
+    ),
+});
+
+const findRepository = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ id: Schema.Number }),
+  execute: (repository) =>
+    Database.use((db) =>
+      db
+        .select({ id: githubRepository.id })
+        .from(githubRepository)
+        .where(namedRepository(repository))
+        .orderBy(desc(githubRepository.githubUpdatedAt), desc(githubRepository.id))
+        .limit(1),
     ),
 });
 
 const insertPin = SqlSchema.findAll({
-  Request: Schema.Struct({ ...PinKeySchema.fields, now: Schema.Date }),
+  Request: Schema.Struct({
+    userId: Schema.String,
+    githubRepositoryId: Schema.Number,
+    now: Schema.Date,
+  }),
   Result: TxidRowSchema,
-  execute: (write) =>
+  execute: ({ userId, githubRepositoryId, now }) =>
     Database.use((db) =>
       db
-        .insert(repositoryPin)
-        .values({ userId: write.userId, repository: write.repository, pinnedAt: write.now })
+        .insert(pin)
+        .values({ userId, githubRepositoryId, pinnedAt: now })
         .onConflictDoNothing()
         .returning(TXID_RETURNING),
     ),
@@ -50,12 +74,21 @@ const insertPin = SqlSchema.findAll({
 const deletePin = SqlSchema.findAll({
   Request: PinKeySchema,
   Result: TxidRowSchema,
-  execute: (key) =>
+  execute: ({ userId, repository }) =>
     Database.use((db) =>
       db
-        .delete(repositoryPin)
+        .delete(pin)
         .where(
-          and(eq(repositoryPin.userId, key.userId), eq(repositoryPin.repository, key.repository)),
+          and(
+            eq(pin.userId, userId),
+            inArray(
+              pin.githubRepositoryId,
+              queryBuilder
+                .select({ id: githubRepository.id })
+                .from(githubRepository)
+                .where(namedRepository(repository)),
+            ),
+          ),
         )
         .returning(TXID_RETURNING),
     ),
@@ -92,14 +125,19 @@ export function setRepositoryPin(
         if (!pinned) return yield* answer(yield* deletePin({ userId, repository }));
         const standing = yield* listRepositoryPins(userId);
 
-        if (standing.some((pin) => pin.repository === repository)) {
+        if (standing.some((held) => held.repository.toLowerCase() === repository.toLowerCase())) {
           return Option.some({ pins: standing });
         }
 
         if (standing.length >= REPOSITORY_PIN_BOUNDS.MAX_PINS) return Option.none();
+        const registered = yield* findRepository(repository);
+
+        if (Option.isNone(registered)) return Option.none();
         const now = yield* DateTime.nowAsDate;
 
-        return yield* answer(yield* insertPin({ userId, repository, now }));
+        return yield* answer(
+          yield* insertPin({ userId, githubRepositoryId: registered.value.id, now }),
+        );
       }),
     ),
   );

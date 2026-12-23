@@ -142,6 +142,7 @@ const DECLARED_TABLES = [
   "description_comment_version",
   "task_page_version",
   "description_revision",
+  "pin",
   "preview_fork_scrub",
   "production_database",
   "pull_request_chapters",

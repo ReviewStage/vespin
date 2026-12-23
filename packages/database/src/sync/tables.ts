@@ -26,6 +26,7 @@ import { githubApprovalRequest } from "../schemas/github-approval-request.js";
 import { githubInstallation } from "../schemas/github-installation.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
 import { githubPullRequestMove } from "../schemas/github-pull-request-move.js";
+import { githubRepository } from "../schemas/github-repository.js";
 import { githubRepositoryRead } from "../schemas/github-repository-read.js";
 import { hostPairing } from "../schemas/host-pairing.js";
 import { inboxItem } from "../schemas/inbox.js";
@@ -44,6 +45,7 @@ import { managerMember } from "../schemas/manager-member.js";
 import { memory, memoryRecall } from "../schemas/memory.js";
 import { originLink } from "../schemas/origin.js";
 import { personalWorkspace } from "../schemas/personal-workspace.js";
+import { pin } from "../schemas/pin.js";
 import { accountPreference, workspaceMemberPreference } from "../schemas/preferences.js";
 import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
 import { repositoryPin } from "../schemas/repository-pin.js";
@@ -507,17 +509,37 @@ export const agentSectionEntrySync = defineSyncTable(agentSectionEntry, {
   log: LOG.EVERY,
 });
 
-export const repositoryPinSync = defineSyncTable(repositoryPin, {
+export const pinSync = defineSyncTable(pin, {
+  topics: [{ kind: TOPIC.ACCOUNT, column: pin.userId }],
+  ignore: [pin.createdAt],
+  log: LOG.EVERY,
+  logKey: [pin.id, pin.agentId, pin.taskId],
+});
+
+export const githubRepositorySync = defineSyncTable(githubRepository, {
+  topics: [
+    {
+      through: pin,
+      key: pin.githubRepositoryId,
+      by: githubRepository.id,
+      topics: [{ kind: TOPIC.ACCOUNT, column: pin.userId }],
+    },
+  ],
+  ignore: [githubRepository.githubUpdatedAt],
+  log: LOG.EVERY,
+});
+
+const repositoryPinSync = defineSyncTable(repositoryPin, {
   topics: [{ kind: TOPIC.ACCOUNT, column: repositoryPin.userId }],
   log: LOG.EVERY,
 });
 
-export const taskPinSync = defineSyncTable(taskPin, {
+const taskPinSync = defineSyncTable(taskPin, {
   topics: [{ kind: TOPIC.ACCOUNT, column: taskPin.userId }],
   log: LOG.EVERY,
 });
 
-export const agentPinSync = defineSyncTable(agentPin, {
+const agentPinSync = defineSyncTable(agentPin, {
   topics: [{ kind: TOPIC.ACCOUNT, column: agentPin.userId }],
   log: LOG.EVERY,
 });
@@ -1019,6 +1041,8 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   taskSectionSync,
   taskSectionEntrySync,
   agentSectionEntrySync,
+  pinSync,
+  githubRepositorySync,
   repositoryPinSync,
   taskPinSync,
   agentPinSync,

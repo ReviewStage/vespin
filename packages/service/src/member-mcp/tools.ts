@@ -5741,7 +5741,7 @@ const SETTINGS_REFUSAL = {
     "Not made: the GitHub installation connected to the workspace reaches no repository of " +
     "that name.",
   GITHUB_UNANSWERED: "Not made: GitHub could not be reached just now. The call may be made again.",
-  TOO_MANY_PINS: `Not made: the member already holds ${REPOSITORY_PIN_BOUNDS.MAX_PINS} pins, the most there may be; unpin one first.`,
+  PIN_REFUSED: `Not made: ${PRODUCT_NAME} has seen no repository of that name on GitHub, or the member already holds ${REPOSITORY_PIN_BOUNDS.MAX_PINS} pins, the most there may be.`,
   UNAVAILABLE:
     "Not made: Slack, or this deployment's Slack bot, could not be reached just now. The call " +
     "may be made again.",
@@ -5758,7 +5758,7 @@ function settingsRefusalWords(refusal: HostedRefusal): string {
     case HOSTED_API_ERROR.GITHUB_UNANSWERED:
       return SETTINGS_REFUSAL.GITHUB_UNANSWERED;
     case HOSTED_API_ERROR.INVALID_REQUEST:
-      return SETTINGS_REFUSAL.TOO_MANY_PINS;
+      return SETTINGS_REFUSAL.PIN_REFUSED;
     default:
       return SETTINGS_REFUSAL.UNAVAILABLE;
   }
@@ -5890,7 +5890,8 @@ const PIN_REPOSITORY_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.PIN_REPOSITORY,
   description:
     "Pin a repository in the member's sidebar, or unpin it, as their sidebar's Pin does: a " +
-    "pin names the repository alone and asks GitHub nothing, and pinning one already pinned, " +
+    `pin asks GitHub nothing, so it takes only a repository ${PRODUCT_NAME} has already seen there, and ` +
+    "follows it through a rename. Pinning one already pinned, " +
     `or unpinning one that is not, changes nothing. At most ${REPOSITORY_PIN_BOUNDS.MAX_PINS} ` +
     "stand at once.",
   input: PinRepositoryInputSchema,

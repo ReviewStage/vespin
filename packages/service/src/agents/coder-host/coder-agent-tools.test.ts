@@ -46,7 +46,7 @@ import {
 } from "@repo/database/models/task-store";
 import { type ConversationTarget, storeWriter } from "@repo/database/models/writer";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
-import { agentPin } from "@repo/database/schemas";
+import { pin } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { device } from "@repo/database/schemas/device";
 import { memory } from "@repo/database/schemas/memory";
@@ -3589,10 +3589,7 @@ test("update_agent renames a teammate's agent on the retired runtime, moves it t
     (
       await database.run(
         Database.use((db) =>
-          db
-            .select({ userId: agentPin.userId })
-            .from(agentPin)
-            .where(eq(agentPin.agentId, agentId)),
+          db.select({ userId: pin.userId }).from(pin).where(eq(pin.agentId, agentId)),
         ),
       )
     ).map((row) => row.userId);

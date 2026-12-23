@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { noteGitHubRepository } from "@repo/database/models/github-repositories";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB } from "@repo/database/testing";
 import { repositoryPinsWrittenSchema } from "@repo/features/task-wire";
@@ -32,6 +33,10 @@ const openAccounts = Effect.gen(function* () {
   for (const id of [owner, other]) {
     yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
   }
+
+  const updatedAt = new Date(0);
+  yield* noteGitHubRepository({ id: 7301, fullName: "acme/relay", updatedAt });
+  yield* noteGitHubRepository({ id: 7302, fullName: "acme/ledger", updatedAt });
 
   const bearers = new Map([
     [`Bearer ${owner}`, owner],
@@ -136,6 +141,37 @@ it.layer(getTestDB())("the repository pins route", (it) => {
         assert.deepEqual(unpinnedTwice, unpinned);
         assert.deepEqual(pinsOf(yield* ask(request(owner))), unpinned);
         assert.deepEqual(pinsOf(yield* ask(request(other))), [], "another account holds none");
+      }),
+  );
+
+  it.effect(
+    "a pin follows its repository through a rename, is found whatever its name's case, and is refused for a repository never seen",
+    () =>
+      Effect.gen(function* () {
+        const { owner, ask } = yield* openAccounts;
+
+        const pin = (repository: string, pinned: boolean) =>
+          ask(request(owner, { method: "PUT", body: { repository, pinned } }));
+
+        yield* noteGitHubRepository({
+          id: 7303,
+          fullName: "acme/before",
+          updatedAt: new Date(1_000),
+        });
+        const at = yield* Clock.currentTimeMillis;
+        yield* pin("Acme/Before", true);
+        yield* noteGitHubRepository({
+          id: 7303,
+          fullName: "acme/after",
+          updatedAt: new Date(2_000),
+        });
+
+        assert.deepEqual(pinsOf(yield* ask(request(owner))), [["acme/after", at]]);
+        assert.deepEqual(
+          yield* pin("acme/never-seen", true),
+          refusal(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST),
+        );
+        assert.deepEqual(pinsOf(yield* pin("ACME/after", false)), []);
       }),
   );
 
