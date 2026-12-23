@@ -22,6 +22,7 @@ import {
   wireUuidSchema,
 } from "../core.js";
 import { logStoreFailure } from "../http/store-failure.js";
+import { viewportHeightIn } from "./page-viewport-height.js";
 
 interface PageSandbox {
   readonly checkout: string;
@@ -44,6 +45,8 @@ export const SHOW_PAGE_REFUSAL = {
   NO_FILE: "Not shown: no such file in your sandbox:",
   EMPTY: "Not shown: the page is empty.",
   TOO_LARGE: `Not shown: the page is larger than ${PAGE_BOUNDS.MAX_HTML_CHARS / 1024} KB. Inline less data, or load a library from cdnjs rather than inlining it.`,
+  VIEWPORT_HEIGHT:
+    "Not shown: the page's frame grows to fit its content, so a height set from the viewport grows without end or clips. Remove every `vh`, `dvh`, `svh`, `lvh`, `vb`, `dvb`, `svb`, and `lvb` length, and let the content set the height or give a fixed pixel height. Found:",
   NO_PAGE:
     "Not shown: your workspace has no page with that id. Leave `page` out to make a new page, or name a page of your workspace.",
   NO_TASK: "Not shown: this task no longer exists.",
@@ -185,7 +188,10 @@ function htmlOf(
 function htmlRefusal(html: string): string | undefined {
   if (html.trim() === "") return SHOW_PAGE_REFUSAL.EMPTY;
 
-  return html.length > PAGE_BOUNDS.MAX_HTML_CHARS ? SHOW_PAGE_REFUSAL.TOO_LARGE : undefined;
+  if (html.length > PAGE_BOUNDS.MAX_HTML_CHARS) return SHOW_PAGE_REFUSAL.TOO_LARGE;
+  const height = viewportHeightIn(html);
+
+  return height === undefined ? undefined : `${SHOW_PAGE_REFUSAL.VIEWPORT_HEIGHT} \`${height}\``;
 }
 
 function writeRefusal(home: PageOwner, page: string | undefined): string {

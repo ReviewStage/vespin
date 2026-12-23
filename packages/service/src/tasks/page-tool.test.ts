@@ -122,6 +122,66 @@ it.layer(getTestDB())("show_page", (it) => {
     }),
   );
 
+  it.effect("a page sized by the viewport's height is refused, naming the length", () =>
+    Effect.gen(function* () {
+      const task = yield* openTask;
+
+      const pages: ReadonlyArray<readonly [found: string, html: string]> = [
+        ["100vh", "<style>body { min-height: 100vh }</style>"],
+        ["100dvh", '<style media="a>b">main{height:calc(100dvh - 20px)}</style>'],
+        ["-1.5svh", "<STYLE>p { margin-top: -1.5svh }</STYLE>"],
+        ["50LVH", "<style>/* 10vh */ p { height: 50LVH }</style>"],
+        [".5vb", "<style>p { block-size: .5vb }"],
+        ["60vh", '<div title="a > b" style="max-height: 60vh">x</div>'],
+        ["10dvb", "<div style='height:10dvb'>x</div>"],
+        ["20svb", "<div style=height:20svb>x</div>"],
+        ["80vh", "<script>chart.style.height = '80vh'</script>"],
+        ["90vh", `<script>const h = \`calc(90vh - \${top}px)\`</script>`],
+        ["70lvb", '<script>root.innerHTML = "<p style=\\"height: 70lvb\\">x</p>"</script>'],
+        ["100vh", "<script>sheet.textContent = `\n.a { color: red; height: 100vh; }`</script>"],
+        ["30vh", "<!-- 100vh --><p style='height:30vh'>x</p>"],
+      ];
+
+      for (const [found, html] of pages) {
+        const { sandbox } = sandboxWith({ [`${CHECKOUT}/page.html`]: html });
+
+        expect(
+          yield* show({ ...task, sandbox }, { title: "Page", path: "page.html" }, task.agent),
+          html,
+        ).toEqual(refused(`${SHOW_PAGE_REFUSAL.VIEWPORT_HEIGHT} \`${found}\``));
+      }
+
+      expect(yield* listPages(task.userId, taskPageOwner(task.taskId))).toEqual([]);
+    }),
+  );
+
+  it.effect("a page that only mentions viewport heights is shown", () =>
+    Effect.gen(function* () {
+      const task = yield* openTask;
+
+      const pages = [
+        "<p>Never write height: 100vh</p><code>50dvh</code>",
+        "<!-- <style>p { height: 100vh }</style> --><p>x</p>",
+        "<style>/* height: 100vh */ .h-100vh, .\\[100vh\\] { height: 100px; width: 100vw }</style>",
+        "<style>p { background: url(img/100vh.png) } p::after { content: '100vh' }</style>",
+        "<p title=\"style='height:100vh'\" data-style='height:100vh'>x</p>",
+        "<a href='https://example.com/?h=100vh'>x</a>",
+        "<script>// height: '100vh'\n/* '100vh' */ const h100vh = 1</script>",
+        "<script>const note = 'Avoid height: 100vh in a page'; const id = 'row-100vh'</script>",
+        "<script>const rows = [\"<code>100vh</code>\", 'https://example.com/100vh']</script>",
+      ];
+
+      for (const html of pages) {
+        const { sandbox } = sandboxWith({ [`${CHECKOUT}/page.html`]: html });
+
+        expect(
+          yield* show({ ...task, sandbox }, { title: "Page", path: "page.html" }, task.agent),
+          html,
+        ).toMatchObject({ status: ACTION_RESULT_STATUS.ACCEPTED });
+      }
+    }),
+  );
+
   it.effect("a plan another account owns takes no page", () =>
     Effect.gen(function* () {
       const task = yield* openTask;
