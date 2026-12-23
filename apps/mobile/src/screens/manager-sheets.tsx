@@ -23,7 +23,6 @@ import { selectAccountId, selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   ActionRow,
   Avatar,
-  BAR_TITLE,
   BUZZ,
   CHOICE_MARK,
   ConfirmAsk,
@@ -126,13 +125,15 @@ const REPOSITORIES_ROUTE = "/manager-settings/repositories";
 
 const FACE_ROUTE = "/manager-settings/face";
 
+const MEMBERS_ROUTE = "/manager-settings/members";
+
 const REPOSITORIES_ROW_ID = "manager-repositories";
 
 const NAME_FIELD_ID = "manager-name";
 
 const INSTRUCTIONS_FIELD_ID = "manager-instructions";
 
-function PushedBar({
+export function PushedBar({
   title,
   act,
 }: {
@@ -149,16 +150,7 @@ function PushedBar({
 
   return (
     <>
-      <Stack.Screen
-        options={{
-          headerShown: true,
-          title,
-          headerTintColor: colors.TEXT,
-          headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
-          headerShadowVisible: false,
-          contentStyle: { backgroundColor: colors.GROUPED },
-        }}
-      />
+      <Stack.Screen options={{ title }} />
       {act === undefined ? null : (
         <Stack.Toolbar placement="right">
           <Stack.Toolbar.Button
@@ -721,6 +713,18 @@ export function ManagerSettingsScreen() {
                 <ValueRow label={WORDS.MACHINE} value={agent.mac?.name ?? WORDS.CLOUD} />
               </ListSection>
               {makePrivate?.section}
+              {agent.isPrivate === true ? (
+                <ListSection>
+                  <PushRow
+                    label={MANAGER_MEMBERS_WORDS.HEAD}
+                    symbol={GLYPH.PEOPLE}
+                    goes={PUSH_ROW_GOES.PAGE}
+                    onPress={() =>
+                      router.push({ pathname: MEMBERS_ROUTE, params: { agent: agentId } })
+                    }
+                  />
+                </ListSection>
+              ) : null}
             </>
           )}
         </SettingsForm>

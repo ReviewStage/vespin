@@ -56,7 +56,7 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent, GlyphImage, LookIcon } from "./glyph-label.js";
 import { BUZZ, buzz } from "./haptics.js";
 import type { IntegrationMarkAsset } from "./integration-marks.js";
-import { keepsPlace } from "./interactions.js";
+import { keepsPlace, replayPrivate } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
 import {
   actionButton,
@@ -235,10 +235,12 @@ function PressedRow({
 }
 
 export function SettingsForm({
+  privateContent = false,
   clear = false,
   spacing = FORM_SPACING.REGULAR,
   children,
 }: {
+  readonly privateContent?: boolean | undefined;
   readonly clear?: boolean | undefined;
   readonly spacing?: FormSpacing;
   readonly children: ReactNode;
@@ -251,6 +253,7 @@ export function SettingsForm({
     <Form
       modifiers={[
         ...reading.modifiers,
+        ...(privateContent ? [replayPrivate()] : []),
         ...(spacing === FORM_SPACING.COMPACT ? [listSectionSpacing("compact")] : []),
         ...(sheetFit === null ? [] : [sheetFit]),
         scrollContentBackground("hidden"),
@@ -1127,26 +1130,37 @@ type MenuRowProps = {
   readonly label: string;
   readonly symbol: Glyph;
   readonly lead?: ChoiceMark | undefined;
+  readonly person?: { readonly id: string; readonly picture: string | undefined } | undefined;
   readonly detail?: string | undefined;
   readonly value?: string | undefined;
   readonly acts: readonly MenuRowAct[];
 };
 
-export function MenuRow({ label, symbol, lead, detail, value, acts }: MenuRowProps) {
+export function MenuRow({ label, symbol, lead, person, detail, value, acts }: MenuRowProps) {
   const colors = useColors();
   const glyphSize = useScaledSize(GLYPH_SIZE);
+  const personSize = useScaledSize(ACCOUNT_FACE_SIZE);
 
   const face = (
     <HStack spacing={SPACE_OFF_GRID.S2_5}>
-      {lead === undefined ? (
+      {person !== undefined ? (
+        <Avatar name={label} id={person.id} picture={person.picture} size={personSize} />
+      ) : lead === undefined ? (
         <Image {...glyphImage(symbol)} size={glyphSize} color={colors.TEXT_MUTED} />
       ) : (
         <LeadMark lead={lead} />
       )}
       <WordsAndEnd
         words={
-          <VStack alignment="leading" spacing={0}>
-            <Text modifiers={[foregroundStyle(colors.TEXT)]}>{label}</Text>
+          <VStack alignment="leading" spacing={person === undefined ? 0 : SPACE.S1}>
+            <Text
+              modifiers={[
+                foregroundStyle(colors.TEXT),
+                ...(person === undefined ? [] : [alignmentGuide("listRowSeparatorLeading", 0)]),
+              ]}
+            >
+              {label}
+            </Text>
             {detail === undefined ? null : (
               <Text
                 modifiers={[
@@ -1163,6 +1177,12 @@ export function MenuRow({ label, symbol, lead, detail, value, acts }: MenuRowPro
           value === undefined ? null : <Text modifiers={[foregroundStyle(VALUE_INK)]}>{value}</Text>
         }
       />
+      {person === undefined || acts.length === 0 ? null : (
+        <Image
+          {...glyphImage(GLYPH.MORE)}
+          modifiers={[foregroundStyle(VALUE_INK), accessibilityHidden()]}
+        />
+      )}
     </HStack>
   );
 

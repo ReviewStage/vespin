@@ -608,6 +608,7 @@
       "flows": [
         "managers",
         "manager-visibility",
+        "manager-members",
         "manager-chat",
         "manager-chat-asked",
         "manager-thread",
