@@ -1,6 +1,11 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { literalsOrNullReadingUnknown, strictReadSets } from "./lenient-read.js";
+import {
+  itemKind,
+  literalsOrNullReadingUnknown,
+  optionalReadingUnknown,
+  strictReadSets,
+} from "./lenient-read.js";
 
 const COLOR = { RED: "red", BLUE: "blue" } as const;
 
@@ -19,5 +24,30 @@ describe("literalsOrNullReadingUnknown", () => {
 
   it("is a tolerant read of its closed set", () => {
     expect(strictReadSets(row)).toEqual([]);
+  });
+});
+
+describe("optionalReadingUnknown", () => {
+  const colors = Schema.Literals(Object.values(COLOR));
+
+  it("reads a whole list as absent past an item's unknown word, and is tolerant only where the word is marked", () => {
+    const marked = Schema.Struct({
+      items: optionalReadingUnknown(Schema.Array(Schema.Struct({ color: itemKind(colors) }))),
+    });
+
+    const unmarked = Schema.Struct({
+      items: optionalReadingUnknown(Schema.Array(Schema.Struct({ color: colors }))),
+    });
+
+    const read = Schema.decodeUnknownSync(marked);
+
+    expect(read({ items: [{ color: COLOR.RED }] })).toEqual({ items: [{ color: COLOR.RED }] });
+    expect(read({ items: [{ color: COLOR.RED }, { color: "green" }] })).toEqual({});
+    expect(strictReadSets(marked)).toEqual([]);
+    expect(strictReadSets(unmarked)).toEqual([".items[].color"]);
+  });
+
+  it("does not excuse a marked word no tolerant reader holds", () => {
+    expect(strictReadSets(Schema.Struct({ color: itemKind(colors) }))).toEqual([".color"]);
   });
 });

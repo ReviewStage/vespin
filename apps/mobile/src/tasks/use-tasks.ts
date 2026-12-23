@@ -392,10 +392,7 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
       const named = title.trim() === "" ? now.title : title.trim();
 
       if (named === now.title) return;
-      void sendSections(
-        [{ kind: TASK_SECTION_WRITE.EDIT, id: now.id, title: named, icon: now.icon ?? null }],
-        now.id,
-      );
+      void sendSections([{ kind: TASK_SECTION_WRITE.EDIT, id: now.id, title: named }], now.id);
     };
 
     const setSectionIcon = (section: TaskSection, icon: TaskSectionIcon | null) => {

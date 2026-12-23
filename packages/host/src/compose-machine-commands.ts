@@ -1085,10 +1085,12 @@ export function composeMachineCommands(
         const { command: granted } = answer;
 
         if ((yield* gateFor)?.userId !== userId) {
-          yield* asked(client.settle(granted.id, SWITCHED_OFF));
+          yield* asked(client.settle(command.id, SWITCHED_OFF));
 
           return;
         }
+
+        if (granted === null) return yield* settled(command.id, CANNOT_RUN);
 
         yield* FiberSet.run(running, decided(granted, userId));
       }).pipe(Effect.uninterruptible);

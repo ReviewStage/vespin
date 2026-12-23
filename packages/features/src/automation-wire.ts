@@ -303,6 +303,18 @@ const agentActionSchema = EffectSchema.Struct({
 
 export const automationActionSchema = agentActionSchema;
 
+export const AUTOMATION_ACTION_UNREAD = "unread";
+
+export const automationActionReadSchema = readingUnknownAs(
+  EffectSchema.Struct({
+    ...agentActionSchema.fields,
+    kind: itemKind(EffectSchema.Literals([AUTOMATION_ACTION.AGENT, AUTOMATION_ACTION_UNREAD])),
+    prompt: EffectSchema.String,
+    choice: itemKind(agentActionSchema.fields.choice),
+  }),
+  { kind: AUTOMATION_ACTION_UNREAD, prompt: "" },
+);
+
 export type AutomationAction = typeof automationActionSchema.Type;
 
 export type AutomationActionJson = typeof automationActionSchema.Encoded;
@@ -546,7 +558,7 @@ const automationSummarySchema = EffectSchema.Struct({
   pausedReason: EffectSchema.optionalKey(EffectSchema.Null),
   pausedFor: EffectSchema.optionalKey(automationPausedForReadSchema),
   trigger: automationTriggerReadSchema,
-  action: automationActionSchema,
+  action: automationActionReadSchema,
   guards: EffectSchema.optionalKey(automationGuardsSchema),
   nextRunAt: EffectSchema.NullOr(countedNumber),
   lastRun: EffectSchema.NullOr(automationRunSummarySchema),

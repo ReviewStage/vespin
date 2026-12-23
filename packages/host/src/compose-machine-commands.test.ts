@@ -130,6 +130,7 @@ const settled = Effect.repeat(Effect.yieldNow, { times: 200 });
 function scriptedService(
   options: {
     readonly signedOut?: boolean;
+    readonly unreadClaims?: boolean;
     readonly unansweredClaims?: number;
     readonly duringClaim?: Effect.Effect<void>;
     readonly deviceSettings?: MachineDeviceSettings;
@@ -332,7 +333,7 @@ function scriptedService(
           if (claimed === undefined) return MACHINE_COMMAND_NOT_CLAIMED;
           const { queuedAt: _queuedAt, ...command } = claimed;
 
-          return { command };
+          return { command: options.unreadClaims === true ? null : command };
         }),
       ),
     listening: (kinds, device, usage) =>
@@ -672,6 +673,24 @@ it.effect(
       assert.equal(service.reads[0]?.userId, ACCOUNT);
       assert.ok(service.reads.some((read) => read.userId === "user-other"));
     }),
+);
+
+it.effect("a claimed command this build cannot read is refused, never run", () =>
+  Effect.gen(function* () {
+    const spawner = scriptedSpawner(() => ({ exitCode: 0 }));
+    const service = scriptedService({ unreadClaims: true });
+    service.queue(COMMAND, NOW);
+
+    const { composer } = yield* subject(service, spawner, {
+      mode: MACHINE_COMMAND_MODE.ALWAYS,
+      signedIn: true,
+    });
+
+    yield* Effect.scoped(Effect.andThen(composer.lifetime, settled));
+    const result = service.settledResults.get(COMMAND.id);
+    assert.ok(result !== undefined && "refused" in result);
+    assert.equal(spawner.spawned.length, 0);
+  }),
 );
 
 const askedFor = (

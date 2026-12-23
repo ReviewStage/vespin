@@ -212,7 +212,9 @@ const renameCommand = Command.make(
 
       yield* answer({
         json: { account: renamed.account },
-        lines: [`Renamed ${connection} ${integrationAccountLabel(renamed.account)}.`],
+        lines: [
+          `Renamed ${connection} ${integrationAccountLabel(renamed.account ?? { connection, label })}.`,
+        ],
         ids: [connection],
       });
     }),

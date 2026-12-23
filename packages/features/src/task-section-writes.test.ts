@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
-import { TASK_SECTION_BOUNDS, TASK_SECTION_WRITE, type TaskSections } from "./task-section-wire.js";
+import {
+  TASK_SECTION_BOUNDS,
+  TASK_SECTION_ICON_KIND,
+  TASK_SECTION_WRITE,
+  type TaskSections,
+} from "./task-section-wire.js";
 import { applySectionWrite } from "./task-section-writes.js";
 
 const WORKSPACE = "00000000-0000-4000-8000-000000000001";
@@ -34,5 +39,19 @@ describe("applySectionWrite", () => {
       full.sections.length,
     );
     assert.equal(applySectionWrite(full, create(uuid(1)), 1), full);
+  });
+  it("keeps a section's icon on an edit that names none, and clears it on one that names null", () => {
+    const icon = { kind: TASK_SECTION_ICON_KIND.EMOJI, emoji: "🚀" };
+    const [section] = holding(1).sections;
+    assert.ok(section !== undefined);
+    const state = { ...holding(0), sections: [{ ...section, icon }] };
+    const edit = { kind: TASK_SECTION_WRITE.EDIT, id: section.id, title: "Renamed" };
+
+    assert.deepEqual(applySectionWrite(state, edit, 1).sections, [
+      { ...section, title: "Renamed", icon },
+    ]);
+    assert.deepEqual(applySectionWrite(state, { ...edit, icon: null }, 1).sections, [
+      { ...section, title: "Renamed" },
+    ]);
   });
 });

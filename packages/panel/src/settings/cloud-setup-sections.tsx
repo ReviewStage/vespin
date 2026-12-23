@@ -1266,13 +1266,15 @@ export function CloudRepositoryPage({
         saved={saved}
         manages={manages}
       />
-      <RepositoryRunActionsSection
-        workspaceId={workspace.id}
-        repository={listed?.repository ?? repository}
-        actions={listed?.actions ?? NO_RUN_ACTIONS}
-        read={read}
-        manages={manages}
-      />
+      {answer !== undefined && answer.runActions === undefined ? null : (
+        <RepositoryRunActionsSection
+          workspaceId={workspace.id}
+          repository={listed?.repository ?? repository}
+          actions={listed?.actions ?? NO_RUN_ACTIONS}
+          read={read}
+          manages={manages}
+        />
+      )}
     </>
   );
 }
