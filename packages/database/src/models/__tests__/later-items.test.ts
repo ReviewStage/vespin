@@ -34,7 +34,7 @@ import {
   uncompleteLaterItem,
 } from "../later-items.js";
 import { MANAGER_CHAT_OUTCOME, writeManagerChatMessage } from "../manager-chat-messages.js";
-import { clearThreadReminder, remindThread } from "../thread-reads.js";
+import { clearThreadReminder, markThreadRead, remindThread } from "../thread-reads.js";
 
 const MIGRATION = "20261208010202_later_item";
 
@@ -350,6 +350,26 @@ it.layer(getTestDB())("a reader's Later items", (it) => {
         yield* clearThreadReminder(owner, thread);
         assert.deepEqual(yield* remindersOf(owner), [[root, NEXT_WEEK.toISOString()]]);
       }),
+  );
+
+  it.effect("a thread's read mark is deleted with the thread's first message", () =>
+    Effect.gen(function* () {
+      const { owner, agentId } = yield* openReaderOfMessages;
+      const db = yield* Database;
+      const root = yield* say(owner, agentId, "m1", null, SAID_AT);
+      yield* say(owner, agentId, "m2", null, SAID_AT);
+      yield* markThreadRead(owner, managerThread(agentId, "m1"), REPLIED_AT);
+      yield* markThreadRead(owner, managerThread(agentId, "m2"), REPLIED_AT);
+
+      yield* db.delete(inboxMessage).where(eq(inboxMessage.id, root));
+
+      const kept = yield* db
+        .select({ threadId: threadRead.threadId })
+        .from(threadRead)
+        .where(eq(threadRead.agentId, agentId));
+
+      assert.deepEqual(kept, [{ threadId: "m2" }]);
+    }),
   );
 
   it.effect(

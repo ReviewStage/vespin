@@ -22,6 +22,7 @@ import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { organization } from "../../schemas/auth.js";
+import { page as pageTable } from "../../schemas/page.js";
 import { conversations } from "../../schemas/storage.js";
 import { CONVERSATION_KIND, CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
@@ -39,6 +40,7 @@ import {
   saveGitHubToken,
   setGitHubTokenStatus,
 } from "../github-token-store.js";
+import { deleteWorkspaceRows } from "../organization-store.js";
 import { addTaskBlock, readTaskBlocks, removeTaskBlock } from "../task-block-store.js";
 import { followTask, listTaskFollowers, setFollowerMachines } from "../task-follower-store.js";
 import { agentIdOfTaskNumber, taskIdOfNumber, taskKeyOfAgent } from "../task-number-store.js";
@@ -932,6 +934,16 @@ it.layer(getTestDB())(
             elsewhere,
           );
           assert.ok(Option.isNone(yield* readPageById(teammate, page.id, undefined)));
+
+          yield* deleteWorkspaceRows(workspace);
+          const db = yield* Database;
+
+          const standing = yield* db
+            .select({ organizationId: pageTable.organizationId, taskId: pageTable.taskId })
+            .from(pageTable)
+            .where(eq(pageTable.id, page.id));
+
+          assert.deepEqual(standing, [{ organizationId: elsewhere, taskId: task.id }]);
         }),
       );
     });

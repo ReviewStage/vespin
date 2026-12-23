@@ -4,6 +4,7 @@ import { THREAD_KIND, type ThreadKind } from "../thread-read-vocabulary.js";
 import { literal, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
+import { inboxMessage } from "./inbox-message.js";
 
 export const threadRead = pgTable(
   "thread_read",
@@ -16,6 +17,9 @@ export const threadRead = pgTable(
       .references(() => agentTable.id, { onDelete: "cascade" }),
     threadKind: text("thread_kind").$type<ThreadKind>().notNull(),
     threadId: text("thread_id").notNull(),
+    inboxMessageId: uuid("inbox_message_id").references(() => inboxMessage.id, {
+      onDelete: "cascade",
+    }),
     readThrough: timestamptz("read_through"),
     markedUnread: boolean("marked_unread").notNull().default(false),
     remindAt: timestamptz("remind_at"),
@@ -26,6 +30,7 @@ export const threadRead = pgTable(
   (table) => [
     primaryKey({ columns: [table.userId, table.agentId, table.threadKind, table.threadId] }),
     index("thread_read_agent").on(table.agentId),
+    index("thread_read_inbox_message").on(table.inboxMessageId),
     check("thread_read_kind", sql`${table.threadKind} in (${literal(THREAD_KIND.MANAGER_CHAT)})`),
     check(
       "thread_read_reminder",

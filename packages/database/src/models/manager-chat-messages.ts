@@ -36,7 +36,9 @@ import { CHAT_AUTHOR_STORED, chatColumns, inboxMessage } from "../schemas/inbox-
 import { managerChatPin } from "../schemas/manager-chat-pin.js";
 import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
 import { messages, turns } from "../schemas/storage.js";
+import { threadRead } from "../schemas/thread-read.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
+import { THREAD_KIND } from "../thread-read-vocabulary.js";
 import { findUserName } from "./account-store.js";
 import { agentAutomationNameSql } from "./agent-name.js";
 import { type AgentStoreEffect, containing } from "./agent-store.js";
@@ -813,12 +815,29 @@ const deleteChatRows = SqlSchema.void({
     ),
 });
 
+const deleteReadMarks = SqlSchema.void({
+  Request: ThreadsSchema,
+  execute: ({ agentId, ids }) =>
+    Database.use((db) =>
+      db
+        .delete(threadRead)
+        .where(
+          and(
+            eq(threadRead.agentId, agentId),
+            eq(threadRead.threadKind, THREAD_KIND.MANAGER_CHAT),
+            inArray(threadRead.threadId, ids),
+          ),
+        ),
+    ),
+});
+
 const deleteThreads = Effect.fnUntraced(function* (threads: typeof ThreadsSchema.Type) {
   yield* deleteChatThreadsQuotes(threads.agentId, threads.ids);
   yield* deleteKeptReactions(threads);
   yield* deleteKeptPins(threads);
   yield* unchainKeptReactions(threads);
   yield* unchainKeptPins(threads);
+  yield* deleteReadMarks(threads);
   yield* detachKept(threads);
   yield* deleteChatRows(threads);
 });
