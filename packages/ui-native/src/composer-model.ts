@@ -57,13 +57,21 @@ interface HeldDraft<Picture> {
   readonly pictures: readonly Picture[];
 }
 
-export function stashHandedBack<Picture, Stash extends HeldDraft<Picture>>(
-  stash: Stash,
+export function stashHandBack<Picture>(
+  open: {
+    readonly editing: HeldDraft<Picture> | undefined;
+    readonly rewriting: HeldDraft<Picture> | undefined;
+  },
   sent: HeldDraft<Picture>,
-): Stash {
-  return {
-    ...stash,
-    words: wordsHandedBack(sent.words, stash.words),
-    pictures: [...sent.pictures, ...stash.pictures],
-  };
+): (<Stash extends HeldDraft<Picture>>(stash: Stash | undefined) => Stash | undefined) | undefined {
+  if (open.editing === undefined && open.rewriting === undefined) return undefined;
+
+  return (stash) =>
+    stash === undefined
+      ? stash
+      : {
+          ...stash,
+          words: wordsHandedBack(sent.words, stash.words),
+          pictures: [...sent.pictures, ...stash.pictures],
+        };
 }

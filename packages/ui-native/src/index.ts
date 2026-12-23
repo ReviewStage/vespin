@@ -180,7 +180,7 @@ export {
   SkillSuggestions,
 } from "./composer-head.js";
 
-export { stashHandedBack, wordsHandedBack } from "./composer-model.js";
+export { stashHandBack, wordsHandedBack } from "./composer-model.js";
 
 export type { ComposerSend, ComposerSendLater } from "./composer-press.js";
 

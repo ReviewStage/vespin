@@ -66,7 +66,7 @@ import {
   type QueuedLine,
   type SaidPicture,
   sentPictures,
-  stashHandedBack,
+  stashHandBack,
   type TakeDroppedPictures,
   wordsHandedBack,
 } from "@repo/ui-native";
@@ -524,10 +524,12 @@ export function useAgentComposer(
   const handBack = (sent: Sent, refusal: string | undefined) => {
     setNote(refusal);
 
-    if (editingNow.current !== undefined || rewritingNow.current !== undefined) {
-      const laid = <Stash extends EditStash | Rewriting>(stash: Stash | undefined) =>
-        stash === undefined ? stash : stashHandedBack(stash, sent);
+    const laid = stashHandBack(
+      { editing: editingNow.current, rewriting: rewritingNow.current },
+      sent,
+    );
 
+    if (laid !== undefined) {
       setEditing(laid);
       setRewriting(laid);
 
