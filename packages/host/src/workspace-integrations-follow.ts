@@ -55,11 +55,10 @@ const SLACK_BOT = fieldKind((row: SlackBotRow) => row.workspaceId);
 export interface WorkspaceIntegrationsDependencies {
   readonly seal: (
     workspaceId: string,
-    userId: string,
+  ) => (
     poll: boolean,
     after?: string,
   ) => Effect.Effect<WorkspaceIntegrationsLiveAnswer | LiveFailure>;
-  readonly accountId: () => string | undefined;
   readonly gate: () => boolean;
   readonly pool: EntityPool;
   readonly tell: (held: AppWorkspaceIntegrations) => void;
@@ -128,15 +127,7 @@ function followIntegrations(
   answers: HeldAnswers<AppHostReads[typeof LIVE_READ.WORKSPACE_INTEGRATIONS]>,
   standing: (wait: TxWait | undefined) => void,
 ): Effect.Effect<void> {
-  const userId = dependencies.accountId();
-
-  const seal = (
-    poll: boolean,
-    after?: string,
-  ): Effect.Effect<WorkspaceIntegrationsLiveAnswer | LiveFailure> =>
-    userId === undefined
-      ? Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true })
-      : dependencies.seal(workspaceId, userId, poll, after);
+  const seal = dependencies.seal(workspaceId);
 
   const attempt = Effect.scoped(
     Effect.gen(function* () {

@@ -26,6 +26,7 @@ import { type McpClientsAnswer, mcpClientsAnswerSchema } from "@repo/features/mc
 import { declaredWrite, type EntityPool } from "@repo/sync";
 import { Data, Effect, Option, type Scope } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
+import { gateOf } from "./account-gate.js";
 import { NO_KEYS_HELD } from "./app-state.js";
 import type { AccountComposer } from "./compose-account.js";
 import type { Composer } from "./composer.js";
@@ -155,8 +156,8 @@ export function composeIntegrations(
 ): Effect.Effect<IntegrationsComposer, never, Scope.Scope | HttpClient.HttpClient> {
   return Effect.gen(function* () {
     const http = yield* HttpClient.HttpClient;
-    const { kernel, account, client, mcpClients, accountId, focus } = dependencies;
-    const gate = () => kernel.runMode.sendsNetwork && account.capabilitiesActive();
+    const { kernel, client, mcpClients, accountId, focus } = dependencies;
+    const gate = gateOf(dependencies);
 
     const asked: Asked = (call) =>
       gate()

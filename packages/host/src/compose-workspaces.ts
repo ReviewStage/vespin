@@ -99,6 +99,7 @@ import {
   Stream,
 } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
+import { gateOf } from "./account-gate.js";
 import {
   ALREADY_INVITED_REFUSAL,
   GITHUB_LAST_SIGN_IN_REFUSAL,
@@ -812,36 +813,21 @@ function workspaceTokenRepositories({ dependencies, served, gate }: WorkspacesRe
   });
 }
 
-function workspaceIntegrations({ dependencies, served, gate }: WorkspacesReach) {
+function workspaceIntegrations(reach: WorkspacesReach) {
   return Effect.gen(function* () {
+    const { dependencies, gate } = reach;
     const { kernel, client } = dependencies;
 
     const integrations = yield* heldWorkspaceIntegrations({
       reachesWorkspace: (workspaceId) => dependencies.tasks.reaches.workspace(workspaceId),
-      seal: (workspaceId, userId, poll, after) =>
-        gate()
-          ? Effect.map(
-              served(
-                client.workspaces.liveRead(
-                  WORKSPACE_INTEGRATIONS_READ,
-                  { userId, workspaceId },
-                  poll ? { after } : undefined,
-                ),
-              ),
-              (sealed) => {
-                if (!isFailed(sealed)) return sealed;
-
-                return {
-                  failure: sealed.failure,
-                  ...("cause" in sealed && { cause: sealed.cause }),
-                  gone:
-                    sealed.failure === LIVE_SIGNED_OUT.failure ||
-                    sealed.failure === WORKSPACE_CALL_FAILURE.NOT_FOUND,
-                };
-              },
-            )
-          : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
-      accountId: dependencies.accountId,
+      seal: (workspaceId) =>
+        workspaceSeal(reach, (userId, poll, after) =>
+          client.workspaces.liveRead(
+            WORKSPACE_INTEGRATIONS_READ,
+            { userId, workspaceId },
+            poll ? { after } : undefined,
+          ),
+        ),
       gate,
       pool: dependencies.pool,
       tell: liveTold(kernel.emit, WORKSPACE_FOLLOWS.WORKSPACE_INTEGRATIONS_FOLLOW),
@@ -1838,13 +1824,12 @@ function workspaceFollowActs({
 export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspaces")(function* (
   dependencies: WorkspacesDependencies,
 ): Effect.fn.Return<WorkspacesComposer, never, Scope.Scope | HttpClient.HttpClient> {
-  const { kernel, account } = dependencies;
   const http = yield* HttpClient.HttpClient;
 
   const reach: WorkspacesReach = {
     dependencies,
     served: (call) => Effect.provideService(call, HttpClient.HttpClient, http),
-    gate: () => kernel.runMode.sendsNetwork && account.capabilitiesActive(),
+    gate: gateOf(dependencies),
   };
 
   const { gate } = reach;

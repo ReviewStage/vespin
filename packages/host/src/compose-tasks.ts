@@ -179,6 +179,7 @@ import {
   Stream,
 } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
+import { gateOf } from "./account-gate.js";
 import { type AppRepositoryWrites, appRepositoryWrites } from "./app-repository-writes.js";
 import {
   type AppLinkStanding,
@@ -851,7 +852,7 @@ const isTaskInput = Schema.is(Schema.Struct({ taskId: Schema.String }));
 export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(function* (
   dependencies: TasksDependencies,
 ): Effect.fn.Return<TasksComposer, never, Scope.Scope | HttpClient.HttpClient> {
-  const { kernel, account, client, kept } = dependencies;
+  const { kernel, client, kept } = dependencies;
   const countDropped = droppedRowsCount(dependencies.recordProductEvent);
   const http = yield* HttpClient.HttpClient;
 
@@ -871,7 +872,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     );
 
   const idleView = (): ListedTasksView => ({ ...IDLE_TASKS_VIEW, ...NO_TASK_LIST });
-  const gate = () => kernel.runMode.sendsNetwork && account.capabilitiesActive();
+  const gate = gateOf(dependencies);
 
   const pullRequestReads = yield* Cache.makeWith(
     (key: LinkReadKey) =>
