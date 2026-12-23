@@ -343,7 +343,6 @@ interface ShownPress {
 }
 
 interface AskedPress {
-  readonly on: PullRequestKey;
   readonly action: MergeAction;
   readonly request: PullRequestActionRequest;
   readonly words: string;
@@ -356,14 +355,6 @@ function toggled(set: ReadonlySet<string>, id: string): ReadonlySet<string> {
   if (!next.delete(id)) next.add(id);
 
   return next;
-}
-
-function sameKey(one: PullRequestKey, other: PullRequestKey): boolean {
-  return (
-    one.workspaceId === other.workspaceId &&
-    one.repository === other.repository &&
-    one.number === other.number
-  );
 }
 
 function offeredActionOf(
@@ -708,7 +699,6 @@ const REVIEW_ASKS = {
 type WordedReview = keyof typeof REVIEW_ASKS;
 
 interface ReviewWriting {
-  readonly on: PullRequestKey;
   readonly event: WordedReview;
   readonly opening: number;
   readonly noteBefore: PullRequestWrites["note"];
@@ -825,7 +815,9 @@ export function PullRequestScreen() {
     number: Number(number),
   };
 
-  return <PullRequestPage pullRequest={key} agentId={agent} />;
+  return (
+    <PullRequestPage key={iosRepositoryPullRequestRoute(key)} pullRequest={key} agentId={agent} />
+  );
 }
 
 function selectListStanding(state: AppStateSnapshot): HeldStanding {
@@ -868,7 +860,9 @@ export function AgentPullRequestScreen() {
     );
   }
 
-  return <PullRequestPage pullRequest={key} agentId={id} />;
+  return (
+    <PullRequestPage key={iosRepositoryPullRequestRoute(key)} pullRequest={key} agentId={id} />
+  );
 }
 
 function PullRequestPage({
@@ -945,14 +939,10 @@ function PullRequestPage({
     pullRequest === undefined && listed !== undefined,
   );
 
-  const [retitled, setRetitled] = useState<{
-    readonly on: PullRequestKey;
-    readonly title: string;
-  }>();
-
-  const shownTitle = retitled !== undefined && sameKey(retitled.on, key) ? retitled.title : title;
-  const [closing, setClosing] = useState<PullRequestKey | undefined>(undefined);
-  const asks = asked !== undefined && asked.action === offered && sameKey(asked.on, key);
+  const [retitled, setRetitled] = useState<string | undefined>(undefined);
+  const shownTitle = retitled ?? title;
+  const [closing, setClosing] = useState(false);
+  const asks = asked !== undefined && asked.action === offered;
   const open = pullRequest?.state === PULL_REQUEST_STATE.OPEN;
   const inQueue = open && queued !== null;
 
@@ -961,13 +951,13 @@ function PullRequestPage({
     (open &&
       (pullRequest?.merging === undefined || parts.pullRequest.standing !== HELD_STANDING.LIVE));
 
-  const closeAsks = closing !== undefined && sameKey(closing, key) && open;
+  const closeAsks = closing && open;
 
   useEffect(() => {
     if (asked !== undefined && !asks) setAsked(undefined);
   }, [asked, asks]);
   useEffect(() => {
-    if (closing !== undefined && !closeAsks) setClosing(undefined);
+    if (closing && !closeAsks) setClosing(false);
   }, [closing, closeAsks]);
   useEffect(() => {
     if (discarding !== null && !discardAsks) setDiscarding(null);
@@ -1017,7 +1007,7 @@ function PullRequestPage({
       if (action !== PULL_REQUEST_ACTION.CLOSE) {
         void writes.write({ action });
       } else if (mayBeQueued) {
-        setClosing(key);
+        setClosing(true);
       } else {
         close();
       }
@@ -1036,7 +1026,7 @@ function PullRequestPage({
               name: pullRequest.title,
               onName: (typed) => {
                 const kept = typed.slice(0, PULL_REQUEST_WRITE_BOUNDS.MAX_TITLE_CHARS).trim();
-                setRetitled({ on: key, title: kept });
+                setRetitled(kept);
                 void writes
                   .write({ action: PULL_REQUEST_ACTION.EDIT_TITLE, title: kept })
                   .finally(() => setRetitled(undefined));
@@ -1142,7 +1132,6 @@ function PullRequestPage({
                   }),
                 onWords: (event) =>
                   setWriting({
-                    on: key,
                     event,
                     opening: (writing?.opening ?? 0) + 1,
                     noteBefore: writes.note,
@@ -1354,7 +1343,6 @@ function PullRequestPage({
                 void writes.write(press.request);
               } else {
                 setAsked({
-                  on: key,
                   action: offered,
                   request: press.request,
                   words: press.words,
@@ -1511,7 +1499,7 @@ function PullRequestPage({
       </ListSection>
     </RowList>,
     <>
-      {writing === undefined || !sameKey(writing.on, key) ? null : (
+      {writing === undefined ? null : (
         <ReviewSheet
           key={writing.opening}
           presented
@@ -1572,11 +1560,11 @@ function PullRequestPage({
         destructive
         presented={closeAsks}
         onAct={() => {
-          setClosing(undefined);
+          setClosing(false);
 
-          if (closeAsks) void writes.write({ action: PULL_REQUEST_ACTION.CLOSE });
+          if (closeAsks) close();
         }}
-        onDismiss={() => setClosing(undefined)}
+        onDismiss={() => setClosing(false)}
       />
     </>,
     true,
