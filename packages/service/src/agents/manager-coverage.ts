@@ -546,7 +546,7 @@ export const MANAGER_EXCLUSIONS = {
     putRunActions: CODING_AGENT,
     editRunAction: CODING_AGENT,
   },
-  workspaceGithub: { connect: NEEDS_BROWSER, disconnect: RETIRED },
+  workspaceGithub: { connect: NEEDS_BROWSER, disconnect: RETIRED, move: NOT_YET_BUILT },
   workspaceInvitations: {
     offer: NEEDS_BROWSER,
   },

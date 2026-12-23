@@ -379,37 +379,78 @@ function useHeldElsewhere(workspaceId: string): readonly GitHubHeldElsewhere[] {
   return githubHeldElsewhere(useAppStateSlice(selectWorkspaces) ?? [], workspaceId);
 }
 
-function HeldElsewhereNotice({ held }: { held: GitHubHeldElsewhere }): React.JSX.Element {
+function HeldElsewhereNotice({
+  workspaceId,
+  held,
+}: {
+  workspaceId: string;
+  held: GitHubHeldElsewhere;
+}): React.JSX.Element {
+  const moveGitHub = useMutation(actMutation(ACT_KIND.WORKSPACE_GITHUB_MOVE));
+  const refusal = moveGitHub.error?.message;
+
+  const move = () => {
+    void moveGitHub
+      .mutateAsync({ workspaceId, sourceWorkspaceId: held.workspaceId })
+      .catch(() => undefined);
+  };
+
   return (
-    <NoticeCard
-      glyph={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
-      title={
-        <>
-          <ReplayMask>{andList(held.logins)}</ReplayMask>
-          {githubHeldVerb(held)}
-          <ReplayMask>{held.name}</ReplayMask>
-        </>
-      }
-      line={
-        <>
-          {GITHUB_HELD_WORDS.HELD_LINE.LEAD}
-          <ReplayMask>{held.name}</ReplayMask>
-          {GITHUB_HELD_WORDS.HELD_LINE.TAIL}
-        </>
-      }
-    />
+    <Stack gap={GAP.CONTROL}>
+      <NoticeCard
+        glyph={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
+        title={
+          <>
+            <ReplayMask>{andList(held.logins)}</ReplayMask>
+            {githubHeldVerb(held)}
+            <ReplayMask>{held.name}</ReplayMask>
+          </>
+        }
+        line={
+          held.canMove ? (
+            GITHUB_HELD_WORDS.MOVE_LINE
+          ) : (
+            <>
+              {GITHUB_HELD_WORDS.HELD_LINE.LEAD}
+              <ReplayMask>{held.name}</ReplayMask>
+              {GITHUB_HELD_WORDS.HELD_LINE.TAIL}
+            </>
+          )
+        }
+        actions={
+          held.canMove ? (
+            <Button
+              variant={BUTTON_VARIANT.OUTLINE}
+              busy={moveGitHub.isPending}
+              busyLabel={GITHUB_HELD_WORDS.MOVING}
+              onClick={move}
+            >
+              {GITHUB_HELD_WORDS.MOVE_PREFIX}
+              <ReplayMask>{held.name}</ReplayMask>
+            </Button>
+          ) : undefined
+        }
+      />
+      <ErrorLine
+        error={replayMaskedError(refusedShown(refusal, FAILURE_SURFACE.WORKSPACE_GITHUB))}
+      />
+    </Stack>
   );
 }
 
-function HeldElsewhereNotices({
-  held,
+export function HeldElsewhereNotices({
+  workspaceId,
 }: {
-  held: readonly GitHubHeldElsewhere[];
-}): React.JSX.Element {
+  workspaceId: string;
+}): React.JSX.Element | null {
+  const held = useHeldElsewhere(workspaceId);
+
+  if (held.length === 0) return null;
+
   return (
     <>
       {held.map((one) => (
-        <HeldElsewhereNotice key={one.workspaceId} held={one} />
+        <HeldElsewhereNotice key={one.workspaceId} workspaceId={workspaceId} held={one} />
       ))}
     </>
   );
@@ -422,7 +463,6 @@ export function useGitHubApprovalPending(workspaceId: string | undefined): boole
 }
 
 export function AppInstall({ workspaceId }: { workspaceId: string }): React.JSX.Element {
-  const held = useHeldElsewhere(workspaceId);
   const pending = useGitHubApprovalPending(workspaceId);
   const connectGitHub = useMutation(actMutation(ACT_KIND.WORKSPACE_GITHUB_CONNECT));
   const [opened, setOpened] = useState(false);
@@ -457,7 +497,7 @@ export function AppInstall({ workspaceId }: { workspaceId: string }): React.JSX.
             </Button>
           }
         />
-        <HeldElsewhereNotices held={held} />
+        <HeldElsewhereNotices workspaceId={workspaceId} />
         {error}
       </Stack>
     );
@@ -466,7 +506,7 @@ export function AppInstall({ workspaceId }: { workspaceId: string }): React.JSX.
   if (opened) {
     return (
       <Stack gap={GAP.CONTROL}>
-        <HeldElsewhereNotices held={held} />
+        <HeldElsewhereNotices workspaceId={workspaceId} />
         <WaitingLine>{WORDS.WAITING}</WaitingLine>
         <span className="flex">
           <Button
@@ -485,7 +525,7 @@ export function AppInstall({ workspaceId }: { workspaceId: string }): React.JSX.
 
   return (
     <Stack gap={GAP.CONTROL}>
-      <HeldElsewhereNotices held={held} />
+      <HeldElsewhereNotices workspaceId={workspaceId} />
       <ProviderButton
         provider={MARK_PROVIDER.GITHUB}
         name="GitHub"

@@ -1239,6 +1239,35 @@ export function fakeService(tasks: Task[]): FakeService {
 
           return { ok: true, answer: now } as const;
         }),
+      githubMove: (workspaceId, sourceWorkspaceId) =>
+        Effect.sync(() => {
+          service.reads.push(`move:${sourceWorkspaceId}->${workspaceId}`);
+
+          if (service.notPermitted) return NOT_PERMITTED_WORKSPACE;
+          const source = service.memberships.find((each) => each.id === sourceWorkspaceId);
+          const target = service.memberships.find((each) => each.id === workspaceId);
+
+          if (source === undefined || target === undefined) return UNANSWERED_WORKSPACE;
+
+          const moved = {
+            ...target,
+            github: source.github,
+            githubInstallations: [
+              ...(target.githubInstallations ?? []),
+              ...(source.githubInstallations ?? []),
+            ],
+          };
+
+          service.memberships = service.memberships.map((each) =>
+            each.id === sourceWorkspaceId
+              ? { ...each, github: null, githubInstallations: [] }
+              : each.id === workspaceId
+                ? moved
+                : each,
+          );
+
+          return { ok: true, answer: moved } as const;
+        }),
       linearInstall: () => Effect.succeed(UNANSWERED_WORKSPACE),
       linearDisconnect: () => Effect.succeed(UNANSWERED_WORKSPACE),
       sentryInstall: () => Effect.succeed(UNANSWERED_WORKSPACE),

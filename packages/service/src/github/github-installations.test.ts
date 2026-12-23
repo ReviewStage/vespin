@@ -6,7 +6,12 @@ import {
   GITHUB_ACCOUNT_TYPE,
   GITHUB_INSTALLATION_STATUS,
 } from "@repo/database/github-installation-vocabulary";
+import { recordGitHubApprovalRequest } from "@repo/database/models/github-approval-request-store";
 import { listWorkspaces, workspaceOf } from "@repo/database/models/workspace-store";
+import {
+  setWorkspaceAppRepositoryChecked,
+  uncheckedAppRepositoryNames,
+} from "@repo/database/models/workspace-unchecked-app-repository-store";
 import { member } from "@repo/database/schemas/auth";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
 import { getTestDB, joinWorkspace, openWorkspace, WORKSPACE_ROLE } from "@repo/database/testing";
@@ -20,6 +25,8 @@ import {
   LINK_OUTCOME,
   linkInstallation,
   linkInstallationAs,
+  MOVE_OUTCOME,
+  moveInstallationsAs,
   setInstallationStatus,
 } from "./github-installations.js";
 
@@ -246,6 +253,121 @@ it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) =>
         );
         assert.deepEqual(yield* workspaceOf(stranger, workspace), Option.none());
         assert.deepEqual(yield* listWorkspaces(stranger), []);
+      }),
+  );
+
+  it.effect(
+    "moving installations transfers rows and unchecked repositories atomically, clears pending approval, and keeps target installations intact",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        const source = yield* openWorkspace(owner);
+        const target = yield* openWorkspace(owner);
+        const moved = freshInstallation("acme-org");
+        const existingOnTarget = freshInstallation("target-org");
+        yield* linkInstallation(source, moved);
+        yield* linkInstallation(target, existingOnTarget);
+        const now = new Date("2026-12-23T00:00:00Z");
+        yield* setWorkspaceAppRepositoryChecked(owner, source, "acme-org/secret", false, now);
+        yield* setWorkspaceAppRepositoryChecked(owner, source, "acme-org/shared", false, now);
+        yield* setWorkspaceAppRepositoryChecked(owner, target, "acme-org/shared", false, now);
+        yield* recordGitHubApprovalRequest(owner, target, now);
+
+        const outcome = yield* moveInstallationsAs(owner, source, target);
+
+        assert.equal(outcome, MOVE_OUTCOME.MOVED);
+        assert.deepEqual(yield* installationsOfWorkspace(source), []);
+        assert.deepEqual(
+          (yield* installationsOfWorkspace(target)).map((row) => row.installationId).sort(),
+          [moved.installationId, existingOnTarget.installationId].sort(),
+        );
+        assert.deepEqual(yield* uncheckedAppRepositoryNames(source), []);
+        assert.deepEqual([...(yield* uncheckedAppRepositoryNames(target))].sort(), [
+          "acme-org/secret",
+          "acme-org/shared",
+        ]);
+        const targetWorkspace = yield* workspaceOf(owner, target);
+        assert.ok(Option.isSome(targetWorkspace));
+        assert.equal(targetWorkspace.value.githubApprovalRequestedAt, undefined);
+      }),
+  );
+
+  it.effect(
+    "moving installations refuses unless the caller manages both source and target workspaces",
+    () =>
+      Effect.gen(function* () {
+        const sourceOwner = yield* openGithubUser();
+        const targetOwner = yield* openGithubUser();
+        const caller = yield* openGithubUser();
+        const source = yield* openWorkspace(sourceOwner);
+        const target = yield* openWorkspace(targetOwner);
+        const installation = freshInstallation("acme-org");
+        yield* linkInstallation(source, installation);
+
+        const stranger = yield* moveInstallationsAs(caller, source, target);
+        yield* joinWorkspace(source, caller, WORKSPACE_ROLE.MEMBER);
+        yield* joinWorkspace(target, caller, WORKSPACE_ROLE.ADMIN);
+        const memberOfSource = yield* moveInstallationsAs(caller, source, target);
+
+        yield* Database.use((db) =>
+          db
+            .update(member)
+            .set({ role: WORKSPACE_ROLE.ADMIN })
+            .where(and(eq(member.organizationId, source), eq(member.userId, caller))),
+        );
+        yield* Database.use((db) =>
+          db
+            .update(member)
+            .set({ role: WORKSPACE_ROLE.MEMBER })
+            .where(and(eq(member.organizationId, target), eq(member.userId, caller))),
+        );
+        const memberOfTarget = yield* moveInstallationsAs(caller, source, target);
+
+        assert.deepEqual(
+          [stranger, memberOfSource, memberOfTarget],
+          [MOVE_OUTCOME.NOT_FOUND, MOVE_OUTCOME.NOT_PERMITTED, MOVE_OUTCOME.NOT_PERMITTED],
+        );
+        assert.deepEqual(
+          (yield* installationsOfWorkspace(source)).map((row) => row.installationId),
+          [installation.installationId],
+        );
+        assert.deepEqual(yield* installationsOfWorkspace(target), []);
+      }),
+  );
+
+  it.effect(
+    "the callback link transfers an installation when the caller manages both workspaces, and refuses otherwise",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        const other = yield* openGithubUser();
+        const source = yield* openWorkspace(owner);
+        const target = yield* openWorkspace(owner);
+        const otherTarget = yield* openWorkspace(other);
+        const installation = freshInstallation("acme-org");
+        yield* linkInstallation(source, installation);
+        yield* setWorkspaceAppRepositoryChecked(
+          owner,
+          source,
+          "acme-org/private",
+          false,
+          new Date("2026-12-23T00:00:00Z"),
+        );
+
+        const refused = yield* linkInstallationAs(other, otherTarget, installation);
+        const transferred = yield* linkInstallationAs(owner, target, installation);
+
+        assert.deepEqual(
+          [refused, transferred],
+          [LINK_OUTCOME.ALREADY_CONNECTED, LINK_OUTCOME.LINKED],
+        );
+        assert.deepEqual(yield* installationsOfWorkspace(source), []);
+        assert.deepEqual(
+          (yield* installationsOfWorkspace(target)).map((row) => row.installationId),
+          [installation.installationId],
+        );
+        assert.deepEqual(yield* uncheckedAppRepositoryNames(source), []);
+        assert.deepEqual(yield* uncheckedAppRepositoryNames(target), ["acme-org/private"]);
       }),
   );
 });

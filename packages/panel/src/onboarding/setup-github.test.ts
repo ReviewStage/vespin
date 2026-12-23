@@ -8,6 +8,8 @@ import {
 } from "@repo/features/github-repositories-wire";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
+import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -15,7 +17,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
-import { GitHubSetup } from "./setup-github.js";
+import { AppInstall, GitHubSetup } from "./setup-github.js";
 
 const WORKSPACE_ID = "workspace-acme";
 const ACCOUNT_ID = "account-ada";
@@ -202,4 +204,101 @@ test("setup opens on the App's tab where the App is installed, even with a token
   await vi.waitFor(() => expect(document.body.textContent).toContain("relay"));
 
   expect(pressable("radio", "GitHub App").getAttribute("aria-checked")).toBe("true");
+});
+
+function mountInstall(workspaces: readonly Workspace[]): HTMLElement {
+  handState(
+    {},
+    {
+      account: {
+        status: ACCOUNT_STATUS.SIGNED_IN,
+        id: ACCOUNT_ID,
+        email: "ada@example.com",
+        provider: "github",
+      },
+      tasks: { ...IDLE_TASKS_VIEW, workspaces },
+    },
+  );
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() => root.render(withQueryClient(createElement(AppInstall, { workspaceId: WORKSPACE_ID }))));
+
+  return container;
+}
+
+test("offers 1-click move when the user manages both the source and target workspaces", async () => {
+  const sent: unknown[] = [];
+
+  fakeActPort({
+    [ACT_KIND.WORKSPACE_GITHUB_MOVE]: (payload) => {
+      sent.push(payload);
+
+      return Promise.resolve();
+    },
+  });
+
+  mountInstall([
+    {
+      id: "workspace-personal",
+      name: "Ada Lovelace",
+      role: WORKSPACE_ROLE.OWNER,
+      github: { login: "acme-org", active: true },
+      githubInstallations: [{ installationId: 1, login: "acme-org", active: true }],
+    },
+    {
+      id: WORKSPACE_ID,
+      name: "Acme",
+      role: WORKSPACE_ROLE.ADMIN,
+      github: null,
+      githubInstallations: [],
+    },
+  ]);
+
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain(
+      "Repositories and webhooks will move to this workspace.",
+    ),
+  );
+
+  const moveButton = [...document.body.querySelectorAll("button")].find((one) =>
+    one.textContent?.includes("Move from Ada Lovelace"),
+  );
+
+  expect(moveButton).toBeDefined();
+  await act(async () => moveButton?.click());
+  await vi.waitFor(() =>
+    expect(sent).toEqual([{ workspaceId: WORKSPACE_ID, sourceWorkspaceId: "workspace-personal" }]),
+  );
+});
+
+test("omits the move button when the user does not manage the source workspace", async () => {
+  mountInstall([
+    {
+      id: "workspace-shared",
+      name: "Shared Team",
+      role: WORKSPACE_ROLE.MEMBER,
+      github: { login: "acme-org", active: true },
+      githubInstallations: [{ installationId: 1, login: "acme-org", active: true }],
+    },
+    {
+      id: WORKSPACE_ID,
+      name: "Acme",
+      role: WORKSPACE_ROLE.OWNER,
+      github: null,
+      githubInstallations: [],
+    },
+  ]);
+
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain("acme-org is already connected to Shared Team"),
+  );
+
+  const moveButton = [...document.body.querySelectorAll("button")].find((one) =>
+    one.textContent?.includes("Move from"),
+  );
+
+  expect(moveButton).toBeUndefined();
 });

@@ -204,6 +204,7 @@ export interface WorkspacesClient {
     | "setPhoto"
     | "githubConnect"
     | "githubDisconnect"
+    | "githubMove"
     | "linearInstall"
     | "linearDisconnect"
     | "sentryInstall"
@@ -1248,6 +1249,7 @@ function workspaceConnectionActs(
   HostActTable<typeof WORKSPACE_ACTS>,
   | "WORKSPACE_GITHUB_CONNECT"
   | "WORKSPACE_GITHUB_DISCONNECT"
+  | "WORKSPACE_GITHUB_MOVE"
   | "WORKSPACE_LINEAR_INSTALL"
   | "WORKSPACE_LINEAR_DISCONNECT"
   | "WORKSPACE_SENTRY_INSTALL"
@@ -1263,6 +1265,11 @@ function workspaceConnectionActs(
       workspaceAsked(reach, client.workspaces.githubConnect(workspaceId)),
     WORKSPACE_GITHUB_DISCONNECT: ({ workspaceId }) =>
       Effect.asVoid(workspaceAsked(reach, client.workspaces.githubDisconnect(workspaceId))),
+    WORKSPACE_GITHUB_MOVE: ({ workspaceId, sourceWorkspaceId }) =>
+      Effect.gen(function* () {
+        yield* workspaceAsked(reach, client.workspaces.githubMove(workspaceId, sourceWorkspaceId));
+        yield* dependencies.tasks.repositoriesMovedIn(new Set([sourceWorkspaceId, workspaceId]));
+      }),
     WORKSPACE_LINEAR_INSTALL: ({ workspaceId }) =>
       workspaceAsked(reach, client.workspaces.linearInstall(workspaceId)),
     WORKSPACE_LINEAR_DISCONNECT: declaredWrite(

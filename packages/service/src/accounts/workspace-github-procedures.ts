@@ -1,8 +1,13 @@
 import { workspaceOf } from "@repo/database/models/workspace-store";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { Effect, Option } from "effect";
+import { workspaceMacSeedsWarmed } from "../agents/host-workspace-seed.js";
 import { GitHubApp } from "../github/github-app.js";
-import { createConnectIntent } from "../github/github-installations.js";
+import {
+  createConnectIntent,
+  MOVE_OUTCOME,
+  moveInstallationsAs,
+} from "../github/github-installations.js";
 import { logGitHubReadFailure } from "../github/github-refusal.js";
 import {
   HOSTED_REFUSAL,
@@ -51,6 +56,27 @@ export function workspaceGithubProcedures(seams: WorkspaceGithubProcedureSeams) 
     }),
     disconnect: resource.disconnect.effect(function* () {
       return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+    }),
+    move: resource.move.effect(function* ({ input, context }) {
+      const outcome = yield* hostedStoreOrUnavailable(
+        moveInstallationsAs(context.userId, input.sourceWorkspaceId, input.workspaceId),
+      );
+
+      if (outcome === MOVE_OUTCOME.NOT_FOUND) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+      if (outcome === MOVE_OUTCOME.NOT_PERMITTED) {
+        return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+      }
+
+      yield* hostedStoreOrUnavailable(workspaceMacSeedsWarmed(input.workspaceId));
+
+      const workspace = yield* hostedStoreOrUnavailable(
+        workspaceOf(context.userId, input.workspaceId),
+      );
+
+      if (Option.isNone(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+      return { workspace: workspace.value };
     }),
   };
 }

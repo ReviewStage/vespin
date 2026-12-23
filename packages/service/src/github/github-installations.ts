@@ -8,6 +8,7 @@ import {
 } from "@repo/database/github-installation-vocabulary";
 import { clearGitHubApprovalRequest } from "@repo/database/models/github-approval-request-store";
 import { WORKSPACE_NAME } from "@repo/database/models/workspace-store";
+import { migrateWorkspaceUncheckedAppRepositories } from "@repo/database/models/workspace-unchecked-app-repository-store";
 import { member, organization } from "@repo/database/schemas/auth";
 import { githubInstallIntent } from "@repo/database/schemas/github-install-intent";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
@@ -36,6 +37,14 @@ export const LINK_OUTCOME = {
 } as const;
 
 export type LinkOutcome = (typeof LINK_OUTCOME)[keyof typeof LINK_OUTCOME];
+
+export const MOVE_OUTCOME = {
+  MOVED: "moved",
+  NOT_FOUND: "not-found",
+  NOT_PERMITTED: "not-permitted",
+} as const;
+
+export type MoveOutcome = (typeof MOVE_OUTCOME)[keyof typeof MOVE_OUTCOME];
 
 export type ConnectIntent = typeof ConnectIntentSchema.Type;
 
@@ -176,6 +185,120 @@ const lockMemberRole = SqlSchema.findOneOption({
         .for("share"),
     ),
 });
+
+const lockInstallationByAccountId = SqlSchema.findOneOption({
+  Request: Schema.Number,
+  Result: Schema.Struct({
+    organizationId: Schema.String,
+    accountLogin: Schema.String,
+    status: InstallationStatusSchema,
+  }),
+  execute: (accountId) =>
+    Database.use((db) =>
+      db
+        .select({
+          organizationId: githubInstallation.organizationId,
+          accountLogin: githubInstallation.accountLogin,
+          status: githubInstallation.status,
+        })
+        .from(githubInstallation)
+        .where(eq(githubInstallation.accountId, accountId))
+        .limit(1)
+        .for("update"),
+    ),
+});
+
+const lockLiveInstallationsOfWorkspace = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: Schema.Struct({
+    installationId: Schema.Number,
+    accountLogin: Schema.String,
+    status: InstallationStatusSchema,
+  }),
+  execute: (organizationId) =>
+    Database.use((db) =>
+      db
+        .select({
+          installationId: githubInstallation.installationId,
+          accountLogin: githubInstallation.accountLogin,
+          status: githubInstallation.status,
+        })
+        .from(githubInstallation)
+        .where(
+          and(
+            eq(githubInstallation.organizationId, organizationId),
+            ne(githubInstallation.status, GITHUB_INSTALLATION_STATUS.DELETED),
+          ),
+        )
+        .for("update"),
+    ),
+});
+
+const moveWorkspaceInstallations = SqlSchema.void({
+  Request: Schema.Struct({
+    sourceOrganizationId: Schema.String,
+    targetOrganizationId: Schema.String,
+    now: Schema.Date,
+  }),
+  execute: ({ sourceOrganizationId, targetOrganizationId, now }) =>
+    Database.use((db) =>
+      db
+        .update(githubInstallation)
+        .set({ organizationId: targetOrganizationId, updatedAt: now })
+        .where(
+          and(
+            eq(githubInstallation.organizationId, sourceOrganizationId),
+            ne(githubInstallation.status, GITHUB_INSTALLATION_STATUS.DELETED),
+          ),
+        ),
+    ),
+});
+
+const transferInstallationByAccountId = SqlSchema.void({
+  Request: Schema.Struct({
+    organizationId: Schema.String,
+    installationId: Schema.Number,
+    accountId: Schema.Number,
+    accountLogin: Schema.String,
+    accountType: Schema.Literals(Object.values(GITHUB_ACCOUNT_TYPE)),
+    status: InstallationStatusSchema,
+    now: Schema.Date,
+  }),
+  execute: (row) =>
+    Database.use((db) =>
+      db
+        .update(githubInstallation)
+        .set({
+          organizationId: row.organizationId,
+          installationId: row.installationId,
+          accountLogin: row.accountLogin,
+          accountType: row.accountType,
+          status: row.status,
+          updatedAt: row.now,
+        })
+        .where(eq(githubInstallation.accountId, row.accountId)),
+    ),
+});
+
+function lockTwoMemberRoles(
+  userId: string,
+  firstOrganizationId: string,
+  secondOrganizationId: string,
+) {
+  const ordered =
+    firstOrganizationId < secondOrganizationId
+      ? ([firstOrganizationId, secondOrganizationId] as const)
+      : ([secondOrganizationId, firstOrganizationId] as const);
+
+  return Effect.gen(function* () {
+    const first = yield* lockMemberRole({ userId, organizationId: ordered[0] });
+    const second = yield* lockMemberRole({ userId, organizationId: ordered[1] });
+
+    return ordered[0] === firstOrganizationId
+      ? { first, second }
+      : { first: second, second: first };
+  });
+}
 
 const findMemberWorkspaceOnOwner = SqlSchema.findOneOption({
   Request: Schema.Struct({
@@ -329,6 +452,46 @@ export function linkInstallationAs(
   installation: ConnectedInstallation,
 ): Effect.Effect<LinkOutcome, StoreFailure, DatabaseServices> {
   const checked = Effect.gen(function* () {
+    const existing = yield* lockInstallationByAccountId(installation.accountId);
+
+    if (
+      Option.isSome(existing) &&
+      existing.value.organizationId !== organizationId &&
+      existing.value.status !== GITHUB_INSTALLATION_STATUS.DELETED
+    ) {
+      const sourceOrganizationId = existing.value.organizationId;
+
+      const { first: sourceStanding, second: targetStanding } = yield* lockTwoMemberRoles(
+        userId,
+        sourceOrganizationId,
+        organizationId,
+      );
+
+      if (Option.isNone(targetStanding) || !managesAs(roleOf(targetStanding.value.role))) {
+        return LINK_OUTCOME.NOT_PERMITTED;
+      }
+
+      if (Option.isNone(sourceStanding) || !managesAs(roleOf(sourceStanding.value.role))) {
+        return LINK_OUTCOME.ALREADY_CONNECTED;
+      }
+
+      const now = yield* DateTime.nowAsDate;
+      const { suspended, ...ids } = installation;
+
+      const status = suspended
+        ? GITHUB_INSTALLATION_STATUS.SUSPENDED
+        : GITHUB_INSTALLATION_STATUS.ACTIVE;
+
+      yield* transferInstallationByAccountId({ organizationId, ...ids, status, now });
+      yield* migrateWorkspaceUncheckedAppRepositories(sourceOrganizationId, organizationId, [
+        existing.value.accountLogin,
+        installation.accountLogin,
+      ]);
+      yield* clearGitHubApprovalRequest(organizationId);
+
+      return LINK_OUTCOME.LINKED;
+    }
+
     const standing = yield* lockMemberRole({ userId, organizationId });
 
     if (Option.isNone(standing) || !managesAs(roleOf(standing.value.role))) {
@@ -339,6 +502,54 @@ export function linkInstallationAs(
   });
 
   return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(checked));
+}
+
+export function moveInstallationsAs(
+  userId: string,
+  sourceOrganizationId: string,
+  targetOrganizationId: string,
+): Effect.Effect<MoveOutcome, StoreFailure, DatabaseServices> {
+  if (sourceOrganizationId === targetOrganizationId) {
+    return Effect.succeed(MOVE_OUTCOME.NOT_FOUND);
+  }
+
+  const moved = Effect.gen(function* () {
+    const { first: sourceStanding, second: targetStanding } = yield* lockTwoMemberRoles(
+      userId,
+      sourceOrganizationId,
+      targetOrganizationId,
+    );
+
+    if (Option.isNone(sourceStanding) || Option.isNone(targetStanding)) {
+      return MOVE_OUTCOME.NOT_FOUND;
+    }
+
+    if (
+      !managesAs(roleOf(sourceStanding.value.role)) ||
+      !managesAs(roleOf(targetStanding.value.role))
+    ) {
+      return MOVE_OUTCOME.NOT_PERMITTED;
+    }
+
+    const live = yield* lockLiveInstallationsOfWorkspace(sourceOrganizationId);
+
+    if (!live.some((row) => row.status === GITHUB_INSTALLATION_STATUS.ACTIVE)) {
+      return MOVE_OUTCOME.NOT_FOUND;
+    }
+
+    const now = yield* DateTime.nowAsDate;
+    yield* moveWorkspaceInstallations({ sourceOrganizationId, targetOrganizationId, now });
+    yield* migrateWorkspaceUncheckedAppRepositories(
+      sourceOrganizationId,
+      targetOrganizationId,
+      live.map((row) => row.accountLogin),
+    );
+    yield* clearGitHubApprovalRequest(targetOrganizationId);
+
+    return MOVE_OUTCOME.MOVED;
+  });
+
+  return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(moved));
 }
 
 export function setInstallationStatus(

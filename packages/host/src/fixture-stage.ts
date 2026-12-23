@@ -12,6 +12,7 @@ import {
   type TasksPageParams,
   type TasksView,
 } from "@repo/features/tasks-view";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import {
   APP_SETTING_DEFAULTS,
   SETUP_AUDIENCE,
@@ -127,6 +128,7 @@ export const FIXTURE_STAGE = {
   PUBLIC_DEMO: "public-demo",
   GITHUB_APPROVAL: "github-approval",
   SETUP_GITHUB_APPROVAL: "setup-github-approval",
+  SETUP_GITHUB_HELD: "setup-github-held",
 } as const;
 
 export type FixtureStage = (typeof FIXTURE_STAGE)[keyof typeof FIXTURE_STAGE];
@@ -261,6 +263,65 @@ function applySetupGitHubApproval(state: AppStateSnapshot): AppStateSnapshot {
   };
 }
 
+function githubHeldView<View extends TasksView>(view: View): View {
+  const held = {
+    github: { login: "acme-org", active: true },
+    githubInstallations: [{ installationId: 101, login: "acme-org", active: true }],
+  };
+
+  const hasOther = view.workspaces.some((workspace) => workspace.id !== FIXTURE_IDS.WORKSPACE);
+
+  const workspaces = [
+    ...view.workspaces.map((workspace) =>
+      workspace.id === FIXTURE_IDS.WORKSPACE
+        ? { ...workspace, role: WORKSPACE_ROLE.OWNER, github: null, githubInstallations: [] }
+        : { ...workspace, role: WORKSPACE_ROLE.OWNER, ...held },
+    ),
+    ...(hasOther
+      ? []
+      : [
+          {
+            id: "workspace-personal-held",
+            name: "Personal",
+            role: WORKSPACE_ROLE.OWNER,
+            personal: true as const,
+            ...held,
+          },
+        ]),
+  ];
+
+  return { ...view, workspaces };
+}
+
+function applySetupGitHubHeld(state: AppStateSnapshot): AppStateSnapshot {
+  const audience = SETUP_AUDIENCE.TEAM;
+  const at = setupSteps(audience).indexOf(SETUP_STEP.GITHUB);
+
+  const lists = Object.entries(state[LIVE_READ.REPOSITORY_LISTS]).map(([workspace, held]) => [
+    workspace,
+    held.rows === undefined
+      ? held
+      : { ...held, rows: { ...held.rows, installed: false, repositories: [] } },
+  ]);
+
+  const settings = state.settings ?? { experiments: {}, stored: APP_SETTING_DEFAULTS };
+
+  return {
+    ...state,
+    tasks: githubHeldView(state.tasks),
+    [LIVE_READ.REPOSITORY_LISTS]: Object.fromEntries(lists),
+    settings: {
+      ...settings,
+      accountRead: true,
+      stored: {
+        ...settings.stored,
+        setupFinished: false,
+        setupPlace: setupPlaceStored({ audience, at, team: FIXTURE_IDS.WORKSPACE }),
+      },
+    },
+  };
+}
+
 export const FIXTURE_STAGES = {
   [FIXTURE_STAGE.THREAD_DRAFT]: {
     name: FIXTURE_STAGE.THREAD_DRAFT,
@@ -307,6 +368,13 @@ export const FIXTURE_STAGES = {
     description: "Open setup on Connect GitHub, waiting on an organization owner's approval",
     apply: applySetupGitHubApproval,
     tasksView: githubApprovalView,
+  },
+  [FIXTURE_STAGE.SETUP_GITHUB_HELD]: {
+    name: FIXTURE_STAGE.SETUP_GITHUB_HELD,
+    profiles: [RUN_PROFILE.INBOX],
+    description: "Open setup on Connect GitHub with an account connected to another workspace",
+    apply: applySetupGitHubHeld,
+    tasksView: githubHeldView,
   },
 } as const satisfies Record<FixtureStage, FixtureStageDefinition>;
 
