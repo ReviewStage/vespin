@@ -45,7 +45,7 @@ function filesFit(files: readonly MessageAttachment[]): boolean {
   );
 }
 
-export function joinedAhead(went: BoxHeld, after: BoxHeld): BoxHeld {
+function joinedAhead(went: BoxHeld, after: BoxHeld): BoxHeld {
   return {
     text: [went.text, after.text].filter((words) => words !== "").join("\n"),
     attachments: [...went.attachments, ...after.attachments],
