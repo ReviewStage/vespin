@@ -3,13 +3,7 @@ import { firingMark } from "@repo/features/automation-firing-mark";
 import { automationRunStanding, automationTriggerText } from "@repo/features/automation-list-model";
 import type { AutomationSummary } from "@repo/features/automation-wire";
 import { AUTOMATION_PHONE_WORDS, automationLastRunWords } from "@repo/features/automation-words";
-import {
-  holderTask,
-  type InboxAnyHolder,
-  type InboxListed,
-  READING_INBOX,
-  SEARCHING_OLDER_INBOX,
-} from "@repo/features/inbox-list-model";
+import { holderTask, type InboxAnyHolder, type InboxListed } from "@repo/features/inbox-list-model";
 import {
   IOS_TAB,
   iosAgentRoute,
@@ -35,6 +29,7 @@ import {
   scopedFound,
   searchMessagesForWords,
   searchPlaceholder,
+  searchReadingWords,
   searchTallyWords,
   sectionScope,
   showAllHeard,
@@ -144,19 +139,7 @@ import {
 
 const SEARCH_TITLE = "Search";
 
-const READING_TASKS = loadingWords("your tasks");
-
 const READING_RECENT = loadingWords("your recent places");
-
-const READING_PEOPLE = loadingWords("the members");
-
-const READING_AUTOMATIONS = loadingWords("the automations");
-
-const READING_AGENTS = loadingWords("the agents");
-
-const READING_SETTINGS = loadingWords("settings");
-
-const READING_MESSAGES = loadingWords("the messages");
 
 const SETTINGS_SEARCHED: ReadonlySet<SearchScope> = new Set([
   SEARCH_SCOPE.ALL,
@@ -409,43 +392,6 @@ function GoToSection({
       ))}
     </ListSection>
   );
-}
-
-function scopeReading(found: FoundHere, scope: SearchScope): string | undefined {
-  switch (scope) {
-    case SEARCH_SCOPE.PEOPLE:
-      return found.peopleReading ? READING_PEOPLE : undefined;
-    case SEARCH_SCOPE.AUTOMATIONS:
-      return found.automationsReading ? READING_AUTOMATIONS : undefined;
-    case SEARCH_SCOPE.INBOX:
-      return found.inboxReading
-        ? READING_INBOX
-        : found.inboxSearching
-          ? SEARCHING_OLDER_INBOX
-          : undefined;
-    case SEARCH_SCOPE.TASKS:
-      return found.tasksReading ? READING_TASKS : undefined;
-    case SEARCH_SCOPE.AGENTS:
-      return found.agentsReading ? READING_AGENTS : undefined;
-    case SEARCH_SCOPE.SETTINGS:
-      return found.settingsReading ? READING_SETTINGS : undefined;
-    case SEARCH_SCOPE.MESSAGES:
-      return found.messagesReading ? READING_MESSAGES : undefined;
-    case SEARCH_SCOPE.ALL:
-      return found.inboxReading
-        ? READING_INBOX
-        : found.tasksReading
-          ? READING_TASKS
-          : found.agentsReading
-            ? READING_AGENTS
-            : found.inboxSearching
-              ? SEARCHING_OLDER_INBOX
-              : found.settingsReading
-                ? READING_SETTINGS
-                : found.messagesReading
-                  ? READING_MESSAGES
-                  : undefined;
-  }
 }
 
 function scopeUnread(
@@ -939,7 +885,7 @@ function useSearchScreen(words: SearchWords, opens: SearchOpens) {
   const open = useOpenPicked(foundRoutes(shown), opens);
   const goTo = useGoTo(opens.leave);
   const places = scope === SEARCH_SCOPE.ALL ? goToShown(goTo.reached, found.answered) : [];
-  const reading = scopeReading(found, scope);
+  const reading = searchReadingWords(found, scope);
   const none = places.length === 0 && Object.values(shown).every((rows) => rows.length === 0);
   const unread = scopeUnread(found, scope);
 
