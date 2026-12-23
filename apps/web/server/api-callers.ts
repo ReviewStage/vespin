@@ -103,7 +103,7 @@ export interface CallerReport extends ResolvedCallers {
   readonly builderExports: number;
 }
 
-export const PROBE_SEGMENT = "probe";
+const PROBE_SEGMENT = "probe";
 
 const HOLE = "\u0000";
 const HOLE_DISPLAY = "{…}";
