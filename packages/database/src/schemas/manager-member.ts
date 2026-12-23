@@ -1,6 +1,6 @@
 import { index, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import { MANAGER_MEMBER_ROLE, type ManagerMemberRole } from "../storage-vocabulary.js";
-import { timestamptz } from "./_helpers.js";
+import { known, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
 
@@ -20,5 +20,6 @@ export const managerMember = pgTable(
   (table) => [
     primaryKey({ columns: [table.agentId, table.userId] }),
     index("manager_member_user").on(table.userId, table.agentId),
+    known(table.role, MANAGER_MEMBER_ROLE),
   ],
 );

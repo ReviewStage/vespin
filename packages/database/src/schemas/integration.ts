@@ -1,7 +1,10 @@
-import type { IntegrationRowStatus } from "@repo/features/integration-row-wire";
-import type { IntegrationProvider } from "@repo/features/integration-wire";
+import {
+  INTEGRATION_ROW_STATUS,
+  type IntegrationRowStatus,
+} from "@repo/features/integration-row-wire";
+import { INTEGRATION_PROVIDER, type IntegrationProvider } from "@repo/features/integration-wire";
 import { index, jsonb, pgTable, text, uniqueIndex } from "drizzle-orm/pg-core";
-import { timestamptz } from "./_helpers.js";
+import { known, timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
 
 export const integrationConnection = pgTable(
@@ -31,5 +34,7 @@ export const integrationConnection = pgTable(
     ),
     uniqueIndex("integration_connection_state_idx").on(table.state),
     index("integration_connection_user_provider_idx").on(table.userId, table.provider),
+    known(table.provider, INTEGRATION_PROVIDER),
+    known(table.status, INTEGRATION_ROW_STATUS),
   ],
 );

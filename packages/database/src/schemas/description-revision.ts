@@ -1,6 +1,6 @@
-import type { DescriptionActor } from "@repo/features/task-wire";
+import { DESCRIPTION_ACTOR, type DescriptionActor } from "@repo/features/task-wire";
 import { integer, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
-import { timestamptz } from "./_helpers.js";
+import { known, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
 import { task } from "./task.js";
@@ -22,5 +22,8 @@ export const descriptionRevision = pgTable(
     at: timestamptz("at").notNull(),
     restoredFrom: integer("restored_from"),
   },
-  (table) => [primaryKey({ columns: [table.taskId, table.seq] })],
+  (table) => [
+    primaryKey({ columns: [table.taskId, table.seq] }),
+    known(table.actor, DESCRIPTION_ACTOR),
+  ],
 );

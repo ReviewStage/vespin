@@ -1,5 +1,5 @@
 import type { HostedApiError } from "@repo/features";
-import type { QueuePause } from "@repo/features/agent-queue-wire";
+import { QUEUE_PAUSE, type QueuePause } from "@repo/features/agent-queue-wire";
 import type { AgentAttachment } from "@repo/features/agent-wire";
 import { sql } from "drizzle-orm";
 import {
@@ -12,7 +12,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
+import { createdAt, known, timestamptz, updatedAt } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
 
@@ -45,11 +45,15 @@ export const queuedMessage = pgTable(
   ],
 );
 
-export const agentQueue = pgTable("agent_queue", {
-  agentId: uuid("agent_id")
-    .primaryKey()
-    .references(() => agentTable.id, { onDelete: "cascade" }),
-  revision: integer("revision").notNull(),
-  pausedBecause: text("paused_because").$type<QueuePause>(),
-  pausedRefusal: text("paused_refusal").$type<HostedApiError>(),
-});
+export const agentQueue = pgTable(
+  "agent_queue",
+  {
+    agentId: uuid("agent_id")
+      .primaryKey()
+      .references(() => agentTable.id, { onDelete: "cascade" }),
+    revision: integer("revision").notNull(),
+    pausedBecause: text("paused_because").$type<QueuePause>(),
+    pausedRefusal: text("paused_refusal").$type<HostedApiError>(),
+  },
+  (table) => [known(table.pausedBecause, QUEUE_PAUSE)],
+);

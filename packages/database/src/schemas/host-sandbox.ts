@@ -1,6 +1,6 @@
-import type { DeviceArch } from "@repo/features/device-agent-wire";
+import { DEVICE_ARCH, type DeviceArch } from "@repo/features/device-agent-wire";
 import { index, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
-import { createdAt, timestamptz } from "./_helpers.js";
+import { createdAt, known, timestamptz } from "./_helpers.js";
 import { organization, user } from "./auth.js";
 import { device } from "./device.js";
 
@@ -48,5 +48,8 @@ export const hostSandboxTable = pgTable(
     index("host_sandbox_device").on(table.deviceId),
     index("host_sandbox_organization").on(table.organizationId),
     index("host_sandbox_tags").using("gin", table.tags),
+    known(table.kind, HOST_SANDBOX_KIND),
+    known(table.arch, DEVICE_ARCH),
+    known(table.desiredState, HOST_SANDBOX_STATE),
   ],
 );

@@ -1,6 +1,6 @@
-import type { SandboxRecordKind } from "@repo/wire";
+import { SANDBOX_RECORD_KIND, type SandboxRecordKind } from "@repo/wire";
 import { pgTable, primaryKey, text } from "drizzle-orm/pg-core";
-import { timestamptz } from "./_helpers.js";
+import { known, timestamptz } from "./_helpers.js";
 
 export const sandboxNamespaceRecordTable = pgTable(
   "sandbox_namespace_record",
@@ -12,5 +12,8 @@ export const sandboxNamespaceRecordTable = pgTable(
     recordedAt: timestamptz("recorded_at").notNull(),
     checkedAt: timestamptz("checked_at"),
   },
-  (table) => [primaryKey({ columns: [table.provider, table.namespace, table.kind, table.id] })],
+  (table) => [
+    primaryKey({ columns: [table.provider, table.namespace, table.kind, table.id] }),
+    known(table.kind, SANDBOX_RECORD_KIND),
+  ],
 );

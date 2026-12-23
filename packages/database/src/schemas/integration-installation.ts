@@ -1,10 +1,12 @@
-import type { TriggerProvider } from "@repo/features/trigger-catalog";
+import { TRIGGER_PROVIDER, type TriggerProvider } from "@repo/features/trigger-catalog";
 import { index, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
-import type {
-  InstallIntentProvider,
-  IntegrationInstallationStatus,
+import {
+  INSTALL_INTENT_PROVIDER,
+  INTEGRATION_INSTALLATION_STATUS,
+  type InstallIntentProvider,
+  type IntegrationInstallationStatus,
 } from "../integration-vocabulary.js";
-import { timestamptz } from "./_helpers.js";
+import { known, timestamptz } from "./_helpers.js";
 import { organization, user } from "./auth.js";
 
 export const integrationInstallation = pgTable(
@@ -26,18 +28,24 @@ export const integrationInstallation = pgTable(
   (t) => [
     primaryKey({ columns: [t.provider, t.externalId] }),
     index("integration_installation_organization_id_idx").on(t.organizationId),
+    known(t.provider, TRIGGER_PROVIDER),
+    known(t.status, INTEGRATION_INSTALLATION_STATUS),
   ],
 );
 
-export const integrationInstallIntent = pgTable("integration_install_intent", {
-  stateHash: text("state_hash").primaryKey(),
-  provider: text("provider").$type<InstallIntentProvider>().notNull(),
-  userId: text("user_id")
-    .notNull()
-    .references(() => user.id, { onDelete: "cascade" }),
-  organizationId: text("organization_id")
-    .notNull()
-    .references(() => organization.id, { onDelete: "cascade" }),
-  expiresAt: timestamptz("expires_at").notNull(),
-  createdAt: timestamptz("created_at").notNull(),
-});
+export const integrationInstallIntent = pgTable(
+  "integration_install_intent",
+  {
+    stateHash: text("state_hash").primaryKey(),
+    provider: text("provider").$type<InstallIntentProvider>().notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    expiresAt: timestamptz("expires_at").notNull(),
+    createdAt: timestamptz("created_at").notNull(),
+  },
+  (table) => [known(table.provider, INSTALL_INTENT_PROVIDER)],
+);

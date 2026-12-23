@@ -11,7 +11,13 @@ import {
   readyBaseSnapshotFor,
 } from "@repo/database/models/base-snapshots";
 import { baseSnapshotTable } from "@repo/database/schemas";
-import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
+import {
+  admitLaterBuildsValues,
+  getTestDB,
+  openAccount,
+  openAgentOnOwnTask,
+  openWorkspace,
+} from "@repo/database/testing";
 import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import {
   type ImageNotReady,
@@ -169,6 +175,7 @@ const unreadableBuildOf = (image: BoundImage) =>
     const now = yield* DateTime.nowAsDate;
     yield* claimBaseSnapshotBuild(key, now, now);
 
+    yield* admitLaterBuildsValues(baseSnapshotTable.state);
     yield* Database.use((db) =>
       db
         .update(baseSnapshotTable)

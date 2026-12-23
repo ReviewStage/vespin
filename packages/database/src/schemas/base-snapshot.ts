@@ -1,6 +1,6 @@
 import { index, integer, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
-import type { BaseSnapshotState } from "../base-snapshot-vocabulary.js";
-import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
+import { BASE_SNAPSHOT_STATE, type BaseSnapshotState } from "../base-snapshot-vocabulary.js";
+import { createdAt, known, timestamptz, updatedAt } from "./_helpers.js";
 
 export const baseSnapshotTable = pgTable(
   "base_snapshot",
@@ -25,5 +25,6 @@ export const baseSnapshotTable = pgTable(
       table.state,
       table.readyAt,
     ),
+    known(table.state, BASE_SNAPSHOT_STATE),
   ],
 );

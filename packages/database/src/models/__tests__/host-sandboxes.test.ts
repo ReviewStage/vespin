@@ -10,6 +10,7 @@ import { agentTable } from "../../schemas/agent.js";
 import { device } from "../../schemas/device.js";
 import { HOST_SANDBOX_STATE, hostSandboxTable } from "../../schemas/host-sandbox.js";
 import {
+  admitLaterBuildsValues,
   getTestDB,
   hostSandboxOn,
   migrationStatements,
@@ -106,6 +107,7 @@ it.layer(getTestDB())("host sandboxes", (it) => {
       Effect.gen(function* () {
         const { owner } = yield* openAccounts;
         const host = yield* openHost(owner);
+        yield* admitLaterBuildsValues(device.vmsUnavailable);
         yield* Database.use((db) =>
           db
             .update(device)

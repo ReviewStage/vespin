@@ -17,15 +17,12 @@ import {
   type OriginLinkHow,
   type OriginSubjectKind,
 } from "../origin-vocabulary.js";
-import { createdAt, literal } from "./_helpers.js";
+import { createdAt, literal, literals } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization, user } from "./auth.js";
 import { automationRun } from "./automation.js";
 import { inboxMessage } from "./inbox-message.js";
 import { task } from "./task.js";
-
-const literals = (values: Readonly<Record<string, string>>) =>
-  sql.join(Object.values(values).map(literal), sql`, `);
 
 const allOf = (...conditions: readonly SQL[]) => sql.join([...conditions], sql` and `);
 

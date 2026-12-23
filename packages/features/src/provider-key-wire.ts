@@ -718,10 +718,14 @@ export const CHATGPT_DEVICE_LOGIN = {
 export type ChatGptDeviceLoginOutcome =
   (typeof CHATGPT_DEVICE_LOGIN)[keyof typeof CHATGPT_DEVICE_LOGIN];
 
+export const CHATGPT_DEVICE_SETTLED = {
+  CONNECTED: CHATGPT_DEVICE_LOGIN.CONNECTED,
+  EXPIRED: CHATGPT_DEVICE_LOGIN.EXPIRED,
+  REFUSED: CHATGPT_DEVICE_LOGIN.REFUSED,
+} as const;
+
 export type ChatGptDeviceSettled =
-  | typeof CHATGPT_DEVICE_LOGIN.CONNECTED
-  | typeof CHATGPT_DEVICE_LOGIN.EXPIRED
-  | typeof CHATGPT_DEVICE_LOGIN.REFUSED;
+  (typeof CHATGPT_DEVICE_SETTLED)[keyof typeof CHATGPT_DEVICE_SETTLED];
 
 export const CHATGPT_DEVICE_FAILURE_MESSAGE = {
   [CHATGPT_DEVICE_LOGIN.EXPIRED]:
@@ -784,10 +788,14 @@ export const GEMINI_PLAN_LOGIN = {
 
 export type GeminiPlanLoginOutcome = (typeof GEMINI_PLAN_LOGIN)[keyof typeof GEMINI_PLAN_LOGIN];
 
+export const GEMINI_PLAN_LOGIN_SETTLED = {
+  CONNECTED: GEMINI_PLAN_LOGIN.CONNECTED,
+  EXPIRED: GEMINI_PLAN_LOGIN.EXPIRED,
+  REFUSED: GEMINI_PLAN_LOGIN.REFUSED,
+} as const;
+
 export type GeminiPlanLoginSettled =
-  | typeof GEMINI_PLAN_LOGIN.CONNECTED
-  | typeof GEMINI_PLAN_LOGIN.EXPIRED
-  | typeof GEMINI_PLAN_LOGIN.REFUSED;
+  (typeof GEMINI_PLAN_LOGIN_SETTLED)[keyof typeof GEMINI_PLAN_LOGIN_SETTLED];
 
 export function geminiPlanLoginPending(
   outcome: GeminiPlanLoginOutcome,

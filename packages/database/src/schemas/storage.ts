@@ -1,4 +1,4 @@
-import type { AgentPayer } from "@repo/features/agent-wire";
+import { AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
 import type { TurnFilesSummaryView } from "@repo/features/turn-files-wire";
 import type { RunModelUsage, RunUsage } from "@repo/features/turn-run";
 import {
@@ -6,6 +6,7 @@ import {
   type MessageRole,
   type StoredMessageMetadata,
   TURN_OPEN,
+  TURN_ORIGIN,
   type TurnOrigin,
   type TurnStatus,
 } from "@repo/wire";
@@ -26,11 +27,14 @@ import {
 } from "drizzle-orm/pg-core";
 import {
   CONVERSATION_KIND,
+  CONVERSATION_RUNTIME,
   type ConversationKind,
   type ConversationRuntime,
+  MESSAGE_SENDER,
   type MessageSender,
+  STORED_TURN_STATUS,
 } from "../storage-vocabulary.js";
-import { createdAt, literal, timestamptz } from "./_helpers.js";
+import { createdAt, known, literal, timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
 
 export const conversations = pgTable(
@@ -75,6 +79,8 @@ export const conversations = pgTable(
     index("conversations_parent")
       .on(table.parentConversationId)
       .where(sql`${table.parentConversationId} is not null`),
+    known(table.kind, CONVERSATION_KIND),
+    known(table.runtime, CONVERSATION_RUNTIME),
   ],
 );
 
@@ -141,6 +147,8 @@ export const messages = pgTable(
       .on(table.conversationId, table.seq)
       .where(turnlessUserLine(table)),
     index("messages_turn").on(table.turnId).where(sql`${table.turnId} is not null`),
+    known(table.role, MESSAGE_ROLE),
+    known(table.sender, MESSAGE_SENDER),
   ],
 );
 
@@ -202,6 +210,9 @@ export const turns = pgTable(
       .where(
         sql`${table.status} in (${sql.raw(TURN_OPEN.map((status) => `'${status}'`).join(", "))})`,
       ),
+    known(table.origin, TURN_ORIGIN),
+    known(table.status, STORED_TURN_STATUS),
+    known(table.payer, AGENT_PAYER),
   ],
 );
 

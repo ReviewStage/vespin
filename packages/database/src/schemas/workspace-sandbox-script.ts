@@ -7,7 +7,7 @@ import {
 } from "@repo/features/workspace-sandbox-setup-wire";
 import { sql } from "drizzle-orm";
 import { boolean, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
-import { createdAt, updatedAt } from "./_helpers.js";
+import { createdAt, known, updatedAt } from "./_helpers.js";
 import { organization } from "./auth.js";
 
 export const workspaceInstallScript = pgTable("workspace_install_script", {
@@ -41,6 +41,7 @@ export const workspaceRepositorySetup = pgTable(
       sql`lower(${table.repository})`,
       table.kind,
     ),
+    known(table.kind, REPOSITORY_SCRIPT_KIND),
   ],
 );
 
@@ -73,5 +74,6 @@ export const workspaceRepositoryRunAction = pgTable(
     uniqueIndex("workspace_repository_run_action_repository_default")
       .on(table.organizationId, sql`lower(${table.repository})`)
       .where(sql`${table.isDefault}`),
+    known(table.availableIn, RUN_ACTION_AVAILABILITY),
   ],
 );

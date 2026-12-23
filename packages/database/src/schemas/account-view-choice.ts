@@ -1,6 +1,6 @@
-import type { ViewChoiceKey } from "@repo/features/view-choice-wire";
+import { VIEW_CHOICE_KEY, type ViewChoiceKey } from "@repo/features/view-choice-wire";
 import { index, jsonb, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
-import { timestamptz } from "./_helpers.js";
+import { known, timestamptz } from "./_helpers.js";
 import { organization, user } from "./auth.js";
 
 export const accountViewChoice = pgTable(
@@ -22,5 +22,6 @@ export const accountViewChoice = pgTable(
       .on(table.userId, table.key, table.organizationId)
       .nullsNotDistinct(),
     index("account_view_choice_organization").on(table.organizationId),
+    known(table.key, VIEW_CHOICE_KEY),
   ],
 );

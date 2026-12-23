@@ -7,7 +7,13 @@ import { DateTime, Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
 import { agentBootTable } from "../../schemas/agent-boot.js";
 import { user } from "../../schemas/auth.js";
-import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "../../testing/index.js";
+import {
+  admitLaterBuildsValues,
+  getTestDB,
+  openAccount,
+  openAgentOnOwnTask,
+  openWorkspace,
+} from "../../testing/index.js";
 import {
   agentBootOf,
   agentBootStepped,
@@ -63,6 +69,7 @@ it.layer(getTestDB())("an agent's boot as stored", (it) => {
         yield* beginAgentBoot(later, now, undefined);
         yield* beginAgentBoot(beside, now, undefined);
 
+        yield* admitLaterBuildsValues(agentBootTable.failure);
         yield* Database.use((db) =>
           db
             .update(agentBootTable)

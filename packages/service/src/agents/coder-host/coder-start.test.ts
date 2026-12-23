@@ -20,7 +20,13 @@ import { device } from "@repo/database/schemas/device";
 import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages } from "@repo/database/schemas/storage";
 import { MANAGER_MEMBER_ROLE } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
+import {
+  admitLaterBuildsValues,
+  DEVICE_LAYOUT,
+  getTestDB,
+  joinWorkspace,
+  openWorkspace,
+} from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import {
   AGENT_KIND,
@@ -757,6 +763,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           ...DEVICE_LAYOUT,
           capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN],
         });
+        yield* admitLaterBuildsValues(device.vmsUnavailable);
         yield* Database.use((db) =>
           db
             .update(device)

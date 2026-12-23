@@ -7,6 +7,7 @@ import {
 } from "@repo/features/inbox-wire";
 import {
   MANAGER_CHAT_AUTHOR,
+  MANAGER_CHAT_INTENT,
   type ManagerChatAttachment,
   type ManagerChatAuthor,
   type ManagerChatIntent,
@@ -27,7 +28,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { searchDocument, trigramIndexed } from "../search-expressions.js";
-import { literal, timestamptz } from "./_helpers.js";
+import { known, literal, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { oauthClient, user } from "./auth.js";
 import { inboxItem } from "./inbox.js";
@@ -112,6 +113,8 @@ export const inboxMessage = pgTable(
       "inbox_message_thread",
       sql`(${table.threadRoot} is null or (${table.chatId} is not null and ${table.threadRoot} <> ${table.chatId})) and (${table.broadcast} = false or ${table.threadRoot} is not null)`,
     ),
+    known(table.author, INBOX_MESSAGE_AUTHOR),
+    known(table.intent, MANAGER_CHAT_INTENT),
   ],
 );
 

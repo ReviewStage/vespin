@@ -31,6 +31,7 @@ import {
   MESSAGE_SENDER,
 } from "../../storage-vocabulary.js";
 import {
+  admitLaterBuildsValues,
   DEVICE_LAYOUT,
   getTestDB,
   joinWorkspace,
@@ -865,6 +866,7 @@ it.layer(getTestDB())(
               const starter = yield* openAccount;
               const workspace = yield* openWorkspace(starter);
               const agent = yield* startIn(starter, workspace);
+              yield* admitLaterBuildsValues(agentTable.sandboxProvider);
               yield* Database.use((db) =>
                 db
                   .update(agentTable)

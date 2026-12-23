@@ -1,7 +1,7 @@
 import { AGENT_KIND, type AgentKind, MANAGER_ROLE, type ManagerRole } from "./agent-wire.js";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR, type ManagerFace } from "./manager-face.js";
 
-const MANAGER_TEMPLATE = {
+export const MANAGER_TEMPLATE = {
   BACKEND: "backend",
   FRONTEND: "frontend",
   MOBILE: "mobile",

@@ -1,15 +1,25 @@
-import type {
-  DeviceArch,
-  DeviceCapability,
-  DevicePlatform,
-  DeviceSetup,
-  DeviceVmsUnavailable,
-  HostUpdate,
+import {
+  DEVICE_ARCH,
+  DEVICE_CAPABILITY,
+  DEVICE_PLATFORM,
+  DEVICE_SETUP,
+  DEVICE_VMS_UNAVAILABLE,
+  type DeviceArch,
+  type DeviceCapability,
+  type DevicePlatform,
+  type DeviceSetup,
+  type DeviceVmsUnavailable,
+  HOST_UPDATE,
+  type HostUpdate,
 } from "@repo/features/device-agent-wire";
-import type { AllowedAppLook, MachineCommandMode } from "@repo/features/machine-command-wire";
+import {
+  type AllowedAppLook,
+  MACHINE_COMMAND_MODE,
+  type MachineCommandMode,
+} from "@repo/features/machine-command-wire";
 import { sql } from "drizzle-orm";
 import { boolean, index, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
-import { createdAt, timestamptz } from "./_helpers.js";
+import { createdAt, known, knownEach, timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
 
 export const device = pgTable(
@@ -58,5 +68,12 @@ export const device = pgTable(
       .on(table.secretHash)
       .where(sql`${table.secretHash} is not null`),
     uniqueIndex("device_user_default").on(table.userId).where(sql`${table.isDefault}`),
+    known(table.platform, DEVICE_PLATFORM),
+    known(table.arch, DEVICE_ARCH),
+    knownEach(table.capabilities, DEVICE_CAPABILITY),
+    known(table.setup, DEVICE_SETUP),
+    known(table.vmsUnavailable, DEVICE_VMS_UNAVAILABLE),
+    known(table.updatePhase, HOST_UPDATE),
+    known(table.commandMode, MACHINE_COMMAND_MODE),
   ],
 );

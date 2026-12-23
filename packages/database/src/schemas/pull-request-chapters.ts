@@ -1,9 +1,11 @@
 import { index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
-import type {
-  PullRequestChaptersFailure,
-  PullRequestChaptersStatus,
+import {
+  PULL_REQUEST_CHAPTERS_FAILURE,
+  PULL_REQUEST_CHAPTERS_STATUS,
+  type PullRequestChaptersFailure,
+  type PullRequestChaptersStatus,
 } from "../pull-request-chapters-vocabulary.js";
-import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
+import { createdAt, known, timestamptz, updatedAt } from "./_helpers.js";
 import { organization, user } from "./auth.js";
 
 export const pullRequestChapters = pgTable(
@@ -41,5 +43,7 @@ export const pullRequestChapters = pgTable(
       table.pullRequestNumber,
       table.startedAt,
     ),
+    known(table.status, PULL_REQUEST_CHAPTERS_STATUS),
+    known(table.failureKind, PULL_REQUEST_CHAPTERS_FAILURE),
   ],
 );

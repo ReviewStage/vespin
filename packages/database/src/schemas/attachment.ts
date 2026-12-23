@@ -9,12 +9,16 @@ import {
   CONVERSATION_PICTURE_BOUNDS,
   type ConversationMediaType,
 } from "@repo/features/conversation-picture-wire";
-import type {
-  DescriptionCommentActor,
-  DescriptionCommentEntryKind,
-  DescriptionCommentScope,
-  DescriptionCommentStatus,
-  MediaRegion,
+import {
+  DESCRIPTION_COMMENT_ACTOR,
+  DESCRIPTION_COMMENT_ENTRY,
+  DESCRIPTION_COMMENT_SCOPE,
+  DESCRIPTION_COMMENT_STATUS,
+  type DescriptionCommentActor,
+  type DescriptionCommentEntryKind,
+  type DescriptionCommentScope,
+  type DescriptionCommentStatus,
+  type MediaRegion,
 } from "@repo/features/description-comment-wire";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
 import { PICTURE_BOUNDS } from "@repo/features/picture-wire";
@@ -38,7 +42,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { INBOX_ATTACHMENT_KIND, type InboxAttachmentKind } from "../storage-vocabulary.js";
-import { bound, literal, timestamptz } from "./_helpers.js";
+import { bound, known, literal, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization, user } from "./auth.js";
 import { composerDraft } from "./composer-draft.js";
@@ -244,6 +248,8 @@ export const descriptionCommentThread = pgTable(
       "description_comment_thread_media",
       sql`(${table.mediaId} is null or (${table.pageId} is null and ${table.anchorFrom} is null and ${table.anchorTo} is null)) and ((${table.mediaRegion} is null and ${table.mediaTimestampMs} is null) or ${table.mediaId} is not null) and (${table.mediaTimestampMs} is null or ${table.mediaTimestampMs} >= 0)`,
     ),
+    known(table.scope, DESCRIPTION_COMMENT_SCOPE),
+    known(table.status, DESCRIPTION_COMMENT_STATUS),
   ],
 );
 
@@ -279,5 +285,8 @@ export const descriptionComment = pgTable(
     uniqueIndex("description_comment_client_key")
       .on(table.workspaceId, table.clientKey)
       .where(sql`${table.clientKey} is not null`),
+    known(table.kind, DESCRIPTION_COMMENT_ENTRY),
+    known(table.actor, DESCRIPTION_COMMENT_ACTOR),
+    known(table.askedActor, DESCRIPTION_COMMENT_ACTOR),
   ],
 );

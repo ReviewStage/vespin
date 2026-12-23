@@ -1,8 +1,13 @@
 import {
+  CHATGPT_DEVICE_SETTLED,
   type ChatGptDeviceSettled,
+  FAST_ACCESS,
   type FastAccess,
+  GEMINI_PLAN_LOGIN_SETTLED,
   type GeminiPlanLoginSettled,
   PROVIDER_KEY_KIND,
+  PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_STATUS,
   type ProviderKeyKind,
   type ProviderKeyProvider,
   type ProviderKeyStatus,
@@ -18,7 +23,7 @@ import {
   pgTable,
   text,
 } from "drizzle-orm/pg-core";
-import { timestamptz } from "./_helpers.js";
+import { known, timestamptz } from "./_helpers.js";
 import { member, user } from "./auth.js";
 
 export interface StoredUsageWindow {
@@ -80,6 +85,10 @@ export const accountProviderKey = pgTable(
       columns: [table.organizationId, table.userId],
       foreignColumns: [member.organizationId, member.userId],
     }).onDelete("cascade"),
+    known(table.provider, PROVIDER_KEY_PROVIDER),
+    known(table.kind, PROVIDER_KEY_KIND),
+    known(table.status, PROVIDER_KEY_STATUS),
+    known(table.fastAccess, FAST_ACCESS),
   ],
 );
 
@@ -103,6 +112,7 @@ export const accountChatGptDeviceLogin = pgTable(
       columns: [table.organizationId, table.userId],
       foreignColumns: [member.organizationId, member.userId],
     }).onDelete("cascade"),
+    known(table.outcome, CHATGPT_DEVICE_SETTLED),
   ],
 );
 
@@ -130,5 +140,6 @@ export const accountGeminiPlanLogin = pgTable(
       columns: [table.organizationId, table.userId],
       foreignColumns: [member.organizationId, member.userId],
     }).onDelete("cascade"),
+    known(table.outcome, GEMINI_PLAN_LOGIN_SETTLED),
   ],
 );

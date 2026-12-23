@@ -1,6 +1,11 @@
-import type { AgentMilestoneKind, ReviewState } from "@repo/features/agent-wire";
+import {
+  AGENT_MILESTONE,
+  type AgentMilestoneKind,
+  REVIEW_STATE,
+  type ReviewState,
+} from "@repo/features/agent-wire";
 import { bigint, index, integer, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
-import { timestamptz } from "./_helpers.js";
+import { known, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 
 export const agentMilestone = pgTable(
@@ -22,5 +27,7 @@ export const agentMilestone = pgTable(
   (table) => [
     index("agent_milestone_agent").on(table.agentId, table.at, table.seq),
     unique("agent_milestone_review").on(table.agentId, table.reviewId),
+    known(table.kind, AGENT_MILESTONE),
+    known(table.review, REVIEW_STATE),
   ],
 );

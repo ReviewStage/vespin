@@ -1,6 +1,11 @@
-import type { CustomMcpAuth, CustomMcpStatus } from "@repo/features/custom-mcp-wire";
+import {
+  CUSTOM_MCP_AUTH,
+  CUSTOM_MCP_STATUS,
+  type CustomMcpAuth,
+  type CustomMcpStatus,
+} from "@repo/features/custom-mcp-wire";
 import { integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
-import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
+import { createdAt, known, timestamptz, updatedAt } from "./_helpers.js";
 import { user } from "./auth.js";
 
 export const customMcpServer = pgTable(
@@ -27,5 +32,7 @@ export const customMcpServer = pgTable(
   (table) => [
     uniqueIndex("custom_mcp_server_user_name_idx").on(table.userId, table.name),
     uniqueIndex("custom_mcp_server_state_idx").on(table.state),
+    known(table.auth, CUSTOM_MCP_AUTH),
+    known(table.status, CUSTOM_MCP_STATUS),
   ],
 );

@@ -12,7 +12,7 @@ import {
   text,
   uuid,
 } from "drizzle-orm/pg-core";
-import { createdAt } from "./_helpers.js";
+import { createdAt, known } from "./_helpers.js";
 import { conversations } from "./storage.js";
 
 export const RESUME_ROLE = {
@@ -53,6 +53,7 @@ export const claudeSessionEntries = pgTable(
     index("claude_session_entries_opens_idx")
       .on(table.conversationId, table.sessionId)
       .where(sql`${table.opens}`),
+    known(table.resumeRole, RESUME_ROLE),
   ],
 );
 
