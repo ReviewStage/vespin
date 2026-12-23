@@ -22,6 +22,7 @@ import type { PagePlace } from "@repo/features/page-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { TRANSCRIPT_COPY } from "@repo/features/transcript-copy";
+import { managerShownPrivate } from "@repo/features/workspace-managers-model";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
   Badge,
@@ -414,12 +415,11 @@ function OwnAgentHead({
       </Tooltip>
     );
 
-  const tag =
-    agent.isPrivate === true ? (
-      <ReplayPrivate>
-        <Badge icon={<GLYPH.PRIVATE_CHANNEL />}>{PRIVATE_WORD}</Badge>
-      </ReplayPrivate>
-    ) : undefined;
+  const tag = managerShownPrivate(agent) ? (
+    <ReplayPrivate>
+      <Badge icon={<GLYPH.PRIVATE_CHANNEL />}>{PRIVATE_WORD}</Badge>
+    </ReplayPrivate>
+  ) : undefined;
 
   return (
     <>
@@ -445,7 +445,7 @@ function OwnAgentHead({
           title={editing ? (rename.asked ?? label) : label}
           titleEdit={titleEdit}
           titleStart={editing ? undefined : lead}
-          titleEnd={!editing && agent.isPrivate === true ? <PrivateLock /> : undefined}
+          titleEnd={!editing && managerShownPrivate(agent) ? <PrivateLock /> : undefined}
           end={
             <>
               {call}

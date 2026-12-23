@@ -10,6 +10,7 @@ import {
   AGENT_STATUS,
   type AgentPage,
   type AgentSummary,
+  MANAGER_ROLE,
 } from "@repo/features/agent-wire";
 import {
   INTEGRATION_PROVIDER,
@@ -78,8 +79,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function Settings() {
-  const settings = useManagerSettingsDialog(MANAGER, AGENTS, ACTS, true);
+function Settings({ agent = MANAGER }: { agent?: AgentSummary }) {
+  const settings = useManagerSettingsDialog(agent, AGENTS, ACTS, true);
   ask = settings.ask;
 
   return settings.dialog;
@@ -320,6 +321,7 @@ async function openSettings(
   answer: (request: AnyAct) => Promise<FakeActAnswer>,
   workspaces: readonly Workspace[] = [TEAM],
   patch: Parameters<typeof handState>[1] = {},
+  agent: AgentSummary = MANAGER,
 ): Promise<void> {
   fakeActs({ act: answer });
   handState(
@@ -330,7 +332,7 @@ async function openSettings(
     },
   );
   root = createRoot(document.body.appendChild(document.createElement("div")));
-  await act(async () => root?.render(withQueryClient(createElement(Settings))));
+  await act(async () => root?.render(withQueryClient(createElement(Settings, { agent }))));
   await act(async () => ask?.());
 }
 
@@ -349,6 +351,18 @@ async function type(selector: string, next: string): Promise<void> {
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
+
+test("a Chief of Staff's settings offer no People, while another Manager's do", async () => {
+  const answer = answersFor(false, () => ({ variables: [] }));
+  await openSettings(answer);
+  expect(buttonNamed("People")).toBeDefined();
+  act(() => root?.unmount());
+
+  await openSettings(answer, [TEAM], {}, { ...MANAGER, managerRole: MANAGER_ROLE.CHIEF_OF_STAFF });
+  expect(buttonNamed("Automations")).toBeDefined();
+  expect(buttonNamed("People")).toBeUndefined();
+  expect(buttonNamed("Members")).toBeUndefined();
+});
 
 test("a private Manager's settings keep a secret whose save is refused in its dialog and list it once it is saved", async () => {
   let refusing = true;

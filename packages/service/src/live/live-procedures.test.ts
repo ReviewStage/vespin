@@ -6193,7 +6193,7 @@ it.layer(getTestDB())("the agent views' reads in delta mode", (it) => {
         const workspaceId = yield* openWorkspace(dana);
         yield* joinWorkspace(workspaceId, ben);
         yield* joinWorkspace(workspaceId, eli);
-        const manager = yield* openChiefOfStaff(dana, workspaceId);
+        const manager = yield* openManagerAgent(dana, workspaceId);
         yield* followAgent(dana, { agentId: manager.id, followerId: ben, machines: false });
         const path = `/api/live/agent-followers?id=${manager.id}`;
         const before = yield* askParts(AGENT_FOLLOWERS_READ, dana, path, "");

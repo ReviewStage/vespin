@@ -59,7 +59,7 @@ export function useManagerSettingsDialog(
       open={open && shown}
       title={agent.title ?? MANAGER_SETTINGS_UNNAMED}
       titleReplayMasked={agent.title !== undefined}
-      sections={managerSettingsSections(page.agent?.isPrivate === true)}
+      sections={managerSettingsSections(agent, page.agent)}
       current={section}
       onChoose={setSection}
       onDismiss={close}
