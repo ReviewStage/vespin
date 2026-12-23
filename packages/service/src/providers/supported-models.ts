@@ -76,6 +76,20 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     },
   },
   {
+    id: "anthropic/claude-opus-5.5",
+    name: "Claude Opus 5.5",
+    provider: MODEL_PROVIDER.ANTHROPIC,
+    efforts: CLAUDE_EFFORTS,
+    credentials: CLAUDE_CREDENTIALS,
+    contextWindow: CLAUDE_WINDOW,
+    pricing: {
+      inputUsd: 0.000004,
+      outputUsd: 0.00002,
+      cachedInputUsd: 0.0000002,
+      cacheWriteUsd: 0.000005,
+    },
+  },
+  {
     id: "anthropic/claude-fable-5.2",
     name: "Claude Fable 5.2",
     provider: MODEL_PROVIDER.ANTHROPIC,
@@ -444,15 +458,6 @@ export const RETIRED_MODEL_PRICES: readonly RetiredModelPrice[] = [
       outputUsd: 0.00005,
       cachedInputUsd: 0.000001,
       cacheWriteUsd: 0.0000125,
-    },
-  },
-  {
-    id: "anthropic/claude-opus-5.5",
-    pricing: {
-      inputUsd: 0.000004,
-      outputUsd: 0.00002,
-      cachedInputUsd: 0.0000002,
-      cacheWriteUsd: 0.000005,
     },
   },
   {

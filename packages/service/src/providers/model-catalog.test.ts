@@ -10,10 +10,6 @@ describe("a choice stored on a model off the supported list", () => {
       current: { model: "anthropic/claude-opus-5.6", effort: "medium" },
     },
     {
-      stored: { model: "anthropic/claude-opus-5.5", effort: "high" },
-      current: { model: "anthropic/claude-opus-5.6", effort: "high" },
-    },
-    {
       stored: { model: "anthropic/claude-opus-5.5-fast", effort: "medium" },
       current: { model: "anthropic/claude-opus-5.6", effort: "medium" },
     },
