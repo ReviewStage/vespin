@@ -531,8 +531,10 @@ it.layer(SERVICES)("a local agent's Mac", (it) => {
         const { deviceId } = host;
         const release = publishedRelease();
 
-        const post = (path: string, body: Readonly<Record<string, unknown>>) =>
-          answerOf(request(host.secret, path, { version: BELOW_FLOOR, body }));
+        const post = (
+          path: string,
+          body: { readonly deviceId: string; readonly id?: string; readonly vms?: readonly [] },
+        ) => answerOf(request(host.secret, path, { version: BELOW_FLOOR, body }));
 
         const told = {
           status: HOSTED_HTTP_STATUS.OK,
