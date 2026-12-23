@@ -1,3 +1,4 @@
+import { DISPATCH_CLAIM } from "@repo/database/models/dispatch-claim";
 import { DEVICE_LEASE } from "@repo/features/agent-wire";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { Duration } from "effect";
@@ -8,6 +9,7 @@ export const TURN_DELIVERY = {
   PATH: "/api/agents/turns",
   MAX_DURATION_SECONDS: 300,
   RETENTION: Duration.millis(TURN_DEADLINE.PICKUP_MS),
+  GUARD_AFTER: DISPATCH_CLAIM.EXPIRY,
   BUSY_AGAIN: Duration.seconds(5),
   TAKE_GRACE: Duration.seconds(30),
   PUBLISH_WAIT: Duration.seconds(5),

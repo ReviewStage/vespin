@@ -234,7 +234,12 @@ import { NativeAgentSessions, routedSessions, TURN_HANDOVER } from "./runtime-se
 import { putAwayIdleSandboxes } from "./sandbox-put-away.js";
 import { agentFailureOf, HOST_VM_AWAY_DETAIL } from "./status.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
-import { TURN_SENT, TurnQueue, type TurnQueueService } from "./turn-delivery.js";
+import {
+  queuedTurnListener,
+  TURN_SENT,
+  TurnQueue,
+  type TurnQueueService,
+} from "./turn-delivery.js";
 import { TURN_DELIVERY } from "./turn-delivery-bounds.js";
 import { readNativeTurnHanded } from "./turn-message.js";
 
@@ -886,6 +891,39 @@ const claimsRefusedFor = (agentId: string) =>
 
 const isClone = (run: { readonly env: Readonly<Record<string, string>> }) =>
   Object.hasOwn(run.env, REPOSITORY_SANDBOX_CONTRACT.VARIABLE.URL);
+
+const turnQueuedFor = (
+  agent: Agent,
+  sessions: Effect.Success<ReturnType<typeof sessionsFor>>,
+  handOver: (
+    line: Parameters<Effect.Success<ReturnType<typeof sessionsFor>>["open"]>[0],
+  ) => Effect.Effect<boolean>,
+) => {
+  const text = "Fix the invitations.";
+  const clientKey = randomUUID();
+
+  const reached = Layer.succeed(NativeAgentSessions, {
+    sessions: (_runtime, account) =>
+      account === agent.userId ? Option.some(Effect.succeed(sessions)) : Option.none(),
+  });
+
+  return Effect.gen(function* () {
+    const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+
+    yield* Effect.exit(
+      writer.writeAwaitingLine(
+        { userId: agent.userId, conversationId: agent.conversationId },
+        { text, clientKey, sender: { kind: MESSAGE_SENDER.APP } },
+        handOver(message(agent, text, sentLineId(clientKey))),
+      ),
+    );
+
+    for (let second = 0; second < 120; second += 1) {
+      yield* TestClock.adjust(Duration.seconds(1));
+      yield* newestTurn(agent);
+    }
+  }).pipe(Effect.provide(Layer.merge(queuedTurnListener, reached)));
+};
 
 it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   const openedOnSeed = (gone: boolean) =>
@@ -2086,6 +2124,46 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         expect((yield* sandboxLaunch(userId, running)).texts).toEqual(["Fix the invitations."]);
         expect((yield* newestTurn(agent)).status).toBe(TURN_STATUS.QUEUED);
       }),
+  );
+
+  it.effect("a turn whose sender was killed mid hand-over is delivered without the reconcile", () =>
+    Effect.gen(function* () {
+      const api = runnerSandboxApi();
+      const { userId, agent } = yield* openAgent;
+
+      const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
+      const booted = yield* sessions.boot(agent.conversationId);
+      assert.ok(booted.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+      yield* booted.up;
+
+      yield* turnQueuedFor(agent, sessions, () => Effect.die("killed"));
+
+      const running = api.commands.at(-1);
+      assert.ok(running !== undefined);
+      expect((yield* sandboxLaunch(userId, running)).texts).toEqual(["Fix the invitations."]);
+      expect((yield* newestTurn(agent)).status).toBe(TURN_STATUS.QUEUED);
+    }),
+  );
+
+  it.effect("a turn handed over keeps its one runner, however slowly that runner boots", () =>
+    Effect.gen(function* () {
+      const api = runnerSandboxApi();
+      const { userId, agent } = yield* openAgent;
+
+      const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
+
+      yield* turnQueuedFor(agent, sessions, (line) =>
+        sessions.open(line).pipe(
+          Effect.map(({ outcome }) => outcome === SESSION_SEND_OUTCOME.ACCEPTED),
+          Effect.orDie,
+        ),
+      );
+
+      const [launched, ...again] = api.commands;
+      assert.ok(launched !== undefined);
+      expect(again).toEqual([]);
+      expect((yield* sandboxLaunch(userId, launched)).texts).toEqual(["Fix the invitations."]);
+    }),
   );
 
   it.effect(
