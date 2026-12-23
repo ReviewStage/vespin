@@ -393,13 +393,14 @@ test("a plan's Start stands its agent's tab at once under the press's key, which
   );
 });
 
-test("a blank start pressed again after a lost answer carries the same key, never the draft's, and an answered one lets the key go", async () => {
+test("a blank start pressed again after a lost answer carries the same key, never the draft's, while an answered one or another draft's takes a new key", async () => {
   const tab = mount({ taskId: TASK, repository: "acme/relay", listedAgents: [] });
   tab.answer(
     ACT_KIND.AGENTS_START,
     { failure: AGENT_CALL_FAILURE.UNANSWERED },
     { failure: AGENT_CALL_FAILURE.INVALID_CHOICE },
     { agent: STARTED },
+    { failure: AGENT_CALL_FAILURE.UNANSWERED },
     { agent: STARTED },
   );
   await tab.mount();
@@ -409,17 +410,18 @@ test("a blank start pressed again after a lost answer carries the same key, neve
     draftId = tab.control().onNewDraft();
   });
 
-  const press = () =>
+  const press = (from = draftId) =>
     act(async () => {
-      await tab.control().startBlank({ draftId, choice: undefined, call: () => undefined });
+      await tab.control().startBlank({ draftId: from, choice: undefined, call: () => undefined });
     });
 
   await press();
   await press();
   await press();
   await press();
+  await press("another-draft");
 
-  const [lost, again, afterRefusal, afterStart] = startPayloads(tab.asked).map(
+  const [lost, again, afterRefusal, afterStart, otherDraft] = startPayloads(tab.asked).map(
     (each) => each.idempotencyKey,
   );
 
@@ -427,6 +429,7 @@ test("a blank start pressed again after a lost answer carries the same key, neve
   assert.equal(again, lost, "a lost answer is asked for again");
   assert.notEqual(afterRefusal, again, "a refused start lets its key go");
   assert.notEqual(afterStart, afterRefusal, "a made agent lets its key go");
+  assert.notEqual(otherDraft, afterStart, "another draft's start is its own");
 });
 
 test("continuing an agent starts on the task from its whole transcript under the agent's own key, a press asked again after no answer carrying the same key, and the new agent's tab opens as a Start's does", async () => {

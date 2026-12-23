@@ -1584,7 +1584,7 @@ export function useAgents(input: {
       ...pickedModeOf(permissionMode),
     };
 
-    const sentRequest = JSON.stringify({ taskId, request });
+    const sentRequest = JSON.stringify({ taskId, draftId, request });
 
     const held =
       heldBlank.current?.sentRequest === sentRequest
