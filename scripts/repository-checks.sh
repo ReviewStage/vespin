@@ -434,7 +434,7 @@ for client_prefix in v host-v cli-v ios-v; do
         exit 1
     fi
     if ((api_floor > released_version)); then
-        printf 'error: HOSTED_API_FLOOR is %s, but %s, the newest release of its client, sends hosted API %s; release every client at %s before raising the floor (AGENTS.md, "Breaking the hosted wire")\n' \
+        printf 'error: HOSTED_API_FLOOR is %s, but %s, the newest release of its client, sends hosted API %s; release every client at %s before raising the floor (AGENTS.md, "Always")\n' \
             "$api_floor" "$newest_tag" "$released_version" "$api_floor" >&2
         exit 1
     fi
@@ -486,5 +486,7 @@ if ((privacy_words > privacy_word_budget)); then
         "$privacy_words" "$privacy_word_budget" >&2
     exit 1
 fi
+
+(cd "$APP_REPO_ROOT" && node scripts/agent-doc-checks.mjs)
 
 printf 'Repository contract checks passed.\n'

@@ -27,7 +27,8 @@ silicon Mac on macOS 14 or newer with the Xcode Command Line Tools.
 ./scripts/run.sh                   # run it signed in to vespin.dev
 ```
 
-[AGENTS.md](AGENTS.md#layout) describes how the repository is laid out.
+Logic lives in `packages/`; `apps/` holds what one platform or deployment
+needs.
 
 ## Check your work
 
@@ -47,7 +48,7 @@ Running checks locally is optional: CI runs every one on Linux.
 - Open it ready for review, not as a draft.
 
 A maintainer reviews it. Once it is approved and CI is green, the merge queue
-lands it; see [Commits and merging](AGENTS.md#commits-and-merging).
+lands it.
 
 ## License
 
