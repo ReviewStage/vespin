@@ -24,6 +24,7 @@ import { Effect } from "effect";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { messageFormatted } from "../message-clipboard.js";
 import { fakeActPort, fakeActPortCalls, fakeAppBridge } from "../testing/app-bridge.js";
 import { handState, type ListedAppState, stateWith } from "../testing/app-state.js";
 import {
@@ -513,6 +514,22 @@ test("words copied from a line with a chip paste back into the box as that chip,
   expect(tab.sent.map((each) => each.text)).toEqual([
     `Ask [@Digest](${digest}) about [@the tile](${task})`,
   ]);
+});
+
+test("a formatted message copied whole pastes back into the box as its Markdown, its file a chip again", async () => {
+  const words = "## Plan\n\n- **Ship** `main`\n- See [File: notes.md]\n\n```ts\nrun();\n```";
+  const notes = { mediaType: "text/markdown", data: btoa("# Notes") };
+  const copied = messageFormatted(words, new Map([["notes.md", notes]]));
+  const tab = await drawnTab([]);
+  await tab.landRow();
+  await tab.paste([], copied.text, new Map([["text/html", copied.html]]));
+
+  expect(tab.container.querySelector('[data-chip="fileChip"]')).not.toBeNull();
+
+  pressInComposer(tab.container, "Enter");
+  await settle();
+
+  expect(tab.sent.map((each) => each.text)).toEqual([words]);
 });
 
 test("a turn held for an offline Mac draws its banner and no working line, offering Cancel only where the transcript can be written to", async () => {

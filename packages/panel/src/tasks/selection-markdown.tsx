@@ -4,7 +4,7 @@ import { keptBlankLines } from "@repo/features/reply-quote";
 import { withoutTrailingNewlines } from "@repo/features/trailing-newlines";
 import { INLINE_REF_LABEL_CLASS } from "@repo/ui";
 import { type ReactNode, useCallback } from "react";
-import { CLIPBOARD_FLAVOR, COPIED_CHIP } from "../clipboard-flavor.js";
+import { CLIPBOARD_FLAVOR, COPIED_CHIP, SAFE_LINK } from "../clipboard-flavor.js";
 
 const NEWLINE = "\n";
 const BLOCK_GAP = "\n\n";
@@ -57,8 +57,6 @@ interface Inside {
   readonly code: boolean;
   readonly marked: boolean;
 }
-
-const SAFE_LINK = /^(?:https?:\/\/|mailto:)/iu;
 
 function clipped(text: Text, range: Range): string {
   const from = text === range.startContainer ? range.startOffset : 0;

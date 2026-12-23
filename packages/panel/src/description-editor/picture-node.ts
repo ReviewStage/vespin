@@ -21,6 +21,7 @@ import {
 } from "@tiptap/pm/state";
 import { insertPoint } from "@tiptap/pm/transform";
 import type { EditorView } from "@tiptap/pm/view";
+import { COPIED_CHIP } from "../clipboard-flavor.js";
 import { descriptionFiles, isPdfUpload, isPictureFile } from "../picture-files.js";
 import {
   type DescriptionEditorPictures,
@@ -276,8 +277,6 @@ function onControl(event: Event): boolean {
   return event.target instanceof Element && event.target.closest(PICTURE_CONTROLS) !== null;
 }
 
-const COMPOSER_CHIP = "fileChip";
-
 function chipFile(element: HTMLElement) {
   const picture = element.tagName === "IMG";
   const words = picture ? (element.getAttribute("alt") ?? "") : element.textContent;
@@ -298,8 +297,8 @@ function composerChipRules() {
   };
 
   return [
-    { tag: `img[data-chip="${COMPOSER_CHIP}"]`, getAttrs: taken },
-    { tag: `span[data-chip="${COMPOSER_CHIP}"][data-file]`, getAttrs: taken },
+    { tag: `img[data-chip="${COPIED_CHIP.FILE}"]`, getAttrs: taken },
+    { tag: `span[data-chip="${COPIED_CHIP.FILE}"][data-file]`, getAttrs: taken },
   ];
 }
 
@@ -307,7 +306,7 @@ function chipAttribute(name: "src" | "alt") {
   return {
     default: null,
     parseHTML: (element: HTMLElement) => {
-      const file = element.dataset.chip === COMPOSER_CHIP ? chipFile(element) : undefined;
+      const file = element.dataset.chip === COPIED_CHIP.FILE ? chipFile(element) : undefined;
 
       if (file === undefined) return element.getAttribute(name);
 

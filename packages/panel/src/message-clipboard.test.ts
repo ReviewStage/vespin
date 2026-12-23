@@ -1,0 +1,109 @@
+import { expect, test } from "vitest";
+import { messageFormatted, messageMarkdown, messagePlainText } from "./message-clipboard.js";
+
+const TASK = "https://vespin.dev/stage/task/15313";
+
+const WORDS = `# Release
+
+**Ship** \`main\` with *care*,
+then ~~wait~~ read [the notes](https://example.com/a?b=1&c=2) from [@Copy options](${TASK}).
+
+1. Build
+   - macOS
+   - web
+2. Test
+
+- [x] Signed
+- [ ] Sent
+
+\`\`\`ts
+if (a < b) {
+  **run**();
+}
+\`\`\`
+
+| Check | State |
+| --- | --- |
+| Lint | **green** |
+
+> Quoted`;
+
+const NO_FILES = new Map();
+
+function insideOf(html: string): string {
+  return html.replace(/^<div data-vespin-markdown="[^"]*">/u, "").replace(/<\/div>$/u, "");
+}
+
+test("a formatted copy holds the message's rich text beside its words without Markdown marks", () => {
+  const { html, text } = messageFormatted(WORDS, NO_FILES);
+
+  expect(insideOf(html)).toBe(
+    [
+      "<h1>Release</h1>",
+      "<p><strong>Ship</strong> <code>main</code> with <em>care</em>,<br>",
+      'then <s>wait</s> read <a href="https://example.com/a?b=1&amp;c=2">the notes</a> from ',
+      `<a href="${TASK}" data-chip="mention">Copy options</a>.</p>`,
+      "<ol><li>Build<ul><li>macOS</li><li>web</li></ul></li><li>Test</li></ol>",
+      "<ul><li>☑ Signed</li><li>☐ Sent</li></ul>",
+      "<pre><code>if (a &lt; b) {\n  **run**();\n}</code></pre>",
+      "<table><thead><tr><th>Check</th><th>State</th></tr></thead>",
+      "<tbody><tr><td>Lint</td><td><strong>green</strong></td></tr></tbody></table>",
+      "<blockquote><p>Quoted</p></blockquote>",
+    ].join(""),
+  );
+  expect(text).toBe(messagePlainText(WORDS));
+});
+
+test("a plain copy reads as the message does, its code and its line breaks kept", () => {
+  expect(messagePlainText(WORDS)).toBe(`Release
+
+Ship main with care,
+then wait read the notes from Copy options.
+
+1. Build
+   • macOS
+   • web
+2. Test
+
+• ☑ Signed
+• ☐ Sent
+
+if (a < b) {
+  **run**();
+}
+
+Check\tState
+Lint\tgreen
+
+Quoted`);
+});
+
+test("a Markdown copy is the message as written, its escaped file markers unescaped", () => {
+  expect(messageMarkdown(`${WORDS}\n\n\\[Picture 1]`)).toBe(`${WORDS}\n\n[Picture 1]`);
+});
+
+test("a formatted copy carries the files it holds, and names the ones it does not", () => {
+  const { html, text } = messageFormatted(
+    "See [Picture 1], [File: my_notes_v2.md] and [File: gone.txt]",
+    new Map([
+      ["Picture 1", { mediaType: "image/png", data: "AAAA" }],
+      ["my_notes_v2.md", { mediaType: "text/markdown", data: "BBBB" }],
+    ]),
+  );
+
+  expect(insideOf(html)).toBe(
+    '<p>See <img data-chip="fileChip" alt="[Picture 1]" src="data:image/png;base64,AAAA">, ' +
+      '<span data-chip="fileChip" data-file="data:text/markdown;base64,BBBB">[File: my_notes_v2.md]</span> ' +
+      "and [File: gone.txt]</p>",
+  );
+  expect(text).toBe("See [Picture 1], [File: my_notes_v2.md] and [File: gone.txt]");
+});
+
+test("a formatted copy writes a message's own HTML as words and drops an unsafe address", () => {
+  const { html } = messageFormatted(
+    "<img src=x onerror=alert(1)> [go](javascript:alert(1))",
+    NO_FILES,
+  );
+
+  expect(insideOf(html)).toBe("<p>&lt;img src=x onerror=alert(1)&gt; go</p>");
+});
