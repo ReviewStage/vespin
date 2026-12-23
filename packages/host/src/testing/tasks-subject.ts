@@ -1113,6 +1113,10 @@ export function fakeService(tasks: Task[]): FakeService {
             case WORKSPACE_INTEGRATIONS_READ.name:
               if (!polled) service.reads.push(`integrations-live:${workspaceId}`);
 
+              if (service.notPermitted) {
+                return Effect.succeed({ failure: WORKSPACE_CALL_FAILURE.NOT_PERMITTED });
+              }
+
               return Effect.map(asked(live.integrations, polled, after), (answer) => ({
                 ...answer,
                 linearConfigured: true,

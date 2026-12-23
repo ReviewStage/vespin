@@ -16,6 +16,7 @@ import {
   readParams,
 } from "@repo/gateway";
 import { Effect, FiberMap, Stream } from "effect";
+import { gateOf } from "./account-gate.js";
 import type { AccountComposer } from "./compose-account.js";
 import type { HostKernel } from "./host-kernel.js";
 import type { RunMode } from "./run-mode.js";
@@ -54,7 +55,7 @@ export function browserLiveConcern(
   const { kernel, account, openSocket } = dependencies;
   const connections = new Map<string, Connection>();
   const socketOrigin = webSocketOrigin(kernel.hostedServiceBaseUrl);
-  const gate = () => kernel.runMode.sendsNetwork && account.capabilitiesActive();
+  const gate = gateOf(dependencies);
 
   const closed = (connectionId: string, code: number) =>
     Effect.sync(() => {

@@ -47,6 +47,7 @@ import {
 import { Data, Effect, Result, Schema, type Scope } from "effect";
 import { Base64Url, Hex } from "effect/encoding";
 import * as HttpClient from "effect/http/HttpClient";
+import { type Asked, askedOf, gateOf } from "./account-gate.js";
 import { type AppAutomationRun, type AppHostReads, NO_KEYS_HELD } from "./app-state.js";
 import {
   AUTOMATION,
@@ -146,10 +147,6 @@ interface AutomationFollows {
     answers: HeldAnswers<AppHostReads[typeof LIVE_READ.AUTOMATION_WORKSPACE_RUNS]>,
   ) => Effect.Effect<void>;
 }
-
-type Asked = <Answer>(
-  call: Effect.Effect<Answer, never, HttpClient.HttpClient>,
-) => Effect.Effect<Answer | typeof UNANSWERED>;
 
 const UNANSWERED = { failure: AUTOMATION_CALL_FAILURE.UNANSWERED } as const;
 
@@ -635,13 +632,9 @@ export function composeAutomations(
 ): Effect.Effect<AutomationsComposer, never, Scope.Scope | HttpClient.HttpClient> {
   return Effect.gen(function* () {
     const http = yield* HttpClient.HttpClient;
-    const { kernel, account } = dependencies;
-    const gate = () => kernel.runMode.sendsNetwork && account.capabilitiesActive();
-
-    const asked: Asked = (call) =>
-      gate()
-        ? Effect.provideService(call, HttpClient.HttpClient, http)
-        : Effect.succeed(UNANSWERED);
+    const { kernel } = dependencies;
+    const gate = gateOf(dependencies);
+    const asked = askedOf(dependencies, http);
 
     const waits: Waits = {
       [AUTOMATION_FOLLOW.WORKSPACE]: new Map(),
