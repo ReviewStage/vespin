@@ -362,7 +362,7 @@ final class VideoPage: UIViewController, ViewerPage {
 
     view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
 
-    failure = player.currentItem?.observe(\.status) { [weak self] _, _ in
+    failure = player.currentItem?.observe(\.status, options: .initial) { [weak self] _, _ in
       Task { @MainActor in self?.showFailure() }
     }
   }
@@ -964,6 +964,7 @@ private final class PlaybackBar: UIVisualEffectView {
   private let remaining = UILabel()
   private var player: AVPlayer?
   private var status: NSKeyValueObservation?
+  private var duration: NSKeyValueObservation?
   private var ticks: Any?
   private var muted = false
   private var seeking = false
@@ -1042,6 +1043,9 @@ private final class PlaybackBar: UIVisualEffectView {
         self?.onActivity()
       }
     }
+    duration = next?.currentItem?.observe(\.duration) { [weak self] _, _ in
+      Task { @MainActor in self?.refresh() }
+    }
     ticks = next?.addPeriodicTimeObserver(forInterval: playbackTick, queue: .main) { [weak self] _ in
       MainActor.assumeIsolated { self?.refresh() }
     }
@@ -1049,8 +1053,8 @@ private final class PlaybackBar: UIVisualEffectView {
   }
 
   private func refresh() {
-    let duration = player?.currentItem?.duration.seconds ?? 0
-    let length = duration.isFinite ? duration : 0
+    let seconds = player?.currentItem?.duration.seconds ?? 0
+    let length = seconds.isFinite ? seconds : 0
     timeline.isEnabled = length > 0
     timeline.maximumValue = Float(max(length, 1))
     if !timeline.isTracking, !seeking { timeline.value = Float(player?.currentTime().seconds ?? 0) }
