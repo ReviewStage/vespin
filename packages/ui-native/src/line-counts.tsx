@@ -19,7 +19,7 @@ import { type BrandColors, useColors } from "./tokens/colors.js";
 import { SPACE } from "./tokens/space.js";
 import { TYPE_ROLE, type TypeRole } from "./tokens/type.js";
 
-const LINE_SIGN = {
+export const LINE_SIGN = {
   ADDED: "+",
   REMOVED: "−",
 } as const;

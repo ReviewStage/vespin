@@ -1,66 +1,78 @@
+import { CHANGES_COUNT } from "@repo/features/changed-files";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
-import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { useAccessibilitySize } from "./accessibility.js";
 import { useCardStyle } from "./card.js";
+import { LINE_SIGN, lineCount, lineCountInk } from "./line-counts.js";
+import type { LinkCardFacts } from "./link-card-model.js";
 import { NativeText as Text } from "./native-text.js";
 import { useColors } from "./tokens/colors.js";
-import { CARD_SIZE, LINK_CARD_SIZE } from "./tokens/space.js";
+import { CARD_SIZE, GLYPH_GAP, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 
+const TITLE_LINES = 2;
+
 const styles = StyleSheet.create({
-  card: { flexDirection: "row", alignItems: "center", gap: CARD_SIZE.PADDING },
-  tile: {
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: LINK_CARD_SIZE.TILE_RADIUS,
+  card: {
+    gap: SPACE.S1,
+    paddingHorizontal: CARD_SIZE.PADDING,
+    paddingVertical: SPACE_OFF_GRID.S2_5,
   },
-  words: { flex: 1, minWidth: 0 },
-  title: { fontSize: ROLE_SIZE.ROW_TITLE, fontWeight: "600" },
-  line: { fontSize: ROLE_SIZE.ROW_LINE },
+  head: { flexDirection: "row", alignItems: "center", gap: GLYPH_GAP.REGULAR },
+  wrapped: { flexWrap: "wrap" },
+  about: { flex: 1, minWidth: 0 },
+  whole: { flexShrink: 1 },
+  small: { fontSize: ROLE_SIZE.TIME, fontVariant: ["tabular-nums"] },
+  title: { fontSize: ROLE_SIZE.ROW_LINE, fontWeight: "600" },
 });
 
 export function LinkCard({
-  tile,
-  title,
-  line,
-  heard,
+  mark,
+  facts,
   onOpen,
 }: {
-  readonly tile: ReactNode;
-  readonly title: string;
-  readonly line: string;
-  readonly heard: string;
+  readonly mark: ReactNode;
+  readonly facts: LinkCardFacts;
   readonly onOpen: (() => void) | undefined;
 }) {
   const colors = useColors();
-  const card = useCardStyle(true);
+  const card = useCardStyle();
   const large = useAccessibilitySize();
-  const side = useScaledSize(LINK_CARD_SIZE.TILE);
+  const { line, title, lines, heard } = facts;
 
   return (
     <View
       accessible
       accessibilityRole={onOpen === undefined ? "text" : "link"}
-      accessibilityLabel={`${heard}, ${line}`}
+      accessibilityLabel={heard}
       onAccessibilityTap={onOpen}
       style={[...card, styles.card]}
     >
-      <View
-        style={[styles.tile, { width: side, height: side, backgroundColor: colors.FILL_STRONG }]}
-      >
-        {tile}
-      </View>
-      <View style={styles.words}>
-        <Text numberOfLines={large ? undefined : 1} style={[styles.title, { color: colors.TEXT }]}>
-          {title}
-        </Text>
+      <View style={[styles.head, large ? styles.wrapped : null]}>
+        {mark}
         <Text
           numberOfLines={large ? undefined : 1}
-          style={[styles.line, { color: colors.TEXT_MUTED }]}
+          style={[styles.small, large ? styles.whole : styles.about, { color: colors.TEXT_MUTED }]}
         >
           {line}
         </Text>
+        {lines === undefined ? null : (
+          <Text style={styles.small}>
+            <Text style={{ color: lineCountInk(colors, CHANGES_COUNT.ADDED) }}>
+              {lineCount(LINE_SIGN.ADDED, lines.additions)}
+            </Text>{" "}
+            <Text style={{ color: lineCountInk(colors, CHANGES_COUNT.REMOVED) }}>
+              {lineCount(LINE_SIGN.REMOVED, lines.deletions)}
+            </Text>
+          </Text>
+        )}
       </View>
+      <Text
+        numberOfLines={large ? undefined : TITLE_LINES}
+        style={[styles.title, { color: colors.TEXT }]}
+      >
+        {title}
+      </Text>
     </View>
   );
 }
