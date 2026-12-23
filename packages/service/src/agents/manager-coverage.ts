@@ -560,6 +560,7 @@ export const MANAGER_EXCLUSIONS = {
     install: NEEDS_BROWSER,
   },
   workspaceSlackBot: {
+    channels: SCREEN_ONLY,
     install: NEEDS_BROWSER,
     disconnect: DESTRUCTIVE,
   },

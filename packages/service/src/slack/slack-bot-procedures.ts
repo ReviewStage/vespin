@@ -4,6 +4,7 @@ import {
   changeSlackChannel,
   disconnectSlackBot,
   installSlackBot,
+  listWorkspaceSlackChannels,
   readSlackBot,
   setSlackDefaultRepository,
   setSlackNotifications,
@@ -19,6 +20,9 @@ export function slackBotProcedures(seams: SlackBotProcedureSeams) {
   return {
     read: resource.read.effect(function* ({ input, context }) {
       return yield* readSlackBot(context.userId, input.workspaceId);
+    }),
+    channels: resource.channels.effect(function* ({ input, context }) {
+      return yield* listWorkspaceSlackChannels(context.userId, input.workspaceId);
     }),
     install: resource.install.effect(function* ({ input, context }) {
       const { origin } = new URL(context.request.url);

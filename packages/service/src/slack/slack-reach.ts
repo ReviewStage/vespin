@@ -6,18 +6,14 @@ import {
 } from "@repo/database/models/slack-installation-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { Effect, Option, Result } from "effect";
-import {
-  type SlackAgentBot,
-  SlackBot,
-  type SlackChannel,
-  type SlackTeammate,
-} from "./slack-bot.js";
+import { type SlackAgentBot, SlackBot, type SlackTeammate } from "./slack-bot.js";
+import { channelNamed, reachedChannels } from "./slack-channels.js";
 
 export const SLACK_REACH_REFUSAL = {
   NOT_CONNECTED:
     "Refused: your workspace has not connected the Slack bot; an owner or admin connects it under Settings.",
   UNREACHABLE: "Refused: Slack did not answer; try again in a minute.",
-  NOT_IN_CHANNEL: `Refused: the Slack bot is not in that channel. ${AGENT_TOOL.LIST_SLACK_CHANNELS} lists where it is; ask a person to add the bot to the channel.`,
+  NOT_IN_CHANNEL: `Refused: the Slack bot is not in that channel. ${AGENT_TOOL.LIST_SLACK_CHANNELS} marks where it is as joined; ask a person to add the bot to the channel.`,
   MANAGER_NOT_IN_CHANNEL:
     "Refused: Slack answered not_in_channel: invite the Manager's bot to the channel.",
   PRIVATE_CHANNEL:
@@ -44,25 +40,6 @@ type SlackUse = (typeof SLACK_USE)[keyof typeof SLACK_USE];
 
 export function readsPrivateChannels(bot: SlackAgentBot): boolean {
   return bot.managerApp;
-}
-
-export function reachedChannels(
-  bot: SlackAgentBot,
-): Effect.Effect<Option.Option<readonly SlackChannel[]>> {
-  return bot.channels.pipe(
-    Effect.catchTag("SlackBotFailure", (failure) =>
-      Effect.as(
-        Effect.logWarning("The Slack bot could not read the team's channels", failure.message),
-        Option.none(),
-      ),
-    ),
-  );
-}
-
-function channelNamed(channels: readonly SlackChannel[], named: string): SlackChannel | undefined {
-  const name = named.replace(/^#/u, "");
-
-  return channels.find((channel) => channel.id === named || channel.name === name);
 }
 
 export const reachSlack = Effect.fn("web/reachSlack")(function* (

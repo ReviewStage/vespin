@@ -64,6 +64,8 @@ import {
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import type { ModelCatalog } from "../providers/model-catalog.js";
+import type { SlackBot } from "../slack/slack-bot.js";
+import { joinTriggerChannels, type SlackChannelStanding } from "../slack/slack-channels.js";
 import {
   AutomationCadence,
   cadenceOrUnavailable,
@@ -398,6 +400,7 @@ export interface AutomationWritten {
   readonly automation: AutomationSummary;
   readonly webhookSecret: string | undefined;
   readonly txid: string | undefined;
+  readonly slackChannels?: readonly SlackChannelStanding[] | undefined;
 }
 
 export const checkedAutomationCreate = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -434,7 +437,7 @@ export const createAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   AutomationWritten,
   HostedRefusal,
-  DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | SandboxRegistry
+  DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | SandboxRegistry | SlackBot
 > {
   const { nextRunAt, action, standing, scope, target } = yield* checkedAutomationCreate(
     userId,
@@ -490,6 +493,7 @@ export const createAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
       automation: yield* summaryOf(userId, held.value),
       webhookSecret: undefined,
       txid: undefined,
+      slackChannels: yield* joinTriggerChannels(held.value.organizationId, held.value.trigger),
     };
   }
 
@@ -507,6 +511,7 @@ export const createAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
     automation: yield* summaryOf(userId, created.value.automation),
     webhookSecret: webhook?.secret,
     txid: created.value.txid,
+    slackChannels: yield* joinTriggerChannels(standing.organizationId, made.trigger),
   };
 });
 
@@ -543,7 +548,7 @@ export const changeAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   AutomationWritten,
   HostedRefusal,
-  DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | SandboxRegistry
+  DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | SandboxRegistry | SlackBot
 > {
   if (asked.takeOver === true) return yield* takenOverAs(userId, standing, asked, source);
   const { changes, webhookSecret } = yield* changesOf(userId, standing, asked);
@@ -574,6 +579,10 @@ export const changeAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
     automation: yield* summaryOf(userId, written.value.automation),
     webhookSecret,
     txid: written.value.txid,
+    slackChannels:
+      asked.trigger === undefined && asked.enabled !== true
+        ? undefined
+        : yield* joinTriggerChannels(standing.organizationId, written.value.automation.trigger),
   };
 });
 

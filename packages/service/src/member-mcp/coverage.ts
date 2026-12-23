@@ -522,7 +522,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
   },
   workspaceSentry: { install: NEEDS_BROWSER },
   voice: { open: SCREEN_ONLY },
-  workspaceSlackBot: { install: NEEDS_BROWSER },
+  workspaceSlackBot: { channels: SCREEN_ONLY, install: NEEDS_BROWSER },
   workspaceEnvironment: { save: NOT_YET_BUILT },
   workspaces: {
     machines: SCREEN_ONLY,

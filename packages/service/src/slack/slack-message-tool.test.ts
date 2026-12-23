@@ -48,6 +48,7 @@ import {
   type SlackWebApi,
   slackBotOver,
 } from "./slack-bot.js";
+import { listWorkspaceSlackChannels } from "./slack-bot-operations.js";
 import { runSendSlackMessage } from "./slack-message-tool.js";
 import { SLACK_REACH_REFUSAL } from "./slack-reach.js";
 
@@ -898,16 +899,27 @@ it.layer(getTestDB())("send_slack_message's show_media ids", (it) => {
 
 const PRIVATE_CHANNEL = "G0001";
 
+const UNJOINED_CHANNEL = "C0002";
+
 const slackWithPrivateChannel: SlackWebApi = (method, args) => {
   switch (method) {
     case "conversations.list":
-      return Effect.succeed({
-        ok: true,
-        channels: [
-          { id: CHANNEL, name: "release", is_member: true },
-          { id: PRIVATE_CHANNEL, name: "founders", is_member: true, is_private: true },
-        ],
-      });
+      return Effect.succeed(
+        args.cursor === undefined
+          ? {
+              ok: true,
+              channels: [
+                { id: CHANNEL, name: "release", is_member: true },
+                { id: PRIVATE_CHANNEL, name: "founders", is_member: true, is_private: true },
+              ],
+              response_metadata: { next_cursor: "page-2" },
+            }
+          : {
+              ok: true,
+              channels: [{ id: UNJOINED_CHANNEL, name: "feedback", is_member: false }],
+              response_metadata: { next_cursor: "" },
+            },
+      );
     case "conversations.history":
       return Effect.succeed({
         ok: true,
@@ -919,32 +931,45 @@ const slackWithPrivateChannel: SlackWebApi = (method, args) => {
 };
 
 it.layer(getTestDB())("the shared Slack bot's private channels", (it) => {
-  it.effect("an agent neither lists nor reads a private channel, and reads a public one", () =>
-    Effect.gen(function* () {
-      const agent = yield* openAgent(AGENT_KIND.CODER);
-      const call = { caller: { kind: AGENT_CALLER.AGENT, agent } } as const;
-      const bot = Effect.provideService(SlackBot, slackBotOver(slackWithPrivateChannel));
+  it.effect(
+    "an agent lists every public channel, joined or not, and no private one, and a private one is not read",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* openAgent(AGENT_KIND.CODER);
+        const call = { caller: { kind: AGENT_CALLER.AGENT, agent } } as const;
+        const bot = Effect.provideService(SlackBot, slackBotOver(slackWithPrivateChannel));
 
-      const listed = yield* runListSlackChannels(call, unparsedWire({})).pipe(bot);
+        const listed = yield* runListSlackChannels(call, unparsedWire({})).pipe(bot);
 
-      const read = (channel: string) => runReadSlack(call, unparsedWire({ channel })).pipe(bot);
+        const read = (channel: string) => runReadSlack(call, unparsedWire({ channel })).pipe(bot);
 
-      expect(listed).toMatchObject({
-        status: ACTION_RESULT_STATUS.ACCEPTED,
-        channels: [{ id: CHANNEL, name: "release", private: false }],
-      });
-      expect(yield* read(CHANNEL)).toMatchObject({
-        status: ACTION_RESULT_STATUS.ACCEPTED,
-        channelId: CHANNEL,
-      });
-      expect(yield* read(PRIVATE_CHANNEL)).toMatchObject({
-        status: ACTION_RESULT_STATUS.REJECTED,
-        reason: SLACK_REACH_REFUSAL.PRIVATE_CHANNEL,
-      });
-      expect(yield* read("founders")).toMatchObject({
-        status: ACTION_RESULT_STATUS.REJECTED,
-        reason: SLACK_REACH_REFUSAL.PRIVATE_CHANNEL,
-      });
-    }),
+        expect(listed).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          channels: [
+            { id: CHANNEL, name: "release", private: false, joined: true },
+            { id: UNJOINED_CHANNEL, name: "feedback", private: false, joined: false },
+          ],
+        });
+        expect(
+          yield* listWorkspaceSlackChannels(agent.userId, agent.organizationId).pipe(bot),
+        ).toEqual({
+          channels: [
+            { id: CHANNEL, name: "release", private: false, joined: true },
+            { id: UNJOINED_CHANNEL, name: "feedback", private: false, joined: false },
+          ],
+        });
+        expect(yield* read(CHANNEL)).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          channelId: CHANNEL,
+        });
+        expect(yield* read(PRIVATE_CHANNEL)).toMatchObject({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: SLACK_REACH_REFUSAL.PRIVATE_CHANNEL,
+        });
+        expect(yield* read("founders")).toMatchObject({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: SLACK_REACH_REFUSAL.PRIVATE_CHANNEL,
+        });
+      }),
   );
 });
