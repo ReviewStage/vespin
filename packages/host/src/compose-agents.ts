@@ -84,7 +84,11 @@ import {
   inboxOfLiveRows,
   TASK_INBOX_READ,
 } from "@repo/features/inbox-live";
-import type { AgentInboxSearchAnswer, InboxSearchPlace } from "@repo/features/inbox-service-search";
+import {
+  type AgentInboxSearchAnswer,
+  INBOX_SEARCH_PLACE,
+  type InboxSearchPlace,
+} from "@repo/features/inbox-service-search";
 import {
   type InboxItem,
   type InboxItemRemindRequest,
@@ -123,11 +127,7 @@ import {
   MANAGER_THREADS_READ,
   threadsWithMessages,
 } from "@repo/features/manager-threads-live";
-import {
-  MESSAGE_SEARCH_READ,
-  type MessageSearchActAnswer,
-  type MessageSearchParams,
-} from "@repo/features/message-search-live";
+import { MESSAGE_SEARCH_READ, type MessageSearchParams } from "@repo/features/message-search-live";
 import type { ModelsAnswer } from "@repo/features/models-wire";
 import { pinStampsAfter } from "@repo/features/pin-order";
 import { REPOSITORY_PULL_REQUEST_CHAPTERS_READ } from "@repo/features/pull-request-chapters-live";
@@ -167,7 +167,6 @@ import {
 import { createLiveQueryCollection, eq } from "@tanstack/db";
 import {
   Clock,
-  Deferred,
   Effect,
   FiberHandle,
   FiberSet,
@@ -310,6 +309,7 @@ import {
   RepositoryGitHubImageKey,
 } from "./kept-content.js";
 import type { KeptWords } from "./kept-words.js";
+import { latestSearch, SEARCH_REPLACED } from "./latest-search.js";
 import {
   type AccountReads,
   accountReads,
@@ -1189,33 +1189,6 @@ interface SessionReads {
   readonly rereads: FiberSet.FiberSet<void>;
 }
 
-interface SearchAsked {
-  readonly query: string;
-  readonly answered: Deferred.Deferred<AgentInboxSearchAnswer>;
-}
-
-interface PlaceSearches {
-  latest: string | undefined;
-  waiting: SearchAsked | undefined;
-  out: boolean;
-}
-
-interface MessageSearchAsked {
-  readonly params: MessageSearchParams;
-  readonly turn: number;
-  readonly answered: Deferred.Deferred<MessageSearchActAnswer>;
-}
-
-interface MessageSearches {
-  turns: number;
-  waiting: MessageSearchAsked | undefined;
-  out: boolean;
-}
-
-const NO_MESSAGE_SEARCHES = (): MessageSearches => ({ turns: 0, waiting: undefined, out: false });
-
-const SEARCH_REPLACED = { replaced: true } as const;
-
 const NO_KEPT_THREADS = { threads: [] } as const;
 
 interface LiveFollows {
@@ -1642,12 +1615,7 @@ function composed(
     });
   };
 
-  let placeSearches = new Map<InboxSearchPlace, PlaceSearches>();
-
-  const stillAsked = (at: InboxSearchPlace, searches: PlaceSearches, query: string) =>
-    placeSearches.get(at) === searches && searches.latest === query;
-
-  const searchFound = (at: InboxSearchPlace, searches: PlaceSearches, query: string) =>
+  const placeFound = (at: InboxSearchPlace) => (query: string, isLatest: () => boolean) =>
     Effect.gen(function* () {
       const userId = dependencies.accountId();
       const drawHolders = dependencies.coldMarked?.();
@@ -1655,7 +1623,7 @@ function composed(
       if (!gate() || userId === undefined || drawHolders === undefined) return olderUnanswered;
       const sealed = yield* asked(client.liveRead(INBOX_SEARCH_READ, { userId, query }, {}));
 
-      if (!stillAsked(at, searches, query)) return SEARCH_REPLACED;
+      if (!isLatest()) return SEARCH_REPLACED;
 
       const placed =
         "failure" in sealed
@@ -1675,78 +1643,39 @@ function composed(
 
       if (dependencies.accountId() !== userId) return olderUnanswered;
 
-      if (!stillAsked(at, searches, query)) return SEARCH_REPLACED;
+      if (!isLatest()) return SEARCH_REPLACED;
       older.found(at, query, placed ?? []);
 
       return placed === undefined ? olderUnanswered : {};
     });
 
-  const askWaiting = (at: InboxSearchPlace, searches: PlaceSearches) =>
-    Effect.gen(function* () {
-      for (;;) {
-        const next = searches.waiting;
+  const placeSearches = {
+    [INBOX_SEARCH_PLACE.EVERYTHING]: latestSearch(
+      searchFibers,
+      placeFound(INBOX_SEARCH_PLACE.EVERYTHING),
+    ),
+    [INBOX_SEARCH_PLACE.INBOX]: latestSearch(searchFibers, placeFound(INBOX_SEARCH_PLACE.INBOX)),
+  };
 
-        if (next === undefined) {
-          searches.out = false;
+  const inboxSearch = (
+    at: InboxSearchPlace,
+    query: string | undefined,
+  ): Effect.Effect<AgentInboxSearchAnswer> =>
+    query === undefined
+      ? Effect.map(placeSearches[at].letGo, () => {
+          older.letGo(at);
 
-          return;
-        }
+          return {};
+        })
+      : placeSearches[at].ask(query);
 
-        searches.waiting = undefined;
-
-        const answer = yield* Effect.onInterrupt(searchFound(at, searches, next.query), () =>
-          Deferred.succeed(next.answered, olderUnanswered),
-        );
-
-        yield* Deferred.succeed(next.answered, answer);
-      }
-    });
-
-  const inboxSearch = (at: InboxSearchPlace, query: string | undefined) =>
-    Effect.gen(function* () {
-      const searches = placeSearches.get(at) ?? {
-        latest: undefined,
-        waiting: undefined,
-        out: false,
-      };
-
-      placeSearches.set(at, searches);
-      const replaced = searches.waiting;
-      searches.waiting = undefined;
-      searches.latest = query;
-
-      if (replaced !== undefined) yield* Deferred.succeed(replaced.answered, SEARCH_REPLACED);
-
-      if (query === undefined) {
-        older.letGo(at);
-
-        return {};
-      }
-
-      const answered = yield* Deferred.make<AgentInboxSearchAnswer>();
-      searches.waiting = { query, answered };
-
-      if (!searches.out) {
-        searches.out = true;
-        yield* FiberSet.run(searchFibers, askWaiting(at, searches));
-      }
-
-      return yield* Deferred.await(answered);
-    });
-
-  let messageSearches = NO_MESSAGE_SEARCHES();
-
-  const messagesFound = (searches: MessageSearches, next: MessageSearchAsked) =>
+  const messagesFound = (params: MessageSearchParams) =>
     Effect.gen(function* () {
       const userId = dependencies.accountId();
 
       if (!gate() || userId === undefined) return olderUnanswered;
 
-      const sealed = yield* asked(
-        client.liveRead(MESSAGE_SEARCH_READ, { userId, ...next.params }, {}),
-      );
-
-      if (messageSearches !== searches || searches.turns !== next.turn) return SEARCH_REPLACED;
+      const sealed = yield* asked(client.liveRead(MESSAGE_SEARCH_READ, { userId, ...params }, {}));
 
       if ("failure" in sealed || dependencies.accountId() !== userId) return olderUnanswered;
       const rows = decodeMessageHits({ hits: sealed.queries.hits.rows });
@@ -1756,62 +1685,12 @@ function composed(
       return { hits: rows.value.hits.toSorted((first, second) => first.rank - second.rank) };
     });
 
-  const askMessagesWaiting = (searches: MessageSearches) =>
-    Effect.gen(function* () {
-      for (;;) {
-        const next = searches.waiting;
+  const messageSearches = latestSearch(searchFibers, messagesFound);
 
-        if (next === undefined) {
-          searches.out = false;
-
-          return;
-        }
-
-        searches.waiting = undefined;
-
-        const answer = yield* Effect.onInterrupt(messagesFound(searches, next), () =>
-          Deferred.succeed(next.answered, olderUnanswered),
-        );
-
-        yield* Deferred.succeed(next.answered, answer);
-      }
-    });
-
-  const messageSearch = (params: MessageSearchParams) =>
-    Effect.gen(function* () {
-      const answered = yield* Deferred.make<MessageSearchActAnswer>();
-      const searches = messageSearches;
-      const replaced = searches.waiting;
-      const starts = !searches.out;
-      searches.turns += 1;
-      searches.waiting = { params, turn: searches.turns, answered };
-      searches.out = true;
-
-      if (replaced !== undefined) yield* Deferred.succeed(replaced.answered, SEARCH_REPLACED);
-
-      if (starts) yield* FiberSet.run(searchFibers, askMessagesWaiting(searches));
-
-      return yield* Deferred.await(answered);
-    });
-
-  const searchesEnd = Effect.gen(function* () {
-    const ended = placeSearches;
-    const endedMessages = messageSearches;
-    placeSearches = new Map();
-    messageSearches = NO_MESSAGE_SEARCHES();
-
-    for (const searches of ended.values()) {
-      if (searches.waiting !== undefined) {
-        yield* Deferred.succeed(searches.waiting.answered, olderUnanswered);
-      }
-    }
-
-    if (endedMessages.waiting !== undefined) {
-      yield* Deferred.succeed(endedMessages.waiting.answered, olderUnanswered);
-    }
-
-    yield* FiberSet.clear(searchFibers);
-  });
+  const searchesEnd = Effect.all(
+    [...Object.values(placeSearches), messageSearches].map(({ end }) => end),
+    { concurrency: "unbounded", discard: true },
+  );
 
   const agentWrite = <Input extends { readonly agentId: string }>(
     change: (input: Input) => FieldChange<AgentRow>,
@@ -2678,7 +2557,7 @@ function composed(
         );
       }),
     AGENTS_INBOX_SEARCH: ({ place, query }) => inboxSearch(place, query),
-    AGENTS_MESSAGE_SEARCH: messageSearch,
+    AGENTS_MESSAGE_SEARCH: messageSearches.ask,
     AGENTS_INBOX_KEPT_WORDS: ({ tokens }) => keptThreadsSaying(tokens),
     AGENTS_INBOX_KEPT_THREAD: ({ itemId }) => keptThreadNow(itemId),
     AGENTS_INBOX_READ_ALL: inboxEither(leanWrites.readAll, wholeWrites.readAll),
