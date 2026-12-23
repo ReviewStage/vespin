@@ -46,7 +46,7 @@ import {
 } from "./carry-on.js";
 import { type QueueSessions, routedSessions } from "./runtime-sessions.js";
 import { agentFailureOf, statusOfStanding } from "./status.js";
-import { handWaitedTurnsOn, STEER_DELIVERY, steerAgentWritten } from "./steer.js";
+import { STEER_DELIVERY, steerAgentWritten, waitedTurnsResumed } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 class CloudSandboxDiskFull extends Data.TaggedError("CloudSandboxDiskFull")<{
@@ -242,7 +242,7 @@ const handOnQueue = Effect.fn("web/handOnQueue")(function* (
 
 export const resumedWithQueue = (agent: Agent) =>
   Effect.fnUntraced(function* (released: readonly WaitedTurn[]) {
-    yield* handWaitedTurnsOn(released);
+    yield* waitedTurnsResumed(released);
     const now = yield* readAgent(agent.userId, agent.id);
 
     if (Option.isNone(now)) return;

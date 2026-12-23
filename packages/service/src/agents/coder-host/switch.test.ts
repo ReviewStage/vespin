@@ -567,9 +567,7 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
       const kept = keptAfterResponse();
 
       yield* agentChoiceWritten(userId, agent, { model: GPT, effort: "high" }).pipe(
-        Effect.provide(
-          row.followUp ? Layer.merge(harnesses.reached, kept.layer) : harnesses.reached,
-        ),
+        Effect.provide(Layer.merge(harnesses.reached, kept.layer)),
       );
 
       if (row.followUp) {
@@ -578,8 +576,9 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
         ).pipe(Effect.provide(harnesses.reached));
 
         assert.equal(written.outcome, STEER_OUTCOME.SENT);
-        yield* kept.run;
       }
+
+      yield* Effect.repeat(kept.run, { times: 3 });
 
       const [, resumedOn, ...further] = harnesses.api.commands;
       assert.ok(resumedOn !== undefined);

@@ -122,10 +122,7 @@ const waitedTurnsReleased = (agent: Agent) =>
   Effect.gen(function* () {
     const target = targetOf(agent);
 
-    const released = yield* releaseConversationWaitedTurns(
-      agent.conversationId,
-      yield* DateTime.nowAsDate,
-    );
+    const released = yield* releaseConversationWaitedTurns(target, yield* DateTime.nowAsDate);
 
     for (const { turnId } of released) {
       const opening = yield* turnOpeningLine(target, turnId);

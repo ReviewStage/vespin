@@ -841,15 +841,20 @@ function releasedEarlyAt(at: Date) {
 }
 
 const releaseConversationWaits = SqlSchema.findAll({
-  Request: Schema.Struct({ conversationId: Schema.String, at: Schema.Date }),
+  Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String, at: Schema.Date }),
   Result: WaitedTurnSchema,
-  execute: ({ conversationId, at }) =>
+  execute: ({ userId, conversationId, at }) =>
     Database.use((db) =>
       db
         .update(turns)
         .set(releasedEarlyAt(at))
         .where(
-          and(eq(turns.conversationId, conversationId), waitingTurn(), isNotNull(turns.waitsUntil)),
+          and(
+            eq(turns.userId, userId),
+            eq(turns.conversationId, conversationId),
+            waitingTurn(),
+            isNotNull(turns.waitsUntil),
+          ),
         )
         .returning({
           userId: turns.userId,
@@ -1583,10 +1588,10 @@ export function releasePlanWaitedTurns(
 }
 
 export function releaseConversationWaitedTurns(
-  conversationId: string,
+  { userId, conversationId }: TurnTarget,
   at: Date,
 ): TurnStateEffect<readonly WaitedTurn[]> {
-  return Effect.tap(releaseConversationWaits({ conversationId, at }), (released) =>
+  return Effect.tap(releaseConversationWaits({ userId, conversationId, at }), (released) =>
     releasedDeadlinesArmed(released, at),
   );
 }

@@ -554,7 +554,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
   const standing = Option.getOrUndefined(routing);
 
   if (standing?.pendingSwitch != null && !turnExecuting(yield* Effect.fromResult(read.running))) {
-    const switched = yield* switchedBeforeSend(agent, standing.runtime, handWaitedTurnsOn);
+    const switched = yield* switchedBeforeSend(agent, standing.runtime, waitedTurnsResumed);
 
     if (Option.isSome(switched)) {
       return yield* steerAgentWritten(
@@ -845,31 +845,31 @@ export const turnRetried = /* @__PURE__ */ Effect.fn("web/turnRetried")(function
   return true;
 });
 
-export const handWaitedTurnsOn = /* @__PURE__ */ Effect.fnUntraced(function* (
-  released: readonly WaitedTurn[],
-) {
-  yield* Effect.forEach(
+const waitedTurnResumed = (turn: WaitedTurn) =>
+  turn.status === TURN_STATUS.QUEUED
+    ? turnPublished(turn, TURN_PUBLISH.UNKEYED)
+    : turnRetried(turn).pipe(
+        Effect.flatMap((went) =>
+          went ? Effect.void : Effect.logWarning("a released waiting turn was not retried"),
+        ),
+        Effect.catch((failure) =>
+          Effect.logWarning(`a released waiting turn was not retried: ${failure._tag}`),
+        ),
+        Effect.annotateLogs({ conversationId: turn.conversationId, turnId: turn.turnId }),
+      );
+
+export const waitedTurnsResumed = (released: readonly WaitedTurn[]) =>
+  Effect.forEach(released, waitedTurnResumed, { discard: true });
+
+export const handWaitedTurnsOn = (released: readonly WaitedTurn[]) =>
+  Effect.forEach(
     released,
     (turn) =>
       turn.status === TURN_STATUS.QUEUED
-        ? turnPublished(turn, TURN_PUBLISH.UNKEYED)
-        : afterResponse(
-            "a waited turn's retry",
-            turnRetried(turn).pipe(
-              Effect.flatMap((went) =>
-                went
-                  ? Effect.void
-                  : Effect.logWarning("a turn past its limit's reset was not retried"),
-              ),
-              Effect.catch((failure) =>
-                Effect.logWarning(`a turn past its limit's reset was not retried: ${failure._tag}`),
-              ),
-              Effect.annotateLogs({ conversationId: turn.conversationId, turnId: turn.turnId }),
-            ),
-          ),
+        ? waitedTurnResumed(turn)
+        : afterResponse("a waited turn's retry", waitedTurnResumed(turn)),
     { discard: true },
   );
-});
 
 const refusedOnReturn = (
   writer: StoreWriter,
