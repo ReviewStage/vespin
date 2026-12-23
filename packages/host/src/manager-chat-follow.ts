@@ -19,7 +19,6 @@ import type { FailureFacts } from "@repo/features/failure-facts";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
-  MANAGER_CHAT_PAGE,
   MANAGER_CHAT_PAGING,
   MANAGER_CHAT_READ,
   MANAGER_CHAT_THREAD_PAGE,
@@ -104,8 +103,6 @@ export interface ManagerChatFollowDependencies {
   readonly now: () => number;
   readonly tell: (held: AppManagerChats) => void;
   readonly held?: HeldKeptStore | undefined;
-  readonly drawsGaps?: boolean | undefined;
-  readonly threadsApart?: boolean | undefined;
   readonly sealThread?: (
     thread: ManagerChatThreadAsked,
     poll: boolean,
@@ -246,17 +243,12 @@ const KEPT_OLDER_CHARACTERS = 128 * 1024;
 
 const KEPT_RUN_CHARACTERS = 512 * 1024;
 
-function keptPage(chat: AppManagerChat, apart: boolean, room: number): ManagerChatPageView {
-  return keptOfLength(chat, apart ? MANAGER_CHAT_TOP_PAGE : MANAGER_CHAT_PAGE, apart, room);
+function keptPage(chat: AppManagerChat, room: number): ManagerChatPageView {
+  return keptOfLength(chat, MANAGER_CHAT_TOP_PAGE, room);
 }
 
-function keptOfLength(
-  chat: AppManagerChat,
-  length: number,
-  apart: boolean,
-  room = 0,
-): ManagerChatPageView {
-  const { asks, ...kept } = withAsks(keptRun(chat, length, room), undefined, chat.asks, apart);
+function keptOfLength(chat: AppManagerChat, length: number, room = 0): ManagerChatPageView {
+  const { asks, ...kept } = withAsks(keptRun(chat, length, room), undefined, chat.asks);
 
   return asks === undefined ? kept : { ...kept, asks };
 }
@@ -293,16 +285,15 @@ function keptRun(
 function keptChats(
   store: HeldKeptStore,
   drawn: (agentId: string, chat: ManagerChatPageView) => AppManagerChat,
-  apart: boolean,
 ): HeldKept<string, AppManagerChat> {
   const run = keptHeld(store, {
     read: "managerChatRun",
-    version: apart ? 2 : 1,
+    version: 2,
     entries: KEPT_CHATS,
     characters: KEPT_RUN_CHARACTERS,
     keyOf: (agentId: string) => agentId,
     schema: managerChatPageViewSchema,
-    keptOf: (chat: AppManagerChat) => keptPage(chat, apart, KEPT_OLDER_CHARACTERS),
+    keptOf: (chat: AppManagerChat) => keptPage(chat, KEPT_OLDER_CHARACTERS),
     rowsOf: (page): ManagerChatPageView => page,
   });
 
@@ -328,9 +319,9 @@ function rowsAnswered(sealed: ChatSealed): ChatRows | undefined {
     : (Object.fromEntries(rows) as ChatRows);
 }
 
-function pageOfRows(rows: ChatRows, apart: boolean): Option.Option<ManagerChatPageView> {
+function pageOfRows(rows: ChatRows): Option.Option<ManagerChatPageView> {
   return Option.map(decodePage(rows), (decoded) =>
-    managerChatPageOf(decoded, apart ? MANAGER_CHAT_PAGING.TOP : undefined),
+    managerChatPageOf(decoded, MANAGER_CHAT_PAGING.TOP),
   );
 }
 
@@ -351,14 +342,13 @@ function withAsks(
   chat: AppManagerChat,
   fresh: readonly InboxItem[] | undefined,
   held: readonly InboxItem[] | undefined,
-  apart: boolean,
 ): AppManagerChat {
   const { asks: _asks, ...rest } = chat;
 
   if (fresh === undefined && held === undefined) return rest;
   const on = new Set(chat.messages.map((message) => message.id));
 
-  for (const message of apart ? chat.messages : []) {
+  for (const message of chat.messages) {
     for (const reply of message.thread?.asked ?? []) on.add(reply);
   }
 
@@ -378,11 +368,8 @@ function withAsks(
 function withNewestPage(
   held: AppManagerChat | undefined,
   page: ManagerChatPageView,
-  drawsGaps: boolean,
-  apart: boolean,
-  cut: boolean,
 ): AppManagerChat {
-  return withAsks(newestOver(held, page, drawsGaps, cut), page.asks, held?.asks, apart);
+  return withAsks(newestOver(held, page), page.asks, held?.asks);
 }
 
 function reachingHeld(held: AppManagerChat, page: ManagerChatPageView): ManagerChatPageView {
@@ -400,21 +387,17 @@ function reachingHeld(held: AppManagerChat, page: ManagerChatPageView): ManagerC
 function newestOver(
   held: AppManagerChat | undefined,
   answered: ManagerChatPageView,
-  drawsGaps: boolean,
-  cut: boolean,
 ): AppManagerChat {
   const newest = held === undefined ? undefined : newestSeq(held);
 
   if (held === undefined || newest === undefined) return answered;
-  const page = cut ? reachingHeld(held, answered) : answered;
+  const page = reachingHeld(held, answered);
   const oldest = page.messages.at(-1)?.seq;
 
   if (page.before === undefined || oldest === undefined) return page;
   const kept = heldPart(held);
 
   if (oldest > newest) {
-    if (!drawsGaps) return page;
-
     return {
       ...kept,
       messages: [...page.messages, ...held.messages],
@@ -443,7 +426,6 @@ function withGapPage(
   held: AppManagerChat,
   gap: ManagerChatGap,
   page: ManagerChatPageView,
-  apart: boolean,
 ): AppManagerChat {
   const kept = heldPart(held);
 
@@ -483,7 +465,6 @@ function withGapPage(
     },
     page.asks,
     held.asks,
-    apart,
   );
 }
 
@@ -491,7 +472,6 @@ function withOlderPage(
   held: AppManagerChat | undefined,
   before: number,
   page: ManagerChatPageView,
-  apart: boolean,
 ): AppManagerChat | undefined {
   if (held === undefined || held.before !== before) return undefined;
   const kept = heldPart(held);
@@ -505,7 +485,6 @@ function withOlderPage(
     },
     page.asks,
     held.asks,
-    apart,
   );
 }
 
@@ -533,25 +512,14 @@ function followChat(
           })
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
     rows: MANAGER_CHAT_READ.rows,
-    decode: (rows) => pageOfRows(rows, dependencies.threadsApart === true),
+    decode: pageOfRows,
     publish: (page, cause) =>
       Effect.sync(() => {
         if (page === undefined) {
           return refused ? answers.refused(agentGoneFacts(cause)) : answers.unanswered(cause);
         }
 
-        answers.answered(
-          drawn(
-            agentId,
-            withNewestPage(
-              answers.rows(),
-              page,
-              dependencies.drawsGaps === true,
-              dependencies.threadsApart === true,
-              dependencies.threadsApart === true,
-            ),
-          ),
-        );
+        answers.answered(drawn(agentId, withNewestPage(answers.rows(), page)));
       }),
   });
 }
@@ -563,7 +531,7 @@ function threadOf(
   held: readonly InboxItem[] | undefined,
 ): AppManagerChatThread {
   const messages = root === undefined ? joined.messages : [...joined.messages, root];
-  const { asks, ...laid } = withAsks({ ...joined, messages }, fresh, held, false);
+  const { asks, ...laid } = withAsks({ ...joined, messages }, fresh, held);
 
   return {
     ...laid,
@@ -614,7 +582,7 @@ function followThread(
         landed(page);
         const held = answers.rows();
         const { root, ...replies } = page;
-        const joined = withNewestPage(repliesOf(held), replies, true, false, true);
+        const joined = withNewestPage(repliesOf(held), replies);
 
         answers.answered(threadOf(joined, root, page.asks, held?.asks));
       }),
@@ -657,7 +625,7 @@ function followPins(
 const KEPT_THREAD_RUNS = { MANAGERS: 4, EACH: 10 } as const;
 
 function keptThread(thread: AppManagerChatThread, room: number): ManagerChatThreadView {
-  const kept = keptOfLength(repliesOf(thread) ?? thread, MANAGER_CHAT_THREAD_PAGE, false, room);
+  const kept = keptOfLength(repliesOf(thread) ?? thread, MANAGER_CHAT_THREAD_PAGE, room);
 
   return threadOf(kept, thread.root, undefined, thread.asks);
 }
@@ -698,7 +666,6 @@ export function heldManagerChats(
   dependencies: ManagerChatFollowDependencies,
 ): Effect.Effect<HeldManagerChats, never, Scope.Scope> {
   return Effect.gen(function* () {
-    const apart = dependencies.threadsApart === true;
     let sendings: Overlay<ManagerChatSending> = emptyOverlay();
     const failedReads = new Map<string, NonNullable<AppManagerChat["failed"]>>();
     const answeredReads = new Set<string>();
@@ -774,8 +741,7 @@ export function heldManagerChats(
         followChat(dependencies, agentId, failuresNoted(agentId, answers), drawn),
       tell: dependencies.tell,
       pause: true,
-      kept:
-        dependencies.held === undefined ? NOT_STORED : keptChats(dependencies.held, drawn, apart),
+      kept: dependencies.held === undefined ? NOT_STORED : keptChats(dependencies.held, drawn),
     });
 
     const redraw = (agentId: string) => {
@@ -890,8 +856,8 @@ export function heldManagerChats(
 
           const laid =
             replies !== undefined && gap !== undefined
-              ? withGapPage(replies, gap, older, false)
-              : withOlderPage(replies, before, older, false);
+              ? withGapPage(replies, gap, older)
+              : withOlderPage(replies, before, older);
 
           return laid === undefined
             ? undefined
@@ -930,7 +896,7 @@ export function heldManagerChats(
         }
 
         const rows = rowsAnswered(sealed);
-        const page = rows === undefined ? Option.none() : pageOfRows(rows, apart);
+        const page = rows === undefined ? Option.none() : pageOfRows(rows);
 
         if (Option.isNone(page)) return { failure: AGENT_CALL_FAILURE.UNANSWERED };
 
@@ -938,8 +904,8 @@ export function heldManagerChats(
           const gap = held?.gaps?.find((each) => each.above === before);
 
           return held !== undefined && gap !== undefined
-            ? withGapPage(held, gap, page.value, apart)
-            : withOlderPage(held, before, page.value, apart);
+            ? withGapPage(held, gap, page.value)
+            : withOlderPage(held, before, page.value);
         };
 
         const landed = slice.paged(agentId, (held) => {

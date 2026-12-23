@@ -512,8 +512,6 @@ export interface AgentsDependencies extends AccountGateDependencies {
   keptManagerThreads?: HeldKeptStore | undefined;
   keptPullRequests?: HeldKeptStore | undefined;
   reader?: () => InboxReader | undefined;
-  drawsGaps?: boolean;
-  threadsApart?: boolean;
   inboxKeeping?: () => InboxKeeping;
   inboxKeepingKnown?: Effect.Effect<void>;
   retryInboxRows?: Effect.Effect<void>;
@@ -736,7 +734,6 @@ export function composeAgents(
                           asked(client.messagesNow(key.agentId, after, key.callId, true)),
                       },
                       held,
-                      dependencies.drawsGaps === true,
                     ),
                   );
             },
@@ -922,9 +919,7 @@ export function composeAgents(
               id: agentId,
               userId,
               ...(before === undefined ? undefined : { before: String(before) }),
-              ...(dependencies.threadsApart === true
-                ? { [MANAGER_CHAT_PAGING.QUERY]: MANAGER_CHAT_PAGING.TOP }
-                : undefined),
+              [MANAGER_CHAT_PAGING.QUERY]: MANAGER_CHAT_PAGING.TOP,
             },
             poll ? { after } : undefined,
           ),
@@ -934,8 +929,6 @@ export function composeAgents(
       now: dependencies.kernel.now,
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_MANAGER_CHAT_FOLLOW),
       held: dependencies.held,
-      drawsGaps: dependencies.drawsGaps === true,
-      threadsApart: dependencies.threadsApart === true,
       sealThread: ({ agentId, root, userId, before }, poll, after) =>
         asked(
           client.liveRead(

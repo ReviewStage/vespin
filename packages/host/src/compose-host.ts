@@ -94,7 +94,6 @@ import { composeWorkspaces } from "./compose-workspaces.js";
 import type { Composer, DuplicateGatewayMethod, DuplicateHostAct } from "./composer.js";
 import type { ComputerUseHelperSeam } from "./computer-use-helper.js";
 import { type POOL_ACTS, POOL_FOLLOWS } from "./contract/index.js";
-import { DrawsGaps, ReadsThreadsApart } from "./draws-gaps.js";
 import { mergedActs, mergedMethods } from "./effect/composer.js";
 import { type HostAssembly, HostAssemblyTag, hostDrain } from "./effect/host.js";
 import { HostKernelTag, HostService } from "./effect/kernel.js";
@@ -733,8 +732,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const agents = yield* served(
       composeAgents({
         kernel,
-        drawsGaps: yield* DrawsGaps,
-        threadsApart: yield* ReadsThreadsApart,
         inboxKeeping: () => inboxKeeping,
         inboxKeepingKnown: keeping.known,
         accountSettingsMoved: Effect.suspend(() => settings.reconcileAccountPreferences()),
