@@ -3,6 +3,7 @@ import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
+import { inboxMessage } from "../schemas/inbox-message.js";
 import { threadRead } from "../schemas/thread-read.js";
 import { THREAD_KIND, type ThreadKind } from "../thread-read-vocabulary.js";
 import type { AgentStoreEffect } from "./agent-store.js";
@@ -38,6 +39,14 @@ const THREAD_KEY = [
   threadRead.threadId,
 ];
 
+const threadColumns = ({ userId, agentId, kind, threadId }: typeof ThreadRequestSchema.Type) => ({
+  userId,
+  agentId,
+  threadKind: kind,
+  threadId,
+  inboxMessageId: sql`(select ${inboxMessage.id} from ${inboxMessage} where ${inboxMessage.agentId} = ${agentId} and ${inboxMessage.chatId} = ${threadId})`,
+});
+
 const markLooked = SqlSchema.findAll({
   Request: Schema.Struct({
     ...ThreadRequestSchema.fields,
@@ -45,11 +54,11 @@ const markLooked = SqlSchema.findAll({
     opened: Schema.Boolean,
   }),
   Result: TxidRowSchema,
-  execute: ({ userId, agentId, kind, threadId, now, opened }) =>
+  execute: ({ now, opened, ...thread }) =>
     Database.use((db) =>
       db
         .insert(threadRead)
-        .values({ userId, agentId, threadKind: kind, threadId, readThrough: now })
+        .values({ ...threadColumns(thread), readThrough: now })
         .onConflictDoUpdate({
           target: THREAD_KEY,
           set: {
@@ -64,15 +73,12 @@ const markLooked = SqlSchema.findAll({
 const markUnread = SqlSchema.findAll({
   Request: Schema.Struct({ ...ThreadRequestSchema.fields, through: Schema.Date }),
   Result: TxidRowSchema,
-  execute: ({ userId, agentId, kind, threadId, through }) =>
+  execute: ({ through, ...thread }) =>
     Database.use((db) =>
       db
         .insert(threadRead)
         .values({
-          userId,
-          agentId,
-          threadKind: kind,
-          threadId,
+          ...threadColumns(thread),
           readThrough: through,
           markedUnread: true,
         })
@@ -92,15 +98,12 @@ const setReminder = SqlSchema.findAll({
     messageId: Schema.NullOr(Schema.String),
   }),
   Result: TxidRowSchema,
-  execute: ({ userId, agentId, kind, threadId, at, through, messageId }) =>
+  execute: ({ at, through, messageId, ...thread }) =>
     Database.use((db) =>
       db
         .insert(threadRead)
         .values({
-          userId,
-          agentId,
-          threadKind: kind,
-          threadId,
+          ...threadColumns(thread),
           remindAt: at,
           remindThrough: through,
           remindMessageId: messageId,
@@ -143,11 +146,11 @@ const DONE_KEPT = sql`case when excluded.done_through is null then null else gre
 const setDone = SqlSchema.findAll({
   Request: Schema.Struct({ ...ThreadRequestSchema.fields, through: Schema.NullOr(Schema.Date) }),
   Result: TxidRowSchema,
-  execute: ({ userId, agentId, kind, threadId, through }) =>
+  execute: ({ through, ...thread }) =>
     Database.use((db) =>
       db
         .insert(threadRead)
-        .values({ userId, agentId, threadKind: kind, threadId, doneThrough: through })
+        .values({ ...threadColumns(thread), doneThrough: through })
         .onConflictDoUpdate({
           target: THREAD_KEY,
           set: { doneThrough: DONE_KEPT },

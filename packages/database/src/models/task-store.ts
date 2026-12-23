@@ -59,6 +59,7 @@ import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
 import { agentTable, type StoredArchive } from "../schemas/agent.js";
 import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
 import { inboxItem } from "../schemas/inbox.js";
+import { page } from "../schemas/page.js";
 import { conversations } from "../schemas/storage.js";
 import { task, taskNumberCounter } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
@@ -1741,6 +1742,9 @@ const followingAgentsAndInbox = Effect.fnUntraced(function* (
       .update(taskPageVersion)
       .set({ workspaceId: organizationId })
       .where(eq(taskPageVersion.taskId, taskId)),
+  );
+  yield* Database.use((db) =>
+    db.update(page).set({ organizationId }).where(eq(page.taskId, taskId)),
   );
 });
 
