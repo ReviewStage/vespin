@@ -33,11 +33,9 @@ import {
   type DataTableColumns,
   DataTableSkeleton,
 } from "@repo/ui/data-table";
-import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { AccountCell, AccountCellSkeleton } from "../accounts-table/accounts-table.js";
-import { useAdminDoors } from "../admin-doors.js";
-import { adminWorkspaceQuery, useAdminSignOut } from "../admin-queries.js";
+import { adminWorkspaceQuery, useAdminRead, useAdminSignOut } from "../admin-queries.js";
 import { type AdminScreenShell, adminReadView } from "../admin-read-view.js";
 import { AdminSection, STAT_LAYOUT, StatCards, type StatSpec } from "../charts/stat-card.js";
 import { ExternalLink } from "../chrome/external-links.js";
@@ -360,9 +358,8 @@ export function WorkspaceScreen({
   onBack: () => void;
   onOpenAccount: (id: string) => void;
 }): React.JSX.Element {
-  const { reads, gate } = useAdminDoors();
   const query = workspaceReadQuery(id);
-  const read = useQuery({ ...adminWorkspaceQuery(reads, query), enabled: !gate.heldAtGate?.() });
+  const { read, gate } = useAdminRead((reads) => adminWorkspaceQuery(reads, query));
   const withdraw = useAdminSignOut(onSignOut);
   const signOut = () => withdraw.mutate();
   const back: AdminWayBack = { tab: ADMIN_TAB.WORKSPACES, onBack };
