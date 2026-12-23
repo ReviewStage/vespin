@@ -38,7 +38,7 @@ export const openTaskAgent = (userId: string, organizationId: string, taskId: st
     const conversationId = randomUUID();
     yield* db
       .insert(conversations)
-      .values({ id: conversationId, userId, kind: CONVERSATION_KIND.AGENT });
+      .values({ id: conversationId, userId, organizationId, kind: CONVERSATION_KIND.AGENT });
     yield* db.insert(agentTable).values({
       id,
       organizationId,

@@ -26,6 +26,7 @@ import { oauthClient, user } from "../schemas/auth.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
 import { task } from "../schemas/task.js";
 import { InstantColumnSchema } from "./columns.js";
+import { workspaceOfTask } from "./parent-workspace.js";
 import { taskReachableBy } from "./workspace-store.js";
 
 export const DESCRIPTION_REVISION = {
@@ -100,7 +101,12 @@ const insertRevision = SqlSchema.findOne({
   }),
   Result: TxidRowSchema,
   execute: (revision) =>
-    Database.use((db) => db.insert(descriptionRevision).values(revision).returning(TXID_RETURNING)),
+    Database.use((db) =>
+      db
+        .insert(descriptionRevision)
+        .values({ ...revision, organizationId: workspaceOfTask(revision.taskId) })
+        .returning(TXID_RETURNING),
+    ),
 });
 
 const moveRevisionOn = SqlSchema.findOne({

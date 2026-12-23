@@ -644,14 +644,20 @@ const RuntimeColumnSchema = Schema.Literals(Object.values(CONVERSATION_RUNTIME))
 const PayerColumnSchema = agentPayerSchema;
 
 const insertAgentConversation = SqlSchema.findOne({
-  Request: Schema.Struct({ userId: Schema.String, runtime: RuntimeColumnSchema, now: Schema.Date }),
+  Request: Schema.Struct({
+    userId: Schema.String,
+    organizationId: Schema.String,
+    runtime: RuntimeColumnSchema,
+    now: Schema.Date,
+  }),
   Result: IdRowSchema,
-  execute: ({ userId, runtime, now }) =>
+  execute: ({ userId, organizationId, runtime, now }) =>
     Database.use((db) =>
       db
         .insert(conversations)
         .values({
           userId,
+          organizationId,
           kind: CONVERSATION_KIND.AGENT,
           runtime,
           createdAt: now,
@@ -2752,6 +2758,7 @@ export function createAgent(
 
         const conversation = yield* insertAgentConversation({
           userId,
+          organizationId,
           runtime: started.runtime,
           now,
         }).pipe(Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)));

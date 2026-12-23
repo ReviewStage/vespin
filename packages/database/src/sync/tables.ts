@@ -312,6 +312,7 @@ export const agentBootSync = defineSyncTable(agentBootTable, {
 export const voiceCallSync = defineSyncTable(voiceCallTable, {
   topics: [{ kind: TOPIC.AGENT, column: voiceCallTable.agentId }],
   ignore: [
+    voiceCallTable.organizationId,
     voiceCallTable.leaseEpoch,
     voiceCallTable.leaseUntil,
     voiceCallTable.toldSeq,
@@ -739,6 +740,7 @@ export const inboxMessageSync = defineSyncTable(inboxMessage, {
       ],
     },
   ],
+  ignore: [inboxMessage.organizationId],
   log: LOG.ROWS,
   logUpdatesOf: [
     inboxMessage.itemId,
@@ -816,7 +818,7 @@ export const automationRunSync = defineSyncTable(automationRun, {
 
 export const descriptionRevisionSync = defineSyncTable(descriptionRevision, {
   topics: [{ kind: TOPIC.TASK, column: descriptionRevision.taskId }],
-  ignore: [descriptionRevision.description],
+  ignore: [descriptionRevision.organizationId, descriptionRevision.description],
   log: LOG.EVERY,
 });
 
@@ -924,6 +926,7 @@ export const conversationsSync = defineSyncTable(conversations, {
     { kind: TOPIC.CONVERSATION, column: conversations.parentConversationId },
   ],
   ignore: [
+    conversations.organizationId,
     conversations.nextMessageSeq,
     conversations.nativeSequence,
     conversations.nativeProjection,

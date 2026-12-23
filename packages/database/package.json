@@ -106,6 +106,7 @@
     "./models/github-repository-reads": "./src/models/github-repository-reads.js",
     "./models/github-mention-store": "./src/models/github-mention-store.js",
     "./models/github-token-store": "./src/models/github-token-store.js",
+    "./models/parent-workspace": "./src/models/parent-workspace.js",
     "./models/pull-request-chapters-store": "./src/models/pull-request-chapters-store.js",
     "./models/push-device-store": "./src/models/push-device-store.js",
     "./models/red-pull-requests": "./src/models/red-pull-requests.js",

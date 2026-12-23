@@ -391,6 +391,15 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
           taskId: null,
           workspaceId,
         });
+
+        const messages = yield* Database.use((db) =>
+          db
+            .select({ organizationId: inboxMessage.organizationId })
+            .from(inboxMessage)
+            .where(eq(inboxMessage.itemId, posted.id)),
+        );
+
+        assert.deepEqual(messages, [{ organizationId: workspaceId }]);
         assert.equal(posted.waitsOn?.userId, userId);
         assert.deepEqual(
           (yield* memberAgentInboxItems(teammate, agent.agentId)).map((item) => item.id),
