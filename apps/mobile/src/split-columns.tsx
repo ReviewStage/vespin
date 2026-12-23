@@ -2,11 +2,13 @@ import {
   type BarAction,
   type ColumnWidth,
   GLYPH,
+  heldValue,
   listColumnWidth,
   PAGE_LEAST_WIDTH,
   Screen,
   ShowSidebarContext,
   SplitView,
+  useHeldValue,
 } from "@repo/ui-native";
 import {
   type NativeStackNavigationProp,
@@ -25,7 +27,6 @@ import {
   useEffect,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 import { Dimensions, useWindowDimensions } from "react-native";
 import type {
@@ -98,22 +99,10 @@ export function keepSplitHost(commands: SplitHostCommands | null): void {
   splitHost = commands;
 }
 
-let listAsks = 0;
-
-const listAskListeners = new Set<() => void>();
-
-function hearListAsks(listener: () => void): () => void {
-  listAskListeners.add(listener);
-
-  return () => {
-    listAskListeners.delete(listener);
-  };
-}
+const listAsks = heldValue(0);
 
 function askForList(): void {
-  listAsks += 1;
-
-  for (const listener of listAskListeners) listener();
+  listAsks.set(listAsks.read() + 1);
 }
 
 function isUpright(): boolean {
@@ -122,62 +111,30 @@ function isUpright(): boolean {
   return width < height;
 }
 
-let placesStanding = false;
-
-const placesListeners = new Set<() => void>();
-
-function subscribePlaces(listener: () => void): () => void {
-  placesListeners.add(listener);
-
-  return () => placesListeners.delete(listener);
-}
-
-function readPlacesStanding(): boolean {
-  return placesStanding;
-}
+const placesStanding = heldValue(false);
 
 export function useHoldPlacesStanding(standing: boolean): void {
   useEffect(() => {
-    placesStanding = standing;
-
-    for (const listener of placesListeners) listener();
+    placesStanding.set(standing);
   }, [standing]);
 }
 
 export function usePlacesStanding(): boolean {
-  return useSyncExternalStore(subscribePlaces, readPlacesStanding);
+  return useHeldValue(placesStanding);
 }
 
-let sheetCovers = false;
-
-const sheetCoverListeners = new Set<() => void>();
-
-function subscribeSheetCovers(listener: () => void): () => void {
-  sheetCoverListeners.add(listener);
-
-  return () => sheetCoverListeners.delete(listener);
-}
-
-function readSheetCovers(): boolean {
-  return sheetCovers;
-}
-
-function standSheetCovers(covered: boolean): void {
-  sheetCovers = covered;
-
-  for (const listener of sheetCoverListeners) listener();
-}
+const sheetCovers = heldValue(false);
 
 export function useHoldSheetCovers(covered: boolean): void {
   useEffect(() => {
-    standSheetCovers(covered);
+    sheetCovers.set(covered);
 
-    return () => standSheetCovers(false);
+    return () => sheetCovers.set(false);
   }, [covered]);
 }
 
 export function useSheetCovers(): boolean {
-  return useSyncExternalStore(subscribeSheetCovers, readSheetCovers);
+  return useHeldValue(sheetCovers);
 }
 
 export function showPickedPage(): void {
@@ -386,7 +343,7 @@ export function useSplitSidebar(listAside: boolean) {
     };
   }, []);
 
-  const asks = useSyncExternalStore(hearListAsks, () => listAsks);
+  const asks = useHeldValue(listAsks);
   const answered = useRef(0);
 
   useEffect(() => {
