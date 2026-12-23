@@ -1884,13 +1884,13 @@ function machineOver(
         if (!hasRepository(agent) && setUpDue) yield* openWorkingFolder(checkoutIn(place));
         const checkedOut = hasRepository(agent) && !setUpDue && (yield* checkoutRecorded(place));
 
-        if (hasRepository(agent) && !checkedOut)
+        if (hasRepository(agent) && !checkedOut) {
           yield* checkoutForgotten(place.session, place.name);
+          yield* readiedForgotten(place.session, place.name);
+        }
 
         const restored =
           hasRepository(agent) && !checkedOut && (yield* ownCheckoutRestored(place, target, agent));
-
-        if (restored) yield* readiedForgotten(place.session, place.name);
 
         if (hasRepository(agent) && !checkedOut) yield* checkedOutRecorded(readiedPlaceOf(place));
 
