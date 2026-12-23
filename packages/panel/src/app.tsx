@@ -42,6 +42,7 @@ import {
 } from "react";
 import { PreferencesWorkspaceProvider } from "./account-choices.js";
 import { actMutation } from "./act-mutations.js";
+import { ActorAgentCardProvider } from "./actor-agent-card.js";
 import { useAdminRoute } from "./admin/admin-route.js";
 import { adminViewOfLink } from "./admin/routing.js";
 import { useAgentRoute } from "./agent-route.js";
@@ -110,6 +111,7 @@ import { ShellRoomContext, type StageRoom, useStageRoom } from "./stage-room.js"
 import { useSteadyDoor } from "./steady-door.js";
 import { useTaskListCollections } from "./task-list-collections.js";
 import { useTaskRoute } from "./task-route.js";
+import { AgentHoverCard } from "./tasks/agent-ref.js";
 import { useHandedDropsOwner } from "./tasks/handed-drops.js";
 import { MediaCommentsProvider } from "./tasks/media-comments-context.js";
 import { MessageRevealProvider } from "./tasks/message-links.js";
@@ -278,11 +280,13 @@ export function App(): React.JSX.Element {
     <TimeTicks>
       <WindowAccountContext value={accountKey}>
         <MediaCommentsProvider value={mediaComments}>
-          {landed ? (
-            <RoutedExitsProvider>
-              <AppWindow />
-            </RoutedExitsProvider>
-          ) : null}
+          <ActorAgentCardProvider value={AgentHoverCard}>
+            {landed ? (
+              <RoutedExitsProvider>
+                <AppWindow />
+              </RoutedExitsProvider>
+            ) : null}
+          </ActorAgentCardProvider>
         </MediaCommentsProvider>
       </WindowAccountContext>
     </TimeTicks>
