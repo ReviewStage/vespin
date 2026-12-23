@@ -1,6 +1,5 @@
-import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";
@@ -49,19 +48,19 @@ it.layer(getTestDB())("a workspace drive's repositories", (it) => {
           BUILT,
         );
 
-        assert.deepEqual(yield* workspaceDriveRepositories(workspace, HOME), ["acme/relay"]);
-        assert.deepEqual(yield* workspaceDriveFailures(workspace, HOME, BUILT), [
+        expect(yield* workspaceDriveRepositories(workspace, HOME)).toEqual(["acme/relay"]);
+        expect(yield* workspaceDriveFailures(workspace, HOME, BUILT)).toEqual([
           { repository: "acme/monolith", failure: "fatal: early EOF" },
         ]);
-        assert.deepEqual(yield* workspaceDriveFailures(workspace, HOME, REBUILT), []);
+        expect(yield* workspaceDriveFailures(workspace, HOME, REBUILT)).toEqual([]);
 
         yield* recordWorkspaceDriveRepositories(workspace, HOME, ["acme/monolith"], REBUILT);
 
-        assert.deepEqual(yield* workspaceDriveRepositories(workspace, HOME), [
+        expect(yield* workspaceDriveRepositories(workspace, HOME)).toEqual([
           "acme/monolith",
           "acme/relay",
         ]);
-        assert.deepEqual(yield* workspaceDriveFailures(workspace, HOME, BUILT), []);
+        expect(yield* workspaceDriveFailures(workspace, HOME, BUILT)).toEqual([]);
       }),
   );
 
@@ -91,10 +90,7 @@ it.layer(getTestDB())("a workspace drive's repositories", (it) => {
 
       const found = yield* activeWorkspacesWithRepositories(REBUILT);
 
-      assert.deepEqual(
-        found.filter((each) => each === dormant || each === active),
-        [active],
-      );
+      expect(found.filter((each) => each === dormant || each === active)).toEqual([active]);
     }),
   );
 
@@ -111,14 +107,11 @@ it.layer(getTestDB())("a workspace drive's repositories", (it) => {
       );
       yield* forgetWorkspaceDriveRepositories(workspace, SECOND_HOME, ["acme/relay"]);
 
-      assert.deepEqual(
-        [
-          yield* workspaceDriveRepositories(workspace, HOME),
-          yield* workspaceDriveRepositories(workspace, SECOND_HOME),
-          yield* workspaceDriveFailures(workspace, HOME, BUILT),
-        ],
-        [["acme/relay"], ["acme/monolith"], []],
-      );
+      expect([
+        yield* workspaceDriveRepositories(workspace, HOME),
+        yield* workspaceDriveRepositories(workspace, SECOND_HOME),
+        yield* workspaceDriveFailures(workspace, HOME, BUILT),
+      ]).toEqual([["acme/relay"], ["acme/monolith"], []]);
     }),
   );
 });
