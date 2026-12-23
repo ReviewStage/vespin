@@ -27,10 +27,7 @@ import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 
 export const COPY_MINE_WORDS = "Copy my text";
 
-export function problemOf(
-  editor: DocumentEditor,
-  conflict: string | undefined,
-): string | undefined {
+function problemOf(editor: DocumentEditor, conflict: string | undefined): string | undefined {
   if (conflict !== undefined) return conflict;
 
   const past = editor.draft.length > TASK_BOUNDS.MAX_BODY_CHARS;
@@ -38,7 +35,7 @@ export function problemOf(
   return past && editor.state.kind === DOCUMENT_EDITOR_STATE.FAILED ? editor.state.note : undefined;
 }
 
-export function refusalOf(
+function refusalOf(
   editor: DocumentEditor,
   answer: TasksEditAnswer,
   readerId: string | undefined,
@@ -51,7 +48,7 @@ export function refusalOf(
   return state.kind === DOCUMENT_EDITOR_STATE.FAILED ? state.note : undefined;
 }
 
-export function copyMine(words: string): void {
+function copyMine(words: string): void {
   setStringAsync(words)
     .then(() => buzz(BUZZ.LIGHT))
     .catch((cause: unknown) => {
@@ -60,14 +57,14 @@ export function copyMine(words: string): void {
     });
 }
 
-export interface DescriptionSaveSettled {
+interface DescriptionSaveSettled {
   readonly settled: DocumentEditor;
   readonly went: boolean;
   readonly standing: boolean;
   readonly save: (request?: DescriptionEditRequest) => void;
 }
 
-export interface UseDescriptionSaveOptions {
+interface UseDescriptionSaveOptions {
   readonly taskId: string | undefined;
   readonly body: string;
   readonly went?: Buzz | undefined;
@@ -75,7 +72,7 @@ export interface UseDescriptionSaveOptions {
   readonly onTookTheirs: () => void;
 }
 
-export interface DescriptionSave {
+interface DescriptionSave {
   readonly editor: DocumentEditor;
   readonly live: RefObject<DocumentEditor>;
   readonly conflict: boolean;
