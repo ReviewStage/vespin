@@ -34,8 +34,10 @@ import {
 } from "./dictation-audio.js";
 import { useHostActs } from "./host/host-provider.js";
 import { rigDictationPower } from "./rig-dictation-power.js";
+import { useCallStands } from "./voice-call.js";
 
 const DICTATION_NOTE = {
+  ON_CALL: "Not while you're on a call.",
   MICROPHONE_DENIED: `${PRODUCT_NAME} cannot use the microphone. Allow it in Settings › ${PRODUCT_NAME} › Microphone.`,
   MICROPHONE_FAILED: "The microphone could not be opened.",
   NO_WORDS: "No words were heard.",
@@ -102,6 +104,7 @@ export interface Dictation {
 
 export function useDictation(words: string, onWords: (words: string) => void): Dictation {
   const acts = useHostActs();
+  const calling = useCallStands();
   const recorder = useAudioRecorder(RECORDING);
 
   const sessionRef = useRef<DictationSession | null>(null);
@@ -122,11 +125,13 @@ export function useDictation(words: string, onWords: (words: string) => void): D
   const held = useRef(words);
   const onWordsRef = useRef(onWords);
   const actsRef = useRef(acts);
+  const callingRef = useRef(calling);
   useEffect(() => {
     held.current = words;
     onWordsRef.current = onWords;
     actsRef.current = acts;
-  }, [acts, onWords, words]);
+    callingRef.current = calling;
+  }, [acts, calling, onWords, words]);
 
   useEffect(() => {
     void dictationPermission.warm();
@@ -140,11 +145,13 @@ export function useDictation(words: string, onWords: (words: string) => void): D
       maxDurationMs: DICTATION_BOUNDS.MAX_DURATION_MS,
       autoStopMs: AUTO_STOP_MS,
       notes: {
+        onCall: DICTATION_NOTE.ON_CALL,
         denied: DICTATION_NOTE.MICROPHONE_DENIED,
         micFailed: DICTATION_NOTE.MICROPHONE_FAILED,
         noWords: DICTATION_NOTE.NO_WORDS,
         failed: DICTATION_NOTE.FAILED,
       },
+      callStands: () => callingRef.current,
       dropClip,
       transcribe: async (uri, durationMs) => {
         const audio = await new File(uri).base64();
