@@ -6,6 +6,7 @@ import {
   AGENT_STATUS,
   type AgentTranscriptMessage,
   type ListedAgent,
+  MANAGER_ROLE,
 } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -130,7 +131,11 @@ const TRANSCRIPT: readonly AgentTranscriptMessage[] = [
 
 const roots: Root[] = [];
 
-function managerPageState(landed: boolean, developer = false): Partial<ListedAppState> {
+function managerPageState(
+  landed: boolean,
+  developer = false,
+  agent: ListedAgent = MANAGER,
+): Partial<ListedAppState> {
   const chat = { rows: { messages: [ROOT_MESSAGE] }, kept: true } as const;
 
   const thread = {
@@ -143,7 +148,7 @@ function managerPageState(landed: boolean, developer = false): Partial<ListedApp
     ...(settings === undefined
       ? undefined
       : { settings: { ...settings, stored: { ...settings.stored, developerMode: developer } } }),
-    tasks: { ...IDLE_TASKS_VIEW, taskAgents: [MANAGER] },
+    tasks: { ...IDLE_TASKS_VIEW, taskAgents: [agent] },
     [LIVE_READ.MANAGER_CHAT]: landed ? { [MANAGER.id]: chat } : {},
     [LIVE_READ.MANAGER_CHAT_THREAD]: landed ? { [MANAGER.id]: thread } : {},
     [LIVE_READ.INBOX_ITEMS]: {
@@ -158,12 +163,13 @@ async function mountManagerPage(
   onRevealed: (ask: number) => void = () => undefined,
   developer = false,
   address = `/acme/agent/${MANAGER.id}`,
+  agent: ListedAgent = MANAGER,
 ) {
   fakeActs({
     act: () => Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." }),
   });
 
-  handState({}, managerPageState(landed, developer));
+  handState({}, managerPageState(landed, developer, agent));
 
   pushedTranscripts(() => [
     {
@@ -180,7 +186,7 @@ async function mountManagerPage(
   let pageTasks = tasksControl({
     shown: true,
     workspace: ACME,
-    listedAgents: [MANAGER],
+    listedAgents: [agent],
     me: READER.userId,
     onMessageRevealed: onRevealed,
   });
@@ -190,7 +196,7 @@ async function mountManagerPage(
   const places = createRoute({ getParentRoute: () => root, id: "places" });
   const workspace = createRoute({ getParentRoute: () => places, path: "/$workspace" });
 
-  const agent = createRoute({
+  const agentRoute = createRoute({
     getParentRoute: () => workspace,
     path: "agent/$agentId",
     component: function AgentRouted() {
@@ -200,11 +206,11 @@ async function mountManagerPage(
     },
   });
 
-  const agentIndex = createRoute({ getParentRoute: () => agent, path: "/" });
+  const agentIndex = createRoute({ getParentRoute: () => agentRoute, path: "/" });
 
   const router = createRouter({
     routeTree: root.addChildren([
-      places.addChildren([workspace.addChildren([agent.addChildren([agentIndex])])]),
+      places.addChildren([workspace.addChildren([agentRoute.addChildren([agentIndex])])]),
     ]),
     history,
   });
@@ -330,6 +336,24 @@ test("leaving a Manager with an open thread and returning focuses the main chat 
   await settleFrames();
 
   expect(threadPane?.contains(document.activeElement)).toBe(true);
+});
+
+test.each([
+  {
+    whose: "a Chief of Staff's",
+    agent: { managerRole: MANAGER_ROLE.CHIEF_OF_STAFF },
+    tagged: true,
+  },
+  { whose: "a private Manager's", agent: { isPrivate: true }, tagged: true },
+  { whose: "a public Manager's", agent: {}, tagged: false },
+])("$whose page header says Private: $tagged", async ({ agent, tagged }) => {
+  const { container } = await mountManagerPage(true, undefined, false, undefined, {
+    ...MANAGER,
+    ...agent,
+  });
+
+  expect(container.querySelector("h1")?.textContent).toContain(MANAGER.title);
+  expect(container.textContent?.includes("Private")).toBe(tagged);
 });
 
 test("a Manager's address naming a Mail item opens on its Inbox tab", async () => {
