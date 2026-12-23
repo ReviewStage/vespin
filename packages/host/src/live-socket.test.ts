@@ -8,8 +8,9 @@ import type {
   TerminalSocketArrival,
   TerminalSocketOpening,
 } from "@repo/features/relay-socket";
-import { type Cause, Deferred, Effect, Fiber, Queue, Schema, Stream } from "effect";
+import { type Cause, Deferred, Effect, Fiber, Latch, Queue, Schema, Stream } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { TestClock } from "effect/testing";
 import { liveSocketClient } from "./live-socket.js";
 
 const SERVICE = "https://app.test";
@@ -56,12 +57,14 @@ const scriptedSocket = Effect.gen(function* () {
 type Scripted = Effect.Success<typeof scriptedSocket>;
 
 const scriptedRelay = Effect.gen(function* () {
+  const gate = yield* Latch.make(true);
   const opened = yield* Queue.unbounded<Scripted>();
   const addresses: string[] = [];
 
   const open: OpenTerminalSocket = (url, headers) =>
     Effect.gen(function* () {
       addresses.push(`${url} ${headers.authorization ?? ""}`);
+      yield* gate.await;
       const scripted = yield* scriptedSocket;
       yield* Effect.addFinalizer(() =>
         Effect.andThen(
@@ -76,7 +79,7 @@ const scriptedRelay = Effect.gen(function* () {
       return scripted.opening;
     });
 
-  return { open, opened: Queue.take(opened), addresses };
+  return { open, opened: Queue.take(opened), addresses, gate };
 });
 
 function scriptedHttp() {
@@ -159,6 +162,49 @@ it.effect(
           true,
           "the socket whose credential was refused is closed",
         );
+      }),
+    ),
+);
+
+it.effect(
+  "a rotating socket keeps answering live reads until its replacement opens, and one too old to answer is not asked",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { relay, http, poll } = yield* subject;
+        const overSocket = { status: 200, text: "{}" };
+
+        yield* Fiber.join(yield* poll);
+        const first = yield* relay.opened;
+        yield* first.reading;
+        assert.equal(http.asked.length, 1);
+
+        yield* TestClock.adjust("725 seconds");
+        yield* relay.gate.close;
+
+        for (let asks = 0; asks < 2; asks++) {
+          const polled = yield* poll;
+          const ask = yield* first.asked;
+          yield* first.answer(ask.id, 200, "{}");
+          assert.deepEqual(yield* Fiber.join(polled), overSocket);
+        }
+
+        yield* relay.gate.open;
+        const second = yield* relay.opened;
+        yield* second.reading;
+
+        const polled = yield* poll;
+        const ask = yield* second.asked;
+        yield* second.answer(ask.id, 200, "{}");
+        assert.deepEqual(yield* Fiber.join(polled), overSocket);
+        assert.equal(http.asked.length, 1, "no read went over HTTP while the socket rotated");
+
+        assert.equal(first.state.closed, false);
+        yield* TestClock.adjust("40 seconds");
+        assert.equal(first.state.closed, true, "the rotated socket is closed once drained");
+
+        yield* TestClock.adjust("800 seconds");
+        assert.deepEqual(yield* Fiber.join(yield* poll), { status: 200, text: HTTP_BODY });
       }),
     ),
 );
