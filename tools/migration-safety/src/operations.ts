@@ -3,6 +3,7 @@ import { type Statement, TOKEN, type Token } from "./tokens.ts";
 export const OPERATION = {
   CREATE_TABLE: "create-table",
   RENAME_TABLE: "rename-table",
+  RENAME_COLUMN: "rename-column",
   CREATE_INDEX: "create-index",
   ADD_CONSTRAINT: "add-constraint",
   ADD_COLUMN: "add-column",
@@ -40,6 +41,11 @@ export interface AddedConstraint {
 export type Operation =
   | { readonly kind: typeof OPERATION.CREATE_TABLE; readonly table: string }
   | { readonly kind: typeof OPERATION.RENAME_TABLE; readonly table: string; readonly to: string }
+  | {
+      readonly kind: typeof OPERATION.RENAME_COLUMN;
+      readonly table: string;
+      readonly column: string;
+    }
   | {
       readonly kind: typeof OPERATION.CREATE_INDEX;
       readonly table: string;
@@ -226,8 +232,10 @@ function constraintOf(tokens: readonly Token[]): AddedConstraint {
     return { type: CONSTRAINT.NOT_NULL, notValid, requires: reader.name() };
   }
 
-  const buildsIndex =
-    reader.peeks("unique", "primary", "exclude") && !hasWords(flat, "using", "index");
+  const attachesIndex =
+    hasWords(flat, "using", "index") && !hasWords(flat, "using", "index", "tablespace");
+
+  const buildsIndex = reader.peeks("unique", "primary", "exclude") && !attachesIndex;
 
   return {
     type: buildsIndex ? CONSTRAINT.INDEX : CONSTRAINT.OTHER,
@@ -345,6 +353,12 @@ function tableAction(table: string, tokens: readonly Token[]): Operation {
 
   if (reader.words("rename", "to")) {
     return { kind: OPERATION.RENAME_TABLE, table, to: reader.name() };
+  }
+
+  if (reader.words("rename") && !reader.peeks("constraint")) {
+    reader.words("column");
+
+    return { kind: OPERATION.RENAME_COLUMN, table, column: reader.name() };
   }
 
   if (reader.words("validate", "constraint")) {

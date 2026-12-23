@@ -7,7 +7,7 @@ import {
   type Operation,
   operationsOf,
 } from "./operations.ts";
-import { readStatements, type Statement } from "./tokens.ts";
+import { readStatements, type Statement, type Token } from "./tokens.ts";
 
 export const RULE = {
   INDEX: "index-in-transaction",
@@ -111,26 +111,28 @@ function constraintBroken({ type, notValid }: AddedConstraint): Broken | undefin
 }
 
 function dropBroken(operation: Operation, tables: Tables, declared: () => Declared): Broken[] {
-  if (operation.kind !== OPERATION.DROP_TABLE && operation.kind !== OPERATION.DROP_COLUMN) {
-    return [];
-  }
+  const wholeTable =
+    operation.kind === OPERATION.DROP_TABLE || operation.kind === OPERATION.RENAME_TABLE;
 
+  const oneColumn =
+    operation.kind === OPERATION.DROP_COLUMN || operation.kind === OPERATION.RENAME_COLUMN;
+
+  if (!wholeTable && !oneColumn) return [];
   const table = tables.nameBefore(operation.table);
 
   if (table === undefined) return [];
 
-  const standing =
-    operation.kind === OPERATION.DROP_TABLE
-      ? declared().tables.has(table)
-      : declared().columnTypes.get(table)?.has(operation.column);
+  const standing = wholeTable
+    ? declared().tables.has(table)
+    : declared().columnTypes.get(table)?.has(operation.column);
 
   if (!standing) return [];
-  const name = operation.kind === OPERATION.DROP_TABLE ? table : `${table}.${operation.column}`;
+  const name = wholeTable ? table : `${table}.${operation.column}`;
 
   return [
     {
       rule: RULE.DROP,
-      message: `${name} is still declared in the previous snapshot, so the running deployment may read it: remove it from the schema module first, and drop it in a later migration`,
+      message: `${name} is still declared in the previous snapshot, so the running deployment may read it: remove it from the schema module first, and drop it in a later migration; in place of a rename, add the new name beside it`,
     },
   ];
 }
@@ -225,6 +227,17 @@ interface Block {
 const WRITES: ReadonlySet<string> = new Set(["insert", "update", "delete", "merge"]);
 const NOT_A_WRITE_AFTER: ReadonlySet<string> = new Set(["on", "for", "key"]);
 
+function commitsInLoop(tokens: readonly Token[]): boolean {
+  let loops = 0;
+
+  return tokens.some((token, index) => {
+    if (hasWords([token], "loop"))
+      loops += hasWords(tokens.slice(index - 1, index), "end") ? -1 : 1;
+
+    return loops > 0 && hasWords([token], "commit");
+  });
+}
+
 function readBlock(body: string): Block {
   const tokens = readStatements(body).flatMap((statement) => statement.tokens);
 
@@ -235,7 +248,7 @@ function readBlock(body: string): Block {
         WRITES.has(token.text) &&
         !NOT_A_WRITE_AFTER.has(tokens[index - 1]?.text ?? ""),
     ),
-    commits: hasWords(tokens, "commit"),
+    commits: commitsInLoop(tokens),
     alters: hasWords(tokens, "alter", "table") || hasWords(tokens, "lock", "table"),
   };
 }
@@ -261,7 +274,6 @@ function runsAgain(operation: Operation): boolean {
 
     case OPERATION.CLUSTER:
     case OPERATION.VACUUM:
-    case OPERATION.CALL:
     case OPERATION.SESSION:
       return true;
     default:
@@ -408,5 +420,13 @@ export function checkMigrations(directory: string, baseline: readonly string[]):
 
   return migrations.names
     .filter((name) => !known.has(name))
-    .flatMap((name) => checkFolder(migrations, migrations.read(name)));
+    .flatMap((name) => {
+      try {
+        return checkFolder(migrations, migrations.read(name));
+      } catch (cause) {
+        const reason = cause instanceof Error ? cause.message : String(cause);
+
+        throw new Error(`${name} cannot be checked: ${reason}`, { cause });
+      }
+    });
 }

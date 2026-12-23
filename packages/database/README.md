@@ -59,11 +59,12 @@ An online folder opens with `-- vespin:online <table>…`
 (`online-header-malformed`). It holds only statements that are safe to run again
 (`online-not-idempotent`), and no exclusive lock
 beside a backfill (`online-lock-with-backfill`). A `DO` block that writes rows
-commits each batch.
+commits inside its loop, and a `CALL` needs a marker, since the check cannot see
+its procedure.
 
-In both, `drop-still-declared` refuses dropping a table or column the parent
-snapshot still declares: remove it from the schema module in one deploy, and
-drop it in a later one. The check cannot see deploys, so two folders in one
+In both, `drop-still-declared` refuses dropping or renaming a table or column
+the parent snapshot still declares: remove it from the schema module in one
+deploy, and drop it in a later one. The check cannot see deploys, so two folders in one
 pull request pass it. It does not read the body of a `DO` block in an ordinary
 folder. `CLUSTER` and `VACUUM FULL` are always refused.
 
