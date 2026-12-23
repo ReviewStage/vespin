@@ -139,6 +139,11 @@ Every token is a `--ui-*` custom property under `src/tokens/`.
   utilities, as the desktop's `tailwind.css`, the web's `app.css`, and the
   catalog's `catalog.css` do, so the utilities `@repo/ui`'s components spell
   are compiled.
+- **Keyboard modality** (`keyboard-modality.ts`): an app calls
+  `useKeyboardModality` once at its root. It sets `data-keyboard` on the
+  document root when Tab or an arrow key moves focus and clears it on a
+  press. Rows, tabs, and hints read it to show on keyboard focus what they
+  show on hover, and without the call they never do.
 - **Placement hooks**: the few properties an app may set on a component's
   container, each the one way a measurement of the app's reaches inside.
   `--ui-combobox-list-max` caps a `ComboboxList`'s height (280px where
