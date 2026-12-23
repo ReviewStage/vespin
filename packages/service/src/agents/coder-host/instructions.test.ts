@@ -143,6 +143,14 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
       }),
   );
 
+  it.effect("an agent is told to name a task by its link, never by its key", () =>
+    Effect.gen(function* () {
+      expect(yield* cloudCoderInstructions("acme/relay")).toContain(
+        "Name a task by that link every time you name one: never its key",
+      );
+    }),
+  );
+
   it.effect(
     "a cloud agent in a repository is told how to wait for, or clone, a checkout still being copied in the background, and one in no repository is not",
     () =>
