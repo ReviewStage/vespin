@@ -54,9 +54,7 @@ import {
   Chip,
   ChipName,
   ChoiceBar,
-  COLLECTION_STATE,
   CollectionPage,
-  type CollectionState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
   GAP,
@@ -172,6 +170,7 @@ import type { NamedManager } from "./tasks-page-managers.js";
 import {
   assigneeFor,
   assigneeWords,
+  collectionState,
   OlderCompleted,
   TasksEmpty,
   type TasksViewFrame,
@@ -183,16 +182,6 @@ import { useTaskDrag } from "./use-row-drag.js";
 const READING_LINE = loadingWords(TERM.TASK.many);
 
 const UNREAD_LINE = readFailedWords(`your ${TERM.TASK.many}`);
-
-function boardState(tasks: TasksControl, empty: boolean): CollectionState {
-  if (tasks.listFailed && empty) return COLLECTION_STATE.ERROR;
-
-  if (!tasks.listRead && !tasks.listFailed) {
-    return tasks.listKept ? COLLECTION_STATE.KEPT : COLLECTION_STATE.LOADING;
-  }
-
-  return empty ? COLLECTION_STATE.EMPTY : COLLECTION_STATE.READY;
-}
 
 const CARD_HANDLE = CARD_PRESS_SELECTOR;
 
@@ -945,7 +934,7 @@ export function TasksBoard({
       label={title}
       toolbar={frame.toolbar}
       filters={filters}
-      state={boardState(tasks, listed.length === 0)}
+      state={collectionState(tasks, listed.length === 0)}
       loadingLabel={READING_LINE}
       empty={<TasksEmpty icon={<SquareKanbanIcon />} />}
       error={
