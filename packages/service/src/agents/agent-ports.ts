@@ -18,6 +18,7 @@ import {
 import { PageLinks, type PageSandbox } from "../pages/page-links.js";
 import { previewNameOfAgent, previewOrigin } from "../previews/preview-links.js";
 import { withPlacedRecordedSandbox, withRecordedSandbox } from "./agent-sandbox-open.js";
+import { SANDBOX_BROWSER } from "./browser/sandbox-browser.js";
 import { runsInSandbox, sandboxLacks } from "./machine/in-sandbox.js";
 import { isSandboxServicePort } from "./sandbox-port-proxy.js";
 import { recordedSandboxBeat, recordedSandboxBeatReleased } from "./sandbox-use.js";
@@ -151,7 +152,10 @@ export function shareAgentPort(
   AgentSandbox | DatabaseServices | PageLinks
 > {
   return Effect.gen(function* () {
-    if (isSandboxServicePort(port)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+    if (isSandboxServicePort(port) || port === SANDBOX_BROWSER.DEVTOOLS_PORT) {
+      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+    }
+
     const sessionId = yield* routedSession(userId, id);
     const { sandbox: links } = yield* PageLinks;
 
