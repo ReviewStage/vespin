@@ -2,8 +2,8 @@
 -- into "sandbox_presence". Reads and writes stay on the old tables; triggers keep the new ones equal to them, so the
 -- deployment before this one, which serves until this build is promoted, is mirrored too.
 -- "agent_sandbox_terminal" is not carried over: nothing reads it.
--- The locks hold writes to the four old tables from before the backfill reads them until the triggers commit.
-LOCK TABLE "agent_sandbox_beat", "agent_sandbox", "host_sandbox", "sandbox_owner" IN SHARE ROW EXCLUSIVE MODE;
+-- The locks hold writes to the tables mirrored from before the backfill reads them until the triggers commit.
+LOCK TABLE "agent_sandbox_beat", "agent_sandbox", "host_sandbox", "sandbox_owner", "agent_session_sandbox" IN SHARE ROW EXCLUSIVE MODE;
 --> statement-breakpoint
 ALTER TABLE "sandbox_presence" SET (fillfactor = 70);
 --> statement-breakpoint
@@ -124,5 +124,7 @@ CREATE TRIGGER "sandbox_mirror" AFTER INSERT OR UPDATE OR DELETE ON "agent_sandb
 CREATE TRIGGER "sandbox_mirror" AFTER INSERT OR UPDATE OR DELETE ON "host_sandbox" FOR EACH ROW EXECUTE FUNCTION "sandbox_mirror"('name');
 --> statement-breakpoint
 CREATE TRIGGER "sandbox_mirror" AFTER INSERT OR UPDATE OR DELETE ON "sandbox_owner" FOR EACH ROW EXECUTE FUNCTION "sandbox_mirror"('sandbox_name');
+--> statement-breakpoint
+CREATE TRIGGER "sandbox_mirror" AFTER INSERT OR UPDATE OF "instance_id", "provider" ON "agent_session_sandbox" FOR EACH ROW EXECUTE FUNCTION "sandbox_mirror"('instance_id');
 --> statement-breakpoint
 CREATE TRIGGER "sandbox_presence_mirror" AFTER INSERT OR UPDATE OR DELETE ON "agent_sandbox_beat" FOR EACH ROW EXECUTE FUNCTION "sandbox_presence_mirror"();

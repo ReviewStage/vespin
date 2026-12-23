@@ -24,6 +24,7 @@ import {
   recordAgentSandboxBooting,
   recordAgentSandboxReplaced,
 } from "../agent-sandboxes.js";
+import { adoptedSessionSandbox } from "../agent-session-sandboxes.js";
 import { markHostSandboxWanted, recordHostSandbox } from "../host-sandboxes.js";
 import {
   recordAgentSandboxOwner,
@@ -85,6 +86,20 @@ it.layer(getTestDB())("a sandbox's one identity", (it) => {
         },
       ]);
       expect(yield* drift).toEqual([]);
+    }),
+  );
+
+  it.effect("takes its provider from the session that adopts it", () =>
+    Effect.gen(function* () {
+      const { agentId, name } = yield* agentBox;
+
+      yield* recordAgentSandboxBooting(agentId, name, MADE);
+      yield* adoptedSessionSandbox(
+        { sessionId: randomUUID(), agentId, recordedAt: USED },
+        { provider: SANDBOX_PROVIDER.VERCEL, namespace: "", instanceId: name },
+      );
+
+      expect(yield* identityOf(name)).toMatchObject([{ provider: SANDBOX_PROVIDER.VERCEL }]);
     }),
   );
 
