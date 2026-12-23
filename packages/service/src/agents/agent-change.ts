@@ -21,7 +21,7 @@ import {
   type TaskArchivedAgent,
   type TaskDoneArchive,
 } from "@repo/database/models/task-store";
-import { writeReceiptKept } from "@repo/database/models/write-receipts";
+import { withWriteReceipt } from "@repo/database/models/write-receipts";
 import type { StoreWriter } from "@repo/database/models/writer";
 import type { StoredArchive } from "@repo/database/schemas/agent";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
@@ -40,7 +40,6 @@ import type { ModelChoice } from "@repo/features/models-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { failureKind } from "@repo/runtime/effect";
 import { Data, Effect, Option, Result } from "effect";
-import { SqlClient } from "effect/sql";
 import { recordServerEvent, SERVER_AGENT_SETTING, SERVER_EVENT } from "../events/server-events.js";
 import {
   HOSTED_REFUSAL,
@@ -132,59 +131,53 @@ const writtenChanges = (
   changes: AgentChanges,
   choice?: ModelChoice,
 ) =>
-  Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        const kept = (changed: Option.Option<AgentCommitted>) =>
-          Option.isSome(changed)
-            ? Effect.succeed(changed.value)
-            : Effect.fail(new AgentChangeLost());
+  withWriteReceipt(
+    Effect.gen(function* () {
+      const kept = (changed: Option.Option<AgentCommitted>) =>
+        Option.isSome(changed) ? Effect.succeed(changed.value) : Effect.fail(new AgentChangeLost());
 
-        const { title, pinned, position, disabledServers, permissionMode, face } = changes;
-        const { instructions } = changes;
-        let last: AgentCommitted = { agent };
+      const { title, pinned, position, disabledServers, permissionMode, face } = changes;
+      const { instructions } = changes;
+      let last: AgentCommitted = { agent };
 
-        if (choice !== undefined) {
-          yield* choiceStandsOnHarness(agent, choice);
-          last = yield* kept(yield* updateAgentChoiceCommitted(userId, agent.id, choice));
-        }
+      if (choice !== undefined) {
+        yield* choiceStandsOnHarness(agent, choice);
+        last = yield* kept(yield* updateAgentChoiceCommitted(userId, agent.id, choice));
+      }
 
-        if (title !== undefined) {
-          last = yield* kept(
-            yield* renameAgentCommitted(userId, agent.id, title.length === 0 ? null : title),
-          );
-        }
+      if (title !== undefined) {
+        last = yield* kept(
+          yield* renameAgentCommitted(userId, agent.id, title.length === 0 ? null : title),
+        );
+      }
 
-        if (pinned !== undefined) {
-          last = yield* kept(yield* pinAgentCommitted(userId, agent.id, pinned, position));
-        }
+      if (pinned !== undefined) {
+        last = yield* kept(yield* pinAgentCommitted(userId, agent.id, pinned, position));
+      }
 
-        if (disabledServers !== undefined) {
-          last = yield* kept(yield* updateAgentServersCommitted(userId, agent.id, disabledServers));
-        }
+      if (disabledServers !== undefined) {
+        last = yield* kept(yield* updateAgentServersCommitted(userId, agent.id, disabledServers));
+      }
 
-        if (permissionMode !== undefined) {
-          last = yield* kept(
-            yield* updateAgentPermissionModeCommitted(userId, agent.id, permissionMode),
-          );
-        }
+      if (permissionMode !== undefined) {
+        last = yield* kept(
+          yield* updateAgentPermissionModeCommitted(userId, agent.id, permissionMode),
+        );
+      }
 
-        if (face !== undefined) {
-          last = yield* kept(yield* updateManagerFaceCommitted(userId, agent.id, face));
-        }
+      if (face !== undefined) {
+        last = yield* kept(yield* updateManagerFaceCommitted(userId, agent.id, face));
+      }
 
-        if (instructions !== undefined) {
-          const stored =
-            instructions.length === 0 ? (isChiefOfStaff(agent) ? "" : null) : instructions;
+      if (instructions !== undefined) {
+        const stored =
+          instructions.length === 0 ? (isChiefOfStaff(agent) ? "" : null) : instructions;
 
-          last = yield* kept(yield* updateManagerInstructionsCommitted(userId, agent.id, stored));
-        }
+        last = yield* kept(yield* updateManagerInstructionsCommitted(userId, agent.id, stored));
+      }
 
-        yield* writeReceiptKept;
-
-        return last;
-      }),
-    ),
+      return last;
+    }),
   );
 
 function shownOnLiveActivities(changes: AgentChanges, choice?: ModelChoice): boolean {

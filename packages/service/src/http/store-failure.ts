@@ -1,4 +1,4 @@
-import type { StoreFailure } from "@repo/database/core/query";
+import { type StoreFailure, WriteReceiptTaken } from "@repo/database/core/query";
 import { failureCode, failureDetail, failureKind } from "@repo/runtime/effect";
 import { Effect, Option, Predicate, Schema } from "effect";
 import { BlobStoreFailure, logBlobStoreFailure } from "../storage/blob-store.js";
@@ -9,12 +9,15 @@ function isStoreFailure<Failure>(failure: Failure): failure is Failure & StoreFa
   return (
     Predicate.isTagged(failure, "SqlError") ||
     Predicate.isTagged(failure, "EffectDrizzleQueryError") ||
+    failure instanceof WriteReceiptTaken ||
     Schema.isSchemaError(failure)
   );
 }
 
 export function logStoreFailure(failure: StoreFailure | BlobStoreFailure): Effect.Effect<void> {
   if (failure instanceof BlobStoreFailure) return logBlobStoreFailure(failure);
+
+  if (failure instanceof WriteReceiptTaken) return Effect.void;
 
   return Effect.logWarning(`Hosted store unavailable: ${storeFailureWords(failure)}`);
 }
