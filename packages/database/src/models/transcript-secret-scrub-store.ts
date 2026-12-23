@@ -4,12 +4,19 @@ import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { LIVE_COUNT } from "../core/live-statement.js";
-import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import {
+  Database,
+  type DatabaseServices,
+  inTransaction,
+  queryBuilder,
+  type StoreFailure,
+} from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentApproval } from "../schemas/agent-approval.js";
 import { claudeSessionEntries } from "../schemas/claude-session-entry.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
 import { workspaceEnvironmentVariable as variable } from "../schemas/workspace-environment-variable.js";
+import { partsNow, streamLanded } from "./message-stream.js";
 
 export const SCRUBBED_STORE = {
   MESSAGES: "messages",
@@ -43,7 +50,7 @@ interface StoreColumns {
   readonly table: PgTable;
   readonly id: AnyPgColumn;
   readonly conversation: AnyPgColumn;
-  readonly content: AnyPgColumn;
+  readonly content: AnyPgColumn | SQL;
   readonly json: boolean;
 }
 
@@ -52,7 +59,7 @@ const COLUMNS_OF: Readonly<Record<ScrubbedStore | CountedStore, StoreColumns>> =
     table: messages,
     id: messages.id,
     conversation: messages.conversationId,
-    content: messages.parts,
+    content: partsNow(messages),
     json: true,
   },
   [SCRUBBED_STORE.TURNS]: {
@@ -284,7 +291,19 @@ type Replace = typeof ReplaceSchema.Type;
 
 const UpdatedSchema = Schema.Struct({ id: Schema.String });
 
-const replaceMessageParts = SqlSchema.findAll({
+const lockConversation = SqlSchema.void({
+  Request: Schema.String,
+  execute: (conversationId) =>
+    Database.use((db) =>
+      db
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(eq(conversations.id, conversationId))
+        .for("update"),
+    ),
+});
+
+const swapMessageParts = SqlSchema.findAll({
   Request: ReplaceSchema,
   Result: UpdatedSchema,
   execute: (row) => {
@@ -296,24 +315,27 @@ const replaceMessageParts = SqlSchema.findAll({
           where ${eq(conversations.id, row.conversationId)}
             and exists (
               select 1 from ${messages}
-              where ${eq(messages.id, row.id)} and ${messages.parts} = ${row.was}::jsonb
+              where ${eq(messages.id, row.id)} and ${partsNow(messages)} = ${row.was}::jsonb
             )
           returning ${conversations.journalRevision}`,
       );
 
     return Database.use((db) =>
       db
-        .with(bumped)
+        .with(bumped, streamLanded(row.id, bumped))
         .update(messages)
         .set({
           parts: sql`${row.now}::jsonb`,
           revision: sql`(select ${bumped.journalRevision} from ${bumped})`,
         })
-        .where(and(eq(messages.id, row.id), sql`${messages.parts} = ${row.was}::jsonb`))
+        .where(and(eq(messages.id, row.id), sql`${partsNow(messages)} = ${row.was}::jsonb`))
         .returning({ id: sql<string>`${messages.id}::text` }),
     );
   },
 });
+
+const replaceMessageParts = (row: Replace) =>
+  inTransaction(Effect.andThen(lockConversation(row.conversationId), swapMessageParts(row)));
 
 const replaceFailureDetail = SqlSchema.findAll({
   Request: ReplaceSchema,

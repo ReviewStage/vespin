@@ -129,6 +129,7 @@ import {
   writeManagerChatMessage,
 } from "./manager-chat-messages.js";
 import { COALESCED_LINE_SEPARATOR, noReceiptOfLine } from "./message-reads.js";
+import { partsNow, streamLanded } from "./message-stream.js";
 import { QUIET_TASK_SUBJECT, quietTaskChecksArmed } from "./task-stalls.js";
 import {
   type AwaitedTurn,
@@ -689,7 +690,7 @@ const findMessageByClientId = SqlSchema.findOneOption({
       db
         .select({
           id: messages.id,
-          parts: messages.parts,
+          parts: partsNow(messages),
           metadata: messages.metadata,
           finishedAt: messages.finishedAt,
         })
@@ -781,7 +782,7 @@ const updateMessageParts = SqlSchema.void({
 
     return Database.use((db) =>
       db
-        .with(bumped)
+        .with(bumped, streamLanded(row.id, bumped))
         .update(messages)
         .set({ parts: row.parts, revision: landedRevision(bumped) })
         .where(eq(messages.id, row.id)),
@@ -801,7 +802,7 @@ const finishMessage = SqlSchema.void({
 
     return Database.use((db) =>
       db
-        .with(bumped)
+        .with(bumped, streamLanded(row.id, bumped))
         .update(messages)
         .set({
           parts: row.parts,
@@ -826,7 +827,7 @@ const completeMessage = SqlSchema.void({
 
     return Database.use((db) =>
       db
-        .with(bumped)
+        .with(bumped, streamLanded(row.id, bumped))
         .update(messages)
         .set({
           parts: row.parts,

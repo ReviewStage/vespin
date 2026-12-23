@@ -60,6 +60,7 @@ import {
 } from "./columns.js";
 import { claimExpiredBefore } from "./dispatch-claim.js";
 import { HANDED_SWITCH_KEY } from "./handed-switch.js";
+import { partsNow, revisionNow, streamedPast } from "./message-stream.js";
 
 const TurnOriginSchema = Schema.Literals(Object.values(TURN_ORIGIN));
 const TurnStatusSchema = Schema.Literals(Object.values(TURN_STATUS));
@@ -174,12 +175,12 @@ const MESSAGE_FIELDS = {
   turnId: messages.turnId,
   clientId: messages.clientId,
   role: messages.role,
-  parts: messages.parts,
+  parts: partsNow(messages),
   metadata: messages.metadata,
   createdAt: messages.createdAt,
   placedAt: messages.placedAt,
   finishedAt: messages.finishedAt,
-  revision: messages.revision,
+  revision: revisionNow(messages),
 };
 
 const SELECTED_MESSAGE_FIELDS = {
@@ -479,10 +480,10 @@ const findMessagesPast = SqlSchema.findAll({
         db
           .select({
             id: messages.id,
-            revision: messages.revision,
+            revision: revisionNow(messages).as("revision"),
             changed: sql<boolean>`${messages.seq} <= ${options.seq}`.as("changed"),
             place:
-              sql<number>`row_number() over (order by ${messages.seq} > ${options.seq}, case when ${messages.seq} <= ${options.seq} then ${messages.revision} end, ${messages.seq})`.as(
+              sql<number>`row_number() over (order by ${messages.seq} > ${options.seq}, case when ${messages.seq} <= ${options.seq} then ${revisionNow(messages)} end, ${messages.seq})`.as(
                 "place",
               ),
           })
@@ -494,7 +495,16 @@ const findMessagesPast = SqlSchema.findAll({
               eq(messages.userId, options.userId),
               or(
                 gt(messages.seq, options.seq),
-                and(lte(messages.seq, options.seq), gt(messages.revision, options.revision)),
+                and(
+                  lte(messages.seq, options.seq),
+                  or(
+                    gt(messages.revision, options.revision),
+                    eq(
+                      messages.id,
+                      sql`any(${streamedPast(options.conversationId, options.revision)})`,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -710,7 +720,7 @@ export function messageStandingNow(
 }
 
 function partsTail(tail: number) {
-  return sql`(select coalesce(jsonb_agg(tail.part order by tail.place), '[]'::jsonb) from jsonb_array_elements(${messages.parts}) with ordinality as tail(part, place) where tail.place > jsonb_array_length(${messages.parts}) - ${tail})`.mapWith(
+  return sql`(select coalesce(jsonb_agg(tail.part order by tail.place), '[]'::jsonb) from jsonb_array_elements(${partsNow(messages)}) with ordinality as tail(part, place) where tail.place > jsonb_array_length(${partsNow(messages)}) - ${tail})`.mapWith(
     messages.parts,
   );
 }

@@ -3,6 +3,7 @@ import { queryBuilder } from "@repo/database/core/query";
 import { readAgent, readAgentRouting } from "@repo/database/models/agent-store";
 import { childConversationId } from "@repo/database/models/ids";
 import { type MessageCursor, messageStandingNow } from "@repo/database/models/message-reads";
+import { partsNow, streamedPast } from "@repo/database/models/message-stream";
 import { agentVisibleTo } from "@repo/database/models/workspace-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { agentDelegationTable, agentTable } from "@repo/database/schemas/agent";
@@ -26,6 +27,7 @@ import {
   githubRepositoryReadSync,
   managerMemberSync,
   memberSync,
+  messageStreamSync,
   messagesSync,
   taskSync,
   turnsSync,
@@ -89,10 +91,21 @@ type PartRow = (typeof AGENT_TRANSCRIPT_READ.parts.windowParts.row)["Encoded"];
 const windowMessage = alias(messages, "window_message");
 
 const pastCursor = (
-  row: { readonly seq: AnyPgColumn; readonly revision: AnyPgColumn },
+  row: {
+    readonly id: AnyPgColumn;
+    readonly seq: AnyPgColumn;
+    readonly revision: AnyPgColumn;
+  },
+  conversationId: string,
   past: MessageCursor | undefined,
 ): SQL | undefined =>
-  past === undefined ? undefined : or(gt(row.seq, past.seq), gt(row.revision, past.revision));
+  past === undefined
+    ? undefined
+    : or(
+        gt(row.seq, past.seq),
+        gt(row.revision, past.revision),
+        eq(row.id, sql`any(${streamedPast(conversationId, past.revision)})`),
+      );
 
 const CUT_TOOL_TYPES = sql.join(
   [...CUT_TOOLS].map((tool) => sql`${`tool-${tool}`}`),
@@ -125,7 +138,7 @@ function windowPartsOf(target: ConversationTarget, reached: SQL, past: MessageCu
       end`.as("words"),
     })
     .from(
-      sql`jsonb_array_elements(${messages.parts}) with ordinality as element(value, ordinality)`,
+      sql`jsonb_array_elements(${partsNow(messages)}) with ordinality as element(value, ordinality)`,
     )
     .where(sql`not ${retired(sql`element.value`)}`)
     .as("part");
@@ -140,7 +153,7 @@ function windowPartsOf(target: ConversationTarget, reached: SQL, past: MessageCu
         eq(windowMessage.conversationId, target.conversationId),
         eq(windowMessage.userId, target.userId),
         standingLine(windowMessage),
-        pastCursor(windowMessage, past),
+        pastCursor(windowMessage, target.conversationId, past),
       ),
     )
     .orderBy(desc(windowMessage.seq))
@@ -218,7 +231,7 @@ function windowOf(target: ConversationTarget, reached: SQL, past: MessageCursor 
         turnFiles: turns.files,
         seq: asNumber(sql`${messages.seq}`),
         partCount: sql<number>`(
-        select count(*)::int from jsonb_array_elements(${messages.parts}) as held(value)
+        select count(*)::int from jsonb_array_elements(${partsNow(messages)}) as held(value)
         where not ${retired(sql`held.value`)}
       )`,
       },
@@ -251,7 +264,7 @@ function windowOf(target: ConversationTarget, reached: SQL, past: MessageCursor 
               eq(messages.conversationId, target.conversationId),
               eq(messages.userId, target.userId),
               standingLine(messages),
-              pastCursor(messages, past),
+              pastCursor(messages, target.conversationId, past),
               reached,
             ),
           )
@@ -560,6 +573,7 @@ function workerMoving(
 
 export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
   reads: [
+    messageStreamSync,
     messagesSync,
     conversationsSync,
     turnsSync,

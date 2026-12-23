@@ -53,7 +53,7 @@ import {
   slackChannelRepository,
   slackInstallation,
 } from "../schemas/slack-installation.js";
-import { conversations, messages, turns } from "../schemas/storage.js";
+import { conversations, messageStream, messages, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskBlock } from "../schemas/task-block.js";
 import { taskFollower } from "../schemas/task-follower.js";
@@ -918,6 +918,10 @@ export const messagesSync = defineSyncTable(messages, {
   logUpdatesOf: [messages.turnId, messages.withdrawnAt],
 });
 
+export const messageStreamSync = defineSyncTable(messageStream, {
+  topics: [{ kind: TOPIC.CONVERSATION, column: messageStream.conversationId }],
+});
+
 export const conversationsSync = defineSyncTable(conversations, {
   topics: [
     { kind: TOPIC.CONVERSATION, column: conversations.id },
@@ -1073,6 +1077,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   slackChannelRepositorySync,
   slackAgentThreadSync,
   messagesSync,
+  messageStreamSync,
   conversationsSync,
   turnsSync,
   agentDelegationSync,

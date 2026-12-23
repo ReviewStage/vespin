@@ -30,6 +30,7 @@ import { user } from "../schemas/auth.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { origin, originLink } from "../schemas/origin.js";
 import { messages } from "../schemas/storage.js";
+import { partsNow } from "./message-stream.js";
 import { agentReachableBy } from "./workspace-store.js";
 
 export interface FromMessageCaller {
@@ -142,9 +143,11 @@ const relayedLineOfCaller = (caller: typeof CallerSchema.Type) =>
 
 const carriedOrigins = sql`jsonb_array_elements_text(coalesce(${messages.metadata} -> 'origins', '[]'::jsonb)) as carried(origin_id)`;
 
+const journal = alias(messages, "journal");
+
 const takenBeforeCall = (request: typeof TurnRequestSchema.Type): SQL | undefined => {
   const stepsBegun = sql`(
-    select count(*)::int from ${messages} as journal, jsonb_array_elements(journal.parts) as part(value)
+    select count(*)::int from ${messages} as ${journal}, jsonb_array_elements(${partsNow(journal)}) as part(value)
     where journal.conversation_id = ${request.conversationId}
       and journal.client_id = ${request.turnId}
       and part.value->>'type' = ${UI_PART_TYPE.STEP_START}

@@ -124,6 +124,7 @@ const DECLARED_TABLES = [
   "member",
   "member_presence",
   "message_quote",
+  "message_stream",
   "messages",
   "native_call_key",
   "oauth_access_token",

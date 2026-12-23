@@ -31,7 +31,7 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
@@ -49,6 +49,7 @@ import {
   storedAttachmentColumns,
 } from "./attachment-body.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
+import { partsNow } from "./message-stream.js";
 import type { TaskStoreEffect } from "./task-store.js";
 import { agentVisibleTo } from "./workspace-store.js";
 import type { ConversationTarget } from "./writer.js";
@@ -454,7 +455,7 @@ function shownByShowMedia(pictureId: string) {
       .where(
         and(
           eq(messages.conversationId, attachment.conversationId),
-          sql`${messages.parts} @> ${part}::jsonb`,
+          sql`${partsNow(messages)} @> ${part}::jsonb`,
         ),
       ),
   );
@@ -462,6 +463,8 @@ function shownByShowMedia(pictureId: string) {
 
 const SHOWN_COMPARISON_PATH =
   '$[*] ? (@."type" == $tool)."output"."pictures"[*] ? (@."id" == $picture)."comparison"';
+
+const shownLine = alias(messages, "shown_message");
 
 const SHOWN_MESSAGE = sql.identifier("shown_message");
 
@@ -483,11 +486,11 @@ const IS_VIDEO_ATTACHMENT = sql`${outerAttachment(attachment.contentType)} in ($
 )})`;
 
 const SHOWN_COMPARISON = sql<unknown>`coalesce(${outerAttachment(attachment.comparison)}, case when ${IS_VIDEO_ATTACHMENT} then (
-  select jsonb_path_query_first(${shownMessage(messages.parts)}, ${SHOWN_COMPARISON_PATH}::jsonpath, ${SHOWN_PICTURE_VARS})
+  select jsonb_path_query_first(${partsNow(shownLine)}, ${SHOWN_COMPARISON_PATH}::jsonpath, ${SHOWN_PICTURE_VARS})
   from ${messages} as ${SHOWN_MESSAGE}
   where ${shownMessage(messages.conversationId)} = ${outerAttachment(attachment.conversationId)}
     and ${shownMessage(messages.role)} = ${MESSAGE_ROLE.ASSISTANT}
-    and jsonb_path_exists(${shownMessage(messages.parts)}, ${SHOWN_COMPARISON_PATH}::jsonpath, ${SHOWN_PICTURE_VARS})
+    and jsonb_path_exists(${partsNow(shownLine)}, ${SHOWN_COMPARISON_PATH}::jsonpath, ${SHOWN_PICTURE_VARS})
   order by ${shownMessage(messages.seq)} desc
   limit 1
 ) end)`;
@@ -562,13 +565,13 @@ function shownComparison(pictureId: string) {
   return sql<unknown>`case when ${IS_VIDEO_ATTACHMENT} then (
     select listed.picture -> 'comparison'
     from ${messages}
-    cross join lateral jsonb_array_elements(${messages.parts}) with ordinality as part(value, at)
+    cross join lateral jsonb_array_elements(${partsNow(messages)}) with ordinality as part(value, at)
     cross join lateral jsonb_array_elements(
       case when jsonb_typeof(${pictures}) = 'array' then ${pictures} else '[]'::jsonb end
     ) as listed(picture)
     where ${messages.conversationId} = ${attachment.conversationId}
       and ${messages.role} = ${MESSAGE_ROLE.ASSISTANT}
-      and ${messages.parts} @> ${JSON.stringify(part)}::jsonb
+      and ${partsNow(messages)} @> ${JSON.stringify(part)}::jsonb
       and part.value ->> 'type' = ${shown}
       and listed.picture ->> 'id' = ${pictureId}
       and listed.picture -> 'comparison' is not null
@@ -661,7 +664,7 @@ function showingMessageId(pictureId: string) {
   return sql<string | null>`(
     select ${messages.id}::text from ${messages}
     where ${messages.conversationId} = ${attachment.conversationId}
-      and ${messages.parts} @> ${part}::jsonb
+      and ${partsNow(messages)} @> ${part}::jsonb
     order by ${messages.seq} desc
     limit 1
   )`.as("message_id");
@@ -792,7 +795,7 @@ function shownPictureIds(asked: ShownPicturesAsked) {
       ),
     })
     .from(
-      sql`jsonb_array_elements(${messages.parts}) as part(value) cross join lateral jsonb_array_elements(case when jsonb_typeof(${pictures}) = 'array' then ${pictures} else '[]'::jsonb end) as listed(picture)`,
+      sql`jsonb_array_elements(${partsNow(messages)}) as part(value) cross join lateral jsonb_array_elements(case when jsonb_typeof(${pictures}) = 'array' then ${pictures} else '[]'::jsonb end) as listed(picture)`,
     )
     .where(and(sql`part.value ->> 'type' = ${SHOW_MEDIA_PART_TYPE}`, showingCall(asked.calls)))
     .as("shown");
@@ -839,7 +842,7 @@ const findShownPictureLines = SqlSchema.findAll({
         .where(
           and(
             sql`${messages.conversationId} = (${agentConversation(asked)})`,
-            sql`${messages.parts} @> ${SHOWING_MESSAGE}::jsonb`,
+            sql`${partsNow(messages)} @> ${SHOWING_MESSAGE}::jsonb`,
             asked.calls === undefined
               ? undefined
               : inArray(

@@ -8,6 +8,7 @@ import { attachment } from "../schemas/attachment.js";
 import { claudeSessionEntries } from "../schemas/claude-session-entry.js";
 import { conversations, messages } from "../schemas/storage.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
+import { partsNow } from "./message-stream.js";
 
 export interface ToolResultPurge {
   readonly partTypes: readonly string[];
@@ -40,7 +41,9 @@ const ownedBy = (userId: string) =>
   )})`;
 
 const holdingParts = (partTypes: readonly string[]) =>
-  or(...partTypes.map((type) => sql`${messages.parts} @> ${JSON.stringify([{ type }])}::jsonb`));
+  or(
+    ...partTypes.map((type) => sql`${partsNow(messages)} @> ${JSON.stringify([{ type }])}::jsonb`),
+  );
 
 const findHoldingConversations = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, partTypes: Schema.Array(Schema.String) }),
@@ -78,7 +81,11 @@ const findHoldingMessages = SqlSchema.findAll({
   execute: ({ userId, conversationId, partTypes }) =>
     Database.use((db) =>
       db
-        .select({ id: messages.id, conversationId: messages.conversationId, parts: messages.parts })
+        .select({
+          id: messages.id,
+          conversationId: messages.conversationId,
+          parts: partsNow(messages),
+        })
         .from(messages)
         .where(
           and(
@@ -105,6 +112,10 @@ const replaceParts = SqlSchema.void({
           update conversations set journal_revision = journal_revision + 1
             where id = ${conversationId} and user_id = ${userId}
             returning journal_revision
+        ), landed as (
+          delete from message_stream
+            where message_id = ${id} and conversation_id = ${conversationId}
+              and exists (select 1 from bumped)
         )
         update messages
           set parts = ${parts}::jsonb, revision = (select journal_revision from bumped)
@@ -170,7 +181,7 @@ const deletePictures = SqlSchema.findAll({
             inArray(sql`${attachment.id}::text`, ids),
             sql`not exists (select 1 from ${messages} where ${and(
               eq(messages.conversationId, attachment.conversationId),
-              sql`strpos(${messages.parts}::text, ${attachment.id}::text) > 0`,
+              sql`strpos(${partsNow(messages)}::text, ${attachment.id}::text) > 0`,
             )})`,
             sql`exists (select 1 from ${conversations} where ${and(
               eq(conversations.id, attachment.conversationId),
@@ -195,9 +206,14 @@ const findToolPartHolders = SqlSchema.findAll({
       (client) => client`
         select distinct messages.user_id as "userId", part ->> 'type' as "type",
             part -> 'input' ->> 'connection' as "connection"
-          from messages cross join lateral jsonb_array_elements(messages.parts) part
+          from messages
+            left join message_stream on message_stream.message_id = messages.id
+            cross join lateral jsonb_array_elements(coalesce(message_stream.parts, messages.parts)) part
           where (${client.or(
-            partTypes.map((type) => client`messages.parts @> ${JSON.stringify([{ type }])}::jsonb`),
+            partTypes.map(
+              (type) =>
+                client`coalesce(message_stream.parts, messages.parts) @> ${JSON.stringify([{ type }])}::jsonb`,
+            ),
           )})
             and part ->> 'type' in ${client.in(partTypes)}`,
     ),

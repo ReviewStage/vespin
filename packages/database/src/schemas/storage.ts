@@ -30,7 +30,7 @@ import {
   type ConversationRuntime,
   type MessageSender,
 } from "../storage-vocabulary.js";
-import { createdAt, literal, timestamptz } from "./_helpers.js";
+import { createdAt, literal, timestamptz, updatedAt } from "./_helpers.js";
 import { user } from "./auth.js";
 
 export const conversations = pgTable(
@@ -142,6 +142,21 @@ export const messages = pgTable(
       .where(turnlessUserLine(table)),
     index("messages_turn").on(table.turnId).where(sql`${table.turnId} is not null`),
   ],
+);
+
+export const messageStream = pgTable(
+  "message_stream",
+  {
+    messageId: uuid("message_id")
+      .primaryKey()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    conversationId: uuid("conversation_id").notNull(),
+    parts: jsonb("parts").$type<StoredUIMessage["parts"]>().notNull(),
+    revision: bigint("revision", { mode: "number" }).notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [index("message_stream_conversation").on(table.conversationId)],
 );
 
 export interface StoredTurnUsage extends RunUsage {
