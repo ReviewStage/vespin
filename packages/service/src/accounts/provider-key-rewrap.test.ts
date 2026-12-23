@@ -1,4 +1,3 @@
-import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
@@ -67,7 +66,7 @@ const KEK = {
 function ring(value: string): KeyRing {
   const parsed = parseKeyRing(Redacted.make(value));
 
-  if (Result.isFailure(parsed)) return assert.fail(`not a ring: ${parsed.failure}`);
+  if (Result.isFailure(parsed)) return expect.unreachable(`not a ring: ${parsed.failure}`);
 
   return parsed.success;
 }
@@ -161,31 +160,31 @@ it.layer(getTestDB())("the provider key rewrap", (it) => {
 
         const moved = yield* ask({ bearer: "cron-secret-for-this-test" });
 
-        assert.deepEqual(wrongMethod, {
+        expect(wrongMethod).toEqual({
           status: HOSTED_HTTP_STATUS.METHOD_NOT_ALLOWED,
           body: { error: HOSTED_API_ERROR.METHOD_NOT_ALLOWED },
         });
 
         for (const refused of [noBearer, wrongBearer]) {
-          assert.deepEqual(refused, {
+          expect(refused).toEqual({
             status: HOSTED_HTTP_STATUS.UNAUTHORIZED,
             body: { error: HOSTED_API_ERROR.INVALID_TOKEN },
           });
         }
 
-        assert.deepEqual(noRing, {
+        expect(noRing).toEqual({
           status: HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
           body: { error: HOSTED_API_ERROR.UNAVAILABLE },
         });
-        assert.equal(moved.status, HOSTED_HTTP_STATUS.OK);
-        assert.deepEqual(moved.body, {
+        expect(moved.status).toBe(HOSTED_HTTP_STATUS.OK);
+        expect(moved.body).toEqual({
           version: 2,
           moved: 1,
           current: 0,
           changed: 0,
           unreadable: 0,
         });
-        assert.deepEqual(yield* openedUnder(ring(KEK.TWO), owner, workspace), [
+        expect(yield* openedUnder(ring(KEK.TWO), owner, workspace)).toEqual([
           [PROVIDER_KEY_PROVIDER.OPENAI, 2, "sk-proj-endpoint-openai"],
         ]);
       }),
