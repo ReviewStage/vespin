@@ -66,7 +66,7 @@ import {
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
 import { HostedRoomInset, HostedViews } from "./hosted-views.js";
-import { dictationWave, dropPictures } from "./interactions.js";
+import { dictationWave, dropPictures, type TakeDroppedPictures } from "./interactions.js";
 import type { BareMentionOffer, FieldOffer } from "./offer-tree.js";
 import { PillField, type PillFieldHandle } from "./pill-field.js";
 import type { NativeBareHighlight } from "./pill-field-native.js";
@@ -250,7 +250,7 @@ type ComposerProps = {
   readonly editable?: boolean | undefined;
   readonly focusAsk?: number | undefined;
   readonly sendAsk?: number | undefined;
-  readonly onDropPictures?: ((uris: readonly string[], unreadable: number) => void) | undefined;
+  readonly onDropPictures?: TakeDroppedPictures | undefined;
   readonly onLongPaste?: ((words: string) => boolean) | undefined;
   readonly tools?: ReactNode;
   readonly trailing?: ReactNode;

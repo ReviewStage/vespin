@@ -331,7 +331,7 @@ export { InlineHost } from "./inline-host.js";
 
 export { INTEGRATION_MARK_ASSET, type IntegrationMarkAsset } from "./integration-marks.js";
 
-export type { DroppedFile, RowDrop } from "./interactions.js";
+export type { DroppedFile, DroppedPictures, RowDrop, TakeDroppedPictures } from "./interactions.js";
 
 export {
   type HeldPicture,
@@ -790,6 +790,8 @@ export {
   type WordsAsk,
   type WordsKind,
 } from "./system-asks.js";
+
+export { takeDropped } from "./take-dropped.js";
 
 export {
   AddRow,
