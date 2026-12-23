@@ -137,6 +137,31 @@ it.layer(getTestDB())("a message's stream", (it) => {
     }),
   );
 
+  it.effect("takes each streamed write, its message's row untouched until the turn ends", () =>
+    Effect.gen(function* () {
+      const opened = yield* openStreamedMessage;
+      const { userId, conversationId, turnId } = opened;
+      const writer = yield* storeWriter({ tools: {} });
+      const target = { userId, conversationId };
+      const event = { conversationId: sessionKey(conversationId), turnId, sequence: 1 };
+      const step = { type: "step-start" } as const;
+
+      yield* writer.consume(target, { ...event, kind: RUN_EVENT.STEP_STARTED, step: 1 });
+
+      for (const text of ["Read", "Reading on"]) {
+        yield* writer.consume(target, { ...event, kind: RUN_EVENT.TEXT_DRAFTED, step: 1, text });
+        expect(yield* stored(opened)).toEqual({
+          landed: [],
+          streamed: [[words("so far"), step, words(text)]],
+        });
+      }
+
+      expect(yield* past(userId, opened, STREAMED_AT)).toEqual([
+        { parts: [words("so far"), step, words("Reading on")], revision: STREAMED_AT + 3 },
+      ]);
+    }),
+  );
+
   it.effect("is replaced whole by a scrub of what it holds, and kept by one of older words", () =>
     Effect.gen(function* () {
       const opened = yield* openStreamedMessage;

@@ -17,6 +17,7 @@ import {
   recordAgentRunnerToken,
 } from "@repo/database/models/agent-store";
 import { DUE_CHECK_KIND } from "@repo/database/models/due-checks";
+import { partsNow } from "@repo/database/models/message-stream";
 import {
   listProviderKeyRows,
   saveProviderKey,
@@ -312,7 +313,7 @@ const transcriptOf = (conversationId: string) =>
     const db = yield* Database;
 
     const rows = yield* db
-      .select({ role: messages.role, parts: messages.parts, turnId: messages.turnId })
+      .select({ role: messages.role, parts: partsNow(messages), turnId: messages.turnId })
       .from(messages)
       .where(eq(messages.conversationId, conversationId))
       .orderBy(asc(messages.seq));

@@ -97,6 +97,7 @@ import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from
 import { CURRENT_TXID } from "../core/txid.js";
 import {
   conversations,
+  messageStream,
   messages,
   recordedSpokenLine,
   turnlessUserLine,
@@ -771,7 +772,7 @@ const bumpedRevision = (conversationId: string) =>
 const landedRevision = (bumped: ReturnType<typeof bumpedRevision>) =>
   sql<number>`(select ${bumped.journalRevision} from ${bumped})`;
 
-const updateMessageParts = SqlSchema.void({
+const streamMessageParts = SqlSchema.void({
   Request: Schema.Struct({
     id: Schema.String,
     conversationId: Schema.String,
@@ -782,10 +783,22 @@ const updateMessageParts = SqlSchema.void({
 
     return Database.use((db) =>
       db
-        .with(bumped, streamLanded(row.id, bumped))
-        .update(messages)
-        .set({ parts: row.parts, revision: landedRevision(bumped) })
-        .where(eq(messages.id, row.id)),
+        .with(bumped)
+        .insert(messageStream)
+        .values({
+          messageId: row.id,
+          conversationId: row.conversationId,
+          parts: row.parts,
+          revision: landedRevision(bumped),
+        })
+        .onConflictDoUpdate({
+          target: messageStream.messageId,
+          set: {
+            parts: sql`excluded.${sql.identifier(messageStream.parts.name)}`,
+            revision: sql`excluded.${sql.identifier(messageStream.revision.name)}`,
+            updatedAt: sql`now()`,
+          },
+        }),
     );
   },
 });
@@ -1113,7 +1126,7 @@ function landJournals(context: WriterContext): Write<void> {
     ([turnId, held]) =>
       held.dirty
         ? Effect.andThen(
-            updateMessageParts({
+            streamMessageParts({
               id: held.row.id,
               conversationId: context.target.conversationId,
               parts: held.row.parts,
