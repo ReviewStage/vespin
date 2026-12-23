@@ -27,14 +27,13 @@ const packageRoot = path.resolve(import.meta.dirname, "..");
 const repositoryRoot = path.resolve(packageRoot, "..", "..");
 const PINS_FILE = path.join(packageRoot, "src", "pins.ts");
 const PACKAGE_FILE = path.join(packageRoot, "package.json");
-const PROVISION = path.join(repositoryRoot, "apps", "web", "agent-image", "provision.sh");
 
-const CLOUD_PROVISION = path.join(
+const PROVISION_COMMON = path.join(
   repositoryRoot,
   "apps",
   "web",
   "agent-image",
-  "cloud-provision.sh",
+  "provision-common.sh",
 );
 
 const MACH_O = {
@@ -552,14 +551,12 @@ async function bump(tool, to) {
     ),
   );
 
-  for (const provision of [PROVISION, CLOUD_PROVISION]) {
-    rewrite(provision, (text) =>
-      edits.image.reduce(
-        (next, [old, now]) => replaceOnce(next, old, now, path.basename(provision)),
-        text,
-      ),
-    );
-  }
+  rewrite(PROVISION_COMMON, (text) =>
+    edits.image.reduce(
+      (next, [old, now]) => replaceOnce(next, old, now, "provision-common.sh"),
+      text,
+    ),
+  );
 
   run("pnpm", ["exec", "biome", "format", "--write", PINS_FILE]);
 
