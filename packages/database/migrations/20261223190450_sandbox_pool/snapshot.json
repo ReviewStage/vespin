@@ -1,13 +1,8 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "13c21f15-abb4-4cf3-a6b8-6df2ce458943",
-  "prevIds": [
-    "8a9973b9-1912-46e3-ab57-a102701da697",
-    "b30e73cb-3c37-46c0-aa24-90da53c74205",
-    "e6f911ee-37af-456d-8565-3269a4addd17",
-    "fba90d1b-9578-4fd2-bfda-8c2e0d2a1e97"
-  ],
+  "id": "e2ea759d-96e2-455d-854b-d6e753e69de3",
+  "prevIds": ["5f11a2e8-a362-4887-9518-f802e10b04e5"],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -725,6 +720,12 @@
     },
     {
       "isRlsEnabled": false,
+      "name": "workspace_member_preference",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
       "name": "member_presence",
       "entityType": "tables",
       "schema": "public"
@@ -1169,6 +1170,19 @@
       "default": null,
       "generated": null,
       "identity": null,
+      "name": "organization_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "account_chatgpt_device_login"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
       "name": "user_id",
       "entityType": "columns",
       "schema": "public",
@@ -1248,6 +1262,19 @@
       "generated": null,
       "identity": null,
       "name": "login_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "account_gemini_plan_login"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "organization_id",
       "entityType": "columns",
       "schema": "public",
       "table": "account_gemini_plan_login"
@@ -1378,6 +1405,19 @@
       "generated": null,
       "identity": null,
       "name": "id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "account_provider_key"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "organization_id",
       "entityType": "columns",
       "schema": "public",
       "table": "account_provider_key"
@@ -13380,6 +13420,19 @@
       "default": null,
       "generated": null,
       "identity": null,
+      "name": "organization_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "integration_connection"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
       "name": "user_id",
       "entityType": "columns",
       "schema": "public",
@@ -15870,6 +15923,136 @@
       "entityType": "columns",
       "schema": "public",
       "table": "account_preference"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "organization_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_member_preference"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_member_preference"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "agent_model",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_member_preference"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "agent_effort",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_member_preference"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "agent_context_window",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_member_preference"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "agent_permission_mode",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_member_preference"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "working_style",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_member_preference"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "voice",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_member_preference"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_member_preference"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_member_preference"
     },
     {
       "type": "text",
@@ -21972,6 +22155,13 @@
       "nameExplicit": true,
       "columns": [
         {
+          "value": "organization_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
           "value": "user_id",
           "isExpression": false,
           "asc": true,
@@ -22181,6 +22371,41 @@
       "method": "btree",
       "concurrently": false,
       "name": "agent_org_created",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "agent"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "organization_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "user_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "created_at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "agent_org_user_created",
       "entityType": "indexes",
       "schema": "public",
       "table": "agent"
@@ -23546,6 +23771,34 @@
       "method": "btree",
       "concurrently": false,
       "name": "member_userId_organizationId_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "member"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "organization_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "user_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "member_organization_user_unique",
       "entityType": "indexes",
       "schema": "public",
       "table": "member"
@@ -25822,6 +26075,13 @@
       "nameExplicit": true,
       "columns": [
         {
+          "value": "organization_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
           "value": "user_id",
           "isExpression": false,
           "asc": true,
@@ -25841,7 +26101,7 @@
       "with": "",
       "method": "btree",
       "concurrently": false,
-      "name": "integration_connection_user_name_idx",
+      "name": "integration_connection_workspace_user_name_idx",
       "entityType": "indexes",
       "schema": "public",
       "table": "integration_connection"
@@ -26930,6 +27190,27 @@
       "entityType": "indexes",
       "schema": "public",
       "table": "origin_link"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "user_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "workspace_member_preference_user_id_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "workspace_member_preference"
     },
     {
       "nameExplicit": true,
@@ -28574,6 +28855,19 @@
       "table": "account_chatgpt_device_login"
     },
     {
+      "nameExplicit": true,
+      "columns": ["organization_id", "user_id"],
+      "schemaTo": "public",
+      "tableTo": "member",
+      "columnsTo": ["organization_id", "user_id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "account_chatgpt_device_login_member_fk",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "account_chatgpt_device_login"
+    },
+    {
       "nameExplicit": false,
       "columns": ["user_id"],
       "schemaTo": "public",
@@ -28587,6 +28881,19 @@
       "table": "account_gemini_plan_login"
     },
     {
+      "nameExplicit": true,
+      "columns": ["organization_id", "user_id"],
+      "schemaTo": "public",
+      "tableTo": "member",
+      "columnsTo": ["organization_id", "user_id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "account_gemini_plan_login_member_fk",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "account_gemini_plan_login"
+    },
+    {
       "nameExplicit": false,
       "columns": ["user_id"],
       "schemaTo": "public",
@@ -28595,6 +28902,19 @@
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "name": "account_provider_key_user_id_user_id_fk",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "account_provider_key"
+    },
+    {
+      "nameExplicit": true,
+      "columns": ["organization_id", "user_id"],
+      "schemaTo": "public",
+      "tableTo": "member",
+      "columnsTo": ["organization_id", "user_id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "account_provider_key_member_fk",
       "entityType": "fks",
       "schema": "public",
       "table": "account_provider_key"
@@ -30992,6 +31312,19 @@
       "table": "integration_connection"
     },
     {
+      "nameExplicit": true,
+      "columns": ["organization_id", "user_id"],
+      "schemaTo": "public",
+      "tableTo": "member",
+      "columnsTo": ["organization_id", "user_id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "integration_connection_member_fk",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "integration_connection"
+    },
+    {
       "nameExplicit": false,
       "columns": ["user_id"],
       "schemaTo": "public",
@@ -31640,6 +31973,19 @@
       "entityType": "fks",
       "schema": "public",
       "table": "account_preference"
+    },
+    {
+      "nameExplicit": true,
+      "columns": ["organization_id", "user_id"],
+      "schemaTo": "public",
+      "tableTo": "member",
+      "columnsTo": ["organization_id", "user_id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "workspace_member_preference_member_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "workspace_member_preference"
     },
     {
       "nameExplicit": false,
@@ -33172,6 +33518,14 @@
       "entityType": "pks",
       "schema": "public",
       "table": "native_call_key"
+    },
+    {
+      "columns": ["organization_id", "user_id"],
+      "nameExplicit": false,
+      "name": "workspace_member_preference_pkey",
+      "entityType": "pks",
+      "schema": "public",
+      "table": "workspace_member_preference"
     },
     {
       "columns": ["organization_id", "repository", "number", "day"],
