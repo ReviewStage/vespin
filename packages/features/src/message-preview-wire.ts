@@ -140,6 +140,8 @@ export function previewPicturesOf(
     .slice(0, MESSAGE_PREVIEW_BOUNDS.MAX_PICTURES);
 }
 
+export const DELETED_AGENT_ID = "00000000-0000-0000-0000-000000000000";
+
 export const messagePreviewSchema = EffectSchema.Struct({
   authorKind: literalsReadingUnknown(Object.values(MANAGER_CHAT_AUTHOR), MANAGER_CHAT_AUTHOR.AGENT),
   authorUserId: EffectSchema.optionalKey(EffectSchema.String),

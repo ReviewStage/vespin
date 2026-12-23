@@ -9,6 +9,7 @@ import { agentMessageWords } from "@repo/features/agent-wire";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
+  DELETED_AGENT_ID,
   type LinkedMessageKey,
   MESSAGE_PREVIEW_BOUNDS,
   MESSAGE_PREVIEW_SOURCE,
@@ -65,7 +66,7 @@ export function agentLinePreviewOf(agent: Agent, line: LinkedAgentLine): Message
 
   return {
     authorKind: MANAGER_CHAT_AUTHOR.AGENT,
-    ...(line.senderAgentId === null ? undefined : { authorAgentId: line.senderAgentId }),
+    authorAgentId: line.senderAgentId ?? DELETED_AGENT_ID,
     authorName: line.senderName ?? "",
     at: line.placedAt.getTime(),
     sourceKind: MESSAGE_PREVIEW_SOURCE.CHAT,
