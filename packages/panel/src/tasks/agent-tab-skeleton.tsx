@@ -3,7 +3,10 @@ import { SURFACE_KIND } from "@repo/features/surface-open";
 import { loadingWords } from "@repo/features/words";
 import {
   ChannelMessage,
+  ComposerFieldRoom,
   ComposerFoot,
+  ComposerInputLoading,
+  ComposerPlaceholder,
   PlaceholderScope,
   SKELETON_KIND,
   Skeleton,
@@ -15,7 +18,6 @@ import { PromptInputCard } from "../ai-elements/prompt-input.js";
 import { BUTTON, ComposerCard, PLACEHOLDER } from "./agent-composer.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { ATTACH_FILES, AttachFilesButton } from "./attach-files-button.js";
-import { ComposerFieldRoom, ComposerPlaceholder, UnloadedComposerField } from "./composer-field.js";
 import { ComposerActions, ComposerAttach } from "./message-box.js";
 import { WorkingLine } from "./working-time.js";
 
@@ -106,7 +108,7 @@ function ComposerSkeleton(): React.JSX.Element {
       <PromptInputCard>
         <ComposerFieldRoom>
           <ComposerPlaceholder>{PLACEHOLDER.FOLLOW_UP}</ComposerPlaceholder>
-          <UnloadedComposerField />
+          <ComposerInputLoading />
         </ComposerFieldRoom>
         <ComposerFoot
           tools={

@@ -263,6 +263,14 @@ function cardTitled(title: string): HTMLElement {
   return card;
 }
 
+async function openBox(card: HTMLElement): Promise<void> {
+  const field = card.querySelector<HTMLElement>('[role="textbox"]:not(.ProseMirror)');
+
+  assert.ok(field, "the card draws its unopened box");
+  act(() => field.focus());
+  await settleWindow();
+}
+
 function drawnTitles(): readonly string[] {
   return [...document.querySelectorAll<HTMLElement>("[data-place-key]")].flatMap((card) =>
     [SUBJECT.title, BUTTON.title].filter((title) => card.textContent?.includes(title)),
@@ -977,6 +985,7 @@ test.each([
         );
       });
 
+    await openBox(stack);
     const editor = composerEditor(stack);
     act(() => editor.focus());
     press(editor, "1");
@@ -1615,6 +1624,7 @@ test("inbox feed composers offer /skill suggestions and draw skill chips for tas
   await openFeed();
 
   const taskCard = cardTitled(taskAsk.title);
+  await openBox(taskCard);
   typeInComposer(taskCard, "/grill");
   await settleWindow();
 

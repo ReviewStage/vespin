@@ -19,6 +19,7 @@ import {
   moreLabel,
   PlusIcon,
   riseAboveEnd,
+  UnopenedComposerField,
   useMenu,
 } from "@repo/ui";
 import { UNREPORTED } from "@repo/ui/reported-failure";
@@ -106,7 +107,7 @@ export const OVERFLOW_PRESS = {
 
 type OverflowPress = (typeof OVERFLOW_PRESS)[keyof typeof OVERFLOW_PRESS];
 
-export interface OverflowOffer {
+interface OverflowOffer {
   readonly press: OverflowPress;
   readonly entries: readonly MenuEntry[];
 }
@@ -138,6 +139,7 @@ interface MessageBoxOptions<Uploaded extends UploadedAttachment = never> extends
   readonly keystrokeSpan?: KeystrokeSpanName | undefined;
   readonly pooledAs?: string | undefined;
   readonly takesDropsFor?: string | undefined;
+  readonly frame?: RefObject<HTMLElement | null> | undefined;
 }
 
 interface Drawn<Uploaded extends UploadedAttachment> {
@@ -489,7 +491,8 @@ export function useMessageBox<Uploaded extends UploadedAttachment = never>(
 ): MessageBoxControl<Uploaded> {
   const editor = useRef<ComposerEditorHandle | undefined>(undefined);
   const room = useRef<HTMLDivElement>(null);
-  const frame = useRef<HTMLElement>(null);
+  const ownFrame = useRef<HTMLElement>(null);
+  const frame = options.frame ?? ownFrame;
 
   const [said, setSaid] = useState<{ readonly said: Said; readonly words: string } | undefined>(
     undefined,
@@ -605,25 +608,64 @@ export function useMessageBox<Uploaded extends UploadedAttachment = never>(
   };
 }
 
-export function MessageBox<Uploaded extends UploadedAttachment = never>({
-  box,
-  look,
+export function MessageBoxFrame({
+  frame,
   className,
+  look,
+  dropping,
+  onSubmit,
   head,
-  tools,
-  actions,
-  beforeSend,
-  plus = NO_ROWS,
-  more = NO_OFFERS,
-  send,
-  stop,
-  notes,
-  ...frame
+  children,
+  ...rest
 }: Omit<HTMLAttributes<HTMLFormElement>, "onSubmit" | "className" | "children"> & {
-  box: MessageBoxControl<Uploaded>;
-  look?: ComposerLook | undefined;
+  frame?: RefObject<HTMLElement | null> | undefined;
   className?: string | undefined;
-  head?: ReactNode;
+  look?: ComposerLook | undefined;
+  dropping?: boolean | undefined;
+  onSubmit: () => void;
+  head: ReactNode;
+  children: ReactNode;
+}): React.JSX.Element {
+  return (
+    <PromptInput
+      {...rest}
+      ref={frame}
+      className={cn("message-box", className)}
+      look={look}
+      dropping={dropping}
+      onSubmit={onSubmit}
+    >
+      {head}
+      {children}
+    </PromptInput>
+  );
+}
+
+export function UnopenedMessageBody({
+  placeholder,
+  label,
+  onOpen,
+  send,
+  notes,
+}: {
+  placeholder: string;
+  label: string;
+  onOpen: () => void;
+  send: ComposerSend;
+  notes: readonly (ComposerNote | undefined)[];
+}): React.JSX.Element {
+  return (
+    <>
+      <ComposerBody>
+        <UnopenedComposerField placeholder={placeholder} label={label} onOpen={onOpen} />
+      </ComposerBody>
+      <ComposerFoot send={send} notes={notes} />
+    </>
+  );
+}
+
+interface MessageBoxParts<Uploaded extends UploadedAttachment> {
+  box: MessageBoxControl<Uploaded>;
   tools?: ReactNode;
   actions?: ReactNode;
   beforeSend?: ReactNode;
@@ -632,7 +674,66 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
   send: ComposerSend;
   stop?: ComposerStop | undefined;
   notes?: readonly (ComposerNote | undefined)[] | undefined;
-}): React.JSX.Element {
+}
+
+export function MessageBox<Uploaded extends UploadedAttachment = never>({
+  box,
+  look,
+  className,
+  head,
+  tools,
+  actions,
+  beforeSend,
+  plus,
+  more,
+  send,
+  stop,
+  notes,
+  ...frame
+}: Omit<HTMLAttributes<HTMLFormElement>, "onSubmit" | "className" | "children"> &
+  MessageBoxParts<Uploaded> & {
+    look?: ComposerLook | undefined;
+    className?: string | undefined;
+    head?: ReactNode;
+  }): React.JSX.Element {
+  const { options } = box[DRAWN];
+
+  return (
+    <MessageBoxFrame
+      {...frame}
+      frame={box.frame}
+      className={className}
+      look={look}
+      dropping={box.files.drop.over}
+      onSubmit={options.onSubmit}
+      head={head}
+    >
+      <MessageBoxBody
+        box={box}
+        tools={tools}
+        actions={actions}
+        beforeSend={beforeSend}
+        plus={plus}
+        more={more}
+        send={send}
+        stop={stop}
+        notes={notes}
+      />
+    </MessageBoxFrame>
+  );
+}
+
+export function MessageBoxBody<Uploaded extends UploadedAttachment = never>({
+  box,
+  tools,
+  actions,
+  beforeSend,
+  plus = NO_ROWS,
+  more = NO_OFFERS,
+  send,
+  stop,
+  notes,
+}: MessageBoxParts<Uploaded>): React.JSX.Element {
   const { options, words, module, inWords } = box[DRAWN];
   const { files, room, dictation } = box;
   const picker = useRef<AttachPicker>(null);
@@ -677,15 +778,7 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
   ];
 
   return (
-    <PromptInput
-      {...frame}
-      ref={box.frame}
-      className={cn("message-box", className)}
-      look={look}
-      dropping={files.drop.over}
-      onSubmit={options.onSubmit}
-    >
-      {head}
+    <>
       <ComposerBody>
         <BoxField
           box={box}
@@ -727,7 +820,7 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
         stop={steady.stop}
         notes={notes?.some((note) => note !== undefined) === true ? notes : [box.note?.note]}
       />
-    </PromptInput>
+    </>
   );
 }
 
