@@ -1,4 +1,4 @@
-import { readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { exit } from "node:process";
 import { NodeServices } from "@effect/platform-node";
@@ -411,14 +411,20 @@ for (const page of PAGES) {
 
 const orphans = (await readdir(PAGES_FOLDER))
   .map((name) => join(PAGES_FOLDER, name))
-  .filter((file) => !expected.has(file));
+  .filter((file) => file.endsWith(".mdx") && !expected.has(file));
+
+if (orphans.length > 0) {
+  console.error(
+    `error: PAGES in ${SCRIPT} names no page for:\n` +
+      orphans.map((file) => `  ${relative(ROOT, file)}`).join("\n"),
+  );
+  exit(1);
+}
 
 if (mode === MODE.WRITE) {
-  for (const file of orphans) await rm(file);
-
   for (const [file, source] of expected) await writeFile(file, source);
 } else {
-  const stale = [...orphans];
+  const stale: string[] = [];
 
   for (const [file, source] of expected) {
     if ((await readFile(file, "utf8").catch(() => "")) !== source) stale.push(file);

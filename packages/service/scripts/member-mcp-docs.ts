@@ -15,6 +15,7 @@ const SECTION_START = /^(?=#{2,3} )/mu;
 const TOOL_HEADING = /^### (\S+)\s*$/mu;
 const TABLE_HEAD = "| Input | Type | Description |\n| --- | --- | --- |";
 const NO_INPUTS = "No inputs.";
+const GENERATED_INPUTS = /^(?:\| Input \| Type \| Description \|(?:\n\|.*)*|No inputs\.)$/mu;
 const INLINE_CODE = /(`[^`]*`)/u;
 
 const MDX_ESCAPES: ReadonlyArray<readonly [RegExp, string]> = [
@@ -64,7 +65,7 @@ function typeLabel(node: JsonSchemaNode): string {
 function boundsLabel(described: JsonSchemaNode): string {
   const node = boundedNode(described);
 
-  if ("anyOf" in node) return "";
+  if ("anyOf" in node) return [...new Set(node.anyOf.map(boundsLabel))].join("");
 
   const [low, high, unit] =
     node.type === "string"
@@ -80,7 +81,7 @@ function boundsLabel(described: JsonSchemaNode): string {
   if (high !== undefined) return ` (up to ${high}${unit})`;
 
   if (low !== undefined && !(low === 1 && node.type === "string")) {
-    return ` (at least ${low}${unit})`;
+    return ` (at least ${low}${low === 1 ? unit.replace(/s$/u, "") : unit})`;
   }
 
   return "";
@@ -102,12 +103,7 @@ function inputsOf(tool: MemberMcpTool): string {
 }
 
 function proseOf(section: string): string {
-  return section
-    .split("\n")
-    .slice(1)
-    .filter((line) => !line.startsWith("|") && line !== NO_INPUTS)
-    .join("\n")
-    .trim();
+  return section.replace(TOOL_HEADING, "").replace(GENERATED_INPUTS, "").trim();
 }
 
 function pageSource(page: string) {
