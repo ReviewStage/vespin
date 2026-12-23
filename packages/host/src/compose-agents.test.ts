@@ -3739,6 +3739,42 @@ it.effect(
 );
 
 it.effect(
+  "an edit stands on its Inbox feed thread over a page the feed's read answered while the service took it",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject({ agentListed: () => AGENT });
+      harness.live.managerThreads.set(threadsRows([[101, 101]]));
+      yield* harness.open;
+      yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+      yield* settled;
+      const taking = yield* Deferred.make<{ readonly changed: boolean }>();
+      vi.spyOn(harness.client, "chatEdit").mockReturnValue(Deferred.await(taking));
+
+      const editing = yield* Effect.forkChild(
+        harness.acts.AGENTS_CHAT_EDIT({
+          agentId: AGENT_ID,
+          messageId: "root-101",
+          text: "Ship it tomorrow",
+          clientKey: "edit-1",
+        }),
+      );
+
+      yield* settled;
+
+      const rootText = () =>
+        harness.managerThreads().at(-1)?.["user-dana"]?.rows?.threads[0]?.root.text;
+
+      const pressed = rootText();
+      harness.live.managerThreads.set(threadsRows([[101, 101]]));
+      yield* nextPoll;
+      yield* Deferred.succeed(taking, { changed: true });
+      yield* Fiber.join(editing);
+
+      assert.deepEqual([pressed, rootText()], ["Ship it tomorrow", "Ship it tomorrow"]);
+    }),
+);
+
+it.effect(
   "a thread's mark stands over a page the service answered before taking it, and is taken back where the service refuses it",
   () =>
     Effect.gen(function* () {

@@ -1069,6 +1069,43 @@ it.effect(
     }),
 );
 
+it.effect("a pin holds who pinned it and unpinning clears them, before any read answers", () =>
+  Effect.gen(function* () {
+    const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+    const chat = yield* chatDrawn(follow);
+    yield* follow.answered({ rows: OLD, next: "10" });
+    yield* chat.until((rows) => rows.length === 3);
+
+    const press = {
+      agentId: AGENT,
+      messageId: "chat-two",
+      pinnedByName: "A member",
+      pinnedById: "member-a",
+    };
+
+    const pinnerOf = (rows: readonly PooledMessage[]) => {
+      const row = rows.find(({ id }) => id === "two");
+
+      return { name: row?.pinnedByName, id: row?.pinnedById };
+    };
+
+    const isPinned = (rows: readonly PooledMessage[]) =>
+      rows.some(({ id, pinnedAt }) => id === "two" && pinnedAt !== null);
+
+    yield* Effect.forkChild(chat.writes.pinned({ ...press, pinned: true }));
+    const laid = yield* chat.until(isPinned);
+    yield* Queue.offer(chat.pins, { changed: true });
+    yield* Effect.forkChild(chat.writes.pinned({ ...press, pinned: false }));
+    const left = yield* chat.until((rows) => !isPinned(rows));
+
+    assert.deepEqual([laid, left].map(pinnerOf), [
+      { name: "A member", id: "member-a" },
+      { name: null, id: null },
+    ]);
+    yield* follow.close;
+  }),
+);
+
 it.effect(
   "a Manager's and a teammate's replies the chat's read lands draw in their pinned thread while the pinned read has not answered",
   () =>

@@ -53,6 +53,7 @@ import {
   agentPinParamsSchema,
   agentRenameParamsSchema,
   agentStartParamsSchema,
+  type ManagerChatEditAnswerView,
   type ManagerChatEditParams,
   type ManagerChatPinAnswerView,
   type ManagerChatPinParams,
@@ -113,6 +114,7 @@ import {
   MANAGER_CHAT_PAGING,
   MANAGER_CHAT_READ,
   MANAGER_CHAT_THREAD_READ,
+  withEditPress,
   withPinPress,
   withReactionPress,
 } from "@repo/features/manager-chat-live";
@@ -2107,6 +2109,18 @@ function composed(
       (answer) => !("failure" in answer) && answer.changed,
       { failure: AGENT_CALL_FAILURE.UNANSWERED },
     ),
+    edited: threadWrite<ManagerChatEditParams, ManagerChatEditAnswerView>(
+      ({ messageId }) => messageId,
+      ({ agentId, messageId, text, answers }) => {
+        const press = { messageId, text, answers, editedAt: kernel.now() };
+
+        return (page) =>
+          threadsWithMessages(page, agentId, (messages) => withEditPress(messages, press));
+      },
+      declaredWrite(dependencies.pool, chatEdited),
+      (answer) => !("failure" in answer) && answer.changed,
+      { failure: AGENT_CALL_FAILURE.UNANSWERED },
+    ),
   };
 
   const started: WriteDeclaration<
@@ -2442,7 +2456,7 @@ function composed(
     on: () => dependencies.messagesOn?.() === true,
     send: declaredWrite(dependencies.pool, chatSent),
     sendOnce: declaredWrite(dependencies.pool, chatSentOnce),
-    edit: declaredWrite(dependencies.pool, chatEdited),
+    edit: threadWritten.edited,
     react: threadWritten.reacted,
     pin: threadWritten.pinned,
     messageOnce: (params) => (keptLean() ? leanWrites : wholeWrites).messageOnce(params),
