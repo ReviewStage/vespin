@@ -18,6 +18,7 @@ import {
   LoadingRow,
   MenuRow,
   PersonPickRows,
+  SCREEN_GROUND,
   Screen,
   SettingsForm,
   TRY_AGAIN_WORDS,
@@ -73,8 +74,7 @@ function ManagerMemberRow({
       label={name}
       symbol={GLYPH.PERSON}
       person={{ id: member.userId, picture: person?.pictureUrl }}
-      detail={you ? FOLLOWING_WORDS.YOU : undefined}
-      value={standingWord(member)}
+      detail={you ? `${standingWord(member)} · ${FOLLOWING_WORDS.YOU}` : standingWord(member)}
       acts={act === undefined ? [] : [{ ...act, destructive: true }]}
     />
   );
@@ -94,8 +94,8 @@ export function ManagerMembersScreen() {
     return (
       <>
         <PushedBar title={WORDS.HEAD} />
-        <Screen>
-          <SettingsForm>
+        <Screen ground={SCREEN_GROUND.GROUPED}>
+          <SettingsForm privateContent>
             <MembersUnread read={read} />
           </SettingsForm>
         </Screen>
@@ -109,9 +109,9 @@ export function ManagerMembersScreen() {
   return (
     <>
       <PushedBar title={WORDS.HEAD} />
-      <Screen>
-        <SettingsForm>
-          <ListSection>
+      <Screen ground={SCREEN_GROUND.GROUPED}>
+        <SettingsForm privateContent>
+          <ListSection title={agentName(agent)} glyph={GLYPH.PRIVATE} count={members.length}>
             {members.map((member) => (
               <ManagerMemberRow
                 key={member.userId}
@@ -125,6 +125,7 @@ export function ManagerMembersScreen() {
             {people.every((person) => taken.has(person.userId)) ? null : (
               <ActionRow
                 label={MANAGER_PEOPLE_WORDS.ADD}
+                symbol={GLYPH.ADD}
                 onPress={() =>
                   router.push({ pathname: ADD_MEMBER_ROUTE, params: { agent: agentId } })
                 }
@@ -162,8 +163,8 @@ export function AddManagerMemberScreen() {
   return (
     <>
       <PushedBar title={MANAGER_PEOPLE_WORDS.ADD} />
-      <Screen>
-        <SettingsForm>
+      <Screen ground={SCREEN_GROUND.GROUPED}>
+        <SettingsForm privateContent>
           {read.failed || members === undefined || people === undefined ? (
             <MembersUnread read={read} />
           ) : (

@@ -23,7 +23,6 @@ import { selectAccountId, selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   ActionRow,
   Avatar,
-  BAR_TITLE,
   BUZZ,
   CHOICE_MARK,
   ConfirmAsk,
@@ -151,16 +150,7 @@ export function PushedBar({
 
   return (
     <>
-      <Stack.Screen
-        options={{
-          headerShown: true,
-          title,
-          headerTintColor: colors.TEXT,
-          headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
-          headerShadowVisible: false,
-          contentStyle: { backgroundColor: colors.GROUPED },
-        }}
-      />
+      <Stack.Screen options={{ title }} />
       {act === undefined ? null : (
         <Stack.Toolbar placement="right">
           <Stack.Toolbar.Button
@@ -727,6 +717,7 @@ export function ManagerSettingsScreen() {
                 <ListSection>
                   <PushRow
                     label={MANAGER_MEMBERS_WORDS.HEAD}
+                    symbol={GLYPH.PEOPLE}
                     goes={PUSH_ROW_GOES.PAGE}
                     onPress={() =>
                       router.push({ pathname: MEMBERS_ROUTE, params: { agent: agentId } })
