@@ -285,12 +285,67 @@ function documentReserve(area: HTMLElement): number {
 
 const NO_PAGES: readonly PageLine[] = [];
 
-export const SIDE_PANEL_HOLDER = {
-  TASK: "plan",
+export const SIDE_PANEL_HOST = {
+  TASK: "task",
+  AGENT: "agent",
   INBOX: "inbox",
 } as const;
 
-type SidePanelHolder = (typeof SIDE_PANEL_HOLDER)[keyof typeof SIDE_PANEL_HOLDER];
+interface PanelActivity {
+  readonly listed?: boolean | undefined;
+  readonly onListed?: ((listed: boolean) => void) | undefined;
+  readonly onShown: (shown: ShownTab | undefined) => void;
+}
+
+interface PanelPhoneBack {
+  readonly back: string;
+  readonly onBack: () => void;
+}
+
+interface TaskPanelHost {
+  readonly kind: typeof SIDE_PANEL_HOST.TASK;
+  readonly taskId: string;
+  readonly repository: string | null;
+  readonly unread: readonly StripTab[];
+  readonly openAgents: readonly string[] | undefined;
+  readonly shownAgent: string | undefined;
+  readonly banner: React.ReactNode;
+  readonly activity: PanelActivity | undefined;
+}
+
+interface AgentPanelHost {
+  readonly kind: typeof SIDE_PANEL_HOST.AGENT;
+  readonly agentId: string;
+  readonly repository: string | null;
+  readonly phone: PanelPhoneBack | undefined;
+  readonly thread: ((tab: ThreadStripTab) => React.ReactNode) | undefined;
+}
+
+interface InboxPanelHost {
+  readonly kind: typeof SIDE_PANEL_HOST.INBOX;
+  readonly phone: PanelPhoneBack | undefined;
+}
+
+type SidePanelHost = TaskPanelHost | AgentPanelHost | InboxPanelHost;
+
+type HostParts = Omit<TaskPanelHost, "kind" | "taskId"> &
+  Omit<AgentPanelHost, "kind" | "agentId"> & {
+    readonly taskId: string | undefined;
+    readonly agentId: string | undefined;
+  };
+
+const NO_HOST_PARTS: HostParts = {
+  taskId: undefined,
+  agentId: undefined,
+  repository: null,
+  unread: [],
+  openAgents: [],
+  shownAgent: undefined,
+  banner: undefined,
+  activity: undefined,
+  phone: undefined,
+  thread: undefined,
+};
 
 function sameReadPlace(a: FileReadPlace, b: FileReadPlace): boolean {
   if ("taskId" in a) return "taskId" in b && a.taskId === b.taskId;
@@ -307,8 +362,10 @@ function sameReadPlace(a: FileReadPlace, b: FileReadPlace): boolean {
   );
 }
 
-function fileReadsOf(file: OpenFile, own: FileReads): FileReads {
+function fileReadsOf(file: OpenFile, own: FileReads | undefined): FileReads | undefined {
   const saved = file.reads;
+
+  if (own === undefined) return saved;
 
   return saved === undefined || sameReadPlace(saved.place, own.place) ? own : saved;
 }
@@ -460,8 +517,8 @@ const NEW_BROWSER_TAB = "New browser tab";
 
 type DrawnCloudBrowser = { readonly id: string; readonly owner: CloudBrowserOwner } & (
   | { readonly tab: AgentBrowserTab }
-  | { readonly draft: CloudBrowserDraft }
-  | { readonly desktop: CloudDesktop }
+  | { readonly draft: CloudBrowserDraft; readonly place: BrowserTabsPlace }
+  | { readonly desktop: CloudDesktop; readonly place: BrowserTabsPlace }
 );
 
 const NO_CLOUD_BROWSERS: readonly DrawnCloudBrowser[] = [];
@@ -561,7 +618,7 @@ export function showPullRequest(
 }
 
 function usePullRequestNames(
-  taskId: string,
+  taskId: string | undefined,
   workspaceId: string | undefined,
   tabs: readonly ChangesStripTab[],
 ): PullRequestNames {
@@ -980,7 +1037,6 @@ function stripTabs(input: {
   copied: TranscriptCopier;
   onOpenAgent: (agentId: string) => void;
   shownAgent: string | undefined;
-  cloudPlace: BrowserTabsPlace;
   thread: boolean;
   people: ReadonlyMap<string, HeldPeople>;
   account: string | undefined;
@@ -1151,9 +1207,9 @@ function stripTabs(input: {
             }),
           }),
           close: () => {
-            if ("draft" in drawn) discardCloudDraft(input.account, input.cloudPlace, drawn.id);
+            if ("draft" in drawn) discardCloudDraft(input.account, drawn.place, drawn.id);
 
-            if ("desktop" in drawn) closeCloudDesktop(input.account, input.cloudPlace, drawn.id);
+            if ("desktop" in drawn) closeCloudDesktop(input.account, drawn.place, drawn.id);
             panel.onClose(tab);
           },
         },
@@ -1228,7 +1284,6 @@ function closesPanel(close: () => void, panel: SidePanelControl): () => void {
 
 function PanelTabs({
   panel,
-  holder,
   taskId,
   keys,
   unread,
@@ -1251,14 +1306,11 @@ function PanelTabs({
   wiring,
   shown,
   transcriptDoors,
-  cloudPlace,
   barSlot,
   docked = false,
 }: {
   panel: SidePanelControl;
-  holder: SidePanelHolder;
-  taskId: string;
-  cloudPlace: BrowserTabsPlace;
+  taskId: string | undefined;
   barSlot?: React.ReactNode;
   docked?: boolean | undefined;
   keys: boolean;
@@ -1308,8 +1360,7 @@ function PanelTabs({
     copied,
     onOpenAgent,
     shownAgent,
-    cloudPlace,
-    thread: holder === SIDE_PANEL_HOLDER.INBOX,
+    thread: taskId === undefined,
     people,
   });
 
@@ -1320,7 +1371,7 @@ function PanelTabs({
       ? ordered.map((entry) => ({ ...entry, close: closesPanel(entry.close, panel) }))
       : ordered;
 
-  useStripLooks(LOOK_STRIP.PANEL, holder === SIDE_PANEL_HOLDER.TASK ? taskId : undefined, strip);
+  useStripLooks(LOOK_STRIP.PANEL, taskId, strip);
   const linkItemsOf = useLinkItems();
 
   const closeOthersOf = (entry: DrawnTab, at: number): (() => void) | undefined => {
@@ -1363,8 +1414,7 @@ function PanelTabs({
   useAppCommand(APP_COMMAND.OPEN_ON_GITHUB, openOnGitHub, FOCUSED_OFFER);
 
   const pinOf = ({ tab, look }: DrawnTab): TabPin | undefined => {
-    const on: PinHolder | undefined =
-      holder === SIDE_PANEL_HOLDER.TASK ? { task: taskId } : undefined;
+    const on: PinHolder | undefined = taskId === undefined ? undefined : { task: taskId };
 
     if (on === undefined || !isPinnable(tab)) return undefined;
     const pinned = panel.pins.some((pin) => sameHolder(pin, on) && sameTab(pin.tab, tab));
@@ -1378,8 +1428,7 @@ function PanelTabs({
   const doorsOf = (entry: DrawnTab, at: number): TabDoors => {
     const { agent } = entry;
 
-    const linked =
-      holder === SIDE_PANEL_HOLDER.INBOX ? undefined : panelTabPlace({ taskId }, entry.tab);
+    const linked = taskId === undefined ? undefined : panelTabPlace({ taskId }, entry.tab);
 
     return {
       chosen: entry.look.selected,
@@ -1408,7 +1457,7 @@ function PanelTabs({
         )
       : null;
 
-  if (holder === SIDE_PANEL_HOLDER.INBOX) {
+  if (taskId === undefined) {
     const Row = docked ? Fragment : PanelTabsRow;
 
     return (
@@ -2010,9 +2059,7 @@ function TabContent({
   tab,
   taskId,
   workspaceId,
-  codeFilesRead,
   pagePlace,
-  cloudPlace,
   repository,
   files,
   pages,
@@ -2040,12 +2087,10 @@ function TabContent({
   onTabActions,
 }: {
   tab: SidePanelTab;
-  taskId: string;
+  taskId: string | undefined;
   workspaceId: string | undefined;
   pagePlace: PagePlace | undefined;
-  cloudPlace: BrowserTabsPlace;
   repository: string | null;
-  codeFilesRead: boolean;
   files: readonly OpenFile[];
   pages: readonly DrawnPage[];
   openPages: readonly OpenPage[];
@@ -2066,8 +2111,8 @@ function TabContent({
   onOpenPullRequest: (pullRequest: NumberedAddress) => void;
   cloudBrowsers: readonly DrawnCloudBrowser[];
   cloudDrafts: {
-    readonly onOpened: (draftId: string, tab: AgentBrowserTab) => void;
-    readonly onDiscard: (draftId: string) => void;
+    readonly onOpened: (place: BrowserTabsPlace, draftId: string, tab: AgentBrowserTab) => void;
+    readonly onDiscard: (place: BrowserTabsPlace, draftId: string) => void;
   };
   transcript: ((agentId: string) => React.ReactNode) | undefined;
   thread: ((tab: ThreadStripTab) => React.ReactNode) | undefined;
@@ -2108,11 +2153,11 @@ function TabContent({
         return (
           <CloudBrowserDraftPane
             key={drawn.id}
-            place={cloudPlace}
+            place={drawn.place}
             draft={drawn.draft}
             owner={drawn.owner}
-            onOpened={(opened) => cloudDrafts.onOpened(drawn.id, opened)}
-            onDiscard={() => cloudDrafts.onDiscard(drawn.id)}
+            onOpened={(opened) => cloudDrafts.onOpened(drawn.place, drawn.id, opened)}
+            onDiscard={() => cloudDrafts.onDiscard(drawn.place, drawn.id)}
           />
         );
       }
@@ -2170,7 +2215,9 @@ function TabContent({
         <PullRequestsOnGitHub key={tabKey(tab)}>
           <OpenPullRequestProvider value={onOpenPullRequest}>
             <OpenFileTabProvider
-              value={codeFilesRead ? (path) => onBrowseFile(undefined, path, true) : undefined}
+              value={
+                taskId === undefined ? undefined : (path) => onBrowseFile(undefined, path, true)
+              }
             >
               <LazyBoundary
                 fallback={<SpinnerRegion delay label={loadingWords("the pull request")} />}
@@ -2178,7 +2225,7 @@ function TabContent({
               >
                 <PULL_REQUEST_TAB
                   pullRequest={{ workspaceId, ...tab.changes }}
-                  taskId={taskId}
+                  taskId={taskId ?? null}
                   control={agents}
                   shown={shown}
                   repository={repository}
@@ -2200,7 +2247,13 @@ function TabContent({
       const file = files.find((each) => each.path === tab.file);
 
       if (file === undefined) return <SpinnerRegion delay label={loadingWords("the file")} />;
-      const reads = fileReadsOf(file, { place: { taskId }, repository });
+
+      const reads = fileReadsOf(
+        file,
+        taskId === undefined ? undefined : { place: { taskId }, repository },
+      );
+
+      if (reads === undefined) return null;
       const { place } = reads;
 
       if (isSkillFilePlace(place)) {
@@ -2369,55 +2422,45 @@ export function SidePanel(props: ComponentProps<typeof SidePanelBody>): React.JS
 function SidePanelBody({
   panel,
   edge,
-  unread,
-  holder,
-  taskId,
+  host,
   workspaceId,
-  repository,
-  pages: pagePlace,
   agents: agentsSource,
-  openAgents,
-  shownAgent,
   views,
   shown,
   focused,
   onOpenTarget,
-  banner,
   transcript,
   transcriptDoors,
-  thread,
   inboxThread,
-  activity: taskActivity,
-  phone,
 }: SidePanelDrawing & {
   panel: SidePanelControl;
-  unread: readonly StripTab[];
-  holder: SidePanelHolder;
-  taskId: string;
+  host: SidePanelHost;
   workspaceId: string | undefined;
-  repository: string | null;
-  pages: PagePlace | undefined;
   agents: AgentsSource;
-  openAgents: readonly string[] | undefined;
-  shownAgent: string | undefined;
   views: TabViews;
   shown: boolean;
   focused: boolean;
   onOpenTarget: (target: ToolTarget) => void;
-  banner?: React.ReactNode;
   transcript?: ((agentId: string) => React.ReactNode) | undefined;
   transcriptDoors?: TranscriptDoors | undefined;
-  thread?: ((tab: ThreadStripTab) => React.ReactNode) | undefined;
   inboxThread?: ((tab: InboxThreadStripTab) => React.ReactNode) | undefined;
-  activity?:
-    | {
-        readonly listed?: boolean | undefined;
-        readonly onListed?: ((listed: boolean) => void) | undefined;
-        readonly onShown: (shown: ShownTab | undefined) => void;
-      }
-    | undefined;
-  phone?: { readonly back: string; readonly onBack: () => void } | undefined;
 }): React.JSX.Element | null {
+  const {
+    taskId,
+    agentId,
+    repository,
+    unread,
+    openAgents,
+    shownAgent,
+    banner,
+    activity: taskActivity,
+    phone,
+    thread,
+  }: HostParts = { ...NO_HOST_PARTS, ...host };
+
+  const taskPlace = useMemo(() => (taskId === undefined ? undefined : { taskId }), [taskId]);
+  const agentPlace = useMemo(() => (agentId === undefined ? undefined : { agentId }), [agentId]);
+  const pagePlace: PagePlace | undefined = taskPlace ?? agentPlace;
   const agents = useTaskAgents(agentsSource);
   const [ownListed, setOwnListed] = useState(false);
   const [ownShown, setOwnShown] = useState<ShownTab | undefined>(undefined);
@@ -2448,7 +2491,7 @@ function SidePanelBody({
   }, []);
 
   const { tab, strip: openTabs, onClose: closeTab } = panel;
-  const single = holder === SIDE_PANEL_HOLDER.INBOX;
+  const single = taskId === undefined;
 
   useEffect(() => {
     if (!single || tab === undefined) return;
@@ -2504,7 +2547,7 @@ function SidePanelBody({
 
   const terminalsOffered = useAppStateSlice(selectCapability(HOST_CAPABILITY.TERMINALS)) === true;
 
-  const terminalsHere = terminalsOffered && holder !== SIDE_PANEL_HOLDER.INBOX;
+  const terminalsHere = terminalsOffered && !single;
 
   const terminals = !terminalsHere
     ? NO_TERMINALS
@@ -2513,7 +2556,7 @@ function SidePanelBody({
   const localsOffered =
     useAppStateSlice(selectCapability(HOST_CAPABILITY.LOCAL_TERMINALS)) === true;
 
-  const localsHere = localsOffered && holder !== SIDE_PANEL_HOLDER.INBOX;
+  const localsHere = localsOffered && !single;
 
   const locals = !localsHere
     ? NO_LOCALS
@@ -2524,13 +2567,13 @@ function SidePanelBody({
     ...locals.map((each) => each.local),
   ]);
 
-  const cloudListing = holder !== SIDE_PANEL_HOLDER.INBOX;
-  const cloudPlace = useMemo(() => ({ taskId }), [taskId]);
-  const cloudListed = useCloudBrowserTabs(cloudPlace, cloudListing);
-  const cloudDraftsHeld = useCloudBrowserDrafts(cloudPlace, cloudListing);
-  const cloudDesktopsHeld = useCloudDesktops(cloudPlace, cloudListing);
+  const cloudListed = useCloudBrowserTabs(taskPlace, !single);
+  const cloudDraftsHeld = useCloudBrowserDrafts(taskPlace, !single);
+  const cloudDesktopsHeld = useCloudDesktops(taskPlace, !single);
 
   const cloudBrowsers = useMemo(() => {
+    if (taskPlace === undefined) return NO_CLOUD_BROWSERS;
+
     const ownerOf = (agentId: string): CloudBrowserOwner => {
       const subject = agentSubject(agents, agentId, drawnTranscripts, false);
 
@@ -2545,24 +2588,35 @@ function SidePanelBody({
 
     const drawn: DrawnCloudBrowser[] = [
       ...(cloudListed ?? []).map((tab) => ({ id: tab.id, tab, owner: ownerOf(tab.agentId) })),
-      ...cloudDraftsHeld.map((draft) => ({ id: draft.id, draft, owner: ownerOf(draft.agentId) })),
+      ...cloudDraftsHeld.map((draft) => ({
+        id: draft.id,
+        draft,
+        place: taskPlace,
+        owner: ownerOf(draft.agentId),
+      })),
       ...cloudDesktopsHeld.map((desktop) => ({
         id: desktop.id,
         desktop,
+        place: taskPlace,
         owner: ownerOf(desktop.agentId),
       })),
     ];
 
     return drawn.length === 0 ? NO_CLOUD_BROWSERS : drawn;
-  }, [cloudListed, cloudDraftsHeld, cloudDesktopsHeld, agents, drawnTranscripts, onOpenTarget]);
+  }, [
+    taskPlace,
+    cloudListed,
+    cloudDraftsHeld,
+    cloudDesktopsHeld,
+    agents,
+    drawnTranscripts,
+    onOpenTarget,
+  ]);
 
   const listedBrowsers = useMemo(
     () =>
       cloudBrowsers.flatMap((drawn) =>
-        "tab" in drawn &&
-        (holder !== SIDE_PANEL_HOLDER.TASK ||
-          panel.agent === undefined ||
-          drawn.tab.agentId === panel.agent)
+        "tab" in drawn && (panel.agent === undefined || drawn.tab.agentId === panel.agent)
           ? [
               {
                 id: drawn.id,
@@ -2573,7 +2627,7 @@ function SidePanelBody({
             ]
           : [],
       ),
-    [cloudBrowsers, holder, panel.agent],
+    [cloudBrowsers, panel.agent],
   );
 
   const cloudBrowserLabel = (id: string) => {
@@ -2586,11 +2640,12 @@ function SidePanelBody({
   const account = useWindowAccount();
 
   const cloudDrafts = {
-    onOpened: (draftId: string, opened: AgentBrowserTab) => {
-      discardCloudDraft(account, cloudPlace, draftId);
+    onOpened: (place: BrowserTabsPlace, draftId: string, opened: AgentBrowserTab) => {
+      discardCloudDraft(account, place, draftId);
       panel.onChoose(cloudBrowserTab(opened.id));
     },
-    onDiscard: (draftId: string) => discardCloudDraft(account, cloudPlace, draftId),
+    onDiscard: (place: BrowserTabsPlace, draftId: string) =>
+      discardCloudDraft(account, place, draftId),
   };
 
   const drawnPages = usePageLines(pagePlace);
@@ -2692,25 +2747,28 @@ function SidePanelBody({
     ),
   );
 
-  const offers = panelOffers({
-    account,
-    taskId,
-    panel,
-    agents,
-    pages: pageLines,
-    onNewLocal: localsHere ? (agentId: string) => openLocal(agentId, true) : undefined,
-    viewedAgent,
-    listedBrowsers,
-    pullRequests: taskPullRequests,
-    cards: {
-      agents,
-      held: drawnTranscripts,
-      pagePlace,
-      shownAgent,
-      onOpenAgent: (agent) => onOpenTarget({ kind: TOOL_TARGET.AGENT, agent }),
-      people: changesPeople,
-    },
-  });
+  const offers =
+    taskId === undefined
+      ? NO_OFFERS
+      : panelOffers({
+          account,
+          taskId,
+          panel,
+          agents,
+          pages: pageLines,
+          onNewLocal: localsHere ? (agentId: string) => openLocal(agentId, true) : undefined,
+          viewedAgent,
+          listedBrowsers,
+          pullRequests: taskPullRequests,
+          cards: {
+            agents,
+            held: drawnTranscripts,
+            pagePlace,
+            shownAgent,
+            onOpenAgent: (agent) => onOpenTarget({ kind: TOOL_TARGET.AGENT, agent }),
+            people: changesPeople,
+          },
+        });
 
   if (!panel.open) {
     return panel.toggleAsked ? (
@@ -2723,7 +2781,7 @@ function SidePanelBody({
       panel={panel}
       edge={edge}
       label="Panel"
-      holder={holder}
+      host={host.kind}
       barRoom={barRoom}
       onBarRoom={single ? undefined : setBarRoom}
       headRoom={single ? headRoom : null}
@@ -2759,9 +2817,7 @@ function SidePanelBody({
       tabs={
         <PanelTabs
           panel={panel}
-          holder={holder}
           taskId={taskId}
-          cloudPlace={cloudPlace}
           barSlot={single ? <div ref={setBarRoom} className="contents" /> : undefined}
           docked={single && headRoom !== null}
           keys={keys && focused}
@@ -2776,7 +2832,7 @@ function SidePanelBody({
           terminals={terminals}
           locals={locals}
           cloudBrowsers={cloudBrowsers}
-          offers={single ? NO_OFFERS : offers}
+          offers={offers}
           held={drawnTranscripts}
           wiring={wiring}
           handed={handed}
@@ -2825,9 +2881,7 @@ function SidePanelBody({
                 tab={tab}
                 taskId={taskId}
                 workspaceId={workspaceId}
-                codeFilesRead={holder === SIDE_PANEL_HOLDER.TASK}
                 pagePlace={pagePlace}
-                cloudPlace={cloudPlace}
                 repository={repository}
                 files={files}
                 pages={pageTabs}
@@ -2880,13 +2934,7 @@ export function SidePanelSkeleton({
   panel: SidePanelControl;
 }): React.JSX.Element {
   return (
-    <PanelFrame
-      {...drawing}
-      panel={panel}
-      label="Panel"
-      holder={SIDE_PANEL_HOLDER.TASK}
-      tabs={null}
-    >
+    <PanelFrame {...drawing} panel={panel} label="Panel" host={SIDE_PANEL_HOST.TASK} tabs={null}>
       {null}
     </PanelFrame>
   );
@@ -2967,7 +3015,7 @@ function PanelFrame({
   panel,
   edge,
   label,
-  holder,
+  host,
   barRoom = null,
   onBarRoom,
   headRoom = null,
@@ -2984,7 +3032,7 @@ function PanelFrame({
     "width" | "fullScreen" | "fullScreenOnly" | "expands" | "onToggleFullScreen"
   >;
   label: string;
-  holder: SidePanelHolder;
+  host: SidePanelHost["kind"];
   barRoom?: HTMLElement | null | undefined;
   onBarRoom?: ((room: HTMLElement | null) => void) | undefined;
   headRoom?: HTMLElement | null | undefined;
@@ -2998,7 +3046,7 @@ function PanelFrame({
 }): React.JSX.Element {
   const room = useSelector(fullScreenRoomStore);
   const keptShown = useKeptShownNow();
-  const beside = holder === SIDE_PANEL_HOLDER.INBOX || !keptShown ? null : room;
+  const beside = host !== SIDE_PANEL_HOST.TASK || !keptShown ? null : room;
   useShellMark(SHELL_MARK.SIDE_PANEL);
   useShellMark(panel.fullScreen ? SHELL_MARK.FULL_SCREEN_PANEL : undefined);
 
@@ -3033,7 +3081,7 @@ function PanelFrame({
         className="side-panel relative flex min-w-0 max-w-side-panel flex-none flex-col border-l border-border"
         aria-label={label}
         data-full-screen={String(panel.fullScreen)}
-        data-holder={holder}
+        data-host={host}
         data-pane-switch={switched ? "" : undefined}
         data-head-docked={headRoom === null ? undefined : ""}
         data-popover-room=""

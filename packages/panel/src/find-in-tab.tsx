@@ -88,7 +88,7 @@ export const FIND_PAGE = {
 type FindPage = (typeof FIND_PAGE)[keyof typeof FIND_PAGE];
 
 export type FindSubject =
-  | { readonly task: string; readonly tab: StripTab }
+  | { readonly task: string | undefined; readonly tab: StripTab }
   | { readonly place: PagePlace; readonly tab: StripTab }
   | { readonly agent: string }
   | { readonly page: FindPage; readonly at?: string | undefined };

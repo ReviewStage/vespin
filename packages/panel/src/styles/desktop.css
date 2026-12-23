@@ -2115,14 +2115,14 @@ body,
 
 :where(:root):not([data-ui-room="narrow"])
   .places-shell
-  .side-panel[data-holder="inbox"]
+  .side-panel:not([data-host="task"])
   > .side-panel-bar {
   padding-inline: var(--column-inset);
 }
 
 :where(:root):not([data-ui-room="narrow"])
   .places-shell
-  .side-panel[data-holder="inbox"][data-full-screen="false"]
+  .side-panel:not([data-host="task"])[data-full-screen="false"]
   > .side-panel-bar {
   --ui-tabs-underline-drop: var(--ui-row-inset);
 }
