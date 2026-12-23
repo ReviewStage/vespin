@@ -3,6 +3,7 @@ import { Schema } from "effect";
 
 export type ThreadKey =
   | { readonly kind: typeof THREAD_KEY.ITEM; readonly itemId: string }
+  | { readonly kind: typeof THREAD_KEY.PINNED; readonly agentId: string }
   | { readonly kind: typeof THREAD_KEY.CHAT; readonly agentId: string; readonly root?: string };
 
 const gapSchema = Schema.Struct({ below: Schema.Number, above: Schema.Number });
@@ -16,6 +17,7 @@ function byKeySchema<Value extends Schema.Top>(value: Value) {
       Schema.String,
       Schema.Struct({
         top: Schema.optionalKey(value),
+        pinned: Schema.optionalKey(value),
         roots: Schema.Record(Schema.String, value),
       }),
     ),
@@ -32,7 +34,14 @@ export type MessageMarks = typeof messageMarksSchema.Type;
 interface ByKey<Value> {
   readonly item: Readonly<Record<string, Value>>;
   readonly chat: Readonly<
-    Record<string, { readonly top?: Value; readonly roots: Readonly<Record<string, Value>> }>
+    Record<
+      string,
+      {
+        readonly top?: Value;
+        readonly pinned?: Value;
+        readonly roots: Readonly<Record<string, Value>>;
+      }
+    >
   >;
 }
 
@@ -57,6 +66,8 @@ function keptOf<Value>(byKey: ByKey<Value>, key: ThreadKey): Value | undefined {
   switch (key.kind) {
     case THREAD_KEY.ITEM:
       return byKey.item[key.itemId];
+    case THREAD_KEY.PINNED:
+      return byKey.chat[key.agentId]?.pinned;
     case THREAD_KEY.CHAT: {
       const chat = byKey.chat[key.agentId];
 
@@ -73,13 +84,22 @@ function keptWith<Value>(
   switch (key.kind) {
     case THREAD_KEY.ITEM:
       return { ...byKey, item: withEntry(byKey.item, key.itemId, value) };
+
+    case THREAD_KEY.PINNED: {
+      const { pinned: _was, ...chat } = byKey.chat[key.agentId] ?? { roots: {} };
+      const moved = value === undefined ? chat : { ...chat, pinned: value };
+
+      return { ...byKey, chat: { ...byKey.chat, [key.agentId]: moved } };
+    }
+
     case THREAD_KEY.CHAT: {
-      const { top, roots } = byKey.chat[key.agentId] ?? { roots: {} };
+      const { top, roots, ...chat } = byKey.chat[key.agentId] ?? { roots: {} };
 
       const moved =
         key.root === undefined
-          ? { roots, ...(value === undefined ? undefined : { top: value }) }
+          ? { ...chat, roots, ...(value === undefined ? undefined : { top: value }) }
           : {
+              ...chat,
               ...(top === undefined ? undefined : { top }),
               roots: withEntry(roots, key.root, value),
             };

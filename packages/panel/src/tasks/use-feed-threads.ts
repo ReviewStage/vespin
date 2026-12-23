@@ -1,13 +1,9 @@
-import {
-  MANAGER_THREAD_REPLIES_SHOWN,
-  type ManagerThreadMessage,
-  type ManagerThreadView,
-} from "@repo/features/manager-threads-live";
-import { chatMessageOfRow } from "@repo/features/messages-live";
+import type { ManagerThreadView } from "@repo/features/manager-threads-live";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { POOL_INDEX, POOL_KIND, type PoolKindRows, UNSEQUENCED } from "@repo/host/pool-rows";
+import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
 import { WINDOW_READ } from "@repo/host/read-window";
+import { threadViewOf } from "@repo/host/thread-view";
 import { useMutation } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
@@ -17,8 +13,6 @@ import { useAgentsPending, useManagerWorkspaces } from "../task-list-collections
 import { useMessagesFromDevice } from "./thread-rows.js";
 
 type DrawnThread = PoolKindRows[typeof POOL_KIND.MANAGER_THREAD];
-
-type DrawnMessage = DrawnThread["root"];
 
 const NO_THREADS: readonly ManagerThreadView[] = [];
 
@@ -41,52 +35,6 @@ interface ThreadsRead {
   readonly olderFailed: boolean;
   readonly heldSome: boolean;
   readonly heldNewest: boolean;
-}
-
-function threadMessageOf(row: DrawnMessage, agentId: string): ManagerThreadMessage {
-  return { ...chatMessageOfRow(row), agentId };
-}
-
-function sendingStill(reply: DrawnMessage): boolean {
-  return (
-    reply.seq === UNSEQUENCED && (reply.refused === undefined || !("failure" in reply.refused))
-  );
-}
-
-function shownReply(reply: DrawnMessage): boolean {
-  return reply.settlesAsk !== true && (reply.itemId === null || reply.answers === null);
-}
-
-function keptNone(): boolean {
-  return false;
-}
-
-export function threadViewOf(
-  drawn: DrawnThread,
-  kept: (reply: ManagerThreadMessage) => boolean = keptNone,
-): ManagerThreadView {
-  const { id: _id, rootMessageId: _rootMessageId, root, replies, ...row } = drawn;
-
-  const sequenced = replies.flatMap((reply) =>
-    reply.seq === UNSEQUENCED ? [] : [{ reply, message: threadMessageOf(reply, row.agentId) }],
-  );
-
-  const landed = sequenced.flatMap(({ reply, message }) => (shownReply(reply) ? [message] : []));
-  const latest = new Set(landed.slice(-MANAGER_THREAD_REPLIES_SHOWN));
-
-  const shown = sequenced.flatMap(({ message }) =>
-    latest.has(message) || kept(message) ? [message] : [],
-  );
-
-  const sentAt = replies.flatMap((reply) => (sendingStill(reply) ? [reply.createdAt] : []));
-
-  return {
-    ...row,
-    lastActivityAt: Math.max(row.lastActivityAt, ...sentAt),
-    root: threadMessageOf(root, row.agentId),
-    replies: shown,
-    askedEarlier: landed.filter((message) => !latest.has(message) && !kept(message)),
-  };
 }
 
 function useDeviceThreads(readerId: string | undefined): ThreadsRead {

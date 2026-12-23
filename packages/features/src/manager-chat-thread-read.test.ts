@@ -58,9 +58,19 @@ const CARD: ManagerThreadView = {
 
 describe("cardThreadOf", () => {
   it("draws the reader's reply a thread read holds before the card's own read does, from the reads alone", () => {
-    const drawn = cardThreadOf(CARD, [ROOT], { messages: [REPLY] }, DANA);
+    const drawn = cardThreadOf(CARD, [ROOT], { messages: [REPLY] });
 
     expect(drawn.replies.map((reply) => reply.text)).toEqual([REPLY.text]);
+  });
+
+  it("draws a Manager's and a teammate's live replies the card's own read does not hold yet, and no note that settles an ask", () => {
+    const manager = said(3, { threadRoot: ROOT.id, authorUserId: null });
+    const teammate = said(4, { threadRoot: ROOT.id, authorUserId: "user-teammate" });
+    const settling = said(5, { threadRoot: ROOT.id, settlesAsk: true });
+
+    const drawn = cardThreadOf(CARD, [settling, teammate, manager, ROOT], undefined);
+
+    expect(drawn.replies.map(({ id }) => id)).toEqual([manager.id, teammate.id]);
   });
 });
 

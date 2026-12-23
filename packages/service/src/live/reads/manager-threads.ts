@@ -4,7 +4,7 @@ import { memberWorkspaceIds, visibleManagerIds } from "@repo/database/models/wor
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { inboxItem } from "@repo/database/schemas/inbox";
-import { chatColumns, chatColumnsOf, inboxMessage } from "@repo/database/schemas/inbox-message";
+import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { laterItem } from "@repo/database/schemas/later-item";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { threadRead } from "@repo/database/schemas/thread-read";
@@ -27,11 +27,9 @@ import {
   userSync,
 } from "@repo/database/sync/tables";
 import { presentedClient } from "@repo/features/client-identity";
-import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import {
   MANAGER_CHAT_PINS_READ,
   MANAGER_CHAT_PINS_SHOWN,
-  MANAGER_THREAD_REPLIES_SHOWN,
   MANAGER_THREADS_CLAIMS,
   MANAGER_THREADS_PAGE,
   MANAGER_THREADS_READ,
@@ -62,6 +60,14 @@ import {
   SLACK_THREAD_COLUMNS,
   settlesAsk,
 } from "../manager-chat-rows.js";
+import {
+  AMONG_LATEST_REPLIES,
+  ASK_KEYED,
+  FROM_OPEN_ASK,
+  PINNED,
+  PINNED_SHOWN,
+  SHOWN_IN_THREAD,
+} from "../thread-shown.js";
 import { admitManagerTopics, managerChatTopics } from "./manager-chat.js";
 import {
   movedMessages,
@@ -75,17 +81,9 @@ const SEQ = /^\d{1,15}$/u;
 
 const RELEASED_THREADS_PAGE = 50;
 
-const LATER_REPLY_TABLE = alias(inboxMessage, "later_reply");
-
-const LATER_REPLY = chatColumnsOf(LATER_REPLY_TABLE);
-
 const UNPINNED_TABLE = alias(inboxMessage, "unpinned_message");
 
 const STILL_PINNED_TABLE = alias(inboxMessage, "still_pinned_message");
-
-const OPEN_ASKED_TABLE = alias(inboxMessage, "open_asked_message");
-
-const OPEN_ASKED = chatColumnsOf(OPEN_ASKED_TABLE);
 
 function beforeOf(before: string): SQL | undefined {
   if (before === "") return undefined;
@@ -202,49 +200,6 @@ function threadsStatement(userId: string, before: string, claims: string) {
   );
 }
 
-const LATER_SHOWN_REPLIES = queryBuilder
-  .select({ one: sql`1` })
-  .from(LATER_REPLY_TABLE)
-  .where(
-    and(
-      eq(LATER_REPLY.agentId, chatColumns.agentId),
-      eq(LATER_REPLY.threadRoot, chatColumns.threadRoot),
-      sql`${LATER_REPLY.seq} > ${chatColumns.seq}`,
-      sql`not ${settlesAsk(LATER_REPLY_TABLE)}`,
-    ),
-  )
-  .limit(MANAGER_THREAD_REPLIES_SHOWN);
-
-const AMONG_LATEST_REPLIES = sql`(select count(*) from (${LATER_SHOWN_REPLIES}) as later_shown) < ${MANAGER_THREAD_REPLIES_SHOWN}`;
-
-const ASK_KEYED = exists(
-  queryBuilder
-    .select({ one: sql`1` })
-    .from(inboxItem)
-    .where(and(eq(inboxItem.agentId, chatColumns.agentId), eq(inboxItem.key, chatColumns.id))),
-);
-
-const FROM_OPEN_ASK = exists(
-  queryBuilder
-    .select({ one: sql`1` })
-    .from(inboxItem)
-    .innerJoin(OPEN_ASKED_TABLE, eq(OPEN_ASKED_TABLE.id, inboxItem.openAskMessageId))
-    .where(
-      and(
-        eq(inboxItem.agentId, chatColumns.agentId),
-        eq(inboxItem.status, INBOX_STATUS.OPEN),
-        eq(OPEN_ASKED_TABLE.agentId, chatColumns.agentId),
-        eq(OPEN_ASKED.threadRoot, chatColumns.threadRoot),
-        sql`${OPEN_ASKED.seq} <= ${chatColumns.seq}`,
-      ),
-    ),
-);
-
-const SHOWN_IN_THREAD = and(
-  sql`not ${settlesAsk(inboxMessage)}`,
-  or(isNull(chatColumns.threadRoot), AMONG_LATEST_REPLIES, ASK_KEYED, FROM_OPEN_ASK),
-);
-
 function inThreads(threads: SQL): SQL {
   return sql`(${chatColumns.agentId}, coalesce(${chatColumns.threadRoot}, ${chatColumns.id})) in (${threads})`;
 }
@@ -263,23 +218,6 @@ function messagesStatement(userId: string, before: string, claims: string) {
       queryBuilder.select(selection).from(inboxMessage).where(and(inPage, SHOWN_IN_THREAD)),
   );
 }
-
-const PINNED = exists(
-  queryBuilder
-    .select({ one: sql`1` })
-    .from(managerChatPin)
-    .where(
-      and(
-        eq(managerChatPin.agentId, chatColumns.agentId),
-        eq(managerChatPin.messageId, chatColumns.id),
-      ),
-    ),
-);
-
-const PINNED_SHOWN = and(
-  sql`not ${settlesAsk(inboxMessage)}`,
-  or(isNull(chatColumns.threadRoot), AMONG_LATEST_REPLIES, ASK_KEYED, FROM_OPEN_ASK, PINNED),
-);
 
 function pinnedPageOf(userId: string, agentId: string) {
   return threadsPinnedOn(userId, agentId, {

@@ -98,6 +98,19 @@ describe("cappedOut", () => {
     assert.deepEqual([...out.rootCuts], [["chat-root", 5]]);
   });
 
+  it("keeps the root of a pinned reply, and its replies, past the newest 500", () => {
+    const top = counted("top", 1, 502);
+    const pinned = kept("reply", 1000, { threadRoot: "chat-top-1", pinnedAt: 1 });
+
+    const out = cappedOut(
+      { kind: MESSAGE_HOME.AGENT, agentId: "manager-a" },
+      [...top, pinned],
+      NONE_SPARED,
+    );
+
+    assert.deepEqual(out.gone, ["top-2"]);
+  });
+
   it("keeps a root the threads list keeps, and its replies, past the newest 500", () => {
     const top = counted("top", 1, 502);
     const replies = counted("reply", 1000, 2, { threadRoot: "chat-top-1" });

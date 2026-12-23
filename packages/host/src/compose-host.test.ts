@@ -415,7 +415,7 @@ describe("the account's local database", () => {
         >;
       };
 
-      const rows = said.held?.[POOL_KIND.MANAGER_PIN]?.[POOL_INDEX.AGENT]?.[agentId];
+      const rows = said.held?.[POOL_KIND.MESSAGE]?.[POOL_INDEX.PINNED]?.[agentId];
 
       return said.read === LIVE_READ.POOL_ROWS && rows !== undefined ? [rows] : [];
     });
@@ -965,8 +965,8 @@ describe("the account's local database", () => {
       const fileSystem = yield* FileSystem.FileSystem;
 
       const manager = {
-        kind: POOL_KIND.MANAGER_PIN,
-        index: POOL_INDEX.AGENT,
+        kind: POOL_KIND.MESSAGE,
+        index: POOL_INDEX.PINNED,
         value: "manager-gone",
       };
 
@@ -986,7 +986,7 @@ describe("the account's local database", () => {
           return polled(WORKSPACES.queries);
         }
 
-        if (request.pathname === HOSTED_SERVICE_PATH.LIVE_MANAGER_CHAT_PIN_ROWS) {
+        if (request.pathname === HOSTED_SERVICE_PATH.LIVE_MESSAGES) {
           return Response.json({ error: HOSTED_API_ERROR.NOT_FOUND }, { status: 404 });
         }
 
