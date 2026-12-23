@@ -1,10 +1,16 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
-import { describe, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
-import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH, IDEMPOTENCY_KEY } from "@repo/features";
-import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import {
+  fixedBearer,
+  HOSTED_API_ERROR,
+  HOSTED_SERVICE_PATH,
+  IDEMPOTENCY_KEY,
+} from "@repo/features";
+import { INTEGRATION_CALL_FAILURE } from "@repo/features/integration-view";
+import { INTEGRATION_LANDING, INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { LIVE_POLL_URL, LIVE_READ } from "@repo/features/live-wire";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { TASKS_READ } from "@repo/features/tasks-view";
@@ -1024,3 +1030,59 @@ describe("the account's local database", () => {
     }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
   );
 });
+
+it.effect("a browser that cannot open fails a sign-in and leaves an integration not opened", () =>
+  Effect.gen(function* () {
+    const stateRoot = yield* temporaryDirectoryScoped("host-open-external-");
+    const consentUrl = "https://linear.example.com/consent";
+    const asked: (string | undefined)[][] = [];
+    let source: AccountSourceHost | undefined;
+
+    const service = recordingHttpClient((request) =>
+      request.pathname.endsWith(`/${INTEGRATION_PROVIDER.LINEAR}/connect`)
+        ? Response.json({ url: consentUrl })
+        : new Response(null, { status: 503 }),
+    );
+
+    const built = yield* Layer.build(
+      hostStandingLayer.pipe(
+        Layer.provideMerge(hostAssemblyLayer([])),
+        Layer.provide(
+          Layer.mergeAll(
+            machineOver(stateRoot, {
+              service: service.layer,
+              openExternal: async (url, landing) => {
+                asked.push([url, landing]);
+                throw new Error("no browser");
+              },
+            }),
+            fixedAccountSource({
+              account: {
+                status: ACCOUNT_STATUS.SIGNED_IN,
+                id: "user-dana",
+                email: "dana@example.com",
+                provider: ACCOUNT_PROVIDER.GITHUB,
+              },
+              credential: fixedBearer("token-fixture"),
+              opened: (opened) => {
+                source = opened;
+              },
+            }),
+            nodeSqliteDriverLayer,
+          ),
+        ),
+      ),
+    );
+
+    const { acts } = Context.get(built, HostAssemblyTag);
+
+    expect(yield* acts.INTEGRATIONS_CONNECT({ provider: INTEGRATION_PROVIDER.LINEAR })).toEqual({
+      failure: INTEGRATION_CALL_FAILURE.NOT_OPENED,
+    });
+    expect(asked).toEqual([[consentUrl, expect.stringMatching(`${INTEGRATION_LANDING.PATH}$`)]]);
+
+    yield* Effect.promise(() =>
+      expect(source?.openExternal("https://vespin.dev/sign-in")).rejects.toThrow("no browser"),
+    );
+  }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
+);

@@ -44,7 +44,6 @@ import {
   GATEWAY_METHOD,
   type GatewayMethodTable,
   type GatewayShutdownSteps,
-  NODE_CAPABILITY_STATUS,
 } from "@repo/gateway";
 import {
   APP_SETTING_SCHEMA,
@@ -143,7 +142,6 @@ import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { type ManagerThreadsPool, managerThreadsPool } from "./manager-threads-pool.js";
 import { messagesParams, messagesPool } from "./messages-pool.js";
-import { HOST_NODE_CAPABILITY } from "./node-capabilities.js";
 import { inboxAnswers, outboxLanded } from "./outbox-landed.js";
 import {
   OLDER_PAGE,
@@ -659,12 +657,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           credential: account.credential,
         }),
         openExternal: (url) =>
-          Effect.map(
-            kernel.nodes.invoke(HOST_NODE_CAPABILITY.OPEN_EXTERNAL, {
-              url,
-              landing: `${kernel.hostedServiceBaseUrl}${INTEGRATION_LANDING.PATH}`,
-            }),
-            (result) => result.status === NODE_CAPABILITY_STATUS.OK,
+          Effect.isSuccess(
+            Effect.tryPromise(() =>
+              kernel.openExternal(url, `${kernel.hostedServiceBaseUrl}${INTEGRATION_LANDING.PATH}`),
+            ),
           ),
       }),
     );
@@ -1326,7 +1322,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       poolActs,
     ]);
 
-    const service = createGatewayService({ nodes: kernel.nodes, methods });
+    const service = createGatewayService({ methods });
     yield* hostService.set(service);
 
     const drainSteps: GatewayShutdownSteps = yield* shutdownStepsFlushingEvents(
@@ -1344,7 +1340,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const assembly: HostAssembly = {
       gateway: service.gateway,
       acts,
-      nodes: kernel.nodes,
       concerns: new Set(Object.values(HOST_CONCERN).filter(running)),
       startOrder: HOST_START_ORDER.flatMap((name) => (running(name) ? [concerns[name]] : [])),
       inboxRows: inboxRowsSource(pool, keptWords),

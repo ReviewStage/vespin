@@ -185,8 +185,6 @@ export function composeDesktop(
         report: config.report,
         gateway: host.gateway,
         acts: host.acts,
-        nodes: host.nodes,
-        node: native.capabilities,
         state,
       });
 

@@ -32,6 +32,7 @@ import type { ComputerUseHelperSeam } from "../computer-use-helper.js";
 import type { HostVmsCommand } from "../daemon/app-host-command.js";
 import type { LaunchdJob } from "../daemon/launchd-job.js";
 import type { FreshFileFailed } from "../fresh-file-failed.js";
+import type { OpenExternal } from "../host-kernel.js";
 import type { MatchMirror } from "../mirror-match-remote.js";
 import type { RunMode as RunModeFacts } from "../run-mode.js";
 import type { SecretCipher as SecretCipherSeam, TokenVault } from "../settings-store.js";
@@ -91,6 +92,14 @@ export interface IdSourceSeam {
 }
 
 export class IdSource extends Context.Service<IdSource, IdSourceSeam>()("@repo/host/IdSource") {}
+
+export interface ExternalOpenerSeam {
+  readonly open: OpenExternal;
+}
+
+export class ExternalOpener extends Context.Service<ExternalOpener, ExternalOpenerSeam>()(
+  "@repo/host/ExternalOpener",
+) {}
 
 export class ServiceOrigin extends Context.Service<ServiceOrigin, string>()(
   "@repo/host/ServiceOrigin",
@@ -336,5 +345,6 @@ export type HostSeamTags =
   | AppIdentity
   | Environment
   | IdSource
+  | ExternalOpener
   | Reporter
   | ShutdownSignal;
