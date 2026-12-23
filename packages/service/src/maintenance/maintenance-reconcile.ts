@@ -1,4 +1,5 @@
 import { pruneMachineAsks } from "@repo/database/models/machine-command-ask-store";
+import { keepPartitions } from "@repo/database/models/partitions";
 import { pruneSyncLog } from "@repo/database/models/sync-log";
 import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry, VercelSnapshots } from "@repo/sandbox";
@@ -66,6 +67,11 @@ const RECONCILE_STEPS: readonly ReconcileStep[] = [
       ),
   },
   { name: "pruneSyncLog", caught: syncLogPruned },
+  {
+    name: "partitions",
+    caught: (now) =>
+      Effect.map(keepPartitions(now), ({ created, dropped }) => created.length + dropped.length),
+  },
   {
     name: "republishTurns",
     caught: (now) => republishQueuedTurns(now, MAINTENANCE_RECONCILE.TURN_QUEUED_FOR),
