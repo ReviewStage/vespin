@@ -1196,6 +1196,13 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
       issues: 0,
     },
     {
+      said: "errs on the model choice of",
+      detail: "agy refused the model gemini-4-neon: Internal error",
+      failure: TURN_FAILURE.RUNNER_LOST,
+      word: AGENT_FAILURE.RUNNER_LOST,
+      issues: 1,
+    },
+    {
       said: "never answers the model choice of",
       detail: "agy refused the model gemini-4-neon: agy did not answer in time",
       failure: TURN_FAILURE.RUNNER_LOST,

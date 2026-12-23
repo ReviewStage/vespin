@@ -98,7 +98,7 @@ const DAILY = /quota_exceeded|per\s*day|PerDay|daily/i;
 const RETRY_DELAY = /retryDelay\W{0,4}(\d+(?:\.\d+)?)s/;
 
 const MODEL_REFUSED = new RegExp(
-  `^${RUNNER_END.FAILED} agy (?:offers no model |refused the model \\S+: (?!agy (?:exited|did not answer in time)))`,
+  `^${RUNNER_END.FAILED} agy (?:offers no model |refused the model \\S+: Model "[^"]+" is not available)`,
 );
 
 const MCP_TOOL_PREFIX = "mcp_";
