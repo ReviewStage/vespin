@@ -19,7 +19,7 @@ import {
   type RecordingHttpClient,
   recordingHttpClient,
 } from "@repo/wire/testing";
-import { ConfigProvider, Duration, Effect, Exit, Fiber, Layer, Option, Stream } from "effect";
+import { ConfigProvider, Duration, Effect, Fiber, Layer, Option, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { TestClock } from "effect/testing";
 import { Environment, reporterLayer } from "../effect/seams.js";
@@ -273,6 +273,8 @@ describe("a host's daemon", () => {
         removed = true;
         yield* elapsed(Duration.minutes(1));
 
+        expect(yield* Fiber.join(daemon)).toBe(HOST_DAEMON_END.REMOVED);
+
         const raised: string[] = [];
 
         const sentry = {
@@ -287,7 +289,6 @@ describe("a host's daemon", () => {
         for (const line of reports) sendLineToSentry(sentry, line);
 
         expect(raised).toEqual([]);
-        expect(daemon.pollUnsafe()).toEqual(Exit.succeed(HOST_DAEMON_END.REMOVED));
         expect(reports.filter((line) => line.includes("was removed"))).toHaveLength(1);
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))),
   );
