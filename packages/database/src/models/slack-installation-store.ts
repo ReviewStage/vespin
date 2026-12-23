@@ -1447,4 +1447,3 @@ export function claimSlackThreadChatRoot(
     return Option.map(yield* findChatRoot(thread), (row) => row.chatRoot);
   });
 }
-

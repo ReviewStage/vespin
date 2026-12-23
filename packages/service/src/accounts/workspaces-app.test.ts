@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { registerDevice } from "@repo/database/models/device-store";
@@ -356,6 +356,15 @@ const connectState = (
 
 const ONE_TIME_CODE = "one-time-code";
 
+function challengeProven(github: FakeGitHub): string | undefined {
+  const exchange = github.sent.findLast((sent) => sent.url.endsWith("/login/oauth/access_token"));
+
+  if (exchange === undefined) return undefined;
+  const { code_verifier: verifier }: { code_verifier: string } = JSON.parse(exchange.body);
+
+  return createHash("sha256").update(verifier).digest("base64url");
+}
+
 interface SignedInBrowser {
   readonly cookie: string;
   readonly session: SessionSeams;
@@ -399,8 +408,13 @@ const landedAt = (
     );
 
     assert.equal(returned.status, 303);
+    const landed = returned.location?.replace(LANDING, "");
 
-    return returned.location?.replace(LANDING, "");
+    if (landed === GITHUB_INSTALL_STATUS.CONNECTED) {
+      assert.equal(challengeProven(github), authorize.searchParams.get("code_challenge"));
+    }
+
+    return landed;
   });
 
 function githubOf(workspaces: readonly Workspace[], workspaceId: string) {

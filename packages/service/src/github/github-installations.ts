@@ -1,4 +1,3 @@
-import { createHash, randomBytes } from "node:crypto";
 import { Database, type DatabaseServices, type StoreFailure } from "@repo/database/core/query";
 import {
   GITHUB_ACCOUNT_TYPE,
@@ -7,19 +6,24 @@ import {
   type GitHubInstallationStatus,
 } from "@repo/database/github-installation-vocabulary";
 import { clearGitHubApprovalRequest } from "@repo/database/models/github-approval-request-store";
+import {
+  openStateIntent,
+  recordIntentInstallation,
+  spendStateIntent,
+} from "@repo/database/models/oauth-intent-store";
 import { WORKSPACE_NAME } from "@repo/database/models/workspace-store";
+import { OAUTH_INTENT_FLOW } from "@repo/database/oauth-intent-vocabulary";
 import { member, organization } from "@repo/database/schemas/auth";
-import { githubInstallIntent } from "@repo/database/schemas/github-install-intent";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
 import { managesAs } from "@repo/features/workspace-role";
 import { roleOf } from "@repo/features/workspace-wire";
-import { and, asc, eq, gt, ne, sql } from "drizzle-orm";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { DateTime, Duration, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 
 const INTENT_LIFETIME = Duration.hours(1);
 
-const STATE_BYTES = 32;
+const INSTALL_INTENT = { flow: OAUTH_INTENT_FLOW.GITHUB_INSTALL, provider: null } as const;
 
 export interface ConnectedInstallation {
   readonly installationId: number;
@@ -37,14 +41,11 @@ export const LINK_OUTCOME = {
 
 export type LinkOutcome = (typeof LINK_OUTCOME)[keyof typeof LINK_OUTCOME];
 
-export type ConnectIntent = typeof ConnectIntentSchema.Type;
-
-const ConnectIntentSchema = Schema.Struct({
-  userId: Schema.String,
-  organizationId: Schema.String,
-  installationId: Schema.NullOr(Schema.Number),
-  codeVerifier: Schema.NullOr(Schema.String),
-});
+export interface ConnectIntent {
+  readonly userId: string;
+  readonly organizationId: string;
+  readonly installationId: number | null;
+}
 
 const InstallationStatusSchema = Schema.Literals(Object.values(GITHUB_INSTALLATION_STATUS));
 
@@ -53,69 +54,6 @@ const WorkspaceInstallationSchema = Schema.Struct({
   accountLogin: Schema.String,
   status: InstallationStatusSchema,
   updatedAt: Schema.Date,
-});
-
-function stateHashOf(state: string): string {
-  return createHash("sha256").update(state).digest("hex");
-}
-
-const insertIntent = SqlSchema.void({
-  Request: Schema.Struct({
-    stateHash: Schema.String,
-    userId: Schema.String,
-    organizationId: Schema.String,
-    expiresAt: Schema.Date,
-    now: Schema.Date,
-  }),
-  execute: (row) =>
-    Database.use((db) =>
-      db.insert(githubInstallIntent).values({
-        stateHash: row.stateHash,
-        userId: row.userId,
-        organizationId: row.organizationId,
-        expiresAt: row.expiresAt,
-        createdAt: row.now,
-      }),
-    ),
-});
-
-const recordAuthorization = SqlSchema.findOneOption({
-  Request: Schema.Struct({
-    stateHash: Schema.String,
-    installationId: Schema.Number,
-    codeVerifier: Schema.String,
-    now: Schema.Date,
-  }),
-  Result: Schema.Struct({ stateHash: Schema.String }),
-  execute: ({ stateHash, installationId, codeVerifier, now }) =>
-    Database.use((db) =>
-      db
-        .update(githubInstallIntent)
-        .set({ installationId, codeVerifier })
-        .where(
-          and(eq(githubInstallIntent.stateHash, stateHash), gt(githubInstallIntent.expiresAt, now)),
-        )
-        .returning({ stateHash: githubInstallIntent.stateHash }),
-    ),
-});
-
-const deleteIntent = SqlSchema.findOneOption({
-  Request: Schema.Struct({ stateHash: Schema.String, now: Schema.Date }),
-  Result: ConnectIntentSchema,
-  execute: ({ stateHash, now }) =>
-    Database.use((db) =>
-      db
-        .delete(githubInstallIntent)
-        .where(
-          and(eq(githubInstallIntent.stateHash, stateHash), gt(githubInstallIntent.expiresAt, now)),
-        )
-        .returning({
-          userId: githubInstallIntent.userId,
-          organizationId: githubInstallIntent.organizationId,
-          installationId: githubInstallIntent.installationId,
-          codeVerifier: githubInstallIntent.codeVerifier,
-        }),
-    ),
 });
 
 const upsertInstallation = SqlSchema.findOneOption({
@@ -266,39 +204,27 @@ export function createConnectIntent(
   userId: string,
   organizationId: string,
 ): Effect.Effect<string, StoreFailure, DatabaseServices> {
-  return Effect.gen(function* () {
-    const state = randomBytes(STATE_BYTES).toString("base64url");
-    const now = yield* DateTime.now;
-    yield* insertIntent({
-      stateHash: stateHashOf(state),
-      userId,
-      organizationId,
-      expiresAt: DateTime.toDateUtc(DateTime.addDuration(now, INTENT_LIFETIME)),
-      now: DateTime.toDateUtc(now),
-    });
-
-    return state;
-  });
+  return openStateIntent({ ...INSTALL_INTENT, userId, organizationId, lifetime: INTENT_LIFETIME });
 }
 
 export function recordConnectAuthorization(
   state: string,
   installationId: number,
-  codeVerifier: string,
 ): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
-  return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.map(
-      recordAuthorization({ stateHash: stateHashOf(state), installationId, codeVerifier, now }),
-      Option.isSome,
-    ),
+  return Effect.map(
+    recordIntentInstallation({ ...INSTALL_INTENT, state }, installationId),
+    Option.isSome,
   );
 }
 
 export function spendConnectIntent(
   state: string,
 ): Effect.Effect<Option.Option<ConnectIntent>, StoreFailure, DatabaseServices> {
-  return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    deleteIntent({ stateHash: stateHashOf(state), now }),
+  return Effect.map(
+    spendStateIntent({ ...INSTALL_INTENT, state }),
+    Option.flatMap(({ organizationId, ...intent }) =>
+      organizationId === null ? Option.none() : Option.some({ ...intent, organizationId }),
+    ),
   );
 }
 
