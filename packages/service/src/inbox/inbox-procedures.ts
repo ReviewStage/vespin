@@ -98,6 +98,7 @@ import {
   settledForAgent,
   threadLine,
   threadSettled,
+  undeliveredUndone,
   waiterRefreshedAround,
 } from "./member-answer.js";
 import { confirmedSetupWrite } from "./setup-confirms.js";
@@ -234,10 +235,10 @@ export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (recorded.outcome === INBOX_ASK_ANSWER.TAKEN) {
     yield* Effect.tapError(write, () =>
-      waiterRefreshedAround(
+      undeliveredUndone(
         itemId,
         withdrawInboxAnswer(userId, itemId, sent.clientKey, writeReceiptUndone),
-      ).pipe(Effect.tapError(logStoreFailure), Effect.ignore),
+      ),
     );
   }
 
@@ -408,10 +409,7 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* handedOver.pipe(
     Effect.catchIf(retiredRefusal, () => Effect.void),
     Effect.onError(() =>
-      waiterRefreshedAround(
-        itemId,
-        withdrawInboxClose(userId, itemId, clientKey, writeReceiptUndone),
-      ).pipe(Effect.tapError(logStoreFailure), Effect.ignore),
+      undeliveredUndone(itemId, withdrawInboxClose(userId, itemId, clientKey, writeReceiptUndone)),
     ),
   );
 
