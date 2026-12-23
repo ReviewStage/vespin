@@ -46,7 +46,12 @@ import { useRepositoryPictures } from "../repository-pictures.js";
 import { linkChip } from "../tasks/mention-chip.js";
 import { useMentionDoors } from "../tasks/task-mentions.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
-import { formatEstimatedUsd, matchesProvider, sumListPriceMicroUsd } from "./usage-format.js";
+import {
+  formatEstimatedUsd,
+  matchesProvider,
+  SOURCE_LABEL,
+  sumListPriceMicroUsd,
+} from "./usage-format.js";
 
 const BREAKDOWN = {
   MODEL: "model",
@@ -65,12 +70,6 @@ const BREAKDOWN_LABEL = {
   [BREAKDOWN.AGENT]: "Agent",
   [BREAKDOWN.MEMBER]: "Member",
 } as const satisfies Record<Breakdown, string>;
-
-const SOURCE_LABEL = {
-  [BILLING_TOKEN_SOURCE.INTERACTIVE]: "Interactive",
-  [BILLING_TOKEN_SOURCE.MANAGER]: "Managers",
-  [BILLING_TOKEN_SOURCE.AUTOMATION]: "Automations",
-} as const satisfies Record<BillingTokenSource, string>;
 
 const SOURCE_NOUN = {
   [BILLING_TOKEN_SOURCE.INTERACTIVE]: TERM.AGENT,
