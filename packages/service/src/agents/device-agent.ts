@@ -80,6 +80,11 @@ function heldRead<A>(
   });
 }
 
+export const nothingHeld: Effect.Effect<readonly never[]> = Effect.as(
+  Effect.sleep(DEVICE_AGENT_SERVICE.HOLD),
+  [],
+);
+
 export function deviceAgentLinesFor(userId: string, deviceId: string) {
   return heldRead(userId, deviceId, deviceAgentLinesWaiting(userId, deviceId));
 }

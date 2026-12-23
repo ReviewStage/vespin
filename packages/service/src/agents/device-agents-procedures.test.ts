@@ -62,7 +62,11 @@ const PATH = {
   PAIRING_APPROVE: "/api/hosts/pairing/approve",
   PAIRING_DENY: "/api/hosts/pairing/deny",
   SANDBOX_REPORT: "/api/device-agents/sandbox-report",
+  REQUESTS: "/api/device-agents/requests",
+  SANDBOX_REQUESTS: "/api/device-agents/sandbox-requests",
 } as const;
+
+const BELOW_FLOOR = "0.10.0";
 
 const ENVIRONMENT: HostedEnvironmentValues = {
   posthogPersonalApiKey: undefined,
@@ -482,6 +486,103 @@ it.layer(SERVICES)("a local agent's Mac", (it) => {
           otherList.body.hosts.map((each: { readonly id: string }) => each.id),
           [otherHost.deviceId],
         );
+      }),
+  );
+
+  it.effect(
+    "a host below the floor is told the release and settles what it ran, while it stays away, hears of no line, and claims none",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* account();
+        const host = yield* pairedHost(owner);
+        const agent = yield* agentOn(owner, host.deviceId);
+
+        const launch = Option.getOrThrow(
+          yield* queueDeviceAgentLine(owner, {
+            agentId: agent.id,
+            kind: DEVICE_AGENT_LINE_KIND.LAUNCH,
+            payload: {},
+          }),
+        );
+
+        const seenAt = Effect.map(
+          answerOf(request(owner, PATH.HOSTS)),
+          (listed): number => listed.body.hosts[0].seenAt,
+        );
+
+        const claimed = request(host.secret, PATH.LINE_CLAIM, {
+          version: HOST_VERSION.FLOOR,
+          body: { deviceId: host.deviceId, id: launch.id },
+        });
+
+        expect(yield* statusOf(claimed)).toBe(HOSTED_HTTP_STATUS.OK);
+
+        const waiting = Option.getOrThrow(
+          yield* queueDeviceAgentLine(owner, {
+            agentId: agent.id,
+            kind: DEVICE_AGENT_LINE_KIND.MESSAGE,
+            payload: {},
+          }),
+        );
+
+        const seenBefore = yield* seenAt;
+        yield* TestClock.adjust(DEVICE_LEASE.MS + 1);
+
+        const { deviceId } = host;
+        const release = publishedRelease();
+
+        const post = (path: string, body: Readonly<Record<string, unknown>>) =>
+          answerOf(request(host.secret, path, { version: BELOW_FLOOR, body }));
+
+        const told = {
+          status: HOSTED_HTTP_STATUS.OK,
+          body: {
+            done: true,
+            openLaunches: [launch.id],
+            release: { version: release.VERSION, sha256: release.SHA256 },
+          },
+        };
+
+        expect((yield* post(PATH.DEVICES, registered(deviceId))).status).toBe(
+          HOSTED_HTTP_STATUS.OK,
+        );
+        expect(yield* post(PATH.PRESENCE, { deviceId })).toEqual(told);
+
+        for (const [path, nothing] of [
+          [PATH.LINES, { lines: [] }],
+          [PATH.REQUESTS, { requests: [] }],
+          [PATH.SANDBOX_REQUESTS, { requests: [] }],
+        ] as const) {
+          const askedAt = yield* Clock.currentTimeMillis;
+
+          const answer = yield* Effect.raceFirst(
+            answerOf(request(host.secret, path, { deviceId, version: BELOW_FLOOR })),
+            Effect.forever(
+              Effect.andThen(
+                TestClock.adjust("1 second"),
+                Effect.promise(() => new Promise((resolve) => setImmediate(resolve))),
+              ),
+            ),
+          );
+
+          expect(answer).toEqual({ status: HOSTED_HTTP_STATUS.OK, body: nothing });
+          expect((yield* Clock.currentTimeMillis) - askedAt).toBeGreaterThanOrEqual(20_000);
+        }
+
+        expect((yield* post(PATH.LINE_CLAIM, { deviceId, id: waiting.id })).status).toBe(
+          HOSTED_HTTP_STATUS.UPGRADE_REQUIRED,
+        );
+        expect((yield* post(PATH.SANDBOX_REPORT, { deviceId, vms: [] })).status).toBe(
+          HOSTED_HTTP_STATUS.OK,
+        );
+        expect((yield* post(PATH.LINES, { deviceId, id: launch.id })).status).toBe(
+          HOSTED_HTTP_STATUS.OK,
+        );
+        expect(yield* post(PATH.PRESENCE, { deviceId })).toEqual({
+          ...told,
+          body: { ...told.body, openLaunches: [] },
+        });
+        expect(yield* seenAt).toBe(seenBefore);
       }),
   );
 

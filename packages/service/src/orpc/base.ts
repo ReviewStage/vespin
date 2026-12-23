@@ -34,6 +34,7 @@ import { Headers } from "effect/http";
 import { CallerConnection } from "../auth/caller-connection.js";
 import {
   admittedHostVersion,
+  HOST_VERSION,
   hostCallerOf,
   presentedHostVersion,
   presentedPollSecret,
@@ -50,6 +51,7 @@ import {
   type HostedRefusal,
   hostedCarriesBearer,
   hostedStoreOrUnavailable,
+  hostUpgradeNeeded,
   resolvedAccount,
   type SessionUserIdResolver,
   type UserIdResolver,
@@ -213,9 +215,13 @@ export interface DeviceCaller extends HostedCaller {
   readonly deviceId: string;
 }
 
+export interface UpdatingDeviceCaller extends DeviceCaller {
+  readonly belowFloor: boolean;
+}
+
 const deviceCallerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   request: Request,
-): Effect.fn.Return<DeviceCaller, HostedRefusal, DatabaseServices> {
+): Effect.fn.Return<UpdatingDeviceCaller, HostedRefusal, DatabaseServices> {
   const host = yield* hostCallerOf(request);
 
   if (Option.isSome(host)) return host.value;
@@ -227,13 +233,28 @@ export function actsForDevice(caller: DeviceCaller, deviceId: string): boolean {
   return caller.deviceId === deviceId;
 }
 
-export function deviceMiddleware() {
-  return middlewareGen<HostedContext, AccountContext<DeviceCaller>>(function* ({ context, next }) {
+export function updatingDeviceMiddleware() {
+  return middlewareGen<HostedContext, AccountContext<UpdatingDeviceCaller>>(function* ({
+    context,
+    next,
+  }) {
     if (!hostedCarriesBearer(context.request))
       return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
     const caller = yield* deviceCallerOf(context.request);
 
     return yield* next({ context: { ...caller, ...forAccount(context, caller.userId) } });
+  });
+}
+
+export function deviceMiddleware() {
+  return middlewareGen<HostedContext, AccountContext<DeviceCaller>>(function* ({ context, next }) {
+    if (!hostedCarriesBearer(context.request))
+      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
+    const { userId, deviceId, belowFloor } = yield* deviceCallerOf(context.request);
+
+    if (belowFloor) return yield* Effect.fail(hostUpgradeNeeded(HOST_VERSION.FLOOR));
+
+    return yield* next({ context: { userId, deviceId, ...forAccount(context, userId) } });
   });
 }
 

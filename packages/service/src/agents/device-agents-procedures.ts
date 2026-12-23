@@ -68,6 +68,7 @@ import {
   hosted,
   pairingHostMiddleware,
   pollSecretMiddleware,
+  updatingDeviceMiddleware,
 } from "../orpc/base.js";
 import { queueAtTouch } from "./coder-host/agent-queue.js";
 import { bootBecameReady } from "./coder-host/boot.js";
@@ -80,6 +81,7 @@ import {
   deviceAgentLinesFor,
   deviceAgentRequestsFor,
   deviceSandboxRequestsFor,
+  nothingHeld,
   settledDeviceAgentLine,
 } from "./device-agent.js";
 import { macSeedWarmed } from "./host-workspace-seed.js";
@@ -248,6 +250,7 @@ function newerReleaseFor(request: Request): DeviceAgentRelease | undefined {
 
 export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
   const deviceAgents = hosted.deviceAgents.use(deviceMiddleware());
+  const updating = hosted.deviceAgents.use(updatingDeviceMiddleware());
   const signedIn = hosted.deviceAgents.use(bearerOnlyMiddleware(seams.resolveUserId));
   const pairing = hosted.deviceAgents.use(pairingHostMiddleware);
   const polling = hosted.deviceAgents.use(pollSecretMiddleware);
@@ -338,8 +341,10 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
 
       return DONE;
     }),
-    register: deviceAgents.register.effect(function* ({ context, input }) {
+    register: updating.register.effect(function* ({ context, input }) {
       yield* ownDevice(context, input.deviceId);
+
+      if (context.belowFloor) return DONE;
       const { userId } = context;
       const { deviceId, ...device } = input;
       const name = joinedMachineName(device.name, device.platform);
@@ -355,20 +360,23 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
 
       return DONE;
     }),
-    beat: deviceAgents.beat.effect(function* ({ context, input }) {
+    beat: updating.beat.effect(function* ({ context, input }) {
       yield* followed(context, input.deviceId);
       const { deviceId, update, updateFailure } = input;
       const { userId } = context;
-      yield* keptOrNotFound(
-        yield* hostedStoreOrUnavailable(
-          hostWrite(
-            userId,
-            deviceId,
-            beatDevice(userId, deviceId, { update, updateFailure }),
-            macSeedWarmed(userId, deviceId),
+
+      if (!context.belowFloor) {
+        yield* keptOrNotFound(
+          yield* hostedStoreOrUnavailable(
+            hostWrite(
+              userId,
+              deviceId,
+              beatDevice(userId, deviceId, { update, updateFailure }),
+              macSeedWarmed(userId, deviceId),
+            ),
           ),
-        ),
-      );
+        );
+      }
 
       const openLaunches = yield* hostedStoreOrUnavailable(
         openDeviceAgentLaunches(context.userId, deviceId),
@@ -378,8 +386,10 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
 
       return { ...DONE, openLaunches, ...(release === undefined ? undefined : { release }) };
     }),
-    lines: deviceAgents.lines.effect(function* ({ context, input }) {
+    lines: updating.lines.effect(function* ({ context, input }) {
       yield* followed(context, input.deviceId);
+
+      if (context.belowFloor) return { lines: yield* nothingHeld };
 
       const lines = yield* hostedStoreOrUnavailable(
         deviceAgentLinesFor(context.userId, input.deviceId),
@@ -421,7 +431,7 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
 
       return yield* keptOrNotFound(Option.isSome(stepped));
     }),
-    settleLine: deviceAgents.settleLine.effect(function* ({ context, input }) {
+    settleLine: updating.settleLine.effect(function* ({ context, input }) {
       yield* followed(context, input.deviceId);
 
       return yield* keptOrNotFound(
@@ -436,8 +446,10 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
         ),
       );
     }),
-    requests: deviceAgents.requests.effect(function* ({ context, input }) {
+    requests: updating.requests.effect(function* ({ context, input }) {
       yield* followed(context, input.deviceId);
+
+      if (context.belowFloor) return { requests: yield* nothingHeld };
 
       const requests = yield* hostedStoreOrUnavailable(
         deviceAgentRequestsFor(context.userId, input.deviceId),
@@ -465,8 +477,10 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
         ),
       );
     }),
-    sandboxRequests: deviceAgents.sandboxRequests.effect(function* ({ context, input }) {
+    sandboxRequests: updating.sandboxRequests.effect(function* ({ context, input }) {
       yield* followed(context, input.deviceId);
+
+      if (context.belowFloor) return { requests: yield* nothingHeld };
 
       const requests = yield* hostedStoreOrUnavailable(
         deviceSandboxRequestsFor(context.userId, input.deviceId),
@@ -500,7 +514,7 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
 
       return yield* keptOrNotFound(Option.isSome(answered));
     }),
-    reportSandboxes: deviceAgents.reportSandboxes.effect(function* ({ context, input }) {
+    reportSandboxes: updating.reportSandboxes.effect(function* ({ context, input }) {
       yield* followed(context, input.deviceId);
 
       const rows = yield* hostSandboxesWantedOn(
