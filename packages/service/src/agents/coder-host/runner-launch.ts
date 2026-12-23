@@ -10,6 +10,7 @@ import {
   RUNNER_LINES,
   type RunnerTrace,
 } from "@repo/agent-runner/protocol";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { type Agent, recordAgentRunnerLaunch } from "@repo/database/models/agent-store";
 import {
   clearNativeRewindHanded,
@@ -34,6 +35,7 @@ import {
 } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { resolvedManagerInstructions } from "@repo/features/manager-templates";
+import type { SandboxFile } from "@repo/sandbox";
 import { Duration, Effect, Option, Redacted, Ref } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { agentSpanAttributes, sentryRunnerTrace } from "../../observability/sentry.js";
@@ -44,6 +46,7 @@ import {
   type MachinePlace,
   RUNNER_RECORD,
   type RunnerCredential,
+  type RunnerDigests,
   type RunnerMark,
 } from "../machine/agent-machine.js";
 import { runsInSandbox } from "../machine/in-sandbox.js";
@@ -313,11 +316,13 @@ export const launch = <AE, AR>(
     readonly name: MachineName;
     readonly running: MachinePlace;
     readonly session: string;
+    readonly runnerDigests: RunnerDigests | undefined;
   },
   layout: MachineLayout,
   first: RunnerMessage | undefined,
   made: PreparedLaunch,
   alongside: Effect.Effect<void, AE, AR>,
+  skills: Effect.Effect<readonly SandboxFile[], StoreFailure, DatabaseServices>,
   path: LaunchPath | undefined,
 ) =>
   Effect.gen(function* () {
@@ -375,6 +380,8 @@ export const launch = <AE, AR>(
       userId: ctx.userId,
       agentId: agent.id,
       name: place.name,
+      runnerDigests: place.runnerDigests,
+      skills,
       started,
       ready,
       mark: {

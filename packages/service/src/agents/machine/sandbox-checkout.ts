@@ -1,4 +1,4 @@
-import { AGENT_USER } from "@repo/agent-runner/pins";
+import { AGENT_USER, RUNNER_DIRECTORY, RUNNER_UNIT } from "@repo/agent-runner/pins";
 import type { CommandAsk, CommandRun, SandboxRunning, SandboxService } from "@repo/sandbox";
 import { Duration, Effect, Option, type Tracer } from "effect";
 import { agentUserCommand } from "../agent-user-command.js";
@@ -44,10 +44,12 @@ const TO_AGENT = [
 
 export const WORKSPACE_TO_AGENT: CommandAsk = asRoot(TO_AGENT);
 
+const RUNNER_DIGESTS_LISTED = `(cd ${RUNNER_DIRECTORY} && sudo -n -u ${AGENT_USER} sha256sum -- ${Object.values(RUNNER_UNIT).join(" ")}) 2>/dev/null || true`;
+
 const HOST_NAMED_HANDOVER_BOUND = Duration.seconds(65);
 
 export const HOST_NAMED_WORKSPACE_TO_AGENT: CommandAsk = {
-  ...asRoot([HOST_NAME_RESOLVED_FIRST, ...TO_AGENT]),
+  ...asRoot([HOST_NAME_RESOLVED_FIRST, ...TO_AGENT, RUNNER_DIGESTS_LISTED]),
   within: HOST_NAMED_HANDOVER_BOUND,
 };
 

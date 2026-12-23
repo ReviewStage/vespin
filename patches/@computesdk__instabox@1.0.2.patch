@@ -45,7 +45,7 @@ index 0576dd344b12898c5c859a66c0429e46a3966289..38a414e006a73b83f11966937476a348
  declare function infoStatus(state: string): InstanceInfo['status'];
  declare const instabox: (config: InstaboxConfig & computesdk.ProcessRuntimeOptions) => computesdk.Provider<Sandbox, any, any, computesdk.Volume> & {
 diff --git a/dist/index.js b/dist/index.js
-index 95e7da95c817d2bdc0c1bf8ea464ed1139598a75..05f47e9fbb3ab09791e61f39ea76c1a779a72256 100644
+index 95e7da95c817d2bdc0c1bf8ea464ed1139598a75..3f205c5938f5e2e344c5f68a120d107cd74c0477 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -57,9 +57,16 @@ function createOptions(options = {}) {
@@ -83,8 +83,19 @@ index 95e7da95c817d2bdc0c1bf8ea464ed1139598a75..05f47e9fbb3ab09791e61f39ea76c1a7
          const sandbox = from ? await import_instabox_sdk.Sandbox.create(from, opts) : await import_instabox_sdk.Sandbox.create(opts);
          return { instance: sandbox, instanceId: sandbox.sandboxId };
        },
+@@ -221,8 +228,8 @@ var instabox = (0, import_provider.defineProvider)({
+       // Relative paths start at HOME (/data/home).
+       filesystem: {
+         readFile: async (sandbox, path) => sandbox.files.read(path),
+-        writeFile: async (sandbox, path, content) => {
+-          await sandbox.files.write(path, content);
++        writeFile: async (sandbox, path, content, _runCommand, options) => {
++          await sandbox.files.write(path, content, { mode: options?.mode });
+         },
+         mkdir: async (sandbox, path) => {
+           const result = await sandbox.commands.exec(`mkdir -p -- "${(0, import_provider.escapeShellArg)(path)}"`);
 diff --git a/dist/index.mjs b/dist/index.mjs
-index 9a517bfa221ec97c97f774050a46d892c7acf40e..84a57bab9bd0c7610efc881e5837a993a252f3b0 100644
+index 9a517bfa221ec97c97f774050a46d892c7acf40e..8445fdae4f931a231489f91f5609c4c2f1d626f4 100644
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
 @@ -29,9 +29,16 @@ function createOptions(options = {}) {
@@ -122,3 +133,14 @@ index 9a517bfa221ec97c97f774050a46d892c7acf40e..84a57bab9bd0c7610efc881e5837a993
          const sandbox = from ? await Sandbox.create(from, opts) : await Sandbox.create(opts);
          return { instance: sandbox, instanceId: sandbox.sandboxId };
        },
+@@ -193,8 +200,8 @@ var instabox = defineProvider({
+       // Relative paths start at HOME (/data/home).
+       filesystem: {
+         readFile: async (sandbox, path) => sandbox.files.read(path),
+-        writeFile: async (sandbox, path, content) => {
+-          await sandbox.files.write(path, content);
++        writeFile: async (sandbox, path, content, _runCommand, options) => {
++          await sandbox.files.write(path, content, { mode: options?.mode });
+         },
+         mkdir: async (sandbox, path) => {
+           const result = await sandbox.commands.exec(`mkdir -p -- "${escapeShellArg(path)}"`);

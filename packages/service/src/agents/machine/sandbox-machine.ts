@@ -46,7 +46,6 @@ import {
 } from "@repo/features/workspace-sandbox-setup-wire";
 import {
   type CommandAsk,
-  type CommandRun,
   ENDED_STATUSES,
   type OpenedSandbox,
   SANDBOX_GIT_CREDENTIAL,
@@ -98,6 +97,7 @@ import {
 } from "../agent-sandbox-open.js";
 import { AGENT_USER_SUDO, agentUserCommand } from "../agent-user-command.js";
 import { AgentImage, type AgentSnapshotSource, type ImageFile } from "../coder-host/agent-image.js";
+import { keptFailureWords } from "../coder-host/agent-log.js";
 import { CODER } from "../coder-host/bounds.js";
 import {
   type AgentCheckoutPlan,
@@ -177,6 +177,7 @@ import {
   PHONE_COPY,
   type RecordedRunner,
   RUNNER_RECORD,
+  type RunnerDigests,
   type RunnerHandle,
   type RunnerMark,
   type RunnerRecord,
@@ -266,6 +267,8 @@ const RUNNER_UPLOAD = "/tmp/agent-runner";
 
 const RUNNER_UPLOAD_MODE = 0o644;
 
+const NO_SKILLS: Effect.Effect<readonly SandboxFile[]> = Effect.succeed([]);
+
 const RUNNER_UPLOADS = Object.values(RUNNER_UNIT).map((name) => `${RUNNER_UPLOAD}/${name}`);
 
 const LINK_TOOLS_DIRECTORY = `if [ -d ${SANDBOX_TOOLS_DIRECTORY_BEFORE_RENAME} ] && [ ! -e ${SANDBOX_TOOLS_DIRECTORY} ] && [ ! -L ${SANDBOX_TOOLS_DIRECTORY} ]; then ln -s ${SANDBOX_TOOLS_DIRECTORY_BEFORE_RENAME} ${SANDBOX_TOOLS_DIRECTORY}; fi`;
@@ -337,18 +340,25 @@ type StandingHostName = (typeof STANDING_HOST_NAME)[keyof typeof STANDING_HOST_N
 
 const RUNNER_DIGEST_LINE = /^([0-9a-f]{64}) [ *](.+)$/u;
 
-function runnerStanding(files: readonly ImageFile[], listed: CommandRun): boolean {
-  if (listed.exitCode !== 0 || files.length === 0) return false;
+function runnerDigestsIn(listing: string): RunnerDigests {
   const standing = new Map<string, string>();
 
-  for (const line of listed.stdout.split("\n")) {
+  for (const line of listing.split("\n")) {
     const found = RUNNER_DIGEST_LINE.exec(line.trim());
 
     if (found?.[1] !== undefined && found[2] !== undefined) standing.set(found[2], found[1]);
   }
 
-  return files.every(
-    (file) => standing.get(file.name) === createHash("sha256").update(file.contents).digest("hex"),
+  return standing;
+}
+
+function runnerStanding(files: readonly ImageFile[], standing: RunnerDigests): boolean {
+  return (
+    files.length > 0 &&
+    files.every(
+      (file) =>
+        standing.get(file.name) === createHash("sha256").update(file.contents).digest("hex"),
+    )
   );
 }
 
@@ -1382,7 +1392,7 @@ function machineOver(
       Effect.andThen(
         hostNameWarned(ran),
         ran.exitCode === 0
-          ? handoverWarned(ran)
+          ? Effect.as(handoverWarned(ran), runnerDigestsIn(ran.stdout))
           : Effect.fail(new CheckoutRefused({ reason: REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE })),
       ),
     );
@@ -1494,13 +1504,18 @@ function machineOver(
 
       const opened = runningOf(sandbox);
 
-      if (created) {
-        yield* recordedSandboxBooting(agent.id, opened.name);
-        yield* workspaceHanded(opened, HOST_NAMED_WORKSPACE_TO_AGENT).pipe(
-          launchStepTimed(LAUNCH_STEP.WORKSPACE_HANDOVER),
-          Effect.tapError(() => setUpFailedDeleted(opened.name)),
-        );
-      } else if (standing === STANDING_HOST_NAME.RESOLVED_ON_OPEN) {
+      const runnerDigests = created
+        ? yield* recordedSandboxBooting(agent.id, opened.name).pipe(
+            Effect.andThen(
+              workspaceHanded(opened, HOST_NAMED_WORKSPACE_TO_AGENT).pipe(
+                launchStepTimed(LAUNCH_STEP.WORKSPACE_HANDOVER),
+                Effect.tapError(() => setUpFailedDeleted(opened.name)),
+              ),
+            ),
+          )
+        : undefined;
+
+      if (!created && standing === STANDING_HOST_NAME.RESOLVED_ON_OPEN) {
         yield* hostNameResolved(api, opened).pipe(launchStepTimed(LAUNCH_STEP.HOST_NAME));
       }
 
@@ -1513,7 +1528,14 @@ function machineOver(
       if (!created || checkout === undefined) {
         yield* recordedOpen;
 
-        return { ...opened, created, from: attempt.from, checkedOut: Effect.void, cloning: false };
+        return {
+          ...opened,
+          created,
+          from: attempt.from,
+          runnerDigests,
+          checkedOut: Effect.void,
+          cloning: false,
+        };
       }
 
       const cloning =
@@ -1529,7 +1551,7 @@ function machineOver(
         Effect.provideContext(context),
       );
 
-      return { ...opened, created, from: attempt.from, checkedOut, cloning };
+      return { ...opened, created, from: attempt.from, runnerDigests, checkedOut, cloning };
     });
 
   const openedFromFirst = (
@@ -1737,19 +1759,21 @@ function machineOver(
             ),
           );
 
-          const [{ name, running, created, from, checkedOut, cloning }, [plan, beside]] =
-            yield* Effect.all(
-              [
-                openedCheckout(
-                  agent,
-                  ask.session,
-                  ask.repositoryToken,
-                  ask.setup ?? Effect.succeed(undefined),
-                ),
-                Effect.all([Fiber.join(identifying), ask.beside], { concurrency: "unbounded" }),
-              ],
-              { concurrency: "unbounded" },
-            );
+          const [
+            { name, running, created, from, runnerDigests, checkedOut, cloning },
+            [plan, beside],
+          ] = yield* Effect.all(
+            [
+              openedCheckout(
+                agent,
+                ask.session,
+                ask.repositoryToken,
+                ask.setup ?? Effect.succeed(undefined),
+              ),
+              Effect.all([Fiber.join(identifying), ask.beside], { concurrency: "unbounded" }),
+            ],
+            { concurrency: "unbounded" },
+          );
 
           const copyContext = yield* Effect.context<DatabaseServices | Sandbox | SandboxRegistry>();
 
@@ -1795,6 +1819,7 @@ function machineOver(
           return yield* use(
             {
               place: sandboxPlace(ask.session, name, running),
+              runnerDigests,
               name: nameOfSandbox(name),
               checkoutPath: SANDBOX_LAYOUT.checkoutPath,
               finishCheckout,
@@ -1843,7 +1868,7 @@ function machineOver(
         );
 
         if (Result.isFailure(opened)) return yield* opened.failure;
-        const { name, running, created, from } = opened.success;
+        const { name, running, created, from, runnerDigests } = opened.success;
 
         const readied =
           !created &&
@@ -1865,6 +1890,7 @@ function machineOver(
 
         return {
           place: sandboxPlace(found.session, name, running),
+          runnerDigests,
           created: (created && from === CREATED_FROM.IMAGE) || remade,
           setUpDue: remade,
         };
@@ -1909,53 +1935,78 @@ function machineOver(
         const digest = runnerDigestOf(runner);
         const readied = yield* readiedRunnerIn(place);
 
-        const uploaded = Effect.gen(function* () {
-          if (readied === digest) return false;
-
-          const standing =
-            readied === undefined &&
-            (yield* api
-              .run(place, {
-                command: "sudo",
-                args: [
-                  "-n",
-                  "-u",
-                  AGENT_USER,
-                  "sha256sum",
-                  "--",
-                  ...runner.map((file) => file.name),
-                ],
-                cwd: RUNNER_DIRECTORY,
-              })
-              .pipe(
-                Effect.map((listed) => runnerStanding(runner, listed)),
-                Effect.orElseSucceed(() => false),
-              ));
-
-          if (standing) return false;
-          yield* readiedForgotten(place.session, place.name);
-          yield* api.writeFiles(
-            place,
-            runner.map((file) => ({
-              path: `${RUNNER_UPLOAD}/${file.name}`,
-              contents: file.contents,
-              mode: RUNNER_UPLOAD_MODE,
-            })),
+        const runnerListed = api
+          .run(place, {
+            command: "sudo",
+            args: ["-n", "-u", AGENT_USER, "sha256sum", "--", ...runner.map((file) => file.name)],
+            cwd: RUNNER_DIRECTORY,
+          })
+          .pipe(
+            Effect.map((listed) => runnerDigestsIn(listed.stdout)),
+            Effect.orElseSucceed((): RunnerDigests => new Map()),
+            launchStepTimed(LAUNCH_STEP.RUNNER_CHECK),
           );
 
-          return true;
-        }).pipe(launchStepTimed(LAUNCH_STEP.RUNNER_UPLOAD), Effect.withSpan("web/uploadRunner"));
+        const runnerDue = Effect.gen(function* () {
+          if (readied !== undefined) return readied !== digest;
+
+          return !runnerStanding(runner, launch.runnerDigests ?? (yield* runnerListed));
+        });
+
+        const runnerFiles = runner.map((file) => ({
+          path: `${RUNNER_UPLOAD}/${file.name}`,
+          contents: file.contents,
+          mode: RUNNER_UPLOAD_MODE,
+        }));
+
+        const uploaded = Effect.gen(function* () {
+          const [due, skills] = yield* Effect.all([runnerDue, launch.skills ?? NO_SKILLS], {
+            concurrency: "unbounded",
+          });
+
+          if (due) {
+            yield* readiedForgotten(place.session, place.name);
+            yield* api
+              .writeFiles(place, [...runnerFiles, ...skills])
+              .pipe(
+                launchStepTimed(
+                  skills.length === 0
+                    ? LAUNCH_STEP.RUNNER_UPLOAD
+                    : LAUNCH_STEP.RUNNER_AND_SKILLS_UPLOAD,
+                ),
+              );
+          } else if (skills.length > 0) {
+            yield* api.writeFiles(place, skills).pipe(
+              launchStepTimed(LAUNCH_STEP.SKILLS_UPLOAD),
+              Effect.catch((failure) =>
+                Effect.logWarning(
+                  `An agent's installed skills were not written: ${keptFailureWords(failure.message)}`,
+                ),
+              ),
+            );
+          }
+
+          return { runner: due, skills: skills.length > 0 };
+        }).pipe(Effect.withSpan("web/uploadRunner"));
 
         const started = Effect.gen(function* () {
           const [, wrote] = yield* Effect.all([launch.started ?? Effect.void, uploaded], {
             concurrency: "unbounded",
           });
 
-          if (!wrote && readied === digest && (yield* readiedRunnerIn(place)) === digest) return;
+          if (
+            !wrote.runner &&
+            !wrote.skills &&
+            readied === digest &&
+            (yield* readiedRunnerIn(place)) === digest
+          ) {
+            return;
+          }
+
           yield* api
             .run(place, {
               command: "sudo",
-              args: ["-n", "bash", "-c", readyScript(wrote)],
+              args: ["-n", "bash", "-c", readyScript(wrote.runner)],
             })
             .pipe(
               Effect.flatMap((readied) =>
