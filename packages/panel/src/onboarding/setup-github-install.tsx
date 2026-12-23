@@ -1,6 +1,6 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
-import { GAP, Stack, TextButton } from "@repo/ui";
+import { BUTTON_SIZE, BUTTON_VARIANT, Button, GAP, Stack } from "@repo/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { githubTokenQuery, repositoryListsQuery } from "../live-reads.js";
@@ -49,13 +49,15 @@ function InstallChoice({
   }, [known, onReached]);
 
   return (
-    <Stack gap={GAP.FIELD}>
+    <Stack gap={token ? GAP.FIELD : GAP.CONTROL}>
       {token ? <GitHubTokenPaste onSave={save} /> : <AppInstall workspaceId={workspaceId} />}
-      <span className="flex justify-center">
-        <TextButton onClick={() => setToken((was) => !was)}>
-          {token ? WORDS.APP_INSTEAD : WORDS.TOKEN_INSTEAD}
-        </TextButton>
-      </span>
+      <Button
+        variant={BUTTON_VARIANT.OUTLINE}
+        size={BUTTON_SIZE.GATE}
+        onClick={() => setToken((was) => !was)}
+      >
+        {token ? WORDS.APP_INSTEAD : WORDS.TOKEN_INSTEAD}
+      </Button>
     </Stack>
   );
 }

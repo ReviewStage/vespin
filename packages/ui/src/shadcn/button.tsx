@@ -11,6 +11,7 @@ const buttonVariants = cva(
         compact: "inline-flex h-6 px-2 rounded-control text-tag font-tag",
         prominent:
           "inline-flex h-button-prominent px-button-prominent-inset rounded-ui-8 text-label font-label",
+        gate: "flex w-full h-provider-gate pointer-coarse:h-provider-gate-touch px-ui-16 rounded-control text-label font-label",
         icon: "inline-flex size-control p-0 rounded-control text-label font-label",
         "icon-prominent":
           "inline-flex size-button-prominent p-0 rounded-ui-8 text-label font-label",
