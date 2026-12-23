@@ -1,4 +1,5 @@
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import { draftHoldsPicks } from "@repo/features/inbox-draft";
 import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
 import type { AppInboxItems } from "@repo/host/app-state";
 import { heldValue } from "@repo/host/held-read";
@@ -8,7 +9,6 @@ import {
   type Draft,
   draftOfItem,
   foldAskDrafts,
-  holdsPicks,
   type InboxPlace,
   type KeptDraft,
   type ListedDraftPlace,
@@ -91,7 +91,9 @@ function hasDraftContent(
   draft: KeptDraft<ListedDraftPlace>,
   items: AppInboxItems | undefined,
 ): boolean {
-  return holdsWords(draft) || holdsPicks(standingPicks(draft, draftItemOf(items, draft.place)));
+  return (
+    holdsWords(draft) || draftHoldsPicks(standingPicks(draft, draftItemOf(items, draft.place)))
+  );
 }
 
 function allItems(items: AppInboxItems | undefined): readonly InboxItem[] {
@@ -116,7 +118,7 @@ export function useWorkspaceDrafts(
   }, [drafts, agents]);
 
   const readsItems = eligible.some(
-    (draft) => draft.place.kind === DRAFT_PLACE.INBOX || holdsPicks(draft),
+    (draft) => draft.place.kind === DRAFT_PLACE.INBOX || draftHoldsPicks(draft),
   );
 
   const inboxItems = heldValue(useInboxItems(INBOX_ITEMS_REACH.WHOLE, readsItems));

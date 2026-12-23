@@ -3,7 +3,12 @@ import type { AgentAttachment } from "./agent-wire.js";
 import { type ComposerDraftClear, composerDraftClearSchema } from "./composer-draft-clear.js";
 import { failureFactsSchema } from "./failure-facts.js";
 import { inboxRowOf } from "./inbox-digest.js";
-import { answeredDraft, EMPTY_INBOX_DRAFT, type InboxDraft } from "./inbox-draft.js";
+import {
+  answeredDraft,
+  draftHoldsPicks,
+  EMPTY_INBOX_DRAFT,
+  type InboxDraft,
+} from "./inbox-draft.js";
 import { awaitsNod, knownAsk } from "./inbox-list-model.js";
 import {
   INBOX_ASK,
@@ -257,22 +262,13 @@ export function withUndelivered(
   return { ...item, thread: [...(item.thread ?? []), ...shown] };
 }
 
-function holdsPicks(draft: InboxDraft): boolean {
-  return (
-    draft.choices.length > 0 ||
-    draft.values.length > 0 ||
-    (draft.steps ?? []).length > 0 ||
-    draft.press !== undefined
-  );
-}
-
 export function undeliveredTakenBack(now: InboxDraft, went: InboxDraft): InboxDraft {
-  const empty = now.note.trim() === "" && now.attachments.length === 0 && !holdsPicks(now);
+  const empty = now.note.trim() === "" && now.attachments.length === 0 && !draftHoldsPicks(now);
 
   if (empty) return went;
 
   return {
-    ...(holdsPicks(now) ? now : went),
+    ...(draftHoldsPicks(now) ? now : went),
     note: [went.note, now.note].filter((words) => words.trim() !== "").join("\n"),
     attachments: [...went.attachments, ...now.attachments],
   };

@@ -1,6 +1,6 @@
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { InboxRow } from "@repo/features/inbox-digest";
-import { inboxShownTicks } from "@repo/features/inbox-draft";
+import { draftHoldsPicks, inboxShownTicks } from "@repo/features/inbox-draft";
 import {
   holderName,
   INBOX_FEED_EMPTY,
@@ -37,7 +37,7 @@ import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { memo } from "react";
 import { useCoarsePointer } from "../coarse-pointer.js";
-import { holdsPicks, type InboxRowDraft, rowDrafted, rowPicks } from "../composer-drafts.js";
+import { type InboxRowDraft, rowDrafted, rowPicks } from "../composer-drafts.js";
 import { rowMenu } from "../desktop/action-menu.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { HolderGlyph } from "../entities/holder-glyph.js";
@@ -84,7 +84,7 @@ export function inboxRowDraft(
 
   const ticks =
     picks !== undefined &&
-    holdsPicks(picks) &&
+    draftHoldsPicks(picks) &&
     ((picks.steps ?? []).length > 0 || picks.press !== undefined);
 
   return {

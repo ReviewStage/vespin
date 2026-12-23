@@ -16,7 +16,12 @@ import {
   isKeptDraftFile,
 } from "./composer-draft-wire.js";
 import { fileMarker, writtenMarkers } from "./file-marker.js";
-import { EMPTY_INBOX_DRAFT, type InboxDraft } from "./inbox-draft.js";
+import {
+  type DraftPicks,
+  draftHoldsPicks,
+  EMPTY_INBOX_DRAFT,
+  type InboxDraft,
+} from "./inbox-draft.js";
 
 export const COMPOSER_DRAFT_DEBOUNCE_MS = 1_500;
 
@@ -84,14 +89,7 @@ type InboxCloudContent = Pick<
 >;
 
 function inboxDraftHasCloudContent(draft: InboxCloudContent): boolean {
-  return (
-    draft.note !== "" ||
-    draft.attachments.length > 0 ||
-    draft.choices.length > 0 ||
-    draft.values.length > 0 ||
-    (draft.steps ?? []).length > 0 ||
-    draft.press !== undefined
-  );
+  return draft.note !== "" || draft.attachments.length > 0 || draftHoldsPicks(draft);
 }
 
 export function withLocalAttachmentMarkers(
@@ -135,8 +133,6 @@ export function inboxDraftClearedFromCloud(attachments: readonly AgentAttachment
     attachments,
   };
 }
-
-export type DraftPicks = Pick<InboxDraft, "choices" | "values" | "steps" | "press">;
 
 export interface AgentDraftPicks {
   readonly picks: DraftPicks;
@@ -191,20 +187,11 @@ function agentDraftToPutParams(
   };
 }
 
-function holdsPicks(picks: DraftPicks): boolean {
-  return (
-    picks.choices.length > 0 ||
-    picks.values.length > 0 ||
-    (picks.steps ?? []).length > 0 ||
-    picks.press !== undefined
-  );
-}
-
 export function agentDraftPicksOf(row: ComposerDraftRow): AgentDraftPicks | undefined {
   const { choices, values, steps, press } = inboxDraftFromCloud(row, []);
   const picks: DraftPicks = { choices, values, steps, press };
 
-  return holdsPicks(picks) ? { picks, revision: row.revision ?? undefined } : undefined;
+  return draftHoldsPicks(picks) ? { picks, revision: row.revision ?? undefined } : undefined;
 }
 
 function agentPlaceKey(agentId: string, thread: string | undefined): string {
@@ -721,7 +708,7 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
     const hasContent =
       text !== "" ||
       files.length > 0 ||
-      (picked !== undefined && holdsPicks(picked.picks)) ||
+      (picked !== undefined && draftHoldsPicks(picked.picks)) ||
       cloudFilesAt(placeKey).missing.size > 0;
 
     if (!hasContent && prev?.hadRemote !== true && prev?.dirty !== true) return;

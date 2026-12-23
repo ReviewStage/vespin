@@ -610,7 +610,7 @@ test("Send on a draft with attachments sends immediately", async () => {
   }
 });
 
-test("Send on an incomplete required ask form falls back to opening the draft", async () => {
+test("Send on an unsendable staged ask form falls back to opening the draft", async () => {
   const { container, acts, openedAgents, revealedMessages } = await mountDrafts([
     {
       place: {
@@ -621,7 +621,7 @@ test("Send on an incomplete required ask form falls back to opening the draft", 
       },
       draft: {
         text: "",
-        values: [{ label: "Version", value: "   " }],
+        values: [{ label: "Version", value: 42 }],
         revision: 3,
       },
     },

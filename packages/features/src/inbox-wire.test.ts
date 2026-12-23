@@ -7,7 +7,10 @@ import {
   ALL_STEPS,
   allStepsTicked,
   answerWithBox,
+  draftHoldsPicks,
   EMPTY_INBOX_DRAFT,
+  type FoldableDraft,
+  foldedDraft,
   type InboxDraft,
   inboxItemReply,
   inboxMissing,
@@ -595,4 +598,86 @@ test("a released build decodes an option carrying a page on no task, the piece a
   });
 
   expect(read).toEqual({ label: "This one", media: [{ type: INBOX_OPTION_MEDIA.AGENT_PAGE }] });
+});
+
+test("draftHoldsPicks ignores blank form values and recognizes real picks", () => {
+  expect(draftHoldsPicks({ choices: [], values: [] })).toBe(false);
+  expect(draftHoldsPicks({ choices: [], values: [{ label: "Region", value: "" }] })).toBe(false);
+  expect(draftHoldsPicks({ choices: [], values: [{ label: "Region", value: "   " }] })).toBe(false);
+  expect(draftHoldsPicks({ choices: [], values: [{ label: "Region", value: "us-east" }] })).toBe(
+    true,
+  );
+  expect(draftHoldsPicks({ choices: [], values: [{ label: "Retries", value: 0 }] })).toBe(true);
+  expect(draftHoldsPicks({ choices: [], values: [{ label: "Confirm", value: false }] })).toBe(true);
+  expect(draftHoldsPicks({ choices: ["Ship"], values: [] })).toBe(true);
+  expect(draftHoldsPicks({ choices: [], values: [], steps: [0] })).toBe(true);
+  expect(draftHoldsPicks({ choices: [], values: [], press: INBOX_REPLY.APPROVED })).toBe(true);
+});
+
+test("foldedDraft keeps existing picks, takes incoming picks over empty or blank ones, and joins text and attachments", () => {
+  const one = { name: "a.png", mediaType: AGENT_ATTACHMENT_TYPE.PNG, data: "YQ==" } as const;
+  const other = { name: "b.png", mediaType: AGENT_ATTACHMENT_TYPE.PNG, data: "Yg==" } as const;
+
+  const empty: FoldableDraft = { text: "", attachments: [], choices: [], values: [] };
+
+  const bothPicks = foldedDraft(
+    {
+      ...empty,
+      text: "thread note",
+      attachments: [one],
+      choices: ["Keep"],
+      revision: 2,
+    },
+    {
+      ...empty,
+      text: "ask note",
+      attachments: [other],
+      choices: ["Incoming"],
+      revision: 3,
+    },
+  );
+
+  expect(bothPicks).toEqual({
+    text: "thread note\nask note",
+    attachments: [one, other],
+    choices: ["Keep"],
+    values: [],
+    revision: 2,
+  });
+
+  const onlyWasPicks = foldedDraft(
+    { ...empty, text: "thread note", choices: ["Keep"], revision: 2 },
+    { ...empty, text: "ask note", values: [{ label: "Reason", value: "   " }], revision: 3 },
+  );
+
+  expect(onlyWasPicks).toEqual({
+    text: "thread note\nask note",
+    attachments: [],
+    choices: ["Keep"],
+    values: [],
+    revision: 2,
+  });
+
+  const onlyLeftPicks = foldedDraft(
+    { ...empty, text: "", values: [{ label: "Reason", value: "   " }], revision: 2 },
+    {
+      ...empty,
+      text: "ask note",
+      attachments: [other],
+      choices: ["Incoming"],
+      steps: [1],
+      press: INBOX_REPLY.CHOSE,
+      revision: 3,
+    },
+  );
+
+  expect(onlyLeftPicks).toEqual({
+    text: "ask note",
+    attachments: [other],
+    choices: ["Incoming"],
+    values: [],
+    steps: [1],
+    press: INBOX_REPLY.CHOSE,
+    revision: 3,
+  });
 });

@@ -8,6 +8,7 @@ import {
 import { composerDraftPlaceKey } from "@repo/features/composer-draft-wire";
 import { DESCRIPTION_COMMENT_SCOPE } from "@repo/features/description-comment-wire";
 import { unescapedMarkers, writtenMarkers } from "@repo/features/file-marker";
+import { draftHoldsPicks, foldedDraft } from "@repo/features/inbox-draft";
 import {
   INBOX_REPLY,
   INBOX_STATUS,
@@ -196,14 +197,7 @@ export type EditPlace = Extract<DraftPlace, { kind: typeof DRAFT_PLACE.EDIT }>;
 export const EMPTY_DRAFT: Draft = { text: "", attachments: [], choices: [], values: [] };
 
 function stored(draft: Draft): boolean {
-  return (
-    draft.text !== "" ||
-    draft.choices.length > 0 ||
-    draft.values.length > 0 ||
-    (draft.steps ?? []).length > 0 ||
-    draft.press !== undefined ||
-    (draft.dropped ?? []).length > 0
-  );
+  return draft.text !== "" || draftHoldsPicks(draft) || (draft.dropped ?? []).length > 0;
 }
 
 function holds(draft: Draft): boolean {
@@ -1148,15 +1142,6 @@ function isInbox(kept: KeptDraft): kept is KeptDraft<InboxPlace> {
   return kept.place.kind === DRAFT_PLACE.INBOX;
 }
 
-export function holdsPicks(draft: Pick<Draft, "choices" | "values" | "steps" | "press">): boolean {
-  return (
-    draft.choices.length > 0 ||
-    draft.values.length > 0 ||
-    (draft.steps ?? []).length > 0 ||
-    draft.press !== undefined
-  );
-}
-
 export function withoutPicks<D extends Draft>(draft: D): D {
   return {
     ...draft,
@@ -1169,7 +1154,7 @@ export function withoutPicks<D extends Draft>(draft: D): D {
 }
 
 function draftAt<D extends Draft>(draft: D, revision: number | null): D {
-  return draft.revision === revision || !holdsPicks(draft) ? draft : withoutPicks(draft);
+  return draft.revision === revision || !draftHoldsPicks(draft) ? draft : withoutPicks(draft);
 }
 
 export function draftOfItem<D extends Draft>(
@@ -1187,25 +1172,6 @@ export function inboxItemPlace(item: PlacedItem, taskId: string | null): DraftPl
     : { kind: DRAFT_PLACE.AGENT, taskId: null, agentId: item.agentId, thread: item.chatThread };
 }
 
-function foldedInto(was: Draft, left: Draft): Draft {
-  const words = {
-    ...was,
-    text: [was.text, left.text].filter((each) => each !== "").join("\n"),
-    attachments: [...was.attachments, ...left.attachments],
-  };
-
-  return holdsPicks(was) || !holdsPicks(left)
-    ? words
-    : {
-        ...words,
-        choices: left.choices,
-        values: left.values,
-        steps: left.steps,
-        press: left.press,
-        revision: left.revision,
-      };
-}
-
 export function foldAskDrafts(items: readonly InboxItem[]): void {
   catchUp(ownerStore.state);
 
@@ -1219,7 +1185,7 @@ export function foldAskDrafts(items: readonly InboxItem[]): void {
     const left = { ...standing, text: leftAskWords(item, standing.text) };
 
     if (holds(left)) {
-      changeOwned({ place: inboxItemPlace(item, null), next: (was) => foldedInto(was, left) });
+      changeOwned({ place: inboxItemPlace(item, null), next: (was) => foldedDraft(was, left) });
     }
 
     changeOwned({ drop: (place) => Equal.equals(place, kept.place) });
@@ -1322,7 +1288,7 @@ export function picksStandOn(
 }
 
 function picksStand(draft: InboxRowDraft, item: Pick<InboxItem, "revision" | "status">): boolean {
-  return picksStandOn(draft.revision, holdsPicks(draft), item);
+  return picksStandOn(draft.revision, draftHoldsPicks(draft), item);
 }
 
 export interface InboxDraftStanding {
@@ -1333,7 +1299,9 @@ export interface InboxDraftStanding {
 
 function inboxDraftStandings(drafts: readonly KeptDraft[]): readonly InboxDraftStanding[] {
   return drafts.flatMap((kept) =>
-    isInbox(kept) ? [{ place: kept.place, revision: kept.revision, picks: holdsPicks(kept) }] : [],
+    isInbox(kept)
+      ? [{ place: kept.place, revision: kept.revision, picks: draftHoldsPicks(kept) }]
+      : [],
   );
 }
 
@@ -1348,7 +1316,9 @@ export interface ThreadDraftStanding {
 
 function threadPicksStandings(drafts: readonly KeptDraft[]): readonly ThreadDraftStanding[] {
   return drafts.flatMap((kept) =>
-    threadDraft(kept) && holdsPicks(kept) ? [{ place: kept.place, revision: kept.revision }] : [],
+    threadDraft(kept) && draftHoldsPicks(kept)
+      ? [{ place: kept.place, revision: kept.revision }]
+      : [],
   );
 }
 
@@ -1360,7 +1330,9 @@ export function rowDrafted(
   draft: InboxRowDraft | undefined,
   item: Pick<InboxItem, "revision" | "status">,
 ): boolean {
-  return draft !== undefined && (draft.words || (picksStand(draft, item) && holdsPicks(draft)));
+  return (
+    draft !== undefined && (draft.words || (picksStand(draft, item) && draftHoldsPicks(draft)))
+  );
 }
 
 export function rowPicks(
