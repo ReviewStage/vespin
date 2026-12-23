@@ -51,6 +51,7 @@ import {
   useContext,
   useDeferredValue,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -616,6 +617,29 @@ function sameLook(a: readonly unknown[], b: readonly unknown[]): boolean {
   return a.length === b.length && a.every((each, at) => Object.is(each, b[at]));
 }
 
+function useCatchUpOnPress(
+  area: RefObject<HTMLDivElement | null>,
+  behind: boolean,
+  onPress: () => void,
+): void {
+  const press = useEffectEvent(onPress);
+
+  useLayoutEffect(() => {
+    const within = area.current;
+
+    if (!behind || within === null) return undefined;
+    const catchUp = () => flushSync(() => press());
+
+    within.addEventListener("pointerdown", catchUp, true);
+    window.addEventListener("keydown", catchUp, true);
+
+    return () => {
+      within.removeEventListener("pointerdown", catchUp, true);
+      window.removeEventListener("keydown", catchUp, true);
+    };
+  }, [area, behind]);
+}
+
 function KeptPage({
   shown,
   look,
@@ -648,20 +672,7 @@ function KeptPage({
   const behind = shown && held.current.page !== page;
   const area = useRef<HTMLDivElement | null>(null);
 
-  useLayoutEffect(() => {
-    const within = area.current;
-
-    if (!behind || within === null) return undefined;
-    const catchUp = () => flushSync(() => setPressed(true));
-
-    within.addEventListener("pointerdown", catchUp, true);
-    window.addEventListener("keydown", catchUp, true);
-
-    return () => {
-      within.removeEventListener("pointerdown", catchUp, true);
-      window.removeEventListener("keydown", catchUp, true);
-    };
-  }, [behind]);
+  useCatchUpOnPress(area, behind, () => setPressed(true));
 
   return (
     <Activity mode={shown ? "visible" : "hidden"}>
@@ -846,23 +857,7 @@ function usePressedWhileBehind(
     setPressed(undefined);
   }
 
-  const kind = active?.kind;
-  const id = active?.id;
-
-  useLayoutEffect(() => {
-    const within = area.current;
-
-    if (!behind || within === null || kind === undefined || id === undefined) return undefined;
-    const catchUp = () => flushSync(() => setPressed({ kind, id }));
-
-    within.addEventListener("pointerdown", catchUp, true);
-    window.addEventListener("keydown", catchUp, true);
-
-    return () => {
-      within.removeEventListener("pointerdown", catchUp, true);
-      window.removeEventListener("keydown", catchUp, true);
-    };
-  }, [behind, kind, id, area]);
+  useCatchUpOnPress(area, behind, () => setPressed(active));
 
   return active !== undefined && samePlace(pressed, active);
 }
