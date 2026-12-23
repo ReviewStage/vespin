@@ -1,8 +1,9 @@
 import { Database } from "@repo/database/core/query";
 import { INTEGRATION_ROW_STATUS } from "@repo/database/integration-vocabulary";
 import { InstantColumnSchema } from "@repo/database/models/columns";
+import { toolsHashOf } from "@repo/database/models/tools-hash";
 import { integrationConnection } from "@repo/database/schemas/integration";
-import { and, eq, isNull, lte, or } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, lte, or } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import type { IntegrationStoreEffect } from "./integration-store.js";
@@ -57,23 +58,47 @@ const findAccountTools = SqlSchema.findOneOption({
     ),
 });
 
-const updateAccountTools = SqlSchema.void({
-  Request: Schema.Struct({ ...AccountGrantSchema.fields, tools: ToolsSchema, from: Schema.Date }),
-  execute: ({ tools, from, ...grant }) =>
+const ListingSchema = Schema.Struct({
+  ...AccountGrantSchema.fields,
+  toolsHash: Schema.String,
+  from: Schema.Date,
+});
+
+function noNewerListing({ from, ...grant }: Omit<typeof ListingSchema.Type, "toolsHash">) {
+  return and(
+    ofAccountGrant(grant),
+    lte(integrationConnection.connectedAt, from),
+    or(isNull(integrationConnection.toolsListedAt), lte(integrationConnection.toolsListedAt, from)),
+  );
+}
+
+const touchAccountTools = SqlSchema.findAll({
+  Request: ListingSchema,
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ toolsHash, ...listing }) =>
     Database.use((db) =>
       db
         .update(integrationConnection)
-        .set({ tools: keptOf(tools), toolsListedAt: from })
+        .set({ toolsListedAt: listing.from })
         .where(
           and(
-            ofAccountGrant(grant),
-            lte(integrationConnection.connectedAt, from),
-            or(
-              isNull(integrationConnection.toolsListedAt),
-              lte(integrationConnection.toolsListedAt, from),
-            ),
+            noNewerListing(listing),
+            isNotNull(integrationConnection.tools),
+            eq(integrationConnection.toolsHash, toolsHash),
           ),
-        ),
+        )
+        .returning({ id: integrationConnection.id }),
+    ),
+});
+
+const updateAccountTools = SqlSchema.void({
+  Request: Schema.Struct({ ...ListingSchema.fields, tools: ToolsSchema }),
+  execute: ({ tools, toolsHash, ...listing }) =>
+    Database.use((db) =>
+      db
+        .update(integrationConnection)
+        .set({ tools: keptOf(tools), toolsHash, toolsListedAt: listing.from })
+        .where(noNewerListing(listing)),
     ),
 });
 
@@ -109,14 +134,20 @@ export function storeTools(
   from: Date,
 ): IntegrationStoreEffect<void> {
   switch (grant.holder) {
-    case INTEGRATION_GRANT_HOLDER.ACCOUNT:
-      return updateAccountTools({
+    case INTEGRATION_GRANT_HOLDER.ACCOUNT: {
+      const listing = {
         userId: grant.userId,
         connectionName: grant.connectionName,
         connectSubject: grant.connectSubject,
-        tools,
+        toolsHash: toolsHashOf(tools),
         from,
-      });
+      };
+
+      return Effect.flatMap(touchAccountTools(listing), (touched) =>
+        touched.length > 0 ? Effect.void : updateAccountTools({ ...listing, tools }),
+      );
+    }
+
     case INTEGRATION_GRANT_HOLDER.SIGN_IN:
       return Effect.void;
   }
