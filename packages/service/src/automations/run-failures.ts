@@ -22,7 +22,7 @@ import { CODER_REFUSAL } from "../agents/coder-host/bounds.js";
 import { CARRY_ON_OUTCOME, decidedCarryOn } from "../agents/coder-host/carry-on.js";
 import { agentFailureOf } from "../agents/coder-host/status.js";
 import { TURN_FAILURE } from "../core.js";
-import { AutomationCadence } from "./automation-cadence.js";
+import { AutomationCadence, pauseKept } from "./automation-cadence.js";
 
 const RUN_FAILURES = {
   RETRY_DELAY: Duration.minutes(5),
@@ -93,16 +93,7 @@ const pausedIfFailing = Effect.fnUntraced(function* (automationId: string) {
   const paused = yield* pauseFailingAutomation(automationId, RUN_FAILURES.PAUSE_STREAK);
 
   if (Option.isNone(paused)) return;
-  const cadence = yield* AutomationCadence;
-  yield* cadence
-    .keep(paused.value)
-    .pipe(
-      Effect.catch((failure) =>
-        Effect.logWarning(
-          `a paused automation's schedule stands: ${failure.code ?? "unreachable"}`,
-        ),
-      ),
-    );
+  yield* pauseKept(paused.value);
 });
 
 const failureHandled = Effect.fnUntraced(function* (runId: string) {

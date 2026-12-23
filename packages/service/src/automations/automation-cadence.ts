@@ -260,7 +260,7 @@ const creatorLeftRecorded = Effect.fnUntraced(function* (automation: Automation)
   });
 });
 
-const pauseKept = Effect.fnUntraced(function* (automation: Automation) {
+export const pauseKept = Effect.fnUntraced(function* (automation: Automation) {
   yield* (yield* AutomationCadence)
     .keep(automation)
     .pipe(
