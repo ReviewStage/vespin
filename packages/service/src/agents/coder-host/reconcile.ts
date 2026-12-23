@@ -3,6 +3,7 @@ import {
   type LapsedTurnEnd,
   type LostTurnEnd,
   RUNNER_LOST_DETAIL,
+  RUNNER_REPLACED_DETAIL,
   settleLapsedTurns,
   settleRunnerLostTurns,
   turnIdsLostWithDevice,
@@ -60,7 +61,7 @@ import {
 } from "../../due-checks/due-check-handler.js";
 import { type LateCatches, lateAmong } from "../../maintenance/late-catch.js";
 import type { FoundPlace, MachineLifecycle, RecordedRunner } from "../machine/agent-machine.js";
-import { RUNNER_RECORD } from "../machine/agent-machine.js";
+import { RUNNER_ABSENCE, RUNNER_RECORD } from "../machine/agent-machine.js";
 import { deploymentLifecycle } from "../machine/agent-machines.js";
 import { runsOnHostVm } from "../machine/in-sandbox.js";
 import { heldProjection } from "../native-events/native-projection.js";
@@ -97,8 +98,6 @@ const PAST_CAP_DETAIL = "the turn ran past the longest a turn may run";
 
 const PLAN_LIMIT_DETAIL =
   "the plan's usage limit cut the turn short, and no launch on the next payer took it up before its deadline";
-
-const REPLACED_DETAIL = "a newer launch replaced the runner the turn ran on";
 
 class TurnDeadlineUnreaped extends Data.TaggedError("TurnDeadlineUnreaped")<{
   readonly turnId: string;
@@ -177,9 +176,27 @@ const RUNNER = {
   UNKNOWN: "unknown",
 } as const;
 
+const ABSENCE = { ...RUNNER_ABSENCE, NO_PLACE: "no_place" } as const;
+
+type Absence = (typeof ABSENCE)[keyof typeof ABSENCE];
+
+const ABSENCE_DETAIL = {
+  [ABSENCE.NO_PLACE]: "its machine was not found",
+  [ABSENCE.UNRECORDED]: "no runner was recorded on its machine",
+  [ABSENCE.SANDBOX_STARTING]: "its sandbox was still starting",
+  [ABSENCE.SANDBOX_DOWN]: "its sandbox was paused or stopped",
+  [ABSENCE.SANDBOX_FAILED]: "its sandbox failed",
+  [ABSENCE.SANDBOX_UNKNOWN]: "its sandbox's state was not known",
+  [ABSENCE.SANDBOX_RESTARTED]: "its sandbox restarted",
+} as const satisfies Record<Absence, string>;
+
 type RunnerStanding =
   | { readonly kind: typeof RUNNER.UNREAD }
-  | { readonly kind: typeof RUNNER.NONE; readonly found: FoundPlace | undefined }
+  | {
+      readonly kind: typeof RUNNER.NONE;
+      readonly found: FoundPlace | undefined;
+      readonly absence: Absence;
+    }
   | {
       readonly kind: typeof RUNNER.RUNNING | typeof RUNNER.UNKNOWN;
       readonly found: FoundPlace;
@@ -211,8 +228,14 @@ const runnerStanding = (machine: MachineLifecycle, agent: ReconciledAgent) =>
     const found = place.value;
     const runner = found?.runner;
 
-    if (found === undefined || runner === undefined) {
-      return { kind: RUNNER.NONE, found } satisfies RunnerStanding;
+    if (found === undefined) {
+      return { kind: RUNNER.NONE, found, absence: ABSENCE.NO_PLACE } satisfies RunnerStanding;
+    }
+
+    if (runner === undefined) {
+      const absence = found.runnerAbsence ?? ABSENCE.UNRECORDED;
+
+      return { kind: RUNNER.NONE, found, absence } satisfies RunnerStanding;
     }
 
     const exit = yield* Effect.exit(machine.runnerExit(runner.handle, CODER.RUNNER_EXIT_READ));
@@ -279,7 +302,7 @@ function endOf(
     return {
       status: RUN_STATUS.FAILED,
       failure: TURN_FAILURE.RUNNER_LOST,
-      failureDetail: REPLACED_DETAIL,
+      failureDetail: RUNNER_REPLACED_DETAIL,
     };
   }
 
@@ -295,7 +318,7 @@ function endOf(
     return {
       status: RUN_STATUS.FAILED,
       failure: TURN_FAILURE.RUNNER_LOST,
-      failureDetail: RUNNER_LOST_DETAIL,
+      failureDetail: `${RUNNER_LOST_DETAIL}: ${ABSENCE_DETAIL[runner.absence]}`,
     };
   }
 
@@ -304,6 +327,17 @@ function endOf(
     failure: TURN_FAILURE.NO_PROGRESS,
     failureDetail: NO_PROGRESS_DETAIL,
   };
+}
+
+function exitCodeOf(runner: RunnerStanding): string {
+  switch (runner.kind) {
+    case RUNNER.EXITED:
+      return String(runner.exit);
+    case RUNNER.NONE:
+      return runner.absence;
+    default:
+      return runner.kind;
+  }
 }
 
 const letGo = (machine: MachineLifecycle, agent: ReconciledAgent, runner: RunnerStanding) =>
@@ -449,11 +483,7 @@ const reapedHolding = (agent: ReconciledAgent, readFirst: ReadonlySet<string>) =
         : [],
     );
 
-    yield* reportedLostTurns(
-      agent,
-      failed,
-      runner.kind === RUNNER.EXITED ? String(runner.exit) : runner.kind,
-    );
+    yield* reportedLostTurns(agent, failed, exitCodeOf(runner));
 
     return [...settled];
   });
@@ -522,7 +552,7 @@ const bootRunnerFacts = (agentId: string) =>
       case RUNNER.UNKNOWN:
         return { runner: runner.kind, runnerStderr: runnerSaid(yield* stderrOf(runner.runner)) };
       case RUNNER.NONE:
-        return { runner: runner.kind, sandbox: runner.found === undefined ? "none" : "found" };
+        return { runner: runner.kind, absence: runner.absence };
       case RUNNER.UNREAD:
         return { runner: runner.kind };
     }

@@ -83,6 +83,17 @@ export type RunnerRecord =
   | { readonly kind: typeof RUNNER_RECORD.LAUNCHED; readonly mark: RunnerMark }
   | { readonly kind: typeof RUNNER_RECORD.RUNNING; readonly runner: RecordedRunner };
 
+export const RUNNER_ABSENCE = {
+  UNRECORDED: "unrecorded",
+  SANDBOX_STARTING: "sandbox_starting",
+  SANDBOX_DOWN: "sandbox_down",
+  SANDBOX_FAILED: "sandbox_failed",
+  SANDBOX_UNKNOWN: "sandbox_unknown",
+  SANDBOX_RESTARTED: "sandbox_restarted",
+} as const;
+
+export type RunnerAbsence = (typeof RUNNER_ABSENCE)[keyof typeof RUNNER_ABSENCE];
+
 export interface FoundPlace {
   readonly machine: AgentMachineKind;
   readonly session: string;
@@ -91,6 +102,7 @@ export interface FoundPlace {
   readonly running: MachinePlace | undefined;
   readonly ended?: boolean | undefined;
   readonly runner: RecordedRunner | undefined;
+  readonly runnerAbsence?: RunnerAbsence | undefined;
   readonly launch: RunnerMark | undefined;
   readonly kept: MachineKept;
   readonly sandboxProvider?: SandboxProviderKey | undefined;

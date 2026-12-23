@@ -56,6 +56,7 @@ import {
   SandboxRegistry,
   type SandboxRunning,
   type SandboxService,
+  type SandboxStatus,
   SandboxUnavailable,
   scrubbedOutput,
   UP_STATUSES,
@@ -175,8 +176,9 @@ import {
   type MachinePlace,
   type MachineRunning,
   PHONE_COPY,
-  type RecordedRunner,
+  RUNNER_ABSENCE,
   RUNNER_RECORD,
+  type RunnerAbsence,
   type RunnerDigests,
   type RunnerHandle,
   type RunnerMark,
@@ -649,25 +651,42 @@ function recordedIn(
     : writeAgentRunnerRecord(place.userId, place.session, stored);
 }
 
+const ABSENCE_OF_STATUS = {
+  [SANDBOX_STATUS.STARTING]: RUNNER_ABSENCE.SANDBOX_STARTING,
+  [SANDBOX_STATUS.STOPPING]: RUNNER_ABSENCE.SANDBOX_DOWN,
+  [SANDBOX_STATUS.STOPPED]: RUNNER_ABSENCE.SANDBOX_DOWN,
+  [SANDBOX_STATUS.FAILED]: RUNNER_ABSENCE.SANDBOX_FAILED,
+} as const satisfies Record<Exclude<SandboxStatus, typeof SANDBOX_STATUS.RUNNING>, RunnerAbsence>;
+
 function runnerInSession(
   session: string,
   sandbox: AgentSandbox,
-  record: AgentRunnerRecord,
-): RecordedRunner | undefined {
-  const { sandboxSessionId, commandId } = record;
+  record: AgentRunnerRecord | undefined,
+): Pick<FoundPlace, "runner" | "runnerAbsence"> {
+  if (record === undefined || record.sandboxSessionId === null || record.commandId === null) {
+    return { runner: undefined, runnerAbsence: RUNNER_ABSENCE.UNRECORDED };
+  }
 
-  if (
-    sandboxSessionId === null ||
-    commandId === null ||
-    sandbox.status !== SANDBOX_STATUS.RUNNING ||
-    sandbox.running !== sandboxSessionId
-  ) {
-    return undefined;
+  if (sandbox.status === undefined) {
+    return { runner: undefined, runnerAbsence: RUNNER_ABSENCE.SANDBOX_UNKNOWN };
+  }
+
+  if (sandbox.status !== SANDBOX_STATUS.RUNNING) {
+    return { runner: undefined, runnerAbsence: ABSENCE_OF_STATUS[sandbox.status] };
+  }
+
+  if (sandbox.running !== record.sandboxSessionId) {
+    return { runner: undefined, runnerAbsence: RUNNER_ABSENCE.SANDBOX_RESTARTED };
   }
 
   return {
-    handle: { ...sandboxPlace(session, sandbox.name, sandboxSessionId), command: commandId },
-    mark: markOf(record),
+    runner: {
+      handle: {
+        ...sandboxPlace(session, sandbox.name, record.sandboxSessionId),
+        command: record.commandId,
+      },
+      mark: markOf(record),
+    },
   };
 }
 
@@ -704,7 +723,7 @@ function foundOf(
     ended,
     pauseKeepsRunner: keepsRunner,
     frozen: keepsRunner && ended && own !== undefined && own.commandId !== null,
-    runner: own === undefined ? undefined : runnerInSession(session, sandbox, own),
+    ...runnerInSession(session, sandbox, own),
     launch: own === undefined ? undefined : markOf(own),
     // SAFETY: what is kept is this machine's own to read back in `discard` and `resume`; no caller reads it.
     kept: kept as KeptPlace & MachineKept,
