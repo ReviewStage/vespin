@@ -1112,8 +1112,8 @@ importers:
         version: 8.14.1
     devDependencies:
       '@cursor/sdk':
-        specifier: 1.5.7
-        version: 1.5.7(zod@4.6.7)
+        specifier: 1.6.1
+        version: 1.6.1(zod@4.6.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.0.4(effect@4.0.4)(vitest@5.1.2)
@@ -3181,8 +3181,8 @@ packages:
     os: [darwin]
     hasBin: true
 
-  '@cursor/sdk-darwin-arm64@1.5.7':
-    resolution: {integrity: sha512-VWHBYFwPBOHf8Ny9qfmHmi9BPh9gvSzEP48N/NRGux2ISZp5TI9oWJqNcqyTht83CbtdBXFtaw+BDidaPKNZGQ==}
+  '@cursor/sdk-darwin-arm64@1.6.1':
+    resolution: {integrity: sha512-4l0AqMjGQ6Fi6VOpdC9OzF0gJcMO/7jtGwVI4HgMolQkEmmyEXBVljc8nikYdp4LMCo6sW9EOdgjPn89C8IXmA==}
     cpu: [arm64]
     os: [darwin]
     hasBin: true
@@ -3193,8 +3193,8 @@ packages:
     os: [darwin]
     hasBin: true
 
-  '@cursor/sdk-darwin-x64@1.5.7':
-    resolution: {integrity: sha512-EuRAesebpaxEsANyPunc5f6iO9W79kFnzj0mYblq8QEo1bSo8vuU4S0BDq+U2SUUMyw7GnfmITCLVxv1hAddNA==}
+  '@cursor/sdk-darwin-x64@1.6.1':
+    resolution: {integrity: sha512-9QEZ9eGkFT+9UI6JKZ7LZ1XHkTTwFKkJhtuCf7JIY41weTNTtrJcqm2P6/jRoHv5cwjTvDlPtLB3+Jb0pr5xvg==}
     cpu: [x64]
     os: [darwin]
     hasBin: true
@@ -3205,8 +3205,8 @@ packages:
     os: [linux]
     hasBin: true
 
-  '@cursor/sdk-linux-arm64@1.5.7':
-    resolution: {integrity: sha512-bAzCnxkQMgR/ZfSSNWv76rW0pULVJhRKEPoeKFk/6fzeNp8fHvY/sF02LVgu08G7+ZEZVlmCM3xHaiB8RNBt2g==}
+  '@cursor/sdk-linux-arm64@1.6.1':
+    resolution: {integrity: sha512-PM4ncl9gndM5Sp5HGJ04i0H6Sas1PRHU5MBtyKRWhxtuzuH5xHqWdNlghxpjY/8cV9dbUqimul7F71/yVAYKbw==}
     cpu: [arm64]
     os: [linux]
     hasBin: true
@@ -3217,8 +3217,8 @@ packages:
     os: [linux]
     hasBin: true
 
-  '@cursor/sdk-linux-x64@1.5.7':
-    resolution: {integrity: sha512-nYaeevEQwwfbZpgCWm59McOnS8ZD/Zt/NEtIC68EPjd8GU6zAew+65iVYnrynh6SEH8FbpTsLtOOWsNzJfTCvA==}
+  '@cursor/sdk-linux-x64@1.6.1':
+    resolution: {integrity: sha512-NoWHr6tfBpay3IxZ8NCD12Mr5I0uGZhBCSHUxXKOWegpZwbmCma1rei8KrvFPsUySQMqFB1UfXWow9pJ9OWvLQ==}
     cpu: [x64]
     os: [linux]
     hasBin: true
@@ -3229,8 +3229,8 @@ packages:
     os: [win32]
     hasBin: true
 
-  '@cursor/sdk-win32-x64@1.5.7':
-    resolution: {integrity: sha512-jgSlwkPwFEaxl+JKkyjJLv1ISy6brfhVjz2xFWXpiAjRjdOXLseGFm769GxZViPYXxsgCJ80BOOiXnifWUoj0w==}
+  '@cursor/sdk-win32-x64@1.6.1':
+    resolution: {integrity: sha512-Cbg6ertHocwP13KCamxYGxAcMzHEQRvvzw/R0+Id4SEkJP1BFUO5yQkXf5L2pZkAy1Zle3p0raIa+GPTtSDZhA==}
     cpu: [x64]
     os: [win32]
     hasBin: true
@@ -3241,8 +3241,8 @@ packages:
     peerDependencies:
       zod: 4.6.7
 
-  '@cursor/sdk@1.5.7':
-    resolution: {integrity: sha512-940JqquS1INIbL2bAKiUQqm9pElP2KQxfHKOL5jZD5yHXNHqtc9HO1cJ0+xlpdn3fT9BxzKEHbyr3uCwz/iwVg==}
+  '@cursor/sdk@1.6.1':
+    resolution: {integrity: sha512-O89phXQoxJYW1r+l/r9lvw00HrrUL0GQ3o4v2C29CchZxZ+zgyK7XC3iYGp0Y1+sd0xy3syqOxWK/7mOLnuEVA==}
     engines: {node: '>=22.13'}
     peerDependencies:
       zod: 4.6.7
@@ -13206,31 +13206,31 @@ snapshots:
   '@cursor/sdk-darwin-arm64@1.4.0':
     optional: true
 
-  '@cursor/sdk-darwin-arm64@1.5.7':
+  '@cursor/sdk-darwin-arm64@1.6.1':
     optional: true
 
   '@cursor/sdk-darwin-x64@1.4.0':
     optional: true
 
-  '@cursor/sdk-darwin-x64@1.5.7':
+  '@cursor/sdk-darwin-x64@1.6.1':
     optional: true
 
   '@cursor/sdk-linux-arm64@1.4.0':
     optional: true
 
-  '@cursor/sdk-linux-arm64@1.5.7':
+  '@cursor/sdk-linux-arm64@1.6.1':
     optional: true
 
   '@cursor/sdk-linux-x64@1.4.0':
     optional: true
 
-  '@cursor/sdk-linux-x64@1.5.7':
+  '@cursor/sdk-linux-x64@1.6.1':
     optional: true
 
   '@cursor/sdk-win32-x64@1.4.0':
     optional: true
 
-  '@cursor/sdk-win32-x64@1.5.7':
+  '@cursor/sdk-win32-x64@1.6.1':
     optional: true
 
   '@cursor/sdk@1.4.0(zod@4.6.7)':
@@ -13247,16 +13247,16 @@ snapshots:
       '@cursor/sdk-linux-x64': 1.4.0
       '@cursor/sdk-win32-x64': 1.4.0
 
-  '@cursor/sdk@1.5.7(zod@4.6.7)':
+  '@cursor/sdk@1.6.1(zod@4.6.7)':
     dependencies:
       '@statsig/js-client': 3.31.0
       zod: 4.6.7
     optionalDependencies:
-      '@cursor/sdk-darwin-arm64': 1.5.7
-      '@cursor/sdk-darwin-x64': 1.5.7
-      '@cursor/sdk-linux-arm64': 1.5.7
-      '@cursor/sdk-linux-x64': 1.5.7
-      '@cursor/sdk-win32-x64': 1.5.7
+      '@cursor/sdk-darwin-arm64': 1.6.1
+      '@cursor/sdk-darwin-x64': 1.6.1
+      '@cursor/sdk-linux-arm64': 1.6.1
+      '@cursor/sdk-linux-x64': 1.6.1
+      '@cursor/sdk-win32-x64': 1.6.1
 
   '@drizzle-team/brocli@0.12.1': {}
 
