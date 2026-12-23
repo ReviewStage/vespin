@@ -1,6 +1,3 @@
--- The new foreign keys, the capture on github_repository, and the triggers on the three old tables lock
--- tables live traffic writes, so every lock is taken first, in one LOCK in a fixed order, retried under
--- a lock_timeout shorter than Postgres's one-second deadlock_timeout (see 20261029021951).
 SET LOCAL statement_timeout = '150s';
 --> statement-breakpoint
 DO $$
@@ -147,8 +144,6 @@ CREATE TRIGGER "app_sync_write" AFTER INSERT OR DELETE ON "github_repository" FO
 --> statement-breakpoint
 CREATE TRIGGER "app_sync_update" AFTER UPDATE ON "github_repository" FOR EACH ROW WHEN (OLD."id" IS DISTINCT FROM NEW."id" OR OLD."full_name" IS DISTINCT FROM NEW."full_name") EXECUTE FUNCTION "app_sync_github_repository"();
 --> statement-breakpoint
--- The build that is live while this one deploys still writes the three old tables: these carry its
--- writes into "pin" until the old tables are dropped.
 CREATE FUNCTION "pin_from_agent_pin"() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
 	IF TG_OP = 'DELETE' THEN
@@ -198,7 +193,6 @@ $$;
 --> statement-breakpoint
 CREATE TRIGGER "pin_mirror" AFTER INSERT OR UPDATE OR DELETE ON "repository_pin" FOR EACH ROW EXECUTE FUNCTION "pin_from_repository_pin"();
 --> statement-breakpoint
--- Production holds 19 pins, so they are copied here, after the capture stands, and every reader hears of them.
 INSERT INTO "pin" ("user_id", "agent_id", "position", "pinned_at")
 SELECT "user_id", "agent_id", "position", "pinned_at" FROM "agent_pin";
 --> statement-breakpoint

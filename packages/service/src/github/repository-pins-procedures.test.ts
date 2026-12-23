@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { noteGitHubRepository } from "@repo/database/models/github-repositories";
 import { user } from "@repo/database/schemas/auth";
@@ -166,12 +166,11 @@ it.layer(getTestDB())("the repository pins route", (it) => {
           updatedAt: new Date(2_000),
         });
 
-        assert.deepEqual(pinsOf(yield* ask(request(owner))), [["acme/after", at]]);
-        assert.deepEqual(
-          yield* pin("acme/never-seen", true),
+        expect(pinsOf(yield* ask(request(owner)))).toEqual([["acme/after", at]]);
+        expect(yield* pin("acme/never-seen", true)).toEqual(
           refusal(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST),
         );
-        assert.deepEqual(pinsOf(yield* pin("ACME/after", false)), []);
+        expect(pinsOf(yield* pin("ACME/after", false))).toEqual([]);
       }),
   );
 
