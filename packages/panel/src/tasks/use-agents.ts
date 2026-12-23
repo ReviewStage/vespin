@@ -114,6 +114,7 @@ import {
   agentPageQueryOptions,
   repositorySkillsQueryOptions,
 } from "./agent-reads.js";
+import type { HeldStart } from "./manager-agent-start.js";
 import { type HeldUpdate, heldUpdateOver } from "./refused-send.js";
 import { keptSkills } from "./repository-skills.js";
 import type { SkillSource } from "./skill-picker.js";
@@ -660,6 +661,32 @@ export interface HeldPeople {
   readonly people: AgentChangesPeople;
 }
 
+interface DraftAgentStart {
+  readonly draftId: string;
+  readonly choice: ModelChoice | undefined;
+  readonly disabledServers?: readonly string[] | undefined;
+  readonly runsOn?: AgentRunsOnRequest | undefined;
+  readonly permissionMode?: AgentPermissionMode | undefined;
+}
+
+/** @public */
+export interface PromptAgentStart extends DraftAgentStart {
+  readonly prompt: string;
+  readonly attachments: readonly MessageAttachment[];
+}
+
+/** @public */
+export interface BlankAgentStart extends DraftAgentStart {
+  readonly call: CallWhenStarted;
+}
+
+/** @public */
+export interface ForkAgentStart extends DraftAgentStart {
+  readonly fork: AgentFork;
+  readonly words: string;
+  readonly attachments: readonly MessageAttachment[];
+}
+
 export interface AgentsControl {
   me: string | undefined;
   agents: readonly AgentSummary[] | undefined;
@@ -690,33 +717,9 @@ export interface AgentsControl {
   onTaskStarted: (taskId: string, agent: AgentSummary) => void;
   onDraftHeld: HeldUpdate;
   onDiscardDraft: (draftId: string) => void;
-  startPrompt: (
-    draftId: string,
-    prompt: string,
-    choice: ModelChoice | undefined,
-    attachments: readonly MessageAttachment[],
-    disabledServers?: readonly string[] | undefined,
-    runsOn?: AgentRunsOnRequest,
-    permissionMode?: AgentPermissionMode,
-  ) => Promise<StartFailure | undefined>;
-  startBlank: (
-    draftId: string,
-    choice: ModelChoice | undefined,
-    disabledServers: readonly string[] | undefined,
-    runsOn: AgentRunsOnRequest | undefined,
-    permissionMode: AgentPermissionMode | undefined,
-    call: CallWhenStarted,
-  ) => Promise<StartFailure | undefined>;
-  startFork: (
-    draftId: string,
-    fork: AgentFork,
-    words: string,
-    choice: ModelChoice | undefined,
-    attachments: readonly MessageAttachment[],
-    disabledServers?: readonly string[] | undefined,
-    runsOn?: AgentRunsOnRequest,
-    permissionMode?: AgentPermissionMode,
-  ) => Promise<StartFailure | undefined>;
+  startPrompt: (start: PromptAgentStart) => Promise<StartFailure | undefined>;
+  startBlank: (start: BlankAgentStart) => Promise<StartFailure | undefined>;
+  startFork: (start: ForkAgentStart) => Promise<StartFailure | undefined>;
   continueAgent: AgentContinuer | undefined;
   start: {
     available: boolean;
@@ -1050,6 +1053,7 @@ export function useAgents(input: {
   );
 
   const pending = useRef<PendingStart | undefined>(undefined);
+  const heldBlank = useRef<HeldStart | undefined>(undefined);
 
   const [pressed, setPressed] = useState<{ taskId: string; starting: StartingAgent } | undefined>(
     undefined,
@@ -1525,15 +1529,21 @@ export function useAgents(input: {
   const draftDoors = useRef<DraftDoors>({ taskId, draft, letGo, restore: restoreDraft });
   draftDoors.current = { taskId, draft, letGo, restore: restoreDraft };
 
-  const startPrompt = async (
-    draftId: string,
-    prompt: string,
-    choice: ModelChoice | undefined,
-    attachments: readonly MessageAttachment[],
-    disabledServers?: readonly string[] | undefined,
-    runsOn?: AgentRunsOnRequest,
-    permissionMode?: AgentPermissionMode,
-  ): Promise<StartFailure | undefined> => {
+  const landDraft = (on: string, draftId: string, agent: Pick<AgentSummary, "id">) => {
+    dropHeld(on, draftId);
+    writer.drop((place) => place.kind === DRAFT_PLACE.NEW_AGENT && place.draftId === draftId);
+    landed(on, agent);
+  };
+
+  const startPrompt = async ({
+    draftId,
+    prompt,
+    choice,
+    attachments,
+    disabledServers,
+    runsOn,
+    permissionMode,
+  }: PromptAgentStart): Promise<StartFailure | undefined> => {
     if (taskId === undefined) return { reason: FAILURE_REASON.OTHER, text: START_NEEDS_TASK };
 
     const answer = await askStart(taskId, {
@@ -1547,35 +1557,47 @@ export function useAgents(input: {
     });
 
     if ("failure" in answer) return startRefusalOf(answer, taskId, attachments);
-    dropHeld(taskId, draftId);
-    writer.drop((place) => place.kind === DRAFT_PLACE.NEW_AGENT && place.draftId === draftId);
-    landed(taskId, answer.agent);
+    landDraft(taskId, draftId, answer.agent);
 
     return undefined;
   };
 
-  const startBlank = async (
-    draftId: string,
-    choice: ModelChoice | undefined,
-    disabledServers: readonly string[] | undefined,
-    runsOn: AgentRunsOnRequest | undefined,
-    permissionMode: AgentPermissionMode | undefined,
-    call: CallWhenStarted,
-  ): Promise<StartFailure | undefined> => {
+  const startBlank = async ({
+    draftId,
+    choice,
+    disabledServers,
+    runsOn,
+    permissionMode,
+    call,
+  }: BlankAgentStart): Promise<StartFailure | undefined> => {
     if (taskId === undefined) {
       call(undefined);
 
       return { reason: FAILURE_REASON.OTHER, text: START_NEEDS_TASK };
     }
 
-    const answer = await askStart(taskId, {
-      idempotencyKey: crypto.randomUUID(),
+    const request = {
       blank: true,
       ...serversOf(disabledServers),
       ...(choice === undefined ? undefined : choiceRequest(choice)),
       ...runsOnOf(runsOn),
       ...pickedModeOf(permissionMode),
-    });
+    };
+
+    const sentRequest = JSON.stringify({ taskId, request });
+
+    const held =
+      heldBlank.current?.sentRequest === sentRequest
+        ? heldBlank.current
+        : { sentRequest, key: mintKey() };
+
+    heldBlank.current = held;
+
+    const answer = await askStart(taskId, { idempotencyKey: held.key, ...request });
+
+    const unanswered = "failure" in answer && answer.failure === AGENT_CALL_FAILURE.UNANSWERED;
+
+    if (!unanswered && heldBlank.current === held) heldBlank.current = undefined;
 
     if ("failure" in answer) {
       call(undefined);
@@ -1583,43 +1605,19 @@ export function useAgents(input: {
       return { ...startRefusalNote(answer, taskId), cause: answer };
     }
 
-    dropHeld(taskId, draftId);
-    writer.drop((place) => place.kind === DRAFT_PLACE.NEW_AGENT && place.draftId === draftId);
-    landed(taskId, answer.agent);
+    landDraft(taskId, draftId, answer.agent);
     call({ agentId: answer.agent.id, taskId });
 
     return undefined;
   };
 
-  const startFork = async (
-    draftId: string,
-    fork: AgentFork,
-    words: string,
-    choice: ModelChoice | undefined,
-    attachments: readonly MessageAttachment[],
-    disabledServers?: readonly string[] | undefined,
-    runsOn?: AgentRunsOnRequest,
-    permissionMode?: AgentPermissionMode,
-  ): Promise<StartFailure | undefined> => {
+  const startFork = async (start: ForkAgentStart): Promise<StartFailure | undefined> => {
     if (taskId === undefined) return { reason: FAILURE_REASON.OTHER, text: START_NEEDS_TASK };
 
-    const asked = forkStart({
-      draftId,
-      fork,
-      words,
-      attachments,
-      choice,
-      disabledServers,
-      runsOn,
-      permissionMode,
-    });
+    const answer = await askStart(taskId, forkStart(start));
 
-    const answer = await askStart(taskId, asked);
-
-    if ("failure" in answer) return startRefusalOf(answer, taskId, attachments);
-    dropHeld(taskId, draftId);
-    writer.drop((kept) => kept.kind === DRAFT_PLACE.NEW_AGENT && kept.draftId === draftId);
-    landed(taskId, answer.agent);
+    if ("failure" in answer) return startRefusalOf(answer, taskId, start.attachments);
+    landDraft(taskId, start.draftId, answer.agent);
 
     return undefined;
   };
