@@ -299,6 +299,7 @@
     "./custom-mcp-view": "./src/custom-mcp-view.js",
     "./integration-wire": "./src/integration-wire.js",
     "./agent-credentials-model": "./src/agent-credentials-model.js",
+    "./chatgpt-device-login-model": "./src/chatgpt-device-login-model.js",
     "./integration-status-words": "./src/integration-status-words.js",
     "./model-label": "./src/model-label.js",
     "./model-search": "./src/model-search.js",
