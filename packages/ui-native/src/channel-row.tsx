@@ -23,7 +23,6 @@ import { ROLE_SIZE } from "./tokens/type.js";
 import type { ChatThreadMark } from "./transcript-model.js";
 
 const REPLIER_FACES = 3;
-const UNREAD_WORDS = "Unread";
 
 const styles = StyleSheet.create({
   summary: { alignSelf: "stretch", justifyContent: "center", minHeight: PRESS_SIZE },
@@ -89,7 +88,7 @@ export function ThreadReplies({
     pencil ? CHAT_THREAD_WORDS.REPLY : undefined,
     words,
     reason?.words,
-    showUnread ? UNREAD_WORDS : undefined,
+    showUnread ? CHAT_THREAD_WORDS.UNREAD : undefined,
   ].filter((part) => part !== undefined);
 
   return (
@@ -133,7 +132,7 @@ export function ThreadReplies({
               width: dotSize,
               height: dotSize,
               borderRadius: dotSize / 2,
-              backgroundColor: colors.ACCENT,
+              backgroundColor: colors.WORKING,
             }}
           />
         ) : null}
