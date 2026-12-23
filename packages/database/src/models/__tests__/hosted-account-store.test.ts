@@ -1,21 +1,21 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
-import {
-  readMemberPreferences,
-  writeAccountPreferences,
-  writeMemberPreferences,
-} from "@repo/database/models/account-store";
-import { user } from "@repo/database/schemas/auth";
-import { accountPreference } from "@repo/database/schemas/preferences";
-import { hostedUsage } from "@repo/database/schemas/usage";
-import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { AGENT_DEFAULT_CHOICE } from "@repo/features/models-wire";
 import { count, eq, getColumnTable } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { Duration, Effect } from "effect";
 import { TestClock } from "effect/testing";
+import { Database } from "../../core/query.js";
+import { user } from "../../schemas/auth.js";
+import { accountPreference } from "../../schemas/preferences.js";
+import { hostedUsage } from "../../schemas/usage.js";
+import { getTestDB, openWorkspace } from "../../testing/index.js";
+import {
+  readMemberPreferences,
+  writeAccountPreferences,
+  writeMemberPreferences,
+} from "../account-store.js";
 
 const SONNET_AT_MAX = { model: "anthropic/claude-sonnet-5.5", effort: "max" } as const;
 

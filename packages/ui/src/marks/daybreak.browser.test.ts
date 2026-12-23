@@ -1,5 +1,5 @@
-import { daybreakPainter } from "@repo/ui/daybreak";
 import { expect, test } from "vitest";
+import { daybreakPainter } from "./daybreak.js";
 
 test("Daybreak holds the amber mark over the curve, then lands on the sign-in mark", (t) => {
   const canvas = document.body.appendChild(document.createElement("canvas"));

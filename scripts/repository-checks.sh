@@ -556,7 +556,6 @@ node --input-type=module -e '
   const allowed = new Set([
     "packages/service/src/agents/agent-change.ts",
     "packages/service/src/agents/coder-host/switch.ts",
-    "apps/web/tests/agent-store.test.ts",
   ]);
   const imports = /import\s+(?:type\s+)?\{([^}]*)\}\s*from\s*["\x27]@repo\/database\/models\/agent-store["\x27]/g;
   const repository = process.argv[1];
