@@ -5,6 +5,7 @@ import { expect, it } from "@effect/vitest";
 import {
   DRIZZLE_MIGRATIONS,
   MIGRATIONS_FOLDER,
+  runWebMigrationOnline,
   runWebMigrations,
 } from "@repo/database/core/migrator";
 import { getTestDB, unmigratedPgliteSqlClient } from "@repo/database/testing";
@@ -86,6 +87,7 @@ const syntheticMigrationsFolder = Effect.gen(function* () {
 const FIRST = "20260101000000_first";
 const SECOND = "20260102000000_second";
 const THIRD = "20260103000000_third";
+const FIRST_TABLE = "first";
 
 it.effect(
   "a migration named before the latest one applied, landing after it, is applied rather than stepped over",
@@ -131,4 +133,103 @@ it.effect(
         }),
       ),
     ),
+);
+
+const ONLINE_INDEX = `-- vespin:online ${FIRST_TABLE}
+create unique index concurrently if not exists "first_label" on "${FIRST_TABLE}" ("label")
+--> statement-breakpoint
+do $$
+begin
+  loop
+    update "${FIRST_TABLE}" set filled = true
+    where id in (select id from "${FIRST_TABLE}" where not filled order by id limit 1);
+    exit when not found;
+    commit;
+  end loop;
+end
+$$`;
+
+const labelIndexes = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  return yield* sql<{ readonly valid: boolean }>`
+    select indisvalid as valid from pg_index where indexrelid = to_regclass('public.first_label')
+  `;
+});
+
+const onlineBetweenOrdinary = Effect.gen(function* () {
+  const { folder, write } = yield* syntheticMigrationsFolder;
+  yield* write(
+    FIRST,
+    `create table "${FIRST_TABLE}" (id integer primary key, label text, filled boolean default false)`,
+  );
+  yield* write(SECOND, ONLINE_INDEX);
+  yield* write(
+    THIRD,
+    `do $$ begin if to_regclass('public.first_label') is null then raise exception 'not built'; end if; end $$`,
+  );
+
+  return folder;
+});
+
+it.effect("an online migration between ordinary ones is applied in order and recorded once", () =>
+  onFreshDatabase(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const folder = yield* onlineBetweenOrdinary;
+
+        expect(yield* runWebMigrations(folder)).toEqual([FIRST, SECOND, THIRD]);
+        expect(yield* recordedNames).toEqual([FIRST, SECOND, THIRD]);
+        expect(yield* labelIndexes).toEqual([{ valid: true }]);
+        expect(yield* runWebMigrations(folder)).toEqual([]);
+        expect(yield* runWebMigrationOnline(SECOND, folder)).toBe(false);
+      }),
+    ),
+  ),
+);
+
+it.effect(
+  "an index a failed online migration left invalid is dropped and built by the next run",
+  () =>
+    onFreshDatabase(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const { folder, write } = yield* syntheticMigrationsFolder;
+          yield* write(
+            FIRST,
+            `create table "${FIRST_TABLE}" (id integer primary key, label text, filled boolean default false)`,
+          );
+          yield* runWebMigrations(folder);
+          yield* sql`insert into ${sql(FIRST_TABLE)} (id, label) values (1, 'same'), (2, 'same')`;
+          yield* write(SECOND, ONLINE_INDEX);
+
+          yield* Effect.flip(runWebMigrations(folder));
+          expect(yield* labelIndexes).toEqual([{ valid: false }]);
+          expect(yield* recordedNames).toEqual([FIRST]);
+
+          yield* sql`update ${sql(FIRST_TABLE)} set label = 'other' where id = 2`;
+          expect(yield* runWebMigrations(folder)).toEqual([SECOND]);
+          expect(yield* labelIndexes).toEqual([{ valid: true }]);
+          expect(yield* sql`select id from ${sql(FIRST_TABLE)} where not filled`).toEqual([]);
+        }),
+      ),
+    ),
+);
+
+it.effect("an online migration that could not be run again after a failure is refused", () =>
+  onFreshDatabase(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { folder, write } = yield* syntheticMigrationsFolder;
+        yield* write(FIRST);
+        yield* write(SECOND, `-- vespin:online first\ncreate index "bare" on "${FIRST}" (id)`);
+
+        const refused = yield* Effect.flip(runWebMigrations(folder));
+
+        expect(refused.message).toContain("CREATE INDEX CONCURRENTLY IF NOT EXISTS");
+        expect(yield* recordedNames).toEqual([FIRST]);
+      }),
+    ),
+  ),
 );

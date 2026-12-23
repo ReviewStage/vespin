@@ -10,7 +10,7 @@ import {
 } from "@repo/database/core/preview-fork-scrub";
 import { Config, Effect, Redacted } from "effect";
 
-const migrationConnectionString = Config.Redacted("DATABASE_URL_UNPOOLED");
+export const migrationConnectionString = Config.Redacted("DATABASE_URL_UNPOOLED");
 
 const PREVIEW_DEPLOYMENT = "preview";
 
