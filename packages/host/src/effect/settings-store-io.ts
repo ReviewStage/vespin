@@ -55,12 +55,18 @@ export const writeSettingsFileAtomic = /* @__PURE__ */ Effect.fn("host/writeSett
     yield* Effect.gen(function* () {
       yield* fileSystem.writeFileString(temporaryPath, contents, { mode: SETTINGS_FILE_MODE });
       yield* fileSystem.chmod(temporaryPath, SETTINGS_FILE_MODE);
+      const replace = fileSystem.rename(temporaryPath, settingsPath);
 
-      if (keepOldAs !== undefined) {
-        yield* fileSystem.rename(settingsPath, path.join(directory, keepOldAs));
-      }
-
-      yield* fileSystem.rename(temporaryPath, settingsPath);
+      if (keepOldAs === undefined) return yield* replace;
+      const keptPath = path.join(directory, keepOldAs);
+      yield* fileSystem
+        .rename(settingsPath, keptPath)
+        .pipe(
+          Effect.andThen(
+            Effect.onError(replace, () => Effect.ignore(fileSystem.rename(keptPath, settingsPath))),
+          ),
+          Effect.uninterruptible,
+        );
     }).pipe(Effect.onError(() => Effect.ignore(fileSystem.remove(temporaryPath, { force: true }))));
   },
 );

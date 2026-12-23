@@ -511,11 +511,13 @@ test("tokens a failed sign-out or an uninstall left in the vault are cleared by 
 const CORRUPTED = {
   KEEPING_ACCOUNT: (contents: string) => contents.trimEnd().slice(0, -1),
   LOSING_ACCOUNT: (contents: string) => contents.slice(0, contents.indexOf('"email"')),
+  NOT_AN_OBJECT: (contents: string) => JSON.stringify(contents),
 } as const;
 
 test.for([
   { corrupted: CORRUPTED.KEEPING_ACCOUNT, account: TEST_ACCOUNT },
   { corrupted: CORRUPTED.LOSING_ACCOUNT, account: undefined },
+  { corrupted: CORRUPTED.NOT_AN_OBJECT, account: undefined },
 ])(
   "a corrupt settings file is kept aside and reported once, and neither a read nor a change clears the vault",
   async ({ corrupted, account }, t) => {
@@ -539,7 +541,7 @@ test.for([
     expect(await fs.readFile(path.join(directory, aside[0] ?? ""), "utf8")).toBe(corrupt);
     expect(reports).toHaveLength(1);
     expect(reports[0]).toContain(aside[0]);
-    expect(reports[0]).toContain("a valid JSON string");
+    expect(reports[0]).toContain("Expected");
     expect(reports[0]).not.toContain(TEST_ACCOUNT.email);
 
     const relaunched = storeIn(directory, { tokenVault: vault, report });
