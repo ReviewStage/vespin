@@ -2,16 +2,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import {
-  readAccountAccess,
-  readAccountCreatedAt,
-  readAccountPreferences,
-  writeAccountPreferences,
-} from "@repo/database/models/account-store";
 import { user } from "@repo/database/schemas/auth";
-import { getTestDB } from "@repo/database/testing";
+import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
-import { EXPERIMENT } from "@repo/settings";
+import { EXPERIMENT, WORKING_STYLE } from "@repo/settings";
 import {
   HTTP_METHOD,
   isRecord,
@@ -22,7 +16,7 @@ import {
 import { noNetwork } from "@repo/wire/testing";
 import { Clock, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
-import { accountFastOffer } from "../agents/coder-host/agent-runtime-choice.js";
+import { TestClock } from "effect/testing";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { recordingProductAnalytics } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -30,6 +24,7 @@ import { modelCatalogOf } from "../providers/model-catalog.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import { accountProcedures } from "./account-procedures.js";
+import { accountProcedureSeams } from "./account-seams.js";
 
 const ORIGIN = "https://app.test";
 const PREFERENCES_PATH = "/api/account/preferences";
@@ -87,15 +82,11 @@ const openAccounts = Effect.gen(function* () {
   ]);
 
   const procedures = accountProcedures({
+    ...accountProcedureSeams(),
     resolveUserId: (incoming) =>
       Effect.succeed(
         Option.fromNullishOr(bearers.get(incoming.headers.get("authorization") ?? "")),
       ),
-    readPreferences: readAccountPreferences,
-    readCreatedAt: readAccountCreatedAt,
-    readAccess: readAccountAccess,
-    accountFastOffer,
-    writePreferences: writeAccountPreferences,
   });
 
   return { owner, other, ask: (request: Request) => answer(procedures, request) };
@@ -124,8 +115,12 @@ const answer = (procedures: ReturnType<typeof accountProcedures>, request: Reque
     return { status: response.status, body } satisfies Answer;
   });
 
-function request(userId: string, body?: WireBoundaryInput) {
-  return new Request(new URL(PREFERENCES_PATH, ORIGIN), {
+function request(userId: string, body?: WireBoundaryInput, workspaceId?: string) {
+  const url = new URL(PREFERENCES_PATH, ORIGIN);
+
+  if (workspaceId !== undefined) url.searchParams.set("workspaceId", workspaceId);
+
+  return new Request(url, {
     method: body === undefined ? HTTP_METHOD.GET : HTTP_METHOD.PUT,
     headers: {
       authorization: `Bearer ${userId}`,
@@ -158,6 +153,43 @@ it.layer(getTestDB())("the preferences snapshot's experiments part", (it) => {
       yield* ask(request(owner, { experiments: { [EXPERIMENT.SUGGESTED_REPLIES]: true } }));
       assert.deepEqual(partOf(yield* ask(request(other)), "experiments"), RELEASED_GRADUATED);
     }),
+  );
+});
+
+it.layer(getTestDB())("a member's working style in each of their workspaces", (it) => {
+  it.effect(
+    "is kept in the workspace a write names, in the most recently active one where it names none, and never in another's",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, ask } = yield* openAccounts;
+        const home = yield* openWorkspace(owner);
+        yield* TestClock.adjust("1 second");
+        const second = yield* openWorkspace(owner);
+        const elsewhere = yield* openWorkspace(other);
+
+        yield* ask(request(owner, { workingStyle: WORKING_STYLE.BALANCED }));
+        yield* ask(request(owner, { workspaceId: second, workingStyle: WORKING_STYLE.AUTONOMOUS }));
+
+        assert.equal(partOf(yield* ask(request(owner)), "workingStyle"), WORKING_STYLE.BALANCED);
+        assert.equal(
+          partOf(yield* ask(request(owner, undefined, home)), "workingStyle"),
+          WORKING_STYLE.BALANCED,
+        );
+        assert.equal(
+          partOf(yield* ask(request(owner, undefined, second)), "workingStyle"),
+          WORKING_STYLE.AUTONOMOUS,
+        );
+
+        const refused = yield* ask(
+          request(owner, { workspaceId: elsewhere, workingStyle: WORKING_STYLE.CHECK_WITH_ME }),
+        );
+
+        assert.equal(refused.status, HOSTED_HTTP_STATUS.NOT_FOUND);
+        assert.equal(
+          (yield* ask(request(owner, undefined, elsewhere))).status,
+          HOSTED_HTTP_STATUS.NOT_FOUND,
+        );
+      }),
   );
 });
 

@@ -97,10 +97,11 @@ const firstDue = /* @__PURE__ */ Effect.fnUntraced(function* (
 
 const checkedAction = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   action: AutomationAction,
 ): Effect.fn.Return<AutomationAction, HostedRefusal, DatabaseServices | ModelCatalog> {
   if (action.choice === undefined) return action;
-  yield* acceptedAgentChoice(userId, action.choice).pipe(
+  yield* acceptedAgentChoice(userId, workspaceId, action.choice).pipe(
     Effect.catchTag("ModelChoiceRefused", () => Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)),
   );
 
@@ -337,7 +338,8 @@ const changesOf = /* @__PURE__ */ Effect.fnUntraced(function* (
       ? asked.action
       : { ...asked.action, disabledServers: standing.action.disabledServers };
 
-  const action = kept === undefined ? undefined : yield* checkedAction(userId, kept);
+  const action =
+    kept === undefined ? undefined : yield* checkedAction(userId, standing.organizationId, kept);
 
   const becameWebhook =
     newTrigger?.kind === AUTOMATION_TRIGGER.WEBHOOK &&
@@ -400,8 +402,8 @@ export const checkedAutomationCreate = /* @__PURE__ */ Effect.fnUntraced(functio
 ) {
   const now = yield* Clock.currentTimeMillis;
   const nextRunAt = yield* firstDue(made.trigger, now, true);
-  const action = yield* checkedAction(userId, made.action);
   const standing = yield* standingOf(userId, made);
+  const action = yield* checkedAction(userId, standing.organizationId, made.action);
   yield* checkTriggerRepositories(made.trigger, standing.repositories);
 
   const scope = yield* checkedScope(
