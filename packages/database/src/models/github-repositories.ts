@@ -14,7 +14,10 @@ import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
 import { repositoryPin } from "../schemas/repository-pin.js";
 import { task } from "../schemas/task.js";
 import { workspaceRepository } from "../schemas/workspace-repository.js";
-import { workspaceRepositoryRunAction } from "../schemas/workspace-sandbox-script.js";
+import {
+  workspaceRepositoryRunAction,
+  workspaceRepositorySetup,
+} from "../schemas/workspace-sandbox-script.js";
 import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
 import { workspaceUncheckedAppRepository } from "../schemas/workspace-unchecked-app-repository.js";
 import type { TaskStoreEffect } from "./task-store.js";
@@ -477,6 +480,59 @@ const relabelUncheckedRepositories = SqlSchema.void({
     ),
 });
 
+const otherSetup = alias(workspaceRepositorySetup, "other_setup");
+
+const relabelSetups = SqlSchema.void({
+  Request: RelabelSchema,
+  execute: ({ from, to }) =>
+    Database.use((db) =>
+      db
+        .update(workspaceRepositorySetup)
+        .set({ repository: to })
+        .where(
+          and(
+            namedAs(workspaceRepositorySetup.repository, from),
+            sql`not exists ${queryBuilder
+              .select({ one: otherSetup.id })
+              .from(otherSetup)
+              .where(
+                and(
+                  eq(otherSetup.organizationId, workspaceRepositorySetup.organizationId),
+                  eq(otherSetup.kind, workspaceRepositorySetup.kind),
+                  namedAs(otherSetup.repository, to),
+                ),
+              )}`,
+          ),
+        ),
+    ),
+});
+
+const otherRunAction = alias(workspaceRepositoryRunAction, "other_run_action");
+
+const relabelRunActions = SqlSchema.void({
+  Request: RelabelSchema,
+  execute: ({ from, to }) =>
+    Database.use((db) =>
+      db
+        .update(workspaceRepositoryRunAction)
+        .set({ repository: to })
+        .where(
+          and(
+            namedAs(workspaceRepositoryRunAction.repository, from),
+            sql`not exists ${queryBuilder
+              .select({ one: otherRunAction.id })
+              .from(otherRunAction)
+              .where(
+                and(
+                  eq(otherRunAction.organizationId, workspaceRepositoryRunAction.organizationId),
+                  namedAs(otherRunAction.repository, to),
+                ),
+              )}`,
+          ),
+        ),
+    ),
+});
+
 function relabel(move: typeof RelabelSchema.Type): TaskStoreEffect<void> {
   return Effect.gen(function* () {
     yield* relabelTasks(move);
@@ -490,6 +546,8 @@ function relabel(move: typeof RelabelSchema.Type): TaskStoreEffect<void> {
     if (move.from.toLowerCase() !== move.to.toLowerCase()) {
       yield* copyReads(move);
       yield* deleteRelabeledReads(move);
+      yield* relabelSetups(move);
+      yield* relabelRunActions(move);
     }
 
     yield* deleteDuplicateChapters(move);
@@ -567,6 +625,29 @@ const findHeld = SqlSchema.findAll({
     ),
 });
 
+function namesFreedFirst(
+  sightings: readonly RepositorySighting[],
+  held: readonly { readonly id: number; readonly fullName: string }[],
+): ReadonlySet<RepositorySighting> {
+  const sightingOf = new Map(sightings.map((one) => [one.id, one]));
+  const holderOf = new Map(held.map((one) => [one.fullName.toLowerCase(), sightingOf.get(one.id)]));
+  const reached = new Set<RepositorySighting>();
+  const ordered = new Set<RepositorySighting>();
+
+  const visit = (sighting: RepositorySighting) => {
+    if (reached.has(sighting)) return;
+    reached.add(sighting);
+    const holder = holderOf.get(sighting.fullName.toLowerCase());
+
+    if (holder !== undefined) visit(holder);
+    ordered.add(sighting);
+  };
+
+  for (const sighting of sightings) visit(sighting);
+
+  return ordered;
+}
+
 export function noteGitHubRepositories(
   sightings: readonly RepositorySighting[],
 ): TaskStoreEffect<void> {
@@ -578,7 +659,7 @@ export function noteGitHubRepositories(
     const names = new Map(held.map((one) => [one.id, one.fullName]));
 
     yield* Effect.forEach(
-      sightings.filter((one) => names.get(one.id) !== one.fullName),
+      [...namesFreedFirst(sightings, held)].filter((one) => names.get(one.id) !== one.fullName),
       noteGitHubRepository,
       { discard: true },
     );

@@ -15,7 +15,7 @@ import {
   openAccount,
   openWorkspace,
 } from "../../testing/index.js";
-import { noteGitHubRepository } from "../github-repositories.js";
+import { noteGitHubRepositories, noteGitHubRepository } from "../github-repositories.js";
 import { checkedAppRepositoryIds, setAppRepositoriesChecked } from "../workspace-repositories.js";
 import {
   removeRepositorySetup,
@@ -122,17 +122,51 @@ it.layer(getTestDB())("a workspace's repositories by GitHub id", (it) => {
     }),
   );
 
-  it.effect("run actions save under a renamed repository's new name", () =>
+  it.effect("a renamed repository keeps its scripts and run actions under its new name", () =>
     Effect.gen(function* () {
       const workspace = yield* openWorkspace(yield* openAccount);
       const [before, after] = [`acme/${randomUUID()}`, `acme/${randomUUID()}`];
       const repository = yield* registered(before);
       yield* setRunActions(workspace, before, [{ label: "Old", command: "old" }], new Date(1));
+      yield* setRepositorySetup(workspace, before, SETUP, "pnpm install", new Date(1));
       yield* noteGitHubRepository({ id: repository, fullName: after, updatedAt: new Date(2) });
       yield* setRunActions(workspace, after, [{ label: "New", command: "new" }], new Date(3));
 
-      expect(yield* actionsOf(workspace)).toContainEqual({ label: "New", repository });
+      expect(yield* actionsOf(workspace)).toEqual([{ label: "New", repository }]);
+      expect(yield* rowsOf(workspace)).toEqual([{ ...NOTHING, repository, setup: "pnpm install" }]);
     }),
+  );
+
+  it.effect(
+    "a repository that takes a renamed one's name in the same listing takes nothing else",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const workspace = yield* openWorkspace(owner);
+        const name = `acme/${randomUUID()}`;
+        const archived = `acme/${randomUUID()}`;
+        const next = `acme/${randomUUID()}`;
+        const first = yield* registered(name);
+        const second = yield* registered(next);
+        yield* setRepositorySetup(workspace, name, SETUP, "first", new Date(2));
+        yield* setAppRepositoriesChecked(
+          owner,
+          workspace,
+          [{ id: first, fullName: name, updatedAt: new Date(1) }],
+          true,
+          new Date(2),
+        );
+
+        yield* noteGitHubRepositories([
+          { id: second, fullName: name, updatedAt: new Date(3) },
+          { id: first, fullName: archived, updatedAt: new Date(3) },
+        ]);
+
+        expect(yield* rowsOf(workspace)).toEqual([
+          { ...NOTHING, repository: first, setup: "first" },
+        ]);
+        expect(yield* checkedAppRepositoryIds(workspace)).toEqual(new Set([first]));
+      }),
   );
 
   it.effect(

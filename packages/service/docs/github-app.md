@@ -62,8 +62,7 @@ on the repository's `workspace_repository` row, held by GitHub's id, so a
 rename keeps it.
 A token minted for a whole workspace names the checked repositories, so one
 GitHub grants while it lives stays out of its reach. GitHub names at most 500
-on a token: past that, a workspace with everything checked is minted one for
-the whole installation, and any other the 500 updated last.
+on a token, so past that it names the 500 updated last.
 
 An installation linked before repositories were chosen has a null
 `app_checks_carried_at`: it

@@ -295,7 +295,7 @@ class ReachKey extends Data.Class<{
 
 class GrantKey extends Data.Class<{
   readonly installationId: number;
-  readonly checked: string;
+  readonly checked: readonly number[];
 }> {}
 
 export type GitHubTokenAccess =
@@ -1777,7 +1777,7 @@ function githubAppServiceOver(
 
         const grantKey = new GrantKey({
           installationId: on.id,
-          checked: [...checkedIds].toSorted((left, right) => left - right).join(),
+          checked: [...checkedIds].toSorted((left, right) => left - right),
         });
 
         const granted = yield* Cache.get(grants, grantKey);
@@ -1787,24 +1787,17 @@ function githubAppServiceOver(
           .toSorted((left, right) => right.updatedAt - left.updatedAt);
 
         if (checked.length === 0) return Option.none();
-        const nameable = checked.length <= TOKEN_REPOSITORIES_MAX;
-        const every = checked.length === granted.length;
 
-        if (!every && !nameable) {
+        if (checked.length > TOKEN_REPOSITORIES_MAX) {
           yield* Effect.logWarning(
             `a workspace token names ${TOKEN_REPOSITORIES_MAX} of ${checked.length} checked repositories`,
           );
         }
 
-        const repositories =
-          every && !nameable
-            ? undefined
-            : checked.slice(0, TOKEN_REPOSITORIES_MAX).map((one) => one.name);
-
         const bearer = yield* mint(
           on.id,
           {
-            ...(repositories === undefined ? undefined : { repositories }),
+            repositories: checked.slice(0, TOKEN_REPOSITORIES_MAX).map((one) => one.name),
             permissions: grant.permissionsOn(on),
           },
           grant.lifetime,
