@@ -423,7 +423,8 @@ function agentTurnOf(row: AgentLiveRow): AgentTurn | undefined {
     ...(failure === undefined ? undefined : { failure }),
     ...(row.waitsUntil == null ? undefined : { waitsUntil: row.waitsUntil }),
     ...(row.waitsUntil != null && row.waitsOnCap === true ? { waitsOnCap: true } : undefined),
-    ...(row.turnStatus === TURN_STATUS.QUEUED && row.waitsOnDevice === true
+    ...((row.turnStatus === TURN_STATUS.QUEUED || row.turnStatus === TURN_STATUS.PAUSED) &&
+    row.waitsOnDevice === true
       ? { waitsOnDevice: true }
       : undefined),
   };

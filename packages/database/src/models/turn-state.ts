@@ -45,6 +45,7 @@ type TurnStateEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 const REWIND_SETTLES = {
   [TURN_STATUS.QUEUED]: true,
   [TURN_STATUS.RUNNING]: true,
+  [TURN_STATUS.PAUSED]: true,
   [TURN_STATUS.SETTLED]: true,
   [TURN_STATUS.CANCELED]: true,
   [TURN_STATUS.FAILED]: true,

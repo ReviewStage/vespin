@@ -59,4 +59,16 @@ describe("tabTurnOf", () => {
       drawsLine: true,
     });
   });
+
+  it.each([TURN_STATUS.QUEUED, TURN_STATUS.RUNNING, TURN_STATUS.PAUSED])(
+    "reads a %s turn that waits out a usage limit as held and still open",
+    (status) => {
+      expect(standingOf({ status, waitsUntil: 60_000, waitsOnCap: true })).toMatchObject({
+        working: true,
+        drawsLine: false,
+        usageHold: { resetsAt: 60_000, onCap: true },
+        status: AGENT_STATUS.RUNNING,
+      });
+    },
+  );
 });

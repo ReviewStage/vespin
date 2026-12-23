@@ -861,13 +861,13 @@ function settledAt(seq: number) {
   return { ...grown(seq), turnStatus: TURN_STATUS.SETTLED, finishedAt: seq };
 }
 
-it.effect(
-  "a turn's row the service still rewrites is drawn from memory and kept once it settles",
-  () =>
+it.effect.each([{ status: TURN_STATUS.RUNNING }, { status: TURN_STATUS.PAUSED }])(
+  "a $status turn's row the service still rewrites is drawn from memory and kept once it settles",
+  ({ status }) =>
     Effect.gen(function* () {
       const read = transcriptRead();
-      read.turn(AGENT, TURN_STATUS.RUNNING);
-      read.serve(AGENT, [...rowsOf(1, 2), grown(3)]);
+      read.turn(AGENT, status);
+      read.serve(AGENT, [...rowsOf(1, 2), { ...grown(3), turnStatus: status }]);
       const kept = yield* opened(join(yield* folder, "pool.sqlite"), read);
       const open = yield* kept.drawing(AGENT);
       yield* open.until(reaches("agent-a-3"));

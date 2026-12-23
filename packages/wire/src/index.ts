@@ -96,6 +96,7 @@ export {
   TURN_ORIGIN,
   TURN_STATUS,
   TURN_TERMINAL,
+  TURN_UNFINISHED,
   type TurnOpenStatus,
   type TurnOrigin,
   type TurnStatus,
