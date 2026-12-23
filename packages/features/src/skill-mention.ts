@@ -1,4 +1,4 @@
-import { lineInFence } from "./markdown-fence.js";
+import { insideCode } from "./mention-link.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import { skillWord } from "./skill-word.js";
 import { TASK_FILE_REFUSAL, type TaskFileRefusal, type TaskSkill } from "./task-wire.js";
@@ -46,45 +46,11 @@ export interface TextRange {
 
 const SLASH = "/";
 
-const TICKS = /`+/gu;
-
 const NAME_CHARACTER = /[A-Za-z0-9-]/u;
 
 const SPACE = /\s/u;
 
 const SENTENCE_PUNCTUATION = /[.,;:!?]/u;
-
-function insideSpan(text: string, at: number): boolean {
-  const lineStart = text.lastIndexOf("\n", at - 1) + 1;
-  const lineEnd = text.indexOf("\n", at);
-  const line = text.slice(lineStart, lineEnd === -1 ? text.length : lineEnd);
-
-  const runs = [...line.matchAll(TICKS)].map((run) => ({
-    start: run.index,
-    end: run.index + run[0].length,
-  }));
-
-  const offset = at - lineStart;
-
-  for (let index = 0; index < runs.length; index += 1) {
-    const opening = runs[index];
-
-    if (opening === undefined) continue;
-    const length = opening.end - opening.start;
-    const closing = runs.findIndex((run, later) => later > index && run.end - run.start === length);
-
-    if (closing === -1) continue;
-
-    if (offset >= opening.end && offset < (runs[closing]?.start ?? 0)) return true;
-    index = closing;
-  }
-
-  return false;
-}
-
-export function insideCode(text: string, at: number): boolean {
-  return lineInFence(text, at) || insideSpan(text, at);
-}
 
 function startsWord(text: string, at: number): boolean {
   if (text[at] !== SLASH) return false;
