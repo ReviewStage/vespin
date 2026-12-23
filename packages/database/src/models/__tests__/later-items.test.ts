@@ -156,7 +156,12 @@ const backfill = Effect.gen(function* () {
   const filling = statements.filter((statement) => statement.startsWith(BACKFILL));
 
   assert.equal(filling.length, 1);
-  yield* Effect.forEach(filling, (statement) => sql.unsafe(statement));
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* sql`set local search_path = comms, agents, public`;
+      yield* Effect.forEach(filling, (statement) => sql.unsafe(statement));
+    }),
+  );
 });
 
 const managerThread = (agentId: string, threadId: string) => ({

@@ -274,9 +274,18 @@ effectIt.layer(getTestDB(), { timeout: 30_000 })("standingOfAgent", (it) => {
         const sql = yield* SqlClient.SqlClient;
 
         const standing = yield* Effect.acquireUseRelease(
-          sql`set search_path = pg_temp`,
+          Effect.all([
+            sql`alter schema agents rename to agents_away`,
+            sql`alter schema iam rename to iam_away`,
+          ]),
           () => standingOfAgent(Option.some(agent)),
-          () => Effect.ignore(sql`reset search_path`),
+          () =>
+            Effect.ignore(
+              Effect.all([
+                sql`alter schema iam_away rename to iam`,
+                sql`alter schema agents_away rename to agents`,
+              ]),
+            ),
         );
 
         expect(standing.open.has(TOOL_GATE.UNMANAGED)).toBe(false);
