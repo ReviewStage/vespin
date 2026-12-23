@@ -113,6 +113,9 @@ export const agentTable = pgTable(
     }),
     automationOrigin: jsonb("automation_origin").$type<StoredAutomationOrigin>(),
     startedFrom: jsonb("started_from").$type<StoredStartedFrom>(),
+    startedFromAgentId: uuid("started_from_agent_id").references((): AnyPgColumn => agentTable.id, {
+      onDelete: "set null",
+    }),
     source: jsonb("source").$type<AgentSource>(),
     startedByAgentId: uuid("started_by_agent_id").references((): AnyPgColumn => agentTable.id, {
       onDelete: "set null",
@@ -186,6 +189,9 @@ export const agentTable = pgTable(
       .on(table.automationRunId)
       .where(sql`${table.automationRunId} is not null`),
     index("agent_started_from_agent").on(sql`(${table.startedFrom}->>'agentId')`),
+    index("agent_started_from_agent_id")
+      .on(table.startedFromAgentId)
+      .where(sql`${table.startedFromAgentId} is not null`),
     index("agent_from_message")
       .on(sql`(${table.fromMessage}->>'agentId')`, sql`(${table.fromMessage}->>'chatId')`)
       .where(sql`${table.fromMessage} is not null`),
