@@ -37,8 +37,8 @@ Run the web app against a throwaway database:
 The local server listens on 127.0.0.1 only and refuses to start when any
 `VERCEL*` variable is set or the database is not on the loopback. Pass
 `--built-pages` to serve a production `vite build` instead of Vite middleware.
-It serves the live-reads WebSocket but not the terminal, tunnel, or browser
-relays, and runs the scheduled jobs in process.
+It serves the live-reads WebSocket but not the tunnel or browser relays,
+and runs the scheduled jobs in process.
 
 ## Database
 
@@ -81,7 +81,7 @@ After adding, moving, or removing a route, run
 `server/api-rewrites.json` and `vercel.json`. `scripts/repository-checks.sh`
 fails on drift and on any client `/api/` path that no route answers.
 
-The terminal relay, sandbox tunnel, browser view, and live reads are WebSocket
+The sandbox tunnel, browser view, and live reads are WebSocket
 functions, which need the Vercel team's WebSockets feature and Fluid compute.
 
 ## Environment variables

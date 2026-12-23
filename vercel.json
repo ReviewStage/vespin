@@ -412,14 +412,6 @@
           "dest": "/api/previews/socket.js"
         },
         {
-          "src": "/api/terminal/sessions",
-          "dest": "/api/terminal/sessions"
-        },
-        {
-          "src": "/api/terminal/sessions\\.js",
-          "dest": "/api/terminal/sessions.js"
-        },
-        {
           "src": "/api/terminal/tunnels",
           "dest": "/api/terminal/tunnels"
         },

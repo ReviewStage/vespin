@@ -124,7 +124,6 @@
     "./models/sandbox-namespace-records": "./src/models/sandbox-namespace-records.js",
     "./models/sandbox-owners": "./src/models/sandbox-owners.js",
     "./models/sandbox-pool": "./src/models/sandbox-pool.js",
-    "./models/sandbox-terminal-lease": "./src/models/sandbox-terminal-lease.js",
     "./models/agent-runner-lease": "./src/models/agent-runner-lease.js",
     "./models/agent-runner-record": "./src/models/agent-runner-record.js",
     "./models/agent-wakeups": "./src/models/agent-wakeups.js",

@@ -38,12 +38,7 @@ import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
 import { AgentImage } from "../coder-host/agent-image.js";
 import { boxGitCredentialClaims, boxGitCredentialKey } from "../sandbox-git-credential-token.js";
 import { AgentSandbox, agentSandboxLayer } from "./agent-sandbox.js";
-import {
-  FOLLOWED_RUN_SCRIPT,
-  KEPT_RUN_ACTIONS,
-  RUN_ACTION_LOG,
-  readLog,
-} from "./run-action-log.js";
+import { KEPT_RUN_ACTIONS, RUN_ACTION_LOG, readLog } from "./run-action-log.js";
 import { TMUX_EXIT } from "./tmux.js";
 
 const SESSION = "wrun_fixture";
@@ -682,36 +677,6 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
       ).pipe(Effect.provide(layer));
 
       assert.ok(Result.isSuccess(stopped));
-    }),
-  );
-
-  it.effect("a stopped run action's in-box follow ends, though its wrapper left no exit", (t) =>
-    Effect.gen(function* () {
-      const root = yield* Effect.promise(() => temporaryDirectory(t, "run-actions-"));
-      const sandbox = standingHere({ run: ({ ask }) => ranHere(root, ask) });
-      const layer = yield* onLocalRuns(sandbox);
-      const commandId = yield* sandbox.service.start(SANDBOX, SLEEPER);
-
-      const folder = runLaid(root, SHELL, {
-        [RUN_ACTION_LOG.FILE.COMMAND]: commandId,
-        [RUN_ACTION_LOG.FILE.LOG]: "listening\n",
-      });
-
-      const stopped = yield* Effect.flatMap(AgentSandbox, (agent) =>
-        agent.stop(LOCAL_SESSION, SHELL),
-      ).pipe(Effect.provide(layer));
-
-      assert.ok(Result.isSuccess(stopped));
-
-      const followed = spawnSync("sh", ["-c", FOLLOWED_RUN_SCRIPT, "sh", folder], {
-        encoding: "utf8",
-        timeout: 3_000,
-      });
-
-      assert.deepEqual(
-        { status: followed.status, stdout: followed.stdout },
-        { status: STOPPED_BY_TERM, stdout: "listening\n" },
-      );
     }),
   );
 });

@@ -76,28 +76,3 @@ export const terminalRenameRequestSchema = EffectSchema.Struct({ title });
 export const sandboxResumedAnswerSchema = EffectSchema.Struct({
   sandbox: literalsReadingUnknown(Object.values(SANDBOX_STATE), SANDBOX_STATE.STARTING),
 });
-
-export const TERMINAL_RELAY = {
-  PATH: "/api/terminal/sessions",
-  QUERY: { AGENT: "agent", TERMINAL: "terminal", COLUMNS: "cols", ROWS: "rows" },
-} as const;
-
-export const TERMINAL_RELAY_CLOSE = {
-  STOPPED: 4001,
-  STARTING: 4002,
-  GONE: 4003,
-  EXITED: 4004,
-  UNAVAILABLE: 4005,
-} as const;
-
-export const TERMINAL_RELAY_FRAME = {
-  RESIZE: "resize",
-  ATTACHED: "attached",
-  EXITED: "exited",
-} as const;
-
-export const terminalRelayResizeSchema = EffectSchema.Struct({
-  type: EffectSchema.Literal(TERMINAL_RELAY_FRAME.RESIZE),
-  cols: EffectSchema.Int.check(EffectSchema.isBetween({ minimum: 1, maximum: 1_000 })),
-  rows: EffectSchema.Int.check(EffectSchema.isBetween({ minimum: 1, maximum: 1_000 })),
-});
