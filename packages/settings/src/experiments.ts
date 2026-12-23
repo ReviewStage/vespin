@@ -110,8 +110,7 @@ export const EXPERIMENTS = [
     scope: EXPERIMENT_SCOPE.ACCOUNT,
     listed: true,
     name: "Inbox views",
-    detail:
-      "Add the prototype Mail and Priority views beside Focus and Feed in the Inbox's view menu.",
+    detail: "Add the prototype Mail view beside Focus and Feed in the Inbox's view menu.",
     owner: "Dean",
     since: "2026-12-11",
   },
