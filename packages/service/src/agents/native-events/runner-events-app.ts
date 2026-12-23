@@ -1208,6 +1208,12 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
 
   if (started.length > 0 && turnStarted !== undefined) yield* turnStarted(agent.value);
 
+  const { taskId } = agent.value;
+
+  if (applied.turns.started && taskId !== null) {
+    yield* reopenTaskForWork(target.userId, taskId);
+  }
+
   const listener = yield* Effect.serviceOption(SettledTurnListener);
 
   if (Option.isSome(listener)) {
@@ -1220,7 +1226,6 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
     yield* Effect.forEach(queued, queuing.value.heard, { discard: true });
   }
 
-  const { taskId } = agent.value;
   const { runtimeSessionId } = runner;
 
   for (const failed of applied.failed) {
@@ -1269,10 +1274,6 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
         }),
       ),
     );
-  }
-
-  if (applied.turns.started && taskId !== null) {
-    yield* reopenTaskForWork(target.userId, taskId);
   }
 
   if (title !== undefined && (applied.turns.started || applied.turns.ended)) {
