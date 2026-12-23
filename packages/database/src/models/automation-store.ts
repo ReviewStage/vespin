@@ -940,9 +940,9 @@ const LISTENING_ROW_DECODERS = {
 export type ListeningAutomation = RowOf<typeof findGithubAutomations>;
 
 const findGithubAutomations = findRows({
-  Request: Schema.Struct({ repository: Schema.String, event: Schema.String, limit: Schema.Int }),
+  Request: Schema.Struct({ repository: Schema.String, event: Schema.String }),
   decode: LISTENING_ROW_DECODERS,
-  execute: ({ repository, event, limit }) =>
+  execute: ({ repository, event }) =>
     Database.use((db) =>
       db
         .select({ id: automation.id, userId: automation.userId, trigger: automation.trigger })
@@ -956,8 +956,7 @@ const findGithubAutomations = findRows({
             memberOfAutomationWorkspace(automation.userId),
           ),
         )
-        .orderBy(asc(automation.createdAt), asc(automation.id))
-        .limit(limit),
+        .orderBy(asc(automation.createdAt), asc(automation.id)),
     ),
 });
 
@@ -1005,12 +1004,12 @@ const findIntegrationAutomations = findRows({
     organizationId: Schema.String,
     provider: Schema.String,
     event: Schema.String,
-    limit: Schema.Int,
+    limit: Schema.optional(Schema.Int),
   }),
   decode: LISTENING_ROW_DECODERS,
   execute: ({ organizationId, provider, event, limit }) =>
-    Database.use((db) =>
-      db
+    Database.use((db) => {
+      const query = db
         .select({ id: automation.id, userId: automation.userId, trigger: automation.trigger })
         .from(automation)
         .where(
@@ -1023,9 +1022,10 @@ const findIntegrationAutomations = findRows({
             memberOfAutomationWorkspace(automation.userId),
           ),
         )
-        .orderBy(asc(automation.createdAt), asc(automation.id))
-        .limit(limit),
-    ),
+        .orderBy(asc(automation.createdAt), asc(automation.id));
+
+      return limit === undefined ? query : query.limit(limit);
+    }),
 });
 
 const FAILED_RUN_ROW_DECODERS = {
@@ -1531,16 +1531,15 @@ export function readWebhookAutomation(
 export function githubAutomationsOn(
   repository: string,
   event: GitHubTriggerEvent,
-  limit: number,
 ): TaskStoreEffect<readonly ListeningAutomation[]> {
-  return findGithubAutomations({ repository, event, limit });
+  return findGithubAutomations({ repository, event });
 }
 
 export function integrationAutomationsOn(
   organizationId: string,
   provider: TriggerProvider,
   event: TriggerEvent,
-  limit: number,
+  limit?: number,
 ): TaskStoreEffect<readonly ListeningAutomation[]> {
   return findIntegrationAutomations({ organizationId, provider, event, limit });
 }
