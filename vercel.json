@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "main": true,
+      "agent/started-from-agent-id-preview": true,
       "**": false
     }
   },
