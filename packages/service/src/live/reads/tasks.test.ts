@@ -734,8 +734,8 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           (agent) => agent.id === retry.id,
         );
 
-        assert.ok(retryRow?.archivedAt !== undefined);
-        assert.equal(retryRow.archivedBy, undefined, "an unknown archiver is named to no client");
+        expect(retryRow?.archivedAt).toBeDefined();
+        expect(retryRow?.archivedBy, "an unknown archiver is named to no client").toBeUndefined();
 
         const helperRow = taskAgentsOfLiveRows(yield* liveRowsOf(owner), NOW).find(
           (agent) => agent.id === helper.id,

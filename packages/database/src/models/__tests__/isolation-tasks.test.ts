@@ -368,7 +368,7 @@ it.layer(getTestDB())(
             const byRun = yield* createTask(dean, { organizationId });
             const settled = yield* createTask(dean, { organizationId, status: TASK_STATUS.DONE });
             yield* updateTask(charles, taskId, { status: TASK_STATUS.CANCELED });
-            assert.equal(yield* finishRunTask(dean, byRun.id), true);
+            expect(yield* finishRunTask(dean, byRun.id)).toBe(true);
 
             const doneByOf = (id: string) =>
               Effect.map(
@@ -378,13 +378,13 @@ it.layer(getTestDB())(
                 ([row]) => row?.doneBy,
               );
 
-            assert.deepEqual(yield* Effect.forEach([taskId, byRun.id, settled.id], doneByOf), [
+            expect(yield* Effect.forEach([taskId, byRun.id, settled.id], doneByOf)).toEqual([
               { by: AGENT_ARCHIVER.MEMBER, userId: charles },
               { by: AGENT_ARCHIVER.APP, userId: dean },
               { by: AGENT_ARCHIVER.MEMBER, userId: dean },
             ]);
             yield* beginTaskWork(dean, byRun.id);
-            assert.equal(yield* doneByOf(byRun.id), null);
+            expect(yield* doneByOf(byRun.id)).toBeNull();
           }),
         );
       });
