@@ -20,6 +20,7 @@
     "./inbox-thread-standing": "./src/inbox-thread-standing.js",
     "./pool-rows": "./src/pool-rows.js",
     "./thread-view": "./src/thread-view.js",
+    "./sending-line": "./src/sending-line.js",
     "./read-window": "./src/read-window.js",
     "./held-read": "./src/held-read.js",
     "./fixture-stage": "./src/fixture-stage.js",

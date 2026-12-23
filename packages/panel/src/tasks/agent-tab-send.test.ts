@@ -13,6 +13,7 @@ import {
   type AgentStatus,
   type AgentSummary,
   type AgentTranscriptMessage,
+  type MessageComment,
 } from "@repo/features/agent-wire";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
@@ -42,6 +43,7 @@ import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
 import { ToastHost } from "../toast-host.js";
 import { AgentTab } from "./agent-tab.js";
+import type { MessageSender } from "./use-agent-composer.js";
 
 const TASK = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
 const AGENT = "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21";
@@ -131,7 +133,12 @@ async function drawnTab(
 
   if (state !== undefined) handState({}, state);
   const answers: ((answer: AgentAgentAnswer) => void)[] = [];
-  const sent: { text: string; clientKey: string; attachments?: unknown }[] = [];
+
+  const sent: Pick<
+    Parameters<MessageSender>[1],
+    "text" | "clientKey" | "attachments" | "comment"
+  >[] = [];
+
   let release: () => void = () => undefined;
 
   const released = new Promise<void>((resolve) => {
@@ -155,8 +162,13 @@ async function drawnTab(
 
   const control = agentsControl({
     agents: [agent],
-    onMessage: (_agentId, { text, clientKey, attachments }) => {
-      sent.push({ text, clientKey, ...(attachments === undefined ? undefined : { attachments }) });
+    onMessage: (_agentId, { text, clientKey, attachments, comment }) => {
+      sent.push({
+        text,
+        clientKey,
+        ...(attachments === undefined ? undefined : { attachments }),
+        ...(comment === undefined ? undefined : { comment }),
+      });
 
       return new Promise((resolve) => answers.push(resolve));
     },
@@ -200,6 +212,10 @@ async function drawnTab(
     send: async (words: string) => {
       typeInComposer(container, words);
       pressInComposer(container, "Enter");
+      await settle();
+    },
+    sendComment: async (text: string, comment: MessageComment) => {
+      act(() => void control.onMessage(AGENT, { text, clientKey: crypto.randomUUID(), comment }));
       await settle();
     },
     paste: async (
@@ -345,6 +361,16 @@ test("a message refused stays where it went, marked Not delivered, the box empty
     "the line tried again stands last",
   );
   assert.equal(statusOf(tab.lines("Rebase on main")[0]), undefined, "and is on its way again");
+});
+
+test("a refused comment sent again on Try again keeps the comment it carried", async () => {
+  const tab = await drawnTab([]);
+  const comment = { title: "Pricing page", words: "Make this heading smaller" };
+  await tab.sendComment("Make this heading smaller", comment);
+  await tab.answer(0, { failure: AGENT_CALL_FAILURE.UNANSWERED });
+  await tab.pick("Make this heading smaller", "Try again");
+
+  expect(tab.sent.map((each) => each.comment)).toEqual([comment, comment]);
 });
 
 test("a refused message carrying a video sent by upload sends the same upload again on Try again, and names the file only where its upload was not kept", async () => {
