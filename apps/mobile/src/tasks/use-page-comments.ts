@@ -16,7 +16,7 @@ import {
   useAttachedPictures,
 } from "../use-attached-pictures.js";
 import { useWrite } from "../use-write.js";
-import { openingThread, sentBack } from "./comment-refusals.js";
+import { openingThread, putsBack, sentBack } from "./comment-refusals.js";
 import { type SentReply, sameSend, threadOpen } from "./use-comments.js";
 
 export interface PageElement {
@@ -202,11 +202,7 @@ export function usePageCommentStart(taskId: string, spot: PageSpot, field: Href)
           inPlace: (why, noticed) => {
             const since = draftOf(spot);
 
-            if (
-              sentUnder === signOuts &&
-              (since?.words ?? "").trim() === "" &&
-              (since?.pictures.length ?? 0) === 0
-            ) {
+            if (sentUnder === signOuts && putsBack(since)) {
               keepDraft(spot, { words: kept, pictures: carried, sent: start, note: why });
             }
 

@@ -42,6 +42,15 @@ export function standingThread(threadId: string, reopen: (to: Href) => void): ()
   };
 }
 
+export interface DraftContent {
+  readonly words: string;
+  readonly pictures: readonly unknown[];
+}
+
+export function putsBack(newer: DraftContent | undefined): boolean {
+  return (newer?.words ?? "").trim() === "" && (newer?.pictures.length ?? 0) === 0;
+}
+
 export function sentBack(threadId: string, field: Href): boolean {
   const reopen = standing.get(threadId);
 

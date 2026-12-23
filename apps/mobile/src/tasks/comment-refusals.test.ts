@@ -1,8 +1,21 @@
 import type { Href } from "expo-router";
 import { expect, it } from "vitest";
-import { openingThread, sentBack, standingThread } from "./comment-refusals.js";
+import type { HeldPicture } from "../use-attached-pictures.js";
+import { openingThread, putsBack, sentBack, standingThread } from "./comment-refusals.js";
+import {
+  forgetStartDrafts,
+  keepStartDraft,
+  putBackStartDraft,
+  startDraftGeneration,
+  startDraftOf,
+} from "./comment-start-drafts.js";
 
 const pathname = "/task-comment/new";
+
+const picture: HeldPicture = {
+  id: "pic-1",
+  file: { name: "shot.png", mediaType: "image/png", data: "iVBORw0KGgo=" },
+};
 
 it.each<{ kind: string; field: Href }>([
   {
@@ -26,3 +39,85 @@ it.each<{ kind: string; field: Href }>([
     expect(wentTo).toEqual([field]);
   },
 );
+
+it("puts a refused draft back only when the newer draft holds no words and no pictures", () => {
+  expect(putsBack(undefined)).toBe(true);
+  expect(putsBack({ words: "  \n", pictures: [] })).toBe(true);
+  expect(putsBack({ words: "Next note", pictures: [] })).toBe(false);
+  expect(putsBack({ words: "", pictures: [picture] })).toBe(false);
+});
+
+it("keeps a picture attached while a description comment is in flight when the send is refused", () => {
+  forgetStartDrafts();
+
+  const block = { from: 0, to: 12, quote: "Ship on time" };
+  const sent = { words: "First try", files: [], key: "k-1", threadId: "th-1" };
+
+  keepStartDraft("task-1", block, {
+    quote: block.quote,
+    words: sent.words,
+    pictures: [],
+    sent: undefined,
+  });
+
+  const generation = startDraftGeneration();
+  keepStartDraft("task-1", block, undefined);
+
+  keepStartDraft("task-1", block, {
+    quote: block.quote,
+    words: "",
+    pictures: [picture],
+    sent: undefined,
+  });
+
+  expect(
+    putBackStartDraft("task-1", block, generation, {
+      quote: block.quote,
+      words: sent.words,
+      pictures: [],
+      sent,
+      note: "Could not post.",
+    }),
+  ).toBe(false);
+
+  expect(startDraftOf("task-1", block)).toEqual({
+    quote: block.quote,
+    words: "",
+    pictures: [picture],
+    sent: undefined,
+  });
+
+  keepStartDraft("task-1", block, undefined);
+
+  expect(
+    putBackStartDraft("task-1", block, generation, {
+      quote: block.quote,
+      words: sent.words,
+      pictures: [],
+      sent,
+      note: "Could not post.",
+    }),
+  ).toBe(true);
+
+  expect(startDraftOf("task-1", block)?.words).toBe(sent.words);
+
+  const differentQuote = { from: 0, to: 12, quote: "Different paragraph" };
+  keepStartDraft("task-1", differentQuote, {
+    quote: differentQuote.quote,
+    words: "",
+    pictures: [],
+    sent: undefined,
+  });
+
+  expect(
+    putBackStartDraft("task-1", block, generation, {
+      quote: block.quote,
+      words: sent.words,
+      pictures: [],
+      sent,
+      note: "Could not post.",
+    }),
+  ).toBe(false);
+
+  forgetStartDrafts();
+});
