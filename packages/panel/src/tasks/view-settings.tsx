@@ -1,12 +1,5 @@
 import { CHANGES_WORDS } from "@repo/features/changed-files";
-import {
-  APP_SETTING_DEFAULTS,
-  type AppSettingField,
-  type AppSettingValue,
-  DIFF_SETTING_GROUPS,
-  type DiffSettingSection,
-  SETTING_SECTION,
-} from "@repo/settings";
+import { APP_SETTING_DEFAULTS, type AppSettingField, type AppSettingValue } from "@repo/settings";
 import {
   DIFF_FONT,
   DIFF_FONT_LABEL,
@@ -356,43 +349,23 @@ function DiffRows({ roomy }: { roomy: boolean }): React.JSX.Element {
   );
 }
 
-function GroupRows({
-  section,
-  scope,
-}: {
-  section: DiffSettingSection;
-  scope: ViewSettingsScope;
-}): React.JSX.Element {
-  const diff = scope.kind === VIEW_SETTINGS_SCOPE.DIFF;
-
-  switch (section) {
-    case SETTING_SECTION.DIFF:
-      return <DiffRows roomy={diff && scope.roomy} />;
-    case SETTING_SECTION.LINES:
-      return <LinesRows notes={diff} />;
-    case SETTING_SECTION.TEXT:
-      return (
-        <>
-          <ThemeRows />
-          <TypeRows />
-        </>
-      );
-  }
-}
-
 function ViewSettingsRows({ scope }: { scope: ViewSettingsScope }): React.JSX.Element {
-  const groups =
-    scope.kind === VIEW_SETTINGS_SCOPE.DIFF
-      ? DIFF_SETTING_GROUPS
-      : DIFF_SETTING_GROUPS.filter(({ section }) => section !== SETTING_SECTION.DIFF);
+  const diff = scope.kind === VIEW_SETTINGS_SCOPE.DIFF;
 
   return (
     <>
-      {groups.map(({ section, title }) => (
-        <SettingsSection key={section} title={title} frame={SETTINGS_SECTION_FRAME.ROWS}>
-          <GroupRows section={section} scope={scope} />
+      {diff ? (
+        <SettingsSection title="Diff" frame={SETTINGS_SECTION_FRAME.ROWS}>
+          <DiffRows roomy={scope.roomy} />
         </SettingsSection>
-      ))}
+      ) : null}
+      <SettingsSection title="Lines" frame={SETTINGS_SECTION_FRAME.ROWS}>
+        <LinesRows notes={diff} />
+      </SettingsSection>
+      <SettingsSection title="Text" frame={SETTINGS_SECTION_FRAME.ROWS}>
+        <ThemeRows />
+        <TypeRows />
+      </SettingsSection>
     </>
   );
 }

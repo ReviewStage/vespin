@@ -146,7 +146,6 @@ export const SECTION = {
   PERMISSIONS: "permissions",
   NOTIFICATIONS: "notifications",
   YOUR_SOUNDS: "your-sounds",
-  APPEARANCE_GROUP: "appearance-group",
   INTEGRATIONS_GROUP: "integrations-group",
   CUSTOM_MCP_SERVERS: SETTINGS_SEARCH_ROW.CUSTOM_MCP_SERVERS,
   INTEGRATION_ACCOUNTS: "integration-accounts",
@@ -421,10 +420,6 @@ const SETTINGS_SECTIONS = {
   [SECTION.MEMORY_OTHER]: {
     found: SECTION_FOUND.PAGE,
     head: MEMORY_GROUP.OTHER,
-  },
-  [SECTION.APPEARANCE_GROUP]: {
-    found: SECTION_FOUND.ROWS,
-    rows: SECTION_ROWS.SCHEMA,
   },
   [SECTION.EXPERIMENTS_WORKSPACE]: {
     found: SECTION_FOUND.HEAD,

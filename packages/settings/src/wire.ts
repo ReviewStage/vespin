@@ -3,10 +3,6 @@ import { Predicate, Schema } from "effect";
 import type { ExperimentChoices } from "./experiments.js";
 import { APP_SETTING_DEFAULTS, type StoredAppSettings } from "./schema-access.js";
 
-export type { SettingsResetScope } from "./schema.js";
-
-export { SETTINGS_RESET_SCOPE } from "./schema.js";
-
 export type {
   AppSettingField,
   AppSettingValue,

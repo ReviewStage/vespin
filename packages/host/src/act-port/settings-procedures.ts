@@ -1,6 +1,5 @@
 import type { ORPCError } from "@orpc/server";
 import {
-  APP_SETTING_FIELDS,
   APP_SETTING_SCHEMA,
   type AppSettingField,
   SETTING_SIDE_EFFECT,
@@ -51,7 +50,7 @@ export function clientSettingSideEffects(
 
 export interface SettingsProceduresDependencies {
   host: Pick<HostOperator, "settingsSnapshot">;
-  acts: Pick<HostActTable, "SETTING_UPDATE" | "SETTINGS_RESET" | "EXPERIMENT_SET">;
+  acts: Pick<HostActTable, "SETTING_UPDATE" | "EXPERIMENT_SET">;
   reporterOf: (actor: ActSender) => string | undefined;
   lastSettings: () => AppSettings | undefined;
   sideEffects: ClientSettingSideEffects;
@@ -144,32 +143,6 @@ export function settingsProcedures(dependencies: SettingsProceduresDependencies)
         return yield* write(
           errors.REFUSED,
           asked(SETTINGS_ACTS.EXPERIMENT_SET, acts.EXPERIMENT_SET, input, reporter),
-        );
-      },
-    ),
-    [SETTINGS_ACT_KIND.SETTINGS_RESET]: actPort[SETTINGS_ACT_KIND.SETTINGS_RESET].effect(
-      function* ({ input, context, errors }) {
-        const reporter = yield* reporterFor(context.actor, errors.REFUSED);
-
-        return yield* write(
-          errors.REFUSED,
-          asked(SETTINGS_ACTS.SETTINGS_RESET, acts.SETTINGS_RESET, input, reporter),
-          (result) =>
-            result.reason
-              ? Effect.void
-              : Effect.forEach(
-                  APP_SETTING_FIELDS.filter((field) => {
-                    const definition = APP_SETTING_SCHEMA[field];
-
-                    return (
-                      "resetScope" in definition &&
-                      definition.resetScope === input.scope &&
-                      !input.kept.includes(field)
-                    );
-                  }),
-                  (field) => applyClientSettingSideEffect(field, result.settings),
-                  { discard: true },
-                ),
         );
       },
     ),
