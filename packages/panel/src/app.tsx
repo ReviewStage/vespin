@@ -89,7 +89,7 @@ import { OpenConnectionRequestProvider, OpenFeedbackProvider } from "./open-feed
 import { OpenSettingsProvider } from "./open-settings.js";
 import { OpenAiKeyProvider } from "./openai-key.js";
 import { OpenPersonProvider, PreloadPersonProvider } from "./person-door.js";
-import { forgetPictures } from "./picture-query.js";
+import { forgetHeldUploads } from "./picture-query.js";
 import { useLinkDestinationLandings } from "./places/link-landings.js";
 import { useLinkReads } from "./places/link-reads.js";
 import { useBackToOr, useNarrowBacks } from "./places/narrow-backs.js";
@@ -833,7 +833,7 @@ function AppWindow(): React.JSX.Element {
   const accountKey = windowAccountOf(account);
   const queryClient = useQueryClient();
   useEffect(() => {
-    void forgetPictures(queryClient);
+    forgetHeldUploads();
     void forgetAccountReads(queryClient);
     forgetUndo();
     forgetScreenSnapshots();
