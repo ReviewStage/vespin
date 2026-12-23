@@ -40,7 +40,7 @@ import {
   useConfirmDialog,
 } from "@repo/ui";
 import { FolderPlusIcon, GLYPH } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
@@ -100,7 +100,7 @@ function movesInto(count: number, name?: string): ReactNode {
   if (count === 1 && name !== undefined) {
     return (
       <>
-        “<ReplayMask>{name}</ReplayMask>” moves into it
+        “<ReplayPrivate>{name}</ReplayPrivate>” moves into it
       </>
     );
   }
@@ -152,7 +152,6 @@ const SECTION_UNDO = {
   DELETE: {
     words: SECTION_DELETED,
     glyph: GLYPH.DELETE,
-    unmasked: () => true,
     kind: ACT_KIND.TASKS_WRITE_SECTION,
     read: (before, section) => ({ section, before }),
     act: (send, { section }) =>
@@ -173,7 +172,7 @@ const SECTION_UNDO = {
   MOVE: {
     words: ({ members, title }) => movedNote(members.length, title),
     glyph: GLYPH.MOVE,
-    unmasked: ({ title }) => title === null,
+    masked: ({ title }) => title !== null,
     kind: ACT_KIND.TASKS_WRITE_SECTION,
     read: (before, move) => {
       if (move.members.length === 0) return undefined;
@@ -259,7 +258,6 @@ export function useSectionDialogs(
     <Dialog
       open={form.open}
       title={NEW_SECTION}
-      replayUnmasked
       busy={form.settling}
       refused={form.refusal !== undefined}
       initialFocus={field}

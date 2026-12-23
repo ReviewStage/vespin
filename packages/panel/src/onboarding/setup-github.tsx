@@ -83,7 +83,7 @@ import {
   TextButton,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayMask, ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   type Mutation,
   type UseQueryResult,
@@ -347,7 +347,7 @@ function RepositoryChecklist({
       value: one.fullName,
       label: name,
       mark: <RepositoryPicture repository={one.fullName} pictures={pictures} />,
-      state: <ReplayMask>{owner}</ReplayMask>,
+      state: <ReplayPrivate>{owner}</ReplayPrivate>,
       after: one.private === true ? <Badge>{WORDS.PRIVATE}</Badge> : undefined,
       detail: one.disabled,
       disabled: one.disabled !== undefined,
@@ -436,9 +436,9 @@ function HeldElsewhereNotice({
         glyph={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
         title={
           <>
-            <ReplayMask>{andList(held.logins)}</ReplayMask>
+            <ReplayPrivate>{andList(held.logins)}</ReplayPrivate>
             {githubHeldVerb(held)}
-            <ReplayMask>{held.name}</ReplayMask>
+            <ReplayPrivate>{held.name}</ReplayPrivate>
           </>
         }
         line={
@@ -447,7 +447,7 @@ function HeldElsewhereNotice({
           ) : (
             <>
               {GITHUB_HELD_WORDS.HELD_LINE.LEAD}
-              <ReplayMask>{held.name}</ReplayMask>
+              <ReplayPrivate>{held.name}</ReplayPrivate>
               {GITHUB_HELD_WORDS.HELD_LINE.TAIL}
             </>
           )
@@ -461,7 +461,7 @@ function HeldElsewhereNotice({
               onClick={move}
             >
               {GITHUB_HELD_WORDS.MOVE_PREFIX}
-              <ReplayMask>{held.name}</ReplayMask>
+              <ReplayPrivate>{held.name}</ReplayPrivate>
             </Button>
           ) : undefined
         }

@@ -156,7 +156,6 @@ function AnswerCard({
       }
 
       toast({
-        replayUnmasked: true,
         words: result.reason,
         tone: STATUS_TONE.DANGER,
         failure: {

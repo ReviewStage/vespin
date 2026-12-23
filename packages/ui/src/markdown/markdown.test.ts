@@ -6,6 +6,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeAll, test } from "vitest";
+import { REPLAY_PRIVATE } from "../session-replay-marks.js";
 import {
   MARKDOWN_LOOK,
   MARKDOWN_STEP,
@@ -66,7 +67,7 @@ test("a note draws its headings as paragraphs at their level, its pictures as th
 
   assert.equal(
     html,
-    '<div class="ui-markdown ui-markdown-flow ui-prose replay-private"><p class="ui-markdown-heading" data-level="2">Goal</p>\n<p>a plan and &lt;b&gt;bold&lt;/b&gt;</p>\n<p>&lt;details&gt;More&lt;/details&gt;</p></div>',
+    '<div class="ui-markdown ui-markdown-flow ui-prose ph-mask"><p class="ui-markdown-heading" data-level="2">Goal</p>\n<p>a plan and &lt;b&gt;bold&lt;/b&gt;</p>\n<p>&lt;details&gt;More&lt;/details&gt;</p></div>',
   );
 });
 
@@ -101,6 +102,17 @@ test("a transcript's line draws its blocks' words as one paragraph: no other blo
     ["a.example", "verify it"],
   );
 });
+
+test.each([MARKDOWN_LOOK.TRANSCRIPT, MARKDOWN_LOOK.TRANSCRIPT_LINE, MARKDOWN_LOOK.NOTE])(
+  "a %s's words are masked in session replay",
+  (look) => {
+    const { container } = drawn({ look, words: "Rotate the **vault** key." });
+    const words = container.querySelector("strong");
+
+    assert.equal(words?.textContent, "vault");
+    assert.notEqual(words?.closest(`.${REPLAY_PRIVATE}`), null);
+  },
+);
 
 test("one step handed by two places draws with each place's own value", () => {
   const first = markup({

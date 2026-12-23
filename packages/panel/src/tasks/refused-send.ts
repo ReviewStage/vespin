@@ -70,14 +70,12 @@ export function putBackRefused(refused: RefusedSend): void {
   if (laid) return;
   let pressed = false;
   showToast({
-    replayUnmasked: true,
     words: NO_ROOM.WORDS,
     detail: NO_ROOM.DETAIL,
     tone: STATUS_TONE.ATTENTION,
     persists: true,
     action: {
       label: NO_ROOM.PUT_BACK,
-      replayUnmasked: true,
       onPress: () => {
         if (pressed) return;
         pressed = true;

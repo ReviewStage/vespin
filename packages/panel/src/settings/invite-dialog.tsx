@@ -23,7 +23,7 @@ import {
   useConfirmDialog,
 } from "@repo/ui";
 import { ROLE_WORDS } from "@repo/ui/actor-model";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
@@ -147,7 +147,6 @@ export function useInviteDialog({
     <Dialog
       open={form.open}
       title={`Invite to ${workspaceName}`}
-      replayUnmasked
       titleReplayMasked
       busy={form.settling}
       refused={form.refusal !== undefined}
@@ -172,7 +171,7 @@ export function useInviteDialog({
       <Stack>
         <FormField label="Email addresses" error={replayMaskedError(form.refusal)}>
           {(control) => (
-            <ReplayMask>
+            <ReplayPrivate>
               <EmailChipsField
                 ref={field}
                 field={control}
@@ -193,7 +192,7 @@ export function useInviteDialog({
                   if (confirm.rejection !== undefined) confirm.ask();
                 }}
               />
-            </ReplayMask>
+            </ReplayPrivate>
           )}
         </FormField>
         <FormField label="Role">

@@ -12,7 +12,6 @@ import {
 } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import { SETTINGS_ROW_INDENT, SettingsRow, SettingsRowsFold } from "@repo/ui";
-import { ReplayWords } from "@repo/ui/session-replay-marks";
 import type { UnparsedWireValue } from "@repo/wire";
 import { useSettingRowWrite, useSettledWrite } from "./row-write.js";
 import { SwitchRow } from "./switch-row.js";
@@ -54,7 +53,7 @@ export function GitHubWakesRow({ view }: { view: SettingsRowsInput }): React.JSX
       head={(chevron) => (
         <div {...searchAnchorProps(SETTINGS_SEARCH_ROW.GITHUB_WAKES)}>
           <SettingsRow
-            label={<ReplayWords unmasked>{GITHUB_WAKES_LABEL}</ReplayWords>}
+            label={GITHUB_WAKES_LABEL}
             description={offWords(off.length)}
             end={() => chevron}
           />
@@ -64,7 +63,6 @@ export function GitHubWakesRow({ view }: { view: SettingsRowsInput }): React.JSX
         <SwitchRow
           key={wake}
           label={WAKE_LABEL[wake]}
-          labelReplayUnmasked
           indent={SETTINGS_ROW_INDENT.MARK}
           checked={!off.includes(wake)}
           onChange={(on) => write.run(githubWakesOffWith(latest, wake, on))}

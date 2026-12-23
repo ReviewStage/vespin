@@ -84,7 +84,6 @@ function useAllowServers(agentId: string) {
     onSuccess: (answer) => {
       if ("failure" in answer) {
         toastFailure({
-          replayUnmasked: true,
           words: WORDS.UNSAVED,
           surface: FAILURE_SURFACE.MANAGER_SETTINGS,
           cause: answer,

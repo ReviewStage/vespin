@@ -47,7 +47,7 @@ import {
   personActor,
   SOMEONE_REASON,
 } from "@repo/ui/actor-model";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { HashIcon } from "lucide-react";
@@ -629,11 +629,11 @@ function MessageCard({
       />
       {drawWords !== undefined && saysAnything(found) ? (
         <HoverCardNote blocks>
-          <ReplayMask>{drawWords({ ...found, agentId })}</ReplayMask>
+          <ReplayPrivate>{drawWords({ ...found, agentId })}</ReplayPrivate>
         </HoverCardNote>
       ) : excerpt === "" ? null : (
         <HoverCardNote>
-          <ReplayMask>{excerpt}</ReplayMask>
+          <ReplayPrivate>{excerpt}</ReplayPrivate>
         </HoverCardNote>
       )}
       <HoverCardRule />
@@ -643,7 +643,7 @@ function MessageCard({
         label={
           titled ? (
             <>
-              {MESSAGE_PLACE_WORDS.IN} <ReplayMask>{threadTitle}</ReplayMask>
+              {MESSAGE_PLACE_WORDS.IN} <ReplayPrivate>{threadTitle}</ReplayPrivate>
             </>
           ) : (
             <>

@@ -19,7 +19,6 @@ export function CommentMenu({
       <MoreButton thing={THING} size={BUTTON_SIZE.COMPACT} {...trigger} />
       {menu.drawn === undefined ? null : (
         <ActionMenu
-          replayUnmasked
           label={moreLabel(THING)}
           menu={menu.drawn}
           groups={groups}

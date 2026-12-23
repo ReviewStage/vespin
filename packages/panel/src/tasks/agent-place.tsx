@@ -31,7 +31,7 @@ import {
 } from "@repo/ui";
 import { actorName } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayWords } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { presenceStanding, useDevicePresence } from "../device-presence.js";
@@ -281,7 +281,7 @@ function MacChip({
         teammate ? (
           <Inline gap={GAP.ICON} wrap={false}>
             <ActorMark actor={ownerActor} size={ACTOR_SIZE.MARK} />
-            <ReplayWords masked>{actorName(ownerActor)}</ReplayWords>
+            <ReplayPrivate>{actorName(ownerActor)}</ReplayPrivate>
           </Inline>
         ) : standing === DEVICE_STANDING.ONLINE ? (
           RUNS_ON_WORDS.ONLINE

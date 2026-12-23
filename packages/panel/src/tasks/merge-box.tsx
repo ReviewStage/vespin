@@ -262,7 +262,6 @@ function MethodPress({
       </SplitButton>
       {menu.drawn === undefined ? null : (
         <ActionMenu
-          replayUnmasked
           label={MERGE_WORDS.CHOOSE_METHOD}
           heading={sentence}
           menu={menu.drawn}
@@ -284,7 +283,6 @@ function bypassQuestion(
     verb: MERGE_WORDS.BYPASS,
     running: MERGE_BUSY_WORDS[PULL_REQUEST_ACTION.MERGE],
     loss: CONFIRM_LOSS.IRREVERSIBLE,
-    replayUnmasked: true,
     bodyReplayMasked: true,
   };
 }
@@ -357,7 +355,6 @@ const DEQUEUE_QUESTION: DialogQuestion = {
   verb: MERGE_WORDS.DEQUEUE,
   running: MERGE_BUSY_WORDS[PULL_REQUEST_ACTION.DEQUEUE],
   loss: CONFIRM_LOSS.AFFECTS_OTHERS,
-  replayUnmasked: true,
 };
 
 export function MergeStatus({

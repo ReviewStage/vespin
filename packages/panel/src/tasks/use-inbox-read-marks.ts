@@ -55,7 +55,6 @@ export function useInboxReadMarks({
   const refused = useCallback(
     (words: string, cause: unknown, about: FailureAbout) =>
       toast({
-        replayUnmasked: true,
         words,
         tone: STATUS_TONE.DANGER,
         failure: { surface: FAILURE_SURFACE.INBOX_MARK, cause, about },

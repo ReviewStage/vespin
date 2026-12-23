@@ -68,7 +68,7 @@ import {
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
 import { land } from "@repo/ui/landed";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useStateWithRef } from "@repo/ui/use-state-with-ref";
 import { useEffect, useRef } from "react";
 import { useAppCommand } from "./app-commands.js";
@@ -659,9 +659,9 @@ function ResultLabel({ entry }: { entry: SettingsSearchResult }): React.JSX.Elem
   return (
     <>
       <Highlighted text={entry.label.slice(0, from)} ranges={rangesWithin(entry.marks, 0, from)} />
-      <ReplayMask>
+      <ReplayPrivate>
         <Highlighted text={entry.label.slice(from)} ranges={rangesWithin(entry.marks, from, end)} />
-      </ReplayMask>
+      </ReplayPrivate>
     </>
   );
 }

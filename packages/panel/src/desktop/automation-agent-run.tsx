@@ -23,7 +23,6 @@ import {
   useMinute,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { and, eq, isUndefined, not, or, useLiveQuery } from "@tanstack/react-db";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
@@ -88,6 +87,7 @@ export function automationTrail(
     automations,
     {
       label: name,
+      labelReplayMasked: true,
       icon: <AutomationGlyph workspaceId={workspaceId} automationId={automationId} />,
       onPress: () => onOpen({ kind: AUTOMATIONS_PAGE.EDIT, automationId }),
     },
@@ -191,9 +191,7 @@ function RunSince({ place }: Pick<RunShown, "place">): React.JSX.Element {
 
   return (
     <Tooltip label={momentText(firedAt)}>
-      <span>
-        <ReplayUnmask>{sinceText(firedAt, now)}</ReplayUnmask>
-      </span>
+      <span>{sinceText(firedAt, now)}</span>
     </Tooltip>
   );
 }
@@ -201,9 +199,7 @@ function RunSince({ place }: Pick<RunShown, "place">): React.JSX.Element {
 function RunStatus({ place, status }: RunShown): React.JSX.Element {
   return (
     <Tooltip label={automationRunLine(place.run)}>
-      <span>
-        <ReplayUnmask>{AGENT_STATUS_WORDS[status]}</ReplayUnmask>
-      </span>
+      <span>{AGENT_STATUS_WORDS[status]}</span>
     </Tooltip>
   );
 }

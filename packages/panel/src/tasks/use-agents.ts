@@ -93,7 +93,6 @@ import {
   pressRows,
   ROW_WRITE,
   type RowDoors,
-  TOAST_ONLY_UNDO,
   toastOnlyUndo,
   withdrawUndo,
 } from "../undo-stack.js";
@@ -897,7 +896,6 @@ function holdsWords(draft: AgentDraft, words: ClosedDraft["words"]): boolean {
 
 const DRAFT_CLOSING = {
   words: DRAFT_CLOSED,
-  unmasked: () => true,
   act: ({ letGo }, { choices }) => letGo(choices.id),
   undo: ({ restore }, closed) => restore(closed),
   holds: ({ taskId, draft }, { on, choices }) => on === taskId && draft?.id !== choices.id,
@@ -1065,7 +1063,6 @@ export function useAgents(input: {
   const failed = useCallback(
     (words: string, failure: ShownFailure) =>
       toast({
-        replayUnmasked: true,
         words,
         tone: STATUS_TONE.DANGER,
         failure,
@@ -1076,7 +1073,6 @@ export function useAgents(input: {
   const limitReached = useCallback(
     (words: string) =>
       toast({
-        replayUnmasked: true,
         words,
         tone: STATUS_TONE.ATTENTION,
         glyph: GLYPH.TIME,
@@ -1637,7 +1633,6 @@ export function useAgents(input: {
 
     if (agentAtWork(answer.agent.status)) {
       toast({
-        replayUnmasked: true,
         words: STOP_NOTHING_YET,
         tone: STATUS_TONE.ATTENTION,
       });
@@ -1825,7 +1820,7 @@ export function useAgents(input: {
 
     const said =
       asked || !drawn
-        ? toastOnlyUndo(TOAST_ONLY_UNDO.AGENT_ARCHIVE, done, unarchive)
+        ? toastOnlyUndo(done, unarchive)
         : pressed.keep(done, (id) => kept.includes(id));
 
     const one = kept.length === 1 ? listedNow().find((agent) => agent.id === kept[0]) : undefined;

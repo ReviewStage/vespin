@@ -66,7 +66,7 @@ function ManagerChatPinsTabBody({
 
   if (threads.length === 0) {
     return (
-      <EmptyState icon={<GLYPH.PIN />} title={CHAT_PINS_TAB_WORDS.EMPTY_TITLE} replayUnmasked>
+      <EmptyState icon={<GLYPH.PIN />} title={CHAT_PINS_TAB_WORDS.EMPTY_TITLE}>
         {CHAT_PINS_TAB_WORDS.EMPTY}
       </EmptyState>
     );

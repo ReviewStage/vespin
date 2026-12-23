@@ -167,7 +167,7 @@ import {
 } from "@repo/ui/conversation";
 import { GLYPH } from "@repo/ui/icons";
 import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   type InboxThreadStripTab,
   inboxThreadTab,
@@ -429,7 +429,6 @@ function doneRefusal(words: string, answer: DoneThreadAnswer) {
 const DONE_WRITE = {
   words: () => FEED_WORDS.MARKED_DONE,
   chip: ({ title }) => toastChip(ENTITY_KIND.INBOX_ITEM, title),
-  unmasked: () => true,
   act: ({ done }, press) => {
     const answered = done({ agentId: press.agentId, thread: press.thread, done: true }).catch(
       doneUnreached,
@@ -1148,7 +1147,6 @@ function TaskThread(props: TaskThreadProps): React.JSX.Element {
 
 function replyGone(itemId: string): void {
   showToast({
-    replayUnmasked: true,
     words: THREAD_MESSAGE_GONE,
     tone: STATUS_TONE.DANGER,
     failure: {
@@ -2791,11 +2789,11 @@ function InboxSections({
     section: FeedSection,
     entries: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[],
   ) => (
-    <ReplayMask>
+    <ReplayPrivate>
       <GroupSectionBody>
         <FeedRun section={section} entries={shownIn(section, entries)} place={place} slot={slot} />
       </GroupSectionBody>
-    </ReplayMask>
+    </ReplayPrivate>
   );
 
   return (
@@ -2804,59 +2802,52 @@ function InboxSections({
         ref={place.shiftedBy}
         className="inbox-feed-sections flex min-w-0 flex-col gap-section-gap"
       >
-        <ReplayUnmask>
+        <GroupHeader
+          look={GROUP_LOOK.SECTION}
+          label={FEED_WORDS.NEEDS_YOUR_CALL}
+          count={needing === 0 ? undefined : { value: needing }}
+          fold={foldOf(FEED_SECTION.NEEDS_YOU)}
+        >
+          {needsYou.length === 0 ? (
+            <GroupSectionBody>
+              <QuietWords>{INBOX_FEED_EMPTY.CAUGHT_UP_LINE}</QuietWords>
+            </GroupSectionBody>
+          ) : (
+            cardsIn(FEED_SECTION.NEEDS_YOU, needsYou)
+          )}
+        </GroupHeader>
+
+        {fresh.length === 0 ? null : (
           <GroupHeader
             look={GROUP_LOOK.SECTION}
-            label={FEED_WORDS.NEEDS_YOUR_CALL}
-            count={needing === 0 ? undefined : { value: needing }}
-            fold={foldOf(FEED_SECTION.NEEDS_YOU)}
+            label={FEED_WORDS.NEEDS_YOUR_LOOK}
+            count={sectionCount(fresh)}
+            fold={foldOf(FEED_SECTION.NEW)}
           >
-            {needsYou.length === 0 ? (
-              <GroupSectionBody>
-                <QuietWords>{INBOX_FEED_EMPTY.CAUGHT_UP_LINE}</QuietWords>
-              </GroupSectionBody>
-            ) : (
-              cardsIn(FEED_SECTION.NEEDS_YOU, needsYou)
-            )}
+            {cardsIn(FEED_SECTION.NEW, fresh)}
           </GroupHeader>
-        </ReplayUnmask>
-        {fresh.length === 0 ? null : (
-          <ReplayUnmask>
-            <GroupHeader
-              look={GROUP_LOOK.SECTION}
-              label={FEED_WORDS.NEEDS_YOUR_LOOK}
-              count={sectionCount(fresh)}
-              fold={foldOf(FEED_SECTION.NEW)}
-            >
-              {cardsIn(FEED_SECTION.NEW, fresh)}
-            </GroupHeader>
-          </ReplayUnmask>
         )}
         {earlier.length === 0 ? null : (
-          <ReplayUnmask>
-            <GroupHeader
-              look={GROUP_LOOK.SECTION}
-              label={FEED_WORDS.EARLIER}
-              count={sectionCount(earlier)}
-              fold={foldOf(FEED_SECTION.EARLIER)}
-            >
-              {cardsIn(FEED_SECTION.EARLIER, earlier)}
-            </GroupHeader>
-          </ReplayUnmask>
+          <GroupHeader
+            look={GROUP_LOOK.SECTION}
+            label={FEED_WORDS.EARLIER}
+            count={sectionCount(earlier)}
+            fold={foldOf(FEED_SECTION.EARLIER)}
+          >
+            {cardsIn(FEED_SECTION.EARLIER, earlier)}
+          </GroupHeader>
         )}
         {laidOut.handled.length === 0 ? null : (
-          <ReplayUnmask>
-            <GroupHeader
-              look={GROUP_LOOK.SECTION}
-              label={FEED_WORDS.HANDLED}
-              count={sectionCount(laidOut.handled)}
-              fold={foldOf(FEED_SECTION.HANDLED)}
-            >
-              <CardFoldsContext.Provider value={handledPlace}>
-                {cardsIn(FEED_SECTION.HANDLED, laidOut.handled)}
-              </CardFoldsContext.Provider>
-            </GroupHeader>
-          </ReplayUnmask>
+          <GroupHeader
+            look={GROUP_LOOK.SECTION}
+            label={FEED_WORDS.HANDLED}
+            count={sectionCount(laidOut.handled)}
+            fold={foldOf(FEED_SECTION.HANDLED)}
+          >
+            <CardFoldsContext.Provider value={handledPlace}>
+              {cardsIn(FEED_SECTION.HANDLED, laidOut.handled)}
+            </CardFoldsContext.Provider>
+          </GroupHeader>
         )}
       </div>
     </CardFoldsContext.Provider>
@@ -3880,19 +3871,17 @@ function OpenedFeed({
             className={`mx-auto flex min-h-full w-full max-w-page-measure flex-col px-list-inset pt-section-gap pb-list-inset`}
           >
             {readFailed ? (
-              <ReplayUnmask>
-                <ErrorState
-                  failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
-                  onRetry={onRetry}
-                  placement={
-                    ordered.entries.length === 0
-                      ? ERROR_STATE_PLACEMENT.CENTERED
-                      : ERROR_STATE_PLACEMENT.ROWS
-                  }
-                >
-                  {INBOX_NOT_READ}
-                </ErrorState>
-              </ReplayUnmask>
+              <ErrorState
+                failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
+                onRetry={onRetry}
+                placement={
+                  ordered.entries.length === 0
+                    ? ERROR_STATE_PLACEMENT.CENTERED
+                    : ERROR_STATE_PLACEMENT.ROWS
+                }
+              >
+                {INBOX_NOT_READ}
+              </ErrorState>
             ) : null}
             {waiting && !readFailed ? (
               <InboxFeedSkeleton />
@@ -3930,26 +3919,22 @@ function OpenedFeed({
               </FeedViewReadsProvider>
             )}
             {inboxOlder.onRetry === undefined ? null : (
-              <ReplayUnmask>
-                <ErrorState
-                  failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
-                  onRetry={inboxOlder.onRetry}
-                  placement={ERROR_STATE_PLACEMENT.ROWS}
-                >
-                  {FEED_WORDS.HANDLED_NOT_READ}
-                </ErrorState>
-              </ReplayUnmask>
+              <ErrorState
+                failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
+                onRetry={inboxOlder.onRetry}
+                placement={ERROR_STATE_PLACEMENT.ROWS}
+              >
+                {FEED_WORDS.HANDLED_NOT_READ}
+              </ErrorState>
             )}
             {olderFailed && olderThreads !== undefined ? (
-              <ReplayUnmask>
-                <ErrorState
-                  failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
-                  onRetry={olderThreads}
-                  placement={ERROR_STATE_PLACEMENT.ROWS}
-                >
-                  {FEED_WORDS.OLDER_NOT_READ}
-                </ErrorState>
-              </ReplayUnmask>
+              <ErrorState
+                failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
+                onRetry={olderThreads}
+                placement={ERROR_STATE_PLACEMENT.ROWS}
+              >
+                {FEED_WORDS.OLDER_NOT_READ}
+              </ErrorState>
             ) : null}
           </div>
         </div>

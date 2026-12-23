@@ -32,7 +32,6 @@ import {
   selectionMenu,
   UnreadMark,
 } from "@repo/ui";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { memo } from "react";
@@ -224,9 +223,9 @@ export const InboxItemRow = memo(function InboxItemRow({
         onOpenInTab={openInTab}
         menu={
           several === undefined
-            ? { ...rowMenu(ITEM_THING, groups(), undefined, true), subject }
+            ? { ...rowMenu(ITEM_THING, groups()), subject }
             : {
-                ...rowMenu(ITEM_THING, selectionMenu(several.acts), undefined, true),
+                ...rowMenu(ITEM_THING, selectionMenu(several.acts)),
                 subject,
                 heading: countWords(several.count, TERM.INBOX_ITEM),
               }
@@ -245,23 +244,18 @@ export function InboxEmpty({
   action?: EmptyStateAction | undefined;
   children?: string | undefined;
 }): React.JSX.Element {
-  return (
-    <ReplayUnmask>
-      {children === undefined ? (
-        <EmptyState
-          replayUnmasked
-          icon={<EntityGlyph kind={ENTITY_KIND.INBOX} />}
-          title={INBOX_FEED_EMPTY.CAUGHT_UP}
-          action={action}
-        >
-          {INBOX_FEED_EMPTY.CAUGHT_UP_LINE}
-        </EmptyState>
-      ) : (
-        <EmptyState replayUnmasked icon={<EntityGlyph kind={ENTITY_KIND.INBOX} />} action={action}>
-          {children}
-        </EmptyState>
-      )}
-    </ReplayUnmask>
+  return children === undefined ? (
+    <EmptyState
+      icon={<EntityGlyph kind={ENTITY_KIND.INBOX} />}
+      title={INBOX_FEED_EMPTY.CAUGHT_UP}
+      action={action}
+    >
+      {INBOX_FEED_EMPTY.CAUGHT_UP_LINE}
+    </EmptyState>
+  ) : (
+    <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.INBOX} />} action={action}>
+      {children}
+    </EmptyState>
   );
 }
 

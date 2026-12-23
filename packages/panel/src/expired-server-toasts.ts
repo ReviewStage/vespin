@@ -132,7 +132,6 @@ export function useExpiredServerToasts(): void {
             action: {
               label: VERB.TRY_AGAIN,
               onPress: () => reconnect(server),
-              replayUnmasked: true,
             },
             onDismiss: () => dismiss(server.connection),
             failure: {
@@ -169,7 +168,6 @@ export function useExpiredServerToasts(): void {
           action: {
             label: ACTION.RECONNECT,
             onPress: () => reconnect(server),
-            replayUnmasked: true,
           },
           onDismiss: () => dismiss(server.connection),
         }),

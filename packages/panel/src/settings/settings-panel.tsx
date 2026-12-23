@@ -19,7 +19,6 @@ import {
 } from "@repo/settings/settings-views";
 import type { AppSettingsView } from "@repo/settings/wire";
 import { TEXT_TONE, TEXT_VARIANT, Text } from "@repo/ui";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useBillingShown } from "../billing.js";
 import { AccountSection } from "./account-section.js";
 import { AgentsPage } from "./agents-page.js";
@@ -81,7 +80,7 @@ export function SettingsPanel({
   const signedIn = account.status === ACCOUNT_STATUS.SIGNED_IN;
 
   return (
-    <ReplayUnmask>
+    <>
       {view === SETTINGS_VIEW.ACCOUNT ? (
         signedIn ? (
           <AccountSection
@@ -228,6 +227,6 @@ export function SettingsPanel({
       {view === SETTINGS_VIEW.SHORTCUTS ? (
         <WindowShortcutSections capabilities={capabilities} />
       ) : null}
-    </ReplayUnmask>
+    </>
   );
 }

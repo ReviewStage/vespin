@@ -22,7 +22,7 @@ import {
   SettingsSection,
 } from "@repo/ui";
 import { actorName, personActor } from "@repo/ui/actor-model";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRef } from "react";
 import { toastFailure, type Unreached, unreachedAs } from "../act.js";
@@ -82,7 +82,6 @@ function useManagerFollowers(agentId: string, workspaceId: string | undefined) {
         if (!("failure" in answer)) return true;
 
         toastFailure({
-          replayUnmasked: true,
           words: managerFollowerRefusedNote(answer.failure),
           surface: FAILURE_SURFACE.MANAGER_SETTINGS,
           cause: answer,
@@ -183,12 +182,14 @@ function FollowerRow({
       actions={acts}
       row={{
         leading: (
-          <ReplayMask>
+          <ReplayPrivate>
             <ActorMark actor={actor} size={ACTOR_SIZE.CARD} />
-          </ReplayMask>
+          </ReplayPrivate>
         ),
         label: <PersonName name={name} you={you} />,
-        description: <ReplayMask>{managerFollowerMachinesSentence(follower, whose)}</ReplayMask>,
+        description: (
+          <ReplayPrivate>{managerFollowerMachinesSentence(follower, whose)}</ReplayPrivate>
+        ),
         control: follower.owner ? (
           <SettingsRowValue>{managerFollowerRole(follower)}</SettingsRowValue>
         ) : null,
@@ -266,7 +267,6 @@ function OwnMachines({
   return (
     <SwitchRow
       label={FOLLOWING_WORDS.MACHINES}
-      labelReplayUnmasked
       detail={noneSetUp ? FOLLOWING_WORDS.NONE_SET_UP : undefined}
       checked={reader?.machines ?? false}
       locked={reader?.owner === true ? MANAGER_PEOPLE_WORDS.OWNER_MACHINES : undefined}

@@ -34,7 +34,6 @@ export function DemoInviteDialog({
       size={DIALOG_SIZE.CONFIRM}
       labelledBy={titleId}
       describedBy={wordsId}
-      replayUnmasked
       onDismiss={onDismiss}
       actions={
         <>

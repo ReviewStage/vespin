@@ -2,7 +2,6 @@ import type { BaseUIEvent } from "@base-ui/react/types";
 import {
   Fragment,
   useCallback,
-  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -46,7 +45,6 @@ import { SPINNER_SIZE, SpinnerRing } from "../spinner/spinner.js";
 import { SwitchMark } from "../switch/switch.js";
 import { hintedControlOf, Tooltip } from "../tooltip/hint.js";
 import type { ContextMenuProps } from "./context-menu.js";
-import { MenuReplayUnmasked } from "./menu-replay.js";
 import { inNarrowRoom, MenuSheetFrame } from "./menu-sheet.js";
 import { MenuGlyph } from "./menu-surface.js";
 import { useSubmenuAim } from "./submenu-aim.js";
@@ -633,11 +631,7 @@ function ItemWords({
   masked?: boolean | undefined;
   children: React.ReactNode;
 }): React.JSX.Element {
-  return (
-    <ReplayWords unmasked={useContext(MenuReplayUnmasked)} masked={masked}>
-      {children}
-    </ReplayWords>
-  );
+  return <ReplayWords masked={masked}>{children}</ReplayWords>;
 }
 
 function ItemBody({
@@ -1385,7 +1379,6 @@ interface MenuProps {
   openOnChecked?: boolean;
   openOn?: string | undefined;
   onClose: (returnFocus: boolean) => void;
-  replayUnmasked?: boolean | undefined;
 }
 
 function FloatingMenu({
@@ -2090,13 +2083,11 @@ export function Menu(props: MenuProps): React.ReactPortal {
   const sheet = useMemo(() => inNarrowRoom(), [placement]);
 
   return createPortal(
-    <MenuReplayUnmasked value={props.replayUnmasked === true}>
-      {sheet ? (
-        <MenuSheet {...props} />
-      ) : (
-        <FloatingMenu {...props} groups={inlinePages(props.groups)} />
-      )}
-    </MenuReplayUnmasked>,
+    sheet ? (
+      <MenuSheet {...props} />
+    ) : (
+      <FloatingMenu {...props} groups={inlinePages(props.groups)} />
+    ),
     document.body,
   );
 }

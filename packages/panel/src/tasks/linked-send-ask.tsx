@@ -199,7 +199,6 @@ export function useLinkedSendAsk(place: QuotePlace, chat: LinkedSendChat): Linke
           verb: LINKED_SEND_WORDS.SEND,
           running: LINKED_SEND_WORDS.SENDING,
           loss: CONFIRM_LOSS.AFFECTS_OTHERS,
-          replayUnmasked: true,
         }}
       >
         <ChoiceList

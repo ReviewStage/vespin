@@ -298,6 +298,7 @@ function TokenOwnerRow({
         confirm={removal}
         question={{
           title: `Remove ${asked?.fullName ?? ""}?`,
+          titleReplayMasked: true,
           body: "Agents in this workspace can't use it until someone adds it again.",
           verb: "Remove repository",
           running: WORDS.REMOVING,

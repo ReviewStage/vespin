@@ -18,7 +18,7 @@ import {
 } from "@repo/ui";
 import { personActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayWords } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   type Mutation,
   mutationOptions,
@@ -100,7 +100,6 @@ function defaultMachineMutation(agentId: string) {
     onSuccess: (answer) => {
       if (!("failure" in answer)) return;
       showToast({
-        replayUnmasked: true,
         words: MACHINE_LIST_WORDS.REFUSED,
         tone: STATUS_TONE.DANGER,
         failure: { surface: FAILURE_SURFACE.ACT, cause: answer, about: { agentId } },
@@ -156,7 +155,7 @@ export function MachineValue({
 }): React.JSX.Element {
   const words = (
     <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-      <ReplayWords masked>{name}</ReplayWords>
+      <ReplayPrivate>{name}</ReplayPrivate>
     </Text>
   );
 

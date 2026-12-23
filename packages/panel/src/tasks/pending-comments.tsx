@@ -13,7 +13,6 @@ import {
   useConfirmDialog,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { createContext, type ReactNode, useContext, useState } from "react";
 import { ActorRef, commentAuthor } from "../actor-ref.js";
 import type { MenuAction } from "../desktop/action-menu.js";
@@ -45,7 +44,6 @@ const DELETE_QUESTION: DialogQuestion = {
   verb: "Delete comment",
   running: "Deleting",
   loss: CONFIRM_LOSS.IRREVERSIBLE,
-  replayUnmasked: true,
 };
 
 export type PendingComments = ReadonlyMap<string, PendingReviewComment>;
@@ -69,11 +67,7 @@ export function usePendingThread(thread: ReviewThread): boolean {
 }
 
 export function PendingWords(): React.JSX.Element {
-  return (
-    <QuietWords>
-      <ReplayUnmask>{PENDING_WORDS.PENDING}</ReplayUnmask>
-    </QuietWords>
-  );
+  return <QuietWords>{PENDING_WORDS.PENDING}</QuietWords>;
 }
 
 export interface PendingActs {

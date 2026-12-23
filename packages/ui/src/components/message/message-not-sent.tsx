@@ -1,5 +1,6 @@
 import { GLYPH } from "../../icons/glyph-registry.js";
 import { isReported, type ReportedFailure, type Unreported } from "../../reported-failure.js";
+import { ReplayPrivate } from "../../session-replay-marks.js";
 import { useFailureDetails } from "../failure-copy/failure-copy.js";
 import { TEXT_BUTTON_LINES, TextButton } from "../text-button/text-button.js";
 
@@ -27,7 +28,9 @@ export function MessageNotSent({
     reason === label ? null : (
       <>
         <span aria-hidden="true">{SEPARATOR}</span>
-        <span className="ui-message-not-sent-reason min-w-0">{reason}</span>
+        <span className="ui-message-not-sent-reason min-w-0">
+          <ReplayPrivate>{reason}</ReplayPrivate>
+        </span>
       </>
     );
 

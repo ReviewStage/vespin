@@ -54,7 +54,6 @@ import {
 } from "@repo/ui";
 import { type Actor, actorName } from "@repo/ui/actor-model";
 import { ArrowUpRightIcon, GLYPH, RotateCcwIcon } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import {
   VIRTUAL_ROW_KEY_ATTRIBUTE,
   VIRTUAL_ROWS_ANCHOR,
@@ -229,11 +228,7 @@ function RevisionRow({
               <LeftWords actor={author} />
             </span>
             {viaMarkOf(lastEdit.via)}
-            {current ? (
-              <Badge>
-                <ReplayUnmask>{VERSION_HISTORY_WORDS.CURRENT}</ReplayUnmask>
-              </Badge>
-            ) : null}
+            {current ? <Badge>{VERSION_HISTORY_WORDS.CURRENT}</Badge> : null}
           </span>
         }
         description={

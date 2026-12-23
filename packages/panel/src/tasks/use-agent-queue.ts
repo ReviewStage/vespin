@@ -158,7 +158,6 @@ export function useAgentQueue(agentId: string, queue: AgentQueue | undefined): A
 
         if (!("failure" in answer) || words === undefined) return answer;
         toast({
-          replayUnmasked: true,
           words,
           ...(answer.failure === AGENT_CALL_FAILURE.NOT_FOUND && messageId !== undefined
             ? { detail: QUEUE_LEFT_WORDS }

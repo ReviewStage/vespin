@@ -2,6 +2,7 @@ import { VERB } from "@repo/features/words";
 import { type ReactNode, useState } from "react";
 import { AlertIcon, CheckIcon, RemoveIcon, RetryIcon } from "../../icons/lucide-glyphs.js";
 import { isReported, type ReportedFailure, type Unreported } from "../../reported-failure.js";
+import { ReplayPrivate } from "../../session-replay-marks.js";
 import { openCommentsLabel } from "../corner-count/picture-comment-mark.js";
 import { cappedCount } from "../count-figure/count-figure.js";
 import { useFailureDetails } from "../failure-copy/failure-copy.js";
@@ -122,7 +123,7 @@ function ChipFace({
           end={ONE_LINE_END.ELLIPSIS}
           words={name}
         >
-          {name}
+          <ReplayPrivate>{name}</ReplayPrivate>
         </ClippedLine>
         {uploading ? (
           detail === undefined ? null : (
@@ -150,7 +151,7 @@ function ChipFace({
           end={ONE_LINE_END.ELLIPSIS}
           words={words}
         >
-          {words}
+          <ReplayPrivate>{words}</ReplayPrivate>
         </ClippedLine>
       )}
       {detail === undefined ? null : (

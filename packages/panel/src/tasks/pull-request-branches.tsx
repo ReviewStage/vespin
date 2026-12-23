@@ -1,5 +1,6 @@
 import { COPY_CHIP_LOOK, COPY_LOOK, CopyButton } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { copyThroughShell } from "../copy-feedback.js";
 
 function headName(head: string, owner: string | undefined): string {
@@ -16,14 +17,16 @@ type ChipRoom = (typeof CHIP_ROOM)[keyof typeof CHIP_ROOM];
 function BranchChip({ name, room }: { name: string; room: ChipRoom }): React.JSX.Element {
   return (
     <span className={`inline-flex min-w-0 ${room}`}>
-      <CopyButton
-        look={COPY_LOOK.CHIP}
-        face={COPY_CHIP_LOOK.TOOLBAR}
-        lead={GLYPH.BRANCH}
-        text={name}
-        what={`branch ${name}`}
-        copy={copyThroughShell}
-      />
+      <ReplayPrivate>
+        <CopyButton
+          look={COPY_LOOK.CHIP}
+          face={COPY_CHIP_LOOK.TOOLBAR}
+          lead={GLYPH.BRANCH}
+          text={name}
+          what={`branch ${name}`}
+          copy={copyThroughShell}
+        />
+      </ReplayPrivate>
     </span>
   );
 }

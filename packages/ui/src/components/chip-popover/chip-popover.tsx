@@ -1,5 +1,4 @@
 import { type ReactNode, useId, useRef, useState } from "react";
-import { ReplayUnmask } from "../../session-replay-marks.js";
 import { useDisclosure } from "../../use-disclosure.js";
 import {
   AnchoredPopover,
@@ -80,15 +79,13 @@ const TITLE = "ui-chip-popover-title m-0 text-section font-section";
 
 function PopoverFacts({ facts }: { facts: readonly ChipPopoverFact[] }): React.JSX.Element {
   return (
-    <ReplayUnmask>
-      <Facts>
-        {facts.map((fact) => (
-          <Fact key={fact.label} icon={fact.icon} label={fact.label}>
-            {fact.value}
-          </Fact>
-        ))}
-      </Facts>
-    </ReplayUnmask>
+    <Facts>
+      {facts.map((fact) => (
+        <Fact key={fact.label} icon={fact.icon} label={fact.label}>
+          {fact.value}
+        </Fact>
+      ))}
+    </Facts>
   );
 }
 

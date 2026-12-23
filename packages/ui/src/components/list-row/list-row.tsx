@@ -22,7 +22,7 @@ import { cssCustomProperties } from "../../css.js";
 import { ChevronRightIcon, FoldChevronIcon } from "../../icons/lucide-glyphs.js";
 import { middleOpensTab, preventFocusMove } from "../../middle-press.js";
 import { said } from "../../said.js";
-import { ReplayWords } from "../../session-replay-marks.js";
+import { REPLAY_PRIVATE, ReplayWords } from "../../session-replay-marks.js";
 import type { StatusTone } from "../../status-tone.js";
 import { useClipped } from "../../use-clipped.js";
 import { BUTTON_SIZE } from "../button/button.js";
@@ -793,7 +793,7 @@ export function ListRow({
         <span
           ref={leadMeasured}
           id={leadId}
-          className="ui-list-row-lead-label min-w-0 overflow-hidden whitespace-nowrap"
+          className={`ui-list-row-lead-label ${REPLAY_PRIVATE} min-w-0 overflow-hidden whitespace-nowrap`}
           data-overflow={String(leadClipped)}
         >
           {lead.label}

@@ -179,7 +179,8 @@ The overlays: `Dialog` and `ConfirmDialog` stand on shadcn's dialog, and
 `TooltipPill` and `TooltipCard` on its tooltip and hover card, placed by
 Base UI. A tooltip is masked in a session replay unless `Tooltip`'s
 `fixedCopy` marks its label as fixed product copy, never one carrying a name,
-title, path, or row text; a hover card always stays masked.
+title, path, or row text; a hover card masks its name, sub, notes, and row
+labels, and words drawn beside those parts need their own `ReplayPrivate`.
 When a hint shows and goes stays `Tooltip`'s own (`hint.tsx`), and
 `AnchoredPopover` keeps its own placement (`popover-place.ts`), which holds
 an open menu by the edge of the button it hangs from as that button grows;

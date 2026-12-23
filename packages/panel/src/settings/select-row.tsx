@@ -15,7 +15,6 @@ const NO_MATCH = "No options match";
 
 export function SelectRow<Value extends string | number>({
   label,
-  labelReplayUnmasked,
   detail,
   value,
   options,
@@ -36,7 +35,6 @@ export function SelectRow<Value extends string | number>({
   onChange,
 }: RowChange<Value> & {
   label: string;
-  labelReplayUnmasked?: boolean | undefined;
   detail?: string | undefined;
   value: Value;
   options: readonly {
@@ -74,7 +72,6 @@ export function SelectRow<Value extends string | number>({
   return (
     <PickerRow
       label={label}
-      labelReplayUnmasked={labelReplayUnmasked}
       detail={detail}
       saves={write?.savedAt}
       error={refusalShown(write?.refusal, FAILURE_SURFACE.SETTING_WRITE) ?? error}

@@ -1,5 +1,4 @@
 import { SHOW_LESS_WORDS, SHOW_MORE_WORDS } from "@repo/features/words";
-import { ReplayUnmask } from "../../session-replay-marks.js";
 import { TEXT_BUTTON_TONE, TextButton } from "../text-button/text-button.js";
 
 export function WordsFold({
@@ -19,7 +18,7 @@ export function WordsFold({
         aria-controls={controls}
         onClick={onToggle}
       >
-        <ReplayUnmask>{folded ? SHOW_MORE_WORDS : SHOW_LESS_WORDS}</ReplayUnmask>
+        {folded ? SHOW_MORE_WORDS : SHOW_LESS_WORDS}
       </TextButton>
     </span>
   );

@@ -154,17 +154,14 @@ export function isDemoRefusal(cause: unknown): boolean {
 
 export function toastFailure({
   words,
-  replayUnmasked,
   ...failure
 }: ShownFailure & {
   readonly words: string;
-  readonly replayUnmasked?: boolean;
 }): void {
   showToast({
     words,
     tone: STATUS_TONE.DANGER,
     failure,
-    replayUnmasked,
   });
 }
 

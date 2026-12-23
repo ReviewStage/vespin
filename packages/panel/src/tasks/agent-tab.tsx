@@ -209,6 +209,7 @@ import {
   ConversationScrollButton,
 } from "@repo/ui/conversation";
 import { AlarmClockCheckIcon, GLYPH, ICON_SIZE } from "@repo/ui/icons";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { pullRequestLabelOf } from "@repo/ui/tab-strip-model";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { VIRTUAL_ROW_CONTAIN, type VirtualRowsHandle } from "@repo/ui/virtual-rows";
@@ -1378,7 +1379,7 @@ function OriginSubject({
   if (url === undefined)
     return (
       <OneLine className="agent-origin-subject" words={words}>
-        {words}
+        <ReplayPrivate>{words}</ReplayPrivate>
       </OneLine>
     );
 
@@ -1403,7 +1404,7 @@ function OriginIssue({ issue }: { issue: NonNullable<AgentOrigin["issue"]> }): R
   if (issue.url === undefined)
     return (
       <OneLine className="agent-origin-subject" words={words}>
-        {words}
+        <ReplayPrivate>{words}</ReplayPrivate>
       </OneLine>
     );
 
@@ -3577,7 +3578,6 @@ function AgentTabBody({
     bringIn: (messageId, then) => bringIn.current?.(messageId, then) === true,
     gone: () =>
       toast({
-        replayUnmasked: true,
         words: MESSAGE_GONE,
         tone: STATUS_TONE.DANGER,
         failure: {

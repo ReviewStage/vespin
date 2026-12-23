@@ -53,7 +53,6 @@ const WORDS = [
   "Folder",
   "private-token",
   "acme/launch-plans",
-  "thread-9b1c",
   "budget-2027.pdf",
   "workspace-71a2",
   "workspace-8c4d",
@@ -79,13 +78,13 @@ function drawPage(): void {
     <!-- standup-notes -->
     <main>
       <h1>Settings</h1>
-      <p class="replay-private">Quarterly roadmap</p>
+      <p class="ph-mask">Quarterly roadmap</p>
       <a href="https://example.test/invite?token=private-token">Open the invite</a>
       <svg><use href="#file-icon-ts" /></svg>
       <p title="feature-branch" aria-label="Folder">Branch</p>
       <button type="button">Archive</button>
       <input value="typed-secret" placeholder="Filter branches" />
-      <span class="replay-private"><input placeholder="Folder" /></span>
+      <span class="ph-mask"><input placeholder="Folder" /></span>
       <div contenteditable="true" role="textbox" aria-placeholder="Delete">
         <p>typed-secret <span contenteditable="false" data-chip="skill"><span class="skill-chip">/feature-branch</span></span></p>
       </div>

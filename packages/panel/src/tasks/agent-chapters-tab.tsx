@@ -376,7 +376,6 @@ function NoChaptersYet({
       </EmptyState>
       {menu.drawn === undefined ? null : (
         <ActionMenu
-          replayUnmasked
           label={CHAPTERS_WORDS.PICK_MODEL}
           menu={menu.drawn}
           groups={[

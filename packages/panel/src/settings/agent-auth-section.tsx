@@ -116,7 +116,7 @@ import {
 } from "@repo/ui";
 import type { ConfirmSurroundings } from "@repo/ui/confirm-state";
 import { GLYPH, PlusIcon } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { type InlineRename, type RenameWrite, useInlineRename } from "@repo/ui/use-inline-rename";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -291,7 +291,7 @@ function State({
       state={ok ? SETTINGS_ROW_STATE.PLAIN : SETTINGS_ROW_STATE.ATTENTION}
       block={block}
     >
-      {subject === undefined ? null : <ReplayMask>{`${subject} · `}</ReplayMask>}
+      {subject === undefined ? null : <ReplayPrivate>{`${subject} · `}</ReplayPrivate>}
       {children}
     </SettingsRowStateLine>
   );
@@ -304,7 +304,7 @@ function RemovalQuestion({
   confirm: DialogConfirm;
   question: DialogQuestion;
 }): React.JSX.Element {
-  return <ConfirmDialog open confirm={confirm} question={{ ...question, replayUnmasked: true }} />;
+  return <ConfirmDialog open confirm={confirm} question={{ ...question }} />;
 }
 
 function GetKeyLink({
@@ -344,7 +344,6 @@ function CredentialMenu({
           subject={{ name: moreLabel(thing) }}
           menu={menu.drawn}
           groups={groups}
-          replayUnmasked
           onClose={menu.close}
         />
       )}
@@ -1021,7 +1020,6 @@ function AddPress({
                 : []),
             ],
           ]}
-          replayUnmasked
           onClose={menu.close}
         />
       )}
@@ -1986,7 +1984,7 @@ function CredentialLists({
 
   return (
     <KeysWorkspaceProvider value={workspaceId}>
-      <ReplayMask>
+      <ReplayPrivate>
         <Stack gap={gap}>
           {HARNESSES_DRAWN.map((provider) => (
             <HarnessCredentials
@@ -2001,7 +1999,7 @@ function CredentialLists({
             />
           ))}
         </Stack>
-      </ReplayMask>
+      </ReplayPrivate>
     </KeysWorkspaceProvider>
   );
 }

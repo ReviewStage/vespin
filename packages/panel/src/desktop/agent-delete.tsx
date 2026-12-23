@@ -23,7 +23,6 @@ function deleteQuestion(name: string, archived: boolean): DialogQuestion {
     ...deleteAgentWords(name, archived),
     running: "Deleting",
     loss: CONFIRM_LOSS.IRREVERSIBLE,
-    replayUnmasked: true,
     bodyReplayMasked: true,
   };
 }

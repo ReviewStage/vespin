@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { TASK_STATUS } from "@repo/features/task-wire";
-import { showsInReplay } from "@repo/ui/session-replay-marks";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act, type ComponentProps, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
@@ -63,7 +63,7 @@ test("a task's name in the bar toggles its details, opens its menu, and stays ou
   expect(title()?.getAttribute("aria-expanded")).toBe("false");
   const words = elementSaying(container, TASK.name);
   expect(words).toBeDefined();
-  expect(showsInReplay(words)).toBe(false);
+  expect(words?.closest(`.${REPLAY_PRIVATE}`)).not.toBeNull();
 
   act(() => title()?.click());
   expect(onToggle).toHaveBeenCalledOnce();

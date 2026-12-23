@@ -268,7 +268,6 @@ function WorkspaceTokenRow({ workspace }: { workspace: Workspace }): React.JSX.E
           verb: "Remove tokens",
           running: WORDS.REMOVING,
           loss: CONFIRM_LOSS.IRREVERSIBLE,
-          replayUnmasked: true,
         }}
       />
     </>

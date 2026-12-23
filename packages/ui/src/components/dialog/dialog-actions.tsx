@@ -1,9 +1,8 @@
 import { type ShortcutChord, shortcutAria } from "@repo/settings/shortcuts";
 import { type Ref, useContext, useLayoutEffect } from "react";
-import { ReplayUnmask, ReplayWords } from "../../session-replay-marks.js";
 import { BUTTON_VARIANT, Button } from "../button/button.js";
 import { Shortcut } from "../shortcut/shortcut.js";
-import { DialogChordContext, DialogReplayUnmasked } from "./dialog-foot.js";
+import { DialogChordContext } from "./dialog-foot.js";
 
 export const DIALOG_TONE = {
   DANGER: "danger",
@@ -87,14 +86,13 @@ export type DialogActionsProps =
     };
 
 export function DialogActions(props: DialogActionsProps): React.JSX.Element {
-  const unmasked = useContext(DialogReplayUnmasked);
   const shown = props.act;
   useActChord(shown, shown?.busy === true || shown?.landed === true || props.other?.busy === true);
 
   if (props.onDone !== undefined) {
     return (
       <Button ref={props.doneRef} variant={BUTTON_VARIANT.PRIMARY} onClick={props.onDone}>
-        <ReplayUnmask>{DONE}</ReplayUnmask>
+        {DONE}
       </Button>
     );
   }
@@ -106,7 +104,7 @@ export function DialogActions(props: DialogActionsProps): React.JSX.Element {
         disabled={props.busy === true}
         onClick={props.onCancel}
       >
-        <ReplayUnmask>{CANCEL}</ReplayUnmask>
+        {CANCEL}
       </Button>
     );
   }
@@ -122,7 +120,7 @@ export function DialogActions(props: DialogActionsProps): React.JSX.Element {
         disabled={settling}
         onClick={props.onCancel}
       >
-        <ReplayUnmask>{CANCEL}</ReplayUnmask>
+        {CANCEL}
       </Button>
       {other === undefined ? null : (
         <Button
@@ -131,7 +129,7 @@ export function DialogActions(props: DialogActionsProps): React.JSX.Element {
           {...(other.busy === undefined ? {} : { busy: other.busy, busyLabel: other.running })}
           onClick={other.onPress}
         >
-          <ReplayWords unmasked={unmasked}>{other.verb}</ReplayWords>
+          {other.verb}
         </Button>
       )}
       <Button
@@ -147,7 +145,7 @@ export function DialogActions(props: DialogActionsProps): React.JSX.Element {
         aria-keyshortcuts={act.chord === undefined ? undefined : shortcutAria(act.chord)}
         trailing={act.chord === undefined ? undefined : <Shortcut chord={act.chord} />}
       >
-        <ReplayWords unmasked={unmasked}>{act.verb}</ReplayWords>
+        {act.verb}
       </Button>
     </>
   );

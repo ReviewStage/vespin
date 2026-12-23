@@ -1605,7 +1605,6 @@ export function useTasksTab(input: {
 
         if (quiet !== true) {
           toast({
-            replayUnmasked: true,
             words: MOVE_REFUSED_NOTE,
             tone: STATUS_TONE.DANGER,
             failure: {

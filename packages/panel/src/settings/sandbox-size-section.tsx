@@ -39,7 +39,6 @@ function SizeRow({
   return (
     <SelectRow
       label={WORDS.SIZE}
-      labelReplayUnmasked
       value={vcpus}
       options={SIZE_OPTIONS}
       parse={sandboxVcpusOf}

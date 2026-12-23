@@ -253,7 +253,6 @@ function ClientRow({
         question={{
           ...mcpClientRevokeQuestion(name),
           loss: CONFIRM_LOSS.AFFECTS_OTHERS,
-          replayUnmasked: true,
           titleReplayMasked: named,
           bodyReplayMasked: named,
         }}

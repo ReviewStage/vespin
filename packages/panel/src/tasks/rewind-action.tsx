@@ -19,7 +19,6 @@ function revertQuestion(takes: string | undefined): DialogQuestion {
   return {
     ...revertAsk(takes),
     loss: CONFIRM_LOSS.IRREVERSIBLE,
-    replayUnmasked: true,
     bodyReplayMasked: takes !== undefined,
   };
 }

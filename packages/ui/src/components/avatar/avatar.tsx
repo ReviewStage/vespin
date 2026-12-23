@@ -8,7 +8,7 @@ import {
 import { identityHue, identityLetter } from "@repo/features/workspace-tile";
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { UserIcon } from "../../icons/lucide-glyphs.js";
-import { ReplayMask } from "../../session-replay-marks.js";
+import { ReplayPrivate } from "../../session-replay-marks.js";
 import {
   Avatar as ShadcnAvatar,
   AvatarFallback as ShadcnAvatarFallback,
@@ -159,7 +159,7 @@ export const UNASSIGNED_WORDS = "Unassigned";
 function standIn(glyph: ReactNode, letter: string): ReactNode {
   if (glyph !== undefined) return <span className={GLYPH_BOX}>{glyph}</span>;
 
-  if (letter !== "") return <ReplayMask>{letter}</ReplayMask>;
+  if (letter !== "") return <ReplayPrivate>{letter}</ReplayPrivate>;
 
   return (
     <span className={GLYPH_BOX}>

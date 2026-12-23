@@ -95,7 +95,7 @@ import {
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
 import { CheckIcon, Undo2Icon } from "@repo/ui/icons";
-import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { REPLAY_PRIVATE, ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { isWireBoolean } from "@repo/wire";
 import { createContext, Fragment, useCallback, useEffect, useRef } from "react";
 import { ActorRef } from "../actor-ref.js";
@@ -122,7 +122,11 @@ function useAskWords(): WordsDrawer {
   const link = useMentionLink();
 
   return useCallback(
-    (written: string) => <MarkdownMessage words={written} inline link={link} openLink={openLink} />,
+    (written: string) => (
+      <ReplayPrivate>
+        <MarkdownMessage words={written} inline link={link} openLink={openLink} />
+      </ReplayPrivate>
+    ),
     [link, openLink],
   );
 }
@@ -664,7 +668,9 @@ function StepBox({
       {say === "" ? (
         unnamedStep(at)
       ) : (
-        <MarkdownMessage words={say} inline link={link} openLink={openLink} />
+        <ReplayPrivate>
+          <MarkdownMessage words={say} inline link={link} openLink={openLink} />
+        </ReplayPrivate>
       )}
     </Checkbox>
   );
@@ -763,7 +769,7 @@ function AskWords({
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <div className="inbox-ask-words contents" {...{ [REPLY_SCOPE]: "" }}>
+    <div className={`inbox-ask-words contents ${REPLAY_PRIVATE}`} {...{ [REPLY_SCOPE]: "" }}>
       <ReadableControls faded={faded}>{children}</ReadableControls>
     </div>
   );

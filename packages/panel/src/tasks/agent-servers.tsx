@@ -61,7 +61,7 @@ import {
   VisuallyHidden,
   wholeWordsHint,
 } from "@repo/ui";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   cloneElement,
   createContext,
@@ -151,7 +151,7 @@ function ServerRowWords({ row }: { row: ServerRow }): React.JSX.Element {
       <ServerName name={INTEGRATION_NAME[row.provider]} />
       {row.accountName !== undefined ? (
         <AccountWords words={row.accountName}>
-          <ReplayMask>{row.accountName}</ReplayMask>
+          <ReplayPrivate>{row.accountName}</ReplayPrivate>
         </AccountWords>
       ) : null}
       {row.kind === SERVER_ROW.SIGNING_IN ? (
@@ -166,7 +166,7 @@ function ServerRowWords({ row }: { row: ServerRow }): React.JSX.Element {
           hint={problemHint(row.problem, row.said)}
           className="agent-servers-problem flex-auto text-caption-inline text-attention"
         >
-          <ReplayMask>{row.problem}</ReplayMask>
+          <ReplayPrivate>{row.problem}</ReplayPrivate>
         </OneLine>
       ) : null}
       {row.note !== undefined && row.kind !== SERVER_ROW.SIGNING_IN ? (
@@ -174,7 +174,7 @@ function ServerRowWords({ row }: { row: ServerRow }): React.JSX.Element {
           hint={wholeWordsHint(row.note)}
           className="agent-servers-problem flex-auto text-caption-inline text-muted-foreground"
         >
-          <ReplayMask>{row.note}</ReplayMask>
+          <ReplayPrivate>{row.note}</ReplayPrivate>
         </OneLine>
       ) : null}
     </span>
@@ -465,9 +465,9 @@ function ServersPopover({
           leading={<EntityGlyph kind={ENTITY_KIND.SERVER} />}
           title={
             <span className="flex min-w-0 flex-auto items-center gap-icon-gap">
-              <ReplayMask>
+              <ReplayPrivate>
                 <ServerName name={server.name} />
-              </ReplayMask>
+              </ReplayPrivate>
             </span>
           }
           actions={
@@ -531,48 +531,48 @@ function ServersPopover({
           }}
           onKeyDown={onKey}
         />
-        <ReplayUnmask>
-          <div className={SERVERS_SCROLL_CLASS}>
-            <ScrollArea ref={list} size={SCROLL_SIZE.CONTENT}>
-              <div className="agent-servers-list p-menu-inset">
-                {rows.length === 0 && ownServers.length === 0 ? (
-                  <ServersNote words={SERVERS_NONE} />
-                ) : null}
-                {rows.length + ownServers.length > 0 && total === 0 ? (
-                  <ServersNote words={SEARCH.NONE} />
-                ) : null}
-                {groups
-                  .filter((group) => group.heading !== SERVER_SECTION.NOT_CONNECTED)
-                  .map(groupList)}
-                {own.failed && query === "" ? (
-                  <MenuSection heading={CUSTOM_MCP_WORDS.SECTION}>
-                    <List label={CUSTOM_MCP_WORDS.SECTION} density={LIST_DENSITY.COMPACT}>
-                      <ListRow
-                        title={<ServerName name={CUSTOM_MCP_WORDS.READ_FAILED} />}
-                        actions={rowButton(SERVER_ACTION.RETRY, own.retry)}
-                        keepFocus
-                        tabbable={false}
-                      />
-                    </List>
-                  </MenuSection>
-                ) : null}
-                {custom.length === 0 ? null : (
-                  <MenuSection
-                    heading={CUSTOM_MCP_WORDS.SECTION}
-                    count={customServersOnWords(custom)}
-                  >
-                    <List label={CUSTOM_MCP_WORDS.SECTION} density={LIST_DENSITY.COMPACT}>
-                      {custom.map(customRow)}
-                    </List>
-                  </MenuSection>
-                )}
-                {groups
-                  .filter((group) => group.heading === SERVER_SECTION.NOT_CONNECTED)
-                  .map(groupList)}
-              </div>
-            </ScrollArea>
-          </div>
-        </ReplayUnmask>
+
+        <div className={SERVERS_SCROLL_CLASS}>
+          <ScrollArea ref={list} size={SCROLL_SIZE.CONTENT}>
+            <div className="agent-servers-list p-menu-inset">
+              {rows.length === 0 && ownServers.length === 0 ? (
+                <ServersNote words={SERVERS_NONE} />
+              ) : null}
+              {rows.length + ownServers.length > 0 && total === 0 ? (
+                <ServersNote words={SEARCH.NONE} />
+              ) : null}
+              {groups
+                .filter((group) => group.heading !== SERVER_SECTION.NOT_CONNECTED)
+                .map(groupList)}
+              {own.failed && query === "" ? (
+                <MenuSection heading={CUSTOM_MCP_WORDS.SECTION}>
+                  <List label={CUSTOM_MCP_WORDS.SECTION} density={LIST_DENSITY.COMPACT}>
+                    <ListRow
+                      title={<ServerName name={CUSTOM_MCP_WORDS.READ_FAILED} />}
+                      actions={rowButton(SERVER_ACTION.RETRY, own.retry)}
+                      keepFocus
+                      tabbable={false}
+                    />
+                  </List>
+                </MenuSection>
+              ) : null}
+              {custom.length === 0 ? null : (
+                <MenuSection
+                  heading={CUSTOM_MCP_WORDS.SECTION}
+                  count={customServersOnWords(custom)}
+                >
+                  <List label={CUSTOM_MCP_WORDS.SECTION} density={LIST_DENSITY.COMPACT}>
+                    {custom.map(customRow)}
+                  </List>
+                </MenuSection>
+              )}
+              {groups
+                .filter((group) => group.heading === SERVER_SECTION.NOT_CONNECTED)
+                .map(groupList)}
+            </div>
+          </ScrollArea>
+        </div>
+
         <div className="task-compose-menu-foot block flex-none border-t border-border p-menu-inset">
           <Button
             variant={BUTTON_VARIANT.QUIET}
@@ -583,7 +583,7 @@ function ServersPopover({
               servers.onOpenSettings();
             }}
           >
-            <ReplayUnmask>{SERVERS_SETTINGS}</ReplayUnmask>
+            {SERVERS_SETTINGS}
           </Button>
         </div>
       </div>

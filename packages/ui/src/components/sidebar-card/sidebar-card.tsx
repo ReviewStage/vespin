@@ -1,6 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CloseIcon } from "../../icons/lucide-glyphs.js";
-import { ReplayUnmask } from "../../session-replay-marks.js";
 import { useMotionHeld } from "../../use-motion-held.js";
 import { BUTTON_SIZE, BUTTON_VARIANT, IconButton } from "../button/button.js";
 import { CARD_CORNER, CARD_ELEMENT, CARD_PADDING, Card } from "../card/card.js";
@@ -147,13 +146,12 @@ export function SidebarCard({
         aria-label={label}
       >
         <div className="ui-sidebar-card-head flex min-w-0 items-start gap-tight-gap pt-tight-gap pl-item-gap">
-          <ReplayUnmask>
-            <span className="ui-sidebar-card-title min-w-0 flex-1">
-              <Text variant={TEXT_VARIANT.SECTION} as={TEXT_ELEMENT.SPAN}>
-                {title}
-              </Text>
-            </span>
-          </ReplayUnmask>
+          <span className="ui-sidebar-card-title min-w-0 flex-1">
+            <Text variant={TEXT_VARIANT.SECTION} as={TEXT_ELEMENT.SPAN}>
+              {title}
+            </Text>
+          </span>
+
           <span className="ui-sidebar-card-dismiss flex h-section-leading flex-none items-center">
             <IconButton
               variant={BUTTON_VARIANT.QUIET}
@@ -165,20 +163,19 @@ export function SidebarCard({
           </span>
         </div>
         {clip === undefined ? null : <SidebarCardClipArea clip={clip} />}
-        <ReplayUnmask>
-          <span className="ui-sidebar-card-words flex min-w-0 flex-col gap-tight-gap px-item-gap pb-tight-gap">
-            <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} as={TEXT_ELEMENT.SPAN}>
-              {line}
-            </Text>
-            {action === undefined ? null : (
-              <span className="ui-sidebar-card-action">
-                <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => action.onPress()}>
-                  {action.label}
-                </TextButton>
-              </span>
-            )}
-          </span>
-        </ReplayUnmask>
+
+        <span className="ui-sidebar-card-words flex min-w-0 flex-col gap-tight-gap px-item-gap pb-tight-gap">
+          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} as={TEXT_ELEMENT.SPAN}>
+            {line}
+          </Text>
+          {action === undefined ? null : (
+            <span className="ui-sidebar-card-action">
+              <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => action.onPress()}>
+                {action.label}
+              </TextButton>
+            </span>
+          )}
+        </span>
       </Card>
     </Reveal>
   );

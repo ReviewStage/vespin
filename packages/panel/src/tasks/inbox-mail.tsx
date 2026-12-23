@@ -62,7 +62,7 @@ import {
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { PICTURE_STATE, pictureStateOf } from "@repo/ui/picture-read";
-import { ReplayMask, ReplayPrivate, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQueries } from "@tanstack/react-query";
 import { Schema } from "effect";
 import {
@@ -630,7 +630,6 @@ function MailPanes({
           <EmptyState
             icon={<GLYPH.FAILED />}
             title={MAIL_WORDS.FAILED_TITLE}
-            replayUnmasked
             alert
             action={{ label: MAIL_WORDS.RETRY, icon: <GLYPH.RETRY />, onClick: onRetry }}
           />
@@ -672,7 +671,7 @@ function MailPanes({
     >
       <ScrollArea ref={list}>
         <div className="p-row-inset">
-          <ReplayMask>
+          <ReplayPrivate>
             {runs === undefined ? (
               threadList(remaining, false)
             ) : (
@@ -692,7 +691,7 @@ function MailPanes({
                 ))}
               </div>
             )}
-          </ReplayMask>
+          </ReplayPrivate>
         </div>
       </ScrollArea>
     </NewAboveFrame>
@@ -700,37 +699,36 @@ function MailPanes({
 
   const detailPane =
     current === undefined ? (
-      <EmptyState icon={<GLYPH.INBOX />} title={MAIL_WORDS.NONE_OPEN} replayUnmasked />
+      <EmptyState icon={<GLYPH.INBOX />} title={MAIL_WORDS.NONE_OPEN} />
     ) : (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <ReplayUnmask>
-          <div className="flex min-w-0 items-center justify-between gap-control-gap border-b border-border px-list-inset py-tight-gap">
-            <span className="inline-flex min-w-0 items-center gap-tight-gap">
-              {split.alone ? (
-                <BackButton
-                  look={BACK_BUTTON_LOOK.GLYPH}
-                  label={MAIL_WORDS.BACK}
-                  place={MAIL_WORDS.BACK_PLACE}
-                  onBack={() => setOpened(false)}
-                />
-              ) : null}
-              <QuietWords>{`${String(at + 1)} ${MAIL_WORDS.OF} ${String(remaining.length)}`}</QuietWords>
-            </span>
-            <Button
-              size={BUTTON_SIZE.COMPACT}
-              variant={BUTTON_VARIANT.OUTLINE}
-              icon={<GLYPH.DONE />}
-              onClick={finish}
-            >
-              {MAIL_WORDS.DONE}
-            </Button>
-          </div>
-        </ReplayUnmask>
+        <div className="flex min-w-0 items-center justify-between gap-control-gap border-b border-border px-list-inset py-tight-gap">
+          <span className="inline-flex min-w-0 items-center gap-tight-gap">
+            {split.alone ? (
+              <BackButton
+                look={BACK_BUTTON_LOOK.GLYPH}
+                label={MAIL_WORDS.BACK}
+                place={MAIL_WORDS.BACK_PLACE}
+                onBack={() => setOpened(false)}
+              />
+            ) : null}
+            <QuietWords>{`${String(at + 1)} ${MAIL_WORDS.OF} ${String(remaining.length)}`}</QuietWords>
+          </span>
+          <Button
+            size={BUTTON_SIZE.COMPACT}
+            variant={BUTTON_VARIANT.OUTLINE}
+            icon={<GLYPH.DONE />}
+            onClick={finish}
+          >
+            {MAIL_WORDS.DONE}
+          </Button>
+        </div>
+
         <ScrollArea key={current.key}>
           <div className="mx-auto flex w-full max-w-page-measure flex-col px-list-inset pt-section-gap pb-list-inset">
-            <ReplayMask>
+            <ReplayPrivate>
               <InboxFocusCard card={current} whole={whole} doors={doors} />
-            </ReplayMask>
+            </ReplayPrivate>
           </div>
         </ScrollArea>
       </div>

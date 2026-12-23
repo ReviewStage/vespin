@@ -23,7 +23,7 @@ import {
   EmptyState,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { Fragment, type ReactNode, useState } from "react";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { type DeckSent, DeckSentContext } from "./deck-sent.js";
@@ -276,15 +276,14 @@ function FocusDeck({
       <div ref={frame} className="flex min-h-0 flex-1 flex-col">
         {head}
         {keysSheet}
-        <ReplayUnmask>
-          <FocusCaughtUp
-            pass={pass}
-            back={back}
-            onReview={reviewSkipped}
-            onDone={onLeave}
-            holdsKeys={() => shown && holds()}
-          />
-        </ReplayUnmask>
+
+        <FocusCaughtUp
+          pass={pass}
+          back={back}
+          onReview={reviewSkipped}
+          onDone={onLeave}
+          holdsKeys={() => shown && holds()}
+        />
       </div>
     );
   }
@@ -298,7 +297,6 @@ function FocusDeck({
           <EmptyState
             icon={<GLYPH.FAILED />}
             title={FOCUS_WORDS.FAILED_TITLE}
-            replayUnmasked
             alert
             action={{ label: FOCUS_WORDS.RETRY, icon: <GLYPH.RETRY />, onClick: onRetry }}
           />
@@ -338,25 +336,24 @@ function FocusDeck({
     <div ref={frame} className="flex min-h-0 flex-1 flex-col">
       {head}
       {keysSheet}
-      <ReplayUnmask>
-        <CardStack
-          label={FOCUS_WORDS.STACK}
-          cardKey={acting.key}
-          place={deckPlace(remaining.length, shownAt)}
-          previous={{ label: FOCUS_WORDS.PREVIOUS, onStep: back }}
-          next={{ label: FOCUS_WORDS.NEXT, onStep: forward }}
-          acts={stackActs}
-          holdsKeys={() => shown && holds()}
-        >
-          <ReplayMask>
-            <DeckSentContext value={sent}>
-              <OptionKeysContext.Provider value={shown ? holds : undefined}>
-                <InboxFocusCard card={acting} whole={whole} doors={doors} />
-              </OptionKeysContext.Provider>
-            </DeckSentContext>
-          </ReplayMask>
-        </CardStack>
-      </ReplayUnmask>
+
+      <CardStack
+        label={FOCUS_WORDS.STACK}
+        cardKey={acting.key}
+        place={deckPlace(remaining.length, shownAt)}
+        previous={{ label: FOCUS_WORDS.PREVIOUS, onStep: back }}
+        next={{ label: FOCUS_WORDS.NEXT, onStep: forward }}
+        acts={stackActs}
+        holdsKeys={() => shown && holds()}
+      >
+        <ReplayPrivate>
+          <DeckSentContext value={sent}>
+            <OptionKeysContext.Provider value={shown ? holds : undefined}>
+              <InboxFocusCard card={acting} whole={whole} doors={doors} />
+            </OptionKeysContext.Provider>
+          </DeckSentContext>
+        </ReplayPrivate>
+      </CardStack>
     </div>
   );
 }

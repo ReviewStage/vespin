@@ -39,7 +39,6 @@ import {
 import { afterPaint } from "@repo/ui/after-paint";
 import { KEY_LAYERS } from "@repo/ui/escape-dismisses";
 import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { APP_PANEL_TAB, type AppPanelTab } from "@repo/wire/app-settings";
 import { Outlet, useMatch } from "@tanstack/react-router";
 import {
@@ -135,15 +134,13 @@ const PERSON_SURFACES = [SURFACE_KIND.PERSON] as const;
 
 function TasksLoading(): React.JSX.Element {
   return (
-    <ReplayUnmask>
-      <CollectionPage
-        frame={PAGE_FRAME.TOOLBAR}
-        label="Tasks"
-        toolbar={<Toolbar title="Tasks" titleReplayUnmasked />}
-        state={COLLECTION_STATE.LOADING}
-        loadingLabel="Loading tasks"
-      />
-    </ReplayUnmask>
+    <CollectionPage
+      frame={PAGE_FRAME.TOOLBAR}
+      label="Tasks"
+      toolbar={<Toolbar title="Tasks" />}
+      state={COLLECTION_STATE.LOADING}
+      loadingLabel="Loading tasks"
+    />
   );
 }
 
@@ -208,22 +205,14 @@ function VersionHistoryLoading({
   return (
     <div className={`desktop-version-history ${PLACE_SPLIT}`}>
       <nav className={`version-log ${PLACE_LIST}`} aria-label="Versions" hidden={hidden.list}>
-        <ReplayUnmask>
-          {narrow ? (
-            <PhoneHead
-              place="version-log"
-              start={exit}
-              title="Version history"
-              titleReplayUnmasked
-              end={null}
-            />
-          ) : (
-            <>
-              <div className="desktop-drag-strip" />
-              {exit}
-            </>
-          )}
-        </ReplayUnmask>
+        {narrow ? (
+          <PhoneHead place="version-log" start={exit} title="Version history" end={null} />
+        ) : (
+          <>
+            <div className="desktop-drag-strip" />
+            {exit}
+          </>
+        )}
       </nav>
       <section className={`version-page ${PLACE_PAGE}`} aria-label="Version" hidden={hidden.item}>
         {narrow ? (
@@ -298,26 +287,23 @@ function SettingsLoading({
         aria-label="Settings pages"
         hidden={hidden.list}
       >
-        <ReplayUnmask>
-          {narrow ? (
-            <PhoneHead
-              place="settings-pages"
-              start={
-                <BackButton
-                  label="Back"
-                  place={place}
-                  command={APP_COMMAND.EXIT_SETTINGS}
-                  onBack={onExit}
-                />
-              }
-              title="Settings"
-              titleReplayUnmasked
-              end={null}
-            />
-          ) : (
-            <div className="desktop-drag-strip" />
-          )}
-        </ReplayUnmask>
+        {narrow ? (
+          <PhoneHead
+            place="settings-pages"
+            start={
+              <BackButton
+                label="Back"
+                place={place}
+                command={APP_COMMAND.EXIT_SETTINGS}
+                onBack={onExit}
+              />
+            }
+            title="Settings"
+            end={null}
+          />
+        ) : (
+          <div className="desktop-drag-strip" />
+        )}
       </nav>
       <section className={`settings-page ${PLACE_PAGE}`} aria-label="Settings" hidden={hidden.item}>
         <SettingsPageSkeleton
@@ -1169,21 +1155,19 @@ export function DesktopShell({
       <ScrollArea>
         <div className="desktop-onboarding relative">
           <div className="desktop-drag-strip absolute inset-x-0 top-0" />
-          <ReplayUnmask>
-            <SignInGate
-              account={account}
-              {...(gates.signInWait ? { waiting: gates.signInWait } : undefined)}
-              {...(gates.signInFailure ? { failure: gates.signInFailure } : undefined)}
-              {...(gates.lastSignIn ? { lastUsed: gates.lastSignIn } : undefined)}
-              {...(macAppLink === undefined ? undefined : { macAppLink })}
-              onBegin={gates.onBeginSignIn}
-              onCancel={gates.onCancelSignIn}
-            />
-          </ReplayUnmask>
+
+          <SignInGate
+            account={account}
+            {...(gates.signInWait ? { waiting: gates.signInWait } : undefined)}
+            {...(gates.signInFailure ? { failure: gates.signInFailure } : undefined)}
+            {...(gates.lastSignIn ? { lastUsed: gates.lastSignIn } : undefined)}
+            {...(macAppLink === undefined ? undefined : { macAppLink })}
+            onBegin={gates.onBeginSignIn}
+            onCancel={gates.onCancelSignIn}
+          />
+
           <div className="title-bar-controls">
-            <ReplayUnmask>
-              <OfflineMark />
-            </ReplayUnmask>
+            <OfflineMark />
           </div>
         </div>
       </ScrollArea>
@@ -1326,11 +1310,7 @@ export function ShellPlaces(): React.JSX.Element {
     () => (
       <PanePin as={PANE_PIN_ELEMENT.DIV} className="title-bar-controls" onPin={keepOverlay}>
         <SidebarToggle sidebar={sidebar} />
-        {sidebar.collapsed ? (
-          <ReplayUnmask>
-            <OfflineMark />
-          </ReplayUnmask>
-        ) : null}
+        {sidebar.collapsed ? <OfflineMark /> : null}
       </PanePin>
     ),
     [keepOverlay, sidebar],
@@ -1462,18 +1442,15 @@ export function UnknownWorkspacePlace(): React.JSX.Element {
   const { room, tasks } = useShellPlaces();
 
   return (
-    <ReplayUnmask>
-      <NotFound
-        replayUnmasked
-        thing={NOT_FOUND_THING.WORKSPACE}
-        bar={
-          room === SHELL_ROOM.NARROW
-            ? phoneBar({ place: UNKNOWN_WORKSPACE_PHONE_PLACE, start: null, end: null })
-            : {}
-        }
-        action={{ label: BACK_TO_HOME, onClick: tasks.onLeaveRouted }}
-      />
-    </ReplayUnmask>
+    <NotFound
+      thing={NOT_FOUND_THING.WORKSPACE}
+      bar={
+        room === SHELL_ROOM.NARROW
+          ? phoneBar({ place: UNKNOWN_WORKSPACE_PHONE_PLACE, start: null, end: null })
+          : {}
+      }
+      action={{ label: BACK_TO_HOME, onClick: tasks.onLeaveRouted }}
+    />
   );
 }
 

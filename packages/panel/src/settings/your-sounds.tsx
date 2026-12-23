@@ -37,7 +37,7 @@ import {
 import { playSoundClip } from "@repo/ui/completion-sound";
 import { neverBusyAct } from "@repo/ui/confirm-state";
 import { GLYPH, PlayIcon, TrashIcon } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { type RenameWrite, useInlineRename } from "@repo/ui/use-inline-rename";
 import { ACTION_RESULT_STATUS } from "@repo/wire";
 import {
@@ -106,7 +106,6 @@ const SOUND_ACTS = [
 function toastRefused(words: string, cause: unknown): void {
   showToast({
     words,
-    replayUnmasked: true,
     tone: STATUS_TONE.DANGER,
     failure: { surface: FAILURE_SURFACE.SOUND_CLIP_WRITE, cause },
   });
@@ -274,7 +273,6 @@ function useNameDialog(
       <Dialog
         open={form.open}
         title={SOUND_WORDS.NAME_TITLE}
-        replayUnmasked
         busy={form.settling}
         initialFocus={field}
         onDismiss={form.dismiss}
@@ -290,7 +288,7 @@ function useNameDialog(
           />
         }
       >
-        <ReplayMask>
+        <ReplayPrivate>
           <TextField
             ref={field}
             label={SOUND_WORDS.NAME_LABEL}
@@ -301,7 +299,7 @@ function useNameDialog(
             onEnter={form.submit}
             onChange={setName}
           />
-        </ReplayMask>
+        </ReplayPrivate>
       </Dialog>
     );
 
@@ -382,7 +380,7 @@ function SoundRow({
       row={{
         leading: <PlaySound sound={sound} />,
         label: (
-          <ReplayMask>
+          <ReplayPrivate>
             <RenamableName
               value={rename.asked ?? sound.name}
               label={SOUND_WORDS.NAME_LABEL}
@@ -394,7 +392,7 @@ function SoundRow({
                 rename.end(value);
               }}
             />
-          </ReplayMask>
+          </ReplayPrivate>
         ),
       }}
     />
@@ -571,7 +569,6 @@ export function useYourSounds(view: SettingsRowsInput): YourSounds {
           confirm={remove}
           question={{
             title: SOUND_WORDS.DELETE_TITLE,
-            replayUnmasked: true,
             body: SOUND_WORDS.DELETE_BODY,
             verb: SOUND_WORDS.DELETE_VERB,
             running: SOUND_WORDS.DELETING,

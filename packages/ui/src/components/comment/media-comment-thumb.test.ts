@@ -3,7 +3,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { showsInReplay } from "../../session-replay-marks.js";
+import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import { MediaCommentThumb, mediaRegionThumbLayout } from "./media-comment-thumb.js";
 
 declare global {
@@ -130,7 +130,7 @@ describe("MediaCommentThumb", () => {
     expect(button).not.toBeNull();
     expect(img).not.toBeNull();
     expect(button?.getAttribute("aria-label")).toBe("Show on image");
-    expect(showsInReplay(img)).toBe(false);
+    expect(img?.closest(`.${REPLAY_PRIVATE}`)).not.toBeNull();
 
     act(() => button?.click());
     expect(onShow).toHaveBeenCalledTimes(1);

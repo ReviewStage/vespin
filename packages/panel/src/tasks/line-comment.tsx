@@ -5,7 +5,6 @@ import {
 } from "@repo/features/pull-request-write-wire";
 import { BUTTON_SIZE, BUTTON_VARIANT, Button, CARD_CORNER, CARD_PADDING, Card } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useState } from "react";
 import { type CommentLines, commentLinesLabel } from "./changes-model.js";
 import { CommentEditor, overCommentBound } from "./comment-editor.js";
@@ -113,7 +112,7 @@ export function LineComment({
           <>
             {headSha === undefined || writes.note?.kind === WRITE_NOTE.WORDS ? (
               <Button size={BUTTON_SIZE.COMPACT} onClick={onRefresh}>
-                <ReplayUnmask>{LINE_WORDS.REFRESH}</ReplayUnmask>
+                {LINE_WORDS.REFRESH}
               </Button>
             ) : null}
             <Button
@@ -122,7 +121,7 @@ export function LineComment({
               disabled={sending}
               onClick={onClose}
             >
-              <ReplayUnmask>{LINE_WORDS.CANCEL}</ReplayUnmask>
+              {LINE_WORDS.CANCEL}
             </Button>
             {holding ? null : (
               <Button
@@ -132,7 +131,7 @@ export function LineComment({
                 busyLabel={LINE_WORDS.SENDING}
                 onClick={() => send(REVIEW_COMMENT_MODE.REVIEW)}
               >
-                <ReplayUnmask>{LINE_WORDS.START}</ReplayUnmask>
+                {LINE_WORDS.START}
               </Button>
             )}
           </>

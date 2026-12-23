@@ -18,6 +18,7 @@ import {
   VisuallyHidden,
 } from "@repo/ui";
 import { landedMark } from "@repo/ui/landed";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { MessageSquareIcon } from "lucide-react";
 import type { AnimationEvent, ReactNode } from "react";
 import { Fold, FoldBody } from "../ai-elements/fold.js";
@@ -108,7 +109,7 @@ export function AnnotationCard({
     >
       {where === undefined ? null : (
         <div className="annotation-card-where flex min-w-0 border-b border-border text-caption text-muted-foreground">
-          {where}
+          <ReplayPrivate>{where}</ReplayPrivate>
         </div>
       )}
       <DisclosureFrame

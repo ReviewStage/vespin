@@ -35,7 +35,6 @@ function archiveChosenQuestion(several: boolean): DialogQuestion {
     ...archiveStopWords(several),
     running: "Stopping and archiving",
     loss: CONFIRM_LOSS.IRREVERSIBLE,
-    replayUnmasked: true,
   };
 }
 
@@ -52,7 +51,6 @@ function deleteChosenQuestion(count: number, archived: boolean): DialogQuestion 
     verb: `Permanently delete ${one ? TERM.AGENT.one : TERM.AGENT.many}`,
     running: "Deleting",
     loss: CONFIRM_LOSS.IRREVERSIBLE,
-    replayUnmasked: true,
   };
 }
 

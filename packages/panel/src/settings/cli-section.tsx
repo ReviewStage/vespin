@@ -39,7 +39,7 @@ import {
   Text,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { actMutation } from "../act-mutations.js";
@@ -263,7 +263,7 @@ function SignedInRow({
           },
         ]}
         row={{
-          label: <ReplayMask>{email}</ReplayMask>,
+          label: <ReplayPrivate>{email}</ReplayPrivate>,
         }}
       />
       <ConfirmDialog
@@ -273,7 +273,6 @@ function SignedInRow({
           ...CLI_SIGN_OUT_QUESTION,
           running: PAGE_LINE.SIGNING_OUT,
           loss: CONFIRM_LOSS.AFFECTS_OTHERS,
-          replayUnmasked: true,
         }}
       />
     </>

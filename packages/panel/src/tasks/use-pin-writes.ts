@@ -169,7 +169,6 @@ export function useSectionWrites(): PinWrites["onWriteSections"] {
     asked.then((changed) => {
       if (changed.kept) return;
       toast({
-        replayUnmasked: true,
         words: SECTION_WRITE_FAILED_NOTE,
         tone: STATUS_TONE.DANGER,
         failure: { surface: FAILURE_SURFACE.SECTION_WRITE, cause: changed.cause },
@@ -202,7 +201,6 @@ export function useAgentPinWrite(): PinWrites["onPinAgent"] {
       }
 
       toast({
-        replayUnmasked: true,
         words: pinned ? AGENT_PIN_FAILED_NOTES.PIN : AGENT_PIN_FAILED_NOTES.UNPIN,
         tone: STATUS_TONE.DANGER,
         failure: { surface: FAILURE_SURFACE.AGENT_PIN, cause: changed.cause, about: { agentId } },
@@ -246,7 +244,6 @@ export function usePinWrites(typedNames: () => TaskNames): PinWrites {
       }
 
       toast({
-        replayUnmasked: true,
         words: MARK_FAILED_NOTES[mark],
         tone: STATUS_TONE.DANGER,
         failure: { surface: FAILURE_SURFACE.TASK_MARK, cause: changed.cause, about: { taskId } },
@@ -261,7 +258,6 @@ export function usePinWrites(typedNames: () => TaskNames): PinWrites {
     askKept(sendRepositoryPin({ repository, pinned })).then((changed) => {
       if (changed.kept) return;
       toast({
-        replayUnmasked: true,
         words: pinned ? REPOSITORY_PIN_FAILED_NOTES.PIN : REPOSITORY_PIN_FAILED_NOTES.UNPIN,
         tone: STATUS_TONE.DANGER,
         failure: { surface: FAILURE_SURFACE.REPOSITORY_PIN, cause: changed.cause },
@@ -300,7 +296,6 @@ export function usePinWrites(typedNames: () => TaskNames): PinWrites {
       if (asked.every((answer) => answer.kept)) return;
       putBack?.();
       toast({
-        replayUnmasked: true,
         words: PIN_MOVE_FAILED_NOTE,
         tone: STATUS_TONE.DANGER,
         failure: { surface: FAILURE_SURFACE.PIN_MOVE, cause: firstNotKept(asked)?.cause },

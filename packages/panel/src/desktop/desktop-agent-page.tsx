@@ -22,7 +22,7 @@ import type { PagePlace } from "@repo/features/page-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { TRANSCRIPT_COPY } from "@repo/features/transcript-copy";
-import { managerShownPrivate } from "@repo/features/workspace-managers-model";
+import { isChiefOfStaff, managerShownPrivate } from "@repo/features/workspace-managers-model";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
   Badge,
@@ -52,7 +52,6 @@ import {
   whileKeptShown,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   agentTab,
   pageTab,
@@ -411,9 +410,7 @@ function OwnAgentHead({
     );
 
   const tag = managerShownPrivate(agent) ? (
-    <ReplayPrivate>
-      <Badge icon={<GLYPH.PRIVATE_CHANNEL />}>{PRIVATE_WORD}</Badge>
-    </ReplayPrivate>
+    <Badge icon={<GLYPH.PRIVATE_CHANNEL />}>{PRIVATE_WORD}</Badge>
   ) : undefined;
 
   return (
@@ -422,6 +419,7 @@ function OwnAgentHead({
         <Toolbar
           lead={lead}
           title={editing ? (rename.asked ?? label) : label}
+          titleReplayMasked={!isChiefOfStaff(agent)}
           titleMenu={{ contextMenu: titleMenu.contextMenu(), keyMenu: titleMenu.keyMenu }}
           titleEdit={titleEdit}
           tag={tag}
@@ -438,6 +436,7 @@ function OwnAgentHead({
           place={PHONE_PLACE}
           start={ownChief ? phoneStart : <PhoneBack back={away} />}
           title={editing ? (rename.asked ?? label) : label}
+          titleReplayMasked={!isChiefOfStaff(agent)}
           titleEdit={titleEdit}
           titleStart={editing ? undefined : lead}
           titleEnd={!editing && managerShownPrivate(agent) ? <PrivateLock /> : undefined}

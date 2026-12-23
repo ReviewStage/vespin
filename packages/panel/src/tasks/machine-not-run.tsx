@@ -6,6 +6,7 @@ import {
 } from "@repo/features/tool-call-model";
 import { NOTE_LINE_LOOK, NoteLine } from "@repo/ui";
 import { personActor } from "@repo/ui/actor-model";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import { ActorRef } from "../actor-ref.js";
 import { useThisMac } from "../machine-name.js";
@@ -33,13 +34,21 @@ function AnsweredOn({
       return (
         <>
           <ActorRef actor={personActor(machine.owner, members, readerId, former)} sentence />{" "}
-          declined it on {words}.
+          declined it on <ReplayPrivate>{words}</ReplayPrivate>.
         </>
       );
     case NOT_RUN_OUTCOME.UNANSWERED:
-      return <>Asked on {words}, and no one answered in time.</>;
+      return (
+        <>
+          Asked on <ReplayPrivate>{words}</ReplayPrivate>, and no one answered in time.
+        </>
+      );
     case NOT_RUN_OUTCOME.NO_ANSWER:
-      return <>{words} never said what came of it.</>;
+      return (
+        <>
+          <ReplayPrivate>{words}</ReplayPrivate> never said what came of it.
+        </>
+      );
     default:
       return null;
   }
@@ -56,7 +65,7 @@ export function MachineNotRunNote({
     <>
       {notRun.reason === "" ? null : (
         <NoteLine look={NOTE_LINE_LOOK.INSET} selectable data-tool-not-run="">
-          {notRun.reason}
+          <ReplayPrivate>{notRun.reason}</ReplayPrivate>
         </NoteLine>
       )}
       {machine === undefined || !ANSWERED_ON.has(notRun.outcome) ? null : (

@@ -57,7 +57,7 @@ function faceDrawing(face: ManagerFaceValue, working: boolean, maskId: string): 
   if (face.emoji !== undefined) {
     return (
       <span
-        className={`ui-manager-face-disc flex size-full items-center justify-center rounded-disc bg-current ${fill}`}
+        className={`ui-manager-face-disc flex size-full items-center justify-center overflow-hidden rounded-disc bg-current ${fill}`}
       >
         <span className="ui-manager-face-emoji font-emoji text-foreground">{face.emoji}</span>
       </span>

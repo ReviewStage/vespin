@@ -46,7 +46,6 @@ export interface CommandItem extends ComboboxOption {
   readonly keywords?: readonly string[] | undefined;
   readonly onSelect: () => void;
   readonly replayMasked?: boolean | undefined;
-  readonly replayPrivate?: boolean | undefined;
 }
 
 export interface CommandGroup {
@@ -55,7 +54,7 @@ export interface CommandGroup {
   readonly items: readonly CommandItem[];
   readonly note?: ReactNode;
   readonly act?: CommandGroupAct | undefined;
-  readonly labelPrivate?: boolean | undefined;
+  readonly labelMasked?: boolean | undefined;
 }
 
 const ROOM =
@@ -112,22 +111,12 @@ function matching(groups: readonly CommandGroup[], typed: string): readonly Comm
   }));
 }
 
-const CommandRow = memo(function CommandRow({
-  item,
-  unmasked,
-}: {
-  item: CommandItem;
-  unmasked: boolean;
-}): React.JSX.Element {
+const CommandRow = memo(function CommandRow({ item }: { item: CommandItem }): React.JSX.Element {
   const marked = (words: ReactNode) =>
-    words === undefined ? undefined : (
-      <ReplayWords unmasked={unmasked} masked={item.replayMasked} privately={item.replayPrivate}>
-        {words}
-      </ReplayWords>
-    );
+    words === undefined ? undefined : <ReplayWords masked={item.replayMasked}>{words}</ReplayWords>;
 
   const option =
-    unmasked || item.replayMasked === true || item.replayPrivate === true
+    item.replayMasked === true
       ? {
           ...item,
           label: marked(item.label),
@@ -176,19 +165,15 @@ function OwnKeys({ children }: { children: ReactNode }): React.JSX.Element {
 function GroupHeading({
   label,
   act,
-  replayUnmasked,
-  labelPrivate,
+  labelMasked,
 }: {
   label: string;
   act: CommandGroupAct | undefined;
-  replayUnmasked: boolean;
-  labelPrivate: boolean;
+  labelMasked: boolean;
 }): React.JSX.Element {
   const words = (
     <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.GROUP} className={HEADING}>
-      <ReplayWords unmasked={replayUnmasked} privately={labelPrivate}>
-        {label}
-      </ReplayWords>
+      <ReplayWords masked={labelMasked}>{label}</ReplayWords>
     </Text>
   );
 
@@ -199,17 +184,15 @@ function GroupHeading({
       {words}
       <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.GROUP}>
         <OwnKeys>
-          <ReplayWords unmasked={replayUnmasked}>
-            <TextButton
-              tone={TEXT_BUTTON_TONE.ACCENT}
-              lines={TEXT_BUTTON_LINES.WHOLE}
-              aria-label={act.heard}
-              keepFocus
-              onClick={act.onPress}
-            >
-              {act.label}
-            </TextButton>
-          </ReplayWords>
+          <TextButton
+            tone={TEXT_BUTTON_TONE.ACCENT}
+            lines={TEXT_BUTTON_LINES.WHOLE}
+            aria-label={act.heard}
+            keepFocus
+            onClick={act.onPress}
+          >
+            {act.label}
+          </TextButton>
         </OwnKeys>
       </Text>
     </span>
@@ -246,7 +229,6 @@ export interface CommandDialogProps {
   head?: ReactNode;
   inputRef?: Ref<HTMLInputElement> | undefined;
   onKeyDown?: ((event: React.KeyboardEvent<HTMLDivElement>) => void) | undefined;
-  replayUnmasked?: boolean | undefined;
   keepMounted?: boolean | undefined;
 }
 
@@ -270,7 +252,6 @@ export function CommandDialog({
   inputRef,
   onKeyDown,
   keepMounted = false,
-  replayUnmasked = false,
 }: CommandDialogProps): React.JSX.Element {
   const page = presentation === COMMAND_PRESENTATION.PAGE;
   const field = useRef<HTMLInputElement | null>(null);
@@ -375,13 +356,9 @@ export function CommandDialog({
           <Command.List asChild label={label}>
             <ComboboxListBox height={COMBOBOX_LIST_HEIGHT.FILL}>
               {loading !== undefined && rows === 0 ? (
-                <NoteLine status>
-                  <ReplayWords unmasked={replayUnmasked}>{loading}</ReplayWords>
-                </NoteLine>
+                <NoteLine status>{loading}</NoteLine>
               ) : standing.length === 0 ? (
-                <NoteLine>
-                  <ReplayWords unmasked={replayUnmasked}>{empty}</ReplayWords>
-                </NoteLine>
+                <NoteLine>{empty}</NoteLine>
               ) : null}
               {standing.map((group) => (
                 <Command.Group
@@ -391,14 +368,13 @@ export function CommandDialog({
                       <GroupHeading
                         label={group.label}
                         act={group.act}
-                        replayUnmasked={replayUnmasked}
-                        labelPrivate={group.labelPrivate === true}
+                        labelMasked={group.labelMasked === true}
                       />
                     )
                   }
                 >
                   {group.items.map((item) => (
-                    <CommandRow key={item.id} item={item} unmasked={replayUnmasked} />
+                    <CommandRow key={item.id} item={item} />
                   ))}
                   {group.note === undefined ? null : <div className={NOTE}>{group.note}</div>}
                 </Command.Group>

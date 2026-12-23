@@ -379,7 +379,7 @@ export function WorkspaceScreen({
     missing: () =>
       frame(
         <AdminPage title={WORKSPACE_TITLE} back={back} subject={id} controls={null}>
-          <NotFound replayUnmasked thing={NOT_FOUND_THING.WORKSPACE} />
+          <NotFound thing={NOT_FOUND_THING.WORKSPACE} />
         </AdminPage>,
       ),
     failed: (error) =>

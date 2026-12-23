@@ -13,7 +13,6 @@ export interface ToastAction {
   readonly label: string;
   readonly href?: string | undefined;
   readonly onPress: () => void;
-  readonly replayUnmasked?: boolean | undefined;
 }
 
 type ToastSaying =
@@ -22,13 +21,13 @@ type ToastSaying =
 
 export type ToastNotice = {
   readonly words: string;
+  readonly replayMasked?: boolean | undefined;
   readonly glyph?: (() => React.JSX.Element) | undefined;
   readonly mark?: MarkProvider;
   readonly chip?: ToastChip | undefined;
   readonly afterChip?: string | undefined;
   readonly detail?: string;
   readonly subject?: string;
-  readonly replayUnmasked?: boolean | undefined;
   readonly onDismiss?: () => void;
   readonly onGone?: () => void;
 } & ToastSaying &

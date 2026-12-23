@@ -26,7 +26,7 @@ import {
   useMinute,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { mutationOptions, useMutation } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
@@ -99,14 +99,14 @@ export function TokenFacts({
   const now = useMinute();
 
   if (token.sending === true) {
-    return <ReplayMask>{`${PASTE_WORDS.RUNNING} ending ${token.hint}`}</ReplayMask>;
+    return <ReplayPrivate>{`${PASTE_WORDS.RUNNING} ending ${token.hint}`}</ReplayPrivate>;
   }
 
   const status = statusLabel(token.status);
 
   return (
     <>
-      <ReplayMask>{expiryLine(token.expiresAt, now)}</ReplayMask>
+      <ReplayPrivate>{expiryLine(token.expiresAt, now)}</ReplayPrivate>
       {status === undefined ? null : <Problem>{status}</Problem>}
     </>
   );
@@ -164,7 +164,6 @@ export function useGitHubTokenDisconnect() {
           verb: "Disconnect token",
           running: "Disconnecting",
           loss: CONFIRM_LOSS.IRREVERSIBLE,
-          replayUnmasked: true,
         }}
       />
     ),
@@ -272,7 +271,6 @@ export function GitHubTokenDialog({
       open={open}
       title="Personal access token"
       size={DIALOG_SIZE.WIDE}
-      replayUnmasked
       busy={saving}
       initialFocus={field}
       onDismiss={() => {

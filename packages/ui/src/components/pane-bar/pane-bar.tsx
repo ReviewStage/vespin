@@ -59,7 +59,6 @@ const PATH = "ui-pane-bar-path flex min-w-0 -ml-breadcrumb-pill-inline";
 export interface PaneBarMenu {
   readonly thing: string;
   readonly groups: readonly (readonly MenuEntry[])[];
-  readonly replayUnmasked?: boolean | undefined;
 }
 
 function BarMenu({
@@ -78,7 +77,6 @@ function BarMenu({
           menu={drop.drawn}
           groups={menu.groups}
           onClose={drop.close}
-          replayUnmasked={menu.replayUnmasked}
         />
       )}
     </>
@@ -115,8 +113,8 @@ export function PaneBar({
   start,
   mark,
   title,
+  titleReplayMasked,
   path,
-  titleReplayUnmasked = false,
   detail,
   middle,
   actions,
@@ -127,7 +125,7 @@ export function PaneBar({
   size?: PaneBarSize | undefined;
   start?: ReactNode;
   mark?: ReactNode;
-  titleReplayUnmasked?: boolean | undefined;
+  titleReplayMasked?: boolean | undefined;
   detail?: ReactNode;
   middle?: ReactNode;
   actions?: ReactNode;
@@ -147,7 +145,7 @@ export function PaneBar({
       hint={wholeWordsHint(title)}
       words={title}
     >
-      <ReplayWords unmasked={titleReplayUnmasked}>{title}</ReplayWords>
+      <ReplayWords masked={titleReplayMasked}>{title}</ReplayWords>
     </OneLine>
   ) : null;
 

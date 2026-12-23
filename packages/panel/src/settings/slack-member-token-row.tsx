@@ -4,7 +4,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { SlackMemberTokenAnswer } from "@repo/features/slack-member-token-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { BUTTON_VARIANT, Button, SettingsRow } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -111,10 +111,10 @@ export function SlackMemberTokenRow({
   return (
     <SettingsRow
       leading={SLACK_MARK}
-      label={<ReplayMask>{label}</ReplayMask>}
+      label={<ReplayPrivate>{label}</ReplayPrivate>}
       description={
         <>
-          <ReplayMask>{place}</ReplayMask>
+          <ReplayPrivate>{place}</ReplayPrivate>
           {` · ${descriptionOf(connected, failed, throughAgents) ?? ""}`}
         </>
       }

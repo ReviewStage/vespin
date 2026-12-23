@@ -263,7 +263,6 @@ function agentTabs(input: {
                 name: undefined,
                 agent: { model: pending?.model ?? "", status: AGENT_STATUS.STARTING },
               }),
-              labelReplayUnmasked: true,
             }),
             close: undefined,
           },
@@ -284,7 +283,6 @@ function agentTabs(input: {
             look: look(draftTab(draft), {
               ...tabLook({ kind: TAB_KIND.DRAFT }),
               glyphless: true,
-              labelReplayUnmasked: true,
               endMark: draftHolds && !chosen(draftTab(draft)) ? <DraftMark /> : undefined,
             }),
             close: () => {
@@ -611,7 +609,7 @@ export function TaskTopbar({
       <Toolbar
         lead={details === undefined ? look?.icon : undefined}
         title={renaming ? (rename.asked ?? task.name) : task?.name}
-        titleReplayPrivate
+        titleReplayMasked
         titleEdit={
           renaming
             ? {

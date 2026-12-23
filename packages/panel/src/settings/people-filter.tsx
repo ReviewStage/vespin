@@ -109,7 +109,6 @@ export function PeopleFilter({
           menu={menu.drawn}
           heading={field}
           groups={[rows]}
-          replayUnmasked
           onClose={menu.close}
         />
       )}

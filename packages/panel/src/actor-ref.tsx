@@ -55,7 +55,7 @@ import {
 } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
 import { MANAGER_FACE_SIZE, ManagerFace, type ManagerFaceSize } from "@repo/ui/manager-face";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { HistoryIcon, type LucideIcon, UserRoundIcon, UserRoundXIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { ActorAgentCard } from "./actor-agent-card.js";
@@ -541,7 +541,7 @@ export function YouBadge(): React.JSX.Element {
 export function PersonName({ name, you }: { name: string; you: boolean }): React.JSX.Element {
   return (
     <span className="actor-card-name inline-flex items-center gap-item-gap">
-      <ReplayMask>{name}</ReplayMask>
+      <ReplayPrivate>{name}</ReplayPrivate>
       {you ? <YouBadge /> : null}
     </span>
   );

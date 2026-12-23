@@ -33,7 +33,7 @@ import {
   Text,
   useConfirmDialog,
 } from "@repo/ui";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
@@ -52,7 +52,7 @@ function MoveLine({ parts }: { parts: readonly MovePart[] }): React.JSX.Element 
         part.kind === MOVE_PART.WORDS ? (
           part.text
         ) : (
-          <ReplayMask key={index}>{part.name}</ReplayMask>
+          <ReplayPrivate key={index}>{part.name}</ReplayPrivate>
         ),
       )}
     </>
@@ -81,9 +81,9 @@ function WorkspaceChoices({
     label: workspace.name,
     detail: moveTargetLine(workspace, repository, personalId),
     mark: (
-      <ReplayMask>
+      <ReplayPrivate>
         <WorkspaceTile workspace={workspace} size={TILE_SIZE.ROW} />
-      </ReplayMask>
+      </ReplayPrivate>
     ),
     disabled: !workspaceTakesTask(workspace, repository),
     replayMasked: true,
@@ -148,37 +148,35 @@ function MoveTaskCard({
       }
     >
       <div className="move-dialog flex min-h-0 flex-col gap-block-gap">
-        <ReplayUnmask>
-          <WorkspaceChoices
-            workspaces={workspaces}
-            personalId={personalId}
-            repository={task.repository}
-            chosen={chosen}
-            disabled={form.settling}
-            first={first}
-            onChoose={onChoose}
-          />
-          {chosen === undefined ? (
-            task.repository === null ? null : (
-              <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-                <ReplayMask>{moveNoneTakesWords(task.repository)}</ReplayMask>
-              </Text>
-            )
-          ) : (
-            <ul className="move-effects m-0 grid gap-tight-gap rounded-control bg-muted p-card-inset-snug pl-ui-24 text-body-foreground text-caption">
-              <li>
-                <MoveLine parts={moveLossParts(from, chosen)} />
-              </li>
-              <li>
-                <MoveLine parts={moveGainParts(chosen)} />
-              </li>
-              <li>
-                <MoveLine parts={moveAgentsParts(chosen)} />
-              </li>
-            </ul>
-          )}
-          <ErrorLine level={ANNOUNCE.ALERT} error={replayMaskedError(form.refusal)} />
-        </ReplayUnmask>
+        <WorkspaceChoices
+          workspaces={workspaces}
+          personalId={personalId}
+          repository={task.repository}
+          chosen={chosen}
+          disabled={form.settling}
+          first={first}
+          onChoose={onChoose}
+        />
+        {chosen === undefined ? (
+          task.repository === null ? null : (
+            <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+              <ReplayPrivate>{moveNoneTakesWords(task.repository)}</ReplayPrivate>
+            </Text>
+          )
+        ) : (
+          <ul className="move-effects m-0 grid gap-tight-gap rounded-control bg-muted p-card-inset-snug pl-ui-24 text-body-foreground text-caption">
+            <li>
+              <MoveLine parts={moveLossParts(from, chosen)} />
+            </li>
+            <li>
+              <MoveLine parts={moveGainParts(chosen)} />
+            </li>
+            <li>
+              <MoveLine parts={moveAgentsParts(chosen)} />
+            </li>
+          </ul>
+        )}
+        <ErrorLine level={ANNOUNCE.ALERT} error={replayMaskedError(form.refusal)} />
       </div>
     </Dialog>
   );

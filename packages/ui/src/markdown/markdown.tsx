@@ -9,6 +9,7 @@ import type {
   UrlTransform,
 } from "streamdown";
 import { LANDED_FAILURE, LazyBoundary } from "../components/lazy-boundary/lazy-boundary.js";
+import { ReplayPrivate } from "../session-replay-marks.js";
 import { markdownClass } from "./markdown-class.js";
 import { landDrawn, landedDrawn, markdownLoaded } from "./markdown-load.js";
 import type { MarkdownTaskBox, MarkdownTaskTick } from "./markdown-tasks.js";
@@ -123,7 +124,11 @@ const LazyDrawn = lazy(() => landDrawn().then((drawn) => ({ default: drawn.Markd
 
 function WordsBeforeMarkdown({ words, look, className }: MarkdownProps): React.JSX.Element {
   if (look === MARKDOWN_LOOK.INLINE || look === MARKDOWN_LOOK.TRANSCRIPT_LINE) {
-    return <span className={className}>{plainWords(words)}</span>;
+    return (
+      <ReplayPrivate>
+        <span className={className}>{plainWords(words)}</span>
+      </ReplayPrivate>
+    );
   }
 
   return (

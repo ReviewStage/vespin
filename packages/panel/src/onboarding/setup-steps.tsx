@@ -36,7 +36,7 @@ import {
   ProductMark,
   useConfirmDialog,
 } from "@repo/ui";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -157,11 +157,7 @@ export function useSetupGate(
 export function SetupSteps(props: SetupStepsProps): React.JSX.Element {
   useHoldExpiredServerToasts();
 
-  return (
-    <ReplayUnmask>
-      <SetupStep {...props} />
-    </ReplayUnmask>
-  );
+  return <SetupStep {...props} />;
 }
 
 interface SetupStepsProps {
@@ -377,9 +373,9 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
           joinedTeam === undefined ? (
             <ProductMark />
           ) : (
-            <ReplayMask>
+            <ReplayPrivate>
               <WorkspaceTile workspace={joinedTeam} size={TILE_SIZE.PAGE} />
-            </ReplayMask>
+            </ReplayPrivate>
           )
         }
         exit={exit}
@@ -389,7 +385,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
           ) : (
             <>
               {JOINING_WORDS.TITLE}
-              <ReplayMask>{joinedTeam.name}</ReplayMask>
+              <ReplayPrivate>{joinedTeam.name}</ReplayPrivate>
             </>
           )
         }
@@ -397,7 +393,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
           inviter === undefined ? undefined : (
             <>
               {JOINING_WORDS.INVITED_BY}
-              <ReplayMask>{inviter}</ReplayMask>
+              <ReplayPrivate>{inviter}</ReplayPrivate>
             </>
           )
         }
@@ -546,7 +542,6 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
           verb: TEAM_DELETE_WORDS.VERB,
           running: TEAM_DELETE_WORDS.RUNNING,
           loss: CONFIRM_LOSS.IRREVERSIBLE,
-          replayUnmasked: true,
           titleReplayMasked: true,
         }}
       >

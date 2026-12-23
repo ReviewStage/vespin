@@ -11,7 +11,6 @@ import {
   SettingsRow,
   SkeletonRegion,
 } from "@repo/ui";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { unreadShown } from "../failure-report.js";
 import { useIntegrationStatuses } from "../integration-statuses.js";
 import { useOpenSettings } from "../open-settings.js";
@@ -30,13 +29,11 @@ function UnreadServersRow({
   if (failed) {
     return (
       <SettingsRow
-        label={<ReplayUnmask>{MCP_SERVER_LABEL.many}</ReplayUnmask>}
+        label={MCP_SERVER_LABEL.many}
         below={() => (
-          <ReplayUnmask>
-            <ErrorState onRetry={onRetry} failure={unreadShown(readFailure)}>
-              Couldn't load your connected MCP servers.
-            </ErrorState>
-          </ReplayUnmask>
+          <ErrorState onRetry={onRetry} failure={unreadShown(readFailure)}>
+            Couldn't load your connected MCP servers.
+          </ErrorState>
         )}
       />
     );
@@ -47,7 +44,7 @@ function UnreadServersRow({
 
 function ServersRowSkeleton(): React.JSX.Element {
   return (
-    <SettingsRow label={<ReplayUnmask>{MCP_SERVER_LABEL.many}</ReplayUnmask>}>
+    <SettingsRow label={MCP_SERVER_LABEL.many}>
       {() => (
         <SkeletonRegion label={loadingWords("your connected MCP servers")}>
           <SettingsControlSkeleton control={SETTINGS_SKELETON_CONTROL.SELECT} />
@@ -105,10 +102,7 @@ export function OwnServersRow({
   });
 
   return (
-    <SettingsRow
-      label={<ReplayUnmask>{MCP_SERVER_LABEL.many}</ReplayUnmask>}
-      description={words.note}
-    >
+    <SettingsRow label={MCP_SERVER_LABEL.many} description={words.note}>
       {() => (
         <AgentServersButton
           servers={{
@@ -118,11 +112,7 @@ export function OwnServersRow({
             onOpenSettings: () => openSettings({ page: SETTINGS_VIEW.CONNECTED_ACCOUNTS }),
           }}
           statuses={statuses}
-          face={
-            <ChipName>
-              <ReplayUnmask>{words.face}</ReplayUnmask>
-            </ChipName>
-          }
+          face={<ChipName>{words.face}</ChipName>}
         />
       )}
     </SettingsRow>

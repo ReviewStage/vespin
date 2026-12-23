@@ -39,7 +39,7 @@ import {
   TEXT_VARIANT,
   Text,
 } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { queryOptions, useMutation, useQuery } from "@tanstack/react-query";
 import { createStore, useSelector } from "@tanstack/react-store";
 import { useCallback, useState } from "react";
@@ -94,7 +94,6 @@ function AskDialog({
     <Dialog
       open
       title={hostConnectQuestion(box)}
-      replayUnmasked
       titleReplayMasked
       busy={settled}
       onDismiss={settled ? () => undefined : onClose}
@@ -128,13 +127,13 @@ function AskDialog({
                 <DeviceGlyph device={box} />
               </SettingsRowMark>
             }
-            label={<ReplayMask>{hostShownName(box)}</ReplayMask>}
-            description={<ReplayMask>{hostBoxFacts(box)}</ReplayMask>}
+            label={<ReplayPrivate>{hostShownName(box)}</ReplayPrivate>}
+            description={<ReplayPrivate>{hostBoxFacts(box)}</ReplayPrivate>}
           />
         </SettingsSection>
         <Text>{WORDS.MATCH}</Text>
         <Text variant={TEXT_VARIANT.SECTION} font={TEXT_FONT.MONO}>
-          <ReplayMask>{shownHostUserCode(code)}</ReplayMask>
+          <ReplayPrivate>{shownHostUserCode(code)}</ReplayPrivate>
         </Text>
         <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
           {hostCodeExpiryText(box.expiresAt)}
@@ -170,7 +169,6 @@ function EndedDialog({
     <Dialog
       open
       title={title}
-      replayUnmasked
       titleReplayMasked={titleReplayMasked}
       onDismiss={onClose}
       actions={<DialogActions onDone={onClose} />}
@@ -193,7 +191,6 @@ function ReadingDialog({
     <Dialog
       open
       title={WORDS.TITLE}
-      replayUnmasked
       onDismiss={onClose}
       actions={unread ? <DialogActions onDone={onClose} /> : undefined}
     >

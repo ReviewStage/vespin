@@ -40,7 +40,7 @@ import {
   Text,
   TextButton,
 } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { ShownWorkspaceProvider } from "../current-workspace.js";
@@ -125,9 +125,9 @@ function NoMatchNote({ query }: { query: string }): React.JSX.Element {
   useAnnounceShown(ANNOUNCE.POLITE, words);
 
   return (
-    <ReplayMask>
+    <ReplayPrivate>
       <SettingsEmpty>{words}</SettingsEmpty>
-    </ReplayMask>
+    </ReplayPrivate>
   );
 }
 

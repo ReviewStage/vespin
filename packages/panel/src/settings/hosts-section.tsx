@@ -59,7 +59,7 @@ import {
   useSecond,
 } from "@repo/ui";
 import { LANDED, land } from "@repo/ui/landed";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -230,7 +230,7 @@ function HostRow({
       actions={[]}
       row={{
         leading: <MachineMark platform={host.platform} standing={standingOf(host, book, joined)} />,
-        label: <ReplayMask>{label}</ReplayMask>,
+        label: <ReplayPrivate>{label}</ReplayPrivate>,
         description: <StandingLine host={host} book={book} joined={joined} />,
         landed: joined,
         end: chevron,
@@ -308,7 +308,7 @@ function ThisMacRow({
         actions={[]}
         row={{
           leading: <MachineMark platform={DEVICE_PLATFORM.DARWIN} standing={standing} />,
-          label: <ReplayUnmask>{THIS_MAC}</ReplayUnmask>,
+          label: THIS_MAC,
           description,
           end: chevron,
         }}
@@ -363,7 +363,6 @@ function ThisMacAgentsRow({
         </SettingsRowMark>
       }
       label={MACHINE_SETTINGS_WORDS.RUNS_AGENTS_SWITCH}
-      labelReplayUnmasked
       checked={on}
       onChange={onChange}
     />
@@ -391,7 +390,6 @@ function RemoveHostDialog({
       question={{
         ...removeMachineQuestion(asked?.label ?? ""),
         loss: CONFIRM_LOSS.IRREVERSIBLE,
-        replayUnmasked: true,
         titleReplayMasked: true,
       }}
     >
@@ -441,7 +439,7 @@ function AddHostSection({
       {joined === undefined ? null : (
         <SettingsLine>
           <SettingsRowStateLine state={SETTINGS_ROW_STATE.PLAIN}>
-            <ReplayMask>{joined}</ReplayMask> {WORDS.CONNECTED}
+            <ReplayPrivate>{joined}</ReplayPrivate> {WORDS.CONNECTED}
           </SettingsRowStateLine>
         </SettingsLine>
       )}
@@ -553,7 +551,6 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
         if (answer !== undefined && !("failure" in answer)) return;
         showToast({
           words: turnOnFailedWords(answer),
-          replayUnmasked: true,
           tone: STATUS_TONE.DANGER,
           failure: { surface: FAILURE_SURFACE.THIS_MAC_SET, cause: answer },
         });
@@ -580,7 +577,6 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
   const stillListedSaid = () =>
     showToast({
       words: THIS_MAC_WORDS.STILL_LISTED,
-      replayUnmasked: true,
       tone: STATUS_TONE.ATTENTION,
     });
 
@@ -850,7 +846,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
       <ConfirmDialog
         open
         confirm={turningOff}
-        question={{ ...THIS_MAC_REMOVE, loss: CONFIRM_LOSS.IRREVERSIBLE, replayUnmasked: true }}
+        question={{ ...THIS_MAC_REMOVE, loss: CONFIRM_LOSS.IRREVERSIBLE }}
       >
         {keptMac !== undefined && agentFolders === 0 ? (
           <Text tone={TEXT_TONE.MUTED}>{KEPT_DEVICE_VMS_WORDS}</Text>

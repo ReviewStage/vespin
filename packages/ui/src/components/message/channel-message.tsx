@@ -10,7 +10,7 @@ import type { ReactNode } from "react";
 import { GLYPH } from "../../icons/glyph-registry.js";
 import { PencilLineIcon } from "../../icons/icons.js";
 import { ChevronRightIcon } from "../../icons/lucide-glyphs.js";
-import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
+import { REPLAY_PRIVATE, ReplayPrivate } from "../../session-replay-marks.js";
 import { type ContextMenuProps, withContextMenu, yieldingToInner } from "../menu/context-menu.js";
 import { MetaReason, type MetaReasonValue, MetaReasonWords } from "../meta-reason/meta-reason.js";
 import { OneLine } from "../one-line/one-line.js";
@@ -55,7 +55,9 @@ function PinnedLine({ words, by }: { words: string; by: ReactNode }): React.JSX.
   return (
     <span className="ui-channel-message-pinned flex min-w-0 basis-full items-center gap-icon-gap-compact ps-channel-text text-caption text-muted-foreground [&_svg]:size-caption-glyph [&_svg]:flex-none [&_svg]:text-attention">
       <GLYPH.PIN aria-hidden="true" />
-      <OneLine>{words}</OneLine>
+      <OneLine>
+        <ReplayPrivate>{words}</ReplayPrivate>
+      </OneLine>
       {by}
     </span>
   );

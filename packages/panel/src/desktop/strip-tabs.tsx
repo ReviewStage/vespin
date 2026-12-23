@@ -327,8 +327,7 @@ export interface TabLook {
   icon: React.JSX.Element;
   glyphless?: boolean | undefined;
   label: string;
-  labelReplayUnmasked?: boolean | undefined;
-  labelReplayPrivate?: boolean | undefined;
+  labelReplayMasked?: boolean | undefined;
   detail?: string | undefined;
   detailTone?: StatusTone | undefined;
   endMark?: React.JSX.Element | undefined;
@@ -409,7 +408,7 @@ export function DoorsHead({
       size={PANE_BAR_SIZE.HEAD}
       mark={look.glyphless === true ? undefined : look.icon}
       title={look.label}
-      titleReplayUnmasked={look.labelReplayUnmasked}
+      titleReplayMasked={look.labelReplayMasked}
       actions={
         actions === undefined && content.length === 0 ? undefined : (
           <>

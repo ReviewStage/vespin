@@ -468,7 +468,7 @@ export function AccountScreen({
     missing: () =>
       frame(
         <AdminPage title={ACCOUNT_TITLE} back={back} subject={id} note={note} controls={controls}>
-          <NotFound replayUnmasked thing={NOT_FOUND_THING.ACCOUNT} />
+          <NotFound thing={NOT_FOUND_THING.ACCOUNT} />
         </AdminPage>,
       ),
     failed: (error) =>

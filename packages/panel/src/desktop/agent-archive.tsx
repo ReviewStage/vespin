@@ -30,7 +30,6 @@ const ARCHIVE_QUESTION: DialogQuestion = {
   ...archiveStopWords(false),
   running: "Stopping and archiving",
   loss: CONFIRM_LOSS.IRREVERSIBLE,
-  replayUnmasked: true,
 };
 
 function useArchivePress(agents: AgentsControl) {

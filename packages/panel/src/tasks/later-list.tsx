@@ -27,7 +27,7 @@ import {
   useMinute,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   type InboxThreadStripTab,
   inboxThreadTab,
@@ -104,13 +104,7 @@ function LaterListSkeleton(): React.JSX.Element {
 }
 
 function LaterEmpty({ children }: { children: string }): React.JSX.Element {
-  return (
-    <ReplayUnmask>
-      <EmptyState replayUnmasked icon={<GLYPH.TIME />}>
-        {children}
-      </EmptyState>
-    </ReplayUnmask>
-  );
+  return <EmptyState icon={<GLYPH.TIME />}>{children}</EmptyState>;
 }
 
 function LaterSectionRows({
@@ -135,39 +129,37 @@ function LaterSectionRows({
   const label = LATER_SECTION_LABEL[section];
 
   return (
-    <ReplayUnmask>
-      <GroupHeader
-        look={GROUP_LOOK.SECTION}
-        label={label}
-        count={{ value: rows.length }}
-        fold={{ open, onOpenChange: (opened: boolean) => onOpenChange(section, opened) }}
-      >
-        <ReplayMask>
-          <GroupSectionBody>
-            <List label={label}>
-              {rows.map((row) => (
-                <LaterRow
-                  key={row.id}
-                  row={row}
-                  now={now}
-                  doors={{
-                    onRemind: (at) => writes.change(laterTimed(row, at)),
-                    onPick: (anchor) =>
-                      picker.pick(
-                        anchor,
-                        (at) => writes.change(laterTimed(row, at)),
-                        row.remindAt ?? undefined,
-                      ),
-                    onRemove: () => writes.remove(row.id),
-                    onOpen: () => onOpen(row),
-                  }}
-                />
-              ))}
-            </List>
-          </GroupSectionBody>
-        </ReplayMask>
-      </GroupHeader>
-    </ReplayUnmask>
+    <GroupHeader
+      look={GROUP_LOOK.SECTION}
+      label={label}
+      count={{ value: rows.length }}
+      fold={{ open, onOpenChange: (opened: boolean) => onOpenChange(section, opened) }}
+    >
+      <ReplayPrivate>
+        <GroupSectionBody>
+          <List label={label}>
+            {rows.map((row) => (
+              <LaterRow
+                key={row.id}
+                row={row}
+                now={now}
+                doors={{
+                  onRemind: (at) => writes.change(laterTimed(row, at)),
+                  onPick: (anchor) =>
+                    picker.pick(
+                      anchor,
+                      (at) => writes.change(laterTimed(row, at)),
+                      row.remindAt ?? undefined,
+                    ),
+                  onRemove: () => writes.remove(row.id),
+                  onOpen: () => onOpen(row),
+                }}
+              />
+            ))}
+          </List>
+        </GroupSectionBody>
+      </ReplayPrivate>
+    </GroupHeader>
   );
 }
 

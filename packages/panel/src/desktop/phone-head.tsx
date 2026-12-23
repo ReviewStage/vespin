@@ -66,7 +66,7 @@ export interface PhoneHeadSlots {
   titleStart?: React.ReactNode;
   titleEnd?: React.ReactNode;
   titleEdit?: ToolbarTitleEdit | undefined;
-  titleReplayUnmasked?: boolean | undefined;
+  titleReplayMasked?: boolean | undefined;
   pickUp?: ToolbarPickUp | undefined;
   tag?: React.ReactNode;
   end: React.ReactNode;
@@ -80,7 +80,7 @@ export function phoneBar({
   titleStart,
   titleEnd,
   titleEdit,
-  titleReplayUnmasked,
+  titleReplayMasked,
   pickUp,
   tag,
   end,
@@ -97,7 +97,7 @@ export function phoneBar({
     titleStart,
     titleEnd,
     titleEdit,
-    titleReplayUnmasked,
+    titleReplayMasked,
     pickUp,
     tag,
     actions: end,
@@ -153,13 +153,11 @@ export function PlaceMore({
   shown,
   groups,
   ends,
-  replayUnmasked,
 }: {
   thing: string;
   shown: boolean;
   groups: (opener: HTMLElement) => readonly (readonly MenuEntry[])[];
   ends?: (() => MenuEnds | undefined) | undefined;
-  replayUnmasked?: boolean | undefined;
 }): React.JSX.Element {
   const menu = useMenu(shown);
   const drawn = menu.drawn === undefined ? undefined : ends?.();
@@ -175,7 +173,6 @@ export function PlaceMore({
           footer={drawn?.footer}
           groups={groups(menu.drawn.opener)}
           onClose={menu.close}
-          replayUnmasked={replayUnmasked}
         />
       )}
     </>

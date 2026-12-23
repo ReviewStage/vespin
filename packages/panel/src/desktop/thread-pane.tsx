@@ -85,7 +85,6 @@ export function ThreadPane({
           ) : undefined
         }
         title={TAB_WORDS.THREAD}
-        titleReplayUnmasked
         detail={detail}
         end={
           <>

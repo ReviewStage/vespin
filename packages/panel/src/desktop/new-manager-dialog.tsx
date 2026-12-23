@@ -286,7 +286,6 @@ function ManagerCard({
       title={words.title}
       subtitle={words.subtitle}
       size={DIALOG_SIZE.SPLIT}
-      replayUnmasked
       busy={form.settling}
       refused={form.refusal !== undefined}
       initialFocus={field}
@@ -483,7 +482,6 @@ export function useNewManagerDialog({
           action: {
             label: EDIT_AGAIN,
             onPress: () => editAgain(sent),
-            replayUnmasked: true,
           },
           persists: true,
         });

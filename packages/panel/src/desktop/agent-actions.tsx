@@ -374,7 +374,6 @@ export function useAgentActions(
       if (!("failure" in answer)) return;
 
       toastFailure({
-        replayUnmasked: true,
         words: MANAGER_FACE_FAILED,
         surface: FAILURE_SURFACE.MANAGER_FACE,
         cause: answer,

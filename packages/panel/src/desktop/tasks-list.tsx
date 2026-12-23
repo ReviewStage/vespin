@@ -82,7 +82,7 @@ import {
 } from "@repo/ui";
 import { actorName, creatorActor, DELETED_ACCOUNT_ACTOR } from "@repo/ui/actor-model";
 import { GLYPH, ListTodoIcon, PinIcon } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   useVirtualRuns,
   VIRTUAL_ROW_KEY_ATTRIBUTE,
@@ -323,7 +323,7 @@ function groupHead(
       return {
         icon:
           section?.icon?.kind === TASK_SECTION_ICON_KIND.EMOJI ? (
-            <ReplayMask>{glyph}</ReplayMask>
+            <ReplayPrivate>{glyph}</ReplayPrivate>
           ) : (
             glyph
           ),
@@ -361,7 +361,7 @@ function groupHead(
       return head.assigneeId === null
         ? { icon: <UnassignedMark size={ACTOR_SIZE.MARK} decorative />, name: NO_ASSIGNEE_WORDS }
         : {
-            icon: <ReplayMask>{people.assigneeMark(head.assigneeId)}</ReplayMask>,
+            icon: <ReplayPrivate>{people.assigneeMark(head.assigneeId)}</ReplayPrivate>,
             name: people.assigneeName(head.assigneeId),
             masked: true,
           };
@@ -385,7 +385,7 @@ function groupHead(
             name: NO_CREATOR,
           }
         : {
-            icon: <ReplayMask>{people.creatorMark(head.creatorId)}</ReplayMask>,
+            icon: <ReplayPrivate>{people.creatorMark(head.creatorId)}</ReplayPrivate>,
             name: people.creatorName(head.creatorId),
             masked: true,
           };
@@ -621,7 +621,7 @@ const TasksPageRow = memo(function TasksPageRow({
                 truncate
                 className="tasks-list-maker max-w-tasks-list-maker"
               >
-                <ReplayMask>{actorName(maker.actor)}</ReplayMask>
+                <ReplayPrivate>{actorName(maker.actor)}</ReplayPrivate>
               </Text>
             )}
             <CreatorFace task={task} onOpen={onOpen} />
@@ -754,7 +754,7 @@ function TasksListGroup({
     >
       {titled ? (
         <GroupHeader
-          label={head.masked === true ? <ReplayMask>{head.name}</ReplayMask> : head.name}
+          label={head.masked === true ? <ReplayPrivate>{head.name}</ReplayPrivate> : head.name}
           glyph={head.icon}
           tooltip={head.hint === head.name ? undefined : head.hint}
           fold={sidebarFold(folded, onToggle)}

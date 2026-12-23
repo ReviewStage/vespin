@@ -130,7 +130,6 @@ function ChoosingMail(): React.JSX.Element {
     <div className="catalog-column">
       <Toolbar
         title={count === 0 ? "Inbox" : `${count} selected`}
-        titleReplayUnmasked
         actions={
           <SelectionToolbar
             count={count}
