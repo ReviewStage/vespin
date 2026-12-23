@@ -778,7 +778,12 @@ function desktopEntries(
   if (more.length === 0) {
     return [
       {
-        row: { ...base, terms: [only.owner.name] },
+        row: {
+          ...base,
+          terms: [only.owner.name],
+          disabled: only.unavailable,
+          replayMasked: only.unavailable !== undefined,
+        },
         onPick: () => browsers.onDesktop(only.agentId),
       },
     ];
@@ -786,9 +791,10 @@ function desktopEntries(
 
   const submenu = {
     label: "Open the desktop of",
-    rows: browsers.agents.map(({ agentId, agent, owner }) => ({
+    rows: browsers.agents.map(({ agentId, agent, owner, unavailable }) => ({
       id: agentId,
       label: owner.name,
+      disabled: unavailable,
       icon: owner.icon,
       end: agentEndMark(agent, true),
       card: agentRowCard(agent, owner.name, cards),
