@@ -332,6 +332,7 @@ const findUnresolvedConnections = SqlSchema.findAll({
         .innerJoin(
           integrationConnection,
           and(
+            eq(integrationConnection.organizationId, member.organizationId),
             eq(integrationConnection.userId, member.userId),
             eq(integrationConnection.provider, INTEGRATION_PROVIDER.SLACK),
             eq(integrationConnection.status, INTEGRATION_ROW_STATUS.CONNECTED),

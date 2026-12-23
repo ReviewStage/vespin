@@ -22,6 +22,7 @@ export const integrationProviderParamsSchema = EffectSchema.Struct({
   provider: integrationProviderSchema,
   connection: EffectSchema.optionalKey(integrationConnectionNameSchema),
   add: EffectSchema.optionalKey(EffectSchema.Boolean),
+  workspaceId: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type IntegrationProviderParams = typeof integrationProviderParamsSchema.Type;
@@ -30,6 +31,7 @@ export const integrationRenameParamsSchema = EffectSchema.Struct({
   provider: integrationProviderSchema,
   connection: integrationConnectionNameSchema,
   label: EffectSchema.String.check(EffectSchema.isMaxLength(INTEGRATION_LABEL_MAX)),
+  workspaceId: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type IntegrationRenameParams = typeof integrationRenameParamsSchema.Type;

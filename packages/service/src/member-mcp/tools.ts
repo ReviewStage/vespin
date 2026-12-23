@@ -363,6 +363,7 @@ import {
   removeSkill,
 } from "../installed-skills/installed-skills.js";
 import type { IntegrationConnect } from "../integrations/integration-connect.js";
+import type { IntegrationOwner } from "../integrations/integration-store.js";
 import { hostedKeyRing } from "../orpc/base.js";
 import type { PageLinks } from "../pages/page-links.js";
 import type { ModelCatalog, OfferedModel } from "../providers/model-catalog.js";
@@ -5039,6 +5040,38 @@ const INTEGRATION_CONNECTION_INPUT = describeWire(
 const connectionProvider = (connection: string): string =>
   integrationConnectionOf(connection)?.provider ?? connection;
 
+const INTEGRATION_WORKSPACE_INPUT = Schema.optionalKey(
+  describeWire(
+    WORKSPACE_SLUG,
+    "The slug of the workspace whose integrations to act on; optional, the member's most " +
+      "recently active workspace where left out. Each workspace holds its own accounts.",
+  ),
+);
+
+const asIntegrationOwner = <A, R>(
+  slug: string | undefined,
+  run: (owner: IntegrationOwner) => Effect.Effect<A, never, R>,
+) =>
+  Effect.gen(function* () {
+    const member = yield* AdmittedMember;
+
+    if (slug !== undefined) {
+      const workspace = yield* listedWorkspace(member.userId, slug);
+
+      if (Result.isFailure(workspace)) return agentToolRejected(workspace.failure);
+
+      return yield* run({ organizationId: workspace.success, userId: member.userId });
+    }
+
+    const home = yield* homeWorkspaceOf(member.userId);
+
+    if (home === undefined) return agentToolRejected(MEMBER_WORKSPACE_REFUSAL.NONE);
+
+    return yield* run({ organizationId: home, userId: member.userId });
+  });
+
+const ListIntegrationsInputSchema = Schema.Struct({ workspace: INTEGRATION_WORKSPACE_INPUT });
+
 const LIST_INTEGRATIONS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_INTEGRATIONS,
   description:
@@ -5047,9 +5080,9 @@ const LIST_INTEGRATIONS_TOOL = memberMcpTool({
     "this deployment), every account they hold, each by its connection name, its provider, " +
     "its label, and where it stands, the providers they may add another account at, and any " +
     "sign-in that ended without a grant, and why. A sign-in under way is settled first.",
-  input: NoInputSchema,
+  input: ListIntegrationsInputSchema,
   annotations: READ_ONLY,
-  run: listIntegrationsAsMember,
+  run: ({ workspace }) => asIntegrationOwner(workspace, listIntegrationsAsMember),
 });
 
 const ConnectIntegrationInputSchema = Schema.Struct({
@@ -5073,6 +5106,7 @@ const ConnectIntegrationInputSchema = Schema.Struct({
     ]),
     "Which account: {connection} to sign one in by its name, or {add: true} for a new one.",
   ),
+  workspace: INTEGRATION_WORKSPACE_INPUT,
 });
 
 const CONNECT_INTEGRATION_TOOL = memberMcpTool({
@@ -5084,11 +5118,13 @@ const CONNECT_INTEGRATION_TOOL = memberMcpTool({
     `read where it stands afterwards with ${MEMBER_MCP_TOOL.LIST_INTEGRATIONS}.`,
   input: ConnectIntegrationInputSchema,
   annotations: ADDITIVE,
-  run: connectIntegrationAsMember,
+  run: ({ workspace, ...asked }) =>
+    asIntegrationOwner(workspace, (owner) => connectIntegrationAsMember(owner, asked)),
 });
 
 const ListIntegrationToolsInputSchema = Schema.Struct({
   connection: INTEGRATION_CONNECTION_INPUT,
+  workspace: INTEGRATION_WORKSPACE_INPUT,
 });
 
 const LIST_INTEGRATION_TOOLS_TOOL = memberMcpTool({
@@ -5101,7 +5137,10 @@ const LIST_INTEGRATION_TOOLS_TOOL = memberMcpTool({
     `instead, which ${MEMBER_MCP_TOOL.CONNECT_INTEGRATION} may mend.`,
   input: ListIntegrationToolsInputSchema,
   annotations: READ_ONLY,
-  run: ({ connection }) => listIntegrationToolsAsMember(connectionProvider(connection), connection),
+  run: ({ connection, workspace }) =>
+    asIntegrationOwner(workspace, (owner) =>
+      listIntegrationToolsAsMember(owner, connectionProvider(connection), connection),
+    ),
 });
 
 const RenameIntegrationInputSchema = Schema.Struct({
@@ -5110,6 +5149,7 @@ const RenameIntegrationInputSchema = Schema.Struct({
     integrationRenameRequestSchema.fields.label,
     "What the member calls the account, such as the workspace it is at the provider.",
   ),
+  workspace: INTEGRATION_WORKSPACE_INPUT,
 });
 
 const RENAME_INTEGRATION_TOOL = memberMcpTool({
@@ -5119,12 +5159,15 @@ const RENAME_INTEGRATION_TOOL = memberMcpTool({
     "Rename in Settings › Integrations does: the label they know it by.",
   input: RenameIntegrationInputSchema,
   annotations: IDEMPOTENT_CHANGE,
-  run: ({ connection, label }) =>
-    renameIntegrationAsMember(connectionProvider(connection), connection, label),
+  run: ({ connection, label, workspace }) =>
+    asIntegrationOwner(workspace, (owner) =>
+      renameIntegrationAsMember(owner, connectionProvider(connection), connection, label),
+    ),
 });
 
 const DisconnectIntegrationInputSchema = Schema.Struct({
   connection: INTEGRATION_CONNECTION_INPUT,
+  workspace: INTEGRATION_WORKSPACE_INPUT,
 });
 
 const DISCONNECT_INTEGRATION_TOOL = memberMcpTool({
@@ -5137,8 +5180,10 @@ const DISCONNECT_INTEGRATION_TOOL = memberMcpTool({
     `${MEMBER_MCP_TOOL.CONNECT_INTEGRATION} and the member's browser.`,
   input: DisconnectIntegrationInputSchema,
   annotations: DESTRUCTIVE,
-  run: ({ connection }) =>
-    disconnectIntegrationAsMember(connectionProvider(connection), connection),
+  run: ({ connection, workspace }) =>
+    asIntegrationOwner(workspace, (owner) =>
+      disconnectIntegrationAsMember(owner, connectionProvider(connection), connection),
+    ),
 });
 
 const LIST_MCP_CLIENTS_TOOL = memberMcpTool({

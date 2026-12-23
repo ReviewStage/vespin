@@ -1,4 +1,3 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import { handedServers, switchedServers } from "@repo/features/agent-servers-model";
 import {
   type AutomationDraft,
@@ -100,12 +99,7 @@ import { INTEGRATION_TRIGGER_FILTER, triggerEventFilters } from "@repo/features/
 import { ACT_UNREACHED_WORDS, andList, loadingWords, MCP_SERVER_LABEL } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import {
-  selectAccount,
-  selectAgentDefault,
-  selectIntegrations,
-  selectWorkspaces,
-} from "@repo/host/app-state-reads";
+import { selectAgentDefault, selectWorkspaces } from "@repo/host/app-state-reads";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { SETTINGS_PAGE } from "@repo/settings";
 import {
@@ -162,8 +156,8 @@ import {
 import { useCloseSheet } from "../close-sheet.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
 import { type Proposed, useProposedAutomation } from "../inbox/proposal-edit-route.js";
+import { useIntegrationsRead } from "../integrations/signed-in-workspace.js";
 import { openInSafari } from "../open-link.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import { SheetBar } from "../sheet-bar.js";
@@ -692,10 +686,7 @@ function ServerSections({
   readonly onDisabled: (disabled: readonly string[]) => void;
 }) {
   const router = useRouter();
-  const acts = useHostActs();
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
-  useLiveFollow(signedInAccountId(account), () => acts[ACT_KIND.INTEGRATIONS_FOLLOW]());
-  const answer = useQuery({ ...appStateQuery, select: selectIntegrations }).data?.rows;
+  const answer = useIntegrationsRead().held?.rows;
 
   if (!mine) {
     return (

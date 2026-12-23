@@ -23,6 +23,7 @@ import {
   mcpClientRevokeParamsSchema,
   mcpClientsViewSchema,
 } from "@repo/features/mcp-client-view";
+import { tasksWorkspaceParamsSchema } from "@repo/features/tasks-view";
 import { ACT } from "@repo/sync";
 import { Schema as EffectSchema } from "effect";
 import { contractOf, declaredActs, hostAct } from "./declared-act.js";
@@ -118,7 +119,8 @@ export const INTEGRATION_ACTS = declaredActs({
 export const INTEGRATION_FOLLOWS = liveFollows({
   INTEGRATIONS_FOLLOW: liveFollow({
     slice: LIVE_READ.INTEGRATIONS,
-    hold: HOLD.ACCOUNT,
+    hold: HOLD.WINDOW,
+    key: tasksWorkspaceParamsSchema,
     refusal: "Could not follow your integrations on this system.",
     panelOnly: true,
     retry: {

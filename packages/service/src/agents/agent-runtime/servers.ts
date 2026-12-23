@@ -2,11 +2,13 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { INTEGRATION_ROW_STATUS } from "@repo/database/integration-vocabulary";
 import {
   type Agent,
+  readAgentHeaderOfConversation,
   readAgentOfConversation,
   takeAgentMentionedServers,
 } from "@repo/database/models/agent-store";
 import { listConnectedCustomMcpServers } from "@repo/database/models/custom-mcp-server-store";
 import { readManagerServers } from "@repo/database/models/manager-member-store";
+import type { ConversationTarget } from "@repo/database/models/writer";
 import {
   callAccountNames,
   INTEGRATION_GRANT,
@@ -134,17 +136,30 @@ function providerConnections(
   }));
 }
 
+const NO_ROWS: readonly IntegrationConnectionRow[] = [];
+
 export function turnAccountNames(
-  userId: string,
+  target: ConversationTarget,
 ): Effect.Effect<Readonly<Record<string, string>>, StoreFailure, DatabaseServices> {
-  return Effect.map(readIntegrationConnections(userId), (rows) =>
-    Object.fromEntries(
-      callAccountNames(
-        rows.filter(handedRow).map((row) => ({
-          provider: row.provider,
-          connection: row.connectionName,
-          label: row.label,
-        })),
+  return Effect.gen(function* () {
+    const agent = yield* readAgentHeaderOfConversation(target.userId, target.conversationId);
+
+    if (Option.isNone(agent)) return NO_ROWS;
+
+    return yield* readIntegrationConnections({
+      organizationId: agent.value.organizationId,
+      userId: target.userId,
+    });
+  }).pipe(
+    Effect.map((rows) =>
+      Object.fromEntries(
+        callAccountNames(
+          rows.filter(handedRow).map((row) => ({
+            provider: row.provider,
+            connection: row.connectionName,
+            label: row.label,
+          })),
+        ),
       ),
     ),
   );
@@ -172,7 +187,15 @@ export function turnServers(
         : connect[provider].configured,
     );
 
-    const rows = yield* readIntegrationConnections(caller);
+    const agent = yield* readAgentOfConversation(userId, conversationId);
+
+    if (Option.isNone(agent)) return SERVERS_OFF;
+
+    const rows = yield* readIntegrationConnections({
+      organizationId: agent.value.organizationId,
+      userId: caller,
+    });
+
     const handed = offered.flatMap((provider) => providerConnections(provider, rows, caller));
 
     const unconnected = offered.filter(
@@ -188,10 +211,6 @@ export function turnServers(
         unconnected,
       } as const;
     }
-
-    const agent = yield* readAgentOfConversation(userId, conversationId);
-
-    if (Option.isNone(agent)) return SERVERS_OFF;
 
     const allowance = yield* allowanceOf(agent.value);
 

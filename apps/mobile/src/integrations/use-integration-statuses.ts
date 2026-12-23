@@ -1,4 +1,3 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import { serverStandings } from "@repo/features/agent-servers-model";
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
 import {
@@ -21,12 +20,9 @@ import {
   integrationConnectionOf,
 } from "@repo/features/integration-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectAccount, selectIntegrations } from "@repo/host/app-state-reads";
-import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
+import { useIntegrationsRead } from "./signed-in-workspace.js";
 
 const NO_SIGN_INS: SignIns = new Map();
 
@@ -35,6 +31,7 @@ const NO_ACCOUNTS: readonly IntegrationAccount[] = [];
 const NO_PROVIDERS: readonly IntegrationProvider[] = [];
 
 export interface IntegrationStatuses {
+  readonly workspaceId: string | undefined;
   readonly answer: IntegrationStatusesAnswer | undefined;
   readonly readFailed: boolean;
   readonly statusOf: (server: string) => IntegrationStatus | undefined;
@@ -57,34 +54,45 @@ function withSignIn(signIns: SignIns, server: string, next: SignIn | undefined):
 
 export function useIntegrationStatuses(active = true): IntegrationStatuses {
   const acts = useHostActs();
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
-  useLiveFollow(active ? signedInAccountId(account) : undefined, () =>
-    acts[ACT_KIND.INTEGRATIONS_FOLLOW](),
-  );
-  const held = useQuery({ ...appStateQuery, select: selectIntegrations }).data;
+  const { workspaceId, held } = useIntegrationsRead(active);
   const answer = held?.rows;
-  const [signIns, setSignIns] = useState<SignIns>(NO_SIGN_INS);
+  const [kept, setHeld] = useState({ workspaceId, signIns: NO_SIGN_INS });
   const marks = useRef(0);
 
   const told = useRef<{ answer: IntegrationStatusesAnswer; standing: ServerStanding } | undefined>(
     undefined,
   );
 
-  const tell = useCallback((latest: IntegrationStatusesAnswer, deadline: boolean) => {
-    const before = told.current?.standing;
+  if (kept.workspaceId !== workspaceId) {
+    setHeld({ workspaceId, signIns: NO_SIGN_INS });
+  }
 
-    const standing =
-      told.current?.answer === latest && before !== undefined ? before : serverStandings(latest);
+  const signIns = kept.signIns;
 
-    told.current = { answer: latest, standing };
-    marks.current += 1;
+  const setSignIns = useCallback(
+    (change: (now: SignIns) => SignIns) =>
+      setHeld((now) => ({ workspaceId: now.workspaceId, signIns: change(now.signIns) })),
+    [],
+  );
 
-    const read = { mark: marks.current, at: Date.now() };
-    const failures = deadline ? [] : (latest.signInFailures ?? []);
-    setSignIns((now) =>
-      signInsAfterRead(now, standing, failures, deadline ? undefined : before, read),
-    );
-  }, []);
+  const tell = useCallback(
+    (latest: IntegrationStatusesAnswer, deadline: boolean) => {
+      const before = told.current?.standing;
+
+      const standing =
+        told.current?.answer === latest && before !== undefined ? before : serverStandings(latest);
+
+      told.current = { answer: latest, standing };
+      marks.current += 1;
+
+      const read = { mark: marks.current, at: Date.now() };
+      const failures = deadline ? [] : (latest.signInFailures ?? []);
+      setSignIns((now) =>
+        signInsAfterRead(now, standing, failures, deadline ? undefined : before, read),
+      );
+    },
+    [setSignIns],
+  );
 
   useEffect(() => {
     if (answer !== undefined && told.current?.answer !== answer) tell(answer, false);
@@ -110,6 +118,7 @@ export function useIntegrationStatuses(active = true): IntegrationStatuses {
   const statusOf = (server: string) => serverStatus(standing, signIns, server);
 
   return {
+    workspaceId,
     answer,
     readFailed: held?.failed === true,
     statusOf,
@@ -129,7 +138,13 @@ export function useIntegrationStatuses(active = true): IntegrationStatuses {
       if (integrationConnectionOf(server) === undefined) return false;
       const waited = signIns.get(server);
       setSignIns((now) => withSignIn(now, server, undefined));
-      const canceled = await signInCanceled(server, acts[ACT_KIND.INTEGRATIONS_CANCEL]);
+
+      const canceled = await signInCanceled(server, (ask) =>
+        acts[ACT_KIND.INTEGRATIONS_CANCEL]({
+          ...ask,
+          ...(workspaceId === undefined ? undefined : { workspaceId }),
+        }),
+      );
 
       if (canceled === undefined) {
         if (waited !== undefined) {

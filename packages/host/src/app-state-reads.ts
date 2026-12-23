@@ -1079,11 +1079,10 @@ export function selectProviderKeys(
 }
 
 export function selectIntegrations(
-  state: AppStateSnapshot,
-): AppHostRead<IntegrationStatusesAnswer> | undefined {
-  const accountId = signedInAccountId(state.account);
-
-  return accountId === undefined ? undefined : state[LIVE_READ.INTEGRATIONS][accountId];
+  workspaceId: string | undefined,
+): (state: AppStateSnapshot) => AppHostRead<IntegrationStatusesAnswer> | undefined {
+  return (state) =>
+    workspaceId === undefined ? undefined : state[LIVE_READ.INTEGRATIONS][workspaceId];
 }
 
 export function selectWorkspaceAutomations(

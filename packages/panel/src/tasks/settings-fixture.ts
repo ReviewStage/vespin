@@ -423,12 +423,16 @@ const MODELS: readonly CatalogModel[] = [
   },
 ];
 
-const STAGED_TOOLS: AppIntegrationTools = Object.fromEntries(
+const STAGED_ACCOUNT_TOOLS = Object.fromEntries(
   INTEGRATION_ACCOUNTS.flatMap((account) =>
     account.status === INTEGRATION_STATUS.CONNECTED
       ? [[account.connection, { rows: { tools: TOOLS } }] as const]
       : [],
   ),
+);
+
+const STAGED_TOOLS: AppIntegrationTools = Object.fromEntries(
+  Object.values(WORKSPACE).map((workspaceId) => [workspaceId, STAGED_ACCOUNT_TOOLS]),
 );
 
 function skillId(n: number): string {
@@ -2106,15 +2110,17 @@ function beatsStaged(): AppDevicePresences {
   return stagedBeats;
 }
 
-const STAGED_INTEGRATIONS: AppIntegrations = {
-  [ACCOUNT_ID]: {
-    rows: {
-      integrations: integrationStatuses(),
-      accounts: INTEGRATION_ACCOUNTS,
-      addable: [INTEGRATION_PROVIDER.NOTION, INTEGRATION_PROVIDER.SLACK],
-    },
+const STAGED_INTEGRATIONS_READ = {
+  rows: {
+    integrations: integrationStatuses(),
+    accounts: INTEGRATION_ACCOUNTS,
+    addable: [INTEGRATION_PROVIDER.NOTION, INTEGRATION_PROVIDER.SLACK],
   },
 };
+
+const STAGED_INTEGRATIONS: AppIntegrations = Object.fromEntries(
+  Object.values(WORKSPACE).map((workspaceId) => [workspaceId, STAGED_INTEGRATIONS_READ]),
+);
 
 export function settingsAppState(profile: string, state: AppStateSnapshot): AppStateSnapshot {
   const held = {

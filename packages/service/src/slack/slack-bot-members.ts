@@ -49,8 +49,13 @@ export function connectedSlackIdOrSkip(api: SlackWebApi, teamId: string, connect
   );
 }
 
-const ownSlackId = Effect.fnUntraced(function* (api: SlackWebApi, teamId: string, userId: string) {
-  const connections = yield* readIntegrationConnections(userId);
+const ownSlackId = Effect.fnUntraced(function* (
+  api: SlackWebApi,
+  organizationId: string,
+  teamId: string,
+  userId: string,
+) {
+  const connections = yield* readIntegrationConnections({ organizationId, userId });
 
   for (const connection of connections) {
     if (connection.provider !== INTEGRATION_PROVIDER.SLACK) continue;
@@ -87,7 +92,7 @@ const connectedMemberSlackId = Effect.fnUntraced(function* (
   teamId: string,
   userId: string,
 ) {
-  const found = yield* ownSlackId(api, teamId, userId);
+  const found = yield* ownSlackId(api, organizationId, teamId, userId);
 
   if (Option.isSome(found)) yield* recordSlackMemberLookup(organizationId, userId, found.value);
 

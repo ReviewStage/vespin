@@ -113,6 +113,7 @@ import {
   CONNECTOR_ASKED_NOTHING,
   firstIntegrationAccount,
   integrationConnectOf,
+  openIntegrationOwner,
 } from "../testing/integration-connect.js";
 import {
   connected,
@@ -397,8 +398,9 @@ it.effect(
           const { client } = yield* connected(heldAfterAdmission, token, revision);
 
           const account = firstIntegrationAccount(userId, INTEGRATION_PROVIDER.NOTION);
-          yield* beginIntegrationSignIn(userId, account, userId).pipe(Effect.provide(services));
-          yield* completeIntegrationSignIn(userId, account.connectionName, userId, undefined).pipe(
+          const owner = yield* openIntegrationOwner(userId).pipe(Effect.provide(services));
+          yield* beginIntegrationSignIn(owner, account, userId).pipe(Effect.provide(services));
+          yield* completeIntegrationSignIn(owner, account.connectionName, userId, undefined).pipe(
             Effect.provide(services),
           );
 

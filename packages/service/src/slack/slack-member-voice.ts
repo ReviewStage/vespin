@@ -106,7 +106,7 @@ const borrowableSignIn = Effect.fnUntraced(function* (
   if (Option.isNone(installation)) return Option.none<BorrowedSignIn>();
   const { teamId } = installation.value;
 
-  for (const connection of yield* readIntegrationConnections(userId)) {
+  for (const connection of yield* readIntegrationConnections({ organizationId, userId })) {
     if (connection.provider !== INTEGRATION_PROVIDER.SLACK) continue;
 
     if (connection.status !== INTEGRATION_ROW_STATUS.CONNECTED) continue;

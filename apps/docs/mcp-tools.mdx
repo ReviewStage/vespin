@@ -1099,7 +1099,9 @@ Deletes one memory for good. You may delete your own, and an owner or admin may 
 
 Your integrations. Never their tokens.
 
-No inputs.
+| Input | Type | Description |
+| --- | --- | --- |
+| `workspace` | string | The slug of the workspace whose integrations to act on; optional, the member's most recently active workspace where left out. Each workspace holds its own accounts. (1 to 48 characters) |
 
 ### connect_integration
 
@@ -1109,6 +1111,7 @@ Answers a link that connects an integration, for you to open in your browser.
 | --- | --- | --- |
 | `provider` | `executor` \| `github` \| `gmail` \| `google-calendar` \| `google-drive` \| `granola` \| `linear` \| `mercury` \| `neon` \| `notion` \| `posthog` \| `resend` \| `sentry` \| `slack` \| `stripe` \| `supabase` \| `vercel` \| `ycombinator`, required | The provider to sign in to. |
 | `account` | object, required | Which account: &#123;connection&#125; to sign one in by its name, or &#123;add: true&#125; for a new one. (`connection` is the connection name list_integrations answered, or the provider's own name, such as notion, for its first account; `add` signs in another account where the provider takes more than one) |
+| `workspace` | string | The slug of the workspace whose integrations to act on; optional, the member's most recently active workspace where left out. Each workspace holds its own accounts. (1 to 48 characters) |
 
 ### list_integration_tools
 
@@ -1117,6 +1120,7 @@ The tools one of your integrations gives agents.
 | Input | Type | Description |
 | --- | --- | --- |
 | `connection` | string, required | The account, by the connection name list_integrations answered, such as notion, or notion-2 for a second Notion account. |
+| `workspace` | string | The slug of the workspace whose integrations to act on; optional, the member's most recently active workspace where left out. Each workspace holds its own accounts. (1 to 48 characters) |
 
 ### rename_integration
 
@@ -1126,6 +1130,7 @@ Renames one of your integrations.
 | --- | --- | --- |
 | `connection` | string, required | The account, by the connection name list_integrations answered, such as notion, or notion-2 for a second Notion account. |
 | `label` | string, required | What the member calls the account, such as the workspace it is at the provider. (1 to 64 characters) |
+| `workspace` | string | The slug of the workspace whose integrations to act on; optional, the member's most recently active workspace where left out. Each workspace holds its own accounts. (1 to 48 characters) |
 
 ### disconnect_integration
 
@@ -1134,6 +1139,7 @@ Disconnects an integration.
 | Input | Type | Description |
 | --- | --- | --- |
 | `connection` | string, required | The account, by the connection name list_integrations answered, such as notion, or notion-2 for a second Notion account. |
+| `workspace` | string | The slug of the workspace whose integrations to act on; optional, the member's most recently active workspace where left out. Each workspace holds its own accounts. (1 to 48 characters) |
 
 ### read_slack_bot
 

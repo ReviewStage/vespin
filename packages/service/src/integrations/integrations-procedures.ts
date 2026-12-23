@@ -32,7 +32,7 @@ import {
   hostedCarriesBearer,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
-import { type SetupSettleServices, settleSetupAsks } from "../inbox/setup-asks.js";
+import { type SetupSettleServices, settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import {
   GITHUB_GRANT_REFUSAL,
@@ -48,8 +48,13 @@ import {
   type IntegrationConnect,
   revokeIntegrationGrant,
 } from "./integration-connect.js";
+import { askedIntegrationOwner } from "./integration-owner.js";
 import { purgeConnectionResults, RESULTS_PURGED_ON } from "./integration-result-purge.js";
-import type { IntegrationAccountKey, IntegrationConnectionRow } from "./integration-store.js";
+import type {
+  IntegrationAccountKey,
+  IntegrationConnectionRow,
+  IntegrationOwner,
+} from "./integration-store.js";
 import { expiredAfterPurge } from "./integration-token.js";
 import {
   type AccountNameRead,
@@ -101,8 +106,8 @@ function heldReadsSwept(
   now: number,
 ): void {
   for (const [userId, reads] of cache) {
-    for (const [connectionName, read] of reads) {
-      if (now - read.at >= INTEGRATION_TOOLS_TTL_MS) reads.delete(connectionName);
+    for (const [rowId, read] of reads) {
+      if (now - read.at >= INTEGRATION_TOOLS_TTL_MS) reads.delete(rowId);
     }
 
     if (reads.size === 0) cache.delete(userId);
@@ -203,11 +208,11 @@ const settledSignIn = /* @__PURE__ */ Effect.fnUntraced(function* (
   const { accountName } = issued.success;
 
   const completed = yield* hostedStoreOrUnavailable(
-    seams.completeSignIn(row.userId, row.connectionName, state, accountName),
+    seams.completeSignIn(row, row.connectionName, state, accountName),
   );
 
   if (completed) {
-    yield* settleSetupAsks(row.userId, row.provider);
+    yield* settleWorkspaceSetupAsks(row.userId, row.organizationId, row.provider);
     yield* recordServerEvent(
       SERVER_EVENT.INTEGRATION_CONNECTION_CREATE,
       { userId: row.userId },
@@ -320,14 +325,14 @@ const labeledRow = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (row.state !== undefined && signInStands(seams, row.stateIssuedAt)) return row;
   const grant = row.connectedAt?.getTime();
-  const held = unnamed.get(row.userId)?.get(row.connectionName);
+  const held = unnamed.get(row.userId)?.get(row.id);
 
   if (ACCOUNT_NAME !== undefined && held !== undefined && held.connectedAt === grant) return row;
   const issued = yield* Effect.result(connector.token(row.connectSubject, { fresh: false }));
 
   if (Result.isFailure(issued)) {
     if (issued.failure.reason === INTEGRATION_CONNECT_FAILURE.NOT_AUTHORIZED) {
-      yield* hostedStoreOrUnavailable(expiredAfterPurge(row.userId, row.connectionName));
+      yield* hostedStoreOrUnavailable(expiredAfterPurge(row, row.connectionName));
     }
 
     return row;
@@ -344,7 +349,7 @@ const labeledRow = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (ACCOUNT_NAME !== undefined && accountName === undefined && unanswered) {
     const read: UnnamedRead = { at: seams.now(), connectedAt: grant };
-    unnamed.set(row.userId, (unnamed.get(row.userId) ?? new Map()).set(row.connectionName, read));
+    unnamed.set(row.userId, (unnamed.get(row.userId) ?? new Map()).set(row.id, read));
   }
 
   if (Result.isFailure(named)) return row;
@@ -408,17 +413,18 @@ const providerStanding = /* @__PURE__ */ Effect.fnUntraced(function* (
 export const statusesAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: IntegrationAccountSeams,
   unnamed: UnnamedHold,
-  userId: string,
+  owner: IntegrationOwner,
   settles: boolean,
 ): Effect.fn.Return<
   IntegrationStatusesRead,
   HostedRefusal,
   SetupSettleServices | IntegrationConnect | GitHubApp
 > {
+  const { userId } = owner;
   const connect = yield* hostedStoreOrUnavailable(accountIntegrationConnect(userId));
   heldReadsSwept(unnamed, seams.now());
   const anyConfigured = INTEGRATION_PROVIDER_LIST.some((provider) => connect[provider].configured);
-  const rows = anyConfigured ? yield* hostedStoreOrUnavailable(seams.readConnections(userId)) : [];
+  const rows = anyConfigured ? yield* hostedStoreOrUnavailable(seams.readConnections(owner)) : [];
 
   const unavailable: ProviderStanding = {
     status: INTEGRATION_STATUS.UNAVAILABLE,
@@ -483,7 +489,7 @@ const standingGrant = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: IntegrationAccountSeams,
   provider: IntegrationProvider,
   connectionName: string,
-  userId: string,
+  owner: IntegrationOwner,
 ): Effect.fn.Return<
   IntegrationConnectionRow | undefined,
   HostedRefusal,
@@ -495,10 +501,12 @@ const standingGrant = /* @__PURE__ */ Effect.fnUntraced(function* (
     return undefined;
   }
 
-  const connector = (yield* hostedStoreOrUnavailable(accountIntegrationConnect(userId)))[provider];
+  const connector = (yield* hostedStoreOrUnavailable(accountIntegrationConnect(owner.userId)))[
+    provider
+  ];
 
   if (!connector.configured) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-  const rows = yield* hostedStoreOrUnavailable(seams.readConnections(userId));
+  const rows = yield* hostedStoreOrUnavailable(seams.readConnections(owner));
   const row = rows.find((each) => each.connectionName === connectionName);
 
   if (row?.status !== INTEGRATION_ROW_STATUS.CONNECTED) {
@@ -512,13 +520,14 @@ const GRANT_REFUSED = "grant-refused";
 
 const toolsToken = /* @__PURE__ */ Effect.fnUntraced(function* (
   provider: IntegrationProvider,
-  userId: string,
+  owner: IntegrationOwner,
   row: IntegrationConnectionRow | undefined,
 ): Effect.fn.Return<
   Result.Result<Redacted.Redacted, typeof GRANT_REFUSED>,
   HostedRefusal,
   DatabaseServices | IntegrationConnect | GitHubApp | HttpClient.HttpClient
 > {
+  const { userId } = owner;
   const name = INTEGRATION_NAME[provider];
 
   if (INTEGRATION_GRANT_OF[provider] === INTEGRATION_GRANT.GITHUB_SIGN_IN) {
@@ -543,7 +552,7 @@ const toolsToken = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (issued.failure.reason === INTEGRATION_CONNECT_FAILURE.NOT_AUTHORIZED) {
     if (row.status === INTEGRATION_ROW_STATUS.CONNECTED) {
-      yield* hostedStoreOrUnavailable(expiredAfterPurge(userId, row.connectionName));
+      yield* hostedStoreOrUnavailable(expiredAfterPurge(owner, row.connectionName));
     }
 
     return Result.fail(GRANT_REFUSED);
@@ -560,12 +569,12 @@ const toolsToken = /* @__PURE__ */ Effect.fnUntraced(function* (
 const signInAccount = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: IntegrationAccountSeams,
   connector: ConnectorService,
-  userId: string,
+  owner: IntegrationOwner,
   asked: { readonly provider: IntegrationProvider; readonly connectionName: string },
   adding: boolean,
 ): Effect.fn.Return<IntegrationAccountKey, HostedRefusal, DatabaseServices> {
   const { provider, connectionName } = asked;
-  const rows = yield* hostedStoreOrUnavailable(seams.readConnections(userId));
+  const rows = yield* hostedStoreOrUnavailable(seams.readConnections(owner));
 
   if (adding) {
     if (!connector.multipleAccounts) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
@@ -576,13 +585,13 @@ const signInAccount = /* @__PURE__ */ Effect.fnUntraced(function* (
         row.state === undefined
           ? Effect.void
           : Effect.asVoid(
-              hostedStoreOrUnavailable(seams.endSignIn(userId, row.connectionName, row.state)),
+              hostedStoreOrUnavailable(seams.endSignIn(owner, row.connectionName, row.state)),
             ),
       { discard: true },
     );
 
     const remaining =
-      left.length === 0 ? rows : yield* hostedStoreOrUnavailable(seams.readConnections(userId));
+      left.length === 0 ? rows : yield* hostedStoreOrUnavailable(seams.readConnections(owner));
 
     const held = providerRows(remaining, provider).filter((row) =>
       holdsAccountDestination(seams, row),
@@ -600,7 +609,7 @@ const signInAccount = /* @__PURE__ */ Effect.fnUntraced(function* (
     return {
       provider,
       connectionName: name,
-      connectSubject: name === provider ? userId : seams.mintSubject(),
+      connectSubject: seams.mintSubject(),
     };
   }
 
@@ -612,7 +621,7 @@ const signInAccount = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (connectionName !== provider) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-  return { provider, connectionName, connectSubject: userId };
+  return { provider, connectionName, connectSubject: seams.mintSubject() };
 });
 
 function storedStanding(
@@ -632,12 +641,12 @@ function storedStanding(
 
 const accountAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: IntegrationAccountSeams,
-  userId: string,
+  owner: IntegrationOwner,
   provider: IntegrationProvider,
   connectionName: string,
 ): Effect.fn.Return<IntegrationAccountAnswer, HostedRefusal, DatabaseServices> {
   const held = providerRows(
-    yield* hostedStoreOrUnavailable(seams.readConnections(userId)),
+    yield* hostedStoreOrUnavailable(seams.readConnections(owner)),
     provider,
   );
 
@@ -655,19 +664,19 @@ export interface IntegrationAccountAsked {
 
 export const beginConnect = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: IntegrationAccountSeams,
-  userId: string,
+  owner: IntegrationOwner,
   asked: IntegrationAccountAsked,
   adding: boolean,
   serviceUrl: string,
 ) {
-  const connector = (yield* hostedStoreOrUnavailable(accountIntegrationConnect(userId)))[
+  const connector = (yield* hostedStoreOrUnavailable(accountIntegrationConnect(owner.userId)))[
     asked.provider
   ];
 
   if (!connector.configured) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-  const account = yield* signInAccount(seams, connector, userId, asked, adding);
+  const account = yield* signInAccount(seams, connector, owner, asked, adding);
   const state = seams.mintState();
-  const txid = yield* hostedStoreOrUnavailable(seams.beginSignIn(userId, account, state));
+  const txid = yield* hostedStoreOrUnavailable(seams.beginSignIn(owner, account, state));
 
   if (txid === undefined) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
 
@@ -679,7 +688,7 @@ export const beginConnect = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 function purgedDisconnect(
-  userId: string,
+  owner: IntegrationOwner,
   connectionName: string,
   txid: string | undefined,
 ): Effect.Effect<
@@ -689,7 +698,7 @@ function purgedDisconnect(
 > {
   return Effect.as(
     hostedStoreOrUnavailable(
-      purgeConnectionResults(userId, connectionName, RESULTS_PURGED_ON.DISCONNECT),
+      purgeConnectionResults(owner, connectionName, RESULTS_PURGED_ON.DISCONNECT),
     ),
     {
       status: INTEGRATION_STATUS.DISCONNECTED,
@@ -700,7 +709,7 @@ function purgedDisconnect(
 
 export const disconnectAccount = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: IntegrationAccountSeams,
-  userId: string,
+  owner: IntegrationOwner,
   { provider, connectionName }: IntegrationAccountAsked,
 ): Effect.fn.Return<
   { readonly status: IntegrationStatus; readonly txid?: string },
@@ -711,59 +720,60 @@ export const disconnectAccount = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
   }
 
-  const rows = yield* hostedStoreOrUnavailable(seams.readConnections(userId));
+  const rows = yield* hostedStoreOrUnavailable(seams.readConnections(owner));
   const row = rows.find((each) => each.connectionName === connectionName);
 
-  if (row === undefined) return yield* purgedDisconnect(userId, connectionName, undefined);
+  if (row === undefined) return yield* purgedDisconnect(owner, connectionName, undefined);
   const txid = yield* hostedStoreOrUnavailable(seams.deleteAccount(row));
 
   if (txid !== undefined) {
     yield* revokeIntegrationGrant(row);
     yield* recordServerEvent(
       SERVER_EVENT.INTEGRATION_CONNECTION_DELETE,
-      { userId },
+      { userId: owner.userId },
       {
         provider: row.provider,
       },
     );
 
-    return yield* purgedDisconnect(userId, connectionName, txid);
+    return yield* purgedDisconnect(owner, connectionName, txid);
   }
 
-  const standing = (yield* hostedStoreOrUnavailable(seams.readConnections(userId))).find(
+  const standing = (yield* hostedStoreOrUnavailable(seams.readConnections(owner))).find(
     (each) => each.connectionName === connectionName,
   );
 
-  if (standing === undefined) return yield* purgedDisconnect(userId, connectionName, undefined);
+  if (standing === undefined) return yield* purgedDisconnect(owner, connectionName, undefined);
 
   return { status: rowStatus(standing) };
 });
 
 export const renameAccount = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: IntegrationAccountSeams,
-  userId: string,
+  owner: IntegrationOwner,
   { provider, connectionName }: IntegrationAccountAsked,
   label: string,
 ) {
   const txid = yield* hostedStoreOrUnavailable(
-    seams.renameConnection(userId, connectionName, label),
+    seams.renameConnection(owner, connectionName, label),
   );
 
   if (txid === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-  return { ...(yield* accountAnswer(seams, userId, provider, connectionName)), txid };
+  return { ...(yield* accountAnswer(seams, owner, provider, connectionName)), txid };
 });
 
 export const toolsAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: IntegrationAccountSeams,
   cache: ToolsCache,
-  userId: string,
+  owner: IntegrationOwner,
   { provider, connectionName }: IntegrationAccountAsked,
 ) {
-  const row = yield* standingGrant(seams, provider, connectionName, userId);
+  const { userId } = owner;
+  const row = yield* standingGrant(seams, provider, connectionName, owner);
   const grant = row?.connectedAt?.getTime();
   const holds = INTEGRATION_GRANT_OF[provider] === INTEGRATION_GRANT.CONNECT;
-  const held = holds ? cache.get(userId)?.get(connectionName) : undefined;
+  const held = holds && row !== undefined ? cache.get(userId)?.get(row.id) : undefined;
 
   if (
     held !== undefined &&
@@ -774,7 +784,7 @@ export const toolsAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   const name = INTEGRATION_NAME[provider];
-  const issued = yield* toolsToken(provider, userId, row);
+  const issued = yield* toolsToken(provider, owner, row);
 
   if (Result.isFailure(issued)) {
     return { problem: { reason: INTEGRATION_TOOLS_PROBLEM.REFUSED } };
@@ -803,9 +813,9 @@ export const toolsAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   const tools = listed.success;
   heldReadsSwept(cache, seams.now());
 
-  if (holds) {
+  if (holds && row !== undefined) {
     const accountReads = cache.get(userId) ?? new Map<string, ToolsRead>();
-    accountReads.set(connectionName, { at: seams.now(), connectedAt: grant, tools });
+    accountReads.set(row.id, { at: seams.now(), connectedAt: grant, tools });
     cache.set(userId, accountReads);
   }
 
@@ -818,25 +828,25 @@ export function integrationsProcedures(seams: IntegrationsProcedureSeams) {
   const integrations = hosted.integrations.use(accountMiddleware(seams.resolveUserId));
 
   return {
-    statuses: integrations.statuses.effect(function* ({ context }) {
-      return yield* statusesAnswer(
-        seams,
-        unnamed,
-        context.userId,
-        hostedCarriesBearer(context.request),
-      );
+    statuses: integrations.statuses.effect(function* ({ context, input }) {
+      const owner = yield* askedIntegrationOwner(context.userId, input?.workspaceId);
+
+      return yield* statusesAnswer(seams, unnamed, owner, hostedCarriesBearer(context.request));
     }),
-    settle: integrations.settle.effect(function* ({ context }) {
-      return yield* statusesAnswer(seams, unnamed, context.userId, true);
+    settle: integrations.settle.effect(function* ({ context, input }) {
+      const owner = yield* askedIntegrationOwner(context.userId, input?.workspaceId);
+
+      return yield* statusesAnswer(seams, unnamed, owner, true);
     }),
     github: integrations.github.effect(function* ({ context }) {
       return { status: yield* githubIntegrationStatus(context.userId) };
     }),
     connect: integrations.connect.effect(function* ({ context, input }) {
       const asked = yield* requestedAccount(input);
+      const owner = yield* askedIntegrationOwner(context.userId, input.query?.workspaceId);
       const adding = input.query?.add === INTEGRATION_ADD_ACCOUNT;
 
-      return yield* beginConnect(seams, context.userId, asked, adding, context.request.url);
+      return yield* beginConnect(seams, owner, asked, adding, context.request.url);
     }),
     tools: integrations.tools.effect(function* ({ context, input }) {
       const asked = yield* requestedAccount({
@@ -844,13 +854,15 @@ export function integrationsProcedures(seams: IntegrationsProcedureSeams) {
         query: { connection: input.connection },
       });
 
-      return yield* toolsAnswer(seams, cache, context.userId, asked);
+      const owner = yield* askedIntegrationOwner(context.userId, input.workspaceId);
+
+      return yield* toolsAnswer(seams, cache, owner, asked);
     }),
     cancel: integrations.cancel.effect(function* ({ context, input }) {
       const { provider, connectionName } = yield* requestedAccount(input);
-      const userId = context.userId;
+      const owner = yield* askedIntegrationOwner(context.userId, input.query?.workspaceId);
 
-      const connector = (yield* hostedStoreOrUnavailable(accountIntegrationConnect(userId)))[
+      const connector = (yield* hostedStoreOrUnavailable(accountIntegrationConnect(owner.userId)))[
         provider
       ];
 
@@ -859,14 +871,14 @@ export function integrationsProcedures(seams: IntegrationsProcedureSeams) {
       const named = (rows: readonly IntegrationConnectionRow[]) =>
         rows.find((each) => each.connectionName === connectionName);
 
-      const row = named(yield* hostedStoreOrUnavailable(seams.readConnections(userId)));
+      const row = named(yield* hostedStoreOrUnavailable(seams.readConnections(owner)));
 
       const txid =
         row?.state === undefined
           ? undefined
-          : yield* hostedStoreOrUnavailable(seams.endSignIn(userId, row.connectionName, row.state));
+          : yield* hostedStoreOrUnavailable(seams.endSignIn(owner, row.connectionName, row.state));
 
-      const after = yield* hostedStoreOrUnavailable(seams.readConnections(userId));
+      const after = yield* hostedStoreOrUnavailable(seams.readConnections(owner));
 
       return {
         status: storedStanding(seams, named(after)),
@@ -874,12 +886,16 @@ export function integrationsProcedures(seams: IntegrationsProcedureSeams) {
       };
     }),
     disconnect: integrations.disconnect.effect(function* ({ context, input }) {
-      return yield* disconnectAccount(seams, context.userId, yield* requestedAccount(input));
+      const asked = yield* requestedAccount(input);
+      const owner = yield* askedIntegrationOwner(context.userId, input.query?.workspaceId);
+
+      return yield* disconnectAccount(seams, owner, asked);
     }),
     rename: integrations.rename.effect(function* ({ context, input }) {
       const asked = yield* requestedAccount(input);
+      const owner = yield* askedIntegrationOwner(context.userId, input.query?.workspaceId);
 
-      return yield* renameAccount(seams, context.userId, asked, input.body.label);
+      return yield* renameAccount(seams, owner, asked, input.body.label);
     }),
   };
 }

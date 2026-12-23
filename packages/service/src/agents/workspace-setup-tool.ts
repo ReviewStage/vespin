@@ -359,7 +359,10 @@ const invitationCard = Effect.fnUntraced(function* (
 });
 
 const integrationCard = Effect.fnUntraced(function* (reach: Reach, id: string) {
-  const rows = yield* hostedStoreOrUnavailable(readIntegrationConnections(reach.userId));
+  const rows = yield* hostedStoreOrUnavailable(
+    readIntegrationConnections({ organizationId: reach.workspaceId, userId: reach.userId }),
+  );
+
   const row = rows.find((each) => each.connectionName === id);
 
   if (row === undefined) return yield* Effect.fail(NOT_FOUND);
@@ -485,17 +488,27 @@ function listed(
     }
 
     case S.INTEGRATIONS:
-      return statusesAnswer(integrationAccountSeams(), UNNAMED, userId, false);
+      return statusesAnswer(
+        integrationAccountSeams(),
+        UNNAMED,
+        { organizationId: workspaceId, userId },
+        false,
+      );
     case S.INTEGRATION_TOOLS: {
       const account = input.id === undefined ? undefined : integrationConnectionOf(input.id);
 
       return account === undefined || input.id === undefined
         ? Effect.fail(NOT_FOUND)
         : Effect.map(
-            toolsAnswer(integrationAccountSeams(), TOOLS, userId, {
-              provider: account.provider,
-              connectionName: input.id,
-            }),
+            toolsAnswer(
+              integrationAccountSeams(),
+              TOOLS,
+              { organizationId: workspaceId, userId },
+              {
+                provider: account.provider,
+                connectionName: input.id,
+              },
+            ),
             (answer) => ({ connection: input.id, ...answer }),
           );
     }
@@ -596,7 +609,7 @@ function doneAtOnce(
         ? undefined
         : renameAccount(
             integrationAccountSeams(),
-            userId,
+            { organizationId: workspaceId, userId },
             { provider: account.provider, connectionName: input.id },
             label,
           );

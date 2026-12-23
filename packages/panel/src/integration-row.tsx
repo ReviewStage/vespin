@@ -60,6 +60,7 @@ import type { ActResult, ActVariables } from "./act.js";
 import { sendAct } from "./act.js";
 import { actMutation } from "./act-mutations.js";
 import { sameAnswer, useConfirmAct } from "./confirm-act.js";
+import { useCurrentWorkspaceId } from "./current-workspace.js";
 import { confirmFailure, refusedShown } from "./failure-report.js";
 import { type GitHubConnectControl, useGitHubConnection } from "./github-connect.js";
 import {
@@ -196,6 +197,7 @@ function disconnectAccount(
   ) => Promise<ActResult<typeof ACT_KIND.INTEGRATIONS_DISCONNECT>>,
   github: GitHubConnectControl,
   row: ServerRow,
+  workspaceId: string | undefined,
 ): Promise<ActionResult> {
   const { provider, connection, name } = row;
 
@@ -209,6 +211,7 @@ function disconnectAccount(
   return disconnectIntegration({
     provider,
     ...(connection === provider ? undefined : { connection }),
+    ...(workspaceId === undefined ? undefined : { workspaceId }),
   }).then(
     (answer: IntegrationStatusView) => ("failure" in answer ? refused : ACCEPTED),
     () => refused,
@@ -219,9 +222,15 @@ type RenameKind = typeof ACT_KIND.INTEGRATIONS_RENAME;
 
 function integrationRename(
   provider: ServerRow["provider"],
+  workspaceId: string | undefined,
 ): RenameTerms<ActResult<RenameKind>, ActVariables<RenameKind>> {
   return {
-    ask: (connection, label) => ({ provider, connection, label }),
+    ask: (connection, label) => ({
+      provider,
+      connection,
+      label,
+      ...(workspaceId === undefined ? undefined : { workspaceId }),
+    }),
     asked: ({ connection, label }) => ({ subjectId: connection, name: label }),
     refused: (answer) => "failure" in answer,
   };
@@ -349,7 +358,7 @@ function rowControl(
   );
 }
 
-function useDisconnect(row: ServerRow, held: boolean) {
+function useDisconnect(row: ServerRow, held: boolean, workspaceId: string | undefined) {
   const github = useGitHubConnection();
 
   const disconnecting = useMutation({
@@ -359,6 +368,7 @@ function useDisconnect(row: ServerRow, held: boolean) {
         (variables) => sendAct(ACT_KIND.INTEGRATIONS_DISCONNECT, variables),
         github,
         row,
+        workspaceId,
       ),
   });
 
@@ -423,7 +433,7 @@ export function IntegrationRow({
 
   const rename = useInlineRename(
     account === undefined ? undefined : connection,
-    renameWrite(renaming, integrationRename(provider)),
+    renameWrite(renaming, integrationRename(provider, statuses.workspaceId)),
   );
 
   const grant = useRowGrant(statuses, row);
@@ -432,7 +442,7 @@ export function IntegrationRow({
   const connected = status === INTEGRATION_STATUS.CONNECTED;
   const broken = connected && health.kind === CONNECTION_HEALTH.BROKEN && health.reconnect;
   const held = heldStatus(status);
-  const disconnect = useDisconnect(row, held && leaves);
+  const disconnect = useDisconnect(row, held && leaves, statuses.workspaceId);
 
   const line =
     !byProvider && connected && health.kind === CONNECTION_HEALTH.WORKING
@@ -673,7 +683,7 @@ export function IntegrationLinkRow({
 
 export function IntegrationDisconnectRow({ row }: { row: ServerRow }): React.JSX.Element {
   const { provider, name, account } = row;
-  const disconnect = useDisconnect(row, true);
+  const disconnect = useDisconnect(row, true, useCurrentWorkspaceId());
   const several = row.accounts > 1 && account !== undefined;
 
   const question = disconnectQuestion(name, provider, {

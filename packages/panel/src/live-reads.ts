@@ -176,12 +176,12 @@ function automationsFollow(kind: AutomationFollow["kind"]): LiveFollow {
   return ([id = ""]) => askAct(ACT_KIND.AUTOMATIONS_FOLLOW, { kind, id: String(id) });
 }
 
-function integrationToolsFollow(name: string): ReturnType<LiveFollow> {
+function integrationToolsFollow(workspaceId: string, name: string): ReturnType<LiveFollow> {
   const server = integrationServerOf(name);
 
   return server === undefined
     ? Promise.reject(new Error(`No integration server is named ${name}.`))
-    : askAct(ACT_KIND.INTEGRATIONS_TOOLS_FOLLOW, server);
+    : askAct(ACT_KIND.INTEGRATIONS_TOOLS_FOLLOW, { ...server, workspaceId });
 }
 
 const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
@@ -314,8 +314,10 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
   [LIVE_READ.MANAGER_THREADS]: () => askAct(ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW),
   [LIVE_READ.INSTALLED_SKILLS]: ([workspaceId = ""]) =>
     askAct(ACT_KIND.INSTALLED_SKILLS_FOLLOW, { workspaceId: String(workspaceId) }),
-  [LIVE_READ.INTEGRATIONS]: () => askAct(ACT_KIND.INTEGRATIONS_FOLLOW),
-  [LIVE_READ.INTEGRATION_TOOLS]: ([name = ""]) => integrationToolsFollow(String(name)),
+  [LIVE_READ.INTEGRATIONS]: ([workspaceId = ""]) =>
+    askAct(ACT_KIND.INTEGRATIONS_FOLLOW, { workspaceId: String(workspaceId) }),
+  [LIVE_READ.INTEGRATION_TOOLS]: ([workspaceId = "", name = ""]) =>
+    integrationToolsFollow(String(workspaceId), String(name)),
   [LIVE_READ.WORKSPACE_INTEGRATIONS]: ([workspaceId = ""]) =>
     askAct(ACT_KIND.WORKSPACE_INTEGRATIONS_FOLLOW, { workspaceId: String(workspaceId) }),
   [LIVE_READ.WORKSPACE_ENVIRONMENT]: ([workspaceId = ""]) =>
@@ -1035,11 +1037,14 @@ function oneId(id: string | undefined): readonly string[] | undefined {
 export const installedSkillsQuery = (workspaceId: string | undefined) =>
   liveReadQuery(LIVE_READ.INSTALLED_SKILLS, oneId(workspaceId));
 
-export const integrationsQuery = (accountId: string | undefined) =>
-  liveReadQuery(LIVE_READ.INTEGRATIONS, accountIds(accountId));
+export const integrationsQuery = (workspaceId: string | undefined) =>
+  liveReadQuery(LIVE_READ.INTEGRATIONS, oneId(workspaceId));
 
-export const integrationToolsQuery = (name: string | undefined) =>
-  liveReadQuery(LIVE_READ.INTEGRATION_TOOLS, oneId(name));
+export const integrationToolsQuery = (workspaceId: string | undefined, name: string) =>
+  liveReadQuery(
+    LIVE_READ.INTEGRATION_TOOLS,
+    workspaceId === undefined ? undefined : [workspaceId, name],
+  );
 
 export const workspaceIntegrationsQuery = (workspaceId: string | undefined) =>
   liveReadQuery(LIVE_READ.WORKSPACE_INTEGRATIONS, oneId(workspaceId));
