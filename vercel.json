@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "main": true,
+      "agent/actor-state-checks-preview": true,
       "**": false
     }
   },
