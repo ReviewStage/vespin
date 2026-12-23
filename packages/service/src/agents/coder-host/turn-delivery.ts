@@ -272,8 +272,7 @@ export const queuedTurnListener = Layer.merge(
     heard: (turn) => turnPublished(turn, TURN_PUBLISH.KEYED),
   }),
   Layer.succeed(HandOverListener, {
-    starting: (turn) =>
-      Effect.flatMap(TurnQueue, (queue) => queue.publish(turn, TURN_PUBLISH.GUARD)),
+    starting: (turn) => turnPublished(turn, TURN_PUBLISH.GUARD),
   }),
 );
 
