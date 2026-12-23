@@ -26,11 +26,13 @@ const automationProposalSchema = EffectSchema.Struct({
 const managerProposalSchema = EffectSchema.Struct({
   kind: EffectSchema.Literal(SETUP_PROPOSAL_KIND.MANAGER),
   request: managerCreateRequestSchema.mapFields(
-    Struct.omit(["id", "idempotencyKey", "workspaceId", "proposal", "privateTo"]),
+    Struct.omit(["id", "idempotencyKey", "workspaceId", "proposal"]),
   ),
 });
 
 const setupProposalSchema = EffectSchema.Union([automationProposalSchema, managerProposalSchema]);
+
+export const PRIVATE_PROPOSAL_API_VERSION = 33;
 
 export type SetupProposal = typeof setupProposalSchema.Type;
 

@@ -35,6 +35,7 @@ import {
   type SetupPress,
   setupManagerFace,
   setupManagerId,
+  setupManagerPrivate,
   setupPressedCard,
   setupResultCard,
 } from "@repo/features/setup-card-model";
@@ -89,6 +90,7 @@ import {
 import type { InboxNote } from "./inbox-model.js";
 import { linkChip } from "./mention-chip.js";
 import { useOpenSkillFile } from "./open-skill-file.js";
+import { PrivateName } from "./private-name.js";
 import {
   type InstalledSkillChip,
   installedSkillChips,
@@ -407,6 +409,8 @@ function SetupCardDrawn({
             <InstallTitle lead={install.lead} install={install} />
           ) : installed !== undefined ? (
             <InstallTitle lead={installed.install.installedLead} install={installed.install} />
+          ) : setupManagerPrivate(card) ? (
+            <PrivateName isPrivate>{card.title}</PrivateName>
           ) : card.account === undefined ? (
             <TitleWords card={card} />
           ) : (

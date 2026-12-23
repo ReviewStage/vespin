@@ -1955,8 +1955,8 @@ const MEMBER_CREATE_MANAGER_TOOL = memberMcpTool({
     `made; to hand it work, message it with ${MEMBER_MCP_TOOL.MESSAGE_AGENT} after.`,
   input: CreateManagerInputSchema,
   annotations: ADDITIVE,
-  run: ({ workspace, privateTo, ...asked }) =>
-    listWriteAsMember(workspace, (call) => runCreateManager(call, asked, privateTo)),
+  run: ({ workspace, ...asked }) =>
+    listWriteAsMember(workspace, (call) => runCreateManager(call, asked)),
 });
 
 const PRIVATE_MANAGER_ID_INPUT = describeWire(
