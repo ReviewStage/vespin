@@ -378,7 +378,6 @@ export {
   type RowActionTone,
   RowDisclosure,
   type RowFold,
-  type RowMenuGroup,
   type RowSubmenu,
   type RowSwipe,
   TaskRow,

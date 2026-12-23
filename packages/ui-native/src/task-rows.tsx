@@ -576,7 +576,6 @@ type RelationRowProps = {
   readonly relationMark?: { readonly glyph: Glyph; readonly attention: boolean } | undefined;
   readonly faded?: boolean | undefined;
   readonly trailingActions?: readonly RowSwipe[] | undefined;
-  readonly menuSubmenus?: readonly RowSubmenu[] | undefined;
   readonly statusMenu?: RowSubmenu | undefined;
   readonly menu?: readonly LongPressGroup[] | undefined;
   readonly question?: RowQuestion | undefined;
@@ -590,7 +589,6 @@ export function RelationRow({
   relationMark,
   faded = false,
   trailingActions,
-  menuSubmenus,
   statusMenu,
   menu,
   question,
@@ -636,7 +634,6 @@ export function RelationRow({
       id={id}
       row={row}
       trailingActions={trailingActions}
-      menuSubmenus={menuSubmenus}
       menu={menu}
       question={question}
       heard={{

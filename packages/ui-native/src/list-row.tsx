@@ -128,7 +128,6 @@ import {
   ROW_ACTION_TONE,
   type RowAction,
   type RowActionTone,
-  type RowMenuGroup,
   type RowSubmenu,
   type RowSwipe,
   saysUnder,
@@ -180,7 +179,6 @@ export {
   ROW_ACTION_TONE,
   type RowAction,
   type RowActionTone,
-  type RowMenuGroup,
   type RowSubmenu,
   type RowSwipe,
 };
@@ -293,19 +291,12 @@ const SWIPE_FILL = {
   [ROW_ACTION_TONE.ARCHIVE]: SYSTEM_COLOR.PURPLE,
 } as const satisfies Record<RowActionTone, SystemColor>;
 
-function menuGroupFilled(group: RowMenuGroup): boolean {
-  return (group.submenus?.length ?? 0) + (group.actions?.length ?? 0) > 0;
-}
-
 const EMPTY_TREE = JSON.stringify({ groups: [] });
 
 export type RowActs = {
   readonly heard?: RowHeard | undefined;
   readonly trailingActions?: readonly RowSwipe[] | undefined;
   readonly leadingActions?: readonly RowSwipe[] | undefined;
-  readonly menuSubmenus?: readonly RowSubmenu[] | undefined;
-  readonly menuActions?: readonly RowAction[] | undefined;
-  readonly menuGroups?: readonly RowMenuGroup[] | undefined;
   readonly menu?: readonly LongPressGroup[] | undefined;
   readonly preview?: RowPreview | undefined;
   readonly link?: string | undefined;
@@ -764,10 +755,7 @@ export function RowFrame({
   heard,
   trailingActions = [],
   leadingActions = [],
-  menuSubmenus = [],
-  menuActions = [],
-  menuGroups = [],
-  menu: ordered,
+  menu: given,
   preview,
   link,
   question,
@@ -808,7 +796,7 @@ export function RowFrame({
   const scale = useSizeScale();
   const dark = useColorScheme() === "dark";
   const swiped = [...trailingActions, ...leadingActions];
-  const groups = menuGroups.filter(menuGroupFilled);
+  const groups: readonly LongPressGroup[] = given ?? [swiped];
 
   const opening: readonly RowAction[] =
     preview === undefined || open === undefined
@@ -822,21 +810,9 @@ export function RowFrame({
           },
         ];
 
-  const menuGroupsDrawn: readonly LongPressGroup[] =
-    ordered === undefined
-      ? [
-          opening,
-          [...swiped, ...menuSubmenus, ...menuActions],
-          ...groups.map((group) => [...(group.submenus ?? []), ...(group.actions ?? [])]),
-        ]
-      : [opening, ...ordered];
+  const drawn: readonly LongPressGroup[] = [opening, ...groups];
 
-  const ownGroup =
-    ordered === undefined
-      ? swiped.length + menuSubmenus.length + menuActions.length > 0
-      : ordered.some((group) => group.length > 0);
-
-  const plain = choosing || (!ownGroup && groups.length === 0 && preview === undefined);
+  const plain = choosing || (filledGroups(groups).length === 0 && preview === undefined);
 
   const inks: MenuInks = {
     act: colors.TEXT_MUTED,
@@ -847,7 +823,7 @@ export function RowFrame({
   const tree = plain
     ? EMPTY_TREE
     : JSON.stringify({
-        groups: menuTree(menuGroupsDrawn, inks),
+        groups: menuTree(drawn, inks),
         preview:
           preview === undefined
             ? undefined
@@ -860,7 +836,7 @@ export function RowFrame({
               }),
       });
 
-  const pressMenu = (path: readonly number[]) => menuPressAt(menuGroupsDrawn, path)?.();
+  const pressMenu = (path: readonly number[]) => menuPressAt(drawn, path)?.();
 
   const pickedHere = pickedRows?.has(id) === true;
   const sidebarSelected = system && sidebarPicked === id;
@@ -2082,8 +2058,7 @@ export function TaskRow(props: TaskRowProps) {
       column={grouped ? LEAD_COLUMN.RAIL : look.column}
       rule={grouped ? true : look.rule}
       sidebarVertical={look.sidebarVertical}
-      menuActions={[...folds, ...(props.menuActions ?? [])]}
-      menu={props.menu === undefined ? undefined : [folds, ...props.menu]}
+      menu={[folds, ...(props.menu ?? [])]}
       heard={props.heard ?? taskHeard(props, minute)}
     />
   );
