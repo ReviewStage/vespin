@@ -130,6 +130,10 @@ private let playbackGap: CGFloat = 8
 
 private let playbackTimeSize: CGFloat = 12
 
+private let normalSpeed: Float = 1
+
+private let playbackSpeeds: [Float] = [0.5, normalSpeed, 1.25, 1.5, 2]
+
 private let playbackTick = CMTime(value: 1, timescale: 30)
 
 private let endedSeconds: Float = 0.5
@@ -311,7 +315,9 @@ final class VideoPage: UIViewController, ViewerPage {
   private let poster = UIImageView()
   private let playing = PlayerView()
   private let onTap: () -> Void
+  private let buffering = UIActivityIndicatorView(style: .large)
   private var failure: NSKeyValueObservation?
+  private var waiting: NSKeyValueObservation?
 
   init(entry: PictureEntry, index: Int, onTap: @escaping () -> Void) {
     self.entry = entry
@@ -362,17 +368,37 @@ final class VideoPage: UIViewController, ViewerPage {
     playing.accessibilityLabel = entry.title
     stage.addSubview(playing)
 
+    buffering.accessibilityIdentifier = "picture-viewer-buffering"
+    buffering.translatesAutoresizingMaskIntoConstraints = false
+    stage.addSubview(buffering)
+    NSLayoutConstraint.activate([
+      buffering.centerXAnchor.constraint(equalTo: stage.centerXAnchor),
+      buffering.centerYAnchor.constraint(equalTo: stage.centerYAnchor),
+    ])
+
     view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
 
     failure = player.currentItem?.observe(\.status, options: .initial) { [weak self] _, _ in
       Task { @MainActor in self?.showFailure() }
     }
+    waiting = player.observe(\.timeControlStatus, options: .initial) { [weak self] _, _ in
+      Task { @MainActor in self?.showBuffering() }
+    }
   }
 
   @objc private func tapped() { onTap() }
 
+  private func showBuffering() {
+    if player.timeControlStatus == .waitingToPlayAtSpecifiedRate, player.currentItem?.status != .failed {
+      buffering.startAnimating()
+    } else {
+      buffering.stopAnimating()
+    }
+  }
+
   private func showFailure() {
     guard player.currentItem?.status == .failed else { return }
+    showBuffering()
     var unavailable = UIContentUnavailableConfiguration.empty()
     unavailable.image = UIImage(systemName: "play.slash")
     unavailable.text = "Can't play this video"
@@ -1138,6 +1164,92 @@ private final class PlaybackBar: UIVisualEffectView {
   }
 }
 
+private final class VideoMenuButton: UIButton {
+  private let onClose: () -> Void
+  private var player: AVPlayer?
+  private var captions: AVMediaSelectionGroup?
+  private var reading: Task<Void, Never>?
+  private(set) var isOpen = false
+
+  init(configuration: UIButton.Configuration, onClose: @escaping () -> Void) {
+    self.onClose = onClose
+    super.init(frame: .zero)
+    self.configuration = configuration
+    showsMenuAsPrimaryAction = true
+    menu = UIMenu(children: [
+      UIDeferredMenuElement.uncached { [weak self] show in
+        show([self?.speedMenu(), self?.captionsMenu()].compactMap { $0 })
+      },
+    ])
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+  func follow(_ next: AVPlayer?) {
+    guard next !== player else { return }
+    player?.defaultRate = normalSpeed
+    player = next
+    captions = nil
+    reading?.cancel()
+    guard let asset = next?.currentItem?.asset else { return }
+    reading = Task { [weak self] in
+      let group = try? await asset.loadMediaSelectionGroup(for: .legible)
+      guard !Task.isCancelled else { return }
+      self?.captions = group
+    }
+  }
+
+  private func speedMenu() -> UIMenu? {
+    guard let player else { return nil }
+    let speeds = playbackSpeeds.map { speed in
+      UIAction(title: "\(speed.formatted())×", state: player.defaultRate == speed ? .on : .off) { _ in
+        player.defaultRate = speed
+        if player.timeControlStatus != .paused { player.rate = speed }
+      }
+    }
+    return UIMenu(title: "Playback Speed", options: [.displayInline, .singleSelection], children: speeds)
+  }
+
+  private func captionsMenu() -> UIMenu? {
+    guard let item = player?.currentItem, let captions else { return nil }
+    let options = AVMediaSelectionGroup.mediaSelectionOptions(
+      from: AVMediaSelectionGroup.playableMediaSelectionOptions(from: captions.options),
+      withoutMediaCharacteristics: [.containsOnlyForcedSubtitles]
+    )
+    guard !options.isEmpty else { return nil }
+    let selected = item.currentMediaSelection.selectedMediaOption(in: captions).flatMap { options.contains($0) ? $0 : nil }
+    var choices = options.map { option in
+      UIAction(title: option.displayName, state: option == selected ? .on : .off) { _ in
+        item.select(option, in: captions)
+      }
+    }
+    if captions.allowsEmptySelection {
+      choices.insert(UIAction(title: "Off", state: selected == nil ? .on : .off) { _ in item.select(nil, in: captions) }, at: 0)
+    }
+    return UIMenu(title: "Captions", image: UIImage(systemName: "captions.bubble"), options: .singleSelection, children: choices)
+  }
+
+  override func contextMenuInteraction(
+    _ interaction: UIContextMenuInteraction,
+    willDisplayMenuFor configuration: UIContextMenuConfiguration,
+    animator: (any UIContextMenuInteractionAnimating)?
+  ) {
+    super.contextMenuInteraction(interaction, willDisplayMenuFor: configuration, animator: animator)
+    isOpen = true
+  }
+
+  override func contextMenuInteraction(
+    _ interaction: UIContextMenuInteraction,
+    willEndFor configuration: UIContextMenuConfiguration,
+    animator: (any UIContextMenuInteractionAnimating)?
+  ) {
+    super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
+    isOpen = false
+    onClose()
+  }
+}
+
 private final class PassThroughView: UIView {
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
     let hit = super.hitTest(point, with: event)
@@ -1160,6 +1272,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   private var topBarTopConstraint: NSLayoutConstraint?
   private let titlePill = PictureTitlePill()
   private var shareButton: UIButton?
+  private var videoMenu: VideoMenuButton?
   private let captionBox = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
   private let captionLabel = UILabel()
   private let bottomBar = PassThroughStack()
@@ -1272,11 +1385,26 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
       configuration: shareConfig,
       primaryAction: UIAction { [weak self] _ in self?.share() }
     )
-    share.translatesAutoresizingMaskIntoConstraints = false
     share.accessibilityIdentifier = "picture-viewer-share"
     share.accessibilityLabel = "Share"
     shareButton = share
-    topBar.addSubview(share)
+
+    var moreConfig = UIButton.Configuration.glass()
+    moreConfig.image = UIImage(
+      systemName: "ellipsis",
+      withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)
+    )
+    moreConfig.cornerStyle = .capsule
+    moreConfig.baseForegroundColor = .label
+    let more = VideoMenuButton(configuration: moreConfig) { [weak self] in self?.restLater() }
+    more.accessibilityIdentifier = "picture-viewer-more"
+    more.accessibilityLabel = "More"
+    videoMenu = more
+
+    let trailing = UIStackView(arrangedSubviews: [share, more])
+    trailing.spacing = topBarItemGap
+    trailing.translatesAutoresizingMaskIntoConstraints = false
+    topBar.addSubview(trailing)
 
     topBar.addSubview(titlePill)
 
@@ -1298,19 +1426,21 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
       close.widthAnchor.constraint(equalToConstant: topBarButtonSize),
       close.heightAnchor.constraint(equalToConstant: topBarButtonSize),
 
-      share.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -topBarHorizontalInset),
-      share.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
-      share.topAnchor.constraint(greaterThanOrEqualTo: topBar.topAnchor),
-      share.bottomAnchor.constraint(lessThanOrEqualTo: topBar.bottomAnchor),
+      trailing.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -topBarHorizontalInset),
+      trailing.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
+      trailing.topAnchor.constraint(greaterThanOrEqualTo: topBar.topAnchor),
+      trailing.bottomAnchor.constraint(lessThanOrEqualTo: topBar.bottomAnchor),
       share.widthAnchor.constraint(equalToConstant: topBarButtonSize),
       share.heightAnchor.constraint(equalToConstant: topBarButtonSize),
+      more.widthAnchor.constraint(equalToConstant: topBarButtonSize),
+      more.heightAnchor.constraint(equalToConstant: topBarButtonSize),
 
       titlePill.centerXAnchor.constraint(equalTo: topBar.centerXAnchor),
       titlePill.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
       titlePill.topAnchor.constraint(greaterThanOrEqualTo: topBar.topAnchor),
       titlePill.bottomAnchor.constraint(lessThanOrEqualTo: topBar.bottomAnchor),
       titlePill.leadingAnchor.constraint(greaterThanOrEqualTo: close.trailingAnchor, constant: topBarItemGap),
-      titlePill.trailingAnchor.constraint(lessThanOrEqualTo: share.leadingAnchor, constant: -topBarItemGap),
+      titlePill.trailingAnchor.constraint(lessThanOrEqualTo: trailing.leadingAnchor, constant: -topBarItemGap),
     ])
   }
 
@@ -1449,6 +1579,8 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     let appears = playback.isHidden && player != nil
     playback.isHidden = player == nil
     playback.follow(player)
+    videoMenu?.isHidden = player == nil
+    videoMenu?.follow(player)
     restLater()
     guard appears else { return }
     playback.alpha = 0
@@ -1461,7 +1593,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     rest = Task { [weak self] in
       try? await Task.sleep(for: .seconds(restSeconds))
       guard !Task.isCancelled, let self else { return }
-      if self.presentedViewController != nil || [.began, .changed].contains(self.drag.state) {
+      if self.presentedViewController != nil || self.videoMenu?.isOpen == true || [.began, .changed].contains(self.drag.state) {
         self.restLater()
       } else {
         self.toggleBars()
