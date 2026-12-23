@@ -1,5 +1,4 @@
 import AVFoundation
-import AVKit
 import CoreImage
 import ExpoModulesCore
 import UIKit
@@ -95,15 +94,6 @@ private func videoThumbnail(of source: URL, at place: CGRect, under root: UIView
   return Thumbnail(view: view, image: pausedFrame(of: layer), picture: view.layer.convert(layer.videoRect, from: layer))
 }
 
-private func sliders(under view: UIView) -> [UISlider] {
-  ((view as? UISlider).map { [$0] } ?? []) + view.subviews.flatMap(sliders)
-}
-
-private func fadingControls(of player: UIView) -> UIView? {
-  guard let scrubber = sliders(under: player).max(by: { $0.bounds.width < $1.bounds.width }) else { return nil }
-  return sequence(first: scrubber as UIView, next: \.superview).prefix { $0 !== player }.last { $0.alpha == 0 }
-}
-
 private let zoomSeconds: TimeInterval = 0.36
 
 private let dragToClose: CGFloat = 110
@@ -129,6 +119,20 @@ private let captionPadding: CGFloat = 10
 private let captionGap: CGFloat = 8
 
 private let captionMostWidth: CGFloat = 560
+
+private let playbackHeight: CGFloat = 44
+
+private let playbackMostWidth: CGFloat = 560
+
+private let playbackMargin: CGFloat = 16
+
+private let playbackGap: CGFloat = 8
+
+private let playbackTimeSize: CGFloat = 12
+
+private let playbackTick = CMTime(value: 1, timescale: 30)
+
+private let restSeconds: TimeInterval = 3
 
 private let scrubberHeight: CGFloat = 48
 
@@ -291,26 +295,29 @@ private func posterImage(of asset: AVAsset, most: CGSize) async -> UIImage? {
   return try? await UIImage(cgImage: generator.image(at: .zero).image)
 }
 
-final class VideoPage: UIViewController, ViewerPage, UIGestureRecognizerDelegate {
+private final class PlayerView: UIView {
+  override class var layerClass: AnyClass { AVPlayerLayer.self }
+
+  var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+}
+
+final class VideoPage: UIViewController, ViewerPage {
   let entry: PictureEntry
   let index: Int
+  let player: AVPlayer
   private let stage = UIView()
   private let poster = UIImageView()
-  private let playing = AVPlayerViewController()
-  private let chrome: () -> UIEdgeInsets
-  private let onControls: (Bool) -> Void
-  private var controls: NSKeyValueObservation?
+  private let playing = PlayerView()
+  private let onTap: () -> Void
+  private var failure: NSKeyValueObservation?
 
-  init(entry: PictureEntry, index: Int, chrome: @escaping () -> UIEdgeInsets, onControls: @escaping (Bool) -> Void) {
+  init(entry: PictureEntry, index: Int, onTap: @escaping () -> Void) {
     self.entry = entry
     self.index = index
-    self.chrome = chrome
-    self.onControls = onControls
-    super.init(nibName: nil, bundle: nil)
-    let player = AVPlayer(playerItem: AVPlayerItem(asset: videoAsset(entry)))
+    self.onTap = onTap
+    player = AVPlayer(playerItem: AVPlayerItem(asset: videoAsset(entry)))
     player.audiovisualBackgroundPlaybackPolicy = .pauses
-    playing.player = player
-    playing.allowsPictureInPicturePlayback = false
+    super.init(nibName: nil, bundle: nil)
   }
 
   @available(*, unavailable)
@@ -319,11 +326,11 @@ final class VideoPage: UIViewController, ViewerPage, UIGestureRecognizerDelegate
   var zoomedIn: Bool { false }
 
   var image: UIImage? {
-    playerLayers(under: playing.view.layer).first(where: \.isReadyForDisplay).flatMap(pausedFrame) ?? entry.first
+    (playing.playerLayer.isReadyForDisplay ? pausedFrame(of: playing.playerLayer) : nil) ?? entry.first
   }
 
   func pictureFrame(in space: UIView) -> CGRect? {
-    if !playing.videoBounds.isEmpty { return playing.view.convert(playing.videoBounds, to: space) }
+    if playing.playerLayer.isReadyForDisplay { return playing.convert(playing.playerLayer.videoRect, to: space) }
     return entry.first.map { poster.convert(fitted($0.size, in: poster.bounds), to: space) }
   }
 
@@ -345,43 +352,39 @@ final class VideoPage: UIViewController, ViewerPage, UIGestureRecognizerDelegate
     poster.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     stage.addSubview(poster)
 
-    addChild(playing)
-    playing.view.frame = stage.bounds
-    playing.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    playing.view.backgroundColor = .clear
-    playing.view.accessibilityIdentifier = "picture-viewer-video"
-    stage.addSubview(playing.view)
-    playing.didMove(toParent: self)
+    playing.playerLayer.player = player
+    playing.frame = stage.bounds
+    playing.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    playing.isAccessibilityElement = true
+    playing.accessibilityIdentifier = "picture-viewer-video"
+    playing.accessibilityLabel = entry.title
+    stage.addSubview(playing)
 
-    let touches = UITapGestureRecognizer()
-    touches.delegate = self
-    view.addGestureRecognizer(touches)
+    view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
+
+    failure = player.currentItem?.observe(\.status) { [weak self] _, _ in
+      Task { @MainActor in self?.showFailure() }
+    }
   }
 
-  func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-    if controls == nil { followControls() }
-    return false
-  }
+  @objc private func tapped() { onTap() }
 
-  override func viewWillLayoutSubviews() {
-    super.viewWillLayoutSubviews()
-    playing.additionalSafeAreaInsets = chrome()
+  private func showFailure() {
+    guard player.currentItem?.status == .failed else { return }
+    var unavailable = UIContentUnavailableConfiguration.empty()
+    unavailable.image = UIImage(systemName: "play.slash")
+    unavailable.text = "Can't play this video"
+    contentUnavailableConfiguration = unavailable
   }
 
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
-    playing.player?.play()
+    player.play()
   }
 
   override func viewWillDisappear(_ animated: Bool) {
     super.viewWillDisappear(animated)
-    playing.player?.pause()
-  }
-
-  private func followControls() {
-    controls = fadingControls(of: playing.view)?.observe(\.alpha) { [weak self] view, _ in
-      MainActor.assumeIsolated { self?.onControls(view.alpha > 0) }
-    }
+    player.pause()
   }
 }
 
@@ -948,6 +951,178 @@ private final class PictureTitlePill: UIVisualEffectView {
   }
 }
 
+private func clock(_ seconds: Int) -> String {
+  Duration.seconds(seconds).formatted(.time(pattern: seconds < 3600 ? .minuteSecond : .hourMinuteSecond))
+}
+
+private final class PlaybackBar: UIVisualEffectView {
+  private let onActivity: () -> Void
+  private let play = UIButton(configuration: .plain())
+  private let mute = UIButton(configuration: .plain())
+  private let timeline = UISlider()
+  private let elapsed = UILabel()
+  private let remaining = UILabel()
+  private var player: AVPlayer?
+  private var status: NSKeyValueObservation?
+  private var ticks: Any?
+  private var muted = false
+  private var seeking = false
+  private var resumes = false
+
+  init(onActivity: @escaping () -> Void) {
+    self.onActivity = onActivity
+    super.init(effect: UIGlassEffect(style: .regular))
+    cornerConfiguration = .capsule()
+    maximumContentSizeCategory = .extraExtraExtraLarge
+    accessibilityIdentifier = "picture-viewer-playback"
+
+    play.accessibilityIdentifier = "picture-viewer-play"
+    play.addAction(UIAction { [weak self] _ in self?.togglePlay() }, for: .primaryActionTriggered)
+    mute.accessibilityIdentifier = "picture-viewer-mute"
+    mute.addAction(UIAction { [weak self] _ in self?.toggleMute() }, for: .primaryActionTriggered)
+    for button in [play, mute] {
+      button.configuration?.baseForegroundColor = .label
+      button.configuration?.contentInsets = .zero
+    }
+
+    timeline.accessibilityIdentifier = "picture-viewer-timeline"
+    timeline.accessibilityLabel = "Timeline"
+    timeline.addAction(UIAction { [weak self] _ in self?.beginScrub() }, for: .touchDown)
+    timeline.addAction(UIAction { [weak self] _ in self?.scrubbed() }, for: .valueChanged)
+    timeline.addAction(UIAction { [weak self] _ in self?.endScrub() }, for: [.touchUpInside, .touchUpOutside, .touchCancel])
+
+    for label in [elapsed, remaining] {
+      label.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .monospacedDigitSystemFont(ofSize: playbackTimeSize, weight: .regular))
+      label.adjustsFontForContentSizeCategory = true
+      label.textColor = .secondaryLabel
+      label.isAccessibilityElement = false
+      label.setContentHuggingPriority(.required, for: .horizontal)
+      label.setContentCompressionResistancePriority(.required, for: .horizontal)
+    }
+
+    let row = UIStackView(arrangedSubviews: [play, elapsed, timeline, remaining, mute])
+    row.alignment = .center
+    row.spacing = playbackGap
+    row.translatesAutoresizingMaskIntoConstraints = false
+    contentView.addSubview(row)
+    NSLayoutConstraint.activate([
+      row.topAnchor.constraint(equalTo: contentView.topAnchor),
+      row.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+      row.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+      row.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+      row.heightAnchor.constraint(equalToConstant: playbackHeight),
+      play.widthAnchor.constraint(equalToConstant: playbackHeight),
+      play.heightAnchor.constraint(equalToConstant: playbackHeight),
+      mute.widthAnchor.constraint(equalToConstant: playbackHeight),
+      mute.heightAnchor.constraint(equalToConstant: playbackHeight),
+    ])
+    refresh()
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+  deinit {
+    if let ticks { player?.removeTimeObserver(ticks) }
+  }
+
+  var isPlaying: Bool { player?.timeControlStatus == .playing }
+
+  func follow(_ next: AVPlayer?) {
+    guard next !== player else { return }
+    if let ticks { player?.removeTimeObserver(ticks) }
+    ticks = nil
+    player = next
+    seeking = false
+    resumes = false
+    next?.isMuted = muted
+    status = next?.observe(\.timeControlStatus) { [weak self] _, _ in
+      Task { @MainActor in
+        self?.refresh()
+        self?.onActivity()
+      }
+    }
+    ticks = next?.addPeriodicTimeObserver(forInterval: playbackTick, queue: .main) { [weak self] _ in
+      MainActor.assumeIsolated { self?.refresh() }
+    }
+    refresh()
+  }
+
+  private func refresh() {
+    let duration = player?.currentItem?.duration.seconds ?? 0
+    let length = duration.isFinite ? duration : 0
+    timeline.isEnabled = length > 0
+    timeline.maximumValue = Float(max(length, 1))
+    if !timeline.isTracking, !seeking { timeline.value = Float(player?.currentTime().seconds ?? 0) }
+    let total = Int(length.rounded())
+    let at = min(Int(timeline.value), total)
+    elapsed.text = clock(at)
+    remaining.text = "-" + clock(total - at)
+    timeline.accessibilityValue = "\(clock(at)) of \(clock(total))"
+    let paused = (player?.timeControlStatus ?? .paused) == .paused && !resumes
+    label(play, paused ? "Play" : "Pause", symbol: paused ? "play.fill" : "pause.fill")
+    label(mute, muted ? "Unmute" : "Mute", symbol: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+  }
+
+  private func label(_ button: UIButton, _ name: String, symbol: String) {
+    guard button.accessibilityLabel != name else { return }
+    button.accessibilityLabel = name
+    button.configuration?.image = UIImage(systemName: symbol)
+  }
+
+  private var ended: Bool {
+    guard let player, let item = player.currentItem else { return false }
+    return player.currentTime() >= item.duration
+  }
+
+  private func togglePlay() {
+    guard let player else { return }
+    if player.timeControlStatus != .paused {
+      player.pause()
+      return
+    }
+    if ended { player.seek(to: .zero) }
+    player.play()
+  }
+
+  private func toggleMute() {
+    muted.toggle()
+    player?.isMuted = muted
+    refresh()
+    onActivity()
+  }
+
+  private func beginScrub() {
+    resumes = player?.timeControlStatus != .paused
+    player?.pause()
+  }
+
+  private func endScrub() {
+    if resumes, timeline.value < timeline.maximumValue { player?.play() }
+    resumes = false
+    refresh()
+  }
+
+  private func scrubbed() {
+    seek()
+    refresh()
+  }
+
+  private func seek() {
+    guard !seeking, let player else { return }
+    seeking = true
+    let target = timeline.value
+    let time = CMTime(seconds: Double(target), preferredTimescale: 600)
+    player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+      Task { @MainActor in
+        guard let self, self.player === player else { return }
+        self.seeking = false
+        if self.timeline.value != target { self.seek() }
+      }
+    }
+  }
+}
+
 private final class PassThroughView: UIView {
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
     let hit = super.hitTest(point, with: event)
@@ -965,9 +1140,12 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   private var shareButton: UIButton?
   private let captionBox = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
   private let captionLabel = UILabel()
+  private let bottomBar = UIStackView()
+  private lazy var playback = PlaybackBar { [weak self] in self?.restLater() }
+  private var rest: Task<Void, Never>?
   private var scrubber: PictureScrubber?
   private var scrubberHeightConstraint: NSLayoutConstraint?
-  private var scrubberBottomConstraint: NSLayoutConstraint?
+  private var bottomBarBottomConstraint: NSLayoutConstraint?
   private let decoded = NSCache<NSNumber, UIImage>()
   fileprivate var zoom: PictureZoom?
 
@@ -1009,7 +1187,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     if !barsHidden {
       topBar.alpha = left
       captionBox.alpha = left
-      scrubber?.alpha = left
+      bottomBar.alpha = left
     }
   }
 
@@ -1022,7 +1200,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     view.addGestureRecognizer(drag)
 
     placeTopBar()
-    placeScrubber()
+    placeBottomBar()
     placeCaption()
     registerForTraitChanges([
       UITraitVerticalSizeClass.self,
@@ -1119,32 +1297,48 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     titlePill.setCompact(compact)
     topBarTopConstraint?.constant = compact ? topBarCompactTopInset : topBarTopInset
     scrubberHeightConstraint?.constant = compact ? scrubberCompactHeight : scrubberHeight
-    scrubberBottomConstraint?.constant = compact ? -scrubberCompactBottomInset : 0
+    bottomBarBottomConstraint?.constant = bottomInset
     topBar.isHidden = barsHidden
     topBar.alpha = barsHidden ? 0 : 1
   }
 
-  private func placeScrubber() {
+  private var bottomInset: CGFloat {
+    guard entries.count > 1 else { return -playbackGap }
+    return isCompactVertical ? -scrubberCompactBottomInset : 0
+  }
+
+  private func placeBottomBar() {
+    bottomBar.axis = .vertical
+    bottomBar.alignment = .center
+    bottomBar.spacing = playbackGap
+    bottomBar.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(bottomBar)
+
+    bottomBar.addArrangedSubview(playback)
+    let wide = playback.widthAnchor.constraint(equalTo: bottomBar.widthAnchor, constant: -playbackMargin * 2)
+    wide.priority = .defaultHigh
+    let empty = bottomBar.heightAnchor.constraint(equalToConstant: 0)
+    empty.priority = .fittingSizeLevel
+    let bottom = bottomBar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: bottomInset)
+    bottomBarBottomConstraint = bottom
+    NSLayoutConstraint.activate([
+      bottomBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      bottomBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      bottom,
+      empty,
+      wide,
+      playback.widthAnchor.constraint(lessThanOrEqualToConstant: playbackMostWidth),
+    ])
+
     guard entries.count > 1 else { return }
-    let bar = PictureScrubber(entries: entries, index: shown?.index ?? 0) { [weak self] target in
+    let strip = PictureScrubber(entries: entries, index: shown?.index ?? 0) { [weak self] target in
       self?.jump(to: target)
     }
-    bar.translatesAutoresizingMaskIntoConstraints = false
-    view.addSubview(bar)
-    let height = bar.heightAnchor.constraint(equalToConstant: isCompactVertical ? scrubberCompactHeight : scrubberHeight)
-    let bottom = bar.bottomAnchor.constraint(
-      equalTo: view.safeAreaLayoutGuide.bottomAnchor,
-      constant: isCompactVertical ? -scrubberCompactBottomInset : 0
-    )
+    bottomBar.addArrangedSubview(strip)
+    let height = strip.heightAnchor.constraint(equalToConstant: isCompactVertical ? scrubberCompactHeight : scrubberHeight)
     scrubberHeightConstraint = height
-    scrubberBottomConstraint = bottom
-    NSLayoutConstraint.activate([
-      bar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      bar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-      bottom,
-      height,
-    ])
-    scrubber = bar
+    NSLayoutConstraint.activate([strip.widthAnchor.constraint(equalTo: bottomBar.widthAnchor), height])
+    scrubber = strip
   }
 
   override func viewDidLayoutSubviews() {
@@ -1174,7 +1368,6 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
 
     let margins = view.layoutMarginsGuide
     let widest = captionBox.widthAnchor.constraint(lessThanOrEqualToConstant: captionMostWidth)
-    let captionAnchor = scrubber?.topAnchor ?? view.safeAreaLayoutGuide.bottomAnchor
     NSLayoutConstraint.activate([
       captionLabel.topAnchor.constraint(equalTo: captionBox.contentView.topAnchor, constant: captionPadding),
       captionLabel.bottomAnchor.constraint(equalTo: captionBox.contentView.bottomAnchor, constant: -captionPadding),
@@ -1183,29 +1376,14 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
       captionBox.centerXAnchor.constraint(equalTo: view.centerXAnchor),
       captionBox.leadingAnchor.constraint(greaterThanOrEqualTo: margins.leadingAnchor),
       captionBox.trailingAnchor.constraint(lessThanOrEqualTo: margins.trailingAnchor),
-      captionBox.bottomAnchor.constraint(equalTo: captionAnchor, constant: -captionGap),
+      captionBox.bottomAnchor.constraint(equalTo: bottomBar.topAnchor, constant: -captionGap),
       widest,
     ])
   }
 
-  private var chromeInsets: UIEdgeInsets {
-    let compact = isCompactVertical
-    let top = topBarButtonSize + (compact ? topBarCompactTopInset : topBarTopInset)
-    let strip = compact ? scrubberCompactHeight + scrubberCompactBottomInset : scrubberHeight
-    return UIEdgeInsets(top: top, left: 0, bottom: entries.count > 1 ? strip : 0, right: 0)
-  }
-
   private func page(_ index: Int) -> ViewerPage {
     if entries[index].kind == .video {
-      return VideoPage(
-        entry: entries[index],
-        index: index,
-        chrome: { [weak self] in self?.chromeInsets ?? .zero },
-        onControls: { [weak self] shown in
-          guard let self, self.shown?.index == index, barsHidden == shown else { return }
-          toggleBars()
-        }
-      )
+      return VideoPage(entry: entries[index], index: index, onTap: { [weak self] in self?.toggleBars() })
     }
     return PicturePage(
       entry: entries[index],
@@ -1242,6 +1420,31 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     captionLabel.text = entry.caption
     captionBox.isHidden = entry.caption == nil || barsHidden
     shareButton?.isHidden = entry.kind == .video && !entry.source.isFileURL
+    follow((shown as? VideoPage)?.player)
+  }
+
+  private func follow(_ player: AVPlayer?) {
+    let appears = playback.isHidden && player != nil
+    playback.isHidden = player == nil
+    playback.follow(player)
+    restLater()
+    guard appears else { return }
+    playback.alpha = 0
+    UIView.animate(withDuration: barFadeSeconds) { self.playback.alpha = 1 }
+  }
+
+  private func restLater() {
+    rest?.cancel()
+    guard playback.isPlaying, !barsHidden, !UIAccessibility.isVoiceOverRunning else { return }
+    rest = Task { [weak self] in
+      try? await Task.sleep(for: .seconds(restSeconds))
+      guard !Task.isCancelled, let self else { return }
+      if self.presentedViewController != nil || [.began, .changed].contains(self.drag.state) {
+        self.restLater()
+      } else {
+        self.toggleBars()
+      }
+    }
   }
 
   private func markedTitle(_ entry: PictureEntry) -> NSAttributedString? {
@@ -1308,14 +1511,14 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
       topBar.isHidden = false
       captionBox.alpha = 0
       captionBox.isHidden = !captioned
-      scrubber?.alpha = 0
-      scrubber?.isHidden = false
+      bottomBar.alpha = 0
+      bottomBar.isHidden = false
       view.layoutIfNeeded()
     }
     UIView.animate(withDuration: barFadeSeconds, animations: {
       self.topBar.alpha = hiding ? 0 : 1
       self.captionBox.alpha = hiding ? 0 : 1
-      self.scrubber?.alpha = hiding ? 0 : 1
+      self.bottomBar.alpha = hiding ? 0 : 1
       self.view.backgroundColor = self.ground
       self.setNeedsStatusBarAppearanceUpdate()
       self.setNeedsUpdateOfHomeIndicatorAutoHidden()
@@ -1323,8 +1526,9 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
       guard hiding, self.barsHidden else { return }
       self.topBar.isHidden = true
       self.captionBox.isHidden = true
-      self.scrubber?.isHidden = true
+      self.bottomBar.isHidden = true
     })
+    restLater()
   }
 
   func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
@@ -1332,7 +1536,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     if !topBar.isHidden, let touched = touch.view, touched.isDescendant(of: topBar) {
       return false
     }
-    if let scrubber, !scrubber.isHidden, let touched = touch.view, touched.isDescendant(of: scrubber) {
+    if !bottomBar.isHidden, let touched = touch.view, touched.isDescendant(of: bottomBar) {
       return false
     }
     return true
