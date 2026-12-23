@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { type AnyContractRouter, ProcedureContract } from "@orpc/contract";
 import { Database } from "@repo/database/core/query";
 import { LATER_SUBJECT as STORED_SUBJECT } from "@repo/database/later-vocabulary";
@@ -647,7 +647,7 @@ it.layer(getTestDB())("a keyed write that leaves nothing written", (it) => {
 
         assert.ok(!succeeded(first), `answered ${first.status} with its delivery failed`);
         assert.equal(reopened, true);
-        assert.deepEqual(refreshed, [1]);
+        expect(refreshed).toEqual([1]);
         assert.notDeepEqual(replayed, {
           status: 409,
           body: { error: HOSTED_API_ERROR.ALREADY_WRITTEN },
