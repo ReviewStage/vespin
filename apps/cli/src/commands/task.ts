@@ -287,7 +287,9 @@ const createCommand = Command.make(
     ),
     start: Flag.Boolean("start").pipe(
       Flag.withDefault(false),
-      Flag.withDescription("Start an agent on the new task, handed its description"),
+      Flag.withDescription(
+        "Start an agent on the new task, handed its description; needs -F or --prompt",
+      ),
     ),
     prompt: Flag.String("prompt").pipe(
       Flag.optional,

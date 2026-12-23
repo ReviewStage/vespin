@@ -17,7 +17,7 @@ export const rewindCommand = Command.make(
     agent: agentArgument,
     message: Argument.String("message").pipe(
       Argument.withDescription(
-        "The line to go back to just before, by its message id (vespin agent logs <id> --json)",
+        "The line to go back to the moment before, by its message id (vespin agent logs <id> --json)",
       ),
     ),
   },
@@ -38,7 +38,7 @@ export const rewindCommand = Command.make(
     }),
 ).pipe(
   Command.withDescription(
-    "Take an agent back to just before one of the lines sent to it, stopping it first; its checkout stays",
+    "Take an agent back to the moment before one of the lines sent to it, stopping it first; its checkout stays",
   ),
   Command.withExamples([
     {

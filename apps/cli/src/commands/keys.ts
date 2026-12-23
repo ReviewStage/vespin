@@ -161,6 +161,13 @@ const planFlag = Flag.Boolean("plan").pipe(
   ),
 );
 
+const setPlanFlag = Flag.Boolean("plan").pipe(
+  Flag.withDefault(false),
+  Flag.withDescription(
+    `With ${PROVIDER_KEY_PROVIDER.ANTHROPIC}, your ${PLAN_NAME[PROVIDER_KEY_PROVIDER.ANTHROPIC]} as a setup-token, not an API key; other plans connect in the app's Settings`,
+  ),
+);
+
 const idFlag = Flag.String("id").pipe(
   Flag.optional,
   Flag.withDescription(
@@ -187,7 +194,7 @@ const listCommand = Command.make("list", {}, () =>
 
 const setCommand = Command.make(
   "set",
-  { provider: providerArgument, plan: planFlag },
+  { provider: providerArgument, plan: setPlanFlag },
   ({ provider, plan }) =>
     Effect.gen(function* () {
       if (plan && planKindOf(provider) === undefined) return yield* noPlan(provider);

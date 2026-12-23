@@ -297,7 +297,7 @@ const setServersCommand = Command.make(
     manager: managerArgument,
     servers: Argument.String("servers").pipe(
       Argument.withDescription(
-        'The MCP servers it may use, comma-separated, replacing the list: your connections as vespin integrations list prints them, or your custom servers\' names; "" allows none',
+        'The MCP servers it may use, comma-separated, replacing the list: your connections as `vespin integrations list` prints them, or your custom servers\' names; "" allows none',
       ),
     ),
   },
