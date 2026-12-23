@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { DRIZZLE_MIGRATIONS, EFFECT_MIGRATIONS_TABLE } from "@repo/database/core/migrator";
+import { DRIZZLE_MIGRATIONS } from "@repo/database/core/migrator";
 import * as schema from "@repo/database/schemas";
 import { openHostedStoreTestDatabase } from "@repo/database/testing";
 import { getColumns, getTableName, is } from "drizzle-orm";
@@ -12,10 +12,7 @@ const database = await openHostedStoreTestDatabase();
 
 afterAll(() => database.close());
 
-const UNDECLARED_TABLES: ReadonlySet<string> = new Set([
-  DRIZZLE_MIGRATIONS.TABLE,
-  EFFECT_MIGRATIONS_TABLE,
-]);
+const UNDECLARED_TABLES: ReadonlySet<string> = new Set([DRIZZLE_MIGRATIONS.TABLE]);
 
 const EXACT_COLUMN_TYPES: ReadonlySet<string> = new Set([
   "bigint",
