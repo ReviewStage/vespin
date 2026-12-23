@@ -163,8 +163,11 @@ function useGeminiPlanLogin(landing: GeminiPlanLoginStartRequest, onConnected: (
         setStanding({
           kind: STANDING.STANDING,
           login: answer,
-          outcome: GEMINI_PLAN_LOGIN.STARTING,
-          loginUrl: undefined,
+          outcome:
+            answer.loginUrl === undefined
+              ? GEMINI_PLAN_LOGIN.STARTING
+              : GEMINI_PLAN_LOGIN.AWAITING_CODE,
+          loginUrl: answer.loginUrl,
         });
       });
   }, [workspaceId, sendStart, sendCancel]);
@@ -184,8 +187,11 @@ function useGeminiPlanLogin(landing: GeminiPlanLoginStartRequest, onConnected: (
   const login = standing.kind === STANDING.STANDING ? standing.login : undefined;
   const outcome = standing.kind === STANDING.STANDING ? standing.outcome : undefined;
 
+  const awaitsCode = outcome === GEMINI_PLAN_LOGIN.AWAITING_CODE && !code.refused;
+
   useEffect(() => {
-    if (login === undefined || outcome === undefined) return;
+    if (login === undefined || outcome === undefined || awaitsCode) return;
+
     let waiting = true;
     void sendWait({
       loginId: login.loginId,
@@ -201,7 +207,7 @@ function useGeminiPlanLogin(landing: GeminiPlanLoginStartRequest, onConnected: (
     return () => {
       waiting = false;
     };
-  }, [login, outcome, sendWait, moved]);
+  }, [login, outcome, awaitsCode, sendWait, moved]);
 
   const send = useCallback(
     (pasted: string) => {

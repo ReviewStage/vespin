@@ -826,6 +826,7 @@ export const geminiPlanLoginStartAnswerSchema = EffectSchema.Struct({
   loginId: EffectSchema.String,
   intervalSeconds: countedNumber,
   expiresAt: countedNumber,
+  loginUrl: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type GeminiPlanLoginStartAnswer = typeof geminiPlanLoginStartAnswerSchema.Type;

@@ -822,7 +822,9 @@ export class HostedAgentClient {
 
     if (admitted === undefined) return Effect.succeed(UNANSWERED);
 
-    return hostedCall(this.#hosted.account.startGeminiPlanLogin, admitted);
+    return hostedCall(this.#hosted.account.startGeminiPlanLogin, admitted, {
+      deadline: HOSTED_DEADLINE.WHOLE,
+    });
   }
 
   pollGeminiPlanLogin(
@@ -842,7 +844,9 @@ export class HostedAgentClient {
 
     if (admitted === undefined) return Effect.succeed(UNANSWERED);
 
-    return hostedCall(this.#hosted.account.sendGeminiPlanLoginCode, admitted);
+    return hostedCall(this.#hosted.account.sendGeminiPlanLoginCode, admitted, {
+      deadline: HOSTED_DEADLINE.WHOLE,
+    });
   }
 
   cancelGeminiPlanLogin(

@@ -79,9 +79,10 @@ import {
 } from "../chatgpt-device-login-store.js";
 import {
   beginGeminiPlanLogin,
+  claimGeminiPlanLoginCode,
   dropGeminiPlanLogin,
   dropGeminiPlanLogins,
-  recordGeminiPlanLoginCodeSent,
+  readGeminiPlanLogin,
   recordGeminiPlanLoginCommand,
   settleGeminiPlanLogin,
   withGeminiPlanLoginLocked,
@@ -957,9 +958,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
     const LAPSES = new Date("2026-12-01T19:10:00Z");
 
     const readLogin = (userId: string, loginId: string) =>
-      withGeminiPlanLoginLocked({ userId, loginId }, (row) =>
-        Effect.succeed(Option.getOrUndefined(row)),
-      );
+      Effect.map(readGeminiPlanLogin({ userId, loginId }), Option.getOrUndefined);
 
     it.effect(
       "a login started or dropped in one workspace leaves the member's pending login in another",
@@ -1009,11 +1008,12 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
 
         const theirs = { userId: other, loginId };
         assert.equal(yield* readLogin(other, loginId), undefined);
+        assert.deepEqual(yield* withGeminiPlanLoginLocked(theirs, Effect.succeed), Option.none());
         assert.equal(
           yield* recordGeminiPlanLoginCommand(theirs, "sandbox-other", "cmd-other"),
           false,
         );
-        yield* recordGeminiPlanLoginCodeSent(theirs, AT);
+        assert.equal(yield* claimGeminiPlanLoginCode(theirs, AT), false);
         yield* settleGeminiPlanLogin(theirs, GEMINI_PLAN_LOGIN.REFUSED);
         assert.deepEqual(yield* dropGeminiPlanLogin(theirs), Option.none());
         yield* beginGeminiPlanLogin(

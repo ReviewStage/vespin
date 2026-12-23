@@ -1,20 +1,23 @@
 import { createHash, randomUUID } from "node:crypto";
 import { agyInstallScript, agyPath } from "@repo/agent-runner/agy-install";
 import { AGENT_USER, AGY_FOLDER, AGY_PIN } from "@repo/agent-runner/pins";
+import type { DatabaseServices } from "@repo/database/core/query";
 import {
   beginGeminiPlanLogin,
+  claimGeminiPlanLoginCode,
   dropGeminiPlanLogin,
   dropGeminiPlanLogins,
   type GeminiPlanLanding,
   type GeminiPlanLoginOwner,
   type GeminiPlanLoginRow,
-  recordGeminiPlanLoginCodeSent,
+  readGeminiPlanLogin,
   recordGeminiPlanLoginCommand,
   settleGeminiPlanLogin,
   withGeminiPlanLoginLocked,
 } from "@repo/database/models/gemini-plan-login-store";
 import type { KeyRing } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
+import type { TaskStoreFailure } from "@repo/database/models/task-store";
 import {
   GEMINI_PLAN_LOGIN,
   type GeminiPlanLoginOutcome,
@@ -32,7 +35,17 @@ import {
   type SandboxUnavailable,
   SandboxUnsupported,
 } from "@repo/sandbox";
-import { Data, DateTime, Duration, Effect, Match, Option, Redacted } from "effect";
+import {
+  Data,
+  DateTime,
+  Deferred,
+  Duration,
+  Effect,
+  Match,
+  Option,
+  Redacted,
+  Schedule,
+} from "effect";
 import type { AgentBaseSeam, AgentSnapshotSource } from "../agents/coder-host/agent-image.js";
 import { leftBehindRecorded } from "../agents/sandbox-left-behind.js";
 import { onAccountSandbox } from "../agents/sandbox-placement.js";
@@ -49,6 +62,10 @@ const POLL_INTERVAL_SECONDS = 3;
 
 const EXIT_READ = Duration.millis(500);
 
+const ADDRESS_WAIT = { WHOLE: Duration.seconds(5), EACH: Duration.millis(200) } as const;
+
+const CODE_WAIT = Duration.seconds(4);
+
 const SANDBOX_NAME = "gemini-login-";
 
 const SANDBOX_TAG = { PURPOSE: "purpose", GEMINI_PLAN_LOGIN: "gemini-plan-login" } as const;
@@ -64,7 +81,7 @@ const AGY_FILES = {
 
 const LOGIN_OUTPUT = `${AGY_HOME}/agy-login.out`;
 
-const SIGN_IN_ADDRESS = /https:\/\/accounts\.google\.com\/[^\s"'<>]+/u;
+const SIGN_IN_ADDRESS = /https:\/\/accounts\.google\.com\/[^\s"'<>]+(?=\s)/u;
 
 const MAX_FILE_BYTES = 65_536;
 
@@ -79,7 +96,6 @@ const LOGIN_ENV = {
 const GEMINI_PLAN_HINT = "Google AI";
 
 const LOGIN_STEP = {
-  AGY_PRESENT: "agy-present",
   OUTPUT_READ: "output-read",
   FILES_READ: "files-read",
   CODE_HANDED: "code-handed",
@@ -129,7 +145,11 @@ function readFilesScript(): string {
 }
 
 function loginScript(): string {
-  return `exec ${quoted(agyPath())} acp --login > ${quoted(LOGIN_OUTPUT)} 2>&1`;
+  return [
+    `exec > ${quoted(LOGIN_OUTPUT)} 2>&1`,
+    `[ -x ${quoted(agyPath())} ] || sudo -n sh -c ${quoted(agyInstallScript())} < /dev/null || exit`,
+    `exec ${quoted(agyPath())} acp --login`,
+  ].join("\n");
 }
 
 function fileOf(line: string | undefined): string | undefined {
@@ -167,6 +187,19 @@ const asRoot = (sandboxName: string, step: LoginStep, script: string) =>
         ? Effect.succeed(ran.stdout)
         : Effect.fail(new LoginCommandFailed({ step, exitCode: ran.exitCode })),
     ),
+  );
+
+const outputRead = (sandboxName: string) =>
+  asRoot(sandboxName, LOGIN_STEP.OUTPUT_READ, `cat ${quoted(LOGIN_OUTPUT)}`);
+
+const addressIn = (printed: Option.Option<string>) =>
+  Option.flatMap(printed, (text) => Option.fromNullishOr(SIGN_IN_ADDRESS.exec(text)?.[0]));
+
+const addressPrinted = (sandboxName: string) =>
+  outputRead(sandboxName).pipe(
+    Effect.option,
+    Effect.map(addressIn),
+    Effect.repeat({ schedule: Schedule.spaced(ADDRESS_WAIT.EACH), until: Option.isSome }),
   );
 
 const codeHanded = (sandboxName: string, commandId: string, typed: string) =>
@@ -220,17 +253,16 @@ const loginStarted = (label: string, base: AgentSnapshotSource, fromBase: AgentB
       Effect.catchTag("SnapshotGone", () => fromBase(created)),
     );
 
-    const commandId = yield* Effect.andThen(
-      asRoot(name, LOGIN_STEP.AGY_PRESENT, agyInstallScript()),
-      api.start(name, {
+    const commandId = yield* api
+      .start(name, {
         user: AGENT_USER,
         command: "sh",
         args: ["-c", loginScript()],
         cwd: AGY_HOME,
         env: LOGIN_ENV,
         stdin: true,
-      }),
-    ).pipe(Effect.tapError(() => sandboxDeleted(name)));
+      })
+      .pipe(Effect.tapError(() => sandboxDeleted(name)));
 
     return { name, commandId };
   });
@@ -252,7 +284,7 @@ const loginProvisioned = (
 
       if (settled) yield* planLoginRejected(owner.userId, GEMINI_PLAN_LOGIN.REFUSED);
 
-      return;
+      return Option.none<string>();
     }
 
     const { name, commandId } = started.value;
@@ -261,7 +293,10 @@ const loginProvisioned = (
       Effect.tapError(() => sandboxDeleted(name)),
     );
 
-    if (!recorded) yield* sandboxDeleted(name);
+    if (recorded) return Option.some(name);
+    yield* sandboxDeleted(name);
+
+    return Option.none<string>();
   });
 
 export const startGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -298,192 +333,254 @@ export const startGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* 
   );
 
   yield* Effect.forEach(dropped, sandboxDeletedLater, { discard: true });
+
+  const provisioned = yield* Deferred.make<
+    Option.Option<string>,
+    Effect.Error<ReturnType<typeof loginProvisioned>>
+  >();
+
   yield* afterResponse(
     "A Google AI plan login's sandbox",
-    loginProvisioned(owner, sandboxName, base.value, fromBase),
+    loginProvisioned(owner, sandboxName, base.value, fromBase).pipe(
+      Effect.onExit((exit) => Deferred.done(provisioned, exit)),
+      Effect.asVoid,
+    ),
+  );
+
+  const loginUrl = yield* Deferred.await(provisioned).pipe(
+    Effect.catch(() => Effect.succeedNone),
+    Effect.flatMap(Option.match({ onNone: () => Effect.succeedNone, onSome: addressPrinted })),
+    Effect.timeoutOption(ADDRESS_WAIT.WHOLE),
+    Effect.map(Option.flatten),
   );
 
   const start: GeminiPlanLoginStartAnswer = {
     loginId: owner.loginId,
     intervalSeconds: POLL_INTERVAL_SECONDS,
     expiresAt: expiresAt.getTime(),
+    ...(Option.isSome(loginUrl) ? { loginUrl: loginUrl.value } : undefined),
   };
 
   return Option.some(start);
 }, onAccountSandbox);
 
+interface LoginFiles {
+  readonly token: string;
+  readonly authState: string | undefined;
+}
+
+const loginFilesIn = (printed: string): Option.Option<LoginFiles> => {
+  const [tokenLine, authStateLine] = printed.split("\n");
+  const token = fileOf(tokenLine);
+
+  return token === undefined
+    ? Option.none()
+    : Option.some({ token, authState: fileOf(authStateLine) });
+};
+
 const signInKept = (
   owner: GeminiPlanLoginOwner,
   landing: GeminiPlanLoginRow,
   ring: KeyRing,
-  printed: string,
+  files: LoginFiles,
   now: Date,
 ) =>
-  Effect.gen(function* () {
-    const [tokenLine, authStateLine] = printed.split("\n");
-    const token = fileOf(tokenLine);
+  saveProviderKey(
+    owner.userId,
+    landing.organizationId,
+    PROVIDER_KEY_PROVIDER.GOOGLE,
+    PROVIDER_KEY_KIND.GEMINI_PLAN,
+    sealGeminiPlan(ring, owner.userId, files, AGY_PIN.VERSION),
+    GEMINI_PLAN_HINT,
+    null,
+    now,
+    null,
+    {
+      add: landing.adds,
+      ...(landing.replaces === null ? undefined : { subscriptionId: landing.replaces }),
+    },
+  );
 
-    if (token === undefined) return false;
-    const authState = fileOf(authStateLine);
+const answerIn = (
+  row: GeminiPlanLoginRow,
+  outcome: GeminiPlanLoginOutcome,
+  more?: Partial<GeminiPlanPoll>,
+): GeminiPlanPoll => ({ outcome, connectedNow: false, workspaceId: row.organizationId, ...more });
 
-    const sealed = sealGeminiPlan(ring, owner.userId, { token, authState }, AGY_PIN.VERSION);
+const CANCELED: GeminiPlanPoll = { outcome: GEMINI_PLAN_LOGIN.CANCELED, connectedNow: false };
 
-    yield* saveProviderKey(
-      owner.userId,
-      landing.organizationId,
-      PROVIDER_KEY_PROVIDER.GOOGLE,
-      PROVIDER_KEY_KIND.GEMINI_PLAN,
-      sealed,
-      GEMINI_PLAN_HINT,
-      null,
-      now,
-      null,
-      {
-        add: landing.adds,
-        ...(landing.replaces === null ? undefined : { subscriptionId: landing.replaces }),
-      },
-    );
+const loginSettled = Effect.fnUntraced(function* (
+  owner: GeminiPlanLoginOwner,
+  seen: GeminiPlanLoginRow,
+  outcome: GeminiPlanLoginSettled,
+  kept: Effect.Effect<void, TaskStoreFailure, DatabaseServices> = Effect.void,
+) {
+  const { answer, settledNow } = yield* withGeminiPlanLoginLocked(
+    owner,
+    Effect.fnUntraced(function* (locked) {
+      const standing = (answer: GeminiPlanPoll) => ({ answer, settledNow: false });
 
-    return true;
-  });
+      if (Option.isNone(locked)) return standing(CANCELED);
+      const row = locked.value;
+
+      if (row.outcome !== null) return standing(answerIn(row, row.outcome));
+
+      if (seen.codeSentAt === null && row.codeSentAt !== null) {
+        return standing(answerIn(row, GEMINI_PLAN_LOGIN.SIGNING_IN));
+      }
+
+      yield* kept;
+      yield* settleGeminiPlanLogin(owner, outcome);
+
+      return { answer: answerIn(row, outcome), settledNow: true };
+    }),
+  );
+
+  if (!settledNow) return answer;
+  yield* sandboxDeletedLater(seen.sandboxName);
+
+  if (outcome === GEMINI_PLAN_LOGIN.CONNECTED) return { ...answer, connectedNow: true };
+  yield* planLoginRejected(owner.userId, outcome);
+
+  return answer;
+});
+
+const isLapsed = (row: GeminiPlanLoginRow, now: Date) => now.getTime() >= row.expiresAt.getTime();
 
 export const pollGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
   owner: GeminiPlanLoginOwner,
   ring: KeyRing,
 ) {
-  return yield* withGeminiPlanLoginLocked(
-    owner,
-    Effect.fnUntraced(function* (locked) {
-      const answer = (outcome: GeminiPlanLoginOutcome, more?: Partial<GeminiPlanPoll>) =>
-        ({
-          outcome,
-          connectedNow: false,
-          ...(Option.isSome(locked) && { workspaceId: locked.value.organizationId }),
-          ...more,
-        }) satisfies GeminiPlanPoll;
+  const read = yield* readGeminiPlanLogin(owner);
 
-      if (Option.isNone(locked)) return answer(GEMINI_PLAN_LOGIN.CANCELED);
-      const row = locked.value;
+  if (Option.isNone(read)) return CANCELED;
+  const row = read.value;
 
-      if (row.outcome !== null) return answer(row.outcome);
-      const api = yield* Sandbox;
+  if (row.outcome !== null) return answerIn(row, row.outcome);
+  const now = yield* DateTime.nowAsDate;
 
-      const settle = Effect.fnUntraced(function* (outcome: GeminiPlanLoginSettled) {
-        yield* settleGeminiPlanLogin(owner, outcome);
-        yield* sandboxDeletedLater(row.sandboxName);
+  if (isLapsed(row, now)) return yield* loginSettled(owner, row, GEMINI_PLAN_LOGIN.EXPIRED);
 
-        if (outcome === GEMINI_PLAN_LOGIN.CONNECTED) return answer(outcome, { connectedNow: true });
-        yield* planLoginRejected(owner.userId, outcome);
+  if (row.commandId === null) return answerIn(row, GEMINI_PLAN_LOGIN.STARTING);
+  const api = yield* Sandbox;
 
-        return answer(outcome);
-      });
+  const exit = yield* api
+    .commandExit(row.sandboxName, row.commandId, EXIT_READ)
+    .pipe(Effect.tapError(loginFailureLogged("exit read")), Effect.option);
 
-      const now = yield* DateTime.nowAsDate;
+  const ended = Option.isSome(exit) && exit.value !== null;
 
-      if (now.getTime() >= row.expiresAt.getTime()) return yield* settle(GEMINI_PLAN_LOGIN.EXPIRED);
-
-      if (row.commandId === null) return answer(GEMINI_PLAN_LOGIN.STARTING);
-
-      yield* Effect.ignore(api.touch(row.sandboxName));
-
-      const exit = yield* api
-        .commandExit(row.sandboxName, row.commandId, EXIT_READ)
-        .pipe(Effect.tapError(loginFailureLogged("exit read")), Effect.option);
-
-      const ended = Option.isSome(exit) && exit.value !== null;
-
-      if (row.codeSentAt === null) {
-        const printed = yield* asRoot(
-          row.sandboxName,
-          LOGIN_STEP.OUTPUT_READ,
-          `cat ${quoted(LOGIN_OUTPUT)}`,
-        ).pipe(Effect.tapError(loginFailureLogged("output read")), Effect.option);
-
-        const address = Option.flatMap(printed, (text) =>
-          Option.fromNullishOr(SIGN_IN_ADDRESS.exec(text)?.[0]),
-        );
-
-        if (ended)
-          return yield* Effect.andThen(agyExitLogged(exit), settle(GEMINI_PLAN_LOGIN.REFUSED));
-
-        return Option.isNone(address)
-          ? answer(GEMINI_PLAN_LOGIN.STARTING)
-          : answer(GEMINI_PLAN_LOGIN.AWAITING_CODE, { loginUrl: address.value });
-      }
-
-      const printed = yield* asRoot(row.sandboxName, LOGIN_STEP.FILES_READ, readFilesScript()).pipe(
-        Effect.tapError(loginFailureLogged("files read")),
-        Effect.option,
-      );
-
-      if (Option.isSome(printed) && (yield* signInKept(owner, row, ring, printed.value, now))) {
-        return yield* settle(GEMINI_PLAN_LOGIN.CONNECTED);
-      }
-
-      if (Option.isSome(printed) && Option.isSome(exit) && exit.value === 0) {
-        yield* Effect.logError(`agy wrote no login file at ${AGY_FILES.TOKEN}`);
-
-        return yield* settle(GEMINI_PLAN_LOGIN.REFUSED);
-      }
-
-      const waited = now.getTime() - row.codeSentAt.getTime() >= Duration.toMillis(SIGN_IN_WAIT);
-
-      if (ended || waited) {
-        return yield* Effect.andThen(agyExitLogged(exit), settle(GEMINI_PLAN_LOGIN.REFUSED));
-      }
-
-      return answer(GEMINI_PLAN_LOGIN.SIGNING_IN);
-    }),
+  const refused = Effect.andThen(
+    agyExitLogged(exit),
+    loginSettled(owner, row, GEMINI_PLAN_LOGIN.REFUSED),
   );
+
+  if (row.codeSentAt === null) {
+    if (ended) return yield* refused;
+
+    const address = yield* outputRead(row.sandboxName).pipe(
+      Effect.tapError(loginFailureLogged("output read")),
+      Effect.option,
+      Effect.map(addressIn),
+    );
+
+    return Option.isNone(address)
+      ? answerIn(row, GEMINI_PLAN_LOGIN.STARTING)
+      : answerIn(row, GEMINI_PLAN_LOGIN.AWAITING_CODE, { loginUrl: address.value });
+  }
+
+  const printed = yield* asRoot(row.sandboxName, LOGIN_STEP.FILES_READ, readFilesScript()).pipe(
+    Effect.tapError(loginFailureLogged("files read")),
+    Effect.option,
+  );
+
+  const files = Option.flatMap(printed, loginFilesIn);
+
+  if (Option.isSome(files)) {
+    return yield* loginSettled(
+      owner,
+      row,
+      GEMINI_PLAN_LOGIN.CONNECTED,
+      signInKept(owner, row, ring, files.value, now),
+    );
+  }
+
+  if (Option.isSome(printed) && Option.isSome(exit) && exit.value === 0) {
+    yield* Effect.logError(`agy wrote no login file at ${AGY_FILES.TOKEN}`);
+
+    return yield* refused;
+  }
+
+  const waited = now.getTime() - row.codeSentAt.getTime() >= Duration.toMillis(SIGN_IN_WAIT);
+
+  return ended || waited ? yield* refused : answerIn(row, GEMINI_PLAN_LOGIN.SIGNING_IN);
 }, onAccountSandbox);
+
+const codeSent = Effect.fnUntraced(function* (
+  owner: GeminiPlanLoginOwner,
+  code: Redacted.Redacted<string>,
+) {
+  const unsent = (answer: GeminiPlanPoll) => ({ sent: false, answer }) as const;
+  const read = yield* readGeminiPlanLogin(owner);
+
+  if (Option.isNone(read)) return unsent(CANCELED);
+  const row = read.value;
+
+  if (row.outcome !== null) return unsent(answerIn(row, row.outcome));
+
+  if (row.commandId === null) return unsent(answerIn(row, GEMINI_PLAN_LOGIN.STARTING));
+
+  const now = yield* DateTime.nowAsDate;
+
+  if (isLapsed(row, now)) {
+    return unsent(yield* loginSettled(owner, row, GEMINI_PLAN_LOGIN.EXPIRED));
+  }
+
+  const typed = Redacted.value(code).replace(/\s/gu, "");
+
+  if (typed === "") return unsent(answerIn(row, GEMINI_PLAN_LOGIN.AWAITING_CODE));
+
+  const signingIn = answerIn(row, GEMINI_PLAN_LOGIN.SIGNING_IN);
+
+  if (!(yield* claimGeminiPlanLoginCode(owner, now))) return unsent(signingIn);
+
+  const sent = yield* codeHanded(row.sandboxName, row.commandId, typed).pipe(
+    Effect.tapError(loginFailureLogged("code handoff")),
+    Effect.option,
+  );
+
+  if (Option.isNone(sent)) {
+    const claimed = { ...row, codeSentAt: now };
+
+    return unsent(yield* loginSettled(owner, claimed, GEMINI_PLAN_LOGIN.REFUSED));
+  }
+
+  return {
+    sent: true,
+    answer: signingIn,
+    sandboxName: row.sandboxName,
+    commandId: row.commandId,
+  } as const;
+});
 
 export const sendGeminiPlanLoginCode = /* @__PURE__ */ Effect.fnUntraced(function* (
   owner: GeminiPlanLoginOwner,
   code: Redacted.Redacted<string>,
+  ring: KeyRing,
 ) {
-  return yield* withGeminiPlanLoginLocked(
-    owner,
-    Effect.fnUntraced(function* (locked) {
-      if (Option.isNone(locked)) return GEMINI_PLAN_LOGIN.CANCELED;
-      const row = locked.value;
+  const [spent, handed] = yield* Effect.timed(codeSent(owner, code));
 
-      if (row.outcome !== null) return row.outcome;
+  if (!handed.sent) return handed.answer;
 
-      if (row.commandId === null) return GEMINI_PLAN_LOGIN.STARTING;
+  const api = yield* Sandbox;
 
-      if (row.codeSentAt !== null) return GEMINI_PLAN_LOGIN.SIGNING_IN;
-      const now = yield* DateTime.nowAsDate;
+  const waited = yield* api
+    .commandExit(handed.sandboxName, handed.commandId, CODE_WAIT)
+    .pipe(Effect.ignore, Effect.timeoutOption(Duration.subtract(CODE_WAIT, spent)));
 
-      if (now.getTime() >= row.expiresAt.getTime()) {
-        yield* settleGeminiPlanLogin(owner, GEMINI_PLAN_LOGIN.EXPIRED);
-        yield* planLoginRejected(owner.userId, GEMINI_PLAN_LOGIN.EXPIRED);
-        yield* sandboxDeletedLater(row.sandboxName);
+  if (Option.isNone(waited)) return handed.answer;
 
-        return GEMINI_PLAN_LOGIN.EXPIRED;
-      }
-
-      const typed = Redacted.value(code).replace(/\s/gu, "");
-
-      if (typed === "") return GEMINI_PLAN_LOGIN.AWAITING_CODE;
-
-      const sent = yield* codeHanded(row.sandboxName, row.commandId, typed).pipe(
-        Effect.tapError(loginFailureLogged("code handoff")),
-        Effect.option,
-      );
-
-      if (Option.isNone(sent)) {
-        yield* settleGeminiPlanLogin(owner, GEMINI_PLAN_LOGIN.REFUSED);
-        yield* planLoginRejected(owner.userId, GEMINI_PLAN_LOGIN.REFUSED);
-        yield* sandboxDeletedLater(row.sandboxName);
-
-        return GEMINI_PLAN_LOGIN.REFUSED;
-      }
-
-      yield* recordGeminiPlanLoginCodeSent(owner, now);
-
-      return GEMINI_PLAN_LOGIN.SIGNING_IN;
-    }),
-  );
+  return yield* pollGeminiPlanLogin(owner, ring);
 }, onAccountSandbox);
 
 export const cancelGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* (

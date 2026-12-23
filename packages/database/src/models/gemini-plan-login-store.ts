@@ -3,7 +3,7 @@ import { and, eq, isNull, ne, or } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices } from "../core/query.js";
-import { findRows, type RowOf } from "../core/rows.js";
+import { findRowOption, type RowOf } from "../core/rows.js";
 import { accountGeminiPlanLogin } from "../schemas/account-provider-key.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
 
@@ -22,7 +22,7 @@ const SettledSchema = Schema.Literals([
 
 const OwnerSchema = Schema.Struct({ userId: Schema.String, loginId: Schema.String });
 
-export type GeminiPlanLoginRow = RowOf<typeof lockLogin>;
+export type GeminiPlanLoginRow = RowOf<typeof readLogin>;
 
 const ownLogin = (owner: GeminiPlanLoginOwner) =>
   and(
@@ -76,24 +76,30 @@ const deleteOthers = SqlSchema.findAll({
     ),
 });
 
-const lockLogin = findRows({
+const loginColumns = {
+  organizationId: accountGeminiPlanLogin.organizationId,
+  sandboxName: accountGeminiPlanLogin.sandboxName,
+  adds: accountGeminiPlanLogin.adds,
+  replaces: accountGeminiPlanLogin.replaces,
+  commandId: accountGeminiPlanLogin.commandId,
+  codeSentAt: accountGeminiPlanLogin.codeSentAt,
+  outcome: accountGeminiPlanLogin.outcome,
+  expiresAt: accountGeminiPlanLogin.expiresAt,
+};
+
+const readLogin = findRowOption({
   Request: OwnerSchema,
   execute: (owner) =>
     Database.use((db) =>
-      db
-        .select({
-          organizationId: accountGeminiPlanLogin.organizationId,
-          sandboxName: accountGeminiPlanLogin.sandboxName,
-          adds: accountGeminiPlanLogin.adds,
-          replaces: accountGeminiPlanLogin.replaces,
-          commandId: accountGeminiPlanLogin.commandId,
-          codeSentAt: accountGeminiPlanLogin.codeSentAt,
-          outcome: accountGeminiPlanLogin.outcome,
-          expiresAt: accountGeminiPlanLogin.expiresAt,
-        })
-        .from(accountGeminiPlanLogin)
-        .where(ownLogin(owner))
-        .for("update"),
+      db.select(loginColumns).from(accountGeminiPlanLogin).where(ownLogin(owner)),
+    ),
+});
+
+const lockLogin = findRowOption({
+  Request: OwnerSchema,
+  execute: (owner) =>
+    Database.use((db) =>
+      db.select(loginColumns).from(accountGeminiPlanLogin).where(ownLogin(owner)).for("update"),
     ),
 });
 
@@ -114,11 +120,22 @@ const writeCommand = SqlSchema.findAll({
     ),
 });
 
-const writeCodeSent = SqlSchema.void({
+const claimCode = SqlSchema.findAll({
   Request: Schema.Struct({ ...OwnerSchema.fields, now: Schema.Date }),
+  Result: Schema.Struct({ loginId: Schema.String }),
   execute: ({ now, ...owner }) =>
     Database.use((db) =>
-      db.update(accountGeminiPlanLogin).set({ codeSentAt: now }).where(ownLogin(owner)),
+      db
+        .update(accountGeminiPlanLogin)
+        .set({ codeSentAt: now })
+        .where(
+          and(
+            ownLogin(owner),
+            isNull(accountGeminiPlanLogin.codeSentAt),
+            isNull(accountGeminiPlanLogin.outcome),
+          ),
+        )
+        .returning({ loginId: accountGeminiPlanLogin.loginId }),
     ),
 });
 
@@ -223,14 +240,18 @@ export function beginGeminiPlanLogin(
   );
 }
 
-export function withGeminiPlanLoginLocked<A, E, R>(
+export function readGeminiPlanLogin(
   owner: GeminiPlanLoginOwner,
-  body: (row: Option.Option<GeminiPlanLoginRow>) => Effect.Effect<A, E, R>,
-): Effect.Effect<A, E | TaskStoreFailure, R | DatabaseServices> {
+): TaskStoreEffect<Option.Option<GeminiPlanLoginRow>> {
+  return readLogin(owner);
+}
+
+export function withGeminiPlanLoginLocked<A, E>(
+  owner: GeminiPlanLoginOwner,
+  body: (row: Option.Option<GeminiPlanLoginRow>) => Effect.Effect<A, E, DatabaseServices>,
+): Effect.Effect<A, E | TaskStoreFailure, DatabaseServices> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.flatMap(lockLogin(owner), (rows) => body(Option.fromNullishOr(rows[0]))),
-    ),
+    client.withTransaction(Effect.flatMap(lockLogin(owner), body)),
   );
 }
 
@@ -242,11 +263,11 @@ export function recordGeminiPlanLoginCommand(
   return Effect.map(writeCommand({ ...owner, commandId, sandboxName }), (rows) => rows.length > 0);
 }
 
-export function recordGeminiPlanLoginCodeSent(
+export function claimGeminiPlanLoginCode(
   owner: GeminiPlanLoginOwner,
   now: Date,
-): TaskStoreEffect<void> {
-  return writeCodeSent({ ...owner, now });
+): TaskStoreEffect<boolean> {
+  return Effect.map(claimCode({ ...owner, now }), (rows) => rows.length > 0);
 }
 
 export function settleGeminiPlanLogin(

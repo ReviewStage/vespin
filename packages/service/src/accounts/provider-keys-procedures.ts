@@ -75,6 +75,7 @@ import { readChatGptUsage, rereadPlanUsage } from "./chatgpt-usage.js";
 import { rereadClaudeUsage } from "./claude-usage.js";
 import {
   cancelGeminiPlanLogin,
+  type GeminiPlanPoll,
   geminiPlanLoginsDropped,
   pollGeminiPlanLogin,
   sendGeminiPlanLoginCode,
@@ -320,6 +321,30 @@ const rejectedKey = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* providerKeyRejected(reader.userId, rejected);
 
   return yield* keysAnswer(reader, rejected.rejection);
+});
+
+const geminiPlanAnswered = /* @__PURE__ */ Effect.fnUntraced(function* (
+  context: { readonly userId: string; readonly ring: KeyRing },
+  polled: GeminiPlanPoll,
+) {
+  if (polled.connectedNow) {
+    yield* recordServerEvent(
+      SERVER_EVENT.PROVIDER_KEY_CREATE,
+      { userId: context.userId },
+      { provider: PROVIDER_KEY_PROVIDER.GOOGLE },
+    );
+  }
+
+  const answered = geminiPlanAnswerOf(polled.outcome);
+
+  if (polled.outcome === GEMINI_PLAN_LOGIN.CONNECTED) {
+    return {
+      ...answered,
+      keys: yield* keysAnswer(yield* readerOf(context, polled.workspaceId)),
+    };
+  }
+
+  return polled.loginUrl === undefined ? answered : { ...answered, loginUrl: polled.loginUrl };
 });
 
 export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
@@ -680,42 +705,31 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
       }
 
-      const polled = yield* hostedStoreOrUnavailable(
-        pollGeminiPlanLogin({ userId, loginId: input.loginId }, ring),
+      return yield* geminiPlanAnswered(
+        context,
+        yield* hostedStoreOrUnavailable(
+          pollGeminiPlanLogin({ userId, loginId: input.loginId }, ring),
+        ),
       );
-
-      if (polled.connectedNow) {
-        yield* recordServerEvent(
-          SERVER_EVENT.PROVIDER_KEY_CREATE,
-          { userId },
-          { provider: PROVIDER_KEY_PROVIDER.GOOGLE },
-        );
-      }
-
-      const answered = geminiPlanAnswerOf(polled.outcome);
-
-      if (polled.outcome === GEMINI_PLAN_LOGIN.CONNECTED) {
-        return {
-          ...answered,
-          keys: yield* keysAnswer(yield* readerOf(context, polled.workspaceId)),
-        };
-      }
-
-      return polled.loginUrl === undefined ? answered : { ...answered, loginUrl: polled.loginUrl };
     }),
 
     sendGeminiPlanLoginCode: keyed.sendGeminiPlanLoginCode.effect(function* ({ context, input }) {
-      const { userId } = context;
+      const { userId, ring } = context;
 
       if (!(yield* pollBrake.check(userId))) {
         return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
       }
 
-      const outcome = yield* hostedStoreOrUnavailable(
-        sendGeminiPlanLoginCode({ userId, loginId: input.loginId }, Redacted.make(input.code)),
+      return yield* geminiPlanAnswered(
+        context,
+        yield* hostedStoreOrUnavailable(
+          sendGeminiPlanLoginCode(
+            { userId, loginId: input.loginId },
+            Redacted.make(input.code),
+            ring,
+          ),
+        ),
       );
-
-      return geminiPlanAnswerOf(outcome);
     }),
 
     cancelGeminiPlanLogin: keyed.cancelGeminiPlanLogin.effect(function* ({ context, input }) {
