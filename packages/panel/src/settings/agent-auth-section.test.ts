@@ -10,6 +10,7 @@ import {
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_REJECTION,
   PROVIDER_KEY_STATUS,
+  type ProviderKeysAnswer,
 } from "@repo/features/provider-key-wire";
 import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
@@ -351,7 +352,7 @@ test("pasting an Anthropic API key into the Claude setup-token box shows actiona
   expect(JSON.stringify(surfaceEvents)).not.toContain(SYNTHETIC_ANTHROPIC_API_KEY);
 });
 
-function drawConnect(sent: AnyAct[]): HTMLElement {
+function drawConnect(sent: AnyAct[], rows: ProviderKeysAnswer = { keys: [] }): HTMLElement {
   fakeActs({
     act: (request: AnyAct): Promise<FakeActAnswer> => {
       sent.push(request);
@@ -366,7 +367,7 @@ function drawConnect(sent: AnyAct[]): HTMLElement {
     {},
     {
       account: signedInAs(ACCOUNT).account,
-      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: inShown({ rows: { keys: [] } }) },
+      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: inShown({ rows }) },
     },
   );
 
@@ -397,7 +398,11 @@ async function chooseAdd(
     ),
   );
 
-  act(() => add.click());
+  await chooseFrom(add, ...path);
+}
+
+async function chooseFrom(door: HTMLButtonElement, ...path: readonly string[]): Promise<void> {
+  act(() => door.click());
 
   for (const item of path) {
     const choice = await vi.waitFor(() =>
@@ -562,5 +567,62 @@ test("a Codex plan takes a usage cap from its menu, as a Claude plan does", asyn
       kind: ACT_KIND.SUBSCRIPTION_STOP_AT,
       payload: { subscriptionId: "codex-plan", stopAtPercent: 80, workspaceId: SHOWN_WORKSPACE },
     }),
+  );
+});
+
+test("choosing Disconnect again after canceling removes the credential chosen last", async () => {
+  const sent: AnyAct[] = [];
+
+  const plan = (id: string, position: number, label: string) => ({
+    provider: PROVIDER_KEY_PROVIDER.OPENAI,
+    kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+    id,
+    position,
+    label,
+    hint: `${id}@example.com`,
+    addedAt: 1,
+    status: PROVIDER_KEY_STATUS.VERIFIED,
+    statusAt: 1,
+  });
+
+  const container = drawConnect(sent, {
+    keys: [],
+    subscriptions: [plan("first-plan", 0, "First"), plan("second-plan", 1, "Second")],
+  });
+
+  const disconnect = async (name: string): Promise<HTMLElement> => {
+    const door = await vi.waitFor(() =>
+      requireElement(
+        container.querySelector<HTMLButtonElement>('button[aria-label="Codex actions"]'),
+        "the Codex menu",
+      ),
+    );
+
+    await chooseFrom(door, "Disconnect", name);
+
+    return vi.waitFor(() =>
+      requireElement(document.querySelector<HTMLElement>('[role="alertdialog"]'), "the question"),
+    );
+  };
+
+  const press = (dialog: HTMLElement, label: string) =>
+    act(() =>
+      requireElement(
+        [...dialog.querySelectorAll("button")].find((each) => each.textContent === label),
+        label,
+      ).click(),
+    );
+
+  for (const name of ["First", "First"]) {
+    press(await disconnect(name), "Cancel");
+    await vi.waitFor(() => expect(document.querySelector('[role="alertdialog"]')).toBeNull());
+  }
+
+  press(await disconnect("Second"), "Disconnect Codex plan");
+
+  await vi.waitFor(() =>
+    expect(
+      sent.flatMap((each) => (each.kind === ACT_KIND.PROVIDER_KEYS_REMOVE ? [each.payload] : [])),
+    ).toEqual([expect.objectContaining({ subscriptionId: "second-plan" })]),
   );
 });
