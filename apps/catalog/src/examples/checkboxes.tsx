@@ -71,11 +71,12 @@ function Checkboxes(): React.JSX.Element {
           ].map((state) => (
             <Checkbox
               key={`${state.checked}-${state.mixed}`}
-              label="Select all"
               size={CHECKBOX_SIZE.CHOICE}
               {...state}
               onChange={() => undefined}
-            />
+            >
+              Select all
+            </Checkbox>
           ))}
         </Stack>
       </CatalogSection>

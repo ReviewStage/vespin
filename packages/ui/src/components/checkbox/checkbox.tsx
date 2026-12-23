@@ -19,7 +19,7 @@ type Named =
   | {
       children: ReactNode;
       label?: undefined;
-      size?: undefined;
+      size?: CheckboxSize;
       aside?: undefined;
     }
   | {
@@ -45,6 +45,8 @@ const BOX_CHOICE_MARK = cn(CHOICE_BOX_MARK, CHOICE_BOX_MARK_INK);
 
 const DETAIL =
   "ui-checkbox-detail min-w-0 pl-[calc(var(--spacing-select-box)+var(--spacing-icon-gap))]";
+
+const CHOICE_WORDS = "items-center gap-3 font-label";
 
 const BOX_ON_LINE = "mt-[calc((var(--ui-type-body-leading)-14px)/2)]";
 
@@ -88,6 +90,7 @@ export function Checkbox({
         CHECKBOX,
         (disabled === true || readOnly) && "cursor-default",
         !words && BOX_ALONE,
+        words && size === CHECKBOX_SIZE.CHOICE && CHOICE_WORDS,
         aside !== undefined && "items-center",
       )}
       data-disabled={disabled === true}
@@ -97,7 +100,7 @@ export function Checkbox({
       <ShadcnCheckbox
         className={cn(
           "ui-checkbox-box",
-          words && BOX_ON_LINE,
+          words && size === CHECKBOX_SIZE.REGULAR && BOX_ON_LINE,
           size === CHECKBOX_SIZE.CHOICE && BOX_CHOICE,
           size === CHECKBOX_SIZE.CHOICE && checked && !mixed && BOX_CHOICE_MARK,
         )}
