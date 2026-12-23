@@ -46,10 +46,10 @@ one. A folder whose `migration.sql` opens with this line runs outside any
 transaction, one statement at a time (`src/core/online-migration.ts`):
 
 ```sql
--- vespin:online <table> [<table>…]
+-- vespin:online
 ```
 
-It names every table the folder works on. Generate the folder as usual, so its
+Words after the mark, such as the tables it works on, are ignored. Generate the folder as usual, so its
 `snapshot.json` declares the end state, then rewrite its SQL. Its row is
 written after its last statement, so a failure leaves it pending and the next
 run starts it again from the first statement:
@@ -64,8 +64,9 @@ run starts it again from the first statement:
   for a lock, because it waits out every older transaction and blocks no
   write while it does.
 - Code may rely on the result (an index for a plan, a validated constraint)
-  only from the deploy after the one that applied it.
-- A later ordinary migration that needs the index asserts it and never
+  only in a deploy that follows its production run.
+- An ordinary migration that needs the index merges after that run too, or its
+  deploy fails. It asserts the index and never
   repeats the `CREATE INDEX IF NOT EXISTS`, which locks the table before it
   looks at the name:
 
@@ -100,16 +101,16 @@ END $$;
 With `FOR UPDATE SKIP LOCKED` the walk passes over rows a live writer holds, so
 follow it with a second walk, or a `VALIDATE CONSTRAINT` that fails on any left.
 
-A production deploy does not work on a table over 1 GB
-(`pg_total_relation_size`, its indexes and TOAST included). It logs a warning
-naming the folder, leaves it pending, applies the folders after it, and
-succeeds. Once that deploy is live, run `db:migrate:online <folder>` from `main`
-against production. It refuses while an earlier folder is pending, so run
-several in order.
+A production deploy runs no online folder. It logs a warning naming each one,
+leaves it pending, applies the ordinary folders, and succeeds. Once that deploy
+is live, run `db:migrate:online <folder>` from `main` against production. It
+refuses while an earlier folder is pending, so run several in order. It holds
+the run lock, so a deploy that starts meanwhile waits for it and fails after 15
+minutes.
 
-A Preview's build has no size limit: it applies every pending folder, in order,
-to its own copy of production's data. A folder that cannot finish within
-Vercel's 45-minute build limit fails the Preview.
+Every other run, a Preview's build included, applies online folders in order
+with the rest. A Preview works on its own copy of production's data, and a
+folder that cannot finish within Vercel's 45-minute build limit fails it.
 
 ### Vespin Sync's capture
 

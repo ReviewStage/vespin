@@ -3,9 +3,7 @@ import { Data, Duration, Effect, Predicate, Schedule } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-const ONLINE_MARK = "-- vespin:online";
-
-const ONLINE_HEADER = /^-- vespin:online((?: [a-z_][a-z0-9_]*)+)$/;
+const ONLINE_MARK = /^-- vespin:online(?=\s|$)/;
 
 const LEADING_COMMENTS = /^(?:\s|--[^\n]*(?:\n|$))*/;
 
@@ -49,26 +47,16 @@ export class OnlineMigrationRefused extends Data.TaggedError("OnlineMigrationRef
 
 export interface OnlineMigration {
   readonly name: string;
-  readonly tables: ReadonlyArray<string>;
   readonly statements: ReadonlyArray<string>;
 }
 
 export function isOnline(migration: MigrationMeta): boolean {
-  return migration.sql[0]?.startsWith(ONLINE_MARK) ?? false;
+  return ONLINE_MARK.test(migration.sql[0] ?? "");
 }
 
 export const readOnline = Effect.fnUntraced(function* (
   migration: MigrationMeta,
 ): Effect.fn.Return<OnlineMigration, OnlineMigrationRefused> {
-  const header = ONLINE_HEADER.exec(migration.sql[0]?.split(/\r?\n/, 1)[0] ?? "");
-
-  if (header?.[1] === undefined) {
-    return yield* new OnlineMigrationRefused({
-      migration: migration.name,
-      message: `${migration.name} must open with "${ONLINE_MARK} <table>…", naming every table it works on`,
-    });
-  }
-
   const statements = migration.sql.map((statement) => statement.replace(LEADING_COMMENTS, ""));
 
   if (statements.every((each) => each.length === 0)) {
@@ -85,33 +73,7 @@ export const readOnline = Effect.fnUntraced(function* (
     });
   }
 
-  return { name: migration.name, tables: header[1].trim().split(" "), statements };
-});
-
-export const findOversizedTable = Effect.fnUntraced(function* (
-  online: OnlineMigration,
-  tableLimitBytes: number,
-): Effect.fn.Return<string | undefined, OnlineMigrationRefused | SqlError, SqlClient.SqlClient> {
-  const sql = yield* SqlClient.SqlClient;
-
-  for (const table of online.tables) {
-    const rows = yield* sql<{ readonly bytes: number | null }>`
-      select pg_total_relation_size(to_regclass(${`public.${table}`}))::float8 as bytes
-    `;
-
-    const bytes = rows[0]?.bytes ?? null;
-
-    if (bytes === null) {
-      return yield* new OnlineMigrationRefused({
-        migration: online.name,
-        message: `${online.name} names the table ${table}, which does not exist`,
-      });
-    }
-
-    if (bytes > tableLimitBytes) return table;
-  }
-
-  return undefined;
+  return { name: migration.name, statements };
 });
 
 function limitsOf(statement: string): StatementLimits {

@@ -4,13 +4,7 @@ import { Data, Duration, Effect, Predicate, Schedule } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import { EFFECT_MIGRATION_FOLDERS } from "./effect-migration-folders.js";
-import {
-  findOversizedTable,
-  isOnline,
-  OnlineMigrationRefused,
-  readOnline,
-  runOnline,
-} from "./online-migration.js";
+import { isOnline, OnlineMigrationRefused, readOnline, runOnline } from "./online-migration.js";
 
 export const MIGRATIONS_FOLDER = fileURLToPath(new URL("../../migrations", import.meta.url));
 
@@ -21,10 +15,12 @@ export const DRIZZLE_MIGRATIONS = {
 
 const MIGRATION_LOCK_TIMEOUT = "5s";
 
-export const ONLINE_TABLE_LIMIT_BYTES = {
-  PRODUCTION: 1024 ** 3,
-  PREVIEW: Number.POSITIVE_INFINITY,
+export const ONLINE_MIGRATIONS = {
+  RUN: "run",
+  LEAVE: "leave",
 } as const;
+
+type OnlineMigrations = (typeof ONLINE_MIGRATIONS)[keyof typeof ONLINE_MIGRATIONS];
 
 const RUN_LOCK = {
   KEY: 7_305_141_323,
@@ -189,7 +185,7 @@ const applyInTransaction = Effect.fn("web/applyMigration")(
 
 const applyMigration = Effect.fnUntraced(function* (
   migration: MigrationMeta,
-  tableLimitBytes: number,
+  onlineMigrations: OnlineMigrations,
 ): Effect.fn.Return<boolean, OnlineMigrationRefused | SqlError, SqlClient.SqlClient> {
   if (!isOnline(migration)) {
     yield* applyInTransaction(migration);
@@ -198,11 +194,10 @@ const applyMigration = Effect.fnUntraced(function* (
   }
 
   const online = yield* readOnline(migration);
-  const oversized = yield* findOversizedTable(online, tableLimitBytes);
 
-  if (oversized !== undefined) {
+  if (onlineMigrations === ONLINE_MIGRATIONS.LEAVE) {
     yield* Effect.logWarning(
-      `Left ${online.name} pending: ${oversized} is too large to work on during a deploy. Run \`pnpm --filter @repo/web db:migrate:online ${online.name}\``,
+      `Left ${online.name} pending. Once this deploy is live, run \`pnpm --filter @repo/web db:migrate:online ${online.name}\``,
     );
 
     return false;
@@ -255,12 +250,12 @@ const pendingMigrations = Effect.fnUntraced(function* (local: ReadonlyArray<Migr
 
 const applyPending = Effect.fnUntraced(function* (
   folder: string,
-  tableLimitBytes: number,
+  onlineMigrations: OnlineMigrations,
 ): Effect.fn.Return<ReadonlyArray<string>, MigrationError, SqlClient.SqlClient> {
   const pending = yield* pendingMigrations(yield* readFolder(folder));
 
   const applied = yield* Effect.filter(pending, (migration) =>
-    applyMigration(migration, tableLimitBytes),
+    applyMigration(migration, onlineMigrations),
   );
 
   return applied.map((migration) => migration.name);
@@ -299,9 +294,9 @@ const applyOnlineNamed = Effect.fnUntraced(function* (
 
 export const runWebMigrations = /* @__PURE__ */ Effect.fn("web/runWebMigrations")(function* (
   folder: string = MIGRATIONS_FOLDER,
-  tableLimitBytes: number = ONLINE_TABLE_LIMIT_BYTES.PRODUCTION,
+  onlineMigrations: OnlineMigrations = ONLINE_MIGRATIONS.RUN,
 ): Effect.fn.Return<ReadonlyArray<string>, MigrationError, SqlClient.SqlClient> {
-  return yield* holdingRunLock(applyPending(folder, tableLimitBytes));
+  return yield* holdingRunLock(applyPending(folder, onlineMigrations));
 });
 
 export const runWebMigrationOnline = /* @__PURE__ */ Effect.fn("web/runWebMigrationOnline")(

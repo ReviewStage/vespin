@@ -10,7 +10,7 @@ import { getTestDB, unmigratedPgliteSqlClient } from "../testing/index.js";
 import {
   DRIZZLE_MIGRATIONS,
   MIGRATIONS_FOLDER,
-  ONLINE_TABLE_LIMIT_BYTES,
+  ONLINE_MIGRATIONS,
   runWebMigrationOnline,
   runWebMigrations,
 } from "./migrator.js";
@@ -251,25 +251,27 @@ it.effect("an online migration that holds only its header is refused rather than
   ),
 );
 
-it.effect("an online migration on a table over the limit waits for its own run", () =>
-  onFreshDatabase(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { folder, write } = yield* syntheticMigrationsFolder;
-        yield* write(
-          FIRST,
-          `create table "${FIRST_TABLE}" (id integer primary key, label text, filled boolean default false)`,
-        );
-        yield* write(SECOND, ONLINE_INDEX);
-        yield* write(THIRD);
+it.effect(
+  "a run that leaves online migrations applies the rest, and each waits for its own run",
+  () =>
+    onFreshDatabase(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { folder, write } = yield* syntheticMigrationsFolder;
+          yield* write(
+            FIRST,
+            `create table "${FIRST_TABLE}" (id integer primary key, label text, filled boolean default false)`,
+          );
+          yield* write(SECOND, ONLINE_INDEX);
+          yield* write(THIRD);
 
-        expect(yield* runWebMigrations(folder, 0)).toEqual([FIRST, THIRD]);
-        expect(yield* labelIndexes).toEqual([]);
+          expect(yield* runWebMigrations(folder, ONLINE_MIGRATIONS.LEAVE)).toEqual([FIRST, THIRD]);
+          expect(yield* labelIndexes).toEqual([]);
 
-        expect(yield* runWebMigrationOnline(SECOND, folder)).toBe(true);
-        expect(yield* labelIndexes).toEqual([{ valid: true }]);
-        expect(yield* runWebMigrations(folder, ONLINE_TABLE_LIMIT_BYTES.PREVIEW)).toEqual([]);
-      }),
+          expect(yield* runWebMigrationOnline(SECOND, folder)).toBe(true);
+          expect(yield* labelIndexes).toEqual([{ valid: true }]);
+          expect(yield* runWebMigrations(folder)).toEqual([]);
+        }),
+      ),
     ),
-  ),
 );
