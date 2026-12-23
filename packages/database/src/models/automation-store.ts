@@ -28,6 +28,7 @@ import {
   type GitHubTriggerEvent,
 } from "@repo/features/automation-wire";
 import type { TriggerEvent, TriggerProvider } from "@repo/features/trigger-catalog";
+import { failureKind } from "@repo/runtime/effect";
 import { TURN_STATUS } from "@repo/wire";
 import {
   and,
@@ -47,7 +48,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { DateTime, Effect, Option, Schema } from "effect";
+import { Array as Arr, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder } from "../core/query.js";
 import { findRowOption, findRows, type RowOf, type SelectedRow } from "../core/rows.js";
@@ -933,15 +934,45 @@ const writeClaimFailed = SqlSchema.findAll({
     ),
 });
 
-const LISTENING_ROW_DECODERS = {
+const ListeningAutomationSchema = Schema.Struct({
+  id: Schema.String,
+  userId: Schema.String,
   trigger: automationTriggerSchema,
-};
+});
 
-export type ListeningAutomation = RowOf<typeof findGithubAutomations>;
+export type ListeningAutomation = typeof ListeningAutomationSchema.Type;
 
-const findGithubAutomations = findRows({
+const StoredListeningRowSchema = Schema.Struct({
+  ...ListeningAutomationSchema.fields,
+  trigger: Schema.Unknown,
+});
+
+const decodeListening = Schema.decodeUnknownEffect(ListeningAutomationSchema);
+
+const readableListening = Effect.fnUntraced(function* (
+  rows: readonly (typeof StoredListeningRowSchema.Type)[],
+) {
+  const read = yield* Effect.forEach(rows, (row) =>
+    decodeListening(row).pipe(
+      Effect.asSome,
+      Effect.catchTag("SchemaError", (failure) =>
+        Effect.as(
+          Effect.logWarning("a listening automation did not decode and was skipped", {
+            automationId: row.id,
+            failure: failureKind(failure),
+          }),
+          Option.none<ListeningAutomation>(),
+        ),
+      ),
+    ),
+  );
+
+  return Arr.getSomes(read);
+});
+
+const findGithubAutomations = SqlSchema.findAll({
   Request: Schema.Struct({ repository: Schema.String, event: Schema.String }),
-  decode: LISTENING_ROW_DECODERS,
+  Result: StoredListeningRowSchema,
   execute: ({ repository, event }) =>
     Database.use((db) =>
       db
@@ -999,14 +1030,14 @@ const findAccountScheduledAutomations = SqlSchema.findAll({
     ),
 });
 
-const findIntegrationAutomations = findRows({
+const findIntegrationAutomations = SqlSchema.findAll({
   Request: Schema.Struct({
     organizationId: Schema.String,
     provider: Schema.String,
     event: Schema.String,
     limit: Schema.optional(Schema.Int),
   }),
-  decode: LISTENING_ROW_DECODERS,
+  Result: StoredListeningRowSchema,
   execute: ({ organizationId, provider, event, limit }) =>
     Database.use((db) => {
       const query = db
@@ -1532,16 +1563,29 @@ export function githubAutomationsOn(
   repository: string,
   event: GitHubTriggerEvent,
 ): TaskStoreEffect<readonly ListeningAutomation[]> {
-  return findGithubAutomations({ repository, event });
+  return Effect.flatMap(findGithubAutomations({ repository, event }), readableListening);
 }
 
 export function integrationAutomationsOn(
   organizationId: string,
   provider: TriggerProvider,
   event: TriggerEvent,
-  limit?: number,
 ): TaskStoreEffect<readonly ListeningAutomation[]> {
-  return findIntegrationAutomations({ organizationId, provider, event, limit });
+  return Effect.flatMap(
+    findIntegrationAutomations({ organizationId, provider, event }),
+    readableListening,
+  );
+}
+
+export function integrationAutomationListens(
+  organizationId: string,
+  provider: TriggerProvider,
+  event: TriggerEvent,
+): TaskStoreEffect<boolean> {
+  return Effect.map(
+    findIntegrationAutomations({ organizationId, provider, event, limit: 1 }),
+    (rows) => rows.length > 0,
+  );
 }
 
 export function workspaceScheduledAutomations(
