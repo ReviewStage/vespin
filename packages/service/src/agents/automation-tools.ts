@@ -1153,7 +1153,11 @@ function runCreateOrProposeAutomation(
       return yield* proposalCardPosted(call, sandbox, {
         subject: calledId(userId, call.clientKey),
         name: request.name,
-        detail: automationTriggerText(request.trigger, request.repositories),
+        detail: automationTriggerText(
+          request.trigger,
+          request.repositories,
+          yield* Clock.currentTimeMillis,
+        ),
         proposal: { kind: SETUP_PROPOSAL_KIND.AUTOMATION, request, runsOn },
       });
     }),

@@ -1099,10 +1099,11 @@ function peopleRows(
 function automationRows(
   automations: readonly AutomationSummary[],
   workspaceName: string | undefined,
+  now: number,
   open: (automationId: string) => void,
 ): readonly PaletteRow[] {
   return automations.map((automation) => {
-    const trigger = automationTriggerText(automation.trigger, automation.repositories ?? []);
+    const trigger = automationTriggerText(automation.trigger, automation.repositories ?? [], now);
 
     return {
       replayMasked: true,
@@ -2244,6 +2245,7 @@ const PaletteBody = memo(function PaletteBody({
           ? automations.read.automations
           : [],
         tasks.workspace?.name,
+        now,
         (automationId) =>
           onTasks(() => automationsDoor.open({ kind: AUTOMATIONS_PAGE.EDIT, automationId })),
       ),

@@ -332,7 +332,7 @@ function AutomationDetail({
           >
             <NoteRow
               {...firingLook(firingMark(automation.trigger))}
-              words={automationTriggerText(automation.trigger, automation.repositories ?? [])}
+              words={automationTriggerText(automation.trigger, automation.repositories ?? [], now)}
               line={ownerLine(automation, workspace)}
             />
             {webhookUrl === undefined ? null : (

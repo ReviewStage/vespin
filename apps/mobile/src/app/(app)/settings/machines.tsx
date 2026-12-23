@@ -26,6 +26,7 @@ import {
   SCREEN_GROUND,
   Screen,
   SettingsForm,
+  useMinute,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
@@ -94,12 +95,12 @@ function MachinesPage({ accountId }: { readonly accountId: string }) {
 
   const hosts = held?.rows?.hosts;
   const listed = (hosts ?? []).map(machineOf);
-  const now = Date.now();
-  const [, setLapsed] = useState(0);
+  const [lapsed, setLapsed] = useState(0);
+  const now = Math.max(useMinute(), lapsed);
   const lapse = hosts === undefined ? undefined : nextCallInLapse(hosts, now);
   useEffect(() => {
     if (lapse === undefined) return;
-    const wait = setTimeout(() => setLapsed((each) => each + 1), Math.max(0, lapse - Date.now()));
+    const wait = setTimeout(() => setLapsed(lapse), Math.max(0, lapse - Date.now()));
 
     return () => clearTimeout(wait);
   }, [lapse]);

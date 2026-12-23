@@ -416,7 +416,11 @@ function DateField({
   onUnreadable: (unreadable: boolean) => void;
 }): React.JSX.Element {
   const [typed, setTyped] = useState<string | undefined>(undefined);
-  const unreadable = typed !== undefined && onceDateOf(typed, new Date(), timezone) === undefined;
+  const now = useMinute();
+
+  const unreadable =
+    typed !== undefined && onceDateOf(typed, new Date(now), timezone) === undefined;
+
   useEffect(() => {
     onUnreadable(unreadable);
 
@@ -587,8 +591,7 @@ function optionValue<Value extends string>(
   return (raw) => options.find((option) => option.value === raw)?.value;
 }
 
-function nextRunsText(draft: AutomationDraft): string | undefined {
-  const now = new Date();
+function nextRunsText(draft: AutomationDraft, now: Date): string | undefined {
   const [next] = draftNextRuns(draft, now, 1);
 
   return next === undefined
@@ -616,6 +619,7 @@ function ScheduleRows({
   onTimezone: (timezone: string) => void;
   onUnreadable: (words: string | undefined) => void;
 }): React.JSX.Element {
+  const now = new Date(useMinute());
   const cron = useRef<HTMLInputElement>(null);
   const day = useRef<HTMLInputElement>(null);
   const time = useRef<HTMLInputElement>(null);
@@ -637,7 +641,7 @@ function ScheduleRows({
     return () => onUnreadable(undefined);
   }, [unreadable, onUnreadable]);
 
-  const read = problem === undefined ? undefined : readSchedule(scheduleOf(draft), new Date());
+  const read = problem === undefined ? undefined : readSchedule(scheduleOf(draft), now);
 
   const zoneRefused =
     read !== undefined && Result.isFailure(read) && read.failure === SCHEDULE_REFUSAL.TIMEZONE;
@@ -648,7 +652,7 @@ function ScheduleRows({
         width={CHIP_WIDTH.MIN_FIELD}
         label="Runs"
         labelReplayUnmasked
-        detail={nextRunsText(draft)}
+        detail={nextRunsText(draft, now)}
         value={schedule.kind}
         options={SCHEDULE_KINDS}
         parse={scheduleKindOf}
@@ -2915,7 +2919,8 @@ export function AutomationEditor({
   useEffect(() => {
     if (linked?.runId !== undefined) showRuns.current();
   }, [linked]);
-  const drafted = draftProblems(draft, repositoryHeld(automation), new Date(), saved);
+  const now = useMinute();
+  const drafted = draftProblems(draft, repositoryHeld(automation), new Date(now), saved);
 
   const problems: DraftProblems =
     unreadable !== undefined && drafted[DRAFT_FIELD.SCHEDULE] === undefined

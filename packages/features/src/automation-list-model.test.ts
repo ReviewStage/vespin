@@ -1,8 +1,9 @@
-import assert from "node:assert/strict";
-import { test } from "vitest";
+import { expect, test } from "vitest";
 import { AGENT_STATUS } from "./agent-wire.js";
 import { automationTriggerText, RUNS_SHOWN, shownRuns } from "./automation-list-model.js";
 import { AUTOMATION_FIRING, AUTOMATION_RUN_STATUS, AUTOMATION_TRIGGER } from "./automation-wire.js";
+
+const NOW = Date.UTC(2026, 6, 1);
 
 function workingRun(at: number) {
   return {
@@ -23,7 +24,7 @@ function workingRun(at: number) {
 test("a run held below a workspace's newest page of a hundred, which the live read no longer refreshes, is never shown running", () => {
   const runs = Array.from({ length: 101 }, (_, index) => workingRun(101 - index));
 
-  assert.equal(shownRuns(runs, RUNS_SHOWN.RUNNING).length, 100);
+  expect(shownRuns(runs, RUNS_SHOWN.RUNNING).length).toBe(100);
 });
 
 test("a schedule at a minute past every hour reads as hourly at that minute, as the editor reads it", () => {
@@ -33,9 +34,21 @@ test("a schedule at a minute past every hour reads as hourly at that minute, as 
     timezone: "UTC",
   } as const;
 
-  assert.equal(automationTriggerText(trigger, [], "UTC"), "Every hour at :30");
-  assert.equal(
-    automationTriggerText({ ...trigger, timezone: "Asia/Kolkata" }, [], "UTC"),
+  expect(automationTriggerText(trigger, [], NOW, "UTC")).toBe("Every hour at :30");
+  expect(automationTriggerText({ ...trigger, timezone: "Asia/Kolkata" }, [], NOW, "UTC")).toBe(
     "Every hour at :30 India Standard Time",
+  );
+});
+
+test("a schedule that runs once names its year only when read in another", () => {
+  const trigger = {
+    kind: AUTOMATION_TRIGGER.SCHEDULE,
+    at: "2026-12-24T09:00",
+    timezone: "UTC",
+  } as const;
+
+  expect(automationTriggerText(trigger, [], NOW, "UTC")).toBe("Once · Dec 24, 9:00 AM");
+  expect(automationTriggerText(trigger, [], Date.UTC(2027, 6, 1), "UTC")).toBe(
+    "Once · Dec 24, 2026, 9:00 AM",
   );
 });

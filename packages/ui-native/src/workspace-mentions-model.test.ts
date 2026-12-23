@@ -73,6 +73,7 @@ const READS: WorkspaceMentionReads = {
   automations: [],
   machines: [],
   models: undefined,
+  now: 0,
 };
 
 function afterChange(change: WorkspaceMentionReads) {

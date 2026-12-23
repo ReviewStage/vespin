@@ -400,12 +400,13 @@ function threadRows(
 function automationRows(
   automations: readonly AutomationSummary[],
   workspace: Workspace | undefined,
+  now: number,
   slug: string,
 ): readonly PanelCandidate[] {
   return automations.map((automation) => ({
     ...automationCandidate(
       automation,
-      automationTriggerText(automation.trigger, automation.repositories ?? []),
+      automationTriggerText(automation.trigger, automation.repositories ?? [], now),
       slug,
     ),
     automation,
@@ -1114,7 +1115,7 @@ export function useMentionPicker({
 
   const automationRowsOffered =
     automationsRead !== undefined && "automations" in automationsRead
-      ? automationRows(automationsRead.automations, tasksWorkspace, place.workspace)
+      ? automationRows(automationsRead.automations, tasksWorkspace, now, place.workspace)
       : [];
 
   const planKey =

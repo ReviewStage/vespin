@@ -69,6 +69,7 @@ import {
   type RowSubmenu,
   Screen,
   SECTION_LOOK,
+  useMinute,
   useSideRail,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
@@ -436,11 +437,13 @@ function FoundAutomationRow({
   readonly beside: boolean;
   readonly onOpen: () => void;
 }) {
+  const now = useMinute();
+
   return (
     <AutomationRow
       id={beside ? automation.id : undefined}
       title={automation.name}
-      line={automationTriggerText(automation.trigger, automation.repositories ?? [])}
+      line={automationTriggerText(automation.trigger, automation.repositories ?? [], now)}
       standing={automationRunStanding(automation.lastRun)}
       standingWords={automationLastRunWords(automation)}
       {...firingLook(firingMark(automation.trigger))}

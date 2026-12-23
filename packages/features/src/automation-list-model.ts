@@ -288,12 +288,12 @@ const MONTH_NAMES = [
   "Dec",
 ] as const;
 
-function zoneWords(timezone: string): string {
+function zoneWords(timezone: string, now: number): string {
   if (timezone === "UTC" || timezone === "Etc/UTC") return "UTC";
 
   return (
     new Intl.DateTimeFormat("en-US", { timeZone: timezone, timeZoneName: "longGeneric" })
-      .formatToParts(Date.now())
+      .formatToParts(now)
       .find((part) => part.type === "timeZoneName")?.value ?? timezone
   );
 }
@@ -314,13 +314,13 @@ function onceText(at: string, schedule: ScheduleDraft, zone: string, now: Date):
   return `Once · ${monthName} ${day}${thisYear}, ${clockText(schedule.hour, schedule.minute)}${zone}`;
 }
 
-function scheduleTriggerText(trigger: ScheduleTrigger, reader: string): string {
+function scheduleTriggerText(trigger: ScheduleTrigger, now: number, reader: string): string {
   const schedule = scheduleDraftOfTrigger(trigger);
-  const named = trigger.timezone === reader ? undefined : zoneWords(trigger.timezone);
+  const named = trigger.timezone === reader ? undefined : zoneWords(trigger.timezone, now);
   const zone = named === undefined ? "" : ` ${named}`;
   const at = clockText(schedule.hour, schedule.minute);
 
-  if (scheduleRunsOnce(trigger)) return onceText(trigger.at, schedule, zone, new Date());
+  if (scheduleRunsOnce(trigger)) return onceText(trigger.at, schedule, zone, new Date(now));
 
   switch (schedule.kind) {
     case SCHEDULE_KIND.HOURLY:
@@ -416,12 +416,13 @@ export function finishedAutomations(
 
 export function automationTriggerText(
   trigger: AutomationTrigger,
-  repositories: readonly string[] = [],
+  repositories: readonly string[],
+  now: number,
   reader: string = readerZone(),
 ): string {
   switch (trigger.kind) {
     case AUTOMATION_TRIGGER.SCHEDULE:
-      return scheduleTriggerText(trigger, reader);
+      return scheduleTriggerText(trigger, now, reader);
     case AUTOMATION_TRIGGER.GITHUB: {
       const words = GITHUB_EVENT_WORDS[trigger.event];
       const named = trigger.senders ?? GITHUB_DEFAULT_SENDERS;

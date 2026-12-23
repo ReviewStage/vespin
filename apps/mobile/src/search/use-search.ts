@@ -22,6 +22,7 @@ import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING } from "@repo/host/held-read";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
+import { useToday } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useDeferredValue, useMemo } from "react";
 import { useWorkspaceAutomations } from "../automations/use-automations.js";
@@ -159,9 +160,14 @@ export function useSearchFound(
     [members.members, query],
   );
 
+  const today = useToday();
+
   const automationsFound = useMemo(
-    () => rankedBySearch(automations.rows ?? [], query, automationSearchSubject),
-    [automations.rows, query],
+    () =>
+      rankedBySearch(automations.rows ?? [], query, (automation) =>
+        automationSearchSubject(automation, today),
+      ),
+    [automations.rows, query, today],
   );
 
   const inboxReading = inbox.held === HELD_STANDING.NEVER;
