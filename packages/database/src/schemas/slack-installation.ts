@@ -16,6 +16,7 @@ import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization, user } from "./auth.js";
 import { inboxMessage } from "./inbox-message.js";
+import { turns } from "./storage.js";
 
 export const slackInstallation = pgTable(
   "slack_installation",
@@ -87,6 +88,7 @@ export const slackAgentThread = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     postedTurnId: text("posted_turn_id"),
+    postedTurnUuid: uuid("posted_turn_uuid").references(() => turns.id, { onDelete: "set null" }),
     createdAt: timestamptz("created_at").notNull(),
     origin: text("origin").$type<SlackThreadOrigin>().notNull().default(SLACK_THREAD_ORIGIN.START),
     activeAt: timestamptz("active_at").notNull().defaultNow(),
@@ -97,6 +99,9 @@ export const slackAgentThread = pgTable(
   (t) => [
     primaryKey({ columns: [t.organizationId, t.channelId, t.threadTs] }),
     index("slack_agent_thread_agent_id").on(t.agentId),
+    index("slack_agent_thread_posted_turn_uuid")
+      .on(t.postedTurnUuid)
+      .where(sql`${t.postedTurnUuid} is not null`),
     uniqueIndex("slack_agent_thread_chat_root")
       .on(t.agentId, t.chatRoot)
       .where(sql`${t.chatRoot} is not null`),

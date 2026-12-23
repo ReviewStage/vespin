@@ -84,7 +84,7 @@ const claimMentionTurn = SqlSchema.findOneOption({
     Database.use((db) =>
       db
         .update(githubMentionAgent)
-        .set({ postedTurnId: turnId })
+        .set({ postedTurnId: turnId, postedTurnUuid: turnId })
         .where(
           and(eq(githubMentionAgent.agentId, agentId), isNull(githubMentionAgent.postedTurnId)),
         )

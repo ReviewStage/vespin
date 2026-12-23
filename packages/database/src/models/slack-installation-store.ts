@@ -428,6 +428,7 @@ const insertAgentThread = SqlSchema.void({
           agentId: row.agentId,
           userId: row.userId,
           postedTurnId: row.postedTurnId,
+          postedTurnUuid: row.postedTurnId,
           origin: row.origin,
           startTs: row.startTs,
           createdAt: row.now,
@@ -453,6 +454,7 @@ const updateAgentThread = SqlSchema.void({
           agentId: row.agentId,
           userId: row.userId,
           postedTurnId: null,
+          postedTurnUuid: null,
           activeAt: row.now,
           chatRoot: null,
           chatRootAt: null,
@@ -512,7 +514,7 @@ const claimThreadTurn = SqlSchema.findOneOption({
     Database.use((db) =>
       db
         .update(slackAgentThread)
-        .set({ postedTurnId: turnId })
+        .set({ postedTurnId: turnId, postedTurnUuid: turnId })
         .where(
           and(
             sql`(${slackAgentThread.organizationId}, ${slackAgentThread.channelId}, ${slackAgentThread.threadTs}) = (${db
@@ -1447,4 +1449,3 @@ export function claimSlackThreadChatRoot(
     return Option.map(yield* findChatRoot(thread), (row) => row.chatRoot);
   });
 }
-
