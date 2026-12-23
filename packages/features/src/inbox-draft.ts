@@ -1,8 +1,14 @@
 import { isWireString } from "@repo/wire";
 import type { AgentAttachment } from "./agent-wire.js";
 import { INBOX_MISSING, type InboxMissing } from "./inbox-ask-words.js";
-import type { InboxRow } from "./inbox-digest.js";
-import { type InboxDoAsk, inboxLineAsk, knownAsk } from "./inbox-list-model.js";
+import { type InboxRow, inboxAskingThread, inboxRowOf } from "./inbox-digest.js";
+import {
+  awaitsNod,
+  type InboxDoAsk,
+  inboxLineAsk,
+  knownAsk,
+  readersItem,
+} from "./inbox-list-model.js";
 import {
   INBOX_ASK,
   INBOX_BOUNDS,
@@ -14,6 +20,7 @@ import {
   type InboxFieldValue,
   type InboxForm,
   type InboxFormValue,
+  type InboxItem,
   type InboxMessage,
   type InboxReadAsk,
   type InboxReplyKind,
@@ -346,6 +353,28 @@ export function inboxThreadSend(
   const refusal = inboxAnswersRefusal(asking.ask, answers, text, attachments);
 
   return refusal === undefined ? { text, attachments, answers } : undefined;
+}
+
+interface InboxItemReply extends InboxThreadSend {
+  readonly revision?: number;
+}
+
+export function inboxItemReply(
+  item: InboxItem,
+  draft: InboxDraft,
+  readerId: string | undefined,
+  ticksAnswer = true,
+): InboxItemReply | undefined {
+  const message = inboxThreadSend(
+    inboxAskingThread(item),
+    draft,
+    readersItem(item, readerId),
+    ticksAnswer,
+  );
+
+  if (message === undefined) return undefined;
+
+  return awaitsNod(inboxRowOf(item)) ? { ...message, revision: item.revision } : message;
 }
 
 export function answerOf(

@@ -9,6 +9,7 @@ import {
   answerWithBox,
   EMPTY_INBOX_DRAFT,
   type InboxDraft,
+  inboxItemReply,
   inboxMissing,
   inboxThreadSend,
   withAllSteps,
@@ -26,6 +27,7 @@ import {
   INBOX_REPLY,
   INBOX_STATUS,
   type InboxAnswers,
+  type InboxItem,
   type InboxMessage,
   type InboxReadAsk,
   inboxAnswerMessage,
@@ -172,6 +174,36 @@ test("an option pressed while the box starts a new thread sends only the pick an
     text: "",
     attachments: [],
     answers: { ask: ASK_ID, reply: INBOX_REPLY.CHOSE, choices: ["Payroll"] },
+  });
+});
+
+test("a reply to an item awaiting approval carries its revision, and a reply to an open ask does not", () => {
+  const awaiting: InboxItem = {
+    id: ASK_ID,
+    agentId: ASK_ID,
+    key: "release",
+    revision: 7,
+    version: 9,
+    title: "Release notes",
+    needsReply: false,
+    status: INBOX_STATUS.OPEN,
+    thread: [said(1)],
+    postedAt: 1,
+    updatedAt: 1,
+  };
+
+  const asking = { ...awaiting, thread: [{ ...said(1), id: ASK_ID, ask: DECIDE }] };
+  const noted = { ...EMPTY_INBOX_DRAFT, note: "Approved." };
+
+  expect(inboxItemReply(awaiting, noted, undefined)).toEqual({
+    text: "Approved.",
+    attachments: [],
+    revision: 7,
+  });
+  expect(inboxItemReply(asking, noted, undefined)).toEqual({
+    text: "Approved.",
+    attachments: [],
+    answers: { ask: ASK_ID, reply: INBOX_REPLY.ANSWERED },
   });
 });
 
