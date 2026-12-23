@@ -69,7 +69,6 @@ export interface MessageSender {
 export interface MessageWritesDependencies {
   readonly pool: EntityPool;
   readonly on: () => boolean;
-  readonly send: (params: AgentChatSendParams) => Effect.Effect<AgentChatSendAnswerView>;
   readonly sendOnce: (params: AgentChatSendParams) => Effect.Effect<AgentChatSendAnswerView>;
   readonly edit: Pressed<ManagerChatEditParams, ManagerChatEditAnswerView>;
   readonly react: Pressed<ManagerChatReactParams, ManagerChatReactAnswerView>;
@@ -206,6 +205,9 @@ function queuedInboxSendOf(
     itemId: params.itemId,
     taskId,
     text: params.text,
+    ...(params.attachments === undefined || params.attachments.length === 0
+      ? undefined
+      : { attachments: params.attachments }),
     ...(params.answers === undefined ? undefined : { answers: params.answers }),
     ...(params.revision === undefined ? undefined : { revision: params.revision }),
     at,
@@ -558,11 +560,6 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
     },
   );
 
-  const sending = sendDeclaration(
-    { sent: chatSent, send: (params) => dependencies.send(withId(params)) },
-    refusalOf<AgentChatSendAnswerView>,
-  );
-
   const inboxSent = (params: AgentInboxMessageParams): SentMessage => ({
     ...params,
     agentId: null,
@@ -682,36 +679,16 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
     return clientMinted(params) && (held === undefined || held.itemId === params.itemId);
   };
 
-  const queuedSent = declaredWrite(pool, queuedSending, {
+  const sent = declaredWrite(pool, queuedSending, {
     read: sentInput<AgentChatSendParams>,
   });
-
-  const sentNow = declaredWrite(pool, sending, { read: sentInput<AgentChatSendParams> });
-
-  const sent = (params: AgentChatSendParams) =>
-    (params.attachments ?? []).length === 0 ? queuedSent(params) : sentNow(params);
 
   const inboxInput = (params: AgentInboxMessageParams) => Effect.andThen(stood, sentInput(params));
 
   const queuedMessaged = declaredWrite(pool, queuedMessaging, { read: inboxInput });
 
   const messaged: MessageWrites["messaged"] = (send) =>
-    declaredEither(
-      (params) => messages(params) && (params.attachments ?? []).length === 0,
-      queuedMessaged,
-      declaredEither(
-        messages,
-        declaredWrite(
-          pool,
-          sendDeclaration(
-            { sent: inboxSent, send: (params) => send(inboxWithId(params)), takenAt: itemTouched },
-            refusalOf<AgentInboxMessagedView>,
-          ),
-          { read: inboxInput },
-        ),
-        send,
-      ),
-    );
+    declaredEither(messages, queuedMessaged, send);
 
   const unsent = ({ agentId, clientKey }: ManagerChatUnsendParams) =>
     Effect.suspend(() => {

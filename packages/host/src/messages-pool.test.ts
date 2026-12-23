@@ -948,7 +948,6 @@ function chatDrawn(
     const writes = messageWrites({
       pool: follow.pool,
       on: () => true,
-      send: () => Queue.take(answers),
       sendOnce: () => Queue.take(answers),
       messageOnce: (params) => Effect.andThen(Queue.offer(asks, params), Queue.take(messaged)),
       messageBeside: () => [],
@@ -1260,19 +1259,9 @@ it.effect(
 );
 
 it.effect(
-  "a send with attachments draws at once and is never queued, so one the service never answered is kept failed with its uploaded video's reference to send again",
+  "a send with attachments waits in the outbox when unanswered, survives a relaunch with its files, and on a refusal is kept failed with its uploaded video's reference",
   () =>
     Effect.gen(function* () {
-      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
-      const chat = yield* chatDrawn(follow);
-      yield* follow.answered({ rows: OLD, next: "10" });
-      yield* chat.until((rows) => rows.length === 3);
-
-      const unanswered = {
-        failure: AGENT_CALL_FAILURE.UNANSWERED,
-        cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, status: 504 },
-      };
-
       const file = { name: "shot.png", mediaType: "image/png", data: "AAAA" } as const;
 
       const video = {
@@ -1282,24 +1271,118 @@ it.effect(
         byteCount: 52_428_800,
       } as const;
 
+      const before = yield* scripted(join(yield* folder, "before-attach.sqlite"));
+      const first = yield* chatDrawn(before);
+      yield* before.answered({ rows: OLD, next: "10" });
+      yield* first.until((rows) => rows.length === 3);
+
+      const unanswered = {
+        failure: AGENT_CALL_FAILURE.UNANSWERED,
+        cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, status: 504 },
+      };
+
       const sending = yield* Effect.forkChild(
-        chat.writes.sent({ ...SENT, attachments: [file, video] }),
+        first.writes.sent({ ...SENT, attachments: [file, video] }),
       );
 
-      const laid = yield* chat.until(holdsSent);
+      const laid = yield* first.until(holdsSent);
 
       assert.deepEqual(
         laid[0]?.attachments.map(({ name }) => name),
         ["shot.png", "recording.mp4"],
       );
+      assert.deepEqual(laid[0]?.uploads, [video]);
 
-      yield* Queue.offer(chat.answers, unanswered);
-      assert.deepEqual(yield* Fiber.join(sending), unanswered);
-      const kept = yield* chat.until((rows) => rows[0]?.refused !== undefined);
+      yield* Queue.offer(first.answers, unanswered);
+      yield* Effect.yieldNow;
+      const queued = before.pool.queued();
+      assert.equal(queued.length, 1);
+
+      const refusal = { failure: AGENT_CALL_FAILURE.NOT_PERMITTED };
+      yield* Queue.offer(first.answers, refusal);
+      yield* before.pool.resend;
+      assert.deepEqual(yield* Fiber.join(sending), refusal);
+      const kept = yield* first.until((rows) => rows[0]?.refused !== undefined);
       assert.equal(kept[0]?.id, SENT_KEY);
       assert.deepEqual(kept[0]?.uploads, [video]);
-      assert.equal(follow.pool.queued().length, 0);
-      yield* follow.close;
+      assert.equal(before.pool.queued().length, 0);
+
+      const after = yield* scripted(join(yield* folder, "after-attach.sqlite"));
+      const relaunched = yield* chatDrawn(after);
+      yield* after.answered({ rows: OLD, next: "10" });
+      yield* relaunched.until((rows) => rows.length === 3);
+
+      yield* after.pool.requeue(queued, relaunched.writes.queueable);
+      const restored = yield* relaunched.until(holdsSent);
+      assert.deepEqual(
+        restored[0]?.attachments.map(({ name }) => name),
+        ["shot.png", "recording.mp4"],
+      );
+      assert.deepEqual(restored[0]?.uploads, [video]);
+
+      yield* Queue.offer(relaunched.answers, { agent: AGENT_SUMMARY, messageId: SENT_KEY });
+      yield* after.pool.resend;
+      assert.equal(after.pool.queued().length, 0);
+      yield* after.close;
+      yield* before.close;
+    }),
+);
+
+it.effect(
+  "an Inbox reply with attachments waits in the outbox and replays after a relaunch with its files intact",
+  () =>
+    Effect.gen(function* () {
+      const file = { name: "note.png", mediaType: "image/png", data: "AAAA" } as const;
+      const before = yield* scripted(join(yield* folder, "before-inbox-attach.sqlite"));
+      const first = yield* chatDrawn(before);
+
+      const unanswered = {
+        failure: AGENT_CALL_FAILURE.UNANSWERED,
+        cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, status: 504 },
+      };
+
+      yield* Queue.offer(first.messaged, unanswered);
+
+      const reply = first.writes.messaged(
+        declaredWrite(before.pool, {
+          kind: MESSAGE,
+          keys: () => [],
+          change: () => () => ({}),
+          send: () => Effect.die("queued Inbox reply should not fall through"),
+        }),
+      );
+
+      const sending = yield* Effect.forkChild(
+        reply({
+          itemId: "item-a",
+          text: "See attached",
+          clientKey: REPLY_KEY,
+          attachments: [file],
+        }),
+      );
+
+      yield* Queue.take(first.asks);
+      yield* Effect.yieldNow;
+      const queued = before.pool.queued();
+      assert.equal(queued.length, 1);
+
+      const after = yield* scripted(join(yield* folder, "after-inbox-attach.sqlite"));
+      const relaunched = yield* chatDrawn(after);
+      yield* after.pool.requeue(queued, relaunched.writes.queueable);
+
+      yield* Queue.offer(relaunched.messaged, {
+        item: { ...ITEM, touched: 2 },
+        txid: "tx-1",
+      });
+      yield* after.pool.resend;
+      const replayed = yield* Queue.take(relaunched.asks);
+      assert.equal(replayed.clientKey, REPLY_KEY);
+      assert.deepEqual(replayed.attachments, [file]);
+      assert.equal(after.pool.queued().length, 0);
+
+      yield* Fiber.interrupt(sending);
+      yield* after.close;
+      yield* before.close;
     }),
 );
 
@@ -2257,7 +2340,6 @@ it.effect(
       const writes = messageWrites({
         pool: after.pool,
         on: () => true,
-        send: unused,
         sendOnce: unused,
         messageOnce: () => Effect.succeed(refusal),
         messageBeside: () => [],
