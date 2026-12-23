@@ -208,7 +208,7 @@ env:
 - waitForAnimationToEnd
 - tapOn: "Invite people"
 - waitForAnimationToEnd
-- assertVisible: "Invite as member"
+- assertVisible: "Invite to Stage"
 - takeScreenshot: settings-workspace-invite
 - tapOn: "Cancel"
 - waitForAnimationToEnd

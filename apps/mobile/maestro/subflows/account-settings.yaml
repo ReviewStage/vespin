@@ -2,8 +2,8 @@ appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
   SIDE_RAIL: ${SIDE_RAIL || 'false'}
-  MENU_SCROLLS: ${MENU_SCROLLS || String(FLOATING_TABS != 'true' && SIDE_RAIL != 'true' && SHORT_MENU != 'true')}
   SHORT_MENU: ${SHORT_MENU || 'false'}
+  MENU_SCROLLS: ${MENU_SCROLLS || String(FLOATING_TABS != 'true' && SIDE_RAIL != 'true' && SHORT_MENU != 'true')}
 ---
 - runFlow:
     when:
