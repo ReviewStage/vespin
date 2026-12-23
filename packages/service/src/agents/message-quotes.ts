@@ -65,7 +65,7 @@ export function agentLinePreviewOf(agent: Agent, line: LinkedAgentLine): Message
 
   return {
     authorKind: MANAGER_CHAT_AUTHOR.AGENT,
-    authorAgentId: line.senderAgentId,
+    ...(line.senderAgentId === null ? undefined : { authorAgentId: line.senderAgentId }),
     authorName: line.senderName ?? "",
     at: line.placedAt.getTime(),
     sourceKind: MESSAGE_PREVIEW_SOURCE.CHAT,

@@ -87,6 +87,7 @@ it.layer(getTestDB())("what a line refers to, once it is deleted", (it) => {
       const taking = yield* turnAt(target, TURN_STATUS.RUNNING, 1_000);
       const queued = yield* turnAt(target, TURN_STATUS.QUEUED, 2_000);
       const untaken = yield* lineAt(target, 1, "Run the checks", { awaitsTurnId: queued });
+
       const taken = yield* lineAt(target, 2, "Run the checks", {
         turnId: taking,
         awaitsTurnId: queued,
@@ -142,6 +143,7 @@ it.layer(getTestDB())("what a line refers to, once it is deleted", (it) => {
       const { agentId: sender } = yield* openAgent;
       const turnId = yield* turnAt(target, TURN_STATUS.RUNNING, 1_000);
       yield* db.update(turns).set({ cancelRequestedBy: sender }).where(eq(turns.id, turnId));
+
       const line = yield* lineAt(target, 1, "Look at this", {
         turnId,
         sender: MESSAGE_SENDER.AGENT,

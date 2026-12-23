@@ -59,6 +59,7 @@ it.layer(getTestDB())("a sandbox's owner", (it) => {
       );
 
       assert.deepEqual(yield* sandboxOwner(sandboxName), Option.some({ ...record, agentId: null }));
+      assert.deepEqual(yield* seedBuildersSince(acme, FIRST), []);
     }),
   );
 

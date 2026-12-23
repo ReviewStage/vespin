@@ -71,6 +71,7 @@ const findSeedBuilders = SqlSchema.findAll({
           and(
             eq(sandboxOwnerTable.organizationId, organizationId),
             isNull(sandboxOwnerTable.agentId),
+            isNull(sandboxOwnerTable.userId),
             gte(sandboxOwnerTable.createdAt, since),
           ),
         )
