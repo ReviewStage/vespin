@@ -55,6 +55,7 @@ import {
   createTask,
   createTaskCommittedOnce,
   deleteTask,
+  listTaskOutlines,
   listTasks,
   nameUntitledTask,
   readTask,
@@ -171,13 +172,20 @@ it.layer(getTestDB())(
               });
 
               const ids = (userId: string, workspaceId: string) =>
-                Effect.map(listTasks(userId, workspaceId), (tasks) => tasks.map(({ id }) => id));
+                Effect.gen(function* () {
+                  const listed = (yield* listTasks(userId, workspaceId)).map(({ id }) => id);
+                  const outlined = yield* listTaskOutlines(userId, workspaceId);
+                  expect(outlined.map(({ id }) => id)).toEqual(listed);
+
+                  return listed;
+                });
 
               expect(yield* ids(dean, workspace)).toEqual([taskId]);
               expect(yield* ids(dean, elsewhere)).toEqual([elsewhereTask]);
               expect(yield* ids(charles, workspace)).toEqual([taskId]);
               expect(yield* ids(charles, elsewhere)).toEqual([]);
               expect(yield* ids(outsider, workspace)).toEqual([]);
+              expect(yield* listTasks(outsider, workspace, [taskId])).toEqual([]);
             }),
         );
       });

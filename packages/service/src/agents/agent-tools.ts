@@ -1,4 +1,8 @@
-import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import {
+  type DatabaseServices,
+  inReadSnapshot,
+  type StoreFailure,
+} from "@repo/database/core/query";
 import {
   type Agent,
   type AgentLatestTurn,
@@ -26,6 +30,7 @@ import { lockTasksForBlocks } from "@repo/database/models/task-block-store";
 import { readPageById } from "@repo/database/models/task-pages";
 import { listTaskSections, writeTaskSections } from "@repo/database/models/task-section-store";
 import {
+  listTaskOutlines,
   listTasks,
   readTask,
   readTaskHeader,
@@ -3563,74 +3568,74 @@ export function runListTasks(
   }
 
   return orStoreRefusal(
-    Effect.gen(function* () {
-      const workspace = yield* callerWorkspace(caller);
+    inReadSnapshot(
+      Effect.gen(function* () {
+        const workspace = yield* callerWorkspace(caller);
 
-      if (Option.isNone(workspace)) {
-        return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
-      }
+        if (Option.isNone(workspace)) {
+          return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
+        }
 
-      const userId = callerUserId(caller);
-      const listed = yield* listTasks(userId, workspace.value);
-      const reach = answerReachOf(callerAgent(caller));
+        const userId = callerUserId(caller);
+        const listed = yield* listTaskOutlines(userId, workspace.value);
+        const reach = answerReachOf(callerAgent(caller));
 
-      const answerable = yield* answerableTaskIds(
-        reach,
-        userId,
-        listed.map((task) => task.id),
-      );
+        const answerable = yield* answerableTaskIds(
+          reach,
+          userId,
+          listed.map((task) => task.id),
+        );
 
-      const matching = listed.filter(
-        (task) =>
-          answerable.has(task.id) &&
-          (words === undefined || taskHoldsEachWord(task, words)) &&
-          (repository === undefined || task.repository?.toLowerCase() === repository) &&
-          (managerId === undefined || (task.manager?.agentId ?? null) === managerId) &&
-          (statuses === undefined || (task.status !== undefined && statuses.has(task.status))) &&
-          (assigned === undefined || (task.assignee?.userId ?? null) === assigneeId),
-      );
+        const matching = listed.filter(
+          (task) =>
+            answerable.has(task.id) &&
+            (words === undefined || taskHoldsEachWord(task, words)) &&
+            (repository === undefined || task.repository?.toLowerCase() === repository) &&
+            (managerId === undefined || task.seenManagerId === managerId) &&
+            (statuses === undefined || statuses.has(task.status)) &&
+            (assigned === undefined || task.assigneeId === assigneeId),
+        );
 
-      const kept = yield* listTaskSections(userId);
-      const sections = kept.sections.filter((section) => section.workspaceId === workspace.value);
-      const shelved = new Set(sections.map((section) => section.id));
+        const kept = yield* listTaskSections(userId);
+        const sections = kept.sections.filter((section) => section.workspaceId === workspace.value);
+        const shelved = new Set(sections.map((section) => section.id));
 
-      const sectionOf = new Map(
-        kept.entries
-          .filter((entry) => shelved.has(entry.sectionId))
-          .map((entry) => [entry.taskId, entry.sectionId]),
-      );
+        const sectionOf = new Map(
+          kept.entries
+            .filter((entry) => shelved.has(entry.sectionId))
+            .map((entry) => [entry.taskId, entry.sectionId]),
+        );
 
-      const { step, name } = yield* workspaceNamingOf(userId, workspace.value);
-      const page = matching.slice(offset, offset + TASKS_LIST_LIMIT);
+        const { step, name } = yield* workspaceNamingOf(userId, workspace.value);
 
-      const followers = yield* followerReadingsOf(
-        userId,
-        page.map((task) => task.id),
-      );
+        const pageIds = matching.slice(offset, offset + TASKS_LIST_LIMIT).map((task) => task.id);
+        const page = yield* listTasks(userId, workspace.value, pageIds);
+        const followers = yield* followerReadingsOf(userId, pageIds);
 
-      const managers = yield* answerableManagersOf(caller, page);
+        const managers = yield* answerableManagersOf(caller, page);
 
-      const tasks = page.map((task) => ({
-        id: task.id,
-        ...taskStandingOf(task, { step, name, managers }),
-        name: task.name,
-        repository: task.repository ?? null,
-        startedBy: task.createdBy?.name ?? null,
-        ...isYourTaskOf(caller, task.id),
-        sectionId: sectionOf.get(task.id) ?? null,
-        followers: (followers.get(task.id) ?? []).map((follower) => ({ ...follower })),
-      }));
+        const tasks = page.map((task) => ({
+          id: task.id,
+          ...taskStandingOf(task, { step, name, managers }),
+          name: task.name,
+          repository: task.repository ?? null,
+          startedBy: task.createdBy?.name ?? null,
+          ...isYourTaskOf(caller, task.id),
+          sectionId: sectionOf.get(task.id) ?? null,
+          followers: (followers.get(task.id) ?? []).map((follower) => ({ ...follower })),
+        }));
 
-      const next = offset + TASKS_LIST_LIMIT;
+        const next = offset + TASKS_LIST_LIMIT;
 
-      return {
-        status: ACTION_RESULT_STATUS.ACCEPTED,
-        tasks,
-        nextOffset: next < matching.length ? next : null,
-        total: matching.length,
-        sections: sections.map((section) => ({ id: section.id, title: section.title })),
-      };
-    }),
+        return {
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          tasks,
+          nextOffset: next < matching.length ? next : null,
+          total: matching.length,
+          sections: sections.map((section) => ({ id: section.id, title: section.title })),
+        };
+      }),
+    ),
   );
 }
 
