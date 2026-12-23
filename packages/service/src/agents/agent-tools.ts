@@ -2708,8 +2708,12 @@ export function runStartAgent(
         return agentToolRejected(landing.failure);
       }
 
+      const onDevice =
+        runsOnAsked !== undefined &&
+        ("device" in runsOnAsked || runsOnAsked.machine === AGENT_MACHINE.DEVICE);
+
       const defaultModel =
-        choice === undefined && landing === undefined
+        choice === undefined && landing === undefined && !onDevice
           ? yield* accountModelChoices(userId, callerWorkspaceId(caller)).pipe(
               Effect.map((choices) => choices.defaultChoice.model),
               Effect.catch(() => Effect.succeed(undefined)),
