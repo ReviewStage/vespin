@@ -5,11 +5,12 @@ import {
   fixedSize,
   foregroundStyle,
   frame,
+  onGeometryChange,
   textSelection,
 } from "@expo/ui/swift-ui/modifiers";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import { SETUP_CARD_WORDS } from "@repo/features/setup-card-model";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { useScaledSize } from "./accessibility.js";
 import { GlyphPress } from "./ask-card.js";
 import { AskNote } from "./ask-note.js";
@@ -20,11 +21,12 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import type { IntegrationMarkAsset } from "./integration-marks.js";
 import { replayPrivate } from "./interactions.js";
 import { MANAGER_FACE_SEAT, ManagerFace } from "./marks.js";
+import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { ConnectionBody, type ConnectionLine, ConnectionMark } from "./settings-form.js";
 import { FoldedAskCard } from "./settled-ask.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, SPACE } from "./tokens/space.js";
+import { LAYOUT_SIZE, MARK_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const SETUP_CARD_ID = "setup-card";
@@ -126,20 +128,25 @@ export interface SetupCardFile {
 
 function SetupFile({ file }: { readonly file: SetupCardFile }) {
   const colors = useColors();
+  const tallest = LAYOUT_SIZE.SETUP_FILE;
+  const [height, setHeight] = useState<number>(tallest);
 
   return (
     <FoldedAskCard label={file.name}>
-      <Text
-        modifiers={[
-          replayPrivate(),
-          font({ textStyle: TYPE_ROLE.ROW_LINE, design: "monospaced" }),
-          foregroundStyle(colors.TEXT_BODY),
-          textSelection(true),
-          frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-        ]}
-      >
-        {file.text}
-      </Text>
+      <Scroll bar={SCROLL_BAR.APART} modifiers={[frame({ height: Math.min(height, tallest) })]}>
+        <Text
+          modifiers={[
+            replayPrivate(),
+            font({ textStyle: TYPE_ROLE.ROW_LINE, design: "monospaced" }),
+            foregroundStyle(colors.TEXT_BODY),
+            textSelection(true),
+            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+            onGeometryChange((drawn) => setHeight(drawn.height)),
+          ]}
+        >
+          {file.text}
+        </Text>
+      </Scroll>
     </FoldedAskCard>
   );
 }

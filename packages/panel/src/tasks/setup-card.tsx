@@ -424,15 +424,13 @@ function SetupCardDrawn({
             install.detail
           ) : installed !== undefined ? (
             <InstalledNames installed={installed} />
-          ) : card.skillFile !== undefined ? (
+          ) : card.writtenSkill ? (
             <ReplayPrivate>{card.detail}</ReplayPrivate>
           ) : (
             card.detail
           )
         }
-        descriptionWraps={
-          install !== undefined || installed !== undefined || card.skillFile !== undefined
-        }
+        descriptionWraps={install !== undefined || installed !== undefined || card.writtenSkill}
         file={
           card.skillFile === undefined
             ? undefined

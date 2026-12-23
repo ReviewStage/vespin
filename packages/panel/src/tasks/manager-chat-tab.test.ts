@@ -654,6 +654,54 @@ test("a setup card's answer still sending draws no reply of its own in the threa
   expect(await threadWithAsks([asking], [reply])).not.toContain("Sending");
 });
 
+function setupCardOutsideTheLog(): Element {
+  const card = document.querySelector("[data-setup-card]") ?? assert.fail("no card was drawn");
+  const alone = document.createElement("div");
+  alone.innerHTML = card.outerHTML;
+
+  return alone;
+}
+
+test("a written skill's description stays out of replays once its card is answered", async () => {
+  await threadWithAsks([
+    {
+      ...askedRow("7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d", 3, "Install haiku-notes?", "Install", {
+        id: ASKED_ITEM_ID,
+        key: "a1b2c3d4",
+        title: "haiku-notes",
+        revision: 2,
+        status: INBOX_STATUS.CLOSED,
+        waitsOn: { userId: "user-dana", name: "Dana" },
+        closedReason: null,
+        closedBy: null,
+        settledAt: 1_800_000_000_009,
+        updatedAt: 1_800_000_000_009,
+      }),
+      ask: {
+        type: INBOX_ASK.SETUP,
+        card: SETUP_CARD.CONFIRM,
+        key: SKILL_SETUP_KEY.INSTALL_PERSONAL,
+        title: "haiku-notes",
+        detail: "For you: Writes haiku.",
+        proposal: { skillFile: "---\nname: haiku-notes\ndescription: Writes haiku.\n---\n" },
+        status: INBOX_ASK_STATUS.WITHDRAWN,
+      },
+    },
+  ]);
+
+  const card = setupCardOutsideTheLog();
+
+  const detail = [...card.querySelectorAll("*")].findLast((each) =>
+    each.textContent?.includes("For you: Writes haiku."),
+  );
+
+  expect([card.querySelector("summary"), detail?.textContent, showsInReplay(detail)]).toEqual([
+    null,
+    "For you: Writes haiku.",
+    false,
+  ]);
+});
+
 test("a written skill's card names its description and scope, and folds out the whole SKILL.md, kept out of replays, before Install", async () => {
   const skillFile =
     "---\nname: haiku-notes\ndescription: Writes haiku.\n---\n\nOne haiku per change.";

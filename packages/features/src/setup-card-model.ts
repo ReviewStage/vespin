@@ -190,6 +190,7 @@ export interface SetupCardView {
   readonly facts: readonly SetupFact[] | undefined;
   readonly proposal: SetupProposal | undefined;
   readonly skillFile: string | undefined;
+  readonly writtenSkill: boolean;
   readonly named: SetupNamed | undefined;
   readonly key: string;
   readonly provider: IntegrationProvider | undefined;
@@ -285,16 +286,19 @@ function cardOf(
     | "facts"
     | "proposal"
     | "skillFile"
+    | "writtenSkill"
   > & {
     readonly account?: string | undefined;
   },
 ): SetupCardView {
   const open = standing === SETUP_STANDING.OPEN;
+  const skillFile = writtenSkillFileOf(facts);
 
   return {
     facts: open ? facts.facts : undefined,
     proposal: open ? setupProposalOf(facts) : undefined,
-    skillFile: open ? writtenSkillFileOf(facts) : undefined,
+    skillFile: open ? skillFile : undefined,
+    writtenSkill: skillFile !== undefined,
     named: namedOf(facts),
     key: facts.key,
     provider: integrationProviderFromWire(facts.key),
