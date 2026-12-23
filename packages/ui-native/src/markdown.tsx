@@ -11,10 +11,12 @@ import { Predicate } from "effect";
 import { SymbolView } from "expo-symbols";
 import {
   type ComponentRef,
+  Fragment,
   type ReactElement,
   type ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -941,7 +943,7 @@ function ItemNumber({
   readonly firstLine: FirstLine | undefined;
   readonly drawing: Drawing;
 }) {
-  const [own, setOwn] = useState<number | undefined>(undefined);
+  const [own, setOwn] = useRecycledRowState<number | undefined>(undefined);
 
   const drop =
     firstLine === undefined || own === undefined ? 0 : Math.max(0, firstLine.baseline - own);
@@ -1000,7 +1002,7 @@ function ListItem({
   readonly indent: number;
   readonly drawing: Drawing;
 }) {
-  const [firstLine, setFirstLine] = useState<FirstLine | undefined>(undefined);
+  const [firstLine, setFirstLine] = useRecycledRowState<FirstLine | undefined>(undefined);
 
   const onFirstLine = (line: FirstLine) =>
     setFirstLine((held) =>
@@ -1053,11 +1055,16 @@ function SidewaysScroll({
   readonly children: ReactNode;
 }) {
   const scroller = useRef<ScrollViewInstance>(null);
+  const row = useRecycledRow();
   const [card, setCard] = useState(0);
   const [content, setContent] = useState(0);
-  const [atStart, setAtStart] = useState(true);
-  const [atEnd, setAtEnd] = useState(false);
+  const [atStart, setAtStart] = useRecycledRowState(true);
+  const [atEnd, setAtEnd] = useRecycledRowState(false);
   const wider = card > 0 && content > card + EDGE_SLACK;
+
+  useLayoutEffect(() => {
+    if (row !== undefined) scroller.current?.scrollTo({ x: 0, animated: false });
+  }, [row]);
 
   useEffect(() => {
     if (wider) scroller.current?.flashScrollIndicators();
@@ -1091,13 +1098,22 @@ function SidewaysScroll({
   );
 }
 
-function TableView({
-  block,
-  drawing,
-}: {
+type TableViewProps = {
   readonly block: Extract<MarkdownBlock, { kind: typeof MARKDOWN_BLOCK.TABLE }>;
   readonly drawing: Drawing;
-}) {
+};
+
+function RecycledTableView({ block, drawing }: TableViewProps) {
+  const row = useRecycledRow();
+
+  return (
+    <Fragment key={row}>
+      <TableView key={drawing.fontScale} block={block} drawing={drawing} />
+    </Fragment>
+  );
+}
+
+function TableView({ block, drawing }: TableViewProps) {
   const { colors, fontScale } = drawing;
   const [widths, setWidths] = useState<readonly number[]>([]);
 
@@ -1313,10 +1329,11 @@ export function Picture({
 }: PictureProps) {
   const colors = useColors();
   const source = usePictureRef(ref);
-  const [natural, setNatural] = useState<MediaSize | undefined>(undefined);
   const heard = alt === "" ? "Picture" : alt;
 
   const uri = source == null ? source : pictureUri(source);
+
+  const [natural, setNatural] = useRecycledRowState<MediaSize | undefined>(undefined, [uri]);
 
   const kept: Kept | undefined =
     uri == null ? undefined : { kind: KEPT_KIND.PICTURE, source: uri, name: heard };
@@ -1513,7 +1530,7 @@ function DetailsView({
   readonly drawing: Drawing;
 }) {
   const { colors, fontScale } = drawing;
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useRecycledRowState(false);
   const chevron = ROLE_SIZE.TIME * fontScale;
 
   return (
@@ -1594,7 +1611,7 @@ function BlockView({
     case MARKDOWN_BLOCK.ALERT:
       return <AlertView block={block} drawing={drawing} />;
     case MARKDOWN_BLOCK.TABLE:
-      return <TableView key={drawing.fontScale} block={block} drawing={drawing} />;
+      return <RecycledTableView block={block} drawing={drawing} />;
     case MARKDOWN_BLOCK.CODE:
       return <CodeView text={block.text} title={block.title} rows={block.rows} drawing={drawing} />;
     case MARKDOWN_BLOCK.DIAGRAM:
@@ -1780,7 +1797,6 @@ export function Markdown({
   const markOf = useChipMarkOf();
   const viewPictures = usePicturesView();
   const [measured, setMeasured] = useRecycledRowState<number | undefined>(undefined, [width]);
-  const row = useRecycledRow();
 
   const blocks = useMemo(
     () =>
@@ -1858,15 +1874,10 @@ export function Markdown({
       >
         {diagrams ? (
           <DiagramRenderer>
-            <Blocks
-              key={row}
-              blocks={blocks}
-              drawing={drawing}
-              after={runsOn ? after : undefined}
-            />
+            <Blocks blocks={blocks} drawing={drawing} after={runsOn ? after : undefined} />
           </DiagramRenderer>
         ) : (
-          <Blocks key={row} blocks={blocks} drawing={drawing} after={runsOn ? after : undefined} />
+          <Blocks blocks={blocks} drawing={drawing} after={runsOn ? after : undefined} />
         )}
         {after === undefined || runsOn ? null : (
           <Text
