@@ -83,7 +83,7 @@ import {
 } from "../native-projection-store.js";
 import { claimRuntimeSession } from "../recorded-session.js";
 import { acceptRunnerLine, queueRunnerLine, runnerLinesPast } from "../runner-line-store.js";
-import { type ConversationTarget, readSentLine, storeWriter } from "../writer.js";
+import { type ConversationTarget, readSentLine, storeWriter, unsentTurnLines } from "../writer.js";
 
 it.layer(getTestDB())(
   "an agent's conversation and its lines, which no account outside its reach reads or writes",
@@ -1212,6 +1212,15 @@ it.layer(getTestDB())(
           const owner = yield* openAccount;
           const other = yield* openAccount;
           const lineId = yield* lineSent(owner, "theirs");
+
+          const unsentTo = (userId: string) =>
+            Effect.map(
+              unsentTurnLines({ userId, conversationId: owner.conversationId }, owner.agentId),
+              (lines) => lines.map((line) => line.clientId),
+            );
+
+          assert.deepEqual(yield* unsentTo(other.userId), []);
+          assert.deepEqual(yield* unsentTo(owner.userId), [lineId]);
           yield* queueRunnerLine(owner.userId, {
             agentId: owner.agentId,
             launch: LAUNCH.FIRST,
@@ -1225,6 +1234,7 @@ it.layer(getTestDB())(
             text: "intruder",
           });
 
+          assert.deepEqual(yield* unsentTo(owner.userId), []);
           assert.ok(Option.isNone(foreign));
           assert.deepEqual(yield* textsPast(other.userId, owner.agentId, LAUNCH.FIRST), []);
           yield* acceptRunnerLine(other.userId, owner.agentId, lineId);

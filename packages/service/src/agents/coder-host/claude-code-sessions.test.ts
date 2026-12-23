@@ -37,6 +37,7 @@ import {
 import { deviceAgentLinesWaiting } from "@repo/database/models/device-agent-store";
 import { recordDeviceLoginLimit } from "@repo/database/models/device-login-limit-store";
 import { beatDevice, registerDevice } from "@repo/database/models/device-store";
+import { DISPATCH_CLAIM, takeDispatchClaim } from "@repo/database/models/dispatch-claim";
 import { hostSandboxNamed } from "@repo/database/models/host-sandboxes";
 import { recordHostVersion } from "@repo/database/models/host-store";
 import { rememberMemory, WORKSPACE_MEMORIES } from "@repo/database/models/memory-store";
@@ -1981,6 +1982,62 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           yield* newestFailureDetail(agent),
           `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} Sandbox cmd call failed: sandbox unavailable: Error: Status code 429 is not ok: the command's start was refused`,
         );
+      }),
+  );
+
+  it.effect(
+    "a message whose sender was killed before it reached the sandbox is sent once by its turn's delivery, after the dead hand-over's claim expires",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+        const target = { userId, conversationId: agent.conversationId };
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        const booted = yield* sessions.boot(agent.conversationId);
+        assert.ok(booted.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* booted.up;
+
+        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+
+        yield* Effect.exit(
+          writer.writeAwaitingLine(
+            target,
+            {
+              text: "Fix the invitations.",
+              clientKey: randomUUID(),
+              sender: { kind: MESSAGE_SENDER.APP },
+            },
+            Effect.die("killed"),
+          ),
+        );
+        yield* takeDispatchClaim(agent.conversationId, 0);
+
+        const early = yield* Effect.forkChild(
+          sessions.deliverTurn(booted.sessionId, agent.conversationId),
+        );
+
+        while (early.pollUnsafe() === undefined) {
+          yield* TestClock.adjust(Duration.millis(400));
+          yield* newestTurn(agent);
+        }
+
+        const first = api.commands[0];
+        assert.ok(first !== undefined);
+        expect(yield* Fiber.join(early)).toBe(TURN_HANDOVER.AWAITED);
+        expect((yield* sandboxLaunch(userId, first)).texts).toEqual([]);
+
+        yield* TestClock.adjust(DISPATCH_CLAIM.EXPIRY);
+        yield* sessions.deliverTurn(booted.sessionId, agent.conversationId);
+        yield* sessions.deliverTurn(booted.sessionId, agent.conversationId);
+
+        const running = api.commands.at(-1);
+        assert.ok(running !== undefined);
+        expect((yield* sandboxLaunch(userId, running)).texts).toEqual(["Fix the invitations."]);
+        expect((yield* newestTurn(agent)).status).toBe(TURN_STATUS.QUEUED);
       }),
   );
 

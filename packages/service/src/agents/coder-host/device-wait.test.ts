@@ -41,7 +41,7 @@ import { hostWriteCarriedOn } from "./carry-on.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import { turnDeadlineChecks } from "./reconcile.js";
-import { NativeAgentSessions, routedSessions } from "./runtime-sessions.js";
+import { NativeAgentSessions, routedSessions, turnHandedOver } from "./runtime-sessions.js";
 import { STEER_OUTCOME, steerAgent } from "./steer.js";
 import { stoppedTurn } from "./stop.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
@@ -344,6 +344,32 @@ it.layer(SUITE)("a turn sent to an agent whose Mac is away", (it) => {
       yield* TestClock.adjust(Duration.millis(TURN_DEADLINE.DEVICE_WAIT_MS + 2));
       yield* beats();
       expect(yield* wordsHanded(userId, deviceId)).toEqual([]);
+    }),
+  );
+});
+
+it.layer(SUITE)("a turn whose sender was killed before the message reached its Mac", (it) => {
+  it.effect("is sent to that Mac once by its delivery", () =>
+    Effect.gen(function* () {
+      const { userId, deviceId, agent, reached } = yield* localAgent;
+      const target = { userId, conversationId: agent.conversationId };
+      const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+
+      yield* Effect.exit(
+        writer.writeAwaitingLine(
+          target,
+          {
+            text: "Fix the invitations.",
+            clientKey: randomUUID(),
+            sender: { kind: MESSAGE_SENDER.MEMBER, userId },
+          },
+          Effect.die("killed"),
+        ),
+      );
+
+      yield* turnHandedOver(target).pipe(Effect.provide(reached));
+      yield* turnHandedOver(target).pipe(Effect.provide(reached));
+      expect(yield* wordsHanded(userId, deviceId)).toEqual(["Fix the invitations."]);
     }),
   );
 });
