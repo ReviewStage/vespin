@@ -134,6 +134,7 @@ export function useInvitees(yours: string | undefined, invited: readonly string[
   const { mutateAsync: sendWorkspaceInviteBatch } = useMutation(
     actMutation(ACT_KIND.WORKSPACE_INVITE_BATCH),
   );
+
   const [invitees, setInvitees] = useState<readonly Invitee[]>([]);
   const [typed, setTyped] = useState("");
 
@@ -188,6 +189,7 @@ export function useInvitees(yours: string | undefined, invited: readonly string[
           });
 
           const accepted = new Set(answer.invitations.map((one) => keyOf(one.email)));
+
           const refusedByKey = new Map(
             answer.refused.map((one) => [
               keyOf(one.email),

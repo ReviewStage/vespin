@@ -210,6 +210,7 @@ export const workspaceInviteBatch = Effect.fn("web/workspaceInviteBatch")(functi
   );
 
   const pendingEmails = new Set(pending.map((one) => one.email.toLowerCase()));
+
   const candidates = [
     ...new Set(
       input.emails.map((raw) => raw.toLowerCase()).filter((email) => isInvitableEmail(email)),

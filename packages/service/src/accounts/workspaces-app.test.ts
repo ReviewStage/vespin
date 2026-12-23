@@ -2178,9 +2178,11 @@ it.effect(
           workspaceInvitationAnswerSchema,
           HOSTED_HTTP_STATUS.CREATED,
         );
+
         expect(single.invitation.email).toBe("existing@example.com");
 
         const mailedBefore = RESEND.requests.length;
+
         const allOk = readAs(
           yield* invitingBatch(plugin, ada, acme, ["first@example.com", "second@example.com"]),
           workspaceInviteBatchAnswerSchema,
@@ -2221,6 +2223,7 @@ it.effect(
           ["lead@example.com"],
           "admin",
         );
+
         expect(adminAskingAdmin.status).toBe(HOSTED_HTTP_STATUS.FORBIDDEN);
 
         const ownerAskingAdmin = readAs(
@@ -2228,6 +2231,7 @@ it.effect(
           workspaceInviteBatchAnswerSchema,
           HOSTED_HTTP_STATUS.CREATED,
         );
+
         expect(
           ownerAskingAdmin.invitations.map((one) => ({ email: one.email, role: one.role })),
         ).toEqual([{ email: "lead@example.com", role: "admin" }]);
@@ -2243,6 +2247,7 @@ it.effect(
           workspaceInvitationsAnswerSchema,
           HOSTED_HTTP_STATUS.OK,
         );
+
         expect(listed.invitations.map((one) => one.email).toSorted()).toEqual([
           "existing@example.com",
           "first@example.com",

@@ -53,6 +53,7 @@ async function flush() {
 
 test("useInvitees sends all emails in one batch request and updates accepted and refused chips", async () => {
   const sent: AnyAct[] = [];
+
   const answer: WorkspaceInviteBatchAnswer = {
     invitations: [invitationFor("alice@example.com")],
     refused: [{ email: "bob@example.com", reason: WORKSPACE_INVITE_REFUSAL.ALREADY_INVITED }],
@@ -121,6 +122,7 @@ test("useInvitees sends all emails in one batch request and updates accepted and
 
 test("useInviteDialog sends one batch request and shows one unified toast for partial refusals", async () => {
   const sent: AnyAct[] = [];
+
   const answer: WorkspaceInviteBatchAnswer = {
     invitations: [invitationFor("alice@example.com")],
     refused: [
@@ -204,6 +206,7 @@ test("useInviteDialog sends one batch request and shows one unified toast for pa
 
 test("useInvitees chunks submissions larger than the batch maximum", async () => {
   const sent: AnyAct[] = [];
+
   const emails = Array.from(
     { length: INVITATION_BATCH_MAX + 1 },
     (_, index) => `user${index}@example.com`,

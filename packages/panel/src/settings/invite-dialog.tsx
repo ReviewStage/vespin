@@ -75,6 +75,7 @@ export function useInviteDialog({
   const [role, setRole] = useState<WorkspaceInvitation["role"]>(INVITATION_ROLE.MEMBER);
   const field = useRef<HTMLInputElement | null>(null);
   const refusalToast = useRefusalToast(FAILURE_SURFACE.WORKSPACE_INVITE);
+
   const { mutateAsync: inviteBatchAtOnce } = useMutation(
     actMutation(ACT_KIND.WORKSPACE_INVITE_BATCH),
   );
@@ -97,6 +98,7 @@ export function useInviteDialog({
             emails: chunk,
             role: chosenRole,
           });
+
           refusedAll.push(...answer.refused);
         } catch (why) {
           requestError ??= why instanceof Error ? why.message : String(why);
