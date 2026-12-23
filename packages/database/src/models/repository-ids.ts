@@ -1,4 +1,4 @@
-import { type SQL, sql } from "drizzle-orm";
+import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { githubRepository } from "../schemas/github-repository.js";
 
 const NEWEST_FIRST = sql`${githubRepository.githubUpdatedAt} desc, ${githubRepository.id} desc`;
@@ -12,4 +12,8 @@ export function repositoryIdsNamed(names: readonly string[]): SQL<number[] | nul
   const ids = sql.join(names.map(repositoryIdNamed), sql`, `);
 
   return sql`(select case when num_nulls(variadic "named"."ids") = 0 then "named"."ids" end from (select array[${ids}]::bigint[] as "ids") as "named")`;
+}
+
+export function resolvedRepositoryId(stored: SQLWrapper): SQL {
+  return sql`coalesce(excluded.repository_id, ${stored})`;
 }

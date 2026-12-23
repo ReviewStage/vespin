@@ -11,11 +11,14 @@ import { SqlClient } from "effect/sql";
 import { Database } from "../../core/query.js";
 import { automation } from "../../schemas/automation.js";
 import { githubRepository } from "../../schemas/github-repository.js";
+import { githubRepositoryRead } from "../../schemas/github-repository-read.js";
 import { repositoryPin } from "../../schemas/repository-pin.js";
 import { task } from "../../schemas/task.js";
 import { getTestDB, migrationStatements, openAccount, openWorkspace } from "../../testing/index.js";
 import { createAutomation, updateAutomation } from "../automation-store.js";
-import { noteGitHubRepository } from "../github-repositories.js";
+import { noteGitHubRepository, registerGitHubRepositories } from "../github-repositories.js";
+import { recordRepositoryReads } from "../github-repository-reads.js";
+import { saveGitHubToken } from "../github-token-store.js";
 import { setRepositoryPin } from "../repository-pin-store.js";
 import { createTask, updateTask } from "../task-store.js";
 
@@ -129,6 +132,73 @@ it.layer(getTestDB())("repository ids", (it) => {
         yield* updateAutomation(owner, made.id, { repositories: [] });
         expect(yield* repositoryIdsOf(made.id)).toEqual([{ ids: [] }]);
       }),
+  );
+
+  it.effect("a listing that shows a new name for a known repository renames it", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const organizationId = yield* openWorkspace(owner);
+      yield* seen(41, "acme/before", 1);
+
+      const { id } = yield* createTask(owner, {
+        organizationId,
+        name: "Renamed",
+        repository: "acme/before",
+      });
+
+      yield* registerGitHubRepositories([
+        { id: 41, fullName: "acme/after", updatedAt: new Date(Date.UTC(2026, 11, 2)) },
+        { id: 42, fullName: "acme/beside", updatedAt: new Date(Date.UTC(2026, 11, 2)) },
+      ]);
+
+      expect(yield* taskRow(id)).toEqual([{ repository: "acme/after", repositoryId: 41 }]);
+    }),
+  );
+
+  it.effect("a pin on the name a repository is renamed to takes that repository's id", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      yield* seen(51, "acme/draft", 1);
+      yield* setRepositoryPin(owner, "acme/draft", true);
+      yield* setRepositoryPin(owner, "acme/final", true);
+      expect(yield* pinsOf(owner)).toContainEqual({ repository: "acme/final", repositoryId: null });
+
+      yield* seen(51, "acme/final", 2);
+      expect(yield* pinsOf(owner)).toEqual([{ repository: "acme/final", repositoryId: 51 }]);
+    }),
+  );
+
+  it.effect("writing a row again gives it the id its repository has since been given", () =>
+    Effect.gen(function* () {
+      const db = yield* Database;
+      const owner = yield* openAccount;
+
+      yield* saveGitHubToken(
+        owner,
+        { keyVersion: 1, sealedDataKey: "sealed-key", sealedToken: "sealed" },
+        { hint: "fixture…abcd", githubUserId: "4242", githubLogin: "octo-member", expiresAt: null },
+        new Date(0),
+      );
+
+      const read = recordRepositoryReads(
+        owner,
+        "sealed",
+        [{ repository: "acme/later", readable: true }],
+        new Date(1),
+      );
+
+      const ids = db
+        .select({ repositoryId: githubRepositoryRead.repositoryId })
+        .from(githubRepositoryRead)
+        .where(eq(githubRepositoryRead.userId, owner));
+
+      yield* read;
+      expect(yield* ids).toEqual([{ repositoryId: null }]);
+
+      yield* seen(61, "acme/later", 1);
+      yield* read;
+      expect(yield* ids).toEqual([{ repositoryId: 61 }]);
+    }),
   );
 
   it.effect("the backfill gives rows written without an id the one a write would", () =>

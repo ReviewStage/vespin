@@ -1,4 +1,4 @@
-import { and, eq, lt, ne, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { and, eq, inArray, lt, ne, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Array as Arr, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
@@ -14,7 +14,7 @@ import { repositoryPin } from "../schemas/repository-pin.js";
 import { task } from "../schemas/task.js";
 import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
 import { workspaceUncheckedAppRepository } from "../schemas/workspace-unchecked-app-repository.js";
-import { repositoryIdNamed } from "./repository-ids.js";
+import { repositoryIdNamed, resolvedRepositoryId } from "./repository-ids.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
 export interface RepositorySighting {
@@ -73,30 +73,6 @@ const updateSeen = SqlSchema.void({
         .where(eq(githubRepository.id, id)),
     ),
 });
-
-const REGISTERED_AT_ONCE = 1_000;
-
-export function registerGitHubRepositories(
-  sightings: readonly RepositorySighting[],
-): TaskStoreEffect<void> {
-  return Effect.forEach(
-    Arr.chunksOf(sightings, REGISTERED_AT_ONCE),
-    (chunk) =>
-      Database.use((db) =>
-        db
-          .insert(githubRepository)
-          .values(
-            chunk.map(({ id, fullName, updatedAt }) => ({
-              id,
-              fullName,
-              githubUpdatedAt: updatedAt,
-            })),
-          )
-          .onConflictDoNothing(),
-      ),
-    { discard: true },
-  );
-}
 
 function namedAs(column: SQLWrapper, from: string): SQL {
   return sql`lower(${column}) = ${from.toLowerCase()}`;
@@ -185,7 +161,10 @@ const copyPins = SqlSchema.void({
             .where(and(namedAs(repositoryPin.repository, from), ne(repositoryPin.repository, to)))
             .groupBy(repositoryPin.userId),
         )
-        .onConflictDoNothing(),
+        .onConflictDoUpdate({
+          target: [repositoryPin.userId, repositoryPin.repository],
+          set: { repositoryId: resolvedRepositoryId(repositoryPin.repositoryId) },
+        }),
     ),
 });
 
@@ -217,7 +196,10 @@ const copyReads = SqlSchema.void({
             .from(githubRepositoryRead)
             .where(eq(githubRepositoryRead.repository, from.toLowerCase())),
         )
-        .onConflictDoNothing(),
+        .onConflictDoUpdate({
+          target: [githubRepositoryRead.userId, githubRepositoryRead.repository],
+          set: { repositoryId: resolvedRepositoryId(githubRepositoryRead.repositoryId) },
+        }),
     ),
 });
 
@@ -423,5 +405,54 @@ export function noteGitHubRepository(sighting: RepositorySighting): TaskStoreEff
         for (const from of formerNames) yield* relabel({ from, to: sighting.fullName });
       }),
     ),
+  );
+}
+
+const REGISTERED_AT_ONCE = 1_000;
+
+const insertListed = (sightings: Arr.NonEmptyReadonlyArray<RepositorySighting>) =>
+  Database.use((db) =>
+    db
+      .insert(githubRepository)
+      .values(
+        sightings.map(({ id, fullName, updatedAt }) => ({
+          id,
+          fullName,
+          githubUpdatedAt: updatedAt,
+        })),
+      )
+      .onConflictDoNothing(),
+  );
+
+const storedNames = (sightings: Arr.NonEmptyReadonlyArray<RepositorySighting>) =>
+  Database.use((db) =>
+    db
+      .select({ id: githubRepository.id, fullName: githubRepository.fullName })
+      .from(githubRepository)
+      .where(
+        inArray(
+          githubRepository.id,
+          sightings.map(({ id }) => id),
+        ),
+      ),
+  );
+
+export function registerGitHubRepositories(
+  sightings: readonly RepositorySighting[],
+): TaskStoreEffect<void> {
+  return Effect.forEach(
+    Arr.chunksOf(sightings, REGISTERED_AT_ONCE),
+    (chunk) =>
+      Effect.gen(function* () {
+        yield* insertListed(chunk);
+        const stored = new Map((yield* storedNames(chunk)).map((row) => [row.id, row.fullName]));
+
+        yield* Effect.forEach(
+          chunk.filter(({ id, fullName }) => stored.get(id) !== fullName),
+          noteGitHubRepository,
+          { discard: true },
+        );
+      }),
+    { discard: true },
   );
 }

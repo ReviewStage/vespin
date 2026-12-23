@@ -19,7 +19,7 @@ import { member } from "../schemas/auth.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
 import { githubRepositoryRead } from "../schemas/github-repository-read.js";
 import { task } from "../schemas/task.js";
-import { repositoryIdNamed } from "./repository-ids.js";
+import { repositoryIdNamed, resolvedRepositoryId } from "./repository-ids.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
 export interface RepositoryRead {
@@ -106,7 +106,11 @@ const upsertRead = SqlSchema.void({
         })
         .onConflictDoUpdate({
           target: [githubRepositoryRead.userId, githubRepositoryRead.repository],
-          set: { readable, checkedAt: now },
+          set: {
+            repositoryId: resolvedRepositoryId(githubRepositoryRead.repositoryId),
+            readable,
+            checkedAt: now,
+          },
         }),
     ),
 });

@@ -11,7 +11,7 @@ import {
   hostWorkspaceSeedFailureTable,
   hostWorkspaceSeedTable,
 } from "../schemas/host-workspace-seed.js";
-import { repositoryIdNamed, repositoryIdsNamed } from "./repository-ids.js";
+import { repositoryIdNamed, repositoryIdsNamed, resolvedRepositoryId } from "./repository-ids.js";
 
 type HostWorkspaceSeedEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -142,7 +142,11 @@ const upsertFailures = SqlSchema.void({
             hostWorkspaceSeedFailureTable.deviceId,
             hostWorkspaceSeedFailureTable.repository,
           ],
-          set: { failure: sql`excluded.failure`, failedAt: sql`excluded.failed_at` },
+          set: {
+            repositoryId: resolvedRepositoryId(hostWorkspaceSeedFailureTable.repositoryId),
+            failure: sql`excluded.failure`,
+            failedAt: sql`excluded.failed_at`,
+          },
           setWhere: eq(hostWorkspaceSeedFailureTable.userId, key.userId),
         }),
     ),
