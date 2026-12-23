@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { recordAgentSandboxOpen } from "@repo/database/models/agent-sandboxes";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
@@ -15,7 +15,7 @@ import { eq } from "drizzle-orm";
 import { Duration, Effect, Layer, Result } from "effect";
 import { HttpClient } from "effect/http";
 import { warmedAgent } from "./agent-lifecycle.js";
-import { deploymentSandboxLayer } from "./deployment-sandboxes.js";
+import { deploymentSandboxLayer, deploymentSandboxNamespace } from "./deployment-sandboxes.js";
 
 const PREVIEW = { VERCEL_ENV: "preview", DATABASE_URL: "postgres://preview.test/vespin" };
 
@@ -55,6 +55,15 @@ const previewSandbox = (sandbox: ReturnType<typeof watchedSandbox>) =>
   Effect.flatMap(SandboxRegistry, (registry) => registry.cloud(registry.deploymentDefault)).pipe(
     Effect.provide(deploymentSandboxLayer(sandbox.layer, PREVIEW)),
   );
+
+it("a Preview that can name neither its database nor its deployment gets no namespace", () => {
+  const unreadable = { VERCEL_ENV: "preview", DATABASE_URL: "not a url", VERCEL_URL: " " };
+
+  expect(() => deploymentSandboxNamespace(unreadable)).toThrow("DATABASE_URL");
+  expect(deploymentSandboxNamespace({ ...unreadable, VERCEL_URL: "preview.vercel.test" })).toMatch(
+    /^pv[0-9a-f]{6}-$/,
+  );
+});
 
 it.layer(getTestDB())("a deployment's sandboxes", (it) => {
   it.effect.each([

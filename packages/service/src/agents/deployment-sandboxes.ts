@@ -53,8 +53,13 @@ export function deploymentSandboxNamespace(
 
   const owner =
     hostOf(environment[DATABASE_ENVIRONMENT.URL]) ??
-    environment[NAMESPACE_ENVIRONMENT.DEPLOYMENT_HOST]?.trim() ??
-    "";
+    environment[NAMESPACE_ENVIRONMENT.DEPLOYMENT_HOST]?.trim();
+
+  if (!owner) {
+    throw new Error(
+      `A preview needs a readable ${DATABASE_ENVIRONMENT.URL} or a ${NAMESPACE_ENVIRONMENT.DEPLOYMENT_HOST} to name its sandboxes`,
+    );
+  }
 
   const digest = createHash("sha256").update(owner).digest("hex");
 

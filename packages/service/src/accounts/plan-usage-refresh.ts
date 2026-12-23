@@ -1,4 +1,8 @@
-import { type KeyRing, parseKeyRing } from "@repo/database/models/provider-key-seal";
+import {
+  type KeyRing,
+  PROVIDER_KEY_ENCRYPTION_ENVIRONMENT,
+  parseKeyRing,
+} from "@repo/database/models/provider-key-seal";
 import { claimPlanUsageAsk, type ProviderKeyRow } from "@repo/database/models/provider-key-store";
 import {
   namedLimitResetsAt,
@@ -55,9 +59,18 @@ export const refreshStalePlanUsage = (userId: string, plans: readonly ProviderKe
   Effect.gen(function* () {
     const environment = Option.getOrUndefined(yield* Effect.serviceOption(HostedEnvironment));
     const keys = environment?.providerKeyEncryptionKeys;
-    const parsed = keys === undefined ? undefined : parseKeyRing(keys);
 
-    if (parsed === undefined || Result.isFailure(parsed)) return false;
+    if (keys === undefined) return false;
+    const parsed = parseKeyRing(keys);
+
+    if (Result.isFailure(parsed)) {
+      yield* Effect.logError(
+        `${PROVIDER_KEY_ENCRYPTION_ENVIRONMENT.KEYS} cannot be read: ${parsed.failure}`,
+      );
+
+      return false;
+    }
+
     const ring = parsed.success;
     const now = yield* DateTime.nowAsDate;
     const since = new Date(now.getTime() - Duration.toMillis(PLAN_USAGE_FRESH));
