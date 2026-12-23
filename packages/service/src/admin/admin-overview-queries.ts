@@ -6,6 +6,11 @@ import {
 } from "@repo/database/core/query";
 import { GITHUB_INSTALLATION_STATUS } from "@repo/database/github-installation-vocabulary";
 import { agentAutomationRunSql } from "@repo/database/models/agent-name";
+import {
+  PULL_REQUEST_IDENTITY,
+  PULL_REQUEST_MERGED,
+  PULL_REQUEST_MERGED_AT_MS,
+} from "@repo/database/models/agent-pull-requests";
 import { InstantColumnSchema } from "@repo/database/models/columns";
 import { agentPullRequest } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -25,7 +30,7 @@ import {
   type ReachFeature,
 } from "@repo/features/admin-overview-vocabulary";
 import type { AdminMetricsScope, AdminMetricsWindow } from "@repo/features/admin-wire";
-import { AGENT_SOURCE, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
+import { AGENT_SOURCE } from "@repo/features/agent-wire";
 import { AUTOMATION_RUN_STATUS } from "@repo/features/automation-wire";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
@@ -45,7 +50,6 @@ import {
   max,
   ne,
   not,
-  or,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -87,14 +91,7 @@ function tag(name: string): SQL.Aliased<string> {
   return sql<string>`${name}::text`.as("tag");
 }
 
-const MERGED_AT_MS = sql`(${agentPullRequest.pullRequest} ->> 'mergedAt')::numeric`;
-
-const MERGED_AT = sql`to_timestamp(${MERGED_AT_MS} / 1000)`;
-
-const PR_MERGED = or(
-  isNotNull(sql`${agentPullRequest.pullRequest} ->> 'mergedAt'`),
-  eq(agentPullRequest.state, PULL_REQUEST_STATE.MERGED),
-);
+const MERGED_AT = sql`to_timestamp(${PULL_REQUEST_MERGED_AT_MS} / 1000.0)`;
 
 const OPENED_BY_AGENT = eq(agentTable.id, agentPullRequest.agentId);
 
@@ -147,20 +144,6 @@ export function dailyCountRows(since: Date, until?: Date) {
       not(STARTED_BY_AUTOMATION),
       not(STARTED_FROM_SLACK),
     ),
-    queryBuilder
-      .select({
-        tag: tag(DAILY_COUNT.PRS_MERGED),
-        userId: userIdOf(agentTable.userId),
-        at: atOf(MERGED_AT),
-      })
-      .from(agentPullRequest)
-      .innerJoin(agentTable, OPENED_BY_AGENT)
-      .where(
-        and(
-          gte(MERGED_AT_MS, since.getTime()),
-          until === undefined ? undefined : lt(MERGED_AT_MS, until.getTime()),
-        ),
-      ),
     queryBuilder
       .select({
         tag: tag(DAILY_COUNT.DESCRIPTION_REVISIONS),
@@ -294,14 +277,36 @@ export const findDailyCounts = SqlSchema.findAll({
   execute: (request) => {
     const rows = dailyCountRows(request.since, request.until);
     const day = utcDay(rows.at);
+    const mergedDay = utcDay(MERGED_AT);
 
     return Database.use((db) =>
-      db
-        .select({ tag: rows.tag, day, value: count() })
-        .from(rows)
-        .innerJoin(user, eq(user.id, rows.userId))
-        .where(keptByScope(request.scope))
-        .groupBy(rows.tag, day),
+      unionAll(
+        db
+          .select({ tag: rows.tag, day: day.as("day"), value: count().as("value") })
+          .from(rows)
+          .innerJoin(user, eq(user.id, rows.userId))
+          .where(keptByScope(request.scope))
+          .groupBy(rows.tag, day),
+        db
+          .select({
+            tag: tag(DAILY_COUNT.PRS_MERGED),
+            day: mergedDay.as("day"),
+            value: sql<number>`count(distinct ${PULL_REQUEST_IDENTITY})`.as("value"),
+          })
+          .from(agentPullRequest)
+          .innerJoin(agentTable, OPENED_BY_AGENT)
+          .innerJoin(user, eq(user.id, agentTable.userId))
+          .where(
+            and(
+              gte(PULL_REQUEST_MERGED_AT_MS, request.since.getTime()),
+              request.until === undefined
+                ? undefined
+                : lt(PULL_REQUEST_MERGED_AT_MS, request.until.getTime()),
+              keptByScope(request.scope),
+            ),
+          )
+          .groupBy(mergedDay),
+      ),
     );
   },
 });
@@ -313,8 +318,8 @@ const findPrsOpened = SqlSchema.findOneOption({
     Database.use((db) =>
       db
         .select({
-          opened: count(),
-          merged: sql<number>`count(*) filter (where ${PR_MERGED})`,
+          opened: sql<number>`count(distinct ${PULL_REQUEST_IDENTITY})`,
+          merged: sql<number>`count(distinct ${PULL_REQUEST_IDENTITY}) filter (where ${PULL_REQUEST_MERGED})`,
         })
         .from(agentPullRequest)
         .innerJoin(agentTable, OPENED_BY_AGENT)
@@ -379,7 +384,7 @@ const findFunnel = SqlSchema.findOneOption({
               .select({ one })
               .from(agentPullRequest)
               .innerJoin(agentTable, OPENED_BY_AGENT)
-              .where(and(agentOf, PR_MERGED)),
+              .where(and(agentOf, PULL_REQUEST_MERGED)),
           ),
         })
         .from(user)
@@ -484,13 +489,16 @@ const findPrsMergedBy = SqlSchema.findAll({
   execute: (request) =>
     Database.use((db) =>
       db
-        .select({ userId: agentTable.userId, value: count() })
+        .select({
+          userId: agentTable.userId,
+          value: sql<number>`count(distinct ${PULL_REQUEST_IDENTITY})`,
+        })
         .from(agentPullRequest)
         .innerJoin(agentTable, OPENED_BY_AGENT)
         .where(
           and(
             inArray(agentTable.userId, request.userIds),
-            gte(MERGED_AT_MS, request.since.getTime()),
+            gte(PULL_REQUEST_MERGED_AT_MS, request.since.getTime()),
           ),
         )
         .groupBy(agentTable.userId),

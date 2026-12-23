@@ -1,4 +1,8 @@
 import { Database, type DatabaseServices, type StoreFailure } from "@repo/database/core/query";
+import {
+  PULL_REQUEST_IDENTITY,
+  PULL_REQUEST_MERGED_AT_MS,
+} from "@repo/database/models/agent-pull-requests";
 import { agentPullRequest } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
@@ -11,7 +15,7 @@ import {
   COST_SOURCE,
 } from "@repo/features/admin-cost-wire";
 import type { AdminMetricsScope, AdminMetricsWindow } from "@repo/features/admin-wire";
-import { and, count, eq, gt, gte, isNotNull, type SQLWrapper, sql, sum } from "drizzle-orm";
+import { and, eq, gt, gte, isNotNull, type SQLWrapper, sql, sum } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Result, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -29,7 +33,6 @@ import {
 import { dayStart } from "./admin-metrics.js";
 import {
   AdminMetricsScopeSchema,
-  AggregateColumnSchema,
   findAccountFaces,
   keptByScope,
   NullableAggregateColumnSchema,
@@ -165,26 +168,31 @@ const findDictationSeconds = SqlSchema.findAll({
     ),
 });
 
-const MERGED_AT = sql<number>`(${agentPullRequest.pullRequest}->>'mergedAt')::bigint`;
-
-const MERGED_DAY = utcDayOfEpochMs(MERGED_AT);
+const MERGED_DAY = utcDayOfEpochMs(PULL_REQUEST_MERGED_AT_MS);
 
 const findMergedPullRequests = SqlSchema.findAll({
   Request: UsageFilterSchema,
   Result: Schema.Struct({
     day: Schema.String,
     userId: Schema.String,
-    merged: AggregateColumnSchema,
+    repository: Schema.String,
+    number: Schema.Number,
   }),
   execute: (filter) =>
     Database.use((db) =>
       db
-        .select({ day: MERGED_DAY, userId: agentTable.userId, merged: count() })
+        .selectDistinctOn([MERGED_DAY, agentTable.userId, PULL_REQUEST_IDENTITY], {
+          day: MERGED_DAY,
+          userId: agentTable.userId,
+          repository: sql<string>`lower(${agentPullRequest.repository})`.as("repository"),
+          number: agentPullRequest.number,
+        })
         .from(agentPullRequest)
         .innerJoin(agentTable, eq(agentTable.id, agentPullRequest.agentId))
         .innerJoin(user, eq(user.id, agentTable.userId))
-        .where(and(gte(MERGED_AT, filter.fetchStart.getTime()), keptAccounts(filter)))
-        .groupBy(MERGED_DAY, agentTable.userId),
+        .where(
+          and(gte(PULL_REQUEST_MERGED_AT_MS, filter.fetchStart.getTime()), keptAccounts(filter)),
+        ),
     ),
 });
 

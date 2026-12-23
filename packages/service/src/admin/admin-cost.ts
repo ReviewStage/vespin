@@ -52,7 +52,8 @@ export interface AdminCostSecondsRow {
 export interface AdminCostMergedRow {
   day: string;
   userId: string;
-  merged: number;
+  repository: string;
+  number: number;
 }
 
 export interface AdminCostUsage {
@@ -268,18 +269,43 @@ function spendByHarness(
   ).map(([runtime, spend]) => ({ runtime, ...spendWords(spend) }));
 }
 
-function mergedByAccount(
-  merged: readonly AdminCostMergedRow[],
-  days: ReadonlySet<string>,
-): Map<string, number> {
-  const byAccount = new Map<string, number>();
+function addPullRequest(
+  byRepository: Map<string, Set<number>>,
+  repository: string,
+  number: number,
+) {
+  const numbers = byRepository.get(repository) ?? new Set<number>();
+  numbers.add(number);
+  byRepository.set(repository, numbers);
+}
+
+function countPullRequests(byRepository: ReadonlyMap<string, ReadonlySet<number>>): number {
+  let total = 0;
+
+  for (const numbers of byRepository.values()) total += numbers.size;
+
+  return total;
+}
+
+function mergedIn(merged: readonly AdminCostMergedRow[], days: ReadonlySet<string>) {
+  const all = new Map<string, Set<number>>();
+  const byMember = new Map<string, Map<string, Set<number>>>();
 
   for (const row of merged) {
     if (!days.has(row.day)) continue;
-    byAccount.set(row.userId, (byAccount.get(row.userId) ?? 0) + row.merged);
+    const repository = row.repository.toLowerCase();
+    addPullRequest(all, repository, row.number);
+    const ofMember = byMember.get(row.userId) ?? new Map<string, Set<number>>();
+    addPullRequest(ofMember, repository, row.number);
+    byMember.set(row.userId, ofMember);
   }
 
-  return byAccount;
+  return {
+    total: countPullRequests(all),
+    byAccount: new Map(
+      [...byMember].map(([userId, byRepository]) => [userId, countPullRequests(byRepository)]),
+    ),
+  };
 }
 
 function pricedSum(rows: readonly PricedCostRow[], days: ReadonlySet<string>): number {
@@ -301,8 +327,7 @@ export function buildAdminCost(input: {
   const spendUsd = pricedSum(input.priced, window);
   const accounts = spendByAccount(input.priced, window);
   const accountSpends = [...accounts.values()].filter((spend) => spend.usd > 0);
-  const mergedInWindow = mergedByAccount(input.merged, window);
-  const mergedPullRequests = sum([...mergedInWindow.values()]);
+  const { total: mergedPullRequests, byAccount: mergedInWindow } = mergedIn(input.merged, window);
 
   const topAccounts = topCostAccountIds(input.priced, input.now, input.windowDays).flatMap((id) => {
     const info = input.accounts.get(id);
