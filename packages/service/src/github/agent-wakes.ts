@@ -45,6 +45,7 @@ import {
   GITHUB_LINE_BOUNDS,
   GITHUB_LINE_EVENT,
   type GitHubLineMetadata,
+  isFailingConclusion,
   MESSAGE_CHANNEL,
   type UnparsedWireValue,
 } from "@repo/wire";
@@ -164,6 +165,8 @@ const OPEN_STATE = "open";
 const MANUAL_REMOVAL = "manual";
 
 const FAILED_CONCLUSIONS: ReadonlySet<string> = new Set(["failure", "timed_out"]);
+
+const SUITE_IN_FLIGHT_STATUSES: ReadonlySet<string> = new Set(["queued", "in_progress"]);
 
 const FAILED_STATES: ReadonlySet<string> = new Set(["failure", "error"]);
 
@@ -322,10 +325,14 @@ const CheckRunDeliverySchema = Schema.Struct({
   repository: Schema.Struct({ full_name: Schema.String, html_url: Schema.String }),
   check_run: Schema.Struct({
     head_sha: Schema.String,
+    conclusion: Schema.optionalKey(Schema.NullOr(Schema.String)),
     completed_at: Schema.NullOr(Schema.String),
     app: CheckAppSchema,
     check_suite: Schema.optionalKey(
-      Schema.Struct({ head_branch: Schema.optionalKey(Schema.NullOr(Schema.String)) }),
+      Schema.Struct({
+        head_branch: Schema.optionalKey(Schema.NullOr(Schema.String)),
+        status: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      }),
     ),
     pull_requests: Schema.Array(
       Schema.Struct({
@@ -587,6 +594,9 @@ export function checksCompletedWakeOf(
 
       if (Result.isFailure(read) || read.success.action !== WAKE_ACTION.COMPLETED) return undefined;
       const { repository, check_run: run } = read.success;
+      const suiteInFlight = SUITE_IN_FLIGHT_STATUSES.has(run.check_suite?.status ?? "");
+
+      if (suiteInFlight && !isFailingConclusion(run.conclusion ?? "")) return undefined;
 
       return checksMovedWake(
         repository,
@@ -1633,11 +1643,12 @@ export const wakeAgents = /* @__PURE__ */ Effect.fn("web/githubWakeAgents")(func
 
     if (toWake.length === 0) return [];
 
-    const inline = yield* inlineCommentsOf(wake, toWake[0]);
-    const rendering = yield* renderingOfWake(wake, toWake[0]);
     const checks = yield* checksOfWake(wake, toWake[0]);
 
     if (checksCompleted && Option.isNone(checks)) return [];
+
+    const inline = yield* inlineCommentsOf(wake, toWake[0]);
+    const rendering = yield* renderingOfWake(wake, toWake[0]);
 
     if (CHECK_WAKES.has(wake.kind)) yield* cancelCiWakeups(woken);
 
