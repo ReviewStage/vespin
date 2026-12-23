@@ -6,12 +6,14 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import { Effect } from "effect";
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { prefetchAgentPlaces } from "./desktop/pages-on-demand.js";
 import { FAKE_ANSWER, fakeActs } from "./testing/app-bridge.js";
 import { handState, signedInAs } from "./testing/app-state.js";
 import { drawAppWindow, letAppWindowGo, settleWindow } from "./testing/app-window.js";
+import { editorBundleLanded, installEditorLayout } from "./testing/composer.js";
 import { testQueryClientNow } from "./testing/copy-feedback.js";
 import { installScrollIntoView } from "./testing/scroll-into-view.js";
 
@@ -72,10 +74,13 @@ const MESSAGE: ManagerChatLiveMessage = {
   editedAt: null,
 };
 
+beforeAll(() => Effect.runPromise(editorBundleLanded));
+
 beforeAll(() => prefetchAgentPlaces());
 
 beforeEach(() => {
   installScrollIntoView();
+  installEditorLayout();
   vi.spyOn(document, "hasFocus").mockReturnValue(true);
 });
 
