@@ -4,7 +4,11 @@ import {
   type UsageLimitNotice,
 } from "@repo/wire/ui-messages";
 import type { UsageHold } from "./agent-status.js";
-import { PROVIDER_KEY_KIND, type SubscriptionKeySummary } from "./provider-key-wire.js";
+import {
+  API_KEY_NAME,
+  PROVIDER_KEY_KIND,
+  type SubscriptionKeySummary,
+} from "./provider-key-wire.js";
 import { dueText } from "./time-format.js";
 
 export const RESET_CREDIT_WORDS = {
@@ -43,12 +47,46 @@ export function usageLimitTitle(notice: UsageLimitNotice): string {
   return `${notice.agent} usage limit reached${on}`;
 }
 
-export function usageLimitNext(notice: UsageLimitNotice, now: number = Date.now()): string {
-  if (notice.moved !== undefined) return `Continuing on ${notice.moved.to}`;
+const EMAIL_IN_BRACKETS = /\s*\([^()\s]+@[^()\s]+\)$/u;
 
-  if (notice.resetsAt === null) return "Send a message to continue";
+const EMAIL = /^\S+@\S+$/u;
 
-  return `Resumes at ${dueText(notice.resetsAt, now)}`;
+function payerShortName(name: string, unnamed: string): string {
+  if (name.startsWith(`${API_KEY_NAME} · `)) return API_KEY_NAME;
+  const short = name.replace(EMAIL_IN_BRACKETS, "");
+
+  return short === "" || EMAIL.test(short) ? unnamed : short;
+}
+
+export interface UsageLimitLine {
+  readonly said: string;
+  readonly next: string;
+  readonly names: string | undefined;
+}
+
+export function usageLimitLine(notice: UsageLimitNotice, now: number = Date.now()): UsageLimitLine {
+  const plan = `${notice.agent} plan`;
+
+  if (notice.moved === undefined) {
+    return {
+      said: `${plan} hit its limit.`,
+      next:
+        notice.resetsAt === null
+          ? "Send a message to continue."
+          : `Back at ${dueText(notice.resetsAt, now)}.`,
+      names: undefined,
+    };
+  }
+
+  const { from, to } = notice.moved;
+  const left = payerShortName(from, plan);
+  const taken = payerShortName(to, "another plan");
+
+  return {
+    said: `${left} hit its limit.`,
+    next: `Continued on ${taken}.`,
+    names: left === from && taken === to ? undefined : `${from} to ${to}`,
+  };
 }
 
 export function usageLimitPauseStanding(

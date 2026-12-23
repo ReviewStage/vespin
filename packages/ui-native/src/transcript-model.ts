@@ -227,7 +227,7 @@ import {
   type TurnRow,
 } from "@repo/features/turn-rows";
 import {
-  usageLimitNext,
+  usageLimitLine,
   usageLimitPauseStanding,
   usageLimitTitle,
 } from "@repo/features/usage-limit-words";
@@ -249,12 +249,7 @@ import {
   UNKNOWN_ACTION_STATUS,
   type WireValue,
 } from "@repo/wire";
-import {
-  GOAL_EVENT,
-  TOOL_PART_STATE,
-  type ToolPartState,
-  type UsageLimitNotice,
-} from "@repo/wire/ui-messages";
+import { GOAL_EVENT, TOOL_PART_STATE, type ToolPartState } from "@repo/wire/ui-messages";
 import { emojiIndex } from "./emoji-index.js";
 import type { MediaSize } from "./media-frame.js";
 
@@ -286,6 +281,7 @@ export const TRANSCRIPT_NOTICE = {
   CONNECTION_LOST: "connection-lost",
   GOAL_CARD: "goal-card",
   USAGE_LIMIT: "usage-limit",
+  WORKER_LIMIT: "worker-limit",
 } as const;
 
 export const NOTICE_MARK = {
@@ -324,10 +320,11 @@ export type TranscriptNotice =
     }
   | {
       readonly kind: typeof TRANSCRIPT_NOTICE.USAGE_LIMIT;
-      readonly title: string;
-      readonly next: string | undefined;
+      readonly words: string;
+      readonly stopped: boolean;
       readonly pause: boolean;
-    };
+    }
+  | { readonly kind: typeof TRANSCRIPT_NOTICE.WORKER_LIMIT; readonly words: string };
 
 const TRANSCRIPT_PIECE = {
   LINE: "line",
@@ -1662,7 +1659,7 @@ function callItems(
             ...base,
             place: pieceOf(base.place, TRANSCRIPT_PIECE.NOTICE),
             kind: TRANSCRIPT_ITEM.NOTICE,
-            notice: usageLimitNotice(limit, reading.now, false),
+            notice: { kind: TRANSCRIPT_NOTICE.WORKER_LIMIT, words: usageLimitTitle(limit) },
           },
         ];
 
@@ -1797,7 +1794,7 @@ function workerItems(
             ...base,
             place: pieceOf(base.place, TRANSCRIPT_PIECE.NOTICE),
             kind: TRANSCRIPT_ITEM.NOTICE,
-            notice: usageLimitNotice(limit, reading.now, false),
+            notice: { kind: TRANSCRIPT_NOTICE.WORKER_LIMIT, words: usageLimitTitle(limit) },
           },
         ];
 
@@ -1922,22 +1919,22 @@ function noticeOf(
         caption: connectionLostCaption(part.notice, reading.now),
         waiting: part.notice.restoredAt === null,
       };
-    case AGENT_PART.USAGE_LIMIT:
-      return usageLimitNotice(part.notice, reading.now, true);
+    case AGENT_PART.USAGE_LIMIT: {
+      const { said, next } = usageLimitLine(part.notice, reading.now);
+
+      return {
+        kind: TRANSCRIPT_NOTICE.USAGE_LIMIT,
+        words: `${said} ${next}`,
+        stopped: part.notice.moved === undefined,
+        pause: usageLimitPauseStanding(part.notice, reading.now),
+      };
+    }
+
     case AGENT_PART.GOAL:
       return goalNotice(goalNoticeShown(part.notice, reading.goals), place, reading.toggles);
     default:
       return undefined;
   }
-}
-
-function usageLimitNotice(notice: UsageLimitNotice, now: number, next: boolean): TranscriptNotice {
-  return {
-    kind: TRANSCRIPT_NOTICE.USAGE_LIMIT,
-    title: usageLimitTitle(notice),
-    next: next ? usageLimitNext(notice, now) : undefined,
-    pause: next && usageLimitPauseStanding(notice, now),
-  };
 }
 
 export function standsUsagePause(items: readonly TranscriptItem[]): boolean {

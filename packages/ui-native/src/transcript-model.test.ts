@@ -1,4 +1,5 @@
-import { AGENT_BRIEF } from "@repo/features/agent-wire";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { AGENT_BRIEF, type AgentTranscriptMessage } from "@repo/features/agent-wire";
 import { SETTLED_SAID } from "@repo/features/inbox-list-model";
 import {
   INBOX_ASK,
@@ -18,6 +19,7 @@ import { managerChatView } from "@repo/features/manager-chat-view";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PILL_KIND, PILL_RUN, typedPillRuns, typedRunsMarkdown } from "@repo/features/pill-words";
 import { MESSAGE_ROLE } from "@repo/wire";
+import { USAGE_LIMIT_AGENT, USAGE_LIMIT_PART } from "@repo/wire/ui-messages";
 import { describe, expect, it } from "vitest";
 import {
   chatCardPictures,
@@ -30,6 +32,7 @@ import {
   sentByAgentIds,
   shownMediaIds,
   TRANSCRIPT_ITEM,
+  TRANSCRIPT_NOTICE,
   type TranscriptItem,
   transcriptItems,
 } from "./transcript-model.js";
@@ -538,6 +541,57 @@ describe("a message another agent sent into an agent's transcript", () => {
       harness: MODEL_PROVIDER.ANTHROPIC,
     });
     expect(sentByAgentIds(items)).toEqual([sender]);
+  });
+});
+
+describe("a usage limit in an agent's transcript", () => {
+  const noticeFor = (part: AgentTranscriptMessage["parts"][number]) =>
+    transcriptItems(
+      [
+        {
+          id: "turn-1",
+          role: MESSAGE_ROLE.ASSISTANT,
+          parts: [part],
+          startedAt: 1_000,
+          finishedAt: 2_000,
+        },
+      ],
+      {
+        writing: false,
+        readerId: TEAMMATE.userId,
+        toggles: NO_TOGGLES,
+        now: 2_000,
+        pullRequests: [],
+      },
+    ).find((item) => item.kind === TRANSCRIPT_ITEM.NOTICE)?.notice;
+
+  it("is the agent's own line whether it carried on or stopped, and a worker's own words where a worker stopped", () => {
+    const stopped = { agent: USAGE_LIMIT_AGENT.CLAUDE, resetsAt: null };
+
+    expect(
+      noticeFor({
+        type: USAGE_LIMIT_PART,
+        data: { ...stopped, moved: { from: "Ultra", to: "API key" } },
+      }),
+    ).toMatchObject({
+      kind: TRANSCRIPT_NOTICE.USAGE_LIMIT,
+      words: "Ultra hit its limit. Continued on API key.",
+      stopped: false,
+    });
+    expect(noticeFor({ type: USAGE_LIMIT_PART, data: stopped })).toMatchObject({
+      kind: TRANSCRIPT_NOTICE.USAGE_LIMIT,
+      words: "Claude plan hit its limit. Send a message to continue.",
+      stopped: true,
+    });
+    expect(
+      noticeFor({
+        type: `tool-${AGENT_TOOL.DELEGATE}`,
+        toolCallId: "call-1",
+        state: "output-available",
+        input: { description: "Check the columns", task: "List the columns." },
+        output: { usageLimit: stopped },
+      }),
+    ).toEqual({ kind: TRANSCRIPT_NOTICE.WORKER_LIMIT, words: "Claude usage limit reached" });
   });
 });
 

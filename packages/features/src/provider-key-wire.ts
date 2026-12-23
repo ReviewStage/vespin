@@ -892,12 +892,14 @@ export function planNamesOf(
   );
 }
 
+export const API_KEY_NAME = "API key";
+
 export function apiKeyName(key: {
   readonly label?: string | null | undefined;
   readonly hint: string;
   readonly baseUrl?: string | null | undefined;
 }): string {
-  return key.label ?? endpointHost(key.baseUrl) ?? `API key · ${key.hint}`;
+  return key.label ?? endpointHost(key.baseUrl) ?? `${API_KEY_NAME} · ${key.hint}`;
 }
 
 function endpointHost(baseUrl: string | null | undefined): string | undefined {

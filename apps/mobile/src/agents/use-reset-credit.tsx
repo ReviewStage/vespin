@@ -83,17 +83,14 @@ export function useResetCredit(planId: string | undefined, wanted: boolean): Res
     );
 
   if (!wanted || !offersResetCredit(plan)) return { reset: undefined, ask };
-  const words = resetCreditPressWords(plan.resetCredits ?? 0);
 
   return {
     reset: {
-      words,
-      running: RESET_CREDIT_WORDS.RUNNING,
       busy,
       use: () =>
         setAsked({
           subscriptionId: plan.id,
-          words,
+          words: resetCreditPressWords(plan.resetCredits ?? 0),
           body: resetCreditQuestionBody(plan),
           idempotencyKey: randomUUID(),
         }),

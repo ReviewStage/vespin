@@ -195,9 +195,9 @@ import {
   TEXT_ELEMENT,
   TEXT_VARIANT,
   Text,
-  USAGE_LIMIT_NOTICE_LOOK,
   UsageLimitNotice,
   useKeptAnnounce,
+  WorkerUsageLimit,
 } from "@repo/ui";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import {
@@ -694,9 +694,7 @@ export function ToolCallView({
       <SetupCallCard tool={part.tool} input={part.input} output={part.output} />
       <SentReactions part={part} />
       {part.outOfMemory === undefined ? null : <OutOfMemoryOffer outOfMemory={part.outOfMemory} />}
-      {limit === undefined ? null : (
-        <UsageLimitNotice notice={limit} look={USAGE_LIMIT_NOTICE_LOOK.TITLE} />
-      )}
+      {limit === undefined ? null : <WorkerUsageLimit notice={limit} />}
     </>
   );
 }
@@ -768,7 +766,7 @@ function DelegationRow({
         };
 
   return (
-    <>
+    <div className="flex min-w-0 flex-col gap-tight-gap">
       <TranscriptSubagent
         callId={part.callId}
         job={view.title ?? (cardTitle(view.task, links) || CALL_WORDS[CALL_KIND.WORKER].verb)}
@@ -782,10 +780,8 @@ function DelegationRow({
         }
         body={body}
       />
-      {limit === undefined ? null : (
-        <UsageLimitNotice notice={limit} look={USAGE_LIMIT_NOTICE_LOOK.TITLE} />
-      )}
-    </>
+      {limit === undefined ? null : <WorkerUsageLimit notice={limit} />}
+    </div>
   );
 }
 
@@ -1147,11 +1143,7 @@ function AgentPartView({
 }): ReactNode {
   switch (part.kind) {
     case AGENT_PART.USAGE_LIMIT:
-      return (
-        <div className="agent-log-box">
-          <TranscriptUsageLimitNotice notice={part.notice} />
-        </div>
-      );
+      return <TranscriptUsageLimitNotice notice={part.notice} />;
     case AGENT_PART.CONNECTION_LOST:
       return (
         <div className="agent-log-box">
@@ -2494,15 +2486,15 @@ function AgentTranscriptView({
   const lastPart = currentParts.at(-1);
 
   const endsOnNotice =
-    lastPart?.kind === AGENT_PART.USAGE_LIMIT && lastPart.notice.resetsAt === null;
+    lastPart?.kind === AGENT_PART.USAGE_LIMIT &&
+    lastPart.notice.moved === undefined &&
+    lastPart.notice.resetsAt === null;
 
   const limitEnded = turnEnded?.failure === AGENT_FAILURE.PLAN_LIMIT;
 
   const limitNotice =
     limitEnded && !endsOnNotice && noticeHarness !== undefined ? (
-      <div className="agent-log-box">
-        <UsageLimitNotice notice={{ agent: usageLimitAgentOf(noticeHarness), resetsAt: null }} />
-      </div>
+      <UsageLimitNotice notice={{ agent: usageLimitAgentOf(noticeHarness), resetsAt: null }} />
     ) : undefined;
 
   const ended = endsOnNotice || limitNotice !== undefined ? undefined : turnEnded;
