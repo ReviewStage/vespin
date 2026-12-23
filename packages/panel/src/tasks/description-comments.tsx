@@ -149,6 +149,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -2111,14 +2112,6 @@ export function DescriptionCommentLayer({
     return () => observer.disconnect();
   }, [scroller, outlined]);
 
-  useEffect(() => {
-    const element = scroller.current;
-
-    if (element === null) return;
-    element.dataset.comments =
-      wide && (open.length > 0 || pending !== undefined) ? "margin" : "folded";
-  });
-
   const anchorOf = useCallback(
     (thread: string, section: string): Element | undefined => {
       const element = body.current;
@@ -2292,6 +2285,8 @@ export function DescriptionCommentLayer({
     setListTop((held) => (Math.abs(held - top) < 1 ? held : top));
   });
 
+  const activeNow = useEffectEvent(() => active);
+
   useEffect(() => {
     const element = body.current;
     const room = scroller.current;
@@ -2408,6 +2403,8 @@ export function DescriptionCommentLayer({
     };
 
     const caretIn = (selection: Selection) => {
+      const active = activeNow();
+
       if (active === PENDING_THREAD) return;
       const node = selection.anchorNode;
       const at = node instanceof Element ? node : node?.parentElement;
@@ -2528,7 +2525,8 @@ export function DescriptionCommentLayer({
         .split(" ")
         .filter((each) => each !== "" && each !== PENDING_THREAD);
 
-      const thread = threads[(threads.indexOf(active ?? "") + 1) % Math.max(threads.length, 1)];
+      const thread =
+        threads[(threads.indexOf(activeNow() ?? "") + 1) % Math.max(threads.length, 1)];
 
       if (thread === undefined) return;
       setPending(undefined);
@@ -2590,7 +2588,7 @@ export function DescriptionCommentLayer({
       element.removeEventListener("click", pressed);
       document.removeEventListener("selectionchange", selected);
     };
-  }, [body, scroller, editor, sections, unitClass, setPending, onActive, active]);
+  }, [body, scroller, editor, sections, unitClass, setPending, onActive]);
 
   useAppCommand(APP_COMMAND.COMMENT_ON_SELECTION, bubble?.start);
   useAppCommand(
