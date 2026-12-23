@@ -66,6 +66,7 @@ import {
 } from "./app-state.js";
 import {
   type HeldKept,
+  type HeldKeptNested,
   type HeldKeptStore,
   keptHeld,
   keptNested,
@@ -630,7 +631,9 @@ function keptThread(thread: AppManagerChatThread, room: number): ManagerChatThre
   return threadOf(kept, thread.root, undefined, thread.asks);
 }
 
-function keptThreads(store: HeldKeptStore): HeldKept<ManagerChatThreadKey, AppManagerChatThread> {
+function keptThreads(
+  store: HeldKeptStore,
+): HeldKeptNested<ManagerChatThreadKey, AppManagerChatThread> {
   const nested = keptNested(store, {
     read: "managerChatThreadRun",
     version: 2,
@@ -759,6 +762,9 @@ export function heldManagerChats(
 
     const threadRoots = new Map<string, Set<string>>();
 
+    const threadsKept =
+      dependencies.held === undefined ? undefined : keptThreads(dependencies.held);
+
     const threads = yield* heldSlice<typeof LIVE_READ.MANAGER_CHAT_THREAD, ManagerChatThreadKey>({
       empty: NO_KEYS_HELD,
       path: ({ agentId, root }) => [agentId, root],
@@ -770,7 +776,7 @@ export function heldManagerChats(
       },
       tell: (held) => dependencies.tellThreads?.(held),
       pause: true,
-      kept: dependencies.held === undefined ? NOT_STORED : keptThreads(dependencies.held),
+      kept: threadsKept ?? NOT_STORED,
     });
 
     const pins = yield* heldSlice<typeof LIVE_READ.MANAGER_CHAT_PINS, string>({
@@ -1092,6 +1098,8 @@ export function heldManagerChats(
       for (const root of threadRoots.get(agentId) ?? []) {
         yield* threads.forget(new ManagerChatThreadKey({ agentId, root }));
       }
+
+      if (threadsKept !== undefined) yield* threadsKept.forgetOuter(agentId);
 
       threadRoots.delete(agentId);
       answeredReads.delete(agentId);

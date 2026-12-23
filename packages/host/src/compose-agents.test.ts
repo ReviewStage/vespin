@@ -3667,7 +3667,7 @@ it.effect("a sign-in reopens the pins and the thread a Manager's chat already ho
 );
 
 it.effect(
-  "a Manager's pins read before a relaunch draw at once without one unpinned since, and none are kept of a deleted Manager",
+  "a Manager's pins read before a relaunch draw at once without one unpinned since, and neither they nor a thread are kept of a deleted Manager",
   () =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("compose-agents-pins-");
@@ -3682,11 +3682,28 @@ it.effect(
           }),
         );
 
+      const keptThread = (launch: Effect.Success<ReturnType<typeof chatLaunch>>) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            yield* launch.acts.AGENTS_MANAGER_CHAT_THREAD_FOLLOW.hold({
+              agentId: AGENT_ID,
+              root: "message-1",
+            });
+
+            return launch.managerChatThreads().at(-1)?.[AGENT_ID]?.["message-1"]?.kept === true;
+          }),
+        );
+
       const first = yield* chatLaunch(stateRoot);
       first.live.managerChatPins.set(pinnedRows(2, 1));
+      first.live.managerChatThread.set({ ...chatRows(3, 2), root: [chatRow(1)] });
       yield* Effect.scoped(
         Effect.gen(function* () {
           yield* first.acts.AGENTS_MANAGER_CHAT_PINS_FOLLOW.hold({ agentId: AGENT_ID });
+          yield* first.acts.AGENTS_MANAGER_CHAT_THREAD_FOLLOW.hold({
+            agentId: AGENT_ID,
+            root: "message-1",
+          });
           yield* settled;
           yield* first.acts.AGENTS_CHAT_PIN({
             agentId: AGENT_ID,
@@ -3697,6 +3714,10 @@ it.effect(
       );
       yield* first.quit;
 
+      const unread = yield* chatLaunch(stateRoot);
+      const threadRelaunched = yield* keptThread(unread);
+      yield* unread.quit;
+
       const second = yield* chatLaunch(stateRoot);
       const relaunched = yield* keptPins(second);
       yield* second.acts.AGENTS_DELETE({ agentId: AGENT_ID });
@@ -3704,9 +3725,15 @@ it.effect(
 
       const third = yield* chatLaunch(stateRoot);
       const deleted = yield* keptPins(third);
+      const threadDeleted = yield* keptThread(third);
       yield* third.quit;
 
-      assert.deepEqual({ relaunched, deleted }, { relaunched: ["root-1"], deleted: undefined });
+      expect({ relaunched, threadRelaunched, deleted, threadDeleted }).toEqual({
+        relaunched: ["root-1"],
+        threadRelaunched: true,
+        deleted: undefined,
+        threadDeleted: false,
+      });
     }).pipe(Effect.provide(localPlatform)),
 );
 
@@ -3738,13 +3765,10 @@ it.effect("a deleted Manager leaves no chat, pins or thread held", () =>
     const before = held();
     yield* harness.acts.AGENTS_DELETE({ agentId: AGENT_ID });
 
-    assert.deepEqual(
-      { before, after: held() },
-      {
-        before: { chat: true, pins: true, thread: true },
-        after: { chat: false, pins: false, thread: false },
-      },
-    );
+    expect({ before, after: held() }).toEqual({
+      before: { chat: true, pins: true, thread: true },
+      after: { chat: false, pins: false, thread: false },
+    });
   }),
 );
 
@@ -3906,7 +3930,7 @@ it.effect(
       });
       yield* settled;
 
-      assert.deepEqual(harness.managerChats().at(-1)?.[AGENT_ID]?.rows?.failed, {
+      expect(harness.managerChats().at(-1)?.[AGENT_ID]?.rows?.failed).toEqual({
         cause: OFFLINE.cause,
       });
     }),
