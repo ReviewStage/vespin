@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "main": true,
+      "agent/exact-usage-types-preview": true,
       "**": false
     }
   },
