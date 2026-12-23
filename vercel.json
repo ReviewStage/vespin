@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "agent/thread-message-tables-preview": true,
       "main": true,
       "**": false
     }
