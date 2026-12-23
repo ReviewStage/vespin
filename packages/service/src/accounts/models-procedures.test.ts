@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { user } from "@repo/database/schemas/auth";
-import { getTestDB, openWorkspace } from "@repo/database/testing";
+import { getTestDB, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { MODEL_PROVIDER, modelsAnswerSchema } from "@repo/features/models-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { unparsedWire } from "@repo/wire";
@@ -42,7 +42,7 @@ const missingOf = (text: string) => {
 
 it.layer(getTestDB())("the models route", (it) => {
   it.effect(
-    "marks a model runnable from the keys of the workspace it names, and refuses a workspace the caller is not in",
+    "marks a model runnable from the keys of the workspace it names, of the home workspace when it names none, and refuses a workspace the caller is not in",
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
@@ -55,6 +55,7 @@ it.layer(getTestDB())("the models route", (it) => {
         const keyed = yield* openWorkspace(owner);
         yield* connectAgentApiKeys(owner, { providers: [PROVIDER_KEY_PROVIDER.ANTHROPIC] });
         const unkeyed = yield* openWorkspace(owner);
+        yield* openAgentOnOwnTask(owner, unkeyed);
         yield* openWorkspace(outsider);
 
         const procedures = modelsProcedures({
@@ -100,6 +101,7 @@ it.layer(getTestDB())("the models route", (it) => {
 
         expect(missingOf(inKeyed.text)).toEqual([[OPUS, false]]);
         expect(missingOf(inUnkeyed.text)).toEqual([[OPUS, true]]);
+        expect(missingOf((yield* ask(owner)).text)).toEqual([[OPUS, true]]);
         expect((yield* ask(outsider, keyed)).status).toBe(400);
       }),
   );
