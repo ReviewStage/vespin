@@ -64,6 +64,7 @@ import {
   INBOX_REPLY,
   INBOX_STATUS,
 } from "@repo/features/inbox-wire";
+import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { LATER_FILTER } from "@repo/features/later-model";
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { PAGE_OWNER, PAGE_SHOWER } from "@repo/features/page-wire";
@@ -79,6 +80,7 @@ import {
   DateTime,
   Effect,
   Fiber,
+  Latch,
   Option,
   Predicate,
   Redacted,
@@ -92,6 +94,10 @@ import { assigneeIdOf } from "../agents/task-assignee.js";
 import { DESKTOP_OAUTH_CLIENT } from "../auth/oauth-clients.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { readInboxItem } from "../inbox/inbox-store.js";
+import {
+  beginIntegrationSignIn,
+  completeIntegrationSignIn,
+} from "../integrations/integration-store.js";
 import type { PageSandbox } from "../pages/page-links.js";
 import { AGENT_KEY_RING } from "../testing/agent-credentials.js";
 import { endedAt } from "../testing/agent-turns.js";
@@ -103,6 +109,11 @@ import {
   handedRepositoryMint,
   type InstallationFixture,
 } from "../testing/github-app-fake.js";
+import {
+  CONNECTOR_ASKED_NOTHING,
+  firstIntegrationAccount,
+  integrationConnectOf,
+} from "../testing/integration-connect.js";
 import {
   connected,
   MCP_CLIENT,
@@ -201,6 +212,10 @@ const decodeWait = Schema.decodeUnknownSync(
     outcome: Schema.String,
     asks: Schema.Array(Schema.Struct({ threadId: Schema.String, askId: Schema.String })),
   }),
+);
+
+const decodeIntegrations = Schema.decodeUnknownSync(
+  Schema.Struct({ accounts: Schema.Array(Schema.Struct({ label: Schema.String })) }),
 );
 
 const WEEKLY = {
@@ -314,6 +329,103 @@ it.effect(
 
       assert.deepEqual(ended, { honored: {}, closed: "graceful" });
     }),
+);
+
+function bothReach(): Effect.Effect<void> {
+  const latch = Latch.makeUnsafe();
+  let reached = 0;
+
+  return Effect.suspend(() => {
+    reached += 1;
+
+    return reached === 2 ? Effect.asVoid(latch.open) : latch.await;
+  });
+}
+
+it.effect(
+  "two members' calls held open together through one app are each answered, and each as its own member, on either protocol revision",
+  () =>
+    Effect.forEach([REVISION.MODERN, REVISION.LEGACY], (revision) =>
+      Effect.gen(function* () {
+        const bothAdmitted = bothReach();
+        const bothInTool = bothReach();
+
+        const { auth, fetch, services } = yield* memberMcpStanding({
+          integrations: integrationConnectOf(() => ({
+            ...CONNECTOR_ASKED_NOTHING,
+            token: (subject) =>
+              Effect.as(bothInTool, {
+                token: Redacted.make("synthetic-token"),
+                expiresAt: Infinity,
+                accountName: subject,
+              }),
+          })),
+        });
+
+        const heldAfterAdmission: typeof globalThis.fetch = (input, init) => {
+          const body = String(init?.body ?? "");
+
+          if (!body.includes('"tools/call"')) return fetch(input, init);
+
+          const heldBody = new ReadableStream<Uint8Array>(
+            {
+              pull: async (controller) => {
+                await Effect.runPromise(bothAdmitted);
+                controller.enqueue(new TextEncoder().encode(body));
+                controller.close();
+              },
+            },
+            { highWaterMark: 0 },
+          );
+
+          const held = { ...init, body: heldBody, duplex: "half" };
+
+          return fetch(input, held);
+        };
+
+        const signedIn = Effect.gen(function* () {
+          const { userId, cookie } = yield* Effect.promise(() => signUp(auth));
+
+          const token = yield* Effect.promise(() =>
+            mintedToken(auth, cookie, {
+              clientId: MCP_CLIENT.id,
+              scope: [MEMBER_MCP_SCOPE.MCP],
+              resource: RESOURCE,
+            }),
+          );
+
+          const { client } = yield* connected(heldAfterAdmission, token, revision);
+
+          const account = firstIntegrationAccount(userId, INTEGRATION_PROVIDER.NOTION);
+          yield* beginIntegrationSignIn(userId, account, userId).pipe(Effect.provide(services));
+          yield* completeIntegrationSignIn(userId, account.connectionName, userId, undefined).pipe(
+            Effect.provide(services),
+          );
+
+          const listed = Effect.promise(async () => {
+            const answer = await client.callTool({
+              name: MEMBER_MCP_TOOL.LIST_INTEGRATIONS,
+              arguments: {},
+            });
+
+            return JSON.parse(decodeAnswer(answer).content[0].text);
+          });
+
+          return { userId, listed };
+        });
+
+        const first = yield* signedIn;
+        const second = yield* signedIn;
+
+        const answers = yield* Effect.all([first.listed, second.listed], {
+          concurrency: "unbounded",
+        });
+
+        expect(
+          answers.map((answer) => decodeIntegrations(answer).accounts.map(({ label }) => label)),
+        ).toEqual([[first.userId], [second.userId]]);
+      }),
+    ),
 );
 
 it.effect(
