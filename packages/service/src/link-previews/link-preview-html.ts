@@ -84,8 +84,9 @@ function headTagOf(element: DefaultTreeAdapterTypes.Element): HeadTag {
 }
 
 function headTagsOf(html: string): readonly HeadTag[] {
+  const document = parse(headOf(html), { scriptingEnabled: false });
   const tags: HeadTag[] = [];
-  const pending: DefaultTreeAdapterTypes.Node[] = [parse(headOf(html))];
+  const pending: DefaultTreeAdapterTypes.Node[] = [document];
 
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (defaultTreeAdapter.isElementNode(node) && node.namespaceURI === htmlNames.NS.HTML) {
@@ -106,7 +107,9 @@ export function charsetOf(headBytes: Uint8Array): string | undefined {
   return headTagsOf(latin)
     .filter((tag) => tag.name === "meta")
     .map(({ attributes }) => {
-      if (attributes.has("charset")) return attributes.get("charset");
+      const charset = attributes.get("charset")?.trim();
+
+      if (charset) return charset;
 
       return attributes.get("http-equiv")?.toLowerCase() === "content-type"
         ? CONTENT_CHARSET.exec(attributes.get("content") ?? "")?.[1]

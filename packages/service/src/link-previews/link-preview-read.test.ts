@@ -67,12 +67,23 @@ it.effect("a page whose declared icons all fail still shows its /favicon.ico", (
 
 it.effect("a page's head is read as HTML: quoted angle brackets, comments, and entities", () =>
   Effect.gen(function* () {
-    const page = `<html><head><!-- <meta property="og:title" content="Draft"> --><script>const tag = '<meta property="og:title" content="Scripted">';</script><title>Caf&eacute; &rarr; bar</title><meta name="description" content="a > b"></head></html>`;
+    const page = `<html><head><!-- <meta property="og:title" content="Draft"> --><script>const tag = '<meta property="og:title" content="Scripted">';</script><title>Caf&eacute; &rarr; bar</title><noscript><meta name="description" content="a > b &amp;lt;"></noscript></head></html>`;
 
     const read = yield* readLinkPreview(PAGE_URL, serving(page, new Map()));
 
     expect(read).toEqual({
-      preview: { url: PAGE_URL, title: "Café → bar", description: "a > b" },
+      preview: { url: PAGE_URL, title: "Café → bar", description: "a > b &lt;" },
     });
+  }),
+);
+
+it.effect("a page with an empty charset is read in the charset it declares next", () =>
+  Effect.gen(function* () {
+    const page = `<html><head><meta charset=""><meta charset="iso-8859-1"><title>Caf\u00e9</title></head></html>`;
+    const latin = Uint8Array.from(Buffer.from(page, "latin1"));
+
+    const read = yield* readLinkPreview(PAGE_URL, () => Effect.succeed(answer("text/html", latin)));
+
+    expect("preview" in read && read.preview.title).toBe("Café");
   }),
 );
