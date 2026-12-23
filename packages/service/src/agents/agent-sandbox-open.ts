@@ -99,6 +99,7 @@ import {
   onAgentSandbox,
   onSessionSandbox,
 } from "./sandbox-placement.js";
+import { claimPooledSandbox } from "./sandbox-pool.js";
 import {
   recordedSandboxOpen,
   recordedSandboxReplaced,
@@ -732,6 +733,11 @@ const opener = (
       const drive =
         id === undefined || saved !== undefined ? undefined : yield* ownDriveStanding(api, id);
 
+      const freshFromBase =
+        id === undefined && saved === undefined && of.snapshot === undefined
+          ? snapshotId
+          : undefined;
+
       return yield* api
         .getOrCreate({
           ...(id === undefined ? undefined : { id }),
@@ -746,6 +752,14 @@ const opener = (
         })
         .pipe(
           leftBehindRecorded(api),
+          (opened) =>
+            freshFromBase === undefined
+              ? opened
+              : claimPooledSandbox(
+                  api,
+                  freshFromBase,
+                  Effect.map(opened, ({ sandbox }) => sandbox),
+                ).pipe(Effect.map((sandbox) => ({ sandbox, created: true }))),
           launchStepTimed(LAUNCH_STEP.SANDBOX_OPENED),
           Effect.annotateLogs(stepAnnotations),
           Effect.flatMap((got) =>

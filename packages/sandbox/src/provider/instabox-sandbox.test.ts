@@ -9,6 +9,8 @@ const MACHINE_ID = "m_fixture";
 
 const PLAN_VCPUS = 2;
 
+const ARCHIVE_AT = "2026-12-09T00:05:00.000Z";
+
 const CREATE_ASK = {
   label: "agent-sandbox-fixture",
   from: { blank: true },
@@ -83,6 +85,43 @@ it.effect("a sized create on hosted Instabox opens a box of the plan's size", ()
     assert.deepEqual(
       { name: opened.name, vcpus: opened.vcpus },
       { name: MACHINE_ID, vcpus: PLAN_VCPUS },
+    );
+  }),
+);
+
+it.effect.each([
+  { lifetime: undefined, archiveSeconds: 300, endsBy: Date.parse(ARCHIVE_AT) },
+  { lifetime: Duration.infinity, archiveSeconds: undefined, endsBy: undefined },
+])("a box asked to live $lifetime is archived after $archiveSeconds seconds", (expected) =>
+  Effect.gen(function* () {
+    vi.stubEnv("INSTABOX_API_KEY", "fixture-key");
+    const asked: { readonly archiveSeconds?: number }[] = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+
+      if (url.pathname === "/v1/machines") asked.push(JSON.parse(String(init?.body)));
+
+      return url.pathname === `/v1/machines/${MACHINE_ID}` && asked[0]?.archiveSeconds !== undefined
+        ? answered(200, JSON.stringify({ ...MACHINE, archiveAt: ARCHIVE_AT }))
+        : hostedInstabox(url, init);
+    });
+
+    const registry = yield* sandboxRegistry(yield* cloudSandboxEntries, {
+      deploymentDefault: SANDBOX_PROVIDER.VERCEL,
+      unextendedCap: Duration.minutes(5),
+    });
+
+    const sandbox = yield* registry.cloud(SANDBOX_PROVIDER.INSTABOX);
+
+    const opened = yield* sandbox.create({
+      ...CREATE_ASK,
+      ...(expected.lifetime === undefined ? undefined : { lifetime: expected.lifetime }),
+    });
+
+    assert.deepEqual(
+      { archiveSeconds: asked[0]?.archiveSeconds, endsBy: opened.endsBy },
+      { archiveSeconds: expected.archiveSeconds, endsBy: expected.endsBy },
     );
   }),
 );

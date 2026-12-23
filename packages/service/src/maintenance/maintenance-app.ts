@@ -2,10 +2,12 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { Effect, Layer } from "effect";
 import { HttpClient, HttpRouter } from "effect/http";
+import type { AgentImage } from "../agents/coder-host/agent-image.js";
 import { keepRunningSandboxesUp } from "../agents/coder-host/reconcile.js";
 import { putAwayIdleSandboxesOfEachProvider } from "../agents/coder-host/sandbox-put-away.js";
 import { stopIdleHostSandboxes } from "../agents/machine/host-sandbox.js";
 import { pruneSandboxNamespaceRecords } from "../agents/sandbox-namespace-prune.js";
+import { sweepSandboxPool } from "../agents/sandbox-pool.js";
 import { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
 import { effectPassthrough, hostedNotFoundRoute } from "../http/http-effect.js";
@@ -23,8 +25,11 @@ const SWEEP_MONITOR: CronMonitor = {
   failuresBeforeIssue: 3,
 };
 
+type AgentImageLayer = Layer.Layer<AgentImage, never, DatabaseServices | SandboxRegistry>;
+
 const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEffect")(function* (
   request: Request,
+  image: AgentImageLayer,
 ): Effect.fn.Return<
   Response,
   unknown,
@@ -42,16 +47,23 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
       Effect.provideService(putAwayIdleSandboxesOfEachProvider(now), HttpClient.HttpClient, http),
     stopIdleHostSandboxes,
     pruneSandboxRecords: pruneSandboxNamespaceRecords,
+    sweepSandboxPool: () => Effect.provide(sweepSandboxPool(), image),
     nudgeQuietTasks: (now, late) =>
       Effect.provideService(nudgeQuietTasks(now, late), HttpClient.HttpClient, http),
   });
 });
 
-export function maintenanceApp(): WebRoutes<
+export function maintenanceApp(
+  image: AgentImageLayer,
+): WebRoutes<
   DatabaseServices | HostedEnvironment | HttpClient.HttpClient | GitHubApp | SandboxRegistry
 > {
   return Layer.mergeAll(
-    HttpRouter.add(ANY_METHOD, MAINTENANCE_SWEEP_PATH, effectPassthrough(maintenanceSweepEffect)),
+    HttpRouter.add(
+      ANY_METHOD,
+      MAINTENANCE_SWEEP_PATH,
+      effectPassthrough((request) => maintenanceSweepEffect(request, image)),
+    ),
     hostedNotFoundRoute,
   );
 }

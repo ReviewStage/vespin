@@ -156,6 +156,7 @@ const DECLARED_TABLES = [
   "sandbox_firewall_clone",
   "sandbox_namespace_record",
   "sandbox_owner",
+  "sandbox_pool",
   "sandbox_request",
   "sandbox_release_tombstone",
   "sandbox_terminal_lease",
