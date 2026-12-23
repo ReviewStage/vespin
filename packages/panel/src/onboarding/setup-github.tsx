@@ -52,10 +52,6 @@ import {
   SettingsLine,
   SettingsSection,
   Stack,
-  TEXT_ELEMENT,
-  TEXT_TONE,
-  TEXT_VARIANT,
-  Text,
   WaitingLine,
 } from "@repo/ui";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
@@ -472,9 +468,6 @@ export function AppInstall({ workspaceId }: { workspaceId: string }): React.JSX.
       <Stack gap={GAP.CONTROL}>
         <HeldElsewhereNotices held={held} />
         <WaitingLine>{WORDS.WAITING}</WaitingLine>
-        <Text as={TEXT_ELEMENT.P} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-          {GITHUB_HELD_WORDS.STUCK}
-        </Text>
         <span className="flex">
           <Button
             variant={BUTTON_VARIANT.QUIET}
