@@ -6,7 +6,12 @@ import {
   sealProviderKey,
 } from "@repo/database/models/provider-key-seal";
 import {
+  type CopiedProviderKeyEntry,
+  copyProviderKeysToWorkspace,
+  listAccountProviderKeyRows,
+  listOtherWorkspaceProviderKeys,
   listProviderKeyRows,
+  type OtherWorkspaceProviderRow,
   type ProviderKeyRow,
   removeProviderKey,
   reorderSubscriptions,
@@ -27,6 +32,7 @@ import {
   type GeminiPlanLoginOutcome,
   type GeminiPlanLoginPollAnswer,
   gatewayTokenHint,
+  type OtherWorkspaceProviders,
   type PlanUsage,
   PROVIDER_KEY_BOUNDS,
   PROVIDER_KEY_KIND,
@@ -197,6 +203,31 @@ const readerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   return reader;
 });
 
+function otherWorkspacesOf(
+  rows: readonly OtherWorkspaceProviderRow[],
+): readonly OtherWorkspaceProviders[] {
+  const byWorkspace = new Map<
+    string,
+    { workspaceId: string; workspaceName: string; providers: ProviderKeyProvider[] }
+  >();
+
+  for (const row of rows) {
+    const existing = byWorkspace.get(row.workspaceId);
+
+    if (existing === undefined) {
+      byWorkspace.set(row.workspaceId, {
+        workspaceId: row.workspaceId,
+        workspaceName: row.workspaceName,
+        providers: [row.provider],
+      });
+    } else if (!existing.providers.includes(row.provider)) {
+      existing.providers.push(row.provider);
+    }
+  }
+
+  return [...byWorkspace.values()];
+}
+
 const keysAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   reader: KeysReader,
   rejected?: ProviderKeyRejection,
@@ -230,9 +261,16 @@ const keysAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
     }
   }
 
+  const otherWorkspaces = otherWorkspacesOf(
+    yield* hostedStoreOrUnavailable(
+      listOtherWorkspaceProviderKeys(reader.userId, reader.workspaceId),
+    ),
+  );
+
   return {
     keys,
     ...(subscriptions.length === 0 ? undefined : { subscriptions }),
+    ...(otherWorkspaces.length === 0 ? undefined : { otherWorkspaces }),
     ...(rejected === undefined ? undefined : { rejected }),
     ...(revocationUnconfirmed ? { revocationUnconfirmed: true as const } : undefined),
   };
@@ -456,6 +494,75 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
 
       yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });
       yield* settleProviderKeyAsks(userId, workspaceId, provider);
+
+      return yield* keysAnswer(reader);
+    }),
+
+    copyProviderKeys: keyed.copyProviderKeys.effect(function* ({ context, input }) {
+      const reader = yield* readerOf(context, input.workspaceId);
+      const sourceWorkspaceId = yield* keysWorkspaceOf(context.userId, input.sourceWorkspaceId);
+      const { userId, workspaceId, ring } = reader;
+
+      if (sourceWorkspaceId === workspaceId) return yield* keysAnswer(reader);
+
+      const sourceRows = yield* hostedStoreOrUnavailable(
+        listAccountProviderKeyRows(userId, sourceWorkspaceId),
+      );
+
+      const entries: CopiedProviderKeyEntry[] = [];
+
+      for (const row of sourceRows) {
+        if (row.kind === PROVIDER_KEY_KIND.CHATGPT_OAUTH && retiredChatGptRow(ring, userId, row)) {
+          continue;
+        }
+
+        const opened = openProviderKey(
+          ring,
+          { userId, provider: row.provider, kind: row.kind },
+          row,
+        );
+
+        if (Result.isFailure(opened)) continue;
+
+        const sealed = sealProviderKey(
+          ring,
+          { userId, provider: row.provider, kind: row.kind },
+          opened.success,
+        );
+
+        entries.push({
+          provider: row.provider,
+          kind: row.kind,
+          sealed,
+          hint: row.hint,
+          status: row.status,
+          statusAt: row.statusAt,
+          fastAccess: row.fastAccess,
+          accessExpiresAt: row.accessExpiresAt,
+          forAgents: row.forAgents,
+          stopAtPercent: row.stopAtPercent,
+          label: row.label,
+          accountEmail: row.accountEmail,
+          baseUrl: row.baseUrl,
+        });
+      }
+
+      const now = yield* DateTime.nowAsDate;
+
+      const inserted = yield* hostedStoreOrUnavailable(
+        copyProviderKeysToWorkspace(userId, workspaceId, entries, now),
+      );
+
+      const settled = new Set<ProviderKeyProvider>();
+
+      for (const provider of inserted) {
+        yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });
+
+        if (!settled.has(provider)) {
+          settled.add(provider);
+          yield* settleProviderKeyAsks(userId, workspaceId, provider);
+        }
+      }
 
       return yield* keysAnswer(reader);
     }),

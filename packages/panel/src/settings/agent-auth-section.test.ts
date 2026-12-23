@@ -732,3 +732,71 @@ test("a refused key removal closes the question and shows its toast", async () =
     expect(standingToastWords()).toEqual(["Couldn't delete the key. Try again."]),
   );
 });
+
+test("an empty workspace offers 1-click carry-over from another workspace with connected providers", async () => {
+  const sent: AnyAct[] = [];
+  fakeActs({
+    act: (request: AnyAct): Promise<FakeActAnswer> => {
+      sent.push(request);
+
+      return Promise.resolve({
+        status: FAKE_ANSWER.DONE,
+        value: request.kind === ACT_KIND.PROVIDER_KEYS_COPY ? { keys: [] } : undefined,
+      });
+    },
+  });
+  handState(
+    {},
+    {
+      account: signedInAs(ACCOUNT).account,
+      [LIVE_READ.PROVIDER_KEYS]: {
+        [ACCOUNT.id]: inShown({
+          rows: {
+            keys: [],
+            otherWorkspaces: [
+              {
+                workspaceId: "ws-personal",
+                workspaceName: "Personal",
+                providers: [PROVIDER_KEY_PROVIDER.ANTHROPIC, PROVIDER_KEY_PROVIDER.OPENAI],
+              },
+            ],
+          },
+        }),
+      },
+    },
+  );
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() =>
+    root.render(
+      withQueryClient(
+        inShownWorkspace(createElement(AgentConnectSection, { onConnected: () => undefined })),
+      ),
+    ),
+  );
+
+  const addButton = await vi.waitFor(() =>
+    requireElement(
+      [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+        (each) => each.textContent === "Add from Personal",
+      ),
+      "Add from Personal",
+    ),
+  );
+
+  expect(container.textContent).toContain(
+    "Use your existing Claude & Codex connections from Personal",
+  );
+
+  act(() => addButton.click());
+
+  await vi.waitFor(() =>
+    expect(sent).toContainEqual({
+      kind: ACT_KIND.PROVIDER_KEYS_COPY,
+      payload: { sourceWorkspaceId: "ws-personal", workspaceId: SHOWN_WORKSPACE },
+    }),
+  );
+});

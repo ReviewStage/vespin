@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync, type KeyObject, randomUUID, sign } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { openProviderKey, parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
-import { user } from "@repo/database/schemas/auth";
+import { member, organization, user } from "@repo/database/schemas/auth";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
 import {
   CHATGPT_DEVICE_LOGIN,
@@ -28,7 +29,7 @@ import {
   type RecordedRequest,
   recordingHttpClient,
 } from "@repo/wire/testing";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Cause, Clock, Duration, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -1173,6 +1174,252 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           outcome: CHATGPT_DEVICE_LOGIN.CANCELED,
           message: "This connection was canceled. Start again for a new code.",
         });
+      }),
+  );
+
+  it.effect(
+    "lists other workspaces with connected providers without secrets, copies and re-seals into target workspace idempotently, and enforces isolation",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const { owner, other, ask } = yield* openAccounts({ ring: KEK.ONE });
+
+        const sourceWorkspaceId = `ws-src-${randomUUID()}`;
+        const targetWorkspaceId = `ws-dst-${randomUUID()}`;
+        const otherOnlyWorkspaceId = `ws-other-${randomUUID()}`;
+        const now = new Date();
+
+        yield* db.insert(organization).values([
+          {
+            id: sourceWorkspaceId,
+            name: "Personal Studio",
+            slug: sourceWorkspaceId,
+            createdAt: now,
+          },
+          { id: targetWorkspaceId, name: "Acme Team", slug: targetWorkspaceId, createdAt: now },
+          {
+            id: otherOnlyWorkspaceId,
+            name: "Other Org",
+            slug: otherOnlyWorkspaceId,
+            createdAt: now,
+          },
+        ]);
+
+        yield* db.insert(member).values([
+          {
+            id: randomUUID(),
+            organizationId: sourceWorkspaceId,
+            userId: owner,
+            role: "owner",
+            createdAt: now,
+          },
+          {
+            id: randomUUID(),
+            organizationId: sourceWorkspaceId,
+            userId: other,
+            role: "member",
+            createdAt: now,
+          },
+          {
+            id: randomUUID(),
+            organizationId: targetWorkspaceId,
+            userId: owner,
+            role: "owner",
+            createdAt: now,
+          },
+          {
+            id: randomUUID(),
+            organizationId: otherOnlyWorkspaceId,
+            userId: other,
+            role: "owner",
+            createdAt: now,
+          },
+        ]);
+
+        const claudeToken = "sk-ant-oat01-test-setup-token-00000000000000000000";
+
+        yield* ask(
+          request(owner, {
+            method: "PUT",
+            body: {
+              workspaceId: sourceWorkspaceId,
+              provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+              kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+              key: claudeToken,
+            },
+          }),
+        );
+
+        yield* ask(
+          request(owner, {
+            method: "PUT",
+            body: {
+              workspaceId: sourceWorkspaceId,
+              provider: PROVIDER_KEY_PROVIDER.OPENAI,
+              key: KEY.OPENAI,
+            },
+          }),
+        );
+
+        yield* ask(
+          request(other, {
+            method: "PUT",
+            body: {
+              workspaceId: sourceWorkspaceId,
+              provider: PROVIDER_KEY_PROVIDER.CURSOR,
+              key: KEY.CURSOR,
+            },
+          }),
+        );
+
+        yield* ask(
+          request(other, {
+            method: "PUT",
+            body: {
+              workspaceId: otherOnlyWorkspaceId,
+              provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+              key: KEY.ANTHROPIC,
+            },
+          }),
+        );
+
+        const targetBefore = yield* ask(
+          request(owner, { query: `workspaceId=${targetWorkspaceId}` }),
+        );
+
+        expect(targetBefore.status).toBe(HTTP_STATUS.OK);
+        expect(targetBefore.text).not.toContain(claudeToken);
+        expect(targetBefore.text).not.toContain(KEY.OPENAI);
+        expect(targetBefore.text).not.toContain(KEY.CURSOR);
+
+        const beforeKeys = keysOf(targetBefore);
+        expect(beforeKeys.keys).toEqual([]);
+        expect(beforeKeys.subscriptions).toBeUndefined();
+        expect(beforeKeys.otherWorkspaces).toEqual([
+          {
+            workspaceId: sourceWorkspaceId,
+            workspaceName: "Personal Studio",
+            providers: [PROVIDER_KEY_PROVIDER.ANTHROPIC, PROVIDER_KEY_PROVIDER.OPENAI],
+          },
+        ]);
+
+        const copied = yield* ask(
+          request(owner, {
+            method: "POST",
+            path: "/api/account/provider-keys/copy",
+            body: { sourceWorkspaceId, workspaceId: targetWorkspaceId },
+          }),
+        );
+
+        expect(copied.status).toBe(HTTP_STATUS.OK);
+        const copiedKeys = keysOf(copied);
+        expect(copiedKeys.keys).toHaveLength(1);
+        expect(copiedKeys.keys[0]?.provider).toBe(PROVIDER_KEY_PROVIDER.OPENAI);
+        expect(copiedKeys.subscriptions).toHaveLength(1);
+        expect(copiedKeys.subscriptions?.[0]?.provider).toBe(PROVIDER_KEY_PROVIDER.ANTHROPIC);
+        expect(copiedKeys.subscriptions?.[0]?.kind).toBe(PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN);
+
+        const copiedAgain = yield* ask(
+          request(owner, {
+            method: "POST",
+            path: "/api/account/provider-keys/copy",
+            body: { sourceWorkspaceId, workspaceId: targetWorkspaceId },
+          }),
+        );
+
+        expect(copiedAgain.status).toBe(HTTP_STATUS.OK);
+        const copiedAgainKeys = keysOf(copiedAgain);
+        expect(copiedAgainKeys.keys).toHaveLength(1);
+        expect(copiedAgainKeys.subscriptions).toHaveLength(1);
+
+        const sourceDbRows = yield* db
+          .select()
+          .from(accountProviderKey)
+          .where(
+            and(
+              eq(accountProviderKey.userId, owner),
+              eq(accountProviderKey.organizationId, sourceWorkspaceId),
+            ),
+          );
+
+        const targetDbRows = yield* db
+          .select()
+          .from(accountProviderKey)
+          .where(
+            and(
+              eq(accountProviderKey.userId, owner),
+              eq(accountProviderKey.organizationId, targetWorkspaceId),
+            ),
+          );
+
+        expect(targetDbRows).toHaveLength(2);
+        const parsedRing = parseKeyRing(Redacted.make(KEK.ONE));
+        expect(Result.isSuccess(parsedRing)).toBe(true);
+
+        if (Result.isSuccess(parsedRing)) {
+          const ring = parsedRing.success;
+
+          for (const targetRow of targetDbRows) {
+            const matchingSource = sourceDbRows.find(
+              (row) => row.provider === targetRow.provider && row.kind === targetRow.kind,
+            );
+
+            expect(matchingSource).toBeDefined();
+            expect(targetRow.sealedKey).not.toBe(matchingSource?.sealedKey);
+            expect(targetRow.sealedDataKey).not.toBe(matchingSource?.sealedDataKey);
+
+            const opened = openProviderKey(
+              ring,
+              { userId: owner, provider: targetRow.provider, kind: targetRow.kind },
+              targetRow,
+            );
+
+            expect(Result.isSuccess(opened)).toBe(true);
+
+            if (Result.isSuccess(opened)) {
+              const expected =
+                targetRow.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN ? claudeToken : KEY.OPENAI;
+
+              expect(Redacted.value(opened.success)).toBe(expected);
+            }
+          }
+        }
+
+        const otherCopyFromOtherOnly = yield* ask(
+          request(owner, {
+            method: "POST",
+            path: "/api/account/provider-keys/copy",
+            body: { sourceWorkspaceId: otherOnlyWorkspaceId, workspaceId: targetWorkspaceId },
+          }),
+        );
+
+        expect(otherCopyFromOtherOnly.status).toBe(HTTP_STATUS.BAD_REQUEST);
+
+        const copyIntoNonMemberTarget = yield* ask(
+          request(owner, {
+            method: "POST",
+            path: "/api/account/provider-keys/copy",
+            body: { sourceWorkspaceId, workspaceId: otherOnlyWorkspaceId },
+          }),
+        );
+
+        expect(copyIntoNonMemberTarget.status).toBe(HTTP_STATUS.BAD_REQUEST);
+
+        const otherCopyOwnOnly = yield* ask(
+          request(other, {
+            method: "POST",
+            path: "/api/account/provider-keys/copy",
+            body: { sourceWorkspaceId, workspaceId: otherOnlyWorkspaceId },
+          }),
+        );
+
+        expect(otherCopyOwnOnly.status).toBe(HTTP_STATUS.OK);
+        const otherCopiedKeys = keysOf(otherCopyOwnOnly);
+        expect(otherCopiedKeys.keys.map((key) => key.provider)).toEqual([
+          PROVIDER_KEY_PROVIDER.ANTHROPIC,
+          PROVIDER_KEY_PROVIDER.CURSOR,
+        ]);
+        expect(otherCopiedKeys.subscriptions).toBeUndefined();
       }),
   );
 });

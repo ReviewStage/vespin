@@ -19,8 +19,10 @@ import {
   type StoredResetCredits,
   type StoredUsageWindow,
 } from "../schemas/account-provider-key.js";
+import { member, organization } from "../schemas/auth.js";
 import type { SealedProviderKey } from "./provider-key-seal.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
+import { WORKSPACE_NAME } from "./workspace-store.js";
 
 const ProviderSchema = Schema.Literals(Object.values(PROVIDER_KEY_PROVIDER));
 
@@ -917,6 +919,231 @@ export function setPlanUsageWindows(
     askedAt,
     ...(savedBy === undefined ? undefined : { savedBy }),
   });
+}
+
+const findOtherWorkspaceProviders = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, excludeWorkspaceId: Schema.String }),
+  Result: Schema.Struct({
+    workspaceId: Schema.String,
+    workspaceName: Schema.String,
+    provider: ProviderSchema,
+  }),
+  execute: (read) =>
+    Database.use((db) =>
+      db
+        .selectDistinct({
+          workspaceId: accountProviderKey.organizationId,
+          workspaceName: WORKSPACE_NAME,
+          provider: accountProviderKey.provider,
+        })
+        .from(accountProviderKey)
+        .innerJoin(
+          member,
+          and(
+            eq(member.organizationId, accountProviderKey.organizationId),
+            eq(member.userId, accountProviderKey.userId),
+          ),
+        )
+        .innerJoin(organization, eq(organization.id, accountProviderKey.organizationId))
+        .where(
+          and(
+            eq(accountProviderKey.userId, read.userId),
+            ne(accountProviderKey.organizationId, read.excludeWorkspaceId),
+            ne(accountProviderKey.status, PROVIDER_KEY_STATUS.UNREADABLE),
+            known(),
+          ),
+        )
+        .orderBy(asc(accountProviderKey.organizationId), asc(accountProviderKey.provider)),
+    ),
+});
+
+const lockWorkspaceRows = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, workspaceId: Schema.String }),
+  Result: Schema.Struct({
+    provider: ProviderSchema,
+    kind: KindSchema,
+    hint: Schema.String,
+    accountEmail: Schema.NullOr(Schema.String),
+    baseUrl: Schema.NullOr(Schema.String),
+    position: Schema.Int,
+  }),
+  execute: (key) =>
+    Database.use((db) =>
+      db
+        .select({
+          provider: accountProviderKey.provider,
+          kind: accountProviderKey.kind,
+          hint: accountProviderKey.hint,
+          accountEmail: accountProviderKey.accountEmail,
+          baseUrl: accountProviderKey.baseUrl,
+          position: accountProviderKey.position,
+        })
+        .from(accountProviderKey)
+        .where(
+          and(
+            eq(accountProviderKey.userId, key.userId),
+            eq(accountProviderKey.organizationId, key.workspaceId),
+          ),
+        )
+        .orderBy(asc(accountProviderKey.position), asc(accountProviderKey.createdAt))
+        .for("update"),
+    ),
+});
+
+const insertCopiedRow = SqlSchema.void({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    workspaceId: Schema.String,
+    provider: ProviderSchema,
+    kind: KindSchema,
+    keyVersion: Schema.Int,
+    sealedDataKey: Schema.String,
+    sealedKey: Schema.String,
+    hint: Schema.String,
+    status: Schema.Literals(Object.values(PROVIDER_KEY_STATUS)),
+    statusAt: Schema.Date,
+    fastAccess: Schema.NullOr(FastAccessSchema),
+    accessExpiresAt: Schema.NullOr(Schema.Date),
+    forAgents: Schema.Boolean,
+    stopAtPercent: Schema.NullOr(Schema.Int),
+    position: Schema.Int,
+    label: Schema.NullOr(Schema.String),
+    accountEmail: Schema.NullOr(Schema.String),
+    baseUrl: Schema.NullOr(Schema.String),
+    now: Schema.Date,
+  }),
+  execute: (write) =>
+    Database.use((db) =>
+      db.insert(accountProviderKey).values({
+        organizationId: write.workspaceId,
+        userId: write.userId,
+        provider: write.provider,
+        kind: write.kind,
+        keyVersion: write.keyVersion,
+        sealedDataKey: write.sealedDataKey,
+        sealedKey: write.sealedKey,
+        hint: write.hint,
+        status: write.status,
+        statusAt: write.statusAt,
+        fastAccess: write.fastAccess,
+        accessExpiresAt: write.accessExpiresAt,
+        forAgents: write.forAgents,
+        limitResetsAt: null,
+        usageWindows: null,
+        usageHeardAt: null,
+        usageAskedAt: null,
+        resetCredits: null,
+        stopAtPercent: write.stopAtPercent,
+        position: write.position,
+        label: write.label,
+        accountEmail: write.accountEmail,
+        baseUrl: write.baseUrl,
+        createdAt: write.now,
+      }),
+    ),
+});
+
+export interface OtherWorkspaceProviderRow {
+  readonly workspaceId: string;
+  readonly workspaceName: string;
+  readonly provider: ProviderKeyProvider;
+}
+
+export function listOtherWorkspaceProviderKeys(
+  userId: string,
+  excludeWorkspaceId: string,
+): TaskStoreEffect<readonly OtherWorkspaceProviderRow[]> {
+  return findOtherWorkspaceProviders({ userId, excludeWorkspaceId });
+}
+
+export interface CopiedProviderKeyEntry {
+  readonly provider: ProviderKeyProvider;
+  readonly kind: ProviderKeyKind;
+  readonly sealed: SealedProviderKey;
+  readonly hint: string;
+  readonly status: ProviderKeyStatus;
+  readonly statusAt: Date;
+  readonly fastAccess: FastAccess | null;
+  readonly accessExpiresAt: Date | null;
+  readonly forAgents: boolean;
+  readonly stopAtPercent: number | null;
+  readonly label: string | null;
+  readonly accountEmail: string | null;
+  readonly baseUrl: string | null;
+}
+
+interface ExistingKeyIdentity {
+  readonly provider: ProviderKeyProvider;
+  readonly kind: ProviderKeyKind;
+  readonly hint: string;
+  readonly accountEmail: string | null;
+  readonly baseUrl: string | null;
+}
+
+function sameKeyIdentity(a: ExistingKeyIdentity, b: ExistingKeyIdentity): boolean {
+  return (
+    a.provider === b.provider &&
+    a.kind === b.kind &&
+    a.hint === b.hint &&
+    a.accountEmail === b.accountEmail &&
+    a.baseUrl === b.baseUrl
+  );
+}
+
+export function copyProviderKeysToWorkspace(
+  userId: string,
+  workspaceId: string,
+  entries: readonly CopiedProviderKeyEntry[],
+  now: Date,
+): TaskStoreEffect<readonly ProviderKeyProvider[]> {
+  if (entries.length === 0) return Effect.succeed([]);
+
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.gen(function* () {
+        const existing = [...(yield* lockWorkspaceRows({ userId, workspaceId }))];
+        const insertedProviders: ProviderKeyProvider[] = [];
+
+        for (const entry of entries) {
+          if (existing.some((row) => sameKeyIdentity(row, entry))) continue;
+          const providerRows = existing.filter((row) => row.provider === entry.provider);
+          const position = bottomOf(providerRows);
+
+          yield* insertCopiedRow({
+            userId,
+            workspaceId,
+            provider: entry.provider,
+            kind: entry.kind,
+            ...entry.sealed,
+            hint: entry.hint,
+            status: entry.status,
+            statusAt: entry.statusAt,
+            fastAccess: entry.fastAccess,
+            accessExpiresAt: entry.accessExpiresAt,
+            forAgents: entry.forAgents,
+            stopAtPercent: entry.stopAtPercent,
+            position,
+            label: entry.label,
+            accountEmail: entry.accountEmail,
+            baseUrl: entry.baseUrl,
+            now,
+          });
+
+          existing.push({
+            provider: entry.provider,
+            kind: entry.kind,
+            hint: entry.hint,
+            accountEmail: entry.accountEmail,
+            baseUrl: entry.baseUrl,
+            position,
+          });
+          insertedProviders.push(entry.provider);
+        }
+
+        return insertedProviders;
+      }),
+    ),
+  );
 }
 
 export function listEveryProviderKeyRow(): TaskStoreEffect<readonly OwnedProviderKeyRow[]> {

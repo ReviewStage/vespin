@@ -130,6 +130,7 @@ export type AccountAsksClient = Pick<
   | "denyHostPairing"
   | "readProviderKeys"
   | "saveProviderKey"
+  | "copyProviderKeys"
   | "removeProviderKey"
   | "setProviderKeyForAgents"
   | "useResetCredit"
@@ -275,9 +276,13 @@ function geminiPlanMoved(
 }
 
 function keyListOf(answer: ProviderKeysAnswer): AppProviderKeyList {
-  return answer.subscriptions === undefined
-    ? { keys: answer.keys }
-    : { keys: answer.keys, subscriptions: answer.subscriptions };
+  return {
+    keys: answer.keys,
+    ...(answer.subscriptions === undefined ? undefined : { subscriptions: answer.subscriptions }),
+    ...(answer.otherWorkspaces === undefined
+      ? undefined
+      : { otherWorkspaces: answer.otherWorkspaces }),
+  };
 }
 
 const keptGitHubTokenSchema = Schema.Struct({ token: githubTokenAnswerSchema.fields.token });
@@ -761,6 +766,7 @@ function actsOf(
 
   return {
     PROVIDER_KEYS_SAVE: instantly(providerKeySaved(keySave, dependencies.kernel), SIGNED_OUT_SINCE),
+    PROVIDER_KEYS_COPY: (copy) => keysWritten(copy, (sent) => asked(client.copyProviderKeys(sent))),
     PROVIDER_KEYS_REMOVE: instantly(providerKeyRemoved(keyRemove), SIGNED_OUT_SINCE),
     PROVIDER_KEYS_FOR_AGENTS: (change) =>
       keysWritten(change, (sent) => asked(client.setProviderKeyForAgents(sent))),

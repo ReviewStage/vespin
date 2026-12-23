@@ -1,3 +1,4 @@
+import { signedInAccountId } from "@repo/credentials/snapshot";
 import { harnessNameOf } from "@repo/features/agent-runtime-models";
 import { FAILURE_REASON } from "@repo/features/failure-remedy";
 import { type CatalogModel, MODEL_PROVIDERS, type ModelProvider } from "@repo/features/models-wire";
@@ -14,6 +15,11 @@ import {
   NoticeCard,
   PlugIcon,
 } from "@repo/ui";
+import { useQuery } from "@tanstack/react-query";
+import { usePreferencesWorkspace } from "../account-choices.js";
+import { providerKeysQuery } from "../live-reads.js";
+import { addFromLabel, useCopyConnections } from "../settings/carry-over-connections.js";
+import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import type { ConnectFailure } from "./agent-model.js";
 import { useRepositoryRemedy } from "./repository-remedy.js";
 
@@ -102,15 +108,40 @@ export function ConnectAgentBanner({
 }): React.JSX.Element {
   const agent = useConnectAgent(models, unpaid, look);
   const { title, line } = agent;
+  const anyPaid = models.some((model) => model.credentialMissing !== true);
+  const accountId = signedInAccountId(useAppStateSlice(selectAccount));
+  const workspaceId = usePreferencesWorkspace();
+  const keys = useQuery(providerKeysQuery(anyPaid ? undefined : accountId, workspaceId));
+  const carryOverSource = anyPaid ? undefined : keys.data?.otherWorkspaces?.[0];
+  const { copyingFrom, copy } = useCopyConnections(workspaceId);
 
-  const actions = (size: ButtonSize) =>
-    agent.offered.length > 1 ? (
-      <Button size={size} variant={BUTTON_VARIANT.OUTLINE} onClick={() => agent.connect(undefined)}>
-        Connect agent
-      </Button>
-    ) : (
-      agent.actions(size)
-    );
+  const actions = (size: ButtonSize) => (
+    <>
+      {carryOverSource === undefined ? null : (
+        <Button
+          size={size}
+          variant={BUTTON_VARIANT.PRIMARY}
+          busy={copyingFrom === carryOverSource.workspaceId}
+          busyLabel="Adding"
+          disabled={copyingFrom !== undefined}
+          onClick={() => void copy(carryOverSource.workspaceId)}
+        >
+          {addFromLabel(carryOverSource)}
+        </Button>
+      )}
+      {agent.offered.length > 1 ? (
+        <Button
+          size={size}
+          variant={BUTTON_VARIANT.OUTLINE}
+          onClick={() => agent.connect(undefined)}
+        >
+          Connect agent
+        </Button>
+      ) : (
+        agent.actions(size)
+      )}
+    </>
+  );
 
   if (look === NOTICE_LOOK.CHAT) {
     return (

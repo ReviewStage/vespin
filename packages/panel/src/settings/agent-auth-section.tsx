@@ -138,6 +138,7 @@ import { useOpenLink } from "../tasks/use-open-link.js";
 import { useWorkingToast } from "../toast.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
+import { CarryOverCard } from "./carry-over-connections.js";
 import { ChatGptDeviceLogin } from "./chatgpt-device-login.js";
 import { GeminiPlanLogin } from "./gemini-plan-login.js";
 import { rejectedWith, useRefusalToast } from "./instant-writes.js";
@@ -1967,11 +1968,16 @@ function CredentialLists({
   }
 
   const aligned = pageAlignment(answer, HARNESSES_DRAWN, Date.now());
+  const anyConnected = HARNESSES_DRAWN.some((provider) => harnessReady(answer, provider));
+  const otherWorkspaces = answer.otherWorkspaces ?? [];
 
   return (
     <KeysWorkspaceProvider value={workspaceId}>
       <ReplayPrivate>
         <Stack gap={gap}>
+          {!anyConnected && otherWorkspaces.length > 0 ? (
+            <CarryOverCard sources={otherWorkspaces} workspaceId={workspaceId} />
+          ) : null}
           {HARNESSES_DRAWN.map((provider) => (
             <HarnessCredentials
               key={provider}

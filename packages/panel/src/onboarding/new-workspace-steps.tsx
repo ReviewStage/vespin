@@ -1,9 +1,17 @@
+import { signedInAccountId } from "@repo/credentials/snapshot";
 import { GITHUB_APPROVAL_WORDS } from "@repo/features/github-held-elsewhere";
+import type { OtherWorkspaceProviders } from "@repo/features/provider-key-wire";
 import { NEW_WORKSPACE_WORDS } from "@repo/features/workspace-settings-words";
-import { AuthPage, AuthStepFoot, ProductMark } from "@repo/ui";
+import { ACT_KIND } from "@repo/host/acts";
+import { AuthPage, AuthStepFoot, GAP, ProductMark, Stack } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { actMutation } from "../act-mutations.js";
+import { providerKeysQuery } from "../live-reads.js";
+import { CarryOverOption, connectedProvidersOf } from "../settings/carry-over-connections.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { GitHubSetup, useGitHubApprovalPending, useGitHubReached } from "./setup-github.js";
 import { TeamForm, useTeamForm } from "./setup-team.js";
 
@@ -29,7 +37,24 @@ function NewWorkspaceStep({ tasks, onClose }: NewWorkspaceStepsProps): React.JSX
   const [at, setAt] = useState<Step>(STEP.TEAM);
   const [made, setMade] = useState<string | undefined>(undefined);
   const github = useGitHubReached();
+  const [carryOver, setCarryOver] = useState(true);
   const approvalPending = useGitHubApprovalPending(made);
+  const accountId = signedInAccountId(useAppStateSlice(selectAccount));
+  const currentWorkspaceId = tasks.newTask.workspaceId;
+  const currentWorkspace = tasks.newTask.workspaces.find((one) => one.id === currentWorkspaceId);
+  const keys = useQuery(providerKeysQuery(accountId, currentWorkspaceId));
+  const { mutateAsync: copyProviderKeys } = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_COPY));
+
+  const currentProviders = connectedProvidersOf(keys.data);
+
+  const carryOverSource: OtherWorkspaceProviders | undefined =
+    currentWorkspace !== undefined && currentProviders.length > 0
+      ? {
+          workspaceId: currentWorkspace.id,
+          workspaceName: currentWorkspace.name,
+          providers: currentProviders,
+        }
+      : keys.data?.otherWorkspaces?.[0];
 
   const nameField = useRef<HTMLInputElement | null>(null);
   useEffect(() => nameField.current?.focus(), []);
@@ -40,8 +65,16 @@ function NewWorkspaceStep({ tasks, onClose }: NewWorkspaceStepsProps): React.JSX
       made === undefined
         ? undefined
         : { id: made, name: tasks.newTask.workspaces.find((one) => one.id === made)?.name },
-    onCreated: (workspaceId) => {
+    onCreated: async (workspaceId) => {
       setMade(workspaceId);
+
+      if (carryOver && carryOverSource !== undefined) {
+        await copyProviderKeys({
+          sourceWorkspaceId: carryOverSource.workspaceId,
+          workspaceId,
+        }).catch(() => undefined);
+      }
+
       onChooseWorkspace(workspaceId);
     },
     onDone: (failed) => {
@@ -126,7 +159,17 @@ function NewWorkspaceStep({ tasks, onClose }: NewWorkspaceStepsProps): React.JSX
         />
       }
     >
-      <TeamForm form={teamForm} nameRef={nameField} disabled={busy} />
+      <Stack gap={GAP.SECTION}>
+        <TeamForm form={teamForm} nameRef={nameField} disabled={busy} />
+        {made === undefined && carryOverSource !== undefined ? (
+          <CarryOverOption
+            source={carryOverSource}
+            checked={carryOver}
+            disabled={busy}
+            onChange={setCarryOver}
+          />
+        ) : null}
+      </Stack>
     </AuthPage>
   );
 }

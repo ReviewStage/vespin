@@ -535,6 +535,7 @@ export interface AppProviderKeyList {
   readonly subscriptions?: readonly AppSending<
     NonNullable<ProviderKeysAnswer["subscriptions"]>[number]
   >[];
+  readonly otherWorkspaces?: NonNullable<ProviderKeysAnswer["otherWorkspaces"]>;
 }
 
 export type AppProviderKeys = Readonly<
