@@ -1,4 +1,5 @@
 import type { MachineAskDecision, MachineAskSubject } from "@repo/features/machine-ask-wire";
+import { sql } from "drizzle-orm";
 import { index, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
@@ -23,5 +24,11 @@ export const machineCommandAsk = pgTable(
     decision: text("decision").$type<MachineAskDecision>(),
     note: text("note"),
   },
-  (table) => [index("machine_command_ask_user").on(table.userId)],
+  (table) => [
+    index("machine_command_ask_user").on(table.userId),
+    index("machine_command_ask_agent_id")
+      .on(table.agentId)
+      .where(sql`${table.agentId} is not null`),
+    index("machine_command_ask_device_id").on(table.deviceId),
+  ],
 );

@@ -45,5 +45,9 @@ export const hostWorkspaceSeedFailureTable = pgTable(
     failure: text("failure").notNull(),
     failedAt: timestamptz("failed_at").notNull(),
   },
-  (table) => [primaryKey({ columns: [table.organizationId, table.deviceId, table.repository] })],
+  (table) => [
+    primaryKey({ columns: [table.organizationId, table.deviceId, table.repository] }),
+    index("host_workspace_seed_failure_device_id").on(table.deviceId),
+    index("host_workspace_seed_failure_user_id").on(table.userId),
+  ],
 );

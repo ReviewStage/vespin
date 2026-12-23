@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, index, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
 import { inboxItem } from "./inbox.js";
@@ -26,5 +26,6 @@ export const inboxItemRead = pgTable(
       "inbox_item_read_reminder_message",
       sql`${table.remindMessageId} is null or ${table.remindAt} is not null`,
     ),
+    index("inbox_item_read_user_id").on(table.userId),
   ],
 );

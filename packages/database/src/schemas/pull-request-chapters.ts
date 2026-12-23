@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import type {
   PullRequestChaptersFailure,
@@ -41,5 +42,8 @@ export const pullRequestChapters = pgTable(
       table.pullRequestNumber,
       table.startedAt,
     ),
+    index("pull_request_chapters_requested_by")
+      .on(table.requestedBy)
+      .where(sql`${table.requestedBy} is not null`),
   ],
 );

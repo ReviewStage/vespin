@@ -46,6 +46,9 @@ export const slackInstallation = pgTable(
       "slack_installation_bot_token_whole",
       sql`num_nonnulls(${t.botKeyVersion}, ${t.botSealedDataKey}, ${t.botSealedToken}, ${t.botUserId}, ${t.botScopes}, ${t.botId}, ${t.appId}) in (0, 7)`,
     ),
+    index("slack_installation_linked_by_user_id")
+      .on(t.linkedByUserId)
+      .where(sql`${t.linkedByUserId} is not null`),
   ],
 );
 
@@ -69,6 +72,7 @@ export const slackMember = pgTable(
       "slack_member_user_token_whole",
       sql`num_nonnulls(${t.sealedUserToken}, ${t.userScopes}) in (0, 2) and (${t.sealedUserToken} is null or ${t.slackUserId} is not null)`,
     ),
+    index("slack_member_user_id").on(t.userId),
   ],
 );
 
@@ -100,6 +104,7 @@ export const slackAgentThread = pgTable(
     uniqueIndex("slack_agent_thread_chat_root")
       .on(t.agentId, t.chatRoot)
       .where(sql`${t.chatRoot} is not null`),
+    index("slack_agent_thread_user_id").on(t.userId),
   ],
 );
 
@@ -163,5 +168,6 @@ export const slackHeardMessage = pgTable(
   (t) => [
     primaryKey({ columns: [t.organizationId, t.channelId, t.ts, t.agentId] }),
     index("slack_heard_message_agent_id").on(t.agentId),
+    index("slack_heard_message_user_id").on(t.userId),
   ],
 );

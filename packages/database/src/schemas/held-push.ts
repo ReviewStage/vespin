@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { check, index, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
@@ -27,5 +27,12 @@ export const heldPush = pgTable(
       "held_push_one_subject",
       sql`num_nonnulls(${table.inboxItemId}, ${table.agentId}, ${table.laterItemId}) = 1 and (${table.agentId} is null) = (${table.turnId} is null)`,
     ),
+    index("held_push_agent_id").on(table.agentId).where(sql`${table.agentId} is not null`),
+    index("held_push_inbox_item_id")
+      .on(table.inboxItemId)
+      .where(sql`${table.inboxItemId} is not null`),
+    index("held_push_later_item_id")
+      .on(table.laterItemId)
+      .where(sql`${table.laterItemId} is not null`),
   ],
 );

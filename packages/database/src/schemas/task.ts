@@ -89,6 +89,13 @@ export const task = pgTable(
     index("task_name_search_trigram").using("gin", trigramIndexed(table.name)),
     index("task_description_search_trigram").using("gin", trigramIndexed(table.description)),
     check("task_parent_not_self", sql`${table.parentTaskId} <> ${table.id}`),
+    index("task_assignee_id").on(table.assigneeId).where(sql`${table.assigneeId} is not null`),
+    index("task_creator_agent_id")
+      .on(table.creatorAgentId)
+      .where(sql`${table.creatorAgentId} is not null`),
+    index("task_manager_agent_id")
+      .on(table.managerAgentId)
+      .where(sql`${table.managerAgentId} is not null`),
   ],
 );
 

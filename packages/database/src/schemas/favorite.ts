@@ -1,4 +1,4 @@
-import { pgTable, primaryKey, text } from "drizzle-orm/pg-core";
+import { index, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
 import { user } from "./auth.js";
 
 export const adminFavorite = pgTable(
@@ -11,5 +11,8 @@ export const adminFavorite = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
   },
-  (table) => [primaryKey({ columns: [table.adminId, table.userId] })],
+  (table) => [
+    primaryKey({ columns: [table.adminId, table.userId] }),
+    index("admin_favorite_user_id").on(table.userId),
+  ],
 );

@@ -6,7 +6,16 @@ import {
   type InstalledSkillSource,
 } from "@repo/features/installed-skill-wire";
 import { sql } from "drizzle-orm";
-import { boolean, check, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  check,
+  index,
+  jsonb,
+  pgTable,
+  text,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { bound, bytea, createdAt, literal, updatedAt } from "./_helpers.js";
 import { organization, user } from "./auth.js";
 
@@ -46,6 +55,15 @@ export const installedSkill = pgTable(
       "installed_skill_name_rule",
       sql`char_length(${table.name}) <= 64 and ${table.name} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`,
     ),
+    index("installed_skill_installed_by_user_id")
+      .on(table.installedByUserId)
+      .where(sql`${table.installedByUserId} is not null`),
+    index("installed_skill_owner_user_id")
+      .on(table.ownerUserId)
+      .where(sql`${table.ownerUserId} is not null`),
+    index("installed_skill_organization_id")
+      .on(table.organizationId)
+      .where(sql`${table.organizationId} is not null`),
   ],
 );
 
