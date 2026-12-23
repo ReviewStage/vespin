@@ -81,9 +81,6 @@ After adding, moving, or removing a route, run
 `server/api-rewrites.json` and `vercel.json`. `scripts/repository-checks.sh`
 fails on drift and on any client `/api/` path that no route answers.
 
-`apps/web/scripts/preview-probe.ts` checks a deployed Preview for routes that Vercel
-itself answers with 404. CI does not run it.
-
 The terminal relay, sandbox tunnel, browser view, and live reads are WebSocket
 functions, which need the Vercel team's WebSockets feature and Fluid compute.
 
