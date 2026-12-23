@@ -187,6 +187,7 @@ export {
   SETUP_SURFACE,
   type SetupGate,
   type SetupStep,
+  type SetupSurface,
   setupAtOf,
   setupGate,
   setupInvitedOf,
@@ -201,7 +202,9 @@ export {
   type SetupAudience,
   type SetupPlace,
   setupPlaceFrom,
+  setupPlaceSchema,
   setupPlaceStored,
+  setupPlacesJson,
 } from "./setup-place.js";
 
 export { SETUP_AUDIENCE_CHOICES, SETUP_WORDS } from "./setup-words.js";
