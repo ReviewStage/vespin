@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { messageFormatted, messageMarkdown, messagePlainText } from "./message-clipboard.js";
+import { messageFormatted } from "./message-clipboard.js";
 
 const TASK = "https://vespin.dev/stage/task/15313";
 
@@ -34,8 +34,8 @@ function insideOf(html: string): string {
   return html.replace(/^<div data-vespin-markdown="[^"]*">/u, "").replace(/<\/div>$/u, "");
 }
 
-test("a formatted copy holds the message's rich text beside its words without Markdown marks", () => {
-  const { html, text } = messageFormatted(WORDS, NO_FILES);
+test("a copy's rich text draws the message's formatting", () => {
+  const { html } = messageFormatted(WORDS, NO_FILES);
 
   expect(insideOf(html)).toBe(
     [
@@ -51,11 +51,10 @@ test("a formatted copy holds the message's rich text beside its words without Ma
       "<blockquote><p>Quoted</p></blockquote>",
     ].join(""),
   );
-  expect(text).toBe(messagePlainText(WORDS));
 });
 
-test("a plain copy reads as the message does, its code and its line breaks kept", () => {
-  expect(messagePlainText(WORDS)).toBe(`Release
+test("a copy's plain text reads as the message does, its code and its line breaks kept", () => {
+  expect(messageFormatted(WORDS, NO_FILES).text).toBe(`Release
 
 Ship main with care,
 then wait read the notes from Copy options.
@@ -76,10 +75,6 @@ Check\tState
 Lint\tgreen
 
 Quoted`);
-});
-
-test("a Markdown copy is the message as written, its escaped file markers unescaped", () => {
-  expect(messageMarkdown(`${WORDS}\n\n\\[Picture 1]`)).toBe(`${WORDS}\n\n[Picture 1]`);
 });
 
 test("a formatted copy carries the files it holds, and names the ones it does not", () => {

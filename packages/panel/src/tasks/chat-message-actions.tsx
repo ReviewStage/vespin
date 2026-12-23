@@ -29,7 +29,7 @@ import { useLinkItems } from "../copy-link-item.js";
 import { ActionMenu, type MenuAction, type MenuEntry } from "../desktop/action-menu.js";
 import { confirmFailure } from "../failure-report.js";
 import type { ChatWorkToggle } from "./chat-work.js";
-import { useCopyAsItems, useMessageCopy } from "./copy-message.js";
+import { useMessageCopy } from "./copy-message.js";
 import type { WordFiles } from "./file-chips.js";
 import { laterEntry, removeDueEntries, useLaterPicker } from "./inbox-remind.js";
 import { type ChatPin, chatPinItem } from "./manager-chat-pins.js";
@@ -128,7 +128,6 @@ export function useMessageActions({
 }: MessageOffers): ChatMessageActions {
   const menuCopy = useMenuCopy();
   const copyMessage = useMessageCopy(files);
-  const copyAsItems = useCopyAsItems();
   const more = useMenu(true);
   const menu = useMenu(true);
   const room = useRef<HTMLElement | null>(typeof document === "undefined" ? null : document.body);
@@ -156,8 +155,6 @@ export function useMessageActions({
           onSelect: () => menuCopy(() => copyMessage(words), ACTION_WORDS.COPIED),
           chord: MESSAGE_MENU_CHORD.COPY,
         };
-
-  const copyAs = words === "" ? [] : copyAsItems(words);
 
   const editItem: MenuAction | undefined =
     onEdit === undefined
@@ -231,7 +228,7 @@ export function useMessageActions({
   ): MenuEntry[][] =>
     [
       [...leading],
-      [...present(pinItem, copyItem), ...copyAs, ...linkItems, ...present(rawText.item)],
+      [...present(pinItem, copyItem), ...linkItems, ...present(rawText.item)],
       present(send, editItem),
       present(readItem),
       present(resolveItem),

@@ -1,4 +1,4 @@
-import { fileMarker, fileMarkers, unescapedMarkers } from "@repo/features/file-marker";
+import { fileMarker, fileMarkers } from "@repo/features/file-marker";
 import { markdownTooDeep } from "@repo/features/markdown-nesting";
 import { markdownTree } from "@repo/features/markdown-tree";
 import { isBareLink, mayNameChip, mentionName } from "@repo/features/mention-link";
@@ -279,28 +279,17 @@ function fileHtml(name: string, file: CopiedFile | undefined): string {
     : `<span ${chip} data-file="${address}">${marker}</span>`;
 }
 
-export function messagePlainText(words: string): string {
-  const held = slotted(words);
-
-  return filled(plainOf(treeOf(held)), held.names, fileMarker);
-}
-
-export function messageMarkdown(words: string): string {
-  return unescapedMarkers(words);
-}
-
 export function messageFormatted(
   words: string,
   files: ReadonlyMap<string, CopiedFile>,
 ): CopiedWords {
   const held = slotted(words);
+  const tree = treeOf(held);
 
-  const inside = filled(htmlOf(treeOf(held)), held.names, (name) =>
-    fileHtml(name, files.get(name)),
-  );
+  const inside = filled(htmlOf(tree), held.names, (name) => fileHtml(name, files.get(name)));
 
   return {
     html: `<div ${COPIED_MESSAGE}="${escapeHtml(words)}">${inside}</div>`,
-    text: messagePlainText(words),
+    text: filled(plainOf(tree), held.names, fileMarker),
   };
 }

@@ -285,25 +285,22 @@ test.each(BOTH_MENUS)(
   },
 );
 
-test.each([
-  ["Copy", { html: expect.stringContaining("Ship <strong>main</strong>"), text: "Ship main" }],
-  ["Copy as plain text", "Ship main"],
-  ["Copy as Markdown", "Ship **main**"],
-])("the menu's %s puts that form of the message on the clipboard", async (label, expected) => {
+test("the menu's Copy puts the message's rich text and its plain words on the clipboard", async () => {
   const written: unknown[] = [];
   leave();
   leave = fakeAppPlatform({
     ...QUIET_PANEL,
-    copyText: async (words) => void written.push(words),
     copyRich: async (rich) => void written.push(rich),
   });
   const doors = doorsOf();
   draw(doors, { ...offersOf(doors), words: "Ship **main**" });
   const menu = openMenu(MENU.MORE);
-  act(() => itemOf(menu, label)?.click());
+  act(() => itemOf(menu, "Copy")?.click());
   await act(() => Promise.resolve());
 
-  expect(written).toEqual([expected]);
+  expect(written).toEqual([
+    { html: expect.stringContaining("Ship <strong>main</strong>"), text: "Ship main" },
+  ]);
 });
 
 test.each(BOTH_MENUS)("in the open %s menu, H opens Later's times", (kind) => {
