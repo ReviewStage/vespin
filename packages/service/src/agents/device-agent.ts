@@ -184,7 +184,10 @@ export function settledDeviceAgentLine(
     const turn = (yield* latestTurnsOf(userId, [conversationId])).get(conversationId);
 
     const held =
-      turn !== undefined && turn.status === TURN_STATUS.PAUSED && turn.cancelRequestedAt === null;
+      turn !== undefined &&
+      (turn.waitsUntil != null || turn.waitsOnDevice === true) &&
+      turn.cancelRequestedAt === null &&
+      RUNNING_TURN_STATUSES.has(turn.status);
 
     const awaitsNextLaunch =
       newest.value.stopped &&

@@ -6,6 +6,7 @@ import {
   type AgentStartedFromIt,
   agentBriefOf,
   agentLineOf,
+  RUNNING_TURN_STATUSES,
 } from "@repo/database/models/agent-store";
 import type { Device } from "@repo/database/models/device-store";
 import type { StoredArchive, StoredAutomationOrigin } from "@repo/database/schemas/agent";
@@ -346,10 +347,12 @@ function agentTurnOf(turn: AgentLatestTurn | undefined): AgentTurn | undefined {
     status: turnStatusOfWord(turn.status),
     ...(turn.cancelRequestedAt === null ? undefined : { stopAsked: true }),
     ...(failure === undefined ? undefined : { failure }),
-    ...(turn.status === TURN_STATUS.PAUSED && turn.waitsUntil != null
+    ...(RUNNING_TURN_STATUSES.has(turn.status)
       ? {
-          waitsUntil: turn.waitsUntil.getTime(),
-          ...(turn.waitsOnCap === true ? { waitsOnCap: true } : undefined),
+          ...(turn.waitsUntil == null ? undefined : { waitsUntil: turn.waitsUntil.getTime() }),
+          ...(turn.waitsUntil != null && turn.waitsOnCap === true
+            ? { waitsOnCap: true }
+            : undefined),
           ...(turn.waitsOnDevice === true ? { waitsOnDevice: true } : undefined),
         }
       : undefined),

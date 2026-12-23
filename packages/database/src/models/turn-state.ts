@@ -494,6 +494,7 @@ const findQueuedInWorkspace = SqlSchema.findOneOption({
             eq(turns.status, TURN_STATUS.QUEUED),
             gte(turns.leaseUntil, at),
             isNull(turns.cancelRequestedAt),
+            isNull(turns.waitsUntil),
           ),
         )
         .limit(1),
@@ -513,15 +514,24 @@ const findStatus = SqlSchema.findOneOption({
 });
 
 const findAwaitingPickup = SqlSchema.findOneOption({
-  Request: Schema.Struct({ conversationId: Schema.String, turnId: Schema.String }),
+  Request: Schema.Struct({
+    userId: Schema.String,
+    conversationId: Schema.String,
+    turnId: Schema.String,
+  }),
   Result: IdSchema,
-  execute: ({ conversationId, turnId }) =>
+  execute: ({ userId, conversationId, turnId }) =>
     Database.use((db) =>
       db
         .select({ id: turns.id })
         .from(turns)
         .where(
-          and(eq(turns.conversationId, conversationId), eq(turns.id, turnId), unstartedTurn()),
+          and(
+            eq(turns.userId, userId),
+            eq(turns.conversationId, conversationId),
+            eq(turns.id, turnId),
+            unstartedTurn(),
+          ),
         ),
     ),
 });
@@ -550,6 +560,8 @@ const findAwaitingRunner = SqlSchema.findAll({
             eq(turns.status, TURN_STATUS.QUEUED),
             lt(turns.queuedAt, before),
             gte(turns.leaseUntil, at),
+            isNull(turns.waitsUntil),
+            eq(turns.waitsOnDevice, false),
           ),
         )
         .orderBy(asc(turns.queuedAt), asc(turns.id))
@@ -1487,8 +1499,12 @@ export function turnStatusOf(
   );
 }
 
-export function turnAwaitsPickup(conversationId: string, turnId: string): TurnStateEffect<boolean> {
-  return Effect.map(findAwaitingPickup({ conversationId, turnId }), Option.isSome);
+export function turnAwaitsPickup(turn: {
+  readonly userId: string;
+  readonly conversationId: string;
+  readonly turnId: string;
+}): TurnStateEffect<boolean> {
+  return Effect.map(findAwaitingPickup(turn), Option.isSome);
 }
 
 export type AwaitingRunner = typeof AwaitingRunnerSchema.Type;

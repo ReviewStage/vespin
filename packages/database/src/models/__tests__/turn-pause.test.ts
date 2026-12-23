@@ -24,6 +24,8 @@ import {
   releaseConversationWaitedTurns,
   releaseTurnFromDevice,
   releaseWaitedTurn,
+  turnAwaitsPickup,
+  turnsAwaitingRunner,
   waitedTurnOf,
 } from "../turn-state.js";
 
@@ -153,6 +155,32 @@ it.layer(getTestDB())("a paused turn", (it) => {
 
       expect(yield* releaseTurnFromDevice(target, turnId, NOW)).toBe(true);
       expect(yield* standingOf(turnId)).toEqual(going(TURN_STATUS.QUEUED));
+    }),
+  );
+
+  it.effect("a hold the last release wrote during the deploy is not swept to a runner early", () =>
+    Effect.gen(function* () {
+      const target = yield* openTarget;
+      const limited = yield* turnIn(target, TURN_STATUS.QUEUED, { waitsUntil: RESET });
+      const away = yield* turnIn(target, TURN_STATUS.QUEUED, { waitsOnDevice: true });
+      const free = yield* turnIn(target, TURN_STATUS.QUEUED);
+
+      const swept = (yield* turnsAwaitingRunner(new Date(NOW.getTime() + 1), NOW, 100)).map(
+        (turn) => turn.turnId,
+      );
+
+      expect([limited, away, free].filter((id) => swept.includes(id))).toEqual([free]);
+    }),
+  );
+
+  it.effect("awaits pickup for its own account alone", () =>
+    Effect.gen(function* () {
+      const target = yield* openTarget;
+      const other = yield* openTarget;
+      const turnId = yield* turnIn(target, TURN_STATUS.QUEUED);
+
+      expect(yield* turnAwaitsPickup({ ...target, turnId })).toBe(true);
+      expect(yield* turnAwaitsPickup({ ...target, userId: other.userId, turnId })).toBe(false);
     }),
   );
 

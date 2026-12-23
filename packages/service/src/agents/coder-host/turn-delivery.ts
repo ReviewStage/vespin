@@ -88,7 +88,7 @@ const consumeTurnDelivery = /* @__PURE__ */ Effect.fn("web/consumeTurnDelivery")
   const turn = delivered.value;
 
   return yield* Effect.gen(function* () {
-    if (!(yield* turnAwaitsPickup(turn.conversationId, turn.turnId))) return QUEUE_ACKNOWLEDGED;
+    if (!(yield* turnAwaitsPickup(turn))) return QUEUE_ACKNOWLEDGED;
 
     if (turn.guard === true) {
       const queue = yield* TurnQueue;
