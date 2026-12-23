@@ -25,18 +25,13 @@ import { TURN_STATUS } from "@repo/wire";
 import { Clock, DateTime, Effect, Exit, Result } from "effect";
 import type { HttpClient } from "effect/http";
 import { recordServerEvent, SERVER_EVENT } from "../../events/server-events.js";
-import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../../http/http-effect.js";
 import { UNCHOSEN_SANDBOX_VCPUS } from "../sandbox-home.js";
-import {
-  type AgentSessions,
-  describeUnreachable,
-  SESSION_CANCEL_OUTCOME,
-} from "../sessions/agent-sessions.js";
+import { type AgentSessions, SESSION_CANCEL_OUTCOME } from "../sessions/agent-sessions.js";
 import { reconciledBeforeWrite } from "./reconcile.js";
 import { failedCallRefusal, routedSessions, sessionsRouter } from "./runtime-sessions.js";
 import {
@@ -216,19 +211,7 @@ export const canceledTurn = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (sessionId === undefined) return false;
   const agentSessions = yield* agentSessionsOf;
 
-  const canceled = yield* agentSessions.cancel(sessionId, runtimeTurnId).pipe(
-    Effect.catchTag("SessionUnreachable", (failure) =>
-      Effect.as(
-        Effect.logWarning(
-          `the agent's runtime could not be reached to stop a coding agent: ${describeUnreachable(failure)}`,
-        ),
-        {
-          outcome: SESSION_CANCEL_OUTCOME.FAILED,
-          status: HOSTED_HTTP_STATUS.BAD_GATEWAY,
-        } as const,
-      ),
-    ),
-  );
+  const canceled = yield* agentSessions.cancel(sessionId, runtimeTurnId);
 
   if (canceled.outcome === SESSION_CANCEL_OUTCOME.FAILED) {
     return yield* Effect.fail(failedCallRefusal(canceled));

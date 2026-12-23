@@ -72,7 +72,6 @@ import { memberSenderOf } from "../../auth/caller-connection.js";
 import { MESSAGE_CHANNEL, TURN_FAILURE, TURN_STATUS } from "../../core.js";
 import { recordServerEvent, SERVER_EVENT } from "../../events/server-events.js";
 import { afterResponse } from "../../http/after-response.js";
-import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import {
   credentialMissing,
   HOSTED_REFUSAL,
@@ -91,12 +90,10 @@ import { readMentioned } from "../mentioned-reads.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import {
   type AgentSessions,
-  describeUnreachable,
   RUNTIME_REFUSAL,
   SESSION_SEND_OUTCOME,
   SESSION_TURN,
   type SessionMessage,
-  type SessionUnreachable,
   type TypedTurn,
 } from "../sessions/agent-sessions.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
@@ -183,14 +180,6 @@ const opensUnclaimed = (agent: Agent) =>
     (now) =>
       (agent.descriptionSnapshot === null && agent.prompt === null) ||
       now - agent.createdAt.getTime() > STARTING_GRACE_MILLIS,
-  );
-
-const unreached = (failure: SessionUnreachable) =>
-  Effect.as(
-    Effect.logWarning(
-      `the agent's runtime could not be reached to message a coding agent: ${describeUnreachable(failure)}`,
-    ),
-    { outcome: SESSION_SEND_OUTCOME.FAILED, status: HOSTED_HTTP_STATUS.BAD_GATEWAY } as const,
   );
 
 const FORMER_MEMBER = "A former member";
@@ -373,9 +362,7 @@ const handedToHarness = (
 ) =>
   Effect.gen(function* () {
     if (sessionId !== undefined) {
-      const sent = yield* agentSessions
-        .send(sessionId, message)
-        .pipe(Effect.catchTag("SessionUnreachable", unreached));
+      const sent = yield* agentSessions.send(sessionId, message);
 
       if (sent.outcome === SESSION_SEND_OUTCOME.ACCEPTED) return true;
 
@@ -388,9 +375,7 @@ const handedToHarness = (
       }
     }
 
-    const opened = yield* agentSessions
-      .open(message)
-      .pipe(Effect.catchTag("SessionUnreachable", unreached));
+    const opened = yield* agentSessions.open(message);
 
     const taken =
       opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED || handOverFailed(outcome, opened);

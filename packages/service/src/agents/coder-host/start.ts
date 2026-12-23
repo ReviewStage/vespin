@@ -1282,10 +1282,10 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
       Effect.annotateLogs(agentLogIds(agent)),
     );
 
-    if (opened === undefined || opened.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) {
-      const refusal = opened === undefined ? HOSTED_REFUSAL.UNAVAILABLE : failedCallRefusal(opened);
+    if (opened.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) {
+      const refusal = failedCallRefusal(opened);
 
-      if (opened !== undefined && opened.runtimeRefusal === RUNTIME_REFUSAL.NOT_HERE) {
+      if (opened.runtimeRefusal === RUNTIME_REFUSAL.NOT_HERE) {
         yield* agentFailureSaid(
           `a Start's open was refused: ${refusal.error}, status ${opened.status}`,
           refusal.error,
@@ -1297,10 +1297,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
         Effect.annotateLogs(agentLogIds(agent)),
       );
       yield* startFailed(userId, agent, {
-        failure:
-          opened === undefined
-            ? SERVER_AGENT_START_FAILURE.UNREACHABLE
-            : SERVER_AGENT_START_FAILURE.REFUSED,
+        failure: SERVER_AGENT_START_FAILURE.REFUSED,
         startedBy: starterOf(ask),
       });
 

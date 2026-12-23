@@ -17,13 +17,12 @@ import { afterResponse } from "../../http/after-response.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import {
   type AgentSessions,
-  describeUnreachable,
   MACHINE_UP,
   type MachineBoot,
   type MachineUp,
   SESSION_SEND_OUTCOME,
 } from "../sessions/agent-sessions.js";
-import { agentFailureSaid, agentLogIds } from "./agent-log.js";
+import { agentLogIds } from "./agent-log.js";
 import { queueAtTouch } from "./agent-queue.js";
 import { type FailedBoot, reportBootFailureToStarter } from "./boot-failure-report.js";
 import { outsideTransaction } from "./outside-transaction.js";
@@ -39,20 +38,8 @@ export interface FirstLine {
   readonly line: QueuedLine;
 }
 
-const booted = (sessions: AgentSessions, agent: Agent): Effect.Effect<MachineBoot | undefined> =>
-  sessions.boot(agent.conversationId).pipe(
-    Effect.catchTag("SessionUnreachable", (failure) =>
-      Effect.as(
-        agentFailureSaid(
-          `the agent's runtime could not be reached to boot its machine: ${describeUnreachable(failure)}`,
-          failure._tag,
-          true,
-        ),
-        undefined,
-      ),
-    ),
-    Effect.annotateLogs(agentLogIds(agent)),
-  );
+const booted = (sessions: AgentSessions, agent: Agent): Effect.Effect<MachineBoot> =>
+  sessions.boot(agent.conversationId).pipe(Effect.annotateLogs(agentLogIds(agent)));
 
 const claimedFor = (agent: Agent, sessionId: string) =>
   Effect.flatMap(DateTime.nowAsDate, (now) =>
@@ -141,7 +128,7 @@ const machineBootedUnder = (agent: Agent, attempt: number, sessionsFor: QueueSes
   Effect.gen(function* () {
     const boot = yield* booted(yield* sessionsFor(agent.userId), agent);
 
-    if (boot === undefined || boot.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) {
+    if (boot.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) {
       yield* hostedStoreOrUnavailable(
         bootFailed(agent, BOOT_FAILURE.MACHINE_UNAVAILABLE, attempt, sessionsFor),
       );
@@ -163,7 +150,7 @@ export const startBoot = Effect.fn("web/startBoot")(function* (
   );
   const boot = yield* booted(sessions, agent);
 
-  if (boot === undefined || boot.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) return boot;
+  if (boot.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) return boot;
   yield* claimedFor(agent, boot.sessionId);
   yield* machineCameUp(agent, boot.up, FIRST_ATTEMPT, () => Effect.succeed(sessions));
 

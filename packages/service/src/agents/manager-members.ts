@@ -48,7 +48,7 @@ import { routedSessions } from "./coder-host/runtime-sessions.js";
 import { everyTurnStoppedByStarter } from "./coder-host/stop.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { deploymentSandboxDeletes } from "./session-sandboxes.js";
-import { describeUnreachable, SESSION_RESET_OUTCOME } from "./sessions/agent-sessions.js";
+import { SESSION_RESET_OUTCOME } from "./sessions/agent-sessions.js";
 
 const STOPPER = storeWriter({ tools: CODER_TOOL_SET });
 
@@ -135,19 +135,11 @@ const sessionEnded = Effect.fn("web/managerSessionEnded")(function* (manager: Ag
   );
 
   if (sessionId !== undefined) {
-    const ended = yield* (yield* routedSessions(userId)).reset(sessionId).pipe(
-      Effect.map(({ outcome }) => outcome !== SESSION_RESET_OUTCOME.FAILED),
-      Effect.catchTag("SessionUnreachable", (failure) =>
-        Effect.as(
-          Effect.logWarning(
-            `a private Manager's session was not ended: ${describeUnreachable(failure)}`,
-          ),
-          false,
-        ),
-      ),
-    );
+    const reset = yield* (yield* routedSessions(userId)).reset(sessionId);
 
-    if (!ended) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
+    if (reset.outcome === SESSION_RESET_OUTCOME.FAILED) {
+      return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
+    }
   }
 
   const now = yield* Clock.currentTimeMillis;
