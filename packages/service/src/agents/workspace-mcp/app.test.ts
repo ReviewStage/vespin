@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
@@ -19,7 +19,7 @@ import { RECORDING_FAILURE } from "@repo/features/recording-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
-import { Clock, Effect, Layer, Option, Redacted } from "effect";
+import { Cause, Clock, Effect, ErrorReporter, Layer, Option, Redacted } from "effect";
 import { type HttpClient, HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { HostedEnvironment } from "../../environment.js";
@@ -147,7 +147,7 @@ function desktopFake(recorder: DesktopRecorderFake = {}) {
 
 const standingOver = (
   sandbox: InboxSandboxDoor = NO_SANDBOX,
-  instead?: Layer.Layer<IntegrationConnect | HttpClient.HttpClient>,
+  instead?: Layer.Layer<IntegrationConnect | HttpClient.HttpClient> | Layer.Layer<never>,
   browser: WorkspaceMcpBrowser = noSandboxBrowserLayer,
   agentSandbox: WorkspaceMcpAgentSandbox = NO_AGENT_SANDBOX,
   pageLinks: Layer.Layer<PageLinks> = NO_PAGE_SANDBOX,
@@ -227,16 +227,9 @@ function connected(
   });
 }
 
-function cloudAgentWith(desktop: WorkspaceMcpDesktop) {
+function cloudAgentWith(desktop: WorkspaceMcpDesktop, instead?: Layer.Layer<never>) {
   return Effect.gen(function* () {
-    const fetch = yield* standingOver(
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      desktop,
-    );
+    const fetch = yield* standingOver(undefined, instead, undefined, undefined, undefined, desktop);
 
     const agent = yield* agentWithBearer;
 
@@ -598,6 +591,37 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
         assert.deepEqual(desktop.clicks, [{ session: SANDBOX_SESSION, at: { x: 110, y: 70 } }]);
         assert.equal(firstJson(clicked).done, COMPUTER_ACTION.CLICK);
       }),
+  );
+
+  it.effect("a tool that dies is answered as failed and its defect reported once", () =>
+    Effect.gen(function* () {
+      const defect = new TypeError("the desktop broke");
+      const reported: unknown[] = [];
+
+      const reporting = ErrorReporter.layer([
+        ErrorReporter.make(({ cause }) => reported.push(Cause.squash(cause))),
+      ]);
+
+      const client = yield* cloudAgentWith(
+        Layer.mock(SandboxDesktop)({
+          ensure: () => Effect.die(defect),
+          listWindows: () => Effect.die(defect),
+        }),
+        reporting,
+      );
+
+      const failed = yield* Effect.promise(() =>
+        client.callTool({
+          name: AGENT_TOOL.COMPUTER,
+          arguments: { action: COMPUTER_ACTION.CLICK, app: "hello", target: { x: 10, y: 20 } },
+        }),
+      );
+
+      yield* Effect.promise(() => client.close());
+
+      expect(failed.isError).toBe(true);
+      expect(reported).toEqual([defect]);
+    }),
   );
 
   it.effect("the sandbox's desktop refuses a point that rounds past the window's edge", () =>

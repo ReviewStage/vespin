@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { CLIENT_HEADER } from "@repo/features/client-identity";
 import "@orpc/experimental-effect/extensions/effect";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import {
   type AnyProcedureContract,
   oc,
@@ -20,12 +20,22 @@ import {
 } from "@repo/features/contract";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { HTTP_METHOD } from "@repo/wire";
-import { Context, Effect, Layer, Predicate, Schema, SchemaTransformation } from "effect";
+import {
+  Cause,
+  Context,
+  Effect,
+  ErrorReporter,
+  Layer,
+  Predicate,
+  Schema,
+  SchemaTransformation,
+} from "effect";
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { planLimitReached, repositoryNotReachable } from "../http/http-effect.js";
 import type { WebServices } from "../runtime.js";
-import type { HostedContext } from "./base.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
+import { type HostedContext, heldReadMiddleware } from "./base.js";
 import { hostedFetch } from "./handler.js";
 
 const ORIGIN = "https://app.test";
@@ -55,6 +65,8 @@ const UNREACHED = {
   repository: "acme/app",
   connectedTo: "someone-else",
 } as const;
+
+const DEFECT = new TypeError("a defect");
 
 const RESETS_AT = Date.UTC(2026, 9, 21, 15, 40);
 
@@ -116,11 +128,11 @@ const testRouter = test.router({
     return yield* Effect.fail(planLimitReached(RESETS_AT));
   }),
   create: test.create.handler(({ input }) => ({ name: input.name })),
-  defect: test.defect.effect(function* () {
-    return yield* Effect.die(new Error("a defect"));
+  defect: test.defect.use(heldReadMiddleware).effect(function* () {
+    return yield* Effect.die(DEFECT);
   }),
   capped: test.capped.handler(({ input }) => ({ name: input.name })),
-  declared: test.declared.effect(function* () {
+  declared: test.declared.use(heldReadMiddleware).effect(function* () {
     return yield* Effect.fail(repositoryNotReachable(UNREACHED));
   }),
   undeclared: test.undeclared.effect(function* () {
@@ -267,6 +279,41 @@ it.effect(
         [framed.status, yield* Effect.promise(() => framed.json())],
         [HOSTED_HTTP_STATUS.OK, { name: "abc" }],
       );
+    }),
+);
+
+it.effect(
+  "a procedure's defect is reported once behind its empty 500, and a refusal its contract declares is not",
+  () =>
+    Effect.gen(function* () {
+      const reported: unknown[] = [];
+      const recorder = ErrorReporter.make(({ cause }) => reported.push(Cause.squash(cause)));
+
+      // SAFETY: the test procedures yield no service, so the reporters alone stand in for the web runtime's.
+      const services = Context.make(
+        ErrorReporter.CurrentErrorReporters,
+        new Set([recorder]),
+      ) as Context.Context<WebServices>;
+
+      const asked = (path: string) =>
+        Effect.promise(async () => {
+          const response = await hostedFetchAsClient(testRouter)(
+            new Request(new URL(path, ORIGIN)),
+            services,
+          );
+
+          return { status: response.status, text: await response.text() };
+        });
+
+      const refused = yield* asked(DECLARED_PATH);
+      expect(refused.status).toBe(HOSTED_HTTP_STATUS.FORBIDDEN);
+      expect(reported).toEqual([]);
+
+      expect(yield* asked(DEFECT_PATH)).toEqual({
+        status: HOSTED_HTTP_STATUS.INTERNAL_ERROR,
+        text: "",
+      });
+      expect(reported).toEqual([DEFECT]);
     }),
 );
 

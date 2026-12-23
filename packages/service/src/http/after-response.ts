@@ -16,6 +16,7 @@ export function afterResponse<E, R>(
     const context = yield* Effect.context<R>();
 
     const settled = work.pipe(
+      Effect.withErrorReporting({ defectsOnly: true }),
       Effect.provideContext(context),
       Effect.catchCause((cause) =>
         Cause.hasInterruptsOnly(cause)
