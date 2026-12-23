@@ -19,7 +19,6 @@ import {
 import {
   AGENT_ENTER,
   AGENT_ENTER_TOUCH_DETAIL,
-  APP_SETTING_DEFAULTS,
   APP_SETTING_SCHEMA,
   type AppSettingField,
   isAgentEnter,
@@ -31,7 +30,6 @@ import {
   type SettingsPage,
   type SettingsRowsInput,
   settingFromOption,
-  settingLabel,
   settingRowsForPage,
 } from "@repo/settings";
 import {
@@ -47,7 +45,6 @@ import {
   SettingsForm,
   SpeedRow,
   type SpeedRowChoice,
-  ToggleRow,
   WORKING_STYLE_GLYPH,
 } from "@repo/ui-native";
 import { actionRefused } from "@repo/wire";
@@ -67,11 +64,6 @@ export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 const NO_ROUNDS: ReadonlyMap<AppSettingField, number> = new Map();
 
 const NO_MODELS: readonly CatalogModel[] = [];
-
-const MANAGERS_PICK_MODEL_FIELD = APP_SETTING_SCHEMA.managersPickModel.field;
-
-const MANAGERS_PICK_MODEL_LABEL =
-  settingLabel(MANAGERS_PICK_MODEL_FIELD) ?? "Let Managers pick another model";
 
 const DEFAULT_WORDS = {
   MANAGERS: "Managers",
@@ -203,22 +195,6 @@ export default function AgentsScreen() {
       });
   };
 
-  const storeToggle = (field: AppSettingField, enabled: boolean) => {
-    void setting
-      .run(field, String(enabled), () =>
-        acts[ACT_KIND.SETTING_UPDATE]({ field, value: enabled }).then(actionRefused),
-      )
-      .then((landed) => {
-        if (!landed) {
-          setSettingRounds((rounds) => new Map(rounds).set(field, (rounds.get(field) ?? 0) + 1));
-        }
-      });
-  };
-
-  const managersPickModel = settings?.managersPickModel ?? APP_SETTING_DEFAULTS.managersPickModel;
-
-  const managersPickRefusal = setting.refusals.get(MANAGERS_PICK_MODEL_FIELD);
-
   const rowsOf = (group: (typeof SCHEMA_GROUP)[keyof typeof SCHEMA_GROUP]): readonly SchemaRow[] =>
     view === undefined
       ? []
@@ -263,18 +239,8 @@ export default function AgentsScreen() {
           {current === undefined && preferenceRows.length === 0 ? null : (
             <ListSection
               title={DEFAULT_WORDS.PREFERENCES}
-              footer={
-                refusalOf(preferenceRows, [
-                  ...write.said,
-                  ...(managersPickRefusal === undefined ? [] : [managersPickRefusal]),
-                ]) ?? preferenceRows[0]?.entry.detail
-              }
-              footerTone={footerToneOf(
-                refusalOf(preferenceRows, [
-                  ...write.said,
-                  ...(managersPickRefusal === undefined ? [] : [managersPickRefusal]),
-                ]),
-              )}
+              footer={refusalOf(preferenceRows, write.said) ?? preferenceRows[0]?.entry.detail}
+              footerTone={footerToneOf(refusalOf(preferenceRows, write.said))}
             >
               {current === undefined || standard === undefined ? null : (
                 <Fragment key={defaultRound}>
@@ -290,14 +256,6 @@ export default function AgentsScreen() {
                       }
                     }}
                   />
-                  {view === undefined ? null : (
-                    <ToggleRow
-                      key={settingRounds.get(MANAGERS_PICK_MODEL_FIELD) ?? 0}
-                      label={MANAGERS_PICK_MODEL_LABEL}
-                      on={managersPickModel}
-                      onChange={(enabled) => storeToggle(MANAGERS_PICK_MODEL_FIELD, enabled)}
-                    />
-                  )}
                   {effortOptions(catalog, current.model).length <= 1 ? null : (
                     <MenuPickRow
                       label={DEFAULT_WORDS.EFFORT}

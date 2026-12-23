@@ -54,12 +54,7 @@ import { user } from "../schemas/auth.js";
 import { accountPreference, workspaceMemberPreference } from "../schemas/preferences.js";
 import { InstantColumnSchema } from "./columns.js";
 
-export const WORKSPACE_PREFERENCE_KEYS = [
-  "agentPermissionMode",
-  "managersPickModel",
-  "workingStyle",
-  "voice",
-] as const;
+export const WORKSPACE_PREFERENCE_KEYS = ["agentPermissionMode", "workingStyle", "voice"] as const;
 
 type WorkspacePreferenceKey = (typeof WORKSPACE_PREFERENCE_KEYS)[number];
 
@@ -90,7 +85,6 @@ export interface AccountPreferencesWrite extends DiffDisplayWrite {
   agentEnter?: AgentEnter;
   commitAuthor?: CommitAuthor;
   agentPermissionMode?: AgentPermissionMode;
-  managersPickModel?: boolean;
   workingStyle?: WorkingStyle;
   setupFinished?: boolean;
   setupPlace?: string;
@@ -133,7 +127,6 @@ const PREFERENCE_COLUMNS = {
   agentEnter: accountPreference.agentEnter,
   commitAuthor: accountPreference.commitAuthor,
   agentPermissionMode: accountPreference.agentPermissionMode,
-  managersPickModel: accountPreference.managersPickModel,
   workingStyle: accountPreference.workingStyle,
   setupFinished: accountPreference.setupFinished,
   setupPlace: accountPreference.setupPlace,
@@ -186,9 +179,6 @@ function snapshotOf(row: PreferenceRow): AccountPreferencesRow {
         ...(row.agentEnter ? { agentEnter: row.agentEnter } : undefined),
         ...(row.commitAuthor ? { commitAuthor: row.commitAuthor } : undefined),
         ...(row.agentPermissionMode ? { agentPermissionMode: row.agentPermissionMode } : undefined),
-        ...(row.managersPickModel === null
-          ? undefined
-          : { managersPickModel: row.managersPickModel }),
         ...(row.workingStyle ? { workingStyle: row.workingStyle } : undefined),
         ...(row.setupFinished === null ? undefined : { setupFinished: row.setupFinished }),
         ...(row.setupPlace ? { setupPlace: row.setupPlace } : undefined),
@@ -233,7 +223,6 @@ const MEMBER_PREFERENCE_COLUMNS = {
   agentEffort: workspaceMemberPreference.agentEffort,
   agentContextWindow: workspaceMemberPreference.agentContextWindow,
   agentPermissionMode: workspaceMemberPreference.agentPermissionMode,
-  managersPickModel: workspaceMemberPreference.managersPickModel,
   workingStyle: workspaceMemberPreference.workingStyle,
   voice: workspaceMemberPreference.voice,
 };
@@ -245,7 +234,6 @@ const NO_MEMBER_PREFERENCE: MemberPreferenceRow = {
   agentEffort: null,
   agentContextWindow: null,
   agentPermissionMode: null,
-  managersPickModel: null,
   workingStyle: null,
   voice: null,
 };
@@ -400,7 +388,6 @@ const PreferenceWriteSchema = Schema.Struct({
   agentEnter: Schema.optionalKey(Schema.Literals(AGENT_ENTER_LIST)),
   commitAuthor: Schema.optionalKey(Schema.Literals(COMMIT_AUTHOR_LIST)),
   agentPermissionMode: Schema.optionalKey(Schema.Literals(PERMISSION_MODE_LIST)),
-  managersPickModel: Schema.optionalKey(Schema.Boolean),
   workingStyle: Schema.optionalKey(Schema.Literals(WORKING_STYLE_LIST)),
   setupFinished: Schema.optionalKey(Schema.Boolean),
   setupPlace: Schema.optionalKey(Schema.String),
@@ -495,7 +482,6 @@ const MemberPreferenceWriteSchema = Schema.Struct({
   userId: Schema.String,
   workspaceId: Schema.String,
   agentPermissionMode: Schema.optionalKey(Schema.Literals(PERMISSION_MODE_LIST)),
-  managersPickModel: Schema.optionalKey(Schema.Boolean),
   workingStyle: Schema.optionalKey(Schema.Literals(WORKING_STYLE_LIST)),
   voice: Schema.optionalKey(LiveVoiceSchema),
   agentModel: Schema.optionalKey(Schema.String),
@@ -519,11 +505,10 @@ const upsertMemberPreference = SqlSchema.void({
 });
 
 function memberColumnsOf(write: AccountPreferencesWrite) {
-  const { agentPermissionMode, managersPickModel, workingStyle, voice, agent } = write;
+  const { agentPermissionMode, workingStyle, voice, agent } = write;
 
   return {
     ...(agentPermissionMode === undefined ? undefined : { agentPermissionMode }),
-    ...(managersPickModel === undefined ? undefined : { managersPickModel }),
     ...(workingStyle === undefined ? undefined : { workingStyle }),
     ...(voice === undefined ? undefined : { voice }),
     ...(agent === undefined
@@ -544,10 +529,9 @@ export type AccountWidePreferencesWrite = Omit<
 export function accountWideWrite(
   write: AccountPreferencesWrite,
 ): AccountWidePreferencesWrite | undefined {
-  const { agentPermissionMode, managersPickModel, workingStyle, voice, agent, ...rest } = write;
+  const { agentPermissionMode, workingStyle, voice, agent, ...rest } = write;
 
   return agentPermissionMode === undefined &&
-    managersPickModel === undefined &&
     workingStyle === undefined &&
     voice === undefined &&
     agent === undefined

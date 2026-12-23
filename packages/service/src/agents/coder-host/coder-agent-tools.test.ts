@@ -1318,12 +1318,13 @@ test("a worker a Manager starts naming no permission mode inherits the Manager's
   expect((await storedStart(owner, fromAsk)).permissionMode).toBe(AGENT_PERMISSION_MODE.ASK);
 });
 
-test("a Manager's start_agent defaults to the member's default model when model is omitted, allows another model when managersPickModel is on, and refuses a different model when off", async () => {
+test("start_agent without model resolves to the member's default model for both Managers and coding agents, while allowing explicit model overrides", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const owner = agents.caller.userId;
   const manager = await managerOn(owner, workspaceId);
   const agentSessions = await fakeCoderSessions(workspaceId);
-  const call = await peerCaller(hostOf(), manager, agentSessions.services);
+  const managerCall = await peerCaller(hostOf(), manager, agentSessions.services);
+  const workerCall = await peerCaller(hostOf(), agents.caller, agentSessions.services);
 
   const defaultModel = "cursor/grok-4.7";
 
@@ -1333,7 +1334,7 @@ test("a Manager's start_agent defaults to the member's default model when model 
     }),
   );
 
-  const omitted = await call(
+  const managerOmitted = await managerCall(
     AGENT_TOOL.START_AGENT,
     {
       runsOn: IN_THE_CLOUD,
@@ -1344,10 +1345,24 @@ test("a Manager's start_agent defaults to the member's default model when model 
     "manager-default-model",
   );
 
-  const omittedStored = await storedStart(owner, omitted);
-  expect([omittedStored.model, omittedStored.effort]).toEqual([defaultModel, "high"]);
+  const managerOmittedStored = await storedStart(owner, managerOmitted);
+  expect([managerOmittedStored.model, managerOmittedStored.effort]).toEqual([defaultModel, "high"]);
 
-  const pickedWhenOn = await call(
+  const workerOmitted = await workerCall(
+    AGENT_TOOL.START_AGENT,
+    {
+      runsOn: IN_THE_CLOUD,
+      taskId: tasks.invitations,
+      branch: DEFAULT_BRANCH,
+      prompt: "Worker omitting model also uses the member's configured default model.",
+    },
+    "worker-default-model",
+  );
+
+  const workerOmittedStored = await storedStart(owner, workerOmitted);
+  expect([workerOmittedStored.model, workerOmittedStored.effort]).toEqual([defaultModel, "high"]);
+
+  const managerOverride = await managerCall(
     AGENT_TOOL.START_AGENT,
     {
       model: OPUS,
@@ -1355,80 +1370,13 @@ test("a Manager's start_agent defaults to the member's default model when model 
       runsOn: IN_THE_CLOUD,
       taskId: tasks.invitations,
       branch: DEFAULT_BRANCH,
-      prompt: "Pick another connected model when allowed.",
+      prompt: "Pick another connected model when appropriate.",
     },
-    "manager-override-on",
+    "manager-override-model",
   );
 
-  const pickedStored = await storedStart(owner, pickedWhenOn);
-  expect([pickedStored.model, pickedStored.effort]).toEqual([OPUS, "low"]);
-
-  await database.run(
-    writeMemberPreferences(owner, workspaceId, {
-      managersPickModel: false,
-    }),
-  );
-
-  const refusedWhenOff = await call(
-    AGENT_TOOL.START_AGENT,
-    {
-      model: OPUS,
-      effort: "low",
-      runsOn: IN_THE_CLOUD,
-      taskId: tasks.invitations,
-      branch: DEFAULT_BRANCH,
-      prompt: "Try to override when managersPickModel is off.",
-    },
-    "manager-override-off",
-  );
-
-  expect(refusedWhenOff.status).toBe(ACTION_RESULT_STATUS.REJECTED);
-  expect(refusedWhenOff.reason).toContain("Let Managers pick another model");
-  expect(refusedWhenOff.reason).toContain(defaultModel);
-
-  const omittedWhenOff = await call(
-    AGENT_TOOL.START_AGENT,
-    {
-      runsOn: IN_THE_CLOUD,
-      taskId: tasks.invitations,
-      branch: DEFAULT_BRANCH,
-      prompt: "Omit model when managersPickModel is off.",
-    },
-    "manager-default-when-off",
-  );
-
-  const omittedWhenOffStored = await storedStart(owner, omittedWhenOff);
-  expect([omittedWhenOffStored.model, omittedWhenOffStored.effort]).toEqual([defaultModel, "high"]);
-
-  const sameDefaultWhenOff = await call(
-    AGENT_TOOL.START_AGENT,
-    {
-      model: defaultModel,
-      effort: "medium",
-      runsOn: IN_THE_CLOUD,
-      taskId: tasks.invitations,
-      branch: DEFAULT_BRANCH,
-      prompt: "Pass the developer's default model explicitly when off.",
-    },
-    "manager-same-default-when-off",
-  );
-
-  const sameDefaultStored = await storedStart(owner, sameDefaultWhenOff);
-  expect([sameDefaultStored.model, sameDefaultStored.effort]).toEqual([defaultModel, "medium"]);
-
-  const switchRefusedWhenOff = await call(
-    AGENT_TOOL.UPDATE_AGENT,
-    {
-      agentId: sameDefaultStored.id,
-      model: OPUS,
-      effort: "low",
-    },
-    "manager-update-model-when-off",
-  );
-
-  expect(switchRefusedWhenOff.status).toBe(ACTION_RESULT_STATUS.REJECTED);
-  expect(switchRefusedWhenOff.reason).toContain("Let Managers pick another model");
-  expect(switchRefusedWhenOff.reason).toContain(defaultModel);
+  const managerOverrideStored = await storedStart(owner, managerOverride);
+  expect([managerOverrideStored.model, managerOverrideStored.effort]).toEqual([OPUS, "low"]);
 });
 
 test("a Manager's create_task, start_agent, and create_manager each record the member's chat message it names, refuse unnamed calls on a multi-message turn, accept none, and a coding agent's record none", async () => {

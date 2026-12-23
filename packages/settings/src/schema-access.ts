@@ -71,7 +71,6 @@ export const ACCOUNT_PREFERENCE_FIELDS = [
   APP_SETTING_SCHEMA.agentEnter.field,
   APP_SETTING_SCHEMA.commitAuthor.field,
   APP_SETTING_SCHEMA.agentPermissionMode.field,
-  APP_SETTING_SCHEMA.managersPickModel.field,
   APP_SETTING_SCHEMA.workingStyle.field,
   APP_SETTING_SCHEMA.setupFinished.field,
   APP_SETTING_SCHEMA.setupPlace.field,
@@ -94,7 +93,6 @@ export type AccountPreferenceField = (typeof ACCOUNT_PREFERENCE_FIELDS)[number];
 
 export const WORKSPACE_PREFERENCE_FIELDS = [
   APP_SETTING_SCHEMA.agentPermissionMode.field,
-  APP_SETTING_SCHEMA.managersPickModel.field,
   APP_SETTING_SCHEMA.workingStyle.field,
   APP_SETTING_SCHEMA.voice.field,
 ] as const satisfies readonly AccountPreferenceField[];

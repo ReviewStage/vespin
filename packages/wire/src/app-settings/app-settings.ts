@@ -9,7 +9,6 @@ export const APP_SETTING_ID = {
   AGENT_ENTER: "agent_enter",
   COMMIT_AUTHOR: "commit_author",
   AGENT_PERMISSION_MODE: "agent_permission_mode",
-  MANAGERS_PICK_MODEL: "managers_pick_model",
   WORKING_STYLE: "working_style",
   OPEN_AT_LOGIN: "open_at_login",
   INSTALL_UPDATES: "install_updates",

@@ -69,7 +69,6 @@ import {
   toggleSetting,
 } from "./schema-builders.js";
 import {
-  SETTING_ROWS,
   SETTING_SECTION,
   SETTING_SIDE_EFFECT,
   SETTING_TIER,
@@ -374,19 +373,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.AGENTS,
     section: SETTING_SECTION.MANAGERS,
     order: 50,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.ASK,
-    visible: accountDrawn,
-  }),
-  managersPickModel: accountToggleSetting({
-    field: "managersPickModel",
-    id: APP_SETTING_ID.MANAGERS_PICK_MODEL,
-    label: "Let Managers pick another model",
-    default: true,
-    page: SETTINGS_PAGE.AGENTS,
-    section: SETTING_SECTION.AGENT_PREFERENCES,
-    order: 20,
-    rows: SETTING_ROWS.BESPOKE,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.ASK,
     visible: accountDrawn,

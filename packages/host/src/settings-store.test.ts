@@ -203,7 +203,6 @@ const SAMPLE_VALUE = {
   computerUseApps: '["com.apple.iphonesimulator"]',
   commitAuthor: COMMIT_AUTHOR.APP,
   agentPermissionMode: AGENT_PERMISSION_MODE.ASK,
-  managersPickModel: false,
   workingStyle: WORKING_STYLE.BALANCED,
   setupFinished: true,
   setupPlace: '{"audience":"team","at":2,"team":"workspace-ada"}',

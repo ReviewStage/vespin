@@ -1,5 +1,4 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { readMemberPreferences } from "@repo/database/models/account-store";
 import {
   type Agent,
   type AgentLatestTurn,
@@ -120,7 +119,6 @@ import { usageLimitTitle } from "@repo/features/usage-limit-words";
 import { taskKey } from "@repo/features/workspace-key";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { SANDBOX_CAPABILITY, type SandboxRegistry } from "@repo/sandbox";
-import { APP_SETTING_DEFAULTS } from "@repo/settings";
 import { cutText } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import {
@@ -798,9 +796,8 @@ const START_CHOICE_FIELDS = {
       describeWire(
         modelChoiceSchema.fields.model,
         START_MODEL_WORDS +
-          "Leave it and effort out to run on the member's default model and effort (as a " +
-          "Manager) or your own (as a coding agent), or with from on the model of the agent " +
-          "it starts from.",
+          "Leave it and effort out to run on the member's default model and effort, or with " +
+          "from on the model of the agent it starts from.",
       ),
     ),
     effort: Schema.optionalKey(
@@ -1072,9 +1069,8 @@ export const LIST_MODELS_TOOL = {
     "and its payers, the kinds of credential the member keeps that pay for it (subscription, " +
     "api_key, both, or none where nothing does), which a start never picks between, since each " +
     "turn of a cloud agent takes the first with room; " +
-    "and the member's default, with the window it runs on, which the app's own Starts and a " +
-    `Manager's ${AGENT_TOOL.START_AGENT} without model run on; ` +
-    `a coding agent's ${AGENT_TOOL.START_AGENT} call that leaves model and effort out runs on its own. ` +
+    "and the member's default, with the window it runs on, which the app's own Starts and " +
+    `${AGENT_TOOL.START_AGENT} without model run on. ` +
     "Call it before you name a model, an effort, or a context window, which you name only where the " +
     `developer asked for one or their instructions or memory name it. Name an agentId to list instead what that agent may move to with ` +
     `${AGENT_TOOL.UPDATE_AGENT}: its own provider's models alone, and only the speeds and ` +
@@ -1820,14 +1816,6 @@ export function modelChoiceRefusalWords(
     : unrunnableRefusal(refused.unrunnable, refused.offered, lead);
 }
 
-function ownChoiceRefusal(choice: ModelChoice, offered: readonly OfferedModel[]): string {
-  return (
-    `Not started: your own model, ${choice.model} at effort ${choice.effort}, which a start ` +
-    "leaving model and effort out runs on, is not offered for this start, so name model and " +
-    `effort. ${offeredChoicesWords(offered)}`
-  );
-}
-
 const CREDENTIAL_WORDS = {
   [PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN]: "a Claude plan",
   [PROVIDER_KEY_KIND.CHATGPT_OAUTH]: "a ChatGPT plan",
@@ -2545,14 +2533,6 @@ interface StartValues {
   readonly runsOn: typeof START_RUNS_ON.Type | undefined;
 }
 
-function managersPickModelRefusal(defaultChoice: ModelChoice, lead: string): string {
-  return (
-    `${lead}: the member turned off "Let Managers pick another model", so agents must use ` +
-    `their default model (${defaultChoice.model}, effort ${defaultChoice.effort}).` +
-    (lead === "Not started" ? " Leave model and effort out to use it." : "")
-  );
-}
-
 function startValuesOf(
   calling: Agent | undefined,
   asked: typeof START_AGENT_CALL.Type,
@@ -2584,11 +2564,7 @@ function startValuesOf(
   if (ownPlace === null) return Result.fail(START_AGENT_REFUSAL.CALLER_PLACE_GONE);
 
   return Result.succeed({
-    choice:
-      named ??
-      (fromAgent || calling.kind === AGENT_KIND.MANAGER
-        ? undefined
-        : { model: calling.model, effort: calling.effort }),
+    choice: named,
     permissionMode: asked.permissionMode ?? permissionModeOf(calling),
     runsOn: asked.runsOn ?? ownPlace,
   });
@@ -2732,37 +2708,16 @@ export function runStartAgent(
         return agentToolRejected(landing.failure);
       }
 
-      let managerDefaultModel: string | undefined;
-
-      if (calling?.kind === AGENT_KIND.MANAGER) {
-        const workspaceId = callerWorkspaceId(caller);
-
-        if (asked.success.model !== undefined) {
-          const preferences = yield* readMemberPreferences(userId, workspaceId);
-
-          const managersPickModel =
-            preferences?.preferences.managersPickModel ?? APP_SETTING_DEFAULTS.managersPickModel;
-
-          if (!managersPickModel) {
-            const defaultChoice = yield* accountModelChoices(userId, workspaceId).pipe(
-              Effect.map((choices) => choices.defaultChoice),
-              Effect.catch(() => Effect.succeed(preferences?.agent)),
-            );
-
-            if (defaultChoice !== undefined && asked.success.model !== defaultChoice.model) {
-              return agentToolRejected(managersPickModelRefusal(defaultChoice, "Not started"));
-            }
-          }
-        } else if (landing === undefined) {
-          managerDefaultModel = yield* accountModelChoices(userId, workspaceId).pipe(
-            Effect.map((choices) => choices.defaultChoice.model),
-            Effect.catch(() => Effect.succeed(undefined)),
-          );
-        }
-      }
+      const defaultModel =
+        choice === undefined && landing === undefined
+          ? yield* accountModelChoices(userId, callerWorkspaceId(caller)).pipe(
+              Effect.map((choices) => choices.defaultChoice.model),
+              Effect.catch(() => Effect.succeed(undefined)),
+            )
+          : undefined;
 
       const modeRefused = startModeRefusal(
-        choice?.model ?? landing?.success.model ?? managerDefaultModel,
+        choice?.model ?? landing?.success.model ?? defaultModel,
         permissionMode,
         asked.success.permissionMode === undefined,
       );
@@ -2822,9 +2777,7 @@ export function runStartAgent(
           return agentToolRejected(
             refusal.unrunnable !== undefined
               ? unrunnableRefusal(refusal.unrunnable, refusal.offered)
-              : asked.success.model === undefined && choice !== undefined
-                ? ownChoiceRefusal(choice, refusal.offered)
-                : choiceRefusal(choice, refusal.offered),
+              : choiceRefusal(choice, refusal.offered),
           );
         }
 
@@ -3484,26 +3437,7 @@ export function runUpdateAgent(
       );
 
       if (Result.isFailure(choices)) return agentToolRejected(UPDATE_AGENT_REFUSAL.UNAVAILABLE);
-      const { offered, defaultChoice } = choices.success;
-
-      if (
-        callerAgent(caller)?.kind === AGENT_KIND.MANAGER &&
-        model !== undefined &&
-        model !== found.success.agent.model &&
-        model !== defaultChoice.model
-      ) {
-        const preferences = yield* readMemberPreferences(
-          callerUserId(caller),
-          found.success.agent.organizationId,
-        );
-
-        const managersPickModel =
-          preferences?.preferences.managersPickModel ?? APP_SETTING_DEFAULTS.managersPickModel;
-
-        if (!managersPickModel) {
-          return agentToolRejected(managersPickModelRefusal(defaultChoice, UPDATE_CHOICE_LEAD));
-        }
-      }
+      const { offered } = choices.success;
 
       const asked =
         model === undefined || effort === undefined

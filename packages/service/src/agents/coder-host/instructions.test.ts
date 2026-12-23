@@ -538,7 +538,6 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
             ...base,
             standing: managerStanding,
             defaultModel: { model: "anthropic/claude-opus-5.6", effort: "medium" },
-            managersPickModel: true,
           }),
         ).toContain(
           "The member's default agent model is `anthropic/claude-opus-5.6` (effort `medium`). Leaving `model` and `effort` out on `start_agent` runs on that default; you may still pass another connected model from `list_models` when a task clearly calls for it or the member asks.",
@@ -548,11 +547,9 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
           agentCoderInstructions(managerAgent, {
             ...base,
             standing: managerStanding,
-            defaultModel: { model: "anthropic/claude-opus-5.6", effort: "medium" },
-            managersPickModel: false,
           }),
         ).toContain(
-          "The member's default agent model is `anthropic/claude-opus-5.6` (effort `medium`), and they turned off letting Managers pick another model. Leave `model` and `effort` out on `start_agent` so every agent you start uses their default.",
+          "Leaving `model` and `effort` out on `start_agent` runs on the member's default model; you may still pass another connected model from `list_models` when a task clearly calls for it or the member asks.",
         );
       }),
   );

@@ -15,7 +15,6 @@ import {
   type SettingControl,
   type SettingGuardResult,
   type SettingOption,
-  type SettingRows,
   type SettingSection,
   type SettingSideEffectId,
   type SettingsPage,
@@ -60,7 +59,6 @@ interface RowSpec<Field extends string, Id extends AppSettingId> {
   page: SettingsPage;
   section?: SettingSection;
   order: number;
-  rows?: SettingRows;
   sideEffect: SettingSideEffectId;
   tier?: SettingTier;
   visible?: (view: SettingsVisibility) => boolean;
@@ -103,7 +101,7 @@ function rowEntry<Field extends string, Id extends AppSettingId>(
     order: spec.order,
     sideEffect: spec.sideEffect,
     tier: spec.tier,
-    rows: spec.rows ?? SETTING_ROWS.SCHEMA,
+    rows: SETTING_ROWS.SCHEMA,
     ids: [spec.id],
     describe: (settings) => ({
       id: spec.id,
