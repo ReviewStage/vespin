@@ -4,6 +4,7 @@ import { LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wir
 import type { WireValue } from "@repo/wire";
 import { Clock, Data, Effect, Predicate } from "effect";
 import type { SqlClient } from "effect/sql";
+import { logStoreFailure } from "../http/store-failure.js";
 
 const DIGEST_COLUMN = "_live_digest";
 
@@ -60,6 +61,7 @@ export function pollSealer(sql: SqlClient.SqlClient): LiveSealer {
         ),
         now: Clock.currentTimeMillis,
       }).pipe(
+        Effect.tapError(logStoreFailure),
         Effect.mapError(refused),
         Effect.flatMap(({ read, now }) => {
           const digest = read[0]?.digest;
@@ -83,6 +85,7 @@ export function pollSealer(sql: SqlClient.SqlClient): LiveSealer {
         read: sql.unsafe<SealedRow>(sealedSql(statement), statement.params),
         now: Clock.currentTimeMillis,
       }).pipe(
+        Effect.tapError(logStoreFailure),
         Effect.mapError(refused),
         Effect.flatMap(({ read, now }) => {
           const digest = read[0]?.[DIGEST_COLUMN];
@@ -114,6 +117,7 @@ export function pollSealer(sql: SqlClient.SqlClient): LiveSealer {
         read: sql.unsafe<Readonly<Record<string, WireValue>>>(rowsSql(statement), statement.params),
         now: Clock.currentTimeMillis,
       }).pipe(
+        Effect.tapError(logStoreFailure),
         Effect.mapError(refused),
         Effect.flatMap(({ read, now }) => {
           const snapshot = read[0]?.[SNAPSHOT_COLUMN];

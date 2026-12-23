@@ -13,6 +13,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
+import { logStoreFailureAmong } from "../http/store-failure.js";
 import type { LiveTopics } from "../sync/live-query.js";
 import { type BoundLiveRead, WATCHED_LOOK } from "./live-read-binding.js";
 import { type LiveSealer, pollSealer } from "./poll-sealer.js";
@@ -99,7 +100,10 @@ export function readParts<Part extends string>(
       // SAFETY: every part of `statements` is read above, and no other.
       queries: Object.fromEntries(sealed) as Record<Part, SealedLiveQueryWire>,
     }));
-  }).pipe(Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE));
+  }).pipe(
+    Effect.tapError(logStoreFailureAmong),
+    Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE),
+  );
 }
 
 export function topicsNamed(named: LiveTopics) {

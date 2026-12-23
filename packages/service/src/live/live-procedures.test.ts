@@ -265,6 +265,7 @@ import {
   Effect,
   Fiber,
   Layer,
+  Logger,
   Option,
   Queue,
   Redacted,
@@ -654,6 +655,45 @@ it.layer(getTestDB())("a task's live reads", (it) => {
         assert.deepEqual(yield* ask(eli), notFound);
         assert.deepEqual(yield* askTask({ bearer: dana, taskId: "not-a-task" }), notFound);
       }),
+  );
+
+  it.effect("a live statement that fails logs its cause once and is answered unavailable", () =>
+    Effect.gen(function* () {
+      const dana = yield* openUser;
+      const started = yield* startTask(dana, { name: "Teammate invitations" });
+      const client = yield* SqlClient.SqlClient;
+      const logged: string[] = [];
+      let broken = false;
+
+      const breaking = new Proxy(client, {
+        get: (target, key) => {
+          if (key !== "unsafe" || broken) {
+            // SAFETY: a proxy is asked only for the client's own keys.
+            return target[key as keyof SqlClient.SqlClient];
+          }
+
+          broken = true;
+
+          return () => target.unsafe("select 1 / 0");
+        },
+      });
+
+      const answered = yield* askTask({ bearer: dana, taskId: started.id, sql: breaking }).pipe(
+        Effect.provide(
+          Logger.layer([
+            Logger.make(({ message }) => {
+              logged.push([message].flat().map(String).join(" "));
+            }),
+          ]),
+        ),
+      );
+
+      expect(answered).toEqual({
+        status: HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
+        body: { error: HOSTED_API_ERROR.UNAVAILABLE },
+      });
+      expect(logged).toEqual(["Hosted store unavailable: SqlError: UnknownError (code 22012)"]);
+    }),
   );
 
   it.effect(
