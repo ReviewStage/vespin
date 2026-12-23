@@ -178,9 +178,9 @@ env:
 - takeScreenshot: settings-workspace
 - tapOn: "Charles Pan(, .*)?"
 - waitForAnimationToEnd
-- assertVisible: "Role.*"
+- assertVisible: "Role, Owner"
 - assertNotVisible: "Make owner"
-- assertVisible: "Remove from workspace"
+- assertNotVisible: "Remove from workspace"
 - takeScreenshot: settings-member
 - tapOn:
     id: "BackButton"
@@ -208,7 +208,7 @@ env:
 - waitForAnimationToEnd
 - tapOn: "Invite people"
 - waitForAnimationToEnd
-- assertVisible: "Invite as member"
+- assertVisible: "Invite to Stage"
 - takeScreenshot: settings-workspace-invite
 - tapOn: "Cancel"
 - waitForAnimationToEnd
