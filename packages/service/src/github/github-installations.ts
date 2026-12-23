@@ -7,7 +7,7 @@ import {
   type GitHubInstallationStatus,
 } from "@repo/database/github-installation-vocabulary";
 import { clearGitHubApprovalRequest } from "@repo/database/models/github-approval-request-store";
-import { resetWorkspaceMacSeeds } from "@repo/database/models/host-workspace-seeds";
+import { invalidateMovedMacSeeds } from "@repo/database/models/host-workspace-seeds";
 import { WORKSPACE_NAME } from "@repo/database/models/workspace-store";
 import { migrateWorkspaceUncheckedAppRepositories } from "@repo/database/models/workspace-unchecked-app-repository-store";
 import { member, organization } from "@repo/database/schemas/auth";
@@ -475,7 +475,7 @@ const finishInstallationMove = Effect.fnUntraced(function* (
 ) {
   yield* migrateWorkspaceUncheckedAppRepositories(source, target, logins);
   yield* clearGitHubApprovalRequest(target);
-  yield* resetWorkspaceMacSeeds(source);
+  yield* invalidateMovedMacSeeds({ organizationId: source, logins });
 });
 
 interface InstallationLink {

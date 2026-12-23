@@ -181,16 +181,13 @@ it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) =>
           yield* linkInstallationAs(stranger, workspace, asStranger),
         ];
 
-        assert.deepEqual(
-          outcomes.map((each) => each.outcome),
-          [
-            LINK_OUTCOME.LINKED,
-            LINK_OUTCOME.LINKED,
-            LINK_OUTCOME.NOT_PERMITTED,
-            LINK_OUTCOME.NOT_PERMITTED,
-            LINK_OUTCOME.NOT_PERMITTED,
-          ],
-        );
+        expect(outcomes.map((each) => each.outcome)).toEqual([
+          LINK_OUTCOME.LINKED,
+          LINK_OUTCOME.LINKED,
+          LINK_OUTCOME.NOT_PERMITTED,
+          LINK_OUTCOME.NOT_PERMITTED,
+          LINK_OUTCOME.NOT_PERMITTED,
+        ]);
         assert.deepEqual(
           (yield* rowsOf(
             asDemoted.installationId,
@@ -308,20 +305,19 @@ it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) =>
           repositories: [],
         });
 
-        assert.equal(outcome, MOVE_OUTCOME.MOVED);
-        assert.deepEqual(yield* installationsOfWorkspace(source), []);
-        assert.deepEqual(
+        expect(outcome).toBe(MOVE_OUTCOME.MOVED);
+        expect(yield* installationsOfWorkspace(source)).toEqual([]);
+        expect(
           (yield* installationsOfWorkspace(target)).map((row) => row.installationId).sort(),
-          [moved.installationId, existingOnTarget.installationId].sort(),
-        );
-        assert.deepEqual(yield* uncheckedAppRepositoryNames(source), []);
-        assert.deepEqual([...(yield* uncheckedAppRepositoryNames(target))].sort(), [
+        ).toEqual([moved.installationId, existingOnTarget.installationId].sort());
+        expect(yield* uncheckedAppRepositoryNames(source)).toEqual([]);
+        expect([...(yield* uncheckedAppRepositoryNames(target))].sort()).toEqual([
           "acme-org/secret",
           "acme-org/shared",
         ]);
         const targetWorkspace = yield* workspaceOf(owner, target);
-        assert.ok(Option.isSome(targetWorkspace));
-        assert.equal(targetWorkspace.value.githubApprovalRequestedAt, undefined);
+
+        expect(Option.getOrThrow(targetWorkspace).githubApprovalRequestedAt).toBeUndefined();
       }),
   );
 
@@ -356,15 +352,15 @@ it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) =>
         );
         const memberOfTarget = yield* moveInstallationsAs(caller, source, target);
 
-        assert.deepEqual(
-          [stranger, memberOfSource, memberOfTarget],
-          [MOVE_OUTCOME.NOT_FOUND, MOVE_OUTCOME.NOT_PERMITTED, MOVE_OUTCOME.NOT_PERMITTED],
-        );
-        assert.deepEqual(
-          (yield* installationsOfWorkspace(source)).map((row) => row.installationId),
-          [installation.installationId],
-        );
-        assert.deepEqual(yield* installationsOfWorkspace(target), []);
+        expect([stranger, memberOfSource, memberOfTarget]).toEqual([
+          MOVE_OUTCOME.NOT_FOUND,
+          MOVE_OUTCOME.NOT_PERMITTED,
+          MOVE_OUTCOME.NOT_PERMITTED,
+        ]);
+        expect((yield* installationsOfWorkspace(source)).map((row) => row.installationId)).toEqual([
+          installation.installationId,
+        ]);
+        expect(yield* installationsOfWorkspace(target)).toEqual([]);
       }),
   );
 
@@ -374,7 +370,8 @@ it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) =>
       Effect.gen(function* () {
         const owner = yield* openGithubUser();
         const other = yield* openGithubUser();
-        const source = yield* openWorkspace(owner);
+        const mac = yield* openHost(owner);
+        const source = mac.organizationId;
         const target = yield* openWorkspace(owner);
         const otherTarget = yield* openWorkspace(other);
         const installation = freshInstallation("acme-org");
@@ -387,18 +384,36 @@ it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) =>
           new Date("2026-12-23T00:00:00Z"),
         );
 
+        const retained = freshInstallation("retained");
+        yield* linkInstallation(source, retained);
+        yield* recordHostWorkspaceSeedPublished({
+          ...mac,
+          base: "retained.raw",
+          generation: 1,
+          repositories: ["retained/app"],
+          sizeBytes: 1024,
+          imageDigest: "sha256:pinned",
+          at: new Date("2026-12-23T00:00:00Z"),
+        });
+
         const refused = yield* linkInstallationAs(other, otherTarget, installation);
         const transferred = yield* linkInstallationAs(owner, target, installation);
 
         expect(refused).toEqual({ outcome: LINK_OUTCOME.ALREADY_CONNECTED });
         expect(transferred).toEqual({ outcome: LINK_OUTCOME.LINKED, movedFrom: source });
-        assert.deepEqual(yield* installationsOfWorkspace(source), []);
-        assert.deepEqual(
-          (yield* installationsOfWorkspace(target)).map((row) => row.installationId),
-          [installation.installationId],
-        );
-        assert.deepEqual(yield* uncheckedAppRepositoryNames(source), []);
-        assert.deepEqual(yield* uncheckedAppRepositoryNames(target), ["acme-org/private"]);
+        expect(Option.getOrThrow(yield* hostWorkspaceSeed(mac))).toMatchObject({
+          base: "retained.raw",
+          repositories: ["retained/app"],
+          imageDigest: "sha256:pinned",
+        });
+        expect((yield* installationsOfWorkspace(source)).map((row) => row.installationId)).toEqual([
+          retained.installationId,
+        ]);
+        expect((yield* installationsOfWorkspace(target)).map((row) => row.installationId)).toEqual([
+          installation.installationId,
+        ]);
+        expect(yield* uncheckedAppRepositoryNames(source)).toEqual([]);
+        expect(yield* uncheckedAppRepositoryNames(target)).toEqual(["acme-org/private"]);
       }),
   );
 });

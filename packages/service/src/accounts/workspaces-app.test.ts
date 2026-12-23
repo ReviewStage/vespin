@@ -742,19 +742,15 @@ it.effect(
         const linked = yield* connectTo(ada, first.id);
         const refused = yield* connectTo(grace, other.id);
 
-        assert.equal(linked, GITHUB_INSTALL_STATUS.CONNECTED);
-        assert.equal(refused, GITHUB_INSTALL_STATUS.ALREADY_CONNECTED);
-        assert.deepEqual(
-          countedProperties(ada, SERVER_EVENT.GITHUB_APP_INSTALL),
-          [{}],
-          "counted for the connect that linked, not the one refused",
-        );
+        expect(linked).toBe(GITHUB_INSTALL_STATUS.CONNECTED);
+        expect(refused).toBe(GITHUB_INSTALL_STATUS.ALREADY_CONNECTED);
+        expect(countedProperties(ada, SERVER_EVENT.GITHUB_APP_INSTALL)).toEqual([{}]);
 
         const moved = yield* connectTo(ada, second.id);
-        assert.equal(moved, GITHUB_INSTALL_STATUS.CONNECTED);
+        expect(moved).toBe(GITHUB_INSTALL_STATUS.CONNECTED);
         const workspaces = yield* workspacesOf(seams, github, ada);
-        assert.equal(githubOf(workspaces, first.id), null);
-        assert.deepEqual(githubOf(workspaces, second.id), { login: "acme", active: true });
+        expect(githubOf(workspaces, first.id)).toBe(null);
+        expect(githubOf(workspaces, second.id)).toEqual({ login: "acme", active: true });
       }).pipe(Effect.provide(database));
     }),
 );
@@ -781,7 +777,7 @@ it.effect(
           state,
         });
 
-        assert.equal(linked, GITHUB_INSTALL_STATUS.CONNECTED);
+        expect(linked).toBe(GITHUB_INSTALL_STATUS.CONNECTED);
 
         const refused = yield* send(
           seams,
@@ -792,7 +788,7 @@ it.effect(
           }),
         );
 
-        assert.equal(refused.status, HOSTED_HTTP_STATUS.FORBIDDEN);
+        expect(refused.status).toBe(HOSTED_HTTP_STATUS.FORBIDDEN);
 
         const moved = yield* send(
           seams,
@@ -809,11 +805,11 @@ it.effect(
           HOSTED_HTTP_STATUS.OK,
         );
 
-        assert.equal(workspaceId, target.id);
+        expect(workspaceId).toBe(target.id);
 
         const workspaces = yield* workspacesOf(seams, github, ada);
-        assert.equal(githubOf(workspaces, source.id), null);
-        assert.deepEqual(githubOf(workspaces, target.id), { login: "acme", active: true });
+        expect(githubOf(workspaces, source.id)).toBe(null);
+        expect(githubOf(workspaces, target.id)).toEqual({ login: "acme", active: true });
       }).pipe(Effect.provide(database));
     }),
 );
