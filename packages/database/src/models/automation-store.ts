@@ -1,3 +1,5 @@
+import { BOOT_PHASE } from "@repo/features/agent-boot";
+import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
 import { AGENT_BRIEF, AGENT_MACHINE, type AgentRunsOnRequest } from "@repo/features/agent-wire";
 import type { StoredAutomationPreset } from "@repo/features/automation-presets";
 import {
@@ -29,7 +31,7 @@ import {
 } from "@repo/features/automation-wire";
 import type { TriggerEvent, TriggerProvider } from "@repo/features/trigger-catalog";
 import { failureKind } from "@repo/runtime/effect";
-import { TURN_OPEN, TURN_STATUS } from "@repo/wire";
+import { TURN_STATUS, TURN_UNFINISHED } from "@repo/wire";
 import {
   and,
   asc,
@@ -635,17 +637,31 @@ const findDailyRuns = SqlSchema.findAll({
           .from(laterAgentRun)
           .where(
             and(
-              eq(laterAgentRun.automationId, automationRun.automationId),
               eq(laterAgentRun.agentId, automationRun.agentId),
               sql`(${laterAgentRun.firedAt}, ${laterAgentRun.id}) > (${automationRun.firedAt}, ${automationRun.id})`,
             ),
           ),
       );
 
-      const openTurn = sql`${latestTurn.status} in (${sql.join(
-        TURN_OPEN.map((each) => sql`${each}`),
+      const unfinishedTurn = sql`${latestTurn.status} in (${sql.join(
+        TURN_UNFINISHED.map((each) => sql`${each}`),
         sql`, `,
       )})`;
+
+      const bootStarting = sql`${agentBootTable.phase} in (${sql.join(
+        [BOOT_PHASE.STARTING, BOOT_PHASE.BUILDING, BOOT_PHASE.HANDING_OFF].map(
+          (each) => sql`${each}`,
+        ),
+        sql`, `,
+      )})`;
+
+      const bootFailed = eq(agentBootTable.phase, BOOT_PHASE.FAILED);
+
+      const startupGraceEnd = sql`${agentTable.createdAt} + (${STARTING_GRACE_MILLIS} * interval '1 millisecond')`;
+
+      const withinGrace = and(isNull(agentBootTable.phase), sql`now() < ${startupGraceEnd}`);
+
+      const pastGrace = and(isNull(agentBootTable.phase), sql`now() >= ${startupGraceEnd}`);
 
       const startedActive = and(
         eq(automationRun.status, AUTOMATION_RUN_STATUS.STARTED),
@@ -655,15 +671,17 @@ const findDailyRuns = SqlSchema.findAll({
       const startedInProgress = and(
         startedActive,
         or(
-          and(isNotNull(latestTurn.id), openTurn, isNull(latestTurn.cancelRequestedAt)),
-          and(isNull(latestTurn.id), isNotNull(agentTable.id), isNull(automationRun.settledAt)),
+          and(isNotNull(latestTurn.id), unfinishedTurn, isNull(latestTurn.cancelRequestedAt)),
+          and(isNull(latestTurn.id), isNotNull(agentTable.id), or(bootStarting, withinGrace)),
         ),
       );
 
       const startedFailed = and(
         startedActive,
-        isNotNull(latestTurn.id),
-        eq(latestTurn.status, TURN_STATUS.FAILED),
+        or(
+          and(isNotNull(latestTurn.id), eq(latestTurn.status, TURN_STATUS.FAILED)),
+          and(isNull(latestTurn.id), isNotNull(agentTable.id), or(bootFailed, pastGrace)),
+        ),
       );
 
       const isSkipped = eq(automationRun.status, AUTOMATION_RUN_STATUS.SKIPPED);
@@ -691,6 +709,7 @@ const findDailyRuns = SqlSchema.findAll({
         })
         .from(automationRun)
         .leftJoin(agentTable, and(eq(agentTable.id, automationRun.agentId), agentVisibleTo(userId)))
+        .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
         .leftJoinLateral(latestTurn, sql`true`)
         .where(
           and(

@@ -470,16 +470,6 @@ export const AUTOMATION_RUN_STATUS = {
 export type AutomationRunStatus =
   (typeof AUTOMATION_RUN_STATUS)[keyof typeof AUTOMATION_RUN_STATUS];
 
-export const AUTOMATION_RUN_OUTCOME = {
-  SUCCEEDED: "succeeded",
-  FAILED: "failed",
-  SKIPPED: "skipped",
-  IN_PROGRESS: "in-progress",
-} as const;
-
-export type AutomationRunOutcome =
-  (typeof AUTOMATION_RUN_OUTCOME)[keyof typeof AUTOMATION_RUN_OUTCOME];
-
 export const AUTOMATION_RUN_REASON = {
   CONCURRENCY: "concurrency",
   DAILY_CAP: "daily-cap",
@@ -689,7 +679,7 @@ export const automationDaySchema = EffectSchema.String.check(
   EffectSchema.isPattern(AUTOMATION_DAY_PATTERN),
 );
 
-export const automationRunDailyDaySchema = EffectSchema.Struct({
+const automationRunDailyDaySchema = EffectSchema.Struct({
   day: EffectSchema.String,
   succeeded: countedNumber,
   failed: countedNumber,

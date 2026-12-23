@@ -5,6 +5,7 @@ import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { readAgent } from "@repo/database/models/agent-store";
 import { readAgentOriginsUngated } from "@repo/database/models/origins";
 import { ORIGIN_KIND } from "@repo/database/origin-vocabulary";
+import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { member as memberTable } from "@repo/database/schemas/auth";
 import {
   automationRun as automationRunTable,
@@ -21,6 +22,7 @@ import {
   startTask,
 } from "@repo/database/testing";
 import { automationPath, HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
+import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { AGENT_FAILURE, AGENT_STATUS } from "@repo/features/agent-wire";
 import {
   AUTOMATION_RUNS_READ,
@@ -1445,6 +1447,88 @@ it.layer(getTestDB())("the automation routes", (it) => {
         const from = dayKey(new Date(todayStart - 3 * dayMs));
         const to = dayKey(new Date(todayStart));
 
+        const startRun = () =>
+          Effect.map(
+            ask(automationRunPath(automation.id), owner, {
+              method: "POST",
+              body: { idempotencyKey: randomUUID() },
+            }),
+            (answer) =>
+              readAnswer(automationRunAnswerSchema, HOSTED_HTTP_STATUS.CREATED, answer).run,
+          );
+
+        const startingRun = yield* startRun();
+        const bootFailedRun = yield* startRun();
+        const pausedRun = yield* startRun();
+        const failedTurnRun = yield* startRun();
+
+        const startingAgent = Option.getOrThrow(
+          yield* readAgent(owner, startingRun.agent?.id ?? ""),
+        );
+
+        const bootFailedAgent = Option.getOrThrow(
+          yield* readAgent(owner, bootFailedRun.agent?.id ?? ""),
+        );
+
+        const pausedAgent = Option.getOrThrow(yield* readAgent(owner, pausedRun.agent?.id ?? ""));
+
+        const failedTurnAgent = Option.getOrThrow(
+          yield* readAgent(owner, failedTurnRun.agent?.id ?? ""),
+        );
+
+        const deadlineAt = new Date(now + 60_000);
+
+        yield* Database.use((tx) => tx.delete(turns).where(eq(turns.userId, owner)));
+
+        yield* Database.use((tx) =>
+          tx
+            .insert(agentBootTable)
+            .values([
+              {
+                agentId: startingAgent.id,
+                phase: BOOT_PHASE.STARTING,
+                phaseAt: new Date(now),
+                deadlineAt,
+              },
+              {
+                agentId: bootFailedAgent.id,
+                phase: BOOT_PHASE.FAILED,
+                phaseAt: new Date(now),
+                deadlineAt,
+              },
+            ])
+            .onConflictDoUpdate({
+              target: agentBootTable.agentId,
+              set: { phase: BOOT_PHASE.FAILED },
+            }),
+        );
+
+        yield* Database.use((tx) =>
+          tx
+            .update(agentBootTable)
+            .set({ phase: BOOT_PHASE.STARTING })
+            .where(eq(agentBootTable.agentId, startingAgent.id)),
+        );
+
+        yield* Database.use((tx) =>
+          tx.insert(turns).values([
+            {
+              userId: owner,
+              conversationId: pausedAgent.conversationId,
+              origin: TURN_ORIGIN.TYPED,
+              status: TURN_STATUS.PAUSED,
+            },
+            {
+              userId: owner,
+              conversationId: failedTurnAgent.conversationId,
+              origin: TURN_ORIGIN.TYPED,
+              status: TURN_STATUS.FAILED,
+              failure: TURN_FAILURE.MODEL,
+              settledAt: new Date(now),
+            },
+          ]),
+        );
+
         const answer = readAnswer(
           automationRunDailyAnswerSchema,
           HOSTED_HTTP_STATUS.OK,
@@ -1456,6 +1540,7 @@ it.layer(getTestDB())("the automation routes", (it) => {
         expect(answer.days).toEqual([
           { day: dayKey(dayTwoAgo), succeeded: 1, failed: 1, skipped: 1, inProgress: 0 },
           { day: dayKey(dayOneAgo), succeeded: 0, failed: 0, skipped: 0, inProgress: 1 },
+          { day: dayKey(new Date(todayStart)), succeeded: 0, failed: 2, skipped: 0, inProgress: 2 },
         ]);
 
         const outsiderRead = yield* ask(

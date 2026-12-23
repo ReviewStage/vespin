@@ -43,9 +43,7 @@ const RUN_OUTCOME_SERIES = [
   { key: "inProgress", label: "In progress", fill: "var(--ui-color-working)" },
 ] as const;
 
-export function dailyRunChartRows(
-  answer: AutomationRunDailyAnswer,
-): readonly AutomationRunDailyDay[] {
+function dailyRunChartRows(answer: AutomationRunDailyAnswer): readonly AutomationRunDailyDay[] {
   const byDay = new Map(answer.days.map((row) => [row.day, row]));
 
   const days = rangeDays(
@@ -61,7 +59,7 @@ function activeOutcomeSeries(rows: readonly AutomationRunDailyDay[]) {
   return RUN_OUTCOME_SERIES.filter((each) => rows.some((row) => row[each.key] > 0));
 }
 
-export function AutomationRunsChartSkeleton(): React.JSX.Element {
+function AutomationRunsChartSkeleton(): React.JSX.Element {
   return (
     <Card>
       <SkeletonRegion label={WORDS.READING}>

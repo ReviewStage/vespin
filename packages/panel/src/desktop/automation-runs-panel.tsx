@@ -8,6 +8,7 @@ import {
   NO_RUNS_WORDS,
 } from "@repo/features/automation-list-model";
 import { AUTOMATION_FIRING, type AutomationRunSummary } from "@repo/features/automation-wire";
+import { type DayRange, dayOf } from "@repo/features/day-range";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { GLYPH_STATE, type GlyphState } from "@repo/features/glyph-state";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
@@ -55,7 +56,7 @@ import { useLinkItems, useOpenInTab } from "../copy-link-item.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
 import { centerWithin, scrollerOf } from "../scroll-within.js";
-import { defaultUsageRange, UsageRangePicker, usageToday } from "../settings/usage-range.js";
+import { defaultUsageRange, UsageRangePicker } from "../settings/usage-range.js";
 import { stateEndMark } from "../state-glyph.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { type MenuAction, rowMenu } from "./action-menu.js";
@@ -275,15 +276,17 @@ function RunsBody({
   onReplay,
 }: RunsShown & { headed: boolean }): React.JSX.Element {
   const now = useMinute();
-  const [today] = useState(usageToday);
-  const [range, setRange] = useState(() => defaultUsageRange(today));
+  const today = dayOf(new Date(now));
+  const [pickedRange, setPickedRange] = useState<DayRange | undefined>(undefined);
+  const range = pickedRange ?? defaultUsageRange(today);
   const runsScroll = useRef<HTMLDivElement>(null);
   usePlaceKept(runsScroll, KEPT_SCROLL.AUTOMATION_RUNS, automationId);
   const reached = runs !== undefined && "runs" in runs ? runs.runs.at(-1)?.id : undefined;
+  const latestRun = runs !== undefined && "runs" in runs ? runs.runs[0] : undefined;
 
   const hasRuns = runs !== undefined && "runs" in runs && runs.runs.length > 0;
   const chartShown = created && automationId !== undefined && (runs === undefined || hasRuns);
-  const daily = useAutomationRunsDaily(chartShown ? automationId : undefined, range);
+  const daily = useAutomationRunsDaily(chartShown ? automationId : undefined, range, latestRun);
 
   const linkedDrawn =
     runs !== undefined && "runs" in runs && runs.runs.some((run) => run.id === linkedRun);
@@ -301,12 +304,12 @@ function RunsBody({
               Runs
             </Text>
             {chartShown ? (
-              <UsageRangePicker range={range} today={today} onRange={setRange} />
+              <UsageRangePicker range={range} today={today} onRange={setPickedRange} />
             ) : null}
           </div>
         ) : chartShown ? (
           <div className="automation-runs-range flex justify-end px-ui-2">
-            <UsageRangePicker range={range} today={today} onRange={setRange} />
+            <UsageRangePicker range={range} today={today} onRange={setPickedRange} />
           </div>
         ) : null}
         {chartShown ? (
