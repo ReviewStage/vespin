@@ -6,7 +6,12 @@ import { HOSTS_READ } from "@repo/features/host-live";
 import { and, eq, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { installScriptUrlOf } from "../../agents/hosts-procedures.js";
-import { bindLiveRead, liveRowsStatement, WHOLE_ON_MOVE } from "../live-read-binding.js";
+import {
+  bindLiveRead,
+  liveRowsStatement,
+  QUIET_LOOK,
+  WHOLE_ON_MOVE,
+} from "../live-read-binding.js";
 
 const pairingLapsesAt: SQL<Date | null> = sql`(select ${hostPairing.expiresAt} from ${hostPairing} where ${eq(hostPairing.deviceId, device.id)} limit 1)`;
 
@@ -16,6 +21,7 @@ const away: SQL<boolean> = sql<boolean>`${device.awayAt} is not null`;
 
 export const hostsRead = bindLiveRead(HOSTS_READ, {
   reads: [deviceSync, hostPairingSync],
+  look: QUIET_LOOK,
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
   delta: WHOLE_ON_MOVE,
   statements: ({ userId }) => ({

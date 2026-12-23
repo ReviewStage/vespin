@@ -63,6 +63,7 @@ import {
 export const HOSTED_DEADLINE = {
   USUAL: "usual",
   HELD: "held",
+  LIVE: "live",
   WHOLE: "whole",
   STEER: "steer",
   START: "start",
@@ -73,10 +74,11 @@ export const HOSTED_DEADLINE = {
 
 export type HostedDeadline = (typeof HOSTED_DEADLINE)[keyof typeof HOSTED_DEADLINE];
 
-const HELD_TRIP_MS = 10_000;
+const LIVE_TRIP_MS = 10_000;
 
 const LONG_DEADLINE_MS = {
-  [HOSTED_DEADLINE.HELD]: Duration.toMillis(LIVE_READ_HOLD) + HELD_TRIP_MS,
+  [HOSTED_DEADLINE.HELD]: 35_000,
+  [HOSTED_DEADLINE.LIVE]: Duration.toMillis(LIVE_READ_HOLD) + LIVE_TRIP_MS,
   [HOSTED_DEADLINE.WHOLE]: 60_000,
   [HOSTED_DEADLINE.STEER]: 45_000,
   [HOSTED_DEADLINE.START]: 120_000,

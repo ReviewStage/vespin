@@ -1,13 +1,23 @@
 import { expect, it } from "@effect/vitest";
 import { fixedBearer, HOSTED_SERVICE_PATH } from "@repo/features";
 import { CLIENT_PLATFORM, HOSTED_API_VERSION } from "@repo/features/client-identity";
-import { type LiveSocketAsk, liveSocketAskSchema } from "@repo/features/live-wire";
+import { LIVE_READ_HOLD, type LiveSocketAsk, liveSocketAskSchema } from "@repo/features/live-wire";
 import type {
   OpenTerminalSocket,
   TerminalSocketArrival,
   TerminalSocketOpening,
 } from "@repo/features/relay-socket";
-import { type Cause, Deferred, Effect, Fiber, Latch, Queue, Schema, Stream } from "effect";
+import {
+  type Cause,
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  Latch,
+  Queue,
+  Schema,
+  Stream,
+} from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 import { liveSocketClient } from "./live-socket.js";
@@ -194,7 +204,7 @@ it.effect(
         expect(http.asked.length, "no read went over HTTP while the socket rotated").toBe(1);
 
         expect(first.state.closed).toBe(false);
-        yield* TestClock.adjust("40 seconds");
+        yield* TestClock.adjust(Duration.sum(LIVE_READ_HOLD, Duration.seconds(15)));
         expect(first.state.closed, "the rotated socket is closed once drained").toBe(true);
 
         yield* TestClock.adjust("800 seconds");
