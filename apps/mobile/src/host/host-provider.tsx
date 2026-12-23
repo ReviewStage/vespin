@@ -44,7 +44,6 @@ import {
   followAppStateInto,
   latestAppState,
 } from "./app-state-query.js";
-import { busyAccountAnswer, busyAccountAt } from "./busy-account-server.js";
 import {
   deviceSeams,
   hostStateRoot,
@@ -372,14 +371,15 @@ export function useWholeListRead(): boolean {
   return begun || settled;
 }
 
-function busyAccountStub(): StubAnswer | undefined {
+async function busyAccountStub(): Promise<StubAnswer | undefined> {
   if (!launchBusyAccount()) return undefined;
+  const { busyAccountAnswer, busyAccountAt } = await import("../dev/busy-account-server.js");
   const origin = launchBusyAccountOrigin();
 
   return origin === undefined ? busyAccountAnswer : busyAccountAt(origin);
 }
 
-function launchOptions(): MobileHostStartOptions {
+async function launchOptions(): Promise<MobileHostStartOptions> {
   const device = deviceSeams();
 
   const base = {
@@ -412,7 +412,7 @@ function launchOptions(): MobileHostStartOptions {
   };
 
   if (!launchStubsAuthServer()) return { ...base, device };
-  standStubAuthServer(busyAccountStub());
+  standStubAuthServer(await busyAccountStub());
 
   return {
     ...base,
@@ -422,6 +422,10 @@ function launchOptions(): MobileHostStartOptions {
       openSocket: () => Effect.succeed({ unreachable: true }),
     },
   };
+}
+
+async function startHost(): Promise<StandingMobileHost> {
+  return startMobileHost(await launchOptions());
 }
 
 const INDEX_IDLE_TIMEOUT_MS = 2_000;
@@ -489,7 +493,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
       });
     };
 
-    startMobileHost(launchOptions()).then(
+    startHost().then(
       async (host) => {
         started = host;
         noteLaunchPhase(LAUNCH_PHASE.STARTED);
