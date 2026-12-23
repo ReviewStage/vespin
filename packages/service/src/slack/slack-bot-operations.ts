@@ -52,21 +52,6 @@ function withTxid(slackBot: WorkspaceSlackBot, txid: Option.Option<string>): Wor
   });
 }
 
-const connectedWorkspace = Effect.fn("web/slackBotConnected")(function* (
-  userId: string,
-  workspaceId: string,
-) {
-  const workspace = yield* managedWorkspace(userId, workspaceId);
-  const installation = yield* hostedStoreOrUnavailable(workspaceSlackInstallation(workspace.id));
-
-  if (Option.isNone(installation)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  const { configured, forWorkspace } = yield* SlackBot;
-
-  if (!configured) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-
-  return { workspace, bot: yield* forWorkspace(workspace.id) };
-});
-
 export const readSlackBot = Effect.fn("web/readSlackBot")(function* (
   userId: string,
   workspaceId: string,
@@ -122,20 +107,16 @@ export const setSlackNotifications = Effect.fn("web/setSlackNotifications")(func
   return { ...(yield* workspaceSlackBot(workspace)), txid };
 });
 
-export const setSlackDefaultRepository = Effect.fn("web/setSlackDefaultRepository")(function* (
+export const connectedSlackBot = Effect.fn("web/connectedSlackBot")(function* (
   userId: string,
   workspaceId: string,
 ): Effect.fn.Return<WorkspaceSlackBot, HostedRefusal, SlackBotServices> {
-  const { workspace } = yield* connectedWorkspace(userId, workspaceId);
+  const workspace = yield* managedWorkspace(userId, workspaceId);
+  const installation = yield* hostedStoreOrUnavailable(workspaceSlackInstallation(workspace.id));
 
-  return yield* workspaceSlackBot(workspace);
-});
+  if (Option.isNone(installation)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-export const changeSlackChannel = Effect.fn("web/changeSlackChannel")(function* (
-  userId: string,
-  workspaceId: string,
-): Effect.fn.Return<WorkspaceSlackBot, HostedRefusal, SlackBotServices> {
-  const { workspace } = yield* connectedWorkspace(userId, workspaceId);
+  if (!(yield* SlackBot).configured) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
 
   return yield* workspaceSlackBot(workspace);
 });
