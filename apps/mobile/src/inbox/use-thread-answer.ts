@@ -1,22 +1,14 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
 import { AGENT_KIND, type AgentAttachment } from "@repo/features/agent-wire";
-import type { ComposerDraftClear } from "@repo/features/composer-draft-clear";
 import {
   type AgentDraftPicks,
   type AgentDraftPlace,
   type DraftPicks,
   type InboxDraftPlace,
-  inboxDraftClearedFromCloud,
-  inboxDraftFromCloud,
-  sameInboxCloudContent,
   withLocalAttachmentMarkers,
 } from "@repo/features/composer-draft-sync";
-import {
-  COMPOSER_DRAFT_PLACE,
-  type ComposerDraftRow,
-  composerDraftPlaceKey,
-} from "@repo/features/composer-draft-wire";
+import { COMPOSER_DRAFT_PLACE, composerDraftPlaceKey } from "@repo/features/composer-draft-wire";
 import { draftHasContent, type ListedComposerDraft } from "@repo/features/drafts-sent-model";
 import { missingWords } from "@repo/features/inbox-ask-words";
 import { type InboxFields, type InboxRow, inboxRowOf } from "@repo/features/inbox-digest";
@@ -112,15 +104,14 @@ import {
   keptDraft,
   keptPicks,
   keptPictures,
-  type LocalDraftsSnapshot,
   lapseThreadPicks,
+  NO_LOCAL_DRAFTS,
   standingPicks,
   tellThreadBox,
 } from "../agents/composer-drafts.js";
-import { composerDraftSync } from "../composer-draft-sync.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { keepDraftFiles } from "../kept-draft-files.js";
+import { type KeptDraftWords, keepDraftFiles, listedDraftsKept } from "../kept-draft-files.js";
 import { replyLetGo, replyPressed } from "../reply-drawn.js";
 import { registerShakeUndo } from "../shake-undo/shake-undo.js";
 import { donateManagerSuggestion } from "../share-suggestion.js";
@@ -203,7 +194,6 @@ interface ReplySent {
   readonly attachments: readonly AgentAttachment[];
   readonly answers?: InboxAnswers | undefined;
   readonly revision?: number | undefined;
-  readonly clearsDraft?: ComposerDraftClear | undefined;
 }
 
 function sentWords({ text, attachments, answers }: ReplySent): string {
@@ -242,15 +232,12 @@ const sends = heldValue<ReadonlyMap<string, ThreadSends>>(new Map());
 
 const NO_THREAD = heldValue(NOTHING_HELD);
 
-const EMPTY_LOCAL_INBOX_DRAFTS: LocalDraftsSnapshot = { drafts: [], cleared: new Map() };
-
 const inboxDraftMeta = new Map<
   string,
   {
     readonly place: InboxDraftPlace;
     readonly revision?: number | undefined;
     readonly updatedAt: number;
-    readonly workspaceId?: string | undefined;
   }
 >();
 
@@ -369,9 +356,9 @@ function revisionAt(place: AskPlace): number | undefined {
     : inboxDraftMeta.get(place.itemId)?.revision;
 }
 
-const clearedInboxAt = new Map<string, number>();
+const localInboxDrafts = heldValue<readonly ListedComposerDraft[]>(NO_LOCAL_DRAFTS);
 
-const localInboxDrafts = heldValue<LocalDraftsSnapshot>(EMPTY_LOCAL_INBOX_DRAFTS);
+const keepListedInboxDrafts = listedDraftsKept();
 
 const NO_INBOX_DRAFT_AGENTS: ReadonlySet<string> = new Set();
 
@@ -406,8 +393,18 @@ function keepInboxFiles(): void {
   }
 }
 
-export function inboxDraftFiles(itemId: string): readonly AgentAttachment[] {
-  return threads.get(itemId)?.read().draft.attachments ?? [];
+export function restoreKeptInboxDraft(place: InboxDraftPlace, kept: KeptDraftWords): void {
+  const { text, choices, values, steps, press, revision, updatedAt } = kept;
+
+  if (!inboxDraftIsEmpty(ownHeldOf(place.itemId).read().draft)) return;
+  inboxDraftMeta.set(place.itemId, { place, revision, updatedAt });
+
+  holdOwn(place.itemId, (was) => ({
+    ...was,
+    draft: { ...EMPTY_INBOX_DRAFT, note: text, choices, values, steps, press },
+  }));
+  publishLocalInboxDrafts();
+  foldAskDraft(place.itemId);
 }
 
 export function restoreKeptInboxFiles(
@@ -464,73 +461,32 @@ function forgetAskPlace(place: AskPlace): void {
   }
 
   inboxDraftMeta.delete(place.itemId);
-  clearedInboxAt.set(composerDraftPlaceKey(place), Date.now());
   publishLocalInboxDrafts();
 }
 
-function clearAskPlace(place: AskPlace, workspaceId: string | undefined): void {
-  forgetAskPlace(place);
-
-  if (workspaceId === undefined) return;
-
-  if (place.kind === COMPOSER_DRAFT_PLACE.AGENT)
-    composerDraftSync.clearAgentDraft(workspaceId, place);
-  else composerDraftSync.clearInboxDraft(workspaceId, place);
-}
-
-function sentAskPlace(place: AskPlace): ComposerDraftClear {
-  forgetAskPlace(place);
-
-  return place.kind === COMPOSER_DRAFT_PLACE.AGENT
-    ? composerDraftSync.clearAgentDraftOnSend(place)
-    : composerDraftSync.clearInboxDraftOnSend(place);
-}
-
-function noteAskDraft(
-  place: AskPlace,
-  draft: InboxDraft,
-  revision: number | undefined,
-  workspaceId: string | undefined,
-): void {
+function noteAskDraft(place: AskPlace, draft: InboxDraft, revision: number | undefined): void {
   if (place.kind === COMPOSER_DRAFT_PLACE.AGENT) {
     const picked = inboxDraftHasPicks(draft) ? { picks: picksOf(draft), revision } : undefined;
     keepPicks(place.agentId, place.thread, picked);
-
-    if (workspaceId !== undefined) {
-      composerDraftSync.noteAgentDraft(workspaceId, place, draft.note, draft.attachments, picked);
-    }
 
     return;
   }
 
   inboxDraftMeta.set(place.itemId, { place, revision, updatedAt: Date.now() });
-  clearedInboxAt.delete(composerDraftPlaceKey(place));
   publishLocalInboxDrafts();
-
-  if (workspaceId !== undefined) {
-    composerDraftSync.noteInboxDraft(workspaceId, place, draft, revision);
-  }
 }
 
-function syncAskDraftChange(
-  place: AskPlace,
-  draft: InboxDraft,
-  workspaceId: string | undefined,
-  revision: number | undefined,
-): void {
-  if (inboxDraftIsEmpty(draft)) clearAskPlace(place, workspaceId);
-  else noteAskDraft(place, draft, revision, workspaceId);
+function askDraftChanged(place: AskPlace, draft: InboxDraft, revision: number | undefined): void {
+  if (inboxDraftIsEmpty(draft)) forgetAskPlace(place);
+  else noteAskDraft(place, draft, revision);
 }
 
-function foldAskDraft(itemId: string, known?: string | undefined): void {
+function foldAskDraft(itemId: string): void {
   const at = askThreads.get(itemId);
   const item = askItems.get(itemId);
   const meta = inboxDraftMeta.get(itemId);
-  const workspaceId = known ?? meta?.workspaceId;
 
-  if (at === undefined || item === undefined || meta === undefined || workspaceId === undefined) {
-    return;
-  }
+  if (at === undefined || item === undefined || meta === undefined) return;
 
   const own = threads.get(itemId);
   const kept = own?.read().draft ?? EMPTY_INBOX_DRAFT;
@@ -553,40 +509,17 @@ function foldAskDraft(itemId: string, known?: string | undefined): void {
   if (own !== undefined) own.set({ ...own.read(), draft: EMPTY_INBOX_DRAFT });
   forgetAskPlace(meta.place);
 
-  composerDraftSync.clearInboxDraft(workspaceId, meta.place);
-
   if (inboxDraftIsEmpty(left)) return;
   keepAskDraft(at, folded);
-  noteAskDraft(at, folded, takesPicks ? meta.revision : revisionAt(at), workspaceId);
+  noteAskDraft(at, folded, takesPicks ? meta.revision : revisionAt(at));
 }
 
-export function placeThreadAsks(
-  items: readonly InboxItem[],
-  workspaceOf: (agentId: string) => string | undefined,
-): void {
+export function placeThreadAsks(items: readonly InboxItem[]): void {
   for (const item of items) {
-    if (threadAskOf(item) !== undefined) foldAskDraft(item.id, workspaceOf(item.agentId));
+    if (threadAskOf(item) !== undefined) foldAskDraft(item.id);
   }
 
-  lapseAskPicks(items, workspaceOf);
-}
-
-function lapseAskPicks(
-  items: readonly InboxItem[],
-  workspaceOf: (agentId: string) => string | undefined,
-): void {
-  for (const { agentId, thread } of lapseThreadPicks(items)) {
-    const workspaceId = workspaceOf(agentId);
-
-    if (workspaceId === undefined) continue;
-
-    composerDraftSync.lapseAgentDraft(workspaceId, {
-      kind: COMPOSER_DRAFT_PLACE.AGENT,
-      taskId: null,
-      agentId,
-      thread,
-    });
-  }
+  lapseThreadPicks(items);
 }
 
 function inboxDraftHasPicks(draft: InboxDraft): boolean {
@@ -613,19 +546,14 @@ function sameInboxPicks(one: InboxDraft, other: InboxDraft): boolean {
   );
 }
 
-function clearAskPicks(
-  itemId: string,
-  place: AskPlace,
-  workspaceId: string | undefined,
-  revision: number | undefined,
-): void {
+function clearAskPicks(itemId: string, place: AskPlace, revision: number | undefined): void {
   const current = heldNow(itemId).draft;
 
   if (!inboxDraftHasPicks(current)) return;
 
   const remaining = withoutInboxPicks(current);
   hold(itemId, (was) => ({ ...was, draft: remaining }));
-  syncAskDraftChange(place, remaining, workspaceId, revision);
+  askDraftChanged(place, remaining, revision);
 }
 
 function sameAgents(one: ReadonlySet<string>, other: ReadonlySet<string>): boolean {
@@ -658,20 +586,17 @@ function publishLocalInboxDrafts(): void {
   }
 
   keepInboxFiles();
+  keepListedInboxDrafts(entries);
   const drafting = new Set(entries.map((draft) => draft.place.agentId));
 
   if (!sameAgents(inboxDraftAgents.read(), drafting)) {
     inboxDraftAgents.set(drafting.size === 0 ? NO_INBOX_DRAFT_AGENTS : drafting);
   }
 
-  localInboxDrafts.set(
-    entries.length === 0 && clearedInboxAt.size === 0
-      ? EMPTY_LOCAL_INBOX_DRAFTS
-      : { drafts: entries, cleared: new Map(clearedInboxAt) },
-  );
+  localInboxDrafts.set(entries.length === 0 ? NO_LOCAL_DRAFTS : entries);
 }
 
-export function useLocalInboxDrafts(): LocalDraftsSnapshot {
+export function useLocalInboxDrafts(): readonly ListedComposerDraft[] {
   return useHeldValue(localInboxDrafts);
 }
 
@@ -684,9 +609,7 @@ export function useLocalInboxDraftAgents(): ReadonlySet<string> {
 }
 
 export function discardInboxDraft(place: InboxDraftPlace): void {
-  const placeKey = composerDraftPlaceKey(place);
   inboxDraftMeta.delete(place.itemId);
-  clearedInboxAt.set(placeKey, Date.now());
 
   holdOwn(place.itemId, (was) => ({ ...was, draft: EMPTY_INBOX_DRAFT, note: undefined }));
   publishLocalInboxDrafts();
@@ -868,41 +791,7 @@ export function pressFromNotification(press: ThreadPushPress): void {
   hold(press.itemId, (was) => ({ ...was, pressed: press }));
 }
 
-export function applyRemoteInboxDraft(
-  itemId: string,
-  row: ComposerDraftRow,
-  files?: readonly AgentAttachment[],
-): void {
-  if (row.place.kind === COMPOSER_DRAFT_PLACE.INBOX) {
-    inboxDraftMeta.set(itemId, {
-      place: row.place,
-      revision: row.revision ?? undefined,
-      updatedAt: row.updatedAt,
-      workspaceId: row.workspaceId,
-    });
-    clearedInboxAt.delete(composerDraftPlaceKey(row.place));
-  }
-
-  ownHeldOf(itemId);
-  holdOwn(itemId, (was) => {
-    const next = inboxDraftFromCloud(row, files ?? was.draft.attachments);
-
-    return sameInboxCloudContent(was.draft, next) ? was : { ...was, draft: next };
-  });
-  publishLocalInboxDrafts();
-  foldAskDraft(itemId);
-}
-
-export function clearRemoteInboxDraft(itemId: string): void {
-  holdOwn(itemId, (was) => {
-    const next = inboxDraftClearedFromCloud([]);
-
-    return sameInboxCloudContent(was.draft, next) ? was : { ...was, draft: next };
-  });
-  publishLocalInboxDrafts();
-}
-
-export function clearInboxDraftsOnSignOut(): void {
+export function clearInboxDrafts(): void {
   askThreads.clear();
   askItems.clear();
   askDrafts.clear();
@@ -911,12 +800,18 @@ export function clearInboxDraftsOnSignOut(): void {
   threads.clear();
   shownThreads.clear();
   inboxDraftMeta.clear();
-  clearedInboxAt.clear();
-  keptInboxFiles.clear();
-  inboxDraftAgents.set(NO_INBOX_DRAFT_AGENTS);
-  localInboxDrafts.set(EMPTY_LOCAL_INBOX_DRAFTS);
+  publishLocalInboxDrafts();
   sends.set(new Map());
   refusedMessagesKept.clear();
+}
+
+export function useInboxDraftsSignOut(signedIn: boolean): void {
+  const wasSignedIn = useRef(signedIn);
+
+  useEffect(() => {
+    if (wasSignedIn.current && !signedIn) clearInboxDrafts();
+    wasSignedIn.current = signedIn;
+  }, [signedIn]);
 }
 
 function useReader(): InboxReader | undefined {
@@ -1251,17 +1146,9 @@ export function useThreadAnswer(
 
   useEffect(() => {
     if (threadPlace === undefined) return;
-    foldAskDraft(itemId, workspaceId);
-    lapseAskPicks([item], () => workspaceId);
-  }, [itemId, threadPlace, workspaceId, item]);
-
-  useEffect(
-    () => () =>
-      threadPlace === undefined
-        ? composerDraftSync.flushInboxDraft(itemId)
-        : composerDraftSync.flushAgentDraft(threadPlace.agentId, threadPlace.thread),
-    [itemId, threadPlace],
-  );
+    foldAskDraft(itemId);
+    lapseThreadPicks([item]);
+  }, [itemId, threadPlace, item]);
 
   const onDraft = useCallback(
     (next: InboxDraft | ((now: InboxDraft) => InboxDraft)) => {
@@ -1291,15 +1178,10 @@ export function useThreadAnswer(
             ? prevRevision
             : item.revision;
 
-        noteAskDraft(
-          draftPlace,
-          nextDraft,
-          nextRevision,
-          sameInboxCloudContent(prevDraft, nextDraft) ? undefined : workspaceId,
-        );
+        noteAskDraft(draftPlace, nextDraft, nextRevision);
       }
     },
-    [itemId, item.revision, workspaceId, draftPlace],
+    [itemId, item.revision, draftPlace],
   );
 
   const refuse = (key: string, sent: InboxDraft, words: string) => {
@@ -1379,7 +1261,6 @@ export function useThreadAnswer(
       files: sent.attachments.length,
       answers: sent.answers,
       revision: sent.revision,
-      clearsDraft: sent.clearsDraft,
       at,
     };
 
@@ -1393,7 +1274,6 @@ export function useThreadAnswer(
           ...(sent.attachments.length === 0 ? undefined : { attachments: [...sent.attachments] }),
           ...(sent.answers === undefined ? undefined : { answers: sent.answers }),
           ...(sent.revision === undefined ? undefined : { revision: sent.revision }),
-          ...(sent.clearsDraft === undefined ? undefined : { clearsDraft: sent.clearsDraft }),
           clientKey: key,
         }).then(
           (answer) => {
@@ -1466,13 +1346,14 @@ export function useThreadAnswer(
 
     if (clears) {
       hold(itemId, ({ edited: _sent, ...was }) => ({ ...was, draft: EMPTY_INBOX_DRAFT }));
+      forgetAskPlace(draftPlace);
     }
 
     sendReply(
-      clears ? { ...message, clearsDraft: sentAskPlace(draftPlace) } : message,
+      message,
       key,
       Date.now(),
-      fromBox ? undefined : () => clearAskPicks(itemId, draftPlace, workspaceId, item.revision),
+      fromBox ? undefined : () => clearAskPicks(itemId, draftPlace, item.revision),
     );
 
     return true;
@@ -1515,7 +1396,7 @@ export function useThreadAnswer(
           refuse(key, draft, words);
         },
         went: BUZZ.SUCCESS,
-        done: () => clearAskPicks(itemId, draftPlace, workspaceId, item.revision),
+        done: () => clearAskPicks(itemId, draftPlace, item.revision),
       },
     );
   };
@@ -1555,7 +1436,7 @@ export function useThreadAnswer(
     ).then((went) => {
       if (ours()) hold(itemId, (was) => ({ ...was, nodding: undefined }));
 
-      if (went && taken) clearAskPicks(itemId, draftPlace, workspaceId, item.revision);
+      if (went && taken) clearAskPicks(itemId, draftPlace, item.revision);
 
       if (!went || !taken) withdraw();
     });
@@ -1680,7 +1561,7 @@ export function useThreadAnswer(
     });
 
     if (clearedDraft !== undefined) {
-      syncAskDraftChange(draftPlace, clearedDraft, workspaceId, item.revision);
+      askDraftChanged(draftPlace, clearedDraft, item.revision);
     }
 
     startUnder(text, attachments, key);
@@ -1760,7 +1641,7 @@ export function useThreadAnswer(
           ? prevRevision
           : item.revision;
 
-      syncAskDraftChange(draftPlace, restoredDraft, workspaceId, nextRevision);
+      askDraftChanged(draftPlace, restoredDraft, nextRevision);
     }
 
     dropUndelivered(key);

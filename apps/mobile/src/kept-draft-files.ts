@@ -1,6 +1,74 @@
 import { type AgentAttachment, agentAttachmentsSchema } from "@repo/features/agent-wire";
-import { composerDraftPlaceSchema } from "@repo/features/composer-draft-wire";
-import { Schema } from "effect";
+import {
+  type ComposerDraftPlace,
+  composerDraftPlaceSchema,
+} from "@repo/features/composer-draft-wire";
+import type { ListedComposerDraft } from "@repo/features/drafts-sent-model";
+import { INBOX_REPLY, inboxFormValueSchema } from "@repo/features/inbox-wire";
+import { Equal, Schema } from "effect";
+
+export const keptDraftWordsSchema = Schema.Struct({
+  place: composerDraftPlaceSchema,
+  text: Schema.String,
+  choices: Schema.Array(Schema.String),
+  values: Schema.Array(inboxFormValueSchema),
+  steps: Schema.optional(Schema.Array(Schema.Number)),
+  press: Schema.optional(Schema.Literals(Object.values(INBOX_REPLY))),
+  revision: Schema.optional(Schema.Number),
+  updatedAt: Schema.Number,
+});
+
+export type KeptDraftWords = typeof keptDraftWordsSchema.Type;
+
+export interface DraftWordsKeeper {
+  readonly keep: (kept: KeptDraftWords) => void;
+  readonly drop: (place: ComposerDraftPlace) => void;
+  readonly read: () => readonly KeptDraftWords[];
+  readonly forget: () => void;
+}
+
+const NO_WORDS_KEEPER: DraftWordsKeeper = {
+  keep: () => undefined,
+  drop: () => undefined,
+  read: () => [],
+  forget: () => undefined,
+};
+
+let wordsKeeper = NO_WORDS_KEEPER;
+
+export function keepDraftWordsWith(next: DraftWordsKeeper): void {
+  wordsKeeper = next;
+}
+
+export function stopKeepingDraftWords(): void {
+  wordsKeeper = NO_WORDS_KEEPER;
+}
+
+export function readKeptDraftWords(): readonly KeptDraftWords[] {
+  return wordsKeeper.read();
+}
+
+export function forgetKeptDraftWords(): void {
+  wordsKeeper.forget();
+}
+
+export function listedDraftsKept(): (drafts: readonly ListedComposerDraft[]) => void {
+  let kept: ReadonlyMap<string, ListedComposerDraft> = new Map();
+
+  return (drafts) => {
+    const listed = new Map(drafts.map((draft) => [draft.placeKey, draft]));
+
+    for (const [placeKey, draft] of kept) {
+      if (!listed.has(placeKey)) wordsKeeper.drop(draft.place);
+    }
+
+    for (const [placeKey, draft] of listed) {
+      if (!Equal.equals(kept.get(placeKey), draft)) wordsKeeper.keep(draft);
+    }
+
+    kept = listed;
+  };
+}
 
 export const keptDraftFilesSchema = Schema.Struct({
   place: composerDraftPlaceSchema,

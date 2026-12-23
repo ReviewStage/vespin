@@ -3,10 +3,13 @@ import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { expect, it, vi } from "vitest";
 import {
   type DraftFilesKeeper,
+  type DraftWordsKeeper,
   forgetKeptUndeliveredFiles,
   type KeptDraftFiles,
+  type KeptDraftWords,
   type KeptUndeliveredFiles,
   keepDraftFilesWith,
+  keepDraftWordsWith,
   keepUndeliveredFiles,
   keepUndeliveredFilesWith,
   readKeptUndeliveredFiles,
@@ -15,12 +18,10 @@ import {
 } from "../kept-draft-files.js";
 import type { HeldPicture } from "../use-attached-pictures.js";
 import {
-  applyRemoteDraft,
-  applyRemotePicks,
-  clearRemoteDraft,
   clearSentAgentDraft,
   discardAgentDraft,
   followDraftsAccount,
+  heardAgentDraft,
   keepDraft,
   keepPicks,
   keepPictures,
@@ -31,7 +32,6 @@ import {
   localAgentDrafts,
   localDraftAgents,
   standingPicks,
-  subscribeRemoteAgentDraft,
 } from "./composer-drafts.js";
 
 it("opens the next account's composers empty after the last account signs out", () => {
@@ -62,75 +62,36 @@ it("opens the next account's composers empty after the last account signs out", 
   ]);
 });
 
-it("keeps local pictures under remote words, lays in another device's, and lets a remote clear take them", () => {
-  followDraftsAccount(true);
-
-  const picture: HeldPicture = {
-    id: "picture-b",
-    file: { name: "Picture 1", mediaType: "image/png", data: "iVBORw0KGgo=" },
-  };
-
-  const fromPhone: HeldPicture = {
-    id: "picture-phone",
-    file: { name: "Picture 2", mediaType: "image/png", data: "cGhvbmU=" },
-  };
-
-  keepPictures("agent-b", undefined, [picture]);
-
-  const heard: Array<readonly [string, readonly HeldPicture[] | undefined]> = [];
-
-  const stop = subscribeRemoteAgentDraft("agent-b", undefined, (words, pictures) =>
-    heard.push([words, pictures]),
-  );
-
-  applyRemoteDraft("agent-b", undefined, "From desktop");
-  expect(keptDraft("agent-b", undefined)?.words).toBe("From desktop [Picture 1] ");
-  expect(keptPictures("agent-b", undefined)).toEqual([picture]);
-
-  applyRemoteDraft("agent-b", undefined, "From desktop [Picture 1] [Picture 2] ", [
-    { id: "fresh", file: picture.file },
-    fromPhone,
-  ]);
-  expect(keptPictures("agent-b", undefined)).toEqual([picture, fromPhone]);
-
-  clearRemoteDraft("agent-b", undefined);
-  expect(keptDraft("agent-b", undefined)).toBeUndefined();
-  expect(keptPictures("agent-b", undefined)).toEqual([]);
-
-  expect(heard).toEqual([
-    ["From desktop [Picture 1] ", undefined],
-    ["From desktop [Picture 1] [Picture 2] ", [picture, fromPhone]],
-    ["", []],
-  ]);
-
-  stop();
-  followDraftsAccount(false);
-});
-
-it("lists local agent and thread drafts and records discarded keys", () => {
+it("lists local agent and thread drafts until each is deleted or sent, emptying an open box on delete", () => {
   followDraftsAccount(true);
   keepDraft("agent-c", undefined, { words: "Check metrics", laidFor: undefined });
   keepDraft("manager-c", "thread-1", { words: "Follow up on deploy", laidFor: undefined });
 
-  const listed = localAgentDrafts().drafts.map((d) => [d.placeKey, d.text]);
+  const listed = localAgentDrafts().map((d) => [d.placeKey, d.text]);
   expect(listed).toEqual([
     ["agent:agent-c", "Check metrics"],
     ["agent:manager-c:thread-1", "Follow up on deploy"],
   ]);
 
+  const heard: Array<readonly [string, readonly HeldPicture[] | undefined]> = [];
+
+  const stop = heardAgentDraft("agent-c", undefined, (words, pictures) =>
+    heard.push([words, pictures]),
+  );
+
   discardAgentDraft("agent-c", undefined);
-  expect(localAgentDrafts().drafts.map((d) => d.placeKey)).toEqual(["agent:manager-c:thread-1"]);
-  expect(localAgentDrafts().cleared.has("agent:agent-c")).toBe(true);
+  stop();
+  expect(heard).toEqual([["", []]]);
+  expect(localAgentDrafts().map((d) => d.placeKey)).toEqual(["agent:manager-c:thread-1"]);
   expect(keptDraft("agent-c", undefined)).toBeUndefined();
 
   clearSentAgentDraft("manager-c", "thread-1");
-  expect(localAgentDrafts().drafts).toEqual([]);
-  expect(localAgentDrafts().cleared.has("agent:manager-c:thread-1")).toBe(true);
+  expect(localAgentDrafts()).toEqual([]);
 
   followDraftsAccount(false);
 });
 
-it("holds a thread ask's picks beside the thread's words as one draft, gone with a send or a remote clear", () => {
+it("holds a thread ask's picks beside the thread's words as one draft, gone with a send", () => {
   followDraftsAccount(true);
   keepDraft("manager-f", "thread-1", { words: "Ship it Friday", laidFor: undefined });
   keepPicks("manager-f", "thread-1", {
@@ -139,7 +100,7 @@ it("holds a thread ask's picks beside the thread's words as one draft, gone with
   });
 
   expect(
-    localAgentDrafts().drafts.map(({ placeKey, text, choices, revision }) => ({
+    localAgentDrafts().map(({ placeKey, text, choices, revision }) => ({
       placeKey,
       text,
       choices,
@@ -160,11 +121,7 @@ it("holds a thread ask's picks beside the thread's words as one draft, gone with
     undefined,
   ]);
 
-  applyRemotePicks("manager-f", "thread-1", { picks: { choices: ["Monday"], values: [] } });
-  expect(localAgentDrafts().drafts.map((draft) => draft.choices)).toEqual([["Monday"]]);
-
-  clearRemoteDraft("manager-f", "thread-1");
-  expect(localAgentDrafts().drafts).toEqual([]);
+  expect(localAgentDrafts()).toEqual([]);
 
   followDraftsAccount(false);
 });
@@ -188,26 +145,20 @@ it("opens a thread's ask box on its kept picks only while the ask stands open at
   followDraftsAccount(false);
 });
 
-it("lets a thread's picks go once no ask in the thread stands open at their revision, naming only threads left empty", () => {
+it("lets a thread's picks go once no ask in the thread stands open at their revision, keeping its words", () => {
   followDraftsAccount(true);
   keepDraft("manager-g", "thread-1", { words: "Ship it", laidFor: undefined });
   keepPicks("manager-g", "thread-1", { picks: { choices: ["Friday"], values: [] }, revision: 2 });
 
   const asked = { agentId: "manager-g", chatThread: "thread-1", revision: 2 };
 
-  expect(lapseThreadPicks([{ ...asked, status: INBOX_STATUS.OPEN }])).toEqual([]);
+  lapseThreadPicks([{ ...asked, status: INBOX_STATUS.OPEN }]);
   expect(keptPicks("manager-g", "thread-1")?.revision).toBe(2);
 
-  expect(lapseThreadPicks([{ ...asked, status: INBOX_STATUS.ANSWERED }])).toEqual([]);
+  lapseThreadPicks([{ ...asked, status: INBOX_STATUS.ANSWERED }]);
   expect([keptDraft("manager-g", "thread-1")?.words, keptPicks("manager-g", "thread-1")]).toEqual([
     "Ship it",
     undefined,
-  ]);
-
-  keepDraft("manager-g", "thread-1", { words: " ", laidFor: undefined });
-  keepPicks("manager-g", "thread-1", { picks: { choices: ["Friday"], values: [] }, revision: 2 });
-  expect(lapseThreadPicks([{ ...asked, status: INBOX_STATUS.ANSWERED }])).toEqual([
-    { agentId: "manager-g", thread: "thread-1" },
   ]);
 
   followDraftsAccount(false);
@@ -232,54 +183,58 @@ it("keeps the drafted agents unchanged while typing, so a drafts count isn't red
   followDraftsAccount(false);
 });
 
-it("keeps remote draft timestamps untouched when re-keeping identical words on mount", () => {
-  followDraftsAccount(true);
-  applyRemoteDraft("agent-d", undefined, "From desktop");
+function deviceInMemory() {
+  const files = new Map<string, KeptDraftFiles>();
+  const words = new Map<string, KeptDraftWords>();
 
-  const before = localAgentDrafts().drafts.find((d) => d.placeKey === "agent:agent-d")?.updatedAt;
-  keepDraft("agent-d", undefined, { words: "From desktop", laidFor: undefined });
-  const after = localAgentDrafts().drafts.find((d) => d.placeKey === "agent:agent-d")?.updatedAt;
-
-  expect(before).toBe(0);
-  expect(after).toBe(0);
-
-  followDraftsAccount(false);
-});
-
-function keptInMemory() {
-  const kept = new Map<string, KeptDraftFiles>();
-  let forgotten = 0;
-
-  const keeper: DraftFilesKeeper = {
+  const filesKeeper: DraftFilesKeeper = {
     keep: (entry) => {
       const key = composerDraftPlaceKey(entry.place);
 
-      if (entry.files.length === 0) kept.delete(key);
-      else kept.set(key, entry);
+      if (entry.files.length === 0) files.delete(key);
+      else files.set(key, entry);
     },
-    read: () => [...kept.values()],
-    forget: () => {
-      kept.clear();
-      forgotten += 1;
-    },
+    read: () => [...files.values()],
+    forget: () => files.clear(),
   };
 
-  return { keeper, kept, forgotten: () => forgotten };
+  const wordsKeeper: DraftWordsKeeper = {
+    keep: (entry) => words.set(composerDraftPlaceKey(entry.place), entry),
+    drop: (place) => words.delete(composerDraftPlaceKey(place)),
+    read: () => [...words.values()],
+    forget: () => words.clear(),
+  };
+
+  return { files, words, filesKeeper, wordsKeeper };
 }
 
-async function relaunched(keeper: DraftFilesKeeper) {
+type Device = ReturnType<typeof deviceInMemory>;
+
+function keepOn(device: Device): void {
+  keepDraftFilesWith(device.filesKeeper);
+  keepDraftWordsWith(device.wordsKeeper);
+  followDraftsAccount(true);
+}
+
+async function relaunched(device: Device) {
   vi.resetModules();
-  const files = await import("../kept-draft-files.js");
+  const kept = await import("../kept-draft-files.js");
   const drafts = await import("./composer-drafts.js");
-  files.keepDraftFilesWith(keeper);
+  kept.keepDraftFilesWith(device.filesKeeper);
+  kept.keepDraftWordsWith(device.wordsKeeper);
   drafts.followDraftsAccount(true);
 
-  for (const { place, files: held, updatedAt } of files.readKeptDraftFiles()) {
+  for (const entry of kept.readKeptDraftWords()) {
+    if (entry.place.kind === COMPOSER_DRAFT_PLACE.AGENT)
+      drafts.restoreKeptDraft(entry.place, entry);
+  }
+
+  for (const { place, files, updatedAt } of kept.readKeptDraftFiles()) {
     if (place.kind !== COMPOSER_DRAFT_PLACE.AGENT) continue;
     drafts.restoreKeptPictures(
       place.agentId,
       place.thread,
-      held.map((file, at) => ({ id: `restored-${String(at)}`, file })),
+      files.map((file, at) => ({ id: `restored-${String(at)}`, file })),
       updatedAt,
     );
   }
@@ -287,40 +242,54 @@ async function relaunched(keeper: DraftFilesKeeper) {
   return drafts;
 }
 
-it("keeps a reply's pictures through a relaunch, and lets them go once it is sent", async () => {
-  const device = keptInMemory();
-  keepDraftFilesWith(device.keeper);
-  followDraftsAccount(true);
+it("restores a draft's words, picks, pictures, and time after a relaunch, keeps that time when its box opens, and restores nothing once it is sent", async () => {
+  const device = deviceInMemory();
+  let now = 1_000;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 1));
+  keepOn(device);
 
   const file = { name: "Picture 1", mediaType: "image/png", data: "iVBORw0KGgo=" } as const;
+  keepDraft("agent-e", undefined, { words: "Ship", laidFor: undefined });
+  keepDraft("agent-e", undefined, { words: "Ship it", laidFor: undefined });
   keepDraft("manager-e", "thread-e", { words: "Like this [Picture 1] ", laidFor: undefined });
   keepPictures("manager-e", "thread-e", [{ id: "picture-e", file }]);
+  keepPicks("manager-e", "thread-e", { picks: { choices: ["Friday"], values: [] }, revision: 2 });
+  const before = localAgentDrafts();
 
-  const after = await relaunched(device.keeper);
+  const after = await relaunched(device);
+  expect(after.localAgentDrafts()).toEqual(before);
+  expect(after.keptDraft("agent-e", undefined)?.words).toBe("Ship it");
   expect(after.keptPictures("manager-e", "thread-e").map((picture) => picture.file)).toEqual([
     file,
   ]);
-  expect(after.keptDraft("manager-e", "thread-e")?.words).toBe("[Picture 1] ");
-  expect(after.localAgentDrafts().drafts.map((draft) => draft.attachmentCount)).toEqual([1]);
+  expect(after.keptPicks("manager-e", "thread-e")).toMatchObject({
+    picks: { choices: ["Friday"] },
+    revision: 2,
+  });
 
+  after.keepPictures("manager-e", "thread-e", after.keptPictures("manager-e", "thread-e"));
+  expect(after.localAgentDrafts()).toEqual(before);
+
+  after.clearSentAgentDraft("agent-e", undefined);
   after.clearSentAgentDraft("manager-e", "thread-e");
-  expect(device.kept.size).toBe(0);
-  after.followDraftsAccount(false);
+  const last = await relaunched(device);
+  expect(last.localAgentDrafts()).toEqual([]);
+  clock.mockRestore();
+  followDraftsAccount(false);
 });
 
-it("forgets the pictures kept on the device when the account signs out", () => {
-  const device = keptInMemory();
-  keepDraftFilesWith(device.keeper);
-  followDraftsAccount(true);
+it("forgets the drafts kept on the device when the account signs out", () => {
+  const device = deviceInMemory();
+  keepOn(device);
 
+  keepDraft("agent-f", undefined, { words: "Like this [Picture 1] ", laidFor: undefined });
   keepPictures("agent-f", undefined, [
     { id: "picture-f", file: { name: "Picture 1", mediaType: "image/png", data: "iVBORw0KGgo=" } },
   ]);
-  expect(device.kept.size).toBe(1);
+  expect([device.words.size, device.files.size]).toEqual([1, 1]);
 
   followDraftsAccount(false);
-  expect(device.kept.size).toBe(0);
-  expect(device.forgotten()).toBe(1);
+  expect([device.words.size, device.files.size]).toEqual([0, 0]);
 });
 
 it("keeps undelivered reply attachments through a relaunch and clears them on drop or sign-out", () => {

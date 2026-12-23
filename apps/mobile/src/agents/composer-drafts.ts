@@ -1,18 +1,20 @@
 import {
   type AgentDraftPicks,
+  type AgentDraftPlace,
   withLocalAttachmentMarkers,
 } from "@repo/features/composer-draft-sync";
 import { COMPOSER_DRAFT_PLACE, composerDraftPlaceKey } from "@repo/features/composer-draft-wire";
 import { draftHasContent, type ListedComposerDraft } from "@repo/features/drafts-sent-model";
 import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
 import { useEffect, useSyncExternalStore } from "react";
-import { forgetKeptDraftFiles, keepDraftFiles } from "../kept-draft-files.js";
+import {
+  forgetKeptDraftFiles,
+  forgetKeptDraftWords,
+  type KeptDraftWords,
+  keepDraftFiles,
+  listedDraftsKept,
+} from "../kept-draft-files.js";
 import type { HeldPicture } from "../use-attached-pictures.js";
-
-export interface LocalDraftsSnapshot {
-  readonly drafts: readonly ListedComposerDraft[];
-  readonly cleared: ReadonlyMap<string, number>;
-}
 
 export interface UnsentDraft {
   readonly words: string;
@@ -31,11 +33,11 @@ const unsentReplyPicks = new Map<string, Map<string, AgentDraftPicks>>();
 
 const unsentUpdatedAt = new Map<string, number>();
 
-const clearedLocalAt = new Map<string, number>();
+export const NO_LOCAL_DRAFTS: readonly ListedComposerDraft[] = [];
 
-const EMPTY_LOCAL_DRAFTS: LocalDraftsSnapshot = { drafts: [], cleared: new Map() };
+let localAgentDraftsSnapshot = NO_LOCAL_DRAFTS;
 
-let localAgentDraftsSnapshot: LocalDraftsSnapshot = EMPTY_LOCAL_DRAFTS;
+const keepListedDrafts = listedDraftsKept();
 
 function agentDraftPlace(agentId: string, thread: string | undefined) {
   return {
@@ -50,7 +52,7 @@ function agentDraftKey(agentId: string, thread: string | undefined): string {
   return composerDraftPlaceKey(agentDraftPlace(agentId, thread));
 }
 
-function buildLocalAgentDrafts(): LocalDraftsSnapshot {
+function buildLocalAgentDrafts(): readonly ListedComposerDraft[] {
   const entries: ListedComposerDraft[] = [];
   const agents = new Set([...unsentWords.keys(), ...unsentPictures.keys()]);
 
@@ -113,16 +115,14 @@ function buildLocalAgentDrafts(): LocalDraftsSnapshot {
     }
   }
 
-  if (entries.length === 0 && clearedLocalAt.size === 0) return EMPTY_LOCAL_DRAFTS;
-
-  return { drafts: entries, cleared: new Map(clearedLocalAt) };
+  return entries.length === 0 ? NO_LOCAL_DRAFTS : entries;
 }
 
-type RemoteDraftListener = (words: string, pictures: readonly HeldPicture[] | undefined) => void;
+type DraftListener = (words: string, pictures: readonly HeldPicture[] | undefined) => void;
 
-const agentListeners = new Map<string, Set<RemoteDraftListener>>();
+const agentListeners = new Map<string, Set<DraftListener>>();
 
-const replyListeners = new Map<string, Map<string, Set<RemoteDraftListener>>>();
+const replyListeners = new Map<string, Map<string, Set<DraftListener>>>();
 
 let wasSignedIn = false;
 
@@ -175,8 +175,9 @@ function draftsChanged(): void {
   );
 
   localAgentDraftsSnapshot = buildLocalAgentDrafts();
+  keepListedDrafts(localAgentDraftsSnapshot);
 
-  const drafting = new Set(localAgentDraftsSnapshot.drafts.map((draft) => draft.place.agentId));
+  const drafting = new Set(localAgentDraftsSnapshot.map((draft) => draft.place.agentId));
 
   if (!sameMembers(draftedAgents, drafting)) {
     draftedAgents = drafting.size === 0 ? NO_DRAFTED : drafting;
@@ -195,11 +196,11 @@ export function useDraftedThreads(agentId: string): ReadonlySet<string> {
   return useSyncExternalStore(heardDrafts, () => draftedThreads.get(agentId) ?? NO_DRAFTED);
 }
 
-export function localAgentDrafts(): LocalDraftsSnapshot {
+export function localAgentDrafts(): readonly ListedComposerDraft[] {
   return localAgentDraftsSnapshot;
 }
 
-export function useLocalAgentDrafts(): LocalDraftsSnapshot {
+export function useLocalAgentDrafts(): readonly ListedComposerDraft[] {
   return useSyncExternalStore(heardDrafts, localAgentDrafts);
 }
 
@@ -211,7 +212,11 @@ export function useLocalDraftAgents(): ReadonlySet<string> {
   return useSyncExternalStore(heardDrafts, localDraftAgents);
 }
 
-function notifyRemote(
+export function useLocalPicksHeld(): boolean {
+  return useSyncExternalStore(heardDrafts, () => unsentReplyPicks.size > 0);
+}
+
+function tellBox(
   agentId: string,
   thread: string | undefined,
   words: string,
@@ -225,40 +230,13 @@ function notifyRemote(
   for (const listener of listeners) listener(words, pictures);
 }
 
-function samePictures(one: readonly HeldPicture[], other: readonly HeldPicture[]): boolean {
-  return one.length === other.length && one.every((picture, at) => picture === other[at]);
-}
-
-function remotePictures(
+export function heardAgentDraft(
   agentId: string,
   thread: string | undefined,
-  arrived: readonly HeldPicture[],
-): readonly HeldPicture[] | undefined {
-  const was = keptPictures(agentId, thread);
-
-  const pictures = arrived.map(
-    (picture) => was.find((held) => held.file === picture.file) ?? picture,
-  );
-
-  if (samePictures(was, pictures)) return undefined;
-
-  keepDraftFiles(
-    agentDraftPlace(agentId, thread),
-    pictures.map((picture) => picture.file),
-    Date.now(),
-  );
-  holdPictures(agentId, thread, pictures, agentDraftKey(agentId, thread));
-
-  return pictures;
-}
-
-export function subscribeRemoteAgentDraft(
-  agentId: string,
-  thread: string | undefined,
-  listener: RemoteDraftListener,
+  listener: DraftListener,
 ): () => void {
   if (thread === undefined) {
-    const held = agentListeners.get(agentId) ?? new Set<RemoteDraftListener>();
+    const held = agentListeners.get(agentId) ?? new Set<DraftListener>();
     held.add(listener);
     agentListeners.set(agentId, held);
 
@@ -269,8 +247,8 @@ export function subscribeRemoteAgentDraft(
     };
   }
 
-  const byThread = replyListeners.get(agentId) ?? new Map<string, Set<RemoteDraftListener>>();
-  const held = byThread.get(thread) ?? new Set<RemoteDraftListener>();
+  const byThread = replyListeners.get(agentId) ?? new Map<string, Set<DraftListener>>();
+  const held = byThread.get(thread) ?? new Set<DraftListener>();
   held.add(listener);
   byThread.set(thread, held);
   replyListeners.set(agentId, byThread);
@@ -282,39 +260,6 @@ export function subscribeRemoteAgentDraft(
 
     if (byThread.size === 0) replyListeners.delete(agentId);
   };
-}
-
-export function applyRemoteDraft(
-  agentId: string,
-  thread: string | undefined,
-  words: string,
-  arrived?: readonly HeldPicture[],
-): void {
-  const pictures = arrived === undefined ? undefined : remotePictures(agentId, thread, arrived);
-  const existing = keptDraft(agentId, thread);
-  const pictureNames = keptPictures(agentId, thread).map((picture) => picture.file.name);
-  const merged = withLocalAttachmentMarkers(words, pictureNames);
-
-  if (existing?.words === merged) {
-    if (pictures !== undefined) notifyRemote(agentId, thread, merged, pictures);
-
-    return;
-  }
-
-  keepDraftInternal(
-    agentId,
-    thread,
-    merged === "" && existing?.laidFor === undefined
-      ? undefined
-      : { words: merged, laidFor: existing?.laidFor },
-    false,
-  );
-  notifyRemote(agentId, thread, merged, pictures);
-}
-
-export function clearRemoteDraft(agentId: string, thread: string | undefined): void {
-  if (thread !== undefined) applyRemotePicks(agentId, thread, undefined);
-  applyRemoteDraft(agentId, thread, "", []);
 }
 
 function samePicks(one: AgentDraftPicks | undefined, other: AgentDraftPicks | undefined): boolean {
@@ -364,20 +309,14 @@ export function keepPicks(
 
   if (picked !== undefined) {
     unsentUpdatedAt.set(key, Date.now());
-    clearedLocalAt.delete(key);
   }
 
   draftsChanged();
 }
 
-export interface EmptiedThread {
-  readonly agentId: string;
-  readonly thread: string;
-}
-
 export function lapseThreadPicks(
   items: readonly Pick<InboxItem, "agentId" | "chatThread" | "revision" | "status">[],
-): readonly EmptiedThread[] {
+): void {
   const lapsed = [...unsentReplyPicks].flatMap(([agentId, byThread]) =>
     [...byThread].flatMap(([thread, { revision }]) => {
       const asked = items.filter((item) => item.agentId === agentId && item.chatThread === thread);
@@ -394,11 +333,6 @@ export function lapseThreadPicks(
   for (const { agentId, thread } of lapsed) holdPicks(agentId, thread, undefined);
 
   if (lapsed.length > 0) draftsChanged();
-
-  return lapsed.filter(
-    ({ agentId, thread }) =>
-      !hasWords(keptDraft(agentId, thread)?.words) && keptPictures(agentId, thread).length === 0,
-  );
 }
 
 export function standingPicks(
@@ -413,21 +347,8 @@ export function standingPicks(
     : undefined;
 }
 
-export function applyRemotePicks(
-  agentId: string,
-  thread: string,
-  picked: AgentDraftPicks | undefined,
-): void {
-  if (holdPicks(agentId, thread, picked)) draftsChanged();
-}
-
 export function tellThreadBox(agentId: string, thread: string): void {
-  notifyRemote(
-    agentId,
-    thread,
-    keptDraft(agentId, thread)?.words ?? "",
-    keptPictures(agentId, thread),
-  );
+  tellBox(agentId, thread, keptDraft(agentId, thread)?.words ?? "", keptPictures(agentId, thread));
 }
 
 export function keptDraft(agentId: string, thread: string | undefined): UnsentDraft | undefined {
@@ -458,13 +379,12 @@ export function clearSentAgentDraft(agentId: string, thread: string | undefined)
   }
 
   unsentUpdatedAt.delete(key);
-  clearedLocalAt.set(key, Date.now());
   draftsChanged();
 }
 
 export function discardAgentDraft(agentId: string, thread: string | undefined): void {
   clearSentAgentDraft(agentId, thread);
-  notifyRemote(agentId, thread, "");
+  tellBox(agentId, thread, "", []);
 }
 
 export function keepDraft(
@@ -489,7 +409,6 @@ function keepDraftInternal(
   if (wordsChanged) {
     if (nowWorded) {
       if (localEdit) unsentUpdatedAt.set(key, Date.now());
-      clearedLocalAt.delete(key);
     } else if (keptPictures(agentId, thread).length === 0 && !picksHeld(agentId, thread)) {
       unsentUpdatedAt.delete(key);
     }
@@ -543,7 +462,25 @@ export function keepPictures(
     );
   }
 
-  holdPictures(agentId, thread, pictures, key);
+  holdPictures(agentId, thread, pictures, key, !same);
+}
+
+export function restoreKeptDraft(place: AgentDraftPlace, kept: KeptDraftWords): void {
+  const { agentId, thread } = place;
+  const key = agentDraftKey(agentId, thread);
+
+  if (localAgentDraftsSnapshot.some((draft) => draft.placeKey === key)) return;
+  const { text, choices, values, steps, press, revision, updatedAt } = kept;
+  const picks = { choices, values, steps, press };
+  unsentUpdatedAt.set(key, updatedAt);
+
+  if (thread !== undefined && draftHasContent({ ...picks, text: "", attachmentCount: 0 })) {
+    holdPicks(agentId, thread, { picks, revision });
+  }
+
+  if (text !== "") keepDraftInternal(agentId, thread, { words: text, laidFor: undefined }, false);
+  draftsChanged();
+  tellBox(agentId, thread, text);
 }
 
 export function restoreKeptPictures(
@@ -555,7 +492,7 @@ export function restoreKeptPictures(
   if (pictures.length === 0 || keptPictures(agentId, thread).length > 0) return;
   const key = agentDraftKey(agentId, thread);
   const stamped = unsentUpdatedAt.get(key);
-  holdPictures(agentId, thread, pictures, key);
+  holdPictures(agentId, thread, pictures, key, false);
   unsentUpdatedAt.set(key, Math.max(updatedAt, stamped ?? 0));
   draftsChanged();
   const existing = keptDraft(agentId, thread);
@@ -567,7 +504,7 @@ export function restoreKeptPictures(
 
   if (existing?.words === words) return;
   keepDraftInternal(agentId, thread, { words, laidFor: existing?.laidFor }, false);
-  notifyRemote(agentId, thread, words);
+  tellBox(agentId, thread, words);
 }
 
 function holdPictures(
@@ -575,10 +512,10 @@ function holdPictures(
   thread: string | undefined,
   pictures: readonly HeldPicture[],
   key: string,
+  edited: boolean,
 ): void {
   if (pictures.length > 0) {
-    unsentUpdatedAt.set(key, Date.now());
-    clearedLocalAt.delete(key);
+    if (edited) unsentUpdatedAt.set(key, Date.now());
   } else if (!hasWords(keptDraft(agentId, thread)?.words) && !picksHeld(agentId, thread)) {
     unsentUpdatedAt.delete(key);
   }
@@ -603,17 +540,21 @@ function holdPictures(
   draftsChanged();
 }
 
+export function clearAgentDrafts(): void {
+  unsentWords.clear();
+  unsentReplies.clear();
+  unsentPictures.clear();
+  unsentReplyPictures.clear();
+  unsentReplyPicks.clear();
+  unsentUpdatedAt.clear();
+  draftsChanged();
+}
+
 export function followDraftsAccount(signedIn: boolean): void {
   if (wasSignedIn && !signedIn) {
+    forgetKeptDraftWords();
     forgetKeptDraftFiles();
-    unsentWords.clear();
-    unsentReplies.clear();
-    unsentPictures.clear();
-    unsentReplyPictures.clear();
-    unsentReplyPicks.clear();
-    unsentUpdatedAt.clear();
-    clearedLocalAt.clear();
-    draftsChanged();
+    clearAgentDrafts();
   }
 
   wasSignedIn = signedIn;

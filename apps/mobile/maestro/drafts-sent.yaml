@@ -7,6 +7,24 @@ env:
     clearState: true
     arguments:
       fixture: inbox
+      agent: 93f4b637-7e5a-4b19-a3c4-0f1e2d3c4b5a
+- extendedWaitUntil:
+    visible:
+      id: "composer-field"
+    timeout: 30000
+- tapOn:
+    id: "composer-field"
+- inputText: "Update the onboarding guide before Friday."
+- extendedWaitUntil:
+    visible: "Send"
+    timeout: 5000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: draft-typed
+- stopApp
+- launchApp:
+    arguments:
+      fixture: inbox
 - extendedWaitUntil:
     visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
@@ -37,7 +55,7 @@ env:
           visible: "Sent"
           timeout: 15000
       - assertVisible: "Update the onboarding guide.*"
-      - assertVisible: "Group the iOS crash reports.*"
+      - assertNotVisible: "Group the iOS crash reports.*"
       - waitForAnimationToEnd
       - takeScreenshot: drafts-list
       - tapOn: "Update the onboarding guide.*"

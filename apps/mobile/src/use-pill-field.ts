@@ -97,7 +97,6 @@ export function usePillField(
   pictures: Pick<AttachedPictures, "attached" | "detach"> &
     Partial<Pick<AttachedPictures, "pending">>,
   keptFiles?: ReadonlySet<string> | undefined,
-  onBlur?: (() => void) | undefined,
   keptThumbnails?: ReadonlyMap<string, string> | undefined,
 ): PillFieldHeld {
   const field = useRef<PillFieldHandle>(null);
@@ -141,11 +140,7 @@ export function usePillField(
       onAtWord: setAtWord,
       onBareWord: setBareWord,
       files: held,
-      onFocusChange: (next) => {
-        setFocused(next);
-
-        if (!next) onBlur?.();
-      },
+      onFocusChange: setFocused,
       thumbnails,
       onPicturePress: (name) => {
         const source = thumbnails.get(name) ?? attached.find((each) => each.name === name)?.address;
