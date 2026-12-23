@@ -17,7 +17,10 @@ import { registerDevice } from "@repo/database/models/device-store";
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
 import { recordGitHubMentionAgent } from "@repo/database/models/github-mention-store";
 import type { HostWorkspaceSeedKey } from "@repo/database/models/host-workspace-seeds";
-import { claimedRedPullRequestNotice } from "@repo/database/models/red-pull-requests";
+import {
+  claimedRedPullRequestNotice,
+  releasedRedPullRequestNotice,
+} from "@repo/database/models/red-pull-requests";
 import { updateTask } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -62,9 +65,11 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { HostSeedBuilds } from "../agents/host-workspace-seed.js";
+import type { SessionsForAccount } from "../automations/automation-runs.js";
 import { DUE_CHECK_OUTCOME } from "../due-checks/due-check-handler.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
+import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import { tasksRead } from "../live/reads/tasks.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
 import { connectAgentApiKeys } from "../testing/agent-credentials.js";
@@ -1858,8 +1863,8 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
 
         if (failWake === undefined) throw new Error("expected check-failed wake");
 
-        const sendFailure = () =>
-          wakeAgents(routedSessions, failWake, randomUUID(), undefined).pipe(
+        const sendFailure = (sessionsFor: SessionsForAccount = routedSessions) =>
+          wakeAgents(sessionsFor, failWake, randomUUID(), undefined).pipe(
             Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
           );
 
@@ -1875,7 +1880,20 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         expect(yield* sendFailure()).toBe(0);
         expect(yield* managerWords()).toHaveLength(0);
 
+        const notice = {
+          organizationId: agent.organizationId,
+          repository: RELAY_FULL_NAME.toLowerCase(),
+          number: prNumber,
+          managerAgentId: manager.id,
+          at: new Date(now),
+        };
+
         pull.conclusion = "failure";
+        expect(yield* sendFailure(() => Effect.fail(HOSTED_REFUSAL.UNAVAILABLE))).toBe(0);
+        expect(yield* managerWords()).toHaveLength(0);
+        expect(yield* claimedRedPullRequestNotice(notice)).toBe(true);
+        yield* releasedRedPullRequestNotice(notice);
+
         expect(yield* sendFailure()).toBe(1);
         expect(yield* sendFailure()).toBe(1);
         const told = yield* managerWords();
@@ -1884,15 +1902,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         expect(words).toContain(`#${prNumber}`);
         expect(words).toContain("- build");
 
-        expect(
-          yield* claimedRedPullRequestNotice({
-            organizationId: agent.organizationId,
-            repository: RELAY_FULL_NAME.toLowerCase(),
-            number: prNumber,
-            managerAgentId: manager.id,
-            at: new Date(yield* Clock.currentTimeMillis),
-          }),
-        ).toBe(false);
+        expect(yield* claimedRedPullRequestNotice(notice)).toBe(false);
       }),
   );
 
