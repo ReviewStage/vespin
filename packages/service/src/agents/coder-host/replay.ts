@@ -31,13 +31,7 @@ import {
   type StartNoteHeading,
   toolStep,
 } from "@repo/features/agent-replay";
-import {
-  AGENT_TOOL,
-  CLAUDE_CODE_TOOL,
-  CODEX_TOOL,
-  CURSOR_TOOL,
-  GEMINI_TOOL,
-} from "@repo/features/agent-tools";
+import { AGENT_TOOL, CURSOR_TOOL, GEMINI_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_BOUNDS,
@@ -51,6 +45,7 @@ import { redactCredentialsKeepingPaths } from "@repo/features/credential-redacti
 import { mentionMarkdownLink } from "@repo/features/link-grammar";
 import { agentName } from "@repo/features/model-label";
 import type { ModelChoice } from "@repo/features/models-wire";
+import { type DrawnCall, drawnCall } from "@repo/features/native-tool-calls";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { shellQuoted } from "@repo/features/shell-quote";
 import { CALL_KIND, CALL_WORDS as ROW_CALL_WORDS } from "@repo/features/turn-rows";
@@ -114,27 +109,10 @@ const CALL_WORDS: ReadonlyMap<string, CallWords> = new Map([
   [AGENT_TOOL.WEB_SEARCH, { verb: "Searched the web for", key: "query" }],
   [RETIRED_CODER_TOOL.WEB_FETCH, { verb: "Fetched", key: "url" }],
   [RETIRED_CODER_TOOL.SEARCH_WEB, { verb: "Searched the web for", key: "query" }],
-  [CLAUDE_CODE_TOOL.BASH, { verb: "Ran", key: "command" }],
-  [CLAUDE_CODE_TOOL.READ, { verb: "Read", key: "file_path" }],
-  [CLAUDE_CODE_TOOL.WRITE, { verb: "Wrote", key: "file_path" }],
-  [CLAUDE_CODE_TOOL.EDIT, { verb: "Edited", key: "file_path" }],
-  [CLAUDE_CODE_TOOL.NOTEBOOK_EDIT, { verb: "Edited", key: "notebook_path" }],
-  [CLAUDE_CODE_TOOL.GLOB, { verb: "Searched", key: "pattern" }],
-  [CLAUDE_CODE_TOOL.GREP, { verb: "Searched", key: "pattern" }],
-  [CLAUDE_CODE_TOOL.WEB_FETCH, { verb: "Fetched", key: "url" }],
-  [CLAUDE_CODE_TOOL.WEB_SEARCH, { verb: "Searched the web for", key: "query" }],
-  [CODEX_TOOL.COMMAND_EXECUTION, { verb: "Ran", key: "command" }],
-  [CODEX_TOOL.WEB_SEARCH, { verb: "Searched the web for", key: "query" }],
-  [CURSOR_TOOL.SHELL, { verb: "Ran", key: "command" }],
-  [CURSOR_TOOL.READ, { verb: "Read", key: "path" }],
-  [CURSOR_TOOL.WRITE, { verb: "Wrote", key: "path" }],
-  [CURSOR_TOOL.EDIT, { verb: "Edited", key: "path" }],
-  [CURSOR_TOOL.DELETE, { verb: "Deleted", key: "path" }],
-  [CURSOR_TOOL.GLOB, { verb: "Searched", key: "globPattern" }],
-  [CURSOR_TOOL.GREP, { verb: "Searched", key: "pattern" }],
-  [GEMINI_TOOL.COMMAND, { verb: "Ran", key: "command" }],
-  [GEMINI_TOOL.READ, { verb: "Read", key: "path" }],
-  [GEMINI_TOOL.DELETE, { verb: "Deleted", key: "path" }],
+  [CURSOR_TOOL.LS, { verb: "Listed", key: "path" }],
+  [CURSOR_TOOL.SEM_SEARCH, { verb: "Searched", key: "query" }],
+  [CURSOR_TOOL.WEB_SEARCH, { verb: "Searched the web for", key: "searchTerm" }],
+  [CURSOR_TOOL.WEB_FETCH, { verb: "Fetched", key: "url" }],
   [GEMINI_TOOL.MOVE, { verb: "Moved", key: "path" }],
   [
     AGENT_TOOL.OPEN_PULL_REQUEST,
@@ -142,27 +120,16 @@ const CALL_WORDS: ReadonlyMap<string, CallWords> = new Map([
   ],
 ]);
 
-const ONE_FILE_EDITS: ReadonlySet<string> = new Set([
-  AGENT_TOOL.WRITE_FILE,
-  CLAUDE_CODE_TOOL.WRITE,
-  CLAUDE_CODE_TOOL.EDIT,
-  CLAUDE_CODE_TOOL.NOTEBOOK_EDIT,
-  CURSOR_TOOL.WRITE,
-  CURSOR_TOOL.EDIT,
-  CURSOR_TOOL.DELETE,
-  GEMINI_TOOL.DELETE,
-  GEMINI_TOOL.MOVE,
-]);
-
-const MANY_FILE_EDITS: ReadonlySet<string> = new Set([
-  AGENT_TOOL.APPLY_PATCH,
-  CODEX_TOOL.FILE_CHANGE,
-  GEMINI_TOOL.EDIT,
-]);
+const ONE_FILE_EDITS: ReadonlySet<string> = new Set([AGENT_TOOL.WRITE_FILE, GEMINI_TOOL.MOVE]);
 
 const PATCH_FILE_HEADER = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/u;
 
+const PATCH_DELETE_HEADER = /^\*\*\* Delete File: /u;
+
+const PATCH_CHANGE_HEADER = /^\*\*\* (?:Add|Update) File: /u;
+
 const CALL_ENTRY_WORDS = {
+  DELETED: "Deleted",
   EDITED: "Edited",
   USED: "Used",
   RUNNING: "(running)",
@@ -197,45 +164,42 @@ function cutLine(text: string, maximumChars: number): string {
   return cutText(text.replace(/\s+/gu, " ").trim(), maximumChars);
 }
 
-function patchFiles(input: UnparsedWireValue): readonly string[] {
-  const patch = isRecord(input) && isWireString(input.patchText) ? input.patchText : "";
-
-  return patch.split("\n").flatMap((line) => PATCH_FILE_HEADER.exec(line.trimEnd())?.[1] ?? []);
-}
-
-function changedFiles(input: UnparsedWireValue): readonly string[] {
-  const changes = isRecord(input) && isWireArray(input.changes) ? input.changes : [];
-
-  return changes.flatMap((change) => {
-    if (!isRecord(change) || !isWireString(change.path)) return [];
-    const moved = isRecord(change.kind) ? change.kind.move_path : undefined;
-
-    return isWireString(moved) ? [change.path, moved] : [change.path];
+function storedCall(part: StoredToolPart): DrawnCall {
+  return drawnCall({
+    tool: part.type.slice("tool-".length),
+    // SAFETY: a stored part's input is the JSON the row carried; the readings check each field they take from it.
+    input: part.input as UnparsedWireValue,
+    output: undefined,
   });
 }
 
-function diffFiles(input: UnparsedWireValue): readonly string[] {
-  const diffs = isRecord(input) && isWireArray(input.diffs) ? input.diffs : [];
-
-  return diffs.flatMap((diff) => (isRecord(diff) && isWireString(diff.path) ? [diff.path] : []));
+function patchLines(input: UnparsedWireValue): readonly string[] {
+  return isRecord(input) && isWireString(input.patchText) ? input.patchText.split("\n") : [];
 }
 
-function patchedFiles(name: string, input: UnparsedWireValue): readonly string[] {
-  if (name === AGENT_TOOL.APPLY_PATCH) return patchFiles(input);
-
-  if (name === CODEX_TOOL.FILE_CHANGE) return changedFiles(input);
-
-  if (name === GEMINI_TOOL.EDIT) return diffFiles(input);
-
-  return [];
+function patchFiles(input: UnparsedWireValue): readonly string[] {
+  return patchLines(input).flatMap((line) => PATCH_FILE_HEADER.exec(line.trimEnd())?.[1] ?? []);
 }
 
-function subjectOf(name: string, input: UnparsedWireValue): string {
-  if (MANY_FILE_EDITS.has(name)) {
-    return patchedFiles(name, input).join(", ");
-  }
+function patchVerb(input: UnparsedWireValue): string {
+  const lines = patchLines(input);
 
-  const words = CALL_WORDS.get(name);
+  return lines.some((line) => PATCH_DELETE_HEADER.test(line)) &&
+    !lines.some((line) => PATCH_CHANGE_HEADER.test(line))
+    ? CALL_ENTRY_WORDS.DELETED
+    : CALL_ENTRY_WORDS.EDITED;
+}
+
+function verbOf({ tool, input }: DrawnCall): string {
+  return tool === AGENT_TOOL.APPLY_PATCH
+    ? patchVerb(input)
+    : (CALL_WORDS.get(tool)?.verb ?? CALL_ENTRY_WORDS.USED);
+}
+
+function subjectOf({ tool, input }: DrawnCall): string {
+  if (tool === AGENT_TOOL.APPLY_PATCH) return patchFiles(input).join(", ");
+
+  const words = CALL_WORDS.get(tool);
 
   if (words === undefined || !isRecord(input)) return "";
   const subject = input[words.key];
@@ -244,18 +208,12 @@ function subjectOf(name: string, input: UnparsedWireValue): string {
 }
 
 export function callEntry(part: StoredToolPart): string {
-  const name = part.type.slice("tool-".length);
-
-  const verb = MANY_FILE_EDITS.has(name)
-    ? CALL_ENTRY_WORDS.EDITED
-    : (CALL_WORDS.get(name)?.verb ?? CALL_ENTRY_WORDS.USED);
-
-  // SAFETY: a stored part's input is the JSON the row carried; the read names one field of it and trusts no other.
-  const subject = redactCredentialsKeepingPaths(subjectOf(name, part.input as UnparsedWireValue));
-  const said = cutLine(subject, REPLAY_BOUNDS.SUMMARY_CHARS) || name;
+  const call = storedCall(part);
+  const subject = redactCredentialsKeepingPaths(subjectOf(call));
+  const said = cutLine(subject, REPLAY_BOUNDS.SUMMARY_CHARS) || call.tool;
   const running = isSettledToolPartState(part.state) ? "" : ` ${CALL_ENTRY_WORDS.RUNNING}`;
 
-  return `${verb}: ${said}${running}`;
+  return `${verbOf(call)}: ${said}${running}`;
 }
 
 export function wordsOf(value: UnparsedWireValue): string {
@@ -969,15 +927,12 @@ export function replayOf(
 
 function editedFiles(part: StoredToolPart): readonly string[] {
   if (part.state === "output-error") return [];
-  const name = part.type.slice("tool-".length);
-  // SAFETY: a stored part's input is the JSON the row carried; the read names one field of it and trusts no other.
-  const input = part.input as UnparsedWireValue;
-  const patched = patchedFiles(name, input);
+  const call = storedCall(part);
 
-  if (patched.length > 0) return patched;
+  if (call.tool === AGENT_TOOL.APPLY_PATCH) return patchFiles(call.input);
 
-  if (!ONE_FILE_EDITS.has(name)) return [];
-  const file = subjectOf(name, input);
+  if (!ONE_FILE_EDITS.has(call.tool)) return [];
+  const file = subjectOf(call);
 
   return file === "" ? [] : [file];
 }
