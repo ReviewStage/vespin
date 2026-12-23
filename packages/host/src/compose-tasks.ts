@@ -3537,7 +3537,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       gate()
         ? serial(
             Effect.map(served(declared.call(input)), (changed) => {
-              if (!changed.ok) return { refused: { failure: changed.failure } };
+              if (!changed.ok) {
+                const { failure, cause } = changed;
+
+                return { refused: cause === undefined ? { failure } : { failure, cause } };
+              }
+
               const { followers, txid } = changed.answer;
 
               return {
