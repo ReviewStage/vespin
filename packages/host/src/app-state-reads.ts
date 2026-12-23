@@ -75,7 +75,14 @@ import {
 import { HELD_STANDING, type HeldStanding, heldRead } from "./held-read.js";
 import type { PlacedInboxRow } from "./inbox-collections.js";
 import type { PooledMessage } from "./messages-pool.js";
-import { POOL_INDEX, POOL_KIND, type PoolRow, UNSEQUENCED } from "./pool-rows.js";
+import {
+  POOL_INDEX,
+  POOL_KIND,
+  type PoolKind,
+  type PoolKindRows,
+  type PoolRow,
+  UNSEQUENCED,
+} from "./pool-rows.js";
 
 function adoptAppStateDelivery(
   held: AppStateSnapshot,
@@ -240,6 +247,20 @@ export const selectManagerThreads = (accountId: string) => (state: AppStateSnaps
 
 export const selectManagerChatPins = (agentId: string) => (state: AppStateSnapshot) =>
   state[LIVE_READ.MANAGER_CHAT_PINS][agentId];
+
+type RowsRead<Kind extends PoolKind> = AppHostRead<readonly PoolKindRows[Kind][]>;
+
+export const selectPinnedMessages = (agentId: string) => (state: AppStateSnapshot) =>
+  // SAFETY: the pool lays a message key's rows from that kind alone (`heldPoolRows`).
+  state[LIVE_READ.POOL_ROWS][POOL_KIND.MESSAGE]?.[POOL_INDEX.PINNED]?.[agentId] as
+    | RowsRead<typeof POOL_KIND.MESSAGE>
+    | undefined;
+
+export const selectListedThreads = (accountId: string) => (state: AppStateSnapshot) =>
+  // SAFETY: the pool lays a thread key's rows from that kind alone (`heldPoolRows`).
+  state[LIVE_READ.POOL_ROWS][POOL_KIND.MANAGER_THREAD]?.[POOL_INDEX.WHOLE]?.[accountId] as
+    | RowsRead<typeof POOL_KIND.MANAGER_THREAD>
+    | undefined;
 
 export const selectMcpClients = (accountId: string) => (state: AppStateSnapshot) =>
   state[LIVE_READ.MCP_CLIENTS][accountId];

@@ -2010,8 +2010,8 @@ function ManagerThreadCard({
   const threadOlder = threadOnDevice ? pooledThread.older : heldThreadOlder;
 
   const read = useMemo(
-    () => cardThreadOf(entry.thread, chat?.messages, threadPage, readerId),
-    [entry.thread, chat?.messages, threadPage, readerId],
+    () => cardThreadOf(entry.thread, chat?.messages, threadPage),
+    [entry.thread, chat?.messages, threadPage],
   );
 
   const {
@@ -2054,8 +2054,7 @@ function ManagerThreadCard({
   const newest = new Map(held.map((reply) => [reply.id, reply]));
   const keptIds = new Set(kept.map((reply) => reply.id));
 
-  const pinnedEarlier =
-    pinned === undefined ? [] : read.replies.filter((reply) => isChatPinned(reply));
+  const pinnedEarlier = pinned === undefined ? [] : held.filter((reply) => isChatPinned(reply));
 
   const unfolded = new Set([...pinnedEarlier, ...asking].map((reply) => reply.id));
 

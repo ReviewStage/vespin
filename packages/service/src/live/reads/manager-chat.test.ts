@@ -293,6 +293,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
             createdAt: message.createdAt.getTime(),
             editedAt: message.editedAt?.getTime() ?? null,
             reactions: [],
+            settlesAsk: false,
           })),
         );
         assert.deepEqual(

@@ -36,6 +36,7 @@ import {
   managerChatThreadColumns,
   noteHidden,
   SLACK_THREAD_COLUMNS,
+  settlesAsk,
 } from "../manager-chat-rows.js";
 import { SCOPE_INBOX_READS } from "./scope-inbox.js";
 
@@ -97,7 +98,12 @@ function messagesStatement(userId: string, agentId: string, span: PageSpan) {
     MANAGER_CHAT_READ.parts.messages,
     {
       ordered: false,
-      columns: { ...message.columns, ...thread.columns, ...SLACK_THREAD_COLUMNS },
+      columns: {
+        ...message.columns,
+        ...thread.columns,
+        ...SLACK_THREAD_COLUMNS,
+        settlesAsk: settlesAsk(inboxMessage),
+      },
       instants: { ...message.instants, ...thread.instants },
     },
     (selection) =>

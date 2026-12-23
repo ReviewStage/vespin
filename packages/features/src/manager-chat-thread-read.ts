@@ -113,9 +113,8 @@ export function cardThreadOf(
   thread: ManagerThreadView,
   chat: readonly ManagerChatLiveMessage[] | undefined,
   read: ThreadRead | undefined,
-  readerId: string | undefined,
 ): ManagerThreadView {
-  return withChatReplies(thread, withThreadReplies(chat, threadMessagesOf(read)), readerId);
+  return withChatReplies(thread, withThreadReplies(chat, threadMessagesOf(read)));
 }
 
 export function threadLineMessage(

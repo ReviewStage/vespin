@@ -5590,6 +5590,53 @@ it.layer(getTestDB())("the messages read", (it) => {
   );
 
   it.effect(
+    "a Manager's pinned read answers each pinned thread's root, pinned replies and latest replies, then past its sync id a newly pinned reply's whole thread, a new reply, and an unpin",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const { agentId } = yield* openChat(dana);
+        const query = `kind=${THREAD_KEY.PINNED}&id=${agentId}`;
+        const root = yield* sayInChat(dana, agentId, "Ship the invite table?", null);
+        const replies: string[] = [];
+
+        for (const text of ["One", "Two", "Three", "Four", "Five"])
+          replies.push(yield* sayInChat(dana, agentId, text, root));
+
+        const [early = "", passed = "", ...latest] = replies;
+        const other = yield* sayInChat(dana, agentId, "And the billing page?", null);
+        const answer = yield* sayInChat(dana, agentId, "Next week.", other);
+        yield* pinInChat(dana, agentId, early, true);
+
+        const whole = yield* askMessages(dana, query, "");
+        assert.deepEqual(chatIdsOf(whole.messages), [root, early, ...latest].toSorted());
+        assert.ok(!chatIdsOf(whole.messages).includes(passed));
+
+        yield* pinInChat(dana, agentId, answer, true);
+
+        const pinned = yield* askMovedMessages(
+          dana,
+          query,
+          whole.messages.sync?.next ?? assert.fail("no sync id"),
+        );
+
+        assert.deepEqual(chatIdsOf(pinned.messages), [other, answer].toSorted());
+        assert.notEqual(chatRowOf(pinned.messages, answer).pinnedAt, null);
+
+        const later = yield* sayInChat(dana, agentId, "Moved to Monday.", other);
+        yield* pinInChat(dana, agentId, early, false);
+
+        const moved = yield* askMovedMessages(
+          dana,
+          query,
+          pinned.messages.sync?.next ?? assert.fail("no sync id"),
+        );
+
+        assert.equal(chatRowOf(moved.messages, later).threadRoot, other);
+        assert.equal(chatRowOf(moved.messages, early).pinnedAt, null);
+      }),
+  );
+
+  it.effect(
     "a thread's reader past its sync id is answered a new reply and its root with the reply counted and a reaction on it, and a deleted reply gone",
     () =>
       Effect.gen(function* () {

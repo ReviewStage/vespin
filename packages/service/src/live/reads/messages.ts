@@ -74,6 +74,7 @@ import {
   SLACK_THREAD_COLUMNS,
   settlesAsk,
 } from "../manager-chat-rows.js";
+import { PINNED, SHOWN_IN_THREAD } from "../thread-shown.js";
 import { admitManagerTopics, managerChatTopics } from "./manager-chat.js";
 import { ITEM_GATES } from "./scope-inbox.js";
 
@@ -131,24 +132,42 @@ function homeOf({ userId, kind, id }: ThreadKey): SQL {
     : sql`(${eq(inboxMessage.agentId, id)} and ${managerReached(userId, id)})`;
 }
 
-const PINNED = exists(
-  queryBuilder
-    .select({ one: managerChatPin.messageId })
-    .from(managerChatPin)
-    .where(
-      and(
-        eq(managerChatPin.agentId, inboxMessage.agentId),
-        eq(managerChatPin.messageId, inboxMessage.chatId),
-      ),
-    ),
-);
+const PINNED_MESSAGE = alias(inboxMessage, "pinned_message");
 
-function chosenOf({ kind, root }: ThreadKey): SQL | undefined {
+const THREAD_OF_MESSAGE = sql`coalesce(${inboxMessage.threadRoot}, ${inboxMessage.chatId})`;
+
+const THREAD_OF_PINNED = sql`coalesce(${PINNED_MESSAGE.threadRoot}, ${PINNED_MESSAGE.chatId})`;
+
+function pinnedRootsOf(agentId: string, narrowed?: SQL) {
+  return queryBuilder
+    .select({ root: THREAD_OF_PINNED })
+    .from(managerChatPin)
+    .innerJoin(
+      PINNED_MESSAGE,
+      and(
+        eq(PINNED_MESSAGE.agentId, managerChatPin.agentId),
+        eq(PINNED_MESSAGE.chatId, managerChatPin.messageId),
+      ),
+    )
+    .where(and(eq(managerChatPin.agentId, agentId), narrowed))
+    .groupBy(THREAD_OF_PINNED)
+    .orderBy(desc(sql`max(${managerChatPin.pinnedAt})`))
+    .limit(MESSAGES_PINNED);
+}
+
+function shownPinned(agentId: string, narrowed?: SQL): SQL | undefined {
+  return and(
+    inArray(THREAD_OF_MESSAGE, pinnedRootsOf(agentId, narrowed)),
+    or(PINNED, SHOWN_IN_THREAD),
+  );
+}
+
+function chosenOf({ kind, id, root }: ThreadKey): SQL | undefined {
   switch (kind) {
     case THREAD_KEY.ITEM:
       return undefined;
     case THREAD_KEY.PINNED:
-      return PINNED;
+      return shownPinned(id);
     case THREAD_KEY.CHAT:
       return root === ""
         ? or(isNull(inboxMessage.threadRoot), eq(inboxMessage.broadcast, true))
@@ -384,28 +403,17 @@ function partsOf(key: ThreadKey, where: SQL) {
   };
 }
 
-function newestIdsOf(key: ThreadKey, limit: number) {
-  return queryBuilder
+function newestOf(key: ThreadKey): SQL {
+  if (key.kind === THREAD_KEY.PINNED) return keyRows(key);
+
+  const newest = queryBuilder
     .select({ id: inboxMessage.id })
     .from(inboxMessage)
     .where(keyRows(key))
     .orderBy(desc(inboxMessage.seq))
-    .limit(limit);
-}
-
-function newestOf(key: ThreadKey): SQL {
-  const newest = newestIdsOf(
-    key,
-    key.kind === THREAD_KEY.PINNED ? MESSAGES_PINNED : MESSAGES_PAGE + 1,
-  );
+    .limit(MESSAGES_PAGE + 1);
 
   return sql`(${homeOf(key)} and ${or(inArray(inboxMessage.id, newest), anchorsOf(key))})`;
-}
-
-function pageParentsOf(key: ThreadKey): SQL {
-  return key.kind === THREAD_KEY.PINNED
-    ? sql`(${keyRows(key)} and ${inArray(inboxMessage.id, newestIdsOf(key, MESSAGES_PINNED))})`
-    : keyRows(key);
 }
 
 function pageOf(key: ThreadKey, seqs: readonly string[], first: boolean): SQL {
@@ -527,9 +535,17 @@ function closedByRenamedOf(renamed: readonly string[]) {
     .where(liveKeysIn(inboxItem.closedBy, renamed));
 }
 
+function pinMovedOf({ kind, id }: ThreadKey, moved: SyncMoved): SQL | undefined {
+  const pins = moved.keys(managerChatPinSync, managerChatPin.messageId);
+
+  return kind === THREAD_KEY.PINNED && pins.length > 0
+    ? shownPinned(id, liveKeysIn(managerChatPin.messageId, pins))
+    : undefined;
+}
+
 function deltaOf(key: ThreadKey, moved: SyncMoved) {
   const home = homeOf(key);
-  const messages = sql`(${home} and ${movedMessages(moved)})`;
+  const messages = sql`(${home} and ${or(movedMessages(moved), pinMovedOf(key, moved))})`;
   const files = liveKeysIn(attachment.id, moved.keys(attachmentSync, attachment.id));
 
   const asked = askedOf(key, keyRows({ ...key, before: "" }));
@@ -673,7 +689,7 @@ export const messagesRead = bindLiveRead(MESSAGES_READ, {
     page: {
       size: MESSAGES_PAGE,
       order: [[inboxMessage.seq, ORDER.DESC]],
-      parents: (params) => ({ table: inboxMessage, where: pageParentsOf(keyOf(params)) }),
+      parents: (params) => ({ table: inboxMessage, where: keyRows(keyOf(params)) }),
       statements: (params, { keys, first }) => {
         const key = keyOf(params);
 

@@ -1094,8 +1094,8 @@ function ManagerThreadCard({
   const [olderFailed, setOlderFailed] = useState(false);
 
   const read = useMemo(
-    () => cardThreadOf(entry.thread, chat?.messages, threadRead, readerId),
-    [entry.thread, chat?.messages, threadRead, readerId],
+    () => cardThreadOf(entry.thread, chat?.messages, threadRead),
+    [entry.thread, chat?.messages, threadRead],
   );
 
   const name = read.managerTitle ?? UNNAMED_MANAGER;

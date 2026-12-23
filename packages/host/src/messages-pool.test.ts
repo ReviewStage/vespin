@@ -37,7 +37,7 @@ import {
   rowOf,
 } from "@repo/sync";
 import { nodeKeptCollections } from "@repo/sync/testing";
-import { createLiveQueryCollection, eq, isNull } from "@tanstack/db";
+import { createLiveQueryCollection, eq, inArray, isNull } from "@tanstack/db";
 import { Duration, Effect, Exit, Fiber, Option, Queue, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
@@ -54,7 +54,7 @@ import {
   type PooledMessage,
 } from "./messages-pool.js";
 import { type InboxAnswers, inboxAnswers, outboxLanded } from "./outbox-landed.js";
-import { OLDER_PAGE, POOL_INDEX, POOL_KIND } from "./pool-rows.js";
+import { type MessagesIndex, OLDER_PAGE, POOL_INDEX, POOL_KIND } from "./pool-rows.js";
 import { heldPoolRows, heldPoolThreads } from "./pool-rows-read.js";
 import { AGENT as AGENT_SUMMARY, ITEM } from "./testing/agents-subject.js";
 
@@ -252,6 +252,25 @@ function rowsOf(collection: RowCollection<PooledMessage, string>, key: ThreadKey
     yield* Effect.promise(() => query.cleanup());
 
     return rows;
+  });
+}
+
+function keptOf({ pool }: { readonly pool: EntityPool }, ids: readonly string[]) {
+  return Effect.gen(function* () {
+    const collection = yield* pool.collection(MESSAGE);
+
+    const query = createLiveQueryCollection({
+      query: (q) =>
+        q.from({ message: collection }).where(({ message }) => inArray(message.id, [...ids])),
+      startSync: true,
+      gcTime: 0,
+    });
+
+    yield* Effect.promise(() => query.preload());
+    const kept = query.toArray.map(({ id }) => id);
+    yield* Effect.promise(() => query.cleanup());
+
+    return kept;
   });
 }
 
@@ -889,7 +908,7 @@ const SENT = { agentId: AGENT, clientKey: SENT_KEY, text: "Ship it" };
 
 function chatDrawn(
   follow: Effect.Success<ReturnType<typeof scripted>>,
-  index: typeof POOL_INDEX.CHAT | typeof POOL_INDEX.ITEM = POOL_INDEX.CHAT,
+  index: Exclude<MessagesIndex, typeof POOL_INDEX.THREAD> = POOL_INDEX.CHAT,
   value = AGENT,
 ) {
   return Effect.gen(function* () {
@@ -1000,6 +1019,122 @@ it.effect(
       );
       yield* follow.close;
     }),
+);
+
+const idsOf = (rows: readonly PooledMessage[]) => rows.map(({ id }) => id).toSorted();
+
+const PINNED_ROOT = message("pinned-root", 1, { pinnedAt: 40, pinnedByName: "A member" });
+
+const PINNED_REPLY = message("pinned-reply", 2, { threadRoot: "chat-pinned-root" });
+
+const seededPins = (rows: readonly MessageRow[]) =>
+  Effect.gen(function* () {
+    const file = join(yield* folder, "pool.sqlite");
+    const seeded = yield* scripted(file, TOP);
+    yield* seeded.answered({ rows, next: "10" });
+    yield* seeded.sealed;
+    yield* seeded.close;
+
+    return file;
+  });
+
+it.effect(
+  "pinning a reply draws its whole thread among the pinned at once and unpinning takes it out, before any read answers",
+  () =>
+    Effect.gen(function* () {
+      const file = yield* seededPins([
+        message("root", 1),
+        message("reply", 2, { threadRoot: "chat-root" }),
+        message("later", 3, { threadRoot: "chat-root" }),
+        PINNED_ROOT,
+      ]);
+
+      const follow = yield* scripted(file);
+      const pinned = yield* chatDrawn(follow, POOL_INDEX.PINNED);
+      const before = yield* pinned.until(() => true);
+      const press = { agentId: AGENT, messageId: "chat-reply" };
+
+      yield* Effect.forkChild(pinned.writes.pinned({ ...press, pinned: true }));
+      const laid = yield* pinned.until((rows) => rows.length > 1);
+      yield* Queue.offer(pinned.pins, { changed: true });
+      yield* Effect.forkChild(pinned.writes.pinned({ ...press, pinned: false }));
+      const left = yield* pinned.until((rows) => rows.length === 1);
+
+      assert.deepEqual([before, laid, left].map(idsOf), [
+        ["pinned-root"],
+        ["later", "pinned-root", "reply", "root"],
+        ["pinned-root"],
+      ]);
+      yield* follow.close;
+    }),
+);
+
+it.effect(
+  "a Manager's and a teammate's replies the chat's read lands draw in their pinned thread while the pinned read has not answered",
+  () =>
+    Effect.gen(function* () {
+      const file = yield* seededPins([PINNED_ROOT, PINNED_REPLY]);
+      const follow = yield* scripted(file, TOP);
+      assert.deepEqual((yield* follow.sealed).key, TOP);
+      const pinned = yield* chatDrawn(follow, POOL_INDEX.PINNED);
+      yield* pinned.until((rows) => rows.length === 2);
+      const inPinned = { threadRoot: "chat-pinned-root" };
+
+      yield* follow.said({
+        rows: [
+          message("from-manager", 3, inPinned),
+          message("from-teammate", 4, {
+            ...inPinned,
+            author: INBOX_MESSAGE_AUTHOR.MEMBER,
+            userId: "member-b",
+          }),
+        ],
+        past: "10",
+        next: "12",
+      });
+      const drawn = yield* pinned.until((rows) => rows.length > 2);
+
+      assert.deepEqual(idsOf(drawn), [
+        "from-manager",
+        "from-teammate",
+        "pinned-reply",
+        "pinned-root",
+      ]);
+      yield* follow.close;
+    }),
+);
+
+it.effect(
+  "a pinned read's whole answer unpins a thread it no longer carries and keeps its messages on the device",
+  () =>
+    Effect.gen(function* () {
+      const file = yield* seededPins([PINNED_ROOT, message("stale", 5, { pinnedAt: 50 })]);
+      const follow = yield* scripted(file);
+      const pinned = yield* chatDrawn(follow, POOL_INDEX.PINNED);
+      yield* pinned.until((rows) => rows.length === 2);
+
+      yield* follow.answered({ rows: [PINNED_ROOT], next: "12" });
+      const drawn = yield* pinned.until((rows) => rows.length === 1);
+
+      assert.deepEqual(
+        { drawn: idsOf(drawn), kept: yield* keptOf(follow, ["stale"]) },
+        { drawn: ["pinned-root"], kept: ["stale"] },
+      );
+      yield* follow.close;
+    }),
+);
+
+it.effect("a Manager this device never synced draws no pins until its first answer lands", () =>
+  Effect.gen(function* () {
+    const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+    const pinned = yield* chatDrawn(follow, POOL_INDEX.PINNED);
+    yield* follow.sealed;
+    const before = pinned.frames.length;
+    yield* follow.said({ rows: [], next: "10" });
+
+    assert.deepEqual([before, yield* pinned.until(() => true)], [0, []]);
+    yield* follow.close;
+  }),
 );
 
 const WINDOW_ROWS = Array.from({ length: 60 }, (_, at) => message(`w${at + 1}`, at + 1));
@@ -1745,7 +1880,7 @@ it.effect(
 
       yield* itemHolding(follow.pool, { keys: ["another-key", TAKEN_KEY], touched: TAKEN_AT });
       yield* outbox((rows) => rows.length === 0);
-      const kept = yield* follow.messages.kept([TAKEN_KEY]);
+      const kept = yield* keptOf(follow, [TAKEN_KEY]);
 
       yield* follow.answered({ rows: [LANDED_ROW], next: "11" });
       const landed = yield* pane.until((rows) => rows.some(({ seq }) => seq === 4));
@@ -1854,7 +1989,7 @@ it.effect(
       assert.deepEqual(
         {
           drawn: drawn.map(({ id }) => id),
-          kept: [...(yield* follow.messages.kept([REPLY_KEY]))],
+          kept: [...(yield* keptOf(follow, [REPLY_KEY]))],
         },
         { drawn: [REPLY_KEY], kept: [REPLY_KEY] },
       );
@@ -1884,7 +2019,7 @@ it.effect(
       assert.deepEqual(
         {
           first: first.map(({ id }) => id),
-          kept: [...(yield* follow.messages.kept([TAKEN_KEY]))],
+          kept: [...(yield* keptOf(follow, [TAKEN_KEY]))],
         },
         { first: [], kept: [TAKEN_KEY] },
       );
@@ -1903,7 +2038,7 @@ it.effect(
       yield* inboxReply(follow, chat)({ itemId: LANDED_ITEM, clientKey: TAKEN_KEY, text: "Taken" });
       yield* (yield* outboxOf(follow))((rows) => rows.length === 0);
 
-      assert.deepEqual([...(yield* follow.messages.kept([TAKEN_KEY]))], []);
+      assert.deepEqual([...(yield* keptOf(follow, [TAKEN_KEY]))], []);
       yield* follow.close;
     }).pipe(Effect.scoped),
 );

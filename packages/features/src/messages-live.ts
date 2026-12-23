@@ -219,6 +219,7 @@ export function chatMessageOfRow(row: MessageRow): ManagerChatLiveMessage {
     lineId: row.lineId,
     inboxMessageId: row.itemId !== null && member ? row.id : null,
     answers: row.answers,
+    ...(row.settlesAsk === true ? { settlesAsk: true } : undefined),
     createdAt: row.createdAt,
     editedAt: row.editedAt,
     reactionKinds: row.reactionKinds,
