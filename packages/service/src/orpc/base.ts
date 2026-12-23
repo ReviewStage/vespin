@@ -14,6 +14,8 @@ import { type KeyRing, parseKeyRing } from "@repo/database/models/provider-key-s
 import {
   KeyedWrite,
   keepWriteReceipt,
+  RECEIPT_CLAIM,
+  type ReceiptClaim,
   writeReceiptStands,
 } from "@repo/database/models/write-receipts";
 import { IDEMPOTENCY_KEY } from "@repo/features";
@@ -317,22 +319,28 @@ function receiptMiddleware(kept: ReceiptKept) {
       return yield* Effect.fail(HOSTED_REFUSAL.ALREADY_WRITTEN);
     }
 
-    const keptWithWrite = yield* Ref.make(false);
+    const claim = yield* Ref.make<ReceiptClaim>(RECEIPT_CLAIM.UNCLAIMED);
 
     const keyed = Context.add(context["effect/context"], KeyedWrite, {
       userId,
       key,
       keptMs: IDEMPOTENCY_KEY.RECEIPT_KEPT_MS,
-      kept: keptWithWrite,
+      claim,
     });
 
-    const answered = yield* next({ context: { "effect/context": keyed } });
+    const answered = yield* next({ context: { "effect/context": keyed } }).pipe(
+      Effect.catch((refusal) =>
+        Effect.flatMap(Ref.get(claim), (held) =>
+          Effect.fail(held === RECEIPT_CLAIM.ANOTHERS ? HOSTED_REFUSAL.ALREADY_WRITTEN : refusal),
+        ),
+      ),
+    );
 
     if (kept === RECEIPT_KEPT.SAVED && !Predicate.hasProperty(answered.output, "task")) {
       return answered;
     }
 
-    if (yield* Ref.get(keptWithWrite)) return answered;
+    if ((yield* Ref.get(claim)) === RECEIPT_CLAIM.OWN) return answered;
 
     yield* keepWriteReceipt(userId, key, IDEMPOTENCY_KEY.RECEIPT_KEPT_MS).pipe(
       Effect.catch((failure) => Effect.logWarning("a write's receipt was not kept", failure)),

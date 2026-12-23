@@ -2,7 +2,7 @@ import { readVisibleAgent, readVisibleAgentWorkspace } from "@repo/database/mode
 import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { readThreadMessageHolder } from "@repo/database/models/message-quotes";
 import { readTaskWorkspace } from "@repo/database/models/task-store";
-import { withWriteReceipt, writeReceiptUndone } from "@repo/database/models/write-receipts";
+import { withWriteReceipt, withWriteReceiptUndone } from "@repo/database/models/write-receipts";
 import { type StoreWriter, storeWriter } from "@repo/database/models/writer";
 import type { AgentAttachment } from "@repo/features/agent-wire";
 import { readersItem } from "@repo/features/inbox-list-model";
@@ -235,7 +235,7 @@ export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     yield* Effect.tapError(write, () =>
       waiterRefreshedAround(
         itemId,
-        withdrawInboxAnswer(userId, itemId, sent.clientKey, writeReceiptUndone),
+        withdrawInboxAnswer(userId, itemId, sent.clientKey, withWriteReceiptUndone),
       ).pipe(Effect.tapError(logStoreFailure), Effect.ignore),
     );
   }
@@ -409,7 +409,7 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     Effect.onError(() =>
       waiterRefreshedAround(
         itemId,
-        withdrawInboxClose(userId, itemId, clientKey, writeReceiptUndone),
+        withdrawInboxClose(userId, itemId, clientKey, withWriteReceiptUndone),
       ).pipe(Effect.tapError(logStoreFailure), Effect.ignore),
     ),
   );

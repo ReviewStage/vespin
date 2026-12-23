@@ -4,7 +4,7 @@ import type { EffectPgQueryEffectHKT, EffectPgQueryResultHKT } from "drizzle-orm
 import * as PgDrizzle from "drizzle-orm/effect-postgres";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import type { PgEffectDatabase } from "drizzle-orm/pg-core/effect";
-import { Context, Effect, Layer, Option, type Schema } from "effect";
+import { Context, Data, Effect, Layer, Option, type Schema } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
@@ -35,7 +35,9 @@ export type DatabaseServices = Database | SqlClient.SqlClient;
 
 export type QueryError = SqlError | EffectDrizzleQueryError;
 
-export type StoreFailure = QueryError | Schema.SchemaError;
+export class WriteReceiptTaken extends Data.TaggedError("WriteReceiptTaken") {}
+
+export type StoreFailure = QueryError | Schema.SchemaError | WriteReceiptTaken;
 
 export function inTransaction<A, E>(
   effect: Effect.Effect<A, E, DatabaseServices>,

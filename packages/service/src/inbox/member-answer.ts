@@ -5,7 +5,7 @@ import {
   readVisibleAgentWorkspace,
 } from "@repo/database/models/agent-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
-import { writeReceiptUndone } from "@repo/database/models/write-receipts";
+import { withWriteReceiptUndone } from "@repo/database/models/write-receipts";
 import type { LineSender, StoreWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentAttachment } from "@repo/features/agent-wire";
@@ -169,7 +169,7 @@ export const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
     : Effect.onError(handed, () =>
         waiterRefreshedAround(
           itemId,
-          withdrawInboxAnswer(userId, itemId, clientKey, writeReceiptUndone),
+          withdrawInboxAnswer(userId, itemId, clientKey, withWriteReceiptUndone),
         ).pipe(Effect.tapError(logStoreFailure), Effect.ignore),
       );
   yield* counted;

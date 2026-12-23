@@ -97,7 +97,7 @@ import {
   TASK_PRIVATE_MANAGER_ID,
   taskReachableBy,
 } from "./workspace-store.js";
-import { writeReceiptKept } from "./write-receipts.js";
+import { withWriteReceipt } from "./write-receipts.js";
 
 export type TaskStoreFailure = StoreFailure;
 
@@ -1399,26 +1399,23 @@ export function createTaskCommitted(
   TaskStoreFailure | TaskAssigneeNotMember | TaskManagerRefused,
   DatabaseServices
 > {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        const values = yield* startedValues(userId, started, holding);
+  return withWriteReceipt(
+    Effect.gen(function* () {
+      const values = yield* startedValues(userId, started, holding);
 
-        const { txid, ...row } = yield* insertTask(values).pipe(
-          Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)),
-        );
+      const { txid, ...row } = yield* insertTask(values).pipe(
+        Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)),
+      );
 
-        yield* followStartedTask({
-          taskId: row.id,
-          starterId: userId,
-          assigneeId: row.assigneeId,
-          creatorActor: row.creatorActor,
-        });
-        yield* writeReceiptKept;
+      yield* followStartedTask({
+        taskId: row.id,
+        starterId: userId,
+        assigneeId: row.assigneeId,
+        creatorActor: row.creatorActor,
+      });
 
-        return { task: yield* storedTaskOf(userId, row), txid };
-      }),
-    ),
+      return { task: yield* storedTaskOf(userId, row), txid };
+    }),
   );
 }
 
@@ -1444,35 +1441,32 @@ export function createTaskCommittedOnce(
   TaskStoreFailure | TaskAssigneeNotMember | TaskManagerRefused | TaskIdTaken,
   DatabaseServices
 > {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        const before = yield* readTask(userId, started.id);
+  return withWriteReceipt(
+    Effect.gen(function* () {
+      const before = yield* readTask(userId, started.id);
 
-        if (Option.isSome(before)) return yield* ownTaskOf(userId, before.value);
-        const values = yield* startedValues(userId, started, holding);
-        const inserted = yield* insertTaskOnce(values);
+      if (Option.isSome(before)) return yield* ownTaskOf(userId, before.value);
+      const values = yield* startedValues(userId, started, holding);
+      const inserted = yield* insertTaskOnce(values);
 
-        if (Option.isSome(inserted)) {
-          const { txid, ...row } = inserted.value;
-          yield* followStartedTask({
-            taskId: row.id,
-            starterId: userId,
-            assigneeId: row.assigneeId,
-            creatorActor: row.creatorActor,
-          });
-          yield* writeReceiptKept;
+      if (Option.isSome(inserted)) {
+        const { txid, ...row } = inserted.value;
+        yield* followStartedTask({
+          taskId: row.id,
+          starterId: userId,
+          assigneeId: row.assigneeId,
+          creatorActor: row.creatorActor,
+        });
 
-          return { task: yield* storedTaskOf(userId, row), txid, made: true };
-        }
+        return { task: yield* storedTaskOf(userId, row), txid, made: true };
+      }
 
-        const raced = yield* readTask(userId, started.id);
+      const raced = yield* readTask(userId, started.id);
 
-        if (Option.isNone(raced)) return yield* new TaskIdTaken();
+      if (Option.isNone(raced)) return yield* new TaskIdTaken();
 
-        return yield* ownTaskOf(userId, raced.value);
-      }),
-    ),
+      return yield* ownTaskOf(userId, raced.value);
+    }),
   );
 }
 
@@ -1991,165 +1985,162 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
   TaskStoreFailure | TaskAssigneeNotMember | TaskManagerRefused | TaskTreeRepositoryLocked | E,
   DatabaseServices | R | RA
 > {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        const locked = yield* lockTask({ userId, taskId });
+  return withWriteReceipt(
+    Effect.gen(function* () {
+      const locked = yield* lockTask({ userId, taskId });
 
-        if (Option.isNone(locked)) return Option.none();
+      if (Option.isNone(locked)) return Option.none();
 
-        if (changes.repository !== undefined) {
-          yield* treeRepositoryHeld(locked.value, changes.repository);
-        }
+      if (changes.repository !== undefined) {
+        yield* treeRepositoryHeld(locked.value, changes.repository);
+      }
 
-        if (changes.organizationId !== undefined && moveGuard !== undefined) {
-          yield* moveGuard(
-            changes.repository === undefined ? locked.value.repository : changes.repository,
-          );
-        }
-
-        const now = yield* DateTime.nowAsDate;
-
-        const pinned =
-          changes.pinned === undefined
-            ? Option.none()
-            : yield* pinAsAsked(userId, taskId, changes.pinned, changes.pinPosition, now);
-
-        const marked =
-          changes.readMark === undefined
-            ? Option.none()
-            : yield* markAsAsked(userId, taskId, changes.readMark, now);
-
-        const moved =
-          changes.organizationId !== undefined &&
-          changes.organizationId !== locked.value.organizationId;
-
-        const movedNumber = moved ? yield* nextTaskNumber(changes.organizationId) : undefined;
-
-        if (moved) {
-          yield* forwardTaskNumber({
-            organizationId: locked.value.organizationId,
-            number: locked.value.number,
-            taskId,
-          });
-        }
-
-        const landsIn = moved ? changes.organizationId : locked.value.organizationId;
-        const kept = !moved && changes.assigneeId === locked.value.assigneeId;
-
-        if (!kept) yield* assigneeAdmitted(changes.assigneeId, landsIn);
-
-        const managerKept = !moved && changes.managerAgentId === locked.value.managerAgentId;
-
-        if (!managerKept && (moved || changes.managerAgentId !== undefined)) {
-          const landsUnder = yield* managerAdmitted(userId, changes.managerAgentId, landsIn);
-
-          if (!onSameSide(locked.value, landsUnder)) return yield* new TaskManagerRefused();
-        }
-
-        if (!kept) {
-          yield* privateAssigneeAdmitted(changes.assigneeId, locked.value.privateManagerId);
-        }
-
-        const unmanaged =
-          moved && changes.managerAgentId === undefined && locked.value.managerAgentId !== null;
-
-        const membership = moved
-          ? {
-              moverMember: yield* isWorkspaceMember(userId, landsIn),
-              assigneeMember:
-                locked.value.assigneeId === null ||
-                (yield* isWorkspaceMember(locked.value.assigneeId, landsIn)),
-            }
-          : undefined;
-
-        const assigneeId = assigneeAfterChange(changes, locked.value, {
-          moverId: userId,
-          moved: membership,
-        });
-
-        const managed = unmanaged ? { ...changes, managerAgentId: null } : changes;
-
-        const columns = columnChangesOf(
-          assigneeId === undefined ? managed : { ...managed, assigneeId },
-          locked.value,
-          now,
-          movedNumber,
-          doneArchive?.archivedBy,
+      if (changes.organizationId !== undefined && moveGuard !== undefined) {
+        yield* moveGuard(
+          changes.repository === undefined ? locked.value.repository : changes.repository,
         );
+      }
 
-        const { txid: written, ...row } =
-          Object.keys(columns).length === 0
-            ? { ...locked.value, txid: undefined }
-            : yield* applyChanges({ userId, taskId, ...columns }).pipe(
-                Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)),
-              );
+      const now = yield* DateTime.nowAsDate;
 
-        const txid =
-          written ?? Option.getOrUndefined(pinned)?.txid ?? Option.getOrUndefined(marked)?.txid;
+      const pinned =
+        changes.pinned === undefined
+          ? Option.none()
+          : yield* pinAsAsked(userId, taskId, changes.pinned, changes.pinPosition, now);
 
-        if (columns.assigneeId !== undefined) {
-          yield* followReassignedTask({
-            taskId,
-            assigneeId: columns.assigneeId,
-            previousAssigneeId: locked.value.assigneeId,
-          });
-        }
+      const marked =
+        changes.readMark === undefined
+          ? Option.none()
+          : yield* markAsAsked(userId, taskId, changes.readMark, now);
 
-        const followed = Effect.gen(function* () {
-          if (changes.organizationId === undefined) return;
-          yield* followingAgentsAndInbox(taskId, row.organizationId);
+      const moved =
+        changes.organizationId !== undefined &&
+        changes.organizationId !== locked.value.organizationId;
 
-          if (row.organizationId !== locked.value.organizationId) {
-            yield* leaveSections(taskId);
-            yield* leaveTaskBlocks(taskId);
+      const movedNumber = moved ? yield* nextTaskNumber(changes.organizationId) : undefined;
+
+      if (moved) {
+        yield* forwardTaskNumber({
+          organizationId: locked.value.organizationId,
+          number: locked.value.number,
+          taskId,
+        });
+      }
+
+      const landsIn = moved ? changes.organizationId : locked.value.organizationId;
+      const kept = !moved && changes.assigneeId === locked.value.assigneeId;
+
+      if (!kept) yield* assigneeAdmitted(changes.assigneeId, landsIn);
+
+      const managerKept = !moved && changes.managerAgentId === locked.value.managerAgentId;
+
+      if (!managerKept && (moved || changes.managerAgentId !== undefined)) {
+        const landsUnder = yield* managerAdmitted(userId, changes.managerAgentId, landsIn);
+
+        if (!onSameSide(locked.value, landsUnder)) return yield* new TaskManagerRefused();
+      }
+
+      if (!kept) {
+        yield* privateAssigneeAdmitted(changes.assigneeId, locked.value.privateManagerId);
+      }
+
+      const unmanaged =
+        moved && changes.managerAgentId === undefined && locked.value.managerAgentId !== null;
+
+      const membership = moved
+        ? {
+            moverMember: yield* isWorkspaceMember(userId, landsIn),
+            assigneeMember:
+              locked.value.assigneeId === null ||
+              (yield* isWorkspaceMember(locked.value.assigneeId, landsIn)),
           }
+        : undefined;
+
+      const assigneeId = assigneeAfterChange(changes, locked.value, {
+        moverId: userId,
+        moved: membership,
+      });
+
+      const managed = unmanaged ? { ...changes, managerAgentId: null } : changes;
+
+      const columns = columnChangesOf(
+        assigneeId === undefined ? managed : { ...managed, assigneeId },
+        locked.value,
+        now,
+        movedNumber,
+        doneArchive?.archivedBy,
+      );
+
+      const { txid: written, ...row } =
+        Object.keys(columns).length === 0
+          ? { ...locked.value, txid: undefined }
+          : yield* applyChanges({ userId, taskId, ...columns }).pipe(
+              Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)),
+            );
+
+      const txid =
+        written ?? Option.getOrUndefined(pinned)?.txid ?? Option.getOrUndefined(marked)?.txid;
+
+      if (columns.assigneeId !== undefined) {
+        yield* followReassignedTask({
+          taskId,
+          assigneeId: columns.assigneeId,
+          previousAssigneeId: locked.value.assigneeId,
         });
+      }
 
-        const archived: readonly TaskArchivedAgent[] =
-          columns.status === undefined
-            ? yield* Effect.as(followed, [])
-            : yield* taskStatusMoved(
-                {
-                  taskId,
-                  mover: TASK_MOVER.HAND,
-                  from: locked.value.status,
-                  finishedAt: locked.value.completedAt,
-                  to: columns.status,
-                  now,
-                  doneArchive,
-                },
-                followed,
-              );
+      const followed = Effect.gen(function* () {
+        if (changes.organizationId === undefined) return;
+        yield* followingAgentsAndInbox(taskId, row.organizationId);
 
-        const changed = yield* taskOf(userId, row);
-        const statusMoved = columns.status !== undefined;
-        const from = locked.value.assigneeId;
+        if (row.organizationId !== locked.value.organizationId) {
+          yield* leaveSections(taskId);
+          yield* leaveTaskBlocks(taskId);
+        }
+      });
 
-        const managerMoved =
-          columns.managerAgentId !== undefined &&
-          columns.managerAgentId !== locked.value.managerAgentId;
+      const archived: readonly TaskArchivedAgent[] =
+        columns.status === undefined
+          ? yield* Effect.as(followed, [])
+          : yield* taskStatusMoved(
+              {
+                taskId,
+                mover: TASK_MOVER.HAND,
+                from: locked.value.status,
+                finishedAt: locked.value.completedAt,
+                to: columns.status,
+                now,
+                doneArchive,
+              },
+              followed,
+            );
 
-        const workspaceMoved = row.organizationId !== locked.value.organizationId;
+      const changed = yield* taskOf(userId, row);
+      const statusMoved = columns.status !== undefined;
+      const from = locked.value.assigneeId;
 
-        const reassigned =
-          columns.assigneeId === undefined || columns.assigneeId === from
-            ? undefined
-            : { from, to: columns.assigneeId };
+      const managerMoved =
+        columns.managerAgentId !== undefined &&
+        columns.managerAgentId !== locked.value.managerAgentId;
 
-        yield* writeReceiptKept;
+      const workspaceMoved = row.organizationId !== locked.value.organizationId;
 
-        return Option.some({
-          task: changed,
-          ...(txid === undefined ? undefined : { txid }),
-          archived,
-          statusMoved,
-          managerMoved,
-          workspaceMoved,
-          ...(reassigned === undefined ? undefined : { reassigned }),
-        });
-      }),
-    ),
+      const reassigned =
+        columns.assigneeId === undefined || columns.assigneeId === from
+          ? undefined
+          : { from, to: columns.assigneeId };
+
+      return Option.some({
+        task: changed,
+        ...(txid === undefined ? undefined : { txid }),
+        archived,
+        statusMoved,
+        managerMoved,
+        workspaceMoved,
+        ...(reassigned === undefined ? undefined : { reassigned }),
+      });
+    }),
+    Option.isSome,
   );
 }
 
