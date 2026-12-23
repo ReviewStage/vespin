@@ -1,5 +1,7 @@
 export const CLOUD_CHECKOUT_PATH = "/workspace/repository";
 
+const CLOUD_CHECKOUT_ROOTS = [`${CLOUD_CHECKOUT_PATH}/`, `/data${CLOUD_CHECKOUT_PATH}/`] as const;
+
 export const DEVICE_AGENT_FOLDER = {
   ROOT: ".vespin/agents",
   REPOSITORY: "repository",
@@ -32,7 +34,7 @@ export function checkoutRelativePath(written: string): string | undefined {
   if ((absolute ? steps.slice(1) : steps).some(isNoStep)) return undefined;
 
   if (!absolute) return plain;
-  const cloud = `${CLOUD_CHECKOUT_PATH}/`;
+  const cloud = CLOUD_CHECKOUT_ROOTS.find((root) => plain.startsWith(root));
 
-  return plain.startsWith(cloud) ? plain.slice(cloud.length) : inMacCheckout(plain);
+  return cloud === undefined ? inMacCheckout(plain) : plain.slice(cloud.length);
 }
