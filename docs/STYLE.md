@@ -139,6 +139,26 @@ three layers. Every command handler is `<command>Command`, uniform across
   `OBJ_ZSET`, `ZSKIPLIST_MAXLEVEL`. This repository already requires the
   `as const` form in `AGENTS.md`.
 
+### Name new schema one way
+
+A stored name outlives the code that chose it: renaming it means serving both
+names until every deployed build has moved. A new migration therefore follows
+these from the start. Older tables that break them stay as they are until a
+migration of their own renames them.
+`[check: tools/migration-safety]` holds all but the last; where an outside
+library owns the name, `-- vespin:migration-safety allow <rule> <reason>` above
+the statement lets it stand.
+
+- A table's name is singular: `task`, `agent_milestone`.
+- The tenant column is `organization_id`, never `workspace_id`.
+- Every table has `created_at timestamptz NOT NULL DEFAULT now()`. An existing
+  table without one does not gain it: its rows would hold a made-up time.
+- A stored value is spelled in American English: `canceled`, not `cancelled`.
+  A value an outside API owns keeps that API's spelling.
+- A lifecycle column is named `status`, or `<what>_status` beside another.
+  `state` never names an OAuth nonce; name what it holds, as `oauth_state` or
+  `state_hash` does. `[review]`
+
 ### Shape a function the Redis way
 
 The habits below are visible in any Redis command handler. `zaddGenericCommand`

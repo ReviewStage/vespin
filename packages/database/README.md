@@ -72,6 +72,15 @@ folder. `CLUSTER` and `VACUUM FULL` are always refused.
 The check cannot see whether an online folder has run in production. A `SET NOT
 NULL` or `USING INDEX` that depends on one merges after that run.
 
+The naming rules in `docs/STYLE.md` hold in both kinds of folder:
+
+| Rule | Refuses |
+| --- | --- |
+| `plural-table-name` | A new table, or a table's new name, that is plural |
+| `tenant-not-organization-id` | A new `workspace_id` column, or a column renamed to it |
+| `created-at-missing` | A new table without `created_at timestamptz NOT NULL DEFAULT now()` |
+| `british-stored-value` | A `CHECK` holding a word `scripts/british-spellings.json` lists |
+
 To allow one statement, put the rule and the reason above it:
 
 ```sql

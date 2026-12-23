@@ -1,4 +1,5 @@
 import { type Declared, type Folder, Migrations } from "./folders.ts";
+import { namingBroken } from "./naming.ts";
 import {
   type AddedConstraint,
   CONSTRAINT,
@@ -8,33 +9,12 @@ import {
   operationsInBlock,
   operationsOf,
 } from "./operations.ts";
+import { type Broken, RULE, type Rule } from "./rules.ts";
 import { readStatements, type Statement, TOKEN, type Token } from "./tokens.ts";
-
-export const RULE = {
-  INDEX: "index-in-transaction",
-  CONSTRAINT: "constraint-without-not-valid",
-  NOT_NULL: "set-not-null-unproven",
-  TYPE: "column-type-rewrite",
-  DEFAULT: "volatile-default",
-  ONLINE_ONLY: "online-only-statement",
-  DROP: "drop-still-declared",
-  NEVER: "cluster-or-vacuum-full",
-  IDEMPOTENT: "online-not-idempotent",
-  MIXED: "online-lock-with-backfill",
-  HEADER: "online-header-malformed",
-  MARKER: "marker-malformed",
-} as const;
-
-type Rule = (typeof RULE)[keyof typeof RULE];
 
 export interface Finding {
   readonly folder: string;
   readonly line: number;
-  readonly rule: Rule;
-  readonly message: string;
-}
-
-interface Broken {
   readonly rule: Rule;
   readonly message: string;
 }
@@ -396,7 +376,7 @@ function checkFolder(migrations: Migrations, folder: Folder): Finding[] {
   const found = folder.statements.flatMap((statement) => {
     const { allowed, malformed } = readMarkers(statement);
 
-    const broken = operationsOf(statement).flatMap((operation) => {
+    const unsafe = operationsOf(statement).flatMap((operation) => {
       const found = [
         ...neverBroken(operation),
         ...dropBroken(operation, tables, declared),
@@ -418,6 +398,8 @@ function checkFolder(migrations: Migrations, folder: Folder): Finding[] {
       return found;
     });
 
+    const broken = [...unsafe, ...namingBroken(statement)];
+
     return [
       ...malformed.map((line) => ({
         folder: folder.name,
@@ -425,9 +407,11 @@ function checkFolder(migrations: Migrations, folder: Folder): Finding[] {
         rule: RULE.MARKER,
         message: `write \`-- vespin:migration-safety allow <rule> <reason>\`, with one of ${[...ALLOWABLE].join(", ")}`,
       })),
-      ...broken
-        .filter(({ rule }) => !allowed.has(rule))
-        .map((one) => ({ folder: folder.name, line: statement.tokens[0]?.line ?? 1, ...one })),
+      ...broken.flatMap((one) =>
+        allowed.has(one.rule)
+          ? []
+          : [{ folder: folder.name, line: statement.tokens[0]?.line ?? 1, ...one }],
+      ),
     ];
   });
 

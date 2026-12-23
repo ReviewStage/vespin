@@ -1,0 +1,1 @@
+CREATE TABLE "note_2027" PARTITION OF "note" FOR VALUES IN ('a');
