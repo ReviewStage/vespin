@@ -769,12 +769,18 @@ const LAYOUT_PROPERTY =
 const GLIDING_BAR = /\.ui-landing-bar-in\b/u;
 const NATIVE_MOTION_UTILITY = /^snap-(?:x|y|both|mandatory|proximity)$/u;
 
-function movesLayout({ property, value }: CssDeclaration, block: CssBlock): boolean {
+function transitionsLayout(property: string, value: string): boolean {
   if (!/^(?:-webkit-)?transition(?:-property)?$/u.test(property)) return false;
-  if (GLIDING_BAR.test(selectorOf(block))) return false;
   return splitTopLevel(value, /,/u).some((layer) =>
     splitTopLevel(layer.trim(), /\s/u).some((word) => LAYOUT_PROPERTY.test(word)),
   );
+}
+
+function movesLayout({ property, value }: CssDeclaration, block: CssBlock): boolean {
+  if (block.preludes.some((prelude) => /^@(?:-webkit-)?keyframes\b/u.test(prelude))) {
+    return LAYOUT_PROPERTY.test(property);
+  }
+  return !GLIDING_BAR.test(selectorOf(block)) && transitionsLayout(property, value);
 }
 
 function motionClassRuleOf(token: string): StyleRule | undefined {
@@ -782,6 +788,9 @@ function motionClassRuleOf(token: string): StyleRule | undefined {
   const utility = utilityOf(token);
   if (NATIVE_MOTION_UTILITY.test(utility)) return STYLE_RULE.NATIVE_MOTION;
   if (utility === "transition-all") return STYLE_RULE.LAYOUT_MOTION;
+  const [, property = "", value = ""] = /^\[([a-z-]+):(.+)\]$/u.exec(utility) ?? [];
+  if (property === "scroll-snap-type") return STYLE_RULE.NATIVE_MOTION;
+  if (transitionsLayout(property, value.replaceAll("_", " "))) return STYLE_RULE.LAYOUT_MOTION;
   const named = /^transition-\[([^\]]+)\]$/u.exec(utility)?.[1] ?? "";
   return named.split(",").some((property) => LAYOUT_PROPERTY.test(property))
     ? STYLE_RULE.LAYOUT_MOTION
