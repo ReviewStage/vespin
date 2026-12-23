@@ -186,3 +186,11 @@ test("every declared column carries the type and the nullability the migrated da
 
   assert.deepEqual(drift, []);
 });
+
+test("every migrated table has a primary key", () => {
+  const keyless = [...MIGRATED].flatMap(([name, { primaryKey }]) =>
+    primaryKey.size === 0 ? [name] : [],
+  );
+
+  assert.deepEqual(keyless, []);
+});
