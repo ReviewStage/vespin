@@ -275,7 +275,7 @@ process.stdin.on("end", leave);
 process.stdin.on("close", leave);
 `;
 
-const DESKTOP_SERVER_SOURCE = `"use strict";
+export const DESKTOP_SERVER_SOURCE = `"use strict";
 const http = require("node:http");
 const crypto = require("node:crypto");
 const { spawn } = require("node:child_process");
@@ -365,6 +365,7 @@ const server = http.createServer((_request, response) => {
 server.on("clientError", (_failure, socket) => socket.destroy());
 server.on("upgrade", (request, socket) => {
   socket.on("error", () => socket.destroy());
+  if (request.headers.origin !== undefined) return void socket.end(said(403));
   const address = new URL(request.url || "/", "http://127.0.0.1");
   const display = address.searchParams.get("${DESKTOP_BRIDGE.DISPLAY_QUERY}") || "";
   const key = request.headers["sec-websocket-key"];
