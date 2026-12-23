@@ -1,4 +1,5 @@
 import { CHAT_RUN, CHAT_SIDE } from "@repo/features/chat-place";
+import { RESET_CREDIT_WORDS } from "@repo/features/usage-limit-words";
 import { SymbolView } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
@@ -111,8 +112,6 @@ function ConnectionLostCard({
 }
 
 export interface UsageLimitReset {
-  readonly words: string;
-  readonly running: string;
   readonly busy: boolean;
   readonly use: () => void;
 }
@@ -138,7 +137,7 @@ function UsageLimitLine({
         accessibilityElementsHidden
       />
       <View style={styles.limitWords}>
-        <Text style={{ fontSize: ROLE_SIZE.ROW_LINE, color: colors.TEXT_MUTED }}>{words}</Text>
+        <Text style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>{words}</Text>
         {reset === undefined ? null : (
           <Press
             accessibilityRole="button"
@@ -148,11 +147,11 @@ function UsageLimitLine({
           >
             <Text
               style={{
-                fontSize: ROLE_SIZE.ROW_LINE,
+                fontSize: ROLE_SIZE.TIME,
                 color: reset.busy ? colors.TEXT_MUTED : colors.TEXT,
               }}
             >
-              {reset.busy ? reset.running : reset.words}
+              {reset.busy ? RESET_CREDIT_WORDS.RUNNING : RESET_CREDIT_WORDS.VERB}
             </Text>
           </Press>
         )}
