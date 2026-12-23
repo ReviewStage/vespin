@@ -1,5 +1,5 @@
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useInsertionEffect, useMemo, useRef, useState } from "react";
 import { useKeptShownWhile } from "./components/kept-pane/kept-pane.js";
 import type { ReportedFailure } from "./reported-failure.js";
 
@@ -85,7 +85,6 @@ export function useConfirm(
   const [answered, setAnswered] = useState(false);
   const [ran, setRan] = useState(false);
   const newestRan = useRef(ran);
-  newestRan.current = ran;
 
   if (heldKey !== surroundings.subjectKey) {
     setHeldKey(surroundings.subjectKey);
@@ -105,9 +104,13 @@ export function useConfirm(
 
   if (stage !== held) setHeld(stage);
   const standing = useRef(stage);
-  standing.current = stage;
   const newestAct = useRef(act);
-  newestAct.current = act;
+
+  useInsertionEffect(() => {
+    newestRan.current = ran;
+    standing.current = stage;
+    newestAct.current = act;
+  });
 
   const keep = useCallback(() => {
     if (!confirmWithdrawable(standing.current)) return;

@@ -20,7 +20,7 @@ import { commandHead, PANEL_COMMAND } from "../command-items.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
 import { useRefusalToast } from "../settings/instant-writes.js";
-import { useSteadyDoor } from "../steady-door.js";
+import { useSteadyDrawRead } from "../steady-door.js";
 import { type TaskListRows, useTaskListRows } from "../task-list-collections.js";
 import { useTasksDelete } from "../tasks/task-delete.js";
 import { type StandingWrites, useStandingWrites } from "../tasks/use-standing-writes.js";
@@ -112,7 +112,7 @@ export function useChosenOf(
   noun: Noun,
   acts: readonly SelectionAct[],
 ): (key: string) => ChosenRows | undefined {
-  const actsNow = useSteadyDoor(() => acts);
+  const actsNow = useSteadyDrawRead(() => acts);
   const count = selected.size;
 
   const several: ChosenRows | undefined = useMemo(
