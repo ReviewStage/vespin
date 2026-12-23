@@ -20,6 +20,7 @@ import { PILL_KIND, PILL_RUN, typedPillRuns, typedRunsMarkdown } from "@repo/fea
 import { MESSAGE_ROLE } from "@repo/wire";
 import { describe, expect, it } from "vitest";
 import {
+  chatCardPictures,
   deliveredMessageLink,
   managerChatItems,
   managerThreadItems,
@@ -307,6 +308,18 @@ describe("the Slack chip on a Manager's chat message", () => {
       { address: posted },
       { address: undefined },
     ]);
+  });
+});
+
+describe("a Manager's picture on a thread card", () => {
+  it("keeps its caption and where it stands in the words", () => {
+    const { pictures } = chatCardPictures({
+      ...said(12),
+      text: "Before.\n\nAfter.",
+      attachments: [{ id: "picture-1", mediaType: "image/png", caption: "The list", at: 7 }],
+    });
+
+    expect(pictures).toMatchObject([{ key: "picture-1", caption: "The list", at: 7 }]);
   });
 });
 

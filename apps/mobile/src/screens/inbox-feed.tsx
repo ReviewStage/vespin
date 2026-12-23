@@ -939,11 +939,11 @@ function chatPictureMedia(
   refOf: ReturnType<typeof usePictures>["refOf"],
   retry: ReturnType<typeof usePictures>["retry"],
 ): Extract<ThreadMedia, { readonly kind: typeof THREAD_MEDIA.PICTURE }> {
-  const { key, source, alt, caption, size } = picture;
+  const { key, source, alt, caption, at, size } = picture;
   const { pictureId } = source;
 
   return pictureId === undefined
-    ? { kind: THREAD_MEDIA.PICTURE, key, source: source.url, alt, caption, size }
+    ? { kind: THREAD_MEDIA.PICTURE, key, source: source.url, alt, caption, at, size }
     : {
         kind: THREAD_MEDIA.PICTURE,
         key,
@@ -951,6 +951,7 @@ function chatPictureMedia(
         onRetry: () => retry(pictureId),
         alt,
         caption,
+        at,
         size,
       };
 }
@@ -1122,9 +1123,9 @@ function ManagerThreadCard({
   const unfoldedIds = useMemo(
     () =>
       doors.look === FEED_CARD_LOOK.THREAD
-        ? new Set([...askingIds, ...read.replies.filter(isChatPinned).map((reply) => reply.id)])
+        ? new Set([...askingIds, ...held.filter(isChatPinned).map((reply) => reply.id)])
         : askingIds,
-    [doors.look, askingIds, read.replies],
+    [doors.look, askingIds, held],
   );
 
   const drawable = useMemo(

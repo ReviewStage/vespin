@@ -194,13 +194,15 @@ interface InboxNeedsYouRead {
   readonly read: InboxFeedRead;
 }
 
-export function useInboxItemsRetry(inbox: HeldStanding): (() => void) | undefined {
+export function useInboxItemsRetry(inbox: HeldStanding): (() => Promise<void>) | undefined {
   const acts = useHostActs();
 
-  const retry = useCallback(() => {
-    acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]().catch((cause: unknown) =>
-      console.error("The Inbox was not read again.", cause),
-    );
+  const retry = useCallback(async () => {
+    try {
+      await acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]();
+    } catch (cause) {
+      console.error("The Inbox was not read again.", cause);
+    }
   }, [acts]);
 
   return inbox === HELD_STANDING.NEVER_FAILED ? retry : undefined;
@@ -215,7 +217,7 @@ function useInboxRetry(
 
   return useCallback(() => {
     if (threads === HELD_STANDING.NEVER_FAILED) retryThreads();
-    retryItems?.();
+    void retryItems?.();
   }, [threads, retryThreads, retryItems]);
 }
 

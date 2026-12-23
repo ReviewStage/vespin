@@ -43,6 +43,7 @@ import {
   strikethrough,
   strokeBorder,
 } from "@expo/ui/swift-ui/modifiers";
+import { CHAT_PIECE, type ChatPiece, chatPieces } from "@repo/features/chat-picture-places";
 import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
 import { CHAT_NEW_WORDS, repliesWords } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
@@ -216,6 +217,7 @@ export type ThreadMedia =
       readonly onRetry?: (() => void) | undefined;
       readonly alt: string;
       readonly caption?: string | undefined;
+      readonly at?: number | undefined;
       readonly size?: MediaSize | undefined;
     }
   | {
@@ -538,6 +540,10 @@ function mediaRuns(media: readonly ThreadMedia[]): readonly (readonly ThreadMedi
 
 function captionOf(media: ThreadMedia): string | undefined {
   return media.kind === THREAD_MEDIA.PICTURE && media.caption !== "" ? media.caption : undefined;
+}
+
+function placeOf(media: ThreadMedia): number | undefined {
+  return media.kind === THREAD_MEDIA.PICTURE ? media.at : undefined;
 }
 
 function CaptionedMedia({ media }: { readonly media: readonly ThreadMedia[] }) {
@@ -1038,22 +1044,28 @@ export function MessageBody({
 }) {
   const scoped = message.pictureScope ?? ownScope;
 
-  const media = mediaRuns(message.media).map((run) =>
+  const pieces: readonly ChatPiece<ThreadMedia>[] = placed
+    ? chatPieces(message.words, message.media, placeOf)
+    : [
+        { kind: CHAT_PIECE.PICTURES, pictures: message.media },
+        { kind: CHAT_PIECE.WORDS, text: message.words },
+      ];
+
+  const drawRun = (run: readonly ThreadMedia[]) =>
     placed && run.some((each) => captionOf(each) !== undefined) ? (
       <CaptionedMedia key={run[0]?.key} media={run} />
     ) : run.length === 1 && run[0] !== undefined ? (
       <MediaView key={run[0].key} media={run[0]} />
     ) : (
       <PictureSet key={run[0]?.key} pictures={run.flatMap(setPicture)} />
-    ),
-  );
+    );
 
-  const words =
-    message.words.trim() === "" ? null : (
-      <MessageWords look={MARKDOWN_LOOK.CONVERSATION}>
+  const drawWords = (text: string, index: number) =>
+    text.trim() === "" ? null : (
+      <MessageWords key={index} look={MARKDOWN_LOOK.CONVERSATION}>
         <Markdown
           look={MARKDOWN_LOOK.CONVERSATION}
-          words={message.words}
+          words={text}
           quoteLines
           linkCards
           repository={drawing.repository}
@@ -1073,8 +1085,11 @@ export function MessageBody({
 
   return scoped(
     <View style={[styles.body, placed && styles.placedBody, style]}>
-      {placed ? words : media}
-      {placed ? media : words}
+      {pieces.map((piece, index) =>
+        piece.kind === CHAT_PIECE.WORDS
+          ? drawWords(piece.text, index)
+          : mediaRuns(piece.pictures).map(drawRun),
+      )}
     </View>,
   );
 }

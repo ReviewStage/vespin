@@ -23,9 +23,10 @@ import { useCallback, useMemo } from "react";
 import type { ManagerViews } from "../agents/manager-views.js";
 import { useManagerPins } from "../agents/use-manager-pins.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useChosenInbox } from "../inbox/inbox-groups.js";
+import { useInboxGroupsRead } from "../inbox/inbox-groups.js";
 import { useInboxStanding } from "../inbox/inbox-standing.js";
 import { useEntriesKept, useInboxItemsRetry } from "../inbox/use-inbox-feed.js";
+import { useSendsDrawnOnRows } from "../inbox/use-thread-answer.js";
 import { useLater } from "../later/use-later.js";
 import { useAgentRow } from "../tasks/task-windows.js";
 import { InboxFeedList } from "./inbox-feed.js";
@@ -77,7 +78,8 @@ function usePinnedEntries(
     [managerId],
   );
 
-  const { groups, read } = useChosenInbox(reach);
+  const { groups: rows, read } = useInboxGroupsRead(undefined, reach);
+  const groups = useSendsDrawnOnRows(rows);
   const now = useMinute();
 
   const entries = useMemo(
@@ -112,8 +114,7 @@ export function ManagerPinsList({
   const sections = useMemo(() => [{ key: MANAGER_VIEW.CHAT_PINS, entries }], [entries]);
 
   const refresh = useCallback(async () => {
-    retryInbox?.();
-    await retry();
+    await Promise.all([retryInbox?.(), retry()]);
   }, [retryInbox, retry]);
 
   return (
@@ -136,7 +137,7 @@ export function ManagerPinsList({
           failure={
             retryInbox === undefined || entries.length === 0
               ? undefined
-              : { label: INBOX_NOT_READ, act: TRY_AGAIN_WORDS, onPress: retryInbox }
+              : { label: INBOX_NOT_READ, act: TRY_AGAIN_WORDS, onPress: () => void retryInbox() }
           }
           look={FEED_CARD_LOOK.THREAD}
         />
