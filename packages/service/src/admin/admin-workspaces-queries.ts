@@ -42,6 +42,7 @@ import {
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { isAdminRole, USER_ROLE } from "./admin-access.js";
+import { DEVELOPER_REVISION } from "./admin-activity-queries.js";
 import { lastNDayKeys } from "./admin-metrics.js";
 import { ACCOUNT_FACE_COLUMNS, ACCOUNT_FACE_FIELDS } from "./admin-queries.js";
 import { searchLikePatterns } from "./admin-users.js";
@@ -93,7 +94,7 @@ function agentsSince(since: Date): SQL<number> {
 }
 
 function revisionsSince(since: Date): SQL<number> {
-  return sql<number>`(select count(*)::int from ${descriptionRevision} inner join ${task} on ${task.id} = ${descriptionRevision.taskId} where ${and(eq(task.organizationId, organization.id), gte(descriptionRevision.at, since))})`;
+  return sql<number>`(select count(*)::int from ${descriptionRevision} inner join ${task} on ${task.id} = ${descriptionRevision.taskId} where ${and(eq(task.organizationId, organization.id), DEVELOPER_REVISION, gte(descriptionRevision.at, since))})`;
 }
 
 function prsMergedSince(sinceMs: number): SQL<number> {
