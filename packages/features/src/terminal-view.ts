@@ -102,5 +102,3 @@ export const terminalStateEventSchema = EffectSchema.Struct({
   state: EffectSchema.Literals(Object.values(TERMINAL_CONNECTION)),
   code: EffectSchema.optional(EffectSchema.Int),
 });
-
-export type TerminalStateEvent = typeof terminalStateEventSchema.Type;

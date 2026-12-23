@@ -5,6 +5,7 @@ import { inboxRowsOf } from "@repo/features/inbox-digest";
 import type { LinkDestination } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
+import { GATEWAY_EVENT } from "@repo/gateway";
 import { APP_SETTING_DEFAULTS } from "@repo/settings";
 import { Duration, Effect, FiberSet, Queue, type Scope, Stream, SubscriptionRef } from "effect";
 import {
@@ -48,8 +49,7 @@ type NoticeHost = Pick<
   | "managerThreadsUnhold"
   | "laterHold"
   | "laterUnhold"
-  | "onAccountInboxChanged"
-  | "onAccountChanged"
+  | "on"
   | "workspacesRefresh"
 >;
 
@@ -71,7 +71,11 @@ function accountInboxOf(host: NoticeHost): Stream.Stream<AgentAccountInboxAnswer
   return Stream.callback<AgentAccountInboxAnswerView>((queue) =>
     Effect.gen(function* () {
       yield* Effect.acquireRelease(
-        Effect.sync(() => host.onAccountInboxChanged((answer) => Queue.offerUnsafe(queue, answer))),
+        Effect.sync(() =>
+          host.on(GATEWAY_EVENT.ACCOUNT_INBOX_CHANGED, (answer) =>
+            Queue.offerUnsafe(queue, answer),
+          ),
+        ),
         (unsubscribe) => Effect.sync(unsubscribe),
       );
       yield* Effect.acquireRelease(host.agentAccountInboxFollow(), () =>
@@ -284,7 +288,7 @@ export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNot
       return account.status === ACCOUNT_STATUS.SIGNED_IN ? account.id : undefined;
     },
     onAccountChanged: (listener) =>
-      host.onAccountChanged((account) => listener(accountKey(account))),
+      host.on(GATEWAY_EVENT.ACCOUNT_CHANGED, (account) => listener(accountKey(account))),
     followAccountInbox: () => accountInboxOf(host),
     accounts: Stream.map(state.changes, (document) => accountKey(document.account)),
     onInboxChanged: (inbox) => state.update({ inbox }),

@@ -1,15 +1,7 @@
 import { type AccountSnapshot, accountSnapshotSchema } from "@repo/credentials/snapshot";
-import type { AgentAccountInboxAnswerView } from "@repo/features/agent-view";
 import type { ProductEventName, ProductEventPropertiesFor } from "@repo/features/analytics";
-import type {
-  BrowserLiveClosedEvent,
-  BrowserLiveMessageEvent,
-} from "@repo/features/browser-live-acts";
-import type { MirrorStandings } from "@repo/features/mirror-steps";
-import type { PortForwarding } from "@repo/features/port-forward-acts";
 import type { SyncSwitch } from "@repo/features/sync-families";
 import {
-  type ListedTasksView,
   TASK_CALL_FAILURE,
   type TasksPageAnswer,
   type TasksPageParams,
@@ -17,7 +9,6 @@ import {
 } from "@repo/features/tasks-view";
 import {
   type TerminalResumedActAnswer,
-  type TerminalStateEvent,
   type TerminalsActAnswer,
   terminalResumedActAnswerSchema,
   terminalsActAnswerSchema,
@@ -31,23 +22,12 @@ import {
 import { type AppSettings, appSettingsSchema } from "@repo/settings/wire";
 import { Clock, Effect, Option, Result, Schema } from "effect";
 import { Base64 } from "effect/encoding";
-import type {
-  AppAccessSlice,
-  AppAccountPreferences,
-  AppHostRead,
-  AppInboxFoundPlaces,
-  AppInboxItems,
-  AppInboxRead,
-  AppInboxStarts,
-  AppMessageSends,
-  AppThisMacHosts,
-  AppWorkspacePhotos,
-  SessionReplayState,
-} from "./app-state.js";
+import type { AppAccessSlice, SessionReplayState } from "./app-state.js";
 import {
   accessSliceSchema,
   GATEWAY_PAYLOAD,
   type GatewayPayload,
+  type HostEventKind,
   sessionReplayStateSchema,
   syncFamiliesSchema,
 } from "./gateway-payloads.js";
@@ -61,12 +41,13 @@ export interface HostBootstrap {
   syncApplied: readonly SyncSwitch[];
 }
 
-type HostSettingsChange = GatewayPayload<typeof GATEWAY_EVENT.SETTINGS_CHANGED>;
-
 export interface HostOperator {
+  on<Kind extends HostEventKind>(
+    kind: Kind,
+    listener: (payload: GatewayPayload<Kind>) => void,
+  ): () => void;
   bootstrap(): Effect.Effect<Option.Option<HostBootstrap>>;
   settingsSnapshot(): Effect.Effect<Option.Option<AppSettings>>;
-  onThisMacHostChanged(listener: (held: AppThisMacHosts) => void): () => void;
   accountSnapshot(): Effect.Effect<Option.Option<AccountSnapshot>>;
   recordEvent<Name extends ProductEventName>(
     name: Name,
@@ -76,28 +57,14 @@ export interface HostOperator {
   tasksRegained(): Effect.Effect<void>;
   workspacesRefresh(): Effect.Effect<void>;
   tasksPage(params: TasksPageParams): Effect.Effect<TasksPageAnswer>;
-  onWorkspacePhotosChanged(listener: (held: AppWorkspacePhotos) => void): () => void;
-  onLiveReadChanged(listener: (changed: LiveReadChanged) => void): () => void;
   agentAccountInboxFollow(): Effect.Effect<void>;
   agentAccountInboxUnfollow(): Effect.Effect<void>;
   managerThreadsHold(): Effect.Effect<void>;
   managerThreadsUnhold(): Effect.Effect<void>;
   laterHold(): Effect.Effect<void>;
   laterUnhold(): Effect.Effect<void>;
-  onAccountInboxChanged(listener: (answer: AgentAccountInboxAnswerView) => void): () => void;
-  onInboxItemsChanged(listener: (read: AppInboxRead) => void): () => void;
-  onInboxOlderChanged(listener: (read: AppHostRead<AppInboxItems>) => void): () => void;
-  onInboxFoundChanged(listener: (found: AppInboxFoundPlaces) => void): () => void;
-  onInboxStartsChanged(listener: (starts: AppInboxStarts) => void): () => void;
-  onMessageSendsChanged(listener: (sends: AppMessageSends) => void): () => void;
   onInboxWordsMoved(listener: (moved: number) => void): () => void;
-  onAccountPreferencesChanged(listener: (held: AppAccountPreferences) => void): () => void;
-  onSettingsChanged(listener: (change: HostSettingsChange) => void): () => void;
-  onAccountChanged(listener: (account: AccountSnapshot) => void): () => void;
-  onAccountAccessChanged(listener: (access: AppAccessSlice) => void): () => void;
-  onSessionReplayChanged(listener: (replay: SessionReplayState) => void): () => void;
   onSyncAppliedChanged(listener: (families: readonly SyncSwitch[]) => void): () => void;
-  onTasksChanged(listener: (view: ListedTasksView) => void): () => void;
   onMachineCommandAsksChanged(listener: (asks: readonly MachineCommandAsk[]) => void): () => void;
   onMachineCommandDeviceChanged(listener: (deviceId: string | undefined) => void): () => void;
   onOfflineRefusedChanged(listener: (count: number) => void): () => void;
@@ -122,7 +89,6 @@ export interface HostOperator {
   onTerminalOutput(
     listener: (output: { connectionId: string; data: Uint8Array }) => void,
   ): () => void;
-  onTerminalState(listener: (state: TerminalStateEvent) => void): () => void;
   mirrorEnsure(params: { agentId: string }): Effect.Effect<string | undefined>;
   browserLiveConnect(params: {
     connectionId: string;
@@ -131,10 +97,6 @@ export interface HostOperator {
   }): Effect.Effect<boolean>;
   browserLiveSend(params: { connectionId: string; text: string }): Effect.Effect<void>;
   browserLiveDisconnect(params: { connectionId: string }): Effect.Effect<void>;
-  onBrowserLiveMessage(listener: (message: BrowserLiveMessageEvent) => void): () => void;
-  onBrowserLiveClosed(listener: (closed: BrowserLiveClosedEvent) => void): () => void;
-  onPortForwardingChanged(listener: (forwarding: PortForwarding) => void): () => void;
-  onMirrorsChanged(listener: (mirrors: MirrorStandings) => void): () => void;
 }
 
 function answerOf<Answer, Unanswered>(
@@ -183,7 +145,7 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
   const fire = (result: Effect.Effect<GatewayCallResult>): Effect.Effect<void> =>
     Effect.asVoid(result);
 
-  const on = <Kind extends keyof typeof GATEWAY_PAYLOAD>(
+  const on = <Kind extends HostEventKind>(
     kind: Kind,
     listener: (payload: GatewayPayload<Kind>) => void,
   ) => {
@@ -197,9 +159,9 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
   };
 
   return {
+    on,
     bootstrap: () =>
       Effect.map(client.call(GATEWAY_METHOD.CLIENT_BOOTSTRAP), heldOf(bootstrapSchema)),
-    onThisMacHostChanged: (listener) => on(GATEWAY_EVENT.THIS_MAC_HOST_CHANGED, listener),
     settingsSnapshot: () =>
       Effect.map(client.call(GATEWAY_METHOD.SETTINGS_SNAPSHOT), (answer) =>
         Option.map(heldOf(settingsAnswerSchema)(answer), ({ settings }) => settings),
@@ -229,8 +191,6 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
         ),
         answerOf(tasksPageAnswerSchema, TASK_UNANSWERED),
       ),
-    onWorkspacePhotosChanged: (listener) => on(GATEWAY_EVENT.WORKSPACE_PHOTOS_CHANGED, listener),
-    onLiveReadChanged: (listener) => on(GATEWAY_EVENT.LIVE_READ_CHANGED, listener),
     agentAccountInboxFollow: () =>
       fire(client.call(GATEWAY_METHOD.AGENTS_ACCOUNT_INBOX_FOLLOW, {})),
     agentAccountInboxUnfollow: () =>
@@ -239,22 +199,10 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
     managerThreadsUnhold: () => fire(client.call(GATEWAY_METHOD.AGENTS_MANAGER_THREADS_UNHOLD, {})),
     laterHold: () => fire(client.call(GATEWAY_METHOD.ACCOUNT_LATER_HOLD, {})),
     laterUnhold: () => fire(client.call(GATEWAY_METHOD.ACCOUNT_LATER_UNHOLD, {})),
-    onAccountInboxChanged: (listener) => on(GATEWAY_EVENT.ACCOUNT_INBOX_CHANGED, listener),
-    onAccountPreferencesChanged: (listener) =>
-      on(GATEWAY_EVENT.ACCOUNT_PREFERENCES_CHANGED, listener),
-    onInboxItemsChanged: (listener) => on(GATEWAY_EVENT.INBOX_ITEMS_CHANGED, listener),
-    onInboxOlderChanged: (listener) => on(GATEWAY_EVENT.INBOX_OLDER_CHANGED, listener),
-    onInboxFoundChanged: (listener) => on(GATEWAY_EVENT.INBOX_FOUND_CHANGED, listener),
-    onInboxStartsChanged: (listener) => on(GATEWAY_EVENT.INBOX_STARTS_CHANGED, listener),
-    onMessageSendsChanged: (listener) => on(GATEWAY_EVENT.MESSAGE_SENDS_CHANGED, listener),
     onInboxWordsMoved: (listener) =>
       on(GATEWAY_EVENT.INBOX_WORDS_MOVED, ({ moved }) => listener(moved)),
-    onSettingsChanged: (listener) => on(GATEWAY_EVENT.SETTINGS_CHANGED, listener),
-    onAccountChanged: (listener) => on(GATEWAY_EVENT.ACCOUNT_CHANGED, listener),
-    onAccountAccessChanged: (listener) => on(GATEWAY_EVENT.ACCOUNT_ACCESS_CHANGED, listener),
     onOfflineRefusedChanged: (listener) =>
       on(GATEWAY_EVENT.OFFLINE_REFUSED_CHANGED, ({ count }) => listener(count)),
-    onTasksChanged: (listener) => on(GATEWAY_EVENT.TASKS_CHANGED, listener),
     onMachineCommandAsksChanged: (listener) =>
       on(GATEWAY_EVENT.MACHINE_COMMAND_ASKS_CHANGED, ({ asks }) => listener(asks)),
     onMachineCommandDeviceChanged: (listener) =>
@@ -319,7 +267,6 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
 
         if (Result.isSuccess(bytes)) listener({ connectionId, data: bytes.success });
       }),
-    onTerminalState: (listener) => on(GATEWAY_EVENT.TERMINAL_STATE, listener),
     mirrorEnsure: (params) =>
       Effect.map(
         client.call(GATEWAY_METHOD.MIRRORS_ENSURE, { agentId: params.agentId }),
@@ -345,11 +292,6 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
       fire(
         client.call(GATEWAY_METHOD.BROWSER_LIVE_DISCONNECT, { connectionId: params.connectionId }),
       ),
-    onBrowserLiveMessage: (listener) => on(GATEWAY_EVENT.BROWSER_LIVE_MESSAGE, listener),
-    onBrowserLiveClosed: (listener) => on(GATEWAY_EVENT.BROWSER_LIVE_CLOSED, listener),
-    onPortForwardingChanged: (listener) => on(GATEWAY_EVENT.PORT_FORWARDS_CHANGED, listener),
-    onMirrorsChanged: (listener) => on(GATEWAY_EVENT.MIRRORS_CHANGED, listener),
-    onSessionReplayChanged: (listener) => on(GATEWAY_EVENT.SESSION_REPLAY_CHANGED, listener),
     onSyncAppliedChanged: (listener) =>
       on(GATEWAY_EVENT.SYNC_APPLIED_CHANGED, ({ families }) => listener(families)),
   };

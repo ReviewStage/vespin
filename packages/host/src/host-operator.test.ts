@@ -26,7 +26,7 @@ function operatorOver(account: WireValue) {
 it("an event told in another shape is reported and never heard, and the next is heard as the same object", () => {
   const { gateway, operator, reported } = operatorOver(SIGNED_OUT);
   const heard: AccountSnapshot[] = [];
-  operator.onAccountChanged((account) => heard.push(account));
+  operator.on(GATEWAY_EVENT.ACCOUNT_CHANGED, (account) => heard.push(account));
 
   gateway.emit(GATEWAY_EVENT.ACCOUNT_CHANGED, { status: "elsewhere" });
   gateway.emit(GATEWAY_EVENT.ACCOUNT_CHANGED, SIGNED_OUT);
