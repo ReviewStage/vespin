@@ -60,6 +60,8 @@ export const CODER_REFUSAL = {
     "Not run: the provider refused your own API key for the agent's model. Replace it in Settings.",
   ACCOUNT_KEY_NO_QUOTA:
     "Not run: the provider refused the work for your own API key's billing or quota.",
+  MODEL_NOT_IN_PLAN:
+    "Not run: the plan or key paying for the agent does not include its model. Choose another model.",
   MACHINE_SIGNED_OUT:
     "Not run: the agent's machine is not signed in to Claude Code or Codex, or its sign-in was refused. Sign in on that machine.",
   NOT_REACHABLE:

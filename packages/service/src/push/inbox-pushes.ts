@@ -131,6 +131,7 @@ const FAILURE_SUBTITLE = {
   [AGENT_FAILURE.PLAN_UNREADABLE]: "Plan unreadable",
   [AGENT_FAILURE.PLAN_UNREACHABLE]: "Plan unreachable",
   [AGENT_FAILURE.PLAN_INELIGIBLE]: "Plan ineligible",
+  [AGENT_FAILURE.MODEL_NOT_IN_PLAN]: "Model not in plan",
   [AGENT_FAILURE.CREDENTIAL_MISSING]: "Credentials missing",
   [AGENT_FAILURE.MACHINE_REMOVED]: "Machine removed",
   [AGENT_FAILURE.MACHINE_AWAY]: "Machine offline",

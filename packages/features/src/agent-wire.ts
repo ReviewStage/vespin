@@ -298,6 +298,7 @@ export const AGENT_FAILURE = {
   PLAN_UNREADABLE: "plan_unreadable",
   PLAN_UNREACHABLE: "plan_unreachable",
   PLAN_INELIGIBLE: "plan_ineligible",
+  MODEL_NOT_IN_PLAN: "model_not_in_plan",
   CREDENTIAL_MISSING: "credential_missing",
   MACHINE_REMOVED: "machine_removed",
   MACHINE_AWAY: "machine_away",

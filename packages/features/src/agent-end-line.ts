@@ -94,11 +94,16 @@ export const TRY_AGAIN_LABEL = "Try again";
 
 export const TRYING_AGAIN_LABEL = "Sending again";
 
+const MENDED_BY_OTHER_MODEL: ReadonlySet<AgentFailure> = new Set([
+  AGENT_FAILURE.REFUSAL,
+  AGENT_FAILURE.MODEL_NOT_IN_PLAN,
+]);
+
 const MENDED_BY_CHOICE: ReadonlySet<AgentFailure> = new Set([
+  ...MENDED_BY_OTHER_MODEL,
   AGENT_FAILURE.PROVIDER_KEY,
   AGENT_FAILURE.FAST_ON_OWN_KEY,
   AGENT_FAILURE.FAST_NOT_ENABLED,
-  AGENT_FAILURE.REFUSAL,
 ]);
 
 function endLineOffersTryAgain(input: {
@@ -124,7 +129,9 @@ function endLineOffersOtherModel(input: {
 }): boolean {
   if (!endLineContinues(input.status, input.endReason)) return false;
 
-  return !input.boxClosed && input.failure === AGENT_FAILURE.REFUSAL;
+  return (
+    !input.boxClosed && input.failure !== undefined && MENDED_BY_OTHER_MODEL.has(input.failure)
+  );
 }
 
 export const END_LINE_PRESS = {

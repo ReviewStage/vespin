@@ -1165,6 +1165,91 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
       }),
   );
 
+  it.effect.each([
+    {
+      said: "offers no such model for",
+      detail: "agy offers no model gemini-4-neon, only gemini-3.1-pro, gemini-3-flash",
+      failure: TURN_FAILURE.MODEL,
+      word: AGENT_FAILURE.MODEL_NOT_IN_PLAN,
+      issues: 0,
+    },
+    {
+      said: "refuses the model for",
+      detail: 'agy refused the model gemini-4-neon-high: Model "gemini-4-neon" is not available',
+      failure: TURN_FAILURE.MODEL,
+      word: AGENT_FAILURE.MODEL_NOT_IN_PLAN,
+      issues: 0,
+    },
+    {
+      said: "never answers the model choice of",
+      detail: "agy refused the model gemini-4-neon: agy did not answer in time",
+      failure: TURN_FAILURE.RUNNER_LOST,
+      word: AGENT_FAILURE.RUNNER_LOST,
+      issues: 1,
+    },
+  ])(
+    "a launch agy $said a Gemini plan before it takes its line reads as $word and leaves the plan's status alone",
+    ({ detail, failure, word, issues }) =>
+      Effect.gen(function* () {
+        const reported: unknown[] = [];
+
+        const reporting = ErrorReporter.layer([
+          ErrorReporter.make(({ attributes }) => {
+            reported.push(attributes.agentId);
+          }),
+        ]);
+
+        const post = yield* standingWith({}, reporting);
+        const agent = yield* agentOn(HARNESS.GEMINI, ["Find the queue."]);
+
+        const plan = yield* saveProviderKey(
+          agent.userId,
+          agent.workspaceId,
+          PROVIDER_KEY_PROVIDER.GOOGLE,
+          PROVIDER_KEY_KIND.GEMINI_PLAN,
+          { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-plan" },
+          "…mnop",
+          null,
+          new Date(0),
+        );
+
+        yield* agentPaidBy(agent.agentId, AGENT_PAYER.GEMINI_SUBSCRIPTION, plan);
+
+        yield* post(agent.bearer, [
+          // SAFETY: the message is one the Gemini runner emits, written in its JSON shape.
+          {
+            sequence: 0,
+            message: { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail },
+          } as RunnerEvent,
+        ]);
+
+        const db = yield* Database;
+
+        const written = yield* db
+          .select({
+            status: turns.status,
+            failure: turns.failure,
+            failureDetail: turns.failureDetail,
+          })
+          .from(turns)
+          .where(eq(turns.conversationId, agent.target.conversationId));
+
+        const rows = yield* listProviderKeyRows(
+          agent.userId,
+          agent.workspaceId,
+          PROVIDER_KEY_KIND.GEMINI_PLAN,
+        );
+
+        expect(written.map((turn) => [turn.status, turn.failure])).toEqual([
+          [TURN_STATUS.FAILED, failure],
+        ]);
+        expect(written.map(agentFailureOf)).toEqual([word]);
+        expect(written[0]?.failureDetail).toContain(detail);
+        expect(rows.map((row) => row.status)).toEqual([PROVIDER_KEY_STATUS.UNVERIFIED]);
+        expect(reported).toHaveLength(issues);
+      }),
+  );
+
   it.effect(
     "a relaunch that fails before taking its line fails the queued follow-up even when a prior warm projection recorded no warmLaunch",
     () =>

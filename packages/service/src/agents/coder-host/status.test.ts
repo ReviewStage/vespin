@@ -54,6 +54,11 @@ const CASES: readonly (readonly [string, Turn | undefined, AgentFailure | undefi
     AGENT_FAILURE.DISK_FULL,
   ],
   [
+    "a model the plan leaves out",
+    modelFailed(`${CODER_REFUSAL.MODEL_NOT_IN_PLAN}; failed agy offers no model a, only b`),
+    AGENT_FAILURE.MODEL_NOT_IN_PLAN,
+  ],
+  [
     "two refusals, the earlier listed winning",
     modelFailed(`${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} ${CODER_REFUSAL.NOT_REACHABLE}`),
     AGENT_FAILURE.GITHUB,

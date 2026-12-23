@@ -234,6 +234,7 @@ export type NativeMoment =
       readonly warm?: boolean;
       readonly files?: TurnFilesSummaryView;
       readonly launchFailed?: boolean;
+      readonly planExcludesModel?: true;
     };
 
 export interface NativeContextUsage {
