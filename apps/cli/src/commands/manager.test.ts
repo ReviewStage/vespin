@@ -117,6 +117,8 @@ function answerOf(path: string, workspaceId: string | null): Response {
       return Response.json({ variables: [{ name: "BANK_TOKEN", updatedAt: 1, secret: true }] });
     case `${PAYROLL_PATH}/environment/BANK_TOKEN`:
       return Response.json({ variables: [] });
+    case "/api/auth/oauth2/userinfo":
+      return Response.json({ sub: LIN.userId, email: LIN.email });
     case "/api/workspaces":
       return Response.json({ workspaces: [WORKSPACE] });
     case "/api/workspaces/members":
@@ -433,6 +435,19 @@ it.effect.each([
     const refused = yield* Effect.flip(runVespin(["manager", ...args]));
 
     expect(refused).toMatchObject({ exit: CLI_EXIT.USAGE });
+  }),
+);
+
+it.effect("manager members remove refuses another member's removal of the owner unasked", () =>
+  Effect.gen(function* () {
+    const refused = yield* Effect.flip(
+      runVespin(["manager", "members", "remove", PAYROLL.id, ADA.email]),
+    );
+
+    expect(refused).toMatchObject({
+      exit: CLI_EXIT.REFUSED,
+      message: "The Manager's owner can't be removed; they alone can leave.",
+    });
   }),
 );
 

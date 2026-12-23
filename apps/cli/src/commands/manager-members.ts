@@ -13,6 +13,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import { memberNamed } from "../members.js";
 import { answer, CommandFailed, columns, confirmOrYes } from "../output.js";
 import { askService, session } from "../session.js";
+import { signedInMemberId } from "../tasks.js";
 
 const OWNER_WORD = "owner";
 
@@ -28,9 +29,11 @@ const ADD_REFUSAL_WORDS = {
     "No private Manager you are a member of has that id, or that person is not in its workspace.",
 } as const;
 
+const OWNER_STAYS_WORDS = "The Manager's owner can't be removed; they alone can leave.";
+
 const REMOVE_REFUSAL_WORDS = {
   ...PRIVATE_MANAGER_REFUSAL_WORDS,
-  [HOSTED_API_ERROR.NOT_PERMITTED]: "The Manager's owner can't be removed; they alone can leave.",
+  [HOSTED_API_ERROR.NOT_PERMITTED]: OWNER_STAYS_WORDS,
 } as const;
 
 const MANAGER_REFUSAL_WORDS = {
@@ -214,11 +217,17 @@ const removeCommand = Command.make(
         PRIVATE_MANAGER_REFUSAL_WORDS,
       );
 
-      if (!members.some((each) => each.userId === userId)) {
+      const removed = members.find((each) => each.userId === userId);
+
+      if (removed === undefined) {
         return yield* new CommandFailed({
           exit: CLI_EXIT.USAGE,
           message: `${shownAs(people, userId)} is not a member of that Manager.`,
         });
+      }
+
+      if (removed.owner && (yield* signedInMemberId) !== userId) {
+        return yield* new CommandFailed({ exit: CLI_EXIT.REFUSED, message: OWNER_STAYS_WORDS });
       }
 
       yield* confirmOrYes(removalQuestion(members, people, userId), yes, "Nobody was removed.");
