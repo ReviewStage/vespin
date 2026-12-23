@@ -29,7 +29,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import { POOL_INDEX, POOL_KIND, UNSEQUENCED } from "@repo/host/pool-rows";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { DRAFT_PLACE, useDraft, useDraftsOwner } from "../composer-drafts.js";
 import { installShownFailureReporter } from "../failure-report.js";
 import { LiveReadSubscription } from "../live-reads.js";
@@ -908,4 +908,43 @@ test("with messages drawn from the service, Retry on a thread start the panel sa
     sent.map(({ text }) => text),
     ["Split this out"],
   );
+});
+
+test("with messages drawn from the service, Retry on a failed reply saved without a revision sends it acknowledging the notice it stands on", async () => {
+  const sent: AgentInboxMessageParams[] = [];
+
+  undeliveredReplies.set(() => [
+    {
+      key: "a8b9c0d1-0000-4000-8000-000000000047",
+      taskId: null,
+      itemId: ITEM.id,
+      text: WORDS,
+      attachments: [],
+      files: 0,
+      at: 1_500,
+      why: UNHEARD_UNDELIVERED,
+      failed: { failure: AGENT_CALL_FAILURE.UNANSWERED },
+    },
+  ]);
+
+  const inbox = await ownKeptInbox(
+    agentsControl({
+      agentIds: [AGENT],
+      messageInbox: (params) => {
+        sent.push(params);
+
+        return new Promise(() => undefined);
+      },
+    }),
+    [ITEM],
+  );
+
+  const drawn = inbox().board.open[0] ?? assert.fail("the kept thread");
+  const line = undeliveredRepliesOn(inbox(), drawn)[0] ?? assert.fail("the failed reply");
+  act(() => inbox().onRetryUndelivered(drawn, line));
+  await settle();
+
+  expect(sent.map(({ text, revision }) => ({ text, revision }))).toEqual([
+    { text: WORDS, revision: ITEM.revision },
+  ]);
 });
