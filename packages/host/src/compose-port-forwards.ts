@@ -7,7 +7,7 @@ import {
 } from "@repo/features/port-forward-acts";
 import { type ForwardedPort, forwardPort } from "@repo/features/port-forward-tunnel";
 import type { ListenOnLoopback, OpenTerminalSocket } from "@repo/features/relay-socket";
-import { carried, GATEWAY_EVENT } from "@repo/gateway";
+import { GATEWAY_EVENT } from "@repo/gateway";
 import { Duration, Effect, Exit, Schedule, Scope, Semaphore } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import type { AccountComposer } from "./compose-account.js";
@@ -115,7 +115,7 @@ export function composePortForwards(
 
       if (text === toldText) return;
       toldText = text;
-      kernel.emit(GATEWAY_EVENT.PORT_FORWARDS_CHANGED, carried(told));
+      kernel.emit(GATEWAY_EVENT.PORT_FORWARDS_CHANGED, told);
     });
 
     const withHttp = <A, E>(call: Effect.Effect<A, E, HttpClient.HttpClient>) =>

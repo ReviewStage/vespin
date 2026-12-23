@@ -1,4 +1,5 @@
 import type { PgClient } from "@effect/sql-pg";
+import type { SchemaRefusal } from "@repo/wire";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core/errors";
 import type { EffectPgQueryEffectHKT, EffectPgQueryResultHKT } from "drizzle-orm/effect-postgres";
 import * as PgDrizzle from "drizzle-orm/effect-postgres";
@@ -37,7 +38,13 @@ export type QueryError = SqlError | EffectDrizzleQueryError;
 
 export class WriteReceiptTaken extends Data.TaggedError("WriteReceiptTaken") {}
 
-export type StoreFailure = QueryError | Schema.SchemaError | WriteReceiptTaken;
+export class MessagesUnreadable extends Data.TaggedError("MessagesUnreadable")<{
+  readonly conversationId: string;
+  readonly seq: number;
+  readonly refusal: SchemaRefusal;
+}> {}
+
+export type StoreFailure = QueryError | Schema.SchemaError | WriteReceiptTaken | MessagesUnreadable;
 
 export function inTransaction<A, E>(
   effect: Effect.Effect<A, E, DatabaseServices>,

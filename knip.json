@@ -109,7 +109,7 @@
     },
     "packages/agent-runner": {
       "project": ["src/**", "scripts/**"],
-      "ignore": ["src/codex-protocol/**"]
+      "ignore": ["src/codex-protocol/generated-from.ts"]
     },
     "tools/bench": {
       "entry": [
@@ -134,9 +134,6 @@
     "tools/demo-postgres": {
       "entry": ["demo-postgres.ts"],
       "project": ["*.ts"]
-    },
-    "tools/manager-switch-check": {
-      "project": ["src/**"]
     },
     "tools/oxlint/vespin": {
       "entry": ["repository-guard.ts"],

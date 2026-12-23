@@ -4,7 +4,14 @@ import {
   descriptionRevisionLineSchema,
   descriptionRevisionSeqSchema,
 } from "@repo/features/task-wire";
-import { type EntityPool, type RowCollection, type RowKind, readByField, rowOf } from "@repo/sync";
+import {
+  type EntityPool,
+  ROWS_IN_COLLECTION,
+  type RowCollection,
+  type RowKind,
+  readByField,
+  rowOf,
+} from "@repo/sync";
 import { createLiveQueryCollection, eq } from "@tanstack/db";
 import { Effect, Option, Schema, type Scope, Semaphore } from "effect";
 import { type HeldKeeping, type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
@@ -13,7 +20,11 @@ import { SWITCHED_STORED } from "./sync-switches.js";
 
 const KEPT_HISTORY = { TASKS: 20, POOLED_TASKS: 40, PAGES: 3 } as const;
 
-const KEPT_MARKS = { name: "revisions", kind: SWITCHED_STORED.REVISION.name } as const;
+const KEPT_MARKS = {
+  name: "revisions",
+  kind: SWITCHED_STORED.REVISION.name,
+  row: ROWS_IN_COLLECTION,
+} as const;
 
 const revisionMarksSchema = Schema.Struct({ opened: Schema.Array(Schema.String) });
 

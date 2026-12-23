@@ -77,7 +77,7 @@ import {
   type Workspace,
   type WorkspaceMember,
 } from "@repo/features/workspace-wire";
-import { carried, GATEWAY_EVENT, GATEWAY_METHOD } from "@repo/gateway";
+import { GATEWAY_EVENT, GATEWAY_METHOD } from "@repo/gateway";
 import {
   EXPERIMENT_COUNTED_AS,
   EXPERIMENT_SCOPE_COUNTED_AS,
@@ -423,7 +423,7 @@ function workspacePhotos({ dependencies, served, gate }: WorkspacesReach) {
 
     const tellPhotos = (next: AppWorkspacePhotos) => {
       photos = next;
-      kernel.emit(GATEWAY_EVENT.WORKSPACE_PHOTOS_CHANGED, carried(photos));
+      kernel.emit(GATEWAY_EVENT.WORKSPACE_PHOTOS_CHANGED, photos);
     };
 
     const photoFetched = (workspaceId: string, version: string) =>

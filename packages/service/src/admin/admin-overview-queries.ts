@@ -65,17 +65,15 @@ import {
   utcWeekStartKey,
   windowFetchDays,
 } from "./admin-metrics.js";
+import { findCohortSizes, readAdminMetricsSource, SIGNUP_WEEK } from "./admin-metrics-queries.js";
 import { ADMIN_OVERVIEW_ACCOUNTS_LIMIT, type AdminOverviewSource } from "./admin-overview.js";
 import {
   ACCOUNT_FACE_COLUMNS,
   ACCOUNT_FACE_FIELDS,
   AdminMetricsScopeSchema,
   AggregateColumnSchema,
-  findCohortSizes,
   keptByScope,
   NullableAggregateColumnSchema,
-  readAdminMetricsSource,
-  SIGNUP_WEEK,
 } from "./admin-queries.js";
 
 const DailyCountSchema = Schema.Literals(Object.values(DAILY_COUNT));

@@ -14,7 +14,11 @@ import {
   updateAgentChoice,
 } from "@repo/database/models/agent-store";
 import { DispatchClaimHeld, underDispatchClaim } from "@repo/database/models/dispatch-claim";
-import { latestTurnsOf, listMessagesBefore } from "@repo/database/models/message-reads";
+import {
+  latestTurnsOf,
+  listMessagesBefore,
+  readRecords,
+} from "@repo/database/models/message-reads";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { withWriteReceipt } from "@repo/database/models/write-receipts";
 import type { ConversationRuntime } from "@repo/database/storage-vocabulary";
@@ -89,9 +93,7 @@ const goalRunning = (agent: Agent, from: Harness) =>
       AGENT_BOUNDS.MESSAGES_PAGE,
     );
 
-    if (!page.ok) return true;
-
-    const messages = yield* transcriptMessagesOf(target, page.value);
+    const messages = yield* transcriptMessagesOf(target, yield* readRecords(page));
 
     // SAFETY: each is the JSON its row stored, which the wire's transcript message reads, as the route answers it.
     const read = readGoal(

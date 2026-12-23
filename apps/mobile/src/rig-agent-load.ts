@@ -1,62 +1,27 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { File, Paths } from "expo-file-system";
 import { useEffect } from "react";
-import { appStateQuery } from "./host/app-state-query.js";
-import { hostStateRootIn } from "./host/expo-file-system.js";
+import type { AgentPart } from "./dev/agent-load.js";
 import { launchStreamTurn } from "./host/launch-arguments.js";
 
-const WINDOW_MS = 60_000;
+function loadAgentLoad() {
+  if (launchStreamTurn() === undefined) return undefined;
 
-const RIG_FILE = `file://${hostStateRootIn(Paths.document.uri)}/rig/agent-load.json`;
+  const {
+    countAgentDraw,
+    measureAgentLoad,
+  }: typeof import("./dev/agent-load.js") = require("./dev/agent-load.js");
 
-const MEASURED = launchStreamTurn() !== undefined;
+  return { countAgentDraw, measureAgentLoad };
+}
 
-const held = {
-  longTasks: 0,
-  longTaskMs: 0,
-  longestMs: 0,
-  pageDraws: 0,
-  composerDraws: 0,
-  changes: 0,
-};
+const agentLoad = loadAgentLoad();
 
-let opened = false;
-
-export function rigAgentDrawn(part: "page" | "composer"): void {
-  if (!MEASURED) return;
-
-  if (part === "page") held.pageDraws += 1;
-  else held.composerDraws += 1;
+export function rigAgentDrawn(part: AgentPart): void {
+  agentLoad?.countAgentDraw(part);
 }
 
 export function useRigAgentLoad(): void {
   const client = useQueryClient();
 
-  useEffect(() => {
-    if (!MEASURED || opened) return;
-    opened = true;
-
-    const watch = new PerformanceObserver((list) => {
-      for (const entry of list.getEntries()) {
-        held.longTasks += 1;
-        held.longTaskMs += entry.duration;
-        held.longestMs = Math.max(held.longestMs, entry.duration);
-      }
-    });
-
-    watch.observe({ type: "longtask" });
-    const [key] = appStateQuery.queryKey;
-
-    const heard = client.getQueryCache().subscribe((event) => {
-      if (event.type === "updated" && event.query.queryKey[0] === key) held.changes += 1;
-    });
-
-    setTimeout(() => {
-      watch.disconnect();
-      heard();
-      const file = new File(RIG_FILE);
-      file.parentDirectory.create({ intermediates: true, idempotent: true });
-      file.writeSync(JSON.stringify({ windowMs: WINDOW_MS, ...held }));
-    }, WINDOW_MS);
-  }, [client]);
+  useEffect(() => agentLoad?.measureAgentLoad(client), [client]);
 }

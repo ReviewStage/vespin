@@ -4,6 +4,7 @@ import {
   listMessagesPast,
   listRecentMessages,
   listTurnOpeners,
+  readRecords,
   turnsBefore,
 } from "@repo/database/models/message-reads";
 import { nameUntitledTask, retitleTaskIf } from "@repo/database/models/task-store";
@@ -229,10 +230,13 @@ function turnsNoticed(
   );
 
   return Effect.map(
-    listTurnOpeners(target.userId, target.conversationId, tools, [...new Set(turnIds)]),
+    Effect.flatMap(
+      listTurnOpeners(target.userId, target.conversationId, tools, [...new Set(turnIds)]),
+      readRecords,
+    ),
     (openers) =>
       new Set(
-        (openers.ok ? openers.value : []).flatMap((opener) =>
+        openers.flatMap((opener) =>
           opener.turnId === undefined || saidByDeveloper(opener.message) ? [] : [opener.turnId],
         ),
       ),
@@ -262,8 +266,8 @@ function conversationExchange(
       AGENT_TITLE.RECENT_MESSAGES,
     );
 
-    const first = opening.read.ok ? opening.read.value[0] : undefined;
-    const newest = recent.ok ? recent.value : [];
+    const [first] = yield* readRecords(opening.read);
+    const newest = yield* readRecords(recent);
     const said = newest.findLast((record) => saidByDeveloper(record.message));
     const answered = answerToDeveloper(newest, yield* turnsNoticed(target, tools, newest));
     const opened = saidByDeveloper(first?.message) ? first : undefined;

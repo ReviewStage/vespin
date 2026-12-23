@@ -130,6 +130,8 @@ export function fieldKind<Row extends object>(
 
 export type Confirmation = (txid: string) => Effect.Effect<void>;
 
+export const ROWS_IN_COLLECTION = "collection";
+
 export interface KeptRead<Row> {
   readonly name: string;
   readonly kind: string;
@@ -139,7 +141,7 @@ export interface KeptRead<Row> {
     readonly size: (row: Row) => number;
     readonly within: number;
   };
-  readonly row?: Schema.Top;
+  readonly row: Schema.Schema<Row> | typeof ROWS_IN_COLLECTION;
 }
 
 export interface KeptRow {
@@ -1100,6 +1102,13 @@ function heldMark<Row extends object, Change>(
   ];
 }
 
+function keyedBy<Row extends object, Change>(
+  kind: RowKind<Row, Change>,
+  rows: readonly Row[],
+): Map<string, Row> {
+  return new Map(rows.map((row) => [kind.key(row), row]));
+}
+
 function loadedFrom<Row extends object, Change>(
   rows: KindRows<Row, Change>,
   holding: Holding<Row, Change>,
@@ -1107,15 +1116,14 @@ function loadedFrom<Row extends object, Change>(
 ): Effect.Effect<KeptLoad | undefined> {
   const kept = keptOf(holding.read.kept);
 
-  if (kept === undefined) return Effect.undefined;
+  if (kept === undefined || kept.row === ROWS_IN_COLLECTION) return Effect.undefined;
+  const fits = Schema.is(kept.row);
 
   return Effect.flatMap(
     store.loaded({ read: kept.name, kind: kept.kind, workspace: kept.workspace }),
     (load) => {
-      if (load === undefined || (kept.row !== undefined && !load.rows.every(Schema.is(kept.row))))
-        return Effect.undefined;
-      // SAFETY: the store hands back only rows it was handed as this kind's (`KeptAnswer`), under the kind it names, and `row` checks them where the read names it.
-      const keyed = new Map(load.rows.map((row) => [rows.kind.key(row as Row), row as Row]));
+      if (load === undefined || !load.rows.every(fits)) return Effect.undefined;
+      const keyed = keyedBy(rows.kind, load.rows);
       const synced = rows.synced.held();
       holding.reported = keyed;
 
@@ -1525,20 +1533,22 @@ function storedRestored<Row extends object, Change>(
     restored: Effect.void,
   }));
 
-  if (kept === undefined || behind === undefined || held === undefined || keyed === undefined) {
+  if (
+    kept === undefined ||
+    kept.row === ROWS_IN_COLLECTION ||
+    behind === undefined ||
+    held === undefined ||
+    keyed === undefined
+  ) {
     return loadedWhole;
   }
 
   const name = { read: kept.name, kind: kept.kind, workspace: kept.workspace };
-  const fits = kept.row === undefined ? () => true : Schema.is(kept.row);
-
-  const keyedOf = (found: readonly unknown[]) =>
-    // SAFETY: the store hands back only rows it was handed as this kind's (`KeptAnswer`), under the kind it names, and `row` checks them where the read names it.
-    new Map(found.map((row) => [rows.kind.key(row as Row), row as Row]));
+  const fits = Schema.is(kept.row);
 
   const read = (part: readonly string[]) =>
     Effect.map(keyed(name, part), (found) =>
-      found === undefined || !found.every(fits) ? undefined : keyedOf(found),
+      found === undefined || !found.every(fits) ? undefined : keyedBy(rows.kind, found),
     );
 
   return Effect.flatMap(held(name), (stored) => {
@@ -1555,7 +1565,8 @@ function storedRestored<Row extends object, Change>(
           whole: Effect.flatMap(store.loaded(name), (load) => {
             const loaded = load?.rows.every(fits) === true ? load.rows : undefined;
 
-            if (loaded !== undefined) return placedFromStore(rows, holding, keyedOf(loaded));
+            if (loaded !== undefined)
+              return placedFromStore(rows, holding, keyedBy(rows.kind, loaded));
 
             return Effect.sync(() => {
               holding.unrestored = true;

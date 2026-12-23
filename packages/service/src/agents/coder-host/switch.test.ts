@@ -15,7 +15,7 @@ import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { runnerLinesPast } from "@repo/database/models/runner-line-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
-import { turns } from "@repo/database/schemas/storage";
+import { messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, openWorkspace, startTask } from "@repo/database/testing";
 import {
@@ -33,6 +33,7 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { MESSAGE_ROLE, SANDBOX_PROVIDER, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { GOAL_PART } from "@repo/wire/ui-messages";
+import { eq, sql } from "drizzle-orm";
 import { Clock, Effect, Layer, Option, Redacted, Result } from "effect";
 import { afterEach, vi } from "vitest";
 import { USER_ROLE } from "../../admin/admin-access.js";
@@ -295,6 +296,21 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
       to: CLAUDE,
       standing: (agent) => transcriptRow(agent, 1_000, MESSAGE_ROLE.ASSISTANT, [GOAL_SET]),
       error: HOSTED_API_ERROR.AGENT_NOT_READY,
+    },
+    {
+      name: "a transcript that does not read",
+      asked: { keys: KEYS, model: GPT },
+      to: CLAUDE,
+      standing: (agent) =>
+        Effect.gen(function* () {
+          yield* transcriptRow(agent, 1_000, MESSAGE_ROLE.ASSISTANT, [text("Done.")]);
+          const db = yield* Database;
+          yield* db
+            .update(messages)
+            .set({ parts: sql`'[{"type":"text"}]'::jsonb` })
+            .where(eq(messages.conversationId, agent.conversationId));
+        }),
+      error: HOSTED_API_ERROR.UNAVAILABLE,
     },
   ];
 

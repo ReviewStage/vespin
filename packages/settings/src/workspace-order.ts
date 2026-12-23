@@ -5,7 +5,7 @@ const WORKSPACE_ORDER_MAX = 256;
 
 const WORKSPACE_ID_MAX_CHARS = 128;
 
-const workspaceOrderJson = Schema.fromJsonString(
+export const workspaceOrderJson = Schema.fromJsonString(
   Schema.Array(Schema.String.check(Schema.isMaxLength(WORKSPACE_ID_MAX_CHARS))).check(
     Schema.isMaxLength(WORKSPACE_ORDER_MAX),
   ),
@@ -14,10 +14,6 @@ const workspaceOrderJson = Schema.fromJsonString(
 const decodeOrder = Schema.decodeUnknownOption(workspaceOrderJson);
 
 const encodeOrder = Schema.encodeUnknownOption(workspaceOrderJson);
-
-export function isWorkspaceOrderJson(value: UnparsedWireValue): value is string {
-  return Option.isSome(decodeOrder(value));
-}
 
 function workspaceOrderFrom(value: UnparsedWireValue): readonly string[] {
   return [...new Set(Option.getOrElse(decodeOrder(value), () => []))];

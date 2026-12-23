@@ -100,13 +100,16 @@ END $$;
 With `FOR UPDATE SKIP LOCKED` the walk passes over rows a live writer holds, so
 follow it with a second walk, or a `VALIDATE CONSTRAINT` that fails on any left.
 
-A deploy does not work on a table over 1 GB (`pg_total_relation_size`, its
-indexes and TOAST included). It logs a warning naming the folder, leaves it
-pending, applies the folders after it, and succeeds. Once that deploy is
-live, run `db:migrate:online <folder>` from `main` against production. It
-refuses while an earlier folder is pending, so run several in order. A Preview's database is a copy of production's, so its build
-leaves the same folders pending; run the command with the Preview's
-`DATABASE_URL_UNPOOLED` to try one before merging.
+A production deploy does not work on a table over 1 GB
+(`pg_total_relation_size`, its indexes and TOAST included). It logs a warning
+naming the folder, leaves it pending, applies the folders after it, and
+succeeds. Once that deploy is live, run `db:migrate:online <folder>` from `main`
+against production. It refuses while an earlier folder is pending, so run
+several in order.
+
+A Preview's build has no size limit: it applies every pending folder, in order,
+to its own copy of production's data. A folder that cannot finish within
+Vercel's 45-minute build limit fails the Preview.
 
 ### Vespin Sync's capture
 

@@ -90,9 +90,11 @@ release commit. Start from 0.12.0's, beside this file:
   the shared world as data, one file per shot, and the machinery. Copy its
   machinery into the release's checkout, adapt it to that release's types,
   and replace its data with `WORLD.md`'s.
-- `staging/releases/` holds every earlier release's staging patch and a table
-  of each picture's profile, zoom, and crop, so any picture can be taken again
-  exactly; redoing an old release starts from its patch there.
+- `staging/releases/` holds a table of each picture's profile, zoom, and crop,
+  and the pages behind the mockups and cards. Its `README.md` gives the command
+  that restores an earlier release's staging patch from git history, so any
+  picture can be taken again exactly; redoing an old release starts from its
+  patch.
 - `staging/hooks-0.12.0.patch` is the small set of hooks that module needs in
   0.12.0's app files; it will not apply to another release as it stands, but
   it says where each hook goes. Together on `6d47d20f` the two reproduce

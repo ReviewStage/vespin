@@ -1,10 +1,11 @@
 import { CHATGPT_DEVICE_WORDS } from "@repo/features/agent-credentials-model";
-import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
-  CHATGPT_DEVICE_FAILURE_MESSAGE,
-  CHATGPT_DEVICE_LOGIN,
-  type ChatGptDeviceStartAnswer,
-} from "@repo/features/provider-key-wire";
+  chatGptDeviceLoginModel,
+  DEVICE_LOGIN_STANDING,
+  DEVICE_LOGIN_STARTING,
+  type DeviceLoginStanding,
+} from "@repo/features/chatgpt-device-login-model";
+import type { ChatGptDeviceStartAnswer } from "@repo/features/provider-key-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   ActionRow,
@@ -28,7 +29,7 @@ import {
 import { setStringAsync } from "expo-clipboard";
 import { Stack } from "expo-router";
 import { dismissBrowser, openBrowserAsync } from "expo-web-browser";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCloseSheet } from "../close-sheet.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
@@ -41,106 +42,38 @@ const WORDS = {
     "Sign in with your Codex account, select your workspace if prompted, and enter this code. It's copied when the page opens.",
 } as const;
 
-const STANDING = {
-  STARTING: "starting",
-  WAITING: "waiting",
-  FAILED: "failed",
-} as const;
-
-type Standing =
-  | { readonly kind: typeof STANDING.STARTING }
-  | { readonly kind: typeof STANDING.WAITING; readonly login: ChatGptDeviceStartAnswer }
-  | { readonly kind: typeof STANDING.FAILED; readonly words: string };
-
-const STARTING: Standing = { kind: STANDING.STARTING };
-
 interface DeviceLogin {
-  readonly standing: Standing;
+  readonly standing: DeviceLoginStanding;
   readonly retry: () => void;
 }
-
-const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
 function useDeviceLogin(onConnected: () => void): DeviceLogin {
   const acts = useHostActs();
   const workspaceId = useTasksWorkspace()?.id;
-  const [standing, setStanding] = useState<Standing>(STARTING);
-  const starts = useRef(0);
+  const [standing, setStanding] = useState(DEVICE_LOGIN_STARTING);
   const connected = useRef(onConnected);
   useEffect(() => {
     connected.current = onConnected;
   }, [onConnected]);
 
+  const model = useMemo(
+    () =>
+      chatGptDeviceLoginModel({
+        start: acts[ACT_KIND.CHATGPT_DEVICE_START],
+        wait: acts[ACT_KIND.CHATGPT_DEVICE_WAIT],
+        cancel: (login) => void acts[ACT_KIND.CHATGPT_DEVICE_CANCEL](login).catch(() => {}),
+        shown: setStanding,
+      }),
+    [acts],
+  );
+
   const start = useCallback(() => {
-    if (workspaceId === undefined) return;
-    starts.current += 1;
-    const mine = starts.current;
-    setStanding(STARTING);
-    void acts[ACT_KIND.CHATGPT_DEVICE_START]({ add: true, workspaceId })
-      .catch(() => UNANSWERED)
-      .then((answer) => {
-        if (mine !== starts.current) {
-          if (!("failure" in answer)) {
-            void acts[ACT_KIND.CHATGPT_DEVICE_CANCEL]({ loginId: answer.loginId }).catch(() => {});
-          }
+    if (workspaceId !== undefined)
+      model.start({ add: true, workspaceId }, () => connected.current());
+  }, [model, workspaceId]);
 
-          return;
-        }
-
-        setStanding(
-          "failure" in answer
-            ? { kind: STANDING.FAILED, words: CHATGPT_DEVICE_WORDS.START_FAILED }
-            : { kind: STANDING.WAITING, login: answer },
-        );
-      });
-  }, [acts, workspaceId]);
-
-  useEffect(() => {
-    start();
-
-    return () => {
-      starts.current += 1;
-    };
-  }, [start]);
-
-  const login = standing.kind === STANDING.WAITING ? standing.login : undefined;
-  useEffect(() => {
-    if (login === undefined) return;
-    const { loginId, intervalSeconds } = login;
-    let waiting = true;
-    void acts[ACT_KIND.CHATGPT_DEVICE_WAIT]({ loginId, intervalSeconds })
-      .catch(() => UNANSWERED)
-      .then((answer) => {
-        if (!waiting) return;
-        waiting = false;
-
-        if ("failure" in answer) {
-          setStanding({ kind: STANDING.FAILED, words: CHATGPT_DEVICE_WORDS.WAIT_FAILED });
-
-          return;
-        }
-
-        const { outcome } = answer;
-
-        if (outcome === CHATGPT_DEVICE_LOGIN.CONNECTED) {
-          connected.current();
-
-          return;
-        }
-
-        if (outcome === CHATGPT_DEVICE_LOGIN.PENDING) return;
-        setStanding({
-          kind: STANDING.FAILED,
-          words: answer.message ?? CHATGPT_DEVICE_FAILURE_MESSAGE[outcome],
-        });
-      });
-
-    return () => {
-      if (!waiting) return;
-      waiting = false;
-      void acts[ACT_KIND.CHATGPT_DEVICE_CANCEL]({ loginId }).catch(() => {});
-    };
-  }, [login, acts]);
+  useEffect(start, [start]);
+  useEffect(() => model.stop, [model]);
 
   return { standing, retry: start };
 }
@@ -166,11 +99,11 @@ export function ChatGptSignIn() {
       .catch((cause: unknown) => console.error("The verification page did not open.", cause));
 
   const body =
-    standing.kind === STANDING.STARTING ? (
+    standing.kind === DEVICE_LOGIN_STANDING.STARTING ? (
       <ListSection>
         <LoadingRow words={CHATGPT_DEVICE_WORDS.GETTING_CODE} look={LOADING_ROW_LOOK.SAID} />
       </ListSection>
-    ) : standing.kind === STANDING.FAILED ? (
+    ) : standing.kind === DEVICE_LOGIN_STANDING.FAILED ? (
       <ListSection footer={standing.words} footerTone={FOOTER_TONE.FAILURE}>
         <ActionRow
           label={WORDS.TRY_AGAIN}

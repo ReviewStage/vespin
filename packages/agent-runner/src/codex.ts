@@ -53,7 +53,7 @@ import type {
   ThreadStartParams,
   TurnStatus,
   UserInput,
-} from "./codex-protocol/v2/index.js";
+} from "./codex-protocol/index.js";
 import {
   mirrorRollout,
   openRolloutMirror,

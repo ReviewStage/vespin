@@ -119,7 +119,7 @@ const onboardingSurveySchema = Schema.Struct({
 
 export type OnboardingSurvey = typeof onboardingSurveySchema.Type;
 
-const onboardingSurveyJson = Schema.fromJsonString(onboardingSurveySchema);
+export const onboardingSurveyJson = Schema.fromJsonString(onboardingSurveySchema);
 
 const decodeSurvey = Schema.decodeUnknownOption(onboardingSurveyJson);
 
@@ -127,10 +127,6 @@ const encodeSurvey = Schema.encodeSync(onboardingSurveyJson);
 
 export function onboardingSurveyFrom(value: UnparsedWireValue): OnboardingSurvey | undefined {
   return Option.getOrUndefined(decodeSurvey(value));
-}
-
-export function isOnboardingSurveyJson(value: UnparsedWireValue): value is string {
-  return onboardingSurveyFrom(value) !== undefined;
 }
 
 export function onboardingSurveyHasAnswer(survey: OnboardingSurvey): boolean {

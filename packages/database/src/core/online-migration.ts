@@ -7,7 +7,7 @@ const ONLINE_MARK = "-- vespin:online";
 
 const ONLINE_HEADER = /^-- vespin:online((?: [a-z_][a-z0-9_]*)+)$/;
 
-const LEADING_COMMENTS = /^(?:\s|--.*\n)*/;
+const LEADING_COMMENTS = /^(?:\s|--[^\n]*(?:\n|$))*/;
 
 const INDEX_BUILD = /^create\s+(?:unique\s+)?index\b/i;
 
@@ -42,8 +42,6 @@ const LOCK_BACKOFF = Schedule.exponential(LOCK_RETRY.FIRST).pipe(
   Schedule.upTo({ duration: LOCK_RETRY.GIVE_UP }),
 );
 
-const DEPLOY_TABLE_LIMIT_BYTES = 1024 ** 3;
-
 export class OnlineMigrationRefused extends Data.TaggedError("OnlineMigrationRefused")<{
   readonly migration: string;
   readonly message: string;
@@ -73,6 +71,13 @@ export const readOnline = Effect.fnUntraced(function* (
 
   const statements = migration.sql.map((statement) => statement.replace(LEADING_COMMENTS, ""));
 
+  if (statements.every((each) => each.length === 0)) {
+    return yield* new OnlineMigrationRefused({
+      migration: migration.name,
+      message: `${migration.name} holds no statement to run`,
+    });
+  }
+
   if (statements.some((each) => INDEX_BUILD.test(each) && !RERUNNABLE_INDEX_BUILD.test(each))) {
     return yield* new OnlineMigrationRefused({
       migration: migration.name,
@@ -85,25 +90,25 @@ export const readOnline = Effect.fnUntraced(function* (
 
 export const findOversizedTable = Effect.fnUntraced(function* (
   online: OnlineMigration,
+  tableLimitBytes: number,
 ): Effect.fn.Return<string | undefined, OnlineMigrationRefused | SqlError, SqlClient.SqlClient> {
   const sql = yield* SqlClient.SqlClient;
 
   for (const table of online.tables) {
-    const rows = yield* sql<{ readonly oversized: boolean | null }>`
-      select pg_total_relation_size(to_regclass(${`public.${table}`})) > ${DEPLOY_TABLE_LIMIT_BYTES}::bigint
-        as oversized
+    const rows = yield* sql<{ readonly bytes: number | null }>`
+      select pg_total_relation_size(to_regclass(${`public.${table}`}))::float8 as bytes
     `;
 
-    const oversized = rows[0]?.oversized ?? null;
+    const bytes = rows[0]?.bytes ?? null;
 
-    if (oversized === null) {
+    if (bytes === null) {
       return yield* new OnlineMigrationRefused({
         migration: online.name,
         message: `${online.name} names the table ${table}, which does not exist`,
       });
     }
 
-    if (oversized) return table;
+    if (bytes > tableLimitBytes) return table;
   }
 
   return undefined;

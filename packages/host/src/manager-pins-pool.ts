@@ -4,6 +4,7 @@ import { MANAGER_CHAT_PIN_ROWS_READ } from "@repo/features/messages-live";
 import {
   type EntityPool,
   type HeldRows,
+  ROWS_IN_COLLECTION,
   type RowCollection,
   type RowKind,
   readByField,
@@ -43,7 +44,11 @@ const NO_MARKS: PinMarks = { cursors: {} };
 
 const decodeMarks = Schema.decodeUnknownOption(pinMarksSchema);
 
-const KEPT_PINS = { name: "managerPins", kind: SWITCHED_STORED.MANAGER_PIN.name } as const;
+const KEPT_PINS = {
+  name: "managerPins",
+  kind: SWITCHED_STORED.MANAGER_PIN.name,
+  row: ROWS_IN_COLLECTION,
+} as const;
 
 type PinRows = typeof MANAGER_CHAT_PIN_ROWS_READ.rows.Type;
 

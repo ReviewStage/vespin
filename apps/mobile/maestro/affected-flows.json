@@ -74,7 +74,7 @@
         "apps/mobile/release/",
         "apps/mobile/vitest.config.ts",
         "apps/mobile/src/rig-",
-        "apps/mobile/src/dev/busy-render.ts",
+        "apps/mobile/src/dev/",
         "apps/mobile/src/inbox-widget/"
       ],
       "flows": []
@@ -652,6 +652,8 @@
       "paths": [
         "apps/mobile/src/use-dictation.ts",
         "apps/mobile/src/dictation-audio.ts",
+        "apps/mobile/src/dev/dictation-power.ts",
+        "apps/mobile/src/rig-dictation-power.ts",
         "apps/mobile/modules/native-interactions/ios/DictationWave.swift",
         "packages/ui-native/src/dictation-wave"
       ],

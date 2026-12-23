@@ -3,6 +3,7 @@ import { type Agent, readStandingStarter } from "@repo/database/models/agent-sto
 import { agentWakeupBooked } from "@repo/database/models/agent-wakeups";
 import {
   readMessageByClientId,
+  readRecords,
   type StoredMessageRecord,
 } from "@repo/database/models/message-reads";
 import { type SettledAgentTurn, storeWriter } from "@repo/database/models/writer";
@@ -27,6 +28,7 @@ import type { HttpClient } from "effect/http";
 import type { SessionsForAccount } from "../../automations/automation-runs.js";
 import { ACTION_RESULT_STATUS, MESSAGE_CHANNEL, TURN_FAILURE } from "../../core.js";
 import type { GitHubApp } from "../../github/github-app.js";
+import { logStoreFailure } from "../../http/store-failure.js";
 import { settledTaskRefusal } from "../../tasks/task-finish.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { MAX_MESSAGE_WORDS_CHARS } from "./agent-message.js";
@@ -43,6 +45,8 @@ const REASON_CHARS = 600;
 const CUT_MARK = "… (cut to fit; read_agent reads the rest)";
 
 const NO_WORDS = "(it said nothing)";
+
+const UNREAD_WORDS = "(it could not be read)";
 
 const REASON_CUT_MARK = "…";
 
@@ -154,7 +158,8 @@ export function reportToStarter(
       turn.turnId,
     );
 
-    const records = journal.ok ? journal.value : [];
+    const read = yield* readRecords(journal).pipe(Effect.tapError(logStoreFailure), Effect.option);
+    const records = Option.getOrElse(read, () => []);
 
     if (
       turn.status === TURN_STATUS.SETTLED &&
@@ -166,7 +171,13 @@ export function reportToStarter(
     const [newest] = records;
     const why = whyOf(turn);
     const room = REPORT_WORDS_CHARS - (why?.length ?? 0);
-    const words = newest === undefined ? undefined : finalWords(newest.message, room);
+
+    const words = Option.isNone(read)
+      ? UNREAD_WORDS
+      : newest === undefined
+        ? undefined
+        : finalWords(newest.message, room);
+
     const step = yield* workspaceStepOf(turn.userId, agent.value.organizationId);
 
     const mention = writtenMention(

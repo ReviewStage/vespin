@@ -1,9 +1,5 @@
 import type { UnparsedWireValue } from "@repo/wire";
-import { isSeenIdsJson, seenIdsFrom, seenIdsUnion, seenIdsWith } from "./seen-ids.js";
-
-export function isTipsSeenJson(value: UnparsedWireValue): value is string {
-  return isSeenIdsJson(value);
-}
+import { seenIdsFrom, seenIdsUnion, seenIdsWith } from "./seen-ids.js";
 
 export function tipsSeenFrom(stored: UnparsedWireValue): readonly string[] {
   return seenIdsFrom(stored);

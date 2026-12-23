@@ -8,7 +8,7 @@ import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect
 import { findInboxSearchHits, inboxSearchStatements } from "../../inbox/inbox-store.js";
 import { bindLiveRead } from "../live-read-binding.js";
 import { SCOPE_INBOX_READS } from "./scope-inbox.js";
-import { inboxHoldersStatements, TASK_LIST_TABLES } from "./tasks.js";
+import { inboxHoldersStatements, TASK_LIST_TABLES } from "./task-list-statements.js";
 
 const FoundSchema = Schema.fromJsonString(Schema.Array(Schema.String));
 
