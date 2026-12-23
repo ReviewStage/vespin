@@ -6,6 +6,7 @@
   "description": "Every call we make of a sandbox, through the one Sandbox service: its provider-neutral interface and vocabulary at the root, written on ComputeSDK's common calls; the one provider line under provider/, Vercel's usage read for billing under vercel-usage/, and an in-memory ComputeSDK provider for tests",
   "exports": {
     ".": "./src/index.js",
+    "./instabox-usage": "./src/instabox-usage/index.js",
     "./provider": "./src/provider/index.js",
     "./testing": "./src/testing/index.js",
     "./vercel-usage": "./src/vercel-usage/index.js"

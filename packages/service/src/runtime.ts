@@ -1,4 +1,5 @@
 import { SandboxRegistry, VercelSnapshots } from "@repo/sandbox";
+import { InstaboxUsage } from "@repo/sandbox/instabox-usage";
 import { SandboxSessions } from "@repo/sandbox/vercel-usage";
 import { ConfigProvider, Effect, Layer, Logger } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -68,9 +69,17 @@ const apnsSender = apnsSenderFromEnvironment.pipe(Layer.provide(apnsHttp2Transpo
 
 const sandboxSessionsHanded = Layer.effect(SandboxSessions, Effect.service(SandboxSessions));
 
+const instaboxUsageHanded = Layer.effect(InstaboxUsage, Effect.service(InstaboxUsage));
+
 const usageQueues = usageQueuesFromEnvironment.pipe(
   Layer.provide(
-    Layer.mergeAll(webSqlClient, FetchHttpClient.layer, billingEnvironment, sandboxSessionsHanded),
+    Layer.mergeAll(
+      webSqlClient,
+      FetchHttpClient.layer,
+      billingEnvironment,
+      sandboxSessionsHanded,
+      instaboxUsageHanded,
+    ),
   ),
 );
 
@@ -79,6 +88,7 @@ export const webServices = Layer.mergeAll(
   Layer.effect(VercelSnapshots, Effect.service(VercelSnapshots)),
   Layer.effect(HostSandbox, Effect.service(HostSandbox)),
   sandboxSessionsHanded,
+  instaboxUsageHanded,
   endedSessionsChargedOnDelete.pipe(
     Layer.provide(Layer.mergeAll(webSqlClient, usageQueues, sandboxSessionsHanded)),
   ),

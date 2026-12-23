@@ -645,10 +645,10 @@ export interface OpenedAgentSandbox {
   readonly replaced: string | undefined;
 }
 
-const createdRecorded = (agentId: string, sandboxName: string) =>
+const createdRecorded = (agentId: string, sandboxName: string, provider: string) =>
   Effect.gen(function* () {
     yield* recordAgentSandboxOwner(sandboxName, agentId, yield* DateTime.nowAsDate).pipe(
-      Effect.andThen(bookSandboxUsageCheck(sandboxName)),
+      Effect.andThen(bookSandboxUsageCheck(sandboxName, provider)),
       Effect.mapError(
         () => new SandboxUnavailable({ retryable: true, detail: SANDBOX_OWNER_UNRECORDED }),
       ),
@@ -806,6 +806,11 @@ export const pausedResumed = (api: SandboxService, sessionId: string) =>
 
       if (id === undefined) return undefined;
       yield* recordedSandboxUse(recorded.name);
+      yield* bookSandboxUsageCheck(recorded.name, api.provider).pipe(
+        Effect.mapError(
+          () => new SandboxUnavailable({ retryable: true, detail: SANDBOX_OWNER_UNRECORDED }),
+        ),
+      );
 
       return yield* api.resume(id);
     }),
@@ -906,7 +911,7 @@ const createdFrom = (
 
     const recorded = opened.created
       ? Effect.andThen(
-          createdRecorded(of.agentId, opened.instanceId),
+          createdRecorded(of.agentId, opened.instanceId, api.provider),
           replaced === undefined
             ? Effect.void
             : opened.replacedGone

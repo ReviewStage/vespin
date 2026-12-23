@@ -1,5 +1,7 @@
 import type { SandboxSessionFigures } from "@repo/database/usage-vocabulary";
+import type { InstaboxUsageWindow } from "@repo/sandbox/instabox-usage";
 import { type SandboxSession, SESSION_END } from "@repo/sandbox/vercel-usage";
+import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Duration } from "effect";
 
 const RATES_BY_REGION: ReadonlyMap<
@@ -30,9 +32,23 @@ const RATES_BY_REGION: ReadonlyMap<
 const HOUR_MS = Duration.toMillis(Duration.hours(1));
 const MINUTE_MS = Duration.toMillis(Duration.minutes(1));
 const MINUTES_AN_HOUR = 60;
+const SECONDS_AN_HOUR = 3_600;
+const SECONDS_A_MINUTE = 60;
+const MS_A_SECOND = 1_000;
 const MB_A_GB = 1024;
+const BYTES_A_GIB = 1_073_741_824;
+const MICRO_USD_PER_USD = 1_000_000;
 
 const BYTES_A_TRANSFER_GB = 1_000_000_000;
+
+const INSTABOX_RATES = {
+  CPU_MICRO_USD_PER_HOUR: 4_000,
+  MEMORY_MICRO_USD_PER_GIB_HOUR: 2_250,
+  EGRESS_MICRO_USD_PER_GIB: 20_000,
+  STORAGE_MICRO_USD_PER_GIB_HOUR: 0,
+} as const;
+
+const INSTABOX_SESSION_STATUS = "metered";
 
 export interface PricedSession {
   readonly amountMicroUsd: number;
@@ -79,6 +95,63 @@ export function pricedSession(session: SandboxSession): PricedSession | undefine
       cpuMicroUsdPerHour: rates.cpuHour,
       memoryMicroUsdPerGbHour: rates.gbHour,
       transferMicroUsdPerGb: rates.transferGb,
+    },
+  };
+}
+
+export function hasBillableInstaboxUsage(window: InstaboxUsageWindow): boolean {
+  return (
+    window.runningSeconds > 0 ||
+    (window.egressBytes ?? 0) > 0 ||
+    (window.gpuUsd ?? 0) > 0 ||
+    (INSTABOX_RATES.STORAGE_MICRO_USD_PER_GIB_HOUR > 0 && window.diskGiBSeconds > 0)
+  );
+}
+
+export function pricedInstaboxUsage(window: InstaboxUsageWindow): PricedSession {
+  const cpu = (window.vcpuSeconds * INSTABOX_RATES.CPU_MICRO_USD_PER_HOUR) / SECONDS_AN_HOUR;
+
+  const memory =
+    (window.memGiBSeconds * INSTABOX_RATES.MEMORY_MICRO_USD_PER_GIB_HOUR) / SECONDS_AN_HOUR;
+
+  const egress =
+    ((window.egressBytes ?? 0) * INSTABOX_RATES.EGRESS_MICRO_USD_PER_GIB) / BYTES_A_GIB;
+
+  const storage =
+    (window.diskGiBSeconds * INSTABOX_RATES.STORAGE_MICRO_USD_PER_GIB_HOUR) / SECONDS_AN_HOUR;
+
+  const gpu = (window.gpuUsd ?? 0) * MICRO_USD_PER_USD;
+
+  const vcpus =
+    window.runningSeconds > 0 ? Math.round(window.vcpuSeconds / window.runningSeconds) : 0;
+
+  const memoryMb =
+    window.runningSeconds > 0
+      ? Math.round((window.memGiBSeconds / window.runningSeconds) * MB_A_GB)
+      : 0;
+
+  const durationMs = Math.round(window.runningSeconds * MS_A_SECOND);
+
+  const billedMinutes =
+    window.runningSeconds > 0 ? Math.ceil(window.runningSeconds / SECONDS_A_MINUTE) : 0;
+
+  return {
+    amountMicroUsd: Math.round(cpu + memory + egress + storage + gpu),
+    figures: {
+      status: INSTABOX_SESSION_STATUS,
+      region: SANDBOX_PROVIDER.INSTABOX,
+      vcpus,
+      memoryMb,
+      startedAt: window.from.getTime(),
+      stoppedAt: window.to.getTime(),
+      durationMs,
+      billedMinutes,
+      activeCpuMs: Math.round(window.vcpuSeconds * MS_A_SECOND),
+      ingressBytes: null,
+      egressBytes: window.egressBytes ?? null,
+      cpuMicroUsdPerHour: INSTABOX_RATES.CPU_MICRO_USD_PER_HOUR,
+      memoryMicroUsdPerGbHour: INSTABOX_RATES.MEMORY_MICRO_USD_PER_GIB_HOUR,
+      transferMicroUsdPerGb: INSTABOX_RATES.EGRESS_MICRO_USD_PER_GIB,
     },
   };
 }

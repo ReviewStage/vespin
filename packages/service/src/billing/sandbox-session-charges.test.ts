@@ -10,15 +10,18 @@ import {
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { USAGE_KIND } from "@repo/database/usage-vocabulary";
-import { memorySandbox, memorySandboxSessions } from "@repo/sandbox/testing";
+import { InstaboxUsage } from "@repo/sandbox/instabox-usage";
+import { memoryInstaboxUsage, memorySandbox, memorySandboxSessions } from "@repo/sandbox/testing";
 import {
   type SandboxSession,
   SandboxSessions,
   SESSION_END,
   type SessionEnd,
 } from "@repo/sandbox/vercel-usage";
+import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Duration, Effect, Layer, Redacted } from "effect";
 import { TestClock } from "effect/testing";
+import { expect } from "vitest";
 import { BillingEnvironment, type BillingEnvironmentValues } from "./billing-environment.js";
 import {
   consumeSandboxUsageCheck,
@@ -59,13 +62,18 @@ const openAccount = Effect.gen(function* () {
 });
 
 function recordingQueues() {
-  const checks: { readonly sandboxName: string; readonly delay: Duration.Duration }[] = [];
+  const checks: {
+    readonly sandboxName: string;
+    readonly delay: Duration.Duration;
+    readonly provider: string | undefined;
+  }[] = [];
+
   const sends: (readonly string[])[] = [];
 
   const service = {
-    check: (sandboxName: string, delay: Duration.Duration) =>
+    check: (sandboxName: string, delay: Duration.Duration, provider?: string) =>
       Effect.sync(() => {
-        checks.push({ sandboxName, delay });
+        checks.push({ sandboxName, delay, provider });
       }),
     send: (chargeIds: readonly string[]) =>
       Effect.sync(() => {
@@ -172,6 +180,7 @@ it.layer(getTestDB())("sandbox sessions in the usage ledger", (it) => {
             ),
         ).pipe(
           Effect.provideService(SandboxSessions, memory.service),
+          Effect.provideService(InstaboxUsage, memoryInstaboxUsage().service),
           Effect.provideService(UsageQueues, queues.service),
           Effect.provideService(BillingEnvironment, METRONOME_ON),
         );
@@ -264,6 +273,7 @@ it.layer(getTestDB())("sandbox sessions in the usage ledger", (it) => {
 
         yield* consumeSandboxUsageCheck(sandboxName).pipe(
           Effect.provideService(SandboxSessions, sessions.service),
+          Effect.provideService(InstaboxUsage, memoryInstaboxUsage().service),
           Effect.provideService(UsageQueues, queues.service),
           Effect.provideService(BillingEnvironment, METRONOME_ON),
         );
@@ -299,6 +309,7 @@ it.layer(getTestDB())("sandbox sessions in the usage ledger", (it) => {
 
         const run = yield* consumeSandboxUsageCheck(sandboxName).pipe(
           Effect.provideService(SandboxSessions, memory.service),
+          Effect.provideService(InstaboxUsage, memoryInstaboxUsage().service),
           Effect.provideService(UsageQueues, queues.service),
           Effect.provideService(BillingEnvironment, METRONOME_PAUSED),
         );
@@ -307,6 +318,124 @@ it.layer(getTestDB())("sandbox sessions in the usage ledger", (it) => {
           [run.charged, queues.sends, queues.checks.map((check) => check.sandboxName)],
           [1, [], [sandboxName]],
         );
+      }),
+  );
+
+  it.effect(
+    "charges completed Instabox UTC hours once at Instabox rates, skips empty hours, and rechecks until paused",
+    () =>
+      Effect.gen(function* () {
+        const createdAt = new Date("2026-11-16T08:15:00Z");
+        const checkAt = new Date("2026-11-16T12:02:00Z");
+        yield* TestClock.setTime(checkAt.getTime());
+
+        const member = yield* openAccount;
+        const acme = yield* openWorkspace(member);
+        const sandboxName = `m_${randomUUID().slice(0, 8)}`;
+
+        yield* recordSandboxOwner({
+          sandboxName,
+          organizationId: acme,
+          agentId: null,
+          userId: member,
+          createdAt,
+        });
+
+        const instabox = memoryInstaboxUsage();
+        instabox.hours.push(
+          {
+            sandboxId: sandboxName,
+            hourStart: new Date("2026-11-16T08:00:00Z"),
+            runningSeconds: 1800,
+            vcpuSeconds: 7200,
+            memGiBSeconds: 14400,
+            diskGiBSeconds: 129600,
+            egressBytes: 536_870_912,
+          },
+          {
+            sandboxId: sandboxName,
+            hourStart: new Date("2026-11-16T11:00:00Z"),
+            runningSeconds: 3600,
+            vcpuSeconds: 14400,
+            memGiBSeconds: 28800,
+            diskGiBSeconds: 129600,
+            egressBytes: 0,
+          },
+        );
+        instabox.active.add(sandboxName);
+
+        const queues = recordingQueues();
+        const sessions = memorySandboxSessions();
+
+        const runOnce = consumeSandboxUsageCheck(sandboxName, SANDBOX_PROVIDER.INSTABOX).pipe(
+          Effect.provideService(SandboxSessions, sessions.service),
+          Effect.provideService(InstaboxUsage, instabox.service),
+          Effect.provideService(UsageQueues, queues.service),
+          Effect.provideService(BillingEnvironment, METRONOME_ON),
+        );
+
+        const first = yield* runOnce;
+
+        expect(first.charged).toBe(2);
+        expect(first.open).toBe(1);
+        expect(queues.sends.map((ids) => ids.length)).toEqual([2]);
+        expect(queues.checks).toHaveLength(1);
+        expect(queues.checks[0]?.provider).toBe(SANDBOX_PROVIDER.INSTABOX);
+        expect(Duration.toMinutes(queues.checks[0]!.delay)).toBe(60);
+
+        const expectedHour1 = 8_000 + 9_000 + 10_000;
+        const expectedHour2 = 16_000 + 18_000;
+
+        expect(yield* workspaceMonthTotals(acme, checkAt)).toEqual([
+          { kind: USAGE_KIND.SANDBOX_SESSION, amountMicroUsd: expectedHour1 + expectedHour2 },
+        ]);
+
+        instabox.active.delete(sandboxName);
+        queues.checks.length = 0;
+
+        const second = yield* runOnce;
+
+        expect(second.charged).toBe(0);
+        expect(second.open).toBe(0);
+        expect(queues.checks).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "books a final Instabox usage check on delete so the closing hour is metered after deletion",
+    () =>
+      Effect.gen(function* () {
+        const deletedAt = new Date("2026-11-16T12:15:00Z");
+        yield* TestClock.setTime(deletedAt.getTime());
+
+        const member = yield* openAccount;
+        const acme = yield* openWorkspace(member);
+        const sandboxName = `m_${randomUUID().slice(0, 8)}`;
+
+        yield* recordSandboxOwner({
+          sandboxName,
+          organizationId: acme,
+          agentId: null,
+          userId: member,
+          createdAt: new Date("2026-11-16T12:05:00Z"),
+        });
+
+        const memory = memorySandbox({}, { name: SANDBOX_PROVIDER.INSTABOX });
+        const sessions = memorySandboxSessions();
+        const queues = recordingQueues();
+        memory.stand({ name: sandboxName });
+
+        yield* memory.service
+          .delete(sandboxName)
+          .pipe(
+            Effect.provide(endedSessionsChargedOnDelete.pipe(Layer.provide(sessions.layer))),
+            Effect.provideService(UsageQueues, queues.service),
+          );
+
+        expect(queues.checks).toHaveLength(1);
+        expect(queues.checks[0]?.sandboxName).toBe(sandboxName);
+        expect(queues.checks[0]?.provider).toBe(SANDBOX_PROVIDER.INSTABOX);
+        expect(Duration.toMinutes(queues.checks[0]!.delay)).toBe(47);
       }),
   );
 });

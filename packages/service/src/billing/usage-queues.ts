@@ -1,7 +1,22 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { unsentSandboxChargeIds } from "@repo/database/models/usage-charges";
+import { sandboxOwner } from "@repo/database/models/sandbox-owners";
+import {
+  latestChargeOccurredAtForSourcePrefix,
+  unsentSandboxChargeIds,
+} from "@repo/database/models/usage-charges";
+import { USAGE_KIND } from "@repo/database/usage-vocabulary";
 import { causeKind, failureKind } from "@repo/runtime/effect";
-import { BeforeSandboxDelete, SANDBOX_LEASE_TTL, type SandboxDeleting } from "@repo/sandbox";
+import {
+  BeforeSandboxDelete,
+  SANDBOX_LEASE_TTL,
+  type SandboxDeleting,
+  type SandboxError,
+} from "@repo/sandbox";
+import {
+  InstaboxUsage,
+  type InstaboxUsageService,
+  type InstaboxUsageWindow,
+} from "@repo/sandbox/instabox-usage";
 import {
   type EndedSessions,
   type SandboxSession,
@@ -28,13 +43,19 @@ import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/aut
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
 import { BillingEnvironment } from "./billing-environment.js";
 import { METRONOME } from "./metronome.js";
-import { chargedSessions, figuresAwaited } from "./sandbox-session-charges.js";
+import {
+  chargedInstaboxWindows,
+  chargedSessions,
+  figuresAwaited,
+} from "./sandbox-session-charges.js";
+import { hasBillableInstaboxUsage } from "./sandbox-session-price.js";
 import { SANDBOX_USAGE_CHECK, USAGE_SEND } from "./usage-queue-bounds.js";
-import { sendUsageCharges } from "./usage-sending.js";
+import { METRONOME_BACKDATING, sendUsageCharges } from "./usage-sending.js";
 
 export type UsageQueueServices =
   | DatabaseServices
   | SandboxSessions
+  | InstaboxUsage
   | BillingEnvironment
   | HttpClient.HttpClient;
 
@@ -47,15 +68,41 @@ interface UsageQueuesService {
   readonly check: (
     sandboxName: string,
     delay: Duration.Duration,
+    provider?: string,
   ) => Effect.Effect<void, UsageNotPublished>;
   readonly send: (chargeIds: readonly string[]) => Effect.Effect<void, UsageNotPublished>;
 }
 
-const CheckMessageSchema = Schema.Struct({ sandboxName: Schema.String });
+const CheckMessageSchema = Schema.Struct({
+  sandboxName: Schema.String,
+  provider: Schema.optionalKey(Schema.String),
+});
 
 const SendMessageSchema = Schema.Struct({ chargeIds: Schema.Array(Schema.String) });
 
 const FIRST_CHECK = Duration.sum(SANDBOX_LEASE_TTL, SANDBOX_USAGE_CHECK.STOP_MARGIN);
+
+const HOUR_MS = Duration.toMillis(Duration.hours(1));
+
+const MAX_INSTABOX_SCAN_MS = Duration.toMillis(METRONOME_BACKDATING);
+
+function instaboxSourceBounds(sandboxName: string) {
+  return {
+    prefix: `${SANDBOX_PROVIDER.INSTABOX}:${sandboxName}:`,
+    upperBound: `${SANDBOX_PROVIDER.INSTABOX}:${sandboxName};`,
+  };
+}
+
+function floorUtcHour(timestampMs: number): number {
+  return Math.floor(timestampMs / HOUR_MS) * HOUR_MS;
+}
+
+function nextInstaboxCheckDelay(nowMs: number): Duration.Duration {
+  const dueAt =
+    floorUtcHour(nowMs) + HOUR_MS + Duration.toMillis(SANDBOX_USAGE_CHECK.INSTABOX_HOUR_MARGIN);
+
+  return Duration.millis(Math.max(0, dueAt - nowMs));
+}
 
 const NOTHING_PUBLISHED: UsageQueuesService = {
   check: () => Effect.void,
@@ -88,12 +135,12 @@ const published = <A>(topic: string, wait: Duration.Duration, sent: () => Promis
   );
 
 const vercelQueues: UsageQueuesService = {
-  check: (sandboxName, delay) =>
+  check: (sandboxName, delay, provider) =>
     Effect.flatMap(Clock.currentTimeMillis, (now) =>
       published(SANDBOX_USAGE_CHECK.TOPIC, SANDBOX_USAGE_CHECK.PUBLISH_WAIT, () =>
         send(
           SANDBOX_USAGE_CHECK.TOPIC,
-          { sandboxName },
+          provider === undefined ? { sandboxName } : { sandboxName, provider },
           {
             idempotencyKey: checkKey(sandboxName, now + Duration.toMillis(delay)),
             delaySeconds: Math.ceil(Duration.toSeconds(delay)),
@@ -131,7 +178,36 @@ function stillOpen(session: SandboxSession, now: number): boolean {
   return now - stoppedAt < Duration.toMillis(SANDBOX_USAGE_CHECK.FIGURES_AWAITED_LONGEST);
 }
 
-export const consumeSandboxUsageCheck = (sandboxName: string) =>
+const collectActiveInstaboxHours = (
+  instabox: InstaboxUsageService,
+  sandboxName: string,
+  from: Date,
+  to: Date,
+): Effect.Effect<
+  { readonly windows: readonly InstaboxUsageWindow[]; readonly gone: boolean },
+  SandboxError
+> =>
+  Effect.suspend(() =>
+    Effect.gen(function* () {
+      const usage = yield* instabox.usageOf(sandboxName, { from, to });
+
+      if (usage === undefined) return { windows: [], gone: true };
+
+      if (!hasBillableInstaboxUsage(usage)) return { windows: [], gone: false };
+      const hours = Math.round((to.getTime() - from.getTime()) / HOUR_MS);
+
+      if (hours <= 1) return { windows: [usage], gone: false };
+      const mid = new Date(from.getTime() + Math.floor(hours / 2) * HOUR_MS);
+      const left = yield* collectActiveInstaboxHours(instabox, sandboxName, from, mid);
+
+      if (left.gone) return { windows: [], gone: true };
+      const right = yield* collectActiveInstaboxHours(instabox, sandboxName, mid, to);
+
+      return { windows: [...left.windows, ...right.windows], gone: right.gone };
+    }),
+  );
+
+const consumeVercelUsageCheck = (sandboxName: string) =>
   Effect.gen(function* () {
     const sessions = yield* (yield* SandboxSessions).sessionsOf(sandboxName);
     const now = yield* Clock.currentTimeMillis;
@@ -154,14 +230,129 @@ export const consumeSandboxUsageCheck = (sandboxName: string) =>
     }
 
     if (open.length > 0) {
-      yield* (yield* UsageQueues).check(sandboxName, SANDBOX_USAGE_CHECK.CHECK_AGAIN);
+      yield* (yield* UsageQueues).check(
+        sandboxName,
+        SANDBOX_USAGE_CHECK.CHECK_AGAIN,
+        SANDBOX_PROVIDER.VERCEL,
+      );
     }
 
     return { ...run, open: open.length };
-  }).pipe(Effect.annotateLogs({ sandboxName }));
+  }).pipe(Effect.annotateLogs({ sandboxName, provider: SANDBOX_PROVIDER.VERCEL }));
 
-export const bookSandboxUsageCheck = (sandboxName: string) =>
-  Effect.flatMap(UsageQueues, (queues) => queues.check(sandboxName, FIRST_CHECK));
+const consumeInstaboxUsageCheck = (sandboxName: string) =>
+  Effect.gen(function* () {
+    const owner = yield* sandboxOwner(sandboxName);
+
+    if (Option.isNone(owner)) {
+      yield* Effect.logWarning(`instabox sandbox with no owner passed by: ${sandboxName}`);
+
+      return { ended: 0, charged: 0, unowned: 1, unpriced: 0, unsentIds: [], open: 0 };
+    }
+
+    const instabox = yield* InstaboxUsage;
+    const now = yield* Clock.currentTimeMillis;
+    const currentHourMs = floorUtcHour(now);
+    const { prefix, upperBound } = instaboxSourceBounds(sandboxName);
+
+    const latest = yield* latestChargeOccurredAtForSourcePrefix(
+      USAGE_KIND.SANDBOX_SESSION,
+      prefix,
+      upperBound,
+    );
+
+    const earliestAllowedMs = floorUtcHour(currentHourMs - MAX_INSTABOX_SCAN_MS);
+
+    const scanFromMs = Math.max(
+      earliestAllowedMs,
+      latest === undefined
+        ? floorUtcHour(owner.value.createdAt.getTime())
+        : floorUtcHour(latest.getTime()) + HOUR_MS,
+    );
+
+    const collected =
+      scanFromMs < currentHourMs
+        ? yield* collectActiveInstaboxHours(
+            instabox,
+            sandboxName,
+            new Date(scanFromMs),
+            new Date(currentHourMs),
+          )
+        : { windows: [], gone: false };
+
+    const run = yield* chargedInstaboxWindows(sandboxName, collected.windows);
+
+    if ((yield* BillingEnvironment).metronome !== undefined) {
+      yield* sendPublished(yield* unsentSandboxChargeIds(sandboxName));
+    }
+
+    let open = false;
+
+    if (!collected.gone) {
+      const current =
+        now > currentHourMs
+          ? yield* instabox.usageOf(sandboxName, {
+              from: new Date(currentHourMs),
+              to: new Date(now),
+            })
+          : undefined;
+
+      if (current !== undefined && hasBillableInstaboxUsage(current)) {
+        open = true;
+      } else if (now <= currentHourMs || current !== undefined) {
+        open = yield* instabox.isActive(sandboxName);
+      }
+    }
+
+    if (open) {
+      yield* (yield* UsageQueues).check(
+        sandboxName,
+        nextInstaboxCheckDelay(now),
+        SANDBOX_PROVIDER.INSTABOX,
+      );
+    }
+
+    return { ...run, open: open ? 1 : 0 };
+  }).pipe(Effect.annotateLogs({ sandboxName, provider: SANDBOX_PROVIDER.INSTABOX }));
+
+export const consumeSandboxUsageCheck = (sandboxName: string, provider?: string) =>
+  Effect.gen(function* () {
+    if (provider === SANDBOX_PROVIDER.INSTABOX) {
+      return yield* consumeInstaboxUsageCheck(sandboxName);
+    }
+
+    if (provider === undefined || provider === SANDBOX_PROVIDER.VERCEL) {
+      return yield* consumeVercelUsageCheck(sandboxName);
+    }
+
+    const unsentIds: readonly string[] = [];
+
+    return {
+      ended: 0,
+      charged: 0,
+      unowned: 0,
+      unpriced: 0,
+      unsentIds,
+      open: 0,
+    };
+  });
+
+export const bookSandboxUsageCheck = (sandboxName: string, provider?: string) =>
+  Effect.gen(function* () {
+    const queues = yield* UsageQueues;
+
+    if (provider === SANDBOX_PROVIDER.INSTABOX) {
+      const now = yield* Clock.currentTimeMillis;
+
+      return yield* queues.check(
+        sandboxName,
+        nextInstaboxCheckDelay(now),
+        SANDBOX_PROVIDER.INSTABOX,
+      );
+    }
+
+    return yield* queues.check(sandboxName, FIRST_CHECK, provider);
+  });
 
 const deliveredInProcess = <R>(
   delivery: Effect.Effect<unknown, unknown, R>,
@@ -195,11 +386,11 @@ const deliveredInProcess = <R>(
 
 function inProcessQueues(services: Context.Context<UsageQueueServices>): UsageQueuesService {
   const queues: UsageQueuesService = {
-    check: (sandboxName, delay) =>
+    check: (sandboxName, delay, provider) =>
       Effect.asVoid(
         Effect.forkDetach(
           deliveredInProcess(
-            consumeSandboxUsageCheck(sandboxName),
+            consumeSandboxUsageCheck(sandboxName, provider),
             delay,
             checkRetentionOf(delay),
             SANDBOX_USAGE_CHECK.FAILED_AGAIN,
@@ -253,8 +444,21 @@ export const endedSessionsChargedOnDelete = Layer.effect(
     const queues = yield* UsageQueues;
     const sessions = yield* SandboxSessions;
 
-    return ({ name, provider }: SandboxDeleting) =>
-      provider !== SANDBOX_PROVIDER.VERCEL
+    return ({ name, provider }: SandboxDeleting) => {
+      if (provider === SANDBOX_PROVIDER.INSTABOX) {
+        return Effect.flatMap(Clock.currentTimeMillis, (now) =>
+          queues.check(name, nextInstaboxCheckDelay(now), SANDBOX_PROVIDER.INSTABOX),
+        ).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning(
+              `a deleted instabox sandbox's final usage check was not booked: ${Cause.pretty(cause)}`,
+            ),
+          ),
+          Effect.asVoid,
+        );
+      }
+
+      return provider !== SANDBOX_PROVIDER.VERCEL
         ? Effect.void
         : sessions.endedBeforeDelete(name).pipe(
             Effect.flatMap(endedCharged),
@@ -267,6 +471,7 @@ export const endedSessionsChargedOnDelete = Layer.effect(
             ),
             Effect.asVoid,
           );
+    };
   }),
 );
 
@@ -285,7 +490,7 @@ export function sandboxUsageChecksHandler(
           return QUEUE_ACKNOWLEDGED;
         }
 
-        yield* consumeSandboxUsageCheck(check.value.sandboxName).pipe(
+        yield* consumeSandboxUsageCheck(check.value.sandboxName, check.value.provider).pipe(
           Effect.tapCause((cause) =>
             Effect.logWarning(`a sandbox's usage check will come again: ${causeKind(cause)}`),
           ),
