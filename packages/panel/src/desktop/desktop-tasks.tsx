@@ -99,7 +99,7 @@ import { TaskMentions, useHeldTaskMentions } from "../tasks/task-mentions.js";
 import { taskLinkDestination, useOfferTaskRename } from "../tasks/task-menu-items.js";
 import type { TaskRelationsDoor } from "../tasks/task-relation-menu.js";
 import { TASK_RENAME_TERMS, useTaskRename } from "../tasks/task-rename.js";
-import { useRepositoryChooser } from "../tasks/task-repository-menus.js";
+import { TASK_OPEN_MENU, useRepositoryChooser } from "../tasks/task-repository-menus.js";
 import type { TaskRepositoryDoor, TaskStandingDoor } from "../tasks/task-standing.js";
 import { isOverviewTab, MAIN_TAB, PULL_REQUEST_VIEW } from "../tasks/task-tab-model.js";
 import { agentsNow, useTaskAgentName, useTaskPullRequestsOf } from "../tasks/use-agents.js";
@@ -110,7 +110,7 @@ import { OpenAddressesHere, openPullRequestsHere, useOpenPlace } from "../tasks/
 import { usePins } from "../tasks/use-pin-writes.js";
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import { useTaskInbox } from "../tasks/use-task-inbox.js";
-import type { TaskLooks } from "../tasks/use-task-looks.js";
+import { type TaskLooks, useMarkedUnread } from "../tasks/use-task-looks.js";
 import { useTaskRelationWrites } from "../tasks/use-task-relation-writes.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useWindowAccount } from "../tasks/window-account.js";
@@ -163,7 +163,7 @@ import {
 import { useStrandedTaskBanner } from "./stranded-task-banner.js";
 import { type DocumentMenu, type ShownTab, useTabViews } from "./strip-tabs.js";
 import { tabCard } from "./tab-card.js";
-import { TaskActions, type TaskMenuItems } from "./task-actions.js";
+import { openedTaskOf, useTaskMenuItems, useTaskRowTab, useTaskShortcuts } from "./task-actions.js";
 import { taskCardOf } from "./task-card.js";
 import {
   HOME_BACK,
@@ -801,20 +801,20 @@ function DescriptionDocument({
 
   const reader = useMemo(() => ({ readerId: tasks.me }), [tasks.me]);
   const editAgents = useEditAgents(agents, openAgent);
-  const taskMenuHand = useRef<TaskMenuItems | undefined>(undefined);
+  const taskRow = useTaskRowTab(tasks);
 
-  const descriptionMenu = useMemo<DocumentMenu>(
-    () => ({
-      groups: () => taskMenuHand.current?.groups() ?? [],
-      get subject() {
-        return taskMenuHand.current?.subject;
-      },
-      get footer() {
-        return taskMenuHand.current?.footer;
-      },
-    }),
-    [],
-  );
+  const taskMenu = useTaskMenuItems(taskRow, openedId ?? "", {
+    rename: beginRename,
+    drawn: openedId !== undefined,
+    unread: useMarkedUnread(openedId ?? ""),
+    opened: openedTaskOf(tasks),
+  });
+
+  const descriptionMenu: DocumentMenu = {
+    groups: taskMenu.groups,
+    subject: taskMenu.subject,
+    footer: taskMenu.footer,
+  };
 
   const relationWrites = useTaskRelationWrites();
 
@@ -832,21 +832,19 @@ function DescriptionDocument({
     refusal !== undefined && refusal.taskId === openedId ? refusal.note : undefined;
 
   const repositories = useRepositoryChooser(opened?.workspaceId ?? tasks.workspace?.id);
-  const { repositoryMenu } = tasks;
-  const [answeredRequest, setAnsweredRequest] = useState(0);
+  const { openMenu, onCloseMenu } = tasks;
 
-  const menuRequest =
-    repositoryMenu !== undefined &&
-    repositoryMenu.taskId === openedId &&
-    repositoryMenu.request > answeredRequest
-      ? repositoryMenu.request
+  const menuForTask =
+    descriptionShown && openMenu !== undefined && openMenu.taskId === openedId
+      ? openMenu.kind
       : undefined;
 
-  useEffect(() => {
-    if (menuRequest === undefined || descriptionShown) return;
-    showOverview();
-  }, [menuRequest, descriptionShown, showOverview]);
-  const openRequest = descriptionShown ? menuRequest : undefined;
+  const repositoryOpen = menuForTask === TASK_OPEN_MENU.REPOSITORY;
+
+  const relationKind =
+    menuForTask !== undefined && menuForTask !== TASK_OPEN_MENU.REPOSITORY
+      ? menuForTask
+      : undefined;
 
   const repositoryDoor = useMemo<TaskRepositoryDoor | undefined>(
     () =>
@@ -855,16 +853,16 @@ function DescriptionDocument({
         : {
             chooser: repositories,
             onChoose: chooseRepository,
-            openRequest,
-            onAsked: setAnsweredRequest,
+            open: repositoryOpen,
+            onClose: onCloseMenu,
             note: repositoryNote,
           },
-    [openedId, repositories, chooseRepository, openRequest, repositoryNote],
+    [openedId, repositories, chooseRepository, repositoryOpen, onCloseMenu, repositoryNote],
   );
 
   const workspaceName = home?.name ?? "";
   const openedWorkspace = opened?.workspaceId;
-  const { onSelect: selectTask, relationMenu } = tasks;
+  const { onSelect: selectTask } = tasks;
   const { onSetTaskBlock, onSetTaskParent } = relationWrites;
 
   const openTask = useSteadyDoor(selectTask);
@@ -877,21 +875,6 @@ function DescriptionDocument({
 
   const setParent = useSteadyDoor(openedId === undefined ? undefined : onSetTaskParent);
 
-  const [answeredRelation, setAnsweredRelation] = useState(0);
-
-  const relationPending =
-    relationMenu !== undefined &&
-    relationMenu.taskId === openedId &&
-    relationMenu.request > answeredRelation
-      ? relationMenu
-      : undefined;
-
-  const relationAsk = descriptionShown ? relationPending : undefined;
-  useEffect(() => {
-    if (relationPending === undefined || descriptionShown) return;
-    showOverview();
-  }, [relationPending, descriptionShown, showOverview]);
-
   const relations = useMemo<TaskRelationsDoor>(
     () => ({
       workspaceName,
@@ -899,10 +882,18 @@ function DescriptionDocument({
       typedNames: tasks.typedNames,
       onChange: changeBlock,
       onSetParent: setParent,
-      ask: relationAsk,
-      onAsked: setAnsweredRelation,
+      openKind: relationKind,
+      onClose: onCloseMenu,
     }),
-    [workspaceName, openedWorkspace, tasks.typedNames, changeBlock, setParent, relationAsk],
+    [
+      workspaceName,
+      openedWorkspace,
+      tasks.typedNames,
+      changeBlock,
+      setParent,
+      relationKind,
+      onCloseMenu,
+    ],
   );
 
   const standing = useMemo<TaskStandingDoor>(
@@ -1088,6 +1079,17 @@ function DescriptionDocument({
       pullRequestOf: pullRequestCardDoor,
     },
   );
+
+  const readyTaskId =
+    opened === undefined ||
+    workspace === undefined ||
+    cards === undefined ||
+    mentions === undefined ||
+    sectionLinks === undefined
+      ? undefined
+      : opened.id;
+
+  useTaskShortcuts(readyTaskId, taskMenu, tasks.onOpenHistory);
 
   if (
     opened === undefined ||
@@ -1346,13 +1348,7 @@ function DescriptionDocument({
               <AutomationDirectory workspace={home} wanted={run.any} onOpen={openAutomation}>
                 <TaskMentions value={mentions}>
                   <OpenAddressesHere value={openHere}>
-                    <TaskActions
-                      key={task.id}
-                      tasks={tasks}
-                      task={task}
-                      onRename={beginRename}
-                      hand={taskMenuHand}
-                    />
+                    {taskMenu.dialog}
                     {head}
                     <TaskTopbarRow
                       hidden={phone || nameOnlyBar}

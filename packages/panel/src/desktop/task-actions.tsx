@@ -83,7 +83,7 @@ import {
 } from "../tasks/task-standing.js";
 import type { TaskAgentsControl } from "../tasks/use-agents.js";
 import { type StandingWrites, useStandingWrites } from "../tasks/use-standing-writes.js";
-import { useMarkedUnread, useReadMark } from "../tasks/use-task-looks.js";
+import { useReadMark } from "../tasks/use-task-looks.js";
 import { useTaskMaker } from "../tasks/use-task-origin.js";
 import {
   type TaskRelationWrites,
@@ -701,31 +701,24 @@ export function useTaskMenuItems(
 
 export type TaskMenuItems = ReturnType<typeof useTaskMenuItems>;
 
-export function TaskActions({
-  tasks,
-  task,
-  onRename,
-  hand,
-}: {
-  tasks: TasksControl;
-  task: TaskSummary;
-  onRename: () => void;
-  hand: React.RefObject<TaskMenuItems | undefined>;
-}): React.JSX.Element {
-  const actions = useTaskMenuItems(taskRowTab(tasks), task.id, {
-    rename: onRename,
-    drawn: true,
-    unread: useMarkedUnread(task.id),
-    opened: openedTaskOf(tasks),
-  });
-
-  hand.current = actions;
+export function useTaskShortcuts(
+  taskId: string | undefined,
+  actions: Pick<TaskMenuItems, "deletion" | "markDone">,
+  onOpenHistory: (taskId: string) => void,
+): void {
   const { deletion } = actions;
   const asking = confirmAsked(deletion.stage);
-  useShortcutTarget(shortcutSubject(SHORTCUT_SUBJECT.TASK, task.id), OPEN_TASK_KEYS);
-  useAppCommand(APP_COMMAND.DELETE, asking || deletion.busy ? undefined : deletion.ask);
-  useAppCommand(APP_COMMAND.MARK_TASK_DONE, actions.markDone);
-  useAppCommand(APP_COMMAND.VERSION_HISTORY, () => tasks.onOpenHistory(task.id));
-
-  return actions.dialog;
+  useShortcutTarget(
+    taskId === undefined ? undefined : shortcutSubject(SHORTCUT_SUBJECT.TASK, taskId),
+    OPEN_TASK_KEYS,
+  );
+  useAppCommand(
+    APP_COMMAND.DELETE,
+    taskId === undefined || asking || deletion.busy ? undefined : deletion.ask,
+  );
+  useAppCommand(APP_COMMAND.MARK_TASK_DONE, taskId === undefined ? undefined : actions.markDone);
+  useAppCommand(
+    APP_COMMAND.VERSION_HISTORY,
+    taskId === undefined ? undefined : () => onOpenHistory(taskId),
+  );
 }

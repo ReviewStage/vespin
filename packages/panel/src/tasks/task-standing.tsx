@@ -250,8 +250,8 @@ function TaskManagerPicker({
 export interface TaskRepositoryDoor {
   readonly chooser: RepositoryChooser;
   readonly onChoose: (repository: string) => void;
-  readonly openRequest?: number | undefined;
-  readonly onAsked?: ((request: number) => void) | undefined;
+  readonly open?: boolean | undefined;
+  readonly onClose?: (() => void) | undefined;
   readonly note?: string | undefined;
 }
 
@@ -373,8 +373,8 @@ function RepositoryPath({
     value: task.repository,
     chooser: door.chooser,
     onChoose: door.onChoose,
-    openRequest: door.openRequest,
-    onAsked: door.onAsked,
+    open: door.open,
+    onClose: door.onClose,
     align: POPOVER_ALIGN.START,
   });
 
@@ -403,8 +403,8 @@ function RepositoryAsk({
     value: task.repository,
     chooser: door.chooser,
     onChoose: door.onChoose,
-    openRequest: door.openRequest,
-    onAsked: door.onAsked,
+    open: door.open,
+    onClose: door.onClose,
     align: POPOVER_ALIGN.START,
   });
 
@@ -517,8 +517,8 @@ export function TaskStandingChips({
       <TaskRelationAsked
         task={task}
         door={relations}
-        ask={relations.ask}
-        onAsked={relations.onAsked}
+        kind={relations.openKind}
+        onClose={relations.onClose}
       />
     );
 
