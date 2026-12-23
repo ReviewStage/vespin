@@ -455,12 +455,12 @@ the head's check runs and commit statuses read together for the one word,
 and a head whose checks the App may not read reading as `none` with a
 warning rather than failing the answer. Every answer read is written on the
 agent's row (`agent.published`, the pull request or null), which is
-what the task list's `agents` reads. The answer is kept
-per agent for `CODER.PUBLISHED_TTL` (thirty seconds) in an Effect `Cache`
-built once with the routes, under a key that says whether the agent had
-ended, so the first read after a turn ends is fresh rather than the running
-turn's kept answer; a failed read is kept for no time. A tab reading beside
-every held page thus asks GitHub a few times a minute at most.
+what the task list's `agents` reads. A read answers from
+that row while it is at most `CODER.PUBLISHED_ROW_FRESH` old
+(`CODER.PUBLISHED_CLOSED_FRESH` once the agent has ended and its pull
+request is closed, for good once merged) and asks GitHub again after that;
+no instance keeps a copy of its own, so what GitHub's webhook writes on the
+row is what the next read answers.
 `GET /api/agents/{id}/changes` answers the agent's changes for its Changes
 tab: the files of the pull request that kept answer names, with its page,
 read from GitHub's `pulls/{n}/files` afresh on each ask on that same token
