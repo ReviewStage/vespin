@@ -578,16 +578,32 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
       return rebadge;
     }
 
+    const counting = yield* FiberHandle.make<void>();
+
+    const countAsDue = (answer: InboxAnswered): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        for (;;) {
+          const now = yield* Clock.currentTimeMillis;
+          doors.waitingCount(waitingCountAt(answer, now));
+          const changesAt = nextDueOf(answer, now);
+
+          if (changesAt === undefined) return;
+          yield* Effect.sleep(Duration.millis(changesAt - now));
+        }
+      });
+
     function observeWaiting(
       read: AccountInboxAnswer & { readonly kept?: true },
     ): Effect.Effect<void> {
       const answer = waitingOnAccount(read, dependencies.accountId());
 
-      if (read.kept !== true) {
-        observeAsking(answer);
-        doors.waitingCount(waitingCountAt(answer, clock.currentTimeMillisUnsafe()));
-      }
+      if (read.kept === true) return observeAnswer(answer);
+      observeAsking(answer);
 
+      return Effect.andThen(FiberHandle.run(counting, countAsDue(answer)), observeAnswer(answer));
+    }
+
+    function observeAnswer(answer: AccountInboxAnswer): Effect.Effect<void> {
       const was = waiting;
 
       if (was?.cursor === answer.cursor && was.items.length === answer.items.length) {
@@ -641,7 +657,8 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
 
         if (waitingReader !== undefined) doors.waitingCount(0);
         waitingReader = reader;
-        const letGo = publishWaiting(NOTHING_WAITING);
+
+        const letGo = Effect.andThen(FiberHandle.clear(counting), publishWaiting(NOTHING_WAITING));
 
         if (reader === undefined) return letGo;
 

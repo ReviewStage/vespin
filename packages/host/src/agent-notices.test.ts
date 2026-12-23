@@ -415,7 +415,7 @@ function waitingEntry(id: string, entry: Partial<AccountInboxEntry> = {}): Accou
 }
 
 it.effect(
-  "tells the count of every due ask waiting on the reader, on a task or on none, from the service's answers alone, never a kept one or the sign-in before them, and none once the reader is signed out",
+  "tells the count of every due ask waiting on the reader, on a task or on none, from the service's answers alone, never a kept one or the sign-in before them, again as a reminder comes due, and none once the reader is signed out",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -478,9 +478,13 @@ it.effect(
         yield* settle;
         expect(counts).toEqual([4, 3]);
 
+        yield* TestClock.adjust(DUE_IN);
+        yield* settle;
+        expect(counts).toEqual([4, 3, 4]);
+
         yield* Queue.offer(accounts, undefined);
         yield* settle;
-        expect(counts).toEqual([4, 3, 0]);
+        expect(counts).toEqual([4, 3, 4, 0]);
       }),
     ),
 );
