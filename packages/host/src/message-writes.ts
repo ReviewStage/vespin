@@ -644,15 +644,15 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
   );
 
   const pinning = pressDeclaration<ManagerChatPinParams, ManagerChatPinAnswerView>(
-    ({ pinned, pinnedByName }) => {
+    ({ pinned, pinnedByName, pinnedById }) => {
       const pinnedAt = now();
 
       return (row) =>
         (row.pinnedAt !== null) === pinned
           ? {}
           : pinned
-            ? { pinnedAt, pinnedByName: pinnedByName ?? null }
-            : { pinnedAt: null, pinnedByName: null };
+            ? { pinnedAt, pinnedByName: pinnedByName ?? null, pinnedById: pinnedById ?? null }
+            : { pinnedAt: null, pinnedByName: null, pinnedById: null };
     },
     {
       name: MESSAGE_QUEUED_WRITE.CHAT_PIN,
