@@ -8,7 +8,8 @@ a run's agent starts), the trigger, the action, and the guards are an
 `automation` row
 (`packages/database/src/schemas/automation.ts`), the trigger, the action,
 and the guards as `@repo/features/automation-wire`'s own JSON; every
-firing is an `automation_run` row, kept whatever came of it, under a
+firing is an `automation_run` row, whatever came of it, until the retention
+sweep (`docs/maintenance.md`) deletes it, under a
 dedupe key unique per automation, so the same firing claimed twice is one
 run. The store is `packages/database/src/models/automation-store.ts`: every
 statement an account makes names the automation and is gated on the

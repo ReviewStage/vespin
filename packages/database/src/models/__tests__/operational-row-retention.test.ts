@@ -156,7 +156,8 @@ it.layer(getTestDB())("operational row retention", (it) => {
         const justArchived = yield* agentWithLines(owner, RECENT, 1);
         const live = yield* agentWithLines(owner, null, 1);
 
-        expect(yield* countRunnerLinesOfArchivedAgents(BEFORE)).toBe(3);
+        expect(yield* countRunnerLinesOfArchivedAgents(BEFORE, LIMIT)).toBe(3);
+        expect(yield* countRunnerLinesOfArchivedAgents(BEFORE, 2)).toBe(2);
         expect(yield* deleteRunnerLinesOfArchivedAgents(BEFORE, 2)).toBe(2);
         expect(yield* deleteRunnerLinesOfArchivedAgents(BEFORE, 2)).toBe(1);
         expect(yield* deleteRunnerLinesOfArchivedAgents(BEFORE, 2)).toBe(0);
@@ -197,7 +198,7 @@ it.layer(getTestDB())("operational row retention", (it) => {
         yield* sandboxOf(agentId, { state: RELEASED, usedAt: OLD, deletePendingSince: OLD }),
       ];
 
-      expect(yield* countReleasedAgentSandboxes(BEFORE)).toBe(1);
+      expect(yield* countReleasedAgentSandboxes(BEFORE, LIMIT)).toBe(1);
       expect(yield* deleteReleasedAgentSandboxes(BEFORE, LIMIT)).toBe(1);
 
       const kept = yield* Database.use((db) =>
@@ -262,7 +263,7 @@ it.layer(getTestDB())("operational row retention", (it) => {
           yield* runOf(owner, quiet, OLD),
         ];
 
-        expect(yield* countUnusedAutomationRuns(BEFORE)).toBe(2);
+        expect(yield* countUnusedAutomationRuns(BEFORE, LIMIT)).toBe(2);
         expect(yield* deleteUnusedAutomationRuns(BEFORE, LIMIT)).toBe(2);
 
         const kept = yield* Database.use((db) =>

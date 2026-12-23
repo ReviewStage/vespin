@@ -41,6 +41,30 @@ export const SESSION_ENTRY_RETENTION = {
   BUDGET: Duration.minutes(3),
 } as const;
 
+export const RUNNER_LINE_RETENTION = {
+  LIVE_FLAG: "RUNNER_LINE_RETENTION_LIVE",
+  KEEP_FOR: Duration.days(30),
+  ROWS_PER_BATCH: 500,
+  ROWS_PER_RUN: 20_000,
+  BUDGET: Duration.seconds(20),
+} as const;
+
+export const AGENT_SANDBOX_RETENTION = {
+  LIVE_FLAG: "AGENT_SANDBOX_RETENTION_LIVE",
+  KEEP_FOR: Duration.days(90),
+  ROWS_PER_BATCH: 1_000,
+  ROWS_PER_RUN: 20_000,
+  BUDGET: Duration.seconds(20),
+} as const;
+
+export const AUTOMATION_RUN_RETENTION = {
+  LIVE_FLAG: "AUTOMATION_RUN_RETENTION_LIVE",
+  KEEP_FOR: Duration.days(90),
+  ROWS_PER_BATCH: 500,
+  ROWS_PER_RUN: 20_000,
+  BUDGET: Duration.seconds(20),
+} as const;
+
 export const ORPHANED_DRIVE_SWEEP = {
   DELETE_PARAMETER: "delete",
   DELETE_VALUE: "true",

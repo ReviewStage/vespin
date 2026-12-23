@@ -1,4 +1,5 @@
 import { AUTOMATION_FIRING, FIRING_HANDS_OUTSIDE_WORDS } from "@repo/features/automation-wire";
+import type { Subquery } from "drizzle-orm";
 import {
   and,
   asc,
@@ -24,6 +25,7 @@ import { AGENT_SANDBOX_STATE, agentSandboxTable } from "../schemas/agent-sandbox
 import { automationRun } from "../schemas/automation.js";
 import { origin, originLink } from "../schemas/origin.js";
 import { runnerLine } from "../schemas/runner-line.js";
+import { deletingAttachments } from "./attachment-blob-tombstones.js";
 
 type RetentionEffect = Effect.Effect<number, StoreFailure, DatabaseServices>;
 
@@ -31,7 +33,8 @@ const BatchSchema = Schema.Struct({ before: Schema.Date, limit: Schema.Int });
 
 const CountSchema = Schema.Struct({ rows: Schema.Number });
 
-const ROWS = { rows: sql<number>`count(*)::int` };
+const counted = (eligible: Subquery) =>
+  Database.use((db) => db.select({ rows: sql<number>`count(*)::int` }).from(eligible));
 
 const OUTSIDE_FIRINGS = Object.values(AUTOMATION_FIRING).filter(
   (kind) => FIRING_HANDS_OUTSIDE_WORDS[kind],
@@ -39,7 +42,7 @@ const OUTSIDE_FIRINGS = Object.values(AUTOMATION_FIRING).filter(
 
 const newerRun = alias(automationRun, "newer_run");
 
-function counted(rows: readonly (typeof CountSchema.Type)[]): number {
+function totalOf(rows: readonly (typeof CountSchema.Type)[]): number {
   return rows.reduce((total, row) => total + row.rows, 0);
 }
 
@@ -102,13 +105,33 @@ function runUnusedSince(before: Date): SQL | undefined {
   );
 }
 
+const runnerLinesPast = (before: Date, limit: number) =>
+  queryBuilder
+    .select({ id: runnerLine.id })
+    .from(runnerLine)
+    .innerJoin(agentTable, agentArchivedBy(before))
+    .limit(limit);
+
+const sandboxesPast = (before: Date, limit: number) =>
+  queryBuilder
+    .select({ sandboxName: agentSandboxTable.sandboxName })
+    .from(agentSandboxTable)
+    .where(sandboxReleasedBy(before))
+    .orderBy(asc(agentSandboxTable.usedAt))
+    .limit(limit);
+
+const runsPast = (before: Date, limit: number) =>
+  queryBuilder
+    .select({ id: automationRun.id })
+    .from(automationRun)
+    .where(runUnusedSince(before))
+    .orderBy(asc(automationRun.settledAt))
+    .limit(limit);
+
 const countRunnerLines = SqlSchema.findAll({
-  Request: Schema.Date,
+  Request: BatchSchema,
   Result: CountSchema,
-  execute: (before) =>
-    Database.use((db) =>
-      db.select(ROWS).from(runnerLine).innerJoin(agentTable, agentArchivedBy(before)),
-    ),
+  execute: ({ before, limit }) => counted(runnerLinesPast(before, limit).as("eligible")),
 });
 
 const deleteRunnerLines = SqlSchema.findAll({
@@ -118,25 +141,15 @@ const deleteRunnerLines = SqlSchema.findAll({
     Database.use((db) =>
       db
         .delete(runnerLine)
-        .where(
-          inArray(
-            runnerLine.id,
-            queryBuilder
-              .select({ id: runnerLine.id })
-              .from(runnerLine)
-              .innerJoin(agentTable, agentArchivedBy(before))
-              .limit(limit),
-          ),
-        )
+        .where(inArray(runnerLine.id, runnerLinesPast(before, limit)))
         .returning({ id: runnerLine.id }),
     ),
 });
 
 const countSandboxes = SqlSchema.findAll({
-  Request: Schema.Date,
+  Request: BatchSchema,
   Result: CountSchema,
-  execute: (before) =>
-    Database.use((db) => db.select(ROWS).from(agentSandboxTable).where(sandboxReleasedBy(before))),
+  execute: ({ before, limit }) => counted(sandboxesPast(before, limit).as("eligible")),
 });
 
 const deleteSandboxes = SqlSchema.findAll({
@@ -148,15 +161,7 @@ const deleteSandboxes = SqlSchema.findAll({
         .delete(agentSandboxTable)
         .where(
           and(
-            inArray(
-              agentSandboxTable.sandboxName,
-              queryBuilder
-                .select({ sandboxName: agentSandboxTable.sandboxName })
-                .from(agentSandboxTable)
-                .where(sandboxReleasedBy(before))
-                .orderBy(asc(agentSandboxTable.usedAt))
-                .limit(limit),
-            ),
+            inArray(agentSandboxTable.sandboxName, sandboxesPast(before, limit)),
             sandboxReleasedBy(before),
           ),
         )
@@ -165,10 +170,9 @@ const deleteSandboxes = SqlSchema.findAll({
 });
 
 const countRuns = SqlSchema.findAll({
-  Request: Schema.Date,
+  Request: BatchSchema,
   Result: CountSchema,
-  execute: (before) =>
-    Database.use((db) => db.select(ROWS).from(automationRun).where(runUnusedSince(before))),
+  execute: ({ before, limit }) => counted(runsPast(before, limit).as("eligible")),
 });
 
 const deleteRuns = SqlSchema.findAll({
@@ -178,42 +182,37 @@ const deleteRuns = SqlSchema.findAll({
     Database.use((db) =>
       db
         .delete(automationRun)
-        .where(
-          inArray(
-            automationRun.id,
-            queryBuilder
-              .select({ id: automationRun.id })
-              .from(automationRun)
-              .where(runUnusedSince(before))
-              .orderBy(asc(automationRun.settledAt))
-              .limit(limit),
-          ),
-        )
+        .where(inArray(automationRun.id, runsPast(before, limit)))
         .returning({ id: automationRun.id }),
     ),
 });
 
-export function countRunnerLinesOfArchivedAgents(archivedBefore: Date): RetentionEffect {
-  return Effect.map(countRunnerLines(archivedBefore), counted);
+export function countRunnerLinesOfArchivedAgents(
+  archivedBefore: Date,
+  limit: number,
+): RetentionEffect {
+  return Effect.map(countRunnerLines({ before: archivedBefore, limit }), totalOf);
 }
 
 export function deleteRunnerLinesOfArchivedAgents(
   archivedBefore: Date,
   limit: number,
 ): RetentionEffect {
-  return Effect.map(deleteRunnerLines({ before: archivedBefore, limit }), (rows) => rows.length);
+  return deletingAttachments(
+    Effect.map(deleteRunnerLines({ before: archivedBefore, limit }), (rows) => rows.length),
+  );
 }
 
-export function countReleasedAgentSandboxes(usedBefore: Date): RetentionEffect {
-  return Effect.map(countSandboxes(usedBefore), counted);
+export function countReleasedAgentSandboxes(usedBefore: Date, limit: number): RetentionEffect {
+  return Effect.map(countSandboxes({ before: usedBefore, limit }), totalOf);
 }
 
 export function deleteReleasedAgentSandboxes(usedBefore: Date, limit: number): RetentionEffect {
   return Effect.map(deleteSandboxes({ before: usedBefore, limit }), (rows) => rows.length);
 }
 
-export function countUnusedAutomationRuns(settledBefore: Date): RetentionEffect {
-  return Effect.map(countRuns(settledBefore), counted);
+export function countUnusedAutomationRuns(settledBefore: Date, limit: number): RetentionEffect {
+  return Effect.map(countRuns({ before: settledBefore, limit }), totalOf);
 }
 
 export function deleteUnusedAutomationRuns(settledBefore: Date, limit: number): RetentionEffect {
