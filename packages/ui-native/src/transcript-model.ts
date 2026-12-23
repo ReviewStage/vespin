@@ -233,6 +233,7 @@ import {
 } from "@repo/features/usage-limit-words";
 import {
   CALL_ITEM,
+  type CallMarks,
   type CallSpan,
   callMarksOf,
   delegatedTurnsOf,
@@ -697,7 +698,7 @@ export interface PersistentWorking {
   readonly sleeping: boolean;
 }
 
-interface TranscriptReading {
+export interface TranscriptReading {
   readonly writing: boolean;
   readonly persistent?: { readonly startedAt: number | undefined } | undefined;
   readonly readerId: string | undefined;
@@ -2045,34 +2046,29 @@ function crossesDay(last: number | undefined, next: number | undefined): boolean
   return last !== undefined && next !== undefined && !sameDay(last, next);
 }
 
-function inRuns(
+function inChatRuns(
   items: readonly TranscriptItem[],
   now: number,
-  chatRuns: ReadonlyMap<string, ChatRunPlace> | undefined,
+  chatRuns: ReadonlyMap<string, ChatRunPlace>,
 ): readonly TranscriptItem[] {
   let lastAt: number | undefined;
   let saidAbove: SaidItem | undefined;
 
-  const timed = items.map((item, index): TranscriptItem => {
+  const timed = items.map((item): TranscriptItem => {
     if (item.kind !== TRANSCRIPT_ITEM.SAID) return item;
 
-    const before = items[index - 1];
     const settledBefore = saidAbove?.settled !== undefined;
     saidAbove = item;
 
     const runs =
-      chatRuns === undefined
-        ? before?.kind === TRANSCRIPT_ITEM.SAID && joinsRun(before, item)
-        : chatRuns.get(item.place.message)?.opens === false &&
-          item.settled === undefined &&
-          !settledBefore;
+      chatRuns.get(item.place.message)?.opens === false &&
+      item.settled === undefined &&
+      !settledBefore;
 
     const joinsAbove = runs && !crossesDay(lastAt, item.at);
     lastAt = item.at ?? lastAt;
 
-    const stamp = !joinsAbove && item.at !== undefined ? timeOfDayText(item.at) : undefined;
-
-    return { ...item, joinsAbove, stamp, chat: chatRuns !== undefined };
+    return saidInRun(item, joinsAbove, true);
   });
 
   const joined = timed.map((item, index): TranscriptItem => {
@@ -2084,6 +2080,12 @@ function inRuns(
   });
 
   return withDayRules(joined, now);
+}
+
+function saidInRun(item: SaidItem, joinsAbove: boolean, chat: boolean): SaidItem {
+  const stamp = !joinsAbove && item.at !== undefined ? timeOfDayText(item.at) : undefined;
+
+  return { ...item, joinsAbove, stamp, chat };
 }
 
 function headAt(item: TranscriptItem): number | undefined {
@@ -2276,29 +2278,6 @@ function callMarkItem(
   };
 }
 
-function withCallMarks(
-  placed: readonly PlacedMessage[],
-  reading: TranscriptReading,
-  itemsOf: (row: PlacedMessage, index: number) => readonly TranscriptItem[],
-): readonly TranscriptItem[] {
-  const marks = callMarksOf(placed, reading.calls ?? NO_CALLS);
-  const gaps = transcriptGapsOver(placed, reading.gaps);
-
-  const at = (spans: readonly CallSpan[] | undefined, end: CallMarkEnd) =>
-    (spans ?? []).map((span) => callMarkItem(span, end, reading));
-
-  const rows = placed.flatMap((row, index) => [
-    ...(gaps.get(row.message.id) ?? []),
-    ...at(marks.opens.get(row.message.id), CALL_ITEM.START),
-    ...itemsOf(row, index),
-    ...at(marks.closes.get(row.message.id), CALL_ITEM.END),
-  ]);
-
-  if (rows.length === 0) return rows;
-
-  return [...rows, ...at(marks.opening, CALL_ITEM.START)];
-}
-
 function gapItem(below: string, before: GapCursor): TranscriptItem {
   return {
     place: pieceOf(linePlace(below, below), TRANSCRIPT_PIECE.GAP),
@@ -2311,8 +2290,8 @@ function gapItem(below: string, before: GapCursor): TranscriptItem {
 function transcriptGapsOver(
   placed: readonly PlacedMessage[],
   gaps: readonly TranscriptGap[] | undefined,
-): ReadonlyMap<string, readonly TranscriptItem[]> {
-  const over = new Map<string, TranscriptItem[]>();
+): ReadonlyMap<string, readonly TranscriptGap[]> {
+  const over = new Map<string, TranscriptGap[]>();
 
   for (const gap of gaps ?? []) {
     const under = placed.findIndex(
@@ -2323,10 +2302,7 @@ function transcriptGapsOver(
     const past = under === -1 ? undefined : placed[under + 1];
 
     if (past === undefined) continue;
-    over.set(past.message.id, [
-      ...(over.get(past.message.id) ?? []),
-      gapItem(gap.below, gap.before),
-    ]);
+    over.set(past.message.id, [...(over.get(past.message.id) ?? []), gap]);
   }
 
   return over;
@@ -2369,14 +2345,301 @@ function spokenFoot(message: AgentTranscriptMessage, now: number): TranscriptIte
   };
 }
 
-export function transcriptItems(
+function placedItems(
+  { message, arrived }: PlacedMessage,
+  before: AgentTranscriptMessage | undefined,
+  reading: ItemsReading,
+  head: string | undefined,
+  briefLead: CardLead | undefined,
+  moving: boolean,
+  running: ReadonlyMap<string, ToolPartState>,
+  delegated: boolean,
+): readonly TranscriptItem[] {
+  const { origin } = reading;
+
+  if (message.role === MESSAGE_ROLE.USER) {
+    const base = { place: linePlace(message.id, message.id), depth: 0 };
+
+    if (message.id !== head) return [saidItem(message, base, reading, before)];
+
+    return [
+      origin !== undefined
+        ? originItem(message, base, origin, reading.toggles)
+        : briefLead === undefined
+          ? saidItem(message, base, reading)
+          : briefItem(message, base, reading, briefLead),
+    ];
+  }
+
+  const rows = agentRows(message, moving, {
+    workers: running,
+    arrived,
+    delegated,
+  });
+
+  const own = isAgentTurn(message);
+
+  const stretches = turnStretches(rows);
+
+  const turn = stretches.flatMap((stretch, at) =>
+    stretch.line === undefined
+      ? own
+        ? underWriter(
+            rowItems(stretch.rows, message.id, 0, reading),
+            at === 0 ? message.startedAt : stretches[at - 1]?.line?.sentAt,
+          )
+        : rowItems(stretch.rows, message.id, 0, reading)
+      : [
+          saidItem(
+            stretch.line,
+            { place: linePlace(message.id, stretch.line.id), depth: 0 },
+            reading,
+          ),
+        ],
+  );
+
+  if (isVoiceLine(message)) return [...turn, spokenFoot(message, reading.now)];
+  const { startedAt, finishedAt } = message;
+
+  const foot: readonly TranscriptItem[] =
+    moving || startedAt === undefined || finishedAt === undefined
+      ? []
+      : [
+          {
+            place: { ...linePlace(message.id, message.id), piece: TRANSCRIPT_PIECE.FOOT },
+            depth: 0,
+            kind: TRANSCRIPT_ITEM.FOOT,
+            words: workedForText(startedAt, finishedAt, reading.now),
+            copy: messageWords(message),
+          },
+        ];
+
+  return [...turn, ...foot];
+}
+
+function workingItem(
+  last: string,
+  reading: TranscriptReading,
+  messages: readonly AgentTranscriptMessage[],
+): TranscriptItem {
+  const persistent =
+    reading.persistent === undefined
+      ? undefined
+      : { startedAt: reading.persistent.startedAt, sleeping: sleepsNow(messages) };
+
+  return {
+    place: { ...linePlace(last, last), piece: TRANSCRIPT_PIECE.WORKING },
+    depth: 0,
+    kind: TRANSCRIPT_ITEM.WORKING,
+    words: persistent === undefined ? WORKING_LINE : persistentStatusWords(persistent.sleeping),
+    ...(persistent === undefined ? undefined : { persistent }),
+  };
+}
+
+interface PlacedRun {
+  readonly end: number;
+  readonly day: number | undefined;
+  readonly timedNotice: boolean;
+}
+
+export interface TranscriptItemsCache {
+  readonly items: readonly TranscriptItem[];
+  readonly reading: ItemsReading;
+  readonly placed: readonly PlacedMessage[];
+  readonly runs: readonly PlacedRun[];
+  readonly marks: CallMarks;
+  readonly gaps: ReadonlyMap<string, readonly TranscriptGap[]>;
+  readonly delegated: ReadonlySet<string>;
+  readonly head: string | undefined;
+  readonly writing: string | undefined;
+}
+
+function sameEntries<T>(
+  previous: readonly T[] | undefined,
+  next: readonly T[] | undefined,
+  same: (a: T, b: T) => boolean,
+): boolean {
+  if (previous === next) return true;
+
+  if (previous === undefined || next === undefined) return false;
+
+  return (
+    previous.length === next.length &&
+    previous.every((item, at) => {
+      const other = next[at];
+
+      return other !== undefined && same(item, other);
+    })
+  );
+}
+
+function sameMembers<T>(previous: ReadonlySet<T>, next: ReadonlySet<T>): boolean {
+  return previous.size === next.size && [...previous].every((item) => next.has(item));
+}
+
+const TRANSCRIPT_READING_KEYS = {
+  readerId: true,
+  toggles: true,
+  pullRequests: true,
+  wholePart: true,
+  origin: true,
+  brief: true,
+  worker: true,
+  placeAddress: true,
+  managerAgentId: true,
+  waitingCalls: true,
+  askingThreads: true,
+  workers: true,
+  delegations: true,
+  calls: true,
+  memberName: true,
+  gaps: true,
+} satisfies Record<keyof Omit<TranscriptReading, "now" | "writing" | "persistent">, true>;
+
+function isTranscriptReadingKey(key: string): key is keyof typeof TRANSCRIPT_READING_KEYS {
+  return Object.hasOwn(TRANSCRIPT_READING_KEYS, key);
+}
+
+function sameReading(previous: ItemsReading, next: ItemsReading): boolean {
+  const { now, computerApps, askPosts, goals, todos } = next;
+
+  return (
+    sameDay(previous.now, now) &&
+    Object.keys(TRANSCRIPT_READING_KEYS)
+      .filter(isTranscriptReadingKey)
+      .every((key) => Object.is(previous[key], next[key])) &&
+    sameMembers(previous.askPosts, askPosts) &&
+    sameEntries([...previous.goals], [...goals], Object.is) &&
+    previous.todos.live === todos.live &&
+    previous.computerApps.byCall.size === computerApps.byCall.size &&
+    [...previous.computerApps.byCall].every(
+      ([id, app]) => computerApps.byCall.has(id) && computerApps.byCall.get(id)?.icon === app.icon,
+    )
+  );
+}
+
+function sameCallStart(a: CallSpan, b: CallSpan): boolean {
+  return (
+    a.callId === b.callId &&
+    a.startedAt === b.startedAt &&
+    a.caller?.name === b.caller?.name &&
+    a.caller?.userId === b.caller?.userId &&
+    a.caller?.agent === b.caller?.agent &&
+    a.caller?.agentId === b.caller?.agentId &&
+    a.caller?.kind === b.caller?.kind &&
+    a.caller?.automationId === b.caller?.automationId
+  );
+}
+
+function sameCallEnd(a: CallSpan, b: CallSpan): boolean {
+  return sameCallStart(a, b) && a.lengthMs === b.lengthMs;
+}
+
+function sameTodosAt(
+  message: AgentTranscriptMessage,
+  previous: TodosReading,
+  next: TodosReading,
+): boolean {
+  return (
+    previous.lists === next.lists ||
+    agentParts(message).every(
+      (part) =>
+        !isTodos(part) ||
+        part.tool === AGENT_TOOL.WRITE_TODOS ||
+        previous.lists.get(part.callId) === next.lists.get(part.callId),
+    )
+  );
+}
+
+function sameNoticesAt(message: AgentTranscriptMessage, before: number, now: number): boolean {
+  return agentParts(message).every((part) => {
+    switch (part.kind) {
+      case AGENT_PART.CONNECTION_LOST:
+        return (
+          connectionLostCaption(part.notice, before) === connectionLostCaption(part.notice, now)
+        );
+      case AGENT_PART.USAGE_LIMIT:
+        return (
+          usageLimitNext(part.notice, before) === usageLimitNext(part.notice, now) &&
+          usageLimitPauseStanding(part.notice, before) === usageLimitPauseStanding(part.notice, now)
+        );
+      default:
+        return true;
+    }
+  });
+}
+
+function reusablePlaced(
+  previous: TranscriptItemsCache,
+  next: Omit<TranscriptItemsCache, "items" | "runs">,
+  at: number,
+): boolean {
+  const before = previous.placed[at];
+  const after = next.placed[at];
+
+  if (before === undefined || after === undefined || before.message !== after.message) return false;
+  const { message } = after;
+  const { id } = message;
+
+  return (
+    (previous.writing === id) === (next.writing === id) &&
+    (previous.head === id) === (next.head === id) &&
+    previous.delegated.has(id) === next.delegated.has(id) &&
+    sameEntries(before.arrived, after.arrived, Object.is) &&
+    sameEntries(previous.gaps.get(id), next.gaps.get(id), Object.is) &&
+    sameEntries(previous.marks.opens.get(id), next.marks.opens.get(id), sameCallStart) &&
+    sameEntries(previous.marks.closes.get(id), next.marks.closes.get(id), sameCallEnd) &&
+    sameTodosAt(message, previous.reading.todos, next.reading.todos) &&
+    (previous.reading.now === next.reading.now ||
+      previous.runs[at]?.timedNotice !== true ||
+      sameNoticesAt(message, previous.reading.now, next.reading.now))
+  );
+}
+
+function runOver(
+  items: TranscriptItem[],
+  tail: readonly TranscriptItem[],
+  day: number | undefined,
+  now: number,
+): number | undefined {
+  for (const raw of tail) {
+    const above = items.at(-1);
+
+    const joinsAbove =
+      above?.kind === TRANSCRIPT_ITEM.SAID &&
+      raw.kind === TRANSCRIPT_ITEM.SAID &&
+      joinsRun(above, raw) &&
+      !crossesDay(above.at, raw.at);
+
+    const item = raw.kind === TRANSCRIPT_ITEM.SAID ? saidInRun(raw, joinsAbove, false) : raw;
+
+    if (above?.kind === TRANSCRIPT_ITEM.SAID && above.joinsBelow !== joinsAbove) {
+      items[items.length - 1] = { ...above, joinsBelow: joinsAbove };
+    }
+
+    const at = headAt(item);
+
+    if (at !== undefined && (day === undefined || !sameDay(day, at))) {
+      items.push(dayRuleItem(item, at, now));
+      day = at;
+    }
+
+    items.push(item);
+  }
+
+  return day;
+}
+
+export function incrementalTranscriptItems(
+  previous: TranscriptItemsCache | undefined,
   messages: readonly AgentTranscriptMessage[],
   reading: TranscriptReading,
-): readonly TranscriptItem[] {
+): TranscriptItemsCache {
   const placed = placedMessages(messages);
-  const delegated = delegatedTurnsOf(placed);
-  const { origin } = reading;
   const read = itemsReading(reading, messages);
+  const delegated = delegatedTurnsOf(placed);
+  const marks = callMarksOf(placed, reading.calls ?? NO_CALLS);
+  const gaps = transcriptGapsOver(placed, reading.gaps);
 
   const briefLead =
     reading.worker === true
@@ -2386,7 +2649,7 @@ export function transcriptItems(
         : undefined;
 
   const head =
-    origin === undefined && briefLead === undefined
+    reading.origin === undefined && briefLead === undefined
       ? undefined
       : placed.find(({ message }) => message.role === MESSAGE_ROLE.USER)?.message.id;
 
@@ -2395,6 +2658,18 @@ export function transcriptItems(
     : undefined;
 
   const writing = newest?.finishedAt === undefined ? newest?.id : undefined;
+  const next = { reading: read, placed, marks, gaps, delegated, head, writing };
+
+  let prefix = 0;
+
+  if (previous !== undefined && sameReading(previous.reading, read)) {
+    while (reusablePlaced(previous, next, prefix)) prefix++;
+  }
+
+  const runs = previous?.runs.slice(0, prefix) ?? [];
+  const boundary = runs.at(-1);
+  const items = previous?.items.slice(0, boundary?.end ?? 0) ?? [];
+  let day = boundary?.day;
 
   const running = new Map(
     [...(reading.workers?.values() ?? [])].map(
@@ -2402,90 +2677,70 @@ export function transcriptItems(
     ),
   );
 
-  const items = withCallMarks(placed, reading, ({ message, arrived }, index) => {
-    if (message.role === MESSAGE_ROLE.USER) {
-      const base = { place: linePlace(message.id, message.id), depth: 0 };
+  for (let at = prefix; at < placed.length; at++) {
+    const row = placed[at];
 
-      if (message.id !== head)
-        return [saidItem(message, base, reading, placed[index - 1]?.message)];
+    if (row === undefined) continue;
+    const { id } = row.message;
 
-      return [
-        origin !== undefined
-          ? originItem(message, base, origin, reading.toggles)
-          : briefLead === undefined
-            ? saidItem(message, base, reading)
-            : briefItem(message, base, reading, briefLead),
-      ];
-    }
+    const tail = [
+      ...(gaps.get(id) ?? []).map((gap) => gapItem(gap.below, gap.before)),
+      ...(marks.opens.get(id) ?? []).map((span) => callMarkItem(span, CALL_ITEM.START, reading)),
+      ...placedItems(
+        row,
+        placed[at - 1]?.message,
+        read,
+        head,
+        briefLead,
+        id === writing,
+        running,
+        delegated.has(id),
+      ),
+      ...(marks.closes.get(id) ?? []).map((span) => callMarkItem(span, CALL_ITEM.END, reading)),
+    ];
 
-    const moving = message.id === writing;
-
-    const rows = agentRows(message, moving, {
-      workers: running,
-      arrived,
-      delegated: delegated.has(message.id),
+    day = runOver(items, tail, day, reading.now);
+    runs.push({
+      end: items.length,
+      day,
+      timedNotice: tail.some(
+        (item) =>
+          item.kind === TRANSCRIPT_ITEM.NOTICE &&
+          (item.notice.kind === TRANSCRIPT_NOTICE.CONNECTION_LOST ||
+            (item.notice.kind === TRANSCRIPT_NOTICE.USAGE_LIMIT && item.notice.next !== undefined)),
+      ),
     });
+  }
 
-    const own = isAgentTurn(message);
-
-    const stretches = turnStretches(rows);
-
-    const turn = stretches.flatMap((stretch, at) =>
-      stretch.line === undefined
-        ? own
-          ? underWriter(
-              rowItems(stretch.rows, message.id, 0, read),
-              at === 0 ? message.startedAt : stretches[at - 1]?.line?.sentAt,
-            )
-          : rowItems(stretch.rows, message.id, 0, read)
-        : [
-            saidItem(
-              stretch.line,
-              { place: linePlace(message.id, stretch.line.id), depth: 0 },
-              reading,
-            ),
-          ],
+  if (items.length > 0) {
+    runOver(
+      items,
+      marks.opening.map((span) => callMarkItem(span, CALL_ITEM.START, reading)),
+      day,
+      reading.now,
     );
+  }
 
-    if (isVoiceLine(message)) return [...turn, spokenFoot(message, reading.now)];
-    const { startedAt, finishedAt } = message;
+  const last = items.at(-1);
 
-    const foot: readonly TranscriptItem[] =
-      moving || startedAt === undefined || finishedAt === undefined
-        ? []
-        : [
-            {
-              place: { ...linePlace(message.id, message.id), piece: TRANSCRIPT_PIECE.FOOT },
-              depth: 0,
-              kind: TRANSCRIPT_ITEM.FOOT,
-              words: workedForText(startedAt, finishedAt, reading.now),
-              copy: messageWords(message),
-            },
-          ];
+  if (last?.kind === TRANSCRIPT_ITEM.SAID && last.joinsBelow) {
+    items[items.length - 1] = { ...last, joinsBelow: false };
+  }
 
-    return [...turn, ...foot];
-  });
+  const lastMessage = placed.at(-1)?.message.id;
 
-  const last = placed.at(-1)?.message.id;
-  const runs = inRuns(items, reading.now, undefined);
+  if (reading.writing && lastMessage !== undefined) {
+    items.push(workingItem(lastMessage, reading, messages));
+  }
 
-  if (!reading.writing || last === undefined) return runs;
+  return { ...next, items, runs };
+}
 
-  const persistent =
-    reading.persistent === undefined
-      ? undefined
-      : { startedAt: reading.persistent.startedAt, sleeping: sleepsNow(messages) };
-
-  return [
-    ...runs,
-    {
-      place: { ...linePlace(last, last), piece: TRANSCRIPT_PIECE.WORKING },
-      depth: 0,
-      kind: TRANSCRIPT_ITEM.WORKING,
-      words: persistent === undefined ? WORKING_LINE : persistentStatusWords(persistent.sleeping),
-      ...(persistent === undefined ? undefined : { persistent }),
-    },
-  ];
+export function transcriptItems(
+  messages: readonly AgentTranscriptMessage[],
+  reading: TranscriptReading,
+): readonly TranscriptItem[] {
+  return incrementalTranscriptItems(undefined, messages, reading).items;
 }
 
 const NO_REASONS: ReadonlyMap<string, ThreadReason> = new Map();
@@ -3010,7 +3265,7 @@ export function managerChatItems(
     ),
   ]);
 
-  const drawn = inRuns(
+  const drawn = inChatRuns(
     [
       ...greetingItems(
         reading.greeting,
@@ -3270,7 +3525,7 @@ export function managerThreadItems(
           },
         ];
 
-  return inRuns(
+  return inChatRuns(
     [...head, ...rule, ...lines, ...gaps.after, ...sending.map(({ item }) => item)],
     reading.now,
     runs,

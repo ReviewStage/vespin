@@ -18,6 +18,7 @@ import {
 import {
   type AgentPullRequest,
   type AgentStatus,
+  type AgentTranscriptMessage,
   base64Bytes,
   type ListedAgent,
   listedAgentOfPage,
@@ -59,12 +60,15 @@ import {
   GAP_STANDING,
   type GapCursor,
   type GapReads,
+  incrementalTranscriptItems,
   latestStep,
   type MediaReads,
   mediaReads,
   NO_TOGGLES,
   type OlderPages,
   type ShownFile,
+  type TranscriptItemsCache,
+  type TranscriptReading,
   transcriptItems,
 } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -420,6 +424,40 @@ export function useAgentTranscript(
   const select = useMemo(() => selectTranscript(transcriptKey(agentId, callId)), [agentId, callId]);
 
   return useQuery({ ...appStateQuery, select }).data;
+}
+
+export function useAgentTranscriptItems(
+  agentId: string,
+  input:
+    | {
+        readonly messages: readonly AgentTranscriptMessage[];
+        readonly reading: TranscriptReading;
+      }
+    | undefined,
+) {
+  const [held, setHeld] = useState(() => ({
+    agentId,
+    input,
+    cache:
+      input === undefined
+        ? undefined
+        : incrementalTranscriptItems(undefined, input.messages, input.reading),
+  }));
+
+  if (held.agentId === agentId && held.input === input) return held.cache?.items;
+
+  const cache: TranscriptItemsCache | undefined =
+    input === undefined
+      ? undefined
+      : incrementalTranscriptItems(
+          held.agentId === agentId ? held.cache : undefined,
+          input.messages,
+          input.reading,
+        );
+
+  setHeld({ agentId, input, cache });
+
+  return cache?.items;
 }
 
 export function useHeldTranscript(agentId: string): AppHostRead<AppTranscript> | undefined {

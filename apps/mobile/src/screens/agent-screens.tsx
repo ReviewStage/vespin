@@ -151,7 +151,6 @@ import {
   type TranscriptToggles,
   taskLead,
   toggledAt,
-  transcriptItems,
   transcriptOriginOf,
   type UndeliveredLine,
   useAnnounced,
@@ -203,6 +202,7 @@ import {
   useAgentMedia,
   useAgentPullRequests,
   useAgentTranscript,
+  useAgentTranscriptItems,
   useChatGaps,
   useFollowedAgent,
   useManagerChat,
@@ -1117,32 +1117,35 @@ const AgentConversation = memo(function AgentConversation({
     [workerStarts],
   );
 
-  const transcriptRows = useMemo(
+  const transcriptReading = useMemo(
     () =>
       chat
         ? undefined
-        : transcriptItems(withSending(messages ?? [], sending ?? [], heldFiles), {
-            writing,
-            persistent:
-              shown?.effort === PERSISTENT_EFFORT.EFFORT
-                ? { startedAt: shown.runStartedAt }
-                : undefined,
-            readerId,
-            toggles,
-            now: Date.now(),
-            pullRequests,
-            wholePart: whole.read,
-            origin,
-            brief: fromStart ? shown?.brief : undefined,
-            placeAddress,
-            waitingCalls,
-            askingThreads: askDrawing.askingThreads,
-            workers,
-            delegations,
-            calls,
-            memberName,
-            gaps: transcript?.gaps,
-          }),
+        : {
+            messages: withSending(messages ?? [], sending ?? [], heldFiles),
+            reading: {
+              writing,
+              persistent:
+                shown?.effort === PERSISTENT_EFFORT.EFFORT
+                  ? { startedAt: shown.runStartedAt }
+                  : undefined,
+              readerId,
+              toggles,
+              now: Date.now(),
+              pullRequests,
+              wholePart: whole.read,
+              origin,
+              brief: fromStart ? shown?.brief : undefined,
+              placeAddress,
+              waitingCalls,
+              askingThreads: askDrawing.askingThreads,
+              workers,
+              delegations,
+              calls,
+              memberName,
+              gaps: transcript?.gaps,
+            },
+          },
     [
       chat,
       waitingCalls,
@@ -1168,7 +1171,9 @@ const AgentConversation = memo(function AgentConversation({
     ],
   );
 
-  const items = useKept(chatItems ?? transcriptRows ?? NONE_SHOWN, shareAppState);
+  const transcriptRows = useAgentTranscriptItems(id, transcriptReading);
+  const keptChatItems = useKept(chatItems, shareAppState);
+  const items = keptChatItems ?? transcriptRows ?? NONE_SHOWN;
 
   const cuts = useMemo(() => openCuts(items), [items]);
   useEffect(() => whole.ask(cuts), [whole, cuts]);

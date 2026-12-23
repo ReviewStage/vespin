@@ -2979,10 +2979,16 @@ export function AgentTranscript({
   ...drawing
 }: AgentTranscriptProps) {
   const askingId = asking?.messageId;
-  const askingNow = useRef(askingId);
-  useEffect(() => {
-    askingNow.current = askingId;
-  }, [askingId]);
+
+  const askIndex = useMemo(
+    () => (askingId === undefined ? undefined : items.findIndex((item) => asksAt(item, askingId))),
+    [askingId, items],
+  );
+
+  const askIndexNow = useRef(askIndex);
+  useLayoutEffect(() => {
+    askIndexNow.current = askIndex;
+  }, [askIndex]);
   const [askShown, setAskShown] = useState(true);
   const colors = useColors();
   const sidesInset = useStackSideInset();
@@ -3144,10 +3150,11 @@ export function AgentTranscript({
   }, [foot]);
 
   const askBounds = useCallback(() => {
-    if (askingNow.current === undefined) return undefined;
+    const at = askIndexNow.current;
 
-    const at = itemsNow.current.findIndex((item) => asksAt(item, askingNow.current));
-    const layout = at < 0 ? undefined : list.current?.getLayout(at);
+    if (at === undefined || at < 0) return undefined;
+
+    const layout = list.current?.getLayout(at);
     const first = list.current?.getFirstItemOffset();
     const window = list.current?.getWindowSize().height;
 
@@ -3161,7 +3168,7 @@ export function AgentTranscript({
     const below = bounds === undefined ? undefined : bounds.bottom - scrolledTo.current;
 
     setAskShown(
-      askingNow.current === undefined ||
+      askIndexNow.current === undefined ||
         (bounds !== undefined &&
           below !== undefined &&
           below > ASK_SEEN_REACH &&

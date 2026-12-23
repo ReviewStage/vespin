@@ -1,4 +1,4 @@
-import { AGENT_BRIEF } from "@repo/features/agent-wire";
+import { AGENT_BRIEF, type AgentTranscriptMessage } from "@repo/features/agent-wire";
 import { SETTLED_SAID } from "@repo/features/inbox-list-model";
 import {
   INBOX_ASK,
@@ -17,11 +17,13 @@ import {
 import { managerChatView } from "@repo/features/manager-chat-view";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PILL_KIND, PILL_RUN, typedPillRuns, typedRunsMarkdown } from "@repo/features/pill-words";
-import { MESSAGE_ROLE } from "@repo/wire";
+import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
+import { USAGE_LIMIT_AGENT, USAGE_LIMIT_PART } from "@repo/wire/ui-messages";
 import { describe, expect, it } from "vitest";
 import {
   chatCardPictures,
   deliveredMessageLink,
+  incrementalTranscriptItems,
   managerChatItems,
   managerThreadItems,
   NO_TOGGLES,
@@ -934,6 +936,156 @@ describe("a persistent agent's working line", () => {
 
   it("still reads ∞ Sleeping once a member steers the sleeping agent", () => {
     expect(workingLine({ startedAt: 60_000 }, steered)?.words).toBe("∞ Sleeping");
+  });
+});
+
+describe("incremental agent transcript", () => {
+  const day = new Date(2026, 5, 2, 12).getTime();
+  const yesterday = new Date(2026, 5, 1, 23, 59).getTime();
+  const midnight = new Date(2026, 5, 2).getTime();
+
+  const reading = {
+    writing: true,
+    readerId: TEAMMATE.userId,
+    toggles: NO_TOGGLES,
+    now: day,
+    pullRequests: [],
+  };
+
+  const saidLine = (id: string, sentAt: number): AgentTranscriptMessage => ({
+    id,
+    role: MESSAGE_ROLE.USER,
+    sentAt,
+    parts: [{ type: "text", text: id }],
+  });
+
+  const turn = (words: string, finished = false): AgentTranscriptMessage => ({
+    id: "turn",
+    role: MESSAGE_ROLE.ASSISTANT,
+    parts: [{ type: "text", text: words }],
+    startedAt: day + 1_000,
+    ...(finished ? { finishedAt: day + 5_000 } : undefined),
+  });
+
+  it("keeps historical rows through streaming edits, steering, and stopping", () => {
+    const opener = saidLine("opener", day);
+    const stream = turn("Writing");
+    const first = incrementalTranscriptItems(undefined, [opener, stream], reading);
+    const steered = saidLine("steer", day + 2_000);
+    const streaming = [opener, turn("Writing more"), steered];
+    const live = incrementalTranscriptItems(first, streaming, { ...reading, now: day + 3_000 });
+    expect(live.items).toEqual(transcriptItems(streaming, reading));
+    expect(live.items[0]).toBe(first.items[0]);
+    expect(live.items[1]).toBe(first.items[1]);
+    expect(live.items.at(-1)?.kind).toBe(TRANSCRIPT_ITEM.WORKING);
+
+    const stopped = { ...reading, writing: false };
+    const paused = incrementalTranscriptItems(live, streaming, stopped);
+    expect(paused.items).toEqual(transcriptItems(streaming, stopped));
+    expect(paused.items[1]).toBe(live.items[1]);
+    expect(paused.items.some((item) => item.kind === TRANSCRIPT_ITEM.WORKING)).toBe(false);
+
+    const finished = [opener, turn("Done", true), steered];
+    const settled = incrementalTranscriptItems(paused, finished, stopped);
+    expect(settled.items).toEqual(transcriptItems(finished, stopped));
+    expect(settled.items[1]).toBe(paused.items[1]);
+    expect(settled.items.find((item) => item.kind === TRANSCRIPT_ITEM.FOOT)?.words).toContain(
+      "Today",
+    );
+  });
+
+  it("repairs the run at the splice and keeps the day rule when a joined row disappears", () => {
+    const first = saidLine("first", yesterday);
+    const next = saidLine("next", midnight);
+    const adjacent = saidLine("adjacent", midnight + 1_000);
+    const before = incrementalTranscriptItems(undefined, [first], reading);
+    const across = incrementalTranscriptItems(before, [first, next], reading);
+    expect(across.items[1]).toBe(before.items[1]);
+    expect(across.items.map((item) => item.kind)).toEqual([
+      TRANSCRIPT_ITEM.RULE,
+      TRANSCRIPT_ITEM.SAID,
+      TRANSCRIPT_ITEM.RULE,
+      TRANSCRIPT_ITEM.SAID,
+      TRANSCRIPT_ITEM.WORKING,
+    ]);
+    expect(across.items[3]).toMatchObject({ joinsAbove: false, stamp: expect.any(String) });
+
+    const joined = incrementalTranscriptItems(across, [first, next, adjacent], reading);
+    expect(joined.items).toEqual(transcriptItems([first, next, adjacent], reading));
+    expect(joined.items[2]).toBe(across.items[2]);
+    expect(joined.items[3]).toMatchObject({ joinsBelow: true });
+    expect(joined.items[4]).toMatchObject({ joinsAbove: true, stamp: undefined });
+
+    const removed = incrementalTranscriptItems(joined, [first, next], reading);
+    expect(removed.items).toEqual(across.items);
+    expect(removed.items[2]).toBe(joined.items[2]);
+    expect(removed.items[3]).toMatchObject({ joinsBelow: false });
+  });
+
+  it("invalidates historical rows when reading or the calendar day changes", () => {
+    const messages = [saidLine("first", day), turn("Done", true)];
+    const before = incrementalTranscriptItems(undefined, messages, reading);
+    const toggled = { ...reading, toggles: { ...NO_TOGGLES, calls: new Set(["call"]) } };
+    const afterToggle = incrementalTranscriptItems(before, messages, toggled);
+    expect(afterToggle.items).toEqual(before.items);
+    expect(afterToggle.items[1]).not.toBe(before.items[1]);
+
+    const tomorrow = { ...toggled, now: new Date(2026, 5, 3, 12).getTime() };
+    const afterDay = incrementalTranscriptItems(afterToggle, messages, tomorrow);
+    expect(afterDay.items[0]).toMatchObject({ words: "Yesterday" });
+    expect(afterDay.items.find((item) => item.kind === TRANSCRIPT_ITEM.FOOT)?.words).toContain(
+      "Yesterday",
+    );
+    expect(afterDay.items).toEqual(transcriptItems(messages, tomorrow));
+    expect(incrementalTranscriptItems(afterDay, [], tomorrow).items).toEqual([]);
+  });
+
+  it("moves an earlier call end when a later voice message extends the call", () => {
+    const voice = (id: string, at: number, to: number): AgentTranscriptMessage => ({
+      ...saidLine(id, at),
+      metadata: { channel: MESSAGE_CHANNEL.VOICE, voice_session_id: "call", to_ms: to },
+    });
+
+    const opener = saidLine("opener", day - 1_000);
+    const first = voice("voice-first", day, 1_000);
+    const last = voice("voice-last", day + 5_000, 6_000);
+    const before = incrementalTranscriptItems(undefined, [opener, first], reading);
+    const after = incrementalTranscriptItems(before, [opener, first, last], reading);
+    expect(after.items).toEqual(transcriptItems([opener, first, last], reading));
+    expect(after.items[1]).toBe(before.items[1]);
+    expect(
+      after.items.filter((item) => item.kind === TRANSCRIPT_ITEM.CALL_MARK).at(-1),
+    ).toMatchObject({ detail: "6s" });
+  });
+
+  it("updates a historical error notice when its pause expires within the same day", () => {
+    const opener = saidLine("opener", day);
+    const resetsAt = day + 3_000;
+
+    const limit: AgentTranscriptMessage = {
+      id: "limit",
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [{ type: USAGE_LIMIT_PART, data: { agent: USAGE_LIMIT_AGENT.CODEX, resetsAt } }],
+    };
+
+    const messages = [opener, limit];
+    const before = incrementalTranscriptItems(undefined, messages, reading);
+
+    const stillPaused = incrementalTranscriptItems(before, messages, {
+      ...reading,
+      now: day + 1_000,
+    });
+
+    expect(stillPaused.items.find((item) => item.kind === TRANSCRIPT_ITEM.NOTICE)).toBe(
+      before.items.find((item) => item.kind === TRANSCRIPT_ITEM.NOTICE),
+    );
+    const resumedReading = { ...reading, now: resetsAt };
+    const resumed = incrementalTranscriptItems(stillPaused, messages, resumedReading);
+    expect(resumed.items).toEqual(transcriptItems(messages, resumedReading));
+    expect(resumed.items[1]).toBe(before.items[1]);
+    expect(resumed.items.find((item) => item.kind === TRANSCRIPT_ITEM.NOTICE)).toMatchObject({
+      notice: { pause: false },
+    });
   });
 });
 
