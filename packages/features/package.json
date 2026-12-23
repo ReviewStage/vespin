@@ -200,6 +200,7 @@
     "./agent-approval-wire": "./src/agent-approval-wire.js",
     "./agent-fork-model": "./src/agent-fork-model.js",
     "./agent-rewind-model": "./src/agent-rewind-model.js",
+    "./refused-line-retry": "./src/refused-line-retry.js",
     "./refused-line-unsend": "./src/refused-line-unsend.js",
     "./agent-runtime-modes": "./src/agent-runtime-modes.js",
     "./harness-spec": "./src/harness-spec.js",

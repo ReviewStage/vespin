@@ -46,6 +46,7 @@ import {
   queueEditChange,
   queueEditLeft,
 } from "@repo/features/queue-edit-model";
+import { retryOfLine } from "@repo/features/refused-line-retry";
 import { letRefusedLineGo } from "@repo/features/refused-line-unsend";
 import { SLASH_COMMAND } from "@repo/features/slash-command";
 import { ACT_KIND } from "@repo/host/acts";
@@ -856,19 +857,14 @@ export function useAgentComposer(
     const line = refusedLine(lineId);
 
     if (line === undefined || !undeliveredWhole(line)) return;
-    const files = heldFiles(lineId);
+    const retried = retryOfLine({ ...line, attachments: heldFiles(lineId) }, { running: steers });
     setNote(undefined);
     write(
       () =>
         acts[ACT_KIND.AGENTS_MESSAGE]({
           agentId,
-          text: line.text,
-          clientKey: line.clientKey,
-          ...(files.length === 0 ? undefined : { attachments: files }),
-          steers: line.rewinds === undefined && steers,
-          ...(line.rewinds === undefined ? undefined : { rewinds: { messageId: line.rewinds } }),
+          ...retried,
           ...(taskId === undefined ? undefined : { taskId }),
-          ...(line.clearsDraft === undefined ? undefined : { clearsDraft: line.clearsDraft }),
         }),
       {
         went: BUZZ.LIGHT,

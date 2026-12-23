@@ -21,6 +21,7 @@ import {
 } from "@repo/features/agent-wire";
 import { ATTACHMENT_REFUSAL } from "@repo/features/attachment-bounds";
 import { FAILURE_REASON, type Failure, remedyLabel } from "@repo/features/failure-remedy";
+import { retryOfLine } from "@repo/features/refused-line-retry";
 import { letRefusedLineGo } from "@repo/features/refused-line-unsend";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { STATUS_TONE } from "@repo/ui";
@@ -169,9 +170,6 @@ function lineOf(
     state,
     ...(message.rewinds === undefined ? undefined : { rewinds: message.rewinds }),
     ...(message.comment === undefined ? undefined : { comment: message.comment }),
-    ...(message.refused !== undefined && "rewound" in message.refused
-      ? { rewound: true }
-      : undefined),
   };
 }
 
@@ -540,27 +538,24 @@ export function useAgentComposer(input: {
 
   const resend = (id: string) => {
     const line = wholeLine(id);
+    const message = sending.find((each) => each.id === id);
 
-    if (line === undefined) return;
+    if (line === undefined || message === undefined) return;
 
-    if (line.rewinds !== undefined && line.rewound !== true) {
+    const { rewinds, ...retried } = retryOfLine(
+      { ...message, attachments: line.attachments },
+      { running: input.running === true },
+    );
+
+    if (rewinds !== undefined) {
       setHeld((was) => ({
         ...was,
         rewoundAt: Date.now(),
-        cut: cutFrom(messages, line.rewinds ?? ""),
+        cut: cutFrom(messages, rewinds.messageId),
       }));
     }
 
-    deliver({
-      clientKey: line.clientKey,
-      text: line.text,
-      attachments: line.attachments,
-      steers: line.rewinds === undefined && input.running === true,
-      comment: line.comment,
-      ...(line.rewinds === undefined || line.rewound === true
-        ? undefined
-        : { rewinds: line.rewinds }),
-    });
+    deliver({ ...retried, attachments: line.attachments, rewinds: rewinds?.messageId });
   };
 
   const handBack = (line: SentLine) =>
