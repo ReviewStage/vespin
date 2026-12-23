@@ -40,6 +40,7 @@ const deletedAll = Effect.gen(function* () {
 
   do {
     rows = yield* batch(1);
+    expect(rows).toBeLessThanOrEqual(1);
     deleted += rows;
   } while (rows > 0);
 
@@ -155,12 +156,13 @@ it.layer(getTestDB())("the session entry retention sweep", (it) => {
           yield* written(agent, daysAgo(30));
         }
 
+        yield* append(past, { sessionId: randomUUID() }, [said("opening", null)]);
         yield* markSessionBroken(past.userId, past.conversationId, sessionId);
 
-        expect(yield* eligible()).toBe(2);
-        expect(yield* rowsOf(past)).toBe(2);
+        expect(yield* eligible()).toBe(3);
+        expect(yield* rowsOf(past)).toBe(3);
         expect(yield* eligible(1)).toBe(1);
-        expect(yield* deletedAll).toBe(2);
+        expect(yield* deletedAll).toBe(3);
 
         expect(yield* Effect.all([past, recent, live].map(rowsOf))).toEqual([0, 2, 2]);
         expect(yield* holdsSession(past.userId, past.conversationId, sessionId)).toBe(false);

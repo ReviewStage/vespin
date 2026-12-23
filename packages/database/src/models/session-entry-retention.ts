@@ -90,21 +90,22 @@ const findCompactedConversations = SqlSchema.findAll({
 });
 
 const deleteOpenings = SqlSchema.findOne({
-  Request: Schema.Struct({ conversationId: Schema.String, before: Schema.Date }),
+  Request: BatchSchema,
   Result: RowsSchema,
-  execute: ({ conversationId, before }) =>
+  execute: ({ conversationId, before, limit }) =>
     Effect.flatMap(
       SqlClient.SqlClient,
       (client) => client`
         with archived as materialized (
-          select conversation_id from agent
+          select 1 from agent
             where conversation_id = ${conversationId} and archived_at < ${before}
-        ), unbroken as (
-          delete from claude_broken_sessions
-            where conversation_id in (select conversation_id from archived)
+            for share
         ), gone as (
-          delete from claude_session_entries
-            where conversation_id in (select conversation_id from archived) and opens
+          delete from claude_session_entries where id = any (array(
+            select stored.id from claude_session_entries stored
+              where stored.conversation_id = ${conversationId} and stored.opens
+                and exists (select 1 from archived)
+              limit ${limit}))
             returning 1
         )
         select count(*)::int as rows from gone`,
@@ -118,13 +119,17 @@ const deleteArchivedBatch = SqlSchema.findOne({
     Effect.flatMap(
       SqlClient.SqlClient,
       (client) => client`
-        with gone as (
+        with archived as materialized (
+          select conversation_id from agent
+            where conversation_id = ${conversationId} and archived_at < ${before}
+        ), unbroken as (
+          delete from claude_broken_sessions
+            where conversation_id in (select conversation_id from archived)
+        ), gone as (
           delete from claude_session_entries where id = any (array(
             select stored.id from claude_session_entries stored
               where stored.conversation_id = ${conversationId}
-                and exists (select 1 from agent
-                  where agent.conversation_id = ${conversationId}
-                    and agent.archived_at < ${before})
+                and exists (select 1 from archived)
               order by stored.project_key, stored.session_id, stored.subpath, stored.id
               limit ${limit}))
             returning 1
@@ -200,9 +205,9 @@ const archivedBatch = (batch: Batch) =>
   Effect.gen(function* () {
     const opened = yield* rowsOf(deleteOpenings(batch));
 
-    const limit = Math.max(batch.limit - opened, 0);
+    if (opened === batch.limit) return opened;
 
-    return opened + (yield* rowsOf(deleteArchivedBatch({ ...batch, limit })));
+    return opened + (yield* rowsOf(deleteArchivedBatch({ ...batch, limit: batch.limit - opened })));
   });
 
 export function countSessionEntriesPastRetention(
