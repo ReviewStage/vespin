@@ -25,30 +25,6 @@ declare global {
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-interface FiberType {
-  readonly name?: string;
-  readonly type?: FiberType;
-  readonly render?: FiberType;
-}
-
-interface FiberProps {
-  readonly shown?: boolean;
-  readonly active?: boolean;
-  readonly tasks?: { readonly shown?: boolean } | null;
-}
-
-interface Fiber {
-  readonly type: FiberType | null;
-  readonly memoizedProps: FiberProps | null;
-  readonly stateNode: object | null;
-  readonly child: Fiber | null;
-  readonly sibling: Fiber | null;
-}
-
-interface HostRootFiber {
-  readonly stateNode: { readonly current: Fiber };
-}
-
 interface SentAct {
   readonly kind: string;
   readonly payload: unknown;
@@ -69,8 +45,6 @@ const WRITES: ReadonlySet<string> = new Set(
     .filter((each) => "door" in each && each.door !== ACT.READ)
     .map((each) => each.kind),
 );
-
-const SHOWN_PROPS = ["shown", "active"] as const;
 
 const MANAGER: ListedAgent = {
   id: "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
@@ -151,68 +125,29 @@ function listed(activeTaskId: string | undefined, saidAt: number): ListedTasksVi
   return activeTaskId === undefined ? view : { ...view, activeTaskId };
 }
 
-function committedTree(element: Element): Fiber | null {
-  for (let at: Element | null = element; at !== null; at = at.parentElement) {
-    const container = Object.entries(at).find(([key]) => key.startsWith("__reactContainer"))?.[1];
+const OUT_OF_REACH = "[aria-hidden='true']";
 
-    if (container === undefined) continue;
-
-    // SAFETY: React keeps a root container's host root fiber under its `__reactContainer` key, typed here only as far as this test reads it.
-    return (container as HostRootFiber).stateNode.current;
-  }
-
-  return null;
+function pageTitles(): readonly HTMLElement[] {
+  return [...document.querySelectorAll("h1")];
 }
 
-function fiberIn(tree: Fiber | null, element: Element): Fiber | null {
-  for (let child = tree?.child ?? null; child !== null; child = child.sibling) {
-    if (child.stateNode === element) return child;
-    const found = fiberIn(child, element);
-
-    if (found !== null) return found;
-  }
-
-  return null;
+function pageOnScreen(): readonly (string | null)[] {
+  return pageTitles()
+    .filter((title) => title.closest(OUT_OF_REACH) === null)
+    .map((title) => title.textContent);
 }
 
-function fiberOf(element: Element): Fiber | null {
-  return fiberIn(committedTree(element), element);
+function pagesOutOfReach(): readonly (string | null)[] {
+  return pageTitles()
+    .filter((title) => title.closest(OUT_OF_REACH) !== null)
+    .map((title) => title.textContent)
+    .toSorted();
 }
 
-function nameOf(type: FiberType | null | undefined): string {
-  if (type?.name !== undefined && type.name !== "") return type.name;
-  const inner = type?.type ?? type?.render;
-
-  return inner === undefined ? "element" : `memo(${nameOf(inner)})`;
-}
-
-function shownBeneath(fiber: Fiber | null, found: Set<string>): Set<string> {
-  for (let child = fiber?.child ?? null; child !== null; child = child.sibling) {
-    const props = child.memoizedProps;
-
-    for (const name of SHOWN_PROPS) {
-      if (props?.[name] === true) found.add(`${nameOf(child.type)}.${name}`);
-    }
-
-    if (props?.tasks?.shown === true) found.add(`${nameOf(child.type)}.tasks.shown`);
-    shownBeneath(child, found);
-  }
-
-  return found;
-}
-
-function shownInHiddenPanes(): readonly string[] {
-  const found = new Set<string>();
-
-  for (const pane of document.querySelectorAll(".ui-kept-pane[data-kept-hidden]")) {
-    shownBeneath(fiberOf(pane), found);
-  }
-
-  return [...found];
-}
-
-function hiddenPanes(): number {
-  return document.querySelectorAll(".ui-kept-pane[data-kept-hidden]").length;
+function readable(words: string): boolean {
+  return [...document.querySelectorAll("p")].some(
+    (line) => line.textContent === words && line.closest(OUT_OF_REACH) === null,
+  );
 }
 
 function writesNaming(sent: readonly SentAct[], subject: string): readonly SentAct[] {
@@ -266,7 +201,7 @@ async function drawApp(sent: SentAct[]): Promise<(address: string) => Promise<vo
   return drawAppWindow();
 }
 
-test("a kept page that is hidden is drawn as not shown, writes nothing while its reads change, and is drawn as shown again on a revisit", async () => {
+test("a kept page that is hidden is out of the reader's reach, writes nothing while its reads change, and stands caught up on a revisit", async () => {
   const sent: SentAct[] = [];
   const visit = await drawApp(sent);
 
@@ -274,8 +209,9 @@ test("a kept page that is hidden is drawn as not shown, writes nothing while its
   await visit(`/${ACME.slug}/task/${TASK_IDS[0]}`);
   await visit(`/${ACME.slug}/task/${TASK_IDS[1]}`);
 
-  assert.equal(hiddenPanes(), 2);
-  assert.deepEqual(shownInHiddenPanes(), []);
+  assert.deepEqual(pageOnScreen(), ["Task 2"]);
+  assert.deepEqual(pagesOutOfReach(), ["Release manager", "Task 1"]);
+  assert.equal(readable("Step 5."), false);
 
   act(() => window.dispatchEvent(new Event("pointermove")));
   await settleWindow();
@@ -295,7 +231,9 @@ test("a kept page that is hidden is drawn as not shown, writes nothing while its
 
   await visit(`/${ACME.slug}/agent/${MANAGER.id}`);
 
-  assert.deepEqual(shownInHiddenPanes(), []);
+  assert.deepEqual(pageOnScreen(), ["Release manager"]);
+  assert.deepEqual(pagesOutOfReach(), ["Task 1", "Task 2"]);
+  assert.equal(readable("Step 6."), true);
   assert.notEqual(writesNaming(sent.slice(whileHidden), MANAGER.id).length, 0);
 });
 
@@ -310,7 +248,8 @@ test("a kept agent page that task pages push out writes nothing for its agent as
   for (const taskId of TASK_IDS.slice(1, 3)) await visit(`/${ACME.slug}/task/${taskId}`);
 
   assert.deepEqual(writesNaming(sent.slice(letGo), MANAGER.id), []);
-  assert.deepEqual(shownInHiddenPanes(), []);
+  assert.deepEqual(pageOnScreen(), ["Task 3"]);
+  assert.deepEqual(pagesOutOfReach(), ["Task 1", "Task 2"]);
 });
 
 test("a kept agent page whose place goes to another agent writes nothing for the agent it held", async () => {
@@ -326,5 +265,6 @@ test("a kept agent page whose place goes to another agent writes nothing for the
 
   assert.deepEqual(writesNaming(sent.slice(letGo), MANAGER.id), []);
   assert.notEqual(writesNaming(sent.slice(letGo), SECOND_MANAGER.id).length, 0);
-  assert.deepEqual(shownInHiddenPanes(), []);
+  assert.deepEqual(pageOnScreen(), ["Support manager"]);
+  assert.deepEqual(pagesOutOfReach(), ["Task 1", "Task 2"]);
 });
