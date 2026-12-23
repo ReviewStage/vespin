@@ -1,5 +1,3 @@
-import { namedServers } from "@repo/features/agent-servers-model";
-import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import {
   COMPOSER_LOOK,
   ComposerFrame,
@@ -29,31 +27,21 @@ import type {
   PromptEditorMentions,
   PromptEditorSkills,
 } from "./description-editor/contract.js";
-import type { IntegrationStatuses } from "./integration-statuses.js";
 import { useHandedWords } from "./tasks/box-words.js";
 import { EditorCodeHeader } from "./tasks/code-fence-heading.js";
-import { useCustomServers } from "./tasks/custom-servers.js";
 import { useEditorDrawings } from "./tasks/markdown-editor.js";
-import { MentionNodeChip, pastedMentionNode } from "./tasks/mention-chip.js";
-import {
-  MENTION_MENU_SIDE,
-  type MentionMenuSide,
-  useMentionPicker,
-} from "./tasks/mention-picker.js";
-import { MentionedServers, type MentionedServersPlace } from "./tasks/server-card.js";
-import { useSkillOpener } from "./tasks/skill-chip.js";
-import { type SkillSource, useSkillPicker } from "./tasks/skill-picker.js";
+import { MentionNodeChip } from "./tasks/mention-chip.js";
+import { MENTION_MENU_SIDE, type MentionMenuSide } from "./tasks/mention-picker.js";
+import { MentionedServers } from "./tasks/server-card.js";
+import type { SkillSource } from "./tasks/skill-picker.js";
 import { useTaskMentions } from "./tasks/task-mentions.js";
-import { useKnownNames } from "./tasks/use-known-names.js";
-import { useNumberedTaskIdOf } from "./tasks/use-link-standing.js";
+import { useWritingPickers, type WritingServers } from "./tasks/use-writing-pickers.js";
 
 const COUNTER_THRESHOLD = 0.8;
 
 const DEFAULT_ROWS = 4;
 
 const COUNTER_FORMAT = new Intl.NumberFormat("en-US");
-
-const NOTHING_OFF: readonly string[] = [];
 
 const NO_KEY_TARGETS: ReadonlyMap<string, string> = new Map();
 
@@ -62,12 +50,6 @@ const NO_LINK_CHIPS = (): boolean => false;
 interface DrawnMention {
   readonly mention: MentionNode;
   readonly node: MentionNodeDoors;
-}
-
-interface PromptEditorServers {
-  readonly statuses: IntegrationStatuses;
-  readonly place: MentionedServersPlace;
-  readonly workspaceId?: string | undefined;
 }
 
 export interface PromptEditorProps {
@@ -87,7 +69,7 @@ export interface PromptEditorProps {
   readonly rows?: number | undefined;
   readonly mentions?: boolean | undefined;
   readonly skills?: SkillSource | undefined;
-  readonly servers?: PromptEditorServers | undefined;
+  readonly servers?: WritingServers | undefined;
   readonly pickerSide?: MentionMenuSide | undefined;
   readonly escapeClimbs?: boolean | undefined;
 }
@@ -316,51 +298,19 @@ function PickedPromptEditor(props: PromptEditorProps): React.JSX.Element {
   const room = useRef<HTMLDivElement>(null);
   const handle = useRef<PromptEditorHandle | undefined>(undefined);
   const words = useHandedWords(value);
-  const openSkill = useSkillOpener();
   const mentionChips = useEditorDrawings<DrawnMention>();
   const skillChips = useEditorDrawings<ComposerChip>();
 
-  const skillPicker = useSkillPicker({
+  const taskMentions = useTaskMentions();
+
+  const { skillPicker, mentionPicker, pasted } = useWritingPickers({
     editor: handle,
     room,
     words,
-    source: skills,
-    onOpen: openSkill,
     side: pickerSide,
-  });
-
-  const custom = useCustomServers(NOTHING_OFF).switches;
-  const taskMentions = useTaskMentions();
-  const known = useKnownNames();
-  const taskIdOf = useNumberedTaskIdOf();
-
-  const mentionPicker = useMentionPicker({
-    source: mentions ? taskMentions : undefined,
-    skills:
-      skills === undefined
-        ? undefined
-        : {
-            known: skillPicker.known,
-            unread: skillPicker.unread,
-            ask: skillPicker.ask,
-            onChoose: (name) => handle.current?.chooseSkillAtMention(name),
-          },
-    servers:
-      servers === undefined
-        ? undefined
-        : [
-            ...namedServers({
-              statusOf: servers.statuses.statusOf,
-              accountsOf: servers.statuses.accountsOf,
-              standing: (status) => status === INTEGRATION_STATUS.CONNECTED,
-            }),
-            ...custom.map((server) => ({ connection: server.name, name: server.name })),
-          ],
-    macApps: servers !== undefined,
-    room,
-    side: pickerSide,
-    onChoose: (mention) => handle.current?.chooseMention(mention),
-    onRetype: (typed) => handle.current?.retypeMention(typed),
+    mentions: mentions ? taskMentions : undefined,
+    skills,
+    servers,
   });
 
   const onKey = (event: KeyboardEvent): boolean => {
@@ -383,15 +333,7 @@ function PickedPromptEditor(props: PromptEditorProps): React.JSX.Element {
       : {
           onTrigger: mentionPicker.onTrigger,
           drawMention: (element, mention, node) => mentionChips.draw(element, { mention, node }),
-          pasted: (typed) =>
-            taskMentions.doors.place === undefined
-              ? undefined
-              : pastedMentionNode(typed, taskMentions.doors.place, {
-                  known,
-                  taskIdOf,
-                  taskId: taskMentions.holder?.taskId,
-                  text: taskMentions.text,
-                }),
+          pasted,
           namesChip: NO_LINK_CHIPS,
           keyTargets: NO_KEY_TARGETS,
         };
