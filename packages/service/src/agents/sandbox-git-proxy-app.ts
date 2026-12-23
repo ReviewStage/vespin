@@ -330,7 +330,7 @@ const gitProxyEndpoint = /* @__PURE__ */ Effect.fn("web/gitProxyEndpoint")(funct
   }
 
   if (inspection.kind === "refused") {
-    yield* Effect.logWarning(`a sandbox's push was refused: ${inspection.refusal}`);
+    yield* Effect.logWarning("a sandbox's push to pr-assets was refused");
 
     return HttpServerResponse.fromWeb(inspection.response);
   }
