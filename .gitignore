@@ -70,3 +70,14 @@ apps/mobile/android/
 expo-env.d.ts
 xcuserdata/
 DerivedData/
+
+# The brand's PNGs are cut from the SVGs beside them (packages/brand/README.md).
+# Only those a build or a script reads are committed.
+packages/brand/assets/**/*.png
+!packages/brand/assets/avatar/avatar-dark-400.png
+!packages/brand/assets/dmg/dmg-background.png
+!packages/brand/assets/dmg/dmg-background@2x.png
+!packages/brand/assets/icon/icon-dark-512.png
+!packages/brand/assets/icon/icon-ios-1024.png
+!packages/brand/assets/mark/mark-color-dark-1024.png
+!packages/brand/assets/mark/mark-color-light-1024.png

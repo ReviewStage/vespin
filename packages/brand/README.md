@@ -28,7 +28,9 @@ pnpm --filter @repo/brand generate
 ```
 
 PNG derivatives are rasterized from the SVGs with any SVG renderer; these were
-cut with `rsvg-convert`'s equivalent in Chromium. Each icon PNG of 32 pixels or
+cut with `rsvg-convert`'s equivalent in Chromium. Only the PNGs a build or a
+script reads are committed, and `.gitignore` names them; cut any other with
+these commands when you need it. Each icon PNG of 32 pixels or
 smaller swaps the mark's path for its small cut (`MARK_ART.SMALL_PATH`):
 
 ```sh
