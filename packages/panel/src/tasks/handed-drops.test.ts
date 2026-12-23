@@ -3,14 +3,20 @@
 import { DROP_PAYLOAD } from "@repo/ui";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import {
+  forgetHandedDrops,
   type HandedDrop,
   handDrop,
   handedOf,
   useDropsHanded,
   useHandedDrops,
 } from "./handed-drops.js";
+
+afterEach(() => {
+  forgetHandedDrops();
+  vi.useRealTimers();
+});
 
 test("a drop from Finder hands its files and no words", () => {
   const picture = new File(["png"], "shot.png", { type: "image/png" });
@@ -84,6 +90,18 @@ test("a drop handed before the page opens is heard once it opens", () => {
 
   expect(page.took).toEqual([{ files: [], words: "for later" }]);
   expect(page.heard).toEqual(["manager-closed"]);
+  page.unmount();
+});
+
+test("a composer ready a minute after the drop still receives its files", () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const picture = new File(["png"], "shot.png", { type: "image/png" });
+  handDrop("agent-slow", { files: [picture], words: undefined });
+  vi.setSystemTime(Date.now() + 60_000);
+
+  const page = mounted("agent-slow");
+
+  expect(page.took).toEqual([{ files: [picture], words: undefined }]);
   page.unmount();
 });
 
