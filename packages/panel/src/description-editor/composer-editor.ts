@@ -62,6 +62,7 @@ import type { EditorProps, EditorView } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
 import { CLIPBOARD_FLAVOR, COPIED_CHIP, COPIED_MESSAGE } from "../clipboard-flavor.js";
 import { enterKeyHint, enterSends, modEnterSends } from "../enter-sends.js";
+import { messageFormatted } from "../message-clipboard.js";
 import { chipOverSelection, chipSpacing, spacedChip, typedAtChipSpace } from "./chip-spacing.js";
 import {
   COMPOSER_INPUT,
@@ -1404,6 +1405,10 @@ function composerHtml(words: string, files: ReadonlyMap<string, CopiedFile>): st
   return host.innerHTML;
 }
 
+function shownWords(page: Document): string {
+  return page.body.textContent.replace(/\s+/gu, "");
+}
+
 function pastedMessage(html: string): string {
   if (!html.includes(COPIED_MESSAGE)) return html;
   const copied = new DOMParser().parseFromString(html, "text/html");
@@ -1420,7 +1425,11 @@ function pastedMessage(html: string): string {
     return name === undefined || file === undefined ? [] : [[name, file]];
   });
 
-  return composerHtml(message.getAttribute(COPIED_MESSAGE) ?? "", new Map(files));
+  const words = message.getAttribute(COPIED_MESSAGE) ?? "";
+  const carried = new Map(files);
+  const whole = new DOMParser().parseFromString(messageFormatted(words, carried).html, "text/html");
+
+  return shownWords(copied) === shownWords(whole) ? composerHtml(words, carried) : html;
 }
 
 const PARKED_MOST = 32;

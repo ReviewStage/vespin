@@ -47,22 +47,32 @@ function filled(text: string, names: readonly string[], file: (name: string) => 
   });
 }
 
-function addressReferences(node: Nodes, addresses: ReadonlyMap<string, string>): void {
-  if (!("children" in node)) return;
+function readAddresses(node: Nodes, addresses: Map<string, string>): void {
+  if (node.type === "definition" && !addresses.has(node.identifier)) {
+    addresses.set(node.identifier, node.url);
+  }
 
-  for (const child of node.children) {
-    const linked = child.type === "linkReference";
+  if ("children" in node) for (const child of node.children) readAddresses(child, addresses);
+}
 
-    if (linked || child.type === "imageReference") {
-      const url = addresses.get(child.identifier) ?? "";
-      Object.assign(child, { type: linked ? "link" : "image", url });
-    }
+function writeAddresses(
+  node: Nodes,
+  addresses: ReadonlyMap<string, string>,
+  names: readonly string[],
+): void {
+  if (node.type === "linkReference" || node.type === "imageReference") {
+    const type = node.type === "linkReference" ? "link" : "image";
+    Object.assign(node, { type, url: addresses.get(node.identifier) ?? "" });
+  }
 
-    addressReferences(child, addresses);
+  if ("url" in node) node.url = filled(node.url, names, fileMarker);
+
+  if ("children" in node) {
+    for (const child of node.children) writeAddresses(child, addresses, names);
   }
 }
 
-function treeOf(words: string): Root {
+function treeOf({ words, names }: Slotted): Root {
   if (markdownTooDeep(words)) {
     const paragraph = {
       type: "paragraph" as const,
@@ -74,13 +84,9 @@ function treeOf(words: string): Root {
 
   const tree = markdownTree(words);
 
-  const addresses = new Map(
-    tree.children.flatMap((node): [string, string][] =>
-      node.type === "definition" ? [[node.identifier, node.url]] : [],
-    ),
-  );
-
-  addressReferences(tree, addresses);
+  const addresses = new Map<string, string>();
+  readAddresses(tree, addresses);
+  writeAddresses(tree, addresses, names);
 
   return tree;
 }
@@ -204,9 +210,7 @@ function htmlOf(node: Nodes): string {
     case "thematicBreak":
       return "<hr>";
     case "image":
-      return SAFE_LINK.test(node.url)
-        ? `<img src="${escapeHtml(node.url)}" alt="${escapeHtml(node.alt ?? "")}">`
-        : escapeHtml(node.alt ?? "");
+      return htmlLink(node.alt ?? "", escapeHtml(node.alt ?? ""), node.url);
     case "imageReference":
       return escapeHtml(node.alt ?? "");
     case "strong":
@@ -265,9 +269,9 @@ function fileHtml(name: string, file: CopiedFile | undefined): string {
 }
 
 export function messagePlainText(words: string): string {
-  const { words: held, names } = slotted(words);
+  const held = slotted(words);
 
-  return filled(plainOf(treeOf(held)), names, fileMarker);
+  return filled(plainOf(treeOf(held)), held.names, fileMarker);
 }
 
 export function messageMarkdown(words: string): string {
@@ -278,8 +282,11 @@ export function messageFormatted(
   words: string,
   files: ReadonlyMap<string, CopiedFile>,
 ): CopiedWords {
-  const { words: held, names } = slotted(words);
-  const inside = filled(htmlOf(treeOf(held)), names, (name) => fileHtml(name, files.get(name)));
+  const held = slotted(words);
+
+  const inside = filled(htmlOf(treeOf(held)), held.names, (name) =>
+    fileHtml(name, files.get(name)),
+  );
 
   return {
     html: `<div ${COPIED_MESSAGE}="${escapeHtml(words)}">${inside}</div>`,

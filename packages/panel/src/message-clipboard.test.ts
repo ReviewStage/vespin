@@ -108,6 +108,30 @@ test("a formatted copy links a reference-style link to the address its definitio
   expect(insideOf(html)).toBe('<p>Read <a href="https://example.com/a">the guide</a></p>');
 });
 
+test("a reference takes the first definition of its name, wherever that stands", () => {
+  const { html } = messageFormatted(
+    "[guide][docs]\n\n> [docs]: https://first.example\n\n[docs]: https://second.example",
+    NO_FILES,
+  );
+
+  expect(html).toContain('<a href="https://first.example">guide</a>');
+});
+
+test("a formatted copy links a remote picture by its words rather than loading it", () => {
+  const { html } = messageFormatted("![Chart](https://example.com/a.png)", NO_FILES);
+
+  expect(insideOf(html)).toBe('<p><a href="https://example.com/a.png">Chart</a></p>');
+});
+
+test("a file marker inside a link's address stays part of the address", () => {
+  const { html } = messageFormatted(
+    "[go](<https://example.com/[Picture 1]>)",
+    new Map([["Picture 1", { mediaType: "image/png", data: "AAAA" }]]),
+  );
+
+  expect(insideOf(html)).toBe('<p><a href="https://example.com/[Picture 1]">go</a></p>');
+});
+
 test("a formatted copy writes a message's own HTML as words and drops an unsafe address", () => {
   const { html } = messageFormatted(
     "<img src=x onerror=alert(1)> [go](javascript:alert(1))",

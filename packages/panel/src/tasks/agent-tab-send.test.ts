@@ -524,12 +524,29 @@ test("a formatted message copied whole pastes back into the box as its Markdown,
   await tab.landRow();
   await tab.paste([], copied.text, new Map([["text/html", copied.html]]));
 
-  expect(tab.container.querySelector('[data-chip="fileChip"]')).not.toBeNull();
-
   pressInComposer(tab.container, "Enter");
   await settle();
 
-  expect(tab.sent.map((each) => each.text)).toEqual([words]);
+  expect(tab.sent).toEqual([
+    expect.objectContaining({
+      text: words,
+      attachments: [expect.objectContaining({ name: "notes.md", data: notes.data })],
+    }),
+  ]);
+});
+
+test("a copied message edited in another app pastes as it now reads, not as it was copied", async () => {
+  const copied = messageFormatted("Ship **main** tonight", new Map());
+  const edited = `${copied.html.replace("tonight</p>", "tomorrow</p>")}<p>And tell Ada</p>`;
+  const tab = await drawnTab([]);
+  await tab.landRow();
+  await tab.paste([], "", new Map([["text/html", edited]]));
+  pressInComposer(tab.container, "Enter");
+  await settle();
+
+  expect(tab.sent.map((each) => each.text)).toEqual([
+    expect.stringMatching(/^Ship \*\*main\*\* tomorrow\s+And tell Ada$/u),
+  ]);
 });
 
 test("a turn held for an offline Mac draws its banner and no working line, offering Cancel only where the transcript can be written to", async () => {
