@@ -18,7 +18,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, test, vi } from "vitest";
 import { sessionReplay } from "./session-replay.js";
 
+const stops: (() => void)[] = [];
+
 afterEach(() => {
+  for (const stop of stops.splice(0)) stop();
+  expect(posthog.sessionRecordingStarted()).toBe(false);
   vi.useRealTimers();
   vi.unstubAllGlobals();
   document.body.replaceChildren();
@@ -90,18 +94,23 @@ test("a recording shows every word but those under the private mark, in code, ty
   vi.useFakeTimers();
   vi.stubGlobal("fetch", () => Promise.resolve(new Response("{}", { status: 200 })));
   drawPage();
-  sessionReplay({
+
+  const applyReplay = sessionReplay({
     platform: PRODUCT_PLATFORM.DESKTOP,
     projectApiKey: () => "phc_test",
     host: { api: "https://us.i.posthog.com", ui: "https://us.posthog.com" },
     address: "app://desktop/panel",
     namesOwnAddress: () => false,
     importRecorder: () => import("posthog-js/dist/posthog-recorder"),
-  })({ permitted: true, appVersion: "0.0.0", packaged: true, accountId: "user-1" });
+  });
+
+  const signedIn = { appVersion: "0.0.0", packaged: true, accountId: "user-1" };
+  stops.push(() => applyReplay({ ...signedIn, permitted: false }));
+  applyReplay({ ...signedIn, permitted: true });
   await vi.waitFor(() => expect(posthog.sessionRecordingStarted()).toBe(true));
 
   const sent: CaptureResult[] = [];
-  posthog.on("eventCaptured", (event) => sent.push(event));
+  stops.push(posthog.on("eventCaptured", (event) => sent.push(event)));
   typeInto(".typed", TYPED);
   typeInto(".ignored", IGNORED);
   await vi.advanceTimersByTimeAsync(10_000);
