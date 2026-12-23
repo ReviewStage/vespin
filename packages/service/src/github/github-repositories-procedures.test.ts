@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { GITHUB_ACCOUNT_TYPE } from "@repo/database/github-installation-vocabulary";
 import {
@@ -967,17 +967,16 @@ it.layer(getTestDB())("the App repositories route", (it) => {
         const grown = granting(7341, LATER_GRANTS);
         const later = yield* readRepositories(bearers, grown, owner, workspace);
 
-        assert.deepEqual(
+        expect(
           [before, every, later].map((one) => [
             appRepositoryNames(one.repositories),
             appRepositoryNames(one.unchecked),
           ]),
-          [
-            [[], ["acme/Atlas", "acme/ledger", "acme/relay"]],
-            [["acme/Atlas", "acme/ledger", "acme/relay"], []],
-            [["acme/Atlas", "acme/ledger", "acme/relay"], ["acme/brand-new"]],
-          ],
-        );
+        ).toEqual([
+          [[], ["acme/Atlas", "acme/ledger", "acme/relay"]],
+          [["acme/Atlas", "acme/ledger", "acme/relay"], []],
+          [["acme/Atlas", "acme/ledger", "acme/relay"], ["acme/brand-new"]],
+        ]);
       }),
   );
 
@@ -1009,9 +1008,9 @@ it.layer(getTestDB())("the App repositories route", (it) => {
         const grown = granting(7351, LATER_GRANTS);
         const later = yield* readRepositories(bearers, grown, owner, workspace);
 
-        assert.deepEqual(reached.map(Result.isSuccess), [true, false]);
-        assert.deepEqual(appRepositoryNames(later.repositories), ["acme/Atlas", "acme/relay"]);
-        assert.deepEqual(appRepositoryNames(later.unchecked), ["acme/brand-new", "acme/ledger"]);
+        expect(reached.map(Result.isSuccess)).toEqual([true, false]);
+        expect(appRepositoryNames(later.repositories)).toEqual(["acme/Atlas", "acme/relay"]);
+        expect(appRepositoryNames(later.unchecked)).toEqual(["acme/brand-new", "acme/ledger"]);
       }),
   );
 

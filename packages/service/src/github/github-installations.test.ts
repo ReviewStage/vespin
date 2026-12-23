@@ -104,12 +104,6 @@ const uncheckedNamesIn = (organizationId: string) =>
     (rows) => rows.map((row) => row.repository).toSorted(),
   );
 
-const seen = (id: number, fullName: string): RepositorySighting => ({
-  id,
-  fullName,
-  updatedAt: new Date(1),
-});
-
 const uncarried = (installationId: number) =>
   Database.use((db) =>
     db
@@ -136,9 +130,9 @@ it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) =>
         const checked = yield* checkedIn(workspace);
         yield* setAppRepositoriesChecked(owner, workspace, [one], false, now);
 
-        assert.deepEqual(checked, [9011, 9012]);
-        assert.deepEqual(yield* checkedIn(workspace), [9012]);
-        assert.deepEqual(yield* checkedIn(elsewhere), [9011]);
+        expect(checked).toEqual([9011, 9012]);
+        expect(yield* checkedIn(workspace)).toEqual([9012]);
+        expect(yield* checkedIn(elsewhere)).toEqual([9011]);
       }),
   );
 
@@ -175,8 +169,8 @@ it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) =>
         yield* linkInstallation(elsewhere, again);
         yield* carryOverUnchecked(elsewhere, again.installationId, [seen(9021)], new Date(7));
 
-        assert.deepEqual(reinstalled, [9021, 9022]);
-        assert.deepEqual(yield* checkedIn(elsewhere), []);
+        expect(reinstalled).toEqual([9021, 9022]);
+        expect(yield* checkedIn(elsewhere)).toEqual([]);
       }),
   );
 
@@ -382,10 +376,10 @@ it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) =>
         yield* linkInstallation(source, suspended);
         yield* linkInstallation(target, existingOnTarget);
         const now = new Date("2026-12-23T00:00:00Z");
-        const chosen = seen(9031, "Acme-Org/chosen");
-        const stale = seen(9032, "acme-org/stale");
-        const paused = seen(9033, "paused-org/app");
-        const standing = seen(9034, "target-org/app");
+        const chosen = { ...seen(9031), fullName: "Acme-Org/chosen" };
+        const stale = { ...seen(9032), fullName: "acme-org/stale" };
+        const paused = { ...seen(9033), fullName: "paused-org/app" };
+        const standing = { ...seen(9034), fullName: "target-org/app" };
         yield* setAppRepositoriesChecked(owner, source, [chosen, paused], true, now);
         yield* setAppRepositoriesChecked(owner, target, [stale, standing], true, now);
         yield* recordGitHubApprovalRequest(owner, target, now);
@@ -523,7 +517,10 @@ it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) =>
         yield* carryOverUnchecked(
           target,
           installation.installationId,
-          [seen(9041, "acme-org/private"), seen(9042, "acme-org/open")],
+          [
+            { ...seen(9041), fullName: "acme-org/private" },
+            { ...seen(9042), fullName: "acme-org/open" },
+          ],
           new Date(5),
         );
 

@@ -64,6 +64,8 @@ A token minted for a whole workspace names the checked repositories, so one
 GitHub grants while it lives stays out of its reach. GitHub names at most 500
 on a token, so past that it names the 500 updated last.
 
+Moving an installation to another workspace moves its checks with it.
+
 An installation linked before repositories were chosen has a null
 `app_checks_carried_at`: it
 reached every repository but the workspace's
