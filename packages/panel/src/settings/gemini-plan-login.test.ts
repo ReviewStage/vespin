@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
-import { GEMINI_PLAN_LOGIN, type GeminiPlanLoginOutcome } from "@repo/features/provider-key-wire";
+import { AGENT_CALL_FAILURE, type GeminiPlanPollAnswerView } from "@repo/features/agent-view";
+import { GEMINI_PLAN_LOGIN } from "@repo/features/provider-key-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -20,12 +21,12 @@ const LOGIN_URL = "https://accounts.google.com/o/oauth2/auth?state=abc";
 let sent: AnyAct["kind"][] = [];
 let root: Root;
 
-function answered(kind: AnyAct["kind"], codeOutcome: GeminiPlanLoginOutcome): FakeActAnswer {
+function answered(kind: AnyAct["kind"], code: GeminiPlanPollAnswerView): FakeActAnswer {
   switch (kind) {
     case ACT_KIND.GEMINI_PLAN_START:
       return { status: FAKE_ANSWER.DONE, value: { ...LOGIN, loginUrl: LOGIN_URL } };
     case ACT_KIND.GEMINI_PLAN_CODE:
-      return { status: FAKE_ANSWER.DONE, value: { outcome: codeOutcome } };
+      return { status: FAKE_ANSWER.DONE, value: code };
     case ACT_KIND.GEMINI_PLAN_WAIT:
       return { status: FAKE_ANSWER.DONE, value: { outcome: GEMINI_PLAN_LOGIN.CONNECTED } };
     default:
@@ -58,17 +59,18 @@ afterEach(() => {
 });
 
 test.each([
-  { outcome: GEMINI_PLAN_LOGIN.CONNECTED, waits: [] },
-  { outcome: GEMINI_PLAN_LOGIN.SIGNING_IN, waits: [ACT_KIND.GEMINI_PLAN_WAIT] },
+  { code: { outcome: GEMINI_PLAN_LOGIN.CONNECTED }, waits: [] },
+  { code: { outcome: GEMINI_PLAN_LOGIN.SIGNING_IN }, waits: [ACT_KIND.GEMINI_PLAN_WAIT] },
+  { code: { failure: AGENT_CALL_FAILURE.UNANSWERED }, waits: [ACT_KIND.GEMINI_PLAN_WAIT] },
 ])(
-  "a login waiting for its code is not polled, and one whose code answers $outcome finishes",
-  async ({ outcome, waits }) => {
+  "a login waiting for its code is not polled, and one whose code answers $code finishes",
+  async ({ code, waits }) => {
     const done = vi.fn();
     fakeActs({
       act: ({ kind }) => {
         sent.push(kind);
 
-        return Promise.resolve(answered(kind, outcome));
+        return Promise.resolve(answered(kind, code));
       },
     });
     act(() =>
