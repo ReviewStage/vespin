@@ -947,7 +947,7 @@ export interface ThreadAnswer {
   readonly deleteUndelivered: (key: string) => void;
 }
 
-const starting = new Set<string>();
+const starting = new Map<string, string>();
 
 export function useThreadAnswer(
   listed: {
@@ -1320,7 +1320,7 @@ export function useThreadAnswer(
 
   const startUnder = (text: string, attachments: readonly AgentAttachment[], key: string) => {
     if (starting.has(itemId)) return;
-    starting.add(itemId);
+    starting.set(itemId, key);
     const at = undeliveredLine(key)?.at ?? Date.now();
     let startedId: string | undefined;
     let heard = true;
@@ -1379,6 +1379,7 @@ export function useThreadAnswer(
         done: () => dropUndelivered(key),
       },
     ).then((went) => {
+      if (starting.get(itemId) !== key) return;
       starting.delete(itemId);
       hold(item, ({ startOut: _out, ...was }) => {
         if (!was.sending.has(key)) return was;
