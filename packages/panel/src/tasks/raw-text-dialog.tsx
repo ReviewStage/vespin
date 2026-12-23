@@ -1,6 +1,7 @@
 import type { ShownPicture } from "@repo/features/agent-pictures-model";
 import { keptPictureSchema } from "@repo/features/conversation-picture-wire";
 import type { InboxItem } from "@repo/features/inbox-wire";
+import { readFailed } from "@repo/features/read-failed";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   CodeCard,
@@ -96,9 +97,9 @@ function SentToModel({ sent }: { sent: SentMessage }): ReactNode {
     </Text>
   );
 
-  if (read.isError || "failure" in read.data) return muted(RAW_TEXT_WORDS.SENT_UNREAD);
+  if (readFailed(read)) return muted(RAW_TEXT_WORDS.SENT_UNREAD);
 
-  if (!("turn" in read.data)) return muted(RAW_TEXT_WORDS.UNSENT);
+  if (read.data === undefined || !("turn" in read.data)) return muted(RAW_TEXT_WORDS.UNSENT);
   const view = sentView(read.data.turn);
 
   return (

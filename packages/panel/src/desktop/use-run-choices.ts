@@ -1,6 +1,7 @@
 import type { AgentSummary } from "@repo/features/agent-wire";
 import { withoutPersistent } from "@repo/features/model-effort";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
+import { readFailed } from "@repo/features/read-failed";
 import { ACT_KIND } from "@repo/host/acts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
@@ -60,9 +61,7 @@ export function useRunChoices(input: {
   const found =
     answer?.data !== undefined && !("failure" in answer.data) ? answer.data.agents : undefined;
 
-  const searchFailed =
-    answer !== undefined &&
-    (answer.isError || (answer.data !== undefined && "failure" in answer.data));
+  const searchFailed = answer !== undefined && readFailed(answer);
 
   const listFailed = agents !== undefined && "failed" in agents;
 
