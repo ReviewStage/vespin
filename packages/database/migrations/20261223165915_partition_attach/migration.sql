@@ -45,6 +45,7 @@ BEGIN
 	ALTER TABLE "claude_session_entry" ADD CONSTRAINT "claude_session_entry_pkey" PRIMARY KEY ("id","created_at");
 	CREATE INDEX "claude_session_entry_key_idx" ON "claude_session_entry" ("conversation_id","project_key","session_id","subpath","id");
 	CREATE INDEX "claude_session_entry_opens_idx" ON "claude_session_entry" ("conversation_id","session_id") WHERE "opens";
+	CREATE INDEX "claude_session_entry_blobs_idx" ON "claude_session_entry" ("id") WHERE "blob_keys" is not null;
 	ALTER TABLE "claude_session_entry" ADD CONSTRAINT "claude_session_entries_conversation_id_conversations_id_fkey" FOREIGN KEY ("conversation_id") REFERENCES "conversations"("id") ON DELETE CASCADE;
 	CREATE TRIGGER "claude_session_blob_refs_insert" AFTER INSERT ON "claude_session_entry" FOR EACH ROW
 		WHEN (NEW."blob_keys" IS NOT NULL)

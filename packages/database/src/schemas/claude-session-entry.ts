@@ -54,6 +54,7 @@ export const claudeSessionEntry = pgTable(
     index("claude_session_entry_opens_idx")
       .on(table.conversationId, table.sessionId)
       .where(sql`${table.opens}`),
+    index("claude_session_entry_blobs_idx").on(table.id).where(sql`${table.blobKeys} is not null`),
   ],
 );
 
