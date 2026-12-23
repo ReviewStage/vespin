@@ -131,6 +131,7 @@ it.layer(SUITE)("a coding agent's sessions on Cursor", (it) => {
 
         yield* saveProviderKey(
           userId,
+          agent.organizationId,
           owner.provider,
           owner.kind,
           sealProviderKey(ring(), owner, Redacted.make(apiKey)),

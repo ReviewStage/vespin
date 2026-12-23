@@ -262,7 +262,7 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
       return yield* refused(SERVER_SWITCH_REFUSAL.MAC, localAgentRefused(lacks));
   } else {
     const paid = yield* Effect.result(
-      placedRuntimeChoice(agent.userId, choice.model, undefined, agent),
+      placedRuntimeChoice(agent.userId, agent.organizationId, choice.model, undefined, agent),
     );
 
     if (Result.isFailure(paid)) {

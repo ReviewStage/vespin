@@ -77,9 +77,12 @@ export function settleProposalAsk(
 
 export function settleProviderKeyAsks(
   userId: string,
+  workspaceId: string,
   provider: ModelProvider,
 ): Effect.Effect<void, never, SetupSettleServices> {
   const { section } = agentKeyLink(provider);
 
-  return section === undefined ? Effect.void : settleSetupAsks(userId, section);
+  return section === undefined
+    ? Effect.void
+    : settleWorkspaceSetupAsks(userId, workspaceId, section);
 }

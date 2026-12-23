@@ -494,8 +494,11 @@ export class HostedAgentClient {
     });
   }
 
-  models(): Effect.Effect<AgentModelsAnswer, never, HttpClient.HttpClient> {
-    return hostedCall(this.#hosted.models.list, undefined);
+  models(workspaceId?: string): Effect.Effect<AgentModelsAnswer, never, HttpClient.HttpClient> {
+    return hostedCall(
+      this.#hosted.models.list,
+      workspaceId === undefined ? undefined : { workspaceId },
+    );
   }
 
   hosts(): Effect.Effect<HostsAnswerView, never, HttpClient.HttpClient> {

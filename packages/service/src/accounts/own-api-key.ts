@@ -88,12 +88,13 @@ export function keyReachedFrom(reach: KeyReach): KeyAdmitted {
 
 function openedOwnKey(
   userId: string,
+  workspaceId: string,
   provider: ProviderKeyProvider,
   ring: Redacted.Redacted | undefined,
   keyId: string | undefined,
   admitted: KeyAdmitted,
 ): TaskStoreEffect<OpenedKey> {
-  return Effect.map(listProviderKeyRows(userId, PROVIDER_KEY_KIND.API_KEY), (rows) => {
+  return Effect.map(listProviderKeyRows(userId, workspaceId, PROVIDER_KEY_KIND.API_KEY), (rows) => {
     const provided = rows.filter((each) => each.provider === provider);
     const named = provided.find((each) => each.id === keyId);
 
@@ -119,6 +120,7 @@ function openedOwnKey(
 
 export function ownApiKeyOf(
   userId: string,
+  workspaceId: string,
   provider: ProviderKeyProvider,
   environment: AccountKeyEnvironment,
   keyId?: string,
@@ -130,6 +132,7 @@ export function ownApiKeyOf(
 
     const own = yield* openedOwnKey(
       userId,
+      workspaceId,
       provider,
       environment.providerKeyEncryptionKeys,
       keyId,
@@ -144,6 +147,7 @@ export function ownApiKeyOf(
 
 export function agentApiKeyOf(
   userId: string,
+  workspaceId: string,
   provider: ProviderKeyProvider,
   environment: AccountKeyEnvironment,
   reach: KeyReach,
@@ -156,6 +160,7 @@ export function agentApiKeyOf(
 
     return yield* openedOwnKey(
       userId,
+      workspaceId,
       provider,
       environment.providerKeyEncryptionKeys,
       keyId,

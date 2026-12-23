@@ -322,8 +322,8 @@ const openAskedMember = (
 ) =>
   Effect.gen(function* () {
     const owner = yield* openGithubUser();
-    yield* connectAgentApiKeys(owner);
     const task = yield* startTask(owner, { name: "Teammate invitations" });
+    yield* connectAgentApiKeys(owner);
 
     const started = yield* createAgent(owner, {
       taskId: task.id,
@@ -665,8 +665,8 @@ function slackEdit(
 const openThreadAgent = (threadTs: string) =>
   Effect.gen(function* () {
     const owner = yield* openGithubUser();
-    yield* connectAgentApiKeys(owner);
     const task = yield* startTask(owner, { name: "Login flake" });
+    yield* connectAgentApiKeys(owner);
 
     const started = yield* createAgent(owner, {
       taskId: task.id,
@@ -1353,8 +1353,8 @@ it.layer(SUITE)("our Slack route", (it) => {
 
       return Effect.gen(function* () {
         const owner = yield* openGithubUser();
-        yield* connectAgentApiKeys(owner);
         const task = yield* startTask(owner, { name: "Flaky tests" });
+        yield* connectAgentApiKeys(owner);
         yield* linkSlackInstallation({
           organizationId: task.workspaceId,
           teamId: "T0001",
@@ -1470,8 +1470,8 @@ it.layer(SUITE)("our Slack route", (it) => {
 
       return Effect.gen(function* () {
         const owner = yield* openGithubUser();
-        yield* connectAgentApiKeys(owner);
         const task = yield* startTask(owner, { name: "Pricing page" });
+        yield* connectAgentApiKeys(owner);
         const workspaceId = task.workspaceId;
         yield* linkSlackInstallation({
           organizationId: workspaceId,
@@ -1826,8 +1826,8 @@ it.layer(SUITE)("our Slack route", (it) => {
 
       return Effect.gen(function* () {
         const owner = yield* openGithubUser();
-        yield* connectAgentApiKeys(owner);
         const { workspaceId } = yield* startTask(owner, { name: "Pricing page" });
+        yield* connectAgentApiKeys(owner);
         yield* linkSlackInstallation({
           organizationId: workspaceId,
           teamId: "T0001",
@@ -2167,8 +2167,8 @@ it.layer(SUITE)("our Slack route", (it) => {
 
       return Effect.gen(function* () {
         const owner = yield* openGithubUser();
-        yield* connectAgentApiKeys(owner);
         const task = yield* startTask(owner, { name: "Pricing page" });
+        yield* connectAgentApiKeys(owner);
         yield* linkSlackInstallation({
           organizationId: task.workspaceId,
           teamId: "T0001",
@@ -2490,8 +2490,8 @@ it.layer(SUITE)("our Slack route", (it) => {
 
     return Effect.gen(function* () {
       const owner = yield* openGithubUser();
-      yield* connectAgentApiKeys(owner);
       const { workspaceId } = yield* startTask(owner, { name: "Pricing page" });
+      yield* connectAgentApiKeys(owner);
       yield* linkSlackInstallation({
         organizationId: workspaceId,
         teamId: "T0001",
@@ -2558,8 +2558,8 @@ it.layer(SUITE)("our Slack route", (it) => {
 
       return Effect.gen(function* () {
         const owner = yield* openGithubUser();
-        yield* connectAgentApiKeys(owner);
         const task = yield* startTask(owner, { name: "Pricing page" });
+        yield* connectAgentApiKeys(owner);
         yield* linkSlackInstallation({
           organizationId: task.workspaceId,
           teamId: "T0001",
@@ -2695,8 +2695,8 @@ it.layer(SUITE)("our Slack route", (it) => {
 
       return Effect.gen(function* () {
         const owner = yield* openGithubUser();
-        yield* connectAgentApiKeys(owner);
         const task = yield* startTask(owner, { name: "Launch plan" });
+        yield* connectAgentApiKeys(owner);
         yield* linkSlackInstallation({
           organizationId: task.workspaceId,
           teamId: "T0001",
@@ -2888,8 +2888,8 @@ it.layer(SUITE)("our Slack route", (it) => {
 
       return Effect.gen(function* () {
         const owner = yield* openGithubUser();
-        yield* connectAgentApiKeys(owner);
         const task = yield* startTask(owner, { name: "Release" });
+        yield* connectAgentApiKeys(owner);
         yield* linkSlackInstallation({
           organizationId: task.workspaceId,
           teamId: "T0001",
@@ -3066,8 +3066,8 @@ it.layer(SUITE)("our Slack route", (it) => {
 
       return Effect.gen(function* () {
         const owner = yield* openGithubUser();
-        yield* connectAgentApiKeys(owner);
         const task = yield* startTask(owner, { name: "Pricing page" });
+        yield* connectAgentApiKeys(owner);
         const organizationId = task.workspaceId;
         yield* linkSlackInstallation({
           organizationId,

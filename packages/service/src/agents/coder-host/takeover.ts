@@ -565,7 +565,9 @@ const replayFitterOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 
   const model =
-    summaryModel === undefined ? undefined : yield* summaryModel(userId, choice, lowest);
+    summaryModel === undefined
+      ? undefined
+      : yield* summaryModel(userId, from.source.organizationId, choice, lowest);
 
   const besideBytes = filesBytes(files) + MENTIONED_BOUNDS.PART_CHARS;
 

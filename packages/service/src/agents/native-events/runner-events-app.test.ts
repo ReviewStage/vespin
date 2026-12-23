@@ -225,6 +225,7 @@ const agentOn = (
 
     return {
       userId,
+      workspaceId: task.workspaceId,
       agentId: agent.id,
       taskId: task.id,
       target,
@@ -658,9 +659,10 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
       }),
   );
 
-  const signedIn = (userId: string, at = new Date(0)) =>
+  const signedIn = (userId: string, workspaceId: string, at = new Date(0)) =>
     saveProviderKey(
       userId,
+      workspaceId,
       PROVIDER_KEY_PROVIDER.OPENAI,
       PROVIDER_KEY_KIND.CHATGPT_OAUTH,
       { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-sign-in" },
@@ -702,7 +704,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
 
         const post = yield* standingWith({}, reporting);
         const leftOut = yield* agentOn(HARNESS.CODEX, ["Keep requests clean."]);
-        yield* signedIn(leftOut.userId);
+        yield* signedIn(leftOut.userId, leftOut.workspaceId);
         yield* post(
           leftOut.bearer,
           refusedLaunch(leftOut.lineId, 0, {
@@ -714,7 +716,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         );
 
         const unknown = yield* agentOn(HARNESS.CODEX, ["Keep requests clean."]);
-        yield* signedIn(unknown.userId);
+        yield* signedIn(unknown.userId, unknown.workspaceId);
         yield* post(
           unknown.bearer,
           refusedLaunch(unknown.lineId, 0, {
@@ -728,7 +730,11 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           transcriptOf(agent.target.conversationId),
         );
 
-        const rows = yield* listProviderKeyRows(leftOut.userId, PROVIDER_KEY_KIND.CHATGPT_OAUTH);
+        const rows = yield* listProviderKeyRows(
+          leftOut.userId,
+          leftOut.workspaceId,
+          PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+        );
 
         assert.deepEqual(
           turnsOf.map((each) => each.turns.map((turn) => turn.status)),
@@ -748,10 +754,11 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
       Effect.gen(function* () {
         const post = yield* standing;
         const agent = yield* agentOn(HARNESS.CODEX, ["Find the queue."]);
-        yield* signedIn(agent.userId);
+        yield* signedIn(agent.userId, agent.workspaceId);
 
         const second = yield* saveProviderKey(
           agent.userId,
+          agent.workspaceId,
           PROVIDER_KEY_PROVIDER.OPENAI,
           PROVIDER_KEY_KIND.CHATGPT_OAUTH,
           { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-second-sign-in" },
@@ -795,7 +802,12 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
             ],
           ),
         );
-        const rows = yield* listProviderKeyRows(agent.userId, PROVIDER_KEY_KIND.CHATGPT_OAUTH);
+
+        const rows = yield* listProviderKeyRows(
+          agent.userId,
+          agent.workspaceId,
+          PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+        );
 
         assert.deepEqual(
           rows.map((row) => [
@@ -859,6 +871,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
 
         const plan = yield* saveProviderKey(
           agent.userId,
+          agent.workspaceId,
           PROVIDER_KEY_PROVIDER.GOOGLE,
           PROVIDER_KEY_KIND.GEMINI_PLAN,
           { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-plan" },
@@ -898,7 +911,12 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
             (message, sequence) => ({ sequence, message }) as RunnerEvent,
           ),
         );
-        const rows = yield* listProviderKeyRows(agent.userId, PROVIDER_KEY_KIND.GEMINI_PLAN);
+
+        const rows = yield* listProviderKeyRows(
+          agent.userId,
+          agent.workspaceId,
+          PROVIDER_KEY_KIND.GEMINI_PLAN,
+        );
 
         assert.deepEqual(
           rows.map((row) => [row.status, row.limitResetsAt?.getTime() ?? null, row.usageWindows]),
@@ -950,6 +968,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
 
       const key = yield* saveProviderKey(
         agent.userId,
+        agent.workspaceId,
         PROVIDER_KEY_PROVIDER.CURSOR,
         PROVIDER_KEY_KIND.API_KEY,
         { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-cursor-key" },
@@ -973,7 +992,12 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         ),
       );
 
-      const rows = yield* listProviderKeyRows(agent.userId, PROVIDER_KEY_KIND.API_KEY);
+      const rows = yield* listProviderKeyRows(
+        agent.userId,
+        agent.workspaceId,
+        PROVIDER_KEY_KIND.API_KEY,
+      );
+
       const { turns: written } = yield* transcriptOf(agent.target.conversationId);
 
       assert.deepEqual(
@@ -1019,6 +1043,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
 
         const key = yield* saveProviderKey(
           agent.userId,
+          agent.workspaceId,
           PROVIDER_KEY_PROVIDER.CURSOR,
           PROVIDER_KEY_KIND.API_KEY,
           { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-cursor-key" },
@@ -1045,7 +1070,12 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           ),
         );
 
-        const rows = yield* listProviderKeyRows(agent.userId, PROVIDER_KEY_KIND.API_KEY);
+        const rows = yield* listProviderKeyRows(
+          agent.userId,
+          agent.workspaceId,
+          PROVIDER_KEY_KIND.API_KEY,
+        );
+
         const db = yield* Database;
 
         const written = yield* db

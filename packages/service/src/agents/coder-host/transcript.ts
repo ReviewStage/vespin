@@ -149,7 +149,7 @@ type TranscriptEffect<A, R = never> = Effect.Effect<A, StoreFailure, DatabaseSer
 
 type NewestTurn = LatestTurn | undefined;
 
-type OwnAgent = Pick<Agent, "id" | "machine" | "deviceId" | "sandboxProvider">;
+type OwnAgent = Pick<Agent, "id" | "organizationId" | "machine" | "deviceId" | "sandboxProvider">;
 
 export type ReadGate = <A, E, R>(read: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
 
@@ -463,7 +463,7 @@ const switchReachOf = (target: ConversationTarget, own: OwnAgent | undefined) =>
       return { paidProviders: [], macProviders: mac?.providers ?? [] };
     }
 
-    const missing = yield* unconnectedProviders(target.userId);
+    const missing = yield* unconnectedProviders(target.userId, own.organizationId);
 
     return { paidProviders: Object.values(MODEL_PROVIDER).filter((each) => !missing.has(each)) };
   }).pipe(

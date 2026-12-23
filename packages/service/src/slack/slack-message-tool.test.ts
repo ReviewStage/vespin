@@ -132,8 +132,8 @@ const openAgent = (kind: AgentKind) =>
     const db = yield* Database;
     const member = `user-${randomUUID()}`;
     yield* db.insert(user).values({ id: member, name: "Test User", email: `${member}@app.test` });
-    yield* connectAgentApiKeys(member);
     const organizationId = yield* openWorkspace(member);
+    yield* connectAgentApiKeys(member);
     yield* linkSlackInstallation({
       organizationId,
       teamId: TEAM,

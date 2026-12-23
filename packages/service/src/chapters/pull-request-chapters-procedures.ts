@@ -227,12 +227,12 @@ const generatingNow = /* @__PURE__ */ Effect.fnUntraced(function* (subject: Chap
   );
 });
 
-const ownKeysFor = (userId: string, named: ModelApiProvider | undefined) =>
+const ownKeysFor = (userId: string, workspaceId: string, named: ModelApiProvider | undefined) =>
   Effect.gen(function* () {
     const environment = yield* HostedEnvironment;
     const preferred = named ?? (yield* hostedStoreOrUnavailable(accountChaptersProvider(userId)));
 
-    return yield* hostedStoreOrUnavailable(ownKeysOf(userId, preferred, environment));
+    return yield* hostedStoreOrUnavailable(ownKeysOf(userId, workspaceId, preferred, environment));
   });
 
 const runsOnOf = (own: OwnKey): ChaptersRunsOn => ({
@@ -258,13 +258,13 @@ function generatorOf(keys: readonly OwnKey[]): ChaptersGenerator {
   };
 }
 
-export const chaptersProvidersFor = (userId: string) =>
-  Effect.map(ownKeysFor(userId, undefined), (keys): readonly ModelProvider[] =>
+export const chaptersProvidersFor = (userId: string, workspaceId: string) =>
+  Effect.map(ownKeysFor(userId, workspaceId, undefined), (keys): readonly ModelProvider[] =>
     PROVIDER_ORDER.filter((provider) => keys.some((own) => own.provider === provider)),
   );
 
-export const generatorFor = (userId: string) =>
-  Effect.map(ownKeysFor(userId, undefined), generatorOf);
+export const generatorFor = (userId: string, workspaceId: string) =>
+  Effect.map(ownKeysFor(userId, workspaceId, undefined), generatorOf);
 
 interface GenerateOn {
   readonly model: ChaptersModel;
@@ -274,9 +274,10 @@ interface GenerateOn {
 const modelOf = (
   seams: Pick<PullRequestChaptersProcedureSeams, "chaptersModel">,
   userId: string,
+  workspaceId: string,
   named: ModelApiProvider | undefined,
 ) =>
-  Effect.map(ownKeysFor(userId, named), (keys): GenerateOn | undefined => {
+  Effect.map(ownKeysFor(userId, workspaceId, named), (keys): GenerateOn | undefined => {
     const [own] = keys;
 
     return own === undefined || (named !== undefined && own.provider !== named)
@@ -291,9 +292,12 @@ const agentChaptersAdmission = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agent: Agent,
 ) {
-  const [kept, generator] = yield* Effect.all([keptUnder(userId, agent), generatorFor(userId)], {
-    concurrency: "unbounded",
-  });
+  const [kept, generator] = yield* Effect.all(
+    [keptUnder(userId, agent), generatorFor(userId, agent.organizationId)],
+    {
+      concurrency: "unbounded",
+    },
+  );
 
   return { kept, generator };
 });
@@ -470,7 +474,7 @@ export const agentChaptersGenerate = /* @__PURE__ */ Effect.fnUntraced(function*
   number: string | undefined,
   provider: ModelApiProvider | undefined,
 ) {
-  const on = yield* modelOf(seams, userId, provider);
+  const on = yield* modelOf(seams, userId, agent.organizationId, provider);
 
   if (on === undefined) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
   const subject = yield* subjectOf(published, userId, agent, number);
@@ -486,7 +490,7 @@ export const repositoryChaptersRead = /* @__PURE__ */ Effect.fnUntraced(function
 ) {
   const { subject } = yield* reachedRepository(userId, query);
 
-  return yield* answerOf(subject, query.number, yield* generatorFor(userId));
+  return yield* answerOf(subject, query.number, yield* generatorFor(userId, query.workspaceId));
 });
 
 export const repositoryChaptersGenerate = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -496,7 +500,7 @@ export const repositoryChaptersGenerate = /* @__PURE__ */ Effect.fnUntraced(func
   provider: ModelApiProvider | undefined,
 ) {
   const { bearer, subject, found } = yield* reachedByNumber(userId, query, pullRequestByNumber);
-  const on = yield* modelOf(seams, userId, provider);
+  const on = yield* modelOf(seams, userId, subject.organizationId, provider);
 
   if (on === undefined) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
 

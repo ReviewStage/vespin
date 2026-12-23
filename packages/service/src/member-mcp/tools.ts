@@ -1233,7 +1233,7 @@ const MEMBER_LIST_MODELS_TOOL = memberMcpTool({
         const listed = yield* runListMemberModels(member.userId, home.success);
 
         if (listed.status !== ACTION_RESULT_STATUS.ACCEPTED) return listed;
-        const providers = yield* Effect.result(chaptersProvidersFor(member.userId));
+        const providers = yield* Effect.result(homeChaptersProvidersOf(member.userId));
 
         if (Result.isFailure(providers)) return agentToolRejected(LIST_MODELS_REFUSAL.UNAVAILABLE);
 
@@ -1441,8 +1441,8 @@ const memberWriteCall = (read: AgentReadCall) =>
       agentSessionsAs,
       writer: MEMBER_WRITER,
       clientKey: randomUUID(),
-      summaryModel: (owner, chosen, effort) =>
-        productionSummaryModel(owner, chosen, effort).pipe(
+      summaryModel: (owner, workspaceId, chosen, effort) =>
+        productionSummaryModel(owner, workspaceId, chosen, effort).pipe(
           Effect.provideService(HostedEnvironment, environment),
         ),
     };
@@ -4297,6 +4297,13 @@ const GeneratePullRequestChaptersInputSchema = Schema.Struct({
   ),
 });
 
+const homeChaptersProvidersOf = (userId: string) =>
+  Effect.flatMap(homeWorkspaceOf(userId), (home) =>
+    home === undefined
+      ? Effect.succeed<readonly ModelProvider[]>([])
+      : chaptersProvidersFor(userId, home),
+  );
+
 function chaptersProviderRefusal(providers: readonly ModelProvider[]): string {
   return providers.length === 0
     ? CHAPTERS_REFUSAL.NO_KEY
@@ -4306,6 +4313,10 @@ function chaptersProviderRefusal(providers: readonly ModelProvider[]): string {
 
 interface ChaptersCall<R> {
   readonly generates: boolean;
+  readonly refused?: (
+    userId: string,
+    workspaceId: string,
+  ) => Effect.Effect<Option.Option<WireRecord>, never, R>;
   readonly agent: (
     userId: string,
     agent: Agent,
@@ -4326,14 +4337,26 @@ const chaptersAsMember = <R>(asked: PullRequestChaptersInput, call: ChaptersCall
       ),
     );
 
+  const admitted = (
+    userId: string,
+    workspaceId: string,
+    effect: Effect.Effect<WireRecord, never, R>,
+  ) =>
+    call.refused === undefined
+      ? effect
+      : Effect.flatMap(call.refused(userId, workspaceId), (refusal) =>
+          Option.match(refusal, { onNone: () => effect, onSome: Effect.succeed }),
+        );
+
   const { agentId, repository, number, workspace } = asked;
 
   return pullRequestAsMember(
     { agentId, repository, number, workspace },
     {
-      agent: (userId, agent, other) => answered(call.agent(userId, agent, other)),
+      agent: (userId, agent, other) =>
+        admitted(userId, agent.organizationId, answered(call.agent(userId, agent, other))),
       repository: (userId, workspaceId, named) =>
-        answered(call.repository(userId, { workspaceId, ...named })),
+        admitted(userId, workspaceId, answered(call.repository(userId, { workspaceId, ...named }))),
     },
   );
 };
@@ -4378,24 +4401,22 @@ const GENERATE_PULL_REQUEST_CHAPTERS_TOOL = memberMcpTool({
   input: GeneratePullRequestChaptersInputSchema,
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
   run: ({ provider, ...asked }) =>
-    Effect.flatMap(AdmittedMember, (member) =>
-      Effect.gen(function* () {
-        const saved = yield* Effect.result(chaptersProvidersFor(member.userId));
+    chaptersAsMember(asked, {
+      generates: true,
+      refused: (userId, workspaceId) =>
+        Effect.map(Effect.result(chaptersProvidersFor(userId, workspaceId)), (saved) => {
+          if (Result.isFailure(saved)) {
+            return Option.some(agentToolRejected(CHAPTERS_REFUSAL.UNANSWERED));
+          }
 
-        if (Result.isFailure(saved)) return agentToolRejected(CHAPTERS_REFUSAL.UNANSWERED);
-
-        if (!saved.success.includes(provider)) {
-          return agentToolRejected(chaptersProviderRefusal(saved.success));
-        }
-
-        return yield* chaptersAsMember(asked, {
-          generates: true,
-          agent: (userId, agent, number) =>
-            agentChaptersGenerate({}, KEPT_PUBLISHED, userId, agent, String(number), provider),
-          repository: (userId, query) => repositoryChaptersGenerate({}, userId, query, provider),
-        });
-      }),
-    ),
+          return saved.success.includes(provider)
+            ? Option.none()
+            : Option.some(agentToolRejected(chaptersProviderRefusal(saved.success)));
+        }),
+      agent: (userId, agent, number) =>
+        agentChaptersGenerate({}, KEPT_PUBLISHED, userId, agent, String(number), provider),
+      repository: (userId, query) => repositoryChaptersGenerate({}, userId, query, provider),
+    }),
 });
 
 const MEMBER_NOTE_REFUSAL = {

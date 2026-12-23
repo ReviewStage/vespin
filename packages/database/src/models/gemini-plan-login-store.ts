@@ -23,6 +23,7 @@ const SettledSchema = Schema.Literals([
 const OwnerSchema = Schema.Struct({ userId: Schema.String, loginId: Schema.String });
 
 const LoginRowSchema = Schema.Struct({
+  organizationId: Schema.String,
   sandboxName: Schema.String,
   adds: Schema.Boolean,
   replaces: Schema.NullOr(Schema.String),
@@ -43,6 +44,7 @@ const ownLogin = (owner: GeminiPlanLoginOwner) =>
 const insertLogin = SqlSchema.void({
   Request: Schema.Struct({
     ...OwnerSchema.fields,
+    workspaceId: Schema.String,
     sandboxName: Schema.String,
     adds: Schema.Boolean,
     replaces: Schema.NullOr(Schema.String),
@@ -53,6 +55,7 @@ const insertLogin = SqlSchema.void({
     Database.use((db) =>
       db.insert(accountGeminiPlanLogin).values({
         loginId: write.loginId,
+        organizationId: write.workspaceId,
         userId: write.userId,
         sandboxName: write.sandboxName,
         adds: write.adds,
@@ -67,7 +70,7 @@ const insertLogin = SqlSchema.void({
 });
 
 const deleteOthers = SqlSchema.findAll({
-  Request: OwnerSchema,
+  Request: Schema.Struct({ ...OwnerSchema.fields, workspaceId: Schema.String }),
   Result: Schema.Struct({ sandboxName: Schema.String }),
   execute: (owner) =>
     Database.use((db) =>
@@ -76,6 +79,7 @@ const deleteOthers = SqlSchema.findAll({
         .where(
           and(
             eq(accountGeminiPlanLogin.userId, owner.userId),
+            eq(accountGeminiPlanLogin.organizationId, owner.workspaceId),
             ne(accountGeminiPlanLogin.loginId, owner.loginId),
           ),
         )
@@ -90,6 +94,7 @@ const lockLogin = SqlSchema.findAll({
     Database.use((db) =>
       db
         .select({
+          organizationId: accountGeminiPlanLogin.organizationId,
           sandboxName: accountGeminiPlanLogin.sandboxName,
           adds: accountGeminiPlanLogin.adds,
           replaces: accountGeminiPlanLogin.replaces,
@@ -143,27 +148,37 @@ const settleLogin = SqlSchema.findAll({
 });
 
 const deleteAll = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String }),
+  Request: Schema.Struct({ userId: Schema.String, workspaceId: Schema.String }),
   Result: Schema.Struct({ sandboxName: Schema.String }),
-  execute: ({ userId }) =>
-    Database.use((db) =>
-      db
-        .delete(accountGeminiPlanLogin)
-        .where(eq(accountGeminiPlanLogin.userId, userId))
-        .returning({ sandboxName: accountGeminiPlanLogin.sandboxName }),
-    ),
-});
-
-const deleteLandingOn = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, subscriptionId: Schema.String }),
-  Result: Schema.Struct({ sandboxName: Schema.String }),
-  execute: ({ userId, subscriptionId }) =>
+  execute: ({ userId, workspaceId }) =>
     Database.use((db) =>
       db
         .delete(accountGeminiPlanLogin)
         .where(
           and(
             eq(accountGeminiPlanLogin.userId, userId),
+            eq(accountGeminiPlanLogin.organizationId, workspaceId),
+          ),
+        )
+        .returning({ sandboxName: accountGeminiPlanLogin.sandboxName }),
+    ),
+});
+
+const deleteLandingOn = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    workspaceId: Schema.String,
+    subscriptionId: Schema.String,
+  }),
+  Result: Schema.Struct({ sandboxName: Schema.String }),
+  execute: ({ userId, workspaceId, subscriptionId }) =>
+    Database.use((db) =>
+      db
+        .delete(accountGeminiPlanLogin)
+        .where(
+          and(
+            eq(accountGeminiPlanLogin.userId, userId),
+            eq(accountGeminiPlanLogin.organizationId, workspaceId),
             or(
               eq(accountGeminiPlanLogin.replaces, subscriptionId),
               and(eq(accountGeminiPlanLogin.adds, false), isNull(accountGeminiPlanLogin.replaces)),
@@ -193,6 +208,7 @@ export interface GeminiPlanLanding {
 
 export function beginGeminiPlanLogin(
   owner: GeminiPlanLoginOwner,
+  workspaceId: string,
   sandboxName: string,
   landing: GeminiPlanLanding,
   expiresAt: Date,
@@ -204,13 +220,14 @@ export function beginGeminiPlanLogin(
         yield* client`select pg_advisory_xact_lock(hashtextextended(${owner.userId}, ${LOGIN_LOCK}))`;
         yield* insertLogin({
           ...owner,
+          workspaceId,
           sandboxName,
           adds: landing.add === true,
           replaces: landing.subscriptionId ?? null,
           expiresAt,
           now,
         });
-        const dropped = yield* deleteOthers(owner);
+        const dropped = yield* deleteOthers({ ...owner, workspaceId });
 
         return dropped.map((row) => row.sandboxName);
       }),
@@ -261,12 +278,13 @@ export function dropGeminiPlanLogin(
 
 export function dropGeminiPlanLogins(
   userId: string,
+  workspaceId: string,
   subscriptionId?: string,
 ): TaskStoreEffect<readonly string[]> {
   const deleted =
     subscriptionId === undefined
-      ? deleteAll({ userId })
-      : deleteLandingOn({ userId, subscriptionId });
+      ? deleteAll({ userId, workspaceId })
+      : deleteLandingOn({ userId, workspaceId, subscriptionId });
 
   return Effect.map(deleted, (rows) => rows.map((row) => row.sandboxName));
 }

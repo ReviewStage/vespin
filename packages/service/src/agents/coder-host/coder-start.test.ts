@@ -199,8 +199,8 @@ const withUltrafast = Layer.mergeAll(
 
 const openConnectedWorkspace = Effect.gen(function* () {
   const owner = yield* openGithubUser();
-  yield* connectAgentApiKeys(owner);
   const workspaceId = yield* openWorkspace(owner);
+  yield* connectAgentApiKeys(owner);
   const installation = INSTALLATIONS[installationsConnected++];
   assert.ok(installation);
   yield* connectWorkspaceGitHub(workspaceId, installation);
@@ -226,8 +226,8 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
         const outsider = yield* openGithubUser();
-        yield* connectAgentApiKeys(outsider);
         yield* openWorkspace(outsider);
+        yield* connectAgentApiKeys(outsider);
         const { opened, agentSessions } = fakeAgentSessions();
 
         const ask: StartAsk = {
@@ -357,8 +357,8 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
         const outsider = yield* openGithubUser();
-        yield* connectAgentApiKeys(outsider);
         yield* openWorkspace(outsider);
+        yield* connectAgentApiKeys(outsider);
         const { opened, agentSessions } = fakeAgentSessions();
 
         const request: ManagerCreateRequest = {
@@ -890,7 +890,12 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         const inCloud = yield* startedOn({ machine: AGENT_MACHINE.VERCEL });
         const openedBefore = opened.length;
         const keySaved = yield* startedOn({ machine: AGENT_MACHINE.DEVICE, deviceId: studio });
-        yield* removeProviderKey(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, PROVIDER_KEY_KIND.API_KEY);
+        yield* removeProviderKey(
+          owner,
+          workspaceId,
+          PROVIDER_KEY_PROVIDER.ANTHROPIC,
+          PROVIDER_KEY_KIND.API_KEY,
+        );
         const standInOnly = yield* startedOn({ machine: AGENT_MACHINE.DEVICE, deviceId: studio });
 
         assert.ok(Result.isSuccess(inCloud), "the cloud agent goes on the stand-in");
@@ -995,11 +1000,11 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
         const ask = yield* promptAsk(owner, workspaceId);
         const teammate = yield* openGithubUser();
-        yield* connectAgentApiKeys(teammate);
         yield* joinWorkspace(workspaceId, teammate);
+        yield* connectAgentApiKeys(teammate);
         const outsider = yield* openGithubUser();
-        yield* connectAgentApiKeys(outsider);
         yield* openWorkspace(outsider);
+        yield* connectAgentApiKeys(outsider);
         const { opened, agentSessions } = fakeAgentSessions();
 
         const theirs = yield* startAgent(agentSessions, teammate, ask).pipe(
@@ -1024,9 +1029,8 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
     () =>
       Effect.gen(function* () {
         const owner = yield* openGithubUser();
-        yield* connectAgentApiKeys(owner, { providers: [PROVIDER_KEY_PROVIDER.CURSOR] });
-
         const workspaceId = yield* openWorkspace(owner);
+        yield* connectAgentApiKeys(owner, { providers: [PROVIDER_KEY_PROVIDER.CURSOR] });
 
         const choice = yield* acceptedAgentChoice(owner, workspaceId, undefined).pipe(
           Effect.provide(services),
@@ -1041,8 +1045,8 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
     () =>
       Effect.gen(function* () {
         const owner = yield* openGithubUser();
-        yield* connectAgentApiKeys(owner, { providers: [PROVIDER_KEY_PROVIDER.GOOGLE] });
         const workspaceId = yield* openWorkspace(owner);
+        yield* connectAgentApiKeys(owner, { providers: [PROVIDER_KEY_PROVIDER.GOOGLE] });
         const installation = INSTALLATIONS[installationsConnected++];
         assert.ok(installation);
         yield* connectWorkspaceGitHub(workspaceId, installation);
@@ -1078,11 +1082,11 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
     () =>
       Effect.gen(function* () {
         const owner = yield* openGithubUser();
-        yield* connectAgentApiKeys(owner, { providers: [PROVIDER_KEY_PROVIDER.OPENAI] });
         const workspaceId = yield* openWorkspace(owner);
         yield* writeMemberPreferences(owner, workspaceId, {
           agent: { model: ULTRAFAST, effort: "medium" },
         });
+        yield* connectAgentApiKeys(owner, { providers: [PROVIDER_KEY_PROVIDER.OPENAI] });
         const installation = INSTALLATIONS[installationsConnected++];
         assert.ok(installation);
         yield* connectWorkspaceGitHub(workspaceId, installation);
