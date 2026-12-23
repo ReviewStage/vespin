@@ -1780,6 +1780,40 @@ it.effect(
     }),
 );
 
+it.effect(
+  "two invitations sent at once to one address make one, and an expired one is invited again",
+  () =>
+    Effect.gen(function* () {
+      const plugin = yield* openWorkspacePlugin;
+      yield* Effect.gen(function* () {
+        const ada = yield* openGithubAccount("Ada Lovelace");
+        const acme = yield* openTeam(plugin.api, ada, []);
+        const invite = () => inviting(plugin, ada, acme, "alan@example.com", "member");
+        const both = yield* Effect.all([invite(), invite()], { concurrency: 2 });
+
+        assert.deepEqual(both.map((answered) => answered.status).toSorted(), [
+          HOSTED_HTTP_STATUS.CREATED,
+          HOSTED_HTTP_STATUS.CONFLICT,
+        ]);
+
+        const now = yield* Clock.currentTimeMillis;
+        yield* Database.use((db) =>
+          db
+            .update(invitation)
+            .set({ expiresAt: new Date(now) })
+            .where(eq(invitation.organizationId, acme)),
+        );
+        assert.equal((yield* invite()).status, HOSTED_HTTP_STATUS.CREATED);
+
+        const rows = yield* Database.use((db) =>
+          db.select({ status: invitation.status }).from(invitation),
+        );
+
+        assert.deepEqual(rows.map((one) => one.status).toSorted(), ["canceled", "pending"]);
+      }).pipe(Effect.provide(plugin.database));
+    }),
+);
+
 const offerAt = (id: string) =>
   `${HOSTED_SERVICE_PATH.WORKSPACES_INVITATION_OFFER}?${new URLSearchParams({ id })}`;
 
