@@ -6,7 +6,11 @@ import { and, asc, desc, or, type SQL, sql } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { HOSTED_REFUSAL, type HostedRefusal } from "../http/http-effect.js";
+import {
+  HOSTED_REFUSAL,
+  type HostedRefusal,
+  hostedStoreOrUnavailable,
+} from "../http/http-effect.js";
 
 type PageOrder = (typeof ORDER)[keyof typeof ORDER];
 
@@ -104,9 +108,9 @@ export const pageParents = /* @__PURE__ */ Effect.fnUntraced(function* <Params>(
   if (Option.isNone(statement)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
   const sql = yield* SqlClient.SqlClient;
 
-  const rows = yield* sql
-    .unsafe<Readonly<Record<string, string>>>(statement.value.sql, statement.value.params)
-    .pipe(Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE));
+  const rows = yield* hostedStoreOrUnavailable(
+    sql.unsafe<Readonly<Record<string, string>>>(statement.value.sql, statement.value.params),
+  );
 
   const page = rows.slice(0, binding.size);
   const last = page.at(-1);

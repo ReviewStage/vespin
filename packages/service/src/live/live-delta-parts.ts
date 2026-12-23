@@ -185,9 +185,9 @@ const withheldKeys = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Option.isNone(statement)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
   const sql = yield* SqlClient.SqlClient;
 
-  const rows = yield* sql
-    .unsafe<{ readonly id: string }>(statement.value.sql, [...statement.value.params])
-    .pipe(Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE));
+  const rows = yield* hostedStoreOrUnavailable(
+    sql.unsafe<{ readonly id: string }>(statement.value.sql, [...statement.value.params]),
+  );
 
   return new Set(rows.map((row) => String(row.id)));
 });
