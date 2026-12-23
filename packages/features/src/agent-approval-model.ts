@@ -3,6 +3,7 @@ import {
   APPROVAL_STATUS,
   APPROVAL_STATUS_OF_ANSWER,
   type ApprovalAnswer,
+  type ApprovalAnswerAnswer,
   type ApprovalStatus,
   CONNECTION_CHOICE,
 } from "./agent-approval-wire.js";
@@ -90,6 +91,25 @@ export function pressedAsk<Answering extends ApprovalAnswer, Failure>(
     settled: SETTLED_WORD[APPROVAL_STATUS_OF_ANSWER[press]],
     error: undefined,
   };
+}
+
+interface AnswerRefusal {
+  readonly failure: string;
+  readonly approvalStatus?: ApprovalStatus | undefined;
+}
+
+export function answeredAsk<Answering, Failure, Refusal extends AnswerRefusal>(
+  ask: HeldAsk<Answering, Failure>,
+  answered: ApprovalAnswerAnswer | Refusal,
+  failed: (refusal: Refusal) => HeldAsk<Answering, Failure>,
+): HeldAsk<Answering, Failure> {
+  if ("approval" in answered) {
+    return { ...ask, answering: undefined, settled: SETTLED_WORD[answered.approval.status] };
+  }
+
+  if (answered.approvalStatus === undefined) return failed(answered);
+
+  return { ...ask, answering: undefined, settled: SETTLED_WORD[answered.approvalStatus] };
 }
 
 function vanishedLine(byMessage: boolean, running: boolean): string {
