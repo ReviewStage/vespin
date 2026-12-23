@@ -174,6 +174,12 @@ export function ShareExtensionPage() {
 
   const pills = useSharedPills(shared.pictures);
 
+  const pictureOf = useCallback(
+    (userId: string | undefined) =>
+      userId === undefined ? undefined : snapshot?.pictures.get(userId),
+    [snapshot],
+  );
+
   useEffect(() => {
     let standing = true;
 
@@ -358,6 +364,7 @@ export function ShareExtensionPage() {
         failedChats={failed}
         onPicked={onPicked}
         readerId={snapshot?.accountId}
+        pictureOf={pictureOf}
         onReact={onReact}
         words={words}
         onWords={setWords}

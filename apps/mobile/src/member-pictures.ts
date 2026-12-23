@@ -144,7 +144,7 @@ export function useListedMembers(workspaceId: string | undefined): readonly List
   );
 }
 
-export function useMemberPictures(workspaceId?: string): PictureOf {
+export function useMemberPictureUrls(workspaceId?: string): ReadonlyMap<string, string> {
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
   const chosenId = useChosenWorkspaceId();
   const members = useMembers(workspaceId ?? chosenId);
@@ -165,6 +165,15 @@ export function useMemberPictures(workspaceId?: string): PictureOf {
       pictures.set(readerId, readerPicture);
     }
 
-    return (userId) => (userId === undefined ? undefined : pictures.get(userId));
+    return pictures;
   }, [members, readerId, readerPicture]);
+}
+
+export function useMemberPictures(workspaceId?: string): PictureOf {
+  const pictures = useMemberPictureUrls(workspaceId);
+
+  return useCallback(
+    (userId) => (userId === undefined ? undefined : pictures.get(userId)),
+    [pictures],
+  );
 }

@@ -2073,7 +2073,7 @@ function SaidTime({ stamp }: { readonly stamp: string }) {
   return <Text style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>{stamp}</Text>;
 }
 
-const NO_FACES: MessageFaces = { manager: undefined };
+const NO_FACES: MessageFaces = { manager: undefined, picture: undefined };
 
 type SaidItem = Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>;
 

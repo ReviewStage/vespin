@@ -45,7 +45,7 @@ function warmDrawing(column: number): RowDrawing {
     mediaSource: nothing,
     onOpenAddress: nothing,
     look: TRANSCRIPT_LOOK.CHANNEL,
-    channel: { manager: WARM_FACE },
+    channel: { manager: WARM_FACE, picture: undefined },
     chatAsk: warmAsk,
   };
 }

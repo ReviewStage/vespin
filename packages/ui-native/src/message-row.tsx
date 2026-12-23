@@ -80,7 +80,7 @@ const styles = StyleSheet.create({
 
 export interface MessageFaces {
   readonly manager: ManagerFaceValue | undefined;
-  readonly picture?: ((userId: string | undefined) => string | undefined) | undefined;
+  readonly picture: ((userId: string | undefined) => string | undefined) | undefined;
 }
 
 export function NativeAvatar({

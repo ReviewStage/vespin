@@ -45,6 +45,7 @@ import { appStateQuery } from "./host/app-state-query.js";
 import { SERVICE_ORIGIN } from "./host/compose-mobile.js";
 import { APP_VERSION } from "./host/host-provider.js";
 import { useChosenInbox } from "./inbox/inbox-groups.js";
+import { useMemberPictureUrls } from "./member-pictures.js";
 import { draftPictureUris } from "./share/draft-pictures.js";
 import { clearManagerSuggestions, seedManagerSuggestions } from "./share-suggestion.js";
 import { useAgentWindowRead, useRecentTasksRead, useTaskWindowRead } from "./tasks/task-windows.js";
@@ -201,13 +202,16 @@ function useSnapshotState(accountId: string) {
   const kept = useKeptDestinations(accountId, chosenId, !placesRead);
   const places = placesRead ? destinations : kept;
   const chats = useKeptChats(accountId, places);
+  const pictures = useMemberPictureUrls();
 
   const snapshot = useMemo(
     () =>
       tasks === undefined
         ? undefined
-        : JSON.stringify(shareSnapshotOf(accountId, workspaceName, SHARE_SERVICE, places, chats)),
-    [accountId, workspaceName, tasks, places, chats],
+        : JSON.stringify(
+            shareSnapshotOf(accountId, workspaceName, SHARE_SERVICE, places, pictures, chats),
+          ),
+    [accountId, workspaceName, tasks, places, pictures, chats],
   );
 
   return { snapshot, destinations };
