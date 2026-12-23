@@ -15,7 +15,7 @@ import { ROUNDS_MODE } from "@repo/features/chief-of-staff-rounds";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { RUN_EVENT, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
-import { asc, eq, sql } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import { Clock, DateTime, Effect, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
@@ -1556,7 +1556,18 @@ it.layer(getTestDB())(
               .where(eq(agentTable.id, running));
 
             const organizationId = workspace?.organizationId ?? "";
-            yield* db.update(agentTable).set({ organizationId }).where(eq(agentTable.id, stopped));
+            yield* db
+              .update(task)
+              .set({ organizationId })
+              .where(
+                inArray(
+                  task.id,
+                  db
+                    .select({ id: agentTable.taskId })
+                    .from(agentTable)
+                    .where(eq(agentTable.id, stopped)),
+                ),
+              );
 
             const session = yield* sessionOpened(running, MINUTES_LATER);
             yield* sessionOpened(stopped, OPENED);

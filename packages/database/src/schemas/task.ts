@@ -22,6 +22,7 @@ import {
   pgTable,
   primaryKey,
   text,
+  unique,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -76,6 +77,7 @@ export const task = pgTable(
     fromMessage: jsonb("from_message").$type<FromMessage>(),
   },
   (table) => [
+    unique("task_id_organization_id").on(table.id, table.organizationId),
     index("task_user_created").on(table.userId, table.createdAt),
     index("task_organization_created").on(table.organizationId, table.createdAt),
     uniqueIndex("task_organization_number").on(table.organizationId, table.number),
