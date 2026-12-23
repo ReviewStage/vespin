@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { wordsHandedBack } from "./composer.js";
+import { wordsHandedBack } from "./composer-model.js";
 
 export function useComposerField(send: (body: string) => Promise<boolean>, busy: boolean) {
   const [words, setWords] = useState("");

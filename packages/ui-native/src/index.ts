@@ -160,7 +160,6 @@ export {
   type ComposerSendAs,
   DICTATION_PHASE,
   type DictationPhase,
-  wordsHandedBack,
 } from "./composer.js";
 
 export { useComposerField } from "./composer-field.js";
@@ -180,6 +179,8 @@ export {
   type SkillSuggestion,
   SkillSuggestions,
 } from "./composer-head.js";
+
+export { stashHandBack, wordsHandedBack } from "./composer-model.js";
 
 export type { ComposerSend, ComposerSendLater } from "./composer-press.js";
 

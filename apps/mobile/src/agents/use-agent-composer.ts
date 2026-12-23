@@ -66,6 +66,7 @@ import {
   type QueuedLine,
   type SaidPicture,
   sentPictures,
+  stashHandBack,
   type TakeDroppedPictures,
   wordsHandedBack,
 } from "@repo/ui-native";
@@ -216,6 +217,21 @@ interface EditStash {
   readonly pictures: readonly HeldPicture[];
 }
 
+function useStash<Stash>() {
+  const [stash, draw] = useState<Stash | undefined>(undefined);
+  const now = useRef<Stash | undefined>(undefined);
+
+  const set = useCallback(
+    (next: Stash | undefined | ((was: Stash | undefined) => Stash | undefined)) => {
+      now.current = next instanceof Function ? next(now.current) : next;
+      draw(now.current);
+    },
+    [],
+  );
+
+  return [stash, set, now] as const;
+}
+
 export function useAgentComposer(
   agentId: string,
   agent: FollowedAgent | undefined,
@@ -238,8 +254,8 @@ export function useAgentComposer(
 
   const [words, setWords] = useState(() => keptDraft(agentId, draftAs)?.words ?? "");
 
-  const [editing, setEditing] = useState<EditStash | undefined>(undefined);
-  const [rewriting, setRewriting] = useState<Rewriting | undefined>(undefined);
+  const [editing, setEditing, editingNow] = useStash<EditStash>();
+  const [rewriting, setRewriting, rewritingNow] = useStash<Rewriting>();
   const [askingEdit, setAskingEdit] = useState(false);
   const [focusAsk, setFocusAsk] = useState(0);
   const ownWords = editing?.words ?? rewriting?.words ?? words;
@@ -254,19 +270,9 @@ export function useAgentComposer(
 
   const [note, setNote] = useState<string | undefined>(undefined);
   const [deleting, setDeleting] = useState<string | undefined>(undefined);
-  const editingNow = useRef<EditStash | undefined>(undefined);
-  const rewritingNow = useRef<Rewriting | undefined>(undefined);
   const sessions = useRef(0);
   const [settling, setSettling] = useState<string | undefined>(undefined);
   const [seenEdited, setSeenEdited] = useState(false);
-
-  useEffect(() => {
-    editingNow.current = editing;
-  }, [editing]);
-
-  useEffect(() => {
-    rewritingNow.current = rewriting;
-  }, [rewriting]);
 
   const workspaceId = agent?.workspaceId;
   const agentTaskId = agent?.taskId ?? null;
@@ -306,7 +312,7 @@ export function useAgentComposer(
         keptPictures(agentId, draftAs).map((picture) => picture.file),
       );
     },
-    [workspaceId, agentPlace, agentId, draftAs],
+    [workspaceId, agentPlace, agentId, draftAs, editingNow, rewritingNow],
   );
 
   useEffect(() => () => composerDraftSync.flushAgentDraft(agentId, draftAs), [agentId, draftAs]);
@@ -350,7 +356,7 @@ export function useAgentComposer(
         setEditing(laid);
         setRewriting(laid);
       }),
-    [agentId, draftAs],
+    [agentId, draftAs, setEditing, setRewriting, editingNow, rewritingNow],
   );
 
   const ownDraftShown = editing === undefined && rewriting === undefined;
@@ -523,16 +529,16 @@ export function useAgentComposer(
   const handBack = (sent: Sent, refusal: string | undefined) => {
     setNote(refusal);
 
-    if (editingNow.current !== undefined) {
-      return setEditing((stash) =>
-        stash === undefined
-          ? stash
-          : {
-              ...stash,
-              words: wordsHandedBack(sent.words, stash.words),
-              pictures: [...sent.pictures, ...stash.pictures],
-            },
-      );
+    const laid = stashHandBack(
+      { editing: editingNow.current, rewriting: rewritingNow.current },
+      sent,
+    );
+
+    if (laid !== undefined) {
+      setEditing(laid);
+      setRewriting(laid);
+
+      return;
     }
 
     setWords((typed) => {
@@ -689,9 +695,10 @@ export function useAgentComposer(
   };
 
   const giveBackRewritten = (stash: Rewriting) => {
+    const own = rewritingNow.current ?? stash;
     pictures.take();
-    pictures.putBack(stash.pictures);
-    setWords(stash.words);
+    pictures.putBack(own.pictures);
+    setWords(own.words);
     setRewriting(undefined);
   };
 
@@ -994,7 +1001,7 @@ export function useAgentComposer(
     const stash = { id: editing.id, text: editing.words, attachments: [] };
 
     if (queueEditLeft(stash, seenEdited, editedListed, settling)) setEditing(undefined);
-  }, [editing, editedListed, seenEdited, settling]);
+  }, [editing, editedListed, seenEdited, settling, setEditing]);
 
   const giveBack = (stash: EditStash) => {
     pictures.take();
