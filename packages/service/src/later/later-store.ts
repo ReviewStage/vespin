@@ -9,12 +9,11 @@ import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { LATER_SUBJECT, type LaterSubjectKind } from "@repo/database/later-vocabulary";
 import type { LaterSubject as StoredSubject } from "@repo/database/models/later-items";
 import { agentTable } from "@repo/database/schemas/agent";
-import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import {
+  authorNameOf,
   inboxMessage,
   SHOWN_AUTHOR_USER_ID,
-  SLACK_AUTHOR_NAME,
 } from "@repo/database/schemas/inbox-message";
 import { inboxMessageAlias } from "@repo/database/schemas/inbox-message-alias";
 import { laterItem } from "@repo/database/schemas/later-item";
@@ -68,7 +67,7 @@ const MESSAGE_SUBJECT = sql<unknown>`jsonb_build_object(
   'taskId', ${ITEM_OF_MESSAGE(sql`${inboxItem.taskId}`)},
   'title', coalesce(${ITEM_OF_MESSAGE(sql`${inboxItem.title}`)}, ${AGENT_TITLE}),
   'authorUserId', ${SHOWN_AUTHOR_USER_ID},
-  'authorName', coalesce(${SLACK_AUTHOR_NAME}, ${inboxMessage.authorName}, (select ${user.name} from ${user} where ${user.id} = ${inboxMessage.userId}), ${AGENT_TITLE}),
+  'authorName', coalesce(${authorNameOf(inboxMessage)}, ${AGENT_TITLE}),
   'preview', left(${inboxMessage.text}, ${LATER_BOUNDS.PREVIEW_CHARS}::int),
   'sentAt', floor(extract(epoch from ${inboxMessage.createdAt}) * 1000)::float8
 )`;
