@@ -3,6 +3,7 @@ import { nativeTurnId, reasoningItemId } from "@repo/database/models/ids";
 import { connectionLostProviderOf, usageLimitAgentOf } from "@repo/features/agent-runtime-models";
 import { CLAUDE_CODE_UNRECORDED_TOOL, UNKNOWN_TOOL } from "@repo/features/agent-tools";
 import { integrationOfRemoteTool } from "@repo/features/integration-wire";
+import { failureKind } from "@repo/runtime/effect";
 import {
   isRecord,
   isWireString,
@@ -11,7 +12,7 @@ import {
   WireValueSchema,
 } from "@repo/wire";
 import type { ConnectionLostNotice, UsageLimitMove } from "@repo/wire/ui-messages";
-import { Option, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import {
   addModelUsage,
   finishedSentencesOf,
@@ -127,10 +128,19 @@ export type NativeProjection = typeof NativeProjectionSchema.Type;
 
 const EMPTY_PROJECTION: NativeProjection = {};
 
-const readProjection = Schema.decodeUnknownOption(NativeProjectionSchema);
+const readProjection = Schema.decodeUnknownEffect(NativeProjectionSchema);
 
-export function heldProjection(saved: WireValue | null): NativeProjection {
-  return Option.getOrElse(readProjection(saved), () => EMPTY_PROJECTION);
+export function heldProjection(saved: WireValue | null): Effect.Effect<NativeProjection> {
+  if (saved === null) return Effect.succeed(EMPTY_PROJECTION);
+
+  return readProjection(saved).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logError(`a saved native projection did not decode: ${failureKind(failure)}`),
+        EMPTY_PROJECTION,
+      ),
+    ),
+  );
 }
 
 export function withTurnServers(

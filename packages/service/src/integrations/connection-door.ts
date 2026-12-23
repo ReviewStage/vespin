@@ -80,12 +80,8 @@ function turnMentionsOf(
   admitted: AdmittedConversation,
 ): Effect.Effect<readonly string[], never, DatabaseServices> {
   return readNativeProjection(admitted.target).pipe(
-    Effect.map(
-      Option.match({
-        onNone: (): readonly string[] => [],
-        onSome: (saved) => turnServersOf(heldProjection(saved)),
-      }),
-    ),
+    Effect.flatMap((saved) => heldProjection(Option.getOrNull(saved))),
+    Effect.map(turnServersOf),
     Effect.catchCause((cause) =>
       Effect.as(
         Effect.logWarning(`a native turn's mentioned servers were not read: ${causeKind(cause)}`),

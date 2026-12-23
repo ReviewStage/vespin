@@ -751,7 +751,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
 
     let state: NativeProjection = yield* supersededDropped(
       applying,
-      heldProjection(held.projection),
+      yield* heldProjection(held.projection),
       held.launch,
       now,
     );
@@ -1035,16 +1035,17 @@ function passOver(
     let moved = false;
 
     const passed = yield* landInOne(posting, bearerDigest, launch, (_applying, held) =>
-      Effect.sync(() => {
+      Effect.gen(function* () {
         if (held.sequence !== null && event.sequence <= held.sequence) {
           return { result: landedNothing(held.sequence) };
         }
 
+        const projection = yield* heldProjection(held.projection);
         moved = true;
 
         return {
           result: landedNothing(event.sequence),
-          saved: { sequence: event.sequence, projection: heldProjection(held.projection) },
+          saved: { sequence: event.sequence, projection },
         };
       }),
     );

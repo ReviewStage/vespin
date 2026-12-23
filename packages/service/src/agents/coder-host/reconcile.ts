@@ -419,7 +419,7 @@ const reapedHolding = (agent: ReconciledAgent, readFirst: ReadonlySet<string>) =
       conversationId: agent.conversationId,
     });
 
-    const held = heldProjection(Option.getOrNull(projected)).turn;
+    const held = (yield* heldProjection(Option.getOrNull(projected))).turn;
     const retrying = held?.retrying === true ? held.id : undefined;
 
     const ends: readonly LapsedTurnEnd[] = lapsed.map((turn) => ({
