@@ -29,6 +29,8 @@ const ACME = {
   github: null,
 };
 
+const MANAGER_NAME = "Release manager";
+
 const MANAGER: ListedAgent = {
   id: "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
   taskId: null,
@@ -36,7 +38,7 @@ const MANAGER: ListedAgent = {
   repository: null,
   model: "anthropic/claude-opus-5.5",
   effort: "high",
-  title: "Release manager",
+  title: MANAGER_NAME,
   createdAt: 1_000,
   status: AGENT_STATUS.COMPLETED,
   turnId: null,
@@ -49,17 +51,17 @@ const LISTED: ListedTasksView = {
   listStatus: TASKS_READ.READY,
   listed: true,
   workspaces: [ACME],
+  tasks: [],
   taskAgents: [MANAGER],
 };
 
 const MESSAGE: ManagerChatLiveMessage = {
-  agentId: MANAGER.id,
   id: "chat-1",
   seq: 1,
   clientKey: "chat-1",
   authorKind: MANAGER_CHAT_AUTHOR.AGENT,
   authorUserId: null,
-  authorName: MANAGER.title,
+  authorName: MANAGER_NAME,
   text: "The release is out.",
   attachments: [],
   threadRoot: null,
@@ -122,5 +124,5 @@ test("an agent named in the app window opens its hover card", async () => {
   });
   await settleWindow();
 
-  expect(document.querySelector("[data-agent-card]")?.textContent).toContain("Release manager");
+  expect(document.querySelector("[data-agent-card]")?.textContent).toContain(MANAGER_NAME);
 });
