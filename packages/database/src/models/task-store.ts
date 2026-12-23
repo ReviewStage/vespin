@@ -657,7 +657,7 @@ const findSeenManagers = SqlSchema.findAll({
 
 function readSeenManagers(
   userId: string,
-  rows: readonly TaskSummaryRow[],
+  rows: readonly Pick<TaskSummaryRow, "managerAgentId">[],
 ): TaskStoreEffect<SeenManagers> {
   const agentIds = [
     ...new Set(rows.flatMap((row) => (row.managerAgentId === null ? [] : [row.managerAgentId]))),
@@ -882,9 +882,13 @@ function nextTaskNumber(organizationId: string): TaskStoreEffect<number> {
 }
 
 const findTasks = findRows({
-  Request: Schema.Struct({ userId: Schema.String, workspaceId: Schema.optionalKey(Schema.String) }),
+  Request: Schema.Struct({
+    userId: Schema.String,
+    workspaceId: Schema.optionalKey(Schema.String),
+    taskIds: Schema.optionalKey(Schema.Array(Schema.String)),
+  }),
   decode: TASK_LIST_ROW_DECODERS,
-  execute: ({ userId, workspaceId }) =>
+  execute: ({ userId, workspaceId, taskIds }) =>
     Database.use((db) =>
       db
         .select({
@@ -904,8 +908,29 @@ const findTasks = findRows({
           and(
             taskReachableBy(userId),
             workspaceId === undefined ? undefined : eq(task.organizationId, workspaceId),
+            taskIds === undefined ? undefined : inArray(task.id, [...taskIds]),
           ),
         )
+        .orderBy(desc(task.createdAt), desc(task.id)),
+    ),
+});
+
+const findTaskOutlines = findRows({
+  Request: Schema.Struct({ userId: Schema.String, workspaceId: Schema.String }),
+  decode: {},
+  execute: ({ userId, workspaceId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: task.id,
+          name: task.name,
+          repository: task.repository,
+          status: task.status,
+          assigneeId: task.assigneeId,
+          managerAgentId: task.managerAgentId,
+        })
+        .from(task)
+        .where(and(taskReachableBy(userId), eq(task.organizationId, workspaceId)))
         .orderBy(desc(task.createdAt), desc(task.id)),
     ),
 });
@@ -1469,9 +1494,14 @@ export function createTaskOnce(
 export function listTasks(
   userId: string,
   workspaceId?: string,
+  taskIds?: readonly string[],
 ): TaskStoreEffect<readonly TaskSummary[]> {
   return Effect.gen(function* () {
-    const rows = yield* findTasks(workspaceId === undefined ? { userId } : { userId, workspaceId });
+    const rows = yield* findTasks({
+      userId,
+      ...(workspaceId === undefined ? undefined : { workspaceId }),
+      ...(taskIds === undefined ? undefined : { taskIds }),
+    });
     const devices = yield* devicesOf(rows);
     const names = yield* readAccountNames(namedAccountsOf(rows, devices));
     const managers = yield* readSeenManagers(userId, rows);
@@ -1489,6 +1519,31 @@ export function listTasks(
       blockedBy: row.blockedBy,
       blocks: row.blocks,
       ...(row.madeByRun ? { madeByRun: true } : undefined),
+    }));
+  });
+}
+
+export interface TaskOutline {
+  readonly id: string;
+  readonly name: string;
+  readonly repository: string | null;
+  readonly status: TaskStatus;
+  readonly assigneeId: string | null;
+  readonly seenManagerId: string | null;
+}
+
+export function listTaskOutlines(
+  userId: string,
+  workspaceId: string,
+): TaskStoreEffect<readonly TaskOutline[]> {
+  return Effect.gen(function* () {
+    const rows = yield* findTaskOutlines({ userId, workspaceId });
+    const managers = yield* readSeenManagers(userId, rows);
+
+    return rows.map(({ managerAgentId, ...row }) => ({
+      ...row,
+      seenManagerId:
+        managerAgentId !== null && managers.has(managerAgentId) ? managerAgentId : null,
     }));
   });
 }

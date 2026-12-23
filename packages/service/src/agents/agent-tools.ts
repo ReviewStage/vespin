@@ -26,6 +26,7 @@ import { lockTasksForBlocks } from "@repo/database/models/task-block-store";
 import { readPageById } from "@repo/database/models/task-pages";
 import { listTaskSections, writeTaskSections } from "@repo/database/models/task-section-store";
 import {
+  listTaskOutlines,
   listTasks,
   readTask,
   readTaskHeader,
@@ -3571,7 +3572,7 @@ export function runListTasks(
       }
 
       const userId = callerUserId(caller);
-      const listed = yield* listTasks(userId, workspace.value);
+      const listed = yield* listTaskOutlines(userId, workspace.value);
       const reach = answerReachOf(callerAgent(caller));
 
       const answerable = yield* answerableTaskIds(
@@ -3585,9 +3586,9 @@ export function runListTasks(
           answerable.has(task.id) &&
           (words === undefined || taskHoldsEachWord(task, words)) &&
           (repository === undefined || task.repository?.toLowerCase() === repository) &&
-          (managerId === undefined || (task.manager?.agentId ?? null) === managerId) &&
-          (statuses === undefined || (task.status !== undefined && statuses.has(task.status))) &&
-          (assigned === undefined || (task.assignee?.userId ?? null) === assigneeId),
+          (managerId === undefined || task.seenManagerId === managerId) &&
+          (statuses === undefined || statuses.has(task.status)) &&
+          (assigned === undefined || task.assigneeId === assigneeId),
       );
 
       const kept = yield* listTaskSections(userId);
@@ -3601,12 +3602,10 @@ export function runListTasks(
       );
 
       const { step, name } = yield* workspaceNamingOf(userId, workspace.value);
-      const page = matching.slice(offset, offset + TASKS_LIST_LIMIT);
 
-      const followers = yield* followerReadingsOf(
-        userId,
-        page.map((task) => task.id),
-      );
+      const pageIds = matching.slice(offset, offset + TASKS_LIST_LIMIT).map((task) => task.id);
+      const page = yield* listTasks(userId, workspace.value, pageIds);
+      const followers = yield* followerReadingsOf(userId, pageIds);
 
       const managers = yield* answerableManagersOf(caller, page);
 

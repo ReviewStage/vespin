@@ -79,7 +79,14 @@ import { searchMessages } from "../message-search.js";
 import { removeWorkspaceMember } from "../organization-store.js";
 import { addTaskBlock } from "../task-block-store.js";
 import { listPages, readPageById, writePage } from "../task-pages.js";
-import { createTask, listTasks, readTask, setTaskParent, updateTask } from "../task-store.js";
+import {
+  createTask,
+  listTaskOutlines,
+  listTasks,
+  readTask,
+  setTaskParent,
+  updateTask,
+} from "../task-store.js";
 import { itemVisibleTo, visibleManagerIds } from "../workspace-store.js";
 
 const SECRET_WORD = "zanzibar";
@@ -217,21 +224,23 @@ it.layer(getTestDB())(
           const reads = (userId: string) =>
             Effect.gen(function* () {
               const listed = yield* listTasks(userId, workspace);
+              const outlined = yield* listTaskOutlines(userId, workspace);
 
               return [
                 Option.isSome(yield* readTask(userId, task.id)),
                 listed.some((each) => each.id === task.id),
+                outlined.some((each) => each.id === task.id),
                 Option.isSome(yield* readVisibleAgent(userId, coder)),
                 Option.isSome(yield* readMessageableAgent(userId, coder)),
               ];
             });
 
           for (const userId of members) {
-            expect(yield* reads(userId)).toEqual([true, true, true, true]);
+            expect(yield* reads(userId)).toEqual([true, true, true, true, true]);
           }
 
           for (const userId of others) {
-            expect(yield* reads(userId)).toEqual([false, false, false, false]);
+            expect(yield* reads(userId)).toEqual([false, false, false, false, false]);
           }
         }),
       );
