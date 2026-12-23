@@ -1558,7 +1558,7 @@ it.layer(getTestDB())(
             const organizationId = workspace?.organizationId ?? "";
             yield* db
               .update(task)
-              .set({ organizationId })
+              .set({ organizationId, number: 2 })
               .where(
                 inArray(
                   task.id,
