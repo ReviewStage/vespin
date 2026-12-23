@@ -29,7 +29,7 @@ test("a setup card opens the Settings place and workspace it carries, even for a
   });
 });
 
-test("a setup card for the Agents page opens it in the workspace the card carries", () => {
+test("a setup card for the Agents or Integrations page opens it in the workspace the card carries", () => {
   expect(
     setupPlaceOf({
       key: "a-row-from-a-later-release",
@@ -38,6 +38,15 @@ test("a setup card for the Agents page opens it in the workspace the card carrie
   ).toStrictEqual({
     link: { page: "agents", workspaceId: "workspace-b" },
     anchor: "always-allowed",
+  });
+  expect(
+    setupPlaceOf({
+      key: "a-row-from-a-later-release",
+      destination: { page: "connected-accounts", workspaceId: "workspace-b" },
+    }),
+  ).toStrictEqual({
+    link: { page: "connected-accounts", workspaceId: "workspace-b" },
+    anchor: undefined,
   });
 });
 

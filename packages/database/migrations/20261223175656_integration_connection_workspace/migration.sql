@@ -2,20 +2,9 @@ DROP TRIGGER IF EXISTS "app_sync_update" ON "integration_connection";
 --> statement-breakpoint
 DROP TRIGGER IF EXISTS "app_sync_write" ON "integration_connection";
 --> statement-breakpoint
-CREATE UNIQUE INDEX IF NOT EXISTS "member_organization_user_unique" ON "member" ("organization_id","user_id");--> statement-breakpoint
-CREATE OR REPLACE FUNCTION home_workspace_of(p_user_id text, p_except text DEFAULT NULL) RETURNS text LANGUAGE sql STABLE AS $$
-  SELECT m.organization_id
-  FROM member m
-  LEFT JOIN personal_workspace pw ON pw.organization_id = m.organization_id
-  WHERE m.user_id = p_user_id AND (p_except IS NULL OR m.organization_id <> p_except)
-  ORDER BY
-    (SELECT max(a.created_at) FROM agent a WHERE a.organization_id = m.organization_id AND a.user_id = m.user_id) DESC NULLS LAST,
-    (pw.organization_id IS NOT NULL) ASC,
-    m.created_at ASC
-  LIMIT 1
-$$;--> statement-breakpoint
 ALTER TABLE "integration_connection" ADD COLUMN "organization_id" text;--> statement-breakpoint
 UPDATE "integration_connection" SET "organization_id" = home_workspace_of("user_id") WHERE "organization_id" IS NULL;--> statement-breakpoint
+DELETE FROM "integration_connection" WHERE "organization_id" IS NULL;--> statement-breakpoint
 ALTER TABLE "integration_connection" ALTER COLUMN "organization_id" SET NOT NULL;--> statement-breakpoint
 DROP INDEX "integration_connection_user_name_idx";--> statement-breakpoint
 CREATE UNIQUE INDEX "integration_connection_workspace_user_name_idx" ON "integration_connection" ("organization_id","user_id","connection_name");--> statement-breakpoint
