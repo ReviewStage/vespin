@@ -133,6 +133,7 @@ import { useReadyToast, useUpdatedToast } from "./update-toast.js";
 import { useAccountGitHub } from "./use-account-github.js";
 import { useActiveBeat } from "./use-active-beat.js";
 import {
+  appStateIn,
   selectAccount,
   selectAdminAccess,
   selectAdminAccessPending,
@@ -833,6 +834,16 @@ function AppWindow(): React.JSX.Element {
   useTerminalsOwner(accountKey);
   useToastsOwner(accountKey);
   useDraftsOwner(account?.status === ACCOUNT_STATUS.SIGNED_IN ? account : undefined);
+  const fixtureMode = run?.fixtureMode === true;
+  useEffect(() => {
+    if (!fixtureMode || accountKey === undefined) return;
+
+    void import("./tasks/fixture-drafts.js").then(({ keepFixtureDrafts }) => {
+      const state = appStateIn(queryClient);
+
+      if (state !== undefined) keepFixtureDrafts(state);
+    });
+  }, [queryClient, fixtureMode, accountKey]);
   useDescriptionWordsOwner();
   const settingsRoute = useRef<SettingsRoute | undefined>(undefined);
   const [feedbackKind, setFeedbackKind] = useState<FeedbackKind>();
