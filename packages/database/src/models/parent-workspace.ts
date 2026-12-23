@@ -8,19 +8,22 @@ export function workspaceOfAgent(agentId: string): SQL<string> {
   return sql<string>`${queryBuilder
     .select({ organizationId: agentTable.organizationId })
     .from(agentTable)
-    .where(eq(agentTable.id, agentId))}`;
+    .where(eq(agentTable.id, agentId))
+    .for("no key update")}`;
 }
 
 export function workspaceOfInboxItem(itemId: string): SQL<string> {
   return sql<string>`${queryBuilder
     .select({ organizationId: inboxItem.organizationId })
     .from(inboxItem)
-    .where(eq(inboxItem.id, itemId))}`;
+    .where(eq(inboxItem.id, itemId))
+    .for("no key update")}`;
 }
 
 export function workspaceOfTask(taskId: string): SQL<string> {
   return sql<string>`${queryBuilder
     .select({ organizationId: task.organizationId })
     .from(task)
-    .where(eq(task.id, taskId))}`;
+    .where(eq(task.id, taskId))
+    .for("no key update")}`;
 }
