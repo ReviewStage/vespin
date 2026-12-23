@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { writeAccountPreferences } from "@repo/database/models/account-store";
+import { writeMemberPreferences } from "@repo/database/models/account-store";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { readAgent, readAgentRouting, readVisibleAgent } from "@repo/database/models/agent-store";
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
@@ -468,7 +468,9 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
         const { agentSessions } = fakeAgentSessions();
-        yield* writeAccountPreferences(owner, { agentPermissionMode: AGENT_PERMISSION_MODE.ASK });
+        yield* writeMemberPreferences(owner, workspaceId, {
+          agentPermissionMode: AGENT_PERMISSION_MODE.ASK,
+        });
 
         const manager = yield* startManager(agentSessions, owner, {
           idempotencyKey: randomUUID(),
@@ -1024,7 +1026,11 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         const owner = yield* openGithubUser();
         yield* connectAgentApiKeys(owner, { providers: [PROVIDER_KEY_PROVIDER.CURSOR] });
 
-        const choice = yield* acceptedAgentChoice(owner, undefined).pipe(Effect.provide(services));
+        const workspaceId = yield* openWorkspace(owner);
+
+        const choice = yield* acceptedAgentChoice(owner, workspaceId, undefined).pipe(
+          Effect.provide(services),
+        );
 
         assert.equal(choice.model, "cursor/composer-2.5");
       }),
@@ -1073,8 +1079,10 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
       Effect.gen(function* () {
         const owner = yield* openGithubUser();
         yield* connectAgentApiKeys(owner, { providers: [PROVIDER_KEY_PROVIDER.OPENAI] });
-        yield* writeAccountPreferences(owner, { agent: { model: ULTRAFAST, effort: "medium" } });
         const workspaceId = yield* openWorkspace(owner);
+        yield* writeMemberPreferences(owner, workspaceId, {
+          agent: { model: ULTRAFAST, effort: "medium" },
+        });
         const installation = INSTALLATIONS[installationsConnected++];
         assert.ok(installation);
         yield* connectWorkspaceGitHub(workspaceId, installation);

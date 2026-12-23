@@ -16,7 +16,7 @@ import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
 import { SOUND_CLIP_SLOT, SOUND_CLIP_TYPE } from "@repo/features/sound-clip-wire";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { MANAGER_SORT } from "@repo/features/workspace-managers-model";
-import { EXPERIMENT } from "@repo/settings";
+import { EXPERIMENT, WORKING_STYLE } from "@repo/settings";
 import { TURN_ORIGIN, TURN_STATUS, type TurnStatus } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Clock, Duration, Effect, Option } from "effect";
@@ -40,11 +40,13 @@ import { task } from "../../schemas/task.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
   getTestDB,
+  joinWorkspace,
   openAccount,
   openAccounts,
   openInboxItem,
   openWorkspace,
   startTask,
+  WORKSPACE_ROLE,
 } from "../../testing/index.js";
 import {
   addAllowedCommand,
@@ -62,7 +64,9 @@ import {
 import {
   readAccountAccess,
   readAccountPreferences,
+  readMemberPreferences,
   writeAccountPreferences,
+  writeMemberPreferences,
 } from "../account-store.js";
 import { readAccountTimeZone, writeAccountTimeZone } from "../account-time-zone.js";
 import { writeViewChoice } from "../account-view-choices.js";
@@ -193,6 +197,30 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
 
       assert.deepEqual(yield* row.read(owner, key), row.asOwner);
       assert.deepEqual(yield* row.read(other, key), row.asOther);
+    }),
+  );
+
+  it.effect("a member's agent preferences are read only in the workspace they were set in", () =>
+    Effect.gen(function* () {
+      const { owner, other } = yield* openAccounts;
+      const studio = yield* openWorkspace(owner);
+      const lab = yield* openWorkspace(owner);
+      yield* joinWorkspace(studio, other, WORKSPACE_ROLE.MEMBER);
+
+      yield* writeMemberPreferences(owner, studio, {
+        agent: { model: "anthropic/claude-opus-5.5", effort: "high" },
+        workingStyle: WORKING_STYLE.AUTONOMOUS,
+      });
+
+      const inStudio = yield* readMemberPreferences(owner, studio);
+      const inLab = yield* readMemberPreferences(owner, lab);
+      const asOther = yield* readMemberPreferences(other, studio);
+
+      assert.deepEqual(inStudio?.agent, { model: "anthropic/claude-opus-5.5", effort: "high" });
+      assert.equal(inStudio?.preferences.workingStyle, WORKING_STYLE.AUTONOMOUS);
+      assert.equal(inLab?.agent, undefined);
+      assert.equal(inLab?.preferences.workingStyle, undefined);
+      assert.equal(asOther, undefined);
     }),
   );
 

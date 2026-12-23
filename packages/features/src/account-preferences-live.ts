@@ -27,7 +27,7 @@ import type { TaskRunsOnRequest } from "./task-wire.js";
 export const ACCOUNT_PREFERENCES_READ = liveRead({
   name: LIVE_READ.ACCOUNT_PREFERENCES,
   path: HOSTED_SERVICE_PATH.LIVE_ACCOUNT_PREFERENCES,
-  params: { [LIVE_USER_QUERY]: LIVE_PARAM.USER },
+  params: { [LIVE_USER_QUERY]: LIVE_PARAM.USER, workspaceId: LIVE_PARAM.OPTIONAL_TEXT },
   mode: LIVE_MODE.SNAPSHOT,
   parts: {
     preferences: liveRows({

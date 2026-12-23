@@ -5,7 +5,10 @@ import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { addSound } from "@repo/database/models/account-sounds";
-import { writeAccountPreferences } from "@repo/database/models/account-store";
+import {
+  writeAccountPreferences,
+  writeMemberPreferences,
+} from "@repo/database/models/account-store";
 import { beginAgentBoot } from "@repo/database/models/agent-boot-store";
 import {
   closeBrowserTab,
@@ -472,11 +475,17 @@ it.layer(getTestDB())("the account's live reads", (it) => {
       Effect.gen(function* () {
         const dana = yield* openUser;
         const eli = yield* openUser;
-        yield* writeAccountPreferences(dana, {
+        const danaHome = yield* openWorkspace(dana);
+        yield* TestClock.adjust("1 second");
+        const danaOther = yield* openWorkspace(dana);
+        yield* writeMemberPreferences(dana, danaHome, {
           agent: { model: "openai/gpt-6.1-sol", effort: "medium" },
           chaptersModel: CHAPTERS_MODEL.SONNET,
         });
-        yield* writeAccountPreferences(eli, {
+        yield* writeMemberPreferences(dana, danaOther, {
+          agent: { model: "anthropic/claude-opus-5.5", effort: "low" },
+        });
+        yield* writeMemberPreferences(eli, yield* openWorkspace(eli), {
           agent: { model: "anthropic/claude-opus-5.5", effort: "high" },
           chaptersModel: CHAPTERS_MODEL.OPUS,
         });
@@ -514,6 +523,25 @@ it.layer(getTestDB())("the account's live reads", (it) => {
           },
           "dana's own row, clip, and last Runs on pick alone",
         );
+
+        const inOther = yield* ask({
+          bearer: dana,
+          path: `/api/live/account-preferences?workspaceId=${danaOther}`,
+        });
+
+        const otherAnswer = Schema.decodeUnknownSync(ACCOUNT_PREFERENCES_READ.answer)(inOther.body);
+
+        const { preferences: otherRows } = Schema.decodeUnknownSync(ACCOUNT_PREFERENCES_READ.rows)({
+          preferences: otherAnswer.queries.preferences.rows,
+          sounds: [],
+          soundChoices: [],
+        });
+
+        assert.deepEqual(
+          accountPreferencesOfLiveRows(otherRows, accountSoundsOfLiveRows([], [])).agent,
+          { model: "anthropic/claude-opus-5.5", effort: "low" },
+          "dana's default in the workspace the read names",
+        );
       }),
   );
 
@@ -522,7 +550,8 @@ it.layer(getTestDB())("the account's live reads", (it) => {
     () =>
       Effect.gen(function* () {
         const dana = yield* openUser;
-        yield* writeAccountPreferences(dana, {
+        const workspaceId = yield* openWorkspace(dana);
+        yield* writeMemberPreferences(dana, workspaceId, {
           agentPermissionMode: AGENT_PERMISSION_MODE.FULL_ACCESS,
         });
 
@@ -534,7 +563,9 @@ it.layer(getTestDB())("the account's live reads", (it) => {
           });
 
         const before = yield* digest();
-        yield* writeAccountPreferences(dana, { agentPermissionMode: AGENT_PERMISSION_MODE.AUTO });
+        yield* writeMemberPreferences(dana, workspaceId, {
+          agentPermissionMode: AGENT_PERMISSION_MODE.AUTO,
+        });
 
         assert.notEqual(yield* digest(), before);
       }),
