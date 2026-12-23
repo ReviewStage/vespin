@@ -1,7 +1,7 @@
 import { File, Paths } from "expo-file-system";
+import { hostStateRootIn } from "../host/expo-file-system.js";
+import { type StubAnswer, stubAuthFetch } from "../host/stub-auth-server.js";
 import { busyAccountAnswers } from "./busy-account-answers.js";
-import { hostStateRootIn } from "./expo-file-system.js";
-import { type StubAnswer, stubAuthFetch } from "./stub-auth-server.js";
 
 const ANSWERS = `${hostStateRootIn(Paths.document.uri)}/busy-account`;
 
