@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "main": true,
+      "agent/message-reactions-preview": true,
       "**": false
     }
   },
