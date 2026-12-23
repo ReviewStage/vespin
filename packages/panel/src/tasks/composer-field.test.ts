@@ -426,6 +426,7 @@ test.each([
   onMentionTrigger = (trigger) => {
     seen = trigger;
   };
+
   draftOf(REVIEWER).set(draft);
   shown(REVIEWER);
   const { editor } = editorIn(host);
