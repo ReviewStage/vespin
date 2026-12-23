@@ -670,6 +670,15 @@ test("draft with staged ask picks or attachments renders them and hides empty dr
         kind: DRAFT_PLACE.INBOX,
         taskId: null,
         agentId: MANAGER_ID,
+        itemId: MANAGER_ASK_ITEM.id,
+      },
+      draft: { text: "", values: [{ label: "Version", value: "   " }], revision: 1 },
+    },
+    {
+      place: {
+        kind: DRAFT_PLACE.INBOX,
+        taskId: null,
+        agentId: MANAGER_ID,
         itemId: MANAGER_FORM_ITEM.id,
       },
       draft: { text: "", choices: ["Ship tonight"], revision: MANAGER_FORM_ITEM.revision - 1 },

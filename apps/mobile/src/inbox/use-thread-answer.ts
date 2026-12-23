@@ -498,10 +498,12 @@ function foldAskDraft(itemId: string): void {
   };
 
   const was = threadAskDraft(at, item);
+
   const { text, revision, ...rest } = foldedDraft(
     { ...was, text: was.note, revision: revisionAt(at) },
     { ...left, text: left.note, revision: meta.revision },
   );
+
   const folded: InboxDraft = { ...rest, note: text };
 
   if (own !== undefined) own.set({ ...own.read(), draft: EMPTY_INBOX_DRAFT });
