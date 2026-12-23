@@ -4786,7 +4786,7 @@ test("an agent on App access writes no other task worked on a member's own GitHu
     expiresAt: null,
   };
 
-  const now = new Date();
+  const now = new Date("2026-12-01T00:00:00Z");
   const read = [{ repository: "acme/private", readable: true }];
   await database.run(saveGitHubToken(alice, sealed, facts, now));
   await database.run(recordRepositoryReads(alice, sealed.sealedToken, read, now));
