@@ -1,4 +1,6 @@
+import { HOSTED_API_ERROR } from "@repo/features";
 import { CLI_EXIT } from "@repo/features/cli-exit";
+import { HOSTED_DEADLINE } from "@repo/features/hosted-link";
 import {
   TASK_SECTION_ICON_KIND,
   TASK_SECTION_WRITE,
@@ -92,6 +94,10 @@ const listCommand = Command.make("list", {}, () =>
   Command.withExamples([{ command: "vespin section list", description: "Your sections" }]),
 );
 
+const CREATE_REFUSAL_WORDS = {
+  [HOSTED_API_ERROR.ALREADY_EXISTS]: "You already have a section of that title in this workspace.",
+} as const;
+
 const createCommand = Command.make(
   "create",
   {
@@ -107,15 +113,20 @@ const createCommand = Command.make(
       const { hosted } = yield* session;
       const id = crypto.randomUUID();
 
-      const written = yield* askService(hosted.taskSections.write, {
-        kind: TASK_SECTION_WRITE.CREATE,
-        id,
-        workspaceId: workspace.id,
-        title,
-        ...(Option.isSome(emoji)
-          ? { icon: { kind: TASK_SECTION_ICON_KIND.EMOJI, emoji: emoji.value } }
-          : undefined),
-      });
+      const written = yield* askService(
+        hosted.taskSections.write,
+        {
+          kind: TASK_SECTION_WRITE.CREATE,
+          id,
+          workspaceId: workspace.id,
+          title,
+          ...(Option.isSome(emoji)
+            ? { icon: { kind: TASK_SECTION_ICON_KIND.EMOJI, emoji: emoji.value } }
+            : undefined),
+        },
+        HOSTED_DEADLINE.USUAL,
+        CREATE_REFUSAL_WORDS,
+      );
 
       const made = written.sections.find((section) => section.id === id);
 

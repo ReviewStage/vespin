@@ -35,6 +35,9 @@ export const TASK_SECTION_TOOL_REFUSAL = {
   FULL:
     "Not made: the developer you work for already keeps the most sections an account may, " +
     `${TASK_SECTION_BOUNDS.MAX_SECTIONS}; delete one first.`,
+  TITLE_TAKEN:
+    "Not made: the developer you work for already keeps a section of that title in this " +
+    "workspace, the one answered here; use its id.",
   UNAVAILABLE: "Not run: the sections could not be written just now. The call may be made again.",
 } as const;
 
@@ -128,7 +131,14 @@ export function runCreateSection(
       if (made === undefined) return agentToolRejected(TASK_SECTION_TOOL_REFUSAL.UNAVAILABLE);
 
       return { status: ACTION_RESULT_STATUS.ACCEPTED, section: sectionReading(made) };
-    }),
+    }).pipe(
+      Effect.catchTag("TaskSectionTitleTaken", ({ section }) =>
+        Effect.succeed({
+          ...agentToolRejected(TASK_SECTION_TOOL_REFUSAL.TITLE_TAKEN),
+          section: sectionReading(section),
+        }),
+      ),
+    ),
   );
 }
 

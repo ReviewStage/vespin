@@ -13,6 +13,7 @@ import { installedSkillRefusedDataSchema } from "../installed-skill-route-wire.j
 import { modelProviderSchema } from "../models-wire.js";
 import { repositoryUnreachedSchema } from "../repository-reach-wire.js";
 import { HOSTED_API_ERROR, type HostedApiError } from "../service-wire.js";
+import { sectionExistsDataSchema } from "../task-section-wire.js";
 
 const repositoryNotReachableDataSchema = EffectSchema.Struct({
   unreached: EffectSchema.optionalKey(repositoryUnreachedSchema),
@@ -49,6 +50,7 @@ export const HOSTED_REFUSAL_DATA = {
   [HOSTED_API_ERROR.HOST_UPGRADE_NEEDED]: hostUpgradeNeededDataSchema,
   [HOSTED_API_ERROR.HOST_PAIRING_HELD]: hostPairingHeldDataSchema,
   [HOSTED_API_ERROR.APPROVAL_SETTLED]: approvalSettledDataSchema,
+  [HOSTED_API_ERROR.ALREADY_EXISTS]: sectionExistsDataSchema,
 } as const satisfies Partial<
   Record<HostedApiError, EffectSchema.Struct<EffectSchema.Struct.Fields>>
 >;
@@ -146,4 +148,7 @@ export const HOSTED_ERRORS = {
   [HOSTED_API_ERROR.ID_TAKEN]: {},
   [HOSTED_API_ERROR.UPLOAD_NOT_KEPT]: {},
   [HOSTED_API_ERROR.SANDBOX_SIZE_FIXED]: {},
+  [HOSTED_API_ERROR.ALREADY_EXISTS]: declaredData(
+    HOSTED_REFUSAL_DATA[HOSTED_API_ERROR.ALREADY_EXISTS],
+  ),
 } as const satisfies Record<HostedApiError, ErrorMapItem>;

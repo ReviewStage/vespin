@@ -3470,6 +3470,11 @@ test("create_section, update_task's sectionId, and delete_section keep the calle
     kept.sections.map((section) => [section.id, section.title, section.icon]),
     [[growth, "Growth", { kind: "emoji", emoji: "🚀" }]],
   );
+  assert.deepEqual(await call(AGENT_TOOL.CREATE_SECTION, { title: "growth" }, "call-2"), {
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason: TASK_SECTION_TOOL_REFUSAL.TITLE_TAKEN,
+    section: { id: growth, title: "Growth" },
+  });
   assert.deepEqual(await call(AGENT_TOOL.CREATE_SECTION, { title: "  " }), {
     status: ACTION_RESULT_STATUS.REJECTED,
     reason: TASK_SECTION_TOOL_REFUSAL.UNREADABLE_CREATE,

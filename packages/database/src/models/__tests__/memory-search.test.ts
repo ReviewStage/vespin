@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { MEMORY_BOUNDS } from "@repo/features/memory-wire";
 import { and, eq, sql } from "drizzle-orm";
-import { Effect } from "effect";
+import { DateTime, Effect, Exit } from "effect";
 import { Database } from "../../core/query.js";
 import { memory } from "../../schemas/memory.js";
 import { getTestDB, openAccount, openManagerAgent, openWorkspace } from "../../testing/index.js";
@@ -23,6 +23,35 @@ const PROMPTS = "System prompts are cached by their exact bytes.";
 const PULL_REQUESTS = "A PR opens ready for review.";
 
 it.layer(getTestDB())("a memory's search column", (it) => {
+  it.effect("the same words are kept once in the workspace and once in each Manager's own", () =>
+    Effect.gen(function* () {
+      const db = yield* Database;
+      const owner = yield* openAccount;
+      const workspaceId = yield* openWorkspace(owner);
+      const manager = yield* openManagerAgent(owner, workspaceId);
+      const now = yield* DateTime.nowAsDate;
+
+      const insert = (managerId: string | null) =>
+        Effect.exit(
+          db.insert(memory).values({
+            organizationId: workspaceId,
+            managerId,
+            text: DEPLOYS,
+            createdAt: now,
+            updatedAt: now,
+          }),
+        );
+
+      const kept = [];
+
+      for (const managerId of [null, null, manager.id, manager.id]) {
+        kept.push(Exit.isSuccess(yield* insert(managerId)));
+      }
+
+      expect(kept).toEqual([true, false, true, false]);
+    }),
+  );
+
   it.effect(
     "a pinned memory corrected into another memory's words keeps its pin, at the cap an agent's correction into a pinned memory's words still pins, and a member's pin with replaces only pins",
     () =>

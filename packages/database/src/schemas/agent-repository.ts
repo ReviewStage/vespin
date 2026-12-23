@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { index, integer, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
+import { check, index, integer, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import { agentTable } from "./agent.js";
 
 export const agentRepository = pgTable(
@@ -16,5 +16,6 @@ export const agentRepository = pgTable(
   (table) => [
     primaryKey({ columns: [table.agentId, table.position] }),
     index("agent_repository_on_head").on(sql`lower(${table.repository})`, table.headBranch),
+    check("agent_repository_position_bound", sql`${table.position} >= 0`),
   ],
 );

@@ -120,6 +120,12 @@ export const taskSectionSchema = EffectSchema.Struct({
 
 export type TaskSection = typeof taskSectionSchema.Type;
 
+export const sectionExistsDataSchema = EffectSchema.Struct({
+  existingSection: EffectSchema.optionalKey(
+    EffectSchema.Struct({ id: EffectSchema.String, title: EffectSchema.String }),
+  ),
+});
+
 export const taskSectionEntrySchema = EffectSchema.Struct({
   taskId: wireUuidSchema,
   sectionId: wireUuidSchema,

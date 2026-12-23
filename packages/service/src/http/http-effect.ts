@@ -79,6 +79,7 @@ export const HOSTED_REFUSAL_STATUS = {
   [HOSTED_API_ERROR.ID_TAKEN]: HOSTED_HTTP_STATUS.CONFLICT,
   [HOSTED_API_ERROR.UPLOAD_NOT_KEPT]: HOSTED_HTTP_STATUS.CONFLICT,
   [HOSTED_API_ERROR.SANDBOX_SIZE_FIXED]: HOSTED_HTTP_STATUS.CONFLICT,
+  [HOSTED_API_ERROR.ALREADY_EXISTS]: HOSTED_HTTP_STATUS.CONFLICT,
 } as const;
 
 type HostedRefusalSlug = keyof typeof HOSTED_REFUSAL_STATUS;
@@ -100,6 +101,7 @@ export type HostedRefusal = {
   readonly heldUntil?: number;
   readonly hostRemoved?: true;
   readonly approvalStatus?: ApprovalStatus;
+  readonly existingSection?: { readonly id: string; readonly title: string };
 };
 
 export type UserIdResolver<Input = Request> = (
@@ -166,6 +168,7 @@ export const HOSTED_REFUSAL = {
   ID_TAKEN: { error: HOSTED_API_ERROR.ID_TAKEN },
   UPLOAD_NOT_KEPT: { error: HOSTED_API_ERROR.UPLOAD_NOT_KEPT },
   SANDBOX_SIZE_FIXED: { error: HOSTED_API_ERROR.SANDBOX_SIZE_FIXED },
+  ALREADY_EXISTS: { error: HOSTED_API_ERROR.ALREADY_EXISTS },
 } as const satisfies Record<string, HostedRefusal>;
 
 export function planLimitReached(resetsAt: number | undefined, capped = false): HostedRefusal {

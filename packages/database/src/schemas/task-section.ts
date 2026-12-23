@@ -1,5 +1,6 @@
 import type { TaskSectionIcon } from "@repo/features/task-section-wire";
-import { index, jsonb, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { index, jsonb, pgTable, primaryKey, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization, user } from "./auth.js";
@@ -23,6 +24,11 @@ export const taskSection = pgTable(
   (table) => [
     index("task_section_user").on(table.userId),
     index("task_section_organization").on(table.organizationId),
+    uniqueIndex("task_section_title").on(
+      table.userId,
+      table.organizationId,
+      sql`lower(btrim(${table.title}))`,
+    ),
   ],
 );
 
