@@ -68,24 +68,150 @@ import {
 } from "./turn-rows.js";
 import { countWords, TERM } from "./words.js";
 
-export interface ToolCallView {
-  readonly kind: CallKind;
+interface CallBase {
   readonly subject: string;
-  readonly files?: readonly string[];
-  readonly page?: string;
-  readonly description?: string;
   readonly input: ToolBlock;
   readonly output: ToolBlock | undefined;
-  readonly provider?: IntegrationProvider;
-  readonly appIcon?: string;
-  readonly machine?: CallMachine;
-  readonly namedMachine?: string;
-  readonly server?: string;
-  readonly account?: string;
-  readonly connection?: string;
-  readonly notRun?: MachineNotRun;
-  readonly refused?: true;
-  readonly reaction?: string;
+}
+
+interface DescribedCallView extends CallBase {
+  readonly kind: typeof CALL_KIND.COMMAND | typeof CALL_KIND.SEARCH;
+  readonly description: string | undefined;
+}
+
+interface MachineCallBase extends CallBase {
+  readonly description: string | undefined;
+  readonly machine: CallMachine | undefined;
+  readonly namedMachine: string | undefined;
+  readonly notRun: MachineNotRun | undefined;
+}
+
+interface MachineCommandView extends MachineCallBase {
+  readonly kind: typeof CALL_KIND.MACHINE_COMMAND;
+}
+
+interface ComputerCallView extends MachineCallBase {
+  readonly kind: typeof CALL_KIND.COMPUTER;
+  readonly appIcon: string | undefined;
+}
+
+type SetupCallKind =
+  | typeof CALL_KIND.READ_SANDBOX_SETUP
+  | typeof CALL_KIND.EDIT_SANDBOX_SETUP
+  | typeof CALL_KIND.EDIT_RUN_ACTION;
+
+interface RefusableCallView extends CallBase {
+  readonly kind:
+    | typeof CALL_KIND.BROWSER
+    | typeof CALL_KIND.OPEN_PULL_REQUEST
+    | typeof CALL_KIND.PULL_REQUEST_EVIDENCE
+    | typeof CALL_KIND.SLACK_MESSAGE
+    | SetupCallKind;
+  readonly description: string | undefined;
+  readonly refused: boolean;
+}
+
+interface FileCallView extends CallBase {
+  readonly kind: typeof CALL_KIND.READ_FILE | typeof CALL_KIND.WRITE_FILE | typeof CALL_KIND.EDIT;
+  readonly files: readonly string[];
+}
+
+interface WebPageCallView extends CallBase {
+  readonly kind: typeof CALL_KIND.WEB_PAGE;
+  readonly page: string;
+}
+
+interface IntegrationCallView extends CallBase {
+  readonly kind: typeof CALL_KIND.MCP_TOOL | typeof CALL_KIND.SEARCH_TOOLS;
+  readonly provider: IntegrationProvider | undefined;
+  readonly server: string | undefined;
+  readonly account: string | undefined;
+  readonly connection: string | undefined;
+}
+
+interface ReactionCallView extends CallBase {
+  readonly kind:
+    | typeof CALL_KIND.SLACK_REACT
+    | typeof CALL_KIND.CHAT_REACT
+    | typeof CALL_KIND.AGENT_REACT;
+  readonly reaction: string | undefined;
+}
+
+type KeyedCallView =
+  | DescribedCallView
+  | MachineCommandView
+  | ComputerCallView
+  | RefusableCallView
+  | FileCallView
+  | WebPageCallView
+  | IntegrationCallView
+  | ReactionCallView;
+
+interface PlainCallView extends CallBase {
+  readonly kind: Exclude<CallKind, KeyedCallView["kind"]>;
+}
+
+export type ToolCallView = KeyedCallView | PlainCallView;
+
+export function callDescription(view: ToolCallView): string | undefined {
+  return "description" in view ? view.description : undefined;
+}
+
+export function spelledCallView(kind: CallKind, said: CallBase): ToolCallView {
+  switch (kind) {
+    case CALL_KIND.COMMAND:
+    case CALL_KIND.SEARCH:
+      return { ...said, kind, description: undefined };
+    case CALL_KIND.MACHINE_COMMAND:
+      return {
+        ...said,
+        kind,
+        description: undefined,
+        machine: undefined,
+        namedMachine: undefined,
+        notRun: undefined,
+      };
+    case CALL_KIND.COMPUTER:
+      return {
+        ...said,
+        kind,
+        description: undefined,
+        machine: undefined,
+        namedMachine: undefined,
+        notRun: undefined,
+        appIcon: undefined,
+      };
+    case CALL_KIND.BROWSER:
+    case CALL_KIND.OPEN_PULL_REQUEST:
+    case CALL_KIND.PULL_REQUEST_EVIDENCE:
+    case CALL_KIND.SLACK_MESSAGE:
+    case CALL_KIND.READ_SANDBOX_SETUP:
+    case CALL_KIND.EDIT_SANDBOX_SETUP:
+    case CALL_KIND.EDIT_RUN_ACTION:
+      return { ...said, kind, description: undefined, refused: false };
+    case CALL_KIND.READ_FILE:
+    case CALL_KIND.WRITE_FILE:
+    case CALL_KIND.EDIT:
+      return { ...said, kind, files: [] };
+    case CALL_KIND.WEB_PAGE:
+      return { ...said, kind, page: "" };
+    case CALL_KIND.MCP_TOOL:
+    case CALL_KIND.SEARCH_TOOLS:
+      return {
+        ...said,
+        kind,
+        provider: undefined,
+        server: undefined,
+        account: undefined,
+        connection: undefined,
+      };
+    case CALL_KIND.SLACK_REACT:
+    case CALL_KIND.CHAT_REACT:
+    case CALL_KIND.AGENT_REACT:
+      return { ...said, kind, reaction: undefined };
+    default:
+      return { ...said, kind };
+  }
 }
 
 const ESCAPE = String.fromCharCode(27);
@@ -890,16 +1016,12 @@ function openedPullRequestView(
   return {
     kind: CALL_KIND.OPEN_PULL_REQUEST,
     subject: number === undefined ? title : `#${number} ${title}`,
-    ...(reason === undefined ? undefined : { description: PULL_REQUEST_REFUSED, refused: true }),
+    description: reason === undefined ? undefined : PULL_REQUEST_REFUSED,
+    refused: reason !== undefined,
     input: input === undefined ? textBlock("") : jsonBlock(input),
     output: answerOrReason(output, reason),
   };
 }
-
-type SetupCallKind =
-  | typeof CALL_KIND.READ_SANDBOX_SETUP
-  | typeof CALL_KIND.EDIT_SANDBOX_SETUP
-  | typeof CALL_KIND.EDIT_RUN_ACTION;
 
 const SETUP_CALL_REFUSED = {
   [CALL_KIND.READ_SANDBOX_SETUP]: "Couldn't read the cloud setup",
@@ -920,9 +1042,8 @@ function setupCallView(
   return {
     kind,
     subject: "",
-    ...(reason === undefined
-      ? undefined
-      : { description: SETUP_CALL_REFUSED[kind], refused: true }),
+    description: reason === undefined ? undefined : SETUP_CALL_REFUSED[kind],
+    refused: reason !== undefined,
     input: input === undefined ? textBlock("") : jsonBlock(input),
     output: answerOrReason(output, reason),
   };
@@ -940,7 +1061,8 @@ function pullRequestEvidenceView(
   return {
     kind: CALL_KIND.PULL_REQUEST_EVIDENCE,
     subject: number === undefined ? "" : `#${number}`,
-    ...(reason === undefined ? undefined : { description: EVIDENCE_REFUSED, refused: true }),
+    description: reason === undefined ? undefined : EVIDENCE_REFUSED,
+    refused: reason !== undefined,
     input: input === undefined ? textBlock("") : jsonBlock(input),
     output: answerOrReason(output, reason),
   };
@@ -957,24 +1079,32 @@ function slackMessageView(
   return {
     kind: CALL_KIND.SLACK_MESSAGE,
     subject: messageWords(input) ?? "",
-    ...(reason === undefined ? undefined : { description: SLACK_MESSAGE_REFUSED, refused: true }),
+    description: reason === undefined ? undefined : SLACK_MESSAGE_REFUSED,
+    refused: reason !== undefined,
     input: input === undefined ? textBlock("") : jsonBlock(input),
     output: answerOrReason(output, reason),
   };
 }
 
-function namedCall(
-  kind: CallKind,
+function namedParts(
   input: WireValue | undefined,
   output: WireValue | undefined,
   field: string | undefined,
-): ToolCallView {
+): CallBase {
   return {
-    kind,
     subject: field === undefined ? "" : (stringAt(input, field) ?? ""),
     input: input === undefined ? textBlock("") : jsonBlock(input),
     output: output === undefined ? undefined : jsonBlock(output),
   };
+}
+
+function namedCall(
+  kind: PlainCallView["kind"],
+  input: WireValue | undefined,
+  output: WireValue | undefined,
+  field: string | undefined,
+): PlainCallView {
+  return { kind, ...namedParts(input, output, field) };
 }
 
 const LOOK_WRITTEN = "written";
@@ -998,7 +1128,7 @@ function lookCall(input: WireValue | undefined, output: WireValue | undefined): 
 }
 
 function answeredAgentCall(
-  kind: CallKind,
+  kind: PlainCallView["kind"],
   input: WireValue | undefined,
   output: WireValue | undefined,
 ): ToolCallView {
@@ -1008,7 +1138,7 @@ function answeredAgentCall(
 }
 
 function answeredCall(
-  kind: CallKind,
+  kind: PlainCallView["kind"],
   input: WireValue | undefined,
   output: WireValue | undefined,
   answered: string,
@@ -1020,7 +1150,7 @@ function answeredCall(
 }
 
 function issueCall(
-  kind: CallKind,
+  kind: PlainCallView["kind"],
   input: WireValue | undefined,
   output: WireValue | undefined,
 ): ToolCallView {
@@ -1036,13 +1166,13 @@ function issueCall(
   return { ...namedCall(kind, input, output, undefined), subject: answered ?? asked };
 }
 
-function commentUpdateKind(input: WireValue | undefined): CallKind {
+function commentUpdateKind(input: WireValue | undefined): PlainCallView["kind"] {
   const resolved = isRecord(input) ? input.resolved : undefined;
 
   return resolved === false ? CALL_KIND.REOPEN_THREAD : CALL_KIND.RESOLVE_THREAD;
 }
 
-function agentUpdateKind(input: WireValue | undefined): CallKind {
+function agentUpdateKind(input: WireValue | undefined): PlainCallView["kind"] {
   const archived = isRecord(input) ? input.archived : undefined;
 
   if (archived === true) return CALL_KIND.ARCHIVE_AGENT;
@@ -1065,7 +1195,7 @@ function sharePortView(input: WireValue | undefined, output: WireValue | undefin
 }
 
 function reactionCall(
-  kind: CallKind,
+  kind: ReactionCallView["kind"],
   input: WireValue | undefined,
   output: WireValue | undefined,
   field: string,
@@ -1073,8 +1203,9 @@ function reactionCall(
   const written = stringAt(input, field);
 
   return {
-    ...namedCall(kind, input, output, field),
-    ...(written === undefined ? undefined : { reaction: emojiNameOf(written) }),
+    kind,
+    ...namedParts(input, output, field),
+    reaction: written === undefined ? undefined : emojiNameOf(written),
   };
 }
 
@@ -1155,7 +1286,7 @@ function remoteToolView(
         ? connectionName(remote.call.connection ?? remote.provider)
         : `${INTEGRATION_NAME[remote.provider]} · ${remote.call.account}`,
     connection: remote.call.connection ?? remote.provider,
-    ...(remote.call.account === undefined ? undefined : { account: remote.call.account }),
+    account: remote.call.account,
     provider: remote.provider,
     input: jsonBlock(remote.call.input),
     output: output === undefined ? undefined : jsonBlock(output),
@@ -1195,21 +1326,21 @@ function nativeMcpView(
   const call = nativeMcpCall(tool);
 
   if (call === undefined) return undefined;
-  const provider = integrationConnectionOf(call.connection)?.provider;
 
   return {
     kind: CALL_KIND.MCP_TOOL,
     subject: call.name,
     server: call.server,
     connection: call.connection,
-    ...(provider === undefined ? undefined : { provider }),
+    account: undefined,
+    provider: integrationConnectionOf(call.connection)?.provider,
     input: input === undefined ? textBlock("") : jsonBlock(input),
     output: output === undefined ? undefined : jsonBlock(output),
   };
 }
 
 function connectionCall(
-  kind: CallKind,
+  kind: IntegrationCallView["kind"],
   field: string,
   input: WireValue | undefined,
   output: WireValue | undefined,
@@ -1217,8 +1348,12 @@ function connectionCall(
   const connection = stringAt(input, "connection");
 
   return {
-    ...namedCall(kind, input, output, field),
-    ...(connection === undefined ? undefined : { server: connectionName(connection), connection }),
+    kind,
+    ...namedParts(input, output, field),
+    provider: undefined,
+    server: connection === undefined ? undefined : connectionName(connection),
+    account: undefined,
+    connection,
   };
 }
 
@@ -1242,16 +1377,17 @@ function delegateView({ input, output }: ToolRead): ToolCallView {
   };
 }
 
-const READ_SEARCH: ToolReader = ({ input, output }) => ({
-  kind: CALL_KIND.SEARCH,
-  subject: stringAt(input, "pattern") ?? "",
-  input: input === undefined ? textBlock("") : jsonBlock(input),
-  output: output === undefined ? undefined : wordsOutput(output, "content"),
-});
+function searchView({ input, output }: ToolRead, description: string | undefined): ToolCallView {
+  return {
+    kind: CALL_KIND.SEARCH,
+    subject: stringAt(input, "pattern") ?? "",
+    description,
+    input: input === undefined ? textBlock("") : jsonBlock(input),
+    output: output === undefined ? undefined : wordsOutput(output, "content"),
+  };
+}
 
 const FOUND_FILES = "Found files";
-
-const READ_GLOB: ToolReader = (call) => ({ ...READ_SEARCH(call), description: FOUND_FILES });
 
 const READ_WEB_SEARCH: ToolReader = ({ input, output }) => ({
   kind: CALL_KIND.WEB_SEARCH,
@@ -1415,10 +1551,10 @@ const AGENT_TOOL_VIEWS = {
     return {
       kind: CALL_KIND.MACHINE_COMMAND,
       subject: command,
-      ...(description === undefined ? undefined : { description }),
-      ...(machine === undefined ? undefined : { machine }),
-      ...(namedMachine === undefined ? undefined : { namedMachine }),
-      ...(notRun === undefined ? undefined : { notRun }),
+      description,
+      machine,
+      namedMachine,
+      notRun,
       input: { kind: TOOL_BLOCK.COMMAND, text: command },
       output: output === undefined ? undefined : machineCommandOutput(output),
     };
@@ -1432,18 +1568,17 @@ const AGENT_TOOL_VIEWS = {
         ? computerCallWords(action)
         : computerNotRunWords(action);
 
-    const icon = computerAppIcon(output);
     const machine = callMachineOf(output);
     const namedMachine = stringAt(input, "machine");
 
     return {
       kind: CALL_KIND.COMPUTER,
       subject: computerAppName(input, output) ?? "",
-      ...(description === undefined ? undefined : { description }),
-      ...(machine === undefined ? undefined : { machine }),
-      ...(namedMachine === undefined ? undefined : { namedMachine }),
-      ...(notRun === undefined ? undefined : { notRun }),
-      ...(icon === undefined ? undefined : { appIcon: icon }),
+      description,
+      machine,
+      namedMachine,
+      notRun,
+      appIcon: computerAppIcon(output),
       input: jsonBlock(input ?? {}),
       output: output === undefined ? undefined : computerOutput(output),
     };
@@ -1455,8 +1590,8 @@ const AGENT_TOOL_VIEWS = {
     return {
       kind: CALL_KIND.BROWSER,
       subject: words === undefined ? "" : (tab ?? ""),
-      ...(words === undefined ? undefined : { description: words }),
-      ...(stringAt(output, "status") === BROWSER_NOT_RUN ? { refused: true } : undefined),
+      description: words,
+      refused: stringAt(output, "status") === BROWSER_NOT_RUN,
       input: input === undefined ? textBlock("") : jsonBlock(input),
       output: output === undefined ? undefined : browserOutput(output),
     };
@@ -1477,7 +1612,7 @@ const AGENT_TOOL_VIEWS = {
     return {
       kind: CALL_KIND.COMMAND,
       subject: command,
-      ...(description === undefined ? undefined : { description }),
+      description,
       input: { kind: TOOL_BLOCK.COMMAND, text: command },
       output: output === undefined ? undefined : commandOutput(output),
     };
@@ -1496,8 +1631,8 @@ const AGENT_TOOL_VIEWS = {
     input: textBlock(stringAt(input, "content") ?? ""),
     output: output === undefined ? undefined : wordsOutput(output, "path"),
   }),
-  [AGENT_TOOL.GLOB]: READ_GLOB,
-  [AGENT_TOOL.GREP]: READ_SEARCH,
+  [AGENT_TOOL.GLOB]: (call) => searchView(call, FOUND_FILES),
+  [AGENT_TOOL.GREP]: (call) => searchView(call, undefined),
   [AGENT_TOOL.APPLY_PATCH]: ({ input, output }) => {
     const patchText = stringAt(input, "patchText") ?? "";
     const paths = patchPaths(patchText);
