@@ -10,6 +10,7 @@ import {
   pgTable,
   primaryKey,
   text,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import { createdAt } from "./_helpers.js";
@@ -53,6 +54,9 @@ export const claudeSessionEntries = pgTable(
     index("claude_session_entries_opens_idx")
       .on(table.conversationId, table.sessionId)
       .where(sql`${table.opens}`),
+    uniqueIndex("claude_session_entries_uuid")
+      .on(table.conversationId, table.projectKey, table.sessionId, table.subpath, table.entryUuid)
+      .where(sql`${table.entryUuid} is not null`),
   ],
 );
 

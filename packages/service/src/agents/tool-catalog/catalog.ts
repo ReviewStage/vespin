@@ -507,8 +507,10 @@ const SETUP_WRITE = { ...PUBLIC_ONLY, gates: [TOOL_GATE.SETUP_MANAGER] } as cons
 const CATALOG = [
   served(
     INBOX_TOOLS.POST,
-    (admitted, input, { sandbox }) =>
-      runAgentInbox(admitted, { tool: INBOX_TOOL.POST, input, sandbox }),
+    (admitted, input, { sandbox, callKey }) =>
+      Effect.flatMap(callKey, (clientKey) =>
+        runAgentInbox(admitted, { tool: INBOX_TOOL.POST, input, sandbox, clientKey }),
+      ),
     {
       ...OWN_THREADS_LOADED,
       linkedKeys: POSTED_BODY,

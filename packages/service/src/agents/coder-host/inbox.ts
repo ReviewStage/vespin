@@ -90,6 +90,7 @@ import {
   postInboxThreadWithReplaced,
   readInboxItem,
   readInboxItemHome,
+  repeatedInboxPost,
   storedOf,
 } from "../../inbox/inbox-store.js";
 import { pushThreadPost, pushThreadSettled } from "../../push/inbox-pushes.js";
@@ -1340,14 +1341,12 @@ function postReady(
   agent: ThreadPoster,
   key: string,
   ready: ReadyPost,
-  onChatRow = false,
-  cause?: WorkCause,
+  by: { readonly clientKey: string } | { readonly onChatRow: true; readonly cause?: WorkCause },
 ): Effect.Effect<InboxWriteResult, StoreFailure | BlobStoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const thread = {
       ...threadPost({ ...ready.post, key }, ready.place, ready.options),
-      onChatRow,
-      ...(cause === undefined ? undefined : { cause }),
+      ...by,
     };
 
     const posted = yield* postInboxThreadWithReplaced(
@@ -1358,7 +1357,9 @@ function postReady(
     );
 
     if (Result.isFailure(posted)) return inboxRejected(storeRefusal(posted.failure));
-    const { item, replaced, waitedOn } = posted.success;
+    const { item, replaced, waitedOn, repeated } = posted.success;
+
+    if (repeated) return yield* written(agent, item);
     const { taskId } = agent;
 
     if (waitedOn !== null && waitedOn !== item.waitsOn?.userId) {
@@ -1395,6 +1396,7 @@ export function postToInbox(
   agent: ThreadPoster,
   input: UnparsedWireValue,
   sandbox: InboxSandboxDoor,
+  clientKey: string,
 ): Effect.Effect<InboxWriteResult, never, DatabaseServices> {
   const read = readPost(input);
 
@@ -1405,12 +1407,17 @@ export function postToInbox(
     const standing =
       post.ask === undefined ? undefined : yield* openAskStanding(agent, key, post.replaces);
 
+    const repeated = yield* repeatedInboxPost(agent, key, clientKey);
+
+    if (Option.isSome(repeated)) return yield* written(agent, repeated.value);
+
     if (standing !== undefined) return inboxRejected(standing);
+
     const ready = yield* readyPost(agent, input, post, key, sandbox);
 
     if (Result.isFailure(ready)) return inboxRejected(ready.failure);
 
-    return yield* postReady(agent, key, ready.success);
+    return yield* postReady(agent, key, ready.success, { clientKey });
   }).pipe(
     withAttachmentUploads,
     Effect.tapError(logStoreFailure),
@@ -1441,7 +1448,10 @@ export function postChatAsk(
   return Effect.flatMap(agentInboxItemOfKey(agent, messageId), (standing) =>
     Option.isSome(standing)
       ? written(agent, standing.value)
-      : postReady(agent, messageId, ready, true, cause),
+      : postReady(agent, messageId, ready, {
+          onChatRow: true,
+          ...(cause === undefined ? undefined : { cause }),
+        }),
   );
 }
 

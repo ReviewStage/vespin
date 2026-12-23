@@ -234,6 +234,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
                 body: "Have a look.",
               }),
               noSandbox,
+              randomUUID(),
             );
             const [item] = yield* taskInboxItems(userId, poster.taskId);
             assert.ok(item);

@@ -853,6 +853,7 @@ it.layer(getTestDB())("a member's live activity", (it) => {
             poster,
             unparsedWire({ to: person(to), key: "base", body: "Rebase onto main?", ...thread }),
             noSandbox,
+            randomUUID(),
           );
 
         yield* posted(maker, { title: "Which base?", ask: { type: INBOX_ASK.ANSWER } });

@@ -21,6 +21,7 @@ import { TURN_ORIGIN, TURN_STATUS, type TurnStatus } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Clock, Duration, Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
+import { expect } from "vitest";
 import { Database, type DatabaseServices, type StoreFailure } from "../../core/query.js";
 import { LATER_SUBJECT } from "../../later-vocabulary.js";
 import { accountSoundChoice } from "../../schemas/account-sound.js";
@@ -791,6 +792,36 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           assert.deepEqual(yield* listProviderKeyRows(owner, ownerWorkspace, API_KEY), []);
           assert.deepEqual(yield* listProviderKeyRows(other, otherWorkspace, CHATGPT_OAUTH), []);
         }),
+    );
+
+    it.effect("two first saves of one plan at once keep one row", () =>
+      Effect.gen(function* () {
+        const { owner, ownerWorkspace } = yield* openKeyAccounts;
+        const { CLAUDE_SETUP_TOKEN } = PROVIDER_KEY_KIND;
+
+        const save = (seal: string) =>
+          saveProviderKey(
+            owner,
+            ownerWorkspace,
+            PROVIDER_KEY_PROVIDER.ANTHROPIC,
+            CLAUDE_SETUP_TOKEN,
+            sealed(seal),
+            "sk-ant-oat…",
+            null,
+            new Date(1_000),
+          );
+
+        const [first, second] = yield* Effect.all([save("first"), save("second")], {
+          concurrency: "unbounded",
+        });
+
+        expect(second).toBe(first);
+        expect(
+          (yield* listProviderKeyRows(owner, ownerWorkspace, CLAUDE_SETUP_TOKEN)).map(
+            (row) => row.id,
+          ),
+        ).toEqual([first]);
+      }),
     );
 
     it.effect(

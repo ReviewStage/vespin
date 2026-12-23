@@ -188,6 +188,7 @@ const insertEntries = SqlSchema.findAll({
             blobBytes: blobKeys.length === 0 ? null : blobBytes,
           })),
         )
+        .onConflictDoNothing()
         .returning({ id: claudeSessionEntries.id, entryUuid: claudeSessionEntries.entryUuid }),
     );
   },
@@ -420,38 +421,41 @@ const copyEntries = SqlSchema.void({
     upTo,
   }) =>
     Database.use((db) =>
-      db.insert(claudeSessionEntries).select((qb) =>
-        qb
-          .select({
-            conversationId: sql<string>`${conversationId}::uuid`.as("conversation_id"),
-            projectKey:
-              projectKey === null
-                ? claudeSessionEntries.projectKey
-                : sql<string>`case when ${inArray(claudeSessionEntries.projectKey, [...keptProjects])} then ${claudeSessionEntries.projectKey} else ${projectKey}::text end`.as(
-                    "project_key",
-                  ),
-            sessionId: claudeSessionEntries.sessionId,
-            subpath: claudeSessionEntries.subpath,
-            entry: claudeSessionEntries.entry,
-            opens: claudeSessionEntries.opens,
-            resumeRole: claudeSessionEntries.resumeRole,
-            entryUuid: claudeSessionEntries.entryUuid,
-            blobKeys: claudeSessionEntries.blobKeys,
-            blobBytes: claudeSessionEntries.blobBytes,
-            createdAt: claudeSessionEntries.createdAt,
-          })
-          .from(claudeSessionEntries)
-          .innerJoin(conversations, eq(conversations.id, claudeSessionEntries.conversationId))
-          .where(
-            and(
-              ownConversation(sourceUserId, sourceConversationId),
-              gt(claudeSessionEntries.id, after),
-              lte(claudeSessionEntries.id, upTo),
-            ),
-          )
-          .orderBy(asc(claudeSessionEntries.id))
-          .for("share", { of: claudeSessionEntries }),
-      ),
+      db
+        .insert(claudeSessionEntries)
+        .select((qb) =>
+          qb
+            .select({
+              conversationId: sql<string>`${conversationId}::uuid`.as("conversation_id"),
+              projectKey:
+                projectKey === null
+                  ? claudeSessionEntries.projectKey
+                  : sql<string>`case when ${inArray(claudeSessionEntries.projectKey, [...keptProjects])} then ${claudeSessionEntries.projectKey} else ${projectKey}::text end`.as(
+                      "project_key",
+                    ),
+              sessionId: claudeSessionEntries.sessionId,
+              subpath: claudeSessionEntries.subpath,
+              entry: claudeSessionEntries.entry,
+              opens: claudeSessionEntries.opens,
+              resumeRole: claudeSessionEntries.resumeRole,
+              entryUuid: claudeSessionEntries.entryUuid,
+              blobKeys: claudeSessionEntries.blobKeys,
+              blobBytes: claudeSessionEntries.blobBytes,
+              createdAt: claudeSessionEntries.createdAt,
+            })
+            .from(claudeSessionEntries)
+            .innerJoin(conversations, eq(conversations.id, claudeSessionEntries.conversationId))
+            .where(
+              and(
+                ownConversation(sourceUserId, sourceConversationId),
+                gt(claudeSessionEntries.id, after),
+                lte(claudeSessionEntries.id, upTo),
+              ),
+            )
+            .orderBy(asc(claudeSessionEntries.id))
+            .for("share", { of: claudeSessionEntries }),
+        )
+        .onConflictDoNothing(),
     ),
 });
 
@@ -643,11 +647,7 @@ function resolvedCompactions(
 
       return Option.isNone(preserved)
         ? Effect.void
-        : resolveCompaction({ id: row.id, preserved: preserved.value }).pipe(
-            Effect.catch(() =>
-              Effect.logWarning("a compaction's resume start was not stored; it resumes whole"),
-            ),
-          );
+        : resolveCompaction({ id: row.id, preserved: preserved.value });
     },
     { discard: true },
   );
@@ -671,19 +671,27 @@ export function appendSessionEntries(
 ): EntryEffect<void> {
   if (entries.length === 0) return Effect.void;
 
-  return Effect.gen(function* () {
-    const own = yield* findConversation({ userId, conversationId });
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.gen(function* () {
+        const own = yield* findConversation({ userId, conversationId });
 
-    if (Option.isNone(own)) return;
-    const inserted = yield* insertEntries({ ...keyFields(userId, conversationId, key), entries });
+        if (Option.isNone(own)) return;
 
-    if (key.subpath === undefined) {
-      yield* resolvedCompactions(
-        inserted,
-        entries.map((write) => write.entry),
-      );
-    }
-  });
+        const inserted = yield* insertEntries({
+          ...keyFields(userId, conversationId, key),
+          entries,
+        });
+
+        if (key.subpath === undefined) {
+          yield* resolvedCompactions(
+            inserted,
+            entries.map((write) => write.entry),
+          );
+        }
+      }),
+    ),
+  );
 }
 
 function storedEntry(row: {
