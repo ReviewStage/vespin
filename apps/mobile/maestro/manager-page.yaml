@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [managers, pages]
 ---
 - launchApp:
     clearState: true
