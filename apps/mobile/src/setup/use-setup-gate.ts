@@ -23,6 +23,7 @@ import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useTaskListHoldsAnyTask } from "../tasks/task-windows.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
+import { useStoredSetupPlace } from "./setup-place.js";
 
 const selectListRead = (state: AppStateSnapshot) => state.tasks.listStatus === TASKS_READ.READY;
 
@@ -56,8 +57,9 @@ export function useSetupGate(signedIn: boolean): UseSetupGateResult {
   const listed = useTaskListHoldsAnyTask();
 
   const finished = settings?.setupFinished === true;
+  const localPlace = useStoredSetupPlace(accountId);
 
-  const keptPlace = setupPlaceFrom(settings?.setupPlace) !== undefined;
+  const keptPlace = localPlace !== undefined || setupPlaceFrom(settings?.setupPlace) !== undefined;
   const started = accountId !== undefined && (startedHere === accountId || keptPlace);
 
   const fresh =
