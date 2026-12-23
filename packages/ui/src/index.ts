@@ -110,8 +110,6 @@ export * from "./components/code-card/code-editor.js";
 
 export * from "./components/code-card/code-preview.js";
 
-export * from "./components/code-card/file-code-card.js";
-
 export * from "./components/collection-page/collection-page.js";
 
 export * from "./components/combobox/combobox.js";
@@ -265,8 +263,6 @@ export * from "./components/list-row/list-row-hint.js";
 export * from "./components/mac-app-card/mac-app-card.js";
 
 export * from "./components/mac-download-link/mac-download-link.js";
-
-export * from "./components/machine-card/machine-card.js";
 
 export * from "./components/mark-strip/mark-strip.js";
 
@@ -441,8 +437,6 @@ export * from "./components/secret-field/secret-field.js";
 export * from "./components/selection/selection-bar.js";
 
 export * from "./components/selection/selection-menu.js";
-
-export * from "./components/selection/selection-picker.js";
 
 export * from "./components/selection/selection-region.js";
 

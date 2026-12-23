@@ -312,7 +312,6 @@ const PAGE_PATTERNS = {
     "collection-page-inset",
     "detail-page-end",
     "detail-page-inset",
-    "public-media-reach",
     "public-page-end",
     "public-page-start",
     "settings-row-compact",
@@ -325,8 +324,7 @@ const PAGE_PATTERNS = {
     "settings-row-words-inset",
     "state-row-inset",
   ],
-  radius: ["public-media"],
-  shadow: ["auth-badge", "auth-card", "public-media"],
+  shadow: ["auth-badge", "auth-card"],
   container: [
     "auth-card",
     "collection-page",
@@ -486,7 +484,6 @@ const merge = extendTailwindMerge({
         ...ROWS_NAVIGATION.radius,
         ...PANEL_SHELL.radius,
         ...CHIPS_MEDIA.radius,
-        ...PAGE_PATTERNS.radius,
       ],
       shadow: [
         "dialog",

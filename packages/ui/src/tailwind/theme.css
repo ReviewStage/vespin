@@ -638,7 +638,6 @@
     auto-fill,
     minmax(max(min(160px, 100%), calc((100% - 2 * var(--ui-block-gap)) / 3)), 1fr)
   );
-  --grid-template-columns-machine-cards: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
   --grid-template-columns-section-icons: repeat(10, minmax(0, 1fr));
   --color-actor-tile: color-mix(in srgb, var(--ui-color-ink) 10%, var(--ui-color-ground));
   --color-actor-stack-ground: var(--actor-stack-ground, var(--ui-color-ground));
@@ -837,10 +836,6 @@
   --z-index-public-page-banner: 40;
   --color-public-page-banner: color-mix(in srgb, var(--ui-color-ground) 85%, transparent);
   --blur-public-page-banner: 12px;
-  --spacing-public-media-reach: calc(50% - min(960px / 2, 50cqw - var(--ui-page-inset)));
-  --radius-public-media: var(--ui-radius-14);
-  --shadow-public-media:
-    0 20px 25px -5px var(--ui-color-shadow-soft), 0 8px 10px -6px var(--ui-color-shadow-soft);
   --container-auth-card: 430px;
   --shadow-auth-card: 0 24px 80px var(--ui-color-shadow-soft);
   --spacing-auth-ring: 56px;

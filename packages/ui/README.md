@@ -158,7 +158,7 @@ by the shadcn CLI (style `base-nova`, base `base`) and drawn in the Tailwind
 theme above; the `@repo/ui` component an app imports wraps it. Moved so far:
 `Switch`; `Menu` and its submenus, on Base UI's menu (`useMenu`'s
 `contextMenu` stays a spread, the same menu hung at the pointer); and
-`Combobox` and `Calendar`, drawn in shadcn's combobox and calendar classes
+`ComboboxList` and `Calendar`, drawn in shadcn's combobox and calendar classes
 over engines of their own, since each one's caller owns what Base UI's
 combobox or react-day-picker would (the open list, its filter and
 highlight; a controlled `YYYY-MM-DD` month in UTC). What a component's
@@ -231,8 +231,7 @@ which a strip's chosen tab is held to; a fold's frame and chevron; a
 toolbar's row, which the window's custom properties and a style
 query restyle; and every keyframe. A fold's summary takes its classes from
 its look in React, trimmed where a `DisclosureFrame` lays it out. The
-combobox's field wears shadcn's input classes (`INPUT_FIELD`,
-`INPUT_CONTROL`), and the last `.ui-text-field` is gone.
+last `.ui-text-field` is gone.
 
 The content and text components are drawn the same way: `Text` and
 `TextLink` read one table of the type roles' utilities
@@ -383,10 +382,10 @@ What the barrel holds (`src/index.ts`):
 | Type and layout | `Text`, `Stack`, `Inline`, `ScrollArea`, `Card`, `Prose`, `FileText`, `GlyphSlot` |
 | Actions | `Button`, `IconButton`, `ButtonLink`, `FoldingButton`, `RetryButton`, `MoreButton` (a header's ⋯; a row's is `ListRow`'s `menu`), `Chip`, `AttachmentChip`, `InlineRef`, `NavItem`, `NavItemLink` |
 | Press shortcuts | `HoldPress`, `MarkStrip`, `CommandLink`: a pointer's second way in beside a control's own (a held press, a strip standing for a hidden rail, a ⌘-click) |
-| Entry | `FormField` (with `LengthCounter`), `TextField`, `TextArea`, `SearchField`, `Checkbox`, `ChoiceList`, `Switch` (and `LabeledSwitch`, with its name beside it), `ChoiceBar` (with `CountPart`, `linesCount`), `Combobox` (with `ComboboxList`, `ComboboxListBox`, `ComboboxOptionItem`), `Calendar` |
+| Entry | `FormField` (with `LengthCounter`), `TextField`, `TextArea`, `SearchField`, `Checkbox`, `ChoiceList`, `Switch`, `ChoiceBar` (with `CountPart`, `linesCount`), `ComboboxList` (with `useComboboxField`, `ComboboxListBox`, `ComboboxOptionItem`), `Calendar` |
 | Status | `Badge`, `Avatar`, `Spinner`, `BusyLabel`, `SavedTick`, `Skeleton`, `EmptyState`, `ErrorState`, `NoteLine` |
 | Overlays | `Dialog`, `ConfirmDialog` (with `useConfirmDialog`), `AnchoredPopover`, `Menu` (with `useMenu`), `TooltipPill`, `TooltipCard`, `HoverCard` |
-| Patterns | `Toolbar` (a workspace's top bar, with `NotFound` under it), `PageHeader` (a document's own, which `SettingsPage`, `CollectionPage`, and `DetailPage` head themselves with), `SettingsRow` (with `SettingsLinkRow`, a row that opens a page), `SettingsSection` (with `SettingsRowsSkeleton`, `SettingsSectionsSkeleton`), `SettingsPage`, `ListRow`, `CollectionPage`, `DetailPage`, `AuthPage`, `PublicPage` (with `PublicSection`, `PublicMedia`), `SidebarCard` (a card in a sidebar's foot over a looping clip, such as a tip or an announcement) |
+| Patterns | `Toolbar` (a workspace's top bar, with `NotFound` under it), `PageHeader` (a document's own, which `SettingsPage`, `CollectionPage`, and `DetailPage` head themselves with), `SettingsRow` (with `SettingsLinkRow`, a row that opens a page), `SettingsSection` (with `SettingsRowsSkeleton`, `SettingsSectionsSkeleton`), `SettingsPage`, `ListRow`, `CollectionPage`, `DetailPage`, `AuthPage`, `PublicPage` (with `PublicSection`), `SidebarCard` (a card in a sidebar's foot over a looping clip, such as a tip or an announcement) |
 | Brand | `ProductMark`, the glyphs (`face/glyphs.tsx`), `ProviderMark` |
 
 Each component's design comment, at the top of its `.tsx`, says what it owns

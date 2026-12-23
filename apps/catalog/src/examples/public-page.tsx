@@ -7,7 +7,6 @@ import {
   PUBLIC_PAGE_WIDTH,
   PUBLIC_SECTIONS,
   PUBLIC_TITLE,
-  PublicMedia,
   PublicPage,
   PublicSection,
   ScrollArea,
@@ -93,9 +92,6 @@ function Landing(): React.JSX.Element {
           <Button variant={BUTTON_VARIANT.PRIMARY}>Download for Mac</Button>
           <Button variant={BUTTON_VARIANT.OUTLINE}>View on GitHub</Button>
         </Inline>
-        <PublicMedia>
-          <div className="catalog-public-media" role="img" aria-label="A recording's frame" />
-        </PublicMedia>
       </PublicSection>
       <Sections />
     </PublicPage>

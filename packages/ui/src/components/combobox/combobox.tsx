@@ -19,9 +19,7 @@ import {
   COMBOBOX_ITEM_LEAD,
   COMBOBOX_ITEM_TALL,
   COMBOBOX_LIST,
-  COMBOBOX_WELL,
 } from "../../shadcn/combobox.js";
-import { INPUT_CONTROL, INPUT_FIELD } from "../../shadcn/input.js";
 import { ANNOUNCE, useAnnounce } from "../announcer/announcer.js";
 import { BUTTON_LIGHT, BUTTON_SIZE } from "../button/button.js";
 import { MoreButton } from "../more-button/more-button.js";
@@ -34,7 +32,7 @@ import {
   VirtualRows,
   type VirtualRowsHandle,
 } from "../virtual-rows/virtual-rows.js";
-import { type ComboboxField, useComboboxField } from "./use-combobox-field.js";
+import type { ComboboxField } from "./use-combobox-field.js";
 
 export const COMBOBOX_LIST_HEIGHT = {
   CAPPED: "capped",
@@ -451,99 +449,6 @@ export function ComboboxList({
       {note === undefined || note === null ? null : (
         <div className={cn("ui-combobox-note", COMBOBOX_EMPTY, "flex-col gap-ui-4")}>{note}</div>
       )}
-    </div>
-  );
-}
-
-export function Combobox({
-  label,
-  listLabel,
-  value,
-  onChange,
-  groups,
-  open,
-  active,
-  onActiveChange,
-  onChoose,
-  onEnter,
-  onEscape,
-  placeholder,
-  disabled,
-  maxLength,
-  spellCheck,
-  keyShortcuts,
-  ref,
-}: {
-  label: string;
-  listLabel: string;
-  value: string;
-  onChange: (value: string) => void;
-  groups: readonly ComboboxGroup[];
-  open: boolean;
-  active: number;
-  onActiveChange: (active: number) => void;
-  onChoose: (index: number, option: ComboboxOption) => void;
-  onEnter?: (() => void) | undefined;
-  onEscape?: (() => void) | undefined;
-  placeholder?: string | undefined;
-  disabled?: boolean | undefined;
-  maxLength?: number | undefined;
-  spellCheck?: boolean | undefined;
-  keyShortcuts?: string | undefined;
-  ref?: Ref<HTMLInputElement> | undefined;
-}): React.JSX.Element {
-  const listId = useId();
-  const options = groups.flatMap((group) => group.options);
-  const shown = open && options.length > 0;
-  const at = Math.min(Math.max(active, 0), options.length - 1);
-
-  const choose = (index: number) => {
-    const option = options[index];
-
-    if (option !== undefined) onChoose(index, option);
-  };
-
-  const keys = useComboboxField({
-    open: shown,
-    active: at,
-    count: options.length,
-    controls: listId,
-    activeId: comboboxOptionId(listId, at),
-    onActiveChange,
-    onChoose: choose,
-    onEnter,
-    onEscape,
-  });
-
-  return (
-    <div className={cn("ui-combobox", COMBOBOX_WELL)} data-open={shown}>
-      <input
-        ref={ref}
-        type="text"
-        className={cn(INPUT_FIELD, INPUT_CONTROL, shown && "rounded-b-none")}
-        {...keys.field}
-        aria-label={label}
-        aria-keyshortcuts={keyShortcuts}
-        placeholder={placeholder}
-        disabled={disabled}
-        maxLength={maxLength}
-        autoCorrect="off"
-        autoCapitalize="off"
-        spellCheck={spellCheck}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        onKeyDown={keys.onKeyDown}
-      />
-      {shown ? (
-        <ComboboxList
-          id={listId}
-          label={listLabel}
-          groups={groups}
-          active={at}
-          onActiveChange={onActiveChange}
-          onChoose={onChoose}
-        />
-      ) : null}
     </div>
   );
 }

@@ -1,7 +1,5 @@
 import { type ReactNode, useId } from "react";
 import { said } from "../../said.js";
-import { CARD_LOOK, CARD_PADDING, Card } from "../card/card.js";
-import { EDGE_CLIP_LAYOUT, EdgeClip } from "../edge-clip/edge-clip.js";
 import { SiteFrame, SiteRule } from "../landing/site-frame.js";
 import { TEXT_VARIANT } from "../text/text.js";
 import { TextLink } from "../text-link/text-link.js";
@@ -71,18 +69,6 @@ export function PublicSection({
       ) : null}
       {children}
     </section>
-  );
-}
-
-export function PublicMedia({ children }: { children: ReactNode }): React.JSX.Element {
-  return (
-    <Card
-      look={CARD_LOOK.OUTLINE}
-      padding={CARD_PADDING.FLUSH}
-      className="ui-public-media mx-public-media-reach [*+&]:mt-ui-48"
-    >
-      <EdgeClip layout={EDGE_CLIP_LAYOUT.BLOCK}>{children}</EdgeClip>
-    </Card>
   );
 }
 
