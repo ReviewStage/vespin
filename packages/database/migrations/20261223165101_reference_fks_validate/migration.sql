@@ -1,5 +1,3 @@
--- The keys already hold for every new write, so what is left is rows whose parent was deleted before them.
--- Each gets what its key's ON DELETE would have done.
 DELETE FROM "memory_recall" WHERE "message_id" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "messages" WHERE "messages"."id" = "memory_recall"."message_id");
 --> statement-breakpoint
 UPDATE "memory" SET "message_id" = NULL WHERE "message_id" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "messages" WHERE "messages"."id" = "memory"."message_id");

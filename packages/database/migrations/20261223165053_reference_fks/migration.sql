@@ -1,6 +1,3 @@
--- Each key is added NOT VALID, so the locks last only for the catalog change; the next migration validates them.
--- Adding one locks its parent too, and "messages" and "device" are written constantly, so the locks are taken
--- together in short attempts, the busiest tables last, and a timed-out attempt lets go of all of them.
 SET LOCAL statement_timeout = '150s';
 --> statement-breakpoint
 DO $$
