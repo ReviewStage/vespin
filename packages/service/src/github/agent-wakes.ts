@@ -61,6 +61,7 @@ import { hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { readDelivery } from "../triggers/trigger-source.js";
 import type { GitHubApp, GitHubRepositoryToken } from "./github-app.js";
+import { GITHUB_WEBHOOK_EVENT } from "./github-webhook-event.js";
 import { type AutoMergeHold, pullRequestAutoMergeHold } from "./pull-request-merging.js";
 import {
   type GitHubReviewLineComment,
@@ -108,15 +109,6 @@ export interface AgentWake {
   readonly sha?: string | undefined;
   readonly reason?: string | undefined;
 }
-
-const WAKE_EVENT = {
-  PULL_REQUEST: "pull_request",
-  PULL_REQUEST_REVIEW: "pull_request_review",
-  ISSUE_COMMENT: "issue_comment",
-  CHECK_SUITE: "check_suite",
-  CHECK_RUN: "check_run",
-  STATUS: "status",
-} as const;
 
 const WAKE_ACTION = {
   SUBMITTED: "submitted",
@@ -566,7 +558,7 @@ export function checksCompletedWakeOf(
   now: number,
 ): AgentWake | undefined {
   switch (event) {
-    case WAKE_EVENT.CHECK_SUITE: {
+    case GITHUB_WEBHOOK_EVENT.CHECK_SUITE: {
       const read = readDelivery(CheckSuiteDeliverySchema, payload);
 
       if (Result.isFailure(read) || read.success.action !== WAKE_ACTION.COMPLETED) return undefined;
@@ -582,7 +574,7 @@ export function checksCompletedWakeOf(
       );
     }
 
-    case WAKE_EVENT.CHECK_RUN: {
+    case GITHUB_WEBHOOK_EVENT.CHECK_RUN: {
       const read = readDelivery(CheckRunDeliverySchema, payload);
 
       if (Result.isFailure(read) || read.success.action !== WAKE_ACTION.COMPLETED) return undefined;
@@ -603,7 +595,7 @@ export function checksCompletedWakeOf(
       );
     }
 
-    case WAKE_EVENT.STATUS: {
+    case GITHUB_WEBHOOK_EVENT.STATUS: {
       const read = readDelivery(StatusDeliverySchema, payload);
 
       if (Result.isFailure(read) || read.success.state === PENDING_STATE) return undefined;
@@ -630,15 +622,15 @@ export function agentWakeOf(
   now: number,
 ): AgentWake | undefined {
   switch (event) {
-    case WAKE_EVENT.PULL_REQUEST:
+    case GITHUB_WEBHOOK_EVENT.PULL_REQUEST:
       return dequeuedWake(payload, now) ?? closedWake(payload, now);
-    case WAKE_EVENT.PULL_REQUEST_REVIEW:
+    case GITHUB_WEBHOOK_EVENT.PULL_REQUEST_REVIEW:
       return reviewWake(payload, now);
-    case WAKE_EVENT.ISSUE_COMMENT:
+    case GITHUB_WEBHOOK_EVENT.ISSUE_COMMENT:
       return commentWake(payload, now);
-    case WAKE_EVENT.CHECK_SUITE:
+    case GITHUB_WEBHOOK_EVENT.CHECK_SUITE:
       return checkFailedWake(payload, now);
-    case WAKE_EVENT.STATUS:
+    case GITHUB_WEBHOOK_EVENT.STATUS:
       return statusFailedWake(payload, now);
     default:
       return undefined;

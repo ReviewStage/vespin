@@ -5,9 +5,8 @@ import { REVIEW_STATE } from "@repo/features/agent-wire";
 import type { UnparsedWireValue } from "@repo/wire";
 import { Effect, Predicate, Result, Schema } from "effect";
 import { readDelivery } from "../triggers/trigger-source.js";
+import { GITHUB_WEBHOOK_EVENT } from "./github-webhook-event.js";
 import { GITHUB_REVIEW_STATE } from "./pull-requests.js";
-
-const MILESTONE_EVENT = { REVIEW: "pull_request_review", CHECK_RUN: "check_run" } as const;
 
 const MILESTONE_ACTION = { SUBMITTED: "submitted", CREATED: "created" } as const;
 
@@ -54,7 +53,7 @@ export function checksStartedOf(
   event: string,
   payload: UnparsedWireValue,
 ): ChecksStarted | undefined {
-  if (event !== MILESTONE_EVENT.CHECK_RUN) return undefined;
+  if (event !== GITHUB_WEBHOOK_EVENT.CHECK_RUN) return undefined;
   const read = readDelivery(CheckRunCreatedSchema, payload);
 
   if (Result.isFailure(read)) return undefined;
@@ -82,7 +81,7 @@ export const reviewRecorded = /* @__PURE__ */ Effect.fnUntraced(function* (
   appLogin: string | undefined,
   now: number,
 ): Effect.fn.Return<void, StoreFailure, DatabaseServices> {
-  if (event !== MILESTONE_EVENT.REVIEW) return;
+  if (event !== GITHUB_WEBHOOK_EVENT.PULL_REQUEST_REVIEW) return;
   const read = readDelivery(ReviewSchema, payload);
 
   if (Result.isFailure(read)) return;

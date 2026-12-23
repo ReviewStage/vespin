@@ -21,6 +21,7 @@ import type { SandboxRegistry } from "@repo/sandbox";
 import { HTTP_METHOD, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
 import { send } from "@vercel/queue";
 import {
+  Cache,
   Clock,
   Config,
   ConfigProvider,
@@ -74,6 +75,7 @@ import { clearRevokedAuthorization, GitHubApp } from "./github-app.js";
 import { GITHUB_DELIVERY_READ } from "./github-delivery-read-bounds.js";
 import { setInstallationStatus } from "./github-installations.js";
 import { actOnGitHubMention, githubMentionOf, type MentionServices } from "./github-mentions.js";
+import { GITHUB_WEBHOOK_EVENT, HANDLED_WEBHOOK_EVENTS } from "./github-webhook-event.js";
 
 const GITHUB_WEBHOOK_PATH = "/api/github/webhook";
 
@@ -89,26 +91,11 @@ const signatureHolds = hmacVerifier({
   prefix: "sha256=",
 });
 
-const WEBHOOK_EVENT = {
-  PING: "ping",
-  PULL_REQUEST: "pull_request",
-  CHECK_SUITE: "check_suite",
-  STATUS: "status",
-  INSTALLATION: "installation",
-  INSTALLATION_REPOSITORIES: "installation_repositories",
-  APP_AUTHORIZATION: "github_app_authorization",
-  REPOSITORY: "repository",
-  PULL_REQUEST_REVIEW: "pull_request_review",
-  PULL_REQUEST_REVIEW_COMMENT: "pull_request_review_comment",
-  PULL_REQUEST_REVIEW_THREAD: "pull_request_review_thread",
-  ISSUE_COMMENT: "issue_comment",
-} as const;
-
 const PULL_REQUEST_EVENTS: ReadonlySet<string> = new Set([
-  WEBHOOK_EVENT.PULL_REQUEST,
-  WEBHOOK_EVENT.PULL_REQUEST_REVIEW,
-  WEBHOOK_EVENT.PULL_REQUEST_REVIEW_COMMENT,
-  WEBHOOK_EVENT.PULL_REQUEST_REVIEW_THREAD,
+  GITHUB_WEBHOOK_EVENT.PULL_REQUEST,
+  GITHUB_WEBHOOK_EVENT.PULL_REQUEST_REVIEW,
+  GITHUB_WEBHOOK_EVENT.PULL_REQUEST_REVIEW_COMMENT,
+  GITHUB_WEBHOOK_EVENT.PULL_REQUEST_REVIEW_THREAD,
 ]);
 
 const REPOSITORY_ACTION = {
@@ -131,12 +118,12 @@ const GRANT_CHANGE_ACTION = {
 } as const;
 
 const DRIVE_CHANGE_ACTIONS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
-  [WEBHOOK_EVENT.INSTALLATION, new Set<string>([GRANT_CHANGE_ACTION.DELETED])],
-  [WEBHOOK_EVENT.INSTALLATION_REPOSITORIES, new Set<string>([GRANT_CHANGE_ACTION.REMOVED])],
+  [GITHUB_WEBHOOK_EVENT.INSTALLATION, new Set<string>([GRANT_CHANGE_ACTION.DELETED])],
+  [GITHUB_WEBHOOK_EVENT.INSTALLATION_REPOSITORIES, new Set<string>([GRANT_CHANGE_ACTION.REMOVED])],
 ]);
 
 const MAC_SEED_CHANGE_ACTIONS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
-  [WEBHOOK_EVENT.INSTALLATION_REPOSITORIES, new Set<string>([GRANT_CHANGE_ACTION.ADDED])],
+  [GITHUB_WEBHOOK_EVENT.INSTALLATION_REPOSITORIES, new Set<string>([GRANT_CHANGE_ACTION.ADDED])],
 ]);
 
 const PULL_REQUEST_ACTIONS: ReadonlySet<string> = new Set([
@@ -156,6 +143,10 @@ const MAXIMUM_DELIVERY_BYTES = FUNCTION_BODY_LIMIT_BYTES;
 const MAXIMUM_AGENTS_PER_DELIVERY = 10;
 
 const READ_CONCURRENCY = 4;
+
+const EVENT_SPAN_ATTRIBUTE = "github.event";
+
+const NOTED_REPOSITORIES = { CAPACITY: 4_096, TTL: Duration.hours(1) } as const;
 
 const RepositorySchema = Schema.Struct({
   full_name: Schema.String,
@@ -261,7 +252,7 @@ function branchesOf(
 
 function deliveryTarget(event: string, payload: UnparsedWireValue): DeliveryTarget | undefined {
   switch (event) {
-    case WEBHOOK_EVENT.PULL_REQUEST: {
+    case GITHUB_WEBHOOK_EVENT.PULL_REQUEST: {
       const read = readDelivery(PullRequestDeliverySchema, payload);
 
       if (Result.isFailure(read) || !PULL_REQUEST_ACTIONS.has(read.success.action))
@@ -276,7 +267,7 @@ function deliveryTarget(event: string, payload: UnparsedWireValue): DeliveryTarg
       };
     }
 
-    case WEBHOOK_EVENT.CHECK_SUITE: {
+    case GITHUB_WEBHOOK_EVENT.CHECK_SUITE: {
       const read = readDelivery(CheckSuiteDeliverySchema, payload);
 
       if (Result.isFailure(read)) return undefined;
@@ -291,7 +282,7 @@ function deliveryTarget(event: string, payload: UnparsedWireValue): DeliveryTarg
       };
     }
 
-    case WEBHOOK_EVENT.STATUS: {
+    case GITHUB_WEBHOOK_EVENT.STATUS: {
       const read = readDelivery(StatusDeliverySchema, payload);
 
       if (Result.isFailure(read)) return undefined;
@@ -328,7 +319,7 @@ function pullRequestsMoved(
   }
 
   switch (event) {
-    case WEBHOOK_EVENT.ISSUE_COMMENT: {
+    case GITHUB_WEBHOOK_EVENT.ISSUE_COMMENT: {
       const read = readDelivery(IssueMovedSchema, payload);
 
       if (Result.isFailure(read) || read.success.issue.pull_request === undefined) {
@@ -338,7 +329,7 @@ function pullRequestsMoved(
       return { named: [{ number: read.success.issue.number }], move: PULL_REQUEST_MOVE.OVERVIEW };
     }
 
-    case WEBHOOK_EVENT.CHECK_SUITE: {
+    case GITHUB_WEBHOOK_EVENT.CHECK_SUITE: {
       const read = readDelivery(CheckSuiteMovedSchema, payload);
 
       if (Result.isFailure(read)) return undefined;
@@ -354,7 +345,7 @@ function pullRequestsMoved(
       };
     }
 
-    case WEBHOOK_EVENT.STATUS: {
+    case GITHUB_WEBHOOK_EVENT.STATUS: {
       const read = readDelivery(StatusMovedSchema, payload);
 
       return Result.isFailure(read)
@@ -399,10 +390,37 @@ function repositorySighting(
 
   if (Result.isFailure(read)) return undefined;
   const { id, full_name: fullName, updated_at: updatedAt } = read.success.repository;
-  const formerly = event === WEBHOOK_EVENT.REPOSITORY ? formerName(payload) : undefined;
+  const formerly = event === GITHUB_WEBHOOK_EVENT.REPOSITORY ? formerName(payload) : undefined;
 
   return { id, fullName, updatedAt, formerly };
 }
+
+class NotedRepositories extends Context.Service<
+  NotedRepositories,
+  Cache.Cache<number, Option.Option<string>>
+>()("@repo/service/NotedRepositories") {}
+
+const notedRepositories = Cache.make({
+  capacity: NOTED_REPOSITORIES.CAPACITY,
+  timeToLive: NOTED_REPOSITORIES.TTL,
+  lookup: (_repositoryId: number): Effect.Effect<Option.Option<string>> => Effect.succeedNone,
+});
+
+const noteSighting = /* @__PURE__ */ Effect.fnUntraced(function* (
+  event: string,
+  sighting: RepositorySighting,
+): Effect.fn.Return<void, HostedRefusal, DatabaseServices | NotedRepositories> {
+  const noted = yield* NotedRepositories;
+
+  if (event !== GITHUB_WEBHOOK_EVENT.REPOSITORY) {
+    const name = Option.flatten(yield* Cache.getSuccess(noted, sighting.id));
+
+    if (Option.contains(name, sighting.fullName)) return;
+  }
+
+  yield* hostedStoreOrUnavailable(noteGitHubRepository(sighting));
+  yield* Cache.set(noted, sighting.id, Option.some(sighting.fullName));
+});
 
 function installationTarget(
   payload: UnparsedWireValue,
@@ -646,7 +664,10 @@ const deliveryEndpoint = /* @__PURE__ */ Effect.fn("web/githubWebhookEndpoint")(
   function* (): Effect.fn.Return<
     HttpServerResponse.HttpServerResponse,
     HostedRefusal,
-    HttpServerRequest.HttpServerRequest | HostedEnvironment | DeliveryReadServices
+    | HttpServerRequest.HttpServerRequest
+    | HostedEnvironment
+    | NotedRepositories
+    | DeliveryReadServices
   > {
     const request = yield* HttpServerRequest.HttpServerRequest;
 
@@ -665,11 +686,20 @@ const deliveryEndpoint = /* @__PURE__ */ Effect.fn("web/githubWebhookEndpoint")(
 
     const event = request.headers[DELIVERY_HEADER.EVENT] ?? "";
 
-    if (event === WEBHOOK_EVENT.PING) return hostedJsonResponse(200, { read: 0 });
+    yield* Effect.annotateCurrentSpan(EVENT_SPAN_ATTRIBUTE, event);
+
+    if (event === GITHUB_WEBHOOK_EVENT.PING || !HANDLED_WEBHOOK_EVENTS.has(event)) {
+      return hostedJsonResponse(200, { read: 0 });
+    }
+
     const payload = yield* parseJsonBytes(body);
 
-    if (event === WEBHOOK_EVENT.INSTALLATION || event === WEBHOOK_EVENT.INSTALLATION_REPOSITORIES) {
-      const moved = event === WEBHOOK_EVENT.INSTALLATION ? installationTarget(payload) : undefined;
+    if (
+      event === GITHUB_WEBHOOK_EVENT.INSTALLATION ||
+      event === GITHUB_WEBHOOK_EVENT.INSTALLATION_REPOSITORIES
+    ) {
+      const moved =
+        event === GITHUB_WEBHOOK_EVENT.INSTALLATION ? installationTarget(payload) : undefined;
 
       if (moved !== undefined) {
         yield* hostedStoreOrUnavailable(setInstallationStatus(moved.installationId, moved.status));
@@ -685,7 +715,7 @@ const deliveryEndpoint = /* @__PURE__ */ Effect.fn("web/githubWebhookEndpoint")(
       return hostedJsonResponse(200, { read: 0 });
     }
 
-    if (event === WEBHOOK_EVENT.APP_AUTHORIZATION) {
+    if (event === GITHUB_WEBHOOK_EVENT.APP_AUTHORIZATION) {
       const githubUserId = revokedAuthorization(payload);
 
       if (githubUserId !== undefined) {
@@ -697,7 +727,7 @@ const deliveryEndpoint = /* @__PURE__ */ Effect.fn("web/githubWebhookEndpoint")(
 
     const sighting = repositorySighting(event, payload);
 
-    if (sighting !== undefined) yield* hostedStoreOrUnavailable(noteGitHubRepository(sighting));
+    if (sighting !== undefined) yield* noteSighting(event, sighting);
     const moved = pullRequestsMoved(event, payload);
 
     if (sighting !== undefined && moved !== undefined) {
@@ -705,7 +735,7 @@ const deliveryEndpoint = /* @__PURE__ */ Effect.fn("web/githubWebhookEndpoint")(
       yield* hostedStoreOrUnavailable(noteMoved(sighting.id, moved, at));
     }
 
-    if (event === WEBHOOK_EVENT.REPOSITORY) return hostedJsonResponse(200, { read: 0 });
+    if (event === GITHUB_WEBHOOK_EVENT.REPOSITORY) return hostedJsonResponse(200, { read: 0 });
     const agentLogin = yield* Effect.orElseSucceed((yield* GitHubApp).botLogin, () => undefined);
 
     const queued = yield* cadenceOrUnavailable(
@@ -730,7 +760,15 @@ const deliveryEndpoint = /* @__PURE__ */ Effect.fn("web/githubWebhookEndpoint")(
 
 export function githubWebhookApp(): WebRoutes<DeliveryReadServices> {
   return Layer.mergeAll(
-    HttpRouter.add(ANY_METHOD, GITHUB_WEBHOOK_PATH, hostedRefusing(deliveryEndpoint())),
+    Layer.unwrap(
+      Effect.map(notedRepositories, (noted) =>
+        HttpRouter.add(
+          ANY_METHOD,
+          GITHUB_WEBHOOK_PATH,
+          hostedRefusing(deliveryEndpoint()).pipe(Effect.provideService(NotedRepositories, noted)),
+        ),
+      ),
+    ),
     hostedNotFoundRoute,
   );
 }
