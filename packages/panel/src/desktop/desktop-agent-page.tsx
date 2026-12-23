@@ -57,7 +57,6 @@ import {
   agentTab,
   pageTab,
   STRIP_TAB_KIND,
-  type StripTab,
   type ThreadStripTab,
   threadTab,
 } from "@repo/ui/tab-strip-model";
@@ -158,7 +157,7 @@ import type { TaskHeadBack } from "./phone-head.js";
 import { PhoneBack, PhoneHead, PlaceMore, phoneBar, phoneFindGroups } from "./phone-head.js";
 import { SHELL_MARK, useShellMark } from "./shell-marks.js";
 import {
-  SIDE_PANEL_HOLDER,
+  SIDE_PANEL_HOST,
   SidePanel,
   showPullRequest,
   taskCards,
@@ -175,10 +174,6 @@ const OWN_AGENT_KEYS: readonly KeyedCommand[] = [
   APP_COMMAND.COPY_FULL_TRANSCRIPT,
   APP_COMMAND.DELETE,
 ];
-
-const NO_UNREAD: readonly StripTab[] = [];
-
-const NO_OPEN_AGENTS: readonly string[] = [];
 
 const THREAD_PANE_CHAT_MIN = 400;
 
@@ -1101,23 +1096,22 @@ function OwnAgentPage({
                   <SidePanel
                     {...drawing}
                     panel={drawing.panel}
-                    unread={NO_UNREAD}
-                    holder={SIDE_PANEL_HOLDER.INBOX}
-                    taskId=""
+                    host={{
+                      kind: SIDE_PANEL_HOST.AGENT,
+                      agentId: agent.id,
+                      repository,
+                      phone:
+                        away === undefined
+                          ? undefined
+                          : { back: label, onBack: sidePanel.onToggle },
+                      thread,
+                    }}
                     workspaceId={workspaceId}
-                    repository={repository}
-                    pages={pagePlace}
                     agents={agents}
-                    openAgents={NO_OPEN_AGENTS}
-                    shownAgent={undefined}
                     views={views}
                     shown={tasks.shown}
                     focused={sideFocused}
                     onOpenTarget={openTarget}
-                    phone={
-                      away === undefined ? undefined : { back: label, onBack: sidePanel.onToggle }
-                    }
-                    thread={thread}
                   />
                 </ChosenPageAsk>
               )}

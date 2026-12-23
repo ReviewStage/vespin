@@ -151,7 +151,7 @@ import {
 import { SHELL_MARK, useShellMark } from "./shell-marks.js";
 import {
   listedAgentOf,
-  SIDE_PANEL_HOLDER,
+  SIDE_PANEL_HOST,
   SidePanel,
   type SidePanelDrawing,
   SidePanelSkeleton,
@@ -756,11 +756,6 @@ function DescriptionDocument({
   );
 
   const openedId = opened?.id;
-
-  const openedPagePlace = useMemo(
-    () => (openedId === undefined ? undefined : { taskId: openedId }),
-    [openedId],
-  );
 
   const openedRepository = opened?.repository ?? null;
   const waitingOf = useMemo(() => waitingByAgent(inbox.board.waiting), [inbox.board.waiting]);
@@ -1506,24 +1501,25 @@ function DescriptionDocument({
                           <SidePanel
                             {...drawing}
                             panel={drawing.panel ?? sidePanel}
-                            unread={tasks.unreadTabs}
-                            holder={SIDE_PANEL_HOLDER.TASK}
-                            taskId={task.id}
+                            host={{
+                              kind: SIDE_PANEL_HOST.TASK,
+                              taskId: task.id,
+                              repository: task.repository,
+                              unread: tasks.unreadTabs,
+                              openAgents: mainTabs.openAgents,
+                              shownAgent: followedAgent(mainTabs.tab, {
+                                shown: tasks.shown,
+                                covered: sidePanel.fullScreen,
+                              }),
+                              banner: stranded.banner,
+                              activity: phone ? { onShown: setShownTab } : undefined,
+                            }}
                             workspaceId={openedWorkspace}
-                            repository={task.repository}
-                            pages={openedPagePlace}
                             agents={agents}
-                            openAgents={mainTabs.openAgents}
-                            shownAgent={followedAgent(mainTabs.tab, {
-                              shown: tasks.shown,
-                              covered: sidePanel.fullScreen,
-                            })}
                             views={views}
                             shown={tasks.shown}
                             focused={sideFocused}
                             onOpenTarget={openTarget}
-                            banner={stranded.banner}
-                            activity={phone ? { onShown: setShownTab } : undefined}
                           />
                         </Activity>
                       ) : null}
