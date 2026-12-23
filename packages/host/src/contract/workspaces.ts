@@ -18,6 +18,7 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { workspaceSentryAnswerSchema } from "@repo/features/sentry-install-wire";
 import { workspaceSlackBotAnswerSchema } from "@repo/features/slack-bot-wire";
 import {
+  tasksWorkspaceAppRepositoriesSetParamsSchema,
   tasksWorkspaceAppRepositorySetParamsSchema,
   tasksWorkspaceCreateParamsSchema,
   tasksWorkspaceDeleteParamsSchema,
@@ -254,6 +255,13 @@ export const WORKSPACE_ACTS = declaredActs({
   }),
   WORKSPACE_APP_REPOSITORY_SET: hostAct({
     input: tasksWorkspaceAppRepositorySetParamsSchema,
+    output: githubRepositoriesAnswerSchema,
+    refusal: "Could not change that workspace's repositories on this system.",
+    panelOnly: true,
+    door: ACT.ROW_WRITE,
+  }),
+  WORKSPACE_APP_REPOSITORIES_SET: hostAct({
+    input: tasksWorkspaceAppRepositoriesSetParamsSchema,
     output: githubRepositoriesAnswerSchema,
     refusal: "Could not change that workspace's repositories on this system.",
     panelOnly: true,

@@ -80,6 +80,7 @@ import {
   type WorkspaceMachinesAnswer,
   type WorkspaceMember,
   type WorkspacePhotoType,
+  workspaceAppRepositoriesRequestSchema,
   workspaceAppRepositoryRequestSchema,
   workspaceCreateRequestSchema,
   workspaceDeleteRequestSchema,
@@ -460,6 +461,22 @@ export class HostedWorkspaceClient {
         { workspaceId, repository, checked },
         (admitted) =>
           hostedCall(this.#hosted.github.setAppRepository, admitted, { as: WORKSPACE_RENAMES }),
+      ),
+      (answer) => answer,
+    );
+  }
+
+  setAppRepositories(
+    workspaceId: string,
+    repositories: readonly string[],
+    checked: boolean,
+  ): Effect.Effect<WorkspaceCallResult<GitHubRepositoriesAnswer>, never, HttpClient.HttpClient> {
+    return resultOf(
+      admittedCall(
+        workspaceAppRepositoriesRequestSchema,
+        { workspaceId, repositories, checked },
+        (admitted) =>
+          hostedCall(this.#hosted.github.setAppRepositories, admitted, { as: WORKSPACE_RENAMES }),
       ),
       (answer) => answer,
     );

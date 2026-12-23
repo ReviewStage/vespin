@@ -91,6 +91,7 @@ import {
 } from "./workspace-invitation-wire.js";
 import {
   formerMemberSchema,
+  workspaceAppRepositoriesRequestSchema,
   workspaceAppRepositoryRequestSchema,
   workspaceCreateRequestSchema,
   workspaceDeleteRequestSchema,
@@ -915,6 +916,11 @@ export const tasksWorkspaceAppRepositorySetParamsSchema = workspaceAppRepository
 
 export type TasksWorkspaceAppRepositorySetParams =
   typeof tasksWorkspaceAppRepositorySetParamsSchema.Type;
+
+export const tasksWorkspaceAppRepositoriesSetParamsSchema = workspaceAppRepositoriesRequestSchema;
+
+export type TasksWorkspaceAppRepositoriesSetParams =
+  typeof tasksWorkspaceAppRepositoriesSetParamsSchema.Type;
 
 const tasksWorkspaceTokenRepositoriesAnswerSchema = EffectSchema.Union([
   workspaceTokenRepositoriesAnswerSchema,

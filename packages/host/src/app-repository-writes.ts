@@ -3,7 +3,7 @@ import {
   type GitHubRepositoriesAnswer,
   type GitHubRepository,
 } from "@repo/features/github-repositories-wire";
-import type { TasksWorkspaceAppRepositorySetParams } from "@repo/features/tasks-view";
+import type { TasksWorkspaceAppRepositoriesSetParams } from "@repo/features/tasks-view";
 import {
   type EntityPool,
   ephemeral,
@@ -14,7 +14,6 @@ import {
   type WriteDeclaration,
   type Written,
 } from "@repo/sync";
-import { sameRepository } from "@repo/wire";
 import { Effect, type Scope } from "effect";
 import type { AppRepositoryLists } from "./app-state.js";
 import { drawnByKey } from "./fetch-beside.js";
@@ -39,11 +38,11 @@ const REPOSITORY_LISTS: RowKind<RepositoryListRow, RepositoryListChange> = {
   },
 };
 
-interface AppRepositorySet extends TasksWorkspaceAppRepositorySetParams {
+interface AppRepositoriesSet extends TasksWorkspaceAppRepositoriesSetParams {
   readonly session: number;
 }
 
-type AppRepositorySetWritten<Answer> =
+type AppRepositoriesSetWritten<Answer> =
   | { readonly answer: Answer; readonly listing: GitHubRepositoriesAnswer }
   | { readonly refused: Answer };
 
@@ -59,17 +58,19 @@ export interface AppRepositoryWritesDependencies {
 
 export interface AppRepositoryWrites {
   readonly drawn: (lists: AppRepositoryLists) => AppRepositoryLists;
-  readonly set: <Answer>(
-    send: (set: AppRepositorySet) => Effect.Effect<AppRepositorySetWritten<Answer>>,
+  readonly set: <Answer, Input extends AppRepositoriesSet>(
+    send: (set: Input) => Effect.Effect<AppRepositoriesSetWritten<Answer>>,
     unsent: Answer,
-  ) => WriteDeclaration<RepositoryListRow, RepositoryListChange, AppRepositorySet, Answer>;
+  ) => WriteDeclaration<RepositoryListRow, RepositoryListChange, Input, Answer>;
   readonly session: () => number;
   readonly letGo: Effect.Effect<void>;
 }
 
-function listedAfter(set: AppRepositorySet): RepositoryListChange["listed"] {
+function listedAfter(set: AppRepositoriesSet): RepositoryListChange["listed"] {
+  const names = new Set(set.repositories.map((fullName) => fullName.toLowerCase()));
+
   const named = (each: GitHubRepository) =>
-    each.access === GITHUB_ACCESS.APP && sameRepository(each.fullName, set.repository);
+    each.access === GITHUB_ACCESS.APP && names.has(each.fullName.toLowerCase());
 
   const byRecent = (left: GitHubRepository, right: GitHubRepository) =>
     right.updatedAt - left.updatedAt;
@@ -114,10 +115,10 @@ export function appRepositoryWrites(
         beside.standing().map((change) => ({ key: change.workspaceId, change: change.listed })),
       );
 
-    const set = <Answer>(
-      send: (set: AppRepositorySet) => Effect.Effect<AppRepositorySetWritten<Answer>>,
+    const set = <Answer, Input extends AppRepositoriesSet>(
+      send: (set: Input) => Effect.Effect<AppRepositoriesSetWritten<Answer>>,
       unsent: Answer,
-    ): WriteDeclaration<RepositoryListRow, RepositoryListChange, AppRepositorySet, Answer> => ({
+    ): WriteDeclaration<RepositoryListRow, RepositoryListChange, Input, Answer> => ({
       kind: REPOSITORY_LISTS,
       keys: ({ workspaceId }) => [workspaceId],
       change: (input) => {
