@@ -113,12 +113,11 @@ import {
   NO_REPOSITORY_KEY,
   TASK_ROW_FACE,
   TASK_TREE_GROUP,
-  type TaskBranch,
   type TaskRowFace,
   type TaskTree,
   type TaskTreeGroup,
-  taskBranches,
   taskRowLook,
+  visibleTaskRows,
 } from "@repo/features/task-tree-model";
 import {
   TASK_BOUNDS,
@@ -216,7 +215,6 @@ import {
   ROW_ACTION_TONE,
   type RowAction,
   type RowAsker,
-  RowDisclosure,
   type RowDrop,
   type RowFold,
   RowForEach,
@@ -893,11 +891,13 @@ function taskPath(task: TaskSummary, workspace: Workspace | undefined): readonly
 export function TaskListRow({
   task,
   listing,
+  depth,
   fold,
   keyed,
 }: {
   readonly task: TaskSummary;
   readonly listing: TasksListing;
+  readonly depth?: number | undefined;
   readonly fold?: RowFold | undefined;
   readonly keyed: boolean;
 }) {
@@ -930,6 +930,7 @@ export function TaskListRow({
               listing.workspace.slug ?? listing.workspace.id,
             )
       }
+      depth={depth}
       fold={fold}
     />
   );
@@ -1043,57 +1044,21 @@ function FoldedRows({
   readonly listing: TasksListing;
   readonly parents: OpenedParents;
 }) {
-  const branches = useMemo(() => taskBranches(rows), [rows]);
+  const { opened, toggle } = parents;
+  const visible = useMemo(() => visibleTaskRows(rows, opened), [rows, opened]);
 
   return (
-    <RowForEach data={branches} keyOf={(branch) => branch.row.task.id}>
-      {(branch) => <TaskBranchRows branch={branch} listing={listing} parents={parents} />}
-    </RowForEach>
-  );
-}
-
-function TaskBranchRows({
-  branch,
-  listing,
-  parents,
-}: {
-  readonly branch: TaskBranch;
-  readonly listing: TasksListing;
-  readonly parents: OpenedParents;
-}) {
-  const { task } = branch.row;
-
-  if (branch.branches.length === 0) {
-    return <TaskListRow task={task} listing={listing} keyed={false} />;
-  }
-
-  const open = parents.opened.has(task.id);
-  const toggle = () => parents.toggle(task.id);
-
-  return (
-    <RowDisclosure
-      open={open}
-      onOpenChange={(asked) => {
-        if (asked !== open) toggle();
-      }}
-      label={
+    <RowForEach data={visible} keyOf={({ row }) => row.task.id}>
+      {({ row: { task, depth }, hasChildren, open }) => (
         <TaskListRow
           task={task}
           listing={listing}
           keyed={false}
-          fold={{ open, onToggle: toggle }}
+          depth={depth}
+          fold={hasChildren ? { open, onToggle: () => toggle(task.id) } : undefined}
         />
-      }
-    >
-      {branch.branches.map((under) => (
-        <TaskBranchRows
-          key={under.row.task.id}
-          branch={under}
-          listing={listing}
-          parents={parents}
-        />
-      ))}
-    </RowDisclosure>
+      )}
+    </RowForEach>
   );
 }
 
@@ -1495,14 +1460,7 @@ function managerIds(runs: readonly HomeRun<ListedAgent>[]): readonly string[] {
 }
 
 function shownRowIds(rows: TaskTreeGroup["rows"], hold: TreeHold): readonly string[] {
-  const open: boolean[] = [];
-
-  return rows.flatMap((row) => {
-    const shown = row.depth === 0 || open[row.depth - 1] === true;
-    open[row.depth] = shown && hold.opened.has(row.task.id);
-
-    return shown ? [row.task.id] : [];
-  });
+  return visibleTaskRows(rows, hold.opened).map(({ row }) => row.task.id);
 }
 
 function unreadIds(home: HomeGroups<ListedAgent>, hold: TreeHold): readonly string[] {
