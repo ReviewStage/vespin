@@ -34,7 +34,6 @@ const ASK = {
   title: "Cut the release",
   body: "Cut the release once the checks pass.",
   ask: { type: INBOX_ASK.DO, steps: [] },
-  needsReply: false,
 } as const;
 
 const procedures = laterProcedures({

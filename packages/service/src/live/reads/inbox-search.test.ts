@@ -67,7 +67,6 @@ const post = (agent: InboxAgent, key: string, title: string, body: string) =>
       title,
       body,
       ask: { type: INBOX_ASK.DO, steps: [] },
-      needsReply: false,
     }),
     (posted) => Result.getOrThrow(posted).id,
   );

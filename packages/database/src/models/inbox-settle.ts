@@ -14,6 +14,7 @@ import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
+import { closedItem } from "./inbox-lifecycle.js";
 import { completeLaterItemsOn } from "./later-items.js";
 
 type SettleEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -45,11 +46,7 @@ const closeOpenItems = SqlSchema.findAll({
       db
         .update(inboxItem)
         .set({
-          status: INBOX_STATUS.CLOSED,
-          closedReason: reason,
-          closedBy: null,
-          settledAt: now,
-          openAskMessageId: null,
+          ...closedItem({ reason, at: now }),
           touched: sql`${inboxItem.touched} + 1`,
         })
         .where(

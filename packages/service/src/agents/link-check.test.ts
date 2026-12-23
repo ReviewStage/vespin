@@ -187,7 +187,6 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("a link an agent sen
             title: "Raise the seat limit",
             body: "Raise the seat limit to 50.",
             ask: { type: INBOX_ASK.DO, steps: [] },
-            needsReply: false,
           },
         ),
       );
@@ -209,7 +208,6 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("a link an agent sen
             title: "Change the invoice terms",
             body: "Change the invoice terms to net 30.",
             ask: { type: INBOX_ASK.DO, steps: [] },
-            needsReply: false,
           },
         ),
       );

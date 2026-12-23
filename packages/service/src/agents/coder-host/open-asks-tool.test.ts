@@ -1,7 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { readAgent } from "@repo/database/models/agent-store";
 import { ensureChiefOfStaff } from "@repo/database/models/chief-of-staff";
+import { closedItem } from "@repo/database/models/inbox-lifecycle";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
@@ -12,7 +14,6 @@ import {
   openWorkspace,
 } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
-import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { ACTION_RESULT_STATUS, isRecord, isWireArray, type WireRecord } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
@@ -59,7 +60,10 @@ it.layer(getTestDB())("a Chief of Staff's open asks tool", (it) => {
       const closed = yield* openInboxItem(userId, workspaceId, null, askerId, true);
 
       yield* Database.use((db) =>
-        db.update(inboxItem).set({ status: INBOX_STATUS.CLOSED }).where(eq(inboxItem.id, closed)),
+        db
+          .update(inboxItem)
+          .set(closedItem({ by: userId, key: randomUUID(), at: new Date() }))
+          .where(eq(inboxItem.id, closed)),
       );
 
       const elsewhere = yield* openWorkspace(userId);

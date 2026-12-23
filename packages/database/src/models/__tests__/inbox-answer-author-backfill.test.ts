@@ -57,6 +57,7 @@ const closedAnswer = (
         status: INBOX_STATUS.CLOSED,
         closedReason: "The deploy moved on.",
         postedAt: new Date(answered.at.getTime() - 60_000),
+        settledAt: answered.at,
         updatedAt: answered.at,
       })
       .returning({ id: inboxItem.id });

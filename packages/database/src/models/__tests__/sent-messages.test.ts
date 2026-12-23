@@ -166,6 +166,7 @@ it.layer(getTestDB())("a member's sent messages", (it) => {
         needsReply: false,
         status: INBOX_STATUS.CLOSED,
         postedAt: FIRST,
+        settledAt: SECOND,
         updatedAt: SECOND,
       });
 
@@ -281,6 +282,7 @@ it.layer(getTestDB())("a member's sent messages", (it) => {
             needsReply: false,
             status: INBOX_STATUS.ANSWERED,
             postedAt: FIRST,
+            settledAt: SECOND,
             updatedAt: SECOND,
           },
           {
@@ -295,6 +297,7 @@ it.layer(getTestDB())("a member's sent messages", (it) => {
             needsReply: false,
             status: INBOX_STATUS.ANSWERED,
             postedAt: FIRST,
+            settledAt: THIRD,
             updatedAt: THIRD,
           },
         ]);

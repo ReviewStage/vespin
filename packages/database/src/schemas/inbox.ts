@@ -1,7 +1,9 @@
-import type { InboxStatus } from "@repo/features/inbox-wire";
+import { INBOX_STATUS, type InboxStatus } from "@repo/features/inbox-wire";
+import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   boolean,
+  check,
   index,
   integer,
   pgTable,
@@ -10,7 +12,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { searchDocument, trigramIndexed } from "../search-expressions.js";
-import { timestamptz } from "./_helpers.js";
+import { literal, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization, user } from "./auth.js";
 import { inboxMessage } from "./inbox-message.js";
@@ -50,8 +52,26 @@ export const inboxItem = pgTable(
     openAskMessageId: uuid("open_ask_message_id").references((): AnyPgColumn => inboxMessage.id, {
       onDelete: "set null",
     }),
+    askMessageId: uuid("ask_message_id").references((): AnyPgColumn => inboxMessage.id, {
+      onDelete: "set null",
+    }),
   },
   (table) => [
+    check(
+      "inbox_item_status",
+      sql`${table.status} in (${sql.join(Object.values(INBOX_STATUS).map(literal), sql`, `)})`,
+    ),
+    check(
+      "inbox_item_settled",
+      sql`(${table.status} = ${literal(INBOX_STATUS.OPEN)}) = (${table.settledAt} is null)`,
+    ),
+    check(
+      "inbox_item_closer",
+      sql`${table.status} = ${literal(INBOX_STATUS.CLOSED)} or num_nonnulls(${table.closedReason}, ${table.closedBy}) = 0`,
+    ),
+    index("inbox_item_ask_message")
+      .on(table.askMessageId)
+      .where(sql`${table.askMessageId} is not null`),
     uniqueIndex("inbox_item_agent_key").on(table.agentId, table.key),
     index("inbox_item_task_updated").on(table.taskId, table.updatedAt),
     index("inbox_item_org_updated").on(table.organizationId, table.updatedAt),

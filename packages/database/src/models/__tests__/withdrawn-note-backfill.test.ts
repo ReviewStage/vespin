@@ -52,6 +52,7 @@ const withdrawnAsk = (
         needsReply: false,
         status: INBOX_STATUS.CLOSED,
         postedAt: new Date(WITHDRAWN_AT.getTime() - 60_000),
+        settledAt: WITHDRAWN_AT,
         updatedAt: WITHDRAWN_AT,
       })
       .returning({ id: inboxItem.id });

@@ -800,7 +800,6 @@ function seedThread(thread: DemoThread, poster: InboxAgent, clock: SeedClock, ke
         title: thread.title,
         body: thread.body,
         ask: thread.ask,
-        needsReply: thread.ask !== undefined,
         addresseeId: thread.addressee?.id,
       }),
     );

@@ -913,7 +913,6 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
     title: "Connect Gmail",
     body: "Connect Gmail so I can watch your inbox.",
     ask: { type: INBOX_ASK.SETUP, card: SETUP_CARD.CONNECT, key: "gmail", title: "Connect Gmail" },
-    needsReply: false,
   } as const;
 
   it.effect(
@@ -1020,7 +1019,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
     () =>
       Effect.gen(function* () {
         const { owner, post, read, run } = yield* openInbox();
-        const asked = yield* post({ ...CONNECT_GMAIL, needsReply: true });
+        const asked = yield* post(CONNECT_GMAIL);
         assert.ok(Result.isSuccess(asked));
         const itemId = asked.success.id;
         const askId = Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id;
@@ -1071,7 +1070,6 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             title: "Rename the workspace",
             change: { from: "Old", to: "Acme" },
           },
-          needsReply: false,
         });
 
         assert.ok(Result.isSuccess(asked));
@@ -1115,7 +1113,6 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             title: "Pick a working style",
             change: { from: WORKING_STYLE.BALANCED, to: WORKING_STYLE.AUTONOMOUS },
           },
-          needsReply: false,
         });
 
         assert.ok(Result.isSuccess(asked));
@@ -1162,7 +1159,6 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             title: "Say where an agent's work started",
             change: { from: "on", to: "off" },
           },
-          needsReply: false,
         });
 
         assert.ok(Result.isSuccess(asked));
@@ -1238,7 +1234,6 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
                 subject,
                 proposal,
               },
-              needsReply: false,
             });
 
             assert.ok(Result.isSuccess(asked));
@@ -1356,7 +1351,6 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
                     runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId },
                   },
                 },
-                needsReply: false,
               });
 
               assert.ok(Result.isSuccess(posted));
