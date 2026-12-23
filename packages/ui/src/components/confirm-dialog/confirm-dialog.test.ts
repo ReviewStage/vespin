@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
 
-import assert from "node:assert/strict";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, test } from "vitest";
+import { afterEach, beforeAll, expect, test } from "vitest";
 import { neverBusyAct } from "../../confirm-state.js";
 import { KeptPane } from "../kept-pane/kept-pane.js";
 import { CONFIRM_LOSS, ConfirmDialog, useConfirmDialog } from "./confirm-dialog.js";
@@ -64,11 +63,11 @@ test("a confirm asked on a kept page closes when the page is hidden and stays cl
 
   draw(true);
   act(() => ask?.());
-  assert.equal(dialogOpen(), true);
+  expect(dialogOpen()).toBe(true);
 
   draw(false);
   draw(true);
-  assert.equal(dialogOpen(), false);
+  expect(dialogOpen()).toBe(false);
 });
 
 test("a confirm asked about one subject closes when its surface moves to another, and stays closed on the way back", () => {
@@ -79,11 +78,11 @@ test("a confirm asked about one subject closes when its surface moves to another
 
   draw("task-a");
   act(() => ask?.());
-  assert.equal(dialogOpen(), true);
+  expect(dialogOpen()).toBe(true);
 
   draw("task-b");
-  assert.equal(dialogOpen(), false);
+  expect(dialogOpen()).toBe(false);
 
   draw("task-a");
-  assert.equal(dialogOpen(), false);
+  expect(dialogOpen()).toBe(false);
 });
