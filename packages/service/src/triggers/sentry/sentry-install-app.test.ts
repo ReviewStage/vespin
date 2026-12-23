@@ -456,7 +456,9 @@ it.layer(getTestDB())("a workspace's Sentry installation", (it) => {
         const read = yield* group.read(admin, workspaceId);
 
         expect(landing).toBe(landed(INTEGRATION_LANDING_STATUS.UNAVAILABLE));
-        expect(group.sentry.heard).toHaveLength(1);
+        expect(group.sentry.heard.map((call) => call.path)).toContain(
+          `/api/0/sentry-app-installations/${installationId}/authorizations/`,
+        );
         expect(read.body).toEqual({ configured: true, installations: [] });
       }),
   );
