@@ -201,6 +201,20 @@ it.layer(getTestDB())("repository ids", (it) => {
     }),
   );
 
+  it.effect("the migrations leave every key to a repository validated", () =>
+    Effect.gen(function* () {
+      const client = yield* SqlClient.SqlClient;
+
+      const keys = yield* client<{ readonly validated: boolean }>`
+        select convalidated as validated from pg_constraint
+        where contype = 'f' and confrelid = 'github_repository'::regclass
+      `;
+
+      expect(keys.length).toBeGreaterThan(0);
+      expect(keys.filter(({ validated }) => !validated)).toEqual([]);
+    }),
+  );
+
   it.effect("the backfill gives rows written without an id the one a write would", () =>
     Effect.gen(function* () {
       const db = yield* Database;
