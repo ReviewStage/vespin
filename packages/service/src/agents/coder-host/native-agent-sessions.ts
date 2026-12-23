@@ -9,14 +9,11 @@ import { type Agent, hasRepository } from "@repo/database/models/agent-store";
 import { readNativeSequence } from "@repo/database/models/native-projection-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
-import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
 import { TOOL_GATEWAY } from "@repo/features/agent-tools";
-import { AGENT_KIND } from "@repo/features/agent-wire";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
 import { githubWakesOffFrom, workingStyleFrom } from "@repo/settings";
 import { Effect, Layer, Option } from "effect";
 import { deploymentOrigin } from "../../deployment-origin.js";
-import { GitHubApp } from "../../github/github-app.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import {
   type ConnectionDoorServices,
@@ -87,36 +84,6 @@ const managerRoster = (agent: Agent) =>
     Effect.orElseSucceed(() => undefined),
   );
 
-const managerRepositories = (userId: string, agent: Agent) =>
-  agent.kind !== AGENT_KIND.MANAGER
-    ? Effect.succeed(undefined)
-    : Effect.gen(function* () {
-        const app = yield* GitHubApp;
-
-        const [throughApp, onTokens] = yield* Effect.all(
-          [
-            app.workspaceRepositories(agent.organizationId),
-            listWorkspaceTokenRepositories(userId, agent.organizationId),
-          ],
-          { concurrency: "unbounded" },
-        );
-
-        const names = [
-          ...Option.getOrElse(throughApp, () => []).map((one) => one.fullName),
-          ...onTokens.map((row) => row.repository),
-        ];
-
-        return names.filter(
-          (name, at) =>
-            names.findIndex((other) => other.toLowerCase() === name.toLowerCase()) === at,
-        );
-      }).pipe(
-        Effect.tapError((failure) =>
-          Effect.logWarning(`a Manager's repositories were not read: ${failure._tag}`),
-        ),
-        Effect.orElseSucceed(() => undefined),
-      );
-
 interface OutsideInstructions {
   readonly authorship: CommitAuthorship | undefined;
   readonly unconnected: readonly IntegrationProvider[];
@@ -158,7 +125,6 @@ export const coderInstructionsWith = <R>(
       developerName,
       standing,
       preferences,
-      repositories,
       rules,
       roster,
     ] = yield* Effect.all(
@@ -175,7 +141,6 @@ export const coderInstructionsWith = <R>(
           Effect.tapError(logStoreFailure),
           Effect.orElseSucceed(() => undefined),
         ),
-        managerRepositories(userId, agent),
         pinnedRules(agent),
         managerRoster(agent),
       ],
@@ -192,7 +157,6 @@ export const coderInstructionsWith = <R>(
       standing,
       harness,
       place,
-      repositories,
       roster,
       unconnected,
       connections,

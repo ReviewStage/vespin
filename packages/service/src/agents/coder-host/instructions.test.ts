@@ -351,7 +351,7 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
     "managerInstructions includes the resolved working style and safety line only when asks are on",
     () =>
       Effect.sync(() => {
-        const place = { name: "Product", repositories: ["acme/app"] };
+        const place = { name: "Product" };
         const checkWithMe = managerInstructions(place, true, WORKING_STYLE.CHECK_WITH_ME);
         const balanced = managerInstructions(place, true, WORKING_STYLE.BALANCED);
         const autonomous = managerInstructions(place, true, WORKING_STYLE.AUTONOMOUS);
@@ -446,7 +446,7 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
   );
 
   it("a Chief of Staff hands work to a fitting Manager before starting its own, and other Managers start work as before", () => {
-    const place = { name: "Chief of Staff", repositories: ["acme/app"] };
+    const place = { name: "Chief of Staff" };
     const chief = { ...place, role: MANAGER_ROLE.CHIEF_OF_STAFF };
 
     const roster = [
