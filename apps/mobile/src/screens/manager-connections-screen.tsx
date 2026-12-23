@@ -52,6 +52,7 @@ function ConnectionRows({ read }: { readonly read: ManagerConnections }) {
         : status === INTEGRATION_STATUS.DISCONNECTED
           ? "Disconnected"
           : undefined;
+
     const detail = [accountName, issue].filter((part) => part !== undefined).join(" · ");
 
     return (
@@ -73,6 +74,7 @@ export function ManagerConnectionsScreen() {
   const { agent: agentId = "" } = useLocalSearchParams<{ agent: string }>();
   const read = useManagerConnections(agentId);
   const servers = read.failed ? undefined : read.servers;
+
   const footer =
     servers === undefined
       ? undefined
