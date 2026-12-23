@@ -27,7 +27,7 @@ export interface LiveSealer {
 }
 
 function digestOver(relation: string): string {
-  return `(select md5(coalesce(string_agg(live_row.digest, '' order by live_row.digest collate "C"), '')) from (select md5(row_to_json(live_statement.*)::text) as digest from ${relation} as live_statement) as live_row)`;
+  return `(select md5(coalesce(string_agg(live_row.digest, '' order by live_row.digest), '')) from (select md5(row_to_json(live_statement.*)::text) collate "C" as digest from ${relation} as live_statement) as live_row)`;
 }
 
 function subqueryOf(statement: LiveStatement): string {

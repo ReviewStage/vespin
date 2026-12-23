@@ -269,12 +269,14 @@ function liveTaskOf(userId: string, since: Date): SQL {
 }
 
 function liveAgentOf(userId: string, since: Date): SQL {
-  const live = queryBuilder
-    .select({ id: task.id })
-    .from(task)
-    .where(and(taskReachableBy(userId), liveTaskOf(userId, since)));
-
-  return inArray(agentTable.taskId, live);
+  return exists(
+    queryBuilder
+      .select({ id: task.id })
+      .from(task)
+      .where(
+        and(eq(task.id, agentTable.taskId), taskReachableBy(userId), liveTaskOf(userId, since)),
+      ),
+  );
 }
 
 function listedAgentOf(userId: string, since: Date): SQL {
@@ -456,6 +458,14 @@ const PENDING_APPROVALS_OF_AGENT = sql<
   AgentRow["pendingApprovals"]
 >`array(select ${agentApproval.ask} from ${agentApproval} where ${agentApproval.agentId} = ${agentTable.id} and ${agentApproval.settledAt} is null order by ${agentApproval.createdAt}, ${agentApproval.id})`;
 
+function idAmong(table: typeof task | typeof agentTable, wheres: readonly SQL[]): SQL {
+  const ids = wheres.map(
+    (where) => sql`(${queryBuilder.select({ id: table.id }).from(table).where(where)})`,
+  );
+
+  return sql`${table.id} = any(array(${sql.join(ids, sql` union all `)}))`;
+}
+
 function movedPlans(moved: SyncMoved): SQL {
   const tasks = moved.keys(taskSync, task.id);
   const members = moved.keys(userSync, user.id);
@@ -470,24 +480,22 @@ function movedPlans(moved: SyncMoved): SQL {
     .from(agentTable)
     .where(liveKeysIn(agentTable.id, moved.keys(agentPinSync, agentPin.agentId)))})`;
 
-  return (
-    or(
-      liveKeysIn(task.id, [
-        ...tasks,
-        ...moved.keys(taskPinSync, taskPin.taskId),
-        ...moved.keys(taskReadSync, taskRead.taskId),
-        ...moved.keys(taskBlockSync, taskBlock.blockedTaskId),
-        ...moved.keys(taskBlockSync, taskBlock.blockerTaskId),
-        ...moved.keys(taskFollowerSync, taskFollower.taskId),
-        ...moved.topics(taskSync, TOPIC.TASK_PARENT),
-      ]),
-      sql`${task.id} in ${blockedByMoved}`,
-      sql`${task.id} in ${ofPinnedAgent}`,
-      liveKeysIn(task.userId, members),
-      liveKeysIn(task.assigneeId, members),
-      liveKeysIn(task.managerAgentId, moved.keys(agentSync, agentTable.id)),
-    ) ?? sql`false`
-  );
+  return idAmong(task, [
+    liveKeysIn(task.id, [
+      ...tasks,
+      ...moved.keys(taskPinSync, taskPin.taskId),
+      ...moved.keys(taskReadSync, taskRead.taskId),
+      ...moved.keys(taskBlockSync, taskBlock.blockedTaskId),
+      ...moved.keys(taskBlockSync, taskBlock.blockerTaskId),
+      ...moved.keys(taskFollowerSync, taskFollower.taskId),
+      ...moved.topics(taskSync, TOPIC.TASK_PARENT),
+    ]),
+    sql`${task.id} in ${blockedByMoved}`,
+    sql`${task.id} in ${ofPinnedAgent}`,
+    liveKeysIn(task.userId, members),
+    liveKeysIn(task.assigneeId, members),
+    liveKeysIn(task.managerAgentId, moved.keys(agentSync, agentTable.id)),
+  ]);
 }
 
 function movedAgents(moved: SyncMoved): SQL {
@@ -499,39 +507,37 @@ function movedAgents(moved: SyncMoved): SQL {
     .from(agentTable)
     .where(liveKeysIn(agentTable.id, moved.keys(agentPinSync, agentPin.agentId)))})`;
 
-  return (
-    or(
-      liveKeysIn(agentTable.id, [
-        ...agents,
-        ...moved.keys(agentPinSync, agentPin.agentId),
-        ...moved.keys(agentReadSync, agentRead.agentId),
-        ...moved.keys(agentPullRequestSync, agentPullRequest.agentId),
-        ...moved.topics(agentMilestoneSync, TOPIC.AGENT),
-        ...moved.topics(agentApprovalSync, TOPIC.AGENT),
-        ...moved.topics(originLinkSync, TOPIC.AGENT),
-        ...moved.topics(agentSandboxSync, TOPIC.AGENT),
-        ...moved.topics(agentBootSync, TOPIC.AGENT),
-        ...moved.topics(turnsSync, TOPIC.AGENT),
-      ]),
-      liveKeysIn(agentTable.conversationId, [
-        ...moved.topics(messagesSync, TOPIC.CONVERSATION),
-        ...moved.topics(conversationsSync, TOPIC.CONVERSATION),
-      ]),
-      liveKeysIn(agentTable.taskId, [
-        ...moved.keys(taskSync, task.id),
-        ...moved.keys(taskPinSync, taskPin.taskId),
-      ]),
-      sql`${agentTable.taskId} in ${ofPinnedAgent}`,
-      liveKeysIn(agentTable.userId, members),
-      liveKeysIn(sql`${agentTable.archivedBy} ->> 'userId'`, members),
-      liveKeysIn(agentTable.deviceId, moved.keys(deviceSync, device.id)),
-      liveKeysIn(agentTable.automationRunId, moved.keys(automationRunSync, automationRun.id)),
-      liveKeysIn(
-        agentTable.organizationId,
-        moved.keys(workspaceSandboxSizeSync, workspaceSandboxSize.organizationId),
-      ),
-    ) ?? sql`false`
-  );
+  return idAmong(agentTable, [
+    liveKeysIn(agentTable.id, [
+      ...agents,
+      ...moved.keys(agentPinSync, agentPin.agentId),
+      ...moved.keys(agentReadSync, agentRead.agentId),
+      ...moved.keys(agentPullRequestSync, agentPullRequest.agentId),
+      ...moved.topics(agentMilestoneSync, TOPIC.AGENT),
+      ...moved.topics(agentApprovalSync, TOPIC.AGENT),
+      ...moved.topics(originLinkSync, TOPIC.AGENT),
+      ...moved.topics(agentSandboxSync, TOPIC.AGENT),
+      ...moved.topics(agentBootSync, TOPIC.AGENT),
+      ...moved.topics(turnsSync, TOPIC.AGENT),
+    ]),
+    liveKeysIn(agentTable.conversationId, [
+      ...moved.topics(messagesSync, TOPIC.CONVERSATION),
+      ...moved.topics(conversationsSync, TOPIC.CONVERSATION),
+    ]),
+    liveKeysIn(agentTable.taskId, [
+      ...moved.keys(taskSync, task.id),
+      ...moved.keys(taskPinSync, taskPin.taskId),
+    ]),
+    sql`${agentTable.taskId} in ${ofPinnedAgent}`,
+    liveKeysIn(agentTable.userId, members),
+    liveKeysIn(sql`${agentTable.archivedBy} ->> 'userId'`, members),
+    liveKeysIn(agentTable.deviceId, moved.keys(deviceSync, device.id)),
+    liveKeysIn(agentTable.automationRunId, moved.keys(automationRunSync, automationRun.id)),
+    liveKeysIn(
+      agentTable.organizationId,
+      moved.keys(workspaceSandboxSizeSync, workspaceSandboxSize.organizationId),
+    ),
+  ]);
 }
 
 const TASKS_A_PAGE = 80;

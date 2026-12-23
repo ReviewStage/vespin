@@ -224,12 +224,12 @@ export function managingRole(): SQL {
 }
 
 function memberOfWorkspace(userId: string | SQLWrapper, organizationId: string | SQLWrapper): SQL {
-  return exists(
-    queryBuilder
-      .select({ one: member.id })
-      .from(member)
-      .where(and(eq(member.userId, userId), eq(member.organizationId, organizationId))),
-  );
+  const joined = queryBuilder
+    .select({ organizationId: member.organizationId })
+    .from(member)
+    .where(eq(member.userId, userId));
+
+  return sql`${organizationId} in (${joined})`;
 }
 
 const findMemberWorkspace = SqlSchema.findOneOption({

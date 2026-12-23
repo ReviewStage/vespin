@@ -13,25 +13,29 @@ import {
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
 
-export const user = pgTable("user", {
-  id: text("id").primaryKey(),
-  name: text("name").notNull(),
-  email: text("email").notNull().unique(),
-  emailVerified: boolean("email_verified").default(false).notNull(),
-  image: text("image"),
-  createdAt: timestamptz("created_at").defaultNow().notNull(),
-  updatedAt: timestamptz("updated_at")
-    .defaultNow()
-    .$onUpdate(() => /* @__PURE__ */ new Date())
-    .notNull(),
-  lastLoginMethod: text("last_login_method"),
-  role: text("role").default("user"),
-  banned: boolean("banned").default(false),
-  banReason: text("ban_reason"),
-  banExpires: timestamptz("ban_expires"),
-  supportAccessUntil: timestamptz("support_access_until"),
-  timeZone: text("time_zone"),
-});
+export const user = pgTable(
+  "user",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    email: text("email").notNull().unique(),
+    emailVerified: boolean("email_verified").default(false).notNull(),
+    image: text("image"),
+    createdAt: timestamptz("created_at").defaultNow().notNull(),
+    updatedAt: timestamptz("updated_at")
+      .defaultNow()
+      .$onUpdate(() => /* @__PURE__ */ new Date())
+      .notNull(),
+    lastLoginMethod: text("last_login_method"),
+    role: text("role").default("user"),
+    banned: boolean("banned").default(false),
+    banReason: text("ban_reason"),
+    banExpires: timestamptz("ban_expires"),
+    supportAccessUntil: timestamptz("support_access_until"),
+    timeZone: text("time_zone"),
+  },
+  (table) => [index("user_id_name").on(table.id, table.name)],
+);
 
 export const session = pgTable(
   "session",

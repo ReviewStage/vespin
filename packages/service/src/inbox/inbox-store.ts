@@ -309,7 +309,7 @@ const MESSAGE = {
 
 const VIA_NAME = sql<
   string | null
->`(select "name" from ${oauthClient} where ${oauthClient.clientId} = ${MESSAGE.viaClientId})`;
+>`case when ${MESSAGE.viaClientId} is not null then (select "name" from ${oauthClient} where ${oauthClient.clientId} = ${MESSAGE.viaClientId}) end`;
 
 const PAIRED_AFTER = sql.identifier("paired_after");
 

@@ -439,7 +439,7 @@ export function fromMessageReachedBy(
       .from(fromManager)
       .where(
         and(
-          sql`${fromManager.id}::text = ${fromMessage} ->> 'agentId'`,
+          sql`${fromManager.id} = (${fromMessage} ->> 'agentId')::uuid`,
           eq(fromManager.kind, AGENT_KIND.MANAGER),
           agentReachableBy(userId, fromManager),
         ),
@@ -471,7 +471,7 @@ export function fromMessageReachedBy(
     .from(inboxMessage)
     .where(
       and(
-        sql`${inboxMessage.agentId}::text = ${fromMessage} ->> 'agentId'`,
+        sql`${inboxMessage.agentId} = (${fromMessage} ->> 'agentId')::uuid`,
         sql`${inboxMessage.chatId} = ${fromMessage} ->> 'chatId'`,
       ),
     );

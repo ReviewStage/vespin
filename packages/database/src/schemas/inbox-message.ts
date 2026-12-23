@@ -128,7 +128,7 @@ export function chatColumnsOf(table: { readonly [Key in keyof InboxMessageColumn
     viaClientId: sql<string | null>`${table.viaClientId}`,
     viaName: sql<
       string | null
-    >`(select ${oauthClient.name} from ${oauthClient} where ${oauthClient.clientId} = ${table.viaClientId})`,
+    >`case when ${table.viaClientId} is not null then (select ${oauthClient.name} from ${oauthClient} where ${oauthClient.clientId} = ${table.viaClientId}) end`,
     text: sql<string>`${table.text}`,
     attachments: sql<readonly ManagerChatAttachment[]>`${table.attachments}`,
     threadRoot: sql<string | null>`${table.threadRoot}`,
