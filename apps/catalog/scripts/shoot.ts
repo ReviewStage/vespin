@@ -1,10 +1,9 @@
-import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { loadPlaywright } from "../../../tools/polish/playwright.ts";
 
 const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const REPOSITORY_ROOT = path.resolve(APP_ROOT, "../..");
@@ -112,26 +111,6 @@ interface Playwright {
 
 function say(line: string): void {
   process.stdout.write(`${line}\n`);
-}
-
-function loadPlaywright(): Playwright {
-  const require = createRequire(import.meta.url);
-
-  try {
-    // SAFETY: the playwright package's main export is the module `Playwright` names.
-    return require("playwright") as Playwright;
-  } catch {
-    const root = spawnSync("npm", ["root", "-g"], { encoding: "utf8" }).stdout.trim();
-
-    try {
-      // SAFETY: the global playwright package's main export is the module `Playwright` names.
-      return require(path.join(root, "playwright")) as Playwright;
-    } catch {
-      throw new Error(
-        "Playwright is not installed: run `npm install -g playwright && playwright install chromium`",
-      );
-    }
-  }
 }
 
 async function serveBuild(
@@ -299,7 +278,7 @@ async function main(): Promise<void> {
   let browser: PlaywrightBrowser | undefined;
 
   try {
-    const playwright = loadPlaywright();
+    const playwright = loadPlaywright<Playwright>();
     served = values.base === undefined ? await serveBuild(buildDir) : undefined;
     const base = values.base ?? served?.base ?? "";
     browser = await playwright.chromium.launch();
