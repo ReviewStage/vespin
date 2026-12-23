@@ -339,3 +339,111 @@ test("omits the move button when the user does not manage the source workspace",
 
   expect(moveButton).toBeUndefined();
 });
+
+test("replaces the waiting spinner with an in-card error and Try again when reopening GitHub fails", async () => {
+  let attempt = 0;
+
+  fakeActPort({
+    [ACT_KIND.WORKSPACE_GITHUB_CONNECT]: () => {
+      attempt += 1;
+
+      if (attempt === 2) return Promise.reject(new Error("Could not open GitHub"));
+
+      return Promise.resolve();
+    },
+  });
+
+  mountInstall(
+    [
+      {
+        id: WORKSPACE_ID,
+        name: "Acme",
+        role: WORKSPACE_ROLE.OWNER,
+        github: null,
+        githubInstallations: [],
+      },
+    ],
+    () => undefined,
+  );
+
+  const installButton = [...document.body.querySelectorAll("button")].find(
+    (one) => one.textContent === "Install on GitHub",
+  );
+
+  await act(async () => installButton?.click());
+
+  await vi.waitFor(() => {
+    expect(document.body.textContent).toContain("Waiting for GitHub");
+    expect(document.body.querySelector('[role="status"]')).not.toBeNull();
+  });
+
+  const openAgain = [...document.body.querySelectorAll("button")].find(
+    (one) => one.textContent === "Open GitHub again",
+  );
+
+  await act(async () => openAgain?.click());
+
+  await vi.waitFor(() => {
+    expect(document.body.textContent).toContain("Couldn't connect GitHub");
+    expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(
+      "Could not connect.",
+    );
+  });
+
+  expect(document.body.textContent).not.toContain("Waiting for GitHub");
+  expect(document.body.querySelector('[role="status"]')).toBeNull();
+
+  const tryAgain = [...document.body.querySelectorAll("button")].find(
+    (one) => one.textContent === "Try again",
+  );
+
+  await act(async () => tryAgain?.click());
+
+  await vi.waitFor(() => {
+    expect(document.body.textContent).toContain("Waiting for GitHub");
+    expect(document.body.querySelector('[role="status"]')).not.toBeNull();
+  });
+});
+
+test("pending admin approval renders Pending admin approval with Check approval and Choose another account actions", async () => {
+  const sent: unknown[] = [];
+
+  fakeActPort({
+    [ACT_KIND.WORKSPACE_GITHUB_CONNECT]: (payload) => {
+      sent.push(payload);
+
+      return Promise.resolve();
+    },
+  });
+
+  mountInstall(
+    [
+      {
+        id: WORKSPACE_ID,
+        name: "Acme",
+        role: WORKSPACE_ROLE.OWNER,
+        github: null,
+        githubInstallations: [],
+        githubApprovalRequestedAt: 1_700_000_000_000,
+      },
+    ],
+    () => undefined,
+  );
+
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Pending admin approval"));
+  expect(document.body.textContent).toContain("A GitHub organization owner needs to approve");
+
+  const buttons = [...document.body.querySelectorAll("button")];
+  const check = buttons.find((one) => one.textContent === "Check approval");
+  const another = buttons.find((one) => one.textContent === "Choose another account");
+
+  expect(check).toBeDefined();
+  expect(another).toBeDefined();
+
+  await act(async () => check?.click());
+  await act(async () => another?.click());
+
+  await vi.waitFor(() =>
+    expect(sent).toEqual([{ workspaceId: WORKSPACE_ID }, { workspaceId: WORKSPACE_ID }]),
+  );
+});

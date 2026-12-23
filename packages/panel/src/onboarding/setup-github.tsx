@@ -28,10 +28,12 @@ import {
   readFailedWords,
   SELECTION_WORDS,
   TERM,
+  VERB,
 } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { ACT_KIND } from "@repo/host/acts";
 import {
+  ALIGN,
   AVATAR_OUTLINE,
   AVATAR_SIZE,
   Avatar,
@@ -39,6 +41,7 @@ import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
+  CARD_CORNER,
   CARD_LOOK,
   CARD_PADDING,
   CARD_SHADOW,
@@ -67,14 +70,18 @@ import {
   SearchField,
   SettingsLine,
   SettingsSection,
+  SPINNER_MEANS,
+  SPINNER_SIZE,
+  Spinner,
   Stack,
   TEXT_BUTTON_LINES,
+  TEXT_ELEMENT,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
   TextButton,
-  WaitingLine,
 } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask, ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   type Mutation,
@@ -111,7 +118,7 @@ const WORDS = {
   CONNECT_DIFFERENT: "Connect a different account",
   TOKEN_INSTEAD: "Use a personal access token instead",
   TOKEN_QUIET: "Use a personal access token",
-  CONNECT: "Connect",
+  CONNECT_FAILED: "Couldn't connect GitHub",
   OPENING: "Opening GitHub",
   WAITING: "Waiting for GitHub",
   OPEN_AGAIN: "Open GitHub again",
@@ -553,6 +560,13 @@ function GitHubMoveCard({
   );
 }
 
+const APPROVAL_ACTION = {
+  CHECK: "check",
+  ANOTHER: "another",
+} as const;
+
+type ApprovalAction = (typeof APPROVAL_ACTION)[keyof typeof APPROVAL_ACTION];
+
 export function AppInstall({
   workspaceId,
   onTokenInstead,
@@ -568,18 +582,22 @@ export function AppInstall({
   const connectGitHub = useMutation(actMutation(ACT_KIND.WORKSPACE_GITHUB_CONNECT));
   const moveGitHub = useMutation(actMutation(ACT_KIND.WORKSPACE_GITHUB_MOVE));
   const [opened, setOpened] = useState(false);
+  const [approvalAction, setApprovalAction] = useState<ApprovalAction | undefined>(undefined);
   const refusal = moveGitHub.error?.message ?? connectGitHub.error?.message;
 
-  const install = () => {
+  const install = (action?: ApprovalAction) => {
+    setApprovalAction(action);
     void connectGitHub.mutateAsync({ workspaceId }).then(
-      () => setOpened(true),
-      () => undefined,
+      () => {
+        setOpened(true);
+        setApprovalAction(undefined);
+      },
+      () => setApprovalAction(undefined),
     );
   };
 
-  const error = (
-    <ErrorLine error={replayMaskedError(refusedShown(refusal, FAILURE_SURFACE.WORKSPACE_GITHUB))} />
-  );
+  const shownRefusal = replayMaskedError(refusedShown(refusal, FAILURE_SURFACE.WORKSPACE_GITHUB));
+  const error = <ErrorLine error={shownRefusal} />;
 
   const tokenGate =
     onTokenInstead === undefined ? null : (
@@ -588,27 +606,106 @@ export function AppInstall({
       </Button>
     );
 
+  const tokenSubtle =
+    onTokenInstead === undefined ? null : (
+      <Stack align={ALIGN.CENTER}>
+        <Button variant={BUTTON_VARIANT.SUBTLE} onClick={onTokenInstead}>
+          {WORDS.TOKEN_INSTEAD}
+        </Button>
+      </Stack>
+    );
+
   if (workspace !== undefined && githubApprovalPending(workspace)) {
+    const busy = connectGitHub.isPending;
+
     return (
       <Stack gap={GAP.CONTROL}>
-        <NoticeCard
-          glyph={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
-          title={GITHUB_APPROVAL_WORDS.WAITING}
-          line={GITHUB_APPROVAL_WORDS.CONNECT_OR_ANOTHER}
-          actions={
-            <Button
-              variant={BUTTON_VARIANT.OUTLINE}
-              busy={connectGitHub.isPending}
-              busyLabel={WORDS.OPENING}
-              onClick={install}
-            >
-              {WORDS.CONNECT}
-            </Button>
-          }
-        />
+        <Card look={CARD_LOOK.WELL} corner={CARD_CORNER.CARD} padding={CARD_PADDING.COMPACT}>
+          <Stack gap={GAP.CONTROL}>
+            <Inline gap={GAP.ICON} align={ALIGN.CENTER} wrap={false}>
+              <span
+                className="inline-flex flex-none text-attention [&>svg]:size-control-icon"
+                aria-hidden="true"
+              >
+                <GLYPH.TIME />
+              </span>
+              <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.LABEL}>
+                {GITHUB_APPROVAL_WORDS.WAITING}
+              </Text>
+            </Inline>
+            <Text as={TEXT_ELEMENT.P} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+              {GITHUB_APPROVAL_WORDS.EXPLANATION}
+            </Text>
+            <Inline gap={GAP.CONTROL} align={ALIGN.CENTER}>
+              <Button
+                variant={BUTTON_VARIANT.OUTLINE}
+                size={BUTTON_SIZE.COMPACT}
+                busy={busy && approvalAction === APPROVAL_ACTION.CHECK}
+                busyLabel={WORDS.OPENING}
+                disabled={busy && approvalAction !== APPROVAL_ACTION.CHECK}
+                onClick={() => install(APPROVAL_ACTION.CHECK)}
+              >
+                {GITHUB_APPROVAL_WORDS.CHECK}
+              </Button>
+              <Button
+                variant={BUTTON_VARIANT.SUBTLE}
+                size={BUTTON_SIZE.COMPACT}
+                busy={busy && approvalAction === APPROVAL_ACTION.ANOTHER}
+                busyLabel={WORDS.OPENING}
+                disabled={busy && approvalAction !== APPROVAL_ACTION.ANOTHER}
+                onClick={() => install(APPROVAL_ACTION.ANOTHER)}
+              >
+                {GITHUB_APPROVAL_WORDS.CHOOSE_ANOTHER}
+              </Button>
+            </Inline>
+          </Stack>
+        </Card>
         <HeldElsewhereNotices workspaceId={workspaceId} />
-        {tokenGate}
+        {tokenSubtle}
         {error}
+      </Stack>
+    );
+  }
+
+  if (opened && shownRefusal !== undefined) {
+    return (
+      <Stack gap={GAP.CONTROL}>
+        <HeldElsewhereNotices workspaceId={workspaceId} />
+        <Card look={CARD_LOOK.WELL} corner={CARD_CORNER.CARD} padding={CARD_PADDING.COMPACT}>
+          <Stack gap={GAP.TIGHT}>
+            <Inline justify={JUSTIFY.BETWEEN} align={ALIGN.CENTER} gap={GAP.CONTROL} wrap={false}>
+              <Inline gap={GAP.ICON} align={ALIGN.CENTER} wrap={false}>
+                <span
+                  className="inline-flex flex-none text-danger [&>svg]:size-control-icon"
+                  aria-hidden="true"
+                >
+                  <GLYPH.FAILED />
+                </span>
+                <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.LABEL} tone={TEXT_TONE.DANGER}>
+                  {WORDS.CONNECT_FAILED}
+                </Text>
+              </Inline>
+              <Button
+                variant={BUTTON_VARIANT.OUTLINE}
+                size={BUTTON_SIZE.COMPACT}
+                busy={connectGitHub.isPending}
+                busyLabel={WORDS.OPENING}
+                onClick={() => install()}
+              >
+                {VERB.TRY_AGAIN}
+              </Button>
+            </Inline>
+            <Text
+              as={TEXT_ELEMENT.P}
+              variant={TEXT_VARIANT.CAPTION}
+              tone={TEXT_TONE.MUTED}
+              role="alert"
+            >
+              {shownRefusal.words}
+            </Text>
+          </Stack>
+        </Card>
+        {tokenSubtle}
       </Stack>
     );
   }
@@ -617,19 +714,31 @@ export function AppInstall({
     return (
       <Stack gap={GAP.CONTROL}>
         <HeldElsewhereNotices workspaceId={workspaceId} />
-        <WaitingLine>{WORDS.WAITING}</WaitingLine>
-        <span className="flex">
-          <Button
-            variant={BUTTON_VARIANT.QUIET}
-            busy={connectGitHub.isPending}
-            busyLabel={WORDS.OPENING}
-            onClick={install}
-          >
-            {WORDS.OPEN_AGAIN}
-          </Button>
-        </span>
-        {tokenGate}
-        {error}
+        <Card look={CARD_LOOK.WELL} corner={CARD_CORNER.CARD} padding={CARD_PADDING.COMPACT}>
+          <Inline justify={JUSTIFY.BETWEEN} align={ALIGN.CENTER} gap={GAP.CONTROL} wrap={false}>
+            <Inline gap={GAP.ICON} align={ALIGN.CENTER} wrap={false}>
+              <Spinner
+                label={WORDS.WAITING}
+                size={SPINNER_SIZE.INLINE}
+                delay={false}
+                means={SPINNER_MEANS.PROGRESS}
+              />
+              <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.LABEL} aria-hidden="true">
+                {WORDS.WAITING}
+              </Text>
+            </Inline>
+            <Button
+              variant={BUTTON_VARIANT.OUTLINE}
+              size={BUTTON_SIZE.COMPACT}
+              busy={connectGitHub.isPending}
+              busyLabel={WORDS.OPENING}
+              onClick={() => install()}
+            >
+              {WORDS.OPEN_AGAIN}
+            </Button>
+          </Inline>
+        </Card>
+        {tokenSubtle}
       </Stack>
     );
   }
@@ -663,7 +772,7 @@ export function AppInstall({
             busy={connectGitHub.isPending}
             busyLabel={WORDS.OPENING}
             disabled={moveGitHub.isPending}
-            onClick={install}
+            onClick={() => install()}
           >
             {WORDS.CONNECT_DIFFERENT}
           </Button>
@@ -694,7 +803,7 @@ export function AppInstall({
         primary
         busy={connectGitHub.isPending}
         busyLabel={WORDS.OPENING}
-        onPress={install}
+        onPress={() => install()}
       />
       {tokenGate}
       {error}
