@@ -976,6 +976,8 @@ const lockWorkspaceRows = findRows({
       db
         .select({
           ...COPY_COLUMNS,
+          id: accountProviderKey.id,
+          status: accountProviderKey.status,
           baseUrl: accountProviderKey.baseUrl,
           position: accountProviderKey.position,
         })
@@ -991,20 +993,12 @@ const lockWorkspaceRows = findRows({
     ),
 });
 
-const insertCopiedRow = SqlSchema.void({
+const writeCopiedRow = SqlSchema.void({
   Request: Schema.Struct({
-    userId: Schema.String,
-    workspaceId: Schema.String,
-    provider: ProviderSchema,
-    kind: KindSchema,
-    keyVersion: Schema.Int,
-    sealedDataKey: Schema.String,
-    sealedKey: Schema.String,
-    hint: Schema.String,
+    ...SavedSchema.fields,
+    replaceId: Schema.NullOr(Schema.String),
     status: Schema.Literals(Object.values(PROVIDER_KEY_STATUS)),
     statusAt: Schema.Date,
-    fastAccess: Schema.NullOr(FastAccessSchema),
-    accessExpiresAt: Schema.NullOr(Schema.Date),
     forAgents: Schema.Boolean,
     limitResetsAt: Schema.NullOr(Schema.Date),
     usageWindows: SEALED_ROW_DECODERS.usageWindows,
@@ -1013,38 +1007,41 @@ const insertCopiedRow = SqlSchema.void({
     position: Schema.Int,
     label: Schema.NullOr(Schema.String),
     accountEmail: Schema.NullOr(Schema.String),
-    baseUrl: Schema.NullOr(Schema.String),
-    now: Schema.Date,
   }),
   execute: (write) =>
-    Database.use((db) =>
-      db.insert(accountProviderKey).values({
+    Database.use((db) => {
+      const credential = {
+        ...savedColumns(write),
+        status: write.status,
+        statusAt: write.statusAt,
+        limitResetsAt: write.limitResetsAt,
+        usageWindows: write.usageWindows,
+        usageHeardAt: write.usageHeardAt,
+      };
+
+      if (write.replaceId !== null) {
+        return db
+          .update(accountProviderKey)
+          .set({
+            ...credential,
+            stopAtPercent: sql`least(${accountProviderKey.stopAtPercent}, ${write.stopAtPercent}::int)`,
+          })
+          .where(and(ofKind(write), eq(accountProviderKey.id, write.replaceId)));
+      }
+
+      return db.insert(accountProviderKey).values({
+        ...credential,
         organizationId: write.workspaceId,
         userId: write.userId,
         provider: write.provider,
         kind: write.kind,
-        keyVersion: write.keyVersion,
-        sealedDataKey: write.sealedDataKey,
-        sealedKey: write.sealedKey,
-        hint: write.hint,
-        status: write.status,
-        statusAt: write.statusAt,
-        fastAccess: write.fastAccess,
-        accessExpiresAt: write.accessExpiresAt,
         forAgents: write.forAgents,
-        limitResetsAt: write.limitResetsAt,
-        usageWindows: write.usageWindows,
-        usageHeardAt: write.usageHeardAt,
-        usageAskedAt: null,
-        resetCredits: null,
         stopAtPercent: write.stopAtPercent,
         position: write.position,
         label: write.label,
         accountEmail: write.accountEmail,
-        baseUrl: write.baseUrl,
-        createdAt: write.now,
-      }),
-    ),
+      });
+    }),
 });
 
 export interface OtherWorkspaceProviderRow {
@@ -1108,9 +1105,10 @@ export function copyProviderKeysToWorkspace(
           baseUrl: row.baseUrl,
           position: row.position,
           secret: openedKey(ring, userId, row),
+          replaceId: CONNECTED_PROVIDER_KEY_STATUSES.includes(row.status) ? null : row.id,
         }));
 
-        const insertedProviders: ProviderKeyProvider[] = [];
+        const copiedProviders: ProviderKeyProvider[] = [];
 
         for (const row of source) {
           const { provider, kind, baseUrl } = row;
@@ -1125,21 +1123,21 @@ export function copyProviderKeysToWorkspace(
           if (secret === undefined) continue;
           const providerRows = existing.filter((entry) => entry.provider === provider);
 
-          if (
-            providerRows.some(
-              (entry) =>
-                entry.kind === kind &&
-                entry.baseUrl === baseUrl &&
-                entry.secret !== undefined &&
-                sameSecret(entry.secret, secret),
-            )
-          )
-            continue;
+          const matches = providerRows.filter(
+            (entry) =>
+              entry.kind === kind &&
+              entry.baseUrl === baseUrl &&
+              entry.secret !== undefined &&
+              sameSecret(entry.secret, secret),
+          );
 
-          const position = bottomOf(providerRows);
+          if (matches.some((entry) => entry.replaceId === null)) continue;
+          const match = matches[0];
+          const position = match?.position ?? bottomOf(providerRows);
           const sealed = sealProviderKey(ring, { userId, provider, kind }, secret);
 
-          yield* insertCopiedRow({
+          yield* writeCopiedRow({
+            replaceId: match?.replaceId ?? null,
             userId,
             workspaceId,
             provider,
@@ -1162,11 +1160,13 @@ export function copyProviderKeysToWorkspace(
             now,
           });
 
-          existing.push({ provider, kind, baseUrl, position, secret });
-          insertedProviders.push(provider);
+          if (match === undefined)
+            existing.push({ provider, kind, baseUrl, position, secret, replaceId: null });
+          else match.replaceId = null;
+          copiedProviders.push(provider);
         }
 
-        return insertedProviders;
+        return copiedProviders;
       }),
     ),
   );

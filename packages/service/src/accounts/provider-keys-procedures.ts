@@ -508,13 +508,13 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
 
       const now = yield* DateTime.nowAsDate;
 
-      const inserted = yield* hostedStoreOrUnavailable(
+      const copied = yield* hostedStoreOrUnavailable(
         copyProviderKeysToWorkspace(userId, sourceWorkspaceId, workspaceId, ring, now),
       );
 
       const settled = new Set<ProviderKeyProvider>();
 
-      for (const provider of inserted) {
+      for (const provider of copied) {
         yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });
 
         if (!settled.has(provider)) {

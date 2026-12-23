@@ -1464,6 +1464,58 @@ it.layer(getTestDB())("the provider keys route", (it) => {
   );
 
   it.effect(
+    "Add all reconnects an invalid matching key in place and leaves a connected match alone",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const { owner, ask } = yield* openAccounts({ ring: KEK.ONE });
+        const sourceWorkspaceId = yield* openWorkspace(owner);
+        const workspaceId = yield* openWorkspace(owner);
+
+        for (const id of [workspaceId, sourceWorkspaceId]) {
+          yield* ask(
+            request(owner, {
+              method: "PUT",
+              body: { workspaceId: id, provider: PROVIDER_KEY_PROVIDER.OPENAI, key: KEY.OPENAI },
+            }),
+          );
+        }
+
+        const [invalid] = yield* db
+          .update(accountProviderKey)
+          .set({ status: PROVIDER_KEY_STATUS.INVALID, label: "Team key" })
+          .where(
+            and(
+              eq(accountProviderKey.userId, owner),
+              eq(accountProviderKey.organizationId, workspaceId),
+            ),
+          )
+          .returning({ id: accountProviderKey.id });
+
+        const copy = () =>
+          ask(
+            request(owner, {
+              method: "POST",
+              path: "/api/account/provider-keys/copy",
+              body: { sourceWorkspaceId, workspaceId },
+            }),
+          );
+
+        const recovered = keysOf(yield* copy());
+        expect(recovered.keys).toMatchObject([
+          {
+            id: invalid?.id,
+            label: "Team key",
+            status: PROVIDER_KEY_STATUS.UNVERIFIED,
+          },
+        ]);
+        expect(recovered.otherWorkspaces).toBeUndefined();
+        yield* TestClock.adjust("1 minute");
+        expect(keysOf(yield* copy()).keys).toEqual(recovered.keys);
+      }),
+  );
+
+  it.effect(
     "concurrent copies keep distinct keys with the same hint and skip rotating, invalid and unreadable credentials",
     () =>
       Effect.gen(function* () {
