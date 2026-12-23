@@ -155,7 +155,7 @@ function transactionBroken(
 ): Broken[] {
   const online = (what: string): Broken => ({
     rule: RULE.ONLINE_ONLY,
-    message: `${what} belongs in an online folder (-- vespin:online <table>)`,
+    message: `${what} belongs in an online folder (-- vespin:online)`,
   });
 
   if (operation.kind === OPERATION.REINDEX) return [online("REINDEX")];
@@ -165,7 +165,7 @@ function transactionBroken(
       {
         rule: RULE.INDEX,
         message:
-          "CREATE INDEX CONCURRENTLY cannot run in a transaction: move it to an online folder (-- vespin:online <table>)",
+          "CREATE INDEX CONCURRENTLY cannot run in a transaction: move it to an online folder (-- vespin:online)",
       },
     ];
   }
@@ -180,7 +180,7 @@ function transactionBroken(
       return [
         {
           rule: RULE.INDEX,
-          message: `an index on ${table} blocks its writes while it builds: use CREATE INDEX CONCURRENTLY IF NOT EXISTS in an online folder (-- vespin:online <table>)`,
+          message: `an index on ${table} blocks its writes while it builds: use CREATE INDEX CONCURRENTLY IF NOT EXISTS in an online folder (-- vespin:online)`,
         },
       ];
     case OPERATION.VALIDATE:
@@ -207,7 +207,7 @@ function transactionBroken(
       return [
         {
           rule: RULE.NOT_NULL,
-          message: `SET NOT NULL reads all of ${table} under an exclusive lock: add NOT NULL "${operation.column}" NOT VALID, and validate it in an earlier online folder`,
+          message: `SET NOT NULL reads all of ${table} under an exclusive lock: add NOT NULL "${operation.column}" NOT VALID, and validate it in an earlier online folder, run in production before this merges`,
         },
       ];
     case OPERATION.SET_TYPE: {
@@ -388,7 +388,7 @@ function checkFolder(migrations: Migrations, folder: Folder): Finding[] {
           line: 1,
           rule: RULE.HEADER,
           message:
-            "an online folder opens with `-- vespin:online <table>...`, naming every table it works on",
+            "an online folder opens with `-- vespin:online` as the start of its first line; anywhere else it runs as an ordinary folder",
         },
       ]
     : [];
