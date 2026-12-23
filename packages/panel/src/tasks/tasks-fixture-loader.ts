@@ -13,6 +13,8 @@ type InboxModule = typeof import("@repo/host/fixture-inbox");
 
 type LivedInModule = typeof import("./lived-in-fixture.js");
 
+type DraftsModule = typeof import("./fixture-drafts.js");
+
 type TasksFixture = {
   readonly fixtureReader: (run: { readonly profile: string }) => string | undefined;
 } & Pick<
@@ -24,7 +26,8 @@ type TasksFixture = {
   | "fixtureAppState"
   | "fixturePlace"
   | "fixtureOpensTasks"
->;
+> &
+  DraftsModule;
 
 const NO_LANDINGS: ReadonlySet<never> = new Set();
 
@@ -86,7 +89,12 @@ let loading: Promise<void> | undefined;
 
 let documentClient: QueryClient | undefined;
 
-function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule): TasksFixture {
+function laidOver(
+  tasks: TasksModule,
+  inbox: InboxModule,
+  livedIn: LivedInModule,
+  drafts: DraftsModule,
+): TasksFixture {
   const laid = new WeakMap<StagedList, { readonly profile: string; readonly view: StagedList }>();
 
   const chosen = new WeakMap<
@@ -127,6 +135,7 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
   };
 
   return {
+    keepFixtureDrafts: drafts.keepFixtureDrafts,
     fixtureSidePanel: tasks.fixtureSidePanel,
     fixtureColumnTab: tasks.fixtureColumnTab,
     fixturePlace: tasks.fixturePlace,
@@ -190,9 +199,10 @@ export function loadTasksFixture(): Promise<void> {
     import("./tasks-fixture.js"),
     import("@repo/host/fixture-inbox"),
     import("./lived-in-fixture.js"),
+    import("./fixture-drafts.js"),
   ]).then(
-    ([tasks, inbox, livedIn]) => {
-      landed = laidOver(tasks, inbox, livedIn);
+    ([tasks, inbox, livedIn, drafts]) => {
+      landed = laidOver(tasks, inbox, livedIn, drafts);
     },
     () => undefined,
   );

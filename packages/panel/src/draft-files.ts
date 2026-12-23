@@ -15,7 +15,6 @@ const storedEntrySchema = Schema.Struct({
   place: Schema.String,
   alone: Schema.Boolean,
   files: Schema.Array(Schema.Unknown),
-  ids: Schema.optionalKey(Schema.Array(Schema.NullOr(Schema.String))),
 });
 
 const decodeEntry = Schema.decodeUnknownOption(storedEntrySchema);
@@ -26,23 +25,13 @@ export interface KeptDraftFiles {
   readonly place: string;
   readonly alone: boolean;
   readonly files: readonly AgentAttachment[];
-  readonly ids: readonly (string | null)[];
 }
 
 function keptOf(entry: typeof storedEntrySchema.Type): KeptDraftFiles {
-  const read = entry.files.flatMap((file, at) =>
-    Option.match(decodeFiles([file]), {
-      onNone: () => [],
-      onSome: ([decoded]) =>
-        decoded === undefined ? [] : [{ file: decoded, id: entry.ids?.[at] ?? null }],
-    }),
-  );
-
   return {
     place: entry.place,
     alone: entry.alone,
-    files: read.map(({ file }) => file),
-    ids: read.map(({ id }) => id),
+    files: entry.files.flatMap((file) => Option.getOrElse(decodeFiles([file]), () => [])),
   };
 }
 
@@ -139,14 +128,13 @@ export function keepDraftFiles(
   place: string,
   files: readonly AgentAttachment[],
   alone: boolean,
-  ids: readonly (string | null)[] = [],
 ): Promise<void> {
   return inTurn(() =>
     inFiles(
       "readwrite",
       (store) => {
         if (files.length === 0) store.delete([owner, place]);
-        else store.put({ owner, place, alone, files, ids });
+        else store.put({ owner, place, alone, files });
 
         return wrote;
       },

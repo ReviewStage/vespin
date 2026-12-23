@@ -1,5 +1,4 @@
 import type { AgentAttachment, AgentSummary } from "@repo/features/agent-wire";
-import type { ComposerDraftClear } from "@repo/features/composer-draft-clear";
 import { INBOX_BOX_WORDS, sendPicksWords } from "@repo/features/inbox-ask-words";
 import { inboxAskingThread, inboxRowOf } from "@repo/features/inbox-digest";
 import {
@@ -495,7 +494,6 @@ export type ThreadSender = (
   attachments: readonly AgentAttachment[],
   unheard: (went: UnheardWords) => void,
   showLinked?: true,
-  clearsDraft?: ComposerDraftClear,
   settled?: (taken: boolean) => void,
 ) => void;
 
@@ -537,7 +535,7 @@ function AskBox({
         }
 
         const place = asked.placeOf(on);
-        const clearsDraft = writer.sent(place, (was) => ({ ...was, text: "", attachments: [] }));
+        writer.update(place, (was) => ({ ...was, text: "", attachments: [] }));
         inThread(
           message.text,
           message.attachments,
@@ -548,7 +546,6 @@ function AskBox({
               attachments: [...went.attachments, ...was.attachments],
             })),
           showLinked,
-          clearsDraft,
           settled,
         );
       },
