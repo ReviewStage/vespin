@@ -792,7 +792,7 @@ function workspaceTokenRepositories({ dependencies, served, gate }: WorkspacesRe
             gate()
               ? Effect.map(served(call(set)), (changed) =>
                   changed.ok
-                    ? { answer: { repositories: changed.answer }, repositories: changed.answer }
+                    ? { answer: { repositories: changed.answer }, rows: changed.answer }
                     : { refused: workspaceFailed(changed) },
                 )
               : Effect.succeed({ refused: WORKSPACE_UNANSWERED }),
@@ -1367,7 +1367,7 @@ function workspaceSettingActs(
           gate()
             ? Effect.map(served(call(set)), (changed) =>
                 changed.ok
-                  ? { answer: { listing: changed.answer }, listing: changed.answer }
+                  ? { answer: { listing: changed.answer }, rows: changed.answer }
                   : { refused: workspaceFailed(changed) },
               )
             : Effect.succeed({ refused: WORKSPACE_UNANSWERED }),
