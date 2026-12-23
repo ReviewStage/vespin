@@ -705,7 +705,7 @@ it.effect(
       assert.deepEqual(mcpServers?.team, {
         type: "http",
         url: CONFIG.mcpUrl,
-        headers: { authorization: `Bearer ${BEARER}` },
+        headers: { authorization: `Bearer ${BEARER}`, connection: "close" },
         timeout: 800_000,
       });
       assert.ok(!JSON.stringify(rest).includes(BEARER));

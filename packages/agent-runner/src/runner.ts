@@ -274,7 +274,7 @@ const claudeCodeServers = Effect.fn("agent-runner/claudeCodeServers")(function* 
       : {
           type: "http",
           url: server.url,
-          headers: { authorization: `Bearer ${Redacted.value(bearer)}` },
+          headers: { authorization: `Bearer ${Redacted.value(bearer)}`, connection: "close" },
           timeout: server.toolTimeoutSeconds * 1000,
         };
   }
