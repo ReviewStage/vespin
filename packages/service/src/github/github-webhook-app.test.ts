@@ -1022,6 +1022,48 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
       expect(isCiCheckWakeupPrompt(prompt)).toBe(false);
     }
   });
+  it("wakes on a completed check run unless it passed while its own suite is still in flight", () => {
+    const wakeKind = (
+      conclusion: string,
+      suite: { readonly status?: string | null; readonly head_branch?: string | null },
+    ) =>
+      checksCompletedWakeOf(
+        "check_run",
+        {
+          action: "completed",
+          repository: { ...repository, html_url: `https://github.com/${RELAY_FULL_NAME}` },
+          check_run: {
+            head_sha: HEAD_SHA,
+            conclusion,
+            completed_at: "2026-12-23T12:00:00Z",
+            app: { slug: "github-actions", id: 15_368 },
+            check_suite: { head_branch: "feature/checks", ...suite },
+            pull_requests: [{ number: 41, head: { ref: "feature/checks" } }],
+          },
+        },
+        0,
+      )?.kind;
+
+    for (const status of ["queued", "in_progress"]) {
+      for (const conclusion of ["success", "neutral", "skipped"]) {
+        expect(wakeKind(conclusion, { status })).toBeUndefined();
+      }
+
+      for (const conclusion of ["failure", "timed_out", "action_required", "cancelled"]) {
+        expect(wakeKind(conclusion, { status })).toBe("checks-completed");
+      }
+    }
+
+    for (const suite of [
+      { status: "completed" },
+      { status: null },
+      {},
+      { status: "in_progress", head_branch: null },
+      { status: "in_progress", head_branch: "feature/same-head" },
+    ]) {
+      expect(wakeKind("success", suite)).toBe("checks-completed");
+    }
+  });
   it.effect(
     "skips green checks-completed wakes only when auto-merge is armed, and cancels CI wakeups while preserving unrelated timers",
     () =>
@@ -1348,6 +1390,11 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         ];
         expect(yield* woken()).toBe(0);
         expect((yield* agentQueueNow(agent.id)).messages).toHaveLength(0);
+        expect(
+          github.sent.filter((sent) =>
+            /\/(?:reviews|comments)\b/u.test(new URL(sent.url).pathname),
+          ),
+        ).toHaveLength(0);
 
         pull.runs = [
           ...pull.runs,
