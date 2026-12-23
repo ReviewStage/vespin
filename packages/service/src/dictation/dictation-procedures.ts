@@ -68,7 +68,7 @@ export function dictationProcedures(seams: DictationProcedureSeams) {
         Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE),
       );
 
-      const seconds = transcribed.billedSeconds ?? durationMs / MS_PER_SECOND;
+      const seconds = Math.ceil(transcribed.billedSeconds ?? durationMs / MS_PER_SECOND);
       const now = yield* Clock.currentTimeMillis;
       yield* spendDictationMeter({ userId: context.userId, seconds, now }).pipe(
         Effect.catch(logStoreFailure),

@@ -182,7 +182,7 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
         }).pipe(Effect.provide(world(session, leases)));
 
         assert.equal(Option.isNone(yield* readVoiceCall(callerId, call.id)), true);
-        assert.deepEqual(yield* metered(callerId), [{ voiceSeconds: 754.5 }]);
+        assert.deepEqual(yield* metered(callerId), [{ voiceSeconds: 755 }]);
         assert.deepEqual(countedCalls(callerId), [
           {
             workspaceId,
