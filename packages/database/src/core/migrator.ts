@@ -21,6 +21,11 @@ export const DRIZZLE_MIGRATIONS = {
 
 const MIGRATION_LOCK_TIMEOUT = "5s";
 
+export const ONLINE_TABLE_LIMIT_BYTES = {
+  PRODUCTION: 1024 ** 3,
+  PREVIEW: Number.POSITIVE_INFINITY,
+} as const;
+
 const RUN_LOCK = {
   KEY: 7_305_141_323,
   POLL: Duration.seconds(5),
@@ -184,6 +189,7 @@ const applyInTransaction = Effect.fn("web/applyMigration")(
 
 const applyMigration = Effect.fnUntraced(function* (
   migration: MigrationMeta,
+  tableLimitBytes: number,
 ): Effect.fn.Return<boolean, OnlineMigrationRefused | SqlError, SqlClient.SqlClient> {
   if (!isOnline(migration)) {
     yield* applyInTransaction(migration);
@@ -192,11 +198,11 @@ const applyMigration = Effect.fnUntraced(function* (
   }
 
   const online = yield* readOnline(migration);
-  const oversized = yield* findOversizedTable(online);
+  const oversized = yield* findOversizedTable(online, tableLimitBytes);
 
   if (oversized !== undefined) {
     yield* Effect.logWarning(
-      `Left ${online.name} pending: ${oversized} is over 1 GB, too large to work on during a deploy. Run \`pnpm --filter @repo/web db:migrate:online ${online.name}\``,
+      `Left ${online.name} pending: ${oversized} is too large to work on during a deploy. Run \`pnpm --filter @repo/web db:migrate:online ${online.name}\``,
     );
 
     return false;
@@ -249,9 +255,13 @@ const pendingMigrations = Effect.fnUntraced(function* (local: ReadonlyArray<Migr
 
 const applyPending = Effect.fnUntraced(function* (
   folder: string,
+  tableLimitBytes: number,
 ): Effect.fn.Return<ReadonlyArray<string>, MigrationError, SqlClient.SqlClient> {
   const pending = yield* pendingMigrations(yield* readFolder(folder));
-  const applied = yield* Effect.filter(pending, applyMigration);
+
+  const applied = yield* Effect.filter(pending, (migration) =>
+    applyMigration(migration, tableLimitBytes),
+  );
 
   return applied.map((migration) => migration.name);
 });
@@ -289,8 +299,9 @@ const applyOnlineNamed = Effect.fnUntraced(function* (
 
 export const runWebMigrations = /* @__PURE__ */ Effect.fn("web/runWebMigrations")(function* (
   folder: string = MIGRATIONS_FOLDER,
+  tableLimitBytes: number = ONLINE_TABLE_LIMIT_BYTES.PRODUCTION,
 ): Effect.fn.Return<ReadonlyArray<string>, MigrationError, SqlClient.SqlClient> {
-  return yield* holdingRunLock(applyPending(folder));
+  return yield* holdingRunLock(applyPending(folder, tableLimitBytes));
 });
 
 export const runWebMigrationOnline = /* @__PURE__ */ Effect.fn("web/runWebMigrationOnline")(

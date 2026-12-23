@@ -5,6 +5,7 @@ import { expect, it } from "@effect/vitest";
 import {
   DRIZZLE_MIGRATIONS,
   MIGRATIONS_FOLDER,
+  ONLINE_TABLE_LIMIT_BYTES,
   runWebMigrationOnline,
   runWebMigrations,
 } from "@repo/database/core/migrator";
@@ -245,6 +246,29 @@ it.effect("an online migration that holds only its header is refused rather than
 
         expect(refused.message).toContain("no statement");
         expect(yield* recordedNames).toEqual([]);
+      }),
+    ),
+  ),
+);
+
+it.effect("an online migration on a table over the limit waits for its own run", () =>
+  onFreshDatabase(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { folder, write } = yield* syntheticMigrationsFolder;
+        yield* write(
+          FIRST,
+          `create table "${FIRST_TABLE}" (id integer primary key, label text, filled boolean default false)`,
+        );
+        yield* write(SECOND, ONLINE_INDEX);
+        yield* write(THIRD);
+
+        expect(yield* runWebMigrations(folder, 0)).toEqual([FIRST, THIRD]);
+        expect(yield* labelIndexes).toEqual([]);
+
+        expect(yield* runWebMigrationOnline(SECOND, folder)).toBe(true);
+        expect(yield* labelIndexes).toEqual([{ valid: true }]);
+        expect(yield* runWebMigrations(folder, ONLINE_TABLE_LIMIT_BYTES.PREVIEW)).toEqual([]);
       }),
     ),
   ),

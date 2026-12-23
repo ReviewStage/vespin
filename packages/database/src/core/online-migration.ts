@@ -42,8 +42,6 @@ const LOCK_BACKOFF = Schedule.exponential(LOCK_RETRY.FIRST).pipe(
   Schedule.upTo({ duration: LOCK_RETRY.GIVE_UP }),
 );
 
-const DEPLOY_TABLE_LIMIT_BYTES = 1024 ** 3;
-
 export class OnlineMigrationRefused extends Data.TaggedError("OnlineMigrationRefused")<{
   readonly migration: string;
   readonly message: string;
@@ -92,25 +90,25 @@ export const readOnline = Effect.fnUntraced(function* (
 
 export const findOversizedTable = Effect.fnUntraced(function* (
   online: OnlineMigration,
+  tableLimitBytes: number,
 ): Effect.fn.Return<string | undefined, OnlineMigrationRefused | SqlError, SqlClient.SqlClient> {
   const sql = yield* SqlClient.SqlClient;
 
   for (const table of online.tables) {
-    const rows = yield* sql<{ readonly oversized: boolean | null }>`
-      select pg_total_relation_size(to_regclass(${`public.${table}`})) > ${DEPLOY_TABLE_LIMIT_BYTES}::bigint
-        as oversized
+    const rows = yield* sql<{ readonly bytes: number | null }>`
+      select pg_total_relation_size(to_regclass(${`public.${table}`}))::float8 as bytes
     `;
 
-    const oversized = rows[0]?.oversized ?? null;
+    const bytes = rows[0]?.bytes ?? null;
 
-    if (oversized === null) {
+    if (bytes === null) {
       return yield* new OnlineMigrationRefused({
         migration: online.name,
         message: `${online.name} names the table ${table}, which does not exist`,
       });
     }
 
-    if (oversized) return table;
+    if (bytes > tableLimitBytes) return table;
   }
 
   return undefined;
