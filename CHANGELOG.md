@@ -4,6 +4,68 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.71.0 — 2026-12-23
+
+### Improvements
+
+- Drafts stay on the device you type them on instead of syncing
+  ([#16076](https://github.com/ReviewStage/vespin/pull/16076))
+- New cloud agents start sooner
+  ([#16113](https://github.com/ReviewStage/vespin/pull/16113))
+- Codex plan sign-in is one step shorter, with help under Not working?
+  ([#16150](https://github.com/ReviewStage/vespin/pull/16150))
+- Choose a personal access token from a full button when you connect GitHub
+  ([#16091](https://github.com/ReviewStage/vespin/pull/16091))
+- Disconnect Linear from its own row in Settings
+  ([#16100](https://github.com/ReviewStage/vespin/pull/16100))
+
+### Fixes
+
+- Fixed cloud agents stopping about 30 minutes into a long turn
+  ([#16123](https://github.com/ReviewStage/vespin/pull/16123))
+- Fixed some messages to agents failing before the agent picked them up
+  ([#16119](https://github.com/ReviewStage/vespin/pull/16119),
+  [#16087](https://github.com/ReviewStage/vespin/pull/16087))
+- Fixed Codex agents failing to start in a slow new sandbox
+  ([#16110](https://github.com/ReviewStage/vespin/pull/16110))
+- Fixed an agent switched to another harness waiting for the old plan's reset
+  ([#16121](https://github.com/ReviewStage/vespin/pull/16121))
+- Fixed automations not running on events that many others listen for
+  ([#16092](https://github.com/ReviewStage/vespin/pull/16092))
+- Fixed one unreadable automation stopping others on the same event
+  ([#16109](https://github.com/ReviewStage/vespin/pull/16109))
+- Fixed Managers missing some notices about failing pull requests
+  ([#16122](https://github.com/ReviewStage/vespin/pull/16122))
+- Fixed Talk starting a second agent when pressed again after a lost connection
+  ([#16138](https://github.com/ReviewStage/vespin/pull/16138))
+- Fixed files dropped on an agent disappearing when it was slow to open
+  ([#16086](https://github.com/ReviewStage/vespin/pull/16086))
+- Fixed review comments sometimes reaching an agent with some missing
+  ([#16101](https://github.com/ReviewStage/vespin/pull/16101))
+- Fixed closed Inbox items reopening when closing them was retried
+  ([#16139](https://github.com/ReviewStage/vespin/pull/16139))
+- Fixed a done task's agent staying unarchived after a forced stop
+  ([#16126](https://github.com/ReviewStage/vespin/pull/16126))
+- Fixed all open tabs resetting when one could not be restored
+  ([#16125](https://github.com/ReviewStage/vespin/pull/16125))
+- Fixed an unsaved pull request description showing to the next account
+  ([#16090](https://github.com/ReviewStage/vespin/pull/16090))
+- Fixed edits and pins in a Manager's threads not showing right away
+  ([#16084](https://github.com/ReviewStage/vespin/pull/16084))
+- Fixed a note meant for the Manager showing inside your thread replies
+  ([#16094](https://github.com/ReviewStage/vespin/pull/16094))
+- Fixed clicks and keys getting stuck on an agent's desktop
+  ([#16108](https://github.com/ReviewStage/vespin/pull/16108))
+- Fixed a Google AI plan not showing its account's email in Settings
+  ([#16152](https://github.com/ReviewStage/vespin/pull/16152))
+- Fixed the feedback form waiting without end when sending failed
+  ([#16107](https://github.com/ReviewStage/vespin/pull/16107))
+
+### Misc
+
+- Updated the CLI and MCP reference to match every command and tool
+  ([#16045](https://github.com/ReviewStage/vespin/pull/16045))
+
 ## 0.70.0 — 2026-12-23
 
 ### Integrations for each workspace
