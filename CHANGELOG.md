@@ -4,6 +4,126 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.69.0 — 2026-12-23
+
+### Agent settings for each workspace
+
+Plans, API keys, and agent preferences now belong to each workspace, and Agents
+sits under the workspace in Settings. Your existing plans and keys stay in the
+workspace where you last started an agent; add them again in any other.
+
+[#15969](https://github.com/ReviewStage/vespin/pull/15969)
+[#15726](https://github.com/ReviewStage/vespin/pull/15726)
+[#15729](https://github.com/ReviewStage/vespin/pull/15729)
+[#15730](https://github.com/ReviewStage/vespin/pull/15730)
+[#15732](https://github.com/ReviewStage/vespin/pull/15732)
+
+### Notifications for what Managers say
+
+A Manager's answers, results, and alerts now notify you with the message's own
+words and open at it, and its quiet updates stay silent. Sounds and desktop
+notifications are on unless you turned them off.
+
+[#15916](https://github.com/ReviewStage/vespin/pull/15916)
+[#15913](https://github.com/ReviewStage/vespin/pull/15913)
+
+### Private Managers from chat, the CLI, and MCP
+
+Ask your Chief of Staff for a private Manager, or make one with
+`vespin manager create --private` or the Vespin MCP. The CLI and MCP also manage
+its members and connections.
+
+[#15924](https://github.com/ReviewStage/vespin/pull/15924)
+[#15921](https://github.com/ReviewStage/vespin/pull/15921)
+[#15922](https://github.com/ReviewStage/vespin/pull/15922)
+
+### Improvements
+
+- Start agents on Claude Opus 5.5 again, beside Opus 5.6
+  ([#16063](https://github.com/ReviewStage/vespin/pull/16063))
+- Copy a message with its formatting, ready to paste into an email or doc
+  ([#15962](https://github.com/ReviewStage/vespin/pull/15962))
+- Edit a custom MCP server's name, URL, or sign-in from its menu
+  ([#15929](https://github.com/ReviewStage/vespin/pull/15929))
+- Download a page's HTML or copy its source from its menu
+  ([#15948](https://github.com/ReviewStage/vespin/pull/15948))
+- Theme and Zoom move to Settings › Preferences, replacing Appearance
+  ([#15934](https://github.com/ReviewStage/vespin/pull/15934))
+- Your Chief of Staff hands work to the Manager whose area it falls in
+  ([#15910](https://github.com/ReviewStage/vespin/pull/15910))
+- Setup checks every repository you granted after you connect GitHub
+  ([#15908](https://github.com/ReviewStage/vespin/pull/15908))
+- Setup and Settings show when GitHub is waiting for an admin's approval
+  ([#15917](https://github.com/ReviewStage/vespin/pull/15917))
+- Your Mac gets your repositories ready before its first agent starts
+  ([#15900](https://github.com/ReviewStage/vespin/pull/15900),
+  [#15904](https://github.com/ReviewStage/vespin/pull/15904))
+- `read_task` in the Vespin MCP reads long descriptions in parts
+  ([#15935](https://github.com/ReviewStage/vespin/pull/15935))
+
+### Fixes
+
+- Fixed Later reminders arriving silently on desktop, or not at all on web and
+  some phones
+  ([#15914](https://github.com/ReviewStage/vespin/pull/15914))
+- Fixed Desktop notifications not asking macOS for permission when turned on
+  ([#15912](https://github.com/ReviewStage/vespin/pull/15912))
+- Fixed the first sound after a quiet spell not playing
+  ([#15909](https://github.com/ReviewStage/vespin/pull/15909))
+- Fixed number keys not picking an ask's option in Inbox Focus
+  ([#15903](https://github.com/ReviewStage/vespin/pull/15903))
+- Fixed a sent answer sitting above its ask's still-open options
+  ([#15884](https://github.com/ReviewStage/vespin/pull/15884))
+- Fixed an undelivered Inbox answer showing as sent
+  ([#15950](https://github.com/ReviewStage/vespin/pull/15950))
+- Fixed agents retrying a plan at its limit before the limit reset
+  ([#15973](https://github.com/ReviewStage/vespin/pull/15973))
+- Fixed agents waiting on a plan's reset when an API key could take over
+  ([#15928](https://github.com/ReviewStage/vespin/pull/15928))
+- Fixed runs retrying when no plan is connected, or yours lacks the model
+  ([#15966](https://github.com/ReviewStage/vespin/pull/15966),
+  [#15954](https://github.com/ReviewStage/vespin/pull/15954))
+- Fixed branch comparisons listing files from an out-of-date default branch
+  ([#15959](https://github.com/ReviewStage/vespin/pull/15959))
+- Fixed agents on your own machine being refused by a local LLM gateway
+  ([#15932](https://github.com/ReviewStage/vespin/pull/15932))
+- Fixed your Chief of Staff offering to add people, and marked it private
+  ([#15949](https://github.com/ReviewStage/vespin/pull/15949))
+- Fixed Managers being unable to reply to a teammate's Chief of Staff
+  ([#15939](https://github.com/ReviewStage/vespin/pull/15939))
+- Fixed a private Manager's connection switch flickering off as it saved
+  ([#15906](https://github.com/ReviewStage/vespin/pull/15906))
+- Fixed agents' replies on pictures showing as Someone outside a task
+  ([#15920](https://github.com/ReviewStage/vespin/pull/15920))
+- Fixed Slack mentions of Managers and members showing as Slack users
+  ([#15919](https://github.com/ReviewStage/vespin/pull/15919))
+- Fixed pull request chips staying gray on a person's page
+  ([#15871](https://github.com/ReviewStage/vespin/pull/15871))
+- Fixed buttons and bars out of line above the message box
+  ([#15896](https://github.com/ReviewStage/vespin/pull/15896))
+- Fixed a blocked microphone in the browser not saying how to allow it
+  ([#15960](https://github.com/ReviewStage/vespin/pull/15960))
+- Fixed pages from agents stretching or clipping with full-height layouts
+  ([#15947](https://github.com/ReviewStage/vespin/pull/15947))
+- Fixed a free Cursor plan's message naming a plan Cursor no longer sells
+  ([#15901](https://github.com/ReviewStage/vespin/pull/15901))
+
+### Misc
+
+- Updated the docs pictures, the Sentry video, and the parallel agents guide
+  ([#15878](https://github.com/ReviewStage/vespin/pull/15878),
+  [#15902](https://github.com/ReviewStage/vespin/pull/15902))
+- Updated security checks on cloud sandbox ports, desktops, and snapshots
+  ([#15956](https://github.com/ReviewStage/vespin/pull/15956),
+  [#15963](https://github.com/ReviewStage/vespin/pull/15963),
+  [#15957](https://github.com/ReviewStage/vespin/pull/15957))
+- Updated the Claude, Codex, and Cursor agent versions
+  ([#15970](https://github.com/ReviewStage/vespin/pull/15970),
+  [#15971](https://github.com/ReviewStage/vespin/pull/15971),
+  [#15972](https://github.com/ReviewStage/vespin/pull/15972))
+- Updated dependency versions
+  ([#15958](https://github.com/ReviewStage/vespin/pull/15958))
+
 ## 0.68.1 — 2026-12-22
 
 ### Improvements
