@@ -23,6 +23,7 @@ import {
   Screen,
   SettingsForm,
   useColors,
+  useMinute,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
@@ -75,7 +76,7 @@ function MemoryPage({ workspace }: { readonly workspace: Workspace }) {
 
   const memories = held?.rows;
   const found = searchTokens(query);
-  const now = Date.now();
+  const now = useMinute();
 
   const listed =
     memories === undefined

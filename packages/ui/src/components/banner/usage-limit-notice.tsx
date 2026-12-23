@@ -10,6 +10,7 @@ import { GLYPH_INK, GlyphSlot } from "../glyph-slot/glyph-slot.js";
 import { CHAT_RUN, CHAT_SIDE, ChatBubble } from "../message/chat-bubble.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import { TEXT_BUTTON_LINES, TextButton } from "../text-button/text-button.js";
+import { useMinute } from "../time/time-clock.js";
 import { Tooltip } from "../tooltip/hint.js";
 
 export interface UsageLimitReset {
@@ -24,7 +25,7 @@ export function UsageLimitNotice({
   notice: Notice;
   reset?: UsageLimitReset | undefined;
 }): React.JSX.Element {
-  const { said, next, names } = usageLimitLine(notice);
+  const { said, next, names } = usageLimitLine(notice, useMinute());
 
   return (
     <div className="flex min-h-control items-center gap-ui-12 ps-ui-4" data-usage-limit="">

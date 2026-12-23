@@ -250,11 +250,11 @@ export function memberSearchSubject(member: WorkspaceMember): SearchSubject {
   return { label: member.name, lines: [member.email] };
 }
 
-export function automationSearchSubject(automation: AutomationSummary): SearchSubject {
+export function automationSearchSubject(automation: AutomationSummary, now: number): SearchSubject {
   return {
     label: automation.name,
     lines: [
-      automationTriggerText(automation.trigger, automation.repositories ?? []),
+      automationTriggerText(automation.trigger, automation.repositories ?? [], now),
       automation.taskName,
     ].filter((line): line is string => line != null && line !== ""),
   };

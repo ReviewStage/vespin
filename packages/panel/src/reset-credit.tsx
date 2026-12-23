@@ -25,6 +25,7 @@ import {
   HoverCardRule,
   UsageLimitNotice,
   useConfirmDialog,
+  useMinute,
 } from "@repo/ui";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import type { UsageLimitNotice as Notice } from "@repo/wire/ui-messages";
@@ -47,10 +48,10 @@ const WORDS = {
 } as const;
 
 function ResetCreditRows({ plan }: { plan: SubscriptionKeySummary }): React.JSX.Element | null {
+  const now = useMinute();
   const expiries = plan.resetCreditExpiries;
 
   if (expiries === undefined || expiries.length === 0) return null;
-  const now = Date.now();
 
   return (
     <HoverCardList label={WORDS.LISTED}>
@@ -187,8 +188,9 @@ export function TranscriptAgentOn({
 
 export function TranscriptUsageLimitNotice({ notice }: { notice: Notice }): React.JSX.Element {
   const plan = useOwnPlan(useContext(TranscriptPlan));
+  const now = useMinute();
 
-  const offer = useResetCreditOffer(usageLimitPauseStanding(notice) ? plan : undefined);
+  const offer = useResetCreditOffer(usageLimitPauseStanding(notice, now) ? plan : undefined);
 
   return (
     <>

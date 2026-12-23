@@ -198,7 +198,7 @@ export const AUTOMATION_PHONE_WORDS = {
 } as const;
 
 export function automationPhoneLine(automation: AutomationSummary, now: number): string {
-  const trigger = automationTriggerText(automation.trigger, automation.repositories ?? []);
+  const trigger = automationTriggerText(automation.trigger, automation.repositories ?? [], now);
   const ran = automationNext(automation).kind === AUTOMATION_NEXT.RAN ? automation.lastRun : null;
 
   if (ran !== null) return automationRanLine(ran);

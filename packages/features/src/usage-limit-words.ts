@@ -64,7 +64,7 @@ export interface UsageLimitLine {
   readonly names: string | undefined;
 }
 
-export function usageLimitLine(notice: UsageLimitNotice, now: number = Date.now()): UsageLimitLine {
+export function usageLimitLine(notice: UsageLimitNotice, now: number): UsageLimitLine {
   const plan = `${notice.agent} plan`;
 
   if (notice.moved === undefined) {
@@ -89,10 +89,7 @@ export function usageLimitLine(notice: UsageLimitNotice, now: number = Date.now(
   };
 }
 
-export function usageLimitPauseStanding(
-  notice: UsageLimitNotice,
-  now: number = Date.now(),
-): boolean {
+export function usageLimitPauseStanding(notice: UsageLimitNotice, now: number): boolean {
   return (
     notice.agent === USAGE_LIMIT_AGENT.CODEX && notice.resetsAt !== null && notice.resetsAt > now
   );

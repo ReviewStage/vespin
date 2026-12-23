@@ -112,6 +112,7 @@ import {
   type UsageMeterRow,
   useConfirmDialog,
   useMenu,
+  useMinute,
 } from "@repo/ui";
 import { GLYPH, PlusIcon } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
@@ -1422,7 +1423,7 @@ function FoldedLine({
   credentials: readonly Credential[];
   names: ReadonlyMap<string, string>;
 }): React.JSX.Element {
-  const now = Date.now();
+  const now = useMinute();
   const several = credentials.length > 1;
 
   return (

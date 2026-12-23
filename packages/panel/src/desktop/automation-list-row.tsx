@@ -270,7 +270,7 @@ function WideAutomationRow({
 
   const line =
     ran === null
-      ? automationTriggerText(automation.trigger, automation.repositories ?? [])
+      ? automationTriggerText(automation.trigger, automation.repositories ?? [], now)
       : automationRanLine(ran);
 
   const hiddenWorking = working === undefined ? null : <VisuallyHidden>{working}</VisuallyHidden>;

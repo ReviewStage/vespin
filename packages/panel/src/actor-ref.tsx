@@ -742,7 +742,7 @@ export function AutomationCard({
     <HoverCard data-actor-card={actor.kind}>
       <ActorHead
         actor={actor}
-        sub={`${automationTriggerText(automation.trigger, automation.repositories ?? [])}, ${automationOwnerFor(automationOwner(automation), workspaceName, automation.mine === true)}`}
+        sub={`${automationTriggerText(automation.trigger, automation.repositories ?? [], now)}, ${automationOwnerFor(automationOwner(automation), workspaceName, automation.mine === true)}`}
         onOpen={onOpen}
       />
       {nextWords === undefined ? null : <HoverCardNote>{nextWords}</HoverCardNote>}
