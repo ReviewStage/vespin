@@ -31,7 +31,7 @@ import { dismissBrowser, openBrowserAsync } from "expo-web-browser";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useCloseSheet } from "../close-sheet.js";
 import { useHostActs } from "../host/host-provider.js";
-import { useTasksWorkspace } from "../tasks/use-tasks.js";
+import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 
 const WORDS = {
   TITLE: "Codex plan",

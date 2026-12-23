@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
-import { useTasksWorkspace } from "./tasks/use-tasks.js";
+import { useTasksWorkspace } from "./tasks/tasks-workspace.js";
 
 function refused(cause: Error): void {
   console.error("Telling the host the shown workspace failed.", cause);

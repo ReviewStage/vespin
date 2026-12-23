@@ -33,7 +33,7 @@ import { useRef, useState } from "react";
 import { useCloseSheet } from "../close-sheet.js";
 import { useHostActs, useHostCount } from "../host/host-provider.js";
 import { SheetBar } from "../sheet-bar.js";
-import { useTasksWorkspace } from "../tasks/use-tasks.js";
+import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { useWrite } from "../use-write.js";
 import { PASTE_KIND, type PasteKind } from "./agent-keys.js";
 
