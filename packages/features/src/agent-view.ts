@@ -97,7 +97,7 @@ import {
   providerKeyForAgentsRequestSchema,
   providerKeyKindSchema,
   providerKeyResetCreditRequestSchema,
-  providerKeySaveRequestSchema,
+  providerKeySaveInWorkspaceSchema,
   subscriptionIdSchema,
   subscriptionLabelRequestSchema,
   subscriptionOrderRequestSchema,
@@ -457,9 +457,9 @@ export const geminiPlanStartAnswerViewSchema = answerView(accountContract.startG
 
 export type GeminiPlanStartAnswerView = typeof geminiPlanStartAnswerViewSchema.Type;
 
-export const geminiPlanStartParamsSchema = EffectSchema.UndefinedOr(
-  geminiPlanLoginStartRequestSchema,
-);
+const inWorkspace = EffectSchema.fieldsAssign({ workspaceId: workspaceIdSchema });
+
+export const geminiPlanStartParamsSchema = inWorkspace(geminiPlanLoginStartRequestSchema);
 
 export type GeminiPlanStartParams = typeof geminiPlanStartParamsSchema.Type;
 
@@ -488,7 +488,7 @@ export const geminiPlanPollAnswerViewSchema = answerView(accountContract.pollGem
 
 export type GeminiPlanPollAnswerView = typeof geminiPlanPollAnswerViewSchema.Type;
 
-export const providerKeySaveParamsSchema = providerKeySaveRequestSchema;
+export const providerKeySaveParamsSchema = providerKeySaveInWorkspaceSchema;
 
 export type ProviderKeySaveParams = typeof providerKeySaveParamsSchema.Type;
 
@@ -496,38 +496,36 @@ export const providerKeyRemoveParamsSchema = EffectSchema.Struct({
   provider: EffectSchema.Literals(Object.values(PROVIDER_KEY_PROVIDER)),
   kind: EffectSchema.optionalKey(providerKeyKindSchema),
   subscriptionId: EffectSchema.optionalKey(subscriptionIdSchema),
-  workspaceId: EffectSchema.optionalKey(workspaceIdSchema),
+  workspaceId: workspaceIdSchema,
 });
 
 export type ProviderKeyRemoveParams = typeof providerKeyRemoveParamsSchema.Type;
 
-export const providerKeyForAgentsParamsSchema = providerKeyForAgentsRequestSchema;
+export const providerKeyForAgentsParamsSchema = inWorkspace(providerKeyForAgentsRequestSchema);
 
 export type ProviderKeyForAgentsParams = typeof providerKeyForAgentsParamsSchema.Type;
 
-export const providerKeyResetCreditParamsSchema = providerKeyResetCreditRequestSchema;
+export const providerKeyResetCreditParamsSchema = inWorkspace(providerKeyResetCreditRequestSchema);
 
 export type ProviderKeyResetCreditParams = typeof providerKeyResetCreditParamsSchema.Type;
 
-export const planUsageRefreshParamsSchema = planUsageRefreshRequestSchema;
+export const planUsageRefreshParamsSchema = inWorkspace(planUsageRefreshRequestSchema);
 
 export type PlanUsageRefreshParams = typeof planUsageRefreshParamsSchema.Type;
 
-export const subscriptionLabelParamsSchema = subscriptionLabelRequestSchema;
+export const subscriptionLabelParamsSchema = inWorkspace(subscriptionLabelRequestSchema);
 
 export type SubscriptionLabelParams = typeof subscriptionLabelParamsSchema.Type;
 
-export const subscriptionStopAtParamsSchema = subscriptionStopAtRequestSchema;
+export const subscriptionStopAtParamsSchema = inWorkspace(subscriptionStopAtRequestSchema);
 
 export type SubscriptionStopAtParams = typeof subscriptionStopAtParamsSchema.Type;
 
-export const subscriptionOrderParamsSchema = subscriptionOrderRequestSchema;
+export const subscriptionOrderParamsSchema = inWorkspace(subscriptionOrderRequestSchema);
 
 export type SubscriptionOrderParams = typeof subscriptionOrderParamsSchema.Type;
 
-export const chatGptDeviceStartParamsSchema = EffectSchema.UndefinedOr(
-  chatGptDeviceStartRequestSchema,
-);
+export const chatGptDeviceStartParamsSchema = inWorkspace(chatGptDeviceStartRequestSchema);
 
 export type ChatGptDeviceStartParams = typeof chatGptDeviceStartParamsSchema.Type;
 

@@ -71,6 +71,11 @@ const PATH: Path.Path = Effect.runSync(Effect.provide(Path.Path, NodePath.layer)
 
 const SERVICES: Context.Context<never> = Context.empty();
 
+interface ModelsKey {
+  readonly userId: string;
+  readonly workspaceId: string;
+}
+
 interface PromisedSettingsStore {
   get<Field extends AppSettingField>(field: Field): Promise<AppSettingValue<Field>>;
   set<Field extends AppSettingField>(
@@ -95,8 +100,8 @@ interface PromisedSettingsStore {
   ): Promise<boolean>;
   retireStoredApiKeys(): Promise<void>;
   cacheExperiments(accountEmail: string, choices: ExperimentChoices): Promise<boolean>;
-  keptModels(userId: string): Promise<ModelsAnswer | undefined>;
-  keepModels(userId: string, answer: ModelsAnswer): Promise<void>;
+  keptModels(key: ModelsKey): Promise<ModelsAnswer | undefined>;
+  keepModels(key: ModelsKey, answer: ModelsAnswer): Promise<void>;
   lastProductEventDay(
     name: string,
     discriminator: string,
@@ -131,8 +136,8 @@ function awaitedStoreOf(
     retireStoredApiKeys: () => awaited(store.retireStoredApiKeys()),
     cacheExperiments: (accountEmail, choices) =>
       awaited(store.cacheExperiments(accountEmail, choices)),
-    keptModels: (userId) => awaited(store.keptModels(userId)),
-    keepModels: (userId, answer) => awaited(store.keepModels(userId, answer)),
+    keptModels: (key) => awaited(store.keptModels(key)),
+    keepModels: (key, answer) => awaited(store.keepModels(key, answer)),
     lastProductEventDay: (name, discriminator, account) =>
       awaited(store.lastProductEventDay(name, discriminator, account)),
     keepProductEventDay: (kept) => awaited(store.keepProductEventDay(kept)),

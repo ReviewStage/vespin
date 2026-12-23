@@ -54,6 +54,7 @@ import { AgentKeySections, useAgentKeyRemoval } from "../../../agent-keys/agent-
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { effortOptions, modelOptions, useModelCatalog } from "../../../tasks/use-start.js";
+import { useTasksWorkspace } from "../../../tasks/use-tasks.js";
 import { useLatestWrites } from "../../../use-write.js";
 import { useCallStands } from "../../../voice-call.js";
 import { useVoiceSample } from "../../../voice-sample.js";
@@ -117,7 +118,14 @@ export default function AgentsScreen() {
   const calling = useCallStands();
   const listed = useModelCatalog()?.models ?? NO_MODELS;
   const catalog = useMemo(() => withoutPersistent(listed), [listed]);
-  const { data: current } = useQuery({ ...appStateQuery, select: selectAgentDefault });
+
+  const preferencesWorkspace = useTasksWorkspace()?.id;
+
+  const { data: current } = useQuery({
+    ...appStateQuery,
+    select: selectAgentDefault(preferencesWorkspace),
+  });
+
   const { data: settings } = useQuery({ ...appStateQuery, select: selectAppSettingsView });
   const { data: capabilities = [] } = useQuery({ ...appStateQuery, select: selectCapabilities });
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });

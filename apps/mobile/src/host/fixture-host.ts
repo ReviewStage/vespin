@@ -687,10 +687,19 @@ function stagedKeys(
   const accountId = signedInAccountId(held.account);
   const keys = held[LIVE_READ.PROVIDER_KEYS];
 
-  if (accountId === undefined || keys[accountId]?.rows !== undefined) return keys;
+  if (accountId === undefined) return keys;
   const subscriptions = resetCredits ? [fixtureResetPlan(Date.now())] : [];
+  const kept = keys[accountId] ?? {};
 
-  return { ...keys, [accountId]: { rows: { keys: [], subscriptions } } };
+  return {
+    ...keys,
+    [accountId]: {
+      ...Object.fromEntries(
+        held.tasks.workspaces.map(({ id }) => [id, { rows: { keys: [], subscriptions } }]),
+      ),
+      ...kept,
+    },
+  };
 }
 
 const FIXTURE_BILLING: BillingStatusAnswer = {

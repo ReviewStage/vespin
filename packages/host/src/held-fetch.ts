@@ -37,11 +37,6 @@ export interface HeldFetch<Key, Rows> {
   readonly wake: (named: (key: Key) => boolean) => Effect.Effect<void>;
   readonly reread: (named: (key: Key) => boolean) => Effect.Effect<void>;
   readonly answered: (key: Key, rows: Rows) => Effect.Effect<void>;
-  shown(
-    key: Key,
-    read: { readonly rows: Rows; readonly kept: boolean } | undefined,
-    overtakes: boolean,
-  ): Effect.Effect<void>;
   readonly rowsOf: (key: Key) => Rows | undefined;
   readonly paged: (key: Key, step: (rows: Rows | undefined) => Rows | undefined) => boolean;
   readonly forget: (key: Key, refusal?: FailureFacts) => Effect.Effect<void>;
@@ -210,13 +205,6 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
           loop.answers.answered(rows);
 
           if (loop.asking) loop.overtaken = true;
-        }),
-      shown: (key, read, overtakes) =>
-        Effect.sync(() => {
-          const loop = Option.getOrUndefined(MutableHashMap.get(loops, key));
-
-          if (overtakes && loop?.asking === true) loop.overtaken = true;
-          slice.shown(key, read);
         }),
       rowsOf: slice.rowsOf,
       paged: slice.paged,

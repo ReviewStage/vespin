@@ -2,7 +2,8 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import { agentDefaultOf } from "@repo/features/account-preferences-live";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef } from "react";
+import { useKeptChoice } from "./desktop/chosen-workspace.js";
 import {
   accountPreferencesQuery,
   accountPreferencesRetryMutation,
@@ -10,7 +11,7 @@ import {
   modelsQuery,
   modelsRetryMutation,
 } from "./live-reads.js";
-import { selectAccount, useAppStateSlice } from "./use-app-state.js";
+import { selectAccount, selectListedTasks, useAppStateSlice } from "./use-app-state.js";
 
 export interface DrawnAgentDefault {
   readonly choice: ModelChoice | undefined;
@@ -21,6 +22,17 @@ export interface DrawnAgentDefault {
 
 export function useAccountKey(): string | undefined {
   return signedInAccountId(useAppStateSlice(selectAccount));
+}
+
+const PreferencesWorkspaceContext = createContext<string | undefined>(undefined);
+
+export const PreferencesWorkspaceProvider = PreferencesWorkspaceContext.Provider;
+
+export function usePreferencesWorkspace(): string | undefined {
+  const told = useContext(PreferencesWorkspaceContext);
+  const listed = useKeptChoice(useAppStateSlice(selectListedTasks)?.workspaces ?? [])?.id;
+
+  return told ?? listed;
 }
 
 export function useAccountPreferences() {
@@ -55,7 +67,7 @@ export function useOfferedModels(drawing = true) {
   const held = drawing ? accountId : undefined;
   useModelsFollowHosts(held);
 
-  return useQuery(modelsQuery(held));
+  return useQuery(modelsQuery(held, usePreferencesWorkspace()));
 }
 
 export function useAgentDefault(): DrawnAgentDefault {

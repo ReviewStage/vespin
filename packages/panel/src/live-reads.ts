@@ -788,11 +788,20 @@ function accountIds(accountId: string | undefined): readonly string[] | undefine
 export const accountPreferencesQuery = (accountId: string | undefined) =>
   liveReadQuery(LIVE_READ.ACCOUNT_PREFERENCES, accountIds(accountId));
 
-export const modelsQuery = (accountId: string | undefined) =>
-  liveReadQuery(LIVE_READ.MODELS, accountIds(accountId));
+function inWorkspace(
+  accountId: string | undefined,
+  workspaceId: string | undefined,
+): readonly string[] | undefined {
+  return accountId === undefined || workspaceId === undefined
+    ? undefined
+    : [accountId, workspaceId];
+}
 
-export const providerKeysQuery = (accountId: string | undefined) =>
-  liveReadQuery(LIVE_READ.PROVIDER_KEYS, accountIds(accountId));
+export const modelsQuery = (accountId: string | undefined, workspaceId: string | undefined) =>
+  liveReadQuery(LIVE_READ.MODELS, inWorkspace(accountId, workspaceId));
+
+export const providerKeysQuery = (accountId: string | undefined, workspaceId: string | undefined) =>
+  liveReadQuery(LIVE_READ.PROVIDER_KEYS, inWorkspace(accountId, workspaceId));
 
 export const githubTokenQuery = (accountId: string | undefined) =>
   liveReadQuery(LIVE_READ.GITHUB_TOKEN, accountIds(accountId));

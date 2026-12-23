@@ -15,6 +15,7 @@ import type { Actor } from "@repo/ui/actor-model";
 import { ICON_SIZE, KeyRoundIcon, LaptopIcon } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
+import { usePreferencesWorkspace } from "../account-choices.js";
 import { ActorLine, ActorRef } from "../actor-ref.js";
 import { providerKeysQuery } from "../live-reads.js";
 import { planUsageMeters } from "../plan-usage.js";
@@ -88,7 +89,7 @@ export function usePayerPlan(
   owner: Actor | undefined,
 ): SubscriptionKeySummary | undefined {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const keys = useQuery(providerKeysQuery(accountId)).data;
+  const keys = useQuery(providerKeysQuery(accountId, usePreferencesWorkspace())).data;
 
   return payerPlanOf(payer, keys?.subscriptions, subscriptionId, next, owner !== undefined);
 }

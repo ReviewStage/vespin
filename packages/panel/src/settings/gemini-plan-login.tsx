@@ -29,6 +29,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { refusalCause, refusedShown } from "../failure-report.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
+import { useKeysWorkspace } from "./keys-workspace.js";
 
 const WORDS = {
   STARTING: "Starting Gemini's sign-in",
@@ -87,6 +88,7 @@ function useGeminiPlanLogin(landing: GeminiPlanLoginStartRequest, onConnected: (
   const connected = useRef(onConnected);
   connected.current = onConnected;
   const landingAsked = useRef(landing);
+  const workspaceId = useKeysWorkspace();
 
   const moved = useCallback(
     (
@@ -135,7 +137,7 @@ function useGeminiPlanLogin(landing: GeminiPlanLoginStartRequest, onConnected: (
     if (standingId !== undefined) sendCancel({ loginId: standingId });
     setStanding(STARTING);
     setCode({ pasted: "", sending: false, refused: false });
-    void sendStart(landingAsked.current)
+    void sendStart({ ...landingAsked.current, workspaceId })
       .catch(() => UNANSWERED)
       .then((answer) => {
         if (mine !== starts.current) {
@@ -165,7 +167,7 @@ function useGeminiPlanLogin(landing: GeminiPlanLoginStartRequest, onConnected: (
           loginUrl: undefined,
         });
       });
-  }, [sendStart, sendCancel]);
+  }, [workspaceId, sendStart, sendCancel]);
 
   useEffect(() => {
     start();

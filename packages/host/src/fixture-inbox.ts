@@ -2787,6 +2787,14 @@ const BRAMBLE_WORKSPACE: Workspace = {
   photoVersion: BRAMBLE_PHOTO.version,
 };
 
+const FIXTURE_PREFERENCE_WORKSPACES = [
+  FIXTURE_WORKSPACE.id,
+  PERSONAL_WORKSPACE.id,
+  TEAM_WORKSPACE.id,
+  ATLAS_WORKSPACE.id,
+  BRAMBLE_WORKSPACE.id,
+] as const;
+
 const INVITES_TASK: TaskSummary = {
   id: TASK.INVITES,
   workspaceId: FIXTURE_IDS.WORKSPACE,
@@ -5121,7 +5129,11 @@ function stagedInboxAppState(
             : reactedManagerThreads(),
       },
     },
-    [LIVE_READ.MODELS]: { [DEAN.userId]: { rows: MODELS } },
+    [LIVE_READ.MODELS]: {
+      [DEAN.userId]: Object.fromEntries(
+        FIXTURE_PREFERENCE_WORKSPACES.map((workspaceId) => [workspaceId, { rows: MODELS }]),
+      ),
+    },
     [LIVE_READ.ACCOUNT_PREFERENCES]: {
       ...state[LIVE_READ.ACCOUNT_PREFERENCES],
       [DEAN.userId]: state[LIVE_READ.ACCOUNT_PREFERENCES][DEAN.userId] ?? {

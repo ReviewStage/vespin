@@ -67,6 +67,10 @@ export type WrittenTasksView = TasksView & Partial<TaskListParts>;
 
 const DESKTOP_CAPABILITIES: readonly HostCapability[] = Object.values(HOST_CAPABILITY);
 
+function heldInCaseWorkspaces<Held>(held: Held): Readonly<Record<string, Held>> {
+  return Object.fromEntries(CASE_WORKSPACES.map(({ id }) => [id, held]));
+}
+
 const CASE_WORKSPACES: readonly { readonly id: string; readonly slug?: string }[] = [
   { id: "workspace-personal", slug: "personal" },
   { id: "workspace-1", slug: "acme" },
@@ -311,7 +315,7 @@ export function handHostReads(first: {
         ...(first.tools === undefined ? undefined : { [LIVE_READ.INTEGRATION_TOOLS]: first.tools }),
         ...(first.keys === undefined
           ? undefined
-          : { [LIVE_READ.PROVIDER_KEYS]: { [account]: first.keys } }),
+          : { [LIVE_READ.PROVIDER_KEYS]: { [account]: heldInCaseWorkspaces(first.keys) } }),
         ...(first.allowedCommands === undefined
           ? undefined
           : { [LIVE_READ.ALLOWED_COMMANDS]: { [account]: first.allowedCommands } }),
@@ -320,7 +324,7 @@ export function handHostReads(first: {
           : { [LIVE_READ.ACCOUNT_PREFERENCES]: { [account]: first.preferences } }),
         ...(first.models === undefined
           ? undefined
-          : { [LIVE_READ.MODELS]: { [account]: first.models } }),
+          : { [LIVE_READ.MODELS]: { [account]: heldInCaseWorkspaces(first.models) } }),
         ...(first.members === undefined
           ? undefined
           : { [LIVE_READ.WORKSPACE_MEMBERS]: first.members }),
@@ -370,8 +374,10 @@ export function handHostReads(first: {
     deliverComments: (next) => deliver({ [LIVE_READ.DESCRIPTION_COMMENTS]: next }),
     deliverTools: (next) => deliver({ [LIVE_READ.INTEGRATION_TOOLS]: next }),
     deliverParts: (next) => deliver(next),
-    deliverKeys: (next) => deliver({ [LIVE_READ.PROVIDER_KEYS]: { [account]: next } }),
-    deliverModels: (next) => deliver({ [LIVE_READ.MODELS]: { [account]: next } }),
+    deliverKeys: (next) =>
+      deliver({ [LIVE_READ.PROVIDER_KEYS]: { [account]: heldInCaseWorkspaces(next) } }),
+    deliverModels: (next) =>
+      deliver({ [LIVE_READ.MODELS]: { [account]: heldInCaseWorkspaces(next) } }),
     deliverPreferences: (next) => deliver({ [LIVE_READ.ACCOUNT_PREFERENCES]: { [account]: next } }),
     deliverRepositoryLists: (next) => deliver({ [LIVE_READ.REPOSITORY_LISTS]: next }),
     deliverMembers: (next) => deliver({ [LIVE_READ.WORKSPACE_MEMBERS]: next }),

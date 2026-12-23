@@ -268,8 +268,12 @@ const workspaceId = Effect.fnUntraced(function* (
   });
 });
 
-const usableModels = Effect.fnUntraced(function* (client: HostedAgentClient, keys: Keys) {
-  const read = Effect.flatMap(client.models(), (catalog) =>
+const usableModels = Effect.fnUntraced(function* (
+  client: HostedAgentClient,
+  keys: Keys,
+  workspace: string,
+) {
+  const read = Effect.flatMap(client.models(workspace), (catalog) =>
     "failure" in catalog
       ? Effect.fail(new CheckFailed({ message: `Models unread: ${failureWords(catalog)}` }))
       : Effect.succeed(modelPicks(catalog.models)),
@@ -288,14 +292,16 @@ const usableModels = Effect.fnUntraced(function* (client: HostedAgentClient, key
   if (keyed.length === 0 && missing.length === 0) return first;
 
   yield* Effect.forEach(keyed, ({ provider, key }) =>
-    Effect.flatMap(client.saveProviderKey({ provider, key: Redacted.value(key) }), (saved) =>
-      "failure" in saved || saved.rejected !== undefined
-        ? Effect.fail(
-            new CheckFailed({
-              message: `The ${providerWords(provider)} key was refused: ${"failure" in saved ? failureWords(saved) : saved.rejected}`,
-            }),
-          )
-        : Console.log(`Saved the account's ${providerWords(provider)} key.`),
+    Effect.flatMap(
+      client.saveProviderKey({ provider, key: Redacted.value(key), workspaceId: workspace }),
+      (saved) =>
+        "failure" in saved || saved.rejected !== undefined
+          ? Effect.fail(
+              new CheckFailed({
+                message: `The ${providerWords(provider)} key was refused: ${"failure" in saved ? failureWords(saved) : saved.rejected}`,
+              }),
+            )
+          : Console.log(`Saved the account's ${providerWords(provider)} key.`),
     ),
   );
 
@@ -406,17 +412,15 @@ const check = Effect.fnUntraced(function* (
 
   const hosted = hostedClient({ baseUrl: preview.origin, credential, requestTimeoutMs });
   const userId = yield* accountId(preview);
-  const picks = yield* usableModels(client, settings.keys);
+  const workspace = yield* workspaceId(hosted, settings.workspace);
+  const picks = yield* usableModels(client, settings.keys, workspace);
   const start = STEPS[0] === undefined ? undefined : picks[STEPS[0].provider];
 
   if (start === undefined) return yield* new CheckFailed({ message: "No first step." });
 
   const agentId = yield* Option.match(settings.manager, {
     onSome: (id) => namedManager(client, hosted, id, leftOver),
-    onNone: () =>
-      Effect.flatMap(workspaceId(hosted, settings.workspace), (workspace) =>
-        throwawayManager(client, workspace, start, leftOver),
-      ),
+    onNone: () => throwawayManager(client, workspace, start, leftOver),
   });
 
   const run: Check = { preview, client, hosted, userId, agentId };
