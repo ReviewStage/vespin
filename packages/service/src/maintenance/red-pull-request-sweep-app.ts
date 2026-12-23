@@ -1,4 +1,4 @@
-import type { DatabaseServices } from "@repo/database/core/query";
+import { type DatabaseServices, inTransaction } from "@repo/database/core/query";
 import { hasRepository, readAgent } from "@repo/database/models/agent-store";
 import {
   claimedRedPullRequestNotice,
@@ -133,25 +133,24 @@ const released = (claimed: readonly RedPullRequest[], managerAgentId: string, at
 const told = (batch: ManagerRedPullRequests, at: Date) =>
   Effect.gen(function* () {
     const visible = yield* visibleToManager(batch);
+    const manager = yield* readAgent(batch.managerUserId, batch.managerAgentId);
 
-    const claimed = yield* Effect.filter(visible, (red) =>
-      claimedRedPullRequestNotice({
-        organizationId: red.organizationId,
-        repository: red.repository,
-        number: red.number,
-        managerAgentId: batch.managerAgentId,
-        at,
-      }),
+    if (Option.isNone(manager)) return 0;
+    const managerSessions = yield* routedSessions(batch.managerUserId);
+
+    const claimed = yield* inTransaction(
+      Effect.filter(visible, (red) =>
+        claimedRedPullRequestNotice({
+          organizationId: red.organizationId,
+          repository: red.repository,
+          number: red.number,
+          managerAgentId: batch.managerAgentId,
+          at,
+        }),
+      ),
     );
 
     if (claimed.length === 0) return 0;
-    const manager = yield* readAgent(batch.managerUserId, batch.managerAgentId);
-
-    if (Option.isNone(manager)) {
-      yield* released(claimed, batch.managerAgentId, at);
-
-      return 0;
-    }
 
     const clientKey = JSON.stringify([
       RED_PULL_REQUEST_SWEEP.CLIENT_KEY,
@@ -161,7 +160,7 @@ const told = (batch: ManagerRedPullRequests, at: Date) =>
     ]);
 
     return yield* steerAgent(
-      yield* routedSessions(batch.managerUserId),
+      managerSessions,
       storeWriter({ tools: CODER_TOOL_SET }),
       batch.managerUserId,
       manager.value,

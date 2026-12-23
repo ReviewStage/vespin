@@ -1385,6 +1385,7 @@ const notifyManagerOfRedPullRequest = (
     const checks = Option.flatten(read);
 
     if (Option.exists(checks, recoveredChecks)) return 0;
+    const managerSessions = yield* sessionsFor(manager.userId);
 
     const claim = {
       organizationId: owned.agent.organizationId,
@@ -1414,8 +1415,6 @@ const notifyManagerOfRedPullRequest = (
           ),
         )
       : Effect.void;
-
-    const managerSessions = yield* sessionsFor(manager.userId);
 
     const outcome = yield* steerAgent(
       managerSessions,
