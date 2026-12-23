@@ -5,7 +5,7 @@ import { CLI_EXIT } from "@repo/features/cli-exit";
 import { MANAGER_TEMPLATE_DRAFT } from "@repo/features/manager-templates";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
-import { Effect, Layer, Stdio } from "effect";
+import { Effect, Layer, Stdio, Stream } from "effect";
 import { CliConfig, Command } from "effect/cli";
 import { TestConsole } from "effect/testing";
 import { afterEach, vi } from "vitest";
@@ -24,6 +24,12 @@ const WORKSPACE = {
 
 const ADA = { userId: "ada-account", name: "Ada Lovelace", email: "ada@example.test" };
 
+const RAJ = { userId: "raj-account", name: "Raj Patel", email: "raj@example.test" };
+
+const LIN = { userId: "lin-account", name: "Lin Wei", email: "lin@example.test" };
+
+const PAYROLL_WORKSPACE_ID = "9e1c7b63-6a2f-4d9f-8b4a-1f4a9c3b8d22";
+
 const MANAGER = {
   id: "5b7f1c2e-3a4d-4e6f-8a9b-0c1d2e3f4a5b",
   taskId: null,
@@ -36,7 +42,14 @@ const MANAGER = {
   turnId: null,
 };
 
-const LISTED = { ...MANAGER, owns: "You own billing\u001b[2J and \u009b31m invoices" };
+const LISTED = { ...MANAGER, owns: "You own billing\u001b[2J and \u009b31m invoices\nand plans" };
+
+const PAYROLL = {
+  ...MANAGER,
+  id: "6c8a2d3f-4b5e-4f70-8bac-1d2e3f4a5b6c",
+  title: "Payroll",
+  isPrivate: true,
+};
 
 const TASK = {
   workspaceId: WORKSPACE.id,
@@ -71,19 +84,57 @@ interface Sent {
   readonly body: unknown;
 }
 
-function answerOf(path: string): Response {
+const PAYROLL_PATH = `/api/agents/${PAYROLL.id}`;
+
+const PAYROLL_MEMBERS = {
+  agentId: PAYROLL.id,
+  members: [
+    { userId: ADA.userId, owner: true },
+    { userId: LIN.userId, owner: false },
+  ],
+};
+
+function answerOf(path: string, workspaceId: string | null): Response {
   switch (path) {
+    case PAYROLL_PATH:
+      return Response.json({
+        agent: {
+          ...PAYROLL,
+          automationId: null,
+          workspaceId: PAYROLL_WORKSPACE_ID,
+          repository: null,
+        },
+      });
+    case `${PAYROLL_PATH}/pull-request`:
+      return Response.json({ repository: null, pullRequest: null, branch: null });
+    case `${PAYROLL_PATH}/private`:
+    case `${PAYROLL_PATH}/members`:
+    case `${PAYROLL_PATH}/members/${LIN.userId}`:
+      return Response.json(PAYROLL_MEMBERS);
+    case `${PAYROLL_PATH}/allowed-servers`:
+      return Response.json({ allowedServers: ["linear", "notion-2"] });
+    case `${PAYROLL_PATH}/environment`:
+      return Response.json({ variables: [{ name: "BANK_TOKEN", updatedAt: 1, secret: true }] });
+    case `${PAYROLL_PATH}/environment/BANK_TOKEN`:
+      return Response.json({ variables: [] });
+    case "/api/auth/oauth2/userinfo":
+      return Response.json({ sub: LIN.userId, email: LIN.email });
     case "/api/workspaces":
       return Response.json({ workspaces: [WORKSPACE] });
     case "/api/workspaces/members":
-      return Response.json({ members: [{ ...ADA, role: "owner" }] });
+      return Response.json({
+        members: [
+          { ...ADA, role: "owner" },
+          { ...(workspaceId === PAYROLL_WORKSPACE_ID ? LIN : RAJ), role: "member" },
+        ],
+      });
     case "/api/account/preferences":
       return Response.json({
         preferences: {},
         agent: { model: "openai/gpt-5.5", effort: "medium" },
       });
     case "/api/agents":
-      return Response.json({ agents: [LISTED] });
+      return Response.json({ agents: [LISTED, PAYROLL] });
     case "/api/tasks":
       return Response.json({ tasks: [UNDER_BILLING, UNDER_NONE, ELSEWHERE] });
     case "/api/managers":
@@ -97,7 +148,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-const runVespin = (args: readonly string[], onTerminal = false) =>
+const runVespin = (args: readonly string[], onTerminal = false, stdin = "") =>
   Effect.gen(function* () {
     const config = yield* temporaryDirectoryScoped("vespin-cli-");
     vi.stubEnv("XDG_CONFIG_HOME", config);
@@ -116,7 +167,7 @@ const runVespin = (args: readonly string[], onTerminal = false) =>
         body: text === "" ? undefined : JSON.parse(text),
       });
 
-      return answerOf(at.pathname);
+      return answerOf(at.pathname, at.searchParams.get("workspaceId"));
     });
 
     const vespin = Command.make("vespin").pipe(
@@ -129,7 +180,10 @@ const runVespin = (args: readonly string[], onTerminal = false) =>
         Layer.mergeAll(
           service,
           CliConfig.layer({}),
-          Stdio.layerTest(onTerminal ? { stdoutIsTerminal: Effect.succeed(true) } : {}),
+          Stdio.layerTest({
+            stdin: Stream.make(new TextEncoder().encode(stdin)),
+            stdoutIsTerminal: Effect.succeed(onTerminal),
+          }),
         ),
       ),
     );
@@ -175,7 +229,7 @@ it.effect("agent list narrows the workspace's agents by each filter it is given"
       },
       body: undefined,
     });
-    expect(JSON.parse(printed)).toEqual({ agents: [LISTED], nextOffset: null });
+    expect(JSON.parse(printed)).toEqual({ agents: [LISTED, PAYROLL], nextOffset: null });
   }),
 );
 
@@ -200,8 +254,11 @@ it.effect("manager list prints what each Manager owns with its control character
   Effect.gen(function* () {
     const { printed } = yield* runVespin(["manager", "list"], true);
 
-    expect(printed).toContain("You own billing\\u001b[2J and \\u009b31m invoices");
-    expect(printed).not.toMatch(/\p{Cc}/u);
+    expect(printed).toContain("You own billing\\u001b[2J and \\u009b31m invoices\\u000aand plans");
+    const lines = printed.split("\n");
+    expect(lines).toHaveLength(2);
+
+    for (const line of lines) expect(line).not.toMatch(/\p{Cc}/u);
   }),
 );
 
@@ -244,6 +301,153 @@ it.effect("manager create refuses a model named without its effort", () =>
     );
 
     expect(refused).toMatchObject({ exit: CLI_EXIT.USAGE });
+  }),
+);
+
+it.effect.each([
+  { flags: ["--private"], privateTo: [] },
+  {
+    flags: ["--private", "--member", "raj@example.test", "--member", "Raj Patel"],
+    privateTo: [RAJ.userId],
+  },
+  {
+    flags: ["--private", "--member", ADA.userId, "--member", RAJ.userId],
+    privateTo: [ADA.userId, RAJ.userId],
+  },
+])("manager create $flags makes it private to $privateTo", ({ flags, privateTo }) =>
+  Effect.gen(function* () {
+    const { sent } = yield* runVespin(["manager", "create", "Payroll", ...flags]);
+
+    expect(sent.at(-1)).toMatchObject({ path: "/api/managers", body: { privateTo } });
+  }),
+);
+
+it.effect("manager create without --private names nobody it is private to", () =>
+  Effect.gen(function* () {
+    const { sent } = yield* runVespin(["manager", "create", "Billing"]);
+
+    expect(sent.at(-1)?.body).not.toHaveProperty("privateTo");
+  }),
+);
+
+it.effect.each([
+  { command: ["list"], shown: /Manager \(private\) +Payroll/u, open: /Manager +Billing/u },
+  { command: ["list", "--kind", "manager"], shown: /Manager \(private\) +Payroll/u },
+  { command: ["view", PAYROLL.id], shown: /Visibility +private/u },
+])("agent $command says a Manager is private", ({ command, shown, open }) =>
+  Effect.gen(function* () {
+    const { printed } = yield* runVespin(["agent", ...command], true);
+    expect(printed).toMatch(shown);
+
+    if (open !== undefined) expect(printed).toMatch(open);
+    const json = yield* runVespin(["agent", ...command]);
+    expect(json.printed).toContain('"isPrivate": true');
+  }),
+);
+
+const PAYROLL_PEOPLE = {
+  agentId: PAYROLL.id,
+  members: [
+    { userId: ADA.userId, name: ADA.name, email: ADA.email, owner: true },
+    { userId: LIN.userId, name: LIN.name, email: LIN.email, owner: false },
+  ],
+};
+
+const ALLOWED = { agentId: PAYROLL.id, allowedServers: ["linear", "notion-2"] };
+
+it.effect.each([
+  {
+    args: ["make-private", PAYROLL.id, "--yes"],
+    call: { method: "PUT", path: `${PAYROLL_PATH}/private`, body: undefined },
+    json: PAYROLL_PEOPLE,
+  },
+  {
+    args: ["members", PAYROLL.id],
+    call: { method: "GET", path: `${PAYROLL_PATH}/members`, body: undefined },
+    json: PAYROLL_PEOPLE,
+  },
+  {
+    args: ["members", "add", PAYROLL.id, "lin wei"],
+    call: { method: "POST", path: `${PAYROLL_PATH}/members`, body: { userId: LIN.userId } },
+    json: PAYROLL_PEOPLE,
+  },
+  {
+    args: ["members", "remove", PAYROLL.id, LIN.email, "--yes"],
+    call: { method: "DELETE", path: `${PAYROLL_PATH}/members/${LIN.userId}`, body: undefined },
+    json: PAYROLL_PEOPLE,
+  },
+  {
+    args: ["servers", PAYROLL.id],
+    call: { method: "GET", path: `${PAYROLL_PATH}/allowed-servers`, body: undefined },
+    json: ALLOWED,
+  },
+  {
+    args: ["servers", "set", PAYROLL.id, "linear, notion-2"],
+    call: {
+      method: "PUT",
+      path: `${PAYROLL_PATH}/allowed-servers`,
+      body: { allowedServers: ["linear", "notion-2"] },
+    },
+    json: ALLOWED,
+  },
+  {
+    args: ["servers", "set", PAYROLL.id, ""],
+    call: { method: "PUT", path: `${PAYROLL_PATH}/allowed-servers`, body: { allowedServers: [] } },
+    json: ALLOWED,
+  },
+  {
+    args: ["env", PAYROLL.id],
+    call: { method: "GET", path: `${PAYROLL_PATH}/environment`, body: undefined },
+    json: { agentId: PAYROLL.id, variables: [{ name: "BANK_TOKEN", updatedAt: 1 }] },
+  },
+  {
+    args: ["env", "set", PAYROLL.id, "BANK_TOKEN"],
+    stdin: "synthetic-value\n",
+    call: {
+      method: "POST",
+      path: `${PAYROLL_PATH}/environment`,
+      body: { secret: true, variables: [{ name: "BANK_TOKEN", value: "synthetic-value" }] },
+    },
+    json: { agentId: PAYROLL.id, variables: [{ name: "BANK_TOKEN", updatedAt: 1 }] },
+  },
+  {
+    args: ["env", "delete", PAYROLL.id, "BANK_TOKEN", "--yes"],
+    call: { method: "DELETE", path: `${PAYROLL_PATH}/environment/BANK_TOKEN`, body: undefined },
+    json: { agentId: PAYROLL.id, variables: [] },
+  },
+])("manager $args asks the service and prints its answer", ({ args, stdin, call, json }) =>
+  Effect.gen(function* () {
+    const { sent, printed } = yield* runVespin(["manager", ...args], false, stdin);
+
+    expect(sent.at(-1)).toMatchObject(call);
+    expect(JSON.parse(printed)).toEqual(json);
+  }),
+);
+
+it.effect.each([
+  { args: ["create", "Payroll", "--member", RAJ.email] },
+  { args: ["create", "Payroll", "--private", "--member", "nobody@example.test"] },
+  { args: ["make-private", PAYROLL.id] },
+  { args: ["members", "remove", PAYROLL.id, LIN.email] },
+  { args: ["servers", "set", PAYROLL.id, "Not A Server"] },
+])("manager $args is refused as misused", ({ args }) =>
+  Effect.gen(function* () {
+    const refused = yield* Effect.flip(runVespin(["manager", ...args]));
+
+    expect(refused).toMatchObject({ exit: CLI_EXIT.USAGE });
+  }),
+);
+
+it.effect("manager members remove refuses another member's removal of the owner unasked", () =>
+  Effect.gen(function* () {
+    const refused = yield* Effect.flip(
+      runVespin(["manager", "members", "remove", PAYROLL.id, ADA.email]),
+    );
+
+    expect(refused).toMatchObject({
+      exit: CLI_EXIT.REFUSED,
+      message: "The Manager's owner can't be removed; they alone can leave.",
+    });
   }),
 );
 

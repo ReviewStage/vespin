@@ -22,6 +22,8 @@ const MEMBER_ME = "me";
 
 const MANAGER_WORD = "Manager";
 
+const PRIVATE_MANAGER_WORD = "Manager (private)";
+
 export interface AgentListFilters {
   readonly kind: Option.Option<AgentListKind>;
   readonly words: Option.Option<string>;
@@ -95,12 +97,18 @@ function present<A>(key: string, value: Option.Option<A>) {
   return Option.match(value, { onNone: () => ({}), onSome: (found) => ({ [key]: found }) });
 }
 
+function kindWord({ kind, isPrivate }: AgentSummary): string {
+  if (kind !== AGENT_KIND.MANAGER) return "";
+
+  return isPrivate === true ? PRIVATE_MANAGER_WORD : MANAGER_WORD;
+}
+
 function listedLines(agents: readonly (AgentSummary & { readonly owns?: string })[]): string[] {
   return columns(
     agents.map((agent) => [
       agent.id,
       agent.status,
-      agent.kind === AGENT_KIND.MANAGER ? MANAGER_WORD : "",
+      kindWord(agent),
       agent.title ?? agent.model,
       agent.owns ?? "",
     ]),
