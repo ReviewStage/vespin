@@ -8,7 +8,7 @@ import {
   managerChatIntentSchema,
 } from "@repo/features/manager-chat-live";
 import { agentName } from "@repo/features/model-label";
-import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
+import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
 import { wellFormedSoFar, wellFormedText } from "@repo/wire/well-formed";
 import {
   and,
@@ -43,6 +43,7 @@ import { type AgentStoreEffect, containing } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
 import { keepInboxMessageVersions } from "./inbox-message-versions.js";
 import { deleteChatThreadsQuotes } from "./message-quotes.js";
+import { startedTurn } from "./turn-standing.js";
 import { agentReachableBy } from "./workspace-store.js";
 
 export const MANAGER_SAID_EDIT = {
@@ -441,7 +442,7 @@ const findRunningTurnOpener = SqlSchema.findAll({
             eq(agentTable.id, agentId),
             eq(agentTable.kind, AGENT_KIND.MANAGER),
             agentReachableBy(userId),
-            eq(turns.status, TURN_STATUS.RUNNING),
+            startedTurn(),
           ),
         )
         .orderBy(desc(turns.startedAt))

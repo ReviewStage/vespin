@@ -37,6 +37,7 @@ import { sentLineStands } from "@repo/database/models/message-reads";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { withdrawRunnerLine } from "@repo/database/models/runner-line-store";
 import { readTaskDescription } from "@repo/database/models/task-store";
+import { turnStarted } from "@repo/database/models/turn-standing";
 import type { AwaitingRunner, WaitedTurn } from "@repo/database/models/turn-state";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import {
@@ -712,7 +713,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
 
   const sent =
     effect === STORE_WRITE_EFFECT.WRITTEN
-      ? { sent: { runtime, turnRunning: running?.status === TURN_STATUS.RUNNING } }
+      ? { sent: { runtime, turnRunning: running !== undefined && turnStarted(running) } }
       : undefined;
 
   return txid === undefined

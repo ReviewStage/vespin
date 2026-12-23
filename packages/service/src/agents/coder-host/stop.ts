@@ -15,13 +15,13 @@ import { cancelAgentWakeup } from "@repo/database/models/agent-wakeups";
 import { devicesNamed } from "@repo/database/models/device-store";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import type { TaskStandingAgent } from "@repo/database/models/task-store";
+import { turnUnstarted } from "@repo/database/models/turn-standing";
 import { workspaceSandboxVcpusOf } from "@repo/database/models/workspace-sandbox-size-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import type { StoreWriter } from "@repo/database/models/writer";
 import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
-import { TURN_STATUS } from "@repo/wire";
 import { Clock, DateTime, Effect, Exit, Result } from "effect";
 import type { HttpClient } from "effect/http";
 import { recordServerEvent, SERVER_EVENT } from "../../events/server-events.js";
@@ -136,7 +136,7 @@ function stoppable(turn: AgentLatestTurn | undefined): turn is AgentLatestTurn {
   return (
     turn !== undefined &&
     RUNNING_TURN_STATUSES.has(turn.status) &&
-    (turn.runtimeTurnId !== null || turn.status === TURN_STATUS.QUEUED) &&
+    (turn.runtimeTurnId !== null || turnUnstarted(turn)) &&
     turn.cancelRequestedAt === null
   );
 }

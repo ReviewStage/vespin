@@ -146,7 +146,7 @@ import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
 import { BROWSER_CURSOR_KIND } from "@repo/features/browser-agent-actions";
 import { AGENT_BROWSER_TABS_READ, TASK_BROWSER_TABS_READ } from "@repo/features/browser-tabs-live";
 import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
-import { CLIENT_HEADER } from "@repo/features/client-identity";
+import { CLIENT_HEADER, HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { MEDIA_COMMENTS_READ, TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
 import {
   DESCRIPTION_COMMENT_ACTION,
@@ -178,7 +178,6 @@ import {
   LIVE_POLL,
   LIVE_POLL_URL,
   LIVE_READ_HOLD,
-  LIVE_READ_HOLD_API_VERSION,
   LIVE_USER_QUERY,
   liveDigestOf,
   type SealedLiveQueryWire,
@@ -2641,9 +2640,9 @@ it.layer(getTestDB())("the account's hosts' live read", (it) => {
           ["fra-03"],
         );
 
-        const askHosts = (sync: string, build?: Readonly<Record<string, string>>) =>
+        const askHosts = (sync: string) =>
           Effect.map(
-            askHeld(owner, "/api/live/hosts", sync, undefined, build && { build }),
+            askHeld(owner, "/api/live/hosts", sync),
             (body) => Schema.decodeUnknownSync(HOSTS_READ.answer)(body).queries.hosts,
           );
 
@@ -2652,7 +2651,9 @@ it.layer(getTestDB())("the account's hosts' live read", (it) => {
         assert.ok(past !== undefined && whole.sync?.past === undefined);
         yield* db.update(device).set({ name: "renamed" }).where(eq(device.id, teammateBox));
         const quiet = yield* Effect.forkChild(askHosts(past));
-        yield* TestClock.adjust(Duration.seconds(25));
+        yield* TestClock.adjust(Duration.seconds(54));
+        assert.equal(quiet.pollUnsafe(), undefined, "the read is still held");
+        yield* TestClock.adjust(Duration.seconds(1));
         const held = yield* Fiber.join(quiet);
         assert.deepEqual(
           [held.rows, held.sync?.past],
@@ -2661,23 +2662,6 @@ it.layer(getTestDB())("the account's hosts' live read", (it) => {
         );
         const next = held.sync?.next;
         assert.ok(next !== undefined);
-
-        const heldFor = (apiVersion: number, seconds: number) =>
-          Effect.gen(function* () {
-            const build = {
-              [CLIENT_HEADER.CLIENT]: "desktop/1.0.0",
-              [CLIENT_HEADER.API_VERSION]: String(apiVersion),
-            };
-
-            const holding = yield* Effect.forkChild(askHosts(next, build));
-            yield* TestClock.adjust(Duration.seconds(seconds - 1));
-            assert.equal(holding.pollUnsafe(), undefined, `API ${apiVersion} is still held`);
-            yield* TestClock.adjust(Duration.seconds(1));
-            assert.deepEqual((yield* Fiber.join(holding)).rows, []);
-          });
-
-        yield* heldFor(LIVE_READ_HOLD_API_VERSION - 1, 25);
-        yield* heldFor(LIVE_READ_HOLD_API_VERSION, 55);
 
         const collected = yield* pollHostPairing(pollSecretHash, `secret-${randomUUID()}`);
         assert.equal(collected.status, HOST_PAIRING_POLL_STATUS.APPROVED);
@@ -3236,10 +3220,13 @@ const askHeld = (
 
 const UNPAGED_BUILD = {
   [CLIENT_HEADER.CLIENT]: "desktop/0.60.1",
-  [CLIENT_HEADER.API_VERSION]: "21",
+  [CLIENT_HEADER.API_VERSION]: String(HOSTED_API_VERSION),
 };
 
-const PAGED_BUILD = { [CLIENT_HEADER.CLIENT]: "ios/1.0", [CLIENT_HEADER.API_VERSION]: "21" };
+const PAGED_BUILD = {
+  [CLIENT_HEADER.CLIENT]: "ios/1.0",
+  [CLIENT_HEADER.API_VERSION]: String(HOSTED_API_VERSION),
+};
 
 const askTaskPage = (bearer: string, sync: string, page: string = LIVE_FIRST_PAGE) =>
   Effect.map(
@@ -3465,7 +3452,7 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
         const next = moved.tasks.sync?.next;
         assert.ok(next !== undefined);
         const quiet = yield* Effect.forkChild(askTasks(dana, next));
-        yield* TestClock.adjust(Duration.seconds(25));
+        yield* TestClock.adjust(Duration.seconds(55));
         const held = yield* Fiber.join(quiet);
         assert.deepEqual(
           Object.values(held).flatMap((part) => idsOf(part)),
@@ -3477,9 +3464,11 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
   );
 });
 
+const ITEMS_PATH = `/api/live/inbox-items?${INBOX_RECENT.SETTLED_FROM}=0`;
+
 const askItems = (bearer: string, sync: string) =>
   Effect.map(
-    askHeld(bearer, "/api/live/inbox-items", sync),
+    askHeld(bearer, ITEMS_PATH, sync),
     (body) => Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(body).queries,
   );
 
@@ -3509,9 +3498,7 @@ const askPagedItems = (bearer: string, sync: string, paged: boolean) =>
   Effect.map(
     askHeld(
       bearer,
-      paged
-        ? `/api/live/inbox-items?${INBOX_THREADS.QUERY}=${INBOX_THREADS.PAGED}`
-        : "/api/live/inbox-items",
+      paged ? `${ITEMS_PATH}&${INBOX_THREADS.QUERY}=${INBOX_THREADS.PAGED}` : ITEMS_PATH,
       sync,
     ),
     (body) => Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(body).queries,
@@ -3665,7 +3652,7 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
 
         const build = {
           [CLIENT_HEADER.CLIENT]: "desktop/1.0.0",
-          [CLIENT_HEADER.API_VERSION]: String(INBOX_RECENT.API_VERSION),
+          [CLIENT_HEADER.API_VERSION]: String(HOSTED_API_VERSION),
         };
 
         const ask = (sync: string) =>
@@ -3721,7 +3708,7 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
         yield* withdrawInboxMessage(dana, itemId, clientKey);
         yield* markInboxItemRead(erin, erinsItem);
         const asked = yield* Effect.forkChild(askItems(dana, past));
-        yield* TestClock.adjust(Duration.seconds(25));
+        yield* TestClock.adjust(Duration.seconds(55));
         const moved = yield* Fiber.join(asked);
 
         assert.deepEqual(idsOf(moved.stamps), [itemId]);
@@ -3935,7 +3922,7 @@ it.layer(getTestDB())("a task's comments' live read in delta mode", (it) => {
         }
 
         const owner = yield* Effect.forkChild(askComments(dana, taskId, shown, danaPast));
-        yield* TestClock.adjust(Duration.seconds(25));
+        yield* TestClock.adjust(Duration.seconds(55));
         const kept = yield* Fiber.join(owner);
         assert.equal(kept.threads.sync?.past, danaPast, "answered past its id, not whole");
         assert.deepEqual(idsOf(kept.threads), []);
@@ -4720,7 +4707,7 @@ it.layer(getTestDB())("the task family's reads in delta mode", (it) => {
           askParts(TASK_PAGE_READ, dana, path, pastOf(before.tasks)),
         );
 
-        yield* TestClock.adjust(Duration.seconds(25));
+        yield* TestClock.adjust(Duration.seconds(55));
         const moved = yield* Fiber.join(asked);
         assert.deepEqual(movedOf(moved.tasks), { rows: [], gone: [] });
       }),
@@ -4820,7 +4807,7 @@ const askMessages = (bearer: string, query: string, sync?: string, page?: string
 const askMovedMessages = (bearer: string, query: string, sync: string) =>
   Effect.gen(function* () {
     const asked = yield* Effect.forkChild(askMessages(bearer, query, sync));
-    yield* TestClock.adjust(Duration.seconds(25));
+    yield* TestClock.adjust(Duration.seconds(55));
 
     return yield* Fiber.join(asked);
   });
@@ -4834,7 +4821,7 @@ const askThreadRows = (bearer: string, sync?: string) =>
 const askMovedThreadRows = (bearer: string, sync: string) =>
   Effect.gen(function* () {
     const asked = yield* Effect.forkChild(askThreadRows(bearer, sync));
-    yield* TestClock.adjust(Duration.seconds(25));
+    yield* TestClock.adjust(Duration.seconds(55));
 
     return yield* Fiber.join(asked);
   });
@@ -4848,7 +4835,7 @@ const askPinRows = (bearer: string, agentId: string, sync?: string) =>
 const askMovedPinRows = (bearer: string, agentId: string, sync: string) =>
   Effect.gen(function* () {
     const asked = yield* Effect.forkChild(askPinRows(bearer, agentId, sync));
-    yield* TestClock.adjust(Duration.seconds(25));
+    yield* TestClock.adjust(Duration.seconds(55));
 
     return yield* Fiber.join(asked);
   });

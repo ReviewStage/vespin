@@ -80,7 +80,7 @@ function post(
   });
 }
 
-const IOS_AT_21 = { "vespin-client": "ios/1.4.0", "vespin-api-version": "21" };
+const IOS_AT_36 = { "vespin-client": "ios/1.4.0", "vespin-api-version": "36" };
 
 const IOS_AT_11 = { "vespin-client": "ios/0.1.0", "vespin-api-version": "11" };
 
@@ -107,9 +107,9 @@ it.layer(getTestDB())("the push devices route", (it) => {
         const versionsOf = (userId: string) =>
           Effect.map(listPushDevices(userId), (rows) => rows.map((row) => row.apiVersion));
 
-        assert.deepEqual(yield* ask(post(REGISTER_PATH, owner, phone, IOS_AT_21)), DONE);
+        assert.deepEqual(yield* ask(post(REGISTER_PATH, owner, phone, IOS_AT_36)), DONE);
         assert.deepEqual(yield* phonesOf(owner), [phone.token.toLowerCase()]);
-        assert.deepEqual(yield* versionsOf(owner), [21]);
+        assert.deepEqual(yield* versionsOf(owner), [36]);
 
         assert.deepEqual(yield* ask(post(REGISTER_PATH, other, phone)), DONE);
         assert.deepEqual(yield* phonesOf(owner), []);
@@ -134,8 +134,8 @@ it.layer(getTestDB())("the push devices route", (it) => {
 
         const mine = { token: token(), environment: PUSH_ENVIRONMENT.SANDBOX, bundleId: BUNDLE_ID };
         const theirs = { ...mine, token: token() };
-        yield* ask(post(REGISTER_PATH, owner, mine, IOS_AT_21));
-        yield* ask(post(REGISTER_PATH, other, theirs, IOS_AT_21));
+        yield* ask(post(REGISTER_PATH, owner, mine, IOS_AT_36));
+        yield* ask(post(REGISTER_PATH, other, theirs, IOS_AT_36));
 
         const refused = yield* ask(
           post(REGISTER_PATH, owner, { ...mine, token: token() }, IOS_AT_11),

@@ -34,6 +34,7 @@ const writer = storeWriter({ tools: CODER_TOOL_SET });
 const TURN_STANDING = {
   QUEUED: "queued",
   RUNNING: "running",
+  PAUSED: "paused",
 } as const;
 
 type TurnStanding = (typeof TURN_STANDING)[keyof typeof TURN_STANDING];
@@ -55,7 +56,7 @@ const agentWithTurn = (runtimeTurnId: string | undefined, standing: TurnStanding
       ...(runtimeTurnId === undefined ? undefined : { runtimeTurnId }),
     });
 
-    if (standing === TURN_STANDING.RUNNING) {
+    if (standing !== TURN_STANDING.QUEUED && runtimeTurnId !== undefined) {
       yield* write.consume(target, {
         conversationId: sessionKey(target.conversationId),
         turnId,
@@ -65,6 +66,13 @@ const agentWithTurn = (runtimeTurnId: string | undefined, standing: TurnStanding
         trigger: TURN_TRIGGER.ASK,
         at: 0,
       });
+    }
+
+    if (standing === TURN_STANDING.PAUSED) {
+      const until = new Date(60 * 60_000);
+      yield* runtimeTurnId === undefined
+        ? write.holdQueuedTurns(target, until, 60_000)
+        : write.holdTurn(target, { turnId, until });
     }
 
     return { agent, turnId };
@@ -92,11 +100,11 @@ const stopped = (agent: Effect.Success<ReturnType<typeof agentWithTurn>>["agent"
 it.layer(Layer.mergeAll(getTestDB(), memorySandbox().layer, UNREACHED))(
   "a Stop on a coding agent's turn",
   (it) => {
-    it.effect(
-      "settles a queued turn no runtime has taken yet as canceled, asking no runtime, and the agent stops working",
-      () =>
+    it.effect.each([TURN_STANDING.QUEUED, TURN_STANDING.PAUSED])(
+      "settles a %s turn no runtime has taken yet as canceled, asking no runtime, and the agent stops working",
+      (standing) =>
         Effect.gen(function* () {
-          const { agent, turnId } = yield* agentWithTurn(undefined, TURN_STANDING.QUEUED);
+          const { agent, turnId } = yield* agentWithTurn(undefined, standing);
           const { answer, cancels, turn } = yield* stopped(agent);
 
           expect({ answer, cancels, turn: turn?.id, status: turn?.status }).toEqual({
@@ -112,6 +120,7 @@ it.layer(Layer.mergeAll(getTestDB(), memorySandbox().layer, UNREACHED))(
     it.effect.each([
       { name: "a queued turn its runtime named", standing: TURN_STANDING.QUEUED },
       { name: "a running turn", standing: TURN_STANDING.RUNNING },
+      { name: "a paused turn", standing: TURN_STANDING.PAUSED },
     ])("asks the runtime to stop $name and stamps it for its end", ({ standing }) =>
       Effect.gen(function* () {
         const { agent } = yield* agentWithTurn(RUNTIME_TURN_ID, standing);

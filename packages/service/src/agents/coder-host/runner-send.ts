@@ -11,11 +11,11 @@ import {
   requeueRunnerLine,
   runnerLineWaitingSince,
 } from "@repo/database/models/runner-line-store";
+import { turnStarted } from "@repo/database/models/turn-standing";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { SandboxUnavailable } from "@repo/sandbox";
-import { TURN_STATUS } from "@repo/wire";
 import { Clock, Context, Duration, Effect, Exit, Option } from "effect";
 import { SERVER_HANDOFF_PATH } from "../../events/server-events.js";
 import { AfterResponse, afterResponse } from "../../http/after-response.js";
@@ -166,7 +166,7 @@ const sendHolding = (
 
     const { conversationId } = agent;
     const turn = (yield* latestTurnsOfReached([conversationId])).get(conversationId);
-    const turnRunning = turn?.status === TURN_STATUS.RUNNING;
+    const turnRunning = turn !== undefined && turnStarted(turn);
     const restart = replayed || (yield* experimentsChanged(ctx, agent, turnRunning));
 
     if (replayed) yield* lostSessionMarked(ctx, agent);

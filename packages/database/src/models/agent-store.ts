@@ -52,9 +52,9 @@ import {
   SANDBOX_PROVIDER_KEYS,
   type SandboxProviderKey,
   StoredSandboxProviderSchema,
-  TURN_OPEN,
   TURN_STATUS,
   TURN_TERMINAL,
+  TURN_UNFINISHED,
   type TurnStatus,
   type WireValue,
   WireValueSchema,
@@ -135,6 +135,7 @@ import {
   type TurnUsageRow,
 } from "./message-reads.js";
 import { TaskAgentUnstopped } from "./task-store.js";
+import { startedTurn } from "./turn-standing.js";
 import {
   AGENT_IS_PRIVATE,
   AGENT_PRIVATE_MANAGER_ID,
@@ -901,7 +902,7 @@ const reserveTurnNotes = SqlSchema.findOneOption({
                   and(
                     eq(runningTurn.userId, userId),
                     eq(runningTurn.conversationId, conversationId),
-                    eq(runningTurn.status, TURN_STATUS.RUNNING),
+                    startedTurn(runningTurn),
                   ),
                 )
                 .orderBy(desc(runningTurn.queuedAt), desc(runningTurn.id))
@@ -2340,7 +2341,7 @@ const findRunningOnDevices = SqlSchema.findAll({
                 .where(
                   and(
                     eq(turns.conversationId, agentTable.conversationId),
-                    inArray(turns.status, [...TURN_OPEN]),
+                    inArray(turns.status, [...TURN_UNFINISHED]),
                   ),
                 ),
             ),
@@ -4353,4 +4354,4 @@ export function untitledDelegationsSince(
   );
 }
 
-export const RUNNING_TURN_STATUSES: ReadonlySet<string> = new Set(TURN_OPEN);
+export const RUNNING_TURN_STATUSES: ReadonlySet<string> = new Set(TURN_UNFINISHED);

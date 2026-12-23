@@ -20,6 +20,7 @@ import {
 import { githubRepositoryFullNameSchema } from "@repo/features/link-grammar";
 import { type TaskStatus, taskStatusSchema } from "@repo/features/task-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
+import { TURN_UNFINISHED } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { Clock, Data, Effect, Option, Result, Schema } from "effect";
 import { isRecord, TURN_STATUS, type UnparsedWireValue, wireUuidSchema } from "../core.js";
@@ -42,11 +43,11 @@ const AGENT_STATUSES = Object.values(AGENT_STATUS);
 
 const NEWEST_TURN_OF_STATUS = {
   [AGENT_STATUS.STARTING]: { statuses: [], none: true },
-  [AGENT_STATUS.RUNNING]: { statuses: [TURN_STATUS.QUEUED, TURN_STATUS.RUNNING], none: false },
+  [AGENT_STATUS.RUNNING]: { statuses: TURN_UNFINISHED, none: false },
   [AGENT_STATUS.COMPLETED]: { statuses: [TURN_STATUS.SETTLED], none: true },
   [AGENT_STATUS.FAILED]: { statuses: [TURN_STATUS.FAILED], none: true },
   [AGENT_STATUS.CANCELED]: {
-    statuses: [TURN_STATUS.CANCELED, TURN_STATUS.QUEUED, TURN_STATUS.RUNNING],
+    statuses: [TURN_STATUS.CANCELED, ...TURN_UNFINISHED],
     none: true,
   },
 } as const satisfies Record<AgentStatus, NewestTurnAsked>;

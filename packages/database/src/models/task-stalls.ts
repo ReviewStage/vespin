@@ -2,7 +2,7 @@ import { AGENT_KIND, MANAGER_ROLE } from "@repo/features/agent-wire";
 import { INBOX_MESSAGE_AUTHOR, INBOX_STATUS } from "@repo/features/inbox-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { EXPERIMENT } from "@repo/settings";
-import { MESSAGE_ROLE, TURN_OPEN } from "@repo/wire";
+import { MESSAGE_ROLE, TURN_UNFINISHED } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import {
   and,
@@ -105,7 +105,7 @@ const LAST_TURN_ENDED = sql<Date | null>`(select max(${turns.settledAt}) from ${
 const TURN_RUNNING = queryBuilder
   .select({ id: turns.id })
   .from(turns)
-  .where(and(OF_TASK_AGENTS, inArray(turns.status, [...TURN_OPEN])));
+  .where(and(OF_TASK_AGENTS, inArray(turns.status, [...TURN_UNFINISHED])));
 
 const LATEST_OUTSIDE_LINE = sql<Date | null>`(select max(${messages.placedAt}) from ${messages} where ${messages.conversationId} in (select ${taskAgent.conversationId} from ${agentTable} ${sql.identifier("task_agent")} where ${taskAgent.taskId} = ${task.id}) and ${messages.role} = ${MESSAGE_ROLE.USER} and ${messages.sender} is distinct from ${MESSAGE_SENDER.APP})`;
 
@@ -169,7 +169,7 @@ const managerAnsweredNudge = (settled: boolean) =>
         eq(nudgedOwner.id, taskStall.nudgedAgentId),
         eq(nudgedOwner.kind, AGENT_KIND.MANAGER),
         eq(nudgedOwner.organizationId, task.organizationId),
-        settled ? not(inArray(nudgeTurn.status, [...TURN_OPEN])) : undefined,
+        settled ? not(inArray(nudgeTurn.status, [...TURN_UNFINISHED])) : undefined,
       ),
     );
 

@@ -40,10 +40,10 @@ import {
   type StoredMessageMetadata,
   type SuggestionLineMetadata,
   type ThreadLineMetadata,
-  TURN_OPEN,
   TURN_ORIGIN,
   TURN_STATUS,
   TURN_TERMINAL,
+  TURN_UNFINISHED,
   type TurnOrigin,
   type TurnStatus,
   type TurnTerminalStatus,
@@ -147,6 +147,7 @@ import {
 } from "./manager-chat-messages.js";
 import { COALESCED_LINE_SEPARATOR, noReceiptOfLine } from "./message-reads.js";
 import { QUIET_TASK_SUBJECT, quietTaskChecksArmed } from "./task-stalls.js";
+import { unstartedTurn } from "./turn-standing.js";
 import {
   type AwaitedTurn,
   awaitedTurn,
@@ -2559,10 +2560,7 @@ const findUnsentTurnLines = SqlSchema.findAll({
           metadata: messages.metadata,
         })
         .from(messages)
-        .innerJoin(
-          turns,
-          and(eq(turns.id, messages.awaitsTurnId), eq(turns.status, TURN_STATUS.QUEUED)),
-        )
+        .innerJoin(turns, and(eq(turns.id, messages.awaitsTurnId), unstartedTurn()))
         .where(
           and(
             eq(messages.userId, key.userId),
@@ -2931,7 +2929,7 @@ function noteStanding(
 
   if (standing.turnId === turnId) return NOTE_STANDING.UNREACHED;
 
-  return TURN_OPEN.some((open) => open === standing.status)
+  return TURN_UNFINISHED.some((open) => open === standing.status)
     ? NOTE_STANDING.REACHED
     : NOTE_STANDING.UNREACHED;
 }

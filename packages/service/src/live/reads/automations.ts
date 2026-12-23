@@ -34,7 +34,7 @@ import {
   AUTOMATIONS_READ,
 } from "@repo/features/automation-live";
 import { AUTOMATION_BOUNDS } from "@repo/features/automation-wire";
-import { MESSAGE_CHANNEL, TURN_OPEN } from "@repo/wire";
+import { MESSAGE_CHANNEL, TURN_UNFINISHED } from "@repo/wire";
 import { HOST_MINTED_ID_NAMESPACE, SENT_KIND } from "@repo/wire/host-ids";
 import {
   and,
@@ -83,7 +83,7 @@ const runChild = alias(agentTable, "run_child");
 
 const openTurn = (status: SQLWrapper) =>
   sql`${status} in (${sql.join(
-    TURN_OPEN.map((each) => sql`${each}`),
+    TURN_UNFINISHED.map((each) => sql`${each}`),
     sql`, `,
   )})`;
 

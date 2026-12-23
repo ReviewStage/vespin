@@ -15,6 +15,7 @@ import { ROUNDS_MODE } from "@repo/features/chief-of-staff-rounds";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { RUN_EVENT, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
+import { TURN_STATUS } from "@repo/wire";
 import { asc, eq, sql } from "drizzle-orm";
 import { Clock, DateTime, Effect, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
@@ -1154,7 +1155,10 @@ it.layer(getTestDB())(
           const waitsUntil = new Date(at.getTime() + 3_600_000);
 
           yield* Database.use((db) =>
-            db.update(turns).set({ waitsUntil }).where(eq(turns.id, turnId)),
+            db
+              .update(turns)
+              .set({ status: TURN_STATUS.PAUSED, waitsUntil })
+              .where(eq(turns.id, turnId)),
           );
 
           assert.deepEqual(

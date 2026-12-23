@@ -33,7 +33,7 @@ import {
   MESSAGE_CHANNEL,
   MESSAGE_ROLE,
   type StoredMessageMetadata,
-  TURN_OPEN,
+  TURN_UNFINISHED,
   type WireValue,
 } from "../core.js";
 import { Sync } from "../sync/watch.js";
@@ -157,7 +157,7 @@ function replyOf(record: StoredMessageRecord): string {
 }
 
 function standsOpen(status: string | undefined): boolean {
-  return TURN_OPEN.some((open) => open === status);
+  return TURN_UNFINISHED.some((open) => open === status);
 }
 
 const agentWorking = (target: AgentTarget) =>

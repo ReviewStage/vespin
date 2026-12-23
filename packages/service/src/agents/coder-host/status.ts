@@ -346,10 +346,12 @@ function agentTurnOf(turn: AgentLatestTurn | undefined): AgentTurn | undefined {
     status: turnStatusOfWord(turn.status),
     ...(turn.cancelRequestedAt === null ? undefined : { stopAsked: true }),
     ...(failure === undefined ? undefined : { failure }),
-    ...(turn.waitsUntil == null ? undefined : { waitsUntil: turn.waitsUntil.getTime() }),
-    ...(turn.waitsUntil != null && turn.waitsOnCap === true ? { waitsOnCap: true } : undefined),
-    ...(turn.status === TURN_STATUS.QUEUED && turn.waitsOnDevice === true
-      ? { waitsOnDevice: true }
+    ...(turn.status === TURN_STATUS.PAUSED && turn.waitsUntil != null
+      ? {
+          waitsUntil: turn.waitsUntil.getTime(),
+          ...(turn.waitsOnCap === true ? { waitsOnCap: true } : undefined),
+          ...(turn.waitsOnDevice === true ? { waitsOnDevice: true } : undefined),
+        }
       : undefined),
   };
 }

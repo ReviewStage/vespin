@@ -172,7 +172,7 @@ const turnOf = (
     readonly canceled?: boolean;
     readonly settled?: boolean;
     readonly failure?: string;
-    readonly waitsOnDevice?: boolean;
+    readonly deviceWaitsUntil?: number;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -189,7 +189,9 @@ const turnOf = (
         startedAt: new Date(NOW - ago + 1000),
         settledAt: options.settled === true ? new Date(NOW - ago + 60_000) : null,
         cancelRequestedAt: options.canceled === true ? new Date(NOW - ago + 2000) : null,
-        waitsOnDevice: options.waitsOnDevice === true,
+        ...(options.deviceWaitsUntil === undefined
+          ? undefined
+          : { waitsOnDevice: true, waitsUntil: new Date(options.deviceWaitsUntil) }),
         ...(options.failure === undefined ? undefined : { failure: options.failure }),
       })
       .returning({ id: turns.id });
@@ -664,8 +666,8 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           deviceId,
         });
 
-        const heldTurn = yield* turnOf(local, TURN_STATUS.QUEUED, 18 * 60_000, {
-          waitsOnDevice: true,
+        const heldTurn = yield* turnOf(local, TURN_STATUS.PAUSED, 18 * 60_000, {
+          deviceWaitsUntil: NOW + 60 * 60_000,
         });
 
         yield* openAgent(owner, { taskId: runs.id }, 15 * 60_000, {
@@ -735,7 +737,8 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
             {
               id: heldTurn,
               queuedAt: NOW - 18 * 60_000,
-              status: TURN_STATUS.QUEUED,
+              status: TURN_STATUS.PAUSED,
+              waitsUntil: NOW + 60 * 60_000,
               waitsOnDevice: true,
             },
             { name: "Studio", deviceId },
