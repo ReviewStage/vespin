@@ -38,6 +38,7 @@ import {
 } from "../../schemas/auth.js";
 import { integrationConnection } from "../../schemas/integration.js";
 import { slackInstallation } from "../../schemas/slack-installation.js";
+import { workspaceTokenRepository } from "../../schemas/workspace-token-repository.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
   acceptInvitation,
@@ -650,6 +651,33 @@ it.layer(getTestDB())(
               ),
               ["acme/site"],
             );
+          }),
+      );
+
+      it.effect(
+        "a repository outlives the account that added it, listed to no one until another member adds it again",
+        () =>
+          Effect.gen(function* () {
+            const db = yield* Database;
+            const [ada, grace] = [yield* openAccount, yield* openAccount];
+            const workspace = yield* openWorkspace(ada);
+            yield* joinWorkspace(workspace, grace);
+            yield* addWorkspaceTokenRepositories(grace, workspace, ["acme/relay"], new Date(1));
+
+            yield* db.delete(user).where(eq(user.id, grace));
+
+            const kept = yield* db
+              .select({ addedBy: workspaceTokenRepository.addedByUserId })
+              .from(workspaceTokenRepository)
+              .where(eq(workspaceTokenRepository.organizationId, workspace));
+
+            assert.deepEqual(kept, [{ addedBy: null }]);
+            assert.deepEqual(yield* listWorkspaceTokenRepositories(ada, workspace), []);
+
+            yield* addWorkspaceTokenRepositories(ada, workspace, ["acme/relay"], new Date(2));
+            assert.deepEqual(yield* listWorkspaceTokenRepositories(ada, workspace), [
+              { repository: "acme/relay", addedByUserId: ada, addedAt: 2 },
+            ]);
           }),
       );
     });

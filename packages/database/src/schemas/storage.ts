@@ -111,7 +111,7 @@ export const messages = pgTable(
       .notNull()
       .references(() => conversations.id, { onDelete: "cascade" }),
     seq: bigint("seq", { mode: "number" }).notNull(),
-    turnId: uuid("turn_id").references((): AnyPgColumn => turns.id),
+    turnId: uuid("turn_id").references((): AnyPgColumn => turns.id, { onDelete: "set null" }),
     clientId: text("client_id").notNull(),
     role: text("role").$type<MessageRole>().notNull(),
     parts: jsonb("parts").$type<StoredUIMessage["parts"]>().notNull(),
