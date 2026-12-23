@@ -30,6 +30,7 @@ import {
   notePullRequestsMoved,
   PULL_REQUEST_MOVE,
 } from "@repo/database/models/github-pull-request-moves";
+import { noteGitHubRepository } from "@repo/database/models/github-repositories";
 import {
   approveHostPairing,
   openHostPairing,
@@ -493,7 +494,9 @@ it.layer(getTestDB())("the account's live reads", (it) => {
         const danaSound = yield* addSound(dana, "Glass", clipOf(1), SOUND_CLIP_SLOT.ASK);
         yield* addSound(eli, "Knock", clipOf(2), SOUND_CLIP_SLOT.FINISH);
         yield* keepRunsOnPick(dana, { machine: AGENT_MACHINE.VERCEL });
-        yield* keepRunsOnPick(eli, { machine: AGENT_MACHINE.DEVICE, deviceId: randomUUID() });
+        const studio = randomUUID();
+        yield* registerDevice(eli, { id: studio, name: "Studio", ...DEVICE_LAYOUT });
+        yield* keepRunsOnPick(eli, { machine: AGENT_MACHINE.DEVICE, deviceId: studio });
 
         const answered = yield* ask({ bearer: dana, path: "/api/live/account-preferences" });
         assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
@@ -3015,6 +3018,12 @@ it.layer(getTestDB())("a pull request's move's live read", (it) => {
         yield* openWorkspace(stranger);
         yield* connectWorkspaceGitHub(workspaceId, RELAY_INSTALLATION);
         const repositoryId = repositoryIdOf(RELAY);
+        yield* noteGitHubRepository({
+          id: repositoryId,
+          fullName: RELAY_FULL_NAME,
+          updatedAt: new Date(0),
+          formerly: undefined,
+        });
 
         yield* notePullRequestsMoved(
           repositoryId,
