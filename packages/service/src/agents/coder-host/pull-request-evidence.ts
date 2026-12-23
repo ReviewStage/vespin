@@ -9,13 +9,18 @@ import {
   readAgentRepositories,
 } from "@repo/database/models/agent-repositories";
 import type { Agent, WithRepository } from "@repo/database/models/agent-store";
+import {
+  ATTACHMENT_BODY,
+  type PostableMedia,
+  postableMedia,
+} from "@repo/database/models/attachment-body";
 import { readShownWorkspacePicture } from "@repo/database/models/conversation-pictures";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   CONVERSATION_MEDIA_TYPE,
-  type ConversationMediaType,
   isAudioType,
+  isVideoType,
   MEDIA_EXTENSION,
 } from "@repo/features/conversation-picture-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
@@ -437,6 +442,9 @@ const renderedComparisonOf = (
   );
 };
 
+const postedBytes = (posted: PostableMedia) =>
+  attachmentBytes({ kind: ATTACHMENT_BODY.STORED, blobKey: posted.blobKey });
+
 const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(function* (
   reader: { readonly userId: string; readonly organizationId: string },
   input: EvidenceInput,
@@ -452,17 +460,17 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
     const shown = yield* readShownWorkspacePicture(reader, each.id);
 
     if (Option.isNone(shown)) return Result.fail(`${EVIDENCE_WORDS.NOT_SHOWN} ${each.id}`);
-    const { contentType, body, phone, marks, shownBy, messageId } = shown.value;
+    const { contentType, stored, marks, shownBy, messageId } = shown.value;
     const place = { shownBy, messageId };
-    const recording = contentType === CONVERSATION_MEDIA_TYPE.WEBM && phone !== undefined;
-    const type: ConversationMediaType = recording ? CONVERSATION_MEDIA_TYPE.MP4 : contentType;
+    const posted = postableMedia(contentType, stored);
+    const type = posted.contentType;
 
     if (isAudioType(type)) return Result.fail(`${EVIDENCE_WORDS.SOUND} ${each.id}`);
-    const bytes = yield* attachmentBytes(recording ? phone : body);
+    const bytes = yield* postedBytes(posted);
 
     if (Option.isNone(bytes)) return Result.fail(`${EVIDENCE_WORDS.NOT_SHOWN} ${each.id}`);
     const extension = MEDIA_EXTENSION[type];
-    const isVideo = type === CONVERSATION_MEDIA_TYPE.MP4 || type === CONVERSATION_MEDIA_TYPE.WEBM;
+    const isVideo = isVideoType(type);
 
     if (each.before_id !== undefined && !isVideo) {
       return Result.fail(`${EVIDENCE_WORDS.NOT_VIDEO_PAIR} ${each.id}`);
@@ -474,26 +482,16 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
       if (Option.isNone(shownBefore))
         return Result.fail(`${EVIDENCE_WORDS.NOT_SHOWN} ${each.before_id}`);
 
-      const beforeRec =
-        shownBefore.value.contentType === CONVERSATION_MEDIA_TYPE.WEBM &&
-        shownBefore.value.phone !== undefined;
-
-      const beforeType: ConversationMediaType = beforeRec
-        ? CONVERSATION_MEDIA_TYPE.MP4
-        : shownBefore.value.contentType;
+      const beforePosted = postableMedia(shownBefore.value.contentType, shownBefore.value.stored);
+      const beforeType = beforePosted.contentType;
 
       if (isAudioType(beforeType)) return Result.fail(`${EVIDENCE_WORDS.SOUND} ${each.before_id}`);
 
-      if (
-        beforeType !== CONVERSATION_MEDIA_TYPE.MP4 &&
-        beforeType !== CONVERSATION_MEDIA_TYPE.WEBM
-      ) {
+      if (!isVideoType(beforeType)) {
         return Result.fail(`${EVIDENCE_WORDS.NOT_VIDEO_PAIR} ${each.before_id}`);
       }
 
-      const beforeBytes = yield* attachmentBytes(
-        beforeRec ? shownBefore.value.phone : shownBefore.value.body,
-      );
+      const beforeBytes = yield* postedBytes(beforePosted);
 
       if (Option.isNone(beforeBytes)) {
         return Result.fail(`${EVIDENCE_WORDS.NOT_SHOWN} ${each.before_id}`);

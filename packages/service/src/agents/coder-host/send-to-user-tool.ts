@@ -1,6 +1,10 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
-import { ATTACHMENT_BODY, type StoredAttachment } from "@repo/database/models/attachment-body";
+import {
+  ATTACHMENT_BODY,
+  postableMedia,
+  type StoredAttachment,
+} from "@repo/database/models/attachment-body";
 import {
   type PictureToKeep,
   readConversationPicture,
@@ -428,11 +432,9 @@ function keptSlackVideo(
       return { stored: burned, before: paired ? before.id : undefined };
     }
 
-    const phone = picture.stored.phone;
+    const { contentType, blobKey, byteCount } = postableMedia(picture.contentType, picture.stored);
 
-    return picture.contentType === CONVERSATION_MEDIA_TYPE.WEBM && phone !== undefined
-      ? { stored: phone }
-      : undefined;
+    return contentType === picture.contentType ? undefined : { stored: { blobKey, byteCount } };
   }).pipe(
     withAttachmentUploads,
     Effect.tapError(logStoreFailure),

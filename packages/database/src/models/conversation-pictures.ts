@@ -48,6 +48,7 @@ import {
   type StoredAttachment,
   StoredAttachmentSchema,
   storedAttachmentColumns,
+  storedAttachmentOfRow,
 } from "./attachment-body.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
 import type { TaskStoreEffect } from "./task-store.js";
@@ -626,14 +627,7 @@ export function readWorkspaceShownPicture(
 
       return {
         picture: {
-          stored: {
-            id: row.id,
-            blobKey: row.blobKey,
-            byteCount: row.byteCount,
-            ...(row.phoneBlobKey === null || row.phoneByteCount === null
-              ? undefined
-              : { phone: { blobKey: row.phoneBlobKey, byteCount: row.phoneByteCount } }),
-          },
+          stored: storedAttachmentOfRow(row),
           sha256: row.sha256,
           contentType: row.contentType,
           width: row.width,
@@ -649,6 +643,7 @@ export function readWorkspaceShownPicture(
 }
 
 export interface ShownWorkspacePicture extends ShownAgentPicture {
+  readonly stored: StoredAttachment;
   readonly shownBy: { readonly id: string; readonly taskId: string | null };
   readonly messageId: string | undefined;
 }
@@ -673,6 +668,9 @@ const findShownWorkspacePicture = SqlSchema.findOneOption({
   }),
   Result: Schema.Struct({
     ...ShownAgentPictureSchema.fields,
+    id: Schema.String,
+    byteCount: Schema.Int,
+    phoneByteCount: Schema.NullOr(Schema.Int),
     agentId: Schema.String,
     taskId: Schema.NullOr(Schema.String),
     messageId: Schema.NullOr(Schema.String),
@@ -682,6 +680,9 @@ const findShownWorkspacePicture = SqlSchema.findOneOption({
       db
         .select({
           ...copiedColumns,
+          id: attachment.id,
+          byteCount: attachment.byteCount,
+          phoneByteCount: attachment.phoneByteCount,
           agentId: agentTable.id,
           taskId: agentTable.taskId,
           messageId: showingMessageId(pictureId),
@@ -719,6 +720,7 @@ export function readShownWorkspacePicture(
     findShownWorkspacePicture({ ...reader, pictureId }),
     Option.map((row) => ({
       ...shownPictureOf(row),
+      stored: storedAttachmentOfRow(row),
       shownBy: { id: row.agentId, taskId: row.taskId },
       messageId: row.messageId ?? undefined,
     })),

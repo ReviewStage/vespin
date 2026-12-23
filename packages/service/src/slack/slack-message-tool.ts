@@ -1,6 +1,7 @@
 import { posix } from "node:path";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
+import { postableMedia, type StoredAttachment } from "@repo/database/models/attachment-body";
 import {
   type PictureToKeep,
   readConversationPictureMarks,
@@ -18,6 +19,7 @@ import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
   CONVERSATION_MEDIA_TYPE,
+  type ConversationMediaType,
   isVideoType,
   type KeptPicture,
 } from "@repo/features/conversation-picture-wire";
@@ -360,6 +362,19 @@ interface SharedFile {
   readonly upload: SlackUpload;
 }
 
+function slackUploadOf(
+  name: string,
+  contentType: ConversationMediaType,
+  stored: StoredAttachment,
+): SlackUpload {
+  const posted = postableMedia(contentType, stored);
+
+  return {
+    name: posted.contentType === contentType ? name : slackMp4Filename(name),
+    stored: { blobKey: posted.blobKey, byteCount: posted.byteCount },
+  };
+}
+
 const keptSlackFile = Effect.fnUntraced(function* (
   media: KeptMedia,
   burned: BurnedVideo | undefined,
@@ -373,17 +388,7 @@ const keptSlackFile = Effect.fnUntraced(function* (
     return { picture: own, upload: { name: slackMp4Filename(name), stored: burned } };
   }
 
-  if (picture.contentType === CONVERSATION_MEDIA_TYPE.WEBM && stored.phone !== undefined) {
-    return {
-      picture: own,
-      upload: { name: slackMp4Filename(name), stored: stored.phone },
-    };
-  }
-
-  return {
-    picture: own,
-    upload: { name, stored: { blobKey: stored.blobKey, byteCount: stored.byteCount } },
-  };
+  return { picture: own, upload: slackUploadOf(name, picture.contentType, stored) };
 });
 
 const keptPairFile = Effect.fnUntraced(function* (
@@ -471,21 +476,7 @@ const storedFiles = Effect.fn("web/slackAgentFiles")(function* (
       }
     }
 
-    if (picture.contentType === CONVERSATION_MEDIA_TYPE.WEBM && saved.phone !== undefined) {
-      files.push({
-        picture,
-        upload: {
-          name: slackMp4Filename(baseName),
-          stored: { blobKey: saved.phone.blobKey, byteCount: saved.phone.byteCount },
-        },
-      });
-      continue;
-    }
-
-    files.push({
-      picture,
-      upload: { name: baseName, stored: { blobKey: saved.blobKey, byteCount: saved.byteCount } },
-    });
+    files.push({ picture, upload: slackUploadOf(baseName, picture.contentType, saved) });
   }
 
   for (const pair of comparisons) {
@@ -556,26 +547,9 @@ const storedFiles = Effect.fn("web/slackAgentFiles")(function* (
       continue;
     }
 
-    if (
-      afterPicture.contentType === CONVERSATION_MEDIA_TYPE.WEBM &&
-      afterSaved.phone !== undefined
-    ) {
-      files.push({
-        picture: afterPicture,
-        upload: {
-          name: slackMp4Filename(baseName),
-          stored: { blobKey: afterSaved.phone.blobKey, byteCount: afterSaved.phone.byteCount },
-        },
-      });
-      continue;
-    }
-
     files.push({
       picture: afterPicture,
-      upload: {
-        name: baseName,
-        stored: { blobKey: afterSaved.blobKey, byteCount: afterSaved.byteCount },
-      },
+      upload: slackUploadOf(baseName, afterPicture.contentType, afterSaved),
     });
   }
 
