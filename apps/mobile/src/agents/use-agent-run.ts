@@ -1,4 +1,3 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import { LIVE_READ } from "@repo/features/live-wire";
 import {
   RUN_ACTION_WORDS,
@@ -16,6 +15,7 @@ import {
 } from "@repo/features/workspace-sandbox-setup-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import type { ActPortClient } from "@repo/host/contract";
 import { heldValue } from "@repo/host/held-read";
 import { BUZZ } from "@repo/ui-native";
@@ -57,10 +57,6 @@ const NO_RUN_ACTIONS: readonly OfferedRunAction[] = [];
 
 function selectNothing(): undefined {
   return undefined;
-}
-
-function selectAccountId(state: AppStateSnapshot): string | undefined {
-  return signedInAccountId(state.account);
 }
 
 export function useAgentRun(agentId: string | undefined): readonly OfferedRunAction[] {

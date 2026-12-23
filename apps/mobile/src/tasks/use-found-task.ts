@@ -1,11 +1,10 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import { LINK_DESTINATION, taskNumberOf } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { TASK_CALL_FAILURE } from "@repo/features/tasks-view";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectAccountId, selectWorkspaces } from "@repo/host/app-state-reads";
 import type { ActPortClient } from "@repo/host/contract";
 import { HELD_STANDING, type HeldStanding, taskListStanding } from "@repo/host/held-read";
 import { WINDOW_READ } from "@repo/host/read-window";
@@ -44,10 +43,6 @@ export interface HeldTaskNamed {
 }
 
 const NONE_NAMED: readonly HeldTaskNamed[] = [];
-
-function selectAccountId(state: AppStateSnapshot): string | undefined {
-  return signedInAccountId(state.account);
-}
 
 function retryLost(cause: unknown): void {
   console.error("Failed to refetch the task.", cause);
