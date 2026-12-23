@@ -1,5 +1,5 @@
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
-import { LIVED_IN_ME, LIVED_IN_MEMBERS } from "./people.js";
+import { LIVED_IN_ME, LIVED_IN_MEMBERS, LIVED_IN_PEOPLE } from "./people.js";
 
 export const LIVED_IN_WORKSPACE_ID = "workspace-stage";
 
@@ -45,6 +45,7 @@ export const LIVED_IN_WORKSPACE: Workspace = {
   github: { login: LIVED_IN_ORG, active: true },
   memberCount: LIVED_IN_MEMBERS.length,
   pictureUrl: LIVED_IN_LOGO,
+  invitedBy: { name: LIVED_IN_PEOPLE.CHARLES.name },
   experiments: [],
 };
 
