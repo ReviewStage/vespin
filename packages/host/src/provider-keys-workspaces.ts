@@ -15,7 +15,7 @@ interface WorkspaceKeysKey {
   readonly workspaceId: string;
 }
 
-export interface WorkspaceKeysRead {
+interface WorkspaceKeysRead {
   readonly rows: AppProviderKeyList;
   readonly kept: boolean;
 }
