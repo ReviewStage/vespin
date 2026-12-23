@@ -418,7 +418,7 @@ function stageOnce(state: { treeHidden: boolean }): boolean {
     state.treeHidden = true;
     toggle.click();
   }
-  const field = document.querySelector<HTMLTextAreaElement>(".agent-composer-input");
+  const field = document.querySelector<HTMLTextAreaElement>(".ui-composer-input");
   const chip = document.querySelector("button.skill-chip");
   if (field === null || field.disabled || chip === null) return false;
   const rows = document.querySelectorAll('.skill-menu [role="option"]').length;

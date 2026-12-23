@@ -91,7 +91,7 @@ function Composer(): React.JSX.Element {
 }
 
 function ghostText(container: ParentNode): string | undefined {
-  return container.querySelector(".agent-composer-suggestion")?.textContent ?? undefined;
+  return container.querySelector(".ui-composer-suggestion")?.textContent ?? undefined;
 }
 
 test("the suggested reply comes back once the words typed over it are cleared", () => {

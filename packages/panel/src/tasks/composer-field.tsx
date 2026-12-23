@@ -1,11 +1,16 @@
 import { fileMarker } from "@repo/features/file-marker";
-import { TEXT_ELEMENT, TEXT_VARIANT, Text, useKeptShown } from "@repo/ui";
+import {
+  COMPOSER_INPUT_CLASS,
+  ComposerFieldRoom,
+  ComposerInputLoading,
+  ComposerPlaceholder,
+  ComposerSuggestion,
+  useKeptShown,
+} from "@repo/ui";
 import { afterPaint } from "@repo/ui/after-paint";
-import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   createContext,
   type ReactNode,
-  type Ref,
   type RefObject,
   useCallback,
   useContext,
@@ -16,73 +21,24 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import type {
-  ComposerChip,
-  ComposerEditorHandle,
-  ComposerEditorProps,
-  ComposerFileCopies,
-  ComposerInput,
-  ComposerTrigger,
-  DescriptionEditorModule,
-  MentionNode,
-  MentionNodeDoors,
+import {
+  COMPOSER_INPUT,
+  type ComposerChip,
+  type ComposerEditorHandle,
+  type ComposerEditorProps,
+  type ComposerFileCopies,
+  type ComposerInput,
+  type ComposerTrigger,
+  type DescriptionEditorModule,
+  type MentionNode,
+  type MentionNodeDoors,
 } from "../description-editor/contract.js";
 import { useEditedLinksHost } from "../link-menu.js";
 import { type KeystrokeSpanName, PANEL_SPAN, useKeystrokeSpans } from "../panel-spans.js";
 import { type BoxWords, useWordsOf } from "./box-words.js";
 import { useSelectionToolbar } from "./selection-toolbar.js";
 
-const FIELD_CLASS = "agent-composer-input";
-
 const NO_COMMANDS: ReadonlySet<string> = new Set();
-
-export function ComposerFieldRoom({
-  ref,
-  suggesting = false,
-  children,
-}: {
-  ref?: Ref<HTMLDivElement> | undefined;
-  suggesting?: boolean;
-  children: ReactNode;
-}): React.JSX.Element {
-  return (
-    <div ref={ref} className="agent-composer-field" data-suggesting={suggesting ? "" : undefined}>
-      {children}
-    </div>
-  );
-}
-
-export function ComposerPlaceholder({ children }: { children: string }): React.JSX.Element {
-  return (
-    <Text
-      as={TEXT_ELEMENT.SPAN}
-      variant={TEXT_VARIANT.INHERIT}
-      truncate
-      className="agent-composer-placeholder"
-      aria-hidden="true"
-    >
-      {children}
-    </Text>
-  );
-}
-
-function ComposerSuggestion({ id, children }: { id: string; children: string }): React.JSX.Element {
-  return (
-    <Text
-      id={id}
-      as={TEXT_ELEMENT.SPAN}
-      variant={TEXT_VARIANT.INHERIT}
-      className="agent-composer-suggestion"
-      aria-hidden="true"
-    >
-      <ReplayPrivate>{children}</ReplayPrivate>
-    </Text>
-  );
-}
-
-export function UnloadedComposerField(): React.JSX.Element {
-  return <div className={FIELD_CLASS} aria-busy="true" />;
-}
 
 function typingElsewhere(): boolean {
   const active = document.activeElement;
@@ -321,6 +277,12 @@ export function ComposerFocusApart({ children }: { children: ReactNode }): React
   return <FocusCarryContext value={undefined}>{children}</FocusCarryContext>;
 }
 
+export function useFocusCarried(): () => boolean {
+  const carry = useContext(FocusCarryContext);
+
+  return useCallback(() => carry?.carried === true, [carry]);
+}
+
 function retired(handle: ComposerEditorHandle): void {
   if (!handle.composing()) {
     handle.destroy();
@@ -345,7 +307,7 @@ function editorProps(
     skills: now.skills,
     maxLength: fit.maxLength,
     label: fit.label,
-    className: FIELD_CLASS,
+    className: COMPOSER_INPUT_CLASS,
     focus,
     onDraft: (text) => {
       doors.current.emitted.current = text;
@@ -648,13 +610,17 @@ export function ComposerField({
   );
 
   return (
-    <ComposerFieldRoom ref={roomHost} suggesting={suggesting}>
+    <ComposerFieldRoom
+      ref={roomHost}
+      disabled={input === COMPOSER_INPUT.DISABLED}
+      suggesting={suggesting}
+    >
       {suggesting ? (
         <ComposerSuggestion id={suggestionId}>{suggestion}</ComposerSuggestion>
       ) : draft === "" ? (
         <ComposerPlaceholder>{placeholder}</ComposerPlaceholder>
       ) : null}
-      {module === undefined ? <UnloadedComposerField /> : <div ref={host} />}
+      {module === undefined ? <ComposerInputLoading /> : <div ref={host} />}
       {chips.map((each) =>
         createPortal(
           "mention" in each.chip

@@ -522,5 +522,6 @@ export interface DescriptionEditorModule {
   readonly mount: (host: HTMLElement, props: DescriptionEditorProps) => DescriptionEditorHandle;
   readonly mountComposer: (host: HTMLElement, props: ComposerEditorProps) => ComposerEditorHandle;
   readonly mountPrompt: (host: HTMLElement, props: PromptEditorProps) => PromptEditorHandle;
+  readonly warmComposer: () => void;
   readonly messageClipboard: (words: string, files: ReadonlyMap<string, CopiedFile>) => CopiedWords;
 }

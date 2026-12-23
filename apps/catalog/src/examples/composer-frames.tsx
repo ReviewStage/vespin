@@ -3,8 +3,12 @@ import {
   BUTTON_VARIANT,
   COMPOSER_ELEMENT,
   COMPOSER_LOOK,
+  ComposerFieldRoom,
   ComposerFrame,
+  ComposerInputLoading,
   type ComposerLook,
+  ComposerPlaceholder,
+  ComposerSuggestion,
   GAP,
   IconButton,
   Inline,
@@ -14,6 +18,7 @@ import {
   SUBMIT_STATE,
   TEXT_TONE,
   Text,
+  UnopenedComposerField,
 } from "@repo/ui";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
@@ -70,6 +75,41 @@ function ComposerFrames(): React.JSX.Element {
       <CatalogSection id="composer-dropping" title="Files dragged over it">
         <div className="catalog-column">
           <Box look={COMPOSER_LOOK.CARD} dropping />
+        </div>
+      </CatalogSection>
+      <CatalogSection id="composer-stand-in" title="Unopened, until focused">
+        <div className="catalog-column">
+          <ComposerFrame look={COMPOSER_LOOK.INPUT}>
+            <div className="catalog-composer">
+              <UnopenedComposerField
+                label="Reply"
+                placeholder="Reply to the agent"
+                onOpen={ignore}
+              />
+            </div>
+          </ComposerFrame>
+        </div>
+      </CatalogSection>
+      <CatalogSection id="composer-loading" title="Its editor still loading">
+        <div className="catalog-column">
+          <ComposerFrame look={COMPOSER_LOOK.INPUT}>
+            <ComposerFieldRoom>
+              <ComposerPlaceholder>Reply to the agent</ComposerPlaceholder>
+              <ComposerInputLoading />
+            </ComposerFieldRoom>
+          </ComposerFrame>
+        </div>
+      </CatalogSection>
+      <CatalogSection id="composer-suggestion" title="A suggested reply">
+        <div className="catalog-column">
+          <ComposerFrame look={COMPOSER_LOOK.INPUT}>
+            <ComposerFieldRoom suggesting>
+              <ComposerSuggestion id="catalog-composer-suggestion">
+                Yes, merge it once CI is green.
+              </ComposerSuggestion>
+              <ComposerInputLoading />
+            </ComposerFieldRoom>
+          </ComposerFrame>
         </div>
       </CatalogSection>
       <CatalogSection id="composer-invalid" title="Stopping its form">
