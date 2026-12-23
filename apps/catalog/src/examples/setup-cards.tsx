@@ -5,6 +5,13 @@ import { CatalogSection } from "../section";
 
 const NOTHING = (): void => undefined;
 
+const SKILL_FILE = `---
+name: standup-notes
+description: Writes the team's daily standup from merged pull requests.
+---
+
+List the pull requests merged since the last standup, grouped by person.`;
+
 function SetupCards(): React.JSX.Element {
   return (
     <CatalogSection id="setup-card-states" title="Waiting, settled, and dismissed">
@@ -49,6 +56,21 @@ function SetupCards(): React.JSX.Element {
           actions={
             <Button size={BUTTON_SIZE.COMPACT} variant={BUTTON_VARIANT.OUTLINE} onClick={NOTHING}>
               Change
+            </Button>
+          }
+          onSettings={NOTHING}
+          onDismiss={NOTHING}
+        />
+        <SetupCard
+          label="Install standup-notes"
+          leading={<GLYPH.SKILL />}
+          title="Install standup-notes"
+          description="For you: Writes the team's daily standup from merged pull requests."
+          descriptionWraps
+          file={{ name: "SKILL.md", text: SKILL_FILE }}
+          actions={
+            <Button size={BUTTON_SIZE.COMPACT} variant={BUTTON_VARIANT.OUTLINE} onClick={NOTHING}>
+              Install
             </Button>
           }
           onSettings={NOTHING}

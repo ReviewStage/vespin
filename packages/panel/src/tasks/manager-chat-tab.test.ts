@@ -28,6 +28,7 @@ import {
   type InboxItem,
   SETUP_CARD,
 } from "@repo/features/inbox-wire";
+import { SKILL_SETUP_KEY } from "@repo/features/installed-skill-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { CHAT_EDIT_WORDS, CHAT_RUN_ALONE } from "@repo/features/manager-chat-view";
@@ -38,6 +39,7 @@ import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows, UNSEQUENCED } from "@repo/host/pool-rows";
 import { ThreadReplies } from "@repo/ui";
+import { showsInReplay } from "@repo/ui/session-replay-marks";
 import { MESSAGE_ROLE, TURN_STATUS, type TurnStatus } from "@repo/wire";
 import { act, createElement, createRef, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -650,6 +652,58 @@ test("a setup card's answer still sending draws no reply of its own in the threa
   });
 
   expect(await threadWithAsks([asking], [reply])).not.toContain("Sending");
+});
+
+test("a written skill's card names its description and scope, and folds out the whole SKILL.md, kept out of replays, before Install", async () => {
+  const skillFile =
+    "---\nname: haiku-notes\ndescription: Writes haiku.\n---\n\nOne haiku per change.";
+
+  await threadWithAsks([
+    {
+      ...askedRow("7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d", 3, "Install haiku-notes?", "Install", {
+        id: ASKED_ITEM_ID,
+        key: "a1b2c3d4",
+        title: "haiku-notes",
+        revision: 2,
+        status: INBOX_STATUS.OPEN,
+        waitsOn: { userId: "user-dana", name: "Dana" },
+        closedReason: null,
+        closedBy: null,
+        settledAt: null,
+        updatedAt: 1_800_000_000_003,
+      }),
+      ask: {
+        type: INBOX_ASK.SETUP,
+        card: SETUP_CARD.CONFIRM,
+        key: SKILL_SETUP_KEY.INSTALL_PERSONAL,
+        title: "haiku-notes",
+        detail: "For you: Writes haiku.",
+        proposal: { skillFile },
+        status: INBOX_ASK_STATUS.OPEN,
+      },
+    },
+  ]);
+
+  const card = document.querySelector("[data-setup-card]") ?? assert.fail("no card was drawn");
+  const folded = card.textContent;
+  await act(async () => card.querySelector("summary")?.click());
+  const file = card.querySelector("pre");
+
+  expect({
+    title: folded?.includes("Install haiku-notes"),
+    detail: folded?.includes("For you: Writes haiku."),
+    folded: folded?.includes("One haiku per change."),
+    file: file?.textContent,
+    replayed: showsInReplay(file),
+    install: [...card.querySelectorAll("button")].some((each) => each.textContent === "Install"),
+  }).toEqual({
+    title: true,
+    detail: true,
+    folded: false,
+    file: skillFile,
+    replayed: false,
+    install: true,
+  });
 });
 
 test("a thread whose device read failed says so with a retry that asks the device to read it again", async () => {

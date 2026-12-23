@@ -28,7 +28,7 @@ import {
   setupProposalName,
   setupProposalOf,
 } from "./setup-proposal-wire.js";
-import { skillInstallOf } from "./skill-install.js";
+import { skillInstallOf, writtenSkillFileOf } from "./skill-install.js";
 import { SETUP_RESULT, type SetupResult } from "./tool-call-model.js";
 import { WORKSPACE_SETUP_KEY } from "./workspace-setup-wire.js";
 
@@ -189,6 +189,7 @@ interface SetupFact {
 export interface SetupCardView {
   readonly facts: readonly SetupFact[] | undefined;
   readonly proposal: SetupProposal | undefined;
+  readonly skillFile: string | undefined;
   readonly named: SetupNamed | undefined;
   readonly key: string;
   readonly provider: IntegrationProvider | undefined;
@@ -275,7 +276,15 @@ function cardOf(
   standing: SetupStanding,
   rest: Omit<
     SetupCardView,
-    "key" | "provider" | "standing" | "account" | "gear" | "named" | "facts" | "proposal"
+    | "key"
+    | "provider"
+    | "standing"
+    | "account"
+    | "gear"
+    | "named"
+    | "facts"
+    | "proposal"
+    | "skillFile"
   > & {
     readonly account?: string | undefined;
   },
@@ -285,6 +294,7 @@ function cardOf(
   return {
     facts: open ? facts.facts : undefined,
     proposal: open ? setupProposalOf(facts) : undefined,
+    skillFile: open ? writtenSkillFileOf(facts) : undefined,
     named: namedOf(facts),
     key: facts.key,
     provider: integrationProviderFromWire(facts.key),

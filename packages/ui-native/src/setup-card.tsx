@@ -3,6 +3,9 @@ import {
   accessibilityHidden,
   accessibilityIdentifier,
   fixedSize,
+  foregroundStyle,
+  frame,
+  textSelection,
 } from "@expo/ui/swift-ui/modifiers";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import { SETUP_CARD_WORDS } from "@repo/features/setup-card-model";
@@ -12,12 +15,17 @@ import { GlyphPress } from "./ask-card.js";
 import { AskNote } from "./ask-note.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { Card } from "./card.js";
+import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import type { IntegrationMarkAsset } from "./integration-marks.js";
+import { replayPrivate } from "./interactions.js";
 import { MANAGER_FACE_SEAT, ManagerFace } from "./marks.js";
 import { ConnectionBody, type ConnectionLine, ConnectionMark } from "./settings-form.js";
+import { FoldedAskCard } from "./settled-ask.js";
+import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, SPACE } from "./tokens/space.js";
+import { TYPE_ROLE } from "./tokens/type.js";
 
 const SETUP_CARD_ID = "setup-card";
 
@@ -111,10 +119,36 @@ function SetupPresses({
   );
 }
 
+export interface SetupCardFile {
+  readonly name: string;
+  readonly text: string;
+}
+
+function SetupFile({ file }: { readonly file: SetupCardFile }) {
+  const colors = useColors();
+
+  return (
+    <FoldedAskCard label={file.name}>
+      <Text
+        modifiers={[
+          replayPrivate(),
+          font({ textStyle: TYPE_ROLE.ROW_LINE, design: "monospaced" }),
+          foregroundStyle(colors.TEXT_BODY),
+          textSelection(true),
+          frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+        ]}
+      >
+        {file.text}
+      </Text>
+    </FoldedAskCard>
+  );
+}
+
 export function SetupCard({
   mark,
   title,
   lines,
+  file,
   settled,
   act,
   edit,
@@ -125,6 +159,7 @@ export function SetupCard({
   readonly mark: SetupCardMark;
   readonly title: string;
   readonly lines: readonly ConnectionLine[];
+  readonly file?: SetupCardFile | undefined;
   readonly settled: boolean;
   readonly act?: SetupCardAct | undefined;
   readonly edit?: SetupCardAct | undefined;
@@ -167,6 +202,7 @@ export function SetupCard({
           </VStack>
         </ViewThatFits>
       )}
+      {file === undefined ? null : <SetupFile file={file} />}
       {note === undefined ? null : <AskNote words={note} />}
     </Card>
   );

@@ -130,9 +130,9 @@ function withNameAndDescription(markdown: string, name: string, description: str
   return `---\n${[head, ...kept].join("\n")}\n---\n${unmarked.slice(fenced[0].length)}`;
 }
 
-function madeFromText(
+export function madeFromText(
   markdown: string,
-  asked: InstallAsked,
+  asked: InstallAsked = {},
 ): Effect.Effect<MadeSkill, HostedRefusal> {
   const own = skillHead(markdown, "");
   const name = asked.name?.trim() ?? own.name;

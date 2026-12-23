@@ -8,7 +8,7 @@ import {
   type InboxReplyKind,
   type SetupDestination,
 } from "@repo/features/inbox-wire";
-import { SKILL_SETUP_KEY } from "@repo/features/installed-skill-wire";
+import { INSTALLED_SKILL_MAIN_FILE, SKILL_SETUP_KEY } from "@repo/features/installed-skill-wire";
 import {
   INTEGRATION_REFUSED,
   INTEGRATION_ROW_WORDS,
@@ -67,7 +67,7 @@ import {
   SetupCard,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayWords } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate, ReplayWords } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, type ReactNode, useState } from "react";
 import { type SettingWrite, settingMutation } from "../act-mutations.js";
@@ -424,11 +424,20 @@ function SetupCardDrawn({
             install.detail
           ) : installed !== undefined ? (
             <InstalledNames installed={installed} />
+          ) : card.skillFile !== undefined ? (
+            <ReplayPrivate>{card.detail}</ReplayPrivate>
           ) : (
             card.detail
           )
         }
-        descriptionWraps={install !== undefined || installed !== undefined}
+        descriptionWraps={
+          install !== undefined || installed !== undefined || card.skillFile !== undefined
+        }
+        file={
+          card.skillFile === undefined
+            ? undefined
+            : { name: INSTALLED_SKILL_MAIN_FILE, text: card.skillFile }
+        }
         muted={card.standing === SETUP_STANDING.DECLINED || card.standing === SETUP_STANDING.CLOSED}
         done={SETTLED.has(card.standing)}
         actions={<ActButton card={card} doors={doors} />}

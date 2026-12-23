@@ -1,6 +1,7 @@
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { INBOX_ASK, INBOX_BOUNDS, SETUP_CARD } from "@repo/features/inbox-wire";
 import {
+  INSTALLED_SKILL_PASTE_MAX_CHARS,
   type InstalledSkillSummary,
   SKILL_PASTE_KIND,
 } from "@repo/features/installed-skill-route-wire";
@@ -12,6 +13,8 @@ import {
   type InstalledSkillScope,
   SKILL_SETUP_KEY,
 } from "@repo/features/installed-skill-wire";
+import { SKILL_FILE_BOUNDS } from "@repo/features/skill-file";
+import type { WrittenSkillProposal } from "@repo/features/skill-install";
 import { parseSkillPaste } from "@repo/features/skill-paste";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
@@ -25,6 +28,7 @@ import {
   readSkill,
 } from "../installed-skills/installed-skills.js";
 import { pinnedSkillCommand } from "../installed-skills/skill-confirms.js";
+import { madeFromText } from "../installed-skills/skill-paste-install.js";
 import { type AgentCall, agentToolRejected, callerAgent } from "./agent-tools.js";
 import type { InboxSandboxDoor } from "./coder-host/inbox-image.js";
 import { setupCardPosted } from "./settings-tool.js";
@@ -56,12 +60,11 @@ const SKILLS_INPUT = Schema.Struct({
   ),
   source: Schema.optionalKey(
     describeWire(
-      Schema.String.check(
-        Schema.isNonEmpty(),
-        Schema.isMaxLength(INBOX_BOUNDS.MAX_OPTION_DETAIL_CHARS),
-      ),
-      "For preview and install: a GitHub link to a skill's folder or repository, or a " +
-        "`skills add` command naming one.",
+      Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(INSTALLED_SKILL_PASTE_MAX_CHARS)),
+      "For preview and install: a GitHub link to a skill's folder or repository, a `skills add` " +
+        "command naming one, or a SKILL.md's whole text, pasted by the member or written by you: " +
+        "frontmatter between --- lines giving name (lowercase words joined by hyphens) and " +
+        "description (what it does and when to use it), then the instructions in Markdown.",
     ),
   ),
   skills: Schema.optionalKey(
@@ -90,9 +93,11 @@ export const SKILLS_TOOL = {
     "Read and change the skills the member's agents load, as Settings › Skills would. " +
     "list, read and preview answer at once. install and remove post a card in your chat " +
     "naming what changes, and only the member's press installs or removes it; its answer " +
-    "reaches you as a message. install takes the sources preview read, at the commit it " +
-    "read; a pasted SKILL.md is added in Settings › Skills. Offer a skill only when they " +
-    "ask for one.",
+    "reaches you as a message. install takes a GitHub source, at the commit preview read, or a " +
+    "SKILL.md's whole text, which the card lets them read before they press. When the member " +
+    "pastes a SKILL.md, or asks you to write a skill, call install with its text rather than " +
+    "sending them to Settings or pasting the file into chat. Offer a skill only when they ask " +
+    "for one.",
   inputSchema: SKILLS_INPUT,
 } as const;
 
@@ -102,8 +107,9 @@ const SKILLS_REFUSAL = {
   NO_ID: "Not run: read and remove name a skill's id, as list answers it.",
   NO_SOURCE: "Not run: preview and install name a source.",
   NOT_FOUND: "Not run: no skill you reach has that id; list names them.",
-  NOT_GITHUB:
-    "Not run: that is not a GitHub skill source. A pasted SKILL.md is added in Settings › Skills.",
+  UNSUPPORTED:
+    "Not run: that is neither a GitHub skill source nor a SKILL.md's whole text, with its " +
+    "frontmatter between --- lines.",
   UNREACHABLE:
     "Not run: the source could not be read; check the link, and that the repository is reachable.",
   NOT_MANAGEABLE: "Not run: only who installed it, or a workspace admin, can remove it.",
@@ -119,10 +125,12 @@ const SKILLS_REFUSAL = {
 const SKILL_FILE_REFUSAL = {
   [INSTALLED_SKILL_REFUSAL.NO_SKILL_FILE]: SKILLS_REFUSAL.NO_SKILLS,
   [INSTALLED_SKILL_REFUSAL.SKILL_FILE_INVALID]:
-    "Not run: its SKILL.md lacks a valid name and description in its frontmatter.",
+    "Not run: its SKILL.md needs frontmatter between --- lines with a description and a name of at " +
+    "most 64 lowercase letters and digits, its words joined by hyphens.",
   [INSTALLED_SKILL_REFUSAL.TOO_LARGE]:
-    "Not run: that link holds too much to read. Link a skill's own folder, or copy it into a " +
-    "smaller repository and link that.",
+    "Not run: that source holds too much to read. Link a skill's own folder, or copy it into a " +
+    "smaller repository and link that; a SKILL.md itself holds at most " +
+    `${SKILL_FILE_BOUNDS.MAX_FILE_BYTES / 1024} KB.`,
   [INSTALLED_SKILL_REFUSAL.CREDENTIAL]:
     "Not run: the skill holds what looks like a credential, so it is not installed.",
 } as const satisfies Record<InstalledSkillRefusal, string>;
@@ -236,9 +244,17 @@ const runPreview = /* @__PURE__ */ Effect.fnUntraced(function* (
   workspaceId: string,
   source: string,
 ) {
+  const paste = parseSkillPaste(source);
+
+  if (paste.kind === SKILL_PASTE_KIND.TEXT) {
+    const { name, description } = yield* madeFromText(paste.markdown);
+
+    return { status: ACTION_RESULT_STATUS.ACCEPTED, skills: [{ name, description }] };
+  }
+
   const preview = yield* sourcePreview(userId, workspaceId, source);
 
-  if (preview === undefined) return agentToolRejected(SKILLS_REFUSAL.NOT_GITHUB);
+  if (preview === undefined) return agentToolRejected(SKILLS_REFUSAL.UNSUPPORTED);
 
   if (preview.skills.length === 0) return agentToolRejected(SKILLS_REFUSAL.NO_SKILLS);
 
@@ -266,6 +282,53 @@ function chosenNames(offered: readonly string[], asked: readonly string[] | unde
     : Result.fail(offered);
 }
 
+const takenRefusal = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  workspaceId: string,
+  scope: InstalledSkillScope,
+  names: readonly string[],
+) {
+  const { skills: installed } = yield* listSkills(userId, workspaceId);
+
+  const taken = names.filter((name) =>
+    installed.some((skill) => skill.scope === scope && skill.name === name),
+  );
+
+  return taken.length === 0
+    ? undefined
+    : agentToolRejected(
+        `Not run: ${taken.join(", ")} is already installed; remove it first to install it again.`,
+      );
+});
+
+const writtenInstall = /* @__PURE__ */ Effect.fnUntraced(function* (
+  call: AgentCall,
+  userId: string,
+  workspaceId: string,
+  scope: InstalledSkillScope,
+  markdown: string,
+  sandbox: InboxSandboxDoor,
+) {
+  const { name, description } = yield* madeFromText(markdown);
+  const taken = yield* takenRefusal(userId, workspaceId, scope, [name]);
+
+  if (taken !== undefined) return taken;
+
+  const ask = {
+    type: INBOX_ASK.SETUP,
+    card: SETUP_CARD.CONFIRM,
+    key: INSTALL_KEY[scope],
+    title: name,
+    detail: clipped(
+      `${SCOPE_LEAD[scope]}: ${description.replace(/\s+/gu, " ")}`,
+      INBOX_BOUNDS.MAX_OPTION_DETAIL_CHARS,
+    ),
+    proposal: { skillFile: markdown } satisfies WrittenSkillProposal,
+  } as const;
+
+  return yield* setupCardPosted(call, ask, `Install ${name} ${SCOPE_WORDS[scope]}?`, sandbox);
+});
+
 const runInstall = /* @__PURE__ */ Effect.fnUntraced(function* (
   call: AgentCall,
   userId: string,
@@ -288,13 +351,18 @@ const runInstall = /* @__PURE__ */ Effect.fnUntraced(function* (
     );
   }
 
+  const paste = parseSkillPaste(input.source);
+
+  if (paste.kind === SKILL_PASTE_KIND.TEXT) {
+    return yield* writtenInstall(call, userId, workspaceId, scope, paste.markdown, sandbox);
+  }
+
   const preview = yield* sourcePreview(userId, workspaceId, input.source);
 
-  if (preview === undefined) return agentToolRejected(SKILLS_REFUSAL.NOT_GITHUB);
+  if (preview === undefined) return agentToolRejected(SKILLS_REFUSAL.UNSUPPORTED);
 
   if (preview.skills.length === 0) return agentToolRejected(SKILLS_REFUSAL.NO_SKILLS);
 
-  const paste = parseSkillPaste(input.source);
   const pasted = paste.kind === SKILL_PASTE_KIND.SOURCE ? paste : undefined;
   const named = input.skills ?? (pasted?.skills.length === 0 ? undefined : pasted?.skills);
 
@@ -310,17 +378,9 @@ const runInstall = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   const names = chosen.success;
-  const { skills: installed } = yield* listSkills(userId, workspaceId);
+  const taken = yield* takenRefusal(userId, workspaceId, scope, names);
 
-  const taken = names.filter((name) =>
-    installed.some((skill) => skill.scope === scope && skill.name === name),
-  );
-
-  if (taken.length > 0) {
-    return agentToolRejected(
-      `Not run: ${taken.join(", ")} is already installed; remove it first to install it again.`,
-    );
-  }
+  if (taken !== undefined) return taken;
 
   const path = pasted?.path ?? "";
   const title = names.join(", ");

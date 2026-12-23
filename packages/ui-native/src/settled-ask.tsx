@@ -171,7 +171,7 @@ function doSteps(ask: InboxDoAsk, title: string): readonly AskStep[] {
 
 const OPEN_HEARD = { OPEN: "Expanded", FOLDED: "Collapsed" } as const;
 
-function FoldedAskCard({
+export function FoldedAskCard({
   label,
   children,
 }: {

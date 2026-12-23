@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 import { SKILL_PASTE_KIND } from "./installed-skill-route-wire.js";
 import { SKILL_SETUP_KEY } from "./installed-skill-wire.js";
 import { parseSkillPaste } from "./skill-paste.js";
@@ -17,6 +17,21 @@ const INSTALL_KEYS: ReadonlySet<string> = new Set([
   SKILL_SETUP_KEY.INSTALL_PERSONAL,
   SKILL_SETUP_KEY.INSTALL_WORKSPACE,
 ]);
+
+const writtenSkillSchema = Schema.Struct({ skillFile: Schema.NonEmptyString });
+
+export type WrittenSkillProposal = typeof writtenSkillSchema.Type;
+
+const readWrittenSkill = Schema.decodeUnknownOption(writtenSkillSchema);
+
+export function writtenSkillFileOf(ask: {
+  readonly key: string;
+  readonly proposal?: unknown;
+}): string | undefined {
+  if (!INSTALL_KEYS.has(ask.key)) return undefined;
+
+  return Option.getOrUndefined(readWrittenSkill(ask.proposal))?.skillFile;
+}
 
 export function skillInstallOf(ask: {
   readonly key: string;

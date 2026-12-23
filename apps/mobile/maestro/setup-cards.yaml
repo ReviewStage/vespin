@@ -14,6 +14,19 @@ env:
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
+      ELEMENT: "Here is the standup skill you asked for.*"
+      DIRECTION: UP
+- assertVisible: "Install standup-notes"
+- takeScreenshot: setup-chat-skill
+- tapOn: "SKILL.md"
+- extendedWaitUntil:
+    visible: ".*List the pull requests merged since the last standup.*"
+    timeout: 5000
+- takeScreenshot: setup-chat-skill-open
+- tapOn: "SKILL.md"
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
       ELEMENT: "Releases keep slipping because nobody owns them.*"
       DIRECTION: UP
 - assertVisible: "Edit…"

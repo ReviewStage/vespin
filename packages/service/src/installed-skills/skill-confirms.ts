@@ -4,6 +4,7 @@ import {
   type InstalledSkillScope,
   SKILL_SETUP_KEY,
 } from "@repo/features/installed-skill-wire";
+import { writtenSkillFileOf } from "@repo/features/skill-install";
 import { parseSkillPaste } from "@repo/features/skill-paste";
 import { Effect, Schema } from "effect";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
@@ -29,6 +30,16 @@ export function pinnedSkillCommand(source: PinnedSource): string {
 
 function installConfirmed(scope: InstalledSkillScope): SetupConfirm {
   return (reach, ask) => {
+    const written = writtenSkillFileOf(ask);
+
+    if (written !== undefined) {
+      return Effect.succeed(
+        Effect.asVoid(
+          installSkills(reach.userId, { text: written, workspaceId: reach.workspaceId, scope }),
+        ),
+      );
+    }
+
     const text = ask.change?.to;
     const paste = isText(text) ? parseSkillPaste(text) : undefined;
 

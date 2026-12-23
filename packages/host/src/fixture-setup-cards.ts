@@ -133,6 +133,24 @@ const FUNDRAISING_ASK: Omit<SetupAsk, "type"> = {
   },
 };
 
+const STANDUP_SKILL_FILE = `---
+name: standup-notes
+description: Writes the team's daily standup from merged pull requests and open tasks. Use when someone asks for a standup or a daily summary.
+---
+
+# Standup notes
+
+1. List the pull requests merged since the last standup, grouped by person.
+2. Add each person's open tasks, with the one they are on now first.
+3. Name anything blocked and who can unblock it.
+
+## Format
+
+- One line per person, at most 25 words.
+- Link each pull request and task by its title.
+- Leave out anyone with nothing to report.
+`;
+
 const SETUP_CASES: readonly SetupCase[] = [
   {
     chatId: "c0a1e201",
@@ -336,6 +354,19 @@ const SETUP_CASES: readonly SetupCase[] = [
     n: 18,
     said: "The raise needs one place for the deck, the data room, and investor replies. A Fundraising Manager could own it.",
     ask: FUNDRAISING_ASK,
+  },
+  {
+    chatId: "c0a1e219",
+    n: 19,
+    said: "Here is the standup skill you asked for. Read it over, then install it for your agents.",
+    ask: {
+      card: SETUP_CARD.CONFIRM,
+      key: SKILL_SETUP_KEY.INSTALL_PERSONAL,
+      title: "standup-notes",
+      detail:
+        "For you: Writes the team's daily standup from merged pull requests and open tasks. Use when someone asks for a standup or a daily summary.",
+      proposal: { skillFile: STANDUP_SKILL_FILE },
+    },
   },
 ];
 

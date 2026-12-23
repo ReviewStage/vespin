@@ -1,3 +1,4 @@
+import type { WireValue } from "@repo/wire";
 import { describe, expect, it } from "vitest";
 import { AGENT_MACHINE } from "./agent-wire.js";
 import {
@@ -7,6 +8,7 @@ import {
   type InboxReplyKind,
   SETUP_CARD,
 } from "./inbox-wire.js";
+import { SKILL_SETUP_KEY } from "./installed-skill-wire.js";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "./manager-face.js";
 import {
   type InboxSetupReadAsk,
@@ -202,6 +204,55 @@ describe("a card that names someone or something", () => {
       { kind: SETUP_NAMED.PERSON, id: "user-grace", name: "Grace Hopper" },
       "acme/storefront pinned",
       { kind: SETUP_NAMED.REPOSITORY, id: "acme/storefront", name: "acme/storefront" },
+    ]);
+  });
+});
+
+describe("a written skill's card", () => {
+  const skillFile = "---\nname: haiku-notes\ndescription: Writes haiku.\n---\n\nOne per change.";
+
+  function written(status: InboxSetupReadAsk["status"], proposal: WireValue) {
+    return {
+      type: INBOX_ASK.SETUP,
+      card: SETUP_CARD.CONFIRM,
+      key: SKILL_SETUP_KEY.INSTALL_WORKSPACE,
+      title: "haiku-notes",
+      detail: "For everyone in the workspace: Writes haiku.",
+      proposal,
+      status,
+    } as const;
+  }
+
+  it("offers Install with the file to read while open, and draws by its title where the file is unreadable", () => {
+    const open = setupAskCard(written(INBOX_ASK_STATUS.OPEN, { skillFile }), undefined);
+    const unread = setupAskCard(written(INBOX_ASK_STATUS.OPEN, { later: 1 }), undefined);
+
+    const done = setupAskCard(
+      written(INBOX_ASK_STATUS.ANSWERED, { skillFile }),
+      INBOX_REPLY.APPROVED,
+    );
+
+    expect(
+      [open, unread, done].map((card) => [card.title, card.detail, card.act, card.skillFile]),
+    ).toEqual([
+      [
+        "Install haiku-notes",
+        "For everyone in the workspace: Writes haiku.",
+        SETUP_ACT.INSTALL,
+        skillFile,
+      ],
+      [
+        "Install haiku-notes",
+        "For everyone in the workspace: Writes haiku.",
+        SETUP_ACT.INSTALL,
+        undefined,
+      ],
+      [
+        "Installed haiku-notes",
+        "For everyone in the workspace: Writes haiku.",
+        undefined,
+        undefined,
+      ],
     ]);
   });
 });

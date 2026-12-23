@@ -22,7 +22,11 @@ import {
 } from "@repo/database/models/automation-store";
 import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-store";
 import { registerDevice } from "@repo/database/models/device-store";
-import { installSkill } from "@repo/database/models/installed-skill-store";
+import {
+  installSkill,
+  listInstalledSkills,
+  readInstalledSkill,
+} from "@repo/database/models/installed-skill-store";
 import {
   readManagerChatThread,
   writeManagerChatMessage,
@@ -36,6 +40,7 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { member, organization } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { personalWorkspace } from "@repo/database/schemas/personal-workspace";
 import {
   DEVICE_LAYOUT,
   getTestDB,
@@ -99,6 +104,7 @@ import {
   SETUP_PROPOSAL_KIND,
   setupProposalOf,
 } from "@repo/features/setup-proposal-wire";
+import { writtenSkillFileOf } from "@repo/features/skill-install";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { SETUP_RESULT } from "@repo/features/tool-call-model";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
@@ -2117,6 +2123,154 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         },
       );
     }),
+  );
+
+  const HAIKU_SKILL_FILE = `---
+name: haiku-notes
+description: Writes release notes as haiku. Use when someone asks for release notes.
+---
+
+# Haiku notes
+
+One haiku per change.`;
+
+  const skillsOpened = Effect.gen(function* () {
+    const opened = yield* managerOpened;
+    const { owner, manager, db, run } = opened;
+
+    const skills = (input: WireBoundaryInput) =>
+      run(
+        runSkills({ ...managerCall(manager), clientKey: randomUUID() }, unparsedWire(input), () =>
+          assert.fail("the sandbox was opened"),
+        ),
+      );
+
+    const cards = db
+      .select({ id: inboxItem.id })
+      .from(inboxItem)
+      .where(eq(inboxItem.agentId, manager.id));
+
+    const installed = Effect.map(listInstalledSkills(owner, manager.organizationId), (listed) =>
+      listed.map(({ name, scope, source }) => ({ name, scope, source: source.type })),
+    );
+
+    return { ...opened, skills, cards, installed };
+  });
+
+  it.effect.each([
+    {
+      scope: undefined,
+      key: SKILL_SETUP_KEY.INSTALL_PERSONAL,
+      lead: "For you",
+      lands: INSTALLED_SKILL_SCOPE.PERSONAL,
+    },
+    {
+      scope: INSTALLED_SKILL_SCOPE.WORKSPACE,
+      key: SKILL_SETUP_KEY.INSTALL_WORKSPACE,
+      lead: "For everyone in the workspace",
+      lands: INSTALLED_SKILL_SCOPE.WORKSPACE,
+    },
+  ])(
+    "a SKILL.md's text the Manager installs waits on a card holding the whole file, and Install writes it $lead",
+    ({ scope, key, lead, lands }) =>
+      Effect.gen(function* () {
+        const { owner, manager, message, transcript, skills, cards, installed } =
+          yield* skillsOpened;
+
+        const asked = yield* skills({
+          action: "install",
+          source: HAIKU_SKILL_FILE,
+          ...(scope === undefined ? undefined : { scope }),
+        });
+
+        assert.equal(asked.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(asked));
+        const before = yield* installed;
+        const itemId = (yield* cards)[0]?.id ?? assert.fail("no card was posted");
+        const open = Option.getOrThrow(yield* readOpenAsk(owner, itemId));
+        assert.ok(open.ask.type === INBOX_ASK.SETUP);
+
+        yield* message(itemId, {
+          text: "",
+          clientKey: randomUUID(),
+          answers: { ask: open.id, reply: INBOX_REPLY.APPROVED },
+        });
+
+        const [listed] = yield* listInstalledSkills(owner, manager.organizationId);
+        const read = yield* readInstalledSkill(owner, listed?.id ?? assert.fail("none installed"));
+
+        expect({
+          card: [open.ask.key, open.ask.title, open.ask.detail],
+          file: writtenSkillFileOf(open.ask),
+          before,
+          after: yield* installed,
+          written: new TextDecoder().decode(Option.getOrThrow(read).skillFile),
+          heard: (yield* transcript()).lines.some(
+            (line) => line?.includes(" installed haiku-notes.") === true,
+          ),
+        }).toEqual({
+          card: [
+            key,
+            "haiku-notes",
+            `${lead}: Writes release notes as haiku. Use when someone asks for release notes.`,
+          ],
+          file: HAIKU_SKILL_FILE,
+          before: [],
+          after: [{ name: "haiku-notes", scope: lands, source: INSTALLED_SKILL_SOURCE.TEXT }],
+          written: HAIKU_SKILL_FILE,
+          heard: true,
+        });
+      }),
+  );
+
+  it.effect(
+    "a SKILL.md that Settings would refuse, one whose name is taken, and a workspace install in a personal workspace post no card",
+    () =>
+      Effect.gen(function* () {
+        const { owner, manager, db, skills, cards } = yield* skillsOpened;
+
+        yield* installSkill(owner, {
+          owner: { scope: INSTALLED_SKILL_SCOPE.PERSONAL },
+          name: "taken-notes",
+          description: "Takes notes.",
+          userInvocable: true,
+          source: { type: INSTALLED_SKILL_SOURCE.TEXT },
+          files: [{ path: "SKILL.md", bytes: new TextEncoder().encode(HAIKU_SKILL_FILE) }],
+        });
+
+        yield* db.insert(personalWorkspace).values({
+          userId: owner,
+          organizationId: manager.organizationId,
+          createdAt: new Date(0),
+        });
+
+        const install = (source: string, scope?: string) =>
+          Effect.map(
+            skills({ action: "install", source, ...(scope === undefined ? undefined : { scope }) }),
+            (answer) => ("reason" in answer ? answer.reason : answer.status),
+          );
+
+        expect({
+          refused: [
+            yield* install("# Notes\n\nNo frontmatter."),
+            yield* install(HAIKU_SKILL_FILE.replace("haiku-notes", "Haiku Notes")),
+            yield* install(`${HAIKU_SKILL_FILE}\nAKIA${"A".repeat(16)}`),
+            yield* install(HAIKU_SKILL_FILE.replace("haiku-notes", "taken-notes")),
+            yield* install(HAIKU_SKILL_FILE, INSTALLED_SKILL_SCOPE.WORKSPACE),
+            yield* install("write me a skill"),
+          ],
+          cards: yield* cards,
+        }).toEqual({
+          refused: [
+            expect.stringContaining("needs frontmatter"),
+            expect.stringContaining("needs frontmatter"),
+            expect.stringContaining("credential"),
+            expect.stringContaining("taken-notes is already installed"),
+            expect.stringContaining("a personal workspace"),
+            expect.stringContaining("neither a GitHub skill source nor a SKILL.md"),
+          ],
+          cards: [],
+        });
+      }),
   );
 
   it.effect(

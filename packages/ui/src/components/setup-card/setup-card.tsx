@@ -1,6 +1,16 @@
 import type { ReactNode } from "react";
 import { GLYPH } from "../../icons/icons.js";
+import { ReplayPrivate } from "../../session-replay-marks.js";
 import { BUTTON_SIZE, BUTTON_VARIANT, IconButton } from "../button/button.js";
+import {
+  DISCLOSURE_BODY,
+  DISCLOSURE_SUMMARY,
+  Disclosure,
+  DisclosureBody,
+  DisclosureChevron,
+  DisclosureSummary,
+} from "../disclosure/disclosure.js";
+import { FILE_TEXT_FRAME, FileText } from "../file-text/file-text.js";
 import { GLYPH_INK, GlyphSlot } from "../glyph-slot/glyph-slot.js";
 import { LIST_VARIANT, List, ListRow } from "../list-row/list-row.js";
 
@@ -10,6 +20,33 @@ export const SETUP_CARD_WORDS = {
   DONE: "Done",
 } as const;
 
+export interface SetupCardFile {
+  readonly name: string;
+  readonly text: string;
+}
+
+function SetupCardFilePreview({ file }: { file: SetupCardFile }): React.JSX.Element {
+  return (
+    <li className="min-w-0 border-t border-border">
+      <Disclosure>
+        <DisclosureSummary look={DISCLOSURE_SUMMARY.HEAD}>
+          <span className="inline-flex items-center gap-icon-gap ps-ui-4">
+            <DisclosureChevron />
+            {file.name}
+          </span>
+        </DisclosureSummary>
+        <DisclosureBody inset={DISCLOSURE_BODY.NONE}>
+          <div className="border-t border-border">
+            <ReplayPrivate>
+              <FileText text={file.text} label={file.name} frame={FILE_TEXT_FRAME.CARD_BODY} />
+            </ReplayPrivate>
+          </div>
+        </DisclosureBody>
+      </Disclosure>
+    </li>
+  );
+}
+
 export function SetupCard({
   label,
   leading,
@@ -17,6 +54,7 @@ export function SetupCard({
   titleReplayMasked = false,
   description,
   descriptionWraps = false,
+  file,
   actions,
   muted = false,
   done = false,
@@ -29,6 +67,7 @@ export function SetupCard({
   titleReplayMasked?: boolean | undefined;
   description?: ReactNode;
   descriptionWraps?: boolean | undefined;
+  file?: SetupCardFile | undefined;
   actions?: ReactNode;
   muted?: boolean | undefined;
   done?: boolean | undefined;
@@ -74,6 +113,7 @@ export function SetupCard({
           </>
         }
       />
+      {file === undefined ? null : <SetupCardFilePreview file={file} />}
     </List>
   );
 }

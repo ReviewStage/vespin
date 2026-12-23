@@ -2,6 +2,7 @@ import { DESKTOP_DOWNLOAD_URL } from "@repo/features/desktop-download";
 import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { INBOX_REPLY, SETUP_CARD } from "@repo/features/inbox-wire";
+import { INSTALLED_SKILL_MAIN_FILE } from "@repo/features/installed-skill-wire";
 import {
   INTEGRATION_NAME,
   INTEGRATION_STATUS,
@@ -183,6 +184,11 @@ function DrawnSetupCard({
         view.account === undefined ? view.title : `${view.title}${ACCOUNT_PART}${view.account}`
       }
       lines={view.detail === undefined ? [] : [{ text: view.detail }]}
+      file={
+        view.skillFile === undefined
+          ? undefined
+          : { name: INSTALLED_SKILL_MAIN_FILE, text: view.skillFile }
+      }
       settled={MUTED.has(view.standing)}
       act={act}
       edit={edit}
