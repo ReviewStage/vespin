@@ -1835,9 +1835,15 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.0.4
+      entities:
+        specifier: 9.0.0
+        version: 9.0.0
       minisearch:
         specifier: 7.3.0
         version: 7.3.0
+      parse5:
+        specifier: 8.1.1
+        version: 8.1.1
       pg:
         specifier: 'catalog:'
         version: 8.23.1

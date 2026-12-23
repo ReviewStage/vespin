@@ -64,3 +64,15 @@ it.effect("a page whose declared icons all fail still shows its /favicon.ico", (
     expect("preview" in read && read.preview.icon?.type).toBe(PICTURE_TYPE.ICO);
   }),
 );
+
+it.effect("a page's head is read as HTML: quoted angle brackets, comments, and entities", () =>
+  Effect.gen(function* () {
+    const page = `<html><head><!-- <meta property="og:title" content="Draft"> --><script>const tag = '<meta property="og:title" content="Scripted">';</script><title>Caf&eacute; &rarr; bar</title><meta name="description" content="a > b"></head></html>`;
+
+    const read = yield* readLinkPreview(PAGE_URL, serving(page, new Map()));
+
+    expect(read).toEqual({
+      preview: { url: PAGE_URL, title: "Café → bar", description: "a > b" },
+    });
+  }),
+);
