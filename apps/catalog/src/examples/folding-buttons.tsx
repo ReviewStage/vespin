@@ -51,15 +51,9 @@ function Tinted(): React.JSX.Element {
   );
 }
 
-function Counted(): React.JSX.Element {
+function Row(): React.JSX.Element {
   return (
-    <FoldingButton
-      label="Todo"
-      icon={<PlusIcon />}
-      variant={BUTTON_VARIANT.ROW}
-      trailing={3}
-      aria-expanded
-    />
+    <FoldingButton label="Todo" icon={<PlusIcon />} variant={BUTTON_VARIANT.ROW} aria-expanded />
   );
 }
 
@@ -90,8 +84,8 @@ function FoldingButtons(): React.JSX.Element {
           </div>
         </Stack>
       </CatalogSection>
-      <CatalogSection id="folding-counted" title="Row look with a count">
-        <Counted />
+      <CatalogSection id="folding-row" title="Row look">
+        <Row />
       </CatalogSection>
       <CatalogSection id="folding-toolbar" title="Folding with its toolbar">
         <div className="catalog-folding-toolbar">

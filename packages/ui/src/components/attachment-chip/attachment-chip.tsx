@@ -181,7 +181,6 @@ export function AttachmentChip({
   onRemove,
   removeDisabled,
   state = ATTACHMENT_CHIP_STATE.READY,
-  progress,
   failure,
   onRetry,
   reported,
@@ -198,7 +197,6 @@ export function AttachmentChip({
   onRemove?: (() => void) | undefined;
   removeDisabled?: boolean | undefined;
   state?: AttachmentChipState;
-  progress?: number | undefined;
   failure?: string | undefined;
   onRetry?: (() => void) | undefined;
   reported?: ReportedFailure | Unreported | undefined;
@@ -276,9 +274,7 @@ export function AttachmentChip({
           {face}
         </button>
       )}
-      {uploading ? (
-        <UploadMeter name={name} progress={progress} place={UPLOAD_METER_PLACE.CHIP} />
-      ) : null}
+      {uploading ? <UploadMeter name={name} place={UPLOAD_METER_PLACE.CHIP} /> : null}
       {ready && openComments > 0 ? (
         <span className="ui-corner-count-mark">
           <span aria-hidden="true">{cappedCount(openComments)}</span>
