@@ -172,6 +172,32 @@ it.effect(
     }),
 );
 
+it.effect("a read still out when the next workspace is shown never lays its keys", () =>
+  Effect.gen(function* () {
+    const { keysWorkspace, show } = yield* shownWorkspace();
+    const { acts, client, providerKeys } = yield* subject({ keysWorkspace });
+    const bAnswers = yield* Deferred.make<void>();
+
+    vi.spyOn(client, "readProviderKeys").mockImplementation((workspaceId) =>
+      Effect.gen(function* () {
+        if (workspaceId === "workspace-b") yield* Deferred.await(bAnswers);
+
+        return { keys: workspaceId === "workspace-c" ? [] : [KEPT] };
+      }),
+    );
+
+    yield* acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+    yield* show("workspace-a");
+    yield* show("workspace-b");
+    yield* show("workspace-c");
+    const shownInC = providerKeys().length - 1;
+    yield* Deferred.succeed(bAnswers, undefined);
+    yield* settled;
+
+    expect(providerKeys().slice(shownInC).map(heldRows)).toEqual([undefined, { keys: [] }]);
+  }),
+);
+
 it.effect(
   "an offline launch shows the keys kept for the told workspace from the last launch, never another workspace's",
   () =>
@@ -327,10 +353,10 @@ it.effect(
         held.json("githubToken", "user-dana"),
       ];
 
-      assert.deepEqual(JSON.parse(kept[0] ?? "null"), { "workspace-a": { keys: [KEPT] } });
-      assert.deepEqual(JSON.parse(kept[1] ?? "null"), { token: SAVED_TOKEN });
-      assert.ok(!JSON.stringify(kept).includes(PROVIDER_KEY), "no key on the disk");
-      assert.ok(!JSON.stringify(kept).includes(GITHUB_TOKEN), "no token on the disk");
+      expect(JSON.parse(kept[0] ?? "null")).toEqual({ "workspace-a": { keys: [KEPT] } });
+      expect(JSON.parse(kept[1] ?? "null")).toEqual({ token: SAVED_TOKEN });
+      expect(JSON.stringify(kept)).not.toContain(PROVIDER_KEY);
+      expect(JSON.stringify(kept)).not.toContain(GITHUB_TOKEN);
     }),
 );
 
