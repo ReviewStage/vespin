@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "main": true,
+      "agent/partition-tables-preview": true,
       "**": false
     }
   },
