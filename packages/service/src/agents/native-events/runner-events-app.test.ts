@@ -730,6 +730,20 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           transcriptOf(agent.target.conversationId),
         );
 
+        const db = yield* Database;
+
+        const wordsOf = yield* Effect.forEach([leftOut, unknown], (agent) =>
+          db
+            .select({
+              status: turns.status,
+              failure: turns.failure,
+              failureDetail: turns.failureDetail,
+            })
+            .from(turns)
+            .where(eq(turns.conversationId, agent.target.conversationId))
+            .pipe(Effect.map((rows) => rows.map(agentFailureOf))),
+        );
+
         const rows = yield* listProviderKeyRows(
           leftOut.userId,
           leftOut.workspaceId,
@@ -740,6 +754,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           turnsOf.map((each) => each.turns.map((turn) => turn.status)),
           [[TURN_STATUS.FAILED], [TURN_STATUS.FAILED]],
         );
+        assert.deepEqual(wordsOf, [[AGENT_FAILURE.MODEL_NOT_IN_PLAN], [AGENT_FAILURE.MODEL]]);
         assert.deepEqual(
           rows.map((row) => row.status),
           [PROVIDER_KEY_STATUS.UNVERIFIED],
