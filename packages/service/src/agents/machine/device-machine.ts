@@ -25,7 +25,6 @@ import {
   DEVICE_AGENT_LINE_KIND,
   DEVICE_AGENT_REQUEST_KIND,
   DEVICE_CAPABILITY,
-  type DeviceAgentAnswer,
   type DeviceAgentLaunchPayload,
   type DeviceAgentLineKind,
   type DeviceAgentObject,
@@ -59,6 +58,8 @@ import {
 import { HostedEnvironment } from "../../environment.js";
 import { heldUntil } from "../../http/held-read.js";
 import { SANDBOX_UPLOAD_SECONDS } from "../../storage/attachment-uploads.js";
+import { logBlobStoreFailure } from "../../storage/blob-store.js";
+import { readDeviceAgentAnswer } from "../../storage/queue-bytes.js";
 import { keyRingOf } from "../coder-host/agent-runtime-choice.js";
 import { type CheckoutServices, launchCheckoutRead } from "../coder-host/checkout.js";
 import {
@@ -298,7 +299,7 @@ function deviceMachineOver(
 
       const answer = yield* Effect.gen(function* () {
         if (!(yield* stored(queueDeviceAgentRequest(userId, { id, agentId, kind, args })))) {
-          return Option.none<DeviceAgentAnswer>();
+          return Option.none();
         }
 
         const held = yield* heldUntil(
@@ -309,7 +310,17 @@ function deviceMachineOver(
           wait,
         );
 
-        return Option.flatMap(held, ({ read }) => read);
+        const settled = Option.flatMap(held, ({ read }) => read);
+
+        if (Option.isNone(settled)) return Option.none();
+
+        return Option.some(
+          yield* stored(
+            readDeviceAgentAnswer(settled.value).pipe(
+              Effect.tapErrorTag("BlobStoreFailure", logBlobStoreFailure),
+            ),
+          ),
+        );
       }).pipe(Effect.ensuring(Effect.ignore(stored(withdrawDeviceAgentRequest(userId, id)))));
 
       if (Option.isNone(answer) || answer.value.kind !== kind) return yield* unavailable();

@@ -66,6 +66,13 @@ const purgeNudgedAt = (at: number) =>
 export const attachmentBlobPurgeNudged: Effect.Effect<void, never, DatabaseServices> =
   Effect.flatMap(Clock.currentTimeMillis, purgeNudgedAt);
 
+export const nudgingPurgeOfDeleted = <E, R>(
+  deleted: Effect.Effect<readonly { readonly blobKey: string | null }[], E, R>,
+): Effect.Effect<void, E, R | DatabaseServices> =>
+  Effect.flatMap(deleted, (rows) =>
+    rows.some((row) => row.blobKey !== null) ? attachmentBlobPurgeNudged : Effect.void,
+  );
+
 export const deletingAttachments = <A, E, R>(
   write: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E | SqlError, R | DatabaseServices> =>

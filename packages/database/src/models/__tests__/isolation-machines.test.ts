@@ -8,7 +8,6 @@ import {
   DEVICE_ARCH,
   DEVICE_LAUNCH_STEP,
   DEVICE_PLATFORM,
-  type DeviceAgentAnswer,
   type DevicePlatform,
 } from "@repo/features/device-agent-wire";
 import {
@@ -401,10 +400,7 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
   describe("the Mac agent store", () => {
     const SEALED = "sealed:v1:not-a-real-secret";
 
-    const FILE_ANSWER: DeviceAgentAnswer = {
-      kind: DEVICE_AGENT_REQUEST_KIND.READ_FILE,
-      bytes: new TextEncoder().encode("line one\n"),
-    };
+    const FILE_ANSWER = { blobKey: "device-agent-request/owner/request/bytes", byteCount: 9 };
 
     const startAgent = (userId: string, deviceId?: string) =>
       Effect.gen(function* () {
@@ -577,7 +573,11 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           assert.deepEqual(yield* deviceAgentRequestAnswer(other.userId, requestId), Option.none());
           assert.deepEqual(
             yield* deviceAgentRequestAnswer(owner.userId, requestId),
-            Option.some(FILE_ANSWER),
+            Option.some({
+              kind: DEVICE_AGENT_REQUEST_KIND.READ_FILE,
+              blobKey: FILE_ANSWER.blobKey,
+              bytes: null,
+            }),
           );
         }),
     );

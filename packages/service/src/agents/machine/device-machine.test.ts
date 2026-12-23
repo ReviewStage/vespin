@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import {
-  answerDeviceAgentRequest,
   claimDeviceAgentRequest,
   deviceAgentRequestsWaiting,
 } from "@repo/database/models/device-agent-store";
@@ -20,6 +19,7 @@ import { Effect, Exit, Fiber, Layer, Option, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { BLOB_STORE_OPERATION } from "../../storage/blob-store.js";
+import { storeDeviceAgentAnswer } from "../../storage/queue-bytes.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { GITHUB_FIXTURE_BOT, githubReaching, NO_GITHUB } from "../../testing/github-app-fake.js";
 import { openLocalAgent } from "../../testing/local-agent.js";
@@ -76,7 +76,7 @@ const hostAnswered = (userId: string, deviceId: string, answer: DeviceAgentAnswe
     const [request] = yield* deviceAgentRequestsWaiting(userId, deviceId);
     assert.ok(request !== undefined, "a request waits for the Mac");
     yield* claimDeviceAgentRequest(userId, deviceId, request.id);
-    yield* answerDeviceAgentRequest(userId, deviceId, request.id, answer);
+    yield* storeDeviceAgentAnswer(userId, deviceId, request.id, answer);
     yield* TestClock.adjust("1 second");
 
     return { kind: request.kind, args: request.args };

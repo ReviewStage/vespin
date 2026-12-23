@@ -2,7 +2,6 @@ import { isIP } from "node:net";
 import { agentBootOf } from "@repo/database/models/agent-boot-store";
 import { readAgent } from "@repo/database/models/agent-store";
 import {
-  answerDeviceAgentRequest,
   claimDeviceAgentRequest,
   openDeviceAgentLaunches,
   stepDeviceAgentLaunch,
@@ -69,6 +68,7 @@ import {
   pairingHostMiddleware,
   pollSecretMiddleware,
 } from "../orpc/base.js";
+import { storeDeviceAgentAnswer } from "../storage/queue-bytes.js";
 import { queueAtTouch } from "./coder-host/agent-queue.js";
 import { bootBecameReady } from "./coder-host/boot.js";
 import { hostWriteCarriedOn } from "./coder-host/carry-on.js";
@@ -461,7 +461,7 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
 
       return yield* keptOrNotFound(
         yield* hostedStoreOrUnavailable(
-          answerDeviceAgentRequest(context.userId, input.deviceId, input.id, input.answer),
+          storeDeviceAgentAnswer(context.userId, input.deviceId, input.id, input.answer),
         ),
       );
     }),
