@@ -18,7 +18,6 @@ import {
   Option,
   Queue,
   Result,
-  Schedule,
   type Scope,
   Stream,
 } from "effect";
@@ -67,6 +66,7 @@ import {
   type RunnerMessage,
   type TurnFilesSummary,
 } from "../protocol.js";
+import { STORE_RETRY } from "../service-retry.js";
 import { RUNNER_SPAN } from "../trace.js";
 import { transcriptStore } from "../transcripts.js";
 import { cursorCanonicalizer } from "./canonical-calls.js";
@@ -120,9 +120,6 @@ const STEER_OUTCOME = {
 const STORE_UNREAD = "the agent's Grok Build store could not be read from the service";
 
 const STORE_UNKEPT = "the agent's Grok Build store could not be kept at the service";
-
-const STORE_RETRIES = 2;
-const STORE_RETRY_DELAY = Duration.seconds(1);
 
 const NO_KEY = "no Grok Build API key was handed to the launch";
 
@@ -787,7 +784,7 @@ const closeLaunch = Effect.fn("agent-runner/cursor/closeLaunch")(function* (
   launch.agent.close();
 
   const kept = yield* launch.store.mirror.pipe(
-    Effect.retry({ times: STORE_RETRIES, schedule: Schedule.exponential(STORE_RETRY_DELAY) }),
+    Effect.retry(STORE_RETRY),
     Effect.as(true),
     Effect.catch(() => Effect.succeed(false)),
   );

@@ -16,7 +16,7 @@ const decodePage = Schema.decodeUnknownSync(RunnerTranscriptPageSchema);
 const decodeSessions = Schema.decodeUnknownSync(RunnerTranscriptSessionsSchema);
 const decodeSubkeys = Schema.decodeUnknownSync(RunnerTranscriptSubkeysSchema);
 
-class TranscriptRefused extends Error {
+export class TranscriptRefused extends Error {
   constructor(readonly status: number) {
     super(`The transcript store answered ${status}`);
   }
