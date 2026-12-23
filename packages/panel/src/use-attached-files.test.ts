@@ -1,16 +1,21 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
-import type { AgentAttachment, UploadedAttachment } from "@repo/features/agent-wire";
+import {
+  AGENT_ATTACHMENT_TYPE,
+  type AgentAttachment,
+  type UploadedAttachment,
+} from "@repo/features/agent-wire";
 import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-failure";
-import { mp4Bytes } from "@repo/wire/testing";
+import { mp4Bytes, pngBytes } from "@repo/wire/testing";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, it } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { installShownFailureReporter } from "./failure-report.js";
+import { attachmentChips } from "./tasks/attached-file-chips.js";
 import { fakeAppBridge } from "./testing/app-bridge.js";
 import { testQueryClientNow } from "./testing/copy-feedback.js";
-import { type AttachedFiles, useAttachedFiles } from "./use-attached-files.js";
+import { type AttachedFiles, fittedAttachments, useAttachedFiles } from "./use-attached-files.js";
 
 const TRACED = {
   getActiveSpan: () => undefined,
@@ -103,22 +108,37 @@ function uploading(options: { readonly most?: number; readonly held?: boolean } 
   const uploaded: [string, string, number][] = [];
   const refusals: (string | undefined)[] = [];
   const landing: (() => void)[] = [];
+  let heldFiles: readonly (AgentAttachment | UploadedAttachment)[] = [];
   const written: (readonly (AgentAttachment | UploadedAttachment)[])[] = [];
   let attached: AttachedFiles<UploadedAttachment> | undefined;
+  let count = 0;
 
   function Probe() {
     attached = useAttachedFiles<UploadedAttachment>({
       onRefusal: (words) => refusals.push(words),
       most: options.most,
       holder: {
-        attachments: [],
+        get attachments() {
+          return heldFiles;
+        },
         update: (next) => {
-          written.push(next([]));
+          heldFiles = next(heldFiles);
+          written.push(heldFiles);
         },
       },
       upload: (put, name, mediaType) => {
         uploaded.push([name, mediaType, put.size]);
-        const answer = { name, mediaType, upload: "fixture-upload", byteCount: put.size };
+        count += 1;
+
+        const answer = {
+          name,
+          mediaType,
+          upload:
+            options.most === undefined && count === 1
+              ? "fixture-upload"
+              : `fixture-upload-${count}`,
+          byteCount: put.size,
+        };
 
         return options.held === true
           ? new Promise((resolve) => landing.push(() => resolve(answer)))
@@ -194,4 +214,84 @@ it("refuses a video past a full message before it uploads, and keeps no upload t
 
   assert.deepEqual(discarded.uploaded, [["late.mov", "video/mp4", 10_000_000]]);
   assert.deepEqual(discarded.written, []);
+});
+
+function pngFile(name: string, bytes: number): File {
+  const image = new Uint8Array(bytes);
+  image.set(pngBytes(2, 2));
+
+  return new File([image], name, { type: AGENT_ATTACHMENT_TYPE.PNG });
+}
+
+it("uploads screenshots past the inline budget so four screenshots attach with previews and zero refusal", async () => {
+  const box = uploading();
+  const shots = [1, 2, 3, 4].map((index) => pngFile(`shot-${index}.png`, 1_300_000));
+  await box.attach(shots);
+  box.unmount();
+  const held = box.written.at(-1) ?? [];
+
+  expect(box.uploaded).toStrictEqual([
+    ["shot-3.png", AGENT_ATTACHMENT_TYPE.PNG, 1_300_000],
+    ["shot-4.png", AGENT_ATTACHMENT_TYPE.PNG, 1_300_000],
+  ]);
+  expect(held.map((file) => [file.name, "upload" in file ? "upload" : "inline"])).toStrictEqual([
+    ["shot-1.png", "inline"],
+    ["shot-2.png", "inline"],
+    ["shot-3.png", "upload"],
+    ["shot-4.png", "upload"],
+  ]);
+  expect(box.refusals.filter((words) => words !== undefined)).toStrictEqual([]);
+
+  const chips = attachmentChips(held);
+
+  expect(chips.every((chip) => chip.url.startsWith("data:image/png;base64,"))).toBe(true);
+});
+
+it("serializes rapid screenshot pastes so the third overflows to upload instead of racing inline room", async () => {
+  const box = uploading();
+  await box.attach([pngFile("a.png", 1_300_000)]);
+  await box.attach([pngFile("b.png", 1_300_000)]);
+  await box.attach([pngFile("c.png", 1_300_000)]);
+  box.unmount();
+  const held = box.written.at(-1) ?? [];
+
+  expect(box.uploaded).toStrictEqual([["c.png", AGENT_ATTACHMENT_TYPE.PNG, 1_300_000]]);
+  expect(held.map((file) => [file.name, "upload" in file ? "upload" : "inline"])).toStrictEqual([
+    ["a.png", "inline"],
+    ["b.png", "inline"],
+    ["c.png", "upload"],
+  ]);
+  expect(box.refusals.filter((words) => words !== undefined)).toStrictEqual([]);
+});
+
+it("fittedAttachments overflows inline images past 3 MB to presigned uploads with previews", async () => {
+  const image = new Uint8Array(1_300_000);
+  image.set(pngBytes(2, 2));
+  const data = Buffer.from(image).toString("base64");
+  const uploaded: [string, string, number][] = [];
+
+  const files: readonly AgentAttachment[] = [1, 2, 3].map((index) => ({
+    name: `edit-${index}.png`,
+    mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+    data,
+  }));
+
+  const fitted = await fittedAttachments(files, async (file, name, mediaType) => {
+    uploaded.push([name, mediaType, file.size]);
+
+    return { name, mediaType, upload: `fitted-${uploaded.length}`, byteCount: file.size };
+  });
+
+  expect(fitted.refusal).toBeUndefined();
+  expect(uploaded).toStrictEqual([["edit-3.png", AGENT_ATTACHMENT_TYPE.PNG, 1_300_000]]);
+  expect(
+    fitted.attachments.map((file) => [file.name, "upload" in file ? "upload" : "inline"]),
+  ).toStrictEqual([
+    ["edit-1.png", "inline"],
+    ["edit-2.png", "inline"],
+    ["edit-3.png", "upload"],
+  ]);
+  expect(attachmentChips(fitted.attachments)[2]?.url.startsWith("data:image/png;base64,")).toBe(
+    true,
+  );
 });

@@ -72,7 +72,13 @@ import {
   toolEnvOf,
   withheldExcept,
 } from "./launch.js";
-import { controlLoop, ended, forwardLines, LOOP_SIGNAL } from "./launch-loop.js";
+import {
+  controlLoop,
+  ended,
+  forwardLines,
+  LOOP_SIGNAL,
+  resolveContentBlocks,
+} from "./launch-loop.js";
 import { MCP_STARTUP, type McpServer, mcpServersOf } from "./mcp-servers.js";
 import { codexMemoryWatch } from "./out-of-memory.js";
 import {
@@ -96,6 +102,7 @@ import {
   InputLineSchema,
   PERMISSION_MODE,
   type PermissionMode,
+  type ResolvedContentBlock,
   RUNNER_END,
   RUNNER_ENV,
   RUNNER_EVENT,
@@ -522,7 +529,7 @@ function providerMismatch(error: JsonRpcError): boolean {
   return PROVIDER_MISMATCH.test(`${error.detail} ${JSON.stringify(error.data ?? null)}`);
 }
 
-function userInput(content: readonly ContentBlock[]): UserInput[] {
+function userInput(content: readonly ResolvedContentBlock[]): UserInput[] {
   return content.map((block) =>
     block.type === "text"
       ? { type: "text", text: block.text, text_elements: [] }
@@ -1099,12 +1106,13 @@ const takeLine = Effect.fn("agent-runner/codex/takeLine")(function* (
   switch (value.type) {
     case INPUT_LINE.MESSAGE: {
       yield* launch.context.trace.taken;
-      yield* denyForMessage(launch.approvals, value.content);
+      const content = resolveContentBlocks(value.content);
+      yield* denyForMessage(launch.approvals, content);
       const uuid = value.uuid ?? randomUUID();
-      const outgoing: Outgoing = { clientId: uuid, input: userInput(value.content), lines: [uuid] };
+      const outgoing: Outgoing = { clientId: uuid, input: userInput(content), lines: [uuid] };
       const { state } = launch;
 
-      if (value.goal === true) return yield* askGoal(launch, outgoing, value.content);
+      if (value.goal === true) return yield* askGoal(launch, outgoing, content);
 
       if (value.compact === true) {
         if (state.kind === LAUNCH_STATE.IDLE) yield* startCompaction(launch, outgoing);

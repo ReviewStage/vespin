@@ -130,6 +130,7 @@ function launchFingerprint(
   mode: AgentPermissionMode,
   variables: readonly VariableStamp[],
   instructions: string | null | undefined,
+  fileImages?: boolean,
 ): string {
   const env = Object.entries({
     ...credential.env,
@@ -144,9 +145,10 @@ function launchFingerprint(
 
   const stamps = variables.length === 0 ? undefined : variables;
   const told = instructions === null || instructions === "" ? undefined : instructions;
+  const files = fileImages === true ? true : undefined;
 
   return createHash("sha256")
-    .update(JSON.stringify({ env, names, mode: asks, variables: stamps, told }))
+    .update(JSON.stringify({ env, names, mode: asks, variables: stamps, told, files }))
     .digest("hex")
     .slice(0, FINGERPRINT_CHARS);
 }
@@ -303,6 +305,7 @@ export const prepared = <FE, FR>(
         permissionModeOf(agent),
         variables,
         yield* resolvedInstructionsOf(agent),
+        layout.fileImages,
       ),
     };
   }).pipe(Effect.withSpan("web/runnerLaunchPrepared"));
@@ -505,6 +508,7 @@ export const staleWarm = (
       permissionModeOf(agent),
       yield* environmentStampsOf(agent, kind),
       yield* resolvedInstructionsOf(agent),
+      layout.fileImages,
     );
 
     return now !== runner.fingerprint;

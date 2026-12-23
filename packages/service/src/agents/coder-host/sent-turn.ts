@@ -1,4 +1,4 @@
-import { type ContentBlock, ContentBlockSchema } from "@repo/agent-runner/protocol";
+import { type ContentBlock, ResolvedContentBlockSchema } from "@repo/agent-runner/protocol";
 import { readAccountTimeZone } from "@repo/database/models/account-time-zone";
 import { type Agent, readAgentRouting } from "@repo/database/models/agent-store";
 import {
@@ -84,8 +84,18 @@ function keptPictureOf(block: ContentBlock | undefined): string | undefined {
 export function sentBlocksOf(content: readonly ContentBlock[]): readonly SentBlock[] {
   return content.map((block, at): SentBlock => {
     if (block.type === "text") return { type: SENT_BLOCK.TEXT, text: block.text };
+    const pictureId = keptPictureOf(content[at + 1]);
 
-    return imageBlockOf(block.source.media_type, block.source.data, keptPictureOf(content[at + 1]));
+    if (block.source.type === "file") {
+      return {
+        type: SENT_BLOCK.IMAGE,
+        mediaType: block.source.media_type,
+        byteCount: 0,
+        ...(pictureId === undefined ? undefined : { pictureId }),
+      };
+    }
+
+    return imageBlockOf(block.source.media_type, block.source.data, pictureId);
   });
 }
 
@@ -107,7 +117,7 @@ const TranscriptEntrySchema = Schema.Struct({
 
 const readTranscriptEntry = Schema.decodeUnknownOption(TranscriptEntrySchema);
 
-const readContentBlock = Schema.decodeUnknownOption(ContentBlockSchema);
+const readContentBlock = Schema.decodeUnknownOption(ResolvedContentBlockSchema);
 
 function transcriptContentOf(entry: SessionEntry): readonly ContentBlock[] {
   return Option.match(readTranscriptEntry(entry), {

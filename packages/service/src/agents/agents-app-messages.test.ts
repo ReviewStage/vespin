@@ -135,6 +135,7 @@ import {
 import { movedOntoHostVm } from "../testing/host-vm-agent.js";
 import { harnessFor } from "../testing/native-harness-fake.js";
 import { STORED_FILE_OPTION } from "./attached-files.js";
+import { runnerContent } from "./coder-host/runner-message.js";
 import { HOST_VM_AWAY_DETAIL, hostAwayDetail } from "./coder-host/status.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { REPOSITORY_REFUSAL } from "./repository-shell.js";
@@ -400,6 +401,251 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
             (object) => object.bytes.byteLength === video.byteLength,
           ).length,
           1,
+        );
+      }),
+  );
+
+  it.effect(
+    "four uploaded screenshots past the 3 MB inline cap send once by reference, deliver as file-backed vision blocks, and refuse another user's token, animated GIFs, or oversized images",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("BETTER_AUTH_SECRET", FIXTURE_AUTH_SECRET);
+        const agentSessions = fakeAgentSessions();
+
+        const { owner, other, task, agent, ask, blobs } = yield* messagedAgent(agentSessions, {
+          running: false,
+        });
+
+        yield* joinWorkspace(task.workspaceId, other);
+
+        const uploadPng = (marker: number, size: number) =>
+          Effect.gen(function* () {
+            const bytes = new Uint8Array(size);
+            bytes.set(pngBytes(2, 2));
+            bytes[bytes.byteLength - 1] = marker;
+
+            const presigned = readAnswer(
+              attachmentUploadAnswerSchema,
+              HOSTED_HTTP_STATUS.OK,
+              yield* ask(
+                request(AGENT_ATTACHMENT_UPLOADS, owner, {
+                  method: "POST",
+                  body: { mediaType: "image/png", byteCount: bytes.byteLength },
+                }),
+              ),
+            );
+
+            blobs.acceptUpload(presigned.url, "image/png", bytes);
+
+            return {
+              upload: presigned.upload,
+              stored: new URL(presigned.url).pathname.slice(1),
+              byteCount: bytes.byteLength,
+            };
+          });
+
+        const shots = yield* Effect.forEach([1, 2, 3, 4], (marker) => uploadPng(marker, 1_300_000));
+
+        const body = {
+          text: "Compare all four screenshots.",
+          clientKey: randomUUID(),
+          attachments: shots.map((shot, index) => ({
+            name: `shot-${index + 1}.png`,
+            mediaType: "image/png",
+            upload: shot.upload,
+            byteCount: shot.byteCount,
+          })),
+        };
+
+        const sent = yield* ask(messageAs(owner, agent.id, body));
+        const handed = agentSessions.sent.at(-1)?.message.message;
+
+        expect(sent.status).toBe(HOSTED_HTTP_STATUS.ACCEPTED);
+        expect(JSON.stringify(body).length).toBeLessThan(2_500);
+        expect(Arr.isArray(handed)).toBe(true);
+
+        const files = Arr.isArray(handed) ? handed.filter((part) => part.type === "file") : [];
+
+        expect(
+          files.map((part) => [
+            part.filename,
+            part.data,
+            part.providerOptions?.[STORED_FILE_OPTION],
+          ]),
+        ).toStrictEqual(
+          shots.map((shot, index) => [
+            `shot-${index + 1}.png`,
+            "",
+            { blobKey: shot.stored, byteCount: shot.byteCount },
+          ]),
+        );
+
+        expect(
+          [...blobs.objects.values()].filter((object) => object.bytes.byteLength === 1_300_000)
+            .length,
+        ).toBe(4);
+
+        const rendered = runnerContent(handed ?? "", {
+          harness: "Claude Code",
+          lineId: "line-1",
+          attachments: "/home/agent/.user_uploaded",
+          fetches: true,
+          fileImages: true,
+        });
+
+        const imageBlocks = rendered.content.filter((block) => block.type === "image");
+
+        expect(imageBlocks).toHaveLength(4);
+        expect(
+          imageBlocks.every(
+            (block) =>
+              block.source.type === "file" &&
+              block.source.media_type === "image/png" &&
+              block.source.path.startsWith("/home/agent/.user_uploaded/line-1/"),
+          ),
+        ).toBe(true);
+        expect(rendered.files).toHaveLength(4);
+        expect(JSON.stringify(rendered.content).length).toBeLessThan(2_000);
+
+        const legacy = runnerContent(handed ?? "", {
+          harness: "Claude Code",
+          lineId: "line-1",
+          attachments: "/home/agent/.user_uploaded",
+          fetches: true,
+          fileImages: false,
+        });
+
+        expect(legacy.content.filter((block) => block.type === "image")).toHaveLength(0);
+        expect(legacy.files).toHaveLength(4);
+
+        const stolen = yield* uploadPng(9, 1_000);
+
+        const theft = yield* ask(
+          messageAs(other, agent.id, {
+            text: "Steal owner upload",
+            clientKey: randomUUID(),
+            attachments: [
+              {
+                name: "stolen.png",
+                mediaType: "image/png",
+                upload: stolen.upload,
+                byteCount: stolen.byteCount,
+              },
+            ],
+          }),
+        );
+
+        expect(theft).toStrictEqual(
+          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.UPLOAD_NOT_KEPT),
+        );
+
+        const gifHead = [
+          0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00,
+          0x00, 0xff, 0xff, 0xff,
+        ];
+
+        const gifFrame = [
+          0x21, 0xf9, 0x04, 0x01, 0x00, 0x00, 0x00, 0x00, 0x2c, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00,
+          0x01, 0x00, 0x00, 0x02, 0x01, 0x44, 0x00,
+        ];
+
+        const uploadGif = (frames: number) =>
+          Effect.gen(function* () {
+            const bytes = new Uint8Array([
+              ...gifHead,
+              ...Array.from({ length: frames }, () => gifFrame).flat(),
+              0x3b,
+            ]);
+
+            const presigned = readAnswer(
+              attachmentUploadAnswerSchema,
+              HOSTED_HTTP_STATUS.OK,
+              yield* ask(
+                request(AGENT_ATTACHMENT_UPLOADS, owner, {
+                  method: "POST",
+                  body: { mediaType: "image/gif", byteCount: bytes.byteLength },
+                }),
+              ),
+            );
+
+            blobs.acceptUpload(presigned.url, "image/gif", bytes);
+
+            return { upload: presigned.upload, byteCount: bytes.byteLength };
+          });
+
+        const animated = yield* uploadGif(2);
+
+        const animatedAnswer = yield* ask(
+          messageAs(owner, agent.id, {
+            text: "Animated gif",
+            clientKey: randomUUID(),
+            attachments: [
+              {
+                name: "loop.gif",
+                mediaType: "image/gif",
+                upload: animated.upload,
+                byteCount: animated.byteCount,
+              },
+            ],
+          }),
+        );
+
+        expect(animatedAnswer).toStrictEqual(
+          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.UPLOAD_NOT_KEPT),
+        );
+
+        const still = yield* uploadGif(1);
+
+        const stillAnswer = yield* ask(
+          messageAs(owner, agent.id, {
+            text: "Still gif",
+            clientKey: randomUUID(),
+            attachments: [
+              {
+                name: "still.gif",
+                mediaType: "image/gif",
+                upload: still.upload,
+                byteCount: still.byteCount,
+              },
+            ],
+          }),
+        );
+
+        expect(stillAnswer.status).toBe(HOSTED_HTTP_STATUS.ACCEPTED);
+
+        const oversized = new Uint8Array(AGENT_BOUNDS.MAX_IMAGE_BYTES + 1_000);
+        oversized.set(pngBytes(2, 2));
+
+        const disguised = readAnswer(
+          attachmentUploadAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* ask(
+            request(AGENT_ATTACHMENT_UPLOADS, owner, {
+              method: "POST",
+              body: { mediaType: "video/mp4", byteCount: oversized.byteLength },
+            }),
+          ),
+        );
+
+        blobs.acceptUpload(disguised.url, "video/mp4", oversized);
+
+        const disguisedAnswer = yield* ask(
+          messageAs(owner, agent.id, {
+            text: "Oversized disguised PNG",
+            clientKey: randomUUID(),
+            attachments: [
+              {
+                name: "huge.png",
+                mediaType: "video/mp4",
+                upload: disguised.upload,
+                byteCount: oversized.byteLength,
+              },
+            ],
+          }),
+        );
+
+        expect(disguisedAnswer).toStrictEqual(
+          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.UPLOAD_NOT_KEPT),
         );
       }),
   );

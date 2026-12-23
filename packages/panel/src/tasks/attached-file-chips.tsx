@@ -18,6 +18,7 @@ import {
   LAYOUT_ELEMENT,
 } from "@repo/ui";
 import { memo, type ReactNode, useMemo, useState } from "react";
+import { uploadPreviewUrl } from "../attachment-upload.js";
 import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
 import { FileTypeIcon } from "./file-type-icon.js";
 import { useMediaCommentCounts } from "./media-comment-counts.js";
@@ -34,8 +35,9 @@ export function attachmentChips(attachments: readonly MessageAttachment[]): File
     const chip = {
       name: file.name,
       mediaType: file.mediaType,
-      url:
-        isUploadedAttachment(file) || file.data === ""
+      url: isUploadedAttachment(file)
+        ? uploadPreviewUrl(file)
+        : file.data === ""
           ? ""
           : `data:${file.mediaType};base64,${file.data}`,
     };
