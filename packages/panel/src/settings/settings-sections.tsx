@@ -382,17 +382,16 @@ const SETTINGS_SECTIONS = {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.MCP,
     head: "MCP",
-    label: "Connected apps",
-    words: "mcp server clients oauth allowed agents with access revoke disconnect external outside",
+    words:
+      "connected apps mcp server clients oauth allowed agents with access revoke disconnect external outside",
     drawn: accountDrawn,
   },
   [SECTION.CLI_SIGN_IN]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.MCP,
     head: "CLI",
-    label: "CLI sign-in",
     words:
-      "sign in from your terminal signed in command-line tool vespin login sign out everywhere logout",
+      "cli sign-in sign in from your terminal signed in command-line tool vespin login sign out everywhere logout",
     drawn: accountDrawn,
   },
   [SECTION.SKILLS_FIRST]: {

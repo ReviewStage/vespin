@@ -27,9 +27,9 @@ import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
 const WORDS = {
   MONTH: "Month",
-  NONE: "No usage in this month.",
+  NONE: "No spend in this month.",
   REST: "Everyone else",
-  READING: "usage by day",
+  READING: "spend by day",
 } as const;
 
 const SERIES = [

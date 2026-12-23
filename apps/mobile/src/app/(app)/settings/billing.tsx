@@ -32,9 +32,9 @@ const MICRO_USD_PER_USD = 1_000_000;
 
 const BILLING_WORDS = {
   USAGE: "Spend this month",
-  USAGE_CAPTION: "This month in UTC; usage past the included amount is billed at month's end.",
-  INCLUDED_LEFT: "Included usage left",
-  OWED: "Owed past included usage",
+  USAGE_CAPTION: "This month in UTC; spend past the included amount is billed at month's end.",
+  INCLUDED_LEFT: "Included spend left",
+  OWED: "Owed past included spend",
   PAYMENT: "Payment",
   CARD: "Card",
   CARD_SET_UP: "Set up",

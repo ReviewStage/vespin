@@ -23,8 +23,8 @@ import { SECTION, settingsSectionHead } from "./settings-sections.js";
 const WORDS = {
   NO_REPOSITORY: "No repository",
   UNTITLED: "Untitled agent",
-  NONE: "No usage",
-  READING: "usage by repository",
+  NONE: "No spend",
+  READING: "spend by repository",
   READ_FAILED: "Couldn't load spend by repository.",
 } as const;
 

@@ -68,7 +68,7 @@ env:
 - tapOn:
     id: "settings-billing"
 - waitForAnimationToEnd
-- assertVisible: "Included usage left"
+- assertVisible: "Included spend left"
 - assertVisible: "Manage billing"
 - takeScreenshot: settings-billing
 - tapOn:

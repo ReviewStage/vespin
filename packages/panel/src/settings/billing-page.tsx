@@ -46,9 +46,9 @@ import { UsageBreakdownSections } from "./usage-breakdown.js";
 import { UsageByDaySection, UsageByDaySkeleton } from "./usage-by-day.js";
 
 const WORDS = {
-  USAGE_CAPTION: "This month in UTC; usage past the included amount is billed at month's end.",
-  INCLUDED_LEFT: "Included usage left",
-  OWED: "Owed past included usage",
+  USAGE_CAPTION: "This month in UTC; spend past the included amount is billed at month's end.",
+  INCLUDED_LEFT: "Included spend left",
+  OWED: "Owed past included spend",
   READING: "billing",
   READ_FAILED: "Couldn't load billing.",
   STATUS: "Card",
@@ -60,11 +60,11 @@ const WORDS = {
   BLOCKED: "Blocked by a failed payment",
   BLOCKED_LINE:
     "An invoice could not be collected, so new cloud agents are held until it is paid. Update the card from Manage billing.",
-  MEMBERS_READING: "usage by member",
-  MEMBERS_NONE: "No usage",
+  MEMBERS_READING: "spend by member",
+  MEMBERS_NONE: "No spend",
   DRIVE: "Workspace drive",
   FORMER: "Former member",
-  OWN_READING: "your usage",
+  OWN_READING: "your spend",
   OWN_CLOUD_AGENTS: "Cloud agents",
   DAILY_READ_FAILED: "Couldn't load spend by day.",
   YOU: "You",
