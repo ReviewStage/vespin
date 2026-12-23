@@ -5,6 +5,8 @@ const ATTRIBUTE = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"?|'([^']*)'?|([^\s"'>]+)))
 
 const CSS_COMMENT = /\/\*[\s\S]*?(?:\*\/|$)/g;
 
+const INTERPOLATION = /\$\{[^{}]*\}/g;
+
 const CSS_NOT_VALUES =
   /\/\*[\s\S]*?(?:\*\/|$)|url\((?!\s*["'])[^)]*|"[^"\\\n]*(?:\\[\s\S][^"\\\n]*)*"?|'[^'\\\n]*(?:\\[\s\S][^'\\\n]*)*'?/gi;
 
@@ -26,6 +28,7 @@ function heightInCss(css: string): string | undefined {
 function heightInScriptString(text: string): string | undefined {
   for (const [index, part] of text
     .replace(CSS_COMMENT, " ")
+    .replace(INTERPOLATION, "$")
     .split(/[;{}"'\\]/)
     .entries()) {
     const colon = part.lastIndexOf(":");
