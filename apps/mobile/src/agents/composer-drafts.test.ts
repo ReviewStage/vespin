@@ -242,7 +242,7 @@ async function relaunched(device: Device) {
   return drafts;
 }
 
-it("restores a draft's words, picks, pictures, and time after a relaunch, and nothing once it is sent", async () => {
+it("restores a draft's words, picks, pictures, and time after a relaunch, keeps that time when its box opens, and restores nothing once it is sent", async () => {
   const device = deviceInMemory();
   let now = 1_000;
   const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 1));
@@ -266,6 +266,9 @@ it("restores a draft's words, picks, pictures, and time after a relaunch, and no
     picks: { choices: ["Friday"] },
     revision: 2,
   });
+
+  after.keepPictures("manager-e", "thread-e", after.keptPictures("manager-e", "thread-e"));
+  expect(after.localAgentDrafts()).toEqual(before);
 
   after.clearSentAgentDraft("agent-e", undefined);
   after.clearSentAgentDraft("manager-e", "thread-e");

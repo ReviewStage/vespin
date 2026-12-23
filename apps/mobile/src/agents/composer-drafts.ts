@@ -212,6 +212,10 @@ export function useLocalDraftAgents(): ReadonlySet<string> {
   return useSyncExternalStore(heardDrafts, localDraftAgents);
 }
 
+export function useLocalPicksHeld(): boolean {
+  return useSyncExternalStore(heardDrafts, () => unsentReplyPicks.size > 0);
+}
+
 function tellBox(
   agentId: string,
   thread: string | undefined,
@@ -458,7 +462,7 @@ export function keepPictures(
     );
   }
 
-  holdPictures(agentId, thread, pictures, key);
+  holdPictures(agentId, thread, pictures, key, !same);
 }
 
 export function restoreKeptDraft(place: AgentDraftPlace, kept: KeptDraftWords): void {
@@ -488,7 +492,7 @@ export function restoreKeptPictures(
   if (pictures.length === 0 || keptPictures(agentId, thread).length > 0) return;
   const key = agentDraftKey(agentId, thread);
   const stamped = unsentUpdatedAt.get(key);
-  holdPictures(agentId, thread, pictures, key);
+  holdPictures(agentId, thread, pictures, key, false);
   unsentUpdatedAt.set(key, Math.max(updatedAt, stamped ?? 0));
   draftsChanged();
   const existing = keptDraft(agentId, thread);
@@ -508,9 +512,10 @@ function holdPictures(
   thread: string | undefined,
   pictures: readonly HeldPicture[],
   key: string,
+  edited: boolean,
 ): void {
   if (pictures.length > 0) {
-    unsentUpdatedAt.set(key, Date.now());
+    if (edited) unsentUpdatedAt.set(key, Date.now());
   } else if (!hasWords(keptDraft(agentId, thread)?.words) && !picksHeld(agentId, thread)) {
     unsentUpdatedAt.delete(key);
   }

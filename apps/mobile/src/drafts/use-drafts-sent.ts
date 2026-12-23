@@ -44,6 +44,7 @@ import {
   localAgentDrafts,
   useLocalAgentDrafts,
   useLocalDraftAgents,
+  useLocalPicksHeld,
 } from "../agents/composer-drafts.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useInboxRowsSource } from "../host/host-provider.js";
@@ -237,7 +238,9 @@ function useWorkspaceDraftsRead(workspaceId: string | undefined): WorkspaceDraft
   const localAgents = useLocalDraftAgents();
   const localInbox = useLocalInboxDraftAgents();
 
-  const inboxItems = useDraftsSentInboxItems(localInbox.size > 0);
+  const picksHeld = useLocalPicksHeld();
+
+  const inboxItems = useDraftsSentInboxItems(localInbox.size > 0 || picksHeld);
 
   const candidateAgentIds = useMemo(
     () => [...new Set([...localAgents, ...localInbox])],
