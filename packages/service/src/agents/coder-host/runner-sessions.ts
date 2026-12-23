@@ -189,12 +189,7 @@ import {
   type SandboxSetup,
 } from "../machine/agent-machine.js";
 import { deploymentLifecycle } from "../machine/agent-machines.js";
-import {
-  pauseKeepsRunner,
-  runsInSandbox,
-  runsOnHostVm,
-  takesWorkspaceSetup,
-} from "../machine/in-sandbox.js";
+import { runsInSandbox, runsOnHostVm, takesWorkspaceSetup } from "../machine/in-sandbox.js";
 import { LAUNCH_STEP, launchStepTimed } from "../machine/launch-steps.js";
 import { isBlobStoreUnconfigured, withStagedFiles } from "../machine/stored-file-fetch.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
@@ -1130,7 +1125,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
             const warmForMs = !runsInSandbox(agent)
               ? Duration.toMillis(Duration.sum(CODER.RUNNER_WARM, CODER.RUNNER_WARM_SLACK))
-              : pauseKeepsRunner((yield* agentPlacedSandbox(agent.id)).provider)
+              : (yield* agentPlacedSandbox(agent.id)).capabilities.pauseKeepsMemory
                 ? Duration.toMillis(CODER.FROZEN_WARM)
                 : agent.kind === AGENT_KIND.MANAGER
                   ? Duration.toMillis(CODER.MANAGER_WARM)

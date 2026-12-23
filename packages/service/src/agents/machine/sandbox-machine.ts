@@ -182,7 +182,7 @@ import {
   type RunnerRecord,
   type SandboxSetup,
 } from "./agent-machine.js";
-import { pauseKeepsRunner, runsInCloudSandbox, runsOnHostVm } from "./in-sandbox.js";
+import { runsInCloudSandbox, runsOnHostVm } from "./in-sandbox.js";
 import { LAUNCH_STEP, launchStepsSummed, launchStepTimed } from "./launch-steps.js";
 import {
   copyUploaded,
@@ -958,7 +958,7 @@ function lifecycleOver(
         }),
         ([sandbox, record]) =>
           Option.map(Option.fromNullishOr(sandbox), (found) =>
-            foundOf(userId, session, found, record, pauseKeepsRunner(api.provider)),
+            foundOf(userId, session, found, record, api.capabilities.pauseKeepsMemory),
           ),
       ),
 

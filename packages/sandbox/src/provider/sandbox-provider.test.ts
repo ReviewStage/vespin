@@ -168,3 +168,30 @@ it.effect(
       assert.isUndefined(blank.entry(SANDBOX_PROVIDER.INSTABOX));
     }),
 );
+
+it.effect("whether a pause keeps memory is what each provider declares to ComputeSDK", () =>
+  Effect.gen(function* () {
+    vi.stubEnv("INSTABOX_API_KEY", "fixture-instabox-key");
+    vi.stubEnv("SAIL_API_KEY", "fixture-sail-key");
+
+    const entries = yield* cloudSandboxEntries;
+
+    const registry = yield* sandboxRegistry(entries, {
+      deploymentDefault: SANDBOX_PROVIDER.VERCEL,
+      unextendedCap: Duration.hours(1),
+    });
+
+    const declared = yield* Effect.forEach(entries, ({ key }) =>
+      Effect.map(
+        registry.cloud(key),
+        ({ capabilities }) => [key, capabilities.pauseKeepsMemory] as const,
+      ),
+    );
+
+    assert.deepStrictEqual(Object.fromEntries(declared), {
+      [SANDBOX_PROVIDER.VERCEL]: false,
+      [SANDBOX_PROVIDER.SAIL]: true,
+      [SANDBOX_PROVIDER.INSTABOX]: true,
+    });
+  }),
+);

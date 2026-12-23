@@ -3686,18 +3686,18 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
-    "an idle runner on Instabox is frozen with its sandbox, and the next message wakes it rather than launching another",
+    "an idle runner on a sandbox whose pause keeps its memory is frozen with its sandbox, and the next message wakes it rather than launching another",
     () =>
       Effect.gen(function* () {
-        const placed = runnerSandboxApi({ pauses: true });
+        const placed = runnerSandboxApi({ pauses: true, pauseKeepsMemory: true });
 
         const sandboxes = onTwoProviders(runnerSandboxApi(), placed, {
-          ...memorySandboxEntry(SANDBOX_PROVIDER.INSTABOX, placed.memory, true),
+          ...memorySandboxEntry(SANDBOX_PROVIDER.SAIL, placed.memory, true),
           sessionOf: (_instance, info) => String(info.createdAt.getTime()),
         });
 
         const { userId, agent } = yield* openAgent;
-        yield* placedOn(agent.id, SANDBOX_PROVIDER.INSTABOX);
+        yield* placedOn(agent.id, SANDBOX_PROVIDER.SAIL);
 
         const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
           Effect.provide(services(placed, sandboxes)),

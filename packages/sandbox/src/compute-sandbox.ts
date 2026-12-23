@@ -259,6 +259,7 @@ export function capabilitiesOf(provider: Provider, stdin: boolean): SandboxCapab
       isInstanceSizeManager(provider.sizes) &&
       provider.sizes.list().some((resolution) => resolution.status === "supported"),
     pause: provider.instances.pause !== undefined,
+    pauseKeepsMemory: provider.instances.pause?.memory === true,
     stdin,
     volumes: provider.volume !== undefined,
   };
