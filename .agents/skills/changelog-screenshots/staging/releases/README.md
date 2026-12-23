@@ -10,6 +10,7 @@ git history at `89db2a39ec`, not in the tree. Restore one with:
 
 ```sh
 P=.agents/skills/changelog-screenshots/staging/releases
+mkdir -p .context/shots
 git show 89db2a39ec:$P/v0.67.0.patch > .context/shots/staging.patch
 ```
 
