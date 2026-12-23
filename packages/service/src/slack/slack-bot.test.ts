@@ -41,12 +41,7 @@ import {
   slackBotFromEnvironment,
   slackBotOver,
 } from "./slack-bot.js";
-import {
-  changeSlackChannel,
-  disconnectSlackBot,
-  readSlackBot,
-  setSlackDefaultRepository,
-} from "./slack-bot-operations.js";
+import { connectedSlackBot, disconnectSlackBot, readSlackBot } from "./slack-bot-operations.js";
 
 const KNOWN_EMAIL = "known@app.test";
 const POSTED = { channel: "D0001", ts: "1700000000.000100" };
@@ -369,29 +364,26 @@ it.layer(getTestDB())("the Slack bot", (it) => {
     ),
   );
 
-  it.effect(
-    "answers an owner an empty channel list and takes a released client's channel or default repository change as no change",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount(`${randomUUID()}@app.test`);
-        const workspace = yield* openWorkspace(owner);
-        yield* linkSlackInstallation({
-          organizationId: workspace,
-          teamId: "T0001",
-          teamName: "Team",
-          userId: owner,
-        });
-        const before = yield* readSlackBot(owner, workspace);
+  it.effect("answers an owner an empty channel list, and the connected bot as it stands", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount(`${randomUUID()}@app.test`);
+      const workspace = yield* openWorkspace(owner);
+      yield* linkSlackInstallation({
+        organizationId: workspace,
+        teamId: "T0001",
+        teamName: "Team",
+        userId: owner,
+      });
+      const before = yield* readSlackBot(owner, workspace);
 
-        assert.deepEqual(before.channels, []);
-        assert.deepEqual(yield* changeSlackChannel(owner, workspace), before);
-        assert.deepEqual(yield* setSlackDefaultRepository(owner, workspace), before);
-        assert.deepEqual(yield* readSlackBot(owner, workspace), before);
-      }).pipe(
-        Effect.provideService(SlackBot, slackBotOver(fakeSlack)),
-        Effect.provideService(SlackApp, slackAppService(undefined, [])),
-        Effect.provide(NO_GITHUB),
-      ),
+      assert.deepEqual(before.channels, []);
+      assert.deepEqual(yield* connectedSlackBot(owner, workspace), before);
+      assert.deepEqual(yield* readSlackBot(owner, workspace), before);
+    }).pipe(
+      Effect.provideService(SlackBot, slackBotOver(fakeSlack)),
+      Effect.provideService(SlackApp, slackAppService(undefined, [])),
+      Effect.provide(NO_GITHUB),
+    ),
   );
 
   it.effect(

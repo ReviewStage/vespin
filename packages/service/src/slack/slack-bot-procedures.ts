@@ -1,12 +1,11 @@
 import type { UserIdResolver } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import {
-  changeSlackChannel,
+  connectedSlackBot,
   disconnectSlackBot,
   installSlackBot,
   listWorkspaceSlackChannels,
   readSlackBot,
-  setSlackDefaultRepository,
   setSlackNotifications,
 } from "./slack-bot-operations.js";
 
@@ -36,10 +35,10 @@ export function slackBotProcedures(seams: SlackBotProcedureSeams) {
       return yield* setSlackNotifications(context.userId, input.workspaceId, input.notifications);
     }),
     repository: resource.repository.effect(function* ({ input, context }) {
-      return yield* setSlackDefaultRepository(context.userId, input.workspaceId);
+      return yield* connectedSlackBot(context.userId, input.workspaceId);
     }),
     channel: resource.channel.effect(function* ({ input, context }) {
-      return yield* changeSlackChannel(context.userId, input.workspaceId);
+      return yield* connectedSlackBot(context.userId, input.workspaceId);
     }),
   };
 }
