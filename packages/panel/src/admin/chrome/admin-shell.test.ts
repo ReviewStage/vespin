@@ -11,7 +11,7 @@ declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
 }
 
-const ACCOUNT = { id: "user-dana", name: "Dana", email: "dana@example.com", image: null };
+const ACCOUNT = { name: "Dana", email: "dana@example.com", image: undefined };
 
 let root: Root | undefined;
 
