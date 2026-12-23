@@ -9,6 +9,7 @@ import { inboxMessage } from "./inbox-message.js";
 export const managerChatReaction = pgTable(
   "manager_chat_reaction",
   {
+    id: uuid("id").primaryKey().defaultRandom(),
     agentId: uuid("agent_id")
       .notNull()
       .references(() => agentTable.id, { onDelete: "cascade" }),
