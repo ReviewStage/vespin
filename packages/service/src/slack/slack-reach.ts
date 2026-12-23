@@ -68,14 +68,14 @@ function channelNamed(channels: readonly SlackChannel[], named: string): SlackCh
 
 export const reachSlack = Effect.fn("web/reachSlack")(function* (
   agent: Agent,
-  place?: { readonly channel?: string | undefined },
+  place?: { readonly channel?: string | undefined; readonly thread?: string | undefined },
 ): Effect.fn.Return<
   Result.Result<SlackReach, SlackReachRefusal>,
   StoreFailure,
   SlackBot | DatabaseServices
 > {
   const slack = yield* SlackBot;
-  const thread = yield* currentSlackThread(agent.id, place?.channel);
+  const thread = yield* currentSlackThread(agent.id, place?.channel, place?.thread);
 
   const bot =
     place !== undefined && Option.isSome(thread)

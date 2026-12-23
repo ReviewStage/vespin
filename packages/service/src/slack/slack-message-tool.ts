@@ -674,7 +674,9 @@ export function runSendSlackMessage(
     Effect.gen(function* () {
       const reached = yield* reachSlack(
         agent,
-        read.success.member === undefined ? { channel: read.success.channel } : undefined,
+        read.success.member === undefined
+          ? { channel: read.success.channel, thread: read.success.thread }
+          : undefined,
       );
 
       if (Result.isFailure(reached)) return agentToolRejected(reached.failure);

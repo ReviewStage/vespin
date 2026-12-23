@@ -258,7 +258,7 @@ export function runReadSlack(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const reached = yield* reachSlack(agent, { channel: read.success.channel });
+      const reached = yield* reachSlack(agent, { channel: read.success.channel, thread });
 
       if (Result.isFailure(reached)) return agentToolRejected(reached.failure);
       const reach = reached.success;
@@ -311,7 +311,10 @@ export function runReactSlack(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const reached = yield* reachSlack(agent, { channel: read.success.channel });
+      const reached = yield* reachSlack(agent, {
+        channel: read.success.channel,
+        thread: message,
+      });
 
       if (Result.isFailure(reached)) return agentToolRejected(reached.failure);
       const reach = reached.success;

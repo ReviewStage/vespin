@@ -59,7 +59,7 @@ import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire
 import { memorySandbox } from "@repo/sandbox/testing";
 import { MESSAGE_CHANNEL, TURN_STATUS, type WireRecord } from "@repo/wire";
 import { m4aBytes, mp4Bytes } from "@repo/wire/testing";
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import {
   Clock,
   ConfigProvider,
@@ -711,8 +711,8 @@ const openThreadAgent = (threadTs: string) =>
 
 const openSlackMember = Effect.gen(function* () {
   const owner = yield* openGithubUser();
-  yield* connectAgentApiKeys(owner);
   const organizationId = yield* openWorkspace(owner);
+  yield* connectAgentApiKeys(owner);
   yield* linkSlackInstallation({
     organizationId,
     teamId: "T0001",
@@ -1399,7 +1399,7 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         expect(stranger).toMatch(/couldn't find you/u);
         expect(unfinished).toBe(
-          "Your Vespin setup isn't finished. Open Vespin and finish it, then write to me again.",
+          "I couldn't find your Chief of Staff. Open Vespin, finish setup if it asks you to, then write to me again.",
         );
         expect(others).toEqual([]);
 
@@ -1535,6 +1535,40 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         expect(posted(sharedCalls).at(-1)).toEqual([thread, "Chief of Staff", "On it."]);
         expect(reacted.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+
+        const target = { userId: owner, conversationId: chief.conversationId };
+        const turnId = yield* openRunningTurn(target, []);
+
+        const [first] = yield* (yield* Database)
+          .select({ id: messages.id })
+          .from(messages)
+          .where(
+            and(
+              eq(messages.conversationId, chief.conversationId),
+              sql`${messages.metadata} ->> 'words' like '%flakiest test%'`,
+            ),
+          );
+
+        yield* (yield* Database)
+          .update(messages)
+          .set({ turnId })
+          .where(eq(messages.id, first?.id ?? ""));
+
+        yield* touchSlackAgentThread({
+          organizationId,
+          channelId: direct.channel,
+          threadTs: direct.ts,
+        });
+        yield* postedOnSlack({
+          ...target,
+          turnId,
+          status: TURN_STATUS.FAILED,
+          failure: null,
+          failureDetail: null,
+          ranMs: 0,
+        }).pipe(Effect.provide(bot));
+
+        expect(posted(sharedCalls).at(-1)).toEqual([thread, "Chief of Staff", "The agent failed."]);
         expect(ownCalls.map(({ method }) => method)).not.toContain("chat.postMessage");
         expect(ownCalls.map(({ method }) => method)).not.toContain("reactions.add");
       });
@@ -1888,17 +1922,12 @@ it.layer(SUITE)("our Slack route", (it) => {
           origin: SLACK_THREAD_ORIGIN.START,
         });
         yield* postedOnSlack(yield* failedTurnOfLine).pipe(Effect.provide(bot));
-        const elsewhere = notices();
-        yield* TestClock.adjust("1 minute");
-        yield* touchSlackAgentThread({
-          organizationId: workspaceId,
-          channelId: "C0001",
-          threadTs: "1700000003.000100",
-        });
-        yield* postedOnSlack(yield* failedTurnOfLine).pipe(Effect.provide(bot));
 
-        assert.deepEqual(elsewhere, [], "no word of it in the other member's thread");
-        assert.deepEqual(notices(), [["C0001", "1700000003.000100"]], "said in its own");
+        assert.deepEqual(
+          notices(),
+          [["C0001", "1700000003.000100"]],
+          "said in its own thread, never in the one active since",
+        );
       });
     },
   );

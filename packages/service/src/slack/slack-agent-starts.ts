@@ -12,7 +12,7 @@ import {
   moveSlackAgentThread,
   recordSlackAgentThread,
   recordSlackHeardMessage,
-  type SlackThread,
+  type SlackThreadPlace,
   slackAgentThreadAt,
   slackMessagePostedAs,
   slackTeamWorkspaces,
@@ -167,7 +167,7 @@ const HEARD_EMOJI = "eyes";
 
 const SLACK_REPLY = {
   NO_MEMBER: `I couldn't find you in a ${PRODUCT_NAME} workspace connected to this Slack. Connect your Slack account in ${PRODUCT_NAME}'s Settings › Integrations, then write to me again.`,
-  NO_CHIEF_OF_STAFF: `Your ${PRODUCT_NAME} setup isn't finished. Open ${PRODUCT_NAME} and finish it, then write to me again.`,
+  NO_CHIEF_OF_STAFF: `I couldn't find your Chief of Staff. Open ${PRODUCT_NAME}, finish setup if it asks you to, then write to me again.`,
   OTHERS_CHIEF_OF_STAFF:
     "This thread is with another member's Chief of Staff. Mention me in a new thread, or DM me, to reach yours.",
   UNREAD_TEAMMATE: `I couldn't reach Slack to check who you are, so I didn't act on that. Please write to me again in a minute.`,
@@ -1167,12 +1167,15 @@ const sendToChiefOfStaff = Effect.fnUntraced(function* (
     origin: SLACK_THREAD_ORIGIN.START,
     startTs: addressed.ts,
   });
+
+  const holder = yield* slackAgentThreadAt(organizationId, addressed.channel, thread);
+
   yield* sendToAgent(
     { ...bot, managerApp: false },
     addressed,
     organizationId,
     userId,
-    chief.value,
+    Option.match(holder, { onNone: () => chief.value, onSome: ({ agentId }) => agentId }),
     earlier,
   );
 });
@@ -1503,27 +1506,28 @@ function turnNotice(turn: SettledAgentTurn): Option.Option<SlackMessageContent> 
 
 const PERMALINK_MESSAGE = /^p(\d+)(\d{6})$/u;
 
-function permalinkIn(url: string, thread: SlackThread): boolean {
+function permalinkPlace(url: string): Option.Option<SlackThreadPlace> {
   const parsed = URL.parse(url);
-  const [, archives, channel, message] = parsed?.pathname.split("/") ?? [];
+  const [, archives, channelId, message] = parsed?.pathname.split("/") ?? [];
 
-  if (parsed === null || archives !== "archives" || channel !== thread.channelId) return false;
+  if (parsed === null || archives !== "archives" || channelId === undefined) return Option.none();
   const digits = PERMALINK_MESSAGE.exec(message ?? "");
   const own = digits === null ? undefined : `${digits[1]}.${digits[2]}`;
+  const threadTs = parsed.searchParams.get("thread_ts") ?? own;
 
-  return (parsed.searchParams.get("thread_ts") ?? own) === thread.threadTs;
+  return threadTs === undefined ? Option.none() : Option.some({ channelId, threadTs });
 }
 
-const openedInThread = (turn: SettledAgentTurn, thread: SlackThread) =>
+const openedFrom = (turn: SettledAgentTurn) =>
   Effect.map(
     turnOpeningLine({ userId: turn.userId, conversationId: turn.conversationId }, turn.turnId),
-    Option.exists(
-      (line) =>
-        line.metadata !== null &&
-        "channel" in line.metadata &&
-        line.metadata.channel === MESSAGE_CHANNEL.SLACK &&
-        line.metadata.url !== undefined &&
-        permalinkIn(line.metadata.url, thread),
+    Option.flatMap((line) =>
+      line.metadata !== null &&
+      "channel" in line.metadata &&
+      line.metadata.channel === MESSAGE_CHANNEL.SLACK &&
+      line.metadata.url !== undefined
+        ? permalinkPlace(line.metadata.url)
+        : Option.none(),
     ),
   );
 
@@ -1537,7 +1541,16 @@ export function postTurnToSlack(
     if (!slack.configured) return;
 
     if (Option.isNone(agent) || onPrivateSide(agent.value)) return;
-    const thread = yield* claimSlackThreadTurn(agent.value.id, turn.turnId);
+    const manager = agent.value.kind === AGENT_KIND.MANAGER;
+    const opened = manager ? yield* openedFrom(turn) : Option.none<SlackThreadPlace>();
+
+    if (manager && Option.isNone(opened)) return;
+
+    const thread = yield* claimSlackThreadTurn(
+      agent.value.id,
+      turn.turnId,
+      Option.getOrUndefined(opened),
+    );
 
     if (Option.isNone(thread)) return;
     const bot = yield* slackThreadBot(slack, agent.value, thread.value);
@@ -1550,10 +1563,7 @@ export function postTurnToSlack(
 
     const { channelId, threadTs } = thread.value;
 
-    const notice =
-      agent.value.kind === AGENT_KIND.MANAGER && !(yield* openedInThread(turn, thread.value))
-        ? Option.none()
-        : turnNotice(turn);
+    const notice = turnNotice(turn);
 
     if (Option.isSome(notice)) {
       yield* bot.reply(channelId, threadTs, {
