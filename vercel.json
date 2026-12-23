@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "main": true,
+      "agent/messages-sender-fks-preview": true,
       "**": false
     }
   },
