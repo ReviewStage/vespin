@@ -512,7 +512,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           if (!UP_STATUSES.has(status)) {
             forgetReached(name);
           } else if (cached !== undefined && cached.running !== runningOf(instance, info)) {
-            reachedCache.delete(name);
+            forgetReached(name);
           }
 
           return { instance, info, status };
