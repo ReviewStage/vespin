@@ -2,13 +2,13 @@ import {
   ALWAYS_ALLOW,
   type AlwaysAllow,
   alwaysAllowOf,
+  answeredAsk,
   answerFailedOf,
   HELD_WORDS,
   type HeldAsk as HeldAskOf,
   heldAbout,
   heldWith,
   markedAsk as markedAskOf,
-  SETTLED_WORD,
   sameHeld,
 } from "@repo/features/agent-approval-model";
 import {
@@ -18,6 +18,7 @@ import {
   APPROVAL_ANSWER,
   APPROVAL_BOUNDS,
   type ApprovalAnswer,
+  type ApprovalAnswerAnswer,
   type ApprovalAnswerRequest,
 } from "@repo/features/agent-approval-wire";
 import { AGENT_PART, type AgentPart } from "@repo/features/agent-parts";
@@ -83,6 +84,8 @@ export type PermissionModeWriter = (
 ) => Promise<AgentActAnswer>;
 
 type ApprovalActAnswer = AgentApprovalAnswerView | Unreached<"unanswered">;
+
+type ApprovalActRefusal = Exclude<ApprovalActAnswer, ApprovalAnswerAnswer>;
 
 export type ApprovalAnswerWriter = (
   agentId: string,
@@ -302,7 +305,11 @@ export function useAgentApprovals(input: {
 
       latest.current
         .write(agentId, id, request)
-        .then((answered) => settle(agentId, id, (ask) => answeredAsk(ask, answered, agentId)));
+        .then((answered) =>
+          settle(agentId, id, (ask) =>
+            answeredAsk(ask, answered, (refusal) => failedAsk(ask, refusal, agentId)),
+          ),
+        );
     },
     [settle],
   );
@@ -359,15 +366,7 @@ export function useAgentApprovals(input: {
   };
 }
 
-function answeredAsk(ask: HeldAsk, answered: ApprovalActAnswer, agentId: string): HeldAsk {
-  if ("approval" in answered) {
-    return { ...ask, answering: undefined, settled: SETTLED_WORD[answered.approval.status] };
-  }
-
-  if ("approvalStatus" in answered && answered.approvalStatus !== undefined) {
-    return { ...ask, answering: undefined, settled: SETTLED_WORD[answered.approvalStatus] };
-  }
-
+function failedAsk(ask: HeldAsk, answered: ApprovalActRefusal, agentId: string): HeldAsk {
   const { words, refused } = answerFailedOf(answered.failure);
 
   return {
