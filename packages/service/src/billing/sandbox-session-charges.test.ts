@@ -146,12 +146,18 @@ it.layer(getTestDB())("sandbox sessions in the usage ledger", (it) => {
             networkTransfer: { ingressBytes: 0, egressBytes: 9_000_000_000 },
           }),
           session(driveSandbox, SESSION_END.STOPPED, { durationMs: 60_000 }),
+          session(driveSandbox, SESSION_END.STOPPED, { ...WHOLE, stoppedAt: undefined }),
           session(unownedSandbox, SESSION_END.STOPPED, WHOLE),
           session(farSandbox, SESSION_END.STOPPED, { ...WHOLE, region: "xyz1" }),
           session(staleSandbox, SESSION_END.STOPPED, {
             durationMs: 60_000,
             createdAt: NOW.getTime() - 48 * HOUR_MS,
             stoppedAt: NOW.getTime() - 48 * HOUR_MS + 60_000,
+          }),
+          session(staleSandbox, SESSION_END.FAILED, {
+            ...WHOLE,
+            createdAt: NOW.getTime() - 48 * HOUR_MS,
+            stoppedAt: undefined,
           }),
         );
 
@@ -178,7 +184,7 @@ it.layer(getTestDB())("sandbox sessions in the usage ledger", (it) => {
 
         assert.deepEqual(yield* checkAll, [
           [1, 1],
-          [1, 1],
+          [1, 2],
           [0, 0],
           [0, 0],
           [0, 0],
@@ -199,7 +205,7 @@ it.layer(getTestDB())("sandbox sessions in the usage ledger", (it) => {
 
         assert.deepEqual(yield* checkAll, [
           [0, 1],
-          [0, 1],
+          [0, 2],
           [0, 0],
           [0, 0],
           [0, 0],

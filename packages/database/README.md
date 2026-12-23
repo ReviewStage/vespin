@@ -132,6 +132,10 @@ partition is named `<table>_<yyyymmdd>` for the day it starts, and an
 unattached table of that name past its retention is dropped as a drop an
 earlier run left unfinished.
 
+A `sync_log` partition is emptied before it is detached, in one transaction
+with the later rows at or under its highest `txid`, so the log's lowest `txid`
+is never below a row a reader can no longer find.
+
 A unique index on a partitioned table holds its partition key, and a migration
 runs while the previous deployment serves, so an insert that names a conflict
 target loses it one deployment before the table is partitioned.
