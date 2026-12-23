@@ -19,6 +19,7 @@ import {
 } from "@repo/features/agent-wire";
 import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { FEED_NEED, FEED_NEED_WORDS, managerThreadReason } from "@repo/features/inbox-feed-model";
+import { INBOX_SEARCH_PLACE } from "@repo/features/inbox-service-search";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -387,6 +388,39 @@ it.effect(
       assert.deepEqual(
         harness.asked.filter((each) => each.startsWith("message-search:")),
         ["message-search:plor", "message-search:plorvex"],
+      );
+    }),
+);
+
+it.effect(
+  "an Inbox search typed again after another replaced it answers its first ask as replaced, and searches again",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      const released = yield* Deferred.make<void>();
+      harness.answerSearch("plor", olderPage([RENAME_ITEM]), Deferred.await(released));
+      yield* harness.open;
+      yield* settled;
+
+      const search = (query: string) =>
+        Effect.forkChild(
+          harness.acts.AGENTS_INBOX_SEARCH({ place: INBOX_SEARCH_PLACE.INBOX, query }),
+        );
+
+      const first = yield* search("plor");
+      yield* settled;
+      const second = yield* search("plorvex");
+      yield* settled;
+      const third = yield* search("plor");
+      yield* settled;
+      yield* Deferred.succeed(released, undefined);
+
+      assert.deepEqual(yield* Fiber.join(first), { replaced: true });
+      assert.deepEqual(yield* Fiber.join(second), { replaced: true });
+      assert.deepEqual(yield* Fiber.join(third), {});
+      assert.deepEqual(
+        harness.asked.filter((each) => each.startsWith("inbox-search:")),
+        ["inbox-search:plor", "inbox-search:plor"],
       );
     }),
 );
