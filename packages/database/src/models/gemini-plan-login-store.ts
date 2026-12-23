@@ -136,7 +136,7 @@ const writeCommand = SqlSchema.findAll({
       db
         .update(oauthIntent)
         .set({ commandId, sandboxName })
-        .where(and(ownLogin(owner), isNull(oauthIntent.outcome)))
+        .where(and(ownLogin(owner), isNull(oauthIntent.outcome), ownerStillMember(db)))
         .returning({ loginId: oauthIntent.id }),
     ),
 });

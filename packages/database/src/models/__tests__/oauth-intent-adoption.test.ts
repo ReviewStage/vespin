@@ -1,6 +1,5 @@
-import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { GITHUB_CONNECT_CLAIM } from "@repo/features/github-connection-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { eq } from "drizzle-orm";
@@ -23,6 +22,7 @@ import { withChatGptDeviceLoginLocked } from "../chatgpt-device-login-store.js";
 import {
   beginGeminiPlanLogin,
   dropGeminiPlanLogin,
+  recordGeminiPlanLoginCommand,
   withGeminiPlanLoginLocked,
 } from "../gemini-plan-login-store.js";
 import { claimGitHubConnectIntent } from "../github-connection-store.js";
@@ -86,26 +86,24 @@ it.layer(getTestDB())("a sign-in started before its intents moved to oauth_inten
         ]),
       );
 
-      assert.equal(yield* claimGitHubConnectIntent(connect, userId), GITHUB_CONNECT_CLAIM.CLAIMED);
-      assert.equal(yield* claimGitHubConnectIntent(connect, userId), GITHUB_CONNECT_CLAIM.CLAIMED);
+      expect(yield* claimGitHubConnectIntent(connect, userId)).toBe(GITHUB_CONNECT_CLAIM.CLAIMED);
+      expect(yield* claimGitHubConnectIntent(connect, userId)).toBe(GITHUB_CONNECT_CLAIM.CLAIMED);
 
       const asked = { flow: OAUTH_INTENT_FLOW.GITHUB_INSTALL, provider: null, state: install };
       yield* recordIntentInstallation(asked, 42);
-      assert.deepEqual(
-        yield* spendStateIntent(asked),
+      expect(yield* spendStateIntent(asked)).toStrictEqual(
         Option.some({ userId, organizationId, installationId: 42 }),
       );
-      assert.deepEqual(yield* spendStateIntent(asked), Option.none());
+      expect(yield* spendStateIntent(asked)).toStrictEqual(Option.none());
 
-      assert.deepEqual(
-        yield* spendIntegrationInstallIntent(provider, linear),
+      expect(yield* spendIntegrationInstallIntent(provider, linear)).toStrictEqual(
         Option.some({ userId, organizationId }),
       );
-      assert.deepEqual(yield* spendIntegrationInstallIntent(provider, linear), Option.none());
+      expect(yield* spendIntegrationInstallIntent(provider, linear)).toStrictEqual(Option.none());
 
       yield* TestClock.adjust(Duration.minutes(11));
-      assert.deepEqual(yield* spendIntegrationInstallIntent(provider, left), Option.none());
-      assert.equal(yield* claimGitHubConnectIntent(connect, userId), GITHUB_CONNECT_CLAIM.EXPIRED);
+      expect(yield* spendIntegrationInstallIntent(provider, left)).toStrictEqual(Option.none());
+      expect(yield* claimGitHubConnectIntent(connect, userId)).toBe(GITHUB_CONNECT_CLAIM.EXPIRED);
     }),
   );
 
@@ -131,14 +129,14 @@ it.layer(getTestDB())("a sign-in started before its intents moved to oauth_inten
           Effect.succeed(Option.getOrUndefined(row)),
         );
 
-      assert.equal(yield* read(other, loginId), undefined);
-      assert.equal(yield* read(userId, "not-a-uuid"), undefined);
+      expect(yield* read(other, loginId)).toBe(undefined);
+      expect(yield* read(userId, "not-a-uuid")).toBe(undefined);
       const standing = { organizationId, adds: true, sealedCodes: "sealed", outcome: null };
-      assert.deepEqual(yield* read(userId, loginId), { ...standing, expiresAt: LAPSES });
-      assert.deepEqual(yield* read(userId, loginId), { ...standing, expiresAt: LAPSES });
+      expect(yield* read(userId, loginId)).toStrictEqual({ ...standing, expiresAt: LAPSES });
+      expect(yield* read(userId, loginId)).toStrictEqual({ ...standing, expiresAt: LAPSES });
 
       yield* Database.use((db) => db.delete(member).where(eq(member.userId, userId)));
-      assert.equal(yield* read(userId, loginId), undefined, "a member who left has no login");
+      expect(yield* read(userId, loginId), "a member who left has no login").toBe(undefined);
     }),
   );
 
@@ -166,7 +164,7 @@ it.layer(getTestDB())("a sign-in started before its intents moved to oauth_inten
         ]),
       );
 
-      assert.deepEqual(yield* geminiLogin(userId, polled), {
+      expect(yield* geminiLogin(userId, polled)).toStrictEqual({
         organizationId,
         sandboxName: "sandbox-polled",
         adds: true,
@@ -176,8 +174,7 @@ it.layer(getTestDB())("a sign-in started before its intents moved to oauth_inten
         outcome: null,
         expiresAt: LAPSES,
       });
-      assert.deepEqual(
-        yield* dropGeminiPlanLogin({ userId, loginId: polled }),
+      expect(yield* dropGeminiPlanLogin({ userId, loginId: polled })).toStrictEqual(
         Option.some("sandbox-polled"),
       );
 
@@ -190,7 +187,7 @@ it.layer(getTestDB())("a sign-in started before its intents moved to oauth_inten
         AT,
       );
 
-      assert.deepEqual(dropped, ["sandbox-replaced"]);
+      expect(dropped).toStrictEqual(["sandbox-replaced"]);
     }),
   );
 });
@@ -220,15 +217,30 @@ it.layer(getTestDB())("a Google AI plan login that replaces a subscription", (it
       };
 
       const loginId = yield* begun(key);
-      assert.equal((yield* geminiLogin(userId, loginId))?.replaces, key);
+      expect((yield* geminiLogin(userId, loginId))?.replaces).toBe(key);
       yield* Database.use((db) =>
         db.delete(accountProviderKey).where(eq(accountProviderKey.id, key)),
       );
       const orphaned = yield* geminiLogin(userId, loginId);
-      assert.deepEqual([orphaned?.replaces, orphaned?.adds], [null, true]);
+      expect([orphaned?.replaces, orphaned?.adds]).toStrictEqual([null, true]);
 
       const unknown = yield* geminiLogin(userId, yield* begun("no-such-subscription"));
-      assert.deepEqual([unknown?.replaces, unknown?.adds], [null, true]);
+      expect([unknown?.replaces, unknown?.adds]).toStrictEqual([null, true]);
+    }),
+  );
+});
+
+it.layer(getTestDB())("a Google AI plan login whose member left", (it) => {
+  it.effect("takes no sandbox, so the one just started for it is deleted", () =>
+    Effect.gen(function* () {
+      const userId = yield* openAccount;
+      const owner = { userId, loginId: randomUUID() };
+      const workspace = yield* openWorkspace(userId);
+      yield* beginGeminiPlanLogin(owner, workspace, "sandbox", {}, LAPSES, AT);
+
+      expect(yield* recordGeminiPlanLoginCommand(owner, "sandbox", "cmd")).toBe(true);
+      yield* Database.use((db) => db.delete(member).where(eq(member.userId, userId)));
+      expect(yield* recordGeminiPlanLoginCommand(owner, "sandbox", "cmd")).toBe(false);
     }),
   );
 });
