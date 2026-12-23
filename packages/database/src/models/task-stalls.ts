@@ -22,6 +22,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { Clock, Duration, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import { findRows, type RowOf } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentWakeupTable } from "../schemas/agent-wakeup.js";
 import { inboxItem } from "../schemas/inbox.js";
@@ -202,17 +203,6 @@ const TASK_OWNER = sql<
   string | null
 >`coalesce((select ${manager.id} from ${agentTable} ${sql.identifier("stall_manager")} where ${manager.id} = ${task.managerAgentId} and ${manager.archivedAt} is null), (select ${taskAgent.id} from ${agentTable} ${sql.identifier("task_agent")} inner join ${conversations} on ${conversations.id} = ${taskAgent.conversationId} where ${taskAgent.taskId} = ${task.id} and ${taskAgent.archivedAt} is null and ${taskAgent.kind} = ${AGENT_KIND.CODER} order by ${conversations.lastActivityAt} desc limit 1))`;
 
-const QuietRowSchema = Schema.Struct({
-  taskId: Schema.String,
-  taskName: Schema.String,
-  ownerAgentId: Schema.String,
-  ownerUserId: Schema.String,
-  ownerKind: Schema.String,
-  nudgedBefore: Schema.NullOr(InstantColumnSchema),
-  nudges: Schema.Number,
-  quietSince: InstantColumnSchema,
-});
-
 const QUIET_WINDOW_OF = (nudges: SQL) =>
   sql`(least(${sql.raw(String(QUIET_FOR_MS))} * power(${sql.raw(String(QUIET_TASK_WINDOW.BACKOFF))}, ${nudges}), ${sql.raw(String(QUIET_AT_MOST_MS))}) * interval '1 millisecond')`;
 
@@ -222,13 +212,12 @@ const ofTask = (taskId: string | null): SQL | undefined =>
 const before = (at: SQL, bound: Date | null): SQL | undefined =>
   bound === null ? undefined : sql`${at} < ${bound.toISOString()}::timestamptz`;
 
-const findQuiet = SqlSchema.findAll({
+const findQuiet = findRows({
   Request: Schema.Struct({
     taskId: Schema.NullOr(Schema.String),
     dueBy: Schema.NullOr(Schema.Date),
     limit: Schema.Number,
   }),
-  Result: QuietRowSchema,
   execute: ({ taskId, dueBy, limit }) =>
     Database.use((db) => {
       const quiet = db
@@ -285,24 +274,13 @@ const findQuiet = SqlSchema.findAll({
     }),
 });
 
-const UnansweredRowSchema = Schema.Struct({
-  taskId: Schema.String,
-  taskName: Schema.String,
-  nudgedAgentId: Schema.NullOr(Schema.String),
-  nudgedAt: InstantColumnSchema,
-  chiefOfStaffId: Schema.String,
-  chiefOfStaffUserId: Schema.String,
-  quietSince: InstantColumnSchema,
-});
-
-const findUnanswered = SqlSchema.findAll({
+const findUnanswered = findRows({
   Request: Schema.Struct({
     taskId: Schema.NullOr(Schema.String),
     nudgedBefore: Schema.NullOr(Schema.Date),
     quietBefore: Schema.NullOr(Schema.Date),
     limit: Schema.Number,
   }),
-  Result: UnansweredRowSchema,
   execute: ({ taskId, nudgedBefore, quietBefore, limit }) =>
     Database.use((db) => {
       const unanswered = db
@@ -471,7 +449,7 @@ const claimEscalation = SqlSchema.findAll({
     ),
 });
 
-function quietOf(rows: readonly (typeof QuietRowSchema.Type)[]): readonly QuietTask[] {
+function quietOf(rows: readonly RowOf<typeof findQuiet>[]): readonly QuietTask[] {
   return rows.map(({ ownerKind, ...row }) => ({
     ...row,
     ownerIsManager: ownerKind === AGENT_KIND.MANAGER,

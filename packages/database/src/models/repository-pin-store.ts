@@ -7,23 +7,17 @@ import { and, asc, desc, eq } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import { findRows } from "../core/rows.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { repositoryPin } from "../schemas/repository-pin.js";
 import { lockAccount } from "./account-store.js";
-import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect } from "./task-store.js";
 import { writeReceiptKept } from "./write-receipts.js";
 
-const PinRowSchema = Schema.Struct({
-  repository: Schema.String,
-  pinnedAt: InstantColumnSchema,
-});
-
 const PinKeySchema = Schema.Struct({ userId: Schema.String, repository: Schema.String });
 
-const findPins = SqlSchema.findAll({
+const findPins = findRows({
   Request: Schema.String,
-  Result: PinRowSchema,
   execute: (userId) =>
     Database.use((db) =>
       db

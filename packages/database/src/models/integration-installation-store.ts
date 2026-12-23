@@ -4,6 +4,7 @@ import { and, asc, eq, gt, lte, sql } from "drizzle-orm";
 import { DateTime, Duration, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import { findRows, type RowOf } from "../core/rows.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import {
   INSTALL_INTENT_PROVIDER,
@@ -14,7 +15,6 @@ import {
   integrationInstallation,
   integrationInstallIntent,
 } from "../schemas/integration-installation.js";
-import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
 const INTEGRATION_INSTALL_INTENT_LIFETIME = Duration.hours(1);
@@ -40,17 +40,7 @@ export interface InstallationToLink {
   readonly accountLabel?: string | undefined;
 }
 
-const InstallationRowSchema = Schema.Struct({
-  provider: ProviderSchema,
-  externalId: Schema.String,
-  status: Schema.Literals(Object.values(INTEGRATION_INSTALLATION_STATUS)),
-  accountLabel: Schema.NullOr(Schema.String),
-  linkedByUserId: Schema.NullOr(Schema.String),
-  createdAt: InstantColumnSchema,
-  updatedAt: InstantColumnSchema,
-});
-
-export type IntegrationInstallation = typeof InstallationRowSchema.Type;
+export type IntegrationInstallation = RowOf<typeof findWorkspaceInstallations>;
 
 export type IntegrationInstallIntent = typeof InstallIntentSchema.Type;
 
@@ -142,9 +132,8 @@ const findActiveWorkspace = SqlSchema.findOneOption({
     ),
 });
 
-const findWorkspaceInstallations = SqlSchema.findAll({
+const findWorkspaceInstallations = findRows({
   Request: Schema.String,
-  Result: InstallationRowSchema,
   execute: (organizationId) =>
     Database.use((db) =>
       db

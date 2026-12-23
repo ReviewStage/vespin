@@ -9,6 +9,7 @@ import {
   queryBuilder,
   type StoreFailure,
 } from "../core/query.js";
+import { findRowOption, findRows, type RowOf } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentFollower } from "../schemas/agent-follower.js";
 import { automation } from "../schemas/automation.js";
@@ -23,7 +24,6 @@ import { task } from "../schemas/task.js";
 import { taskBlock } from "../schemas/task-block.js";
 import { taskFollower } from "../schemas/task-follower.js";
 import { MANAGER_MEMBER_ROLE, VISIBILITY } from "../storage-vocabulary.js";
-import { InstantColumnSchema } from "./columns.js";
 import { isWorkspaceMember, memberOfManager } from "./workspace-store.js";
 
 export type ManagerMemberEffect<A, E = never> = Effect.Effect<
@@ -36,13 +36,7 @@ export class ManagerNotMadePrivate extends Data.TaggedError("ManagerNotMadePriva
 
 const MemberKeySchema = Schema.Struct({ managerId: Schema.String, userId: Schema.String });
 
-const MemberRowSchema = Schema.Struct({
-  userId: Schema.String,
-  role: Schema.Literals(Object.values(MANAGER_MEMBER_ROLE)),
-  addedAt: InstantColumnSchema,
-});
-
-export type ManagerMember = typeof MemberRowSchema.Type;
+export type ManagerMember = RowOf<typeof findMembers>;
 
 export interface ManagerDeparture {
   readonly managerId: string;
@@ -157,9 +151,8 @@ const lockManager = SqlSchema.findAll({
     ),
 });
 
-const findMembers = SqlSchema.findAll({
+const findMembers = findRows({
   Request: Schema.String,
-  Result: MemberRowSchema,
   execute: (managerId) =>
     Database.use((db) =>
       db
@@ -190,9 +183,8 @@ const insertMember = SqlSchema.void({
     ),
 });
 
-const deleteMember = SqlSchema.findOneOption({
+const deleteMember = findRowOption({
   Request: MemberKeySchema,
-  Result: Schema.Struct({ role: MemberRowSchema.fields.role }),
   execute: ({ managerId, userId }) =>
     Database.use((db) =>
       db

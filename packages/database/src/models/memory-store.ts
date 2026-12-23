@@ -5,11 +5,11 @@ import { and, count, desc, eq, inArray, isNotNull, isNull, or, type SQL, sql } f
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRowOption, findRows, type RowOf } from "../core/rows.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
 import { memory, memoryRecall } from "../schemas/memory.js";
 import { task } from "../schemas/task.js";
-import { InstantColumnSchema } from "./columns.js";
 import { lockOrganizationRow } from "./organization-store.js";
 import { agentVisibleTo } from "./workspace-store.js";
 
@@ -101,18 +101,6 @@ export interface MemoryForgetter {
   readonly manages: boolean;
 }
 
-const MemoryRowSchema = Schema.Struct({
-  id: Schema.String,
-  userId: Schema.NullOr(Schema.String),
-  agentId: Schema.NullOr(Schema.String),
-  messageId: Schema.NullOr(Schema.String),
-  managerId: Schema.NullOr(Schema.String),
-  text: Schema.String,
-  createdAt: InstantColumnSchema,
-  updatedAt: InstantColumnSchema,
-  pinnedAt: Schema.NullOr(InstantColumnSchema),
-});
-
 const ROW_COLUMNS = {
   id: memory.id,
   userId: memory.userId,
@@ -148,9 +136,8 @@ function inScope(scope: typeof ScopeSchema.Type): SQL | undefined {
   return scope.workspace ? or(isNull(memory.managerId), own) : own;
 }
 
-const findMemories = SqlSchema.findAll({
+const findMemories = findRows({
   Request: Schema.Struct({ organizationId: Schema.String, scope: ScopeSchema }),
-  Result: MemoryRowSchema,
   execute: (key) =>
     Database.use((db) =>
       db
@@ -161,9 +148,8 @@ const findMemories = SqlSchema.findAll({
     ),
 });
 
-const findPinnedMemories = SqlSchema.findAll({
+const findPinnedMemories = findRows({
   Request: Schema.Struct({ organizationId: Schema.String, scope: ScopeSchema }),
-  Result: MemoryRowSchema,
   execute: (key) =>
     Database.use((db) =>
       db
@@ -207,7 +193,7 @@ export const MEMORY_UNSEARCHABLE = {
 
 export type MemoryUnsearchable = (typeof MEMORY_UNSEARCHABLE)[keyof typeof MEMORY_UNSEARCHABLE];
 
-const findMatchingMemories = SqlSchema.findAll({
+const findMatchingMemories = findRows({
   Request: Schema.Struct({
     organizationId: Schema.String,
     scope: ScopeSchema,
@@ -215,7 +201,6 @@ const findMatchingMemories = SqlSchema.findAll({
     limit: Schema.Number,
     orRecent: Schema.Boolean,
   }),
-  Result: MemoryRowSchema,
   execute: (key) =>
     Database.use((db) => {
       const asked = sql`to_tsquery('english', ${key.query})`;
@@ -271,9 +256,8 @@ const countPoolMemories = SqlSchema.findAll({
     Database.use((db) => db.select({ count: count() }).from(memory).where(inPool(pool))),
 });
 
-const findLeastRecentlyUsed = SqlSchema.findAll({
+const findLeastRecentlyUsed = findRows({
   Request: Schema.Struct({ ...PoolSchema.fields, limit: Schema.Number }),
-  Result: MemoryRowSchema,
   execute: (key) =>
     Database.use((db) => {
       const lastRecalled = sql`(select max(${memoryRecall.recalledAt}) from ${memoryRecall} where ${memoryRecall.memoryId} = ${memory.id})`;
@@ -287,9 +271,8 @@ const findLeastRecentlyUsed = SqlSchema.findAll({
     }),
 });
 
-const deleteMemories = SqlSchema.findAll({
+const deleteMemories = findRows({
   Request: Schema.Struct({ ...PoolSchema.fields, ids: Schema.Array(Schema.String) }),
-  Result: MemoryRowSchema,
   execute: (key) =>
     Database.use((db) =>
       db
@@ -299,9 +282,8 @@ const deleteMemories = SqlSchema.findAll({
     ),
 });
 
-const findMemoryHoldingId = SqlSchema.findOneOption({
+const findMemoryHoldingId = findRowOption({
   Request: Schema.String,
-  Result: Schema.Struct({ ...MemoryRowSchema.fields, organizationId: Schema.String }),
   execute: (id) =>
     Database.use((db) =>
       db
@@ -311,9 +293,8 @@ const findMemoryHoldingId = SqlSchema.findOneOption({
     ),
 });
 
-const findMemory = SqlSchema.findOneOption({
+const findMemory = findRowOption({
   Request: MemoryKeySchema,
-  Result: MemoryRowSchema,
   execute: (key) =>
     Database.use((db) =>
       db
@@ -347,7 +328,7 @@ const findManager = SqlSchema.findOneOption({
     ),
 });
 
-const insertMemory = SqlSchema.findOneOption({
+const insertMemory = findRowOption({
   Request: Schema.Struct({
     id: Schema.optionalKey(Schema.String),
     organizationId: Schema.String,
@@ -357,7 +338,6 @@ const insertMemory = SqlSchema.findOneOption({
     now: Schema.Date,
     pinned: Schema.Boolean,
   }),
-  Result: MemoryRowSchema,
   execute: (write) =>
     Database.use((db) =>
       db
@@ -378,7 +358,7 @@ const insertMemory = SqlSchema.findOneOption({
     ),
 });
 
-const updateMemory = SqlSchema.findOneOption({
+const updateMemory = findRowOption({
   Request: Schema.Struct({
     ...MemoryKeySchema.fields,
     ...MemoryWriterFields,
@@ -387,7 +367,6 @@ const updateMemory = SqlSchema.findOneOption({
     updatedAt: Schema.Date,
     pinned: Schema.optionalKey(Schema.Boolean),
   }),
-  Result: MemoryRowSchema,
   execute: (write) =>
     Database.use((db) =>
       db
@@ -435,22 +414,12 @@ const deleteMemory = SqlSchema.findAll({
     ),
 });
 
-const MemorySourceRowSchema = Schema.Struct({
-  id: Schema.String,
-  agentId: Schema.String,
-  messageId: Schema.NullOr(Schema.String),
-  taskId: Schema.NullOr(Schema.String),
-  taskName: Schema.NullOr(Schema.String),
-  agentName: Schema.String,
-});
-
-const findMemorySources = SqlSchema.findAll({
+const findMemorySources = findRows({
   Request: Schema.Struct({
     readerId: Schema.String,
     organizationId: Schema.String,
     ids: Schema.Array(Schema.String),
   }),
-  Result: MemorySourceRowSchema,
   execute: (key) =>
     Database.use((db) =>
       db
@@ -476,7 +445,7 @@ const findMemorySources = SqlSchema.findAll({
     ),
 });
 
-function sourceReadOf(row: typeof MemorySourceRowSchema.Type): MemorySourceRead {
+function sourceReadOf(row: RowOf<typeof findMemorySources>): MemorySourceRead {
   const { agentId, messageId } = row;
 
   return row.taskId === null || row.taskName === null
@@ -484,7 +453,7 @@ function sourceReadOf(row: typeof MemorySourceRowSchema.Type): MemorySourceRead 
     : { agentId, messageId, taskId: row.taskId, taskName: row.taskName };
 }
 
-function storedOf(row: typeof MemoryRowSchema.Type): StoredMemory {
+function storedOf(row: RowOf<typeof findMemories>): StoredMemory {
   return {
     id: row.id,
     userId: row.userId,
@@ -500,7 +469,7 @@ function storedOf(row: typeof MemoryRowSchema.Type): StoredMemory {
 
 function outcomeOf(
   kind: MemoryWritten,
-  row: Option.Option<typeof MemoryRowSchema.Type>,
+  row: Option.Option<RowOf<typeof findMemories>>,
   evicted: readonly StoredMemory[] = [],
 ): MemoryOutcome {
   return Option.match(row, {

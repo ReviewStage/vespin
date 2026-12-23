@@ -13,12 +13,12 @@ import { and, asc, eq, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseClient, type DatabaseServices } from "../core/query.js";
+import { findRows, type RowOf } from "../core/rows.js";
 import {
   accountProviderKey,
   type StoredResetCredits,
   type StoredUsageWindow,
 } from "../schemas/account-provider-key.js";
-import { InstantColumnSchema } from "./columns.js";
 import type { SealedProviderKey } from "./provider-key-seal.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
 
@@ -44,38 +44,14 @@ const ResetCreditsSchema = Schema.Struct({
   ),
 });
 
-const SealedRowSchema = Schema.Struct({
-  id: Schema.String,
-  organizationId: Schema.String,
-  provider: ProviderSchema,
-  kind: KindSchema,
-  keyVersion: Schema.Int,
-  sealedDataKey: Schema.String,
-  sealedKey: Schema.String,
-  hint: Schema.String,
-  status: Schema.Literals(Object.values(PROVIDER_KEY_STATUS)),
-  statusAt: InstantColumnSchema,
-  fastAccess: Schema.NullOr(FastAccessSchema),
-  accessExpiresAt: Schema.NullOr(InstantColumnSchema),
-  forAgents: Schema.Boolean,
-  limitResetsAt: Schema.NullOr(InstantColumnSchema),
+const SEALED_ROW_DECODERS = {
   usageWindows: Schema.NullOr(Schema.Array(UsageWindowSchema)),
-  usageHeardAt: Schema.NullOr(InstantColumnSchema),
-  usageAskedAt: Schema.NullOr(InstantColumnSchema),
   resetCredits: Schema.NullOr(ResetCreditsSchema),
-  stopAtPercent: Schema.NullOr(Schema.Int),
-  position: Schema.Int,
-  label: Schema.NullOr(Schema.String),
-  accountEmail: Schema.NullOr(Schema.String),
-  baseUrl: Schema.NullOr(Schema.String),
-  createdAt: InstantColumnSchema,
-});
+};
 
-export type ProviderKeyRow = typeof SealedRowSchema.Type;
+export type ProviderKeyRow = RowOf<typeof findKeyRows>;
 
-const OwnedRowSchema = Schema.Struct({ userId: Schema.String, ...SealedRowSchema.fields });
-
-export type OwnedProviderKeyRow = typeof OwnedRowSchema.Type;
+export type OwnedProviderKeyRow = RowOf<typeof findEveryRow>;
 
 const KeySchema = Schema.Struct({
   userId: Schema.String,
@@ -162,9 +138,9 @@ const targetRow = (db: DatabaseClient, target: typeof TargetSchema.Type) =>
       : eq(accountProviderKey.id, target.subscriptionId),
   );
 
-const findRows = SqlSchema.findAll({
+const findKeyRows = findRows({
   Request: Schema.Struct({ userId: Schema.String, workspaceId: Schema.String, kind: KindSchema }),
-  Result: SealedRowSchema,
+  decode: SEALED_ROW_DECODERS,
   execute: (read) =>
     Database.use((db) =>
       db
@@ -186,9 +162,9 @@ const findRows = SqlSchema.findAll({
     ),
 });
 
-const findAccountRows = SqlSchema.findAll({
+const findAccountRows = findRows({
   Request: Schema.Struct({ userId: Schema.String, workspaceId: Schema.String }),
-  Result: SealedRowSchema,
+  decode: SEALED_ROW_DECODERS,
   execute: (read) =>
     Database.use((db) =>
       db
@@ -210,9 +186,9 @@ const findAccountRows = SqlSchema.findAll({
     ),
 });
 
-const findEveryRow = SqlSchema.findAll({
+const findEveryRow = findRows({
   Request: Schema.Void,
-  Result: OwnedRowSchema,
+  decode: SEALED_ROW_DECODERS,
   execute: () =>
     Database.use((db) =>
       db
@@ -337,9 +313,9 @@ const overwriteSubscription = SqlSchema.void({
     ),
 });
 
-const lockRow = SqlSchema.findAll({
+const lockRow = findRows({
   Request: TargetSchema,
-  Result: SealedRowSchema,
+  decode: SEALED_ROW_DECODERS,
   execute: (target) =>
     Database.use((db) =>
       db.select(ROW_COLUMNS).from(accountProviderKey).where(targetRow(db, target)).for("update"),
@@ -655,7 +631,7 @@ export function listProviderKeyRows(
   workspaceId: string,
   kind: ProviderKeyKind,
 ): TaskStoreEffect<readonly ProviderKeyRow[]> {
-  return findRows({ userId, workspaceId, kind });
+  return findKeyRows({ userId, workspaceId, kind });
 }
 
 export function listAccountProviderKeyRows(

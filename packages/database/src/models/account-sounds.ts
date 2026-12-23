@@ -10,6 +10,7 @@ import { and, eq } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRow, findRowOption } from "../core/rows.js";
 import { CURRENT_TXID, TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { accountSound, accountSoundChoice } from "../schemas/account-sound.js";
 
@@ -35,15 +36,9 @@ function owned({ userId, id }: typeof SoundKeySchema.Type) {
   return and(eq(accountSound.userId, userId), eq(accountSound.id, id));
 }
 
-const SoundRowSchema = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  sha256: Schema.String,
-});
-
 const SOUND_COLUMNS = { id: accountSound.id, name: accountSound.name, sha256: accountSound.sha256 };
 
-const insertSound = SqlSchema.findOne({
+const insertSound = findRow({
   Request: Schema.Struct({
     userId: Schema.String,
     name: Schema.String,
@@ -52,7 +47,6 @@ const insertSound = SqlSchema.findOne({
     bytes: Schema.Uint8Array,
     now: Schema.Date,
   }),
-  Result: SoundRowSchema,
   execute: ({ userId, name, contentType, sha256, bytes, now }) =>
     Database.use((db) =>
       db
@@ -114,9 +108,8 @@ const findChoice = SqlSchema.findOneOption({
     ),
 });
 
-const renameRow = SqlSchema.findOneOption({
+const renameRow = findRowOption({
   Request: Schema.Struct({ ...SoundKeySchema.fields, name: Schema.String }),
-  Result: Schema.Struct({ ...SoundRowSchema.fields, txid: Schema.String }),
   execute: ({ name, ...key }) =>
     Database.use((db) =>
       db
@@ -132,9 +125,8 @@ const deleteSound = SqlSchema.void({
   execute: (key) => Database.use((db) => db.delete(accountSound).where(owned(key))),
 });
 
-const findSound = SqlSchema.findOneOption({
+const findSound = findRowOption({
   Request: SoundKeySchema,
-  Result: SoundRowSchema,
   execute: (key) =>
     Database.use((db) => db.select(SOUND_COLUMNS).from(accountSound).where(owned(key))),
 });

@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRowOption } from "../core/rows.js";
 import { accountPreference } from "../schemas/preferences.js";
 
 const PICK_COLUMNS = {
@@ -12,20 +13,14 @@ const PICK_COLUMNS = {
   runsOnDeviceId: accountPreference.runsOnDeviceId,
 } as const;
 
-const PickRowSchema = Schema.Struct({
-  runsOnMachine: Schema.NullOr(Schema.String),
-  runsOnDeviceId: Schema.NullOr(Schema.String),
-});
-
 const PickWriteSchema = Schema.Struct({
   userId: Schema.String,
   machine: Schema.Literals(Object.values(AGENT_MACHINE)),
   deviceId: Schema.NullOr(Schema.String),
 });
 
-const findPick = SqlSchema.findOneOption({
+const findPick = findRowOption({
   Request: Schema.String,
-  Result: PickRowSchema,
   execute: (userId) =>
     Database.use((db) =>
       db

@@ -3,6 +3,7 @@ import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, type Redacted, Result, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import { findRowOption, type RowOf } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
 import { slackManagerApp } from "../schemas/slack-manager-app.js";
 import { SLACK_MANAGER_APP_STATE, type SlackManagerAppState } from "../storage-vocabulary.js";
@@ -62,24 +63,11 @@ export interface SlackManagerApp extends SlackManagerAppOwner {
   readonly handle: string | null;
 }
 
-const SlackManagerAppRowSchema = Schema.Struct({
-  agentId: Schema.String,
-  organizationId: Schema.String,
-  teamId: Schema.String,
-  appId: Schema.String,
-  clientId: Schema.String,
-  sealedClientSecret: Schema.String,
-  sealedSigningSecret: Schema.String,
-  sealedBotToken: Schema.NullOr(Schema.String),
-  botUserId: Schema.NullOr(Schema.String),
-  botId: Schema.NullOr(Schema.String),
+const SLACK_MANAGER_APP_ROW_DECODERS = {
   botScopes: Schema.NullOr(Schema.Array(Schema.String)),
-  state: Schema.Literals(Object.values(SLACK_MANAGER_APP_STATE)),
-  createdByUserId: Schema.NullOr(Schema.String),
-  handle: Schema.NullOr(Schema.String),
-});
+};
 
-type SlackManagerAppRow = typeof SlackManagerAppRowSchema.Type;
+type SlackManagerAppRow = RowOf<typeof findOfAgent>;
 
 const ROW_COLUMNS = {
   agentId: slackManagerApp.agentId,
@@ -183,9 +171,9 @@ const writeInstall = SqlSchema.findAll({
     ),
 });
 
-const findOfAgent = SqlSchema.findOneOption({
+const findOfAgent = findRowOption({
   Request: Schema.Struct({ organizationId: Schema.String, agentId: Schema.String }),
-  Result: SlackManagerAppRowSchema,
+  decode: SLACK_MANAGER_APP_ROW_DECODERS,
   execute: ({ organizationId, agentId }) =>
     Database.use((db) =>
       db
@@ -246,18 +234,18 @@ const findStandings = SqlSchema.findAll({
     ),
 });
 
-const findByAppId = SqlSchema.findOneOption({
+const findByAppId = findRowOption({
   Request: Schema.String,
-  Result: SlackManagerAppRowSchema,
+  decode: SLACK_MANAGER_APP_ROW_DECODERS,
   execute: (appId) =>
     Database.use((db) =>
       db.select(ROW_COLUMNS).from(slackManagerApp).where(eq(slackManagerApp.appId, appId)),
     ),
 });
 
-const findByAgentId = SqlSchema.findOneOption({
+const findByAgentId = findRowOption({
   Request: Schema.String,
-  Result: SlackManagerAppRowSchema,
+  decode: SLACK_MANAGER_APP_ROW_DECODERS,
   execute: (agentId) =>
     Database.use((db) =>
       db.select(ROW_COLUMNS).from(slackManagerApp).where(eq(slackManagerApp.agentId, agentId)),

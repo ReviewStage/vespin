@@ -40,6 +40,7 @@ import {
   queryBuilder,
   type StoreFailure,
 } from "../core/query.js";
+import { findRowOption, findRows, type RowOf } from "../core/rows.js";
 import { GITHUB_INSTALLATION_STATUS } from "../github-installation-vocabulary.js";
 import { agentTable } from "../schemas/agent.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
@@ -55,7 +56,6 @@ import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
 import { VISIBILITY } from "../storage-vocabulary.js";
-import { InstantColumnSchema } from "./columns.js";
 import { INVITATION_STATUS } from "./invitation-store.js";
 import { SERVED_EXPERIMENT_ROWS } from "./workspace-experiment-store.js";
 import {
@@ -93,41 +93,9 @@ export type WorkspaceStoreEffect<A, E = never> = Effect.Effect<
 
 const OrganizationIdSchema = Schema.Struct({ organizationId: Schema.String });
 
-const WorkspaceRowSchema = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  slug: Schema.String,
-  personalOf: Schema.NullOr(Schema.String),
-  personal: Schema.Boolean,
-  role: Schema.String,
-  memberCount: Schema.Number,
-  logo: Schema.NullOr(Schema.String),
-  ownerImage: Schema.NullOr(Schema.String),
-  formerSlugs: Schema.String,
-  invitedByName: Schema.NullOr(Schema.String),
-  githubApprovalRequestedAt: Schema.NullOr(InstantColumnSchema),
-});
+type InstallationRow = RowOf<typeof findAllInstallations>;
 
-const InstallationRowSchema = Schema.Struct({
-  organizationId: Schema.String,
-  installationId: Schema.Number,
-  accountId: Schema.Number,
-  login: Schema.String,
-  status: Schema.String,
-});
-
-type InstallationRow = typeof InstallationRowSchema.Type;
-
-const ExperimentRowSchema = Schema.Struct({
-  organizationId: Schema.String,
-  experiment: Schema.String,
-  on: Schema.Boolean,
-  changedById: Schema.NullOr(Schema.String),
-  changedByName: Schema.NullOr(Schema.String),
-  changedAt: InstantColumnSchema,
-});
-
-type ExperimentRow = typeof ExperimentRowSchema.Type;
+type ExperimentRow = RowOf<typeof findAllExperiments>;
 
 const findPersonalWorkspace = SqlSchema.findOneOption({
   Request: Schema.String,
@@ -461,15 +429,13 @@ function installationRows(db: DatabaseClient, userId: string, organizationId?: s
     .orderBy(asc(githubInstallation.createdAt), asc(githubInstallation.installationId));
 }
 
-const findAllInstallations = SqlSchema.findAll({
+const findAllInstallations = findRows({
   Request: Schema.String,
-  Result: InstallationRowSchema,
   execute: (userId) => Database.use((db) => installationRows(db, userId)),
 });
 
-const findInstallations = SqlSchema.findAll({
+const findInstallations = findRows({
   Request: Schema.Struct({ userId: Schema.String, organizationId: Schema.String }),
-  Result: InstallationRowSchema,
   execute: ({ userId, organizationId }) =>
     Database.use((db) => installationRows(db, userId, organizationId)),
 });
@@ -498,15 +464,13 @@ function experimentRows(db: DatabaseClient, userId: string, organizationId?: str
     .orderBy(asc(SERVED_EXPERIMENT_ROWS.experiment));
 }
 
-const findAllExperiments = SqlSchema.findAll({
+const findAllExperiments = findRows({
   Request: Schema.String,
-  Result: ExperimentRowSchema,
   execute: (userId) => Database.use((db) => experimentRows(db, userId)),
 });
 
-const findExperiments = SqlSchema.findAll({
+const findExperiments = findRows({
   Request: Schema.Struct({ userId: Schema.String, organizationId: Schema.String }),
-  Result: ExperimentRowSchema,
   execute: ({ userId, organizationId }) =>
     Database.use((db) => experimentRows(db, userId, organizationId)),
 });
@@ -538,15 +502,13 @@ function experimentOfRow(row: ExperimentRow): NonNullable<Workspace["experiments
   };
 }
 
-const findWorkspaces = SqlSchema.findAll({
+const findWorkspaces = findRows({
   Request: Schema.String,
-  Result: WorkspaceRowSchema,
   execute: (userId) => Database.use((db) => workspaceRows(db, userId)),
 });
 
-const findWorkspace = SqlSchema.findOneOption({
+const findWorkspace = findRowOption({
   Request: Schema.Struct({ userId: Schema.String, organizationId: Schema.String }),
-  Result: WorkspaceRowSchema,
   execute: ({ userId, organizationId }) =>
     Database.use((db) => workspaceRows(db, userId, organizationId)),
 });
@@ -575,7 +537,7 @@ function markOf(
 }
 
 function faceOfRow(
-  row: typeof WorkspaceRowSchema.Type,
+  row: RowOf<typeof findWorkspaces>,
   installations: readonly InstallationRow[],
 ): WorkspaceMark {
   return markOf(
@@ -586,7 +548,7 @@ function faceOfRow(
 }
 
 function workspaceOfRow(
-  row: typeof WorkspaceRowSchema.Type,
+  row: RowOf<typeof findWorkspaces>,
   installations: readonly InstallationRow[],
   experiments: readonly ExperimentRow[],
 ): Workspace {

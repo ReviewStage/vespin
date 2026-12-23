@@ -12,6 +12,7 @@ import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRows, type RowOf } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentApproval } from "../schemas/agent-approval.js";
 import { InstantColumnSchema } from "./columns.js";
@@ -23,22 +24,11 @@ const STATUSES = Object.values(APPROVAL_STATUS);
 
 const SETTLED_BY = Object.values(APPROVAL_SETTLED_BY);
 
-const ApprovalRowSchema = Schema.Struct({
-  id: Schema.String,
-  agentId: Schema.String,
-  conversationId: Schema.String,
-  turnId: Schema.String,
-  requestId: Schema.String,
-  toolUseId: Schema.String,
+const APPROVAL_ROW_DECODERS = {
   ask: agentPendingApprovalSchema,
-  status: Schema.Literals(STATUSES),
-  settledBy: Schema.NullOr(Schema.Literals(SETTLED_BY)),
-  decidedByUserId: Schema.NullOr(Schema.String),
-  createdAt: InstantColumnSchema,
-  settledAt: Schema.NullOr(InstantColumnSchema),
-});
+};
 
-export type AgentApprovalRow = typeof ApprovalRowSchema.Type;
+export type AgentApprovalRow = RowOf<typeof findReached>;
 
 export interface ApprovalAsked {
   readonly conversationId: string;
@@ -235,14 +225,14 @@ const expireAsked = SqlSchema.findAll({
     ),
 });
 
-const findReached = SqlSchema.findAll({
+const findReached = findRows({
   Request: Schema.Struct({
     userId: Schema.String,
     agentId: Schema.String,
     approvalId: Schema.optionalKey(Schema.String),
     pendingOnly: Schema.Boolean,
   }),
-  Result: ApprovalRowSchema,
+  decode: APPROVAL_ROW_DECODERS,
   execute: ({ userId, agentId, approvalId, pendingOnly }) =>
     Database.use((db) =>
       db
@@ -261,7 +251,7 @@ const findReached = SqlSchema.findAll({
     ),
 });
 
-const settleByMember = SqlSchema.findAll({
+const settleByMember = findRows({
   Request: Schema.Struct({
     agentId: Schema.String,
     approvalId: Schema.String,
@@ -269,7 +259,7 @@ const settleByMember = SqlSchema.findAll({
     status: Schema.Literals(STATUSES),
     at: Schema.Date,
   }),
-  Result: ApprovalRowSchema,
+  decode: APPROVAL_ROW_DECODERS,
   execute: ({ agentId, approvalId, userId, status, at }) =>
     Database.use((db) =>
       db
@@ -306,13 +296,13 @@ function claimedBy(userId: string) {
   );
 }
 
-const reopenClaim = SqlSchema.findAll({
+const reopenClaim = findRows({
   Request: Schema.Struct({
     agentId: Schema.String,
     approvalId: Schema.String,
     userId: Schema.String,
   }),
-  Result: ApprovalRowSchema,
+  decode: APPROVAL_ROW_DECODERS,
   execute: ({ agentId, approvalId, userId }) =>
     Database.use((db) =>
       db
@@ -334,14 +324,14 @@ const reopenClaim = SqlSchema.findAll({
     ),
 });
 
-const expireClaim = SqlSchema.findAll({
+const expireClaim = findRows({
   Request: Schema.Struct({
     agentId: Schema.String,
     approvalId: Schema.String,
     userId: Schema.String,
     at: Schema.Date,
   }),
-  Result: ApprovalRowSchema,
+  decode: APPROVAL_ROW_DECODERS,
   execute: ({ agentId, approvalId, userId, at }) =>
     Database.use((db) =>
       db

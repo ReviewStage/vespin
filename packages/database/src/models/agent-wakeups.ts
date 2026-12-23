@@ -2,6 +2,7 @@ import { and, eq, gte, isNull } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type QueryError } from "../core/query.js";
+import { findRowOption } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentWakeupTable } from "../schemas/agent-wakeup.js";
 import { QUIET_TASK_SUBJECT, quietTaskChecksTried } from "./task-stalls.js";
@@ -38,16 +39,8 @@ const insertWakeup = SqlSchema.findOneOption({
     ),
 });
 
-const StandingRowSchema = Schema.Struct({
-  id: Schema.String,
-  agentId: Schema.String,
-  userId: Schema.String,
-  prompt: Schema.String,
-});
-
-const readStanding = SqlSchema.findOneOption({
+const readStanding = findRowOption({
   Request: Schema.Struct({ id: Schema.String }),
-  Result: StandingRowSchema,
   execute: ({ id }) =>
     Database.use((db) =>
       db

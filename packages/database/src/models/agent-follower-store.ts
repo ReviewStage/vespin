@@ -9,11 +9,11 @@ import {
   queryBuilder,
   type StoreFailure,
 } from "../core/query.js";
+import { findRowOption, findRows, type RowOf } from "../core/rows.js";
 import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentFollower } from "../schemas/agent-follower.js";
 import { member } from "../schemas/auth.js";
-import { InstantColumnSchema } from "./columns.js";
 import { agentVisibleTo } from "./workspace-store.js";
 
 export type AgentFollowerEffect<A, E = never> = Effect.Effect<
@@ -38,21 +38,7 @@ export interface AgentFollowersWritten {
 
 const KeySchema = Schema.Struct({ agentId: Schema.String, userId: Schema.String });
 
-const FollowerRowSchema = Schema.Struct({
-  userId: Schema.String,
-  machines: Schema.Boolean,
-  followedAt: InstantColumnSchema,
-});
-
-const ReachedRowSchema = Schema.Struct({
-  id: Schema.String,
-  ownerId: Schema.String,
-  ownerIsMember: Schema.Boolean,
-  managerRole: Schema.NullOr(Schema.Literals(Object.values(MANAGER_ROLE))),
-  startedAt: InstantColumnSchema,
-});
-
-type ReachedAgent = typeof ReachedRowSchema.Type;
+type ReachedAgent = RowOf<typeof findReachableAgent>;
 
 function memberOfAgentWorkspace(
   userId: string | typeof agentFollower.userId | typeof agentTable.userId,
@@ -65,9 +51,8 @@ function memberOfAgentWorkspace(
   );
 }
 
-const findReachableAgent = SqlSchema.findOneOption({
+const findReachableAgent = findRowOption({
   Request: KeySchema,
-  Result: ReachedRowSchema,
   execute: ({ agentId, userId }) =>
     Database.use((db) =>
       db
@@ -97,9 +82,8 @@ const findFollowerMembership = SqlSchema.findOneOption({
     ),
 });
 
-const findFollowers = SqlSchema.findAll({
+const findFollowers = findRows({
   Request: Schema.String,
-  Result: FollowerRowSchema,
   execute: (agentId) =>
     Database.use((db) =>
       db
