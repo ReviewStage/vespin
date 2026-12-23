@@ -920,11 +920,19 @@ export function useTasksTab(input: {
   const { keys: tabKeys, onKeys, takeKeys } = useColumnKeys();
 
   const [agentPageAsked, setAgentPageAsked] = useState<
-    { readonly agentId: string; readonly pageId: string } | undefined
+    { readonly agentId: string; readonly pageId: string; readonly navigation: number } | undefined
   >(undefined);
 
   useEffect(() => {
-    if (agentPageAsked === undefined || agentPageAsked.agentId !== ownAgentId) return;
+    if (agentPageAsked === undefined) return;
+
+    if (agentPageAsked.navigation !== navigations.current) {
+      setAgentPageAsked(undefined);
+
+      return;
+    }
+
+    if (agentPageAsked.agentId !== ownAgentId) return;
     const { agentId, pageId } = agentPageAsked;
     setAgentPageAsked(undefined);
     pressTab(
@@ -2071,7 +2079,7 @@ export function useTasksTab(input: {
       if (taskId === null) {
         linkArrive(
           () => openAgentPage(agentId, home),
-          () => setAgentPageAsked({ agentId, pageId }),
+          () => setAgentPageAsked({ agentId, pageId, navigation: navigations.current }),
         );
 
         return;
