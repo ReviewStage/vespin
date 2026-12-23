@@ -23,10 +23,10 @@ export const RESUME_ROLE = {
 
 export type ResumeRole = (typeof RESUME_ROLE)[keyof typeof RESUME_ROLE];
 
-export const claudeSessionEntries = pgTable(
-  "claude_session_entries",
+export const claudeSessionEntry = pgTable(
+  "claude_session_entry",
   {
-    id: bigserial("id", { mode: "number" }).primaryKey(),
+    id: bigserial("id", { mode: "number" }).notNull(),
     conversationId: uuid("conversation_id")
       .notNull()
       .references(() => conversations.id, { onDelete: "cascade" }),
@@ -43,14 +43,15 @@ export const claudeSessionEntries = pgTable(
     createdAt: createdAt(),
   },
   (table) => [
-    index("claude_session_entries_key_idx").on(
+    primaryKey({ columns: [table.id, table.createdAt] }),
+    index("claude_session_entry_key_idx").on(
       table.conversationId,
       table.projectKey,
       table.sessionId,
       table.subpath,
       table.id,
     ),
-    index("claude_session_entries_opens_idx")
+    index("claude_session_entry_opens_idx")
       .on(table.conversationId, table.sessionId)
       .where(sql`${table.opens}`),
   ],

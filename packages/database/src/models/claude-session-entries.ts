@@ -20,7 +20,7 @@ import { Database, type DatabaseServices, type StoreFailure } from "../core/quer
 import {
   claudeBrokenSessions,
   claudeSessionBlob,
-  claudeSessionEntries,
+  claudeSessionEntry,
   RESUME_ROLE,
   type ResumeRole,
 } from "../schemas/claude-session-entry.js";
@@ -131,8 +131,8 @@ const matchesProjectKey = (projectKey: string) => {
   const keys = projectKeysFor(projectKey);
 
   return keys.length === 1
-    ? eq(claudeSessionEntries.projectKey, keys[0] ?? projectKey)
-    : inArray(claudeSessionEntries.projectKey, [...keys]);
+    ? eq(claudeSessionEntry.projectKey, keys[0] ?? projectKey)
+    : inArray(claudeSessionEntry.projectKey, [...keys]);
 };
 
 const eachProjectKey = (
@@ -143,9 +143,9 @@ const eachProjectKey = (
 
 const sessionRows = (conversationId: string, projectKey: string, sessionId: string) =>
   and(
-    eq(claudeSessionEntries.conversationId, conversationId),
+    eq(claudeSessionEntry.conversationId, conversationId),
     matchesProjectKey(projectKey),
-    eq(claudeSessionEntries.sessionId, sessionId),
+    eq(claudeSessionEntry.sessionId, sessionId),
   );
 
 const findConversation = SqlSchema.findOneOption({
@@ -175,7 +175,7 @@ const insertEntries = SqlSchema.findAll({
 
     return Database.use((db) =>
       db
-        .insert(claudeSessionEntries)
+        .insert(claudeSessionEntry)
         .values(
           entries.map(({ entry, blobKeys, blobBytes }) => ({
             conversationId,
@@ -189,7 +189,7 @@ const insertEntries = SqlSchema.findAll({
             blobBytes: blobKeys.length === 0 ? null : blobBytes,
           })),
         )
-        .returning({ id: claudeSessionEntries.id, entryUuid: claudeSessionEntries.entryUuid }),
+        .returning({ id: claudeSessionEntry.id, entryUuid: claudeSessionEntry.entryUuid }),
     );
   },
 });
@@ -200,10 +200,10 @@ const resolveCompaction = SqlSchema.void({
     Effect.flatMap(
       SqlClient.SqlClient,
       (client) => client`
-        update claude_session_entries compaction set resume_from = (
+        update claude_session_entry compaction set resume_from = (
           select case when count(distinct kept.entry_uuid) = ${preserved.length}
             then least(compaction.id, min(kept.id)) end
-          from claude_session_entries kept
+          from claude_session_entry kept
           where kept.conversation_id = compaction.conversation_id
             and (kept.project_key = compaction.project_key
               or (compaction.project_key = ${CLOUD_PROJECT_KEY.CANONICAL}
@@ -233,7 +233,7 @@ const findResumeStart = SqlSchema.findOneOption({
           projectKey,
           (key) => client`(
             select stored.id, stored.resume_from::text as "resumeFrom"
-              from claude_session_entries stored
+              from claude_session_entry stored
               where stored.conversation_id = ${conversationId}
                 and stored.project_key = ${key} and stored.session_id = ${sessionId}
                 and stored.subpath is null
@@ -252,17 +252,17 @@ const findEntries = SqlSchema.findAll({
   execute: ({ userId, conversationId, projectKey, sessionId, subpath }) =>
     Database.use((db) =>
       db
-        .select({ entry: claudeSessionEntries.entry, blobKeys: claudeSessionEntries.blobKeys })
-        .from(claudeSessionEntries)
-        .innerJoin(conversations, eq(conversations.id, claudeSessionEntries.conversationId))
+        .select({ entry: claudeSessionEntry.entry, blobKeys: claudeSessionEntry.blobKeys })
+        .from(claudeSessionEntry)
+        .innerJoin(conversations, eq(conversations.id, claudeSessionEntry.conversationId))
         .where(
           and(
             ownConversation(userId, conversationId),
             sessionRows(conversationId, projectKey, sessionId),
-            sql`${claudeSessionEntries.subpath} is not distinct from ${subpath}`,
+            sql`${claudeSessionEntry.subpath} is not distinct from ${subpath}`,
           ),
         )
-        .orderBy(asc(claudeSessionEntries.id)),
+        .orderBy(asc(claudeSessionEntry.id)),
     ),
 });
 
@@ -272,18 +272,18 @@ const findEntryOfUuid = SqlSchema.findOneOption({
   execute: ({ userId, conversationId, uuid }) =>
     Database.use((db) =>
       db
-        .select({ entry: claudeSessionEntries.entry, blobKeys: claudeSessionEntries.blobKeys })
-        .from(claudeSessionEntries)
-        .innerJoin(conversations, eq(conversations.id, claudeSessionEntries.conversationId))
+        .select({ entry: claudeSessionEntry.entry, blobKeys: claudeSessionEntry.blobKeys })
+        .from(claudeSessionEntry)
+        .innerJoin(conversations, eq(conversations.id, claudeSessionEntry.conversationId))
         .where(
           and(
             ownConversation(userId, conversationId),
-            eq(claudeSessionEntries.conversationId, conversationId),
-            isNull(claudeSessionEntries.subpath),
-            eq(claudeSessionEntries.entryUuid, uuid),
+            eq(claudeSessionEntry.conversationId, conversationId),
+            isNull(claudeSessionEntry.subpath),
+            eq(claudeSessionEntry.entryUuid, uuid),
           ),
         )
-        .orderBy(desc(claudeSessionEntries.id))
+        .orderBy(desc(claudeSessionEntry.id))
         .limit(1),
     ),
 });
@@ -312,7 +312,7 @@ const findPage = SqlSchema.findAll({
           projectKey,
           (key) => client`(
             select stored.id, stored.entry, stored.blob_keys, stored.blob_bytes
-              from claude_session_entries stored
+              from claude_session_entry stored
               where stored.conversation_id = ${conversationId}
                 and stored.project_key = ${key} and stored.session_id = ${sessionId}
                 and ${ofSubpath}
@@ -355,21 +355,21 @@ const findSessions = SqlSchema.findAll({
   Result: Schema.Struct({ sessionId: Schema.String, mtime: Schema.Date }),
   execute: ({ userId, conversationId, projectKey }) =>
     Database.use((db) => {
-      const mtime = max(claudeSessionEntries.createdAt);
+      const mtime = max(claudeSessionEntry.createdAt);
 
       return db
-        .select({ sessionId: claudeSessionEntries.sessionId, mtime })
-        .from(claudeSessionEntries)
-        .innerJoin(conversations, eq(conversations.id, claudeSessionEntries.conversationId))
+        .select({ sessionId: claudeSessionEntry.sessionId, mtime })
+        .from(claudeSessionEntry)
+        .innerJoin(conversations, eq(conversations.id, claudeSessionEntry.conversationId))
         .where(
           and(
             ownConversation(userId, conversationId),
-            eq(claudeSessionEntries.conversationId, conversationId),
+            eq(claudeSessionEntry.conversationId, conversationId),
             matchesProjectKey(projectKey),
-            isNull(claudeSessionEntries.subpath),
+            isNull(claudeSessionEntry.subpath),
           ),
         )
-        .groupBy(claudeSessionEntries.sessionId)
+        .groupBy(claudeSessionEntry.sessionId)
         .orderBy(desc(mtime));
     }),
 });
@@ -379,11 +379,11 @@ const deleteEntries = SqlSchema.void({
   execute: ({ userId, conversationId, projectKey, sessionId, subpath }) =>
     Database.use((db) =>
       db
-        .delete(claudeSessionEntries)
+        .delete(claudeSessionEntry)
         .where(
           and(
             sessionRows(conversationId, projectKey, sessionId),
-            subpath === null ? undefined : eq(claudeSessionEntries.subpath, subpath),
+            subpath === null ? undefined : eq(claudeSessionEntry.subpath, subpath),
             sql`exists (select 1 from ${conversations} where ${ownConversation(userId, conversationId)})`,
           ),
         ),
@@ -396,14 +396,14 @@ const findSubkeys = SqlSchema.findAll({
   execute: ({ userId, conversationId, projectKey, sessionId }) =>
     Database.use((db) =>
       db
-        .selectDistinct({ subpath: sql<string>`${claudeSessionEntries.subpath}` })
-        .from(claudeSessionEntries)
-        .innerJoin(conversations, eq(conversations.id, claudeSessionEntries.conversationId))
+        .selectDistinct({ subpath: sql<string>`${claudeSessionEntry.subpath}` })
+        .from(claudeSessionEntry)
+        .innerJoin(conversations, eq(conversations.id, claudeSessionEntry.conversationId))
         .where(
           and(
             ownConversation(userId, conversationId),
             sessionRows(conversationId, projectKey, sessionId),
-            isNotNull(claudeSessionEntries.subpath),
+            isNotNull(claudeSessionEntry.subpath),
           ),
         ),
     ),
@@ -429,37 +429,37 @@ const copyEntries = SqlSchema.void({
     upTo,
   }) =>
     Database.use((db) =>
-      db.insert(claudeSessionEntries).select((qb) =>
+      db.insert(claudeSessionEntry).select((qb) =>
         qb
           .select({
             conversationId: sql<string>`${conversationId}::uuid`.as("conversation_id"),
             projectKey:
               projectKey === null
-                ? claudeSessionEntries.projectKey
-                : sql<string>`case when ${inArray(claudeSessionEntries.projectKey, [...keptProjects])} then ${claudeSessionEntries.projectKey} else ${projectKey}::text end`.as(
+                ? claudeSessionEntry.projectKey
+                : sql<string>`case when ${inArray(claudeSessionEntry.projectKey, [...keptProjects])} then ${claudeSessionEntry.projectKey} else ${projectKey}::text end`.as(
                     "project_key",
                   ),
-            sessionId: claudeSessionEntries.sessionId,
-            subpath: claudeSessionEntries.subpath,
-            entry: claudeSessionEntries.entry,
-            opens: claudeSessionEntries.opens,
-            resumeRole: claudeSessionEntries.resumeRole,
-            entryUuid: claudeSessionEntries.entryUuid,
-            blobKeys: claudeSessionEntries.blobKeys,
-            blobBytes: claudeSessionEntries.blobBytes,
-            createdAt: claudeSessionEntries.createdAt,
+            sessionId: claudeSessionEntry.sessionId,
+            subpath: claudeSessionEntry.subpath,
+            entry: claudeSessionEntry.entry,
+            opens: claudeSessionEntry.opens,
+            resumeRole: claudeSessionEntry.resumeRole,
+            entryUuid: claudeSessionEntry.entryUuid,
+            blobKeys: claudeSessionEntry.blobKeys,
+            blobBytes: claudeSessionEntry.blobBytes,
+            createdAt: claudeSessionEntry.createdAt,
           })
-          .from(claudeSessionEntries)
-          .innerJoin(conversations, eq(conversations.id, claudeSessionEntries.conversationId))
+          .from(claudeSessionEntry)
+          .innerJoin(conversations, eq(conversations.id, claudeSessionEntry.conversationId))
           .where(
             and(
               ownConversation(sourceUserId, sourceConversationId),
-              gt(claudeSessionEntries.id, after),
-              lte(claudeSessionEntries.id, upTo),
+              gt(claudeSessionEntry.id, after),
+              lte(claudeSessionEntry.id, upTo),
             ),
           )
-          .orderBy(asc(claudeSessionEntries.id))
-          .for("share", { of: claudeSessionEntries }),
+          .orderBy(asc(claudeSessionEntry.id))
+          .for("share", { of: claudeSessionEntry }),
       ),
     ),
 });
@@ -477,7 +477,7 @@ const findCopyEnd = SqlSchema.findOne({
       SqlClient.SqlClient,
       (client) => client`
         select max(batch.id)::text as "upTo"
-          from (select entries.id from claude_session_entries entries
+          from (select entries.id from claude_session_entry entries
             inner join conversations on conversations.id = entries.conversation_id
             where conversations.id = ${sourceConversationId}
               and conversations.user_id = ${sourceUserId}
@@ -493,8 +493,8 @@ const deleteCopiedBatch = SqlSchema.findAll({
     Effect.flatMap(
       SqlClient.SqlClient,
       (client) => client`
-        delete from claude_session_entries
-          where id in (select id from claude_session_entries
+        delete from claude_session_entry
+          where (id, created_at) in (select id, created_at from claude_session_entry
             where conversation_id = ${conversationId} limit ${rows})
           returning 1 as deleted`,
     ),
@@ -524,11 +524,11 @@ const guardCopy = SqlSchema.void({
           qb
             .selectDistinct({
               conversationId: sql<string>`${conversationId}::uuid`.as("conversation_id"),
-              sessionId: claudeSessionEntries.sessionId,
+              sessionId: claudeSessionEntry.sessionId,
               createdAt: sql<Date>`now()`.as("created_at"),
             })
-            .from(claudeSessionEntries)
-            .innerJoin(conversations, eq(conversations.id, claudeSessionEntries.conversationId))
+            .from(claudeSessionEntry)
+            .innerJoin(conversations, eq(conversations.id, claudeSessionEntry.conversationId))
             .where(ownConversation(sourceUserId, sourceConversationId)),
         )
         .onConflictDoNothing(),
@@ -574,15 +574,15 @@ const findOpening = SqlSchema.findOneOption({
   execute: ({ userId, conversationId, sessionId }) =>
     Database.use((db) =>
       db
-        .select({ id: claudeSessionEntries.id })
-        .from(claudeSessionEntries)
-        .innerJoin(conversations, eq(conversations.id, claudeSessionEntries.conversationId))
+        .select({ id: claudeSessionEntry.id })
+        .from(claudeSessionEntry)
+        .innerJoin(conversations, eq(conversations.id, claudeSessionEntry.conversationId))
         .where(
           and(
             ownConversation(userId, conversationId),
-            eq(claudeSessionEntries.conversationId, conversationId),
-            eq(claudeSessionEntries.sessionId, sessionId),
-            eq(claudeSessionEntries.opens, true),
+            eq(claudeSessionEntry.conversationId, conversationId),
+            eq(claudeSessionEntry.sessionId, sessionId),
+            eq(claudeSessionEntry.opens, true),
             sql`not exists (select 1 from ${claudeBrokenSessions} where ${and(
               eq(claudeBrokenSessions.conversationId, conversationId),
               eq(claudeBrokenSessions.sessionId, sessionId),
@@ -929,4 +929,17 @@ export function oldestUnnamedSessionBlobAt(before: Date): EntryEffect<Option.Opt
     ),
     (rows) => Option.fromNullishOr(rows[0]?.oldest),
   );
+}
+
+export function releaseSessionBlobsOf(partition: string): EntryEffect<void> {
+  return Effect.flatMap(
+    SqlClient.SqlClient,
+    (client) => client`
+      update claude_session_blob set refs = greatest(refs - named.entries, 0)
+        from (select key, count(distinct id)::int as entries
+          from ${client(partition)} cross join lateral unnest(blob_keys) key
+          where blob_keys is not null
+          group by key) named
+        where claude_session_blob.key = named.key`,
+  ).pipe(Effect.asVoid);
 }

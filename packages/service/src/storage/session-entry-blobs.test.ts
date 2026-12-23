@@ -9,7 +9,7 @@ import {
   loadSessionEntryPage,
   type SessionEntry,
 } from "@repo/database/models/claude-session-entries";
-import { claudeSessionEntries } from "@repo/database/schemas";
+import { claudeSessionEntry } from "@repo/database/schemas";
 import {
   getTestDB,
   openAccount,
@@ -68,9 +68,9 @@ const appendedAndLoaded = (userId: string, conversationId: string, entry: Sessio
 
     const [row] = yield* Effect.flatMap(Database, (db) =>
       db
-        .select({ entry: claudeSessionEntries.entry })
-        .from(claudeSessionEntries)
-        .where(eq(claudeSessionEntries.conversationId, conversationId)),
+        .select({ entry: claudeSessionEntry.entry })
+        .from(claudeSessionEntry)
+        .where(eq(claudeSessionEntry.conversationId, conversationId)),
     );
 
     return {
@@ -106,7 +106,7 @@ const insertedEntry = (
   blobBytes: number,
 ) =>
   Effect.flatMap(Database, (db) =>
-    db.insert(claudeSessionEntries).values({
+    db.insert(claudeSessionEntry).values({
       conversationId,
       ...KEY,
       entry,

@@ -1,6 +1,8 @@
 import { Duration, Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { type DatabaseServices, inTransaction, type StoreFailure } from "../core/query.js";
+import { releaseSessionBlobsOf } from "./claude-session-entries.js";
+import { runnerLinesWaitIn, tombstoneRunnerLineFilesOf } from "./runner-line-store.js";
 
 type PartitionEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -194,7 +196,25 @@ const syncLogFloorRaised = ({ name }: AgedPartition): PartitionEffect<void> =>
     yield* client`delete from sync_log where txid <= (select max(txid) from ${client(name)})`;
   });
 
-const PARTITIONED_TABLES: readonly PartitionedTable[] = [
+export const PARTITIONED_TABLES: readonly PartitionedTable[] = [
+  {
+    name: "claude_session_entry",
+    period: PARTITION_PERIOD.DAY,
+    retention: Duration.days(35),
+    beforeDrop: ({ name }) => releaseSessionBlobsOf(name),
+  },
+  {
+    name: "runner_line",
+    period: PARTITION_PERIOD.MONTH,
+    retention: Duration.days(90),
+    held: ({ name, to }) =>
+      Effect.tap(runnerLinesWaitIn(name, to), (waiting) =>
+        waiting
+          ? Effect.logError(`a partition past its retention holds waiting runner lines: ${name}`)
+          : Effect.void,
+      ),
+    beforeDrop: ({ name }) => tombstoneRunnerLineFilesOf(name),
+  },
   {
     name: "sync_log",
     period: PARTITION_PERIOD.DAY,

@@ -7,7 +7,7 @@ import { LIVE_COUNT } from "../core/live-statement.js";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentApproval } from "../schemas/agent-approval.js";
-import { claudeSessionEntries } from "../schemas/claude-session-entry.js";
+import { claudeSessionEntry } from "../schemas/claude-session-entry.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
 import { workspaceEnvironmentVariable as variable } from "../schemas/workspace-environment-variable.js";
 
@@ -77,10 +77,10 @@ const COLUMNS_OF: Readonly<Record<ScrubbedStore | CountedStore, StoreColumns>> =
     json: true,
   },
   [COUNTED_STORE.CLAUDE_SESSION_ENTRIES]: {
-    table: claudeSessionEntries,
-    id: claudeSessionEntries.id,
-    conversation: claudeSessionEntries.conversationId,
-    content: claudeSessionEntries.entry,
+    table: claudeSessionEntry,
+    id: claudeSessionEntry.id,
+    conversation: claudeSessionEntry.conversationId,
+    content: claudeSessionEntry.entry,
     json: true,
   },
 };

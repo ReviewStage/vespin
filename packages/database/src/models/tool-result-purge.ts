@@ -5,7 +5,7 @@ import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { attachment } from "../schemas/attachment.js";
-import { claudeSessionEntries } from "../schemas/claude-session-entry.js";
+import { claudeSessionEntry } from "../schemas/claude-session-entry.js";
 import { conversations, messages } from "../schemas/storage.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
 
@@ -119,15 +119,13 @@ const findMarkedConversations = SqlSchema.findAll({
   execute: ({ userId, marks }) =>
     Database.use((db) =>
       db
-        .selectDistinct({ conversationId: claudeSessionEntries.conversationId })
-        .from(claudeSessionEntries)
-        .innerJoin(conversations, eq(conversations.id, claudeSessionEntries.conversationId))
+        .selectDistinct({ conversationId: claudeSessionEntry.conversationId })
+        .from(claudeSessionEntry)
+        .innerJoin(conversations, eq(conversations.id, claudeSessionEntry.conversationId))
         .where(
           and(
             eq(conversations.userId, userId),
-            or(
-              ...marks.map((mark) => sql`strpos(${claudeSessionEntries.entry}::text, ${mark}) > 0`),
-            ),
+            or(...marks.map((mark) => sql`strpos(${claudeSessionEntry.entry}::text, ${mark}) > 0`)),
           ),
         ),
     ),
@@ -139,17 +137,17 @@ const deleteSessions = SqlSchema.findAll({
   execute: ({ userId, conversationIds }) =>
     Database.use((db) =>
       db
-        .delete(claudeSessionEntries)
+        .delete(claudeSessionEntry)
         .where(
           and(
-            inArray(claudeSessionEntries.conversationId, conversationIds),
+            inArray(claudeSessionEntry.conversationId, conversationIds),
             sql`exists (select 1 from ${conversations} where ${and(
-              eq(conversations.id, claudeSessionEntries.conversationId),
+              eq(conversations.id, claudeSessionEntry.conversationId),
               eq(conversations.userId, userId),
             )})`,
           ),
         )
-        .returning({ conversationId: claudeSessionEntries.conversationId }),
+        .returning({ conversationId: claudeSessionEntry.conversationId }),
     ),
 });
 

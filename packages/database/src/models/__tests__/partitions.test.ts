@@ -1,8 +1,20 @@
+import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
-import { Duration, Effect } from "effect";
+import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
+import { sql as drizzleSql } from "drizzle-orm";
+import { Duration, Effect, Option } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import { getTestDB } from "../../testing/index.js";
-import { keepPartitions, PARTITION_PERIOD, type PartitionedTable } from "../partitions.js";
+import { Database } from "../../core/query.js";
+import { claudeSessionBlob, claudeSessionEntry } from "../../schemas/claude-session-entry.js";
+import { messages, turns } from "../../schemas/storage.js";
+import { getTestDB, openAccount, openManagerAgent } from "../../testing/index.js";
+import {
+  keepPartitions,
+  PARTITION_PERIOD,
+  PARTITIONED_TABLES,
+  type PartitionedTable,
+} from "../partitions.js";
+import { acceptRunnerLine, queueRunnerLine } from "../runner-line-store.js";
 
 const NOW = Date.UTC(2027, 0, 20, 12);
 
@@ -98,5 +110,84 @@ it.layer(getTestDB())("partition upkeep", (it) => {
           "aged_20270301",
         ]);
       }),
+  );
+});
+
+it.layer(getTestDB())("partitions of session entries and runner lines", (it) => {
+  it.effect("a drop frees what its rows named, and waits for a line whose turn is open", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const db = yield* Database;
+      const userId = yield* openAccount;
+      const { id: agentId, conversationId } = yield* openManagerAgent(userId);
+      const later = drizzleSql<Date>`now() + interval '10 days'`;
+      const entry = { conversationId, projectKey: "project", sessionId: "session", entry: {} };
+
+      yield* db.insert(claudeSessionEntry).values([
+        { ...entry, blobKeys: ["aged", "shared"] },
+        { ...entry, blobKeys: ["shared"] },
+        { ...entry, blobKeys: ["shared"], createdAt: later },
+      ]);
+
+      const lineId = randomUUID();
+      const turnId = randomUUID();
+      yield* db.insert(turns).values({
+        id: turnId,
+        userId,
+        conversationId,
+        origin: TURN_ORIGIN.TYPED,
+        status: TURN_STATUS.QUEUED,
+      });
+      yield* db.insert(messages).values({
+        userId,
+        conversationId,
+        seq: 1,
+        clientId: lineId,
+        role: "user",
+        parts: [],
+        placedAt: new Date(0),
+        turnId,
+      });
+      yield* queueRunnerLine(userId, { agentId, launch: 1, text: "config" });
+      yield* queueRunnerLine(userId, {
+        agentId,
+        launch: 1,
+        text: "waiting",
+        lineId,
+        files: [{ path: "a.txt", mode: 0o644, blobKey: "file", byteCount: 1 }],
+      });
+
+      const [entries] = yield* partitionsOf("claude_session_entry");
+      const [lines] = yield* partitionsOf("runner_line");
+
+      const upkeepIn = (days: number, table: string) =>
+        Effect.flatMap(
+          sql<{ readonly at: string }>`
+            select (extract(epoch from now() + ${days} * interval '1 day') * 1000)::bigint::text as at`,
+          (rows) =>
+            keepPartitions(
+              Number(rows[0]?.at),
+              PARTITIONED_TABLES.filter(({ name }) => name === table),
+            ),
+        );
+
+      expect((yield* upkeepIn(41, "claude_session_entry")).dropped).toContain(entries);
+      expect(
+        yield* db
+          .select({ key: claudeSessionBlob.key, refs: claudeSessionBlob.refs })
+          .from(claudeSessionBlob)
+          .orderBy(claudeSessionBlob.key),
+      ).toEqual([
+        { key: "aged", refs: 0 },
+        { key: "shared", refs: 1 },
+      ]);
+
+      expect((yield* upkeepIn(130, "runner_line")).held).toEqual([lines]);
+      expect(Option.isNone(yield* acceptRunnerLine(userId, agentId, lineId))).toBe(true);
+      expect((yield* upkeepIn(130, "runner_line")).dropped).toContain(lines);
+      expect(yield* sql`select key from attachment_blob_tombstone where key = 'file'`).toEqual([
+        { key: "file" },
+      ]);
+    }),
   );
 });

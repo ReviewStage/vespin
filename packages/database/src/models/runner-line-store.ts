@@ -659,6 +659,43 @@ export function retireIdleRunner(
   );
 }
 
+const findWaitingIn = SqlSchema.findOneOption({
+  Request: Schema.Struct({ partition: Schema.String, to: Schema.Date }),
+  Result: Schema.Struct({ seq: Schema.Number }),
+  execute: ({ partition, to }) =>
+    Database.use((db) =>
+      db
+        .select({ seq: runnerLine.seq })
+        .from(runnerLine)
+        .where(
+          and(
+            sql`${runnerLine}.tableoid = to_regclass(${partition})`,
+            lt(runnerLine.createdAt, to),
+            isNotNull(runnerLine.lineId),
+            isNull(runnerLine.acceptedAt),
+            awaitsOpenTurn(),
+          ),
+        )
+        .limit(1),
+    ),
+});
+
+export function runnerLinesWaitIn(partition: string, to: Date): RunnerLineEffect<boolean> {
+  return Effect.map(findWaitingIn({ partition, to }), Option.isSome);
+}
+
+export function tombstoneRunnerLineFilesOf(partition: string): RunnerLineEffect<void> {
+  return Effect.flatMap(
+    SqlClient.SqlClient,
+    (client) => client`
+      insert into attachment_blob_tombstone (key)
+        select distinct file ->> 'blobKey'
+          from ${client(partition)} cross join lateral jsonb_array_elements(files) file
+          where files is not null and file ->> 'blobKey' is not null
+        on conflict (key) do nothing`,
+  ).pipe(Effect.asVoid);
+}
+
 export function queueRunnerLine(
   userId: string,
   line: {

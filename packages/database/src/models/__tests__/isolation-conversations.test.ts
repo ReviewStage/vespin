@@ -23,7 +23,7 @@ import { expect } from "vitest";
 import { Database } from "../../core/query.js";
 import { agentRead } from "../../schemas/agent-read.js";
 import { user } from "../../schemas/auth.js";
-import { claudeSessionEntries } from "../../schemas/claude-session-entry.js";
+import { claudeSessionEntry } from "../../schemas/claude-session-entry.js";
 import { runnerLine } from "../../schemas/runner-line.js";
 import { conversations, messages, turns } from "../../schemas/storage.js";
 import {
@@ -575,7 +575,7 @@ it.layer(getTestDB())(
               yield* listSessionEntrySubkeys(owner.userId, owner.conversationId, instaboxMain),
             ).toEqual(["subagents/agent-1"]);
 
-            yield* (yield* Database).insert(claudeSessionEntries).values({
+            yield* (yield* Database).insert(claudeSessionEntry).values({
               conversationId: owner.conversationId,
               projectKey: instaboxProject,
               sessionId: legacySession,
@@ -625,7 +625,7 @@ it.layer(getTestDB())(
             const legacySession = randomUUID();
             const uuids = Array.from({ length: 8000 }, (_, at) => `long-${at}`);
 
-            yield* (yield* Database).insert(claudeSessionEntries).values(
+            yield* (yield* Database).insert(claudeSessionEntry).values(
               uuids.map((uuid, at) => ({
                 conversationId: owner.conversationId,
                 projectKey: at % 2 === 0 ? "-data-workspace-repository" : PROJECT,
