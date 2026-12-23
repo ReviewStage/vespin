@@ -49,6 +49,7 @@ const turnsWritten = (
           origin: TURN_ORIGIN.TYPED,
           status,
           queuedAt: at,
+          startedAt: status === TURN_STATUS.QUEUED ? null : at,
           settledAt: status === TURN_STATUS.SETTLED ? at : null,
         };
       }),

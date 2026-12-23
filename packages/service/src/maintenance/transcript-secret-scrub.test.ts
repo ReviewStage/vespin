@@ -173,6 +173,7 @@ it.layer(getTestDB())("the one-off scrub of workspace secrets in stored transcri
             conversationId: mine.conversationId,
             origin: TURN_ORIGIN.TYPED,
             status: TURN_STATUS.FAILED,
+            settledAt: new Date(),
             failureDetail: `exit 1: token ${SECRET} refused`,
           })
           .returning({ id: turns.id });

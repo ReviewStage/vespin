@@ -60,6 +60,7 @@ async function insertTurn(
     origin: TURN_ORIGIN.TYPED,
     status: TURN_STATUS.SETTLED,
     queuedAt: NOW,
+    settledAt: NOW,
     ...row,
   });
 }

@@ -242,6 +242,7 @@ async function insertTestTurn(userId: string, conversationId: string): Promise<s
     conversationId,
     origin: TURN_ORIGIN.TYPED,
     status: TURN_STATUS.SETTLED,
+    settledAt: new Date(),
     responseIds: ["resp_1"],
     usage: { inputTokens: 1, outputTokens: 2, cachedInputTokens: 0, reasoningTokens: 0 },
   });

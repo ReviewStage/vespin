@@ -6,6 +6,8 @@ import {
   type MessageRole,
   type StoredMessageMetadata,
   TURN_OPEN,
+  TURN_STATUS,
+  TURN_TERMINAL,
   type TurnOrigin,
   type TurnStatus,
 } from "@repo/wire";
@@ -15,6 +17,7 @@ import {
   type AnyPgColumn,
   bigint,
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -148,6 +151,10 @@ export interface StoredTurnUsage extends RunUsage {
   readonly byModel?: readonly RunModelUsage[];
 }
 
+const CANCELED_NEXT_SPELLING = "canceled";
+
+const TURN_ENDED_STORED = [...TURN_TERMINAL, CANCELED_NEXT_SPELLING];
+
 export const turns = pgTable(
   "turns",
   {
@@ -202,6 +209,22 @@ export const turns = pgTable(
       .where(
         sql`${table.status} in (${sql.raw(TURN_OPEN.map((status) => `'${status}'`).join(", "))})`,
       ),
+    check(
+      "turns_ended_settled",
+      sql`(${table.status} in (${sql.join(TURN_ENDED_STORED.map(literal), sql`, `)})) = (${table.settledAt} is not null)`,
+    ),
+    check(
+      "turns_running_started",
+      sql`${table.status} <> ${literal(TURN_STATUS.RUNNING)} or ${table.startedAt} is not null`,
+    ),
+    check(
+      "turns_cancel_key_requested",
+      sql`${table.cancelRequestKey} is null or ${table.cancelRequestedAt} is not null`,
+    ),
+    check(
+      "turns_canceler_requested",
+      sql`${table.cancelRequestedBy} is null or ${table.cancelRequestedAt} is not null`,
+    ),
   ],
 );
 

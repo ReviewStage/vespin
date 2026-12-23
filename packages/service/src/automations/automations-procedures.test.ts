@@ -654,6 +654,7 @@ it.layer(getTestDB())("the automation routes", (it) => {
             conversationId: agent.conversationId,
             origin: TURN_ORIGIN.TYPED,
             status: TURN_STATUS.FAILED,
+            settledAt: new Date(),
             failure: TURN_FAILURE.MODEL,
             failureDetail: `checkout: ${CODER_REFUSAL.NOT_REACHABLE}`,
           }),
