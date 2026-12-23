@@ -38,6 +38,7 @@ import { SOUND_WHEN, type SoundWhen } from "@repo/settings";
 import type { CompletionSound } from "@repo/wire/app-settings";
 import { Clock, Context, Duration, Effect, FiberHandle, type Scope, Stream } from "effect";
 import type { AppInboxSlice, AppInboxWaitingItem } from "./app-state.js";
+import { defectReported } from "./defect-reported.js";
 import type { ListMove } from "./list-moves.js";
 
 const UNNAMED_PUSHES_KEPT = 2;
@@ -663,18 +664,14 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
         if (reader === undefined) return letGo;
 
         const look = (answer: AgentAccountInboxAnswerView) =>
-          Effect.catchDefect(
+          defectReported(
             Effect.suspend(() => {
               if (dependencies.signedInAs() !== reader || "failure" in answer) return Effect.void;
 
               return observeWaiting(answer);
             }),
-            (defect) =>
-              Effect.sync(() =>
-                report(
-                  `the inbox answer could not be noted: ${defect instanceof Error ? defect.message : String(defect)}`,
-                ),
-              ),
+            "the inbox answer could not be noted",
+            report,
           );
 
         return Effect.andThen(letGo, Stream.runForEach(dependencies.followAccountInbox(), look));
@@ -859,35 +856,27 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
 
     yield* Effect.forkScoped(
       Stream.runForEach(dependencies.inboxFeed, (next) =>
-        Effect.catchDefect(
+        defectReported(
           Effect.suspend(() => {
             feed = next;
 
             return rebadge;
           }),
-          (defect) =>
-            Effect.sync(() =>
-              report(
-                `the Inbox feed could not be counted: ${defect instanceof Error ? defect.message : String(defect)}`,
-              ),
-            ),
+          "the Inbox feed could not be counted",
+          report,
         ),
       ),
     );
     yield* Effect.forkScoped(
       Stream.runForEach(dependencies.remindsLater ? dependencies.later : Stream.never, (next) =>
-        Effect.catchDefect(
+        defectReported(
           Effect.suspend(() => {
             later = next;
 
             return rebadge;
           }),
-          (defect) =>
-            Effect.sync(() =>
-              report(
-                `the Later items could not be watched: ${defect instanceof Error ? defect.message : String(defect)}`,
-              ),
-            ),
+          "the Later items could not be watched",
+          report,
         ),
       ),
     );
