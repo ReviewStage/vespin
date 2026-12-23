@@ -23,6 +23,7 @@ import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { account, user } from "@repo/database/schemas/auth";
+import { githubMentionAgent } from "@repo/database/schemas/github-mention";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
@@ -829,6 +830,15 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         expect(posted.path).toBe("/41/comments");
         expect(JSON.parse(posted.body).body).toContain(
           `Pushed with [redacted] after curl -H "Authorization: [redacted] passed.\n\nThe fix is in [expiry.ts](${link}), as ${pull} did.\n\n[Open in `,
+        );
+        assert.deepEqual(
+          yield* Database.use((db) =>
+            db
+              .select({ posted: githubMentionAgent.postedTurnUuid })
+              .from(githubMentionAgent)
+              .where(eq(githubMentionAgent.agentId, agent.id)),
+          ),
+          [{ posted: turnId }],
         );
       }),
   );

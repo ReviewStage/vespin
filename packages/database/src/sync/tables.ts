@@ -889,7 +889,11 @@ export const slackAgentThreadSync = defineSyncTable(slackAgentThread, {
       ],
     },
   ],
-  ignore: [slackAgentThread.activeAt, slackAgentThread.postedTurnId],
+  ignore: [
+    slackAgentThread.activeAt,
+    slackAgentThread.postedTurnId,
+    slackAgentThread.postedTurnUuid,
+  ],
   log: LOG.ROWS,
   logUpdatesOf: [slackAgentThread.agentId, slackAgentThread.chatRoot],
   logKey: [slackAgentThread.agentId, slackAgentThread.chatRoot],

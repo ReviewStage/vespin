@@ -198,6 +198,7 @@
     "./schemas/github-connect-intent": "./src/schemas/github-connect-intent.js",
     "./schemas/github-install-intent": "./src/schemas/github-install-intent.js",
     "./schemas/github-installation": "./src/schemas/github-installation.js",
+    "./schemas/github-mention": "./src/schemas/github-mention.js",
     "./schemas/inbox": "./src/schemas/inbox.js",
     "./schemas/attachment": "./src/schemas/attachment.js",
     "./schemas/comment-thread-read": "./src/schemas/comment-thread-read.js",

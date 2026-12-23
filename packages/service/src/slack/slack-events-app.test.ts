@@ -2541,6 +2541,15 @@ it.layer(SUITE)("our Slack route", (it) => {
 
       assert.deepEqual(posted(sharedCalls.slice(sharedPosts)), []);
       assert.deepEqual(posted(ownCalls), [["C0001", "1700000009.000100"]]);
+      assert.deepEqual(
+        yield* Database.use((db) =>
+          db
+            .select({ posted: slackAgentThread.postedTurnUuid })
+            .from(slackAgentThread)
+            .where(eq(slackAgentThread.agentId, manager.id)),
+        ),
+        [{ posted: turnId }],
+      );
     });
   });
 
