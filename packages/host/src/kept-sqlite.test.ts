@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type StoredKind, syncedCollection } from "@repo/sync";
 import { BasicIndex, createLiveQueryCollection, IR, type LoadSubsetOptions } from "@tanstack/db";
@@ -1004,9 +1004,9 @@ it.effect(
 
       const reopened = yield* storeAt(file);
 
-      assert.deepEqual(
-        { logged, kept: yield* drawnFrom(reopened, DRAWN) },
-        { logged: 1_000, kept: [...rows.keys()].sort() },
-      );
+      expect({ logged, kept: yield* drawnFrom(reopened, DRAWN) }).toEqual({
+        logged: 1_000,
+        kept: [...rows.keys()].sort(),
+      });
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
 );
