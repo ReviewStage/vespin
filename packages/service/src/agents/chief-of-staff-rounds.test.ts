@@ -292,3 +292,11 @@ it.layer(services)("a Chief of Staff's rounds", (it) => {
     ),
   );
 });
+
+it("includes hold-back, upcoming dates and waiting replies, and direct-link grounding in both round prompts", () => {
+  for (const prompt of [ROUND_PROMPT.ROUND, ROUND_PROMPT.MORNING]) {
+    expect(prompt).toContain("upcoming dates, deadlines, and replies they're waiting on");
+    expect(prompt).toContain("Hold back while your last proactive offer is still unanswered");
+    expect(prompt).toContain("state what prompted it with a direct link");
+  }
+});
