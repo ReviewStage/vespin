@@ -2,7 +2,7 @@ import { queryBuilder } from "@repo/database/core/query";
 import { AGENT_BRIEF_OF_ROW } from "@repo/database/models/agent-store";
 import {
   AUTOMATION_COLUMNS,
-  automationReadableBy,
+  automationReachedBy,
   readAutomation,
 } from "@repo/database/models/automation-store";
 import { agentVisibleTo } from "@repo/database/models/workspace-store";
@@ -291,7 +291,7 @@ export const automationsRead = bindLiveRead(AUTOMATIONS_READ, {
             .leftJoin(agentTable, and(eq(agentTable.id, lastRun.agentId), agentVisibleTo(userId)))
             .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
             .leftJoinLateral(latest, sql`true`)
-            .where(and(automationReadableBy(userId), eq(automation.organizationId, workspaceId))),
+            .where(and(automationReachedBy(userId), eq(automation.organizationId, workspaceId))),
       ),
     };
   },
@@ -303,7 +303,7 @@ export const automationWorkspaceRunsRead = bindLiveRead(AUTOMATION_WORKSPACE_RUN
   reads: AUTOMATION_READS,
   topics: ({ workspaceId }) => [[TOPIC.WORKSPACE_AUTOMATIONS, workspaceId]],
   statements: ({ userId, workspaceId }) => {
-    const readable = and(automationReadableBy(userId), eq(automation.organizationId, workspaceId));
+    const readable = and(automationReachedBy(userId), eq(automation.organizationId, workspaceId));
 
     const newest = queryBuilder
       .select({ id: automationRun.id })
@@ -403,7 +403,7 @@ export const automationRunsRead = bindLiveRead(AUTOMATION_RUNS_READ, {
             .where(
               and(
                 eq(automation.id, id),
-                automationReadableBy(userId),
+                automationReachedBy(userId),
                 inArray(automationRun.id, newest),
               ),
             ),

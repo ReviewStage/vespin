@@ -207,19 +207,6 @@ export type AutomationRunOutcome =
 
 const AutomationKeySchema = Schema.Struct({ userId: Schema.String, id: Schema.String });
 
-export const AUTOMATION_ACCESS = {
-  READ: "read",
-  CHANGE: "change",
-  TOGGLE: "toggle",
-  RUN: "run",
-  DELETE: "delete",
-  TAKE_OVER: "take-over",
-} as const;
-
-export type AutomationAccess = (typeof AUTOMATION_ACCESS)[keyof typeof AUTOMATION_ACCESS];
-
-const automationAccessSchema = Schema.Literals(Object.values(AUTOMATION_ACCESS));
-
 function memberOfAutomationWorkspace(
   userId: string | typeof automation.userId,
   managing = false,
@@ -285,25 +272,20 @@ function privateAutomationReadableBy(userId: string | typeof automation.userId):
   return sql`((${isNull(automation.privateManagerId)} or ${managerJoined}) and (${isNull(automation.targetAgentId)} or ${targetReadable}))`;
 }
 
-function allowedTo(userId: string, access: AutomationAccess, id?: string): SQL | undefined {
-  const rule =
-    access === AUTOMATION_ACCESS.TAKE_OVER
-      ? and(
-          memberOfAutomationWorkspace(userId, true),
-          not(memberOfAutomationWorkspace(automation.userId)),
-        )
-      : undefined;
-
+export function automationReachedBy(userId: string, id?: string): SQL | undefined {
   return and(
     id === undefined ? undefined : eq(automation.id, id),
     memberOfAutomationWorkspace(userId),
     privateAutomationReadableBy(userId),
-    rule,
   );
 }
 
-export function automationReadableBy(userId: string): SQL | undefined {
-  return allowedTo(userId, AUTOMATION_ACCESS.READ);
+function automationTakenOverBy(userId: string, id: string): SQL | undefined {
+  return and(
+    automationReachedBy(userId, id),
+    memberOfAutomationWorkspace(userId, true),
+    not(memberOfAutomationWorkspace(automation.userId)),
+  );
 }
 
 function triggerColumns(
@@ -393,7 +375,7 @@ const findAutomations = findRows({
         .from(automation)
         .where(
           and(
-            allowedTo(userId, AUTOMATION_ACCESS.READ),
+            automationReachedBy(userId),
             organizationId === null ? undefined : eq(automation.organizationId, organizationId),
           ),
         )
@@ -402,21 +384,17 @@ const findAutomations = findRows({
 });
 
 const findAutomation = findRowOption({
-  Request: Schema.Struct({ ...AutomationKeySchema.fields, access: automationAccessSchema }),
+  Request: AutomationKeySchema,
   decode: AUTOMATION_ROW_DECODERS,
-  execute: ({ userId, id, access }) =>
+  execute: ({ userId, id }) =>
     Database.use((db) =>
-      db
-        .select(AUTOMATION_COLUMNS)
-        .from(automation)
-        .where(allowedTo(userId, access, id)),
+      db.select(AUTOMATION_COLUMNS).from(automation).where(automationReachedBy(userId, id)),
     ),
 });
 
 const writeAutomation = findRowOption({
   Request: Schema.Struct({
     ...AutomationKeySchema.fields,
-    access: automationAccessSchema,
     name: Schema.optionalKey(Schema.String),
     enabled: Schema.optionalKey(Schema.Boolean),
     trigger: Schema.optionalKey(automationTriggerSchema),
@@ -434,7 +412,7 @@ const writeAutomation = findRowOption({
     now: Schema.Date,
   }),
   decode: AUTOMATION_ROW_DECODERS,
-  execute: ({ userId, id, access, now, trigger, nextRunAt, webhookSecretHash, ...changes }) =>
+  execute: ({ userId, id, now, trigger, nextRunAt, webhookSecretHash, ...changes }) =>
     Database.use((db) =>
       db
         .update(automation)
@@ -448,7 +426,7 @@ const writeAutomation = findRowOption({
             : triggerColumns(trigger, nextRunAt, webhookSecretHash)),
           updatedAt: now,
         })
-        .where(allowedTo(userId, access, id))
+        .where(automationReachedBy(userId, id))
         .returning(COMMITTED_AUTOMATION_COLUMNS),
     ),
 });
@@ -467,7 +445,7 @@ const writeTakenOver = findRowOption({
           runsOnDeviceId: null,
           updatedAt: now,
         })
-        .where(allowedTo(userId, AUTOMATION_ACCESS.TAKE_OVER, id))
+        .where(automationTakenOverBy(userId, id))
         .returning(COMMITTED_AUTOMATION_COLUMNS),
     ),
 });
@@ -479,7 +457,7 @@ const removeAutomation = SqlSchema.findAll({
     Database.use((db) =>
       db
         .delete(automation)
-        .where(allowedTo(userId, AUTOMATION_ACCESS.DELETE, id))
+        .where(automationReachedBy(userId, id))
         .returning({ id: automation.id, txid: CURRENT_TXID }),
     ),
 });
@@ -534,7 +512,7 @@ function historyOf(userId: string, automationId: string): SQL {
     queryBuilder
       .select({ id: automation.id })
       .from(automation)
-      .where(allowedTo(userId, AUTOMATION_ACCESS.READ, automationId)),
+      .where(automationReachedBy(userId, automationId)),
   );
 }
 
@@ -733,10 +711,7 @@ const findWorkspaceRunsBefore = findRows({
   decode: RUN_ROW_DECODERS,
   execute: ({ userId, workspaceId, before, limit }) =>
     Database.use((db) => {
-      const readable = and(
-        allowedTo(userId, AUTOMATION_ACCESS.READ),
-        eq(automation.organizationId, workspaceId),
-      );
+      const readable = and(automationReachedBy(userId), eq(automation.organizationId, workspaceId));
 
       const cursorReadable = inArray(
         cursorRun.automationId,
@@ -1312,32 +1287,22 @@ export function listAutomations(
 export function readAutomation(
   userId: string,
   id: string,
-  access: AutomationAccess = AUTOMATION_ACCESS.READ,
 ): TaskStoreEffect<Option.Option<Automation>> {
-  return findAutomation({ userId, id, access });
+  return findAutomation({ userId, id });
 }
 
 export function updateAutomation(
   userId: string,
   id: string,
   changes: AutomationChanges,
-  access:
-    | typeof AUTOMATION_ACCESS.CHANGE
-    | typeof AUTOMATION_ACCESS.TOGGLE = AUTOMATION_ACCESS.CHANGE,
 ): TaskStoreEffect<Option.Option<Automation>> {
-  return Effect.map(
-    updateAutomationCommitted(userId, id, changes, access),
-    Option.map(automationOf),
-  );
+  return Effect.map(updateAutomationCommitted(userId, id, changes), Option.map(automationOf));
 }
 
 export function updateAutomationCommitted(
   userId: string,
   id: string,
   changes: AutomationChanges,
-  access:
-    | typeof AUTOMATION_ACCESS.CHANGE
-    | typeof AUTOMATION_ACCESS.TOGGLE = AUTOMATION_ACCESS.CHANGE,
 ): TaskStoreEffect<Option.Option<AutomationCommitted>> {
   return Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
@@ -1345,7 +1310,7 @@ export function updateAutomationCommitted(
     const targets = yield* privateManagerOfTarget(target);
 
     if (targets !== undefined) {
-      const standing = yield* findAutomation({ userId, id, access });
+      const standing = yield* findAutomation({ userId, id });
 
       if (Option.isNone(standing) || standing.value.privateManagerId !== targets) {
         return Option.none();
@@ -1358,7 +1323,6 @@ export function updateAutomationCommitted(
       ...(runsOn === undefined ? undefined : runsOnColumns(runsOn)),
       userId,
       id,
-      access,
       now,
     });
 

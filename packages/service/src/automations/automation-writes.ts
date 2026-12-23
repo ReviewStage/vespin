@@ -2,7 +2,6 @@ import { createHash, randomBytes } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
 import {
-  AUTOMATION_ACCESS,
   type Automation,
   type AutomationChanges,
   type AutomationRunInHistory,
@@ -543,18 +542,11 @@ export const changeAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (asked.takeOver === true) return yield* takenOverAs(userId, standing, asked, source);
   const { changes, webhookSecret } = yield* changesOf(userId, standing, asked);
 
-  const access =
-    runsOn === undefined && Object.keys(asked).every((field) => field === "enabled")
-      ? AUTOMATION_ACCESS.TOGGLE
-      : AUTOMATION_ACCESS.CHANGE;
-
   const written = yield* hostedStoreOrUnavailable(
-    updateAutomationCommitted(
-      userId,
-      standing.id,
-      { ...changes, ...(runsOn === undefined ? undefined : { runsOn }) },
-      access,
-    ),
+    updateAutomationCommitted(userId, standing.id, {
+      ...changes,
+      ...(runsOn === undefined ? undefined : { runsOn }),
+    }),
   );
 
   if (Option.isNone(written)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
