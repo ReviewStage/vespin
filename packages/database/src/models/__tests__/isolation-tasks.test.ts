@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "@effect/vitest";
-import { AGENT_KIND } from "@repo/features/agent-wire";
+import { AGENT_ARCHIVER, AGENT_KIND } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
 import { PAGE_OWNER, PAGE_SHOWER, type PageOwner, type PageShower } from "@repo/features/page-wire";
@@ -23,6 +23,7 @@ import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { organization } from "../../schemas/auth.js";
 import { conversations } from "../../schemas/storage.js";
+import { task } from "../../schemas/task.js";
 import { CONVERSATION_KIND, CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
   getTestDB,
@@ -55,6 +56,7 @@ import {
   createTask,
   createTaskCommittedOnce,
   deleteTask,
+  finishRunTask,
   listTasks,
   nameUntitledTask,
   readTask,
@@ -355,6 +357,34 @@ it.layer(getTestDB())(
               status: TASK_STATUS.DONE,
               priority: TASK_PRIORITY.URGENT,
             });
+          }),
+        );
+      });
+      describe("a settled task", () => {
+        it.effect("names who settled it, whichever way it was settled, and no one once open", () =>
+          Effect.gen(function* () {
+            const { dean, charles, taskId } = yield* openSharedTask;
+            const organizationId = yield* openWorkspace(dean);
+            const byRun = yield* createTask(dean, { organizationId });
+            const settled = yield* createTask(dean, { organizationId, status: TASK_STATUS.DONE });
+            yield* updateTask(charles, taskId, { status: TASK_STATUS.CANCELED });
+            assert.equal(yield* finishRunTask(dean, byRun.id), true);
+
+            const doneByOf = (id: string) =>
+              Effect.map(
+                Database.use((db) =>
+                  db.select({ doneBy: task.doneBy }).from(task).where(eq(task.id, id)),
+                ),
+                ([row]) => row?.doneBy,
+              );
+
+            assert.deepEqual(yield* Effect.forEach([taskId, byRun.id, settled.id], doneByOf), [
+              { by: AGENT_ARCHIVER.MEMBER, userId: charles },
+              { by: AGENT_ARCHIVER.APP, userId: dean },
+              { by: AGENT_ARCHIVER.MEMBER, userId: dean },
+            ]);
+            yield* beginTaskWork(dean, byRun.id);
+            assert.equal(yield* doneByOf(byRun.id), null);
           }),
         );
       });

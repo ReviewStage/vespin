@@ -1,4 +1,5 @@
 import {
+  AGENT_ARCHIVER,
   AGENT_KIND,
   AGENT_MACHINE,
   type AgentMachineKind,
@@ -65,7 +66,7 @@ import { taskPageVersion } from "../schemas/task-page.js";
 import { taskPin } from "../schemas/task-pin.js";
 import { taskRead } from "../schemas/task-read.js";
 import { taskSectionEntry } from "../schemas/task-section.js";
-import { VISIBILITY, type Visibility } from "../storage-vocabulary.js";
+import { STORED_ARCHIVER, VISIBILITY, type Visibility } from "../storage-vocabulary.js";
 import { agentAutomationNameSql } from "./agent-name.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { ArchivedByColumnSchema, FromMessageColumnSchema, InstantColumnSchema } from "./columns.js";
@@ -327,7 +328,7 @@ function readersMark(userId: string): SQL | undefined {
 }
 
 const READER_MARK_COLUMNS = {
-  readThrough: sql<Date>`coalesce(${taskRead.readThrough}, ${task.readThrough}, ${task.createdAt})`,
+  readThrough: sql<Date>`coalesce(${taskRead.readThrough}, ${task.createdAt})`,
   markedUnread: sql<boolean>`coalesce(${taskRead.markedUnread}, false)`,
 };
 
@@ -834,11 +835,17 @@ const TaskInsertSchema = Schema.Struct({
   now: Schema.Date,
 });
 
-function statusColumnsOf(status: TaskStatus, now: Date, doneBy: StoredArchive | undefined) {
+function statusColumnsOf(status: TaskStatus, now: Date, doneBy: StoredArchive) {
   return {
     ...taskStatusColumns(status, now),
-    doneBy: isTaskSettled(status) ? (doneBy ?? null) : null,
+    doneBy: isTaskSettled(status) ? doneBy : null,
   };
+}
+
+function creatorOf(write: typeof TaskInsertSchema.Type): StoredArchive {
+  return write.creatorAgentId === null
+    ? { by: AGENT_ARCHIVER.MEMBER, userId: write.userId }
+    : { by: AGENT_ARCHIVER.AGENT, userId: write.userId, agentId: write.creatorAgentId };
 }
 
 function taskValues(write: typeof TaskInsertSchema.Type) {
@@ -849,7 +856,7 @@ function taskValues(write: typeof TaskInsertSchema.Type) {
     name: write.name,
     number: write.number,
     mode: write.mode,
-    ...statusColumnsOf(write.status, write.now, undefined),
+    ...statusColumnsOf(write.status, write.now, creatorOf(write)),
     priority: write.priority,
     assigneeId: write.assigneeId,
     managerAgentId: write.managerAgentId,
@@ -1645,7 +1652,7 @@ function columnChangesOf(
   standing: TaskRow,
   now: Date,
   movedNumber: number | undefined,
-  doneBy: StoredArchive | undefined,
+  doneBy: StoredArchive,
 ): TaskColumnChanges {
   return {
     ...(changes.name === undefined ? undefined : { name: changes.name }),
@@ -2075,7 +2082,7 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
           locked.value,
           now,
           movedNumber,
-          doneArchive?.archivedBy,
+          doneArchive?.archivedBy ?? { by: AGENT_ARCHIVER.MEMBER, userId },
         );
 
         const { txid: written, ...row } =
@@ -2290,7 +2297,7 @@ export function beginTaskWorkCommitted(
         const { txid } = yield* applyChanges({
           userId,
           taskId,
-          ...statusColumnsOf(TASK_STATUS.IN_PROGRESS, now, undefined),
+          ...statusColumnsOf(TASK_STATUS.IN_PROGRESS, now, { by: AGENT_ARCHIVER.APP, userId }),
         }).pipe(Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)));
 
         yield* taskStatusMoved<never, never, never>(
@@ -2323,7 +2330,7 @@ export function finishRunTask(userId: string, taskId: string): TaskStoreEffect<b
         yield* applyChanges({
           userId,
           taskId,
-          ...statusColumnsOf(TASK_STATUS.DONE, now, undefined),
+          ...statusColumnsOf(TASK_STATUS.DONE, now, { by: AGENT_ARCHIVER.APP, userId }),
         }).pipe(Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)));
 
         return true;
@@ -2359,7 +2366,7 @@ export function archiveAgentOfDoneTask<R = never>(
         if (Option.isNone(locked) || !isTaskSettled(locked.value.status)) return [];
         const archivedBy = locked.value.doneBy;
 
-        if (archivedBy === null) return [];
+        if (archivedBy === null || archivedBy.by === STORED_ARCHIVER.UNKNOWN) return [];
         const now = yield* DateTime.nowAsDate;
         const archived = yield* archivedIdleWithTask(taskId, agentId, { archivedBy, idle }, now);
         yield* settleAgentInboxItems(

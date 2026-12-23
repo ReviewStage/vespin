@@ -51,8 +51,6 @@ const WorkspaceMemberSchema = Schema.Struct({
 
 const EarliestSchema = Schema.Struct({ earliest: Schema.NullOr(Schema.Date) });
 
-const MERGED_AT = sql<number>`(${agentPullRequest.pullRequest}->>'mergedAt')::bigint`;
-
 function ofWorkspace(organizationId: string, member: string | null) {
   return member === null
     ? eq(agentTable.organizationId, organizationId)
@@ -100,8 +98,8 @@ const findMerged = SqlSchema.findAll({
           and(
             ofWorkspace(organizationId, member),
             eq(agentTable.kind, AGENT_KIND.CODER),
-            gte(MERGED_AT, from.getTime()),
-            lt(MERGED_AT, to.getTime()),
+            gte(agentPullRequest.mergedAt, from),
+            lt(agentPullRequest.mergedAt, to),
           ),
         ),
     ),

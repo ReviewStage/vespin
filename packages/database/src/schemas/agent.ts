@@ -5,7 +5,6 @@ import {
 import {
   AGENT_KIND,
   AGENT_MACHINE,
-  type AgentArchiver,
   type AgentAuthor,
   type AgentKind,
   type AgentMachineKind,
@@ -35,7 +34,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { VISIBILITY, type Visibility } from "../storage-vocabulary.js";
+import { type StoredArchiver, VISIBILITY, type Visibility } from "../storage-vocabulary.js";
 import { createdAt, literal, timestamptz } from "./_helpers.js";
 import { accountProviderKey } from "./account-provider-key.js";
 import { organization, user } from "./auth.js";
@@ -78,7 +77,7 @@ export interface StoredStartedFrom {
 }
 
 export interface StoredArchive {
-  readonly by: AgentArchiver;
+  readonly by: StoredArchiver;
   readonly userId: string;
   readonly agentId?: string;
   readonly agentName?: string;

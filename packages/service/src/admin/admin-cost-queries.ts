@@ -11,7 +11,7 @@ import {
   COST_SOURCE,
 } from "@repo/features/admin-cost-wire";
 import type { AdminMetricsScope, AdminMetricsWindow } from "@repo/features/admin-wire";
-import { and, count, eq, gt, gte, isNotNull, type SQLWrapper, sql, sum } from "drizzle-orm";
+import { and, count, eq, gt, gte, isNotNull, sql, sum } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Result, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -49,10 +49,6 @@ function keptAccounts(filter: UsageFilter) {
     keptByScope(filter.scope),
     filter.userId === null ? undefined : eq(user.id, filter.userId),
   );
-}
-
-function utcDayOfEpochMs(epochMs: SQLWrapper) {
-  return sql<string>`to_char(to_timestamp(${epochMs} / 1000.0) at time zone 'UTC', 'YYYY-MM-DD')`;
 }
 
 const parentConversation = alias(conversations, "parent_conversation");
@@ -165,9 +161,7 @@ const findDictationSeconds = SqlSchema.findAll({
     ),
 });
 
-const MERGED_AT = sql<number>`(${agentPullRequest.pullRequest}->>'mergedAt')::bigint`;
-
-const MERGED_DAY = utcDayOfEpochMs(MERGED_AT);
+const MERGED_DAY = sql<string>`to_char(${agentPullRequest.mergedAt} at time zone 'UTC', 'YYYY-MM-DD')`;
 
 const findMergedPullRequests = SqlSchema.findAll({
   Request: UsageFilterSchema,
@@ -183,7 +177,7 @@ const findMergedPullRequests = SqlSchema.findAll({
         .from(agentPullRequest)
         .innerJoin(agentTable, eq(agentTable.id, agentPullRequest.agentId))
         .innerJoin(user, eq(user.id, agentTable.userId))
-        .where(and(gte(MERGED_AT, filter.fetchStart.getTime()), keptAccounts(filter)))
+        .where(and(gte(agentPullRequest.mergedAt, filter.fetchStart), keptAccounts(filter)))
         .groupBy(MERGED_DAY, agentTable.userId),
     ),
 });

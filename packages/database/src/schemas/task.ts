@@ -72,7 +72,6 @@ export const task = pgTable(
     doneBy: jsonb("done_by").$type<StoredArchive>(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
-    readThrough: timestamptz("read_through"),
     fromMessage: jsonb("from_message").$type<FromMessage>(),
   },
   (table) => [
