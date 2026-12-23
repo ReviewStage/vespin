@@ -967,6 +967,7 @@ export function useHeldTaskInbox(input: {
         return {
           ...now,
           ...keptDraft(taken, holdsPicks(now) ? now.revision : item.revision),
+          attachments: [...went.attachments, ...now.attachments],
         };
       });
     },
