@@ -1,17 +1,19 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
-import { getTestDB, openWorkspace } from "../../testing/index.js";
+import { turns } from "../../schemas/storage.js";
+import { getTestDB, openAgentConversation, openWorkspace } from "../../testing/index.js";
 import {
+  activeWorkspacesWithRepositories,
   forgetWorkspaceDriveRepositories,
   recordWorkspaceDriveFailures,
   recordWorkspaceDriveRepositories,
   workspaceDriveFailures,
   workspaceDriveRepositories,
-  workspacesWithRepositories,
 } from "../workspace-drive-repositories.js";
 
 const HOME = { provider: "fixture-provider", namespace: "" };
@@ -60,8 +62,40 @@ it.layer(getTestDB())("a workspace drive's repositories", (it) => {
           "acme/relay",
         ]);
         assert.deepEqual(yield* workspaceDriveFailures(workspace, HOME, BUILT), []);
-        assert.ok((yield* workspacesWithRepositories()).includes(workspace));
       }),
+  );
+
+  it.effect("only a workspace with an agent turn since the given time is active", () =>
+    Effect.gen(function* () {
+      const db = yield* Database;
+
+      const workspaceWithTurn = (queuedAt: Date) =>
+        Effect.gen(function* () {
+          const userId = yield* openAccount;
+          const workspace = yield* openWorkspace(userId);
+          const conversationId = yield* openAgentConversation(userId, workspace);
+          yield* recordWorkspaceDriveRepositories(workspace, HOME, ["acme/relay"], BUILT);
+          yield* db.insert(turns).values({
+            userId,
+            conversationId,
+            origin: TURN_ORIGIN.TYPED,
+            status: TURN_STATUS.SETTLED,
+            queuedAt,
+          });
+
+          return workspace;
+        });
+
+      const dormant = yield* workspaceWithTurn(BUILT);
+      const active = yield* workspaceWithTurn(REBUILT);
+
+      const found = yield* activeWorkspacesWithRepositories(REBUILT);
+
+      assert.deepEqual(
+        found.filter((each) => each === dormant || each === active),
+        [active],
+      );
+    }),
   );
 
   it.effect("each provider of a workspace keeps its own repositories and failures", () =>
