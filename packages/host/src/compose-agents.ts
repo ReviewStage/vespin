@@ -2118,7 +2118,7 @@ function composed(
           threadsWithMessages(page, agentId, (messages) => withEditPress(messages, press));
       },
       declaredWrite(dependencies.pool, chatEdited),
-      (answer) => !("failure" in answer),
+      (answer) => !("failure" in answer) && answer.changed,
       { failure: AGENT_CALL_FAILURE.UNANSWERED },
     ),
   };
