@@ -345,6 +345,7 @@ const evictSeed = Effect.fnUntraced(function* (
 
   if (!renamed) return false;
   yield* removedQuietly(fileSystem, evicting);
+
   return true;
 });
 
