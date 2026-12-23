@@ -1,5 +1,5 @@
 import { pinnedFeedEntries } from "@repo/features/inbox-feed-model";
-import { agentInboxGroups } from "@repo/features/inbox-list-model";
+import { agentInboxGroups, INBOX_NOT_READ } from "@repo/features/inbox-list-model";
 import { CHAT_PINS_TAB_WORDS } from "@repo/features/manager-chat-view";
 import { MANAGER_VIEW, MANAGER_VIEW_WORDS } from "@repo/features/manager-overview-model";
 import type { ManagerThreadView } from "@repo/features/manager-threads-live";
@@ -11,6 +11,7 @@ import {
   BUTTON_LOOK,
   EmptyState,
   FacesAtRest,
+  FEED_CARD_LOOK,
   GLYPH,
   Screen,
   TRY_AGAIN_WORDS,
@@ -18,12 +19,13 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import type { ManagerViews } from "../agents/manager-views.js";
 import { useManagerPins } from "../agents/use-manager-pins.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useChosenInbox } from "../inbox/inbox-groups.js";
-import { type PhoneFeedEntry, useEntriesKept } from "../inbox/use-inbox-feed.js";
+import { useInboxStanding } from "../inbox/inbox-standing.js";
+import { useEntriesKept, useInboxItemsRetry } from "../inbox/use-inbox-feed.js";
 import { useLater } from "../later/use-later.js";
 import { useAgentRow } from "../tasks/task-windows.js";
 import { InboxFeedList } from "./inbox-feed.js";
@@ -69,13 +71,13 @@ function usePinnedEntries(
   managerId: string,
   threads: readonly ManagerThreadView[],
   readerId: string | undefined,
-): readonly PhoneFeedEntry[] {
+) {
   const reach = useMemo(
     (): InboxReach => ({ kind: INBOX_REACH.AGENT, agentId: managerId }),
     [managerId],
   );
 
-  const { groups } = useChosenInbox(reach);
+  const { groups, read } = useChosenInbox(reach);
   const now = useMinute();
 
   const entries = useMemo(
@@ -90,7 +92,7 @@ function usePinnedEntries(
     [groups, threads, readerId, now, managerId],
   );
 
-  return useEntriesKept(entries);
+  return { entries: useEntriesKept(entries), inboxRead: read };
 }
 
 export function ManagerPinsList({
@@ -102,11 +104,17 @@ export function ManagerPinsList({
 }) {
   const { threads = NO_THREADS, standing, retry } = useManagerPins(id);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
-  const entries = usePinnedEntries(id, threads, readerId);
+  const { entries, inboxRead } = usePinnedEntries(id, threads, readerId);
+  const retryInbox = useInboxItemsRetry(useInboxStanding(inboxRead));
   const workspaceId = useAgentRow(id)?.workspaceId;
   const { removeDue } = useRemind();
   const later = useLater();
   const sections = useMemo(() => [{ key: MANAGER_VIEW.CHAT_PINS, entries }], [entries]);
+
+  const refresh = useCallback(async () => {
+    retryInbox?.();
+    await retry();
+  }, [retryInbox, retry]);
 
   return (
     <FacesAtRest>
@@ -117,7 +125,7 @@ export function ManagerPinsList({
           readerId={readerId}
           workspaceId={workspaceId}
           onOpenItem={opensNoItem}
-          onRefresh={retry}
+          onRefresh={refresh}
           empty={
             entries.length > 0 ? undefined : (
               <PinsEmpty standing={standing} retry={() => void retry()} />
@@ -125,8 +133,12 @@ export function ManagerPinsList({
           }
           later={later}
           removeDue={removeDue}
-          failure={undefined}
-          unfoldsPinned
+          failure={
+            retryInbox === undefined || entries.length === 0
+              ? undefined
+              : { label: INBOX_NOT_READ, act: TRY_AGAIN_WORDS, onPress: retryInbox }
+          }
+          look={FEED_CARD_LOOK.THREAD}
         />
       </Screen>
       {later.sheet}

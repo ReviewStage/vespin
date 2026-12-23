@@ -243,10 +243,12 @@ export {
 } from "./failure-alert-model.js";
 
 export {
+  FEED_CARD_LOOK,
   FEED_NOTICE_TONE,
   FeedAskFoot,
   FeedCard,
   type FeedCardEarlier,
+  type FeedCardLook,
   type FeedCardMessage,
   type FeedCatchUp,
   FeedList,

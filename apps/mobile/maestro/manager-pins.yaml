@@ -29,6 +29,9 @@ env:
     env:
       ELEMENT: ".*Get the invitations work ready to ship this week.*"
       DIRECTION: DOWN
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: manager-pins-scrolled
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
