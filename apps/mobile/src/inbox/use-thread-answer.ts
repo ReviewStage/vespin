@@ -25,6 +25,7 @@ import {
   EMPTY_INBOX_DRAFT,
   fieldValueOf,
   type InboxDraft,
+  inboxItemReply,
   inboxMissing,
   inboxThreadSend,
   withChoice,
@@ -1441,7 +1442,7 @@ export function useThreadAnswer(
       return false;
     }
 
-    const message = inboxThreadSend(thread, sending, readers, ticks);
+    const message = inboxItemReply(item, sending, readerId, ticks);
 
     if (message === undefined) {
       const missing = inboxMissing(thread, sending, readers, ticks);
@@ -1458,9 +1459,8 @@ export function useThreadAnswer(
 
     if (!fromBox && asked !== undefined && answerOut(heldNow(itemId), asked)) return false;
 
-    const sent = { ...message, revision: awaitsNod(inboxRowOf(item)) ? item.revision : undefined };
     const edited = fromBox ? heldNow(itemId).edited : undefined;
-    const key = edited?.words === sentWords(sent) ? edited.key : randomUUID();
+    const key = edited?.words === sentWords(message) ? edited.key : randomUUID();
 
     const clears = fromBox || !emptyDraft(sending);
 
@@ -1469,7 +1469,7 @@ export function useThreadAnswer(
     }
 
     sendReply(
-      clears ? { ...sent, clearsDraft: sentAskPlace(draftPlace) } : sent,
+      clears ? { ...message, clearsDraft: sentAskPlace(draftPlace) } : message,
       key,
       Date.now(),
       fromBox ? undefined : () => clearAskPicks(itemId, draftPlace, workspaceId, item.revision),

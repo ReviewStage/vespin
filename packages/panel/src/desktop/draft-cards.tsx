@@ -10,9 +10,9 @@ import {
   sentPlaceTitle,
 } from "@repo/features/drafts-sent-model";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
-import { inboxAskingThread, inboxRowOf } from "@repo/features/inbox-digest";
-import { type InboxDraft, inboxThreadSend } from "@repo/features/inbox-draft";
-import { awaitsNod, knownAsk, readersItem } from "@repo/features/inbox-list-model";
+import { inboxAskingThread } from "@repo/features/inbox-digest";
+import { type InboxDraft, inboxItemReply } from "@repo/features/inbox-draft";
+import { knownAsk } from "@repo/features/inbox-list-model";
 import { INBOX_ASK, type InboxItem, openAskOf } from "@repo/features/inbox-wire";
 import type { LinkDestination } from "@repo/features/link-grammar";
 import { managerAskMessage } from "@repo/features/manager-chat-ask";
@@ -127,12 +127,7 @@ function draftSendPlan(input: {
       press: kept.press,
     };
 
-    const message = inboxThreadSend(
-      inboxAskingThread(item),
-      inboxDraft,
-      readersItem(item, readerId),
-      true,
-    );
+    const message = inboxItemReply(item, inboxDraft, readerId);
 
     if (message === undefined) return undefined;
 
@@ -163,7 +158,7 @@ function draftSendPlan(input: {
         clientKey,
         ...(message.attachments.length === 0 ? undefined : { attachments: message.attachments }),
         ...(message.answers === undefined ? undefined : { answers: message.answers }),
-        ...(awaitsNod(inboxRowOf(item)) ? { revision: item.revision } : undefined),
+        ...(message.revision === undefined ? undefined : { revision: message.revision }),
       },
     };
   }

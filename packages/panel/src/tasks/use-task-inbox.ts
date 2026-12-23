@@ -11,14 +11,9 @@ import {
   INBOX_SCOPE_KIND,
 } from "@repo/features/agent-view";
 import { type AgentAttachment, inlineAttachmentsOf } from "@repo/features/agent-wire";
-import {
-  type InboxFields,
-  inboxAskingThread,
-  inboxItemOfRow,
-  inboxRowOf,
-} from "@repo/features/inbox-digest";
-import { EMPTY_INBOX_DRAFT, type InboxDraft, inboxThreadSend } from "@repo/features/inbox-draft";
-import { awaitsNod, readersItem } from "@repo/features/inbox-list-model";
+import { type InboxFields, inboxItemOfRow, inboxRowOf } from "@repo/features/inbox-digest";
+import { EMPTY_INBOX_DRAFT, type InboxDraft, inboxItemReply } from "@repo/features/inbox-draft";
+import { awaitsNod } from "@repo/features/inbox-list-model";
 import {
   BEHIND_UNDELIVERED,
   filesLost,
@@ -907,12 +902,7 @@ export function useHeldTaskInbox(input: {
 
   const onMessage = useCallback(
     (item: InboxItem, draft: InboxDraft, settled?: ReplySettled, showLinked?: true) => {
-      const message = inboxThreadSend(
-        inboxAskingThread(item),
-        draft,
-        readersItem(item, readerId),
-        true,
-      );
+      const message = inboxItemReply(item, draft, readerId);
 
       if (message === undefined || out.current.has(item.id)) {
         settled?.(false);
@@ -920,11 +910,7 @@ export function useHeldTaskInbox(input: {
         return;
       }
 
-      const sent = {
-        ...message,
-        revision: awaitsNod(inboxRowOf(item)) ? item.revision : undefined,
-        showLinked,
-      };
+      const sent = { ...message, showLinked };
 
       const key = keyFor(attempts.current, item.id, sentWords(sent));
       note(item.id, undefined);
