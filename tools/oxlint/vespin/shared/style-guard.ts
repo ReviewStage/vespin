@@ -21,6 +21,8 @@ const STYLE_RULE = {
   EDGE_RING: "edge-ring",
   FOLD_MOTION: "fold-motion",
   DRAG_REGION: "drag-region",
+  LAYOUT_MOTION: "layout-motion",
+  NATIVE_MOTION: "native-motion",
 } as const;
 export type StyleRule = (typeof STYLE_RULE)[keyof typeof STYLE_RULE];
 
@@ -110,6 +112,16 @@ export const STYLE_RULES: Readonly<
   [STYLE_RULE.DRAG_REGION]: {
     refuses:
       "`-webkit-app-region: drag` on anything but a window's title strip that `tools/oxlint/vespin/title-strips.json` names with its reason: Electron counts a drag region in DOM order whatever stands over it, a hidden page's among them, and swallows every press under it with no event and no error, so only the title strip drags and the controls in it are `no-drag`",
+    backlog: false,
+  },
+  [STYLE_RULE.LAYOUT_MOTION]: {
+    refuses:
+      "a transition of a size or a place in the layout (width, height, padding, margin, inset, font size, or `all`): it re-shapes the text on every frame, so a size lands at once and what travels moves by `transform`, `opacity`, or `clip-path`. The public site's bar (`.ui-landing-bar-in`) alone glides",
+    backlog: true,
+  },
+  [STYLE_RULE.NATIVE_MOTION]: {
+    refuses:
+      "`@starting-style` (the engine skips some properties transitioned from it, `clip-path` among them: animate from a keyframe with `backwards` fill) or `scroll-snap-type` (a motion the tokens cannot stop)",
     backlog: false,
   },
 };
@@ -732,6 +744,30 @@ function cssRuleOf(declaration: CssDeclaration, block: CssBlock): StyleRule | un
   return undefined;
 }
 
+const LAYOUT_PROPERTY =
+  /^(?:all|(?:min-|max-)?(?:width|height|inline-size|block-size)|(?:padding|margin|inset)(?:-[a-z-]+)?|top|right|bottom|left|font-size|gap|row-gap|column-gap|flex-basis|grid-template(?:-[a-z]+)?)$/u;
+const GLIDING_BAR = /\.ui-landing-bar-in\b/u;
+const NATIVE_MOTION_UTILITY = /^snap-(?:x|y|both|mandatory|proximity)$/u;
+
+function movesLayout({ property, value }: CssDeclaration, block: CssBlock): boolean {
+  if (!/^(?:-webkit-)?transition(?:-property)?$/u.test(property)) return false;
+  if (GLIDING_BAR.test(selectorOf(block))) return false;
+  return splitTopLevel(value, /,/u).some((layer) =>
+    splitTopLevel(layer.trim(), /\s/u).some((word) => LAYOUT_PROPERTY.test(word)),
+  );
+}
+
+function motionClassRuleOf(token: string): StyleRule | undefined {
+  if (/(?:^|:)starting:/u.test(token)) return STYLE_RULE.NATIVE_MOTION;
+  const utility = utilityOf(token);
+  if (NATIVE_MOTION_UTILITY.test(utility)) return STYLE_RULE.NATIVE_MOTION;
+  if (utility === "transition-all") return STYLE_RULE.LAYOUT_MOTION;
+  const named = /^transition-\[([^\]]+)\]$/u.exec(utility)?.[1] ?? "";
+  return named.split(",").some((property) => LAYOUT_PROPERTY.test(property))
+    ? STYLE_RULE.LAYOUT_MOTION
+    : undefined;
+}
+
 export interface ThemeNames {
   readonly [namespace: string]: ReadonlySet<string>;
 }
@@ -921,6 +957,8 @@ function classViolations(
     }
     const rule = classRuleOf(token, names);
     if (rule !== undefined) violations.push({ rule, line, excerpt: token });
+    const motion = motionClassRuleOf(token);
+    if (motion !== undefined) violations.push({ rule: motion, line, excerpt: token });
     const rounded = RADIUS_UTILITY.exec(utilityOf(token));
     if (bar && rounded !== null && rounded[1] !== "none") {
       violations.push({ rule: STYLE_RULE.BAR_CORNER, line, excerpt: token });
@@ -1061,6 +1099,16 @@ export function styleReport(file: string, text: string, names: ThemeNames): Styl
           excerpt: selectorOf(block),
         });
       }
+      if (
+        block.declarations.length > 0 &&
+        block.preludes.some((prelude) => prelude.startsWith("@starting-style"))
+      ) {
+        violations.push({
+          rule: STYLE_RULE.NATIVE_MOTION,
+          line: block.line,
+          excerpt: `@starting-style ${selectorOf(block)}`,
+        });
+      }
       if (readsDrawnThrough(block)) {
         violations.push({ rule: STYLE_RULE.HAS, line: block.line, excerpt: selectorOf(block) });
       }
@@ -1084,7 +1132,9 @@ export function styleReport(file: string, text: string, names: ThemeNames): Styl
           cssRuleOf(declaration, block) ??
           (widensCrumb(declaration, block, capped) ? STYLE_RULE.CRUMB_WIDTH : undefined) ??
           (roundsBar(declaration, block, file) ? STYLE_RULE.BAR_CORNER : undefined) ??
-          (movesFold(declaration, block) ? STYLE_RULE.FOLD_MOTION : undefined);
+          (movesFold(declaration, block) ? STYLE_RULE.FOLD_MOTION : undefined) ??
+          (movesLayout(declaration, block) ? STYLE_RULE.LAYOUT_MOTION : undefined) ??
+          (declaration.property === "scroll-snap-type" ? STYLE_RULE.NATIVE_MOTION : undefined);
         if (rule === undefined) continue;
         violations.push({
           rule,
