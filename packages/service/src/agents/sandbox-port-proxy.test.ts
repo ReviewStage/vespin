@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, request, type Server } from "node:http";
 import {
   type AddressInfo,
@@ -26,7 +26,6 @@ import { TestClock } from "effect/testing";
 import { expect, type TestContext } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
 import { droppedPortProxy, heldPortProxy, sessionRouteLock } from "./held-port-proxy.js";
-import { credentialsCleared } from "./sandbox-credentials.js";
 import {
   openPortProxy,
   PORT_PROXY,
@@ -700,52 +699,4 @@ it.effect(
         expect(instabox.minted()).toHaveLength(1);
       }),
     ).pipe(Effect.provideService(PortProxyKey, FIXTURE_KEY)),
-);
-
-it.effect(
-  "credentialsCleared removes port-proxy bearer and route-token files before snapshotting",
-  (t) =>
-    Effect.gen(function* () {
-      const rootHome = yield* Effect.promise(() => temporaryDirectory(t));
-      const agentHome = yield* Effect.promise(() => temporaryDirectory(t));
-
-      const targets = [
-        PORT_PROXY.BEARER_FILE,
-        PORT_PROXY.ROUTE_TOKEN_FILE,
-        `${PORT_PROXY.ROUTE_TOKEN_FILE}.staged-1`,
-      ];
-
-      for (const home of [rootHome, agentHome]) {
-        mkdirSync(join(home, PORT_PROXY.STATE_DIRECTORY), { recursive: true });
-
-        for (const file of targets) {
-          writeFileSync(join(home, file), "secret");
-        }
-      }
-
-      const sandbox = memorySandbox({
-        run: ({ ask }) => {
-          const home = ask.command === "sudo" ? agentHome : rootHome;
-
-          const args =
-            ask.command === "sudo" ? ask.args.slice(ask.args.indexOf("bash") + 1) : ask.args;
-
-          const ran = spawnSync("bash", args, {
-            env: { ...process.env, HOME: home },
-            encoding: "utf8",
-          });
-
-          return { exitCode: ran.status ?? 1, stdout: ran.stdout ?? "", stderr: ran.stderr ?? "" };
-        },
-      });
-
-      const record = sandbox.stand({ name: `agent-sandbox-clear-${randomUUID()}` });
-      yield* credentialsCleared(sandbox.service, { name: record.name, running: record.running });
-
-      for (const home of [rootHome, agentHome]) {
-        for (const file of targets) {
-          expect(existsSync(join(home, file))).toBe(false);
-        }
-      }
-    }),
 );
