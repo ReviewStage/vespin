@@ -13,8 +13,6 @@
     "./admin/admin-route": "./src/admin/admin-route.js",
     "./agents/browser/agent-browser": "./src/agents/browser/agent-browser.js",
     "./agents/browser/recording-cursor": "./src/agents/browser/recording-cursor.js",
-    "./agents/coder-host/agent-wakeup-bounds": "./src/agents/coder-host/agent-wakeup-bounds.js",
-    "./agents/coder-host/agent-wakeups": "./src/agents/coder-host/agent-wakeups.js",
     "./agents/coder-host/agent-image": "./src/agents/coder-host/agent-image.js",
     "./agents/coder-host/native-agent-sessions": "./src/agents/coder-host/native-agent-sessions.js",
     "./agents/coder-host/runtime-sessions": "./src/agents/coder-host/runtime-sessions.js",
