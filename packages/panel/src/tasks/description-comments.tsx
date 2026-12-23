@@ -86,6 +86,7 @@ import {
   isBoxRegion,
   MENU_SURFACE_FLOW,
   MediaCommentSurface,
+  MediaCommentThumb,
   type MediaRegionBox,
   MenuSurface,
   mediaRegionViewportBox,
@@ -1548,6 +1549,7 @@ function ThreadCard({
   onOpen,
   onClose,
   quote = false,
+  mediaSrc,
   pointed = false,
   unread = false,
   onShowWords,
@@ -1559,6 +1561,7 @@ function ThreadCard({
   onOpen?: (() => void) | undefined;
   onClose?: (() => void) | undefined;
   quote?: boolean;
+  mediaSrc?: string | undefined;
   pointed?: boolean;
   unread?: boolean;
   onShowWords?: (() => void) | undefined;
@@ -1572,8 +1575,9 @@ function ThreadCard({
 
   const [first] = comments;
 
-  const gone =
-    thread.anchor === undefined && thread.page === undefined && thread.media === undefined;
+  const isMedia = thread.scope === DESCRIPTION_COMMENT_SCOPE.MEDIA || thread.media !== undefined;
+
+  const gone = !isMedia && thread.anchor === undefined && thread.page === undefined;
 
   const note = doors.control.notes.get(thread.id);
   const { review } = doors;
@@ -1585,14 +1589,37 @@ function ThreadCard({
 
   const timestampMs = thread.media?.timestampMs;
 
-  const mediaHead =
+  const mediaThumb =
+    quote && isMedia && mediaSrc !== undefined ? (
+      <MediaCommentThumb
+        src={mediaSrc}
+        region={thread.media?.region}
+        show={
+          onShowWords === undefined
+            ? undefined
+            : { label: MEDIA_COMMENT_WORDS.SHOW_ON_IMAGE, onShow: onShowWords }
+        }
+      />
+    ) : undefined;
+
+  const mediaTime =
     timestampMs === undefined ? undefined : (
       <MediaTimestampHead timestampMs={timestampMs} onJump={onShowWords} />
     );
 
+  const mediaHead =
+    mediaThumb !== undefined && mediaTime !== undefined ? (
+      <div className="flex flex-col items-start gap-tight-gap">
+        {mediaThumb}
+        {mediaTime}
+      </div>
+    ) : (
+      (mediaThumb ?? mediaTime)
+    );
+
   const head = gone ? (
     <GoneQuote thread={thread} onShowWords={onShowWords} />
-  ) : mediaHead !== undefined ? (
+  ) : isMedia ? (
     mediaHead
   ) : quote ? (
     <ThreadQuote thread={thread} onShowWords={onShowWords} />
@@ -2966,6 +2993,7 @@ function ThreadList({
   listed,
   empty,
   doors,
+  mediaSrc,
   onShowWords,
   onPointed,
   flush,
@@ -2976,6 +3004,7 @@ function ThreadList({
   listed: readonly DescriptionCommentThread[];
   empty: { readonly title: string; readonly line: string | undefined };
   doors: ThreadDoors;
+  mediaSrc?: string | undefined;
   onShowWords: (thread: DescriptionCommentThread) => (() => void) | undefined;
   onPointed?: ((threadId: string | undefined) => void) | undefined;
   flush?: boolean;
@@ -3051,6 +3080,7 @@ function ThreadList({
                       open
                       place={THREAD_PLACE.LIST}
                       quote
+                      mediaSrc={mediaSrc}
                       unread={unreadListed.has(card.thread.id)}
                       doors={doors}
                       onShowWords={onShowWords(card.thread)}
@@ -3217,6 +3247,7 @@ function DescriptionCommentList({
 function ThreadsPane({
   control,
   doors,
+  mediaSrc,
   filter,
   onFilter,
   empty,
@@ -3228,6 +3259,7 @@ function ThreadsPane({
 }: {
   control: DescriptionCommentsControl;
   doors: ThreadDoors;
+  mediaSrc?: string | undefined;
   filter: CommentsFilter;
   onFilter: (filter: CommentsFilter) => void;
   empty: Record<CommentsFilter, { readonly title: string; readonly line: string | undefined }>;
@@ -3266,6 +3298,7 @@ function ThreadsPane({
             listed={listed}
             empty={empty[filter]}
             doors={doors}
+            mediaSrc={mediaSrc}
             onShowWords={onShowWords}
             onPointed={onPointed}
             scroller={list}
@@ -4284,6 +4317,7 @@ const MEDIA_COMMENT_WORDS = {
   EMPTY_OPEN: "No open comments on this media.",
   EMPTY_RESOLVED: "No resolved comments on this media.",
   JUMP_TIMESTAMP: "Jump to timestamp",
+  SHOW_ON_IMAGE: "Show on image",
 } as const;
 
 const NO_MEDIA_COMMENTS: Record<
@@ -4329,6 +4363,7 @@ function MediaTimestampHead({
 export function MediaComments({
   control,
   doors,
+  mediaSrc,
   open,
   filter,
   onFilter,
@@ -4339,6 +4374,7 @@ export function MediaComments({
 }: {
   control: DescriptionCommentsControl;
   doors: Omit<ThreadDoors, "control" | "review">;
+  mediaSrc?: string | undefined;
   open: string | undefined;
   filter: CommentsFilter;
   onFilter: (filter: CommentsFilter) => void;
@@ -4374,6 +4410,7 @@ export function MediaComments({
     <ThreadsPane
       control={control}
       doors={{ ...doors, control, review: review === undefined ? undefined : reviewing }}
+      mediaSrc={mediaSrc}
       filter={filter}
       onFilter={onFilter}
       empty={NO_MEDIA_COMMENTS}
