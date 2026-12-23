@@ -82,6 +82,7 @@ import { accountMiddleware, type HostedContext, heldReadMiddleware, hosted } fro
 import { pushThreadSettled } from "../push/inbox-pushes.js";
 import {
   editChatAnswerInSlack,
+  editMemberMessageInSlack,
   mirrorChatReactionToSlack,
   postMemberChatReplyToSlack,
 } from "../slack/slack-chat-mirror.js";
@@ -893,6 +894,12 @@ const chatEditProcedure = (deps: MessagesProcedureDeps) =>
       );
 
       if (Option.isNone(edited)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+      const { id: chatId, ...message } = edited.value;
+      yield* afterResponse(
+        "a chat message's Slack edit",
+        editMemberMessageInSlack(agent, { chatId, ...message }),
+      );
 
       return { changed: true };
     });

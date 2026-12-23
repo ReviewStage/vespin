@@ -92,7 +92,7 @@ import { PageLinks } from "../pages/page-links.js";
 import { modelCatalogOf, type OfferedModel } from "../providers/model-catalog.js";
 import type { WebServices } from "../runtime.js";
 import { SlackApp, slackAppService } from "../slack/slack-app.js";
-import { SlackBot, slackBotOver } from "../slack/slack-bot.js";
+import { SlackBot, type SlackWebApi, slackBotOver } from "../slack/slack-bot.js";
 import { tasksProcedures } from "../tasks/tasks-procedures.js";
 import { AGENT_KEY_RING, connectAgentApiKeys } from "../testing/agent-credentials.js";
 import {
@@ -443,6 +443,7 @@ export const standing = (
   sessionSandboxes: SandboxDeleteReach["sessionSandboxes"] = sessionSandboxesLayer,
   titleModel: InboxTitleModelOf = () => Effect.succeed(undefined),
   afterResponse: Layer.Layer<AfterResponse> | Layer.Layer<never> = Layer.empty,
+  slack?: SlackWebApi,
 ) =>
   Effect.gen(function* () {
     const client = yield* SqlClient.SqlClient;
@@ -465,7 +466,7 @@ export const standing = (
       Layer.succeed(SentryApp, sentryAppService(undefined, [])),
       Layer.succeed(PageLinks, { sandbox: undefined }),
       pullRequestLinksLayer,
-      Layer.succeed(SlackBot, slackBotOver(undefined)),
+      Layer.succeed(SlackBot, slackBotOver(slack)),
       Layer.succeed(SlackApp, slackAppService(undefined, [])),
       ANALYTICS.layer,
     );
@@ -739,6 +740,7 @@ export const openTask = (
     readonly sessionSandboxes?: SandboxDeleteReach["sessionSandboxes"];
     readonly titleModel?: InboxTitleModelOf;
     readonly afterResponse?: Layer.Layer<AfterResponse>;
+    readonly slack?: SlackWebApi;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -777,6 +779,7 @@ export const openTask = (
       options.sessionSandboxes,
       options.titleModel,
       options.afterResponse,
+      options.slack,
     );
 
     return {
