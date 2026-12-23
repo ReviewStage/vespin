@@ -102,6 +102,8 @@ type ServerEventName = (typeof SERVER_EVENT)[keyof typeof SERVER_EVENT];
 export const SERVER_TASK_SOURCE = {
   SIDEBAR: "sidebar",
   AGENT: "agent",
+  SLACK: "slack",
+  GITHUB: "github",
 } as const;
 
 export const SERVER_AGENT_STARTER = {

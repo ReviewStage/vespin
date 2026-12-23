@@ -34,12 +34,14 @@ import { agentTakingMessage, steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { memberMessaged } from "../agents/idle-check-ins.js";
 import { HostedEnvironment } from "../environment.js";
+import { SERVER_TASK_SOURCE } from "../events/server-events.js";
 import { workspaceRepository } from "../github/workspace-repository.js";
 import { HOSTED_API_ERROR } from "../http/http.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { messageAsMember } from "../inbox/inbox-procedures.js";
 import { readInboxItem } from "../inbox/inbox-store.js";
+import { taskCreateReported } from "../tasks/task-create-relation.js";
 import { type SlackAddressed, threadOf } from "./slack-addressed.js";
 import {
   followUpPrompt,
@@ -375,25 +377,33 @@ const slackTaskOf = Effect.fnUntraced(function* (
 ) {
   const id = calledId(userId, addressed.eventId);
 
-  const made = Effect.gen(function* () {
-    if (Option.isNone(yield* readTask(userId, id))) {
-      yield* createTaskOnce(userId, {
-        id,
-        organizationId,
-        repository,
-        status: TASK_STATUS.IN_PROGRESS,
-        assigneeId: userId,
-        text: "",
-      });
-    }
+  const written = Effect.gen(function* () {
+    const made =
+      Option.isNone(yield* readTask(userId, id)) &&
+      Option.isSome(
+        yield* createTaskOnce(userId, {
+          id,
+          organizationId,
+          repository,
+          status: TASK_STATUS.IN_PROGRESS,
+          assigneeId: userId,
+          text: "",
+        }),
+      );
 
     const cause = yield* slackCause(addressed, organizationId, userId);
     yield* linkCause({ kind: ORIGIN_SUBJECT.TASK, taskId: id }, cause);
 
-    return { taskId: id, cause };
+    return { taskId: id, cause, made };
   });
 
-  return yield* Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(made));
+  const { made, ...task } = yield* Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(written),
+  );
+
+  if (made) yield* taskCreateReported(userId, organizationId, SERVER_TASK_SOURCE.SLACK);
+
+  return task;
 });
 
 export const startFromSlack = Effect.fnUntraced(function* (

@@ -263,10 +263,23 @@ export interface TaskCreated extends TaskStartCommitted {
   readonly githubAccess: GitHubAccess;
 }
 
+type ServerTaskSource = (typeof SERVER_TASK_SOURCE)[keyof typeof SERVER_TASK_SOURCE];
+
+export function taskCreateReported(
+  userId: string,
+  workspaceId: string,
+  source: ServerTaskSource,
+): Effect.Effect<void, never, DatabaseServices> {
+  return Effect.andThen(
+    recordServerEvent(SERVER_EVENT.TASK_CREATE, { userId, workspaceId }, { source }),
+    taskActivityReported(userId),
+  );
+}
+
 export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   asked: TaskCreateAsked,
-  source: (typeof SERVER_TASK_SOURCE)[keyof typeof SERVER_TASK_SOURCE],
+  source: ServerTaskSource,
 ): Effect.fn.Return<
   TaskCreated,
   | StoreFailure
@@ -375,16 +388,7 @@ export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
           ),
         );
 
-  if (created.made) {
-    yield* recordServerEvent(
-      SERVER_EVENT.TASK_CREATE,
-      { userId, workspaceId: organizationId },
-      {
-        source,
-      },
-    );
-    yield* taskActivityReported(userId);
-  }
+  if (created.made) yield* taskCreateReported(userId, organizationId, source);
 
   return { ...created, ...reached };
 });
