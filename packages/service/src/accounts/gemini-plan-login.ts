@@ -45,7 +45,10 @@ import {
   Option,
   Redacted,
   Schedule,
+  Schema,
 } from "effect";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import type { AgentBaseSeam, AgentSnapshotSource } from "../agents/coder-host/agent-image.js";
 import { leftBehindRecorded } from "../agents/sandbox-left-behind.js";
 import { onAccountSandbox } from "../agents/sandbox-placement.js";
@@ -94,6 +97,32 @@ const LOGIN_ENV = {
 } as const;
 
 const GEMINI_PLAN_HINT = "Google AI";
+
+const GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v2/userinfo";
+
+const USERINFO_TIMEOUT = Duration.seconds(3);
+
+const HTTP_OK = 200;
+
+const EmailClaimSchema = Schema.Struct({
+  email: Schema.optionalKey(Schema.NonEmptyString),
+});
+
+const LoginFileIdentityJson = Schema.fromJsonString(
+  Schema.Struct({
+    email: Schema.optionalKey(Schema.NonEmptyString),
+    id_token: Schema.optionalKey(Schema.NonEmptyString),
+    idToken: Schema.optionalKey(Schema.NonEmptyString),
+  }),
+);
+
+const JwtEmailClaimsJson = Schema.fromJsonString(EmailClaimSchema);
+
+const AccessTokenJson = Schema.fromJsonString(
+  Schema.Struct({
+    access_token: Schema.optionalKey(Schema.NonEmptyString),
+  }),
+);
 
 const LOGIN_STEP = {
   OUTPUT_READ: "output-read",
@@ -378,12 +407,81 @@ const loginFilesIn = (printed: string): Option.Option<LoginFiles> => {
     : Option.some({ token, authState: fileOf(authStateLine) });
 };
 
+function normalizedEmail(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  const trimmed = value.trim();
+
+  return trimmed.includes("@") ? trimmed : undefined;
+}
+
+function emailInJwt(token: string | undefined): string | undefined {
+  if (token === undefined) return undefined;
+  const payload = token.split(".")[1];
+
+  if (payload === undefined) return undefined;
+
+  const claims = Schema.decodeUnknownOption(JwtEmailClaimsJson)(
+    Buffer.from(payload, "base64url").toString("utf8"),
+  );
+
+  return Option.isSome(claims) ? normalizedEmail(claims.value.email) : undefined;
+}
+
+function emailInLoginFile(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined;
+  const parsed = Schema.decodeUnknownOption(LoginFileIdentityJson)(raw);
+
+  if (Option.isNone(parsed)) return undefined;
+
+  return (
+    normalizedEmail(parsed.value.email) ?? emailInJwt(parsed.value.id_token ?? parsed.value.idToken)
+  );
+}
+
+const fetchGoogleUserinfoEmail = /* @__PURE__ */ Effect.fnUntraced(function* (
+  accessToken: Redacted.Redacted<string>,
+) {
+  const client = yield* HttpClient.HttpClient;
+
+  const request = HttpClientRequest.get(GOOGLE_USERINFO_URL).pipe(
+    HttpClientRequest.setHeader("accept", "application/json"),
+    HttpClientRequest.bearerToken(Redacted.value(accessToken)),
+  );
+
+  const email = yield* client.execute(request).pipe(
+    Effect.flatMap((response) =>
+      response.status === HTTP_OK
+        ? Effect.flatMap(response.json, Schema.decodeUnknownEffect(EmailClaimSchema))
+        : Effect.succeed<typeof EmailClaimSchema.Type>({}),
+    ),
+    Effect.scoped,
+    Effect.timeout(USERINFO_TIMEOUT),
+    Effect.map((answer) => normalizedEmail(answer.email)),
+    Effect.option,
+  );
+
+  return Option.getOrUndefined(email);
+});
+
+const geminiPlanEmailOf = /* @__PURE__ */ Effect.fnUntraced(function* (files: LoginFiles) {
+  const fromFiles = emailInLoginFile(files.authState) ?? emailInLoginFile(files.token);
+
+  if (fromFiles !== undefined) return fromFiles;
+
+  const token = Schema.decodeUnknownOption(AccessTokenJson)(files.token);
+
+  if (Option.isNone(token) || token.value.access_token === undefined) return undefined;
+
+  return yield* fetchGoogleUserinfoEmail(Redacted.make(token.value.access_token));
+});
+
 const signInKept = (
   owner: GeminiPlanLoginOwner,
   landing: GeminiPlanLoginRow,
   ring: KeyRing,
   files: LoginFiles,
   now: Date,
+  accountEmail: string | undefined,
 ) =>
   saveProviderKey(
     owner.userId,
@@ -398,6 +496,7 @@ const signInKept = (
     {
       add: landing.adds,
       ...(landing.replaces === null ? undefined : { subscriptionId: landing.replaces }),
+      ...(accountEmail === undefined ? undefined : { accountEmail }),
     },
   );
 
@@ -497,11 +596,13 @@ export const pollGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
   const files = Option.flatMap(printed, loginFilesIn);
 
   if (Option.isSome(files)) {
+    const accountEmail = yield* geminiPlanEmailOf(files.value);
+
     return yield* loginSettled(
       owner,
       row,
       GEMINI_PLAN_LOGIN.CONNECTED,
-      signInKept(owner, row, ring, files.value, now),
+      signInKept(owner, row, ring, files.value, now, accountEmail),
     );
   }
 
