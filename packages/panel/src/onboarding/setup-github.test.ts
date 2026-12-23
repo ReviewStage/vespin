@@ -114,7 +114,7 @@ async function openTokenTab(): Promise<void> {
   await act(async () => tab.click());
 }
 
-test("a token with nothing added yet adds every repository it reaches in one write, and none the App already lists", async () => {
+test("a token with nothing added yet checks nothing by itself, and Select all adds every repository it reaches in one write, but none the App has checked", async () => {
   const sent: unknown[] = [];
 
   fakeActPort({
@@ -127,30 +127,32 @@ test("a token with nothing added yet adds every repository it reaches in one wri
 
   mountSetup({
     installed: true,
-    unchecked: [repository("acme/secret", GITHUB_ACCESS.APP, 9)],
+    repositories: [repository("acme/secret", GITHUB_ACCESS.APP, 9)],
     addable: [
-      repository("Acme/Secret", GITHUB_ACCESS.TOKEN, 9),
       repository("ada/notes", GITHUB_ACCESS.TOKEN, 3),
       repository("ada/site", GITHUB_ACCESS.TOKEN, 2),
     ],
   });
   await openTokenTab();
-  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  const every = await vi.waitFor(() => pressable("checkbox", "Select all"));
 
-  await act(async () => pressable("radio", "GitHub App").click());
-  await openTokenTab();
+  expect(every.getAttribute("aria-checked")).toBe("false");
+  expect(sent).toEqual([]);
 
-  expect(sent).toEqual([
-    { workspaceId: WORKSPACE_ID, repositories: ["ada/notes", "ada/site"], added: true },
-  ]);
+  await act(async () => every.click());
+  await vi.waitFor(() =>
+    expect(sent).toEqual([
+      { workspaceId: WORKSPACE_ID, repositories: ["ada/notes", "ada/site"], added: true },
+    ]),
+  );
 });
 
 test("the list's header box is mixed while some are checked and checks the rest, and clears them once all are", async () => {
   const sent: unknown[] = [];
 
   fakeActPort({
-    [ACT_KIND.WORKSPACE_APP_REPOSITORY_SET]: ({ repository: named, checked }) => {
-      sent.push([named, checked]);
+    [ACT_KIND.WORKSPACE_APP_REPOSITORIES_SET]: ({ repositories, checked }) => {
+      sent.push([repositories, checked]);
 
       return Promise.reject(new Error("unread"));
     },
@@ -163,7 +165,7 @@ test("the list's header box is mixed while some are checked and checks the rest,
   const some = await vi.waitFor(() => pressable("checkbox", "Select all"));
   expect(some.getAttribute("aria-checked")).toBe("mixed");
   await act(async () => some.click());
-  await vi.waitFor(() => expect(sent).toEqual([["acme/ledger", true]]));
+  await vi.waitFor(() => expect(sent).toEqual([[["acme/ledger"], true]]));
 
   for (const root of roots.splice(0)) act(() => root.unmount());
   sent.length = 0;
@@ -178,19 +180,10 @@ test("the list's header box is mixed while some are checked and checks the rest,
   });
 
   await act(async () => all.click());
-  await vi.waitFor(() =>
-    expect(sent).toEqual([
-      ["acme/relay", false],
-      ["acme/ledger", false],
-    ]),
-  );
+  await vi.waitFor(() => expect(sent).toEqual([[["acme/relay", "acme/ledger"], false]]));
 });
 
 test("setup opens on the token's tab where a token is held and the App is not installed", async () => {
-  fakeActPort({
-    [ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_SET]: () => Promise.reject(new Error("unread")),
-  });
-
   mountSetup({ addable: [repository("ada/notes", GITHUB_ACCESS.TOKEN, 3)] });
   await vi.waitFor(() => expect(document.body.textContent).toContain("notes"));
 

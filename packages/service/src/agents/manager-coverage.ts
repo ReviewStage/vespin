@@ -118,6 +118,7 @@ export const MANAGER_COVERAGE = {
         "setTokenRepository",
         "setTokenRepositories",
         "setAppRepository",
+        "setAppRepositories",
       ],
       repositoryPins: ["list", "set"],
     },

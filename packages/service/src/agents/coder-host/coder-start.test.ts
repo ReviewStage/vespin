@@ -13,7 +13,7 @@ import {
   recordedRuntimeSession,
 } from "@repo/database/models/recorded-session";
 import { createTask } from "@repo/database/models/task-store";
-import { setWorkspaceAppRepositoryChecked } from "@repo/database/models/workspace-unchecked-app-repository-store";
+import { setAppRepositoriesChecked } from "@repo/database/models/workspace-repositories";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
 import { device } from "@repo/database/schemas/device";
@@ -65,6 +65,7 @@ import {
   githubReaching,
   type InstallationFixture,
   openGithubUser,
+  repositoryIdOf,
 } from "../../testing/github-app-fake.js";
 import { putAwaySandbox } from "../agent-sandbox-open.js";
 import { startRefusalWords } from "../agent-tools.js";
@@ -205,7 +206,7 @@ const openConnectedWorkspace = Effect.gen(function* () {
   assert.ok(installation);
   yield* connectWorkspaceGitHub(workspaceId, installation);
 
-  return { owner, workspaceId };
+  return { owner, workspaceId, installation };
 });
 
 const promptAsk = (owner: string, workspaceId: string, repository = RELAY_REPOSITORY) =>
@@ -968,12 +969,18 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
         const ask = yield* promptAsk(owner, workspaceId);
-        yield* setWorkspaceAppRepositoryChecked(
+        yield* setAppRepositoriesChecked(
           owner,
           workspaceId,
-          RELAY_REPOSITORY,
+          [
+            {
+              id: repositoryIdOf(RELAY),
+              fullName: `${RELAY.owner}/${RELAY.name}`,
+              updatedAt: new Date(0),
+            },
+          ],
           false,
-          new Date(),
+          new Date(1),
         );
         const { opened, agentSessions } = fakeAgentSessions();
 

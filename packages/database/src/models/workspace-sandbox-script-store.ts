@@ -11,13 +11,19 @@ import {
 import { and, asc, eq, type SQL, sql } from "drizzle-orm";
 import { Effect, type Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import {
+  Database,
+  type DatabaseServices,
+  inTransaction,
+  type StoreFailure,
+} from "../core/query.js";
 import {
   workspaceInstallScript as install,
   workspaceRepositoryRunAction as runAction,
   workspaceRepositorySetup as setup,
 } from "../schemas/workspace-sandbox-script.js";
 import { InstantColumnSchema } from "./columns.js";
+import { mirrorWorkspaceRepositories } from "./workspace-repositories.js";
 
 type ScriptEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -249,6 +255,7 @@ const insertRunAction = SqlSchema.findAll({
   Request: Schema.Struct({
     ...RunActionsKeySchema.fields,
     id: Schema.optionalKey(Schema.String),
+    workspaceRepositoryId: Schema.NullOr(Schema.String),
     position: Schema.Number,
     label: Schema.String,
     command: Schema.String,
@@ -306,10 +313,15 @@ export const setRepositorySetup = /* @__PURE__ */ Effect.fnUntraced(function* (
   now: Date,
 ): Effect.fn.Return<void, StoreFailure, DatabaseServices> {
   const write = { organizationId, repository, kind, script, now };
-  const updated = yield* updateSetup(write);
 
-  if (updated.length > 0) return;
-  yield* insertSetup(write);
+  yield* inTransaction(
+    Effect.gen(function* () {
+      const updated = yield* updateSetup(write);
+
+      if (updated.length === 0) yield* insertSetup(write);
+      yield* mirrorWorkspaceRepositories(organizationId, [repository]);
+    }),
+  );
 });
 
 export function removeRepositorySetup(
@@ -317,7 +329,14 @@ export function removeRepositorySetup(
   repository: string,
   kind: RepositoryScriptKind,
 ): ScriptEffect<boolean> {
-  return Effect.map(deleteSetup({ organizationId, repository, kind }), (rows) => rows.length > 0);
+  return inTransaction(
+    Effect.gen(function* () {
+      const deleted = yield* deleteSetup({ organizationId, repository, kind });
+      yield* mirrorWorkspaceRepositories(organizationId, [repository]);
+
+      return deleted.length > 0;
+    }),
+  );
 }
 
 export function listRunActions(
@@ -352,6 +371,11 @@ export const editRunActions = <E, R>(
 
         const keepable = new Set(standing.map((row) => row.id));
         yield* deleteRunActions({ organizationId, repository });
+
+        const [workspaceRepositoryId = null] = yield* mirrorWorkspaceRepositories(organizationId, [
+          repository,
+        ]);
+
         let defaulted = false;
         const ids: string[] = [];
 
@@ -361,6 +385,7 @@ export const editRunActions = <E, R>(
           const inserted = yield* insertRunAction({
             organizationId,
             repository,
+            workspaceRepositoryId,
             position,
             label: action.label,
             command: action.command,

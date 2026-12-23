@@ -1,10 +1,11 @@
 import { and, asc, desc, eq, inArray, not, or, type SQL, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
-import { SqlClient, SqlSchema } from "effect/sql";
-import { Database } from "../core/query.js";
+import { SqlSchema } from "effect/sql";
+import { Database, inTransaction } from "../core/query.js";
 import { findRows } from "../core/rows.js";
 import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
 import type { TaskStoreEffect } from "./task-store.js";
+import { mirrorWorkspaceRepositories } from "./workspace-repositories.js";
 import { workspaceReachableBy } from "./workspace-store.js";
 
 export interface WorkspaceTokenRepositoryRow {
@@ -161,13 +162,12 @@ export function addWorkspaceTokenRepositories(
 ): TaskStoreEffect<void> {
   if (repositories.length === 0) return Effect.void;
 
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.andThen(
-        deleteLeftRows({ organizationId, repositories }),
-        insertRows({ userId, organizationId, repositories, now }),
-      ),
-    ),
+  return inTransaction(
+    Effect.gen(function* () {
+      yield* deleteLeftRows({ organizationId, repositories });
+      yield* insertRows({ userId, organizationId, repositories, now });
+      yield* mirrorWorkspaceRepositories(organizationId, repositories);
+    }),
   );
 }
 
@@ -189,5 +189,13 @@ export function removeWorkspaceTokenRepositories(
 ): TaskStoreEffect<void> {
   if (rows.length === 0) return Effect.void;
 
-  return deleteRows({ userId, organizationId, rows });
+  return inTransaction(
+    Effect.gen(function* () {
+      yield* deleteRows({ userId, organizationId, rows });
+      yield* mirrorWorkspaceRepositories(
+        organizationId,
+        rows.map((row) => row.repository),
+      );
+    }),
+  );
 }

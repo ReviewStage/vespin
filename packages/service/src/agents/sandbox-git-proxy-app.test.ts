@@ -26,6 +26,7 @@ import { SqlClient } from "effect/sql";
 import {
   connectWorkspaceGitHub,
   GITHUB_APP_WITH_TOKENS,
+  GITHUB_FIXTURE_INSTALLATION_TOKEN,
   GITHUB_FIXTURE_MEMBER,
   githubReaching,
   type InstallationFixture,
@@ -359,7 +360,7 @@ const proxyStanding = (options: ProxyHarnessOptions) =>
       logs,
       reports,
       mints,
-      installationToken: `ghs_fixture_listing_${id}`,
+      installationToken: GITHUB_FIXTURE_INSTALLATION_TOKEN,
       running: record.running,
       agentId: agent.id,
       conversationId: agent.conversationId,

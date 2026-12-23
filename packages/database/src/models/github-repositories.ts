@@ -1,4 +1,4 @@
-import { and, eq, lt, ne, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { and, eq, inArray, lt, ne, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
@@ -13,6 +13,8 @@ import { githubRepositoryRead } from "../schemas/github-repository-read.js";
 import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
 import { repositoryPin } from "../schemas/repository-pin.js";
 import { task } from "../schemas/task.js";
+import { workspaceRepository } from "../schemas/workspace-repository.js";
+import { workspaceRepositoryRunAction } from "../schemas/workspace-sandbox-script.js";
 import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
 import { workspaceUncheckedAppRepository } from "../schemas/workspace-unchecked-app-repository.js";
 import type { TaskStoreEffect } from "./task-store.js";
@@ -64,7 +66,7 @@ const lockSeen = SqlSchema.findAll({
           ),
         )
         .orderBy(githubRepository.id)
-        .for("update"),
+        .for("no key update"),
     ),
 });
 
@@ -101,16 +103,93 @@ const deleteCopiedMoves = SqlSchema.void({
     ),
 });
 
+const retireName = SqlSchema.void({
+  Request: ReplacementSchema,
+  execute: ({ stale }) =>
+    Database.use((db) =>
+      db
+        .update(githubRepository)
+        .set({ fullName: sql`${githubRepository.fullName} || '#replaced'` })
+        .where(eq(githubRepository.id, stale)),
+    ),
+});
+
+const copyWorkspaceRepositories = SqlSchema.void({
+  Request: ReplacementSchema,
+  execute: ({ stale, live }) =>
+    Database.use((db) =>
+      db
+        .insert(workspaceRepository)
+        .select((qb) =>
+          qb
+            .select({
+              id: sql<string>`gen_random_uuid()`.as("id"),
+              organizationId: workspaceRepository.organizationId,
+              githubRepositoryId: sql<number>`${live}::bigint`.as("github_repository_id"),
+              tokenAddedByUserId: workspaceRepository.tokenAddedByUserId,
+              tokenAddedAt: workspaceRepository.tokenAddedAt,
+              appCheckedByUserId: sql<null>`null::text`.as("app_checked_by_user_id"),
+              appCheckedAt: sql<null>`null::timestamptz`.as("app_checked_at"),
+              setupScript: workspaceRepository.setupScript,
+              archiveScript: workspaceRepository.archiveScript,
+              createdAt: workspaceRepository.createdAt,
+              updatedAt: workspaceRepository.updatedAt,
+            })
+            .from(workspaceRepository)
+            .where(eq(workspaceRepository.githubRepositoryId, stale)),
+        )
+        .onConflictDoNothing(),
+    ),
+});
+
+const staleHome = alias(workspaceRepository, "stale_home");
+
+const liveHome = alias(workspaceRepository, "live_home");
+
+const moveRunActions = SqlSchema.void({
+  Request: ReplacementSchema,
+  execute: ({ stale, live }) =>
+    Database.use((db) =>
+      db
+        .update(workspaceRepositoryRunAction)
+        .set({ workspaceRepositoryId: sql`${liveHome.id}` })
+        .from(staleHome)
+        .innerJoin(liveHome, eq(liveHome.organizationId, staleHome.organizationId))
+        .where(
+          and(
+            eq(workspaceRepositoryRunAction.workspaceRepositoryId, staleHome.id),
+            eq(staleHome.githubRepositoryId, stale),
+            eq(liveHome.githubRepositoryId, live),
+          ),
+        ),
+    ),
+});
+
+const deleteCopiedWorkspaceRepositories = SqlSchema.void({
+  Request: ReplacementSchema,
+  execute: ({ stale }) =>
+    Database.use((db) =>
+      db.delete(workspaceRepository).where(eq(workspaceRepository.githubRepositoryId, stale)),
+    ),
+});
+
 const deleteReplaced = SqlSchema.void({
   Request: ReplacementSchema,
   execute: ({ stale }) =>
     Database.use((db) => db.delete(githubRepository).where(eq(githubRepository.id, stale))),
 });
 
-function replaceRepository(replacement: typeof ReplacementSchema.Type): TaskStoreEffect<void> {
+function replaceRepository(stale: number, seen: typeof SightingSchema.Type): TaskStoreEffect<void> {
+  const replacement = { stale, live: seen.id };
+
   return Effect.gen(function* () {
+    yield* retireName(replacement);
+    yield* insertSeen(seen);
     yield* copyMoves(replacement);
     yield* deleteCopiedMoves(replacement);
+    yield* copyWorkspaceRepositories(replacement);
+    yield* moveRunActions(replacement);
+    yield* deleteCopiedWorkspaceRepositories(replacement);
     yield* deleteReplaced(replacement);
   });
 }
@@ -443,8 +522,7 @@ export function noteGitHubRepository(sighting: RepositorySighting): TaskStoreEff
         const formerNames = new Set<string>();
 
         if (replaced !== undefined) {
-          yield* replaceRepository({ stale: replaced.id, live: sighting.id });
-          yield* insertSeen(seen);
+          yield* replaceRepository(replaced.id, seen);
         }
 
         if (stood !== undefined && stood.fullName !== sighting.fullName) {
@@ -458,4 +536,51 @@ export function noteGitHubRepository(sighting: RepositorySighting): TaskStoreEff
       }),
     ),
   );
+}
+
+const insertUnheld = SqlSchema.void({
+  Request: Schema.Array(SightingSchema),
+  execute: (sightings) =>
+    Database.use((db) =>
+      db
+        .insert(githubRepository)
+        .values(
+          sightings.map(({ id, fullName, updatedAt }) => ({
+            id,
+            fullName,
+            githubUpdatedAt: updatedAt,
+          })),
+        )
+        .onConflictDoNothing(),
+    ),
+});
+
+const findHeld = SqlSchema.findAll({
+  Request: Schema.Array(Schema.Number),
+  Result: Schema.Struct({ id: Schema.Number, fullName: Schema.String }),
+  execute: (ids) =>
+    Database.use((db) =>
+      db
+        .select({ id: githubRepository.id, fullName: githubRepository.fullName })
+        .from(githubRepository)
+        .where(inArray(githubRepository.id, [...ids])),
+    ),
+});
+
+export function noteGitHubRepositories(
+  sightings: readonly RepositorySighting[],
+): TaskStoreEffect<void> {
+  if (sightings.length === 0) return Effect.void;
+
+  return Effect.gen(function* () {
+    yield* insertUnheld(sightings.toSorted((left, right) => left.id - right.id));
+    const held = yield* findHeld(sightings.map((one) => one.id));
+    const names = new Map(held.map((one) => [one.id, one.fullName]));
+
+    yield* Effect.forEach(
+      sightings.filter((one) => names.get(one.id) !== one.fullName),
+      noteGitHubRepository,
+      { discard: true },
+    );
+  });
 }
