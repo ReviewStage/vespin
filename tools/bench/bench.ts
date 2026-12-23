@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { loadPlaywright } from "../playwright.ts";
+import { loadPlaywright } from "../polish/playwright.ts";
 
 interface Scene {
   readonly label: string;

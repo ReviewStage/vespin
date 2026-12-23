@@ -3,7 +3,6 @@ import {
   LIVED_IN_SCENARIO,
   type LivedInScenarioName,
 } from "../../packages/panel/src/tasks/lived-in-variant.ts";
-import { loadPlaywright } from "../playwright.ts";
 import {
   FIRST_LOAD_TIMEOUT_MS,
   type Playwright,
@@ -12,6 +11,7 @@ import {
   serveWeb,
   waitForAppReady,
 } from "./driver.ts";
+import { loadPlaywright } from "./playwright.ts";
 import { WEB_ROOT, webFixtureUrl } from "./see-fixture.ts";
 import { WIDE_FRAME } from "./viewport.ts";
 

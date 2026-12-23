@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { loadPlaywright } from "../../playwright.ts";
+import { loadPlaywright } from "../../polish/playwright.ts";
 import { builtPage } from "./build-page.ts";
 import { HOUSEKEEPING, type Housekeeping, housekeepingOf } from "./page/housekeeping.ts";
 import { profileReport } from "./profile.ts";

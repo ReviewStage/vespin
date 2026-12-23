@@ -5,7 +5,6 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { RUN_PROFILE } from "../../packages/host/src/app-state.ts";
 import { LIVED_IN_SCENARIO } from "../../packages/panel/src/tasks/lived-in-variant.ts";
-import { loadPlaywright } from "../playwright.ts";
 import {
   type Box,
   FIRST_LOAD_TIMEOUT_MS,
@@ -21,6 +20,7 @@ import {
   themedPageScript,
   waitForAppReady,
 } from "./driver.ts";
+import { loadPlaywright } from "./playwright.ts";
 import { CLIENT } from "./scenes.ts";
 import {
   profileNamed,

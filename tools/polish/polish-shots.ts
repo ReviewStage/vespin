@@ -6,7 +6,6 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { loadPlaywright } from "../playwright.ts";
 import {
   type ElectronApplication,
   FIRST_LOAD_TIMEOUT_MS,
@@ -29,6 +28,7 @@ import {
   viteOf,
   waitForAppReady,
 } from "./driver.ts";
+import { loadPlaywright } from "./playwright.ts";
 import { flattenPng, type Rgb } from "./png.ts";
 import { CLIENT, type Client, drawsOn, PLACES, SCENES, type Scene } from "./scenes.ts";
 import {

@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
-const requireFromWeb = createRequire(new URL("../apps/web/package.json", import.meta.url));
+const requireFromWeb = createRequire(new URL("../../apps/web/package.json", import.meta.url));
 
 function resolvePlaywrightPath(): string {
   const candidates: ReadonlyArray<() => string> = [

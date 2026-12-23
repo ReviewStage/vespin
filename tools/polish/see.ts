@@ -4,7 +4,6 @@ import { parseArgs } from "node:util";
 import type { RunProfile } from "../../packages/host/src/app-state.ts";
 import type { FixtureStage } from "../../packages/host/src/fixture-stage.ts";
 import type { LivedInScenarioName } from "../../packages/panel/src/tasks/lived-in-variant.ts";
-import { loadPlaywright } from "../playwright.ts";
 import {
   FIRST_LOAD_TIMEOUT_MS,
   type Playwright,
@@ -19,6 +18,7 @@ import {
   type Theme,
   waitForAppReady,
 } from "./driver.ts";
+import { loadPlaywright } from "./playwright.ts";
 import { CLIENT, type Step } from "./scenes.ts";
 import {
   profileNamed,
