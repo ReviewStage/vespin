@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
+import { APPROVAL_DECISION, INPUT_LINE } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import {
   createAgent,
@@ -47,7 +48,17 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
-import { Array as Arr, Duration, Effect, Layer, Match, Option, Redacted, Result } from "effect";
+import {
+  Array as Arr,
+  Duration,
+  Effect,
+  Layer,
+  Logger,
+  Match,
+  Option,
+  Redacted,
+  Result,
+} from "effect";
 import { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { sealCodexDeviceCredentials } from "../../accounts/chatgpt-credentials.js";
@@ -90,9 +101,12 @@ import {
   RUNNER_ANSWER,
   RUNNER_CHOICE,
   routedSessions,
+  runnerApprovalAnswered,
+  runnerChoiceApplied,
   runnerWarmed,
   TURN_HANDOVER,
   type TurnHandover,
+  turnHandedOver,
 } from "./runtime-sessions.js";
 import { startAgent } from "./start.js";
 import { STEER_OUTCOME, steerAgent } from "./steer.js";
@@ -394,6 +408,51 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           yield* warmedOn({ machine: AGENT_MACHINE.DEVICE, deviceId });
 
           assert.deepEqual(claudeCode.calls, [inVm]);
+        }),
+    );
+
+    it.effect(
+      "a runtime that never provides the native sessions logs an error, while one with no harness to offer logs none, and neither expires an approval",
+      () =>
+        Effect.gen(function* () {
+          const { owner, taskId } = yield* openTeam;
+          const agent = yield* agentOn(owner, taskId, "claude_code");
+          const target = { userId: owner, conversationId: agent.conversationId };
+          yield* claimRuntimeSession(
+            target,
+            `${NATIVE_SESSION_PREFIX.claude_code}000000000001-${randomUUID()}`,
+            new Date(0),
+          );
+
+          const levels: string[] = [];
+
+          const recorder = Logger.layer([
+            Logger.make(({ logLevel }) => void levels.push(logLevel)),
+          ]);
+
+          const answers = Effect.all({
+            choice: runnerChoiceApplied(agent),
+            approval: runnerApprovalAnswered(agent, {
+              type: INPUT_LINE.APPROVAL,
+              requestId: randomUUID(),
+              decision: APPROVAL_DECISION.ALLOW,
+            }),
+            handover: turnHandedOver(target),
+            warmed: runnerWarmed(agent),
+          }).pipe(Effect.provide(recorder));
+
+          const unreached = {
+            choice: RUNNER_CHOICE.NOT_LIVE,
+            approval: RUNNER_ANSWER.FAILED,
+            handover: TURN_HANDOVER.UNREACHED,
+            warmed: undefined,
+          };
+
+          const noHarness = Layer.succeed(NativeAgentSessions, { sessions: () => Option.none() });
+          expect(yield* answers.pipe(Effect.provide(noHarness))).toEqual(unreached);
+          expect(levels).toEqual([]);
+          expect(yield* answers).toEqual(unreached);
+          expect(levels).toEqual(["Error", "Error", "Error", "Error"]);
         }),
     );
 
