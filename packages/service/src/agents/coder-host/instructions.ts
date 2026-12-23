@@ -32,7 +32,6 @@ import { runsInCloudSandbox, runsInSandbox } from "../machine/in-sandbox.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { offers } from "../tool-catalog/catalog.js";
 import { type AgentStanding, TOOL_GATE } from "../tool-catalog/gates.js";
-import { workspaceFolderOf } from "../workspace-drive.js";
 import { writtenMention } from "../written-mentions.js";
 import { CODER } from "./bounds.js";
 import { COMMIT_BY, type CommitAuthorship } from "./checkout.js";
@@ -429,9 +428,7 @@ export function coderInstructions(
 
 export interface ManagerPlace {
   readonly name: string | null;
-  readonly repositories: readonly string[];
   readonly role?: ManagerRole | null | undefined;
-  readonly workspaceRepositories?: readonly string[] | undefined;
   readonly instructions?: string | null | undefined;
   readonly inSandbox?: boolean | undefined;
   readonly roster?: readonly RosterManager[] | undefined;
@@ -445,22 +442,12 @@ function managerInstructionsBlock(instructions: string | null | undefined): read
   return [`<instructions>\n${written}\n</instructions>`];
 }
 
-function managerRepositoryOf(repositories: readonly string[]): string {
-  if (repositories.length === 0) return "in the right repository";
-
-  return `with \`repository\` set to whichever of your repositories it works in: ${repositories.map((each) => `\`${each}\``).join(", ")}`;
-}
-
 function managerRepositoryLines(place: ManagerPlace): readonly string[] {
-  if (place.inSandbox !== true || place.repositories.length === 0) return [];
+  if (place.inSandbox !== true) return [];
   const root = REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE;
 
-  const folders = place.repositories
-    .map((each) => `\`${root}/${workspaceFolderOf(each)}\``)
-    .join(", ");
-
   return [
-    `Your workspace's repositories are on your machine at \`${root}/<owner>/<name>\`, the name in lowercase: ${folders}. Any not there yet are being copied onto your machine in the background, each landing whole: one still copying has a \`<name>.copying\` folder beside where it lands. Where you need one before it lands, or it never does, clone it there yourself with \`git clone https://github.com/<owner>/<name>.git ${root}/<owner>/<name>\`, since its credential stands at your machine's network and no token goes in the command. Where that clone fails, say the repository could not be copied, never that the workspace has no repositories.`,
+    `Your workspace's repositories are on your machine at \`${root}/<owner>/<name>\`, both in lowercase. Any not there yet are being copied onto your machine in the background, each landing whole: one still copying has a \`<name>.copying\` folder beside where it lands. Where you need one before it lands, or it never does, clone it there yourself with \`git clone https://github.com/<owner>/<name>.git ${root}/<owner>/<name>\`, since its credential stands at your machine's network and no token goes in the command. Where that clone fails, say the repository could not be copied, never that the workspace has no repositories.`,
   ];
 }
 
@@ -474,7 +461,7 @@ function chiefOfStaffLines(place: ManagerPlace): readonly string[] {
 }
 
 function startWorkLines(place: ManagerPlace): readonly string[] {
-  const start = `make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, ${managerRepositoryOf(place.repositories)}, then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`.`;
+  const start = `make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, in the right repository, then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`.`;
 
   if (place.role !== MANAGER_ROLE.CHIEF_OF_STAFF) return [`To start work, first ${start}`];
   const roster = place.roster ?? [];
@@ -549,7 +536,6 @@ export interface AgentInstructionsContext {
   readonly wakesOff?: readonly GitHubWake[] | undefined;
   readonly workingStyle?: WorkingStyle | undefined;
   readonly harness: Harness;
-  readonly repositories?: readonly string[] | undefined;
   readonly roster?: readonly RosterManager[] | undefined;
   readonly unconnected?: readonly IntegrationProvider[] | undefined;
   readonly connections?: readonly string[] | undefined;
@@ -622,15 +608,10 @@ function agentRoleInstructions(agent: Agent, context: AgentInstructionsContext):
 
   if (agent.kind !== AGENT_KIND.MANAGER) return told;
 
-  const repositories =
-    context.repositories ?? (agent.repository === null ? [] : [agent.repository]);
-
   return `${told}\n${managerInstructions(
     {
       name: agent.title,
-      repositories,
       role: agent.managerRole,
-      workspaceRepositories: context.repositories,
       instructions: resolvedManagerInstructions(agent, context.developerName),
       inSandbox: runsInSandbox(agent),
       roster: context.roster,
