@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import {
+  INVITATION_BATCH_MAX,
   INVITATION_ROLE,
   WORKSPACE_INVITE_REFUSAL,
   type WorkspaceInviteBatchAnswer,
@@ -199,4 +200,56 @@ test("useInviteDialog sends one batch request and shows one unified toast for pa
   const notice = addToast.mock.calls[0]?.[0]?.data?.notice;
   expect(notice?.words).toContain("bob@example.com");
   expect(notice?.words).toContain("carol@example.com");
+});
+
+test("useInvitees chunks submissions larger than the batch maximum", async () => {
+  const sent: AnyAct[] = [];
+  const emails = Array.from(
+    { length: INVITATION_BATCH_MAX + 1 },
+    (_, index) => `user${index}@example.com`,
+  );
+
+  handState({}, signedInAs({ id: "owner-1", email: "owner@example.com", name: "Owner" }));
+  fakeActs({
+    act: async (called) => {
+      sent.push(called);
+
+      if (called.kind === ACT_KIND.WORKSPACE_INVITE_BATCH) {
+        return {
+          status: FAKE_ANSWER.DONE,
+          value: {
+            invitations: called.payload.emails.map(invitationFor),
+            refused: [],
+          },
+        };
+      }
+
+      return { status: FAKE_ANSWER.REFUSED, reason: "unexpected act" };
+    },
+  });
+
+  let latest: Invitees | undefined;
+
+  function Probe() {
+    latest = useInvitees("owner@example.com");
+
+    return null;
+  }
+
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  act(() => root?.render(withQueryClient(createElement(Probe))));
+  await flush();
+
+  let refused: readonly string[] = [];
+  await act(async () => {
+    refused = (await latest?.send(WORKSPACE_ID, emails)) ?? [];
+  });
+
+  expect(refused).toEqual([]);
+  expect(sent).toHaveLength(2);
+  expect(
+    sent.map((one) =>
+      one.kind === ACT_KIND.WORKSPACE_INVITE_BATCH ? one.payload.emails.length : 0,
+    ),
+  ).toEqual([INVITATION_BATCH_MAX, 1]);
 });

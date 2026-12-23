@@ -38,6 +38,8 @@ const INVITATION_BOUNDS = {
   MAX_BATCH_SIZE: 100,
 } as const;
 
+export const INVITATION_BATCH_MAX = INVITATION_BOUNDS.MAX_BATCH_SIZE;
+
 const INVITABLE_EMAIL_PATTERN =
   /^(?!\.)(?!.*\.\.)([A-Za-z0-9_'+.-]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$/u;
 

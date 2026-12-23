@@ -1,5 +1,6 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import {
+  INVITATION_BATCH_MAX,
   INVITATION_ROLE,
   inviteesOf,
   WORKSPACE_INVITE_REFUSAL,
@@ -23,6 +24,21 @@ export const WORKSPACE_INVITE_REFUSAL_WORDS = {
     "This workspace has reached its pending invitation limit.",
   [WORKSPACE_INVITE_REFUSAL.NOT_PERMITTED]: "Could not invite that address.",
 } as const satisfies Record<WorkspaceInviteRefusal, string>;
+
+export function chunkInviteEmails(
+  emails: readonly string[],
+  size: number = INVITATION_BATCH_MAX,
+): readonly [string, ...string[]][] {
+  const chunks: [string, ...string[]][] = [];
+
+  for (let index = 0; index < emails.length; index += size) {
+    const [first, ...rest] = emails.slice(index, index + size);
+
+    if (first !== undefined) chunks.push([first, ...rest]);
+  }
+
+  return chunks;
+}
 
 export function workspaceInviteBatchRefusalWords(
   refused: readonly WorkspaceInviteRefused[],
@@ -146,9 +162,9 @@ export function useInvitees(yours: string | undefined, invited: readonly string[
       return { pending: pendingOf(next) };
     },
     send: async (workspaceId, emails) => {
-      const [first, ...rest] = emails;
+      const chunks = chunkInviteEmails(emails);
 
-      if (first === undefined) return [];
+      if (chunks.length === 0) return [];
 
       const sending = new Set(emails.map(keyOf));
       setInvitees((now) =>
@@ -159,56 +175,66 @@ export function useInvitees(yours: string | undefined, invited: readonly string[
         ),
       );
 
-      try {
-        const answer = await sendWorkspaceInviteBatch({
-          workspaceId,
-          emails: [first, ...rest],
-          role: INVITATION_ROLE.MEMBER,
-        });
+      const refusedLines: string[] = [];
 
-        const accepted = new Set(answer.invitations.map((one) => keyOf(one.email)));
-        const refusedByKey = new Map(
-          answer.refused.map((one) => [
-            keyOf(one.email),
-            WORKSPACE_INVITE_REFUSAL_WORDS[one.reason],
-          ]),
-        );
+      for (const chunk of chunks) {
+        const chunkKeys = new Set(chunk.map(keyOf));
 
-        setInvitees((now) =>
-          now.map((one) => {
-            const key = keyOf(one.email);
+        try {
+          const answer = await sendWorkspaceInviteBatch({
+            workspaceId,
+            emails: chunk,
+            role: INVITATION_ROLE.MEMBER,
+          });
 
-            if (!sending.has(key)) return one;
+          const accepted = new Set(answer.invitations.map((one) => keyOf(one.email)));
+          const refusedByKey = new Map(
+            answer.refused.map((one) => [
+              keyOf(one.email),
+              WORKSPACE_INVITE_REFUSAL_WORDS[one.reason],
+            ]),
+          );
 
-            const refusal = refusedByKey.get(key);
+          setInvitees((now) =>
+            now.map((one) => {
+              const key = keyOf(one.email);
 
-            if (refusal !== undefined) {
-              return { ...one, state: EMAIL_CHIP_STATE.REFUSED, reason: refusal };
-            }
+              if (!chunkKeys.has(key)) return one;
 
-            if (accepted.has(key)) {
-              return { ...one, state: EMAIL_CHIP_STATE.SENT, reason: undefined };
-            }
+              const refusal = refusedByKey.get(key);
 
-            return one;
-          }),
-        );
+              if (refusal !== undefined) {
+                return { ...one, state: EMAIL_CHIP_STATE.REFUSED, reason: refusal };
+              }
 
-        return answer.refused.map(
-          (one) => `${one.email}: ${WORKSPACE_INVITE_REFUSAL_WORDS[one.reason]}`,
-        );
-      } catch (why) {
-        const words = why instanceof Error ? why.message : String(why);
-        setInvitees((now) =>
-          now.map((one) =>
-            sending.has(keyOf(one.email))
-              ? { ...one, state: EMAIL_CHIP_STATE.REFUSED, reason: words }
-              : one,
-          ),
-        );
+              if (accepted.has(key)) {
+                return { ...one, state: EMAIL_CHIP_STATE.SENT, reason: undefined };
+              }
 
-        return emails.map((email) => `${email}: ${words}`);
+              return one;
+            }),
+          );
+
+          for (const one of answer.refused) {
+            refusedLines.push(`${one.email}: ${WORKSPACE_INVITE_REFUSAL_WORDS[one.reason]}`);
+          }
+        } catch (why) {
+          const words = why instanceof Error ? why.message : String(why);
+          setInvitees((now) =>
+            now.map((one) =>
+              chunkKeys.has(keyOf(one.email))
+                ? { ...one, state: EMAIL_CHIP_STATE.REFUSED, reason: words }
+                : one,
+            ),
+          );
+
+          for (const email of chunk) {
+            refusedLines.push(`${email}: ${words}`);
+          }
+        }
       }
+
+      return refusedLines;
     },
   };
 }

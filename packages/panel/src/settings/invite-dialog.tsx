@@ -2,6 +2,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   INVITATION_ROLE,
   type WorkspaceInvitation,
+  type WorkspaceInviteRefused,
 } from "@repo/features/workspace-invitation-wire";
 import {
   INVITATION_ROLE_DETAIL,
@@ -30,7 +31,12 @@ import { actMutation } from "../act-mutations.js";
 import { sameAnswer, useConfirmAct } from "../confirm-act.js";
 import { useFormDialog } from "../desktop/use-form-dialog.js";
 import { confirmFailure } from "../failure-report.js";
-import { useInvitees, useSignedIn, workspaceInviteBatchRefusalWords } from "../invitees.js";
+import {
+  chunkInviteEmails,
+  useInvitees,
+  useSignedIn,
+  workspaceInviteBatchRefusalWords,
+} from "../invitees.js";
 import { DRAWN_AT_ONCE, useRefusalToast } from "./instant-writes.js";
 import { replayMaskedError } from "./marks.js";
 
@@ -74,21 +80,35 @@ export function useInviteDialog({
   );
 
   const invitedAtOnce = (asked: readonly string[]): Promise<ActionResult> => {
-    const [first, ...rest] = asked;
+    const chunks = chunkInviteEmails(asked);
 
-    if (first === undefined) return Promise.resolve(DRAWN_AT_ONCE);
+    if (chunks.length === 0) return Promise.resolve(DRAWN_AT_ONCE);
 
-    void inviteBatchAtOnce({
-      workspaceId,
-      emails: [first, ...rest],
-      role: owner ? role : INVITATION_ROLE.MEMBER,
-    }).then(
-      (answer) => {
-        if (answer.refused.length === 0) return;
-        refusalToast(refused(workspaceInviteBatchRefusalWords(answer.refused, asked.length)));
-      },
-      (refusal: Error) => refusalToast(refused(refusal.message)),
-    );
+    const chosenRole = owner ? role : INVITATION_ROLE.MEMBER;
+
+    void (async () => {
+      const refusedAll: WorkspaceInviteRefused[] = [];
+      let requestError: string | undefined;
+
+      for (const chunk of chunks) {
+        try {
+          const answer = await inviteBatchAtOnce({
+            workspaceId,
+            emails: chunk,
+            role: chosenRole,
+          });
+          refusedAll.push(...answer.refused);
+        } catch (why) {
+          requestError ??= why instanceof Error ? why.message : String(why);
+        }
+      }
+
+      if (refusedAll.length > 0) {
+        refusalToast(refused(workspaceInviteBatchRefusalWords(refusedAll, asked.length)));
+      } else if (requestError !== undefined) {
+        refusalToast(refused(requestError));
+      }
+    })();
 
     return Promise.resolve(DRAWN_AT_ONCE);
   };
