@@ -111,7 +111,6 @@ import {
   PRESS_SIZE,
   RADIUS,
   ROW_INSET,
-  ROW_MIN_HEIGHT,
   RULED_WORDS_INSET,
   SPACE,
   SPACE_OFF_GRID,
@@ -1118,7 +1117,6 @@ type WordsRowProps = {
   readonly githubWords?: boolean | undefined;
   readonly change?: VersionUnit["change"] | undefined;
   readonly onPressAt?: ((x: number, y: number) => void) | undefined;
-  readonly onRoom?: ((room: number) => void) | undefined;
   readonly placeholder?: string | undefined;
   readonly edge?: WordsEdge | undefined;
   readonly menuGroups?: readonly LongPressGroup[] | undefined;
@@ -1291,7 +1289,6 @@ export function WordsRow({
   githubWords,
   change = VERSION_CHANGE.SAME,
   onPressAt,
-  onRoom,
   placeholder,
   folded = false,
   menuGroups = [],
@@ -1321,17 +1318,6 @@ export function WordsRow({
           const { x, y } = pressWithin(event, pressed.current);
           onPressAt?.(x, y);
         }}
-        onLayout={
-          onRoom === undefined
-            ? undefined
-            : ({ nativeEvent }) =>
-                onRoom(
-                  Math.max(
-                    ROW_MIN_HEIGHT,
-                    nativeEvent.layout.height + SPACE.S1 + (last ? SPACE.S5 : SPACE.S1),
-                  ),
-                )
-        }
       >
         <ChangedWords change={change}>
           <Markdown
