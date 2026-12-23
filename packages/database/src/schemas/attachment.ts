@@ -175,6 +175,10 @@ export const attachment = pgTable(
       "attachment_inbox_kind",
       sql`(${table.inboxItemId} is null and ${table.kind} is null) or (${table.inboxItemId} is not null and ((${table.kind} = ${literal(INBOX_ATTACHMENT_KIND.IMAGE)} and ${table.byteCount} <= ${bound(INBOX_BOUNDS.MAX_IMAGE_BYTES)} and ${table.name} is null and ${table.position} is null and ${table.inboxMessageId} is null) or (${table.kind} = ${literal(INBOX_ATTACHMENT_KIND.ANSWER)} and ${table.byteCount} <= ${bound(AGENT_BOUNDS.MAX_PDF_BYTES)} and ${table.name} is not null and ${table.position} is not null and ${table.inboxMessageId} is null) or (${table.kind} = ${literal(INBOX_ATTACHMENT_KIND.MESSAGE)} and (${table.byteCount} <= ${bound(AGENT_BOUNDS.MAX_PDF_BYTES)} or (${isVideo(table)} and ${table.byteCount} <= ${bound(MAX_MEDIA_FILE_BYTES)})) and ${table.name} is not null and ${table.position} is not null and ${table.inboxMessageId} is not null)))`,
     ),
+    index("attachment_organization_id")
+      .on(table.organizationId)
+      .where(sql`${table.organizationId} is not null`),
+    index("attachment_user_id").on(table.userId).where(sql`${table.userId} is not null`),
   ],
 );
 

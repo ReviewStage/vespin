@@ -112,6 +112,10 @@ export const inboxMessage = pgTable(
       "inbox_message_thread",
       sql`(${table.threadRoot} is null or (${table.chatId} is not null and ${table.threadRoot} <> ${table.chatId})) and (${table.broadcast} = false or ${table.threadRoot} is not null)`,
     ),
+    index("inbox_message_addressee_id")
+      .on(table.addresseeId)
+      .where(sql`${table.addresseeId} is not null`),
+    index("inbox_message_user_id").on(table.userId).where(sql`${table.userId} is not null`),
   ],
 );
 
