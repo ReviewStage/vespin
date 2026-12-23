@@ -16,6 +16,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
 import { signedInAs, stateWith } from "../testing/app-state.js";
 import { withQueryClient, writeAppState } from "../testing/copy-feedback.js";
+import { inShown, inShownWorkspace } from "../testing/shown-workspace.js";
 import { UsageHoldDock, usagePayingHarness } from "./usage-hold.js";
 
 declare global {
@@ -52,7 +53,7 @@ function holdPlans(...subscriptions: readonly SubscriptionKeySummary[]): void {
       {},
       {
         account: signedInAs(ACCOUNT).account,
-        [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: { rows: { keys: [], subscriptions } } },
+        [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: inShown({ rows: { keys: [], subscriptions } }) },
       },
     ),
   );
@@ -79,15 +80,17 @@ function drawn(props: Partial<ComponentProps<typeof UsageHoldDock>>) {
   act(() =>
     root.render(
       withQueryClient(
-        createElement(UsageHoldDock, {
-          hold: { resetsAt: RESETS_AT, onCap: true },
-          own: true,
-          harness: RUNNER_HARNESS.CLAUDE_CODE,
-          subscriptionId: PAYING_PLAN,
-          onSwitchModel: () => undefined,
-          onOpenPlans: () => undefined,
-          ...props,
-        }),
+        inShownWorkspace(
+          createElement(UsageHoldDock, {
+            hold: { resetsAt: RESETS_AT, onCap: true },
+            own: true,
+            harness: RUNNER_HARNESS.CLAUDE_CODE,
+            subscriptionId: PAYING_PLAN,
+            onSwitchModel: () => undefined,
+            onOpenPlans: () => undefined,
+            ...props,
+          }),
+        ),
       ),
     ),
   );

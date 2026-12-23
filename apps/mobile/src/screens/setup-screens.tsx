@@ -36,7 +36,7 @@ import {
 import { actionRefused } from "@repo/wire";
 import { useQuery } from "@tanstack/react-query";
 import { Redirect, Stack, useFocusEffect, useNavigation, useRouter } from "expo-router";
-import { type ReactNode, useCallback, useEffectEvent } from "react";
+import { type ReactNode, useCallback, useEffect, useEffectEvent } from "react";
 import {
   AgentKeySections,
   agentConnected,
@@ -56,6 +56,7 @@ import {
 } from "../setup/setup-place.js";
 import { useSurvey } from "../setup/use-survey.js";
 import { useSignOut } from "../sign-out.js";
+import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { useWorkspaceRepositories } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
 import { selectPhotos, switcherWorkspace } from "../workspace-switcher.js";
@@ -371,6 +372,13 @@ function TeamStep({ read, at, forward }: StepProps) {
 }
 
 function AgentStep({ read, at, forward }: StepProps) {
+  const { workspaceId, choose } = useSetupWorkspace(read);
+  const chosenId = useTasksWorkspace()?.id;
+
+  useEffect(() => {
+    if (workspaceId !== undefined && workspaceId !== chosenId) choose(workspaceId);
+  }, [workspaceId, chosenId, choose]);
+
   const removal = useAgentKeyRemoval();
   const connected = agentConnected(useAgentKeys().answer) === true;
 

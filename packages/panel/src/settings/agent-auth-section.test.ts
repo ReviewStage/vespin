@@ -21,6 +21,7 @@ import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testi
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
 import { handState, signedInAs } from "../testing/app-state.js";
 import { testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
+import { inShown, inShownWorkspace, SHOWN_WORKSPACE } from "../testing/shown-workspace.js";
 import { AgentAuthSection, AgentConnectSection } from "./agent-auth-section.js";
 
 const ACCOUNT = { id: "user-dana", email: "dana@example.com", name: "Dana" };
@@ -94,7 +95,7 @@ test("a key the provider rejects stays open while it is checked, shows the refus
     {},
     {
       account: signedInAs(ACCOUNT).account,
-      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: { rows: { keys: [] } } },
+      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: inShown({ rows: { keys: [] } }) },
     },
   );
 
@@ -104,7 +105,9 @@ test("a key the provider rejects stays open while it is checked, shows the refus
   roots.push(root);
   act(() =>
     root.render(
-      withQueryClient(createElement(AgentConnectSection, { onConnected: () => undefined })),
+      withQueryClient(
+        inShownWorkspace(createElement(AgentConnectSection, { onConnected: () => undefined })),
+      ),
     ),
   );
 
@@ -170,7 +173,7 @@ test("pasting full claude setup-token terminal output extracts the token and sen
     {},
     {
       account: signedInAs(ACCOUNT).account,
-      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: { rows: { keys: [] } } },
+      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: inShown({ rows: { keys: [] } }) },
     },
   );
 
@@ -180,7 +183,9 @@ test("pasting full claude setup-token terminal output extracts the token and sen
   roots.push(root);
   act(() =>
     root.render(
-      withQueryClient(createElement(AgentConnectSection, { onConnected: () => undefined })),
+      withQueryClient(
+        inShownWorkspace(createElement(AgentConnectSection, { onConnected: () => undefined })),
+      ),
     ),
   );
 
@@ -230,6 +235,7 @@ test("pasting full claude setup-token terminal output extracts the token and sen
         kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
         key: SYNTHETIC_CLAUDE_SETUP_TOKEN,
         add: true,
+        workspaceId: SHOWN_WORKSPACE,
       },
     }),
   );
@@ -260,7 +266,7 @@ test("pasting an Anthropic API key into the Claude setup-token box shows actiona
     {},
     {
       account: signedInAs(ACCOUNT).account,
-      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: { rows: { keys: [] } } },
+      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: inShown({ rows: { keys: [] } }) },
     },
   );
 
@@ -270,7 +276,9 @@ test("pasting an Anthropic API key into the Claude setup-token box shows actiona
   roots.push(root);
   act(() =>
     root.render(
-      withQueryClient(createElement(AgentConnectSection, { onConnected: () => undefined })),
+      withQueryClient(
+        inShownWorkspace(createElement(AgentConnectSection, { onConnected: () => undefined })),
+      ),
     ),
   );
 
@@ -323,7 +331,9 @@ test("pasting an Anthropic API key into the Claude setup-token box shows actiona
   const warningCountBeforeRerender = warnings.length;
   act(() =>
     root.render(
-      withQueryClient(createElement(AgentConnectSection, { onConnected: () => undefined })),
+      withQueryClient(
+        inShownWorkspace(createElement(AgentConnectSection, { onConnected: () => undefined })),
+      ),
     ),
   );
   expect(warnings.length).toBe(warningCountBeforeRerender);
@@ -356,7 +366,7 @@ function drawConnect(sent: AnyAct[]): HTMLElement {
     {},
     {
       account: signedInAs(ACCOUNT).account,
-      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: { rows: { keys: [] } } },
+      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: inShown({ rows: { keys: [] } }) },
     },
   );
 
@@ -366,7 +376,9 @@ function drawConnect(sent: AnyAct[]): HTMLElement {
   roots.push(root);
   act(() =>
     root.render(
-      withQueryClient(createElement(AgentConnectSection, { onConnected: () => undefined })),
+      withQueryClient(
+        inShownWorkspace(createElement(AgentConnectSection, { onConnected: () => undefined })),
+      ),
     ),
   );
 
@@ -444,6 +456,7 @@ test("a custom endpoint asks for its base URL first and saves the auth token thr
       provider: "anthropic",
       key: "gateway-token",
       baseUrl: "https://litellm.example.com",
+      workspaceId: SHOWN_WORKSPACE,
     }),
   );
 });
@@ -472,7 +485,7 @@ test("a Codex plan takes a usage cap from its menu, as a Claude plan does", asyn
     {
       account: signedInAs(ACCOUNT).account,
       [LIVE_READ.PROVIDER_KEYS]: {
-        [ACCOUNT.id]: {
+        [ACCOUNT.id]: inShown({
           rows: {
             keys: [],
             subscriptions: [
@@ -488,7 +501,7 @@ test("a Codex plan takes a usage cap from its menu, as a Claude plan does", asyn
               },
             ],
           },
-        },
+        }),
       },
     },
   );
@@ -499,7 +512,11 @@ test("a Codex plan takes a usage cap from its menu, as a Claude plan does", asyn
   roots.push(root);
   act(() =>
     root.render(
-      withQueryClient(createElement(AgentAuthSection, { signedIn: true, onKeys: () => undefined })),
+      withQueryClient(
+        inShownWorkspace(
+          createElement(AgentAuthSection, { signedIn: true, onKeys: () => undefined }),
+        ),
+      ),
     ),
   );
 
@@ -543,7 +560,7 @@ test("a Codex plan takes a usage cap from its menu, as a Claude plan does", asyn
   await vi.waitFor(() =>
     expect(sent).toContainEqual({
       kind: ACT_KIND.SUBSCRIPTION_STOP_AT,
-      payload: { subscriptionId: "codex-plan", stopAtPercent: 80 },
+      payload: { subscriptionId: "codex-plan", stopAtPercent: 80, workspaceId: SHOWN_WORKSPACE },
     }),
   );
 });

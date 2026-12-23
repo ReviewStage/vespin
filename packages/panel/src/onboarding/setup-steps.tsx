@@ -39,6 +39,7 @@ import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { usePreferencesWorkspace } from "../account-choices.js";
 import { actMutation } from "../act-mutations.js";
 import { browserOnMac } from "../app-platform.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
@@ -226,7 +227,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
     setReached(now);
   }, []);
 
-  const keys = useQuery(providerKeysQuery(accountId));
+  const keys = useQuery(providerKeysQuery(accountId, usePreferencesWorkspace()));
   const survey = useSurvey();
 
   const surface = browserOnMac() ? SETUP_SURFACE.MAC_BROWSER : SETUP_SURFACE.ELSEWHERE;

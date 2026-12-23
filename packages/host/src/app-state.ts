@@ -540,9 +540,13 @@ export interface AppProviderKeyList {
   >[];
 }
 
-export type AppProviderKeys = Readonly<Record<string, AppHostRead<AppProviderKeyList>>>;
+export type AppProviderKeys = Readonly<
+  Record<string, Readonly<Record<string, AppHostRead<AppProviderKeyList>>>>
+>;
 
-export type AppModels = Readonly<Record<string, AppHostRead<ModelsAnswer>>>;
+export type AppModels = Readonly<
+  Record<string, Readonly<Record<string, AppHostRead<ModelsAnswer>>>>
+>;
 
 export type AppAccountPreferences = Readonly<
   Record<string, Readonly<Record<string, AppHostRead<AccountPreferencesLive>>>>
@@ -1038,9 +1042,9 @@ export const HOST_READ_SLICE = {
     on: KEYS_ON.SLICE,
     rowId: "id" satisfies keyof MemorySummary,
   },
-  [LIVE_READ.MODELS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.MODELS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.PAGES]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
-  [LIVE_READ.PROVIDER_KEYS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.PROVIDER_KEYS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.LINK_STANDINGS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.REPOSITORY_LISTS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.REPOSITORY_FILE]: { keys: READ_KEYS.FOUR, on: KEYS_ON.SLICE },

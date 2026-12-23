@@ -74,6 +74,7 @@ import { useHeldMembers, useListedMembers, useMemberPictures } from "../member-p
 import { heldNote } from "../refusal-place.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import { SheetBar } from "../sheet-bar.js";
+import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import {
   CLOUD,
   runsOnOptions,
@@ -81,7 +82,6 @@ import {
   useModelPick,
   useRepositoryPick,
 } from "../tasks/use-start.js";
-import { useTasksWorkspace } from "../tasks/use-tasks.js";
 import { useWrite } from "../use-write.js";
 
 const WORDS = {

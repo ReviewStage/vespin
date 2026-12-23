@@ -28,7 +28,7 @@ const PreferencesWorkspaceContext = createContext<string | undefined>(undefined)
 
 export const PreferencesWorkspaceProvider = PreferencesWorkspaceContext.Provider;
 
-function usePreferencesWorkspace(): string | undefined {
+export function usePreferencesWorkspace(): string | undefined {
   const told = useContext(PreferencesWorkspaceContext);
   const listed = useKeptChoice(useAppStateSlice(selectListedTasks)?.workspaces ?? [])?.id;
 
@@ -71,7 +71,7 @@ export function useOfferedModels(drawing = true) {
   const held = drawing ? accountId : undefined;
   useModelsFollowHosts(held);
 
-  return useQuery(modelsQuery(held));
+  return useQuery(modelsQuery(held, usePreferencesWorkspace()));
 }
 
 export function useAgentDefault(): DrawnAgentDefault {

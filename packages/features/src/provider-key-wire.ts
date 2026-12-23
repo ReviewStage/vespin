@@ -592,8 +592,7 @@ export function gatewayTokenHint(revealed: string): string {
   return revealed.length > HINT_TAIL_CHARS * 2 ? `…${revealed.slice(-HINT_TAIL_CHARS)}` : "…";
 }
 
-const providerKeySaveRequestFields = {
-  ...keysWorkspaceField,
+const providerKeySaveFields = {
   provider: providerSchema,
   kind: EffectSchema.optionalKey(providerKeyKindSchema),
   subscriptionId: EffectSchema.optionalKey(subscriptionIdSchema),
@@ -605,28 +604,44 @@ const providerKeySaveRequestFields = {
   ),
 };
 
+const checkedKey = EffectSchema.String.check(
+  EffectSchema.isMinLength(GATEWAY_TOKEN_MIN_CHARS),
+  EffectSchema.isMaxLength(PROVIDER_KEY_BOUNDS.MAX_KEY_CHARS),
+);
+
+function keyNormalized<Save extends { readonly kind?: ProviderKeyKind; readonly key: string }>(
+  input: Save,
+): Save {
+  return {
+    ...input,
+    key:
+      input.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN
+        ? normalizePastedSecret(input.key)
+        : input.key.replace(/\s/gu, ""),
+  };
+}
+
+const homeSaveFields = { ...keysWorkspaceField, ...providerKeySaveFields };
+
 export const providerKeySaveRequestSchema = EffectSchema.Struct({
-  ...providerKeySaveRequestFields,
+  ...homeSaveFields,
   key: EffectSchema.String,
 }).pipe(
   EffectSchema.decodeTo(
-    EffectSchema.Struct({
-      ...providerKeySaveRequestFields,
-      key: EffectSchema.String.check(
-        EffectSchema.isMinLength(GATEWAY_TOKEN_MIN_CHARS),
-        EffectSchema.isMaxLength(PROVIDER_KEY_BOUNDS.MAX_KEY_CHARS),
-      ),
-    }),
-    SchemaTransformation.transform({
-      decode: (input) => ({
-        ...input,
-        key:
-          input.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN
-            ? normalizePastedSecret(input.key)
-            : input.key.replace(/\s/gu, ""),
-      }),
-      encode: (value) => value,
-    }),
+    EffectSchema.Struct({ ...homeSaveFields, key: checkedKey }),
+    SchemaTransformation.transform({ decode: keyNormalized, encode: (value) => value }),
+  ),
+);
+
+const workspaceSaveFields = { workspaceId: workspaceIdSchema, ...providerKeySaveFields };
+
+export const providerKeySaveInWorkspaceSchema = EffectSchema.Struct({
+  ...workspaceSaveFields,
+  key: EffectSchema.String,
+}).pipe(
+  EffectSchema.decodeTo(
+    EffectSchema.Struct({ ...workspaceSaveFields, key: checkedKey }),
+    SchemaTransformation.transform({ decode: keyNormalized, encode: (value) => value }),
   ),
 );
 

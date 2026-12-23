@@ -99,6 +99,7 @@ import {
   type AppMcpClients,
   type AppMemories,
   type AppModels,
+  type AppProviderKeyList,
   type AppProviderKeys,
   type AppRepositoryLists,
   type AppStateSnapshot,
@@ -1727,61 +1728,57 @@ const STAGED_MCP_CLIENTS: AppMcpClients = {
   },
 };
 
-const STAGED_KEYS: AppProviderKeys = {
-  [ACCOUNT_ID]: {
-    rows: {
-      keys: [],
-      subscriptions: [
-        {
-          provider: MODEL_PROVIDER.ANTHROPIC,
-          kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
-          hint: "…41d0",
-          addedAt: NOW - 21 * DAY,
-          status: PROVIDER_KEY_STATUS.VERIFIED,
-          statusAt: NOW - HOUR,
-          forAgents: true,
-          id: "subscription-claude",
-          position: 0,
-          stopAtPercent: 80,
-          usageWindows: [
-            { usedPercent: 38, windowMins: 5 * 60, resetsAt: NOW + 2 * HOUR + 14 * MINUTE },
-            { usedPercent: 61, windowMins: 7 * 24 * 60, resetsAt: NOW + 3 * DAY + 5 * HOUR },
-          ],
-          usageHeardAt: NOW - 4 * MINUTE,
-        },
-        {
-          provider: MODEL_PROVIDER.ANTHROPIC,
-          kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
-          hint: "…8a52",
-          label: "Team",
-          addedAt: NOW - 9 * DAY,
-          status: PROVIDER_KEY_STATUS.VERIFIED,
-          statusAt: NOW - HOUR,
-          forAgents: true,
-          id: "subscription-claude-team",
-          position: 1,
-          stopAtPercent: 80,
-          usageWindows: [
-            { usedPercent: 86, windowMins: 5 * 60, resetsAt: NOW + 1 * HOUR + 20 * MINUTE },
-            { usedPercent: 52, windowMins: 7 * 24 * 60, resetsAt: NOW + 4 * DAY + 2 * HOUR },
-          ],
-          usageHeardAt: NOW - 4 * MINUTE,
-        },
-        {
-          provider: MODEL_PROVIDER.OPENAI,
-          kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
-          hint: "…9b3e",
-          addedAt: NOW - 45 * DAY,
-          status: PROVIDER_KEY_STATUS.INVALID,
-          statusAt: NOW - 3 * DAY,
-          forAgents: true,
-          id: "subscription-chatgpt",
-          position: 0,
-          email: "dev@example.com",
-        },
+const STAGED_KEY_ROWS: AppProviderKeyList = {
+  keys: [],
+  subscriptions: [
+    {
+      provider: MODEL_PROVIDER.ANTHROPIC,
+      kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+      hint: "…41d0",
+      addedAt: NOW - 21 * DAY,
+      status: PROVIDER_KEY_STATUS.VERIFIED,
+      statusAt: NOW - HOUR,
+      forAgents: true,
+      id: "subscription-claude",
+      position: 0,
+      stopAtPercent: 80,
+      usageWindows: [
+        { usedPercent: 38, windowMins: 5 * 60, resetsAt: NOW + 2 * HOUR + 14 * MINUTE },
+        { usedPercent: 61, windowMins: 7 * 24 * 60, resetsAt: NOW + 3 * DAY + 5 * HOUR },
       ],
+      usageHeardAt: NOW - 4 * MINUTE,
     },
-  },
+    {
+      provider: MODEL_PROVIDER.ANTHROPIC,
+      kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+      hint: "…8a52",
+      label: "Team",
+      addedAt: NOW - 9 * DAY,
+      status: PROVIDER_KEY_STATUS.VERIFIED,
+      statusAt: NOW - HOUR,
+      forAgents: true,
+      id: "subscription-claude-team",
+      position: 1,
+      stopAtPercent: 80,
+      usageWindows: [
+        { usedPercent: 86, windowMins: 5 * 60, resetsAt: NOW + 1 * HOUR + 20 * MINUTE },
+        { usedPercent: 52, windowMins: 7 * 24 * 60, resetsAt: NOW + 4 * DAY + 2 * HOUR },
+      ],
+      usageHeardAt: NOW - 4 * MINUTE,
+    },
+    {
+      provider: MODEL_PROVIDER.OPENAI,
+      kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+      hint: "…9b3e",
+      addedAt: NOW - 45 * DAY,
+      status: PROVIDER_KEY_STATUS.INVALID,
+      statusAt: NOW - 3 * DAY,
+      forAgents: true,
+      id: "subscription-chatgpt",
+      position: 0,
+      email: "dev@example.com",
+    },
+  ],
 };
 
 let stagedKeys: AppProviderKeys | undefined;
@@ -1789,36 +1786,41 @@ let stagedKeys: AppProviderKeys | undefined;
 function keysStaged(): AppProviderKeys {
   if (stagedKeys !== undefined) return stagedKeys;
   const shift = Date.now() - NOW;
-  const held = STAGED_KEYS[ACCOUNT_ID]?.rows;
+
+  const rows: AppProviderKeyList = {
+    keys: STAGED_KEY_ROWS.keys,
+    subscriptions: (STAGED_KEY_ROWS.subscriptions ?? []).map((plan) => ({
+      ...plan,
+      ...(plan.usageHeardAt === undefined
+        ? undefined
+        : { usageHeardAt: plan.usageHeardAt + shift }),
+      ...(plan.usageWindows === undefined
+        ? undefined
+        : {
+            usageWindows: plan.usageWindows.map((window) => ({
+              ...window,
+              ...(window.resetsAt === undefined
+                ? undefined
+                : { resetsAt: window.resetsAt + shift }),
+            })),
+          }),
+    })),
+  };
 
   stagedKeys = {
-    [ACCOUNT_ID]: {
-      rows: {
-        keys: held?.keys ?? [],
-        subscriptions: (held?.subscriptions ?? []).map((plan) => ({
-          ...plan,
-          ...(plan.usageHeardAt === undefined
-            ? undefined
-            : { usageHeardAt: plan.usageHeardAt + shift }),
-          ...(plan.usageWindows === undefined
-            ? undefined
-            : {
-                usageWindows: plan.usageWindows.map((window) => ({
-                  ...window,
-                  ...(window.resetsAt === undefined
-                    ? undefined
-                    : { resetsAt: window.resetsAt + shift }),
-                })),
-              }),
-        })),
-      },
-    },
+    [ACCOUNT_ID]: Object.fromEntries(
+      Object.values(WORKSPACE).map((workspaceId) => [workspaceId, { rows }]),
+    ),
   };
 
   return stagedKeys;
 }
 
-const STAGED_MODELS: AppModels = { [ACCOUNT_ID]: { rows: { models: MODELS } } };
+const STAGED_MODELS: AppModels = {
+  [ACCOUNT_ID]: Object.fromEntries(
+    Object.values(WORKSPACE).map((workspaceId) => [workspaceId, { rows: { models: MODELS } }]),
+  ),
+};
 
 const STAGED_PREFERENCE_ROWS = {
   rows: {

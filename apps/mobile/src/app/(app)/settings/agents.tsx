@@ -53,6 +53,7 @@ import { Fragment, useMemo, useState } from "react";
 import { AgentKeySections, useAgentKeyRemoval } from "../../../agent-keys/agent-keys.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
+import { useTasksWorkspace } from "../../../tasks/tasks-workspace.js";
 import { effortOptions, modelOptions, useModelCatalog } from "../../../tasks/use-start.js";
 import { useTasksWorkspace } from "../../../tasks/use-tasks.js";
 import { useLatestWrites } from "../../../use-write.js";

@@ -21,6 +21,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useTaskListHoldsAnyTask } from "../tasks/task-windows.js";
+import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 
 const selectListRead = (state: AppStateSnapshot) => state.tasks.listStatus === TASKS_READ.READY;
 
@@ -44,7 +45,8 @@ export function useSetupGate(signedIn: boolean): SetupGate {
     select: selectWorkspacesFailed,
   });
 
-  const { data: models } = useQuery({ ...appStateQuery, select: selectModels });
+  const modelsWorkspace = useTasksWorkspace()?.id;
+  const { data: models } = useQuery({ ...appStateQuery, select: selectModels(modelsWorkspace) });
   const listed = useTaskListHoldsAnyTask();
 
   const finished = settings?.setupFinished === true;

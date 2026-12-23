@@ -305,6 +305,7 @@ import {
   useAgentPullRequestsOf,
   useAgentWindow,
 } from "../tasks/task-windows.js";
+import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { type TreeHold, useTreeHold } from "../tasks/tree-folds.js";
 import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
 import {
@@ -360,7 +361,6 @@ import {
   useTaskReadOnOpen,
   useTaskRowWrites,
   useTasksListing,
-  useTasksWorkspace,
   useTaskWrites,
   useWaiting,
 } from "../tasks/use-tasks.js";

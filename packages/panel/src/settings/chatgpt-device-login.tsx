@@ -37,6 +37,7 @@ import { actMutation } from "../act-mutations.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { refusalCause, refusedShown } from "../failure-report.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
+import { useKeysWorkspace } from "./keys-workspace.js";
 
 const WORDS = CHATGPT_DEVICE_WORDS;
 
@@ -75,6 +76,7 @@ function useDeviceLogin(add: boolean, onConnected: () => void): UseDeviceLoginRe
     actMutation(ACT_KIND.CHATGPT_DEVICE_CANCEL),
   );
 
+  const workspaceId = useKeysWorkspace();
   const [standing, setStanding] = useState<Standing>(STARTING);
   const starts = useRef(0);
   const connected = useRef(onConnected);
@@ -84,7 +86,7 @@ function useDeviceLogin(add: boolean, onConnected: () => void): UseDeviceLoginRe
     starts.current += 1;
     const mine = starts.current;
     setStanding(STARTING);
-    void sendChatgptDeviceStart(add ? { add } : undefined)
+    void sendChatgptDeviceStart(add ? { add, workspaceId } : { workspaceId })
       .catch(() => UNANSWERED)
       .then((answer) => {
         if (mine !== starts.current) {
@@ -105,7 +107,7 @@ function useDeviceLogin(add: boolean, onConnected: () => void): UseDeviceLoginRe
             : { kind: STANDING.WAITING, login: answer },
         );
       });
-  }, [add, sendChatgptDeviceStart, sendChatgptDeviceCancel]);
+  }, [add, workspaceId, sendChatgptDeviceStart, sendChatgptDeviceCancel]);
 
   useEffect(() => {
     start();

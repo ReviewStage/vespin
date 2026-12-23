@@ -88,7 +88,7 @@ import {
 import { type EntityPool, entityPool } from "@repo/sync";
 import { isRecord, type WireRecord, type WireValue } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
-import { Duration, Effect, Option, Predicate, Schema, type Scope, type Stream } from "effect";
+import { Duration, Effect, Option, Predicate, Schema, type Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import {
   type AppHeldById,
@@ -104,6 +104,7 @@ import {
 import {
   type AccountAsksClient,
   type AccountAsksComposer,
+  type AccountAsksDependencies,
   composeAccountAsks,
 } from "../compose-account-asks.js";
 import {
@@ -1475,6 +1476,13 @@ function fakeService() {
 
 export const NOW = 1_800_000_100_000;
 
+export const KEYS_WORKSPACE = "workspace-a";
+
+const SHOWN_KEYS_WORKSPACE: AccountAsksDependencies["keysWorkspace"] = {
+  shown: () => Effect.succeed(KEYS_WORKSPACE),
+  moved: Effect.succeed(Stream.never),
+};
+
 export type TranscriptLive = PolledLive<(typeof TRANSCRIPT_PARTS)[number], typeof LIVE_SIGNED_OUT>;
 
 export type ItemsLive = PolledLive<(typeof ITEMS_PARTS)[number], typeof LIVE_SIGNED_OUT>;
@@ -1736,6 +1744,7 @@ export function subject(
     pullRequests?: Partial<PullRequestClient>;
     agentClient?: Partial<AgentClient>;
     keptPullRequests?: HeldKeptStore;
+    keysWorkspace?: AccountAsksDependencies["keysWorkspace"];
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -1777,6 +1786,7 @@ export function subject(
       ...(options.turns === undefined ? undefined : { turns: options.turns }),
       ...(options.keptWords === undefined ? undefined : { keptWords: options.keptWords }),
       ...(options.keptModels === undefined ? undefined : { keptModels: options.keptModels }),
+      modelsWorkspace: options.keysWorkspace ?? SHOWN_KEYS_WORKSPACE,
       held: options.held,
       keptManagerThreads: options.keptManagerThreads,
       recordProductEvent: () => undefined,
@@ -1826,6 +1836,7 @@ export function subject(
       client: service.client,
       pool,
       held: options.held,
+      keysWorkspace: options.keysWorkspace ?? SHOWN_KEYS_WORKSPACE,
       modelsMoved: composer.modelsMoved,
       member: () => ({ userId: accountId() ?? "user-dana", name: "Dana" }),
       ...(options.repositoriesMoved === undefined

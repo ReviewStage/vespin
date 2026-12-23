@@ -208,9 +208,8 @@ function goneWhereNotFound<A extends object>(answer: A) {
 
 function keptModelsOf(settings: SettingsComposer): KeptModels {
   return {
-    loaded: (userId) =>
-      settings.store.keptModels(userId).pipe(Effect.orElseSucceed(() => undefined)),
-    keep: (userId, answer) => Effect.ignore(settings.store.keepModels(userId, answer)),
+    loaded: (key) => settings.store.keptModels(key).pipe(Effect.orElseSucceed(() => undefined)),
+    keep: (key, answer) => Effect.ignore(settings.store.keepModels(key, answer)),
     forget: () => Effect.void,
   };
 }
@@ -809,6 +808,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         kept,
         focus,
         keptModels: keptModelsOf(settings),
+        modelsWorkspace: { shown: settings.shownWorkspace, moved: settings.workspaceShown },
         held,
         keptManagerThreads: held,
         keptPullRequests: held,
@@ -882,6 +882,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         modelsMoved: agents.modelsMoved,
         repositoriesMoved: tasks.repositoriesMoved,
         preferenceRows: settings.preferenceRows,
+        keysWorkspace: { shown: settings.shownWorkspace, moved: settings.workspaceShown },
         held,
         member,
       }),
