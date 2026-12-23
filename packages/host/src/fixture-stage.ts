@@ -145,7 +145,7 @@ export interface FixtureStageDefinition {
   readonly tasksView?: (view: ListedTasksView) => ListedTasksView;
 }
 
-export type FixtureComposerDraftPlace = Extract<
+type FixtureComposerDraftPlace = Extract<
   ComposerDraftPlace,
   { readonly kind: typeof COMPOSER_DRAFT_PLACE.AGENT | typeof COMPOSER_DRAFT_PLACE.INBOX }
 >;
