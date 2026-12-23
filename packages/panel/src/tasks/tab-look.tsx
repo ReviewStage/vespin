@@ -9,6 +9,7 @@ import {
 } from "@repo/features/glyph-state";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
+import type { PullRequestMarked } from "@repo/features/pull-request-model";
 import { agentFailedByFault } from "@repo/features/task-agents-model";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { TASK_REGION } from "@repo/features/tasks-model";
@@ -28,7 +29,7 @@ import { StateGlyph, stateEndMark } from "../state-glyph.js";
 import type { TaskListRows } from "../task-list-collections.js";
 import { providerOf } from "./agent-model.js";
 import { fileLook } from "./file-look.js";
-import { PullRequestMark, type PullRequestMarked } from "./pull-request-mark.js";
+import { PullRequestMark } from "./pull-request-mark.js";
 import { type RunTabLook, runActionGlyph, runningGlyph } from "./run-action-shells.js";
 import { SIDE_PANEL_TAB_KIND } from "./side-panel-tab-kinds.js";
 import { type FixedSidePanelTab, SIDE_PANEL_TAB } from "./task-tab-model.js";

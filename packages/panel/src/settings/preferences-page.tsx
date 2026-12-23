@@ -25,7 +25,7 @@ export function PreferencesPage({
           view={view}
         />
       </SettingsSection>
-      <SoundsSection view={view} notifications={notifications} />
+      {view.accountDrawn ? <SoundsSection view={view} notifications={notifications} /> : null}
     </>
   );
 }

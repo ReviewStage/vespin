@@ -415,7 +415,7 @@ const variableCard = Effect.fnUntraced(function* (reach: Reach, id: string) {
 });
 
 const serverCard = Effect.fnUntraced(function* (reach: Reach, id: string) {
-  const { servers } = yield* listCustomMcpServersAnswer(reach.userId);
+  const { servers } = yield* listCustomMcpServersAnswer(undefined, reach.userId);
 
   if (!servers.some((each) => each.name === id)) return yield* Effect.fail(NOT_FOUND);
 
@@ -507,7 +507,7 @@ function listed(
     case S.ENVIRONMENT:
       return listWorkspaceEnvironment(undefined, userId, workspaceId);
     case S.MCP_SERVERS:
-      return Effect.map(listCustomMcpServersAnswer(userId), ({ servers }) => ({
+      return Effect.map(listCustomMcpServersAnswer(undefined, userId), ({ servers }) => ({
         servers: servers.map(({ url: _url, ...server }) => server),
       }));
     case S.MCP_CLIENTS: {
@@ -567,7 +567,8 @@ function slackChange(
   action: WorkspaceSetupAction,
   input: SetupInput,
 ): SetupWork<object> | undefined {
-  if (action !== A.CHANGE || input.id !== undefined || input.checked === undefined) return undefined;
+  if (action !== A.CHANGE || input.id !== undefined || input.checked === undefined)
+    return undefined;
 
   return updateSlackBot(reach.userId, reach.workspaceId, { notifications: input.checked });
 }

@@ -291,6 +291,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
   customMcpServers: {
     list: NOT_YET_BUILT,
     add: SECRET,
+    update: SECRET,
     delete: NOT_YET_BUILT,
     signIn: NEEDS_BROWSER,
   },

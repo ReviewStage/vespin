@@ -16,7 +16,6 @@ import { rowWrite } from "./row-write.js";
 import { SchemaSettingRows } from "./schema-rows.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { SwitchRow } from "./switch-row.js";
-import type { SettingsWrites } from "./writes.js";
 
 function SupportAccessRow(): React.JSX.Element {
   const inputs = useAppStateSlice(selectSupportAccessInputs);
@@ -40,13 +39,7 @@ function SupportAccessRow(): React.JSX.Element {
   );
 }
 
-export function PrivacySection({
-  view,
-  writes,
-}: {
-  view: SettingsRowsInput;
-  writes: SettingsWrites;
-}): React.JSX.Element {
+export function PrivacySection({ view }: { view: SettingsRowsInput }): React.JSX.Element {
   return (
     <SettingsSection {...settingsSectionHead(SECTION.PRIVACY)}>
       <SchemaSettingRows

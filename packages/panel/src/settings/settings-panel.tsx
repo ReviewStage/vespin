@@ -23,7 +23,6 @@ import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useBillingShown } from "../billing.js";
 import { AccountSection } from "./account-section.js";
 import { AgentsPage } from "./agents-page.js";
-import { AppearanceSection } from "./appearance-page.js";
 import { BillingPage } from "./billing-page.js";
 import { CliSection } from "./cli-section.js";
 import { CloudEnvironmentPage } from "./cloud-environment-page.js";
@@ -43,7 +42,6 @@ import { SkillsPage } from "./skills-page.js";
 import { UpdatesSection } from "./updates.js";
 import { UsagePage } from "./usage-page.js";
 import { WorkspacePage, type WorkspaceSettingsControl } from "./workspace-page.js";
-import { useSettingsWrites } from "./writes.js";
 
 export interface SettingsPanelProps {
   account: AccountSnapshot;
@@ -76,7 +74,6 @@ export function SettingsPanel({
 }: SettingsPanelProps & {
   integrationsFilter?: IntegrationsFilter | undefined;
 }): React.JSX.Element {
-  const writes = useSettingsWrites();
   const shown = workspace ? shownWorkspace(workspace) : undefined;
   const billing = useBillingShown(shown);
   const panelView = settingsRowsInput({ settings, account, capabilities, workspace, billing });
@@ -94,7 +91,7 @@ export function SettingsPanel({
             listFailed={workspace?.listFailed ?? false}
             onSignOut={onSignOut}
           >
-            {panelView ? <PrivacySection view={panelView} writes={writes} /> : null}
+            {panelView ? <PrivacySection view={panelView} /> : null}
           </AccountSection>
         ) : (
           <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
@@ -103,15 +100,9 @@ export function SettingsPanel({
         )
       ) : null}
 
-      {view !== SETTINGS_VIEW.PREFERENCES ? null : signedIn ? (
-        panelView ? (
-          <PreferencesPage view={panelView} notifications={notifications} />
-        ) : null
-      ) : (
-        <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-          {SIGNED_OUT_WORDS}
-        </Text>
-      )}
+      {view === SETTINGS_VIEW.PREFERENCES && panelView ? (
+        <PreferencesPage view={panelView} notifications={notifications} />
+      ) : null}
 
       {view !== SETTINGS_VIEW.GIT ? null : signedIn ? (
         panelView ? (
@@ -206,10 +197,6 @@ export function SettingsPanel({
           {SIGNED_OUT_WORDS}
         </Text>
       )}
-
-      {view === SETTINGS_VIEW.APPEARANCE && panelView ? (
-        <AppearanceSection view={panelView} writes={writes} />
-      ) : null}
 
       {view === SETTINGS_VIEW.THIS_MAC && panelView ? (
         <MachineCommandsSection

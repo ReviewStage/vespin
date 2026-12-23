@@ -73,4 +73,8 @@ describe("settingsViewNamed", () => {
   it("lands a link to the retired Workspace machines page on Your machines", () => {
     expect(settingsViewNamed("machines")).toBe(SETTINGS_VIEW.HOSTS);
   });
+
+  it("lands a link to the retired Appearance page on Preferences", () => {
+    expect(settingsViewNamed("appearance")).toBe(SETTINGS_VIEW.PREFERENCES);
+  });
 });

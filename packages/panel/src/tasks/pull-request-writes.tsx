@@ -14,8 +14,11 @@ import {
   PULL_REQUEST_STATE_ACTION_WORDS,
   PULL_REQUEST_STATE_LABEL,
   PULL_REQUEST_TITLE_WORDS,
+  PULL_REQUEST_TONE,
   PULL_REQUEST_WRITE_WORDS,
+  type PullRequestMarked,
   type PullRequestStateAction,
+  pullRequestMarkState,
   pullRequestStateActions,
   queuedLabel,
 } from "@repo/features/pull-request-model";
@@ -84,7 +87,7 @@ import { useGitHubConnection } from "../github-connect.js";
 import { OPEN_SETTINGS_LABEL, useOpenSettings } from "../open-settings.js";
 import { useToast, useWithdrawToast } from "../toast.js";
 import { pullRequestChip } from "../toast-chip.js";
-import { PULL_REQUEST_TONE, PullRequestMark } from "./pull-request-mark.js";
+import { PullRequestMark } from "./pull-request-mark.js";
 import { usePullRequestSource, writeScopeOf } from "./pull-request-source.js";
 import { useOpenWorkspaceGitHub } from "./repository-remedy.js";
 
@@ -386,24 +389,17 @@ export function PullRequestStateMenu({
 
   if ((!shown || !mayBeQueued) && asked && !confirm.busy) setAsked(false);
 
+  const marked: PullRequestMarked = inQueue ? { ...pullRequest, queued: true } : pullRequest;
+
   const words = inQueue
     ? queuedLabel(queued.position)
     : PULL_REQUEST_STATE_LABEL[pullRequest.state];
 
   const shownWords = writes.pending === undefined ? words : `${ACTION_WORDS[writes.pending]}…`;
   const label = `Pull request ${shownWords}`;
-  const tone = inQueue ? STATUS_TONE.ATTENTION : PULL_REQUEST_TONE[pullRequest.state];
+  const tone = PULL_REQUEST_TONE[pullRequestMarkState(marked)];
 
-  const mark = (
-    <PullRequestMark
-      pullRequest={{
-        number: pullRequest.number,
-        state: pullRequest.state,
-        checks: pullRequest.checks,
-        ...(inQueue ? { queued: true } : undefined),
-      }}
-    />
-  );
+  const mark = <PullRequestMark pullRequest={marked} />;
 
   if (actions.length === 0) {
     return (

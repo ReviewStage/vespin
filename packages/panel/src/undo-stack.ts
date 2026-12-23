@@ -502,7 +502,7 @@ export function pressWrite<Rows, Asked, Change, Kind extends PortActKind, Answer
   });
 }
 
-export function keepWrite<Rows, Asked, Change, Kind extends PortActKind, Answer>(
+function keepWrite<Rows, Asked, Change, Kind extends PortActKind, Answer>(
   write: UndoWrite<Rows, Asked, Change, Kind, Answer>,
   doors: RowDoors<Rows, Kind>,
   say: (notice: ToastNotice) => void = showToast,

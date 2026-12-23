@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { CUSTOM_MCP_AUTH } from "@repo/features/custom-mcp-wire";
 import { type ActPortClient, INTEGRATION_ACT_KIND } from "@repo/host/contract";
-import { test } from "vitest";
+import { expect, test } from "vitest";
 import { type ConnectBrowser, connectTabs } from "../src/app/connect-tab";
 
 const SIGN_IN_URL = "https://mcp.example.com/authorize";
@@ -61,6 +61,7 @@ function connectWorld() {
     ActPortClient,
     | typeof INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN
     | typeof INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_ADD
+    | typeof INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_UPDATE
   > = {
     [INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN]: async () => {
       await opening();
@@ -71,6 +72,11 @@ function connectWorld() {
       await opening();
 
       return { added: true, servers: [] };
+    },
+    [INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_UPDATE]: async () => {
+      await opening();
+
+      return { updated: true, servers: [] };
     },
   };
 
@@ -90,6 +96,16 @@ test.each([
     act: "add with OAuth",
     press: (client: ActPortClient) =>
       client[INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_ADD]({
+        name: "docs",
+        url: "https://mcp.example.com",
+        auth: CUSTOM_MCP_AUTH.OAUTH,
+      }),
+  },
+  {
+    act: "edit with OAuth",
+    press: (client: ActPortClient) =>
+      client[INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_UPDATE]({
+        server: "docs",
         name: "docs",
         url: "https://mcp.example.com",
         auth: CUSTOM_MCP_AUTH.OAUTH,
@@ -119,4 +135,12 @@ test("adding a custom MCP server that signs in with a header opens no tab", asyn
   });
 
   assert.deepEqual(tabs, []);
+});
+
+test("renaming a custom MCP server opens no tab", async () => {
+  const { client, tabs } = connectWorld();
+
+  await client[INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_UPDATE]({ server: "docs", name: "wiki" });
+
+  expect(tabs).toEqual([]);
 });

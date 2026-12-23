@@ -5,11 +5,14 @@ import {
   beginCustomMcpSignIn,
   completeCustomMcpSignIn,
   endCustomMcpSignIn,
+  type HeldCustomMcpServer,
   type ListedCustomMcpServer,
   listCustomMcpServers,
   readCustomMcpServer,
   readCustomMcpSignIn,
   removeCustomMcpServer,
+  renameCustomMcpServer,
+  replaceCustomMcpServer,
 } from "@repo/database/models/custom-mcp-server-store";
 import type { KeyRing } from "@repo/database/models/provider-key-seal";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
@@ -22,8 +25,12 @@ import {
   type CustomMcpAddAnswer,
   type CustomMcpAddFailure,
   type CustomMcpAddRequest,
+  type CustomMcpReconnectRequest,
   type CustomMcpServersAnswer,
   type CustomMcpSignInAnswer,
+  type CustomMcpUpdateAnswer,
+  type CustomMcpUpdateRequest,
+  sameCustomMcpOrigin,
 } from "@repo/features/custom-mcp-wire";
 import {
   INTEGRATION_LANDING_STATUS,
@@ -43,6 +50,7 @@ import {
   type McpToolsFailureReason,
 } from "../integrations/mcp-tools.js";
 import {
+  type CustomMcpCredential,
   type CustomMcpHeaderCredential,
   type CustomMcpOAuthCredential,
   openCredential,
@@ -59,6 +67,16 @@ import { resolvesPublicly } from "./public-fetch.js";
 type CustomMcpHeaderAdd = Extract<CustomMcpAddRequest, { auth: typeof CUSTOM_MCP_AUTH.HEADER }>;
 
 type CustomMcpOAuthAdd = Extract<CustomMcpAddRequest, { auth: typeof CUSTOM_MCP_AUTH.OAUTH }>;
+
+type CustomMcpHeaderUpdate = Extract<
+  CustomMcpReconnectRequest,
+  { auth: typeof CUSTOM_MCP_AUTH.HEADER }
+>;
+
+type CustomMcpOAuthUpdate = Extract<
+  CustomMcpReconnectRequest,
+  { auth: typeof CUSTOM_MCP_AUTH.OAUTH }
+>;
 
 const SIGN_IN_WINDOW = Duration.minutes(15);
 
@@ -79,7 +97,41 @@ function failed(reason: CustomMcpAddFailure): CustomMcpAddAnswer {
   return { added: false, reason };
 }
 
-function wireServer(row: ListedCustomMcpServer) {
+const decodePastedClient = Schema.decodeUnknownOption(
+  Schema.Struct({
+    client_id: Schema.String,
+    client_secret: Schema.optionalKey(Schema.String),
+  }),
+);
+
+function pastedClientOf(credential: CustomMcpOAuthCredential) {
+  return credential.pastedClient
+    ? Option.getOrUndefined(decodePastedClient(credential.client))
+    : undefined;
+}
+
+function shownCredential(credential: CustomMcpCredential | undefined) {
+  if (credential === undefined) return undefined;
+
+  if (credential.kind === CUSTOM_MCP_AUTH.HEADER) return { headerName: credential.header };
+  const client = pastedClientOf(credential);
+
+  return client === undefined
+    ? undefined
+    : { client: { id: client.client_id, secretSaved: client.client_secret !== undefined } };
+}
+
+function openedOf(
+  ring: KeyRing,
+  userId: string,
+  row: Pick<HeldCustomMcpServer, "id" | "sealed">,
+): CustomMcpCredential | undefined {
+  return row.sealed === undefined
+    ? undefined
+    : Option.getOrUndefined(openCredential(ring, { userId, serverId: row.id }, row.sealed));
+}
+
+function wireServer(ring: KeyRing | undefined, userId: string, row: ListedCustomMcpServer) {
   return {
     name: row.name,
     url: row.url,
@@ -90,6 +142,7 @@ function wireServer(row: ListedCustomMcpServer) {
       onSome: (tools) => tools.length,
     }),
     createdAt: row.createdAt.getTime(),
+    ...(ring === undefined ? undefined : shownCredential(openedOf(ring, userId, row))),
   };
 }
 
@@ -137,11 +190,12 @@ function oauthOf(request: CustomMcpOAuthAdd, serviceUrl: string): CustomMcpOAuth
 }
 
 const serversAnswer = Effect.fn("web/customMcpServersAnswer")(function* (
+  ring: KeyRing | undefined,
   userId: string,
 ): Effect.fn.Return<CustomMcpServersAnswer, HostedRefusal, DatabaseServices> {
   const rows = yield* hostedStoreOrUnavailable(listCustomMcpServers(userId));
 
-  return { servers: rows.map(wireServer) };
+  return { servers: rows.map((row) => wireServer(ring, userId, row)) };
 });
 
 export const listCustomMcpServersAnswer = serversAnswer;
@@ -170,12 +224,13 @@ const refusedBeforeSending = Effect.fn("web/customMcpRefusedBeforeSending")(func
 });
 
 const addedAnswer = Effect.fn("web/customMcpAddedAnswer")(function* (
+  ring: KeyRing,
   userId: string,
   added: boolean,
   signInUrl?: string,
 ): Effect.fn.Return<CustomMcpAddAnswer, HostedRefusal, DatabaseServices> {
   if (!added) return failed(CUSTOM_MCP_ADD_FAILURE.NAME_TAKEN);
-  const { servers } = yield* serversAnswer(userId);
+  const { servers } = yield* serversAnswer(ring, userId);
 
   return signInUrl === undefined ? { added: true, servers } : { added: true, servers, signInUrl };
 });
@@ -208,7 +263,7 @@ const addListedServer = Effect.fn("web/addListedCustomMcpServer")(function* (
     }),
   );
 
-  return yield* addedAnswer(userId, added);
+  return yield* addedAnswer(ring, userId, added);
 });
 
 const addOAuthServer = Effect.fn("web/addOAuthCustomMcpServer")(function* (
@@ -238,7 +293,7 @@ const addOAuthServer = Effect.fn("web/addOAuthCustomMcpServer")(function* (
     }),
   );
 
-  return yield* addedAnswer(userId, added, beginUrlOf(serviceUrl, state));
+  return yield* addedAnswer(ring, userId, added, beginUrlOf(serviceUrl, state));
 });
 
 export const addCustomMcpServer = Effect.fn("web/addCustomMcpServer")(function* (
@@ -254,6 +309,173 @@ export const addCustomMcpServer = Effect.fn("web/addCustomMcpServer")(function* 
   return request.auth === CUSTOM_MCP_AUTH.OAUTH
     ? yield* addOAuthServer(ring, userId, request, serviceUrl)
     : yield* addListedServer(ring, userId, request);
+});
+
+function updateRefused(reason: CustomMcpAddFailure): CustomMcpUpdateAnswer {
+  return { updated: false, reason };
+}
+
+const updatedAnswer = Effect.fn("web/customMcpUpdatedAnswer")(function* (
+  ring: KeyRing,
+  userId: string,
+  updated: boolean,
+  signInUrl?: string,
+): Effect.fn.Return<CustomMcpUpdateAnswer, HostedRefusal, DatabaseServices> {
+  if (!updated) return updateRefused(CUSTOM_MCP_ADD_FAILURE.GONE);
+  const { servers } = yield* serversAnswer(ring, userId);
+
+  return signInUrl === undefined
+    ? { updated: true, servers }
+    : { updated: true, servers, signInUrl };
+});
+
+function headerKept(
+  request: CustomMcpHeaderUpdate,
+  standing: CustomMcpCredential | undefined,
+): CustomMcpHeaderCredential | undefined {
+  const saved = standing?.kind === CUSTOM_MCP_AUTH.HEADER ? standing.value : undefined;
+  const value = request.headerValue ?? saved;
+
+  return value === undefined
+    ? undefined
+    : { kind: CUSTOM_MCP_AUTH.HEADER, header: request.headerName.toLowerCase(), value };
+}
+
+function clientKept(
+  request: CustomMcpOAuthUpdate,
+  standing: CustomMcpCredential | undefined,
+): CustomMcpOAuthAdd["client"] {
+  const { client } = request;
+
+  if (client === undefined || client.secret !== undefined) return client;
+  const saved = standing?.kind === CUSTOM_MCP_AUTH.OAUTH ? pastedClientOf(standing) : undefined;
+
+  return saved?.client_id === client.id && saved.client_secret !== undefined
+    ? { id: client.id, secret: saved.client_secret }
+    : client;
+}
+
+const replaceOAuthServer = Effect.fn("web/replaceOAuthCustomMcpServer")(function* (
+  ring: KeyRing,
+  row: HeldCustomMcpServer,
+  standing: CustomMcpCredential | undefined,
+  request: CustomMcpOAuthUpdate,
+  serviceUrl: string,
+): Effect.fn.Return<CustomMcpUpdateAnswer, HostedRefusal, DatabaseServices> {
+  const { name, url, auth } = request;
+  const client = clientKept(request, standing);
+  const asked = { name, url, auth, ...(client === undefined ? undefined : { client }) };
+  const state = mintIntegrationState();
+  const begun = yield* beginSignIn(oauthOf(asked, serviceUrl), url, state);
+
+  if (Result.isFailure(begun)) return updateRefused(begun.failure);
+  const { id, userId } = row;
+
+  const replaced = yield* hostedStoreOrUnavailable(
+    replaceCustomMcpServer({
+      id,
+      userId,
+      name,
+      url,
+      auth,
+      status: CUSTOM_MCP_STATUS.SIGN_IN,
+      sealed: sealCredential(ring, { userId, serverId: id }, begun.success.credential),
+      tools: [],
+      at: yield* DateTime.nowAsDate,
+      state,
+    }),
+  );
+
+  return yield* updatedAnswer(ring, userId, replaced, beginUrlOf(serviceUrl, state));
+});
+
+const replaceListedServer = Effect.fn("web/replaceListedCustomMcpServer")(function* (
+  ring: KeyRing,
+  row: HeldCustomMcpServer,
+  standing: CustomMcpCredential | undefined,
+  request: Exclude<CustomMcpReconnectRequest, CustomMcpOAuthUpdate>,
+): Effect.fn.Return<
+  CustomMcpUpdateAnswer,
+  HostedRefusal,
+  DatabaseServices | HttpClient.HttpClient
+> {
+  const { name, url, auth } = request;
+  const header = auth === CUSTOM_MCP_AUTH.HEADER ? headerKept(request, standing) : undefined;
+
+  if (auth === CUSTOM_MCP_AUTH.HEADER && header === undefined) {
+    return updateRefused(CUSTOM_MCP_ADD_FAILURE.REFUSED);
+  }
+
+  const listed = yield* Effect.result(listMcpToolSchemas(url, headerCredential(header)));
+
+  if (Result.isFailure(listed)) return updateRefused(LISTING_FAILURE[listed.failure.reason]);
+
+  if (!keepableTools(listed.success)) return updateRefused(CUSTOM_MCP_ADD_FAILURE.NOT_MCP);
+  const { id, userId } = row;
+
+  const replaced = yield* hostedStoreOrUnavailable(
+    replaceCustomMcpServer({
+      id,
+      userId,
+      name,
+      url,
+      auth,
+      status: CUSTOM_MCP_STATUS.CONNECTED,
+      sealed:
+        header === undefined ? undefined : sealCredential(ring, { userId, serverId: id }, header),
+      tools: listed.success,
+      at: yield* DateTime.nowAsDate,
+    }),
+  );
+
+  return yield* updatedAnswer(ring, userId, replaced);
+});
+
+export const updateCustomMcpServer = Effect.fn("web/updateCustomMcpServer")(function* (
+  ring: KeyRing,
+  userId: string,
+  request: CustomMcpUpdateRequest,
+  serviceUrl: string,
+): Effect.fn.Return<
+  CustomMcpUpdateAnswer,
+  HostedRefusal,
+  DatabaseServices | HttpClient.HttpClient
+> {
+  const { server, name } = request;
+  const row = yield* hostedStoreOrUnavailable(readCustomMcpServer(userId, server));
+
+  if (row === undefined || row.status === CUSTOM_MCP_STATUS.DRAFT) {
+    return updateRefused(CUSTOM_MCP_ADD_FAILURE.GONE);
+  }
+
+  if (
+    name !== server &&
+    (yield* hostedStoreOrUnavailable(readCustomMcpServer(userId, name))) !== undefined
+  ) {
+    return updateRefused(CUSTOM_MCP_ADD_FAILURE.NAME_TAKEN);
+  }
+
+  if (!("auth" in request)) {
+    const at = yield* DateTime.nowAsDate;
+
+    const renamed = yield* hostedStoreOrUnavailable(
+      renameCustomMcpServer(userId, row.id, { name, at }),
+    );
+
+    return yield* updatedAnswer(ring, userId, renamed);
+  }
+
+  if (!(yield* resolvesPublicly(request.url))) {
+    return updateRefused(CUSTOM_MCP_ADD_FAILURE.BLOCKED_ADDRESS);
+  }
+
+  const standing = sameCustomMcpOrigin(row.url, request.url)
+    ? openedOf(ring, userId, row)
+    : undefined;
+
+  return request.auth === CUSTOM_MCP_AUTH.OAUTH
+    ? yield* replaceOAuthServer(ring, row, standing, request, serviceUrl)
+    : yield* replaceListedServer(ring, row, standing, request);
 });
 
 export const signInCustomMcpServer = Effect.fn("web/signInCustomMcpServer")(function* (
@@ -561,8 +783,6 @@ export const settleCustomMcpSignIn = Effect.fn("web/settleCustomMcpSignIn")(func
 export const deleteCustomMcpServer = Effect.fn("web/deleteCustomMcpServer")(function* (
   userId: string,
   name: string,
-): Effect.fn.Return<CustomMcpServersAnswer, HostedRefusal, DatabaseServices> {
+): Effect.fn.Return<void, HostedRefusal, DatabaseServices> {
   yield* hostedStoreOrUnavailable(removeCustomMcpServer(userId, name));
-
-  return yield* serversAnswer(userId);
 });

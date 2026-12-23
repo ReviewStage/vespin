@@ -25,7 +25,7 @@ import {
   snapshotAccountPreferences,
 } from "@repo/settings";
 import type { SettingsUpdateResult } from "@repo/settings/wire";
-import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "@repo/wire";
+import { ACTION_RESULT_STATUS } from "@repo/wire";
 import { Cause, Effect, Option, PubSub, Queue, type Scope, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -244,14 +244,6 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
 
     function isAccountPreferenceField(field: AppSettingField): field is AccountPreferenceField {
       return ACCOUNT_PREFERENCE_FIELDS.some((candidate) => candidate === field);
-    }
-
-    function resetTouchesAccountPreferences(scope: UnparsedWireValue): boolean {
-      return ACCOUNT_PREFERENCE_FIELDS.some((field) => {
-        const definition = APP_SETTING_SCHEMA[field];
-
-        return "resetScope" in definition && definition.resetScope === scope;
-      });
     }
 
     const reconcileAccountPreferences = (): Effect.Effect<void> =>
@@ -575,34 +567,6 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
             EXPERIMENT_UNANSWERED,
             yield* ActReporter,
           );
-        }),
-      SETTINGS_RESET: ({ scope, kept }) =>
-        Effect.gen(function* () {
-          const result = yield* settingsWrite(
-            () => store.resetSettings(scope, kept),
-            (saved) =>
-              saved.reason
-                ? Effect.void
-                : Effect.gen(function* () {
-                    recordProductEvent(PRODUCT_EVENT.SETTINGS_RESET, {});
-
-                    for (const field of APP_SETTING_FIELDS) {
-                      const definition = APP_SETTING_SCHEMA[field];
-
-                      if (!("resetScope" in definition) || definition.resetScope !== scope)
-                        continue;
-
-                      if (kept.includes(field)) continue;
-                      yield* applyHostSettingSideEffect(field, saved.settings);
-                    }
-                  }),
-            "Could not reset those settings on this system.",
-            yield* ActReporter,
-          );
-
-          if (!result.reason && resetTouchesAccountPreferences(scope)) pushAccountPreferences();
-
-          return result;
         }),
       SETTINGS_WORKSPACE_SHOW: ({ workspaceId }) => Effect.orDie(showWorkspace(workspaceId)),
     };

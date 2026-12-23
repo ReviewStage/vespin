@@ -67,3 +67,8 @@ env:
     file: subflows/show-sidebar.yaml
 - assertVisible: "Workspace: Relay.*Waiting in another workspace"
 - takeScreenshot: tasks-view-switcher-waiting
+- runFlow:
+    file: subflows/switcher.yaml
+- waitForAnimationToEnd
+- assertVisible: ".*[0-9]+ waiting"
+- takeScreenshot: tasks-view-switcher-waiting-menu

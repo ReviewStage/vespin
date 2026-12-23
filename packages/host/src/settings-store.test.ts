@@ -32,7 +32,7 @@ import {
   DIFF_LINE_HEIGHT,
   INLINE_DIFF,
 } from "@repo/settings/diff-view";
-import type { AppSettings, SettingsResetScope, SettingsUpdateResult } from "@repo/settings/wire";
+import type { AppSettings, SettingsUpdateResult } from "@repo/settings/wire";
 import { isRecord, unparsedWire } from "@repo/wire";
 import { COMPLETION_SOUND } from "@repo/wire/app-settings";
 import { temporaryDirectory } from "@repo/wire/testing";
@@ -78,7 +78,6 @@ interface PromisedSettingsStore {
     value: AppSettingValue<Field>,
   ): Promise<SettingsUpdateResult>;
   snapshot(): Promise<AppSettings>;
-  resetSettings(scope: SettingsResetScope): Promise<SettingsUpdateResult>;
   readAccount(): Promise<StoredAccount | undefined>;
   accountSnapshot(): Promise<AccountSnapshot>;
   setAccount(account: StoredAccount): Promise<AccountSnapshot>;
@@ -121,7 +120,6 @@ function awaitedStoreOf(
     get: (field) => awaited(store.get(field)),
     set: (field, value) => awaited(store.set(field, value)),
     snapshot: () => awaited(store.snapshot()),
-    resetSettings: (scope) => awaited(store.resetSettings(scope)),
     readAccount: () => awaited(store.readAccount()),
     accountSnapshot: () => awaited(store.accountSnapshot()),
     setAccount: (account) => awaited(store.setAccount(account)),

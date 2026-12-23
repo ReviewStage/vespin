@@ -18,7 +18,6 @@ import {
   type SettingSection,
   type SettingSideEffectId,
   type SettingsPage,
-  type SettingsResetScope,
   type SettingsVisibility,
   type SettingTier,
   type StoredSettingValue,
@@ -59,7 +58,6 @@ interface RowSpec<Field extends string, Id extends AppSettingId> {
   order: number;
   sideEffect: SettingSideEffectId;
   tier?: SettingTier;
-  resetScope?: SettingsResetScope;
   visible?: (view: SettingsVisibility) => boolean;
 }
 
@@ -86,7 +84,6 @@ function rowEntry<Field extends string, Id extends AppSettingId>(
   | "page"
   | "section"
   | "order"
-  | "resetScope"
   | "sideEffect"
   | "tier"
   | "rows"
@@ -99,7 +96,6 @@ function rowEntry<Field extends string, Id extends AppSettingId>(
     page: spec.page,
     section: spec.section ?? SETTING_SECTION.MAIN,
     order: spec.order,
-    resetScope: spec.resetScope,
     sideEffect: spec.sideEffect,
     tier: spec.tier,
     rows: SETTING_ROWS.SCHEMA,

@@ -1,4 +1,3 @@
-import { CHECK_SUMMARY } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { LINK_DESTINATION, readLink, taskNumberOf } from "@repo/features/link-grammar";
@@ -20,7 +19,7 @@ import { githubName, MentionChipCard } from "./mention-chip.js";
 import { PullRequestMark } from "./pull-request-mark.js";
 import { useMentionDoors } from "./task-mentions.js";
 import { useKnownNames } from "./use-known-names.js";
-import { useLinkStanding, useNumberedTaskId } from "./use-link-standing.js";
+import { chipWhere, useLinkStanding, useNumberedTaskId } from "./use-link-standing.js";
 import { useOpenLink } from "./use-open-link.js";
 
 const CARD_LABEL = {
@@ -64,10 +63,7 @@ function PullRequestRowCard({
   const doors = useMentionDoors();
   const openLink = useOpenLink();
 
-  const standing = useLinkStanding(mention, {
-    taskId: doors.holder?.taskId,
-    workspace: doors.place.workspace,
-  });
+  const standing = useLinkStanding(mention, chipWhere(doors));
 
   const known = standing?.pullRequest;
 
@@ -94,7 +90,7 @@ function PullRequestRowCard({
             known === undefined ? (
               <ProviderMark provider={INTEGRATION_PROVIDER.GITHUB} />
             ) : (
-              <PullRequestMark pullRequest={{ ...known, checks: CHECK_SUMMARY.NONE }} />
+              <PullRequestMark pullRequest={known} />
             )
           }
           title={named}

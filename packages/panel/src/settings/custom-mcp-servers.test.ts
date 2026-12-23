@@ -14,6 +14,7 @@ import "../query-client.js";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
+import { customMcpUpdateRequest, editedForm } from "./custom-mcp-form.js";
 import { CustomMcpServersSection } from "./custom-mcp-servers.js";
 
 const roots: Root[] = [];
@@ -86,4 +87,50 @@ test("refreshes a custom MCP server from Sign in to connected when the window re
 
   await vi.waitFor(() => expect(buttonNamed(container, "Sign in")).toBeUndefined());
   expect(container.textContent).toContain("8 tools");
+});
+
+test("an edit sends a rename alone, and keeps a saved header value left blank", () => {
+  const server = {
+    name: "docs",
+    url: "https://mcp.example.com",
+    auth: CUSTOM_MCP_AUTH.HEADER,
+    status: CUSTOM_MCP_STATUS.CONNECTED,
+    tools: 2,
+    createdAt: 1_700_000_000_000,
+    headerName: "x-api-key",
+  };
+
+  const form = editedForm(server);
+  const moved = { ...form, url: "https://mcp.example.com/v2" };
+
+  const kept = {
+    server: "docs",
+    name: "docs",
+    url: moved.url,
+    auth: CUSTOM_MCP_AUTH.HEADER,
+    headerName: "x-api-key",
+  };
+
+  expect(customMcpUpdateRequest({ ...form, name: "wiki" }, server)).toEqual({
+    server: "docs",
+    name: "wiki",
+  });
+  expect(customMcpUpdateRequest(moved, server)).toEqual(kept);
+  expect(customMcpUpdateRequest({ ...moved, headerValue: "new-key" }, server)).toEqual({
+    ...kept,
+    headerValue: "new-key",
+  });
+  expect(customMcpUpdateRequest({ ...form, url: "http://plain" }, server)).toBeUndefined();
+
+  const elsewhere = { ...form, url: "https://mcp.example.org" };
+
+  expect(customMcpUpdateRequest(elsewhere, server)).toBeUndefined();
+  expect(customMcpUpdateRequest({ ...elsewhere, headerValue: "new-key" }, server)).toMatchObject({
+    url: "https://mcp.example.org",
+    headerValue: "new-key",
+  });
+
+  const { headerName: _header, ...unkeyed } = server;
+
+  expect(customMcpUpdateRequest(form, { ...unkeyed, auth: CUSTOM_MCP_AUTH.OAUTH })).toBeUndefined();
 });

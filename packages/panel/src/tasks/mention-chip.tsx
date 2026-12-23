@@ -107,7 +107,12 @@ import { OpenedByRow, PullRequestCard } from "./pull-request-card.js";
 import { usePullRequestsOnGitHub } from "./pull-request-opens.js";
 import { WrittenAs } from "./selection-markdown.js";
 import { useNamesOf, useWordTargets } from "./use-known-names.js";
-import { useLinkStanding, useNumberedTaskId, useWordsWorkspaceId } from "./use-link-standing.js";
+import {
+  chipWhere,
+  useLinkStanding,
+  useNumberedTaskId,
+  useWordsWorkspaceId,
+} from "./use-link-standing.js";
 import { useOpenLink } from "./use-open-link.js";
 import { useWordsDates } from "./words-dates.js";
 import {
@@ -313,29 +318,24 @@ function MentionCard({
   known: KnownNames;
   standing: LinkStanding | undefined;
 }): ReactNode {
-  const workspaceId = useWordsWorkspaceId({
-    taskId: doors.holder?.taskId,
-    workspace: doors.place.workspace,
-  });
-
+  const workspaceId = useWordsWorkspaceId(chipWhere(doors));
   const repository = doors.place.repository ?? undefined;
   const comment = mention.kind === MENTION_KIND.LINK ? githubCommentOf(mention.url) : undefined;
 
+  const glyph = (
+    <MentionGlyph
+      mention={mention}
+      target={target}
+      name={name}
+      doors={doors}
+      known={known}
+      standing={standing}
+    />
+  );
+
   if (mention.kind === MENTION_KIND.LINK && comment !== undefined) {
     return (
-      <WithinCard
-        glyph={
-          <MentionGlyph
-            mention={mention}
-            target={target}
-            name={name}
-            doors={doors}
-            known={known}
-            standing={standing}
-          />
-        }
-        name={name}
-      >
+      <WithinCard glyph={glyph} name={name}>
         <WithinRow
           at={PLACE_WITHIN.ON}
           chip={
@@ -367,17 +367,6 @@ function MentionCard({
 
   const hasOwn =
     mention.kind === MENTION_KIND.FOLDER || standing !== undefined || note !== undefined;
-
-  const glyph = (
-    <MentionGlyph
-      mention={mention}
-      target={target}
-      name={name}
-      doors={doors}
-      known={known}
-      standing={standing}
-    />
-  );
 
   const card = !hasOwn ? undefined : mention.kind === MENTION_KIND.LINK &&
     standing?.pullRequest !== undefined ? (
@@ -515,10 +504,7 @@ function OpenMentionChip({
   const openLink = useOpenLink();
   const known = useNamesOf(mention);
 
-  const standing = useLinkStanding(mention, {
-    taskId: doors.holder?.taskId,
-    workspace: doors.place.workspace,
-  });
+  const standing = useLinkStanding(mention, chipWhere(doors));
 
   const section = mention.kind === MENTION_KIND.SECTION ? mention : undefined;
   const heading = useSectionHeading(section?.taskId, section?.anchor ?? "");

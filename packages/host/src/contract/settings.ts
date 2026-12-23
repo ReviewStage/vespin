@@ -4,7 +4,6 @@ import {
   type AppSettingField,
   type AppSettingValue,
   EXPERIMENT_LIST,
-  SETTINGS_RESET_SCOPE,
 } from "@repo/settings";
 import { settingsUpdateResultSchema } from "@repo/settings/wire";
 import { ACT } from "@repo/sync";
@@ -46,17 +45,6 @@ export const SETTINGS_ACTS = declaredActs({
     input: settingUpdatePayloadSchema,
     output: settingsUpdateResultSchema,
     refusal: "Could not save that setting on this system.",
-    panelOnly: false,
-    door: ACT.LOCAL_WRITE,
-    byHand: true,
-  }),
-  SETTINGS_RESET: hostAct({
-    input: EffectSchema.Struct({
-      scope: EffectSchema.Literals(Object.values(SETTINGS_RESET_SCOPE)),
-      kept: EffectSchema.Array(EffectSchema.Literals(APP_SETTING_FIELDS)),
-    }),
-    output: settingsUpdateResultSchema,
-    refusal: "Could not reset those settings on this system.",
     panelOnly: false,
     door: ACT.LOCAL_WRITE,
     byHand: true,

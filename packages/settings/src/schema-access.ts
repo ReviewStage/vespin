@@ -13,7 +13,6 @@ import type {
   SettingSection,
   SettingSwitch,
   SettingsPage,
-  SettingsResetScope,
   SettingsVisibility,
   StoredSettingValue,
 } from "./schema-types.js";
@@ -448,19 +447,3 @@ function typedAppSettingDefaults(): AppSettingDefaults {
 }
 
 export const APP_SETTING_DEFAULTS = typedAppSettingDefaults();
-
-export function settingsScopeChanged(
-  settings: Pick<StoredAppSettings, AppSettingField>,
-  scope: SettingsResetScope,
-  view: SettingsVisibility,
-): boolean {
-  return APP_SETTING_FIELDS.some((field) => {
-    const definition = APP_SETTING_SCHEMA[field];
-
-    if (definition.resetScope !== scope) return false;
-
-    if (!settingVisible(field, view)) return false;
-
-    return settings[field] !== definition.default;
-  });
-}

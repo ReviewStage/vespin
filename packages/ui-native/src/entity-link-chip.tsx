@@ -21,7 +21,7 @@ import { GLYPH } from "./glyph.js";
 import { useLinkStanding } from "./link-standings.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
-import { pullRequestChipLook, standingChipFacts } from "./pull-request-chip-model.js";
+import { pullRequestChipLook } from "./pull-request-chip-model.js";
 import { toneColor, useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, RADIUS, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TEXT_SIZE } from "./tokens/type.js";
@@ -138,7 +138,7 @@ export function PullRequestLinkChip({
 
   if (address === undefined) return null;
 
-  const facts = synced ?? standingChipFacts(standing);
+  const facts = synced ?? standing?.pullRequest;
   const look = facts === undefined ? undefined : pullRequestChipLook(facts);
   const label = look?.words ?? `#${address.number}`;
   const glyph = look?.glyph ?? GLYPH.PULL_REQUEST;

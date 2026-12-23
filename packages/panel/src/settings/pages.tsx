@@ -6,7 +6,7 @@ import {
   type SettingsPageGroup,
   type SettingsView,
 } from "@repo/settings/settings-views";
-import { DisplayIcon, KeyboardIcon, LaptopIcon, PlugIcon } from "@repo/ui";
+import { KeyboardIcon, LaptopIcon, PlugIcon } from "@repo/ui";
 import {
   ChartColumnIcon,
   CloudCogIcon,
@@ -37,7 +37,6 @@ const SETTINGS_PAGE_ICON = {
   [SETTINGS_VIEW.MCP]: <GLYPH.TERMINAL />,
   [SETTINGS_VIEW.SKILLS]: <GLYPH.SKILL />,
   [SETTINGS_VIEW.MEMORY]: <GLYPH.MEMORY />,
-  [SETTINGS_VIEW.APPEARANCE]: <DisplayIcon />,
   [SETTINGS_VIEW.THIS_MAC]: <LaptopIcon />,
   [SETTINGS_VIEW.EXPERIMENTAL]: <FlaskConicalIcon />,
   [SETTINGS_VIEW.ABOUT]: <InfoIcon />,

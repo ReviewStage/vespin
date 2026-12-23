@@ -31,6 +31,7 @@ const MODIFIER = {
   WORKING_BREATH: "vespinWorkingBreath",
   DICTATION_WAVE: "vespinDictationWave",
   SPARED_MARKS: "vespinSparedMarks",
+  CORNER_DOT: "vespinCornerDot",
   REPLAY_PRIVATE: "vespinReplayPrivate",
   REPLAY_SHOWN_GLYPH: "vespinReplayShownGlyph",
 } as const;
@@ -74,6 +75,16 @@ export function sparedMarks(options: SparedMarksOptions): ModifierConfig {
     drops: [...options.drops],
     ends: [...options.ends],
   });
+}
+
+export interface CornerDotOptions {
+  readonly color: string;
+  readonly size: number;
+  readonly gap: number;
+}
+
+export function cornerDot(options: CornerDotOptions): ModifierConfig {
+  return createModifier(MODIFIER.CORNER_DOT, { ...options });
 }
 
 export function replayPrivate(): ModifierConfig {
