@@ -436,7 +436,7 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
   );
 
   it.effect(
-    "a closing keyword before an open pull request refuses to open, while one before an issue, a closed pull request, or a failed lookup opens",
+    "a closing keyword before an open pull request refuses to open, while one before an issue or a closed pull request opens",
     () =>
       Effect.gen(function* () {
         const managers = yield* openManagersAgent(56);
@@ -454,11 +454,37 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
         });
         expect(refused.openings).toEqual([]);
 
-        for (const body of ["Fixes #8", "Resolves: #9", "fixed #10", "See #7, a prefix #7"]) {
+        for (const body of ["Fixes #8", "Resolves: #9", "See #7, a prefix #7"]) {
           const { result } = yield* open(managers, managers.target, opened, { ...INPUT, body });
 
           expect(result.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
         }
+      }),
+  );
+
+  it.effect(
+    "a closing keyword GitHub cannot be read for refuses to open, while a body without one still opens",
+    () =>
+      Effect.gen(function* () {
+        const managers = yield* openManagersAgent(57);
+
+        const refused = yield* open(managers, managers.target, opened, {
+          ...INPUT,
+          body: "fixed #10",
+        });
+
+        expect(refused.result).toEqual({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: "Not opened: GitHub could not be reached. The call may be made again.",
+        });
+        expect(refused.openings).toEqual([]);
+
+        const plain = yield* open(managers, managers.target, opened, {
+          ...INPUT,
+          body: "See #10",
+        });
+
+        expect(plain.result.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
       }),
   );
 });
