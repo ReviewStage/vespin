@@ -2,8 +2,6 @@ import { Schema } from "effect";
 import { readPluginFile } from "./repository-path.ts";
 import { isTestOrSupportFile } from "./test-guard.ts";
 
-export const GITHUB_MODULE_GUARD_RULE = "vespin/github-through-module";
-
 const NonEmpty = Schema.NonEmptyString;
 
 const GitHubModuleFileSchema = Schema.Struct({
@@ -53,13 +51,4 @@ function hostWordsOf(text: string): ReadonlySet<string> {
 export function apiNameIn(text: string): string | undefined {
   const words = hostWordsOf(text);
   return [GITHUB_API_HOST, GITHUB_API_VERSION_HEADER].find((name) => words.has(name));
-}
-
-export function namesGitHubBypass(text: string): boolean {
-  return (
-    apiNameIn(text) !== undefined ||
-    text.includes(OCTOKIT_SCOPE) ||
-    text.includes(TOKEN_OPENER.NAME) ||
-    text.includes("github-token")
-  );
 }

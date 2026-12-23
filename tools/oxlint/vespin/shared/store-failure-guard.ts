@@ -1,7 +1,5 @@
 import type { ESTree } from "@oxlint/plugins";
 
-export const STORE_FAILURE_GUARD_RULE = "vespin/store-failure-logged";
-
 export const RECOVERIES: ReadonlyMap<string, number> = new Map([
   ["catch", 2],
   ["catchCause", 2],
@@ -135,8 +133,4 @@ export function isWatchedFile(file: string): boolean {
     !/\.test\.[cm]?[jt]sx?$/u.test(file) &&
     !/(?:^|\/)(?:tests|testing|__tests__)\//u.test(file)
   );
-}
-
-export function namesStoreModel(text: string): boolean {
-  return text.includes("@repo/database/models/");
 }

@@ -1,5 +1,3 @@
-export const BAR_ITEM_GUARD_RULE = "vespin/bar-item-titled";
-
 export const BAR_NAMESPACE = ["Stack", "Toolbar"] as const;
 
 export const BAR_ITEM = {
