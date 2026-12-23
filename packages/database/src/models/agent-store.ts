@@ -669,7 +669,7 @@ const CommittedAgentRowSchema = Schema.Struct({
 const standingAgentId = (agentId: string) =>
   sql<
     string | null
-  >`(select ${agentTable.id} from ${agentTable} where ${agentTable.id} = ${agentId})`;
+  >`(select ${agentTable.id} from ${agentTable} where ${agentTable.id} = ${agentId} for key share)`;
 
 const insertAgent = SqlSchema.findOne({
   Request: Schema.Struct({

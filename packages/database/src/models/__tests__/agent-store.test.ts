@@ -1,6 +1,5 @@
-import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
@@ -25,7 +24,7 @@ it.layer(getTestDB())("an agent's start", (it) => {
 
       const read = Option.getOrThrow(yield* readAgent(userId, fork)).startedFrom;
 
-      assert.deepEqual(read, {
+      expect(read).toEqual({
         agentId: started.agentId,
         steps: 2,
         totalSteps: 3,
@@ -62,15 +61,15 @@ it.layer(getTestDB())("an agent's start", (it) => {
           .where(eq(agentTable.id, agentId));
 
       const fork = yield* startFrom(source);
-      assert.deepEqual(yield* referenceOf(fork), [{ from: source }]);
+      expect(yield* referenceOf(fork)).toEqual([{ from: source }]);
 
       yield* db.delete(agentTable).where(eq(agentTable.id, source));
-      assert.deepEqual(yield* referenceOf(fork), [{ from: null }]);
+      expect(yield* referenceOf(fork)).toEqual([{ from: null }]);
       const kept = Option.getOrThrow(yield* readAgent(userId, fork)).startedFrom;
-      assert.equal(kept?.agentId, source);
+      expect(kept?.agentId).toBe(source);
 
       const late = yield* startFrom(source);
-      assert.deepEqual(yield* referenceOf(late), [{ from: null }]);
+      expect(yield* referenceOf(late)).toEqual([{ from: null }]);
     }),
   );
 });
