@@ -162,7 +162,6 @@ export interface MobileHostOptions {
   readonly fixtureLongLists?: boolean | undefined;
   readonly fixtureLandRows?: boolean | undefined;
   readonly fixtureFlipMarks?: boolean | undefined;
-  readonly fixtureInboxPriority?: boolean | undefined;
   readonly fixtureInboxStored?: boolean | undefined;
   readonly fixtureInboxLate?: boolean | undefined;
   readonly fixtureQueuedAnswers?: boolean | undefined;
@@ -376,7 +375,6 @@ const stagedFixture = (
   emptyTasks: boolean,
   noChiefOfStaff: boolean,
   flipMarks: boolean,
-  inboxPriority: boolean,
   queuedAnswers: boolean,
   unsentSends: boolean,
   standsInbox: HostAssembly["fixtureInbox"],
@@ -429,7 +427,6 @@ const stagedFixture = (
         pullRequestChips,
         emptyTasks,
         noChiefOfStaff,
-        inboxPriority,
         queuedAnswers,
         unsentSends,
         inboxStored !== undefined,
@@ -673,7 +670,6 @@ export function composeMobile(
               options.fixtureEmptyTasks === true,
               options.fixtureNoChiefOfStaff === true,
               options.fixtureFlipMarks === true,
-              options.fixtureInboxPriority === true,
               options.fixtureQueuedAnswers === true,
               options.fixtureUnsentSends === true,
               options.fixtureInboxStored === true ? fixtureInbox : undefined,

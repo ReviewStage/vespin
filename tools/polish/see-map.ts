@@ -72,10 +72,6 @@ const PROFILE_FEATURE = {
     surface: "Inbox device messages",
     entry: "packages/panel/src/tasks/inbox-feed.tsx",
   },
-  [RUN_PROFILE.INBOX_PRIORITY]: {
-    surface: "Inbox priority",
-    entry: "packages/panel/src/tasks/inbox-priority.tsx",
-  },
   [RUN_PROFILE.PERSON]: {
     surface: "Person profile",
     entry: "packages/panel/src/desktop/person-page.tsx",

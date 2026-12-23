@@ -113,12 +113,6 @@ import { INBOX_TOOLS, postThreadToolOf, withdrawToolOf } from "../coder-host/inb
 import { runAgentInbox } from "../coder-host/inbox-door.js";
 import type { InboxSandboxDoor } from "../coder-host/inbox-image.js";
 import {
-  LIST_OPEN_ASKS_TOOL,
-  RANK_INBOX_TOOL,
-  runListOpenAsks,
-  runRankInbox,
-} from "../coder-host/inbox-rank-tools.js";
-import {
   EDIT_CHAT_TOOL,
   REACT_CHAT_TOOL,
   READ_CHAT_MESSAGES_TOOL,
@@ -131,6 +125,7 @@ import {
   SEARCH_CHAT_TOOL,
 } from "../coder-host/manager-chat-tools.js";
 import { CREATE_MANAGER_TOOL, runCreateOrProposeManager } from "../coder-host/manager-create.js";
+import { LIST_OPEN_ASKS_TOOL, runListOpenAsks } from "../coder-host/open-asks-tool.js";
 import { OPEN_PULL_REQUEST_TOOL, openPullRequestToolOf } from "../coder-host/pull-request.js";
 import { PULL_REQUEST_EVIDENCE_TOOL } from "../coder-host/pull-request-evidence.js";
 import { sessionsRouter } from "../coder-host/runtime-sessions.js";
@@ -694,7 +689,6 @@ const CATALOG = [
   }),
   agentTool(SETTINGS_TOOL, runSettings, { ...PUBLIC_ONLY, gates: [TOOL_GATE.MANAGER] }),
   agentTool(LIST_OPEN_ASKS_TOOL, runListOpenAsks, { gates: [TOOL_GATE.CHIEF_OF_STAFF] }),
-  agentTool(RANK_INBOX_TOOL, runRankInbox, { gates: [TOOL_GATE.CHIEF_OF_STAFF] }),
   agentTool(SKILLS_TOOL, runSkills, { ...PUBLIC_ONLY, gates: [TOOL_GATE.MANAGER] }),
   agentTool(WORKSPACE_SETUP_TOOL, runWorkspaceSetup, {
     ...PUBLIC_ONLY,

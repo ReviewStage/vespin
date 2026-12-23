@@ -283,7 +283,6 @@ const accountItemIdsOf = (userId: string, since: number, settledSince: number) =
         settledSince: String(settledSince),
         recent: "",
         threadsPaged: "",
-        ranked: "",
       }),
     );
 
