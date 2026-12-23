@@ -30,6 +30,7 @@ import {
   type WriteNote,
   type WriteOutcome,
 } from "./pull-request-writes.js";
+import { useWindowAccount } from "./window-account.js";
 
 const DESCRIPTION_WORDS = {
   LABEL: "Description",
@@ -79,21 +80,36 @@ interface HeldDraft {
   readonly note: WriteNote | undefined;
 }
 
-const heldDrafts = new Map<string, Map<number, HeldDraft>>();
+type AccountDrafts = Map<string, Map<number, HeldDraft>>;
 
-function heldDraft(repository: string, number: number): HeldDraft | undefined {
-  return heldDrafts.get(repository.toLowerCase())?.get(number);
+const heldDrafts = new Map<string | undefined, AccountDrafts>();
+
+function heldDraft(
+  account: string | undefined,
+  repository: string,
+  number: number,
+): HeldDraft | undefined {
+  return heldDrafts.get(account)?.get(repository.toLowerCase())?.get(number);
 }
 
-function holdDraft(repository: string, number: number, draft: HeldDraft | undefined): void {
+function holdDraft(
+  account: string | undefined,
+  repository: string,
+  number: number,
+  draft: HeldDraft | undefined,
+): void {
   const named = repository.toLowerCase();
-  const kept = heldDrafts.get(named) ?? new Map<number, HeldDraft>();
+  const owned: AccountDrafts = heldDrafts.get(account) ?? new Map();
+  const kept = owned.get(named) ?? new Map<number, HeldDraft>();
 
   if (draft === undefined) kept.delete(number);
   else kept.set(number, draft);
 
-  if (kept.size === 0) heldDrafts.delete(named);
-  else heldDrafts.set(named, kept);
+  if (kept.size === 0) owned.delete(named);
+  else owned.set(named, kept);
+
+  if (owned.size === 0) heldDrafts.delete(account);
+  else heldDrafts.set(account, owned);
 }
 
 function sameWords(one: string, other: string): boolean {
@@ -155,7 +171,9 @@ export function PullRequestDescription({
   const writes = usePullRequestWrites(onRead);
   const prefetchEditorBundle = usePrefetchEditorBundle();
   const block = useRef<HTMLDivElement>(null);
-  const [held] = useState(() => heldDraft(repository, number));
+  const windowAccount = useWindowAccount();
+  const [account] = useState(windowAccount);
+  const [held] = useState(() => heldDraft(account, repository, number));
   const [heldNote, setHeldNote] = useState(held?.note);
 
   const [editing, setEditing] = useState<Editing>(() =>
@@ -171,7 +189,7 @@ export function PullRequestDescription({
   );
 
   useEffect(() => {
-    if (held !== undefined) holdDraft(repository, number, undefined);
+    if (held !== undefined) holdDraft(account, repository, number, undefined);
   }, []);
   const draft = useRef<string | undefined>(undefined);
   const refocus = useRef(false);
@@ -278,7 +296,11 @@ export function PullRequestDescription({
           expectedBody,
         }).then((outcome) => {
           if (outcome.done) return;
-          holdDraft(repository, number, { draft: words, base: expectedBody, note: outcome.note });
+          holdDraft(account, repository, number, {
+            draft: words,
+            base: expectedBody,
+            note: outcome.note,
+          });
         });
       });
     },
