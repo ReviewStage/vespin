@@ -796,9 +796,8 @@ const START_CHOICE_FIELDS = {
       describeWire(
         modelChoiceSchema.fields.model,
         START_MODEL_WORDS +
-          "Leave it and effort out to run on your own model and effort, or with from on the " +
-          "model of the agent it starts from, unless the developer asked for a model or an " +
-          "effort, or their instructions or memory name one.",
+          "Leave it and effort out to run on the member's default model and effort, or with " +
+          "from on the model of the agent it starts from.",
       ),
     ),
     effort: Schema.optionalKey(
@@ -1070,8 +1069,8 @@ export const LIST_MODELS_TOOL = {
     "and its payers, the kinds of credential the member keeps that pay for it (subscription, " +
     "api_key, both, or none where nothing does), which a start never picks between, since each " +
     "turn of a cloud agent takes the first with room; " +
-    "and the member's default, with the window it runs on, which the app's own Starts run on; " +
-    `a ${AGENT_TOOL.START_AGENT} call that leaves model and effort out runs on your own, never on it. ` +
+    "and the member's default, with the window it runs on, which the app's own Starts and " +
+    `${AGENT_TOOL.START_AGENT} without model run on. ` +
     "Call it before you name a model, an effort, or a context window, which you name only where the " +
     `developer asked for one or their instructions or memory name it. Name an agentId to list instead what that agent may move to with ` +
     `${AGENT_TOOL.UPDATE_AGENT}: its own provider's models alone, and only the speeds and ` +
@@ -1815,14 +1814,6 @@ export function modelChoiceRefusalWords(
   return refused.unrunnable === undefined
     ? choiceRefusal(choice, refused.offered, lead)
     : unrunnableRefusal(refused.unrunnable, refused.offered, lead);
-}
-
-function ownChoiceRefusal(choice: ModelChoice, offered: readonly OfferedModel[]): string {
-  return (
-    `Not started: your own model, ${choice.model} at effort ${choice.effort}, which a start ` +
-    "leaving model and effort out runs on, is not offered for this start, so name model and " +
-    `effort. ${offeredChoicesWords(offered)}`
-  );
 }
 
 const CREDENTIAL_WORDS = {
@@ -2573,7 +2564,7 @@ function startValuesOf(
   if (ownPlace === null) return Result.fail(START_AGENT_REFUSAL.CALLER_PLACE_GONE);
 
   return Result.succeed({
-    choice: named ?? (fromAgent ? undefined : { model: calling.model, effort: calling.effort }),
+    choice: named,
     permissionMode: asked.permissionMode ?? permissionModeOf(calling),
     runsOn: asked.runsOn ?? ownPlace,
   });
@@ -2717,8 +2708,20 @@ export function runStartAgent(
         return agentToolRejected(landing.failure);
       }
 
+      const onDevice =
+        runsOnAsked !== undefined &&
+        ("device" in runsOnAsked || runsOnAsked.machine === AGENT_MACHINE.DEVICE);
+
+      const defaultModel =
+        choice === undefined && landing === undefined && !onDevice
+          ? yield* accountModelChoices(userId, callerWorkspaceId(caller)).pipe(
+              Effect.map((choices) => choices.defaultChoice.model),
+              Effect.catch(() => Effect.succeed(undefined)),
+            )
+          : undefined;
+
       const modeRefused = startModeRefusal(
-        choice?.model ?? landing?.success.model,
+        choice?.model ?? landing?.success.model ?? defaultModel,
         permissionMode,
         asked.success.permissionMode === undefined,
       );
@@ -2778,9 +2781,7 @@ export function runStartAgent(
           return agentToolRejected(
             refusal.unrunnable !== undefined
               ? unrunnableRefusal(refusal.unrunnable, refusal.offered)
-              : asked.success.model === undefined && choice !== undefined
-                ? ownChoiceRefusal(choice, refusal.offered)
-                : choiceRefusal(choice, refusal.offered),
+              : choiceRefusal(choice, refusal.offered),
           );
         }
 

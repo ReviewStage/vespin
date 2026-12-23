@@ -1318,6 +1318,67 @@ test("a worker a Manager starts naming no permission mode inherits the Manager's
   expect((await storedStart(owner, fromAsk)).permissionMode).toBe(AGENT_PERMISSION_MODE.ASK);
 });
 
+test("start_agent without model resolves to the member's default model for both Managers and coding agents, while allowing explicit model overrides", async () => {
+  const { workspaceId, plans: tasks, agents } = await openWorkspaces();
+  const owner = agents.caller.userId;
+  const manager = await managerOn(owner, workspaceId);
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const managerCall = await peerCaller(hostOf(), manager, agentSessions.services);
+  const workerCall = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+
+  const defaultModel = "cursor/grok-4.7";
+
+  await database.run(
+    writeMemberPreferences(owner, workspaceId, {
+      agent: { model: defaultModel, effort: "high" },
+    }),
+  );
+
+  const managerOmitted = await managerCall(
+    AGENT_TOOL.START_AGENT,
+    {
+      runsOn: IN_THE_CLOUD,
+      taskId: tasks.invitations,
+      branch: DEFAULT_BRANCH,
+      prompt: "Use the developer's configured default model.",
+    },
+    "manager-default-model",
+  );
+
+  const managerOmittedStored = await storedStart(owner, managerOmitted);
+  expect([managerOmittedStored.model, managerOmittedStored.effort]).toEqual([defaultModel, "high"]);
+
+  const workerOmitted = await workerCall(
+    AGENT_TOOL.START_AGENT,
+    {
+      runsOn: IN_THE_CLOUD,
+      taskId: tasks.invitations,
+      branch: DEFAULT_BRANCH,
+      prompt: "Worker omitting model also uses the member's configured default model.",
+    },
+    "worker-default-model",
+  );
+
+  const workerOmittedStored = await storedStart(owner, workerOmitted);
+  expect([workerOmittedStored.model, workerOmittedStored.effort]).toEqual([defaultModel, "high"]);
+
+  const managerOverride = await managerCall(
+    AGENT_TOOL.START_AGENT,
+    {
+      model: OPUS,
+      effort: "low",
+      runsOn: IN_THE_CLOUD,
+      taskId: tasks.invitations,
+      branch: DEFAULT_BRANCH,
+      prompt: "Pick another connected model when appropriate.",
+    },
+    "manager-override-model",
+  );
+
+  const managerOverrideStored = await storedStart(owner, managerOverride);
+  expect([managerOverrideStored.model, managerOverrideStored.effort]).toEqual([OPUS, "low"]);
+});
+
 test("a Manager's create_task, start_agent, and create_manager each record the member's chat message it names, refuse unnamed calls on a multi-message turn, accept none, and a coding agent's record none", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const owner = agents.caller.userId;

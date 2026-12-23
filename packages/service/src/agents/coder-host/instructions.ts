@@ -17,6 +17,7 @@ import { LINK_ORIGIN } from "@repo/features/link-home";
 import { MANAGER_CHAT_INTENT } from "@repo/features/manager-chat-live";
 import { resolvedManagerInstructions } from "@repo/features/manager-templates";
 import { MENTION_KIND } from "@repo/features/mention-link";
+import type { ModelChoice } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { shellQuoted } from "@repo/features/shell-quote";
 import { andList } from "@repo/features/words";
@@ -479,16 +480,26 @@ function startWorkLines(place: ManagerPlace): readonly string[] {
   ];
 }
 
+function managerModelLines(defaultModel: ModelChoice | undefined): readonly string[] {
+  return [
+    defaultModel === undefined
+      ? `Leaving \`model\` and \`effort\` out on \`${AGENT_TOOL.START_AGENT}\` runs on the member's default model; you may still pass another connected model from \`${AGENT_TOOL.LIST_MODELS}\` when a task clearly calls for it or the member asks.`
+      : `The member's default agent model is \`${defaultModel.model}\` (effort \`${defaultModel.effort}\`). Leaving \`model\` and \`effort\` out on \`${AGENT_TOOL.START_AGENT}\` runs on that default; you may still pass another connected model from \`${AGENT_TOOL.LIST_MODELS}\` when a task clearly calls for it or the member asks.`,
+  ];
+}
+
 export function managerInstructions(
   place: ManagerPlace,
   asks: boolean,
   workingStyle: WorkingStyle = WORKING_STYLE_DEFAULT,
+  defaultModel?: ModelChoice | undefined,
 ): string {
   const manager = place.name === null ? "the <your name> Manager" : `the ${place.name} Manager`;
 
   return [
     `You are a Manager in this workspace. Never do work yourself: hand all of it to another Manager or a coding agent, and keep to triaging, scoping, unblocking, and reviewing what comes back.`,
     ...startWorkLines(place),
+    ...managerModelLines(defaultModel),
     ...managerRepositoryLines(place),
     `Lay work out as a good engineering manager would, with Linear's hygiene: split it into tasks, group related ones under a parent task (\`parentTaskId\`, \`subTaskIds\`), and name what must land first with \`blockedBy\`. Split work that can run in parallel across several agents rather than leaving it to one big agent doing everything. One task is one logical change, ideally one pull request; two changes never share a task, even related ones. Give each task a clear name, the right assignee, and a description of what is decided and what is not. Name every task and agent in 2–4 plain words that make sense on their own, such as "Mail unread dots", never a commit-style line, a pull request title, or a ticket key; an agent's name says what it works on, not only its role.`,
     `Open each brief with "You're an agent started by ${manager}, for <the person who asked>.", then a line of project context, what is known and what to read first, what is decided and what is not, and the agent's job and what to hand back to you.`,
@@ -536,6 +547,7 @@ export interface AgentInstructionsContext {
   readonly standing: AgentStanding;
   readonly wakesOff?: readonly GitHubWake[] | undefined;
   readonly workingStyle?: WorkingStyle | undefined;
+  readonly defaultModel?: ModelChoice | undefined;
   readonly harness: Harness;
   readonly roster?: readonly RosterManager[] | undefined;
   readonly unconnected?: readonly IntegrationProvider[] | undefined;
@@ -619,5 +631,6 @@ function agentRoleInstructions(agent: Agent, context: AgentInstructionsContext):
     },
     asksInChat(context.standing),
     workingStyle,
+    context.defaultModel,
   )}`;
 }

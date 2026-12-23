@@ -163,6 +163,7 @@ export const coderInstructionsWith = <R>(
       rules: rules.map((rule) => rule.text),
       wakesOff: githubWakesOffFrom(preferences?.preferences.githubWakesOff),
       workingStyle,
+      defaultModel: preferences?.agent,
     });
 
     const launched: LaunchInstructions = { text, held: { rules, workingStyle } };
