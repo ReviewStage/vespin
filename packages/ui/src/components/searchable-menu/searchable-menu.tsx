@@ -185,6 +185,18 @@ interface SheetPage {
   readonly id: string;
 }
 
+type RowAt =
+  | {
+      readonly pinned: false;
+      readonly row: MenuRow | undefined;
+      readonly footIndex: undefined;
+    }
+  | {
+      readonly pinned: true;
+      readonly row: FootRow | undefined;
+      readonly footIndex: number;
+    };
+
 const SUBMENU_GAP = 9;
 
 const MENU =
@@ -588,8 +600,15 @@ export function SearchableMenu(
 
   const chosen = matches.findIndex((row) => row.id === value);
 
-  const blocked = (index: number) =>
-    (matches[index] ?? foot[index - matches.length])?.disabled !== undefined;
+  const rowAt = (index: number): RowAt => {
+    const footIndex = index - matches.length;
+
+    return footIndex >= 0
+      ? { pinned: true, row: foot[footIndex], footIndex }
+      : { pinned: false, row: matches[index], footIndex: undefined };
+  };
+
+  const blocked = (index: number) => rowAt(index).row?.disabled !== undefined;
 
   const at = highlightOver({
     moved: movedRow >= 0 ? movedRow : highlight?.index,
@@ -599,8 +618,8 @@ export function SearchableMenu(
     blocked,
   });
 
-  const footAt = at - matches.length;
-  const branch = footAt >= 0 ? foot[footAt]?.submenu : besideOf(matches[at]);
+  const lit = rowAt(at);
+  const branch = lit.pinned ? lit.row?.submenu : besideOf(lit.row);
   const [submenu, setSubmenu] = useState<{ moved: number | undefined } | undefined>(undefined);
   const [place, setPlace] = useState<SubmenuPlace>(SUBMENU_FIRST_PLACE);
   const [page, setPage] = useState<SheetPage | undefined>(undefined);
@@ -664,7 +683,7 @@ export function SearchableMenu(
   }, [leaving, sheet, page]);
 
   const openAt = sheet || open === undefined ? undefined : at;
-  const listedAt = !sheet && open !== undefined && footAt < 0 ? at : undefined;
+  const listedAt = !sheet && open !== undefined && !lit.pinned ? at : undefined;
   useLayoutEffect(() => {
     if (listedAt === undefined) return setRowBox(undefined);
 
@@ -717,8 +736,7 @@ export function SearchableMenu(
   const openSubmenu = (index: number) => {
     if (openAt !== index) setPlace(SUBMENU_FIRST_PLACE);
     setSubmenu({ moved: undefined });
-    const pinned = index >= matches.length;
-    const row = pinned ? foot[index - matches.length] : matches[index];
+    const { pinned, row } = rowAt(index);
 
     if (sheet && row !== undefined) setPage({ pinned, id: row.id });
   };
@@ -769,8 +787,8 @@ export function SearchableMenu(
   const optionId = (index: number) => comboboxOptionId(listId, index);
   const footRowId = (index: number) => `${footId}-row-${index}`;
   const subOptionId = (index: number) => comboboxOptionId(submenuId, index);
-  const listActive = at >= 0 && at < matches.length ? optionId(at) : undefined;
-  const footActive = footAt >= 0 && footAt < foot.length ? footRowId(footAt) : undefined;
+  const listActive = !lit.pinned && lit.row !== undefined ? optionId(at) : undefined;
+  const footActive = lit.pinned && lit.row !== undefined ? footRowId(lit.footIndex) : undefined;
   const subActive = open !== undefined && subAt >= 0 ? subOptionId(subAt) : undefined;
 
   const pick = (index: number) => {
@@ -782,11 +800,12 @@ export function SearchableMenu(
       return;
     }
 
-    const row = index >= 0 ? matches[index] : undefined;
-    const pinned = index >= matches.length ? foot[index - matches.length] : undefined;
+    const { pinned, row, footIndex } = rowAt(index);
 
-    if (row !== undefined) chooseRow(row, index);
-    else if (pinned !== undefined) pressFoot(pinned, index - matches.length);
+    if (row === undefined) return;
+
+    if (pinned) pressFoot(row, footIndex);
+    else chooseRow(row, index);
   };
 
   const steered = open === undefined ? at : subAt;
@@ -842,7 +861,8 @@ export function SearchableMenu(
   };
 
   const hoverFoot = (row: FootRow, index: number) => {
-    if (index === footAt && (sheet || open !== undefined || row.submenu === undefined)) return;
+    if (index === lit.footIndex && (sheet || open !== undefined || row.submenu === undefined))
+      return;
     setHighlight(matches.length + index);
 
     if (sheet || row.submenu === undefined) setSubmenu(undefined);
@@ -968,8 +988,8 @@ export function SearchableMenu(
             }}
             steered={{
               id: footRowId(index),
-              highlighted: index === footAt,
-              expanded: index === footAt && beside !== undefined,
+              highlighted: index === lit.footIndex,
+              expanded: index === lit.footIndex && beside !== undefined,
               onHover: () => aim(() => hoverFoot(row, index)),
             }}
             onChoose={() => pressFoot(row, index)}
@@ -979,7 +999,7 @@ export function SearchableMenu(
         const branch = (
           <div className={BRANCH}>
             {item}
-            {index === footAt && beside !== undefined ? submenuSurface(beside) : null}
+            {index === lit.footIndex && beside !== undefined ? submenuSurface(beside) : null}
           </div>
         );
 
@@ -1047,7 +1067,7 @@ export function SearchableMenu(
       {lead}
       {searchField}
       {rowList}
-      {open === undefined || footAt >= 0 || rowBox === undefined ? null : (
+      {open === undefined || lit.pinned || rowBox === undefined ? null : (
         <div className={ROW_BRANCH} style={{ top: rowBox.top, height: rowBox.height }}>
           {submenuSurface(open)}
         </div>
