@@ -1,10 +1,13 @@
 import { CHATGPT_DEVICE_LOGIN, type ChatGptDeviceSettled } from "@repo/features/provider-key-wire";
-import { and, eq, lte } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices } from "../core/query.js";
-import { accountChatGptDeviceLogin } from "../schemas/account-provider-key.js";
+import { OAUTH_INTENT_FLOW } from "../oauth-intent-vocabulary.js";
+import { oauthIntent } from "../schemas/oauth-intent.js";
 import { InstantColumnSchema } from "./columns.js";
+import { adoptChatGptDeviceLogin } from "./oauth-intent-adoption.js";
+import { deleteLapsedIntents, ownerStillMember } from "./oauth-intent-store.js";
 import type { DeviceLoginOwner } from "./provider-key-seal.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
 
@@ -28,8 +31,9 @@ export type ChatGptDeviceLoginRow = typeof LoginRowSchema.Type;
 
 const ownLogin = (owner: DeviceLoginOwner) =>
   and(
-    eq(accountChatGptDeviceLogin.userId, owner.userId),
-    eq(accountChatGptDeviceLogin.loginId, owner.loginId),
+    eq(oauthIntent.flow, OAUTH_INTENT_FLOW.CHATGPT_DEVICE),
+    eq(oauthIntent.userId, owner.userId),
+    sql`${oauthIntent.id}::text = ${owner.loginId}`,
   );
 
 const insertLogin = SqlSchema.void({
@@ -43,31 +47,16 @@ const insertLogin = SqlSchema.void({
   }),
   execute: (write) =>
     Database.use((db) =>
-      db.insert(accountChatGptDeviceLogin).values({
-        loginId: write.loginId,
+      db.insert(oauthIntent).values({
+        id: write.loginId,
+        flow: OAUTH_INTENT_FLOW.CHATGPT_DEVICE,
         organizationId: write.workspaceId,
         userId: write.userId,
         adds: write.adds,
         sealedCodes: write.sealedCodes,
-        outcome: null,
         expiresAt: write.expiresAt,
         createdAt: write.now,
       }),
-    ),
-});
-
-const deleteLapsed = SqlSchema.void({
-  Request: Schema.Struct({ userId: Schema.String, now: Schema.Date }),
-  execute: (read) =>
-    Database.use((db) =>
-      db
-        .delete(accountChatGptDeviceLogin)
-        .where(
-          and(
-            eq(accountChatGptDeviceLogin.userId, read.userId),
-            lte(accountChatGptDeviceLogin.expiresAt, read.now),
-          ),
-        ),
     ),
 });
 
@@ -78,14 +67,14 @@ const lockLogin = SqlSchema.findAll({
     Database.use((db) =>
       db
         .select({
-          organizationId: accountChatGptDeviceLogin.organizationId,
-          adds: accountChatGptDeviceLogin.adds,
-          sealedCodes: accountChatGptDeviceLogin.sealedCodes,
-          outcome: accountChatGptDeviceLogin.outcome,
-          expiresAt: accountChatGptDeviceLogin.expiresAt,
+          organizationId: oauthIntent.organizationId,
+          adds: oauthIntent.adds,
+          sealedCodes: oauthIntent.sealedCodes,
+          outcome: oauthIntent.outcome,
+          expiresAt: oauthIntent.expiresAt,
         })
-        .from(accountChatGptDeviceLogin)
-        .where(ownLogin(owner))
+        .from(oauthIntent)
+        .where(and(ownLogin(owner), ownerStillMember(db)))
         .for("update"),
     ),
 });
@@ -94,17 +83,13 @@ const settleLogin = SqlSchema.void({
   Request: Schema.Struct({ ...OwnerSchema.fields, outcome: SettledSchema }),
   execute: ({ outcome, ...owner }) =>
     Database.use((db) =>
-      db
-        .update(accountChatGptDeviceLogin)
-        .set({ outcome, sealedCodes: null })
-        .where(ownLogin(owner)),
+      db.update(oauthIntent).set({ outcome, sealedCodes: null }).where(ownLogin(owner)),
     ),
 });
 
 const deleteLogin = SqlSchema.void({
   Request: OwnerSchema,
-  execute: (owner) =>
-    Database.use((db) => db.delete(accountChatGptDeviceLogin).where(ownLogin(owner))),
+  execute: (owner) => Database.use((db) => db.delete(oauthIntent).where(ownLogin(owner))),
 });
 
 export function beginChatGptDeviceLogin(
@@ -116,7 +101,7 @@ export function beginChatGptDeviceLogin(
   adds = false,
 ): TaskStoreEffect<void> {
   return Effect.andThen(
-    deleteLapsed({ userId: owner.userId, now }),
+    deleteLapsedIntents(OAUTH_INTENT_FLOW.CHATGPT_DEVICE, owner.userId, now),
     insertLogin({ ...owner, workspaceId, adds, sealedCodes, expiresAt, now }),
   );
 }
@@ -127,7 +112,9 @@ export function withChatGptDeviceLoginLocked<A, E, R>(
 ): Effect.Effect<A, E | TaskStoreFailure, R | DatabaseServices> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
-      Effect.flatMap(lockLogin(owner), (rows) => body(Option.fromNullishOr(rows[0]))),
+      Effect.flatMap(Effect.andThen(adoptChatGptDeviceLogin(owner), lockLogin(owner)), (rows) =>
+        body(Option.fromNullishOr(rows[0])),
+      ),
     ),
   );
 }
@@ -140,5 +127,5 @@ export function settleChatGptDeviceLogin(
 }
 
 export function dropChatGptDeviceLogin(owner: DeviceLoginOwner): TaskStoreEffect<void> {
-  return deleteLogin(owner);
+  return Effect.andThen(adoptChatGptDeviceLogin(owner), deleteLogin(owner));
 }
