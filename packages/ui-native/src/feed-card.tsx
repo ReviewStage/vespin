@@ -1371,7 +1371,7 @@ export function FeedCard({
           )}
           {hasEarlier ? <EarlierRepliesRow earlier={earlier} /> : null}
           {replies.map((reply, index) => {
-            const leads = root === undefined && !hasEarlier && index === 0;
+            const leads = index === 0 && (root === undefined || hasEarlier);
             const lead = leads ? 0 : spacing.WRITER_GAP - spacing.RUN_GAP;
 
             return (
