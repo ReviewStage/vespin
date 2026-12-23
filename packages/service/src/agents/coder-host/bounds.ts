@@ -40,6 +40,7 @@ export const CODER = {
   RUNNER_WARM: Duration.minutes(30),
   RUNNER_WARM_SLACK: Duration.minutes(2),
   MANAGER_WARM: Duration.minutes(5),
+  FROZEN_WARM: Duration.days(7),
   RUNNER_EXIT_READ: Duration.seconds(1),
   RUNNER_HALT: Duration.seconds(15),
   STOP_CONFIRM: Duration.seconds(10),

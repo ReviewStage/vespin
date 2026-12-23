@@ -94,6 +94,8 @@ export interface FoundPlace {
   readonly launch: RunnerMark | undefined;
   readonly kept: MachineKept;
   readonly sandboxProvider?: SandboxProviderKey | undefined;
+  readonly pauseKeepsRunner?: boolean | undefined;
+  readonly frozen?: boolean | undefined;
 }
 
 interface ResumedPlace {
@@ -228,6 +230,7 @@ export interface AgentMachineService {
     SandboxError | CheckoutRefused | AgentImageMissing,
     AgentImage | DatabaseServices
   >;
+  readonly wake: (found: FoundPlace) => Effect.Effect<void, SandboxError, DatabaseServices>;
   readonly stop: (place: MachinePlace) => Effect.Effect<void, SandboxError>;
   readonly discard: (
     found: FoundPlace,

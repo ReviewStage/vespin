@@ -778,7 +778,7 @@ const isPausing = (api: SandboxService) =>
     Effect.catchTag("SandboxUnsupported", () => Effect.succeed(false)),
   );
 
-const pausedResumed = (api: SandboxService, sessionId: string) =>
+export const pausedResumed = (api: SandboxService, sessionId: string) =>
   withSessionClaim(
     sessionId,
     Effect.gen(function* () {
