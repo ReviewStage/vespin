@@ -132,11 +132,15 @@ func pastedProviders(_ plan: PastePlan, from board: UIPasteboard) -> [NSItemProv
 
 func keepingPictures(_ providers: [NSItemProvider]) -> Task<[String], Never> {
   Task.detached(priority: .userInitiated) {
-    var uris: [String] = []
-    for provider in providers {
-      if let uri = await keptPicture(provider) { uris.append(uri) }
-    }
+    await withTaskGroup(of: (Int, String?).self) { group in
+      for (index, provider) in providers.enumerated() {
+        group.addTask { (index, await keptPicture(provider)) }
+      }
 
-    return uris
+      var kept: [Int: String] = [:]
+      for await (index, uri) in group { kept[index] = uri }
+
+      return kept.sorted { $0.key < $1.key }.map(\.value)
+    }
   }
 }
