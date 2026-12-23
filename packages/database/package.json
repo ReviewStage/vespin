@@ -62,6 +62,7 @@
     "./models/handed-switch": "./src/models/handed-switch.js",
     "./models/hosted-store": "./src/models/hosted-store.js",
     "./models/installed-skill-store": "./src/models/installed-skill-store.js",
+    "./models/partitions": "./src/models/partitions.js",
     "./models/ids": "./src/models/ids.js",
     "./models/integration-installation-store": "./src/models/integration-installation-store.js",
     "./models/slack-installation-store": "./src/models/slack-installation-store.js",
