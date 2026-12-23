@@ -16,7 +16,7 @@ const CREDENTIAL_PATTERNS: readonly RegExp[] = [
   /xapp-\d-[A-Za-z0-9]+-\d+-[A-Za-z0-9]{32,}/gu,
   /[sr]k_live_[A-Za-z0-9]{24,}/gu,
   /AIza[\w-]{35}(?![\w-])/gu,
-  /-----BEGIN (?:[A-Z0-9]+ ){0,3}PRIVATE KEY(?: BLOCK)?-----[\s\S]{64,16384}?-----END (?:[A-Z0-9]+ ){0,3}PRIVATE KEY(?: BLOCK)?-----/gu,
+  /-----BEGIN (?:[A-Z0-9]+ ){0,3}PRIVATE KEY(?: BLOCK)?-----(?:(?!-----BEGIN )[\s\S]){64,16384}?-----END (?:[A-Z0-9]+ ){0,3}PRIVATE KEY(?: BLOCK)?-----/gu,
 ];
 
 export function scrubsAsNamedSecret(value: string): boolean {

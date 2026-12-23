@@ -60,6 +60,12 @@ describe("credentials no launch named", () => {
     ).toBe("[redacted],[redacted] [redacted]\n[redacted]\nkept\n[redacted]");
   });
 
+  it("redacts the whole of a named secret that holds a credential", () => {
+    const pair = `${AWS_KEY_ID}:named-secret-half`;
+
+    expect(redactedText(`login ${pair} ok`, [pair])).toBe("login [redacted] ok");
+  });
+
   it("reads past a private key that never ends, however long the text", () => {
     const text = `${pem("PRIVATE KEY").split("-----END")[0]}${"a\n".repeat(5_000_000)}`;
 
