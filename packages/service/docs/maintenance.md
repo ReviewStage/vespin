@@ -108,6 +108,14 @@ its own. Nor does one hand on an agent's queue: every settle of a turn, whicheve
 path made it, hands the queue on through the store writer's settled-turn
 listener (`src/agents/coder-host/settled-turns.ts`).
 
+Every 10 minutes the `maintenance-reconcile` schedule purges expired
+credentials (`packages/database/src/models/expired-credentials.ts`), a batch
+of 1,000 rows a table at a time for up to 30 seconds a run: native call keys
+an hour after they were minted; sessions, OAuth access tokens, and ChatGPT
+device logins a day after they expire; and OAuth refresh tokens 30 days after
+they expire, so a revoked one stays for reuse detection until then. It also
+clears any id_token left on an account, which sign-in no longer stores.
+
 A one-off scrub takes the workspace's current secret variables out of
 transcripts stored before agents' runners scrubbed them
 (`src/maintenance/transcript-secret-scrub.ts`), replacing them as the runner

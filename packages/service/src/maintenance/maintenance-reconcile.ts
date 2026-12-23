@@ -1,3 +1,4 @@
+import { purgeExpiredCredentials } from "@repo/database/models/expired-credentials";
 import { pruneMachineAsks } from "@repo/database/models/machine-command-ask-store";
 import { pruneSyncLog } from "@repo/database/models/sync-log";
 import { causeKind } from "@repo/runtime/effect";
@@ -55,6 +56,23 @@ const syncLogPruned = (now: number) =>
     }
   });
 
+const expiredCredentialsPurged = (now: number) =>
+  Effect.gen(function* () {
+    const until =
+      (yield* Clock.currentTimeMillis) +
+      Duration.toMillis(MAINTENANCE_RECONCILE.EXPIRED_CREDENTIALS_BUDGET);
+
+    let purged = 0;
+
+    while (true) {
+      const batch = yield* purgeExpiredCredentials(new Date(now));
+      purged += batch.purged;
+
+      if (!batch.more || (yield* Clock.currentTimeMillis) >= until) return purged;
+      yield* Effect.sleep(MAINTENANCE_RECONCILE.EXPIRED_CREDENTIALS_PAUSE);
+    }
+  });
+
 const RECONCILE_STEPS: readonly ReconcileStep[] = [
   {
     name: "dueChecks",
@@ -76,6 +94,7 @@ const RECONCILE_STEPS: readonly ReconcileStep[] = [
   },
   { name: "releaseDeletedSandboxes", caught: releaseDeletedSandboxes },
   { name: "pruneMachineAsks", caught: pruneMachineAsks },
+  { name: "purgeExpiredCredentials", caught: expiredCredentialsPurged },
   { name: "vercelRetention", budget: Duration.seconds(30), caught: reapVercelRetention },
 ];
 
