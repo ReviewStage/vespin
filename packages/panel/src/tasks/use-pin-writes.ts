@@ -20,7 +20,7 @@ import { STATUS_TONE } from "@repo/ui";
 import { createTransaction } from "@tanstack/react-db";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { askKept, firstNotKept, KEPT, type Kept, notKept } from "../act.js";
+import { askKept, firstNotKept, type Kept } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { useStagedSkip } from "../demo-invite.js";
 import { useMutationCalls } from "../mutation-calls.js";
@@ -39,15 +39,6 @@ const AGENT_PINNED_NOTES = {
   PIN: "Agent pinned",
   UNPIN: "Agent unpinned",
 } as const;
-
-const AGENT_PIN_ASKED = {
-  CHANGED: "changed",
-  UNASKED: "unasked",
-} as const;
-
-type AgentPinAsked =
-  | (typeof AGENT_PIN_ASKED)[keyof typeof AGENT_PIN_ASKED]
-  | { readonly refused: unknown };
 
 const NO_REPOSITORY_PINS: readonly RepositoryPin[] = [];
 
@@ -69,6 +60,25 @@ function accountIn(client: QueryClient): string | undefined {
   const account = appStateIn(client)?.account;
 
   return account?.status === ACCOUNT_STATUS.SIGNED_IN ? account.email : undefined;
+}
+
+function queuedAgentPin(
+  client: QueryClient,
+  agentId: string,
+  send: () => Promise<Kept>,
+): Promise<Kept | undefined> {
+  const flights = flightsOf(client);
+  const pressedBy = accountIn(client);
+
+  const flight = (flights.get(agentId) ?? Promise.resolve()).then(() =>
+    accountIn(client) === pressedBy ? send() : undefined,
+  );
+
+  flights.set(agentId, flight);
+
+  return flight.finally(() => {
+    if (flights.get(agentId) === flight) flights.delete(agentId);
+  });
 }
 
 const selectTaskSections = (state: AppStateSnapshot): TaskSections =>
@@ -173,50 +183,29 @@ export function useAgentPinWrite(): PinWrites["onPinAgent"] {
   const toast = useToast();
   const skipped = useStagedSkip();
   const agentPinDoors = useTaskRowDoors(ROW_WRITE.AGENT_PIN.kind);
-  const sendAgentPin = agentPinDoors.send;
-
-  const askAgentPin = (agentId: string, pinned: boolean): Promise<AgentPinAsked> => {
-    const flights = flightsOf(client);
-    const pressedBy = accountIn(client);
-
-    const asked = (flights.get(agentId) ?? Promise.resolve()).then(
-      (): Promise<AgentPinAsked> | AgentPinAsked =>
-        accountIn(client) === pressedBy
-          ? sendAgentPin({ agentId, pinned }).then(
-              (answer) => ("agent" in answer ? AGENT_PIN_ASKED.CHANGED : { refused: answer }),
-              (cause: unknown) => ({ refused: cause }),
-            )
-          : AGENT_PIN_ASKED.UNASKED,
-    );
-
-    flights.set(agentId, asked);
-    asked.then(() => {
-      if (flights.get(agentId) === asked) flights.delete(agentId);
-    });
-
-    return asked;
-  };
 
   const pinAgent = (agentId: string, pinned: boolean) => {
     if (skipped()) return;
 
-    const pressed = pressRows(ROW_WRITE.AGENT_PIN, agentPinDoors, [
-      { id: agentId, after: { pinned, position: null } },
-    ]);
+    const after = { pinned, position: null };
+    const pressed = pressRows(ROW_WRITE.AGENT_PIN, agentPinDoors, [{ id: agentId, after }]);
 
-    askAgentPin(agentId, pinned).then((asked) => {
-      if (asked === AGENT_PIN_ASKED.CHANGED) {
+    queuedAgentPin(client, agentId, () =>
+      ROW_WRITE.AGENT_PIN.send(agentPinDoors.send, agentId, after),
+    ).then((changed) => {
+      if (changed === undefined) return;
+
+      if (changed.kept) {
         pressed.keep(pinned ? AGENT_PINNED_NOTES.PIN : AGENT_PINNED_NOTES.UNPIN);
 
         return;
       }
 
-      if (asked === AGENT_PIN_ASKED.UNASKED) return;
       toast({
         replayUnmasked: true,
         words: pinned ? AGENT_PIN_FAILED_NOTES.PIN : AGENT_PIN_FAILED_NOTES.UNPIN,
         tone: STATUS_TONE.DANGER,
-        failure: { surface: FAILURE_SURFACE.AGENT_PIN, cause: asked.refused, about: { agentId } },
+        failure: { surface: FAILURE_SURFACE.AGENT_PIN, cause: changed.cause, about: { agentId } },
       });
     });
   };
@@ -282,30 +271,14 @@ export function usePinWrites(typedNames: () => TaskNames): PinWrites {
 
   const movePins = (moves: readonly PinMove[], putBack?: () => void) => {
     if (moves.length === 0 || skipped()) return;
-    const pressedBy = accountIn(client);
 
-    const asked = moves.map(({ agent, id, position }) => {
-      const flights = flightsOf(client);
-
-      const flight: Promise<Kept | undefined> = agent
-        ? (flights.get(id) ?? Promise.resolve(true)).then(() =>
-            accountIn(client) === pressedBy
-              ? sendAgentPin({ agentId: id, pinned: true, position }).then(
-                  (answer) => ("agent" in answer ? KEPT : notKept(answer)),
-                  notKept,
-                )
-              : undefined,
+    const asked = moves.map(({ agent, id, position }) =>
+      agent
+        ? queuedAgentPin(client, id, () =>
+            ROW_WRITE.AGENT_PIN.send(sendAgentPin, id, { pinned: true, position }),
           )
-        : askKept(sendTaskPin({ taskId: id, pinned: true, position }));
-
-      if (agent) flights.set(id, flight);
-
-      return flight.then((changed) => {
-        if (agent && flights.get(id) === flight) flights.delete(id);
-
-        return changed;
-      });
-    });
+        : askKept(sendTaskPin({ taskId: id, pinned: true, position })),
+    );
 
     const settled = Promise.all(asked);
     drawAhead(client, (state) => withAgentPinMoves(state, moves), settled);

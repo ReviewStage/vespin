@@ -1,7 +1,6 @@
 import {
   BILLING_TOKEN_SOURCE,
   type BillingActivityAnswer,
-  type BillingTokenSource,
   type BillingTokensAnswer,
 } from "@repo/features/billing-wire";
 import {
@@ -48,6 +47,7 @@ import {
   MICRO_USD_PER_USD,
   MINUTES_PER_HOUR,
   matchesProvider,
+  SOURCE_LABEL,
   sumListPriceMicroUsd,
 } from "./usage-format.js";
 import { defaultUsageRange, UsageRangePicker, usageToday } from "./usage-range.js";
@@ -65,12 +65,6 @@ const DAILY_METRIC_LABEL = {
   [DAILY_METRIC.API_VALUE]: "Est. API value",
   [DAILY_METRIC.SANDBOX_HOURS]: "Sandbox hrs",
 } as const satisfies Record<DailyMetric, string>;
-
-const SOURCE_LABEL = {
-  [BILLING_TOKEN_SOURCE.INTERACTIVE]: "Interactive",
-  [BILLING_TOKEN_SOURCE.MANAGER]: "Managers",
-  [BILLING_TOKEN_SOURCE.AUTOMATION]: "Automations",
-} as const satisfies Record<BillingTokenSource, string>;
 
 const WORDS = {
   DAILY_METRIC: "Daily usage metric",
