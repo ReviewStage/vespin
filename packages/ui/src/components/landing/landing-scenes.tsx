@@ -64,6 +64,7 @@ import {
   LandingInboxHead,
   type LandingNotice,
   ManagerComposer,
+  type ManagerHolds,
   ManagerPageHead,
   ManagerRef,
   MEMBER_SPEAKER,
@@ -301,20 +302,24 @@ function Entering({ shown, children }: { shown: boolean; children: ReactNode }):
   return shown ? <div className="ui-landing-enter">{children}</div> : null;
 }
 
+const CHIEF_HOLDS: ManagerHolds = { open: 1, pinned: 2 };
+
+const STARTER_HOLDS: ManagerHolds = { open: 1, pinned: 0 };
+
 function ChatPage({
   manager,
-  asking,
+  holds,
   composer,
   children,
 }: {
   manager: ManagerId;
-  asking?: boolean | undefined;
+  holds?: ManagerHolds | undefined;
   composer: ReactNode;
   children: ReactNode;
 }): React.JSX.Element {
   return (
     <section className="ui-landing-chat" aria-label={TEAM[manager].name}>
-      <ManagerPageHead manager={manager} asking={asking} />
+      <ManagerPageHead manager={manager} holds={holds} />
       <div className="ui-landing-chat-log">
         <span className="ui-landing-chat-room" aria-hidden="true" />
         <div className="ui-landing-chat-lines">{children}</div>
@@ -368,6 +373,7 @@ function ChiefScene(): React.JSX.Element {
         <ColumnCard>
           <ChatPage
             manager={MANAGER.CHIEF}
+            holds={CHIEF_HOLDS}
             composer={
               <ManagerComposer
                 manager={MANAGER.CHIEF}
@@ -528,7 +534,7 @@ function ManagerHello({ beat }: { beat: number }): React.JSX.Element {
   return (
     <ChatPage
       manager={MANAGER.BACKEND}
-      asking={reached(MANAGERS_BEAT.STARTERS)}
+      holds={reached(MANAGERS_BEAT.STARTERS) ? STARTER_HOLDS : undefined}
       composer={composer}
     >
       <ChatIntro manager={MANAGER.BACKEND} />

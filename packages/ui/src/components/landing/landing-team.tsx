@@ -444,28 +444,42 @@ const MANAGER_VIEWS: readonly ChoiceItem<ManagerView>[] = [
   },
 ];
 
-function managerTabs(shown: readonly ManagerView[]): readonly ChoiceItem<ManagerView>[] {
+export interface ManagerHolds {
+  readonly open: number;
+  readonly pinned: number;
+}
+
+const HOLDS_NOTHING: ManagerHolds = { open: 0, pinned: 0 };
+
+function managerTabs(holds: ManagerHolds): readonly ChoiceItem<ManagerView>[] {
+  const inbox = holds.open > 0;
+  const pinned = holds.pinned > 0;
+
+  const shown = managerViewsShown({
+    view: MANAGER_VIEW.MESSAGES,
+    inbox,
+    pinned,
+    overview: inbox || pinned,
+  });
+
   return MANAGER_VIEWS.flatMap((view) => {
     if (!shown.includes(view.value)) return [];
 
-    return [view.value === MANAGER_VIEW.INBOX ? { ...view, count: "1" } : view];
+    if (view.value === MANAGER_VIEW.INBOX) return [{ ...view, count: String(holds.open) }];
+
+    if (view.value === MANAGER_VIEW.CHAT_PINS) return [{ ...view, count: String(holds.pinned) }];
+
+    return [view];
   });
 }
 
 export function ManagerPageHead({
   manager,
-  asking = false,
+  holds = HOLDS_NOTHING,
 }: {
   manager: ManagerId;
-  asking?: boolean | undefined;
+  holds?: ManagerHolds | undefined;
 }): React.JSX.Element {
-  const shown = managerViewsShown({
-    view: MANAGER_VIEW.MESSAGES,
-    inbox: asking,
-    pinned: false,
-    overview: asking,
-  });
-
   return (
     <div className="ui-landing-manager-head">
       <Toolbar
@@ -496,7 +510,7 @@ export function ManagerPageHead({
       <div className="ui-landing-manager-tabs">
         <ChoiceBar
           label={MANAGER_VIEW_WORDS.LABEL}
-          items={managerTabs(shown)}
+          items={managerTabs(holds)}
           value={MANAGER_VIEW.MESSAGES}
           look={CHOICE_BAR_LOOK.UNDERLINE}
           onChange={still}
