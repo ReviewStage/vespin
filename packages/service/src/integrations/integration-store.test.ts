@@ -42,12 +42,14 @@ it.layer(Layer.mergeAll(getTestDB(), noNetwork))("the integration connection row
         theirRows.map((row) => [row.userId, row.status]),
         [[theirs, INTEGRATION_ROW_STATUS.PENDING]],
       );
+
       const [stored] = yield* Database.use((db) =>
         db
           .select({ state: integrationConnection.state })
           .from(integrationConnection)
           .where(eq(integrationConnection.userId, theirs)),
       );
+
       assert.deepEqual(stored, { state: null }, "a pending sign-in keeps no plaintext state");
       assert.equal((yield* readIntegrationSignIn("state-other"))?.userId, theirs);
       yield* expireIntegrationConnection(mine, LINEAR);
