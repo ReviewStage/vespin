@@ -203,6 +203,32 @@ it.layer(Layer.mergeAll(getTestDB(), blobs.layer))("a transcript's base64 kept i
     }),
   );
 
+  it.effect("pages a long session whole and in order, past the first step and the byte bound", () =>
+    Effect.gen(function* () {
+      const userId = yield* openAccount;
+      const conversationId = yield* conversationOf(userId);
+      const wrote = Array.from({ length: 200 }, (_, index) => imageEntry(String(index)));
+
+      yield* Effect.forEach(
+        wrote,
+        (entry) => insertedEntry(conversationId, entry, [`key-${entry.uuid}`], 20_000),
+        { discard: true },
+      );
+
+      const first = yield* loadSessionEntryPage(userId, conversationId, KEY, null);
+      const second = yield* loadSessionEntryPage(userId, conversationId, KEY, first.next);
+
+      assert.deepEqual(
+        [...first.entries, ...second.entries].map((stored) => stored.entry),
+        wrote,
+      );
+      assert.deepEqual(
+        [first.entries.length > 64, first.entries.length < 105, second.next],
+        [true, true, null],
+      );
+    }),
+  );
+
   it.effect("appended, keeps an image in Blob once and loads it back as the runner wrote it", () =>
     Effect.gen(function* () {
       const userId = yield* openAccount;
