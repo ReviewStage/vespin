@@ -26,8 +26,9 @@ These rules are easy to miss, and nothing in CI holds them:
 - Migrations: they run in the build, before the new deployment serves, so the
   live deployment meets the new schema. Dropping or renaming what it still
   reads breaks production: drop it in a later pull request, once no deployed
-  code reads it. They also run in one transaction
-  (`packages/database/README.md`), so never suggest `CONCURRENTLY`.
+  code reads it. Each folder runs in one
+  transaction, so suggest `CONCURRENTLY` only in a folder that opens with
+  `-- vespin:online <table>…` (`packages/database/README.md`).
 - Session replay: a person's words (a member's, Manager's, or device's name, a
   message) never stand under `ReplayUnmask` without a nearer `ReplayMask`
   (`AGENTS.md`, "Never").
