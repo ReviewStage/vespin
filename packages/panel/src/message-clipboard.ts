@@ -1,7 +1,7 @@
 import { fileMarker, fileMarkers } from "@repo/features/file-marker";
 import { markdownTooDeep } from "@repo/features/markdown-nesting";
 import { markdownTree } from "@repo/features/markdown-tree";
-import { isBareLink, mayNameChip, mentionName } from "@repo/features/mention-link";
+import { isBareLink, linkChipOf, mentionName } from "@repo/features/mention-link";
 import { escapeHtml } from "@repo/features/text-escape";
 import type { List, ListItem, Nodes, Root } from "mdast";
 import { COPIED_CHIP, COPIED_MESSAGE, SAFE_LINK } from "./clipboard-flavor.js";
@@ -106,6 +106,10 @@ function rawHtml(source: string, lineBreak: string): string | undefined {
   return HTML_COMMENT.test(source) ? "" : undefined;
 }
 
+function drawnAsChip(label: string, href: string): boolean {
+  return !isBareLink(label, href) && linkChipOf(label, href, null) !== undefined;
+}
+
 function joined(nodes: readonly Nodes[], gap: string): string {
   return nodes
     .flatMap((node) => {
@@ -161,7 +165,7 @@ function plainOf(node: Nodes): string {
     case "link": {
       const label = node.children.map(plainOf).join("");
 
-      return isBareLink(label, node.url) ? label : mentionName(label);
+      return drawnAsChip(label, node.url) ? mentionName(label) : label;
     }
 
     default:
@@ -188,22 +192,19 @@ function htmlItem(item: ListItem): string {
 }
 
 function htmlLink(label: string, inside: string, href: string): string {
-  const name = escapeHtml(mentionName(label));
-  const chip = `${COPIED_CHIP.ATTRIBUTE}="${COPIED_CHIP.MENTION}"`;
+  const linked = SAFE_LINK.test(href);
+  const address = escapeHtml(href);
 
-  if (!SAFE_LINK.test(href)) {
-    return mayNameChip(href)
-      ? `<span ${chip} ${COPIED_CHIP.TARGET}="${escapeHtml(href)}">${name}</span>`
-      : name;
+  if (!drawnAsChip(label, href)) {
+    return linked ? `<a href="${address}">${inside}</a>` : escapeHtml(label);
   }
 
-  const address = `href="${escapeHtml(href)}"`;
+  const chip = `${COPIED_CHIP.ATTRIBUTE}="${COPIED_CHIP.MENTION}"`;
+  const name = escapeHtml(mentionName(label));
 
-  if (isBareLink(label, href)) return `<a ${address}>${inside}</a>`;
-
-  if (mentionName(label) === label && !mayNameChip(href)) return `<a ${address}>${inside}</a>`;
-
-  return `<a ${address} ${chip}>${name}</a>`;
+  return linked
+    ? `<a href="${address}" ${chip}>${name}</a>`
+    : `<span ${chip} ${COPIED_CHIP.TARGET}="${address}">${name}</span>`;
 }
 
 function htmlOf(node: Nodes): string {

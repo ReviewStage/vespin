@@ -147,3 +147,10 @@ test("a file name written as a link's label keeps its link", () => {
   );
   expect(text).toBe("Read File: report.md");
 });
+
+test("a link that is no mention keeps the @ its label starts with", () => {
+  const { html, text } = messageFormatted("Ask [@alice](https://example.com/alice)", NO_FILES);
+
+  expect(insideOf(html)).toBe('<p>Ask <a href="https://example.com/alice">@alice</a></p>');
+  expect(text).toBe("Ask @alice");
+});
