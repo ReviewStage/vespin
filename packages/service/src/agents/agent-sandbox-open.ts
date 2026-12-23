@@ -40,11 +40,11 @@ import {
 } from "@repo/database/models/session-claims";
 import {
   ENDED_STATUSES,
+  isCloudProvider,
   isSandboxError,
   type ListedSandbox,
   type OpenedSandbox,
   PUT_AWAY,
-  SANDBOX_CAPABILITY,
   SANDBOX_IDS,
   SANDBOX_STATUS,
   type Sandbox,
@@ -61,7 +61,6 @@ import {
   SnapshotGone,
   type SnapshotProgress,
   type SnapshotTaking,
-  sandboxProviderCan,
   UP_STATUSES,
 } from "@repo/sandbox";
 import { SANDBOX_PROVIDER_KEYS, type SandboxProviderKey } from "@repo/wire";
@@ -926,7 +925,7 @@ const createdFrom = (
   });
 
 const keepsNoSnapshots = (of: AgentSandboxOf) =>
-  of.provider !== undefined && !sandboxProviderCan(of.provider, SANDBOX_CAPABILITY.SNAPSHOT);
+  of.provider !== undefined && !isCloudProvider(of.provider);
 
 const deletedSnapshotOrLogged = (api: SandboxService, snapshotId: string) =>
   api
@@ -1114,9 +1113,7 @@ export const openAgentSandboxPromptly = (of: AgentSandboxOf) =>
 const snapshotsKept = (api: SandboxService, name: string) =>
   Effect.map(
     api.get(name),
-    (standing) =>
-      standing?.provider === undefined ||
-      sandboxProviderCan(standing.provider, SANDBOX_CAPABILITY.SNAPSHOT),
+    (standing) => standing?.provider === undefined || isCloudProvider(standing.provider),
   );
 
 export const recordedSessionSandboxPaused = (

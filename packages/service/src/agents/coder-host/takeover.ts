@@ -37,8 +37,8 @@ import {
 } from "@repo/features/agent-wire";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { bothInOrder } from "@repo/runtime/effect";
-import { SANDBOX_CAPABILITY, SandboxRegistry, sandboxProviderCan } from "@repo/sandbox";
-import { DEFAULT_SANDBOX_PROVIDER, START_LINE_BRIEF } from "@repo/wire";
+import { SandboxRegistry } from "@repo/sandbox";
+import { START_LINE_BRIEF } from "@repo/wire";
 import { Effect, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { SERVER_AGENT_START_KIND, type ServerAgentStartKind } from "../../events/server-events.js";
@@ -52,7 +52,7 @@ import { ModelCatalog } from "../../providers/model-catalog.js";
 import { archivedAgent } from "../agent-change.js";
 import { putAwaySnapshotOf } from "../agent-sandbox-open.js";
 import { macCheckoutsOf } from "../machine/device-machine.js";
-import { runsInSandbox, sandboxLacks } from "../machine/in-sandbox.js";
+import { runsInSandbox, runsOnHostVm } from "../machine/in-sandbox.js";
 import { MENTIONED_BOUNDS } from "../mentioned-context.js";
 import { deploymentSandboxDeletes } from "../session-sandboxes.js";
 import type { AgentSessions, TypedTurn } from "../sessions/agent-sessions.js";
@@ -241,10 +241,7 @@ export function inheritedPlaceOf(
 }
 
 function forksDriveOn(place: InheritedPlace): boolean {
-  return (
-    place.machine !== AGENT_MACHINE.DEVICE &&
-    sandboxProviderCan(DEFAULT_SANDBOX_PROVIDER, SANDBOX_CAPABILITY.DRIVE_FORK)
-  );
+  return place.machine !== AGENT_MACHINE.DEVICE;
 }
 
 export function whereOf(place: StartWhere): StartWhere {
@@ -433,7 +430,7 @@ export const startFromOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const { agent: source, published } = found;
 
-  if (sandboxLacks(source, SANDBOX_CAPABILITY.DRIVE_FORK)) {
+  if (runsOnHostVm(source)) {
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
 
