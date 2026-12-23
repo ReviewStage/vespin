@@ -14,7 +14,7 @@ export const integrationEventHeard = Effect.fnUntraced(function* (
   organizationId: string,
   event: TriggerEvent,
 ) {
-  const listening = yield* integrationAutomationsOn(organizationId, provider, event, 1);
+  const listening = yield* integrationAutomationsOn(organizationId, provider, event);
 
   return listening.length > 0;
 });

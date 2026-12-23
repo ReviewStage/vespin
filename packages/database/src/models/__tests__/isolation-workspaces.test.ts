@@ -7,6 +7,7 @@ import {
   AUTOMATION_DEFAULT_GUARDS,
   AUTOMATION_FIRING,
   AUTOMATION_TRIGGER,
+  GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
@@ -17,8 +18,8 @@ import {
   CLOUD_SETUP_SCRIPT,
   REPOSITORY_SCRIPT_KIND,
 } from "@repo/features/workspace-sandbox-setup-wire";
-import { eq } from "drizzle-orm";
-import { DateTime, Effect, Option, Redacted, Result } from "effect";
+import { eq, sql } from "drizzle-orm";
+import { DateTime, Effect, Logger, Option, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
@@ -36,6 +37,7 @@ import {
   organization,
   user,
 } from "../../schemas/auth.js";
+import { automation } from "../../schemas/automation.js";
 import { integrationConnection } from "../../schemas/integration.js";
 import { slackInstallation } from "../../schemas/slack-installation.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
@@ -57,6 +59,7 @@ import {
   createAutomation,
   createAutomationCommitted,
   deleteAutomation,
+  githubAutomationsOn,
   integrationAutomationsOn,
   listAutomationRuns,
   listAutomations,
@@ -1539,14 +1542,12 @@ it.layer(getTestDB())(
                 ours,
                 TRIGGER_PROVIDER.SENTRY,
                 SENTRY_TRIGGER_EVENT.ALERT_TRIGGERED,
-                10,
               );
 
               const foundThere = yield* integrationAutomationsOn(
                 theirs,
                 TRIGGER_PROVIDER.SENTRY,
                 SENTRY_TRIGGER_EVENT.ALERT_TRIGGERED,
-                10,
               );
 
               const db = yield* Database;
@@ -1556,7 +1557,6 @@ it.layer(getTestDB())(
                 ours,
                 TRIGGER_PROVIDER.SENTRY,
                 SENTRY_TRIGGER_EVENT.ALERT_TRIGGERED,
-                10,
               );
 
               assert.deepEqual(
@@ -1568,6 +1568,60 @@ it.layer(getTestDB())(
                 [elsewhere.id],
               );
               assert.deepEqual(departed, []);
+            }),
+        );
+
+        it.effect(
+          "a GitHub event still finds the automations listening beside one whose stored trigger holds a value this build does not know",
+          () =>
+            Effect.gen(function* () {
+              const owner = yield* openAccount;
+              const other = yield* openAccount;
+              const repository = `acme/${randomUUID()}`;
+
+              const onPullRequest = (organizationId: string): NewAutomation => ({
+                ...nightly(organizationId),
+                repositories: [repository],
+                trigger: {
+                  kind: AUTOMATION_TRIGGER.GITHUB,
+                  event: GITHUB_TRIGGER_EVENT.PULL_REQUEST_OPENED,
+                },
+                nextRunAt: null,
+              });
+
+              const unknown = Option.getOrThrow(
+                yield* createAutomation(owner, onPullRequest(yield* openWorkspace(owner))),
+              );
+
+              const known = Option.getOrThrow(
+                yield* createAutomation(other, onPullRequest(yield* openWorkspace(other))),
+              );
+
+              yield* Database.use((db) =>
+                db
+                  .update(automation)
+                  .set({ trigger: sql`${automation.trigger} || '{"senders":["later-sender"]}'` })
+                  .where(eq(automation.id, unknown.id)),
+              );
+
+              const logged: string[] = [];
+
+              const found = yield* githubAutomationsOn(
+                repository,
+                GITHUB_TRIGGER_EVENT.PULL_REQUEST_OPENED,
+              ).pipe(
+                Effect.provide(
+                  Logger.layer([
+                    Logger.make(({ message }) => logged.push(JSON.stringify(message))),
+                  ]),
+                ),
+              );
+
+              expect(found.map((each) => each.id)).toEqual([known.id]);
+              expect(logged).toHaveLength(1);
+              expect(logged[0]).toContain(unknown.id);
+              expect(logged[0]).toContain("trigger.senders");
+              expect(logged[0]).not.toContain("later-sender");
             }),
         );
       });
