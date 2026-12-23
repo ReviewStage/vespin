@@ -36,6 +36,7 @@ import {
   inboxFeedEntries,
   inboxLineMessage,
   limitGroupedEntries,
+  pinnedFeedEntries,
 } from "@repo/features/inbox-feed-model";
 import {
   holderName,
@@ -4072,14 +4073,13 @@ export function PinnedThreadCards({
 
   const entries = useMemo(
     () =>
-      inboxFeedEntries({
+      pinnedFeedEntries({
         groups,
         threads,
-        agents: NO_FAILED_AGENTS,
         readerId,
         now,
         managerId,
-      }).filter((entry) => entry.kind === FEED_ENTRY.MANAGER_THREAD),
+      }),
     [groups, threads, readerId, now, managerId],
   );
 

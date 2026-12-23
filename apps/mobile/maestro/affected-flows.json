@@ -295,6 +295,13 @@
       "flows": ["sign-in", "catch-up", "answer", "thread-latest"]
     },
     {
+      "paths": [
+        "apps/mobile/src/agents/use-manager-pins.ts",
+        "apps/mobile/src/screens/manager-pins-screens.tsx"
+      ],
+      "flows": ["manager-pins"]
+    },
+    {
       "paths": ["packages/host/src/fixture-inbox.ts"],
       "flows": ["catch-up"]
     },

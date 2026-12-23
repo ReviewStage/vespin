@@ -59,6 +59,7 @@ import {
 import { managerAsk, managerGreeting } from "@repo/features/manager-greeting";
 import {
   MANAGER_VIEW,
+  MANAGER_VIEW_WORDS,
   type ManagerView,
   managerViewOnInbox,
 } from "@repo/features/manager-overview-model";
@@ -236,6 +237,7 @@ import { useChatReminders } from "../agents/use-chat-reminders.js";
 import { useChatMessageResolve } from "../agents/use-chat-thread-ask.js";
 import { useChatThreadReasons } from "../agents/use-chat-thread-reasons.js";
 import { useChatWindow } from "../agents/use-chat-window.js";
+import { useManagerPins } from "../agents/use-manager-pins.js";
 import { useChatFaces, useManagerChatLooks } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made.js";
@@ -285,6 +287,7 @@ import { PicturesProvider, useAgentPictureFiles, usePictures } from "../use-pict
 import { useAgentTalk, useStandingCallCard } from "../voice-call.js";
 import { answerEditHead } from "./inbox-ask.js";
 import { AgentInboxList } from "./inbox-screens.js";
+import { ManagerPinsList } from "./manager-pins-screens.js";
 import { ManagerOverviewPage } from "./manager-screens.js";
 import { openedVersion, PageScreen } from "./page-screens.js";
 
@@ -744,6 +747,7 @@ export function AgentConversationPage({ id, message, ...opening }: AgentConversa
   const [switched, setSwitched] = useState(false);
   const waiting = useAgentThreadsLine(id, manager)?.waiting ?? 0;
   const inbox = useAgentInboxStanding(id);
+  const pinned = useManagerPins(manager ? id : undefined).threads?.length ?? 0;
   const view = managerViewOnInbox(chosen, inbox);
 
   if (view !== chosen) setView(view);
@@ -755,16 +759,19 @@ export function AgentConversationPage({ id, message, ...opening }: AgentConversa
             view,
             waiting,
             inbox: inbox.holds,
+            pinned,
             choose: (next) => {
               setSwitched(true);
               setView(next);
             },
           }
         : undefined,
-    [regular, manager, view, waiting, inbox.holds],
+    [regular, manager, view, waiting, inbox.holds, pinned],
   );
 
   if (views?.view === MANAGER_VIEW.INBOX) return <AgentInboxList id={id} views={views} />;
+
+  if (views?.view === MANAGER_VIEW.CHAT_PINS) return <ManagerPinsList id={id} views={views} />;
 
   if (views?.view === MANAGER_VIEW.OVERVIEW) return <ManagerOverviewPage id={id} views={views} />;
 
@@ -775,6 +782,7 @@ export function AgentConversationPage({ id, message, ...opening }: AgentConversa
         {...opening}
         message={switched ? undefined : message}
         views={views}
+        pinned={pinned}
       />
     </FocusedPlaceholderScope>
   );
@@ -785,9 +793,11 @@ const AgentConversation = memo(function AgentConversation({
   brief,
   message,
   views,
+  pinned,
   onLeaveRoot,
 }: Omit<AgentConversationPageProps, "message"> & {
   readonly message?: string | undefined;
+  readonly pinned: number;
   readonly views?: ManagerViews | undefined;
 }) {
   rigAgentDrawn("page");
@@ -1825,6 +1835,16 @@ const AgentConversation = memo(function AgentConversation({
     router.push({ pathname: onOwnTab("/agents/[id]/inbox"), params: { id } });
   };
 
+  const openPins = () => {
+    if (views !== undefined) {
+      views.choose(MANAGER_VIEW.CHAT_PINS);
+
+      return;
+    }
+
+    router.push({ pathname: onOwnTab("/agents/[id]/pinned"), params: { id } });
+  };
+
   const openManagerOverview =
     shown !== undefined && chat
       ? () => {
@@ -2042,6 +2062,16 @@ const AgentConversation = memo(function AgentConversation({
               },
             ]
           : []),
+        ...(pinned === 0
+          ? []
+          : [
+              {
+                label: MANAGER_VIEW_WORDS[MANAGER_VIEW.CHAT_PINS],
+                symbol: GLYPH.PIN,
+                detail: String(pinned),
+                onPress: openPins,
+              },
+            ]),
         ...(openTask === undefined
           ? []
           : [{ label: PATH_OPENS.TASK, ...taskLead(taskStatus), onPress: openTask }]),

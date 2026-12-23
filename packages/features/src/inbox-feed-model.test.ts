@@ -23,6 +23,7 @@ import {
   inboxFeedEntries,
   limitGroupedEntries,
   managerThreadReason,
+  pinnedFeedEntries,
 } from "./inbox-feed-model.js";
 import {
   INBOX_ASK,
@@ -406,6 +407,26 @@ function laneOf(thread: ManagerThreadView): string {
 const ASK = MANAGER_CHAT_INTENT.ASK;
 const RESULT = MANAGER_CHAT_INTENT.RESULT;
 const QUIET = MANAGER_CHAT_INTENT.QUIET;
+
+test("lists a Manager's pinned threads in the order they were pinned, a quiet one included", () => {
+  const thread = intentThread(undefined, [{ intent: RESULT }]);
+  const quiet = intentThread(QUIET, []);
+  const elsewhere = intentThread(undefined, [{ intent: ASK }]);
+
+  const entries = pinnedFeedEntries({
+    groups: [],
+    threads: [
+      { ...quiet, rootId: "quiet", lastActivityAt: 1 },
+      { ...elsewhere, rootId: "elsewhere", agentId: "another-manager" },
+      { ...thread, rootId: "result", lastActivityAt: 9 },
+    ],
+    readerId: READER,
+    now: 100,
+    managerId: "manager",
+  });
+
+  expect(entries.map((entry) => entry.thread.rootId)).toEqual(["quiet", "result"]);
+});
 
 test.each([
   { said: "an ask", root: undefined, replies: [{ intent: ASK }], lane: "needs you" },

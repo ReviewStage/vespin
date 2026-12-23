@@ -43,6 +43,7 @@ import {
   strikethrough,
   strokeBorder,
 } from "@expo/ui/swift-ui/modifiers";
+import { CHAT_PIECE, type ChatPiece, chatPieces } from "@repo/features/chat-picture-places";
 import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
 import { CHAT_NEW_WORDS, repliesWords } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
@@ -113,6 +114,7 @@ import {
   Picture,
 } from "./markdown.js";
 import { AgentTile, Avatar, type Face } from "./marks.js";
+import { MediaCaption } from "./media-caption.js";
 import type { MediaSize } from "./media-frame.js";
 import { MessageMadeChips, type WorkspaceStepOf } from "./message-made-chips.js";
 import { MESSAGE_SEAT } from "./message-row.js";
@@ -146,6 +148,7 @@ import { useColors } from "./tokens/colors.js";
 import {
   CARD_SIZE,
   GLYPH_GAP,
+  LAYOUT_SIZE,
   MARK_SIZE,
   PRESS_SIZE,
   RADIUS_OFF_GRID,
@@ -190,6 +193,8 @@ const CATCH_UP_PILL_ID = "catch-up-pill";
 
 const styles = StyleSheet.create({
   body: { gap: SPACE_OFF_GRID.S2_5 },
+  placedBody: { gap: SPACE.S1 },
+  captioned: { maxWidth: LAYOUT_SIZE.MEDIA.WIDTH, alignItems: "flex-start", gap: SPACE.S1 },
   excerpt: { paddingHorizontal: SPACE.S4 },
 });
 
@@ -211,6 +216,8 @@ export type ThreadMedia =
       readonly source: PictureRef | null | undefined;
       readonly onRetry?: (() => void) | undefined;
       readonly alt: string;
+      readonly caption?: string | undefined;
+      readonly at?: number | undefined;
       readonly size?: MediaSize | undefined;
     }
   | {
@@ -529,6 +536,23 @@ function mediaRuns(media: readonly ThreadMedia[]): readonly (readonly ThreadMedi
   }
 
   return runs;
+}
+
+function captionOf(media: ThreadMedia): string | undefined {
+  return media.kind === THREAD_MEDIA.PICTURE && media.caption !== "" ? media.caption : undefined;
+}
+
+function placeOf(media: ThreadMedia): number | undefined {
+  return media.kind === THREAD_MEDIA.PICTURE ? media.at : undefined;
+}
+
+function CaptionedMedia({ media }: { readonly media: readonly ThreadMedia[] }) {
+  return media.map((each) => (
+    <View key={each.key} style={styles.captioned}>
+      <MediaView media={each} />
+      <MediaCaption caption={captionOf(each)} />
+    </View>
+  ));
 }
 
 function setPicture(media: ThreadMedia): readonly SetPicture[] {
@@ -1007,6 +1031,7 @@ export function MessageBody({
   drawing,
   width,
   style,
+  placed = false,
 }: {
   readonly message: Pick<
     MessageParts,
@@ -1015,38 +1040,55 @@ export function MessageBody({
   readonly drawing: ThreadDrawing;
   readonly width?: number | undefined;
   readonly style?: StyleProp<ViewStyle> | undefined;
+  readonly placed?: boolean | undefined;
 }) {
   const scoped = message.pictureScope ?? ownScope;
 
+  const pieces: readonly ChatPiece<ThreadMedia>[] = placed
+    ? chatPieces(message.words, message.media, placeOf)
+    : [
+        { kind: CHAT_PIECE.PICTURES, pictures: message.media },
+        { kind: CHAT_PIECE.WORDS, text: message.words },
+      ];
+
+  const drawRun = (run: readonly ThreadMedia[]) =>
+    placed && run.some((each) => captionOf(each) !== undefined) ? (
+      <CaptionedMedia key={run[0]?.key} media={run} />
+    ) : run.length === 1 && run[0] !== undefined ? (
+      <MediaView key={run[0].key} media={run[0]} />
+    ) : (
+      <PictureSet key={run[0]?.key} pictures={run.flatMap(setPicture)} />
+    );
+
+  const drawWords = (text: string, index: number) =>
+    text.trim() === "" ? null : (
+      <MessageWords key={index} look={MARKDOWN_LOOK.CONVERSATION}>
+        <Markdown
+          look={MARKDOWN_LOOK.CONVERSATION}
+          words={text}
+          quoteLines
+          linkCards
+          repository={drawing.repository}
+          githubWords={drawing.githubWords}
+          onOpenLink={drawing.onOpenLink}
+          typed={message.typed}
+          pictureSource={drawing.pictureSource}
+          pictureSize={drawing.pictureSize}
+          onRetryPicture={drawing.onRetryPicture}
+          videoAt={drawing.videoAt}
+          wordPictures={message.wordPictures}
+          wordPicture={message.wordPicture}
+          width={width}
+        />
+      </MessageWords>
+    );
+
   return scoped(
-    <View style={[styles.body, style]}>
-      {mediaRuns(message.media).map((run) =>
-        run.length === 1 && run[0] !== undefined ? (
-          <MediaView key={run[0].key} media={run[0]} />
-        ) : (
-          <PictureSet key={run[0]?.key} pictures={run.flatMap(setPicture)} />
-        ),
-      )}
-      {message.words.trim() === "" ? null : (
-        <MessageWords look={MARKDOWN_LOOK.CONVERSATION}>
-          <Markdown
-            look={MARKDOWN_LOOK.CONVERSATION}
-            words={message.words}
-            quoteLines
-            linkCards
-            repository={drawing.repository}
-            githubWords={drawing.githubWords}
-            onOpenLink={drawing.onOpenLink}
-            typed={message.typed}
-            pictureSource={drawing.pictureSource}
-            pictureSize={drawing.pictureSize}
-            onRetryPicture={drawing.onRetryPicture}
-            videoAt={drawing.videoAt}
-            wordPictures={message.wordPictures}
-            wordPicture={message.wordPicture}
-            width={width}
-          />
-        </MessageWords>
+    <View style={[styles.body, placed && styles.placedBody, style]}>
+      {pieces.map((piece, index) =>
+        piece.kind === CHAT_PIECE.WORDS
+          ? drawWords(piece.text, index)
+          : mediaRuns(piece.pictures).map(drawRun),
       )}
     </View>,
   );

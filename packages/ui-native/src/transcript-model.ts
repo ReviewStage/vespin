@@ -2573,6 +2573,8 @@ export interface ChatCardPicture {
   readonly name: string;
   readonly source: ChatPictureSource;
   readonly alt: string;
+  readonly caption: string | undefined;
+  readonly at: number | undefined;
   readonly size: { readonly width: number; readonly height: number } | undefined;
 }
 
@@ -2607,6 +2609,8 @@ export function chatCardPictures(
           name: file.name,
           source: { url: file.url },
           alt: file.name,
+          caption: undefined,
+          at: undefined,
           size: undefined,
         },
       ];
@@ -2622,6 +2626,8 @@ export function chatCardPictures(
         name: chatFileChip(file).name,
         source: { pictureId: file.id },
         alt: shown?.label ?? "",
+        caption: shown?.caption,
+        at: file.at,
         size,
       },
     ];

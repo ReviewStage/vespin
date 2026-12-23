@@ -1519,17 +1519,19 @@ function AgentFeedStack({
 
   return (
     <>
-      <AgentFeedBar agentId={agentId} views={views} />
+      <AgentFeedBar agentId={agentId} words={AGENT_INBOX_TITLE} views={views} />
       <Screen>{feedView(screen, held, open)}</Screen>
     </>
   );
 }
 
-const AgentFeedBar = memo(function AgentFeedBar({
+export const AgentFeedBar = memo(function AgentFeedBar({
   agentId,
+  words,
   views,
 }: {
   readonly agentId: string;
+  readonly words: string;
   readonly views: ManagerViews | undefined;
 }) {
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
@@ -1544,7 +1546,7 @@ const AgentFeedBar = memo(function AgentFeedBar({
     <>
       <Stack.Screen options={options} />
       <StackSubtitle
-        words={AGENT_INBOX_TITLE}
+        words={words}
         leading={regular}
         face={{ title: name, face, harness, working: false }}
       />

@@ -57,7 +57,11 @@ import {
   inboxNoteSaid,
   mergedChatThreadAsks,
 } from "@repo/features/manager-chat-ask";
-import { MANAGER_CHAT_AUTHOR, sendingChatAttachments } from "@repo/features/manager-chat-live";
+import {
+  isChatPinned,
+  MANAGER_CHAT_AUTHOR,
+  sendingChatAttachments,
+} from "@repo/features/manager-chat-live";
 import {
   cardThreadOf,
   openedEarlierOf,
@@ -102,9 +106,11 @@ import {
   type ChatCardPicture,
   chatAnswerParts,
   chatCardPictures,
+  FEED_CARD_LOOK,
   FeedAskFoot,
   FeedCard,
   type FeedCardEarlier,
+  type FeedCardLook,
   type FeedCardMessage,
   type FeedCatchUp,
   FeedList,
@@ -336,6 +342,7 @@ interface FeedDoors {
   readonly newLines: NewLineHolds;
   readonly shownReplies: ShownHolds;
   readonly earlierOpened: Set<string>;
+  readonly look: FeedCardLook;
 }
 
 type FeedSettleAction = (entry: PhoneFeedEntry) => RowAction | undefined;
@@ -932,17 +939,19 @@ function chatPictureMedia(
   refOf: ReturnType<typeof usePictures>["refOf"],
   retry: ReturnType<typeof usePictures>["retry"],
 ): Extract<ThreadMedia, { readonly kind: typeof THREAD_MEDIA.PICTURE }> {
-  const { key, source, alt, size } = picture;
+  const { key, source, alt, caption, at, size } = picture;
   const { pictureId } = source;
 
   return pictureId === undefined
-    ? { kind: THREAD_MEDIA.PICTURE, key, source: source.url, alt, size }
+    ? { kind: THREAD_MEDIA.PICTURE, key, source: source.url, alt, caption, at, size }
     : {
         kind: THREAD_MEDIA.PICTURE,
         key,
         source: refOf(pictureId),
         onRetry: () => retry(pictureId),
         alt,
+        caption,
+        at,
         size,
       };
 }
@@ -1111,6 +1120,14 @@ function ManagerThreadCard({
     return new Set(first < 0 ? [] : held.slice(first).map((reply) => reply.id));
   }, [asks, held, readerId]);
 
+  const unfoldedIds = useMemo(
+    () =>
+      doors.look === FEED_CARD_LOOK.THREAD
+        ? new Set([...askingIds, ...held.filter(isChatPinned).map((reply) => reply.id)])
+        : askingIds,
+    [doors.look, askingIds, held],
+  );
+
   const drawable = useMemo(
     () => held.filter((reply) => askingIds.has(reply.id) || read.replies.includes(reply)),
     [held, askingIds, read.replies],
@@ -1156,7 +1173,7 @@ function ManagerThreadCard({
     const keptIds = new Set(kept.map((reply) => reply.id));
 
     const latest = [
-      ...held.filter((reply) => askingIds.has(reply.id) && !keptIds.has(reply.id)),
+      ...held.filter((reply) => unfoldedIds.has(reply.id) && !keptIds.has(reply.id)),
       ...kept.map((reply) => newest.get(reply.id) ?? reply),
     ].toSorted((one, other) => one.seq - other.seq);
 
@@ -1185,7 +1202,7 @@ function ManagerThreadCard({
   }, [
     held,
     kept,
-    askingIds,
+    unfoldedIds,
     earlierOpen,
     chat?.messages,
     chat?.sending,
@@ -1618,6 +1635,7 @@ function ManagerThreadCard({
         repository={manager?.repository}
         onOpenLink={onOpenLink}
         onInView={doors.inView(entry.key)}
+        look={doors.look}
         onOpenThread={open}
         footElsewhere={elsewhere}
         foot={(boxed) => (
@@ -1882,11 +1900,13 @@ export function InboxFeedList({
   scopes,
   order,
   notice,
+  look = FEED_CARD_LOOK.DIGEST,
 }: {
   readonly sections: readonly FeedListSection<PhoneFeedEntry>[];
   readonly scopes?: ListScopes | undefined;
   readonly order?: ListScopes | undefined;
   readonly notice?: ReactNode | undefined;
+  readonly look?: FeedCardLook | undefined;
   readonly readerId: string | undefined;
   readonly workspaceId: string | undefined;
   readonly onOpenItem: (id: string) => void;
@@ -1961,6 +1981,7 @@ export function InboxFeedList({
       newLines,
       shownReplies,
       earlierOpened,
+      look,
     }),
     [
       readerId,
@@ -1974,6 +1995,7 @@ export function InboxFeedList({
       newLines,
       shownReplies,
       earlierOpened,
+      look,
     ],
   );
 
