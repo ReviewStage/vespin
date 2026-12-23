@@ -50,7 +50,7 @@ function sessionOf(sandboxName: string, listed: ListedSession): SandboxSession {
   return {
     id: listed.id,
     sandboxName,
-    ended: SESSION_END_OF_VERCEL.get(listed.status),
+    ended: listed.stoppedAt === undefined ? undefined : SESSION_END_OF_VERCEL.get(listed.status),
     status: listed.status,
     region: listed.region,
     vcpus: listed.vcpus,
