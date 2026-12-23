@@ -8,7 +8,7 @@ import { GITHUB_TOKEN_REJECTION } from "@repo/features/github-token-wire";
 import { LATER_SUBJECT, type LaterRow } from "@repo/features/later-wire";
 import { MEMORY_SAVED } from "@repo/features/memory-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
-import { isRecord, isWireArray } from "@repo/wire";
+import { isRecord, isWireArray, type UnparsedWireValue } from "@repo/wire";
 import { Deferred, Effect, Fiber, PubSub, Stream } from "effect";
 import { afterEach, expect, vi } from "vitest";
 import { WORKSPACE_OWN_MEMORIES } from "./app-state.js";
@@ -60,20 +60,44 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+function shownWorkspace() {
+  return Effect.gen(function* () {
+    let shownId: string | undefined;
+    const switches = yield* PubSub.sliding<void>(1);
+
+    return {
+      keysWorkspace: {
+        shown: () => Effect.sync(() => shownId),
+        moved: PubSub.subscribe(switches).pipe(Effect.map(Stream.fromSubscription)),
+      },
+      show: (workspaceId: string) =>
+        Effect.andThen(
+          Effect.sync(() => {
+            shownId = workspaceId;
+          }),
+          Effect.andThen(PubSub.publish(switches, undefined), settled),
+        ),
+    };
+  });
+}
+
+function heldRows(read: UnparsedWireValue | undefined) {
+  const held = isRecord(read) ? read["user-dana"] : undefined;
+
+  return isRecord(held) ? held.rows : undefined;
+}
+
+const OFFLINE = {
+  failure: AGENT_CALL_FAILURE.UNANSWERED,
+  cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK },
+} as const;
+
 it.effect(
-  "the keys follow and every key write go to the shown workspace, and a workspace switch reads the next workspace's keys",
+  "the keys follow reads once the first workspace is told, and every key write goes to the shown workspace",
   () =>
     Effect.gen(function* () {
-      let shownId: string | undefined;
-      const switches = yield* PubSub.sliding<void>(1);
-
-      const { acts, client, providerKeys } = yield* subject({
-        keysWorkspace: {
-          shown: () => Effect.sync(() => shownId),
-          moved: PubSub.subscribe(switches).pipe(Effect.map(Stream.fromSubscription)),
-        },
-      });
-
+      const { keysWorkspace, show } = yield* shownWorkspace();
+      const { acts, client, providerKeys } = yield* subject({ keysWorkspace });
       const readFor: (string | undefined)[] = [];
       const removedIn: (string | undefined)[] = [];
 
@@ -95,17 +119,127 @@ it.effect(
 
       yield* acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
       yield* settled;
-      const home = providerKeys().at(-1);
-      shownId = "workspace-b";
-      yield* PubSub.publish(switches, undefined);
-      yield* settled;
-      const switched = providerKeys().at(-1);
+      const untold = [...readFor];
+      yield* show("workspace-a");
+      const inA = providerKeys().at(-1);
+      yield* show("workspace-b");
       yield* acts.PROVIDER_KEYS_REMOVE({ provider: PROVIDER_KEY_PROVIDER.ANTHROPIC });
 
-      expect(home).toEqual({ "user-dana": { rows: { keys: [KEPT] } } });
-      expect(switched).toEqual({ "user-dana": { rows: { keys: [] } } });
-      expect(readFor).toEqual([undefined, "workspace-b"]);
+      expect(untold).toEqual([]);
+      expect(inA).toEqual({ "user-dana": { rows: { keys: [KEPT] } } });
+      expect(readFor).toEqual(["workspace-a", "workspace-b"]);
       expect(removedIn).toEqual(["workspace-b"]);
+    }),
+);
+
+it.effect(
+  "a workspace switch never shows the last workspace's keys: one not read yet waits, one read before shows at once",
+  () =>
+    Effect.gen(function* () {
+      const { keysWorkspace, show } = yield* shownWorkspace();
+      const { acts, client, providerKeys } = yield* subject({ keysWorkspace });
+      const answers = new Map<string | undefined, Deferred.Deferred<void>>();
+
+      vi.spyOn(client, "readProviderKeys").mockImplementation((workspaceId) =>
+        Effect.gen(function* () {
+          const waits = answers.get(workspaceId);
+
+          if (waits !== undefined) yield* Deferred.await(waits);
+
+          return { keys: workspaceId === "workspace-b" ? [] : [KEPT] };
+        }),
+      );
+
+      const held = () => heldRows(providerKeys().at(-1));
+      yield* acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+      yield* show("workspace-a");
+      const inA = held();
+      const bAnswers = yield* Deferred.make<void>();
+      answers.set("workspace-b", bAnswers);
+      yield* show("workspace-b");
+      const whileB = held();
+      yield* Deferred.succeed(bAnswers, undefined);
+      yield* settled;
+      const inB = held();
+      answers.set("workspace-a", yield* Deferred.make<void>());
+      yield* show("workspace-a");
+      const backInA = held();
+
+      expect(inA).toEqual({ keys: [KEPT] });
+      expect(whileB).toBeUndefined();
+      expect(inB).toEqual({ keys: [] });
+      expect(backInA).toEqual({ keys: [KEPT] });
+    }),
+);
+
+it.effect("a read still out when the next workspace is shown never lays its keys", () =>
+  Effect.gen(function* () {
+    const { keysWorkspace, show } = yield* shownWorkspace();
+    const { acts, client, providerKeys } = yield* subject({ keysWorkspace });
+    const bAnswers = yield* Deferred.make<void>();
+
+    vi.spyOn(client, "readProviderKeys").mockImplementation((workspaceId) =>
+      Effect.gen(function* () {
+        if (workspaceId === "workspace-b") yield* Deferred.await(bAnswers);
+
+        return { keys: workspaceId === "workspace-c" ? [] : [KEPT] };
+      }),
+    );
+
+    yield* acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+    yield* show("workspace-a");
+    yield* show("workspace-b");
+    yield* show("workspace-c");
+    const shownInC = providerKeys().length - 1;
+    yield* Deferred.succeed(bAnswers, undefined);
+    yield* settled;
+
+    expect(providerKeys().slice(shownInC).map(heldRows)).toEqual([undefined, { keys: [] }]);
+  }),
+);
+
+it.effect(
+  "an offline launch shows the keys kept for the told workspace from the last launch, never another workspace's",
+  () =>
+    Effect.gen(function* () {
+      const held = heldInMemory();
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { keysWorkspace, show } = yield* shownWorkspace();
+          const first = yield* subject({ held, keysWorkspace });
+
+          vi.spyOn(first.client, "readProviderKeys").mockImplementation((workspaceId) =>
+            Effect.succeed({ keys: workspaceId === "workspace-a" ? [KEPT] : [] }),
+          );
+
+          yield* first.acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+          yield* show("workspace-a");
+          yield* show("workspace-b");
+        }),
+      );
+
+      const launch = (workspaceId: string) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const { keysWorkspace, show } = yield* shownWorkspace();
+            const next = yield* subject({ held, keysWorkspace });
+
+            vi.spyOn(next.client, "readProviderKeys").mockImplementation(() =>
+              Effect.succeed(OFFLINE),
+            );
+
+            yield* show(workspaceId);
+            yield* next.acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+            yield* settled;
+
+            return heldRows(next.providerKeys().at(-1));
+          }),
+        );
+
+      expect(yield* launch("workspace-a")).toEqual({ keys: [KEPT] });
+      expect(yield* launch("workspace-b")).toEqual({ keys: [] });
+      expect(held.json("providerKeysByWorkspace", "user-dana")).not.toContain(PROVIDER_KEY);
     }),
 );
 
@@ -113,34 +247,20 @@ it.effect(
   "a failed read after a workspace switch shows the read as failed, never the last workspace's keys",
   () =>
     Effect.gen(function* () {
-      let shownId: string | undefined;
-      const switches = yield* PubSub.sliding<void>(1);
-
-      const { acts, client, providerKeys } = yield* subject({
-        keysWorkspace: {
-          shown: () => Effect.sync(() => shownId),
-          moved: PubSub.subscribe(switches).pipe(Effect.map(Stream.fromSubscription)),
-        },
-      });
+      const { keysWorkspace, show } = yield* shownWorkspace();
+      const { acts, client, providerKeys } = yield* subject({ keysWorkspace });
 
       vi.spyOn(client, "readProviderKeys").mockImplementation((workspaceId) =>
-        Effect.succeed(
-          workspaceId === "workspace-b"
-            ? {
-                failure: AGENT_CALL_FAILURE.UNANSWERED,
-                cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK },
-              }
-            : { keys: [KEPT] },
-        ),
+        Effect.succeed(workspaceId === "workspace-b" ? OFFLINE : { keys: [KEPT] }),
       );
 
       yield* acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
-      yield* settled;
-      shownId = "workspace-b";
-      yield* PubSub.publish(switches, undefined);
-      yield* settled;
+      yield* show("workspace-a");
+      yield* show("workspace-b");
 
-      expect(JSON.stringify(providerKeys().at(-1))).not.toContain(JSON.stringify(KEPT));
+      expect(providerKeys().at(-1)).toEqual({
+        "user-dana": { failed: true, cause: OFFLINE.cause },
+      });
     }),
 );
 
@@ -209,7 +329,9 @@ it.effect(
       const launch = () =>
         Effect.scoped(
           Effect.gen(function* () {
-            const at = yield* subject({ held });
+            const { keysWorkspace, show } = yield* shownWorkspace();
+            const at = yield* subject({ held, keysWorkspace });
+            yield* show("workspace-a");
             yield* at.acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
             yield* at.acts.GITHUB_TOKEN_FOLLOW.hold(undefined);
             yield* settled;
@@ -225,11 +347,16 @@ it.effect(
         );
 
       yield* launch();
-      const kept = [held.json("providerKeys", "user-dana"), held.json("githubToken", "user-dana")];
-      assert.deepEqual(JSON.parse(kept[0] ?? "null"), { keys: [KEPT] });
-      assert.deepEqual(JSON.parse(kept[1] ?? "null"), { token: SAVED_TOKEN });
-      assert.ok(!JSON.stringify(kept).includes(PROVIDER_KEY), "no key on the disk");
-      assert.ok(!JSON.stringify(kept).includes(GITHUB_TOKEN), "no token on the disk");
+
+      const kept = [
+        held.json("providerKeysByWorkspace", "user-dana"),
+        held.json("githubToken", "user-dana"),
+      ];
+
+      expect(JSON.parse(kept[0] ?? "null")).toEqual({ "workspace-a": { keys: [KEPT] } });
+      expect(JSON.parse(kept[1] ?? "null")).toEqual({ token: SAVED_TOKEN });
+      expect(JSON.stringify(kept)).not.toContain(PROVIDER_KEY);
+      expect(JSON.stringify(kept)).not.toContain(GITHUB_TOKEN);
     }),
 );
 

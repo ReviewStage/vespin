@@ -481,11 +481,14 @@ function DrawnTask({
   );
 
   const windowLooked = useWindowLooked();
+  const toldShown = useRef<string | undefined>(undefined);
 
   useEffect(() => {
-    if (windowLooked && tellsShownFor !== undefined && shownWorkspaceId !== undefined) {
-      tellWorkspaceShown({ workspaceId: shownWorkspaceId });
-    }
+    if (tellsShownFor === undefined || shownWorkspaceId === undefined) return;
+
+    if (!windowLooked && toldShown.current === tellsShownFor) return;
+    toldShown.current = tellsShownFor;
+    tellWorkspaceShown({ workspaceId: shownWorkspaceId });
   }, [windowLooked, tellsShownFor, shownWorkspaceId, tellWorkspaceShown]);
   const experiments = useExperimentsIn(settingsPlace.workspaceId);
 
