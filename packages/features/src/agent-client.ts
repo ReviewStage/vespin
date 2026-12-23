@@ -193,15 +193,6 @@ import {
   chaptersModelOn,
   chaptersProviderOf,
 } from "./chapters-model-choice.js";
-import type {
-  ComposerDraftFileParams,
-  ComposerDraftFileView,
-  ComposerDraftPutParams,
-  ComposerDraftRemovedView,
-  ComposerDraftRemoveParams,
-  ComposerDraftWrittenView,
-} from "./composer-draft-view.js";
-import { COMPOSER_DRAFT_QUERY } from "./composer-draft-wire.js";
 import { agentsContract } from "./contract/agents.js";
 import { HOSTED_REFUSAL_DATA, refusalCarriesData } from "./contract/errors.js";
 import { dictationRequestSchema } from "./dictation-wire.js";
@@ -721,44 +712,6 @@ export class HostedAgentClient {
     key?: string,
   ): Effect.Effect<LaterRemovedView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.later.remove, { id }, keyed(key));
-  }
-
-  putComposerDraft(
-    params: ComposerDraftPutParams,
-    key?: string,
-  ): Effect.Effect<ComposerDraftWrittenView, never, HttpClient.HttpClient> {
-    return hostedCall(this.#hosted.composerDrafts.put, params, keyed(key));
-  }
-
-  readComposerDraftFile({
-    workspaceId,
-    fileId,
-  }: ComposerDraftFileParams): Effect.Effect<ComposerDraftFileView, never, HttpClient.HttpClient> {
-    return hostedCall(this.#hosted.composerDrafts.file, {
-      query: {
-        [COMPOSER_DRAFT_QUERY.WORKSPACE_ID]: workspaceId,
-        [COMPOSER_DRAFT_QUERY.FILE_ID]: fileId,
-      },
-    });
-  }
-
-  removeComposerDraft(
-    { workspaceId, placeKey, updatedAt }: ComposerDraftRemoveParams,
-    key?: string,
-  ): Effect.Effect<ComposerDraftRemovedView, never, HttpClient.HttpClient> {
-    return hostedCall(
-      this.#hosted.composerDrafts.remove,
-      {
-        query: {
-          [COMPOSER_DRAFT_QUERY.WORKSPACE_ID]: workspaceId,
-          [COMPOSER_DRAFT_QUERY.PLACE_KEY]: placeKey,
-          ...(updatedAt === undefined
-            ? undefined
-            : { [COMPOSER_DRAFT_QUERY.UPDATED_AT]: String(updatedAt) }),
-        },
-      },
-      keyed(key),
-    );
   }
 
   readProviderKeys(

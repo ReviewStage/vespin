@@ -406,10 +406,6 @@ export function livedInAppState(state: AppStateSnapshot): AppStateSnapshot {
         ],
       },
     },
-    [LIVE_READ.COMPOSER_DRAFTS]: {
-      ...state[LIVE_READ.COMPOSER_DRAFTS],
-      [LIVED_IN_ME.userId]: { rows: [] },
-    },
     [LIVE_READ.INTEGRATIONS]: healthyIntegrations(state[LIVE_READ.INTEGRATIONS]),
     [LIVE_READ.WORKSPACE_INTEGRATIONS]: {
       ...state[LIVE_READ.WORKSPACE_INTEGRATIONS],

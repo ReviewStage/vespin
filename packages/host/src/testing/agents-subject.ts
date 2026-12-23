@@ -32,7 +32,6 @@ import {
   CHECK_SUMMARY,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
-import { COMPOSER_DRAFTS_READ } from "@repo/features/composer-draft-live";
 import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import { GITHUB_IMAGE_TYPE } from "@repo/features/github-image";
 import { GITHUB_TOKEN_STATUS, type GitHubTokenSummary } from "@repo/features/github-token-wire";
@@ -291,7 +290,6 @@ function fakeService() {
     managerThreadsOlder: polledLive(["threads", "messages"]),
     hosts: polledLive(["hosts"]),
     later: polledLive<"items", { readonly failure: string }>(["items"]),
-    composerDrafts: polledLive<"drafts", { readonly failure: string }>(["drafts"]),
     preferences: polledLive(["preferences", "sounds", "soundChoices"], () => ({
       preferences: [],
       sounds: [],
@@ -575,8 +573,6 @@ function fakeService() {
             return answered(live.managerThreads);
           case LATER_READ.name:
             return answered(live.later);
-          case COMPOSER_DRAFTS_READ.name:
-            return answered(live.composerDrafts);
           case WORKSPACE_MEMORIES_READ.name:
             if (poll === undefined) asked.push(`memories-live:${params.workspaceId}`);
 
@@ -1104,9 +1100,6 @@ function fakeService() {
     putLater: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
     changeLater: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
     removeLater: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
-    putComposerDraft: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
-    removeComposerDraft: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
-    readComposerDraftFile: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
     markActive: () => Effect.sync(() => void asked.push("active")),
     registerPushDevice: () => Effect.succeed({ done: true as const }),
     unregisterPushDevice: () => Effect.succeed({ done: true as const }),
@@ -1976,7 +1969,6 @@ export function subject(
       allowedCommands: () => toldLive(LIVE_READ.ALLOWED_COMMANDS),
       memories: () => toldLive(LIVE_READ.MEMORIES),
       later: () => toldLive(LIVE_READ.LATER),
-      composerDrafts: () => toldLive(LIVE_READ.COMPOSER_DRAFTS),
       beats: () => toldLive(LIVE_READ.DEVICE_PRESENCE),
       told: () => toldLive(LIVE_READ.HOLDER_INBOX),
       origins: () => toldLive(LIVE_READ.AGENT_ORIGINS),

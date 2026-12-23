@@ -1,8 +1,8 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { LIVED_IN_WORKSPACE_ID } from "@repo/demo/workspace";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
-import type { ComposerDraftLiveRow } from "@repo/features/composer-draft-live";
-import { COMPOSER_DRAFT_PLACE, composerDraftPlaceKey } from "@repo/features/composer-draft-wire";
+import type { AgentAttachment } from "@repo/features/agent-wire";
+import { COMPOSER_DRAFT_PLACE, type ComposerDraftPlace } from "@repo/features/composer-draft-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { PAGE_SHOWER, type PageVersion } from "@repo/features/page-wire";
 import {
@@ -145,58 +145,50 @@ export interface FixtureStageDefinition {
   readonly tasksView?: (view: ListedTasksView) => ListedTasksView;
 }
 
+export type FixtureComposerDraftPlace = Extract<
+  ComposerDraftPlace,
+  { readonly kind: typeof COMPOSER_DRAFT_PLACE.AGENT | typeof COMPOSER_DRAFT_PLACE.INBOX }
+>;
+
+export interface FixtureComposerDraft {
+  readonly place: FixtureComposerDraftPlace;
+  readonly text: string;
+  readonly attachments: readonly AgentAttachment[];
+  readonly updatedAt: number;
+}
+
 const THREAD_DRAFT_TEXT = "Ship the expired-invite copy behind a quick smoke check first.";
 
-function applyThreadDraft(state: AppStateSnapshot): AppStateSnapshot {
-  if (state.account.status !== ACCOUNT_STATUS.SIGNED_IN) return state;
+export function stagedThreadDraft(state: AppStateSnapshot): FixtureComposerDraft | undefined {
+  if (
+    state.run.fixtureStage !== FIXTURE_STAGE.THREAD_DRAFT ||
+    !fixtureStageApplies(FIXTURE_STAGE.THREAD_DRAFT, state.run.profile) ||
+    state.account.status !== ACCOUNT_STATUS.SIGNED_IN
+  ) {
+    return undefined;
+  }
 
   const taskInboxes = state[LIVE_READ.INBOX_ITEMS].rows?.[INBOX_SCOPE_KIND.TASK];
 
-  if (taskInboxes === undefined) return state;
+  if (taskInboxes === undefined) return undefined;
 
   const firstEntry = Object.entries(taskInboxes).find(([, items]) => items.length > 0);
   const firstItem = firstEntry?.[1][0];
 
-  if (firstEntry === undefined || firstItem === undefined) return state;
+  if (firstEntry === undefined || firstItem === undefined) return undefined;
 
   const [taskId] = firstEntry;
 
-  const place = {
-    kind: COMPOSER_DRAFT_PLACE.INBOX,
-    taskId,
-    agentId: firstItem.agentId,
-    itemId: firstItem.id,
-  } as const;
-
-  const key = composerDraftPlaceKey(place);
-
-  const draft: ComposerDraftLiveRow = {
-    id: key,
-    workspaceId: FIXTURE_IDS.WORKSPACE,
-    placeKey: key,
-    place,
-    text: THREAD_DRAFT_TEXT,
-    choices: null,
-    values: null,
-    steps: null,
-    press: null,
-    revision: null,
-    updatedAt: firstItem.updatedAt + 60_000,
-  };
-
-  const userId = state.account.id;
-
-  if (userId === undefined) return state;
-
-  const current = state[LIVE_READ.COMPOSER_DRAFTS][userId]?.rows ?? [];
-  const next = [...current.filter((row) => row.placeKey !== key), draft];
-
   return {
-    ...state,
-    [LIVE_READ.COMPOSER_DRAFTS]: {
-      ...state[LIVE_READ.COMPOSER_DRAFTS],
-      [userId]: { rows: next },
+    place: {
+      kind: COMPOSER_DRAFT_PLACE.INBOX,
+      taskId,
+      agentId: firstItem.agentId,
+      itemId: firstItem.id,
     },
+    text: THREAD_DRAFT_TEXT,
+    attachments: [],
+    updatedAt: firstItem.updatedAt + 60_000,
   };
 }
 
@@ -274,7 +266,7 @@ export const FIXTURE_STAGES = {
     name: FIXTURE_STAGE.THREAD_DRAFT,
     profiles: [RUN_PROFILE.INBOX, RUN_PROFILE.INBOX_LARGE],
     description: "Pre-populate an unsent reply draft on the top Inbox thread",
-    apply: applyThreadDraft,
+    apply: (state) => state,
   },
   [FIXTURE_STAGE.TIPS]: {
     name: FIXTURE_STAGE.TIPS,
