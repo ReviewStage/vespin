@@ -349,7 +349,13 @@ function ModelRows({
     [listed],
   );
 
-  const { data: fallback } = useQuery({ ...appStateQuery, select: selectAgentDefault });
+  const preferencesWorkspace = useTasksWorkspace()?.id;
+
+  const { data: fallback } = useQuery({
+    ...appStateQuery,
+    select: selectAgentDefault(preferencesWorkspace),
+  });
+
   const shown = choice ?? fallback;
   const models = useMemo(() => (catalog === undefined ? [] : modelOptions(catalog)), [catalog]);
 

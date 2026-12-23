@@ -782,7 +782,11 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         inboxKeeping: () => inboxKeeping,
         inboxKeepingKnown: keeping.known,
         accountSettingsMoved: Effect.suspend(() => settings.reconcileAccountPreferences()),
-        preferenceWorkspace: { shown: settings.shownWorkspace, moved: settings.workspaceShown },
+        preferenceWorkspace: {
+          shown: settings.shownWorkspace,
+          moved: settings.workspaceShown,
+          rows: settings.preferenceRows,
+        },
         retryInboxRows: Effect.suspend(() => {
           const value = accountId();
 
@@ -878,6 +882,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         modelsMoved: agents.modelsMoved,
         repositoriesMoved: tasks.repositoriesMoved,
         keysWorkspace: { shown: settings.shownWorkspace, moved: settings.workspaceShown },
+        preferenceRows: settings.preferenceRows,
         held,
         member,
       }),
