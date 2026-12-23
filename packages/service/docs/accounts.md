@@ -247,19 +247,16 @@ deployment's `CRON_SECRET`, compared in constant time as the sweep's is, so
 the rewrap (`src/accounts/provider-key-rewrap.ts`) runs on the deployment
 over the ring it holds and the key-encryption keys never leave Vercel. It
 unwraps each older row's data key and wraps it under the head version,
-leaving the sealed key itself untouched, and moves members' GitHub
-personal access tokens (`github_personal_token`, sealed under the same ring
-by `src/github/github-token-procedures.ts`) the same way, and answers counts: the version,
-moved, already current, changed meanwhile, and unreadable. Run it again
-until nothing is changed meanwhile.
-
-Do not drop the old version yet. The rewrap does not cover every kind of
-secret sealed under the ring, and its counts leave out the ones it misses:
-`custom_mcp_server`, `slack_installation`, `slack_member`,
-`slack_manager_app`, `slack_config_token`, `workspace_environment_variable`,
-and `agent_environment_variable`. Dropping a version leaves any value in them
-still sealed under it unopenable, so keep every old version in the list until
-the rewrap covers them all. A row counted unreadable reads
+leaving the sealed secret itself untouched. It covers every lasting kind of
+secret sealed under the ring: its kinds are one object keyed by
+`SEAL_PURPOSE`, so a new purpose fails to compile until it names its rows or
+says it is short-lived. It answers counts: the version, moved, already
+current, changed meanwhile, and unreadable. Run it again until nothing is
+moved or changed meanwhile. Two days after that, drop the old
+version from the list and redeploy. The wait is for the short-lived kinds,
+which the rewrap does not move or count: a Mac launch's secrets, a ChatGPT
+device login's codes, and a sandbox request's arguments and outcome, the
+longest of which are read for 26 hours. A row counted unreadable reads
 `unreadable` to its account, which is told to replace it. It is not a
 migration, since a migration holds no key and runs before the deployment
 whose ring it would need.
