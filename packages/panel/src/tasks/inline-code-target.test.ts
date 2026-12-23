@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { INLINE_CODE_TARGET, inlineCodeTarget } from "./inline-code-target";
+import { INLINE_CODE_TARGET, inlineCodeTarget } from "./inline-code-target.js";
 
 it("reads a path under either cloud checkout root as a file, and no other path under /data", () => {
   const file = { kind: INLINE_CODE_TARGET.FILE, path: "packages/a.ts", line: 12 };
