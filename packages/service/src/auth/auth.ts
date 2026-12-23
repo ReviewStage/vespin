@@ -15,7 +15,7 @@ import {
   organization,
 } from "better-auth/plugins";
 import { Redacted } from "effect";
-import { accountDeletionSteps, workspaceDeletionSteps } from "../accounts/deletion-hooks.js";
+import { accountDeletionSteps } from "../accounts/deletion-hooks.js";
 import { authDatabaseHooks, authOrganizationHooks } from "./auth-counts.js";
 import { authDatabase, authDatabaseAdapter } from "./auth-database.js";
 import {
@@ -46,7 +46,6 @@ import {
   SESSION_BEARER,
   SESSION_COOKIE_CACHE,
   tokenClientClaim,
-  workspaceDeletion,
 } from "./auth-policy.js";
 import { CLI_OAUTH_CLIENT, DESKTOP_OAUTH_CLIENT, IOS_OAUTH_CLIENT } from "./oauth-clients.js";
 import { OFFLINE_TOKEN_ROTATION, offlineTokensOutliveSession } from "./offline-tokens.js";
@@ -106,7 +105,7 @@ const OAUTH_PROVIDER_OPTIONS = {
 
 const ORGANIZATION_PLUGIN_OPTIONS = {
   ...ORGANIZATION_OPTIONS,
-  organizationHooks: { ...authOrganizationHooks, ...workspaceDeletion(workspaceDeletionSteps) },
+  organizationHooks: authOrganizationHooks,
 };
 
 type AuthPlugins = [

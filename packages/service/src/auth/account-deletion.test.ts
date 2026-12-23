@@ -42,7 +42,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { ConfigProvider, Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
-import { accountDeletionSteps, workspaceDeletionSteps } from "../accounts/deletion-hooks.js";
+import { accountDeletionSteps } from "../accounts/deletion-hooks.js";
 import { onboardingEventsFromEnvironment } from "../accounts/onboarding-events.js";
 import { WELCOME_MAIL_ENVIRONMENT } from "../accounts/welcome-mail.js";
 import { nameBeforeRecorded, SESSION_TAG } from "../agents/agent-sandbox-open.js";
@@ -57,7 +57,6 @@ import {
   DISABLED_AUTH_PATHS,
   ORGANIZATION_OPTIONS,
   type OrganizationDeletionApi,
-  workspaceDeletion,
 } from "./auth-policy.js";
 
 const BASE_URL = "http://127.0.0.1";
@@ -80,12 +79,7 @@ const openAuthRoute = (
       user: {
         deleteUser: accountDeletion((): OrganizationDeletionApi => auth.api, accountDeletionSteps),
       },
-      plugins: [
-        organization({
-          ...ORGANIZATION_OPTIONS,
-          organizationHooks: workspaceDeletion(workspaceDeletionSteps),
-        }),
-      ],
+      plugins: [organization(ORGANIZATION_OPTIONS)],
     });
 
     const sandboxes = memorySandbox();
@@ -398,6 +392,40 @@ it.effect(
           said.map(({ text }) => text),
           ["ada left, so grace now owns this Manager and pays for it."],
         );
+      }).pipe(Effect.provide(sqlClientOverPglite(client)), Effect.scoped);
+    }),
+);
+
+it.effect(
+  "a workspace deleted with its last member's account takes every member's agent conversations, even where the cleanup after it fails",
+  () =>
+    Effect.gen(function* () {
+      const client = yield* Effect.acquireRelease(Effect.promise(openMigratedPglite), (opened) =>
+        Effect.promise(() => opened.close()),
+      );
+
+      yield* Effect.gen(function* () {
+        const db = yield* Database;
+
+        const route = yield* openAuthRoute(
+          client,
+          Layer.succeed(AutomationCadence, {
+            keep: () => Effect.void,
+            forget: () => Effect.die("the schedule was not forgotten"),
+            publish: () => Effect.void,
+          }),
+        );
+
+        const ada = yield* route.signUp("ada");
+        const grace = yield* route.signUp("grace");
+        const { solo, leftBehind } = yield* openWorkspaces(route, ada.id, grace.id);
+
+        const deleted = yield* route.post("delete-user", {}, ada.cookie);
+
+        assert.equal(deleted.status, HOSTED_HTTP_STATUS.OK);
+        assert.equal(yield* db.$count(organizationTable, eq(organizationTable.id, solo)), 0);
+        assert.equal(yield* db.$count(conversations, eq(conversations.id, leftBehind)), 0);
+        assert.equal(yield* db.$count(conversations, eq(conversations.userId, grace.id)), 1);
       }).pipe(Effect.provide(sqlClientOverPglite(client)), Effect.scoped);
     }),
 );

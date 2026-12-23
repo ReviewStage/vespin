@@ -25,12 +25,10 @@ import {
   isNotNull,
   isNull,
   ne,
-  notExists,
   type SQL,
   type SQLWrapper,
   sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 import { type Cause, DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import {
@@ -246,35 +244,6 @@ const findMemberWorkspace = SqlSchema.findOneOption({
     ),
 });
 
-const otherMember = alias(member, "other_member");
-
-const updateSoleMemberToOwner = SqlSchema.void({
-  Request: Schema.Struct({ userId: Schema.String, organizationId: Schema.String }),
-  execute: ({ userId, organizationId }) =>
-    Database.use((db) =>
-      db
-        .update(member)
-        .set({ role: WORKSPACE_ROLE.OWNER })
-        .where(
-          and(
-            eq(member.userId, userId),
-            eq(member.organizationId, organizationId),
-            notExists(
-              queryBuilder
-                .select({ one: otherMember.id })
-                .from(otherMember)
-                .where(
-                  and(
-                    eq(otherMember.organizationId, organizationId),
-                    ne(otherMember.userId, userId),
-                  ),
-                ),
-            ),
-          ),
-        ),
-    ),
-});
-
 const findMemberWorkspaceIds = SqlSchema.findAll({
   Request: Schema.String,
   Result: Schema.Struct({ organizationId: Schema.String }),
@@ -314,7 +283,6 @@ const findWorkspacesWithTasks = SqlSchema.findAll({
 const WorkspaceAgentConversationSchema = Schema.Struct({
   agentId: Schema.String,
   userId: Schema.String,
-  conversationId: Schema.String,
   sessionId: Schema.NullOr(Schema.String),
   repository: Schema.NullOr(Schema.String),
   deviceId: Schema.NullOr(Schema.String),
@@ -329,7 +297,6 @@ const findWorkspaceAgentConversations = SqlSchema.findAll({
         .select({
           agentId: agentTable.id,
           userId: agentTable.userId,
-          conversationId: agentTable.conversationId,
           sessionId: conversations.runtimeSessionId,
           repository: agentTable.repository,
           deviceId: sql<
@@ -958,13 +925,6 @@ export function isWorkspaceMember(
   organizationId: string,
 ): WorkspaceStoreEffect<boolean> {
   return Effect.map(findMemberWorkspace({ userId, organizationId }), Option.isSome);
-}
-
-export function claimSoleWorkspace(
-  userId: string,
-  organizationId: string,
-): WorkspaceStoreEffect<void> {
-  return updateSoleMemberToOwner({ userId, organizationId });
 }
 
 const findVisibleManagerIds = SqlSchema.findAll({

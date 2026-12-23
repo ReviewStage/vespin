@@ -22,6 +22,7 @@ const openConversation = (
   options: {
     readonly kind: ConversationKind;
     readonly sessionId?: string;
+    readonly parentConversationId?: string;
   },
 ) =>
   Effect.gen(function* () {
@@ -32,6 +33,7 @@ const openConversation = (
       .values({
         userId,
         kind: options.kind,
+        parentConversationId: options.parentConversationId ?? null,
         runtimeSessionId: options.sessionId ?? null,
       })
       .returning({ id: conversations.id });
@@ -50,30 +52,35 @@ it.layer(getTestDB())("the standing sessions read", (it) => {
       Effect.gen(function* () {
         const userId = yield* openUser;
         const other = yield* openUser;
-        const main = mintSession();
         const agent = mintSession();
 
-        const mainConversation = yield* openConversation(userId, {
-          kind: CONVERSATION_KIND.MAIN,
-          sessionId: main,
+        const child = mintSession();
+
+        const agentConversation = yield* openConversation(userId, {
+          kind: CONVERSATION_KIND.AGENT,
+          sessionId: agent,
         });
 
-        yield* openConversation(userId, { kind: CONVERSATION_KIND.AGENT, sessionId: agent });
-        yield* openConversation(userId, { kind: CONVERSATION_KIND.CHILD });
-        yield* openConversation(other, { kind: CONVERSATION_KIND.MAIN, sessionId: mintSession() });
+        yield* openConversation(userId, {
+          kind: CONVERSATION_KIND.CHILD,
+          parentConversationId: agentConversation,
+          sessionId: child,
+        });
+        yield* openConversation(userId, { kind: CONVERSATION_KIND.AGENT });
+        yield* openConversation(other, { kind: CONVERSATION_KIND.AGENT, sessionId: mintSession() });
 
         const all = yield* standingSessionsOf(userId);
         assert.deepEqual(
           [...all].sort((a, b) => a.sessionId.localeCompare(b.sessionId)),
           [
-            { sessionId: main, kind: CONVERSATION_KIND.MAIN },
             { sessionId: agent, kind: CONVERSATION_KIND.AGENT },
+            { sessionId: child, kind: CONVERSATION_KIND.CHILD },
           ].sort((a, b) => a.sessionId.localeCompare(b.sessionId)),
         );
-        assert.deepEqual(yield* standingSessionsOf(userId, [mainConversation]), [
-          { sessionId: main, kind: CONVERSATION_KIND.MAIN },
+        assert.deepEqual(yield* standingSessionsOf(userId, [agentConversation]), [
+          { sessionId: agent, kind: CONVERSATION_KIND.AGENT },
         ]);
-        assert.deepEqual(yield* standingSessionsOf(other, [mainConversation]), []);
+        assert.deepEqual(yield* standingSessionsOf(other, [agentConversation]), []);
       }),
   );
 });

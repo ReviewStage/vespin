@@ -39,7 +39,7 @@ export function insertConversation(run: HostedStoreTestRun, row: ConversationRow
         .insert(conversations)
         .values({
           userId: row.userId,
-          kind: row.kind ?? CONVERSATION_KIND.MAIN,
+          kind: row.kind ?? CONVERSATION_KIND.AGENT,
           parentConversationId: row.parentConversationId ?? null,
           runtimeSessionId: row.runtimeSessionId ?? null,
           createdAt: row.createdAt ?? new Date(),

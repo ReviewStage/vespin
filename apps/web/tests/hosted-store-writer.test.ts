@@ -107,7 +107,7 @@ const TYPED_ASK: UserMessageMetadata = {
 const writer = await database.run(storeWriter({ tools: TOOLS }));
 
 async function conversation(
-  kind: ConversationKind = CONVERSATION_KIND.MAIN,
+  kind: ConversationKind = CONVERSATION_KIND.AGENT,
 ): Promise<ConversationTarget> {
   const userId = await database.createUser();
   const conversationId = await insertConversation(database.run, { userId, kind });

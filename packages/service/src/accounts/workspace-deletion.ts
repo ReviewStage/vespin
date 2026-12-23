@@ -1,7 +1,7 @@
 import { sessionSandboxesOf } from "@repo/database/models/agent-session-sandboxes";
 import { attachmentBlobPurgeNudged } from "@repo/database/models/attachment-blob-tombstones";
 import { workspaceScheduledAutomations } from "@repo/database/models/automation-store";
-import { deleteConversations } from "@repo/database/models/conversation-delete";
+import { deleteWorkspaceRows } from "@repo/database/models/organization-store";
 import { workspaceDriveRepositories } from "@repo/database/models/workspace-drive-repositories";
 import { workspaceSeedsIn } from "@repo/database/models/workspace-seeds";
 import { workspaceAgentConversations } from "@repo/database/models/workspace-store";
@@ -20,8 +20,7 @@ import {
 } from "../agents/session-sandboxes.js";
 import { schedulesForgotten } from "../automations/automation-cadence.js";
 
-export interface WorkspaceDeletionPending {
-  readonly conversationIds: readonly string[];
+interface WorkspaceDeletionPending {
   readonly sessions: readonly SessionSandbox[];
   readonly seeds: readonly WorkspaceSeedLeft[];
   readonly drives: WorkspaceDrivesLeft;
@@ -33,83 +32,90 @@ export interface WorkspaceDeletionPending {
   readonly schedules: readonly { readonly id: string; readonly organizationId: string }[];
 }
 
-export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWorkspaceDeletion")(
-  function* (organizationId: string) {
-    const agents = yield* workspaceAgentConversations(organizationId);
-    const schedules = yield* workspaceScheduledAutomations(organizationId);
-    const { namespace } = yield* SandboxRegistry;
-    const seeds = yield* workspaceSeedsIn(organizationId, namespace);
+const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWorkspaceDeletion")(function* (
+  organizationId: string,
+) {
+  const agents = yield* workspaceAgentConversations(organizationId);
+  const schedules = yield* workspaceScheduledAutomations(organizationId);
+  const { namespace } = yield* SandboxRegistry;
+  const seeds = yield* workspaceSeedsIn(organizationId, namespace);
 
-    const sessionIds = agents.flatMap((agent) =>
-      agent.sessionId === null || agent.deviceId !== null ? [] : [agent.sessionId],
-    );
+  const sessionIds = agents.flatMap((agent) =>
+    agent.sessionId === null || agent.deviceId !== null ? [] : [agent.sessionId],
+  );
 
-    const sessions = (yield* sessionSandboxesOf(sessionIds)).flatMap((stored) =>
-      stored.namespace === namespace
-        ? [
-            {
-              sessionId: stored.sessionId,
-              provider: stored.provider,
-              instanceId: stored.instanceId,
-              savedAs: stored.snapshotId ?? undefined,
-            },
-          ]
+  const sessions = (yield* sessionSandboxesOf(sessionIds)).flatMap((stored) =>
+    stored.namespace === namespace
+      ? [
+          {
+            sessionId: stored.sessionId,
+            provider: stored.provider,
+            instanceId: stored.instanceId,
+            savedAs: stored.snapshotId ?? undefined,
+          },
+        ]
+      : [],
+  );
+
+  const repositories = [
+    ...agents.flatMap((agent) => (agent.repository === null ? [] : [agent.repository])),
+    ...(yield* workspaceDriveRepositories(organizationId, {
+      provider: SANDBOX_PROVIDER.VERCEL,
+      namespace,
+    })),
+  ];
+
+  const ownDrives = [
+    ...sessions.flatMap((session) =>
+      session.provider === SANDBOX_PROVIDER.VERCEL && session.instanceId !== undefined
+        ? [ownDriveOf(session.instanceId)]
         : [],
-    );
+    ),
+    ...sessionIds.map((sessionId) => ownDriveOf(`${namespace}${nameBeforeRecorded(sessionId)}`)),
+  ];
 
-    const repositories = [
-      ...agents.flatMap((agent) => (agent.repository === null ? [] : [agent.repository])),
-      ...(yield* workspaceDriveRepositories(organizationId, {
-        provider: SANDBOX_PROVIDER.VERCEL,
-        namespace,
-      })),
-    ];
+  return {
+    sessions,
+    seeds: seeds.map(({ provider, snapshotId }) => ({ provider, snapshotId })),
+    drives: {
+      provider: SANDBOX_PROVIDER.VERCEL,
+      names: [
+        ...new Set([...workspaceDrivesOf(namespace, organizationId, repositories), ...ownDrives]),
+      ],
+    },
+    devices: agents.flatMap(({ userId, agentId, deviceId }) =>
+      deviceId === null ? [] : [{ userId, agentId, deviceId }],
+    ),
+    schedules,
+  } satisfies WorkspaceDeletionPending;
+});
 
-    const ownDrives = [
-      ...sessions.flatMap((session) =>
-        session.provider === SANDBOX_PROVIDER.VERCEL && session.instanceId !== undefined
-          ? [ownDriveOf(session.instanceId)]
-          : [],
-      ),
-      ...sessionIds.map((sessionId) => ownDriveOf(`${namespace}${nameBeforeRecorded(sessionId)}`)),
-    ];
+const afterWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/afterWorkspaceDeletion")(function* (
+  pending: WorkspaceDeletionPending,
+) {
+  yield* attachmentBlobPurgeNudged;
+  yield* deletedWithWorkspace(
+    deploymentSandboxDeletes,
+    pending.sessions,
+    pending.seeds,
+    pending.drives,
+  );
+  yield* discardedWithWorkspace(pending.devices);
+  yield* schedulesForgotten(pending.schedules);
+});
 
-    return {
-      conversationIds: agents.map((agent) => agent.conversationId),
-      sessions,
-      seeds: seeds.map(({ provider, snapshotId }) => ({ provider, snapshotId })),
-      drives: {
-        provider: SANDBOX_PROVIDER.VERCEL,
-        names: [
-          ...new Set([...workspaceDrivesOf(namespace, organizationId, repositories), ...ownDrives]),
-        ],
-      },
-      devices: agents.flatMap(({ userId, agentId, deviceId }) =>
-        deviceId === null ? [] : [{ userId, agentId, deviceId }],
-      ),
-      schedules,
-    } satisfies WorkspaceDeletionPending;
-  },
-);
+export const deletedWorkspace = /* @__PURE__ */ Effect.fn("web/deletedWorkspace")(function* (
+  organizationId: string,
+  keepRemembered = false,
+) {
+  const pending = yield* beforeWorkspaceDeletion(organizationId);
 
-export const afterWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/afterWorkspaceDeletion")(
-  function* (pending: WorkspaceDeletionPending) {
-    yield* deleteConversations(pending.conversationIds).pipe(
-      Effect.catch((failure) =>
-        Effect.logError(
-          "The workspace's deletion left its agents' conversations standing",
-          failure,
-        ),
-      ),
-    );
-    yield* attachmentBlobPurgeNudged;
-    yield* deletedWithWorkspace(
-      deploymentSandboxDeletes,
-      pending.sessions,
-      pending.seeds,
-      pending.drives,
-    );
-    yield* discardedWithWorkspace(pending.devices);
-    yield* schedulesForgotten(pending.schedules);
-  },
-);
+  if (!(yield* deleteWorkspaceRows(organizationId, keepRemembered))) return false;
+  yield* afterWorkspaceDeletion(pending).pipe(
+    Effect.catchCause((cause) =>
+      Effect.logError("A deletion's settling failed after its row was deleted", cause),
+    ),
+  );
+
+  return true;
+});

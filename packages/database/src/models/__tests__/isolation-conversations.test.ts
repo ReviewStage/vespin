@@ -860,7 +860,7 @@ it.layer(getTestDB())(
             userId,
             kind:
               parentConversationId === undefined
-                ? CONVERSATION_KIND.OBSERVED
+                ? CONVERSATION_KIND.AGENT
                 : CONVERSATION_KIND.CHILD,
             ...(parentConversationId === undefined ? undefined : { parentConversationId }),
           });
