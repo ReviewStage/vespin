@@ -30,7 +30,7 @@ import { actMutation } from "../act-mutations.js";
 import { sameAnswer, useConfirmAct } from "../confirm-act.js";
 import { useFormDialog } from "../desktop/use-form-dialog.js";
 import { confirmFailure } from "../failure-report.js";
-import { useInvitees, useSignedIn } from "../invitees.js";
+import { useInvitees, useSignedIn, workspaceInviteBatchRefusalWords } from "../invitees.js";
 import { DRAWN_AT_ONCE, useRefusalToast } from "./instant-writes.js";
 import { replayMaskedError } from "./marks.js";
 
@@ -69,22 +69,32 @@ export function useInviteDialog({
   const [role, setRole] = useState<WorkspaceInvitation["role"]>(INVITATION_ROLE.MEMBER);
   const field = useRef<HTMLInputElement | null>(null);
   const refusalToast = useRefusalToast(FAILURE_SURFACE.WORKSPACE_INVITE);
-  const { mutateAsync: inviteAtOnce } = useMutation(actMutation(ACT_KIND.WORKSPACE_INVITE));
+  const { mutateAsync: inviteBatchAtOnce } = useMutation(
+    actMutation(ACT_KIND.WORKSPACE_INVITE_BATCH),
+  );
 
   const invitedAtOnce = (asked: readonly string[]): Promise<ActionResult> => {
-    for (const email of asked) {
-      void inviteAtOnce({
-        workspaceId,
-        email,
-        role: owner ? role : INVITATION_ROLE.MEMBER,
-      }).catch((refusal: Error) => refusalToast(refused(refusal.message)));
-    }
+    const [first, ...rest] = asked;
+
+    if (first === undefined) return Promise.resolve(DRAWN_AT_ONCE);
+
+    void inviteBatchAtOnce({
+      workspaceId,
+      emails: [first, ...rest],
+      role: owner ? role : INVITATION_ROLE.MEMBER,
+    }).then(
+      (answer) => {
+        if (answer.refused.length === 0) return;
+        refusalToast(refused(workspaceInviteBatchRefusalWords(answer.refused, asked.length)));
+      },
+      (refusal: Error) => refusalToast(refused(refusal.message)),
+    );
 
     return Promise.resolve(DRAWN_AT_ONCE);
   };
 
   const inviting = useMutation({
-    mutationKey: [ACT_KIND.WORKSPACE_INVITE, workspaceId],
+    mutationKey: [ACT_KIND.WORKSPACE_INVITE_BATCH, workspaceId],
     mutationFn: invitedAtOnce,
   });
 

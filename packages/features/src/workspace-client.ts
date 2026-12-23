@@ -61,7 +61,9 @@ import {
 } from "./workspace-environment-wire.js";
 import {
   type WorkspaceInvitation,
+  type WorkspaceInviteBatchAnswer,
   workspaceInvitationCancelSchema,
+  workspaceInviteBatchRequestSchema,
   workspaceInviteRequestSchema,
 } from "./workspace-invitation-wire.js";
 import {
@@ -739,6 +741,19 @@ export class HostedWorkspaceClient {
         hostedCall(this.#hosted.workspaceInvitations.invite, admitted),
       ),
       (answer) => answer.invitation,
+    );
+  }
+
+  inviteBatch(
+    workspaceId: string,
+    emails: readonly string[],
+    role: string,
+  ): Effect.Effect<WorkspaceCallResult<WorkspaceInviteBatchAnswer>, never, HttpClient.HttpClient> {
+    return resultOf(
+      admittedCall(workspaceInviteBatchRequestSchema, { workspaceId, emails, role }, (admitted) =>
+        hostedCall(this.#hosted.workspaceInvitations.inviteBatch, admitted),
+      ),
+      (answer) => answer,
     );
   }
 
