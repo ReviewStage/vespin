@@ -48,7 +48,7 @@ export const DENIES_WAITING = "Sending a message denies the waiting approval.";
 
 const SUBAGENT_ASKS = "Asked by a subagent.";
 
-export const SETTLED_WORD = {
+const SETTLED_WORD = {
   [APPROVAL_STATUS.PENDING]: undefined,
   [APPROVAL_STATUS.ALLOWED]: HELD_WORDS.ALLOWED,
   [APPROVAL_STATUS.ALLOWED_FOR_AGENT]: HELD_WORDS.ALLOWED_FOR_AGENT,
