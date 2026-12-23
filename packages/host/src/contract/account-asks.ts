@@ -70,14 +70,6 @@ import {
   voiceSessionParamsSchema,
 } from "@repo/features/agent-view";
 import {
-  composerDraftFileParamsSchema,
-  composerDraftFileViewSchema,
-  composerDraftPutParamsSchema,
-  composerDraftRemovedViewSchema,
-  composerDraftRemoveParamsSchema,
-  composerDraftWrittenViewSchema,
-} from "@repo/features/composer-draft-view";
-import {
   laterChangeParamsSchema,
   laterIdParamsSchema,
   laterPutParamsSchema,
@@ -410,30 +402,6 @@ export const ACCOUNT_ASK_ACTS = declaredActs({
     door: ACT.ROW_WRITE,
     unanswered: UNANSWERED,
   }),
-  COMPOSER_DRAFT_PUT: hostAct({
-    input: composerDraftPutParamsSchema,
-    output: composerDraftWrittenViewSchema,
-    refusal: "Could not save your draft on this system.",
-    panelOnly: true,
-    door: ACT.REMOTE_WORK,
-    unanswered: UNANSWERED,
-  }),
-  COMPOSER_DRAFT_REMOVE: hostAct({
-    input: composerDraftRemoveParamsSchema,
-    output: composerDraftRemovedViewSchema,
-    refusal: "Could not remove your draft on this system.",
-    panelOnly: true,
-    door: ACT.REMOTE_WORK,
-    unanswered: UNANSWERED,
-  }),
-  COMPOSER_DRAFT_FILE: hostAct({
-    input: composerDraftFileParamsSchema,
-    output: composerDraftFileViewSchema,
-    refusal: "Could not read your draft's file on this system.",
-    panelOnly: true,
-    door: ACT.READ,
-    unanswered: UNANSWERED,
-  }),
   SOUND_CHOOSE: hostAct({
     input: soundChoiceParamsSchema,
     output: soundChoiceAnswerViewSchema,
@@ -533,16 +501,6 @@ export const ACCOUNT_ASK_FOLLOWS = liveFollows({
     retry: {
       name: "LATER_RETRY",
       refusal: "Could not read what you saved for later again on this system.",
-    },
-  }),
-  COMPOSER_DRAFTS_FOLLOW: liveFollow({
-    slice: LIVE_READ.COMPOSER_DRAFTS,
-    hold: HOLD.ACCOUNT,
-    refusal: "Could not follow your drafts on this system.",
-    panelOnly: true,
-    retry: {
-      name: "COMPOSER_DRAFTS_RETRY",
-      refusal: "Could not read your drafts again on this system.",
     },
   }),
   VIEW_CHOICES_FOLLOW: liveFollow({

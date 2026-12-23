@@ -49,7 +49,6 @@ import {
   AGENT_KIND,
   AGENT_RUNTIME,
   AGENT_STATUS,
-  type AgentAttachment,
   type AgentPage,
   type AgentQueueChange,
   type AgentStatus,
@@ -74,8 +73,7 @@ import {
   type AutomationSummary,
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
-import type { ComposerDraftLiveRow } from "@repo/features/composer-draft-live";
-import { COMPOSER_DRAFT_PLACE, isKeptDraftFile } from "@repo/features/composer-draft-wire";
+import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import {
   DESCRIPTION_COMMENT_ACTION,
@@ -359,6 +357,7 @@ import {
   FIXTURE_MANAGER_PAGE,
   FIXTURE_PAGE,
   FIXTURE_TASK_NAME,
+  type FixtureComposerDraft,
 } from "./fixture-stage.js";
 import {
   FIXTURE_STEERED_AGENT_ID,
@@ -4815,88 +4814,41 @@ export function inboxAppState(
     : laid;
 }
 
-const FIXTURE_DRAFT_FILE_ID = "draft-file-phone";
-
-const FIXTURE_DRAFT_FILE_SUMMARY = {
-  name: "Picture 1",
-  mediaType: AGENT_ATTACHMENT_TYPE.PNG,
-  byteCount: Math.floor((FIXTURE_PICTURE_PNG.length * 3) / 4),
-};
-
-const FIXTURE_COMPOSER_DRAFTS: readonly ComposerDraftLiveRow[] = [
+const FIXTURE_COMPOSER_DRAFTS: readonly FixtureComposerDraft[] = [
   {
-    id: `agent:${AGENT.DOCS_MANAGER}`,
-    workspaceId: FIXTURE_IDS.WORKSPACE,
-    placeKey: `agent:${AGENT.DOCS_MANAGER}`,
     place: {
       kind: COMPOSER_DRAFT_PLACE.AGENT,
       taskId: null,
       agentId: AGENT.DOCS_MANAGER,
     },
     text: "Update the onboarding guide with the new workspace invite flow before Friday. [Picture 1]",
-    choices: null,
-    values: null,
-    steps: null,
-    press: null,
-    revision: null,
-    files: [{ id: FIXTURE_DRAFT_FILE_ID, ...FIXTURE_DRAFT_FILE_SUMMARY }],
+    attachments: [
+      {
+        name: "Picture 1",
+        mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+        data: FIXTURE_PICTURE_PNG,
+      },
+    ],
     updatedAt: LANDED - 5 * MINUTE,
   },
   {
-    id: `agent:${AGENT.TRIAGE_MANAGER}`,
-    workspaceId: FIXTURE_IDS.WORKSPACE,
-    placeKey: `agent:${AGENT.TRIAGE_MANAGER}`,
     place: {
       kind: COMPOSER_DRAFT_PLACE.AGENT,
       taskId: null,
       agentId: AGENT.TRIAGE_MANAGER,
     },
     text: "Group the iOS crash reports by build number and flag any regressions.",
-    choices: null,
-    values: null,
-    steps: null,
-    press: null,
-    revision: null,
+    attachments: [],
     updatedAt: LANDED - 18 * MINUTE,
   },
 ];
 
-let composerDraftRows: readonly ComposerDraftLiveRow[] = FIXTURE_COMPOSER_DRAFTS;
-
-const composerDraftFiles = new Map<
-  string,
-  {
-    readonly summary: {
-      readonly name: string;
-      readonly mediaType: string;
-      readonly byteCount: number;
-    };
-    readonly file: AgentAttachment;
+export function inboxFixtureDrafts(state: AppStateSnapshot): readonly FixtureComposerDraft[] {
+  if (state.run.profile === RUN_PROFILE.LIVED_IN || !STAGED_PROFILES.has(state.run.profile)) {
+    return [];
   }
->([
-  [
-    FIXTURE_DRAFT_FILE_ID,
-    {
-      summary: FIXTURE_DRAFT_FILE_SUMMARY,
-      file: {
-        name: FIXTURE_DRAFT_FILE_SUMMARY.name,
-        mediaType: FIXTURE_DRAFT_FILE_SUMMARY.mediaType,
-        data: FIXTURE_PICTURE_PNG,
-      },
-    },
-  ],
-]);
 
-let composerDraftFilesMade = 0;
-
-function dropUnlistedDraftFiles(): void {
-  const listed = new Set(
-    composerDraftRows.flatMap((row) => (row.files ?? []).map((file) => file.id)),
-  );
-
-  for (const id of [...composerDraftFiles.keys()]) {
-    if (!listed.has(id)) composerDraftFiles.delete(id);
-  }
+  return FIXTURE_COMPOSER_DRAFTS;
 }
 
 const FIXTURE_SENT_MESSAGES: readonly SentRow[] = [
@@ -5003,10 +4955,6 @@ function stagedInboxAppState(
       [AGENT.ALERTS_MANAGER]: { rows: UNTOUCHED_MANAGER_CHAT },
     },
     [LIVE_READ.LATER]: { ...state[LIVE_READ.LATER], [DEAN.userId]: { rows: laterRows } },
-    [LIVE_READ.COMPOSER_DRAFTS]: {
-      ...state[LIVE_READ.COMPOSER_DRAFTS],
-      [DEAN.userId]: { rows: composerDraftRows },
-    },
     [LIVE_READ.MANAGER_CHAT_PINS]: {
       ...state[LIVE_READ.MANAGER_CHAT_PINS],
       [AGENT.MANAGER]: { rows: pinnedManagerChat() },
@@ -6757,98 +6705,6 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.SENT_LIST]: ({ workspaceId }) => ({
     messages: workspaceId === FIXTURE_IDS.WORKSPACE ? FIXTURE_SENT_MESSAGES : [],
   }),
-  [ACT_KIND.COMPOSER_DRAFT_PUT]: ({
-    workspaceId,
-    placeKey,
-    place,
-    text,
-    choices,
-    values,
-    steps,
-    press,
-    revision,
-    files,
-    updatedAt,
-  }) => {
-    const standing = composerDraftRows.find(
-      (each) => each.workspaceId === workspaceId && each.placeKey === placeKey,
-    );
-
-    const standingIds = new Set((standing?.files ?? []).map((file) => file.id));
-
-    if (files?.some((file) => isKeptDraftFile(file) && !standingIds.has(file.id))) {
-      return { failure: AGENT_CALL_FAILURE.UPLOAD_NOT_KEPT };
-    }
-
-    const kept =
-      files === undefined
-        ? (standing?.files ?? null)
-        : files.flatMap((file) => {
-            if (isKeptDraftFile(file)) {
-              const known = composerDraftFiles.get(file.id);
-
-              return known === undefined ? [] : [{ id: file.id, ...known.summary }];
-            }
-
-            composerDraftFilesMade += 1;
-            const id = `draft-file-${composerDraftFilesMade}`;
-
-            const summary = {
-              name: file.name,
-              mediaType: file.mediaType,
-              byteCount: Math.floor((file.data.length * 3) / 4),
-            };
-
-            composerDraftFiles.set(id, { summary, file });
-
-            return [{ id, ...summary }];
-          });
-
-    const draft: ComposerDraftLiveRow = {
-      id: placeKey,
-      workspaceId,
-      placeKey,
-      place,
-      text,
-      choices: choices ?? null,
-      values: values ?? null,
-      steps: steps ?? null,
-      press: press ?? null,
-      revision: revision ?? null,
-      ...(kept === null || kept.length === 0 ? undefined : { files: kept }),
-      updatedAt,
-    };
-
-    composerDraftRows = [
-      ...composerDraftRows.filter(
-        (each) => !(each.workspaceId === workspaceId && each.placeKey === placeKey),
-      ),
-      draft,
-    ];
-    dropUnlistedDraftFiles();
-
-    return { draft };
-  },
-  [ACT_KIND.COMPOSER_DRAFT_FILE]: ({ workspaceId, fileId }) => {
-    const listed = composerDraftRows.some(
-      (each) =>
-        each.workspaceId === workspaceId && (each.files ?? []).some((file) => file.id === fileId),
-    );
-
-    return (
-      (listed ? composerDraftFiles.get(fileId)?.file : undefined) ?? {
-        failure: AGENT_CALL_FAILURE.NOT_FOUND,
-      }
-    );
-  },
-  [ACT_KIND.COMPOSER_DRAFT_REMOVE]: ({ workspaceId, placeKey }) => {
-    composerDraftRows = composerDraftRows.filter(
-      (each) => !(each.workspaceId === workspaceId && each.placeKey === placeKey),
-    );
-    dropUnlistedDraftFiles();
-
-    return { workspaceId, placeKey };
-  },
   [ACT_KIND.AGENTS_DONE_THREAD]: ({ thread, done }) => ({ thread, doneThrough: done ? 0 : null }),
   [ACT_KIND.AGENTS_INBOX_REMIND]: ({ itemId }) => {
     const held = stagedItem(itemId);
