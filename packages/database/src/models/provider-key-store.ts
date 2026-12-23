@@ -921,6 +921,24 @@ export function setPlanUsageWindows(
   });
 }
 
+const COPY_LOCK_SEED = 7919;
+
+const COPYABLE_PROVIDER_KEY_STATUSES = [
+  PROVIDER_KEY_STATUS.VERIFIED,
+  PROVIDER_KEY_STATUS.UNVERIFIED,
+  PROVIDER_KEY_STATUS.LIMIT_REACHED,
+] as const satisfies readonly ProviderKeyStatus[];
+
+export function isCopyableProviderKeyRow(row: {
+  readonly kind: ProviderKeyKind;
+  readonly status: ProviderKeyStatus;
+}): boolean {
+  return (
+    row.kind !== PROVIDER_KEY_KIND.CHATGPT_OAUTH &&
+    COPYABLE_PROVIDER_KEY_STATUSES.some((status) => status === row.status)
+  );
+}
+
 const findOtherWorkspaceProviders = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, excludeWorkspaceId: Schema.String }),
   Result: Schema.Struct({
@@ -949,7 +967,8 @@ const findOtherWorkspaceProviders = SqlSchema.findAll({
           and(
             eq(accountProviderKey.userId, read.userId),
             ne(accountProviderKey.organizationId, read.excludeWorkspaceId),
-            ne(accountProviderKey.status, PROVIDER_KEY_STATUS.UNREADABLE),
+            ne(accountProviderKey.kind, PROVIDER_KEY_KIND.CHATGPT_OAUTH),
+            inArray(accountProviderKey.status, COPYABLE_PROVIDER_KEY_STATUSES),
             known(),
           ),
         )
@@ -1101,6 +1120,7 @@ export function copyProviderKeysToWorkspace(
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
+        yield* client`select pg_advisory_xact_lock(hashtextextended(${workspaceId}, hashtextextended(${userId}, ${COPY_LOCK_SEED})))`;
         const existing = [...(yield* lockWorkspaceRows({ userId, workspaceId }))];
         const insertedProviders: ProviderKeyProvider[] = [];
 

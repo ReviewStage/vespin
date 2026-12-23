@@ -242,6 +242,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     removeAllowedCommand: NOT_YET_BUILT,
     providerKeys: SECRET,
     saveProviderKey: SECRET,
+    copyProviderKeys: SECRET,
     setProviderKeyForAgents: SECRET,
     useResetCredit: SECRET,
     refreshPlanUsage: SECRET,

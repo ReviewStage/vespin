@@ -297,7 +297,7 @@ export type ResetCreditOutcome = (typeof RESET_CREDIT_OUTCOME)[keyof typeof RESE
 
 export type SubscriptionKeySummary = typeof subscriptionKeySummarySchema.Type;
 
-export const otherWorkspaceProvidersSchema = EffectSchema.Struct({
+const otherWorkspaceProvidersSchema = EffectSchema.Struct({
   workspaceId: EffectSchema.String,
   workspaceName: EffectSchema.String,
   providers: arrayReadingKnown(itemKind(providerSchema)),
@@ -322,8 +322,6 @@ export const providerKeysCopyRequestSchema = EffectSchema.Struct({
   sourceWorkspaceId: workspaceIdSchema,
   workspaceId: workspaceIdSchema,
 });
-
-export type ProviderKeysCopyRequest = typeof providerKeysCopyRequestSchema.Type;
 
 export const CREDENTIAL_SAVE_KIND = {
   SETUP_TOKEN: "setup_token",

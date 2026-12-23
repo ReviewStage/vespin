@@ -8,6 +8,7 @@ import {
 import {
   type CopiedProviderKeyEntry,
   copyProviderKeysToWorkspace,
+  isCopyableProviderKeyRow,
   listAccountProviderKeyRows,
   listOtherWorkspaceProviderKeys,
   listProviderKeyRows,
@@ -512,9 +513,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
       const entries: CopiedProviderKeyEntry[] = [];
 
       for (const row of sourceRows) {
-        if (row.kind === PROVIDER_KEY_KIND.CHATGPT_OAUTH && retiredChatGptRow(ring, userId, row)) {
-          continue;
-        }
+        if (!isCopyableProviderKeyRow(row)) continue;
 
         const opened = openProviderKey(
           ring,

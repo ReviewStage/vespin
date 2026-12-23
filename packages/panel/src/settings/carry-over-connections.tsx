@@ -1,12 +1,17 @@
 import {
   HARNESS_INFO,
   HARNESSES_DRAWN,
-  harnessReady,
+  keyStanding,
+  keysOf,
+  planStanding,
+  plansOf,
 } from "@repo/features/agent-credentials-model";
-import type {
-  OtherWorkspaceProviders,
-  ProviderKeyProvider,
-  ProviderKeysAnswer,
+import {
+  type OtherWorkspaceProviders,
+  PROVIDER_KEY_KIND,
+  PROVIDER_KEY_STATUS,
+  type ProviderKeyProvider,
+  type ProviderKeysAnswer,
 } from "@repo/features/provider-key-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
@@ -30,17 +35,25 @@ import { useCallback, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { rejectedWith, useRefusalToast } from "./instant-writes.js";
 
-const COPY_FAILED = "Couldn't add your connections. Try again.";
+export const COPY_CONNECTIONS_FAILED = "Couldn't add your connections. Try again.";
 
 export function connectedProvidersOf(
   answer: ProviderKeysAnswer | undefined,
 ): readonly ProviderKeyProvider[] {
   if (answer === undefined) return [];
 
-  return HARNESSES_DRAWN.filter((provider) => harnessReady(answer, provider));
+  return HARNESSES_DRAWN.filter(
+    (provider) =>
+      plansOf(answer, provider).some(
+        (plan) =>
+          plan.kind !== PROVIDER_KEY_KIND.CHATGPT_OAUTH &&
+          planStanding(plan) &&
+          plan.status !== PROVIDER_KEY_STATUS.LIMIT_REACHED,
+      ) || keysOf(answer, provider).some((key) => keyStanding(key.status)),
+  );
 }
 
-export function joinProviders(providers: readonly ProviderKeyProvider[]): string {
+function joinProviders(providers: readonly ProviderKeyProvider[]): string {
   const ordered = HARNESSES_DRAWN.filter((provider) => providers.includes(provider));
 
   const names = (ordered.length > 0 ? ordered : providers).map(
@@ -54,7 +67,7 @@ export function joinProviders(providers: readonly ProviderKeyProvider[]): string
   return `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
 }
 
-export function carryOverTitle(source: OtherWorkspaceProviders): React.JSX.Element {
+function carryOverTitle(source: OtherWorkspaceProviders): React.JSX.Element {
   const count = source.providers.length;
   const noun = count === 1 ? "connection" : "connections";
 
@@ -93,9 +106,9 @@ export function useCopyConnections(workspaceId: string | undefined): CopyConnect
       try {
         const answer = await copyProviderKeys({ sourceWorkspaceId, workspaceId });
 
-        if ("failure" in answer) refusalToast(rejectedWith(COPY_FAILED));
+        if ("failure" in answer) refusalToast(rejectedWith(COPY_CONNECTIONS_FAILED));
       } catch {
-        refusalToast(rejectedWith(COPY_FAILED));
+        refusalToast(rejectedWith(COPY_CONNECTIONS_FAILED));
       } finally {
         setCopyingFrom(undefined);
       }
@@ -169,7 +182,7 @@ export function CarryOverOption({
         {(control) => (
           <Checkbox
             id={control.controlId}
-            label={`Use existing connections from ${source.workspaceName}`}
+            label="Use existing connections"
             checked={checked}
             disabled={disabled}
             onChange={onChange}

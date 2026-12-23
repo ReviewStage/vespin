@@ -7,6 +7,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
+import { withQueryClient } from "../testing/copy-feedback.js";
 import { ConnectAgentBanner } from "./connect-agent-banner.js";
 
 const roots: Root[] = [];
@@ -29,22 +30,24 @@ test("a member with no credential is offered one Connect agent button, not a but
 
   act(() =>
     root.render(
-      createElement(ConnectAgentBanner, {
-        models: [
-          {
-            id: "anthropic/claude-opus-5.5",
-            name: "Claude Opus 5.5",
+      withQueryClient(
+        createElement(ConnectAgentBanner, {
+          models: [
+            {
+              id: "anthropic/claude-opus-5.5",
+              name: "Claude Opus 5.5",
+              provider: MODEL_PROVIDER.ANTHROPIC,
+              efforts: ["medium"],
+              credentialMissing: true,
+            },
+          ],
+          unpaid: {
+            reason: FAILURE_REASON.CONNECT_AGENTS,
+            text: "Connect Claude in Settings to start an agent.",
             provider: MODEL_PROVIDER.ANTHROPIC,
-            efforts: ["medium"],
-            credentialMissing: true,
           },
-        ],
-        unpaid: {
-          reason: FAILURE_REASON.CONNECT_AGENTS,
-          text: "Connect Claude in Settings to start an agent.",
-          provider: MODEL_PROVIDER.ANTHROPIC,
-        },
-      }),
+        }),
+      ),
     ),
   );
 

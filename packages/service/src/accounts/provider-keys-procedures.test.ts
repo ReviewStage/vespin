@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync, type KeyObject, randomUUID, sign } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { openProviderKey, parseKeyRing } from "@repo/database/models/provider-key-seal";
+import {
+  openProviderKey,
+  parseKeyRing,
+  sealProviderKey,
+} from "@repo/database/models/provider-key-seal";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { member, organization, user } from "@repo/database/schemas/auth";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
@@ -30,7 +34,18 @@ import {
   recordingHttpClient,
 } from "@repo/wire/testing";
 import { and, eq } from "drizzle-orm";
-import { Cause, Clock, Duration, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
+import {
+  Cause,
+  Clock,
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  Logger,
+  Option,
+  Redacted,
+  Result,
+} from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
@@ -1420,6 +1435,178 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           PROVIDER_KEY_PROVIDER.CURSOR,
         ]);
         expect(otherCopiedKeys.subscriptions).toBeUndefined();
+      }),
+  );
+
+  it.effect(
+    "otherWorkspaces and copyProviderKeys skip rotating ChatGPT OAuth rows and unusable keys, and concurrent copies do not duplicate rows",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+
+        const { owner, ask } = yield* openAccounts({
+          ring: KEK.ONE,
+          provider: ACCEPTING,
+        });
+
+        const parsedRing = parseKeyRing(Redacted.make(KEK.ONE));
+        expect(Result.isSuccess(parsedRing)).toBe(true);
+
+        if (Result.isFailure(parsedRing)) return;
+        const ring = parsedRing.success;
+
+        const sourceWorkspaceId = `ws-src-${randomUUID()}`;
+        const targetWorkspaceId = `ws-dst-${randomUUID()}`;
+        const now = yield* DateTime.nowAsDate;
+
+        yield* db.insert(organization).values([
+          {
+            id: sourceWorkspaceId,
+            name: "Source Filter",
+            slug: sourceWorkspaceId,
+            createdAt: now,
+          },
+          {
+            id: targetWorkspaceId,
+            name: "Target Concurrent",
+            slug: targetWorkspaceId,
+            createdAt: now,
+          },
+        ]);
+
+        yield* db.insert(member).values([
+          {
+            id: randomUUID(),
+            organizationId: sourceWorkspaceId,
+            userId: owner,
+            role: "owner",
+            createdAt: now,
+          },
+          {
+            id: randomUUID(),
+            organizationId: targetWorkspaceId,
+            userId: owner,
+            role: "owner",
+            createdAt: now,
+          },
+        ]);
+
+        const sealedChatGpt = sealProviderKey(
+          ring,
+          {
+            userId: owner,
+            provider: PROVIDER_KEY_PROVIDER.OPENAI,
+            kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+          },
+          Redacted.make(JSON.stringify({ refreshToken: "rt-live", accessToken: "at-live" })),
+        );
+
+        const sealedInvalid = sealProviderKey(
+          ring,
+          {
+            userId: owner,
+            provider: PROVIDER_KEY_PROVIDER.CURSOR,
+            kind: PROVIDER_KEY_KIND.API_KEY,
+          },
+          Redacted.make(KEY.CURSOR),
+        );
+
+        const sealedValid = sealProviderKey(
+          ring,
+          {
+            userId: owner,
+            provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+            kind: PROVIDER_KEY_KIND.API_KEY,
+          },
+          Redacted.make(KEY.ANTHROPIC),
+        );
+
+        yield* db.insert(accountProviderKey).values([
+          {
+            organizationId: sourceWorkspaceId,
+            userId: owner,
+            provider: PROVIDER_KEY_PROVIDER.OPENAI,
+            kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+            keyVersion: sealedChatGpt.keyVersion,
+            sealedDataKey: sealedChatGpt.sealedDataKey,
+            sealedKey: sealedChatGpt.sealedKey,
+            hint: "ChatGPT",
+            status: PROVIDER_KEY_STATUS.VERIFIED,
+            statusAt: now,
+            position: 0,
+            createdAt: now,
+          },
+          {
+            organizationId: sourceWorkspaceId,
+            userId: owner,
+            provider: PROVIDER_KEY_PROVIDER.CURSOR,
+            kind: PROVIDER_KEY_KIND.API_KEY,
+            keyVersion: sealedInvalid.keyVersion,
+            sealedDataKey: sealedInvalid.sealedDataKey,
+            sealedKey: sealedInvalid.sealedKey,
+            hint: "key_…bad",
+            status: PROVIDER_KEY_STATUS.INVALID,
+            statusAt: now,
+            position: 0,
+            createdAt: now,
+          },
+          {
+            organizationId: sourceWorkspaceId,
+            userId: owner,
+            provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+            kind: PROVIDER_KEY_KIND.API_KEY,
+            keyVersion: sealedValid.keyVersion,
+            sealedDataKey: sealedValid.sealedDataKey,
+            sealedKey: sealedValid.sealedKey,
+            hint: "sk-ant-…1234",
+            status: PROVIDER_KEY_STATUS.VERIFIED,
+            statusAt: now,
+            position: 0,
+            createdAt: now,
+          },
+        ]);
+
+        const before = keysOf(
+          yield* ask(request(owner, { query: `workspaceId=${targetWorkspaceId}` })),
+        );
+
+        expect(before.otherWorkspaces).toEqual([
+          {
+            workspaceId: sourceWorkspaceId,
+            workspaceName: "Source Filter",
+            providers: [PROVIDER_KEY_PROVIDER.ANTHROPIC],
+          },
+        ]);
+
+        const copyCall = () =>
+          ask(
+            request(owner, {
+              method: "POST",
+              path: "/api/account/provider-keys/copy",
+              body: { sourceWorkspaceId, workspaceId: targetWorkspaceId },
+            }),
+          );
+
+        const [first, second] = yield* Effect.all([copyCall(), copyCall()], {
+          concurrency: "unbounded",
+        });
+
+        expect(first.status).toBe(HTTP_STATUS.OK);
+        expect(second.status).toBe(HTTP_STATUS.OK);
+
+        const targetDbRows = yield* db
+          .select()
+          .from(accountProviderKey)
+          .where(
+            and(
+              eq(accountProviderKey.userId, owner),
+              eq(accountProviderKey.organizationId, targetWorkspaceId),
+            ),
+          );
+
+        expect(targetDbRows).toHaveLength(1);
+        expect(targetDbRows[0]?.provider).toBe(PROVIDER_KEY_PROVIDER.ANTHROPIC);
+        expect(targetDbRows[0]?.kind).toBe(PROVIDER_KEY_KIND.API_KEY);
       }),
   );
 });
