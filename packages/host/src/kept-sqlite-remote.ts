@@ -66,6 +66,12 @@ const ADAPTER_CALLS = Object.values(KEPT_STORE_CALL).filter(
 
 const wordsParamsSchema = Schema.Array(Schema.Union([Schema.Null, Schema.Number, Schema.String]));
 
+const KEY_SET_STATUS = {
+  UNKNOWN: "unknown",
+  CONSISTENT: "consistent",
+  INCOMPATIBLE: "incompatible",
+} as const;
+
 export const keptStoreRequestSchema = Schema.Union([
   Schema.Struct({
     id: Schema.Number,
@@ -162,7 +168,7 @@ const ADAPTER_ANSWER = {
   [KEPT_STORE_CALL.LOAD_RESUME_SNAPSHOT]: Schema.Struct({
     rows: keptRowsAnswerSchema,
     keySet: Schema.optionalKey(
-      Schema.Struct({ status: Schema.Literals(["unknown", "consistent", "incompatible"]) }),
+      Schema.Struct({ status: Schema.Literals(Object.values(KEY_SET_STATUS)) }),
     ),
     sourceProgressCompatible: Schema.optionalKey(Schema.Boolean),
     collectionMetadata: collectionMetadataSchema,
