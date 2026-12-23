@@ -526,6 +526,8 @@ export * from "./components/text-link/outside-link.js";
 
 export * from "./components/text-link/text-link.js";
 
+export * from "./components/text-popover/text-popover.js";
+
 export * from "./components/thumb-strip/thumb-strip.js";
 
 export * from "./components/tile-column/tile-column.js";

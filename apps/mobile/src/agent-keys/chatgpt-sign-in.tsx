@@ -1,4 +1,7 @@
-import { CHATGPT_DEVICE_WORDS } from "@repo/features/agent-credentials-model";
+import {
+  CHATGPT_DEVICE_WORDS,
+  CHATGPT_SECURITY_SETTINGS_URL,
+} from "@repo/features/agent-credentials-model";
 import {
   chatGptDeviceLoginModel,
   DEVICE_LOGIN_STANDING,
@@ -88,6 +91,7 @@ export function ChatGptSignIn() {
   }, [close]);
 
   const { standing, retry } = useDeviceLogin(done);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   const openPage = (login: ChatGptDeviceStartAnswer) =>
     void setStringAsync(login.userCode)
@@ -97,6 +101,13 @@ export function ChatGptSignIn() {
         return openBrowserAsync(login.verificationUrl, { controlsColor: colors.ACCENT });
       })
       .catch((cause: unknown) => console.error("The verification page did not open.", cause));
+
+  const openSecuritySettings = () => {
+    buzz(BUZZ.LIGHT);
+    void openBrowserAsync(CHATGPT_SECURITY_SETTINGS_URL, { controlsColor: colors.ACCENT }).catch(
+      (cause: unknown) => console.error("ChatGPT security settings did not open.", cause),
+    );
+  };
 
   const body =
     standing.kind === DEVICE_LOGIN_STANDING.STARTING ? (
@@ -124,9 +135,27 @@ export function ChatGptSignIn() {
           />
         </ListSection>
         <ListSection
-          footer={`${CHATGPT_DEVICE_WORDS.TURN_ON}. ${CHATGPT_DEVICE_WORDS.TURN_ON_HINT}.`}
+          footer={
+            helpOpen
+              ? `${CHATGPT_DEVICE_WORDS.TURN_ON_BEFORE}${CHATGPT_DEVICE_WORDS.SETTINGS_SECURITY}${CHATGPT_DEVICE_WORDS.TURN_ON_AFTER} ${CHATGPT_DEVICE_WORDS.TURN_ON_HINT}`
+              : undefined
+          }
         >
           <LoadingRow words={CHATGPT_DEVICE_WORDS.WAITING} look={LOADING_ROW_LOOK.SAID} />
+          <ActionRow
+            label={CHATGPT_DEVICE_WORDS.NOT_WORKING}
+            onPress={() => {
+              buzz(BUZZ.LIGHT);
+              setHelpOpen((was) => !was);
+            }}
+          />
+          {helpOpen ? (
+            <PushRow
+              label={CHATGPT_DEVICE_WORDS.SETTINGS_SECURITY}
+              goes={PUSH_ROW_GOES.OUT}
+              onPress={openSecuritySettings}
+            />
+          ) : null}
         </ListSection>
       </>
     );
