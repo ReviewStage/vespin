@@ -99,7 +99,13 @@ function answerOn(messageId: string): ChatThreadAsk<{ readonly id: string; reado
   };
 }
 
-function readerThreads(live: boolean, seq: number, count: number, askedOn: readonly string[] = []) {
+function readerThreads(
+  live: boolean,
+  seq: number,
+  count: number,
+  askedOn: readonly string[] = [],
+  unread = false,
+) {
   return {
     agentId: MANAGER_ID,
     live,
@@ -110,6 +116,7 @@ function readerThreads(live: boolean, seq: number, count: number, askedOn: reado
         latestSeq: 900,
         replyCount: count,
         lastActivityAt: 800_000,
+        unread,
         replies: [],
         askedEarlier: askedOn.map((id) => ({ id })),
       },
@@ -218,6 +225,18 @@ describe("a Manager's chat read by its own messages", () => {
 
     expect(thread?.replies).toBe(5);
     expect(thread?.repliers.map(({ name }) => name)).toEqual([TEAMMATE.name, ANSWERER.name]);
+  });
+
+  it("marks only the thread the reader's live threads hold unread, and none from threads a launch kept or with no replies", () => {
+    const messages = [said(400, 2), said(390, 3), said(380)];
+
+    const unread = (threads: Parameters<typeof rowsOf>[2]) =>
+      [400, 390, 380].map((seq) => threadOf(rowsOf(messages, [], threads), seq)?.unread);
+
+    expect(unread(readerThreads(true, 400, 2, [], true))).toEqual([true, false, false]);
+    expect(unread(readerThreads(true, 400, 2))).toEqual([false, false, false]);
+    expect(unread(readerThreads(false, 400, 2, [], true))).toEqual([false, false, false]);
+    expect(unread(readerThreads(true, 380, 0, [], true))).toEqual([false, false, false]);
   });
 
   it("keeps a newest page's row as the chat's live read says it, whatever the reader's threads count", () => {

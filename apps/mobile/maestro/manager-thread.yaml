@@ -18,7 +18,7 @@ env:
       PARTIAL: "true"
       CLEAR: "true"
 - assertVisible: "On it. The invitations agent has its pull request open.*"
-- assertVisible: "3 replies.*"
+- assertVisible: "3 replies.*, Unread"
 - assertNotVisible: "Which pull request is it?"
 - waitForAnimationToEnd:
     timeout: 5000
@@ -91,6 +91,7 @@ env:
     visible: "4 replies.*"
     timeout: 10000
 - assertNotVisible: "Thanks, reviewing it now."
+- assertNotVisible: "4 replies.*, Unread"
 - tapOn: "Left before it ships.*"
 - runFlow:
     file: subflows/thread-stands.yaml
