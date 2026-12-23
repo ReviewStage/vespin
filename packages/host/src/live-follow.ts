@@ -8,7 +8,12 @@ import {
   liveDigestOn,
   type SealedLiveQueryWire,
 } from "@repo/features/live-wire";
-import { ForegroundClock, foregroundAfter, foregroundPassed } from "@repo/runtime/effect";
+import {
+  ForegroundClock,
+  failureKind,
+  foregroundAfter,
+  foregroundPassed,
+} from "@repo/runtime/effect";
 import { cappedExponential } from "@repo/wire/effect";
 import {
   Cause,
@@ -20,11 +25,14 @@ import {
   Option,
   Queue,
   Random,
+  Result,
   Schedule,
   Schema,
+  SchemaAST,
   Stream,
   SubscriptionRef,
 } from "effect";
+import { type HostReporter, Reporter } from "./effect/seams.js";
 
 const serviceRegained: Stream.Stream<boolean> = Stream.unwrap(
   Effect.map(
@@ -519,20 +527,46 @@ export function liveRows<Part extends string>(
   return liveAnswers(dependencies, first);
 }
 
+const undecodedReads = new WeakMap<HostReporter, Set<string>>();
+
+export function reportUndecoded(
+  schema: Schema.Decoder<unknown>,
+  carried: Readonly<Record<string, readonly unknown[]>>,
+  error: Schema.SchemaError,
+): Effect.Effect<void> {
+  return Effect.map(
+    Effect.serviceOption(Reporter),
+    Option.match({
+      onNone: () => undefined,
+      onSome: (reporter) => {
+        const read = SchemaAST.resolveTitle(schema.ast) ?? Object.keys(carried).join(", ");
+        const reported = undecodedReads.get(reporter) ?? new Set();
+
+        if (reported.has(read)) return;
+        undecodedReads.set(reporter, reported.add(read));
+        reporter.report(`The live read ${read} did not decode: ${failureKind(error)}`);
+      },
+    }),
+  );
+}
+
 export function decodedLiveRows<Part extends string, Rows>(
   dependencies: StreamedFollowDependencies<Part>,
   first: FirstRead<SealedRead<Part>>,
   schema: Schema.Decoder<Rows>,
   joined?: (held: Rows, past: Rows) => Rows,
 ): Stream.Stream<Rows, LiveBroken> {
-  const decode = Schema.decodeUnknownOption(schema);
+  const decode = rowsDecoder(schema);
 
   return liveAnswers(dependencies, first).pipe(
     Stream.mapEffect((answer) =>
-      Option.match(decode(answer.rows), {
-        onNone: () => Effect.fail(new LiveBroken({ reason: "a row did not decode" })),
-        onSome: (rows) => Effect.succeed({ rows, past: answer.past }),
-      }),
+      Effect.flatMap(
+        decode(answer.rows),
+        Option.match({
+          onNone: () => Effect.fail(new LiveBroken({ reason: "a row did not decode" })),
+          onSome: (rows) => Effect.succeed({ rows, past: answer.past }),
+        }),
+      ),
     ),
     Stream.mapAccum(
       (): Rows | undefined => undefined,
@@ -555,9 +589,15 @@ function rowsDecoder<Rows>(
     return (carried) => Effect.map(schema.decodeInSlices(carried), Option.some);
   }
 
-  const decode = Schema.decodeUnknownOption(schema);
+  const decode = Schema.decodeUnknownResult(schema);
 
-  return (carried) => Effect.sync(() => decode(carried));
+  return (carried) =>
+    Effect.suspend(() =>
+      Result.match(decode(carried), {
+        onFailure: (error) => Effect.as(reportUndecoded(schema, carried, error), Option.none()),
+        onSuccess: (rows) => Effect.succeed(Option.some(rows)),
+      }),
+    );
 }
 
 export function followTakingRows<

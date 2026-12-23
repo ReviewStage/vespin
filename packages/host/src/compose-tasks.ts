@@ -1217,6 +1217,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
                   after,
                 )
               : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+          rows: ("taskId" in place ? TASK_BROWSER_TABS_READ : AGENT_BROWSER_TABS_READ).rows,
           decode: (rows) => decodeBrowserTabs(rows),
           publish: (rows) =>
             Effect.sync(() => {
@@ -1251,6 +1252,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
               },
             )
           : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+      rows: (owner.kind === PAGE_OWNER.TASK ? TASK_PAGES_READ : AGENT_PAGES_READ).rows,
       decode: (rows) => Option.map(decodePages(rows), pagesOfLiveRows),
       publish: (pages, cause) =>
         Effect.sync(() => {

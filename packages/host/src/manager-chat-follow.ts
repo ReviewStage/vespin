@@ -532,6 +532,7 @@ function followChat(
             return sealedOrGone(sealed, stands());
           })
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+    rows: MANAGER_CHAT_READ.rows,
     decode: (rows) => pageOfRows(rows, dependencies.threadsApart === true),
     publish: (page, cause) =>
       Effect.sync(() => {
@@ -602,6 +603,7 @@ function followThread(
             },
           )
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+    rows: MANAGER_CHAT_THREAD_READ.rows,
     decode: (rows) => Option.map(decodeThreadPage(rows), managerChatThreadPageOf),
     publish: (page, cause) =>
       Effect.sync(() => {
@@ -638,6 +640,7 @@ function followPins(
             return sealedOrGone(sealed, stands());
           })
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+    rows: MANAGER_CHAT_PINS_READ.rows,
     decode: (rows) =>
       Option.map(decodePins(rows), (pins) => ({ threads: managerChatPinsOf(pins).threads })),
     publish: (pins, cause) =>

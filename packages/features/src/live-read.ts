@@ -410,7 +410,9 @@ export function liveRead<
       ...beside,
     }),
     // SAFETY: the fields are those `RowsFields` names, one per declared part.
-    rows: Schema.Struct(rowsFields) as Schema.Struct<RowsFields<Parts>>,
+    rows: Schema.Struct(rowsFields).annotate({ title: spec.name }) as Schema.Struct<
+      RowsFields<Parts>
+    >,
   };
 }
 

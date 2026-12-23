@@ -16,7 +16,7 @@ import {
   integrationLabelUnread,
   integrationStatusesAnswerSchema,
 } from "@repo/features/integration-wire";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   type EntityPool,
   ephemeral,
@@ -102,7 +102,9 @@ function sameBeside(held: Beside | undefined, next: Beside): boolean {
   );
 }
 
-const LiveRowsSchema = Schema.Struct({ connections: Schema.Array(Schema.Unknown) });
+const LiveRowsSchema = Schema.Struct({ connections: Schema.Array(Schema.Unknown) }).annotate({
+  title: LIVE_READ.INTEGRATIONS,
+});
 
 function followIntegrations(
   dependencies: IntegrationsFollowDependencies,

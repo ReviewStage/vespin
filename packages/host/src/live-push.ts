@@ -1,12 +1,13 @@
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
-import { Effect, Option, Stream } from "effect";
+import { Effect, Option, Result, Schema, Stream } from "effect";
 import {
   firstRead,
   LiveBroken,
   type LiveFailure,
   liveRows,
+  reportUndecoded,
   resealWait,
   type SealedRead,
   waitOrRegained,
@@ -27,6 +28,7 @@ export function pushedFailure(
 
 export interface LivePushDependencies<Part extends string, Value> {
   readonly seal: (poll: boolean, after?: string) => Effect.Effect<SealedRead<Part> | LiveFailure>;
+  readonly rows: Schema.Decoder<unknown>;
   readonly decode: (
     rows: Readonly<Record<Part, readonly unknown[]>>,
     delta: boolean,
@@ -37,7 +39,14 @@ export interface LivePushDependencies<Part extends string, Value> {
 export function pushLive<Part extends string, Value>(
   dependencies: LivePushDependencies<Part, Value>,
 ): Effect.Effect<void> {
+  const decodeRows = Schema.decodeUnknownResult(dependencies.rows);
   let fruitless = 0;
+
+  const undecoded = (carried: Readonly<Record<Part, readonly unknown[]>>) =>
+    Result.match(decodeRows(carried), {
+      onFailure: (error) => reportUndecoded(dependencies.rows, carried, error),
+      onSuccess: () => Effect.void,
+    });
 
   const attempt = Effect.gen(function* () {
     const sealed = yield* firstRead(dependencies.seal(false));
@@ -58,7 +67,11 @@ export function pushLive<Part extends string, Value>(
 
     yield* Stream.runForEach(rows, (read) =>
       Option.match(dependencies.decode(read.rows, read.delta), {
-        onNone: () => Effect.fail(new LiveBroken({ reason: "a row did not decode" })),
+        onNone: () =>
+          Effect.andThen(
+            undecoded(read.rows),
+            Effect.fail(new LiveBroken({ reason: "a row did not decode" })),
+          ),
         onSome: (value) => {
           published = true;
 

@@ -1,4 +1,8 @@
-import { type AgentOriginLiveAnswer, agentOriginOfLive } from "@repo/features/agent-origin-live";
+import {
+  AGENT_ORIGIN_READ,
+  type AgentOriginLiveAnswer,
+  agentOriginOfLive,
+} from "@repo/features/agent-origin-live";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { type AgentOrigin, agentOriginSchema } from "@repo/features/agent-wire";
 import { refusedFacts } from "@repo/features/failure-facts";
@@ -47,6 +51,7 @@ function followOrigin(
             return "failure" in sealed ? pushedFailure(sealed, stands()) : sealed;
           })
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+    rows: AGENT_ORIGIN_READ.rows,
     decode: (parts) => Option.some(parts.origin),
     publish: (rows, cause) =>
       Effect.sync(() => {

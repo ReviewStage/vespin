@@ -335,6 +335,7 @@ function followThreads(
             sealedOrGone(sealed, stands()),
           )
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+    rows: MANAGER_THREADS_READ.rows,
     decode: (rows) => Option.map(decodePage(rows), managerThreadsPageOf),
     publish: (page, cause) =>
       Effect.sync(() => {
