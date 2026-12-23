@@ -15,6 +15,7 @@ export interface ConfirmSurroundings {
   subject: boolean;
   surfaceOpen: boolean;
   subjectKey?: string | undefined;
+  askedFromStart?: boolean | undefined;
 }
 
 function confirmStage(
@@ -80,7 +81,10 @@ export function useConfirm(
   act: ConfirmAct,
   failure: ConfirmFailure,
 ): HeldConfirm {
-  const [held, setHeld] = useState<ConfirmStage>(CONFIRM_STAGE.RESTING);
+  const [held, setHeld] = useState<ConfirmStage>(
+    surroundings.askedFromStart ? CONFIRM_STAGE.ASKING : CONFIRM_STAGE.RESTING,
+  );
+
   const [heldKey, setHeldKey] = useState(surroundings.subjectKey);
   const [answered, setAnswered] = useState(false);
   const [ran, setRan] = useState(false);
