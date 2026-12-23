@@ -23,3 +23,12 @@ appId: dev.vespin.ios
 - takeScreenshot: share-page-chip-deleted
 - inputText: "chief"
 - assertVisible: "Chief of Staff"
+- tapOn:
+    text: "Chief of Staff"
+    index: 0
+- waitForAnimationToEnd
+- takeScreenshot: share-page-picked-composer
+- inputText: "typed after pick"
+- assertVisible:
+    text: ".*typed after pick.*"
+    below: "To:"
