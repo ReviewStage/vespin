@@ -620,7 +620,9 @@ class Fold {
 
     const { refused, sessionLost } = this.state;
 
-    if (refused !== true && sessionLost !== true) return { unopened: queued };
+    if (refused !== true && sessionLost !== true && moment.planExcludesModel !== true) {
+      return { unopened: queued };
+    }
 
     return { turn: this.turn(), openedForEnd: true };
   }
@@ -684,8 +686,10 @@ class Fold {
     const refusal = turn.refusal === true || turn.refusing !== undefined;
     const refused = turn.refused === true || launchRefused === true;
 
+    const planExcludesModel = turn.planExcludesModel === true || moment.planExcludesModel === true;
+
     const failure =
-      ended.openedForEnd && !refused
+      ended.openedForEnd && !refused && !planExcludesModel
         ? TURN_FAILURE.RUNNER_LOST
         : turn.limited === true
           ? TURN_FAILURE.PLAN_LIMIT
@@ -703,6 +707,7 @@ class Fold {
 
     const detail = [
       credentialRefused,
+      planExcludesModel ? CODER_REFUSAL.MODEL_NOT_IN_PLAN : undefined,
       moment.detail,
       turn.compactionFailed,
       turn.refusing,
@@ -738,7 +743,7 @@ class Fold {
           turn.limited === true ||
           rateLimit !== undefined ||
           refusal ||
-          turn.planExcludesModel === true ||
+          planExcludesModel ||
           turn.reconnecting !== undefined,
         refused,
       });

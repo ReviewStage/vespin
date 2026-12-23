@@ -45,6 +45,8 @@ const AGENT_FAILURE_WORDS = {
     "the plan paying for this agent can't be read; its starter connects it again in Settings",
   [AGENT_FAILURE.PLAN_UNREACHABLE]: "the plan's provider didn't answer; try again in a moment",
   [AGENT_FAILURE.PLAN_INELIGIBLE]: "the plan paying for this agent isn't eligible to run it",
+  [AGENT_FAILURE.MODEL_NOT_IN_PLAN]:
+    "the plan or key this agent runs on doesn't include its model; choose another model",
   [AGENT_FAILURE.CREDENTIAL_MISSING]:
     "no API key or plan is connected for this agent's model provider; connect one in Settings",
   [AGENT_FAILURE.MACHINE_REMOVED]:
@@ -125,6 +127,10 @@ export function agentFailureWords(
 ): string | undefined {
   if (failure === AGENT_FAILURE.PLAN_INELIGIBLE && runtime === AGENT_RUNTIME.CLAUDE_CODE) {
     return claudePlanRefusedByOrgWords(holder);
+  }
+
+  if (failure === AGENT_FAILURE.MODEL_NOT_IN_PLAN && runtime === AGENT_RUNTIME.GEMINI) {
+    return "the Google plan or key this agent runs on doesn't include its model; choose another model";
   }
 
   if (holder !== undefined && failure === AGENT_FAILURE.PROVIDER_KEY) {
