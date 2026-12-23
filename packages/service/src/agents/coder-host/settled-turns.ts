@@ -22,6 +22,7 @@ import { queueAfterSettle } from "./agent-queue.js";
 import { outsideTransaction } from "./outside-transaction.js";
 import { routedSessions } from "./runtime-sessions.js";
 import { reportToStarter } from "./starter-report.js";
+import { waitedTurnsResumed } from "./steer.js";
 import { agentAfterPendingSwitch } from "./switch.js";
 
 export type SettledTurnAgentRead = (
@@ -115,10 +116,9 @@ export const settledTurnListenerReading = (
       const handedOnReadingAfterArchive = (turn: SettledAgentTurn) =>
         afterResponse(
           "a coding agent's queue",
-          queueAfterSettle(turn, agentAfterPendingSwitch).pipe(
-            Effect.provideContext(reach),
-            outsideTransaction,
-          ),
+          queueAfterSettle(turn, (ended) =>
+            agentAfterPendingSwitch(ended, waitedTurnsResumed),
+          ).pipe(Effect.provideContext(reach), outsideTransaction),
         );
 
       return {

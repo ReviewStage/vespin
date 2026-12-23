@@ -112,6 +112,7 @@ import {
 import { registerDevice } from "../device-store.js";
 import { stampMessaged } from "../presence-store.js";
 import { createTask } from "../task-store.js";
+import { releaseConversationWaitedTurns } from "../turn-state.js";
 import {
   deleteVoiceCall,
   insertVoiceCall,
@@ -1143,6 +1144,30 @@ it.layer(getTestDB())(
           assert.deepEqual(yield* standingOf(agent.conversationId), [
             ["a", APPROVAL_STATUS.PENDING, null],
           ]);
+        }),
+      );
+
+      it.effect("another account never releases an agent's turn from its usage limit's wait", () =>
+        Effect.gen(function* () {
+          const { outsider, target, turnId } = yield* openRunningAgent;
+          const at = new Date(yield* Clock.currentTimeMillis);
+          const waitsUntil = new Date(at.getTime() + 3_600_000);
+
+          yield* Database.use((db) =>
+            db.update(turns).set({ waitsUntil }).where(eq(turns.id, turnId)),
+          );
+
+          assert.deepEqual(
+            yield* releaseConversationWaitedTurns({ ...target, userId: outsider }, at),
+            [],
+          );
+
+          const released = yield* releaseConversationWaitedTurns(target, at);
+
+          assert.deepEqual(
+            released.map((turn) => turn.turnId),
+            [turnId],
+          );
         }),
       );
     });

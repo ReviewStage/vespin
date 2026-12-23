@@ -52,6 +52,7 @@ import {
   refreshAgentThreadsAfterResponse,
   refreshManagedLiveActivitiesAfterResponse,
 } from "../push/live-activities.js";
+import { resumedWithQueue } from "./coder-host/agent-queue.js";
 import { runnerChoiceApplied } from "./coder-host/runtime-sessions.js";
 import { idleStandingAgents, stoppedForGood } from "./coder-host/stop.js";
 import { harnessOfModel, switchedAgent } from "./coder-host/switch.js";
@@ -281,7 +282,7 @@ export const agentChoiceWritten = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* pickedChoice(account, agent, choice, changes);
   }
 
-  const switched = yield* switchedAgent(account, agent, choice);
+  const switched = yield* switchedAgent(account, agent, choice, resumedWithQueue(agent));
 
   return yield* changedAgent(account, switched, changes);
 });
