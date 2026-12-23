@@ -7,7 +7,7 @@ const ONLINE_MARK = "-- vespin:online";
 
 const ONLINE_HEADER = /^-- vespin:online((?: [a-z_][a-z0-9_]*)+)$/;
 
-const LEADING_COMMENTS = /^(?:\s|--.*\n)*/;
+const LEADING_COMMENTS = /^(?:\s|--[^\n]*(?:\n|$))*/;
 
 const INDEX_BUILD = /^create\s+(?:unique\s+)?index\b/i;
 
@@ -72,6 +72,13 @@ export const readOnline = Effect.fnUntraced(function* (
   }
 
   const statements = migration.sql.map((statement) => statement.replace(LEADING_COMMENTS, ""));
+
+  if (statements.every((each) => each.length === 0)) {
+    return yield* new OnlineMigrationRefused({
+      migration: migration.name,
+      message: `${migration.name} holds no statement to run`,
+    });
+  }
 
   if (statements.some((each) => INDEX_BUILD.test(each) && !RERUNNABLE_INDEX_BUILD.test(each))) {
     return yield* new OnlineMigrationRefused({

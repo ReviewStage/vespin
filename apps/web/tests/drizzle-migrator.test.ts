@@ -233,3 +233,19 @@ it.effect("an online migration that could not be run again after a failure is re
     ),
   ),
 );
+
+it.effect("an online migration that holds only its header is refused rather than recorded", () =>
+  onFreshDatabase(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { folder, write } = yield* syntheticMigrationsFolder;
+        yield* write(FIRST, "-- vespin:online first");
+
+        const refused = yield* Effect.flip(runWebMigrations(folder));
+
+        expect(refused.message).toContain("no statement");
+        expect(yield* recordedNames).toEqual([]);
+      }),
+    ),
+  ),
+);
