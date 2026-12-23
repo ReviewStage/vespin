@@ -40,6 +40,7 @@ import { nodeKeptCollections } from "@repo/sync/testing";
 import { createLiveQueryCollection, eq, isNull } from "@tanstack/db";
 import { Duration, Effect, Exit, Fiber, Option, Queue, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
+import { expect } from "vitest";
 import type { AppPoolRows, AppPoolThreads } from "./app-state.js";
 import { INBOX_ITEM, INBOX_THREAD, type PlacedInboxRow, placedRow } from "./inbox-collections.js";
 import { inboxStarts } from "./inbox-starts.js";
@@ -2235,13 +2236,10 @@ it.effect.each([
       yield* follow.answered({ ...dropping, next: "12" });
       yield* follow.sealed;
 
-      assert.deepEqual(
-        thread.frames.at(-1)?.map(({ id, refused }) => [id, refused?.failure]),
-        [
-          [SENT_KEY, AGENT_CALL_FAILURE.UNANSWERED],
-          [ASK_ID, undefined],
-        ],
-      );
+      expect(thread.frames.at(-1)?.map(({ id, refused }) => [id, refused?.failure])).toEqual([
+        [SENT_KEY, AGENT_CALL_FAILURE.UNANSWERED],
+        [ASK_ID, undefined],
+      ]);
       yield* follow.close;
     }),
 );

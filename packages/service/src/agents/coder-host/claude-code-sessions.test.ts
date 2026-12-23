@@ -3782,7 +3782,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           yield* writtenLine(agent, "Fix the invitations."),
         );
 
-        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        expect.assert(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
         yield* runnerTook(agent.id);
         yield* openTurnsEnded(agent);
 
@@ -3809,16 +3809,16 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         yield* TestClock.adjust(Duration.seconds(20));
         const sent = sending.pollUnsafe();
 
-        assert.ok(sent !== undefined && Exit.isSuccess(sent));
-        assert.equal(sent.value.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+        expect.assert(sent !== undefined && Exit.isSuccess(sent));
+        expect(sent.value.outcome).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
 
         yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
         const [taking, ...others] = placed.commands.filter((command) => command.exitCode === null);
-        assert.ok(taking !== undefined);
+        expect.assert(taking !== undefined);
         const launched = yield* sandboxLaunch(userId, taking);
 
-        assert.deepEqual(others, []);
-        assert.ok(launched.texts.some((text) => text.includes("Now the emails.")));
+        expect(others).toEqual([]);
+        expect(launched.texts).toContainEqual(expect.stringContaining("Now the emails."));
       }),
   );
 
