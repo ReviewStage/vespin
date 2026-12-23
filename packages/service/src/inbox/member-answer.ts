@@ -134,6 +134,7 @@ export const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly text: string;
     readonly clientKey: string;
     readonly attachments: readonly AgentAttachment[];
+    readonly wroteNow: boolean;
     readonly sender?: LineSender | undefined;
     readonly pressedBy?: string | undefined;
   },
@@ -142,7 +143,7 @@ export const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   heardFrom?: HeardFrom,
   settled: AnswerSettled = ANSWER_SETTLED.UNDONE_ON_REFUSAL,
 ) {
-  const { text, clientKey, attachments } = message;
+  const { text, clientKey, attachments, wroteNow } = message;
   const { id: itemId, agentId } = item;
 
   const handedOver = Effect.gen(function* () {
@@ -178,10 +179,12 @@ export const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
         }),
       )
     : Effect.onError(handed, () =>
-        undeliveredUndone(
-          itemId,
-          withdrawInboxAnswer(userId, itemId, clientKey, writeReceiptUndone),
-        ),
+        wroteNow
+          ? undeliveredUndone(
+              itemId,
+              withdrawInboxAnswer(userId, itemId, clientKey, writeReceiptUndone),
+            )
+          : Effect.void,
       );
   yield* counted;
   yield* settledForAgent(agentId, itemId);
@@ -245,23 +248,24 @@ export const recordedAnswerHanded = /* @__PURE__ */ Effect.fnUntraced(function* 
     return { item, outcome, ...(refusal === undefined ? undefined : { refusal }), ...writtenIn };
   }
 
-  const counted =
-    outcome === INBOX_ASK_ANSWER.TAKEN
-      ? Effect.andThen(
-          recordServerEventIn(
-            SERVER_EVENT.INBOX_ANSWER_SEND,
-            userId,
-            readVisibleAgentWorkspace(userId, item.agentId),
-            {},
-          ),
-          recordServerEventIn(
-            SERVER_EVENT.THREAD_POST,
-            userId,
-            readVisibleAgentWorkspace(userId, item.agentId),
-            { answered_ask: true, has_media: attachments.length > 0 },
-          ),
-        )
-      : Effect.void;
+  const wroteNow = outcome === INBOX_ASK_ANSWER.TAKEN;
+
+  const counted = wroteNow
+    ? Effect.andThen(
+        recordServerEventIn(
+          SERVER_EVENT.INBOX_ANSWER_SEND,
+          userId,
+          readVisibleAgentWorkspace(userId, item.agentId),
+          {},
+        ),
+        recordServerEventIn(
+          SERVER_EVENT.THREAD_POST,
+          userId,
+          readVisibleAgentWorkspace(userId, item.agentId),
+          { answered_ask: true, has_media: attachments.length > 0 },
+        ),
+      )
+    : Effect.void;
 
   const reply = inboxAnswersReply(answers, text);
   const asked = recorded.ask;
@@ -289,6 +293,7 @@ export const recordedAnswerHanded = /* @__PURE__ */ Effect.fnUntraced(function* 
         text: yield* setupHeard(userId, item, asked, reply),
         clientKey,
         attachments,
+        wroteNow,
         sender: { kind: MESSAGE_SENDER.APP },
         pressedBy: userId,
       },
@@ -310,7 +315,7 @@ export const recordedAnswerHanded = /* @__PURE__ */ Effect.fnUntraced(function* 
     writer,
     userId,
     item,
-    { text: message, clientKey, attachments },
+    { text: message, clientKey, attachments, wroteNow },
     counted,
     asChat,
     heardFrom,
