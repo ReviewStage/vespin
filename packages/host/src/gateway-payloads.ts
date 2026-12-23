@@ -182,7 +182,7 @@ export const GATEWAY_PAYLOAD = {
   readonly [Kind in Exclude<GatewayEventKind, typeof GATEWAY_EVENT.NODE_CHANGED>]: Schema.Top;
 };
 
-type HostEventKind = keyof typeof GATEWAY_PAYLOAD;
+export type HostEventKind = keyof typeof GATEWAY_PAYLOAD;
 
 export type GatewayPayload<Kind extends HostEventKind> = (typeof GATEWAY_PAYLOAD)[Kind]["Type"];
 

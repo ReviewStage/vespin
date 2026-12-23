@@ -4,6 +4,7 @@ import {
   type TerminalPortTicket,
   terminalPortInboundSchema,
 } from "@repo/features/terminal-acts";
+import { GATEWAY_EVENT } from "@repo/gateway";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Effect, Result } from "effect";
@@ -35,7 +36,7 @@ export interface TerminalActsDependencies<Sender> {
     | "terminalAck"
     | "terminalDisconnect"
     | "onTerminalOutput"
-    | "onTerminalState"
+    | "on"
   >;
   ports: TerminalPortSeam<Sender>;
   createId: () => string;
@@ -91,7 +92,7 @@ export function terminalProcedures<Sender>(
   host.onTerminalOutput(({ connectionId, data }) => {
     byConnection.get(connectionId)?.post({ type: TERMINAL_PORT_MESSAGE.OUTPUT, data });
   });
-  host.onTerminalState(({ connectionId, state, code }) => {
+  host.on(GATEWAY_EVENT.TERMINAL_STATE, ({ connectionId, state, code }) => {
     byConnection.get(connectionId)?.post({
       type: TERMINAL_PORT_MESSAGE.STATE,
       state,

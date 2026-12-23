@@ -1,5 +1,6 @@
 import { listedApart } from "@repo/features/tasks-view";
 import {
+  GATEWAY_EVENT,
   type GatewayHost,
   NODE_CAPABILITY_STATUS,
   type NodeCapabilityResult,
@@ -40,7 +41,7 @@ export const wireGateway = /* @__PURE__ */ Effect.fn("client/wireGateway")(funct
     report,
   });
 
-  const stopTasks = host.onTasksChanged((listed) => {
+  const stopTasks = host.on(GATEWAY_EVENT.TASKS_CHANGED, (listed) => {
     const { tasks, lists } = listedApart(listed);
     state.update({ tasks }, lists);
   });
