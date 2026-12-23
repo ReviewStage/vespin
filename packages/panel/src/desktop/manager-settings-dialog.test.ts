@@ -589,7 +589,7 @@ const STANDINGS = Object.fromEntries(
 const CONNECTIONS_STATE: Parameters<typeof handState>[1] = {
   account: signedInAs({ id: READER.userId, email: READER.email, name: READER.name }).account,
   [LIVE_READ.WORKSPACE_MEMBERS]: { [TEAM.id]: { rows: { members: [READER, HEIR] } } },
-  [LIVE_READ.INTEGRATIONS]: { [READER.userId]: { rows: { integrations: STANDINGS } } },
+  [LIVE_READ.INTEGRATIONS]: { [TEAM.id]: { rows: { integrations: STANDINGS } } },
 };
 
 test("a private Manager's owner turning on a second connection while the first is saving keeps both", async () => {
