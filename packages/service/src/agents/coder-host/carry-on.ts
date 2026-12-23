@@ -280,13 +280,7 @@ export const carriedOn = /* @__PURE__ */ Effect.fn("web/carriedOn")(function* (
       const sessionId = yield* hostedStoreOrUnavailable(recordedRuntimeSession(target));
 
       if (sessionId !== undefined) {
-        const reset = yield* agentSessions
-          .reset(sessionId)
-          .pipe(
-            Effect.catchTag("SessionUnreachable", () =>
-              Effect.succeed({ outcome: SESSION_RESET_OUTCOME.FAILED, status: 503 } as const),
-            ),
-          );
+        const reset = yield* agentSessions.reset(sessionId);
 
         if (
           reset.outcome !== SESSION_RESET_OUTCOME.RESET &&

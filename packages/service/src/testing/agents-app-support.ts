@@ -112,7 +112,6 @@ import {
   type ScriptedSessions,
   scriptedHarnessLayer,
 } from "../testing/native-harness-fake.js";
-import { refusedSession } from "../testing/recording-sessions.js";
 import { keepAwakeDetached } from "../testing/session-sandboxes-fake.js";
 import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-config.js";
 import { fixtureAgentImage } from "./agent-image-fake.js";
@@ -257,6 +256,8 @@ function deploymentFor(account: string): string {
   return `deployment for ${account}`;
 }
 
+const UNREACHED = { outcome: SESSION_SEND_OUTCOME.FAILED, status: 502 } as const;
+
 export function fakeAgentSessions(
   options: {
     readonly reachable?: boolean;
@@ -286,20 +287,20 @@ export function fakeAgentSessions(
     authorization: string,
   ): ScriptedSessions & Pick<AgentSessions, "boot"> => ({
     boot: () =>
-      Effect.suspend(() => {
+      Effect.sync(() => {
         if (options.reachable === false) {
-          return Effect.fail(refusedSession());
+          return UNREACHED;
         }
 
         sessions += 1;
         const sessionId = `${NATIVE_SESSION_PREFIX.claude_code}${String(sessions).padStart(22, "0")}`;
         booted.add(sessionId);
 
-        return Effect.succeed({
+        return {
           outcome: SESSION_SEND_OUTCOME.ACCEPTED,
           sessionId,
           up: Effect.succeed(MACHINE_UP.READY),
-        } as const);
+        } as const;
       }),
     answer: (sessionId, _conversationId, line) =>
       Effect.sync(() => {
@@ -310,16 +311,16 @@ export function fakeAgentSessions(
         return outcome;
       }),
     open: (message) =>
-      Effect.suspend(() => {
+      Effect.sync(() => {
         if (options.reachable === false) {
-          return Effect.fail(refusedSession());
+          return UNREACHED;
         }
 
         sessions += 1;
         const sessionId = `${NATIVE_SESSION_PREFIX.claude_code}${String(sessions).padStart(22, "0")}`;
         opened.push({ authorization, message, sessionId });
 
-        return Effect.succeed({ outcome: SESSION_SEND_OUTCOME.ACCEPTED, sessionId });
+        return { outcome: SESSION_SEND_OUTCOME.ACCEPTED, sessionId } as const;
       }),
     send: (sessionId, message) =>
       Effect.sync(() => {
