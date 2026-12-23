@@ -78,6 +78,8 @@ export const conversations = pgTable(
   ],
 );
 
+export const AGENT_CONVERSATION = sql`coalesce(${conversations.parentConversationId}, ${conversations.id})`;
+
 export function turnlessUserLine(table: {
   readonly role: SQLWrapper;
   readonly turnId: SQLWrapper;

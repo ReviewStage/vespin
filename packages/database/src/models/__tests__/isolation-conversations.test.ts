@@ -31,7 +31,13 @@ import {
   type ConversationKind,
   MESSAGE_SENDER,
 } from "../../storage-vocabulary.js";
-import { getTestDB, openAccount, startTask } from "../../testing/index.js";
+import {
+  getTestDB,
+  openAccount,
+  openAgentConversation,
+  openWorkspace,
+  startTask,
+} from "../../testing/index.js";
 import { settleRunnerLostTurns } from "../abandoned-turns.js";
 import { carryOnsUnanswered } from "../agent-carry-ons.js";
 import { markAgentRead } from "../agent-chat-reads.js";
@@ -655,19 +661,12 @@ it.layer(getTestDB())(
       }
 
       const openConversation = Effect.gen(function* () {
-        const db = yield* Database;
-        const userId = `user-${randomUUID()}`;
-        yield* db
-          .insert(user)
-          .values({ id: userId, name: "Test User", email: `${userId}@app.test` });
+        const userId = yield* openAccount;
 
-        const [row] = yield* db
-          .insert(conversations)
-          .values({ userId, kind: CONVERSATION_KIND.AGENT })
-          .returning({ id: conversations.id });
-
-        assert.ok(row);
-        const target: ConversationTarget = { userId, conversationId: row.id };
+        const target: ConversationTarget = {
+          userId,
+          conversationId: yield* openAgentConversation(userId, yield* openWorkspace(userId)),
+        };
 
         return target;
       });
