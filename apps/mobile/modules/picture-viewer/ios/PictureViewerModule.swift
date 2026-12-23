@@ -132,6 +132,8 @@ private let playbackTimeSize: CGFloat = 12
 
 private let playbackTick = CMTime(value: 1, timescale: 30)
 
+private let endedSeconds: Float = 0.5
+
 private let restSeconds: TimeInterval = 3
 
 private let scrubberHeight: CGFloat = 48
@@ -986,6 +988,8 @@ private final class PlaybackBar: UIVisualEffectView {
       button.configuration?.contentInsets = .zero
     }
 
+    timeline.sliderStyle = .thumbless
+    timeline.minimumTrackTintColor = .label
     timeline.accessibilityIdentifier = "picture-viewer-timeline"
     timeline.accessibilityLabel = "Timeline"
     timeline.addAction(UIAction { [weak self] _ in self?.beginScrub() }, for: .touchDown)
@@ -995,7 +999,7 @@ private final class PlaybackBar: UIVisualEffectView {
     for label in [elapsed, remaining] {
       label.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .monospacedDigitSystemFont(ofSize: playbackTimeSize, weight: .regular))
       label.adjustsFontForContentSizeCategory = true
-      label.textColor = .secondaryLabel
+      label.textColor = .label
       label.isAccessibilityElement = false
       label.setContentHuggingPriority(.required, for: .horizontal)
       label.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -1074,10 +1078,7 @@ private final class PlaybackBar: UIVisualEffectView {
     button.configuration?.image = UIImage(systemName: symbol)
   }
 
-  private var ended: Bool {
-    guard let player, let item = player.currentItem else { return false }
-    return player.currentTime() >= item.duration
-  }
+  private var ended: Bool { timeline.isEnabled && timeline.maximumValue - timeline.value < endedSeconds }
 
   private func togglePlay() {
     guard let player else { return }
@@ -1099,10 +1100,11 @@ private final class PlaybackBar: UIVisualEffectView {
   private func beginScrub() {
     resumes = player?.timeControlStatus != .paused
     player?.pause()
+    onActivity()
   }
 
   private func endScrub() {
-    if resumes, timeline.value < timeline.maximumValue { player?.play() }
+    if resumes, !ended { player?.play() }
     resumes = false
     refresh()
   }
@@ -1134,6 +1136,13 @@ private final class PassThroughView: UIView {
   }
 }
 
+private final class PassThroughStack: UIStackView {
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    let hit = super.hitTest(point, with: event)
+    return hit === self ? nil : hit
+  }
+}
+
 final class PictureViewerController: UIPageViewController, UIPageViewControllerDataSource, UIPageViewControllerDelegate, UIGestureRecognizerDelegate {
   private let entries: [PictureEntry]
   private let drag = UIPanGestureRecognizer()
@@ -1144,7 +1153,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   private var shareButton: UIButton?
   private let captionBox = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
   private let captionLabel = UILabel()
-  private let bottomBar = UIStackView()
+  private let bottomBar = PassThroughStack()
   private lazy var playback = PlaybackBar { [weak self] in self?.restLater() }
   private var rest: Task<Void, Never>?
   private var scrubber: PictureScrubber?
@@ -1659,8 +1668,15 @@ private final class PictureZoom: NSObject, UIViewControllerTransitioningDelegate
     }
     page?.alpha = opening ? 0 : 1
 
+    let landing = UIImageView(image: !opening && viewer?.shown?.entry.kind == .video ? drawn?.image : nil)
+    landing.frame = flying.bounds
+    landing.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    landing.alpha = 0
+    flying.addSubview(landing)
+
     let animator = UIViewPropertyAnimator(duration: zoomSeconds, dampingRatio: 0.9) {
       if flies, let from, let to { flying.frame = self.opening ? to : from }
+      landing.alpha = 1
       page?.alpha = self.opening ? 1 : 0
     }
     if flies { flight = (flying, animator) }
