@@ -199,10 +199,6 @@ export type ComposerMenu = {
   readonly switches?: BarMenu["choices"] | undefined;
 };
 
-export function wordsHandedBack(words: string, typed: string): string {
-  return typed.trim() === "" ? words : `${words}\n${typed}`;
-}
-
 export interface ComposerPills {
   readonly field: RefObject<PillFieldHandle | null>;
   readonly onAtWord: (word: CaretAtWord | undefined) => void;

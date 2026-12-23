@@ -47,3 +47,23 @@ export function composerFieldInsets({
     trailing: inline ? FIELD_TRAILING : FIELD_LEADING,
   };
 }
+
+export function wordsHandedBack(words: string, typed: string): string {
+  return typed.trim() === "" ? words : `${words}\n${typed}`;
+}
+
+interface HeldDraft<Picture> {
+  readonly words: string;
+  readonly pictures: readonly Picture[];
+}
+
+export function stashHandedBack<Picture, Stash extends HeldDraft<Picture>>(
+  stash: Stash,
+  sent: HeldDraft<Picture>,
+): Stash {
+  return {
+    ...stash,
+    words: wordsHandedBack(sent.words, stash.words),
+    pictures: [...sent.pictures, ...stash.pictures],
+  };
+}
