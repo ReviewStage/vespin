@@ -1415,6 +1415,20 @@ test("a Manager's start_agent defaults to the member's default model when model 
 
   const sameDefaultStored = await storedStart(owner, sameDefaultWhenOff);
   expect([sameDefaultStored.model, sameDefaultStored.effort]).toEqual([defaultModel, "medium"]);
+
+  const switchRefusedWhenOff = await call(
+    AGENT_TOOL.UPDATE_AGENT,
+    {
+      agentId: sameDefaultStored.id,
+      model: OPUS,
+      effort: "low",
+    },
+    "manager-update-model-when-off",
+  );
+
+  expect(switchRefusedWhenOff.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+  expect(switchRefusedWhenOff.reason).toContain("Let Managers pick another model");
+  expect(switchRefusedWhenOff.reason).toContain(defaultModel);
 });
 
 test("a Manager's create_task, start_agent, and create_manager each record the member's chat message it names, refuse unnamed calls on a multi-message turn, accept none, and a coding agent's record none", async () => {

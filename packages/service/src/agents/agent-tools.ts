@@ -2545,11 +2545,11 @@ interface StartValues {
   readonly runsOn: typeof START_RUNS_ON.Type | undefined;
 }
 
-function managersPickModelRefusal(defaultChoice: ModelChoice): string {
+function managersPickModelRefusal(defaultChoice: ModelChoice, lead: string): string {
   return (
-    `Not started: the member turned off "Let Managers pick another model", so agents you start ` +
-    `must use their default model (${defaultChoice.model}, effort ${defaultChoice.effort}). ` +
-    "Leave model and effort out to use it."
+    `${lead}: the member turned off "Let Managers pick another model", so agents must use ` +
+    `their default model (${defaultChoice.model}, effort ${defaultChoice.effort}).` +
+    (lead === "Not started" ? " Leave model and effort out to use it." : "")
   );
 }
 
@@ -2732,27 +2732,37 @@ export function runStartAgent(
         return agentToolRejected(landing.failure);
       }
 
-      if (calling?.kind === AGENT_KIND.MANAGER && asked.success.model !== undefined) {
+      let managerDefaultModel: string | undefined;
+
+      if (calling?.kind === AGENT_KIND.MANAGER) {
         const workspaceId = callerWorkspaceId(caller);
-        const preferences = yield* readMemberPreferences(userId, workspaceId);
 
-        const managersPickModel =
-          preferences?.preferences.managersPickModel ?? APP_SETTING_DEFAULTS.managersPickModel;
+        if (asked.success.model !== undefined) {
+          const preferences = yield* readMemberPreferences(userId, workspaceId);
 
-        if (!managersPickModel) {
-          const defaultChoice = yield* accountModelChoices(userId, workspaceId).pipe(
-            Effect.map((choices) => choices.defaultChoice),
-            Effect.catch(() => Effect.succeed(preferences?.agent)),
-          );
+          const managersPickModel =
+            preferences?.preferences.managersPickModel ?? APP_SETTING_DEFAULTS.managersPickModel;
 
-          if (defaultChoice !== undefined && asked.success.model !== defaultChoice.model) {
-            return agentToolRejected(managersPickModelRefusal(defaultChoice));
+          if (!managersPickModel) {
+            const defaultChoice = yield* accountModelChoices(userId, workspaceId).pipe(
+              Effect.map((choices) => choices.defaultChoice),
+              Effect.catch(() => Effect.succeed(preferences?.agent)),
+            );
+
+            if (defaultChoice !== undefined && asked.success.model !== defaultChoice.model) {
+              return agentToolRejected(managersPickModelRefusal(defaultChoice, "Not started"));
+            }
           }
+        } else if (landing === undefined) {
+          managerDefaultModel = yield* accountModelChoices(userId, workspaceId).pipe(
+            Effect.map((choices) => choices.defaultChoice.model),
+            Effect.catch(() => Effect.succeed(undefined)),
+          );
         }
       }
 
       const modeRefused = startModeRefusal(
-        choice?.model ?? landing?.success.model,
+        choice?.model ?? landing?.success.model ?? managerDefaultModel,
         permissionMode,
         asked.success.permissionMode === undefined,
       );
@@ -3474,7 +3484,26 @@ export function runUpdateAgent(
       );
 
       if (Result.isFailure(choices)) return agentToolRejected(UPDATE_AGENT_REFUSAL.UNAVAILABLE);
-      const { offered } = choices.success;
+      const { offered, defaultChoice } = choices.success;
+
+      if (
+        callerAgent(caller)?.kind === AGENT_KIND.MANAGER &&
+        model !== undefined &&
+        model !== found.success.agent.model &&
+        model !== defaultChoice.model
+      ) {
+        const preferences = yield* readMemberPreferences(
+          callerUserId(caller),
+          found.success.agent.organizationId,
+        );
+
+        const managersPickModel =
+          preferences?.preferences.managersPickModel ?? APP_SETTING_DEFAULTS.managersPickModel;
+
+        if (!managersPickModel) {
+          return agentToolRejected(managersPickModelRefusal(defaultChoice, UPDATE_CHOICE_LEAD));
+        }
+      }
 
       const asked =
         model === undefined || effort === undefined
