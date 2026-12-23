@@ -778,7 +778,7 @@ export function ThreadComposer({
       })),
     onNote: setPictureNote,
     bounds: MESSAGE_PICTURES,
-    scope: answer.itemId,
+    scope: answer.item.id,
   });
 
   const pasteText = (words: string): boolean => {
