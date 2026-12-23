@@ -9,6 +9,8 @@ import {
   RunnerTranscriptSubkeysSchema,
 } from "./protocol.js";
 
+const TRANSCRIPT_TIMEOUT_MS = 90_000;
+
 const decodePage = Schema.decodeUnknownSync(RunnerTranscriptPageSchema);
 const decodeSessions = Schema.decodeUnknownSync(RunnerTranscriptSessionsSchema);
 const decodeSubkeys = Schema.decodeUnknownSync(RunnerTranscriptSubkeysSchema);
@@ -34,6 +36,7 @@ export function transcriptStore(
         "content-type": "application/json",
       },
       body: JSON.stringify(call),
+      signal: AbortSignal.timeout(TRANSCRIPT_TIMEOUT_MS),
     });
 
     if (!response.ok) throw new Error(`The transcript store answered ${response.status}`);

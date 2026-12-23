@@ -14,6 +14,7 @@ const POSTHOG_DEFAULT_HOST = "https://us.i.posthog.com";
 const POSTHOG_CAPTURE_PATH = "/i/v0/e/";
 
 const POSTHOG_TIMEOUT_MS = 5_000;
+const RESEND_TIMEOUT_MS = 15_000;
 
 const RATE_LIMIT = {
   WINDOW_MS: 10 * 60_000,
@@ -459,6 +460,7 @@ export async function POST(request) {
         "content-type": "application/json",
       },
       body: JSON.stringify(mailBody),
+      signal: AbortSignal.timeout(RESEND_TIMEOUT_MS),
     });
   } catch {
     console.error("Feedback forwarding did not reach the mail service");
