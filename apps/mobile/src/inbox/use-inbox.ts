@@ -675,7 +675,6 @@ export function useInboxActs(): {
   ) => void;
   readonly remind: (itemId: string, until: number | null, messageId?: string) => void;
   readonly resolve: (item: InboxFields) => void;
-  readonly markMany: (items: readonly InboxRow[], unread: boolean) => void;
   readonly readEach: (items: readonly InboxRow[]) => void;
   readonly remindMany: (itemIds: readonly string[], until: number | null) => void;
   readonly resolveMany: (items: readonly InboxFields[]) => void;
@@ -748,42 +747,6 @@ export function useInboxActs(): {
           },
         },
       );
-    };
-
-    const markState = (items: readonly InboxRow[], unread: boolean) => {
-      if (items.length === 0) return;
-      const itemIds = items.map((item) => item.id);
-
-      if (unread) for (const itemId of itemIds) UNREAD_HOLDS.holdUnread(itemId);
-      let pending = itemIds;
-      let marked = 0;
-      write(
-        () =>
-          Promise.all(
-            pending.map((itemId) =>
-              Promise.resolve(acts[ACT_KIND.AGENTS_INBOX_READ_STATE]({ itemId, unread })).then(
-                (answer) => !("failure" in answer),
-                () => false,
-              ),
-            ),
-          ).then((landed) => {
-            marked += landed.filter(Boolean).length;
-            pending = pending.filter((_, at) => landed[at] !== true);
-
-            return pending.length;
-          }),
-        {
-          refused: (left) => (left === 0 ? undefined : markedNote(unread, marked, left)),
-          retry: true,
-          subject: itemIds.map((id) => ({ kind: WRITE_SUBJECT.THREAD_READ, id })),
-          went: BUZZ.SUCCESS,
-        },
-      );
-    };
-
-    const markMany = (items: readonly InboxRow[], unread: boolean) => {
-      if (!unread) nodRead(items);
-      markState(items, unread);
     };
 
     return {
@@ -863,10 +826,37 @@ export function useInboxActs(): {
           if (!went) withdraw();
         });
       },
-      markMany,
       readEach: (items) => {
         nodRead(items);
-        markState(items.filter(isUnread), false);
+        const itemIds = items.filter(isUnread).map((item) => item.id);
+
+        if (itemIds.length === 0) return;
+        let pending = itemIds;
+        let marked = 0;
+        write(
+          () =>
+            Promise.all(
+              pending.map((itemId) =>
+                Promise.resolve(
+                  acts[ACT_KIND.AGENTS_INBOX_READ_STATE]({ itemId, unread: false }),
+                ).then(
+                  (answer) => !("failure" in answer),
+                  () => false,
+                ),
+              ),
+            ).then((landed) => {
+              marked += landed.filter(Boolean).length;
+              pending = pending.filter((_, at) => landed[at] !== true);
+
+              return pending.length;
+            }),
+          {
+            refused: (left) => (left === 0 ? undefined : markedNote(false, marked, left)),
+            retry: true,
+            subject: itemIds.map((id) => ({ kind: WRITE_SUBJECT.THREAD_READ, id })),
+            went: BUZZ.SUCCESS,
+          },
+        );
       },
       remindMany: (itemIds, until) => {
         if (itemIds.length === 0) return;
