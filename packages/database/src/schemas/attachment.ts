@@ -283,5 +283,12 @@ export const descriptionComment = pgTable(
     uniqueIndex("description_comment_client_key")
       .on(table.workspaceId, table.clientKey)
       .where(sql`${table.clientKey} is not null`),
+    index("description_comment_agent_id")
+      .on(table.agentId)
+      .where(sql`${table.agentId} is not null`),
+    index("description_comment_asked_agent_id")
+      .on(table.askedAgentId)
+      .where(sql`${table.askedAgentId} is not null`),
+    index("description_comment_user_id").on(table.userId).where(sql`${table.userId} is not null`),
   ],
 );

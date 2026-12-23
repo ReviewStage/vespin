@@ -204,6 +204,22 @@ export const agentTable = pgTable(
     uniqueIndex("agent_chief_of_staff")
       .on(table.organizationId, table.servesUserId)
       .where(sql`${table.managerRole} = ${literal(MANAGER_ROLE.CHIEF_OF_STAFF)}`),
+    index("agent_automation_id")
+      .on(table.automationId)
+      .where(sql`${table.automationId} is not null`),
+    index("agent_serves_user_id")
+      .on(table.servesUserId)
+      .where(sql`${table.servesUserId} is not null`),
+    index("agent_started_by_agent_id")
+      .on(table.startedByAgentId)
+      .where(sql`${table.startedByAgentId} is not null`),
+    index("agent_subscription_id")
+      .on(table.subscriptionId)
+      .where(sql`${table.subscriptionId} is not null`),
+    index("agent_target_device_id")
+      .on(table.targetDeviceId)
+      .where(sql`${table.targetDeviceId} is not null`),
+    index("agent_device_id").on(table.deviceId).where(sql`${table.deviceId} is not null`),
   ],
 );
 

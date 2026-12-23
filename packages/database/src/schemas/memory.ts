@@ -26,6 +26,7 @@ export const memory = pgTable(
     index("memory_agent").on(table.agentId).where(sql`${table.agentId} is not null`),
     index("memory_manager").on(table.managerId).where(sql`${table.managerId} is not null`),
     index("memory_search").using("gin", table.search),
+    index("memory_user_id").on(table.userId).where(sql`${table.userId} is not null`),
   ],
 );
 

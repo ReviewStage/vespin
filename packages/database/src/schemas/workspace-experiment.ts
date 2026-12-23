@@ -3,7 +3,8 @@ import type {
   RetiredWorkspaceExperiment,
   WorkspaceExperiment,
 } from "@repo/settings";
-import { boolean, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { boolean, index, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { organization, user } from "./auth.js";
 
@@ -20,5 +21,10 @@ export const workspaceExperiment = pgTable(
     changedBy: text("changed_by").references(() => user.id, { onDelete: "set null" }),
     changedAt: timestamptz("changed_at").notNull(),
   },
-  (table) => [primaryKey({ columns: [table.organizationId, table.experiment] })],
+  (table) => [
+    primaryKey({ columns: [table.organizationId, table.experiment] }),
+    index("workspace_experiment_changed_by")
+      .on(table.changedBy)
+      .where(sql`${table.changedBy} is not null`),
+  ],
 );

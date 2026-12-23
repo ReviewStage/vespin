@@ -342,6 +342,7 @@ export const invitation = pgTable(
   (table) => [
     index("invitation_organizationId_idx").on(table.organizationId),
     index("invitation_email_idx").on(table.email),
+    index("invitation_inviter_id").on(table.inviterId),
   ],
 );
 

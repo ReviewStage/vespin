@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { index, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { organization, user } from "./auth.js";
 
@@ -21,5 +21,8 @@ export const workspaceUncheckedAppRepository = pgTable(
       table.organizationId,
       sql`lower(${table.repository})`,
     ),
+    index("workspace_unchecked_app_repository_unchecked_by_user_id")
+      .on(table.uncheckedByUserId)
+      .where(sql`${table.uncheckedByUserId} is not null`),
   ],
 );

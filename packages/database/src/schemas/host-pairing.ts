@@ -1,4 +1,5 @@
 import type { DeviceArch, DevicePlatform } from "@repo/features/device-agent-wire";
+import { sql } from "drizzle-orm";
 import { index, integer, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
@@ -35,6 +36,7 @@ export const hostPairing = pgTable(
     uniqueIndex("host_pairing_user_code").on(table.userCode),
     index("host_pairing_expires_at").on(table.expiresAt),
     index("host_pairing_device").on(table.deviceId),
+    index("host_pairing_user_id").on(table.userId).where(sql`${table.userId} is not null`),
   ],
 );
 

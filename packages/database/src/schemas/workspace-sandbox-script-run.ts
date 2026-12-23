@@ -1,5 +1,5 @@
 import type { CloudSetupScript } from "@repo/features/workspace-sandbox-setup-wire";
-import { integer, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
+import { index, integer, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization } from "./auth.js";
@@ -23,5 +23,6 @@ export const workspaceSandboxScriptRun = pgTable(
     unique("workspace_sandbox_script_run_organization_script_repository")
       .on(table.organizationId, table.script, table.repository)
       .nullsNotDistinct(),
+    index("workspace_sandbox_script_run_agent_id").on(table.agentId),
   ],
 );

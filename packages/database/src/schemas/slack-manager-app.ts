@@ -45,5 +45,8 @@ export const slackManagerApp = pgTable(
       "slack_manager_app_install_whole",
       sql`num_nonnulls(${t.sealedBotToken}, ${t.botUserId}, ${t.botId}, ${t.botScopes}) = case when ${t.state} = ${literal(SLACK_MANAGER_APP_STATE.INSTALLED)} then 4 else 0 end`,
     ),
+    index("slack_manager_app_created_by_user_id")
+      .on(t.createdByUserId)
+      .where(sql`${t.createdByUserId} is not null`),
   ],
 );

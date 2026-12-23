@@ -73,6 +73,12 @@ export const automation = pgTable(
     index("automation_next_run").on(table.nextRunAt).where(sql`${table.nextRunAt} is not null`),
     index("automation_trigger_kind").on(table.triggerKind),
     index("automation_org_scope_created").on(table.organizationId, table.scope, table.createdAt),
+    index("automation_private_manager_id")
+      .on(table.privateManagerId)
+      .where(sql`${table.privateManagerId} is not null`),
+    index("automation_target_agent_id")
+      .on(table.targetAgentId)
+      .where(sql`${table.targetAgentId} is not null`),
   ],
 );
 
@@ -119,5 +125,10 @@ export const automationRun = pgTable(
       .on(table.automationId, table.settledAt)
       .where(sql`${table.claimedAt} is not null`),
     index("automation_run_retry_of").on(table.retryOf).where(sql`${table.retryOf} is not null`),
+    index("automation_run_agent_id").on(table.agentId).where(sql`${table.agentId} is not null`),
+    index("automation_run_claimed_agent_id")
+      .on(table.claimedAgentId)
+      .where(sql`${table.claimedAgentId} is not null`),
+    index("automation_run_user_id").on(table.userId),
   ],
 );
