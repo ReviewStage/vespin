@@ -309,7 +309,7 @@ const writeResult = SqlSchema.findAll({
       db
         .update(command)
         .set({ result, settledAt: now })
-        .where(commandUnsettled(FAMILY, { userId, id }))
+        .where(and(commandUnsettled(FAMILY, { userId, id }), isNull(command.result)))
         .returning({ id: command.id }),
     ),
 });
@@ -326,6 +326,7 @@ const writeRecording = SqlSchema.findAll({
           and(
             commandUnsettled(FAMILY, { userId, id }),
             eq(command.kind, MACHINE_COMMAND_KIND.COMPUTER),
+            isNull(command.result),
           ),
         )
         .returning({ id: command.id }),
