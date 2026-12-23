@@ -34,7 +34,13 @@ function ContinuedGutter({
   later: LaterMark | undefined;
   sentAt: number | undefined;
 }): React.JSX.Element | null {
-  if (later !== undefined) return <ReminderGlyph />;
+  if (later !== undefined) {
+    return (
+      <span className="inline-flex h-lh items-center text-body leading-reading">
+        <ReminderGlyph />
+      </span>
+    );
+  }
 
   if (sentAt === undefined) return null;
 
@@ -47,7 +53,7 @@ function ContinuedGutter({
 
 function PinnedLine({ words, by }: { words: string; by: ReactNode }): React.JSX.Element {
   return (
-    <span className="ui-channel-message-pinned flex min-w-0 basis-full items-center gap-icon-gap-compact ps-channel-text text-caption text-muted-foreground [&_svg]:size-ui-12 [&_svg]:flex-none [&_svg]:text-attention">
+    <span className="ui-channel-message-pinned flex min-w-0 basis-full items-center gap-icon-gap-compact ps-channel-text text-caption text-muted-foreground [&_svg]:size-caption-glyph [&_svg]:flex-none [&_svg]:text-attention">
       <GLYPH.PIN aria-hidden="true" />
       <OneLine>{words}</OneLine>
       {by}
@@ -241,7 +247,7 @@ export function ThreadReplies({
             </span>
           ) : (
             <>
-              <span className="ui-thread-replies-count flex flex-none items-center gap-icon-gap-compact font-ui-semibold text-accent-ink [&_svg]:size-ui-12">
+              <span className="ui-thread-replies-count flex flex-none items-center gap-icon-gap-compact font-ui-semibold text-accent-ink [&_svg]:size-caption-glyph">
                 {showDraft && count === 0 ? (
                   <>
                     <span className="sr-only">{`${CHAT_THREAD_WORDS.REPLY}, `}</span>

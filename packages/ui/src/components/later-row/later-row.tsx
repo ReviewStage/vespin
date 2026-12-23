@@ -80,7 +80,7 @@ function LaterWhen({ row, now }: { row: LaterKnownRow; now: number }): ReactNode
     return <ReminderDue at={remindAt} now={now} />;
 
   return (
-    <span className="ui-later-when inline-flex items-center gap-icon-gap-compact text-caption font-ui-semibold text-attention [&_svg]:size-ui-12">
+    <span className="ui-later-when inline-flex items-center gap-icon-gap-compact text-caption font-ui-semibold text-attention [&_svg]:size-caption-glyph">
       <GLYPH.TIME aria-hidden="true" />
       <ReplayUnmask>{LATER_SECTION_LABEL[LATER_FILTER.OVERDUE]}</ReplayUnmask>
       <Time

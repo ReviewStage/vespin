@@ -175,7 +175,7 @@ export interface ChoiceListSettled<Value extends string> extends ChoiceListBase<
 function PickedCheck({ className }: { className: string }): React.JSX.Element {
   return (
     <Check
-      className={cn("ui-choice-check size-3 align-[-1px]", className)}
+      className={cn("ui-choice-check size-caption-glyph align-[-0.125em]", className)}
       strokeWidth={ICON_STROKE_WIDTH}
       aria-hidden="true"
       focusable="false"

@@ -31,7 +31,7 @@ const PICKER =
   "ui-code-card-picker group/picker flex min-w-0 items-center m-0 p-0 [border:0] rounded-ui-6 bg-transparent text-inherit [font:inherit] cursor-press transition-colors duration-(--ui-duration-hover) ease-plain hover:text-foreground focus-visible:text-foreground aria-expanded:text-foreground";
 
 const PICKER_CHEVRON =
-  "ui-code-card-picker-chevron ms-0.5 inline-flex flex-none opacity-0 transition-opacity duration-(--ui-duration-hover) ease-plain group-hover/picker:opacity-100 group-focus-visible/picker:opacity-100 group-aria-expanded/picker:opacity-100 [&>svg]:size-icon-12";
+  "ui-code-card-picker-chevron ms-0.5 inline-flex flex-none opacity-0 transition-opacity duration-(--ui-duration-hover) ease-plain group-hover/picker:opacity-100 group-focus-visible/picker:opacity-100 group-aria-expanded/picker:opacity-100 [&>svg]:size-caption-glyph";
 
 function TitleWords({ glyph, title }: { glyph: ReactNode; title: ReactNode }): ReactNode {
   return (

@@ -45,7 +45,7 @@ export function ReminderMark({
   onRemove?: (() => void) | undefined;
 }): React.JSX.Element {
   return (
-    <span className="ui-reminder-mark inline-flex min-w-0 flex-none items-center gap-icon-gap-compact text-caption [&_svg]:size-ui-12">
+    <span className="ui-reminder-mark inline-flex min-w-0 flex-none items-center gap-icon-gap-compact text-caption [&_svg]:size-caption-glyph">
       <span className={`inline-flex items-center gap-icon-gap-compact ${MARK_INK[tone]}`}>
         <GLYPH.TIME aria-hidden="true" />
         <ReplayUnmask>{REMIND_WORDS.DUE}</ReplayUnmask>
@@ -89,7 +89,7 @@ export function LaterMarkShown({ mark }: { mark: LaterMark }): React.JSX.Element
   const onRemove = mark.standing === LATER_MARK.SET_ASIDE ? undefined : mark.onRemove;
 
   return (
-    <span className="ui-later-mark inline-flex min-w-0 flex-none items-center gap-icon-gap-compact text-caption [&_svg]:size-ui-12">
+    <span className="ui-later-mark inline-flex min-w-0 flex-none items-center gap-icon-gap-compact text-caption [&_svg]:size-caption-glyph">
       <span className={`inline-flex items-center gap-icon-gap-compact ${MARK_INK[tone]}`}>
         <GLYPH.TIME aria-hidden="true" />
         <ReplayUnmask>
@@ -117,7 +117,7 @@ export function LaterMarkShown({ mark }: { mark: LaterMark }): React.JSX.Element
 
 export function ReminderGlyph(): React.JSX.Element {
   return (
-    <span className="ui-reminder-glyph inline-flex items-center text-muted-foreground [&_svg]:size-ui-12">
+    <span className="ui-reminder-glyph inline-flex items-center text-muted-foreground [&_svg]:size-caption-glyph">
       <GLYPH.TIME aria-hidden="true" />
       <VisuallyHidden>
         <ReplayUnmask>{LATER_WORDS.LATER}</ReplayUnmask>
