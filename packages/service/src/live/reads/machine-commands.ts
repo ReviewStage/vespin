@@ -1,10 +1,13 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
-import { machineCommand } from "@repo/database/schemas/machine-command";
+import { COMMAND_FAMILY, command } from "@repo/database/schemas/command";
 import { TOPIC } from "@repo/database/sync/notification";
-import { machineCommandSync } from "@repo/database/sync/tables";
+import { commandSync } from "@repo/database/sync/tables";
 import { MACHINE_COMMANDS_READ } from "@repo/features/machine-command-live";
-import { machineCommandKindsRead } from "@repo/features/machine-command-wire";
+import {
+  type MachineCommandKind,
+  machineCommandKindsRead,
+} from "@repo/features/machine-command-wire";
 import { and, eq, inArray, isNull, not, or, type SQL, sql } from "drizzle-orm";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { bindLiveRead, columnAs, liveRowsStatement, WATCHED_LOOK } from "../live-read-binding.js";
@@ -18,10 +21,11 @@ interface CommandsParams {
 function commandScope({ kinds, device }: CommandsParams): SQL {
   return (
     and(
+      eq(command.family, COMMAND_FAMILY.MACHINE_COMMAND),
       device === ""
-        ? isNull(machineCommand.deviceId)
-        : or(isNull(machineCommand.deviceId), eq(machineCommand.deviceId, device)),
-      inArray(machineCommand.kind, machineCommandKindsRead(kinds)),
+        ? isNull(command.deviceId)
+        : or(isNull(command.deviceId), eq(command.deviceId, device)),
+      inArray(command.kind, machineCommandKindsRead(kinds)),
     ) ?? sql`false`
   );
 }
@@ -29,13 +33,10 @@ function commandScope({ kinds, device }: CommandsParams): SQL {
 function outOfScope(params: CommandsParams, moved: SyncMoved) {
   return liveStatementOf(
     queryBuilder
-      .select({ id: machineCommand.id })
-      .from(machineCommand)
+      .select({ id: command.id })
+      .from(command)
       .where(
-        and(
-          liveKeysIn(machineCommand.id, moved.keys(machineCommandSync, machineCommand.id)),
-          not(commandScope(params)),
-        ),
+        and(liveKeysIn(command.id, moved.keys(commandSync, command.id)), not(commandScope(params))),
       ),
   );
 }
@@ -46,22 +47,22 @@ function commandsStatement(params: CommandsParams, narrowed?: SQL) {
     {
       ordered: false,
       columns: {
-        id: machineCommand.id,
-        kind: machineCommand.kind,
-        command: columnAs<string>(machineCommand.command),
-        timeoutSeconds: machineCommand.timeoutSeconds,
+        id: command.id,
+        kind: columnAs<MachineCommandKind>(command.kind),
+        command: columnAs<string>(command.command),
+        timeoutSeconds: columnAs<number>(command.timeoutSeconds),
       },
-      instants: { queuedAt: machineCommand.queuedAt },
+      instants: { queuedAt: command.createdAt },
     },
     (selection) =>
       queryBuilder
         .select(selection)
-        .from(machineCommand)
+        .from(command)
         .where(
           and(
-            eq(machineCommand.userId, params.userId),
+            eq(command.userId, params.userId),
             commandScope(params),
-            isNull(machineCommand.claimedAt),
+            isNull(command.claimedAt),
             narrowed,
           ),
         ),
@@ -69,18 +70,18 @@ function commandsStatement(params: CommandsParams, narrowed?: SQL) {
 }
 
 export const machineCommandsRead = bindLiveRead(MACHINE_COMMANDS_READ, {
-  reads: [machineCommandSync],
+  reads: [commandSync],
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
   statements: (params) => ({ commands: commandsStatement(params) }),
   delta: {
     whole: [],
     anyTopic: [],
-    own: { commands: machineCommandSync },
+    own: { commands: commandSync },
     withheld: (params, moved) => ({ commands: outOfScope(params, moved) }),
     statements: (params, moved) => ({
       commands: commandsStatement(
         params,
-        liveKeysIn(machineCommand.id, moved.keys(machineCommandSync, machineCommand.id)),
+        liveKeysIn(command.id, moved.keys(commandSync, command.id)),
       ),
     }),
   },

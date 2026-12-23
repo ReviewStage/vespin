@@ -27,9 +27,10 @@ import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { TXID_RETURNING } from "../core/txid.js";
+import { COMMAND_FAMILY, command } from "../schemas/command.js";
 import { device } from "../schemas/device.js";
-import { machineCommand } from "../schemas/machine-command.js";
 import { machineCommandAsk } from "../schemas/machine-command-ask.js";
+import { commandOwned } from "./command-queue.js";
 import { changeMachine } from "./device-store.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
@@ -72,22 +73,21 @@ const insertAsk = SqlSchema.findAll({
         .select((qb) =>
           qb
             .select({
-              id: sql<string>`${machineCommand.id}`.as("id"),
-              userId: sql<string>`${machineCommand.userId}`.as("user_id"),
+              id: sql<string>`${command.id}`.as("id"),
+              userId: sql<string>`${command.userId}`.as("user_id"),
               deviceId: sql<string>`${device.id}`.as("device_id"),
-              agentId: sql<string | null>`${machineCommand.agentId}`.as("agent_id"),
+              agentId: sql<string | null>`${command.agentId}`.as("agent_id"),
               subject: sql<MachineAskSubject>`${JSON.stringify(row.subject)}::jsonb`.as("subject"),
               askedAt: sql<Date>`${row.now}::timestamptz`.as("asked_at"),
               expiresAt: sql<Date>`${row.expiresAt}::timestamptz`.as("expires_at"),
             })
-            .from(machineCommand)
+            .from(command)
             .innerJoin(device, eq(device.id, row.deviceId))
             .where(
               and(
-                eq(machineCommand.id, row.id),
-                eq(machineCommand.userId, row.userId),
-                isNotNull(machineCommand.claimedAt),
-                or(isNull(machineCommand.deviceId), eq(machineCommand.deviceId, device.id)),
+                commandOwned(COMMAND_FAMILY.MACHINE_COMMAND, row),
+                isNotNull(command.claimedAt),
+                or(isNull(command.deviceId), eq(command.deviceId, device.id)),
                 eq(device.userId, row.userId),
                 isNull(device.removedAt),
               ),

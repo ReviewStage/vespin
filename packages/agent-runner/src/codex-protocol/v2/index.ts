@@ -741,7 +741,6 @@ export type { WindowsSandboxSetupMode } from "./WindowsSandboxSetupMode.js";
 export type { WindowsSandboxSetupStartParams } from "./WindowsSandboxSetupStartParams.js";
 export type { WindowsSandboxSetupStartResponse } from "./WindowsSandboxSetupStartResponse.js";
 export type { WindowsWorldWritableWarningNotification } from "./WindowsWorldWritableWarningNotification.js";
-export type { WorkspaceAnnouncement } from "./WorkspaceAnnouncement.js";
 export type { WorkspaceMessage } from "./WorkspaceMessage.js";
 export type { WorkspaceMessageType } from "./WorkspaceMessageType.js";
 export type { WorkspaceRouting } from "./WorkspaceRouting.js";

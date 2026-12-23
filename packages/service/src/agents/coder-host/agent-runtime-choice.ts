@@ -76,7 +76,7 @@ import {
   keyReachedFrom,
   previewKeysOf,
 } from "../../accounts/own-api-key.js";
-import { refreshStalePlanUsage, usageDue } from "../../accounts/plan-usage-refresh.js";
+import { refreshStalePlanUsage, usageStale } from "../../accounts/plan-usage-refresh.js";
 import {
   HostedEnvironment,
   type HostedEnvironmentValues,
@@ -661,11 +661,11 @@ function plansToRead(ordered: readonly ProviderKeyRow[], now: number): readonly 
   const toRead: ProviderKeyRow[] = [];
 
   for (const row of ordered) {
-    const due = usageDue(row, now);
+    const stale = usageStale(row, now);
 
-    if (!due && hasRoom(row, now)) break;
+    if (!stale && hasRoom(row, now)) break;
 
-    if (due && !UNUSABLE_STATUS.has(row.status)) toRead.push(row);
+    if (stale && !UNUSABLE_STATUS.has(row.status)) toRead.push(row);
   }
 
   return toRead;

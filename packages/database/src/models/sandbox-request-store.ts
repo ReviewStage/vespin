@@ -9,12 +9,20 @@ import {
   sandboxOutcomeSchema,
   sandboxRequestSchema,
 } from "@repo/features/sandbox-request-wire";
-import { and, asc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Redacted, Result, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { COMMAND_FAMILY, type CommandFamily, command } from "../schemas/command.js";
 import { device } from "../schemas/device.js";
-import { sandboxRequest } from "../schemas/device-agent.js";
+import {
+  commandClaimable,
+  commandOwned,
+  commandUnsettled,
+  commandWaiting,
+  deleteCommand,
+  deleteExpiredCommands,
+} from "./command-queue.js";
 import {
   type KeyRing,
   openSandboxRequestArgs,
@@ -25,6 +33,8 @@ import {
 } from "./provider-key-seal.js";
 
 type SandboxRequestEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
+
+const FAMILY = COMMAND_FAMILY.SANDBOX_REQUEST;
 
 const KindSchema = Schema.Literals(SANDBOX_REQUEST_KINDS);
 
@@ -69,12 +79,8 @@ const DeviceRowKeySchema = Schema.Struct({
   id: Schema.String,
 });
 
-function requestWaiting(userId: string, deviceId: string) {
-  return and(
-    eq(sandboxRequest.userId, userId),
-    eq(sandboxRequest.deviceId, deviceId),
-    isNull(sandboxRequest.claimedAt),
-  );
+function onDevice(userId: string, deviceId: string) {
+  return and(eq(command.userId, userId), eq(command.deviceId, deviceId));
 }
 
 const insertRequest = SqlSchema.findAll({
@@ -89,11 +95,12 @@ const insertRequest = SqlSchema.findAll({
   execute: ({ userId, deviceId, id, sandboxName, kind, sealedArgs, now }) =>
     Database.use((db) =>
       db
-        .insert(sandboxRequest)
+        .insert(command)
         .select((qb) =>
           qb
             .select({
               id: sql<string>`${id}::uuid`.as("id"),
+              family: sql<CommandFamily>`${FAMILY}`.as("family"),
               userId: sql<string>`${device.userId}`.as("user_id"),
               deviceId: sql<string>`${device.id}`.as("device_id"),
               sandboxName: sql<string>`${sandboxName}`.as("sandbox_name"),
@@ -107,7 +114,7 @@ const insertRequest = SqlSchema.findAll({
               and(eq(device.id, deviceId), eq(device.userId, userId), isNull(device.removedAt)),
             ),
         )
-        .returning({ id: sandboxRequest.id }),
+        .returning({ id: command.id }),
     ),
 });
 
@@ -118,18 +125,18 @@ const findWaiting = SqlSchema.findAll({
     Database.use((db) =>
       db
         .select({
-          id: sandboxRequest.id,
-          sandboxName: sandboxRequest.sandboxName,
-          kind: sandboxRequest.kind,
+          id: command.id,
+          sandboxName: command.sandboxName,
+          kind: command.kind,
         })
-        .from(sandboxRequest)
+        .from(command)
         .where(
-          and(
-            requestWaiting(userId, deviceId),
-            inArray(sandboxRequest.kind, SANDBOX_REQUEST_KINDS),
+          commandWaiting(
+            FAMILY,
+            and(onDevice(userId, deviceId), inArray(command.kind, SANDBOX_REQUEST_KINDS)),
           ),
         )
-        .orderBy(asc(sandboxRequest.createdAt)),
+        .orderBy(asc(command.createdAt)),
     ),
 });
 
@@ -139,15 +146,15 @@ const claimRequest = SqlSchema.findOneOption({
   execute: ({ userId, deviceId, id, now }) =>
     Database.use((db) =>
       db
-        .update(sandboxRequest)
+        .update(command)
         .set({ claimedAt: now })
-        .where(and(eq(sandboxRequest.id, id), requestWaiting(userId, deviceId)))
+        .where(commandClaimable(FAMILY, and(eq(command.id, id), onDevice(userId, deviceId))))
         .returning({
-          id: sandboxRequest.id,
-          sandboxName: sandboxRequest.sandboxName,
-          kind: sandboxRequest.kind,
-          deviceId: sandboxRequest.deviceId,
-          sealed: sandboxRequest.sealedArgs,
+          id: command.id,
+          sandboxName: command.sandboxName,
+          kind: command.kind,
+          deviceId: command.deviceId,
+          sealed: command.sealedArgs,
         }),
     ),
 });
@@ -163,22 +170,19 @@ const writeOutcome = SqlSchema.findAll({
   execute: ({ userId, deviceId, id, answering, sealedOutcome, now }) =>
     Database.use((db) =>
       db
-        .update(sandboxRequest)
-        .set({ answeredAt: now, sealedOutcome })
+        .update(command)
+        .set({ settledAt: now, sealedOutcome })
         .where(
           and(
-            eq(sandboxRequest.id, id),
-            eq(sandboxRequest.userId, userId),
-            eq(sandboxRequest.deviceId, deviceId),
-            isNotNull(sandboxRequest.claimedAt),
-            isNull(sandboxRequest.answeredAt),
-            answering === null ? undefined : eq(sandboxRequest.kind, answering),
+            commandUnsettled(FAMILY, { userId, id }),
+            eq(command.deviceId, deviceId),
+            answering === null ? undefined : eq(command.kind, answering),
           ),
         )
         .returning({
-          id: sandboxRequest.id,
-          sandboxName: sandboxRequest.sandboxName,
-          kind: sandboxRequest.kind,
+          id: command.id,
+          sandboxName: command.sandboxName,
+          kind: command.kind,
         }),
     ),
 });
@@ -189,31 +193,15 @@ const takeOutcome = SqlSchema.findOneOption({
   execute: ({ userId, id }) =>
     Database.use((db) =>
       db
-        .delete(sandboxRequest)
-        .where(
-          and(
-            eq(sandboxRequest.id, id),
-            eq(sandboxRequest.userId, userId),
-            isNotNull(sandboxRequest.answeredAt),
-          ),
-        )
+        .delete(command)
+        .where(and(commandOwned(FAMILY, { userId, id }), isNotNull(command.settledAt)))
         .returning({
-          id: sandboxRequest.id,
-          sandboxName: sandboxRequest.sandboxName,
-          kind: sandboxRequest.kind,
-          deviceId: sandboxRequest.deviceId,
-          sealed: sandboxRequest.sealedOutcome,
+          id: command.id,
+          sandboxName: command.sandboxName,
+          kind: command.kind,
+          deviceId: command.deviceId,
+          sealed: command.sealedOutcome,
         }),
-    ),
-});
-
-const deleteRequest = SqlSchema.void({
-  Request: Schema.Struct({ userId: Schema.String, id: Schema.String }),
-  execute: ({ userId, id }) =>
-    Database.use((db) =>
-      db
-        .delete(sandboxRequest)
-        .where(and(eq(sandboxRequest.id, id), eq(sandboxRequest.userId, userId))),
     ),
 });
 
@@ -228,25 +216,18 @@ const deleteWaitingOf = SqlSchema.findAll({
   execute: ({ userId, deviceId, sandboxName, kinds }) =>
     Database.use((db) =>
       db
-        .delete(sandboxRequest)
+        .delete(command)
         .where(
-          and(
-            requestWaiting(userId, deviceId),
-            eq(sandboxRequest.sandboxName, sandboxName),
-            inArray(sandboxRequest.kind, kinds),
+          commandWaiting(
+            FAMILY,
+            and(
+              onDevice(userId, deviceId),
+              eq(command.sandboxName, sandboxName),
+              inArray(command.kind, kinds),
+            ),
           ),
         )
-        .returning({ kind: sandboxRequest.kind }),
-    ),
-});
-
-const deleteExpired = SqlSchema.void({
-  Request: Schema.Struct({ userId: Schema.String, before: Schema.Date }),
-  execute: ({ userId, before }) =>
-    Database.use((db) =>
-      db
-        .delete(sandboxRequest)
-        .where(and(eq(sandboxRequest.userId, userId), lt(sandboxRequest.createdAt, before))),
+        .returning({ kind: command.kind }),
     ),
 });
 
@@ -376,7 +357,7 @@ export function takeSandboxRequestOutcome(
 }
 
 export function withdrawSandboxRequest(userId: string, id: string): SandboxRequestEffect<void> {
-  return deleteRequest({ userId, id });
+  return deleteCommand({ family: FAMILY, userId, id });
 }
 
 export function withdrawWaitingSandboxRequests(
@@ -394,5 +375,5 @@ export function withdrawExpiredSandboxRequests(
   userId: string,
   before: Date,
 ): SandboxRequestEffect<void> {
-  return deleteExpired({ userId, before });
+  return deleteExpiredCommands({ family: FAMILY, userId, before });
 }

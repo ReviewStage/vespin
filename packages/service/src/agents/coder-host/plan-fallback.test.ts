@@ -15,7 +15,6 @@ import { sealProviderKey } from "@repo/database/models/provider-key-seal";
 import {
   listProviderKeyRows,
   saveProviderKey,
-  setPlanUsage,
   setSubscriptionStopAt,
 } from "@repo/database/models/provider-key-store";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
@@ -775,7 +774,7 @@ const GOOGLE_REFUSALS = [
 
 it.layer(SUITE)("a Claude plan's room", (it) => {
   it.effect(
-    "is its usage as read: a limit that named no reset holds nothing, and a stale reading is read afresh before the choice",
+    "is its usage as read: a limit a later reading lifted holds nothing, and a stale reading is read afresh before the choice",
     () =>
       Effect.gen(function* () {
         const userId = `user-${randomUUID()}`;
@@ -852,84 +851,6 @@ it.layer(SUITE)("a Claude plan's room", (it) => {
           [onFreshReading, onReadAfresh],
           [AGENT_PAYER.CLAUDE_SUBSCRIPTION, AGENT_PAYER.API_KEY],
         );
-      }),
-  );
-
-  it.effect(
-    "stays spent until the reset its limit named, whatever a usage probe answers or a later reading says at 99%",
-    () =>
-      Effect.gen(function* () {
-        const { userId, workspaceId } = yield* accountWith(
-          CONVERSATION_RUNTIME.CLAUDE_CODE,
-          false,
-          FALLBACK.API_KEY,
-        );
-
-        const [plan] = yield* listProviderKeyRows(
-          userId,
-          workspaceId,
-          PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
-        );
-
-        assert.ok(plan !== undefined);
-        yield* TestClock.adjust(Duration.hours(1));
-        const limitedAt = yield* Clock.currentTimeMillis;
-        const resetsAt = limitedAt + Duration.toMillis(Duration.days(3));
-        const almostSpent = { usedPercent: 99, windowMins: 10080, resetsAt };
-
-        yield* Effect.flatMap(Database, (db) =>
-          db
-            .update(accountProviderKey)
-            .set({
-              status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
-              statusAt: new Date(limitedAt),
-              limitResetsAt: new Date(resetsAt),
-              usageWindows: [almostSpent],
-              usageHeardAt: new Date(limitedAt),
-            })
-            .where(eq(accountProviderKey.id, plan.id)),
-        );
-
-        const anthropic = recordingHttpClient(
-          () =>
-            new Response("{}", {
-              status: HTTP_STATUS.OK,
-              headers: {
-                "anthropic-ratelimit-unified-7d-utilization": "0.99",
-                "anthropic-ratelimit-unified-7d-reset": String(resetsAt / 1000),
-              },
-            }),
-        );
-
-        const next = nextTurnPayerOf(userId, workspaceId, MODEL_PROVIDER.ANTHROPIC).pipe(
-          Effect.map((turn) => turn.payer),
-          Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
-          Effect.provide(anthropic.layer),
-        );
-
-        yield* TestClock.adjust(Duration.minutes(2));
-        const onProbe = yield* next;
-
-        const readAt = new Date(yield* Clock.currentTimeMillis);
-        yield* setPlanUsage(
-          userId,
-          PROVIDER_KEY_PROVIDER.ANTHROPIC,
-          PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
-          almostSpent,
-          readAt,
-          readAt,
-          plan.id,
-        );
-        const onLaterReading = yield* next;
-
-        yield* TestClock.adjust(Duration.days(3));
-        const onceReset = yield* next;
-
-        expect({ onProbe, onLaterReading, onceReset }).toEqual({
-          onProbe: AGENT_PAYER.API_KEY,
-          onLaterReading: AGENT_PAYER.API_KEY,
-          onceReset: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
-        });
       }),
   );
 });

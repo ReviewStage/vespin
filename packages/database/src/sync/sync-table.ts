@@ -52,6 +52,7 @@ export interface SyncTableOptions<T extends PgTable> {
   readonly log?: SyncLogWrites;
   readonly logUpdatesOf?: readonly ColumnOf<T>[];
   readonly logKey?: readonly ColumnOf<T>[];
+  readonly logOf?: { readonly column: ColumnOf<T>; readonly value: string };
 }
 
 export interface SyncColumnTopic {
@@ -72,6 +73,7 @@ export interface SyncTableLog {
   readonly writes: SyncLogWrites;
   readonly key: readonly string[];
   readonly updatesOf: readonly string[];
+  readonly of: { readonly column: string; readonly value: string } | undefined;
 }
 
 export interface SyncTable {
@@ -134,7 +136,7 @@ function primaryKeyOf(table: PgTable): readonly string[] {
 
 export function defineSyncTable<T extends PgTable>(
   table: T,
-  { topics, ignore = [], log, logUpdatesOf = [], logKey }: SyncTableOptions<T>,
+  { topics, ignore = [], log, logUpdatesOf = [], logKey, logOf }: SyncTableOptions<T>,
 ): SyncTable {
   const config = getTableConfig(table);
 
@@ -197,6 +199,11 @@ export function defineSyncTable<T extends PgTable>(
     }
   }
 
+  if (logOf !== undefined) {
+    if (log === undefined) throw new Error(`${config.name} names rows to log but is not logged`);
+    assertColumnOf(table, logOf.column, "a logged row's column");
+  }
+
   for (const column of logUpdatesOf) {
     assertColumnOf(table, column, "a logged update's column");
 
@@ -223,6 +230,7 @@ export function defineSyncTable<T extends PgTable>(
             writes: log,
             key: logKey === undefined ? primaryKeyOf(table) : logKey.map(({ name }) => name),
             updatesOf: logUpdatesOf.map((column) => column.name),
+            of: logOf === undefined ? undefined : { column: logOf.column.name, value: logOf.value },
           },
   };
 }

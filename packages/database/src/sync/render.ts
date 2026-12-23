@@ -165,16 +165,26 @@ function rowsLogged(log: SyncTableLog): string {
   return ["TG_OP <> 'UPDATE'", ...changed].join(" OR ");
 }
 
+function logCondition(log: SyncTableLog): string | undefined {
+  const written = log.writes === LOG.EVERY ? undefined : rowsLogged(log);
+
+  if (log.of === undefined) return written;
+  const column = quoteIdentifier(log.of.column);
+  const value = quoteLiteral(log.of.value);
+  const named = `(OLD.${column} = ${value} OR NEW.${column} = ${value})`;
+
+  return written === undefined ? named : `${named} AND (${written})`;
+}
+
 function logBlock(table: SyncTable, log: SyncTableLog): string {
   const statements = logStatements(table, log);
+  const condition = logCondition(log);
 
-  if (log.writes === LOG.EVERY) return statements.map((line) => `\t${line}`).join("\n");
+  if (condition === undefined) return statements.map((line) => `\t${line}`).join("\n");
 
-  return [
-    `\tIF ${rowsLogged(log)} THEN`,
-    ...statements.map((line) => `\t\t${line}`),
-    "\tEND IF;",
-  ].join("\n");
+  return [`\tIF ${condition} THEN`, ...statements.map((line) => `\t\t${line}`), "\tEND IF;"].join(
+    "\n",
+  );
 }
 
 const LOGGED_ONLY: readonly TopicKind[] = [TOPIC.REACH];

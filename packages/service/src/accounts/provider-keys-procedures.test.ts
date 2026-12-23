@@ -29,10 +29,10 @@ import {
   recordingHttpClient,
 } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Cause, Clock, Duration, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
+import { Cause, Clock, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
-import { afterEach, expect, vi } from "vitest";
+import { afterEach, vi } from "vitest";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { keptAfterResponse } from "../http/after-response.js";
@@ -1003,67 +1003,6 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         yield* refresh(other);
 
         assert.deepEqual([byOwner, asked()], [2, 2]);
-      }),
-  );
-
-  it.effect.each([PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN, PROVIDER_KEY_KIND.CHATGPT_OAUTH])(
-    "a %s plan's limit stands to its named reset when Settings opens, and a refresh the member asks for lifts it where the plan answers with room",
-    (kind) =>
-      Effect.gen(function* () {
-        const db = yield* Database;
-        const device = fakeDeviceAuth();
-        device.state.codePollStatus = HTTP_STATUS.OK;
-        yield* TestClock.adjust("1 hour");
-        const resetsAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(Duration.days(3));
-
-        const { owner, ask } = yield* openAccounts({
-          ring: KEK.ONE,
-          auth: device.auth,
-          provider: new Map([[SETUP_TOKEN, HTTP_STATUS.OK]]),
-          usage: () =>
-            jsonResponse({
-              rate_limit: {
-                primary_window: {
-                  used_percent: 99,
-                  limit_window_seconds: 604_800,
-                  reset_at: resetsAt / 1000,
-                },
-              },
-            }),
-        });
-
-        if (kind === PROVIDER_KEY_KIND.CHATGPT_OAUTH) yield* connectPlan(ask, owner);
-        else yield* ask(saveToken(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, SETUP_TOKEN));
-
-        yield* db
-          .update(accountProviderKey)
-          .set({
-            status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
-            statusAt: new Date(yield* Clock.currentTimeMillis),
-            limitResetsAt: new Date(resetsAt),
-          })
-          .where(eq(accountProviderKey.userId, owner));
-        yield* TestClock.adjust("10 minutes");
-
-        const opened = keysOf(yield* ask(request(owner))).subscriptions?.[0];
-
-        const refreshed = keysOf(
-          yield* ask(
-            request(owner, {
-              method: "POST",
-              path: "/api/account/provider-keys/usage",
-              body: { subscriptionId: opened?.id ?? "" },
-            }),
-          ),
-        ).subscriptions?.[0];
-
-        expect([
-          [opened?.status, opened?.limitResetsAt],
-          [refreshed?.status, refreshed?.limitResetsAt],
-        ]).toEqual([
-          [PROVIDER_KEY_STATUS.LIMIT_REACHED, resetsAt],
-          [PROVIDER_KEY_STATUS.VERIFIED, undefined],
-        ]);
       }),
   );
 

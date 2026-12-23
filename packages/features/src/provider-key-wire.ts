@@ -70,8 +70,10 @@ interface PlanWindowReading {
 
 export interface WrittenPlanStatus {
   readonly status: ProviderKeyStatus;
+  readonly statusAt?: Date | number | undefined;
   readonly limitResetsAt?: Date | number | null | undefined;
   readonly usageWindows?: readonly PlanWindowReading[] | null | undefined;
+  readonly usageHeardAt?: Date | number | null | undefined;
 }
 
 const WINDOW_FULL_PERCENT = 100;
@@ -88,13 +90,6 @@ function millisOf(at: Date | number | null | undefined): number | undefined {
   return Predicate.isNumber(at) ? at : at.getTime();
 }
 
-export function namedLimitResetsAt(plan: WrittenPlanStatus, now: number): number | undefined {
-  if (plan.status !== PROVIDER_KEY_STATUS.LIMIT_REACHED) return undefined;
-  const named = millisOf(plan.limitResetsAt);
-
-  return named !== undefined && named > now ? named : undefined;
-}
-
 function limitedUntil(plan: WrittenPlanStatus, now: number): number | undefined {
   const ends = (plan.usageWindows ?? []).flatMap((window) =>
     window.model === undefined &&
@@ -104,9 +99,14 @@ function limitedUntil(plan: WrittenPlanStatus, now: number): number | undefined 
       : [],
   );
 
-  const named = namedLimitResetsAt(plan, now);
+  const heardAt = millisOf(plan.usageHeardAt);
+  const writtenAt = millisOf(plan.statusAt);
+  const readSince = heardAt !== undefined && writtenAt !== undefined && heardAt > writtenAt;
+  const written = millisOf(plan.limitResetsAt);
 
-  if (named !== undefined) ends.push(named);
+  if (plan.status === PROVIDER_KEY_STATUS.LIMIT_REACHED && written !== undefined && !readSince) {
+    ends.push(written);
+  }
 
   const until = Math.max(...ends);
 

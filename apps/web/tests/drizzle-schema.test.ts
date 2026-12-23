@@ -108,7 +108,8 @@ async function migratedTables(): Promise<ReadonlyMap<string, Table>> {
       const columns = yield* sql`
         select table_name, column_name, data_type, udt_name, is_nullable
         from information_schema.columns
-        where table_schema = 'public'
+        join information_schema.tables using (table_schema, table_name)
+        where table_schema = 'public' and table_type = 'BASE TABLE'
         order by table_name, ordinal_position
       `;
 

@@ -201,20 +201,10 @@ const askAndKeep = /* @__PURE__ */ Effect.fnUntraced(function* (
 ) {
   const read = yield* askUsage(userId, ring, row);
 
-  if (Option.isNone(read) || read.value.windows.length === 0) return false;
+  if (Option.isNone(read) || read.value.windows.length === 0) return;
   const { windows, resetCredits } = read.value;
   yield* setPlanUsageWindows(userId, row.id, windows, now, resetCredits);
-
-  return windows.every((window) => window.usedPercent < WINDOW_SPENT_PERCENT);
-});
-
-const askAndLift = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
-  ring: KeyRing,
-  row: ProviderKeyRow,
-) {
-  const now = yield* DateTime.nowAsDate;
-  const room = yield* askAndKeep(userId, ring, row, now);
+  const room = windows.every((window) => window.usedPercent < WINDOW_SPENT_PERCENT);
 
   if (row.status !== PROVIDER_KEY_STATUS.LIMIT_REACHED || !room) return;
   yield* setPlanStatus(
@@ -253,5 +243,9 @@ export function readChatGptUsage(userId: string, workspaceId: string, ring: KeyR
 }
 
 export function rereadPlanUsage(userId: string, ring: KeyRing, row: ProviderKeyRow) {
-  return Effect.ignore(Effect.tapError(askAndLift(userId, ring, row), logStoreFailure));
+  return Effect.ignore(
+    Effect.flatMap(DateTime.nowAsDate, (now) => askAndKeep(userId, ring, row, now)).pipe(
+      Effect.tapError(logStoreFailure),
+    ),
+  );
 }
