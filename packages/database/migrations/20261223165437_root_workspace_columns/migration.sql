@@ -1,9 +1,3 @@
--- Conversations, Inbox messages, description revisions, and voice calls name their workspace, so a workspace's delete
--- reaches them in its own statement. The column stays nullable here, because a service still running the code before
--- this writes no workspace until this deployment serves; a later migration fills what that wrote and makes it NOT NULL.
--- Each foreign key is added with its column, so Postgres knows every row holds null and validates it without a read.
--- The locks are taken first, "organization" before the tables its delete cascades to, under a short lock_timeout,
--- letting all of them go and backing off between attempts.
 SET LOCAL statement_timeout = '150s';
 --> statement-breakpoint
 DO $$

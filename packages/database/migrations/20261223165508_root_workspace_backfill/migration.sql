@@ -1,7 +1,4 @@
 -- vespin:online conversations inbox_message description_revision voice_call
--- Fills the workspace of every row written before 20261223165437_root_workspace_columns: a conversation's from its
--- agent, or its parent conversation's agent; an Inbox message's from its thread, or the agent whose chat it is in; a
--- description revision's from its task; a voice call's from its agent. A conversation no agent owns keeps null.
 DO $$
 DECLARE
 	last_id uuid := '00000000-0000-0000-0000-000000000000';

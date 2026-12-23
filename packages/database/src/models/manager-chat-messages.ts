@@ -600,7 +600,7 @@ const findSaidStanding = SqlSchema.findOneOption({
     ),
 });
 
-const lockManager = SqlSchema.void({
+export const lockManager = SqlSchema.void({
   Request: Schema.String,
   execute: (agentId) =>
     Database.use((db) =>
