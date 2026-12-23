@@ -420,6 +420,13 @@ const TYPED_LINE_METADATA: TypedAskMetadata = {
 
 export const APP_LINE_METADATA: AppLineMetadata = { channel: MESSAGE_CHANNEL.APP };
 
+export const APP_LINE = {
+  sender: { kind: MESSAGE_SENDER.APP },
+  metadata: APP_LINE_METADATA,
+  serverWords: "",
+  mentionWords: "",
+} as const;
+
 export function automationLineMetadata(
   firing: AutomationFiring,
   origins: readonly string[] = [],

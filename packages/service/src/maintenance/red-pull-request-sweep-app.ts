@@ -9,8 +9,7 @@ import {
   releasedRedPullRequestNotice,
 } from "@repo/database/models/red-pull-requests";
 import { readTaskHeaders } from "@repo/database/models/task-store";
-import { APP_LINE_METADATA, storeWriter } from "@repo/database/models/writer";
-import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import { APP_LINE, storeWriter } from "@repo/database/models/writer";
 import { failureKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { Clock, Duration, Effect, Option } from "effect";
@@ -167,10 +166,7 @@ const told = (batch: ManagerRedPullRequests, at: Date) =>
       {
         text: redPullRequestsText(claimed, at.getTime()),
         clientKey,
-        sender: { kind: MESSAGE_SENDER.APP },
-        metadata: APP_LINE_METADATA,
-        serverWords: "",
-        mentionWords: "",
+        ...APP_LINE,
       },
     ).pipe(
       Effect.as(claimed.length),

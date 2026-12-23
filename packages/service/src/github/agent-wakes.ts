@@ -29,7 +29,7 @@ import {
   releasedRedPullRequestNotice,
 } from "@repo/database/models/red-pull-requests";
 import { readTaskHeader, type TaskStoreEffect } from "@repo/database/models/task-store";
-import { APP_LINE_METADATA, storeWriter } from "@repo/database/models/writer";
+import { APP_LINE, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { githubAppAvatarUrl, githubAvatarUrl } from "@repo/features/account-picture";
 import type { BootPhase } from "@repo/features/agent-boot";
@@ -1272,10 +1272,7 @@ const notifyManagerOfBotReviewCap = (
           wake.pullRequest,
           sinceKey,
         ),
-        sender: { kind: MESSAGE_SENDER.APP },
-        metadata: APP_LINE_METADATA,
-        serverWords: "",
-        mentionWords: "",
+        ...APP_LINE,
       },
     );
   }).pipe(
@@ -1431,10 +1428,7 @@ const notifyManagerOfRedPullRequest = (
           GITHUB_READER[manager.githubAccess],
         ),
         clientKey: redPullRequestClientKey(owned.agent.id, wake, pr.value.number),
-        sender: { kind: MESSAGE_SENDER.APP },
-        metadata: APP_LINE_METADATA,
-        serverWords: "",
-        mentionWords: "",
+        ...APP_LINE,
       },
     ).pipe(Effect.tapError(() => release));
 

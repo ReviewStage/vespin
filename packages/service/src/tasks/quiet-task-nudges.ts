@@ -15,8 +15,7 @@ import {
   unansweredStalls,
 } from "@repo/database/models/task-stalls";
 import { readTaskHeader } from "@repo/database/models/task-store";
-import { APP_LINE_METADATA, storeWriter } from "@repo/database/models/writer";
-import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import { APP_LINE, storeWriter } from "@repo/database/models/writer";
 import { agentName } from "@repo/features/model-label";
 import { Clock, Duration, Effect, Option } from "effect";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
@@ -91,10 +90,7 @@ const told = (message: QuietTaskMessage) =>
       {
         text: message.text,
         clientKey: message.clientKey,
-        sender: { kind: MESSAGE_SENDER.APP },
-        metadata: APP_LINE_METADATA,
-        serverWords: "",
-        mentionWords: "",
+        ...APP_LINE,
       },
     ).pipe(
       Effect.as(true),
