@@ -299,14 +299,18 @@ const answerCommand = Command.make(
       const asking = openAskOf(item.thread ?? []);
 
       if (asking === undefined && words.length === 0 && Option.isNone(input)) {
-        const nodded = yield* askService(hosted.inbox.answer, {
-          params: { id: thread },
-          body: {
-            revision: item.revision,
-            reply: INBOX_REPLY.ACKNOWLEDGED,
-            clientKey: clientKey(),
+        const nodded = yield* askService(
+          hosted.inbox.answer,
+          {
+            params: { id: thread },
+            body: {
+              revision: item.revision,
+              reply: INBOX_REPLY.ACKNOWLEDGED,
+              clientKey: clientKey(),
+            },
           },
-        });
+          HOSTED_DEADLINE.STEER,
+        );
 
         if (!nodded.taken) return yield* changedFirst(thread);
 
@@ -320,10 +324,14 @@ const answerCommand = Command.make(
         return yield* new CommandFailed({ exit: CLI_EXIT.USAGE, message: made.refusal });
       }
 
-      const sent = yield* askService(hosted.inbox.message, {
-        params: { id: thread },
-        body: { text: made.text, answers: made.answers, clientKey: clientKey() },
-      });
+      const sent = yield* askService(
+        hosted.inbox.message,
+        {
+          params: { id: thread },
+          body: { text: made.text, answers: made.answers, clientKey: clientKey() },
+        },
+        HOSTED_DEADLINE.STEER,
+      );
 
       yield* written(sent.item, "Answered.");
     }),
@@ -361,10 +369,14 @@ const replyCommand = Command.make(
 
       const { hosted } = yield* session;
 
-      const sent = yield* askService(hosted.inbox.message, {
-        params: { id: thread },
-        body: { text, clientKey: clientKey() },
-      });
+      const sent = yield* askService(
+        hosted.inbox.message,
+        {
+          params: { id: thread },
+          body: { text, clientKey: clientKey() },
+        },
+        HOSTED_DEADLINE.STEER,
+      );
 
       yield* written(sent.item, "Sent.");
     }),
@@ -396,14 +408,18 @@ const closeCommand = Command.make(
       const note = Option.isSome(input) ? (yield* readInput(input.value)).trim() : "";
       const { hosted } = yield* session;
 
-      const closed = yield* askService(hosted.inbox.close, {
-        params: { id: thread },
-        body: {
-          revision: item.revision,
-          clientKey: clientKey(),
-          ...(note === "" ? undefined : { text: note }),
+      const closed = yield* askService(
+        hosted.inbox.close,
+        {
+          params: { id: thread },
+          body: {
+            revision: item.revision,
+            clientKey: clientKey(),
+            ...(note === "" ? undefined : { text: note }),
+          },
         },
-      });
+        HOSTED_DEADLINE.STEER,
+      );
 
       if (!closed.taken) return yield* changedFirst(thread);
       yield* written(closed.item, "Closed.");
