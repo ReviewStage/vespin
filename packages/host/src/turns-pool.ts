@@ -25,7 +25,7 @@ import {
   readByField,
   rowOf,
 } from "@repo/sync";
-import { MESSAGE_ROLE, TURN_OPEN } from "@repo/wire";
+import { MESSAGE_ROLE, TURN_UNFINISHED } from "@repo/wire";
 import { and, createLiveQueryCollection, eq, type Ref } from "@tanstack/db";
 import {
   Cause,
@@ -200,7 +200,7 @@ interface Overlay {
 
 const NO_OVERLAY: Overlay = { rows: new Map(), turns: [] };
 
-const OPEN_STATUSES: ReadonlySet<string> = new Set(TURN_OPEN);
+const UNFINISHED_STATUSES: ReadonlySet<string> = new Set(TURN_UNFINISHED);
 
 export type TurnsAnswer = SealedRead<string> & { readonly head?: TranscriptHead };
 
@@ -555,12 +555,12 @@ function growing(row: typeof transcriptWindowRowSchema.Type): boolean {
     row.role !== MESSAGE_ROLE.USER &&
     row.finishedAt === null &&
     row.turnStatus !== null &&
-    OPEN_STATUSES.has(row.turnStatus)
+    UNFINISHED_STATUSES.has(row.turnStatus)
   );
 }
 
 function turnAtWork(turns: WindowRows["turns"]): boolean {
-  return turns.some((turn) => turn.rows > 0 && OPEN_STATUSES.has(turn.status));
+  return turns.some((turn) => turn.rows > 0 && UNFINISHED_STATUSES.has(turn.status));
 }
 
 function sameTurns(one: readonly TurnsOfStatus[], other: readonly TurnsOfStatus[]): boolean {
