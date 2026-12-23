@@ -5,9 +5,9 @@ import { CLI_EXIT } from "@repo/features/cli-exit";
 import { MANAGER_TEMPLATE_DRAFT } from "@repo/features/manager-templates";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
-import { Effect, Layer, Stdio, Stream } from "effect";
+import { Effect, Fiber, Layer, Stdio, Stream } from "effect";
 import { CliConfig, Command } from "effect/cli";
-import { TestConsole } from "effect/testing";
+import { TestClock, TestConsole } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { GLOBAL_FLAGS } from "../flags.js";
 import { COMMANDS } from "./index.js";
@@ -86,6 +86,8 @@ interface Sent {
 
 const PAYROLL_PATH = `/api/agents/${PAYROLL.id}`;
 
+const REWIND_PATH = `${PAYROLL_PATH}/rewind`;
+
 const PAYROLL_MEMBERS = {
   agentId: PAYROLL.id,
   members: [
@@ -105,6 +107,8 @@ function answerOf(path: string, workspaceId: string | null): Response {
           repository: null,
         },
       });
+    case REWIND_PATH:
+      return Response.json({ agent: PAYROLL });
     case `${PAYROLL_PATH}/pull-request`:
       return Response.json({ repository: null, pullRequest: null, branch: null });
     case `${PAYROLL_PATH}/private`:
@@ -148,7 +152,12 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-const runVespin = (args: readonly string[], onTerminal = false, stdin = "") =>
+const runVespin = (
+  args: readonly string[],
+  onTerminal = false,
+  stdin = "",
+  untilAnswered: (path: string) => Promise<void> = () => Promise.resolve(),
+) =>
   Effect.gen(function* () {
     const config = yield* temporaryDirectoryScoped("vespin-cli-");
     vi.stubEnv("XDG_CONFIG_HOME", config);
@@ -166,6 +175,8 @@ const runVespin = (args: readonly string[], onTerminal = false, stdin = "") =>
         query: Object.fromEntries(at.searchParams),
         body: text === "" ? undefined : JSON.parse(text),
       });
+
+      await untilAnswered(at.pathname);
 
       return answerOf(at.pathname, at.searchParams.get("workspaceId"));
     });
@@ -484,4 +495,32 @@ it.effect.each([{ flags: ["--manager", "Billing"] }, { flags: ["--words", "  "] 
 
       expect(refused).toMatchObject({ exit: CLI_EXIT.USAGE });
     }),
+);
+
+it.effect("agent rewind waits past ten seconds for the service to finish", () =>
+  Effect.gen(function* () {
+    const asked = Promise.withResolvers<void>();
+    const finished = Promise.withResolvers<void>();
+
+    const running = yield* Effect.forkChild(
+      runVespin(
+        ["agent", "rewind", PAYROLL.id, "7d9b3e40-5c6f-4a81-9cbd-2e3f4a5b6c7d"],
+        false,
+        "",
+        (path) => {
+          if (path !== REWIND_PATH) return Promise.resolve();
+          asked.resolve();
+
+          return finished.promise;
+        },
+      ),
+    );
+
+    yield* Effect.promise(() => asked.promise);
+    yield* TestClock.adjust("11 seconds");
+    finished.resolve();
+    const { printed } = yield* Fiber.join(running);
+
+    expect(JSON.parse(printed)).toMatchObject({ id: PAYROLL.id });
+  }),
 );
