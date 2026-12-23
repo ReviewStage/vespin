@@ -5,9 +5,9 @@ import { withEditPress } from "@repo/features/manager-chat-live";
 import { CHAT_EDIT_WORDS } from "@repo/features/manager-chat-view";
 import { FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
-import { STATUS_TONE } from "@repo/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useState } from "react";
+import { toastFailure } from "../act.js";
 import { pressMutation } from "../act-mutations.js";
 import {
   DRAFT_PLACE,
@@ -17,7 +17,6 @@ import {
   useDraftWriter,
 } from "../composer-drafts.js";
 import { QUERY_ROOT } from "../query-keys.js";
-import { showToast } from "../toast.js";
 import { drawAhead } from "../use-app-state.js";
 import { useHandedWords } from "./box-words.js";
 import { EditInPlaceComposer } from "./edit-in-place-composer.js";
@@ -63,15 +62,12 @@ export function useChatEdit(box: ChatEditBox): ChatEdit {
       edit({ agentId, messageId, text, ...picked, clientKey: crypto.randomUUID() }).then(
         (answer) => {
           if ("failure" in answer) {
-            showToast({
+            toastFailure({
               words: CHAT_EDIT_WORDS.REFUSED,
-              tone: STATUS_TONE.DANGER,
-              failure: {
-                surface: FAILURE_SURFACE.ACT,
-                act: ACT_KIND.AGENTS_CHAT_EDIT,
-                cause: answer,
-                about: failureAboutOf({ agentId }),
-              },
+              surface: FAILURE_SURFACE.ACT,
+              act: ACT_KIND.AGENTS_CHAT_EDIT,
+              cause: answer,
+              about: failureAboutOf({ agentId }),
             });
           }
 

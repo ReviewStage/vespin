@@ -32,7 +32,7 @@ import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import type { UnparsedWireValue } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useContext, useRef, useState } from "react";
-import { type ActResult, askAct, toastActFailure } from "../act.js";
+import { type ActResult, askAct, toastActFailure, toastFailure } from "../act.js";
 import { sendMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { browserOnMac } from "../app-platform.js";
@@ -40,7 +40,6 @@ import { LINK_COPY, useCopyToast } from "../copy-feedback.js";
 import { machinesQuery, workspaceToolsQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory } from "../member-directory.js";
-import { showToast } from "../toast.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { TranscriptAgent } from "./transcript-agent.js";
 import { OnMachine } from "./transcript-blocks.js";
@@ -132,15 +131,6 @@ function WhyWords({
   }
 }
 
-function refused(words: string, agentId: string, cause: unknown): void {
-  showToast({
-    replayUnmasked: true,
-    words,
-    tone: STATUS_TONE.DANGER,
-    failure: { surface: FAILURE_SURFACE.ACT, cause, about: { agentId } },
-  });
-}
-
 async function moveDefault(
   agentId: string,
   machine: CallMachine,
@@ -152,7 +142,13 @@ async function moveDefault(
   });
 
   if ("failure" in answer) {
-    refused(MACHINE_REFUSAL_WORDS.REFUSED, agentId, answer);
+    toastFailure({
+      replayUnmasked: true,
+      words: MACHINE_REFUSAL_WORDS.REFUSED,
+      surface: FAILURE_SURFACE.ACT,
+      cause: answer,
+      about: { agentId },
+    });
 
     return false;
   }
@@ -160,7 +156,13 @@ async function moveDefault(
   const sent = await send(tryAgainLine(machine)).catch((cause: unknown) => ({ failure: cause }));
 
   if (!("failure" in sent)) return true;
-  refused(MACHINE_REFUSAL_WORDS.UNSENT, agentId, sent.failure);
+  toastFailure({
+    replayUnmasked: true,
+    words: MACHINE_REFUSAL_WORDS.UNSENT,
+    surface: FAILURE_SURFACE.ACT,
+    cause: sent.failure,
+    about: { agentId },
+  });
 
   return false;
 }

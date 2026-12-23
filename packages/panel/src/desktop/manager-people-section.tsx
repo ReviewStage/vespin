@@ -20,13 +20,12 @@ import {
   SettingsRowsSkeleton,
   SettingsRowValue,
   SettingsSection,
-  STATUS_TONE,
 } from "@repo/ui";
 import { actorName, personActor } from "@repo/ui/actor-model";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRef } from "react";
-import { type Unreached, unreachedAs } from "../act.js";
+import { toastFailure, type Unreached, unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, actorMarkWidth, PersonName } from "../actor-ref.js";
 import {
@@ -41,7 +40,6 @@ import { AddMenuButton } from "../settings/add-menu-button.js";
 import { ReadFailed } from "../settings/marks.js";
 import { MenuRow } from "../settings/menu-row.js";
 import { SwitchRow } from "../settings/switch-row.js";
-import { useToast } from "../toast.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 
 function followerRowSkeleton(): SettingsRowSkeletonLayout {
@@ -62,7 +60,6 @@ type FollowerAnswer =
 const followerUnreached = unreachedAs(AGENT_FOLLOWER_FAILURE.UNANSWERED);
 
 function useManagerFollowers(agentId: string, workspaceId: string | undefined) {
-  const toast = useToast();
   const held = useHeld(agentFollowersQuery(workspaceId, agentId));
   const { mutate: retryHeld } = useMutation(agentFollowersRetryMutation());
 
@@ -84,11 +81,12 @@ function useManagerFollowers(agentId: string, workspaceId: string | undefined) {
       .then((answer: FollowerAnswer) => {
         if (!("failure" in answer)) return true;
 
-        toast({
+        toastFailure({
           replayUnmasked: true,
           words: managerFollowerRefusedNote(answer.failure),
-          tone: STATUS_TONE.DANGER,
-          failure: { surface: FAILURE_SURFACE.MANAGER_SETTINGS, cause: answer, about: { agentId } },
+          surface: FAILURE_SURFACE.MANAGER_SETTINGS,
+          cause: answer,
+          about: { agentId },
         });
 
         return false;

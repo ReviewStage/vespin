@@ -16,7 +16,6 @@ import {
 import { FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import type { PortActKind } from "@repo/host/contract";
 import { HOST_CAPABILITY } from "@repo/settings";
 import {
   AnchoredPopover,
@@ -52,7 +51,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
-import { askAct, pressAct, toastActFailure } from "../act.js";
+import { askAct, pressAct, toastActFailure, toastFailure } from "../act.js";
 import { appPlatform } from "../app-platform.js";
 import { useCopyToast } from "../copy-feedback.js";
 import { QUERY_ROOT } from "../query-keys.js";
@@ -139,14 +138,6 @@ function openWeb(href: string): void {
   appPlatform().openWeb(href);
 }
 
-function actFailed(kind: PortActKind, agentId: string, cause: unknown, words: string): void {
-  showToast({
-    words,
-    tone: STATUS_TONE.DANGER,
-    failure: { surface: FAILURE_SURFACE.ACT, act: kind, cause, about: failureAboutOf({ agentId }) },
-  });
-}
-
 function localOf(
   answer: PortForwardingAnswer,
   port: number,
@@ -213,12 +204,13 @@ function forwardedPorts(agentId: string, answer: PortForwardingAnswer): PlugPort
     );
 
     if (!("cause" in asked)) return asked.shared?.url;
-    actFailed(
-      ACT_KIND.PORT_SHARE_SET,
-      agentId,
-      asked.cause,
-      port === null ? WORDS.NOT_UNSHARED : WORDS.NOT_SHARED,
-    );
+    toastFailure({
+      words: port === null ? WORDS.NOT_UNSHARED : WORDS.NOT_SHARED,
+      surface: FAILURE_SURFACE.ACT,
+      act: ACT_KIND.PORT_SHARE_SET,
+      cause: asked.cause,
+      about: failureAboutOf({ agentId }),
+    });
 
     return undefined;
   };
@@ -262,11 +254,17 @@ async function shareAsked(
   const { queryKey } = agentSharedPortQuery(agentId, false, false);
 
   const answer = await askAct(ACT_KIND.AGENTS_PORT_SHARE, { agentId, port }).catch(
-    (cause: unknown) => ({ error: cause }),
+    (cause: unknown) => ({ cause }),
   );
 
   if (!("url" in answer)) {
-    actFailed(ACT_KIND.AGENTS_PORT_SHARE, agentId, answer, WORDS.NOT_SHARED);
+    toastFailure({
+      words: WORDS.NOT_SHARED,
+      surface: FAILURE_SURFACE.ACT,
+      act: ACT_KIND.AGENTS_PORT_SHARE,
+      cause: answer,
+      about: failureAboutOf({ agentId }),
+    });
 
     return undefined;
   }
@@ -285,11 +283,19 @@ async function unshareAsked(queryClient: QueryClient, agentId: string): Promise<
   const { queryKey } = agentSharedPortQuery(agentId, false, false);
 
   const answer = await askAct(ACT_KIND.AGENTS_PORT_UNSHARE, { agentId }).catch(
-    (cause: unknown) => ({ error: cause }),
+    (cause: unknown) => ({ cause }),
   );
 
   if ("shared" in answer) queryClient.setQueryData(queryKey, answer);
-  else actFailed(ACT_KIND.AGENTS_PORT_UNSHARE, agentId, answer, WORDS.NOT_UNSHARED);
+  else {
+    toastFailure({
+      words: WORDS.NOT_UNSHARED,
+      surface: FAILURE_SURFACE.ACT,
+      act: ACT_KIND.AGENTS_PORT_UNSHARE,
+      cause: answer,
+      about: failureAboutOf({ agentId }),
+    });
+  }
 }
 
 function useSharedPort(
