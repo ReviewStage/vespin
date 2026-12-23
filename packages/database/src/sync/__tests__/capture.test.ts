@@ -385,7 +385,7 @@ const openChildConversation = Effect.gen(function* () {
   const parent = yield* openAgentConversation(owner, workspaceId);
   const child = yield* openAgentConversation(owner, workspaceId);
 
-  yield* sql`update conversations set parent_conversation_id = ${parent} where id = ${child}`;
+  yield* sql`update conversations set kind = 'child', parent_conversation_id = ${parent} where id = ${child}`;
   yield* sql`insert into messages (user_id, conversation_id, seq, client_id, role, parts, placed_at) values (${owner}, ${child}, 0, 'streamed', 'assistant', '[]'::jsonb, now())`;
 
   return { sql, parent, child };

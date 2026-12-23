@@ -135,6 +135,7 @@ export const DESKTOP_SESSION = { clientID: DESKTOP_SESSION_CLIENT_ID } as const;
 export const ORGANIZATION_OPTIONS = {
   allowUserToCreateOrganization: false,
   requireEmailVerificationOnInvitation: true,
+  disableOrganizationDeletion: true,
 } as const;
 
 export interface OrganizationDeletionApi {
@@ -150,23 +151,15 @@ export interface OrganizationDeletionApi {
       limit?: number;
     };
   }): Promise<{ members: readonly { id: string; userId: string }[]; total: number }>;
-  hasPermission(input: {
-    headers: Headers;
-    body: { organizationId: string; permissions: { organization: ["delete"] } };
-  }): Promise<{ success: boolean }>;
   updateMemberRole(input: {
     headers: Headers;
     body: { organizationId: string; memberId: string; role: typeof WORKSPACE_ROLE.OWNER };
-  }): Promise<object | null>;
-  deleteOrganization(input: {
-    headers: Headers;
-    body: { organizationId: string };
   }): Promise<object | null>;
 }
 
 export interface AccountDeletionSteps<Pending> {
   readonly before: (userId: string) => Promise<Pending>;
-  readonly claim: (userId: string, organizationId: string) => Promise<void>;
+  readonly deleteWorkspace: (organizationId: string) => Promise<void>;
   readonly handOnManagers: (userId: string, organizationId: string) => Promise<void>;
   readonly after: (userId: string, pending: Pending) => Promise<void>;
 }
@@ -176,19 +169,6 @@ interface Leaving {
   readonly headers: Headers;
   readonly userId: string;
   readonly organizationId: string;
-}
-
-type Permissions = { organization: ["delete"] };
-
-async function deleteAlone<Pending>(
-  { api, headers, userId, organizationId }: Leaving,
-  steps: AccountDeletionSteps<Pending>,
-) {
-  const permissions: Permissions = { organization: ["delete"] };
-  const { success } = await api.hasPermission({ headers, body: { organizationId, permissions } });
-
-  if (!success) await steps.claim(userId, organizationId);
-  await api.deleteOrganization({ headers, body: { organizationId } });
 }
 
 async function longestStanding({ api, headers, organizationId }: Leaving, role: WorkspaceRole) {
@@ -245,7 +225,7 @@ export function accountDeletion<Pending>(
         const leaving = { api: api(), headers, userId: user.id, organizationId };
         const { total } = await leaving.api.listMembers({ headers, query: { organizationId } });
 
-        if (total === 1) await deleteAlone(leaving, steps);
+        if (total === 1) await steps.deleteWorkspace(organizationId);
         else {
           await handOver(leaving);
           await steps.handOnManagers(user.id, organizationId);
@@ -256,27 +236,6 @@ export function accountDeletion<Pending>(
       const read = request === undefined ? undefined : pending.get(request);
 
       if (read !== undefined) await steps.after(user.id, read);
-    },
-  };
-}
-
-export interface WorkspaceDeletionSteps<Pending> {
-  readonly before: (organizationId: string) => Promise<Pending>;
-  readonly after: (pending: Pending) => Promise<void>;
-}
-
-export function workspaceDeletion<Pending>(steps: WorkspaceDeletionSteps<Pending>) {
-  const pending = new Map<string, Pending>();
-
-  return {
-    beforeDeleteOrganization: async ({ organization }: { organization: { id: string } }) => {
-      pending.set(organization.id, await steps.before(organization.id));
-    },
-    afterDeleteOrganization: async ({ organization }: { organization: { id: string } }) => {
-      const read = pending.get(organization.id);
-      pending.delete(organization.id);
-
-      if (read !== undefined) await steps.after(read);
     },
   };
 }

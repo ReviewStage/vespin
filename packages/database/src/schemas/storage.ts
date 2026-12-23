@@ -15,13 +15,13 @@ import {
   type AnyPgColumn,
   bigint,
   boolean,
+  check,
   index,
   integer,
   jsonb,
   pgTable,
   text,
   unique,
-  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import {
@@ -65,9 +65,6 @@ export const conversations = pgTable(
     dispatchLine: uuid("dispatch_line"),
   },
   (table) => [
-    uniqueIndex("conversations_standing_main")
-      .on(table.userId)
-      .where(sql`${table.kind} = ${literal(CONVERSATION_KIND.MAIN)}`),
     index("conversations_user_kind").on(table.userId, table.kind),
     index("conversations_runtime_session")
       .on(table.runtimeSessionId)
@@ -75,6 +72,14 @@ export const conversations = pgTable(
     index("conversations_parent")
       .on(table.parentConversationId)
       .where(sql`${table.parentConversationId} is not null`),
+    check(
+      "conversations_kind",
+      sql`${table.kind} in (${sql.join(Object.values(CONVERSATION_KIND).map(literal), sql`, `)})`,
+    ),
+    check(
+      "conversations_child_parent",
+      sql`(${table.kind} = ${literal(CONVERSATION_KIND.CHILD)}) = (${table.parentConversationId} is not null)`,
+    ),
   ],
 );
 

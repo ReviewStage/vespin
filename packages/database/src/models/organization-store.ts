@@ -1,6 +1,6 @@
 import { MANAGER_ROLE } from "@repo/features/agent-wire";
 import { WORKSPACE_ROLE, type WorkspaceRole } from "@repo/features/workspace-wire";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -13,6 +13,7 @@ import {
 import { agentTable } from "../schemas/agent.js";
 import { invitation, member, organization } from "../schemas/auth.js";
 import { memory } from "../schemas/memory.js";
+import { conversations } from "../schemas/storage.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
 import { leaveWorkspaceManagers, type ManagerDeparture } from "./manager-member-store.js";
@@ -76,6 +77,33 @@ const deleteOrganizationRow = SqlSchema.void({
   Request: Schema.String,
   execute: (organizationId) =>
     Database.use((db) => db.delete(organization).where(eq(organization.id, organizationId))),
+});
+
+const DELETE_CONVERSATIONS_BATCH = 200;
+
+const deleteAgentConversationBatch = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: (organizationId) =>
+    Database.use((db) =>
+      db
+        .delete(conversations)
+        .where(
+          inArray(
+            conversations.id,
+            db
+              .select({ id: agentTable.conversationId })
+              .from(agentTable)
+              .where(eq(agentTable.organizationId, organizationId))
+              .limit(DELETE_CONVERSATIONS_BATCH),
+          ),
+        )
+        .returning({ id: conversations.id }),
+    ),
+});
+
+const deleteAgentConversationsOf = Effect.fnUntraced(function* (organizationId: string) {
+  while ((yield* deleteAgentConversationBatch(organizationId)).length > 0);
 });
 
 export function removeWorkspaceMember(
@@ -165,12 +193,13 @@ export function deleteWorkspaceRows(
 ): OrganizationStoreEffect<boolean> {
   return transactionArmingDueChecks(
     Effect.gen(function* () {
-      if (keepRemembered) {
-        yield* lockOrganizationRow(organizationId);
+      yield* lockOrganizationRow(organizationId);
 
-        if (Option.isSome(yield* findChiefOfStaffMemory(organizationId))) return false;
+      if (keepRemembered && Option.isSome(yield* findChiefOfStaffMemory(organizationId))) {
+        return false;
       }
 
+      yield* deletingAttachments(deleteAgentConversationsOf(organizationId));
       yield* deleteMembersOf(organizationId);
       yield* deleteInvitationsOf(organizationId);
       yield* deletingAttachments(deleteOrganizationRow(organizationId));

@@ -14,7 +14,6 @@ import {
 } from "better-auth/plugins";
 import { drizzle } from "drizzle-orm/pglite";
 import { type Cause, Effect, Layer, Option, type Scope } from "effect";
-import { workspaceDeletionSteps } from "../accounts/deletion-hooks.js";
 import { authDatabaseAdapter } from "../auth/auth-database.js";
 import {
   ADMIN_OPTIONS,
@@ -22,26 +21,20 @@ import {
   ORGANIZATION_OPTIONS,
   SESSION_BEARER,
   SESSION_COOKIE_CACHE,
-  workspaceDeletion,
 } from "../auth/auth-policy.js";
 import { supportAccess } from "../auth/support-access.js";
 
 const SECRET = "workspace-plugin-test-secret-with-enough-length";
 
-const WORKSPACE_ORGANIZATION_OPTIONS = {
-  ...ORGANIZATION_OPTIONS,
-  organizationHooks: workspaceDeletion(workspaceDeletionSteps),
-};
-
 type WorkspacePlugins = [
-  DefaultOrganizationPlugin<typeof WORKSPACE_ORGANIZATION_OPTIONS>,
+  DefaultOrganizationPlugin<typeof ORGANIZATION_OPTIONS>,
   ReturnType<typeof bearer>,
   ReturnType<typeof admin<typeof ADMIN_OPTIONS>>,
   ReturnType<typeof supportAccess>,
 ];
 
 const WORKSPACE_PLUGINS: WorkspacePlugins = [
-  organizationPlugin(WORKSPACE_ORGANIZATION_OPTIONS),
+  organizationPlugin(ORGANIZATION_OPTIONS),
   bearer(SESSION_BEARER),
   admin(ADMIN_OPTIONS),
   supportAccess(),

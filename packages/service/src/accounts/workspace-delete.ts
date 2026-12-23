@@ -1,7 +1,6 @@
 import { type Agent, listAgentsOfDeletedWorkspace } from "@repo/database/models/agent-store";
 import { listMemories, MEMORY_SCOPE } from "@repo/database/models/memory-store";
 import { latestTurnsOfReached } from "@repo/database/models/message-reads";
-import { deleteWorkspaceRows } from "@repo/database/models/organization-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { Effect } from "effect";
@@ -10,7 +9,7 @@ import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { SERVER_WORKSPACE_MEMBER_ACTION } from "../events/server-events.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { ownedWorkspace } from "./workspace-access.js";
-import { afterWorkspaceDeletion, beforeWorkspaceDeletion } from "./workspace-deletion.js";
+import { deletedWorkspace } from "./workspace-deletion.js";
 import { memberChanged } from "./workspace-member-operations.js";
 import { listMembers } from "./workspace-members.js";
 
@@ -86,15 +85,9 @@ export const workspaceDelete = Effect.fn("web/workspaceDelete")(function* (
   }
 
   yield* everyTurnStoppedByStarter(STOPPER, agents);
-  const pending = yield* hostedStoreOrUnavailable(beforeWorkspaceDeletion(workspace.id));
-  const deleted = yield* hostedStoreOrUnavailable(deleteWorkspaceRows(workspace.id, ifAlone));
+  const deleted = yield* hostedStoreOrUnavailable(deletedWorkspace(workspace.id, ifAlone));
 
   if (!deleted) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-  yield* afterWorkspaceDeletion(pending).pipe(
-    Effect.catchCause((cause) =>
-      Effect.logError("A deletion's settling failed after its row was deleted", cause),
-    ),
-  );
   yield* memberChanged(userId, workspace.id, SERVER_WORKSPACE_MEMBER_ACTION.DELETE);
 
   return { workspaceId: workspace.id };

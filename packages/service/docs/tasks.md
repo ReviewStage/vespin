@@ -274,8 +274,8 @@ tool set is the build's own and read from the build that offered it. A
 conversation row names its kind (`CONVERSATION_KIND` in
 `packages/database/src/storage-vocabulary.ts`: `agent`, which
 `packages/database/src/models/agent-store.ts` opens, is the one any
-code still opens, and `child` a subagent's or worker's; `main` and
-`observed` are older rows' kinds), the
+code still opens, and `child` a subagent's or worker's, the only kind with a
+parent), the
 runtime's own session id and the counter that
 numbers its messages. A message is one AI SDK `UIMessage`, its parts and
 metadata as plain `jsonb`, unique on `(conversation_id, client_id)` as its
