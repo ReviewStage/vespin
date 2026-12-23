@@ -38,7 +38,6 @@
     "./demo-run": "./src/demo-run.js",
     "./entities/entity-glyph": "./src/entities/entity-glyph.js",
     "./failure-report": "./src/failure-report.js",
-    "./keyboard-modality": "./src/keyboard-modality.js",
     "./last-sign-in": "./src/last-sign-in.js",
     "./live-reads": "./src/live-reads.js",
     "./panel-root": "./src/panel-root.js",

@@ -20,7 +20,13 @@ import {
   type SettingsView,
 } from "@repo/settings/settings-views";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import { Announcer, cssCustomProperties, TimeTicks, useStrayDropGuard } from "@repo/ui";
+import {
+  Announcer,
+  cssCustomProperties,
+  TimeTicks,
+  useKeyboardModality,
+  useStrayDropGuard,
+} from "@repo/ui";
 import { playCompletionSound } from "@repo/ui/completion-sound";
 import { useLinkOpener } from "@repo/ui/held-link";
 import { LINK_ROUTE, linkRoute } from "@repo/ui/link-route";
@@ -71,7 +77,6 @@ import { FeedbackDialog } from "./feedback-dialog.js";
 import { type GitHubConnectControl, GitHubConnectProvider } from "./github-connect.js";
 import { useInboxRoute } from "./inbox-route.js";
 import { IosAppBar } from "./ios-app-bar.js";
-import { useKeyboardModality } from "./keyboard-modality.js";
 import { useLastSignIn } from "./last-sign-in.js";
 import { LinkMenu } from "./link-menu.js";
 import { MachineAskCard } from "./machine-ask-card.js";

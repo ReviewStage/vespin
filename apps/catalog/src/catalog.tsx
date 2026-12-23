@@ -13,6 +13,7 @@ import {
   TEXT_VARIANT,
   Text,
   TextField,
+  useKeyboardModality,
 } from "@repo/ui";
 import { useState } from "react";
 import type { Example } from "./example";
@@ -152,6 +153,8 @@ function ExampleFrame({
 
 export function Catalog({ view }: { view: CatalogView }): React.JSX.Element {
   const { example, profile, theme, density, width } = view;
+
+  useKeyboardModality();
 
   return (
     <div className="catalog">

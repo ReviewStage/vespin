@@ -594,6 +594,8 @@ export * from "./icons/lucide-glyphs.js";
 
 export * from "./join-refs.js";
 
+export * from "./keyboard-modality.js";
+
 export * from "./marks/firing-glyph.js";
 
 export * from "./marks/harness-mark.js";

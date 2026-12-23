@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
 
-import assert from "node:assert/strict";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, test } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import { useKeyboardModality } from "./keyboard-modality.js";
 
 function Probe() {
@@ -37,12 +36,25 @@ test("a keydown without a key marks no keyboard modality and does not throw", as
   input.dispatchEvent(autofill);
   window.removeEventListener("error", noteError);
 
-  assert.deepEqual(thrown, []);
-  assert.equal(document.documentElement.dataset.keyboard, undefined);
+  expect(thrown).toEqual([]);
+  expect(document.documentElement.dataset.keyboard).toBeUndefined();
 
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
-  assert.equal(document.documentElement.dataset.keyboard, "true");
+  expect(document.documentElement.dataset.keyboard).toBe("true");
 
   input.remove();
+  await act(async () => root.unmount());
+});
+
+test("a key that moves focus marks the root until the pointer is pressed", async () => {
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Probe)));
+
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  expect(document.documentElement.dataset.keyboard).toBe("true");
+
+  document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  expect(document.documentElement.dataset.keyboard).toBeUndefined();
+
   await act(async () => root.unmount());
 });
