@@ -43,18 +43,18 @@ private func imageViews(under view: UIView, sized size: CGSize) -> [UIImageView]
   return (own.map { [$0] } ?? []) + view.subviews.filter { !$0.isHidden }.flatMap { imageViews(under: $0, sized: size) }
 }
 
-private func thumbnail(at place: CGRect, in window: UIWindow) -> UIImageView? {
-  var node = window.hitTest(CGPoint(x: place.midX, y: place.midY), with: nil)
+private func thumbnail(at place: CGRect, under root: UIView, in window: UIWindow) -> UIImageView? {
+  var node = root.hitTest(root.convert(CGPoint(x: place.midX, y: place.midY), from: window), with: nil)
   for _ in 0..<ancestorReach {
-    guard let view = node, !(view is UIWindow) else { break }
+    guard let view = node else { break }
     if let found = imageView(under: view, covering: place, in: window) { return found }
-    node = view.superview
+    node = view === root ? nil : view.superview
   }
   let distance = { (drawn: UIImageView) -> CGFloat in
     let frame = drawn.convert(drawn.bounds, to: window)
     return hypot(frame.midX - place.midX, frame.midY - place.midY)
   }
-  return imageViews(under: window, sized: place.size).min { distance($0) < distance($1) }
+  return imageViews(under: root, sized: place.size).min { distance($0) < distance($1) }
 }
 
 private struct Thumbnail {
@@ -1616,7 +1616,7 @@ private final class PictureZoom: NSObject, UIViewControllerTransitioningDelegate
   private weak var viewer: PictureViewerController?
   private let thumbnail: () -> Thumbnail?
   private var opening = true
-  private var flight: (picture: UIImageView, animator: UIViewPropertyAnimator)?
+  private weak var flying: UIImageView?
 
   init(viewer: PictureViewerController, thumbnail: @escaping () -> Thumbnail?) {
     self.viewer = viewer
@@ -1634,9 +1634,7 @@ private final class PictureZoom: NSObject, UIViewControllerTransitioningDelegate
   }
 
   func sharpen(_ image: UIImage) {
-    guard opening, let flight, let space = flight.picture.superview else { return }
-    flight.picture.image = image
-    flight.animator.addAnimations { flight.picture.frame = fitted(image.size, in: space.bounds) }
+    if opening { flying?.image = image }
   }
 
   func transitionDuration(using context: UIViewControllerContextTransitioning?) -> TimeInterval { zoomSeconds }
@@ -1679,9 +1677,8 @@ private final class PictureZoom: NSObject, UIViewControllerTransitioningDelegate
       landing.alpha = 1
       page?.alpha = self.opening ? 1 : 0
     }
-    if flies { flight = (flying, animator) }
+    self.flying = flying
     animator.addCompletion { _ in
-      self.flight = nil
       flying.removeFromSuperview()
       drawn?.view.isHidden = false
       self.viewer?.hidePicture(false)
@@ -1729,7 +1726,7 @@ public final class PictureViewerModule: Module {
         }
         guard let kind = ViewedKind(rawValue: shown.kind) else { return nil }
         let first = switch kind {
-        case .picture: thumbnail(at: place, in: window)?.image
+        case .picture: thumbnail(at: place, under: presenter.view, in: window)?.image
         case .video: at == index ? videoThumbnail(of: source, at: place, under: presenter.view)?.image : nil
         }
         return PictureEntry(kind: kind, headers: shown.headers ?? [:], source: source, place: place, title: shown.title, subtitle: shown.subtitle, caption: caption, mark: mark, first: first)
@@ -1744,7 +1741,7 @@ public final class PictureViewerModule: Module {
         let entry = entries[viewer?.shown?.index ?? index]
         guard let window, let root = presenter?.view else { return nil }
         if entry.kind == .video { return videoThumbnail(of: entry.source, at: entry.place, under: root) }
-        return thumbnail(at: entry.place, in: window).map { Thumbnail(view: $0, image: $0.image, picture: $0.bounds) }
+        return thumbnail(at: entry.place, under: root, in: window).map { Thumbnail(view: $0, image: $0.image, picture: $0.bounds) }
       }
       viewer.zoom = zoom
       viewer.transitioningDelegate = zoom
