@@ -11,7 +11,7 @@ import { randomUUID } from "expo-crypto";
 import { type ReactElement, useState } from "react";
 import { useAgentKeys } from "../agent-keys/agent-keys.js";
 import { useHostActs } from "../host/host-provider.js";
-import { useTasksWorkspace } from "../tasks/use-tasks.js";
+import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { useWrite } from "../use-write.js";
 
 interface ResetCreditOffer {

@@ -63,7 +63,7 @@ import { useLiveFollow } from "../host/live-follow.js";
 import { useHeld } from "../host/use-held.js";
 import { useMenuRepositoryPictures } from "../menu-photos.js";
 import { useRecentTasks } from "./task-windows.js";
-import { useTasksWorkspace } from "./use-tasks.js";
+import { useTasksWorkspace } from "./tasks-workspace.js";
 
 const NO_MODELS: readonly CatalogModel[] = [];
 

@@ -56,8 +56,8 @@ import {
 } from "../setup/setup-place.js";
 import { useSurvey } from "../setup/use-survey.js";
 import { useSignOut } from "../sign-out.js";
+import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { useWorkspaceRepositories } from "../tasks/use-start.js";
-import { useTasksWorkspace } from "../tasks/use-tasks.js";
 import { useWrite } from "../use-write.js";
 import { selectPhotos, switcherWorkspace } from "../workspace-switcher.js";
 import {

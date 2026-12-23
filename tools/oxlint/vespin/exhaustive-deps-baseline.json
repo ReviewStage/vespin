@@ -1,5 +1,4 @@
 {
-  "apps/mobile/src/agent-keys/agent-keys.tsx": 1,
   "apps/mobile/src/agents/machine-asks.tsx": 2,
   "apps/mobile/src/agents/use-agent.ts": 1,
   "apps/mobile/src/app/(app)/settings/invitation.tsx": 1,

@@ -21,7 +21,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useTaskListHoldsAnyTask } from "../tasks/task-windows.js";
-import { useTasksWorkspace } from "../tasks/use-tasks.js";
+import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 
 const selectListRead = (state: AppStateSnapshot) => state.tasks.listStatus === TASKS_READ.READY;
 
