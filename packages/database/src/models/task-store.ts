@@ -59,11 +59,11 @@ import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
 import { agentTable, type StoredArchive } from "../schemas/agent.js";
 import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
 import { inboxItem } from "../schemas/inbox.js";
+import { READ_KEY, readTable } from "../schemas/read.js";
 import { conversations } from "../schemas/storage.js";
 import { task, taskNumberCounter } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { taskPin } from "../schemas/task-pin.js";
-import { taskRead } from "../schemas/task-read.js";
 import { taskSectionEntry } from "../schemas/task-section.js";
 import { VISIBILITY, type Visibility } from "../storage-vocabulary.js";
 import { agentAutomationNameSql } from "./agent-name.js";
@@ -323,12 +323,12 @@ function readersPin(userId: string): SQL | undefined {
 }
 
 function readersMark(userId: string): SQL | undefined {
-  return and(eq(taskRead.taskId, task.id), eq(taskRead.userId, userId));
+  return and(eq(readTable.taskId, task.id), eq(readTable.userId, userId));
 }
 
 const READER_MARK_COLUMNS = {
-  readThrough: sql<Date>`coalesce(${taskRead.readThrough}, ${task.readThrough}, ${task.createdAt})`,
-  markedUnread: sql<boolean>`coalesce(${taskRead.markedUnread}, false)`,
+  readThrough: sql<Date>`coalesce(${readTable.readThrough}, ${task.readThrough}, ${task.createdAt})`,
+  markedUnread: sql<boolean>`coalesce(${readTable.markedUnread}, false)`,
 };
 
 const findMark = SqlSchema.findOneOption({
@@ -339,7 +339,7 @@ const findMark = SqlSchema.findOneOption({
       db
         .select(READER_MARK_COLUMNS)
         .from(task)
-        .leftJoin(taskRead, readersMark(userId))
+        .leftJoin(readTable, readersMark(userId))
         .where(eq(task.id, taskId))
         .limit(1),
     ),
@@ -407,10 +407,10 @@ const markRead = SqlSchema.findOneOption({
   execute: ({ userId, taskId, now }) =>
     Database.use((db) =>
       db
-        .insert(taskRead)
+        .insert(readTable)
         .values({ userId, taskId, readThrough: now })
         .onConflictDoUpdate({
-          target: [taskRead.userId, taskRead.taskId],
+          ...READ_KEY.TASK,
           set: { readThrough: now, markedUnread: false },
         })
         .returning({ txid: CURRENT_TXID }),
@@ -423,10 +423,10 @@ const markSeen = SqlSchema.findOneOption({
   execute: ({ userId, taskId, now }) =>
     Database.use((db) =>
       db
-        .insert(taskRead)
+        .insert(readTable)
         .values({ userId, taskId, readThrough: now })
         .onConflictDoUpdate({
-          target: [taskRead.userId, taskRead.taskId],
+          ...READ_KEY.TASK,
           set: { readThrough: now },
         })
         .returning({ txid: CURRENT_TXID }),
@@ -439,12 +439,12 @@ const markUnread = SqlSchema.findOneOption({
   execute: ({ userId, taskId }) =>
     Database.use((db) =>
       db
-        .insert(taskRead)
+        .insert(readTable)
         .values({ userId, taskId, markedUnread: true })
         .onConflictDoUpdate({
-          target: [taskRead.userId, taskRead.taskId],
+          ...READ_KEY.TASK,
           set: { markedUnread: true },
-          setWhere: sql`not ${taskRead.markedUnread}`,
+          setWhere: sql`not ${readTable.markedUnread}`,
         })
         .returning({ txid: CURRENT_TXID }),
     ),
@@ -933,7 +933,7 @@ const findTasks = SqlSchema.findAll({
         })
         .from(task)
         .leftJoin(taskPin, readersPin(userId))
-        .leftJoin(taskRead, readersMark(userId))
+        .leftJoin(readTable, readersMark(userId))
         .where(
           and(
             taskReachableBy(userId),

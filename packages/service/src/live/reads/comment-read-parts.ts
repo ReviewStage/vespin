@@ -11,7 +11,7 @@ import {
   descriptionCommentThread,
 } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
-import { commentThreadRead } from "@repo/database/schemas/comment-thread-read";
+import { readTable } from "@repo/database/schemas/read";
 import {
   attachmentSync,
   commentThreadReadSync,
@@ -88,7 +88,7 @@ function threadRows(
   return queryBuilder
     .select(selection)
     .from(descriptionCommentThread)
-    .leftJoin(commentThreadRead, readerMarkOn(userId));
+    .leftJoin(readTable, readerMarkOn(userId));
 }
 
 function entryRows(
@@ -149,7 +149,7 @@ export function movedCommentKeys(moved: SyncMoved) {
   return {
     threads: [
       ...moved.keys(descriptionCommentThreadSync, descriptionCommentThread.id),
-      ...moved.keys(commentThreadReadSync, commentThreadRead.threadId),
+      ...moved.keys(commentThreadReadSync, readTable.commentThreadId),
     ],
     entries: moved.keys(descriptionCommentSync, descriptionComment.id),
     files: moved.keys(attachmentSync, attachment.id),

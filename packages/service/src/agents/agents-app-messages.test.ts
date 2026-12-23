@@ -40,7 +40,6 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
-import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { HOSTED_API_ERROR } from "@repo/features";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { endLineParts } from "@repo/features/agent-end-line";
@@ -1614,11 +1613,8 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           );
 
         const doneMarks = (userId: string) =>
-          Effect.map(
-            readThreadMarks(userId, THREAD_KIND.MANAGER_CHAT, [
-              { agentId: agent.id, threadId: release },
-            ]),
-            (marks) => marks.map((mark) => mark.doneThrough?.getTime()),
+          Effect.map(readThreadMarks(userId, [{ agentId: agent.id, threadId: release }]), (marks) =>
+            marks.map((mark) => mark.doneThrough?.getTime()),
           );
 
         assert.deepEqual(
@@ -1645,7 +1641,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
 
         const stale = yield* markThreadDone(
           owner,
-          { agentId: agent.id, kind: THREAD_KIND.MANAGER_CHAT, threadId: release },
+          { agentId: agent.id, threadId: release },
           new Date(0),
         );
 

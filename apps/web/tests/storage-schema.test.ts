@@ -149,6 +149,7 @@ const DECLARED_TABLES = [
   "red_pull_request_notice",
   "queued_message",
   "rate_limit",
+  "read",
   "repository_pin",
   "reply_button",
   "runner_line",

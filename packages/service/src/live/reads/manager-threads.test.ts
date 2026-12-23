@@ -467,8 +467,17 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         assert.equal(released.answered, 51);
         assert.ok(!released.threads.some((thread) => thread.root.id === mentioned));
 
+        const [root] = yield* Database.use((db) =>
+          db
+            .select({ id: inboxMessage.id })
+            .from(inboxMessage)
+            .where(and(eq(inboxMessage.agentId, manager), eq(inboxMessage.chatId, mentioned))),
+        );
+
+        assert.ok(root !== undefined);
+
         const markedElsewhere: SyncMoved = {
-          keys: (table) => (table === threadReadSync ? [mentioned] : []),
+          keys: (table) => (table === threadReadSync ? [root.id] : []),
           topics: () => [],
           named: () => [],
         };

@@ -58,8 +58,8 @@ import { Database, type DatabaseClient, queryBuilder } from "../core/query.js";
 import { CURRENT_TXID } from "../core/txid.js";
 import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
 import { user } from "../schemas/auth.js";
-import { commentThreadRead } from "../schemas/comment-thread-read.js";
 import { descriptionCommentVersion } from "../schemas/description-comment-version.js";
+import { readTable } from "../schemas/read.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
@@ -423,7 +423,7 @@ const findThreads = SqlSchema.findAll({
           : db
               .select({ ...THREAD_COLUMNS, ...READER_MARK_COLUMNS })
               .from(descriptionCommentThread)
-              .leftJoin(commentThreadRead, readerMarkOn(readerId));
+              .leftJoin(readTable, readerMarkOn(readerId));
 
       return threads
         .where(
@@ -534,7 +534,7 @@ const findMediaCommentCounts = SqlSchema.findAll({
           unread: sql<number>`count(*) filter (where ${openUnreadFor(userId)})::int`,
         })
         .from(descriptionCommentThread)
-        .leftJoin(commentThreadRead, readerMarkOn(userId))
+        .leftJoin(readTable, readerMarkOn(userId))
         .where(
           and(
             eq(descriptionCommentThread.taskId, taskId),
@@ -567,7 +567,7 @@ const findPictureCommentCounts = SqlSchema.findAll({
           unread: sql<number>`count(*) filter (where ${openUnreadFor(userId)})::int`,
         })
         .from(descriptionCommentThread)
-        .leftJoin(commentThreadRead, readerMarkOn(userId))
+        .leftJoin(readTable, readerMarkOn(userId))
         .innerJoin(attachment, eq(attachment.id, descriptionCommentThread.attachmentId))
         .where(
           and(
@@ -620,7 +620,7 @@ const findPageCommentCounts = SqlSchema.findAll({
           unread: sql<number>`count(*) filter (where ${openUnreadFor(userId)})::int`,
         })
         .from(descriptionCommentThread)
-        .leftJoin(commentThreadRead, readerMarkOn(userId))
+        .leftJoin(readTable, readerMarkOn(userId))
         .leftJoin(task, eq(task.id, descriptionCommentThread.taskId))
         .where(
           and(

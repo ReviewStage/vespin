@@ -17,9 +17,9 @@ import {
 } from "@repo/database/models/slack-installation-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
-import { agentRead } from "@repo/database/schemas/agent-read";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { readTable } from "@repo/database/schemas/read";
 import { MESSAGE_SENDER, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
@@ -152,11 +152,11 @@ it.layer(getTestDB())("chat_edit", (it) => {
       const answer = yield* edited(manager, "a1b2c3d4");
 
       const [read] = yield* db
-        .select({ saidAt: agentTable.saidAt, readThrough: agentRead.readThrough })
+        .select({ saidAt: agentTable.saidAt, readThrough: readTable.readThrough })
         .from(agentTable)
         .innerJoin(
-          agentRead,
-          and(eq(agentRead.agentId, agentTable.id), eq(agentRead.userId, owner)),
+          readTable,
+          and(eq(readTable.agentId, agentTable.id), eq(readTable.userId, owner)),
         )
         .where(eq(agentTable.id, manager.id));
 

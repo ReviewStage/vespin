@@ -6,8 +6,7 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { chatColumnsOf, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
-import { threadRead } from "@repo/database/schemas/thread-read";
-import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
+import { readTable } from "@repo/database/schemas/read";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import {
@@ -76,7 +75,7 @@ const PINNED_MESSAGE_TABLE = alias(inboxMessage, "pinned_message");
 
 const PINNED_MESSAGE = chatColumnsOf(PINNED_MESSAGE_TABLE);
 
-const READ_THROUGH = outerJoined(threadRead.readThrough);
+const READ_THROUGH = outerJoined(readTable.readThrough);
 
 function askKeyedBy(messageId: SQLWrapper, also?: SQL): SQL {
   return exists(
@@ -154,7 +153,7 @@ function memberIsIn(userId: string): SQL {
 }
 
 export const THREAD_UNREAD = sql<boolean>`(
-  coalesce(${threadRead.markedUnread}, false)
+  coalesce(${readTable.markedUnread}, false)
   or coalesce(${repliesField(REPLIES_FIELD.UNREAD)}, false)
 )`;
 
@@ -191,13 +190,8 @@ function threadsReadBy(userId: string, selection: SelectedFields, narrowed: SQL 
     .from(THREAD_ROOT_TABLE)
     .innerJoin(agentTable, eq(agentTable.id, THREAD_ROOT.agentId))
     .leftJoin(
-      threadRead,
-      and(
-        eq(threadRead.userId, userId),
-        eq(threadRead.agentId, THREAD_ROOT.agentId),
-        eq(threadRead.threadKind, THREAD_KIND.MANAGER_CHAT),
-        eq(threadRead.threadId, THREAD_ROOT.id),
-      ),
+      readTable,
+      and(eq(readTable.userId, userId), eq(readTable.threadRootMessageId, THREAD_ROOT_MESSAGE_ID)),
     )
     .leftJoinLateral(repliesOf(userId), sql`true`)
     .where(
@@ -294,7 +288,7 @@ export function markInboxAndThreadsRead(
     const threads = yield* findUnreadThreads({ userId, workspaceId: workspaceId ?? null });
 
     const txids = yield* Effect.forEach(threads, ({ agentId, threadId, lastActiveAt }) =>
-      markThreadRead(userId, { agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId }, lastActiveAt),
+      markThreadRead(userId, { agentId, threadId }, lastActiveAt),
     );
 
     const txid = items.txid ?? txids.findLast((id) => id !== undefined);

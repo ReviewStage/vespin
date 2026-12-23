@@ -7,7 +7,7 @@ import { inboxItem } from "@repo/database/schemas/inbox";
 import { chatColumns, chatColumnsOf, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { laterItem } from "@repo/database/schemas/later-item";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
-import { threadRead } from "@repo/database/schemas/thread-read";
+import { readTable } from "@repo/database/schemas/read";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
   agentSync,
@@ -172,7 +172,7 @@ function threadColumns(userId: string) {
       unread: THREAD_UNREAD,
       mentionsUnread: THREAD_MENTIONS_UNREAD,
       asksReader: threadAsksReader(userId),
-      markedUnread: sql<boolean>`coalesce(${threadRead.markedUnread}, false)`,
+      markedUnread: sql<boolean>`coalesce(${readTable.markedUnread}, false)`,
       remindMessageId: threadReminderFor(userId).chatId,
       setAside: threadReminderFor(userId).setAside,
     },
@@ -181,7 +181,7 @@ function threadColumns(userId: string) {
       readThrough,
       remindAt: threadReminderFor(userId).remindAt,
       remindThrough: sql<Date | null>`null::timestamptz`,
-      doneThrough: outerJoined(threadRead.doneThrough),
+      doneThrough: outerJoined(readTable.doneThrough),
     },
   };
 }
@@ -481,7 +481,7 @@ function markedThreadsOf(moved: SyncMoved): SQL {
   return (
     or(
       rootsAmong(liveKeysIn(inboxMessage.id, moved.keys(laterItemSync, laterItem.messageId))),
-      liveKeysIn(THREAD_ROOT.id, moved.keys(threadReadSync, threadRead.threadId)),
+      liveKeysIn(THREAD_ROOT_MESSAGE_ID, moved.keys(threadReadSync, readTable.threadRootMessageId)),
       liveKeysIn(THREAD_ROOT.agentId, moved.keys(agentSync, agentTable.id)),
     ) ?? sql`false`
   );

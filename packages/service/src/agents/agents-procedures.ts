@@ -35,7 +35,6 @@ import {
 import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
 import { withWriteReceipt } from "@repo/database/models/write-receipts";
 import { storeWriter } from "@repo/database/models/writer";
-import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { PERMISSION_MODE_APPLIES } from "@repo/features/agent-approval-wire";
 import {
   AGENT_ARCHIVER,
@@ -264,7 +263,6 @@ const movedChatMark = /* @__PURE__ */ Effect.fnUntraced(function* (
 
 const managerThread = (agentId: string, threadId: string) => ({
   agentId,
-  kind: THREAD_KIND.MANAGER_CHAT,
   threadId,
 });
 

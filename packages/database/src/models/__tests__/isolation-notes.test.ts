@@ -48,7 +48,6 @@ import {
   startTask,
   storedAttachmentOf,
 } from "../../testing/index.js";
-import { THREAD_KIND } from "../../thread-read-vocabulary.js";
 import { markAgentRead } from "../agent-chat-reads.js";
 import { createAgent, deleteAgent } from "../agent-store.js";
 import { keepConversationPicture } from "../conversation-pictures.js";
@@ -1699,7 +1698,6 @@ it.layer(getTestDB())(
 
       const thread = (agentId: string, threadId: string) => ({
         agentId,
-        kind: THREAD_KIND.MANAGER_CHAT,
         threadId,
       });
 
@@ -1707,7 +1705,7 @@ it.layer(getTestDB())(
         userId: string,
         threads: ReadonlyArray<{ agentId: string; threadId: string }>,
       ) =>
-        Effect.map(readThreadMarks(userId, THREAD_KIND.MANAGER_CHAT, threads), (marks) =>
+        Effect.map(readThreadMarks(userId, threads), (marks) =>
           marks.map((mark) => [mark.threadId, mark.readThrough?.toISOString(), mark.markedUnread]),
         );
 
