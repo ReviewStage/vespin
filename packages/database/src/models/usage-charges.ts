@@ -360,7 +360,13 @@ const findAgentTotals = SqlSchema.findAll({
           ),
         )
         .where(inMemberMonth(month))
-        .groupBy(agentTable.id)
+        .groupBy(
+          agentTable.id,
+          agentTable.title,
+          agentTable.taskId,
+          agentTable.repository,
+          agentTable.userId,
+        )
         .orderBy(desc(SUMMED), asc(agentTable.id))
         .limit(TOP_AGENTS),
     ),

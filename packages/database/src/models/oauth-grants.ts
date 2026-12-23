@@ -79,7 +79,7 @@ const findTokenOnlyClients = SqlSchema.findAll({
             ),
           ),
         )
-        .groupBy(oauthClient.id)
+        .groupBy(oauthClient.clientId, oauthClient.name, oauthClient.redirectUris)
         .having(sql`bool_or(${oauthRefreshToken.revoked} is null)`),
     ),
 });

@@ -65,7 +65,7 @@ const findMonthWorkspaces = SqlSchema.findAll({
           eq(workspaceBillingTable.organizationId, usageChargeTable.organizationId),
         )
         .where(between(range))
-        .groupBy(organization.id),
+        .groupBy(organization.id, organization.name),
     ),
 });
 
@@ -111,7 +111,7 @@ const findAccountWorkspaces = SqlSchema.findAll({
           eq(workspaceBillingTable.organizationId, usageChargeTable.organizationId),
         )
         .where(and(eq(usageChargeTable.userId, request.userId), between(request)))
-        .groupBy(organization.id),
+        .groupBy(organization.id, organization.name),
     ),
 });
 

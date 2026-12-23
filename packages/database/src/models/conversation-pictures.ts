@@ -850,7 +850,7 @@ const findShownPictureLines = SqlSchema.findAll({
             isNotNull(attachment.blobKey),
           ),
         )
-        .groupBy(attachment.id)
+        .groupBy(attachment.id, attachment.contentType, attachment.byteCount, attachment.blobKey)
         .orderBy(desc(sql`max(${messages.seq})`), attachment.id)
         .limit(asked.limit),
     );
