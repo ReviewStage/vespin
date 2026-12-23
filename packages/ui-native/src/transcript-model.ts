@@ -167,6 +167,7 @@ import {
   type ToolBlock,
 } from "@repo/features/tool-call-block";
 import {
+  callDescription,
   calledAgent,
   callRefused,
   type DelegationView,
@@ -214,7 +215,6 @@ import {
   CALL_WORDS,
   type CallKind,
   type CallLine,
-  calledFile,
   callLine,
   callPlace,
   isAgentCallKind,
@@ -1389,9 +1389,9 @@ function namedEmoji(name: string | undefined): string | undefined {
 function callNaming(
   view: ToolCallView,
 ): Pick<Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.CALL }>, "line" | "chip"> {
-  if (view.reaction !== undefined) {
+  if ("reaction" in view && view.reaction !== undefined) {
     const unknown = namedEmoji(view.reaction) === undefined ? view.reaction : undefined;
-    const line = callLine(view.kind, view.subject, view.description);
+    const line = callLine(view.kind, view.subject, callDescription(view));
 
     return { line: reactionLine(line, unknown), chip: undefined };
   }
@@ -1400,18 +1400,16 @@ function callNaming(
     return { line: madeCallLine(view.kind), chip: view.subject === "" ? undefined : view.subject };
   }
 
-  const file = calledFile(view.kind, view.files);
-
-  const site =
-    view.kind === CALL_KIND.WEB_PAGE && view.page !== undefined ? siteName(view.page) : undefined;
-
+  const files = "files" in view ? view.files : undefined;
+  const file = files?.[0];
+  const site = view.kind === CALL_KIND.WEB_PAGE ? siteName(view.page) : undefined;
   const chip = file === undefined ? site : fileName(file);
 
   if (chip === undefined) {
-    return { line: callLine(view.kind, view.subject, view.description), chip: undefined };
+    return { line: callLine(view.kind, view.subject, callDescription(view)), chip: undefined };
   }
 
-  return { line: { ...callLine(view.kind, moreFiles(view.files), undefined), code: false }, chip };
+  return { line: { ...callLine(view.kind, moreFiles(files), undefined), code: false }, chip };
 }
 
 const UNNAMED_AGENT = "Agent";
@@ -1651,7 +1649,7 @@ function callItems(
     output: part.output,
   });
 
-  const standing = standingOf(part.state, view.refused === true);
+  const standing = standingOf(part.state, "refused" in view && view.refused);
   const named = agentNaming(drawn, view, standing, reading);
 
   const limit = callUsageLimit(part);
@@ -1685,9 +1683,11 @@ function callItems(
     kind: TRANSCRIPT_ITEM.CALL,
     callId: part.callId,
     callKind: view.kind,
-    provider: view.provider,
-    appIcon: view.appIcon ?? reading.computerApps.byCall.get(part.callId)?.icon,
-    emoji: namedEmoji(view.reaction),
+    provider: "provider" in view ? view.provider : undefined,
+    appIcon:
+      (view.kind === CALL_KIND.COMPUTER ? view.appIcon : undefined) ??
+      reading.computerApps.byCall.get(part.callId)?.icon,
+    emoji: "reaction" in view ? namedEmoji(view.reaction) : undefined,
     ...(named ?? { ...callNaming(view), agent: undefined, sent: undefined, opensAgent: false }),
     thread: calledThread(part),
     postsAsk: askedOfReader(part, view, reading),

@@ -16,7 +16,7 @@ import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
 import { AGENT_PART, type AgentPart, agentPart } from "@repo/features/agent-parts";
 import { QUEUE_CHANGE, VOICE_SPEAKER } from "@repo/features/agent-wire";
-import { toolCallView } from "@repo/features/tool-call-model";
+import { callDescription, toolCallView } from "@repo/features/tool-call-model";
 import { callLine } from "@repo/features/turn-rows";
 import { failureKind } from "@repo/runtime/effect";
 import { hostMintedId } from "@repo/wire/host-ids";
@@ -136,7 +136,7 @@ function toolCallsOf(record: StoredMessageRecord): readonly { id: string; step: 
 
     if (read.kind !== AGENT_PART.TOOL) return [];
     const view = toolCallView({ tool: read.tool, input: read.input, output: read.output });
-    const line = callLine(view.kind, view.subject, view.description);
+    const line = callLine(view.kind, view.subject, callDescription(view));
 
     return [{ id: read.callId, step: [line.verb, line.subject].filter(Boolean).join(" ") }];
   });

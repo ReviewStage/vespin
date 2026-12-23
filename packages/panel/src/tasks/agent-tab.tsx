@@ -330,7 +330,7 @@ import type { HeldTranscript } from "./agent-tab-card.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { ComputerDock, useAppsDocked } from "./computer-dock.js";
 import { ComputerPermissionNote } from "./computer-permission-note.js";
-import { ConnectionNames, useServerName } from "./connection-names.js";
+import { ConnectionNames, useNamedServer } from "./connection-names.js";
 import { CopyMessageAction } from "./copy-message.js";
 import { DescriptionPictures } from "./description-pictures.js";
 import { DeviceHoldDock } from "./device-hold-dock.js";
@@ -637,13 +637,19 @@ export function ToolCallView({
   made?: TranscriptToolProps["made"];
   cut?: CutBody | undefined;
 }): ReactNode {
-  const view = toolCallView({ ...part, jobs });
-  const appIcon = useComputerIcon(part.callId, view.appIcon);
+  const call = useNamedServer(toolCallView({ ...part, jobs }));
+
+  const appIcon = useComputerIcon(
+    part.callId,
+    call.kind === CALL_KIND.COMPUTER ? call.appIcon : undefined,
+  );
+
   const inBody = part.tool === AGENT_TOOL.COMPUTER;
   const askHeld = useMachineAskHeld(part);
   const held = useCallHeld(part.callId) ?? askHeld;
   const limit = callUsageLimit(part);
-  const server = useServerName(view);
+  const iconed = call.kind === CALL_KIND.COMPUTER ? { ...call, appIcon } : call;
+  const view = limit === undefined ? iconed : { ...iconed, output: undefined };
   const known = useKnownNames();
   const called = calledAgent(part);
 
@@ -657,29 +663,13 @@ export function ToolCallView({
       <TranscriptTool
         data-call-id={part.callId}
         state={part.state}
-        kind={view.kind}
-        provider={view.provider}
-        appIcon={appIcon}
-        server={server}
-        connection={view.connection}
-        account={view.account}
-        machine={view.machine}
-        namedMachine={view.namedMachine}
-        subject={view.subject}
-        description={view.description}
-        files={view.files}
-        page={view.page}
-        reaction={view.reaction}
+        view={view}
         agent={calledAgentActor(part, cards, known)}
         agentCard={agentCard}
         made={made}
-        input={view.input}
-        output={limit === undefined ? view.output : undefined}
         errorText={part.errorText}
         cut={cut}
         held={held}
-        notRun={view.notRun}
-        refused={view.refused}
         answered={
           inBody ? (
             <CallPictures

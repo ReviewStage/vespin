@@ -39,11 +39,13 @@ import { readReplyButtonLink } from "@repo/features/reply-button-wire";
 import { blockSays, TOOL_BLOCK, type ToolBlock } from "@repo/features/tool-call-block";
 import {
   type CallMachine,
+  callDescription,
   type MachineNotRun,
   machineNotRunLabel,
   NOT_RUN_OUTCOME,
   type SentWords,
   type SlackMessageAuthor,
+  type ToolCallView,
   todosCount,
 } from "@repo/features/tool-call-model";
 import {
@@ -52,7 +54,6 @@ import {
   CALL_WORDS,
   type CallKind,
   type CallLine,
-  calledFile,
   callLine,
   isAgentCallKind,
   isCommandKind,
@@ -1406,19 +1407,12 @@ function chippedLine(
   };
 }
 
-function calledChip(
-  kind: CallKind,
-  files: readonly string[] | undefined,
-  page: string | undefined,
-  doors: MentionDoors,
-): ReactNode | undefined {
-  if (kind === CALL_KIND.WEB_PAGE) {
-    return page === undefined || siteName(page) === undefined ? undefined : (
-      <SiteChip href={page} />
-    );
+function calledChip(view: ToolCallView, doors: MentionDoors): ReactNode | undefined {
+  if (view.kind === CALL_KIND.WEB_PAGE) {
+    return siteName(view.page) === undefined ? undefined : <SiteChip href={view.page} />;
   }
 
-  const first = calledFile(kind, files);
+  const first = "files" in view ? view.files[0] : undefined;
 
   return first === undefined ? undefined : fileChip(first, doors);
 }
@@ -1501,30 +1495,15 @@ function CallServerChip({
 }
 
 export type TranscriptToolProps = Omit<ComponentProps<typeof Tool>, "children"> &
-  Pick<ToolHeaderProps, "state" | "subject"> & {
-    kind: CallKind;
-    provider?: IntegrationProvider | undefined;
-    appIcon?: string | undefined;
-    server?: string | undefined;
-    connection?: string | undefined;
-    account?: string | undefined;
-    machine?: CallMachine | undefined;
-    namedMachine?: string | undefined;
-    description?: string | undefined;
+  Pick<ToolHeaderProps, "state"> & {
+    view: ToolCallView;
     agent?: Actor | undefined;
     agentCard?: ReactNode;
     made?: { readonly kind: MadeCallKind; readonly chip: ReactNode } | undefined;
-    files?: readonly string[] | undefined;
-    page?: string | undefined;
-    reaction?: string | undefined;
-    input: ToolBlock;
-    output: ToolBlock | undefined;
     errorText: string | undefined;
     cut?: CutBody | undefined;
     held?: HeldCall | undefined;
     answered?: ReactNode;
-    notRun?: MachineNotRun | undefined;
-    refused?: boolean | undefined;
   };
 
 export interface HeldCall {
@@ -1550,50 +1529,37 @@ function useHeldOpen(waiting: boolean): UseHeldOpenResult {
 
 export function TranscriptTool({
   state,
-  kind,
-  provider,
-  appIcon,
-  server,
-  connection,
-  account,
-  machine,
-  namedMachine,
-  subject,
-  description,
+  view,
   agent,
   agentCard,
   made,
-  files,
-  page,
-  reaction,
-  input,
-  output,
   errorText,
   cut,
   held,
   answered,
-  notRun,
-  refused,
   ...props
 }: TranscriptToolProps): ReactNode {
+  const { kind, subject, input, output } = view;
   const Icon = CALL_ICON[kind];
-  const called = calledChip(kind, files, page, useMentionDoors());
+  const called = calledChip(view, useMentionDoors());
 
-  const reacted = useReactionDrawing(reaction);
-  const search = kind === CALL_KIND.SEARCH_TOOLS;
+  const reacted = useReactionDrawing("reaction" in view ? view.reaction : undefined);
+  const search = view.kind === CALL_KIND.SEARCH_TOOLS;
 
   const { line: calledLine, chip } = search
     ? {
         line: searchToolsLine(subject),
         chip:
-          server === undefined ? undefined : (
+          view.server === undefined ? undefined : (
             <CallServerChip
               provider={
-                connection === undefined ? undefined : integrationConnectionOf(connection)?.provider
+                view.connection === undefined
+                  ? undefined
+                  : integrationConnectionOf(view.connection)?.provider
               }
-              connection={connection}
-              account={account}
-              server={server}
+              connection={view.connection}
+              account={view.account}
+              server={view.server}
               look={INLINE_REF_LOOK.PILL}
             />
           ),
@@ -1601,8 +1567,14 @@ export function TranscriptTool({
     : made !== undefined
       ? { line: madeCallLine(made.kind), chip: made.chip }
       : called === undefined
-        ? chippedLine(kind, subject, description, agent, undefined, agentCard)
-        : { line: { ...callLine(kind, moreFiles(files), undefined), code: false }, chip: called };
+        ? chippedLine(kind, subject, callDescription(view), agent, undefined, agentCard)
+        : {
+            line: {
+              ...callLine(kind, moreFiles("files" in view ? view.files : undefined), undefined),
+              code: false,
+            },
+            chip: called,
+          };
 
   const line = reacted?.lineOf(calledLine) ?? calledLine;
   const command = isCommandKind(kind);
@@ -1611,27 +1583,34 @@ export function TranscriptTool({
   const unanswered =
     state === TOOL_PART_STATE.INPUT_STREAMING || state === TOOL_PART_STATE.INPUT_AVAILABLE;
 
+  const machineCall =
+    view.kind === CALL_KIND.MACHINE_COMMAND || view.kind === CALL_KIND.COMPUTER ? view : undefined;
+
+  const machine = machineCall?.machine;
+  const namedMachine = machineCall?.namedMachine;
+  const notRun = machineCall?.notRun;
+
   const onMachine =
     machine ?? (unanswered || namedMachine !== undefined ? route?.(namedMachine) : undefined);
 
-  const machineCall = kind === CALL_KIND.MACHINE_COMMAND || kind === CALL_KIND.COMPUTER;
-  const namedBelow = machineCall && machine !== undefined && notRunNamesMachine(notRun);
+  const namedBelow = machine !== undefined && notRunNamesMachine(notRun);
 
   const onMachineChip =
-    machineCall && onMachine !== undefined && !namedBelow ? (
+    machineCall !== undefined && onMachine !== undefined && !namedBelow ? (
       <OnMachine machine={onMachine} />
     ) : undefined;
 
   const opened = useHeldOpen(held?.waiting === true);
-  const mcp = kind === CALL_KIND.MCP_TOOL;
+  const provider = "provider" in view ? view.provider : undefined;
 
   const serverChip =
-    mcp && (provider === undefined ? server !== undefined : account !== undefined) ? (
+    view.kind === CALL_KIND.MCP_TOOL &&
+    (provider === undefined ? view.server !== undefined : view.account !== undefined) ? (
       <CallServerChip
         provider={provider}
-        connection={connection}
-        account={account}
-        server={server}
+        connection={view.connection}
+        account={view.account}
+        server={view.server}
       />
     ) : undefined;
 
@@ -1642,13 +1621,8 @@ export function TranscriptTool({
         icon={
           provider !== undefined ? (
             <ProviderMark provider={provider} />
-          ) : appIcon !== undefined || kind === CALL_KIND.COMPUTER ? (
-            <KeptAppIcon
-              id={appIcon}
-              standIn={
-                kind === CALL_KIND.COMPUTER ? APP_ICON_STAND_IN.COMPUTER_USE : APP_ICON_STAND_IN.APP
-              }
-            />
+          ) : view.kind === CALL_KIND.COMPUTER ? (
+            <KeptAppIcon id={view.appIcon} standIn={APP_ICON_STAND_IN.COMPUTER_USE} />
           ) : (
             (reacted?.icon ?? <Icon aria-hidden="true" />)
           )
@@ -1664,7 +1638,7 @@ export function TranscriptTool({
         placeChip={onMachineChip ?? serverChip}
         status={held?.status ?? (notRun === undefined ? undefined : machineNotRunLabel(notRun))}
         paused={held?.waiting}
-        refused={refused}
+        refused={"refused" in view && view.refused}
       />
       <ToolContent bare>
         {held?.about === undefined ? null : (
