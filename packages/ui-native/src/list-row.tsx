@@ -1757,6 +1757,8 @@ export function RowDisclosure({
 
 const SUB_TASK_FOLD: FoldWords = { show: "Show sub-tasks", hide: "Hide sub-tasks" };
 
+const SUB_TASKS_OF = "Sub-tasks of";
+
 const AGENTS_FOLD: FoldWords = { show: "Show agents", hide: "Hide agents" };
 
 const AGENTS_OF = "Agents of";
@@ -1904,13 +1906,23 @@ export function TaskRow(props: TaskRowProps) {
   const colors = useColors();
   const inset = useRowInset();
   const grouped = useContext(RowGroupedContext);
+  const disclosed = useContext(RowDisclosedContext);
   const minute = useAgeWhile(props.at, useVoiceOver());
   const look = useContext(TaskRowLookContext);
   const lead = useScaledSize(grouped ? MARK_SIZE.ROW_RAIL : look.column.width);
   const column = useNestColumn(look);
   const folds = [...foldActions(fold, SUB_TASK_FOLD), ...foldActions(agentsFold, AGENTS_FOLD)];
 
-  const caret =
+  const subTasksCaret =
+    fold === undefined || disclosed ? undefined : (
+      <FoldCaretButton
+        open={fold.open}
+        label={`${SUB_TASKS_OF} ${name}`}
+        onToggle={fold.onToggle}
+      />
+    );
+
+  const agentsCaret =
     agentsFold === undefined ? undefined : (
       <FoldCaretButton
         open={agentsFold.open}
@@ -2000,7 +2012,16 @@ export function TaskRow(props: TaskRowProps) {
         title={name}
         ink={titleInk(colors, unread, finished)}
         spared={spared}
-        trail={caret}
+        trail={
+          subTasksCaret === undefined || agentsCaret === undefined ? (
+            (subTasksCaret ?? agentsCaret)
+          ) : (
+            <HStack spacing={SPACE.S3}>
+              {agentsCaret}
+              {subTasksCaret}
+            </HStack>
+          )
+        }
         end={
           !kept ? null : (
             <HStack spacing={END_GAP}>
