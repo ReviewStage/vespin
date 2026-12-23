@@ -26,6 +26,7 @@ const runningBridge = (context: TestContext) =>
       sessionFile,
       'process.stdin.resume(); process.stdout.write("{\\"bridge\\":\\"ready\\"}\\n");\n',
     );
+
     const child = yield* Effect.acquireRelease(
       Effect.sync(() =>
         spawn(process.execPath, ["--no-warnings", serverFile, "0", sessionFile, MARK], {
@@ -42,7 +43,9 @@ const runningBridge = (context: TestContext) =>
             }),
         ),
     );
+
     const port = Number(yield* Effect.promise(() => text(child.stdout)));
+
     return { port, child };
   });
 
@@ -56,6 +59,7 @@ const dial = (port: number, headers?: Record<string, string>) =>
             headers,
           },
         );
+
         socket.once("open", () => {
           socket.close();
           done({ status: 101, opened: true });
