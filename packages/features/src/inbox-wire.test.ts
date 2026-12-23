@@ -361,6 +361,22 @@ test("a thread started with no subject keeps its pictures and mentions as chips 
   ]);
 });
 
+test("a thread's start title keeps a file's name whole when it holds Markdown characters, in words as in chips", () => {
+  for (const [text, title, name] of [
+    ["**See** [File: a*b~c.pdf] now", "See a*b~c.pdf now", "a*b~c.pdf"],
+    ["[File: _draft_.md]", "_draft_.md", "_draft_.md"],
+    ["[File: # plan.md] rename", "# plan.md rename", "# plan.md"],
+  ] as const) {
+    expect(inboxStartTitle({ text })).toBe(title);
+    expect(inboxStartTitlePieces({ text })).toContainEqual({
+      kind: START_TITLE_PIECE.FILE,
+      name,
+      file: name,
+      mediaType: undefined,
+    });
+  }
+});
+
 test("a thread's start title leaves markers inside a link to the link, and keeps a long first chip, cut, beside its file's whole name", () => {
   const LONG = `${"quarterly board report ".repeat(4)}.pdf`;
 

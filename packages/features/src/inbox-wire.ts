@@ -22,7 +22,7 @@ import {
 import { AUDIO_TYPE } from "./audio-signature.js";
 import { taskRefSchema } from "./cli-task-ref.js";
 import { composerDraftClearSchema } from "./composer-draft-clear.js";
-import { fileMarkers, markersAsNames, unescapedMarkers } from "./file-marker.js";
+import { fileMarkers, unescapedMarkers } from "./file-marker.js";
 import { githubRepositoryFullNameSchema } from "./github-repositories-wire.js";
 import { commitShaSchema } from "./link-grammar.js";
 import { fenceOpened } from "./markdown-fence.js";
@@ -1331,14 +1331,6 @@ function plainLine(line: string): string {
   return plainMarks(linkLabels(line.replace(/!\[/gu, "[")).replace(LINE_LEAD, "")).trim();
 }
 
-function shortTitle(words: string): string {
-  if (words.length <= STARTED_TITLE_CHARS) return words;
-  const cut = words.slice(0, STARTED_TITLE_CHARS);
-  const space = cut.lastIndexOf(" ");
-
-  return `${(space > STARTED_TITLE_CHARS / 2 ? cut.slice(0, space) : cut).trimEnd()}${CUT_MARK}`;
-}
-
 interface SlottedLine {
   readonly line: string;
   readonly names: readonly string[];
@@ -1399,17 +1391,6 @@ interface StartTitleRequest {
 
 function namedFile(request: StartTitleRequest): StartTitleFile | undefined {
   return request.attachments?.find((each) => each.name !== undefined && each.name !== "");
-}
-
-export function inboxStartTitle(request: StartTitleRequest): string {
-  if (request.title !== undefined) return request.title;
-
-  const line = markersAsNames(request.text)
-    .split("\n")
-    .map(plainLine)
-    .find((each) => each !== "");
-
-  return shortTitle(line ?? namedFile(request)?.name ?? STARTED_TITLE_FALLBACK);
 }
 
 export const START_TITLE_PIECE = {
@@ -1551,6 +1532,16 @@ export function inboxStartTitlePieces(
   });
 
   return cutPieces(trimmedPieces(pieces));
+}
+
+export function inboxStartTitle(request: StartTitleRequest): string {
+  return (
+    request.title ??
+    inboxStartTitlePieces(request)
+      .map((piece) => (piece.kind === START_TITLE_PIECE.WORDS ? piece.words : piece.name))
+      .join("")
+      .trim()
+  );
 }
 
 export const inboxItemHomeSchema = EffectSchema.Struct({
