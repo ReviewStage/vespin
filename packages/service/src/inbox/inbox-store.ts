@@ -3146,6 +3146,7 @@ interface PostWrite {
   readonly pictures: readonly MessageFile[];
   readonly addresseeId: string | null;
   readonly onChatRow: boolean;
+  readonly clientKey: string | null;
   readonly cause?: WorkCause | undefined;
 }
 
@@ -3244,6 +3245,7 @@ export interface InboxThreadPosted {
   readonly item: InboxItem;
   readonly replaced: readonly ReplacedAsk[];
   readonly waitedOn: string | null;
+  readonly repeated: boolean;
 }
 
 function replaceThreadAsksIn(
@@ -3327,7 +3329,7 @@ function keepPost(
   workspace: LockedAgent,
   post: PostWrite,
   now: Date,
-): InboxStoreEffect<Omit<InboxThreadPosted, "waitedOn">> {
+): InboxStoreEffect<Pick<InboxThreadPosted, "item" | "replaced">> {
   const { organizationId } = workspace;
 
   return Effect.gen(function* () {
@@ -3352,7 +3354,7 @@ function keepPost(
       ask,
       answers: null,
       addresseeId: post.addresseeId,
-      clientKey: null,
+      clientKey: post.clientKey,
       now,
     } as const;
 
@@ -3405,6 +3407,7 @@ interface InboxThreadPost {
   readonly needsReply?: boolean | undefined;
   readonly addresseeId?: string | undefined;
   readonly onChatRow?: boolean | undefined;
+  readonly clientKey?: string | undefined;
   readonly cause?: WorkCause | undefined;
 }
 
@@ -3458,6 +3461,7 @@ function followUp(
     const writer = {
       author: INBOX_MESSAGE_AUTHOR.AGENT,
       addresseeId: post.addresseeId ?? null,
+      clientKey: post.clientKey ?? null,
     } as const;
 
     return writeInboxMessage(agent.userId, itemId, writer, text, kept);
@@ -3465,6 +3469,46 @@ function followUp(
     Effect.flatMap(Effect.fromOption),
     Effect.catchTag("NoSuchElementError", Effect.die),
     Effect.map((written) => written.item),
+  );
+}
+
+const findRepeatedPost = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    ...AgentKeySchema.fields,
+    key: Schema.String,
+    clientKey: Schema.String,
+  }),
+  Result: Schema.Struct({ itemId: Schema.String }),
+  execute: ({ userId, agentId, key, clientKey }) =>
+    Database.use((db) =>
+      db
+        .select({ itemId: inboxItem.id })
+        .from(inboxMessage)
+        .innerJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
+        .where(
+          and(
+            eq(inboxItem.userId, userId),
+            eq(inboxItem.agentId, agentId),
+            eq(inboxItem.key, key),
+            eq(inboxMessage.clientKey, clientKey),
+          ),
+        ),
+    ),
+});
+
+export function repeatedInboxPost(
+  agent: Pick<InboxAgent, "userId" | "agentId">,
+  key: string,
+  clientKey: string,
+): InboxStoreEffect<Option.Option<InboxItem>> {
+  const { userId, agentId } = agent;
+
+  return Effect.flatMap(
+    findRepeatedPost({ userId, agentId, key, clientKey }),
+    Option.match({
+      onNone: () => Effect.succeedNone,
+      onSome: ({ itemId }) => Effect.asSome(itemAsWritten(userId, itemId)),
+    }),
   );
 }
 
@@ -3508,6 +3552,21 @@ function postThreadWrite(
         const locked = yield* lockAgent(agent);
 
         if (Option.isNone(locked)) return Result.fail(INBOX_POST_REFUSAL.NO_AGENT);
+
+        const repeated =
+          post.clientKey === undefined
+            ? Option.none()
+            : yield* repeatedInboxPost(agent, post.key, post.clientKey);
+
+        if (Option.isSome(repeated)) {
+          return Result.succeed({
+            item: repeated.value,
+            replaced: [],
+            waitedOn: null,
+            repeated: true,
+          });
+        }
+
         const standing = yield* findAgentItem({ ...agent, key: post.key });
         const placed = yield* placeOf(agent, locked.value, post);
 
@@ -3523,7 +3582,7 @@ function postThreadWrite(
 
           const item = yield* followUp(agent, locked.value, itemId, post, pictures);
 
-          return Result.succeed({ item, replaced: [], waitedOn });
+          return Result.succeed({ item, replaced: [], waitedOn, repeated: false });
         }
 
         const title = post.title ?? Option.getOrUndefined(standing)?.title;
@@ -3544,10 +3603,13 @@ function postThreadWrite(
           pictures: [...kept, ...optionFiles],
           ...placed.success,
           onChatRow: post.onChatRow === true,
+          clientKey: post.clientKey ?? null,
           ...(post.cause === undefined ? undefined : { cause: post.cause }),
         };
 
-        return Result.succeed({ ...(yield* keepPost(agent, locked.value, write, now)), waitedOn });
+        const written = yield* keepPost(agent, locked.value, write, now);
+
+        return Result.succeed({ ...written, waitedOn, repeated: false });
       }),
     ),
   );
@@ -4767,6 +4829,7 @@ type InboxMessageWriter =
   | {
       readonly author: typeof INBOX_MESSAGE_AUTHOR.AGENT;
       readonly addresseeId: string | null;
+      readonly clientKey: string | null;
     };
 
 export const INBOX_MESSAGE_OUTCOME = {
@@ -5198,7 +5261,7 @@ function writeInboxMessage(
           ask: null,
           answers: null,
           addresseeId: writer.author === INBOX_MESSAGE_AUTHOR.AGENT ? writer.addresseeId : null,
-          clientKey: member?.clientKey ?? null,
+          clientKey: writer.clientKey,
           now,
         });
 
@@ -5649,7 +5712,7 @@ export function replyInboxItem(
       const written = yield* writeInboxMessage(
         agent.userId,
         found.value.id,
-        { author: INBOX_MESSAGE_AUTHOR.AGENT, addresseeId: null },
+        { author: INBOX_MESSAGE_AUTHOR.AGENT, addresseeId: null, clientKey: null },
         text,
         files,
       );

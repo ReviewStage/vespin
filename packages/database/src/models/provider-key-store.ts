@@ -726,6 +726,8 @@ export function saveProviderKey(
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
+        const lockKey = `provider_key:${userId}:${workspaceId}:${provider}`;
+        yield* client`select pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
         const rows = yield* lockProviderRows({ userId, workspaceId, provider });
 
         const id = landingOf(

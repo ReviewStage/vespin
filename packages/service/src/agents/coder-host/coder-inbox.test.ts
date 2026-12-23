@@ -238,8 +238,12 @@ const sandboxHolding =
 const person = (id: string) =>
   `[@Ada](${encodeMention({ kind: MENTION_KIND.PERSON, userId: id }, { workspace: "acme", repository: null })})`;
 
-const post = (agent: ThreadPoster, value: Record<string, WireBoundaryInput>, sandbox = noSandbox) =>
-  postToInbox(agent, input({ to: person(agent.userId), ...value }), sandbox);
+const post = (
+  agent: ThreadPoster,
+  value: Record<string, WireBoundaryInput>,
+  sandbox = noSandbox,
+  clientKey: string = randomUUID(),
+) => postToInbox(agent, input({ to: person(agent.userId), ...value }), sandbox, clientKey);
 
 const onlyItem = (agent: Pick<InboxAgent, "userId"> & { readonly taskId: string }) =>
   Effect.map(taskInboxItems(agent.userId, agent.taskId), (items) => {
@@ -335,6 +339,38 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
           `Not posted: a picture ${KEPT_PICTURE_REFUSAL.NOT_A_PICTURE} ${threadAddress}`,
         );
       }),
+  );
+
+  it.effect("a post retried under its call key is written once, an ask or a follow-up alike", () =>
+    Effect.gen(function* () {
+      const agent = yield* openAgent;
+      const note = { key: QUEUE.key, body: "Redis would add a service." };
+      const [asked, noted] = [randomUUID(), randomUUID()];
+
+      const twice = (value: Record<string, WireBoundaryInput>, clientKey: string) =>
+        Effect.all(
+          [post(agent, value, noSandbox, clientKey), post(agent, value, noSandbox, clientKey)],
+          { concurrency: "unbounded" },
+        );
+
+      const answers = [
+        ...(yield* twice(QUEUE, asked)),
+        yield* post(agent, QUEUE, noSandbox, asked),
+        ...(yield* twice(note, noted)),
+        yield* post(agent, note, noSandbox, noted),
+      ];
+
+      expect(new Set(answers.map((answer) => answer.status))).toEqual(
+        new Set([ACTION_RESULT_STATUS.ACCEPTED]),
+      );
+      expect((yield* onlyItem(agent)).thread?.map((message) => message.text).sort()).toEqual(
+        [QUEUE.body, note.body].sort(),
+      );
+
+      yield* post(agent, note);
+
+      expect((yield* onlyItem(agent)).thread).toHaveLength(3);
+    }),
   );
 
   it.effect(
