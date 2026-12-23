@@ -1,4 +1,4 @@
-import type { FileChip, RecordingComparison } from "@repo/features/attachment-model";
+import type { FileChip } from "@repo/features/attachment-model";
 import { inboxAttachmentOf } from "@repo/features/inbox-attachment-link";
 import type { InboxMessage } from "@repo/features/inbox-wire";
 import type { RecordingComparisonWire, RecordingMark } from "@repo/features/recording-wire";
@@ -27,6 +27,7 @@ import {
   type PictureSize,
 } from "../picture-block.js";
 import { type PictureReader, pictureQuery } from "../picture-query.js";
+import { recordingComparisonOf } from "../recording-comparison.js";
 import { AttachmentViewer } from "./attachment-viewer.js";
 import type { InboxImageReads } from "./use-task-inbox.js";
 
@@ -63,15 +64,7 @@ function viewerFile(picture: WalkedPicture, url: string, beforeUrl?: string | un
   const saved = picture.name ?? `${words}.${mediaType.slice(mediaType.indexOf("/") + 1)}`;
   const alt = picture.alt === "" ? undefined : picture.alt;
 
-  const comparison: RecordingComparison | undefined =
-    picture.comparison !== undefined && beforeUrl !== undefined
-      ? {
-          beforeUrl,
-          beforeLabel: picture.comparison.beforeLabel,
-          afterLabel: picture.comparison.afterLabel,
-          beforeMarks: picture.comparison.beforeMarks,
-        }
-      : undefined;
+  const comparison = recordingComparisonOf(picture.comparison, beforeUrl);
 
   return {
     name: saved.replace(UNSAVEABLE, "-"),
@@ -147,15 +140,10 @@ export function InboxPicture({
   }
 
   if (state.kind === PICTURE_STATE.READY && near) {
-    const comparison: RecordingComparison | undefined =
-      wireComparison !== undefined && beforeState.kind === PICTURE_STATE.READY
-        ? {
-            beforeUrl: beforeState.url,
-            beforeLabel: wireComparison.beforeLabel,
-            afterLabel: wireComparison.afterLabel,
-            beforeMarks: wireComparison.beforeMarks,
-          }
-        : undefined;
+    const comparison = recordingComparisonOf(
+      wireComparison,
+      beforeState.kind === PICTURE_STATE.READY ? beforeState.url : undefined,
+    );
 
     return (
       <PictureBlock

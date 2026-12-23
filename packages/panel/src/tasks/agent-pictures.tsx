@@ -10,7 +10,7 @@ import {
   type AgentTranscriptMessage,
   agentAttachmentTypeOf,
 } from "@repo/features/agent-wire";
-import type { FileChip, RecordingComparison } from "@repo/features/attachment-model";
+import type { FileChip } from "@repo/features/attachment-model";
 import { isPlayedType, type KeptPicture } from "@repo/features/conversation-picture-wire";
 import type { CommentHolder } from "@repo/features/link-grammar";
 import { type MessageFileChip, messageFileChips } from "@repo/features/message-files";
@@ -39,6 +39,7 @@ import { askAct } from "../act.js";
 import { pictureUnread } from "../failure-report.js";
 import { knownPictureSize, PICTURE_FIT, PictureBlock } from "../picture-block.js";
 import { type PictureReader, pictureQuery } from "../picture-query.js";
+import { recordingComparisonOf } from "../recording-comparison.js";
 import { useAddToDescription } from "./add-to-description.js";
 import { AttachedFileChips, mediaIdsOf } from "./attached-file-chips.js";
 import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
@@ -165,15 +166,10 @@ function heldFiles(
     if (state?.kind !== PICTURE_STATE.READY) return [];
     const beforeState = beforeStates[index];
 
-    const comparison: RecordingComparison | undefined =
-      picture.comparison !== undefined && beforeState?.kind === PICTURE_STATE.READY
-        ? {
-            beforeUrl: beforeState.url,
-            beforeLabel: picture.comparison.beforeLabel,
-            afterLabel: picture.comparison.afterLabel,
-            beforeMarks: picture.comparison.beforeMarks,
-          }
-        : undefined;
+    const comparison = recordingComparisonOf(
+      picture.comparison,
+      beforeState?.kind === PICTURE_STATE.READY ? beforeState.url : undefined,
+    );
 
     const file: FileChip = {
       name: viewerName(words, picture),
@@ -303,15 +299,10 @@ function ShownOne({
   const video =
     state.kind === PICTURE_STATE.READY && (isVideoDataUrl(state.url) || isAudioDataUrl(state.url));
 
-  const comparison: RecordingComparison | undefined =
-    wireComparison !== undefined && beforeState.kind === PICTURE_STATE.READY
-      ? {
-          beforeUrl: beforeState.url,
-          beforeLabel: wireComparison.beforeLabel,
-          afterLabel: wireComparison.afterLabel,
-          beforeMarks: wireComparison.beforeMarks,
-        }
-      : undefined;
+  const comparison = recordingComparisonOf(
+    wireComparison,
+    beforeState.kind === PICTURE_STATE.READY ? beforeState.url : undefined,
+  );
 
   return (
     <PictureBlock
@@ -842,15 +833,11 @@ function useKeptChips(files: readonly MessageFileChip[]): FileChip[] {
     const state = states[index];
     const beforeState = beforeStates[index];
 
-    const comparison: RecordingComparison | undefined =
-      wireComparison !== undefined && beforeState?.kind === PICTURE_STATE.READY
-        ? {
-            beforeUrl: beforeState.url,
-            beforeLabel: wireComparison.beforeLabel,
-            afterLabel: wireComparison.afterLabel,
-            beforeMarks: wireComparison.beforeMarks,
-          }
-        : chip.comparison;
+    const comparison =
+      recordingComparisonOf(
+        wireComparison,
+        beforeState?.kind === PICTURE_STATE.READY ? beforeState.url : undefined,
+      ) ?? chip.comparison;
 
     const url =
       pictureId !== undefined && state?.kind === PICTURE_STATE.READY ? state.url : chip.url;
