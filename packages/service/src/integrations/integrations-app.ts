@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { oauthStateHash } from "@repo/database/models/oauth-state";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
 import {
   INTEGRATION_LANDING_STATUS,
@@ -65,13 +66,13 @@ export interface IntegrationsAppSeams {
   completeSignIn: (
     userId: string,
     connectionName: string,
-    state: string,
+    stateHash: string,
     accountName?: string,
   ) => IntegrationStoreEffect<boolean>;
   endSignIn: (
     userId: string,
     connectionName: string,
-    state: string,
+    stateHash: string,
   ) => IntegrationStoreEffect<string | undefined>;
   deleteAccount: (
     account: Pick<IntegrationConnectionRow, "userId" | "connectionName" | "id">,
@@ -193,7 +194,9 @@ const beginTarget = /* @__PURE__ */ Effect.fnUntraced(function* (
       `Vercel Connect could not begin a ${INTEGRATION_NAME[row.provider]} sign-in`,
       authorized.failure.message,
     );
-    yield* hostedStoreOrUnavailable(seams.endSignIn(row.userId, row.connectionName, state));
+    yield* hostedStoreOrUnavailable(
+      seams.endSignIn(row.userId, row.connectionName, oauthStateHash(state)),
+    );
 
     return landed(INTEGRATION_LANDING_STATUS.UNAVAILABLE, row.provider);
   }
@@ -270,7 +273,9 @@ const callbackLanding = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (Result.isFailure(issued)) {
     if (issued.failure.reason === INTEGRATION_CONNECT_FAILURE.NOT_AUTHORIZED) {
-      yield* hostedStoreOrUnavailable(seams.endSignIn(row.userId, row.connectionName, state));
+      yield* hostedStoreOrUnavailable(
+        seams.endSignIn(row.userId, row.connectionName, oauthStateHash(state)),
+      );
 
       return landed(INTEGRATION_LANDING_STATUS.NOT_COMPLETED);
     }
@@ -284,7 +289,12 @@ const callbackLanding = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   const completed = yield* hostedStoreOrUnavailable(
-    seams.completeSignIn(row.userId, row.connectionName, state, issued.success.accountName),
+    seams.completeSignIn(
+      row.userId,
+      row.connectionName,
+      oauthStateHash(state),
+      issued.success.accountName,
+    ),
   );
 
   if (completed) {

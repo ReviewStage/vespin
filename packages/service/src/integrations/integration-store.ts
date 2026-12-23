@@ -6,6 +6,7 @@ import {
   type IntegrationRowStatus,
 } from "@repo/database/integration-vocabulary";
 import { InstantColumnSchema } from "@repo/database/models/columns";
+import { oauthStateHash } from "@repo/database/models/oauth-state";
 import { integrationConnection } from "@repo/database/schemas/integration";
 import {
   INTEGRATION_PROVIDER_LIST,
@@ -27,7 +28,7 @@ export interface IntegrationConnectionRow {
   readonly connectionName: string;
   readonly label: string | undefined;
   readonly status: IntegrationRowStatus;
-  readonly state: string | undefined;
+  readonly stateHash: string | undefined;
   readonly stateIssuedAt: Date | undefined;
   readonly connectedAt: Date | undefined;
 }
@@ -64,7 +65,7 @@ const IntegrationRowSchema = Schema.Struct({
   connectionName: Schema.String,
   label: Schema.NullOr(Schema.String),
   status: Schema.Literals(Object.values(INTEGRATION_ROW_STATUS)),
-  state: Schema.NullOr(Schema.String),
+  stateHash: Schema.NullOr(Schema.String),
   stateIssuedAt: Schema.NullOr(InstantColumnSchema),
   connectedAt: Schema.NullOr(InstantColumnSchema),
 });
@@ -77,7 +78,7 @@ const ROW_COLUMNS = {
   connectionName: integrationConnection.connectionName,
   label: integrationConnection.label,
   status: integrationConnection.status,
-  state: integrationConnection.state,
+  stateHash: integrationConnection.stateHash,
   stateIssuedAt: integrationConnection.stateIssuedAt,
   connectedAt: integrationConnection.connectedAt,
 };
@@ -91,7 +92,7 @@ function rowOf(row: typeof IntegrationRowSchema.Type): IntegrationConnectionRow 
     connectionName: row.connectionName,
     label: row.label ?? undefined,
     status: row.status,
-    state: row.state ?? undefined,
+    stateHash: row.stateHash ?? undefined,
     stateIssuedAt: row.stateIssuedAt ?? undefined,
     connectedAt: row.connectedAt ?? undefined,
   };
@@ -141,7 +142,7 @@ const findByState = SqlSchema.findOneOption({
       db
         .select(ROW_COLUMNS)
         .from(integrationConnection)
-        .where(eq(integrationConnection.state, state)),
+        .where(eq(integrationConnection.stateHash, oauthStateHash(state))),
     ),
 });
 
@@ -205,13 +206,18 @@ const upsertSignIn = SqlSchema.findAll({
           connectSubject,
           connectionName,
           status: PENDING,
-          state,
+          stateHash: oauthStateHash(state),
           stateIssuedAt: at,
           updatedAt: at,
         })
         .onConflictDoUpdate({
           target: [integrationConnection.userId, integrationConnection.connectionName],
-          set: { state, stateIssuedAt: at, updatedAt: at },
+          set: {
+            state: null,
+            stateHash: sql`excluded.state_hash`,
+            stateIssuedAt: at,
+            updatedAt: at,
+          },
           setWhere: eq(integrationConnection.connectSubject, connectSubject),
         })
         .returning(TXID_RETURNING),
@@ -249,14 +255,14 @@ const StampedSchema = Schema.Struct({
 const CompleteSchema = Schema.Struct({
   userId: Schema.String,
   connectionName: Schema.String,
-  state: Schema.String,
+  stateHash: Schema.String,
   at: Schema.Date,
 });
 
 const ConnectedSchema = Schema.Struct({
   userId: Schema.String,
   connectionName: Schema.String,
-  state: Schema.String,
+  stateHash: Schema.String,
   label: Schema.NullOr(Schema.String),
   at: Schema.Date,
 });
@@ -264,13 +270,14 @@ const ConnectedSchema = Schema.Struct({
 const updateConnected = SqlSchema.findAll({
   Request: ConnectedSchema,
   Result: Schema.Struct({ userId: Schema.String }),
-  execute: ({ at, state, label, ...account }) =>
+  execute: ({ at, stateHash, label, ...account }) =>
     Database.use((db) =>
       db
         .update(integrationConnection)
         .set({
           status: CONNECTED,
           state: null,
+          stateHash: null,
           stateIssuedAt: null,
           label: sql`coalesce(nullif(${integrationConnection.label}, ''), ${label})`,
           connectedAt: at,
@@ -278,7 +285,13 @@ const updateConnected = SqlSchema.findAll({
           toolsListedAt: null,
           updatedAt: at,
         })
-        .where(and(ofAccount(account), eq(integrationConnection.state, state), movesTo(CONNECTED)))
+        .where(
+          and(
+            ofAccount(account),
+            eq(integrationConnection.stateHash, stateHash),
+            movesTo(CONNECTED),
+          ),
+        )
         .returning({ userId: integrationConnection.userId }),
     ),
 });
@@ -286,12 +299,12 @@ const updateConnected = SqlSchema.findAll({
 export function completeIntegrationSignIn(
   userId: string,
   connectionName: string,
-  state: string,
+  stateHash: string,
   accountName?: string,
 ): IntegrationStoreEffect<boolean> {
   return Effect.flatMap(DateTime.nowAsDate, (at) =>
     Effect.map(
-      updateConnected({ userId, connectionName, state, label: accountName ?? null, at }),
+      updateConnected({ userId, connectionName, stateHash, label: accountName ?? null, at }),
       (rows) => rows.length > 0,
     ),
   );
@@ -410,14 +423,14 @@ export function deleteIntegrationAccount(
 const deleteUnfinished = SqlSchema.findAll({
   Request: CompleteSchema,
   Result: TxidRowSchema,
-  execute: ({ state, ...account }) =>
+  execute: ({ stateHash, ...account }) =>
     Database.use((db) =>
       db
         .delete(integrationConnection)
         .where(
           and(
             ofAccount(account),
-            eq(integrationConnection.state, state),
+            eq(integrationConnection.stateHash, stateHash),
             eq(integrationConnection.status, INTEGRATION_ROW_STATUS.PENDING),
           ),
         )
@@ -428,12 +441,12 @@ const deleteUnfinished = SqlSchema.findAll({
 const clearState = SqlSchema.findAll({
   Request: CompleteSchema,
   Result: TxidRowSchema,
-  execute: ({ at, state, ...account }) =>
+  execute: ({ at, stateHash, ...account }) =>
     Database.use((db) =>
       db
         .update(integrationConnection)
-        .set({ state: null, stateIssuedAt: null, updatedAt: at })
-        .where(and(ofAccount(account), eq(integrationConnection.state, state)))
+        .set({ state: null, stateHash: null, stateIssuedAt: null, updatedAt: at })
+        .where(and(ofAccount(account), eq(integrationConnection.stateHash, stateHash)))
         .returning(TXID_RETURNING),
     ),
 });
@@ -441,12 +454,12 @@ const clearState = SqlSchema.findAll({
 export function endIntegrationSignIn(
   userId: string,
   connectionName: string,
-  state: string,
+  stateHash: string,
 ): IntegrationStoreEffect<string | undefined> {
   return Effect.gen(function* () {
     const at = yield* DateTime.nowAsDate;
-    const deleted = yield* deleteUnfinished({ userId, connectionName, state, at });
-    const cleared = yield* clearState({ userId, connectionName, state, at });
+    const deleted = yield* deleteUnfinished({ userId, connectionName, stateHash, at });
+    const cleared = yield* clearState({ userId, connectionName, stateHash, at });
 
     return (cleared[0] ?? deleted[0])?.txid;
   });

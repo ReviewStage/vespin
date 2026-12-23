@@ -181,7 +181,7 @@ const settledSignIn = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: IntegrationAccountSeams,
   connector: ConnectorService,
   row: IntegrationConnectionRow,
-  state: string,
+  stateHash: string,
 ): Effect.fn.Return<
   { readonly completed: boolean; readonly accountName?: string },
   HostedRefusal,
@@ -203,7 +203,7 @@ const settledSignIn = /* @__PURE__ */ Effect.fnUntraced(function* (
   const { accountName } = issued.success;
 
   const completed = yield* hostedStoreOrUnavailable(
-    seams.completeSignIn(row.userId, row.connectionName, state, accountName),
+    seams.completeSignIn(row.userId, row.connectionName, stateHash, accountName),
   );
 
   if (completed) {
@@ -240,7 +240,7 @@ const standingStatus = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (row.status === INTEGRATION_ROW_STATUS.CONNECTED)
     return { status: INTEGRATION_STATUS.CONNECTED };
-  const underWay = signInStands(seams, row.stateIssuedAt) ? row.state : undefined;
+  const underWay = signInStands(seams, row.stateIssuedAt) ? row.stateHash : undefined;
 
   if (underWay === undefined) return { status: standingWithoutSignIn(row) };
   const settled = yield* settledSignIn(seams, connector, row, underWay);
@@ -318,7 +318,7 @@ const labeledRow = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (!integrationLabelUnread(row.provider, row.label) || status !== INTEGRATION_STATUS.CONNECTED)
     return row;
 
-  if (row.state !== undefined && signInStands(seams, row.stateIssuedAt)) return row;
+  if (row.stateHash !== undefined && signInStands(seams, row.stateIssuedAt)) return row;
   const grant = row.connectedAt?.getTime();
   const held = unnamed.get(row.userId)?.get(row.connectionName);
 
@@ -573,10 +573,10 @@ const signInAccount = /* @__PURE__ */ Effect.fnUntraced(function* (
     yield* Effect.forEach(
       left,
       (row) =>
-        row.state === undefined
+        row.stateHash === undefined
           ? Effect.void
           : Effect.asVoid(
-              hostedStoreOrUnavailable(seams.endSignIn(userId, row.connectionName, row.state)),
+              hostedStoreOrUnavailable(seams.endSignIn(userId, row.connectionName, row.stateHash)),
             ),
       { discard: true },
     );
@@ -621,7 +621,7 @@ function storedStanding(
 ): IntegrationStatus {
   if (row?.status === INTEGRATION_ROW_STATUS.CONNECTED) return INTEGRATION_STATUS.CONNECTED;
 
-  if (row?.state !== undefined && signInStands(seams, row.stateIssuedAt)) {
+  if (row?.stateHash !== undefined && signInStands(seams, row.stateIssuedAt)) {
     return INTEGRATION_STATUS.PENDING;
   }
 
@@ -862,9 +862,11 @@ export function integrationsProcedures(seams: IntegrationsProcedureSeams) {
       const row = named(yield* hostedStoreOrUnavailable(seams.readConnections(userId)));
 
       const txid =
-        row?.state === undefined
+        row?.stateHash === undefined
           ? undefined
-          : yield* hostedStoreOrUnavailable(seams.endSignIn(userId, row.connectionName, row.state));
+          : yield* hostedStoreOrUnavailable(
+              seams.endSignIn(userId, row.connectionName, row.stateHash),
+            );
 
       const after = yield* hostedStoreOrUnavailable(seams.readConnections(userId));
 

@@ -9,6 +9,7 @@ import {
 } from "@repo/database/models/agent-store";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { readManagerChatReactions } from "@repo/database/models/manager-chat-reactions";
+import { oauthStateHash } from "@repo/database/models/oauth-state";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import {
@@ -3239,7 +3240,11 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         const account = firstIntegrationAccount(owner, INTEGRATION_PROVIDER.SLACK);
         yield* beginIntegrationSignIn(owner, account, `s-${owner}`);
-        yield* completeIntegrationSignIn(owner, INTEGRATION_PROVIDER.SLACK, `s-${owner}`);
+        yield* completeIntegrationSignIn(
+          owner,
+          INTEGRATION_PROVIDER.SLACK,
+          oauthStateHash(`s-${owner}`),
+        );
 
         assert.equal(yield* memberReply("m-borrowed", "Through my agents' Slack"), true);
         assert.deepEqual(

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
+import { oauthStateHash } from "@repo/database/models/oauth-state";
 import { getTestDB } from "@repo/database/testing";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { noNetwork } from "@repo/wire/testing";
@@ -17,7 +18,7 @@ const TOOLS = [{ name: "list_issues", description: "List issues." }, { name: "cr
 const connectedMember = Effect.gen(function* () {
   const userId = yield* openGithubUser();
   yield* beginIntegrationSignIn(userId, firstIntegrationAccount(userId, LINEAR), `s-${userId}`);
-  yield* completeIntegrationSignIn(userId, LINEAR, `s-${userId}`);
+  yield* completeIntegrationSignIn(userId, LINEAR, oauthStateHash(`s-${userId}`));
 
   const grant: IntegrationGrantRef = {
     holder: INTEGRATION_GRANT_HOLDER.ACCOUNT,

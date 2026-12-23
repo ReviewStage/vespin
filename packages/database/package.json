@@ -58,6 +58,7 @@
     "./models/composer-drafts": "./src/models/composer-drafts.js",
     "./models/conversation-pictures": "./src/models/conversation-pictures.js",
     "./models/github-approval-request-store": "./src/models/github-approval-request-store.js",
+    "./models/oauth-state": "./src/models/oauth-state.js",
     "./models/github-connection-store": "./src/models/github-connection-store.js",
     "./models/handed-switch": "./src/models/handed-switch.js",
     "./models/hosted-store": "./src/models/hosted-store.js",

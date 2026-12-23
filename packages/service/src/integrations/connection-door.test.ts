@@ -14,6 +14,7 @@ import { answerApproval, listPendingApprovals } from "@repo/database/models/agen
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-store";
 import { allowManagerServers } from "@repo/database/models/manager-member-store";
+import { oauthStateHash } from "@repo/database/models/oauth-state";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
@@ -112,7 +113,10 @@ const memberWith = (provider: IntegrationProvider) =>
       firstIntegrationAccount(userId, provider),
       `state-${userId}`,
     );
-    assert.equal(yield* completeIntegrationSignIn(userId, provider, `state-${userId}`), true);
+    assert.equal(
+      yield* completeIntegrationSignIn(userId, provider, oauthStateHash(`state-${userId}`)),
+      true,
+    );
     const admitted = Option.getOrThrow(yield* admitRunnerBearer(bearer));
 
     return { userId, agentId: agent.id, workspaceId: agent.organizationId, admitted, bearer };
@@ -151,7 +155,10 @@ const managerAskedByDean = Effect.gen(function* () {
   const bearer = randomBytes(32).toString("base64url");
   yield* recordAgentRunnerToken(owner, agent.id, runnerTokenDigest(bearer));
   yield* beginIntegrationSignIn(owner, firstIntegrationAccount(owner, LINEAR), `state-${owner}`);
-  assert.equal(yield* completeIntegrationSignIn(owner, LINEAR, `state-${owner}`), true);
+  assert.equal(
+    yield* completeIntegrationSignIn(owner, LINEAR, oauthStateHash(`state-${owner}`)),
+    true,
+  );
   const admitted = Option.getOrThrow(yield* admitRunnerBearer(bearer));
   yield* openRunningTurn(admitted.target, [{ member: dean }]);
 
