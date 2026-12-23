@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "main": true,
+      "preview/unify-member-pins": true,
       "**": false
     }
   },
