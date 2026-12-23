@@ -138,6 +138,10 @@
     "tools/manager-switch-check": {
       "project": ["src/**"]
     },
+    "tools/migration-safety": {
+      "entry": ["src/cli.ts"],
+      "project": ["src/**"]
+    },
     "tools/oxlint/vespin": {
       "entry": ["repository-guard.ts"],
       "project": ["**/*.ts"]

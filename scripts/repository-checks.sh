@@ -408,6 +408,7 @@ if [[ -n "$node_reaching_effect" ]]; then
 fi
 
 (cd "$APP_REPO_ROOT" && node --import tsx tools/oxlint/vespin/repository-guard.ts)
+node "$APP_REPO_ROOT/tools/migration-safety/src/cli.ts"
 
 node --input-type=module -e '
   import { execFileSync } from "node:child_process";

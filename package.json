@@ -19,7 +19,7 @@
     "db:generate": "pnpm --filter @repo/database db:generate",
     "format": "biome format --write .",
     "knip": "node scripts/knip.mjs",
-    "lint": "biome lint . && pnpm oxlint && node tools/oxlint/vespin/press-guard-check.ts && node tools/oxlint/vespin/style-guard.ts && node tools/oxlint/vespin/hook-deps-guard.ts",
+    "lint": "biome lint . && pnpm oxlint && node tools/oxlint/vespin/press-guard-check.ts && node tools/oxlint/vespin/style-guard.ts && node tools/oxlint/vespin/hook-deps-guard.ts && node tools/migration-safety/src/cli.ts",
     "lint:fix": "biome check --write .",
     "oxlint": "./scripts/oxlint.sh",
     "package": "pnpm --filter @repo/desktop package",
