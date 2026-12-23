@@ -107,6 +107,7 @@ import {
   type InstallationFixture,
   openGithubUser,
 } from "../testing/github-app-fake.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import {
   CONNECTOR_ASKED_NOTHING,
   firstIntegrationAccount,
@@ -268,19 +269,8 @@ function slackEvent(payload: WireRecord): Request {
 }
 
 const ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
+  ...noHostedEnvironment,
   providerKeyEncryptionKeys: KEY_RING,
-  titleAnthropicApiKey: undefined,
-  voiceOpenAiApiKey: undefined,
-  suggestionsOpenAiApiKey: undefined,
-  previewApiKeys: {},
-  onPreview: false,
 };
 
 const HARNESS = recordingHarness();

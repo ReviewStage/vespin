@@ -28,10 +28,11 @@ import { noNetwork } from "@repo/wire/testing";
 import { Clock, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
-import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
+import { HostedEnvironment } from "../environment.js";
 import { recordingProductAnalytics } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import { accountProcedures } from "./account-procedures.js";
@@ -54,22 +55,6 @@ const SOL: CatalogModel = {
   name: "GPT-6.1 Sol",
   provider: MODEL_PROVIDER.OPENAI,
   efforts: ["low", "high"],
-};
-
-const NO_ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
-  providerKeyEncryptionKeys: undefined,
-  titleAnthropicApiKey: undefined,
-  voiceOpenAiApiKey: undefined,
-  suggestionsOpenAiApiKey: undefined,
-  previewApiKeys: {},
-  onPreview: false,
 };
 
 const ANALYTICS = recordingProductAnalytics();
@@ -111,7 +96,7 @@ const answer = (procedures: ReturnType<typeof accountProcedures>, request: Reque
       Layer.succeed(SqlClient.SqlClient, client),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
-      Layer.succeed(HostedEnvironment, NO_ENVIRONMENT),
+      Layer.succeed(HostedEnvironment, noHostedEnvironment),
       noNetwork,
       modelCatalogOf([OPUS, OPUS_FAST, SOL]),
       integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),

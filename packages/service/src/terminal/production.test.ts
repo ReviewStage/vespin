@@ -20,6 +20,7 @@ import { HostedEnvironment } from "../environment.js";
 import { fixtureAgentImage } from "../testing/agent-image-fake.js";
 import { NO_GITHUB, openGithubUser, openTokenMember } from "../testing/github-app-fake.js";
 import { movedOntoHostVm } from "../testing/host-vm-agent.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { relayDependencies } from "./production.js";
 
 const REPOSITORY = "acme/api";
@@ -31,21 +32,7 @@ const SUITE = Layer.mergeAll(
   Layer.succeed(AgentImage, {
     ...fixtureAgentImage(),
   }),
-  Layer.succeed(HostedEnvironment, {
-    posthogPersonalApiKey: undefined,
-    posthogProjectId: undefined,
-    posthogApiHost: undefined,
-    posthogProjectApiKey: undefined,
-    posthogIngestHost: undefined,
-    cronSecret: undefined,
-    githubWebhookSecret: undefined,
-    providerKeyEncryptionKeys: undefined,
-    titleAnthropicApiKey: undefined,
-    voiceOpenAiApiKey: undefined,
-    suggestionsOpenAiApiKey: undefined,
-    previewApiKeys: {},
-    onPreview: false,
-  }),
+  Layer.succeed(HostedEnvironment, noHostedEnvironment),
 );
 
 it.layer(SUITE)("the Terminal's reach", (it) => {

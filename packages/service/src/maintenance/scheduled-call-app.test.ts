@@ -7,6 +7,7 @@ import { Effect, Layer, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { fixtureGitHubApp, overNoGitHub } from "../testing/github-app-fake.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import {
   MAINTENANCE_RECONCILE_PATH,
   WORKSPACE_DRIVE_RECONCILE_PATH,
@@ -18,19 +19,8 @@ const CRON_SECRET = "cron-secret-1";
 
 function environment(cronSecret: string | undefined): HostedEnvironmentValues {
   return {
-    posthogPersonalApiKey: undefined,
-    posthogProjectId: undefined,
-    posthogApiHost: undefined,
-    posthogProjectApiKey: undefined,
-    posthogIngestHost: undefined,
+    ...noHostedEnvironment,
     cronSecret: cronSecret === undefined ? undefined : Redacted.make(cronSecret),
-    githubWebhookSecret: undefined,
-    providerKeyEncryptionKeys: undefined,
-    titleAnthropicApiKey: undefined,
-    voiceOpenAiApiKey: undefined,
-    suggestionsOpenAiApiKey: undefined,
-    previewApiKeys: {},
-    onPreview: false,
   };
 }
 

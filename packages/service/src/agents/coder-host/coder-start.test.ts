@@ -67,6 +67,7 @@ import {
   openGithubUser,
   repositoryIdOf,
 } from "../../testing/github-app-fake.js";
+import { noHostedEnvironment } from "../../testing/hosted-environment.js";
 import { putAwaySandbox } from "../agent-sandbox-open.js";
 import { startRefusalWords } from "../agent-tools.js";
 import {
@@ -862,17 +863,8 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         });
 
         const preview = Layer.succeed(HostedEnvironment, {
-          posthogPersonalApiKey: undefined,
-          posthogProjectId: undefined,
-          posthogApiHost: undefined,
-          posthogProjectApiKey: undefined,
-          posthogIngestHost: undefined,
-          cronSecret: undefined,
-          githubWebhookSecret: undefined,
+          ...noHostedEnvironment,
           providerKeyEncryptionKeys: Redacted.make(`1:${Buffer.alloc(32, 9).toString("base64")}`),
-          titleAnthropicApiKey: undefined,
-          voiceOpenAiApiKey: undefined,
-          suggestionsOpenAiApiKey: undefined,
           previewApiKeys: {
             [PROVIDER_KEY_PROVIDER.ANTHROPIC]: Redacted.make("sk-ant-preview-stand-in-1111"),
           },
@@ -933,19 +925,8 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           );
 
         const deployed = Layer.succeed(HostedEnvironment, {
-          posthogPersonalApiKey: undefined,
-          posthogProjectId: undefined,
-          posthogApiHost: undefined,
-          posthogProjectApiKey: undefined,
-          posthogIngestHost: undefined,
-          cronSecret: undefined,
-          githubWebhookSecret: undefined,
+          ...noHostedEnvironment,
           providerKeyEncryptionKeys: AGENT_KEY_RING,
-          titleAnthropicApiKey: undefined,
-          voiceOpenAiApiKey: undefined,
-          suggestionsOpenAiApiKey: undefined,
-          previewApiKeys: {},
-          onPreview: false,
         });
 
         const started = yield* Effect.flatMap(promptAsk(owner, workspaceId), (ask) =>

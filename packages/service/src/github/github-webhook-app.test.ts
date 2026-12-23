@@ -88,6 +88,7 @@ import {
   openGithubUser,
   type SentToGitHub,
 } from "../testing/github-app-fake.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { recordingHarness } from "../testing/native-harness-fake.js";
 import {
   agentWakeOf,
@@ -267,19 +268,8 @@ function relayRepository(pull: PullRequestFixture, ref: string, number = 41) {
 
 function environment(secret: string | undefined): HostedEnvironmentValues {
   return {
-    posthogPersonalApiKey: undefined,
-    posthogProjectId: undefined,
-    posthogApiHost: undefined,
-    posthogProjectApiKey: undefined,
-    posthogIngestHost: undefined,
-    cronSecret: undefined,
+    ...noHostedEnvironment,
     githubWebhookSecret: secret === undefined ? undefined : Redacted.make(secret),
-    providerKeyEncryptionKeys: undefined,
-    titleAnthropicApiKey: undefined,
-    voiceOpenAiApiKey: undefined,
-    suggestionsOpenAiApiKey: undefined,
-    previewApiKeys: {},
-    onPreview: false,
   };
 }
 

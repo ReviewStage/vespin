@@ -174,6 +174,7 @@ import {
   requestOf,
 } from "../../testing/host-mac-fake.js";
 import { movedOntoHostVm } from "../../testing/host-vm-agent.js";
+import { noHostedEnvironment } from "../../testing/hosted-environment.js";
 import {
   eventsRoute,
   instructionsHolding,
@@ -277,19 +278,8 @@ function relayInstallation(): InstallationFixture {
 }
 
 const NO_KEYS: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
+  ...noHostedEnvironment,
   providerKeyEncryptionKeys: Redacted.make(RING),
-  titleAnthropicApiKey: undefined,
-  voiceOpenAiApiKey: undefined,
-  suggestionsOpenAiApiKey: undefined,
-  previewApiKeys: {},
-  onPreview: false,
 };
 
 const rootRunner: SandboxRunner = (effect) => Effect.runPromise(effect);
