@@ -1,4 +1,4 @@
-import { Host, HStack, TextField, type TextFieldRef, useNativeState } from "@expo/ui/swift-ui";
+import { HStack, TextField, type TextFieldRef, useNativeState } from "@expo/ui/swift-ui";
 import {
   accessibilityIdentifier,
   accessibilityLabel,
@@ -20,6 +20,7 @@ import { Chip } from "./button.js";
 import { forgetField, noteFieldFocus } from "./field-focus.js";
 import { font } from "./font.js";
 import { BAR_GLASS } from "./glass-bar.js";
+import { InlineHost } from "./inline-host.js";
 import { AGENT_TILE_LOOK } from "./mark-look.js";
 import { AgentTile } from "./marks.js";
 import { replayPrivate } from "./replay-private.js";
@@ -102,7 +103,7 @@ export function RecipientField(props: RecipientFieldProps) {
       style={[styles.floats, barRoom === undefined ? undefined : { paddingTop: barRoom }]}
       onLayout={(event) => onRoom?.(event.nativeEvent.layout.height)}
     >
-      <Host matchContents={{ vertical: true }} style={styles.stands}>
+      <InlineHost matchContents={{ vertical: true }} style={styles.stands}>
         <HStack
           spacing={SPACE.S2}
           modifiers={[
@@ -151,7 +152,7 @@ export function RecipientField(props: RecipientFieldProps) {
             ]}
           />
         </HStack>
-      </Host>
+      </InlineHost>
     </SafeAreaView>
   );
 }

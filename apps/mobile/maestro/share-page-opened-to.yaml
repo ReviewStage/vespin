@@ -13,8 +13,8 @@ appId: dev.vespin.ios
 - takeScreenshot: share-page-opened-to
 - inputText: "typed first"
 - assertVisible:
-    id: "share-field"
     text: ".*typed first.*"
+    below: "To:"
 - tapOn:
     text: "Release manager"
     rightOf: "To:"
