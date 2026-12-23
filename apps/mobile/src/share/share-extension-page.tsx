@@ -32,7 +32,7 @@ import {
 } from "@repo/ui-native/share-sheet";
 import { Effect } from "effect";
 import { randomUUID } from "expo-crypto";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { shareExtensionModule } from "./share-extension-module.js";
 import {
   chatFromExtension,
@@ -60,6 +60,14 @@ function ExtensionBar() {
 
   return null;
 }
+
+function followBarRoom(moved: () => void) {
+  const following = shareExtensionModule.addListener("onBarRoom", moved);
+
+  return () => following.remove();
+}
+
+const barRoomNow = () => shareExtensionModule.barRoom() ?? undefined;
 
 async function attachmentsOf(
   pictures: readonly SharedPicture[],
@@ -173,6 +181,7 @@ export function ShareExtensionPage() {
   const keyed = useRef(firstKeyed);
 
   const pills = useSharedPills(shared.pictures);
+  const barRoom = useSyncExternalStore(followBarRoom, barRoomNow);
 
   const pictureOf = useCallback(
     (userId: string | undefined) =>
@@ -359,6 +368,7 @@ export function ShareExtensionPage() {
     <ReadLinkStandingsProvider read={readStanding}>
       <SharePage
         Bar={ExtensionBar}
+        barRoom={barRoom}
         destinations={destinations}
         chats={chats}
         failedChats={failed}
@@ -370,6 +380,7 @@ export function ShareExtensionPage() {
         onWords={setWords}
         pills={pills}
         holdsPictures={sharedPicturesIn(words, shared.pictures).length > 0}
+        opening={phase === PAGE_PHASE.READING}
         initialPicks={suggestedPick === undefined ? undefined : [suggestedPick]}
         held={phase !== PAGE_PHASE.READY || snapshot === undefined}
         sending={phase === PAGE_PHASE.SENDING}

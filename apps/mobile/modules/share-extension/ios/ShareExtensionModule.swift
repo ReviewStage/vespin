@@ -42,6 +42,14 @@ public protocol ShareExtensionHost: AnyObject {
 public enum ShareExtensionBridge {
   public static weak var host: ShareExtensionHost?
   nonisolated(unsafe) public static var colorScheme = "light"
+  nonisolated(unsafe) public private(set) static var barRoom: Double?
+  nonisolated(unsafe) static weak var module: ShareExtensionModule?
+
+  public static func tellBarRoom(_ room: Double) {
+    guard room > 0, room != barRoom else { return }
+    barRoom = room
+    module?.sendEvent("onBarRoom")
+  }
 }
 
 public final class ShareExtensionModule: Module {
@@ -49,6 +57,16 @@ public final class ShareExtensionModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("ShareExtension")
+
+    Events("onBarRoom")
+
+    OnCreate {
+      ShareExtensionBridge.module = self
+    }
+
+    Function("barRoom") { () -> Double? in
+      ShareExtensionBridge.barRoom
+    }
 
     Constant("appVersion") {
       Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""

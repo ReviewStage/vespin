@@ -122,6 +122,7 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
       onWords={setWords}
       pills={field.pills}
       holdsPictures={pictures.attached.length > 0}
+      opening={false}
       initialPicks={draft.destinations}
       note={note ?? pictures.refusal}
       onSend={onSend}

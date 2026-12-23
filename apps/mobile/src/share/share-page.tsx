@@ -91,6 +91,7 @@ export interface SharePageProps {
   readonly onWords: (words: string) => void;
   readonly pills: ComposerPills;
   readonly holdsPictures: boolean;
+  readonly opening: boolean;
   readonly initialPicks?: readonly string[] | undefined;
   readonly held?: boolean | undefined;
   readonly sending?: boolean | undefined;
@@ -109,7 +110,7 @@ export function SharePage(props: SharePageProps) {
   const [held, setHeld] = useState(NO_HELD);
   const [toRoom, setToRoom] = useState(0);
   const colors = useColors();
-  const [opensEmpty] = useState(() => (props.initialPicks ?? []).length === 0);
+  const opensToRecipient = (props.initialPicks ?? []).length > 0;
 
   const pick = (id: string | undefined) => {
     if (props.held === true) return false;
@@ -173,36 +174,38 @@ export function SharePage(props: SharePageProps) {
   const listing = typed.trim() !== "";
 
   const body = listing ? (
-    <RowList
-      look={LIST_LOOK.PLAIN}
-      picking={{ picked: [], onPick: pick }}
-      searched={typed}
-      empty={
-        chiefFound === undefined && kinds.length === 0 ? (
-          <EmptyState title={SHARE_PAGE_WORDS.NO_MATCH} symbol={GLYPH.SEARCH} />
-        ) : undefined
-      }
-    >
-      {chiefFound === undefined ? null : (
-        <ListSection leadColumn={LEAD_COLUMN.ROW}>
-          <RecipientRow row={chiefFound} />
-        </ListSection>
-      )}
-      {kinds.map((section) =>
-        section.kind === SHARE_DESTINATION_KIND.THREAD ? null : (
-          <ListSection
-            key={section.kind}
-            title={KIND_HEAD[section.kind].title}
-            glyph={KIND_HEAD[section.kind].glyph}
-            leadColumn={LEAD_COLUMN.ROW}
-          >
-            {section.rows.filter(isRecipient).map((row) => (
-              <RecipientRow key={row.id} row={row} />
-            ))}
+    <Screen>
+      <RowList
+        look={LIST_LOOK.PLAIN}
+        picking={{ picked: [], onPick: pick }}
+        searched={typed}
+        empty={
+          chiefFound === undefined && kinds.length === 0 ? (
+            <EmptyState title={SHARE_PAGE_WORDS.NO_MATCH} symbol={GLYPH.SEARCH} />
+          ) : undefined
+        }
+      >
+        {chiefFound === undefined ? null : (
+          <ListSection leadColumn={LEAD_COLUMN.ROW}>
+            <RecipientRow row={chiefFound} />
           </ListSection>
-        ),
-      )}
-    </RowList>
+        )}
+        {kinds.map((section) =>
+          section.kind === SHARE_DESTINATION_KIND.THREAD ? null : (
+            <ListSection
+              key={section.kind}
+              title={KIND_HEAD[section.kind].title}
+              glyph={KIND_HEAD[section.kind].glyph}
+              leadColumn={LEAD_COLUMN.ROW}
+            >
+              {section.rows.filter(isRecipient).map((row) => (
+                <RecipientRow key={row.id} row={row} />
+              ))}
+            </ListSection>
+          ),
+        )}
+      </RowList>
+    </Screen>
   ) : picked === undefined ? null : (
     <ShareChatPane
       key={picked.id}
@@ -236,6 +239,7 @@ export function SharePage(props: SharePageProps) {
             sendable={!sendHeld && holdsPictures}
             sendHeld={sendHeld}
             editable={props.held !== true}
+            autoFocus={!props.opening && opensToRecipient}
             onSend={
               sending
                 ? undefined
@@ -246,9 +250,7 @@ export function SharePage(props: SharePageProps) {
         }
       >
         <View style={[styles.page, { backgroundColor: colors.GROUND }]}>
-          <View style={[styles.page, { paddingTop: listing ? toRoom : 0 }]}>
-            <Screen>{body}</Screen>
-          </View>
+          <View style={[styles.page, { paddingTop: listing ? toRoom : 0 }]}>{body}</View>
           <RecipientField
             lead={SHARE_PAGE_WORDS.TO_LEAD}
             picked={
@@ -261,7 +263,7 @@ export function SharePage(props: SharePageProps) {
             typed={typed}
             onTyped={setTyped}
             onUnpick={() => pick(undefined)}
-            autoFocus={opensEmpty}
+            autoFocus={!props.opening && !opensToRecipient}
             barRoom={props.barRoom}
             onRoom={setToRoom}
             testId={SHARE_PAGE_TEST_ID.TO}
