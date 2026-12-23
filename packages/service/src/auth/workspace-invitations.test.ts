@@ -195,6 +195,40 @@ test("an invitation is accepted only by the invited address, and only once its p
   });
 });
 
+test("a member who accepts another invitation keeps the one membership and its role, and the invitation is spent", async () => {
+  await withAuth(async (auth) => {
+    const owner = await signUp(auth, "owner");
+    const invitee = await signUp(auth, "invitee");
+    const workspaceId = await workspaceOf(auth, owner);
+    const invited = await invite(auth, owner, workspaceId, invitee.email);
+    const { id } = Schema.decodeUnknownSync(InvitationSchema)(await invited.json());
+    await auth.api.addMember({
+      body: { userId: invitee.id, organizationId: workspaceId, role: "admin" },
+    });
+
+    const accepted = await call(auth, invitee, "/organization/accept-invitation", {
+      invitationId: id,
+    });
+
+    assert.equal(accepted.status, 200);
+
+    const { members } = await auth.api.listMembers({
+      headers: sessionOf(owner),
+      query: { organizationId: workspaceId },
+    });
+
+    assert.deepEqual(
+      members.filter((one) => one.userId === invitee.id).map((one) => one.role),
+      ["admin"],
+    );
+    const listed = await listInvitations(auth, owner, workspaceId);
+    assert.deepEqual(
+      Schema.decodeUnknownSync(Schema.Array(InvitationSchema))(await listed.json()),
+      [{ id, email: invitee.email, status: "accepted" }],
+    );
+  });
+});
+
 test("no browser invites, lists, or cancels over HTTP: the Mac does, through Vespin's routes", async () => {
   await withAuth(async (auth) => {
     const owner = await signUp(auth, "owner");

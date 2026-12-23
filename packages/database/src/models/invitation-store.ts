@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, lte, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
+import * as SqlClient from "effect/sql/SqlClient";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { invitation, member, user } from "../schemas/auth.js";
 
@@ -87,7 +88,29 @@ const findMemberOfEmail = SqlSchema.findOneOption({
     ),
 });
 
-const insertInvitation = SqlSchema.findOne({
+const cancelExpired = SqlSchema.void({
+  Request: Schema.Struct({
+    organizationId: Schema.String,
+    email: Schema.String,
+    now: Schema.Date,
+  }),
+  execute: ({ organizationId, email, now }) =>
+    Database.use((db) =>
+      db
+        .update(invitation)
+        .set({ status: INVITATION_STATUS.CANCELED })
+        .where(
+          and(
+            eq(invitation.organizationId, organizationId),
+            eq(sql`lower(${invitation.email})`, email.toLowerCase()),
+            eq(invitation.status, INVITATION_STATUS.PENDING),
+            lte(invitation.expiresAt, now),
+          ),
+        ),
+    ),
+});
+
+const insertInvitation = SqlSchema.findOneOption({
   Request: InvitationMadeSchema,
   Result: InvitationRowSchema,
   execute: (made) =>
@@ -95,6 +118,7 @@ const insertInvitation = SqlSchema.findOne({
       db
         .insert(invitation)
         .values({ ...made, status: INVITATION_STATUS.PENDING })
+        .onConflictDoNothing()
         .returning(INVITATION_COLUMNS),
     ),
 });
@@ -140,9 +164,18 @@ export function isWorkspaceMemberAddress(
 
 export function createWorkspaceInvitation(
   made: InvitationMade,
-): InvitationStoreEffect<InvitationRow> {
-  return insertInvitation({ ...made, id: randomUUID() }).pipe(
-    Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)),
+): InvitationStoreEffect<Option.Option<InvitationRow>> {
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.andThen(
+        cancelExpired({
+          organizationId: made.organizationId,
+          email: made.email,
+          now: made.createdAt,
+        }),
+        insertInvitation({ ...made, id: randomUUID() }),
+      ),
+    ),
   );
 }
 

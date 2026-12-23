@@ -666,14 +666,17 @@ it.layer(getTestDB())(
             const beta = yield* openWorkspace(ada);
 
             const made = (organizationId: string, email: string) =>
-              createWorkspaceInvitation({
-                organizationId,
-                email,
-                role: WORKSPACE_ROLE.MEMBER,
-                inviterId: ada,
-                createdAt: NOW,
-                expiresAt: LATER,
-              });
+              Effect.map(
+                createWorkspaceInvitation({
+                  organizationId,
+                  email,
+                  role: WORKSPACE_ROLE.MEMBER,
+                  inviterId: ada,
+                  createdAt: NOW,
+                  expiresAt: LATER,
+                }),
+                Option.getOrThrow,
+              );
 
             const grace = yield* made(acme, "grace@app.test");
             const alan = yield* made(acme, "alan@app.test");

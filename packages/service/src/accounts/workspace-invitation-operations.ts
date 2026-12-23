@@ -163,12 +163,14 @@ export const workspaceInvite = Effect.fn("web/workspaceInvite")(function* (
     }),
   );
 
+  if (Option.isNone(made)) return yield* Effect.fail(HOSTED_REFUSAL.ALREADY_INVITED);
+
   yield* recordServerEvent(
     SERVER_EVENT.WORKSPACE_INVITE_SEND,
     { userId, workspaceId: workspace.id },
     { role: input.role },
   );
-  const [invitation] = pendingInvitations([made], origin, now);
+  const [invitation] = pendingInvitations([made.value], origin, now);
 
   if (invitation === undefined) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
   yield* emailInvitation(invitation, workspace, userId);
