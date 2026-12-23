@@ -1783,14 +1783,6 @@ function consume(context: WriterContext, event: RunEvent): Write<StoreWriteResul
     case RUN_EVENT.COMPACTED:
     case RUN_EVENT.GOAL:
       return noticeKept(context, event);
-    case RUN_EVENT.SLOW_STEP:
-    case RUN_EVENT.QUESTION_QUEUED:
-    case RUN_EVENT.QUESTION_WITHDRAWN:
-    case RUN_EVENT.CALL_ENDING:
-    case RUN_EVENT.ACTIONS_SETTLED:
-    case RUN_EVENT.REPLY_SENTENCE:
-    case RUN_EVENT.ENDED:
-      return Effect.succeed(Result.succeed(STORE_WRITE_EFFECT.IGNORED));
   }
 }
 
