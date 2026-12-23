@@ -1,13 +1,13 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { GATEWAY_EVENT, type GatewayHost, type NodeRegistry } from "@repo/gateway";
+import { GATEWAY_EVENT, type GatewayHost } from "@repo/gateway";
 import type { AppSettings } from "@repo/settings/wire";
 import { Effect, Option, type Scope } from "effect";
 import { HOST_ACTS, isLiveFollow } from "../contract/index.js";
 import type { HostActTable } from "../host-acts.js";
 import type { HostBootstrap, HostOperator } from "../host-operator.js";
 import { type AppStateStore, bootstrapPatch } from "./app-state-store.js";
-import { type GatewayWiringDependencies, wireGateway } from "./gateway-wiring.js";
+import { wireGateway } from "./gateway-wiring.js";
 
 export interface OperatorClient {
   readonly name: string;
@@ -31,8 +31,6 @@ export interface OperatorClientDependencies {
   report: (message: string) => void;
   gateway: GatewayHost;
   acts: HostActTable;
-  nodes: NodeRegistry;
-  node: GatewayWiringDependencies["node"];
   state: AppStateStore;
 }
 
@@ -46,10 +44,8 @@ export const createOperatorClient = /* @__PURE__ */ Effect.fn("client/createOper
 
     const gateway = yield* wireGateway({
       gateway: dependencies.gateway,
-      nodes: dependencies.nodes,
       report,
       state,
-      node: dependencies.node,
     });
 
     function adoptBootstrap(boot: HostBootstrap): void {

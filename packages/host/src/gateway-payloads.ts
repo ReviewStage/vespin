@@ -180,7 +180,7 @@ export const GATEWAY_PAYLOAD = {
   [GATEWAY_EVENT.MACHINE_COMMAND_ASKS_CHANGED]: machineCommandAsksSchema,
   [GATEWAY_EVENT.MACHINE_COMMAND_DEVICE_CHANGED]: machineCommandDeviceSchema,
 } as const satisfies {
-  readonly [Kind in Exclude<GatewayEventKind, typeof GATEWAY_EVENT.NODE_CHANGED>]: Schema.Top;
+  readonly [Kind in GatewayEventKind]: Schema.Top;
 };
 
 export type HostEventKind = keyof typeof GATEWAY_PAYLOAD;

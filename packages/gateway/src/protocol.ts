@@ -1,4 +1,3 @@
-import type { WireValue } from "@repo/wire";
 import { Effect, Schema } from "effect";
 
 export const GATEWAY_METHOD = {
@@ -37,10 +36,7 @@ export type GatewayMethod = (typeof GATEWAY_METHOD)[keyof typeof GATEWAY_METHOD]
 export const GATEWAY_ERROR = {
   UNKNOWN_METHOD: "unknown_method",
   INVALID_PARAMS: "invalid_params",
-  NOT_FOUND: "not_found",
   REFUSED: "refused",
-  NODE_UNAVAILABLE: "node_unavailable",
-  UNKNOWN_CAPABILITY: "unknown_capability",
   INTERNAL: "internal",
 } as const;
 
@@ -65,25 +61,10 @@ export class InvalidParamsRefusal extends Schema.TaggedError<InvalidParamsRefusa
   { code: refusalCode(GATEWAY_ERROR.INVALID_PARAMS), message: Schema.String },
 ) {}
 
-export class NotFoundRefusal extends Schema.TaggedError<NotFoundRefusal>()("NotFoundRefusal", {
-  code: refusalCode(GATEWAY_ERROR.NOT_FOUND),
-  message: Schema.String,
-}) {}
-
 export class RefusedRefusal extends Schema.TaggedError<RefusedRefusal>()("RefusedRefusal", {
   code: refusalCode(GATEWAY_ERROR.REFUSED),
   message: Schema.String,
 }) {}
-
-export class NodeUnavailableRefusal extends Schema.TaggedError<NodeUnavailableRefusal>()(
-  "NodeUnavailableRefusal",
-  { code: refusalCode(GATEWAY_ERROR.NODE_UNAVAILABLE), message: Schema.String },
-) {}
-
-export class UnknownCapabilityRefusal extends Schema.TaggedError<UnknownCapabilityRefusal>()(
-  "UnknownCapabilityRefusal",
-  { code: refusalCode(GATEWAY_ERROR.UNKNOWN_CAPABILITY), message: Schema.String },
-) {}
 
 export class InternalRefusal extends Schema.TaggedError<InternalRefusal>()("InternalRefusal", {
   code: refusalCode(GATEWAY_ERROR.INTERNAL),
@@ -93,14 +74,10 @@ export class InternalRefusal extends Schema.TaggedError<InternalRefusal>()("Inte
 export type GatewayRefusal =
   | UnknownMethodRefusal
   | InvalidParamsRefusal
-  | NotFoundRefusal
   | RefusedRefusal
-  | NodeUnavailableRefusal
-  | UnknownCapabilityRefusal
   | InternalRefusal;
 
 export const GATEWAY_EVENT = {
-  NODE_CHANGED: "node.changed",
   SETTINGS_CHANGED: "settings.changed",
   ACCOUNT_CHANGED: "account.changed",
   ACCOUNT_ACCESS_CHANGED: "accountAccess.changed",
@@ -133,7 +110,6 @@ export type GatewayEventKind = (typeof GATEWAY_EVENT)[keyof typeof GATEWAY_EVENT
 
 export const GATEWAY_CLIENT_ROLE = {
   OPERATOR: "operator",
-  NODE: "node",
 } as const;
 
 export type GatewayClientRole = (typeof GATEWAY_CLIENT_ROLE)[keyof typeof GATEWAY_CLIENT_ROLE];
@@ -142,21 +118,3 @@ export interface GatewayClientIdentity {
   clientId: string;
   role: GatewayClientRole;
 }
-
-export const NODE_CAPABILITY_STATUS = {
-  OK: "ok",
-  UNAVAILABLE: "unavailable",
-  FAILED: "failed",
-  UNKNOWN: "unknown",
-} as const;
-
-export type NodeCapabilityResult =
-  | { readonly status: typeof NODE_CAPABILITY_STATUS.OK; readonly value: WireValue | undefined }
-  | {
-      readonly status:
-        | typeof NODE_CAPABILITY_STATUS.UNAVAILABLE
-        | typeof NODE_CAPABILITY_STATUS.FAILED
-        | typeof NODE_CAPABILITY_STATUS.UNKNOWN;
-      readonly capability: string;
-      readonly reason: string;
-    };

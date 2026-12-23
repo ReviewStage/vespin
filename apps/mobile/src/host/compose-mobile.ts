@@ -50,6 +50,7 @@ import {
   type DuplicateGatewayMethod,
   type DuplicateHostAct,
   Environment,
+  ExternalOpener,
   HOST_PLATFORM_CONCERN,
   type HostAssembly,
   HostAssemblyTag,
@@ -231,6 +232,7 @@ function seamLayers(options: MobileHostOptions) {
     }),
     Layer.succeed(Environment, ConfigProvider.fromEnv({ env: {} })),
     Layer.succeed(IdSource, { create: device.createId }),
+    Layer.succeed(ExternalOpener, { open: device.openExternal }),
     reporterLayer((message) => {
       report(message);
       device.keepLine?.(message);
@@ -529,8 +531,6 @@ const composedMobile = (options: MobileHostOptions) =>
         report,
         gateway: assembly.gateway,
         acts: assembly.acts,
-        nodes: assembly.nodes,
-        node: { openExternal: device.openExternal },
         state,
       });
 

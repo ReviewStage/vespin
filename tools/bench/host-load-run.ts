@@ -719,8 +719,6 @@ const program = Effect.gen(function* () {
     report: () => undefined,
     gateway: assembly.gateway,
     acts: assembly.acts,
-    nodes: assembly.nodes,
-    node: { openExternal: async () => undefined },
     state,
   });
 
