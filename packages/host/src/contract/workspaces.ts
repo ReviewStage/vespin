@@ -58,6 +58,7 @@ import {
   workspaceSandboxSizePutRequestSchema,
 } from "@repo/features/workspace-sandbox-size-wire";
 import {
+  workspaceGithubMoveRequestSchema,
   workspaceMachinesAnswerSchema,
   workspaceMachinesRequestSchema,
   workspaceMemberSchema,
@@ -148,6 +149,13 @@ export const WORKSPACE_ACTS = declaredActs({
     input: tasksWorkspaceParamsSchema,
     output: EffectSchema.Void,
     refusal: "Could not disconnect GitHub from that workspace on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+  }),
+  WORKSPACE_GITHUB_MOVE: hostAct({
+    input: workspaceGithubMoveRequestSchema,
+    output: EffectSchema.Void,
+    refusal: "Could not move GitHub to that workspace on this system.",
     panelOnly: true,
     door: ACT.REMOTE_WORK,
   }),

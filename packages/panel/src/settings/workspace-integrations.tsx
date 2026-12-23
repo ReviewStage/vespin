@@ -42,6 +42,7 @@ import { actMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
 import { workspaceIntegrationsQuery, workspaceIntegrationsRetryMutation } from "../live-reads.js";
+import { HeldElsewhereNotices } from "../onboarding/setup-github.js";
 import { useRefusalToast } from "./instant-writes.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
@@ -222,6 +223,7 @@ function GitHubPage({ workspace }: { workspace: Workspace }): React.JSX.Element 
           }
         </SettingsRow>
       </SettingsSection>
+      {connected ? null : <HeldElsewhereNotices workspaceId={workspace.id} />}
       <SettingsSection
         {...settingsSectionHead(SECTION_HEAD.GITHUB_ACCOUNTS)}
         action={

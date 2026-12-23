@@ -204,10 +204,16 @@ const connectInstallation = /* @__PURE__ */ Effect.fn("web/connectInstallation")
 
   if (Option.isNone(installation)) return GITHUB_INSTALL_STATUS.NOT_FOUND;
   const held = yield* installationsOfWorkspace(organizationId);
-  const linked = yield* linkInstallationAs(userId, organizationId, installation.value);
+
+  const { outcome: linked, movedFrom } = yield* linkInstallationAs(
+    userId,
+    organizationId,
+    installation.value,
+  );
 
   if (
     linked === LINK_OUTCOME.LINKED &&
+    movedFrom === undefined &&
     !held.some((each) => each.installationId === installationId)
   ) {
     yield* recordServerEvent(
@@ -223,6 +229,7 @@ const connectInstallation = /* @__PURE__ */ Effect.fn("web/connectInstallation")
     return Option.isSome(installer) ? REFUSED_LANDING.notPermitted : REFUSED_LANDING.expired;
   }
 
+  if (movedFrom !== undefined) yield* workspaceMacSeedsWarmed(movedFrom);
   yield* workspaceMacSeedsWarmed(organizationId);
 
   return GITHUB_INSTALL_STATUS.CONNECTED;

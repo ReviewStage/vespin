@@ -510,7 +510,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     create: NOT_YET_BUILT,
     update: NOT_YET_BUILT,
   },
-  workspaceGithub: { connect: NEEDS_BROWSER, disconnect: RETIRED },
+  workspaceGithub: { connect: NEEDS_BROWSER, disconnect: RETIRED, move: NOT_YET_BUILT },
   workspaceInvitations: { offer: NEEDS_BROWSER },
   workspaceSandboxSize: { read: NOT_YET_BUILT, put: NOT_YET_BUILT },
   workspaceLinear: {

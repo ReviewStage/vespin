@@ -120,6 +120,46 @@ export function uncheckedAppRepositoryNames(
   return Effect.map(findNames({ organizationId }), (rows) => rows.map((row) => row.repository));
 }
 
+const moveOwnerRows = SqlSchema.void({
+  Request: Schema.Struct({
+    sourceOrganizationId: Schema.String,
+    targetOrganizationId: Schema.String,
+    ownerLogins: Schema.Array(Schema.String),
+  }),
+  execute: ({ sourceOrganizationId, targetOrganizationId, ownerLogins }) =>
+    Database.use((db) =>
+      db.execute(sql`
+        with removed as (
+          delete from ${workspaceUncheckedAppRepository}
+          where ${workspaceUncheckedAppRepository.organizationId} = ${sourceOrganizationId}
+            and lower(split_part(${workspaceUncheckedAppRepository.repository}, '/', 1)) in (${sql.join(
+              ownerLogins.map((login) => sql`${login}`),
+              sql`, `,
+            )})
+          returning
+            ${workspaceUncheckedAppRepository.repository} as repository,
+            ${workspaceUncheckedAppRepository.uncheckedByUserId} as unchecked_by_user_id,
+            ${workspaceUncheckedAppRepository.uncheckedAt} as unchecked_at
+        )
+        insert into ${workspaceUncheckedAppRepository} (
+          id,
+          organization_id,
+          repository,
+          unchecked_by_user_id,
+          unchecked_at
+        )
+        select
+          gen_random_uuid(),
+          ${targetOrganizationId},
+          removed.repository,
+          removed.unchecked_by_user_id,
+          removed.unchecked_at
+        from removed
+        on conflict do nothing
+      `),
+    ),
+});
+
 export function setWorkspaceAppRepositoryChecked(
   userId: string,
   organizationId: string,
@@ -130,4 +170,20 @@ export function setWorkspaceAppRepositoryChecked(
   return checked
     ? deleteRow({ userId, organizationId, repository })
     : insertRow({ userId, organizationId, repository, now });
+}
+
+export function migrateWorkspaceUncheckedAppRepositories(
+  sourceOrganizationId: string,
+  targetOrganizationId: string,
+  ownerLogins: readonly string[],
+): TaskStoreEffect<void> {
+  const normalized = [...new Set(ownerLogins.map((login) => login.toLowerCase()))];
+
+  if (normalized.length === 0) return Effect.void;
+
+  return moveOwnerRows({
+    sourceOrganizationId,
+    targetOrganizationId,
+    ownerLogins: normalized,
+  });
 }

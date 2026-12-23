@@ -1,16 +1,11 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
-import { BUTTON_SIZE, BUTTON_VARIANT, Button, GAP, Stack } from "@repo/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { githubTokenQuery, repositoryListsQuery } from "../live-reads.js";
 import { GitHubTokenPaste, useGitHubTokenSave } from "../settings/github-dialog.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { AppInstall, type GitHubReached, GitHubSetup } from "./setup-github.js";
-
-const WORDS = {
-  TOKEN_INSTEAD: "Use a personal access token instead",
-} as const;
 
 function useInstalled(workspaceId: string): boolean | undefined {
   const listing = useQuery(repositoryListsQuery(workspaceId));
@@ -54,18 +49,7 @@ function InstallChoice({
 
   if (tokenOpen) return <GitHubTokenPaste onSave={save} />;
 
-  return (
-    <Stack gap={GAP.CONTROL}>
-      <AppInstall workspaceId={workspaceId} />
-      <Button
-        variant={BUTTON_VARIANT.OUTLINE}
-        size={BUTTON_SIZE.GATE}
-        onClick={() => onTokenOpen(true)}
-      >
-        {WORDS.TOKEN_INSTEAD}
-      </Button>
-    </Stack>
-  );
+  return <AppInstall workspaceId={workspaceId} onTokenInstead={() => onTokenOpen(true)} />;
 }
 
 export function GitHubInstallStep({

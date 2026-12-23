@@ -1,4 +1,5 @@
 import { andList } from "./words.js";
+import { managesWorkspace } from "./workspace-role.js";
 import type { Workspace, WorkspaceGithubInstallation } from "./workspace-wire.js";
 
 export const GITHUB_HELD_WORDS = {
@@ -7,6 +8,9 @@ export const GITHUB_HELD_WORDS = {
     LEAD: "A GitHub account can be connected to only one workspace. To work in its repositories, use ",
     TAIL: ".",
   },
+  MOVE_LINE: "Repositories and webhooks will move to this workspace.",
+  MOVE_PREFIX: "Move from ",
+  MOVING: "Moving",
 } as const;
 
 export const GITHUB_APPROVAL_WORDS = {
@@ -21,6 +25,7 @@ export interface GitHubHeldElsewhere {
   readonly workspaceId: string;
   readonly name: string;
   readonly logins: readonly string[];
+  readonly canMove: boolean;
 }
 
 export function activeGitHubAccounts(
@@ -45,12 +50,22 @@ export function githubHeldElsewhere(
   workspaces: readonly Workspace[],
   workspaceId: string,
 ): readonly GitHubHeldElsewhere[] {
+  const target = workspaces.find(({ id }) => id === workspaceId);
+  const managesTarget = target !== undefined && managesWorkspace(target);
+
   return workspaces.flatMap((workspace) => {
     const logins = activeGitHubAccounts(workspace).map(({ login }) => login);
 
     if (workspace.id === workspaceId || logins.length === 0) return [];
 
-    return [{ workspaceId: workspace.id, name: workspace.name, logins }];
+    return [
+      {
+        workspaceId: workspace.id,
+        name: workspace.name,
+        logins,
+        canMove: managesTarget && managesWorkspace(workspace),
+      },
+    ];
   });
 }
 

@@ -9,7 +9,7 @@ import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { uncheckedAppRepositoryNames } from "@repo/database/models/workspace-unchecked-app-repository-store";
 import { account, invitation, member, organization, user } from "@repo/database/schemas/auth";
 import { workspaceExperiment } from "@repo/database/schemas/workspace-experiment";
-import { DEVICE_LAYOUT, openAgentOnOwnTask } from "@repo/database/testing";
+import { DEVICE_LAYOUT, joinWorkspace, openAgentOnOwnTask } from "@repo/database/testing";
 import { GITHUB_INSTALL_STATUS, HOSTED_SERVICE_PATH } from "@repo/features";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
@@ -28,6 +28,7 @@ import {
   type Workspace,
   workspaceAnswerSchema,
   workspaceGithubConnectAnswerSchema,
+  workspaceGithubMoveAnswerSchema,
   workspaceMembersAnswerSchema,
   workspaceOfSlug,
   workspacesAnswerSchema,
@@ -212,6 +213,7 @@ const bearerUserId = (incoming: Request) =>
 const HOSTED_PATHS: ReadonlySet<string> = new Set([
   HOSTED_SERVICE_PATH.WORKSPACE_GITHUB_CONNECT,
   HOSTED_SERVICE_PATH.WORKSPACE_GITHUB_DISCONNECT,
+  HOSTED_SERVICE_PATH.WORKSPACE_GITHUB_MOVE,
   HOSTED_SERVICE_PATH.WORKSPACES_INVITATIONS,
   HOSTED_SERVICE_PATH.WORKSPACES_INVITATIONS_CANCEL,
   HOSTED_SERVICE_PATH.WORKSPACES_INVITATION_OFFER,
@@ -715,39 +717,101 @@ it.effect(
     }),
 );
 
-it.effect("an installation connected to one workspace is refused for a second", () =>
-  Effect.gen(function* () {
-    const { seams, database } = yield* openWorkspacePlugin;
-    yield* Effect.gen(function* () {
-      const ada = yield* openGithubAccount("Ada Lovelace");
-      const github = githubReaching([ACME]);
-      const first = yield* createAs(seams, github, ada, "Acme");
-      const second = yield* createAs(seams, github, ada, "Acme Labs");
+it.effect(
+  "an installation connected to one workspace is refused when the caller does not manage it, and moves when they manage both",
+  () =>
+    Effect.gen(function* () {
+      const { seams, database } = yield* openWorkspacePlugin;
+      yield* Effect.gen(function* () {
+        const ada = yield* openGithubAccount("Ada Lovelace");
+        const grace = yield* openGithubAccount("Grace Hopper");
+        const github = githubReaching([ACME]);
+        const first = yield* createAs(seams, github, ada, "Acme");
+        const second = yield* createAs(seams, github, ada, "Acme Labs");
+        const other = yield* createAs(seams, github, grace, "Hopper");
 
-      const connectTo = (workspaceId: string) =>
-        Effect.flatMap(connectState(seams, github, ada, workspaceId), (state) =>
-          landedAt(seams, github, {
-            installation_id: String(ACME.id),
-            setup_action: "install",
-            state,
+        const connectTo = (userId: string, workspaceId: string) =>
+          Effect.flatMap(connectState(seams, github, userId, workspaceId), (state) =>
+            landedAt(seams, github, {
+              installation_id: String(ACME.id),
+              setup_action: "install",
+              state,
+            }),
+          );
+
+        const linked = yield* connectTo(ada, first.id);
+        const refused = yield* connectTo(grace, other.id);
+
+        expect(linked).toBe(GITHUB_INSTALL_STATUS.CONNECTED);
+        expect(refused).toBe(GITHUB_INSTALL_STATUS.ALREADY_CONNECTED);
+
+        const moved = yield* connectTo(ada, second.id);
+        expect(moved).toBe(GITHUB_INSTALL_STATUS.CONNECTED);
+        expect(countedProperties(ada, SERVER_EVENT.GITHUB_APP_INSTALL)).toEqual([{}]);
+        const workspaces = yield* workspacesOf(seams, github, ada);
+        expect(githubOf(workspaces, first.id)).toBe(null);
+        expect(githubOf(workspaces, second.id)).toEqual({ login: "acme", active: true });
+      }).pipe(Effect.provide(database));
+    }),
+);
+
+it.effect(
+  "moving a workspace's GitHub installation requires managing both workspaces and updates both",
+  () =>
+    Effect.gen(function* () {
+      const { seams, database } = yield* openWorkspacePlugin;
+      yield* Effect.gen(function* () {
+        const ada = yield* openGithubAccount("Ada Lovelace");
+        const grace = yield* openGithubAccount("Grace Hopper");
+        const github = githubReaching([ACME]);
+        const source = yield* createAs(seams, github, ada, "Personal");
+        const target = yield* createAs(seams, github, ada, "Acme");
+        const graceWorkspace = yield* createAs(seams, github, grace, "Hopper");
+        yield* joinWorkspace(source.id, grace, WORKSPACE_ROLE.MEMBER);
+
+        const state = yield* connectState(seams, github, ada, source.id);
+
+        const linked = yield* landedAt(seams, github, {
+          installation_id: String(ACME.id),
+          setup_action: "install",
+          state,
+        });
+
+        expect(linked).toBe(GITHUB_INSTALL_STATUS.CONNECTED);
+
+        const refused = yield* send(
+          seams,
+          github,
+          bearerRequest(HOSTED_SERVICE_PATH.WORKSPACE_GITHUB_MOVE, grace, {
+            workspaceId: graceWorkspace.id,
+            sourceWorkspaceId: source.id,
           }),
         );
 
-      const linked = yield* connectTo(first.id);
-      const refused = yield* connectTo(second.id);
+        expect(refused.status).toBe(HOSTED_HTTP_STATUS.FORBIDDEN);
 
-      assert.equal(linked, GITHUB_INSTALL_STATUS.CONNECTED);
-      assert.equal(refused, GITHUB_INSTALL_STATUS.ALREADY_CONNECTED);
-      assert.deepEqual(
-        countedProperties(ada, SERVER_EVENT.GITHUB_APP_INSTALL),
-        [{}],
-        "counted for the connect that linked, not the one refused",
-      );
-      const workspaces = yield* workspacesOf(seams, github, ada);
-      assert.deepEqual(githubOf(workspaces, first.id), { login: "acme", active: true });
-      assert.equal(githubOf(workspaces, second.id), null);
-    }).pipe(Effect.provide(database));
-  }),
+        const moved = yield* send(
+          seams,
+          github,
+          bearerRequest(HOSTED_SERVICE_PATH.WORKSPACE_GITHUB_MOVE, ada, {
+            workspaceId: target.id,
+            sourceWorkspaceId: source.id,
+          }),
+        );
+
+        const { workspaceId } = readAs(
+          moved,
+          workspaceGithubMoveAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+        );
+
+        expect(workspaceId).toBe(target.id);
+
+        const workspaces = yield* workspacesOf(seams, github, ada);
+        expect(githubOf(workspaces, source.id)).toBe(null);
+        expect(githubOf(workspaces, target.id)).toEqual({ login: "acme", active: true });
+      }).pipe(Effect.provide(database));
+    }),
 );
 
 it.effect(

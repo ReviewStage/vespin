@@ -1,4 +1,5 @@
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
+import { SANDBOX_SEED } from "@repo/features/sandbox-request-wire";
 import { and, asc, eq, gte, inArray, isNull, lt, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, type Option, Schema } from "effect";
@@ -139,6 +140,33 @@ const upsertFailures = SqlSchema.void({
           setWhere: eq(hostWorkspaceSeedFailureTable.userId, key.userId),
         }),
     ),
+});
+
+export const invalidateMovedMacSeeds = SqlSchema.void({
+  Request: Schema.Struct({ organizationId: Schema.String, logins: Schema.Array(Schema.String) }),
+  execute: ({ organizationId, logins }) => {
+    const seeds = hostWorkspaceSeedTable;
+
+    const moved = inArray(
+      sql`split_part(repository, '/', 1)`,
+      logins.map((login) => login.toLowerCase()),
+    );
+
+    const containsMoved = sql`exists (select 1 from unnest(${seeds.repositories}) as repository where ${moved})`;
+
+    return Database.use((db) =>
+      db
+        .update(seeds)
+        .set({
+          generation: sql`${seeds.generation} + 1`,
+          base: sql`case when ${containsMoved} then ${SANDBOX_SEED.EMPTY_BASE} else ${seeds.base} end`,
+          repositories: sql`case when ${containsMoved} then '{}'::text[] else ${seeds.repositories} end`,
+          imageDigest: sql`case when ${containsMoved} then null else ${seeds.imageDigest} end`,
+          sizeBytes: sql`case when ${containsMoved} then 0 else ${seeds.sizeBytes} end`,
+        })
+        .where(eq(seeds.organizationId, organizationId)),
+    );
+  },
 });
 
 const emptyLostSeed = SqlSchema.void({

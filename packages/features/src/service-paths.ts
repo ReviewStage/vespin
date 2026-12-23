@@ -180,6 +180,7 @@ export const HOSTED_SERVICE_PATH = {
   WORKSPACES: "/api/workspaces",
   WORKSPACE_GITHUB_CONNECT: "/api/workspaces/github/connect",
   WORKSPACE_GITHUB_DISCONNECT: "/api/workspaces/github/disconnect",
+  WORKSPACE_GITHUB_MOVE: "/api/workspaces/github/move",
   WORKSPACE_SENTRY_INSTALL: "/api/workspaces/sentry/install",
   WORKSPACE_SENTRY_INSTALLATIONS: "/api/workspaces/sentry/installations",
   WORKSPACE_SENTRY_DISCONNECT: "/api/workspaces/sentry/disconnect",

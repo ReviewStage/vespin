@@ -1,5 +1,10 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
+  githubAvatarAt,
+  githubUserAvatarUrl,
+  PERSON_PICTURE_PIXELS,
+} from "@repo/features/account-picture";
+import {
   GITHUB_APPROVAL_WORDS,
   GITHUB_HELD_WORDS,
   type GitHubHeldElsewhere,
@@ -27,9 +32,17 @@ import {
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { ACT_KIND } from "@repo/host/acts";
 import {
+  AVATAR_OUTLINE,
+  AVATAR_SIZE,
+  Avatar,
   Badge,
+  BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
+  CARD_LOOK,
+  CARD_PADDING,
+  CARD_SHADOW,
+  Card,
   CHECKBOX_SIZE,
   CHOICE_BAR_LOOK,
   CHOICE_DENSITY,
@@ -41,8 +54,11 @@ import {
   type ChoiceOption,
   ErrorLine,
   GAP,
+  Inline,
+  JUSTIFY,
   MARK_PROVIDER,
   NoticeCard,
+  PROVIDER_MARK_SIZE,
   ProviderButton,
   ProviderMark,
   RepositoryPicture,
@@ -52,9 +68,14 @@ import {
   SettingsLine,
   SettingsSection,
   Stack,
+  TEXT_BUTTON_LINES,
+  TEXT_TONE,
+  TEXT_VARIANT,
+  Text,
+  TextButton,
   WaitingLine,
 } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayMask, ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   type Mutation,
   type UseQueryResult,
@@ -63,7 +84,7 @@ import {
   useMutationState,
   useQuery,
 } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ActVariables } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { refusedShown } from "../failure-report.js";
@@ -87,6 +108,9 @@ const WORDS = {
   APP: "GitHub App",
   TOKEN: "Personal access token",
   INSTALL: "Install on GitHub",
+  CONNECT_DIFFERENT: "Connect a different account",
+  TOKEN_INSTEAD: "Use a personal access token instead",
+  TOKEN_QUIET: "Use a personal access token",
   CONNECT: "Connect",
   OPENING: "Opening GitHub",
   WAITING: "Waiting for GitHub",
@@ -379,37 +403,78 @@ function useHeldElsewhere(workspaceId: string): readonly GitHubHeldElsewhere[] {
   return githubHeldElsewhere(useAppStateSlice(selectWorkspaces) ?? [], workspaceId);
 }
 
-function HeldElsewhereNotice({ held }: { held: GitHubHeldElsewhere }): React.JSX.Element {
+function HeldElsewhereNotice({
+  workspaceId,
+  held,
+}: {
+  workspaceId: string;
+  held: GitHubHeldElsewhere;
+}): React.JSX.Element {
+  const moveGitHub = useMutation(actMutation(ACT_KIND.WORKSPACE_GITHUB_MOVE));
+  const refusal = moveGitHub.error?.message;
+
+  const move = () => {
+    void moveGitHub
+      .mutateAsync({ workspaceId, sourceWorkspaceId: held.workspaceId })
+      .catch(() => undefined);
+  };
+
   return (
-    <NoticeCard
-      glyph={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
-      title={
-        <>
-          <ReplayMask>{andList(held.logins)}</ReplayMask>
-          {githubHeldVerb(held)}
-          <ReplayMask>{held.name}</ReplayMask>
-        </>
-      }
-      line={
-        <>
-          {GITHUB_HELD_WORDS.HELD_LINE.LEAD}
-          <ReplayMask>{held.name}</ReplayMask>
-          {GITHUB_HELD_WORDS.HELD_LINE.TAIL}
-        </>
-      }
-    />
+    <Stack gap={GAP.CONTROL}>
+      <NoticeCard
+        glyph={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
+        title={
+          <>
+            <ReplayMask>{andList(held.logins)}</ReplayMask>
+            {githubHeldVerb(held)}
+            <ReplayMask>{held.name}</ReplayMask>
+          </>
+        }
+        line={
+          held.canMove ? (
+            GITHUB_HELD_WORDS.MOVE_LINE
+          ) : (
+            <>
+              {GITHUB_HELD_WORDS.HELD_LINE.LEAD}
+              <ReplayMask>{held.name}</ReplayMask>
+              {GITHUB_HELD_WORDS.HELD_LINE.TAIL}
+            </>
+          )
+        }
+        actions={
+          held.canMove ? (
+            <Button
+              variant={BUTTON_VARIANT.OUTLINE}
+              busy={moveGitHub.isPending}
+              busyLabel={GITHUB_HELD_WORDS.MOVING}
+              onClick={move}
+            >
+              {GITHUB_HELD_WORDS.MOVE_PREFIX}
+              <ReplayMask>{held.name}</ReplayMask>
+            </Button>
+          ) : undefined
+        }
+      />
+      <ErrorLine
+        error={replayMaskedError(refusedShown(refusal, FAILURE_SURFACE.WORKSPACE_GITHUB))}
+      />
+    </Stack>
   );
 }
 
-function HeldElsewhereNotices({
-  held,
+export function HeldElsewhereNotices({
+  workspaceId,
 }: {
-  held: readonly GitHubHeldElsewhere[];
-}): React.JSX.Element {
+  workspaceId: string;
+}): React.JSX.Element | null {
+  const held = useHeldElsewhere(workspaceId);
+
+  if (held.length === 0) return null;
+
   return (
     <>
       {held.map((one) => (
-        <HeldElsewhereNotice key={one.workspaceId} held={one} />
+        <HeldElsewhereNotice key={one.workspaceId} workspaceId={workspaceId} held={one} />
       ))}
     </>
   );
@@ -421,12 +486,89 @@ export function useGitHubApprovalPending(workspaceId: string | undefined): boole
   return workspace !== undefined && githubApprovalPending(workspace);
 }
 
-export function AppInstall({ workspaceId }: { workspaceId: string }): React.JSX.Element {
-  const held = useHeldElsewhere(workspaceId);
-  const pending = useGitHubApprovalPending(workspaceId);
+function GitHubMoveCard({
+  held,
+  destination,
+  busy,
+  disabled,
+  onMove,
+}: {
+  held: GitHubHeldElsewhere;
+  destination: string;
+  busy: boolean;
+  disabled: boolean;
+  onMove: () => void;
+}): React.JSX.Element {
+  const accountId = useId();
+  const pictures = useRepositoryPictures();
+  const [login] = held.logins;
+
+  return (
+    <Card look={CARD_LOOK.TINT} padding={CARD_PADDING.NONE} shadow={CARD_SHADOW.NONE}>
+      <Stack gap={GAP.BLOCK} className="p-ui-16 pointer-coarse:p-ui-12">
+        <Inline justify={JUSTIFY.BETWEEN} wrap={false}>
+          <Inline gap={GAP.BLOCK} wrap={false} className="pointer-coarse:gap-ui-8">
+            <ReplayPrivate>
+              {login !== undefined && held.logins.length === 1 ? (
+                <Avatar
+                  name={login}
+                  src={
+                    pictures
+                      ? githubAvatarAt(githubUserAvatarUrl({ login }), PERSON_PICTURE_PIXELS)
+                      : undefined
+                  }
+                  size={AVATAR_SIZE.CARD}
+                  outline={AVATAR_OUTLINE.SQUARE}
+                  decorative
+                />
+              ) : (
+                <ProviderMark provider={MARK_PROVIDER.GITHUB} size={PROVIDER_MARK_SIZE.ROW} />
+              )}
+            </ReplayPrivate>
+            <Stack gap={GAP.NONE} id={accountId}>
+              <Text variant={TEXT_VARIANT.SECTION}>
+                <ReplayPrivate>{andList(held.logins)}</ReplayPrivate>
+              </Text>
+              <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+                From <ReplayPrivate>{held.name}</ReplayPrivate>
+              </Text>
+            </Stack>
+          </Inline>
+          <Button
+            variant={BUTTON_VARIANT.INK}
+            aria-describedby={accountId}
+            busy={busy}
+            busyLabel={GITHUB_HELD_WORDS.MOVING}
+            disabled={disabled}
+            onClick={onMove}
+          >
+            Move here
+          </Button>
+        </Inline>
+        <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+          Repositories and webhooks move to <ReplayPrivate>{destination}</ReplayPrivate>.
+        </Text>
+      </Stack>
+    </Card>
+  );
+}
+
+export function AppInstall({
+  workspaceId,
+  onTokenInstead,
+}: {
+  workspaceId: string;
+  onTokenInstead?: (() => void) | undefined;
+}): React.JSX.Element {
+  const workspaces = useAppStateSlice(selectWorkspaces) ?? [];
+  const workspace = workspaces.find(({ id }) => id === workspaceId);
+  const held = githubHeldElsewhere(workspaces, workspaceId);
+  const movable = held.filter((one) => one.canMove);
+  const readOnlyHeld = held.filter((one) => !one.canMove);
   const connectGitHub = useMutation(actMutation(ACT_KIND.WORKSPACE_GITHUB_CONNECT));
+  const moveGitHub = useMutation(actMutation(ACT_KIND.WORKSPACE_GITHUB_MOVE));
   const [opened, setOpened] = useState(false);
-  const refusal = connectGitHub.error?.message;
+  const refusal = moveGitHub.error?.message ?? connectGitHub.error?.message;
 
   const install = () => {
     void connectGitHub.mutateAsync({ workspaceId }).then(
@@ -439,7 +581,14 @@ export function AppInstall({ workspaceId }: { workspaceId: string }): React.JSX.
     <ErrorLine error={replayMaskedError(refusedShown(refusal, FAILURE_SURFACE.WORKSPACE_GITHUB))} />
   );
 
-  if (pending) {
+  const tokenGate =
+    onTokenInstead === undefined ? null : (
+      <Button variant={BUTTON_VARIANT.OUTLINE} size={BUTTON_SIZE.GATE} onClick={onTokenInstead}>
+        {WORDS.TOKEN_INSTEAD}
+      </Button>
+    );
+
+  if (workspace !== undefined && githubApprovalPending(workspace)) {
     return (
       <Stack gap={GAP.CONTROL}>
         <NoticeCard
@@ -457,7 +606,8 @@ export function AppInstall({ workspaceId }: { workspaceId: string }): React.JSX.
             </Button>
           }
         />
-        <HeldElsewhereNotices held={held} />
+        <HeldElsewhereNotices workspaceId={workspaceId} />
+        {tokenGate}
         {error}
       </Stack>
     );
@@ -466,7 +616,7 @@ export function AppInstall({ workspaceId }: { workspaceId: string }): React.JSX.
   if (opened) {
     return (
       <Stack gap={GAP.CONTROL}>
-        <HeldElsewhereNotices held={held} />
+        <HeldElsewhereNotices workspaceId={workspaceId} />
         <WaitingLine>{WORDS.WAITING}</WaitingLine>
         <span className="flex">
           <Button
@@ -478,14 +628,65 @@ export function AppInstall({ workspaceId }: { workspaceId: string }): React.JSX.
             {WORDS.OPEN_AGAIN}
           </Button>
         </span>
+        {tokenGate}
         {error}
+      </Stack>
+    );
+  }
+
+  if (workspace !== undefined && movable.length > 0) {
+    const movingFrom = moveGitHub.isPending ? moveGitHub.variables.sourceWorkspaceId : undefined;
+
+    return (
+      <Stack gap={GAP.FIELD}>
+        <Stack gap={GAP.BLOCK}>
+          {movable.map((one) => (
+            <GitHubMoveCard
+              key={one.workspaceId}
+              held={one}
+              destination={workspace.name}
+              busy={movingFrom === one.workspaceId}
+              disabled={
+                connectGitHub.isPending || (moveGitHub.isPending && movingFrom !== one.workspaceId)
+              }
+              onMove={() => moveGitHub.mutate({ workspaceId, sourceWorkspaceId: one.workspaceId })}
+            />
+          ))}
+          {readOnlyHeld.map((one) => (
+            <HeldElsewhereNotice key={one.workspaceId} workspaceId={workspaceId} held={one} />
+          ))}
+          {error}
+          <Button
+            variant={BUTTON_VARIANT.OUTLINE}
+            size={BUTTON_SIZE.GATE}
+            icon={<ProviderMark provider={MARK_PROVIDER.GITHUB} size={PROVIDER_MARK_SIZE.ICON} />}
+            busy={connectGitHub.isPending}
+            busyLabel={WORDS.OPENING}
+            disabled={moveGitHub.isPending}
+            onClick={install}
+          >
+            {WORDS.CONNECT_DIFFERENT}
+          </Button>
+        </Stack>
+        {onTokenInstead === undefined ? null : (
+          <Text
+            variant={TEXT_VARIANT.CAPTION}
+            tone={TEXT_TONE.MUTED}
+            className="text-center"
+            inert={moveGitHub.isPending || connectGitHub.isPending}
+          >
+            <TextButton lines={TEXT_BUTTON_LINES.WHOLE} onClick={onTokenInstead}>
+              {WORDS.TOKEN_QUIET}
+            </TextButton>
+          </Text>
+        )}
       </Stack>
     );
   }
 
   return (
     <Stack gap={GAP.CONTROL}>
-      <HeldElsewhereNotices held={held} />
+      <HeldElsewhereNotices workspaceId={workspaceId} />
       <ProviderButton
         provider={MARK_PROVIDER.GITHUB}
         name="GitHub"
@@ -495,6 +696,7 @@ export function AppInstall({ workspaceId }: { workspaceId: string }): React.JSX.
         busyLabel={WORDS.OPENING}
         onPress={install}
       />
+      {tokenGate}
       {error}
     </Stack>
   );
