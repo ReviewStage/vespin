@@ -23,6 +23,8 @@ import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { account, user } from "@repo/database/schemas/auth";
+import { githubPullRequestMove } from "@repo/database/schemas/github-pull-request-move";
+import { githubRepository } from "@repo/database/schemas/github-repository";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
@@ -57,6 +59,7 @@ import { and, eq } from "drizzle-orm";
 import { Clock, Effect, Exit, Layer, Option, Redacted, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { HostSeedBuilds } from "../agents/host-workspace-seed.js";
 import { DUE_CHECK_OUTCOME } from "../due-checks/due-check-handler.js";
@@ -288,10 +291,9 @@ const MODEL_CATALOG = modelCatalogOf([
 
 const SEEDS_ASKED: HostWorkspaceSeedKey[] = [];
 
-const answer = (
+const openWebhook = (
   github: FakeGitHub,
   secret: string | undefined,
-  request: Request,
   held: Partial<HostedEnvironmentValues> = {},
 ) =>
   Effect.gen(function* () {
@@ -316,22 +318,48 @@ const answer = (
       { disableLogger: true },
     );
 
-    const response = yield* Effect.promise(() => handler(request));
-    // SAFETY: the group answers JSON; the test compares it as the wire value it is.
-    const body = (yield* Effect.promise(() => response.json())) as WireBoundaryInput;
-    yield* Effect.promise(() => dispose());
+    const send = (request: Request) =>
+      Effect.promise(async (): Promise<Answer> => {
+        const response = await handler(request);
 
-    return { status: response.status, body } satisfies Answer;
+        // SAFETY: the group answers JSON; the test compares it as the wire value it is.
+        return { status: response.status, body: (await response.json()) as WireBoundaryInput };
+      });
+
+    return { send, close: Effect.promise(() => dispose()) };
   });
+
+const answer = (
+  github: FakeGitHub,
+  secret: string | undefined,
+  request: Request,
+  held: Partial<HostedEnvironmentValues> = {},
+) =>
+  Effect.gen(function* () {
+    const webhook = yield* openWebhook(github, secret, held);
+    const answered = yield* webhook.send(request);
+    yield* webhook.close;
+
+    return answered;
+  });
+
+type Signing = { readonly secret: string } | { readonly signature: string };
 
 function delivery(
   event: string,
   payload: WireBoundaryInput,
-  signing: { readonly secret: string } | { readonly signature: string } = { secret: SECRET },
+  signing: Signing = { secret: SECRET },
   deliveryId: string = randomUUID(),
 ): Request {
-  const body = JSON.stringify(payload);
+  return rawDelivery(event, JSON.stringify(payload), signing, deliveryId);
+}
 
+function rawDelivery(
+  event: string,
+  body: string,
+  signing: Signing = { secret: SECRET },
+  deliveryId: string = randomUUID(),
+): Request {
   const signature =
     "signature" in signing
       ? signing.signature
@@ -507,6 +535,92 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           refusal(HOSTED_HTTP_STATUS.METHOD_NOT_ALLOWED, HOSTED_API_ERROR.METHOD_NOT_ALLOWED),
         );
       }),
+  );
+
+  it.effect("an event nothing reads is answered before its body is parsed", () =>
+    Effect.gen(function* () {
+      const github = githubReaching([installationOfRelay()]);
+
+      expect(yield* answer(github, SECRET, rawDelivery("workflow_job", "{"))).toEqual({
+        status: HOSTED_HTTP_STATUS.OK,
+        body: { read: 0 },
+      });
+      expect((yield* answer(github, SECRET, rawDelivery("push", "{"))).status).toBe(
+        HOSTED_HTTP_STATUS.BAD_REQUEST,
+      );
+    }),
+  );
+
+  it.effect(
+    "a repository is noted once an hour per name, on every repository event, and its pull requests move each time",
+    () =>
+      Effect.gen(function* () {
+        const id = 880_417;
+        const number = 41;
+        const webhook = yield* openWebhook(githubReaching([installationOfRelay()]), SECRET);
+
+        const sighted = (name: string) => ({
+          id,
+          name,
+          owner: { login: "Noted" },
+          full_name: `Noted/${name}`,
+          updated_at: "2026-12-18T12:00:00Z",
+        });
+
+        const comment = (name: string) =>
+          webhook.send(
+            delivery("issue_comment", {
+              action: "deleted",
+              repository: sighted(name),
+              issue: { number, pull_request: {} },
+            }),
+          );
+
+        const noted = Database.use((db) =>
+          db
+            .select({ fullName: githubRepository.fullName })
+            .from(githubRepository)
+            .where(eq(githubRepository.id, id)),
+        );
+
+        const forget = Database.use((db) =>
+          db.delete(githubRepository).where(eq(githubRepository.id, id)),
+        );
+
+        const movedAt = Effect.map(
+          Database.use((db) =>
+            db
+              .select({ at: githubPullRequestMove.movedAt })
+              .from(githubPullRequestMove)
+              .where(eq(githubPullRequestMove.repositoryId, id)),
+          ),
+          ([move]) => move?.at.getTime() ?? 0,
+        );
+
+        yield* comment("relay");
+        expect(yield* noted).toEqual([{ fullName: "Noted/relay" }]);
+        const firstMove = yield* movedAt;
+
+        yield* forget;
+        yield* TestClock.adjust("30 minutes");
+        yield* comment("relay");
+        expect(yield* noted).toEqual([]);
+        expect(yield* movedAt).toBeGreaterThan(firstMove);
+
+        yield* webhook.send(
+          delivery("repository", { action: "archived", repository: sighted("relay") }),
+        );
+        expect(yield* noted).toEqual([{ fullName: "Noted/relay" }]);
+
+        yield* comment("renamed");
+        expect(yield* noted).toEqual([{ fullName: "Noted/renamed" }]);
+
+        yield* forget;
+        yield* TestClock.adjust("61 minutes");
+        yield* comment("renamed");
+        expect(yield* noted).toEqual([{ fullName: "Noted/renamed" }]);
+        yield* webhook.close;
+      }).pipe(Effect.provide(TestClock.layer())),
   );
 
   it.effect(

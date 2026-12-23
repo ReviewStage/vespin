@@ -53,8 +53,9 @@ import { TURN_FAILURE } from "../core.js";
 import { HostedEnvironment } from "../environment.js";
 import { HOSTED_API_ERROR } from "../http/http.js";
 import { GitHubApp, type GitHubBearer } from "./github-app.js";
+import { GITHUB_WEBHOOK_EVENT } from "./github-webhook-event.js";
 
-const MENTION_EVENT = { EVENT: "issue_comment", ACTION: "created" } as const;
+const MENTION_ACTION = "created";
 
 const WRITE_ASSOCIATIONS: ReadonlySet<string> = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
@@ -149,10 +150,10 @@ export function githubMentionOf(
   payload: UnparsedWireValue,
   appLogin: string | undefined,
 ): GitHubMention | undefined {
-  if (event !== MENTION_EVENT.EVENT || appLogin === undefined) return undefined;
+  if (event !== GITHUB_WEBHOOK_EVENT.ISSUE_COMMENT || appLogin === undefined) return undefined;
   const read = readEither(MentionDeliverySchema, { excess: EXCESS_KEYS.DROP })(payload);
 
-  if (Result.isFailure(read) || read.success.action !== MENTION_EVENT.ACTION) return undefined;
+  if (Result.isFailure(read) || read.success.action !== MENTION_ACTION) return undefined;
   const { installation, repository, issue, comment } = read.success;
   const { user } = comment;
 
@@ -181,7 +182,7 @@ export function githubMentionOf(
 }
 
 function mentionKey(mention: GitHubMention): string {
-  return JSON.stringify([MENTION_EVENT.EVENT, mention.commentId]);
+  return JSON.stringify([GITHUB_WEBHOOK_EVENT.ISSUE_COMMENT, mention.commentId]);
 }
 
 function placeWords(mention: GitHubMention): string {
