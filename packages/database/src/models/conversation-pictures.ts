@@ -37,7 +37,7 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { attachment, servedColumns } from "../schemas/attachment.js";
-import { messages } from "../schemas/storage.js";
+import { AGENT_CONVERSATION, conversations, messages } from "../schemas/storage.js";
 import {
   type AttachmentBody,
   attachmentBodyFields,
@@ -126,15 +126,29 @@ const PictureRowSchema = Schema.Struct({
   marks: Schema.optionalKey(recordingMarksSchema),
 });
 
+const findConversationWorkspace = SqlSchema.findOneOption({
+  Request: Schema.Struct({ conversationId: Schema.String }),
+  Result: Schema.Struct({ organizationId: Schema.String }),
+  execute: ({ conversationId }) =>
+    Database.use((db) =>
+      db
+        .select({ organizationId: agentTable.organizationId })
+        .from(conversations)
+        .innerJoin(agentTable, eq(agentTable.conversationId, AGENT_CONVERSATION))
+        .where(eq(conversations.id, conversationId)),
+    ),
+});
+
 const insertPictures = SqlSchema.findAll({
   Request: Schema.Struct({
     userId: Schema.String,
+    organizationId: Schema.String,
     conversationId: Schema.String,
     pictures: Schema.Array(PictureRowSchema),
     now: Schema.Date,
   }),
   Result: KeptHashRowSchema,
-  execute: ({ userId, conversationId, pictures, now }) =>
+  execute: ({ userId, organizationId, conversationId, pictures, now }) =>
     Database.use((db) =>
       db
         .insert(attachment)
@@ -144,6 +158,7 @@ const insertPictures = SqlSchema.findAll({
             ...storedAttachmentColumns(stored),
             marks: marks !== undefined && marks.length > 0 ? marks : null,
             userId,
+            organizationId,
             conversationId,
             createdAt: now,
           })),
@@ -274,8 +289,18 @@ export function keepConversationPictures(
       }
 
       if (fresh.length > 0) {
+        const workspace = yield* findConversationWorkspace({ conversationId });
+
+        if (Option.isNone(workspace)) return Option.none();
+
         const inserted = byHash(
-          yield* insertPictures({ userId: target.userId, conversationId, pictures: fresh, now }),
+          yield* insertPictures({
+            userId: target.userId,
+            organizationId: workspace.value.organizationId,
+            conversationId,
+            pictures: fresh,
+            now,
+          }),
         );
 
         kept = new Map([...held, ...inserted]);

@@ -800,6 +800,17 @@ it.layer(getTestDB())(
           ([row]) => row?.conversationId ?? "",
         );
 
+      const workspaceOfPicture = (id: string) =>
+        Effect.map(
+          Database.use((db) =>
+            db
+              .select({ organizationId: attachment.organizationId })
+              .from(attachment)
+              .where(eq(attachment.id, id)),
+          ),
+          ([row]) => row?.organizationId,
+        );
+
       const commentOn = (mediaId: string, words: string) => ({
         clientKey: randomUUID(),
         media: { id: mediaId, region: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 } },
@@ -1041,8 +1052,10 @@ it.layer(getTestDB())(
             });
 
             const elsewhere = yield* openWorkspace(owner);
+            const kept = yield* workspaceOfPicture(picture);
             yield* updateTask(owner, taskId, { organizationId: elsewhere });
 
+            expect([kept, yield* workspaceOfPicture(picture)]).toEqual([workspace, elsewhere]);
             expect(
               Option.map(yield* readCommentThread(owner, fromTask.id, elsewhere), (thread) => [
                 thread.id,
