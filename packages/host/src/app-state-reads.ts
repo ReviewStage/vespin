@@ -237,6 +237,9 @@ export const selectPermissionCoach = (state: AppStateSnapshot) => state.permissi
 export const selectManagerThreads = (accountId: string) => (state: AppStateSnapshot) =>
   state[LIVE_READ.MANAGER_THREADS][accountId];
 
+export const selectManagerChatPins = (agentId: string) => (state: AppStateSnapshot) =>
+  state[LIVE_READ.MANAGER_CHAT_PINS][agentId];
+
 export const selectMcpClients = (accountId: string) => (state: AppStateSnapshot) =>
   state[LIVE_READ.MCP_CLIENTS][accountId];
 

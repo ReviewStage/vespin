@@ -78,7 +78,7 @@ const IOS = {
     "iOS attaches pictures and pasted text, which travel inside the message; only a video or audio file uploads to storage first",
   ),
   CHAT_PIN: notYet(
-    "Pinning a Manager's chat message is offered on the desktop and the web first; iOS follows as its own task",
+    "iOS shows a Manager's pinned threads; pinning and unpinning a message is offered on the desktop and the web first",
   ),
   GITHUB_EDIT_HISTORY: notYet(
     "A GitHub description's and comment's edit history opens on the desktop and the web first; iOS follows as its own task",
@@ -363,8 +363,8 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_RETRY]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_PINS_FOLLOW]: panel(IOS.CHAT_PIN),
-  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_PINS_RETRY]: panel(IOS.CHAT_PIN),
+  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_PINS_FOLLOW]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_PINS_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_OLDER]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW]: EVERYWHERE,

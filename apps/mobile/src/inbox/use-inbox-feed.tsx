@@ -158,7 +158,7 @@ function useFeedEntries(scope: FeedScope): FeedEntriesRead {
   );
 }
 
-function useEntriesKept(entries: readonly PhoneFeedEntry[]): readonly PhoneFeedEntry[] {
+export function useEntriesKept(entries: readonly PhoneFeedEntry[]): readonly PhoneFeedEntry[] {
   const [held, setHeld] = useState({ from: entries, kept: entries });
 
   if (held.from === entries) return held.kept;

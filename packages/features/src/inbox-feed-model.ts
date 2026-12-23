@@ -913,9 +913,19 @@ function feedFailedAgents<Agent extends FeedAgent>(
   });
 }
 
-export function inboxFeedEntries<Holder, Item extends InboxRow, Agent extends FeedAgent>(
-  sources: FeedSources<Holder, Item, Agent>,
-): readonly FeedEntry<Holder, Item, Agent>[] {
+type ThreadSources<Holder, Item extends InboxRow> = Omit<
+  FeedSources<Holder, Item, FeedAgent>,
+  "agents"
+>;
+
+interface ThreadEntries<Holder, Item extends InboxRow> {
+  readonly items: readonly FeedTaskThread<Holder, Item>[];
+  readonly managers: readonly FeedManagerThread<Holder, Item>[];
+}
+
+function threadEntries<Holder, Item extends InboxRow>(
+  sources: ThreadSources<Holder, Item>,
+): ThreadEntries<Holder, Item> {
   const { readerId, now, managerId } = sources;
   const narrowed = (agentId: string) => managerId === undefined || agentId === managerId;
   const threads = sources.threads.filter((thread) => narrowed(thread.agentId));
@@ -935,20 +945,33 @@ export function inboxFeedEntries<Holder, Item extends InboxRow, Agent extends Fe
     }
   }
 
-  const managers = threads.flatMap((thread) => {
-    const asked = asks.get(thread) ?? [];
+  const managers = threads.map((thread) =>
+    managerEntry(
+      thread,
+      (asks.get(thread) ?? []).toSorted((a, b) => a.item.postedAt - b.item.postedAt),
+      readerId,
+      now,
+    ),
+  );
 
-    if (asked.length === 0 && quietThread(thread, readerId)) return [];
+  return { items, managers };
+}
 
-    return [
-      managerEntry(
-        thread,
-        asked.toSorted((a, b) => a.item.postedAt - b.item.postedAt),
-        readerId,
-        now,
-      ),
-    ];
-  });
+export function pinnedFeedEntries<Holder, Item extends InboxRow>(
+  sources: ThreadSources<Holder, Item> & { readonly managerId: string },
+): readonly FeedManagerThread<Holder, Item>[] {
+  return threadEntries(sources).managers;
+}
+
+export function inboxFeedEntries<Holder, Item extends InboxRow, Agent extends FeedAgent>(
+  sources: FeedSources<Holder, Item, Agent>,
+): readonly FeedEntry<Holder, Item, Agent>[] {
+  const { readerId, managerId } = sources;
+  const { items, managers: every } = threadEntries(sources);
+
+  const managers = every.filter(
+    ({ asks, thread }) => asks.length > 0 || !quietThread(thread, readerId),
+  );
 
   const failed = managerId === undefined ? feedFailedAgents(sources.agents, readerId) : [];
 
