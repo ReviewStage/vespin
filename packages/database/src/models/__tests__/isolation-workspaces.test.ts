@@ -699,7 +699,12 @@ it.layer(getTestDB())(
             const [ada, grace] = [yield* openAccount, yield* openAccount];
             const workspace = yield* openWorkspace(ada);
             yield* joinWorkspace(workspace, grace);
-            yield* addWorkspaceTokenRepositories(grace, workspace, ["acme/relay"], new Date(1));
+            yield* addWorkspaceTokenRepositories(
+              yield* memberDb(grace),
+              workspace,
+              ["acme/relay"],
+              new Date(1),
+            );
 
             yield* db.delete(user).where(eq(user.id, grace));
 
@@ -708,11 +713,18 @@ it.layer(getTestDB())(
               .from(workspaceTokenRepository)
               .where(eq(workspaceTokenRepository.organizationId, workspace));
 
-            assert.deepEqual(kept, [{ addedBy: null }]);
-            assert.deepEqual(yield* listWorkspaceTokenRepositories(ada, workspace), []);
+            expect(kept).toEqual([{ addedBy: null }]);
+            expect(yield* listWorkspaceTokenRepositories(yield* memberDb(ada), workspace)).toEqual(
+              [],
+            );
 
-            yield* addWorkspaceTokenRepositories(ada, workspace, ["acme/relay"], new Date(2));
-            assert.deepEqual(yield* listWorkspaceTokenRepositories(ada, workspace), [
+            yield* addWorkspaceTokenRepositories(
+              yield* memberDb(ada),
+              workspace,
+              ["acme/relay"],
+              new Date(2),
+            );
+            expect(yield* listWorkspaceTokenRepositories(yield* memberDb(ada), workspace)).toEqual([
               { repository: "acme/relay", addedByUserId: ada, addedAt: 2 },
             ]);
           }),
