@@ -92,7 +92,6 @@
     "./composer-draft-clear": "./src/composer-draft-clear.js",
     "./composer-draft-live": "./src/composer-draft-live.js",
     "./composer-draft-sync": "./src/composer-draft-sync.js",
-    "./composer-draft-view": "./src/composer-draft-view.js",
     "./composer-draft-wire": "./src/composer-draft-wire.js",
     "./live-wire": "./src/live-wire.js",
     "./status-ask-model": "./src/status-ask-model.js",
