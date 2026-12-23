@@ -451,27 +451,22 @@ export function failedCallRefusal(failed: {
 
   if (failed.planRefusal !== undefined) return HOSTED_REFUSAL.AGENT_PLAN_SIGNED_OUT;
 
-  if (failed.runtimeRefusal === RUNTIME_REFUSAL.ENDED) return HOSTED_REFUSAL.AGENT_RETIRED;
-
-  if (failed.runtimeRefusal === RUNTIME_REFUSAL.NOT_HERE)
-    return HOSTED_REFUSAL.NATIVE_AGENT_NOT_HERE;
-
-  if (failed.runtimeRefusal === RUNTIME_REFUSAL.DEVICE_REMOVED)
-    return HOSTED_REFUSAL.DEVICE_REMOVED;
-
-  if (failed.runtimeRefusal === RUNTIME_REFUSAL.DEVICE_AWAY) {
-    return localAgentRefused(LOCAL_AGENT_REFUSAL.MAC_AWAY);
+  switch (failed.runtimeRefusal) {
+    case RUNTIME_REFUSAL.ENDED:
+      return HOSTED_REFUSAL.AGENT_RETIRED;
+    case RUNTIME_REFUSAL.NOT_HERE:
+      return HOSTED_REFUSAL.NATIVE_AGENT_NOT_HERE;
+    case RUNTIME_REFUSAL.DEVICE_REMOVED:
+      return HOSTED_REFUSAL.DEVICE_REMOVED;
+    case RUNTIME_REFUSAL.DEVICE_AWAY:
+      return localAgentRefused(LOCAL_AGENT_REFUSAL.MAC_AWAY);
+    case RUNTIME_REFUSAL.MODES_UNSUPPORTED:
+      return localAgentRefused(LOCAL_AGENT_REFUSAL.PERMISSION_MODES);
+    case RUNTIME_REFUSAL.MODE_REFUSED:
+      return HOSTED_REFUSAL.PERMISSION_MODE_REFUSED;
+    case undefined:
+      return HOSTED_REFUSAL.UNAVAILABLE;
   }
-
-  if (failed.runtimeRefusal === RUNTIME_REFUSAL.MODES_UNSUPPORTED) {
-    return localAgentRefused(LOCAL_AGENT_REFUSAL.PERMISSION_MODES);
-  }
-
-  if (failed.runtimeRefusal === RUNTIME_REFUSAL.MODE_REFUSED) {
-    return HOSTED_REFUSAL.PERMISSION_MODE_REFUSED;
-  }
-
-  return HOSTED_REFUSAL.UNAVAILABLE;
 }
 
 function refusedWith(failure: TurnFailure, failureDetail: string): LineRefused {

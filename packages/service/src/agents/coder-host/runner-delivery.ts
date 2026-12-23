@@ -40,6 +40,7 @@ import {
   launchRetriesFor,
   mayTakeAgain,
   namedOutcome,
+  runtimeRefusalOf,
   sandboxEnding,
   sandboxFailed,
 } from "./runner-failure.js";
@@ -312,7 +313,7 @@ const settledIfDeviceAway = <E>(agent: Agent, failure: E) =>
 
 const heldForDevice = (ctx: RunnerContext, agent: Agent, failure: { readonly _tag: string }) =>
   Effect.gen(function* () {
-    if (launchRefusalsOf(failure).runtimeRefusal !== RUNTIME_REFUSAL.DEVICE_AWAY) return false;
+    if (runtimeRefusalOf(failure) !== RUNTIME_REFUSAL.DEVICE_AWAY) return false;
     const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
 
     const held = yield* writer.holdQueuedTurnsForDevice({
