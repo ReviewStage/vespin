@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 
-import assert from "node:assert/strict";
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -11,7 +10,7 @@ import type { AppHostRead, AppManagerChat } from "@repo/host/app-state";
 import { HOST_ACTS } from "@repo/host/contract";
 import { ACT } from "@repo/sync";
 import { act } from "react";
-import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { drawAppWindow, layAppState, letAppWindowGo, settleWindow } from "../testing/app-window.js";
@@ -209,9 +208,9 @@ test("a kept page that is hidden is out of the reader's reach, writes nothing wh
   await visit(`/${ACME.slug}/task/${TASK_IDS[0]}`);
   await visit(`/${ACME.slug}/task/${TASK_IDS[1]}`);
 
-  assert.deepEqual(pageOnScreen(), ["Task 2"]);
-  assert.deepEqual(pagesOutOfReach(), ["Release manager", "Task 1"]);
-  assert.equal(readable("Step 5."), false);
+  expect(pageOnScreen()).toEqual(["Task 2"]);
+  expect(pagesOutOfReach()).toEqual(["Release manager", "Task 1"]);
+  expect(readable("Step 5.")).toBe(false);
 
   act(() => window.dispatchEvent(new Event("pointermove")));
   await settleWindow();
@@ -224,17 +223,14 @@ test("a kept page that is hidden is out of the reader's reach, writes nothing wh
   act(() => window.dispatchEvent(new Event("focus")));
   await settleWindow();
 
-  assert.deepEqual(
-    sent.slice(whileHidden).filter((each) => WRITES.has(each.kind)),
-    [],
-  );
+  expect(sent.slice(whileHidden).filter((each) => WRITES.has(each.kind))).toEqual([]);
 
   await visit(`/${ACME.slug}/agent/${MANAGER.id}`);
 
-  assert.deepEqual(pageOnScreen(), ["Release manager"]);
-  assert.deepEqual(pagesOutOfReach(), ["Task 1", "Task 2"]);
-  assert.equal(readable("Step 6."), true);
-  assert.notEqual(writesNaming(sent.slice(whileHidden), MANAGER.id).length, 0);
+  expect(pageOnScreen()).toEqual(["Release manager"]);
+  expect(pagesOutOfReach()).toEqual(["Task 1", "Task 2"]);
+  expect(readable("Step 6.")).toBe(true);
+  expect(writesNaming(sent.slice(whileHidden), MANAGER.id)).not.toEqual([]);
 });
 
 test("a kept agent page that task pages push out writes nothing for its agent as it is let go", async () => {
@@ -247,9 +243,9 @@ test("a kept agent page that task pages push out writes nothing for its agent as
 
   for (const taskId of TASK_IDS.slice(1, 3)) await visit(`/${ACME.slug}/task/${taskId}`);
 
-  assert.deepEqual(writesNaming(sent.slice(letGo), MANAGER.id), []);
-  assert.deepEqual(pageOnScreen(), ["Task 3"]);
-  assert.deepEqual(pagesOutOfReach(), ["Task 1", "Task 2"]);
+  expect(writesNaming(sent.slice(letGo), MANAGER.id)).toEqual([]);
+  expect(pageOnScreen()).toEqual(["Task 3"]);
+  expect(pagesOutOfReach()).toEqual(["Task 1", "Task 2"]);
 });
 
 test("a kept agent page whose place goes to another agent writes nothing for the agent it held", async () => {
@@ -263,8 +259,8 @@ test("a kept agent page whose place goes to another agent writes nothing for the
   const letGo = sent.length;
   await visit(`/${ACME.slug}/agent/${SECOND_MANAGER.id}`);
 
-  assert.deepEqual(writesNaming(sent.slice(letGo), MANAGER.id), []);
-  assert.notEqual(writesNaming(sent.slice(letGo), SECOND_MANAGER.id).length, 0);
-  assert.deepEqual(pageOnScreen(), ["Support manager"]);
-  assert.deepEqual(pagesOutOfReach(), ["Task 1", "Task 2"]);
+  expect(writesNaming(sent.slice(letGo), MANAGER.id)).toEqual([]);
+  expect(writesNaming(sent.slice(letGo), SECOND_MANAGER.id)).not.toEqual([]);
+  expect(pageOnScreen()).toEqual(["Support manager"]);
+  expect(pagesOutOfReach()).toEqual(["Task 1", "Task 2"]);
 });

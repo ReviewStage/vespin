@@ -1,7 +1,6 @@
-import assert from "node:assert/strict";
 import { KEPT_SCROLL } from "@repo/ui";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { test } from "vitest";
+import { expect, test } from "vitest";
 import { DocumentPlaces } from "./scroll-kept.js";
 
 const noRenders = () => () => {};
@@ -13,16 +12,16 @@ test("a document opened again by Back stands where it was left on that entry, an
 
   history.push("/acme/inbox");
   history.push("/acme/task/7");
-  assert.equal(places.here(KEPT_SCROLL.DESCRIPTION, "task-7", undefined).top, 0);
+  expect(places.here(KEPT_SCROLL.DESCRIPTION, "task-7", undefined).top).toBe(0);
 
   places.here(KEPT_SCROLL.DESCRIPTION, "task-7", undefined).top = 120;
   history.back();
   history.back();
-  assert.equal(places.here(KEPT_SCROLL.DESCRIPTION, "task-7", undefined).top, 480);
+  expect(places.here(KEPT_SCROLL.DESCRIPTION, "task-7", undefined).top).toBe(480);
 
   history.forward();
   history.forward();
-  assert.equal(places.here(KEPT_SCROLL.DESCRIPTION, "task-7", undefined).top, 120);
+  expect(places.here(KEPT_SCROLL.DESCRIPTION, "task-7", undefined).top).toBe(120);
 });
 
 test("a place kept on an entry stands when the entry is replaced", () => {
@@ -34,7 +33,7 @@ test("a place kept on an entry stands when the entry is replaced", () => {
   history.replace("/acme/inbox/item-1");
   history.push("/acme/settings");
   history.back();
-  assert.equal(places.here(KEPT_SCROLL.INBOX_FEED, undefined, undefined).top, 2843);
+  expect(places.here(KEPT_SCROLL.INBOX_FEED, undefined, undefined).top).toBe(2843);
   stop();
 });
 
@@ -50,10 +49,10 @@ test("a place kept on an entry stands when the entry pushed after it is replaced
   places.here(KEPT_SCROLL.INBOX_FEED, undefined, undefined).top = 5010;
 
   history.push("/acme/automations");
-  assert.equal(places.here(KEPT_SCROLL.INBOX_FEED, undefined, undefined).top, 0);
+  expect(places.here(KEPT_SCROLL.INBOX_FEED, undefined, undefined).top).toBe(0);
 
   history.back();
-  assert.equal(places.here(KEPT_SCROLL.INBOX_FEED, undefined, undefined).top, 5010);
+  expect(places.here(KEPT_SCROLL.INBOX_FEED, undefined, undefined).top).toBe(5010);
   stop();
   stamp();
 });
@@ -67,6 +66,6 @@ test("a place kept on the landing entry stands when the landing is replaced befo
   const stop = places.follow(noRenders);
   history.push("/acme/task/201");
   history.back();
-  assert.equal(places.here(KEPT_SCROLL.INBOX_FEED, undefined, undefined).top, 4010);
+  expect(places.here(KEPT_SCROLL.INBOX_FEED, undefined, undefined).top).toBe(4010);
   stop();
 });
