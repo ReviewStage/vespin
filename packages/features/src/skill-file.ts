@@ -102,6 +102,12 @@ export function frontmatterLinesWithout(
   return kept;
 }
 
+export function skillModelInvocable(text: string): boolean {
+  const own = readSkillFile(text)?.keys.get(SKILL_KEY.DISABLE_MODEL_INVOCATION);
+
+  return own?.trim().toLowerCase() !== "true";
+}
+
 export function readSkillFile(text: string): SkillFile | undefined {
   const unmarked = text.replace(/^\uFEFF/u, "");
   const fenced = SKILL_FRONTMATTER.exec(unmarked);

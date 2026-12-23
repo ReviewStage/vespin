@@ -37,7 +37,6 @@ export const SKILLS_LINE = {
   EDIT: "Edit",
   DESCRIPTION: "Description",
   DESCRIPTION_PLACEHOLDER: "Describe when an agent should use this skill",
-  AUTOMATIC: "Allow agents to use this skill automatically",
   INSTRUCTIONS: "Instructions",
   INSTRUCTIONS_PLACEHOLDER: "Write in Markdown, or paste a SKILL.md.",
   SOURCE: "Paste an npx skills command or GitHub link to prefill",

@@ -2466,7 +2466,6 @@ function skillDraftOf(text: string, chosen: string | undefined): InstalledSkillD
     form: {
       name: found.name,
       description: found.description ?? "",
-      modelInvocable: true,
       instructions: `# ${found.name}\n\n${found.description ?? ""}`,
     },
     leftOut: found.fileCount - 1,

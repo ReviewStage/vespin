@@ -350,13 +350,6 @@ function ByHand({
           />
         )}
       </FormField>
-      <Checkbox
-        checked={form.modelInvocable}
-        disabled={busy}
-        onChange={(modelInvocable) => onChange({ modelInvocable })}
-      >
-        {SKILLS_LINE.AUTOMATIC}
-      </Checkbox>
       <FormField
         label={SKILLS_LINE.INSTRUCTIONS}
         error={replayMaskedError(refusedShown(refusal, FAILURE_SURFACE.SKILL_ADD))}

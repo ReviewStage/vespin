@@ -44,7 +44,6 @@ const IN_OTHER = skillIn(OTHER, "6e2f3a4b-5c6d-4e7f-9a81-92b3c4d5e6f7", "release
 const RENAMED: SkillForm = {
   name: "changelog",
   description: "Writes the changelog.",
-  modelInvocable: true,
   instructions: "Read the merged pull requests.",
 };
 

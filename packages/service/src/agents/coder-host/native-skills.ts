@@ -1,7 +1,11 @@
 import { INSTALLED_SKILLS } from "@repo/agent-runner/protocol";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { frontmatterLinesWithout, SKILL_FRONTMATTER, SKILL_KEY } from "@repo/features/skill-file";
-import { skillFormOf } from "@repo/features/skill-form";
+import {
+  frontmatterLinesWithout,
+  SKILL_FRONTMATTER,
+  SKILL_KEY,
+  skillModelInvocable,
+} from "@repo/features/skill-file";
 import type { SandboxFile } from "@repo/sandbox";
 import type { AgentSkill } from "../agent-runtime/skills.js";
 
@@ -56,7 +60,7 @@ function siblingFiles(skill: AgentSkill): Readonly<Record<string, Uint8Array>> {
 
   if (skill.skillFile === undefined || CODEX_SKILL_SETTINGS in files) return files;
 
-  return skillFormOf(decoder.decode(skill.skillFile)).modelInvocable
+  return skillModelInvocable(decoder.decode(skill.skillFile))
     ? files
     : { ...files, [CODEX_SKILL_SETTINGS]: CODEX_EXPLICIT_ONLY };
 }
