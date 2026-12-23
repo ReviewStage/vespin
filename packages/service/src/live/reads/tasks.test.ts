@@ -35,7 +35,9 @@ import {
 import { TOPIC } from "@repo/database/sync/notification";
 import { agentSync, taskSync } from "@repo/database/sync/tables";
 import {
+  archivedOn,
   DEVICE_LAYOUT,
+  doneOn,
   getTestDB,
   joinWorkspace,
   openChiefOfStaff,
@@ -948,15 +950,15 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
             name: `Shipped ${index}`,
             number: 1000 + index,
             description: "",
+            ...doneOn(at),
             status: index % 2 === 0 ? TASK_STATUS.DONE : TASK_STATUS.CANCELED,
-            completedAt: index === SETTLED_PAGE_SIZE - 1 ? null : at,
             updatedAt: at,
           })),
         );
 
         yield* db
           .update(task)
-          .set({ status: TASK_STATUS.DONE, completedAt: new Date(NOW) })
+          .set(doneOn(new Date(NOW)))
           .where(eq(task.id, elsewhere.id));
 
         const first = finished[0]?.id ?? "";
@@ -1419,9 +1421,7 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           .insert(task)
           .values([
             ...assigned.map((each) =>
-              each === oldest
-                ? { ...each, status: TASK_STATUS.DONE, completedAt: each.updatedAt }
-                : each,
+              each === oldest ? { ...each, ...doneOn(each.updatedAt) } : each,
             ),
             own,
             ...created,
@@ -1431,7 +1431,7 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         const archived = yield* openAgent(person, { taskId: own.id }, 90_000);
         yield* db
           .update(agentTable)
-          .set({ archivedAt: new Date(NOW) })
+          .set(archivedOn(new Date(NOW)))
           .where(eq(agentTable.id, archived.id));
         const owners = yield* openAgent(owner, { taskId: oldest?.id ?? "" }, 30_000);
 

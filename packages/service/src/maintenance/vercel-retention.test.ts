@@ -25,7 +25,13 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { AGENT_SANDBOX_STATE, agentSandboxTable } from "@repo/database/schemas/agent-sandbox";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { conversations } from "@repo/database/schemas/storage";
-import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
+import {
+  archivedOn,
+  getTestDB,
+  openAccount,
+  openAgentOnOwnTask,
+  openWorkspace,
+} from "@repo/database/testing";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
   SandboxRegistry,
@@ -95,7 +101,7 @@ const archiveAgentRow = (agentId: string) =>
   Database.use((db) =>
     db
       .update(agentTable)
-      .set({ archivedAt: new Date(NOW) })
+      .set(archivedOn(new Date(NOW)))
       .where(eq(agentTable.id, agentId)),
   );
 

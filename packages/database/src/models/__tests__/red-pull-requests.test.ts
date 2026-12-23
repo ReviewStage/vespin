@@ -11,6 +11,8 @@ import { agentWakeupTable } from "../../schemas/agent-wakeup.js";
 import { turns } from "../../schemas/storage.js";
 import { task } from "../../schemas/task.js";
 import {
+  archivedOn,
+  doneOn,
   getTestDB,
   openAccount,
   openedPullRequest,
@@ -87,10 +89,7 @@ it.layer(getTestDB())("red pull request candidates", (it) => {
       );
 
       const archived = yield* opened.agentOnTask();
-      yield* db
-        .update(agentTable)
-        .set({ archivedAt: new Date() })
-        .where(eq(agentTable.id, archived));
+      yield* db.update(agentTable).set(archivedOn(new Date())).where(eq(agentTable.id, archived));
       yield* openedPullRequest(owner, archived, pullRequest(5));
 
       const running = yield* opened.agentOnTask();
@@ -132,17 +131,17 @@ it.layer(getTestDB())("red pull request candidates", (it) => {
 
       expect(yield* redIn(opened.organizationId)).toEqual([8]);
 
-      yield* db.update(task).set({ status: TASK_STATUS.DONE }).where(eq(task.id, opened.taskId));
+      yield* db.update(task).set(doneOn(new Date())).where(eq(task.id, opened.taskId));
 
       expect(yield* redIn(opened.organizationId)).toEqual([]);
 
       yield* db
         .update(task)
-        .set({ status: TASK_STATUS.IN_PROGRESS })
+        .set({ status: TASK_STATUS.IN_PROGRESS, completedAt: null, doneBy: null })
         .where(eq(task.id, opened.taskId));
       yield* db
         .update(agentTable)
-        .set({ archivedAt: new Date() })
+        .set(archivedOn(new Date()))
         .where(eq(agentTable.id, opened.managerId));
 
       expect(yield* redIn(opened.organizationId)).toEqual([]);

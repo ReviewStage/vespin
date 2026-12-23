@@ -10,6 +10,7 @@ import { AGENT_SANDBOX_STATE } from "../../schemas/agent-sandbox.js";
 import { device } from "../../schemas/device.js";
 import { HOST_SANDBOX_STATE, hostSandboxTable } from "../../schemas/host-sandbox.js";
 import {
+  archivedOn,
   getTestDB,
   hostSandboxOn,
   openAccount,
@@ -138,7 +139,7 @@ it.layer(getTestDB())("an agent's sandbox release", (it) => {
 
         const archived = (at: Date) =>
           Database.use((db) =>
-            db.update(agentTable).set({ archivedAt: at }).where(eq(agentTable.id, agentId)),
+            db.update(agentTable).set(archivedOn(at)).where(eq(agentTable.id, agentId)),
           );
 
         const read = (within: typeof bounds) =>

@@ -6,7 +6,13 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { AGENT_SANDBOX_STATE, agentSandboxTable } from "@repo/database/schemas/agent-sandbox";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { conversations } from "@repo/database/schemas/storage";
-import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
+import {
+  archivedOn,
+  getTestDB,
+  openAccount,
+  openAgentOnOwnTask,
+  openWorkspace,
+} from "@repo/database/testing";
 import { type MemorySandbox, memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { eq } from "drizzle-orm";
@@ -70,9 +76,7 @@ const setAgentSession = (agentId: string, sessionId: string) =>
   });
 
 const archiveAgentRow = (agentId: string) =>
-  Database.use((db) =>
-    db.update(agentTable).set({ archivedAt: AT }).where(eq(agentTable.id, agentId)),
-  );
+  Database.use((db) => db.update(agentTable).set(archivedOn(AT)).where(eq(agentTable.id, agentId)));
 
 const sweepOver = (sandboxes: MemorySandbox, deployment: Record<string, string>) =>
   Effect.gen(function* () {
