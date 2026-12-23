@@ -137,7 +137,11 @@ function pageSource(page: string) {
 
     seen.add(name);
 
-    return `### ${name}\n\n${prose}\n\n${inputsOf(tool)}\n\n`;
+    const inputs = inputsOf(tool);
+
+    return GENERATED_INPUTS.test(section)
+      ? section.replace(GENERATED_INPUTS, () => inputs)
+      : `${section.trimEnd()}\n\n${inputs}\n\n`;
   });
 
   for (const name of tools.keys()) {
