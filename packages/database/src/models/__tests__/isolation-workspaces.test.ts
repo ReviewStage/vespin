@@ -671,11 +671,11 @@ it.layer(getTestDB())(
               .from(workspaceTokenRepository)
               .where(eq(workspaceTokenRepository.organizationId, workspace));
 
-            assert.deepEqual(kept, [{ addedBy: null }]);
-            assert.deepEqual(yield* listWorkspaceTokenRepositories(ada, workspace), []);
+            expect(kept).toEqual([{ addedBy: null }]);
+            expect(yield* listWorkspaceTokenRepositories(ada, workspace)).toEqual([]);
 
             yield* addWorkspaceTokenRepositories(ada, workspace, ["acme/relay"], new Date(2));
-            assert.deepEqual(yield* listWorkspaceTokenRepositories(ada, workspace), [
+            expect(yield* listWorkspaceTokenRepositories(ada, workspace)).toEqual([
               { repository: "acme/relay", addedByUserId: ada, addedAt: 2 },
             ]);
           }),

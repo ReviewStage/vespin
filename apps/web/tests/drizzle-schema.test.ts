@@ -6,7 +6,7 @@ import { getColumns, getTableName, is } from "drizzle-orm";
 import { getTableConfig, PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import { afterAll, test } from "vitest";
+import { afterAll, expect, test } from "vitest";
 
 const database = await openHostedStoreTestDatabase();
 
@@ -200,5 +200,5 @@ test("every foreign key says what deleting the row it references does", async ()
     }),
   );
 
-  assert.deepEqual(unsaid, []);
+  expect(unsaid).toEqual([]);
 });
