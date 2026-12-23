@@ -183,6 +183,10 @@ function wordsOf(ast: SchemaAST.AST): ReadonlyArray<unknown> {
   return SchemaAST.isUnion(ast) ? ast.types.flatMap(wordsOf) : [];
 }
 
+function isItemKind(property: SchemaAST.PropertySignature): boolean {
+  return property.type.annotations?.[ITEM_KIND_MARK] === true;
+}
+
 function kindKeys(records: ReadonlyArray<SchemaAST.Objects>): ReadonlySet<PropertyKey> {
   const [first] = records;
 
@@ -204,9 +208,7 @@ function kindKeys(records: ReadonlyArray<SchemaAST.Objects>): ReadonlySet<Proper
   };
 
   const marked = records.flatMap((record) =>
-    record.propertySignatures
-      .filter((property) => property.type.annotations?.[ITEM_KIND_MARK] === true)
-      .map((property) => property.name),
+    record.propertySignatures.filter(isItemKind).map((property) => property.name),
   );
 
   return new Set([
@@ -217,7 +219,7 @@ function kindKeys(records: ReadonlyArray<SchemaAST.Objects>): ReadonlySet<Proper
 
 export function strictReadSets(schema: Schema.Top): ReadonlyArray<ReadSetPath> {
   const found = new Set<ReadSetPath>();
-  const suspended = new Set<SchemaAST.AST>();
+  const suspended = { strict: new Set<SchemaAST.AST>(), tolerated: new Set<SchemaAST.AST>() };
 
   const walkKinds = (ast: SchemaAST.AST, path: ReadSetPath): void => {
     if (isClosedSet(ast)) return;
@@ -227,16 +229,17 @@ export function strictReadSets(schema: Schema.Top): ReadonlyArray<ReadSetPath> {
 
     for (const record of records) {
       for (const property of record.propertySignatures) {
-        if (!kinds.has(property.name)) walk(property.type, `${path}.${String(property.name)}`);
+        if (!kinds.has(property.name))
+          walk(property.type, `${path}.${String(property.name)}`, true);
       }
 
-      for (const index of record.indexSignatures) walk(index.type, `${path}{}`);
+      for (const index of record.indexSignatures) walk(index.type, `${path}{}`, true);
     }
 
-    for (const other of others) walk(other, path);
+    for (const other of others) walk(other, path, true);
   };
 
-  const walk = (ast: SchemaAST.AST, path: ReadSetPath): void => {
+  const walk = (ast: SchemaAST.AST, path: ReadSetPath, tolerated: boolean): void => {
     const marks = (ast.encoding ?? []).map((link) => readMark(link.to));
     const tolerant = marks.find((mark) => mark?.tolerant === true);
 
@@ -249,7 +252,7 @@ export function strictReadSets(schema: Schema.Top): ReadonlyArray<ReadSetPath> {
 
     if (marks.some((mark) => mark?.tolerant === false)) found.add(path);
 
-    for (const link of ast.encoding ?? []) walk(link.to, path);
+    for (const link of ast.encoding ?? []) walk(link.to, path, tolerated);
 
     if (isClosedSet(ast)) {
       found.add(path);
@@ -259,32 +262,36 @@ export function strictReadSets(schema: Schema.Top): ReadonlyArray<ReadSetPath> {
 
     Match.value(ast).pipe(
       Match.tag("Union", (union) => {
-        for (const member of union.types) walk(member, path);
+        for (const member of union.types) walk(member, path, tolerated);
       }),
       Match.tag("Objects", (objects) => {
         for (const property of objects.propertySignatures) {
-          walk(property.type, `${path}.${String(property.name)}`);
+          if (tolerated && isItemKind(property)) continue;
+          walk(property.type, `${path}.${String(property.name)}`, tolerated);
         }
 
-        for (const index of objects.indexSignatures) walk(index.type, `${path}{}`);
+        for (const index of objects.indexSignatures) walk(index.type, `${path}{}`, tolerated);
       }),
       Match.tag("Arrays", (arrays) => {
-        for (const element of [...arrays.elements, ...arrays.rest]) walk(element, `${path}[]`);
+        for (const element of [...arrays.elements, ...arrays.rest])
+          walk(element, `${path}[]`, tolerated);
       }),
       Match.tag("Suspend", (suspend) => {
-        if (suspended.has(suspend)) return;
+        const visited = tolerated ? suspended.tolerated : suspended.strict;
 
-        suspended.add(suspend);
-        walk(suspend.thunk(), path);
+        if (visited.has(suspend)) return;
+
+        visited.add(suspend);
+        walk(suspend.thunk(), path, tolerated);
       }),
       Match.tag("Declaration", (declaration) => {
-        for (const parameter of declaration.typeParameters) walk(parameter, path);
+        for (const parameter of declaration.typeParameters) walk(parameter, path, tolerated);
       }),
       Match.orElse(() => undefined),
     );
   };
 
-  walk(schema.ast, "");
+  walk(schema.ast, "", false);
 
   return [...found].sort();
 }

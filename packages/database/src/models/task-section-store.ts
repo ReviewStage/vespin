@@ -279,7 +279,7 @@ const editSection = SqlSchema.findAll({
   Request: Schema.Struct({
     ...SectionKeySchema.fields,
     title: Schema.String,
-    icon: Schema.NullOr(taskSectionIconSchema),
+    icon: Schema.UndefinedOr(Schema.NullOr(taskSectionIconSchema)),
   }),
   Result: TxidRowSchema,
   execute: ({ userId, id, title, icon }) =>
@@ -293,7 +293,9 @@ const editSection = SqlSchema.findAll({
             eq(taskSection.userId, userId),
             or(
               sql`${taskSection.title} is distinct from ${title}`,
-              sql`${taskSection.icon} is distinct from ${icon === null ? null : JSON.stringify(icon)}::jsonb`,
+              icon === undefined
+                ? undefined
+                : sql`${taskSection.icon} is distinct from ${icon === null ? null : JSON.stringify(icon)}::jsonb`,
             ),
           ),
         )

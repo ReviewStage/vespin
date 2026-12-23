@@ -339,7 +339,7 @@ export function integrationRename(
     send: (rename) =>
       Effect.map(send(rename), (answer) => {
         if ("failure" in answer) return { refused: answer };
-        const kept = answer.account.label;
+        const kept = answer.account?.label;
 
         return {
           answer,

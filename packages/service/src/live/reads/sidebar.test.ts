@@ -109,6 +109,7 @@ it.layer(getTestDB())("the account's sidebar's live read", (it) => {
         yield* written(dean, create(workspace, "Later", later));
         const icon = { kind: TASK_SECTION_ICON_KIND.GLYPH, glyph: TASK_SECTION_GLYPH.ROCKET };
         yield* written(dean, { kind: TASK_SECTION_WRITE.EDIT, id: later, title: "Later", icon });
+        yield* written(dean, { kind: TASK_SECTION_WRITE.EDIT, id: later, title: "Much later" });
         yield* written(dean, { kind: TASK_SECTION_WRITE.MOVE, id: later, position: "a0" });
         yield* written(dean, place(first, launch));
         yield* TestClock.adjust("1 minute");
@@ -133,6 +134,8 @@ it.layer(getTestDB())("the account's sidebar's live read", (it) => {
         }
 
         const deans = yield* liveSidebarOf(dean);
+        const renamed = deans.sections.find((section) => section.id === later);
+        assert.deepEqual([renamed?.title, renamed?.icon], ["Much later", icon]);
         assert.deepEqual(
           [deans.sections.length, deans.entries.length, deans.agentEntries.length],
           [2, 2, 1],

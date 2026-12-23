@@ -1,3 +1,4 @@
+import { Schema } from "effect";
 import { expect, test } from "vitest";
 import {
   automationDraft,
@@ -18,9 +19,11 @@ import {
 import { automationPromptPlaceholder, nextRunWords } from "./automation-editor-words.js";
 import {
   AUTOMATION_ACTION,
+  AUTOMATION_ACTION_UNREAD,
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
+  automationActionReadSchema,
 } from "./automation-wire.js";
 
 const DEFAULTS = {
@@ -185,4 +188,33 @@ test("an edited proposal keeps the guards and Slack delivery the editor does not
     slackDelivery: false,
     proposal: subject,
   });
+});
+
+test("an action with a word a newer service added reads whole as unread, and cannot be saved over", () => {
+  const read = Schema.decodeUnknownSync(automationActionReadSchema);
+  const choice = { model: "anthropic/claude-opus-5.6", effort: "high", contextWindow: "long" };
+  const known = { kind: AUTOMATION_ACTION.AGENT, prompt: "Triage new issues.", choice };
+
+  expect(read(known)).toEqual(known);
+
+  for (const action of [
+    { ...known, choice: { ...choice, contextWindow: "endless" } },
+    { kind: "workflow", steps: [] },
+  ]) {
+    const unread = read(action);
+    expect(unread.kind).toBe(AUTOMATION_ACTION_UNREAD);
+
+    const saved = automationDraft(
+      { name: "Triage", trigger: { kind: AUTOMATION_TRIGGER.WEBHOOK }, action: unread },
+      DEFAULTS,
+    );
+
+    const typed = { ...saved, prompt: "Triage new issues.", unread: false };
+
+    for (const draft of [saved, typed]) {
+      expect(draftProblems(draft, true, new Date("2027-01-15T12:00:00Z"), saved)).toHaveProperty(
+        DRAFT_FIELD.PROMPT,
+      );
+    }
+  }
 });

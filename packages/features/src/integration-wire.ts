@@ -1,4 +1,9 @@
-import { literalsReadingUnknown, WireValueSchema } from "@repo/wire";
+import {
+  itemKind,
+  literalsReadingUnknown,
+  optionalReadingUnknown,
+  WireValueSchema,
+} from "@repo/wire";
 import { verbatimJsonSchema } from "@repo/wire/effect";
 import { Schema as EffectSchema } from "effect";
 
@@ -376,7 +381,12 @@ export const integrationRenameRequestSchema = EffectSchema.Struct({
 const writtenTxid = EffectSchema.optionalKey(EffectSchema.String);
 
 export const integrationAccountAnswerSchema = EffectSchema.Struct({
-  account: integrationAccountSchema,
+  account: optionalReadingUnknown(
+    EffectSchema.Struct({
+      ...integrationAccountSchema.fields,
+      provider: itemKind(integrationProviderSchema),
+    }),
+  ),
   txid: writtenTxid,
 });
 

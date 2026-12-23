@@ -1,4 +1,4 @@
-import { isUuid } from "@repo/wire";
+import { isUuid, readingUnknownAs } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { agentStartRequestFields, hasWordsOrFiles } from "./agent-wire.js";
 import { decodedStep } from "./link-grammar.js";
@@ -96,7 +96,7 @@ export const replyButtonViewSchema = EffectSchema.Struct({
   id: EffectSchema.String,
   agentId: EffectSchema.String,
   label: EffectSchema.String,
-  action: replyButtonActionSchema,
+  action: readingUnknownAs(EffectSchema.NullOr(replyButtonActionSchema), null),
   repository: EffectSchema.NullOr(EffectSchema.String),
   sendTo: EffectSchema.NullOr(namedAgentSchema),
   pressed: EffectSchema.NullOr(replyButtonPressSchema),
