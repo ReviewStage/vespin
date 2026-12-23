@@ -1,10 +1,11 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
-  type ConnectedCustomMcpServer,
   expireCustomMcpServer,
+  type HeldCustomMcpServer,
   keepCustomMcpGrant,
   keepCustomMcpTools,
   readConnectedCustomMcpServer,
+  readConnectedCustomMcpTools,
 } from "@repo/database/models/custom-mcp-server-store";
 import type { KeyRing } from "@repo/database/models/provider-key-seal";
 import { CUSTOM_MCP_AUTH } from "@repo/features/custom-mcp-wire";
@@ -51,10 +52,8 @@ export function customServerTools(
   userId: string,
   name: string,
 ): Effect.Effect<readonly McpToolSchema[], never, DatabaseServices> {
-  return readConnectedCustomMcpServer(userId, name).pipe(
-    Effect.map((row) =>
-      row === undefined ? [] : Option.getOrElse(decodeTools(row.tools), () => []),
-    ),
+  return readConnectedCustomMcpTools(userId, name).pipe(
+    Effect.map((tools) => Option.getOrElse(decodeTools(tools), () => [])),
     Effect.catchCause((cause) =>
       Effect.as(
         Effect.logWarning(`custom MCP server ${name}'s tools were not read: ${causeKind(cause)}`),
@@ -68,7 +67,7 @@ type Signed = Result.Result<McpCredential, string>;
 
 const refreshedBearer = Effect.fn("web/customMcpRefreshedBearer")(function* (
   ring: KeyRing,
-  row: ConnectedCustomMcpServer,
+  row: HeldCustomMcpServer,
   credential: CustomMcpOAuthCredential,
 ) {
   const at = yield* DateTime.nowAsDate;
@@ -92,7 +91,7 @@ const refreshedBearer = Effect.fn("web/customMcpRefreshedBearer")(function* (
 
 const signedCredential = Effect.fn("web/customMcpSignedCredential")(function* (
   ring: KeyRing,
-  row: ConnectedCustomMcpServer,
+  row: HeldCustomMcpServer,
   fresh: boolean,
 ) {
   if (row.sealed === undefined) return Result.succeed(undefined) satisfies Signed;
@@ -129,11 +128,11 @@ function failedCall(name: string, failure: McpToolsFailure): string {
 
 const signedCall = Effect.fn("web/customMcpSignedCall")(function* (
   ring: KeyRing,
-  row: ConnectedCustomMcpServer,
+  row: HeldCustomMcpServer,
   tool: string,
   input: WireRecord,
 ) {
-  const attempt = (standing: ConnectedCustomMcpServer, fresh: boolean) =>
+  const attempt = (standing: HeldCustomMcpServer, fresh: boolean) =>
     Effect.gen(function* () {
       const signed = yield* signedCredential(ring, standing, fresh);
 
