@@ -941,7 +941,7 @@ export const subscriptionStanding = /* @__PURE__ */ Effect.fnUntraced(function* 
   if (row === undefined) {
     return yield* new LaunchRefused({
       reason: "no subscription",
-      planRefusal: PLAN_REFUSAL.SIGNED_OUT,
+      planRefusal: PLAN_REFUSAL.NONE,
     });
   }
 

@@ -1,5 +1,10 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { type Agent, latestTurnsOf, readAgent } from "@repo/database/models/agent-store";
+import {
+  type Agent,
+  type AgentLatestTurn,
+  latestTurnsOf,
+  readAgent,
+} from "@repo/database/models/agent-store";
 import {
   type FailedRunToRetry,
   failedAutomationRun,
@@ -8,11 +13,14 @@ import {
   startedRunNeverCompleted,
 } from "@repo/database/models/automation-store";
 import type { SettledAgentTurn } from "@repo/database/models/writer";
+import { AGENT_FAILURE, type AgentFailure } from "@repo/features/agent-wire";
 import { AUTOMATION_RUN_REASON, type AutomationRunReason } from "@repo/features/automation-wire";
 import { causeKind } from "@repo/runtime/effect";
 import { TURN_STATUS } from "@repo/wire";
 import { Clock, Duration, Effect, Option } from "effect";
+import { CODER_REFUSAL } from "../agents/coder-host/bounds.js";
 import { CARRY_ON_OUTCOME, decidedCarryOn } from "../agents/coder-host/carry-on.js";
+import { agentFailureOf } from "../agents/coder-host/status.js";
 import { TURN_FAILURE } from "../core.js";
 import { AutomationCadence } from "./automation-cadence.js";
 
@@ -23,6 +31,7 @@ const RUN_FAILURES = {
 
 const UNRETRIED: ReadonlySet<AutomationRunReason> = new Set([
   AUTOMATION_RUN_REASON.CREATOR_LEFT,
+  AUTOMATION_RUN_REASON.CREDENTIAL_MISSING,
   AUTOMATION_RUN_REASON.MANAGER_UNREACHABLE,
 ]);
 
@@ -32,8 +41,21 @@ const MODEL_FAILURES: ReadonlySet<string> = new Set([
   TURN_FAILURE.REFUSAL,
 ]);
 
-function reasonOfTurnFailure(failure: string | null): AutomationRunReason {
-  return failure !== null && MODEL_FAILURES.has(failure)
+const CREDENTIAL_FAILURES: ReadonlySet<AgentFailure | undefined> = new Set([
+  AGENT_FAILURE.CREDENTIAL_MISSING,
+  AGENT_FAILURE.PLAN_MISSING,
+  AGENT_FAILURE.PLAN_SIGNED_OUT,
+  AGENT_FAILURE.PLAN_UNREADABLE,
+]);
+
+function reasonOfTurnFailure(turn: AgentLatestTurn): AutomationRunReason {
+  const keyUnreadable = turn.failureDetail?.includes(CODER_REFUSAL.ACCOUNT_KEY_UNREADABLE) === true;
+
+  if (keyUnreadable || CREDENTIAL_FAILURES.has(agentFailureOf(turn))) {
+    return AUTOMATION_RUN_REASON.CREDENTIAL_MISSING;
+  }
+
+  return turn.failure !== null && MODEL_FAILURES.has(turn.failure)
     ? AUTOMATION_RUN_REASON.MODEL
     : AUTOMATION_RUN_REASON.UNAVAILABLE;
 }
@@ -123,7 +145,7 @@ const agentFailureRecorded = Effect.fnUntraced(function* (
   const carryOn = yield* decidedCarryOn(agent, latest);
 
   if (carryOn.outcome !== CARRY_ON_OUTCOME.NONE) return;
-  const reason = reasonOfTurnFailure(latest.failure);
+  const reason = reasonOfTurnFailure(latest);
 
   if (!(yield* failStartedRun(run.value.id, agent.id, reason))) return;
   yield* failureHandled(run.value.id);

@@ -66,9 +66,14 @@ import { sentLineId } from "@repo/wire/host-ids";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { Clock, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
+import { HANDOVER_REFUSAL } from "../agents/coder-host/bounds.js";
 import { releaseUnusedSandboxes } from "../agents/session-sandboxes.js";
 import {
   type AgentSessions,
+  KEY_REFUSAL,
+  type KeyRefusal,
+  PLAN_REFUSAL,
+  type PlanRefusal,
   SESSION_CANCEL_OUTCOME,
   SESSION_RESET_OUTCOME,
   SESSION_SEND_OUTCOME,
@@ -120,7 +125,13 @@ interface Opened {
   readonly message: SessionMessage;
 }
 
-function fakeAgentSessions() {
+type CredentialRefusal =
+  | { readonly planRefusal: PlanRefusal }
+  | { readonly keyRefusal: KeyRefusal };
+
+function fakeAgentSessions(
+  options: { readonly refusing?: () => CredentialRefusal | undefined } = {},
+) {
   const opened: Opened[] = [];
   const sent: { readonly sessionId: string; readonly message: SessionMessage }[] = [];
 
@@ -134,6 +145,16 @@ function fakeAgentSessions() {
         }),
       send: (sessionId, message) =>
         Effect.sync(() => {
+          const refusal = options.refusing?.();
+
+          if (refusal !== undefined) {
+            return {
+              outcome: SESSION_SEND_OUTCOME.FAILED,
+              status: 403,
+              ...refusal,
+            } as const;
+          }
+
           sent.push({ sessionId, message });
 
           return {
@@ -210,12 +231,12 @@ const openAutomation = (
     return { owner, automation: Option.getOrThrow(made), now, workspaceId: task.workspaceId };
   });
 
-const runNow = (automation: Automation) =>
+const runNow = (automation: Automation, firedAt = new Date()) =>
   Effect.map(
     recordAutomationRun(automation, {
       dedupeKey: randomUUID(),
       firing: { kind: AUTOMATION_FIRING.MANUAL },
-      firedAt: new Date(),
+      firedAt,
     }),
     Option.getOrThrow,
   );
@@ -301,7 +322,7 @@ const agentOfRun = (agentSessions: ReturnType<typeof fakeAgentSessions>, run: Au
     (outcome) => (outcome?.status === AUTOMATION_RUN_STATUS.STARTED ? outcome.agentId : ""),
   );
 
-const agentTurnFailed = (owner: string, agentId: string) =>
+const agentTurnFailed = (owner: string, agentId: string, failureDetail: string | null = null) =>
   Effect.gen(function* () {
     const agent = yield* readAgent(owner, agentId);
     const { conversationId } = Option.getOrThrow(agent);
@@ -320,7 +341,7 @@ const agentTurnFailed = (owner: string, agentId: string) =>
     yield* Database.use((db) =>
       db
         .update(turns)
-        .set({ status: TURN_STATUS.FAILED, failure: "model", settledAt })
+        .set({ status: TURN_STATUS.FAILED, failure: "model", failureDetail, settledAt })
         .where(eq(turns.id, turn.id)),
     );
     yield* recordRunOutcomeAfterTurn(
@@ -330,7 +351,7 @@ const agentTurnFailed = (owner: string, agentId: string) =>
         turnId: turn.id,
         status: TURN_STATUS.FAILED,
         failure: "model",
-        failureDetail: null,
+        failureDetail,
         ranMs: 0,
       },
       agent,
@@ -861,6 +882,63 @@ it.layer(SUITE)("an automation's runs", (it) => {
           enabled: false,
           pausedFor: AUTOMATION_PAUSED_REASON.FAILURES,
         });
+      }),
+  );
+
+  it.effect(
+    "a run refused because no usable plan or key is connected fails as a missing credential and is not retried, whether the hand-over or the started turn is refused",
+    () =>
+      Effect.gen(function* () {
+        const unretried = {
+          run: {
+            status: AUTOMATION_RUN_STATUS.FAILED,
+            reason: AUTOMATION_RUN_REASON.CREDENTIAL_MISSING,
+          },
+          retried: false,
+        };
+
+        const standingOf = (automation: Automation, run: AutomationRun) =>
+          Effect.gen(function* () {
+            const retry = yield* automationRunToAct(
+              automation.id,
+              JSON.stringify(["retry", run.id]),
+            );
+
+            return { run: yield* runRow(run.id), retried: Option.isSome(retry) };
+          });
+
+        const firedAt = new Date(yield* Clock.currentTimeMillis);
+
+        const refusals = [
+          {
+            refusal: { planRefusal: PLAN_REFUSAL.NONE },
+            detail: HANDOVER_REFUSAL.PLAN[PLAN_REFUSAL.NONE],
+          },
+          {
+            refusal: { planRefusal: PLAN_REFUSAL.SIGNED_OUT },
+            detail: HANDOVER_REFUSAL.PLAN[PLAN_REFUSAL.SIGNED_OUT],
+          },
+          {
+            refusal: { keyRefusal: KEY_REFUSAL.UNREADABLE },
+            detail: HANDOVER_REFUSAL.KEY[KEY_REFUSAL.UNREADABLE],
+          },
+        ];
+
+        for (const { refusal, detail } of refusals) {
+          let refusing: CredentialRefusal | undefined;
+          const agentSessions = fakeAgentSessions({ refusing: () => refusing });
+          const { owner, automation } = yield* openAutomation();
+
+          const started = yield* runNow(automation, firedAt);
+          const agentId = yield* agentOfRun(agentSessions, started);
+          yield* agentTurnFailed(owner, agentId, detail);
+          expect(yield* standingOf(automation, started)).toEqual(unretried);
+
+          refusing = refusal;
+          const steered = yield* runNow(yield* toSameAgent(automation, agentId), firedAt);
+          yield* agentOfRun(agentSessions, steered);
+          expect(yield* standingOf(automation, steered)).toEqual(unretried);
+        }
       }),
   );
 });
