@@ -228,7 +228,7 @@ async function sendHeld<Held extends PendingComment>(
   });
 }
 
-export async function sendReview<Held extends PendingComment>(
+async function sendReview<Held extends PendingComment>(
   control: DescriptionCommentsControl,
   comments: readonly Held[],
   begin: (comment: Held) => DescriptionCommentStart,
@@ -249,6 +249,38 @@ export async function sendReview<Held extends PendingComment>(
   const along = [...new Set(earlier.map(threadOfHeld))].filter((id) => id !== threadOfHeld(last));
 
   return sendHeld(control, last, begin, along.length === 0 ? {} : { along });
+}
+
+export async function sendHeldLines<Held extends PendingComment>({
+  control,
+  held,
+  summary,
+  startOf: begin,
+  setLines,
+}: {
+  readonly control: DescriptionCommentsControl;
+  readonly held: readonly Held[];
+  readonly summary: Held | undefined;
+  readonly startOf: (comment: Held) => DescriptionCommentStart;
+  readonly setLines: AccountLines<Held>["set"];
+}): Promise<boolean> {
+  const comments = summary === undefined ? held : [...held, summary];
+
+  if (summary !== undefined) setLines((now) => [...now, summary]);
+
+  const sent = await sendReview(control, comments, begin, (clientKey) =>
+    setLines((now) =>
+      now.map((comment) =>
+        comment.clientKey === clientKey ? { ...comment, landed: true } : comment,
+      ),
+    ),
+  );
+
+  if (!sent) return false;
+  const keys = new Set(comments.map((comment) => comment.clientKey));
+  setLines((now) => now.filter((comment) => !keys.has(comment.clientKey)));
+
+  return true;
 }
 
 export interface ReviewControl<Held extends PendingComment = PendingComment> {
@@ -301,41 +333,31 @@ export function usePageReview(
     if (control === undefined || taskId === undefined || editing) return false;
     const words = summary.trim();
 
-    const last: HeldComment[] =
+    const last: HeldComment | undefined =
       words === ""
-        ? []
-        : [
-            {
-              taskId,
-              pageId,
-              clientKey: crypto.randomUUID(),
-              version,
-              element: undefined,
-              words,
-              attachments: [],
-            },
-          ];
+        ? undefined
+        : {
+            taskId,
+            pageId,
+            clientKey: crypto.randomUUID(),
+            version,
+            element: undefined,
+            words,
+            attachments: [],
+          };
 
-    const comments = [...held, ...last];
-
-    if (comments.length === 0) return false;
+    if (held.length === 0 && last === undefined) return false;
 
     return sends.run(async () => {
-      if (last.length > 0) setAll((now) => [...now, ...last]);
+      const sent = await sendHeldLines({
+        control,
+        held,
+        summary: last,
+        startOf,
+        setLines: setAll,
+      });
 
-      const sent = await sendReview(control, comments, startOf, (clientKey) =>
-        setAll((now) =>
-          now.map((comment) =>
-            comment.clientKey === clientKey ? { ...comment, landed: true } : comment,
-          ),
-        ),
-      );
-
-      if (!sent) return true;
-      const keys = new Set(comments.map((comment) => comment.clientKey));
-      setAll((now) => now.filter((comment) => !keys.has(comment.clientKey)));
-
-      return undefined;
+      return sent ? undefined : true;
     });
   };
 
