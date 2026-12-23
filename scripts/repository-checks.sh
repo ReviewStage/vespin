@@ -413,20 +413,8 @@ node "$APP_REPO_ROOT/tools/migration-safety/src/cli.ts"
 node --input-type=module -e '
   import { execFileSync } from "node:child_process";
   import { readFileSync } from "node:fs";
-  const words = [
-    "colour", "colours", "coloured", "colouring", "colourings", "colourable", "uncoloured",
-    "recolour", "recolours", "recoloured", "cancelled", "cancelling", "canceller",
-    "labelled", "labelling", "unlabelled", "mislabelled", "centre", "centres", "centred",
-    "centring", "analyser", "neighbour", "neighbours", "neighbouring", "grey", "greys",
-    "greyed", "organisation", "organisations", "organise", "organised", "travelled",
-    "travelling", "signalled", "signalling", "behaviour", "behaviours", "honour", "honours",
-    "honoured", "honouring", "acknowledgement", "acknowledgements", "portalled", "dialled",
-    "panelled", "totalling", "modelled", "modelling", "summarise", "summarises",
-    "summarised", "sanitise", "sanitised", "serialise", "serialises", "serialised",
-    "recognise", "recognised", "initialise", "initialised", "parameterised", "capitalised",
-    "capitalising", "virtualised", "ageing", "catalogue", "catalogues", "favour", "favoured",
-    "licence",
-  ];
+  const repository = process.argv[1];
+  const words = JSON.parse(readFileSync(`${repository}/scripts/british-spellings.json`, "utf8"));
   const cap = (word) => word[0].toUpperCase() + word.slice(1);
   const british = new RegExp(
     words
@@ -438,8 +426,7 @@ node --input-type=module -e '
       .join("|"),
   );
   const kept = /labelledBy|AnalyserNode|createAnalyser|NSUserCancelledError|Task\.isCancelled|touchesCancelled|documentPickerWasCancelled|tasks\.colourCode|grey_(?:heart|question|exclamation)|["\x27`]cancelled["\x27`]|cancelled\??:|"cancelled" in|\bcancelled\(\)/g;
-  const skipped = /^(pnpm-lock\.yaml|patches\/|packages\/database\/migrations\/|packages\/agent-runner\/src\/codex-protocol\/|packages\/host\/src\/node\/smolvm\/smolvm-api\.ts$|packages\/features\/src\/generated\/emoji-data\.ts$|scripts\/repository-checks\.sh$)|\.patch$/;
-  const repository = process.argv[1];
+  const skipped = /^(pnpm-lock\.yaml|patches\/|packages\/database\/migrations\/|packages\/agent-runner\/src\/codex-protocol\/|packages\/host\/src\/node\/smolvm\/smolvm-api\.ts$|packages\/features\/src\/generated\/emoji-data\.ts$|scripts\/(?:british-spellings\.json|repository-checks\.sh)$)|\.patch$/;
   const files = execFileSync("git", ["-C", repository, "ls-files"], { encoding: "utf8" }).split("\n");
   const offenders = [];
   for (const file of files) {

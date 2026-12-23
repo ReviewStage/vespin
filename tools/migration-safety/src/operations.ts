@@ -49,6 +49,7 @@ export type Operation =
       readonly kind: typeof OPERATION.RENAME_COLUMN;
       readonly table: string;
       readonly column: string;
+      readonly to: string;
     }
   | {
       readonly kind: typeof OPERATION.CREATE_INDEX;
@@ -115,10 +116,10 @@ export type Operation =
         | typeof OPERATION.OTHER;
     };
 
-const isWord = (token: Token | undefined, text: string): boolean =>
+export const isWord = (token: Token | undefined, text: string): boolean =>
   token?.kind === TOKEN.WORD && token.text === text;
 
-const isSymbol = (token: Token | undefined, text: string): boolean =>
+export const isSymbol = (token: Token | undefined, text: string): boolean =>
   token?.kind === TOKEN.SYMBOL && token.text === text;
 
 export function hasWords(tokens: readonly Token[], ...words: readonly string[]): boolean {
@@ -173,7 +174,7 @@ class Reader {
   }
 }
 
-function depths(tokens: readonly Token[]): number[] {
+export function depths(tokens: readonly Token[]): number[] {
   let depth = 0;
 
   return tokens.map((token) => {
@@ -192,7 +193,7 @@ const topLevel = (tokens: readonly Token[]): Token[] => {
   return tokens.filter((_, index) => depth[index] === 0);
 };
 
-function commaSeparated(tokens: readonly Token[]): Token[][] {
+export function commaSeparated(tokens: readonly Token[]): Token[][] {
   const depth = depths(tokens);
   const parts: Token[][] = [[]];
 
@@ -289,7 +290,7 @@ const STEADY_CALLS: ReadonlySet<string> = new Set([
 
 const SERIAL = /^(?:small|big)?serial[248]?$/;
 
-function defaultOf(definition: readonly Token[]): readonly Token[] | undefined {
+export function defaultOf(definition: readonly Token[]): readonly Token[] | undefined {
   const depth = depths(definition);
 
   const start = definition.findIndex(
@@ -362,7 +363,10 @@ function tableAction(table: string, tokens: readonly Token[]): Operation {
   if (reader.words("rename") && !reader.peeks("constraint")) {
     reader.words("column");
 
-    return { kind: OPERATION.RENAME_COLUMN, table, column: reader.name() };
+    const column = reader.name();
+    reader.words("to");
+
+    return { kind: OPERATION.RENAME_COLUMN, table, column, to: reader.name() };
   }
 
   if (reader.words("validate", "constraint")) {

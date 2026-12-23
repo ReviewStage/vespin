@@ -1,7 +1,8 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { checkMigrations, RULE } from "./check.ts";
+import { checkMigrations } from "./check.ts";
+import { RULE } from "./rules.ts";
 
 const FIXTURES = join(import.meta.dirname, "__fixtures__");
 
