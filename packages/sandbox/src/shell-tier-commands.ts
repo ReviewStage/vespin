@@ -36,6 +36,10 @@ const JOBS_ROOT_FOUND = 'r=$TMPDIR; [ -n "$r" ] || r=/tmp';
 
 const GROUP_SIGNAL_BOUND = Duration.seconds(10);
 
+const SUPERVISOR_READ_BOUND = Duration.seconds(10);
+
+const UNSUPERVISED = "unsupervised";
+
 function goneIfMissing(cause: unknown): never {
   if (cause instanceof Error && SHELL_TIER_MISSING.test(cause.message)) {
     throw new CommandGone({ detail: cause.message });
@@ -92,6 +96,19 @@ async function signalSent(
   await handle.kill(sent).catch(goneIfMissing);
 }
 
+async function goneIfUnsupervised(instance: ProviderInstance, jobId: string): Promise<void> {
+  if (!SHELL_TIER_JOB_ID.test(jobId)) return;
+
+  const { stdout } = await instance.runCommand(
+    `${JOBS_ROOT_FOUND}; d="$r/.computesdk/jobs/${jobId}"; s=$(cat "$d/sup" 2>/dev/null) || exit 0; if kill -0 "$s" 2>/dev/null && { [ ! -r "/proc/$s/cmdline" ] || grep -q ${jobId} "/proc/$s/cmdline"; }; then exit 0; fi; [ -e "$d/exit" ] || echo ${UNSUPERVISED}`,
+    { timeout: Duration.toMillis(SUPERVISOR_READ_BOUND) },
+  );
+
+  if (stdout.trim() === UNSUPERVISED) {
+    throw new CommandGone({ detail: "the command's supervisor ended without recording its exit" });
+  }
+}
+
 function exitRead(handle: ProcessHandle): Promise<Option.Option<number | undefined>> {
   return handle
     .status()
@@ -125,8 +142,11 @@ async function outputRead(
 function processOf(instance: ProviderInstance, handle: ProcessHandle): NativeProcess {
   return {
     id: handle.jobId,
-    ended: (within, signal) =>
-      Duration.isZero(within) ? exitRead(handle) : exitAwaited(handle, within, signal),
+    ended: async (within, signal) => {
+      await goneIfUnsupervised(instance, handle.jobId);
+
+      return Duration.isZero(within) ? exitRead(handle) : exitAwaited(handle, within, signal);
+    },
     output: () => outputRead(handle),
     signaled: (sent) => signalSent(instance, handle, sent),
     stdin: {

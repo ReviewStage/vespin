@@ -155,6 +155,26 @@ it.effect("a stopped detached command answers the signal that ended it", (contex
 );
 
 it.effect(
+  "a detached command whose box went down under it reads as gone and can be killed",
+  (context) =>
+    Effect.gen(function* () {
+      const root = yield* boxRoot(context);
+      const { service } = shellTierSandbox(root);
+      const opened = yield* service.create(CREATE_ASK);
+      const id = yield* service.start(opened, { command: "sleep", args: ["60"], sudo: false });
+
+      assert.equal(yield* service.commandExit(opened, id, Duration.zero), null);
+
+      execFileSync("sh", ["-c", CLEANUP, "sh", join(root, JOBS)]);
+
+      assert.equal(yield* service.commandExit(opened, id, Duration.zero), COMMAND_GONE);
+      assert.equal(yield* service.commandExit(opened, id, Duration.seconds(1)), COMMAND_GONE);
+
+      yield* service.kill(opened, id);
+    }),
+);
+
+it.effect(
   "a bounded run executes in a single direct exec with cwd, env, timeout, and output, leaving no job files or leaked secrets",
   (context) =>
     Effect.gen(function* () {
