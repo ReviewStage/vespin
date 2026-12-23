@@ -6,6 +6,10 @@ export const MAINTENANCE_RECONCILE_PATH = "/api/maintenance/reconcile";
 
 export const WORKSPACE_DRIVE_RECONCILE_PATH = "/api/maintenance/workspace-drives";
 
+export const WORKSPACE_DRIVE_RECONCILE = {
+  ACTIVE_WITHIN: Duration.days(14),
+} as const;
+
 export const MAINTENANCE_PROVIDER_KEYS_REWRAP_PATH = "/api/maintenance/provider-keys-rewrap";
 
 export const MAINTENANCE_TRANSCRIPT_SECRET_SCRUB_PATH = "/api/maintenance/transcript-secret-scrub";

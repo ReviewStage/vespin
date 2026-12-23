@@ -1,16 +1,20 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { workspacesWithRepositories } from "@repo/database/models/workspace-drive-repositories";
+import { activeWorkspacesWithRepositories } from "@repo/database/models/workspace-drive-repositories";
 import type { SandboxRegistry } from "@repo/sandbox";
-import { Effect } from "effect";
+import { Clock, Duration, Effect } from "effect";
 import { workspaceSandboxProvider } from "../agents/sandbox-placement.js";
 import { WorkspaceDriveBuilds } from "../agents/workspace-drive.js";
 import type { HostedEnvironment } from "../environment.js";
 import type { WebRoutes } from "../route.js";
-import { WORKSPACE_DRIVE_RECONCILE_PATH } from "./maintenance-bounds.js";
+import { WORKSPACE_DRIVE_RECONCILE, WORKSPACE_DRIVE_RECONCILE_PATH } from "./maintenance-bounds.js";
 import { scheduledCallApp } from "./scheduled-call-app.js";
 
 const reconciledWorkspaceDrives = Effect.fn("web/reconciledWorkspaceDrives")(function* () {
-  const workspaces = yield* workspacesWithRepositories();
+  const since = new Date(
+    (yield* Clock.currentTimeMillis) - Duration.toMillis(WORKSPACE_DRIVE_RECONCILE.ACTIVE_WITHIN),
+  );
+
+  const workspaces = yield* activeWorkspacesWithRepositories(since);
   const builds = yield* WorkspaceDriveBuilds;
   yield* Effect.forEach(
     workspaces,
