@@ -1,4 +1,4 @@
-import type { ExperimentChoices, HostCapability } from "@repo/settings";
+import type { HostCapability } from "@repo/settings";
 import { searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
   APP_SHORTCUTS,
@@ -34,15 +34,13 @@ import { SECTION, settingsSectionHead } from "./settings-sections.js";
 const RUN_DASH = "–";
 
 export function WindowShortcutSections({
-  experiments,
   capabilities,
 }: {
-  experiments: ExperimentChoices;
   capabilities: readonly HostCapability[];
 }): React.JSX.Element {
   return (
     <>
-      {shownShortcutGroups(experiments, capabilities).map((group) => (
+      {shownShortcutGroups(capabilities).map((group) => (
         <SettingsSection
           key={group.title}
           {...settingsSectionHead(SECTION.SHORTCUTS_GROUP, { group: group.title })}

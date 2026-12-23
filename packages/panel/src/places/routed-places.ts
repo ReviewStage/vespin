@@ -41,7 +41,6 @@ import {
 import {
   adminRouteStands,
   type RouteAccess,
-  settingsPageRouteStands,
   settingsSubRouteStands,
   useRouteAccess,
   workspaceRouteStands,
@@ -227,10 +226,10 @@ export const ROUTED_PLACE = {
   SETTINGS: {
     routes: ["/$workspace/settings", "/app/settings"],
     claims: everyAddress,
-    gate: (params, access) =>
+    gate: (params) =>
       params.page === undefined ||
-      (settingsPageRouteStands(params.page, access, params.workspace) &&
-        (params.sub === undefined || settingsSubRouteStands(params.page, params.sub))),
+      params.sub === undefined ||
+      settingsSubRouteStands(params.page, params.sub),
     stillThere: () => true,
     binding: PLACE_BINDING.KEPT,
     overThePlan: false,

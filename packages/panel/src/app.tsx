@@ -156,7 +156,6 @@ import { VoiceCallProvider } from "./voice-call.js";
 import { useWindowEscape } from "./window-escape.js";
 import { useWindowFullScreen } from "./window-full-screen.js";
 import { useWindowZoom } from "./window-zoom.js";
-import { useExperimentsIn } from "./workspace-experiments.js";
 import { useHomeRoute, useUnknownWorkspaceRoute } from "./workspace-routes.js";
 import { useWorkspacesRead, type WorkspacesRead } from "./workspaces-read.js";
 
@@ -490,7 +489,6 @@ function DrawnTask({
     toldShown.current = tellsShownFor;
     tellWorkspaceShown({ workspaceId: shownWorkspaceId });
   }, [windowLooked, tellsShownFor, shownWorkspaceId, tellWorkspaceShown]);
-  const experiments = useExperimentsIn(settingsPlace.workspaceId);
 
   const billing = useBillingShown(
     tasks.workspaces.find((each) => each.id === settingsPlace.workspaceId),
@@ -499,7 +497,6 @@ function DrawnTask({
   const shownView = shownSettingsView(
     settingsPlace.view,
     run?.capabilities ?? NO_CAPABILITIES,
-    experiments,
     billing,
   );
 

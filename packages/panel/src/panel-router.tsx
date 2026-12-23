@@ -53,7 +53,6 @@ import {
   type RouteAccess,
   routeAccessIn,
   sameRouteAccess,
-  settingsPageRouteStands,
   settingsSubRouteStands,
   UNREAD_ROUTE_ACCESS,
   useRouteAccess,
@@ -467,7 +466,7 @@ const settingsIndexRoute = createRoute({ getParentRoute: () => settingsRoute, pa
 const settingsPageRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "$page",
-  beforeLoad: ({ context, params }) => {
+  beforeLoad: ({ params }) => {
     const folded = settingsPageFoldedInto(params.page);
 
     if (folded !== undefined) {
@@ -477,34 +476,19 @@ const settingsPageRoute = createRoute({
         replace: true,
       });
     }
-
-    if (settingsPageRouteStands(params.page, context.access, params.workspace)) return;
-    throw redirect({
-      to: "/$workspace/settings/$page",
-      params: { workspace: params.workspace, page: SETTINGS_VIEW.ACCOUNT },
-      replace: true,
-    });
   },
 });
 
 const settingsSubPageRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "$page/$sub",
-  beforeLoad: ({ context, params }) => {
+  beforeLoad: ({ params }) => {
     const folded = settingsPageFoldedInto(params.page);
 
     if (folded !== undefined) {
       throw redirect({
         to: "/$workspace/settings/$page/$sub",
         params: { workspace: params.workspace, page: folded, sub: params.sub },
-        replace: true,
-      });
-    }
-
-    if (!settingsPageRouteStands(params.page, context.access, params.workspace)) {
-      throw redirect({
-        to: "/$workspace/settings/$page",
-        params: { workspace: params.workspace, page: SETTINGS_VIEW.ACCOUNT },
         replace: true,
       });
     }
@@ -567,40 +551,25 @@ const appSettingsIndexRoute = createRoute({ getParentRoute: () => appSettingsRou
 const appSettingsPageRoute = createRoute({
   getParentRoute: () => appSettingsRoute,
   path: "$page",
-  beforeLoad: ({ context, params }) => {
+  beforeLoad: ({ params }) => {
     const folded = settingsPageFoldedInto(params.page);
 
     if (folded !== undefined) {
       throw redirect({ to: "/app/settings/$page", params: { page: folded }, replace: true });
     }
-
-    if (settingsPageRouteStands(params.page, context.access)) return;
-    throw redirect({
-      to: "/app/settings/$page",
-      params: { page: SETTINGS_VIEW.ACCOUNT },
-      replace: true,
-    });
   },
 });
 
 const appSettingsSubPageRoute = createRoute({
   getParentRoute: () => appSettingsRoute,
   path: "$page/$sub",
-  beforeLoad: ({ context, params }) => {
+  beforeLoad: ({ params }) => {
     const folded = settingsPageFoldedInto(params.page);
 
     if (folded !== undefined) {
       throw redirect({
         to: "/app/settings/$page/$sub",
         params: { page: folded, sub: params.sub },
-        replace: true,
-      });
-    }
-
-    if (!settingsPageRouteStands(params.page, context.access)) {
-      throw redirect({
-        to: "/app/settings/$page",
-        params: { page: SETTINGS_VIEW.ACCOUNT },
         replace: true,
       });
     }
