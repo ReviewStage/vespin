@@ -18,6 +18,8 @@ the workspace where you last started an agent; connect them again in any other.
 
 - Set whether agents use a skill on their own in its `SKILL.md`, not the form
   ([#16066](https://github.com/ReviewStage/vespin/pull/16066))
+- Signing in to a Google AI plan takes less waiting
+  ([#15945](https://github.com/ReviewStage/vespin/pull/15945))
 
 ### Fixes
 
