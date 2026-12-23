@@ -1,3 +1,4 @@
+import { MANAGER_ROLE } from "@repo/features/agent-wire";
 import { and, asc, eq, exists, isNull, ne, sql } from "drizzle-orm";
 import { Data, DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -47,6 +48,7 @@ const ReachedRowSchema = Schema.Struct({
   id: Schema.String,
   ownerId: Schema.String,
   ownerIsMember: Schema.Boolean,
+  managerRole: Schema.NullOr(Schema.Literals(Object.values(MANAGER_ROLE))),
   startedAt: InstantColumnSchema,
 });
 
@@ -73,6 +75,7 @@ const findReachableAgent = SqlSchema.findOneOption({
           id: agentTable.id,
           ownerId: agentTable.userId,
           ownerIsMember: sql<boolean>`${memberOfAgentWorkspace(agentTable.userId)}`,
+          managerRole: agentTable.managerRole,
           startedAt: agentTable.createdAt,
         })
         .from(agentTable)
@@ -219,7 +222,9 @@ export function followAgent(
     Effect.gen(function* () {
       const reached = yield* findReachableAgent({ agentId, userId });
 
-      if (Option.isNone(reached)) return Option.none();
+      if (Option.isNone(reached) || reached.value.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF) {
+        return Option.none();
+      }
 
       if (Option.isNone(yield* findFollowerMembership({ agentId, userId: followerId }))) {
         return Option.none();

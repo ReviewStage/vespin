@@ -1323,6 +1323,22 @@ it.layer(getTestDB())(
             assert.deepEqual(yield* followersOf(charles, managerId), { [charles]: true });
           }),
       );
+
+      it.effect("a member adds no teammate to their Chief of Staff", () =>
+        Effect.gen(function* () {
+          const { charles, dean, workspace } = yield* openWorkspaces;
+          const chief = yield* openChiefOfStaff(charles, workspace);
+
+          const added = yield* followAgent(charles, {
+            agentId: chief.id,
+            followerId: dean,
+            machines: false,
+          });
+
+          assert.deepEqual(added, Option.none());
+          assert.deepEqual(yield* followersOf(charles, chief.id), { [charles]: true });
+        }),
+      );
     });
 
     describe("the pull requests an agent opened", () => {

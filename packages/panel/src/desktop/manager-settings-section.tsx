@@ -1,6 +1,8 @@
+import type { AgentPage, AgentSummary } from "@repo/features/agent-wire";
 import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { MANAGER_CONNECTIONS_WORDS } from "@repo/features/manager-members-view";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { SettingsDialogSection } from "@repo/ui";
 import { CloudCogIcon, GLYPH, PlugIcon } from "@repo/ui/icons";
 import { EntityGlyph } from "../entities/entity-glyph.js";
@@ -48,8 +50,16 @@ const PRIVATE_MANAGER_SETTINGS_SECTIONS: typeof MANAGER_SETTINGS_SECTIONS = [
   },
 ];
 
-export function managerSettingsSections(isPrivate: boolean): typeof MANAGER_SETTINGS_SECTIONS {
-  return isPrivate ? PRIVATE_MANAGER_SETTINGS_SECTIONS : MANAGER_SETTINGS_SECTIONS;
+const CHIEF_OF_STAFF_SETTINGS_SECTIONS: typeof MANAGER_SETTINGS_SECTIONS =
+  MANAGER_SETTINGS_SECTIONS.filter((section) => section.id !== MANAGER_SETTINGS_SECTION.PEOPLE);
+
+export function managerSettingsSections(
+  agent: Pick<AgentSummary, "managerRole">,
+  page: Pick<AgentPage, "isPrivate"> | undefined,
+): typeof MANAGER_SETTINGS_SECTIONS {
+  if (isChiefOfStaff(agent)) return CHIEF_OF_STAFF_SETTINGS_SECTIONS;
+
+  return page?.isPrivate === true ? PRIVATE_MANAGER_SETTINGS_SECTIONS : MANAGER_SETTINGS_SECTIONS;
 }
 
 export const MANAGER_SETTINGS_UNNAMED = "Manager settings";

@@ -123,7 +123,7 @@ test("a sidebar agent row whose message was refused is marked Not delivered unti
   assert.equal(marked(DELIVERED), false);
 });
 
-test("the Chief of Staff's sidebar row offers a new agent in it, as every Manager's row does", () => {
+test("the Chief of Staff's sidebar row is marked private and offers a new agent in it", () => {
   const chief: ListedAgent = {
     ...coder("7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2f10", "Chief of Staff"),
     taskId: null,
@@ -163,6 +163,7 @@ test("the Chief of Staff's sidebar row offers a new agent in it, as every Manage
   expect(
     container.querySelector('button[aria-label="New agent in Chief of Staff"]'),
   ).not.toBeNull();
+  expect(container.querySelector('[role="img"][aria-label="Private"]')).not.toBeNull();
 });
 
 test("the card of an agent held at a usage cap says when it resets, and does not count it as working", () => {
