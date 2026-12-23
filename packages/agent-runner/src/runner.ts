@@ -55,6 +55,7 @@ import {
   toolEnvOf,
   withUserGateway,
 } from "./launch.js";
+import { resolveContentBlocks } from "./launch-loop.js";
 import { readLines } from "./lines.js";
 import { openMcpRelay } from "./mcp-relay.js";
 import { MCP_STARTUP, type McpServer, mcpServersOf } from "./mcp-servers.js";
@@ -78,13 +79,13 @@ import {
   GATEWAY_ENV,
   INPUT_LINE,
   INSTALLED_SKILLS,
-  type InputLine,
   InputLineSchema,
   mcpServerRule,
   mcpToolPrefix,
   PERMISSION_MODE,
   type PermissionMode,
   PROVIDER_CREDENTIALS,
+  type ResolvedContentBlock,
   RUNNER_CONFIG,
   RUNNER_CONTROL,
   RUNNER_END,
@@ -352,11 +353,7 @@ function queryOptions(
   return options;
 }
 
-function userMessage(
-  uuid: UUID,
-  content: Extract<InputLine, { type: "message" }>["content"],
-  turnRunning: boolean,
-): SDKUserMessage {
+function userMessage(uuid: UUID, content: MessageContent, turnRunning: boolean): SDKUserMessage {
   const message: SDKUserMessage = {
     type: "user",
     message: { role: "user", content: [...content] },
@@ -407,7 +404,7 @@ interface Reconnecting {
   readonly held: { readonly uuid: UUID; readonly prompt: UUID; readonly content: MessageContent }[];
 }
 
-type MessageContent = Extract<InputLine, { type: "message" }>["content"];
+type MessageContent = readonly ResolvedContentBlock[];
 
 function control<Answer>(step: string, call: () => Promise<Answer>) {
   return Effect.tryPromise(call).pipe(
@@ -478,7 +475,7 @@ const takeLine = Effect.fn("agent-runner/takeLine")(function* (launch: Launch, t
 
   switch (value.type) {
     case INPUT_LINE.MESSAGE: {
-      const content = value.content;
+      const content = resolveContentBlocks(value.content);
       // SAFETY: a line's uuid is checked against the UUID pattern as the line is read.
       const uuid = (value.uuid as UUID | undefined) ?? randomUUID();
       const prompt = value.resent === true ? randomUUID() : uuid;

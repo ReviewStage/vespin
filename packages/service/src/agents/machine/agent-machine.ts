@@ -58,6 +58,7 @@ export interface MachineLayout {
   readonly diskSessions: boolean;
   readonly permissionModes: boolean;
   readonly fetchesFiles: boolean;
+  readonly fileImages?: boolean | undefined;
 }
 
 export interface RunnerMark {

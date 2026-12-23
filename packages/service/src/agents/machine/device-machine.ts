@@ -245,6 +245,7 @@ const layoutOf = (
       diskSessions: true,
       permissionModes: device.value.capabilities.includes(DEVICE_CAPABILITY.PERMISSION_MODES),
       fetchesFiles: device.value.capabilities.includes(DEVICE_CAPABILITY.FETCH_FILE),
+      fileImages: device.value.capabilities.includes(DEVICE_CAPABILITY.FILE_IMAGES),
     };
 
     return layout;

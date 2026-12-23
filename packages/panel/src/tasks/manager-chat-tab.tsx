@@ -672,9 +672,11 @@ function filesOf(
 
   const files = message.attachments.map((file) => {
     const id = crypto.randomUUID();
+    const url = fileUrl(file);
 
     if (isUploadedAttachment(file)) keepHeldUpload(agentId, id, file);
-    else keepPictureRead(client, agentId, id, fileUrl(file));
+
+    if (url !== "") keepPictureRead(client, agentId, id, url);
 
     return { name: file.name, mediaType: file.mediaType, id };
   });
