@@ -1,4 +1,5 @@
 import { GITHUB_APPROVAL_WORDS } from "@repo/features/github-held-elsewhere";
+import { hasConnectedProvider } from "@repo/features/provider-key-wire";
 import { NEW_WORKSPACE_WORDS } from "@repo/features/workspace-settings-words";
 import { heldValue } from "@repo/host/held-read";
 import { AuthPage, AuthStepFoot, ProductMark } from "@repo/ui";
@@ -6,7 +7,6 @@ import { isComposingKey } from "@repo/ui/composing-key";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PreferencesWorkspaceProvider, useProviderKeys } from "../account-choices.js";
 import { AgentConnectSection } from "../settings/agent-auth-section.js";
-import { hasConnectedProvider } from "../settings/carry-over-connections.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { GitHubSetup, useGitHubApprovalPending, useGitHubReached } from "./setup-github.js";
 import { TeamForm, useTeamForm } from "./setup-team.js";

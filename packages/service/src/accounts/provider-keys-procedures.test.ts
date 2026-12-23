@@ -1202,7 +1202,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         const sourceWorkspaceId = `ws-src-${randomUUID()}`;
         const targetWorkspaceId = `ws-dst-${randomUUID()}`;
         const otherOnlyWorkspaceId = `ws-other-${randomUUID()}`;
-        const now = new Date();
+        const now = yield* DateTime.nowAsDate;
 
         yield* db.insert(organization).values([
           {
@@ -1251,8 +1251,6 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           },
         ]);
 
-        const claudeToken = "sk-ant-oat01-test-setup-token-00000000000000000000";
-
         yield* ask(
           request(owner, {
             method: "PUT",
@@ -1260,7 +1258,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
               workspaceId: sourceWorkspaceId,
               provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
               kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
-              key: claudeToken,
+              key: SETUP_TOKEN,
             },
           }),
         );
@@ -1298,12 +1296,31 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           }),
         );
 
+        const resetsAt = now.getTime() + Duration.toMillis(Duration.hours(1));
+        const usageWindows = [{ usedPercent: 85, resetsAt }];
+        yield* db
+          .update(accountProviderKey)
+          .set({
+            status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
+            limitResetsAt: new Date(resetsAt),
+            stopAtPercent: 80,
+            usageWindows,
+            usageHeardAt: now,
+          })
+          .where(
+            and(
+              eq(accountProviderKey.userId, owner),
+              eq(accountProviderKey.organizationId, sourceWorkspaceId),
+              eq(accountProviderKey.kind, PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN),
+            ),
+          );
+
         const targetBefore = yield* ask(
           request(owner, { query: `workspaceId=${targetWorkspaceId}` }),
         );
 
         expect(targetBefore.status).toBe(HTTP_STATUS.OK);
-        expect(targetBefore.text).not.toContain(claudeToken);
+        expect(targetBefore.text).not.toContain(SETUP_TOKEN);
         expect(targetBefore.text).not.toContain(KEY.OPENAI);
         expect(targetBefore.text).not.toContain(KEY.CURSOR);
 
@@ -1333,6 +1350,14 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         expect(copiedKeys.subscriptions).toHaveLength(1);
         expect(copiedKeys.subscriptions?.[0]?.provider).toBe(PROVIDER_KEY_PROVIDER.ANTHROPIC);
         expect(copiedKeys.subscriptions?.[0]?.kind).toBe(PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN);
+
+        expect(copiedKeys.subscriptions?.[0]).toMatchObject({
+          status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
+          limitResetsAt: resetsAt,
+          usageWindows,
+          usageHeardAt: now.getTime(),
+          stopAtPercent: 80,
+        });
 
         const copiedAgain = yield* ask(
           request(owner, {
@@ -1393,7 +1418,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
 
             if (Result.isSuccess(opened)) {
               const expected =
-                targetRow.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN ? claudeToken : KEY.OPENAI;
+                targetRow.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN ? SETUP_TOKEN : KEY.OPENAI;
 
               expect(Redacted.value(opened.success)).toBe(expected);
             }
@@ -1439,7 +1464,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
   );
 
   it.effect(
-    "otherWorkspaces and copyProviderKeys skip rotating ChatGPT OAuth rows and unusable keys, and concurrent copies do not duplicate rows",
+    "concurrent copies keep distinct keys with the same hint and skip rotating, invalid and unreadable credentials",
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
@@ -1521,6 +1546,16 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           Redacted.make(KEY.ANTHROPIC),
         );
 
+        const sameHint = sealProviderKey(
+          ring,
+          {
+            userId: owner,
+            provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+            kind: PROVIDER_KEY_KIND.API_KEY,
+          },
+          Redacted.make(randomUUID()),
+        );
+
         yield* db.insert(accountProviderKey).values([
           {
             organizationId: sourceWorkspaceId,
@@ -1564,6 +1599,31 @@ it.layer(getTestDB())("the provider keys route", (it) => {
             position: 0,
             createdAt: now,
           },
+          {
+            organizationId: sourceWorkspaceId,
+            userId: owner,
+            provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+            kind: PROVIDER_KEY_KIND.API_KEY,
+            ...sameHint,
+            hint: "sk-ant-…1234",
+            status: PROVIDER_KEY_STATUS.VERIFIED,
+            statusAt: now,
+            position: 1,
+            createdAt: now,
+          },
+          {
+            organizationId: sourceWorkspaceId,
+            userId: owner,
+            provider: PROVIDER_KEY_PROVIDER.CURSOR,
+            kind: PROVIDER_KEY_KIND.API_KEY,
+            ...sealedInvalid,
+            keyVersion: sealedInvalid.keyVersion + 1,
+            hint: "unavailable",
+            status: PROVIDER_KEY_STATUS.VERIFIED,
+            statusAt: now,
+            position: 1,
+            createdAt: now,
+          },
         ]);
 
         const before = keysOf(
@@ -1604,9 +1664,13 @@ it.layer(getTestDB())("the provider keys route", (it) => {
             ),
           );
 
-        expect(targetDbRows).toHaveLength(1);
-        expect(targetDbRows[0]?.provider).toBe(PROVIDER_KEY_PROVIDER.ANTHROPIC);
-        expect(targetDbRows[0]?.kind).toBe(PROVIDER_KEY_KIND.API_KEY);
+        expect(targetDbRows).toHaveLength(2);
+        expect(targetDbRows.map((row) => row.position).toSorted()).toEqual([0, 1]);
+
+        for (const row of targetDbRows) {
+          expect(row.provider).toBe(PROVIDER_KEY_PROVIDER.ANTHROPIC);
+          expect(row.kind).toBe(PROVIDER_KEY_KIND.API_KEY);
+        }
       }),
   );
 });

@@ -76,11 +76,13 @@ export interface WrittenPlanStatus {
 
 const WINDOW_FULL_PERCENT = 100;
 
-const LIMITABLE: ReadonlySet<ProviderKeyStatus> = new Set([
+export const CONNECTED_PROVIDER_KEY_STATUSES: readonly ProviderKeyStatus[] = [
   PROVIDER_KEY_STATUS.VERIFIED,
   PROVIDER_KEY_STATUS.UNVERIFIED,
   PROVIDER_KEY_STATUS.LIMIT_REACHED,
-]);
+];
+
+const LIMITABLE = new Set(CONNECTED_PROVIDER_KEY_STATUSES);
 
 function millisOf(at: Date | number | null | undefined): number | undefined {
   if (at === null || at === undefined) return undefined;
@@ -317,6 +319,13 @@ export const providerKeysAnswerSchema = EffectSchema.Struct({
 });
 
 export type ProviderKeysAnswer = typeof providerKeysAnswerSchema.Type;
+
+export function hasConnectedProvider(answer: ProviderKeysAnswer): boolean {
+  const connected = (row: ProviderKeySummary) =>
+    CONNECTED_PROVIDER_KEY_STATUSES.includes(row.status);
+
+  return answer.keys.some(connected) || answer.subscriptions?.some(connected) === true;
+}
 
 export const providerKeysCopyRequestSchema = EffectSchema.Struct({
   sourceWorkspaceId: workspaceIdSchema,

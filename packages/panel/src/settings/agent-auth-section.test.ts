@@ -730,114 +730,117 @@ test("a refused key removal closes the question and shows its toast", async () =
   );
 });
 
-test("new workspace setup advances after copying from the selected workspace and also offers manual connection", async () => {
-  const sent: AnyAct[] = [];
-  let advanced = false;
+test.each([PROVIDER_KEY_STATUS.VERIFIED, PROVIDER_KEY_STATUS.LIMIT_REACHED])(
+  "setup offers manual connection and advances after copying %s connections",
+  async (status) => {
+    const sent: AnyAct[] = [];
+    let advanced = false;
 
-  const copied = {
-    keys: [PROVIDER_KEY_PROVIDER.ANTHROPIC, PROVIDER_KEY_PROVIDER.OPENAI].map((provider) => ({
-      provider,
-      hint: "…",
-      addedAt: 1,
-      status: PROVIDER_KEY_STATUS.VERIFIED,
-      statusAt: 1,
-    })),
-  };
+    const copied = {
+      keys: [PROVIDER_KEY_PROVIDER.ANTHROPIC, PROVIDER_KEY_PROVIDER.OPENAI].map((provider) => ({
+        provider,
+        hint: "…",
+        addedAt: 1,
+        status,
+        statusAt: 1,
+      })),
+    };
 
-  fakeActs({
-    act: (request: AnyAct): Promise<FakeActAnswer> => {
-      sent.push(request);
+    fakeActs({
+      act: (request: AnyAct): Promise<FakeActAnswer> => {
+        sent.push(request);
 
-      return Promise.resolve({
-        status: FAKE_ANSWER.DONE,
-        value: request.kind === ACT_KIND.PROVIDER_KEYS_COPY ? copied : undefined,
-      });
-    },
-  });
-  handState(
-    {},
-    {
-      account: signedInAs(ACCOUNT).account,
-      [LIVE_READ.PROVIDER_KEYS]: {
-        [ACCOUNT.id]: inShown({
-          rows: {
-            keys: [],
-            otherWorkspaces: [
-              {
-                workspaceId: "ws-personal",
-                workspaceName: "Personal",
-                providers: [PROVIDER_KEY_PROVIDER.ANTHROPIC, PROVIDER_KEY_PROVIDER.OPENAI],
-              },
-            ],
-          },
-        }),
+        return Promise.resolve({
+          status: FAKE_ANSWER.DONE,
+          value: request.kind === ACT_KIND.PROVIDER_KEYS_COPY ? copied : undefined,
+        });
       },
-    },
-  );
-
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  roots.push(root);
-  act(() =>
-    root.render(
-      withQueryClient(
-        inShownWorkspace(
-          createElement(AgentConnectSection, {
-            onCopied: () => {
-              advanced = true;
+    });
+    handState(
+      {},
+      {
+        account: signedInAs(ACCOUNT).account,
+        [LIVE_READ.PROVIDER_KEYS]: {
+          [ACCOUNT.id]: inShown({
+            rows: {
+              keys: [],
+              otherWorkspaces: [
+                {
+                  workspaceId: "ws-personal",
+                  workspaceName: "Personal",
+                  providers: [PROVIDER_KEY_PROVIDER.ANTHROPIC, PROVIDER_KEY_PROVIDER.OPENAI],
+                },
+              ],
             },
           }),
+        },
+      },
+    );
+
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    roots.push(root);
+    act(() =>
+      root.render(
+        withQueryClient(
+          inShownWorkspace(
+            createElement(AgentConnectSection, {
+              onCopied: () => {
+                advanced = true;
+              },
+            }),
+          ),
         ),
       ),
-    ),
-  );
+    );
 
-  const addButton = await vi.waitFor(() =>
-    requireElement(
-      [...container.querySelectorAll<HTMLButtonElement>("button")].find(
-        (each) => each.textContent === "Add all",
+    const addButton = await vi.waitFor(() =>
+      requireElement(
+        [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+          (each) => each.textContent === "Add all",
+        ),
+        "Add all",
       ),
-      "Add all",
-    ),
-  );
+    );
 
-  expect(container.textContent).toMatch(
-    /Connections from Personal.*Claude.*Codex.*Connect another provider/,
-  );
-  expect(advanced).toBe(false);
+    expect(container.textContent).toMatch(
+      /Connections from Personal.*Claude.*Codex.*Connect another provider/,
+    );
+    expect(advanced).toBe(false);
 
-  const disclosure = requireElement(
-    container.querySelector<HTMLButtonElement>('button[aria-label="Connect another provider"]'),
-    "Connect another provider",
-  );
+    const disclosure = requireElement(
+      container.querySelector<HTMLButtonElement>('button[aria-label="Connect another provider"]'),
+      "Connect another provider",
+    );
 
-  expect(disclosure.getAttribute("aria-expanded")).toBe("false");
-  act(() => disclosure.click());
-  expect(disclosure.getAttribute("aria-expanded")).toBe("true");
+    expect(disclosure.getAttribute("aria-expanded")).toBe("false");
+    act(() => disclosure.click());
+    expect(disclosure.getAttribute("aria-expanded")).toBe("true");
 
-  const cursor = requireElement(
-    container.querySelector<HTMLButtonElement>('button[aria-label="Add to Cursor"]'),
-    "Add to Cursor",
-  );
+    const cursor = requireElement(
+      container.querySelector<HTMLButtonElement>('button[aria-label="Add to Cursor"]'),
+      "Add to Cursor",
+    );
 
-  act(() => disclosure.click());
-  expect(disclosure.getAttribute("aria-expanded")).toBe("false");
-  act(() => revealSettingsRow(cursor));
-  expect(disclosure.getAttribute("aria-expanded")).toBe("true");
+    act(() => disclosure.click());
+    expect(disclosure.getAttribute("aria-expanded")).toBe("false");
+    act(() => revealSettingsRow(cursor));
+    expect(disclosure.getAttribute("aria-expanded")).toBe("true");
 
-  act(() => cursor.click());
-  expect(container.querySelector('input[type="password"]')).not.toBeNull();
-  act(() => disclosure.click());
-  expect(advanced).toBe(false);
+    act(() => cursor.click());
+    expect(container.querySelector('input[type="password"]')).not.toBeNull();
+    act(() => disclosure.click());
+    expect(advanced).toBe(false);
 
-  act(() => addButton.click());
-  await vi.waitFor(() => expect(advanced).toBe(true));
+    act(() => addButton.click());
+    await vi.waitFor(() => expect(advanced).toBe(true));
 
-  await vi.waitFor(() =>
-    expect(sent).toContainEqual({
-      kind: ACT_KIND.PROVIDER_KEYS_COPY,
-      payload: { sourceWorkspaceId: "ws-personal", workspaceId: SHOWN_WORKSPACE },
-    }),
-  );
-});
+    await vi.waitFor(() =>
+      expect(sent).toContainEqual({
+        kind: ACT_KIND.PROVIDER_KEYS_COPY,
+        payload: { sourceWorkspaceId: "ws-personal", workspaceId: SHOWN_WORKSPACE },
+      }),
+    );
+  },
+);

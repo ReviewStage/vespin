@@ -1,9 +1,9 @@
+import { HARNESS_INFO, HARNESSES_DRAWN } from "@repo/features/agent-credentials-model";
 import {
-  HARNESS_INFO,
-  HARNESSES_DRAWN,
-  harnessReady,
-} from "@repo/features/agent-credentials-model";
-import type { OtherWorkspaceProviders, ProviderKeysAnswer } from "@repo/features/provider-key-wire";
+  hasConnectedProvider,
+  type OtherWorkspaceProviders,
+  type ProviderKeysAnswer,
+} from "@repo/features/provider-key-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -31,10 +31,6 @@ import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { rejectedWith, useRefusalToast } from "./instant-writes.js";
 
 export const CONNECT_ANOTHER_PROVIDER = "Connect another provider";
-
-export function hasConnectedProvider(answer: ProviderKeysAnswer): boolean {
-  return HARNESSES_DRAWN.some((provider) => harnessReady(answer, provider));
-}
 
 export function connectionSources(
   answer: ProviderKeysAnswer | undefined,

@@ -141,7 +141,6 @@ import {
   CONNECT_ANOTHER_PROVIDER,
   ConnectionSource,
   connectionSources,
-  hasConnectedProvider,
   useCopyConnections,
 } from "./carry-over-connections.js";
 import { ChatGptDeviceLogin } from "./chatgpt-device-login.js";
@@ -1883,7 +1882,7 @@ function useCredentials({
 
   useEffect(() => {
     if (answer === undefined || onConnected === undefined) return;
-    onConnected(hasConnectedProvider(answer));
+    onConnected(HARNESSES_DRAWN.some((provider) => harnessReady(answer, provider)));
   }, [answer, onConnected]);
 
   return {

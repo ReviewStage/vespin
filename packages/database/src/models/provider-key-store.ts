@@ -1,4 +1,5 @@
 import {
+  CONNECTED_PROVIDER_KEY_STATUSES,
   FAST_ACCESS,
   type FastAccess,
   PLAN_USAGE_READ_KINDS,
@@ -10,7 +11,7 @@ import {
   type ProviderKeyStatus,
 } from "@repo/features/provider-key-wire";
 import { and, asc, eq, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Equivalence, Option, Redacted, Result, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseClient, type DatabaseServices } from "../core/query.js";
 import { findRows, type RowOf } from "../core/rows.js";
@@ -20,7 +21,12 @@ import {
   type StoredUsageWindow,
 } from "../schemas/account-provider-key.js";
 import { member, organization } from "../schemas/auth.js";
-import type { SealedProviderKey } from "./provider-key-seal.js";
+import {
+  type KeyRing,
+  openProviderKey,
+  type SealedProviderKey,
+  sealProviderKey,
+} from "./provider-key-seal.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
 import { WORKSPACE_NAME } from "./workspace-store.js";
 
@@ -923,36 +929,23 @@ export function setPlanUsageWindows(
 
 const COPY_LOCK_SEED = 7919;
 
-const COPYABLE_PROVIDER_KEY_STATUSES = [
-  PROVIDER_KEY_STATUS.VERIFIED,
-  PROVIDER_KEY_STATUS.UNVERIFIED,
-  PROVIDER_KEY_STATUS.LIMIT_REACHED,
-] as const satisfies readonly ProviderKeyStatus[];
+const COPY_COLUMNS = {
+  provider: accountProviderKey.provider,
+  kind: accountProviderKey.kind,
+  keyVersion: accountProviderKey.keyVersion,
+  sealedDataKey: accountProviderKey.sealedDataKey,
+  sealedKey: accountProviderKey.sealedKey,
+};
 
-export function isCopyableProviderKeyRow(row: {
-  readonly kind: ProviderKeyKind;
-  readonly status: ProviderKeyStatus;
-}): boolean {
-  return (
-    row.kind !== PROVIDER_KEY_KIND.CHATGPT_OAUTH &&
-    COPYABLE_PROVIDER_KEY_STATUSES.some((status) => status === row.status)
-  );
-}
-
-const findOtherWorkspaceProviders = SqlSchema.findAll({
+const findOtherWorkspaceProviders = findRows({
   Request: Schema.Struct({ userId: Schema.String, excludeWorkspaceId: Schema.String }),
-  Result: Schema.Struct({
-    workspaceId: Schema.String,
-    workspaceName: Schema.String,
-    provider: ProviderSchema,
-  }),
   execute: (read) =>
     Database.use((db) =>
       db
-        .selectDistinct({
+        .select({
           workspaceId: accountProviderKey.organizationId,
           workspaceName: WORKSPACE_NAME,
-          provider: accountProviderKey.provider,
+          ...COPY_COLUMNS,
         })
         .from(accountProviderKey)
         .innerJoin(
@@ -968,7 +961,7 @@ const findOtherWorkspaceProviders = SqlSchema.findAll({
             eq(accountProviderKey.userId, read.userId),
             ne(accountProviderKey.organizationId, read.excludeWorkspaceId),
             ne(accountProviderKey.kind, PROVIDER_KEY_KIND.CHATGPT_OAUTH),
-            inArray(accountProviderKey.status, COPYABLE_PROVIDER_KEY_STATUSES),
+            inArray(accountProviderKey.status, CONNECTED_PROVIDER_KEY_STATUSES),
             known(),
           ),
         )
@@ -976,24 +969,13 @@ const findOtherWorkspaceProviders = SqlSchema.findAll({
     ),
 });
 
-const lockWorkspaceRows = SqlSchema.findAll({
+const lockWorkspaceRows = findRows({
   Request: Schema.Struct({ userId: Schema.String, workspaceId: Schema.String }),
-  Result: Schema.Struct({
-    provider: ProviderSchema,
-    kind: KindSchema,
-    hint: Schema.String,
-    accountEmail: Schema.NullOr(Schema.String),
-    baseUrl: Schema.NullOr(Schema.String),
-    position: Schema.Int,
-  }),
   execute: (key) =>
     Database.use((db) =>
       db
         .select({
-          provider: accountProviderKey.provider,
-          kind: accountProviderKey.kind,
-          hint: accountProviderKey.hint,
-          accountEmail: accountProviderKey.accountEmail,
+          ...COPY_COLUMNS,
           baseUrl: accountProviderKey.baseUrl,
           position: accountProviderKey.position,
         })
@@ -1002,9 +984,9 @@ const lockWorkspaceRows = SqlSchema.findAll({
           and(
             eq(accountProviderKey.userId, key.userId),
             eq(accountProviderKey.organizationId, key.workspaceId),
+            known(),
           ),
         )
-        .orderBy(asc(accountProviderKey.position), asc(accountProviderKey.createdAt))
         .for("update"),
     ),
 });
@@ -1024,6 +1006,9 @@ const insertCopiedRow = SqlSchema.void({
     fastAccess: Schema.NullOr(FastAccessSchema),
     accessExpiresAt: Schema.NullOr(Schema.Date),
     forAgents: Schema.Boolean,
+    limitResetsAt: Schema.NullOr(Schema.Date),
+    usageWindows: SEALED_ROW_DECODERS.usageWindows,
+    usageHeardAt: Schema.NullOr(Schema.Date),
     stopAtPercent: Schema.NullOr(Schema.Int),
     position: Schema.Int,
     label: Schema.NullOr(Schema.String),
@@ -1047,9 +1032,9 @@ const insertCopiedRow = SqlSchema.void({
         fastAccess: write.fastAccess,
         accessExpiresAt: write.accessExpiresAt,
         forAgents: write.forAgents,
-        limitResetsAt: null,
-        usageWindows: null,
-        usageHeardAt: null,
+        limitResetsAt: write.limitResetsAt,
+        usageWindows: write.usageWindows,
+        usageHeardAt: write.usageHeardAt,
         usageAskedAt: null,
         resetCredits: null,
         stopAtPercent: write.stopAtPercent,
@@ -1068,96 +1053,117 @@ export interface OtherWorkspaceProviderRow {
   readonly provider: ProviderKeyProvider;
 }
 
-export function listOtherWorkspaceProviderKeys(
+function openedKey(
+  ring: KeyRing,
   userId: string,
-  excludeWorkspaceId: string,
-): TaskStoreEffect<readonly OtherWorkspaceProviderRow[]> {
-  return findOtherWorkspaceProviders({ userId, excludeWorkspaceId });
-}
-
-export interface CopiedProviderKeyEntry {
-  readonly provider: ProviderKeyProvider;
-  readonly kind: ProviderKeyKind;
-  readonly sealed: SealedProviderKey;
-  readonly hint: string;
-  readonly status: ProviderKeyStatus;
-  readonly statusAt: Date;
-  readonly fastAccess: FastAccess | null;
-  readonly accessExpiresAt: Date | null;
-  readonly forAgents: boolean;
-  readonly stopAtPercent: number | null;
-  readonly label: string | null;
-  readonly accountEmail: string | null;
-  readonly baseUrl: string | null;
-}
-
-interface ExistingKeyIdentity {
-  readonly provider: ProviderKeyProvider;
-  readonly kind: ProviderKeyKind;
-  readonly hint: string;
-  readonly accountEmail: string | null;
-  readonly baseUrl: string | null;
-}
-
-function sameKeyIdentity(a: ExistingKeyIdentity, b: ExistingKeyIdentity): boolean {
-  return (
-    a.provider === b.provider &&
-    a.kind === b.kind &&
-    a.hint === b.hint &&
-    a.accountEmail === b.accountEmail &&
-    a.baseUrl === b.baseUrl
+  row: SealedProviderKey & {
+    readonly provider: ProviderKeyProvider;
+    readonly kind: ProviderKeyKind;
+  },
+) {
+  return Result.getOrUndefined(
+    openProviderKey(ring, { userId, provider: row.provider, kind: row.kind }, row),
   );
 }
 
+export function listOtherWorkspaceProviderKeys(
+  userId: string,
+  excludeWorkspaceId: string,
+  ring: KeyRing,
+): TaskStoreEffect<readonly OtherWorkspaceProviderRow[]> {
+  return Effect.map(findOtherWorkspaceProviders({ userId, excludeWorkspaceId }), (rows) =>
+    rows.flatMap((row) =>
+      openedKey(ring, userId, row) === undefined
+        ? []
+        : [
+            {
+              workspaceId: row.workspaceId,
+              workspaceName: row.workspaceName,
+              provider: row.provider,
+            },
+          ],
+    ),
+  );
+}
+
+const sameSecret = Redacted.makeEquivalence(Equivalence.strictEqual<string>());
+
 export function copyProviderKeysToWorkspace(
   userId: string,
+  sourceWorkspaceId: string,
   workspaceId: string,
-  entries: readonly CopiedProviderKeyEntry[],
+  ring: KeyRing,
   now: Date,
 ): TaskStoreEffect<readonly ProviderKeyProvider[]> {
-  if (entries.length === 0) return Effect.succeed([]);
-
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
         yield* client`select pg_advisory_xact_lock(hashtextextended(${workspaceId}, hashtextextended(${userId}, ${COPY_LOCK_SEED})))`;
-        const existing = [...(yield* lockWorkspaceRows({ userId, workspaceId }))];
+        const source = yield* findAccountRows({ userId, workspaceId: sourceWorkspaceId });
+        const destination = yield* lockWorkspaceRows({ userId, workspaceId });
+
+        const existing = destination.map((row) => ({
+          provider: row.provider,
+          kind: row.kind,
+          baseUrl: row.baseUrl,
+          position: row.position,
+          secret: openedKey(ring, userId, row),
+        }));
+
         const insertedProviders: ProviderKeyProvider[] = [];
 
-        for (const entry of entries) {
-          if (existing.some((row) => sameKeyIdentity(row, entry))) continue;
-          const providerRows = existing.filter((row) => row.provider === entry.provider);
+        for (const row of source) {
+          const { provider, kind, baseUrl } = row;
+
+          if (
+            kind === PROVIDER_KEY_KIND.CHATGPT_OAUTH ||
+            !CONNECTED_PROVIDER_KEY_STATUSES.includes(row.status)
+          )
+            continue;
+          const secret = openedKey(ring, userId, row);
+
+          if (secret === undefined) continue;
+          const providerRows = existing.filter((entry) => entry.provider === provider);
+
+          if (
+            providerRows.some(
+              (entry) =>
+                entry.kind === kind &&
+                entry.baseUrl === baseUrl &&
+                entry.secret !== undefined &&
+                sameSecret(entry.secret, secret),
+            )
+          )
+            continue;
+
           const position = bottomOf(providerRows);
+          const sealed = sealProviderKey(ring, { userId, provider, kind }, secret);
 
           yield* insertCopiedRow({
             userId,
             workspaceId,
-            provider: entry.provider,
-            kind: entry.kind,
-            ...entry.sealed,
-            hint: entry.hint,
-            status: entry.status,
-            statusAt: entry.statusAt,
-            fastAccess: entry.fastAccess,
-            accessExpiresAt: entry.accessExpiresAt,
-            forAgents: entry.forAgents,
-            stopAtPercent: entry.stopAtPercent,
+            provider,
+            kind,
+            ...sealed,
+            hint: row.hint,
+            status: row.status,
+            statusAt: row.statusAt,
+            fastAccess: row.fastAccess,
+            accessExpiresAt: row.accessExpiresAt,
+            forAgents: row.forAgents,
+            limitResetsAt: row.limitResetsAt,
+            usageWindows: row.usageWindows,
+            usageHeardAt: row.usageHeardAt,
+            stopAtPercent: row.stopAtPercent,
             position,
-            label: entry.label,
-            accountEmail: entry.accountEmail,
-            baseUrl: entry.baseUrl,
+            label: row.label,
+            accountEmail: row.accountEmail,
+            baseUrl,
             now,
           });
 
-          existing.push({
-            provider: entry.provider,
-            kind: entry.kind,
-            hint: entry.hint,
-            accountEmail: entry.accountEmail,
-            baseUrl: entry.baseUrl,
-            position,
-          });
-          insertedProviders.push(entry.provider);
+          existing.push({ provider, kind, baseUrl, position, secret });
+          insertedProviders.push(provider);
         }
 
         return insertedProviders;

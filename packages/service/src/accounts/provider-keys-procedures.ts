@@ -6,10 +6,7 @@ import {
   sealProviderKey,
 } from "@repo/database/models/provider-key-seal";
 import {
-  type CopiedProviderKeyEntry,
   copyProviderKeysToWorkspace,
-  isCopyableProviderKeyRow,
-  listAccountProviderKeyRows,
   listOtherWorkspaceProviderKeys,
   listProviderKeyRows,
   type OtherWorkspaceProviderRow,
@@ -33,6 +30,7 @@ import {
   type GeminiPlanLoginOutcome,
   type GeminiPlanLoginPollAnswer,
   gatewayTokenHint,
+  hasConnectedProvider,
   type OtherWorkspaceProviders,
   type PlanUsage,
   PROVIDER_KEY_BOUNDS,
@@ -262,11 +260,13 @@ const keysAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
     }
   }
 
-  const otherWorkspaces = otherWorkspacesOf(
-    yield* hostedStoreOrUnavailable(
-      listOtherWorkspaceProviderKeys(reader.userId, reader.workspaceId),
-    ),
-  );
+  const otherWorkspaces = hasConnectedProvider({ keys, subscriptions })
+    ? []
+    : otherWorkspacesOf(
+        yield* hostedStoreOrUnavailable(
+          listOtherWorkspaceProviderKeys(reader.userId, reader.workspaceId, reader.ring),
+        ),
+      );
 
   return {
     keys,
@@ -506,50 +506,10 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
 
       if (sourceWorkspaceId === workspaceId) return yield* keysAnswer(reader);
 
-      const sourceRows = yield* hostedStoreOrUnavailable(
-        listAccountProviderKeyRows(userId, sourceWorkspaceId),
-      );
-
-      const entries: CopiedProviderKeyEntry[] = [];
-
-      for (const row of sourceRows) {
-        if (!isCopyableProviderKeyRow(row)) continue;
-
-        const opened = openProviderKey(
-          ring,
-          { userId, provider: row.provider, kind: row.kind },
-          row,
-        );
-
-        if (Result.isFailure(opened)) continue;
-
-        const sealed = sealProviderKey(
-          ring,
-          { userId, provider: row.provider, kind: row.kind },
-          opened.success,
-        );
-
-        entries.push({
-          provider: row.provider,
-          kind: row.kind,
-          sealed,
-          hint: row.hint,
-          status: row.status,
-          statusAt: row.statusAt,
-          fastAccess: row.fastAccess,
-          accessExpiresAt: row.accessExpiresAt,
-          forAgents: row.forAgents,
-          stopAtPercent: row.stopAtPercent,
-          label: row.label,
-          accountEmail: row.accountEmail,
-          baseUrl: row.baseUrl,
-        });
-      }
-
       const now = yield* DateTime.nowAsDate;
 
       const inserted = yield* hostedStoreOrUnavailable(
-        copyProviderKeysToWorkspace(userId, workspaceId, entries, now),
+        copyProviderKeysToWorkspace(userId, sourceWorkspaceId, workspaceId, ring, now),
       );
 
       const settled = new Set<ProviderKeyProvider>();
