@@ -47,18 +47,22 @@ function offersFor(me: string) {
     },
   });
 
-  return (section: string) => offers.find((offer) => offer.row.section === section)?.row;
+  return offers.map((offer) => offer.row).filter((row) => row.section === ADD_SECTION.BROWSER);
 }
 
-function browserRowFor(me: string) {
-  return offersFor(me)(ADD_SECTION.BROWSER);
-}
+test("a host agent's Browser and Desktop rows stand disabled, saying neither is on its Mac yet, naming the Mac to its owner alone and masked from replay", () => {
+  const standing = (me: string) =>
+    offersFor(me).map(({ label, disabled, replayMasked }) => [label, disabled, replayMasked]);
 
-test("a host agent's Browser row stands disabled, saying the browser isn't on its Mac yet, naming the Mac to its owner alone and masked from replay", () => {
-  assert.equal(browserRowFor(OWNER)?.disabled, "Not available on Ada's MacBook Pro yet");
-  assert.equal(browserRowFor(OWNER)?.replayMasked, true);
-  assert.equal(
-    browserRowFor("user-teammate")?.disabled,
-    "Not available on the agent's machine yet",
-  );
+  const owned = "Not available on Ada's MacBook Pro yet";
+  const unnamed = "Not available on the agent's machine yet";
+
+  assert.deepEqual(standing(OWNER), [
+    ["New browser tab", owned, true],
+    ["Desktop", owned, true],
+  ]);
+  assert.deepEqual(standing("user-teammate"), [
+    ["New browser tab", unnamed, true],
+    ["Desktop", unnamed, true],
+  ]);
 });
