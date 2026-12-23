@@ -8,6 +8,14 @@ import { READ_MARK } from "@repo/features/read-mark";
 import { readMarkStay } from "@repo/features/read-mark-stay";
 import { type SearchFoundTasks, searchFoundTasks } from "@repo/features/search-found-model";
 import { searchTokens } from "@repo/features/search-tokens";
+import {
+  type AskStatus,
+  confirmStatusAsk,
+  type SetStatus,
+  type StatusAsk,
+  type StatusWriter,
+  statusAskOf,
+} from "@repo/features/status-ask-model";
 import { inAgentListOrder, taskAgentsWorking } from "@repo/features/task-agents-model";
 import {
   type ChildTaskCount,
@@ -42,14 +50,13 @@ import {
   taskRowLook,
   taskTree,
 } from "@repo/features/task-tree-model";
-import {
-  isTaskSettled,
-  type ListedPullRequest,
-  type RepositoryPin,
-  type Task,
-  type TaskPriority,
-  type TaskStatus,
-  type TaskSummary,
+import type {
+  ListedPullRequest,
+  RepositoryPin,
+  Task,
+  TaskPriority,
+  TaskStatus,
+  TaskSummary,
 } from "@repo/features/task-wire";
 import {
   type HeldTaskWrites,
@@ -64,7 +71,6 @@ import {
   ASSIGNEE_FAILED_NOTE,
   DELETE_FAILED_NOTE,
   deleteTaskWords,
-  keptStatusWords,
   MARK_FAILED_NOTES,
   PRIORITY_FAILED_NOTE,
   RENAME_FAILED_NOTE,
@@ -72,7 +78,6 @@ import {
   repositoryChangeFailureNote,
   type StopAgentsWords,
   settleFailedNote,
-  settleStopWords,
   TASK_MARK,
 } from "@repo/features/tasks-model";
 import {
@@ -153,8 +158,6 @@ function refused(what: string): (cause: unknown) => void {
 export function useWaiting(workspaceId: string | undefined): InboxWaiting {
   return useInboxWaiting(workspaceId);
 }
-
-type SetStatus = (taskId: string, status: TaskStatus, stopAgents?: true) => void;
 
 function workingAgentsIn(
   listed: readonly ListedAgent[] | undefined,
@@ -995,6 +998,10 @@ export function agentLine(
   };
 }
 
+export interface AskingTaskOverview extends TaskOverview {
+  readonly askStatus: AskStatus;
+}
+
 export interface TaskOverview {
   readonly task: TaskSummary;
   readonly document: Task | undefined;
@@ -1247,11 +1254,7 @@ export function useTaskReadOnOpen(task: Pick<TaskSummary, "id" | "agents"> | und
   }, [looks, taskId, activityAt]);
 }
 
-interface HeldStatus {
-  readonly taskId: string;
-  readonly status: TaskStatus;
-  readonly words: StopAgentsWords;
-  readonly stops: boolean;
+interface HeldStatus extends StatusAsk {
   readonly presented: boolean;
   readonly asker: RowAsker | undefined;
 }
@@ -1268,17 +1271,13 @@ export interface StatusQuestion {
   readonly dismiss: () => void;
 }
 
-type AskingSetStatus = (taskId: string, status: TaskStatus) => void;
-
 type UseStatusAskResult = {
-  readonly setStatus: AskingSetStatus;
-  readonly setStatusBy: (asker: RowAsker) => AskingSetStatus;
+  readonly setStatus: AskStatus;
+  readonly setStatusBy: (asker: RowAsker) => AskStatus;
   readonly question: StatusQuestion;
 };
 
-export function useStatusAsk(
-  doors: Pick<ReadListing, "setStatus" | "workingAgents">,
-): UseStatusAskResult {
+export function useStatusAsk(doors: StatusWriter): UseStatusAskResult {
   const [held, setHeld] = useState<HeldStatus>();
 
   const { data: kept = false } = useQuery({
@@ -1287,31 +1286,12 @@ export function useStatusAsk(
   });
 
   const setStatusBy =
-    (asker: RowAsker | undefined): AskingSetStatus =>
+    (asker: RowAsker | undefined): AskStatus =>
     (taskId, status) => {
-      const working = doors.workingAgents(taskId);
+      const ask = statusAskOf(doors, kept, taskId, status);
 
-      if (isTaskSettled(status) && working > 0) {
-        const words = settleStopWords(status, working);
-        setHeld({ taskId, status, words, stops: true, presented: true, asker });
-
-        return;
-      }
-
-      if (kept) {
-        setHeld({
-          taskId,
-          status,
-          words: keptStatusWords(status),
-          stops: false,
-          presented: true,
-          asker,
-        });
-
-        return;
-      }
-
-      doors.setStatus(taskId, status);
+      if (ask === undefined) doors.setStatus(taskId, status);
+      else setHeld({ ...ask, presented: true, asker });
     };
 
   const letGo = () => setHeld((was) => (was === undefined ? was : { ...was, presented: false }));
@@ -1325,9 +1305,7 @@ export function useStatusAsk(
     confirm: () => {
       if (held === undefined || !held.presented) return;
       letGo();
-
-      if (held.stops) doors.setStatus(held.taskId, held.status, true);
-      else doors.setStatus(held.taskId, held.status);
+      confirmStatusAsk(doors, held);
     },
     dismiss: letGo,
   };
@@ -1386,7 +1364,7 @@ export function useDeleteAsk(
 }
 
 export interface RowAsks {
-  readonly setStatus: AskingSetStatus;
+  readonly setStatus: AskStatus;
   readonly askDelete: AskDelete;
   readonly question: (taskId: string) => RowQuestion;
 }
@@ -1418,7 +1396,7 @@ type UseListingAsksResult<Read> = {
   readonly deletion: StatusQuestion;
 };
 
-export function useListingAsks<Read extends Pick<ReadListing, "setStatus" | "workingAgents">>(
+export function useListingAsks<Read extends StatusWriter>(
   read: Read,
   doors: TaskRowDoors,
 ): UseListingAsksResult<Read> {
