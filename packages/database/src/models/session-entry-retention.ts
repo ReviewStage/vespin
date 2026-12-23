@@ -200,7 +200,9 @@ const archivedBatch = (batch: Batch) =>
   Effect.gen(function* () {
     const opened = yield* rowsOf(deleteOpenings(batch));
 
-    return opened + (yield* rowsOf(deleteArchivedBatch(batch)));
+    const limit = Math.max(batch.limit - opened, 0);
+
+    return opened + (yield* rowsOf(deleteArchivedBatch({ ...batch, limit })));
   });
 
 export function countSessionEntriesPastRetention(
