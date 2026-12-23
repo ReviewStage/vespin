@@ -493,7 +493,7 @@ export const createAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
       automation: yield* summaryOf(userId, held.value),
       webhookSecret: undefined,
       txid: undefined,
-      slackChannels: yield* joinTriggerChannels(standing.organizationId, held.value.trigger),
+      slackChannels: yield* joinTriggerChannels(held.value.organizationId, held.value.trigger),
     };
   }
 

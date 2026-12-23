@@ -284,10 +284,10 @@ const TRIGGER = describeWire(
     `an alert rule whose action is "Send a notification via ${PRODUCT_NAME}"; issue-created ` +
     "ignores environment. Each filter matches any of its values, and all filters given must. " +
     "Slack: message-posted fires on each new top-level message in a channel the workspace's " +
-    "Slack bot is in, channel by name or id; saving joins the bot to each public one named, and " +
-    "the answer's slackChannels says of each whether it is joined, needs-invite (a private " +
-    "channel, or no channel of that name: a person runs /invite there unless the bot is already " +
-    "in it), or unanswered by Slack. Webhooks are made only on the automations page.",
+    "Slack bot is in, channel by name or id; making it, giving it a trigger, or resuming it joins " +
+    "the bot to each public one named, and the answer's slackChannels says of each whether it " +
+    "is joined, needs-invite (private, not found, or closed to the bot: a person runs /invite " +
+    "there unless the bot is already in it), or unanswered by Slack. Webhooks are made only on the automations page.",
 );
 
 const REPOSITORIES = describeWire(
