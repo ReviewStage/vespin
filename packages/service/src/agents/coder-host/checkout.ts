@@ -547,12 +547,13 @@ export const claimAgentCheckout = /* @__PURE__ */ Effect.fn("web/claimAgentCheck
   folder: string,
   heldAt: string = folder,
 ): Effect.fn.Return<void, CheckoutRefused> {
-  const claim = (defaultBranch: string) =>
+  const claim = (branch: string) =>
     claimWorkspaceCheckout(
       sandbox,
       {
         fullName: read.fullName,
-        defaultBranch,
+        branch,
+        defaultBranch: read.defaultBranch,
         recordedAs: agent.repository,
         folder: heldAt,
       },

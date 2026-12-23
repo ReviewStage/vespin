@@ -102,7 +102,7 @@ const WORKSPACE_CLAIM_SCRIPT = [
   `folder="$${SANDBOX_VARIABLE.FOLDER}"`,
   `if [ -L "$folder" ] || [ ! -d "$folder/.git" ]; then exit ${NOT_HELD_EXIT}; fi`,
   CHECKOUT_BRANCH_FUNCTIONS,
-  `(cd "$folder" && on_branch "$${SANDBOX_VARIABLE.BRANCH}")`,
+  `(cd "$folder" && on_branch "$${SANDBOX_VARIABLE.BRANCH}" "$${SANDBOX_VARIABLE.DEFAULT_BRANCH}")`,
   "rm -rf repository",
   'mv "$folder" repository',
   UPSTREAM_NAMED,
@@ -236,7 +236,7 @@ export const cloneRepository = /* @__PURE__ */ Effect.fn("web/cloneRepository")(
 export const claimWorkspaceCheckout = /* @__PURE__ */ Effect.fn("web/claimWorkspaceCheckout")(
   function* (
     sandbox: RepositorySandbox,
-    confirmed: CheckoutRepository & { readonly folder: string },
+    confirmed: CheckoutRepository & { readonly folder: string; readonly branch: string },
     token: Redacted.Redacted,
     access: GitHubTokenAccess,
   ): Effect.fn.Return<boolean, RepositoryRefusal> {
@@ -250,7 +250,8 @@ export const claimWorkspaceCheckout = /* @__PURE__ */ Effect.fn("web/claimWorksp
           ...COMMAND_ENVIRONMENT,
           [SANDBOX_VARIABLE.FOLDER]: confirmed.folder,
           [SANDBOX_VARIABLE.REPOSITORY]: confirmed.recordedAs ?? confirmed.fullName,
-          [SANDBOX_VARIABLE.BRANCH]: confirmed.defaultBranch,
+          [SANDBOX_VARIABLE.BRANCH]: confirmed.branch,
+          [SANDBOX_VARIABLE.DEFAULT_BRANCH]: confirmed.defaultBranch,
         },
       },
       [0, NOT_HELD_EXIT],
