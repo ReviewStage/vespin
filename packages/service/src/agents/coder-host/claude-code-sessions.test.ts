@@ -842,6 +842,7 @@ const turnOpenBehindEnded = (agent: Agent, status: TurnOpenStatus) =>
           ...turn,
           status,
           queuedAt: new Date(at),
+          startedAt: status === TURN_STATUS.RUNNING ? new Date(at) : null,
           leaseUntil: new Date(at + Duration.toMillis(Duration.hours(1))),
         },
         {

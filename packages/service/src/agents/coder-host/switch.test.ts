@@ -382,6 +382,7 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
             conversationId: agent.conversationId,
             origin: TURN_ORIGIN.TYPED,
             status: TURN_STATUS.RUNNING,
+            startedAt: new Date(),
           }),
         );
       }

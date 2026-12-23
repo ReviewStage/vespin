@@ -6,7 +6,7 @@ import type {
 } from "@repo/features/device-agent-wire";
 import type { SandboxRequestKind } from "@repo/features/sandbox-request-wire";
 import { sql } from "drizzle-orm";
-import { bigint, index, integer, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { bigint, check, index, integer, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { bytea, createdAt, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
@@ -42,6 +42,18 @@ export const deviceAgentLine = pgTable(
     index("device_agent_line_open_launch")
       .on(table.deviceId, table.seq)
       .where(sql`${table.kind} = 'launch' and ${table.settledAt} is null`),
+    check(
+      "device_agent_line_settled_claimed",
+      sql`${table.settledAt} is null or ${table.claimedAt} is not null`,
+    ),
+    check(
+      "device_agent_line_token_claimed",
+      sql`${table.claimToken} is null or ${table.claimedAt} is not null`,
+    ),
+    check(
+      "device_agent_line_exit_settled",
+      sql`${table.exitCode} is null or ${table.settledAt} is not null`,
+    ),
   ],
 );
 
@@ -70,6 +82,10 @@ export const deviceAgentRequest = pgTable(
       .on(table.deviceId, table.createdAt)
       .where(sql`${table.claimedAt} is null`),
     index("device_agent_request_user_created").on(table.userId, table.createdAt),
+    check(
+      "device_agent_request_settled_claimed",
+      sql`${table.settledAt} is null or ${table.claimedAt} is not null`,
+    ),
   ],
 );
 
@@ -96,5 +112,9 @@ export const sandboxRequest = pgTable(
       .on(table.deviceId, table.createdAt)
       .where(sql`${table.claimedAt} is null`),
     index("sandbox_request_user_created").on(table.userId, table.createdAt),
+    check(
+      "sandbox_request_answered_claimed",
+      sql`${table.answeredAt} is null or ${table.claimedAt} is not null`,
+    ),
   ],
 );

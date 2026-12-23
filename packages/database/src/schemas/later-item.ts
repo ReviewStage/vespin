@@ -25,6 +25,10 @@ export const laterItem = pgTable(
       "later_item_subject",
       sql`num_nonnulls(${table.messageId}) = 1 and (${table.subjectKind} = ${literal(LATER_SUBJECT.MESSAGE)}) = (${table.messageId} is not null)`,
     ),
+    check(
+      "later_item_notified_reminds",
+      sql`${table.notifiedAt} is null or ${table.remindAt} is not null`,
+    ),
     uniqueIndex("later_item_message")
       .on(table.messageId, table.userId)
       .where(sql`${table.messageId} is not null`),

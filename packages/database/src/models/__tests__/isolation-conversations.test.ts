@@ -156,6 +156,7 @@ it.layer(getTestDB())(
               conversationId,
               origin: TURN_ORIGIN.TYPED,
               status: TURN_STATUS.SETTLED,
+              settledAt: new Date(),
             });
           }
 
@@ -459,6 +460,7 @@ it.layer(getTestDB())(
               conversationId: owner.conversationId,
               origin: TURN_ORIGIN.TYPED,
               status: TURN_STATUS.SETTLED,
+              settledAt: new Date(),
             });
             yield* db.update(messages).set({ turnId }).where(eq(messages.id, id));
 
@@ -757,6 +759,7 @@ it.layer(getTestDB())(
             origin: TURN_ORIGIN.TYPED,
             status: TURN_STATUS.SETTLED,
             queuedAt: new Date(at),
+            settledAt: new Date(at),
           });
 
           return id;
