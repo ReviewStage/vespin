@@ -2159,9 +2159,18 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.0.4(effect@4.0.4)(redis@6.2.1)
+      '@repo/host':
+        specifier: workspace:*
+        version: link:../../packages/host
       '@tanstack/browser-db-sqlite-persistence':
         specifier: 'catalog:'
         version: 1.0.0-rc.1.5(patch_hash=3c1803d82d9155c5aed4534875c7c3fc6f3f41e1af50b7d85df9597eab197bdc)(@journeyapps/wa-sqlite@1.7.2)(typescript@7.0.2)
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
 
   tools/busy-account:
     dependencies:

@@ -1,8 +1,9 @@
+import type { AGENT_ARCHIVER, AGENT_BRIEF } from "../../packages/features/src/agent-wire.js";
 import type { AgentRow, PlanRow } from "../../packages/host/src/task-list-rows.js";
 
 export interface SeedConstants {
-  readonly agentArchiver: { readonly AGENT: string };
-  readonly agentBrief: { readonly DESCRIPTION: string };
+  readonly agentArchiver: Pick<typeof AGENT_ARCHIVER, "AGENT">;
+  readonly agentBrief: Pick<typeof AGENT_BRIEF, "DESCRIPTION">;
   readonly taskPriority: { readonly NONE: string; readonly HIGH: string; readonly MEDIUM: string };
   readonly taskStatus: {
     readonly DONE: string;
@@ -131,7 +132,6 @@ function agentAt(constants: SeedConstants, index: number): AgentRow {
           ...(index % 4 === 0 ? [pullRequestAt(index + 1, 19000 + index)] : []),
         ];
 
-  // SAFETY: the row names every field the agents statement delivers, as the build under test types them.
   return {
     id: uuid(2, index),
     taskId: index % 40 === 39 ? null : uuid(1, plan),
@@ -195,9 +195,9 @@ function agentAt(constants: SeedConstants, index: number): AgentRow {
     sandboxOpen: false,
     permissionMode: "full_access",
     pendingApprovals: [],
-    sandboxState: archived ? "stopped" : "running",
+    sandboxState: archived ? "off" : "running",
     sandboxStateAt: created + 41 * MINUTE,
-  } as AgentRow;
+  };
 }
 
 export function seedRows(constants: SeedConstants, agentCount: number) {
