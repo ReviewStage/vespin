@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
+import { Redacted, Result } from "effect";
+import { test } from "vitest";
 import {
   type KeyRing,
   openGitHubToken,
@@ -8,10 +11,7 @@ import {
   type SealOwner,
   sealGitHubToken,
   sealProviderKey,
-} from "@repo/database/models/provider-key-seal";
-import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
-import { Redacted, Result } from "effect";
-import { test } from "vitest";
+} from "../provider-key-seal.js";
 
 const KEK = {
   ONE: Buffer.alloc(32, 1).toString("base64"),

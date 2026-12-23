@@ -17,30 +17,27 @@ import {
   DESCRIPTION_COMMENT_SCOPE,
 } from "@repo/features/description-comment-wire";
 import { PICTURE_TYPE } from "@repo/features/picture-wire";
-import { HOSTED_HTTP_STATUS } from "@repo/service/http/http";
-import type { UserIdResolver } from "@repo/service/http/http-effect";
-import { modelCatalogOf } from "@repo/service/providers/model-catalog";
-import type { WebServices } from "@repo/service/runtime";
-import { attachmentBlobPath } from "@repo/service/storage/attachment-blob-paths";
-import { keepDescriptionFileBytes } from "@repo/service/storage/attachment-keeps";
-import { startDescriptionCommentThread } from "@repo/service/tasks/description-comment-writes";
-import { taskFilesProcedures } from "@repo/service/tasks/task-files-procedures";
-import { tasksApp } from "@repo/service/tasks/tasks-app";
-import { type MemoryBlobStore, memoryBlobStore } from "@repo/service/testing/blob-store-fake";
+import { Clock, type Context, Effect, Layer, Option } from "effect";
+import { HttpRouter } from "effect/http";
+import { SqlClient } from "effect/sql";
+import { HOSTED_HTTP_STATUS } from "../http/http.js";
+import type { UserIdResolver } from "../http/http-effect.js";
+import { modelCatalogOf } from "../providers/model-catalog.js";
+import type { WebServices } from "../runtime.js";
+import { attachmentBlobPath } from "../storage/attachment-blob-paths.js";
+import { keepDescriptionFileBytes } from "../storage/attachment-keeps.js";
+import { type MemoryBlobStore, memoryBlobStore } from "../testing/blob-store-fake.js";
 import {
   type OpenedPagePolicy,
   openedPagePolicy,
   SANDBOXED_PAGE,
-} from "@repo/service/testing/content-policy";
-import { NO_GITHUB } from "@repo/service/testing/github-app-fake";
-import { hostedFetchAsClient } from "@repo/service/testing/hosted-client";
-import {
-  CONNECTOR_ASKED_NOTHING,
-  integrationConnectOf,
-} from "@repo/service/testing/integration-connect";
-import { Clock, type Context, Effect, Layer, Option } from "effect";
-import { HttpRouter } from "effect/http";
-import { SqlClient } from "effect/sql";
+} from "../testing/content-policy.js";
+import { NO_GITHUB } from "../testing/github-app-fake.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
+import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
+import { startDescriptionCommentThread } from "./description-comment-writes.js";
+import { taskFilesProcedures } from "./task-files-procedures.js";
+import { tasksApp } from "./tasks-app.js";
 
 const ORIGIN = "https://app.test";
 const ATTACHMENT = "/api/tasks/attachment";

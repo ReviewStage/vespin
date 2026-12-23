@@ -1,22 +1,5 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { Database } from "@repo/database/core/query";
-import { EpochMillisColumnSchema } from "@repo/database/models/columns";
-import { deleteConversations } from "@repo/database/models/conversation-delete";
-import {
-  type ConversationTarget,
-  STORE_WRITE_EFFECT,
-  STORE_WRITE_REFUSAL,
-  type StoreWriteResult,
-  storeWriter,
-} from "@repo/database/models/writer";
-import { conversations } from "@repo/database/schemas/storage";
-import { CONVERSATION_KIND, type ConversationKind } from "@repo/database/storage-vocabulary";
-import {
-  insertConversation,
-  openHostedStoreTestDatabase,
-  readMessagesByConversationTyped,
-} from "@repo/database/testing";
 import {
   RUN_EVENT,
   RUN_STATUS,
@@ -51,6 +34,23 @@ import { eq } from "drizzle-orm";
 import { Result, Schema } from "effect";
 import { afterAll, test } from "vitest";
 import { z } from "zod";
+import { Database } from "../../core/query.js";
+import { conversations } from "../../schemas/storage.js";
+import { CONVERSATION_KIND, type ConversationKind } from "../../storage-vocabulary.js";
+import {
+  insertConversation,
+  openHostedStoreTestDatabase,
+  readMessagesByConversationTyped,
+} from "../../testing/index.js";
+import { EpochMillisColumnSchema } from "../columns.js";
+import { deleteConversations } from "../conversation-delete.js";
+import {
+  type ConversationTarget,
+  STORE_WRITE_EFFECT,
+  STORE_WRITE_REFUSAL,
+  type StoreWriteResult,
+  storeWriter,
+} from "../writer.js";
 
 const NOW = 1_800_000_000_000;
 

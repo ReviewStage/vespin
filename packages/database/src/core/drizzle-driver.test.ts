@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
-import { getTestDB } from "@repo/database/testing";
 import { eq } from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core/errors";
 import { integer, pgTable, text } from "drizzle-orm/pg-core";
@@ -9,6 +7,8 @@ import { Cause, Effect, Result } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import { expectTypeOf } from "vitest";
+import { getTestDB } from "../testing/index.js";
+import { Database } from "./query.js";
 
 const driverRow = pgTable("drizzle_driver_row", {
   id: text("id").primaryKey(),

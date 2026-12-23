@@ -2,16 +2,12 @@ import assert from "node:assert/strict";
 import { readdir } from "node:fs/promises";
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import {
-  DRIZZLE_MIGRATIONS,
-  MIGRATIONS_FOLDER,
-  runWebMigrations,
-} from "@repo/database/core/migrator";
-import { getTestDB, unmigratedPgliteSqlClient } from "@repo/database/testing";
 import { Effect, Layer } from "effect";
 import { FileSystem } from "effect/FileSystem";
 import { Path } from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
+import { getTestDB, unmigratedPgliteSqlClient } from "../testing/index.js";
+import { DRIZZLE_MIGRATIONS, MIGRATIONS_FOLDER, runWebMigrations } from "./migrator.js";
 
 interface RecordedMigration {
   readonly hash: string;

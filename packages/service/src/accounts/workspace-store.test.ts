@@ -26,12 +26,12 @@ import {
 } from "@repo/database/testing";
 import { WORKSPACES_READ, workspacesOfLiveRows } from "@repo/features/workspace-live";
 import { WORKSPACE_PHOTO_TYPE } from "@repo/features/workspace-wire";
-import { workspacesRead } from "@repo/service/live/reads/workspaces";
-import { openWorkspacePlugin } from "@repo/service/testing/workspace-plugin";
 import { EXPERIMENT } from "@repo/settings";
 import { eq } from "drizzle-orm";
 import { Cause, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { workspacesRead } from "../live/reads/workspaces.js";
+import { openWorkspacePlugin } from "../testing/workspace-plugin.js";
 
 const GRADUATED_SERVED = [
   { experiment: "custom-mcp-servers", on: true, changedBy: null, changedAt: 1_796_342_400_000 },

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import type { MessageListRead } from "@repo/database/models/message-reads";
-import { listRecentMessages, type StoredMessageRecord } from "@repo/database/models/message-reads";
+import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
+import { type ToolSet, tool } from "ai";
+import { afterAll, test } from "vitest";
+import { z } from "zod";
 import {
   type ConversationRow,
   insertConversation as insertConversationRow,
@@ -9,11 +11,9 @@ import {
   type MessageRow as MessageInsertRow,
   openHostedStoreTestDatabase,
   type TurnInsertRow,
-} from "@repo/database/testing";
-import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
-import { type ToolSet, tool } from "ai";
-import { afterAll, test } from "vitest";
-import { z } from "zod";
+} from "../../testing/index.js";
+import type { MessageListRead } from "../message-reads.js";
+import { listRecentMessages, type StoredMessageRecord } from "../message-reads.js";
 
 const database = await openHostedStoreTestDatabase();
 

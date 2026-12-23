@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
-import { standingSessionsOf } from "@repo/database/models/recorded-session";
-import { user } from "@repo/database/schemas/auth";
-import { conversations } from "@repo/database/schemas/storage";
-import { CONVERSATION_KIND, type ConversationKind } from "@repo/database/storage-vocabulary";
-import { getTestDB } from "@repo/database/testing";
 import { Effect } from "effect";
+import { Database } from "../../core/query.js";
+import { user } from "../../schemas/auth.js";
+import { conversations } from "../../schemas/storage.js";
+import { CONVERSATION_KIND, type ConversationKind } from "../../storage-vocabulary.js";
+import { getTestDB } from "../../testing/index.js";
+import { standingSessionsOf } from "../recorded-session.js";
 
 const openUser = Effect.gen(function* () {
   const db = yield* Database;
