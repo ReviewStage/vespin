@@ -45,12 +45,11 @@ import {
   type DeviceLaunchUnstarted,
 } from "@repo/features/device-agent-wire";
 import { resolvedManagerInstructions } from "@repo/features/manager-templates";
-import { SANDBOX_CAPABILITY } from "@repo/sandbox";
 import type { SandboxVcpus } from "@repo/wire";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { TURN_FAILURE, TURN_STATUS, type TurnFailure } from "../../core.js";
 import { onPrivateSide } from "../answer-reach.js";
-import { sandboxLacks } from "../machine/in-sandbox.js";
+import { runsOnHostVm } from "../machine/in-sandbox.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { UNCHOSEN_SANDBOX_VCPUS } from "../sandbox-home.js";
 import { KEY_REFUSAL, PLAN_REFUSAL, RUNTIME_REFUSAL } from "../sessions/agent-sessions.js";
@@ -454,12 +453,8 @@ function summaryFields(
       ? { machine: agent.machine }
       : { sandboxVcpus: standing.sandboxVcpus ?? UNCHOSEN_SANDBOX_VCPUS }),
     ...(mac === undefined ? undefined : { mac }),
-    ...(sandboxLacks(agent, SANDBOX_CAPABILITY.PORTS) ? { portsUnavailable: true } : undefined),
-    ...(sandboxLacks(agent, SANDBOX_CAPABILITY.INTERACTIVE)
-      ? { interactiveUnavailable: true }
-      : undefined),
-    ...(sandboxLacks(agent, SANDBOX_CAPABILITY.DRIVE_FORK)
-      ? { takeoverUnavailable: true }
+    ...(runsOnHostVm(agent)
+      ? { portsUnavailable: true, interactiveUnavailable: true, takeoverUnavailable: true }
       : undefined),
     createdAt: agent.createdAt.getTime(),
     status: statusOfStanding(agent, standing, now),

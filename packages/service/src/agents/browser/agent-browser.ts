@@ -1,11 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import type { RecordingMarkInput } from "@repo/features/recording-wire";
-import {
-  SANDBOX_CAPABILITY,
-  type SandboxRegistry,
-  type SandboxRunning,
-  type SandboxService,
-} from "@repo/sandbox";
+import type { SandboxRegistry, SandboxRunning, SandboxService } from "@repo/sandbox";
 import { readEither } from "@repo/wire/effect";
 import {
   Context,
@@ -37,7 +32,7 @@ import {
 } from "../agent-sandbox-running.js";
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
 import { droppedPortProxy, heldPortProxy, sessionRouteLock } from "../held-port-proxy.js";
-import { type SandboxedAgent, sandboxLacks } from "../machine/in-sandbox.js";
+import { runsOnHostVm, type SandboxedAgent } from "../machine/in-sandbox.js";
 import { sessionPlacedSandbox } from "../sandbox-placement.js";
 import {
   type PortProxy,
@@ -455,7 +450,7 @@ export function cdpOverProxy(
 }
 
 export function hostsNoBrowser(agent: SandboxedAgent): boolean {
-  return sandboxLacks(agent, SANDBOX_CAPABILITY.INTERACTIVE);
+  return runsOnHostVm(agent);
 }
 
 export function agentBrowserOver(

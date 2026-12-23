@@ -123,7 +123,7 @@ import {
 import { usageLimitTitle } from "@repo/features/usage-limit-words";
 import { taskKey } from "@repo/features/workspace-key";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
-import { SANDBOX_CAPABILITY, type SandboxRegistry } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { cutText } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import {
@@ -217,7 +217,7 @@ import {
   standingsOf as turnStandingsOf,
 } from "./coder-host/stop.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
-import { sandboxLacks } from "./machine/in-sandbox.js";
+import { runsOnHostVm } from "./machine/in-sandbox.js";
 import { deploymentSandboxDeletes } from "./session-sandboxes.js";
 import type { AgentSessions } from "./sessions/agent-sessions.js";
 import {
@@ -2402,7 +2402,7 @@ const sourceLanding = (
       return Result.fail(START_AGENT_REFUSAL.SOURCE_OTHER_TASK);
     }
 
-    if (sandboxLacks(source, SANDBOX_CAPABILITY.DRIVE_FORK)) {
+    if (runsOnHostVm(source)) {
       return Result.fail(START_AGENT_REFUSAL.SOURCE_IN_HOST_VM);
     }
 
