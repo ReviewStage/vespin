@@ -32,7 +32,37 @@ env:
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
+- assertVisible:
+    id: "picture-viewer-close"
+- assertVisible:
+    id: "picture-viewer-play"
+- assertVisible:
+    id: "picture-viewer-timeline"
+- assertVisible:
+    id: "picture-viewer-mute"
 - takeScreenshot: video-full-screen
+- tapOn:
+    point: "50%, 25%"
+- assertNotVisible:
+    id: "picture-viewer-close"
+- assertNotVisible:
+    id: "picture-viewer-play"
+- assertNotVisible:
+    id: "picture-viewer-timeline"
+- assertNotVisible:
+    id: "picture-viewer-mute"
+- takeScreenshot: video-chrome-hidden
+- tapOn:
+    point: "50%, 25%"
+- assertVisible:
+    id: "picture-viewer-close"
+- assertVisible:
+    id: "picture-viewer-play"
+- assertVisible:
+    id: "picture-viewer-timeline"
+- assertVisible:
+    id: "picture-viewer-mute"
+- takeScreenshot: video-chrome-shown
 - tapOn:
     id: "picture-viewer-close"
 - assertNotVisible:
