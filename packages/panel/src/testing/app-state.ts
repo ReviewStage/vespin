@@ -67,6 +67,10 @@ export type WrittenTasksView = TasksView & Partial<TaskListParts>;
 
 const DESKTOP_CAPABILITIES: readonly HostCapability[] = Object.values(HOST_CAPABILITY);
 
+function heldInCaseWorkspaces<Held>(held: Held): Readonly<Record<string, Held>> {
+  return Object.fromEntries(CASE_WORKSPACES.map(({ id }) => [id, held]));
+}
+
 const CASE_WORKSPACES: readonly { readonly id: string; readonly slug?: string }[] = [
   { id: "workspace-personal", slug: "personal" },
   { id: "workspace-1", slug: "acme" },
@@ -317,7 +321,11 @@ export function handHostReads(first: {
           : { [LIVE_READ.ALLOWED_COMMANDS]: { [account]: first.allowedCommands } }),
         ...(first.preferences === undefined
           ? undefined
-          : { [LIVE_READ.ACCOUNT_PREFERENCES]: { [account]: first.preferences } }),
+          : {
+              [LIVE_READ.ACCOUNT_PREFERENCES]: {
+                [account]: heldInCaseWorkspaces(first.preferences),
+              },
+            }),
         ...(first.models === undefined
           ? undefined
           : { [LIVE_READ.MODELS]: { [account]: first.models } }),
@@ -372,7 +380,8 @@ export function handHostReads(first: {
     deliverParts: (next) => deliver(next),
     deliverKeys: (next) => deliver({ [LIVE_READ.PROVIDER_KEYS]: { [account]: next } }),
     deliverModels: (next) => deliver({ [LIVE_READ.MODELS]: { [account]: next } }),
-    deliverPreferences: (next) => deliver({ [LIVE_READ.ACCOUNT_PREFERENCES]: { [account]: next } }),
+    deliverPreferences: (next) =>
+      deliver({ [LIVE_READ.ACCOUNT_PREFERENCES]: { [account]: heldInCaseWorkspaces(next) } }),
     deliverRepositoryLists: (next) => deliver({ [LIVE_READ.REPOSITORY_LISTS]: next }),
     deliverMembers: (next) => deliver({ [LIVE_READ.WORKSPACE_MEMBERS]: next }),
     deliverIntegrations: (next) => deliver({ [LIVE_READ.WORKSPACE_INTEGRATIONS]: next }),

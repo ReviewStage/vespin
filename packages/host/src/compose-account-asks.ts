@@ -62,7 +62,12 @@ import {
   gateClosed,
   gateOf,
 } from "./account-gate.js";
-import { soundAdded, soundChosen, soundRenamed } from "./account-preferences-follow.js";
+import {
+  type PreferenceRows,
+  soundAdded,
+  soundChosen,
+  soundRenamed,
+} from "./account-preferences-follow.js";
 import {
   type AppAllowedCommandList,
   type AppDevicePresence,
@@ -192,11 +197,18 @@ export type AccountAsksClient = Pick<
   | "endLiveActivity"
 >;
 
+const NO_PREFERENCE_ROWS: PreferenceRows = { shown: () => [], held: () => [] };
+
+function preferenceRowsOf(dependencies: AccountAsksDependencies): PreferenceRows {
+  return dependencies.preferenceRows ?? NO_PREFERENCE_ROWS;
+}
+
 export interface AccountAsksDependencies extends AccountGateDependencies {
   readonly kernel: Pick<HostKernel, "emit" | "now" | "createId"> &
     AccountGateDependencies["kernel"];
   readonly client: AccountAsksClient;
   readonly accountId: () => string | undefined;
+  readonly preferenceRows?: PreferenceRows | undefined;
   readonly focus: WindowFocus;
   readonly pool: EntityPool;
   readonly modelsMoved: Effect.Effect<void>;
@@ -730,7 +742,7 @@ function actsOf(
   const tokenRemove = () => Effect.flatMap(asked(client.removeGitHubToken()), tokenWritten);
 
   const soundAddNow = instantly(
-    soundAdded((sent) => asked(client.addSound(sent)), dependencies.accountId),
+    soundAdded((sent) => asked(client.addSound(sent)), preferenceRowsOf(dependencies)),
     SIGNED_OUT_SINCE,
   );
 
@@ -824,7 +836,7 @@ function actsOf(
     SOUND_ADD: soundAdd,
     SOUND_RENAME: declaredWrite(
       pool,
-      soundRenamed((rename) => asked(client.renameSound(rename)), dependencies.accountId),
+      soundRenamed((rename) => asked(client.renameSound(rename)), preferenceRowsOf(dependencies)),
     ),
     SOUND_REMOVE: (removal) => asked(client.removeSound(removal)),
     VIEW_CHOICE_WRITE: declaredWrite(
@@ -863,7 +875,7 @@ function actsOf(
     },
     SOUND_CHOOSE: declaredWrite(
       pool,
-      soundChosen((choice) => asked(client.chooseSound(choice)), dependencies.accountId),
+      soundChosen((choice) => asked(client.chooseSound(choice)), preferenceRowsOf(dependencies)),
     ),
     DICTATION_TRANSCRIBE: (clip) => asked(client.transcribeDictation(clip)),
     VOICE_OPEN: (offer) => asked(client.openVoiceSession(offer)),

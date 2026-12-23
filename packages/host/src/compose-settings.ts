@@ -31,6 +31,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import type { PlatformError } from "effect/PlatformError";
 import { AccountPreferencesClient } from "./account-preferences-client.js";
+import type { PreferenceRows } from "./account-preferences-follow.js";
 import type { Composer } from "./composer.js";
 import type { SETTINGS_ACTS } from "./contract/index.js";
 import { startedAndStopped } from "./effect/composer.js";
@@ -71,6 +72,7 @@ export interface SettingsComposer extends Composer {
   forgetAccountPreferenceHydration: () => void;
   readonly shownWorkspace: () => Effect.Effect<string | undefined>;
   readonly workspaceShown: Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
+  readonly preferenceRows: PreferenceRows;
   flushProductEvents: Effect.Effect<void>;
   link: (links: SettingsLinks) => Effect.Effect<void>;
 }
@@ -158,6 +160,12 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
     let accountPreferencesHydrated: PreferencesHydrated | undefined;
 
     let toldWorkspace: string | undefined;
+    const toldWorkspaces = new Set<string>();
+
+    const preferenceRows: PreferenceRows = {
+      shown: () => (toldWorkspace === undefined ? [] : [toldWorkspace]),
+      held: () => [...toldWorkspaces],
+    };
 
     const storedWorkspace = (): Effect.Effect<string | undefined> =>
       Effect.orElseSucceed(store.shownWorkspace(), () => undefined);
@@ -367,6 +375,7 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
       if (!accountKey) return;
       const told = toldWorkspace !== workspaceId;
       toldWorkspace = workspaceId;
+      toldWorkspaces.add(workspaceId);
       const shown = yield* store.showWorkspace(accountKey, workspaceId);
 
       if (shown.changed.length > 0) {
@@ -574,10 +583,12 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
       settingsWrite,
       reconcileAccountPreferences,
       shownWorkspace,
+      preferenceRows,
       workspaceShown: PubSub.subscribe(shownPulses).pipe(Effect.map(Stream.fromSubscription)),
       forgetAccountPreferenceHydration: () => {
         accountPreferencesHydrated = undefined;
         toldWorkspace = undefined;
+        toldWorkspaces.clear();
         store.forgetAccountRead();
       },
       flushProductEvents: productEvents.flush,

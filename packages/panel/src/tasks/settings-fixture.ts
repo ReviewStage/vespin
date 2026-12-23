@@ -1820,14 +1820,18 @@ function keysStaged(): AppProviderKeys {
 
 const STAGED_MODELS: AppModels = { [ACCOUNT_ID]: { rows: { models: MODELS } } };
 
-const STAGED_PREFERENCES: AppAccountPreferences = {
-  [ACCOUNT_ID]: {
-    rows: {
-      agent: { model: "anthropic/claude-opus-5.5", effort: "high" },
-      chaptersModel: CHAPTERS_MODEL.SONNET,
-      sounds: { list: [], choices: { finish: undefined, ask: undefined } },
-    },
+const STAGED_PREFERENCE_ROWS = {
+  rows: {
+    agent: { model: "anthropic/claude-opus-5.5", effort: "high" },
+    chaptersModel: CHAPTERS_MODEL.SONNET,
+    sounds: { list: [], choices: { finish: undefined, ask: undefined } },
   },
+} as const;
+
+const STAGED_PREFERENCES: AppAccountPreferences = {
+  [ACCOUNT_ID]: Object.fromEntries(
+    Object.values(WORKSPACE).map((workspaceId) => [workspaceId, STAGED_PREFERENCE_ROWS]),
+  ),
 };
 
 const STAGED_REPOSITORIES: AppRepositoryLists = Object.fromEntries(
