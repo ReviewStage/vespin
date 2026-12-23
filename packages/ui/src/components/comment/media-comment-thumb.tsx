@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
+import { EDGE_CLIP_ELEMENT, EDGE_CLIP_LAYOUT, EdgeClip } from "../edge-clip/edge-clip.js";
 import { Tooltip } from "../tooltip/hint.js";
-import type { MediaRegionBox } from "./media-comment-surface.js";
+import { isBoxRegion, type MediaRegionBox } from "./media-comment-surface.js";
 
 const DEFAULT_NATURAL_WIDTH = 1600;
 const DEFAULT_NATURAL_HEIGHT = 1000;
@@ -62,43 +63,40 @@ export function mediaRegionThumbLayout(
       ? natural.height
       : DEFAULT_NATURAL_HEIGHT;
 
-  if (region !== undefined && region.width > 0 && region.height > 0) {
+  if (region !== undefined && isBoxRegion(region)) {
     const x = clamp(region.x, 0, 1);
     const y = clamp(region.y, 0, 1);
     const width = clamp(region.width, 0, 1 - x);
     const height = clamp(region.height, 0, 1 - y);
+    const cropW = Math.max(width * natW, 1);
+    const cropH = Math.max(height * natH, 1);
+    const frame = frameSizeForAspect(cropW / cropH);
+    const fitRegion = Math.min(frame.width / cropW, frame.height / cropH);
+    const fillFrame = Math.max(frame.width / natW, frame.height / natH);
+    const scale = Math.max(fitRegion, fillFrame);
+    const imageWidth = natW * scale;
+    const imageHeight = natH * scale;
 
-    if (width > 0 && height > 0) {
-      const cropW = width * natW;
-      const cropH = height * natH;
-      const frame = frameSizeForAspect(cropW / cropH);
-      const fitRegion = Math.min(frame.width / cropW, frame.height / cropH);
-      const fillFrame = Math.max(frame.width / natW, frame.height / natH);
-      const scale = Math.max(fitRegion, fillFrame);
-      const imageWidth = natW * scale;
-      const imageHeight = natH * scale;
+    const imageLeft = clamp(
+      frame.width / 2 - (x + width / 2) * imageWidth,
+      frame.width - imageWidth,
+      0,
+    );
 
-      const imageLeft = clamp(
-        frame.width / 2 - (x + width / 2) * imageWidth,
-        frame.width - imageWidth,
-        0,
-      );
+    const imageTop = clamp(
+      frame.height / 2 - (y + height / 2) * imageHeight,
+      frame.height - imageHeight,
+      0,
+    );
 
-      const imageTop = clamp(
-        frame.height / 2 - (y + height / 2) * imageHeight,
-        frame.height - imageHeight,
-        0,
-      );
-
-      return {
-        frameWidth: frame.width,
-        frameHeight: frame.height,
-        imageWidth,
-        imageHeight,
-        imageLeft,
-        imageTop,
-      };
-    }
+    return {
+      frameWidth: frame.width,
+      frameHeight: frame.height,
+      imageWidth,
+      imageHeight,
+      imageLeft,
+      imageTop,
+    };
   }
 
   const frame = frameSizeForAspect(natW / natH);
@@ -129,7 +127,7 @@ export function mediaRegionThumbLayout(
 
 const WRAPPER = "ui-media-comment-thumb-wrap mb-control-gap flex items-start";
 
-const FRAME = `ui-media-comment-thumb ${REPLAY_PRIVATE} relative block overflow-hidden rounded-control border border-border bg-well p-0`;
+const FRAME = `ui-media-comment-thumb ${REPLAY_PRIVATE} relative block rounded-control border border-border bg-well p-0`;
 
 const INTERACTIVE =
   "cursor-press transition-colors duration-(--ui-duration-hover) ease-motion-exit hover:border-border-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-fill";
@@ -163,7 +161,7 @@ export function MediaCommentThumb({
   const frameStyle = { width: layout.frameWidth, height: layout.frameHeight };
 
   const content = (
-    <>
+    <EdgeClip as={EDGE_CLIP_ELEMENT.SPAN} layout={EDGE_CLIP_LAYOUT.FILL}>
       <img
         ref={readNatural}
         src={src}
@@ -185,7 +183,7 @@ export function MediaCommentThumb({
           style={{ left: layout.point.left, top: layout.point.top }}
         />
       )}
-    </>
+    </EdgeClip>
   );
 
   return (

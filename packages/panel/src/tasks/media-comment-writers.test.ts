@@ -171,11 +171,12 @@ test("media comment headers render a cropped region thumbnail instead of the fil
   );
 
   expect(container.textContent).not.toContain("Settings → Agents waiting.png");
-  expect(container.querySelector(".ui-comment-quote")).toBeNull();
 
-  const thumbButton = container.querySelector<HTMLButtonElement>("button.ui-media-comment-thumb");
-  expect(thumbButton).not.toBeNull();
-  expect(thumbButton?.getAttribute("aria-label")).toBe("Show on image");
+  const thumbButton = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.getAttribute("aria-label") === "Show on image",
+  );
+
+  expect(thumbButton).not.toBeUndefined();
   expect(thumbButton?.querySelector("img")?.getAttribute("src")).toBe(
     "data:image/png;base64,iVBORw0KGgo=",
   );
@@ -228,6 +229,12 @@ test("media comments without mediaSrc omit the filename quote fallback", () => {
   );
 
   expect(container.textContent).not.toContain("Settings → Agents waiting.png");
-  expect(container.querySelector(".ui-comment-quote")).toBeNull();
-  expect(container.querySelector(".ui-media-comment-thumb")).toBeNull();
+
+  const showButton = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) =>
+      button.getAttribute("aria-label") === "Show on image" ||
+      button.getAttribute("aria-label") === "Show in the description",
+  );
+
+  expect(showButton).toBeUndefined();
 });

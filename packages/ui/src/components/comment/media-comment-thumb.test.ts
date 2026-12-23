@@ -69,6 +69,28 @@ describe("mediaRegionThumbLayout", () => {
     expect(tall.imageHeight).toBeGreaterThanOrEqual(tall.frameHeight);
   });
 
+  it("crops horizontal and vertical straight-line selections without turning them into pins", () => {
+    const horizontal = mediaRegionThumbLayout(
+      { width: 1600, height: 1000 },
+      { x: 0.1, y: 0.5, width: 0.6, height: 0 },
+    );
+
+    expect(horizontal.point).toBeUndefined();
+    expect(horizontal.frameWidth).toBe(224);
+    expect(horizontal.frameHeight).toBe(36);
+    expect(horizontal.imageWidth).toBeGreaterThanOrEqual(horizontal.frameWidth);
+
+    const vertical = mediaRegionThumbLayout(
+      { width: 1600, height: 1000 },
+      { x: 0.4, y: 0.1, width: 0, height: 0.6 },
+    );
+
+    expect(vertical.point).toBeUndefined();
+    expect(vertical.frameWidth).toBe(44);
+    expect(vertical.frameHeight).toBe(88);
+    expect(vertical.imageHeight).toBeGreaterThanOrEqual(vertical.frameHeight);
+  });
+
   it("shows the whole thumbnail with a point marker for pin comments", () => {
     const layout = mediaRegionThumbLayout(
       { width: 1600, height: 1000 },
