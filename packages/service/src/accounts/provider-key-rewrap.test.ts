@@ -339,7 +339,9 @@ it.layer(getTestDB())("the provider key rewrap", (it) => {
         yield* slackManagerAppOfAgent(next, organizationId, agentId),
       );
 
-      if (github === undefined || mcp?.sealed === undefined) return assert.fail("a row is gone");
+      if (github === undefined || mcp?.sealed === undefined) {
+        return expect.unreachable("a row is gone");
+      }
 
       expect(yield* openedUnder(next, userId, organizationId)).toEqual([
         [PROVIDER_KEY_PROVIDER.OPENAI, 2, "provider-key"],
