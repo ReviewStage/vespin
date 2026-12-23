@@ -134,22 +134,34 @@ const lockedBriefly = <A>(change: PartitionEffect<A>): PartitionEffect<A> =>
     }),
   );
 
-const partitionCreated = (table: PartitionedTable, from: Date): PartitionEffect<string> =>
+const partitionCreated = (
+  table: PartitionedTable,
+  from: Date,
+): PartitionEffect<string | undefined> =>
   Effect.gen(function* () {
     const client = yield* SqlClient.SqlClient;
     const name = `${table.name}_${from.toISOString().slice(0, 10).replaceAll("-", "")}`;
     const to = after(table.period, from, 1);
 
-    yield* lockedBriefly(
+    const created = yield* lockedBriefly(
       Effect.gen(function* () {
+        yield* client`select pg_advisory_xact_lock(hashtext('partition_upkeep'))`;
+        const standing = yield* client`select 1 where to_regclass(${name}) is not null`;
+
+        if (standing.length > 0) return false;
+
         yield* client.unsafe(
           `create table "${name}" (like "${table.name}" including defaults including constraints including generated)`,
         );
         yield* client.unsafe(
           `alter table "${table.name}" attach partition "${name}" for values from ('${from.toISOString()}') to ('${to.toISOString()}')`,
         );
+
+        return true;
       }),
     );
+
+    if (!created) return undefined;
     yield* Effect.logInfo(`a partition was created: ${name}`);
 
     return name;
@@ -225,7 +237,7 @@ const tableKept = (table: PartitionedTable, now: number): PartitionEffect<Partit
     const created = yield* Effect.forEach(
       missingStarts(table.period, partitions, new Date(now)),
       (start) => partitionCreated(table, start),
-    );
+    ).pipe(Effect.map((names) => names.filter((name) => name !== undefined)));
 
     const dropped: string[] = [];
     const held: string[] = [];
