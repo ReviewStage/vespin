@@ -268,7 +268,7 @@ it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) =>
   );
 
   it.effect(
-    "moving installations transfers rows and unchecked repositories atomically, clears pending approval, and keeps target installations intact",
+    "moving active accounts transfers unchecked repositories, clears approval, and leaves suspended accounts in place",
     () =>
       Effect.gen(function* () {
         const owner = yield* openGithubUser();
@@ -276,8 +276,10 @@ it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) =>
         const source = mac.organizationId;
         const target = yield* openWorkspace(owner);
         const moved = freshInstallation("acme-org");
+        const suspended = { ...freshInstallation("paused-org"), suspended: true };
         const existingOnTarget = freshInstallation("target-org");
         yield* linkInstallation(source, moved);
+        yield* linkInstallation(source, suspended);
         yield* linkInstallation(target, existingOnTarget);
         const now = new Date("2026-12-23T00:00:00Z");
         yield* setWorkspaceAppRepositoryChecked(owner, source, "acme-org/secret", false, now);
@@ -306,7 +308,9 @@ it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) =>
         });
 
         expect(outcome).toBe(MOVE_OUTCOME.MOVED);
-        expect(yield* installationsOfWorkspace(source)).toEqual([]);
+        expect((yield* installationsOfWorkspace(source)).map((row) => row.installationId)).toEqual([
+          suspended.installationId,
+        ]);
         expect(
           (yield* installationsOfWorkspace(target)).map((row) => row.installationId).sort(),
         ).toEqual([moved.installationId, existingOnTarget.installationId].sort());

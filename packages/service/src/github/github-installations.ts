@@ -230,38 +230,13 @@ const lockInstallationByAccountId = SqlSchema.findOneOption({
     ),
 });
 
-const lockLiveInstallationsOfWorkspace = SqlSchema.findAll({
-  Request: Schema.String,
-  Result: Schema.Struct({
-    installationId: Schema.Number,
-    accountLogin: Schema.String,
-    status: InstallationStatusSchema,
-  }),
-  execute: (organizationId) =>
-    Database.use((db) =>
-      db
-        .select({
-          installationId: githubInstallation.installationId,
-          accountLogin: githubInstallation.accountLogin,
-          status: githubInstallation.status,
-        })
-        .from(githubInstallation)
-        .where(
-          and(
-            eq(githubInstallation.organizationId, organizationId),
-            ne(githubInstallation.status, GITHUB_INSTALLATION_STATUS.DELETED),
-          ),
-        )
-        .for("update"),
-    ),
-});
-
-const moveWorkspaceInstallations = SqlSchema.void({
+const moveActiveInstallations = SqlSchema.findAll({
   Request: Schema.Struct({
     sourceOrganizationId: Schema.String,
     targetOrganizationId: Schema.String,
     now: Schema.Date,
   }),
+  Result: Schema.Struct({ accountLogin: Schema.String }),
   execute: ({ sourceOrganizationId, targetOrganizationId, now }) =>
     Database.use((db) =>
       db
@@ -270,9 +245,10 @@ const moveWorkspaceInstallations = SqlSchema.void({
         .where(
           and(
             eq(githubInstallation.organizationId, sourceOrganizationId),
-            ne(githubInstallation.status, GITHUB_INSTALLATION_STATUS.DELETED),
+            eq(githubInstallation.status, GITHUB_INSTALLATION_STATUS.ACTIVE),
           ),
-        ),
+        )
+        .returning({ accountLogin: githubInstallation.accountLogin }),
     ),
 });
 
@@ -577,18 +553,18 @@ export function moveInstallationsAs(
       return MOVE_OUTCOME.NOT_PERMITTED;
     }
 
-    const live = yield* lockLiveInstallationsOfWorkspace(sourceOrganizationId);
+    const transferred = yield* moveActiveInstallations({
+      sourceOrganizationId,
+      targetOrganizationId,
+      now: yield* DateTime.nowAsDate,
+    });
 
-    if (!live.some((row) => row.status === GITHUB_INSTALLATION_STATUS.ACTIVE)) {
-      return MOVE_OUTCOME.NOT_FOUND;
-    }
+    if (transferred.length === 0) return MOVE_OUTCOME.NOT_FOUND;
 
-    const now = yield* DateTime.nowAsDate;
-    yield* moveWorkspaceInstallations({ sourceOrganizationId, targetOrganizationId, now });
     yield* finishInstallationMove(
       sourceOrganizationId,
       targetOrganizationId,
-      live.map((row) => row.accountLogin),
+      transferred.map((row) => row.accountLogin),
     );
 
     return MOVE_OUTCOME.MOVED;

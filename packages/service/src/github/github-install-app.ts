@@ -213,6 +213,7 @@ const connectInstallation = /* @__PURE__ */ Effect.fn("web/connectInstallation")
 
   if (
     linked === LINK_OUTCOME.LINKED &&
+    movedFrom === undefined &&
     !held.some((each) => each.installationId === installationId)
   ) {
     yield* recordServerEvent(

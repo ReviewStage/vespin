@@ -744,10 +744,10 @@ it.effect(
 
         expect(linked).toBe(GITHUB_INSTALL_STATUS.CONNECTED);
         expect(refused).toBe(GITHUB_INSTALL_STATUS.ALREADY_CONNECTED);
-        expect(countedProperties(ada, SERVER_EVENT.GITHUB_APP_INSTALL)).toEqual([{}]);
 
         const moved = yield* connectTo(ada, second.id);
         expect(moved).toBe(GITHUB_INSTALL_STATUS.CONNECTED);
+        expect(countedProperties(ada, SERVER_EVENT.GITHUB_APP_INSTALL)).toEqual([{}]);
         const workspaces = yield* workspacesOf(seams, github, ada);
         expect(githubOf(workspaces, first.id)).toBe(null);
         expect(githubOf(workspaces, second.id)).toEqual({ login: "acme", active: true });
