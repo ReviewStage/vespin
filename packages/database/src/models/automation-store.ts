@@ -1,3 +1,4 @@
+import { storedRunsOn } from "@repo/features/account-preferences-live";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
 import { AGENT_BRIEF, AGENT_MACHINE, type AgentRunsOnRequest } from "@repo/features/agent-wire";
@@ -17,7 +18,7 @@ import {
   type AutomationRunReason,
   type AutomationRunStatus,
   type AutomationScope,
-  type AutomationTargetKind,
+  type AutomationTarget,
   type AutomationTrigger,
   automationActionSchema,
   automationFiringSchema,
@@ -111,19 +112,20 @@ export const AUTOMATION_COLUMNS = {
 };
 
 export function automationRunsOn(made: Automation): AgentRunsOnRequest | null {
-  if (made.runsOnMachine === AGENT_MACHINE.VERCEL) return { machine: AGENT_MACHINE.VERCEL };
-
-  if (made.runsOnMachine === AGENT_MACHINE.DEVICE && made.runsOnDeviceId !== null) {
-    return { machine: AGENT_MACHINE.DEVICE, deviceId: made.runsOnDeviceId };
-  }
-
-  return null;
+  return storedRunsOn(made) ?? null;
 }
 
 function runsOnColumns(runsOn: AgentRunsOnRequest | null) {
   return {
     runsOnMachine: runsOn?.machine ?? null,
     runsOnDeviceId: runsOn?.machine === AGENT_MACHINE.DEVICE ? runsOn.deviceId : null,
+  };
+}
+
+function targetColumns(target: AutomationTarget) {
+  return {
+    targetKind: target.kind,
+    targetAgentId: target.kind === AUTOMATION_TARGET.SAME_AGENT ? target.agentId : null,
   };
 }
 
@@ -138,8 +140,7 @@ export interface NewAutomation {
   readonly nextRunAt: Date | null;
   readonly webhookSecretHash: string | null;
   readonly scope?: AutomationScope;
-  readonly targetKind?: AutomationTargetKind;
-  readonly targetAgentId?: string | null;
+  readonly target?: AutomationTarget;
   readonly privateManagerId?: string | null;
   readonly archiveSuccessful?: boolean;
   readonly preset?: StoredAutomationPreset | null;
@@ -156,8 +157,7 @@ export interface AutomationChanges {
   readonly webhookSecretHash?: string | null;
   readonly scope?: AutomationScope;
   readonly repositories?: readonly string[];
-  readonly targetKind?: AutomationTargetKind;
-  readonly targetAgentId?: string | null;
+  readonly target?: AutomationTarget;
   readonly archiveSuccessful?: boolean;
   readonly runsOn?: AgentRunsOnRequest | null;
 }
@@ -1252,13 +1252,15 @@ const findTargetPrivateManager = SqlSchema.findOneOption({
 });
 
 function privateManagerOfTarget(
-  targetAgentId: string | null | undefined,
+  target: AutomationTarget | undefined,
 ): TaskStoreEffect<string | null | undefined> {
-  if (targetAgentId === null || targetAgentId === undefined) return Effect.succeed(undefined);
+  if (target?.kind !== AUTOMATION_TARGET.SAME_AGENT || target.agentId === null) {
+    return Effect.succeed(undefined);
+  }
 
   return Effect.map(
-    findTargetPrivateManager(targetAgentId),
-    Option.match({ onNone: () => undefined, onSome: (target) => target.privateManagerId }),
+    findTargetPrivateManager(target.agentId),
+    Option.match({ onNone: () => undefined, onSome: (agent) => agent.privateManagerId }),
   );
 }
 
@@ -1270,8 +1272,8 @@ export function createAutomationCommitted(
     if (!(yield* isWorkspaceMember(userId, made.organizationId))) return Option.none();
     const now = yield* DateTime.nowAsDate;
 
-    const { runsOn, ...rest } = made;
-    const targets = yield* privateManagerOfTarget(made.targetAgentId);
+    const { runsOn, target = { kind: AUTOMATION_TARGET.NEW_AGENT }, ...rest } = made;
+    const targets = yield* privateManagerOfTarget(target);
     const privateManagerId = made.privateManagerId ?? targets ?? null;
 
     if (targets !== undefined && targets !== privateManagerId) return Option.none();
@@ -1281,8 +1283,7 @@ export function createAutomationCommitted(
       userId,
       repositories: made.repositories ?? [],
       scope: made.scope ?? AUTOMATION_SCOPE.PERSONAL,
-      targetKind: made.targetKind ?? AUTOMATION_TARGET.NEW_AGENT,
-      targetAgentId: made.targetAgentId ?? null,
+      ...targetColumns(target),
       privateManagerId,
       archiveSuccessful: made.archiveSuccessful ?? true,
       preset: made.preset ?? null,
@@ -1340,8 +1341,8 @@ export function updateAutomationCommitted(
 ): TaskStoreEffect<Option.Option<AutomationCommitted>> {
   return Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
-    const { runsOn, ...rest } = changes;
-    const targets = yield* privateManagerOfTarget(changes.targetAgentId);
+    const { runsOn, target, ...rest } = changes;
+    const targets = yield* privateManagerOfTarget(target);
 
     if (targets !== undefined) {
       const standing = yield* findAutomation({ userId, id, access });
@@ -1353,6 +1354,7 @@ export function updateAutomationCommitted(
 
     const written = yield* writeAutomation({
       ...rest,
+      ...(target === undefined ? undefined : targetColumns(target)),
       ...(runsOn === undefined ? undefined : runsOnColumns(runsOn)),
       userId,
       id,

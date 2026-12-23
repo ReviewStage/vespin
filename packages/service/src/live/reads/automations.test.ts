@@ -223,8 +223,7 @@ const runHandedToManager = Effect.gen(function* () {
       guards: AUTOMATION_DEFAULT_GUARDS,
       nextRunAt: null,
       webhookSecretHash: null,
-      targetKind: AUTOMATION_TARGET.SAME_AGENT,
-      targetAgentId: manager.id,
+      target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: manager.id },
     }),
   );
 
@@ -529,8 +528,7 @@ it.layer(getTestDB())("the automations' live reads", (it) => {
             nextRunAt: null,
             webhookSecretHash: null,
             scope: AUTOMATION_SCOPE.PERSONAL,
-            targetKind: AUTOMATION_TARGET.SAME_AGENT,
-            targetAgentId: chief.id,
+            target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: chief.id },
             archiveSuccessful: false,
             runsOn: null,
           }),

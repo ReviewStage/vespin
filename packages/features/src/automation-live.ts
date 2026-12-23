@@ -1,5 +1,6 @@
 import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
+import { storedRunsOn } from "./account-preferences-live.js";
 import { BOOT_PHASE } from "./agent-boot.js";
 import {
   agentStatusAt,
@@ -7,13 +8,7 @@ import {
   type StatusTurn,
   statusClockEdge,
 } from "./agent-status.js";
-import {
-  AGENT_BRIEF,
-  AGENT_MACHINE,
-  AGENT_STATUS,
-  type AgentRunsOnRequest,
-  agentFailureSchema,
-} from "./agent-wire.js";
+import { AGENT_BRIEF, AGENT_STATUS, agentFailureSchema } from "./agent-wire.js";
 import {
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
@@ -280,23 +275,6 @@ export function withWebhookUrl(
   return { ...automation, webhookUrl: `${serviceBaseUrl}${automationWebhookPath(automation.id)}` };
 }
 
-function runsOnOfRow(row: {
-  readonly runsOnMachine?: string | null;
-  readonly runsOnDeviceId?: string | null;
-}): AgentRunsOnRequest | null {
-  if (row.runsOnMachine === AGENT_MACHINE.VERCEL) return { machine: AGENT_MACHINE.VERCEL };
-
-  if (
-    row.runsOnMachine === AGENT_MACHINE.DEVICE &&
-    row.runsOnDeviceId !== null &&
-    row.runsOnDeviceId !== undefined
-  ) {
-    return { machine: AGENT_MACHINE.DEVICE, deviceId: row.runsOnDeviceId };
-  }
-
-  return null;
-}
-
 export function automationsOfLiveRows(
   rows: AutomationsLiveRows,
   now: number,
@@ -330,7 +308,7 @@ export function automationsOfLiveRows(
           : { kind: AUTOMATION_TARGET.NEW_AGENT },
       archiveSuccessful: row.archiveSuccessful,
       preset: row.preset,
-      runsOn: runsOnOfRow(row),
+      runsOn: storedRunsOn(row) ?? null,
       mine: row.mine,
       creatorId: row.userId,
     }),

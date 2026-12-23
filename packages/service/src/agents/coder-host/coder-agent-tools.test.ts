@@ -4950,8 +4950,7 @@ test("a private Manager's tasks, agents, and automations are never named to its 
         guards: AUTOMATION_DEFAULT_GUARDS,
         nextRunAt: null,
         webhookSecretHash: null,
-        targetKind: AUTOMATION_TARGET.SAME_AGENT,
-        targetAgentId: manager.id,
+        target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: manager.id },
       }),
     ),
   );

@@ -225,29 +225,19 @@ export const summaryOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   };
 });
 
-interface TargetColumns {
-  readonly targetKind: AutomationTarget["kind"];
-  readonly targetAgentId: string | null;
-}
-
 const checkedTarget = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   organizationId: string,
   target: AutomationTarget,
-): Effect.fn.Return<TargetColumns, HostedRefusal, DatabaseServices> {
-  if (target.kind === AUTOMATION_TARGET.NEW_AGENT) {
-    return { targetKind: AUTOMATION_TARGET.NEW_AGENT, targetAgentId: null };
-  }
-
-  if (target.agentId === null)
-    return { targetKind: AUTOMATION_TARGET.SAME_AGENT, targetAgentId: null };
+): Effect.fn.Return<AutomationTarget, HostedRefusal, DatabaseServices> {
+  if (target.kind === AUTOMATION_TARGET.NEW_AGENT || target.agentId === null) return target;
   const agent = yield* hostedStoreOrUnavailable(readVisibleAgent(userId, target.agentId));
 
   if (Option.isNone(agent) || agent.value.organizationId !== organizationId) {
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
 
-  return { targetKind: AUTOMATION_TARGET.SAME_AGENT, targetAgentId: agent.value.id };
+  return { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: agent.value.id };
 });
 
 const checkedScope = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -387,7 +377,7 @@ const changesOf = /* @__PURE__ */ Effect.fnUntraced(function* (
     ...(secretHash === undefined ? undefined : { webhookSecretHash: secretHash }),
     ...(scope === undefined ? undefined : { scope }),
     ...(repositories === undefined ? undefined : { repositories }),
-    ...target,
+    ...(target === undefined ? undefined : { target }),
     ...(asked.archiveSuccessful === undefined
       ? undefined
       : { archiveSuccessful: asked.archiveSuccessful }),
@@ -461,7 +451,7 @@ export const createAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
       nextRunAt,
       webhookSecretHash: webhook?.hash ?? null,
       scope,
-      ...target,
+      target,
       privateManagerId,
       archiveSuccessful: made.archiveSuccessful ?? true,
       preset: made.preset ?? null,
