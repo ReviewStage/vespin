@@ -4,7 +4,7 @@ import {
   type UsageKind,
 } from "@repo/database/usage-vocabulary";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { HTTP_METHOD, type UnparsedWireValue } from "@repo/wire";
+import { HTTP_METHOD, HTTP_STATUS, type UnparsedWireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Data, Duration, Effect, Redacted, Result, Schedule, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -15,6 +15,7 @@ export const METRONOME = {
   BASE_URL: "https://api.metronome.com",
   CUSTOMERS_PATH: "/v1/customers",
   CREATE_CONTRACT_PATH: "/v1/contracts/create",
+  LIST_CONTRACTS_PATH: "/v2/contracts/list",
   INGEST_PATH: "/v1/ingest",
   SET_BILLING_PROVIDER_PATH: "/v1/setCustomerBillingProviderConfigurations",
   EDIT_CONTRACT_PATH: "/v2/contracts/edit",
@@ -122,9 +123,14 @@ interface MetronomeContractEditInput {
   };
 }
 
+interface MetronomeContractListInput {
+  readonly customer_id: string;
+}
+
 type MetronomeRequestBody =
   | MetronomeCustomerInput
   | MetronomeContractInput
+  | MetronomeContractListInput
   | readonly MetronomeEvent[]
   | MetronomeBillingProviderInput
   | MetronomeContractEditInput;
@@ -132,6 +138,22 @@ type MetronomeRequestBody =
 const CreatedSchema = Schema.Struct({ data: Schema.Struct({ id: Schema.String }) });
 
 const readCreated = readEither(CreatedSchema, { excess: EXCESS_KEYS.DROP });
+
+const CustomersSchema = Schema.Struct({
+  data: Schema.Array(
+    Schema.Struct({ id: Schema.String, ingest_aliases: Schema.Array(Schema.String) }),
+  ),
+});
+
+const readCustomers = readEither(CustomersSchema, { excess: EXCESS_KEYS.DROP });
+
+const ContractsSchema = Schema.Struct({
+  data: Schema.Array(
+    Schema.Struct({ id: Schema.String, uniqueness_key: Schema.optionalKey(Schema.String) }),
+  ),
+});
+
+const readContracts = readEither(ContractsSchema, { excess: EXCESS_KEYS.DROP });
 
 const ErrorSchema = Schema.Struct({ message: Schema.String });
 
@@ -144,7 +166,7 @@ function retryableStatus(status: number): boolean {
 function metronomeRequest(
   account: MetronomeAccount,
   path: string,
-  body: MetronomeRequestBody,
+  body?: MetronomeRequestBody,
 ): Effect.Effect<UnparsedWireValue, MetronomeCallFailed, HttpClient.HttpClient> {
   const call = accountCall({
     baseUrl: METRONOME.BASE_URL,
@@ -153,7 +175,11 @@ function metronomeRequest(
   });
 
   const once = Effect.gen(function* () {
-    const answer = yield* call.send({ method: HTTP_METHOD.POST, path, body: JSON.stringify(body) });
+    const answer = yield* call.send(
+      body === undefined
+        ? { method: HTTP_METHOD.GET, path }
+        : { method: HTTP_METHOD.POST, path, body: JSON.stringify(body) },
+    );
 
     if (!callAnswered(answer)) {
       return yield* new MetronomeCallFailed({
@@ -205,34 +231,76 @@ function metronomeRequest(
   );
 }
 
-function createdId(
-  path: string,
-  read: UnparsedWireValue,
-): Effect.Effect<string, MetronomeCallFailed> {
-  const created = readCreated(read);
-
-  return Result.isSuccess(created)
-    ? Effect.succeed(created.success.data.id)
-    : Effect.fail(
+function idIn(path: string, id: string | undefined): Effect.Effect<string, MetronomeCallFailed> {
+  return id === undefined
+    ? Effect.fail(
         new MetronomeCallFailed({
           path,
           status: undefined,
           message: "the answer named no id",
           retryable: false,
         }),
-      );
+      )
+    : Effect.succeed(id);
 }
+
+function createdId(
+  path: string,
+  read: UnparsedWireValue,
+): Effect.Effect<string, MetronomeCallFailed> {
+  const created = readCreated(read);
+
+  return idIn(path, Result.isSuccess(created) ? created.success.data.id : undefined);
+}
+
+function alreadyMade(failure: MetronomeCallFailed): boolean {
+  return failure.status === HTTP_STATUS.CONFLICT;
+}
+
+const standingCustomerId = Effect.fn("web/standingMetronomeCustomerId")(function* (
+  account: MetronomeAccount,
+  organizationId: string,
+) {
+  const query = new URLSearchParams({ ingest_alias: organizationId });
+  const path = `${METRONOME.CUSTOMERS_PATH}?${query}`;
+  const customers = readCustomers(yield* metronomeRequest(account, path));
+
+  const standing = Result.isSuccess(customers)
+    ? customers.success.data.find((customer) => customer.ingest_aliases.includes(organizationId))
+    : undefined;
+
+  return yield* idIn(path, standing?.id);
+});
+
+const standingContractId = Effect.fn("web/standingMetronomeContractId")(function* (
+  account: MetronomeAccount,
+  organizationId: string,
+  customerId: string,
+) {
+  const path = METRONOME.LIST_CONTRACTS_PATH;
+
+  const contracts = readContracts(
+    yield* metronomeRequest(account, path, { customer_id: customerId }),
+  );
+
+  const standing = Result.isSuccess(contracts)
+    ? contracts.success.data.find((contract) => contract.uniqueness_key === organizationId)
+    : undefined;
+
+  return yield* idIn(path, standing?.id);
+});
 
 export const createMetronomeCustomer = Effect.fn("web/createMetronomeCustomer")(function* (
   account: MetronomeAccount,
   organizationId: string,
 ) {
-  const read = yield* metronomeRequest(account, METRONOME.CUSTOMERS_PATH, {
+  return yield* metronomeRequest(account, METRONOME.CUSTOMERS_PATH, {
     name: organizationId,
     ingest_aliases: [organizationId],
-  });
-
-  return yield* createdId(METRONOME.CUSTOMERS_PATH, read);
+  }).pipe(
+    Effect.flatMap((read) => createdId(METRONOME.CUSTOMERS_PATH, read)),
+    Effect.catchIf(alreadyMade, () => standingCustomerId(account, organizationId)),
+  );
 });
 
 export const createMetronomeContract = Effect.fn("web/createMetronomeContract")(function* (
@@ -245,7 +313,7 @@ export const createMetronomeContract = Effect.fn("web/createMetronomeContract")(
 ) {
   const startingAt = contract.startingAt.toISOString();
 
-  const read = yield* metronomeRequest(account, METRONOME.CREATE_CONTRACT_PATH, {
+  return yield* metronomeRequest(account, METRONOME.CREATE_CONTRACT_PATH, {
     customer_id: contract.customerId,
     rate_card_id: account.rateCardId,
     starting_at: startingAt,
@@ -264,9 +332,12 @@ export const createMetronomeContract = Effect.fn("web/createMetronomeContract")(
         rollover_fraction: INCLUDED_CREDIT.ROLLOVER_FRACTION,
       },
     ],
-  });
-
-  return yield* createdId(METRONOME.CREATE_CONTRACT_PATH, read);
+  }).pipe(
+    Effect.flatMap((read) => createdId(METRONOME.CREATE_CONTRACT_PATH, read)),
+    Effect.catchIf(alreadyMade, () =>
+      standingContractId(account, contract.organizationId, contract.customerId),
+    ),
+  );
 });
 
 export const ingestMetronomeEvents = Effect.fn("web/ingestMetronomeEvents")(function* (

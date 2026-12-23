@@ -75,6 +75,56 @@ function metronome(answer: (path: string, attempt: number) => number = () => 200
   return { layer, creates, events };
 }
 
+function metronomeLosingCreateAnswers(organizationId: string) {
+  const customerId = randomUUID();
+  const contractId = randomUUID();
+  const made = new Set<string>();
+  const events: MetronomeEvent[] = [];
+
+  const lostThenConflict = (path: string) => {
+    const status = made.has(path) ? 409 : 503;
+    made.add(path);
+
+    return Response.json({ message: "refused" }, { status });
+  };
+
+  const layer = fakeHttpClientLayer((url, init) => {
+    const { pathname, searchParams } = new URL(url);
+
+    if (pathname === "/v1/customers" && init.method === "GET") {
+      return Response.json({
+        data:
+          made.has(pathname) && searchParams.get("ingest_alias") === organizationId
+            ? [{ id: customerId, ingest_aliases: [organizationId] }]
+            : [],
+        next_page: null,
+      });
+    }
+
+    const body = JSON.parse(String(init.body));
+
+    if (pathname === "/v2/contracts/list") {
+      return Response.json({
+        data:
+          made.has("/v1/contracts/create") && body.customer_id === customerId
+            ? [
+                { id: randomUUID() },
+                { id: randomUUID(), uniqueness_key: "another-contract" },
+                { id: contractId, uniqueness_key: organizationId },
+              ]
+            : [],
+      });
+    }
+
+    if (pathname !== "/v1/ingest") return lostThenConflict(pathname);
+    events.push(...body);
+
+    return Response.json({});
+  });
+
+  return { layer, customerId, contractId, events };
+}
+
 const openAccount = Effect.gen(function* () {
   const db = yield* Database;
   const id = `user-${randomUUID()}`;
@@ -213,6 +263,33 @@ it.layer(getTestDB())("usage sent to Metronome", (it) => {
 
         const billing = yield* workspaceBilling(acme);
         assert.equal(Option.isSome(billing) && billing.value.metronomeContractId !== null, true);
+      }),
+  );
+
+  it.effect(
+    "a customer and a contract Metronome made but whose answers were lost are recorded under the ids it holds, and the usage is sent",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW.getTime());
+        const owner = yield* openAccount;
+        const acme = yield* openWorkspace(owner);
+        const { ids } = yield* recorded([charge(acme, 900, "2026-11-12T00:00:00Z")]);
+        const fake = metronomeLosingCreateAnswers(acme);
+
+        const pending = yield* Effect.forkChild(
+          sendUsageCharges(ids).pipe(
+            Effect.provide(Layer.merge(fake.layer, Layer.succeed(BillingEnvironment, ACCOUNT))),
+          ),
+        );
+
+        yield* TestClock.adjust("1 minute");
+
+        assert.deepEqual(yield* Fiber.join(pending), { configured: true, sent: 1, unsent: 0 });
+        assert.equal(eventsOf(fake, acme).length, 1);
+
+        const billing = Option.getOrThrow(yield* workspaceBilling(acme));
+        assert.equal(billing.metronomeCustomerId, fake.customerId);
+        assert.equal(billing.metronomeContractId, fake.contractId);
       }),
   );
 
