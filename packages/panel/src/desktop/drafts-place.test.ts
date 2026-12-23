@@ -30,10 +30,11 @@ import {
 } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { taskListFollowing } from "@repo/host/task-list-following";
+import { loadMarkdown } from "@repo/ui/markdown-load";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { act, createElement, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import {
   DRAFT_PLACE,
   type Draft,
@@ -223,6 +224,10 @@ const WORKER_INBOX_ITEM: InboxItem = {
 };
 
 const roots: Root[] = [];
+
+beforeAll(async () => {
+  await loadMarkdown();
+});
 
 beforeEach(() => {
   installScrollIntoView();
