@@ -226,7 +226,7 @@ export function SettingsPanel({
       {view === SETTINGS_VIEW.ABOUT && panelView ? <DeveloperSection view={panelView} /> : null}
 
       {view === SETTINGS_VIEW.SHORTCUTS ? (
-        <WindowShortcutSections experiments={experiments} capabilities={capabilities} />
+        <WindowShortcutSections capabilities={capabilities} />
       ) : null}
     </ReplayUnmask>
   );

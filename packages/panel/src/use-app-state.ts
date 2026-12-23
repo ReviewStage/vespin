@@ -59,7 +59,6 @@ export {
   selectRepositoryList,
   selectRun,
   selectSessionReplay,
-  selectSettingsHeld,
   selectSharesUsageData,
   selectShownInboxViews,
   selectSignedIn,

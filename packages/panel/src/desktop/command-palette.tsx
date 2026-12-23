@@ -69,7 +69,7 @@ import type {
 } from "@repo/features/workspace-wire";
 import type { AppInboxTask } from "@repo/host/app-state";
 import { HELD_STANDING, type HeldRead } from "@repo/host/held-read";
-import { type ExperimentChoices, HOST_CAPABILITY, type HostCapability } from "@repo/settings";
+import { HOST_CAPABILITY, type HostCapability } from "@repo/settings";
 import {
   SETTINGS_PAGE_LIST,
   type SettingsSubPage,
@@ -242,7 +242,6 @@ import { useUnarchivedAgents } from "../tasks/use-workspace-agents.js";
 import { useWindowAccount } from "../tasks/window-account.js";
 import { useManagerChoices } from "../tasks/workspace-managers.js";
 import { selectCapability, useAppStateSlice } from "../use-app-state.js";
-import { useExperimentsIn } from "../workspace-experiments.js";
 import { actingCommand } from "./action-menu.js";
 import { agentEntries } from "./agent-entries.js";
 import { inboxEntries } from "./main-tabs.js";
@@ -1548,23 +1547,22 @@ function useOpenThingKeys(
 
 function settingsPageRows(
   capabilities: readonly HostCapability[],
-  experiments: ExperimentChoices,
   billing: boolean,
   open: (page: SettingsView) => void,
 ): readonly PaletteRow[] {
-  return SETTINGS_PAGE_LIST.filter((page) =>
-    settingsPageShown(page, capabilities, experiments, billing),
-  ).map((page) => {
-    const { title, icon } = settingsPageOf(page);
+  return SETTINGS_PAGE_LIST.filter((page) => settingsPageShown(page, capabilities, billing)).map(
+    (page) => {
+      const { title, icon } = settingsPageOf(page);
 
-    return {
-      icon,
-      label: title,
-      terms: [title],
-      keywords: [title, SETTINGS_WORD, ...settingsPageFormerTitles(page)],
-      onChoose: () => open(page),
-    };
-  });
+      return {
+        icon,
+        label: title,
+        terms: [title],
+        keywords: [title, SETTINGS_WORD, ...settingsPageFormerTitles(page)],
+        onChoose: () => open(page),
+      };
+    },
+  );
 }
 
 function settingRows(
@@ -1880,7 +1878,6 @@ const PaletteBody = memo(function PaletteBody({
   readonly opening: PaletteOpening;
 }): React.JSX.Element {
   const phone = usePhoneRoom();
-  const experiments = useExperimentsIn(tasks.workspace?.id);
   const billing = useBillingShown(tasks.workspace);
   const inboxWaiting = useInboxWaitingTasks();
   const directory = useWorkspaceDirectory(tasks.workspace);
@@ -2273,7 +2270,7 @@ const PaletteBody = memo(function PaletteBody({
       ].map((row) => ({ ...row, loose: true })),
     ],
     [PALETTE_FILTER.SETTINGS]: () => [
-      settingsPageRows(settings.capabilities, experiments, billing, openPage),
+      settingsPageRows(settings.capabilities, billing, openPage),
       settingRows(settings.rows, land),
     ],
   } as const satisfies Record<

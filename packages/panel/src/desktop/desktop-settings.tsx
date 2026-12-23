@@ -4,7 +4,7 @@ import { integrationNamed } from "@repo/features/integration-search";
 import { INTEGRATION_PROVIDER_LIST } from "@repo/features/integration-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { Workspace } from "@repo/features/workspace-wire";
-import { NO_EXPERIMENTS, SETTINGS_VIEW_COUNTED_AS } from "@repo/settings";
+import { SETTINGS_VIEW_COUNTED_AS } from "@repo/settings";
 import {
   isRepositorySubPage,
   SETTINGS_PAGE_GROUP,
@@ -50,7 +50,7 @@ import type { NavigationHistory, WindowHistory } from "../places/window-history.
 import { revealWithin, scrollerOf } from "../scroll-within.js";
 import { settingsPageOf, shownSettingsPageGroups } from "../settings/pages.js";
 import { SettingsPanel, type SettingsPanelProps } from "../settings/settings-panel.js";
-import { experimentsShown, settingsRowsInput, shownWorkspace } from "../settings/settings-rows.js";
+import { settingsRowsInput, shownWorkspace } from "../settings/settings-rows.js";
 import { useUsagePreload } from "../settings/usage-page.js";
 import {
   bestSettingsStop,
@@ -64,7 +64,6 @@ import {
   settingsSearchStops,
 } from "../settings-search.js";
 import { hiddenColumns, SHELL_ROOM, type ShellRoom } from "../shell-room.js";
-import { selectStoredExperimentChoices, useAppStateSlice } from "../use-app-state.js";
 import { ActionMenu } from "./action-menu.js";
 import { awayPlaceOf } from "./back-place.js";
 import { HistoryButtons } from "./desktop-sidebar.js";
@@ -286,11 +285,6 @@ export function DesktopSettings({
   const preloadUsage = useUsagePreload(listed);
   const rows = settingsRowsInput({ ...settings, billing });
 
-  const experiments = experimentsShown(
-    useAppStateSlice(selectStoredExperimentChoices) ?? NO_EXPERIMENTS,
-    listed,
-  );
-
   const split = useScreenSplit(room);
 
   const search =
@@ -412,7 +406,7 @@ export function DesktopSettings({
                       onOpen={choose}
                     />
                   ) : (
-                    shownSettingsPageGroups(settings.capabilities, experiments, billing).map(
+                    shownSettingsPageGroups(settings.capabilities, billing).map(
                       ({ group, pages }) => (
                         <PageGroup key={group} group={group} listed={listed}>
                           <Stack as={LAYOUT_ELEMENT.UL} gap={GAP.ROW}>

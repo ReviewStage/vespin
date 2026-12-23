@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { exit } from "node:process";
-import { HOST_CAPABILITY, NO_EXPERIMENTS } from "../src/index.js";
+import { HOST_CAPABILITY } from "../src/index.js";
 import {
   APP_SHORTCUTS,
   CHAPTERS_GROUP_TITLE,
@@ -89,7 +89,7 @@ function writingRow(action: (typeof WRITING_ACTIONS_LISTED)[number]): Row {
 }
 
 function pageSource(): string {
-  const groups = shownShortcutGroups(NO_EXPERIMENTS, DESKTOP).map((group) =>
+  const groups = shownShortcutGroups(DESKTOP).map((group) =>
     section(group.title, [
       ...group.commands.map(
         (command): Row => [shortcutLabel(command), commandKeys(APP_SHORTCUTS[command].chord)],
