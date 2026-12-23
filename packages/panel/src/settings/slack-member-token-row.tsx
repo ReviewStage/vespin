@@ -1,4 +1,5 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { readFailed } from "@repo/features/read-failed";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { SlackMemberTokenAnswer } from "@repo/features/slack-member-token-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -72,7 +73,7 @@ export function SlackMemberTokenRow({
   const read = useQuery(query);
   const connected = connectedOf(read.data);
   const throughAgents = throughAgentsOf(read.data);
-  const readFailed = read.isError || (read.data !== undefined && "failure" in read.data);
+  const failed = readFailed(read);
 
   useEffect(() => {
     const refetchOnFocus = () => {
@@ -114,7 +115,7 @@ export function SlackMemberTokenRow({
       description={
         <>
           <ReplayMask>{place}</ReplayMask>
-          {` · ${descriptionOf(connected, readFailed, throughAgents) ?? ""}`}
+          {` · ${descriptionOf(connected, failed, throughAgents) ?? ""}`}
         </>
       }
       error={replayMaskedError(
@@ -126,7 +127,7 @@ export function SlackMemberTokenRow({
     >
       {() => {
         if (connected === undefined) {
-          return readFailed ? (
+          return failed ? (
             <Button variant={BUTTON_VARIANT.OUTLINE} onClick={() => void read.refetch()}>
               {WORDS.RETRY}
             </Button>

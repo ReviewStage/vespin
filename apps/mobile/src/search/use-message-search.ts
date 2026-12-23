@@ -5,6 +5,7 @@ import {
   type MessageSearchSort,
   messageSearchAsked,
 } from "@repo/features/message-search-query";
+import { readFailed } from "@repo/features/read-failed";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount } from "@repo/host/app-state-reads";
 import { useQuery } from "@tanstack/react-query";
@@ -101,8 +102,7 @@ export function useMessageSearch(
   const answer = asks ? read.data : undefined;
   const replaced = answer !== undefined && "replaced" in answer && !read.isPlaceholderData;
 
-  const failed =
-    asks && (read.isError || replaced || (answer !== undefined && "failure" in answer));
+  const failed = asks && (replaced || readFailed(read));
 
   const hits = useMemo(
     () => (answer !== undefined && "hits" in answer ? openedMessageHits(answer.hits) : NO_HITS),

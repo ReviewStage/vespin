@@ -13,6 +13,7 @@ import {
 } from "@repo/features/installed-skill-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { skillDrawsAtOnce, skillListFields } from "@repo/features/pending-skills-model";
+import { readFailed } from "@repo/features/read-failed";
 import { EMPTY_SKILL_FORM, type SkillForm } from "@repo/features/skill-form";
 import {
   DRAFT_STATE,
@@ -170,7 +171,7 @@ function EditSkill({
 
   if (held !== undefined) return <SkillForms workspace={workspace} editing={held} />;
 
-  const failed = read.isError || (read.data !== undefined && "failure" in read.data);
+  const failed = readFailed(read);
 
   if (summary === undefined && skillsStanding === HELD_STANDING.LIVE) {
     return (

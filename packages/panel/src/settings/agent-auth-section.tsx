@@ -50,6 +50,7 @@ import {
   takesGatewayBaseUrl,
   validatePastedKey,
 } from "@repo/features/provider-key-wire";
+import { readFailed } from "@repo/features/read-failed";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
@@ -869,10 +870,7 @@ function useCredentialOrder(
   const sentOrder = reordering.isPending ? reordering.variables.subscriptionIds : undefined;
   const byId = new Map(credentials.map((credential) => [credential.id, credential]));
 
-  const refused =
-    reordering.isError || (reordering.data !== undefined && "failure" in reordering.data)
-      ? WORDS.REORDER_FAILED
-      : undefined;
+  const refused = readFailed(reordering) ? WORDS.REORDER_FAILED : undefined;
 
   const ordered =
     sentOrder === undefined
