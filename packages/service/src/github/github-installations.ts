@@ -7,6 +7,7 @@ import {
   type GitHubInstallationStatus,
 } from "@repo/database/github-installation-vocabulary";
 import { clearGitHubApprovalRequest } from "@repo/database/models/github-approval-request-store";
+import { resetWorkspaceMacSeeds } from "@repo/database/models/host-workspace-seeds";
 import { WORKSPACE_NAME } from "@repo/database/models/workspace-store";
 import { migrateWorkspaceUncheckedAppRepositories } from "@repo/database/models/workspace-unchecked-app-repository-store";
 import { member, organization } from "@repo/database/schemas/auth";
@@ -467,11 +468,26 @@ export function linkInstallation(
   });
 }
 
+const finishInstallationMove = Effect.fnUntraced(function* (
+  source: string,
+  target: string,
+  logins: readonly string[],
+) {
+  yield* migrateWorkspaceUncheckedAppRepositories(source, target, logins);
+  yield* clearGitHubApprovalRequest(target);
+  yield* resetWorkspaceMacSeeds(source);
+});
+
+interface InstallationLink {
+  readonly outcome: LinkOutcome;
+  readonly movedFrom?: string;
+}
+
 export function linkInstallationAs(
   userId: string,
   organizationId: string,
   installation: ConnectedInstallation,
-): Effect.Effect<LinkOutcome, StoreFailure, DatabaseServices> {
+): Effect.Effect<InstallationLink, StoreFailure, DatabaseServices> {
   const checked = Effect.gen(function* () {
     const seen = yield* findInstallationByAccountId(installation.accountId);
 
@@ -489,11 +505,11 @@ export function linkInstallationAs(
       );
 
       if (Option.isNone(targetStanding) || !managesAs(roleOf(targetStanding.value.role))) {
-        return LINK_OUTCOME.NOT_PERMITTED;
+        return { outcome: LINK_OUTCOME.NOT_PERMITTED };
       }
 
       if (Option.isNone(sourceStanding) || !managesAs(roleOf(sourceStanding.value.role))) {
-        return LINK_OUTCOME.ALREADY_CONNECTED;
+        return { outcome: LINK_OUTCOME.ALREADY_CONNECTED };
       }
 
       const locked = yield* lockInstallationByAccountId(installation.accountId);
@@ -511,25 +527,24 @@ export function linkInstallationAs(
           : GITHUB_INSTALLATION_STATUS.ACTIVE;
 
         yield* transferInstallationByAccountId({ organizationId, ...ids, status, now });
-        yield* migrateWorkspaceUncheckedAppRepositories(sourceOrganizationId, organizationId, [
+        yield* finishInstallationMove(sourceOrganizationId, organizationId, [
           locked.value.accountLogin,
           installation.accountLogin,
         ]);
-        yield* clearGitHubApprovalRequest(organizationId);
 
-        return LINK_OUTCOME.LINKED;
+        return { outcome: LINK_OUTCOME.LINKED, movedFrom: sourceOrganizationId };
       }
 
-      return yield* linkInstallation(organizationId, installation);
+      return { outcome: yield* linkInstallation(organizationId, installation) };
     }
 
     const standing = yield* lockMemberRole({ userId, organizationId });
 
     if (Option.isNone(standing) || !managesAs(roleOf(standing.value.role))) {
-      return LINK_OUTCOME.NOT_PERMITTED;
+      return { outcome: LINK_OUTCOME.NOT_PERMITTED };
     }
 
-    return yield* linkInstallation(organizationId, installation);
+    return { outcome: yield* linkInstallation(organizationId, installation) };
   });
 
   return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(checked));
@@ -570,12 +585,11 @@ export function moveInstallationsAs(
 
     const now = yield* DateTime.nowAsDate;
     yield* moveWorkspaceInstallations({ sourceOrganizationId, targetOrganizationId, now });
-    yield* migrateWorkspaceUncheckedAppRepositories(
+    yield* finishInstallationMove(
       sourceOrganizationId,
       targetOrganizationId,
       live.map((row) => row.accountLogin),
     );
-    yield* clearGitHubApprovalRequest(targetOrganizationId);
 
     return MOVE_OUTCOME.MOVED;
   });

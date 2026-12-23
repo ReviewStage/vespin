@@ -68,7 +68,8 @@ export function workspaceGithubProcedures(seams: WorkspaceGithubProcedureSeams) 
         return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
       }
 
-      yield* workspaceMacSeedsWarmed(input.workspaceId).pipe(Effect.ignore);
+      yield* workspaceMacSeedsWarmed(input.sourceWorkspaceId);
+      yield* workspaceMacSeedsWarmed(input.workspaceId);
 
       return { workspaceId: input.workspaceId };
     }),

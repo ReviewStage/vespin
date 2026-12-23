@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import { randomInt } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import {
   GITHUB_ACCOUNT_TYPE,
   GITHUB_INSTALLATION_STATUS,
 } from "@repo/database/github-installation-vocabulary";
 import { recordGitHubApprovalRequest } from "@repo/database/models/github-approval-request-store";
+import {
+  hostWorkspaceSeed,
+  recordHostWorkspaceSeedPublished,
+} from "@repo/database/models/host-workspace-seeds";
 import { listWorkspaces, workspaceOf } from "@repo/database/models/workspace-store";
 import {
   setWorkspaceAppRepositoryChecked,
@@ -14,7 +18,14 @@ import {
 } from "@repo/database/models/workspace-unchecked-app-repository-store";
 import { member } from "@repo/database/schemas/auth";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
-import { getTestDB, joinWorkspace, openWorkspace, WORKSPACE_ROLE } from "@repo/database/testing";
+import {
+  getTestDB,
+  joinWorkspace,
+  openHost,
+  openWorkspace,
+  WORKSPACE_ROLE,
+} from "@repo/database/testing";
+import { SANDBOX_SEED } from "@repo/features/sandbox-request-wire";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
@@ -170,13 +181,16 @@ it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) =>
           yield* linkInstallationAs(stranger, workspace, asStranger),
         ];
 
-        assert.deepEqual(outcomes, [
-          LINK_OUTCOME.LINKED,
-          LINK_OUTCOME.LINKED,
-          LINK_OUTCOME.NOT_PERMITTED,
-          LINK_OUTCOME.NOT_PERMITTED,
-          LINK_OUTCOME.NOT_PERMITTED,
-        ]);
+        assert.deepEqual(
+          outcomes.map((each) => each.outcome),
+          [
+            LINK_OUTCOME.LINKED,
+            LINK_OUTCOME.LINKED,
+            LINK_OUTCOME.NOT_PERMITTED,
+            LINK_OUTCOME.NOT_PERMITTED,
+            LINK_OUTCOME.NOT_PERMITTED,
+          ],
+        );
         assert.deepEqual(
           (yield* rowsOf(
             asDemoted.installationId,
@@ -261,7 +275,8 @@ it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) =>
     () =>
       Effect.gen(function* () {
         const owner = yield* openGithubUser();
-        const source = yield* openWorkspace(owner);
+        const mac = yield* openHost(owner);
+        const source = mac.organizationId;
         const target = yield* openWorkspace(owner);
         const moved = freshInstallation("acme-org");
         const existingOnTarget = freshInstallation("target-org");
@@ -273,7 +288,25 @@ it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) =>
         yield* setWorkspaceAppRepositoryChecked(owner, target, "acme-org/shared", false, now);
         yield* recordGitHubApprovalRequest(owner, target, now);
 
+        const cached = {
+          ...mac,
+          base: "seed-1.raw",
+          generation: 1,
+          repositories: ["acme-org/relay"],
+          sizeBytes: 1024,
+          imageDigest: "sha256:pinned",
+          at: now,
+        };
+
+        yield* recordHostWorkspaceSeedPublished(cached);
+
         const outcome = yield* moveInstallationsAs(owner, source, target);
+        yield* recordHostWorkspaceSeedPublished({ ...cached, generation: 2, base: "seed-2.raw" });
+
+        expect(Option.getOrThrow(yield* hostWorkspaceSeed(mac))).toMatchObject({
+          base: SANDBOX_SEED.EMPTY_BASE,
+          repositories: [],
+        });
 
         assert.equal(outcome, MOVE_OUTCOME.MOVED);
         assert.deepEqual(yield* installationsOfWorkspace(source), []);
@@ -357,10 +390,8 @@ it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) =>
         const refused = yield* linkInstallationAs(other, otherTarget, installation);
         const transferred = yield* linkInstallationAs(owner, target, installation);
 
-        assert.deepEqual(
-          [refused, transferred],
-          [LINK_OUTCOME.ALREADY_CONNECTED, LINK_OUTCOME.LINKED],
-        );
+        expect(refused).toEqual({ outcome: LINK_OUTCOME.ALREADY_CONNECTED });
+        expect(transferred).toEqual({ outcome: LINK_OUTCOME.LINKED, movedFrom: source });
         assert.deepEqual(yield* installationsOfWorkspace(source), []);
         assert.deepEqual(
           (yield* installationsOfWorkspace(target)).map((row) => row.installationId),

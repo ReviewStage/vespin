@@ -1,4 +1,5 @@
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
+import { SANDBOX_SEED } from "@repo/features/sandbox-request-wire";
 import { and, asc, eq, gte, inArray, isNull, lt, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, type Option, Schema } from "effect";
@@ -138,6 +139,23 @@ const upsertFailures = SqlSchema.void({
           set: { failure: sql`excluded.failure`, failedAt: sql`excluded.failed_at` },
           setWhere: eq(hostWorkspaceSeedFailureTable.userId, key.userId),
         }),
+    ),
+});
+
+export const resetWorkspaceMacSeeds = SqlSchema.void({
+  Request: Schema.String,
+  execute: (organizationId) =>
+    Database.use((db) =>
+      db
+        .update(hostWorkspaceSeedTable)
+        .set({
+          generation: sql`${hostWorkspaceSeedTable.generation} + 1`,
+          base: SANDBOX_SEED.EMPTY_BASE,
+          repositories: [],
+          imageDigest: null,
+          sizeBytes: 0,
+        })
+        .where(eq(hostWorkspaceSeedTable.organizationId, organizationId)),
     ),
 });
 
