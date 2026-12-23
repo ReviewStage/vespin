@@ -728,6 +728,7 @@ export function ManagerSettingsScreen() {
                   />
                   <PushRow
                     label={CLOUD_ENVIRONMENT_HEAD.PAGE}
+                    symbol={GLYPH.ENVIRONMENT}
                     goes={PUSH_ROW_GOES.PAGE}
                     onPress={() =>
                       router.push({ pathname: ENVIRONMENT_ROUTE, params: { agent: agentId } })

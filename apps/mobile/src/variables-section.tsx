@@ -1,5 +1,6 @@
 import {
   CLOUD_ENVIRONMENT_HEAD,
+  SECRET_VARIABLE_WORDS,
   setByVespinNote,
   VARIABLE_WORDS,
   variableAddProblem,
@@ -12,6 +13,7 @@ import { loadingWords } from "@repo/features/words";
 import type { WorkspaceVariable } from "@repo/features/workspace-environment-wire";
 import type { AppWorkspaceVariable } from "@repo/host/app-state";
 import {
+  ActionRow,
   askForWords,
   ConfirmAsk,
   GLYPH,
@@ -86,6 +88,7 @@ export function ReadSection<Answer>({
 }
 
 interface VariablesSource {
+  readonly standalone?: boolean;
   readonly read: SectionRead<{ readonly variables: readonly AppWorkspaceVariable[] }>;
   readonly readerId: string | undefined;
   readonly adds: boolean;
@@ -100,6 +103,7 @@ interface VariablesSection {
 }
 
 export function useVariablesSection({
+  standalone = false,
   read,
   readerId,
   adds,
@@ -130,6 +134,8 @@ export function useVariablesSection({
       ],
     });
 
+  const add = adds && saved !== undefined ? () => addVariable(saved) : undefined;
+
   return {
     section: (
       <ReadSection
@@ -146,34 +152,41 @@ export function useVariablesSection({
           return lines.length === 0 ? undefined : lines.join("\n");
         }}
         add={
-          adds && saved !== undefined
+          !standalone && add !== undefined
             ? {
                 label: VARIABLE_WORDS.ADD,
-                acts: [
-                  {
-                    label: VARIABLE_WORDS.ADD,
-                    symbol: GLYPH.ADD,
-                    onPress: () => addVariable(saved),
-                  },
-                ],
+                acts: [{ label: VARIABLE_WORDS.ADD, symbol: GLYPH.ADD, onPress: add }],
               }
             : undefined
         }
-        rows={({ variables }) =>
-          variables.map((variable) => (
-            <NoteRow
-              key={variable.name}
-              words={variable.name}
-              detail={setByVespinNote(variable.name)}
-              line={variableLine(variable, readerId, now)}
-              remove={
-                manages
-                  ? { label: VARIABLE_WORDS.DELETE, onPress: () => setDeleting(variable) }
-                  : undefined
-              }
-            />
-          ))
-        }
+        rows={({ variables }) => (
+          <>
+            {variables.map((variable) => {
+              const config = variable.secret === false;
+              const kind = config ? "Config" : SECRET_VARIABLE_WORDS.LABEL;
+              const line = variableLine(variable, readerId, now);
+
+              return (
+                <NoteRow
+                  key={variable.name}
+                  symbol={standalone ? (config ? GLYPH.OPTIONS : GLYPH.PRIVATE) : undefined}
+                  code={standalone}
+                  words={variable.name}
+                  detail={setByVespinNote(variable.name)}
+                  line={standalone ? `${kind} · ${line}` : line}
+                  remove={
+                    manages
+                      ? { label: VARIABLE_WORDS.DELETE, onPress: () => setDeleting(variable) }
+                      : undefined
+                  }
+                />
+              );
+            })}
+            {standalone && add !== undefined ? (
+              <ActionRow label={VARIABLE_WORDS.ADD} symbol={GLYPH.ADD} onPress={add} />
+            ) : null}
+          </>
+        )}
       />
     ),
     ask: (

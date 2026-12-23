@@ -1,6 +1,6 @@
 import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { selectAccountId } from "@repo/host/app-state-reads";
-import { Screen, SettingsForm } from "@repo/ui-native";
+import { SCREEN_GROUND, Screen, SettingsForm } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import {
@@ -21,6 +21,7 @@ export function ManagerEnvironmentScreen() {
   const variables = useVariablesSection({
     read: useManagerEnvironment(agentId),
     readerId,
+    standalone: true,
     adds: true,
     manages: true,
     onAdd: (name) =>
@@ -31,8 +32,8 @@ export function ManagerEnvironmentScreen() {
   return (
     <>
       <PushedBar title={CLOUD_ENVIRONMENT_HEAD.PAGE} />
-      <Screen>
-        <SettingsForm>{variables.section}</SettingsForm>
+      <Screen ground={SCREEN_GROUND.GROUPED}>
+        <SettingsForm privateContent>{variables.section}</SettingsForm>
       </Screen>
       {variables.ask}
     </>

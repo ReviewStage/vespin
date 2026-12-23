@@ -1206,6 +1206,7 @@ const NOTE_EDIT_SYMBOL = GLYPH.RENAME;
 type NoteAct = { readonly label: string; readonly onPress: () => void };
 
 type NoteRowProps = {
+  readonly code?: boolean;
   readonly symbol?: Glyph | undefined;
   readonly harness?: ModelProvider | undefined;
   readonly mark?: IntegrationMarkAsset | undefined;
@@ -1218,6 +1219,7 @@ type NoteRowProps = {
 };
 
 export function NoteRow({
+  code = false,
   symbol,
   harness,
   mark,
@@ -1233,7 +1235,19 @@ export function NoteRow({
 
   const lines = (
     <VStack alignment="leading" spacing={SPACE.S1}>
-      <Text modifiers={[foregroundStyle(colors.TEXT)]}>{words}</Text>
+      <Text
+        modifiers={[
+          foregroundStyle(colors.TEXT),
+          ...(code
+            ? [
+                font({ textStyle: TYPE_ROLE.ROW_LINE, design: "monospaced", weight: "medium" }),
+                alignmentGuide("listRowSeparatorLeading", 0),
+              ]
+            : []),
+        ]}
+      >
+        {words}
+      </Text>
       {detail === undefined ? null : (
         <Text
           modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_BODY)]}
