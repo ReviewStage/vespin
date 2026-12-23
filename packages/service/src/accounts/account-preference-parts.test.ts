@@ -178,17 +178,34 @@ it.layer(getTestDB())("a member's working style in each of their workspaces", (i
         const second = yield* openWorkspace(owner);
         const elsewhere = yield* openWorkspace(other);
 
-        yield* ask(request(owner, { workingStyle: WORKING_STYLE.BALANCED }));
-        yield* ask(request(owner, { workspaceId: second, workingStyle: WORKING_STYLE.AUTONOMOUS }));
+        yield* ask(
+          request(owner, { workingStyle: WORKING_STYLE.BALANCED, managersPickModel: false }),
+        );
+        yield* ask(
+          request(owner, {
+            workspaceId: second,
+            workingStyle: WORKING_STYLE.AUTONOMOUS,
+            managersPickModel: true,
+          }),
+        );
 
         assert.equal(partOf(yield* ask(request(owner)), "workingStyle"), WORKING_STYLE.BALANCED);
+        assert.equal(partOf(yield* ask(request(owner)), "managersPickModel"), false);
         assert.equal(
           partOf(yield* ask(request(owner, undefined, home)), "workingStyle"),
           WORKING_STYLE.BALANCED,
         );
         assert.equal(
+          partOf(yield* ask(request(owner, undefined, home)), "managersPickModel"),
+          false,
+        );
+        assert.equal(
           partOf(yield* ask(request(owner, undefined, second)), "workingStyle"),
           WORKING_STYLE.AUTONOMOUS,
+        );
+        assert.equal(
+          partOf(yield* ask(request(owner, undefined, second)), "managersPickModel"),
+          true,
         );
 
         const refused = yield* ask(

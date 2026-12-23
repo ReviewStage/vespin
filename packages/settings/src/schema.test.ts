@@ -2,14 +2,16 @@ import { expect, test } from "vitest";
 import { HOST_CAPABILITY } from "./capabilities.js";
 import { COMMIT_AUTHOR, type CommitAuthor } from "./commit-author.js";
 import { KEEP_AWAKE, type KeepAwake } from "./keep-awake.js";
-import { APP_SETTING_SCHEMA, SETTING_SECTION, SETTINGS_PAGE } from "./schema.js";
+import { APP_SETTING_SCHEMA, SETTING_SECTION, SETTING_TIER, SETTINGS_PAGE } from "./schema.js";
 import {
+  APP_SETTING_DEFAULTS,
   describedSettings,
   type SettingsRowsInput,
   settingFromOption,
   settingRowsForPage,
   snapshotAccountPreferences,
 } from "./schema-access.js";
+import { tieredSettingOf } from "./setting-tiers.js";
 import { SOUND_WHEN, type SoundWhen } from "./sound-when.js";
 import { settingsView } from "./testing.js";
 import { tipsSeenFrom, tipsSeenWith } from "./tips.js";
@@ -134,4 +136,16 @@ test("Commit author offers two choices, and a member holding a dropped one still
   ]);
   expect(pickerOf(COMMIT_AUTHOR.APP)?.value).toBe(COMMIT_AUTHOR.APP);
   expect(offered(COMMIT_AUTHOR.APP)).toEqual(["You, Vespin co-author", "You", "Vespin"]);
+});
+
+test("managersPickModel defaults to on, renders bespoke under Model, and is an ask-tier preference setting", () => {
+  expect(APP_SETTING_DEFAULTS.managersPickModel).toBe(true);
+  expect(
+    settingRowsForPage(SETTINGS_PAGE.AGENTS, SETTING_SECTION.AGENT_PREFERENCES, {
+      settings: settingsView(),
+      accountDrawn: true,
+      capabilities: [],
+    }).some((row) => row.field === "managersPickModel"),
+  ).toBe(false);
+  expect(tieredSettingOf("managersPickModel")?.tier).toBe(SETTING_TIER.ASK);
 });

@@ -11,7 +11,7 @@ import { readTaskHeader } from "@repo/database/models/task-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import { TOOL_GATEWAY } from "@repo/features/agent-tools";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
-import { githubWakesOffFrom, workingStyleFrom } from "@repo/settings";
+import { APP_SETTING_DEFAULTS, githubWakesOffFrom, workingStyleFrom } from "@repo/settings";
 import { Effect, Layer, Option } from "effect";
 import { deploymentOrigin } from "../../deployment-origin.js";
 import { logStoreFailure } from "../../http/store-failure.js";
@@ -149,6 +149,9 @@ export const coderInstructionsWith = <R>(
 
     const workingStyle = workingStyleFrom(preferences?.preferences.workingStyle);
 
+    const managersPickModel =
+      preferences?.preferences.managersPickModel ?? APP_SETTING_DEFAULTS.managersPickModel;
+
     const text = agentCoderInstructions(agent, {
       authorship,
       workspace,
@@ -163,6 +166,8 @@ export const coderInstructionsWith = <R>(
       rules: rules.map((rule) => rule.text),
       wakesOff: githubWakesOffFrom(preferences?.preferences.githubWakesOff),
       workingStyle,
+      defaultModel: preferences?.agent,
+      managersPickModel,
     });
 
     const launched: LaunchInstructions = { text, held: { rules, workingStyle } };

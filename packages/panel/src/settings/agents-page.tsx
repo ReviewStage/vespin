@@ -34,6 +34,8 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords, SIGNED_OUT_WORDS } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
+  APP_SETTING_DEFAULTS,
+  APP_SETTING_ID,
   APP_SETTING_SCHEMA,
   type AppSettingField,
   isPermissionMode,
@@ -41,6 +43,7 @@ import {
   SETTINGS_PAGE as SCHEMA_SETTINGS_PAGE,
   SETTING_SECTION,
   type SettingsRowsInput,
+  settingLabel,
   WORKING_STYLE,
   type WorkingStyle,
 } from "@repo/settings";
@@ -87,7 +90,7 @@ import { useOpenLink } from "../tasks/use-open-link.js";
 import { AgentAuthSection } from "./agent-auth-section.js";
 import { ReadFailed } from "./marks.js";
 import { PickerRow } from "./picker-row.js";
-import { type RowWrite, rowWrite } from "./row-write.js";
+import { type RowWrite, rowWrite, useSettingRowWrite } from "./row-write.js";
 import { SchemaSettingRows } from "./schema-rows.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { SwitchRow } from "./switch-row.js";
@@ -109,6 +112,9 @@ const FAST_ACCESS_WORD = "Request access";
 
 const PROVIDERS_CAPTION = "Plans and API keys are used in the order listed.";
 
+const MANAGERS_PICK_MODEL_LABEL =
+  settingLabel("managersPickModel") ?? "Let Managers pick another model";
+
 function choiceRefused<Answer extends object>(answer: Answer): string | undefined {
   return "failure" in answer ? PAGE_LINE.WRITE_FAILED : undefined;
 }
@@ -129,12 +135,14 @@ function DefaultRows({
   ownKeys,
   modelsRetrying,
   onRetryModels,
+  view,
 }: {
   choice: ModelChoice;
   models: readonly CatalogModel[] | undefined;
   ownKeys: ReadonlyMap<ModelProvider, ProviderKeyStatus>;
   modelsRetrying: boolean;
   onRetryModels: () => void;
+  view: SettingsRowsInput | undefined;
 }): React.JSX.Element {
   const modelWrite = choiceWrite(useMutation(actMutation(ACT_KIND.AGENTS_DEFAULT_WRITE)));
   const effortWrite = choiceWrite(useMutation(actMutation(ACT_KIND.AGENTS_DEFAULT_WRITE)));
@@ -142,6 +150,12 @@ function DefaultRows({
   const contextWrite = choiceWrite(useMutation(actMutation(ACT_KIND.AGENTS_DEFAULT_WRITE)));
 
   const fastMutation = useMutation(actMutation(ACT_KIND.AGENTS_DEFAULT_WRITE));
+
+  const managersPickWrite = useSettingRowWrite(
+    "managersPickModel",
+    (enabled: boolean) => enabled,
+    (value) => value === true,
+  );
 
   const listed = models?.find((model) => model.id === choice.model);
   const remedy = useRepositoryRemedy();
@@ -209,6 +223,15 @@ function DefaultRows({
           modelWrite.run(choiceAt(choiceModelId(picked, read.speed)));
         }}
       />
+      {view === undefined ? null : (
+        <SwitchRow
+          anchor={APP_SETTING_ID.MANAGERS_PICK_MODEL}
+          label={MANAGERS_PICK_MODEL_LABEL}
+          labelReplayUnmasked
+          checked={view.settings.managersPickModel ?? APP_SETTING_DEFAULTS.managersPickModel}
+          write={managersPickWrite}
+        />
+      )}
       {base?.ultrafast !== undefined ? (
         <SettingsRow
           label={SPEED_LABEL}
@@ -372,6 +395,7 @@ function AgentsSection({
           ownKeys={ownKeys ?? new Map()}
           modelsRetrying={modelsRetrying}
           onRetryModels={onRetryModels}
+          view={view}
         />
       ) : drawn.failed ? (
         <ReadFailed

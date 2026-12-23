@@ -62,7 +62,7 @@ export const SETTING_ROWS = {
   BESPOKE: "bespoke",
 } as const;
 
-type SettingRows = (typeof SETTING_ROWS)[keyof typeof SETTING_ROWS];
+export type SettingRows = (typeof SETTING_ROWS)[keyof typeof SETTING_ROWS];
 
 export type StoredSettingValue = string | number | boolean | undefined;
 

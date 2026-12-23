@@ -34,6 +34,7 @@ type ResolvedSettingField =
   | "pullRequestOpen"
   | "commitAuthor"
   | "agentPermissionMode"
+  | "managersPickModel"
   | "workingStyle";
 
 export type AppSettingsView = Omit<StoredAppSettings, ResolvedSettingField> & {
@@ -66,6 +67,7 @@ export function appSettingsView(settings: AppSettings): AppSettingsView {
     commitAuthor: settings.stored.commitAuthor ?? APP_SETTING_DEFAULTS.commitAuthor,
     agentPermissionMode:
       settings.stored.agentPermissionMode ?? APP_SETTING_DEFAULTS.agentPermissionMode,
+    managersPickModel: settings.stored.managersPickModel ?? APP_SETTING_DEFAULTS.managersPickModel,
     workingStyle: settings.stored.workingStyle ?? APP_SETTING_DEFAULTS.workingStyle,
   };
 }

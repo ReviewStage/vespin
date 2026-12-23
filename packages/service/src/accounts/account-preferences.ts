@@ -66,6 +66,7 @@ const PLAIN_PREFERENCE_FIELDS = [
   "agentEnter",
   "commitAuthor",
   "agentPermissionMode",
+  "managersPickModel",
   "workingStyle",
   "setupFinished",
   "setupPlace",
