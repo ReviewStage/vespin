@@ -2,11 +2,11 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { readPageById } from "@repo/database/models/task-pages";
 import { decodeMention, homeLinksIn, MENTION_KIND } from "@repo/features/mention-link";
 import { PAGE_FILE_EXTENSION, pageFileStem } from "@repo/features/page-wire";
+import { standalonePageDocument } from "@repo/features/standalone-page-document";
 import { Effect, Option } from "effect";
 import { type AnswerReach, seesPageOf } from "../agents/answer-reach.js";
 import { SANDBOX_DOOR_MAX_BYTES } from "../agents/workspace-mcp/sandbox-door.js";
 import { logStoreFailure } from "../http/store-failure.js";
-import { standalonePageDocument } from "../pages/standalone-page-document.js";
 import type { SlackUpload } from "./slack-bot.js";
 
 const MAX_PAGE_FILES = 10;

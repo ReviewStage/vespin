@@ -1,13 +1,13 @@
 import { BRAND_PALETTE } from "@repo/brand";
-import { doctypeEnd } from "@repo/features/page-find";
-import { PAGE_DOCUMENT_CONTENT_SECURITY_POLICY } from "@repo/features/page-policy";
+import { doctypeEnd } from "./page-find.js";
+import { PAGE_DOCUMENT_CONTENT_SECURITY_POLICY } from "./page-policy.js";
 import {
   PAGE_DEFAULT_STYLES,
   PAGE_THEME_VARIABLE,
   PAGE_WIDE_CLASS,
   type PageThemeVariable,
-} from "@repo/features/page-theme";
-import { escapeHtml } from "@repo/features/text-escape";
+} from "./page-theme.js";
+import { escapeHtml } from "./text-escape.js";
 
 const CHART_INKS = ["#008d7d", "#9f00f4", "#279141", "#e4106e", "#8f8f8f"] as const;
 

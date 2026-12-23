@@ -35,6 +35,7 @@ import {
   pageZoomWords,
 } from "@repo/features/page-zoom";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { standalonePageDocument } from "@repo/features/standalone-page-document";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { CodeLines, TasksPageSourceAnswer } from "@repo/features/tasks-view";
 import { countWords, loadingWords, TERM } from "@repo/features/words";
@@ -636,7 +637,10 @@ function useSourceActions(place: PagePlace, page: PageLine, version: number): Me
       icon: <DownloadIcon />,
       onSelect: () =>
         void withSource((text) =>
-          saveText(`${pageFileStem(page.title)}${PAGE_FILE_EXTENSION}`, text),
+          saveText(
+            `${pageFileStem(page.title)}${PAGE_FILE_EXTENSION}`,
+            standalonePageDocument(page.title, text),
+          ),
         ),
     },
   ];

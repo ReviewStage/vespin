@@ -305,6 +305,7 @@
     "./product-name": "./src/product-name.js",
     "./models-wire": "./src/models-wire.js",
     "./page-wire": "./src/page-wire.js",
+    "./standalone-page-document": "./src/standalone-page-document.js",
     "./picture-wire": "./src/picture-wire.js",
     "./pill-words": "./src/pill-words.js",
     "./function-duration-limit": "./src/function-duration-limit.js",
@@ -549,6 +550,7 @@
   },
   "dependencies": {
     "@repo/agent-runner": "workspace:*",
+    "@repo/brand": "workspace:*",
     "@repo/runtime": "workspace:*",
     "@repo/sync": "workspace:*",
     "@repo/wire": "workspace:*",

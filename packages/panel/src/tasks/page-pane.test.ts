@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { standalonePageDocument } from "@repo/features/standalone-page-document";
 import { TASK_CALL_FAILURE } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { act, createElement } from "react";
@@ -87,7 +88,7 @@ async function press(label: string): Promise<void> {
   await settleQueries();
 }
 
-test("From the page's preview, its menu copies and downloads the source of the version shown", async () => {
+test("From the page's preview, its menu copies the shown version's source and downloads it as the styled page Slack attaches", async () => {
   const { copied, saved } = await mountPage();
   const source = "<h1>First</h1>\n\n<p>Ship it.</p>";
 
@@ -98,7 +99,9 @@ test("From the page's preview, its menu copies and downloads the source of the v
 
   await press("Page actions");
   await press("Download HTML");
-  expect(saved).toEqual([{ name: "q3-plan-what-s-next.html", text: source }]);
+  expect(saved).toEqual([
+    { name: "q3-plan-what-s-next.html", text: standalonePageDocument(PAGE.title, source) },
+  ]);
 });
 
 test("A download whose source cannot be read says so and saves nothing", async () => {
