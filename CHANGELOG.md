@@ -4,6 +4,28 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.70.0 — 2026-12-23
+
+### Integrations for each workspace
+
+Integrations now belong to each workspace and sit under it in Settings, and
+agents use only their own workspace's accounts. Your connected accounts stay in
+the workspace where you last started an agent; connect them again in any other.
+
+[#15727](https://github.com/ReviewStage/vespin/pull/15727)
+
+### Improvements
+
+- Set whether agents use a skill on their own in its `SKILL.md`, not the form
+  ([#16066](https://github.com/ReviewStage/vespin/pull/16066))
+
+### Fixes
+
+- Fixed new replies showing late on pinned threads and Inbox thread cards
+  ([#16067](https://github.com/ReviewStage/vespin/pull/16067))
+- Fixed some messages to agents never arriving and failing after 10 minutes
+  ([#16068](https://github.com/ReviewStage/vespin/pull/16068))
+
 ## 0.69.0 — 2026-12-23
 
 ### Agent settings for each workspace
