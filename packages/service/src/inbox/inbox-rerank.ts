@@ -1,40 +1,16 @@
-import type { DatabaseServices } from "@repo/database/core/query";
 import { readAgent } from "@repo/database/models/agent-store";
-import {
-  chiefOfStaffOf,
-  membershipServedBy,
-  type WorkspaceMembership,
-} from "@repo/database/models/chief-of-staff";
-import { armDueCheck, DUE_CHECK_KIND } from "@repo/database/models/due-checks";
+import { chiefOfStaffOf, type WorkspaceMembership } from "@repo/database/models/chief-of-staff";
 import { APP_LINE_METADATA, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import { Clock, Context, Duration, Effect, Option } from "effect";
-import { SqlClient } from "effect/sql";
+import { Clock, Effect, Option } from "effect";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
-import {
-  DUE_CHECK_ACTED,
-  DUE_CHECK_SETTLED,
-  type DueCheckHandler,
-} from "../due-checks/due-check-handler.js";
+import { DUE_CHECK_SETTLED, type DueCheckHandler } from "../due-checks/due-check-handler.js";
 import { memberAsksUnranked } from "./inbox-store.js";
 
-const INBOX_RERANK = {
-  WINDOW: Duration.minutes(10),
-} as const;
-
-const RANK_KEY = {
-  WINDOW: "inbox-rank",
-  NOW: "inbox-rank-now",
-} as const;
-
-function rerankDueAt(now: number): number {
-  const window = Duration.toMillis(INBOX_RERANK.WINDOW);
-
-  return (Math.floor(now / window) + 1) * window;
-}
+const RANK_NOW_KEY = "inbox-rank-now";
 
 function rankText(unranked: number): string {
   const asks = unranked === 1 ? "1 open ask is" : `${unranked} open asks are`;
@@ -79,24 +55,7 @@ const rankAsked = (membership: WorkspaceMembership, agentId: string, clientKey: 
     );
   }).pipe(Effect.annotateLogs({ agentId }));
 
-const outsideTransaction = <A, E>(work: Effect.Effect<A, E, DatabaseServices>) =>
-  Effect.flatMap(SqlClient.SqlClient, (client) =>
-    Effect.updateContext(work, (context: Context.Context<DatabaseServices>) =>
-      Context.omit(client.transactionService)(context),
-    ),
-  );
-
-export const inboxRerankArmed = (membership: WorkspaceMembership) =>
-  Effect.gen(function* () {
-    const chief = yield* chiefOfStaffOf(membership);
-
-    if (Option.isNone(chief)) return;
-    const now = yield* Clock.currentTimeMillis;
-
-    yield* outsideTransaction(
-      armDueCheck({ kind: DUE_CHECK_KIND.INBOX_RANK, id: chief.value, dueAt: rerankDueAt(now) }),
-    );
-  });
+export const inboxRerankArmed = (_membership: WorkspaceMembership) => Effect.void;
 
 export const inboxRankedNow = (membership: WorkspaceMembership) =>
   Effect.gen(function* () {
@@ -105,23 +64,10 @@ export const inboxRankedNow = (membership: WorkspaceMembership) =>
     if (Option.isNone(chief)) return false;
     const now = yield* Clock.currentTimeMillis;
 
-    return yield* rankAsked(membership, chief.value, `${RANK_KEY.NOW}:${chief.value}:${now}`);
+    return yield* rankAsked(membership, chief.value, `${RANK_NOW_KEY}:${chief.value}:${now}`);
   });
 
 export const inboxRankDueCheck: DueCheckHandler = {
-  handle: (agentId, dueAt) =>
-    Effect.gen(function* () {
-      const membership = yield* membershipServedBy(agentId);
-
-      if (Option.isNone(membership)) return DUE_CHECK_SETTLED;
-
-      const asked = yield* rankAsked(
-        membership.value,
-        agentId,
-        `${RANK_KEY.WINDOW}:${agentId}:${dueAt}`,
-      );
-
-      return asked ? DUE_CHECK_ACTED : DUE_CHECK_SETTLED;
-    }),
+  handle: () => Effect.succeed(DUE_CHECK_SETTLED),
   overdue: () => Effect.succeed([]),
 };
