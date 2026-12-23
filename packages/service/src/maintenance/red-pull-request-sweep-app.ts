@@ -202,9 +202,15 @@ const sweptRedPullRequests = /* @__PURE__ */ Effect.fn("web/sweptRedPullRequests
     new Date(now - Duration.toMillis(RED_PULL_REQUEST_SWEEP.KEEP_NOTICES_FOR)),
   );
 
-  const candidates = groupedPerPullRequest(
-    yield* redPullRequestCandidates(at, RED_PULL_REQUEST_SWEEP.CANDIDATES_PER_RUN),
-  );
+  const rows = yield* redPullRequestCandidates(at, RED_PULL_REQUEST_SWEEP.CANDIDATES_PER_RUN);
+
+  if (rows.length === RED_PULL_REQUEST_SWEEP.CANDIDATES_PER_RUN) {
+    yield* Effect.logWarning(
+      `the red pull request sweep was full at ${rows.length} rows, so some pull requests may have been left out`,
+    );
+  }
+
+  const candidates = groupedPerPullRequest(rows);
 
   const reads = yield* Effect.forEach(candidates, readThroughAny, {
     concurrency: RED_PULL_REQUEST_SWEEP.READ_CONCURRENCY,
