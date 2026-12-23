@@ -46,6 +46,7 @@ import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { ANY_LAUNCH } from "@repo/database/models/runner-line-store";
 import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
+import { updateTask } from "@repo/database/models/task-store";
 import { turnsWaitingOnDevice } from "@repo/database/models/turn-state";
 import { setInstallScript } from "@repo/database/models/workspace-sandbox-script-store";
 import { recordWorkspaceSeed, workspaceSeedOf } from "@repo/database/models/workspace-seeds";
@@ -71,6 +72,7 @@ import {
 } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import {
+  AGENT_ARCHIVER,
   AGENT_FAILURE,
   AGENT_KIND,
   AGENT_MACHINE,
@@ -89,6 +91,7 @@ import {
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { SANDBOX_REQUEST_KIND } from "@repo/features/sandbox-request-wire";
+import { TASK_STATUS } from "@repo/features/task-wire";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import {
   ImageNotReady,
@@ -145,6 +148,7 @@ import { expect } from "vitest";
 import { MESSAGE_AUTHOR, TURN_FAILURE, TURN_STATUS } from "../../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { keptAfterResponse } from "../../http/after-response.js";
+import { SlackBot, slackBotOver } from "../../slack/slack-bot.js";
 import {
   BLOB_STORE_FAILURE,
   BLOB_STORE_OPERATION,
@@ -187,7 +191,7 @@ import {
   runnerTook,
 } from "../../testing/runner-sandbox-fake.js";
 import { sandboxesMovedTo } from "../../workspace-sandbox-size/workspace-sandbox-size.js";
-import { changedAgent } from "../agent-change.js";
+import { changedAgent, doneTaskArchive } from "../agent-change.js";
 import { AgentRepositoryCopies } from "../agent-repository-copy.js";
 import { openAgentSandbox, withRecordedSandbox } from "../agent-sandbox-open.js";
 import { STORED_FILE_OPTION } from "../attached-files.js";
@@ -232,6 +236,7 @@ import {
 } from "./runner-sessions.js";
 import { NativeAgentSessions, routedSessions, TURN_HANDOVER } from "./runtime-sessions.js";
 import { putAwayIdleSandboxes } from "./sandbox-put-away.js";
+import { settledTurnListener } from "./settled-turns.js";
 import { agentFailureOf, HOST_VM_AWAY_DETAIL } from "./status.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 import { TURN_SENT, TurnQueue, type TurnQueueService } from "./turn-delivery.js";
@@ -4614,5 +4619,60 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         expect(api.sandboxes.map(({ deleted }) => deleted)).toEqual([true, false]);
         expect(owned.userId).toBe(heir);
       }),
+  );
+
+  it.effect("a done task's agent is archived once a Stop its runner ignored is forced", () =>
+    Effect.gen(function* () {
+      const api = runnerSandboxApi();
+      const { userId, agent } = yield* openAgent;
+      const { conversationId, taskId } = agent;
+      assert.ok(taskId !== null);
+
+      const reach = Layer.merge(services(api), Layer.succeed(SlackBot, slackBotOver(undefined)));
+
+      const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+        Effect.provide(Layer.merge(reach, settledTurnListener.pipe(Layer.provide(reach)))),
+      );
+
+      const opened = yield* deliveredOpen(
+        sessions,
+        yield* writtenLine(agent, "Fix the invitations."),
+      );
+
+      assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+      yield* runnerTook(agent.id);
+      const turn = (yield* latestTurnsOfReached([conversationId])).get(conversationId);
+      assert.ok(turn !== undefined);
+
+      yield* updateTask(
+        userId,
+        taskId,
+        { status: TASK_STATUS.DONE },
+        undefined,
+        doneTaskArchive({ by: AGENT_ARCHIVER.MEMBER, userId }, new Set()),
+      );
+      const working = Option.getOrThrow(yield* readAgent(userId, agent.id)).archivedAt;
+
+      const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+      yield* writer.requestTurnCancel(
+        { userId, conversationId },
+        { turnId: turn.id, at: new Date(yield* Clock.currentTimeMillis) },
+      );
+
+      const after = keptAfterResponse();
+
+      const canceled = yield* sessions
+        .cancel(opened.sessionId, turn.id)
+        .pipe(Effect.provide(after.layer));
+
+      const forced = yield* Effect.forkChild(after.run);
+      yield* TestClock.adjust(CODER.STOP_CONFIRM);
+      yield* Fiber.join(forced);
+      yield* Effect.repeat(after.run, { times: 1 });
+
+      expect(canceled.outcome).toBe(SESSION_CANCEL_OUTCOME.ACCEPTED);
+      expect(working).toBeNull();
+      expect(Option.getOrThrow(yield* readAgent(userId, agent.id)).archivedAt).not.toBeNull();
+    }),
   );
 });

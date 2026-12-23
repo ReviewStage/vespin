@@ -98,7 +98,7 @@ import {
 import { isDataException, logStoreFailure, storeFailureWords } from "../../http/store-failure.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
 import { ANY_METHOD, type WebRoutes } from "../../route.js";
-import { reopenTaskForWork, settleTaskAfterTurn } from "../../tasks/task-finish.js";
+import { reopenTaskForWork } from "../../tasks/task-finish.js";
 import { turnAccountNames } from "../agent-runtime/servers.js";
 import { withPlacedRecordedSandbox } from "../agent-sandbox-open.js";
 import {
@@ -1273,10 +1273,6 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
 
   if (applied.turns.started && taskId !== null) {
     yield* reopenTaskForWork(target.userId, taskId);
-  }
-
-  if (applied.turns.ended && taskId !== null) {
-    yield* settleTaskAfterTurn(target.userId, taskId, agent.value.id);
   }
 
   if (title !== undefined && (applied.turns.started || applied.turns.ended)) {
