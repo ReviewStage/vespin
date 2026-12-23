@@ -15,6 +15,12 @@ import { SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
 import { MEMORY_CALL, type MemoryCommand, memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
 import {
+  HTTP_STATUS,
+  jsonResponse,
+  type RecordedRequest,
+  recordingHttpClient,
+} from "@repo/wire/testing";
+import {
   Cause,
   Clock,
   Deferred,
@@ -29,6 +35,7 @@ import {
 } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
+import { expect } from "vitest";
 import type { AgentBaseSeam } from "../agents/coder-host/agent-image.js";
 import { deploymentSandboxLayer } from "../agents/deployment-sandboxes.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
@@ -58,6 +65,14 @@ const AGY_PATH = {
 
 const TOKEN_FILE = '{"access_token":"ya29.test-access","refresh_token":"1//test-refresh"}';
 const AUTH_STATE_FILE = '{"authMethod":"oauth-personal"}';
+const GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v2/userinfo";
+
+function jwtWithPayload(payload: { readonly email?: string }): string {
+  const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" })).toString("base64url");
+  const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
+
+  return `${header}.${body}.signature`;
+}
 
 const ENVIRONMENT: HostedEnvironmentValues = {
   posthogPersonalApiKey: undefined,
@@ -85,7 +100,10 @@ const countedRejections = (userId: string) =>
 const loginCommand = (commands: readonly MemoryCommand[]) =>
   commands.find((command) => command.detached);
 
-const agySandbox = (agy: { writesLogin: boolean }, starts: boolean) => {
+const agySandbox = (
+  agy: { writesLogin: boolean; tokenFile: string; authStateFile: string },
+  starts: boolean,
+) => {
   const sandbox = memorySandbox({
     refuse: (call) =>
       call === MEMORY_CALL.START && !starts ? { message: "the box ran nothing" } : undefined,
@@ -102,7 +120,7 @@ const agySandbox = (agy: { writesLogin: boolean }, starts: boolean) => {
       ) {
         const lines =
           coded && agy.writesLogin
-            ? [TOKEN_FILE, AUTH_STATE_FILE].map((file) => Buffer.from(file).toString("base64"))
+            ? [agy.tokenFile, agy.authStateFile].map((file) => Buffer.from(file).toString("base64"))
             : ["", ""];
 
         return { exitCode: 0, stdout: `${lines.join("\n")}\n`, stderr: "" };
@@ -132,7 +150,13 @@ const baseRebuiltWhenGone: AgentBaseSeam = (create) =>
 const baseRefused: AgentBaseSeam = () =>
   Effect.fail(new SandboxUnavailable({ retryable: true, detail: BASE_REFUSED }));
 
-const openAccounts = (writesLogin = true, starts = true, agentBase = baseGiven) =>
+const openAccounts = (
+  writesLogin = true,
+  starts = true,
+  agentBase = baseGiven,
+  userinfo: (request: RecordedRequest) => Response | Promise<Response> = () =>
+    jsonResponse({ email: "alice@example.com" }),
+) =>
   Effect.gen(function* () {
     const db = yield* Database;
     const [owner, other] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
@@ -156,8 +180,9 @@ const openAccounts = (writesLogin = true, starts = true, agentBase = baseGiven) 
       });
     }
 
-    const agy = { writesLogin };
+    const agy = { writesLogin, tokenFile: TOKEN_FILE, authStateFile: AUTH_STATE_FILE };
     const sandbox = agySandbox(agy, starts);
+    const http = recordingHttpClient(userinfo);
     const deferred = keptAfterResponse();
     const logged: string[] = [];
 
@@ -188,6 +213,7 @@ const openAccounts = (writesLogin = true, starts = true, agentBase = baseGiven) 
           Layer.succeed(Clock.Clock, yield* Clock.Clock),
           Layer.succeed(HostedEnvironment, ENVIRONMENT),
           sandboxes,
+          http.layer,
           ANALYTICS.layer,
           Logger.layer([recorder]),
           later ? deferred.layer : Layer.empty,
@@ -210,7 +236,7 @@ const openAccounts = (writesLogin = true, starts = true, agentBase = baseGiven) 
         return { status: response.status, body: answered, text };
       });
 
-    return { owner, other, workspace, sandbox, agy, ask, logged, deferred };
+    return { owner, other, workspace, sandbox, agy, http, ask, logged, deferred };
   });
 
 const waitedOut = <A, E, R>(asked: Effect.Effect<A, E, R>) =>
@@ -580,5 +606,112 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
       );
       assert.deepEqual(sandbox.state.made, []);
     }),
+  );
+
+  it.effect(
+    "reads the Google account email from authState or token id_token without calling userinfo",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspace, agy, http, ask } = yield* openAccounts();
+        agy.tokenFile = JSON.stringify({
+          access_token: "ya29.jwt-access",
+          refresh_token: "1//jwt-refresh",
+          id_token: jwtWithPayload({ email: "from-jwt@example.com" }),
+        });
+
+        const firstLoginId = String((yield* ask(owner, PATH.START)).body.loginId);
+        const first = yield* ask(owner, PATH.CODE, { loginId: firstLoginId, code: CODE });
+
+        expect(first.body.outcome).toBe(GEMINI_PLAN_LOGIN.CONNECTED);
+        expect(http.requests).toHaveLength(0);
+
+        const [jwtRow] = yield* listProviderKeyRows(
+          owner,
+          workspace,
+          PROVIDER_KEY_KIND.GEMINI_PLAN,
+        );
+
+        expect(jwtRow?.accountEmail).toBe("from-jwt@example.com");
+        expect(first.text).toContain('"email":"from-jwt@example.com"');
+
+        agy.authStateFile = JSON.stringify({
+          authMethod: "oauth-personal",
+          email: "from-auth-state@example.com",
+        });
+
+        const secondLoginId = String((yield* ask(owner, PATH.START, { add: true })).body.loginId);
+        const second = yield* ask(owner, PATH.CODE, { loginId: secondLoginId, code: CODE });
+
+        expect(second.body.outcome).toBe(GEMINI_PLAN_LOGIN.CONNECTED);
+        expect(http.requests).toHaveLength(0);
+
+        const rows = yield* listProviderKeyRows(owner, workspace, PROVIDER_KEY_KIND.GEMINI_PLAN);
+        expect(rows.map((row) => row.accountEmail)).toEqual([
+          "from-jwt@example.com",
+          "from-auth-state@example.com",
+        ]);
+      }),
+  );
+
+  it.effect(
+    "falls back to Google userinfo for the account email and upserts when reconnecting the same email",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspace, http, ask } = yield* openAccounts();
+
+        const firstLoginId = String((yield* ask(owner, PATH.START)).body.loginId);
+        const first = yield* ask(owner, PATH.CODE, { loginId: firstLoginId, code: CODE });
+
+        expect(first.body.outcome).toBe(GEMINI_PLAN_LOGIN.CONNECTED);
+        expect(http.requests).toHaveLength(1);
+        expect(http.requests[0]?.url).toBe(GOOGLE_USERINFO_URL);
+        expect(http.requests[0]?.headers.get("authorization")).toBe("Bearer ya29.test-access");
+
+        const [initial] = yield* listProviderKeyRows(
+          owner,
+          workspace,
+          PROVIDER_KEY_KIND.GEMINI_PLAN,
+        );
+
+        expect(initial?.accountEmail).toBe("alice@example.com");
+        expect(first.text).toContain('"email":"alice@example.com"');
+
+        const secondLoginId = String((yield* ask(owner, PATH.START, { add: true })).body.loginId);
+        const second = yield* ask(owner, PATH.CODE, { loginId: secondLoginId, code: CODE });
+
+        expect(second.body.outcome).toBe(GEMINI_PLAN_LOGIN.CONNECTED);
+
+        const after = yield* listProviderKeyRows(owner, workspace, PROVIDER_KEY_KIND.GEMINI_PLAN);
+        expect(after).toHaveLength(1);
+        expect(after[0]?.id).toBe(initial?.id);
+        expect(after[0]?.accountEmail).toBe("alice@example.com");
+      }),
+  );
+
+  it.effect(
+    "keeps the login connected without an email when Google userinfo fails or returns no email",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspace, ask, logged } = yield* openAccounts(
+          true,
+          true,
+          baseGiven,
+          () => new Response("upstream failure", { status: HTTP_STATUS.SERVER_ERROR }),
+        );
+
+        const loginId = String((yield* ask(owner, PATH.START)).body.loginId);
+        const coded = yield* ask(owner, PATH.CODE, { loginId, code: CODE });
+
+        expect(coded.body.outcome).toBe(GEMINI_PLAN_LOGIN.CONNECTED);
+
+        const [row] = yield* listProviderKeyRows(owner, workspace, PROVIDER_KEY_KIND.GEMINI_PLAN);
+        expect(row?.accountEmail).toBeNull();
+
+        for (const secret of ["ya29.test-access", "1//test-refresh", CODE]) {
+          expect(coded.text).not.toContain(secret);
+          expect(logged.some((line) => line.includes(secret))).toBe(false);
+          expect(JSON.stringify(row)).not.toContain(secret);
+        }
+      }),
   );
 });
