@@ -184,13 +184,17 @@ const beforeNamed = /* @__PURE__ */ Effect.fnUntraced(function* (
   return seq;
 });
 
-const titledByModel = (parent: ConversationTarget) =>
-  Effect.map(listProviderKeyRows(parent.userId, PROVIDER_KEY_KIND.API_KEY), (rows) =>
+const titledByModel = (parent: ConversationTarget, workspaceId: string) =>
+  Effect.map(listProviderKeyRows(parent.userId, workspaceId, PROVIDER_KEY_KIND.API_KEY), (rows) =>
     rows.some((row) => row.baseUrl === null),
   );
 
-function titleAwaitedOf(parent: ConversationTarget, childConversationId?: string): TitleAwaited {
-  return Effect.flatMap(titledByModel(parent), (byModel) =>
+function titleAwaitedOf(
+  parent: ConversationTarget,
+  workspaceId: string,
+  childConversationId?: string,
+): TitleAwaited {
+  return Effect.flatMap(titledByModel(parent, workspaceId), (byModel) =>
     byModel ? titleMayLand(parent, childConversationId) : NO_TITLE_AWAITED,
   );
 }
@@ -235,8 +239,12 @@ const partAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   return answer;
 });
 
-function titleEdgeOf(parent: ConversationTarget, childConversationId?: string): TitleEdge {
-  return Effect.flatMap(titledByModel(parent), (byModel) =>
+function titleEdgeOf(
+  parent: ConversationTarget,
+  workspaceId: string,
+  childConversationId?: string,
+): TitleEdge {
+  return Effect.flatMap(titledByModel(parent, workspaceId), (byModel) =>
     byModel ? titleWindowEdge(parent, childConversationId) : NO_TITLE_EDGE,
   );
 }
@@ -418,7 +426,7 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
     agent: held.agent.effect(function* ({ input, context }) {
       const after = (yield* cursorNamed(input.after)) ?? AGENT_CURSOR_START;
       const { agent, target } = yield* reachedAgent(context.userId, input.id);
-      const titleAwaited = titleAwaitedOf(target);
+      const titleAwaited = titleAwaitedOf(target, agent.organizationId);
       const cursor = cursorOfWire(after);
       const standing = { createdAt: agent.createdAt, blank: startedBlank(agent) };
       const rewound = yield* hostedStoreOrUnavailable(readRewoundRevision(target));
@@ -434,7 +442,7 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
                 standing,
                 agent,
                 titleAwaited,
-                titleEdgeOf(target),
+                titleEdgeOf(target, agent.organizationId),
               ),
             )
           : {
@@ -446,7 +454,7 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
                   standing,
                   agent,
                   titleAwaited,
-                  titleEdgeOf(target),
+                  titleEdgeOf(target, agent.organizationId),
                 ),
               ),
               holds: undefined,
@@ -1003,7 +1011,7 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
         );
       }
 
-      const titleAwaited = titleAwaitedOf(target, conversationId);
+      const titleAwaited = titleAwaitedOf(target, agent.organizationId, conversationId);
       const worker = { userId: agent.userId, conversationId };
       const cursor = cursorOfWire(after);
       const started = { createdAt: read.delegation.createdAt };
@@ -1017,7 +1025,7 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
               started,
               undefined,
               titleAwaited,
-              titleEdgeOf(target, conversationId),
+              titleEdgeOf(target, agent.organizationId, conversationId),
             ),
           )
         : {
@@ -1029,7 +1037,7 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
                 started,
                 undefined,
                 titleAwaited,
-                titleEdgeOf(target, conversationId),
+                titleEdgeOf(target, agent.organizationId, conversationId),
               ),
             ),
             holds: undefined,

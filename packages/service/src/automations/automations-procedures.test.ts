@@ -244,14 +244,16 @@ function readAnswer<S extends Schema.ConstraintDecoder<unknown>>(
 
 const openAccounts = Effect.gen(function* () {
   const owner = yield* openGithubUser();
-  yield* connectAgentApiKeys(owner);
   const other = yield* openGithubUser();
-  yield* connectAgentApiKeys(other);
 
   const task = yield* startTask(owner, {
     name: "Issue triage",
     repository: `${RELAY.owner}/${RELAY.name}`,
   });
+
+  yield* connectAgentApiKeys(owner);
+  yield* openWorkspace(other);
+  yield* connectAgentApiKeys(other);
 
   const installation = INSTALLATIONS[installationsConnected++];
   assert.ok(installation);
@@ -1066,11 +1068,11 @@ it.layer(getTestDB())("the automation routes", (it) => {
       Effect.gen(function* () {
         const { owner, task } = yield* openAccounts;
         const member = yield* openGithubUser();
-        yield* connectAgentApiKeys(member);
         const admin = yield* openGithubUser();
-        yield* connectAgentApiKeys(admin);
         yield* joinWorkspace(task.workspaceId, member, WORKSPACE_ROLE.MEMBER);
         yield* joinWorkspace(task.workspaceId, admin, WORKSPACE_ROLE.MEMBER);
+        yield* connectAgentApiKeys(member);
+        yield* connectAgentApiKeys(admin);
         yield* Database.use((db) =>
           db
             .update(memberTable)
@@ -1133,8 +1135,8 @@ it.layer(getTestDB())("the automation routes", (it) => {
       Effect.gen(function* () {
         const { owner, task } = yield* openAccounts;
         const member = yield* openGithubUser();
-        yield* connectAgentApiKeys(member);
         yield* joinWorkspace(task.workspaceId, member, WORKSPACE_ROLE.MEMBER);
+        yield* connectAgentApiKeys(member);
 
         const { ask } = yield* standing(
           new Map([

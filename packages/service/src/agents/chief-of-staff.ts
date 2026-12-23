@@ -125,8 +125,13 @@ const madeChiefOfStaff = (membership: WorkspaceMembership) =>
       return Option.none<string>();
     }
 
-    const keys = yield* listAccountProviderKeyRows(membership.userId);
-    const unconnected = yield* unconnectedProviders(membership.userId, keys);
+    const keys = yield* listAccountProviderKeyRows(membership.userId, membership.workspaceId);
+
+    const unconnected = yield* unconnectedProviders(
+      membership.userId,
+      membership.workspaceId,
+      keys,
+    );
 
     const connected = new Set<string>(
       Object.values(MODEL_PROVIDER).filter((provider) => !unconnected.has(provider)),

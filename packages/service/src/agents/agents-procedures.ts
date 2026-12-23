@@ -412,8 +412,8 @@ export function agentsProcedures(
     HostedEnvironment,
     (environment): SummaryModelOf =>
       seams.summaryModel ??
-      ((owner, chosen, effort) =>
-        productionSummaryModel(owner, chosen, effort).pipe(
+      ((owner, workspaceId, chosen, effort) =>
+        productionSummaryModel(owner, workspaceId, chosen, effort).pipe(
           Effect.provideService(HostedEnvironment, environment),
         )),
   );

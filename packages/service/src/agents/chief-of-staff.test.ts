@@ -48,7 +48,7 @@ const madeChief = Effect.gen(function* () {
   return { userId, workspaceId };
 });
 
-const geminiPlanSaved = (userId: string) => {
+const geminiPlanSaved = (userId: string, workspaceId: string) => {
   const sealed = sealGeminiPlan(
     Result.getOrThrow(parseKeyRing(AGENT_KEY_RING)),
     userId,
@@ -59,6 +59,7 @@ const geminiPlanSaved = (userId: string) => {
   return Effect.as(
     saveProviderKey(
       userId,
+      workspaceId,
       PROVIDER_KEY_PROVIDER.GOOGLE,
       PROVIDER_KEY_KIND.GEMINI_PLAN,
       sealed,
@@ -151,7 +152,7 @@ it.layer(services)("a new Chief of Staff", (it) => {
     Effect.gen(function* () {
       const { userId, workspaceId } = yield* madeChief;
 
-      yield* geminiPlanSaved(userId);
+      yield* geminiPlanSaved(userId, workspaceId);
 
       assert.deepEqual(yield* chiefChoice(userId, workspaceId), {
         model: "google/gemini-4-neon",
@@ -169,9 +170,10 @@ it.layer(services)("a new Chief of Staff", (it) => {
           agent: { model: "google/gemini-4-neon", effort: "high" },
         });
         yield* connectAgentApiKeys(userId, { providers: [PROVIDER_KEY_PROVIDER.ANTHROPIC] });
-        const plan = yield* geminiPlanSaved(userId);
+        const plan = yield* geminiPlanSaved(userId, workspaceId);
         yield* setProviderKeyStatus(
           userId,
+          workspaceId,
           PROVIDER_KEY_PROVIDER.GOOGLE,
           plan.sealedKey,
           PROVIDER_KEY_STATUS.INVALID,

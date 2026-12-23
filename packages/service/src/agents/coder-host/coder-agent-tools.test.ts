@@ -723,18 +723,17 @@ function tailMessageIds(read: WireRecord): readonly string[] {
 
 async function openWorkspaces() {
   const alice = await database.createUser();
-  await database.run(connectAgentApiKeys(alice));
   const bob = await database.createUser();
-  await database.run(connectAgentApiKeys(bob));
   const carol = await database.createUser();
-  await database.run(connectAgentApiKeys(carol));
 
   const invitations = await database.run(
     startTask(alice, { name: "Teammate invitations", repository: RELAY_FULL_NAME }),
   );
 
   const workspaceId = invitations.workspaceId;
+  await database.run(connectAgentApiKeys(alice));
   await database.run(joinWorkspace(workspaceId, bob));
+  await database.run(connectAgentApiKeys(bob));
 
   const billing = await database.run(
     createTask(bob, { organizationId: workspaceId, name: "Billing", repository: RELAY_FULL_NAME }),
@@ -747,6 +746,7 @@ async function openWorkspaces() {
   await database.run(archiveAgent(alice, archived.id, true));
 
   const elsewhere = await database.run(openWorkspace(carol));
+  await database.run(connectAgentApiKeys(carol));
   await database.run(joinWorkspace(elsewhere, alice));
 
   const elsewhereTask = await database.run(
@@ -760,11 +760,12 @@ async function openWorkspaces() {
   const otherWorkspaces = await agentOn(carol, elsewhereTask.id);
 
   const stranger = await database.createUser();
-  await database.run(connectAgentApiKeys(stranger));
 
   const strangersTask = await database.run(
     startTask(stranger, { name: "Stranger's plan", repository: RELAY_FULL_NAME }),
   );
+
+  await database.run(connectAgentApiKeys(stranger));
 
   const strangers = await agentOn(stranger, strangersTask.id);
 

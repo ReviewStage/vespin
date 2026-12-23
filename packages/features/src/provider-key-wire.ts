@@ -7,6 +7,7 @@ import {
 import { Schema as EffectSchema, Option, Predicate, SchemaTransformation } from "effect";
 import { MODEL_PROVIDER } from "./models-wire.js";
 import { countedNumber, wireUuidSchema } from "./service-wire.js";
+import { workspaceIdSchema } from "./task-wire.js";
 
 export const PROVIDER_KEY_PROVIDER = MODEL_PROVIDER;
 
@@ -218,7 +219,12 @@ export const PROVIDER_KEY_QUERY = {
   PROVIDER: "provider",
   KIND: "kind",
   SUBSCRIPTION_ID: "subscriptionId",
+  WORKSPACE_ID: "workspaceId",
 } as const;
+
+const keysWorkspaceField = { workspaceId: EffectSchema.optionalKey(workspaceIdSchema) };
+
+export const providerKeysRequestSchema = EffectSchema.Struct(keysWorkspaceField);
 
 const providerSchema = EffectSchema.Literals(Object.values(PROVIDER_KEY_PROVIDER));
 
@@ -587,6 +593,7 @@ export function gatewayTokenHint(revealed: string): string {
 }
 
 const providerKeySaveRequestFields = {
+  ...keysWorkspaceField,
   provider: providerSchema,
   kind: EffectSchema.optionalKey(providerKeyKindSchema),
   subscriptionId: EffectSchema.optionalKey(subscriptionIdSchema),
@@ -637,15 +644,18 @@ const subscriptionLabelSchema = EffectSchema.NullOr(
 );
 
 export const providerKeyResetCreditRequestSchema = EffectSchema.Struct({
+  ...keysWorkspaceField,
   subscriptionId: subscriptionIdSchema,
   idempotencyKey: wireUuidSchema,
 });
 
 export const planUsageRefreshRequestSchema = EffectSchema.Struct({
+  ...keysWorkspaceField,
   subscriptionId: subscriptionIdSchema,
 });
 
 export const subscriptionStopAtRequestSchema = EffectSchema.Struct({
+  ...keysWorkspaceField,
   subscriptionId: subscriptionIdSchema,
   stopAtPercent: EffectSchema.NullOr(
     EffectSchema.Int.check(
@@ -658,6 +668,7 @@ export const subscriptionStopAtRequestSchema = EffectSchema.Struct({
 });
 
 export const subscriptionLabelRequestSchema = EffectSchema.Struct({
+  ...keysWorkspaceField,
   provider: providerSchema,
   kind: providerKeyKindSchema,
   subscriptionId: subscriptionIdSchema,
@@ -665,6 +676,7 @@ export const subscriptionLabelRequestSchema = EffectSchema.Struct({
 });
 
 export const subscriptionOrderRequestSchema = EffectSchema.Struct({
+  ...keysWorkspaceField,
   provider: providerSchema,
   kind: providerKeyKindSchema,
   subscriptionIds: EffectSchema.Array(subscriptionIdSchema).check(
@@ -673,6 +685,7 @@ export const subscriptionOrderRequestSchema = EffectSchema.Struct({
 });
 
 export const providerKeyForAgentsRequestSchema = EffectSchema.Struct({
+  ...keysWorkspaceField,
   provider: providerSchema,
   kind: subscriptionKindSchema,
   subscriptionId: EffectSchema.optionalKey(subscriptionIdSchema),
@@ -722,6 +735,7 @@ export const chatGptDeviceStartAnswerSchema = EffectSchema.Struct({
 export type ChatGptDeviceStartAnswer = typeof chatGptDeviceStartAnswerSchema.Type;
 
 export const chatGptDeviceStartRequestSchema = EffectSchema.Struct({
+  ...keysWorkspaceField,
   add: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
@@ -802,6 +816,7 @@ export const geminiPlanLoginStartAnswerSchema = EffectSchema.Struct({
 export type GeminiPlanLoginStartAnswer = typeof geminiPlanLoginStartAnswerSchema.Type;
 
 export const geminiPlanLoginStartRequestSchema = EffectSchema.Struct({
+  ...keysWorkspaceField,
   add: EffectSchema.optionalKey(EffectSchema.Boolean),
   subscriptionId: EffectSchema.optionalKey(subscriptionIdSchema),
 });

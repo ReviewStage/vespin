@@ -8,7 +8,7 @@ import { queuedTurnOf } from "@repo/database/models/turn-state";
 import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { messages } from "@repo/database/schemas/storage";
-import { fakeWorkspaceSeams, startTask } from "@repo/database/testing";
+import { fakeWorkspaceSeams, openWorkspace, startTask } from "@repo/database/testing";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
 import { firstMessageParts } from "@repo/features/agent-replay";
 import {
@@ -756,13 +756,15 @@ export const openTask = (
   Effect.gen(function* () {
     const owner = yield* openGithubUser();
     const other = yield* otherAccount(options.otherToken);
-    yield* connectAgentApiKeys(owner);
-    yield* connectAgentApiKeys(other);
 
     const task = yield* startTask(owner, {
       name: "Teammate invitations",
       repository: options.repository === undefined ? RELAY_FULL_NAME : options.repository,
     });
+
+    yield* openWorkspace(other);
+    yield* connectAgentApiKeys(owner);
+    yield* connectAgentApiKeys(other);
 
     yield* saveDescriptionText(owner, task.id, SAVED);
     const installation = freshInstallation();

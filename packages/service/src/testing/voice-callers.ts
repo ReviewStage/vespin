@@ -16,6 +16,7 @@ import { eq } from "drizzle-orm";
 import { type Cause, Deferred, Effect, Layer, Queue, Redacted, Result, Stream } from "effect";
 import type { HostedEnvironmentValues } from "../environment.js";
 import { LIVE_SIDEBAND_EVENT, type LiveEvent, LiveSidebands } from "../voice/live-sideband.js";
+import { homeWorkspaceIdOf } from "./agent-credentials.js";
 
 export const LIVE_REPLAYED = 2;
 
@@ -59,8 +60,11 @@ export const openVoiceCaller = (options: { readonly key?: boolean; readonly name
       kind: PROVIDER_KEY_KIND.API_KEY,
     } as const;
 
+    const workspaceId = yield* openWorkspace(userId);
+
     yield* saveProviderKey(
       userId,
+      workspaceId,
       owner.provider,
       owner.kind,
       sealProviderKey(ring.success, owner, Redacted.make(VOICE_CALLER_KEY)),
@@ -136,7 +140,7 @@ export function fakeLiveSession(
 export const openVoiceCall = Effect.gen(function* () {
   const db = yield* Database;
   const callerId = yield* openVoiceCaller();
-  const workspaceId = yield* openWorkspace(callerId);
+  const workspaceId = yield* homeWorkspaceIdOf(callerId);
   const agentId = yield* openAgentOnOwnTask(callerId, workspaceId);
 
   const [agent] = yield* db

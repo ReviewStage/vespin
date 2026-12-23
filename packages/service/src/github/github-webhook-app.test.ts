@@ -358,12 +358,13 @@ function pullRequestDelivery(action: string, ref: string, number = 41) {
 const openAgent = (pull: PullRequestFixture, number = 41) =>
   Effect.gen(function* () {
     const owner = yield* openGithubUser();
-    yield* connectAgentApiKeys(owner);
 
     const task = yield* startTask(owner, {
       name: "Teammate invitations",
       repository: RELAY_FULL_NAME,
     });
+
+    yield* connectAgentApiKeys(owner);
 
     const installation = installationOfRelay();
     assert.equal(

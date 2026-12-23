@@ -93,6 +93,7 @@ const runnerTokenEndpoint = /* @__PURE__ */ Effect.fn("web/runnerTokenEndpoint")
   const access = yield* hostedStoreOrUnavailable(
     refreshChatGptAccess(
       target.userId,
+      agent.value.organizationId,
       ring.success,
       CODEX_TOKEN_MARGIN,
       codex.subscriptionId ?? undefined,

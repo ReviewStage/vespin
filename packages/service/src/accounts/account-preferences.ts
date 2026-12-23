@@ -7,6 +7,7 @@ import {
   accountWideWrite,
   WORKSPACE_PREFERENCE_KEYS,
 } from "@repo/database/models/account-store";
+import { homeWorkspaceOf } from "@repo/database/models/home-workspace";
 import type { TaskStoreFailure } from "@repo/database/models/task-store";
 import type { accountPreferencesWriteSchema } from "@repo/features/account-wire";
 import { contextWindowSchema } from "@repo/features/agent-wire";
@@ -68,6 +69,7 @@ export interface AccountPreferenceSeams {
   readCreatedAt: (userId: string) => AccountSeamEffect<Date | undefined>;
   accountFastOffer: (
     userId: string,
+    workspaceId: string,
   ) => Effect.Effect<AccountFastOffer, TaskStoreFailure, DatabaseServices | ModelCatalog>;
   writePreferences: (
     userId: string,
@@ -140,7 +142,10 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   const read = readModelChoice(value);
 
   if (Result.isFailure(read)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-  const fastOffer = yield* hostedStoreOrUnavailable(seams.accountFastOffer(userId));
+  const home = yield* hostedStoreOrUnavailable(homeWorkspaceOf(userId));
+
+  if (home === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  const fastOffer = yield* hostedStoreOrUnavailable(seams.accountFastOffer(userId, home));
 
   const catalog = yield* (yield* ModelCatalog).read;
 
@@ -148,13 +153,15 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const cursorPicked = providerModelOf(read.success.model)?.provider === MODEL_PROVIDER.CURSOR;
 
-  const cursorModels = cursorPicked ? yield* (yield* CursorModelCatalog).forAccount(userId) : [];
+  const cursorModels = cursorPicked
+    ? yield* (yield* CursorModelCatalog).forAccount(userId, home)
+    : [];
 
   const listed = withoutPersistent(
     withCursorModels(offeredToAccount(catalog, fastOffer), cursorModels),
   );
 
-  const offered = yield* hostedStoreOrUnavailable(markedRunnable(userId, listed));
+  const offered = yield* hostedStoreOrUnavailable(markedRunnable(userId, home, listed));
   const validated = validateModelChoice(offered, currentChoiceOf(listed, read.success));
 
   if (Result.isFailure(validated)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
@@ -162,7 +169,7 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   const standing = yield* snapshotAgent(userId, workspaceId, row);
 
   if (accepted.model === standing.model) return accepted;
-  const unconnected = yield* hostedStoreOrUnavailable(unconnectedProviders(userId));
+  const unconnected = yield* hostedStoreOrUnavailable(unconnectedProviders(userId, home));
   const provider = providerModelOf(accepted.model)?.provider;
 
   if (provider !== undefined && unconnected.has(provider)) {

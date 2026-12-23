@@ -12,8 +12,8 @@ export const workspaceMcpDoorSeams: Effect.Effect<AgentDoorSeams, never, HostedE
 
     return {
       writer: () => writer,
-      summaryModel: (owner, chosen, effort) =>
-        productionSummaryModel(owner, chosen, effort).pipe(
+      summaryModel: (owner, workspaceId, chosen, effort) =>
+        productionSummaryModel(owner, workspaceId, chosen, effort).pipe(
           Effect.provideService(HostedEnvironment, environment),
         ),
     };

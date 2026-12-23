@@ -17,6 +17,7 @@ const SettledSchema = Schema.Literals([
 const OwnerSchema = Schema.Struct({ userId: Schema.String, loginId: Schema.String });
 
 const LoginRowSchema = Schema.Struct({
+  organizationId: Schema.String,
   adds: Schema.Boolean,
   sealedCodes: Schema.NullOr(Schema.String),
   outcome: Schema.NullOr(SettledSchema),
@@ -34,6 +35,7 @@ const ownLogin = (owner: DeviceLoginOwner) =>
 const insertLogin = SqlSchema.void({
   Request: Schema.Struct({
     ...OwnerSchema.fields,
+    workspaceId: Schema.String,
     adds: Schema.Boolean,
     sealedCodes: Schema.String,
     expiresAt: Schema.Date,
@@ -43,6 +45,7 @@ const insertLogin = SqlSchema.void({
     Database.use((db) =>
       db.insert(accountChatGptDeviceLogin).values({
         loginId: write.loginId,
+        organizationId: write.workspaceId,
         userId: write.userId,
         adds: write.adds,
         sealedCodes: write.sealedCodes,
@@ -75,6 +78,7 @@ const lockLogin = SqlSchema.findAll({
     Database.use((db) =>
       db
         .select({
+          organizationId: accountChatGptDeviceLogin.organizationId,
           adds: accountChatGptDeviceLogin.adds,
           sealedCodes: accountChatGptDeviceLogin.sealedCodes,
           outcome: accountChatGptDeviceLogin.outcome,
@@ -105,6 +109,7 @@ const deleteLogin = SqlSchema.void({
 
 export function beginChatGptDeviceLogin(
   owner: DeviceLoginOwner,
+  workspaceId: string,
   sealedCodes: string,
   expiresAt: Date,
   now: Date,
@@ -112,7 +117,7 @@ export function beginChatGptDeviceLogin(
 ): TaskStoreEffect<void> {
   return Effect.andThen(
     deleteLapsed({ userId: owner.userId, now }),
-    insertLogin({ ...owner, adds, sealedCodes, expiresAt, now }),
+    insertLogin({ ...owner, workspaceId, adds, sealedCodes, expiresAt, now }),
   );
 }
 

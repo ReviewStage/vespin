@@ -271,7 +271,7 @@ export const accountModelPayers = /* @__PURE__ */ Effect.fnUntraced(function* (
   DatabaseServices | ModelCatalog
 > {
   const { choices, keys } = yield* modelChoicesRead(userId, workspaceId, undefined, persistent);
-  const payers = yield* hostedStoreOrUnavailable(providerPayerKinds(userId, keys));
+  const payers = yield* hostedStoreOrUnavailable(providerPayerKinds(userId, workspaceId, keys));
 
   return { choices, payers };
 });
@@ -297,21 +297,26 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
   const { preferences, keys, read } = yield* Effect.all(
     {
       preferences: hostedStoreOrUnavailable(readMemberPreferences(userId, workspaceId)),
-      keys: hostedStoreOrUnavailable(listAccountProviderKeyRows(userId)),
+      keys: hostedStoreOrUnavailable(listAccountProviderKeyRows(userId, workspaceId)),
       read: catalog.read,
     },
     { concurrency: READ_CONCURRENCY },
   );
 
-  const fastOffer = yield* hostedStoreOrUnavailable(accountFastOffer(userId, keys));
+  const fastOffer = yield* hostedStoreOrUnavailable(accountFastOffer(userId, workspaceId, keys));
 
   const cursorRead = cursorWanted(preferences?.agent);
 
-  const cursorModels = cursorRead ? yield* (yield* CursorModelCatalog).forAccount(userId) : [];
+  const cursorModels = cursorRead
+    ? yield* (yield* CursorModelCatalog).forAccount(userId, workspaceId)
+    : [];
 
   const accountListed = withCursorModels(offeredToAccount(read, fastOffer), cursorModels);
   const listed = persistent ? accountListed : withoutPersistent(accountListed);
-  const offered = yield* hostedStoreOrUnavailable(markedRunnable(userId, listed, keys));
+
+  const offered = yield* hostedStoreOrUnavailable(
+    markedRunnable(userId, workspaceId, listed, keys),
+  );
 
   const stored = preferences?.agent;
 
@@ -655,13 +660,14 @@ const starterOf = (ask: Pick<StartAsk, "startedBy" | "automationOrigin">) =>
 
 function startRuntimeOf(
   userId: string,
+  workspaceId: string,
   model: string,
   keys: AccountKeyRows,
   asked: SandboxedAgent & { readonly deviceId?: string | undefined },
 ) {
   if (!runsInSandbox(asked)) return localAgentRuntimeChoice(model);
 
-  return Effect.catch(placedRuntimeChoice(userId, model, keys, asked), (failure) => {
+  return Effect.catch(placedRuntimeChoice(userId, workspaceId, model, keys, asked), (failure) => {
     if (failure instanceof AgentCredentialMissing)
       return Effect.fail(credentialMissing(failure.provider));
 
@@ -1050,17 +1056,13 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
 
   const rules = takeoverRules(taken.from, ask);
   const inherited: Inherited = { from: taken.from, rules };
+  const workspaceId = yield* startWorkspaceOf(userId, ask, ask.landed);
 
   const { read, landing } = yield* landedInheriting(
     userId,
     ask,
     inherited,
-    acceptedChoiceRead(
-      userId,
-      yield* startWorkspaceOf(userId, ask, ask.landed),
-      rules.choice,
-      true,
-    ),
+    acceptedChoiceRead(userId, workspaceId, rules.choice, true),
     modelRuntimeOf,
     (fitter, noteFiles) => landingOf(userId, ask, fitter, noteFiles, ask.landed),
   );
@@ -1111,7 +1113,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
       ? yield* macDefaultChoice(userId, where.asked.deviceId, read.choice)
       : read.choice;
 
-  const runtime = yield* startRuntimeOf(userId, choice.model, keys, where.asked);
+  const runtime = yield* startRuntimeOf(userId, workspaceId, choice.model, keys, where.asked);
 
   const startingMode = startingPermissionMode(
     runtime.runtime,

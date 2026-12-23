@@ -639,13 +639,16 @@ function seedTurn(
   return clock.ago(turn.startedAgo, write);
 }
 
-function seededRuntime(userId: string, model: string) {
-  return Effect.catchTag(agentRuntimeChoice(userId, model), "AgentCredentialMissing", () =>
-    Effect.succeed({ runtime: CONVERSATION_RUNTIME.CLAUDE_CODE, payer: undefined }),
+function seededRuntime(userId: string, workspaceId: string, model: string) {
+  return Effect.catchTag(
+    agentRuntimeChoice(userId, workspaceId, model),
+    "AgentCredentialMissing",
+    () => Effect.succeed({ runtime: CONVERSATION_RUNTIME.CLAUDE_CODE, payer: undefined }),
   );
 }
 
 function seedAgent(
+  workspaceId: string,
   agent: DemoAgent,
   starter: Agent | undefined,
   place: DemoPlace,
@@ -653,7 +656,7 @@ function seedAgent(
 ) {
   return Effect.gen(function* () {
     const [first] = agent.turns;
-    const { runtime, payer } = yield* seededRuntime(first.from.id, agent.model);
+    const { runtime, payer } = yield* seededRuntime(first.from.id, workspaceId, agent.model);
 
     const started = yield* clock.ago(
       first.startedAgo,
@@ -721,7 +724,7 @@ function seedAgents(
     for (const agent of DEMO_AGENTS) {
       const starter = starterOf(agent);
       const starterRow = starter === undefined ? undefined : agents.get(starter);
-      const row = yield* seedAgent(agent, starterRow, place, clock);
+      const row = yield* seedAgent(workspaceId, agent, starterRow, place, clock);
       agents.set(agent, row);
       const origin = { actor: DESCRIPTION_ACTOR.AGENT, agentId: row.id } as const;
 
@@ -881,15 +884,30 @@ function sealedCredential(credential: DemoCredential, userId: string) {
   });
 }
 
-function seedCredential({
-  owner,
-  sealed,
-  hint,
-}: Effect.Success<ReturnType<typeof sealedCredential>>) {
+function seedCredential(
+  workspaceId: string,
+  { owner, sealed, hint }: Effect.Success<ReturnType<typeof sealedCredential>>,
+) {
   return Effect.gen(function* () {
     const now = yield* Effect.map(Clock.currentTimeMillis, (at) => new Date(at));
-    yield* saveProviderKey(owner.userId, owner.provider, owner.kind, sealed, hint, null, now);
-    const marked = yield* setProviderKeyForAgents(owner.userId, owner.provider, owner.kind, true);
+    yield* saveProviderKey(
+      owner.userId,
+      workspaceId,
+      owner.provider,
+      owner.kind,
+      sealed,
+      hint,
+      null,
+      now,
+    );
+
+    const marked = yield* setProviderKeyForAgents(
+      owner.userId,
+      workspaceId,
+      owner.provider,
+      owner.kind,
+      true,
+    );
 
     if (!marked) {
       return yield* Effect.fail(new DemoSeedRefused({ step: "the credential's mark for agents" }));
@@ -940,7 +958,7 @@ export function seedDemoWorld(
       seedTask(workspaceId, task, undefined, clock, key),
     );
 
-    if (Option.isSome(sealed)) yield* seedCredential(sealed.value);
+    if (Option.isSome(sealed)) yield* seedCredential(workspaceId, sealed.value);
     const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
     const { agents, madeIds } = yield* seedAgents(workspaceId, place, writer, clock, key);
     yield* seedThreads(agents, clock, key);

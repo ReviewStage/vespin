@@ -160,12 +160,13 @@ function defined<Value>(value: Value | null | undefined): Value {
 const openWebhookAutomation = (prompt = TEMPLATE_PROMPT) =>
   Effect.gen(function* () {
     const owner = yield* openGithubUser();
-    yield* connectAgentApiKeys(owner);
 
     const task = yield* startTask(owner, {
       name: "Workspace seed",
       repository: `${RELAY.owner}/${RELAY.name}`,
     });
+
+    yield* connectAgentApiKeys(owner);
 
     const installation = defined(INSTALLATIONS[installationsConnected++]);
     yield* connectWorkspaceGitHub(task.workspaceId, installation);
@@ -380,12 +381,13 @@ it.layer(SUITE)("titleAgent for automation runs", (it) => {
     () =>
       Effect.gen(function* () {
         const owner = yield* openGithubUser();
-        yield* connectAgentApiKeys(owner);
 
         const seed = yield* startTask(owner, {
           name: "PR seed",
           repository: `${RELAY.owner}/${RELAY.name}`,
         });
+
+        yield* connectAgentApiKeys(owner);
 
         const installation = defined(INSTALLATIONS[installationsConnected++]);
         yield* connectWorkspaceGitHub(seed.workspaceId, installation);

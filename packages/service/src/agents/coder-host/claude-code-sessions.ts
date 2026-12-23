@@ -86,13 +86,14 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
 
   const apiKeyCredential = Effect.fnUntraced(function* (
     keyId: string | undefined,
-    agent: Pick<Agent, "deviceId"> & SandboxedAgent,
+    agent: Pick<Agent, "deviceId" | "organizationId"> & SandboxedAgent,
   ) {
     const environment = keyEnvironmentOn(agent, yield* HostedEnvironment);
 
     const key = yield* usableApiKey(
       yield* agentApiKeyOf(
         userId,
+        agent.organizationId,
         PROVIDER_KEY_PROVIDER.ANTHROPIC,
         environment,
         yield* keyReachOf(userId, agent),
@@ -103,9 +104,18 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
     return apiKeyLaunch(key);
   });
 
-  const planCredential = Effect.fnUntraced(function* (subscriptionId: string | undefined) {
+  const planCredential = Effect.fnUntraced(function* (
+    workspaceId: string,
+    subscriptionId: string | undefined,
+  ) {
     const ring = yield* deploymentKeyRing;
-    const row = yield* subscriptionStanding(userId, RUNNER_HARNESS.CLAUDE_CODE, subscriptionId);
+
+    const row = yield* subscriptionStanding(
+      userId,
+      workspaceId,
+      RUNNER_HARNESS.CLAUDE_CODE,
+      subscriptionId,
+    );
 
     const opened = openProviderKey(
       ring,
@@ -181,7 +191,12 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
     const model = providerModelOf(agent.model);
 
     const asked = planStandsAhead(userId, agent, MODEL_PROVIDER.ANTHROPIC, (subscriptionId) =>
-      subscriptionStanding(userId, RUNNER_HARNESS.CLAUDE_CODE, subscriptionId),
+      subscriptionStanding(
+        userId,
+        agent.organizationId,
+        RUNNER_HARNESS.CLAUDE_CODE,
+        subscriptionId,
+      ),
     );
 
     return Effect.as(asked, {
@@ -208,7 +223,7 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
 
         const credential = yield* turn.payer === AGENT_PAYER.API_KEY
           ? apiKeyCredential(turn.subscriptionId, agent)
-          : planCredential(turn.subscriptionId);
+          : planCredential(agent.organizationId, turn.subscriptionId);
 
         return { ...credential, paidBy: turn };
       }),

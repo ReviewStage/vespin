@@ -936,8 +936,8 @@ const continueFromSlack = Effect.fnUntraced(function* (
 
   const environment = yield* HostedEnvironment;
 
-  const summaryModel: SummaryModelOf = (owner, chosen, effort) =>
-    productionSummaryModel(owner, chosen, effort).pipe(
+  const summaryModel: SummaryModelOf = (owner, workspaceId, chosen, effort) =>
+    productionSummaryModel(owner, workspaceId, chosen, effort).pipe(
       Effect.provideService(HostedEnvironment, environment),
     );
 
