@@ -275,6 +275,7 @@ it.layer(getTestDB())("the dictation route", (it) => {
           .from(hostedUsage)
           .where(eq(hostedUsage.userId, userId)),
       );
+
       expect(metered).toEqual([{ calls: 1, seconds: 10 }]);
     }),
   );

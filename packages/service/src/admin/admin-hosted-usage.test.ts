@@ -36,10 +36,12 @@ it.layer(getTestDB())("hosted usage as the admin pages read it", (it) => {
       yield* spendVoiceMeter({ userId, seconds: 7, now: NOW });
 
       const account = yield* readAdminUserSource({ userId, now: NOW, windowDays: WINDOW_DAYS });
+
       const byDay = new Map([
         ["2026-12-21", 1],
         ["2026-12-23", 3],
       ]);
+
       expect(account?.usage).toEqual({
         byDay,
         calendarByDay: byDay,
@@ -59,6 +61,7 @@ it.layer(getTestDB())("hosted usage as the admin pages read it", (it) => {
         scope: SCOPE,
         windowDays: WINDOW_DAYS,
       });
+
       expect(metrics.retention.activeByCohortWeek).toEqual(
         new Map([["2026-12-21", new Map([["2026-12-21", 1]])]]),
       );
@@ -68,6 +71,7 @@ it.layer(getTestDB())("hosted usage as the admin pages read it", (it) => {
         scope: SCOPE,
         windowDays: WINDOW_DAYS,
       }).pipe(Effect.provide(modelCatalogOf([])));
+
       const spentOn = cost.daily.filter((point) => point.dictation > 0).map((point) => point.day);
       expect(spentOn).toEqual(["2026-12-21", "2026-12-23"]);
     }),
