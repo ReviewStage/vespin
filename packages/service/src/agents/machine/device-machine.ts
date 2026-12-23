@@ -62,6 +62,7 @@ import { heldUntil } from "../../http/held-read.js";
 import { SANDBOX_UPLOAD_SECONDS } from "../../storage/attachment-uploads.js";
 import { keyRingOf } from "../coder-host/agent-runtime-choice.js";
 import { type CheckoutServices, launchCheckoutRead } from "../coder-host/checkout.js";
+import { RUNTIME_REFUSAL } from "../sessions/agent-sessions.js";
 import {
   type AgentMachineService,
   ATTACHMENT_FILE_MODE,
@@ -218,13 +219,19 @@ const layoutOf = (
 
     if (Option.isNone(device)) {
       if (yield* stored(ctx, hostRemoved(userId, deviceId))) {
-        return yield* new LaunchRefused({ reason: "host removed", deviceRemoved: true });
+        return yield* new LaunchRefused({
+          reason: "host removed",
+          runtimeRefusal: RUNTIME_REFUSAL.DEVICE_REMOVED,
+        });
       }
 
       const named = (yield* stored(ctx, devicesNamed([deviceId]))).get(deviceId);
 
       return yield* named?.userId === userId
-        ? new LaunchRefused({ reason: "host unregistered", deviceAway: true })
+        ? new LaunchRefused({
+            reason: "host unregistered",
+            runtimeRefusal: RUNTIME_REFUSAL.DEVICE_AWAY,
+          })
         : new LaunchRefused({ reason: "no mac" });
     }
 
@@ -287,10 +294,16 @@ const refuseAway = (ctx: DeviceMachineContext, pin: DeviceAgentPin) =>
     if (yield* present(ctx, pin)) return;
 
     if (pin.deviceId !== null && (yield* stored(ctx, hostRemoved(pin.userId, pin.deviceId)))) {
-      return yield* new LaunchRefused({ reason: "host removed", deviceRemoved: true });
+      return yield* new LaunchRefused({
+        reason: "host removed",
+        runtimeRefusal: RUNTIME_REFUSAL.DEVICE_REMOVED,
+      });
     }
 
-    return yield* new LaunchRefused({ reason: "mac away", deviceAway: true });
+    return yield* new LaunchRefused({
+      reason: "mac away",
+      runtimeRefusal: RUNTIME_REFUSAL.DEVICE_AWAY,
+    });
   });
 
 const asked = (

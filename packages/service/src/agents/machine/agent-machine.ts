@@ -26,7 +26,7 @@ import type {
   CheckoutServices,
 } from "../coder-host/checkout.js";
 import type { RepositoryCredential } from "../github-credential.js";
-import type { KeyRefusal, PlanRefusal } from "../sessions/agent-sessions.js";
+import type { KeyRefusal, PlanRefusal, RuntimeRefusal } from "../sessions/agent-sessions.js";
 import type { AgentSandbox } from "../terminal/agent-sandbox.js";
 import type { FileProbe, SandboxUpload } from "./sandbox-upload.js";
 
@@ -153,10 +153,7 @@ export class LaunchRefused extends Data.TaggedError("LaunchRefused")<{
   readonly keyRefusal?: KeyRefusal | undefined;
   readonly planResetsAt?: number | undefined;
   readonly planCapped?: true | undefined;
-  readonly deviceRemoved?: true | undefined;
-  readonly deviceAway?: true | undefined;
-  readonly modesUnsupported?: true | undefined;
-  readonly modeRefused?: true | undefined;
+  readonly runtimeRefusal?: RuntimeRefusal | undefined;
 }> {}
 
 export interface SandboxSetup {
