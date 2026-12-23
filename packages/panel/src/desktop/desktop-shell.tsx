@@ -37,6 +37,7 @@ import {
   withinReach,
 } from "@repo/ui";
 import { afterPaint } from "@repo/ui/after-paint";
+import { KEY_LAYERS } from "@repo/ui/escape-dismisses";
 import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { APP_PANEL_TAB, type AppPanelTab } from "@repo/wire/app-settings";
@@ -111,7 +112,7 @@ import { DesktopInbox } from "./desktop-inbox.js";
 import type { SettingsStep } from "./desktop-settings.js";
 import { DesktopSidebar } from "./desktop-sidebar.js";
 import { ChiefOfStaffHomePage, DesktopTasks } from "./desktop-tasks.js";
-import { KEY_LAYERS, PANE_FLOAT, useFloatDismiss } from "./hover-pane.js";
+import { PANE_FLOAT, useFloatDismiss } from "./hover-pane.js";
 import { MobileBar, mobileBarShown, useBarStanding } from "./mobile-bar.js";
 import { NewWorkspaceOpener, useNewWorkspace } from "./new-workspace.js";
 import { OfflineMark } from "./offline-mark.js";

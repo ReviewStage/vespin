@@ -29,6 +29,7 @@ import {
   useResizeEdge,
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
+import { KEY_LAYERS } from "@repo/ui/escape-dismisses";
 import { FolderTreeIcon } from "@repo/ui/icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -44,7 +45,7 @@ import {
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { FILE_TREE_WIDTH, type FileTreeWidth } from "../desktop/folded-groups.js";
-import { KEY_LAYERS, PANE_FLOAT, type PaneFloat } from "../desktop/hover-pane.js";
+import { PANE_FLOAT, type PaneFloat } from "../desktop/hover-pane.js";
 import { useTabActions } from "../desktop/strip-tabs.js";
 import { unreadShown } from "../failure-report.js";
 import type { ReadFolder } from "../file-tree/contract.js";
