@@ -1,4 +1,4 @@
-import type { DatabaseServices } from "@repo/database/core/query";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import {
   type Agent,
   readAgent,
@@ -98,6 +98,16 @@ export function waiterRefreshedAround<A, E, R>(
   });
 }
 
+export function undeliveredUndone<A, R>(
+  itemId: string,
+  withdraw: Effect.Effect<A, StoreFailure, R>,
+): Effect.Effect<void, never, R | DatabaseServices> {
+  return waiterRefreshedAround(itemId, withdraw).pipe(
+    Effect.tapError(logStoreFailure),
+    Effect.ignore,
+  );
+}
+
 export function threadLine(event: ThreadLineMetadata["event"], itemId: string): ThreadLineMetadata {
   return {
     channel: MESSAGE_CHANNEL.THREAD,
@@ -168,10 +178,10 @@ export const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
         }),
       )
     : Effect.onError(handed, () =>
-        waiterRefreshedAround(
+        undeliveredUndone(
           itemId,
           withdrawInboxAnswer(userId, itemId, clientKey, writeReceiptUndone),
-        ).pipe(Effect.tapError(logStoreFailure), Effect.ignore),
+        ),
       );
   yield* counted;
   yield* settledForAgent(agentId, itemId);
