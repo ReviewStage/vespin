@@ -4,6 +4,10 @@ import {
   backfillMessageMirror,
   readMessageMirrorDrift,
 } from "@repo/database/models/message-mirror";
+import {
+  backfillReactionMirror,
+  readReactionMirrorDrift,
+} from "@repo/database/models/reaction-mirror";
 import { Console, Effect } from "effect";
 import { disposeWebRuntime, runWeb } from "./runtime.js";
 
@@ -19,8 +23,13 @@ if (executedPath && import.meta.url === pathToFileURL(executedPath).href) {
 
   await runWeb(
     Effect.andThen(
-      values[WRITE_FLAG] ? backfillMessageMirror : Effect.void,
-      Effect.flatMap(readMessageMirrorDrift, (drift) => Console.log(JSON.stringify(drift))),
+      values[WRITE_FLAG]
+        ? Effect.andThen(backfillMessageMirror, backfillReactionMirror)
+        : Effect.void,
+      Effect.flatMap(
+        Effect.all({ messages: readMessageMirrorDrift, marks: readReactionMirrorDrift }),
+        (drift) => Console.log(JSON.stringify(drift)),
+      ),
     ),
   );
   await disposeWebRuntime();
