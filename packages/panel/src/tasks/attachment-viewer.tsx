@@ -1278,6 +1278,7 @@ export function AttachmentViewer({
                     <MEDIA_COMMENTS
                       control={mediaComments.control}
                       doors={mediaComments.doors}
+                      mediaSrc={picture}
                       open={openThreadId}
                       filter={commentsFilter}
                       onFilter={setCommentsFilter}

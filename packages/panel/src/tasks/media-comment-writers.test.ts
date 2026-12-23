@@ -122,3 +122,119 @@ test("a Manager's and an agent's replies on a picture opened outside a task show
     { kind: LINK_DESTINATION.AGENT, taskId: "task-report", agentId: WRITER.id },
   ]);
 });
+
+test("media comment headers render a cropped region thumbnail instead of the filename and use Show on image", () => {
+  const container = document.createElement("div");
+  root = createRoot(container);
+  const following = taskListFollowing();
+  following.write(1, { tasks: [], taskAgents: [listedAgent(WRITER)] });
+  const focused: DescriptionCommentThread[] = [];
+
+  const thread: DescriptionCommentThread = {
+    ...THREAD,
+    quote: "Settings → Agents waiting.png",
+    media: {
+      id: "media-1",
+      region: { x: 0.15, y: 0.2, width: 0.5, height: 0.4 },
+    },
+  };
+
+  act(() =>
+    root?.render(
+      withQueryClient(
+        createElement(TaskListCollectionsProvider, {
+          collections: following.collections,
+          children: createElement(MediaComments, {
+            control: {
+              taskId: undefined,
+              mediaId: "media-1",
+              threads: [thread],
+              read: true,
+              failed: false,
+              onRetry: () => undefined,
+              notes: new Map(),
+              start: () => Promise.reject(new Error("No comment is started here.")),
+              act: () => Promise.resolve(true),
+            },
+            doors: { agents: undefined, me: "user-1" },
+            mediaSrc: "data:image/png;base64,iVBORw0KGgo=",
+            open: undefined,
+            filter: COMMENTS_FILTER.OPEN,
+            onFilter: () => undefined,
+            onOpen: (next) => {
+              if (next !== undefined) focused.push(next);
+            },
+          }),
+        }),
+      ),
+    ),
+  );
+
+  expect(container.textContent).not.toContain("Settings → Agents waiting.png");
+
+  const thumbButton = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.getAttribute("aria-label") === "Show on image",
+  );
+
+  expect(thumbButton).not.toBeUndefined();
+  expect(thumbButton?.querySelector("img")?.getAttribute("src")).toBe(
+    "data:image/png;base64,iVBORw0KGgo=",
+  );
+
+  act(() => thumbButton?.click());
+  expect(focused.map((each) => each.id)).toEqual([thread.id]);
+});
+
+test("media comments without mediaSrc omit the filename quote fallback", () => {
+  const container = document.createElement("div");
+  root = createRoot(container);
+  const following = taskListFollowing();
+  following.write(1, { tasks: [], taskAgents: [listedAgent(WRITER)] });
+
+  const thread: DescriptionCommentThread = {
+    ...THREAD,
+    quote: "Settings → Agents waiting.png",
+    media: {
+      id: "media-1",
+      region: { x: 0.15, y: 0.2, width: 0.5, height: 0.4 },
+    },
+  };
+
+  act(() =>
+    root?.render(
+      withQueryClient(
+        createElement(TaskListCollectionsProvider, {
+          collections: following.collections,
+          children: createElement(MediaComments, {
+            control: {
+              taskId: undefined,
+              mediaId: "media-1",
+              threads: [thread],
+              read: true,
+              failed: false,
+              onRetry: () => undefined,
+              notes: new Map(),
+              start: () => Promise.reject(new Error("No comment is started here.")),
+              act: () => Promise.resolve(true),
+            },
+            doors: { agents: undefined, me: "user-1" },
+            open: undefined,
+            filter: COMMENTS_FILTER.OPEN,
+            onFilter: () => undefined,
+            onOpen: () => undefined,
+          }),
+        }),
+      ),
+    ),
+  );
+
+  expect(container.textContent).not.toContain("Settings → Agents waiting.png");
+
+  const showButton = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) =>
+      button.getAttribute("aria-label") === "Show on image" ||
+      button.getAttribute("aria-label") === "Show in the description",
+  );
+
+  expect(showButton).toBeUndefined();
+});
