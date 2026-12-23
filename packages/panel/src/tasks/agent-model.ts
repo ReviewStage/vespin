@@ -698,7 +698,6 @@ export interface SentLine {
   readonly sentAt: number;
   readonly state: SentLineState;
   readonly rewinds?: string | undefined;
-  readonly rewound?: boolean | undefined;
   readonly comment?: MessageComment | undefined;
 }
 
