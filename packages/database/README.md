@@ -51,6 +51,22 @@ table's triggers before the migration's statements and creates them after.
 The drift check (`src/sync/__tests__/capture.test.ts`) fails until the
 migrated database carries exactly what the declarations render.
 
+### The message mirror
+
+`thread` and `message` hold a copy of every row of `messages`, `inbox_message`,
+and `description_comment`, under the source row's id. Triggers named
+`message_mirror_*` write it in the source write's own transaction, through one
+SQL function per source (`message_from_transcript`, `message_from_inbox`,
+`message_from_description_comment`, `thread_from_description_comment`). A
+migration that adds, drops, or renames a column of a source updates that
+source's function. A transcript message's `parts`, `metadata`, and `revision`
+are copied when it finishes, never while it streams. Nothing reads the two
+tables yet, and only the mirror writes them, except `message.pinned_*`.
+
+`pnpm --filter @repo/web messages:backfill` counts the source rows the mirror
+is missing or holds differently, and with `--write` first copies the missing
+ones. It can be stopped and run again.
+
 ### The history transfer
 
 Until every database has run it once, the runner first copies the old

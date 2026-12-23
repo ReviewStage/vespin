@@ -146,6 +146,8 @@ export * from "./manager-member.js";
 
 export * from "./memory.js";
 
+export * from "./message.js";
+
 export * from "./message-quote.js";
 
 export * from "./native-call-key.js";
@@ -209,6 +211,8 @@ export * from "./task-read.js";
 export * from "./task-section.js";
 
 export * from "./task-stall.js";
+
+export * from "./thread.js";
 
 export * from "./thread-read.js";
 
