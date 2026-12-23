@@ -40,7 +40,7 @@ it.layer(getTestDB())("partition upkeep", (it) => {
   );
 
   it.effect(
-    "drops a day of sync_log whole with every later row at or under its highest txid, once a row above it stands",
+    "drops a day of sync_log once a later txid stands, and leaves no later row at or under its highest txid even where the drop stops halfway",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -72,12 +72,16 @@ it.layer(getTestDB())("partition upkeep", (it) => {
           `insert into sync_log (txid, created_at, table_name, key, topics) values
             (101, '2027-01-15T00:00:02Z', 'task', '[]', '[]')`,
         );
+        yield* sql.unsafe("create view reading as select txid from sync_log_20270110");
+        yield* Effect.flip(keepPartitions(NOW));
+        expect(yield* sql`select txid::text as txid from sync_log`).toEqual([{ txid: "101" }]);
+
+        yield* sql.unsafe("drop view reading");
         expect(yield* keepPartitions(NOW)).toEqual({
           created: [],
           dropped: ["sync_log_20270110"],
           held: ["sync_log_20270115"],
         });
-        expect(yield* sql`select txid::text as txid from sync_log`).toEqual([{ txid: "101" }]);
       }),
   );
 

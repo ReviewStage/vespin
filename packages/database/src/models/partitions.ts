@@ -23,6 +23,7 @@ export interface PartitionedTable {
   readonly period: PartitionPeriod;
   readonly retention: Duration.Duration | undefined;
   readonly held?: (partition: AgedPartition) => PartitionEffect<boolean>;
+  readonly beforeDetach?: (partition: AgedPartition) => PartitionEffect<void>;
   readonly beforeDrop?: (partition: AgedPartition) => PartitionEffect<void>;
 }
 
@@ -159,6 +160,10 @@ const partitionDropped = (table: PartitionedTable, partition: Partition): Partit
   Effect.gen(function* () {
     const client = yield* SqlClient.SqlClient;
 
+    if (partition.state === PARTITION_STATE.ATTACHED && table.beforeDetach !== undefined) {
+      yield* lockedBriefly(table.beforeDetach(partition));
+    }
+
     if (partition.state !== PARTITION_STATE.DETACHED) {
       yield* client.unsafe(
         `alter table "${table.name}" detach partition "${partition.name}" ${partition.state === PARTITION_STATE.DETACHING ? "finalize" : "concurrently"}`,
@@ -189,10 +194,13 @@ const syncLogHeld = ({ name, to }: AgedPartition): PartitionEffect<boolean> =>
     return surviving.length === 0;
   });
 
-const syncLogFloorRaised = ({ name }: AgedPartition): PartitionEffect<void> =>
+const syncLogFloorRaised = ({ name, to }: AgedPartition): PartitionEffect<void> =>
   Effect.gen(function* () {
     const client = yield* SqlClient.SqlClient;
-    yield* client`delete from sync_log where txid <= (select max(txid) from ${client(name)})`;
+    yield* client`
+      delete from sync_log
+      where created_at >= ${to} and txid <= (select max(txid) from ${client(name)})`;
+    yield* client`truncate ${client(name)}`;
   });
 
 const PARTITIONED_TABLES: readonly PartitionedTable[] = [
@@ -201,7 +209,7 @@ const PARTITIONED_TABLES: readonly PartitionedTable[] = [
     period: PARTITION_PERIOD.DAY,
     retention: SYNC_LOG_RETENTION,
     held: syncLogHeld,
-    beforeDrop: syncLogFloorRaised,
+    beforeDetach: syncLogFloorRaised,
   },
   { name: "usage_charge", period: PARTITION_PERIOD.MONTH, retention: undefined },
   { name: "hosted_usage", period: PARTITION_PERIOD.MONTH, retention: Duration.days(396) },
