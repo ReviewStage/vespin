@@ -3,8 +3,8 @@ import { and, eq, lte } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices } from "../core/query.js";
+import { findRows, type RowOf } from "../core/rows.js";
 import { accountChatGptDeviceLogin } from "../schemas/account-provider-key.js";
-import { InstantColumnSchema } from "./columns.js";
 import type { DeviceLoginOwner } from "./provider-key-seal.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
 
@@ -16,15 +16,7 @@ const SettledSchema = Schema.Literals([
 
 const OwnerSchema = Schema.Struct({ userId: Schema.String, loginId: Schema.String });
 
-const LoginRowSchema = Schema.Struct({
-  organizationId: Schema.String,
-  adds: Schema.Boolean,
-  sealedCodes: Schema.NullOr(Schema.String),
-  outcome: Schema.NullOr(SettledSchema),
-  expiresAt: InstantColumnSchema,
-});
-
-export type ChatGptDeviceLoginRow = typeof LoginRowSchema.Type;
+export type ChatGptDeviceLoginRow = RowOf<typeof lockLogin>;
 
 const ownLogin = (owner: DeviceLoginOwner) =>
   and(
@@ -71,9 +63,8 @@ const deleteLapsed = SqlSchema.void({
     ),
 });
 
-const lockLogin = SqlSchema.findAll({
+const lockLogin = findRows({
   Request: OwnerSchema,
-  Result: LoginRowSchema,
   execute: (owner) =>
     Database.use((db) =>
       db

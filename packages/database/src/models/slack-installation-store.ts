@@ -4,6 +4,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, type Redacted, Result, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import { findRowOption, type RowOf } from "../core/rows.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { INTEGRATION_ROW_STATUS } from "../integration-vocabulary.js";
 import { agentTable } from "../schemas/agent.js";
@@ -39,12 +40,7 @@ export interface SlackInstallationToLink {
   readonly userId: string;
 }
 
-const SlackInstallationRowSchema = Schema.Struct({
-  teamId: Schema.String,
-  teamName: Schema.String,
-});
-
-export type SlackInstallation = typeof SlackInstallationRowSchema.Type;
+export type SlackInstallation = RowOf<typeof findInstallation>;
 
 const SlackBotFieldsSchema = Schema.Struct({
   botUserId: Schema.String,
@@ -66,20 +62,11 @@ export interface SlackBot extends Schema.Schema.Type<typeof SlackBotFieldsSchema
   readonly token: Redacted.Redacted<string>;
 }
 
-const SlackBotRowSchema = Schema.Struct({
-  teamId: Schema.String,
-  keyVersion: Schema.Int,
-  sealedDataKey: Schema.String,
-  sealedToken: Schema.String,
-  ...SlackBotFieldsSchema.fields,
-});
+const SLACK_BOT_ROW_DECODERS = {
+  scopes: Schema.Array(Schema.String),
+};
 
-const SlackMemberRowSchema = Schema.Struct({
-  slackUserId: Schema.NullOr(Schema.String),
-  lookedUpAt: Schema.Date,
-});
-
-export type SlackMemberLookup = typeof SlackMemberRowSchema.Type;
+export type SlackMemberLookup = RowOf<typeof findMember>;
 
 const upsertNotifications = SqlSchema.findOne({
   Request: Schema.Struct({ userId: Schema.String, on: Schema.Boolean }),
@@ -146,9 +133,8 @@ const upsertInstallation = SqlSchema.findOne({
     ),
 });
 
-const findInstallation = SqlSchema.findOneOption({
+const findInstallation = findRowOption({
   Request: Schema.String,
-  Result: SlackInstallationRowSchema,
   execute: (organizationId) =>
     Database.use((db) =>
       db
@@ -225,9 +211,9 @@ const writeBotToken = SqlSchema.findAll({
     ),
 });
 
-const findBot = SqlSchema.findOneOption({
+const findBot = findRowOption({
   Request: Schema.String,
-  Result: SlackBotRowSchema,
+  decode: SLACK_BOT_ROW_DECODERS,
   execute: (organizationId) =>
     Database.use((db) =>
       db
@@ -253,9 +239,8 @@ const findBot = SqlSchema.findOneOption({
     ),
 });
 
-const findMember = SqlSchema.findOneOption({
+const findMember = findRowOption({
   Request: Schema.Struct({ organizationId: Schema.String, userId: Schema.String }),
-  Result: SlackMemberRowSchema,
   execute: ({ organizationId, userId }) =>
     Database.use((db) =>
       db
@@ -899,16 +884,13 @@ const upsertMemberToken = SqlSchema.findAll({
     ),
 });
 
-const MemberTokenRowSchema = Schema.Struct({
-  teamId: Schema.String,
-  slackUserId: Schema.String,
-  sealedUserToken: Schema.String,
+const MEMBER_TOKEN_ROW_DECODERS = {
   userScopes: Schema.Array(Schema.String),
-});
+};
 
-const findMemberToken = SqlSchema.findOneOption({
+const findMemberToken = findRowOption({
   Request: MemberKeySchema,
-  Result: MemberTokenRowSchema,
+  decode: MEMBER_TOKEN_ROW_DECODERS,
   execute: ({ organizationId, userId }) =>
     Database.use((db) =>
       db
@@ -1447,4 +1429,3 @@ export function claimSlackThreadChatRoot(
     return Option.map(yield* findChatRoot(thread), (row) => row.chatRoot);
   });
 }
-

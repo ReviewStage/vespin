@@ -3,8 +3,8 @@ import { sessionKey } from "@repo/runtime/vocabulary";
 import { TURN_OPEN, TURN_STATUS } from "@repo/wire";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { Effect, Result, Schema } from "effect";
-import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRows } from "../core/rows.js";
 import { conversations, turns } from "../schemas/storage.js";
 import { CONVERSATION_KIND } from "../storage-vocabulary.js";
 import { dropNativeProjectionTurns } from "./native-projection-store.js";
@@ -15,14 +15,6 @@ const LostTurnSchema = Schema.Struct({
   userId: Schema.String,
   conversationId: Schema.String,
   attempt: Schema.Number,
-});
-
-const AbandonedTurnRowSchema = Schema.Struct({
-  ...LostTurnSchema.fields,
-  status: Schema.String,
-  cancelRequestedAt: Schema.NullOr(Schema.Date),
-  waitsOnDevice: Schema.Boolean,
-  leaseUntil: Schema.NullOr(Schema.Date),
 });
 
 const ABANDONED_TURN_COLUMNS = {
@@ -65,9 +57,8 @@ export type LostRunnerFailure =
 
 export const RUNNER_LOST_DETAIL = "the agent's runner stopped before its turn ended";
 
-const agentRunningTurns = SqlSchema.findAll({
+const agentRunningTurns = findRows({
   Request: Schema.Struct({ conversationId: Schema.String }),
-  Result: AbandonedTurnRowSchema,
   execute: ({ conversationId }) =>
     Database.use((db) =>
       db

@@ -55,6 +55,7 @@ import {
   readConcurrency,
   type StoreFailure,
 } from "../core/query.js";
+import { findRow, findRowOption, findRows, type RowOf, type SelectedRow } from "../core/rows.js";
 import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
 import { agentTable, type StoredArchive } from "../schemas/agent.js";
 import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
@@ -201,8 +202,6 @@ export interface TaskChanges {
 
 const GitHubAccessSchema = Schema.Literals(Object.values(GITHUB_ACCESS));
 
-const MachineSchema = Schema.Literals(Object.values(AGENT_MACHINE));
-
 function newestAgentColumn<T>(column: typeof agentTable.machine | typeof agentTable.deviceId) {
   const newest = queryBuilder
     .select({ value: column })
@@ -252,30 +251,7 @@ const TASK_COLUMNS = {
   privateManagerId: TASK_PRIVATE_MANAGER_ID,
 };
 
-const TaskSummaryRowSchema = Schema.Struct({
-  id: Schema.String,
-  userId: Schema.NullOr(Schema.String),
-  organizationId: Schema.String,
-  name: Schema.String,
-  number: Schema.Number,
-  status: taskStatusSchema,
-  priority: taskPrioritySchema,
-  assigneeId: Schema.NullOr(Schema.String),
-  managerAgentId: Schema.NullOr(Schema.String),
-  creatorActor: TaskCreatorActorSchema,
-  creatorAgentId: Schema.NullOr(Schema.String),
-  repository: Schema.NullOr(Schema.String),
-  githubAccess: GitHubAccessSchema,
-  machine: Schema.NullOr(MachineSchema),
-  deviceId: Schema.NullOr(Schema.String),
-  parentTaskId: Schema.NullOr(Schema.String),
-  mode: taskModeSchema,
-  completedAt: Schema.NullOr(InstantColumnSchema),
-  createdAt: InstantColumnSchema,
-  updatedAt: InstantColumnSchema,
-});
-
-type TaskSummaryRow = typeof TaskSummaryRowSchema.Type;
+type TaskSummaryRow = SelectedRow<typeof TASK_SUMMARY_COLUMNS>;
 
 const ReaderPinSchema = Schema.Struct({
   pinnedAt: InstantColumnSchema,
@@ -291,32 +267,22 @@ const ReaderMarkSchema = Schema.Struct({
 
 type ReaderMark = typeof ReaderMarkSchema.Type;
 
-const TaskListRowSchema = Schema.Struct({
-  ...TaskSummaryRowSchema.fields,
-  pinnedAt: Schema.NullOr(InstantColumnSchema),
-  pinPosition: Schema.NullOr(Schema.String),
-  ...ReaderMarkSchema.fields,
+const TASK_LIST_ROW_DECODERS = {
+  readThrough: InstantColumnSchema,
   blocked: Schema.Boolean,
   blockedBy: Schema.Array(Schema.String),
   blocks: Schema.Array(Schema.String),
   madeByRun: Schema.Boolean,
-});
+};
 
-const TaskRowSchema = Schema.Struct({
-  ...TaskSummaryRowSchema.fields,
+const TASK_ROW_DECODERS = {
   agentEdits: Schema.Array(descriptionAgentEditSchema),
-  description: Schema.String,
   descriptionEdits: Schema.NullOr(descriptionEditsSchema),
-  brief: Schema.NullOr(Schema.String),
-  isPrivate: Schema.Boolean,
-  privateManagerId: Schema.NullOr(Schema.String),
-});
+};
 
-type TaskRow = typeof TaskRowSchema.Type;
+type TaskRow = RowOf<typeof findTask>;
 
 const TaskKeySchema = Schema.Struct({ userId: Schema.String, taskId: Schema.String });
-
-const TaskIdRowSchema = Schema.Struct({ id: Schema.String });
 
 function readersPin(userId: string): SQL | undefined {
   return and(eq(taskPin.taskId, task.id), eq(taskPin.userId, userId));
@@ -867,9 +833,9 @@ function taskValues(write: typeof TaskInsertSchema.Type) {
   };
 }
 
-const insertTask = SqlSchema.findOne({
+const insertTask = findRow({
   Request: TaskInsertSchema,
-  Result: Schema.Struct({ ...TaskRowSchema.fields, txid: Schema.String }),
+  decode: TASK_ROW_DECODERS,
   execute: (write) =>
     Database.use((db) =>
       db
@@ -879,9 +845,9 @@ const insertTask = SqlSchema.findOne({
     ),
 });
 
-const insertTaskOnce = SqlSchema.findOneOption({
+const insertTaskOnce = findRowOption({
   Request: TaskInsertSchema,
-  Result: Schema.Struct({ ...TaskRowSchema.fields, txid: Schema.String }),
+  decode: TASK_ROW_DECODERS,
   execute: (write) =>
     Database.use((db) =>
       db
@@ -915,9 +881,9 @@ function nextTaskNumber(organizationId: string): TaskStoreEffect<number> {
   );
 }
 
-const findTasks = SqlSchema.findAll({
+const findTasks = findRows({
   Request: Schema.Struct({ userId: Schema.String, workspaceId: Schema.optionalKey(Schema.String) }),
-  Result: TaskListRowSchema,
+  decode: TASK_LIST_ROW_DECODERS,
   execute: ({ userId, workspaceId }) =>
     Database.use((db) =>
       db
@@ -944,9 +910,9 @@ const findTasks = SqlSchema.findAll({
     ),
 });
 
-const findTask = SqlSchema.findOneOption({
+const findTask = findRowOption({
   Request: TaskKeySchema,
-  Result: TaskRowSchema,
+  decode: TASK_ROW_DECODERS,
   execute: ({ userId, taskId }) =>
     Database.use((db) =>
       db.select(TASK_COLUMNS).from(task).where(reachableTask(userId, taskId)).limit(1),
@@ -1008,7 +974,7 @@ const findTaskHeaders = SqlSchema.findAll({
     ),
 });
 
-const replaceText = SqlSchema.findOneOption({
+const replaceText = findRowOption({
   Request: Schema.Struct({
     userId: Schema.String,
     taskId: Schema.String,
@@ -1016,7 +982,7 @@ const replaceText = SqlSchema.findOneOption({
     agentEdits: Schema.optionalKey(Schema.Array(descriptionAgentEditSchema)),
     now: Schema.Date,
   }),
-  Result: TaskRowSchema,
+  decode: TASK_ROW_DECODERS,
   execute: ({ userId, taskId, text, agentEdits, now }) =>
     Database.use((db) =>
       db
@@ -1031,9 +997,9 @@ const replaceText = SqlSchema.findOneOption({
     ),
 });
 
-const lockTask = SqlSchema.findOneOption({
+const lockTask = findRowOption({
   Request: TaskKeySchema,
-  Result: TaskRowSchema,
+  decode: TASK_ROW_DECODERS,
   execute: ({ userId, taskId }) =>
     Database.use((db) =>
       db.select(TASK_COLUMNS).from(task).where(reachableTask(userId, taskId)).for("update"),
@@ -1061,9 +1027,9 @@ const treeRepositoryHeld = Effect.fnUntraced(function* (
   if (inTree) return yield* new TaskTreeRepositoryLocked();
 });
 
-const lockTaskPair = SqlSchema.findAll({
+const lockTaskPair = findRows({
   Request: Schema.Struct({ userId: Schema.String, taskIds: Schema.Array(Schema.String) }),
-  Result: TaskRowSchema,
+  decode: TASK_ROW_DECODERS,
   execute: ({ userId, taskIds }) =>
     Database.use((db) =>
       db
@@ -1092,9 +1058,9 @@ const findAmongAncestors = SqlSchema.findOneOption({
     ),
 });
 
-const readTaskRow = SqlSchema.findOneOption({
+const readTaskRow = findRowOption({
   Request: TaskKeySchema,
-  Result: TaskRowSchema,
+  decode: TASK_ROW_DECODERS,
   execute: ({ userId, taskId }) =>
     Database.use((db) => db.select(TASK_COLUMNS).from(task).where(reachableTask(userId, taskId))),
 });
@@ -1126,13 +1092,13 @@ const TaskColumnChangesSchema = Schema.Struct({
 
 type TaskColumnChanges = typeof TaskColumnChangesSchema.Type;
 
-const applyChanges = SqlSchema.findOne({
+const applyChanges = findRow({
   Request: Schema.Struct({
     userId: Schema.String,
     taskId: Schema.String,
     ...TaskColumnChangesSchema.fields,
   }),
-  Result: Schema.Struct({ ...TaskRowSchema.fields, txid: Schema.String }),
+  decode: TASK_ROW_DECODERS,
   execute: ({ userId, taskId, ...changes }) =>
     Database.use((db) =>
       db
@@ -1168,14 +1134,13 @@ const findAgentConversations = SqlSchema.findAll({
     ),
 });
 
-const renameStanding = SqlSchema.findOneOption({
+const renameStanding = findRowOption({
   Request: Schema.Struct({
     userId: Schema.String,
     taskId: Schema.String,
     standing: Schema.String,
     name: Schema.String,
   }),
-  Result: TaskIdRowSchema,
   execute: ({ userId, taskId, standing, name }) =>
     Database.use((db) =>
       db

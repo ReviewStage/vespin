@@ -2,16 +2,10 @@ import { and, asc, desc, eq, inArray, not, or, type SQL, sql } from "drizzle-orm
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import { findRows } from "../core/rows.js";
 import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
-import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect } from "./task-store.js";
 import { workspaceReachableBy } from "./workspace-store.js";
-
-const RowSchema = Schema.Struct({
-  repository: Schema.String,
-  addedByUserId: Schema.String,
-  addedAt: InstantColumnSchema,
-});
 
 export interface WorkspaceTokenRepositoryRow {
   readonly repository: string;
@@ -39,9 +33,8 @@ const PlaceSchema = Schema.Struct({ userId: Schema.String, organizationId: Schem
 
 const KeySchema = Schema.Struct({ ...PlaceSchema.fields, repository: Schema.String });
 
-const findRows = SqlSchema.findAll({
+const findRepositoryRows = findRows({
   Request: PlaceSchema,
-  Result: RowSchema,
   execute: (place) =>
     Database.use((db) =>
       db
@@ -151,7 +144,7 @@ export function listWorkspaceTokenRepositories(
   userId: string,
   organizationId: string,
 ): TaskStoreEffect<readonly WorkspaceTokenRepositoryRow[]> {
-  return Effect.map(findRows({ userId, organizationId }), (rows) =>
+  return Effect.map(findRepositoryRows({ userId, organizationId }), (rows) =>
     rows.map((row) => ({
       repository: row.repository,
       addedByUserId: row.addedByUserId,

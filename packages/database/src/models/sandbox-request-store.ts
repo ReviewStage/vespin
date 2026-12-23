@@ -13,6 +13,7 @@ import { and, asc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Redacted, Result, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRowOption, type RowOf } from "../core/rows.js";
 import { device } from "../schemas/device.js";
 import { sandboxRequest } from "../schemas/device-agent.js";
 import {
@@ -56,12 +57,6 @@ export type SandboxRequestWaiting = typeof WaitingSchema.Type;
 export interface SandboxRequestClaimed extends SandboxRequestWaiting {
   readonly args: DeviceAgentObject;
 }
-
-const SealedRowSchema = Schema.Struct({
-  ...WaitingSchema.fields,
-  deviceId: Schema.String,
-  sealed: Schema.NullOr(Schema.String),
-});
 
 const DeviceRowKeySchema = Schema.Struct({
   userId: Schema.String,
@@ -133,9 +128,8 @@ const findWaiting = SqlSchema.findAll({
     ),
 });
 
-const claimRequest = SqlSchema.findOneOption({
+const claimRequest = findRowOption({
   Request: Schema.Struct({ ...DeviceRowKeySchema.fields, now: Schema.Date }),
-  Result: SealedRowSchema,
   execute: ({ userId, deviceId, id, now }) =>
     Database.use((db) =>
       db
@@ -183,9 +177,8 @@ const writeOutcome = SqlSchema.findAll({
     ),
 });
 
-const takeOutcome = SqlSchema.findOneOption({
+const takeOutcome = findRowOption({
   Request: Schema.Struct({ userId: Schema.String, id: Schema.String }),
-  Result: SealedRowSchema,
   execute: ({ userId, id }) =>
     Database.use((db) =>
       db
@@ -250,7 +243,10 @@ const deleteExpired = SqlSchema.void({
     ),
 });
 
-function ownerOf(userId: string, row: typeof SealedRowSchema.Type): SandboxRequestOwner {
+function ownerOf(
+  userId: string,
+  row: Pick<RowOf<typeof claimRequest>, "id" | "deviceId">,
+): SandboxRequestOwner {
   return { userId, deviceId: row.deviceId, requestId: row.id };
 }
 
@@ -311,15 +307,12 @@ export function claimSandboxRequest(
 
     const { sealed, deviceId: _, ...row } = claimed.value;
 
-    const read =
-      sealed === null
-        ? Option.none()
-        : Result.getSuccess(
-            Result.flatMap(
-              openSandboxRequestArgs(ring, ownerOf(userId, claimed.value), sealed),
-              (plain) => decodeArgs(Redacted.value(plain)),
-            ),
-          );
+    const read = Result.getSuccess(
+      Result.flatMap(
+        openSandboxRequestArgs(ring, ownerOf(userId, claimed.value), sealed),
+        (plain) => decodeArgs(Redacted.value(plain)),
+      ),
+    );
 
     if (Option.isSome(read)) return Option.some({ ...row, args: read.value.args });
 

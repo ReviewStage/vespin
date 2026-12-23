@@ -4,33 +4,18 @@ import { and, asc, desc, eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import { findRowOption, findRows, type RowOf } from "../core/rows.js";
 import { account } from "../schemas/auth.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
-import { InstantColumnSchema } from "./columns.js";
 import { forgetRepositoryReads } from "./github-repository-reads.js";
 import type { SealedGitHubToken } from "./provider-key-seal.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
 const StatusSchema = Schema.Literals(Object.values(GITHUB_TOKEN_STATUS));
 
-const RowSchema = Schema.Struct({
-  keyVersion: Schema.Int,
-  sealedDataKey: Schema.String,
-  sealedToken: Schema.String,
-  hint: Schema.String,
-  githubUserId: Schema.String,
-  githubLogin: Schema.String,
-  expiresAt: Schema.NullOr(InstantColumnSchema),
-  status: StatusSchema,
-  statusAt: InstantColumnSchema,
-  createdAt: InstantColumnSchema,
-});
+export type GitHubTokenRow = RowOf<typeof findRow>;
 
-export type GitHubTokenRow = typeof RowSchema.Type;
-
-const OwnedRowSchema = Schema.Struct({ userId: Schema.String, ...RowSchema.fields });
-
-export type OwnedGitHubTokenRow = typeof OwnedRowSchema.Type;
+export type OwnedGitHubTokenRow = RowOf<typeof findEveryRow>;
 
 export interface GitHubTokenFacts {
   readonly hint: string;
@@ -52,9 +37,8 @@ const ROW_COLUMNS = {
   createdAt: githubPersonalToken.createdAt,
 } as const;
 
-const findRow = SqlSchema.findOneOption({
+const findRow = findRowOption({
   Request: Schema.String,
-  Result: RowSchema,
   execute: (userId) =>
     Database.use((db) =>
       db
@@ -65,9 +49,8 @@ const findRow = SqlSchema.findOneOption({
     ),
 });
 
-const findEveryRow = SqlSchema.findAll({
+const findEveryRow = findRows({
   Request: Schema.Void,
-  Result: OwnedRowSchema,
   execute: () =>
     Database.use((db) =>
       db

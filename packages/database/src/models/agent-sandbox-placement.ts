@@ -4,23 +4,20 @@ import { and, eq, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRowOption } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentSessionSandboxTable } from "../schemas/agent-session-sandbox.js";
 
 type PlacementEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-const SiteRowSchema = Schema.Struct({
-  organizationId: Schema.String,
-  userId: Schema.String,
-  deviceId: Schema.NullOr(Schema.String),
-  machine: Schema.String,
+const SITE_ROW_DECODERS = {
   provider: StoredSandboxProviderSchema,
   forkProvider: StoredSandboxProviderSchema,
-});
+};
 
-const findSite = SqlSchema.findOneOption({
+const findSite = findRowOption({
   Request: Schema.String,
-  Result: SiteRowSchema,
+  decode: SITE_ROW_DECODERS,
   execute: (agentId) =>
     Database.use((db) =>
       db

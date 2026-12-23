@@ -20,7 +20,6 @@ import {
   automationActionSchema,
   automationFiringSchema,
   automationGuardsSchema,
-  automationPausedReasonSchema,
   automationRunReasonSchema,
   automationRunStatusSchema,
   automationScopeSchema,
@@ -51,6 +50,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder } from "../core/query.js";
+import { findRowOption, findRows, type RowOf, type SelectedRow } from "../core/rows.js";
 import { CURRENT_TXID } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentBootTable } from "../schemas/agent-boot.js";
@@ -73,31 +73,14 @@ import {
 
 const MAX_RUNS_READ = AUTOMATION_BOUNDS.MAX_RUNS_READ;
 
-const AutomationRowSchema = Schema.Struct({
-  id: Schema.String,
-  userId: Schema.String,
-  name: Schema.String,
-  enabled: Schema.Boolean,
-  pausedFor: Schema.NullOr(automationPausedReasonSchema),
+const AUTOMATION_ROW_DECODERS = {
   trigger: automationTriggerSchema,
   action: automationActionSchema,
   guards: automationGuardsSchema,
-  nextRunAt: Schema.NullOr(InstantColumnSchema),
-  organizationId: Schema.String,
-  scope: automationScopeSchema,
   repositories: Schema.Array(Schema.String),
-  targetKind: automationTargetKindSchema,
-  targetAgentId: Schema.NullOr(Schema.String),
-  privateManagerId: Schema.NullOr(Schema.String),
-  archiveSuccessful: Schema.Boolean,
-  preset: Schema.NullOr(Schema.String),
-  runsOnMachine: Schema.NullOr(Schema.String),
-  runsOnDeviceId: Schema.NullOr(Schema.String),
-  createdAt: InstantColumnSchema,
-  updatedAt: InstantColumnSchema,
-});
+};
 
-export type Automation = typeof AutomationRowSchema.Type;
+export type Automation = RowOf<typeof findAutomations>;
 
 export const AUTOMATION_COLUMNS = {
   id: automation.id,
@@ -175,18 +158,11 @@ export interface AutomationChanges {
   readonly runsOn?: AgentRunsOnRequest | null;
 }
 
-const RunRowSchema = Schema.Struct({
-  id: Schema.String,
-  automationId: Schema.String,
+const RUN_ROW_DECODERS = {
   firing: automationFiringSchema,
-  status: automationRunStatusSchema,
-  reason: Schema.NullOr(automationRunReasonSchema),
-  agentId: Schema.NullOr(Schema.String),
-  firedAt: InstantColumnSchema,
-  settledAt: Schema.NullOr(InstantColumnSchema),
-});
+};
 
-export type AutomationRun = typeof RunRowSchema.Type;
+export type AutomationRun = SelectedRow<typeof RUN_COLUMNS, typeof RUN_ROW_DECODERS>;
 
 const RUN_COLUMNS = {
   id: automationRun.id,
@@ -199,13 +175,7 @@ const RUN_COLUMNS = {
   settledAt: automationRun.settledAt,
 };
 
-const QueuedRunSchema = Schema.Struct({
-  ...RunRowSchema.fields,
-  payload: Schema.NullOr(Schema.String),
-  retryOf: Schema.NullOr(Schema.String),
-});
-
-export type QueuedRun = typeof QueuedRunSchema.Type;
+export type QueuedRun = RowOf<typeof findRunToAct>;
 
 const QUEUED_RUN_COLUMNS = {
   ...RUN_COLUMNS,
@@ -348,17 +318,12 @@ function triggerColumns(
 
 const WrittenSchema = Schema.Struct({ id: Schema.String, txid: Schema.String });
 
-const CommittedAutomationRowSchema = Schema.Struct({
-  ...AutomationRowSchema.fields,
-  txid: Schema.String,
-});
-
 const COMMITTED_AUTOMATION_COLUMNS = {
   ...AUTOMATION_COLUMNS,
   txid: CURRENT_TXID,
 };
 
-const insertAutomation = SqlSchema.findOneOption({
+const insertAutomation = findRowOption({
   Request: Schema.Struct({
     id: Schema.optionalKey(Schema.String),
     userId: Schema.String,
@@ -380,7 +345,7 @@ const insertAutomation = SqlSchema.findOneOption({
     runsOnDeviceId: Schema.NullOr(Schema.String),
     now: Schema.Date,
   }),
-  Result: CommittedAutomationRowSchema,
+  decode: AUTOMATION_ROW_DECODERS,
   execute: (row) =>
     Database.use((db) =>
       db
@@ -411,12 +376,12 @@ const insertAutomation = SqlSchema.findOneOption({
     ),
 });
 
-const findAutomations = SqlSchema.findAll({
+const findAutomations = findRows({
   Request: Schema.Struct({
     userId: Schema.String,
     organizationId: Schema.NullOr(Schema.String),
   }),
-  Result: AutomationRowSchema,
+  decode: AUTOMATION_ROW_DECODERS,
   execute: ({ userId, organizationId }) =>
     Database.use((db) =>
       db
@@ -432,9 +397,9 @@ const findAutomations = SqlSchema.findAll({
     ),
 });
 
-const findAutomation = SqlSchema.findOneOption({
+const findAutomation = findRowOption({
   Request: Schema.Struct({ ...AutomationKeySchema.fields, access: automationAccessSchema }),
-  Result: AutomationRowSchema,
+  decode: AUTOMATION_ROW_DECODERS,
   execute: ({ userId, id, access }) =>
     Database.use((db) =>
       db
@@ -444,7 +409,7 @@ const findAutomation = SqlSchema.findOneOption({
     ),
 });
 
-const writeAutomation = SqlSchema.findOneOption({
+const writeAutomation = findRowOption({
   Request: Schema.Struct({
     ...AutomationKeySchema.fields,
     access: automationAccessSchema,
@@ -464,7 +429,7 @@ const writeAutomation = SqlSchema.findOneOption({
     runsOnDeviceId: Schema.optionalKey(Schema.NullOr(Schema.String)),
     now: Schema.Date,
   }),
-  Result: CommittedAutomationRowSchema,
+  decode: AUTOMATION_ROW_DECODERS,
   execute: ({ userId, id, access, now, trigger, nextRunAt, webhookSecretHash, ...changes }) =>
     Database.use((db) =>
       db
@@ -484,9 +449,9 @@ const writeAutomation = SqlSchema.findOneOption({
     ),
 });
 
-const writeTakenOver = SqlSchema.findOneOption({
+const writeTakenOver = findRowOption({
   Request: Schema.Struct({ userId: Schema.String, id: Schema.String, now: Schema.Date }),
-  Result: CommittedAutomationRowSchema,
+  decode: AUTOMATION_ROW_DECODERS,
   execute: ({ userId, id, now }) =>
     Database.use((db) =>
       db
@@ -515,7 +480,7 @@ const removeAutomation = SqlSchema.findAll({
     ),
 });
 
-const insertRun = SqlSchema.findAll({
+const insertRun = findRows({
   Request: Schema.Struct({
     automationId: Schema.String,
     userId: Schema.String,
@@ -525,7 +490,7 @@ const insertRun = SqlSchema.findAll({
     firedAt: Schema.Date,
     retryOf: Schema.NullOr(Schema.String),
   }),
-  Result: Schema.Struct({ ...QueuedRunSchema.fields, txid: Schema.String }),
+  decode: RUN_ROW_DECODERS,
   execute: (row) =>
     Database.use((db) =>
       db
@@ -557,16 +522,7 @@ const writeRunOutcome = SqlSchema.findAll({
     ),
 });
 
-const HistoryRowSchema = Schema.Struct({
-  ...RunRowSchema.fields,
-  agentConversationId: Schema.NullOr(Schema.String),
-  agentTitle: Schema.NullOr(Schema.String),
-  agentCreatedAt: Schema.NullOr(InstantColumnSchema),
-  agentBrief: Schema.Literals(Object.values(AGENT_BRIEF)),
-  agentUserId: Schema.NullOr(Schema.String),
-});
-
-export type AutomationRunInHistory = typeof HistoryRowSchema.Type;
+export type AutomationRunInHistory = RowOf<typeof findRuns>;
 
 function historyOf(userId: string, automationId: string): SQL {
   return inArray(
@@ -587,9 +543,9 @@ const HISTORY_COLUMNS = {
   agentUserId: agentTable.userId,
 };
 
-const findRuns = SqlSchema.findAll({
+const findRuns = findRows({
   Request: Schema.Struct({ userId: Schema.String, automationId: Schema.String, limit: Schema.Int }),
-  Result: HistoryRowSchema,
+  decode: RUN_ROW_DECODERS,
   execute: ({ userId, automationId, limit }) =>
     Database.use((db) =>
       db
@@ -604,14 +560,14 @@ const findRuns = SqlSchema.findAll({
 
 const cursorRun = alias(automationRun, "cursor_run");
 
-const findRunsBefore = SqlSchema.findAll({
+const findRunsBefore = findRows({
   Request: Schema.Struct({
     userId: Schema.String,
     automationId: Schema.String,
     before: Schema.String,
     limit: Schema.Int,
   }),
-  Result: HistoryRowSchema,
+  decode: RUN_ROW_DECODERS,
   execute: ({ userId, automationId, before, limit }) =>
     Database.use((db) =>
       db
@@ -633,21 +589,16 @@ const findRunsBefore = SqlSchema.findAll({
     ),
 });
 
-const WorkspaceHistoryRowSchema = Schema.Struct({
-  ...HistoryRowSchema.fields,
-  automationName: Schema.String,
-});
+export type AutomationRunInWorkspace = RowOf<typeof findWorkspaceRunsBefore>;
 
-export type AutomationRunInWorkspace = typeof WorkspaceHistoryRowSchema.Type;
-
-const findWorkspaceRunsBefore = SqlSchema.findAll({
+const findWorkspaceRunsBefore = findRows({
   Request: Schema.Struct({
     userId: Schema.String,
     workspaceId: Schema.String,
     before: Schema.String,
     limit: Schema.Int,
   }),
-  Result: WorkspaceHistoryRowSchema,
+  decode: RUN_ROW_DECODERS,
   execute: ({ userId, workspaceId, before, limit }) =>
     Database.use((db) => {
       const readable = and(
@@ -677,13 +628,13 @@ const findWorkspaceRunsBefore = SqlSchema.findAll({
     }),
 });
 
-const findRunByKey = SqlSchema.findOneOption({
+const findRunByKey = findRowOption({
   Request: Schema.Struct({
     userId: Schema.String,
     automationId: Schema.String,
     dedupeKey: Schema.String,
   }),
-  Result: HistoryRowSchema,
+  decode: RUN_ROW_DECODERS,
   execute: ({ userId, automationId, dedupeKey }) =>
     Database.use((db) =>
       db
@@ -694,17 +645,12 @@ const findRunByKey = SqlSchema.findOneOption({
     ),
 });
 
-const RunPayloadRowSchema = Schema.Struct({
-  payload: Schema.NullOr(Schema.String),
-});
-
-const findRunPayload = SqlSchema.findOneOption({
+const findRunPayload = findRowOption({
   Request: Schema.Struct({
     userId: Schema.String,
     automationId: Schema.String,
     runId: Schema.String,
   }),
-  Result: RunPayloadRowSchema,
   execute: ({ userId, automationId, runId }) =>
     Database.use((db) =>
       db
@@ -752,13 +698,13 @@ const enabledPaused = (now: Date, which: SQL | undefined) =>
       .returning(AUTOMATION_COLUMNS),
   );
 
-const writeLeaverPaused = SqlSchema.findAll({
+const writeLeaverPaused = findRows({
   Request: Schema.Struct({
     organizationId: Schema.String,
     userId: Schema.String,
     now: Schema.Date,
   }),
-  Result: AutomationRowSchema,
+  decode: AUTOMATION_ROW_DECODERS,
   execute: ({ organizationId, userId, now }) =>
     enabledPaused(
       now,
@@ -766,24 +712,24 @@ const writeLeaverPaused = SqlSchema.findAll({
     ),
 });
 
-const writeManagerPaused = SqlSchema.findAll({
+const writeManagerPaused = findRows({
   Request: Schema.Struct({ managerId: Schema.String, now: Schema.Date }),
-  Result: AutomationRowSchema,
+  decode: AUTOMATION_ROW_DECODERS,
   execute: ({ managerId, now }) => enabledPaused(now, eq(automation.privateManagerId, managerId)),
 });
 
-const findAutomationToRun = SqlSchema.findOneOption({
+const findAutomationToRun = findRowOption({
   Request: Schema.String,
-  Result: AutomationRowSchema,
+  decode: AUTOMATION_ROW_DECODERS,
   execute: (id) =>
     Database.use((db) =>
       db.select(AUTOMATION_COLUMNS).from(automation).where(eq(automation.id, id)),
     ),
 });
 
-const findRunToAct = SqlSchema.findOneOption({
+const findRunToAct = findRowOption({
   Request: Schema.Struct({ automationId: Schema.String, dedupeKey: Schema.String }),
-  Result: QueuedRunSchema,
+  decode: RUN_ROW_DECODERS,
   execute: ({ automationId, dedupeKey }) =>
     Database.use((db) =>
       db
@@ -795,14 +741,7 @@ const findRunToAct = SqlSchema.findOneOption({
     ),
 });
 
-const ScheduledRowSchema = Schema.Struct({
-  id: Schema.String,
-  organizationId: Schema.String,
-  enabled: Schema.Boolean,
-  trigger: automationTriggerSchema,
-});
-
-export type ScheduledAutomation = typeof ScheduledRowSchema.Type;
+export type ScheduledAutomation = Pick<Automation, "id" | "organizationId" | "enabled" | "trigger">;
 
 const ArchivableAgentSchema = Schema.Struct({
   runId: Schema.String,
@@ -994,17 +933,15 @@ const writeClaimFailed = SqlSchema.findAll({
     ),
 });
 
-const ListeningRowSchema = Schema.Struct({
-  id: Schema.String,
-  userId: Schema.String,
+const LISTENING_ROW_DECODERS = {
   trigger: automationTriggerSchema,
-});
+};
 
-export type ListeningAutomation = typeof ListeningRowSchema.Type;
+export type ListeningAutomation = RowOf<typeof findGithubAutomations>;
 
-const findGithubAutomations = SqlSchema.findAll({
+const findGithubAutomations = findRows({
   Request: Schema.Struct({ repository: Schema.String, event: Schema.String, limit: Schema.Int }),
-  Result: ListeningRowSchema,
+  decode: LISTENING_ROW_DECODERS,
   execute: ({ repository, event, limit }) =>
     Database.use((db) =>
       db
@@ -1063,14 +1000,14 @@ const findAccountScheduledAutomations = SqlSchema.findAll({
     ),
 });
 
-const findIntegrationAutomations = SqlSchema.findAll({
+const findIntegrationAutomations = findRows({
   Request: Schema.Struct({
     organizationId: Schema.String,
     provider: Schema.String,
     event: Schema.String,
     limit: Schema.Int,
   }),
-  Result: ListeningRowSchema,
+  decode: LISTENING_ROW_DECODERS,
   execute: ({ organizationId, provider, event, limit }) =>
     Database.use((db) =>
       db
@@ -1091,18 +1028,13 @@ const findIntegrationAutomations = SqlSchema.findAll({
     ),
 });
 
-const FailedRunRowSchema = Schema.Struct({
-  id: Schema.String,
-  automationId: Schema.String,
-  automationName: Schema.String,
-  workspaceId: Schema.String,
-  reason: Schema.NullOr(automationRunReasonSchema),
+const FAILED_RUN_ROW_DECODERS = {
   failedAt: InstantColumnSchema,
-});
+};
 
-const findOwnFailedRuns = SqlSchema.findAll({
+const findOwnFailedRuns = findRows({
   Request: Schema.Struct({ userId: Schema.String, since: Schema.Date }),
-  Result: FailedRunRowSchema,
+  decode: FAILED_RUN_ROW_DECODERS,
   execute: ({ userId, since }) =>
     Database.use((db) =>
       db
@@ -1141,10 +1073,7 @@ function automationOf({ automation: written }: AutomationCommitted): Automation 
   return written;
 }
 
-function committedOf({
-  txid,
-  ...written
-}: typeof CommittedAutomationRowSchema.Type): AutomationCommitted {
+function committedOf({ txid, ...written }: RowOf<typeof insertAutomation>): AutomationCommitted {
   return { automation: written, txid };
 }
 
@@ -1387,7 +1316,7 @@ export function automationRunPayload(
   );
 }
 
-export type OwnFailedRun = typeof FailedRunRowSchema.Type;
+export type OwnFailedRun = RowOf<typeof findOwnFailedRuns>;
 
 export function ownFailedAutomationRuns(
   userId: string,
@@ -1569,18 +1498,10 @@ export function failClaimedRun(
   );
 }
 
-const WebhookRowSchema = Schema.Struct({
-  id: Schema.String,
-  userId: Schema.String,
-  enabled: Schema.Boolean,
-  webhookSecretHash: Schema.NullOr(Schema.String),
-});
+export type WebhookAutomation = RowOf<typeof findWebhookAutomation>;
 
-export type WebhookAutomation = typeof WebhookRowSchema.Type;
-
-const findWebhookAutomation = SqlSchema.findOneOption({
+const findWebhookAutomation = findRowOption({
   Request: Schema.String,
-  Result: WebhookRowSchema,
   execute: (id) =>
     Database.use((db) =>
       db
@@ -1759,9 +1680,9 @@ export function failedAutomationRun(
 
 const retriedRun = alias(automationRun, "retried_run");
 
-const writeFailingPaused = SqlSchema.findAll({
+const writeFailingPaused = findRows({
   Request: Schema.Struct({ id: Schema.String, streak: Schema.Int, now: Schema.Date }),
-  Result: AutomationRowSchema,
+  decode: AUTOMATION_ROW_DECODERS,
   execute: ({ id, streak, now }) =>
     Database.use((db) => {
       const latest = queryBuilder
@@ -1836,9 +1757,9 @@ const recentlyActive = (activeSince: Date) =>
       ),
   );
 
-const writeIdlePaused = SqlSchema.findAll({
+const writeIdlePaused = findRows({
   Request: Schema.Struct({ id: Schema.String, activeSince: Schema.Date, now: Schema.Date }),
-  Result: AutomationRowSchema,
+  decode: AUTOMATION_ROW_DECODERS,
   execute: ({ id, activeSince, now }) =>
     Database.use((db) =>
       db
@@ -1872,9 +1793,9 @@ export function pauseIdleAutomation(
   );
 }
 
-const findIdlePaused = SqlSchema.findAll({
+const findIdlePaused = findRows({
   Request: Schema.String,
-  Result: AutomationRowSchema,
+  decode: AUTOMATION_ROW_DECODERS,
   execute: (userId) =>
     Database.use((db) =>
       db
@@ -1893,14 +1814,14 @@ export function idlePausedAutomations(userId: string): TaskStoreEffect<readonly 
   return findIdlePaused(userId);
 }
 
-const writeIdleResumed = SqlSchema.findAll({
+const writeIdleResumed = findRows({
   Request: Schema.Struct({
     id: Schema.String,
     nextRunAt: Schema.NullOr(Schema.Date),
     activeSince: Schema.NullOr(Schema.Date),
     now: Schema.Date,
   }),
-  Result: AutomationRowSchema,
+  decode: AUTOMATION_ROW_DECODERS,
   execute: ({ id, nextRunAt, activeSince, now }) =>
     Database.use((db) =>
       db

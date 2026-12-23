@@ -9,6 +9,7 @@ import {
   type DatabaseServices,
   type StoreFailure,
 } from "../core/query.js";
+import { findRows, type RowOf } from "../core/rows.js";
 import { baseSnapshotTable } from "../schemas/base-snapshot.js";
 import type { SandboxHome } from "./agent-session-sandboxes.js";
 
@@ -333,17 +334,10 @@ export function baseSnapshotBorrowable(
   return Effect.map(borrowable({ provider, snapshotId }), (rows) => rows.length > 0);
 }
 
-const readyRowSchema = Schema.Struct({
-  ...readySchema.fields,
-  readyAt: Schema.NullOr(Schema.Date),
-  updatedAt: Schema.Date,
-});
+export type ReadyBaseSnapshotRow = RowOf<typeof listReady>;
 
-export type ReadyBaseSnapshotRow = typeof readyRowSchema.Type;
-
-const listReady = SqlSchema.findAll({
+const listReady = findRows({
   Request: Schema.Struct({ provider: Schema.String, namespace: Schema.String }),
-  Result: readyRowSchema,
   execute: ({ provider, namespace }) =>
     Database.use((db) =>
       db

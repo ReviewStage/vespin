@@ -3,8 +3,8 @@ import { and, eq, isNull, ne, or } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices } from "../core/query.js";
+import { findRows, type RowOf } from "../core/rows.js";
 import { accountGeminiPlanLogin } from "../schemas/account-provider-key.js";
-import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
 
 export interface GeminiPlanLoginOwner {
@@ -22,18 +22,7 @@ const SettledSchema = Schema.Literals([
 
 const OwnerSchema = Schema.Struct({ userId: Schema.String, loginId: Schema.String });
 
-const LoginRowSchema = Schema.Struct({
-  organizationId: Schema.String,
-  sandboxName: Schema.String,
-  adds: Schema.Boolean,
-  replaces: Schema.NullOr(Schema.String),
-  commandId: Schema.NullOr(Schema.String),
-  codeSentAt: Schema.NullOr(InstantColumnSchema),
-  outcome: Schema.NullOr(SettledSchema),
-  expiresAt: InstantColumnSchema,
-});
-
-export type GeminiPlanLoginRow = typeof LoginRowSchema.Type;
+export type GeminiPlanLoginRow = RowOf<typeof lockLogin>;
 
 const ownLogin = (owner: GeminiPlanLoginOwner) =>
   and(
@@ -87,9 +76,8 @@ const deleteOthers = SqlSchema.findAll({
     ),
 });
 
-const lockLogin = SqlSchema.findAll({
+const lockLogin = findRows({
   Request: OwnerSchema,
-  Result: LoginRowSchema,
   execute: (owner) =>
     Database.use((db) =>
       db

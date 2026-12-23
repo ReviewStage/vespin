@@ -3,6 +3,7 @@ import { and, eq, gt } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRow, findRows, type RowOf } from "../core/rows.js";
 import { invitation, member, user } from "../schemas/auth.js";
 
 export const INVITATION_STATUS = {
@@ -13,15 +14,7 @@ export const INVITATION_STATUS = {
 
 export type InvitationStoreEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-const InvitationRowSchema = Schema.Struct({
-  id: Schema.String,
-  email: Schema.String,
-  role: Schema.NullOr(Schema.String),
-  status: Schema.String,
-  expiresAt: Schema.Date,
-});
-
-export type InvitationRow = typeof InvitationRowSchema.Type;
+export type InvitationRow = RowOf<typeof findInvitations>;
 
 const InvitationMadeSchema = Schema.Struct({
   id: Schema.String,
@@ -43,9 +36,8 @@ const INVITATION_COLUMNS = {
   expiresAt: invitation.expiresAt,
 } as const;
 
-const findInvitations = SqlSchema.findAll({
+const findInvitations = findRows({
   Request: Schema.String,
-  Result: InvitationRowSchema,
   execute: (organizationId) =>
     Database.use((db) =>
       db
@@ -55,9 +47,8 @@ const findInvitations = SqlSchema.findAll({
     ),
 });
 
-const findPending = SqlSchema.findAll({
+const findPending = findRows({
   Request: Schema.Struct({ organizationId: Schema.String, now: Schema.Date }),
-  Result: InvitationRowSchema,
   execute: ({ organizationId, now }) =>
     Database.use((db) =>
       db
@@ -87,9 +78,8 @@ const findMemberOfEmail = SqlSchema.findOneOption({
     ),
 });
 
-const insertInvitation = SqlSchema.findOne({
+const insertInvitation = findRow({
   Request: InvitationMadeSchema,
-  Result: InvitationRowSchema,
   execute: (made) =>
     Database.use((db) =>
       db

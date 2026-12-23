@@ -35,6 +35,7 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
+import { findRowOption, findRows, type RowOf } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
 import { attachment, servedColumns } from "../schemas/attachment.js";
 import { messages } from "../schemas/storage.js";
@@ -70,14 +71,12 @@ export interface StoredPicture {
 
 const PICTURE_LOCK_SEED = 61;
 
-const KeptRowSchema = Schema.Struct({
-  id: Schema.String,
+const KEPT_ROW_DECODERS = {
   contentType: conversationMediaTypeSchema,
   width: Schema.Int,
   height: Schema.Int,
-  byteCount: Schema.Int,
   marks: Schema.NullOr(recordingMarksReadSchema),
-});
+};
 
 const KEPT_COLUMNS = {
   id: attachment.id,
@@ -88,13 +87,16 @@ const KEPT_COLUMNS = {
   marks: attachment.marks,
 };
 
-const KeptHashRowSchema = Schema.Struct({ ...KeptRowSchema.fields, sha256: Schema.String });
+const KEPT_HASH_ROW_DECODERS = {
+  ...KEPT_ROW_DECODERS,
+  sha256: Schema.String,
+};
 
 const KEPT_HASH_COLUMNS = { ...KEPT_COLUMNS, sha256: attachment.sha256 };
 
-const findByHashes = SqlSchema.findAll({
+const findByHashes = findRows({
   Request: Schema.Struct({ conversationId: Schema.String, sha256s: Schema.Array(Schema.String) }),
-  Result: KeptHashRowSchema,
+  decode: KEPT_HASH_ROW_DECODERS,
   execute: ({ conversationId, sha256s }) =>
     Database.use((db) =>
       db
@@ -126,14 +128,14 @@ const PictureRowSchema = Schema.Struct({
   marks: Schema.optionalKey(recordingMarksSchema),
 });
 
-const insertPictures = SqlSchema.findAll({
+const insertPictures = findRows({
   Request: Schema.Struct({
     userId: Schema.String,
     conversationId: Schema.String,
     pictures: Schema.Array(PictureRowSchema),
     now: Schema.Date,
   }),
-  Result: KeptHashRowSchema,
+  decode: KEPT_HASH_ROW_DECODERS,
   execute: ({ userId, conversationId, pictures, now }) =>
     Database.use((db) =>
       db
@@ -211,7 +213,7 @@ function marksOf(
   return marks !== null && marks.length > 0 ? { marks } : undefined;
 }
 
-function keptPicture(row: typeof KeptRowSchema.Type): KeptPicture {
+function keptPicture(row: Omit<RowOf<typeof findByHashes>, "sha256">): KeptPicture {
   return {
     id: row.id,
     mediaType: row.contentType,
@@ -222,9 +224,7 @@ function keptPicture(row: typeof KeptRowSchema.Type): KeptPicture {
   };
 }
 
-function byHash(
-  found: readonly (typeof KeptHashRowSchema.Type)[],
-): ReadonlyMap<string, KeptPicture> {
+function byHash(found: readonly RowOf<typeof findByHashes>[]): ReadonlyMap<string, KeptPicture> {
   return new Map(found.map((row) => [row.sha256, keptPicture(row)]));
 }
 
@@ -370,15 +370,13 @@ export function readConversationPicture(
   );
 }
 
-const StoredFileRowSchema = Schema.Struct({
-  id: Schema.String,
+const STORED_FILE_ROW_DECODERS = {
   blobKey: Schema.String,
-  byteCount: Schema.Int,
-});
+};
 
-const findStoredFile = SqlSchema.findOneOption({
+const findStoredFile = findRowOption({
   Request: Schema.Struct({ conversationId: Schema.String, id: Schema.String }),
-  Result: StoredFileRowSchema,
+  decode: STORED_FILE_ROW_DECODERS,
   execute: ({ conversationId, id }) =>
     Database.use((db) =>
       db

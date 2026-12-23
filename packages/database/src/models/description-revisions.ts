@@ -20,12 +20,12 @@ import { alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRowOption, findRows, type RowOf } from "../core/rows.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
 import { oauthClient, user } from "../schemas/auth.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
 import { task } from "../schemas/task.js";
-import { InstantColumnSchema } from "./columns.js";
 import { taskReachableBy } from "./workspace-store.js";
 
 export const DESCRIPTION_REVISION = {
@@ -48,22 +48,10 @@ export interface DescriptionSaveRecord {
   readonly viaClientId?: string | undefined;
 }
 
-const RevisionRowSchema = Schema.Struct({
-  seq: Schema.Number,
-  actor: Schema.Literals(Object.values(DESCRIPTION_ACTOR)),
-  userId: Schema.NullOr(Schema.String),
-  agentId: Schema.NullOr(Schema.String),
-  viaClientId: Schema.NullOr(Schema.String),
-  changes: Schema.Number,
-  at: InstantColumnSchema,
-  restoredFrom: Schema.NullOr(Schema.Number),
-});
+type RevisionRow = RowOf<typeof findNewestRevision>;
 
-type RevisionRow = typeof RevisionRowSchema.Type;
-
-const findNewestRevision = SqlSchema.findOneOption({
+const findNewestRevision = findRowOption({
   Request: Schema.String,
-  Result: RevisionRowSchema,
   execute: (taskId) =>
     Database.use((db) =>
       db
@@ -122,21 +110,8 @@ const moveRevisionOn = SqlSchema.findOne({
     ),
 });
 
-const LastEditRowSchema = Schema.Struct({
-  actor: Schema.Literals(Object.values(DESCRIPTION_ACTOR)),
-  editorId: Schema.NullOr(Schema.String),
-  editorName: Schema.NullOr(Schema.String),
-  at: InstantColumnSchema,
-  agentId: Schema.NullOr(Schema.String),
-  agentModel: Schema.NullOr(Schema.String),
-  agentTitle: Schema.NullOr(Schema.String),
-  viaClientId: Schema.NullOr(Schema.String),
-  viaName: Schema.NullOr(Schema.String),
-});
-
-const findLastEdit = SqlSchema.findOneOption({
+const findLastEdit = findRowOption({
   Request: Schema.String,
-  Result: LastEditRowSchema,
   execute: (taskId) =>
     Database.use((db) =>
       db
@@ -163,24 +138,14 @@ const findLastEdit = SqlSchema.findOneOption({
 
 const restored = alias(descriptionRevision, "restored");
 
-const RevisionLineRowSchema = Schema.Struct({
-  ...LastEditRowSchema.fields,
-  seq: Schema.Number,
-  startedAt: InstantColumnSchema,
-  changes: Schema.Number,
-  restoredFrom: Schema.NullOr(Schema.Number),
-  restoredAt: Schema.NullOr(InstantColumnSchema),
-});
+type LastEditRow = RowOf<typeof findLastEdit>;
 
-type LastEditRow = typeof LastEditRowSchema.Type;
-
-const findRevisionLines = SqlSchema.findAll({
+const findRevisionLines = findRows({
   Request: Schema.Struct({
     userId: Schema.String,
     taskId: Schema.String,
     before: Schema.NullOr(Schema.Number),
   }),
-  Result: RevisionLineRowSchema,
   execute: ({ userId, taskId, before }) =>
     Database.use((db) =>
       db
@@ -224,18 +189,12 @@ const findRevisionLines = SqlSchema.findAll({
     ),
 });
 
-const RevisionContentRowSchema = Schema.Struct({
-  seq: Schema.Number,
-  description: Schema.String,
-});
-
-const findRevisionContents = SqlSchema.findAll({
+const findRevisionContents = findRows({
   Request: Schema.Struct({
     userId: Schema.String,
     taskId: Schema.String,
     seqs: Schema.Array(Schema.Number),
   }),
-  Result: RevisionContentRowSchema,
   execute: ({ userId, taskId, seqs }) =>
     Database.use((db) =>
       db
@@ -255,20 +214,10 @@ const findRevisionContents = SqlSchema.findAll({
     ),
 });
 
-const SectionRevisionRowSchema = Schema.Struct({
-  actor: Schema.Literals(Object.values(DESCRIPTION_ACTOR)),
-  editorId: Schema.NullOr(Schema.String),
-  editorName: Schema.NullOr(Schema.String),
-  agentId: Schema.NullOr(Schema.String),
-  at: InstantColumnSchema,
-  description: Schema.String,
-});
+type SectionRevisionRow = RowOf<typeof findSectionRevisions>;
 
-type SectionRevisionRow = typeof SectionRevisionRowSchema.Type;
-
-const findSectionRevisions = SqlSchema.findAll({
+const findSectionRevisions = findRows({
   Request: Schema.String,
-  Result: SectionRevisionRowSchema,
   execute: (taskId) =>
     Database.use((db) =>
       db

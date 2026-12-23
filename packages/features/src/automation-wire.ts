@@ -500,10 +500,6 @@ export const AUTOMATION_PAUSED_REASON = {
 export type AutomationPausedReason =
   (typeof AUTOMATION_PAUSED_REASON)[keyof typeof AUTOMATION_PAUSED_REASON];
 
-export const automationPausedReasonSchema = EffectSchema.Literals(
-  Object.values(AUTOMATION_PAUSED_REASON),
-);
-
 export const automationPausedForReadSchema = literalsOrNullReadingUnknown(
   Object.values(AUTOMATION_PAUSED_REASON),
 );

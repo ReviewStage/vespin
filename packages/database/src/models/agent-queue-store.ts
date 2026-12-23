@@ -7,6 +7,7 @@ import { and, asc, count, eq, exists, isNotNull, isNull, lte, max, or, sql } fro
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRows, type RowOf } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentBootTable } from "../schemas/agent-boot.js";
 import { agentQueue, queuedMessage } from "../schemas/agent-queue.js";
@@ -32,16 +33,10 @@ const QueuedFileSchema = Schema.Struct({
   stored: Schema.optionalKey(StoredAttachmentSchema),
 });
 
-const QueuedRowSchema = Schema.Struct({
-  id: Schema.String,
-  userId: Schema.String,
-  text: Schema.String,
+const QUEUED_ROW_DECODERS = {
   attachments: Schema.NullOr(Schema.Array(Schema.Unknown)),
-  editing: Schema.Boolean,
-  claimedAt: Schema.NullOr(Schema.Date),
-  sendKey: Schema.NullOr(Schema.String),
   line: Schema.NullOr(Schema.Unknown),
-});
+};
 
 const ROW_COLUMNS = {
   id: queuedMessage.id,
@@ -104,7 +99,7 @@ export type QueueOutcome = (typeof QUEUE_OUTCOME)[keyof typeof QUEUE_OUTCOME];
 
 const PAUSES: readonly QueuePause[] = Object.values(QUEUE_PAUSE);
 
-function messageOf(row: typeof QueuedRowSchema.Type): QueuedMessageRow {
+function messageOf(row: RowOf<typeof findMessages>): QueuedMessageRow {
   // SAFETY: the column is written only by `filesColumn`, from a queue change's files, which their schema read.
   const attachments = (row.attachments ?? []) as readonly QueuedFile[];
 
@@ -137,9 +132,9 @@ const findReached = SqlSchema.findAll({
     ),
 });
 
-const findMessages = SqlSchema.findAll({
+const findMessages = findRows({
   Request: Schema.Struct({ agentId: Schema.String }),
-  Result: QueuedRowSchema,
+  decode: QUEUED_ROW_DECODERS,
   execute: ({ agentId }) =>
     Database.use((db) =>
       db
@@ -279,7 +274,7 @@ const updateHold = SqlSchema.findAll({
     ),
 });
 
-const updateClaim = SqlSchema.findAll({
+const updateClaim = findRows({
   Request: Schema.Struct({
     agentId: Schema.String,
     messageId: Schema.String,
@@ -291,7 +286,7 @@ const updateClaim = SqlSchema.findAll({
     ),
     now: Schema.Date,
   }),
-  Result: QueuedRowSchema,
+  decode: QUEUED_ROW_DECODERS,
   execute: ({ agentId, messageId, edit, now }) =>
     Database.use((db) =>
       db
@@ -365,14 +360,14 @@ const updatePosition = SqlSchema.void({
     ),
 });
 
-const deleteMessage = SqlSchema.findAll({
+const deleteMessage = findRows({
   Request: Schema.Struct({
     agentId: Schema.String,
     messageId: Schema.String,
     unclaimedAt: Schema.NullOr(Schema.Date),
     claimedAt: Schema.NullOr(Schema.Date),
   }),
-  Result: QueuedRowSchema,
+  decode: QUEUED_ROW_DECODERS,
   execute: ({ agentId, messageId, unclaimedAt: now, claimedAt }) =>
     Database.use((db) =>
       db

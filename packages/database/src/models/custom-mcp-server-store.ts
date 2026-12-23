@@ -8,8 +8,8 @@ import { and, asc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRows, type RowOf } from "../core/rows.js";
 import { customMcpServer as server } from "../schemas/custom-mcp-server.js";
-import { InstantColumnSchema } from "./columns.js";
 import type { SealedCustomMcpCredential } from "./provider-key-seal.js";
 
 type CustomMcpEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -18,18 +18,9 @@ const AuthSchema = Schema.Literals(Object.values(CUSTOM_MCP_AUTH));
 
 const StatusSchema = Schema.Literals(Object.values(CUSTOM_MCP_STATUS));
 
-const ListedRowSchema = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  url: Schema.String,
-  auth: AuthSchema,
-  status: StatusSchema,
-  keyVersion: Schema.NullOr(Schema.Int),
-  sealedDataKey: Schema.NullOr(Schema.String),
-  sealedCredential: Schema.NullOr(Schema.String),
+const LISTED_ROW_DECODERS = {
   tools: Schema.Unknown,
-  createdAt: InstantColumnSchema,
-});
+};
 
 export interface ListedCustomMcpServer {
   readonly id: string;
@@ -56,19 +47,6 @@ export interface NewCustomMcpServer {
 }
 
 const IdRowSchema = Schema.Struct({ id: Schema.String });
-
-const HeldRowSchema = Schema.Struct({
-  id: Schema.String,
-  userId: Schema.String,
-  name: Schema.String,
-  url: Schema.String,
-  auth: AuthSchema,
-  status: StatusSchema,
-  keyVersion: Schema.NullOr(Schema.Int),
-  sealedDataKey: Schema.NullOr(Schema.String),
-  sealedCredential: Schema.NullOr(Schema.String),
-  stateIssuedAt: Schema.NullOr(InstantColumnSchema),
-});
 
 export interface HeldCustomMcpServer {
   readonly id: string;
@@ -99,7 +77,7 @@ function sealedOf<Row extends SealedColumns>(row: Row) {
   };
 }
 
-function heldOf(row: typeof HeldRowSchema.Type): HeldCustomMcpServer {
+function heldOf(row: RowOf<typeof findHeld>): HeldCustomMcpServer {
   const { stateIssuedAt, ...rest } = sealedOf(row);
 
   return { ...rest, stateIssuedAt: stateIssuedAt ?? undefined };
@@ -118,9 +96,8 @@ const HELD_COLUMNS = {
   stateIssuedAt: server.stateIssuedAt,
 };
 
-const findHeld = SqlSchema.findAll({
+const findHeld = findRows({
   Request: Schema.Struct({ userId: Schema.String, name: Schema.String }),
-  Result: HeldRowSchema,
   execute: ({ userId, name }) =>
     Database.use((db) =>
       db
@@ -130,9 +107,8 @@ const findHeld = SqlSchema.findAll({
     ),
 });
 
-const findSignIn = SqlSchema.findAll({
+const findSignIn = findRows({
   Request: Schema.String,
-  Result: HeldRowSchema,
   execute: (state) =>
     Database.use((db) => db.select(HELD_COLUMNS).from(server).where(eq(server.state, state))),
 });
@@ -207,9 +183,9 @@ const endRow = SqlSchema.void({
     ),
 });
 
-const findListed = SqlSchema.findAll({
+const findListed = findRows({
   Request: Schema.String,
-  Result: ListedRowSchema,
+  decode: LISTED_ROW_DECODERS,
   execute: (userId) =>
     Database.use((db) =>
       db
@@ -444,18 +420,17 @@ export function endCustomMcpSignIn(state: string): CustomMcpEffect<void> {
   return endRow(state);
 }
 
-const ConnectedRowSchema = Schema.Struct({
-  ...HeldRowSchema.fields,
+const CONNECTED_ROW_DECODERS = {
   tools: Schema.Unknown,
-});
+};
 
 export interface ConnectedCustomMcpServer extends HeldCustomMcpServer {
   readonly tools: unknown;
 }
 
-const findConnected = SqlSchema.findAll({
+const findConnected = findRows({
   Request: Schema.Struct({ userId: Schema.String, name: Schema.optionalKey(Schema.String) }),
-  Result: ConnectedRowSchema,
+  decode: CONNECTED_ROW_DECODERS,
   execute: ({ userId, name }) =>
     Database.use((db) =>
       db
@@ -533,7 +508,7 @@ const expireRow = SqlSchema.void({
     ),
 });
 
-function connectedOf(row: typeof ConnectedRowSchema.Type): ConnectedCustomMcpServer {
+function connectedOf(row: RowOf<typeof findConnected>): ConnectedCustomMcpServer {
   const { tools, ...held } = row;
 
   return { ...heldOf(held), tools };
