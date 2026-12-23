@@ -610,7 +610,7 @@ test("Send on a draft with attachments sends immediately", async () => {
   }
 });
 
-test("Send on an incomplete required ask form falls back to opening the draft", async () => {
+test("Send on an unsendable staged ask form falls back to opening the draft", async () => {
   const { container, acts, openedAgents, revealedMessages } = await mountDrafts([
     {
       place: {
@@ -621,7 +621,7 @@ test("Send on an incomplete required ask form falls back to opening the draft", 
       },
       draft: {
         text: "",
-        values: [{ label: "Version", value: "   " }],
+        values: [{ label: "Version", value: 42 }],
         revision: 3,
       },
     },
@@ -664,6 +664,15 @@ test("draft with staged ask picks or attachments renders them and hides empty dr
     {
       place: { kind: DRAFT_PLACE.AGENT, taskId: TASK_ID, agentId: WORKER_ID },
       draft: { text: "   " },
+    },
+    {
+      place: {
+        kind: DRAFT_PLACE.INBOX,
+        taskId: null,
+        agentId: MANAGER_ID,
+        itemId: MANAGER_ASK_ITEM.id,
+      },
+      draft: { text: "", values: [{ label: "Version", value: "   " }], revision: 1 },
     },
     {
       place: {

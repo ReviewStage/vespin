@@ -4,7 +4,6 @@ import { AGENT_KIND, type AgentAttachment } from "@repo/features/agent-wire";
 import {
   type AgentDraftPicks,
   type AgentDraftPlace,
-  type DraftPicks,
   type InboxDraftPlace,
   withLocalAttachmentMarkers,
 } from "@repo/features/composer-draft-sync";
@@ -14,8 +13,11 @@ import { missingWords } from "@repo/features/inbox-ask-words";
 import { type InboxFields, type InboxRow, inboxRowOf } from "@repo/features/inbox-digest";
 import {
   answerWithBox,
+  type DraftPicks,
+  draftHoldsPicks,
   EMPTY_INBOX_DRAFT,
   fieldValueOf,
+  foldedDraft,
   type InboxDraft,
   inboxItemReply,
   inboxMissing,
@@ -341,7 +343,7 @@ function keepAskDraft(place: ThreadPlace, draft: InboxDraft): void {
   keepPicks(
     agentId,
     thread,
-    inboxDraftHasPicks(draft)
+    draftHoldsPicks(draft)
       ? { picks: picksOf(draft), revision: keptPicks(agentId, thread)?.revision }
       : undefined,
   );
@@ -464,7 +466,7 @@ function forgetAskPlace(place: AskPlace): void {
 
 function noteAskDraft(place: AskPlace, draft: InboxDraft, revision: number | undefined): void {
   if (place.kind === COMPOSER_DRAFT_PLACE.AGENT) {
-    const picked = inboxDraftHasPicks(draft) ? { picks: picksOf(draft), revision } : undefined;
+    const picked = draftHoldsPicks(draft) ? { picks: picksOf(draft), revision } : undefined;
     keepPicks(place.agentId, place.thread, picked);
 
     return;
@@ -496,20 +498,20 @@ function foldAskDraft(itemId: string): void {
   };
 
   const was = threadAskDraft(at, item);
-  const takesPicks = !inboxDraftHasPicks(was) && inboxDraftHasPicks(left);
 
-  const folded: InboxDraft = {
-    ...(takesPicks ? left : was),
-    note: [was.note, left.note].filter((each) => each !== "").join("\n"),
-    attachments: [...was.attachments, ...left.attachments],
-  };
+  const { text, revision, ...rest } = foldedDraft(
+    { ...was, text: was.note, revision: revisionAt(at) },
+    { ...left, text: left.note, revision: meta.revision },
+  );
+
+  const folded: InboxDraft = { ...rest, note: text };
 
   if (own !== undefined) own.set({ ...own.read(), draft: EMPTY_INBOX_DRAFT });
   forgetAskPlace(meta.place);
 
   if (inboxDraftIsEmpty(left)) return;
   keepAskDraft(at, folded);
-  noteAskDraft(at, folded, takesPicks ? meta.revision : revisionAt(at));
+  noteAskDraft(at, folded, revision);
 }
 
 export function placeThreadAsks(items: readonly InboxItem[]): void {
@@ -518,15 +520,6 @@ export function placeThreadAsks(items: readonly InboxItem[]): void {
   }
 
   lapseThreadPicks(items);
-}
-
-function inboxDraftHasPicks(draft: InboxDraft): boolean {
-  return (
-    draft.choices.length > 0 ||
-    draft.values.some(({ value }) => String(value).trim() !== "") ||
-    (draft.steps?.length ?? 0) > 0 ||
-    draft.press !== undefined
-  );
 }
 
 function sameInboxPicks(one: InboxDraft, other: InboxDraft): boolean {
@@ -547,7 +540,7 @@ function sameInboxPicks(one: InboxDraft, other: InboxDraft): boolean {
 function clearAskPicks(itemId: string, place: AskPlace, revision: number | undefined): void {
   const current = heldNow(itemId).draft;
 
-  if (!inboxDraftHasPicks(current)) return;
+  if (!draftHoldsPicks(current)) return;
 
   const remaining = withoutInboxPicks(current);
   hold(itemId, (was) => ({ ...was, draft: remaining }));
@@ -1170,7 +1163,7 @@ export function useThreadAnswer(
       });
 
       if (nextDraft !== undefined && prevDraft !== undefined) {
-        const nextRevision = !inboxDraftHasPicks(nextDraft)
+        const nextRevision = !draftHoldsPicks(nextDraft)
           ? undefined
           : sameInboxPicks(prevDraft, nextDraft)
             ? prevRevision
@@ -1634,7 +1627,7 @@ export function useThreadAnswer(
     });
 
     if (restoredDraft !== undefined && prevDraft !== undefined) {
-      const nextRevision = !inboxDraftHasPicks(restoredDraft)
+      const nextRevision = !draftHoldsPicks(restoredDraft)
         ? undefined
         : sameInboxPicks(prevDraft, restoredDraft)
           ? prevRevision

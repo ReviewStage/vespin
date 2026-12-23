@@ -12,7 +12,12 @@ import {
 } from "@repo/features/agent-view";
 import { type AgentAttachment, inlineAttachmentsOf } from "@repo/features/agent-wire";
 import { type InboxFields, inboxItemOfRow, inboxRowOf } from "@repo/features/inbox-digest";
-import { EMPTY_INBOX_DRAFT, type InboxDraft, inboxItemReply } from "@repo/features/inbox-draft";
+import {
+  draftHoldsPicks,
+  EMPTY_INBOX_DRAFT,
+  type InboxDraft,
+  inboxItemReply,
+} from "@repo/features/inbox-draft";
 import { awaitsNod } from "@repo/features/inbox-list-model";
 import {
   BEHIND_UNDELIVERED,
@@ -66,7 +71,6 @@ import {
   draftOfItem,
   EMPTY_DRAFT,
   foldAskDrafts,
-  holdsPicks,
   inboxItemPlace,
   picksStandOn,
   placeHoldsItem,
@@ -966,7 +970,7 @@ export function useHeldTaskInbox(input: {
 
         return {
           ...now,
-          ...keptDraft(taken, holdsPicks(now) ? now.revision : item.revision),
+          ...keptDraft(taken, draftHoldsPicks(now) ? now.revision : item.revision),
           attachments: [...went.attachments, ...now.attachments],
         };
       });

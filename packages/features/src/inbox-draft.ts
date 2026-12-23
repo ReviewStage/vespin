@@ -1,5 +1,5 @@
 import { isWireString } from "@repo/wire";
-import type { AgentAttachment } from "./agent-wire.js";
+import type { AgentAttachment, MessageAttachment } from "./agent-wire.js";
 import { INBOX_MISSING, type InboxMissing } from "./inbox-ask-words.js";
 import { type InboxRow, inboxAskingThread, inboxRowOf } from "./inbox-digest.js";
 import {
@@ -36,6 +36,48 @@ export interface InboxDraft {
   readonly attachments: readonly AgentAttachment[];
   readonly steps?: readonly number[] | undefined;
   readonly press?: InboxReplyKind | undefined;
+}
+
+export type DraftPicks = Pick<InboxDraft, "choices" | "values" | "steps" | "press">;
+
+export function draftHoldsPicks(picks: DraftPicks): boolean {
+  return (
+    picks.choices.length > 0 ||
+    picks.values.some(({ value }) => String(value).trim() !== "") ||
+    (picks.steps?.length ?? 0) > 0 ||
+    picks.press !== undefined
+  );
+}
+
+export interface FoldableDraft<Attachment = MessageAttachment> extends DraftPicks {
+  readonly text: string;
+  readonly attachments: readonly Attachment[];
+  readonly revision?: number | undefined;
+}
+
+export function foldedDraft<D extends FoldableDraft<D["attachments"][number]>>(
+  was: D,
+  left: D,
+): Omit<D, "attachments" | "revision"> & {
+  readonly attachments: readonly D["attachments"][number][];
+  readonly revision?: number | undefined;
+} {
+  const words = {
+    ...was,
+    text: [was.text, left.text].filter((each) => each !== "").join("\n"),
+    attachments: [...was.attachments, ...left.attachments],
+  };
+
+  return draftHoldsPicks(was) || !draftHoldsPicks(left)
+    ? words
+    : {
+        ...words,
+        choices: left.choices,
+        values: left.values,
+        steps: left.steps,
+        press: left.press,
+        revision: left.revision,
+      };
 }
 
 export const EMPTY_INBOX_DRAFT: InboxDraft = { choices: [], values: [], note: "", attachments: [] };

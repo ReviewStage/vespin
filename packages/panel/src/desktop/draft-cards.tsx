@@ -11,7 +11,7 @@ import {
 } from "@repo/features/drafts-sent-model";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { inboxAskingThread } from "@repo/features/inbox-digest";
-import { type InboxDraft, inboxItemReply } from "@repo/features/inbox-draft";
+import { draftHoldsPicks, type InboxDraft, inboxItemReply } from "@repo/features/inbox-draft";
 import { knownAsk } from "@repo/features/inbox-list-model";
 import { INBOX_ASK, type InboxItem, openAskOf } from "@repo/features/inbox-wire";
 import type { LinkDestination } from "@repo/features/link-grammar";
@@ -45,7 +45,6 @@ import {
   DRAFT_PLACE,
   draftOfItem,
   EMPTY_DRAFT,
-  holdsPicks,
   type KeptDraft,
   type ListedDraftPlace,
   useDraftWriter,
@@ -113,7 +112,7 @@ function draftSendPlan(input: {
 
   const answering =
     item !== undefined &&
-    (place.kind === DRAFT_PLACE.INBOX || holdsPicks(draftOfItem(draft, item)));
+    (place.kind === DRAFT_PLACE.INBOX || draftHoldsPicks(draftOfItem(draft, item)));
 
   if (answering) {
     const kept = draftOfItem(draft, item);
@@ -164,7 +163,7 @@ function draftSendPlan(input: {
   }
 
   if (place.kind === DRAFT_PLACE.INBOX) {
-    if (holdsPicks(draft)) return undefined;
+    if (draftHoldsPicks(draft)) return undefined;
     const text = draft.text.trim();
     const attachments = inlineAttachmentsOf(draft.attachments);
 
@@ -422,7 +421,7 @@ function DraftPicks({
 }): ReactNode {
   const kept = standingPicks(draft, item);
 
-  if (!holdsPicks(kept)) return null;
+  if (!draftHoldsPicks(kept)) return null;
   const asking = item === undefined ? undefined : openAskOf(inboxAskingThread(item));
 
   if (asking !== undefined && knownAsk(asking.ask) && asking.ask.type !== INBOX_ASK.SETUP) {
