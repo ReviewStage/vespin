@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { noteGitHubRepository } from "@repo/database/models/github-repositories";
 import { session, user } from "@repo/database/schemas/auth";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
 import { FIRST_PARTY_OAUTH_CLIENT_ID } from "@repo/features/oauth-client-ids";
@@ -281,6 +282,11 @@ it.effect(
           }),
         ).pipe(Effect.provide(plugin.database));
 
+      yield* noteGitHubRepository({
+        id: 7501,
+        fullName: "acme/relay",
+        updatedAt: new Date(0),
+      }).pipe(Effect.provide(plugin.database));
       assert.deepEqual(yield* pins(adaCookie, { repository: "acme/relay", pinned: true }), [
         "acme/relay",
       ]);

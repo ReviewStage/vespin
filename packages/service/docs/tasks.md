@@ -54,11 +54,11 @@ the hosted oRPC router, the
 repositories the account pinned in the sidebar, whose groups of tasks stand
 above the rest: `GET` reads them newest pinned first, and `PUT` pins or
 unpins one and answers them all as they then stand. A pin is a row of
-`repository_pin` keyed by the account and the repository's full name
+`pin` keyed by the account and the repository's `github_repository` id
 (`packages/database/src/models/repository-pin-store.ts`), stamped the first time it is made,
 deleted when it is undone, bounded at fifty an account, and gone with the
-account. It names the repository and nothing of it, so it asks GitHub
-nothing. It is a path of its own rather than one under `/api/tasks/`, where the
+account. It asks GitHub nothing: a name `github_repository` does not hold is
+refused, and a renamed repository's pin answers its new name. It is a path of its own rather than one under `/api/tasks/`, where the
 next segment is a task's id.
 
 `src/accounts/workspaces-procedures.ts`, on the hosted oRPC router, answers

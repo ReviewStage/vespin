@@ -154,6 +154,8 @@ export * from "./origin.js";
 
 export * from "./personal-workspace.js";
 
+export * from "./pin.js";
+
 export * from "./preferences.js";
 
 export * from "./presence.js";

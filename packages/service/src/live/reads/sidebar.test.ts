@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { noteGitHubRepository } from "@repo/database/models/github-repositories";
 import { listRepositoryPins, setRepositoryPin } from "@repo/database/models/repository-pin-store";
 import { listTaskSections, writeTaskSections } from "@repo/database/models/task-section-store";
 import { createTask } from "@repo/database/models/task-store";
@@ -120,6 +121,9 @@ it.layer(getTestDB())("the account's sidebar's live read", (it) => {
           sectionId: later,
           position: "a2",
         });
+        const updatedAt = new Date(0);
+        yield* noteGitHubRepository({ id: 7201, fullName: "acme/relay", updatedAt });
+        yield* noteGitHubRepository({ id: 7202, fullName: "acme/web", updatedAt });
         yield* setRepositoryPin(dean, "acme/relay", true);
         yield* TestClock.adjust("1 minute");
         yield* setRepositoryPin(dean, "acme/web", true);

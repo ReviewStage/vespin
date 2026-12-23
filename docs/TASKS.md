@@ -157,7 +157,7 @@ other page, the document page among them, it does nothing.
   pin follows the account to every Mac, and a Pin or Unpin is drawn at once
   and put back, with a quiet note under the task's row, when the service
   refuses.
-  An agent's pin is the account's own too (`agent_pin`, through
+  An agent's pin is the account's own too (`pin`, through
   `PATCH /api/agents/{id}`), drawn at once and put back with a toast when the
   service refuses.
 
