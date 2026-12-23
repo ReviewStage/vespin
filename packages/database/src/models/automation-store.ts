@@ -1035,11 +1035,12 @@ const findIntegrationAutomations = SqlSchema.findAll({
     organizationId: Schema.String,
     provider: Schema.String,
     event: Schema.String,
+    limit: Schema.optional(Schema.Int),
   }),
   Result: StoredListeningRowSchema,
-  execute: ({ organizationId, provider, event }) =>
-    Database.use((db) =>
-      db
+  execute: ({ organizationId, provider, event, limit }) =>
+    Database.use((db) => {
+      const query = db
         .select({ id: automation.id, userId: automation.userId, trigger: automation.trigger })
         .from(automation)
         .where(
@@ -1052,8 +1053,10 @@ const findIntegrationAutomations = SqlSchema.findAll({
             memberOfAutomationWorkspace(automation.userId),
           ),
         )
-        .orderBy(asc(automation.createdAt), asc(automation.id)),
-    ),
+        .orderBy(asc(automation.createdAt), asc(automation.id));
+
+      return limit === undefined ? query : query.limit(limit);
+    }),
 });
 
 const FAILED_RUN_ROW_DECODERS = {
@@ -1571,6 +1574,17 @@ export function integrationAutomationsOn(
   return Effect.flatMap(
     findIntegrationAutomations({ organizationId, provider, event }),
     readableListening,
+  );
+}
+
+export function integrationAutomationListens(
+  organizationId: string,
+  provider: TriggerProvider,
+  event: TriggerEvent,
+): TaskStoreEffect<boolean> {
+  return Effect.map(
+    findIntegrationAutomations({ organizationId, provider, event, limit: 1 }),
+    (rows) => rows.length > 0,
   );
 }
 

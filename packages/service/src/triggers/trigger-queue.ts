@@ -1,4 +1,7 @@
-import { integrationAutomationsOn } from "@repo/database/models/automation-store";
+import {
+  integrationAutomationListens,
+  integrationAutomationsOn,
+} from "@repo/database/models/automation-store";
 import { AUTOMATION_FIRING, AUTOMATION_TRIGGER } from "@repo/features/automation-wire";
 import {
   type TriggerEvent,
@@ -9,15 +12,13 @@ import { Effect } from "effect";
 import { AutomationCadence } from "../automations/automation-cadence.js";
 import { integrationFiltersMatch, type NormalizedEvent } from "./trigger-source.js";
 
-export const integrationEventHeard = Effect.fnUntraced(function* (
+export function integrationEventHeard(
   provider: TriggerProvider,
   organizationId: string,
   event: TriggerEvent,
 ) {
-  const listening = yield* integrationAutomationsOn(organizationId, provider, event);
-
-  return listening.length > 0;
-});
+  return integrationAutomationListens(organizationId, provider, event);
+}
 
 export const queueIntegrationEvent = Effect.fnUntraced(function* (
   provider: TriggerProvider,
