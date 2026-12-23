@@ -320,6 +320,7 @@ const writeRecording = SqlSchema.findAll({
             eq(machineCommand.id, id),
             eq(machineCommand.userId, userId),
             eq(machineCommand.kind, MACHINE_COMMAND_KIND.COMPUTER),
+            isNull(machineCommand.recordingBlobKey),
             isNotNull(machineCommand.claimedAt),
             isNull(machineCommand.result),
           ),

@@ -54,7 +54,7 @@ const services = Layer.provideMerge(
   Layer.mergeAll(getTestDB(), blobs.layer, noNetwork, memorySandbox().layer),
 );
 
-const recordingKey = (userId: string, id: string) => `machine-command/${userId}/${id}/recording`;
+const objectsOf = (id: string) => [...blobs.objects.keys()].filter((key) => key.includes(id));
 
 const tombstonedKeys = Effect.gen(function* () {
   const db = yield* Database;
@@ -94,7 +94,7 @@ const claimedRequest = Effect.gen(function* () {
   });
   yield* claimDeviceAgentRequest(userId, deviceId, id);
 
-  return { userId, deviceId, id, key: `device-agent-request/${userId}/${id}/bytes` };
+  return { userId, deviceId, id };
 });
 
 it.layer(services)("the bytes a Mac answers a queued row with", (it) => {
@@ -121,7 +121,7 @@ it.layer(services)("the bytes a Mac answers a queued row with", (it) => {
         yield* withdrawMachineCommand(owner, id);
         yield* TestClock.adjust(Duration.seconds(10));
 
-        expect(blobs.objects.has(recordingKey(owner, id))).toBe(false);
+        expect(objectsOf(id)).toEqual([]);
       }),
   );
 
@@ -144,22 +144,66 @@ it.layer(services)("the bytes a Mac answers a queued row with", (it) => {
         const id = randomUUID();
 
         expect(yield* storeMachineCommandRecording(owner, id, MP4)).toBe(false);
-        expect(yield* tombstonedKeys).toContain(recordingKey(owner, id));
+        expect(objectsOf(id)).toHaveLength(1);
+        expect(yield* tombstonedKeys).toEqual(expect.arrayContaining(objectsOf(id)));
       }),
+  );
+
+  it.effect("a recording whose object cannot be read is absent, not a failed command", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const id = yield* claimedCommand(owner);
+      yield* storeMachineCommandRecording(owner, id, MP4);
+
+      for (const key of objectsOf(id)) blobs.objects.delete(key);
+
+      expect(yield* readMachineCommandRecording(owner, id)).toBeUndefined();
+    }),
+  );
+
+  it.effect("a refused second write leaves the accepted bytes and tombstones only its own", () =>
+    Effect.gen(function* () {
+      const { userId, deviceId, id } = yield* claimedRequest;
+      const commandId = yield* claimedCommand(userId);
+      const late = new Uint8Array([9]);
+      yield* storeDeviceAgentAnswer(userId, deviceId, id, FILE_ANSWER);
+      yield* storeMachineCommandRecording(userId, commandId, MP4);
+      const accepted = [...objectsOf(id), ...objectsOf(commandId)];
+
+      const second = [
+        yield* storeDeviceAgentAnswer(userId, deviceId, id, { ...FILE_ANSWER, bytes: late }),
+        yield* storeMachineCommandRecording(userId, commandId, late),
+      ];
+
+      const refused = [...objectsOf(id), ...objectsOf(commandId)].filter(
+        (key) => !accepted.includes(key),
+      );
+
+      const tombstoned = yield* tombstonedKeys;
+      const stored = Option.getOrThrow(yield* deviceAgentRequestAnswer(userId, id));
+
+      expect(second).toEqual([false, false]);
+      expect(refused).toHaveLength(2);
+      expect(tombstoned).toEqual(expect.arrayContaining(refused));
+      expect(tombstoned.filter((key) => accepted.includes(key))).toEqual([]);
+      expect(yield* readDeviceAgentAnswer(stored)).toEqual(FILE_ANSWER);
+      expect(yield* readMachineCommandRecording(userId, commandId)).toEqual(MP4);
+    }),
   );
 
   it.effect("deleting the account tombstones every object its rows name", () =>
     Effect.gen(function* () {
-      const { userId, deviceId, id, key } = yield* claimedRequest;
+      const { userId, deviceId, id } = yield* claimedRequest;
       const commandId = yield* claimedCommand(userId);
       const db = yield* Database;
       yield* storeDeviceAgentAnswer(userId, deviceId, id, FILE_ANSWER);
       yield* storeMachineCommandRecording(userId, commandId, MP4);
 
+      expect([objectsOf(id).length, objectsOf(commandId).length]).toEqual([1, 1]);
       yield* db.delete(user).where(eq(user.id, userId));
 
       expect(yield* tombstonedKeys).toEqual(
-        expect.arrayContaining([key, recordingKey(userId, commandId)]),
+        expect.arrayContaining([...objectsOf(id), ...objectsOf(commandId)]),
       );
     }),
   );
@@ -168,7 +212,7 @@ it.layer(services)("the bytes a Mac answers a queued row with", (it) => {
     "an answer whose upload fails leaves the request unanswered, and a retry answers it",
     () =>
       Effect.gen(function* () {
-        const { userId, deviceId, id, key } = yield* claimedRequest;
+        const { userId, deviceId, id } = yield* claimedRequest;
         const store = yield* BlobStore;
 
         const failed = yield* Effect.flip(
@@ -182,7 +226,7 @@ it.layer(services)("the bytes a Mac answers a queued row with", (it) => {
                   new BlobStoreFailure({
                     operation: BLOB_STORE_OPERATION.PUT,
                     reason: BLOB_STORE_FAILURE.REQUEST,
-                    pathnames: [key],
+                    pathnames: [],
                   }),
                 ),
             },

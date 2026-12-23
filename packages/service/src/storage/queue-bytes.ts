@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import {
   answerDeviceAgentRequest,
@@ -18,6 +19,7 @@ import {
   BLOB_STORE_OPERATION,
   BlobStore,
   BlobStoreFailure,
+  logBlobStoreFailure,
 } from "./blob-store.js";
 
 const ANSWER_TYPE = "application/octet-stream";
@@ -35,11 +37,12 @@ interface StoredBytes {
 }
 
 function putThenNamed(
-  object: { readonly id: string; readonly blobKey: string; readonly contentType: string },
+  object: { readonly id: string; readonly folder: string; readonly contentType: string },
   bytes: Uint8Array,
   name: (stored: StoredObject) => QueueBytesEffect<boolean>,
 ): QueueBytesEffect<boolean> {
-  const { id, blobKey, contentType } = object;
+  const { id, folder, contentType } = object;
+  const blobKey = `${folder}/${randomUUID()}`;
 
   return Effect.flatMap(BlobStore, (store) => store.put(blobKey, bytes, contentType)).pipe(
     Effect.andThen(name({ blobKey, byteCount: bytes.byteLength })),
@@ -74,7 +77,7 @@ export function storeMachineCommandRecording(
   mp4: Uint8Array,
 ): QueueBytesEffect<boolean> {
   return putThenNamed(
-    { id, blobKey: `machine-command/${userId}/${id}/recording`, contentType: MP4_TYPE },
+    { id, folder: `machine-command/${userId}/${id}/recording`, contentType: MP4_TYPE },
     mp4,
     (stored) => keepMachineCommandRecording(userId, id, stored),
   );
@@ -87,7 +90,10 @@ export function readMachineCommandRecording(
   return Effect.flatMap(machineCommandRecording(userId, id), (row) =>
     Option.isNone(row)
       ? Effect.succeed(undefined)
-      : Effect.map(bytesOf(row.value), (bytes) => bytes ?? undefined),
+      : bytesOf(row.value).pipe(
+          Effect.map((bytes) => bytes ?? undefined),
+          Effect.catch((failure) => Effect.as(logBlobStoreFailure(failure), undefined)),
+        ),
   );
 }
 
@@ -102,7 +108,7 @@ export function storeDeviceAgentAnswer(
   if (bytes === null) return answerDeviceAgentRequest(userId, deviceId, id, null);
 
   return putThenNamed(
-    { id, blobKey: `device-agent-request/${userId}/${id}/bytes`, contentType: ANSWER_TYPE },
+    { id, folder: `device-agent-request/${userId}/${id}/bytes`, contentType: ANSWER_TYPE },
     bytes,
     (stored) => answerDeviceAgentRequest(userId, deviceId, id, stored),
   );
