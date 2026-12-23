@@ -2,6 +2,7 @@ import type { InboxStatus } from "@repo/features/inbox-wire";
 import {
   type AnyPgColumn,
   boolean,
+  foreignKey,
   index,
   integer,
   pgTable,
@@ -52,6 +53,13 @@ export const inboxItem = pgTable(
     }),
   },
   (table) => [
+    foreignKey({
+      name: "inbox_item_agent_organization_fk",
+      columns: [table.agentId, table.organizationId],
+      foreignColumns: [agentTable.id, agentTable.organizationId],
+    })
+      .onUpdate("cascade")
+      .onDelete("cascade"),
     uniqueIndex("inbox_item_agent_key").on(table.agentId, table.key),
     index("inbox_item_task_updated").on(table.taskId, table.updatedAt),
     index("inbox_item_org_updated").on(table.organizationId, table.updatedAt),

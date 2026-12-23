@@ -1,5 +1,14 @@
 import type { PageShower } from "@repo/features/page-wire";
-import { index, integer, jsonb, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
+import {
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  unique,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization } from "./auth.js";
@@ -22,6 +31,13 @@ export const taskPageVersion = pgTable(
     at: timestamptz("at").notNull(),
   },
   (table) => [
+    foreignKey({
+      name: "task_page_version_task_organization_fk",
+      columns: [table.taskId, table.workspaceId],
+      foreignColumns: [task.id, task.organizationId],
+    })
+      .onUpdate("cascade")
+      .onDelete("cascade"),
     unique("task_page_version_page_version").on(table.pageId, table.version),
     index("task_page_version_task").on(table.taskId),
     index("task_page_version_agent").on(table.agentId),

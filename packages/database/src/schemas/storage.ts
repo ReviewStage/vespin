@@ -15,6 +15,7 @@ import {
   type AnyPgColumn,
   bigint,
   boolean,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -65,6 +66,7 @@ export const conversations = pgTable(
     dispatchLine: uuid("dispatch_line"),
   },
   (table) => [
+    unique("conversations_id_user_id").on(table.id, table.userId),
     uniqueIndex("conversations_standing_main")
       .on(table.userId)
       .where(sql`${table.kind} = ${literal(CONVERSATION_KIND.MAIN)}`),
@@ -132,6 +134,13 @@ export const messages = pgTable(
     awaitsTurnId: uuid("awaits_turn_id"),
   },
   (table) => [
+    foreignKey({
+      name: "messages_conversation_owner_fk",
+      columns: [table.conversationId, table.userId],
+      foreignColumns: [conversations.id, conversations.userId],
+    })
+      .onUpdate("cascade")
+      .onDelete("cascade"),
     unique("messages_conversation_client").on(table.conversationId, table.clientId),
     unique("messages_conversation_seq").on(table.conversationId, table.seq),
     index("messages_conversation_revision")
@@ -191,6 +200,13 @@ export const turns = pgTable(
     payer: text("payer").$type<AgentPayer>(),
   },
   (table) => [
+    foreignKey({
+      name: "turns_conversation_owner_fk",
+      columns: [table.conversationId, table.userId],
+      foreignColumns: [conversations.id, conversations.userId],
+    })
+      .onUpdate("cascade")
+      .onDelete("cascade"),
     index("turns_by_user").on(table.userId),
     index("turns_conversation_queued").on(
       table.conversationId,

@@ -29,6 +29,7 @@ import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   check,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -129,6 +130,13 @@ export const attachment = pgTable(
     createdAt: timestamptz("created_at").notNull(),
   },
   (table) => [
+    foreignKey({
+      name: "attachment_task_organization_fk",
+      columns: [table.taskId, table.organizationId],
+      foreignColumns: [task.id, task.organizationId],
+    })
+      .onUpdate("cascade")
+      .onDelete("cascade"),
     index("attachment_inbox_item")
       .on(table.inboxItemId)
       .where(sql`${table.inboxItemId} is not null`),

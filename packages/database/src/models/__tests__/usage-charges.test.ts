@@ -4,12 +4,13 @@ import { it } from "@effect/vitest";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
 import { BILLING_TOKEN_SOURCE } from "@repo/features/billing-wire";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { Effect } from "effect";
 import { expect } from "vitest";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
+import { task } from "../../schemas/task.js";
 import { getTestDB, openAgentOnOwnTask, openWorkspace } from "../../testing/index.js";
 import { USAGE_KIND } from "../../usage-vocabulary.js";
 import { recordSandboxOwner } from "../sandbox-owners.js";
@@ -228,9 +229,14 @@ it.layer(getTestDB())("the usage ledger", (it) => {
         ]);
 
         yield* db
-          .update(agentTable)
+          .update(task)
           .set({ organizationId: globex })
-          .where(eq(agentTable.id, moved));
+          .where(
+            inArray(
+              task.id,
+              db.select({ id: agentTable.taskId }).from(agentTable).where(eq(agentTable.id, moved)),
+            ),
+          );
 
         assert.deepEqual(yield* workspaceMonthRepositoryTotals(acme, NOVEMBER, null), [
           { repository: "acme/api", amountMicroUsd: 1_500, sessions: 2, billedMinutes: 5 },
