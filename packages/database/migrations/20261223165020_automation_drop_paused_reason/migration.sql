@@ -1,8 +1,3 @@
--- Contract step of dropping "automation"."paused_reason", whose expand step was
--- 20261016004237_automation_paused_reason_drop: no deployment since declares, reads or writes it. No row of
--- production held a value on 2026-12-23. The lock is taken first with the retry of
--- 20261208202636_attachment_drop_bytea, so no live write queues behind a waiting ALTER; the drop itself
--- only changes the catalog.
 SET LOCAL statement_timeout = '150s';
 --> statement-breakpoint
 DO $$

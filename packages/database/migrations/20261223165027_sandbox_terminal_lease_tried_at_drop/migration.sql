@@ -1,8 +1,3 @@
--- Contract step of dropping "sandbox_terminal_lease"."tried_at", whose expand step was
--- 20261106024948_sandbox_terminal_lease_tried_undeclare: no deployment since declares, reads or writes it.
--- No row of production held a value on 2026-12-23. The lock is taken first with the retry of
--- 20261208202636_attachment_drop_bytea, so no live write queues behind a waiting ALTER; the drop itself
--- only changes the catalog.
 SET LOCAL statement_timeout = '150s';
 --> statement-breakpoint
 DO $$

@@ -1,7 +1,3 @@
--- Contract step of dropping "account_chatgpt_host", whose expand step was
--- 20261106015848_account_chatgpt_host_undeclare: no deployment since declares, reads or writes it, and its
--- 13 rows in production are superseded pairing state. Dropping its foreign key locks "user" as well, so
--- that is the table locked first, with the retry of 20261208202636_attachment_drop_bytea.
 SET LOCAL statement_timeout = '150s';
 --> statement-breakpoint
 DO $$
