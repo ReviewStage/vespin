@@ -91,6 +91,7 @@ import { cachedFile, cachedPicture, cachedPlayed } from "../cached-media.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { logRefused } from "../log-refused.js";
 import { dismissThreadNotifications } from "../notification-task.js";
 import { serviceFile } from "../service-file.js";
 import { useTaskRow } from "../tasks/task-windows.js";
@@ -478,8 +479,8 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
     else if (lookedFor && home === HOME_READ.FAILED) again();
     else if (lookedFor && homed.read === INBOX_FEED.FAILED) homed.again();
     else {
-      acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]().catch(refused("Reading the inbox again"));
-      acts[ACT_KIND.TASKS_REFRESH]().catch(refused("Reading the task list again"));
+      acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]().catch(logRefused("Reading the inbox again"));
+      acts[ACT_KIND.TASKS_REFRESH]().catch(logRefused("Reading the task list again"));
     }
   };
 
@@ -581,8 +582,8 @@ function useThreadWait(id: string | undefined, awaited: boolean): ThreadWait {
 
   useEffect(() => {
     if (current === undefined) return;
-    acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]().catch(refused("Reading the inbox for the thread"));
-    acts[ACT_KIND.TASKS_REFRESH]().catch(refused("Reading the task list for the thread"));
+    acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]().catch(logRefused("Reading the inbox for the thread"));
+    acts[ACT_KIND.TASKS_REFRESH]().catch(logRefused("Reading the task list for the thread"));
     const timer = setTimeout(() => setOverdueRound(current), THREAD_WAIT_MS);
 
     return () => clearTimeout(timer);
@@ -643,14 +644,10 @@ function useHomeGroups(taskId: string | undefined): HomeGroups {
     again: () => {
       if (taskId === undefined) return;
       acts[ACT_KIND.AGENTS_INBOX_RETRY]({ kind: INBOX_SCOPE_KIND.TASK, id: taskId }).catch(
-        refused("Reading the thread's task inbox again"),
+        logRefused("Reading the thread's task inbox again"),
       );
     },
   };
-}
-
-function refused(what: string): (cause: unknown) => void {
-  return (error) => console.error(`${what} failed.`, error);
 }
 
 const NOD_WENT = { TAKEN: "taken", SETTLED: "settled", CHANGED: "changed" } as const;
@@ -938,9 +935,9 @@ export function useInboxActs(): {
         );
       },
       refresh: () =>
-        acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]().catch(refused("Reading the inbox again")),
+        acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]().catch(logRefused("Reading the inbox again")),
       refreshTasks: () =>
-        acts[ACT_KIND.TASKS_REFRESH]().catch(refused("Reading the task list again")),
+        acts[ACT_KIND.TASKS_REFRESH]().catch(logRefused("Reading the task list again")),
     };
   }, [acts, write, settled, readerId]);
 }
@@ -962,7 +959,7 @@ export function useReadOnOpen(listed: { readonly item: InboxFields } | undefined
   useEffect(() => {
     if (id === undefined || !onScreen || !UNREAD_HOLDS.reads(id, unread)) return;
     acts[ACT_KIND.AGENTS_INBOX_READ_STATE]({ itemId: id, unread: false }).catch(
-      refused("The mark"),
+      logRefused("The mark"),
     );
   }, [id, onScreen, unread]);
 }
@@ -1062,7 +1059,7 @@ export function useThreadsMedia(
         ids.add(each.attachmentId);
 
         const failed = (cause: unknown) => {
-          refused("Reading a thread's file")(cause);
+          logRefused("Reading a thread's file")(cause);
           setRead((held) =>
             withItemRead(held, itemId, (was) => ({
               ...was,

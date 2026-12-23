@@ -14,6 +14,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useHeld } from "../host/use-held.js";
+import { logRefused } from "../log-refused.js";
 
 type HistoryRead = (typeof HISTORY_READ)[keyof typeof HISTORY_READ];
 
@@ -23,10 +24,6 @@ export interface TaskHistory {
   readonly older: HistoryRead | undefined;
   readonly onAtEnd: (atEnd: boolean) => void;
   readonly readerId: string | undefined;
-}
-
-function retryLost(cause: unknown): void {
-  console.error("Failed to refetch version history.", cause);
 }
 
 export interface NewestVersion {
@@ -91,7 +88,10 @@ export function useTaskHistory(taskId: string): TaskHistory {
 
   return {
     read,
-    retry: () => void acts[ACT_KIND.TASKS_HISTORY_RETRY]({ taskId }).catch(retryLost),
+    retry: () =>
+      void acts[ACT_KIND.TASKS_HISTORY_RETRY]({ taskId }).catch(
+        logRefused("Reading the version history again"),
+      ),
     older,
     onAtEnd,
     readerId,

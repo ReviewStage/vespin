@@ -120,6 +120,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useWholeListRead } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useInboxWaiting } from "../inbox/inbox-groups.js";
+import { logRefused } from "../log-refused.js";
 import { type ListedMember, useListedMembers, useMemberPictures } from "../member-pictures.js";
 import { useMenuPhotos, useMenuRepositoryPictures } from "../menu-photos.js";
 import { registerShakeUndo } from "../shake-undo/shake-undo.js";
@@ -150,10 +151,6 @@ import { type TaskRelationWrites, useTaskRelationWrites } from "./use-relations.
 import { useWorkspaceRepositories } from "./use-start.js";
 
 const NO_TASK_IDS: readonly string[] = [];
-
-function refused(what: string): (cause: unknown) => void {
-  return (error) => console.error(`${what} failed.`, error);
-}
 
 export function useWaiting(workspaceId: string | undefined): InboxWaiting {
   return useInboxWaiting(workspaceId);
@@ -580,7 +577,7 @@ function useServiceTaskSearch(search: string, listRead: boolean): boolean {
     const pause = setTimeout(
       () =>
         void acts[ACT_KIND.TASKS_SEARCH]({ query: words })
-          .catch(refused("The task search"))
+          .catch(logRefused("The task search"))
           .finally(() => {
             if (standing) setAnswered(words);
           }),
@@ -1229,7 +1226,7 @@ export function useTaskReadOnOpen(task: Pick<TaskSummary, "id" | "agents"> | und
   const looks = useMemo(
     () =>
       readMarkStay((taskId, readMark) => {
-        acts[ACT_KIND.TASKS_MARK_READ]({ taskId, readMark }).catch(refused("The look"));
+        acts[ACT_KIND.TASKS_MARK_READ]({ taskId, readMark }).catch(logRefused("The look"));
       }),
     [acts],
   );
