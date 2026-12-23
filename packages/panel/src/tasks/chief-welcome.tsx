@@ -243,7 +243,7 @@ function Checklist({
 
 function StartCard({ title, children }: { title: string; children: ReactNode }): React.JSX.Element {
   return (
-    <div className="ms-channel-text max-w-channel-card">
+    <div className="max-w-channel-card">
       <NoticeCard
         look={BANNER_LOOK.CARD}
         tone={STATUS_TONE.WORKING}
