@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type StoredKind, syncedCollection } from "@repo/sync";
 import type { WireBoundaryInput } from "@repo/wire";
@@ -212,7 +212,7 @@ it.effect("a call the store's process answers in another call's shape fails", ()
       Promise.allSettled([store.sized?.(), store.adapter.claimCacheGeneration?.(KIND.name)]),
     );
 
-    assert.deepEqual([sized?.status, claimed?.status], ["rejected", "rejected"]);
+    expect([sized?.status, claimed?.status]).toEqual(["rejected", "rejected"]);
   }),
 );
 

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Deferred, Duration, Effect, Exit, Fiber, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import {
@@ -795,13 +795,12 @@ it.effect(
         cursor: "c1",
       });
 
-      assert.deepEqual(
+      expect(
         [whole, broken].map(({ rows }) => ({ drawn: rows.rows(), stored: rows.stored })),
-        [
-          { drawn: [triage], stored: "c1" },
-          { drawn: [], stored: undefined },
-        ],
-      );
+      ).toEqual([
+        { drawn: [triage], stored: "c1" },
+        { drawn: [], stored: undefined },
+      ]);
     }),
 );
 
