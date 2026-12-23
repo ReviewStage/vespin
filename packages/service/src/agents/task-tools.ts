@@ -29,11 +29,7 @@ import { Effect, Match, Option, Predicate, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, type WireRecord } from "../core.js";
 import { SERVER_TASK_SOURCE } from "../events/server-events.js";
 import type { HostedRefusal } from "../http/http-effect.js";
-import {
-  createTaskAsked,
-  type TaskCreateAsked,
-  type TaskCreateRelationRefused,
-} from "../tasks/task-create-relation.js";
+import { createTaskAsked, type TaskCreateRelationRefused } from "../tasks/task-create-relation.js";
 import { followerReadingsOf } from "../tasks/task-following.js";
 import {
   AGENT_TOOL_REFUSAL,
@@ -392,14 +388,6 @@ function descriptionTextOf(description: string): string {
   return description.replace(TITLE_HEADING, "").trim();
 }
 
-function revisionWriterOf(call: AgentCall): NonNullable<TaskCreateAsked["writer"]> {
-  const agent = callerAgent(call.caller);
-
-  return agent === undefined
-    ? { actor: DESCRIPTION_ACTOR.DEVELOPER }
-    : { actor: DESCRIPTION_ACTOR.AGENT, agentId: agent.id };
-}
-
 function relationsOf(asked: {
   readonly subTaskIds?: readonly string[];
   readonly blockedBy?: readonly string[];
@@ -698,7 +686,6 @@ export function runCreateTask(
           ...(fromMessage === undefined ? undefined : { fromMessage }),
           ...originOf(call),
           text: descriptionTextOf(description ?? ""),
-          writer: revisionWriterOf(call),
           relations,
           cause: cause.success,
         },

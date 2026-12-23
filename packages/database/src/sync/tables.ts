@@ -80,6 +80,7 @@ const TASK_UNWATCHED_COLUMNS = [
   task.description,
   task.agentEdits,
   task.descriptionEdits,
+  task.headSeq,
   task.doneBy,
 ];
 
@@ -816,7 +817,7 @@ export const automationRunSync = defineSyncTable(automationRun, {
 
 export const descriptionRevisionSync = defineSyncTable(descriptionRevision, {
   topics: [{ kind: TOPIC.TASK, column: descriptionRevision.taskId }],
-  ignore: [descriptionRevision.description],
+  ignore: [descriptionRevision.description, descriptionRevision.agentEdits],
   log: LOG.EVERY,
 });
 

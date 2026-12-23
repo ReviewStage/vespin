@@ -493,7 +493,8 @@ into another, and saves nothing of the call, whose result hands the description 
 then stands.
 
 Each save is written into
-the task's journal (`task.agent_edits`, the last fifty) as the agent's id,
+the journal (`task.agent_edits`, and `agent_edits` on the revision the save
+went into, the last fifty of each) as the agent's id,
 the instant, and the notes as taken, a deletion kept as a `remove` and a
 replaced text cut to 500 characters. The agent is named at read time from its
 row, so the window's "Edited by" line over the document and the "recent
@@ -578,7 +579,10 @@ description's text as it stood after it, who wrote it (the
 developer, editing the text or restoring the earlier revision `restored_from`
 names; or an agent, by its row), when its first and latest saves were, and
 how many notes it took. It is written in
-the transaction that saves the description, so the two never disagree. The same
+the transaction that saves the description, by the one function every save and
+every task made with text goes through (`saveDescription` and the creates in
+`packages/database/src/models/task-store.ts`), which points `task.head_seq` at it,
+so the two never disagree. The same
 writer's saves one after another are one revision, an agent's or the
 developer's, while the revision's latest save is at most ten minutes old, so
 a run of saves is one revision rather than one per pause. Notes that

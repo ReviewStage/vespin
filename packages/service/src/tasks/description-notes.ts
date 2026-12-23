@@ -6,21 +6,19 @@ import {
 import {
   type DescriptionWriter,
   readRevisionContent,
-  recordRevision,
 } from "@repo/database/models/description-revisions";
 import {
   readTaskForUpdate,
   type StoredTask,
-  saveDescriptionText,
+  saveDescription,
 } from "@repo/database/models/task-store";
 import { writeReceiptKept } from "@repo/database/models/write-receipts";
 import { applyDocumentEdit, type DescriptionEditRequest } from "@repo/features/description-edit";
 import {
+  type AgentEditTaken,
   applyNotesToText,
-  type DescriptionAgentEdit,
   type DescriptionNote,
   type NoteMiss,
-  withAgentEdit,
 } from "@repo/features/description-notes";
 import { changedSections, descriptionSections } from "@repo/features/description-sections";
 import {
@@ -120,7 +118,7 @@ function tooLongResult(stored: string, refused: string): DescriptionNotSaved {
 interface TextTaken {
   readonly text: string;
   readonly changes: number;
-  readonly agentEdits?: readonly DescriptionAgentEdit[];
+  readonly agentEdit?: AgentEditTaken;
   readonly anchors?: ReportedAnchors;
 }
 
@@ -166,38 +164,25 @@ function savedUnderLock<T extends TextTaken, F>(
 
     if (after.length > TASK_BOUNDS.MAX_BODY_CHARS) return tooLongResult(before, after);
     const moved = after !== before;
-    let txid: string | undefined;
-
-    if (moved) {
-      txid = yield* recordRevision({
-        taskId: binding.taskId,
-        writer,
-        userId: binding.userId,
-        before,
-        after,
-        changes: taken.changes,
-        savedBefore: stored.value.saved
-          ? Option.some(new Date(stored.value.task.updatedAt))
-          : Option.none(),
-        viaClientId: yield* viaClientOf(binding.userId),
-      });
-    }
 
     if (moved || taken.anchors !== undefined) {
       yield* moveDescriptionCommentAnchors(binding.taskId, before, after, taken.anchors);
     }
 
-    const saved = yield* saveDescriptionText(
-      binding.userId,
-      binding.taskId,
-      after,
-      taken.agentEdits === undefined ? {} : { agentEdits: taken.agentEdits },
-    );
+    const saved = yield* saveDescription(stored.value, {
+      userId: binding.userId,
+      writer,
+      text: after,
+      changes: taken.changes,
+      viaClientId: yield* viaClientOf(binding.userId),
+      agentEdit: taken.agentEdit,
+    });
 
     if (Option.isNone(saved)) return NO_TASK_RESULT;
+    const { task, txid } = saved.value;
 
     if (writer.actor === DESCRIPTION_ACTOR.DEVELOPER && writer.restoredFrom === undefined) {
-      const workspaceId = saved.value.workspaceId;
+      const { workspaceId } = task;
       yield* recordServerEvent(
         SERVER_EVENT.DESCRIPTION_EDIT,
         { userId: binding.userId, workspaceId },
@@ -207,7 +192,7 @@ function savedUnderLock<T extends TextTaken, F>(
 
     yield* writeReceiptKept;
 
-    return { status: DESCRIPTION_SAVE_STATUS.SAVED, task: saved.value, taken, moved, txid };
+    return { status: DESCRIPTION_SAVE_STATUS.SAVED, task, taken, moved, txid };
   });
 
   return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(locked));
@@ -249,13 +234,7 @@ export function saveNotes(
 
       const journaled =
         writer.actor === DESCRIPTION_ACTOR.AGENT && notes.length > 0
-          ? {
-              agentEdits: withAgentEdit(stored.agentEdits, {
-                agentId: writer.agentId,
-                at: now,
-                notes,
-              }),
-            }
+          ? { agentEdit: { agentId: writer.agentId, at: now, notes } }
           : undefined;
 
       return Result.succeed({ text: noted.text, changes: notes.length, ...journaled });

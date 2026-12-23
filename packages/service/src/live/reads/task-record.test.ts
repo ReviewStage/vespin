@@ -19,7 +19,6 @@ import {
 } from "@repo/database/testing";
 import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { TASK_RECORD_READ, type TaskRecordLiveRows } from "@repo/features/task-record-live";
-import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Duration, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -220,41 +219,36 @@ it.layer(getTestDB())("a task's record followed live", (it) => {
       }),
   );
 
-  it.effect(
-    "a task created with text answers no edits until its first full read, which fills them with its first revision",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openUser;
-        const organizationId = yield* openWorkspace(owner);
+  it.effect("a task created with text answers its first revision as its last edit at once", () =>
+    Effect.gen(function* () {
+      const owner = yield* openUser;
+      const organizationId = yield* openWorkspace(owner);
 
-        const created = yield* createTaskAsked(
-          owner,
-          {
-            name: "Teammate invitations",
-            organizationId,
-            text: "## Invites\n\nThey expire.",
-            relations: [],
-            writer: { actor: DESCRIPTION_ACTOR.DEVELOPER },
-          },
-          SERVER_TASK_SOURCE.SIDEBAR,
-        );
+      const created = yield* createTaskAsked(
+        owner,
+        {
+          name: "Teammate invitations",
+          organizationId,
+          text: "## Invites\n\nThey expire.",
+          relations: [],
+        },
+        SERVER_TASK_SOURCE.SIDEBAR,
+      );
 
-        const taskId = created.task.task.id;
-        const [before] = (yield* liveRecordOf(owner, taskId)).description;
-        assert.equal(before?.edits, null);
-
-        const held = yield* heldRecordOf(owner, taskId);
-        assert.ok(Option.getOrThrow(held.description).lastEdit !== undefined);
-        assert.deepEqual((yield* liveRecordOf(owner, taskId)).description, [describedOf(held)]);
-      }).pipe(
-        Effect.provide(
-          Layer.merge(
-            overNoGitHub(GITHUB_APP_WITH_TOKENS),
-            fakeHttpClientLayer(() => {
-              throw new Error("this test reaches no GitHub");
-            }),
-          ),
+      const taskId = created.task.task.id;
+      const live = (yield* liveRecordOf(owner, taskId)).description;
+      const held = yield* heldRecordOf(owner, taskId);
+      assert.ok(Option.getOrThrow(held.description).lastEdit !== undefined);
+      assert.deepEqual(live, [describedOf(held)]);
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          overNoGitHub(GITHUB_APP_WITH_TOKENS),
+          fakeHttpClientLayer(() => {
+            throw new Error("this test reaches no GitHub");
+          }),
         ),
       ),
+    ),
   );
 });

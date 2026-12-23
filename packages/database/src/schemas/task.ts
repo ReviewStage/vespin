@@ -16,9 +16,11 @@ import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   check,
+  foreignKey,
   index,
   integer,
   jsonb,
+  type PgTableExtraConfigValue,
   pgTable,
   primaryKey,
   text,
@@ -30,6 +32,7 @@ import { VISIBILITY, type Visibility } from "../storage-vocabulary.js";
 import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
 import { agentTable, type StoredArchive } from "./agent.js";
 import { organization, user } from "./auth.js";
+import { descriptionRevision } from "./description-revision.js";
 
 export const task = pgTable(
   "task",
@@ -65,6 +68,7 @@ export const task = pgTable(
       .default(sql`'[]'::jsonb`),
     description: text("description").notNull(),
     descriptionEdits: jsonb("description_edits").$type<DescriptionEdits>(),
+    headSeq: integer("head_seq"),
     repository: text("repository"),
     githubAccess: text("github_access").$type<GitHubAccess>().notNull().default(GITHUB_ACCESS.APP),
     brief: text("brief"),
@@ -75,7 +79,7 @@ export const task = pgTable(
     readThrough: timestamptz("read_through"),
     fromMessage: jsonb("from_message").$type<FromMessage>(),
   },
-  (table) => [
+  (table): PgTableExtraConfigValue[] => [
     index("task_user_created").on(table.userId, table.createdAt),
     index("task_organization_created").on(table.organizationId, table.createdAt),
     uniqueIndex("task_organization_number").on(table.organizationId, table.number),
@@ -89,6 +93,11 @@ export const task = pgTable(
     index("task_name_search_trigram").using("gin", trigramIndexed(table.name)),
     index("task_description_search_trigram").using("gin", trigramIndexed(table.description)),
     check("task_parent_not_self", sql`${table.parentTaskId} <> ${table.id}`),
+    foreignKey({
+      name: "task_head_revision_fk",
+      columns: [table.id, table.headSeq],
+      foreignColumns: [descriptionRevision.taskId, descriptionRevision.seq],
+    }),
   ],
 );
 

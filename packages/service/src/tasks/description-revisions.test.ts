@@ -7,11 +7,14 @@ import {
   type DescriptionWriter,
   listRevisions,
 } from "@repo/database/models/description-revisions";
-import { readTask } from "@repo/database/models/task-store";
+import { createTask, readTask } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
-import { getTestDB, startTask } from "@repo/database/testing";
+import { descriptionRevision } from "@repo/database/schemas/description-revision";
+import { task } from "@repo/database/schemas/task";
+import { getTestDB, openTaskAgent, startTask } from "@repo/database/testing";
 import type { DescriptionNote } from "@repo/features/description-notes";
-import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
+import { DESCRIPTION_ACTOR, type TaskOrigin } from "@repo/features/task-wire";
+import { and, eq } from "drizzle-orm";
 import { Duration, Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { added } from "../testing/task-contents.js";
@@ -90,6 +93,84 @@ it.layer(getTestDB())("a description's history", (it) => {
       });
       assert.deepEqual(yield* contentOf(userId, taskId), before);
       assert.equal((yield* revisionsOf(userId, taskId)).length, 2);
+    }),
+  );
+
+  const headOf = (taskId: string) =>
+    Effect.gen(function* () {
+      const db = yield* Database;
+
+      const [head] = yield* db
+        .select({
+          text: task.description,
+          journal: task.agentEdits,
+          seq: descriptionRevision.seq,
+          headText: descriptionRevision.description,
+          headAgentId: descriptionRevision.agentId,
+          headEdits: descriptionRevision.agentEdits,
+        })
+        .from(task)
+        .leftJoin(
+          descriptionRevision,
+          and(eq(descriptionRevision.taskId, task.id), eq(descriptionRevision.seq, task.headSeq)),
+        )
+        .where(eq(task.id, taskId));
+
+      return head ?? assert.fail("no task");
+    });
+
+  it.effect(
+    "every save leaves the task pointing at a revision that holds its text, and an agent's edits on the revision they were merged into",
+    () =>
+      Effect.gen(function* () {
+        const { userId, taskId, workspaceId } = yield* openTask;
+        const agentId = yield* openTaskAgent(userId, workspaceId, taskId);
+        const agent: DescriptionWriter = { actor: DESCRIPTION_ACTOR.AGENT, agentId };
+        const binding = { userId, taskId };
+
+        assert.equal((yield* headOf(taskId)).seq, null);
+
+        yield* saveNotes(binding, [added("Context", "Only admins can invite.")], DEVELOPER);
+        const first = yield* headOf(taskId);
+        assert.equal(first.seq, 1);
+        assert.equal(first.headText, first.text);
+        assert.equal(first.headEdits, null);
+
+        yield* saveNotes(binding, [added("Goal", "Members invite by email.")], agent);
+        yield* TestClock.adjust(Duration.minutes(1));
+        yield* saveNotes(binding, [added("Goal", "An invite expires.")], agent);
+        const merged = yield* headOf(taskId);
+        assert.equal(merged.seq, 2);
+        assert.equal(merged.headText, merged.text);
+        assert.equal(merged.headEdits?.length, 2);
+        assert.deepEqual(merged.headEdits, merged.journal);
+
+        yield* restoreRevision(binding, 1);
+        const restored = yield* headOf(taskId);
+        assert.equal(restored.seq, 3);
+        assert.equal(restored.text, first.text);
+        assert.equal(restored.headText, first.text);
+        assert.equal(restored.headEdits, null);
+      }),
+  );
+
+  it.effect("a task made with text starts at a first revision by whoever made it", () =>
+    Effect.gen(function* () {
+      const { userId, taskId, workspaceId } = yield* openTask;
+      const agentId = yield* openTaskAgent(userId, workspaceId, taskId);
+      const origin: TaskOrigin = { actor: DESCRIPTION_ACTOR.AGENT, agentId };
+      const started = { organizationId: workspaceId, text: "## Goal\n\nInvite by email." };
+      const byMember = yield* createTask(userId, started);
+      const byAgent = yield* createTask(userId, { ...started, origin });
+
+      const expected = { seq: 1, headText: started.text };
+      const { seq, headText, headAgentId } = yield* headOf(byAgent.id);
+      assert.deepEqual({ seq, headText, headAgentId }, { ...expected, headAgentId: agentId });
+      const member = yield* headOf(byMember.id);
+      assert.deepEqual(
+        { seq: member.seq, headText: member.headText, headAgentId: member.headAgentId },
+        { ...expected, headAgentId: null },
+      );
     }),
   );
 });
