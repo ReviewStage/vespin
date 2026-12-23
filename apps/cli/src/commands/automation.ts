@@ -413,8 +413,12 @@ const updateCommand = Command.make(
           : undefined;
 
       if (standing?.kind === AUTOMATION_ACTION_UNREAD) {
-        return yield* usage(
-          "This automation uses a setting this version cannot read. Update the CLI to change it.",
+        return yield* Effect.fail(
+          new CommandFailed({
+            exit: CLI_EXIT.REFUSED,
+            message:
+              "This automation uses a setting this version cannot read. Update the CLI to change it.",
+          }),
         );
       }
 
