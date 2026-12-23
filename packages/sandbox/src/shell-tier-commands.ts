@@ -1,10 +1,11 @@
 import {
   attachShellProcess,
   type CommandRunner,
+  MAX_LONG_POLL_MS,
   type ProcessHandle,
-  ProcessWaitTimeoutError,
   type ProviderInstance,
   type RunCommandOptions,
+  readShellJob,
   startShellProcess,
 } from "computesdk";
 import { Duration, Option } from "effect";
@@ -30,7 +31,9 @@ const SHELL_TIER_JOB_ID = /^j[0-9a-z]{8}[0-9a-f]{16}$/u;
 
 const SHELL_TIER_MISSING = /not found \(expired or never started\)/u;
 
-const PROCESS_EXITED = "exited";
+const JOB_STATE = { EXITED: "exited", MISSING: "missing" } as const;
+
+const PAST_THE_LOG = Number.MAX_SAFE_INTEGER;
 
 const JOBS_ROOT_FOUND = 'r=$TMPDIR; [ -n "$r" ] || r=/tmp';
 
@@ -38,7 +41,23 @@ const GROUP_SIGNAL_BOUND = Duration.seconds(10);
 
 const SUPERVISOR_READ_BOUND = Duration.seconds(10);
 
-const UNSUPERVISED = "unsupervised";
+const UNRECORDED = { UNSUPERVISED: "unsupervised", KILLED: "killed" } as const;
+
+const UNRECORDED_DETAIL: ReadonlyMap<string, string> = new Map([
+  [UNRECORDED.UNSUPERVISED, "the command's supervisor ended without recording its exit"],
+  [UNRECORDED.KILLED, "the command was killed and its supervisor recorded no exit"],
+]);
+
+function unrecordedScript(jobId: string): string {
+  return [
+    `${JOBS_ROOT_FOUND}; d="$r/.computesdk/jobs/${jobId}"; s=$(cat "$d/sup" 2>/dev/null) || exit 0; [ -e "$d/exit" ] && exit 0`,
+    `if ! kill -0 "$s" 2>/dev/null || { [ -r "/proc/$s/cmdline" ] && ! grep -q ${jobId} "/proc/$s/cmdline"; }; then [ -e "$d/exit" ] || echo ${UNRECORDED.UNSUPERVISED}; exit 0; fi`,
+    `sig=$(cat "$d/signal" 2>/dev/null) && pg=$(cat "$d/pid") && [ -r /proc/self/stat ] || exit 0`,
+    `dead=Z; [ "$sig" = ${COMMAND_SIGNAL.KILL} ] && dead=D`,
+    `sed 's/.*) //' /proc/[0-9]*/stat 2>/dev/null | { while read -r st _ g _; do [ "$g" = "$pg" ] && case $st in Z|X|"$dead") ;; *) exit 1 ;; esac; done; true; } || exit 0`,
+    `sleep 0.5 2>/dev/null || sleep 1; [ -e "$d/exit" ] || echo ${UNRECORDED.KILLED}`,
+  ].join("; ");
+}
 
 function goneIfMissing(cause: unknown): never {
   if (cause instanceof Error && SHELL_TIER_MISSING.test(cause.message)) {
@@ -96,39 +115,46 @@ async function signalSent(
   await handle.kill(sent).catch(goneIfMissing);
 }
 
-async function goneIfUnsupervised(instance: ProviderInstance, jobId: string): Promise<void> {
+async function goneIfUnrecorded(instance: ProviderInstance, jobId: string): Promise<void> {
   if (!SHELL_TIER_JOB_ID.test(jobId)) return;
 
-  const { stdout } = await instance.runCommand(
-    `${JOBS_ROOT_FOUND}; d="$r/.computesdk/jobs/${jobId}"; s=$(cat "$d/sup" 2>/dev/null) || exit 0; if kill -0 "$s" 2>/dev/null && { [ ! -r "/proc/$s/cmdline" ] || grep -q ${jobId} "/proc/$s/cmdline"; }; then exit 0; fi; [ -e "$d/exit" ] || echo ${UNSUPERVISED}`,
-    { timeout: Duration.toMillis(SUPERVISOR_READ_BOUND) },
-  );
+  const { stdout } = await instance.runCommand(unrecordedScript(jobId), {
+    timeout: Duration.toMillis(SUPERVISOR_READ_BOUND),
+  });
 
-  if (stdout.trim() === UNSUPERVISED) {
-    throw new CommandGone({ detail: "the command's supervisor ended without recording its exit" });
+  const unrecorded = UNRECORDED_DETAIL.get(stdout.trim());
+
+  if (unrecorded !== undefined) throw new CommandGone({ detail: unrecorded });
+}
+
+async function exitRead(
+  instance: ProviderInstance,
+  jobId: string,
+  waitMs: number,
+): Promise<Option.Option<number | undefined>> {
+  const read = await readShellJob(runnerOn(instance), jobId, { cursor: PAST_THE_LOG, waitMs });
+
+  if (read.state === JOB_STATE.MISSING) {
+    throw new CommandGone({ detail: "the command's job is not in the box" });
   }
+
+  return read.state === JOB_STATE.EXITED ? Option.some(read.exitCode ?? undefined) : Option.none();
 }
 
-function exitRead(handle: ProcessHandle): Promise<Option.Option<number | undefined>> {
-  return handle
-    .status()
-    .then(
-      ({ status, exitCode }) =>
-        status === PROCESS_EXITED ? Option.some(exitCode ?? undefined) : Option.none(),
-      goneIfMissing,
-    );
-}
-
-function exitAwaited(
-  handle: ProcessHandle,
+async function exitAwaited(
+  instance: ProviderInstance,
+  jobId: string,
   within: Duration.Duration,
   signal: AbortSignal,
 ): Promise<Option.Option<number | undefined>> {
-  return handle.wait({ timeout: Duration.toMillis(within), signal }).then(
-    ({ exitCode }) => Option.some(exitCode),
-    (cause: unknown) =>
-      cause instanceof ProcessWaitTimeoutError ? Option.none() : goneIfMissing(cause),
-  );
+  const until = Date.now() + Duration.toMillis(within);
+
+  for (;;) {
+    const left = Math.max(0, until - Date.now());
+    const read = await abortedWith(signal, exitRead(instance, jobId, left));
+
+    if (Option.isSome(read) || left <= MAX_LONG_POLL_MS) return read;
+  }
 }
 
 async function outputRead(
@@ -143,9 +169,9 @@ function processOf(instance: ProviderInstance, handle: ProcessHandle): NativePro
   return {
     id: handle.jobId,
     ended: async (within, signal) => {
-      await goneIfUnsupervised(instance, handle.jobId);
+      await goneIfUnrecorded(instance, handle.jobId);
 
-      return Duration.isZero(within) ? exitRead(handle) : exitAwaited(handle, within, signal);
+      return exitAwaited(instance, handle.jobId, within, signal);
     },
     output: () => outputRead(handle),
     signaled: (sent) => signalSent(instance, handle, sent),

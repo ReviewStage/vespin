@@ -29,6 +29,8 @@ const EXIT_READ = Duration.seconds(20);
 
 const STOPPED_BY_TERM = 143;
 
+const REPLY_CAP = 4096;
+
 const JOBS = ".computesdk/jobs";
 
 const CLEANUP =
@@ -172,6 +174,48 @@ it.effect(
 
       yield* service.kill(opened, id);
     }),
+);
+
+it.effect("a detached command's exit is answered where the log it left cannot be read", (context) =>
+  Effect.gen(function* () {
+    const inShell = inLocalShell(yield* boxRoot(context));
+
+    const { service } = memorySandbox(
+      {
+        execs: async (command, options) => {
+          const ran = await inShell(command, options);
+
+          return { ...ran, stdout: ran.stdout.slice(0, REPLY_CAP) };
+        },
+      },
+      { commands: SHELL_TIER_COMMANDS },
+    );
+
+    const opened = yield* service.create(CREATE_ASK);
+
+    const id = yield* service.start(opened, {
+      command: "sh",
+      args: ["-c", "head -c 400000 /dev/zero | tr '\\0' x; exit 3"],
+      sudo: false,
+    });
+
+    expect(yield* service.commandExit(opened, id, EXIT_READ)).toBe(3);
+  }),
+);
+
+it.effect("a kill settles when the command's supervisor is stuck and records no exit", (context) =>
+  Effect.gen(function* () {
+    const root = yield* boxRoot(context);
+    const { service } = shellTierSandbox(root);
+    const opened = yield* service.create(CREATE_ASK);
+    const id = yield* service.start(opened, { command: "sleep", args: ["60"], sudo: false });
+    const job = join(root, JOBS, id);
+    process.kill(Number(readFileSync(join(job, "sup"), "utf8")), "SIGSTOP");
+
+    const killed = yield* Effect.exit(service.kill(opened, id));
+
+    expect(killed._tag).toBe("Success");
+  }),
 );
 
 it.effect(

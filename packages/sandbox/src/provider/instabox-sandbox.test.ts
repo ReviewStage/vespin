@@ -34,6 +34,10 @@ const sizedBody = Schema.decodeUnknownOption(
   Schema.Union([Schema.Struct({ vcpus: Schema.Number }), Schema.Struct({ memMiB: Schema.Number })]),
 );
 
+const idleBody = Schema.decodeUnknownSync(
+  Schema.Struct({ autoSuspendAfterSeconds: Schema.optionalKey(Schema.Number) }),
+);
+
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
@@ -171,5 +175,62 @@ it.effect("files reach an Instabox box as one owner-only archive and one command
       { route: "files", mode: "0600" },
       { route: "exec", mode: null },
     ]);
+  }),
+);
+
+it.effect("a box never pauses for idleness, one made before that setting included", () =>
+  Effect.gen(function* () {
+    vi.stubEnv("INSTABOX_API_KEY", "fixture-key");
+    const box = { state: "running", autoSuspendAfterSeconds: 1800 };
+    const refusals: Response[] = [];
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      const machine = `/v1/machines/${MACHINE_ID}`;
+
+      const refusal = init?.method === "PATCH" ? refusals.pop() : undefined;
+
+      if (refusal !== undefined) return refusal;
+
+      if (url.pathname === "/v1/machines" || (url.pathname === machine && init?.method === "PATCH"))
+        Object.assign(box, idleBody(JSON.parse(String(init?.body))));
+
+      if (url.pathname === `${machine}/resume`) {
+        box.state = "running";
+
+        return answered(
+          200,
+          JSON.stringify({ id: "op_fixture", state: "succeeded", machineId: MACHINE_ID }),
+        );
+      }
+
+      return url.pathname === machine
+        ? answered(200, JSON.stringify({ ...MACHINE, ...box }))
+        : hostedInstabox(url, init);
+    });
+
+    const registry = yield* sandboxRegistry(yield* cloudSandboxEntries, {
+      deploymentDefault: SANDBOX_PROVIDER.VERCEL,
+      unextendedCap: Duration.minutes(5),
+    });
+
+    const sandbox = yield* registry.cloud(SANDBOX_PROVIDER.INSTABOX);
+    yield* sandbox.create(CREATE_ASK);
+    const created = box.autoSuspendAfterSeconds;
+
+    Object.assign(box, { state: "suspended", autoSuspendAfterSeconds: 1800 });
+    yield* sandbox.resume(MACHINE_ID);
+
+    assert.deepEqual(
+      { created, resumed: box.autoSuspendAfterSeconds, state: box.state },
+      { created: 0, resumed: 0, state: "running" },
+    );
+
+    Object.assign(box, { state: "suspended", autoSuspendAfterSeconds: 1800 });
+    refusals.push(answered(403, JSON.stringify({ error: { code: "plan", message: "refused" } })));
+    const resumed = yield* sandbox.resume(MACHINE_ID);
+
+    assert.equal(resumed?.name, MACHINE_ID);
   }),
 );

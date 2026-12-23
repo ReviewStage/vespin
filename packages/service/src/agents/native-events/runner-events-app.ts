@@ -5,7 +5,11 @@ import {
   type RunnerEnd,
 } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { RUNNER_LOST_DETAIL, settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
+import {
+  RUNNER_LOST_DETAIL,
+  RUNNER_REPLACED_DETAIL,
+  settleRunnerLostTurns,
+} from "@repo/database/models/abandoned-turns";
 import {
   type Agent,
   readAgentOfConversation,
@@ -644,7 +648,7 @@ function supersededDropped(
       applying.writer,
       conversationId,
       now,
-      RUNNER_LOST_DETAIL,
+      RUNNER_REPLACED_DETAIL,
       new Set(superseded),
       TURN_FAILURE.RUNNER_LOST,
     );

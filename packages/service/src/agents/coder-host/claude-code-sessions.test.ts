@@ -3936,11 +3936,23 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
         yield* runnerTook(agent.id);
 
+        const attempt = yield* runnerLaunchOf(agent.id);
+        const startedAt = new Date(yield* Clock.currentTimeMillis);
+        yield* Database.use((db) =>
+          db
+            .update(turns)
+            .set({ status: TURN_STATUS.RUNNING, attempt, startedAt })
+            .where(eq(turns.conversationId, agent.conversationId)),
+        );
+
         for (const { name } of api.sandboxes) yield* api.memory.service.pause(name);
 
         yield* TestClock.adjust(Duration.hours(1));
         const lost = yield* reconciledBeforeWrite(agent).pipe(Effect.provide(services(api)));
         expect(lost.length).toBe(1);
+        expect(yield* newestFailureDetail(agent)).toBe(
+          "the agent's runner stopped before its turn ended: its sandbox was paused or stopped",
+        );
 
         yield* sessions.send(opened.sessionId, yield* writtenLine(agent, "Carry on."));
         yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);

@@ -57,6 +57,8 @@ export type LostRunnerFailure =
 
 export const RUNNER_LOST_DETAIL = "the agent's runner stopped before its turn ended";
 
+export const RUNNER_REPLACED_DETAIL = "a newer launch replaced the runner the turn ran on";
+
 const agentRunningTurns = findRows({
   Request: Schema.Struct({ conversationId: Schema.String }),
   execute: ({ conversationId }) =>
