@@ -43,7 +43,7 @@ import { Database } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { member, organization, user } from "../schemas/auth.js";
 import { inboxItem } from "../schemas/inbox.js";
-import { inboxMessage } from "../schemas/inbox-message.js";
+import { authorNameOf, inboxMessage } from "../schemas/inbox-message.js";
 import { task } from "../schemas/task.js";
 import { searchDocument, searchTrigram, taskSearchDocument } from "../search-expressions.js";
 import { AGENT_SHOWN_NAME } from "./agent-store.js";
@@ -409,7 +409,7 @@ function messagesFound({ search, match, keyed, without }: SourceAsk) {
         authorUserId: sql<string | null>`${inboxMessage.userId}`.as("authorUserId"),
         authorName: sql<
           string | null
-        >`coalesce(${inboxMessage.authorName}, (select ${user.name} from ${user} where ${user.id} = ${inboxMessage.userId}), case when ${inboxMessage.author} = ${INBOX_MESSAGE_AUTHOR.AGENT} then ${AGENT_SHOWN_NAME} end)`.as(
+        >`coalesce(${authorNameOf(inboxMessage)}, case when ${inboxMessage.author} = ${INBOX_MESSAGE_AUTHOR.AGENT} then ${AGENT_SHOWN_NAME} end)`.as(
           "authorName",
         ),
         at: epochMillis(inboxMessage.createdAt).as("at"),

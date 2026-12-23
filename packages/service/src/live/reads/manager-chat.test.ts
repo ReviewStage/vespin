@@ -6,6 +6,7 @@ import { Database } from "@repo/database/core/query";
 import { createAgent } from "@repo/database/models/agent-store";
 import {
   MANAGER_CHAT_OUTCOME,
+  readManagerChatMessage,
   readManagerChatPage,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
@@ -514,6 +515,56 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
             firstAt: SENT_AT.getTime(),
           },
         ]);
+      }),
+  );
+
+  it.effect(
+    "names a member as their account does now, and a member whose account was deleted as a former member, with their old name in no thread summary",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const workspace = yield* openWorkspace(owner);
+        const teammate = yield* openAccount("Ada Lovelace");
+        yield* joinWorkspace(workspace, teammate);
+        const agentId = yield* openManager(owner, workspace);
+        const root = yield* say(owner, agentId, "Hub fixes");
+        const reply = yield* say(teammate, agentId, "On it", root.id);
+        const db = yield* Database;
+
+        const named = Effect.gen(function* () {
+          const page = yield* livePageOf(owner, agentId, undefined, MANAGER_CHAT_PAGING.TOP);
+          const held = Option.getOrThrow(yield* readManagerChatMessage(owner, agentId, reply.id));
+
+          const [stored] = yield* db
+            .select({ summary: inboxMessage.threadSummary })
+            .from(inboxMessage)
+            .where(eq(inboxMessage.chatId, root.id));
+
+          return {
+            author: { userId: held.authorUserId, name: held.authorName },
+            repliers: page.messages.find(({ id }) => id === root.id)?.thread?.repliers,
+            stored: stored?.summary?.repliers.map(({ name }) => name),
+          };
+        });
+
+        yield* db.update(user).set({ name: "Ada King" }).where(eq(user.id, teammate));
+
+        const replied = { kind: MANAGER_CHAT_AUTHOR.PERSON, firstAt: SENT_AT.getTime() };
+        const renamed = { userId: teammate, name: "Ada King" };
+        expect(yield* named).toEqual({
+          author: renamed,
+          repliers: [{ ...renamed, ...replied }],
+          stored: [null],
+        });
+
+        yield* db.delete(user).where(eq(user.id, teammate));
+
+        const former = { userId: null, name: "Former member" };
+        expect(yield* named).toEqual({
+          author: former,
+          repliers: [{ ...former, ...replied }],
+          stored: [null],
+        });
       }),
   );
 

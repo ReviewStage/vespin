@@ -27,7 +27,7 @@ import {
 } from "../origin-vocabulary.js";
 import { agentTable } from "../schemas/agent.js";
 import { user } from "../schemas/auth.js";
-import { inboxMessage } from "../schemas/inbox-message.js";
+import { authorNameOf, inboxMessage } from "../schemas/inbox-message.js";
 import { origin, originLink } from "../schemas/origin.js";
 import { messages } from "../schemas/storage.js";
 import { agentReachableBy } from "./workspace-store.js";
@@ -165,7 +165,7 @@ const lineRequesterUserId = sql<
   string | null
 >`case when ${inboxMessage.slackAuthor} is null then ${inboxMessage.userId} end`;
 
-const lineRequesterName = sql<string>`coalesce(${inboxMessage.slackAuthor} ->> 'name', ${inboxMessage.authorName}, '')`;
+const lineRequesterName = sql<string>`${authorNameOf(inboxMessage)}`;
 
 const findNamedLine = SqlSchema.findOneOption({
   Request: NamedRequestSchema,

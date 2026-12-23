@@ -13,7 +13,7 @@ import {
 } from "@repo/database/models/slack-installation-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import { inboxItem } from "@repo/database/schemas/inbox";
-import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { slackChatMessage } from "@repo/database/schemas/slack-installation";
 import { slackAvatarUrl } from "@repo/features/account-picture";
 import { AGENT_ATTACHMENT_TYPE } from "@repo/features/agent-wire";
@@ -167,7 +167,7 @@ function chatAnswerColumns() {
     userId: inboxItem.userId,
     agentId: sql<string>`${inboxMessage.agentId}`,
     chatId: sql<string>`${inboxMessage.chatId}`,
-    authorName: sql<string>`${inboxMessage.authorName}`,
+    authorName: chatColumns.authorName,
     authorUserId: inboxMessage.userId,
     text: inboxMessage.text,
     answers: inboxMessage.answers,

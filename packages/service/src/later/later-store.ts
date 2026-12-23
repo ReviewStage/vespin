@@ -8,9 +8,8 @@ import { LATER_SUBJECT, type LaterSubjectKind } from "@repo/database/later-vocab
 import type { LaterSubject as StoredSubject } from "@repo/database/models/later-items";
 import { agentReachableBy, itemVisibleTo } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
-import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
-import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { authorNameOf, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { inboxMessageAlias } from "@repo/database/schemas/inbox-message-alias";
 import { laterItem } from "@repo/database/schemas/later-item";
 import { LATER_BOUNDS, type LaterRow, laterSubjectRowSchema } from "@repo/features/later-wire";
@@ -60,7 +59,7 @@ const MESSAGE_SUBJECT = sql<unknown>`jsonb_build_object(
   'taskId', ${ITEM_OF_MESSAGE(sql`${inboxItem.taskId}`)},
   'title', coalesce(${ITEM_OF_MESSAGE(sql`${inboxItem.title}`)}, ${AGENT_TITLE}),
   'authorUserId', ${inboxMessage.userId},
-  'authorName', coalesce(${inboxMessage.authorName}, (select ${user.name} from ${user} where ${user.id} = ${inboxMessage.userId}), ${AGENT_TITLE}),
+  'authorName', coalesce(${authorNameOf(inboxMessage)}, ${AGENT_TITLE}),
   'preview', left(${inboxMessage.text}, ${LATER_BOUNDS.PREVIEW_CHARS}::int),
   'sentAt', floor(extract(epoch from ${inboxMessage.createdAt}) * 1000)::float8
 )`;
