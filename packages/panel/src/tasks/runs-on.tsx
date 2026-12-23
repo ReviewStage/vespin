@@ -39,10 +39,10 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
-import { useAccountKey } from "../account-choices.js";
+import { useAccountPreferencesQuery } from "../account-choices.js";
 import { type PresenceBook, presenceStanding, useDevicePresence } from "../device-presence.js";
 import {
-  accountPreferencesQuery,
+  type accountPreferencesQuery,
   accountPreferencesRetryMutation,
   useHeld,
 } from "../live-reads.js";
@@ -212,7 +212,7 @@ interface LastPick {
 }
 
 function useLastPick(): LastPick {
-  const preferencesRead = accountPreferencesQuery(useAccountKey());
+  const preferencesRead = useAccountPreferencesQuery();
   const preferences = useHeld(preferencesRead);
   const account = accountRow(heldValue(preferences)?.runsOn);
   const queries = useQueryClient();
