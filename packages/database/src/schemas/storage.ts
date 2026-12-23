@@ -15,6 +15,7 @@ import {
   type AnyPgColumn,
   bigint,
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -28,6 +29,7 @@ import {
   CONVERSATION_KIND,
   type ConversationKind,
   type ConversationRuntime,
+  MESSAGE_SENDER,
   type MessageSender,
 } from "../storage-vocabulary.js";
 import { createdAt, literal, timestamptz } from "./_helpers.js";
@@ -141,6 +143,18 @@ export const messages = pgTable(
       .on(table.conversationId, table.seq)
       .where(turnlessUserLine(table)),
     index("messages_turn").on(table.turnId).where(sql`${table.turnId} is not null`),
+    check(
+      "messages_sender_agent",
+      sql`${table.senderAgentId} is null or ${table.sender} is not distinct from ${literal(MESSAGE_SENDER.AGENT)}`,
+    ),
+    check(
+      "messages_sender_automation",
+      sql`${table.senderAutomationId} is null or ${table.sender} is not distinct from ${literal(MESSAGE_SENDER.AUTOMATION)}`,
+    ),
+    check(
+      "messages_sender_user",
+      sql`${table.senderUserId} is null or ${table.sender} is not distinct from ${literal(MESSAGE_SENDER.MEMBER)}`,
+    ),
   ],
 );
 

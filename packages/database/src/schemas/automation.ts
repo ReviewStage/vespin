@@ -17,6 +17,7 @@ import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   boolean,
+  check,
   index,
   jsonb,
   pgTable,
@@ -24,7 +25,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
+import { createdAt, literal, timestamptz, updatedAt } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization, user } from "./auth.js";
 import { task } from "./task.js";
@@ -73,6 +74,10 @@ export const automation = pgTable(
     index("automation_next_run").on(table.nextRunAt).where(sql`${table.nextRunAt} is not null`),
     index("automation_trigger_kind").on(table.triggerKind),
     index("automation_org_scope_created").on(table.organizationId, table.scope, table.createdAt),
+    check(
+      "automation_target_agent",
+      sql`${table.targetAgentId} is null or ${table.targetKind} = ${literal(AUTOMATION_TARGET.SAME_AGENT)}`,
+    ),
   ],
 );
 

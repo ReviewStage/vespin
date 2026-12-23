@@ -27,7 +27,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { taskSearchDocument, trigramIndexed } from "../search-expressions.js";
 import { VISIBILITY, type Visibility } from "../storage-vocabulary.js";
-import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
+import { createdAt, literal, timestamptz, updatedAt } from "./_helpers.js";
 import { agentTable, type StoredArchive } from "./agent.js";
 import { organization, user } from "./auth.js";
 
@@ -89,6 +89,10 @@ export const task = pgTable(
     index("task_name_search_trigram").using("gin", trigramIndexed(table.name)),
     index("task_description_search_trigram").using("gin", trigramIndexed(table.description)),
     check("task_parent_not_self", sql`${table.parentTaskId} <> ${table.id}`),
+    check(
+      "task_creator_agent",
+      sql`${table.creatorAgentId} is null or ${table.creatorActor} = ${literal(DESCRIPTION_ACTOR.AGENT)}`,
+    ),
   ],
 );
 
