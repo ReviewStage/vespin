@@ -3,9 +3,11 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { RECORDING_MARK_KIND } from "@repo/features/recording-wire";
 import { and, eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
+import { attachment } from "../../schemas/attachment.js";
 import { inboxItem } from "../../schemas/inbox.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
 import { voiceCallTable } from "../../schemas/voice-call.js";
@@ -98,12 +100,57 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
     }),
   );
 
-  it.effect("an edit keeps a message's pictures but lets go of where its words placed them", () =>
+  it.effect("a message shows its files as kept, through an edit, until one is deleted", () =>
     Effect.gen(function* () {
+      const db = yield* Database;
       const owner = yield* openAccount;
+      const stranger = yield* openAccount;
       const manager = yield* openManagerAgent(owner, yield* openWorkspace(owner));
-      const picture = { id: "p1", mediaType: "image/png", caption: "The form", at: 12 };
-      yield* writeManagerChatMessage(owner, said(manager.id, { attachments: [picture] }));
+
+      const [kept] = yield* db
+        .insert(attachment)
+        .values({
+          conversationId: manager.conversationId,
+          contentType: "video/webm",
+          sha256: "a".repeat(64),
+          width: 640,
+          height: 480,
+          byteCount: 9,
+          blobKey: "test/form.webm",
+          createdAt: NOW,
+        })
+        .returning({ id: attachment.id });
+
+      const id = kept?.id ?? "";
+
+      const shown = {
+        id,
+        mediaType: "video/webm",
+        name: "form.webm",
+        caption: "The form",
+        width: 640,
+        height: 480,
+        byteCount: 9,
+        marks: [{ kind: RECORDING_MARK_KIND.STEP, timeMs: 5, text: "Send" }],
+        comparison: { beforeId: randomUUID(), beforeLabel: "main" },
+      };
+
+      const linked = { name: "notes.txt", mediaType: "text/plain", url: "data:text/plain,hi" };
+
+      const files = (userId: string) =>
+        Effect.map(
+          readManagerChatMessage(userId, manager.id, "a1b2c3d4"),
+          Option.map((each) => each.attachments),
+        );
+
+      yield* writeManagerChatMessage(
+        owner,
+        said(manager.id, {
+          attachments: [linked, { ...shown, at: 12 }, { id: randomUUID(), mediaType: "image/png" }],
+        }),
+      );
+      assert.deepEqual(yield* files(owner), Option.some([linked, { ...shown, at: 12 }]));
+      assert.deepEqual(yield* files(stranger), Option.none());
 
       yield* editManagerSaid({
         userId: owner,
@@ -112,13 +159,10 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
         text: "Done, the form ships today",
         now: NOW,
       });
+      assert.deepEqual(yield* files(owner), Option.some([linked, shown]));
 
-      const message = yield* readManagerChatMessage(owner, manager.id, "a1b2c3d4");
-
-      assert.deepEqual(
-        Option.map(message, (each) => each.attachments),
-        Option.some([{ id: "p1", mediaType: "image/png", caption: "The form" }]),
-      );
+      yield* db.delete(attachment).where(eq(attachment.id, id));
+      assert.deepEqual(yield* files(owner), Option.some([linked]));
     }),
   );
 

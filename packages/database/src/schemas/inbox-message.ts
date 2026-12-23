@@ -130,7 +130,6 @@ export function chatColumnsOf(table: { readonly [Key in keyof InboxMessageColumn
       string | null
     >`(select ${oauthClient.name} from ${oauthClient} where ${oauthClient.clientId} = ${table.viaClientId})`,
     text: sql<string>`${table.text}`,
-    attachments: sql<readonly ManagerChatAttachment[]>`${table.attachments}`,
     threadRoot: sql<string | null>`${table.threadRoot}`,
     broadcast: sql<boolean>`${table.broadcast}`,
     intent: sql<ManagerChatIntent | null>`${table.intent}`,

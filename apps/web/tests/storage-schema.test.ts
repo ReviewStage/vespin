@@ -21,6 +21,7 @@ const database = await openHostedStoreTestDatabase();
 afterAll(() => database.close());
 
 const DECLARED_TABLES = [
+  "_cleanup_inbox_message_attachment_dangling",
   "account",
   "account_allowed_command",
   "account_chatgpt_device_login",
@@ -123,6 +124,7 @@ const DECLARED_TABLES = [
   "memory_recall",
   "member",
   "member_presence",
+  "message_attachment",
   "message_quote",
   "messages",
   "native_call_key",

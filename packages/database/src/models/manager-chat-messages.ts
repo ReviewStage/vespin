@@ -42,6 +42,7 @@ import { agentAutomationNameSql } from "./agent-name.js";
 import { type AgentStoreEffect, containing } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
 import { keepInboxMessageVersions } from "./inbox-message-versions.js";
+import { messageAttachments } from "./message-attachments.js";
 import { deleteChatThreadsQuotes } from "./message-quotes.js";
 import { agentReachableBy } from "./workspace-store.js";
 
@@ -153,7 +154,7 @@ const MESSAGE_COLUMNS = {
   viaClientId: chatColumns.viaClientId,
   viaName: chatColumns.viaName,
   text: chatColumns.text,
-  attachments: chatColumns.attachments,
+  attachments: messageAttachments(inboxMessage.id),
   threadRoot: chatColumns.threadRoot,
   broadcast: chatColumns.broadcast,
   intent: chatColumns.intent,
@@ -163,6 +164,8 @@ const MESSAGE_COLUMNS = {
   createdAt: chatColumns.createdAt,
   editedAt: chatColumns.editedAt,
 };
+
+const WRITTEN_COLUMNS = { ...MESSAGE_COLUMNS, attachments: inboxMessage.attachments };
 
 const ChatKeySchema = Schema.Struct({ userId: Schema.String, agentId: Schema.String });
 
@@ -354,7 +357,7 @@ const insertMessage = SqlSchema.findAll({
               createdAt: now,
             })
             .onConflictDoNothing()
-            .returning(MESSAGE_COLUMNS)
+            .returning(WRITTEN_COLUMNS)
         : db
             .update(inboxMessage)
             .set({ ...chat, seq: NEXT_SEQ })
@@ -370,7 +373,7 @@ const insertMessage = SqlSchema.findAll({
                 ),
               ),
             )
-            .returning(MESSAGE_COLUMNS);
+            .returning(WRITTEN_COLUMNS);
     }),
 });
 
@@ -383,7 +386,7 @@ const growMessageText = SqlSchema.findAll({
         .update(inboxMessage)
         .set({ text, growing: true })
         .where(and(eq(chatColumns.agentId, agentId), eq(chatColumns.id, id)))
-        .returning(MESSAGE_COLUMNS),
+        .returning(WRITTEN_COLUMNS),
     ),
 });
 
@@ -549,7 +552,7 @@ function keptThenEdited(where: SQL | undefined, text: string, now: Date) {
           attachments: sql`(select coalesce(jsonb_agg(placed - 'at'), '[]'::jsonb) from jsonb_array_elements(${inboxMessage.attachments}) as placed)`,
         })
         .where(edited)
-        .returning(MESSAGE_COLUMNS),
+        .returning(WRITTEN_COLUMNS),
     ),
   );
 }

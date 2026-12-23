@@ -29,6 +29,7 @@ import { messages } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { MESSAGE_SENDER } from "../storage-vocabulary.js";
 import { InstantColumnSchema } from "./columns.js";
+import { messageAttachments } from "./message-attachments.js";
 import { agentVisibleTo } from "./workspace-store.js";
 
 const TranscriptFilePartSchema = Schema.Struct({
@@ -111,7 +112,7 @@ const findSentLines = SqlSchema.findAll({
           chatId: inboxMessage.chatId,
           threadRoot: inboxMessage.threadRoot,
           answers: inboxMessage.answers,
-          attachments: inboxMessage.attachments,
+          attachments: messageAttachments(inboxMessage.id),
           itemFiles: sql<unknown>`coalesce((select jsonb_agg(jsonb_build_object('name', coalesce(${attachment.name}, ${attachment.contentType}), 'mediaType', ${attachment.contentType}, 'pictureId', ${attachment.id}) order by ${attachment.position}) from ${attachment} where ${attachment.inboxMessageId} = ${inboxMessage.id}), '[]'::jsonb)`,
         })
         .from(inboxMessage)

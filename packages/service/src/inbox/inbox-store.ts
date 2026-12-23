@@ -1923,7 +1923,6 @@ export interface InboxReader {
 const SAID_ROW = {
   ...MESSAGE,
   itemId: qualified(inboxMessage, inboxMessage.itemId),
-  attachments: qualified(inboxMessage, inboxMessage.attachments),
   chatId: qualified(inboxMessage, inboxMessage.chatId),
 };
 

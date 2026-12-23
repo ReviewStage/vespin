@@ -12,6 +12,7 @@ import { inboxMessage } from "../schemas/inbox-message.js";
 import { messages, standingLine } from "../schemas/storage.js";
 import { InstantColumnSchema } from "./columns.js";
 import { inboxMessageReachableBy } from "./inbox-message-reach.js";
+import { messageAttachments } from "./message-attachments.js";
 import { agentVisibleTo } from "./workspace-store.js";
 
 const LinkedMessageSchema = Schema.Struct({
@@ -73,7 +74,7 @@ const findLinkedMessage = SqlSchema.findAll({
           threadTitle: inboxItem.title,
           itemId: inboxMessage.itemId,
           chatId: inboxMessage.chatId,
-          attachments: sql<unknown>`case when ${inboxMessage.itemId} is null then ${inboxMessage.attachments} else coalesce((select jsonb_agg(jsonb_build_object('id', ${attachment.id}, 'name', coalesce(${attachment.name}, ${attachment.contentType}), 'mediaType', ${attachment.contentType}) order by ${attachment.position}) from ${attachment} where ${attachment.inboxMessageId} = ${inboxMessage.id}), '[]'::jsonb) end`,
+          attachments: sql<unknown>`case when ${inboxMessage.itemId} is null then ${messageAttachments(inboxMessage.id)} else coalesce((select jsonb_agg(jsonb_build_object('id', ${attachment.id}, 'name', coalesce(${attachment.name}, ${attachment.contentType}), 'mediaType', ${attachment.contentType}) order by ${attachment.position}) from ${attachment} where ${attachment.inboxMessageId} = ${inboxMessage.id}), '[]'::jsonb) end`,
         })
         .from(inboxMessage)
         .leftJoin(agentTable, eq(agentTable.id, inboxMessage.agentId))

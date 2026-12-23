@@ -23,6 +23,7 @@ const EXACT_COLUMN_TYPES: ReadonlySet<string> = new Set([
   "bytea",
   "double precision",
   "integer",
+  "smallint",
   "jsonb",
   "text",
   "text[]",
