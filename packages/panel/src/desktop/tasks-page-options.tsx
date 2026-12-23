@@ -44,6 +44,8 @@ import {
   CHIP_LOOK,
   Chip,
   ChipName,
+  COLLECTION_STATE,
+  type CollectionState,
   CornerDot,
   EmptyState,
   IconButton,
@@ -92,6 +94,7 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { memberReadNote, memberRows } from "../member-rows.js";
 import { ManagerMark } from "../tasks/task-standing.js";
+import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { ActionMenu, type MenuAction, type MenuEntry } from "./action-menu.js";
 import { actionSearchPanel } from "./action-search-menu.js";
 import { type MenuAsk, useAskedMenu } from "./phone-head.js";
@@ -116,6 +119,16 @@ export interface TasksViewFrame {
 }
 
 export const FILTER = "Filter";
+
+export function collectionState(tasks: TasksControl, empty: boolean): CollectionState {
+  if (tasks.listFailed && empty) return COLLECTION_STATE.ERROR;
+
+  if (!tasks.listRead && !tasks.listFailed) {
+    return tasks.listKept ? COLLECTION_STATE.KEPT : COLLECTION_STATE.LOADING;
+  }
+
+  return empty ? COLLECTION_STATE.EMPTY : COLLECTION_STATE.READY;
+}
 
 export function TasksEmpty({ icon }: { icon: ReactNode }): React.JSX.Element {
   return (

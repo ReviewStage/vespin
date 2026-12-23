@@ -49,9 +49,7 @@ import { taskKey } from "@repo/features/workspace-key";
 import {
   AVATAR_SIZE,
   CARD_PRESS_SELECTOR,
-  COLLECTION_STATE,
   CollectionPage,
-  type CollectionState,
   cssCustomProperties,
   ERROR_STATE_PLACEMENT,
   ErrorState,
@@ -133,6 +131,7 @@ import type { NamedManager } from "./tasks-page-managers.js";
 import {
   assigneeFor,
   assigneeWords,
+  collectionState,
   creatorWords,
   NO_CREATOR,
   OlderCompleted,
@@ -269,9 +268,9 @@ function groupKey(head: TasksGroupHead): string {
     case TASKS_GROUP.REPOSITORY:
       return head.repository ?? NO_REPOSITORY;
     case TASKS_GROUP.ASSIGNEE:
-      return head.assigneeId ?? NO_ASSIGNEE_WORDS;
+      return head.assigneeId ?? DROP_ZONE.NO_ASSIGNEE;
     case TASKS_GROUP.MANAGER:
-      return head.managerAgentId ?? NO_MANAGER_WORDS;
+      return head.managerAgentId ?? DROP_ZONE.NO_MANAGER;
     case TASKS_GROUP.CREATOR:
       return head.creatorId ?? NO_CREATOR;
     default:
@@ -280,16 +279,6 @@ function groupKey(head: TasksGroupHead): string {
 }
 
 type ListTasks = TasksControl & Pins;
-
-function listState(tasks: TasksControl, empty: boolean): CollectionState {
-  if (tasks.listFailed && empty) return COLLECTION_STATE.ERROR;
-
-  if (!tasks.listRead && !tasks.listFailed) {
-    return tasks.listKept ? COLLECTION_STATE.KEPT : COLLECTION_STATE.LOADING;
-  }
-
-  return empty ? COLLECTION_STATE.EMPTY : COLLECTION_STATE.READY;
-}
 
 function listSections(tasks: ListTasks): readonly TasksSection[] {
   const workspaceId = tasks.workspace?.id;
@@ -980,7 +969,7 @@ export function TasksList({
       toolbar={frame.toolbar}
       scrollRef={scroller}
       filters={frame.chips}
-      state={listState(tasks, listed.length === 0)}
+      state={collectionState(tasks, listed.length === 0)}
       loadingLabel={READING_LINE}
       empty={<TasksEmpty icon={<ListTodoIcon />} />}
       error={
