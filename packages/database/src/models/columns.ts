@@ -1,5 +1,6 @@
 import { agentArchiverSchema, FROM_MESSAGE_HOW } from "@repo/features/agent-wire";
 import { Schema, SchemaTransformation } from "effect";
+import { STORED_ARCHIVER } from "../storage-vocabulary.js";
 
 export function nullable<Value>(value: Value | undefined): Value | null {
   return value === undefined ? null : value;
@@ -26,7 +27,7 @@ export const InstantColumnSchema = Schema.Union([Schema.DateFromMillis, Schema.D
 
 export const ArchivedByColumnSchema = Schema.NullOr(
   Schema.Struct({
-    by: agentArchiverSchema,
+    by: Schema.Union([agentArchiverSchema, Schema.Literal(STORED_ARCHIVER.UNKNOWN)]),
     userId: Schema.String,
     agentId: Schema.optionalKey(Schema.String),
     agentName: Schema.optionalKey(Schema.String),

@@ -1,4 +1,5 @@
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
+import { AGENT_ARCHIVER } from "@repo/features/agent-wire";
 
 export const CONVERSATION_KIND = {
   MAIN: "main",
@@ -26,6 +27,13 @@ export {
   type MessageSender,
   messageSenderSchema,
 } from "@repo/features/agent-wire";
+
+export const STORED_ARCHIVER = {
+  ...AGENT_ARCHIVER,
+  UNKNOWN: "unknown",
+} as const;
+
+export type StoredArchiver = (typeof STORED_ARCHIVER)[keyof typeof STORED_ARCHIVER];
 
 export const VISIBILITY = {
   PUBLIC: "public",

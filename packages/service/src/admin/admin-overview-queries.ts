@@ -41,11 +41,9 @@ import {
   gte,
   inArray,
   isNotNull,
-  lt,
   max,
   ne,
   not,
-  or,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -89,14 +87,7 @@ function tag(name: string): SQL.Aliased<string> {
   return sql<string>`${name}::text`.as("tag");
 }
 
-const MERGED_AT_MS = sql`(${agentPullRequest.pullRequest} ->> 'mergedAt')::numeric`;
-
-const MERGED_AT = sql`to_timestamp(${MERGED_AT_MS} / 1000)`;
-
-const PR_MERGED = or(
-  isNotNull(sql`${agentPullRequest.pullRequest} ->> 'mergedAt'`),
-  eq(agentPullRequest.state, PULL_REQUEST_STATE.MERGED),
-);
+const PR_MERGED = eq(agentPullRequest.state, PULL_REQUEST_STATE.MERGED);
 
 const OPENED_BY_AGENT = eq(agentTable.id, agentPullRequest.agentId);
 
@@ -153,16 +144,11 @@ export function dailyCountRows(since: Date, until?: Date) {
       .select({
         tag: tag(DAILY_COUNT.PRS_MERGED),
         userId: userIdOf(agentTable.userId),
-        at: atOf(MERGED_AT),
+        at: atOf(agentPullRequest.mergedAt),
       })
       .from(agentPullRequest)
       .innerJoin(agentTable, OPENED_BY_AGENT)
-      .where(
-        and(
-          gte(MERGED_AT_MS, since.getTime()),
-          until === undefined ? undefined : lt(MERGED_AT_MS, until.getTime()),
-        ),
-      ),
+      .where(within(agentPullRequest.mergedAt, since, until)),
     queryBuilder
       .select({
         tag: tag(DAILY_COUNT.DESCRIPTION_REVISIONS),
@@ -492,7 +478,7 @@ const findPrsMergedBy = SqlSchema.findAll({
         .where(
           and(
             inArray(agentTable.userId, request.userIds),
-            gte(MERGED_AT_MS, request.since.getTime()),
+            gte(agentPullRequest.mergedAt, request.since),
           ),
         )
         .groupBy(agentTable.userId),

@@ -42,6 +42,7 @@ import { inboxItem } from "@repo/database/schemas/inbox";
 import { task } from "@repo/database/schemas/task";
 import { taskBlock } from "@repo/database/schemas/task-block";
 import { workspaceSandboxSize } from "@repo/database/schemas/workspace-sandbox-size";
+import { STORED_ARCHIVER } from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
   agentApprovalSync,
@@ -216,7 +217,7 @@ function tasksStatement(userId: string, narrowed: SQL = sql`true`) {
       },
       instants: {
         pinnedAt: outerJoined(taskPin.pinnedAt),
-        readThrough: sql<Date>`coalesce(${taskRead.readThrough}, ${task.readThrough}, ${task.createdAt})`,
+        readThrough: sql<Date>`coalesce(${taskRead.readThrough}, ${task.createdAt})`,
         completedAt: task.completedAt,
         createdAt: task.createdAt,
         updatedAt: task.updatedAt,
@@ -328,7 +329,9 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
         automationName: sql<string | null>`${agentTable.automationOrigin} ->> 'name'`,
         runId: agentTable.automationRunId,
         runAutomationId: AGENT_RUN_AUTOMATION,
-        archivedBy: agentTable.archivedBy,
+        archivedBy: sql<
+          AgentRow["archivedBy"]
+        >`case when ${agentTable.archivedBy} ->> 'by' <> ${STORED_ARCHIVER.UNKNOWN} then ${agentTable.archivedBy} end`,
         archiverName: outerJoined(archiver.name),
         disabledServers: agentTable.disabledServers,
         published: PULL_REQUEST_OF_AGENT_BRANCH,

@@ -9,6 +9,7 @@ import {
 } from "@repo/database/models/agent-store";
 import type { Device } from "@repo/database/models/device-store";
 import type { StoredArchive, StoredAutomationOrigin } from "@repo/database/schemas/agent";
+import { STORED_ARCHIVER } from "@repo/database/storage-vocabulary";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import type { BootPhase } from "@repo/features/agent-boot";
 import { originSubjectsOf } from "@repo/features/agent-origin-live";
@@ -377,7 +378,11 @@ export function agentActivityAt(
   return Math.max(standing.createdAt.getTime(), lastSettledAt?.getTime() ?? 0);
 }
 
-function archivedByOf(archive: StoredArchive, names: ReadonlyMap<string, string>): AgentArchivedBy {
+function archivedByOf(
+  archive: StoredArchive,
+  names: ReadonlyMap<string, string>,
+): AgentArchivedBy | undefined {
+  if (archive.by === STORED_ARCHIVER.UNKNOWN) return undefined;
   const member = names.get(archive.userId);
 
   return {
@@ -434,6 +439,11 @@ function summaryFields(
 
   const turn = agentTurnOf(standing.turn);
 
+  const archivedBy =
+    agent.archivedAt === null || agent.archivedBy === null
+      ? undefined
+      : archivedByOf(agent.archivedBy, names);
+
   const summary: Omit<AgentSummary, "id" | "taskId"> = {
     model: agent.model,
     effort: agent.effort,
@@ -467,9 +477,7 @@ function summaryFields(
     ...(turn === undefined ? undefined : { turn }),
     brief: agent.brief,
     ...(agent.archivedAt === null ? undefined : { archivedAt: agent.archivedAt.getTime() }),
-    ...(agent.archivedAt === null || agent.archivedBy === null
-      ? undefined
-      : { archivedBy: archivedByOf(agent.archivedBy, names) }),
+    ...(archivedBy === undefined ? undefined : { archivedBy }),
     ...(agent.disabledServers.length === 0
       ? undefined
       : { disabledServers: agent.disabledServers }),

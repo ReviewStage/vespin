@@ -5,6 +5,10 @@ The hosted store's schema, queries, and migrations. The schema modules under
 statement (`src/core/query.ts`'s `Database`). `AGENTS.md`'s Drizzle idioms say
 how to write a query and roll out a migration.
 
+`agent.repository` is the repository the agent's checkout was made in when it
+started. It is no copy of `task.repository`, and the two differ once a task
+moves to another repository.
+
 ## Migrations
 
 | Command | What it does |

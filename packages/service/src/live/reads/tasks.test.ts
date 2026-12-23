@@ -27,7 +27,11 @@ import { user } from "@repo/database/schemas/auth";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
-import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import {
+  CONVERSATION_RUNTIME,
+  MESSAGE_SENDER,
+  STORED_ARCHIVER,
+} from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
 import { agentSync, taskSync } from "@repo/database/sync/tables";
 import {
@@ -693,6 +697,10 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
 
         const db = yield* Database;
         yield* db.update(task).set({ parentTaskId: plan.id }).where(eq(task.id, followUp.id));
+        yield* db
+          .update(agentTable)
+          .set({ archivedBy: { by: STORED_ARCHIVER.UNKNOWN, userId: owner } })
+          .where(eq(agentTable.id, retry.id));
 
         for (const reader of [owner, teammate, outsider]) {
           assert.deepEqual(yield* liveListOf(reader, NOW), yield* heldListOf(reader, NOW));
@@ -721,6 +729,13 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
             ),
           );
         }
+
+        const retryRow = taskAgentsOfLiveRows(yield* liveRowsOf(owner), NOW).find(
+          (agent) => agent.id === retry.id,
+        );
+
+        expect(retryRow?.archivedAt).toBeDefined();
+        expect(retryRow?.archivedBy, "an unknown archiver is named to no client").toBeUndefined();
 
         const helperRow = taskAgentsOfLiveRows(yield* liveRowsOf(owner), NOW).find(
           (agent) => agent.id === helper.id,

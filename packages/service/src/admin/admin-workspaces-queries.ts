@@ -92,8 +92,8 @@ function revisionsSince(since: Date): SQL<number> {
   return sql<number>`(select count(*)::int from ${descriptionRevision} inner join ${task} on ${task.id} = ${descriptionRevision.taskId} where ${and(eq(task.organizationId, organization.id), gte(descriptionRevision.at, since))})`;
 }
 
-function prsMergedSince(sinceMs: number): SQL<number> {
-  return sql<number>`(select count(distinct ${agentPullRequest.pullRequest} ->> 'url')::int from ${agentPullRequest} inner join ${agentTable} on ${agentTable.id} = ${agentPullRequest.agentId} where ${eq(agentTable.organizationId, organization.id)} and (${agentPullRequest.pullRequest} ->> 'mergedAt')::numeric >= ${sinceMs})`;
+function prsMergedSince(since: Date): SQL<number> {
+  return sql<number>`(select count(distinct ${agentPullRequest.pullRequest} ->> 'url')::int from ${agentPullRequest} inner join ${agentTable} on ${agentTable.id} = ${agentPullRequest.agentId} where ${eq(agentTable.organizationId, organization.id)} and ${gte(agentPullRequest.mergedAt, since)})`;
 }
 
 function activeSince(since: Date): SQL<boolean> {
@@ -148,7 +148,7 @@ const WorkspaceRowSchema = Schema.Struct({
   createdAt: InstantColumnSchema,
 });
 
-const ActivityWindowSchema = Schema.Struct({ since: Schema.Date, sinceMs: Schema.Number });
+const ActivityWindowSchema = Schema.Struct({ since: Schema.Date });
 
 const findWorkspaceRows = SqlSchema.findAll({
   Request: Schema.Struct({ ...WorkspaceFilterSchema.fields, ...ActivityWindowSchema.fields }),
@@ -164,7 +164,7 @@ const findWorkspaceRows = SqlSchema.findAll({
           tasksWeek: tasksSince(request.since).as("tasks_week"),
           agentsWeek: agentsSince(request.since).as("agents_week"),
           revisionsWeek: revisionsSince(request.since).as("revisions_week"),
-          prsMergedWeek: prsMergedSince(request.sinceMs).as("prs_merged_week"),
+          prsMergedWeek: prsMergedSince(request.since).as("prs_merged_week"),
           createdAt: organization.createdAt,
         })
         .from(organization)
@@ -307,7 +307,7 @@ const findWorkspaceRow = SqlSchema.findOneOption({
           members: sql<number>`${MEMBER_COUNT}`,
           tasksWeek: tasksSince(request.since),
           agentsWeek: agentsSince(request.since),
-          prsMergedWeek: prsMergedSince(request.sinceMs),
+          prsMergedWeek: prsMergedSince(request.since),
           createdAt: organization.createdAt,
         })
         .from(organization)
@@ -346,7 +346,7 @@ export function readAdminWorkspaceSource(input: {
 
     const [found, members, installations] = yield* Effect.all(
       [
-        findWorkspaceRow({ id: input.id, since, sinceMs: since.getTime() }),
+        findWorkspaceRow({ id: input.id, since }),
         findMembers(input.id),
         findInstallations([input.id]),
       ],
@@ -387,7 +387,7 @@ export function readAdminWorkspacesSource(input: {
     const [total, rows, summary, invitations] = yield* Effect.all(
       [
         findWorkspaceTotal(filter),
-        findWorkspaceRows({ ...filter, since, sinceMs: since.getTime() }),
+        findWorkspaceRows({ ...filter, since }),
         findSharedSummary({ scope: input.scope, since }),
         findInvitationCounts({ scope: input.scope, now: new Date(input.now) }),
       ],
