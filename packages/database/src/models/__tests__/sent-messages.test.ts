@@ -150,6 +150,17 @@ it.layer(getTestDB())("a member's sent messages", (it) => {
         choices: [],
       };
 
+      yield* db.insert(attachment).values({
+        id: chatPictureId,
+        conversationId: manager.conversationId,
+        contentType: "image/png",
+        sha256: "a".repeat(64),
+        width: 1,
+        height: 1,
+        byteCount: 1,
+        blobKey: "test/picture.png",
+        createdAt: FIRST,
+      });
       yield* sayToManager(owner, manager.id, "[Picture 1] check this", FIRST, [
         { id: chatPictureId, name: "Picture 1", mediaType: "image/png" },
       ]);

@@ -18,6 +18,7 @@ import {
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentRead } from "@repo/database/schemas/agent-read";
+import { attachment } from "@repo/database/schemas/attachment";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { MESSAGE_SENDER, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
@@ -567,6 +568,18 @@ it.layer(getTestDB())("chat_read_thread", (it) => {
       Effect.gen(function* () {
         const { manager } = yield* openChat;
         const video = randomUUID();
+
+        yield* (yield* Database).insert(attachment).values({
+          id: video,
+          conversationId: manager.conversationId,
+          contentType: "video/mp4",
+          sha256: "a".repeat(64),
+          width: 640,
+          height: 480,
+          byteCount: 1_024,
+          blobKey: "attachments/flow",
+          createdAt: SAID_AT,
+        });
 
         const outcome = yield* writeManagerChatMessage(manager.userId, {
           agentId: manager.id,

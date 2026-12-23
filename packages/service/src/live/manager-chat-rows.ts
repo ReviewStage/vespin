@@ -1,3 +1,4 @@
+import { messageAttachments } from "@repo/database/models/message-attachments";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
@@ -5,6 +6,7 @@ import { inboxItem } from "@repo/database/schemas/inbox";
 import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
+import { messageAttachment } from "@repo/database/schemas/message-attachment";
 import { slackAgentThread, slackChatMessage } from "@repo/database/schemas/slack-installation";
 import { messages } from "@repo/database/schemas/storage";
 import { INBOX_MESSAGE_AUTHOR, type InboxAnswers } from "@repo/features/inbox-wire";
@@ -13,7 +15,6 @@ import {
   MANAGER_CHAT_REACTION,
   MANAGER_CHAT_REACTION_NAMES,
   MANAGER_CHAT_THREAD_REPLIERS,
-  type ManagerChatAttachment,
   type ManagerChatAuthor,
 } from "@repo/features/manager-chat-live";
 import { MESSAGE_CHANNEL } from "@repo/wire";
@@ -116,7 +117,6 @@ interface SaidRow {
   readonly author: SQLWrapper;
   readonly text: SQLWrapper;
   readonly answers: SQLWrapper;
-  readonly attachments: SQLWrapper;
   readonly ask: SQLWrapper;
   readonly chatId: SQLWrapper;
 }
@@ -130,7 +130,8 @@ function keyedAnswer(row: SaidRow): SQL<boolean> {
 
 export function wordlessNote(row: SaidRow): SQL<boolean> {
   return sql<boolean>`(${row.itemId} is not null and ${row.author} = ${INBOX_MESSAGE_AUTHOR.MEMBER}
-    and ${row.answers} is null and ${row.text} = '' and ${row.attachments} = '[]'::jsonb
+    and ${row.answers} is null and ${row.text} = ''
+    and not exists (select 1 from ${messageAttachment} where ${messageAttachment.inboxMessageId} = ${row.id})
     and not exists (select 1 from ${attachment} where ${attachment.inboxMessageId} = ${row.id}))`;
 }
 
@@ -228,7 +229,7 @@ export function managerChatMessageColumns(userId: string) {
       viaClientId: chatColumns.viaClientId,
       viaName: chatColumns.viaName,
       text: chatColumns.text,
-      attachments: sql<readonly ManagerChatAttachment[]>`${chatColumns.attachments}`,
+      attachments: messageAttachments(inboxMessage.id),
       threadRoot: chatColumns.threadRoot,
       broadcast: chatColumns.broadcast,
       intent: chatColumns.intent,
