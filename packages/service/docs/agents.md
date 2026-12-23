@@ -49,8 +49,9 @@ sends another agent of the workspace, on any task, a message by its id that
 lands in its conversation under the caller's name, opening with the caller's
 mention and closing with how to answer it, which the service writes and
 leaves out where the receiver cannot message the caller back, such as a
-teammate's Manager that a Chief of Staff messages (the caller's answer then
-says so in a `note`),
+teammate's coding agent that a Chief of Staff messages (the caller's answer then
+says so in a `note`; a public Manager messages any member's Chief of Staff back
+by its whole id, and still reads nothing of it),
 seen in those two transcripts alone, read by a running agent at its next step and
 starting a turn of an idle one, and answered `accepted` once its session
 takes it, never itself, an archived agent, or one whose starter left the

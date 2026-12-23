@@ -329,7 +329,7 @@ const askedAgent = Effect.fnUntraced(function* (
   sender: Agent,
 ) {
   if (asked.kind === AGENT_ID_ASKED.WHOLE) {
-    const found = yield* workspaceMessageableAgent(userId, workspaceId, asked.id);
+    const found = yield* workspaceMessageableAgent(userId, workspaceId, asked.id, sender);
 
     if (Option.isSome(found)) return Result.succeed(found.value);
     const head = asked.id.slice(0, MIN_ID_PREFIX_CHARS);
@@ -434,7 +434,7 @@ export function runMessageAgent(
 
       const answerable =
         Option.isSome(
-          yield* workspaceMessageableAgent(target.userId, workspace.value, sender.id),
+          yield* workspaceMessageableAgent(target.userId, workspace.value, sender.id, target),
         ) && (yield* sideRefusal(target, sender)) === undefined;
 
       const sent = yield* steerAgentMessage(
