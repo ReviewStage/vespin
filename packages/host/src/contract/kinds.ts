@@ -282,6 +282,7 @@ export const INTEGRATION_ACT_KIND = {
 export const SETTINGS_ACT_KIND = {
   SETTING_UPDATE: "setting.update",
   EXPERIMENT_SET: "experiment.set",
+  SETTINGS_WORKSPACE_SHOW: "settings.workspaceShow",
 } as const;
 
 export const TASKS_ACT_KIND = {
@@ -896,6 +897,7 @@ export const PORT_ACT_USE = {
 
   SETTING_UPDATE: ACT_USE.WRITE,
   EXPERIMENT_SET: ACT_USE.WRITE,
+  SETTINGS_WORKSPACE_SHOW: ACT_USE.WRITE,
 
   TASKS_REFRESH: ACT_USE.WRITE,
   TASKS_SELECT: ACT_USE.WRITE,

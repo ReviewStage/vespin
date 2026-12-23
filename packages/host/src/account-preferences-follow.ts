@@ -31,6 +31,7 @@ import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { type ModelChoice, modelChoiceSchema } from "@repo/features/models-wire";
 import { SOUND_CLIP_SLOT, type Sound, UNSAVED_SOUND_SHA256 } from "@repo/features/sound-clip-wire";
 import {
+  declaredWrite,
   type EntityPool,
   ephemeral,
   type FieldChange,
@@ -39,7 +40,7 @@ import {
   NOT_KEPT,
   type WriteDeclaration,
 } from "@repo/sync";
-import { Effect, Schema, type Scope } from "effect";
+import { Data, Effect, Schema, type Scope, Stream } from "effect";
 import { type AppAccountPreferences, type AppHostReads, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
@@ -53,11 +54,18 @@ import {
 } from "./live-follow.js";
 
 export interface AccountPreferencesPoolRow extends AccountPreferencesLiveRow {
-  readonly userId: string;
+  readonly workspaceId: string;
   readonly sounds: AccountSounds;
 }
 
-const ACCOUNT_PREFERENCES = fieldKind((row: AccountPreferencesPoolRow) => row.userId);
+export class AccountPreferencesKey extends Data.Class<{
+  readonly userId: string;
+  readonly workspaceId: string;
+}> {}
+
+const ACCOUNT_PREFERENCES = fieldKind((row: AccountPreferencesPoolRow) => row.workspaceId);
+
+const KEPT_WORKSPACES = 8;
 
 const NO_SOUNDS = accountSoundsOfLiveRows([], []);
 
@@ -70,19 +78,19 @@ interface PreferencesUnanswered {
 
 export interface AccountPreferencesFollowDependencies {
   readonly seal: (
-    userId: string,
+    key: AccountPreferencesKey,
     poll: boolean,
     after?: string,
   ) => Effect.Effect<AccountPreferencesLiveAnswer | PreferencesUnanswered>;
   readonly gate: () => boolean;
   readonly pool: EntityPool;
   readonly tell: (held: AppAccountPreferences) => void;
-  readonly kept?: HeldKept<string, AccountPreferencesLive> | undefined;
+  readonly kept?: HeldKept<AccountPreferencesKey, AccountPreferencesLive> | undefined;
   readonly storedMoved?: Effect.Effect<void> | undefined;
 }
 
 function poolRowOf(
-  userId: string,
+  workspaceId: string,
   rows: readonly AccountPreferencesLiveRow[],
   sounds: readonly AccountSoundLiveRow[],
   choices: readonly AccountSoundChoiceLiveRow[],
@@ -90,7 +98,7 @@ function poolRowOf(
   const [row] = rows;
 
   return {
-    userId,
+    workspaceId,
     agentModel: row?.agentModel ?? null,
     agentEffort: row?.agentEffort ?? null,
     agentContextWindow: row?.agentContextWindow ?? null,
@@ -103,7 +111,7 @@ function poolRowOf(
 
 function followPreferences(
   dependencies: AccountPreferencesFollowDependencies,
-  userId: string,
+  key: AccountPreferencesKey,
   answers: HeldAnswers<AppHostReads[typeof LIVE_READ.ACCOUNT_PREFERENCES]>,
   confirmed: (preferences: AccountPreferencesLive) => void,
 ): Effect.Effect<void> {
@@ -120,7 +128,7 @@ function followPreferences(
 
   const seal = (poll: boolean, after?: string) =>
     dependencies.gate()
-      ? dependencies.seal(userId, poll, after)
+      ? dependencies.seal(key, poll, after)
       : Effect.succeed<PreferencesUnanswered>(LIVE_SIGNED_OUT);
 
   const attempt = Effect.scoped(
@@ -182,7 +190,9 @@ function followPreferences(
                   ),
                 ),
               ),
-              row.answer([poolRowOf(userId, rows.preferences, rows.sounds, rows.soundChoices)]),
+              row.answer([
+                poolRowOf(key.workspaceId, rows.preferences, rows.sounds, rows.soundChoices),
+              ]),
             ),
             Effect.andThen(storedTaken(rows.preferences), () => {
               answered = true;
@@ -249,12 +259,12 @@ function preferencesOfKept(kept: KeptPreferences): AccountPreferencesLive {
 
 export function keptAccountPreferences(
   store: HeldKeptStore,
-): HeldKept<string, AccountPreferencesLive> {
+): HeldKept<AccountPreferencesKey, AccountPreferencesLive> {
   return keptHeld(store, {
     read: "accountPreferences",
-    version: 1,
-    entries: 1,
-    keyOf: (userId: string) => userId,
+    version: 2,
+    entries: KEPT_WORKSPACES,
+    keyOf: (key: AccountPreferencesKey) => key.workspaceId,
     schema: keptPreferencesSchema,
     keptOf: keptPreferencesOf,
     rowsOf: preferencesOfKept,
@@ -263,18 +273,20 @@ export function keptAccountPreferences(
 
 export function heldAccountPreferences(
   dependencies: AccountPreferencesFollowDependencies,
-): Effect.Effect<HeldSlice<string>, never, Scope.Scope> {
-  const confirmed = new Map<string, AccountPreferencesLive>();
+): Effect.Effect<HeldSlice<AccountPreferencesKey>, never, Scope.Scope> {
+  const confirmed = new Map<string, Map<string, AccountPreferencesLive>>();
   const kept = dependencies.kept;
 
-  return heldSlice<typeof LIVE_READ.ACCOUNT_PREFERENCES, string>({
+  return heldSlice<typeof LIVE_READ.ACCOUNT_PREFERENCES, AccountPreferencesKey>({
     empty: NO_KEYS_HELD,
-    path: (userId) => [userId],
+    path: (key) => [key.userId, key.workspaceId],
     gate: dependencies.gate,
-    follow: (userId, answers) =>
-      followPreferences(dependencies, userId, answers, (preferences) =>
-        confirmed.set(userId, preferences),
-      ),
+    follow: (key, answers) =>
+      followPreferences(dependencies, key, answers, (preferences) => {
+        const ofUser = confirmed.get(key.userId) ?? new Map<string, AccountPreferencesLive>();
+        ofUser.set(key.workspaceId, preferences);
+        confirmed.set(key.userId, ofUser);
+      }),
     tell: dependencies.tell,
     kept:
       kept === undefined
@@ -282,45 +294,96 @@ export function heldAccountPreferences(
         : {
             loaded: kept.loaded,
             forget: kept.forget,
-            keep: (userId) => {
-              const answered = confirmed.get(userId);
+            keep: (key) => {
+              const answered = confirmed.get(key.userId)?.get(key.workspaceId);
 
-              return answered === undefined ? Effect.void : kept.keep(userId, answered);
+              return answered === undefined ? Effect.void : kept.keep(key, answered);
             },
           },
   });
 }
 
-function readerRow(readerId: () => string | undefined): readonly string[] {
-  const userId = readerId();
-
-  return userId === undefined ? [] : [userId];
+export interface PreferenceRows {
+  readonly shown: () => readonly string[];
+  readonly held: () => readonly string[];
 }
 
-export function agentDefaultWritten(
-  send: (choice: ModelChoice) => Effect.Effect<AgentDefaultAnswer>,
-  readerId: () => string | undefined,
-): WriteDeclaration<AccountPreferencesPoolRow, PreferencesChange, ModelChoice, AgentDefaultAnswer> {
+export function holdToldPreferences(
+  preferences: Pick<HeldSlice<AccountPreferencesKey>, "hold">,
+  rows: PreferenceRows,
+  moved: Effect.Effect<Stream.Stream<void>, never, Scope.Scope> | undefined,
+  userId: string,
+): Effect.Effect<void> {
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const holding = new Set<string>();
+
+      const holdTold = Effect.suspend(() =>
+        Effect.forEach(
+          rows.held().filter((workspaceId) => !holding.has(workspaceId)),
+          (workspaceId) => {
+            holding.add(workspaceId);
+
+            return preferences.hold(new AccountPreferencesKey({ userId, workspaceId }));
+          },
+          { discard: true },
+        ),
+      );
+
+      const moves = moved === undefined ? Stream.empty : yield* moved;
+      yield* holdTold;
+      yield* Stream.runForEach(moves, () => holdTold);
+
+      yield* Effect.never;
+    }),
+  );
+}
+
+interface AgentDefaultWrite {
+  readonly choice: ModelChoice;
+  readonly workspaceId: string | undefined;
+}
+
+function agentDefaultWritten(
+  send: (write: AgentDefaultWrite) => Effect.Effect<AgentDefaultAnswer>,
+): WriteDeclaration<
+  AccountPreferencesPoolRow,
+  PreferencesChange,
+  AgentDefaultWrite,
+  AgentDefaultAnswer
+> {
   return {
     kind: ACCOUNT_PREFERENCES,
-    keys: () => readerRow(readerId),
-    change: (choice) => () => ({
-      agentModel: choice.model,
-      agentEffort: choice.effort,
-      agentContextWindow: choice.contextWindow ?? null,
-    }),
-    send: (choice) =>
-      Effect.map(send(choice), (answer) =>
+    keys: ({ workspaceId }) => (workspaceId === undefined ? [] : [workspaceId]),
+    change:
+      ({ choice }) =>
+      () => ({
+        agentModel: choice.model,
+        agentEffort: choice.effort,
+        agentContextWindow: choice.contextWindow ?? null,
+      }),
+    send: (write) =>
+      Effect.map(send(write), (answer) =>
         "choice" in answer ? { answer, txid: answer.txid } : { refused: answer },
       ),
   };
+}
+
+export function agentDefaultWrite(
+  pool: EntityPool,
+  shown: () => Effect.Effect<string | undefined>,
+  send: (write: AgentDefaultWrite) => Effect.Effect<AgentDefaultAnswer>,
+) {
+  return declaredWrite(pool, agentDefaultWritten(send), {
+    read: (choice: ModelChoice) => Effect.map(shown(), (workspaceId) => ({ choice, workspaceId })),
+  });
 }
 
 export function chaptersProviderWritten(
   send: (
     provider: ChaptersProviderWriteParams["provider"],
   ) => Effect.Effect<ChaptersProviderAnswer>,
-  readerId: () => string | undefined,
+  rows: PreferenceRows,
 ): WriteDeclaration<
   AccountPreferencesPoolRow,
   PreferencesChange,
@@ -329,7 +392,7 @@ export function chaptersProviderWritten(
 > {
   return {
     kind: ACCOUNT_PREFERENCES,
-    keys: () => readerRow(readerId),
+    keys: rows.held,
     change: (write) => () => ({
       chaptersModel: chaptersModelOn(write.provider, CHAPTERS_MODEL.HAIKU),
     }),
@@ -342,7 +405,7 @@ export function chaptersProviderWritten(
 
 export function soundRenamed(
   send: (rename: SoundRenameParams) => Effect.Effect<SoundStateView>,
-  readerId: () => string | undefined,
+  rows: PreferenceRows,
 ): WriteDeclaration<
   AccountPreferencesPoolRow,
   PreferencesChange,
@@ -351,7 +414,7 @@ export function soundRenamed(
 > {
   return {
     kind: ACCOUNT_PREFERENCES,
-    keys: () => readerRow(readerId),
+    keys: rows.held,
     change:
       ({ id, name }) =>
       ({ sounds }) => ({
@@ -369,7 +432,7 @@ export function soundRenamed(
 
 export function soundChosen(
   send: (choice: SoundChoiceParams) => Effect.Effect<SoundChoiceAnswerView>,
-  readerId: () => string | undefined,
+  rows: PreferenceRows,
 ): WriteDeclaration<
   AccountPreferencesPoolRow,
   PreferencesChange,
@@ -378,7 +441,7 @@ export function soundChosen(
 > {
   return {
     kind: ACCOUNT_PREFERENCES,
-    keys: () => readerRow(readerId),
+    keys: rows.held,
     change:
       ({ slot, id }) =>
       ({ sounds }) =>
@@ -410,11 +473,11 @@ function soundWith(
 
 export function soundAdded(
   send: (add: SoundAddParams) => Effect.Effect<SoundAddAnswerView>,
-  readerId: () => string | undefined,
+  rows: PreferenceRows,
 ): WriteDeclaration<AccountPreferencesPoolRow, PreferencesChange, SoundAdding, SoundAddAnswerView> {
   return {
     kind: ACCOUNT_PREFERENCES,
-    keys: () => readerRow(readerId),
+    keys: rows.held,
     change:
       ({ add, drawnId }) =>
       ({ sounds }) => ({

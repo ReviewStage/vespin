@@ -48,6 +48,7 @@ import { useHandedTaskSignOut } from "../../tasks/handed-task.js";
 import { usePageDraftsSignOut } from "../../tasks/use-page-comments.js";
 import { useComposerDraftsSync } from "../../use-composer-drafts-sync.js";
 import { useNoticeForAccount, useOfflineNotice } from "../../use-write.js";
+import { useWorkspaceShownTold } from "../../workspace-shown.js";
 
 const SHEET_ROUTE = {
   SETTINGS: "settings",
@@ -150,6 +151,7 @@ function RootKept({
   useRefusedMessagesKept();
   useShareSheetSignOut();
   useHostConnectLink(signedIn && !updateNeeded);
+  useWorkspaceShownTold(signedIn);
 
   return null;
 }

@@ -91,6 +91,12 @@ export const ACCOUNT_PREFERENCE_FIELDS = [
 
 export type AccountPreferenceField = (typeof ACCOUNT_PREFERENCE_FIELDS)[number];
 
+export const WORKSPACE_PREFERENCE_FIELDS = [
+  APP_SETTING_SCHEMA.agentPermissionMode.field,
+  APP_SETTING_SCHEMA.workingStyle.field,
+  APP_SETTING_SCHEMA.voice.field,
+] as const satisfies readonly AccountPreferenceField[];
+
 export type AccountPreferences = Partial<Pick<StoredAppSettings, AccountPreferenceField>>;
 
 const SHARED_PREFERENCE_FIELDS = [] as const satisfies readonly AccountPreferenceField[];

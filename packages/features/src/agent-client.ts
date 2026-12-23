@@ -579,13 +579,18 @@ export class HostedAgentClient {
 
   writeDefault(
     choice: ModelChoice,
+    workspaceId: string | undefined,
   ): Effect.Effect<AgentDefaultAnswer, never, HttpClient.HttpClient> {
     const admitted = Result.getOrUndefined(readEither(agentDefaultWriteSchema)({ agent: choice }));
 
     if (admitted === undefined) return Effect.succeed(UNANSWERED);
 
     return Effect.map(
-      hostedCall(this.#hosted.account.writePreferences, admitted, { as: AGENT_RENAMES }),
+      hostedCall(
+        this.#hosted.account.writePreferences,
+        { ...(workspaceId === undefined ? undefined : { workspaceId }), ...admitted },
+        { as: AGENT_RENAMES },
+      ),
       defaultOf,
     );
   }

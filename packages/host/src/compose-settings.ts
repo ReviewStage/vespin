@@ -31,6 +31,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import type { PlatformError } from "effect/PlatformError";
 import { AccountPreferencesClient } from "./account-preferences-client.js";
+import type { PreferenceRows } from "./account-preferences-follow.js";
 import type { Composer } from "./composer.js";
 import type { SETTINGS_ACTS } from "./contract/index.js";
 import { startedAndStopped } from "./effect/composer.js";
@@ -69,6 +70,9 @@ export interface SettingsComposer extends Composer {
   ) => Effect.Effect<SettingsUpdateResult>;
   reconcileAccountPreferences: () => Effect.Effect<void>;
   forgetAccountPreferenceHydration: () => void;
+  readonly shownWorkspace: () => Effect.Effect<string | undefined>;
+  readonly workspaceShown: Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
+  readonly preferenceRows: PreferenceRows;
   flushProductEvents: Effect.Effect<void>;
   link: (links: SettingsLinks) => Effect.Effect<void>;
 }
@@ -89,6 +93,7 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
     const { runMode, report } = kernel;
     const late = yield* lateService<SettingsLinks>();
     const toldPulses = yield* PubSub.sliding<void>(1);
+    const shownPulses = yield* PubSub.sliding<void>(1);
 
     const linked = <A, E>(
       read: (links: SettingsLinks) => Effect.Effect<A, E>,
@@ -147,7 +152,39 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
       httpClient: named,
     });
 
-    let accountPreferencesHydratedAccount: string | undefined;
+    interface PreferencesHydrated {
+      readonly account: string;
+      readonly workspace: string | undefined;
+    }
+
+    let accountPreferencesHydrated: PreferencesHydrated | undefined;
+
+    let toldWorkspace: string | undefined;
+    const toldWorkspaces = new Set<string>();
+
+    const preferenceRows: PreferenceRows = {
+      shown: () => (toldWorkspace === undefined ? [] : [toldWorkspace]),
+      held: () => [...toldWorkspaces],
+    };
+
+    const storedWorkspace = (): Effect.Effect<string | undefined> =>
+      Effect.orElseSucceed(store.shownWorkspace(), () => undefined);
+
+    const shownWorkspace = (): Effect.Effect<string | undefined> =>
+      Effect.suspend(() =>
+        toldWorkspace === undefined ? storedWorkspace() : Effect.succeed(toldWorkspace),
+      );
+
+    const stillOn = (account: string, workspace: string | undefined): Effect.Effect<boolean> =>
+      Effect.map(
+        Effect.all([readAccountPreferenceAccountKey(), shownWorkspace(), storedWorkspace()]),
+        ([accountNow, workspaceNow, stored]) =>
+          accountNow === account && workspaceNow === workspace && stored === workspace,
+      );
+
+    const hydratedFor = (account: string, workspace: string | undefined): boolean =>
+      accountPreferencesHydrated?.account === account &&
+      accountPreferencesHydrated.workspace === workspace;
 
     const experiments = experimentWriter({
       client: accountPreferencesClient,
@@ -241,10 +278,13 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
       const baseline = yield* accountPreferenceHydrationBaseline(accountKey);
 
       if ((yield* readAccountPreferenceAccountKey()) !== accountKey) return false;
-      const writesBefore = experiments.writesSent();
-      const remote = yield* accountPreferencesClient.readPreferences();
+      const workspaceId = yield* shownWorkspace();
 
-      if (!remote || (yield* readAccountPreferenceAccountKey()) !== accountKey) return false;
+      if (!(yield* stillOn(accountKey, workspaceId))) return false;
+      const writesBefore = experiments.writesSent();
+      const remote = yield* accountPreferencesClient.readPreferences(workspaceId);
+
+      if (!remote || !(yield* stillOn(accountKey, workspaceId))) return false;
 
       if (
         experiments.writesSent() === writesBefore &&
@@ -255,18 +295,18 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
 
       const local = yield* store.accountPreferences();
 
-      if ((yield* readAccountPreferenceAccountKey()) !== accountKey) return false;
+      if (!(yield* stillOn(accountKey, workspaceId))) return false;
 
       const saved = yield* store.applyAccountPreferences(
         snapshotAccountPreferences(remote.preferences, remote.hasStoredSnapshot, local),
         { accountEmail: accountKey, preferences: baseline },
       );
 
-      if ((yield* readAccountPreferenceAccountKey()) !== accountKey) return false;
-      accountPreferencesHydratedAccount = accountKey;
+      if (!(yield* stillOn(accountKey, workspaceId))) return false;
+      accountPreferencesHydrated = { account: accountKey, workspace: workspaceId };
       const preferences = yield* store.accountPreferences();
 
-      if ((yield* readAccountPreferenceAccountKey()) !== accountKey) return false;
+      if (!(yield* stillOn(accountKey, workspaceId))) return false;
 
       if (saved.changed.length > 0) {
         yield* applyAccountPreferenceSideEffects(saved, saved.changed);
@@ -275,9 +315,10 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
       if (!accountPreferencesSame(preferences, remote.preferences)) {
         const written = yield* accountPreferencesClient.writePreferences(
           accountPreferencesToWrite(preferences, baseline),
+          workspaceId,
         );
 
-        if ((yield* readAccountPreferenceAccountKey()) !== accountKey) return true;
+        if (!(yield* stillOn(accountKey, workspaceId))) return true;
 
         if (!written) {
           yield* store.setAccountPreferencesSyncBaseline(accountKey, remote.preferences);
@@ -298,9 +339,10 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
           const accountKey = yield* readAccountPreferenceAccountKey();
 
           if (!accountKey) return;
+          const workspaceId = yield* shownWorkspace();
 
           if (
-            accountPreferencesHydratedAccount !== accountKey &&
+            !hydratedFor(accountKey, workspaceId) &&
             !(yield* hydrateAccountPreferences(accountKey))
           ) {
             return;
@@ -310,22 +352,43 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
           const preferences = yield* store.accountPreferences();
           const baseline = yield* store.accountPreferencesSyncBaseline(accountKey);
 
-          if (
-            (yield* readAccountPreferenceAccountKey()) !== accountKey ||
-            accountPreferencesHydratedAccount !== accountKey
-          ) {
+          if (!(yield* stillOn(accountKey, workspaceId)) || !hydratedFor(accountKey, workspaceId)) {
             return;
           }
 
           const written = yield* accountPreferencesClient.writePreferences(
             accountPreferencesToPush(preferences, baseline),
+            workspaceId,
           );
 
-          if (!written || (yield* readAccountPreferenceAccountKey()) !== accountKey) return;
+          if (!written || !(yield* stillOn(accountKey, workspaceId))) return;
           yield* store.setAccountPreferencesSyncBaseline(accountKey, preferences);
         }),
       );
     }
+
+    const showWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* (
+      workspaceId: string,
+    ): Effect.fn.Return<void, PlatformError> {
+      const accountKey = yield* readAccountPreferenceAccountKey();
+
+      if (!accountKey) return;
+      const shown = yield* store.showWorkspace(accountKey, workspaceId);
+      const told = toldWorkspace !== workspaceId;
+      toldWorkspace = workspaceId;
+      toldWorkspaces.add(workspaceId);
+
+      if (shown.changed.length > 0) {
+        yield* applyAccountPreferenceSideEffects(shown, shown.changed);
+      }
+
+      if (!shown.moved && !told) return;
+      PubSub.publishUnsafe(shownPulses, undefined);
+      queueAccountPreferencesSync(
+        "workspace switch",
+        Effect.asVoid(hydrateAccountPreferences(accountKey)),
+      );
+    });
 
     const recordProductEvent: RecordProductEvent = (name, properties) =>
       productEvents.record(name, properties);
@@ -505,6 +568,7 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
             yield* ActReporter,
           );
         }),
+      SETTINGS_WORKSPACE_SHOW: ({ workspaceId }) => Effect.orDie(showWorkspace(workspaceId)),
     };
 
     return {
@@ -518,8 +582,13 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
       refusedSettings,
       settingsWrite,
       reconcileAccountPreferences,
+      shownWorkspace,
+      preferenceRows,
+      workspaceShown: PubSub.subscribe(shownPulses).pipe(Effect.map(Stream.fromSubscription)),
       forgetAccountPreferenceHydration: () => {
-        accountPreferencesHydratedAccount = undefined;
+        accountPreferencesHydrated = undefined;
+        toldWorkspace = undefined;
+        toldWorkspaces.clear();
         store.forgetAccountRead();
       },
       flushProductEvents: productEvents.flush,

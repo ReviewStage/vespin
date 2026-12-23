@@ -199,10 +199,13 @@ import {
   settledPins,
 } from "./account-items-follow.js";
 import {
-  agentDefaultWritten,
+  AccountPreferencesKey,
+  agentDefaultWrite,
   chaptersProviderWritten,
   heldAccountPreferences,
+  holdToldPreferences,
   keptAccountPreferences,
+  type PreferenceRows,
 } from "./account-preferences-follow.js";
 import {
   AgentFollowersKey,
@@ -478,6 +481,16 @@ export type PullRequestClient = Pick<
 
 export type KeptModels = HeldKept<string, ModelsAnswer>;
 
+interface PreferenceWorkspace {
+  readonly shown: () => Effect.Effect<string | undefined>;
+  readonly moved: Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
+  readonly rows: PreferenceRows;
+}
+
+const NO_PREFERENCE_ROWS: PreferenceRows = { shown: () => [], held: () => [] };
+
+const HOME_PREFERENCES: PreferenceWorkspace["shown"] = () => Effect.succeed(undefined);
+
 export interface AgentsDependencies extends AccountGateDependencies {
   kernel: Pick<HostKernel, "emit" | "now"> & AccountGateDependencies["kernel"];
   client: AgentClient;
@@ -497,6 +510,7 @@ export interface AgentsDependencies extends AccountGateDependencies {
   inboxKeepingKnown?: Effect.Effect<void>;
   retryInboxRows?: Effect.Effect<void>;
   accountSettingsMoved?: Effect.Effect<void>;
+  preferenceWorkspace?: PreferenceWorkspace;
   keptWords?: KeptWords;
   listed?: (txid: string | undefined) => Effect.Effect<void>;
   pullRequestListings?: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
@@ -1021,8 +1035,14 @@ export function composeAgents(
       );
 
     const preferences = yield* heldAccountPreferences({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(ACCOUNT_PREFERENCES_READ, { userId }, poll ? { after } : undefined)),
+      seal: ({ userId, workspaceId }, poll, after) =>
+        asked(
+          client.liveRead(
+            ACCOUNT_PREFERENCES_READ,
+            { userId, workspaceId },
+            poll ? { after } : undefined,
+          ),
+        ),
       gate,
       pool: dependencies.pool,
       tell: (held: AppAccountPreferences) =>
@@ -1031,8 +1051,27 @@ export function composeAgents(
       storedMoved: dependencies.accountSettingsMoved,
     });
 
+    const preferenceRows = dependencies.preferenceWorkspace?.rows ?? NO_PREFERENCE_ROWS;
+
     const holdPreferences = (userId: string) =>
-      Effect.scoped(Effect.andThen(preferences.hold(userId), Effect.never));
+      holdToldPreferences(
+        preferences,
+        preferenceRows,
+        dependencies.preferenceWorkspace?.moved,
+        userId,
+      );
+
+    const retryShownPreferences = Effect.suspend(() => {
+      const userId = dependencies.accountId();
+
+      return userId === undefined
+        ? Effect.void
+        : Effect.forEach(
+            preferenceRows.shown(),
+            (workspaceId) => preferences.retry(new AccountPreferencesKey({ userId, workspaceId })),
+            { discard: true },
+          );
+    });
 
     const accountFollow = yield* FiberHandle.make();
     const accountLaid = yield* FiberHandle.make();
@@ -1094,6 +1133,7 @@ export function composeAgents(
         reads: sessionReads,
         followItems,
         preferences,
+        retryShownPreferences,
         holdPreferences,
         older,
         olderKeep,
@@ -1139,7 +1179,8 @@ interface AccountFollow {
 interface SessionReads {
   readonly reads: AccountReads<LiveRead>;
   readonly followItems: (userId: string) => Effect.Effect<void>;
-  readonly preferences: HeldSlice<string>;
+  readonly preferences: HeldSlice<AccountPreferencesKey>;
+  readonly retryShownPreferences: Effect.Effect<void>;
   readonly holdPreferences: (userId: string) => Effect.Effect<void>;
   readonly older: OlderInboxItems;
   readonly olderKeep: InboxOlderKeep;
@@ -1371,6 +1412,7 @@ function composed(
     reads: sessionReads,
     followItems,
     preferences,
+    retryShownPreferences,
     holdPreferences,
     older,
     olderKeep,
@@ -2431,15 +2473,16 @@ function composed(
           )
         : asked(call);
     },
-    AGENTS_DEFAULT_WRITE: declaredWrite(
+    AGENTS_DEFAULT_WRITE: agentDefaultWrite(
       dependencies.pool,
-      agentDefaultWritten((choice) => asked(client.writeDefault(choice)), dependencies.accountId),
+      dependencies.preferenceWorkspace?.shown ?? HOME_PREFERENCES,
+      ({ choice, workspaceId }) => asked(client.writeDefault(choice, workspaceId)),
     ),
     AGENTS_CHAPTERS_PROVIDER_WRITE: declaredWrite(
       dependencies.pool,
       chaptersProviderWritten(
         (provider) => asked(client.writeChaptersProvider(provider)),
-        dependencies.accountId,
+        dependencies.preferenceWorkspace?.rows ?? NO_PREFERENCE_ROWS,
       ),
     ),
     AGENTS_SET_DEFAULT_MACHINE: (pick) =>
@@ -2725,12 +2768,7 @@ function composed(
         sessionReads.reopen(LIVE_READ.INBOX_ITEMS, followItems),
         dependencies.retryInboxRows ?? Effect.void,
       ),
-    AGENTS_PREFERENCES_RETRY: () =>
-      Effect.suspend(() => {
-        const userId = dependencies.accountId();
-
-        return userId === undefined ? Effect.void : preferences.retry(userId);
-      }),
+    AGENTS_PREFERENCES_RETRY: () => retryShownPreferences,
   };
 
   const tellAccountInbox = (answer: AgentAccountInboxAnswerView) =>
