@@ -9,8 +9,11 @@ import {
   workspaceMemberPreferenceSync,
 } from "@repo/database/sync/tables";
 import { ACCOUNT_PREFERENCES_READ } from "@repo/features/account-preferences-live";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, getTableName, sql } from "drizzle-orm";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
+
+const ACCOUNT_ROW = sql.identifier(getTableName(accountPreference));
+const MEMBER_ROW = sql.identifier(getTableName(workspaceMemberPreference));
 
 export const accountPreferencesRead = bindLiveRead(ACCOUNT_PREFERENCES_READ, {
   reads: [
@@ -33,7 +36,7 @@ export const accountPreferencesRead = bindLiveRead(ACCOUNT_PREFERENCES_READ, {
           slackNotifications: sql<boolean | null>`true`,
           runsOnMachine: accountPreference.runsOnMachine,
           runsOnDeviceId: accountPreference.runsOnDeviceId,
-          storedDigest: sql<string>`md5((to_jsonb(${accountPreference}) - 'updated_at')::text || coalesce((to_jsonb(${workspaceMemberPreference}) - 'updated_at' - 'created_at')::text, ''))`,
+          storedDigest: sql<string>`md5((to_jsonb(${ACCOUNT_ROW}) - 'updated_at')::text || coalesce((to_jsonb(${MEMBER_ROW}) - 'updated_at' - 'created_at')::text, ''))`,
         },
       },
       (selection) =>
