@@ -4,17 +4,20 @@ import {
   type SqlitePrimitives,
   type SqliteRow,
   type SqliteValue,
-  WEB_COLLECTIONS_BUDGET_BYTES,
 } from "@repo/host/kept-sqlite";
+import type { BrowserWASQLiteDatabase } from "@tanstack/browser-db-sqlite-persistence";
+import { Duration } from "effect";
 import {
-  type BrowserWASQLiteDatabase,
-  openBrowserWASQLiteOPFSDatabase,
-} from "@tanstack/browser-db-sqlite-persistence";
-import type { RawDisk } from "../../../../apps/web/src/app/web-kept-collections.js";
+  DATABASE_FILE,
+  OPEN_TIMEOUT,
+  type RawDisk,
+} from "../../../../apps/web/src/app/web-kept-collections.js";
+import {
+  opfsDatabase,
+  WEB_COLLECTIONS_SIZES,
+} from "../../../../apps/web/src/app/web-kept-sqlite.js";
 
 const DATABASE_OPENED = "<database opened>";
-
-const COLLECTIONS_FILE = "collections.sqlite";
 
 export interface SqlCall {
   readonly file: string;
@@ -58,9 +61,9 @@ export const TIMED_RAW: RawDisk<TimedRaw> = {
   root: () => navigator.storage.getDirectory(),
   raw: async (path) => {
     const start = performance.now();
-    const database = await openBrowserWASQLiteOPFSDatabase({ databaseName: path });
+    const database = await opfsDatabase(path, Duration.toMillis(OPEN_TIMEOUT));
 
-    if (path.endsWith(COLLECTIONS_FILE)) {
+    if (path.endsWith(DATABASE_FILE)) {
       sqlCalls.push({
         file: "collections",
         sql: DATABASE_OPENED,
@@ -79,10 +82,7 @@ export const TIMED_RAW: RawDisk<TimedRaw> = {
   },
   collections: async ({ database }) =>
     keptCollectionsOver(
-      await keptSqliteStore(primitivesOver("collections", database), {
-        budgetBytes: WEB_COLLECTIONS_BUDGET_BYTES,
-        pageBytes: 16 * 1024,
-      }),
+      await keptSqliteStore(primitivesOver("collections", database), WEB_COLLECTIONS_SIZES),
     ),
   words: async ({ database }) => primitivesOver("words", database),
 };

@@ -21,11 +21,11 @@ const WEB_HELD_ROWS = 20_000;
 
 const ACCOUNTS_FOLDER = "vc";
 
-const DATABASE_FILE = "c.sqlite";
+export const DATABASE_FILE = "c.sqlite";
 
 const WORDS_FILE = "w.sqlite";
 
-const OPEN_TIMEOUT = Duration.seconds(10);
+export const OPEN_TIMEOUT = Duration.seconds(10);
 
 const PROBE_TIMEOUT = Duration.seconds(1);
 
