@@ -2,7 +2,7 @@ import { disabledServersSchema } from "@repo/features/agent-wire";
 import type { UnparsedWireValue } from "@repo/wire";
 import { Option, Schema } from "effect";
 
-const newAgentServersOffJson = Schema.fromJsonString(disabledServersSchema);
+export const newAgentServersOffJson = Schema.fromJsonString(disabledServersSchema);
 
 const decodeServersOff = Schema.decodeUnknownOption(newAgentServersOffJson);
 
