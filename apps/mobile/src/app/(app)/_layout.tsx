@@ -183,14 +183,14 @@ export default function GuardedScreens() {
     [asking],
   );
 
-  const gate = useSetupGate(app);
+  const { gate, mayCome: setupMayCome } = useSetupGate(app);
   const tabsStand = app && gate === SETUP_GATE.NONE;
   useHoldPlacesStanding(
     tabsStand && !launchSharePage() && !launchPillField() && !launchSwipeCard(),
   );
 
   const fixture = useFixtureRun();
-  useNotificationPrompt(tabsStand && !fixture && !launchStubsAuthServer());
+  useNotificationPrompt(tabsStand && !setupMayCome && !fixture && !launchStubsAuthServer());
 
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const colors = useColors();
