@@ -29,7 +29,6 @@ import {
   useMenu,
 } from "@repo/ui";
 import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
-import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   agentTab,
   draftTab,
@@ -611,7 +610,8 @@ export function TaskTopbar({
     <>
       <Toolbar
         lead={details === undefined ? look?.icon : undefined}
-        title={renaming ? (rename.asked ?? task.name) : <ReplayPrivate>{task?.name}</ReplayPrivate>}
+        title={renaming ? (rename.asked ?? task.name) : task?.name}
+        titleReplayPrivate
         titleEdit={
           renaming
             ? {

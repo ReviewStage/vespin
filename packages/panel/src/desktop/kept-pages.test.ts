@@ -127,7 +127,7 @@ function listed(activeTaskId: string | undefined, saidAt: number): ListedTasksVi
 const OUT_OF_REACH = "[aria-hidden='true']";
 
 function pageTitles(): readonly HTMLElement[] {
-  return [...document.querySelectorAll("h1")];
+  return [...document.querySelectorAll("h1")].filter((title) => title.closest("[hidden]") === null);
 }
 
 function pageOnScreen(): readonly (string | null)[] {

@@ -123,6 +123,7 @@ export interface ToolbarProps {
   readonly titleMenu?: ToolbarTitleMenu | undefined;
   readonly titleEdit?: ToolbarTitleEdit | undefined;
   readonly titleReplayUnmasked?: boolean | undefined;
+  readonly titleReplayPrivate?: boolean | undefined;
   readonly trail?: readonly ToolbarPlace[] | undefined;
   readonly pickUp?: ToolbarPickUp | undefined;
   readonly detail?: ReactNode;
@@ -141,6 +142,7 @@ export interface ToolbarProps {
 function ToolbarTitle({
   title,
   unmasked,
+  privately,
   press,
   menu,
   edit,
@@ -148,6 +150,7 @@ function ToolbarTitle({
 }: {
   title: ReactNode;
   unmasked: boolean;
+  privately: boolean;
   press?: ToolbarTitlePress | undefined;
   menu?: ToolbarTitleMenu | undefined;
   edit?: ToolbarTitleEdit | undefined;
@@ -157,7 +160,7 @@ function ToolbarTitle({
 
   if (edit !== undefined) {
     const field = (
-      <ReplayWords unmasked={unmasked}>
+      <ReplayWords unmasked={unmasked} privately={privately}>
         <InlineEdit
           value={title}
           label={edit.label}
@@ -198,7 +201,9 @@ function ToolbarTitle({
           >
             {press.icon}
             <OneLine className="min-w-0" words={title}>
-              <ReplayWords unmasked={unmasked}>{title}</ReplayWords>
+              <ReplayWords unmasked={unmasked} privately={privately}>
+                {title}
+              </ReplayWords>
             </OneLine>
           </button>
         </Tooltip>
@@ -208,7 +213,9 @@ function ToolbarTitle({
 
   return (
     <OneLine as={ONE_LINE_ELEMENT.H1} hint={wholeWordsHint(title)} className={TITLE} words={title}>
-      <ReplayWords unmasked={unmasked}>{title}</ReplayWords>
+      <ReplayWords unmasked={unmasked} privately={privately}>
+        {title}
+      </ReplayWords>
     </OneLine>
   );
 }
@@ -305,6 +312,7 @@ export function Toolbar({
   titleMenu,
   titleEdit,
   titleReplayUnmasked = false,
+  titleReplayPrivate = false,
   trail,
   pickUp,
   detail,
@@ -383,6 +391,7 @@ export function Toolbar({
                     <ToolbarTitle
                       title={title}
                       unmasked={titleReplayUnmasked}
+                      privately={titleReplayPrivate}
                       press={titlePress}
                       menu={titleMenu}
                     />
@@ -398,6 +407,7 @@ export function Toolbar({
             <ToolbarTitle
               title={title}
               unmasked={titleReplayUnmasked}
+              privately={titleReplayPrivate}
               press={titlePress}
               menu={titleMenu}
               edit={edit}
