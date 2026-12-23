@@ -49,17 +49,15 @@ export interface AdminCostSecondsRow {
   seconds: number;
 }
 
-export interface AdminCostMergedRow {
-  day: string;
-  userId: string;
-  repository: string;
-  number: number;
+export interface AdminCostMerged {
+  total: number;
+  byAccount: ReadonlyMap<string, number>;
 }
 
 export interface AdminCostUsage {
   tokens: readonly AdminCostTokenRow[];
   seconds: readonly AdminCostSecondsRow[];
-  merged: readonly AdminCostMergedRow[];
+  merged: AdminCostMerged;
 }
 
 export interface PricedCostRow {
@@ -269,52 +267,13 @@ function spendByHarness(
   ).map(([runtime, spend]) => ({ runtime, ...spendWords(spend) }));
 }
 
-function addPullRequest(
-  byRepository: Map<string, Set<number>>,
-  repository: string,
-  number: number,
-) {
-  const numbers = byRepository.get(repository) ?? new Set<number>();
-  numbers.add(number);
-  byRepository.set(repository, numbers);
-}
-
-function countPullRequests(byRepository: ReadonlyMap<string, ReadonlySet<number>>): number {
-  let total = 0;
-
-  for (const numbers of byRepository.values()) total += numbers.size;
-
-  return total;
-}
-
-function mergedIn(merged: readonly AdminCostMergedRow[], days: ReadonlySet<string>) {
-  const all = new Map<string, Set<number>>();
-  const byMember = new Map<string, Map<string, Set<number>>>();
-
-  for (const row of merged) {
-    if (!days.has(row.day)) continue;
-    const repository = row.repository.toLowerCase();
-    addPullRequest(all, repository, row.number);
-    const ofMember = byMember.get(row.userId) ?? new Map<string, Set<number>>();
-    addPullRequest(ofMember, repository, row.number);
-    byMember.set(row.userId, ofMember);
-  }
-
-  return {
-    total: countPullRequests(all),
-    byAccount: new Map(
-      [...byMember].map(([userId, byRepository]) => [userId, countPullRequests(byRepository)]),
-    ),
-  };
-}
-
 function pricedSum(rows: readonly PricedCostRow[], days: ReadonlySet<string>): number {
   return sum(rows.flatMap((row) => (days.has(row.day) ? [row.usd ?? 0] : [])));
 }
 
 export function buildAdminCost(input: {
   priced: readonly PricedCostRow[];
-  merged: readonly AdminCostMergedRow[];
+  merged: AdminCostMerged;
   accounts: ReadonlyMap<string, AdminCostAccountInfo>;
   catalogAvailable: boolean;
   now: number;
@@ -327,7 +286,7 @@ export function buildAdminCost(input: {
   const spendUsd = pricedSum(input.priced, window);
   const accounts = spendByAccount(input.priced, window);
   const accountSpends = [...accounts.values()].filter((spend) => spend.usd > 0);
-  const { total: mergedPullRequests, byAccount: mergedInWindow } = mergedIn(input.merged, window);
+  const { total: mergedPullRequests, byAccount: mergedInWindow } = input.merged;
 
   const topAccounts = topCostAccountIds(input.priced, input.now, input.windowDays).flatMap((id) => {
     const info = input.accounts.get(id);
