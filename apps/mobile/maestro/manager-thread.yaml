@@ -1,5 +1,5 @@
 appId: dev.vespin.ios
-tags: [manager-chat]
+tags: [manager-chat, ipad]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
