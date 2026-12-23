@@ -7,7 +7,7 @@ import {
   RECORDING_COMPARISON_SIDE,
   type RecordingMark,
 } from "@repo/features/recording-wire";
-import { MAX_MEDIA_FILE_BYTES, streamableMp4 } from "@repo/features/video-signature";
+import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
 import type { CommandAsk, CommandRun } from "@repo/sandbox";
 import { Duration } from "effect";
 import { BURN_LAYOUT, BURN_PALETTE, COMPARISON_BURN_LAYOUT } from "../recording-burn.js";
@@ -414,22 +414,6 @@ const BURN_SHELL_SCRIPT = [
   'deliver "$out"',
 ].join("\n");
 
-export function burnRecordingMp4Ask(path: string, marks: readonly RecordingMark[]): CommandAsk {
-  return {
-    command: "bash",
-    args: [
-      "-c",
-      BURN_SHELL_SCRIPT,
-      BURN_SCRIPT_NAME,
-      "mp4",
-      path,
-      JSON.stringify(marks),
-      String(MAX_MEDIA_FILE_BYTES),
-      BURN_RENDERER_NODE_SOURCE,
-    ],
-  };
-}
-
 export function burnRecordingMp4UploadAsk(
   path: string,
   marks: readonly RecordingMark[],
@@ -472,15 +456,6 @@ export function burnRecordingGifAsk(
       BURN_RENDERER_NODE_SOURCE,
     ],
   };
-}
-
-export function burnedMp4Of(run: Pick<CommandRun, "exitCode" | "stdout">): Uint8Array | undefined {
-  if (run.exitCode !== 0) return undefined;
-  const bytes = new Uint8Array(Buffer.from(run.stdout.trim(), "base64"));
-
-  if (bytes.byteLength > MAX_MEDIA_FILE_BYTES || !streamableMp4(bytes)) return undefined;
-
-  return bytes;
 }
 
 function hasGifSignature(bytes: Uint8Array): boolean {
@@ -770,7 +745,7 @@ const COMPARISON_BURN_SHELL_SCRIPT = [
   'before="$1" after="$2" payload="$3" max="$4" script="$5" dest="$6" preview="$7"; shift 7',
   'headers=(); for h in "$@"; do headers+=(-H "$h"); done',
   UPLOAD_FUNCTION,
-  `deliver() { if [ -n "$dest" ]; then cp -- "$1" "$dest" && echo "$(stat -c %s -- "$dest") $(stat -c %s -- "$preview" 2>/dev/null || echo 0)"; elif [ -n "\${${UPLOAD_URL_VARIABLE}:-}" ]; then upload "$1" && stat -c %s -- "$1"; else base64 -w 0 <"$1"; fi; }`,
+  `deliver() { if [ -n "$dest" ]; then cp -- "$1" "$dest" && echo "$(stat -c %s -- "$dest") $(stat -c %s -- "$preview" 2>/dev/null || echo 0)"; else upload "$1" && stat -c %s -- "$1"; fi; }`,
   `[ -f "$before" ] && [ -r "$before" ] && [ -f "$after" ] && [ -r "$after" ] || exit ${BURN_EXIT.NO_FILE}`,
   `command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1 && command -v node >/dev/null 2>&1 || exit ${BURN_EXIT.NO_ENCODER}`,
   "work=$(mktemp -d) || exit 1",
@@ -837,18 +812,6 @@ function comparisonArgs(
     outPath,
     previewPath,
   ];
-}
-
-export function burnComparisonMp4Ask(
-  beforePath: string,
-  afterPath: string,
-  options: ComparisonBurnOptions,
-): CommandAsk {
-  return {
-    command: "bash",
-    args: comparisonArgs(beforePath, afterPath, options, "", ""),
-    within: COMPARISON_BOUND,
-  };
 }
 
 export function burnComparisonMp4UploadAsk(

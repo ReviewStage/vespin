@@ -43,54 +43,37 @@ export interface KeptMedia {
   readonly comparison?: RecordingComparisonWire | undefined;
 }
 
-interface BurnRoute {
-  readonly upload?: ((presigned: PresignedUpload) => PromiseLike<boolean>) | undefined;
-  readonly render?: (() => PromiseLike<Uint8Array | null>) | undefined;
-}
+type BurnUpload = (presigned: PresignedUpload) => PromiseLike<boolean>;
 
 const storeBurnedVideo = (
   door: InboxSandboxDoor,
   warning: string,
-  route: (sandbox: Awaited<ReturnType<InboxSandboxDoor>>) => BurnRoute,
+  uploadOf: (sandbox: Awaited<ReturnType<InboxSandboxDoor>>) => BurnUpload | undefined,
 ): Effect.Effect<BurnedVideo | undefined, never, AttachmentUploads> =>
   Effect.gen(function* () {
     const sandbox = yield* Effect.tryPromise(() => door());
-    const { upload, render } = route(sandbox);
+    const upload = uploadOf(sandbox);
 
-    if (upload !== undefined) {
-      const reserved = yield* reserveAttachmentUpload;
-      const store = yield* BlobStore;
-
-      const presigned = yield* store.presignPut(reserved.blobKey, {
-        contentType: MP4_TYPE,
-        maxBytes: MAX_MEDIA_FILE_BYTES,
-        validForSeconds: SANDBOX_UPLOAD_SECONDS,
-      });
-
-      const uploaded = yield* Effect.tryPromise(() => upload(presigned));
-
-      if (!uploaded) return undefined;
-      const head = yield* store.head(reserved.blobKey);
-
-      if (Option.isSome(head) && head.value.size > 0 && head.value.size <= MAX_MEDIA_FILE_BYTES) {
-        return { blobKey: reserved.blobKey, byteCount: head.value.size };
-      }
-
-      return undefined;
-    }
-
-    if (render === undefined) return undefined;
-    const burned = yield* Effect.tryPromise(() => render());
-
-    if (burned === null || burned.byteLength === 0 || burned.byteLength > MAX_MEDIA_FILE_BYTES) {
-      return undefined;
-    }
-
+    if (upload === undefined) return undefined;
     const reserved = yield* reserveAttachmentUpload;
     const store = yield* BlobStore;
-    yield* store.put(reserved.blobKey, burned, MP4_TYPE);
 
-    return { blobKey: reserved.blobKey, byteCount: burned.byteLength };
+    const presigned = yield* store.presignPut(reserved.blobKey, {
+      contentType: MP4_TYPE,
+      maxBytes: MAX_MEDIA_FILE_BYTES,
+      validForSeconds: SANDBOX_UPLOAD_SECONDS,
+    });
+
+    const uploaded = yield* Effect.tryPromise(() => upload(presigned));
+
+    if (!uploaded) return undefined;
+    const head = yield* store.head(reserved.blobKey);
+
+    if (Option.isSome(head) && head.value.size > 0 && head.value.size <= MAX_MEDIA_FILE_BYTES) {
+      return { blobKey: reserved.blobKey, byteCount: head.value.size };
+    }
+
+    return undefined;
   }).pipe(
     Effect.tapError(() => Effect.logWarning(warning)),
     Effect.catch(() => Effect.succeed(undefined)),
@@ -107,16 +90,10 @@ export const storeBurnedSlackVideo = (
     (sandbox) => {
       const resolved = posix.resolve(sandbox.checkout, path);
       const uploadBurned = sandbox.selfUpload?.uploadBurnedVideo;
-      const renderBurned = sandbox.burnedVideo;
 
-      return {
-        upload:
-          uploadBurned === undefined
-            ? undefined
-            : (presigned) => uploadBurned(resolved, marks, presigned),
-        render:
-          renderBurned === undefined ? undefined : () => renderBurned({ path: resolved, marks }),
-      };
+      return uploadBurned === undefined
+        ? undefined
+        : (presigned) => uploadBurned(resolved, marks, presigned);
     },
   );
 
@@ -143,15 +120,10 @@ export const storeBurnedComparisonSlackVideo = (
       };
 
       const uploadBurned = sandbox.selfUpload?.uploadBurnedComparisonVideo;
-      const renderBurned = sandbox.burnedComparisonVideo;
 
-      return {
-        upload:
-          uploadBurned === undefined
-            ? undefined
-            : (presigned) => uploadBurned(burnOptions, presigned),
-        render: renderBurned === undefined ? undefined : () => renderBurned(burnOptions),
-      };
+      return uploadBurned === undefined
+        ? undefined
+        : (presigned) => uploadBurned(burnOptions, presigned);
     },
   );
 

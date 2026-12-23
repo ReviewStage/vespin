@@ -184,24 +184,13 @@ import {
 } from "./agent-machine.js";
 import { runsInCloudSandbox, runsOnHostVm } from "./in-sandbox.js";
 import { LAUNCH_STEP, launchStepsSummed, launchStepTimed } from "./launch-steps.js";
-import {
-  copyUploaded,
-  phoneAudioAsk,
-  phoneAudioOf,
-  phoneAudioUploadAsk,
-  phoneVideoAsk,
-  phoneVideoOf,
-  phoneVideoUploadAsk,
-} from "./phone-video.js";
+import { copyUploaded, phoneAudioUploadAsk, phoneVideoUploadAsk } from "./phone-video.js";
 import {
   burnComparisonAsk,
-  burnComparisonMp4Ask,
   burnComparisonMp4UploadAsk,
   burnedComparisonSizesOf,
   burnedGifOf,
-  burnedMp4Of,
   burnRecordingGifAsk,
-  burnRecordingMp4Ask,
   burnRecordingMp4UploadAsk,
   validBurnedGifBytes,
 } from "./recording-burn-script.js";
@@ -1060,21 +1049,6 @@ function lifecycleOver(
         Effect.provideService(SandboxRegistry, Context.get(context, SandboxRegistry)),
       ),
 
-    phoneVideo: (session, path) =>
-      Effect.flatMap(runningSession(session), (running) =>
-        Effect.map(api.run(running, phoneVideoAsk(path)), phoneVideoOf),
-      ),
-
-    phoneAudio: (session, path) =>
-      Effect.flatMap(runningSession(session), (running) =>
-        Effect.map(api.run(running, phoneAudioAsk(path)), phoneAudioOf),
-      ),
-
-    burnedVideo: (session, path, marks) =>
-      Effect.flatMap(runningSession(session), (running) =>
-        Effect.map(api.run(running, burnRecordingMp4Ask(path, marks)), burnedMp4Of),
-      ),
-
     renderRecordingGif: (session, options) =>
       Effect.flatMap(runningSession(session), (running) =>
         Effect.gen(function* () {
@@ -1094,22 +1068,6 @@ function lifecycleOver(
             ),
           );
         }),
-      ),
-
-    burnedComparisonVideo: (session, options) =>
-      Effect.flatMap(runningSession(session), (running) =>
-        Effect.map(
-          api.run(
-            running,
-            burnComparisonMp4Ask(options.beforePath, options.afterPath, {
-              beforeMarks: options.beforeMarks,
-              afterMarks: options.afterMarks,
-              beforeLabel: options.beforeLabel,
-              afterLabel: options.afterLabel,
-            }),
-          ),
-          burnedMp4Of,
-        ),
       ),
 
     renderComparison: (session, options) =>
@@ -2085,18 +2043,8 @@ export function sandboxLifecycle(
 
     diffCheckout: (session, range) => at(session, (on) => on.diffCheckout(session, range)),
 
-    phoneVideo: (session, path) => at(session, (on) => on.phoneVideo(session, path)),
-
-    phoneAudio: (session, path) => at(session, (on) => on.phoneAudio(session, path)),
-
-    burnedVideo: (session, path, marks) =>
-      at(session, (on) => on.burnedVideo(session, path, marks)),
-
     renderRecordingGif: (session, options) =>
       at(session, (on) => on.renderRecordingGif(session, options)),
-
-    burnedComparisonVideo: (session, options) =>
-      at(session, (on) => on.burnedComparisonVideo(session, options)),
 
     renderComparison: (session, options) =>
       at(session, (on) => on.renderComparison(session, options)),

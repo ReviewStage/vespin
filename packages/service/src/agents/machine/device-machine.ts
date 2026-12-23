@@ -761,11 +761,7 @@ function deviceMachineOver(ctx: DeviceMachineContext): DeviceMachineService {
     checkoutPath: (session) => checkoutPathOf(ctx, session),
     writeFile: (session, file) => writeFile(ctx, session, file),
     diffCheckout: (session, range) => diffCheckout(ctx, session, range),
-    phoneVideo: () => Effect.succeed(undefined),
-    phoneAudio: () => Effect.succeed(undefined),
-    burnedVideo: () => Effect.succeed(undefined),
     renderRecordingGif: () => Effect.succeed(undefined),
-    burnedComparisonVideo: () => Effect.succeed(undefined),
     renderComparison: () => Effect.succeed(undefined),
     selfUpload: (session) => selfUpload(ctx, session),
   };
