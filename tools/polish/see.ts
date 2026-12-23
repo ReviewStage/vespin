@@ -4,9 +4,10 @@ import { parseArgs } from "node:util";
 import type { RunProfile } from "../../packages/host/src/app-state.ts";
 import type { FixtureStage } from "../../packages/host/src/fixture-stage.ts";
 import type { LivedInScenarioName } from "../../packages/panel/src/tasks/lived-in-variant.ts";
+import { loadPlaywright } from "../playwright.ts";
 import {
   FIRST_LOAD_TIMEOUT_MS,
-  loadPlaywright,
+  type Playwright,
   type PlaywrightBrowser,
   READY_TIMEOUT_MS,
   recordAround,
@@ -193,7 +194,7 @@ async function captureShot(
 }
 
 async function runCapture(plan: CapturePlan): Promise<void> {
-  const playwright = loadPlaywright(WEB_ROOT);
+  const playwright = loadPlaywright<Playwright>();
   const consoleEntries: ConsoleEntry[] = [];
   let browser: PlaywrightBrowser | undefined;
   let stopWeb: (() => Promise<void>) | undefined;

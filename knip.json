@@ -52,8 +52,7 @@
       ]
     },
     "apps/catalog": {
-      "project": ["src/**"],
-      "ignoreDependencies": ["playwright"]
+      "project": ["src/**"]
     },
     "apps/web": {
       "entry": [
@@ -156,7 +155,7 @@
         "tip-clips-check.ts",
         "upload-tip-clips.ts"
       ],
-      "ignoreDependencies": ["playwright", "vite"]
+      "ignoreDependencies": ["vite"]
     },
     "packages/brand": {
       "project": ["src/**", "scripts/**"]

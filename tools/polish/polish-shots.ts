@@ -6,10 +6,10 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { loadPlaywright } from "../playwright.ts";
 import {
   type ElectronApplication,
   FIRST_LOAD_TIMEOUT_MS,
-  loadPlaywright,
   type Playwright,
   type PlaywrightBrowser,
   type PlaywrightHandle,
@@ -685,7 +685,7 @@ async function main(): Promise<void> {
     throw new Error("The desktop is driven through --electron <path to the Electron binary>");
   }
 
-  const playwright = loadPlaywright(WEB_ROOT);
+  const playwright = loadPlaywright<Playwright>();
   const catalogBuild = mkdtempSync(path.join(tmpdir(), "polish-catalog-"));
   const served: Served[] = [];
   let browser: PlaywrightBrowser | undefined;

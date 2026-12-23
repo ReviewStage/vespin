@@ -1,7 +1,5 @@
-import { spawnSync } from "node:child_process";
-import { createRequire } from "node:module";
-import path from "node:path";
 import { parseArgs } from "node:util";
+import { loadPlaywright } from "../playwright.ts";
 
 interface Scene {
   readonly label: string;
@@ -196,26 +194,6 @@ const TAKE_RENDERS = `(() => {
 
 function say(line: string): void {
   process.stdout.write(`${line}\n`);
-}
-
-function loadPlaywright(): Playwright {
-  const require = createRequire(import.meta.url);
-
-  try {
-    // SAFETY: the playwright package's main export is the module `Playwright` names.
-    return require("playwright") as Playwright;
-  } catch {
-    const root = spawnSync("npm", ["root", "-g"], { encoding: "utf8" }).stdout.trim();
-
-    try {
-      // SAFETY: the global playwright package's main export is the module `Playwright` names.
-      return require(path.join(root, "playwright")) as Playwright;
-    } catch {
-      throw new Error(
-        "Playwright is not installed: run `npm install -g playwright && playwright install chromium`",
-      );
-    }
-  }
 }
 
 interface LabeledFlag {
@@ -595,7 +573,7 @@ const unknownScene = expectations.find(
 if (unknownScene !== undefined) throw new Error(`--expect names no scene: ${unknownScene.scene}`);
 
 let expectationsHeld = true;
-const browser = await loadPlaywright().chromium.launch();
+const browser = await loadPlaywright<Playwright>().chromium.launch();
 
 try {
   for (const scene of scenes) {

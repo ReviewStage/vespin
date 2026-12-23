@@ -5,10 +5,11 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { RUN_PROFILE } from "../../packages/host/src/app-state.ts";
 import { LIVED_IN_SCENARIO } from "../../packages/panel/src/tasks/lived-in-variant.ts";
+import { loadPlaywright } from "../playwright.ts";
 import {
   type Box,
   FIRST_LOAD_TIMEOUT_MS,
-  loadPlaywright,
+  type Playwright,
   type PlaywrightBrowser,
   type PlaywrightPage,
   recordAround,
@@ -177,7 +178,7 @@ async function boxOf(page: PlaywrightPage, selector: string): Promise<Box | unde
 }
 
 async function launchBrowser(): Promise<PlaywrightBrowser> {
-  const playwright = loadPlaywright(WEB_ROOT);
+  const playwright = loadPlaywright<Playwright>();
 
   try {
     return await playwright.chromium.launch();
