@@ -219,7 +219,7 @@ function kindKeys(records: ReadonlyArray<SchemaAST.Objects>): ReadonlySet<Proper
 
 export function strictReadSets(schema: Schema.Top): ReadonlyArray<ReadSetPath> {
   const found = new Set<ReadSetPath>();
-  const suspended = new Set<SchemaAST.AST>();
+  const suspended = { strict: new Set<SchemaAST.AST>(), tolerated: new Set<SchemaAST.AST>() };
 
   const walkKinds = (ast: SchemaAST.AST, path: ReadSetPath): void => {
     if (isClosedSet(ast)) return;
@@ -277,9 +277,11 @@ export function strictReadSets(schema: Schema.Top): ReadonlyArray<ReadSetPath> {
           walk(element, `${path}[]`, tolerated);
       }),
       Match.tag("Suspend", (suspend) => {
-        if (suspended.has(suspend)) return;
+        const visited = tolerated ? suspended.tolerated : suspended.strict;
 
-        suspended.add(suspend);
+        if (visited.has(suspend)) return;
+
+        visited.add(suspend);
         walk(suspend.thunk(), path, tolerated);
       }),
       Match.tag("Declaration", (declaration) => {

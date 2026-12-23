@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { describe, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   TASK_SECTION_BOUNDS,
   TASK_SECTION_ICON_KIND,
@@ -42,15 +42,14 @@ describe("applySectionWrite", () => {
   });
   it("keeps a section's icon on an edit that names none, and clears it on one that names null", () => {
     const icon = { kind: TASK_SECTION_ICON_KIND.EMOJI, emoji: "🚀" };
-    const [section] = holding(1).sections;
-    assert.ok(section !== undefined);
+    const section = { id: uuid(1), workspaceId: WORKSPACE, title: "Later", createdAt: 0 };
     const state = { ...holding(0), sections: [{ ...section, icon }] };
     const edit = { kind: TASK_SECTION_WRITE.EDIT, id: section.id, title: "Renamed" };
 
-    assert.deepEqual(applySectionWrite(state, edit, 1).sections, [
+    expect(applySectionWrite(state, edit, 1).sections).toEqual([
       { ...section, title: "Renamed", icon },
     ]);
-    assert.deepEqual(applySectionWrite(state, { ...edit, icon: null }, 1).sections, [
+    expect(applySectionWrite(state, { ...edit, icon: null }, 1).sections).toEqual([
       { ...section, title: "Renamed" },
     ]);
   });

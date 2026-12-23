@@ -204,13 +204,17 @@ test("an action with a word a newer service added reads whole as unread, and can
     const unread = read(action);
     expect(unread.kind).toBe(AUTOMATION_ACTION_UNREAD);
 
-    const draft = automationDraft(
+    const saved = automationDraft(
       { name: "Triage", trigger: { kind: AUTOMATION_TRIGGER.WEBHOOK }, action: unread },
       DEFAULTS,
     );
 
-    expect(draftProblems(draft, true, new Date("2027-01-15T12:00:00Z"))).toHaveProperty(
-      DRAFT_FIELD.PROMPT,
-    );
+    const typed = { ...saved, prompt: "Triage new issues.", unread: false };
+
+    for (const draft of [saved, typed]) {
+      expect(draftProblems(draft, true, new Date("2027-01-15T12:00:00Z"), saved)).toHaveProperty(
+        DRAFT_FIELD.PROMPT,
+      );
+    }
   }
 });

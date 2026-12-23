@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { Schema as EffectSchema } from "effect";
-import { describe, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   TASK_SECTION_GLYPH,
   TASK_SECTION_ICON_COLOR,
@@ -62,6 +62,6 @@ describe("taskSectionSchema", () => {
       createdAt: 1_700_000_000_000,
     });
 
-    assert.equal("icon" in read, false);
+    expect(read).not.toHaveProperty("icon");
   });
 });

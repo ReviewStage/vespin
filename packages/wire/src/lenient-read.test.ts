@@ -49,5 +49,14 @@ describe("optionalReadingUnknown", () => {
 
   it("does not excuse a marked word no tolerant reader holds", () => {
     expect(strictReadSets(Schema.Struct({ color: itemKind(colors) }))).toEqual([".color"]);
+
+    const shared = Schema.suspend(() => Schema.Struct({ color: itemKind(colors) }));
+
+    const both = Schema.Struct({
+      held: optionalReadingUnknown(Schema.Array(shared)),
+      bare: shared,
+    });
+
+    expect(strictReadSets(both)).toEqual([".bare.color"]);
   });
 });

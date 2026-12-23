@@ -210,11 +210,11 @@ const renameCommand = Command.make(
         ACCOUNT_REFUSAL,
       );
 
+      const account = renamed.account ?? { connection, label };
+
       yield* answer({
-        json: { account: renamed.account },
-        lines: [
-          `Renamed ${connection} ${integrationAccountLabel(renamed.account ?? { connection, label })}.`,
-        ],
+        json: { account },
+        lines: [`Renamed ${connection} ${integrationAccountLabel(account)}.`],
         ids: [connection],
       });
     }),
