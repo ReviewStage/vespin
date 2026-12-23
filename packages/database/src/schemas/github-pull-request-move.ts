@@ -1,10 +1,13 @@
 import { bigint, index, integer, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
+import { githubRepository } from "./github-repository.js";
 
 export const githubPullRequestMove = pgTable(
   "github_pull_request_move",
   {
-    repositoryId: bigint("repository_id", { mode: "number" }).notNull(),
+    repositoryId: bigint("repository_id", { mode: "number" })
+      .notNull()
+      .references(() => githubRepository.id, { onDelete: "cascade" }),
     number: integer("number").notNull(),
     headRef: text("head_ref"),
     headSha: text("head_sha"),

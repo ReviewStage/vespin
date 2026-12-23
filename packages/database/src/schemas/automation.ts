@@ -27,6 +27,7 @@ import {
 import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization, user } from "./auth.js";
+import { device } from "./device.js";
 import { task } from "./task.js";
 
 export const automation = pgTable(
@@ -64,7 +65,7 @@ export const automation = pgTable(
     slackDelivery: boolean("slack_delivery").notNull().default(false),
     preset: text("preset"),
     runsOnMachine: text("runs_on_machine").$type<AgentMachineKind>(),
-    runsOnDeviceId: uuid("runs_on_device_id"),
+    runsOnDeviceId: uuid("runs_on_device_id").references(() => device.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -72,6 +73,9 @@ export const automation = pgTable(
     index("automation_user_created").on(table.userId, table.createdAt),
     index("automation_next_run").on(table.nextRunAt).where(sql`${table.nextRunAt} is not null`),
     index("automation_trigger_kind").on(table.triggerKind),
+    index("automation_runs_on_device")
+      .on(table.runsOnDeviceId)
+      .where(sql`${table.runsOnDeviceId} is not null`),
     index("automation_org_scope_created").on(table.organizationId, table.scope, table.createdAt),
   ],
 );
