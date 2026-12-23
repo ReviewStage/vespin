@@ -13,7 +13,7 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { user } from "@repo/database/schemas/auth";
 import { conversations } from "@repo/database/schemas/storage";
-import { getTestDB, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
+import { archivedOn, getTestDB, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { AGENT_CHAT } from "@repo/features/agent-wire";
 import {
   SANDBOX_GIT_CREDENTIAL,
@@ -104,7 +104,7 @@ it.layer(getTestDB())("warming an agent", (it) => {
       const { owner, agentId, sandboxName } = yield* openedCloudAgent;
       const beat = { kind: AGENT_SANDBOX_BEAT_KIND.CHAT, holder: "panel" };
       yield* recordAgentSandboxBeat(sandboxName, beat, BEAT_AT);
-      yield* db.update(agentTable).set({ archivedAt: BEAT_AT }).where(eq(agentTable.id, agentId));
+      yield* db.update(agentTable).set(archivedOn(BEAT_AT)).where(eq(agentTable.id, agentId));
       assert.equal(yield* agentSandboxHeld(sandboxName, BEAT_AT), true);
 
       yield* warmedAgent(owner, agentId, { chat: AGENT_CHAT.HIDDEN, holder: beat.holder }).pipe(

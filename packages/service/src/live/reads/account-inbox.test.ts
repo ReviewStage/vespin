@@ -6,12 +6,11 @@ import { createAgent, pinAgent } from "@repo/database/models/agent-store";
 import { user } from "@repo/database/schemas/auth";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { fakeWorkspaceSeams, getTestDB, startTask } from "@repo/database/testing";
+import { doneOn, fakeWorkspaceSeams, getTestDB, startTask } from "@repo/database/testing";
 import { ACCOUNT_INBOX_OUTSIDE } from "@repo/features/account-inbox-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { ACCOUNT_INBOX_READ } from "@repo/features/inbox-live";
 import { LIVE_POLL, LIVE_USER_QUERY } from "@repo/features/live-wire";
-import { TASK_STATUS } from "@repo/features/task-wire";
 import { inArray } from "drizzle-orm";
 import { Clock, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -76,7 +75,7 @@ const doneLongAgo = (taskIds: readonly string[]) =>
 
     yield* db
       .update(taskTable)
-      .set({ status: TASK_STATUS.DONE, completedAt: at, updatedAt: at })
+      .set({ ...doneOn(at), updatedAt: at })
       .where(inArray(taskTable.id, [...taskIds]));
   });
 

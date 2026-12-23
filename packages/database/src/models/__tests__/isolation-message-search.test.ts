@@ -32,6 +32,7 @@ import { inboxItem } from "../../schemas/inbox.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
 import { task } from "../../schemas/task.js";
 import {
+  doneOn,
   getTestDB,
   joinWorkspace,
   openAccount,
@@ -310,7 +311,7 @@ it.layer(getTestDB())("message search", (it) => {
         });
 
         const done = yield* taskDescribed(owner, workspaceId, "Dashboards", "Quillotine charts.");
-        yield* db.update(task).set({ status: TASK_STATUS.DONE }).where(eq(task.id, done.id));
+        yield* db.update(task).set(doneOn(new Date())).where(eq(task.id, done.id));
 
         const hidden = yield* taskDescribed(
           owner,

@@ -38,6 +38,7 @@ import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
+  archivedOn,
   getTestDB,
   openInboxItem,
   openManagerAgent,
@@ -449,7 +450,7 @@ it.layer(getTestDB())("a thread's phone alert", (it) => {
       });
 
       assert.deepEqual(
-        sender.sent.map((sent) => sent.payload["workspaceId"]),
+        sender.sent.map((sent) => sent.payload.workspaceId),
         [workspaceId],
       );
     }).pipe(
@@ -573,7 +574,7 @@ it.layer(getTestDB())("a thread's phone alert", (it) => {
         expect(
           sender.sent.map(({ payload }) => ({
             body: payload.aps.alert?.body,
-            markdown: payload["markdown"],
+            markdown: payload.markdown,
           })),
         ).toEqual([
           { body: "Pushed with [redacted] and [redacted] and it passed.", markdown: undefined },
@@ -729,7 +730,7 @@ it.layer(getTestDB())("a Later reminder's phone alert", (it) => {
         const sentTo = (token: string | undefined) =>
           sender.sent
             .filter(({ device }) => device.token === token)
-            .map(({ payload }) => payload["laterItemId"]);
+            .map(({ payload }) => payload.laterItemId);
 
         yield* laterReminderDueCheck.handle(userId, IN_AN_HOUR.getTime());
 
@@ -869,7 +870,7 @@ it.layer(getTestDB())("a Later reminder's phone alert", (it) => {
       expect(
         sender.sent.map(({ payload }) => ({
           body: payload.aps.alert?.body,
-          markdown: payload["markdown"],
+          markdown: payload.markdown,
         })),
       ).toEqual([
         { body: "Pushed with [redacted] and [redacted] and it passed.", markdown: undefined },
@@ -1181,7 +1182,7 @@ it.layer(getTestDB())("PR 1 push copy, suppression, subtitles, and TTL", (it) =>
 
       yield* (yield* Database)
         .update(agentTable)
-        .set({ archivedAt: yield* DateTime.nowAsDate })
+        .set(archivedOn(yield* DateTime.nowAsDate))
         .where(eq(agentTable.id, manager.id));
 
       yield* pushedFor(settled);

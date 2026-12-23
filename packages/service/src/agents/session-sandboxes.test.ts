@@ -14,7 +14,13 @@ import { sandboxReleaseTombstoneTable, sessionClaimTable } from "@repo/database/
 import { agentTable } from "@repo/database/schemas/agent";
 import { AGENT_SANDBOX_STATE } from "@repo/database/schemas/agent-sandbox";
 import { task } from "@repo/database/schemas/task";
-import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
+import {
+  archivedOn,
+  getTestDB,
+  openAccount,
+  openAgentOnOwnTask,
+  openWorkspace,
+} from "@repo/database/testing";
 import {
   PUT_AWAY,
   SANDBOX_STATUS,
@@ -229,7 +235,7 @@ it.layer(getTestDB())("an unused sandbox's release", (it) => {
       );
       const paused = sandboxes.state.sandboxes.get(name)?.status;
       yield* Database.use((db) =>
-        db.update(agentTable).set({ archivedAt: USED_AT }).where(eq(agentTable.id, agentId)),
+        db.update(agentTable).set(archivedOn(USED_AT)).where(eq(agentTable.id, agentId)),
       );
 
       const archivedFor = (since: Duration.Duration) =>

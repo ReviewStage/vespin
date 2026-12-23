@@ -27,6 +27,7 @@ import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   bigint,
+  check,
   index,
   jsonb,
   pgTable,
@@ -203,6 +204,7 @@ export const agentTable = pgTable(
     uniqueIndex("agent_chief_of_staff")
       .on(table.organizationId, table.servesUserId)
       .where(sql`${table.managerRole} = ${literal(MANAGER_ROLE.CHIEF_OF_STAFF)}`),
+    check("agent_archived_by", sql`(${table.archivedAt} is null) = (${table.archivedBy} is null)`),
   ],
 );
 
