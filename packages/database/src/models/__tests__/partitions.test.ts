@@ -23,19 +23,19 @@ it.layer(getTestDB())("partition upkeep", (it) => {
       const sql = yield* SqlClient.SqlClient;
       const owner = yield* openAccount;
 
-      const claimedAt = (writtenAt: string) =>
+      const claimedAt = (days: number) =>
         Effect.map(
           sql`
             insert into write_receipt (user_id, key, written_at)
-            values (${owner}, 'once', now() + ${writtenAt}::interval)
+            values (${owner}, 'once', ${new Date(NOW + Duration.toMillis(Duration.days(days)))})
             on conflict do nothing returning key`,
           (rows) => rows.length,
         );
 
-      yield* keepPartitions(Date.now());
-      expect(yield* claimedAt("0 days")).toBe(1);
-      expect(yield* claimedAt("0 days")).toBe(0);
-      expect(yield* claimedAt("7 days")).toBe(0);
+      yield* keepPartitions(NOW);
+      expect(yield* claimedAt(0)).toBe(1);
+      expect(yield* claimedAt(0)).toBe(0);
+      expect(yield* claimedAt(7)).toBe(0);
     }),
   );
 

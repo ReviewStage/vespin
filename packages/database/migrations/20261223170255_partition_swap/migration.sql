@@ -35,14 +35,12 @@ ALTER TABLE "sync_log" RENAME COLUMN "at" TO "created_at";
 CREATE TEMPORARY TABLE "partition_swap" ON COMMIT DROP AS
 SELECT "held"."table", "held"."upper", "held"."table" || '_' || to_char("held"."upper" - "held"."period", 'YYYYMMDD') AS "first"
 FROM (
-	SELECT conrelid::regclass::text AS "table",
-		(regexp_match(pg_get_constraintdef(oid), '''([^'']+)'''))[1]::timestamptz AS "upper",
-		CASE conrelid WHEN 'usage_charge'::regclass THEN interval '1 month' ELSE interval '1 day' END AS "period"
-	FROM pg_constraint
-	WHERE conname IN ('sync_log_partition_bound', 'usage_charge_partition_bound', 'write_receipt_partition_bound')
-	UNION ALL
-	SELECT 'hosted_usage', date_trunc('month', now() + interval '7 days') + interval '1 month', interval '1 month'
-) AS "held";
+	VALUES
+		('sync_log', date_trunc('day', now()) + interval '2 days', interval '1 day'),
+		('write_receipt', date_trunc('day', now()) + interval '2 days', interval '1 day'),
+		('usage_charge', date_trunc('month', now() + interval '7 days') + interval '1 month', interval '1 month'),
+		('hosted_usage', date_trunc('month', now() + interval '7 days') + interval '1 month', interval '1 month')
+) AS "held"("table", "upper", "period");
 --> statement-breakpoint
 ALTER TABLE "sync_log" DROP CONSTRAINT "sync_log_pkey";
 --> statement-breakpoint
@@ -58,7 +56,7 @@ DECLARE
 	index_name text;
 BEGIN
 	FOR swap IN SELECT * FROM "partition_swap" LOOP
-		IF to_regclass(swap."table" || '_partition_key') IS NOT NULL THEN
+		IF swap."table" <> 'hosted_usage' THEN
 			EXECUTE format('ALTER TABLE %I ADD PRIMARY KEY USING INDEX %I', swap."table", swap."table" || '_partition_key');
 		END IF;
 		FOR index_name IN SELECT indexrelid::regclass::text FROM pg_index WHERE indrelid = swap."table"::regclass LOOP
@@ -129,7 +127,6 @@ DECLARE
 BEGIN
 	FOR swap IN SELECT * FROM "partition_swap" LOOP
 		EXECUTE format('ALTER TABLE %I ATTACH PARTITION %I FOR VALUES FROM (MINVALUE) TO (%L)', swap."table", swap."first", swap."upper");
-		EXECUTE format('ALTER TABLE %I DROP CONSTRAINT IF EXISTS %I', swap."first", swap."table" || '_partition_bound');
 	END LOOP;
 END $$;
 --> statement-breakpoint
