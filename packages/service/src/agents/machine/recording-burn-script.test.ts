@@ -58,6 +58,19 @@ function textsOf(svg: string): readonly string[] {
   return [...svg.matchAll(/>([^<>]+)<\/text>/gu)].map((match) => match[1] ?? "");
 }
 
+function videoCornersOf(
+  svg: string,
+  video: { readonly width: number; readonly height: number },
+): readonly (readonly number[])[] {
+  return [...svg.matchAll(/<rect x="(\d+)" y="(\d+)" width="(\d+)" height="(\d+)"/gu)].flatMap(
+    (match) => {
+      const [x = 0, y = 0, width, height] = match.slice(1).map(Number);
+
+      return width === video.width && height === video.height ? [[x, y]] : [];
+    },
+  );
+}
+
 const chapter = (timeMs: number, text: string): RecordingMark => ({
   kind: RECORDING_MARK_KIND.CHAPTER,
   timeMs,
@@ -106,9 +119,25 @@ it("keeps the playing step in view when noted steps overflow the rail, and escap
   expect(texts).not.toContain("Click &quot;1&quot;");
 });
 
-for (const [name, video, canvasWidth] of [
-  ["stacks landscape", { width: 1280, height: 720 }, 1280],
-  ["sets side by side portrait", { width: 1206, height: 2622 }, 2412],
+for (const [name, video, canvasWidth, corners] of [
+  [
+    "stacks landscape",
+    { width: 1280, height: 720 },
+    1280,
+    [
+      [0, 30],
+      [0, 780],
+    ],
+  ],
+  [
+    "sets side by side portrait",
+    { width: 1206, height: 2622 },
+    2412,
+    [
+      [0, 30],
+      [1206, 30],
+    ],
+  ],
 ] as const) {
   it(`${name} comparison recordings at their own resolution over both sides' notes`, async (t) => {
     const box = await burnBox(t, video);
@@ -129,7 +158,8 @@ for (const [name, video, canvasWidth] of [
       "cmp-0.svg",
     );
 
-    expect(svg).toContain(`<svg xmlns="http://www.w3.org/2000/svg" width="${canvasWidth}"`);
+    expect(svg).toContain(`viewBox="0 0 ${canvasWidth} `);
+    expect(videoCornersOf(svg, video)).toEqual(corners);
     expect(textsOf(svg)).toEqual(
       expect.arrayContaining([
         "Before · main",
