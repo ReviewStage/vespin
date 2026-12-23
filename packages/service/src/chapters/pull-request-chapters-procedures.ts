@@ -42,12 +42,7 @@ import {
 } from "../agents/asked-pull-request.js";
 import { ownKeysOf } from "../agents/coder-host/account-keys.js";
 import type { OwnKey } from "../agents/coder-host/model.js";
-import {
-  agentPullRequestReach,
-  instancePublishedCache,
-  type PublishedCache,
-  type PublishedReach,
-} from "../agents/coder-host/published.js";
+import { agentPullRequestReach } from "../agents/coder-host/published.js";
 import { HostedEnvironment } from "../environment.js";
 import {
   recordServerEvent,
@@ -79,7 +74,7 @@ import {
   generateChapters,
 } from "./chapters-generator.js";
 
-export interface PullRequestChaptersProcedureSeams extends PublishedReach {
+export interface PullRequestChaptersProcedureSeams {
   resolveUserId: UserIdResolver;
   chaptersModel?: (own: OwnKey, modelId: ChaptersModelId) => ChaptersModel;
 }
@@ -116,13 +111,12 @@ interface ChaptersSubject extends ChaptersOf {
 }
 
 const subjectOf = /* @__PURE__ */ Effect.fnUntraced(function* (
-  published: Effect.Effect<PublishedCache>,
   userId: string,
   agent: Agent,
   named: string | undefined,
 ): Effect.fn.Return<Option.Option<ChaptersSubject>, HostedRefusal, ChaptersServices> {
   const number = yield* pullRequestNumberOf(named === undefined ? [] : [named]);
-  const asked = yield* askedPullRequest(yield* published, userId, agent, number);
+  const asked = yield* askedPullRequest(userId, agent, number);
 
   if (asked === null || !hasRepository(agent)) return Option.none();
 
@@ -450,13 +444,11 @@ const generatedFor = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 export const agentChaptersRead = /* @__PURE__ */ Effect.fnUntraced(function* (
-  published: Effect.Effect<PublishedCache>,
   userId: string,
   agent: Agent,
   number: number | undefined,
 ) {
-  const asked =
-    number ?? (yield* askedPullRequest(yield* published, userId, agent, undefined))?.number;
+  const asked = number ?? (yield* askedPullRequest(userId, agent, undefined))?.number;
 
   if (asked === undefined) return { pullRequest: null };
   const { kept, generator } = yield* agentChaptersAdmission(userId, agent);
@@ -468,7 +460,6 @@ export const agentChaptersRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 
 export const agentChaptersGenerate = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: Pick<PullRequestChaptersProcedureSeams, "chaptersModel">,
-  published: Effect.Effect<PublishedCache>,
   userId: string,
   agent: Agent,
   number: string | undefined,
@@ -477,7 +468,7 @@ export const agentChaptersGenerate = /* @__PURE__ */ Effect.fnUntraced(function*
   const on = yield* modelOf(seams, userId, agent.organizationId, provider);
 
   if (on === undefined) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-  const subject = yield* subjectOf(published, userId, agent, number);
+  const subject = yield* subjectOf(userId, agent, number);
 
   if (Option.isNone(subject)) return { pullRequest: null };
 
@@ -514,7 +505,6 @@ export const repositoryChaptersGenerate = /* @__PURE__ */ Effect.fnUntraced(func
 
 export function pullRequestChaptersProcedures(seams: PullRequestChaptersProcedureSeams) {
   const signedIn = hosted.pullRequestChapters.use(accountMiddleware(seams.resolveUserId));
-  const published = seams.published ?? instancePublishedCache();
 
   return {
     read: signedIn.read.effect(function* ({ input, context }) {
@@ -523,7 +513,7 @@ export function pullRequestChaptersProcedures(seams: PullRequestChaptersProcedur
 
       if (number === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
-      return yield* agentChaptersRead(published, context.userId, agent, number);
+      return yield* agentChaptersRead(context.userId, agent, number);
     }),
 
     generate: signedIn.generate.effect(function* ({ input, context }) {
@@ -531,7 +521,6 @@ export function pullRequestChaptersProcedures(seams: PullRequestChaptersProcedur
 
       return yield* agentChaptersGenerate(
         seams,
-        published,
         context.userId,
         agent,
         input.query?.number,

@@ -27,7 +27,6 @@ export const CODER = {
   ACCOUNT_INBOX_POLL: Duration.seconds(2),
   TITLE_TIMEOUT: Duration.seconds(20),
   TITLE_TURNS: 3,
-  PUBLISHED_TTL: Duration.seconds(30),
   PUBLISHED_ROW_FRESH: Duration.seconds(60),
   PUBLISHED_CLOSED_FRESH: Duration.minutes(10),
   STARTING_GRACE: Duration.millis(STARTING_GRACE_MILLIS),

@@ -14,7 +14,6 @@ import {
   type Agent,
   hasRepository,
   type KeptPublished,
-  readAgent,
   readAgentKeptPublished,
   readAgentPublished,
   recordAgentPublishedRead,
@@ -29,7 +28,7 @@ import {
   pullRequestAuthorOf,
 } from "@repo/features/agent-wire";
 import { failureKind } from "@repo/runtime/effect";
-import { Cache, Clock, Data, Duration, Effect, Exit, Option, Predicate } from "effect";
+import { Clock, Data, Duration, Effect, Option, Predicate } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient } from "effect/sql";
 import { reconsiderRunArchive } from "../../automations/run-archive.js";
@@ -467,23 +466,6 @@ export const agentPullRequestOfNumber = /* @__PURE__ */ Effect.fn("web/agentPull
   },
 );
 
-export class PublishedKey extends Data.Class<{
-  readonly userId: string;
-  readonly agentId: string;
-  readonly ended: boolean;
-}> {}
-
-export type PublishedCache = Cache.Cache<
-  PublishedKey,
-  AgentPullRequestAnswer,
-  PublishedReadFailure | NoSuchAgent,
-  PublishedServices
->;
-
-class NoSuchAgent extends Data.TaggedError("NoSuchAgent")<{ readonly agentId: string }> {}
-
-const KEPT_AGENTS = 1_024;
-
 function keptAnswer(agent: Agent, kept: KeptPublished): AgentPullRequestAnswer {
   if (kept.published === null) {
     const branch = kept.read.pushed ? kept.read.branch : null;
@@ -517,21 +499,19 @@ function rateLimited(failure: PublishedReadFailure): boolean {
   );
 }
 
-const lookupPublished = (
-  key: PublishedKey,
-): Effect.Effect<AgentPullRequestAnswer, PublishedReadFailure | NoSuchAgent, PublishedServices> =>
+export const lookupPublished = (
+  userId: string,
+  agent: Agent,
+  ended: boolean,
+): Effect.Effect<AgentPullRequestAnswer, PublishedReadFailure, PublishedServices> =>
   Effect.gen(function* () {
-    const found = yield* readAgent(key.userId, key.agentId);
-
-    if (Option.isNone(found)) return yield* new NoSuchAgent({ agentId: key.agentId });
-    const agent = found.value;
-    const row = yield* readAgentKeptPublished(key.userId, agent.id);
+    const row = yield* readAgentKeptPublished(userId, agent.id);
     const kept = row !== null && row.read.branch === agent.branch ? row : null;
     const now = yield* Clock.currentTimeMillis;
 
-    if (kept !== null && keptStands(agent, key.ended, kept, now)) return keptAnswer(agent, kept);
+    if (kept !== null && keptStands(agent, ended, kept, now)) return keptAnswer(agent, kept);
 
-    return yield* agentPublished(key.userId, agent).pipe(
+    return yield* agentPublished(userId, agent).pipe(
       Effect.catch((failure) =>
         kept !== null && rateLimited(failure)
           ? Effect.succeed(keptAnswer(agent, kept))
@@ -539,23 +519,3 @@ const lookupPublished = (
       ),
     );
   });
-
-const publishedCache: Effect.Effect<PublishedCache> = Cache.makeWith(lookupPublished, {
-  capacity: KEPT_AGENTS,
-  requireServicesAt: "lookup",
-  timeToLive: (exit) => (Exit.isSuccess(exit) ? CODER.PUBLISHED_TTL : Duration.zero),
-});
-
-export function instancePublishedCache(): Effect.Effect<PublishedCache> {
-  let kept: PublishedCache | undefined;
-
-  return Effect.suspend(() =>
-    kept === undefined
-      ? Effect.map(publishedCache, (made) => (kept ??= made))
-      : Effect.succeed(kept),
-  );
-}
-
-export interface PublishedReach {
-  readonly published?: Effect.Effect<PublishedCache>;
-}
