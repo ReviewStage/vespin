@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "main": true,
+      "agent/copied-owner-fks-preview": true,
       "**": false
     }
   },
