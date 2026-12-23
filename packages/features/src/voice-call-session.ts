@@ -67,6 +67,7 @@ export type VoiceCallConnected<Screen = never> =
       readonly refused:
         | typeof VOICE_CALL_FAILURE.MICROPHONE_DENIED
         | typeof VOICE_CALL_FAILURE.MICROPHONE_FAILED;
+      readonly cause: unknown;
     };
 
 type VoiceCallOpened =
@@ -281,7 +282,7 @@ export function voiceCallSession<Screen = never>(
 
     if (got === undefined) return;
 
-    if ("refused" in got) return fail(held.asked, got.refused, got.refused);
+    if ("refused" in got) return fail(held.asked, got.refused, got.cause);
     const { made, sdp } = got;
 
     if (generation !== held.asked) return made.release();

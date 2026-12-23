@@ -9,7 +9,11 @@ import { Duration, Effect } from "effect";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import type { ComposerEditorHandle, ComposerMark } from "../description-editor/contract.js";
-import { MICROPHONE_REFUSAL, useOpenMicrophone } from "./use-open-microphone.js";
+import {
+  MICROPHONE_REFUSAL,
+  microphoneDeniedNote,
+  useOpenMicrophone,
+} from "./use-open-microphone.js";
 
 export const DICTATION_PHASE = {
   IDLE: "idle",
@@ -209,7 +213,7 @@ export function useDictation(input: {
       return fail(
         asked,
         opened.refused === MICROPHONE_REFUSAL.DENIED
-          ? DICTATION_NOTE.MICROPHONE_DENIED
+          ? microphoneDeniedNote(DICTATION_NOTE.MICROPHONE_DENIED)
           : DICTATION_NOTE.MICROPHONE_FAILED,
       );
     }

@@ -106,6 +106,7 @@ async function openMicrophone(
       refused: MICROPHONE_DENIED_NAMES.has(name)
         ? VOICE_CALL_FAILURE.MICROPHONE_DENIED
         : VOICE_CALL_FAILURE.MICROPHONE_FAILED,
+      cause,
     };
   }
 }

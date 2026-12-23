@@ -50,6 +50,7 @@ import { useSteadyDoor } from "./steady-door.js";
 import { frameLevel } from "./tasks/frame-level.js";
 import {
   MICROPHONE_REFUSAL,
+  microphoneDeniedNote,
   type OpenedMicrophone,
   useOpenMicrophone,
 } from "./tasks/use-open-microphone.js";
@@ -117,6 +118,12 @@ const callAudio = ({ deviceId }: MediaTrackConstraints) =>
 
 const VoiceCallContext = createContext<VoiceCall>(NO_CALL);
 
+function callFailureWords(failure: VoiceCallFailure): string {
+  const note = VOICE_CALL_NOTE[failure];
+
+  return failure === VOICE_CALL_FAILURE.MICROPHONE_DENIED ? microphoneDeniedNote(note) : note;
+}
+
 function toastCallFailure(words: string, cause: unknown, action?: ToastAction): void {
   showToast({
     words,
@@ -162,6 +169,7 @@ async function connectWindow(
         opened.refused === MICROPHONE_REFUSAL.DENIED
           ? VOICE_CALL_FAILURE.MICROPHONE_DENIED
           : VOICE_CALL_FAILURE.MICROPHONE_FAILED,
+      cause: opened.cause,
     };
   }
 
@@ -322,7 +330,7 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
       now: () => Date.now(),
       onChange: setCall,
       onFailure: (failure, cause, words) =>
-        toastCallFailure(words ?? VOICE_CALL_NOTE[failure], cause),
+        toastCallFailure(words ?? callFailureWords(failure), cause),
     }),
   );
 
