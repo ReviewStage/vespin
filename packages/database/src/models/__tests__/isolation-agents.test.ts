@@ -31,6 +31,7 @@ import {
   MESSAGE_SENDER,
 } from "../../storage-vocabulary.js";
 import {
+  archivedOn,
   DEVICE_LAYOUT,
   getTestDB,
   joinWorkspace,
@@ -571,7 +572,7 @@ it.layer(getTestDB())(
               yield* Effect.flatMap(Database, (db) =>
                 db
                   .update(agentTable)
-                  .set({ archivedAt: at(13) })
+                  .set(archivedOn(at(13)))
                   .where(eq(agentTable.id, archived.agentId)),
               );
 

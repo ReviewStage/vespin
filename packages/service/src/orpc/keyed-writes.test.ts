@@ -615,7 +615,7 @@ it.layer(getTestDB())("a keyed write that leaves nothing written", (it) => {
         };
 
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`update "agent" set "archived_at" = now() where "id" = ${agentId}`;
+        yield* sql`update "agent" set "archived_at" = now(), "archived_by" = jsonb_build_object('by', 'app', 'userId', "user_id") where "id" = ${agentId}`;
         yield* sql.unsafe(`
         CREATE OR REPLACE FUNCTION delivery_lost() RETURNS trigger AS $$
         BEGIN RAISE EXCEPTION 'the delivery was lost'; END;

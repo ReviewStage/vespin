@@ -7,14 +7,14 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
 import { task } from "@repo/database/schemas/task";
 import {
+  doneOn,
   getTestDB,
   hostSandboxOn,
   openAccount,
   openAgentOnOwnTask,
   openHost,
 } from "@repo/database/testing";
-import { AGENT_ARCHIVER, AGENT_MACHINE } from "@repo/features/agent-wire";
-import { TASK_STATUS } from "@repo/features/task-wire";
+import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import {
   SANDBOX_CALL,
   type SandboxError,
@@ -150,10 +150,7 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
         standingOn(onHost, ofTask.vms);
 
         yield* Database.use((db) =>
-          db
-            .update(task)
-            .set({ status: TASK_STATUS.DONE, doneBy: { by: AGENT_ARCHIVER.MEMBER, userId } })
-            .where(eq(task.id, ofTask.taskId)),
+          db.update(task).set(doneOn(new Date())).where(eq(task.id, ofTask.taskId)),
         );
 
         const after = keptAfterResponse();

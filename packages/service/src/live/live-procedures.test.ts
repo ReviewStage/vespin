@@ -104,6 +104,7 @@ import { inboxItemSync } from "@repo/database/sync/tables";
 import {
   acceptInvitation,
   DEVICE_LAYOUT,
+  doneOn,
   fakeWorkspaceSeams,
   getTestDB,
   joinManager,
@@ -4481,17 +4482,14 @@ it.layer(getTestDB())("the task family's reads in delta mode", (it) => {
         const db = yield* Database;
         const now = new Date(yield* Clock.currentTimeMillis);
 
-        yield* db
-          .update(task)
-          .set({ status: TASK_STATUS.DONE, completedAt: now })
-          .where(eq(task.id, started.id));
+        yield* db.update(task).set(doneOn(now)).where(eq(task.id, started.id));
 
         const settled = yield* askParts(TASK_PAGE_READ, dana, path, pastOf(before.tasks));
         assert.deepEqual(movedOf(settled.tasks).rows, [started.id]);
 
         yield* db
           .update(task)
-          .set({ status: TASK_STATUS.IN_PROGRESS, completedAt: null })
+          .set({ status: TASK_STATUS.IN_PROGRESS, completedAt: null, doneBy: null })
           .where(eq(task.id, started.id));
 
         const opened = yield* askParts(TASK_PAGE_READ, dana, path, pastOf(settled.tasks));

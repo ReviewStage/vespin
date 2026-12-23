@@ -6,6 +6,7 @@ import {
   type DescriptionEdits,
   TASK_MODE,
   TASK_PRIORITY,
+  TASK_SETTLED,
   TASK_STATUS,
   type TaskCreatorActor,
   type TaskMode,
@@ -27,7 +28,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { taskSearchDocument, trigramIndexed } from "../search-expressions.js";
 import { VISIBILITY, type Visibility } from "../storage-vocabulary.js";
-import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
+import { createdAt, literal, timestamptz, updatedAt } from "./_helpers.js";
 import { agentTable, type StoredArchive } from "./agent.js";
 import { organization, user } from "./auth.js";
 
@@ -88,6 +89,11 @@ export const task = pgTable(
     index("task_name_search_trigram").using("gin", trigramIndexed(table.name)),
     index("task_description_search_trigram").using("gin", trigramIndexed(table.description)),
     check("task_parent_not_self", sql`${table.parentTaskId} <> ${table.id}`),
+    check(
+      "task_completed_at",
+      sql`(${table.status} in (${sql.join(TASK_SETTLED.map(literal), sql`, `)})) = (${table.completedAt} is not null)`,
+    ),
+    check("task_done_by", sql`(${table.completedAt} is null) = (${table.doneBy} is null)`),
   ],
 );
 
