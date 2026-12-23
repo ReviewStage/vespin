@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, isNotNull } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { Database } from "../../core/query.js";
@@ -142,10 +142,22 @@ const allIn = (organizationId: string) => ({
 
 const clearWorkspaces = Effect.gen(function* () {
   const db = yield* Database;
-  yield* db.update(conversations).set({ organizationId: null });
-  yield* db.update(inboxMessage).set({ organizationId: null });
-  yield* db.update(descriptionRevision).set({ organizationId: null });
-  yield* db.update(voiceCallTable).set({ organizationId: null });
+  yield* db
+    .update(conversations)
+    .set({ organizationId: null })
+    .where(isNotNull(conversations.organizationId));
+  yield* db
+    .update(inboxMessage)
+    .set({ organizationId: null })
+    .where(isNotNull(inboxMessage.organizationId));
+  yield* db
+    .update(descriptionRevision)
+    .set({ organizationId: null })
+    .where(isNotNull(descriptionRevision.organizationId));
+  yield* db
+    .update(voiceCallTable)
+    .set({ organizationId: null })
+    .where(isNotNull(voiceCallTable.organizationId));
 });
 
 it.layer(getTestDB())("the workspace of a conversation, message, revision, and call", (it) => {
