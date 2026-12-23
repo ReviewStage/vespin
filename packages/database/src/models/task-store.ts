@@ -1502,6 +1502,7 @@ export function listTasks(
       ...(workspaceId === undefined ? undefined : { workspaceId }),
       ...(taskIds === undefined ? undefined : { taskIds }),
     });
+
     const devices = yield* devicesOf(rows);
     const names = yield* readAccountNames(namedAccountsOf(rows, devices));
     const managers = yield* readSeenManagers(userId, rows);
