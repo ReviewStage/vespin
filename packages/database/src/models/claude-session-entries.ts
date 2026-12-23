@@ -34,7 +34,7 @@ const PAGE_BYTES = 2 * 1024 * 1024;
 
 const { CODEX_PROJECT, CURSOR_PROJECT } = RUNNER_TRANSCRIPTS;
 
-const CLOUD_PROJECT_KEY = {
+export const CLOUD_PROJECT_KEY = {
   CANONICAL: "-workspace-repository",
   INSTABOX: "-data-workspace-repository",
 } as const;

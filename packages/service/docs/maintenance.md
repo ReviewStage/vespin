@@ -133,6 +133,27 @@ scheduler's secret opens nothing else. Without it the route answers 503 and the 
 simply off, the same kill switch every other hosted endpoint keeps; a wrong
 bearer is 401, compared in constant time, and any method but GET is 405.
 
+## The retention sweep
+
+The root `vercel.json`'s `retention-sweep` schedule calls
+`apps/web/server/routes/maintenance/retention.ts` once an hour, under the same
+`CRON_SECRET`. `src/maintenance/retention-app.ts` runs its list of sweeps in
+turn, and one that fails is logged while the rest still run. A sweep deletes
+only where its own environment variable is `true`. Anywhere else it counts what
+the run would delete, up to the run's cap, and logs the count. Each batch
+(`src/maintenance/retention-batches.ts`) is its own transaction, with a pause
+after it; a run ends when nothing is left, or at its cap of rows or its time.
+
+- `sessionEntries` (`SESSION_ENTRY_RETENTION_LIVE`,
+  `packages/database/src/models/session-entry-retention.ts`) deletes
+  `claude_session_entries` rows 14 days on, at most 200,000 a run: every row of
+  an agent archived that long ago, and in an agent last compacted that long ago
+  the conversation rows its newest compaction left behind. An agent unarchived
+  later resumes by replaying its transcript. A compacted session keeps the
+  other rows from before the compaction that a resume still reads: its opening
+  row, its entries outside the conversation such as titles, and its subagents'
+  transcripts.
+
 ## The maintenance group
 
 `src/maintenance/maintenance-app.ts` is a route group of one path —
