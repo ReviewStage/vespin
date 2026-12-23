@@ -200,7 +200,7 @@ import {
 } from "./account-items-follow.js";
 import {
   AccountPreferencesKey,
-  agentDefaultWritten,
+  agentDefaultWrite,
   chaptersProviderWritten,
   heldAccountPreferences,
   holdToldPreferences,
@@ -2473,16 +2473,10 @@ function composed(
           )
         : asked(call);
     },
-    AGENTS_DEFAULT_WRITE: declaredWrite(
+    AGENTS_DEFAULT_WRITE: agentDefaultWrite(
       dependencies.pool,
-      agentDefaultWritten(
-        (choice) =>
-          Effect.flatMap(
-            (dependencies.preferenceWorkspace?.shown ?? HOME_PREFERENCES)(),
-            (workspaceId) => asked(client.writeDefault(choice, workspaceId)),
-          ),
-        dependencies.preferenceWorkspace?.rows ?? NO_PREFERENCE_ROWS,
-      ),
+      dependencies.preferenceWorkspace?.shown ?? HOME_PREFERENCES,
+      ({ choice, workspaceId }) => asked(client.writeDefault(choice, workspaceId)),
     ),
     AGENTS_CHAPTERS_PROVIDER_WRITE: declaredWrite(
       dependencies.pool,
