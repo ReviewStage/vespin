@@ -611,6 +611,7 @@ it.layer(getTestDB())("the installed skills routes", (it) => {
         const owner = yield* openGithubUser();
         const workspace = yield* openWorkspace(owner);
         const ask = yield* routes(githubReaching([]));
+
         const text =
           "---\nname: deploy\ndescription: Deploys.\ndisable-model-invocation: true\n---\n\nRun it.";
 
