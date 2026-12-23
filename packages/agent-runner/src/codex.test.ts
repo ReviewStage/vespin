@@ -488,6 +488,39 @@ const REFRESH_REQUEST: RecordedMessage = {
   params: { reason: "unauthorized", previousAccountId: WORKSPACE },
 };
 
+it.effect("a plan token app-server writes to stderr is taken out of why its launch failed", () =>
+  Effect.gen(function* () {
+    const service = fakeService();
+    const route = fakeTokenRoute(WORKSPACE);
+
+    const http = fakeHttpClientLayer((url, init) =>
+      url === TOKEN_URL ? route.respond(url, init) : service.respond(url, init),
+    );
+
+    const { write, run } = yield* launch(
+      [
+        {
+          exchanges: [...OPEN.slice(0, 2), { method: "account/login/start", reply: [] }],
+          stderr: "signing in with plan-token-1",
+        },
+      ],
+      service,
+      SANDBOX_ENV,
+      { http },
+    );
+
+    yield* write(CONFIG);
+    yield* passed(60, run);
+
+    expect(yield* Fiber.join(run)).toBe(RUNNER_END.FAILED);
+    expect(service.applied.at(-1)?.message).toEqual({
+      type: RUNNER_EVENT.END,
+      reason: RUNNER_END.FAILED,
+      detail: "account/login/start: app-server did not answer in time: signing in with [redacted]",
+    });
+  }),
+);
+
 it.effect(
   "in a sandbox, app-server is signed in on the service's host-supplied tokens before the thread opens, its ask after a 401 is answered with fresh ones, and no token reaches argv, its environment, an event, or a log",
   () =>
