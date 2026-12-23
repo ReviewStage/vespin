@@ -31,7 +31,10 @@ import {
   snapshotStillNeeded,
   type TakingSessionSandbox,
 } from "@repo/database/models/agent-session-sandboxes";
-import { recordAgentSandboxOwner } from "@repo/database/models/sandbox-owners";
+import {
+  recordAgentSandboxOwner,
+  recordSandboxProvider,
+} from "@repo/database/models/sandbox-owners";
 import { deferSnapshotRelease } from "@repo/database/models/sandbox-release-tombstones";
 import {
   type SessionClaimBusy,
@@ -644,9 +647,10 @@ export interface OpenedAgentSandbox {
   readonly replaced: string | undefined;
 }
 
-const createdRecorded = (agentId: string, sandboxName: string) =>
+const createdRecorded = (agentId: string, sandboxName: string, provider: string) =>
   Effect.gen(function* () {
     yield* recordAgentSandboxOwner(sandboxName, agentId, yield* DateTime.nowAsDate).pipe(
+      Effect.andThen(recordSandboxProvider(sandboxName, provider)),
       Effect.andThen(bookSandboxUsageCheck(sandboxName)),
       Effect.mapError(
         () => new SandboxUnavailable({ retryable: true, detail: SANDBOX_OWNER_UNRECORDED }),
@@ -892,7 +896,7 @@ const createdFrom = (
 
     const recorded = opened.created
       ? Effect.andThen(
-          createdRecorded(of.agentId, opened.instanceId),
+          createdRecorded(of.agentId, opened.instanceId, api.provider),
           replaced === undefined
             ? Effect.void
             : opened.replacedGone

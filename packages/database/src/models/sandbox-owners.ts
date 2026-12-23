@@ -3,6 +3,7 @@ import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
+import { sandboxTable } from "../schemas/sandbox.js";
 import { sandboxOwnerTable } from "../schemas/sandbox-owner.js";
 import type { AgentStoreEffect } from "./agent-store.js";
 
@@ -90,6 +91,21 @@ const findAgentOwner = SqlSchema.findOneOption({
         .limit(1),
     ),
 });
+
+const setProvider = SqlSchema.void({
+  Request: Schema.Struct({ sandboxName: Schema.String, provider: Schema.String }),
+  execute: ({ sandboxName, provider }) =>
+    Database.use((db) =>
+      db.update(sandboxTable).set({ provider }).where(eq(sandboxTable.providerRef, sandboxName)),
+    ),
+});
+
+export function recordSandboxProvider(
+  sandboxName: string,
+  provider: string,
+): AgentStoreEffect<void> {
+  return setProvider({ sandboxName, provider });
+}
 
 export function recordSandboxOwner(owner: SandboxOwner): AgentStoreEffect<void> {
   return insertOwner(owner);

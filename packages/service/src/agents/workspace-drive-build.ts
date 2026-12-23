@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { workspaceDriveOwner } from "@repo/database/models/base-drive-repositories";
-import { recordSandboxOwner, seedBuildersSince } from "@repo/database/models/sandbox-owners";
+import {
+  recordSandboxOwner,
+  recordSandboxProvider,
+  seedBuildersSince,
+} from "@repo/database/models/sandbox-owners";
 import { workspaceTurnQueued } from "@repo/database/models/turn-state";
 import {
   forgetWorkspaceDriveRepositories,
@@ -197,7 +201,7 @@ const builderCreated = (
       Effect.tap((created) => handedToAgent(api, { name: created.name, running: created.running })),
     );
 
-const builderOwned = (workspaceId: string, name: string) =>
+const builderOwned = (workspaceId: string, name: string, provider: string) =>
   Effect.gen(function* () {
     yield* recordSandboxOwner({
       sandboxName: name,
@@ -206,6 +210,7 @@ const builderOwned = (workspaceId: string, name: string) =>
       userId: null,
       createdAt: yield* DateTime.nowAsDate,
     });
+    yield* recordSandboxProvider(name, provider);
     yield* bookSandboxUsageCheck(name).pipe(
       Effect.mapError(
         () => new SandboxUnavailable({ retryable: true, detail: "its usage check was not booked" }),
@@ -231,6 +236,7 @@ const builderMade = (workspaceId: string, standing: SeedStanding) =>
       if (created !== undefined) {
         return {
           name: created.name,
+          provider: api.provider,
           running: created.running,
           baseSnapshotId: seed.baseSnapshotId,
           openedFrom: seed.snapshotId,
@@ -243,6 +249,7 @@ const builderMade = (workspaceId: string, standing: SeedStanding) =>
     return yield* image.fromBase(vcpus)((base) =>
       Effect.map(builderCreated(api, workspaceId, vcpus, base), (created) => ({
         name: created.name,
+        provider: api.provider,
         running: created.running,
         baseSnapshotId: base.snapshotId,
         openedFrom: undefined,
@@ -258,9 +265,10 @@ const builderOpened = <A, E, R>(
   Effect.gen(function* () {
     const place = yield* builderMade(workspaceId, standing);
 
-    return yield* Effect.andThen(builderOwned(workspaceId, place.name), use(place)).pipe(
-      Effect.tapError(() => builderDeleted(place.name)),
-    );
+    return yield* Effect.andThen(
+      builderOwned(workspaceId, place.name, place.provider),
+      use(place),
+    ).pipe(Effect.tapError(() => builderDeleted(place.name)));
   });
 
 const PRUNE_SCRIPT = [
