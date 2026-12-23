@@ -52,7 +52,7 @@ it.layer(getTestDB())("a linked message", (it) => {
         owner: Option.some({
           author: "member",
           userId: owner,
-          authorName: "Dana",
+          authorName: "Test User",
           authorPicture: null,
           text: "Can you make me an admin?",
           createdAt: SENT,

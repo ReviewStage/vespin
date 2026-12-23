@@ -11,7 +11,9 @@ import {
   type ManagerChatAuthor,
   type ManagerChatIntent,
 } from "@repo/features/manager-chat-live";
-import { sql } from "drizzle-orm";
+import { SENDER_NAME } from "@repo/features/transcript-window";
+import { MESSAGE_CHANNEL } from "@repo/wire";
+import { type SQL, sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   bigint,
@@ -31,12 +33,12 @@ import { literal, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { oauthClient, user } from "./auth.js";
 import { inboxItem } from "./inbox.js";
-import { turns } from "./storage.js";
+import { messages, turns } from "./storage.js";
 
 export interface InboxThreadReplier {
   readonly kind: ManagerChatAuthor;
   readonly userId: string | null;
-  readonly name: string;
+  readonly name: string | null;
   readonly firstAt: number;
 }
 
@@ -117,14 +119,37 @@ export const inboxMessage = pgTable(
 
 type InboxMessageColumns = (typeof inboxMessage)["_"]["columns"];
 
-export function chatColumnsOf(table: { readonly [Key in keyof InboxMessageColumns]: AnyPgColumn }) {
+type InboxMessageTable = { readonly [Key in keyof InboxMessageColumns]: AnyPgColumn };
+
+export function slackAuthorNameOf(table: InboxMessageTable): SQL<string | null> {
+  return sql<string | null>`coalesce(
+    ${table.slackAuthor} ->> 'name',
+    case when ${table.userId} is null then (
+      select ${messages.metadata} ->> 'by' from ${messages}
+      where ${messages.id} = ${table.lineId}
+        and ${messages.metadata} ->> 'channel' = ${literal(MESSAGE_CHANNEL.SLACK)}
+    ) end
+  )`;
+}
+
+export function authorNameOf(table: InboxMessageTable): SQL<string | null> {
+  return sql<
+    string | null
+  >`case ${table.author} when ${literal(INBOX_MESSAGE_AUTHOR.MEMBER)} then coalesce(
+    ${slackAuthorNameOf(table)},
+    (select ${user.name} from ${user} where ${user.id} = ${table.userId}),
+    ${literal(SENDER_NAME.FORMER_MEMBER)}
+  ) else ${table.authorName} end`;
+}
+
+export function chatColumnsOf(table: InboxMessageTable) {
   return {
     agentId: sql<string>`${table.agentId}`,
     id: sql<string>`${table.chatId}`,
     seq: sql<number>`${table.seq}`.mapWith(table.seq),
     authorKind: sql<ManagerChatAuthor>`case ${table.author} when ${literal(INBOX_MESSAGE_AUTHOR.MEMBER)} then ${literal(MANAGER_CHAT_AUTHOR.PERSON)} else ${literal(MANAGER_CHAT_AUTHOR.AGENT)} end`,
     authorUserId: sql<string | null>`${table.userId}`,
-    authorName: sql<string>`${table.authorName}`,
+    authorName: sql<string>`${authorNameOf(table)}`,
     viaClientId: sql<string | null>`${table.viaClientId}`,
     viaName: sql<
       string | null

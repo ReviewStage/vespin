@@ -5,7 +5,7 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
-import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
+import { authorNameOf, chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
 import { slackAgentThread } from "@repo/database/schemas/slack-installation";
@@ -24,7 +24,7 @@ import {
 } from "@repo/database/sync/tables";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { SCOPE_INBOX_PARTS } from "@repo/features/inbox-live";
-import type { InboxItemHome } from "@repo/features/inbox-wire";
+import { INBOX_MESSAGE_AUTHOR, type InboxItemHome } from "@repo/features/inbox-wire";
 import { ORDER } from "@repo/features/live-read";
 import {
   MANAGER_CHAT_AUTHOR,
@@ -70,7 +70,6 @@ import {
   replierNameOf,
   replierPictureOf,
   SHOWN_AUTHOR_USER_ID,
-  SLACK_AUTHOR_NAME,
   SLACK_THREAD_COLUMNS,
   settlesAsk,
 } from "../manager-chat-rows.js";
@@ -277,9 +276,7 @@ export function messagesStatement(userId: string, where: SQL, item = NO_ITEM) {
         >`case when ${inboxMessage.agentId} is not null or ${inboxMessage.userId} = ${userId} then ${inboxMessage.clientKey} end`,
         author: inboxMessage.author,
         userId: SHOWN_AUTHOR_USER_ID,
-        name: sql<
-          string | null
-        >`coalesce(${SLACK_AUTHOR_NAME}, ${inboxMessage.authorName}, ${nameOf(inboxMessage.userId)})`,
+        name: authorNameOf(inboxMessage),
         viaClientId: chatColumns.viaClientId,
         viaName: chatColumns.viaName,
         text: inboxMessage.text,
@@ -481,7 +478,10 @@ function namedMemberOf(renamed: readonly string[]): SQL | undefined {
     .where(and(PIN_ON_MESSAGE, liveKeysIn(managerChatPin.pinnedByUserId, renamed)));
 
   return or(
-    and(isNull(inboxMessage.authorName), liveKeysIn(inboxMessage.userId, renamed)),
+    and(
+      eq(inboxMessage.author, INBOX_MESSAGE_AUTHOR.MEMBER),
+      liveKeysIn(inboxMessage.userId, renamed),
+    ),
     liveKeysIn(inboxMessage.addresseeId, renamed),
     exists(reacted),
     exists(pinned),
