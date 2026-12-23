@@ -70,7 +70,6 @@ export interface SessionSandbox {
   readonly sessionId: string;
   readonly provider: string;
   readonly instanceId: string | undefined;
-  readonly savedAs?: string | undefined;
 }
 
 export interface SessionSandboxesService {
@@ -98,23 +97,10 @@ const providerOpened = <A, E, R>(
 
 function sessionSandboxesOver(registry: SandboxRegistryService): SessionSandboxesService {
   return {
-    deleteFor: ({ provider, instanceId, savedAs }) =>
-      providerOpened(
-        registry,
-        provider,
-        (api) =>
-          Effect.gen(function* () {
-            const boxDeleted = yield* Effect.exit(
-              instanceId === undefined ? Effect.void : api.delete(instanceId),
-            );
-
-            if (savedAs !== undefined) yield* api.deleteSnapshot(savedAs);
-            yield* boxDeleted;
-
-            return instanceId === undefined ? 0 : 1;
-          }),
-        0,
-      ),
+    deleteFor: ({ provider, instanceId }) =>
+      instanceId === undefined
+        ? Effect.succeed(0)
+        : providerOpened(registry, provider, (api) => Effect.as(api.delete(instanceId), 1), 0),
   };
 }
 
