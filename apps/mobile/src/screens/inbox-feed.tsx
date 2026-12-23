@@ -57,7 +57,11 @@ import {
   inboxNoteSaid,
   mergedChatThreadAsks,
 } from "@repo/features/manager-chat-ask";
-import { MANAGER_CHAT_AUTHOR, sendingChatAttachments } from "@repo/features/manager-chat-live";
+import {
+  isChatPinned,
+  MANAGER_CHAT_AUTHOR,
+  sendingChatAttachments,
+} from "@repo/features/manager-chat-live";
 import {
   cardThreadOf,
   openedEarlierOf,
@@ -336,6 +340,7 @@ interface FeedDoors {
   readonly newLines: NewLineHolds;
   readonly shownReplies: ShownHolds;
   readonly earlierOpened: Set<string>;
+  readonly unfoldsPinned: boolean;
 }
 
 type FeedSettleAction = (entry: PhoneFeedEntry) => RowAction | undefined;
@@ -1111,6 +1116,14 @@ function ManagerThreadCard({
     return new Set(first < 0 ? [] : held.slice(first).map((reply) => reply.id));
   }, [asks, held, readerId]);
 
+  const unfoldedIds = useMemo(
+    () =>
+      doors.unfoldsPinned
+        ? new Set([...askingIds, ...read.replies.filter(isChatPinned).map((reply) => reply.id)])
+        : askingIds,
+    [doors.unfoldsPinned, askingIds, read.replies],
+  );
+
   const drawable = useMemo(
     () => held.filter((reply) => askingIds.has(reply.id) || read.replies.includes(reply)),
     [held, askingIds, read.replies],
@@ -1156,7 +1169,7 @@ function ManagerThreadCard({
     const keptIds = new Set(kept.map((reply) => reply.id));
 
     const latest = [
-      ...held.filter((reply) => askingIds.has(reply.id) && !keptIds.has(reply.id)),
+      ...held.filter((reply) => unfoldedIds.has(reply.id) && !keptIds.has(reply.id)),
       ...kept.map((reply) => newest.get(reply.id) ?? reply),
     ].toSorted((one, other) => one.seq - other.seq);
 
@@ -1185,7 +1198,7 @@ function ManagerThreadCard({
   }, [
     held,
     kept,
-    askingIds,
+    unfoldedIds,
     earlierOpen,
     chat?.messages,
     chat?.sending,
@@ -1882,11 +1895,13 @@ export function InboxFeedList({
   scopes,
   order,
   notice,
+  unfoldsPinned = false,
 }: {
   readonly sections: readonly FeedListSection<PhoneFeedEntry>[];
   readonly scopes?: ListScopes | undefined;
   readonly order?: ListScopes | undefined;
   readonly notice?: ReactNode | undefined;
+  readonly unfoldsPinned?: boolean | undefined;
   readonly readerId: string | undefined;
   readonly workspaceId: string | undefined;
   readonly onOpenItem: (id: string) => void;
@@ -1961,6 +1976,7 @@ export function InboxFeedList({
       newLines,
       shownReplies,
       earlierOpened,
+      unfoldsPinned,
     }),
     [
       readerId,
@@ -1974,6 +1990,7 @@ export function InboxFeedList({
       newLines,
       shownReplies,
       earlierOpened,
+      unfoldsPinned,
     ],
   );
 

@@ -10,25 +10,14 @@ env:
 - extendedWaitUntil:
     visible: "Details"
     timeout: 30000
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "Details"
-      - extendedWaitUntil:
-          visible: "Pinned.*"
-          timeout: 10000
-      - waitForAnimationToEnd:
-          timeout: 5000
-      - takeScreenshot: manager-pins-entry
-      - tapOn: "Pinned.*"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn:
-          text: "Pinned.*"
-          rightOf: "Messages"
+- tapOn: "Details"
+- extendedWaitUntil:
+    visible: "Pinned.*"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: manager-pins-entry
+- tapOn: "Pinned.*"
 - extendedWaitUntil:
     visible: ".*Merge #128 now, or wait for the audit log line.*"
     timeout: 15000

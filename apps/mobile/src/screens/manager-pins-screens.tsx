@@ -126,6 +126,7 @@ export function ManagerPinsList({
           later={later}
           removeDue={removeDue}
           failure={undefined}
+          unfoldsPinned
         />
       </Screen>
       {later.sheet}
