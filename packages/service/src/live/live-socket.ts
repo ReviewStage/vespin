@@ -6,6 +6,7 @@ import {
   type LiveSocketAsk,
   liveSocketAskSchema,
 } from "@repo/features/live-wire";
+import { failureKind } from "@repo/runtime/effect";
 import { readEither } from "@repo/wire/effect";
 import { type Cause, type Context, Effect, FiberSet, Option, Result, type Scope } from "effect";
 import { CREDENTIAL_HEADER } from "../auth/session-credential.js";
@@ -79,6 +80,12 @@ function answerAsk(
 
     return { id: ask.id, status: response.status, body: await response.text() };
   }).pipe(
+    Effect.tapError((failure) =>
+      Effect.logError("a live socket ask failed", {
+        path: ask.path.split("?")[0],
+        kind: failureKind(failure.cause),
+      }),
+    ),
     Effect.orElseSucceed(() => ({
       id: ask.id,
       status: HOSTED_HTTP_STATUS.INTERNAL_ERROR,
