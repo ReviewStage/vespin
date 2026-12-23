@@ -248,7 +248,7 @@ const createCommand = Command.make(
     }),
 ).pipe(
   Command.withDescription(
-    `Make a ${PRODUCT_NAME} Manager in the workspace, owned by you, as the app's New Manager does; it introduces itself in its chat. Run vespin manager list first and reuse one that owns the area. Each call makes another`,
+    `Make a ${PRODUCT_NAME} Manager in the workspace, owned by you, as the app's New Manager does; it introduces itself in its chat. Run \`vespin manager list\` first and reuse one that owns the area. Each call makes another`,
   ),
   Command.withExamples([
     {

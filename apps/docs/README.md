@@ -24,6 +24,17 @@ Take screenshots the way the changelog's are
 `PUBLIC_ASSETS_READ_WRITE_TOKEN` with `vercel env pull --environment=development`)
 and link their printed public CDN URLs; nothing is committed under `images/`.
 
+## Generated pages
+
+`scripts/repository-checks.sh` fails when one is stale. Run its command after
+changing its source, and never edit what it generates by hand.
+
+| Page | Written by hand | Command |
+| --- | --- | --- |
+| `cli/*.mdx` and the list ending `cli.mdx` | Page intros and notes, in `apps/cli/scripts/cli-docs.ts` | `pnpm --filter @repo/vespin-cli docs:cli` |
+| `mcp-tools.mdx` | Headings and prose, in the page | `pnpm --filter @repo/service docs:mcp` |
+| `shortcuts.mdx` | The intro, in `packages/settings/scripts/shortcuts-docs.ts` | `pnpm --filter @repo/settings docs:shortcuts` |
+
 ## Style
 
 A page states only what a reader needs in order to act

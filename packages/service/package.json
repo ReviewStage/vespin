@@ -175,6 +175,7 @@
   },
   "scripts": {
     "agent-plugin": "tsx scripts/agent-plugin.ts --write",
+    "docs:mcp": "tsx scripts/member-mcp-docs.ts --write",
     "test:vitest": "tu-select-js vitest",
     "typecheck": "tsc --project tsconfig.json"
   },
