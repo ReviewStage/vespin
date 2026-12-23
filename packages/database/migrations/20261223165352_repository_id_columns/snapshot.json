@@ -2,7 +2,7 @@
   "version": "8",
   "dialect": "postgres",
   "id": "5be90dec-6cbb-4cbf-b2da-364e34ffb84a",
-  "prevIds": ["e5442f72-f86c-4e18-80d9-fd5381a566ae"],
+  "prevIds": ["e2b8a52a-57f8-4641-b30f-a5ce5938115c"],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -28841,6 +28841,27 @@
       "entityType": "indexes",
       "schema": "public",
       "table": "task_section_entry"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "nudged_agent_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "task_stall_nudged_agent",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "task_stall"
     },
     {
       "nameExplicit": true,

@@ -1,3 +1,4 @@
+-- vespin:online agent_milestone agent_pull_request agent_repository github_mention_agent github_repository_read host_workspace_seed_failure origin_link pull_request_chapters red_pull_request_notice repository_pin workspace_drive_repository workspace_sandbox_script_run automation host_workspace_seed
 UPDATE "agent_milestone" SET "repository_id" = "named"."id"
 FROM (
 	SELECT DISTINCT ON (lower("full_name")) lower("full_name") AS "name", "id"
