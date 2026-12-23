@@ -941,6 +941,32 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
       expect(wakeKind("success", suite)).toBe("checks-completed");
     }
   });
+  it("wakes on a completed check suite for its head branch and every pull request's branch", () => {
+    const wokenBranches = (headBranch: string | null) =>
+      checksCompletedWakeOf(
+        "check_suite",
+        {
+          action: "completed",
+          repository: { ...repository, html_url: `https://github.com/${RELAY_FULL_NAME}` },
+          check_suite: {
+            head_branch: headBranch,
+            head_sha: HEAD_SHA,
+            conclusion: "success",
+            updated_at: "2026-12-23T12:00:00Z",
+            app: { slug: "github-actions", id: 15_368 },
+            pull_requests: [
+              { number: 41, head: { ref: "feature/checks" } },
+              { number: 42, head: { ref: "feature/same-head" } },
+            ],
+          },
+        },
+        0,
+      )?.branches;
+
+    for (const headBranch of ["feature/checks", null]) {
+      expect(wokenBranches(headBranch)).toEqual(["feature/checks", "feature/same-head"]);
+    }
+  });
   it.effect(
     "skips green checks-completed wakes only when auto-merge is armed, and cancels CI wakeups while preserving unrelated timers",
     () =>
