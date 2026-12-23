@@ -52,13 +52,15 @@ const SPACE = /\s/u;
 
 const SENTENCE_PUNCTUATION = /[.,;:!?]/u;
 
-function startsWord(text: string, at: number): boolean {
+function slashStartsWord(text: string, at: number): boolean {
   if (text[at] !== SLASH) return false;
   const before = text[at - 1];
 
-  if (before !== undefined && !SPACE.test(before)) return false;
+  return before === undefined || SPACE.test(before);
+}
 
-  return !insideCode(text, at);
+function startsWord(text: string, at: number): boolean {
+  return slashStartsWord(text, at) && !insideCode(text, at);
 }
 
 export function holdsSlashWord(text: string): boolean {
@@ -128,10 +130,11 @@ export function skillOffer(read: SkillsRead | undefined, query: string): SkillOf
 }
 
 export function skillTokens(text: string, names: ReadonlySet<string>): readonly TextRange[] {
+  if (names.size === 0) return [];
   const tokens: TextRange[] = [];
 
   for (let at = text.indexOf(SLASH); at !== -1; at = text.indexOf(SLASH, at + 1)) {
-    if (!startsWord(text, at)) continue;
+    if (!slashStartsWord(text, at)) continue;
     let end = at + 1;
 
     while (end < text.length && NAME_CHARACTER.test(text[end] ?? "")) end += 1;
@@ -142,7 +145,9 @@ export function skillTokens(text: string, names: ReadonlySet<string>): readonly 
 
     if (next !== undefined && !SPACE.test(next)) continue;
 
-    if (names.has(text.slice(at + 1, end))) tokens.push({ start: at, end });
+    if (names.has(text.slice(at + 1, end)) && !insideCode(text, at)) {
+      tokens.push({ start: at, end });
+    }
   }
 
   return tokens;
@@ -152,9 +157,10 @@ export function leadingCommandToken(
   text: string,
   names: ReadonlySet<string>,
 ): TextRange | undefined {
+  if (names.size === 0) return undefined;
   const at = text.search(/\S/u);
 
-  if (at === -1 || !startsWord(text, at)) return undefined;
+  if (at === -1 || !slashStartsWord(text, at)) return undefined;
   let end = at + 1;
 
   while (end < text.length && NAME_CHARACTER.test(text[end] ?? "")) end += 1;
@@ -162,5 +168,7 @@ export function leadingCommandToken(
 
   if (next !== undefined && !SPACE.test(next)) return undefined;
 
-  return names.has(text.slice(at + 1, end)) ? { start: at, end } : undefined;
+  return names.has(text.slice(at + 1, end)) && !insideCode(text, at)
+    ? { start: at, end }
+    : undefined;
 }
