@@ -3,6 +3,8 @@ const MARKUP =
 
 const ATTRIBUTE = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"?|'([^']*)'?|([^\s"'>]+)))?/g;
 
+const CSS_COMMENT = /\/\*[\s\S]*?(?:\*\/|$)/g;
+
 const CSS_NOT_VALUES =
   /\/\*[\s\S]*?(?:\*\/|$)|url\([^)]*|"[^"\\\n]*(?:\\[\s\S][^"\\\n]*)*"?|'[^'\\\n]*(?:\\[\s\S][^'\\\n]*)*'?/gi;
 
@@ -22,7 +24,10 @@ function heightInCss(css: string): string | undefined {
 }
 
 function heightInScriptString(text: string): string | undefined {
-  for (const [index, part] of text.split(/[;{}"'\\]/).entries()) {
+  for (const [index, part] of text
+    .replace(CSS_COMMENT, " ")
+    .split(/[;{}"'\\]/)
+    .entries()) {
     const colon = part.lastIndexOf(":");
     const value = part.slice(colon + 1);
     const found = VIEWPORT_HEIGHT.exec(value)?.[0];

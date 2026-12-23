@@ -139,6 +139,7 @@ it.layer(getTestDB())("show_page", (it) => {
         ["90vh", `<script>const h = \`calc(90vh - \${top}px)\`</script>`],
         ["70lvb", '<script>root.innerHTML = "<p style=\\"height: 70lvb\\">x</p>"</script>'],
         ["100vh", "<script>sheet.textContent = `\n.a { color: red; height: 100vh; }`</script>"],
+        ["40vh", "<script>css.textContent = '.a { height: 40vh /* fallback */; }'</script>"],
         ["30vh", "<!-- 100vh --><p style='height:30vh'>x</p>"],
       ];
 
