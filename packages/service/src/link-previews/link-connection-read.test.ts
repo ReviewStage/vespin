@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest";
+import { oauthStateHash } from "@repo/database/models/oauth-state";
 import { getTestDB } from "@repo/database/testing";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import {
@@ -200,7 +201,11 @@ it.layer(
       const grace = yield* openGithubUser();
       const account = firstIntegrationAccount(ada, INTEGRATION_PROVIDER.LINEAR);
       yield* beginIntegrationSignIn(ada, account, "state-ada");
-      yield* completeIntegrationSignIn(ada, INTEGRATION_PROVIDER.LINEAR, "state-ada");
+      yield* completeIntegrationSignIn(
+        ada,
+        INTEGRATION_PROVIDER.LINEAR,
+        oauthStateHash("state-ada"),
+      );
 
       expect(Result.isSuccess(yield* memberIntegrationGrant(account, ada))).toBe(true);
       expect(Result.isFailure(yield* memberIntegrationGrant(account, grace))).toBe(true);

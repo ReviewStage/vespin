@@ -18,6 +18,7 @@ export const customMcpServer = pgTable(
     sealedDataKey: text("sealed_data_key"),
     sealedCredential: text("sealed_credential"),
     state: text("state"),
+    stateHash: text("state_hash"),
     stateIssuedAt: timestamptz("state_issued_at"),
     tools: jsonb("tools").$type<unknown>().notNull(),
     toolsListedAt: timestamptz("tools_listed_at").notNull(),
@@ -27,5 +28,6 @@ export const customMcpServer = pgTable(
   (table) => [
     uniqueIndex("custom_mcp_server_user_name_idx").on(table.userId, table.name),
     uniqueIndex("custom_mcp_server_state_idx").on(table.state),
+    uniqueIndex("custom_mcp_server_state_hash_idx").on(table.stateHash),
   ],
 );

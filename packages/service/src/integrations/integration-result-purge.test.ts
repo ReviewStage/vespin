@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { oauthStateHash } from "@repo/database/models/oauth-state";
 import { conversations, messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_KIND } from "@repo/database/storage-vocabulary";
 import { getTestDB } from "@repo/database/testing";
@@ -75,7 +76,7 @@ const connectedGmailWithResults = Effect.gen(function* () {
   const db = yield* Database;
   const userId = yield* openGithubUser();
   yield* beginIntegrationSignIn(userId, firstIntegrationAccount(userId, GMAIL), "state");
-  yield* completeIntegrationSignIn(userId, GMAIL, "state");
+  yield* completeIntegrationSignIn(userId, GMAIL, oauthStateHash("state"));
 
   const [conversation] = yield* db
     .insert(conversations)
@@ -231,7 +232,7 @@ it.layer(Layer.mergeAll(getTestDB(), noNetwork))("the backfill of lapsed Google 
           firstIntegrationAccount(connected, GMAIL),
           `state-${connected}`,
         );
-        yield* completeIntegrationSignIn(connected, GMAIL, `state-${connected}`);
+        yield* completeIntegrationSignIn(connected, GMAIL, oauthStateHash(`state-${connected}`));
         const lapsedMail = yield* mailIn(lapsed);
         const connectedMail = yield* mailIn(connected);
 

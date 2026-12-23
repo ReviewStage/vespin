@@ -58,6 +58,7 @@ import {
 import { pinManagerChat, pinMessage } from "@repo/database/models/manager-chat-pins";
 import { reactManagerChat, reactMessage } from "@repo/database/models/manager-chat-reactions";
 import { rememberMemory } from "@repo/database/models/memory-store";
+import { oauthStateHash } from "@repo/database/models/oauth-state";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { claimChapterGeneration } from "@repo/database/models/pull-request-chapters-store";
 import { keepRunsOnPick } from "@repo/database/models/runs-on-pick";
@@ -2860,7 +2861,7 @@ it.layer(getTestDB())("the account's integrations' live read", (it) => {
         yield* beginIntegrationSignIn(dana, firstIntegrationAccount(dana, POSTHOG), "state-lapsed");
         yield* TestClock.adjust(Duration.minutes(11));
         yield* beginIntegrationSignIn(dana, firstIntegrationAccount(dana, LINEAR), "state-linear");
-        yield* completeIntegrationSignIn(dana, LINEAR, "state-linear", "Acme");
+        yield* completeIntegrationSignIn(dana, LINEAR, oauthStateHash("state-linear"), "Acme");
         yield* beginIntegrationSignIn(dana, firstIntegrationAccount(dana, NOTION), "state-notion");
         yield* beginIntegrationSignIn(eli, firstIntegrationAccount(eli, LINEAR), "state-eli");
         yield* TestClock.adjust(Duration.minutes(5));

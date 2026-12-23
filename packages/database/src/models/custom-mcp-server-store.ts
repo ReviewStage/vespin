@@ -4,12 +4,13 @@ import {
   type CustomMcpAuth,
   type CustomMcpStatus,
 } from "@repo/features/custom-mcp-wire";
-import { and, asc, eq, isNotNull, ne, sql } from "drizzle-orm";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { customMcpServer as server } from "../schemas/custom-mcp-server.js";
 import { InstantColumnSchema } from "./columns.js";
+import { oauthStateHash } from "./oauth-state.js";
 import type { SealedCustomMcpCredential } from "./provider-key-seal.js";
 
 type CustomMcpEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -134,7 +135,12 @@ const findSignIn = SqlSchema.findAll({
   Request: Schema.String,
   Result: HeldRowSchema,
   execute: (state) =>
-    Database.use((db) => db.select(HELD_COLUMNS).from(server).where(eq(server.state, state))),
+    Database.use((db) =>
+      db
+        .select(HELD_COLUMNS)
+        .from(server)
+        .where(eq(server.stateHash, oauthStateHash(state))),
+    ),
 });
 
 const SealedRequestFields = {
@@ -156,7 +162,13 @@ const beginRow = SqlSchema.findAll({
     Database.use((db) =>
       db
         .update(server)
-        .set({ ...sealed, state, stateIssuedAt: at, updatedAt: at })
+        .set({
+          ...sealed,
+          state: null,
+          stateHash: oauthStateHash(state),
+          stateIssuedAt: at,
+          updatedAt: at,
+        })
         .where(
           and(
             eq(server.id, id),
@@ -188,10 +200,11 @@ const completeRow = SqlSchema.findAll({
           tools,
           toolsListedAt: at,
           state: null,
+          stateHash: null,
           stateIssuedAt: null,
           updatedAt: at,
         })
-        .where(and(eq(server.id, id), eq(server.state, state)))
+        .where(and(eq(server.id, id), eq(server.stateHash, oauthStateHash(state))))
         .returning({ id: server.id }),
     ),
 });
@@ -202,8 +215,8 @@ const endRow = SqlSchema.void({
     Database.use((db) =>
       db
         .update(server)
-        .set({ state: null, stateIssuedAt: null })
-        .where(and(isNotNull(server.state), eq(server.state, state))),
+        .set({ state: null, stateHash: null, stateIssuedAt: null })
+        .where(eq(server.stateHash, oauthStateHash(state))),
     ),
 });
 
@@ -269,7 +282,8 @@ const insertRow = SqlSchema.findAll({
         .insert(server)
         .values({
           ...row,
-          state,
+          state: null,
+          stateHash: state === null ? null : oauthStateHash(state),
           stateIssuedAt: state === null ? null : at,
           toolsListedAt: at,
           createdAt: at,
@@ -320,7 +334,8 @@ const replaceRow = SqlSchema.findAll({
         .update(server)
         .set({
           ...row,
-          state,
+          state: null,
+          stateHash: state === null ? null : oauthStateHash(state),
           stateIssuedAt: state === null ? null : at,
           toolsListedAt: at,
           updatedAt: at,

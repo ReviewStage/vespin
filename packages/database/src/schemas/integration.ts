@@ -17,6 +17,7 @@ export const integrationConnection = pgTable(
     label: text("label"),
     status: text("status").$type<IntegrationRowStatus>().notNull(),
     state: text("state"),
+    stateHash: text("state_hash"),
     stateIssuedAt: timestamptz("state_issued_at"),
     connectedAt: timestamptz("connected_at"),
     tools: jsonb("tools").$type<unknown>(),
@@ -30,6 +31,7 @@ export const integrationConnection = pgTable(
       table.connectSubject,
     ),
     uniqueIndex("integration_connection_state_idx").on(table.state),
+    uniqueIndex("integration_connection_state_hash_idx").on(table.stateHash),
     index("integration_connection_user_provider_idx").on(table.userId, table.provider),
   ],
 );
