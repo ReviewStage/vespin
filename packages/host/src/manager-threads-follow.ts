@@ -199,9 +199,23 @@ function byActivity(threads: readonly ThreadView[]): readonly ThreadView[] {
   return threads.toSorted((one, other) => other.latestSeq - one.latestSeq);
 }
 
-function unclaimed(thread: ThreadView): ThreadView {
+function unpinned(thread: ThreadView): ThreadView {
+  const bare = (message: ThreadView["root"]) => ({ ...message, pinnedAt: null });
+
+  return {
+    ...thread,
+    pinned: false,
+    root: bare(thread.root),
+    replies: thread.replies.map(bare),
+    askedEarlier: thread.askedEarlier.map(bare),
+  };
+}
+
+function unclaimed(held: ThreadView): ThreadView {
+  const thread = held.pinned === true ? unpinned(held) : held;
+
   return threadClaimsReader(thread)
-    ? { ...thread, mentionsUnread: false, asksReader: false, pinned: false, remindAt: null }
+    ? { ...thread, mentionsUnread: false, asksReader: false, remindAt: null }
     : thread;
 }
 

@@ -22,6 +22,7 @@ interface DeckStanding {
 
 interface DeckHandled {
   readonly ask: string | undefined;
+  readonly closed: boolean;
   readonly through: number;
 }
 
@@ -107,7 +108,7 @@ function openItems<Item extends InboxRow>(items: readonly Item[]): readonly Item
   return items.filter((item) => item.status === INBOX_STATUS.OPEN);
 }
 
-export function deckCardAsk<Holder, Item extends InboxRow>(
+function deckCardAsk<Holder, Item extends InboxRow>(
   card: DeckCard<Holder, Item>,
 ): string | undefined {
   const asks = openItems(deckCardItems(card)).flatMap((item) => item.digest.openAsks);
@@ -155,8 +156,13 @@ function handledNow<Holder, Item extends InboxRow>(
   );
 }
 
-export function deckFinished(deck: InboxDeck, key: string): boolean {
-  return deck.handled.has(key);
+export function deckFinished<Holder, Item extends InboxRow>(
+  deck: InboxDeck,
+  card: DeckCard<Holder, Item>,
+): boolean {
+  const handled = deck.handled.get(card.key);
+
+  return handled !== undefined && (handled.closed || card.activityAt <= handled.through);
 }
 
 function skippedNow<Holder, Item extends InboxRow>(
@@ -448,7 +454,11 @@ export function deckHandled<Holder, Item extends InboxRow>(
   card: DeckCard<Holder, Item>,
   through: number = card.activityAt,
 ): InboxDeck {
-  const handled = { ask: deckCardAsk(card), through: Math.max(card.activityAt, through) };
+  const handled = {
+    ask: deckCardAsk(card),
+    closed: cardOpen(card),
+    through: Math.max(card.activityAt, through),
+  };
 
   return { ...deck, handled: new Map(deck.handled).set(card.key, handled) };
 }

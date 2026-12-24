@@ -13,8 +13,12 @@ import {
   type InboxAnyHolder,
   type InboxRun,
 } from "@repo/features/inbox-list-model";
-import { isChatPinned, MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
-import type { ManagerThreadMessage, ManagerThreadView } from "@repo/features/manager-threads-live";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import {
+  type ManagerThreadMessage,
+  type ManagerThreadView,
+  threadPinned,
+} from "@repo/features/manager-threads-live";
 import { writeViaOf, writeViaWords } from "@repo/features/write-via";
 
 export interface MailPick {
@@ -187,7 +191,10 @@ type MailRunCard = Keyed &
     | { readonly kind: typeof FEED_ENTRY.TASK_THREAD; readonly holder: InboxAnyHolder }
     | {
         readonly kind: typeof FEED_ENTRY.MANAGER_THREAD;
-        readonly thread: Pick<ManagerThreadView, "pinned" | "root" | "askedEarlier" | "replies">;
+        readonly thread: Pick<
+          ManagerThreadView,
+          "pinned" | "root" | "askedEarlier" | "replies" | "replyCount"
+        >;
         readonly asks: readonly { readonly holder: InboxAnyHolder }[];
       }
   );
@@ -198,12 +205,8 @@ function taskPinned(holder: InboxAnyHolder): boolean {
 
 function cardPinned(card: MailRunCard): boolean {
   if (card.kind === FEED_ENTRY.TASK_THREAD) return taskPinned(card.holder);
-  const { pinned, root, askedEarlier, replies } = card.thread;
 
-  return (
-    (pinned ?? [root, ...askedEarlier, ...replies].some(isChatPinned)) ||
-    card.asks.some((ask) => taskPinned(ask.holder))
-  );
+  return threadPinned(card.thread) || card.asks.some((ask) => taskPinned(ask.holder));
 }
 
 export function mailListed<Item extends InboxRow>(
@@ -216,7 +219,7 @@ export function mailListed<Item extends InboxRow>(
   return cards.filter(
     (card) =>
       left.has(card.key) ||
-      (cardPinned(card) && !deckFinished(deck, card.key) && !cardPutOff(card, now)),
+      (cardPinned(card) && !deckFinished(deck, card) && !cardPutOff(card, now)),
   );
 }
 

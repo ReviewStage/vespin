@@ -1,13 +1,19 @@
 import {
   DECK_START,
+  type DeckCard,
   deckCards,
   deckHandled,
   deckView,
   EMPTY_INBOX_DECK,
 } from "@repo/features/inbox-deck-model";
-import { inboxRowOf } from "@repo/features/inbox-digest";
+import { type InboxRow, inboxRowOf } from "@repo/features/inbox-digest";
 import { FEED_ENTRY, inboxFeedEntries } from "@repo/features/inbox-feed-model";
-import { INBOX_RUN, inboxLatestMarkdown, inboxMemberName } from "@repo/features/inbox-list-model";
+import {
+  INBOX_RUN,
+  type InboxAnyHolder,
+  inboxLatestMarkdown,
+  inboxMemberName,
+} from "@repo/features/inbox-list-model";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -19,6 +25,7 @@ import {
   type InboxMessage,
   type InboxStatus,
 } from "@repo/features/inbox-wire";
+import { MANAGER_CHAT_INTENT } from "@repo/features/manager-chat-live";
 import type { ManagerThreadView } from "@repo/features/manager-threads-live";
 import { threadViewOf } from "@repo/host/thread-view";
 import { describe, expect, it } from "vitest";
@@ -265,6 +272,21 @@ describe("mailRuns", () => {
     expect(shown.map(({ key }) => key)).toEqual(["e", "a"]);
   });
 
+  it("moves a thread the moment its shown message is pinned or unpinned, before its row says so", () => {
+    const pressed = (key: string, pinnedReply: boolean) => {
+      const each = card(key, pinnedReply);
+
+      return { ...each, thread: { ...each.thread, pinned: !pinnedReply } };
+    };
+
+    const { runs } = mailRuns([pressed("a", true), pressed("b", false)], [], undefined);
+
+    expect(runs?.map(({ run, cards: inRun }) => [run, inRun.map(({ key }) => key)])).toEqual([
+      [INBOX_RUN.PINNED, ["a"]],
+      [INBOX_RUN.REST, ["b"]],
+    ]);
+  });
+
   it("draws no sections while nothing is pinned", () => {
     const plain = [card("a", false), card("c", false)];
 
@@ -323,10 +345,10 @@ describe("mailListed", () => {
         { holder: { task: task("task-plain") }, items: [item("item-plain")] },
       ],
       threads: [
-        chat("pinned", 10, { pinned: true }),
+        chat("pinned", 10, { pinned: true, replyCount: 5 }),
         chat("read", 20, { pinned: false }),
         chat("unread", 30, { pinned: false, unread: true, markedUnread: true }),
-        chat("later", 40, { pinned: true, remindAt: now + 1 }),
+        chat("later", 40, { pinned: true, replyCount: 5, remindAt: now + 1 }),
       ],
       agents: [],
       readerId: "user-reader",
@@ -350,12 +372,74 @@ describe("mailListed", () => {
     ]);
   });
 
-  it("lets a pinned thread go once it is marked done", () => {
+  it("keeps a pinned thread whose only messages are quiet ones", () => {
+    const { root, replies } = chat("quiet", 50, {});
+
+    const hush = (message: ManagerThreadView["root"]) => ({
+      ...message,
+      intent: MANAGER_CHAT_INTENT.QUIET,
+    });
+
+    const quiet = chat("quiet", 50, {
+      root: { ...hush(root), pinnedAt: 1 },
+      replies: replies.map(hush),
+    });
+
+    const quietCards: readonly DeckCard<InboxAnyHolder, InboxRow>[] = deckCards(
+      inboxFeedEntries({
+        groups: [],
+        threads: [quiet],
+        agents: [],
+        readerId: "user-reader",
+        now,
+        quietPinned: true,
+      }),
+    );
+
+    const quietView = deckView(EMPTY_INBOX_DECK, quietCards, DECK_START, now);
+
+    expect(quietView.remaining).toEqual([]);
+    expect(keys(mailListed(quietCards, quietView, now))).toEqual(["50"]);
+  });
+
+  it("lets a pinned thread go once it is marked done, until something new is said in it", () => {
     const pinned = cards.find(({ key }) => key === "10");
 
     if (pinned === undefined) throw new Error("the pinned thread has no card");
     const done = deckView(deckHandled(view.deck, pinned), cards, DECK_START, now);
 
     expect(keys(mailListed(cards, done, now))).not.toContain("10");
+
+    const replied = cards.map((card) =>
+      card === pinned ? { ...card, activityAt: card.activityAt + 1 } : card,
+    );
+
+    expect(keys(mailListed(replied, done, now))).toContain("10");
+  });
+
+  it("keeps a pinned task's thread away after Done closes its open item", () => {
+    const itemCards = (status: InboxStatus, updatedAt: number) =>
+      deckCards(
+        inboxFeedEntries({
+          groups: [
+            {
+              holder: { task: task("task-pinned", 3) },
+              items: [{ ...item("item-open"), status, updatedAt }],
+            },
+          ],
+          threads: [],
+          agents: [],
+          readerId: "user-reader",
+          now,
+        }),
+      );
+
+    const [open] = itemCards(INBOX_STATUS.OPEN, 1);
+
+    if (open === undefined) throw new Error("the open item has no card");
+    const closed = itemCards(INBOX_STATUS.CLOSED, 2);
+    const done = deckView(deckHandled(EMPTY_INBOX_DECK, open), closed, DECK_START, now);
+
+    expect(mailListed(closed, done, now)).toEqual([]);
   });
 });

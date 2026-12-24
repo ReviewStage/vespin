@@ -55,7 +55,7 @@ export interface InboxDeckHost {
 
 const NO_FAILED_AGENTS: readonly never[] = [];
 
-export function recentFirst(cards: readonly InboxDeckCard[]): readonly InboxDeckCard[] {
+function recentFirst(cards: readonly InboxDeckCard[]): readonly InboxDeckCard[] {
   return cards.toSorted((one, other) => other.activityAt - one.activityAt);
 }
 
@@ -92,7 +92,15 @@ export function useInboxDeckHost({
     () =>
       recentFirst(
         deckCards(
-          inboxFeedEntries({ groups, threads, agents: NO_FAILED_AGENTS, readerId, now, managerId }),
+          inboxFeedEntries({
+            groups,
+            threads,
+            agents: NO_FAILED_AGENTS,
+            readerId,
+            now,
+            managerId,
+            quietPinned: true,
+          }),
         ),
       ),
     [groups, threads, readerId, now, managerId],
