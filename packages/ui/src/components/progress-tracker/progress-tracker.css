@@ -116,6 +116,7 @@
     position: relative;
     flex: none;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     place-items: center;
     width: 20px;
     height: 20px;
@@ -173,6 +174,7 @@
   .ui-progress__icon {
     flex: none;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     place-items: center;
     width: 18px;
     height: 18px;

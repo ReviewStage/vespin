@@ -17,7 +17,7 @@ import {
 import type { ConnectFailure } from "./agent-model.js";
 import { useRepositoryRemedy } from "./repository-remedy.js";
 
-export const NOTICE_LOOK = {
+const NOTICE_LOOK = {
   INSET: "inset",
   CHAT: "chat",
 } as const;
