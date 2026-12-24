@@ -49,6 +49,7 @@ import {
 import { CONVERSATION_RUNTIME, type ConversationRuntime } from "@repo/database/storage-vocabulary";
 import { AGENT_PAYER, type AgentMachineKind, type AgentPayer } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -62,6 +63,10 @@ import {
   HTTP_METHOD,
   isRecord,
   isWireArray,
+  RUNNER_PROTOCOL,
+  type RunnerHandshake,
+  RunnerHandshakeSchema,
+  type RunnerProtocolRefusal,
   type SandboxProviderKey,
   type UnparsedWireValue,
   WireValueSchema,
@@ -74,6 +79,7 @@ import {
   Effect,
   ErrorReporter,
   Layer,
+  Metric,
   Option,
   Predicate,
   Result,
@@ -122,7 +128,7 @@ import { turnRetried } from "../coder-host/steer.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
 import { queuedTurnRepublished } from "../coder-host/turn-delivery.js";
 import { compactNativeTurnHanded, landNativeTurnHandedValue } from "../coder-host/turn-message.js";
-import { runsInSandbox } from "../machine/in-sandbox.js";
+import { runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
 import { touchRunningTurnSandbox } from "../sandbox-use.js";
 import { admitRunnerRequest, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import {
@@ -154,7 +160,31 @@ const MAX_BODY_BYTES = RUNNER_EVENTS_MAX_BYTES;
 
 const BYTES_PER_TOKEN = 4;
 
+const RUNNER_ATTACHES = Metric.counter("app.runner.attaches", {
+  description: "Launches whose first events landed, by whether their runner sent a handshake",
+  incremental: true,
+});
+
+const HANDSHAKE_SENT = { YES: "sent", NO: "missing" } as const;
+
+const countAttach = (handshake: RunnerHandshake | undefined) =>
+  Metric.update(
+    Metric.withAttributes(RUNNER_ATTACHES, {
+      handshake: handshake === undefined ? HANDSHAKE_SENT.NO : HANDSHAKE_SENT.YES,
+    }),
+    1,
+  );
+
+function protocolRefusal(protocol: number, agent: SandboxedAgent): string {
+  const fix = runsInSandbox(agent)
+    ? "Rebuild the sandbox image"
+    : `Update ${PRODUCT_NAME} on this agent's device`;
+
+  return `This agent's runner speaks protocol ${protocol}, and ${PRODUCT_NAME} speaks protocol ${RUNNER_PROTOCOL}. ${fix}, then send a message to try again.`;
+}
+
 const RunnerEventBatchSchema = Schema.Struct({
+  handshake: Schema.optionalKey(RunnerHandshakeSchema),
   events: Schema.Array(
     Schema.Struct({
       sequence: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
@@ -855,6 +885,10 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
 
     yield* landWrites(applying, writes, now);
     const last = events.at(-1)?.sequence;
+    const attached = last !== undefined && state.attachedLaunch !== launch;
+
+    if (attached) state = { ...state, attachedLaunch: launch };
+
     const ends = runnerEndsOf(batch, held.sequence);
 
     if (ends.length === 0 && turnProgressed(events.length, state)) {
@@ -890,6 +924,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
           : [],
       ),
       keepsAlive,
+      attached,
     };
 
     return sequence === null || (last === undefined && !keepsAlive)
@@ -928,6 +963,7 @@ function landedNothing(sequence: number | null): BatchResult {
     retried: [],
     carriedOn: [],
     keepsAlive: false,
+    attached: false,
   };
 }
 
@@ -1003,6 +1039,7 @@ function joined(before: Landed, after: Landed): Landed {
       retried: [...before.result.retried, ...after.result.retried],
       carriedOn: [...before.result.carriedOn, ...after.result.carriedOn],
       keepsAlive: before.result.keepsAlive || after.result.keepsAlive,
+      attached: before.result.attached || after.result.attached,
     },
     started: [...before.started, ...after.started],
     settled: [...before.settled, ...after.settled],
@@ -1194,6 +1231,27 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
 
+  const { handshake, events } = batch.value;
+
+  if (handshake !== undefined && events.length === 0) {
+    yield* Effect.annotateCurrentSpan({
+      runnerProtocol: handshake.protocol,
+      harnessVersion: handshake.harnessVersion,
+    });
+
+    if (handshake.protocol !== RUNNER_PROTOCOL) {
+      const refusal: RunnerProtocolRefusal = {
+        protocolRefused: protocolRefusal(handshake.protocol, agent.value),
+      };
+
+      yield* Effect.logWarning(
+        `runner-events: a runner was refused: it speaks protocol ${handshake.protocol}`,
+      ).pipe(Effect.annotateLogs(refusedFor));
+
+      return hostedJsonResponse(HOSTED_HTTP_STATUS.UPGRADE_REQUIRED, refusal);
+    }
+  }
+
   const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
 
   const posting: Posting = {
@@ -1217,6 +1275,8 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
 
   if (Option.isNone(landed)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
   const { started, settled, queued, paused, payer, result: applied } = landed.value;
+
+  if (applied.attached) yield* countAttach(handshake);
 
   const starting = yield* Effect.serviceOption(StartedTurnListener);
 

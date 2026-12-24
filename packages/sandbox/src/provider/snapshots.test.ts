@@ -4,7 +4,7 @@ import { type CheckpointOptions, Sailbox } from "@sailresearch/sdk";
 import { Sandbox as VercelSandbox } from "@vercel/sandbox";
 import type { ProviderInstance } from "computesdk";
 import { Effect } from "effect";
-import { cloudSandboxEntries } from "./sandbox-provider.js";
+import { cloudSandboxEntries } from "./cloud-sandbox-entries.js";
 
 const THIRTY_DAYS_SECONDS = 30 * 24 * 60 * 60;
 
