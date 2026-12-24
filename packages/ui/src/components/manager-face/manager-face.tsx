@@ -17,6 +17,7 @@ export const MANAGER_FACE_SIZE = {
   MESSAGE: "message",
   HEADER: "header",
   WORDS: "words",
+  FILL: "fill",
 } as const;
 
 export type ManagerFaceSize = (typeof MANAGER_FACE_SIZE)[keyof typeof MANAGER_FACE_SIZE];
@@ -44,6 +45,7 @@ const SEAT_CLASS = {
   [MANAGER_FACE_SIZE.MESSAGE]: "size-manager-face-message",
   [MANAGER_FACE_SIZE.HEADER]: "size-manager-face-header",
   [MANAGER_FACE_SIZE.WORDS]: "size-words-glyph",
+  [MANAGER_FACE_SIZE.FILL]: "size-full",
 } as const satisfies Record<ManagerFaceSize, string>;
 
 const WORKING_SEATS: ReadonlySet<ManagerFaceSize> = new Set([

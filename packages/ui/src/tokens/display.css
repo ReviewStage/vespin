@@ -31,6 +31,7 @@
   --ui-display-landing-screen-glow:
     0 0 0 1px color-mix(in srgb, var(--ui-color-text-muted) 6%, transparent),
     0 0 96px -24px color-mix(in srgb, var(--ui-color-text-muted) 12%, transparent);
+  --ui-display-landing-send: var(--geist-blue-700);
   --ui-display-landing-bar: color-mix(in srgb, var(--ui-color-ground) 76%, transparent);
 
   --ui-display-window-radius: 0.875rem;

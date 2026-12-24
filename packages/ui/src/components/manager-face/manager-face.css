@@ -15,6 +15,12 @@
     --ui-manager-face-side: var(--spacing-words-glyph);
   }
 
+  .ui-manager-face[data-size="fill"] {
+    --ui-manager-face-side: 100cqw;
+
+    container-type: size;
+  }
+
   .ui-manager-face {
     --ui-manager-face-edge: light-dark(var(--ui-color-border-strong), transparent);
   }

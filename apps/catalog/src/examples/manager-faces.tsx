@@ -27,6 +27,8 @@ const EMOJI = ["🚀", "🦊", "📚", "🧪"] as const;
 
 const GLYPHS = ["rocket", "star", "bug", "book-open"] as const;
 
+const SEATS = Object.values(MANAGER_FACE_SIZE).filter((size) => size !== MANAGER_FACE_SIZE.FILL);
+
 const MANAGERS = [
   {
     name: "Release train",
@@ -155,7 +157,7 @@ function ManagerFaces(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="manager-face-new-seat" title="A new seat, lined up with faces">
         <Stack gap={GAP.CONTROL}>
-          {Object.values(MANAGER_FACE_SIZE).map((size) => (
+          {SEATS.map((size) => (
             <Stack key={size} gap={GAP.CONTROL}>
               <Inline gap={GAP.ICON} wrap={false}>
                 <ManagerFaceNewSeat size={size} />

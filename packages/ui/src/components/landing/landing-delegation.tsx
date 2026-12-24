@@ -1,130 +1,68 @@
-import { type CSSProperties, useRef } from "react";
+import { useRef } from "react";
 import { cssCustomProperties } from "../../css.js";
-import { LANDING_SOLID, LandingSolid, type LandingSolidForm } from "./landing-solid.js";
-import { useTimeline } from "./landing-story.js";
+import { ArrowUpIcon } from "../../icons/lucide-glyphs.js";
+import { MARK_PROVIDER, type MarkProvider, ProviderMark } from "../../marks/provider-mark.js";
+import { MANAGER_FACE_SIZE } from "../manager-face/manager-face.js";
+import { MANAGER, type ManagerId, ManagerMark, TEAM } from "./landing-desktop.js";
+import { useTimeline, useTyping } from "./landing-story.js";
 
-const BEAT = {
-  REST: 0,
-  BRIEF: 1,
-  WORK: 2,
-  FIRST_DONE: 3,
-  SECOND_DONE: 4,
-  THIRD_DONE: 5,
-  LAST_DONE: 6,
-  READY: 7,
+const PHASE = {
+  RESET: "reset",
+  EMPTY: "empty",
+  TYPING: "typing",
+  TYPED: "typed",
+  SENT: "sent",
+  TEAM: "team",
 } as const;
 
-const BEATS: readonly number[] = [900, 1000, 1800, 700, 900, 700, 1000, 3600];
+const PHASES = Object.values(PHASE);
 
-type Specialist = {
-  readonly name: string;
-  readonly task: string;
-  readonly form: LandingSolidForm;
-  readonly doneAt: number;
+const BEATS: readonly number[] = [600, 500, 1800, 420, 385, 3900];
+
+const PROMPT = "Build a team to ship invite links";
+
+type Teammate = {
+  readonly manager: ManagerId;
+  readonly tools: readonly MarkProvider[];
 };
 
-const SPECIALISTS: readonly Specialist[] = [
-  {
-    name: "Database",
-    task: "Add the invites table",
-    form: LANDING_SOLID.CYLINDER,
-    doneAt: BEAT.FIRST_DONE,
-  },
-  {
-    name: "API",
-    task: "Create and revoke links",
-    form: LANDING_SOLID.RING,
-    doneAt: BEAT.THIRD_DONE,
-  },
-  {
-    name: "Interface",
-    task: "Build the invite dialog",
-    form: LANDING_SOLID.CUBE,
-    doneAt: BEAT.SECOND_DONE,
-  },
-  {
-    name: "Tests",
-    task: "Cover expired links",
-    form: LANDING_SOLID.GEM,
-    doneAt: BEAT.LAST_DONE,
-  },
+const TEAMMATES: readonly Teammate[] = [
+  { manager: MANAGER.BACKEND, tools: [MARK_PROVIDER.GITHUB, MARK_PROVIDER.NEON] },
+  { manager: MANAGER.FRONTEND, tools: [MARK_PROVIDER.LINEAR, MARK_PROVIDER.VERCEL] },
+  { manager: MANAGER.QA, tools: [MARK_PROVIDER.SLACK, MARK_PROVIDER.GITHUB] },
 ];
 
-const FAN = { OUT: "out", IN: "in" } as const;
+const LINES = ["M198 0C198 52 0 42 0 86", "M198 0V86", "M198 0C198 52 396 42 396 86"] as const;
 
-type Fan = (typeof FAN)[keyof typeof FAN];
+const LABEL = `The prompt “${PROMPT}” brings up a team of three: ${TEAMMATES.map(
+  ({ manager }) => TEAM[manager].name,
+).join(", ")}`;
 
-const TRACK_PATH = "M0 50H100";
-
-function wirePath(fan: Fan, place: number): string {
-  const lane = ((place + 0.5) / SPECIALISTS.length) * 100;
-
-  return fan === FAN.OUT
-    ? `M0 50C55 50 45 ${lane} 100 ${lane}`
-    : `M0 ${lane}C55 ${lane} 45 50 100 50`;
-}
-
-function runOf(doneAt: number): CSSProperties {
-  const seconds = BEATS.slice(BEAT.WORK, doneAt).reduce((sum, beat) => sum + beat, 0) / 1000;
-
-  return cssCustomProperties({
-    "--ui-landing-delegation-run": `calc(var(--ui-duration-showcase) * ${seconds})`,
-  });
-}
-
-function Wire({ path }: { path: string }): React.JSX.Element {
-  return (
-    <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-      <path d={path} />
-    </svg>
-  );
-}
-
-function Wires({ fan, beat }: { fan: Fan; beat: number }): React.JSX.Element {
-  return (
-    <div className="ui-landing-delegation-wires">
-      {SPECIALISTS.map(({ name, doneAt }, place) => {
-        const path = wirePath(fan, place);
-        const lit = beat >= (fan === FAN.OUT ? BEAT.BRIEF : doneAt);
-
-        return (
-          <div key={name} className="ui-landing-delegation-wire">
-            <Wire path={path} />
-            <div className="ui-landing-delegation-lit" data-lit={lit || undefined}>
-              <Wire path={path} />
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function SpecialistLane({
-  specialist: { name, task, form, doneAt },
-  beat,
+function TeammateNode({
+  teammate: { manager, tools },
+  place,
 }: {
-  specialist: Specialist;
-  beat: number;
+  teammate: Teammate;
+  place: number;
 }): React.JSX.Element {
-  const briefed = beat >= BEAT.WORK;
-
   return (
-    <div className="ui-landing-delegation-lane" data-on={briefed || undefined}>
-      <LandingSolid form={form} turning={briefed && beat < doneAt} />
-      <div className="ui-landing-delegation-words">
-        <span className="ui-landing-delegation-name">{name}</span>
-        <span>{task}</span>
+    <div
+      className="ui-landing-delegation-agent"
+      style={cssCustomProperties({ "--ui-landing-delegation-place": String(place) })}
+    >
+      <div className="ui-landing-delegation-node">
+        <ManagerMark manager={manager} size={MANAGER_FACE_SIZE.FILL} />
+        <span className="ui-landing-delegation-dot" />
       </div>
-      <div className="ui-landing-delegation-wire ui-landing-delegation-track">
-        <Wire path={TRACK_PATH} />
-        <div
-          className="ui-landing-delegation-lit"
-          data-lit={briefed || undefined}
-          style={briefed ? runOf(doneAt) : undefined}
-        >
-          <Wire path={TRACK_PATH} />
-        </div>
+      <div className="ui-landing-delegation-role">
+        <span className="ui-landing-delegation-tools">
+          {tools.map((tool) => (
+            <span key={tool} className="ui-landing-delegation-tool">
+              <ProviderMark provider={tool} />
+            </span>
+          ))}
+        </span>
+        <span className="ui-landing-delegation-name">{TEAM[manager].name}</span>
       </div>
     </div>
   );
@@ -132,34 +70,42 @@ function SpecialistLane({
 
 export function LandingDelegation(): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null);
-  const beat = useTimeline(ref, BEATS);
+  const phase = PHASES[useTimeline(ref, BEATS)] ?? PHASE.RESET;
+  const typed = useTyping(PROMPT, phase === PHASE.TYPING, phase !== PHASE.EMPTY);
 
   return (
-    <div
-      ref={ref}
-      className="ui-landing-delegation"
-      role="img"
-      aria-label="A Manager splits invite links into four tasks, four agents work on them at the same time, and the finished work comes back ready for review"
-    >
-      <div className="ui-landing-delegation-end" data-on>
-        <LandingSolid form={LANDING_SOLID.SPHERE} turning={beat === BEAT.BRIEF} />
-        <div className="ui-landing-delegation-words">
-          <span className="ui-landing-delegation-name">Manager</span>
-          <span>Ship invite links</span>
+    <div className="ui-landing-delegation">
+      <div
+        ref={ref}
+        className="ui-landing-delegation-scene"
+        data-phase={phase}
+        role="img"
+        aria-label={LABEL}
+      >
+        <svg
+          className="ui-landing-delegation-lines"
+          viewBox="0 0 396 86"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+          focusable="false"
+        >
+          {LINES.map((line) => (
+            <path key={line} d={line} />
+          ))}
+        </svg>
+        <div className="ui-landing-delegation-halo" />
+        <div className="ui-landing-delegation-prompt">
+          <span className="ui-landing-delegation-text">
+            {typed}
+            <span className="ui-landing-caret" />
+          </span>
+          <span className="ui-landing-delegation-send">
+            <ArrowUpIcon />
+          </span>
         </div>
-      </div>
-      <Wires fan={FAN.OUT} beat={beat} />
-      <div className="ui-landing-delegation-lanes">
-        {SPECIALISTS.map((specialist) => (
-          <SpecialistLane key={specialist.name} specialist={specialist} beat={beat} />
+        {TEAMMATES.map((teammate, place) => (
+          <TeammateNode key={teammate.manager} teammate={teammate} place={place} />
         ))}
-      </div>
-      <Wires fan={FAN.IN} beat={beat} />
-      <div className="ui-landing-delegation-end" data-on={beat >= BEAT.READY || undefined}>
-        <div className="ui-landing-delegation-words">
-          <span className="ui-landing-delegation-name">Invite links</span>
-          <span>Ready for review</span>
-        </div>
       </div>
     </div>
   );
