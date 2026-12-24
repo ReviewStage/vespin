@@ -21,7 +21,9 @@ export function agentPagesProcedures(seams: AgentPagesProcedureSeams) {
     list: member.list.effect(function* ({ input, context }) {
       const owner = agentPageOwner(yield* pathUuid(input.id));
 
-      return { pages: yield* hostedStoreOrUnavailable(listPages(context.userId, owner)) };
+      return {
+        pages: yield* hostedStoreOrUnavailable(listPages(context.db, owner)),
+      };
     }),
     version: member.version.effect(function* ({ input, context }) {
       const owner = agentPageOwner(yield* pathUuid(input.id));
@@ -29,7 +31,7 @@ export function agentPagesProcedures(seams: AgentPagesProcedureSeams) {
       const version = yield* pageVersionOf(input.version);
 
       const page = yield* hostedStoreOrUnavailable(
-        readPageVersion(context.userId, owner, pageId, version),
+        readPageVersion(context.db, owner, pageId, version),
       );
 
       if (Option.isNone(page)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -41,7 +43,7 @@ export function agentPagesProcedures(seams: AgentPagesProcedureSeams) {
       const pageId = yield* pathUuid(input.page);
       const version = yield* pageVersionOf(input.version);
 
-      return yield* pageFrameAnswer(context.request, context.userId, owner, pageId, version);
+      return yield* pageFrameAnswer(context.request, context.db, owner, pageId, version);
     }),
   };
 }

@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { LATER_SUBJECT, type LaterSubjectKind } from "@repo/database/later-vocabulary";
 import {
   readUnreadManagerMessage,
@@ -271,7 +272,7 @@ function readTaskName(
 ): Effect.Effect<string | undefined, never, DatabaseServices> {
   if (taskId === null) return Effect.succeed(undefined);
 
-  return readTaskHeader(userId, taskId).pipe(
+  return Effect.flatMap(memberDb(userId), (db) => readTaskHeader(db, taskId)).pipe(
     Effect.map(Option.match({ onNone: () => undefined, onSome: (header) => header.name })),
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => undefined),

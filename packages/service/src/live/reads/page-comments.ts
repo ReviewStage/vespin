@@ -1,5 +1,6 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readPageById } from "@repo/database/models/task-pages";
 import { descriptionComment, descriptionCommentThread } from "@repo/database/schemas/attachment";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
@@ -83,20 +84,23 @@ function withheldOf(params: PageCommentsParams, moved: SyncMoved) {
 }
 
 function pageCommentsTopics({ userId, id }: PageCommentsParams) {
-  return Effect.map(readPageById(userId, id, undefined), (page): readonly SyncTopic[] => [
-    [TOPIC.PAGE, id],
-    [TOPIC.ACCOUNT, userId],
-    ...Option.match(page, {
-      onNone: (): readonly SyncTopic[] => [],
-      onSome: ({ home }): readonly SyncTopic[] => {
-        if (home === null) return [];
+  return Effect.map(
+    Effect.flatMap(memberDb(userId), (db) => readPageById(db, id, undefined)),
+    (page): readonly SyncTopic[] => [
+      [TOPIC.PAGE, id],
+      [TOPIC.ACCOUNT, userId],
+      ...Option.match(page, {
+        onNone: (): readonly SyncTopic[] => [],
+        onSome: ({ home }): readonly SyncTopic[] => {
+          if (home === null) return [];
 
-        return home.kind === PAGE_OWNER.TASK
-          ? [[TOPIC.TASK, home.taskId]]
-          : [[TOPIC.AGENT, home.agentId]];
-      },
-    }),
-  ]);
+          return home.kind === PAGE_OWNER.TASK
+            ? [[TOPIC.TASK, home.taskId]]
+            : [[TOPIC.AGENT, home.agentId]];
+        },
+      }),
+    ],
+  );
 }
 
 export const pageCommentsRead = bindLiveRead(PAGE_COMMENTS_READ, {

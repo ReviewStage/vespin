@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import {
   readTask,
@@ -171,7 +172,7 @@ export function runReadTask(
 
       if (Result.isFailure(taskId)) return readTaskMissRefusal(taskId.failure);
 
-      const stored = yield* readTask(userId, taskId.success);
+      const stored = yield* readTask(yield* memberDb(userId), taskId.success);
 
       if (Option.isNone(stored) || stored.value.task.workspaceId !== workspace.value) {
         return agentToolRejected(READ_TASK_REFUSAL.NO_TASK);
@@ -647,7 +648,7 @@ export function runCreateTask(
       const id = calledId(userId, call.clientKey);
       const naming = yield* workspaceNamingOf(userId, workspace.value);
 
-      const before = yield* readTask(userId, id);
+      const before = yield* readTask(yield* memberDb(userId), id);
 
       if (Option.isSome(before) && before.value.task.workspaceId === workspace.value) {
         const managers = yield* answerableManagersOf(call.caller, [before.value.task]);
@@ -689,7 +690,7 @@ export function runCreateTask(
       const fromMessage = fromMessageOfCause(cause.success);
 
       const made = yield* createTaskAsked(
-        userId,
+        yield* memberDb(userId),
         {
           id,
           organizationId: workspace.value,

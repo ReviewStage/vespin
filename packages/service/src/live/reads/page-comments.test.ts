@@ -10,11 +10,11 @@ import {
   startPageCommentThread,
 } from "@repo/database/models/page-comments";
 import { writePage } from "@repo/database/models/task-pages";
-import { createTask } from "@repo/database/models/task-store";
 import { task } from "@repo/database/schemas/task";
 import { TOPIC } from "@repo/database/sync/notification";
 import { taskSync } from "@repo/database/sync/tables";
 import {
+  createTask,
   expectTopicsFire,
   getTestDB,
   joinWorkspace,

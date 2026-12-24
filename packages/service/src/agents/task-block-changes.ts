@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   addTaskBlock,
   readTaskBlocks,
@@ -146,7 +147,7 @@ export const blockWritesAsked = (
     }
 
     others.delete(taskId);
-    const headers = yield* readTaskHeaders(userId, [...others]);
+    const headers = yield* readTaskHeaders(yield* memberDb(userId), [...others]);
 
     for (const otherId of others) {
       if (headers.get(otherId)?.workspaceId !== workspaceId) {
@@ -169,7 +170,7 @@ export const writeTaskBlocks = (userId: string, writes: TaskBlockWrites) =>
     let changed = false;
 
     for (const pair of writes.removes) {
-      const removed = yield* removeTaskBlock(userId, pair);
+      const removed = yield* removeTaskBlock(yield* memberDb(userId), pair);
 
       if (Option.isNone(removed))
         return yield* new TaskBlockRefused({ words: TASK_BLOCK_REFUSAL.NO_TASK });
@@ -177,7 +178,7 @@ export const writeTaskBlocks = (userId: string, writes: TaskBlockWrites) =>
     }
 
     for (const pair of writes.adds) {
-      const added = yield* addTaskBlock(userId, pair).pipe(
+      const added = yield* addTaskBlock(yield* memberDb(userId), pair).pipe(
         Effect.catchTags({
           TaskBlockSelf: () => new TaskBlockRefused({ words: TASK_BLOCK_REFUSAL.SELF }),
           TaskBlockAcrossWorkspaces: () =>
@@ -195,19 +196,21 @@ export const writeTaskBlocks = (userId: string, writes: TaskBlockWrites) =>
   });
 
 const readingsOf = (userId: string, taskIds: readonly string[], reach: AnswerReach | undefined) =>
-  Effect.map(readTaskHeaders(userId, taskIds), (headers) =>
-    taskIds.flatMap((taskId): TaskBlockReading[] => {
-      const header = headers.get(taskId);
+  Effect.map(
+    Effect.flatMap(memberDb(userId), (db) => readTaskHeaders(db, taskIds)),
+    (headers) =>
+      taskIds.flatMap((taskId): TaskBlockReading[] => {
+        const header = headers.get(taskId);
 
-      if (
-        header === undefined ||
-        !answers(reach, { kind: REACHED_ROW.TASK, id: taskId, ...header })
-      )
-        return [];
-      const { name, status } = header;
+        if (
+          header === undefined ||
+          !answers(reach, { kind: REACHED_ROW.TASK, id: taskId, ...header })
+        )
+          return [];
+        const { name, status } = header;
 
-      return [{ id: taskId, name, status }];
-    }),
+        return [{ id: taskId, name, status }];
+      }),
   );
 
 export const taskBlockReadings = (
@@ -225,10 +228,12 @@ export const taskBlockReadingsNow = (
   taskId: string,
   reach: AnswerReach | undefined,
 ) =>
-  Effect.flatMap(readTaskBlocks(userId, taskId), (read) =>
-    taskBlockReadings(
-      userId,
-      Option.getOrElse(read, () => ({ blockedBy: [], blocks: [] })),
-      reach,
-    ),
+  Effect.flatMap(
+    Effect.flatMap(memberDb(userId), (db) => readTaskBlocks(db, taskId)),
+    (read) =>
+      taskBlockReadings(
+        userId,
+        Option.getOrElse(read, () => ({ blockedBy: [], blocks: [] })),
+        reach,
+      ),
   );

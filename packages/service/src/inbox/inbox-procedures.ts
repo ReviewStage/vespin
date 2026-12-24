@@ -837,7 +837,7 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
     }),
     task: signedIn.task.effect(function* ({ input, context }) {
       const taskId = yield* pathUuid(input.id);
-      const workspace = yield* hostedStoreOrUnavailable(readTaskWorkspace(context.userId, taskId));
+      const workspace = yield* hostedStoreOrUnavailable(readTaskWorkspace(context.db, taskId));
 
       if (Option.isNone(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
       const after = input.after ?? INBOX_CURSOR_START;

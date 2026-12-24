@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { listPublishedAgentsById, taskNamesOf } from "@repo/database/models/agent-store";
 import { taskIdOfNumber } from "@repo/database/models/task-number-store";
 import { type FoundPage, readPageById } from "@repo/database/models/task-pages";
@@ -36,7 +37,7 @@ const readPages = (userId: string, place: MentionPlace, named: readonly string[]
     const read = new Map<string, FoundPage>();
 
     for (const pageId of named.flatMap((id) => Option.toArray(uuidOf(id)))) {
-      const page = yield* readPageById(userId, pageId, undefined);
+      const page = yield* readPageById(yield* memberDb(userId), pageId, undefined);
 
       if (Option.isSome(page) && page.value.workspaceId === place.workspaceId) {
         read.set(pageId, page.value);
@@ -116,7 +117,7 @@ const readNumberedTasks = (userId: string, words: string) =>
     const found = new Map<string, Map<number, string>>();
 
     for (const { workspace, number } of numberedTasksIn(words)) {
-      const taskId = yield* taskIdOfNumber(userId, workspace, number);
+      const taskId = yield* taskIdOfNumber(yield* memberDb(userId), workspace, number);
 
       if (Option.isNone(taskId)) continue;
       const numbers = found.get(workspace) ?? new Map<number, string>();

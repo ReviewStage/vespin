@@ -3,9 +3,9 @@ import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
-import { createTask } from "@repo/database/models/task-store";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import {
+  createTask,
   getTestDB,
   openInboxItem,
   openManagerAgent,

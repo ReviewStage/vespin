@@ -9,7 +9,6 @@ import type { AttachmentBody } from "@repo/database/models/attachment-body";
 import { createAutomation } from "@repo/database/models/automation-store";
 import { listLaterItems, putLaterItem } from "@repo/database/models/later-items";
 import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
-import { createTask, updateTask } from "@repo/database/models/task-store";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
@@ -19,6 +18,7 @@ import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { SyncListener } from "@repo/database/sync/listener";
 import {
+  createTask,
   getTestDB,
   joinWorkspace,
   openChiefOfStaff,
@@ -26,6 +26,7 @@ import {
   openWorkspace,
   startTask,
   takeChatLine,
+  updateTask,
 } from "@repo/database/testing";
 import { ACCOUNT_INBOX_REPOSITORYLESS } from "@repo/features/account-inbox-wire";
 import {

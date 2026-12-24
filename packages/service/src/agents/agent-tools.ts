@@ -3,6 +3,7 @@ import {
   inReadSnapshot,
   type StoreFailure,
 } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { AGENT_PLACE, agentPlaceOf } from "@repo/database/models/agent-place";
 import {
   type Agent,
@@ -1740,7 +1741,7 @@ const taskOfCallerWorkspace = (caller: AgentCaller, taskId: string) =>
     const workspace = yield* callerWorkspace(caller);
 
     if (Option.isNone(workspace)) return false;
-    const owning = yield* readTaskWorkspace(callerUserId(caller), taskId);
+    const owning = yield* readTaskWorkspace(yield* memberDb(callerUserId(caller)), taskId);
 
     return Option.isSome(owning) && owning.value === workspace.value;
   });
@@ -1753,7 +1754,7 @@ const branchNeededRefusal = (
 ) =>
   Effect.gen(function* () {
     if (branch !== undefined) return undefined;
-    const task = yield* readTaskHeader(callerUserId(caller), taskId);
+    const task = yield* readTaskHeader(yield* memberDb(callerUserId(caller)), taskId);
 
     if (Option.isNone(task) || task.value.repository === null) return undefined;
     const repository = task.value.repository;
@@ -2909,7 +2910,7 @@ const sectionAsked = (
   taskId: string,
   sectionId: string | null,
 ) =>
-  Effect.map(listTaskSections(userId), (kept) => {
+  Effect.map(Effect.flatMap(memberDb(userId), listTaskSections), (kept) => {
     const section =
       sectionId === null
         ? null
@@ -3093,7 +3094,7 @@ export function runUpdateTask(
 
       if (Result.isFailure(parentNamed)) return agentToolRejected(parentNamed.failure);
       const parentTaskId = parentNamed.success;
-      const read = yield* readTask(userId, taskId);
+      const read = yield* readTask(yield* memberDb(userId), taskId);
 
       if (Option.isNone(read) || read.value.task.workspaceId !== workspace.value) {
         return agentToolRejected(UPDATE_TASK_REFUSAL.NO_TASK);
@@ -3129,7 +3130,7 @@ export function runUpdateTask(
         Object.keys(changes).length === 0
           ? undefined
           : yield* Effect.result(
-              taskChangeAsked(userId, taskId, { ...changes, assignsMover: false }),
+              taskChangeAsked(yield* memberDb(userId), taskId, { ...changes, assignsMover: false }),
             );
 
       if (confirmed !== undefined && Result.isFailure(confirmed)) {
@@ -3146,13 +3147,13 @@ export function runUpdateTask(
       ];
 
       const writing = Effect.gen(function* () {
-        if (locking.length > 0) yield* lockTasksForBlocks(userId, locking);
+        if (locking.length > 0) yield* lockTasksForBlocks(yield* memberDb(userId), locking);
 
         const updated =
           confirmed === undefined
             ? undefined
             : yield* taskChangeWritten(
-                userId,
+                yield* memberDb(userId),
                 taskId,
                 confirmed.success,
                 archiverOf(caller, undefined),
@@ -3168,7 +3169,7 @@ export function runUpdateTask(
         }
 
         if (placing !== undefined && !placing.success.stands) {
-          const placed = yield* writeTaskSections(userId, {
+          const placed = yield* writeTaskSections(yield* memberDb(userId), {
             kind: TASK_SECTION_WRITE.PLACE,
             taskId,
             sectionId: placing.success.section?.id ?? null,
@@ -3182,7 +3183,7 @@ export function runUpdateTask(
         const parented =
           parentTaskId === undefined
             ? undefined
-            : yield* setTaskParent(userId, taskId, parentTaskId);
+            : yield* setTaskParent(yield* memberDb(userId), taskId, parentTaskId);
 
         if (parented !== undefined && Option.isNone(parented)) {
           return yield* new TaskChangeRefused({ words: UPDATE_TASK_REFUSAL.NO_TASK });
@@ -3594,7 +3595,7 @@ export function runListTasks(
         }
 
         const userId = callerUserId(caller);
-        const listed = yield* listTaskOutlines(userId, workspace.value);
+        const listed = yield* listTaskOutlines(yield* memberDb(userId), workspace.value);
         const reach = answerReachOf(callerAgent(caller));
 
         const answerable = yield* answerableTaskIds(
@@ -3613,7 +3614,7 @@ export function runListTasks(
             (assigned === undefined || task.assigneeId === assigneeId),
         );
 
-        const kept = yield* listTaskSections(userId);
+        const kept = yield* listTaskSections(yield* memberDb(userId));
         const sections = kept.sections.filter((section) => section.workspaceId === workspace.value);
         const shelved = new Set(sections.map((section) => section.id));
 
@@ -3626,7 +3627,7 @@ export function runListTasks(
         const { step, name } = yield* workspaceNamingOf(userId, workspace.value);
 
         const pageIds = matching.slice(offset, offset + TASKS_LIST_LIMIT).map((task) => task.id);
-        const page = yield* listTasks(userId, workspace.value, pageIds);
+        const page = yield* listTasks(yield* memberDb(userId), workspace.value, pageIds);
         const followers = yield* followerReadingsOf(userId, pageIds);
 
         const managers = yield* answerableManagersOf(caller, page);
@@ -3849,7 +3850,7 @@ export function runReadPage(
       const { pageId, version, offset = 0 } = asked.success;
 
       const found = yield* readPageById(
-        userId,
+        yield* memberDb(userId),
         pageId,
         version === READ_PAGE_VERSION.NEWEST ? undefined : version,
       );

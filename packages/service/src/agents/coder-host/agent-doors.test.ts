@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type Agent,
   type AgentBriefText,
@@ -19,9 +20,10 @@ import {
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
 import { startMediaCommentThread } from "@repo/database/models/media-comments";
-import { createTask, readTask, saveDescriptionText } from "@repo/database/models/task-store";
+import { readTask, saveDescriptionText } from "@repo/database/models/task-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
+  createTask,
   getTestDB,
   joinWorkspace,
   openManagerAgent,
@@ -115,7 +117,7 @@ const openAgent = (brief?: AgentBriefText) =>
 
 const openThread = (userId: string, taskId: string) =>
   Effect.gen(function* () {
-    yield* saveDescriptionText(userId, taskId, DESCRIPTION_TEXT);
+    yield* saveDescriptionText(yield* memberDb(userId), taskId, DESCRIPTION_TEXT);
     const quote = "Invite a teammate";
     const from = DESCRIPTION_TEXT.indexOf(quote);
 
@@ -152,7 +154,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
           organizationId: elsewhere,
         });
 
-        const before = Option.getOrThrow(yield* readTask(userId, other.id));
+        const before = Option.getOrThrow(yield* readTask(yield* memberDb(userId), other.id));
         const notes = [{ kind: "add", section: "Approach", text: "- Ship it." }];
 
         const unnamed = yield* runAgentEditDescription(
@@ -177,7 +179,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
           status: ACTION_RESULT_STATUS.REJECTED,
           reason: DESCRIPTION_EDIT_REFUSAL.NO_TASK,
         });
-        const after = Option.getOrThrow(yield* readTask(userId, other.id));
+        const after = Option.getOrThrow(yield* readTask(yield* memberDb(userId), other.id));
         assert.equal(after.text, before.text);
       }),
   );
@@ -201,7 +203,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
 
         const look = (taskId: string) =>
           Effect.gen(function* () {
-            const kept = yield* keepDescriptionFileBytes(userId, taskId, picture);
+            const kept = yield* keepDescriptionFileBytes(yield* memberDb(userId), taskId, picture);
             assert.equal(kept.status, DESCRIPTION_ATTACHMENT_KEEP.KEPT);
 
             if (kept.status !== DESCRIPTION_ATTACHMENT_KEEP.KEPT) return assert.fail("no picture");

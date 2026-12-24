@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { type AgentWithoutText, fillAgentTitle } from "@repo/database/models/agent-store";
 import {
   listMessagesPast,
@@ -368,9 +369,9 @@ function titledWithTask(
       const standing = autoTaskStandingName(agent);
 
       if (standing !== undefined) {
-        yield* retitleTaskIf(userId, agent.taskId, standing, title);
+        yield* retitleTaskIf(yield* memberDb(userId), agent.taskId, standing, title);
       } else {
-        yield* nameUntitledTask(userId, agent.taskId, title);
+        yield* nameUntitledTask(yield* memberDb(userId), agent.taskId, title);
       }
     }
 

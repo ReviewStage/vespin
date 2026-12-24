@@ -1,5 +1,6 @@
 import { posix } from "node:path";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readPageById, writePage } from "@repo/database/models/task-pages";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { PAGE_THEME_VARIABLE, PAGE_WIDE_CLASS } from "@repo/features/page-theme";
@@ -208,7 +209,7 @@ function homeNamed(home: PageOwner | null) {
 
 const pageShut = (userId: string, reach: AnswerReach, page: string) =>
   Effect.gen(function* () {
-    const found = yield* readPageById(userId, page, undefined);
+    const found = yield* readPageById(yield* memberDb(userId), page, undefined);
 
     if (Option.isNone(found)) return SHOW_PAGE_REFUSAL.NO_PAGE;
 
