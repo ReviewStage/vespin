@@ -20,8 +20,10 @@ import {
   PREVIEW_STANDING,
 } from "../agents/terminal/agent-sandbox.js";
 import { NOT_RUNNING_HEADER, RELAYED_HEADER } from "../agents/terminal/preview-relay.js";
+import { HostedEnvironment } from "../environment.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { PageLinks, type PageSandbox } from "../pages/page-links.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { previewProxyApp, previewSignInApp } from "./preview-app.js";
 import {
   mintPreviewSession,
@@ -58,6 +60,7 @@ const previewRoute = (sandbox: Layer.Layer<AgentSandbox> = UNASKED_SANDBOX) =>
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       Layer.succeed(PageLinks, { sandbox: SANDBOX }),
+      Layer.succeed(HostedEnvironment, noHostedEnvironment),
       memorySandbox().layer,
     );
 

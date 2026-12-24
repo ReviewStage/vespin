@@ -34,6 +34,7 @@ import {
   STARTING_HEADER,
 } from "../agents/terminal/preview-relay.js";
 import { reachedAgentSession, sandboxOrUpstream } from "../agents/terminal/sandbox-reach.js";
+import type { HostedEnvironment } from "../environment.js";
 import { afterResponse } from "../http/after-response.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
@@ -490,7 +491,11 @@ const passedBack = (request: Request, answered: Response, proxyUrl: string, orig
 };
 
 export interface PreviewProxySeams {
-  readonly sandbox: Layer.Layer<AgentSandbox, never, DatabaseServices | SandboxRegistry>;
+  readonly sandbox: Layer.Layer<
+    AgentSandbox,
+    never,
+    DatabaseServices | HostedEnvironment | SandboxRegistry
+  >;
 }
 
 const proxyEndpoint = (seams: PreviewProxySeams) =>
@@ -581,7 +586,7 @@ const upstreamOf = (seams: PreviewProxySeams, name: PreviewName, member: Preview
   Effect.gen(function* (): Effect.fn.Return<
     PreviewUpstream,
     HostedRefusal,
-    DatabaseServices | SandboxRegistry
+    DatabaseServices | HostedEnvironment | SandboxRegistry
   > {
     if (!(yield* namesTokenAgent(name, member))) {
       return { status: HOSTED_HTTP_STATUS.UNAUTHORIZED };
@@ -614,7 +619,7 @@ const upstreamOf = (seams: PreviewProxySeams, name: PreviewName, member: Preview
 
 export const previewUpstreams = (seams: PreviewProxySeams) =>
   Effect.map(
-    Effect.context<DatabaseServices | SandboxRegistry>(),
+    Effect.context<DatabaseServices | HostedEnvironment | SandboxRegistry>(),
     (context) =>
       (name: PreviewName, member: PreviewMember): Effect.Effect<PreviewUpstream> =>
         Effect.provideContext(upstreamOf(seams, name, member), context),
@@ -622,6 +627,6 @@ export const previewUpstreams = (seams: PreviewProxySeams) =>
 
 export function previewProxyApp(
   seams: PreviewProxySeams,
-): WebRoutes<DatabaseServices | PageLinks | SandboxRegistry> {
+): WebRoutes<DatabaseServices | HostedEnvironment | PageLinks | SandboxRegistry> {
   return HttpRouter.add(ANY_METHOD, ANY_PATH, hostedRefusing(refusedAsPage(proxyEndpoint(seams))));
 }

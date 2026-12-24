@@ -3,6 +3,7 @@ import type { InboxSetupAsk } from "@repo/features/inbox-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
 import type { Effect } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
+import type { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
 import type { HostedRefusal } from "../http/http-effect.js";
 import type { IntegrationConnect } from "../integrations/integration-connect.js";
@@ -19,6 +20,7 @@ interface SetupConfirmReach {
 type SetupConfirmServices =
   | DatabaseServices
   | GitHubApp
+  | HostedEnvironment
   | HttpClient.HttpClient
   | ModelCatalog
   | SandboxRegistry

@@ -3,7 +3,7 @@ import { HOSTED_SERVICE_PATH } from "@repo/features";
 import { Config, Effect, Option, Redacted, Schema } from "effect";
 import { AUTH_SECRET_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { signToken, verifyToken } from "../auth/signed-token.js";
-import { deploymentOrigin } from "../deployment-origin.js";
+import { HostedEnvironment } from "../environment.js";
 
 export const GIT_CREDENTIAL_PATH = HOSTED_SERVICE_PATH.GIT_CREDENTIAL;
 
@@ -88,9 +88,11 @@ export function boxGitProxyClaims(
   return Option.getOrUndefined(Schema.decodeUnknownOption(BoxClaimsJson)(claims));
 }
 
-export const boxGitCredential = (claims: BoxClaims): Effect.Effect<BoxGitCredential | undefined> =>
+export const boxGitCredential = (
+  claims: BoxClaims,
+): Effect.Effect<BoxGitCredential | undefined, never, HostedEnvironment> =>
   Effect.gen(function* () {
-    const origin = deploymentOrigin();
+    const { deploymentOrigin: origin } = yield* HostedEnvironment;
     const key = yield* boxGitCredentialKey;
 
     if (origin === undefined || Option.isNone(key)) {

@@ -33,7 +33,9 @@ import { temporaryDirectory } from "@repo/wire/testing";
 import { DateTime, Effect, Layer, Option, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { type TestContext, vi } from "vitest";
+import { HostedEnvironment } from "../../environment.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
+import { noHostedEnvironment } from "../../testing/hosted-environment.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
 import { AgentImage } from "../coder-host/agent-image.js";
 import { boxGitCredentialClaims, boxGitCredentialKey } from "../sandbox-git-credential-token.js";
@@ -74,6 +76,7 @@ function standing(
   listExit = 0,
   shellCheckExit: number = TMUX_EXIT.NO_SESSION,
   setupRoot?: string,
+  environment = LOCAL_AGENT_ENVIRONMENT,
 ) {
   const sandbox = memorySandbox({
     run: ({ ask }) => {
@@ -107,11 +110,7 @@ function standing(
 
   const layer = Layer.provide(
     agentSandboxLayer,
-    Layer.mergeAll(
-      LOCAL_AGENT_ENVIRONMENT,
-      Layer.succeed(AgentImage, FIXTURE_IMAGE),
-      sandbox.layer,
-    ),
+    Layer.mergeAll(environment, Layer.succeed(AgentImage, FIXTURE_IMAGE), sandbox.layer),
   );
 
   return { layer, state: sandbox.state, sandbox };
@@ -316,6 +315,11 @@ const seededSetupRoot = (t: TestContext) =>
 
 const DEPLOYMENT = { ORIGIN: "https://app.test", SECRET: "terminal-secret-fixture" } as const;
 
+const DEPLOYMENT_ENVIRONMENT = Layer.succeed(HostedEnvironment, {
+  ...noHostedEnvironment,
+  deploymentOrigin: DEPLOYMENT.ORIGIN,
+});
+
 function writtenFiles(api: ReturnType<typeof standing>) {
   const decoder = new TextDecoder();
 
@@ -329,10 +333,18 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
     "the terminal's gh is signed in with the token, its git asks the service with a token naming this session's box, and the retired token files are gone",
     (t) =>
       Effect.gen(function* () {
-        vi.stubEnv("APP_DEPLOYMENT_ORIGIN", DEPLOYMENT.ORIGIN);
         vi.stubEnv("BETTER_AUTH_SECRET", DEPLOYMENT.SECRET);
         const root = yield* seededSetupRoot(t);
-        const api = standing(SANDBOX_STATUS.RUNNING, [], 0, TMUX_EXIT.NO_SESSION, root);
+
+        const api = standing(
+          SANDBOX_STATUS.RUNNING,
+          [],
+          0,
+          TMUX_EXIT.NO_SESSION,
+          root,
+          DEPLOYMENT_ENVIRONMENT,
+        );
+
         const running = yield* recordedRunning;
 
         yield* Effect.flatMap(AgentSandbox, (sandbox) =>

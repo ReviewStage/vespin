@@ -70,3 +70,25 @@ test("a Preview's stand-in API keys are read on a Preview alone, and production 
     assert.equal(elsewhere.onPreview, false, String(deployment));
   }
 });
+
+test("the deployment's origin is the named one, else production's own host in production, else the deployment's host", async () => {
+  const hosts = {
+    APP_DEPLOYMENT_ORIGIN: undefined,
+    VERCEL_PROJECT_PRODUCTION_URL: "app.test",
+    VERCEL_URL: "build.app.test",
+  };
+
+  for (const [variables, origin] of [
+    [
+      { APP_DEPLOYMENT_ORIGIN: " http://named.test ", VERCEL_ENV: "production" },
+      "http://named.test",
+    ],
+    [{ APP_DEPLOYMENT_ORIGIN: " ", VERCEL_ENV: "production" }, "https://app.test"],
+    [{ VERCEL_ENV: "production", VERCEL_PROJECT_PRODUCTION_URL: "" }, "https://build.app.test"],
+    [{ VERCEL_ENV: "preview" }, "https://build.app.test"],
+    [{ VERCEL_ENV: undefined, VERCEL_URL: undefined }, undefined],
+  ] as const) {
+    const environment = await environmentOver({ ...hosts, ...variables });
+    assert.equal(environment.deploymentOrigin, origin, JSON.stringify(variables));
+  }
+});

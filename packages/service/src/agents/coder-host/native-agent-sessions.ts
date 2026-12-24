@@ -13,7 +13,7 @@ import { TOOL_GATEWAY } from "@repo/features/agent-tools";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
 import { githubWakesOffFrom, workingStyleFrom } from "@repo/settings";
 import { Effect, Layer, Option } from "effect";
-import { deploymentOrigin } from "../../deployment-origin.js";
+import { HostedEnvironment } from "../../environment.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import {
   type ConnectionDoorServices,
@@ -53,7 +53,6 @@ import { NativeAgentSessions } from "./runtime-sessions.js";
 
 export interface NativeAgentSessionsOptions {
   readonly run: SandboxRunner;
-  readonly origin?: () => string | undefined;
 }
 
 const agentTaskNumber = (userId: string, agent: Agent) =>
@@ -226,7 +225,7 @@ export function nativeAgentSessionsLayer(
     NativeAgentSessions,
     Effect.gen(function* () {
       const context = yield* Effect.context<RunnerServices | ConnectionDoorServices>();
-      const originOf = options.origin ?? deploymentOrigin;
+      const { deploymentOrigin: origin } = yield* HostedEnvironment;
 
       const optionsFor = (
         account: string,
@@ -265,8 +264,6 @@ export function nativeAgentSessionsLayer(
 
       return {
         sessions: (runtime, account) => {
-          const origin = originOf();
-
           if (origin === undefined) return Option.none();
           const options = optionsFor(account, origin, runtime);
 

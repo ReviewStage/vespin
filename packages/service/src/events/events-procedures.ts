@@ -5,7 +5,7 @@ import { text as trimmedText, type UnparsedWireValue } from "../core.js";
 import { HostedEnvironment } from "../environment.js";
 import { HOSTED_REFUSAL, type UserIdResolver } from "../http/http-effect.js";
 import { accountMiddleware, type HostedContext, hosted } from "../orpc/base.js";
-import { DEPLOYMENT_VARIABLE, type EventsOptions, recordEvents } from "./events.js";
+import { type EventsOptions, recordEvents } from "./events.js";
 
 export interface EventsProcedureSeams {
   resolveUserId: UserIdResolver;
@@ -26,7 +26,7 @@ const recordingConfigured = middlewareGen<HostedContext, { recording: EventsOpti
 
   const recording: EventsOptions = {
     projectApiKey,
-    deployment: process.env[DEPLOYMENT_VARIABLE],
+    deployment: environment.deployment,
     readPerson: readAccountPerson,
   };
 

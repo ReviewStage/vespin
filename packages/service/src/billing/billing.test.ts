@@ -36,9 +36,11 @@ import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { eq, inArray } from "drizzle-orm";
 import { Effect, Layer, Redacted } from "effect";
 import { TestClock } from "effect/testing";
-import { afterEach, expect, vi } from "vitest";
+import { expect } from "vitest";
+import { HostedEnvironment } from "../environment.js";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import {
   billingActivity,
   billingBreakdown,
@@ -52,6 +54,11 @@ import {
 import { BillingEnvironment, type BillingEnvironmentValues } from "./billing-environment.js";
 
 const ORIGIN = "https://vespin.test";
+
+const HOSTED = Layer.succeed(HostedEnvironment, {
+  ...noHostedEnvironment,
+  deploymentOrigin: ORIGIN,
+});
 
 interface SentToStripe {
   readonly path: string;
@@ -124,20 +131,15 @@ function sessionCharge(
   };
 }
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
-
 it.layer(getTestDB())("a workspace's billing", (it) => {
   it.effect(
     "opens Checkout in setup mode, and once set up opens the Portal on the workspace's customer",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("APP_DEPLOYMENT_ORIGIN", ORIGIN);
         const owner = yield* openAccount;
         const acme = yield* openWorkspace(owner);
         const fake = stripe();
-        const services = Layer.merge(fake.layer, environment(true));
+        const services = Layer.mergeAll(fake.layer, environment(true), HOSTED);
 
         assert.deepEqual(
           yield* billingPortal(owner, acme).pipe(Effect.provide(services), Effect.flip),
@@ -177,7 +179,6 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
 
   it.effect("refuses an outsider and a member who is no owner or admin, and calls no Stripe", () =>
     Effect.gen(function* () {
-      vi.stubEnv("APP_DEPLOYMENT_ORIGIN", ORIGIN);
       const owner = yield* openAccount;
       const member = yield* openAccount;
       const outsider = yield* openAccount;
@@ -186,7 +187,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
       yield* recordMetronomeCustomer(acme, `customer-${acme}`);
       yield* recordStripeCustomer(acme, `cus_${randomUUID()}`);
       const fake = stripe();
-      const services = Layer.merge(fake.layer, environment(true));
+      const services = Layer.mergeAll(fake.layer, environment(true), HOSTED);
 
       for (const [caller, refusal] of [
         [outsider, HOSTED_REFUSAL.NOT_FOUND],

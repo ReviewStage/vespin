@@ -459,7 +459,7 @@ const rerunOnWake = (api: SandboxService, sessionId: string, woken: ListedSandbo
 
 function agentSandboxOver(
   api: SandboxService,
-  context: Context.Context<DatabaseServices | SandboxRegistry>,
+  context: Context.Context<DatabaseServices | HostedEnvironment | SandboxRegistry>,
   image: AgentImageService,
 ): AgentSandboxService {
   const standing = (sessionId: string) =>
@@ -830,7 +830,7 @@ function agentSandboxOver(
 }
 
 function agentSandboxPlaced(
-  context: Context.Context<DatabaseServices | SandboxRegistry>,
+  context: Context.Context<DatabaseServices | HostedEnvironment | SandboxRegistry>,
   image: AgentImageService,
 ): AgentSandboxService {
   const on = <A, E>(
@@ -871,12 +871,12 @@ function agentSandboxPlaced(
 export const agentSandboxLayer: Layer.Layer<
   AgentSandbox,
   never,
-  DatabaseServices | AgentImage | SandboxRegistry
+  DatabaseServices | AgentImage | HostedEnvironment | SandboxRegistry
 > = Layer.effect(
   AgentSandbox,
   Effect.gen(function* () {
     return agentSandboxPlaced(
-      yield* Effect.context<DatabaseServices | SandboxRegistry>(),
+      yield* Effect.context<DatabaseServices | HostedEnvironment | SandboxRegistry>(),
       yield* AgentImage,
     );
   }),

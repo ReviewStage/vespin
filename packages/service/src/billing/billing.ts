@@ -49,7 +49,7 @@ import { Clock, Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { answeredWorkspace, managedWorkspace } from "../accounts/workspace-access.js";
 import { costOfTurns } from "../agents/coder-host/usage.js";
-import { deploymentOrigin } from "../deployment-origin.js";
+import { HostedEnvironment } from "../environment.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -72,7 +72,7 @@ function upstreamRefusal(failure: StripeCallFailed) {
 
 const liveStripe = Effect.fn("web/liveStripe")(function* () {
   const { live, stripeSecretKey } = yield* BillingEnvironment;
-  const origin = deploymentOrigin();
+  const { deploymentOrigin: origin } = yield* HostedEnvironment;
 
   if (!live || stripeSecretKey === undefined || origin === undefined) {
     return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
@@ -647,7 +647,7 @@ export const billingSetup = Effect.fn("web/billingSetup")(function* (
 ): Effect.fn.Return<
   BillingSessionAnswer,
   HostedRefusal,
-  DatabaseServices | BillingEnvironment | HttpClient.HttpClient
+  DatabaseServices | BillingEnvironment | HostedEnvironment | HttpClient.HttpClient
 > {
   const workspace = yield* managedWorkspace(userId, workspaceId);
   const stripe = yield* liveStripe();
@@ -671,7 +671,7 @@ export const billingPortal = Effect.fn("web/billingPortal")(function* (
 ): Effect.fn.Return<
   BillingSessionAnswer,
   HostedRefusal,
-  DatabaseServices | BillingEnvironment | HttpClient.HttpClient
+  DatabaseServices | BillingEnvironment | HostedEnvironment | HttpClient.HttpClient
 > {
   const workspace = yield* managedWorkspace(userId, workspaceId);
   const stripe = yield* liveStripe();

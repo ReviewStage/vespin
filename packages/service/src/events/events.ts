@@ -39,8 +39,6 @@ const ENVIRONMENT_PROPERTY = "environment";
 
 const UNNAMED_DEPLOYMENT = "development";
 
-export const DEPLOYMENT_VARIABLE = "VERCEL_ENV";
-
 const RATE_LIMIT = {
   WINDOW_MS: 60_000,
   MAX_EVENTS_PER_WINDOW: 120,

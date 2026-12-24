@@ -45,7 +45,7 @@ import {
   type PosthogPerson,
   postBatchEffect,
 } from "../providers/posthog.js";
-import { DEPLOYMENT_VARIABLE, deploymentNamed, WORKSPACE_GROUP_TYPE } from "./events.js";
+import { deploymentNamed, WORKSPACE_GROUP_TYPE } from "./events.js";
 
 export const SERVER_EVENT = {
   TASK_CREATE: "task:create",
@@ -626,7 +626,7 @@ const productAnalyticsOfEnvironment = Layer.effect(
     }
 
     const host = environment.posthogIngestHost;
-    const deployment = deploymentNamed(process.env[DEPLOYMENT_VARIABLE]);
+    const deployment = deploymentNamed(environment.deployment);
     const named = new Map<string, number>();
 
     const post = (items: readonly PosthogBatchItem[]) =>

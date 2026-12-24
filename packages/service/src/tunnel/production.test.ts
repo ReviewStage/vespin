@@ -17,8 +17,10 @@ import { eq } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { AgentImage } from "../agents/coder-host/agent-image.js";
+import { HostedEnvironment } from "../environment.js";
 import { fixtureAgentImage } from "../testing/agent-image-fake.js";
 import { openGithubUser, openTokenMember } from "../testing/github-app-fake.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { tunnelDependencies } from "./production.js";
 
 const REPOSITORY = "acme/api";
@@ -27,6 +29,7 @@ const SUITE = Layer.mergeAll(
   getTestDB(),
   memorySandbox().layer,
   FetchHttpClient.layer,
+  Layer.succeed(HostedEnvironment, noHostedEnvironment),
   Layer.succeed(AgentImage, {
     ...fixtureAgentImage(),
   }),
