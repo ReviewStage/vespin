@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useContext, useState } from "react";
+import { createContext, type ReactNode, useContext } from "react";
 import { LOOP_FRAMES, useLoopFramesLoaded } from "../motion/loop-frames.js";
 
 const VIEW_BOX = "0 0 16 16";
@@ -40,39 +40,13 @@ function Rays(): React.JSX.Element {
   );
 }
 
-function DrawnCheck(): React.JSX.Element {
-  return (
-    <svg
-      className="ui-working-mark-check absolute inset-0 size-full"
-      viewBox={VIEW_BOX}
-      aria-hidden="true"
-    >
-      <path
-        d="M3.5 8.4 6.6 11.3 12.5 4.9"
-        pathLength={1}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-export function WorkingMark({ done = false }: { done?: boolean }): React.JSX.Element {
-  const [worked, setWorked] = useState(!done);
-
-  if (!done && !worked) setWorked(true);
-
+export function WorkingMark(): React.JSX.Element {
   return (
     <span
       className="ui-working-mark relative inline-block size-working-mark flex-none align-middle"
-      data-settled={done && worked ? "" : undefined}
       aria-hidden="true"
     >
-      {worked ? <Rays /> : null}
-      {done ? <DrawnCheck /> : null}
+      <Rays />
     </span>
   );
 }

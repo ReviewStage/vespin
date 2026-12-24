@@ -13,14 +13,13 @@ import {
   cn,
   NOTE_LINE_LOOK,
   NoteLine,
+  ThinkingLoader,
   TIME_LOOK,
   Time,
   Tooltip,
   useAnnounce,
   useMinute,
   useSecond,
-  WORKING_LABEL_STATE,
-  WorkingLabel,
 } from "@repo/ui";
 import type { ReactNode } from "react";
 import { TurnCard } from "./turn-card.js";
@@ -100,20 +99,32 @@ export function WorkingLine({
   const end =
     after === undefined && startedAt === undefined ? undefined : (
       <>
-        {after === undefined ? null : <> {after}</>}
-        {startedAt === undefined ? null : <WorkingTime startedAt={startedAt} />}
+        {after}
+        {startedAt === undefined ? null : (
+          <WorkingTime
+            startedAt={startedAt}
+            className={waiting || after !== undefined ? "ml-item-gap" : ""}
+          />
+        )}
       </>
     );
 
   return (
     <NoteLine look={NOTE_LINE_LOOK.INSET} selectable data-working="">
-      <WorkingLabel
-        state={waiting ? WORKING_LABEL_STATE.WAITING : WORKING_LABEL_STATE.WORKING}
-        marked={marked}
-        end={end}
-      >
-        {after === undefined ? words : words.trimEnd()}
-      </WorkingLabel>
+      {waiting ? (
+        <>
+          {words}
+          {end}
+        </>
+      ) : (
+        <ThinkingLoader
+          phases={[after === undefined ? words : words.trimEnd()]}
+          size="sm"
+          variant="plain"
+          icon={marked}
+          end={end}
+        />
+      )}
     </NoteLine>
   );
 }

@@ -1,0 +1,232 @@
+@layer components {
+  .ui-thinking-loader {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ui-thinking-loader-gap);
+    box-sizing: border-box;
+    height: var(--ui-thinking-loader-height);
+    padding: var(--ui-thinking-loader-inset);
+    color: var(--ui-color-text-soft);
+    font-size: var(--ui-thinking-loader-font);
+    font-weight: var(--ui-thinking-loader-weight);
+    line-height: 1;
+    letter-spacing: var(--ui-thinking-loader-tracking);
+    max-width: 100%;
+    min-width: 0;
+    vertical-align: middle;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .ui-thinking-loader[data-size="sm"] {
+    --ui-thinking-loader-height: var(--ui-thinking-loader-small-height);
+    --ui-thinking-loader-font: var(--ui-thinking-loader-small-font);
+    --ui-thinking-loader-icon: var(--ui-thinking-loader-small-icon);
+    --ui-thinking-loader-gap: var(--ui-thinking-loader-small-gap);
+    --ui-thinking-loader-inset: var(--ui-thinking-loader-small-inset);
+  }
+
+  .ui-thinking-loader[data-variant="plain"] {
+    padding: 0;
+  }
+
+  .ui-thinking-loader[data-variant="pill"] {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .ui-thinking-loader[data-variant="pill"]::before,
+  .ui-thinking-loader[data-variant="pill"]::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    border-radius: var(--ui-radius-full);
+    background: var(--ui-color-surface);
+    box-shadow: var(--ui-thinking-loader-shadow);
+  }
+
+  .ui-thinking-loader[data-variant="pill"]::before {
+    inset-inline-end: calc(-1 * var(--ui-thinking-loader-shed, 0px));
+  }
+
+  .ui-thinking-loader[data-variant="pill"]::after {
+    opacity: 0;
+    clip-path: inset(-4px -4px -4px calc(100% - var(--ui-thinking-loader-height) / 2));
+  }
+
+  .ui-thinking-loader__icon {
+    position: relative;
+    flex: none;
+    width: var(--ui-thinking-loader-icon);
+    height: var(--ui-thinking-loader-icon);
+    color: var(--ui-color-text);
+  }
+
+  .ui-thinking-loader__icon svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    transition:
+      opacity var(--ui-duration-pane),
+      transform var(--ui-thinking-loader-swap) var(--ui-motion-settle);
+  }
+
+  .ui-thinking-loader__spinner line {
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    opacity: 0.6;
+  }
+
+  .ui-thinking-loader__check {
+    opacity: 0;
+    transform: scale(0.6);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .ui-thinking-loader__check path {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+  }
+
+  .ui-thinking-loader__icon[data-done] .ui-thinking-loader__spinner {
+    opacity: 0;
+    transform: scale(0.6) rotate(-45deg);
+  }
+
+  .ui-thinking-loader__icon[data-done] .ui-thinking-loader__check {
+    opacity: 1;
+    transform: none;
+  }
+
+  .ui-thinking-loader__icon[data-done] .ui-thinking-loader__check path {
+    animation: ui-thinking-loader-draw var(--ui-thinking-loader-draw) var(--ui-motion-settle)
+      var(--ui-thinking-loader-draw-delay) forwards;
+  }
+
+  .ui-thinking-loader__text {
+    position: relative;
+    display: block;
+    min-width: 0;
+    height: 1.3em;
+    clip-path: inset(0);
+  }
+
+  .ui-thinking-loader__label {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    line-height: 1.3em;
+    white-space: nowrap;
+  }
+
+  .ui-thinking-loader[data-done] .ui-thinking-loader__label {
+    color: var(--ui-color-text);
+  }
+
+  .ui-thinking-loader__label--in {
+    animation: ui-thinking-loader-in var(--ui-duration-shape) var(--ui-motion-settle) both;
+  }
+
+  .ui-thinking-loader__label--out {
+    position: absolute;
+    top: 0;
+    left: 0;
+    animation: ui-thinking-loader-out var(--ui-thinking-loader-leave) var(--ui-motion-settle) both;
+  }
+
+  .ui-thinking-loader__end {
+    flex: none;
+    line-height: 1.3em;
+    white-space: pre;
+  }
+
+  @container style(--ui-loop-motion: running) {
+    .ui-thinking-loader__spinner line {
+      opacity: 0.18;
+      animation: ui-thinking-loader-ray 800ms linear infinite;
+      animation-play-state: var(--ui-loop-motion);
+    }
+
+    .ui-thinking-loader__shine::after {
+      content: attr(data-text) / "";
+      position: absolute;
+      inset: 0;
+      white-space: nowrap;
+      color: transparent;
+      background:
+        linear-gradient(
+          90deg,
+          transparent 38%,
+          var(--ui-thinking-loader-shine) 50%,
+          transparent 62%
+        )
+        100% 0 / 300% 100% no-repeat;
+      -webkit-background-clip: text;
+      background-clip: text;
+      animation: ui-thinking-loader-sweep 1.8s linear infinite;
+      animation-play-state: var(--ui-loop-motion);
+      pointer-events: none;
+    }
+  }
+
+  @keyframes ui-thinking-loader-ray {
+    0% {
+      opacity: 1;
+    }
+
+    100% {
+      opacity: 0.18;
+    }
+  }
+
+  @keyframes ui-thinking-loader-in {
+    from {
+      opacity: 0;
+      transform: translateY(70%);
+      filter: blur(3px);
+    }
+
+    to {
+      opacity: 1;
+      transform: none;
+      filter: none;
+    }
+  }
+
+  @keyframes ui-thinking-loader-out {
+    from {
+      opacity: 1;
+      transform: none;
+      filter: none;
+    }
+
+    to {
+      opacity: 0;
+      transform: translateY(-70%);
+      filter: blur(3px);
+    }
+  }
+
+  @keyframes ui-thinking-loader-draw {
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+
+  @keyframes ui-thinking-loader-sweep {
+    from {
+      background-position: 100% 0;
+    }
+
+    to {
+      background-position: 0% 0;
+    }
+  }
+}

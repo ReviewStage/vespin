@@ -11,9 +11,9 @@ import {
   TEXT_FIELD_TYPE,
   TextField,
 } from "../text-field/text-field.js";
+import { ThinkingLoaderIcon } from "../thinking-loader/thinking-loader.js";
 import { Tooltip } from "../tooltip/hint.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
-import { WorkingMark } from "../working-mark/working-mark.js";
 
 const SAVED_MASK = "••••••••••••";
 
@@ -117,7 +117,7 @@ export function SecretField({
                   className="inline-grid size-6 place-items-center text-foreground"
                   role="status"
                 >
-                  {accepted || checkingSettled ? <WorkingMark done={accepted} /> : null}
+                  {accepted || checkingSettled ? <ThinkingLoaderIcon done={accepted} /> : null}
                   <VisuallyHidden>{statusLabel}</VisuallyHidden>
                 </span>
               ) : typed ? (

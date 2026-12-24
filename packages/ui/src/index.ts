@@ -530,6 +530,11 @@ export * from "./components/text-link/text-link.js";
 
 export * from "./components/text-popover/text-popover.js";
 
+export {
+  ThinkingLoader,
+  type ThinkingLoaderProps,
+} from "./components/thinking-loader/thinking-loader.js";
+
 export * from "./components/thumb-strip/thumb-strip.js";
 
 export * from "./components/tile-column/tile-column.js";
@@ -581,8 +586,6 @@ export * from "./components/voice-call/voice-call.js";
 export * from "./components/waiting-line/waiting-line.js";
 
 export * from "./components/working-count/working-count.js";
-
-export * from "./components/working-label/working-label.js";
 
 export * from "./components/working-mark/working-mark.js";
 
