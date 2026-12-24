@@ -175,7 +175,7 @@
   }
   .ui-number-input__step {
     display: grid;
-    grid-template-columns: 100%;
+    grid-template-columns: minmax(0, 1fr);
     place-items: center;
     position: relative;
     width: calc(var(--h) - 10px);
@@ -185,7 +185,7 @@
     margin: 0;
     padding: 0;
     border: 0;
-    border-radius: calc(var(--radius) - 4px);
+    border-radius: calc(var(--radius) - var(--ui-space-4));
     background: transparent;
     color: var(--ui-number-input-subtle);
     cursor: var(--ui-cursor-press);
