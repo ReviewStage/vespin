@@ -1,6 +1,11 @@
 import { AGENT_ATTACHMENT_TYPE, type AgentAttachment } from "@repo/features/agent-wire";
 import { CLIENT_PLATFORM } from "@repo/features/client-identity";
-import { type ShareChat, shareChatsRead } from "@repo/features/ios-share-chats";
+import {
+  type ShareChat,
+  type ShareThreads,
+  shareChatsRead,
+  withShareThread,
+} from "@repo/features/ios-share-chats";
 import {
   keptShare,
   SHARE_EXTENSION_WORDS,
@@ -11,8 +16,12 @@ import {
   shareKeptNote,
 } from "@repo/features/ios-share-extension";
 import { freshShareDestinations, type ShareReader } from "@repo/features/ios-share-live";
-import { SHARE_PAGE_WORDS } from "@repo/features/ios-share-page-model";
-import { shareSendOf } from "@repo/features/ios-share-send";
+import {
+  SHARE_PAGE_WORDS,
+  type ShareOpenThread,
+  type SharePicked,
+} from "@repo/features/ios-share-page-model";
+import { shareSendKeys, shareSendOf } from "@repo/features/ios-share-send";
 import {
   managerSuggestionDonationOf,
   SHARE_DESTINATION_KIND,
@@ -26,7 +35,10 @@ import {
 } from "@repo/features/ios-share-wire";
 import type { ManagerChatReactionPress } from "@repo/features/manager-chat-live";
 import {
+  BUZZ,
+  buzz,
   type ComposerPills,
+  CopyWordsProvider,
   type PillFieldHandle,
   ReadLinkStandingsProvider,
 } from "@repo/ui-native/share-sheet";
@@ -41,8 +53,9 @@ import {
   linkStandingFromExtension,
   reactFromExtension,
   sendFromExtension,
+  threadFromExtension,
 } from "./share-extension-send.js";
-import { SharePage } from "./share-page.js";
+import { SharePage, type SharePageBarProps } from "./share-page.js";
 
 const PAGE_PHASE = {
   READING: "reading",
@@ -53,12 +66,25 @@ const PAGE_PHASE = {
 
 type PagePhase = (typeof PAGE_PHASE)[keyof typeof PAGE_PHASE];
 
-function ExtensionBar() {
+function ExtensionBar({ title, onBack }: SharePageBarProps) {
   useEffect(() => {
-    void shareExtensionModule.setBar(SHARE_PAGE_WORDS.TITLE, SHARE_PAGE_WORDS.CANCEL);
-  }, []);
+    void shareExtensionModule.setBar(
+      title,
+      SHARE_PAGE_WORDS.CANCEL,
+      onBack === undefined ? null : SHARE_PAGE_WORDS.BACK,
+    );
+
+    if (onBack === undefined) return undefined;
+    const pressed = shareExtensionModule.addListener("onBack", onBack);
+
+    return () => pressed.remove();
+  }, [title, onBack]);
 
   return null;
+}
+
+function copyWords(words: string) {
+  void shareExtensionModule.copyWords(words).then(() => buzz(BUZZ.LIGHT));
 }
 
 function followBarRoom(moved: () => void) {
@@ -148,6 +174,32 @@ function useLiveChats(snapshot: ShareSnapshotRead | undefined) {
   return { live, failed, read };
 }
 
+const NO_THREADS: ShareThreads = new Map();
+
+function useLiveThreads(snapshot: ShareSnapshotRead | undefined) {
+  const [threads, setThreads] = useState(NO_THREADS);
+
+  const read = useCallback(
+    (thread: ShareOpenThread) => {
+      if (snapshot === undefined) return;
+      setThreads((was) => withShareThread(was, thread, (held) => ({ ...held, failed: false })));
+
+      void threadFromExtension(thread, readerOf(snapshot))
+        .catch(() => undefined)
+        .then((answer) =>
+          setThreads((was) =>
+            withShareThread(was, thread, (held) =>
+              answer === undefined ? { ...held, failed: true } : { read: answer, failed: false },
+            ),
+          ),
+        );
+    },
+    [snapshot],
+  );
+
+  return { threads, read };
+}
+
 function useSharedPills(pictures: readonly SharedPicture[]): ComposerPills {
   const field = useRef<PillFieldHandle>(null);
 
@@ -167,6 +219,7 @@ export function ShareExtensionPage() {
   const [destinations, setDestinations] = useState<ShareDestinations | undefined>(undefined);
   const [kept, setKept] = useState(NO_CHATS);
   const { live, failed, read: readChat } = useLiveChats(snapshot);
+  const { threads, read: readThread } = useLiveThreads(snapshot);
   const chats = useMemo(() => new Map([...kept, ...live]), [kept, live]);
   const readStanding = useMemo(() => standingReaderOf(snapshot), [snapshot]);
   const pickedId = useRef<string | undefined>(undefined);
@@ -176,9 +229,7 @@ export function ShareExtensionPage() {
   const [phase, setPhase] = useState<PagePhase>(PAGE_PHASE.READING);
   const [note, setNote] = useState<string | undefined>(undefined);
 
-  const [firstKeyed] = useState(() => ({ words: "", keys: new Map<string, string>() }));
-
-  const keyed = useRef(firstKeyed);
+  const [keyOf] = useState(() => shareSendKeys(randomUUID));
 
   const pills = useSharedPills(shared.pictures);
   const barRoom = useSyncExternalStore(followBarRoom, barRoomNow);
@@ -240,27 +291,19 @@ export function ShareExtensionPage() {
   }, [snapshot]);
 
   const onPicked = useCallback(
-    (place: Pick<ShareDestination, "id" | "kind"> | undefined) => {
-      pickedId.current = place?.id;
+    (picked: SharePicked | undefined) => {
+      pickedId.current = picked?.id;
 
-      if (place !== undefined) readChat(place);
+      if (picked === undefined) return;
+
+      if (picked.thread === undefined) readChat(picked);
+      else readThread({ to: picked.id, root: picked.thread });
     },
-    [readChat],
+    [readChat, readThread],
   );
 
-  const keyOf = (to: string) => {
-    const kept = keyed.current.keys.get(to) ?? randomUUID();
-    keyed.current.keys.set(to, kept);
-
-    return kept;
-  };
-
-  const send = async (to: string, sent: string) => {
+  const send = async (to: string, sent: string, thread: string | undefined) => {
     if (snapshot === undefined) return;
-
-    if (sent.trim() !== keyed.current.words.trim()) {
-      keyed.current = { words: sent, keys: new Map() };
-    }
 
     const pictures = sharedPicturesIn(sent, shared.pictures);
     const attachments = await attachmentsOf(pictures);
@@ -278,10 +321,11 @@ export function ShareExtensionPage() {
 
     const sending = shareSendOf({
       to,
+      thread,
       rows: all,
       text: sent,
       attachments,
-      keyOf,
+      keyOf: (place) => keyOf(sent, { to: place, thread }),
     });
 
     if (sending === undefined) {
@@ -331,7 +375,8 @@ export function ShareExtensionPage() {
         ? undefined
         : { pictures: SHARE_DRAFT_PICTURE_FILES.slice(0, share.pictures.length) }),
       destinations: [to],
-      keys: { [to]: keyOf(to) },
+      keys: { [to]: keyOf(sent, { to, thread }) },
+      ...(thread === undefined ? undefined : { thread }),
       keptAt: Date.now(),
     });
 
@@ -352,11 +397,11 @@ export function ShareExtensionPage() {
     return reactFromExtension(agentId, press, token, serviceOf(snapshot)).catch(() => false);
   };
 
-  const onSend = (to: string, sent: string) => {
+  const onSend = (to: string, sent: string, thread: string | undefined) => {
     if (phase !== PAGE_PHASE.READY || snapshot === undefined) return false;
     setPhase(PAGE_PHASE.SENDING);
     setNote(undefined);
-    void send(to, sent).catch(() => {
+    void send(to, sent, thread).catch(() => {
       setNote(SHARE_EXTENSION_WORDS.NOT_KEPT);
       setPhase(PAGE_PHASE.READY);
     });
@@ -366,28 +411,32 @@ export function ShareExtensionPage() {
 
   return (
     <ReadLinkStandingsProvider read={readStanding}>
-      <SharePage
-        Bar={ExtensionBar}
-        barRoom={barRoom}
-        destinations={destinations}
-        chats={chats}
-        failedChats={failed}
-        onPicked={onPicked}
-        readerId={snapshot?.accountId}
-        pictureOf={pictureOf}
-        onReact={onReact}
-        words={words}
-        onWords={setWords}
-        pills={pills}
-        holdsPictures={sharedPicturesIn(words, shared.pictures).length > 0}
-        opening={phase === PAGE_PHASE.READING}
-        initialPicks={suggestedPick === undefined ? undefined : [suggestedPick]}
-        held={phase !== PAGE_PHASE.READY || snapshot === undefined}
-        sending={phase === PAGE_PHASE.SENDING}
-        note={note}
-        onSend={onSend}
-        onCancel={() => undefined}
-      />
+      <CopyWordsProvider copyWords={copyWords}>
+        <SharePage
+          Bar={ExtensionBar}
+          barRoom={barRoom}
+          destinations={destinations}
+          chats={chats}
+          failedChats={failed}
+          threadOf={(to, root) => threads.get(to)?.get(root)}
+          onRetryThread={readThread}
+          onPicked={onPicked}
+          readerId={snapshot?.accountId}
+          pictureOf={pictureOf}
+          onReact={onReact}
+          words={words}
+          onWords={setWords}
+          pills={pills}
+          holdsPictures={sharedPicturesIn(words, shared.pictures).length > 0}
+          opening={phase === PAGE_PHASE.READING}
+          initialPicks={suggestedPick === undefined ? undefined : [suggestedPick]}
+          held={phase !== PAGE_PHASE.READY || snapshot === undefined}
+          sending={phase === PAGE_PHASE.SENDING}
+          note={note}
+          onSend={onSend}
+          onCancel={() => undefined}
+        />
+      </CopyWordsProvider>
     </ReadLinkStandingsProvider>
   );
 }

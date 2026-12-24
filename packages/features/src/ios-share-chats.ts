@@ -1,6 +1,12 @@
 import { Schema as EffectSchema, Option } from "effect";
 import { type AgentTranscriptMessage, agentTranscriptMessageSchema } from "./agent-wire.js";
-import { type ManagerChatLiveMessage, managerChatLiveMessageSchema } from "./manager-chat-live.js";
+import type { InboxItem } from "./inbox-wire.js";
+import {
+  type ManagerChatLiveMessage,
+  type ManagerChatThreadView,
+  managerChatLiveMessageSchema,
+} from "./manager-chat-live.js";
+import { threadMessagesOf, withThreadReplies } from "./manager-chat-thread-read.js";
 
 export const SHARE_CHAT_KIND = {
   MANAGER: "manager",
@@ -27,6 +33,7 @@ export type ShareChat =
   | {
       readonly kind: typeof SHARE_CHAT_KIND.MANAGER;
       readonly messages: readonly ManagerChatLiveMessage[];
+      readonly asks?: readonly InboxItem[] | undefined;
     }
   | {
       readonly kind: typeof SHARE_CHAT_KIND.AGENT;
@@ -40,8 +47,36 @@ const decodeChat = EffectSchema.decodeUnknownOption(shareChatSchema);
 
 export function shareChatOf(chat: ShareChat): ShareChat {
   return chat.kind === SHARE_CHAT_KIND.MANAGER
-    ? { kind: chat.kind, messages: chat.messages.slice(0, SHARE_CHAT_BOUNDS.MESSAGES) }
+    ? { ...chat, messages: chat.messages.slice(0, SHARE_CHAT_BOUNDS.MESSAGES) }
     : { kind: chat.kind, messages: chat.messages.slice(-SHARE_CHAT_BOUNDS.MESSAGES) };
+}
+
+export interface ShareThread {
+  readonly read: ManagerChatThreadView | undefined;
+  readonly failed: boolean;
+}
+
+export function shareThreadMessages(
+  chat: ShareChat | undefined,
+  thread: ManagerChatThreadView,
+): readonly ManagerChatLiveMessage[] {
+  return withThreadReplies(
+    chat?.kind === SHARE_CHAT_KIND.MANAGER ? chat.messages : undefined,
+    threadMessagesOf(thread),
+  );
+}
+
+export type ShareThreads = ReadonlyMap<string, ReadonlyMap<string, ShareThread>>;
+
+export function withShareThread(
+  threads: ShareThreads,
+  { to, root }: { readonly to: string; readonly root: string },
+  change: (held: ShareThread) => ShareThread,
+): ShareThreads {
+  const held = threads.get(to);
+  const thread = change(held?.get(root) ?? { read: undefined, failed: false });
+
+  return new Map(threads).set(to, new Map(held).set(root, thread));
 }
 
 export function keptShareChats(
