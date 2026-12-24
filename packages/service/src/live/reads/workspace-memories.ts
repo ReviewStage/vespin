@@ -1,9 +1,5 @@
 import { queryBuilder } from "@repo/database/core/query";
-import {
-  agentVisibleTo,
-  managingRole,
-  workspaceReachableBy,
-} from "@repo/database/models/workspace-store";
+import { agentVisibleTo, managingRole } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { member, user } from "@repo/database/schemas/auth";
 import { memory, memoryRecall } from "@repo/database/schemas/memory";
@@ -14,7 +10,6 @@ import {
   githubPersonalTokenSync,
   githubRepositoryReadSync,
   managerMemberSync,
-  memberSync,
   memoryRecallSync,
   memorySync,
   taskSync,
@@ -27,7 +22,7 @@ import { and, eq, exists, gte, isNull, or, sql } from "drizzle-orm";
 import { Clock, Duration, Effect } from "effect";
 import { instantParam } from "../../sync/live-param.js";
 import { bindLiveRead, liveRowsStatement, outerJoined } from "../live-read-binding.js";
-import { admitWorkspaceMember } from "./workspace-member.js";
+import { LIVE_SCOPE } from "../live-scope.js";
 
 const RECALL_WINDOW = Duration.days(MEMORY_RECALL_WINDOW_DAYS);
 
@@ -57,10 +52,10 @@ function forgettableBy(readerId: string, workspaceId: string) {
 }
 
 export const workspaceMemoriesRead = bindLiveRead(WORKSPACE_MEMORIES_READ, {
+  scope: { of: LIVE_SCOPE.WORKSPACE, id: "workspaceId" },
   reads: [
     memorySync,
     memoryRecallSync,
-    memberSync,
     userSync,
     agentSync,
     taskSync,
@@ -72,7 +67,7 @@ export const workspaceMemoriesRead = bindLiveRead(WORKSPACE_MEMORIES_READ, {
     [TOPIC.MEMORY, workspaceId],
     [TOPIC.ACCOUNT, userId],
   ],
-  statements: ({ userId, workspaceId, managerId, recalledSince }) => ({
+  statements: ({ userId, workspaceId, managerId, recalledSince }, reached) => ({
     memories: liveRowsStatement(
       WORKSPACE_MEMORIES_READ.parts.memories,
       {
@@ -119,7 +114,7 @@ export const workspaceMemoriesRead = bindLiveRead(WORKSPACE_MEMORIES_READ, {
                         .where(and(eq(agentTable.id, managerId), agentVisibleTo(userId))),
                     ),
                   ),
-              workspaceReachableBy(userId, workspaceId),
+              reached,
             ),
           ),
     ),
@@ -128,5 +123,4 @@ export const workspaceMemoriesRead = bindLiveRead(WORKSPACE_MEMORIES_READ, {
     Effect.map(Clock.currentTimeMillis, (now) => ({
       recalledSince: String(now - Duration.toMillis(RECALL_WINDOW)),
     })),
-  admit: admitWorkspaceMember,
 });

@@ -2,6 +2,7 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { Viewer } from "@repo/wire";
 import { and, eq, exists, isNull, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { automationReachedBy } from "../models/automation-store.js";
 import {
   agentReachableBy,
   itemVisibleTo,
@@ -9,6 +10,7 @@ import {
   workspaceReachableBy,
 } from "../models/workspace-store.js";
 import { agentTable } from "../schemas/agent.js";
+import { automation } from "../schemas/automation.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { task } from "../schemas/task.js";
 import { queryBuilder } from "./query.js";
@@ -86,19 +88,41 @@ function agentAnswered({ agentId, scope }: AgentViewer): SQL | undefined {
 
 const tokenTask = alias(task, "token_task");
 
+function withinTaskWorkspace(
+  { taskId }: TokenScope,
+  organizationId: string | SQLWrapper,
+): SQL | undefined {
+  return taskId === null
+    ? undefined
+    : exists(
+        queryBuilder
+          .select({ one: tokenTask.id })
+          .from(tokenTask)
+          .where(and(eq(tokenTask.id, taskId), eq(tokenTask.organizationId, organizationId))),
+      );
+}
+
+export function selfScope(viewer: Viewer, userId: SQLWrapper): SQL {
+  return scopeOf(
+    viewer,
+    (viewerId) => eq(userId, viewerId),
+    () => REACHES_NOTHING,
+  );
+}
+
 export function workspaceScope(viewer: Viewer, organizationId: string | SQLWrapper): SQL {
   return scopeOf(
     viewer,
     (userId) => workspaceReachableBy(userId, organizationId),
-    ({ scope: { taskId } }) =>
-      taskId === null
-        ? undefined
-        : exists(
-            queryBuilder
-              .select({ one: tokenTask.id })
-              .from(tokenTask)
-              .where(and(eq(tokenTask.id, taskId), eq(tokenTask.organizationId, organizationId))),
-          ),
+    ({ scope }) => withinTaskWorkspace(scope, organizationId),
+  );
+}
+
+export function automationScope(viewer: Viewer): SQL {
+  return scopeOf(
+    viewer,
+    (userId) => automationReachedBy(userId) ?? REACHES_NOTHING,
+    ({ scope }) => withinTaskWorkspace(scope, automation.organizationId),
   );
 }
 
