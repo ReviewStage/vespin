@@ -3,7 +3,7 @@
   "version": "0.24.0",
   "private": true,
   "type": "module",
-  "description": "The step bench: what one step of a moving row costs the web client's window, and the host's task-list live queries over the same account, timed in builds side by side, run by hand or by an agent",
+  "description": "The step bench: what one step of a moving row costs the web client's window, and the host's task-list live queries over the same account, timed in builds side by side, and the first sync of the largest account in a window and in the main process, run by hand or by an agent",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@repo/host": "workspace:*",
@@ -12,6 +12,7 @@
     "typescript": "catalog:"
   },
   "scripts": {
+    "first-sync": "node first-sync/run.ts",
     "typecheck": "tsc --project tsconfig.json",
     "host-load": "node host-load.ts",
     "web-launch": "node web-launch/run.ts",
