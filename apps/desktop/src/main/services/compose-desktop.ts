@@ -13,6 +13,7 @@ import {
   publishAppStateChanges,
 } from "@repo/host/client";
 import { type ComputerUseStatus, PUSH } from "@repo/host/contract";
+import type { HostAssembly } from "@repo/host/effect";
 import {
   ALL_CLIENT_CAPABILITIES,
   type DuplicateGatewayMethod,
@@ -87,6 +88,7 @@ export interface DesktopServices {
   readonly unsavedWork: UnsavedWorkHolders<WebContents>;
   readonly menuOffers: MenuOffers;
   readonly handoff: Handoff;
+  readonly callService: HostAssembly["callService"];
   readonly tellOnline: (online: boolean) => void;
   readonly askBeforeLeaving: (leave: Leave) => Promise<boolean>;
   readonly computerPermissions: () => Promise<ComputerUseStatus["permissions"] | undefined>;
@@ -347,6 +349,7 @@ export function composeDesktop(
         unsavedWork,
         menuOffers: offers,
         handoff: handedOff,
+        callService: host.callService,
         tellOnline: (found) => {
           hostedConnection.networkSaid(found);
           void run(SubscriptionRef.set(online, found));

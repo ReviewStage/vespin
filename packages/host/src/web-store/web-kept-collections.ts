@@ -1,4 +1,7 @@
-import { type Closable, earlyOpenings } from "@repo/host/early-openings";
+import { failureKind, reportUnexpected } from "@repo/runtime/effect";
+import type { BrowserWASQLiteDatabase } from "@tanstack/browser-db-sqlite-persistence";
+import { Duration, Effect, Option, Schema, type Scope } from "effect";
+import { type Closable, earlyOpenings } from "../early-openings.js";
 import {
   type KeepsKind,
   type KeptCollections,
@@ -12,10 +15,7 @@ import {
   sqliteFilesOf,
   unkeptCollectionsDropped,
   warmStringCollation,
-} from "@repo/host/local-database";
-import { failureKind, reportUnexpected } from "@repo/runtime/effect";
-import type { BrowserWASQLiteDatabase } from "@tanstack/browser-db-sqlite-persistence";
-import { Duration, Effect, Option, Schema, type Scope } from "effect";
+} from "../local-database.js";
 
 const WEB_HELD_ROWS = 20_000;
 
@@ -32,6 +32,8 @@ const PROBE_TIMEOUT = Duration.seconds(1);
 const KEPT_ACCOUNT_KEY = "app.kept.account";
 
 const KEPT_WORDS_KEY = "app.kept.words";
+
+export const KEPT_MEMORY_KEYS = [KEPT_ACCOUNT_KEY, KEPT_WORDS_KEY] as const;
 
 const EARLY_CLOSE_WAIT = Duration.sum(OPEN_TIMEOUT, Duration.seconds(5));
 
@@ -130,7 +132,7 @@ interface OpfsRaw {
 const OPFS_RAW: RawDisk<OpfsRaw> = {
   root: () => navigator.storage.getDirectory(),
   raw: async (path) => {
-    const opfs = await import("./web-kept-sqlite");
+    const opfs = await import("./web-kept-sqlite.js");
     const database = await opfs.opfsDatabase(path, Duration.toMillis(OPEN_TIMEOUT));
 
     return {
@@ -141,12 +143,12 @@ const OPFS_RAW: RawDisk<OpfsRaw> = {
     };
   },
   collections: async ({ database }) => {
-    const opfs = await import("./web-kept-sqlite");
+    const opfs = await import("./web-kept-sqlite.js");
 
     return opfs.keptCollectionsIn(database);
   },
   words: async ({ database }) => {
-    const opfs = await import("./web-kept-sqlite");
+    const opfs = await import("./web-kept-sqlite.js");
 
     return opfs.keptWordsIn(database);
   },

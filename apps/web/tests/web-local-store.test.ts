@@ -12,6 +12,16 @@ import {
 import { KEEPS_EVERY_KIND, KEPT_KINDS } from "@repo/host/local-database";
 import { nodeSqlitePrimitives } from "@repo/host/node";
 import { INBOX_SWITCHED } from "@repo/host/sync-switches";
+import {
+  type AccountMemory,
+  type CollectionsDisk,
+  type EarlyTerms,
+  earlyDisk,
+  type RawDisk,
+  type TabLocks,
+  usableOpfsDisk,
+  webLocalStore,
+} from "@repo/host/web-store";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type KeptAnswer, type KeptLoad, type QueuedEntry, syncedCollection } from "@repo/sync";
 import { createLiveQueryCollection } from "@tanstack/db";
@@ -19,15 +29,6 @@ import { Deferred, Effect, ErrorReporter, Exit, Fiber, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { afterEach, vi } from "vitest";
-import {
-  type AccountMemory,
-  type CollectionsDisk,
-  type EarlyTerms,
-  earlyDisk,
-  type RawDisk,
-  usableOpfsDisk,
-} from "../src/app/web-kept-collections";
-import { type TabLocks, webLocalStore } from "../src/app/web-local-store";
 
 const ACCOUNT = "user-dana";
 

@@ -154,6 +154,7 @@ import { heldPoolRows, heldPoolThreads, heldPoolTurns, type TasksHeld } from "./
 import { offlineRefusedCount } from "./queued-writes.js";
 import { createGatewayService } from "./service.js";
 import { ServiceCallWatch } from "./service-call-watch.js";
+import { serviceCalls } from "./service-calls.js";
 import { INBOX_SWITCHED, syncSwitches } from "./sync-switches.js";
 import {
   enrolledHostDeviceId,
@@ -1370,6 +1371,13 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       accountInboxFollow: agents.accountInboxFollow,
       taskListMoves: tasks.taskListMoves,
       readRollouts: served(agentClient.readRollouts()),
+      callService: serviceCalls({
+        http,
+        serviceBaseUrl: kernel.hostedServiceBaseUrl,
+        credential: account.credential,
+        sessionCredential: account.sessionCredential,
+        accountId,
+      }),
       agentsListed: tasks.agentsListed,
     };
 

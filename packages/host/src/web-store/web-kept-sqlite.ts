@@ -1,17 +1,17 @@
 import {
+  type BrowserWASQLiteDatabase,
+  openBrowserWASQLiteOPFSDatabase,
+} from "@tanstack/browser-db-sqlite-persistence";
+import { Data } from "effect";
+import {
   type KeptSqliteSizes,
   keptCollectionsOver,
   keptSqliteStore,
   type SqlitePrimitives,
   type SqliteRow,
   WEB_COLLECTIONS_BUDGET_BYTES,
-} from "@repo/host/kept-sqlite";
-import type { KeptCollectionsDatabase, KeptWordsDatabase } from "@repo/host/local-database";
-import {
-  type BrowserWASQLiteDatabase,
-  openBrowserWASQLiteOPFSDatabase,
-} from "@tanstack/browser-db-sqlite-persistence";
-import { Data } from "effect";
+} from "../kept-sqlite.js";
+import type { KeptCollectionsDatabase, KeptWordsDatabase } from "../local-database.js";
 
 const VFS_PATH_BYTES = 64;
 

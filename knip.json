@@ -24,6 +24,7 @@
         "src/utility/kept-collections.ts",
         "src/utility/stall-watch.ts",
         "src/renderer/index.tsx",
+        "src/renderer/renderer-client/worker.ts",
         "src/renderer/call/index.tsx",
         "src/renderer/introduction/index.tsx",
         "src/renderer/permission-guide/index.tsx",
