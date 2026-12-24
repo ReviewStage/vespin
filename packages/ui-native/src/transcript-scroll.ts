@@ -97,6 +97,7 @@ export function useTranscriptScroll<Item>({
         keepRowAt(now.key, revealedAt(now.key));
 
         return;
+      case SCROLL_INTENT.DRAGGED:
       case SCROLL_INTENT.FREE:
         return;
     }
