@@ -1,4 +1,5 @@
 import { type RefObject, useEffect } from "react";
+import { wheelPixels } from "../../wheel-pixels.js";
 
 const SCROLL_END_SLACK = 1;
 
@@ -82,8 +83,16 @@ function dragBar(scroller: HTMLElement, bar: HTMLElement, axis: BarAxis, signal:
   thumb.addEventListener("mousedown", (event) => event.preventDefault(), { signal });
   thumb.addEventListener(
     "wheel",
-    (event) => scroller.scrollBy({ left: event.deltaX, top: event.deltaY, behavior: "instant" }),
-    { signal, passive: true },
+    (event) => {
+      if (event.ctrlKey) return;
+      event.preventDefault();
+      scroller.scrollBy({
+        left: wheelPixels(event, event.deltaX, scroller.clientWidth),
+        top: wheelPixels(event, event.deltaY, scroller.clientHeight),
+        behavior: "instant",
+      });
+    },
+    { signal, passive: false },
   );
 }
 

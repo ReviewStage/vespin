@@ -13,6 +13,7 @@ import {
   zoomedByWheel,
   zoomedTo,
 } from "../../image-zoom.js";
+import { wheelPixels } from "../../wheel-pixels.js";
 
 const PRESS_SLACK_PX = 4;
 
@@ -31,12 +32,6 @@ interface Press {
   moved: boolean;
 }
 
-const WHEEL_DELTA = {
-  PIXEL: 0,
-  LINE: 1,
-  PAGE: 2,
-} as const;
-
 interface Spot {
   readonly x: number;
   readonly y: number;
@@ -48,8 +43,6 @@ export const IMAGE_OPENING = {
 } as const;
 
 export type ImageOpening = (typeof IMAGE_OPENING)[keyof typeof IMAGE_OPENING];
-
-const WHEEL_LINE_PX = 16;
 
 interface Subject {
   readonly name: string;
@@ -84,14 +77,6 @@ function measured(
     frame: { width: frame.clientWidth, height: frame.clientHeight },
     fitted: { width: image.offsetWidth, height: image.offsetHeight },
   };
-}
-
-function wheelPixels(event: WheelEvent, delta: number, page: number): number {
-  if (event.deltaMode === WHEEL_DELTA.LINE) return delta * WHEEL_LINE_PX;
-
-  if (event.deltaMode === WHEEL_DELTA.PAGE) return delta * page;
-
-  return delta;
 }
 
 function sameView(first: ImageView, second: ImageView): boolean {
