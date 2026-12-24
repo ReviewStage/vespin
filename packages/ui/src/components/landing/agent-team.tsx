@@ -35,13 +35,6 @@ export function AgentTeam({
   const [phase, setPhase] = useState<Phase>("typing");
 
   useEffect(() => {
-    if (heldStill()) {
-      setTyped(prompt.length);
-      setPhase("team");
-
-      return;
-    }
-
     const timers: number[] = [];
     const later = (fn: () => void, ms: number) => timers.push(window.setTimeout(fn, ms));
 
@@ -58,7 +51,12 @@ export function AgentTeam({
       later(run, doneAt + HOLD + RESET);
     };
 
-    run();
+    const finish = () => {
+      setTyped(prompt.length);
+      setPhase("team");
+    };
+
+    later(heldStill() ? finish : run, 0);
 
     return () => {
       for (const t of timers) window.clearTimeout(t);

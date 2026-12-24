@@ -72,6 +72,7 @@ test("the prompt types itself, is sent, brings up the team, and starts over", as
 test("held motion stands still on the finished team", async () => {
   document.body.style.setProperty("--ui-duration-fast", "1ms");
   await draw();
+  await pass(0);
 
   assert.equal(phase(), "team");
   assert.ok(container.textContent?.includes(PROMPT));
