@@ -103,6 +103,7 @@
 @import "./components/block-menu/block-menu.css";
 @import "./components/format-toolbar/format-toolbar.css";
 @import "./components/link-field/link-field.css";
+@import "./components/anchored-popover/anchored-popover.css";
 @import "./components/rect-float/rect-float.css";
 @import "./components/landed/landed.css";
 @import "./components/boot-frame/boot-frame.css";

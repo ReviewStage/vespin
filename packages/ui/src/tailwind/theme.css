@@ -451,7 +451,9 @@
   --font-weight-emphasis: var(--ui-type-emphasis-weight);
   --font-weight-title: var(--ui-type-title-weight);
   --tracking-title: var(--ui-type-title-tracking);
-  --animate-menu-leave: ui-menu-leave var(--ui-duration-exit) var(--ui-motion-exit) forwards;
+  --animate-menu-leave:
+    ui-menu-leave var(--ui-duration-exit) var(--ui-motion-exit) forwards,
+    ui-menu-withdraw var(--ui-duration-exit) var(--ui-motion-exit) forwards;
   --z-index-menu: var(--ui-z-menu);
   --z-index-menu-over-dialog: calc(var(--ui-z-dialog) + 1);
   --text-dialog: var(--ui-type-dialog-size);

@@ -1,0 +1,22 @@
+@layer components {
+  .ui-anchored-popover > * {
+    --ui-menu-scale: 0.96;
+    --ui-menu-enter-from: var(--ui-space-4);
+    --ui-menu-leave-to: var(--ui-space-4);
+    transform-origin: bottom left;
+  }
+
+  .ui-anchored-popover[data-align="end"] > * {
+    transform-origin: bottom right;
+  }
+
+  .ui-anchored-popover[data-side="below"] > * {
+    --ui-menu-enter-from: calc(-1 * var(--ui-space-4));
+    --ui-menu-leave-to: calc(-1 * var(--ui-space-4));
+    transform-origin: top left;
+  }
+
+  .ui-anchored-popover[data-side="below"][data-align="end"] > * {
+    transform-origin: top right;
+  }
+}

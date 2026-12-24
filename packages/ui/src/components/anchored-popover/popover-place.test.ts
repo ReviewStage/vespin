@@ -28,3 +28,22 @@ test.each([
     });
   },
 );
+
+test.each([
+  { left: 20, asked: POPOVER_ALIGN.START, lands: POPOVER_ALIGN.START },
+  { left: 300, asked: POPOVER_ALIGN.START, lands: POPOVER_ALIGN.END },
+  { left: 20, asked: POPOVER_ALIGN.END, lands: POPOVER_ALIGN.START },
+])(
+  "a float asked to line up at its anchor's $asked, $left in, lines up at its $lands",
+  ({ left, asked, lands }) => {
+    const place = popoverPlace({
+      anchor: { left, top: 300, right: left + 80, bottom: 320 },
+      room: ROOM,
+      width: 200,
+      height: 100,
+      align: asked,
+    });
+
+    expect(place.align).toBe(lands);
+  },
+);

@@ -34,6 +34,7 @@ export interface Box {
 
 export interface PopoverPlace {
   side: PopoverSide;
+  align: PopoverAlign;
   inset: number;
   width: number;
   most: number;
@@ -62,8 +63,10 @@ export function popoverPlace(input: {
   const startLeft = anchor.left;
   const endLeft = anchor.right - width;
 
-  const [asked, other] =
-    align === POPOVER_ALIGN.START ? [startLeft, endLeft] : [endLeft, startLeft];
+  const [asked, other, swapped] =
+    align === POPOVER_ALIGN.START
+      ? [startLeft, endLeft, POPOVER_ALIGN.END]
+      : [endLeft, startLeft, POPOVER_ALIGN.START];
 
   const fits = (left: number) => left >= low && left <= high;
   const left = fits(asked) ? asked : fits(other) ? other : clamp(asked, low, high);
@@ -86,6 +89,7 @@ export function popoverPlace(input: {
 
   return {
     side,
+    align: !fits(asked) && fits(other) ? swapped : align,
     inset,
     width,
     most,
@@ -98,6 +102,7 @@ export function samePlace(a: PopoverPlace | undefined, b: PopoverPlace): boolean
   return (
     a !== undefined &&
     a.side === b.side &&
+    a.align === b.align &&
     a.inset === b.inset &&
     a.width === b.width &&
     a.most === b.most &&

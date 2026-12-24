@@ -1,3 +1,21 @@
+@property --ui-menu-enter-from {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: -4px;
+}
+
+@property --ui-menu-leave-to {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --ui-menu-scale {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
 @layer components {
   [data-long-press] {
     -webkit-touch-callout: none;
@@ -113,7 +131,13 @@
 
   @keyframes ui-menu-drop {
     from {
-      transform: translateY(calc(-1 * var(--ui-space-4)));
+      transform: translateY(var(--ui-menu-enter-from)) scale(var(--ui-menu-scale));
+    }
+  }
+
+  @keyframes ui-menu-withdraw {
+    to {
+      transform: translateY(var(--ui-menu-leave-to)) scale(var(--ui-menu-scale));
     }
   }
 
