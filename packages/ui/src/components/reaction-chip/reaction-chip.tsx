@@ -1,10 +1,7 @@
 import { formatCompact } from "@repo/features/number-format";
 import { andListParts } from "@repo/features/words";
-import { Fragment, type ReactNode, useState } from "react";
-import { CHIP_LOOK, Chip, StaticChip } from "../chip/chip.js";
+import { type ComponentPropsWithRef, Fragment, type ReactNode, useState } from "react";
 import { HoverCard, HoverCardHead } from "../hover-card/hover-card.js";
-import { GAP, Inline, LAYOUT_ELEMENT } from "../layout/layout.js";
-import { RollingNumber } from "../rolling-number/rolling-number.js";
 import { Tooltip } from "../tooltip/hint.js";
 
 const REACTIONS_WORDS = "Reactions";
@@ -55,20 +52,44 @@ function ReactionCard({ words }: { words: ReactionCardWords }): React.JSX.Elemen
   );
 }
 
-function ReactionEmoji({ emoji, reacted }: { emoji: string; reacted: boolean }): React.JSX.Element {
-  const [shown, setShown] = useState({ reacted, turn: 0 });
-
-  if (reacted !== shown.reacted) setShown({ reacted, turn: shown.turn + 1 });
+function Digit({ digit, rolls }: { digit: string; rolls: boolean }): React.JSX.Element {
+  const [rolled] = useState(rolls);
 
   return (
-    <span
-      key={shown.turn}
-      className="ui-reaction-emoji inline-block font-emoji text-body-size leading-none pointer-coarse:text-dialog pointer-coarse:leading-none"
-      data-pop={shown.turn > 0 ? "" : undefined}
-      aria-hidden="true"
-    >
-      {emoji}
+    <span className="ui-rb__digit" data-roll={rolled ? "" : undefined}>
+      {digit}
     </span>
+  );
+}
+
+function Count({ value }: { value: number }): React.JSX.Element {
+  const text = formatCompact(value);
+  const [shown, setShown] = useState({ text, changed: false });
+
+  if (text !== shown.text) setShown({ text, changed: true });
+
+  return (
+    <span className="ui-rb__count" aria-hidden="true">
+      <span className="ui-rb__digits">
+        {[...text].map((digit, i) => (
+          <Digit key={`${text.length - i}-${digit}`} digit={digit} rolls={shown.changed} />
+        ))}
+      </span>
+    </span>
+  );
+}
+
+export interface ReactionButtonProps
+  extends Omit<ComponentPropsWithRef<"button">, "children" | "className" | "style" | "type"> {
+  icon: ReactNode;
+  label: string;
+}
+
+export function ReactionButton({ icon, label, ...button }: ReactionButtonProps): React.JSX.Element {
+  return (
+    <button type="button" {...button} className="ui-rb__btn" aria-label={label}>
+      <span className="ui-rb__icon">{icon}</span>
+    </button>
   );
 }
 
@@ -82,48 +103,58 @@ export function ReactionChip({
   busy = false,
   disabled = false,
 }: ReactionChipProps): React.JSX.Element {
+  const [popped, setPopped] = useState(0);
+
   const face = (
     <>
-      <ReactionEmoji emoji={emoji} reacted={reacted} />
-      <span aria-hidden="true">
-        <RollingNumber value={count} text={formatCompact(count)} />
+      <span
+        key={popped}
+        className="ui-rb__icon font-emoji"
+        data-pop={popped > 0 ? "" : undefined}
+        aria-hidden="true"
+      >
+        {emoji}
       </span>
+      <Count value={count} />
     </>
   );
 
   return (
-    <li className="flex min-w-0">
-      <Tooltip label={label} card={card === undefined ? undefined : <ReactionCard words={card} />}>
-        {onPress === undefined ? (
-          <StaticChip look={CHIP_LOOK.REACTION} lit={reacted} role="img" aria-label={label}>
-            {face}
-          </StaticChip>
-        ) : (
-          <Chip
-            look={CHIP_LOOK.REACTION}
-            aria-label={label}
-            aria-pressed={reacted}
-            busy={busy}
-            disabled={disabled}
-            onClick={onPress}
-          >
-            {face}
-          </Chip>
-        )}
-      </Tooltip>
-    </li>
+    <Tooltip label={label} card={card === undefined ? undefined : <ReactionCard words={card} />}>
+      {onPress === undefined ? (
+        <span
+          className="ui-rb__btn"
+          role="img"
+          aria-label={label}
+          data-reacted={reacted ? "" : undefined}
+        >
+          {face}
+        </span>
+      ) : (
+        <button
+          type="button"
+          className="ui-rb__btn"
+          aria-pressed={reacted}
+          aria-label={label}
+          aria-busy={busy ? true : undefined}
+          disabled={disabled}
+          onClick={() => {
+            setPopped(popped + 1);
+            onPress();
+          }}
+        >
+          {face}
+        </button>
+      )}
+    </Tooltip>
   );
 }
 
 export function ReactionRow({ children }: { children: ReactNode }): React.JSX.Element {
   return (
-    <Inline
-      as={LAYOUT_ELEMENT.UL}
-      gap={GAP.ROW}
-      className="ui-reactions w-fit max-w-full bg-chip px-ui-4 py-ui-2"
-      aria-label={REACTIONS_WORDS}
-    >
+    // biome-ignore lint/a11y/useSemanticElements: a message's reactions are presses on it, not a form's fields, so they are no `<fieldset>`.
+    <div className="ui-rb" role="group" aria-label={REACTIONS_WORDS}>
       {children}
-    </Inline>
+    </div>
   );
 }

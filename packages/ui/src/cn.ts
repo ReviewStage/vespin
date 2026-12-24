@@ -70,7 +70,6 @@ const FEEDBACK_DISPLAY = {
     "chip-inset",
     "chip-inset-wide",
     "chip-min-field",
-    "chip-reaction",
     "chip-remove",
     "chip-remove-glyph",
     "chip-tight",

@@ -1,10 +1,10 @@
 @layer components {
   @media (pointer: coarse) {
-    :is(button, a).ui-chip:is([data-size="compact"], [data-look="reaction"]) {
+    :is(button, a).ui-chip[data-size="compact"] {
       position: relative;
     }
 
-    :is(button, a).ui-chip:is([data-size="compact"], [data-look="reaction"])::after {
+    :is(button, a).ui-chip[data-size="compact"]::after {
       position: absolute;
       top: 50%;
       left: 50%;

@@ -11,7 +11,6 @@ export const CHIP_LOOK = {
   PILL: "pill",
   FIELD: "field",
   FILTER: "filter",
-  REACTION: "reaction",
   OUTLINE: "outline",
 } as const;
 
@@ -101,8 +100,6 @@ const LOOK_FACE = {
     "border-chip-edge bg-chip text-foreground hover:not-disabled:not-aria-disabled:bg-chip-hover aria-expanded:bg-chip-hover",
   [CHIP_LOOK.FILTER]:
     "border-chip-edge bg-chip text-muted-foreground hover:not-disabled:not-aria-disabled:not-aria-pressed:bg-chip-hover hover:not-disabled:not-aria-disabled:not-aria-pressed:text-foreground aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-ink-foreground",
-  [CHIP_LOOK.REACTION]:
-    "border-transparent bg-transparent text-body-foreground hover:not-disabled:not-aria-disabled:bg-muted active:not-disabled:not-aria-disabled:bg-fill-selected aria-pressed:text-accent-ink",
   [CHIP_LOOK.OUTLINE]:
     "border-border-strong bg-transparent text-foreground hover:not-disabled:not-aria-disabled:bg-fill-selected aria-expanded:bg-fill-selected active:not-disabled:not-aria-disabled:bg-fill-pressed",
 } as const satisfies Record<ChipLook, string>;
@@ -124,7 +121,6 @@ const LOOK_CORNER = {
   [CHIP_LOOK.FIELD]: "rounded-control",
   [CHIP_LOOK.PILL]: "rounded-full",
   [CHIP_LOOK.FILTER]: "rounded-full",
-  [CHIP_LOOK.REACTION]: "rounded-full",
   [CHIP_LOOK.OUTLINE]: "rounded-control",
 } as const satisfies Record<ChipLook, string>;
 
@@ -133,19 +129,14 @@ const LOOK_INSET = {
   [CHIP_LOOK.FIELD]: "ps-control-inset pe-chip-inset",
   [CHIP_LOOK.PILL]: "ps-chip-inset pe-chip-inset-wide",
   [CHIP_LOOK.FILTER]: "px-chip-inset-wide",
-  [CHIP_LOOK.REACTION]: "px-chip-compact-inset",
   [CHIP_LOOK.OUTLINE]: "ps-control-inset pe-chip-inset",
 } as const satisfies Record<ChipLook, string>;
-
-const REACTION_BOX =
-  "h-chip-reaction gap-icon-gap-compact text-caption font-label pointer-coarse:text-label";
 
 const REMOVABLE_INSET = {
   [CHIP_LOOK.TOOLBAR]: "ps-chip-inset pe-chip-tight",
   [CHIP_LOOK.FIELD]: "ps-chip-inset-wide pe-chip-tight",
   [CHIP_LOOK.PILL]: "ps-chip-inset pe-chip-tight",
   [CHIP_LOOK.FILTER]: "ps-chip-inset-wide pe-chip-tight",
-  [CHIP_LOOK.REACTION]: "ps-chip-inset-wide pe-chip-tight",
   [CHIP_LOOK.OUTLINE]: "ps-chip-inset-wide pe-chip-tight",
 } as const satisfies Record<ChipLook, string>;
 
@@ -199,11 +190,10 @@ function chipClasses(
     look === CHIP_LOOK.FIELD && !iconOnly ? "justify-start" : "justify-center",
     width === CHIP_WIDTH.MIN_FIELD ? "" : "min-w-0",
     WIDTH_BOX[width],
-    look === CHIP_LOOK.REACTION
-      ? REACTION_BOX
-      : compact
-        ? `h-chip-compact gap-icon-gap-compact text-caption leading-caption ${look === CHIP_LOOK.PILL ? "font-tag" : "font-caption"}`
-        : `h-control text-label font-label ${removable ? "gap-chip-tight" : "gap-icon-gap-regular"}`,
+    compact
+      ? "h-chip-compact gap-icon-gap-compact text-caption leading-caption"
+      : `h-control text-label ${removable ? "gap-chip-tight" : "gap-icon-gap-regular"}`,
+    !compact ? "font-label" : look === CHIP_LOOK.PILL ? "font-tag" : "font-caption",
     iconOnly ? `flex-none ${compact ? "w-chip-compact" : "w-control"}` : "flex-initial",
     busy ? "cursor-progress" : removable ? "cursor-default" : "cursor-press",
     "max-w-full",
@@ -343,11 +333,10 @@ export function Chip(props: ChipProps): React.JSX.Element {
   );
 }
 
-type StaticChipLook = typeof CHIP_LOOK.TOOLBAR | typeof CHIP_LOOK.PILL | typeof CHIP_LOOK.REACTION;
+type StaticChipLook = typeof CHIP_LOOK.TOOLBAR | typeof CHIP_LOOK.PILL;
 
 type StaticChipProps = Pick<ChipFace, "tone" | "iconOnly" | "size"> & {
   look?: StaticChipLook | undefined;
-  lit?: boolean | undefined;
   hideWordsUnder?: VisuallyHiddenUnder | undefined;
   children: ReactNode;
 } & Omit<ComponentPropsWithRef<"span">, "style" | "className" | "children">;
@@ -358,13 +347,10 @@ const STATIC_BOX =
 const STATIC_FACE = {
   [CHIP_LOOK.TOOLBAR]: "rounded-control border-transparent bg-transparent text-body-foreground",
   [CHIP_LOOK.PILL]: "rounded-full border-chip-edge bg-chip text-foreground",
-  [CHIP_LOOK.REACTION]:
-    "rounded-full border-transparent bg-transparent text-body-foreground data-lit:text-accent-ink",
 } as const satisfies Record<StaticChipLook, string>;
 
 export function StaticChip({
   look = CHIP_LOOK.TOOLBAR,
-  lit = false,
   tone,
   size = CHIP_SIZE.CONTROL,
   iconOnly = false,
@@ -378,21 +364,19 @@ export function StaticChip({
     ? "flex-none w-control p-0"
     : compact
       ? "flex-initial px-chip-compact-inset"
-      : `flex-initial ${LOOK_INSET[look]}`;
+      : look === CHIP_LOOK.PILL
+        ? `flex-initial ${LOOK_INSET[CHIP_LOOK.PILL]}`
+        : "flex-initial px-chip-inset";
 
-  const box =
-    look === CHIP_LOOK.REACTION
-      ? REACTION_BOX
-      : compact
-        ? "h-chip-compact gap-icon-gap-compact text-caption leading-caption font-tag"
-        : "h-control text-label gap-icon-gap-regular font-label";
+  const box = compact
+    ? "h-chip-compact gap-icon-gap-compact text-caption leading-caption font-tag"
+    : "h-control text-label gap-icon-gap-regular font-label";
 
   return (
     <span
       {...span}
       className={`${STATIC_BOX} ${STATIC_FACE[look]} ${box} ${room}`}
       {...faceAttributes({ look, tone, size, iconOnly })}
-      data-lit={lit ? "true" : undefined}
       data-words-under={hideWordsUnder}
     >
       <span className={faceClasses({ look, size, iconOnly }, false)}>{children}</span>

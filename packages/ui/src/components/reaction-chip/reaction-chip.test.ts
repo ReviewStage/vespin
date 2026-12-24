@@ -2,7 +2,7 @@
 
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { ReactionChip } from "./reaction-chip.js";
 
 declare global {
@@ -18,35 +18,33 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function chip(count: number, reacted: boolean): React.JSX.Element {
+function draw(count: number, reacted: boolean, onPress: () => void): React.JSX.Element {
   return createElement(ReactionChip, {
     emoji: "👍",
     count,
     label: `${count} reacted with thumbs up`,
     reacted,
-    onPress: () => undefined,
+    onPress,
   });
 }
 
-test("a reaction chip rolls its count and pops its emoji on the reader's own press alone", () => {
-  const container = document.body.appendChild(document.createElement("ul"));
+test("a reaction reports its press and shows the count it is given, short from a thousand up", () => {
+  const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   roots.push(root);
-  const popped = () => container.querySelector("[data-pop]")?.textContent;
+  const onPress = vi.fn<() => void>();
 
-  act(() => root.render(chip(999, false)));
+  act(() => root.render(draw(999, false, onPress)));
+  const button = container.querySelector("button");
   expect(container.textContent).toBe("👍999");
-  expect(container.querySelector(".ui-rolling-number")).not.toBeNull();
-  expect(popped()).toBeUndefined();
+  expect(button?.getAttribute("aria-pressed")).toBe("false");
 
-  act(() => root.render(chip(1000, false)));
-  expect(container.textContent).toBe("👍1K");
-  expect(popped()).toBeUndefined();
+  act(() => button?.click());
+  expect(onPress).toHaveBeenCalledOnce();
+  expect(container.textContent).toBe("👍999");
 
-  act(() => root.render(chip(1236, true)));
+  act(() => root.render(draw(1236, true, onPress)));
   expect(container.textContent).toBe("👍1.2K");
-  expect(popped()).toBe("👍");
-  expect(container.querySelector("button")?.getAttribute("aria-label")).toBe(
-    "1236 reacted with thumbs up",
-  );
+  expect(button?.getAttribute("aria-pressed")).toBe("true");
+  expect(button?.getAttribute("aria-label")).toBe("1236 reacted with thumbs up");
 });

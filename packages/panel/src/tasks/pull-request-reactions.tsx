@@ -12,12 +12,12 @@ import {
 } from "@repo/features/pull-request-write-wire";
 import {
   AnchoredPopover,
-  ICON_BUTTON_SIZE,
   IconButton,
   POPOVER_ALIGN,
   POPOVER_PANEL_LOOK,
   POPOVER_WIDTH,
   PopoverPanel,
+  ReactionButton,
   ReactionChip,
   ReactionRow,
   Tooltip,
@@ -172,7 +172,7 @@ function AddReaction({
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(0);
   const panelId = useId();
-  const root = useRef<HTMLLIElement>(null);
+  const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const first = useRef<HTMLButtonElement>(null);
 
@@ -202,11 +202,10 @@ function AddReaction({
   };
 
   return (
-    <li className="relative flex" ref={root}>
+    <div className="relative flex" ref={root}>
       <Tooltip label={ADD_REACTION} fixedCopy>
-        <IconButton
+        <ReactionButton
           ref={trigger}
-          size={ICON_BUTTON_SIZE.REACTION}
           icon={<SmilePlusIcon aria-hidden="true" />}
           label={ADD_REACTION}
           aria-haspopup="dialog"
@@ -259,7 +258,7 @@ function AddReaction({
           </div>
         </PopoverPanel>
       </AnchoredPopover>
-    </li>
+    </div>
   );
 }
 
