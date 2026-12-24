@@ -16,7 +16,7 @@
   font-family: var(--ui-font-sans);
   font-size: var(--ui-hover-card-size);
   line-height: var(--ui-hover-card-leading);
-  font-weight: 400;
+  font-weight: var(--ui-weight-regular);
   text-align: start;
   white-space: normal;
   overflow: auto;
@@ -145,7 +145,7 @@
 
 .ui-hover-card-name {
   color: var(--ui-hover-card-ink);
-  font-weight: var(--ui-hover-card-name-weight);
+  font-weight: var(--ui-weight-medium);
 }
 
 .ui-hover-card-sub,
