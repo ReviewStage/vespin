@@ -1,9 +1,16 @@
 import type { ReactNode } from "react";
-import { CloseIcon, ForwardIcon, MarkDoneIcon, PlusIcon } from "../../icons/lucide-glyphs.js";
+import { CloseIcon, MarkDoneIcon, PlusIcon } from "../../icons/lucide-glyphs.js";
 import { ANNOUNCE, useAnnounce } from "../announcer/announcer.js";
 import { BUTTON_SIZE, BUTTON_VARIANT, Button, IconButton } from "../button/button.js";
-import { CARD_CORNER, CARD_HOVER, CARD_PADDING, Card } from "../card/card.js";
-import { CardPress } from "../card-press/card-press.js";
+import {
+  CARD_CORNER,
+  CARD_HOVER,
+  CARD_LOOK,
+  CARD_PADDING,
+  CARD_SHADOW,
+  Card,
+} from "../card/card.js";
+import { CARD_PRESS_CORNER, CardPress } from "../card-press/card-press.js";
 import { GROUP_HEADING, GroupHeader } from "../group-header/group-header.js";
 import { PAGER_AXIS, PAGER_COUNT, Pager } from "../pager/pager.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
@@ -93,19 +100,67 @@ function SuggestionPager({ at, total, onStep }: SuggestionAlternatives): React.J
   );
 }
 
+function SuggestionNeed({
+  needs,
+  disabled,
+  onPress,
+}: {
+  needs: SuggestionNeeds;
+  disabled: boolean;
+  onPress: () => void;
+}): React.JSX.Element {
+  if (!disabled) {
+    return (
+      <TrayButton raised>
+        <Button variant={BUTTON_VARIANT.OUTLINE} icon={needs.mark} onClick={onPress}>
+          {needs.words}
+        </Button>
+      </TrayButton>
+    );
+  }
+
+  return (
+    <span className="ui-suggestion-card-needs flex min-w-0 items-center gap-icon-gap px-ui-8">
+      <span
+        className="flex size-ui-16 flex-none items-center justify-center [&_svg]:size-ui-16"
+        aria-hidden="true"
+      >
+        {needs.mark}
+      </span>
+      <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} as={TEXT_ELEMENT.SPAN}>
+        {needs.words}
+      </Text>
+    </span>
+  );
+}
+
+function TrayButton({
+  raised,
+  children,
+}: {
+  raised: boolean;
+  children: ReactNode;
+}): React.JSX.Element {
+  return (
+    <span
+      className={`flex flex-none rounded-control shadow-card-soft ${raised ? "bg-tray-card" : ""}`}
+    >
+      {children}
+    </span>
+  );
+}
+
 function SuggestionActs({
   name,
   disabled,
   accept,
   accepted,
-  onDismiss,
 }: {
   name: string;
   disabled: boolean;
   accept: SuggestionAccept | undefined;
   accepted: SuggestionAccepted | undefined;
-  onDismiss: (() => void) | undefined;
-}): React.JSX.Element {
+}): React.JSX.Element | null {
   const act =
     accepted === undefined
       ? accept && {
@@ -121,28 +176,19 @@ function SuggestionActs({
           onPress: accepted.onUndo,
         };
 
+  if (act === undefined) return null;
+
   return (
-    <span className="ml-auto flex flex-none items-center gap-item-gap">
-      {accepted !== undefined ? (
-        <span className="flex items-center gap-tight-gap text-muted-foreground [&_svg]:size-ui-16">
+    <span className="ml-auto flex min-w-0 items-center gap-item-gap">
+      {accepted === undefined ? null : (
+        <span className="flex min-w-0 animate-swap-in items-center gap-item-gap pr-ui-4 text-tag font-tag text-complete [&_svg]:size-ui-16">
           <MarkDoneIcon />
-          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} as={TEXT_ELEMENT.SPAN}>
-            {accepted.words}
-          </Text>
+          {accepted.words}
         </span>
-      ) : onDismiss === undefined ? null : (
-        <IconButton
-          icon={<CloseIcon />}
-          label={`${WORDS.DISMISS} ${name}`}
-          size={BUTTON_SIZE.COMPACT}
-          disabled={accept?.busy === true}
-          onClick={onDismiss}
-        />
       )}
-      {act === undefined ? null : (
+      <TrayButton key="act" raised={accepted !== undefined}>
         <Button
-          variant={BUTTON_VARIANT.OUTLINE}
-          size={BUTTON_SIZE.COMPACT}
+          variant={accepted === undefined ? BUTTON_VARIANT.INK : BUTTON_VARIANT.OUTLINE}
           disabled={disabled && accepted === undefined}
           busy={act.busy}
           busyLabel={act.busyLabel}
@@ -151,7 +197,7 @@ function SuggestionActs({
         >
           {act.label}
         </Button>
-      )}
+      </TrayButton>
     </span>
   );
 }
@@ -181,77 +227,79 @@ export function SuggestionCard({
 }): React.JSX.Element {
   useAnnounce(ANNOUNCE.POLITE, accepted === undefined ? "" : `${name}: ${accepted.words}`);
   const pages = alternatives !== undefined && alternatives.total > 1 ? alternatives : undefined;
-  const acts = accept !== undefined || accepted !== undefined || onDismiss !== undefined;
-  const barred = pages !== undefined || acts;
+  const acts = accept !== undefined || accepted !== undefined;
+  const dismiss = accepted === undefined ? onDismiss : undefined;
   const still = disabled || accepted !== undefined || accept?.busy === true;
+  const bare = needs === undefined && !acts && onDismiss === undefined;
 
   return (
-    <Card
-      corner={CARD_CORNER.CONTROL}
-      padding={CARD_PADDING.COMPACT}
-      hover={still ? CARD_HOVER.NONE : CARD_HOVER.WASH}
-      className={`ui-suggestion-card relative flex min-w-0 flex-col ${barred ? "gap-block-gap" : "data-[disabled=true]:opacity-disabled"}`}
+    <div
+      className="ui-suggestion-card flex min-w-0 flex-col rounded-tray bg-tray p-card-thin"
       data-disabled={disabled ? "true" : undefined}
     >
-      <CardPress disabled={still} onPress={() => onPress()}>
-        <span
-          className={`flex h-full flex-col gap-item-gap ${barred && disabled ? "opacity-disabled" : ""}`}
-        >
-          <span className="mb-item-gap flex items-start justify-between" aria-hidden="true">
-            <span className="ui-suggestion-card-glyph flex size-ui-32 items-center justify-center rounded-control border border-border bg-muted text-muted-foreground [&_svg]:size-ui-16">
-              {glyph}
-            </span>
-            {needs === undefined && !acts ? (
-              <span className="flex size-ui-16 flex-none items-center justify-center text-muted-foreground [&_svg]:size-ui-16">
-                <PlusIcon />
-              </span>
-            ) : null}
-          </span>
-          <Text variant={TEXT_VARIANT.LABEL} as={TEXT_ELEMENT.SPAN}>
-            {name}
-          </Text>
-          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} as={TEXT_ELEMENT.SPAN}>
-            {detail}
-          </Text>
-          {needs === undefined ? null : (
-            <span className="ui-suggestion-card-needs mt-auto flex items-center gap-item-gap border-t border-border pt-control-gap">
+      <Card
+        look={CARD_LOOK.TRAY}
+        corner={CARD_CORNER.TRAY}
+        padding={CARD_PADDING.NONE}
+        shadow={CARD_SHADOW.SOFT}
+        hover={still ? CARD_HOVER.NONE : CARD_HOVER.WASH}
+        className="flex min-w-0 flex-1 flex-col px-ui-16 pt-ui-6 pb-ui-16"
+      >
+        <CardPress corner={CARD_PRESS_CORNER.TRAY} disabled={still} onPress={() => onPress()}>
+          <span className={`flex flex-col ${disabled ? "opacity-disabled" : ""}`}>
+            <span className="flex min-h-ui-40 items-center gap-icon-gap py-ui-4">
               <span
-                className="flex size-ui-16 flex-none items-center justify-center [&_svg]:size-ui-16"
+                className="ui-suggestion-card-glyph flex flex-none items-center justify-center text-accent-ink [&_svg]:size-ui-16"
                 aria-hidden="true"
               >
-                {needs.mark}
+                {glyph}
               </span>
-              <span className="min-w-0 flex-1">
-                <Text variant={TEXT_VARIANT.CAPTION} as={TEXT_ELEMENT.SPAN}>
-                  {needs.words}
-                </Text>
-              </span>
-              {disabled ? null : (
+              <Text variant={TEXT_VARIANT.LABEL} as={TEXT_ELEMENT.SPAN} className="min-w-0 flex-1">
+                {name}
+              </Text>
+              {bare ? (
                 <span
-                  className="flex size-ui-16 flex-none items-center justify-center text-muted-foreground [&_svg]:size-ui-16"
+                  className="flex flex-none text-muted-foreground [&_svg]:size-ui-16"
                   aria-hidden="true"
                 >
-                  <ForwardIcon />
+                  <PlusIcon />
                 </span>
-              )}
+              ) : null}
+              {dismiss === undefined ? null : <span className="size-6 flex-none" />}
+            </span>
+            <Text
+              key={name}
+              variant={TEXT_VARIANT.BODY}
+              as={TEXT_ELEMENT.SPAN}
+              className="animate-swap-in text-tray-words"
+            >
+              {detail}
+            </Text>
+          </span>
+        </CardPress>
+        {dismiss === undefined ? null : (
+          <span className="absolute top-ui-6 right-ui-12 z-1 flex h-ui-40 items-center">
+            <IconButton
+              icon={<CloseIcon />}
+              label={`${WORDS.DISMISS} ${name}`}
+              size={BUTTON_SIZE.COMPACT}
+              disabled={accept?.busy === true}
+              onClick={dismiss}
+            />
+          </span>
+        )}
+      </Card>
+      {pages !== undefined || needs !== undefined || acts ? (
+        <div className="ui-suggestion-card-bar flex min-h-tray-foot flex-wrap items-center gap-ui-8 px-ui-8 pt-ui-8 pb-ui-2">
+          {pages === undefined ? null : <SuggestionPager {...pages} />}
+          {needs === undefined ? null : (
+            <span className="ml-auto flex min-w-0">
+              <SuggestionNeed needs={needs} disabled={disabled} onPress={onPress} />
             </span>
           )}
-        </span>
-      </CardPress>
-      {barred ? (
-        <div className="ui-suggestion-card-bar relative z-1 mt-auto flex items-center gap-item-gap">
-          {pages === undefined ? null : <SuggestionPager {...pages} />}
-          {acts ? (
-            <SuggestionActs
-              name={name}
-              disabled={disabled}
-              accept={accept}
-              accepted={accepted}
-              onDismiss={onDismiss}
-            />
-          ) : null}
+          <SuggestionActs name={name} disabled={disabled} accept={accept} accepted={accepted} />
         </div>
       ) : null}
-    </Card>
+    </div>
   );
 }

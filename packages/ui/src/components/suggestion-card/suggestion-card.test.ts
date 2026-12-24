@@ -74,6 +74,19 @@ test("the switcher counts the alternatives and goes round at either end, without
   expect(onPress).not.toHaveBeenCalled();
 });
 
+test("a need is a button that presses the card, and only words while the card is disabled", () => {
+  const onPress = vi.fn();
+  const needs = { mark: null, words: "Connect Sentry" };
+  const { container, draw, button } = drawn({ onPress, needs });
+
+  act(() => button("Connect Sentry").click());
+  expect(onPress).toHaveBeenCalledOnce();
+
+  draw({ onPress, needs, disabled: true });
+  expect(container.textContent).toContain("Connect Sentry");
+  expect(() => button("Connect Sentry")).toThrow();
+});
+
 test("a lone alternative draws no switcher", () => {
   const { container } = drawn({ alternatives: { at: 1, total: 1, onStep: () => undefined } });
 
