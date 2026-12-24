@@ -114,6 +114,7 @@
     "./models/pull-request-chapters-store": "./src/models/pull-request-chapters-store.js",
     "./models/push-device-store": "./src/models/push-device-store.js",
     "./models/red-pull-requests": "./src/models/red-pull-requests.js",
+    "./models/session-entry-retention": "./src/models/session-entry-retention.js",
     "./models/presence-store": "./src/models/presence-store.js",
     "./models/held-push-store": "./src/models/held-push-store.js",
     "./models/live-activity-store": "./src/models/live-activity-store.js",

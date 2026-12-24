@@ -121,6 +121,7 @@
     "./maintenance/orphaned-drive-sweep-app": "./src/maintenance/orphaned-drive-sweep-app.js",
     "./maintenance/orphaned-snapshot-sweep-app": "./src/maintenance/orphaned-snapshot-sweep-app.js",
     "./maintenance/red-pull-request-sweep-app": "./src/maintenance/red-pull-request-sweep-app.js",
+    "./maintenance/retention-app": "./src/maintenance/retention-app.js",
     "./maintenance/transcript-secret-scrub-app": "./src/maintenance/transcript-secret-scrub-app.js",
     "./maintenance/workspace-drive-reconcile-app": "./src/maintenance/workspace-drive-reconcile-app.js",
     "./observability/caller-trace": "./src/observability/caller-trace.js",

@@ -308,6 +308,10 @@
           "dest": "/api/default.js?route=maintenance/red-pull-requests"
         },
         {
+          "src": "/api/maintenance/retention",
+          "dest": "/api/default.js?route=maintenance/retention"
+        },
+        {
           "src": "/api/maintenance/transcript-secret-scrub",
           "dest": "/api/default.js?route=maintenance/transcript-secret-scrub"
         },
@@ -704,6 +708,11 @@
     "red-pull-request-sweep": {
       "schedule": "0 14 * * *",
       "path": "/api/maintenance/red-pull-requests",
+      "requestMethod": "GET"
+    },
+    "retention-sweep": {
+      "schedule": "17 * * * *",
+      "path": "/api/maintenance/retention",
       "requestMethod": "GET"
     },
     "workspace-drive-reconcile": {

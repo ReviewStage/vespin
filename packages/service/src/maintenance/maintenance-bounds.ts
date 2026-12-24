@@ -29,6 +29,22 @@ export const MAINTENANCE_ORPHANED_SNAPSHOTS_PATH = "/api/maintenance/orphaned-sn
 
 export const MAINTENANCE_RED_PULL_REQUESTS_PATH = "/api/maintenance/red-pull-requests";
 
+export const MAINTENANCE_RETENTION_PATH = "/api/maintenance/retention";
+
+export const RETENTION = {
+  CRONTAB: "17 * * * *",
+  MAX_RUNTIME_MINUTES: 5,
+  BATCH_PAUSE: Duration.millis(150),
+} as const;
+
+export const SESSION_ENTRY_RETENTION = {
+  LIVE_FLAG: "SESSION_ENTRY_RETENTION_LIVE",
+  KEEP_FOR: Duration.days(14),
+  ROWS_PER_BATCH: 2_000,
+  ROWS_PER_RUN: 200_000,
+  BUDGET: Duration.minutes(3),
+} as const;
+
 export const ORPHANED_DRIVE_SWEEP = {
   DELETE_PARAMETER: "delete",
   DELETE_VALUE: "true",
