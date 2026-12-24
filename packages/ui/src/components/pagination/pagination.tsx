@@ -4,12 +4,16 @@ import {
   Pagination as PaginationRow,
 } from "../../shadcn/pagination.js";
 
-const PAGINATION_REACH = 1;
+const PAGINATION_SLOTS = 7;
+const PAGINATION_EDGE_RUN = PAGINATION_SLOTS - 2;
+const PAGINATION_EDGE_REACH = PAGINATION_EDGE_RUN - 1;
 
 const ELISION_SIDE = {
   BEFORE: "before",
   AFTER: "after",
 } as const;
+
+type ElisionSide = (typeof ELISION_SIDE)[keyof typeof ELISION_SIDE];
 
 export interface PaginationStep {
   readonly href: string;
@@ -23,22 +27,22 @@ export interface PaginationPages {
   readonly href: (page: number) => string;
 }
 
-function pageNumbers(current: number, count: number): readonly (number | undefined)[] {
-  const shown = new Set([1, count]);
+function pageRun(from: number, to: number): readonly number[] {
+  return Array.from({ length: to - from + 1 }, (_, index) => from + index);
+}
 
-  for (let near = current - PAGINATION_REACH; near <= current + PAGINATION_REACH; near += 1) {
-    if (near >= 1 && near <= count) shown.add(near);
+function pageSlots(current: number, count: number): readonly (number | ElisionSide)[] {
+  if (count <= PAGINATION_SLOTS) return pageRun(1, count);
+
+  if (current <= PAGINATION_EDGE_REACH) {
+    return [...pageRun(1, PAGINATION_EDGE_RUN), ELISION_SIDE.AFTER, count];
   }
 
-  const ordered = [...shown].sort((a, b) => a - b);
+  if (current > count - PAGINATION_EDGE_REACH) {
+    return [1, ELISION_SIDE.BEFORE, ...pageRun(count - PAGINATION_EDGE_RUN + 1, count)];
+  }
 
-  return ordered.flatMap((number, index) => {
-    const previous = ordered[index - 1];
-
-    if (previous === undefined || number - previous === 1) return [number];
-
-    return number - previous === 2 ? [previous + 1, number] : [undefined, number];
-  });
+  return [1, ELISION_SIDE.BEFORE, ...pageRun(current - 1, current + 1), ELISION_SIDE.AFTER, count];
 }
 
 function Step({
@@ -87,14 +91,9 @@ export function Pagination({
     <PaginationRow aria-label={label} data-numbered={pages ? "true" : undefined}>
       <Step step={previous} rel="prev" />
       {pages
-        ? pageNumbers(pages.current, pages.count).map((number, index, numbers) => {
-            if (number === undefined) {
-              const side =
-                (numbers[index + 1] ?? 0) <= pages.current
-                  ? ELISION_SIDE.BEFORE
-                  : ELISION_SIDE.AFTER;
-
-              return <PaginationEllipsis key={side}>…</PaginationEllipsis>;
+        ? pageSlots(pages.current, pages.count).map((number) => {
+            if (number === ELISION_SIDE.BEFORE || number === ELISION_SIDE.AFTER) {
+              return <PaginationEllipsis key={number}>…</PaginationEllipsis>;
             }
 
             if (number === pages.current) {
