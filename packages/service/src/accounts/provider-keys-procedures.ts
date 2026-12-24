@@ -12,7 +12,6 @@ import {
   reorderSubscriptions,
   saveProviderKey,
   setProviderKeyForAgents,
-  setProviderKeyStatus,
   setSubscriptionLabel,
   setSubscriptionStopAt,
 } from "@repo/database/models/provider-key-store";
@@ -436,8 +435,6 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
           ? yield* checkAnthropicKey(key)
           : {};
 
-      const refused = planRequired ? PROVIDER_KEY_STATUS.INELIGIBLE : checked.refused;
-
       const sealed = sealProviderKey(ring, { userId, provider, kind }, key);
       const now = yield* DateTime.nowAsDate;
 
@@ -457,15 +454,10 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
               ? undefined
               : { subscriptionId: input.subscriptionId }),
             baseUrl,
+            status: planRequired ? PROVIDER_KEY_STATUS.INELIGIBLE : checked.refused,
           },
         ),
       );
-
-      if (refused !== undefined) {
-        yield* hostedStoreOrUnavailable(
-          setProviderKeyStatus(userId, workspaceId, provider, sealed.sealedKey, refused, now),
-        );
-      }
 
       yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });
       yield* settleProviderKeyAsks(userId, workspaceId, provider);

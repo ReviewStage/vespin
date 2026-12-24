@@ -210,6 +210,7 @@ const SavedSchema = Schema.Struct({
   sealedDataKey: Schema.String,
   sealedKey: Schema.String,
   hint: Schema.String,
+  status: Schema.Literals(Object.values(PROVIDER_KEY_STATUS)),
   fastAccess: Schema.NullOr(FastAccessSchema),
   accessExpiresAt: Schema.NullOr(Schema.Date),
   baseUrl: Schema.NullOr(Schema.String),
@@ -222,7 +223,7 @@ const savedColumns = (write: typeof SavedSchema.Type) => ({
   sealedKey: write.sealedKey,
   hint: write.hint,
   baseUrl: write.baseUrl,
-  status: PROVIDER_KEY_STATUS.UNVERIFIED,
+  status: write.status,
   statusAt: write.now,
   fastAccess: write.fastAccess,
   accessExpiresAt: write.accessExpiresAt,
@@ -625,6 +626,7 @@ export interface SubscriptionPlacement {
   readonly accountEmail?: string;
   readonly label?: string;
   readonly baseUrl?: string | null;
+  readonly status?: ProviderKeyStatus | undefined;
 }
 
 function landingOf(
@@ -665,6 +667,7 @@ export function saveProviderKey(
     kind,
     ...sealed,
     hint,
+    status: placement.status ?? PROVIDER_KEY_STATUS.UNVERIFIED,
     fastAccess,
     accessExpiresAt,
     baseUrl,
