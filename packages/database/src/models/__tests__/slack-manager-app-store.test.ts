@@ -299,7 +299,7 @@ it.layer(getTestDB())("a Manager's own Slack app", (it) => {
         assert.equal(yield* found(userId, "U0CHIEF"), true);
         assert.equal(yield* found(colleague, "U0CHIEF"), false);
 
-        yield* makeManagerPrivate(userId, agentId);
+        yield* makeManagerPrivate(userId, agentId, []);
         assert.equal(yield* found(userId, "U0TEAM"), true);
         assert.equal(yield* found(colleague, "U0TEAM"), false);
       }),

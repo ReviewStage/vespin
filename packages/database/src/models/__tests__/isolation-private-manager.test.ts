@@ -656,7 +656,7 @@ it.layer(getTestDB())(
             const onCoder = yield* automated(coder);
             const onOther = yield* automated(other.id);
 
-            yield* makeManagerPrivate(owner, manager.id);
+            yield* makeManagerPrivate(owner, manager.id, []);
 
             expect(yield* memberIds(manager.id)).toEqual(
               expect.arrayContaining([
@@ -743,7 +743,7 @@ it.layer(getTestDB())(
           yield* createAutomation(owner, sweep(workspace, manager.id));
           const { payloads } = yield* (yield* SyncListener).listen;
 
-          yield* makeManagerPrivate(owner, manager.id);
+          yield* makeManagerPrivate(owner, manager.id, []);
 
           const woken = yield* payloads.pipe(
             Stream.mapEffect((payload) => Schema.decodeEffect(SyncNotificationSchema)(payload)),
@@ -772,7 +772,7 @@ it.layer(getTestDB())(
           yield* leaveWorkspace(workspace, starter);
 
           for (const { id } of [chief, left]) {
-            const refused = yield* Effect.flip(makeManagerPrivate(owner, id));
+            const refused = yield* Effect.flip(makeManagerPrivate(owner, id, []));
             expect(refused._tag).toBe("ManagerNotMadePrivate");
           }
 
@@ -875,7 +875,7 @@ it.layer(getTestDB())(
 
           yield* removeWorkspaceMember(workspace, creator);
           yield* joinWorkspace(workspace, creator);
-          yield* makeManagerPrivate(invited, manager.id);
+          yield* makeManagerPrivate(invited, manager.id, []);
 
           expect(yield* memberIds(manager.id)).toEqual([[invited, MANAGER_MEMBER_ROLE.OWNER]]);
           expect(Option.isNone(yield* readVisibleAgent(creator, manager.id))).toBe(true);

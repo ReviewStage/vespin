@@ -407,7 +407,7 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
         );
 
         const open = yield* reached;
-        yield* makeManagerPrivate(owner, managerId);
+        yield* makeManagerPrivate(owner, managerId, []);
         const hidden = yield* reached;
         const ran = routedTo(yield* route(theirs, {}));
         yield* makeManagerPublic(owner, managerId);

@@ -122,12 +122,12 @@ it.layer(services)("a private Manager's members", (it) => {
 
       for (const userId of [owner, admin]) {
         for (const asked of [
-          listManagerMembersAsked(userId, manager.id),
-          addManagerMemberAsked(userId, manager.id, userId),
-          removeManagerMemberAsked(userId, manager.id, starter),
-          managerMadePrivateAsked(userId, manager.id),
+          Effect.flip(listManagerMembersAsked(userId, manager.id)),
+          Effect.flip(addManagerMemberAsked(userId, manager.id, userId)),
+          Effect.flip(removeManagerMemberAsked(userId, manager.id, starter)),
+          Effect.flip(managerMadePrivateAsked(userId, manager.id)),
         ]) {
-          expect(yield* Effect.flip(asked)).toEqual(HOSTED_REFUSAL.NOT_FOUND);
+          expect(yield* asked).toEqual(HOSTED_REFUSAL.NOT_FOUND);
         }
       }
 
@@ -391,32 +391,33 @@ it.layer(services)("a private Manager's members", (it) => {
   );
 });
 
+const connected = (
+  organizationId: string,
+  userId: string,
+  provider: (typeof INTEGRATION_PROVIDER)[keyof typeof INTEGRATION_PROVIDER],
+) =>
+  Effect.gen(function* () {
+    const holder = { organizationId, userId };
+    const state = `${provider}-${userId}`;
+    yield* beginIntegrationSignIn(holder, firstIntegrationAccount(userId, provider), state);
+    yield* completeIntegrationSignIn(holder, provider, state);
+  });
+
 it.layer(services)("a public Manager's connections", (it) => {
   it.effect("are all of its owner's until its owner, and nobody else, chooses", () =>
     Effect.gen(function* () {
       const { owner, starter, teammate, workspace } = yield* openTeam;
       const manager = yield* openManagerAgent(starter, workspace);
 
-      const connect = (
-        userId: string,
-        provider: (typeof INTEGRATION_PROVIDER)[keyof typeof INTEGRATION_PROVIDER],
-      ) =>
-        Effect.gen(function* () {
-          const holder = { organizationId: workspace, userId };
-          const state = `${provider}-${userId}`;
-          yield* beginIntegrationSignIn(holder, firstIntegrationAccount(userId, provider), state);
-          yield* completeIntegrationSignIn(holder, provider, state);
-        });
-
       const read = (userId: string) =>
         Effect.map(managerServersAsked(userId, manager.id), ({ allowedServers }) =>
           allowedServers.toSorted(),
         );
 
-      yield* connect(teammate, INTEGRATION_PROVIDER.SENTRY);
-      yield* connect(starter, INTEGRATION_PROVIDER.LINEAR);
+      yield* connected(workspace, teammate, INTEGRATION_PROVIDER.SENTRY);
+      yield* connected(workspace, starter, INTEGRATION_PROVIDER.LINEAR);
       expect(yield* read(teammate)).toEqual(["linear"]);
-      yield* connect(starter, INTEGRATION_PROVIDER.NOTION);
+      yield* connected(workspace, starter, INTEGRATION_PROVIDER.NOTION);
       expect(yield* read(teammate)).toEqual(["linear", "notion"]);
 
       for (const userId of [owner, teammate]) {
@@ -426,11 +427,34 @@ it.layer(services)("a public Manager's connections", (it) => {
       }
 
       yield* managerServersAllowed(starter, manager.id, ["notion"]);
-      yield* connect(starter, INTEGRATION_PROVIDER.SENTRY);
+      yield* connected(workspace, starter, INTEGRATION_PROVIDER.SENTRY);
       expect(yield* read(teammate)).toEqual(["notion"]);
 
       yield* managerServersAllowed(starter, manager.id, []);
       expect(yield* read(starter)).toEqual([]);
+    }),
+  );
+
+  it.effect("stay as they were when it is made private, chosen or not, and public again", () =>
+    Effect.gen(function* () {
+      const { starter, teammate, workspace } = yield* openTeam;
+      const unchosen = yield* openManagerAgent(starter, workspace);
+      const chosen = yield* openManagerAgent(starter, workspace);
+      yield* connected(workspace, starter, INTEGRATION_PROVIDER.LINEAR);
+      yield* connected(workspace, starter, INTEGRATION_PROVIDER.NOTION);
+      yield* connected(workspace, teammate, INTEGRATION_PROVIDER.SENTRY);
+      yield* managerServersAllowed(starter, chosen.id, ["notion"]);
+
+      for (const [id, servers] of [
+        [unchosen.id, ["linear", "notion"]],
+        [chosen.id, ["notion"]],
+      ] as const) {
+        for (const flipped of [managerMadePrivateAsked, managerMadePublicAsked]) {
+          yield* flipped(teammate, id);
+          const { allowedServers } = yield* managerServersAsked(starter, id);
+          expect(allowedServers.toSorted()).toEqual(servers);
+        }
+      }
     }),
   );
 });

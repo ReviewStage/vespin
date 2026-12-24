@@ -279,6 +279,18 @@ export const removeManagerMemberAsked = Effect.fn("web/removeManagerMember")(fun
   );
 });
 
+type ServersServices = DatabaseServices | IntegrationConnect | GitHubApp;
+
+const standingServers = Effect.fnUntraced(function* (
+  manager: Agent,
+): Effect.fn.Return<readonly string[], HostedRefusal, ServersServices> {
+  const chosen = yield* hostedStoreOrUnavailable(readManagerServers(manager.id));
+
+  return Option.isSome(chosen)
+    ? chosen.value
+    : yield* hostedStoreOrUnavailable(everyServerNameOf(manager.organizationId, manager.userId));
+});
+
 export const managerMadePrivateAsked = Effect.fn("web/makeManagerPrivate")(function* (
   userId: string,
   managerId: string,
@@ -288,7 +300,9 @@ export const managerMadePrivateAsked = Effect.fn("web/makeManagerPrivate")(funct
   if (onPrivateSide(manager)) return yield* listManagerMembersAsked(userId, managerId);
   yield* permitted(managerToMakePrivate(managerId));
 
-  return answerOf(managerId, yield* permitted(makeManagerPrivate(userId, managerId)));
+  const standing = yield* standingServers(manager);
+
+  return answerOf(managerId, yield* permitted(makeManagerPrivate(userId, managerId, standing)));
 });
 
 export const managerMadePublicAsked = Effect.fn("web/makeManagerPublic")(function* (
@@ -332,20 +346,13 @@ export const managerHandedOverAsked = Effect.fn("web/handOverManager")(function*
   return answerOf(managerId, handed.value);
 });
 
-type ServersServices = DatabaseServices | IntegrationConnect | GitHubApp;
-
 export const managerServersAsked = Effect.fn("web/managerServers")(function* (
   userId: string,
   managerId: string,
 ): Effect.fn.Return<ManagerServersAnswer, HostedRefusal, ServersServices> {
   const manager = yield* visibleManager(userId, managerId);
-  const chosen = yield* hostedStoreOrUnavailable(readManagerServers(managerId));
 
-  const allowedServers = Option.isSome(chosen)
-    ? chosen.value
-    : yield* hostedStoreOrUnavailable(everyServerNameOf(manager.organizationId, manager.userId));
-
-  return { allowedServers };
+  return { allowedServers: yield* standingServers(manager) };
 });
 
 export const managerServersAllowed = Effect.fn("web/allowManagerServers")(function* (

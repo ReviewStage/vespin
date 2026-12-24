@@ -584,7 +584,7 @@ const openManagerApp = Effect.gen(function* () {
 
 const openPrivateManagerApp = Effect.gen(function* () {
   const opened = yield* openManagerApp;
-  yield* makeManagerPrivate(opened.owner, opened.agentId);
+  yield* makeManagerPrivate(opened.owner, opened.agentId, []);
   yield* connectAgentApiKeys(opened.owner);
 
   return { ...opened, slackUserId: `U-${yield* ownerEmail(opened.owner)}` };

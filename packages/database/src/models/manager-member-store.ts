@@ -388,12 +388,18 @@ const clearOutsideAssignees = SqlSchema.void({
 });
 
 const updateManagerPrivate = SqlSchema.void({
-  Request: Schema.String,
-  execute: (managerId) =>
+  Request: Schema.Struct({
+    managerId: Schema.String,
+    standingServers: Schema.Array(Schema.String),
+  }),
+  execute: ({ managerId, standingServers }) =>
     Database.use((db) =>
       db
         .update(agentTable)
-        .set({ visibility: VISIBILITY.PRIVATE })
+        .set({
+          visibility: VISIBILITY.PRIVATE,
+          allowedServers: sql`coalesce(${agentTable.allowedServers}, ${JSON.stringify(standingServers)}::jsonb)`,
+        })
         .where(eq(agentTable.id, managerId)),
     ),
 });
@@ -706,6 +712,7 @@ export function managerToMakePrivate(
 export function makeManagerPrivate(
   adminId: string,
   managerId: string,
+  standingServers: readonly string[],
 ): ManagerMemberEffect<readonly ManagerMember[], ManagerNotMadePrivate> {
   return inTransaction(
     Effect.gen(function* () {
@@ -714,7 +721,7 @@ export function makeManagerPrivate(
       const seeded = { managerId, addedBy: adminId, now: yield* DateTime.nowAsDate };
       yield* insertMember({ ...seeded, userId: starterId, role: MANAGER_MEMBER_ROLE.OWNER });
       yield* insertMember({ ...seeded, userId: adminId, role: MANAGER_MEMBER_ROLE.MEMBER });
-      yield* updateManagerPrivate(managerId);
+      yield* updateManagerPrivate({ managerId, standingServers });
       yield* updateTasksPrivate(managerId);
       yield* updateAutomationsPrivate(managerId);
 
