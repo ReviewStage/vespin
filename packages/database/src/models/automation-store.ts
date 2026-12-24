@@ -36,6 +36,7 @@ import { TURN_STATUS, TURN_UNFINISHED } from "@repo/wire";
 import {
   and,
   asc,
+  type Column,
   desc,
   eq,
   exists,
@@ -168,6 +169,26 @@ const RUN_ROW_DECODERS = {
 
 export type AutomationRun = SelectedRow<typeof RUN_COLUMNS, typeof RUN_ROW_DECODERS>;
 
+type RunStanding = Readonly<Record<"status" | "claimedAt", Column>>;
+
+export function runClaimed(run: RunStanding): SQL {
+  return sql`(${run.status} = ${AUTOMATION_RUN_STATUS.STARTED} and ${run.claimedAt} is not null)`;
+}
+
+function runStarted(run: RunStanding): SQL {
+  return sql`(${run.status} = ${AUTOMATION_RUN_STATUS.STARTED} and ${run.claimedAt} is null)`;
+}
+
+export function servedRunStatus(run: RunStanding): SQL<AutomationRunStatus> {
+  return sql<AutomationRunStatus>`case when ${runClaimed(run)} then ${AUTOMATION_RUN_STATUS.QUEUED} else ${run.status} end`;
+}
+
+export function servedRunSettledAt(run: RunStanding & { readonly settledAt: Column }) {
+  return sql<Date | null>`case when ${runClaimed(run)} then null else ${run.settledAt} end`.mapWith(
+    automationRun.settledAt,
+  );
+}
+
 const RUN_COLUMNS = {
   id: automationRun.id,
   automationId: automationRun.automationId,
@@ -238,10 +259,7 @@ export function failedRunToldTo(userId: string): SQL | undefined {
           .where(
             and(
               eq(laterRun.automationId, automationRun.automationId),
-              or(
-                isNotNull(laterRun.agentId),
-                and(eq(laterRun.status, AUTOMATION_RUN_STATUS.STARTED), isNull(laterRun.claimedAt)),
-              ),
+              or(isNotNull(laterRun.agentId), runStarted(laterRun)),
               gt(laterRun.firedAt, automationRun.firedAt),
             ),
           ),
@@ -518,6 +536,8 @@ function historyOf(userId: string, automationId: string): SQL {
 
 const HISTORY_COLUMNS = {
   ...RUN_COLUMNS,
+  status: servedRunStatus(automationRun),
+  settledAt: servedRunSettledAt(automationRun),
   agentConversationId: agentTable.conversationId,
   agentTitle: agentTable.title,
   agentCreatedAt: agentTable.createdAt,
@@ -641,10 +661,7 @@ const findDailyRuns = SqlSchema.findAll({
 
       const pastGrace = and(isNull(agentBootTable.phase), sql`now() >= ${startupGraceEnd}`);
 
-      const startedActive = and(
-        eq(automationRun.status, AUTOMATION_RUN_STATUS.STARTED),
-        not(handedOn),
-      );
+      const startedActive = and(runStarted(automationRun), not(handedOn));
 
       const startedInProgress = and(
         startedActive,
@@ -666,13 +683,14 @@ const findDailyRuns = SqlSchema.findAll({
 
       const isInProgress = or(
         eq(automationRun.status, AUTOMATION_RUN_STATUS.QUEUED),
+        runClaimed(automationRun),
         startedInProgress,
       );
 
       const isFailed = or(eq(automationRun.status, AUTOMATION_RUN_STATUS.FAILED), startedFailed);
 
       const isSucceeded = and(
-        eq(automationRun.status, AUTOMATION_RUN_STATUS.STARTED),
+        runStarted(automationRun),
         sql`not coalesce(${startedInProgress}, false)`,
         sql`not coalesce(${startedFailed}, false)`,
       );
@@ -966,11 +984,6 @@ const writeClaim = SqlSchema.findAll({
     ),
 });
 
-const CLAIMED = and(
-  eq(automationRun.status, AUTOMATION_RUN_STATUS.STARTED),
-  isNotNull(automationRun.claimedAt),
-);
-
 const writeAgent = SqlSchema.findAll({
   Request: Schema.Struct({
     id: Schema.String,
@@ -993,7 +1006,7 @@ const writeAgent = SqlSchema.findAll({
         .where(
           and(
             eq(automationRun.id, id),
-            or(eq(automationRun.status, AUTOMATION_RUN_STATUS.QUEUED), CLAIMED),
+            or(eq(automationRun.status, AUTOMATION_RUN_STATUS.QUEUED), runClaimed(automationRun)),
           ),
         )
         .returning({ id: automationRun.id }),
@@ -1035,7 +1048,7 @@ const writeClaimFailed = SqlSchema.findAll({
       db
         .update(automationRun)
         .set({ status: AUTOMATION_RUN_STATUS.FAILED, reason, claimedAt: null, settledAt: now })
-        .where(and(eq(automationRun.id, id), CLAIMED))
+        .where(and(eq(automationRun.id, id), runClaimed(automationRun)))
         .returning({ id: automationRun.id }),
     ),
 });
@@ -1723,8 +1736,7 @@ const writeStartedRunFailed = SqlSchema.findAll({
           and(
             eq(automationRun.id, id),
             eq(automationRun.agentId, agentId),
-            eq(automationRun.status, AUTOMATION_RUN_STATUS.STARTED),
-            isNull(automationRun.claimedAt),
+            runStarted(automationRun),
           ),
         )
         .returning({ id: automationRun.id }),
@@ -1760,8 +1772,7 @@ const findStartedRunNeverCompleted = SqlSchema.findOneOption({
         .where(
           and(
             eq(automationRun.agentId, agentId),
-            eq(automationRun.status, AUTOMATION_RUN_STATUS.STARTED),
-            isNull(automationRun.claimedAt),
+            runStarted(automationRun),
             not(
               exists(
                 queryBuilder
@@ -1840,11 +1851,7 @@ const writeFailingPaused = findRows({
         .where(
           and(
             eq(automationRun.automationId, id),
-            inArray(automationRun.status, [
-              AUTOMATION_RUN_STATUS.STARTED,
-              AUTOMATION_RUN_STATUS.FAILED,
-            ]),
-            isNull(automationRun.claimedAt),
+            or(runStarted(automationRun), eq(automationRun.status, AUTOMATION_RUN_STATUS.FAILED)),
             gte(automationRun.settledAt, automation.updatedAt),
             not(
               exists(
