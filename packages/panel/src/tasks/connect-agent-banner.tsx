@@ -1,7 +1,7 @@
 import { harnessNameOf } from "@repo/features/agent-runtime-models";
-import { FAILURE_REASON } from "@repo/features/failure-remedy";
 import { type CatalogModel, MODEL_PROVIDERS, type ModelProvider } from "@repo/features/models-wire";
 import { heldValue } from "@repo/host/held-read";
+import { agentKeyLink } from "@repo/settings/settings-views";
 import {
   BANNER_LOOK,
   BUTTON_SIZE,
@@ -19,14 +19,14 @@ import {
   NoticeCard,
   PlugIcon,
 } from "@repo/ui";
-import { usePreferencesWorkspace, useProviderKeys } from "../account-choices.js";
+import { useProviderKeys } from "../account-choices.js";
+import { useOpenSettings } from "../open-settings.js";
 import {
   ConnectionSource,
   connectionSources,
   useCopyConnections,
 } from "../settings/carry-over-connections.js";
 import type { ConnectFailure } from "./agent-model.js";
-import { useRepositoryRemedy } from "./repository-remedy.js";
 
 export const NOTICE_LOOK = {
   INSET: "inset",
@@ -68,17 +68,20 @@ export function useConnectAgent(
   models: readonly CatalogModel[],
   unpaid: ConnectFailure,
   look: NoticeLook = NOTICE_LOOK.INSET,
+  workspaceId?: string,
 ): ConnectAgent {
   const copy = CONNECT_AGENT_COPY[look];
-  const remedy = useRepositoryRemedy();
+  const openSettings = useOpenSettings();
   const anyPaid = models.some((model) => model.credentialMissing !== true);
 
   const offered = anyPaid
     ? [unpaid.provider]
     : [...MODEL_PROVIDERS.filter((provider) => provider !== unpaid.provider), unpaid.provider];
 
-  const connect = (provider: ModelProvider | undefined) =>
-    remedy({ reason: FAILURE_REASON.CONNECT_AGENTS, text: unpaid.text, provider })?.();
+  const connect = (provider: ModelProvider | undefined) => {
+    const link = agentKeyLink(provider);
+    openSettings(workspaceId === undefined ? link : { ...link, workspaceId });
+  };
 
   const actions = (size: ButtonSize) =>
     offered.map((provider) => (
@@ -103,18 +106,19 @@ export function useConnectAgent(
 }
 
 export function ConnectAgentBanner({
+  workspaceId,
   models,
   unpaid,
   look = NOTICE_LOOK.INSET,
 }: {
+  workspaceId: string | undefined;
   models: readonly CatalogModel[];
   unpaid: ConnectFailure;
   look?: NoticeLook | undefined;
 }): React.JSX.Element {
-  const agent = useConnectAgent(models, unpaid, look);
+  const agent = useConnectAgent(models, unpaid, look, workspaceId);
   const { title, line } = agent;
   const anyPaid = models.some((model) => model.credentialMissing !== true);
-  const workspaceId = usePreferencesWorkspace();
   const keys = useProviderKeys(anyPaid ? undefined : workspaceId);
   const sources = anyPaid ? [] : connectionSources(heldValue(keys.held));
 

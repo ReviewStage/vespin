@@ -198,7 +198,7 @@ export function DraftAgentTab({
         )}
         {unpaid === undefined || models === undefined ? null : (
           <div className={`carry-dock ${COMPOSER_DOCK_CLASS}`}>
-            <ConnectAgentBanner models={models} unpaid={unpaid} />
+            <ConnectAgentBanner workspaceId={workspaceId} models={models} unpaid={unpaid} />
           </div>
         )}
         <AgentComposer
