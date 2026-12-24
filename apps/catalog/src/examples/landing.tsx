@@ -95,6 +95,11 @@ function Landing(): React.JSX.Element {
         }
       />
       <LandingSection
+        title="Pick a model for each agent."
+        lead="Agents in one task can each run on a different model and effort."
+        scene={LANDING_SCENE.MODELS}
+      />
+      <LandingSection
         title="Start agents from Slack or your terminal."
         lead={`Mention @${PRODUCT_NAME} in a thread, or run the vespin CLI.`}
         scene={LANDING_SCENE.STARTS}

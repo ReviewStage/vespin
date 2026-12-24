@@ -140,6 +140,11 @@ export function App(): React.JSX.Element {
         scene={LANDING_SCENE.KEYS}
       />
       <LandingSection
+        title="Pick a model for each agent."
+        lead="Agents in one task can each run on a different model and effort."
+        scene={LANDING_SCENE.MODELS}
+      />
+      <LandingSection
         title="Check in from anywhere."
         lead={`Use ${PRODUCT_NAME} on the web, on your Mac, or on your iPhone (app coming soon).`}
         scene={LANDING_SCENE.DEVICES}

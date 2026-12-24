@@ -73,6 +73,7 @@ import {
   TaskRef,
   TeamMessage,
 } from "./landing-team.js";
+import { WheelScene } from "./landing-wheel.js";
 
 export const LANDING_SCENE = {
   CHIEF: "chief",
@@ -80,6 +81,7 @@ export const LANDING_SCENE = {
   INBOX: "inbox",
   STARTS: "starts",
   KEYS: "keys",
+  MODELS: "models",
   DEVICES: "devices",
 } as const;
 
@@ -877,6 +879,7 @@ const SCENES: Readonly<Record<LandingScene, () => React.JSX.Element>> = {
   [LANDING_SCENE.INBOX]: InboxScene,
   [LANDING_SCENE.STARTS]: StartsScene,
   [LANDING_SCENE.KEYS]: KeysScene,
+  [LANDING_SCENE.MODELS]: WheelScene,
   [LANDING_SCENE.DEVICES]: DevicesScene,
 };
 
