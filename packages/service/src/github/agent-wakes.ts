@@ -94,23 +94,61 @@ const AGENT_WAKE = {
 
 type AgentWakeKind = (typeof AGENT_WAKE)[keyof typeof AGENT_WAKE];
 
-export interface AgentWake {
-  readonly kind: AgentWakeKind;
+interface WakeBase {
   readonly repository: string;
   readonly branches: readonly string[];
-  readonly pullRequest: number | undefined;
   readonly url: string;
   readonly by: string;
   readonly byId?: string | undefined;
   readonly byAvatar?: string | undefined;
   readonly at: number;
-  readonly verdict?: string | undefined;
-  readonly words?: string | undefined;
-  readonly reviewId?: number | undefined;
-  readonly commentId?: number | undefined;
-  readonly sha?: string | undefined;
+}
+
+interface ReviewWake extends WakeBase {
+  readonly kind: typeof AGENT_WAKE.REVIEW;
+  readonly pullRequest: number;
+  readonly verdict: string;
+  readonly words: string;
+  readonly reviewId: number;
+}
+
+interface CommentWake extends WakeBase {
+  readonly kind: typeof AGENT_WAKE.COMMENT;
+  readonly pullRequest: number;
+  readonly words: string;
+  readonly commentId: number;
+}
+
+interface CheckFailedWake extends WakeBase {
+  readonly kind: typeof AGENT_WAKE.CHECK_FAILED;
+  readonly pullRequest: number | undefined;
+  readonly sha: string;
+}
+
+interface ChecksCompletedWake extends WakeBase {
+  readonly kind: typeof AGENT_WAKE.CHECKS_COMPLETED;
+  readonly pullRequest: number | undefined;
+  readonly sha: string;
+}
+
+interface DequeuedWake extends WakeBase {
+  readonly kind: typeof AGENT_WAKE.DEQUEUED;
+  readonly pullRequest: number;
   readonly reason?: string | undefined;
 }
+
+interface EndedWake extends WakeBase {
+  readonly kind: typeof AGENT_WAKE.MERGED | typeof AGENT_WAKE.CLOSED;
+  readonly pullRequest: number;
+}
+
+export type AgentWake =
+  | ReviewWake
+  | CommentWake
+  | CheckFailedWake
+  | ChecksCompletedWake
+  | DequeuedWake
+  | EndedWake;
 
 const WAKE_ACTION = {
   SUBMITTED: "submitted",
@@ -265,13 +303,13 @@ function instantOf(written: string | null | undefined, fallback: number): number
   return Number.isNaN(at) ? fallback : at;
 }
 
-function githubIdOf(author: { readonly id?: number | undefined }): Pick<AgentWake, "byId"> {
+function githubIdOf(author: { readonly id?: number | undefined }): Pick<WakeBase, "byId"> {
   return author.id === undefined ? {} : { byId: String(author.id) };
 }
 
 function githubAvatarOf(author: {
   readonly avatar_url?: string | undefined;
-}): Pick<AgentWake, "byAvatar"> {
+}): Pick<WakeBase, "byAvatar"> {
   const avatar = githubAvatarUrl(author.avatar_url);
 
   return avatar === undefined ? {} : { byAvatar: avatar };
@@ -279,14 +317,14 @@ function githubAvatarOf(author: {
 
 function appAvatarOf(
   app: { readonly id?: number | undefined } | null | undefined,
-): Pick<AgentWake, "byAvatar"> {
+): Pick<WakeBase, "byAvatar"> {
   return app?.id === undefined ? {} : { byAvatar: githubAppAvatarUrl(app.id) };
 }
 
 function reviewWake(
   read: GitHubDelivery<typeof GITHUB_WEBHOOK_EVENT.PULL_REQUEST_REVIEW>,
   now: number,
-): AgentWake | undefined {
+): ReviewWake | undefined {
   if (read.action !== WAKE_ACTION.SUBMITTED) return undefined;
   const { repository, sender, review, pull_request: pullRequest } = read;
 
@@ -311,14 +349,14 @@ function reviewWake(
 function commentWake(
   read: GitHubDelivery<typeof GITHUB_WEBHOOK_EVENT.ISSUE_COMMENT>,
   now: number,
-): AgentWake | undefined {
+): CommentWake | undefined {
   if (read.action !== WAKE_ACTION.CREATED || read.issue.pull_request === undefined) {
     return undefined;
   }
 
   const { repository, sender, comment, issue } = read;
 
-  if (sender === undefined || comment === undefined) return undefined;
+  if (sender === undefined || comment?.id === undefined) return undefined;
 
   if (isBoilerplateBotComment(sender.login, comment.body)) return undefined;
 
@@ -333,14 +371,14 @@ function commentWake(
     ...githubAvatarOf(sender),
     at: instantOf(comment.created_at, now),
     words: comment.body,
-    ...(comment.id !== undefined && { commentId: comment.id }),
+    commentId: comment.id,
   };
 }
 
 function dequeuedWake(
   read: GitHubDelivery<typeof GITHUB_WEBHOOK_EVENT.PULL_REQUEST>,
   now: number,
-): AgentWake | undefined {
+): DequeuedWake | undefined {
   const { action, reason, repository, sender, pull_request: pullRequest } = read;
 
   if (
@@ -371,7 +409,7 @@ function dequeuedWake(
 function closedWake(
   read: GitHubDelivery<typeof GITHUB_WEBHOOK_EVENT.PULL_REQUEST>,
   now: number,
-): AgentWake | undefined {
+): EndedWake | undefined {
   if (read.action !== WAKE_ACTION.CLOSED) return undefined;
   const { repository, sender, pull_request: pullRequest } = read;
 
@@ -393,7 +431,7 @@ function closedWake(
 function checkFailedWake(
   read: GitHubDelivery<typeof GITHUB_WEBHOOK_EVENT.CHECK_SUITE>,
   now: number,
-): AgentWake | undefined {
+): CheckFailedWake | undefined {
   const { action, repository, check_suite: suite } = read;
   const branch = suite.head_branch;
 
@@ -423,7 +461,7 @@ function checkFailedWake(
 function statusFailedWake(
   read: GitHubDelivery<typeof GITHUB_WEBHOOK_EVENT.STATUS>,
   now: number,
-): AgentWake | undefined {
+): CheckFailedWake | undefined {
   if (!FAILED_STATES.has(read.state ?? "")) return undefined;
   const { repository, sender, sha, branches } = read;
   const named = branches.map((each) => each.name);
@@ -459,9 +497,9 @@ function checksMovedWake(
   branches: readonly string[],
   sha: string | undefined,
   pullRequest: number | undefined,
-  by: Pick<AgentWake, "by" | "byAvatar">,
+  by: Pick<WakeBase, "by" | "byAvatar">,
   at: number,
-): AgentWake | undefined {
+): ChecksCompletedWake | undefined {
   if (branches.length === 0 || repository.html_url === undefined || sha === undefined) {
     return undefined;
   }
@@ -482,7 +520,7 @@ export const checksCompletedWakeOf = /* @__PURE__ */ Effect.fnUntraced(function*
   event: string,
   payload: UnparsedWireValue,
   now: number,
-): Effect.fn.Return<AgentWake | undefined> {
+): Effect.fn.Return<ChecksCompletedWake | undefined> {
   switch (event) {
     case GITHUB_WEBHOOK_EVENT.CHECK_SUITE: {
       const read = yield* decodeGitHubDelivery(event, payload);
@@ -654,13 +692,10 @@ function agentWakeText(
 
   switch (wake.kind) {
     case AGENT_WAKE.REVIEW: {
-      const verdict = VERDICT_WORDS.get(wake.verdict ?? "") ?? REVIEWED;
+      const verdict = VERDICT_WORDS.get(wake.verdict) ?? REVIEWED;
       const head = `@${wake.by} ${verdict} ${pullRequestWords(wake)}`;
 
-      const said = [
-        wake.words?.trim() ?? "",
-        ...Option.getOrElse(inline, () => []).map(lineCommentWords),
-      ]
+      const said = [wake.words.trim(), ...Option.getOrElse(inline, () => []).map(lineCommentWords)]
         .filter((part) => part !== "")
         .join("\n\n");
 
@@ -675,7 +710,7 @@ function agentWakeText(
       return withWords(
         `@${wake.by} commented on ${pullRequestWords(wake)}`,
         FENCE_TAG[AGENT_WAKE.COMMENT],
-        wake.words?.trim() ?? "",
+        wake.words.trim(),
         `Act on it as you judge best, and read with ${reader} anything cut short or the conversation before it.`,
         reader,
       );
@@ -688,7 +723,7 @@ function agentWakeText(
     }
 
     case AGENT_WAKE.CHECKS_COMPLETED: {
-      const sha = (wake.sha ?? "").slice(0, SHORT_SHA_CHARS);
+      const sha = wake.sha.slice(0, SHORT_SHA_CHARS);
       const head = `Every check finished on \`${sha}\`, the head of ${pullRequestWords(wake)}`;
 
       if (!Option.exists(checks, (read) => read.failing)) {
@@ -753,6 +788,37 @@ function lineChecks(read: HeadChecks): NonNullable<GitHubLineMetadata["checks"]>
     .slice(0, GITHUB_LINE_BOUNDS.CHECKS);
 }
 
+function lineOfKind(
+  wake: AgentWake,
+  checks: Option.Option<HeadChecks>,
+): Pick<GitHubLineMetadata, "verdict" | "words" | "sha" | "failing"> {
+  switch (wake.kind) {
+    case AGENT_WAKE.REVIEW: {
+      const words = boundWords(wake.words);
+
+      return {
+        ...(wake.verdict !== "" && { verdict: wake.verdict }),
+        ...(words !== "" && { words }),
+      };
+    }
+
+    case AGENT_WAKE.COMMENT: {
+      const words = boundWords(wake.words);
+
+      return words === "" ? {} : { words };
+    }
+
+    case AGENT_WAKE.CHECK_FAILED:
+      return { sha: wake.sha, failing: true };
+    case AGENT_WAKE.CHECKS_COMPLETED:
+      return { sha: wake.sha, failing: Option.exists(checks, (read) => read.failing) };
+    case AGENT_WAKE.DEQUEUED:
+    case AGENT_WAKE.MERGED:
+    case AGENT_WAKE.CLOSED:
+      return {};
+  }
+}
+
 function githubLine(
   wake: AgentWake,
   inline: Option.Option<readonly GitHubReviewLineComment[]>,
@@ -760,8 +826,10 @@ function githubLine(
   outsideWords: boolean,
   rendering: Option.Option<string>,
 ): GitHubLineMetadata {
-  const words = boundWords(wake.words ?? "");
-  const html = words === "" ? undefined : boundRendering(Option.getOrUndefined(rendering));
+  const ofKind = lineOfKind(wake, checks);
+
+  const html =
+    ofKind.words === undefined ? undefined : boundRendering(Option.getOrUndefined(rendering));
 
   const comments = Option.getOrElse(inline, () => [])
     .slice(0, GITHUB_LINE_BOUNDS.COMMENTS)
@@ -778,12 +846,6 @@ function githubLine(
       };
     });
 
-  const checkLine =
-    wake.kind === AGENT_WAKE.CHECK_FAILED || wake.kind === AGENT_WAKE.CHECKS_COMPLETED;
-
-  const failing =
-    wake.kind === AGENT_WAKE.CHECK_FAILED || Option.exists(checks, (read) => read.failing);
-
   const finished = Option.match(checks, { onNone: () => [], onSome: lineChecks });
 
   return {
@@ -797,13 +859,10 @@ function githubLine(
       wake.byAvatar.length <= GITHUB_LINE_BOUNDS.URL_CHARS && {
         by_avatar: wake.byAvatar,
       }),
-    ...(wake.verdict !== undefined && wake.verdict !== "" && { verdict: wake.verdict }),
-    ...(words !== "" && { words }),
+    ...ofKind,
     ...(html !== undefined && { words_html: html }),
     ...(comments.length !== 0 && { comments }),
-    ...(wake.sha !== undefined && { sha: wake.sha }),
     outside_words: outsideWords,
-    ...(checkLine && { failing }),
     ...(finished.length !== 0 && { checks: finished }),
   };
 }
@@ -813,7 +872,7 @@ function carriesWords(
   inline: Option.Option<readonly GitHubReviewLineComment[]>,
 ): boolean {
   if (wake.kind !== AGENT_WAKE.REVIEW && wake.kind !== AGENT_WAKE.COMMENT) return false;
-  const said = (wake.words?.trim() ?? "") !== "";
+  const said = wake.words.trim() !== "";
 
   return (
     said || Option.match(inline, { onNone: () => true, onSome: (comments) => comments.length > 0 })
@@ -844,18 +903,11 @@ function inlineCommentsOf(
   never,
   DatabaseServices | HttpClient.HttpClient | GitHubApp
 > {
-  const { reviewId, pullRequest } = wake;
-
-  if (
-    wake.kind !== AGENT_WAKE.REVIEW ||
-    told === undefined ||
-    !hasRepository(told.agent) ||
-    reviewId === undefined ||
-    pullRequest === undefined
-  ) {
+  if (wake.kind !== AGENT_WAKE.REVIEW || told === undefined || !hasRepository(told.agent)) {
     return Effect.succeed(Option.some([]));
   }
 
+  const { reviewId, pullRequest } = wake;
   const { repository } = told.on;
 
   return agentPullRequestReach(told.userId, told.agent, repository).pipe(
@@ -873,17 +925,22 @@ function inlineCommentsOf(
 }
 
 function renderedBodyOf(wake: AgentWake): RenderedBody | undefined {
-  if ((wake.words?.trim() ?? "") === "") return undefined;
-
-  if (wake.kind === AGENT_WAKE.COMMENT && wake.commentId !== undefined) {
-    return { kind: RENDERED_BODY.ISSUE_COMMENT, commentId: wake.commentId };
+  switch (wake.kind) {
+    case AGENT_WAKE.REVIEW:
+      return wake.words.trim() === ""
+        ? undefined
+        : { kind: RENDERED_BODY.REVIEW, number: wake.pullRequest, reviewId: wake.reviewId };
+    case AGENT_WAKE.COMMENT:
+      return wake.words.trim() === ""
+        ? undefined
+        : { kind: RENDERED_BODY.ISSUE_COMMENT, commentId: wake.commentId };
+    case AGENT_WAKE.CHECK_FAILED:
+    case AGENT_WAKE.CHECKS_COMPLETED:
+    case AGENT_WAKE.DEQUEUED:
+    case AGENT_WAKE.MERGED:
+    case AGENT_WAKE.CLOSED:
+      return undefined;
   }
-
-  const { reviewId, pullRequest } = wake;
-
-  return wake.kind === AGENT_WAKE.REVIEW && reviewId !== undefined && pullRequest !== undefined
-    ? { kind: RENDERED_BODY.REVIEW, number: pullRequest, reviewId }
-    : undefined;
 }
 
 function renderingOfWake(
@@ -953,10 +1010,10 @@ function ranHeadChecks(reached: GitHubRepositoryToken, checks: HeadChecks): Head
 
 function headChecksFor(
   told: OwnedAgent,
-  sha: string | undefined,
+  sha: string,
   settle: (reached: GitHubRepositoryToken, checks: HeadChecks) => HeadChecksRead = keepHeadChecks,
 ): Effect.Effect<Option.Option<HeadChecks>, never, WakeServices> {
-  if (!hasRepository(told.agent) || sha === undefined) return Effect.succeed(Option.none());
+  if (!hasRepository(told.agent)) return Effect.succeed(Option.none());
   const { repository } = told.on;
 
   return agentPullRequestReach(told.userId, told.agent, repository).pipe(
@@ -1020,7 +1077,7 @@ const starterTakes = (wake: AgentWake, { agent }: OwnedAgent) =>
   );
 
 function checksCompletedKey(
-  wake: AgentWake,
+  wake: ChecksCompletedWake,
   checks: HeadChecks,
   unresolvedThreads: number,
 ): string {
@@ -1028,6 +1085,28 @@ function checksCompletedKey(
   const key = [AGENT_WAKE.CHECKS_COMPLETED, wake.repository, wake.sha, outcomes];
 
   return JSON.stringify(unresolvedThreads === 0 ? key : [...key, unresolvedThreads]);
+}
+
+function wakeClientKey(
+  wake: AgentWake,
+  checks: Option.Option<HeadChecks>,
+  unresolvedThreads: number,
+  deliveryId: string,
+): string {
+  switch (wake.kind) {
+    case AGENT_WAKE.CHECKS_COMPLETED:
+      return Option.match(checks, {
+        onNone: () => deliveryId,
+        onSome: (read) => checksCompletedKey(wake, read, unresolvedThreads),
+      });
+    case AGENT_WAKE.REVIEW:
+    case AGENT_WAKE.COMMENT:
+    case AGENT_WAKE.CHECK_FAILED:
+    case AGENT_WAKE.DEQUEUED:
+    case AGENT_WAKE.MERGED:
+    case AGENT_WAKE.CLOSED:
+      return deliveryId;
+  }
 }
 
 interface BotReviewWakeState {
@@ -1088,18 +1167,18 @@ const queuedPullRequestWakes = (agentId: string, repository: string, pullRequest
 
 type BotReviewCapDecision =
   | { readonly capped: false }
-  | { readonly capped: true; readonly sinceKey: string };
+  | { readonly capped: true; readonly review: ReviewWake; readonly sinceKey: string };
 
 const botReviewCapDecision = (
   owned: OwnedAgent,
   wake: AgentWake,
   deliveryId: string,
 ): Effect.Effect<BotReviewCapDecision, StoreFailure, DatabaseServices> => {
-  const { pullRequest } = wake;
-
-  if (wake.kind !== AGENT_WAKE.REVIEW || !isBotLogin(wake.by) || pullRequest === undefined) {
+  if (wake.kind !== AGENT_WAKE.REVIEW || !isBotLogin(wake.by)) {
     return Effect.succeed({ capped: false });
   }
+
+  const { pullRequest } = wake;
 
   return Effect.gen(function* () {
     const committed = yield* listGitHubPullRequestWakes(
@@ -1116,34 +1195,31 @@ const botReviewCapDecision = (
       return { capped: false };
     }
 
-    return { capped: true, sinceKey: state.sinceKey };
+    return { capped: true, review: wake, sinceKey: state.sinceKey };
   });
 };
 
 function botReviewCapClientKey(
   agentId: string,
   repository: string,
-  pullRequest: number | undefined,
+  pullRequest: number,
   sinceKey: string,
 ): string {
   return JSON.stringify([
     "bot-review-cap",
     agentId,
     repository.toLowerCase(),
-    pullRequest ?? null,
+    pullRequest,
     sinceKey,
   ]);
 }
 
 function botReviewCapText(
-  wake: AgentWake,
+  wake: ReviewWake,
   task: { readonly id: string; readonly name: string },
   agent: Agent,
 ): string {
-  const pr =
-    wake.pullRequest === undefined
-      ? wake.url
-      : mentionMarkdownLink(`#${wake.pullRequest}`, wake.url);
+  const pr = mentionMarkdownLink(`#${wake.pullRequest}`, wake.url);
 
   return [
     `Bot review wakes on ${wake.repository} ${pr} reached the ${BOT_REVIEW_WAKE_CAP}-round cap for ${agentName(agent)} (latest review by @${wake.by}).`,
@@ -1188,7 +1264,7 @@ const taskManagerOf = (owned: OwnedAgent) =>
 const notifyManagerOfBotReviewCap = (
   sessionsFor: SessionsForAccount,
   owned: OwnedAgent,
-  wake: AgentWake,
+  wake: ReviewWake,
   sinceKey: string,
 ): Effect.Effect<void, never, WakeServices> =>
   Effect.gen(function* () {
@@ -1222,7 +1298,7 @@ const notifyManagerOfBotReviewCap = (
   );
 
 function openPullRequestOn(
-  wake: AgentWake,
+  wake: CheckFailedWake,
   owned: OwnedAgent,
 ): Effect.Effect<
   Option.Option<{ readonly number: number; readonly url: string }>,
@@ -1253,7 +1329,7 @@ function openPullRequestOn(
 }
 
 function redPullRequestText(
-  wake: AgentWake,
+  wake: CheckFailedWake,
   pr: { readonly number: number; readonly url: string },
   agent: Agent,
   task: TaskManager["task"],
@@ -1274,13 +1350,13 @@ function redPullRequestText(
     .join("\n\n");
 }
 
-function redPullRequestClientKey(agentId: string, wake: AgentWake, number: number): string {
+function redPullRequestClientKey(agentId: string, wake: CheckFailedWake, number: number): string {
   return JSON.stringify([
     "red-pr-archived-agent",
     agentId,
     wake.repository.toLowerCase(),
     number,
-    wake.sha ?? null,
+    wake.sha,
   ]);
 }
 
@@ -1297,7 +1373,7 @@ const notifyManagerOfRedPullRequest = (
   wake: AgentWake,
 ): Effect.Effect<number, never, WakeServices> =>
   Effect.gen(function* () {
-    if (wake.kind !== AGENT_WAKE.CHECK_FAILED || wake.sha === undefined) return 0;
+    if (wake.kind !== AGENT_WAKE.CHECK_FAILED) return 0;
     const newest = yield* listAgentsOnHead(wake.repository, wake.branches, wake.sha, 1);
     const owned = newest[0];
 
@@ -1392,8 +1468,6 @@ export function wakeHasAgent(
     wake.kind === AGENT_WAKE.CHECKS_COMPLETED || wake.kind === AGENT_WAKE.CHECK_FAILED;
 
   if (ofChecks) {
-    if (wake.sha === undefined) return Effect.succeed(false);
-
     return hasAgentOnHead(wake.repository, wake.branches, wake.sha, {
       unarchivedOnly: wake.kind !== AGENT_WAKE.CHECK_FAILED,
     });
@@ -1405,8 +1479,6 @@ export function wakeHasAgent(
     return hasAgentOnBranches(wake.repository, wake.branches, unarchived);
   }
 
-  if (wake.pullRequest === undefined) return Effect.succeed(false);
-
   return hasAgentOnPullRequest(wake.repository, wake.pullRequest, unarchived);
 }
 
@@ -1415,9 +1487,7 @@ function agentsOf(wake: AgentWake) {
     wake.kind === AGENT_WAKE.CHECKS_COMPLETED || wake.kind === AGENT_WAKE.CHECK_FAILED;
 
   if (ofChecks) {
-    return wake.sha === undefined
-      ? Effect.succeed<readonly OwnedAgent[]>([])
-      : listAgentsOnHead(wake.repository, wake.branches, wake.sha, 1, { unarchivedOnly: true });
+    return listAgentsOnHead(wake.repository, wake.branches, wake.sha, 1, { unarchivedOnly: true });
   }
 
   const unarchived = { unarchivedOnly: true };
@@ -1426,13 +1496,11 @@ function agentsOf(wake: AgentWake) {
     return listAgentsOnBranches(wake.repository, wake.branches, 1, unarchived);
   }
 
-  if (wake.pullRequest === undefined) return Effect.succeed<readonly OwnedAgent[]>([]);
-
   return listAgentsOnPullRequest(wake.repository, wake.pullRequest, 1, unarchived);
 }
 
 function pullRequestNumberOf(
-  wake: AgentWake,
+  wake: ChecksCompletedWake,
   told: OwnedAgent,
 ): Effect.Effect<number | undefined, never, DatabaseServices> {
   if (wake.pullRequest !== undefined) return Effect.succeed(wake.pullRequest);
@@ -1443,11 +1511,7 @@ function pullRequestNumberOf(
 
       const matched =
         rows.find(
-          (row) =>
-            row.repository.toLowerCase() === repo &&
-            (wake.sha !== undefined
-              ? row.pullRequest.headSha === wake.sha
-              : row.headBranch === told.on.branch),
+          (row) => row.repository.toLowerCase() === repo && row.pullRequest.headSha === wake.sha,
         ) ?? rows.find((row) => row.repository.toLowerCase() === repo);
 
       return matched?.pullRequest.number;
@@ -1464,7 +1528,7 @@ function threadsWords(count: number): string {
 }
 
 function autoMergeHoldFor(
-  wake: AgentWake,
+  wake: ChecksCompletedWake,
   told: OwnedAgent | undefined,
 ): Effect.Effect<AutoMergeHold, never, WakeServices> {
   if (told === undefined || !hasRepository(told.agent)) return Effect.succeed(UNHELD);
@@ -1479,7 +1543,7 @@ function autoMergeHoldFor(
     const hold = yield* pullRequestAutoMergeHold(bearer, repository, number);
     const leftUnqueued = hold.armed && !hold.queued && hold.unresolvedThreads === 0;
 
-    if (leftUnqueued && wake.sha !== undefined && on.branch !== null) {
+    if (leftUnqueued && on.branch !== null) {
       yield* unqueuedPullRequestRecheckArmed(
         { userId, agentId: agent.id, repository, number, branch: on.branch, headSha: wake.sha },
         yield* Clock.currentTimeMillis,
@@ -1524,7 +1588,6 @@ export const wakeAgents = /* @__PURE__ */ Effect.fn("web/githubWakeAgents")(func
 ): Effect.fn.Return<number, never, WakeServices> {
   if (deliveryId === "") return 0;
   const now = yield* Clock.currentTimeMillis;
-  const checksCompleted = wake.kind === AGENT_WAKE.CHECKS_COMPLETED;
 
   const told = yield* Effect.gen(function* () {
     const agents = yield* agentsOf(wake);
@@ -1565,7 +1628,7 @@ export const wakeAgents = /* @__PURE__ */ Effect.fn("web/githubWakeAgents")(func
 
     for (const { owned, decision } of checked) {
       if (decision.capped) {
-        yield* notifyManagerOfBotReviewCap(sessionsFor, owned, wake, decision.sinceKey);
+        yield* notifyManagerOfBotReviewCap(sessionsFor, owned, decision.review, decision.sinceKey);
       } else {
         toWake.push(owned);
       }
@@ -1575,7 +1638,7 @@ export const wakeAgents = /* @__PURE__ */ Effect.fn("web/githubWakeAgents")(func
 
     const checks = yield* checksOfWake(wake, toWake[0]);
 
-    if (checksCompleted && Option.isNone(checks)) return [];
+    if (wake.kind === AGENT_WAKE.CHECKS_COMPLETED && Option.isNone(checks)) return [];
 
     const inline = yield* inlineCommentsOf(wake, toWake[0]);
     const rendering = yield* renderingOfWake(wake, toWake[0]);
@@ -1583,16 +1646,13 @@ export const wakeAgents = /* @__PURE__ */ Effect.fn("web/githubWakeAgents")(func
     if (CHECK_WAKES.has(wake.kind)) yield* cancelCiWakeups(woken);
 
     const hold =
-      checksCompleted && Option.isSome(checks) && !checks.value.failing
+      wake.kind === AGENT_WAKE.CHECKS_COMPLETED && Option.isSome(checks) && !checks.value.failing
         ? yield* autoMergeHoldFor(wake, woken[0])
         : UNHELD;
 
     if (hold.armed && hold.unresolvedThreads === 0) return [];
 
-    const clientKey =
-      checksCompleted && Option.isSome(checks)
-        ? checksCompletedKey(wake, checks.value, hold.unresolvedThreads)
-        : deliveryId;
+    const clientKey = wakeClientKey(wake, checks, hold.unresolvedThreads, deliveryId);
 
     return yield* Effect.forEach(toWake, ({ userId, agent, on }) =>
       Effect.gen(function* () {
