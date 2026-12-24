@@ -355,7 +355,8 @@ const seedManager = ({ mark, userId, teammateId, workspaceId, now }: TenantPlace
       .set({ title: `${mark} manager` })
       .where(eq(agentTable.id, manager.id));
     yield* followAgent(userId, { agentId: manager.id, followerId: teammateId, machines: false });
-    const chatId = `${mark}-root`;
+    const chatId = randomUUID();
+    const replyId = randomUUID();
 
     const said = (id: string, inReplyTo: string | null) =>
       writeManagerChatMessage(userId, {
@@ -375,11 +376,11 @@ const seedManager = ({ mark, userId, teammateId, workspaceId, now }: TenantPlace
       });
 
     yield* said(chatId, null);
-    yield* said(`${mark}-reply`, chatId);
+    yield* said(replyId, chatId);
     yield* db
       .update(inboxMessage)
       .set({ suggestion: `${mark} suggestion` })
-      .where(eq(inboxMessage.chatId, `${mark}-reply`));
+      .where(eq(inboxMessage.chatId, replyId));
     yield* pinManagerChat(userId, {
       agentId: manager.id,
       messageId: chatId,
