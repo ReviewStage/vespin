@@ -692,7 +692,7 @@ function restOn(target: Element): void {
       target.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
     });
     act(() => {
-      vi.advanceTimersByTime(MOTION_DELAY_MS.HINT);
+      vi.advanceTimersByTime(MOTION_DELAY_MS.CARD_OPEN);
     });
   } finally {
     vi.useRealTimers();
@@ -747,10 +747,10 @@ test("rows drawn in place wear their end marks and hang their cards while the po
     ) ?? assert.fail(`${label} is drawn`);
 
   restOn(named("Alerts"));
-  assert.equal(document.querySelector(".ui-tooltip-card [data-card]")?.textContent, "Alerts card");
+  assert.equal(document.querySelector("[role='tooltip'] [data-card]")?.textContent, "Alerts card");
   restOn(named("Sweep"));
   assert.ok(
-    [...document.querySelectorAll(".ui-tooltip-card [data-card]")].some(
+    [...document.querySelectorAll("[role='tooltip'] [data-card]")].some(
       (card) => card.textContent === "Sweep card",
     ),
   );

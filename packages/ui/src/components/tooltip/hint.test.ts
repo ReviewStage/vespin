@@ -2,7 +2,7 @@
 
 import { MOTION_DELAY_MS } from "@repo/brand";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import { act, createElement } from "react";
+import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
@@ -18,11 +18,17 @@ const roots: Root[] = [];
 
 beforeAll(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe(): void {}
+      disconnect(): void {}
+    },
+  );
 });
 
 afterEach(() => {
   vi.useRealTimers();
-  vi.restoreAllMocks();
   delete document.documentElement.dataset.keyboard;
 
   for (const root of roots.splice(0)) act(() => root.unmount());
@@ -92,102 +98,6 @@ test("a hint that is not marked fixed copy keeps its words masked in a replay, o
   expect(spoken?.closest(`.${REPLAY_PRIVATE}`)).not.toBeNull();
 });
 
-const TRIGGER = new DOMRect(100, 100, 80, 20);
-const CARD = new DOMRect(100, 126, 280, 120);
-
-function pointer(type: string, target: EventTarget, at: readonly [number, number], by = "mouse") {
-  act(() => {
-    target.dispatchEvent(
-      new PointerEvent(type, {
-        bubbles: true,
-        clientX: at[0],
-        clientY: at[1],
-        pointerType: by,
-        isPrimary: true,
-      }),
-    );
-  });
-}
-
-function pass(ms: number): void {
-  act(() => {
-    vi.advanceTimersByTime(ms);
-  });
-}
-
-const cardStands = () => document.querySelector("[role='tooltip']") !== null;
-
-function mountCarded(): void {
-  mount(
-    createElement(Tooltip, {
-      label: "Ada Lovelace",
-      card: createElement(HoverCard, null, "Ada Lovelace"),
-      children: createElement(IconButton, { icon: null, label: "Ada" }),
-    }),
-  );
-}
-
-function openCard(): HTMLElement {
-  mountCarded();
-  const control = onlyButton();
-  vi.spyOn(control, "getBoundingClientRect").mockReturnValue(TRIGGER);
-  const card = hover(control);
-  vi.spyOn(card, "getBoundingClientRect").mockReturnValue(CARD);
-
-  return control;
-}
-
-test("a card stays while the pointer travels to it, and leaves soon after the pointer turns away", () => {
-  const control = openCard();
-
-  pointer("pointerout", control, [102, 120]);
-
-  for (const x of [120, 160, 200]) {
-    pass(MOTION_DELAY_MS.SETTLE);
-    pointer("pointermove", document.body, [x, 125]);
-  }
-
-  pass(MOTION_DELAY_MS.SETTLE);
-  expect(cardStands()).toBe(true);
-
-  pointer("pointermove", document.body, [200, 60]);
-  pass(MOTION_DELAY_MS.SETTLE);
-  expect(cardStands()).toBe(false);
-});
-
-test("a card leaves when the pointer stops on its way there", () => {
-  const control = openCard();
-
-  pointer("pointerout", control, [110, 120]);
-  pass(MOTION_DELAY_MS.TRAVEL);
-
-  expect(cardStands()).toBe(false);
-});
-
-test("a tap elsewhere takes down a card the pointer opened, and a tap on its control opens none", () => {
-  const control = openCard();
-
-  pointer("pointerdown", document.body, [400, 400], "touch");
-  expect(cardStands()).toBe(false);
-
-  pointer("pointerover", control, [110, 110], "touch");
-  pointer("pointerdown", control, [110, 110], "touch");
-  pointer("pointerup", control, [110, 110], "touch");
-  act(() => control.click());
-  pass(MOTION_DELAY_MS.HINT);
-  expect(cardStands()).toBe(false);
-});
-
-test("a tap elsewhere ends a rest before its card opens", () => {
-  mountCarded();
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-  pointer("pointerover", onlyButton(), [110, 110]);
-  pointer("pointerdown", document.body, [400, 400], "touch");
-  pass(MOTION_DELAY_MS.HINT);
-
-  expect(cardStands()).toBe(false);
-});
-
 function toolbar(): readonly [HTMLElement, HTMLElement] {
   mount(
     createElement(
@@ -233,4 +143,179 @@ test("a pointer moving to a neighbor swaps the hint at once, without either one 
 
   expect(pills().map((pill) => pill.textContent)).toEqual(["Settings"]);
   expect(pills()[0]?.hasAttribute("data-instant")).toBe(true);
+});
+
+const TRIGGER = new DOMRect(100, 100, 80, 20);
+const CARD = new DOMRect(100, 128, 288, 120);
+
+function pointer(
+  type: string,
+  target: EventTarget,
+  at: readonly [number, number],
+  by = "mouse",
+  relatedTarget?: EventTarget,
+) {
+  act(() => {
+    target.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        clientX: at[0],
+        clientY: at[1],
+        pointerType: by,
+        isPrimary: true,
+        relatedTarget: relatedTarget ?? null,
+      }),
+    );
+  });
+}
+
+function pass(ms: number): void {
+  act(() => {
+    vi.advanceTimersByTime(ms);
+  });
+}
+
+const cards = () =>
+  pills().map((card) => card.querySelector("[data-named]")?.getAttribute("data-named"));
+
+function carded(name: string, inside?: React.ReactNode): React.ReactElement {
+  return createElement(Tooltip, {
+    key: name,
+    label: name,
+    card: createElement(HoverCard, {
+      "data-named": name,
+      children: createElement(Fragment, null, `${name}'s card`, inside),
+    }),
+    children: createElement(IconButton, { icon: null, label: name }),
+  });
+}
+
+function control(name: string): HTMLElement {
+  const found = document.querySelector<HTMLElement>(`button[aria-label="${name}"]`);
+
+  if (found === null) throw new Error(`no ${name} drawn`);
+
+  return found;
+}
+
+function openCard(name: string): readonly [HTMLElement, HTMLElement] {
+  const trigger = control(name);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  pointer("pointerover", trigger, [110, 110]);
+  pass(MOTION_DELAY_MS.CARD_OPEN);
+  const card = pills().at(-1);
+
+  if (card === undefined) throw new Error("no card stood");
+  vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue(TRIGGER);
+  vi.spyOn(card, "getBoundingClientRect").mockReturnValue(CARD);
+
+  return [trigger, card];
+}
+
+test("a card stays while the pointer travels to it, however slowly, and leaves soon after the pointer turns away", () => {
+  mount(carded("Ada"));
+  const [trigger] = openCard("Ada");
+
+  pointer("pointerout", trigger, [102, 120]);
+
+  for (const x of [105, 110, 115]) {
+    pass(MOTION_DELAY_MS.CARD_CLOSE);
+    pointer("pointermove", document.body, [x, 125]);
+  }
+
+  pass(MOTION_DELAY_MS.CARD_CLOSE);
+  expect(cards()).toEqual(["Ada"]);
+
+  pointer("pointermove", document.body, [200, 60]);
+  expect(cards()).toEqual(["Ada"]);
+  pass(MOTION_DELAY_MS.CARD_CLOSE);
+  expect(cards()).toEqual([]);
+});
+
+test("touch never opens a card, and a press elsewhere closes one at once", () => {
+  mount(carded("Ada"));
+  const [trigger] = openCard("Ada");
+
+  pointer("pointerdown", document.body, [400, 400], "touch");
+  expect(cards()).toEqual([]);
+
+  pointer("pointerout", trigger, [110, 90], "touch");
+  pointer("pointerover", trigger, [110, 110], "touch");
+  pointer("pointerdown", trigger, [110, 110], "touch");
+  pass(MOTION_DELAY_MS.LATE);
+  pointer("pointerup", trigger, [110, 110], "touch");
+  act(() => trigger.click());
+  pass(MOTION_DELAY_MS.CARD_OPEN);
+  expect(pills()).toEqual([]);
+});
+
+test("a press on the control closes its card, which stays closed until the pointer comes back", () => {
+  mount(carded("Ada"));
+  const [trigger] = openCard("Ada");
+
+  pointer("pointerdown", trigger, [110, 110]);
+  expect(cards()).toEqual([]);
+  pointer("pointerover", trigger, [111, 110]);
+  pass(MOTION_DELAY_MS.CARD_OPEN);
+  expect(cards()).toEqual([]);
+
+  pointer("pointerout", trigger, [110, 90]);
+  pointer("pointerover", trigger, [110, 110]);
+  pass(MOTION_DELAY_MS.CARD_OPEN);
+  expect(cards()).toEqual(["Ada"]);
+});
+
+test("opening one card closes another, while a card hung from inside a card leaves it standing", () => {
+  mount(createElement("div", null, carded("Ada", carded("Task")), carded("Grace")));
+  openCard("Ada");
+  openCard("Task");
+  expect(cards()).toEqual(["Ada", "Task"]);
+
+  const nested = pills().at(-1);
+
+  if (nested === undefined) throw new Error("no nested card");
+  pointer("pointerdown", nested, [120, 140]);
+  expect(cards()).toEqual(["Ada", "Task"]);
+
+  pointer("pointerover", control("Grace"), [300, 110]);
+  pass(MOTION_DELAY_MS.CARD_OPEN);
+  expect(cards()).toEqual(["Grace"]);
+});
+
+test("keyboard focus opens a card after the same wait, and Escape closes only the card", () => {
+  mount(carded("Ada"));
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  document.documentElement.dataset.keyboard = "true";
+  act(() => control("Ada").focus());
+  expect(cards()).toEqual([]);
+  pass(MOTION_DELAY_MS.CARD_OPEN);
+  expect(cards()).toEqual(["Ada"]);
+
+  const heard = vi.fn();
+  document.body.addEventListener("keydown", heard);
+  act(() => {
+    control("Ada").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  document.body.removeEventListener("keydown", heard);
+  expect(cards()).toEqual([]);
+  expect(heard).not.toHaveBeenCalled();
+});
+
+test("a choice pressed on a card closes it", () => {
+  mount(carded("Ada", createElement("button", { type: "button", "aria-label": "Open" })));
+  openCard("Ada");
+
+  act(() => control("Open").click());
+  expect(cards()).toEqual([]);
+});
+
+test("a control its row hides under the pointer opens no card", () => {
+  mount(carded("Ada"));
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  pointer("pointerover", control("Ada"), [110, 110]);
+  control("Ada").style.visibility = "hidden";
+  pass(MOTION_DELAY_MS.CARD_OPEN);
+
+  expect(cards()).toEqual([]);
 });

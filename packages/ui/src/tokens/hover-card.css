@@ -1,0 +1,35 @@
+:root {
+  --ui-hover-card-surface: light-dark(#ffffff, #19191b);
+  --ui-hover-card-ink: light-dark(#171717, #ededed);
+  --ui-hover-card-value: light-dark(rgba(0, 0, 0, 0.88), rgba(255, 255, 255, 0.9));
+  --ui-hover-card-soft: light-dark(rgba(0, 0, 0, 0.61), rgba(255, 255, 255, 0.62));
+  --ui-hover-card-subtle: light-dark(rgba(0, 0, 0, 0.45), rgba(255, 255, 255, 0.46));
+  --ui-hover-card-rule: light-dark(#f0f0f0, #26262a);
+  --ui-hover-card-hover: light-dark(rgba(0, 0, 0, 0.035), rgba(255, 255, 255, 0.06));
+  --ui-hover-card-focus: light-dark(rgba(0, 96, 226, 0.7), rgba(77, 141, 255, 0.8));
+  --ui-hover-card-shadow:
+    0 0 0 1px light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.06)),
+    0 18px 40px -12px light-dark(rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0.6)),
+    0 4px 12px -4px light-dark(rgba(0, 0, 0, 0.06), transparent);
+  --ui-hover-card-width: 288px;
+  --ui-hover-card-inset: 16px;
+  --ui-hover-card-radius: 16px;
+  --ui-hover-card-gap: 10px;
+  --ui-hover-card-facts-gap: 4px;
+  --ui-hover-card-row-radius: 8px;
+  --ui-hover-card-size: 13.5px;
+  --ui-hover-card-leading: 20px;
+  --ui-hover-card-small-size: 12px;
+  --ui-hover-card-small-leading: 16px;
+  --ui-hover-card-name-weight: 500;
+  --ui-hover-card-shift: 4px;
+  --ui-hover-card-duration: 200ms;
+  --ui-hover-card-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (pointer: coarse) {
+  :root {
+    --ui-hover-card-size: 15px;
+    --ui-hover-card-leading: 22px;
+  }
+}

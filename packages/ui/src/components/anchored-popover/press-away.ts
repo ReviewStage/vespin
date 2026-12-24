@@ -1,5 +1,5 @@
 import { type RefObject, useEffect, useRef } from "react";
-import { hintedControlOf } from "../tooltip/hint.js";
+import { hintedControlOf } from "../tooltip/standing.js";
 
 export interface PressAway {
   readonly onPressAway?: (() => void) | undefined;

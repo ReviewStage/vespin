@@ -21,5 +21,6 @@ export const MOTION_DELAY_MS = {
   CONFIRM: 1200,
   FLASH: 800,
   SETTLE: 180,
-  TRAVEL: 300,
+  CARD_OPEN: 600,
+  CARD_CLOSE: 300,
 } as const;

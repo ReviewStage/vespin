@@ -550,6 +550,7 @@ export * from "./components/toast/toast-stack.js";
 
 export * from "./components/toolbar/toolbar.js";
 
+export { useCardChoice } from "./components/tooltip/card-choice.js";
 export * from "./components/tooltip/hint.js";
 
 export * from "./components/tooltip/tooltip.js";

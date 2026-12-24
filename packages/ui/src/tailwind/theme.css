@@ -229,7 +229,6 @@
   --shadow-dialog-drop: var(--ui-dialog-drop-shadow);
   --shadow-menu: var(--ui-menu-shadow);
   --shadow-tooltip: var(--ui-tooltip-shadow);
-  --shadow-hover-card: var(--ui-hover-card-shadow);
   --z-index-dialog: var(--ui-z-dialog);
   --z-index-tooltip: var(--ui-z-tooltip);
   --spacing-dialog-inset: var(--ui-dialog-inset);
@@ -292,9 +291,6 @@
   --ease-spring: var(--ui-spring);
   --spacing-viewport-top: var(--ui-viewport-top);
   --spacing-keyboard-inset: var(--ui-keyboard-inset);
-  --radius-hover-card: var(--ui-hover-card-radius);
-  --spacing-hover-card: var(--ui-hover-card-inset);
-  --spacing-hover-card-gap: var(--ui-hover-card-gap);
   --spacing-popover-room: var(--ui-popover-room, none);
   --spacing-hover-card-glyph: var(--ui-hover-card-glyph);
   --spacing-hover-card-list: var(--ui-hover-card-list-height);
@@ -352,9 +348,6 @@
   --animate-tooltip-in:
     ui-tooltip-fade var(--ui-duration-quick) var(--ui-motion-exit) both,
     ui-tooltip-grow var(--ui-duration-fast) var(--ui-spring-fast) both;
-  --animate-hover-card-in:
-    ui-tooltip-fade var(--ui-duration-pane) var(--ui-motion-pane) both,
-    ui-hover-card-arrive var(--ui-duration-pane) var(--ui-motion-pane) both;
   --animate-tooltip-leave: ui-tooltip-leave var(--ui-duration-exit) var(--ui-motion-exit) forwards;
 
   @keyframes ui-dialog-fade {
@@ -412,12 +405,6 @@
   @keyframes ui-tooltip-grow {
     from {
       transform: scale(0.96);
-    }
-  }
-
-  @keyframes ui-hover-card-arrive {
-    from {
-      transform: translate(var(--hover-card-from-x, 0), var(--hover-card-from-y, 0)) scale(0.97);
     }
   }
 

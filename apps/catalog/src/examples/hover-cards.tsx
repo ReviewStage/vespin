@@ -27,11 +27,11 @@ import {
   PULL_REQUEST_GLYPH,
   STATUS_TONE,
   TaskStatusMark,
-  TooltipCard,
+  Tooltip,
   UserIcon,
 } from "@repo/ui";
 import { CornerLeftUpIcon, GLYPH, HandIcon, OctagonMinusIcon } from "@repo/ui/icons";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
@@ -106,78 +106,13 @@ function CatalogRelation({
   );
 }
 
-function withinBoth(x: number, y: number, one: DOMRect, other: DOMRect): boolean {
-  return (
-    x >= Math.min(one.left, other.left) &&
-    x <= Math.max(one.right, other.right) &&
-    y >= Math.min(one.top, other.top) &&
-    y <= Math.max(one.bottom, other.bottom)
-  );
-}
-
 function Carded({ label, card }: { label: string; card: ReactNode }): React.JSX.Element {
-  const id = useId();
-  const [anchor, setAnchor] = useState<HTMLElement | undefined>(undefined);
-  const hung = useRef<HTMLElement | null>(null);
-  const show = (event: { currentTarget: HTMLElement }) => setAnchor(event.currentTarget);
-  useEffect(() => {
-    if (anchor === undefined) return;
-
-    const holds = (node: EventTarget | null) =>
-      node instanceof Node && (anchor.contains(node) || hung.current?.contains(node) === true);
-
-    const follow = (event: PointerEvent) => {
-      const at = hung.current?.getBoundingClientRect();
-
-      if (at === undefined || holds(document.activeElement)) return;
-
-      if (!withinBoth(event.clientX, event.clientY, anchor.getBoundingClientRect(), at))
-        setAnchor(undefined);
-    };
-
-    const refocus = (event: FocusEvent) => {
-      if (event.relatedTarget !== null && !holds(event.relatedTarget)) setAnchor(undefined);
-    };
-
-    const dismiss = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setAnchor(undefined);
-    };
-
-    document.addEventListener("pointermove", follow);
-    document.addEventListener("focusout", refocus);
-    document.addEventListener("keydown", dismiss);
-
-    return () => {
-      document.removeEventListener("pointermove", follow);
-      document.removeEventListener("focusout", refocus);
-      document.removeEventListener("keydown", dismiss);
-    };
-  }, [anchor]);
-
   return (
-    <>
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: the wrapper hears the pointer and the focus its button's own events bubble, because a shared button takes no handlers but its press. */}
-      <span className="catalog-hinted" onPointerEnter={show} onFocus={show}>
-        <Button
-          variant={BUTTON_VARIANT.OUTLINE}
-          aria-describedby={anchor === undefined ? undefined : id}
-        >
-          {label}
-        </Button>
+    <Tooltip label={label} card={card}>
+      <span className="catalog-hinted">
+        <Button variant={BUTTON_VARIANT.OUTLINE}>{label}</Button>
       </span>
-      {anchor === undefined ? null : (
-        <TooltipCard
-          id={id}
-          anchor={anchor}
-          ref={(element) => {
-            hung.current = element;
-          }}
-          onChoice={() => setAnchor(undefined)}
-        >
-          {card}
-        </TooltipCard>
-      )}
-    </>
+    </Tooltip>
   );
 }
 

@@ -619,7 +619,7 @@ test("an option with a card hangs it beside the option while the pointer rests o
       option.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
     });
     act(() => {
-      vi.advanceTimersByTime(MOTION_DELAY_MS.HINT);
+      vi.advanceTimersByTime(MOTION_DELAY_MS.CARD_OPEN);
     });
   } finally {
     vi.useRealTimers();

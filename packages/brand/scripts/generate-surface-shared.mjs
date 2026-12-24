@@ -70,7 +70,8 @@ const MOTION_DELAY_MS = {
   CONFIRM: 1200,
   FLASH: 800,
   SETTLE: 180,
-  TRAVEL: 300,
+  CARD_OPEN: 600,
+  CARD_CLOSE: 300,
 };
 
 const MOTION_EXIT = "cubic-bezier(0.4, 0, 0.6, 1)";

@@ -5,7 +5,7 @@ import {
   type ShortcutChord,
   shortcutAria,
 } from "@repo/settings/shortcuts";
-import { Duration, Effect, Predicate } from "effect";
+import { Duration, Predicate } from "effect";
 import {
   cloneElement,
   createContext,
@@ -29,24 +29,32 @@ import {
 } from "react";
 import { isComposingKey } from "../../composing-key.js";
 import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
+import { type AnchorBox, HoverCard, type HoverCardDoor } from "../../shadcn/hover-card.js";
 import { useDisclosure } from "../../use-disclosure.js";
 import { useStateWithRef } from "../../use-state-with-ref.js";
-import { createRest, useWait, type Wait } from "../../wait.js";
+import { createRest } from "../../wait.js";
+import { INLINE_REF_FIT, InlineRefFitScope } from "../inline-ref/inline-ref-fit.js";
 import type { ListRowHint } from "../list-row/list-row-hint.js";
 import { useTouchHold } from "../menu/touch-hold.js";
 import type { OneLineHint } from "../one-line/clipped-line.js";
 import { Shortcut } from "../shortcut/shortcut.js";
 import { VISUALLY_HIDDEN_CLASS } from "../visually-hidden/visually-hidden.js";
-import { type CardBox, TOOLTIP_CHORD, TooltipCard, TooltipPill } from "./tooltip.js";
-import { type Corridor, corridorTo, type Point } from "./travel-corridor.js";
+import { CardChoiceContext } from "./card-choice.js";
+import {
+  heldByStanding,
+  type Standing,
+  stand,
+  takeDownOver,
+  topStanding,
+  unstand,
+} from "./standing.js";
+import { TOOLTIP_CHORD, TooltipPill } from "./tooltip.js";
+
+const CARD_WIDTH = "var(--ui-hover-card-width)";
 
 const WARM_MS = MOTION_DELAY_MS.HINT;
 
 const HINT_REST = Duration.millis(MOTION_DELAY_MS.HINT);
-
-const CARD_LINGER = Duration.millis(MOTION_DELAY_MS.SETTLE);
-
-const TRAVEL_LINGER = Duration.millis(MOTION_DELAY_MS.TRAVEL);
 
 const MODIFIER_KEYS: ReadonlySet<string> = new Set([
   "Alt",
@@ -78,40 +86,14 @@ type Heard = (typeof HEARD)[keyof typeof HEARD];
 
 const LONG_PRESS_MENU = "[data-long-press]";
 
-interface CardDoor {
-  readonly rest: (touched: boolean) => void;
-  readonly leave: () => void;
-}
-
-const cardDoors = new WeakMap<HTMLElement, CardDoor>();
+const cardDoors = new WeakMap<HTMLElement, RefObject<HoverCardDoor | null>>();
 
 let warmUntil = 0;
-
-interface Standing {
-  readonly id: string;
-  readonly anchor: HTMLElement;
-  readonly hide: () => void;
-  readonly region: HTMLElement | undefined;
-  readonly carded: boolean;
-  readonly holds: (node: Node) => boolean;
-}
-
-const standing: Standing[] = [];
 
 function tapWorksControl(element: Element): boolean {
   const control = element.closest(OWN_CONTROL);
 
   return control !== null && control.getAttribute("aria-disabled") !== "true";
-}
-
-function takeDownOver(depth: number, own: string): void {
-  for (const each of standing.slice(depth).reverse()) if (each.id !== own) each.hide();
-}
-
-function unstack(id: string): void {
-  const at = standing.findIndex((each) => each.id === id);
-
-  if (at !== -1) standing.splice(at, 1);
 }
 
 let resting: { readonly id: string; readonly anchor: HTMLElement | undefined } | undefined;
@@ -143,7 +125,7 @@ function hearRestEnders(): void {
   const scrolled = (event: Event) => {
     const { target } = event;
 
-    if (target instanceof Node && standing.some((each) => each.holds(target))) return;
+    if (target instanceof Node && heldByStanding(target)) return;
 
     if (scrollMoved(target, resting?.anchor)) endRest();
   };
@@ -151,13 +133,11 @@ function hearRestEnders(): void {
   window.addEventListener("keydown", key, true);
   window.addEventListener("scroll", scrolled, true);
   window.addEventListener("blur", endRest);
-  window.addEventListener("pointerdown", endRest, true);
 
   unhear = () => {
     window.removeEventListener("keydown", key, true);
     window.removeEventListener("scroll", scrolled, true);
     window.removeEventListener("blur", endRest);
-    window.removeEventListener("pointerdown", endRest, true);
   };
 }
 
@@ -165,58 +145,6 @@ const hintRest = createRest<() => void>(HINT_REST, (show) => {
   letGoRest();
   show();
 });
-
-interface Linger {
-  readonly leave: (hide: () => void) => void;
-  readonly travel: (hide: () => void, corridor: Corridor) => void;
-  readonly stop: () => void;
-}
-
-function cardLinger(wait: Wait): Linger {
-  let unfollow: (() => void) | undefined;
-
-  const stop = () => {
-    unfollow?.();
-    unfollow = undefined;
-    wait.stop();
-  };
-
-  const hideAfter = (span: Duration.Duration, hide: () => void) =>
-    wait.start(Effect.andThen(Effect.sleep(span), Effect.sync(hide)));
-
-  const leave = (hide: () => void) => {
-    stop();
-    hideAfter(CARD_LINGER, hide);
-  };
-
-  return {
-    leave,
-    travel: (hide, corridor) => {
-      stop();
-
-      const follow = (event: PointerEvent) => {
-        if (event.pointerType === "touch") return;
-
-        if (corridor.holds({ x: event.clientX, y: event.clientY })) {
-          hideAfter(TRAVEL_LINGER, hide);
-        } else {
-          leave(hide);
-        }
-      };
-
-      window.addEventListener("pointermove", follow, true);
-      unfollow = () => window.removeEventListener("pointermove", follow, true);
-      hideAfter(TRAVEL_LINGER, hide);
-    },
-    stop,
-  };
-}
-
-const NO_LINGER: Linger = {
-  leave: () => undefined,
-  travel: () => undefined,
-  stop: () => undefined,
-};
 
 interface AnchorProps {
   "aria-label"?: string | undefined;
@@ -237,7 +165,6 @@ interface AnchorProps {
 
 interface Shown {
   anchor: HTMLElement;
-  region: HTMLElement | undefined;
   touched: boolean;
   instant: boolean;
 }
@@ -274,22 +201,18 @@ export function useHintRest(): HintRest {
   return useMemo(() => ({ rest, stop }), [rest, stop]);
 }
 
-export function hintedControlOf(node: Node): HTMLElement | undefined {
-  return standing.findLast((each) => each.holds(node))?.anchor;
-}
-
 export function pointCard(control: HTMLElement, over: boolean): void {
   const door = cardDoors.get(control);
 
-  if (over) door?.rest(false);
-  else door?.leave();
+  if (over) door?.current?.show();
+  else door?.current?.hide();
 }
 
 export function commandKeyshortcuts(command: KeyedCommand): string {
   return shortcutAria(APP_SHORTCUTS[command].chord);
 }
 
-function cardDoorFrom(from: HTMLElement | null): CardDoor | undefined {
+function cardDoorFrom(from: HTMLElement | null): RefObject<HoverCardDoor | null> | undefined {
   for (let each = from; each !== null; each = each.parentElement) {
     const door = cardDoors.get(each);
 
@@ -299,7 +222,7 @@ function cardDoorFrom(from: HTMLElement | null): CardDoor | undefined {
   return undefined;
 }
 
-function cardDoorAround(anchor: HTMLElement): CardDoor | undefined {
+function cardDoorAround(anchor: HTMLElement): RefObject<HoverCardDoor | null> | undefined {
   return cardDoorFrom(anchor.parentElement);
 }
 
@@ -375,65 +298,6 @@ function handRef<T>(ref: Ref<T> | undefined, node: T | null): void {
   else if (ref !== null && ref !== undefined) ref.current = node;
 }
 
-function Hint({
-  id,
-  drawn,
-  chord,
-  fixedCopy,
-  card,
-  cardBeside,
-  cardAt,
-  leaving,
-  hold,
-  onCard,
-  onCardPress,
-  onCardChoice,
-}: {
-  id: string;
-  drawn: Drawn;
-  chord: ShortcutChord | undefined;
-  fixedCopy: boolean;
-  card: ReactNode;
-  cardBeside: boolean;
-  cardAt: (() => CardBox | undefined) | undefined;
-  leaving: boolean;
-  hold: (element: HTMLElement | null) => void;
-  onCard: (over: boolean) => void;
-  onCardPress: () => void;
-  onCardChoice: () => void;
-}): React.JSX.Element {
-  const { anchor, region, instant } = drawn.shown;
-  const placed = { id, anchor, leaving, ref: hold };
-
-  if (card !== undefined) {
-    return (
-      <TooltipCard
-        {...placed}
-        anchor={region ?? anchor}
-        beside={cardBeside}
-        at={cardAt}
-        onHover={onCard}
-        onPress={onCardPress}
-        onChoice={onCardChoice}
-      >
-        {card}
-      </TooltipCard>
-    );
-  }
-
-  return (
-    <TooltipPill
-      {...placed}
-      label={drawn.label}
-      fixedCopy={fixedCopy}
-      instant={instant}
-      shortcut={
-        chord === undefined ? undefined : <Shortcut chord={chord} className={TOOLTIP_CHORD} />
-      }
-    />
-  );
-}
-
 export function Tooltip({
   label,
   command,
@@ -452,24 +316,16 @@ export function Tooltip({
   card?: ReactNode;
   cardBeside?: boolean | undefined;
   cardRegion?: RefObject<HTMLElement | null> | undefined;
-  cardAt?: (() => CardBox | undefined) | undefined;
+  cardAt?: (() => AnchorBox | undefined) | undefined;
   children: ReactElement<AnchorProps>;
 }): React.JSX.Element {
   const id = useId();
   const chord = command === undefined ? ownChord : APP_SHORTCUTS[command].chord;
   const [shown, setShown, latest] = useStateWithRef<Shown | undefined>(undefined);
-  const carded = card !== undefined;
+  const carded = card !== undefined && label !== undefined;
 
-  const region = useCallback(
-    () => (carded ? (cardRegion?.current ?? undefined) : undefined),
-    [carded, cardRegion],
-  );
-
-  const lingerWait = useWait();
-  const linger = useMemo(() => (carded ? cardLinger(lingerWait) : NO_LINGER), [carded, lingerWait]);
   const { rest, stop: stopRest } = useHintRest();
-  const overCard = useRef(false);
-  const pressingCard = useRef(false);
+  const standingAs = useRef<Standing | undefined>(undefined);
   const asked = shown === undefined || label === undefined ? undefined : { shown, label };
   const [drawn, setDrawn] = useState<Drawn | undefined>(asked);
 
@@ -496,129 +352,69 @@ export function Tooltip({
       return;
     }
 
-    if (!carded) warmUntil = performance.now() + WARM_MS;
-    const at = standing.findIndex((each) => each.id === id);
+    warmUntil = performance.now() + WARM_MS;
 
-    if (at !== -1) takeDownOver(at + 1, id);
-    unstack(id);
-    overCard.current = false;
-    linger.stop();
+    if (standingAs.current !== undefined) {
+      takeDownOver(standingAs.current);
+      unstand(standingAs.current);
+      standingAs.current = undefined;
+    }
+
     setShown(undefined);
-  }, [latest, stopRest, carded, id, setShown, linger]);
+  }, [latest, stopRest, setShown]);
 
-  const stand = (anchor: HTMLElement, touched: boolean, instant: boolean) => {
+  const standUp = (anchor: HTMLElement, touched: boolean, instant: boolean) => {
     if (label === undefined) return;
-    const beneath = standing.findLastIndex((each) => each.id !== id && each.holds(anchor));
-    takeDownOver(beneath + 1, id);
-    unstack(id);
-    const row = region();
-    setShown({ anchor, region: row, touched, instant });
-    standing.push({
-      id,
+
+    if (standingAs.current !== undefined) unstand(standingAs.current);
+
+    standingAs.current = {
       anchor,
+      region: undefined,
       hide,
-      region: row,
-      carded,
       holds: (node) => pillElement.current?.contains(node) === true,
-    });
+    };
+    stand(standingAs.current);
+    setShown({ anchor, touched, instant });
   };
 
   const show = (anchor: HTMLElement, touched = false, focused = false) => {
-    if (label === undefined) return;
+    if (label === undefined || carded || latest()?.anchor === anchor) return;
 
-    if (latest()?.anchor === anchor) {
-      linger.stop();
+    if (topStanding()?.region?.contains(anchor) === true) return;
+    const around = cardDoorAround(anchor)?.current;
 
-      return;
-    }
-
-    const top = standing.at(-1);
-
-    if (top !== undefined && top.id !== id && top.region?.contains(anchor) === true) return;
-    const around = carded || anchor.matches(OWN_CONTROL) ? undefined : cardDoorAround(anchor);
-
-    if (around !== undefined) {
-      around.rest(touched);
+    if (!anchor.matches(OWN_CONTROL) && around !== null && around !== undefined) {
+      if (!touched) around.show();
 
       return;
     }
 
+    around?.settle();
     const warm = performance.now() < warmUntil;
 
-    if (touched || warm || (focused && !carded)) {
+    if (touched || warm || focused) {
       stopRest();
-      stand(anchor, touched, warm);
+      standUp(anchor, touched, warm);
 
       return;
     }
 
-    rest(() => stand(anchor, false, false), anchor);
-  };
-
-  const showRef = useRef(show);
-  useLayoutEffect(() => {
-    showRef.current = show;
-  });
-
-  const leave = useCallback(
-    (from?: Point) => {
-      const cardBox = pillElement.current?.getBoundingClientRect();
-
-      if (!carded || latest() === undefined) hide();
-      else if (from === undefined || cardBox === undefined) linger.leave(hide);
-      else linger.travel(hide, corridorTo(from, cardBox));
-    },
-    [carded, latest, linger, hide],
-  );
-
-  const leaveRef = useRef(leave);
-  useLayoutEffect(() => {
-    leaveRef.current = leave;
-  });
-
-  const onCard = (over: boolean) => {
-    overCard.current = over;
-
-    if (over) linger.stop();
-    else if (!pressingCard.current) linger.leave(hide);
-  };
-
-  const onCardPress = () => {
-    pressingCard.current = true;
-
-    const end = () => {
-      window.removeEventListener("pointerup", end, true);
-      window.removeEventListener("pointercancel", end, true);
-      pressingCard.current = false;
-      const stood = latest();
-
-      if (stood !== undefined && !stood.touched && !overCard.current) {
-        linger.leave(hide);
-      }
-    };
-
-    window.addEventListener("pointerup", end, true);
-    window.addEventListener("pointercancel", end, true);
+    rest(() => standUp(anchor, false, false), anchor);
   };
 
   useEffect(
     () => () => {
-      if (!standing.some((each) => each.id === id)) return;
-      unstack(id);
-      linger.stop();
+      if (standingAs.current !== undefined) unstand(standingAs.current);
     },
-    [id, linger],
+    [],
   );
   useLayoutEffect(() => {
     if (shown !== undefined && !shown.anchor.isConnected) hide();
   });
-  const offersCard = carded && label !== undefined;
   const control = useRef<HTMLElement | null>(null);
-
-  const doorTo = (element: HTMLElement): CardDoor => ({
-    rest: (touched) => showRef.current(element, touched),
-    leave: () => leaveRef.current(),
-  });
+  const door = useRef<HoverCardDoor | null>(null);
+  const closeCard = useCallback(() => door.current?.close(), []);
 
   const learn = useCallback(
     (element: HTMLElement | null) => {
@@ -629,9 +425,9 @@ export function Tooltip({
       if (before !== null) cardDoors.delete(before);
       control.current = element;
 
-      if (element !== null && offersCard) cardDoors.set(element, doorTo(element));
+      if (element !== null && carded) cardDoors.set(element, door);
     },
-    [offersCard],
+    [carded],
   );
 
   useEffect(() => {
@@ -639,9 +435,9 @@ export function Tooltip({
 
     if (element === null) return;
 
-    if (offersCard) cardDoors.set(element, doorTo(element));
+    if (carded) cardDoors.set(element, door);
     else cardDoors.delete(element);
-  }, [offersCard]);
+  }, [carded]);
   useEffect(
     () => () => {
       if (control.current !== null) cardDoors.delete(control.current);
@@ -690,12 +486,12 @@ export function Tooltip({
 
       if (event.key === "Escape" && !isComposingKey(event)) event.preventDefault();
 
-      if (event.key === "Escape" || !overCard.current) hide();
+      hide();
     };
 
     const scrolled = (event: Event) => {
       const { target } = event;
-      const within = target instanceof Node && standing.some((each) => each.holds(target));
+      const within = target instanceof Node && heldByStanding(target);
 
       if (!within && scrollMoved(target, latest()?.anchor)) hide();
     };
@@ -711,55 +507,32 @@ export function Tooltip({
     };
   }, [up, hide]);
 
+  const touchedUp = shown?.touched === true;
   useEffect(() => {
-    const row = region();
-
-    if (!up || row === undefined) return;
-
-    const out = (event: PointerEvent) => {
-      if (event.pointerType !== "touch" && !overCard.current) {
-        leave({ x: event.clientX, y: event.clientY });
-      }
-    };
-
-    const back = () => linger.stop();
-    row.addEventListener("pointerleave", out);
-    row.addEventListener("pointerenter", back);
-    row.addEventListener("pointerdown", hide);
-
-    return () => {
-      row.removeEventListener("pointerleave", out);
-      row.removeEventListener("pointerenter", back);
-      row.removeEventListener("pointerdown", hide);
-    };
-  }, [up, region, leave, linger, hide]);
-
-  useEffect(() => {
-    if (!up) return;
+    if (!touchedUp) return;
 
     const pressed = (event: PointerEvent) => {
       const { target } = event;
-
-      if (event.pointerType !== "touch" && latest()?.touched !== true) return;
 
       if (!(target instanceof Node)) return;
 
       if (latest()?.anchor.contains(target) === true) return;
 
-      if (standing.some((each) => each.holds(target))) return;
+      if (heldByStanding(target)) return;
       hide();
     };
 
     window.addEventListener("pointerdown", pressed, true);
 
     return () => window.removeEventListener("pointerdown", pressed, true);
-  }, [up, latest, hide]);
+  }, [touchedUp, latest, hide]);
 
   const hold = useTouchHold();
   const fingerPress = useRef(false);
   const shownAtPress = useRef(false);
 
   const own = children.props;
+  const hinted = label !== undefined && !carded;
   const described = label !== undefined && heard === HEARD.DESCRIBED;
 
   const describedBy = [own["aria-describedby"], described ? wordsId : undefined]
@@ -788,11 +561,7 @@ export function Tooltip({
     onPointerLeave: (event) => {
       own.onPointerLeave?.(event);
 
-      if (event.pointerType === "touch") return;
-
-      if (region() === undefined || latest() === undefined) {
-        leave({ x: event.clientX, y: event.clientY });
-      }
+      if (event.pointerType !== "touch") hide();
     },
     onPointerDown: (event) => {
       own.onPointerDown?.(event);
@@ -802,7 +571,7 @@ export function Tooltip({
       hide();
       const control = event.currentTarget;
 
-      if (!fingerPress.current || shownAtPress.current || label === undefined) return;
+      if (!fingerPress.current || shownAtPress.current || !hinted) return;
       const pressed = event.target instanceof Element ? event.target : control;
 
       if (!tapWorksControl(pressed) || pressed.closest(LONG_PRESS_MENU) !== null) return;
@@ -819,7 +588,7 @@ export function Tooltip({
       fingerPress.current = false;
       shownAtPress.current = false;
 
-      if (!tapped || label === undefined || event.defaultPrevented) return;
+      if (!tapped || !hinted || event.defaultPrevented) return;
       const { target } = event;
       const onControl = target instanceof Element && tapWorksControl(target);
 
@@ -840,27 +609,41 @@ export function Tooltip({
     onBlur: (event) => {
       own.onBlur?.(event);
 
-      if (!overCard.current && latest()?.touched !== true) hide();
+      if (latest()?.touched !== true) hide();
     },
   });
 
   return (
     <>
-      {anchor}
+      <HoverCard
+        content={
+          carded ? (
+            <CardChoiceContext value={closeCard}>
+              <InlineRefFitScope fit={INLINE_REF_FIT.LINE}>{card}</InlineRefFitScope>
+            </CardChoiceContext>
+          ) : undefined
+        }
+        trigger={control}
+        region={cardRegion}
+        at={cardAt}
+        door={door}
+        side={cardBeside ? "right" : "bottom"}
+        width={CARD_WIDTH}
+      >
+        {anchor}
+      </HoverCard>
       {!pill.mounted || drawn === undefined || !drawn.shown.anchor.isConnected ? null : (
-        <Hint
+        <TooltipPill
           id={id}
-          drawn={drawn}
-          chord={chord}
-          fixedCopy={fixedCopy}
-          card={card}
-          cardBeside={cardBeside}
-          cardAt={cardAt}
+          anchor={drawn.shown.anchor}
           leaving={pill.leaving}
-          hold={drawPill}
-          onCard={onCard}
-          onCardPress={onCardPress}
-          onCardChoice={hide}
+          ref={drawPill}
+          label={drawn.label}
+          fixedCopy={fixedCopy}
+          instant={drawn.shown.instant}
+          shortcut={
+            chord === undefined ? undefined : <Shortcut chord={chord} className={TOOLTIP_CHORD} />
+          }
         />
       )}
     </>

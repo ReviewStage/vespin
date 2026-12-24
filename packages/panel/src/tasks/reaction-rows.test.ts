@@ -271,7 +271,7 @@ test("a message to a Manager off the task draws its face, and hovering it opens 
 
   act(() => {
     chip?.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
-    vi.advanceTimersByTime(MOTION_DELAY_MS.HINT);
+    vi.advanceTimersByTime(MOTION_DELAY_MS.CARD_OPEN);
   });
 
   const card = document.querySelector("[data-manager-card]");

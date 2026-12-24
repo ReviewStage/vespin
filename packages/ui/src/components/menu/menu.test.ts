@@ -402,7 +402,7 @@ test("an item with a card hangs it while the pointer rests on it, and the menu k
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
   pointerMove(null, button("Ada Lovelace"));
   act(() => {
-    vi.advanceTimersByTime(MOTION_DELAY_MS.HINT);
+    vi.advanceTimersByTime(MOTION_DELAY_MS.CARD_OPEN);
   });
   const card = document.querySelector<HTMLElement>(".person-card");
   expect(card?.textContent).toBe("Ada's card");
@@ -442,11 +442,11 @@ test("a card hung from a control on an item's card is the menu's too, so a press
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
   pointerMove(null, button("Ada Lovelace"));
   act(() => {
-    vi.advanceTimersByTime(MOTION_DELAY_MS.HINT);
+    vi.advanceTimersByTime(MOTION_DELAY_MS.CARD_OPEN);
   });
   pointerMove(button("Ada Lovelace"), button("Builder"));
   act(() => {
-    vi.advanceTimersByTime(MOTION_DELAY_MS.HINT);
+    vi.advanceTimersByTime(MOTION_DELAY_MS.CARD_OPEN);
   });
   const nested = document.querySelector<HTMLElement>(".agent-card");
   expect(nested?.textContent).toBe("Builder's card");

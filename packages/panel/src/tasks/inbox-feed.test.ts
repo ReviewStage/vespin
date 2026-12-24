@@ -1812,7 +1812,7 @@ test("a card answering a reader's ask pick in a thread labels the pill with the 
   try {
     act(() => {
       chip?.focus();
-      vi.advanceTimersByTime(MOTION_DELAY_MS.HINT);
+      vi.advanceTimersByTime(MOTION_DELAY_MS.CARD_OPEN);
     });
     await settleWindow();
 

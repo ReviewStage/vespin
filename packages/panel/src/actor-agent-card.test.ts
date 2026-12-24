@@ -125,7 +125,7 @@ test("an agent named in the app window opens its hover card", async () => {
 
   act(() => {
     named?.focus();
-    vi.advanceTimersByTime(MOTION_DELAY_MS.HINT);
+    vi.advanceTimersByTime(MOTION_DELAY_MS.CARD_OPEN);
   });
   await settleWindow();
 

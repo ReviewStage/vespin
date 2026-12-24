@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { PencilLineIcon } from "../../icons/icons.js";
 import { drawsSomething } from "../../said.js";
+import type { AnchorBox } from "../../shadcn/hover-card.js";
 import { AVATAR_OUTLINE, AVATAR_SIZE, Avatar } from "../avatar/avatar.js";
 import { Tooltip } from "../tooltip/hint.js";
-import type { CardBox } from "../tooltip/tooltip.js";
 import type { CommentAuthor } from "./comment.js";
 
 export const COMMENT_PIN_STANDS = {
@@ -95,7 +95,7 @@ export function CommentPin({
   stands?: CommentPinStands | undefined;
   onPress: () => void;
   onHover: (over: boolean) => void;
-  cardAt?: (() => CardBox | undefined) | undefined;
+  cardAt?: (() => AnchorBox | undefined) | undefined;
   unread?: boolean | undefined;
 }): React.JSX.Element {
   const look = face.look ?? COMMENT_PIN_LOOK.POSTED;

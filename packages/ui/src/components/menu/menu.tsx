@@ -43,7 +43,8 @@ import { ROVING_STOP, rovingItem, useRovingKeys } from "../roving-keys/roving-ke
 import { SCROLL_SIZE, ScrollArea } from "../scroll-area/scroll-area.js";
 import { SPINNER_SIZE, SpinnerRing } from "../spinner/spinner.js";
 import { SwitchMark } from "../switch/switch.js";
-import { hintedControlOf, Tooltip } from "../tooltip/hint.js";
+import { Tooltip } from "../tooltip/hint.js";
+import { hintedControlOf } from "../tooltip/standing.js";
 import type { ContextMenuProps } from "./context-menu.js";
 import { inNarrowRoom, MenuSheetFrame } from "./menu-sheet.js";
 import { MenuGlyph } from "./menu-surface.js";
