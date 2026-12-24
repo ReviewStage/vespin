@@ -1,3 +1,5 @@
+import { AUTOMATION_WORKSPACE_RUNS_PATH, AUTOMATIONS_PATH } from "@repo/wire/automations";
+
 export const HOSTED_SERVICE_PATH = {
   EVENTS: "/api/events",
   FEEDBACK: "/api/feedback",
@@ -151,8 +153,8 @@ export const HOSTED_SERVICE_PATH = {
   MACHINE_ASK_CLOSE: "/api/mac-commands/asks/close",
   MACHINE_ASK_LAPSE: "/api/mac-commands/asks/lapse",
   LIVE_MACHINE_COMMANDS: "/api/live/mac-commands",
-  AUTOMATIONS: "/api/automations",
-  AUTOMATION_WORKSPACE_RUNS: "/api/automation-workspace-runs",
+  AUTOMATIONS: AUTOMATIONS_PATH,
+  AUTOMATION_WORKSPACE_RUNS: AUTOMATION_WORKSPACE_RUNS_PATH,
   INSTALLED_SKILLS: "/api/installed-skills",
   MODELS: "/api/models",
   TASKS: "/api/tasks",
