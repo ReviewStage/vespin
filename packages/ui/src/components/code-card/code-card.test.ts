@@ -20,25 +20,27 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function drawCard(props: {
+interface CardProps {
   code?: string;
   lineNumbers?: boolean;
   highlightedLines?: readonly number[];
-}): HTMLElement {
+}
+
+function card(props: CardProps): React.JSX.Element {
+  return createElement(CodeCard, {
+    title: "cut.ts",
+    code: "one\ntwo\nthree\n",
+    copy: async () => undefined,
+    ...props,
+  });
+}
+
+function drawCard(props: CardProps): HTMLElement {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
   roots.push(root);
-  act(() =>
-    root.render(
-      createElement(CodeCard, {
-        title: "cut.ts",
-        code: "one\ntwo\nthree\n",
-        copy: async () => undefined,
-        ...props,
-      }),
-    ),
-  );
+  act(() => root.render(card(props)));
 
   return host;
 }
@@ -68,14 +70,10 @@ test("counts on through the lines under the cut", () => {
   expect(rows[44]?.hasAttribute("data-marked")).toBe(true);
 });
 
-test("takes a tab stop only while its lines scroll sideways", () => {
-  let measure = (): void => undefined;
+test("takes a tab stop only while its lines scroll sideways, numbers included", async () => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
-      constructor(callback: () => void) {
-        measure = callback;
-      }
       observe(): void {}
       disconnect(): void {}
     },
@@ -87,9 +85,14 @@ test("takes a tab stop only while its lines scroll sideways", () => {
   expect(body?.hasAttribute("tabindex")).toBe(false);
 
   width.mockReturnValue(900);
-  act(() => measure());
+  await act(async () => roots[0]?.render(card({ lineNumbers: true })));
 
   expect(body?.tabIndex).toBe(0);
   expect(body?.getAttribute("role")).toBe("region");
   expect(body?.getAttribute("aria-label")).toBe("Code");
+
+  width.mockReturnValue(0);
+  await act(async () => roots[0]?.render(card({})));
+
+  expect(body?.hasAttribute("tabindex")).toBe(false);
 });

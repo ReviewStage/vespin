@@ -223,7 +223,7 @@ export function CodeCard({
   const text = (rows === undefined ? (code ?? "").replace(/\n$/u, "") : (code ?? "")).split("\n");
   const cut = code !== undefined && text.length > CODE_CARD_CUT_LINES;
   const rest = useUntilFound<HTMLSpanElement>(cut && !whole, () => setWhole(true));
-  const [scroller, scrolls] = useClipped(code ?? "");
+  const [scroller, scrolls] = useClipped();
   const byRow = rows !== undefined || lineNumbers || highlightedLines.length > 0;
   const lead = cut ? CODE_CARD_CUT_LINES : text.length;
 
