@@ -10,6 +10,7 @@ import {
   type SandboxService,
   SandboxUnavailable,
 } from "@repo/sandbox";
+import { sandboxRegistryOver } from "@repo/sandbox/testing";
 import { Clock, Context, Duration, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import {
@@ -60,7 +61,6 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("an agent's browser", (i
       yield* recordedFakeSandbox(yield* openAccount, REFUSED_SESSION);
 
       const browser = agentBrowserOver(
-        sandbox.api,
         fakeCdpDialer(yield* fakeCdpPeer()),
         FAKE_IMAGE,
         Context.add(yield* Effect.context<DatabaseServices>(), SandboxRegistry, sandbox.registry),
@@ -85,7 +85,6 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("an agent's browser", (i
       );
 
       const browser = agentBrowserOver(
-        sandbox.api,
         fakeCdpDialer(yield* fakeCdpPeer()),
         FAKE_IMAGE,
         Context.add(yield* Effect.context<DatabaseServices>(), SandboxRegistry, sandbox.registry),
@@ -108,7 +107,6 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("a browser connect", (it
       yield* recordedFakeSandbox(yield* openAccount, SESSION);
 
       const browser = agentBrowserOver(
-        sandbox.api,
         fakeCdpDialer(yield* fakeCdpPeer()),
         FAKE_IMAGE,
         Context.add(yield* Effect.context<DatabaseServices>(), SandboxRegistry, sandbox.registry),
@@ -149,10 +147,13 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("a browser connect", (it
         };
 
         const browser = agentBrowserOver(
-          api,
           fakeCdpDialer(yield* fakeCdpPeer()),
           FAKE_IMAGE,
-          Context.add(yield* Effect.context<DatabaseServices>(), SandboxRegistry, sandbox.registry),
+          Context.add(
+            yield* Effect.context<DatabaseServices>(),
+            SandboxRegistry,
+            sandboxRegistryOver(api),
+          ),
         );
 
         const connecting = yield* Effect.forkChild(Effect.scoped(browser.connect(RETRIED_SESSION)));

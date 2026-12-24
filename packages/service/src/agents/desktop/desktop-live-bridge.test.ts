@@ -3,15 +3,23 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { text } from "node:stream/consumers";
 import { it } from "@effect/vitest";
+import type { DatabaseServices } from "@repo/database/core/query";
+import { getTestDB } from "@repo/database/testing";
+import { SandboxRegistry } from "@repo/sandbox";
+import { memorySandbox, sandboxRegistryOver } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
-import { Effect } from "effect";
+import { Context, Effect } from "effect";
 import { expect, type TestContext } from "vitest";
 import { WebSocket } from "ws";
+import { FAKE_IMAGE } from "../../testing/agent-browser-fake.js";
+import { BROWSER_UNREACHABLE } from "../browser/agent-browser.js";
 import {
+  connectDesktopLive,
   DESKTOP_BRIDGE_SOURCE,
   DESKTOP_LIVE,
   DESKTOP_SERVER_SOURCE,
 } from "./desktop-live-bridge.js";
+import { DESKTOP_UNREACHABLE, DesktopUnreachable, sandboxDesktopOver } from "./sandbox-desktop.js";
 
 const MARK = "desktop-bridge-test";
 
@@ -167,3 +175,30 @@ it.effect("keeps taking input after a press and a release that never exit", (con
     }),
   ),
 );
+
+it.layer(getTestDB())("a desktop that cannot be watched", (it) => {
+  it.effect.each([
+    [DESKTOP_UNREACHABLE.STARTING, BROWSER_UNREACHABLE.STARTING],
+    [DESKTOP_UNREACHABLE.SANDBOX_REFUSED, BROWSER_UNREACHABLE.SANDBOX_REFUSED],
+    [DESKTOP_UNREACHABLE.NO_DISPLAY, BROWSER_UNREACHABLE.NOT_STARTED],
+  ] as const)("is unreachable for the desktop's reason %s as %s", ([reason, expected]) =>
+    Effect.gen(function* () {
+      const context = Context.add(
+        yield* Effect.context<DatabaseServices>(),
+        SandboxRegistry,
+        sandboxRegistryOver(memorySandbox().service),
+      );
+
+      const desktop = {
+        ...sandboxDesktopOver(FAKE_IMAGE, context),
+        ensure: () => Effect.fail(new DesktopUnreachable({ reason })),
+      };
+
+      const failure = yield* Effect.flip(
+        Effect.scoped(connectDesktopLive(FAKE_IMAGE, context, desktop, "wrun_desktop_unwatched")),
+      );
+
+      expect(failure.reason).toBe(expected);
+    }),
+  );
+});
