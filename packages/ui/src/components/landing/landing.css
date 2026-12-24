@@ -1131,8 +1131,6 @@
     container-type: inline-size;
   }
 
-  /* The wall is drawn in units of 1/1520 of its width, so it keeps its shape at
-     every width: 140 a tile, 20 between them, 168 for the one in the middle. */
   .ui-landing-integration-wall {
     --ui-landing-integration-unit: calc(100cqw / 1520);
     display: flex;
@@ -1150,9 +1148,10 @@
   .ui-landing-integration-tile {
     --ui-landing-integration-fill: max(22%, 64% - 9.5% * var(--ui-landing-integration-far));
     --ui-landing-integration-edge: max(0.35, 1 - 0.16 * var(--ui-landing-integration-far));
-    display: grid;
+    display: flex;
     flex: none;
-    place-items: center;
+    align-items: center;
+    justify-content: center;
     width: calc(140 * var(--ui-landing-integration-unit));
     height: calc(140 * var(--ui-landing-integration-unit));
     border-radius: calc(22 * var(--ui-landing-integration-unit));
@@ -1180,6 +1179,7 @@
   }
 
   .ui-landing-integration-tile > * {
+    flex: none;
     width: calc(52 * var(--ui-landing-integration-unit));
     height: calc(52 * var(--ui-landing-integration-unit));
     transition: transform var(--ui-duration-fast) var(--ui-motion-pane);
