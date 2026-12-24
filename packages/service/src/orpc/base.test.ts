@@ -8,16 +8,22 @@ import { implement } from "@orpc/server";
 import { Database } from "@repo/database/core/query";
 import { user } from "@repo/database/schemas/auth";
 import { HOSTED_ERRORS } from "@repo/features/contract";
-import { HTTP_METHOD } from "@repo/wire";
+import { HTTP_METHOD, Viewer } from "@repo/wire";
 import { Cause, Context, Effect, Option, Schema } from "effect";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { SessionUserIdResolver, UserIdResolver } from "../http/http-effect.js";
 import type { WebServices } from "../runtime.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { openWorkspacePlugin } from "../testing/workspace-plugin.js";
-import { bearerOnlyMiddleware, type HostedContext, sessionMiddleware } from "./base.js";
+import {
+  accountMiddleware,
+  bearerOnlyMiddleware,
+  type HostedContext,
+  sessionMiddleware,
+} from "./base.js";
 
 const ORIGIN = "https://app.test";
+const ACCOUNT_PATH = "/api/test/account";
 const BEARER_PATH = "/api/test/bearer";
 const SESSION_PATH = "/api/test/session";
 const USER_ID = "user-1";
@@ -27,7 +33,13 @@ const callerSchema = Schema.Struct({
   carried: Schema.Record(Schema.String, Schema.String),
 });
 
+const viewerSchema = Schema.Struct({ userId: Schema.String, viewer: Viewer });
+
 const callerContract = {
+  account: oc
+    .errors(HOSTED_ERRORS)
+    .meta(openapi({ method: HTTP_METHOD.GET, path: ACCOUNT_PATH }))
+    .output(Schema.flip(viewerSchema)),
   bearer: oc
     .errors(HOSTED_ERRORS)
     .meta(openapi({ method: HTTP_METHOD.GET, path: BEARER_PATH }))
@@ -44,6 +56,9 @@ const everyone: UserIdResolver = () => Effect.succeed(Option.some(USER_ID));
 
 function routerOver(session: SessionUserIdResolver) {
   return callers.router({
+    account: callers.account
+      .use(accountMiddleware(session))
+      .handler(({ context }) => ({ userId: context.userId, viewer: context.viewer })),
     bearer: callers.bearer
       .use(bearerOnlyMiddleware(everyone))
       .handler(({ context }) => ({ userId: context.userId, carried: {} })),
@@ -94,6 +109,21 @@ const openSessions = Effect.gen(function* () {
     graceCookie: yield* plugin.sessionCookieOf(grace),
   };
 });
+
+it.effect(
+  "an account caller is handed on as the Member viewer of its session's user, and refused where the session names nobody",
+  () =>
+    Effect.gen(function* () {
+      assert.deepEqual(yield* answer(sessionOf, ACCOUNT_PATH, { cookie: "session=s1" }), {
+        status: HOSTED_HTTP_STATUS.OK,
+        text: JSON.stringify({
+          userId: USER_ID,
+          viewer: Viewer.cases.Member.make({ userId: USER_ID }),
+        }),
+      });
+      assert.deepEqual(yield* answer(sessionOf, ACCOUNT_PATH, {}), UNAUTHENTICATED);
+    }),
+);
 
 it.effect(
   "a bearer-only caller is refused when only a cookie could name it, and read by its bearer",
