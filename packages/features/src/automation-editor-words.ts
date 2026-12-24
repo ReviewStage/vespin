@@ -312,7 +312,7 @@ export const SLACK_WORDS = {
   NO_CHANNELS: "No channels match",
   UNLISTED_CHANNEL: "Unlisted channel",
   ALREADY_IN_CHANNEL: "Already in channel",
-  PRIVATE_CHANNELS: `Public channels. For a private channel, run /invite @${PRODUCT_NAME} in Slack.`,
+  PRIVATE_CHANNELS: `Private channel? Run /invite @${PRODUCT_NAME} in Slack.`,
 } as const;
 
 export const RUNS_AGENT_WORDS = {

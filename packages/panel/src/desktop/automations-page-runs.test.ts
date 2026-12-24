@@ -387,6 +387,11 @@ test("a Slack trigger's channels are picked in the list, which names a saved id,
 
   type(document.querySelector("input[placeholder='Search channels']"), "Releases");
   expect(document.body.textContent).not.toContain("Add #releases");
+  type(document.querySelector("input[placeholder='Search channels']"), "C0002");
+  expect(document.body.textContent).toContain("#releases");
+  expect(document.body.textContent).not.toContain("Add C0002");
+  type(document.querySelector("input[placeholder='Search channels']"), "#feedback, #releases");
+  expect(document.body.textContent).not.toContain("Add #");
   type(document.querySelector("input[placeholder='Search channels']"), "Customer-escalations");
   act(() => button("Add #customer-escalations").click());
   button("Channels: 2 channels");

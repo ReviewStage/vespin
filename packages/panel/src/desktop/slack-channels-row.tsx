@@ -99,6 +99,7 @@ export function SlackChannelsRow({
       .map(({ id, name, joined }) => ({
         id,
         label: `#${name}`,
+        terms: [id],
         end: joined ? SLACK_WORDS.ALREADY_IN_CHANNEL : undefined,
       })),
   ];
@@ -119,7 +120,9 @@ export function SlackChannelsRow({
   const added = SLACK_CHANNEL_ID.test(query.trim()) ? query.trim() : `#${typed}`;
 
   const foot: readonly FootRow[] =
-    typed === "" || rows.some(({ label }) => bareName(label) === typed)
+    typed === "" ||
+    /[\s,]/u.test(typed) ||
+    rows.some(({ id, label }) => id === added || bareName(label) === typed)
       ? []
       : [
           {
