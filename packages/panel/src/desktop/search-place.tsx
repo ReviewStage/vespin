@@ -207,7 +207,7 @@ function FromChip({
 }: {
   typed: string;
   chips: MessageSearchChips;
-  tasks: TasksControl;
+  tasks: Pick<TasksControl, "signedIn" | "workspace">;
   onTyped: (typed: string) => void;
 }): React.JSX.Element {
   const directory = useMemberDirectory();
@@ -319,7 +319,7 @@ function InChip({
 }: {
   typed: string;
   chips: MessageSearchChips;
-  tasks: TasksControl;
+  tasks: Pick<TasksControl, "signedIn" | "workspace">;
   places: readonly MessageHitPlace[];
   onTyped: (typed: string) => void;
 }): React.JSX.Element {

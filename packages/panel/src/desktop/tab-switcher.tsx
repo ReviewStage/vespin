@@ -44,6 +44,7 @@ import { useNamedTask, useTaskListCollections, useTaskListRow } from "../task-li
 import { PullRequestMark } from "../tasks/pull-request-mark.js";
 import { stripTabLook } from "../tasks/strip-tab-kinds.js";
 import { agentEndMark, type KindLook, tabLook } from "../tasks/tab-look.js";
+import type { TaskAgentsControl } from "../tasks/use-agents.js";
 import type { MainTab } from "../tasks/use-main-tabs.js";
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import { useTaskPullRequests } from "../tasks/use-task-work.js";
@@ -152,7 +153,7 @@ function taskLook(
   };
 }
 
-function agentLook(agent: ListedAgent | undefined, tasks: TasksControl): CardLook {
+function agentLook(agent: ListedAgent | undefined, agents: TaskAgentsControl): CardLook {
   if (agent === undefined) {
     return {
       label: TAB_WORDS.AGENT,
@@ -161,7 +162,7 @@ function agentLook(agent: ListedAgent | undefined, tasks: TasksControl): CardLoo
   }
 
   return {
-    label: agentName(agent, tasks.agents.models),
+    label: agentName(agent, agents.models),
     labelReplayMasked: true,
     ...automationDetail(agent, agent.workspaceId),
     endMark: agentEndMark(agent, false),
@@ -170,7 +171,7 @@ function agentLook(agent: ListedAgent | undefined, tasks: TasksControl): CardLoo
 
 function cardLook(
   step: RecentStep,
-  tasks: TasksControl,
+  agents: TaskAgentsControl,
   task: TaskSummary | undefined,
   agent: ListedAgent | undefined,
 ): CardLook {
@@ -179,7 +180,7 @@ function cardLook(
   if (place.task !== undefined) return taskLook(place.task, title, task);
 
   if (routed === ROUTED_PLACE.AGENT && params.agentId !== undefined) {
-    return agentLook(agent, tasks);
+    return agentLook(agent, agents);
   }
 
   if (routed === ROUTED_PLACE.PERSON && params.userId !== undefined) {
@@ -264,7 +265,7 @@ function ScreenCard({
   const task = useNamedTask(taskId, tasks.typedNames);
   const agentId = step.routed === ROUTED_PLACE.AGENT ? step.params.agentId : undefined;
   const agent = useTaskListRow(useTaskListCollections().agents, agentId);
-  const look = cardLook(step, tasks, task, tasks.agentsCarried ? agent : undefined);
+  const look = cardLook(step, tasks.agents, task, tasks.agentsCarried ? agent : undefined);
 
   return (
     <TabCard
@@ -331,7 +332,9 @@ function LiveMarks({
   );
 }
 
-function useAgentsWaiting(tasks: TasksControl): ReadonlyMap<string, number> {
+function useAgentsWaiting(
+  tasks: Pick<TasksControl, "agentsCarried" | "agents" | "me">,
+): ReadonlyMap<string, number> {
   const now = useMinute();
   const asks = useMachineAsks();
 

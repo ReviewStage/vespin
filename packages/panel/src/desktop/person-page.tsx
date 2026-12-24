@@ -223,7 +223,7 @@ function AgentRow({
   place,
 }: {
   each: PersonAgent;
-  tasks: TasksControl;
+  tasks: Pick<TasksControl, "me" | "shown" | "onShowAgent" | "onShowPanelTab">;
   agents: AgentsControl;
   pullRequests: ReadonlyMap<string, AgentPullRequest>;
   more: boolean;
@@ -360,7 +360,7 @@ function PersonManagerRow({
   place,
 }: {
   handed: ListedAgent;
-  tasks: TasksControl;
+  tasks: Pick<TasksControl, "me" | "shown" | "agentView">;
   agents: AgentsControl;
   more: boolean;
   chosen: ChosenRows | undefined;
@@ -442,7 +442,10 @@ const PersonManagersSection = memo(function PersonManagersSection({
 
 const PERSON = PERSON_PAGE_WORDS.PERSON;
 
-function linkWorkspaceOf(tasks: TasksControl, standing: string | undefined): string | undefined {
+function linkWorkspaceOf(
+  tasks: Pick<TasksControl, "workspaces" | "workspace">,
+  standing: string | undefined,
+): string | undefined {
   const theirs = standing === undefined ? undefined : workspaceOfSlug(tasks.workspaces, standing);
   const home = theirs ?? tasks.workspace;
 
@@ -605,7 +608,7 @@ function ListedAutomationRows({
   onOpen,
 }: {
   automations: readonly AutomationSummary[];
-  tasks: TasksControl;
+  tasks: Pick<TasksControl, "workspace" | "signedIn" | "agentsCarried">;
   now: number;
   onOpen: (automation: AutomationSummary) => void;
 }): React.JSX.Element {

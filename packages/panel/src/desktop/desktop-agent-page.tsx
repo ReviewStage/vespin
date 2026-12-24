@@ -123,7 +123,7 @@ import { COLUMN, pressTab, TAB_PRESS, type TabPressed } from "../tasks/tab-press
 import { PULL_REQUEST_VIEW, THREAD_PANE_WIDTH } from "../tasks/task-tab-model.js";
 import type { AgentThreads } from "../tasks/threads-dock.js";
 import { useListedPullRequest } from "../tasks/use-agent-pull-request.js";
-import { type AgentsControl, placeAgents } from "../tasks/use-agents.js";
+import { type AgentsControl, placeAgents, type TaskAgentsControl } from "../tasks/use-agents.js";
 import { OpenAddressesHere, openPullRequestsHere } from "../tasks/use-open-link.js";
 import { usePinnedThreads } from "../tasks/use-pinned-threads.js";
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
@@ -196,7 +196,10 @@ function placeFound(agent: ListedAgent): AgentFound {
   return agent.taskId === null ? { agent } : { taskId: agent.taskId };
 }
 
-function useAgentFound(tasks: TasksControl, agentId: string): AgentFound {
+function useAgentFound(
+  tasks: Pick<TasksControl, "agentsCarried" | "listFailed">,
+  agentId: string,
+): AgentFound {
   const listed = useTaskListRow(useTaskListCollections().agents, agentId);
   const pending = useAgentPending(agentId);
   const unlisted = listed === undefined && !pending && (tasks.agentsCarried || tasks.listFailed);
@@ -221,11 +224,10 @@ function useAgentFound(tasks: TasksControl, agentId: string): AgentFound {
 }
 
 function useOwnAgents(
-  tasks: TasksControl,
+  control: TaskAgentsControl,
   agent: ListedAgent,
   place: OwnAgentPlace,
 ): AgentsControl {
-  const control = tasks.agents;
   const { skills, keywords } = place;
 
   const pullRequest = useListedPullRequest(agent.id);
@@ -551,7 +553,7 @@ function OwnAgentPage({
     repository === null ? undefined : openFile,
   );
 
-  const agents = useOwnAgents(tasks, agent, place);
+  const agents = useOwnAgents(tasks.agents, agent, place);
 
   const manager = agent.kind === AGENT_KIND.MANAGER;
 

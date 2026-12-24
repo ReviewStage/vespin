@@ -3,7 +3,7 @@ import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { BackButton, FILL_ELEMENT, Fill, TOOLBAR_INSET, Toolbar } from "@repo/ui";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { useAppCommand } from "../app-commands.js";
-import { ManagerInboxFeed } from "../tasks/inbox-feed.js";
+import { type FeedTasks, ManagerInboxFeed } from "../tasks/inbox-feed.js";
 import { useTaskAgents } from "../tasks/use-agents.js";
 import type { TaskInboxControl } from "../tasks/use-task-inbox.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
@@ -25,7 +25,7 @@ export function AgentInboxFeed({
   agentId: string;
   holder: InboxAnyHolder;
   workspaceId: string;
-  tasks: TasksControl;
+  tasks: FeedTasks & Pick<TasksControl, "agents">;
   inbox: TaskInboxControl;
   chosen: string | undefined;
   shown: boolean;

@@ -792,7 +792,7 @@ function PaletteTaskMark({
   tasks,
   task,
 }: {
-  tasks: TasksControl;
+  tasks: Pick<TasksControl, "typedNames">;
   task: TaskSummary;
 }): React.JSX.Element {
   return <TaskRowStatus task={useNamedTask(task.id, tasks.typedNames) ?? task} />;
@@ -1042,7 +1042,7 @@ function runRows(
 }
 
 function archivedAgentRows(
-  tasks: TasksControl,
+  tasks: Pick<TasksControl, "agentView" | "onShowAgent">,
   agents: AgentsControl,
   taskName: string | undefined,
   show: (pick: () => void) => void,
@@ -1331,7 +1331,7 @@ function tabAgentOf(tab: TasksControl["mainTabs"]["tab"]): string | undefined {
 
 function listedAgentRow(
   agent: ListedAgent,
-  tasks: TasksControl,
+  tasks: Pick<TasksControl, "agents" | "agentView" | "onShowAgent">,
   rows: TaskListRows,
   directory: EditReader,
   show: (pick: () => void) => void,
@@ -1361,7 +1361,7 @@ function listedAgentRow(
 
 type InboxStanding = Pick<InboxView, "open" | "chosen">;
 
-function holdsTaskPanel(tasks: TasksControl, inbox: InboxStanding): boolean {
+function holdsTaskPanel(tasks: Pick<TasksControl, "agentView">, inbox: InboxStanding): boolean {
   return tasks.agentView.agentId === undefined && !inbox.open;
 }
 
@@ -1408,7 +1408,7 @@ function panelTabRows(
 }
 
 function readMarkRows(
-  tasks: TasksControl,
+  tasks: Pick<TasksControl, "region">,
   reads: ReadMarks,
   choose: (run: () => void) => void,
 ): readonly PaletteRow[] {

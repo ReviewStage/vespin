@@ -101,7 +101,6 @@ import {
 } from "./action-menu.js";
 import { useMoveTaskDialog } from "./move-task-dialog.js";
 import { useRowPlace, withRowMoves } from "./row-moves.js";
-import type { SidebarTasksControl } from "./sidebar-open.js";
 import { chipSubmenu, keyedStatusSubmenu, STANDING_WORDS } from "./standing-submenus.js";
 import { type StandingDoor, taskSubject, useStandingDoor } from "./task-row-parts.js";
 
@@ -121,7 +120,12 @@ export interface TaskRowTab
   readonly onOpenHistory: TasksControl["onOpenHistory"];
 }
 
-export function taskRowTab(tasks: SidebarTasksControl): TaskRowTab {
+export type RowTabTasks = Pick<
+  TasksControl,
+  Exclude<keyof TaskRowTab, "onCopyDescription"> | "copy"
+>;
+
+export function taskRowTab(tasks: RowTabTasks): TaskRowTab {
   return {
     shown: tasks.shown,
     signedIn: tasks.signedIn,
@@ -136,7 +140,7 @@ export function taskRowTab(tasks: SidebarTasksControl): TaskRowTab {
   };
 }
 
-export function useTaskRowTab(tasks: TasksControl): TaskRowTab {
+export function useTaskRowTab(tasks: RowTabTasks): TaskRowTab {
   return useSteadyDoors(taskRowTab(tasks));
 }
 

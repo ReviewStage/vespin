@@ -172,7 +172,11 @@ function WaitingOnYou({ threads }: { threads: AgentThreads }): React.JSX.Element
   );
 }
 
-function openPullRequest(tasks: TasksControl, taskId: string, url: string | undefined): void {
+function openPullRequest(
+  tasks: Pick<TasksControl, "onShowPanelTab">,
+  taskId: string,
+  url: string | undefined,
+): void {
   const address = url === undefined ? undefined : pullRequestAddressOf(url);
 
   if (address !== undefined) tasks.onShowPanelTab(taskId, changesTab(address));
@@ -386,7 +390,7 @@ function ManagerTasks({
 }
 
 export function useManagerOverviewHolds(
-  tasks: TasksControl,
+  tasks: Pick<TasksControl, "agentsCarried" | "typedNames" | "workspace">,
   managerId: string,
   waiting: number,
 ): boolean {

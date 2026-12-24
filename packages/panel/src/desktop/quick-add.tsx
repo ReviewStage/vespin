@@ -88,7 +88,7 @@ export interface QuickAdd {
   readonly onStanding: (standing: TaskStanding) => void;
 }
 
-export function useQuickAdd(tasks: TasksControl, into: QuickAddInto): QuickAdd {
+export function useQuickAdd(tasks: Pick<TasksControl, "workspace">, into: QuickAddInto): QuickAdd {
   const { members } = useMemberDirectory();
   const quickAdd = useQuickAddStart(tasks.workspace?.id);
   const nameOf = (userId: string) => members?.find((member) => member.userId === userId)?.name;

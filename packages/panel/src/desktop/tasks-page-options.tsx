@@ -120,7 +120,10 @@ export interface TasksViewFrame {
 
 export const FILTER = "Filter";
 
-export function collectionState(tasks: TasksControl, empty: boolean): CollectionState {
+export function collectionState(
+  tasks: Pick<TasksControl, "listFailed" | "listRead" | "listKept">,
+  empty: boolean,
+): CollectionState {
   if (tasks.listFailed && empty) return COLLECTION_STATE.ERROR;
 
   if (!tasks.listRead && !tasks.listFailed) {

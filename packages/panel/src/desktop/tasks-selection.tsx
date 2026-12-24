@@ -24,7 +24,7 @@ import { useSteadyDrawRead } from "../steady-door.js";
 import { type TaskListRows, useTaskListRows } from "../task-list-collections.js";
 import { useTasksDelete } from "../tasks/task-delete.js";
 import { type StandingWrites, useStandingWrites } from "../tasks/use-standing-writes.js";
-import type { SidebarTasksControl } from "./sidebar-open.js";
+import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { sharedStatus, statusSubmenu } from "./standing-submenus.js";
 
 const ACCEPTED: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
@@ -142,7 +142,7 @@ export interface TasksSelection {
 export type ChosenTasksStore = Store<ReadonlySet<string>>;
 
 export function useTasksSelection(
-  tasks: SidebarTasksControl,
+  tasks: Pick<TasksControl, "typedNamesNow" | "typedNames" | "shown">,
   drawn: ReadonlySet<string>,
   held?: ChosenTasksStore,
 ): TasksSelection {
