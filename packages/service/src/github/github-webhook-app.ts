@@ -18,7 +18,7 @@ import {
 import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/features/request-body-limit";
 import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
-import { HTTP_METHOD, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
+import { type UnparsedWireValue, WireValueSchema } from "@repo/wire";
 import { send } from "@vercel/queue";
 import {
   Cache,
@@ -34,12 +34,7 @@ import {
   Result,
   Schema,
 } from "effect";
-import {
-  type HttpClient,
-  HttpRouter,
-  HttpServerRequest,
-  type HttpServerResponse,
-} from "effect/http";
+import { type HttpClient, HttpRouter, type HttpServerResponse } from "effect/http";
 import { agentPublished } from "../agents/coder-host/published.js";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import {
@@ -58,12 +53,15 @@ import {
   hostedNotFoundRoute,
   hostedRefusing,
   hostedStoreOrUnavailable,
-  parseJsonBytes,
-  readBodyBytesEffect,
 } from "../http/http-effect.js";
+import { type WebhookCredential, webhookIngress } from "../intake/webhook-ingress.js";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
-import { hmacVerifier, readDelivery } from "../triggers/trigger-source.js";
+import {
+  type HmacSignature,
+  readDelivery,
+  type WebhookDelivery,
+} from "../triggers/trigger-source.js";
 import { checksRunAgain, checksStartedOf, reviewRecorded } from "./agent-milestones.js";
 import {
   type AgentWake,
@@ -87,12 +85,12 @@ const DELIVERY_HEADER = {
   SIGNATURE: "x-hub-signature-256",
 } as const;
 
-const signedViewer = hmacVerifier({
+const GITHUB_SIGNATURE: HmacSignature = {
   source: "github",
   header: DELIVERY_HEADER.SIGNATURE,
   encoding: "hex",
   prefix: "sha256=",
-});
+};
 
 const REPOSITORY_ACTION = {
   RENAMED: "renamed",
@@ -570,111 +568,106 @@ export function githubDeliveryReadsHandler(
   );
 }
 
-const deliveryEndpoint = /* @__PURE__ */ Effect.fn("web/githubWebhookEndpoint")(
-  function* (): Effect.fn.Return<
-    HttpServerResponse.HttpServerResponse,
-    HostedRefusal,
-    | HttpServerRequest.HttpServerRequest
-    | HostedEnvironment
-    | NotedRepositories
-    | DeliveryReadServices
-  > {
-    const request = yield* HttpServerRequest.HttpServerRequest;
+const actOnDelivery = /* @__PURE__ */ Effect.fnUntraced(function* ({
+  id: deliveryId,
+  headers,
+  payload,
+}: WebhookDelivery): Effect.fn.Return<
+  HttpServerResponse.HttpServerResponse,
+  HostedRefusal,
+  NotedRepositories | DeliveryReadServices
+> {
+  const event = headers[DELIVERY_HEADER.EVENT] ?? "";
 
-    if (request.method !== HTTP_METHOD.POST) {
-      return yield* Effect.fail(HOSTED_REFUSAL.METHOD_NOT_ALLOWED);
+  if (
+    event === GITHUB_WEBHOOK_EVENT.INSTALLATION ||
+    event === GITHUB_WEBHOOK_EVENT.INSTALLATION_REPOSITORIES
+  ) {
+    const read = yield* decodeGitHubDelivery(event, payload);
+
+    if (read === undefined) return hostedJsonResponse(200, { read: 0 });
+
+    const status =
+      event === GITHUB_WEBHOOK_EVENT.INSTALLATION
+        ? INSTALLATION_ACTION_STATUS.get(read.action)
+        : undefined;
+
+    if (status !== undefined) {
+      yield* hostedStoreOrUnavailable(setInstallationStatus(read.installation.id, status));
     }
 
-    const { githubWebhookSecret } = yield* HostedEnvironment;
+    const withdrawn = installationChanged(DRIVE_CHANGE_ACTIONS, event, read);
 
-    if (githubWebhookSecret === undefined) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-    const body = yield* readBodyBytesEffect(MAXIMUM_DELIVERY_BYTES);
+    if (withdrawn !== undefined) yield* installationSeedsBuilt(withdrawn);
+    const granted = installationChanged(MAC_SEED_CHANGE_ACTIONS, event, read);
 
-    const viewer = signedViewer(request, body, githubWebhookSecret);
+    if (granted !== undefined) yield* installationMacSeedsWarmed(granted);
 
-    if (viewer === undefined) {
-      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
+    return hostedJsonResponse(200, { read: 0 });
+  }
+
+  if (event === GITHUB_WEBHOOK_EVENT.APP_AUTHORIZATION) {
+    const read = yield* decodeGitHubDelivery(event, payload);
+
+    if (read?.action === AUTHORIZATION_REVOKED) {
+      yield* hostedStoreOrUnavailable(clearRevokedAuthorization(read.sender.id));
     }
 
-    const event = request.headers[DELIVERY_HEADER.EVENT] ?? "";
+    return hostedJsonResponse(200, { read: 0 });
+  }
 
-    yield* Effect.annotateCurrentSpan(EVENT_SPAN_ATTRIBUTE, event);
+  const sighting = yield* repositorySighting(event, payload);
 
-    if (event === GITHUB_WEBHOOK_EVENT.PING || !HANDLED_WEBHOOK_EVENTS.has(event)) {
-      return hostedJsonResponse(200, { read: 0 });
-    }
+  if (sighting !== undefined) yield* noteSighting(event, sighting);
+  const moved = yield* pullRequestsMoved(event, payload);
 
-    const payload = yield* parseJsonBytes(body);
+  if (sighting !== undefined && moved !== undefined) {
+    const at = new Date(yield* Clock.currentTimeMillis);
+    yield* hostedStoreOrUnavailable(noteMoved(sighting.id, moved, at));
+  }
 
-    if (
-      event === GITHUB_WEBHOOK_EVENT.INSTALLATION ||
-      event === GITHUB_WEBHOOK_EVENT.INSTALLATION_REPOSITORIES
-    ) {
-      const read = yield* decodeGitHubDelivery(event, payload);
+  if (event === GITHUB_WEBHOOK_EVENT.REPOSITORY) return hostedJsonResponse(200, { read: 0 });
+  const agentLogin = yield* Effect.orElseSucceed((yield* GitHubApp).botLogin, () => undefined);
 
-      if (read === undefined) return hostedJsonResponse(200, { read: 0 });
+  const queued = yield* cadenceOrUnavailable(
+    queueGithubRuns(deliveryId, event, payload, agentLogin),
+  );
 
-      const status =
-        event === GITHUB_WEBHOOK_EVENT.INSTALLATION
-          ? INSTALLATION_ACTION_STATUS.get(read.action)
-          : undefined;
+  if (!(yield* deliveryNeedsReads(event, payload, agentLogin, yield* Clock.currentTimeMillis))) {
+    return hostedJsonResponse(200, { ...NOTHING_READ, queued });
+  }
 
-      if (status !== undefined) {
-        yield* hostedStoreOrUnavailable(setInstallationStatus(read.installation.id, status));
-      }
+  const { read, told } = yield* (yield* GitHubDeliveryReads).hand({
+    event,
+    deliveryId,
+    payload,
+  });
 
-      const withdrawn = installationChanged(DRIVE_CHANGE_ACTIONS, event, read);
+  return hostedJsonResponse(200, { read, queued, told });
+});
 
-      if (withdrawn !== undefined) yield* installationSeedsBuilt(withdrawn);
-      const granted = installationChanged(MAC_SEED_CHANGE_ACTIONS, event, read);
+const deliveryEndpoint = webhookIngress<
+  WebhookCredential,
+  HostedEnvironment | NotedRepositories | DeliveryReadServices
+>({
+  signature: GITHUB_SIGNATURE,
+  maximumBytes: MAXIMUM_DELIVERY_BYTES,
+  credential: () =>
+    Effect.flatMap(HostedEnvironment, ({ githubWebhookSecret: secret }) =>
+      secret === undefined ? Effect.fail(HOSTED_REFUSAL.UNAVAILABLE) : Effect.succeed({ secret }),
+    ),
+  answeredUnparsed: ({ headers }) => {
+    const event = headers[DELIVERY_HEADER.EVENT] ?? "";
+    const read = event !== GITHUB_WEBHOOK_EVENT.PING && HANDLED_WEBHOOK_EVENTS.has(event);
 
-      if (granted !== undefined) yield* installationMacSeedsWarmed(granted);
-
-      return hostedJsonResponse(200, { read: 0 });
-    }
-
-    if (event === GITHUB_WEBHOOK_EVENT.APP_AUTHORIZATION) {
-      const read = yield* decodeGitHubDelivery(event, payload);
-
-      if (read?.action === AUTHORIZATION_REVOKED) {
-        yield* hostedStoreOrUnavailable(clearRevokedAuthorization(read.sender.id));
-      }
-
-      return hostedJsonResponse(200, { read: 0 });
-    }
-
-    const sighting = yield* repositorySighting(event, payload);
-
-    if (sighting !== undefined) yield* noteSighting(event, sighting);
-    const moved = yield* pullRequestsMoved(event, payload);
-
-    if (sighting !== undefined && moved !== undefined) {
-      const at = new Date(yield* Clock.currentTimeMillis);
-      yield* hostedStoreOrUnavailable(noteMoved(sighting.id, moved, at));
-    }
-
-    if (event === GITHUB_WEBHOOK_EVENT.REPOSITORY) return hostedJsonResponse(200, { read: 0 });
-    const agentLogin = yield* Effect.orElseSucceed((yield* GitHubApp).botLogin, () => undefined);
-
-    const queued = yield* cadenceOrUnavailable(
-      queueGithubRuns(request.headers[DELIVERY_HEADER.DELIVERY] ?? "", event, payload, agentLogin),
+    return Effect.as(
+      Effect.annotateCurrentSpan(EVENT_SPAN_ATTRIBUTE, event),
+      read ? undefined : hostedJsonResponse(200, { read: 0 }),
     );
-
-    if (!(yield* deliveryNeedsReads(event, payload, agentLogin, yield* Clock.currentTimeMillis))) {
-      return hostedJsonResponse(200, { ...NOTHING_READ, queued });
-    }
-
-    const delivery = {
-      event,
-      deliveryId: request.headers[DELIVERY_HEADER.DELIVERY] ?? "",
-      payload,
-    };
-
-    const { read, told } = yield* (yield* GitHubDeliveryReads).hand(delivery);
-
-    return hostedJsonResponse(200, { read, queued, told });
   },
-);
+  deliveryId: ({ headers }) => headers[DELIVERY_HEADER.DELIVERY],
+  handle: actOnDelivery,
+}).pipe(Effect.withSpan("web/githubWebhookEndpoint"));
 
 export function githubWebhookApp(): WebRoutes<DeliveryReadServices> {
   return Layer.mergeAll(
@@ -683,7 +676,7 @@ export function githubWebhookApp(): WebRoutes<DeliveryReadServices> {
         HttpRouter.add(
           ANY_METHOD,
           GITHUB_WEBHOOK_PATH,
-          hostedRefusing(deliveryEndpoint()).pipe(Effect.provideService(NotedRepositories, noted)),
+          hostedRefusing(deliveryEndpoint).pipe(Effect.provideService(NotedRepositories, noted)),
         ),
       ),
     ),

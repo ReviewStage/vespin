@@ -89,5 +89,18 @@
     "direction": "fall",
     "files": ["tools/oxlint/vespin/positional-scope-baseline.json"],
     "pattern": "\"[^\"]+\"(?=[,\\]\\n])"
+  },
+  "webhook-routes-outside-ingress": {
+    "counts": "hmacVerifier references outside webhookIngress, the two billing webhooks aside",
+    "count": 0,
+    "direction": "fall",
+    "files": ["packages/service/src/**/*.ts"],
+    "except": [
+      "packages/service/src/intake/webhook-ingress.ts",
+      "packages/service/src/triggers/trigger-source.ts",
+      "packages/service/src/billing/*-webhook-app.ts",
+      "**/*.test.*"
+    ],
+    "pattern": "\\bhmacVerifier\\b"
   }
 }
