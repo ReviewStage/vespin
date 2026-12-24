@@ -40,7 +40,9 @@ import {
   AGENT_ITSELF_IS_PRIVATE,
   AGENT_PRIVATE_MANAGER_ID,
   agentReachableBy,
+  agentReadableBy,
   agentVisibleTo,
+  firstTaskReader,
   isWorkspaceMember,
   itemReachableBy,
   itemVisibleTo,
@@ -445,11 +447,30 @@ function liveReminderFor(readerId: string): LiveReminderForResult {
   return { remindAt: remindAtFor(readerId), snoozedUntil: remindAtFor(readerId) };
 }
 
+function opensItem(person: SQL): SQL {
+  const reached = queryBuilder
+    .select({ one: sql`1` })
+    .from(agentTable)
+    .where(
+      and(eq(agentTable.id, qualified(inboxItem, inboxItem.agentId)), agentReadableBy(person)),
+    );
+
+  return sql`exists (${reached})`;
+}
+
 const ADDRESSEE = sql<
   string | null
->`(select ${qualified(member, member.userId)} from ${member} where ${qualified(member, member.organizationId)} = ${qualified(inboxItem, inboxItem.organizationId)} and ${qualified(member, member.userId)} = ${qualified(inboxItem, inboxItem.addresseeId)})`;
+>`(select ${qualified(member, member.userId)} from ${member} where ${qualified(member, member.organizationId)} = ${qualified(inboxItem, inboxItem.organizationId)} and ${qualified(member, member.userId)} = ${qualified(inboxItem, inboxItem.addresseeId)} and ${opensItem(qualified(member, member.userId))})`;
 
-export const WAITS_ON = sql<string>`coalesce(${ADDRESSEE}, (select ${qualified(task, task.assigneeId)} from ${task} inner join ${member} on ${qualified(member, member.organizationId)} = ${qualified(task, task.organizationId)} and ${qualified(member, member.userId)} = ${qualified(task, task.assigneeId)} where ${qualified(task, task.id)} = ${qualified(inboxItem, inboxItem.taskId)}), ${qualified(inboxItem, inboxItem.userId)})`;
+const ASSIGNEE = sql<
+  string | null
+>`(select ${qualified(task, task.assigneeId)} from ${task} inner join ${member} on ${qualified(member, member.organizationId)} = ${qualified(task, task.organizationId)} and ${qualified(member, member.userId)} = ${qualified(task, task.assigneeId)} where ${qualified(task, task.id)} = ${qualified(inboxItem, inboxItem.taskId)} and ${opensItem(qualified(member, member.userId))})`;
+
+const STARTER = sql<
+  string | null
+>`(select ${firstTaskReader(qualified(inboxItem, inboxItem.userId))} from ${task} where ${qualified(task, task.id)} = ${qualified(inboxItem, inboxItem.taskId)})`;
+
+export const WAITS_ON = sql<string>`coalesce(${ADDRESSEE}, ${ASSIGNEE}, ${STARTER}, ${qualified(inboxItem, inboxItem.userId)})`;
 
 const ADDRESSED = sql<boolean>`(${ADDRESSEE} is not null)`;
 

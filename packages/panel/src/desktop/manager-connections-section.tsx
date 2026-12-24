@@ -44,7 +44,7 @@ import { CUSTOM_MCP_WORDS } from "../settings/custom-mcp-form.js";
 import { ReadFailed } from "../settings/marks.js";
 import { SwitchRow } from "../settings/switch-row.js";
 import { useCustomServers } from "../tasks/custom-servers.js";
-import { managerMembersQuery } from "./manager-members-section.js";
+import { managerMembersQuery } from "./manager-members.js";
 import { useWorkspacePerson } from "./manager-people-section.js";
 
 const WORDS = MANAGER_CONNECTIONS_WORDS;
@@ -57,6 +57,12 @@ function allowedServersQuery(agentId: string) {
     queryFn: () => askAct(ACT_KIND.AGENTS_ALLOWED_SERVERS, { agentId }),
     refetchOnWindowFocus: true,
   });
+}
+
+export function useChoosesConnections(agentId: string, isPrivate: boolean | undefined): boolean {
+  const { data } = useQuery({ ...allowedServersQuery(agentId), enabled: isPrivate === false });
+
+  return isPrivate === true || allowedOf(data) !== undefined;
 }
 
 function useAllowServers(agentId: string) {

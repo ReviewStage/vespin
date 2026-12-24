@@ -298,6 +298,7 @@ import {
   LIST_MANAGER_MEMBERS_TOOL,
   LIST_MANAGER_SERVERS_TOOL,
   MAKE_MANAGER_PRIVATE_TOOL,
+  ManagerInputSchema,
   MEMBER_CREATE_MANAGER_TOOL,
   MEMBER_LIST_AGENTS_TOOL,
   MEMBER_MESSAGE_AGENT_TOOL,
@@ -306,7 +307,6 @@ import {
   MEMBER_STOP_AGENT_TOOL,
   MEMBER_UPDATE_AGENT_TOOL,
   OPEN_AGENT_BROWSER_TAB_TOOL,
-  PrivateManagerInputSchema,
   READ_AGENT_CHANGES_TOOL,
   READ_AGENT_TRANSCRIPT_TOOL,
   READ_MANAGER_CHAT_TOOL,
@@ -3631,10 +3631,10 @@ const DELETE_ENVIRONMENT_VARIABLE_TOOL = memberMcpTool({
 const LIST_MANAGER_ENVIRONMENT_VARIABLES_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_MANAGER_ENVIRONMENT_VARIABLES,
   description:
-    "List the environment variables of a private Manager the member belongs to, which it and its " +
+    "List the environment variables of a Manager the member can open, which it and its " +
     "agents are handed: each by its name with when it was last set, in epoch milliseconds. A " +
     "value is never shown here. Its Settings in the app set and delete them.",
-  input: PrivateManagerInputSchema,
+  input: ManagerInputSchema,
   annotations: READ_ONLY,
   run: ({ agentId }) => listManagerVariablesAsMember(agentId),
 });

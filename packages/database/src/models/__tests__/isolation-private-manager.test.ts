@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "@effect/vitest";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
@@ -69,15 +70,20 @@ import {
 import {
   addManagerMember,
   allowManagerServers,
+  handOverManager,
   listManagerMembers,
+  listManagerPeople,
   makeManagerPrivate,
+  makeManagerPublic,
   managersOwnedBy,
   readManagerServers,
+  readServersOverAgent,
   removeManagerMember,
 } from "../manager-member-store.js";
 import { searchMessages } from "../message-search.js";
 import { removeWorkspaceMember } from "../organization-store.js";
 import { addTaskBlock } from "../task-block-store.js";
+import { listTaskFollowers } from "../task-follower-store.js";
 import { listPages, readPageById, writePage } from "../task-pages.js";
 import {
   createTask,
@@ -534,14 +540,20 @@ it.layer(getTestDB())(
         }),
       );
 
-      it.effect("a public Manager and a Chief of Staff keep no secrets", () =>
+      it.effect("a public Manager's are its workspace's, and a Chief of Staff keeps none", () =>
         Effect.gen(function* () {
           const owner = yield* openAccount;
+          const teammate = yield* openAccount;
+          const stranger = yield* openAccount;
           const workspace = yield* openWorkspace(owner);
+          yield* joinWorkspace(workspace, teammate);
           const shared = yield* openManagerAgent(owner, workspace);
           const chief = yield* openChiefOfStaff(owner, workspace);
 
-          expect(yield* savedBy(owner, shared.id)).toBe(false);
+          expect(yield* savedBy(teammate, shared.id)).toBe(true);
+          expect(yield* listAgentVariables(owner, shared.id)).toHaveLength(1);
+          expect(yield* listAgentVariables(stranger, shared.id)).toEqual([]);
+          expect(yield* savedBy(stranger, shared.id, "PLANTED")).toBe(false);
           expect(yield* savedBy(owner, chief.id)).toBe(false);
         }),
       );
@@ -600,7 +612,7 @@ it.layer(getTestDB())(
 
     describe("a public Manager made private", () => {
       it.effect(
-        "hides its tasks and automations from all but its starter and the admin, and cuts what crossed",
+        "hides its tasks and automations from all but its owner and whoever made it private, and changes nothing else",
         () =>
           Effect.gen(function* () {
             const db = yield* Database;
@@ -696,21 +708,30 @@ it.layer(getTestDB())(
                 [open.id, null],
                 [under.id, null],
                 [within.id, under.id],
-                [crossing.id, null],
-                [childOutside.id, null],
+                [crossing.id, open.id],
+                [childOutside.id, under.id],
               ]),
             );
-            expect(standing.some(({ assignee }) => assignee === teammate)).toBe(false);
-            expect(
-              yield* db.select().from(taskFollower).where(eq(taskFollower.userId, teammate)),
-            ).toEqual([]);
+            expect(standing.some(({ assignee }) => assignee === teammate)).toBe(true);
+
+            const followers = Effect.map(listTaskFollowers(owner, under.id), (listed) =>
+              Option.getOrThrow(listed).map(({ userId }) => userId),
+            );
+
+            expect(yield* followers).not.toContain(teammate);
 
             const blocks = yield* db
               .select({ blocked: taskBlock.blockedTaskId })
               .from(taskBlock)
               .where(eq(taskBlock.blockerTaskId, under.id));
 
-            expect(blocks).toEqual([{ blocked: within.id }]);
+            expect(blocks.map(({ blocked }) => blocked).toSorted()).toEqual(
+              [open.id, within.id].toSorted(),
+            );
+
+            yield* makeManagerPublic(owner, manager.id);
+            expect(yield* reads(teammate)).toEqual(everything);
+            expect(yield* followers).toContain(teammate);
           }),
       );
 
@@ -756,6 +777,108 @@ it.layer(getTestDB())(
           }
 
           expect(Option.isSome(yield* readVisibleAgent(owner, left.id))).toBe(true);
+        }),
+      );
+    });
+
+    describe("a private Manager made public", () => {
+      it.effect("opens to its workspace alone, and keeps its people, secrets, and servers", () =>
+        Effect.gen(function* () {
+          const { workspace, manager, creator, invited, others } = yield* openTeam;
+          const [, , teammate = ""] = others;
+          const stranger = yield* openAccount;
+
+          const under = yield* createTask(creator, {
+            organizationId: workspace,
+            name: "Under",
+            managerAgentId: manager.id,
+          });
+
+          const automated = Option.getOrThrow(
+            yield* createAutomation(creator, sweep(workspace, manager.id)),
+          );
+
+          const coder = yield* openTaskAgent(creator, workspace, under.id);
+          yield* savedBy(creator, manager.id);
+          yield* allowManagerServers(creator, manager.id, ["linear"]);
+
+          const refused = yield* Effect.flip(makeManagerPublic(teammate, manager.id));
+          expect(refused._tag).toBe("ManagerNotMadePublic");
+          yield* makeManagerPublic(invited, manager.id);
+
+          const reads = (userId: string) =>
+            Effect.gen(function* () {
+              return {
+                manager: Option.isSome(yield* readVisibleAgent(userId, manager.id)),
+                coder: Option.isSome(yield* readVisibleAgent(userId, coder)),
+                task: Option.isSome(yield* readTask(userId, under.id)),
+                automation: Option.isSome(yield* readAutomation(userId, automated.id)),
+              };
+            });
+
+          expect(yield* reads(teammate)).toEqual({
+            manager: true,
+            coder: true,
+            task: true,
+            automation: true,
+          });
+          expect(yield* reads(stranger)).toEqual({
+            manager: false,
+            coder: false,
+            task: false,
+            automation: false,
+          });
+          expect(
+            (yield* listManagerPeople(manager.id)).map(({ userId, role }) => [userId, role]),
+          ).toEqual([
+            [creator, MANAGER_MEMBER_ROLE.OWNER],
+            [invited, MANAGER_MEMBER_ROLE.MEMBER],
+          ]);
+
+          yield* removeManagerMember(teammate, manager.id, invited);
+          expect(yield* storedNames(manager.id)).toEqual(["BANK_TOKEN"]);
+
+          expect(
+            yield* readServersOverAgent(creator, {
+              id: manager.id,
+              kind: AGENT_KIND.MANAGER,
+              taskId: null,
+            }),
+          ).toEqual(Option.some(["linear"]));
+
+          const started = { id: coder, kind: AGENT_KIND.CODER, taskId: under.id };
+          expect(yield* readServersOverAgent(creator, started)).toEqual(Option.some(["linear"]));
+          expect(yield* readServersOverAgent(teammate, started)).toEqual(Option.none());
+        }),
+      );
+
+      it.effect("allows none of its owner's servers where none was chosen", () =>
+        Effect.gen(function* () {
+          const { manager, creator, workspace } = yield* openTeam;
+          const shared = yield* openManagerAgent(creator, workspace);
+          yield* makeManagerPublic(creator, manager.id);
+
+          expect(yield* readManagerServers(manager.id)).toEqual(Option.some([]));
+          expect(yield* readManagerServers(shared.id)).toEqual(Option.none());
+        }),
+      );
+
+      it.effect("keeps its new owner after a hand over, and lets no leaver back in", () =>
+        Effect.gen(function* () {
+          const { manager, creator, invited, workspace } = yield* openTeam;
+          yield* allowManagerServers(creator, manager.id, ["linear"]);
+          yield* makeManagerPublic(creator, manager.id);
+
+          expect(Option.isNone(yield* handOverManager(invited, manager.id, invited))).toBe(true);
+          expect(Option.isSome(yield* handOverManager(creator, manager.id, invited))).toBe(true);
+          expect(yield* readManagerServers(manager.id)).toEqual(Option.some(["linear"]));
+
+          yield* removeWorkspaceMember(workspace, creator);
+          yield* joinWorkspace(workspace, creator);
+          yield* makeManagerPrivate(invited, manager.id);
+
+          expect(yield* memberIds(manager.id)).toEqual([[invited, MANAGER_MEMBER_ROLE.OWNER]]);
+          expect(Option.isNone(yield* readVisibleAgent(creator, manager.id))).toBe(true);
         }),
       );
     });

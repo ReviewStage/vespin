@@ -14,7 +14,7 @@ import { ACTION_RESULT_STATUS, HOSTED_API_ERROR } from "../core.js";
 import type { HostedRefusal } from "../http/http-effect.js";
 import { AdmittedMember } from "./admission.js";
 
-const NO_PRIVATE_MANAGER = "no private Manager the member belongs to has that id";
+const NO_MANAGER = "no Manager the member can see has that id, or it is a Chief of Staff";
 
 const NO_SUCH_PERSON = `${MEMBER_MCP_TOOL.LIST_WORKSPACE_MEMBERS} names the workspace's members`;
 
@@ -28,31 +28,31 @@ interface ManagerRefusalWords {
 }
 
 const READ_REFUSAL: ManagerRefusalWords = {
-  notFound: `Not read: ${NO_PRIVATE_MANAGER}. A public Manager has no members of its own.`,
+  notFound: `Not read: ${NO_MANAGER}, or a public one with no chosen connections.`,
 };
+
+const LIST_REFUSAL: ManagerRefusalWords = { notFound: `Not read: ${NO_MANAGER}.` };
 
 const ADD_REFUSAL: ManagerRefusalWords = {
   notFound:
-    `Not added: ${NO_PRIVATE_MANAGER}, or the person is not in its workspace; ` +
-    `${NO_SUCH_PERSON}.`,
+    `Not added: ${NO_MANAGER}, or the person is not in its workspace; ` + `${NO_SUCH_PERSON}.`,
 };
 
 const REMOVE_REFUSAL: ManagerRefusalWords = {
   notFound:
-    `Not removed: ${NO_PRIVATE_MANAGER}, or the person is not one of its members; ` +
+    `Not removed: ${NO_MANAGER}, or the person is not one of its members; ` +
     `${MEMBER_MCP_TOOL.LIST_MANAGER_MEMBERS} names them.`,
-  notPermitted: "Not removed: nobody removes a Manager's owner but the owner, by leaving it.",
+  notPermitted:
+    "Not removed: nobody removes a Manager's owner but the owner, by leaving a private one.",
 };
 
 const MAKE_PRIVATE_REFUSAL: ManagerRefusalWords = {
   notFound: "Not changed: no Manager the member can see has that id, or it is a Chief of Staff.",
-  notPermitted:
-    "Not changed: only the workspace's owner or an admin makes a Manager private, and never one " +
-    "whose starter left the workspace.",
+  notPermitted: "Not changed: a Manager whose owner left the workspace is never made private.",
 };
 
 const SERVERS_REFUSAL: ManagerRefusalWords = {
-  notFound: `Not changed: ${NO_PRIVATE_MANAGER}.`,
+  notFound: `Not changed: ${NO_MANAGER}.`,
   notPermitted: "Not changed: only the Manager's owner chooses the connections it may use.",
 };
 
@@ -80,7 +80,7 @@ const managerAsMember = <A extends object, R>(
   });
 
 export const listManagerMembersAsMember = (agentId: string) =>
-  managerAsMember(READ_REFUSAL, (userId) => listManagerMembersAsked(userId, agentId));
+  managerAsMember(LIST_REFUSAL, (userId) => listManagerMembersAsked(userId, agentId));
 
 export const addManagerMemberAsMember = (agentId: string, addedId: string) =>
   managerAsMember(ADD_REFUSAL, (userId) => addManagerMemberAsked(userId, agentId, addedId));
@@ -100,7 +100,7 @@ export const setManagerServersAsMember = (agentId: string, allowedServers: reado
   );
 
 export const listManagerVariablesAsMember = (agentId: string) =>
-  managerAsMember(READ_REFUSAL, (userId) =>
+  managerAsMember(LIST_REFUSAL, (userId) =>
     Effect.map(listAgentEnvironment(undefined, userId, agentId), ({ variables }) => ({
       agentId,
       variables: variables.map(({ value: _value, ...variable }) => variable),

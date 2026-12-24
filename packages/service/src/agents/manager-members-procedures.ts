@@ -3,7 +3,9 @@ import { accountMiddleware, hosted } from "../orpc/base.js";
 import {
   addManagerMemberAsked,
   listManagerMembersAsked,
+  managerHandedOverAsked,
   managerMadePrivateAsked,
+  managerMadePublicAsked,
   managerServersAllowed,
   managerServersAsked,
   removeManagerMemberAsked,
@@ -34,6 +36,14 @@ export function managerMembersProcedures(seams: ManagerMembersProcedureSeams) {
     }),
     makePrivate: members.makePrivate.effect(function* ({ input, context }) {
       return yield* managerMadePrivateAsked(context.userId, yield* pathUuid(input.id));
+    }),
+    makePublic: members.makePublic.effect(function* ({ input, context }) {
+      return yield* managerMadePublicAsked(context.userId, yield* pathUuid(input.id));
+    }),
+    handOver: members.handOver.effect(function* ({ input, context }) {
+      const managerId = yield* pathUuid(input.params.id);
+
+      return yield* managerHandedOverAsked(context.userId, managerId, input.body.userId);
     }),
     servers: members.servers.effect(function* ({ input, context }) {
       return yield* managerServersAsked(context.userId, yield* pathUuid(input.id));

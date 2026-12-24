@@ -737,6 +737,21 @@ export function taskReadableBy(userId: string | SQLWrapper): SQL {
   return sql`(${eq(task.visibility, VISIBILITY.PUBLIC)} or ${memberOfManager(userId, task.managerAgentId)})`;
 }
 
+const privateManager = alias(agentTable, "private_manager");
+
+export function firstTaskReader(...people: readonly [SQLWrapper, ...SQLWrapper[]]): SQL<string> {
+  const readers = people.map(
+    (person) => sql`case when ${taskReadableBy(person)} then ${person} end`,
+  );
+
+  const managerOwner = queryBuilder
+    .select({ userId: privateManager.userId })
+    .from(privateManager)
+    .where(eq(privateManager.id, task.managerAgentId));
+
+  return sql<string>`coalesce(${sql.join(readers, sql`, `)}, (${managerOwner}))`;
+}
+
 export const TASK_IS_PRIVATE = sql<boolean>`${task.visibility} <> ${VISIBILITY.PUBLIC}`;
 
 const AGENT_TASK_IS_PRIVATE = exists(

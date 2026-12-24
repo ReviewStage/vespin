@@ -251,6 +251,8 @@ export const MANAGER_EXCLUSIONS = {
     add: MEMBER_ONLY,
     remove: MEMBER_ONLY,
     makePrivate: MEMBER_ONLY,
+    makePublic: MEMBER_ONLY,
+    handOver: MEMBER_ONLY,
     servers: MEMBER_ONLY,
     allowServers: MEMBER_ONLY,
   },

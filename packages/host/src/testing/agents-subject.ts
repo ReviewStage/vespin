@@ -858,6 +858,8 @@ function fakeService() {
     addMember: () => Effect.succeed(UNANSWERED_CALL),
     removeMember: () => Effect.succeed(UNANSWERED_CALL),
     makePrivate: () => Effect.succeed(UNANSWERED_CALL),
+    makePublic: () => Effect.succeed(UNANSWERED_CALL),
+    handOver: () => Effect.succeed(UNANSWERED_CALL),
     allowedServers: () => Effect.succeed(UNANSWERED_CALL),
     allowServers: () => Effect.succeed(UNANSWERED_CALL),
     environment: () => Effect.succeed(UNANSWERED_CALL),

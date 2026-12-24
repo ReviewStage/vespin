@@ -24,6 +24,8 @@ export const MANAGER_MEMBER_FAILURE = failureSetOf({
   add: managerMembersContract.add,
   remove: managerMembersContract.remove,
   makePrivate: managerMembersContract.makePrivate,
+  makePublic: managerMembersContract.makePublic,
+  handOver: managerMembersContract.handOver,
 });
 
 export type ManagerMemberFailure =
@@ -50,6 +52,24 @@ export const MANAGER_MEMBERS_WORDS = {
   READING: "Loading members",
   UNREAD: "Couldn't load members.",
 } as const;
+
+export const MANAGER_SHARING_WORDS = {
+  HEAD: "Sharing",
+  ADD: "Add people",
+  REMOVE: "Remove access",
+  HAND_OVER: "Hand over",
+  HANDING_OVER: "Handing over",
+  READING: "Loading who has access",
+  UNREAD: "Couldn't load who has access.",
+} as const;
+
+export function managerEveryoneWords(workspace: string): string {
+  return `Everyone at ${workspace}`;
+}
+
+export function managerEveryoneCount(people: number): string {
+  return people === 1 ? "1 person" : `${people} people`;
+}
 
 export const MANAGER_CONNECTIONS_WORDS = {
   HEAD: "Connections",
@@ -84,13 +104,39 @@ export function managerPrivateToWords(others: readonly string[]): string {
   return `Private to ${andList(["you", ...others])}`;
 }
 
-export function managerMadePrivateLines(starter: string | undefined): readonly string[] {
+export function managerMadePrivateLine(others: readonly string[]): string {
+  return `Only ${andList([...others, "you"])} will have access.`;
+}
+
+export function managerNotMadePublicNote(failure: ManagerMemberFailure): string {
+  switch (failure) {
+    case MANAGER_MEMBER_FAILURE.NOT_PERMITTED:
+      return "You can't make this Manager public.";
+    case MANAGER_MEMBER_FAILURE.NOT_FOUND:
+      return "This Manager can't be found.";
+    default:
+      return "Couldn't make it public.";
+  }
+}
+
+export function managerHandedOverLines(heir: string, onDevice: boolean): readonly string[] {
   return [
-    `Only ${starter === undefined ? "you" : `${starter} and you`} can open it and its tasks.`,
-    starter === undefined ? "You own it and pay for it." : `${starter} owns it and pays for it.`,
-    "Everyone else is unassigned, and links to other tasks are removed.",
-    "It can't be made public again.",
+    `${heir} owns it.`,
+    `It runs on ${heir}'s subscriptions and API keys.`,
+    "You keep access.",
+    ...(onDevice ? ["It moves to the cloud."] : []),
   ];
+}
+
+export function managerNotHandedOverNote(failure: ManagerMemberFailure): string {
+  switch (failure) {
+    case MANAGER_MEMBER_FAILURE.NOT_PERMITTED:
+      return "Only the owner can hand it over.";
+    case MANAGER_MEMBER_FAILURE.NOT_FOUND:
+      return "This Manager or person can't be found.";
+    default:
+      return "Couldn't hand it over.";
+  }
 }
 
 export function managerNotMadePrivateNote(failure: ManagerMemberFailure): string {
@@ -119,5 +165,7 @@ export function managerLeaveLine(
 ): string | undefined {
   if (members.length === 1) return MANAGER_MEMBERS_WORDS.LAST_MEMBER;
 
-  return heirName === undefined ? undefined : `${heirName} becomes the owner and pays for it.`;
+  return heirName === undefined
+    ? undefined
+    : `${heirName} becomes the owner, and it runs on their subscriptions and API keys.`;
 }

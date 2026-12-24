@@ -1,13 +1,12 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { INTEGRATION_ROW_STATUS } from "@repo/database/integration-vocabulary";
 import {
-  type Agent,
   readAgentHeaderOfConversation,
   readAgentOfConversation,
   takeAgentMentionedServers,
 } from "@repo/database/models/agent-store";
 import { listConnectedCustomMcpServers } from "@repo/database/models/custom-mcp-server-store";
-import { readManagerServers } from "@repo/database/models/manager-member-store";
+import { readServersOverAgent } from "@repo/database/models/manager-member-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import {
   callAccountNames,
@@ -165,11 +164,6 @@ export function turnAccountNames(
   );
 }
 
-const allowanceOf = (agent: Agent) =>
-  onPrivateSide(agent) && agent.privateManagerId !== null
-    ? readManagerServers(agent.privateManagerId)
-    : Effect.succeedNone;
-
 export function turnServers(
   admitted: AdmittedConversation,
   policy: ConnectionPolicy,
@@ -212,7 +206,7 @@ export function turnServers(
       } as const;
     }
 
-    const allowance = yield* allowanceOf(agent.value);
+    const allowance = yield* readServersOverAgent(caller, agent.value);
 
     if (onPrivateSide(agent.value) && Option.isNone(allowance)) return SERVERS_OFF;
 
