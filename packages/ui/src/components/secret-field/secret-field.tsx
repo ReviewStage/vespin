@@ -1,17 +1,10 @@
 import { FIELD_WORDS } from "@repo/features/words";
-import { type ReactNode, type Ref, useId, useState } from "react";
-import { CheckIcon, HideSecretIcon, ShowSecretIcon } from "../../icons/lucide-glyphs.js";
+import { type ReactNode, type Ref, useId } from "react";
+import { CheckIcon } from "../../icons/lucide-glyphs.js";
 import type { ShownError } from "../../reported-failure.js";
-import { BUTTON_SIZE, IconButton } from "../button/button.js";
 import { FormField } from "../form-field/form-field.js";
 import { SPINNER_MEANS, Spinner } from "../spinner/spinner.js";
-import {
-  TEXT_FIELD_AUTO_COMPLETE,
-  TEXT_FIELD_END,
-  TEXT_FIELD_TYPE,
-  TextField,
-} from "../text-field/text-field.js";
-import { Tooltip } from "../tooltip/hint.js";
+import { TEXT_FIELD_AUTO_COMPLETE, TEXT_FIELD_TYPE, TextField } from "../text-field/text-field.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 
 const SAVED_MASK = "••••••••••••";
@@ -62,12 +55,22 @@ export function SecretField({
   beside?: ReactNode;
   ref?: Ref<HTMLInputElement> | undefined;
 }): React.JSX.Element {
-  const [shown, setShown] = useState(false);
   const savedId = useId();
-  const typed = value !== "";
 
-  if (shown && (!typed || status !== undefined)) setShown(false);
-  const toggle = shown ? FIELD_WORDS.HIDE : FIELD_WORDS.SHOW;
+  const mark =
+    status === SECRET_FIELD_STATUS.CHECKING ? (
+      <span className="inline-grid size-6 place-items-center">
+        <Spinner label={statusLabel} means={SPINNER_MEANS.PROGRESS} />
+      </span>
+    ) : status === SECRET_FIELD_STATUS.ACCEPTED ? (
+      <span
+        className="inline-grid size-6 place-items-center text-complete [&_svg]:size-ui-16"
+        role="status"
+      >
+        <CheckIcon />
+        <VisuallyHidden>{statusLabel}</VisuallyHidden>
+      </span>
+    ) : undefined;
 
   return (
     <FormField
@@ -79,7 +82,7 @@ export function SecretField({
     >
       {(control) => (
         <div className="flex min-w-0 items-center gap-control-gap">
-          <div className="relative min-w-0 flex-1">
+          <div className="min-w-0 flex-1">
             <TextField
               ref={ref}
               field={
@@ -92,10 +95,8 @@ export function SecretField({
                     }
                   : control
               }
-              type={shown ? TEXT_FIELD_TYPE.TEXT : TEXT_FIELD_TYPE.PASSWORD}
+              type={TEXT_FIELD_TYPE.PASSWORD}
               autoComplete={TEXT_FIELD_AUTO_COMPLETE.OFF}
-              autoCorrect={false}
-              spellCheck={false}
               placeholder={saved ? SAVED_MASK : placeholder}
               disabled={disabled}
               readOnly={status !== undefined}
@@ -105,34 +106,10 @@ export function SecretField({
               onEscape={onEscape}
               onPasted={onPasted}
               preservePastedLines={preservePastedLines}
-              end={TEXT_FIELD_END.PRESS}
+              revealable={mark === undefined}
+              trailing={mark}
             />
             {saved ? <VisuallyHidden id={savedId}>{FIELD_WORDS.SAVED}</VisuallyHidden> : null}
-            <span className="absolute inset-y-0 end-1.5 flex items-center">
-              {status === SECRET_FIELD_STATUS.CHECKING ? (
-                <span className="inline-grid size-6 place-items-center">
-                  <Spinner label={statusLabel} means={SPINNER_MEANS.PROGRESS} />
-                </span>
-              ) : status === SECRET_FIELD_STATUS.ACCEPTED ? (
-                <span
-                  className="inline-grid size-6 place-items-center text-complete [&_svg]:size-ui-16"
-                  role="status"
-                >
-                  <CheckIcon />
-                  <VisuallyHidden>{statusLabel}</VisuallyHidden>
-                </span>
-              ) : typed ? (
-                <Tooltip label={toggle} fixedCopy>
-                  <IconButton
-                    icon={shown ? <HideSecretIcon /> : <ShowSecretIcon />}
-                    label={toggle}
-                    size={BUTTON_SIZE.COMPACT}
-                    disabled={disabled}
-                    onClick={() => setShown((now) => !now)}
-                  />
-                </Tooltip>
-              ) : null}
-            </span>
           </div>
           {beside}
         </div>

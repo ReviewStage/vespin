@@ -541,3 +541,99 @@ test("a field with a unit shows it beside the value, and leaves it out of the va
     unitHidden: [...page.querySelectorAll('[aria-hidden="true"]')].map((one) => one.textContent),
   }).toEqual({ shown: "%", value: "80", changes: ["75"], unitHidden: ["%"] });
 });
+
+function buttonNamed(page: HTMLElement, name: string): HTMLButtonElement | null {
+  return page.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
+}
+
+function Held({
+  start,
+  ...props
+}: { start: string } & Partial<React.ComponentProps<typeof TextField>>): React.JSX.Element {
+  const [value, setValue] = useState(start);
+
+  return createElement(TextField, {
+    clearable: props.clearable,
+    revealable: props.revealable,
+    copy: props.copy,
+    prefix: props.prefix,
+    readOnly: props.readOnly,
+    type: props.revealable === true ? TEXT_FIELD_TYPE.PASSWORD : TEXT_FIELD_TYPE.TEXT,
+    label: "Name",
+    value,
+    onChange: setValue,
+  });
+}
+
+test("a field's clear empties it and lands the caret back in it, and stands only while there is something to clear", () => {
+  const page = render(createElement(Held, { start: "Ada", clearable: true }));
+  const field = fieldNamed(page, "Name");
+  act(() => buttonNamed(page, "Clear")?.click());
+  assert.equal(field.value, "");
+  assert.equal(document.activeElement, field);
+  assert.equal(buttonNamed(page, "Clear"), null);
+  type(field, "Grace");
+  assert.notEqual(buttonNamed(page, "Clear"), null);
+  assert.equal(fieldNamed(page, "Name"), field);
+
+  const held = render(createElement(Held, { start: "Ada", clearable: true, readOnly: true }));
+  assert.equal(buttonNamed(held, "Clear"), null);
+});
+
+test("a revealed password is left out of the system's spell check, and is masked again once it is emptied", () => {
+  const page = render(createElement(Held, { start: "example", revealable: true, clearable: true }));
+  const field = fieldNamed(page, "Name");
+  assert.equal(field.type, "password");
+  act(() => buttonNamed(page, "Show")?.click());
+  assert.equal(field.type, "text");
+  assert.equal(field.getAttribute("spellcheck"), "false");
+  assert.equal(field.getAttribute("autocorrect"), "off");
+  act(() => buttonNamed(page, "Clear")?.click());
+  type(field, "another");
+  assert.equal(field.type, "password");
+});
+
+test("a field's copy hands over what it holds and shows a check once it is taken", async () => {
+  const copied: string[] = [];
+
+  const page = render(
+    createElement(Held, {
+      start: "Ada",
+      copy: {
+        what: "name",
+        run: async (text) => {
+          copied.push(text);
+        },
+      },
+    }),
+  );
+
+  type(fieldNamed(page, "Name"), "Grace");
+  await act(async () => buttonNamed(page, "Copy name")?.click());
+  assert.deepEqual(copied, ["Grace"]);
+  assert.notEqual(page.querySelector('[data-state="copied"]'), null);
+});
+
+test("a field's prefix describes it and stays out of its value", () => {
+  const page = render(createElement(Held, { start: "acme", prefix: "example.com/" }));
+  const field = fieldNamed(page, "Name");
+  const describedBy = field.getAttribute("aria-describedby") ?? assert.fail("not described");
+  assert.equal(document.getElementById(describedBy)?.textContent, "example.com/");
+  assert.equal(field.value, "acme");
+});
+
+test("a counted field shows its length only as it nears its limit", () => {
+  const counted = (value: string) =>
+    render(
+      createElement(TextField, {
+        label: "Name",
+        counted: true,
+        maxLength: 10,
+        value,
+        onChange: () => undefined,
+      }),
+    ).textContent;
+
+  assert.equal(counted("Ada"), "");
+  assert.equal(counted("Ada Lovel"), "9/10");
+});

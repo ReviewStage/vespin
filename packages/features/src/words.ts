@@ -60,6 +60,7 @@ export const FIELD_WORDS = {
   SAVED: "Saved",
   SHOW: "Show",
   HIDE: "Hide",
+  CLEAR: "Clear",
 } as const;
 
 export const IRREVERSIBLE_WORDS = "This cannot be undone.";

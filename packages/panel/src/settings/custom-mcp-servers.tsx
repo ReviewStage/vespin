@@ -55,6 +55,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
+import { copyThroughShell } from "../copy-feedback.js";
 import { customMcpServersQuery } from "../custom-mcp-reads.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { confirmFailure, failureShown, refusedShown } from "../failure-report.js";
@@ -322,6 +323,8 @@ function McpServerDialog({
               spellCheck={false}
               disabled={busy}
               placeholder={CUSTOM_MCP_WORDS.URL_PLACEHOLDER}
+              clearable
+              copy={{ what: CUSTOM_MCP_WORDS.URL, run: copyThroughShell }}
               onEnter={save}
               onChange={(url) => change({ url })}
             />

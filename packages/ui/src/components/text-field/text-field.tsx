@@ -1,10 +1,25 @@
-import type { ClipboardEvent, KeyboardEvent, Ref } from "react";
+import { FIELD_WORDS } from "@repo/features/words";
+import {
+  type ClipboardEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { cn } from "../../cn.js";
 import { isComposingKey } from "../../composing-key.js";
 import { cssCustomProperties } from "../../css.js";
+import { CloseIcon, HideSecretIcon, ShowSecretIcon } from "../../icons/lucide-glyphs.js";
+import { joinRefs } from "../../join-refs.js";
 import { ShadcnInput } from "../../shadcn/input.js";
 import { ShadcnTextarea } from "../../shadcn/textarea.js";
+import { BUTTON_SIZE, IconButton } from "../button/button.js";
+import { CopyButton } from "../copy-button/copy-button.js";
 import type { FieldControl } from "../form-field/form-field.js";
+import { LengthCounter } from "../length-counter/length-counter.js";
+import { Tooltip } from "../tooltip/hint.js";
 
 export const TEXT_FIELD_TYPE = {
   TEXT: "text",
@@ -115,15 +130,51 @@ const TEXT_FIELD_END_CLASS = {
   [TEXT_FIELD_END.PRESS]: "pe-9",
 } as const satisfies Record<TextFieldEnd, string | undefined>;
 
-const SUFFIXED_FIELD = "pe-ui-32";
-
 const TEXT_FIELD_WIDTH_CLASS = {
   [TEXT_FIELD_WIDTH.FILL]: undefined,
   [TEXT_FIELD_WIDTH.NUMBER]: "w-ui-96",
 } as const satisfies Record<TextFieldWidth, string | undefined>;
 
-const FIELD_SUFFIX =
-  "pointer-events-none absolute inset-y-0 end-0 flex items-center pe-ui-12 text-muted-foreground";
+const FIELD_MOTION =
+  "transition-[border-color,background-color,box-shadow] duration-(--ui-duration-hover) ease-plain";
+
+const ENTRY_RING = `${FIELD_MOTION} focus:border-muted-foreground focus:shadow-field-ring aria-invalid:border-destructive aria-invalid:focus:border-destructive aria-invalid:focus:shadow-field-ring-invalid`;
+
+const TEXT_FIELD_RING = {
+  [TEXT_FIELD_SIZE.CONTROL]: ENTRY_RING,
+  [TEXT_FIELD_SIZE.TITLE]: undefined,
+  [TEXT_FIELD_SIZE.COMPACT]: ENTRY_RING,
+  [TEXT_FIELD_SIZE.INLINE]: undefined,
+} as const satisfies Record<TextFieldSize, string | undefined>;
+
+const SHELL =
+  "ui-text-field box-border flex w-full min-w-0 cursor-text items-center text-body text-foreground data-[disabled=true]:cursor-default data-[disabled=true]:opacity-disabled data-[invalid=true]:animate-field-shake";
+
+const SHELL_RING = `${FIELD_MOTION} focus-within:border-muted-foreground focus-within:bg-field-focus focus-within:shadow-field-ring data-[invalid=true]:border-destructive data-[invalid=true]:focus-within:border-destructive data-[invalid=true]:focus-within:shadow-field-ring-invalid`;
+
+const SHELL_SIZE_CLASS = {
+  [TEXT_FIELD_SIZE.CONTROL]: `h-control rounded-control border border-border-strong bg-field ${SHELL_RING}`,
+  [TEXT_FIELD_SIZE.TITLE]: undefined,
+  [TEXT_FIELD_SIZE.COMPACT]: `h-control-compact rounded-control-compact border border-border bg-well text-caption ${SHELL_RING} focus-within:bg-well`,
+  [TEXT_FIELD_SIZE.INLINE]: undefined,
+} as const satisfies Record<TextFieldSize, string | undefined>;
+
+const SHELL_GROUND_CLASS = {
+  [TEXT_FIELD_GROUND.INPUT]: undefined,
+  [TEXT_FIELD_GROUND.CARD]: "bg-surface focus-within:bg-surface",
+} as const satisfies Record<TextFieldGround, string | undefined>;
+
+const SHELLED_INPUT =
+  "h-full flex-1 self-baseline rounded-none border-0 bg-transparent focus:bg-transparent aria-invalid:animate-none disabled:opacity-100";
+
+const FIELD_SLOT =
+  "ui-text-field-slot pointer-events-none flex flex-none items-center self-baseline text-muted-foreground before:invisible before:w-0 before:content-['x'] [&>svg]:size-control-icon";
+
+const FIELD_PREFIX = `${FIELD_SLOT} ps-control-inset [&>svg]:me-icon-gap`;
+
+const FIELD_SUFFIX = `${FIELD_SLOT} pe-control-inset`;
+
+const FIELD_ACTS = "flex flex-none items-center gap-ui-2 pe-ui-4";
 
 const TIME_FIELD =
   "appearance-none py-time-inset [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-date-and-time-value]:m-0 [&::-webkit-date-and-time-value]:min-h-time-value [&::-webkit-date-and-time-value]:text-start";
@@ -203,6 +254,18 @@ function entryAttributes(props: TextEntryProps) {
   };
 }
 
+export interface TextFieldCopy {
+  readonly what: string;
+  readonly run: (text: string) => Promise<void>;
+}
+
+type TextFieldCount =
+  | { counted?: false | undefined }
+  | {
+      counted: true;
+      maxLength: number;
+    };
+
 function noop(): void {}
 
 function answerEscape(event: KeyboardEvent, onEscape: (() => void) | undefined): void {
@@ -233,12 +296,18 @@ export function TextField({
   size = TEXT_FIELD_SIZE.CONTROL,
   ground = TEXT_FIELD_GROUND.INPUT,
   end = TEXT_FIELD_END.NONE,
+  prefix,
   suffix,
+  trailing,
+  clearable = false,
+  revealable = false,
+  copy,
   width = TEXT_FIELD_WIDTH.FILL,
   ref,
   ...props
 }: TextEntryProps &
-  TextFieldValue & {
+  TextFieldValue &
+  TextFieldCount & {
     autoComplete?: TextFieldAutoComplete | undefined;
     autoCorrect?: boolean | undefined;
     inputMode?: TextFieldInputMode | undefined;
@@ -249,30 +318,69 @@ export function TextField({
     size?: TextFieldSize | undefined;
     ground?: TextFieldGround | undefined;
     end?: TextFieldEnd | undefined;
-    suffix?: string | undefined;
+    prefix?: ReactNode;
+    suffix?: ReactNode;
+    trailing?: ReactNode;
+    clearable?: boolean | undefined;
+    revealable?: boolean | undefined;
+    copy?: TextFieldCopy | undefined;
     width?: TextFieldWidth | undefined;
     ref?: Ref<HTMLInputElement> | undefined;
   }): React.JSX.Element {
+  const entry = useRef<HTMLInputElement>(null);
+  const slotId = useId();
+  const [shown, setShown] = useState(false);
+  const text = String(props.value ?? "");
+  const filled = text !== "";
+  const secret = props.type === TEXT_FIELD_TYPE.PASSWORD;
+  const reveals = secret && revealable && filled;
+
+  if (shown && !reveals) setShown(false);
+
+  const prefixed = prefix !== undefined;
+  const suffixed = suffix !== undefined;
+
+  const shelled =
+    prefixed ||
+    suffixed ||
+    trailing !== undefined ||
+    clearable ||
+    revealable ||
+    copy !== undefined ||
+    props.counted === true;
+
+  const attributes = entryAttributes(props);
+
+  const describedBy = [
+    prefixed ? `${slotId}prefix` : undefined,
+    suffixed ? `${slotId}suffix` : undefined,
+    attributes["aria-describedby"],
+  ]
+    .filter((part) => part !== undefined)
+    .join(" ");
+
   const input = (
     <ShadcnInput
-      ref={ref}
+      ref={joinRefs(entry, ref)}
       className={cn(
         TEXT_FIELD_SIZE_CLASS[size],
         TEXT_FIELD_GROUND_CLASS[ground],
         TEXT_FIELD_END_CLASS[end],
         TEXT_FIELD_FONT_CLASS[props.font ?? TEXT_FIELD_FONT.BODY],
         props.type === TEXT_FIELD_TYPE.TIME && TIME_FIELD,
-        suffix !== undefined && SUFFIXED_FIELD,
-        suffix === undefined && TEXT_FIELD_WIDTH_CLASS[width],
+        shelled ? SHELLED_INPUT : [TEXT_FIELD_RING[size], TEXT_FIELD_WIDTH_CLASS[width]],
+        prefixed && "ps-0",
       )}
-      type={props.type ?? TEXT_FIELD_TYPE.TEXT}
+      type={shown && reveals ? TEXT_FIELD_TYPE.TEXT : (props.type ?? TEXT_FIELD_TYPE.TEXT)}
       autoComplete={autoComplete}
-      autoCorrect={autoCorrect ? undefined : "off"}
-      autoCapitalize={autoCorrect ? undefined : "off"}
+      autoCorrect={autoCorrect && !secret ? undefined : "off"}
+      autoCapitalize={autoCorrect && !secret ? undefined : "off"}
       inputMode={inputMode}
       onFocus={selectOnFocus ? (event) => event.target.select() : undefined}
       data-size={size}
-      {...entryAttributes(props)}
+      {...attributes}
+      aria-describedby={describedBy === "" ? undefined : describedBy}
+      spellCheck={secret ? false : props.spellCheck}
       value={props.value ?? ""}
       onPaste={
         preservePastedLines &&
@@ -317,14 +425,87 @@ export function TextField({
     />
   );
 
-  if (suffix === undefined) return input;
+  if (!shelled) return input;
+
+  const clears = clearable && filled && props.disabled !== true && props.readOnly !== true;
+  const copies = copy !== undefined && filled;
+  const toggle = shown ? FIELD_WORDS.HIDE : FIELD_WORDS.SHOW;
+
+  const clear = () => {
+    if (props.type === TEXT_FIELD_TYPE.NUMBER) props.onChange(undefined);
+    else props.onChange("");
+    entry.current?.focus();
+  };
 
   return (
-    <span className={cn("ui-text-field-suffixed relative block", TEXT_FIELD_WIDTH_CLASS[width])}>
+    // biome-ignore lint/a11y/noStaticElementInteractions: a press on the box's bare ground lands the caret in its words for the pointer alone; the words themselves are the keyboard's.
+    <span
+      className={cn(
+        SHELL,
+        SHELL_SIZE_CLASS[size],
+        SHELL_GROUND_CLASS[ground],
+        TEXT_FIELD_WIDTH_CLASS[width],
+      )}
+      data-invalid={attributes["aria-invalid"]}
+      data-disabled={props.disabled === true ? true : undefined}
+      onMouseDown={(event) => {
+        if (event.target !== event.currentTarget || props.disabled === true) return;
+        event.preventDefault();
+        entry.current?.focus();
+      }}
+    >
+      {prefixed ? (
+        <span id={`${slotId}prefix`} aria-hidden className={FIELD_PREFIX}>
+          {prefix}
+        </span>
+      ) : null}
       {input}
-      <span aria-hidden className={FIELD_SUFFIX}>
-        {suffix}
-      </span>
+      {props.counted === true ? (
+        <span className="pointer-events-none flex flex-none pe-ui-8 empty:hidden">
+          <LengthCounter length={text.length} limit={props.maxLength} />
+        </span>
+      ) : null}
+      {suffixed ? (
+        <span id={`${slotId}suffix`} aria-hidden className={FIELD_SUFFIX}>
+          {suffix}
+        </span>
+      ) : null}
+      {clears || reveals || copies || trailing !== undefined ? (
+        <span className={FIELD_ACTS}>
+          {clears ? (
+            <Tooltip label={FIELD_WORDS.CLEAR} fixedCopy>
+              <IconButton
+                icon={<CloseIcon />}
+                label={FIELD_WORDS.CLEAR}
+                size={BUTTON_SIZE.COMPACT}
+                keepFocus
+                onClick={clear}
+              />
+            </Tooltip>
+          ) : null}
+          {reveals ? (
+            <Tooltip label={toggle} fixedCopy>
+              <IconButton
+                icon={shown ? <HideSecretIcon /> : <ShowSecretIcon />}
+                label={toggle}
+                size={BUTTON_SIZE.COMPACT}
+                disabled={props.disabled}
+                onClick={() => setShown((now) => !now)}
+              />
+            </Tooltip>
+          ) : null}
+          {copies ? (
+            <CopyButton
+              text={text}
+              what={copy.what}
+              copy={copy.run}
+              size={BUTTON_SIZE.COMPACT}
+              disabled={props.disabled}
+            />
+          ) : null}
+          {trailing}
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -359,6 +540,7 @@ export function TextArea({
     <ShadcnTextarea
       ref={ref}
       className={cn(
+        look === TEXT_AREA_LOOK.WELL && ENTRY_RING,
         grow && TEXT_AREA_GROW,
         look === TEXT_AREA_LOOK.BARE && TEXT_AREA_BARE,
         grow && look === TEXT_AREA_LOOK.BARE && "min-h-text-area-bare-least",
