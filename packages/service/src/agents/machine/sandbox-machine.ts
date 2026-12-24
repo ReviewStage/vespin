@@ -1296,8 +1296,6 @@ function machineOver(
   });
 
   const recordedSetup = (
-    context: Context.Context<DatabaseServices | SandboxRegistry>,
-    later: Option.Option<AfterResponse["Service"]>,
     agent: Agent,
     opened: SandboxRunning,
     commandId: string,
@@ -1305,7 +1303,7 @@ function machineOver(
     secrets: readonly string[],
   ) =>
     Effect.gen(function* () {
-      if (Option.isNone(later)) return;
+      if (Option.isNone(yield* Effect.serviceOption(AfterResponse))) return;
       yield* afterResponse(
         "A cloud setup's run record",
         Effect.gen(function* () {
@@ -1318,19 +1316,17 @@ function machineOver(
           const stderr = yield* api.commandStderrTail(opened, commandId, secrets);
 
           yield* Effect.forEach(setupExits(stderr ?? ""), ({ script, exitCode }) =>
-            scriptRanIn(agent, script, exitCode, ranAt).pipe(Effect.provide(context)),
+            scriptRanIn(agent, script, exitCode, ranAt),
           );
         }).pipe(
           Effect.catch((failure) =>
             Effect.logDebug(`A cloud setup's run was not read: ${failure._tag}`),
           ),
         ),
-      ).pipe(Effect.provideService(AfterResponse, later.value));
+      );
     });
 
   const setUp = (
-    context: Context.Context<DatabaseServices | SandboxRegistry>,
-    later: Option.Option<AfterResponse["Service"]>,
     agent: Agent,
     opened: SandboxRunning,
     setup: SandboxSetup | undefined,
@@ -1363,7 +1359,7 @@ function machineOver(
         user: AGENT_USER,
       });
 
-      yield* recordedSetup(context, later, agent, opened, commandId, ranAt, secrets);
+      yield* recordedSetup(agent, opened, commandId, ranAt, secrets);
     }).pipe(
       Effect.catch((failure) =>
         Effect.logWarning(`A sandbox's cloud setup did not start: ${failure._tag}`),
@@ -1379,9 +1375,7 @@ function machineOver(
   ) =>
     Effect.gen(function* () {
       if (setup === undefined) return;
-      const context = yield* Effect.context<DatabaseServices | SandboxRegistry>();
-      const later = yield* Effect.serviceOption(AfterResponse);
-      yield* setUp(context, later, agent, opened, yield* setup, github);
+      yield* setUp(agent, opened, yield* setup, github);
     });
 
   const workspaceHanded = (opened: SandboxRunning, handover: CommandAsk) =>
@@ -1557,8 +1551,6 @@ function machineOver(
     standing: StandingHostName,
   ) =>
     Effect.gen(function* () {
-      const context = yield* Effect.context<DatabaseServices | SandboxRegistry>();
-
       const { sandbox, created } = yield* openAgentSandbox({
         sessionId,
         agentId: agent.id,
@@ -1571,7 +1563,6 @@ function machineOver(
         hostNameFolded: true,
       }).pipe(
         Effect.provideService(Sandbox, api),
-        Effect.provideService(SandboxRegistry, Context.get(context, SandboxRegistry)),
         Effect.catchTag("SandboxPlanLimit", (refused) => seedBuildAwaited(api, agent, refused)),
       );
 
@@ -1904,8 +1895,6 @@ function machineOver(
                   yield* Effect.all(
                     [
                       setUp(
-                        context,
-                        yield* Effect.serviceOption(AfterResponse),
                         agent,
                         opened,
                         booted.setup,
