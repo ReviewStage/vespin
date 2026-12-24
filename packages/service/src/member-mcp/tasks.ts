@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { cliTaskRefOf } from "@repo/features/cli-task-ref";
 import { descriptionNotesSchema } from "@repo/features/description-notes";
 import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
@@ -316,7 +317,9 @@ export const MEMBER_DELETE_TASK_TOOL = memberMcpTool({
       named,
       { opening: "Not deleted", noTask: DELETE_TASK_REFUSAL.NO_TASK },
       (call, taskId) =>
-        deleteTaskOfStoppedAgents(callerUserId(call.caller), taskId).pipe(
+        Effect.flatMap(memberDb(callerUserId(call.caller)), (db) =>
+          deleteTaskOfStoppedAgents(db, taskId),
+        ).pipe(
           Effect.map(() => ({ status: ACTION_RESULT_STATUS.ACCEPTED, taskId })),
           Effect.catch((refusal) =>
             Effect.succeed(agentToolRejected(deleteTaskRefusalWords(refusal))),

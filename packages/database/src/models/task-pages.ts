@@ -15,6 +15,7 @@ import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
 import { findRow, findRowOption, findRows, type RowOf } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
@@ -353,18 +354,21 @@ export function writePage(
   );
 }
 
-export function listPages(userId: string, owner: PageOwner): TaskStoreEffect<readonly PageLine[]> {
-  return Effect.map(findPageLines({ userId, owner }), (rows) => rows.map(lineOf));
+export function listPages(
+  db: MemberDatabase,
+  owner: PageOwner,
+): TaskStoreEffect<readonly PageLine[]> {
+  return Effect.map(findPageLines({ userId: db.userId, owner }), (rows) => rows.map(lineOf));
 }
 
 export function readPageVersion(
-  userId: string,
+  db: MemberDatabase,
   owner: PageOwner,
   pageId: string,
   version: number,
 ): TaskStoreEffect<Option.Option<PageVersion>> {
   return Effect.map(
-    findVersion({ userId, owner, pageId, version }),
+    findVersion({ userId: db.userId, owner, pageId, version }),
     Option.map((row) => ({ ...lineOf(row), html: row.html })),
   );
 }
@@ -378,16 +382,16 @@ export interface FoundPage {
 }
 
 export function readPageById(
-  userId: string,
+  db: MemberDatabase,
   pageId: string,
   version: number | undefined,
 ): TaskStoreEffect<Option.Option<FoundPage>> {
   return Effect.gen(function* () {
-    const found = yield* findPageById({ userId, pageId, version: version ?? null });
+    const found = yield* findPageById({ userId: db.userId, pageId, version: version ?? null });
 
     if (Option.isNone(found)) return Option.none();
     const { workspaceId, taskId, agentId, html, ...line } = found.value;
-    const newest = yield* findNewestVersion({ userId, pageId });
+    const newest = yield* findNewestVersion({ userId: db.userId, pageId });
 
     return Option.some({
       workspaceId,

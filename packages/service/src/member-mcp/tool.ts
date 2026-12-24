@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ToolAnnotations } from "@modelcontextprotocol/server";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { taskIdOfNumber } from "@repo/database/models/task-number-store";
 import { readTaskWorkspace } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
@@ -203,7 +204,7 @@ const keyedTaskId = (userId: string, key: TaskKeyParts, words: MemberTaskWords) 
 
     const found = yield* Effect.forEach(keyed, (one) =>
       Effect.map(
-        taskIdOfNumber(userId, one.id, key.number),
+        Effect.flatMap(memberDb(userId), (db) => taskIdOfNumber(db, one.id, key.number)),
         Option.map((taskId) => ({ one, taskId })),
       ),
     );
@@ -254,7 +255,7 @@ const memberTaskOf = (userId: string, named: MemberTaskNamed, words: MemberTaskW
             );
 
     if (Result.isFailure(taskId)) return Result.fail(taskId.failure);
-    const holding = yield* readTaskWorkspace(userId, taskId.success);
+    const holding = yield* readTaskWorkspace(yield* memberDb(userId), taskId.success);
 
     if (
       Option.isNone(holding) ||

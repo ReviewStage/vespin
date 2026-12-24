@@ -301,7 +301,6 @@
     "renameCustomMcpServer"
   ],
   "packages/database/src/models/description-attachments.ts": [
-    "keepDescriptionAttachment",
     "readDescriptionAttachment",
     "readServedDescriptionAttachment"
   ],
@@ -311,11 +310,6 @@
     "readDescriptionCommentThread",
     "readDescriptionCommentThreads",
     "readTaskMediaCommentCounts"
-  ],
-  "packages/database/src/models/description-revisions.ts": [
-    "listRevisions",
-    "readRevision",
-    "readRevisionContent"
   ],
   "packages/database/src/models/device-agent-store.ts": [
     "answerDeviceAgentRequest",
@@ -638,10 +632,6 @@
     "recordedSessionRuntime",
     "standingSessionsOf"
   ],
-  "packages/database/src/models/repository-pin-store.ts": [
-    "listRepositoryPins",
-    "setRepositoryPin"
-  ],
   "packages/database/src/models/runner-line-store.ts": [
     "acceptRunnerLine",
     "clearRunnerLines",
@@ -713,68 +703,9 @@
     "slackManagerOfBotUser",
     "uninstallSlackManagerApp"
   ],
-  "packages/database/src/models/task-block-store.ts": [
-    "addTaskBlock",
-    "lockTasksForBlocks",
-    "readTaskBlocks",
-    "removeTaskBlock",
-    "taskBlockIdsFor",
-    "taskBlockedFor"
-  ],
-  "packages/database/src/models/task-follower-store.ts": [
-    "followTask",
-    "listTaskFollowers",
-    "listTasksFollowersNamed",
-    "setFollowerMachines",
-    "unfollowTask"
-  ],
-  "packages/database/src/models/task-number-store.ts": [
-    "agentIdOfTaskNumber",
-    "taskIdOfNumber",
-    "taskKeyOfAgent"
-  ],
-  "packages/database/src/models/task-pages.ts": [
-    "listPages",
-    "readPageById",
-    "readPageVersion",
-    "writePage"
-  ],
-  "packages/database/src/models/task-section-store.ts": [
-    "deleteTaskSectionIn",
-    "entryReadableBy",
-    "listTaskSections",
-    "sectionReadableBy",
-    "writeTaskSections"
-  ],
-  "packages/database/src/models/task-store.ts": [
-    "archiveAgentOfDoneTask",
-    "assignUnassignedTaskCommitted",
-    "beginTaskWork",
-    "beginTaskWorkCommitted",
-    "checkTreeRepository",
-    "createTask",
-    "createTaskCommitted",
-    "createTaskCommittedOnce",
-    "createTaskOnce",
-    "deleteTask",
-    "deleteTaskCommitted",
-    "listTaskOutlines",
-    "listTasks",
-    "managerAdmitted",
-    "markRunTaskDone",
-    "nameUntitledTask",
-    "readTask",
-    "readTaskDescription",
-    "readTaskForUpdate",
-    "readTaskHeader",
-    "readTaskHeaders",
-    "readTaskWorkspace",
-    "retitleTaskIf",
-    "saveDescriptionText",
-    "setTaskParent",
-    "updateTask",
-    "updateTaskCommitted"
-  ],
+  "packages/database/src/models/task-block-store.ts": ["taskBlockIdsFor", "taskBlockedFor"],
+  "packages/database/src/models/task-pages.ts": ["writePage"],
+  "packages/database/src/models/task-section-store.ts": ["entryReadableBy", "sectionReadableBy"],
   "packages/database/src/models/thread-reads.ts": [
     "markThreadDone",
     "markThreadRead",

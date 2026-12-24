@@ -29,6 +29,7 @@ import { eq } from "drizzle-orm";
 import { Clock, Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
+import { memberDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
 import { attachment, descriptionCommentThread } from "../../schemas/attachment.js";
 import { user } from "../../schemas/auth.js";
@@ -37,6 +38,7 @@ import { task } from "../../schemas/task.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
   blobKeyOf,
+  createTask,
   getTestDB,
   joinWorkspace,
   openAccount,
@@ -47,6 +49,7 @@ import {
   openWorkspace,
   startTask,
   storedAttachmentOf,
+  updateTask,
 } from "../../testing/index.js";
 import { THREAD_KIND } from "../../thread-read-vocabulary.js";
 import { markAgentRead } from "../agent-chat-reads.js";
@@ -124,7 +127,7 @@ import {
   startPageCommentThread,
 } from "../page-comments.js";
 import { readPageById, writePage } from "../task-pages.js";
-import { createTask, saveDescriptionText, updateTask } from "../task-store.js";
+import { saveDescriptionText } from "../task-store.js";
 import { markThreadUnread, readThreadMarks } from "../thread-reads.js";
 
 it.layer(getTestDB())(
@@ -162,7 +165,7 @@ it.layer(getTestDB())(
           stored: storedAttachmentOf(file.bytes.length, phoneCopy?.length),
         };
 
-        return keepStored(userId, taskId, toKeep);
+        return Effect.flatMap(memberDb(userId), (db) => keepStored(db, taskId, toKeep));
       }
 
       function keptId(kept: { readonly status: string; readonly id?: string }): string {
@@ -218,7 +221,7 @@ it.layer(getTestDB())(
           name: "Invites",
         });
 
-        yield* saveDescriptionText(owner, taskId, DESCRIPTION_TEXT);
+        yield* saveDescriptionText(yield* memberDb(owner), taskId, DESCRIPTION_TEXT);
 
         return { owner, teammate, outsider, taskId, workspace };
       });
@@ -1396,7 +1399,9 @@ it.layer(getTestDB())(
             expect(yield* readPageCommentCounts(owner, [page])).toEqual({
               [page]: { open: 1, total: 2, unread: 0 },
             });
-            expect(Option.isSome(yield* readPageById(teammate, page, undefined))).toBe(true);
+            expect(
+              Option.isSome(yield* readPageById(yield* memberDb(teammate), page, undefined)),
+            ).toBe(true);
 
             expect(Option.isNone(yield* readPageCommentThreads(teammate, page))).toBe(true);
             expect(Option.isNone(yield* readPageCommentThread(teammate, page, fromTask.id))).toBe(
@@ -1439,7 +1444,9 @@ it.layer(getTestDB())(
             });
 
             expect(Option.isSome(deleted)).toBe(true);
-            expect(Option.isSome(yield* readPageById(teammate, page, undefined))).toBe(true);
+            expect(
+              Option.isSome(yield* readPageById(yield* memberDb(teammate), page, undefined)),
+            ).toBe(true);
             expect(idsOf(yield* readPageCommentThreads(teammate, page))).toEqual(
               Option.some([thread.id]),
             );
@@ -1470,7 +1477,9 @@ it.layer(getTestDB())(
 
             yield* deleteWorkspaceRows(workspace);
 
-            expect(Option.isNone(yield* readPageById(owner, page, undefined))).toBe(true);
+            expect(
+              Option.isNone(yield* readPageById(yield* memberDb(owner), page, undefined)),
+            ).toBe(true);
             expect(
               yield* Database.use((db) =>
                 db

@@ -44,6 +44,7 @@ import { slackInstallation } from "../../schemas/slack-installation.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
   acceptInvitation,
+  createTask,
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
@@ -128,7 +129,6 @@ import {
   slackUnresolvedConnections,
   workspaceSlackInstallation,
 } from "../slack-installation-store.js";
-import { createTask } from "../task-store.js";
 import {
   forgetWorkspaceDriveRepositories,
   recordWorkspaceDriveRepositories,

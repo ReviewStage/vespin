@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent, readAgent } from "@repo/database/models/agent-store";
 import {
   LIVE_ACTIVITY_TOKEN,
@@ -10,7 +11,7 @@ import {
 } from "@repo/database/models/live-activity-store";
 import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
 import { registerPushDevice, setPushDeviceNotify } from "@repo/database/models/push-device-store";
-import { createTask, updateTaskCommitted } from "@repo/database/models/task-store";
+import { updateTaskCommitted } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { liveActivity } from "@repo/database/schemas";
@@ -20,6 +21,7 @@ import { turns } from "@repo/database/schemas/storage";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
+  createTask,
   getTestDB,
   joinWorkspace,
   openAccount,
@@ -662,7 +664,10 @@ it.layer(getTestDB())("a member's live activity", (it) => {
       yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
       yield* TestClock.adjust(Duration.minutes(1));
 
-      const changed = yield* updateTaskCommitted(owner, taskId, { managerAgentId: triage.id });
+      const changed = yield* updateTaskCommitted(yield* memberDb(owner), taskId, {
+        managerAgentId: triage.id,
+      });
+
       yield* taskChangeSettled(deploymentSandboxDeletes, owner, Option.getOrThrow(changed));
 
       assert.deepEqual(shownOn(sender.sent, managerNames), [
@@ -742,7 +747,10 @@ it.layer(getTestDB())("a member's live activity", (it) => {
         yield* registerLiveActivityToken(asker, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
         yield* TestClock.adjust(Duration.minutes(1));
 
-        const changed = yield* updateTaskCommitted(maker, taskId, { organizationId: elsewhere });
+        const changed = yield* updateTaskCommitted(yield* memberDb(maker), taskId, {
+          organizationId: elsewhere,
+        });
+
         yield* taskChangeSettled(deploymentSandboxDeletes, maker, Option.getOrThrow(changed));
 
         assert.deepEqual(
@@ -768,7 +776,10 @@ it.layer(getTestDB())("a member's live activity", (it) => {
       yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
       yield* TestClock.adjust(Duration.minutes(1));
 
-      const changed = yield* updateTaskCommitted(owner, taskId, { status: TASK_STATUS.DONE });
+      const changed = yield* updateTaskCommitted(yield* memberDb(owner), taskId, {
+        status: TASK_STATUS.DONE,
+      });
+
       yield* taskChangeSettled(deploymentSandboxDeletes, owner, Option.getOrThrow(changed));
 
       assert.deepEqual(

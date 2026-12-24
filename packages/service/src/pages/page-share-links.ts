@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import type { Agent } from "@repo/database/models/agent-store";
 import { taskIdOfNumber } from "@repo/database/models/task-number-store";
 import { readPageById } from "@repo/database/models/task-pages";
@@ -53,7 +54,7 @@ const ownerNamed = (userId: string, address: string) =>
     const taskId =
       number === undefined
         ? Option.some(place.taskId)
-        : yield* taskIdOfNumber(userId, workspace, number);
+        : yield* taskIdOfNumber(yield* memberDb(userId), workspace, number);
 
     return Option.map(
       taskId,
@@ -76,10 +77,10 @@ const sharedPageOf = ({ manager, organizationId, sharedAt }: PageSharer, address
 
     if (Option.isNone(named)) return Option.none<LinkedPage>();
     const { pageId, owner } = named.value;
-    let found = yield* readPageById(userId, pageId, undefined);
+    let found = yield* readPageById(yield* memberDb(userId), pageId, undefined);
 
     while (Option.isSome(found) && found.value.page.at > sharedAt && found.value.page.version > 1) {
-      found = yield* readPageById(userId, pageId, found.value.page.version - 1);
+      found = yield* readPageById(yield* memberDb(userId), pageId, found.value.page.version - 1);
     }
 
     if (Option.isNone(found)) return Option.none<LinkedPage>();

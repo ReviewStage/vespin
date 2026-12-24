@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { findUserName } from "@repo/database/models/account-store";
 import { readAccountTimeZone } from "@repo/database/models/account-time-zone";
 import type { Agent } from "@repo/database/models/agent-store";
@@ -418,7 +419,7 @@ export const ALIASED_MEMBER_MCP_TOOL: ReadonlyMap<string, AliasedMemberMcpTool> 
 
 const pageWorkspace = (userId: string, pageId: string) =>
   Effect.map(
-    readPageById(userId, pageId, undefined),
+    Effect.flatMap(memberDb(userId), (db) => readPageById(db, pageId, undefined)),
     Option.map((found) => found.workspaceId),
   );
 
@@ -689,7 +690,7 @@ const UPDATE_PREFERENCES_TOOL = memberMcpTool({
 });
 
 const sectionWorkspace = (userId: string, sectionId: string) =>
-  Effect.map(listTaskSections(userId), ({ sections }) =>
+  Effect.map(Effect.flatMap(memberDb(userId), listTaskSections), ({ sections }) =>
     Option.map(
       Option.fromNullishOr(sections.find((section) => section.id === sectionId)),
       (section) => section.workspaceId,
@@ -788,11 +789,14 @@ const LIST_DESCRIPTION_REVISIONS_TOOL = memberMcpTool({
   annotations: READ_ONLY,
   run: (asked) =>
     historyAsMember(asked, HISTORY_READ_WORDS, (userId, taskId) =>
-      Effect.map(listRevisions(userId, taskId, asked.before), (page) => ({
-        status: ACTION_RESULT_STATUS.ACCEPTED,
-        revisions: page.revisions.map(revisionLineOf),
-        ...(page.earlier === undefined ? undefined : { earlier: page.earlier }),
-      })),
+      Effect.map(
+        Effect.flatMap(memberDb(userId), (db) => listRevisions(db, taskId, asked.before)),
+        (page) => ({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          revisions: page.revisions.map(revisionLineOf),
+          ...(page.earlier === undefined ? undefined : { earlier: page.earlier }),
+        }),
+      ),
     ),
 });
 
@@ -808,23 +812,26 @@ const READ_DESCRIPTION_REVISION_TOOL = memberMcpTool({
   annotations: READ_ONLY,
   run: (asked) =>
     historyAsMember(asked, HISTORY_READ_WORDS, (userId, taskId) =>
-      Effect.map(readRevision(userId, taskId, asked.seq), (revision) => {
-        if (Option.isNone(revision)) {
-          return agentToolRejected(DESCRIPTION_HISTORY_REFUSAL.NO_REVISION);
-        }
+      Effect.map(
+        Effect.flatMap(memberDb(userId), (db) => readRevision(db, taskId, asked.seq)),
+        (revision) => {
+          if (Option.isNone(revision)) {
+            return agentToolRejected(DESCRIPTION_HISTORY_REFUSAL.NO_REVISION);
+          }
 
-        return {
-          status: ACTION_RESULT_STATUS.ACCEPTED,
-          revision: {
-            seq: asked.seq,
-            ...textChunkFrom(
-              revision.value.description.body,
-              asked.offset ?? 0,
-              DESCRIPTION_TEXT_READ_CHARS,
-            ),
-          },
-        };
-      }),
+          return {
+            status: ACTION_RESULT_STATUS.ACCEPTED,
+            revision: {
+              seq: asked.seq,
+              ...textChunkFrom(
+                revision.value.description.body,
+                asked.offset ?? 0,
+                DESCRIPTION_TEXT_READ_CHARS,
+              ),
+            },
+          };
+        },
+      ),
     ),
 });
 
@@ -843,17 +850,19 @@ const RESTORE_DESCRIPTION_REVISION_TOOL = memberMcpTool({
       asked,
       { opening: "Not restored", noTask: DESCRIPTION_HISTORY_REFUSAL.NOT_RESTORED_NO_TASK },
       (userId, taskId) =>
-        Effect.map(restoreRevision({ userId, taskId }, asked.seq), (restored) =>
-          restored.status === DESCRIPTION_SAVE_STATUS.SAVED
-            ? {
-                status: ACTION_RESULT_STATUS.ACCEPTED,
-                restored: asked.seq,
-                changed: restored.txid !== undefined,
-              }
-            : agentToolRejected(
-                RESTORE_REFUSAL_WORDS.get(restored.reason) ??
-                  DESCRIPTION_HISTORY_REFUSAL.NOT_RESTORED,
-              ),
+        Effect.map(
+          Effect.flatMap(memberDb(userId), (db) => restoreRevision(db, taskId, asked.seq)),
+          (restored) =>
+            restored.status === DESCRIPTION_SAVE_STATUS.SAVED
+              ? {
+                  status: ACTION_RESULT_STATUS.ACCEPTED,
+                  restored: asked.seq,
+                  changed: restored.txid !== undefined,
+                }
+              : agentToolRejected(
+                  RESTORE_REFUSAL_WORDS.get(restored.reason) ??
+                    DESCRIPTION_HISTORY_REFUSAL.NOT_RESTORED,
+                ),
         ),
     ),
 });
@@ -1442,7 +1451,11 @@ const READ_REPOSITORY_FILE_TOOL = memberMcpTool({
 
     return onRepositoryPlace(
       place,
-      (userId, taskId) => Effect.map(readTaskFile(userId, taskId, window), taskFileAnswerOf),
+      (userId, taskId) =>
+        Effect.map(
+          Effect.flatMap(memberDb(userId), (db) => readTaskFile(db, taskId, window)),
+          taskFileAnswerOf,
+        ),
       (userId, reached) => Effect.flatMap(readPlaceFile(userId, reached, window), readOrRefused),
     );
   },
@@ -1479,7 +1492,11 @@ const LIST_REPOSITORY_FOLDER_TOOL = memberMcpTool({
 
     return onRepositoryPlace(
       place,
-      (userId, taskId) => Effect.map(readTaskTree(userId, taskId, folder), taskFileAnswerOf),
+      (userId, taskId) =>
+        Effect.map(
+          Effect.flatMap(memberDb(userId), (db) => readTaskTree(db, taskId, folder)),
+          taskFileAnswerOf,
+        ),
       (userId, reached) => Effect.flatMap(readPlaceTree(userId, reached, folder), readOrRefused),
     );
   },
@@ -2146,7 +2163,7 @@ type CommentOnDescriptionInput = typeof CommentOnDescriptionInputSchema.Type;
 const memberDescriptionComment = (writer: MemberCommentWriter, asked: CommentOnDescriptionInput) =>
   orStoreRefusal(
     Effect.gen(function* () {
-      const task = yield* readTask(writer.userId, asked.taskId);
+      const task = yield* readTask(yield* memberDb(writer.userId), asked.taskId);
 
       if (Option.isNone(task)) return commentToolRejected(COMMENT_TOOL_REFUSAL.NO_TASK);
       const { text } = task.value;
@@ -3469,7 +3486,7 @@ const LIST_REPOSITORY_PINS_TOOL = memberMcpTool({
     Effect.gen(function* () {
       const member = yield* AdmittedMember;
 
-      return yield* readRepositoryPins(member.userId).pipe(
+      return yield* readRepositoryPins(yield* memberDb(member.userId)).pipe(
         Effect.map(pinsRecord),
         Effect.catch((refusal) => Effect.succeed(agentToolRejected(settingsRefusalWords(refusal)))),
       );
@@ -3500,7 +3517,7 @@ const PIN_REPOSITORY_TOOL = memberMcpTool({
     Effect.gen(function* () {
       const member = yield* AdmittedMember;
 
-      return yield* pinRepository(member.userId, repository, pinned).pipe(
+      return yield* pinRepository(yield* memberDb(member.userId), repository, pinned).pipe(
         Effect.map((pins) => ({ status: ACTION_RESULT_STATUS.ACCEPTED, ...pinsRecord(pins) })),
         Effect.catch((refusal) => Effect.succeed(agentToolRejected(settingsRefusalWords(refusal)))),
       );

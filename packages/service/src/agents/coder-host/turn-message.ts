@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readMemberPreferences } from "@repo/database/models/account-store";
 import { readAccountTimeZone } from "@repo/database/models/account-time-zone";
 import {
@@ -102,7 +103,7 @@ const taskOf = (
 
     const [stored, comments, since, datedFrom] = yield* Effect.all(
       [
-        readTask(admitted.caller, taskId),
+        readTask(yield* memberDb(admitted.caller), taskId),
         readDescriptionCommentThreads(admitted.caller, taskId),
         previousTurnStart(admitted.target, turn.turnId),
         descriptionsDatedFrom(agent.organizationId),
@@ -126,7 +127,7 @@ const taskOf = (
     const saved =
       since !== undefined &&
       savedByAnotherSince(
-        (yield* listRevisions(admitted.caller, taskId)).revisions,
+        (yield* listRevisions(yield* memberDb(admitted.caller), taskId)).revisions,
         since,
         agent.id,
       );

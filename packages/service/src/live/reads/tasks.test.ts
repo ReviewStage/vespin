@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { beginAgentBoot, failAgentBoot } from "@repo/database/models/agent-boot-store";
 import { stampManagerNotice } from "@repo/database/models/agent-chat-reads";
 import {
@@ -19,7 +20,7 @@ import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
 import { readSyncWindow, syncStanding } from "@repo/database/models/sync-log";
 import { addTaskBlock } from "@repo/database/models/task-block-store";
 import { listTasksFollowersNamed } from "@repo/database/models/task-follower-store";
-import { listTasks, updateTask } from "@repo/database/models/task-store";
+import { listTasks } from "@repo/database/models/task-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -41,6 +42,7 @@ import {
   openWorkspace,
   startTask,
   takeChatLine,
+  updateTask,
 } from "@repo/database/testing";
 import { BOOT_FAILURE } from "@repo/features/agent-boot";
 import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
@@ -433,9 +435,9 @@ function subTasksAmong(
 
 const heldList = (userId: string) =>
   Effect.gen(function* () {
-    const tasks = yield* listTasks(userId);
+    const tasks = yield* listTasks(yield* memberDb(userId));
     const ids = tasks.map((each) => each.id);
-    const followers = yield* listTasksFollowersNamed(userId, ids);
+    const followers = yield* listTasksFollowersNamed(yield* memberDb(userId), ids);
     const subTasks = subTasksAmong(tasks);
 
     return {
@@ -837,8 +839,14 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         yield* joinWorkspace(plan.workspaceId, teammate);
         yield* db.update(task).set({ parentTaskId: parent.id }).where(eq(task.id, plan.id));
         yield* db.update(task).set({ parentTaskId: plan.id }).where(eq(task.id, child.id));
-        yield* addTaskBlock(owner, { blockerTaskId: blocker.id, blockedTaskId: plan.id });
-        yield* addTaskBlock(owner, { blockerTaskId: plan.id, blockedTaskId: blocked.id });
+        yield* addTaskBlock(yield* memberDb(owner), {
+          blockerTaskId: blocker.id,
+          blockedTaskId: plan.id,
+        });
+        yield* addTaskBlock(yield* memberDb(owner), {
+          blockerTaskId: plan.id,
+          blockedTaskId: blocked.id,
+        });
         const agent = yield* openAgent(owner, { taskId: child.id }, 30_000);
         yield* openAgent(owner, { taskId: plan.id }, 30_000);
 

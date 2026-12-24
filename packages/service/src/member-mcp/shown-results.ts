@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { listPublishedAgentsById } from "@repo/database/models/agent-store";
 import {
   listShownAgentPictures,
@@ -91,7 +92,11 @@ export const withTaskPages = (
 
   return quietly(
     Effect.gen(function* () {
-      const pages = yield* listPages(userId, { kind: PAGE_OWNER.TASK, taskId: answer.task.id });
+      const pages = yield* listPages(yield* memberDb(userId), {
+        kind: PAGE_OWNER.TASK,
+        taskId: answer.task.id,
+      });
+
       const agentIds = [...new Set(pages.flatMap((page) => page.shownBy?.agentId ?? []))];
       const agents = yield* listPublishedAgentsById(userId, agentIds);
       const names = new Map(agents.map(({ agent }) => [agent.id, agent.title ?? agent.model]));

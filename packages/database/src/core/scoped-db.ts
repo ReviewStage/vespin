@@ -151,10 +151,20 @@ function scopedWrites(db: DatabaseClient, viewer: Viewer) {
         .update(deviceAgentRequest)
         .set(set)
         .where(and(deviceRequestScope(viewer), where)),
+    updateTasks: (set: PgUpdateSetSource<typeof task>, where?: SQL) =>
+      db
+        .update(task)
+        .set(set)
+        .where(and(taskScope(viewer), where)),
+    deleteTasks: (where: SQL) => db.delete(task).where(and(taskScope(viewer), where)),
   };
 }
 
 export type ScopedDatabase = ReturnType<typeof scopedReads> & ReturnType<typeof scopedWrites>;
+
+export interface MemberDatabase extends ScopedDatabase {
+  readonly userId: string;
+}
 
 export type SystemDatabase = DatabaseClient & { readonly job: string };
 
@@ -165,13 +175,23 @@ function unscopedFor(db: DatabaseClient, job: string): SystemDatabase {
 }
 
 export function scopedDb(db: DatabaseClient) {
+  const scoped = (viewer: Viewer): ScopedDatabase => ({
+    ...scopedReads(db, viewer),
+    ...scopedWrites(db, viewer),
+  });
+
   return {
-    for: (viewer: Viewer): ScopedDatabase => ({
-      ...scopedReads(db, viewer),
-      ...scopedWrites(db, viewer),
+    for: scoped,
+    forMember: (userId: string): MemberDatabase => ({
+      ...scoped(Viewer.cases.Member.make({ userId })),
+      userId,
     }),
     forSystem: (job: string) => unscopedFor(db, job),
   };
+}
+
+export function memberDb(userId: string): Effect.Effect<MemberDatabase, never, Database> {
+  return Effect.map(Database, (db) => scopedDb(db).forMember(userId));
 }
 
 export function runAsSystem(job: string) {

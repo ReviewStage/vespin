@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
@@ -208,7 +209,9 @@ const shownByOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   thread: DescriptionCommentThread,
 ): Effect.fn.Return<string | undefined, HostedRefusal, DatabaseServices> {
   if (thread.page !== undefined) {
-    const found = yield* hostedStoreOrUnavailable(readPageById(userId, thread.page.id, undefined));
+    const found = yield* hostedStoreOrUnavailable(
+      readPageById(yield* memberDb(userId), thread.page.id, undefined),
+    );
 
     return Option.getOrUndefined(found)?.page.shownBy?.agentId;
   }
@@ -357,7 +360,7 @@ const askedTaskOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   taskId: string | null,
 ) {
   if (taskId === null) return undefined;
-  const header = yield* hostedStoreOrUnavailable(readTaskHeader(userId, taskId));
+  const header = yield* hostedStoreOrUnavailable(readTaskHeader(yield* memberDb(userId), taskId));
 
   if (Option.isNone(header)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -412,7 +415,9 @@ const askHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (input: {
   const page =
     thread.page === undefined
       ? undefined
-      : yield* hostedStoreOrUnavailable(readPageById(userId, thread.page.id, undefined));
+      : yield* hostedStoreOrUnavailable(
+          readPageById(yield* memberDb(userId), thread.page.id, undefined),
+        );
 
   const agentId = yield* holderAgentIdOf(userId, home, thread.id);
 
@@ -660,7 +665,9 @@ const reviewedOnOf = /* @__PURE__ */ Effect.fnUntraced(function* (
     return last.media === undefined ? undefined : { media: { id: last.media.id }, chatThread };
   }
 
-  const page = yield* hostedStoreOrUnavailable(readPageById(userId, last.page.id, undefined));
+  const page = yield* hostedStoreOrUnavailable(
+    readPageById(yield* memberDb(userId), last.page.id, undefined),
+  );
 
   if (Option.isNone(page)) return undefined;
 

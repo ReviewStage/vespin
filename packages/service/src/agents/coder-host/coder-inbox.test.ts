@@ -3,14 +3,15 @@ import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent, readAgent } from "@repo/database/models/agent-store";
 import { writePage } from "@repo/database/models/task-pages";
-import { createTask } from "@repo/database/models/task-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
+  createTask,
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
@@ -295,7 +296,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
         const plan = pngBytes(4, 3, 3);
         const contentType = AGENT_ATTACHMENT_TYPE.PNG;
 
-        const kept = yield* keepDescriptionFileBytes(agent.userId, task.id, {
+        const kept = yield* keepDescriptionFileBytes(yield* memberDb(agent.userId), task.id, {
           contentType,
           bytes: plan,
         });
@@ -567,7 +568,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
         const agent = yield* openAgent;
         const plan = pngBytes(4, 3, 7);
 
-        const kept = yield* keepDescriptionFileBytes(agent.userId, agent.taskId, {
+        const kept = yield* keepDescriptionFileBytes(yield* memberDb(agent.userId), agent.taskId, {
           contentType: AGENT_ATTACHMENT_TYPE.PNG,
           bytes: plan,
         });

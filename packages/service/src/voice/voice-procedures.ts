@@ -74,7 +74,7 @@ export function voiceProcedures(seams: VoiceProcedureSeams) {
       const task =
         agent.taskId === null
           ? Option.none<TaskHeader>()
-          : yield* hostedStoreOrUnavailable(readTaskHeader(context.userId, agent.taskId));
+          : yield* hostedStoreOrUnavailable(readTaskHeader(context.db, agent.taskId));
 
       const instructions = voiceInstructions({
         agent,

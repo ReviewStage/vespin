@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type Agent,
   readChosenIdHolder,
@@ -227,7 +228,10 @@ function heldByOwn(reach: AnswerReach, { taskId, agentId }: HeldBy): boolean {
 const holderStanding = (userId: string, { taskId, agentId }: HeldBy) =>
   Effect.gen(function* () {
     if (taskId !== null) {
-      return Option.map(yield* readTaskHeader(userId, taskId), (task): PrivateStanding => task);
+      return Option.map(
+        yield* readTaskHeader(yield* memberDb(userId), taskId),
+        (task): PrivateStanding => task,
+      );
     }
 
     if (agentId === null) {
@@ -300,7 +304,7 @@ export const answerableTaskIds = (
   if (reach === undefined) return Effect.succeed(new Set(taskIds));
 
   return Effect.map(
-    readTaskHeaders(userId, [...new Set(taskIds)]),
+    Effect.flatMap(memberDb(userId), (db) => readTaskHeaders(db, [...new Set(taskIds)])),
     (headers) =>
       new Set(
         [...headers].flatMap(([id, header]) =>
