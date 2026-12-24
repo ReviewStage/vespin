@@ -1893,10 +1893,7 @@ function useManagerAsks(
   const { agents: listed } = useTaskListCollections();
   const manager = useTaskListRow(listed, managerId);
 
-  const skills = usePlaceSkills(
-    manager?.workspaceId ?? tasks.workspace?.id,
-    manager?.repository ?? null,
-  );
+  const skills = usePlaceSkills(manager?.workspaceId ?? tasks.workspace?.id, null);
 
   const managerAgents = useMemo(() => ({ ...agents, readSkills: skills }), [agents, skills]);
 

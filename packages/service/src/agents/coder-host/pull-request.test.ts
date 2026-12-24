@@ -169,6 +169,7 @@ const openManagersAgent = (installationId: number) =>
         ...start,
         idempotencyKey: "manager",
         prompt: "Run the invitations work.",
+        repository: null,
         kind: AGENT_KIND.MANAGER,
       }),
     ).agent;
@@ -187,7 +188,6 @@ const openManagersAgent = (installationId: number) =>
     const agent = Option.getOrThrow(yield* readAgent(owner, started.id));
     const managerAgent = Option.getOrThrow(yield* readAgent(owner, manager.id));
     assert.ok(hasRepository(agent));
-    assert.ok(hasRepository(managerAgent));
 
     return {
       installation,
