@@ -351,6 +351,43 @@ env:
           id: "BackButton"
           index: -1
 - scrollUntilVisible:
+    element: "Rename"
+    direction: DOWN
+    timeout: 15000
+- assertVisible: "Installed as.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-slack-app
+- tapOn: "Rename"
+- assertVisible: "Rename Slack app"
+- eraseText: 40
+- inputText: "releases"
+- tapOn:
+    text: "Rename"
+    below: "Rename Slack app"
+    above: "Installed as.*"
+- extendedWaitUntil:
+    visible: "#releases already has this name.*"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-slack-app-refused
+- tapOn: "Rename"
+- assertVisible: "Rename Slack app"
+- eraseText: 40
+- inputText: "Ship captain"
+- tapOn:
+    text: "Rename"
+    below: "Rename Slack app"
+    above: "Installed as.*"
+- extendedWaitUntil:
+    visible: ".*Ship captain.*"
+    timeout: 10000
+- assertNotVisible: "#releases already has this name.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-slack-app-renamed
+- scrollUntilVisible:
     element: "Name"
     direction: UP
     timeout: 15000

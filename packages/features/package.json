@@ -271,6 +271,7 @@
     "./sentry-install-wire": "./src/sentry-install-wire.js",
     "./slack-bot-wire": "./src/slack-bot-wire.js",
     "./slack-config-token-wire": "./src/slack-config-token-wire.js",
+    "./slack-manager-app-view": "./src/slack-manager-app-view.js",
     "./slack-manager-app-wire": "./src/slack-manager-app-wire.js",
     "./slack-member-token-wire": "./src/slack-member-token-wire.js",
     "./workspace-environment-live": "./src/workspace-environment-live.js",
