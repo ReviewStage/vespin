@@ -2,13 +2,20 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { readFailed } from "@repo/features/read-failed";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
+  SLACK_MANAGER_APP_WORDS,
+  type SlackManagerAppListRead,
+  type SlackManagerAppRenamed,
+  type SlackTokenFailure,
+  slackHandleClashWords,
+  slackManagerAppRefusalWords,
+  slackManagerAppRenameRefusal,
+  slackManagerAppStandingOf,
+  slackTokenFailureOf,
+} from "@repo/features/slack-manager-app-view";
+import {
   SLACK_MANAGER_APP_FAILURE,
   SLACK_MANAGER_APP_ROW_STATE,
   SLACK_MANAGER_HANDLE_MAX_CHARS,
-  type SlackManagerAppFailure,
-  type SlackManagerAppListAnswer,
-  type SlackManagerAppRenameAnswer,
-  type SlackManagerAppRow,
   slackHandleClashingChannel,
 } from "@repo/features/slack-manager-app-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
@@ -49,105 +56,48 @@ import {
 } from "./slack-config-token.js";
 import { ConnectButton, useSlackConnect } from "./workspace-integrations.js";
 
-const FAILURE_WORDS: Record<SlackManagerAppFailure, string> = {
-  [SLACK_MANAGER_APP_FAILURE.TOKEN_MISSING]:
-    "Add your Slack app configuration tokens, then create the app.",
-  [SLACK_MANAGER_APP_FAILURE.TOKEN_REFUSED]:
-    "Slack refused your configuration tokens. Paste new ones, then try again.",
-  [SLACK_MANAGER_APP_FAILURE.SLACK_REFUSED]: "Slack turned down this Manager's app.",
-  [SLACK_MANAGER_APP_FAILURE.SLACK_UNANSWERED]: "Slack didn't answer. Try again.",
-};
-
 const WORDS = {
+  ...SLACK_MANAGER_APP_WORDS,
   SLACK: "Slack",
   THROUGH_BOT: `Posts in Slack through ${PRODUCT_NAME}, under this Manager's own name and face.`,
   OWN_APP: "Give it its own app",
-  LABEL: "Slack app",
   INSTALLED: "Installed",
-  INSTALLED_AS: "Installed as",
-  CREATED_AS: "Created as",
   OPEN_IN_SLACK: "Open in Slack",
   RENAME: "Rename…",
-  RENAME_TITLE: "Rename Slack app",
   SAVE: "Save",
   SAVING: "Saving…",
-  RENAME_FAILED: "This Manager's Slack app couldn't be renamed. Try again.",
   CREATE: "Add to Slack",
   INSTALL: "Install",
   REINSTALL: "Reinstall",
   OPENING: "Opening Slack",
   INSTALL_FAILED: "Slack could not be opened to install the app. Try again.",
-  READ_FAILED: "Couldn't load this Manager's Slack app.",
   HANDLE: "Slack handle",
   HANDLE_HINT: "The name it goes by in Slack. Pick it before you create the app.",
   CONNECT_FIRST: `Connect Slack to this workspace, and this Manager posts there through ${PRODUCT_NAME}.`,
   ASK_TO_CONNECT: `Slack isn't connected to this workspace yet. Once an owner or admin connects it, this Manager posts there through ${PRODUCT_NAME}.`,
 } as const;
 
-const TOKEN_FAILURES = [
-  SLACK_MANAGER_APP_FAILURE.TOKEN_MISSING,
-  SLACK_MANAGER_APP_FAILURE.TOKEN_REFUSED,
-] as const;
-
 const INSTALL_POLL_MS = 2_000;
 
 const INSTALL_POLL_LIMIT_MS = 120_000;
-
-type TokenFailure = (typeof TOKEN_FAILURES)[number];
-
-type ListAnswer = SlackManagerAppListAnswer | { readonly failure: string };
 
 function listQueryKey(workspaceId: string) {
   return [ACT_KIND.SLACK_MANAGER_APP_LIST, workspaceId] as const;
 }
 
-function standingOf(
-  answer: ListAnswer | undefined,
-  agentId: string,
-): SlackManagerAppRow | undefined {
-  if (answer === undefined || "failure" in answer) return undefined;
-
-  return answer.managers.find((manager) => manager.agentId === agentId);
-}
-
-function clashingChannel(answer: ListAnswer | undefined, handle: string): string | undefined {
+function clashingChannel(
+  answer: SlackManagerAppListRead | undefined,
+  handle: string,
+): string | undefined {
   if (answer === undefined || "failure" in answer) return undefined;
 
   return slackHandleClashingChannel(handle, answer.channelNames ?? []);
 }
 
-function clashWords(channel: string): string {
-  return `#${channel} already has this name, and the app's username would block it. Pick another handle.`;
-}
+function renameAnswered(answer: SlackManagerAppRenamed): ActionResult {
+  const reason = slackManagerAppRenameRefusal(answer);
 
-function refusalWords(refused: {
-  readonly failure?: SlackManagerAppFailure;
-  readonly detail?: string;
-}): string | undefined {
-  if (refused.failure === undefined) return undefined;
-  const words = FAILURE_WORDS[refused.failure];
-
-  return refused.detail === undefined ? words : `${words} Slack said: ${refused.detail}`;
-}
-
-type RenameAnswer = SlackManagerAppRenameAnswer | { readonly failure: string };
-
-function renamed(answer: RenameAnswer): answer is SlackManagerAppRenameAnswer {
-  return "handle" in answer;
-}
-
-function renameRefusalWords(answer: RenameAnswer | undefined): string {
-  if (answer === undefined || !renamed(answer)) return WORDS.RENAME_FAILED;
-
-  if (answer.clashingChannel !== undefined) return clashWords(answer.clashingChannel);
-
-  return refusalWords(answer) ?? WORDS.RENAME_FAILED;
-}
-
-function renameAnswered(answer: RenameAnswer): ActionResult {
-  if (renamed(answer) && answer.handle !== null) return ANSWER_ACCEPTED;
-
-  return { status: ACTION_RESULT_STATUS.REJECTED, reason: renameRefusalWords(answer) };
+  return reason === undefined ? ANSWER_ACCEPTED : { status: ACTION_RESULT_STATUS.REJECTED, reason };
 }
 
 function useRenameDialog({
@@ -168,7 +118,7 @@ function useRenameDialog({
 
   const renaming = useMutation({
     mutationKey: [ACT_KIND.SLACK_MANAGER_APP_RENAME, workspaceId, agentId],
-    mutationFn: (): Promise<RenameAnswer> =>
+    mutationFn: (): Promise<SlackManagerAppRenamed> =>
       askAct(ACT_KIND.SLACK_MANAGER_APP_RENAME, { workspaceId, agentId, handle: picked }),
     onSettled,
   });
@@ -239,12 +189,6 @@ function useRenameDialog({
     },
     dialog,
   };
-}
-
-function tokenFailureOf(
-  answer: { readonly failure?: string } | undefined,
-): TokenFailure | undefined {
-  return TOKEN_FAILURES.find((each) => each === answer?.failure);
 }
 
 function ConnectSlackRow({ workspaceId }: { workspaceId: string }): React.JSX.Element {
@@ -319,7 +263,7 @@ export function ManagerSlackAppRow({
   const key = listQueryKey(workspaceId);
   const [problem, setProblem] = useState<string>();
   const [typed, setTyped] = useState<string>();
-  const [tokenRefusal, setTokenRefusal] = useState<TokenFailure>();
+  const [tokenRefusal, setTokenRefusal] = useState<SlackTokenFailure>();
   const [ownAppAsked, setOwnAppAsked] = useState<string>();
 
   const [waitingInstall, setWaitingInstall] = useState<{
@@ -341,7 +285,8 @@ export function ManagerSlackAppRow({
 
   const read = useQuery({
     queryKey: key,
-    queryFn: (): Promise<ListAnswer> => askAct(ACT_KIND.SLACK_MANAGER_APP_LIST, { workspaceId }),
+    queryFn: (): Promise<SlackManagerAppListRead> =>
+      askAct(ACT_KIND.SLACK_MANAGER_APP_LIST, { workspaceId }),
     refetchOnWindowFocus: "always",
     refetchIntervalInBackground: true,
     refetchInterval: (query) => {
@@ -349,13 +294,14 @@ export function ManagerSlackAppRow({
         return false;
       }
 
-      return standingOf(query.state.data, agentId)?.state === SLACK_MANAGER_APP_ROW_STATE.INSTALLED
+      return slackManagerAppStandingOf(query.state.data, agentId)?.state ===
+        SLACK_MANAGER_APP_ROW_STATE.INSTALLED
         ? false
         : INSTALL_POLL_MS;
     },
   });
 
-  const settle = (tokens: TokenFailure | undefined, shown: string | undefined) => {
+  const settle = (tokens: SlackTokenFailure | undefined, shown: string | undefined) => {
     setTokenRefusal(tokens);
     setProblem(tokens === undefined ? shown : undefined);
   };
@@ -368,7 +314,7 @@ export function ManagerSlackAppRow({
         handle === undefined ? asked : { ...asked, handle },
       ),
     onSuccess: (opened) => {
-      settle(tokenFailureOf(opened), refusalWords(opened));
+      settle(slackTokenFailureOf(opened), slackManagerAppRefusalWords(opened));
 
       if (opened.failure === undefined) {
         setWaitingInstall({ workspaceId, agentId, since: Date.now() });
@@ -381,7 +327,7 @@ export function ManagerSlackAppRow({
   const openLink = useOpenLink();
 
   const failed = readFailed(read);
-  const standing = standingOf(read.data, agentId);
+  const standing = slackManagerAppStandingOf(read.data, agentId);
   const installed = standing?.state === SLACK_MANAGER_APP_ROW_STATE.INSTALLED;
 
   const rename = useRenameDialog({
@@ -439,7 +385,7 @@ export function ManagerSlackAppRow({
   const handle = typed ?? prefilled.slice(0, SLACK_MANAGER_HANDLE_MAX_CHARS);
   const clash = unmade ? clashingChannel(read.data, handle) : undefined;
 
-  const handleWords = clash === undefined ? WORDS.HANDLE_HINT : clashWords(clash);
+  const handleWords = clash === undefined ? WORDS.HANDLE_HINT : slackHandleClashWords(clash);
   const named = standing?.handle;
   const slackUrl = installed ? standing?.slackUrl : undefined;
 

@@ -84,6 +84,7 @@ import {
   useRepositoryPick,
 } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
+import { ManagerSlackAppSection } from "./manager-slack-app-section.js";
 
 const WORDS = {
   NEW_MANAGER: "New Manager",
@@ -719,6 +720,9 @@ export function ManagerSettingsScreen() {
                 <ValueRow label={WORDS.MACHINE} value={agent.mac?.name ?? WORDS.CLOUD} />
               </ListSection>
               {makePrivate?.section}
+              {agent.workspaceId === undefined || agent.isPrivate === true ? null : (
+                <ManagerSlackAppSection workspaceId={agent.workspaceId} agentId={agent.id} />
+              )}
               {agent.isPrivate === true ? (
                 <ListSection>
                   <PushRow

@@ -225,6 +225,10 @@ import {
 } from "@repo/features/sent-turn-wire";
 import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
 import {
+  SLACK_MANAGER_APP_ROW_STATE,
+  slackHandleClashingChannel,
+} from "@repo/features/slack-manager-app-wire";
+import {
   TASK_SECTION_GLYPH,
   TASK_SECTION_ICON_COLOR,
   TASK_SECTION_ICON_KIND,
@@ -6223,6 +6227,25 @@ function managerVariableDeleted(agentId: string, name: string): AgentEnvironment
   return managerVariablesAnswer(agentId);
 }
 
+let managerSlackHandle = "Release manager";
+
+const SLACK_CHANNEL_NAMES = ["general", "releases"] as const;
+
+function managerSlackRenamed({
+  agentId,
+  handle,
+}: PortActPayload<typeof ACT_KIND.SLACK_MANAGER_APP_RENAME>): PortActResult<
+  typeof ACT_KIND.SLACK_MANAGER_APP_RENAME
+> {
+  if (agentId !== AGENT.MANAGER) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
+  const clashingChannel = slackHandleClashingChannel(handle, SLACK_CHANNEL_NAMES);
+
+  if (clashingChannel !== undefined) return { handle: null, clashingChannel };
+  managerSlackHandle = handle;
+
+  return { handle };
+}
+
 let privateMembers: readonly ManagerMemberWire[] = [
   { userId: DEAN.userId, owner: true },
   { userId: CHARLES.userId, owner: false },
@@ -6911,6 +6934,18 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.AGENTS_ENVIRONMENT_SAVE]: managerVariablesSaved,
   [ACT_KIND.AGENTS_ENVIRONMENT_DELETE]: ({ agentId, name }) =>
     managerVariableDeleted(agentId, name),
+  [ACT_KIND.SLACK_MANAGER_APP_LIST]: () => ({
+    managers: [
+      {
+        agentId: AGENT.MANAGER,
+        title: "Release manager",
+        state: SLACK_MANAGER_APP_ROW_STATE.INSTALLED,
+        handle: managerSlackHandle,
+      },
+    ],
+    channelNames: SLACK_CHANNEL_NAMES,
+  }),
+  [ACT_KIND.SLACK_MANAGER_APP_RENAME]: managerSlackRenamed,
   [ACT_KIND.AGENTS_FOLLOWERS]: ({ agentId }) => followersMoved(agentId, (followers) => followers),
   [ACT_KIND.AGENTS_FOLLOW]: ({ agentId }) => followersMoved(agentId, followerAdded(DEAN.userId)),
   [ACT_KIND.AGENTS_UNFOLLOW]: ({ agentId }) =>
