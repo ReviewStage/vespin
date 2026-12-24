@@ -19,6 +19,7 @@ import { clipsAround } from "../anchored-popover/clip-room.js";
 import { BackButton, NO_BACK_KEY } from "../back-button/back-button.js";
 import {
   COMBOBOX_LEAD,
+  COMBOBOX_LOOK,
   type ComboboxGroup,
   ComboboxList,
   type ComboboxOption,
@@ -37,6 +38,7 @@ import { SearchMatch } from "../search-match/search-match.js";
 import { Shortcut } from "../shortcut/shortcut.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import { RowHint, RowHintOptions, Tooltip } from "../tooltip/hint.js";
+import { type MenuTray, TRAY, TRAY_CARD, TrayChips, TrayHead, TrayHints } from "./menu-tray.js";
 
 export const SEARCHABLE_MENU_LAYER = {
   ANCHORED: "anchored",
@@ -79,6 +81,7 @@ export interface MenuRow {
   searchOnly?: boolean | undefined;
   submenu?: Submenu | undefined;
   folded?: boolean | undefined;
+  tally?: number | undefined;
   actions?: RowActions | undefined;
   card?: React.ReactNode;
   end?: React.ReactNode;
@@ -371,6 +374,7 @@ export function menuOptionGroups(
           : row.id === value || checked?.has(row.id) === true,
       checked: checkboxes && row.folded === undefined ? checked?.has(row.id) === true : undefined,
       folded: row.folded,
+      tally: row.tally,
       card: row.card,
       more:
         row.actions === undefined
@@ -580,6 +584,7 @@ export function SearchableMenu(
     foot?: readonly FootRow[] | undefined;
     head?: MenuHead | undefined;
     lead?: React.ReactNode;
+    tray?: MenuTray | undefined;
     lastLine?: MenuLastLine | undefined;
     leaving?: boolean | undefined;
     ref?: ((element: HTMLElement | null) => void) | undefined;
@@ -949,7 +954,7 @@ export function SearchableMenu(
   const searchField = searching ? (
     <SearchField
       ref={field}
-      look={sheet ? SEARCH_FIELD_LOOK.WELL : SEARCH_FIELD_LOOK.MENU}
+      look={sheet || props.tray !== undefined ? SEARCH_FIELD_LOOK.WELL : SEARCH_FIELD_LOOK.MENU}
       label={props.placeholder ?? props.label}
       placeholder={props.placeholder}
       value={query}
@@ -989,10 +994,31 @@ export function SearchableMenu(
         if (row !== undefined) chooseRow(row, index);
       }}
       steer={searching && !sheet ? undefined : keys}
+      look={props.tray === undefined ? COMBOBOX_LOOK.MENU : COMBOBOX_LOOK.TRAY}
       note={props.note}
       empty={props.note === undefined ? props.noMatch : undefined}
     />
   );
+
+  const holdFocus = () => (field.current ?? list.current)?.focus({ preventScroll: true });
+
+  const tray: MenuTray | undefined =
+    props.tray === undefined
+      ? undefined
+      : {
+          ...props.tray,
+          chips: props.tray.chips.map((chip) => ({
+            ...chip,
+            onRemove: () => {
+              holdFocus();
+              chip.onRemove();
+            },
+          })),
+          onClear: () => {
+            holdFocus();
+            props.tray?.onClear();
+          },
+        };
 
   const lead = props.lead === undefined ? null : <div className={LEAD}>{props.lead}</div>;
 
@@ -1057,7 +1083,7 @@ export function SearchableMenu(
         open={!leaving}
         initialFocus={list}
         hold={ownerRef}
-        name={open?.label ?? props.head?.words ?? props.label}
+        name={open?.label ?? props.head?.words ?? tray?.title ?? props.label}
         detail={open === undefined ? undefined : props.label}
         replayUnmasked={unmasked}
         back={open === undefined ? props.head?.back : { label: props.label, onBack: closeSubmenu }}
@@ -1068,6 +1094,7 @@ export function SearchableMenu(
         {open === undefined ? (
           <>
             {lead}
+            {tray === undefined ? null : <TrayChips tray={tray} clears />}
             {rowList}
             {footRows}
           </>
@@ -1082,8 +1109,8 @@ export function SearchableMenu(
     <MenuSurface
       ref={holdSurface}
       id={props.id}
-      className={MENU}
-      inset={MENU_SURFACE_INSET.NONE}
+      className={tray === undefined ? MENU : `${MENU} ${TRAY}`}
+      inset={tray === undefined ? MENU_SURFACE_INSET.NONE : MENU_SURFACE_INSET.MENU}
       role="dialog"
       aria-label={props.label}
       leaving={leaving}
@@ -1093,14 +1120,28 @@ export function SearchableMenu(
     >
       {props.head === undefined ? null : <Head head={props.head} unmasked={unmasked} />}
       {lead}
-      {searchField}
-      {rowList}
+      {tray === undefined ? (
+        <>
+          {searchField}
+          {rowList}
+        </>
+      ) : (
+        <div className={TRAY_CARD}>
+          <TrayHead tray={tray} />
+          <div className="ui-menu-tray-search flex flex-none flex-col px-ui-6 pt-ui-12">
+            {searchField}
+          </div>
+          <TrayChips tray={tray} />
+          {rowList}
+        </div>
+      )}
       {open === undefined || lit.pinned || rowBox === undefined ? null : (
         <div className={ROW_BRANCH} style={{ top: rowBox.top, height: rowBox.height }}>
           {submenuSurface(open)}
         </div>
       )}
       {footRows}
+      {tray === undefined ? null : <TrayHints />}
     </MenuSurface>
   );
 

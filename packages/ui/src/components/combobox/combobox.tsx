@@ -62,6 +62,24 @@ const LEAD_WIDTH: Record<ComboboxLead, string> = {
   [COMBOBOX_LEAD.FACES]: "min-w-combobox-faces",
 };
 
+export const COMBOBOX_LOOK = {
+  MENU: "menu",
+  TRAY: "tray",
+} as const;
+
+export type ComboboxLook = (typeof COMBOBOX_LOOK)[keyof typeof COMBOBOX_LOOK];
+
+const TRAY_LIST = "max-h-tray-list min-h-0 p-0 pt-ui-6";
+
+const TRAY_ROW =
+  "gap-ui-12 rounded-ui-10 px-ui-6 text-tray-ink aria-selected:not-aria-disabled:bg-muted";
+
+const TRAY_FOLD =
+  "h-fold-row gap-ui-6 rounded-ui-10 rounded-t-ui-14 border-0 border-t-4 border-transparent bg-clip-padding ps-ui-6 pe-ui-8 aria-selected:not-aria-disabled:bg-muted";
+
+const TRAY_BOX =
+  "ui-combobox-option-box grid size-ui-20 flex-none grid-cols-1 place-content-center place-items-center rounded-ui-6 border transition-[background-color,border-color] duration-(--ui-duration-quick) ease-plain [&>svg]:size-menu-chevron [&>svg]:text-ink-foreground";
+
 export interface ComboboxOption {
   readonly id: string;
   readonly label: ReactNode;
@@ -77,6 +95,7 @@ export interface ComboboxOption {
   readonly hint?: ReactNode;
   readonly opens?: boolean | undefined;
   readonly folded?: boolean | undefined;
+  readonly tally?: number | undefined;
   readonly disabled?: boolean | undefined;
   readonly current?: boolean | undefined;
   readonly checked?: boolean | undefined;
@@ -118,18 +137,33 @@ function OptionCheckbox({ checked }: { checked: boolean }): React.JSX.Element {
   );
 }
 
+function TrayCheckbox({ checked }: { checked: boolean }): React.JSX.Element {
+  return (
+    <span
+      className={cn(TRAY_BOX, checked ? "border-ink bg-ink" : "border-fill-selected bg-muted")}
+      data-checked={checked ? "true" : undefined}
+      aria-hidden="true"
+    >
+      <CheckIcon />
+    </span>
+  );
+}
+
 export function ComboboxOptionItem({
   option,
+  look = COMBOBOX_LOOK.MENU,
   place,
   ...engine
 }: {
   option: ComboboxOption;
+  look?: ComboboxLook | undefined;
   place?: VirtualRowPlace | undefined;
 } & ComboboxOptionEngineProps): React.JSX.Element {
   const under = option.detailUnder === true && option.detail !== undefined;
   const more = option.more;
   const folds = option.folded !== undefined;
-  const ended = option.opens === true || option.current === true || folds || more !== undefined;
+  const ended = option.opens === true || option.current === true || more !== undefined;
+  const tray = look === COMBOBOX_LOOK.TRAY;
 
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: the field or the engine reads the keys and names this option active.
@@ -147,12 +181,23 @@ export function ComboboxOptionItem({
       className={cn(
         "ui-combobox-option",
         COMBOBOX_ITEM,
+        tray && (folds ? TRAY_FOLD : TRAY_ROW),
         under && COMBOBOX_ITEM_TALL,
         option.replayMasked === true && REPLAY_PRIVATE,
       )}
       style={place?.style}
     >
-      {option.checked === undefined ? null : <OptionCheckbox checked={option.checked} />}
+      {option.checked === undefined ? null : tray ? (
+        <TrayCheckbox checked={option.checked} />
+      ) : (
+        <OptionCheckbox checked={option.checked} />
+      )}
+      {folds ? (
+        <span className={cn("ui-combobox-option-fold", COMBOBOX_ITEM_GLYPH, "text-tray-ink")}>
+          {option.folded ? <FoldChevronIcon /> : <FoldChevronDownIcon />}
+          <VisuallyHidden>{option.folded ? "Collapsed" : "Expanded"}</VisuallyHidden>
+        </span>
+      ) : null}
       {option.lead === undefined ? null : (
         <span
           className={cn(
@@ -176,6 +221,7 @@ export function ComboboxOptionItem({
         className={cn(
           "ui-combobox-option-label",
           COMBOBOX_ITEM_LABEL,
+          tray && !folds && "font-text",
           under && COMBOBOX_ITEM_LABEL_STACKED,
         )}
       >
@@ -184,6 +230,11 @@ export function ComboboxOptionItem({
         </OneLine>
         {under ? <span className={COMBOBOX_ITEM_DETAIL_UNDER}>{option.detail}</span> : null}
       </span>
+      {option.tally === undefined ? null : (
+        <span className="ui-combobox-option-tally flex-none text-caption text-muted-foreground tabular-nums">
+          {option.tally}
+        </span>
+      )}
       {option.detail === undefined || under ? null : (
         <span className={cn("ui-combobox-option-detail", COMBOBOX_ITEM_DETAIL, "ml-auto")}>
           <OneLine words={option.detailWords}>{option.detail}</OneLine>
@@ -232,12 +283,7 @@ export function ComboboxOptionItem({
               "ml-auto",
           )}
         >
-          {folds ? (
-            <>
-              {option.folded ? <FoldChevronIcon /> : <FoldChevronDownIcon />}
-              <VisuallyHidden>{option.folded ? "Collapsed" : "Expanded"}</VisuallyHidden>
-            </>
-          ) : option.opens === true ? (
+          {option.opens === true ? (
             <ChevronRightIcon />
           ) : option.current === true ? (
             <CheckIcon />
@@ -251,6 +297,7 @@ export function ComboboxOptionItem({
 function OptionRow({
   id,
   place,
+  look,
   option,
   active,
   onActive,
@@ -258,6 +305,7 @@ function OptionRow({
 }: {
   id: string;
   place: VirtualRowPlace;
+  look: ComboboxLook;
   option: ComboboxOption;
   active: boolean;
   onActive: () => void;
@@ -266,6 +314,7 @@ function OptionRow({
   const row = (
     <ComboboxOptionItem
       place={place}
+      look={look}
       id={id}
       option={option}
       aria-selected={active}
@@ -322,6 +371,7 @@ export function ComboboxList({
   onActiveChange,
   onChoose,
   headed = true,
+  look = COMBOBOX_LOOK.MENU,
   empty,
   note,
   steer,
@@ -334,6 +384,7 @@ export function ComboboxList({
   onActiveChange: (active: number) => void;
   onChoose: (index: number, option: ComboboxOption) => void;
   headed?: boolean | undefined;
+  look?: ComboboxLook | undefined;
   empty?: string | undefined;
   note?: ReactNode;
   steer?: ComboboxField | undefined;
@@ -419,7 +470,7 @@ export function ComboboxList({
     <div
       ref={list}
       id={listId}
-      className={cn("ui-combobox-list", COMBOBOX_LIST)}
+      className={cn("ui-combobox-list", COMBOBOX_LIST, look === COMBOBOX_LOOK.TRAY && TRAY_LIST)}
       data-slot="combobox-list"
       role="listbox"
       aria-label={label}
@@ -453,6 +504,7 @@ export function ComboboxList({
                   <OptionRow
                     id={comboboxOptionId(listId, start + index)}
                     place={place}
+                    look={look}
                     option={option}
                     active={start + index === at}
                     onActive={() => {

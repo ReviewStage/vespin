@@ -434,6 +434,12 @@ const PERSON_FIELDS: readonly TasksFilterField[] = [
   TASKS_FILTER_FIELD.FOLLOWER,
 ];
 
+const PREFIXED_FIELDS: readonly TasksFilterField[] = [
+  ...PERSON_FIELDS,
+  TASKS_FILTER_FIELD.MANAGER,
+  TASKS_FILTER_FIELD.MADE_BY,
+];
+
 const SHARED_FIELDS: readonly TasksFilterField[] = [
   TASKS_FILTER_FIELD.ASSIGNEE,
   TASKS_FILTER_FIELD.CREATOR,
@@ -477,7 +483,7 @@ function filterGroups(
     return {
       id: field,
       label: FIELD_WORDS[field],
-      icon: FIELD_ICON[field],
+      chipPrefix: PREFIXED_FIELDS.includes(field) ? `${FIELD_WORDS[field]}: ` : undefined,
       note: PERSON_FIELDS.includes(field) ? memberReadNote(reader) : undefined,
       options: fieldValues(field, tasks, filter, reader, managers, pictures).map(
         ({ value, words, label, icon, detail, card }) => ({

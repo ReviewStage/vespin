@@ -19,6 +19,7 @@ import {
   Code,
   CodeXml,
   Copy,
+  CornerDownLeft,
   Download,
   Ellipsis,
   ExternalLink,
@@ -277,6 +278,8 @@ export const ArrowRightIcon = lucideGlyph(ArrowRight, "icon-button-glyph");
 export const ArrowUpIcon = lucideGlyph(ArrowUp, "icon-button-glyph");
 
 export const ArrowDownIcon = lucideGlyph(ArrowDown, "icon-button-glyph");
+
+export const EnterKeyIcon = lucideGlyph(CornerDownLeft, "icon-button-glyph");
 
 export const ArrowUpRightIcon = lucideGlyph(
   ArrowUpRight,

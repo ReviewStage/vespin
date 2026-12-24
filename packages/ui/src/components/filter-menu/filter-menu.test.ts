@@ -118,11 +118,11 @@ function type(words: string): void {
   });
 }
 
-function clear(): HTMLElement {
+function clear(): HTMLButtonElement {
   return (
-    [...document.querySelectorAll<HTMLElement>("[data-steered]")].find(
-      (row) => row.textContent === "Clear filters",
-    ) ?? assert.fail("a clear row")
+    [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent === "Clear all",
+    ) ?? assert.fail("a clear button")
   );
 }
 
@@ -161,7 +161,7 @@ test("a search finds options in folded groups, picks one, and hands the groups b
   assert.equal(trigger().getAttribute("aria-description"), "1 selected");
 });
 
-test("one press clears every group's picks, and the row then has nothing to clear", () => {
+test("one press clears every group's picks, and the button then has nothing to clear", () => {
   opened(["Todo", "Low"]);
   const counted = trigger().getAttribute("aria-description");
   act(() => clear().click());
@@ -169,7 +169,25 @@ test("one press clears every group's picks, and the row then has nothing to clea
   assert.equal(counted, "2 selected");
   assert.deepEqual(rows(), ["Status", "Todo", "Done", "Priority", "Urgent", "Low"]);
   assert.equal(trigger().getAttribute("aria-description"), null);
-  assert.equal(clear().getAttribute("aria-disabled"), "true");
+  assert.equal(clear().disabled, true);
+  assert.equal(document.activeElement, field());
+});
+
+test("a pick stands as a chip above the groups, and removing the chip unpicks it with the menu left open", () => {
+  opened(["Todo", "Low"]);
+
+  const chips = () =>
+    [...document.querySelectorAll('button[aria-label^="Remove "]')].map((button) =>
+      button.getAttribute("aria-label"),
+    );
+
+  const shown = chips();
+  act(() => document.querySelector<HTMLElement>('button[aria-label="Remove Todo"]')?.click());
+
+  assert.deepEqual(shown, ["Remove Todo", "Remove Low"]);
+  assert.deepEqual(chips(), ["Remove Low"]);
+  assert.deepEqual(rows(), ["Status", "Todo", "Done", "Priority", "Urgent", "Low ✓"]);
+  assert.equal(document.activeElement, field());
 });
 
 test("a lone group lists its options with nothing to fold", () => {

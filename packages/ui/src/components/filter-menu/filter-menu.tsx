@@ -1,16 +1,16 @@
+import { countWords, TERM } from "@repo/features/words";
 import { type ReactNode, useRef, useState } from "react";
-import { FilterIcon, ResetIcon } from "../../icons/lucide-glyphs.js";
+import { FilterIcon } from "../../icons/lucide-glyphs.js";
 import {
   POPOVER_ALIGN,
   POPOVER_SIDE,
   POPOVER_WIDTH,
 } from "../anchored-popover/anchored-popover.js";
 import { IconButton } from "../button/button.js";
-import { CORNER_COUNT_PLACE, CornerCount } from "../corner-count/corner-count.js";
+import { CornerCount } from "../corner-count/corner-count.js";
 import type { DrawnMenu, useMenu } from "../menu/menu.js";
 import { type MenuRow, SearchableMenu } from "../searchable-menu/searchable-menu.js";
 import { Tooltip } from "../tooltip/hint.js";
-import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 
 export interface FilterOption {
   readonly id: string;
@@ -26,7 +26,7 @@ export interface FilterOption {
 export interface FilterGroup {
   readonly id: string;
   readonly label: string;
-  readonly icon?: ReactNode;
+  readonly chipPrefix?: string | undefined;
   readonly note?: ReactNode;
   readonly options: readonly FilterOption[];
 }
@@ -37,7 +37,7 @@ interface FilterMenuWords {
   readonly noMatch: string;
 }
 
-const CLEAR = "clear";
+const TITLE = "Filters";
 
 function checkedIn(group: FilterGroup): number {
   return group.options.filter((option) => option.checked).length;
@@ -66,14 +66,9 @@ function headRow(group: FilterGroup, folded: boolean): MenuRow {
   return {
     id: group.id,
     label: group.label,
-    icon: group.icon,
     folded,
-    end:
-      checked === 0 ? undefined : (
-        <CornerCount count={checked} place={CORNER_COUNT_PLACE.INLINE}>
-          <VisuallyHidden>{`${checked} selected`}</VisuallyHidden>
-        </CornerCount>
-      ),
+    tally: group.options.length,
+    end: checked === 0 ? undefined : countWords(checked, TERM.FILTER),
   };
 }
 
@@ -88,14 +83,12 @@ function FilterList({
   placeholder,
   noMatch,
   menu,
-  count,
   groups,
   onClear,
   onClose,
   onLeave,
 }: FilterMenuWords & {
   menu: DrawnMenu;
-  count: number;
   groups: readonly FilterGroup[];
   onClear: () => void;
   onClose: () => void;
@@ -144,16 +137,25 @@ function FilterList({
       replayUnmasked
       align={POPOVER_ALIGN.END}
       side={POPOVER_SIDE.BELOW}
-      width={POPOVER_WIDTH.NARROW}
-      foot={[
-        {
-          id: CLEAR,
-          label: "Clear filters",
-          icon: <ResetIcon />,
-          disabled: count === 0 ? "No filters" : undefined,
-          onPress: onClear,
-        },
-      ]}
+      width={POPOVER_WIDTH.WIDE}
+      tray={{
+        title: TITLE,
+        chips: groups.flatMap((group) =>
+          group.options.flatMap((option) =>
+            option.checked
+              ? [
+                  {
+                    id: optionRowId(group, option),
+                    label: `${group.chipPrefix ?? ""}${option.label}`,
+                    replayMasked: option.replayMasked,
+                    onRemove: option.onToggle,
+                  },
+                ]
+              : [],
+          ),
+        ),
+        onClear,
+      }}
       onQuery={setQuery}
       onPick={(id) => options.get(id)?.onToggle()}
       onFold={(id, folded) =>
@@ -193,7 +195,6 @@ export function FilterMenu({
       <FilterList
         {...words}
         menu={menu.drawn}
-        count={count}
         groups={groups()}
         onClear={onClear}
         onClose={() => menu.close(true)}

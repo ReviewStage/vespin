@@ -1,20 +1,22 @@
 import { type FilterGroup, FilterMenu, useMenu } from "@repo/ui";
-import { SignalHighIcon, UserIcon } from "@repo/ui/icons";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-const PRIORITY = {
+interface Field extends Omit<FilterGroup, "options"> {
+  readonly options: readonly string[];
+}
+
+const PRIORITY: Field = {
   id: "priority",
   label: "Priority",
-  icon: <SignalHighIcon />,
   options: ["Urgent", "High", "Medium", "Low"],
 };
 
-const PEOPLE = {
+const PEOPLE: Field = {
   id: "creator",
   label: "Creator",
-  icon: <UserIcon />,
+  chipPrefix: "Creator: ",
   options: ["Ada", "Grace", "Katherine"],
 };
 
@@ -22,7 +24,7 @@ function Filtering({
   fields,
   first = [],
 }: {
-  fields: readonly (typeof PRIORITY)[];
+  fields: readonly Field[];
   first?: readonly string[];
 }): React.JSX.Element {
   const menu = useMenu(true);
