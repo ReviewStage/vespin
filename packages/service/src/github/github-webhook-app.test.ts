@@ -13,6 +13,7 @@ import {
   updateAgentBranch,
 } from "@repo/database/models/agent-store";
 import { agentWakeupBooked, bookAgentWakeup } from "@repo/database/models/agent-wakeups";
+import { createAutomation, listAutomationRuns } from "@repo/database/models/automation-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
 import { recordGitHubMentionAgent } from "@repo/database/models/github-mention-store";
@@ -46,6 +47,12 @@ import {
   type AgentPullRequest,
   REVIEW_STATE,
 } from "@repo/features/agent-wire";
+import {
+  AUTOMATION_ACTION,
+  AUTOMATION_DEFAULT_GUARDS,
+  AUTOMATION_TRIGGER,
+  GITHUB_TRIGGER_EVENT,
+} from "@repo/features/automation-wire";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
@@ -529,6 +536,10 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
             ),
             refusal(HOSTED_HTTP_STATUS.UNAUTHORIZED, HOSTED_API_ERROR.INVALID_TOKEN),
           );
+          assert.deepEqual(
+            yield* answer(github, SECRET, rawDelivery("push", "{", signing)),
+            refusal(HOSTED_HTTP_STATUS.UNAUTHORIZED, HOSTED_API_ERROR.INVALID_TOKEN),
+          );
         }
 
         assert.deepEqual(github.sent, []);
@@ -538,6 +549,52 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           refusal(HOSTED_HTTP_STATUS.METHOD_NOT_ALLOWED, HOSTED_API_ERROR.METHOD_NOT_ALLOWED),
         );
       }),
+  );
+
+  it.effect("a delivery sent again starts one run", () =>
+    Effect.gen(function* () {
+      const { github, owner, task } = yield* openAgent({
+        state: "open",
+        merged: false,
+        conclusion: "success",
+      });
+
+      const automation = Option.getOrThrow(
+        yield* createAutomation(owner, {
+          organizationId: task.workspaceId,
+          repositories: [RELAY_FULL_NAME],
+          name: "Triage issues",
+          trigger: { kind: AUTOMATION_TRIGGER.GITHUB, event: GITHUB_TRIGGER_EVENT.ISSUE_OPENED },
+          action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Triage the issue." },
+          guards: AUTOMATION_DEFAULT_GUARDS,
+          nextRunAt: null,
+          webhookSecretHash: null,
+        }),
+      );
+
+      const opened = {
+        action: "opened",
+        repository,
+        sender: { login: "octo-member", id: 4242, type: "User" },
+        issue: {
+          number: 7,
+          title: "Invitations expire too early",
+          html_url: `https://github.com/${RELAY_FULL_NAME}/issues/7`,
+          labels: [],
+        },
+      };
+
+      const deliveryId = randomUUID();
+
+      const send = () =>
+        answer(github, SECRET, delivery("issues", opened, { secret: SECRET }, deliveryId));
+
+      assert.deepEqual(
+        [(yield* send()).status, (yield* send()).status],
+        [HOSTED_HTTP_STATUS.OK, HOSTED_HTTP_STATUS.OK],
+      );
+      assert.equal((yield* listAutomationRuns(owner, automation.id)).length, 1);
+    }),
   );
 
   it.effect("an event nothing reads is answered before its body is parsed", () =>

@@ -13,12 +13,12 @@ import {
   type VercelSnapshotsService,
 } from "@repo/sandbox";
 import { SANDBOX_PROVIDER } from "@repo/wire";
-import { Clock, Duration, Effect, Layer, Option } from "effect";
+import { Clock, Duration, Effect, Layer, Option, Result } from "effect";
 import { HttpRouter } from "effect/http";
 import { deploymentNamespaceHolds } from "../agents/deployment-sandboxes.js";
 import { HostedEnvironment } from "../environment.js";
 import {
-  cronCallRefusal,
+  admittedCronCall,
   errorResponse,
   HOSTED_API_ERROR,
   HOSTED_HTTP_STATUS,
@@ -27,6 +27,7 @@ import {
 import { effectPassthrough, hostedNotFoundRoute } from "../http/http-effect.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import {
+  CRON_JOB,
   MAINTENANCE_ORPHANED_SNAPSHOTS_PATH,
   ORPHANED_SNAPSHOT_SWEEP,
 } from "./maintenance-bounds.js";
@@ -286,9 +287,9 @@ const orphanedSnapshotSweepEffect = /* @__PURE__ */ Effect.fn("web/orphanedSnaps
   > {
     const { cronSecret } = yield* HostedEnvironment;
 
-    const refused = cronCallRefusal(request, "POST", cronSecret);
+    const viewer = admittedCronCall(request, "POST", cronSecret, CRON_JOB.ORPHANED_SNAPSHOTS);
 
-    if (refused !== undefined) return refused;
+    if (Result.isFailure(viewer)) return viewer.failure;
 
     const namespace = yield* ownDeploymentNamespace;
 

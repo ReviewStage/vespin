@@ -1,10 +1,7 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
-import {
-  agentVisibleTo,
-  reachableTask,
-  taskReachableBy,
-} from "@repo/database/models/workspace-store";
+import { taskScope } from "@repo/database/core/scope";
+import { agentVisibleTo, reachableTask } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { task } from "@repo/database/schemas/task";
 import { TOPIC } from "@repo/database/sync/notification";
@@ -16,6 +13,7 @@ import {
   memberSync,
   taskSync,
 } from "@repo/database/sync/tables";
+import { Viewer } from "@repo/wire";
 import { and, eq, exists, not, or, type SQL, sql } from "drizzle-orm";
 import type { SyncMoved } from "../../sync/live-query.js";
 
@@ -49,10 +47,12 @@ export function lostReachWhere(userId: string, moved: SyncMoved): SQL | undefine
 
   if (tasks.length === 0 && agents.length === 0) return undefined;
 
+  const reached = taskScope(Viewer.cases.Member.make({ userId }));
+
   const lostTasks = queryBuilder
     .select({ one: sql`1` })
     .from(task)
-    .where(and(liveKeysIn(task.id, tasks), sql`${taskReachableBy(userId)} is not true`));
+    .where(and(liveKeysIn(task.id, tasks), sql`${reached} is not true`));
 
   const lostAgents = queryBuilder
     .select({ one: sql`1` })
