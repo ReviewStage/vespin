@@ -973,7 +973,7 @@ function AutomationsPages({
   const automations = useAutomations(workspace?.id);
   const workspacesRead = useWorkspacesRead();
   const offered = useOfferedPresets(workspace?.id);
-  const [made, setMade] = useState<string | undefined>(undefined);
+  const [made, setMade] = useState<{ automationId: string; editor: string } | undefined>(undefined);
 
   const keptProposal = useProposedAutomation(
     standing.place.kind === AUTOMATIONS_PAGE.NEW ? standing.place.proposal : undefined,
@@ -1044,7 +1044,8 @@ function AutomationsPages({
     );
   }
 
-  const editing = opened === undefined || opened.id === made ? AUTOMATIONS_PAGE.NEW : opened.id;
+  const editing =
+    opened === undefined || opened.id === made?.automationId ? AUTOMATIONS_PAGE.NEW : opened.id;
 
   const preset =
     place.kind === AUTOMATIONS_PAGE.NEW &&
@@ -1059,6 +1060,11 @@ function AutomationsPages({
   const target = editing === AUTOMATIONS_PAGE.NEW ? asked : undefined;
   const proposed = editing === AUTOMATIONS_PAGE.NEW ? keptProposal : undefined;
 
+  const editorKey =
+    opened !== undefined && opened.id === made?.automationId
+      ? made.editor
+      : (proposed?.subject ?? editing);
+
   const editor = (
     sentry: SentryOffer,
     slackBot: boolean | undefined,
@@ -1066,7 +1072,7 @@ function AutomationsPages({
   ) => (
     <Fragment key={target}>
       <AutomationEditor
-        key={proposed === undefined ? editing : proposed.subject}
+        key={editorKey}
         automation={opened}
         preset={preset}
         target={target}
@@ -1089,7 +1095,7 @@ function AutomationsPages({
           door.open({ kind: AUTOMATIONS_PAGE.LIST, deleted: automationId })
         }
         onCreated={(automationId) => {
-          setMade(automationId);
+          setMade({ automationId, editor: editorKey });
           door.open({ kind: AUTOMATIONS_PAGE.EDIT, automationId, created: true });
         }}
       />

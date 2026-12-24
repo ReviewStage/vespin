@@ -43,7 +43,8 @@ import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
 import { AutomationsPage } from "../desktop/automations-page.js";
 import { OpenFeedbackProvider } from "../open-feedback.js";
 import { type ShellLeaveAsk, usePlaceLeave } from "../places/place-leave.js";
-import { useBoardDoor } from "../places/routed-doors.js";
+import { useAutomationsDoor, useBoardDoor } from "../places/routed-doors.js";
+import { ProposalEditProvider, useProposalEdit } from "../proposal-edit.js";
 import { SHELL_ROOM } from "../shell-room.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-place.js";
 import { ToastHost } from "../toast-host.js";
@@ -236,6 +237,7 @@ class AutomationsWorld {
   heldChanges: (() => void)[] | undefined;
   changes: unknown[] = [];
   slackChannels: WorkspaceSlackBotChannels["channels"] | undefined;
+  editProposal: ReturnType<typeof useProposalEdit>;
   creates: AutomationCreateParams[] = [];
   deletes: string[] = [];
   agentsAsked: unknown[] = [];
@@ -678,6 +680,12 @@ function placeOfAddress(path: string): AutomationsPlace | undefined {
     : { kind: AUTOMATIONS_PAGE.EDIT, automationId: id };
 }
 
+function ProposalDoor(): null {
+  world.editProposal = useProposalEdit();
+
+  return null;
+}
+
 export function mountPages(start: AutomationsPlace, workspace: Workspace = WORKSPACE): HTMLElement {
   holdChoices();
   world.unlisted = false;
@@ -721,11 +729,12 @@ export function mountPages(start: AutomationsPlace, workspace: Workspace = WORKS
     });
 
     const base = tasks.newTask;
+    const automations = useAutomationsDoor(tasks);
     const board = useBoardDoor(tasks);
     world.windowPath = () => router.history.location.pathname;
     world.openBoard = board.open;
 
-    return createElement(AutomationsPage, {
+    const page = createElement(AutomationsPage, {
       tasks: {
         ...tasks,
         newTask: {
@@ -743,6 +752,12 @@ export function mountPages(start: AutomationsPlace, workspace: Workspace = WORKS
         },
       },
       room: SHELL_ROOM.WIDE,
+    });
+
+    return createElement(ProposalEditProvider, {
+      tasks,
+      openAutomations: automations.open,
+      children: createElement(Fragment, null, createElement(ProposalDoor), page),
     });
   }
 
