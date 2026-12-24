@@ -274,6 +274,69 @@ test("typing the start of an item's name moves to it, as a system menu's typeahe
   expect(focused()).toBe("Archive");
 });
 
+test("one highlight follows the keyboard from row to row, and rests on a submenu's item while the keyboard is in that submenu", () => {
+  const rowTops = new Map([
+    ["Rename", 0],
+    ["Archive", 68],
+    ["Group by", 102],
+  ]);
+
+  vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return rowTops.get(this.textContent) ?? 0;
+  });
+
+  const matches = Element.prototype.matches;
+  vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector) {
+    return matches.call(this, selector.replace(":focus-visible", ":focus"));
+  });
+
+  const lit = (label?: string) =>
+    [...(openMenu(label)?.querySelectorAll<HTMLElement>(".ui-menu-highlight") ?? [])].map(
+      (each) => each.style.transform,
+    );
+
+  const [first = []] = taskGroups([]);
+  const [[groupBy] = []] = viewGroups([]);
+
+  if (groupBy === undefined) return expect.fail("the view menu opens on a submenu");
+  mount(createElement(Harness, { groups: [[...first, groupBy]] }));
+  press(button("More"));
+  key("ArrowDown");
+  expect(lit()).toEqual(["translate(0px, 68px)"]);
+  key("ArrowDown");
+  expect(lit()).toEqual(["translate(0px, 102px)"]);
+  key("ArrowRight");
+  expect(focused()).toBe("Repository");
+  expect(lit()).toEqual(["translate(0px, 102px)"]);
+  expect(lit("Group by")).toHaveLength(1);
+  key("ArrowLeft");
+  key("Home");
+  expect(lit()).toEqual(["translate(0px, 0px)"]);
+});
+
+test("in a sheet, typing the start of an item's name moves to it, and one letter pressed again goes on to the next item it starts", () => {
+  vi.stubGlobal("ResizeObserver", StandInResizeObserver);
+  inPhoneLayout();
+
+  mount(
+    createElement(Harness, {
+      groups: [["Rename", "Archive", "Assign", "Add label"].map((label) => action(label, []))],
+    }),
+  );
+  press(button("More"));
+  key("a");
+  key("d");
+  expect(focused()).toBe("Add label");
+  key("Home");
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1000);
+  key("a");
+  expect(focused()).toBe("Archive");
+  key("a");
+  expect(focused()).toBe("Assign");
+});
+
 test("Escape closes the menu with focus back on its button, and a second press on the button closes it too", () => {
   mount(createElement(Harness, { groups: taskGroups([]) }));
   const more = button("More");

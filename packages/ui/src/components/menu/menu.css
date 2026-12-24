@@ -51,6 +51,10 @@
     white-space: nowrap;
   }
 
+  .ui-menu-rows[data-hint-before-end="true"] .ui-menu-item-hint:last-child {
+    margin-right: calc(var(--ui-menu-glyph) + var(--ui-icon-gap));
+  }
+
   .ui-menu-item-hint[data-shown="on-hover"] {
     display: inline-grid;
     align-items: center;
@@ -81,11 +85,11 @@
   }
 
   @media (hover: hover) {
-    .ui-menu-item:hover:not(:disabled, [aria-disabled="true"]) .ui-menu-item-hint-hover {
+    .ui-menu-item:hover:focus:not(:disabled, [aria-disabled="true"]) .ui-menu-item-hint-hover {
       opacity: 1;
     }
 
-    .ui-menu-item:hover:not(:disabled, [aria-disabled="true"]) .ui-menu-item-hint-rest {
+    .ui-menu-item:hover:focus:not(:disabled, [aria-disabled="true"]) .ui-menu-item-hint-rest {
       opacity: 0;
     }
   }

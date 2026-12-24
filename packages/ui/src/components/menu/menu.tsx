@@ -45,10 +45,12 @@ import { SPINNER_SIZE, SpinnerRing } from "../spinner/spinner.js";
 import { SwitchMark } from "../switch/switch.js";
 import { hintedControlOf, Tooltip } from "../tooltip/hint.js";
 import type { ContextMenuProps } from "./context-menu.js";
+import { HighlightedRows } from "./menu-highlight.js";
 import { inNarrowRoom, MenuSheetFrame } from "./menu-sheet.js";
 import { MenuGlyph } from "./menu-surface.js";
 import { useSubmenuAim } from "./submenu-aim.js";
 import { useTouchHold } from "./touch-hold.js";
+import { useTypeAhead } from "./type-ahead.js";
 
 export const MENU_ALIGN = {
   START: "start",
@@ -67,6 +69,8 @@ type MenuGrow = (typeof MENU_GROW)[keyof typeof MENU_GROW];
 const MENU_MARGIN = 8;
 
 const MENU_INSET = 4;
+
+const MENU_EDGE = 1;
 
 export const MENU_ITEM_MARK = {
   CHECK: "check",
@@ -944,10 +948,28 @@ function SteeredItem({
   );
 }
 
-function MenuRows({ children }: { children: React.ReactNode }): React.JSX.Element {
+function hintBeforeEnd(entry: FloatingEntry): boolean {
+  if (!("onSelect" in entry)) return entry.hint !== undefined;
+
+  if (entry.hint === undefined && countOf(entry) === undefined) return false;
+
+  if (entry.busy !== undefined) return true;
+
+  if (entry.mark === MENU_ITEM_MARK.SWITCH && entry.checked !== undefined) return false;
+
+  return entry.opens === true || entry.checked !== undefined;
+}
+
+function MenuRows({
+  entries,
+  children,
+}: {
+  entries: readonly FloatingEntry[];
+  children: React.ReactNode;
+}): React.JSX.Element {
   return (
     <ScrollArea size={SCROLL_SIZE.CONTENT}>
-      <div className="flex flex-col">{children}</div>
+      <HighlightedRows hintBeforeEnd={entries.some(hintBeforeEnd)}>{children}</HighlightedRows>
     </ScrollArea>
   );
 }
@@ -1096,7 +1118,7 @@ function Submenu({
         side="right"
         align="start"
         sideOffset={({ side }) => besideMenu(trigger.current, side)}
-        alignOffset={-MENU_INSET}
+        alignOffset={-(MENU_INSET + MENU_EDGE)}
         collisionAvoidance={BESIDE_OR_ACROSS}
         collisionBoundary={seen}
         collisionPadding={MENU_MARGIN}
@@ -1106,7 +1128,7 @@ function Submenu({
         data-roving={roving["data-roving"]}
         onKeyDown={keyDown}
       >
-        <MenuRows>
+        <MenuRows entries={entry.items}>
           {entry.items.map((action) => (
             <MenuItem key={entryKey(action)} action={action} onChoose={() => onChoose(action)} />
           ))}
@@ -1640,7 +1662,7 @@ function FloatingMenu({
         onKeyDown={keyDown}
         onPointerOver={pointerOver}
       >
-        <MenuRows>
+        <MenuRows entries={groups.flat()}>
           {heading === undefined ? null : (
             <>
               <div className={MENU_HEADING} role="none">
@@ -1966,6 +1988,7 @@ function MenuSheet({
   }
 
   const roving = useRovingKeys<HTMLDivElement>({ stop: ROVING_STOP.NONE });
+  const typeAhead = useTypeAhead(itemsOf);
   const [list, setList] = useState<HTMLDivElement | null>(null);
   const start = useRef<HTMLElement | null>(null);
   const away = () => onClose(false);
@@ -2020,7 +2043,7 @@ function MenuSheet({
       return;
     }
 
-    roving.onKeyDown(event);
+    if (!roving.onKeyDown(event)) typeAhead(event);
   };
 
   const title = subject?.name ?? label;
