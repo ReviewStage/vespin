@@ -144,6 +144,11 @@ export function App(): React.JSX.Element {
         lead={`Use ${PRODUCT_NAME} on the web, on your Mac, or on your iPhone (app coming soon).`}
         scene={LANDING_SCENE.DEVICES}
       />
+      <LandingSection
+        title="One stack for every task."
+        lead="The apps open the same agents. Each cloud agent works in its own sandbox, with your tools and GitHub connected."
+        scene={LANDING_SCENE.STACK}
+      />
       <LandingMore title="And much more." items={MORE_FEATURES} />
     </LandingPage>
   );

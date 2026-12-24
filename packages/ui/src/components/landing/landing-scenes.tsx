@@ -56,6 +56,7 @@ import {
 import { LandingPhone, LandingWindow } from "./landing-devices.js";
 import { heldStill } from "./landing-paint.js";
 import { DemoPointer, usePointer } from "./landing-pointer.js";
+import { StackScene } from "./landing-stack.js";
 import { MINUTE, STORY_NOW, still, useStory, useTimeline, useTyping } from "./landing-story.js";
 import {
   ChatComposer,
@@ -81,6 +82,7 @@ export const LANDING_SCENE = {
   STARTS: "starts",
   KEYS: "keys",
   DEVICES: "devices",
+  STACK: "stack",
 } as const;
 
 export type LandingScene = (typeof LANDING_SCENE)[keyof typeof LANDING_SCENE];
@@ -878,6 +880,7 @@ const SCENES: Readonly<Record<LandingScene, () => React.JSX.Element>> = {
   [LANDING_SCENE.STARTS]: StartsScene,
   [LANDING_SCENE.KEYS]: KeysScene,
   [LANDING_SCENE.DEVICES]: DevicesScene,
+  [LANDING_SCENE.STACK]: StackScene,
 };
 
 export function LandingSceneView({ scene }: { scene: LandingScene }): React.JSX.Element {
