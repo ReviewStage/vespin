@@ -673,7 +673,7 @@ export function sameDraft(one: AutomationDraft, other: AutomationDraft): boolean
         sameSettings(one.githubSettings, other.githubSettings))) &&
     (one.triggerKind !== AUTOMATION_TRIGGER.INTEGRATION ||
       sameIntegrationTrigger(one.integrationTrigger, other.integrationTrigger)) &&
-    sameScheduleOf(one, other) &&
+    (one.triggerKind !== AUTOMATION_TRIGGER.SCHEDULE || sameScheduleOf(one, other)) &&
     one.repository === other.repository &&
     one.owner === other.owner &&
     one.target === other.target &&

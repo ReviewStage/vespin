@@ -85,7 +85,7 @@ test("a webhook made in the window shows its secret once, with Copy kept out of 
   assert.ok(button("New secret"), "a new secret is the only way to another");
 });
 
-test("a proposal made into a webhook shows its secret once it is created", async () => {
+test("a proposal made into a webhook shows its secret, with nothing left to save, once it is created", async () => {
   const page = mountPages({ kind: AUTOMATIONS_PAGE.LIST });
   await settle();
 
@@ -95,7 +95,11 @@ test("a proposal made into a webhook shows its secret once it is created", async
       runsOn: null,
       request: {
         name: "Fix Sentry alerts",
-        trigger: SWEEP.trigger,
+        trigger: {
+          kind: AUTOMATION_TRIGGER.SCHEDULE,
+          cron: "30 6 * * 2",
+          timezone: "Asia/Tokyo",
+        },
         action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Fix the error the alert names." },
       },
     }),
@@ -109,6 +113,7 @@ test("a proposal made into a webhook shows its secret once it is created", async
     { proposal: "proposal-1", trigger: { kind: AUTOMATION_TRIGGER.WEBHOOK } },
   ]);
   expect(copyFieldValue(page, "secret")?.textContent).toBe(MADE_SECRET);
+  expect(page.textContent).not.toContain("Unsaved changes");
 });
 
 test("a shown secret is let go of once the automation is saved as anything but a webhook", async () => {
