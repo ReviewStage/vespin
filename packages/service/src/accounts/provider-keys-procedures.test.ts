@@ -776,7 +776,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
   );
 
   it.effect(
-    "a deployment without a ring, or with one it cannot read, is unavailable, and the log names the shape and never the value",
+    "a deployment without a ring, or with one it cannot read, is unavailable, and no log carries the ring or the key",
     () =>
       Effect.gen(function* () {
         const malformed = "1:not-a-key-at-all";
@@ -796,7 +796,6 @@ it.layer(getTestDB())("the provider keys route", (it) => {
 
         assert.deepEqual({ status: none.status, body: none.body }, unavailable);
         assert.deepEqual({ status: unreadable.status, body: unreadable.body }, unavailable);
-        assert.ok(logged.length > 0);
         assert.ok(logged.every((line) => !line.includes(malformed) && !line.includes(KEY.OPENAI)));
       }),
   );

@@ -47,7 +47,7 @@ import { voiceCallLeasesFromEnvironment } from "./voice/voice-call-lease.js";
 
 const webConfigProvider = ConfigProvider.layer(Effect.sync(() => ConfigProvider.fromEnv()));
 
-const webLogger = Logger.layer([Logger.consoleJson, Logger.tracerLogger, sentryLogger]);
+export const webLogger = Logger.layer([Logger.consoleJson, Logger.tracerLogger, sentryLogger]);
 
 const githubApp = githubAppFromEnvironment.pipe(
   Layer.provide(
@@ -107,7 +107,6 @@ export const webServices = Layer.mergeAll(
   integrationConnectFromEnvironment,
   slackBot,
   slackAppFromEnvironment,
-  webLogger,
   syncFromEnvironment,
   syncTail.pipe(Layer.provide(webSqlClient)),
   lookLane,

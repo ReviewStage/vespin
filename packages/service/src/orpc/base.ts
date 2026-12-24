@@ -269,16 +269,9 @@ export const pollSecretMiddleware = middlewareGen<HostedContext, PollingHost>(fu
 export const hostedKeyRing: Effect.Effect<KeyRing, HostedRefusal, HostedEnvironment> = Effect.gen(
   function* () {
     const environment = yield* HostedEnvironment;
-    const configured = environment.providerKeyEncryptionKeys;
+    const ring = parseKeyRing(environment.providerKeyEncryptionKeys);
 
-    if (configured === undefined) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-    const ring = parseKeyRing(configured);
-
-    if (Result.isFailure(ring)) {
-      yield* Effect.logError(`The provider key encryption keys cannot be read: ${ring.failure}`);
-
-      return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-    }
+    if (Result.isFailure(ring)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
 
     return ring.success;
   },

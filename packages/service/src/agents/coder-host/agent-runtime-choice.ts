@@ -180,9 +180,9 @@ function keptPlans(
 
   if (kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN) return ofPlan;
 
-  const parsed = ring === undefined ? undefined : parseKeyRing(ring);
+  const parsed = parseKeyRing(ring);
 
-  if (parsed === undefined || Result.isFailure(parsed)) return [];
+  if (Result.isFailure(parsed)) return [];
 
   return ofPlan.filter(
     (row) =>
@@ -908,9 +908,9 @@ export const machineRoomAfterLimit = /* @__PURE__ */ Effect.fnUntraced(function*
 export const keyRingOf = (
   keys: Redacted.Redacted | undefined,
 ): Effect.Effect<KeyRing, LaunchRefused> => {
-  const parsed = keys === undefined ? undefined : parseKeyRing(keys);
+  const parsed = parseKeyRing(keys);
 
-  return parsed === undefined || Result.isFailure(parsed)
+  return Result.isFailure(parsed)
     ? Effect.fail(new LaunchRefused({ reason: "no key ring" }))
     : Effect.succeed(parsed.success);
 };

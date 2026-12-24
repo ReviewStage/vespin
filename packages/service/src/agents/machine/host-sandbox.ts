@@ -450,9 +450,9 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
 
   const ring = (call: SandboxCall): Effect.Effect<KeyRing, SandboxUnavailable> =>
     Effect.suspend(() => {
-      const parsed = keys === undefined ? undefined : parseKeyRing(keys);
+      const parsed = parseKeyRing(keys);
 
-      return parsed === undefined || Result.isFailure(parsed)
+      return Result.isFailure(parsed)
         ? Effect.fail(unavailable(call, SAID.NO_RING))
         : Effect.succeed(parsed.success);
     });

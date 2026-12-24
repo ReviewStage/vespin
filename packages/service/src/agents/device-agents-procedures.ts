@@ -197,12 +197,15 @@ const enrollingMachine = ({ name, platform, arch }: OwnDeviceEnrollRequest) => {
 const sandboxKeyRing = Effect.gen(function* () {
   const environment = yield* Effect.serviceOption(HostedEnvironment);
   const keys = Option.getOrUndefined(environment)?.providerKeyEncryptionKeys;
-  const ring = keys === undefined ? undefined : parseKeyRing(keys);
+  const ring = parseKeyRing(keys);
 
-  if (ring !== undefined && Result.isSuccess(ring)) return ring.success;
-  yield* Effect.logError("the deployment has no key ring for sandbox requests");
+  if (Result.isFailure(ring)) {
+    yield* Effect.logError("the deployment has no key ring for sandbox requests");
 
-  return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
+    return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
+  }
+
+  return ring.success;
 });
 
 const sandboxSpan = (request: { readonly kind: string; readonly sandboxName: string }) =>

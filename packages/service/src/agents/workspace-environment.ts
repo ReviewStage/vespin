@@ -31,9 +31,9 @@ const holdsVariables = (agent: Agent) => agent.privateManagerId === agent.id;
 function sealedEnvironmentOf(agent: Agent, withOwnVariables: boolean) {
   return Effect.gen(function* () {
     const keys = (yield* HostedEnvironment).providerKeyEncryptionKeys;
-    const ring = keys === undefined ? undefined : parseKeyRing(keys);
+    const ring = parseKeyRing(keys);
 
-    if (ring === undefined || Result.isFailure(ring)) return {};
+    if (Result.isFailure(ring)) return {};
 
     const opened = yield* openWorkspaceEnvironmentNamingSecrets(ring.success, agent.organizationId);
 

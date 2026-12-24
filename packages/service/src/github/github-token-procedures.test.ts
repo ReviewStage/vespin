@@ -338,7 +338,6 @@ it.layer(getTestDB())("the GitHub token procedures", (it) => {
           }
         }
 
-        assert.ok(logged.length > 0, "the unreadable ring is logged");
         assert.ok(
           logged.every((line) => !line.includes(TOKEN.GOOD) && !line.includes("not-a-key")),
           "no line logs the token or the ring",

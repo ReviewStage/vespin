@@ -102,9 +102,9 @@ function openedOwnKey(
     const row = named ?? provided.find(admitted);
 
     if (row === undefined) return provided.length === 0 ? undefined : GATEWAY_UNREACHED;
-    const parsed = ring === undefined ? undefined : parseKeyRing(ring);
+    const parsed = parseKeyRing(ring);
 
-    if (parsed === undefined || Result.isFailure(parsed)) return PROVIDER_KEY_UNREADABLE;
+    if (Result.isFailure(parsed)) return PROVIDER_KEY_UNREADABLE;
 
     const opened = openProviderKey(
       parsed.success,

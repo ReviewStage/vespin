@@ -473,9 +473,9 @@ export const handleTranscriptSecretScrub = /* @__PURE__ */ Effect.fn(
 
   if (refused !== undefined) return refused;
 
-  const ring = options.keys === undefined ? undefined : parseKeyRing(options.keys);
+  const ring = parseKeyRing(options.keys);
 
-  if (ring === undefined || Result.isFailure(ring)) {
+  if (Result.isFailure(ring)) {
     return errorResponse(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE);
   }
 

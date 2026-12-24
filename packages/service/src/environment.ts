@@ -1,6 +1,10 @@
-import { PROVIDER_KEY_ENCRYPTION_ENVIRONMENT } from "@repo/database/models/provider-key-seal";
+import {
+  KEY_RING_FAULT,
+  PROVIDER_KEY_ENCRYPTION_ENVIRONMENT,
+  parseKeyRing,
+} from "@repo/database/models/provider-key-seal";
 import { PROVIDER_KEY_PROVIDER, type ProviderKeyProvider } from "@repo/features/provider-key-wire";
-import { Config, ConfigProvider, Context, Effect, Layer, Option, Redacted } from "effect";
+import { Config, ConfigProvider, Context, Effect, Layer, Option, Redacted, Result } from "effect";
 import {
   AUTH_DEPLOYMENT_ENVIRONMENT,
   DEPLOYMENT_ENVIRONMENT,
@@ -107,6 +111,16 @@ function deploymentOriginOf(read: DeploymentOriginVariables): string | undefined
   return host === undefined ? undefined : `https://${host}`;
 }
 
+const logUnreadableKeyRing = Effect.fnUntraced(function* (keys: Redacted.Redacted | undefined) {
+  const ring = parseKeyRing(keys);
+
+  if (Result.isFailure(ring) && ring.failure !== KEY_RING_FAULT.EMPTY) {
+    yield* Effect.logError(
+      `${PROVIDER_KEY_ENCRYPTION_ENVIRONMENT.KEYS} cannot be read: ${ring.failure}`,
+    );
+  }
+});
+
 export const hostedEnvironment = Layer.effect(
   HostedEnvironment,
   Effect.flatMap(
@@ -174,7 +188,7 @@ export const hostedEnvironment = Layer.effect(
         onPreview: deployment === DEPLOYMENT_ENVIRONMENT.PREVIEW,
       };
 
-      return Effect.succeed(values);
+      return Effect.as(logUnreadableKeyRing(values.providerKeyEncryptionKeys), values);
     },
   ).pipe(
     Effect.provideServiceEffect(
