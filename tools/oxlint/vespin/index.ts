@@ -40,6 +40,7 @@ import { noSourceReadInTestRule } from "./rules/no-source-read-in-test.ts";
 import { oneMessageBodyRule } from "./rules/one-message-body.ts";
 import { oneMessageBoxRule } from "./rules/one-message-box.ts";
 import { overlayThroughHelperRule } from "./rules/overlay-through-helper.ts";
+import { packageLayersRule } from "./rules/package-layers.ts";
 import { providersFromOneListRule } from "./rules/providers-from-one-list.ts";
 import { retiredRule } from "./rules/retired.ts";
 import { rowBehaviorInRowRule } from "./rules/row-behavior-in-row.ts";
@@ -96,6 +97,7 @@ const antiSlopPlugin = eslintCompatPlugin({
     retired: retiredRule,
     "no-query-status-gate": noQueryStatusGateRule,
     "overlay-through-helper": overlayThroughHelperRule,
+    "package-layers": packageLayersRule,
     "providers-from-one-list": providersFromOneListRule,
     "row-behavior-in-row": rowBehaviorInRowRule,
     "sandbox-delete-in-one-place": sandboxDeleteInOnePlaceRule,

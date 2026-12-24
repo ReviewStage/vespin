@@ -1,0 +1,61 @@
+{
+  "apps/catalog": ["@repo/features", "@repo/settings", "@repo/wire"],
+  "apps/cli": ["@repo/agent-runner", "@repo/credentials", "@repo/features", "@repo/runtime"],
+  "apps/desktop": [
+    "@repo/credentials",
+    "@repo/features",
+    "@repo/gateway",
+    "@repo/host",
+    "@repo/settings"
+  ],
+  "apps/host": ["@repo/agent-runner", "@repo/features", "@repo/host"],
+  "apps/mobile": [
+    "@repo/credentials",
+    "@repo/features",
+    "@repo/host",
+    "@repo/runtime",
+    "@repo/settings"
+  ],
+  "apps/web": [
+    "@repo/agent-runner",
+    "@repo/credentials",
+    "@repo/database",
+    "@repo/features",
+    "@repo/host",
+    "@repo/runtime",
+    "@repo/sandbox",
+    "@repo/settings"
+  ],
+  "packages/brand": ["@repo/features"],
+  "packages/credentials": ["@repo/features", "@repo/runtime"],
+  "packages/database": ["@repo/agent-runner", "@repo/features", "@repo/runtime", "@repo/settings"],
+  "packages/demo": ["@repo/features"],
+  "packages/features": ["@repo/agent-runner", "@repo/runtime"],
+  "packages/host": [
+    "@repo/credentials",
+    "@repo/demo",
+    "@repo/features",
+    "@repo/gateway",
+    "@repo/runtime",
+    "@repo/settings"
+  ],
+  "packages/panel": [
+    "@repo/agent-runner",
+    "@repo/credentials",
+    "@repo/demo",
+    "@repo/features",
+    "@repo/gateway",
+    "@repo/host",
+    "@repo/settings"
+  ],
+  "packages/service": [
+    "@repo/agent-runner",
+    "@repo/brand",
+    "@repo/features",
+    "@repo/runtime",
+    "@repo/settings"
+  ],
+  "packages/settings": ["@repo/features"],
+  "packages/ui": ["@repo/features", "@repo/settings", "@repo/wire"],
+  "packages/ui-native": ["@repo/features", "@repo/settings", "@repo/wire"]
+}

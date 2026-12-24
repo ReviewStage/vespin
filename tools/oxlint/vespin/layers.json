@@ -1,0 +1,43 @@
+{
+  "packages/wire": [],
+  "packages/brand": [],
+  "packages/sync": ["@repo/wire"],
+  "packages/ui": ["@repo/brand"],
+  "packages/ui-native": ["@repo/brand"],
+  "packages/agent-runner": ["@repo/wire"],
+  "packages/sandbox": ["@repo/wire"],
+  "packages/github": ["@repo/wire"],
+  "packages/database": ["@repo/sync", "@repo/wire"],
+  "packages/core": ["@repo/brand", "@repo/sync", "@repo/wire"],
+  "packages/service": ["@repo/database", "@repo/github", "@repo/sandbox", "@repo/wire"],
+  "packages/panel": ["@repo/brand", "@repo/core", "@repo/sync", "@repo/ui", "@repo/wire"],
+  "packages/device": ["@repo/agent-runner", "@repo/sync", "@repo/wire"],
+  "packages/credentials": ["@repo/brand", "@repo/sync", "@repo/wire"],
+  "packages/demo": ["@repo/wire"],
+  "packages/features": ["@repo/brand", "@repo/sync", "@repo/wire"],
+  "packages/gateway": ["@repo/wire"],
+  "packages/host": ["@repo/agent-runner", "@repo/brand", "@repo/sync", "@repo/wire"],
+  "packages/runtime": ["@repo/wire"],
+  "packages/settings": ["@repo/brand", "@repo/sync", "@repo/wire"],
+  "apps/catalog": ["@repo/brand", "@repo/ui"],
+  "apps/cli": ["@repo/core", "@repo/wire"],
+  "apps/desktop": [
+    "@repo/brand",
+    "@repo/core",
+    "@repo/device",
+    "@repo/panel",
+    "@repo/ui",
+    "@repo/wire"
+  ],
+  "apps/host": ["@repo/device", "@repo/wire"],
+  "apps/mobile": ["@repo/brand", "@repo/core", "@repo/sync", "@repo/ui-native", "@repo/wire"],
+  "apps/web": [
+    "@repo/brand",
+    "@repo/core",
+    "@repo/panel",
+    "@repo/service",
+    "@repo/sync",
+    "@repo/ui",
+    "@repo/wire"
+  ]
+}
