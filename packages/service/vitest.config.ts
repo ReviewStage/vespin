@@ -5,6 +5,7 @@ export default defineConfig({
   test: {
     name: "service",
     isolate: false,
+    env: { BETTER_AUTH_SECRET: "fixture-auth-secret-of-thirty-two-characters" },
     unstubEnvs: true,
     unstubGlobals: true,
     include: ["src/**/*.test.ts"],

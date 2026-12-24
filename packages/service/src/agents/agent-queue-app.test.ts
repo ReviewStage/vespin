@@ -26,7 +26,7 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
 import { mp4Bytes, noNetwork } from "@repo/wire/testing";
 import { Clock, Effect, Layer, Option } from "effect";
-import { expect, vi } from "vitest";
+import { expect } from "vitest";
 import { HOSTED_API_ERROR, RUN_EVENT, RUN_STATUS, sessionKey } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
@@ -157,8 +157,6 @@ it.layer(SUITE)("an agent's queue", (it) => {
 
   it.effect("a queued video kept by upload is read by its id as the stored video, whole", () =>
     Effect.gen(function* () {
-      vi.stubEnv("BETTER_AUTH_SECRET", "fixture-auth-secret-of-thirty-two-characters");
-
       const { agent, ask, fetch, owner, blobs } = yield* messagedAgent(fakeAgentSessions(), {
         running: true,
       });
