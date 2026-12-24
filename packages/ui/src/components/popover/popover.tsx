@@ -135,7 +135,8 @@ export function Popover({
     const own = latest.current;
 
     if (own.focusOnOpen && !el.contains(document.activeElement)) {
-      (own.initialFocus?.current ?? firstControl(el) ?? el).focus({ preventScroll: true });
+      const first = own.initialFocus === undefined ? firstControl(el) : own.initialFocus.current;
+      (first ?? el).focus({ preventScroll: true });
     }
 
     const trigger = triggerOf(own.anchorEl(), el);
