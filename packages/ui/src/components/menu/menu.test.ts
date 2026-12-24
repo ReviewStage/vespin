@@ -337,6 +337,18 @@ test("in a sheet, typing the start of an item's name moves to it, and one letter
   expect(focused()).toBe("Assign");
 });
 
+test("in a sheet, a letter typed as soon as a submenu opens starts a new name there", () => {
+  vi.stubGlobal("ResizeObserver", StandInResizeObserver);
+  inPhoneLayout();
+  mount(createElement(Harness, { groups: viewGroups([]) }));
+  press(button("More"));
+  key("g");
+  key("ArrowRight");
+  expect(focused()).toBe("Repository");
+  key("n");
+  expect(focused()).toBe("None");
+});
+
 test("Escape closes the menu with focus back on its button, and a second press on the button closes it too", () => {
   mount(createElement(Harness, { groups: taskGroups([]) }));
   const more = button("More");
@@ -1262,9 +1274,9 @@ function lift(target: HTMLElement, pointerType: string, x = 40, y = 20): boolean
   return !touchEnd.defaultPrevented;
 }
 
-async function hungAt(): Promise<[string, string] | undefined> {
+async function hungAt(label?: string): Promise<[string, string] | undefined> {
   await placed();
-  const menu = openMenu();
+  const menu = openMenu(label);
 
   const at = /translate\((-?[\d.]+px), (-?[\d.]+px)\)/u.exec(
     menu?.parentElement?.style.transform ?? "",
@@ -1588,6 +1600,18 @@ test("a menu with no room below the ⋯ it dropped from, and room above, stands 
   const [left = "", top = ""] = (await hungAt()) ?? [];
   expect(Number.parseFloat(top) + 300).toBeLessThanOrEqual(more.top);
   expect(Number.parseFloat(left) + 160).toBe(more.right);
+});
+
+test("a submenu's first row stands level with the item that opened it, past the submenu's inset and border", async () => {
+  desktopWindow();
+  const item = new DOMRect(100, 300, 150, 34);
+  menusMeasure(160, 120, (element) =>
+    element.getAttribute("data-menu-submenu") === "Group by" ? item : undefined,
+  );
+  mount(createElement(Harness, { groups: viewGroups([]) }));
+  press(button("More"));
+  key("ArrowRight");
+  expect((await hungAt("Group by"))?.[1]).toBe("295px");
 });
 
 test("a menu too tall for the room over a bar it keeps clear of stands above the bar", async () => {

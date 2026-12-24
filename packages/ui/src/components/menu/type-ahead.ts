@@ -5,10 +5,11 @@ const TYPING_REST_MS = 750;
 
 interface Typed {
   readonly text: string;
+  readonly page: string | undefined;
   readonly at: number;
 }
 
-const NOTHING_TYPED: Typed = { text: "", at: Number.NEGATIVE_INFINITY };
+const NOTHING_TYPED: Typed = { text: "", page: undefined, at: Number.NEGATIVE_INFINITY };
 
 function nameOf(item: HTMLElement): string {
   return (item.querySelector(".ui-menu-item-label") ?? item).textContent.trim().toLowerCase();
@@ -16,6 +17,7 @@ function nameOf(item: HTMLElement): string {
 
 export function useTypeAhead(
   itemsOf: (list: HTMLElement) => readonly HTMLElement[],
+  page: string | undefined,
 ): (event: React.KeyboardEvent<HTMLElement>) => void {
   const typed = useRef(NOTHING_TYPED);
 
@@ -25,12 +27,14 @@ export function useTypeAhead(
 
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       const now = Date.now();
-      const before = now - typed.current.at < TYPING_REST_MS ? typed.current.text : "";
+      const last = typed.current;
+      const goesOn = last.page === page && now - last.at < TYPING_REST_MS;
+      const before = goesOn ? last.text : "";
 
       if (event.key === " " && before === "") return;
       event.preventDefault();
       const text = before + event.key.toLowerCase();
-      typed.current = { text, at: now };
+      typed.current = { text, page, at: now };
 
       const repeated = [...text].every((letter) => letter === text[0]);
       const sought = repeated ? text.slice(0, 1) : text;
@@ -43,6 +47,6 @@ export function useTypeAhead(
         .find((item) => nameOf(item).startsWith(sought))
         ?.focus();
     },
-    [itemsOf],
+    [itemsOf, page],
   );
 }

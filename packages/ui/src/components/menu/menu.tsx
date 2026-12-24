@@ -1988,7 +1988,7 @@ function MenuSheet({
   }
 
   const roving = useRovingKeys<HTMLDivElement>({ stop: ROVING_STOP.NONE });
-  const typeAhead = useTypeAhead(itemsOf);
+  const typeAhead = useTypeAhead(itemsOf, page?.label);
   const [list, setList] = useState<HTMLDivElement | null>(null);
   const start = useRef<HTMLElement | null>(null);
   const away = () => onClose(false);
