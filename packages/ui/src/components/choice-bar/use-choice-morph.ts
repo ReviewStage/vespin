@@ -35,6 +35,7 @@ export function useChoiceMorph(bar: RefObject<HTMLElement | null>, words: string
       const before = counted.current.get(option);
       const from = stood.current.get(option);
       counted.current.set(option, text);
+      stood.current.set(option, option.offsetLeft);
 
       if (timing === undefined) continue;
 

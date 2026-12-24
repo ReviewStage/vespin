@@ -84,3 +84,31 @@ test("an option after a count that grows travels to its new place from its old o
 
   await expect.poll(() => bar.lefts()[1]).toBeGreaterThan(before + 10);
 });
+
+test("an option moved by a removal stays where it settled when a count then changes", async () => {
+  const bar = drawn();
+
+  const shown = (count: string, values: readonly string[]) =>
+    h(ChoiceBar<string>, {
+      label: "Show",
+      look: CHOICE_BAR_LOOK.SEGMENTED,
+      items: values.map((value) => ({
+        value,
+        label: value,
+        count: value === "unread" ? count : undefined,
+      })),
+      value: "unread",
+      onChange: () => undefined,
+    });
+
+  bar.render(shown("3", ["unread", "needs you", "all"]));
+  await document.fonts.ready;
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+  bar.render(shown("3", ["unread", "all"]));
+  await Promise.all(document.getAnimations().map((each) => each.finished));
+  const settled = bar.lefts();
+
+  bar.render(shown("4", ["unread", "all"]));
+  expect(bar.lefts()).toEqual(settled);
+});
