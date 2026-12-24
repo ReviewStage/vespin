@@ -1972,9 +1972,9 @@ test("ChatMessageAsk renders inline fields and Send for an answer ask with field
   expect(fieldsBox?.textContent).toContain("Expiry");
   expect(fieldsBox?.textContent).toContain("Delivery");
 
-  const radioNamed = (label: string) =>
-    [...(fieldsBox?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? [])].find((button) =>
-      (button.textContent ?? "").includes(label),
+  const optionNamed = (label: string) =>
+    [...(fieldsBox?.querySelectorAll<HTMLButtonElement>("button[aria-pressed]") ?? [])].find(
+      (button) => (button.textContent ?? "").includes(label),
     );
 
   const sendButton = () =>
@@ -1985,13 +1985,13 @@ test("ChatMessageAsk renders inline fields and Send for an answer ask with field
   expect(sendButton()?.disabled).toBe(true);
 
   await act(async () => {
-    radioNamed("Every member")?.click();
+    optionNamed("Every member")?.click();
   });
   await act(async () => {
-    radioNamed("7 days")?.click();
+    optionNamed("7 days")?.click();
   });
   await act(async () => {
-    radioNamed("Email and link")?.click();
+    optionNamed("Email and link")?.click();
   });
 
   expect(sendButton()?.disabled).toBe(false);
