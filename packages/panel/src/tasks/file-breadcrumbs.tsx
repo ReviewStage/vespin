@@ -13,7 +13,12 @@ import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useSideBundles } from "../bundle-loader.js";
-import type { FileTreeHandle, ReadFolder, TreeStanding } from "../file-tree/contract.js";
+import {
+  type FileTreeHandle,
+  type ReadFolder,
+  type TreeStanding,
+  treeRowHeight,
+} from "../file-tree/contract.js";
 import { useHeldThroughExit } from "../use-held-through-exit.js";
 import { FileTreeStage, TREE_READING } from "./file-tree-pane.js";
 
@@ -21,8 +26,6 @@ const FOLDED_LABEL = "Folders";
 
 const FOLDED_MIDDLE = -1;
 const FOLDED_ALL = -2;
-
-const ROW_HEIGHT = 24;
 
 const TREE_BOUNDS = { MAX_HEIGHT: 360, INSET: 4 } as const;
 
@@ -77,7 +80,7 @@ function CrumbTree({
   const height =
     rows === undefined
       ? undefined
-      : Math.min(rows * ROW_HEIGHT + 2 * TREE_BOUNDS.INSET, TREE_BOUNDS.MAX_HEIGHT);
+      : Math.min(rows * treeRowHeight() + 2 * TREE_BOUNDS.INSET, TREE_BOUNDS.MAX_HEIGHT);
 
   useEffect(() => {
     const element = box.current;

@@ -545,17 +545,31 @@
 .file-tree-skeleton {
   display: flex;
   flex-direction: column;
-  padding: var(--ui-space-6) var(--ui-space-12);
+  padding: var(--ui-space-4) var(--ui-space-16);
   font-size: var(--ui-type-caption-size);
-  line-height: var(--ui-space-24);
+  line-height: var(--ui-space-32);
 }
 
 .file-tree-host {
+  --file-tree-indent: calc(var(--ui-space-16) + var(--ui-space-2));
+  --trees-padding-inline-override: var(--ui-space-8);
+  --trees-item-margin-x-override: var(--ui-space-0);
+  --trees-item-padding-x-override: var(--ui-space-8);
+  --trees-item-row-gap-override: var(--ui-space-8);
+  --trees-icon-width-override: var(--ui-icon-16);
+  --trees-level-gap-override: calc(
+    var(--file-tree-indent) -
+    var(--ui-space-8) -
+    var(--ui-icon-16) /
+    2 +
+    0.5px
+  );
+  --trees-border-radius-override: var(--ui-radius-8);
   --trees-bg-override: var(--ui-color-ground);
   --trees-bg-muted-override: var(--ui-color-fill-hover);
   --trees-fg-override: var(--ui-color-text);
-  --trees-fg-muted-override: var(--ui-color-text-muted);
-  --trees-selected-bg-override: var(--ui-color-ground);
+  --trees-fg-muted-override: var(--ui-color-text-soft);
+  --trees-selected-bg-override: var(--ui-color-fill-selected);
   --trees-selected-fg-override: var(--ui-color-text);
   --trees-selected-focused-border-color-override: var(--ui-color-focus-ring);
   --trees-border-color-override: var(--ui-color-border);
@@ -574,6 +588,12 @@
 :root:not([data-keyboard="true"]) .file-tree-host {
   --trees-focus-ring-color-override: transparent;
   --trees-selected-focused-border-color-override: transparent;
+}
+
+@media (pointer: coarse) {
+  .file-tree-host {
+    --file-tree-indent: var(--ui-space-20);
+  }
 }
 
 .file-tree-host > *,

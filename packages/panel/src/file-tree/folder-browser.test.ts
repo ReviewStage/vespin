@@ -69,7 +69,7 @@ test("a folder's listing that lands after a parent listed again dropped the fold
   tree.cleanUp();
 });
 
-test("a focused folder that opens onto a single folder keeps the focus on the row the two share", async () => {
+test("a focused and selected folder that opens onto a single folder keeps both on the row the two share", async () => {
   const listings = new Map<string, readonly FolderEntry[]>([
     ["", [folder("docs"), folder("src")]],
     ["src", [folder("panel")]],
@@ -89,10 +89,12 @@ test("a focused folder that opens onto a single folder keeps the focus on the ro
   const src = tree.getItem("src/");
 
   assert.ok(src !== null && "expand" in src);
+  src.select();
   src.expand();
 
   for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();
   assert.equal(tree.getFocusedPath(), "src/panel/");
+  assert.deepEqual(tree.getSelectedPaths(), ["src/panel/"]);
   browser.dispose();
   tree.cleanUp();
 });

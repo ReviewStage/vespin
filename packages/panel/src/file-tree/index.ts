@@ -15,6 +15,7 @@ import {
   type RevealOptions,
   TREE_STANDING,
   type TreeStanding,
+  treeRowHeight,
 } from "./contract.js";
 import {
   browseFolders,
@@ -34,7 +35,6 @@ const ROW = {
 
 const TREE_LOOK = {
   flattenEmptyDirectories: true,
-  density: "compact",
   icons: "complete",
 } as const;
 
@@ -66,6 +66,7 @@ function viewOf(
 ): View {
   const tree = new FileTree({
     ...TREE_LOOK,
+    itemHeight: treeRowHeight(),
     paths,
     initialExpansion: expansion,
     renderRowDecoration: decorate,

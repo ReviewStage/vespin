@@ -33,6 +33,11 @@ const GLYPH = {
     '<path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/>',
   CIRCLE: '<circle cx="12" cy="12" r="10"/>',
   CHECKED: '<circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/>',
+  CHEVRON: '<path d="m9 18 6-6-6-6"/>',
+  FOLDER:
+    '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  FOLDER_OPEN:
+    '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>',
 } as const;
 
 function maskOf(glyph: string): string {
@@ -64,13 +69,27 @@ const CUT = `${NAME} [data-truncate-container]`;
 const CUT_MARK = `${CUT} [data-truncate-marker]`;
 const FOLDERS = `${NAME} [data-item-flattened-subitems] > [data-item-flattened-subitem]`;
 
-const GUIDE =
-  '[data-type="item"] > [data-item-section="spacing"] > [data-item-section="spacing-item"]';
+const INDENT = '[data-type="item"] > [data-item-section="spacing"]';
+const GUIDE = `${INDENT} > [data-item-section="spacing-item"]`;
 
-const OPEN_ROW = '[data-type="item"][data-item-selected="true"]';
+const ROW = '[data-type="item"]';
+const OPEN_ROW = `${ROW}[data-item-selected="true"]`;
+const ICON = '[data-item-section="icon"]';
+const FOLDER_ICON = `${ROW}[data-item-type="folder"] > ${ICON}`;
+const UNFOLDED_ICON = `${ROW}[data-item-type="folder"][aria-expanded="true"] > ${ICON}`;
 
 const SHEET = `
-${OPEN_ROW} { box-shadow: 0 0 0 1px var(--ui-color-border), 0 1px 2px var(--ui-color-shadow-soft); }
+${ROW} { transition: background-color var(--ui-duration-hover) ease; }
+${OPEN_ROW} > [data-item-section="content"] { font-weight: var(--ui-weight-medium); }
+${ROW} > ${ICON} { width: calc(var(--ui-icon-16) * 2 + var(--ui-space-4)); justify-content: flex-end; gap: var(--ui-space-4); }
+${ROW} > ${ICON} > [data-icon-token] { color: inherit; }
+${FOLDER_ICON} > svg { display: none; }
+${FOLDER_ICON}::before, ${FOLDER_ICON}::after { content: ""; flex: none; width: var(--ui-icon-16); height: var(--ui-icon-16); background: currentColor; }
+${FOLDER_ICON}::before { background: var(--ui-color-text-soft); mask: ${maskOf(GLYPH.CHEVRON)} center / calc(var(--ui-icon-16) - var(--ui-space-2)) no-repeat; transition: background-color var(--ui-duration-hover) ease; }
+${ROW}[data-item-type="folder"]:hover > ${ICON}::before { background: var(--ui-color-text-muted); }
+${UNFOLDED_ICON}::before { transform: rotate(90deg); }
+${FOLDER_ICON}::after { mask: ${maskOf(GLYPH.FOLDER)} center / contain no-repeat; }
+${UNFOLDED_ICON}::after { mask-image: ${maskOf(GLYPH.FOLDER_OPEN)}; }
 ${HALVES} > div:first-child, ${FOLDERS} { flex: 0 1 max-content; min-width: 0; }
 ${HALVES} > div:last-child, ${FOLDERS}:last-child { flex: 0 999999 max-content; min-width: 0; }
 ${CUT}[data-truncate-container="fruncate"] [data-truncate-content] { direction: ltr; }
@@ -90,7 +109,8 @@ ${part(PART.VIEWED)}:empty::before { mask-image: ${maskOf(GLYPH.CIRCLE)}; }
 ${REACHED} > [data-item-section="decoration"] > span > ${TOGGLE}, ${RUN} > ${TICKED} { display: inline-flex; }
 ${REACHED} > [data-item-section="decoration"]:has(> span > ${TOGGLE}) > span > span:not(:nth-child(${PART.VIEWED + 1})), ${RUN}:has(> ${TICKED}) > span:not(:nth-child(${PART.VIEWED + 1})) { visibility: hidden; }
 ${VIEWED_ROW}:not([data-item-selected]) > :not([data-item-section="spacing"]) { opacity: 0.6; }
-${GUIDE} { opacity: 1; transition: none; transform: none; }
+${INDENT} { flex: none; max-width: 45%; justify-content: flex-start; overflow: hidden; }
+${GUIDE} { flex: none; opacity: 1; transition: border-color var(--ui-duration-quick) ease; transform: none; }
 `;
 
 let sheet: CSSStyleSheet | undefined;

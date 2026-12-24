@@ -2,38 +2,34 @@ import type { FileTree } from "@pierre/trees";
 
 const GUIDE = '[data-item-section="spacing-item"]';
 
-function foldersOn(path: string): readonly string[] {
-  return [...path.matchAll(/\//gu)].map((slash) => path.slice(0, slash.index + 1));
+function folderAround(tree: FileTree): string {
+  const [path = ""] = tree.getSelectedPaths();
+
+  if (!path.endsWith("/")) return path.slice(0, path.lastIndexOf("/") + 1);
+  const rows = tree.getVisibleRows(0, tree.getVisibleCount() - 1);
+
+  return rows.find((row) => row.path === path)?.ancestorPaths.at(-1) ?? "";
 }
 
-function litSheet(path: string | undefined): string {
-  if (path === undefined) return "";
-
-  const guides = foldersOn(path).map(
-    (folder) => `${GUIDE}[data-ancestor-path="${CSS.escape(folder)}"]`,
-  );
-
-  return guides.length === 0
+function litSheet(folder: string): string {
+  return folder === ""
     ? ""
-    : `${guides.join(", ")} { border-color: color-mix(in srgb, var(--ui-color-text-muted) 60%, transparent); }`;
+    : `${GUIDE}[data-ancestor-path="${CSS.escape(folder)}"] { border-color: var(--ui-color-chip-edge-strong); }`;
 }
 
 export function lightBranch(tree: FileTree, root: ShadowRoot): void {
   const sheet = new CSSStyleSheet();
-  let lit: string | undefined;
+  let lit = "";
 
   const light = () => {
-    const held = root.activeElement === null ? undefined : tree.getFocusedPath();
-    const path = held ?? tree.getSelectedPaths()[0];
+    const folder = folderAround(tree);
 
-    if (path === lit) return;
-    lit = path;
-    sheet.replaceSync(litSheet(path));
+    if (folder === lit) return;
+    lit = folder;
+    sheet.replaceSync(litSheet(folder));
   };
 
   root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
   tree.subscribe(light);
-  root.addEventListener("focusin", light);
-  root.addEventListener("focusout", light);
   light();
 }

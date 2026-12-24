@@ -95,6 +95,7 @@ export function browseFolders(tree: FileTree, readFolder: ListEntries): FolderBr
 
         for (const entry of added) if (entry.folder) unlisted.add(entry.path);
         const held = tree.getFocusedPath() === treePath(folder, true);
+        const selected = folderItem(tree, folder)?.isSelected() === true;
         tree.batch(
           added.map((entry) => ({ type: "add", path: treePath(entry.path, entry.folder) })),
         );
@@ -104,6 +105,8 @@ export function browseFolders(tree: FileTree, readFolder: ListEntries): FolderBr
           folderItem(tree, lone.path)?.expand();
 
           if (held) tree.focusPath(treePath(lone.path, true));
+
+          if (selected) keepMarked(tree, treePath(lone.path, true));
         }
 
         return true;

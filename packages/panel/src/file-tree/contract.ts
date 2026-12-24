@@ -1,3 +1,11 @@
+import { coarsePointerNow } from "../coarse-pointer.js";
+
+const TREE_ROW_HEIGHT = { POINTER: 32, FINGER: 40 } as const;
+
+export function treeRowHeight(): number {
+  return coarsePointerNow() ? TREE_ROW_HEIGHT.FINGER : TREE_ROW_HEIGHT.POINTER;
+}
+
 export interface FolderEntry {
   readonly name: string;
   readonly folder: boolean;
