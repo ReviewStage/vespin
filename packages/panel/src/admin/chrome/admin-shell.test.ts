@@ -80,23 +80,21 @@ function openDrawer(): void {
   expect(drawerOpen()).toBe(true);
 }
 
-test("Escape with the account menu open leaves the admin drawer open", () => {
+test("Escape with the account menu open leaves the admin drawer open", async () => {
   openDrawer();
   act(() => button("Dana").click());
-  const layer = document.querySelector('[role="menu"], [role="dialog"]');
-  const focused = document.activeElement;
+  const signOut = button("Sign out");
+  await vi.waitFor(() => expect(document.activeElement).toBe(signOut));
 
-  if (layer === null || focused === null) throw new Error("No account menu");
-  expect(layer.contains(focused)).toBe(true);
-
-  pressEscape(focused);
+  pressEscape(signOut);
   expect(drawerOpen()).toBe(true);
+  expect(document.activeElement).toBe(button("Dana"));
 });
 
 test("the account menu's heading keeps the member's face, name, and email out of session replay", () => {
   openDrawer();
   act(() => button("Dana").click());
-  const heading = document.querySelector('[role="menu"] .ui-menu-identity');
+  const heading = document.querySelector('[role="dialog"] header');
 
   if (heading === null) throw new Error("No account heading");
 

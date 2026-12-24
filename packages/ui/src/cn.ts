@@ -440,7 +440,6 @@ const merge = extendTailwindMerge({
         "field-gap",
         "ui-40",
         "menu-least",
-        "menu-identity",
         "menu-most",
         "menu-chevron",
         "menu-max",

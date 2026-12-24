@@ -128,6 +128,7 @@ import { POPOVER_PANELS_EXAMPLE } from "./examples/popover-panels";
 import { PORT_TABLES_EXAMPLE } from "./examples/port-tables";
 import { PORTAL_FENCE_EXAMPLE } from "./examples/portal-fence";
 import { PRESS_SHORTCUTS_EXAMPLE } from "./examples/press-shortcuts";
+import { PROFILE_MENU_EXAMPLE } from "./examples/profile-menu";
 import { PROGRESS_EXAMPLE } from "./examples/progress";
 import { PROGRESS_RINGS_EXAMPLE } from "./examples/progress-rings";
 import { PROSE_EXAMPLE } from "./examples/prose";
@@ -336,6 +337,7 @@ export const EXAMPLES: readonly Example[] = [
   POPOVER_PANELS_EXAMPLE,
   PORT_TABLES_EXAMPLE,
   PRESS_SHORTCUTS_EXAMPLE,
+  PROFILE_MENU_EXAMPLE,
   PROGRESS_EXAMPLE,
   PROGRESS_RINGS_EXAMPLE,
   PROSE_EXAMPLE,

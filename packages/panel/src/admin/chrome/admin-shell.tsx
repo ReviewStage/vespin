@@ -4,11 +4,11 @@ import {
   AVATAR_SIZE,
   ErrorState,
   IconButton,
-  Menu,
   NAV_CURRENT,
   NAV_ITEM_VARIANT,
   NavItem,
   NavItemLink,
+  ProfileMenuPopover,
   riseAbove,
   SidebarAccountRow,
   SidebarFoot,
@@ -64,15 +64,14 @@ function AccountFoot({
         <ReplayPrivate>{accountLabel(account)}</ReplayPrivate>
       </NavItem>
       {menu.drawn === undefined ? null : (
-        <Menu
-          label="Account"
+        <ProfileMenuPopover
           menu={menu.drawn}
-          identity={{
-            mark: <AccountAvatar account={account} size={AVATAR_SIZE.IDENTITY} />,
-            name: account.name.trim() || undefined,
-            email: account.email,
-          }}
-          groups={[[{ label: VERB.SIGN_OUT, icon: <LogOutIcon />, onSelect: onSignOut }]]}
+          name={accountLabel(account)}
+          email={account.email}
+          avatar={<AccountAvatar account={account} size={AVATAR_SIZE.IDENTITY} />}
+          items={[
+            { id: "sign-out", label: VERB.SIGN_OUT, icon: <LogOutIcon />, onSelect: onSignOut },
+          ]}
           onClose={menu.close}
         />
       )}

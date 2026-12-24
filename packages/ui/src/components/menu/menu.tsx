@@ -36,7 +36,6 @@ import {
   POPOVER_WIDTH,
   type PopoverWidth,
 } from "../anchored-popover/anchored-popover.js";
-import { CARD_CORNER, CARD_LOOK, CARD_PADDING, CARD_SHADOW, Card } from "../card/card.js";
 import { CountFigure } from "../count-figure/count-figure.js";
 import { iconPickerChoiceOf } from "../icon-picker/icon-picker.js";
 import { OneLine } from "../one-line/one-line.js";
@@ -46,7 +45,6 @@ import { SPINNER_SIZE, SpinnerRing } from "../spinner/spinner.js";
 import { SwitchMark } from "../switch/switch.js";
 import { hintedControlOf, Tooltip } from "../tooltip/hint.js";
 import type { ContextMenuProps } from "./context-menu.js";
-import { MenuIdentity, type MenuIdentityProps } from "./menu-identity.js";
 import { inNarrowRoom, MenuSheetFrame } from "./menu-sheet.js";
 import { MenuGlyph } from "./menu-surface.js";
 import { useSubmenuAim } from "./submenu-aim.js";
@@ -954,32 +952,6 @@ function MenuRows({ children }: { children: React.ReactNode }): React.JSX.Elemen
   );
 }
 
-function IdentityCard({
-  identity,
-  children,
-}: {
-  identity: MenuIdentityProps;
-  children: React.ReactNode;
-}): React.JSX.Element {
-  return (
-    <Card
-      look={CARD_LOOK.RAISED}
-      corner={CARD_CORNER.MENU}
-      shadow={CARD_SHADOW.SOFT}
-      padding={CARD_PADDING.NONE}
-      className="ui-menu-identity-card flex min-h-0 flex-col"
-      role="none"
-    >
-      <ScrollArea size={SCROLL_SIZE.CONTENT}>
-        <div className="flex flex-col gap-ui-2">
-          <MenuIdentity {...identity} />
-          {children}
-        </div>
-      </ScrollArea>
-    </Card>
-  );
-}
-
 function besideMenu(item: HTMLElement | null, side: string): number {
   const menu = item?.closest('[role="menu"]');
 
@@ -1402,7 +1374,6 @@ interface MenuProps {
   menu: DrawnMenu;
   subject?: MenuSubject | undefined;
   heading?: React.ReactNode;
-  identity?: MenuIdentityProps | undefined;
   footer?: React.ReactNode;
   groups: readonly (readonly MenuEntry[])[];
   openOnChecked?: boolean;
@@ -1414,7 +1385,6 @@ function FloatingMenu({
   label,
   menu,
   heading,
-  identity,
   footer,
   groups,
   openOnChecked = false,
@@ -1424,7 +1394,6 @@ function FloatingMenu({
   groups: readonly (readonly FloatingEntry[])[];
 }): React.JSX.Element {
   const { id, placement, opener, leaving, ref: hold } = menu;
-  const rule = cn("ui-menu-rule", identity !== undefined && "sr-only");
   const element = useRef<HTMLDivElement | null>(null);
   const [popup, setPopup] = useState<HTMLDivElement | null>(null);
 
@@ -1649,53 +1618,12 @@ function FloatingMenu({
       <MenuItem key={entryKey(entry)} action={entry} onChoose={() => choose(entry)} />
     );
 
-  const lines = (
-    <>
-      {groups.map((group, index) => (
-        <Fragment key={groupKey(group)}>
-          {index > 0 ? <DropdownMenuSeparator className={rule} /> : null}
-          {groupLines(group).map((line) =>
-            "row" in line ? (
-              <ActionRow
-                key={line.row}
-                row={line.row}
-                actions={line.actions}
-                item={(action) => (
-                  <MenuItem
-                    key={entryKey(action)}
-                    action={action}
-                    inRow
-                    onChoose={() => choose(action)}
-                  />
-                )}
-              />
-            ) : (
-              entryLine(line.entry)
-            ),
-          )}
-        </Fragment>
-      ))}
-      {footer === undefined ? null : (
-        <>
-          <DropdownMenuSeparator className={rule} />
-          <div className={MENU_FOOTER} role="none">
-            {footer}
-          </div>
-        </>
-      )}
-    </>
-  );
-
   return (
     <DropdownMenu open={!leaving} modal={false}>
       <DropdownMenuContent
         ref={drawn}
         id={id}
-        className={cn(
-          "ui-menu",
-          identity !== undefined && "w-menu-identity max-w-menu-identity bg-menu-tray",
-        )}
-        data-identity={identity === undefined ? undefined : ""}
+        className="ui-menu"
         aria-label={label}
         layer={layer}
         anchor={anchor}
@@ -1712,21 +1640,48 @@ function FloatingMenu({
         onKeyDown={keyDown}
         onPointerOver={pointerOver}
       >
-        {identity === undefined ? (
-          <MenuRows>
-            {heading === undefined ? null : (
-              <>
-                <div className={MENU_HEADING} role="none">
-                  {heading}
-                </div>
-                <DropdownMenuSeparator className={rule} />
-              </>
-            )}
-            {lines}
-          </MenuRows>
-        ) : (
-          <IdentityCard identity={identity}>{lines}</IdentityCard>
-        )}
+        <MenuRows>
+          {heading === undefined ? null : (
+            <>
+              <div className={MENU_HEADING} role="none">
+                {heading}
+              </div>
+              <DropdownMenuSeparator className="ui-menu-rule" />
+            </>
+          )}
+          {groups.map((group, index) => (
+            <Fragment key={groupKey(group)}>
+              {index > 0 ? <DropdownMenuSeparator className="ui-menu-rule" /> : null}
+              {groupLines(group).map((line) =>
+                "row" in line ? (
+                  <ActionRow
+                    key={line.row}
+                    row={line.row}
+                    actions={line.actions}
+                    item={(action) => (
+                      <MenuItem
+                        key={entryKey(action)}
+                        action={action}
+                        inRow
+                        onChoose={() => choose(action)}
+                      />
+                    )}
+                  />
+                ) : (
+                  entryLine(line.entry)
+                ),
+              )}
+            </Fragment>
+          ))}
+          {footer === undefined ? null : (
+            <>
+              <DropdownMenuSeparator className="ui-menu-rule" />
+              <div className={MENU_FOOTER} role="none">
+                {footer}
+              </div>
+            </>
+          )}
+        </MenuRows>
       </DropdownMenuContent>
       {panel === undefined ? null : (
         <MenuPanelLayer
@@ -1860,12 +1815,10 @@ function SheetItem({
 
 function SheetRows({
   groups,
-  ruled,
   onChoose,
   onOpen,
 }: {
   groups: readonly (readonly MenuEntry[])[];
-  ruled: boolean;
   onChoose: (action: MenuAction) => void;
   onOpen: (label: string) => void;
 }): React.JSX.Element {
@@ -1873,9 +1826,7 @@ function SheetRows({
     <>
       {groups.map((group, index) => (
         <Fragment key={groupKey(group)}>
-          {index > 0 ? (
-            <hr className={cn("ui-menu-rule", DROPDOWN_MENU_RULE, !ruled && "sr-only")} />
-          ) : null}
+          {index > 0 ? <hr className={cn("ui-menu-rule", DROPDOWN_MENU_RULE)} /> : null}
           {groupLines(group).map((line) => {
             if ("row" in line) {
               return (
@@ -1995,7 +1946,6 @@ function MenuSheet({
   menu,
   subject,
   heading,
-  identity,
   footer,
   groups,
   openOnChecked = false,
@@ -2099,27 +2049,19 @@ function MenuSheet({
             id={id}
             role="menu"
             aria-label={page?.label ?? label}
-            className={cn("ui-menu-sheet-rows", identity !== undefined && "gap-ui-2")}
-            data-identity={identity === undefined ? undefined : ""}
+            className="ui-menu-sheet-rows"
             data-roving={roving["data-roving"]}
             onKeyDown={keyDown}
             onFocus={roving.onFocus}
           >
             {page === undefined ? (
               <>
-                {identity !== undefined ? (
-                  <MenuIdentity {...identity} />
-                ) : heading === undefined ? null : (
+                {heading === undefined ? null : (
                   <div className={MENU_HEADING} role="none">
                     {heading}
                   </div>
                 )}
-                <SheetRows
-                  groups={groups}
-                  ruled={identity === undefined}
-                  onChoose={choose}
-                  onOpen={open}
-                />
+                <SheetRows groups={groups} onChoose={choose} onOpen={open} />
                 {footer === undefined ? null : (
                   <div className={MENU_FOOTER} role="none">
                     {footer}
@@ -2127,12 +2069,7 @@ function MenuSheet({
                 )}
               </>
             ) : (
-              <SheetRows
-                groups={rows}
-                ruled={identity === undefined}
-                onChoose={choose}
-                onOpen={open}
-              />
+              <SheetRows groups={rows} onChoose={choose} onOpen={open} />
             )}
           </div>
         </ScrollArea>

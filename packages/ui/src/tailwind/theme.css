@@ -288,7 +288,6 @@
   --spacing-em: 1em;
   --color-sidebar: var(--ui-color-sidebar);
   --color-frame: var(--ui-color-frame);
-  --color-menu-tray: var(--ui-color-menu-tray);
   --ease-spring: var(--ui-spring);
   --spacing-viewport-top: var(--ui-viewport-top);
   --spacing-keyboard-inset: var(--ui-keyboard-inset);
@@ -431,7 +430,6 @@
   --spacing-ui-40: var(--ui-space-40);
   --spacing-menu-least: 196px;
   --spacing-menu-most: 280px;
-  --spacing-menu-identity: calc(10 * var(--ui-space-32));
   --spacing-menu-chevron: 14px;
   --spacing-menu-max: min(
     var(--available-height, var(--ui-stage-height)),

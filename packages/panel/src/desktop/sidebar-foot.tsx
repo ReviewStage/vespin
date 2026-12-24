@@ -8,7 +8,7 @@ import { BUILD_TOO_OLD_WORDS, VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { HOST_CAPABILITY } from "@repo/settings";
 import type { UpdateControl } from "@repo/settings/settings-controls";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import { UPDATE_STATUS } from "@repo/settings/update";
 import { updateInSidebar } from "@repo/settings/update-row";
 import {
@@ -25,8 +25,11 @@ import {
   KeyboardIcon,
   NAV_ITEM_VARIANT,
   NavItem,
+  type ProfileMenuItem,
+  ProfileMenuPopover,
   ProviderMark,
   riseAbove,
+  Shortcut,
   SidebarAccountRow,
   SidebarFoot as SidebarFootBox,
   Tooltip,
@@ -61,11 +64,13 @@ import {
   selectUpdateNeeded,
   useAppStateSlice,
 } from "../use-app-state.js";
-import { ActionMenu, type MenuEntry } from "./action-menu.js";
+import type { MenuEntry } from "./action-menu.js";
 import { OfflineMark } from "./offline-mark.js";
 import { usePlacePreload } from "./place-preload.js";
 
 const ISSUES_URL = "https://github.com/ReviewStage/vespin/issues";
+
+const NOT_SIGNED_IN = "Not signed in";
 
 const NOBODY_SIGNED_IN: Actor = { kind: ACTOR_KIND.SOMEONE, reason: SOMEONE_REASON.UNNAMED };
 
@@ -167,6 +172,19 @@ function useSidebarUpdatePill(updates: UpdateControl): UpdatePillLook | undefine
   };
 }
 
+function profileMenuItems(groups: readonly (readonly MenuEntry[])[]): ProfileMenuItem[] {
+  return groups
+    .flat()
+    .flatMap((entry) => ("items" in entry ? entry.items : "onSelect" in entry ? [entry] : []))
+    .map(({ label, icon, command, onSelect }) => ({
+      id: label,
+      label,
+      icon,
+      hint: command === undefined ? undefined : <Shortcut chord={APP_SHORTCUTS[command].chord} />,
+      onSelect,
+    }));
+}
+
 function accountMenuGroups(
   signedIn: boolean,
   finger: boolean,
@@ -178,26 +196,25 @@ function accountMenuGroups(
     onSignOut: () => void;
   },
 ): MenuEntry[][] {
-  const own: MenuEntry[] = [
-    ...(acts.onProfile === undefined
+  const profile =
+    acts.onProfile === undefined
       ? []
-      : [{ label: "Your profile", icon: <UserRoundIcon />, onSelect: acts.onProfile }]),
-    ...(finger
-      ? []
-      : [
-          {
-            label: "Keyboard shortcuts",
-            icon: <KeyboardIcon />,
-            command: APP_COMMAND.KEYBOARD_SHORTCUTS,
-            onSelect: () => runAppCommand(APP_COMMAND.KEYBOARD_SHORTCUTS),
-          },
-        ]),
-  ];
+      : [{ label: "Your profile", icon: <UserRoundIcon />, onSelect: acts.onProfile }];
 
   const groups: MenuEntry[][] = [
-    ...(own.length === 0 ? [] : [own]),
+    ...(profile.length === 0 ? [] : [profile]),
     [
       { label: "What's new", icon: <NewspaperIcon />, onSelect: acts.onOpenChangelog },
+      ...(finger
+        ? []
+        : [
+            {
+              label: "Keyboard shortcuts",
+              icon: <KeyboardIcon />,
+              command: APP_COMMAND.KEYBOARD_SHORTCUTS,
+              onSelect: () => runAppCommand(APP_COMMAND.KEYBOARD_SHORTCUTS),
+            },
+          ]),
       {
         label: "Help",
         icon: <LifeBuoyIcon />,
@@ -259,26 +276,15 @@ function AccountMenu({
         icon={<AccountAvatar account={account} size={ACTOR_SIZE.ROW} />}
         menu={trigger(riseAbove)}
       >
-        {signedIn ? (
-          <ReplayPrivate>{account.name ?? account.email}</ReplayPrivate>
-        ) : (
-          "Not signed in"
-        )}
+        {signedIn ? <ReplayPrivate>{account.name ?? account.email}</ReplayPrivate> : NOT_SIGNED_IN}
       </NavItem>
       {drawn === undefined ? null : (
-        <ActionMenu
-          label="Account"
+        <ProfileMenuPopover
           menu={drawn}
-          identity={
-            signedIn
-              ? {
-                  mark: <AccountAvatar account={account} size={ACTOR_SIZE.IDENTITY} />,
-                  name: account.name,
-                  email: account.email,
-                }
-              : undefined
-          }
-          groups={groups}
+          name={signedIn ? (account.name ?? account.email) : NOT_SIGNED_IN}
+          email={signedIn && account.name !== undefined ? account.email : undefined}
+          avatar={<AccountAvatar account={account} size={ACTOR_SIZE.IDENTITY} />}
+          items={profileMenuItems(groups)}
           onClose={close}
         />
       )}
