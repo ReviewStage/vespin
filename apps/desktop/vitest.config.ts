@@ -23,7 +23,7 @@ export default defineConfig({
       "../../packages/wire/src/testing/file-time-cap.ts",
       "../../packages/wire/src/testing/duplicate-keys.ts",
       "../../packages/ui/src/testing/resize-observer.ts",
-      "../../packages/panel/src/testing/match-media.ts",
+      "../../packages/ui/src/testing/match-media.ts",
     ],
     server: { deps: { inline: ["streamdown"] } },
     env: {
