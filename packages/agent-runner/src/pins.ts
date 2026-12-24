@@ -44,8 +44,8 @@ export const DEBIAN_ARCH = {
 } as const;
 
 export const CLAUDE_CODE_PIN = {
-  SDK_VERSION: "0.3.355",
-  VERSION: "2.1.355",
+  SDK_VERSION: "0.3.357",
+  VERSION: "2.1.357",
   DIRECTORY: `${SANDBOX_TOOLS_DIRECTORY}/claude-agent-sdk`,
   BINARY: "node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude",
   LINK: "/usr/local/bin/claude",
@@ -222,7 +222,7 @@ export const SMOLVM_MAC_PIN: AgentToolPin = {
 };
 
 const HOST_CLI_VERSION = {
-  CLAUDE_CODE: "0.3.355",
+  CLAUDE_CODE: "0.3.357",
   CODEX: "0.179.0",
   CURSOR_SDK: "1.7.0",
   GH: "2.103.3",
@@ -232,13 +232,13 @@ export const CLAUDE_CODE_MAC_PIN: AgentToolPin = {
   NAME: "claude",
   VERSION: HOST_CLI_VERSION.CLAUDE_CODE,
   ARCHIVE: `https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-darwin-arm64/-/claude-agent-sdk-darwin-arm64-${HOST_CLI_VERSION.CLAUDE_CODE}.tgz`,
-  SHA256: "d36a6a68086b9ae8a279d21ee9e590bbceae4f0374a1fed6035ee718cf77fbed",
-  BYTES: 160_521_651,
+  SHA256: "26b3e505e311153d35abd4b19637aa52a5c8808e5a5f7e0308ed54b397ff91ed",
+  BYTES: 160_555_552,
   ROOT: "package",
   MEMBERS: ["claude"],
   BINARY: "claude",
   TEAM: "Q6L2SF6YDW",
-  FILES: { claude: "6242fc4c883d615fa49ad051efe64b5879bc8d580252cf5e85ebb6860ee64853" },
+  FILES: { claude: "c48f67bce7a56f3ee13922cb03cc0e5eaf5ced60bd23b4b367d9c77e6dc9d091" },
 };
 
 export const CODEX_MAC_PIN: AgentToolPin = {
@@ -339,23 +339,23 @@ export const CLAUDE_CODE_LINUX_PINS: LinuxToolPins = {
     NAME: "claude",
     VERSION: HOST_CLI_VERSION.CLAUDE_CODE,
     ARCHIVE: `https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-x64/-/claude-agent-sdk-linux-x64-${HOST_CLI_VERSION.CLAUDE_CODE}.tgz`,
-    SHA256: "578b0f170397f4f49eb1f64656a996c89df0bbdaea6ad26b57c7719a4c5db9fd",
-    BYTES: 165_695_752,
+    SHA256: "d3517bffa24f3e2e1a1cfcab2977fe33035dc000bbcbd95e8b1cc07764b33db2",
+    BYTES: 165_741_252,
     ROOT: "package",
     MEMBERS: ["claude"],
     BINARY: "claude",
-    FILES: { claude: "74c5538dddbdbacc701f55ada9b49f5b28790929678fcefe7e2e0c0331e48eb2" },
+    FILES: { claude: "13a0a73b1ffac5dd027d6ae91715fe2d23f5c64d6a48ddf70b7012f9ece5dc62" },
   },
   arm64: {
     NAME: "claude",
     VERSION: HOST_CLI_VERSION.CLAUDE_CODE,
     ARCHIVE: `https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-arm64/-/claude-agent-sdk-linux-arm64-${HOST_CLI_VERSION.CLAUDE_CODE}.tgz`,
-    SHA256: "4a213ad83571973fd2a24e25599992ff75ea83372b2a9050e4849e07c299ea86",
-    BYTES: 170_239_466,
+    SHA256: "e4b9d8814f30e195e156c8f403514de8d125e816c1ad3ecc5891c0d57abb7147",
+    BYTES: 170_281_914,
     ROOT: "package",
     MEMBERS: ["claude"],
     BINARY: "claude",
-    FILES: { claude: "9122e782be1afe2477fc686d38ef821670a92d5a9ae1b7a24835bf924b4d9947" },
+    FILES: { claude: "24c6673a7169401174a57bda888e38ed27fa0d8823b6214db9c90d907b285754" },
   },
 };
 
