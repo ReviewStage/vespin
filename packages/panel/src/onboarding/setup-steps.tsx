@@ -59,7 +59,7 @@ import {
   useAppStateSlice,
 } from "../use-app-state.js";
 import { keptKey, useKept } from "../use-kept.js";
-import { countSetupStepLeft, useSetupStepShown } from "./setup-counts.js";
+import { countSetupStepErrored, countSetupStepLeft, useSetupStepShown } from "./setup-counts.js";
 import { useGitHubApprovalPending, useGitHubReached } from "./setup-github.js";
 import { GitHubInstallStep } from "./setup-github-install.js";
 import { SurveyQuestions, useSurvey } from "./setup-survey.js";
@@ -322,12 +322,18 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
         ? undefined
         : { id: team, name: workspaces.find((one) => one.id === team)?.name },
     onCreated: (made) => {
-      leave(false);
       move({ team: made });
       tasks.onChooseWorkspace(made);
     },
     onDone: (failed) => {
-      if (failed.length === 0) setAt(at + 1);
+      if (failed.length > 0) {
+        countSetupStepErrored({ step, audience });
+
+        return;
+      }
+
+      leave(false);
+      setAt(at + 1);
     },
   });
 
@@ -489,7 +495,8 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
               github.ready
                 ? {
                     label: finishLabel,
-                    onPress: () => github.saveThen(forward),
+                    onPress: () =>
+                      github.saveThen(forward, () => countSetupStepErrored({ step, audience })),
                     disabled: leftUnread,
                     busy: github.saving,
                     busyLabel: "Saving",

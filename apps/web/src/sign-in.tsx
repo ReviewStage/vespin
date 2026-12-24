@@ -44,6 +44,7 @@ function SignIn(): React.JSX.Element {
   const { pending, failed, lastUsed, begin } = useSocialSignIn(authClient, {
     callbackURL: () => signInStepReturn(window.location.search),
     onBegin: () => captureSiteEvent(SITE_EVENT.SIGN_IN_START),
+    onFailed: (provider) => captureSiteEvent(SITE_EVENT.SIGN_IN_FAIL, { provider }),
   });
 
   const macAppLink = useMacAppLink();

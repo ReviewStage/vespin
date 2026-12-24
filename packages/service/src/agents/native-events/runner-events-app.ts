@@ -34,6 +34,8 @@ import { acceptRunnerLine } from "@repo/database/models/runner-line-store";
 import { progressTurns, queuedTurnOf, supersededTurnsOf } from "@repo/database/models/turn-state";
 import {
   type ConversationTarget,
+  type PausedAgentTurn,
+  PausedTurnListener,
   type QueuedAgentTurn,
   QueuedTurnListener,
   type SettledAgentTurn,
@@ -902,6 +904,7 @@ interface Landed {
   readonly started: readonly StartedAgentTurn[];
   readonly settled: readonly SettledAgentTurn[];
   readonly queued: readonly QueuedAgentTurn[];
+  readonly paused: readonly PausedAgentTurn[];
 }
 
 const MESSAGE_TYPE_PATTERN = /^[A-Za-z_]{1,64}$/;
@@ -939,6 +942,7 @@ function landInOne<R>(
     const started: StartedAgentTurn[] = [];
     const settled: SettledAgentTurn[] = [];
     const queued: QueuedAgentTurn[] = [];
+    const paused: PausedAgentTurn[] = [];
 
     const hearing = Layer.mergeAll(
       Layer.succeed(StartedTurnListener, {
@@ -949,6 +953,9 @@ function landInOne<R>(
       }),
       Layer.succeed(QueuedTurnListener, {
         heard: (turn) => Effect.sync(() => void queued.push(turn)),
+      }),
+      Layer.succeed(PausedTurnListener, {
+        heard: (turn) => Effect.sync(() => void paused.push(turn)),
       }),
     );
 
@@ -967,7 +974,10 @@ function landInOne<R>(
       launch,
     ).pipe(Effect.provide(hearing));
 
-    return Option.map(applied, (landed): Landed => ({ ...landed, started, settled, queued }));
+    return Option.map(
+      applied,
+      (landed): Landed => ({ ...landed, started, settled, queued, paused }),
+    );
   });
 }
 
@@ -995,6 +1005,7 @@ function joined(before: Landed, after: Landed): Landed {
     started: [...before.started, ...after.started],
     settled: [...before.settled, ...after.settled],
     queued: [...before.queued, ...after.queued],
+    paused: [...before.paused, ...after.paused],
   };
 }
 
@@ -1203,7 +1214,7 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
   );
 
   if (Option.isNone(landed)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
-  const { started, settled, queued, payer, result: applied } = landed.value;
+  const { started, settled, queued, paused, payer, result: applied } = landed.value;
 
   const starting = yield* Effect.serviceOption(StartedTurnListener);
 
@@ -1223,6 +1234,12 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
 
   if (Option.isSome(listener)) {
     yield* Effect.forEach(settled, listener.value.heard, { discard: true });
+  }
+
+  const pausing = yield* Effect.serviceOption(PausedTurnListener);
+
+  if (Option.isSome(pausing)) {
+    yield* Effect.forEach(paused, pausing.value.heard, { discard: true });
   }
 
   const queuing = yield* Effect.serviceOption(QueuedTurnListener);

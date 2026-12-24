@@ -1339,6 +1339,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
       started_by: starterOf(ask),
       has_task: task !== undefined,
       agent_kind: agent.kind,
+      machine: agent.machine ?? AGENT_MACHINE.VERCEL,
     },
   );
 

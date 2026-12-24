@@ -495,13 +495,14 @@ export function useGitHubReached() {
   const [reached, setReached] = useState<GitHubReached | undefined>(undefined);
   const [saving, setSaving] = useState(false);
 
-  const saveThen = (onward: () => void) => {
+  const saveThen = (onward: () => void, onRefused?: () => void) => {
     if (reached?.save === undefined) return onward();
     setSaving(true);
     void reached.save().then((saved) => {
       setSaving(false);
 
       if (saved) onward();
+      else onRefused?.();
     });
   };
 
