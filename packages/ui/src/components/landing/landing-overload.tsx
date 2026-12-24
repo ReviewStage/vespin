@@ -1,236 +1,130 @@
-import { PULL_REQUEST_STATE } from "@repo/features/agent-wire";
-import { type ReactNode, useRef } from "react";
-import { cssCustomProperties } from "../../css.js";
-import { GLYPH } from "../../icons/icons.js";
-import { PULL_REQUEST_GLYPH } from "../../marks/pull-request-glyph.js";
-import { AVATAR_SIZE, Avatar } from "../avatar/avatar.js";
-import { TEXT_ELEMENT, TEXT_FONT, TEXT_TONE, Text } from "../text/text.js";
-import { TEXT_VARIANT } from "../text/text-role.js";
-import { type LandingPerson, useLandingCast } from "./landing-desktop.js";
-import { useFit } from "./landing-devices.js";
-import { useTimeline } from "./landing-story.js";
+import { useId } from "react";
 
-const OVERLOAD_BEAT = { SCATTERED: 0, GATHERED: 1 } as const;
+const SCENE = { WIDTH: 360, HEIGHT: 240 } as const;
 
-const OVERLOAD_BEATS: readonly number[] = [4200, 5800];
+const WINDOW = { WIDTH: 380, HEIGHT: 300, RADIUS: 6, STEP: 95 } as const;
 
-const WORKSPACE_WIDTH = 860;
-
-const LOOSE_WINDOW = {
-  LOGS: "logs",
-  CHECKS: "checks",
-  DIRECT: "direct",
-  PULL_REQUESTS: "pull-requests",
-  CHANNEL: "channel",
-  AGENT: "agent",
-} as const;
-
-type LooseWindowId = (typeof LOOSE_WINDOW)[keyof typeof LOOSE_WINDOW];
-
-const AGENT_LINES = [
-  "$ git switch saml-sign-in",
-  "$ pnpm test auth",
-  "212 passed, 1 failed",
-  "Edit src/auth/saml.ts? (y/n)",
+const OVERLOAD_WINDOWS = [
+  { id: "back", x: 30, y: 68 },
+  { id: "middle", x: 125, y: 56 },
+  { id: "front", x: 220, y: 44 },
 ] as const;
 
-const LOG_LINES = [
-  "$ pnpm dev",
-  "ready on localhost:3000",
-  "GET /invites 200 in 41ms",
-  "GET /billing 500 in 9ms",
-  "GET /invites 200 in 38ms",
+type OverloadWindow = (typeof OVERLOAD_WINDOWS)[number];
+
+const FRONT = "front";
+
+const LIGHTS = [14, 24, 34] as const;
+
+const PLACEHOLDERS = [
+  { x: 12, y: 36, width: 30, height: 30, radius: 4 },
+  { x: 52, y: 38, width: 100, height: 6, radius: 2 },
+  { x: 52, y: 46, width: 100, height: 6, radius: 2 },
+  { x: 52, y: 54, width: 35, height: 6, radius: 2 },
+  { x: 12, y: 72, width: 140, height: 6, radius: 2 },
+  { x: 12, y: 80, width: 140, height: 6, radius: 2 },
+  { x: 12, y: 88, width: 55, height: 6, radius: 2 },
 ] as const;
 
-const PULL_REQUEST_TABS = ["#218", "#221", "#224", "#225", "#229"] as const;
+function outline({ id, x, y }: OverloadWindow): string {
+  const { RADIUS } = WINDOW;
+  const end = id === FRONT ? SCENE.WIDTH - x : WINDOW.STEP;
 
-const OPEN_TAB = "#224";
+  return `M0 ${SCENE.HEIGHT - y}V${RADIUS}A${RADIUS} ${RADIUS} 0 0 1 ${RADIUS} 0H${end}`;
+}
 
-const PullRequestGlyph = PULL_REQUEST_GLYPH[PULL_REQUEST_STATE.OPEN];
+function Lights(): React.JSX.Element {
+  return (
+    <>
+      {LIGHTS.map((cx) => (
+        <circle key={cx} cx={cx} cy="14" r="3" />
+      ))}
+    </>
+  );
+}
 
-function LooseWindow({
-  id,
+function BrowserWindow({
   place,
-  bar,
-  children,
+  paint,
 }: {
-  id: LooseWindowId;
-  place: number;
-  bar: ReactNode;
-  children: ReactNode;
+  place: OverloadWindow;
+  paint: (name: string) => string;
 }): React.JSX.Element {
   return (
-    <div
-      className="ui-landing-loose"
-      data-window={id}
-      style={cssCustomProperties({ "--ui-landing-loose-place": place })}
+    <g
+      className="ui-landing-overload-window"
+      data-front={place.id === FRONT ? "true" : undefined}
+      transform={`translate(${place.x} ${place.y})`}
     >
-      <div className="ui-landing-loose-window">
-        <div className="ui-landing-loose-bar">
-          <span className="ui-landing-loose-lights">
-            <i />
-            <i />
-            <i />
-          </span>
-          {bar}
-        </div>
-        <div className="ui-landing-loose-body">{children}</div>
-      </div>
-    </div>
+      <g className="ui-landing-overload-lit" filter={paint("blur")}>
+        <ellipse cx="70" cy="8" rx="90" ry="14" fill={paint("glow-across")} />
+        <ellipse cx="8" cy="96" rx="14" ry="90" fill={paint("glow-down")} />
+      </g>
+      <rect
+        className="ui-landing-overload-frame"
+        width={WINDOW.WIDTH}
+        height={WINDOW.HEIGHT}
+        rx={WINDOW.RADIUS}
+      />
+      <g className="ui-landing-overload-lights">
+        <Lights />
+      </g>
+      <rect className="ui-landing-overload-page" x="4" y="24" width="372" height="272" rx="5" />
+      <g className="ui-landing-overload-content">
+        {PLACEHOLDERS.map(({ radius, ...box }) => (
+          <rect key={`${box.x} ${box.y}`} {...box} rx={radius} />
+        ))}
+      </g>
+      <g className="ui-landing-overload-lit">
+        <g className="ui-landing-overload-lights">
+          <Lights />
+        </g>
+        <path className="ui-landing-overload-outline" d={outline(place)} stroke={paint("edge")} />
+      </g>
+    </g>
   );
 }
 
-function GlyphLine({ glyph, children }: { glyph: ReactNode; children: string }): React.JSX.Element {
-  return (
-    <span className="ui-landing-loose-name">
-      {glyph}
-      <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-        {children}
-      </Text>
-    </span>
-  );
-}
+export function LandingOverload({ label }: { label: string }): React.JSX.Element {
+  const id = useId();
+  const paint = (name: string): string => `url(#${id}-${name})`;
 
-function TerminalLines({ lines }: { lines: readonly string[] }): React.JSX.Element {
   return (
-    <>
-      {lines.map((line) => (
-        <Text
-          key={line}
-          variant={TEXT_VARIANT.CAPTION}
-          font={TEXT_FONT.MONO}
-          tone={line.startsWith("$") ? TEXT_TONE.DEFAULT : TEXT_TONE.MUTED}
-        >
-          {line}
-        </Text>
-      ))}
-    </>
-  );
-}
-
-function ChatLine({
-  from,
-  children,
-}: {
-  from: LandingPerson;
-  children: string;
-}): React.JSX.Element {
-  return (
-    <div className="ui-landing-loose-line">
-      <Avatar name={from.name} src={from.picture} size={AVATAR_SIZE.ROW} decorative />
-      <div>
-        <Text variant={TEXT_VARIANT.LABEL}>{from.name}</Text>
-        <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-          {children}
-        </Text>
-      </div>
-    </div>
-  );
-}
-
-function PullRequestTabs(): React.JSX.Element {
-  return (
-    <span className="ui-landing-loose-tabs">
-      {PULL_REQUEST_TABS.map((tab) => (
-        <span
-          key={tab}
-          className="ui-landing-loose-tab"
-          data-open={tab === OPEN_TAB ? "true" : undefined}
-        >
-          <PullRequestGlyph />
-          <Text
-            as={TEXT_ELEMENT.SPAN}
-            variant={TEXT_VARIANT.CAPTION}
-            tone={tab === OPEN_TAB ? TEXT_TONE.DEFAULT : TEXT_TONE.MUTED}
+    <div className="ui-landing-scene ui-landing-overload" role="img" aria-label={label}>
+      <svg viewBox={`0 0 ${SCENE.WIDTH} ${SCENE.HEIGHT}`} aria-hidden="true">
+        <defs>
+          <linearGradient id={`${id}-glow-across`}>
+            <stop data-ink="peach" />
+            <stop data-ink="purple" offset="0.5" />
+            <stop data-ink="blue" offset="1" />
+          </linearGradient>
+          <linearGradient id={`${id}-glow-down`} x1="0" y1="1" x2="0" y2="0">
+            <stop data-ink="coral" />
+            <stop data-ink="peach" offset="1" />
+          </linearGradient>
+          <linearGradient id={`${id}-edge`} x1="1" y1="0" x2="0" y2="1">
+            <stop data-ink="blue" />
+            <stop data-ink="purple" offset="0.4" />
+            <stop data-ink="peach" offset="0.75" />
+            <stop data-ink="red" offset="1" />
+          </linearGradient>
+          <filter
+            id={`${id}-blur`}
+            filterUnits="userSpaceOnUse"
+            x="-80"
+            y="-60"
+            width="300"
+            height="320"
           >
-            {tab}
-          </Text>
-        </span>
-      ))}
-    </span>
-  );
-}
-
-function LooseWindows(): React.JSX.Element {
-  const { member, teammate } = useLandingCast();
-
-  return (
-    <>
-      <LooseWindow
-        id={LOOSE_WINDOW.LOGS}
-        place={0}
-        bar={<GlyphLine glyph={<GLYPH.TERMINAL />}>dev server</GlyphLine>}
-      >
-        <TerminalLines lines={LOG_LINES} />
-      </LooseWindow>
-      <LooseWindow
-        id={LOOSE_WINDOW.CHECKS}
-        place={1}
-        bar={<GlyphLine glyph={<GLYPH.CHECKS />}>#221 checks</GlyphLine>}
-      >
-        <GlyphLine glyph={<GLYPH.RESOLVED />}>typecheck</GlyphLine>
-        <GlyphLine glyph={<GLYPH.RESOLVED />}>lint</GlyphLine>
-        <GlyphLine glyph={<GLYPH.FAILED />}>billing export test</GlyphLine>
-      </LooseWindow>
-      <LooseWindow
-        id={LOOSE_WINDOW.DIRECT}
-        place={2}
-        bar={<GlyphLine glyph={<GLYPH.COMMENT />}>{teammate.name}</GlyphLine>}
-      >
-        <ChatLine from={teammate}>Can you look at #221 today?</ChatLine>
-      </LooseWindow>
-      <LooseWindow id={LOOSE_WINDOW.PULL_REQUESTS} place={3} bar={<PullRequestTabs />}>
-        <Text variant={TEXT_VARIANT.SECTION}>feat(auth): SAML sign-in</Text>
-        <GlyphLine glyph={<GLYPH.BRANCH />}>saml-sign-in</GlyphLine>
-        <GlyphLine glyph={<GLYPH.FAILED />}>Changes requested</GlyphLine>
-        <GlyphLine glyph={<GLYPH.COMMENT />}>6 unresolved comments</GlyphLine>
-      </LooseWindow>
-      <LooseWindow
-        id={LOOSE_WINDOW.CHANNEL}
-        place={4}
-        bar={<GlyphLine glyph={<GLYPH.CHANNEL />}>eng</GlyphLine>}
-      >
-        <ChatLine from={teammate}>Which terminal has the SAML agent?</ChatLine>
-        <ChatLine from={member}>Checking. I have nine open.</ChatLine>
-      </LooseWindow>
-      <LooseWindow
-        id={LOOSE_WINDOW.AGENT}
-        place={5}
-        bar={<GlyphLine glyph={<GLYPH.TERMINAL />}>saml-sign-in</GlyphLine>}
-      >
-        <TerminalLines lines={AGENT_LINES} />
-      </LooseWindow>
-    </>
-  );
-}
-
-export function LandingOverload({
-  label,
-  workspace,
-}: {
-  label: string;
-  workspace: ReactNode;
-}): React.JSX.Element {
-  const ref = useRef<HTMLDivElement>(null);
-  const beat = useTimeline(ref, OVERLOAD_BEATS);
-  const fit = useFit(WORKSPACE_WIDTH);
-
-  return (
-    <div
-      ref={ref}
-      className="ui-landing-scene ui-landing-overload"
-      role="img"
-      aria-label={label}
-      data-gathered={beat === OVERLOAD_BEAT.GATHERED ? "true" : undefined}
-    >
-      <div className="ui-landing-overload-stage" inert>
-        <LooseWindows />
-        <div className="ui-landing-overload-workspace">
-          <div ref={fit.ref} className="ui-landing-window-fit" style={fit.style}>
-            <div className="ui-landing-overload-screen">{workspace}</div>
-          </div>
-        </div>
-      </div>
+            <feGaussianBlur stdDeviation="12" />
+          </filter>
+        </defs>
+        <g className="ui-landing-overload-windows">
+          {OVERLOAD_WINDOWS.map((place) => (
+            <BrowserWindow key={place.id} place={place} paint={paint} />
+          ))}
+        </g>
+      </svg>
     </div>
   );
 }

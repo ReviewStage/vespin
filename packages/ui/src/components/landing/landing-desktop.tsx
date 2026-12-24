@@ -175,12 +175,8 @@ const LandingCastContext = createContext<LandingCast>(OWN_CAST);
 
 export const LandingCastProvider = LandingCastContext.Provider;
 
-export function useLandingCast(): LandingCast {
-  return useContext(LandingCastContext);
-}
-
 export function useLandingMember(): LandingPerson {
-  return useLandingCast().member;
+  return useContext(LandingCastContext).member;
 }
 
 export function WorkspaceFace({ size }: { size: AvatarSize }): React.JSX.Element {

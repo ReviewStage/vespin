@@ -813,16 +813,7 @@ function DesktopChief(): React.JSX.Element {
 }
 
 function OverloadScene(): React.JSX.Element {
-  return (
-    <LandingOverload
-      label={`Scattered terminals, pull request tabs, and chat windows collapse into one ${PRODUCT_NAME} workspace`}
-      workspace={
-        <div className="ui-landing-desktop" {...DESKTOP_SURFACE}>
-          <DesktopChief />
-        </div>
-      }
-    />
-  );
+  return <LandingOverload label="Three overlapping browser windows" />;
 }
 
 function PhonePlaces(): React.JSX.Element {
