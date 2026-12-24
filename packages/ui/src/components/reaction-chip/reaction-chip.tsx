@@ -1,10 +1,11 @@
 import { formatCount } from "@repo/features/number-format";
 import { andListParts } from "@repo/features/words";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { Badge } from "../badge/badge.js";
 import { CHIP_LOOK, CHIP_SIZE, Chip } from "../chip/chip.js";
 import { HoverCard, HoverCardHead } from "../hover-card/hover-card.js";
 import { GAP, Inline, LAYOUT_ELEMENT } from "../layout/layout.js";
+import { RollingNumber } from "../rolling-number/rolling-number.js";
 import { Tooltip } from "../tooltip/hint.js";
 
 const REACTIONS_WORDS = "Reactions";
@@ -55,6 +56,23 @@ function ReactionCard({ words }: { words: ReactionCardWords }): React.JSX.Elemen
   );
 }
 
+function ReactionEmoji({ emoji, reacted }: { emoji: string; reacted: boolean }): React.JSX.Element {
+  const [shown, setShown] = useState({ reacted, turn: 0 });
+
+  if (reacted !== shown.reacted) setShown({ reacted, turn: shown.turn + 1 });
+
+  return (
+    <span
+      key={shown.turn}
+      className="ui-reaction-emoji inline-block font-emoji"
+      data-pop={shown.turn > 0 ? "" : undefined}
+      aria-hidden="true"
+    >
+      {emoji}
+    </span>
+  );
+}
+
 export function ReactionChip({
   emoji,
   count,
@@ -67,11 +85,9 @@ export function ReactionChip({
 }: ReactionChipProps): React.JSX.Element {
   const face = (
     <>
-      <span className="font-emoji" aria-hidden="true">
-        {emoji}
-      </span>
-      <span className="tabular-nums" aria-hidden="true">
-        {formatCount(count)}
+      <ReactionEmoji emoji={emoji} reacted={reacted} />
+      <span aria-hidden="true">
+        <RollingNumber value={count} text={formatCount(count)} />
       </span>
     </>
   );

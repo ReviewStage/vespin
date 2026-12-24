@@ -49,6 +49,7 @@
 @import "./components/over-pane/over-pane.css";
 @import "./components/page-header/page-header.css";
 @import "./components/hold-press/hold-press.css";
+@import "./components/reaction-chip/reaction-chip.css";
 @import "./components/rolling-number/rolling-number.css";
 @import "./components/port-table/port-table.css";
 @import "./components/prose/prose.css";

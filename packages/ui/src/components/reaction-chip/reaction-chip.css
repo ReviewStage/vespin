@@ -1,0 +1,11 @@
+@layer components {
+  .ui-reaction-emoji[data-pop] {
+    animation: ui-reaction-emoji-pop var(--ui-duration-fast) var(--ui-spring-fast) backwards;
+  }
+
+  @keyframes ui-reaction-emoji-pop {
+    from {
+      transform: scale(0.6);
+    }
+  }
+}
