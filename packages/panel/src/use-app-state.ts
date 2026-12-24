@@ -56,7 +56,6 @@ export {
   selectPoolThread,
   selectPortForwarding,
   selectRefusedAgents,
-  selectRepositoryList,
   selectRun,
   selectSessionReplay,
   selectSharesUsageData,

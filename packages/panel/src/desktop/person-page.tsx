@@ -85,7 +85,7 @@ import { land } from "@repo/ui/landed";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { changesTab } from "@repo/ui/tab-strip-model";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { ChartColumnIcon, MailIcon, UsersIcon } from "lucide-react";
 import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ACTOR_SIZE, ActorMark, YouBadge } from "../actor-ref.js";
@@ -95,12 +95,7 @@ import { LinkWorkspaceProvider, linkItems } from "../copy-link-item.js";
 import { readFailedShown, unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { focusSeek } from "../focus-seek.js";
-import {
-  personMachinesQuery,
-  personMachinesRetryMutation,
-  personPageQuery,
-  useHeld,
-} from "../live-reads.js";
+import { personMachinesQuery, personPageQuery, useHeld, useLiveRead } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
 import { useOpenSettings } from "../open-settings.js";
@@ -665,13 +660,11 @@ interface PersonMachines {
 }
 
 function usePersonMachines(workspaceId: string | undefined, userId: string): PersonMachines {
-  const held = useHeld(personMachinesQuery(workspaceId, userId));
-  const { mutate: retryHeld } = useMutation(personMachinesRetryMutation());
+  const { held, retry: onRetry } = useLiveRead(personMachinesQuery(workspaceId, userId));
   const none = { machines: [], reading: false, failed: false, onRetry: () => undefined };
 
   if (workspaceId === undefined) return none;
   const machines = heldValue(held);
-  const onRetry = () => retryHeld({ workspaceId, userId });
 
   if (machines !== undefined) return { ...none, machines, onRetry };
 

@@ -39,6 +39,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TranscriptReader } from "@repo/features/transcript-copy";
 import { ACT_KIND } from "@repo/host/acts";
 import type { PortActPayload } from "@repo/host/contract";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import type { TaskListCollections } from "@repo/host/task-list-following";
 import { listenToGroups, type RowHeard, rowKeysInGroup } from "@repo/host/task-list-row-readers";
 import { STATUS_TONE } from "@repo/ui";
@@ -54,7 +55,7 @@ import {
 } from "@tanstack/react-query";
 import { Duration, Effect } from "effect";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { useOfferedModels } from "../account-choices.js";
+import { useOfferedModels, useOfferedModelsQuery } from "../account-choices.js";
 import {
   type ActedResult,
   type ActResult,
@@ -74,7 +75,7 @@ import {
   useNewAgentDraft,
 } from "../composer-drafts.js";
 import type { ShownFailure } from "../failure-report.js";
-import { modelsRetryMutation } from "../live-reads.js";
+import { retryLiveRead } from "../live-reads.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import type { RenameTerms } from "../rename-write.js";
@@ -1032,7 +1033,12 @@ export function useAgents(input: {
 
   const archiving = useIsMutating({ mutationKey: [ROW_WRITE.AGENT_ARCHIVE.kind] }) > 0;
   const mintKey = input.mintKey ?? (() => crypto.randomUUID());
-  const offered = useOfferedModels();
+  const { held: offered } = useOfferedModels();
+  const modelsQuery = useOfferedModelsQuery();
+  const modelsAsked = useRef(modelsQuery);
+  modelsAsked.current = modelsQuery;
+  const offeredModels = heldValue(offered);
+  const offeredFailed = offered.standing === HELD_STANDING.NEVER_FAILED;
 
   const [modelsRead, setModelsRead] = useState<ModelsRead>({
     state: MODELS_READ.UNREAD,
@@ -1152,7 +1158,6 @@ export function useAgents(input: {
   }, []);
 
   const [modelsLanded, setModelsLanded] = useState(0);
-  const { mutateAsync: retryModels } = useMutationCalls(modelsRetryMutation());
   const stopModelsRead = useRef<(() => void) | undefined>(undefined);
 
   useEffect(() => () => stopModelsRead.current?.(), []);
@@ -1167,7 +1172,7 @@ export function useAgents(input: {
       Effect.all(
         [
           Effect.promise(() =>
-            retryModels().then(
+            retryLiveRead(modelsAsked.current).then(
               () => true,
               () => false,
             ),
@@ -1187,14 +1192,14 @@ export function useAgents(input: {
         { concurrency: "unbounded", discard: true },
       ),
     );
-  }, [retryModels, settleModels]);
+  }, [settleModels]);
 
   useEffect(() => {
     if (modelsLanded === 0) return;
 
-    if (offered.data !== undefined) settleModels(modelsLanded, MODELS_READ.READ);
-    else if (offered.isError) settleModels(modelsLanded, MODELS_READ.FAILED);
-  }, [modelsLanded, offered.data, offered.isError, settleModels]);
+    if (offeredModels !== undefined) settleModels(modelsLanded, MODELS_READ.READ);
+    else if (offeredFailed) settleModels(modelsLanded, MODELS_READ.FAILED);
+  }, [modelsLanded, offeredModels, offeredFailed, settleModels]);
 
   const askStart = (
     on: string,
@@ -1963,10 +1968,10 @@ export function useAgents(input: {
     startFork: steadyStartFork,
     startBlank: steadyStartBlank,
     onRetryList,
-    models: offered.data?.models,
-    modelsFailed: offered.isError || modelsRead.state === MODELS_READ.FAILED,
-    macs: offered.data === undefined ? undefined : (offered.data.macs ?? []),
-    teammateMacs: offered.data?.teammateMacs,
+    models: offeredModels?.models,
+    modelsFailed: offeredFailed || modelsRead.state === MODELS_READ.FAILED,
+    macs: offeredModels === undefined ? undefined : (offeredModels.macs ?? []),
+    teammateMacs: offeredModels?.teammateMacs,
     readModels,
     continueAgent: taskId === undefined ? undefined : steadyContinueAgent,
     start: {

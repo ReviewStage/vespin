@@ -10,6 +10,7 @@ import { countWords, loadingWords, orList } from "@repo/features/words";
 import { managesAs } from "@repo/features/workspace-role";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import { EVERY_WORKSPACE } from "@repo/host/app-state";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
 import {
   AVATAR_SIZE,
@@ -38,18 +39,12 @@ import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import type { ChangeMessage } from "@tanstack/react-db";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { failureShown } from "../failure-report.js";
-import {
-  repositoryListsQuery,
-  repositoryListsRetryMutation,
-  repositoryScope,
-  workspaceMembersQuery,
-} from "../live-reads.js";
+import { repositoryListsQuery, useLiveRead, workspaceMembersQuery } from "../live-reads.js";
 import { useOpenSettings } from "../open-settings.js";
 import { useTaskMovesWhile } from "../task-list-collections.js";
-import { selectRepositoryList, useAppStateSlice } from "../use-app-state.js";
 
 const NO_RECENT: readonly string[] = [];
 
@@ -314,20 +309,13 @@ function useRepositoryListing(
   const { chooser, onUnreached, onListed, onClear, value } = props;
   const openSettings = useOpenSettings();
   const scope = chooser.scope ?? EVERY_WORKSPACE;
-  const list = useQuery(repositoryListsQuery(scope));
-  const retry = useMutation(repositoryListsRetryMutation());
+  const { held, retry } = useLiveRead(repositoryListsQuery(scope));
+  const listed = heldValue(held);
+  const live = held.standing === HELD_STANDING.LIVE ? held.value : undefined;
 
-  const keptSelect = useMemo(() => {
-    const read = selectRepositoryList(scope);
+  const failure =
+    held.standing === HELD_STANDING.NEVER_FAILED ? TASK_CALL_FAILURE.UNANSWERED : undefined;
 
-    return (state: Parameters<typeof read>[0]) => read(state)?.kept === true;
-  }, [scope]);
-
-  const kept = useAppStateSlice(keptSelect) ?? false;
-
-  const listed = list.data;
-  const live = kept ? undefined : listed;
-  const failure = list.isError ? TASK_CALL_FAILURE.UNANSWERED : undefined;
   const unreached = value !== null && live !== undefined && !listedIn(live.repositories, value);
   useEffect(() => {
     if (unreached) onUnreached?.();
@@ -396,7 +384,7 @@ function useRepositoryListing(
     failure !== undefined ? (
       <ErrorState
         failure={failureShown({ surface: FAILURE_SURFACE.REPOSITORIES_READ, cause: failure })}
-        onRetry={() => retry.mutate(repositoryScope(scope))}
+        onRetry={retry}
       >
         {repositoryFailureNote(failure)}
       </ErrorState>

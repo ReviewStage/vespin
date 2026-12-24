@@ -33,18 +33,13 @@ import {
   hashKey,
   type QueryClient,
   queryOptions,
-  useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { useAccountPreferencesQuery } from "../account-choices.js";
 import { type PresenceBook, presenceStanding, useDevicePresence } from "../device-presence.js";
-import {
-  type accountPreferencesQuery,
-  accountPreferencesRetryMutation,
-  useHeld,
-} from "../live-reads.js";
+import { type accountPreferencesQuery, useLiveRead } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { Picker } from "../settings/picker-row.js";
@@ -212,11 +207,10 @@ interface LastPick {
 
 function useLastPick(): LastPick {
   const preferencesRead = useAccountPreferencesQuery();
-  const preferences = useHeld(preferencesRead);
+  const { held: preferences, retry } = useLiveRead(preferencesRead);
   const account = accountRow(heldValue(preferences)?.runsOn);
   const queries = useQueryClient();
   const mine = useQuery(windowPickQuery).data;
-  const { mutate: retry } = useMutation(accountPreferencesRetryMutation());
 
   const choose = useCallback(
     (row: string) => {
@@ -234,7 +228,7 @@ function useLastPick(): LastPick {
     choose,
     unread: preferences.standing === HELD_STANDING.NEVER || failed,
     failed,
-    retry: () => retry(),
+    retry,
   };
 }
 

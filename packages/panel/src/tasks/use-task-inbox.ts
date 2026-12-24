@@ -80,12 +80,7 @@ import {
   useThreadPicksStandings,
   withoutPicks,
 } from "../composer-drafts.js";
-import {
-  holderInboxQuery,
-  holderInboxRetryMutation,
-  inboxItemsRetryMutation,
-  useHeld,
-} from "../live-reads.js";
+import { holderInboxQuery, useLiveRead } from "../live-reads.js";
 import type { PictureReader } from "../picture-query.js";
 import { usePoolRows } from "../pool-rows.js";
 import { useSendQueue } from "../send-queue.js";
@@ -97,7 +92,7 @@ import { undeliveredReplies } from "./inbox-undelivered.js";
 import { pendingOf } from "./item-thread-rows.js";
 import { type HeldUpdate, heldUpdateOver } from "./refused-send.js";
 import { sentAttachments, useMessagesFromDevice } from "./thread-rows.js";
-import { INBOX_ITEMS_REACH, useInboxItems } from "./use-inbox-items.js";
+import { INBOX_ITEMS_REACH, retryInboxItems, useInboxItems } from "./use-inbox-items.js";
 
 const NOT_SENDING: ReadonlySet<string> = new Set();
 
@@ -542,17 +537,16 @@ export function useHeldTaskInbox(input: {
   const active = shown && taskId !== undefined && readable;
   const holderKey = active ? { kind: INBOX_SCOPE_KIND.TASK, id: taskId } : undefined;
   const holder = useQuery(holderInboxQuery(holderKey));
-  const holderKept = useHeld(holderInboxQuery(holderKey)).standing === HELD_STANDING.KEPT;
-  const { mutate: retryHolder } = useMutation(holderInboxRetryMutation());
+  const { held: holderHeld, retry: retryHolder } = useLiveRead(holderInboxQuery(holderKey));
+  const holderKept = holderHeld.standing === HELD_STANDING.KEPT;
   const holderId = holderKey?.id;
 
-  const { mutate: retryFeed } = useMutation(inboxItemsRetryMutation());
   const feedHolds = agentId !== undefined;
 
   const onRetry = useCallback(() => {
-    if (holderId !== undefined) retryHolder({ kind: INBOX_SCOPE_KIND.TASK, id: holderId });
-    else if (feedHolds) retryFeed();
-  }, [retryHolder, holderId, feedHolds, retryFeed]);
+    if (holderId !== undefined) void retryHolder();
+    else if (feedHolds) retryInboxItems();
+  }, [retryHolder, holderId, feedHolds]);
 
   const feed = useInboxItems(INBOX_ITEMS_REACH.WHOLE);
   const fed = fedItemsOf(heldValue(feed), taskId, agentId);

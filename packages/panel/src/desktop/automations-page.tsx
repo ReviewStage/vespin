@@ -46,6 +46,7 @@ import { loadingWords } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { type Experiment, experimentOn, INTRO } from "@repo/settings";
 import {
   BackButton,
@@ -95,7 +96,7 @@ import { DRAFT_PLACE, useDraftWriter } from "../composer-drafts.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
-import { workspaceIntegrationsQuery, workspaceIntegrationsRetryMutation } from "../live-reads.js";
+import { useLiveRead, workspaceIntegrationsQuery } from "../live-reads.js";
 import { MemberDirectory } from "../member-directory.js";
 import { PageIntro } from "../page-intro.js";
 import { useAutomationsDoor } from "../places/routed-doors.js";
@@ -914,16 +915,11 @@ const SENTRY_UNREAD: SentryOffer = {
 
 function useWorkspaceSentry(workspaceId: string | undefined): SentryOffer {
   const installSentry = useMutation(actMutation(ACT_KIND.WORKSPACE_SENTRY_INSTALL));
-  const integrations = useQuery(workspaceIntegrationsQuery(workspaceId));
-  const { mutate: retryIntegrations } = useMutation(workspaceIntegrationsRetryMutation());
-  const read = integrations.data?.sentry;
-  const failed = read === undefined && integrations.isError;
+  const { held, retry } = useLiveRead(workspaceIntegrationsQuery(workspaceId));
+  const read = heldValue(held)?.sentry;
+  const failed = held.standing === HELD_STANDING.NEVER_FAILED;
   const installing = installSentry.isPending;
   const refusal = installSentry.error?.message;
-
-  const retry = () => {
-    if (workspaceId !== undefined) retryIntegrations({ workspaceId });
-  };
 
   const onInstall = () => {
     if (installing || workspaceId === undefined) return;

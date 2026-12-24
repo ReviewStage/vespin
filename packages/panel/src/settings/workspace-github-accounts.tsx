@@ -7,16 +7,12 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { githubAccountPictureUrl } from "@repo/features/tasks-model";
 import { countWords, loadingWords, readFailedWords, TERM } from "@repo/features/words";
 import type { WorkspaceGithubInstallation } from "@repo/features/workspace-wire";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { ANNOUNCE, type RepositoryLineEntry, RepositoryLines, SettingsRowMark } from "@repo/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { TILE_SIZE, WorkspaceTile } from "../desktop/workspace-tile.js";
-import {
-  repositoryListsQuery,
-  repositoryListsRetryMutation,
-  repositoryScope,
-} from "../live-reads.js";
+import { repositoryListsQuery, useLiveRead } from "../live-reads.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { ReadFailed } from "./marks.js";
@@ -153,10 +149,9 @@ function ListedAccountRows({
   workspaceId: string;
   connections: readonly ShownConnection[];
 }): React.JSX.Element {
-  const list = useQuery(repositoryListsQuery(workspaceId));
-  const retry = useMutation(repositoryListsRetryMutation());
-  const answer = list.data;
-  const failed = answer === undefined && list.isError;
+  const { held, retry } = useLiveRead(repositoryListsQuery(workspaceId));
+  const answer = heldValue(held);
+  const failed = held.standing === HELD_STANDING.NEVER_FAILED;
   const reading = answer === undefined && !failed;
   useAnnounceShown(ANNOUNCE.POLITE, reading ? WORDS.READING : "");
 
@@ -183,8 +178,8 @@ function ListedAccountRows({
         <ReadFailed
           line={WORDS.NOT_READ}
           surface={FAILURE_SURFACE.WORKSPACE_REPOSITORIES_READ}
-          error={list.error}
-          onRetry={() => retry.mutate(repositoryScope(workspaceId))}
+          error={held}
+          onRetry={retry}
         />
       ) : null}
     </>

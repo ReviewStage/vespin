@@ -20,6 +20,7 @@ import { managesWorkspace } from "@repo/features/workspace-role";
 import { WORKSPACE_READ_FAILED } from "@repo/features/workspace-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import type { SettingsSubPage } from "@repo/settings/settings-views";
 import {
   BUTTON_VARIANT,
@@ -36,12 +37,12 @@ import {
 import { ExternalLinkIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
-import { workspaceIntegrationsQuery, workspaceIntegrationsRetryMutation } from "../live-reads.js";
+import { useLiveRead, workspaceIntegrationsQuery } from "../live-reads.js";
 import { HeldElsewhereNotices } from "../onboarding/setup-github.js";
 import { useRefusalToast } from "./instant-writes.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
@@ -247,14 +248,13 @@ function GitHubPage({ workspace }: { workspace: Workspace }): React.JSX.Element 
 }
 
 function useIntegrationsRead(workspace: Workspace) {
-  const read = useQuery(workspaceIntegrationsQuery(workspace.id));
-  const retry = useMutation(workspaceIntegrationsRetryMutation());
+  const { held, retry } = useLiveRead(workspaceIntegrationsQuery(workspace.id));
 
   return {
-    data: read.data,
-    failed: read.isError,
-    error: read.error,
-    retry: () => retry.mutate({ workspaceId: workspace.id }),
+    data: heldValue(held),
+    failed: held.standing === HELD_STANDING.NEVER_FAILED,
+    error: held,
+    retry,
   };
 }
 

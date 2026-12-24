@@ -31,6 +31,7 @@ import {
 } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
@@ -81,7 +82,7 @@ import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { VIRTUAL_ROWS_ANCHOR, VirtualRows } from "@repo/ui/virtual-rows";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import { mutationOptions, useMutation, useQuery } from "@tanstack/react-query";
+import { mutationOptions, useMutation } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { type RefObject, useId, useMemo, useRef, useState } from "react";
 import { actFailureWords, sendAct } from "../act.js";
@@ -93,7 +94,7 @@ import { useCopyToast } from "../copy-feedback.js";
 import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { confirmFailure } from "../failure-report.js";
-import { memoriesQuery, memoriesRetryMutation } from "../live-reads.js";
+import { memoriesQuery, useLiveRead } from "../live-reads.js";
 import { MarkdownMessage } from "../markdown-message.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
 import { useHandedWords } from "../tasks/box-words.js";
@@ -990,8 +991,8 @@ export function MemorySection({
 }): React.JSX.Element {
   const workspaceId = workspace?.id;
   const managerId = scope.kind === MEMORY_SCOPE.MANAGER ? scope.managerId : undefined;
-  const memories = useQuery(memoriesQuery(signedIn ? workspaceId : undefined, managerId));
-  const retryMemories = useMutation(memoriesRetryMutation());
+  const { held, retry } = useLiveRead(memoriesQuery(signedIn ? workspaceId : undefined, managerId));
+  const memories = heldValue(held);
 
   if (!signedIn) return <SettingsLine>{PAGE_LINE.SIGNED_OUT}</SettingsLine>;
 
@@ -1008,26 +1009,26 @@ export function MemorySection({
     );
   }
 
-  return memories.data !== undefined ? (
+  return memories !== undefined ? (
     <MemberDirectory workspace={workspace} readerId={readerId}>
       <ReplayPrivate>
         <MemoryList
           key={workspace.id}
           readerId={readerId}
-          memories={memories.data}
+          memories={memories}
           scope={scope}
           place={placeOf(workspace.id, scope)}
           workspaceStep={workspace.slug ?? workspace.id}
         />
       </ReplayPrivate>
     </MemberDirectory>
-  ) : memories.isError ? (
+  ) : held.standing === HELD_STANDING.NEVER_FAILED ? (
     <ReadFailed
       line={PAGE_LINE.FAILED}
       surface={FAILURE_SURFACE.MEMORIES_READ}
-      error={memories.error}
+      error={held}
       about={{ workspaceId: workspace.id }}
-      onRetry={() => retryMemories.mutate(placeOf(workspace.id, scope))}
+      onRetry={retry}
     />
   ) : (
     <MemoriesSkeleton label={READING_LABEL.MEMORY} />

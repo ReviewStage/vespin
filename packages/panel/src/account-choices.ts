@@ -1,16 +1,11 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { agentDefaultOf } from "@repo/features/account-preferences-live";
 import type { ModelChoice } from "@repo/features/models-wire";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { useQuery } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useRef } from "react";
 import { useKeptChoice } from "./desktop/chosen-workspace.js";
-import {
-  accountPreferencesQuery,
-  accountPreferencesRetryMutation,
-  hostsQuery,
-  modelsQuery,
-  modelsRetryMutation,
-} from "./live-reads.js";
+import { accountPreferencesQuery, hostsQuery, modelsQuery, useLiveRead } from "./live-reads.js";
 import { selectAccount, selectListedTasks, useAppStateSlice } from "./use-app-state.js";
 
 export interface DrawnAgentDefault {
@@ -47,9 +42,11 @@ function sameHosts(one: readonly string[], other: readonly string[]): boolean {
   return one.length === other.length && one.every((id, at) => id === other[at]);
 }
 
-function useModelsFollowHosts(accountId: string | undefined): void {
+function useModelsFollowHosts(
+  accountId: string | undefined,
+  readModels: () => Promise<void>,
+): void {
   const hosts = useQuery(hostsQuery(accountId)).data?.hosts;
-  const { mutate: askAgain } = useMutation(modelsRetryMutation());
   const seen = useRef<readonly string[] | undefined>(undefined);
   useEffect(() => {
     if (hosts === undefined) return;
@@ -62,37 +59,47 @@ function useModelsFollowHosts(accountId: string | undefined): void {
     const before = seen.current;
     seen.current = ids;
 
-    if (before !== undefined && !sameHosts(before, ids)) askAgain();
-  }, [hosts, askAgain]);
+    if (before !== undefined && !sameHosts(before, ids)) void readModels();
+  }, [hosts, readModels]);
+}
+
+export function useOfferedModelsQuery() {
+  return modelsQuery(useAccountKey(), usePreferencesWorkspace());
 }
 
 export function useOfferedModels(drawing = true) {
   const accountId = useAccountKey();
   const held = drawing ? accountId : undefined;
-  useModelsFollowHosts(held);
+  const models = useLiveRead(modelsQuery(held, usePreferencesWorkspace()));
+  useModelsFollowHosts(held, models.retry);
 
-  return useQuery(modelsQuery(held, usePreferencesWorkspace()));
+  return models;
 }
 
 export function useAgentDefault(): DrawnAgentDefault {
-  const preferences = useAccountPreferences();
-  const models = useOfferedModels();
-  const { mutateAsync: retryPreferences } = useMutation(accountPreferencesRetryMutation());
-  const { mutateAsync: retryModels } = useMutation(modelsRetryMutation());
+  const { held: preferences, retry: retryPreferences } = useLiveRead(useAccountPreferencesQuery());
+  const { held: models, retry: retryModels } = useOfferedModels();
+  const kept = heldValue(preferences);
+  const rows = heldValue(models);
 
-  const read = models.isError
-    ? { failed: true as const }
-    : models.data === undefined
-      ? {}
-      : { rows: models.data };
+  const read =
+    models.standing === HELD_STANDING.NEVER_FAILED
+      ? { failed: true as const }
+      : rows === undefined
+        ? {}
+        : { rows };
 
-  const choice =
-    preferences.data === undefined ? undefined : agentDefaultOf(preferences.data.agent, read);
+  const choice = kept === undefined ? undefined : agentDefaultOf(kept.agent, read);
 
   const retry = useCallback(
-    () => Promise.allSettled([retryPreferences(), retryModels()]).then(() => undefined),
+    () => Promise.all([retryPreferences(), retryModels()]).then(() => undefined),
     [retryPreferences, retryModels],
   );
 
-  return { choice, failed: preferences.isError, error: preferences.error, retry };
+  return {
+    choice,
+    failed: preferences.standing === HELD_STANDING.NEVER_FAILED,
+    error: preferences,
+    retry,
+  };
 }

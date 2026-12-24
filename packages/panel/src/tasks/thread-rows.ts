@@ -27,8 +27,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ActResult } from "../act.js";
 import { actMutation } from "../act-mutations.js";
-import { poolRowsRetryMutation, poolThreadRetryMutation } from "../live-reads.js";
-import { usePoolRows, usePoolThreadRows } from "../pool-rows.js";
+import { usePoolRowsRead, usePoolThreadRows } from "../pool-rows.js";
 import { beginSurfaceOpen, endSurfaceOpen, type SurfaceOpening } from "../surface-open-span.js";
 import { selectSyncApplied, useAppStateSlice } from "../use-app-state.js";
 
@@ -284,14 +283,9 @@ export function useThreadRows<Ask extends OlderAsk>(
   index: MessagesIndex,
   value: string | undefined,
 ): ThreadRows<Ask> {
-  const window = usePoolRows(POOL_KIND.MESSAGE, index, value);
-  const { mutate: reread } = useMutation(poolRowsRetryMutation());
+  const { window, retry } = usePoolRowsRead(POOL_KIND.MESSAGE, index, value);
   const olderRead = useMutation(actMutation(ACT_KIND.POOL_ROWS_OLDER));
   const { mutate: readEarlier } = olderRead;
-
-  const retry = useCallback(() => {
-    if (value !== undefined) reread({ kind: POOL_KIND.MESSAGE, index, value });
-  }, [reread, index, value]);
 
   const readOlder = useCallback(
     (answered: (more: boolean) => void) => {
@@ -311,14 +305,9 @@ export function usePoolThread<Ask extends OlderAsk>(
   agentId: string,
   root: string | undefined,
 ): ThreadRows<Ask> {
-  const window = usePoolThreadRows(agentId, root);
-  const { mutate: reread } = useMutation(poolThreadRetryMutation());
+  const { window, retry } = usePoolThreadRows(agentId, root);
   const olderRead = useMutation(actMutation(ACT_KIND.POOL_THREAD_OLDER));
   const { mutate: readEarlier } = olderRead;
-
-  const retry = useCallback(() => {
-    if (root !== undefined) reread({ agentId, root });
-  }, [reread, agentId, root]);
 
   const readOlder = useCallback(
     (answered: (more: boolean) => void) => {
