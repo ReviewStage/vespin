@@ -1,9 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
+import { listWorkspaces } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
+import { dateTimeSchema } from "@repo/features/date-mention";
 import { inboxRowOf, threadNeedsReader } from "@repo/features/inbox-digest";
 import {
+  INBOX_ASK,
+  INBOX_BOUNDS,
   INBOX_MESSAGE_AUTHOR,
   INBOX_REPLY,
   INBOX_STATUS,
@@ -12,16 +16,25 @@ import {
   type InboxMessage,
   inboxAnswerHeard,
   inboxAnswersReply,
+  inboxAnswersSchema,
+  inboxStartRequestSchema,
   inboxStartTitle,
   inboxWaitsOn,
   openAskOf,
 } from "@repo/features/inbox-wire";
+import { LATER_FILTER } from "@repo/features/later-model";
 import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
-import { Clock, Effect, Option } from "effect";
+import { describeWire } from "@repo/wire/effect";
+import { Clock, Effect, Option, Schema } from "effect";
 import { agentToolRejected, orStoreRefusal } from "../agents/agent-tools.js";
 import { memberWriterOf, settledMessages, threadLineOf } from "../agents/coder-host/inbox.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
-import { ACTION_RESULT_STATUS, HOSTED_API_ERROR, type WireRecord } from "../core.js";
+import {
+  ACTION_RESULT_STATUS,
+  HOSTED_API_ERROR,
+  type WireRecord,
+  wireUuidSchema,
+} from "../core.js";
 import type { HostedRefusal } from "../http/http-effect.js";
 import {
   acknowledgeAsMember,
@@ -42,6 +55,23 @@ import {
 } from "../inbox/inbox-store.js";
 import { markInboxAndThreadsRead } from "../inbox/manager-threads.js";
 import { settledTaskRefusal } from "../tasks/task-finish.js";
+import { readAcrossWorkspaces } from "./across-workspaces.js";
+import { AdmittedMember } from "./admission.js";
+import { AgentIdInputSchema } from "./agents.js";
+import { listLaterAsMember, remindMessageAsMember, saveMessageAsMember } from "./later.js";
+import {
+  ACROSS_WORKSPACES_REFUSAL,
+  ADDITIVE,
+  acrossWorkspacesWords,
+  asMemberInWorkspace,
+  DESTRUCTIVE,
+  IDEMPOTENT_CHANGE,
+  inListedWorkspace,
+  memberMcpTool,
+  READ_ONLY,
+  WORKSPACE_INPUT,
+  WORKSPACE_SLUG,
+} from "./tool.js";
 
 const MEMBER_INBOX_TOOL = {
   READ: MEMBER_MCP_TOOL.READ_INBOX,
@@ -206,7 +236,7 @@ function unmarkedAs(refusal: HostedRefusal): WireRecord {
   );
 }
 
-export const MEMBER_INBOX_BOUNDS = {
+const MEMBER_INBOX_BOUNDS = {
   THREADS_PAGE: 50,
   THREAD_CHARS: 60_000,
 } as const;
@@ -258,7 +288,7 @@ function listedOf(items: readonly InboxItem[], userId: string, asked: MemberInbo
   );
 }
 
-export function readMemberInbox(userId: string, workspaceId: string, asked: MemberInboxAsked) {
+function readMemberInbox(userId: string, workspaceId: string, asked: MemberInboxAsked) {
   return orStoreRefusal(
     Effect.gen(function* () {
       const items = yield* workspaceInboxItems(userId, workspaceId);
@@ -312,7 +342,7 @@ function boundedMessages(
   return kept;
 }
 
-export function readMemberThread(
+function readMemberThread(
   userId: string,
   workspaceIds: readonly string[],
   asked: { readonly threadId: string; readonly before?: string | undefined },
@@ -383,7 +413,7 @@ export function readMemberThread(
   );
 }
 
-export function answerAskAsMember(
+function answerAskAsMember(
   userId: string,
   asked: { readonly threadId: string; readonly note: string; readonly answers: InboxAnswers },
 ) {
@@ -415,7 +445,7 @@ export function answerAskAsMember(
   return unlessUnreachable(userId, threadAgent(userId, asked.threadId, always, wakes), answered);
 }
 
-export function acknowledgeThreadAsMember(
+function acknowledgeThreadAsMember(
   userId: string,
   asked: { readonly threadId: string; readonly revision: number },
 ) {
@@ -441,7 +471,7 @@ export function acknowledgeThreadAsMember(
   );
 }
 
-export function replyAsMember(
+function replyAsMember(
   userId: string,
   asked: { readonly threadId: string; readonly text: string },
 ) {
@@ -455,7 +485,7 @@ export function replyAsMember(
   return unlessUnreachable(userId, threadAgent(userId, asked.threadId, always, always), replied);
 }
 
-export function closeThreadAsMember(
+function closeThreadAsMember(
   userId: string,
   asked: { readonly threadId: string; readonly revision: number },
 ) {
@@ -475,7 +505,7 @@ export function closeThreadAsMember(
   );
 }
 
-export function startThreadAsMember(
+function startThreadAsMember(
   userId: string,
   asked: { readonly agentId: string; readonly title?: string; readonly text: string },
 ) {
@@ -506,7 +536,7 @@ export function startThreadAsMember(
   );
 }
 
-export function markThreadReadAsMember(
+function markThreadReadAsMember(
   userId: string,
   asked: { readonly threadId: string; readonly read: boolean },
 ) {
@@ -522,7 +552,7 @@ export function markThreadReadAsMember(
   );
 }
 
-export function markInboxReadAsMember(userId: string, workspaceId: string) {
+function markInboxReadAsMember(userId: string, workspaceId: string) {
   return orStoreRefusal(
     Effect.map(
       markInboxAndThreadsRead(userId, workspaceId),
@@ -531,7 +561,7 @@ export function markInboxReadAsMember(userId: string, workspaceId: string) {
   );
 }
 
-export function remindThreadAsMember(
+function remindThreadAsMember(
   userId: string,
   asked: { readonly threadId: string; readonly at: number | null },
 ) {
@@ -553,3 +583,465 @@ export function remindThreadAsMember(
       : set,
   );
 }
+
+const THREAD_ID = describeWire(
+  wireUuidSchema,
+  `The thread's id, from ${MEMBER_MCP_TOOL.READ_INBOX}.`,
+);
+
+const READ_INBOX_REFUSAL = {
+  BEFORE_WITHOUT_THREAD:
+    "Not read: before pages one thread's messages, so name its threadId with it, and before only as a page's older answered it.",
+} as const;
+
+const ReadInboxInputSchema = Schema.Struct({
+  workspace: Schema.optionalKey(
+    describeWire(
+      WORKSPACE_SLUG,
+      "The workspace's slug; leave " +
+        "it out to list every workspace the member belongs to in one answer, or to read a " +
+        "threadId in whichever of them it stands.",
+    ),
+  ),
+  threadId: Schema.optionalKey(
+    describeWire(
+      wireUuidSchema,
+      "One thread to read in full, by its id as a list answered it; leave it out to list " +
+        "threads.",
+    ),
+  ),
+  before: Schema.optionalKey(
+    describeWire(
+      wireUuidSchema,
+      "With threadId, the older a page of its messages answered, to read the page before it; " +
+        "leave it out for the latest.",
+    ),
+  ),
+  waitingOnMe: Schema.optionalKey(
+    describeWire(
+      Schema.Boolean,
+      "true for only the open asks that wait on the member (waitsOnMember); leave it out for " +
+        "every open thread.",
+    ),
+  ),
+  settled: Schema.optionalKey(
+    describeWire(
+      Schema.Boolean,
+      `true to list the latest ${INBOX_BOUNDS.MAX_SETTLED_TOLD} settled threads after the open ` +
+        "ones; leave it out for open threads alone.",
+    ),
+  ),
+  offset: Schema.optionalKey(
+    describeWire(
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+      "How many of the listed threads to pass over: the nextOffset an earlier list answered, to " +
+        "read the next page; leave it out for the first.",
+    ),
+  ),
+});
+
+export const READ_INBOX_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.READ_INBOX,
+  description:
+    "Read what waits on the member you act for in a workspace's inbox, where its coding agents " +
+    "and Managers ask them things in threads. It lists the open threads they may read, " +
+    "whichever member's agent posted them: those whose ask waits on the member first, then every other open ask, " +
+    "then the open notices, each the latest changed first; waitingOnMe true keeps only the asks " +
+    `waiting on the member, and settled true adds the latest ${INBOX_BOUNDS.MAX_SETTLED_TOLD} ` +
+    `settled. It lists at most ${MEMBER_INBOX_BOUNDS.THREADS_PAGE} a page, with nextOffset ` +
+    "where more stand, which offset reads the next page by. Each thread has its id, which the " +
+    "other inbox tools take, its title, where it stands " +
+    `(${Object.values(INBOX_STATUS).join(", ")}) and its revision, the agent that posted it ` +
+    "(agentId, and agentTitle, how the member sees it named), who an open thread waits on by " +
+    "name and whether its open ask waits on the member now (waitsOnMember), whether it is unread for " +
+    "them, the type of its open ask where it holds one, and when it last changed " +
+    "(lastActivityAt). Name a threadId to read that one thread in full: the same, with its " +
+    "messages oldest first, each with its id, who wrote it (agent, `you` for the member, or " +
+    "another member by name, with fromUserId to link a member by), its words, its files by " +
+    "name, the ask it ends with and where that stands, and the answer a member's message " +
+    "carries. An open ask reads whole: " +
+    `a ${INBOX_ASK.DECIDE}'s options, those recommended, and whether several may be picked; a ` +
+    `${INBOX_ASK.DO}'s steps, which the member does by hand; or an ${INBOX_ASK.ANSWER}'s ` +
+    "fields, or none where words are the answer; and askId names the message it stands on, " +
+    `which ${MEMBER_MCP_TOOL.ANSWER_ASK} takes, with openAsk holding it where it is older than ` +
+    `the page. A page holds the latest messages up to about ${MEMBER_INBOX_BOUNDS.THREAD_CHARS} ` +
+    "characters, and older, where earlier messages stand, is the before that reads the page " +
+    `before it. ${acrossWorkspacesWords("threads")} A threadId read with workspace left out ` +
+    "finds the thread in whichever of the member's workspaces it stands.",
+  input: ReadInboxInputSchema,
+  annotations: READ_ONLY,
+  run: ({ workspace, threadId, before, ...asked }) =>
+    workspace === undefined
+      ? Effect.gen(function* () {
+          const member = yield* AdmittedMember;
+          const workspaces = yield* listWorkspaces(member.userId);
+
+          if (threadId !== undefined) {
+            return yield* readMemberThread(
+              member.userId,
+              workspaces.map(({ id }) => id),
+              { threadId, before },
+            );
+          }
+
+          if (before !== undefined) {
+            return agentToolRejected(READ_INBOX_REFUSAL.BEFORE_WITHOUT_THREAD);
+          }
+
+          if (asked.offset !== undefined) {
+            return agentToolRejected(ACROSS_WORKSPACES_REFUSAL.OFFSET);
+          }
+
+          return yield* readAcrossWorkspaces(workspaces, "threads", (workspaceId) =>
+            readMemberInbox(member.userId, workspaceId, asked),
+          );
+        })
+      : inListedWorkspace(workspace, (member, workspaceId) => {
+          if (threadId !== undefined) {
+            return readMemberThread(member.userId, [workspaceId], { threadId, before });
+          }
+
+          if (before !== undefined) {
+            return Effect.succeed(agentToolRejected(READ_INBOX_REFUSAL.BEFORE_WITHOUT_THREAD));
+          }
+
+          return readMemberInbox(member.userId, workspaceId, asked);
+        }),
+});
+
+const ANSWER_FIELD_MISSING =
+  `Not answered: answer.reply "${INBOX_REPLY.CHOSE}" takes choices (the option labels); ` +
+  `"${INBOX_REPLY.SUBMITTED}" takes values (each field by its label); "${INBOX_REPLY.DONE}" ` +
+  `and "${INBOX_REPLY.NOT_DONE}" take steps (the places of the steps done, from 0); ` +
+  `"${INBOX_REPLY.ANSWERED}" takes none, its words in note.`;
+
+const answerField = <S extends Schema.Top>(schema: S, description: string) =>
+  describeWire(schema, description).pipe(
+    Schema.annotateKey({ messageMissingKey: ANSWER_FIELD_MISSING }),
+  );
+
+const DONE_STEPS = (words: string) =>
+  answerField(
+    inboxAnswersSchema.fields.steps.schema,
+    `The steps of the ${INBOX_ASK.DO} the member did, by their places from 0: ${words}`,
+  );
+
+const AskAnswerSchema = Schema.Union([
+  Schema.Struct({
+    reply: Schema.Literal(INBOX_REPLY.CHOSE),
+    choices: answerField(
+      inboxAnswersSchema.fields.choices.schema,
+      "The labels of the options the member picks: one, or several where the ask lets several " +
+        "be picked.",
+    ),
+  }),
+  Schema.Struct({ reply: Schema.Literal(INBOX_REPLY.ANSWERED) }),
+  Schema.Struct({
+    reply: Schema.Literal(INBOX_REPLY.SUBMITTED),
+    values: answerField(
+      inboxAnswersSchema.fields.values.schema,
+      "The fields the member fills: each by its field's label, with words, a number, one of a " +
+        "select's options, or true or false, as its type asks; every required field filled.",
+    ),
+  }),
+  Schema.Struct({
+    reply: Schema.Literal(INBOX_REPLY.DONE),
+    steps: DONE_STEPS("every one."),
+  }),
+  Schema.Struct({
+    reply: Schema.Literal(INBOX_REPLY.NOT_DONE),
+    steps: DONE_STEPS("those they did, or none."),
+  }),
+]);
+
+const AnswerAskInputSchema = Schema.Struct({
+  threadId: THREAD_ID,
+  askId: describeWire(
+    wireUuidSchema,
+    `The id of the message whose ask you answer: the thread's askId, as ` +
+      `${MEMBER_MCP_TOOL.READ_INBOX} answered it.`,
+  ),
+  answer: describeWire(
+    AskAnswerSchema,
+    `How the member answers, by its reply: ${INBOX_REPLY.CHOSE}, with choices, for a ` +
+      `${INBOX_ASK.DECIDE}; ${INBOX_REPLY.ANSWERED}, with their words in note, where no option ` +
+      `of a ${INBOX_ASK.DECIDE} fits or an ${INBOX_ASK.ANSWER} asks no fields; ` +
+      `${INBOX_REPLY.SUBMITTED}, with values, for an ${INBOX_ASK.ANSWER}'s fields; and ` +
+      `${INBOX_REPLY.DONE} or ${INBOX_REPLY.NOT_DONE}, with steps, for a ${INBOX_ASK.DO}.`,
+  ),
+  note: Schema.optionalKey(
+    describeWire(
+      Schema.Trim.check(Schema.isMaxLength(INBOX_BOUNDS.MAX_MESSAGE_CHARS)),
+      `The member's words with the answer, in Markdown: the answer itself for ` +
+        `${INBOX_REPLY.ANSWERED}, and otherwise anything they add; none where left out.`,
+    ),
+  ),
+});
+
+export const ANSWER_ASK_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.ANSWER_ASK,
+  description:
+    "Answer the open ask of a thread in the member's inbox as the member, as they would in the " +
+    `window. Name the thread and its askId as ` +
+    `${MEMBER_MCP_TOOL.READ_INBOX} answered them, and the member's answer. A ` +
+    `${INBOX_ASK.DO}'s steps are things the member does by hand, such as a setting on GitHub ` +
+    `or a secret: answer ${INBOX_REPLY.DONE}, with every step's place, only once every step is ` +
+    `really done, and ${INBOX_REPLY.NOT_DONE} where they could not or would not; never mark one ` +
+    "done to clear it away. Answer only what the member decided or told you to, and ask them " +
+    "where you do not know their answer.",
+  input: AnswerAskInputSchema,
+  annotations: IDEMPOTENT_CHANGE,
+  run: ({ threadId, askId, answer, note }) =>
+    Effect.flatMap(AdmittedMember, (member) =>
+      answerAskAsMember(member.userId, {
+        threadId,
+        note: note ?? "",
+        answers: { ask: askId, ...answer },
+      }),
+    ),
+});
+
+const AcknowledgeThreadInputSchema = Schema.Struct({
+  threadId: THREAD_ID,
+  revision: describeWire(
+    Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    `The thread's revision, as ${MEMBER_MCP_TOOL.READ_INBOX} answered it.`,
+  ),
+});
+
+export const ACKNOWLEDGE_THREAD_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.ACKNOWLEDGE_THREAD,
+  description:
+    "Acknowledge a notice in the member's inbox, an open thread that holds no ask, as the " +
+    "member's Got it in the window does, at the revision " +
+    `${MEMBER_MCP_TOOL.READ_INBOX} answered, so a thread its agent changed since is not ` +
+    "settled unseen. It tells the thread's agent the member saw it, where the agent waits to " +
+    `hear; unlike ${MEMBER_MCP_TOOL.CLOSE_THREAD}, which tells it the member does not want ` +
+    `what it asked. A thread that holds an ask is refused: answer it with ` +
+    `${MEMBER_MCP_TOOL.ANSWER_ASK}. Acknowledge only what the member has seen or told you ` +
+    "to.",
+  input: AcknowledgeThreadInputSchema,
+  annotations: IDEMPOTENT_CHANGE,
+  run: (asked) =>
+    Effect.flatMap(AdmittedMember, (member) => acknowledgeThreadAsMember(member.userId, asked)),
+});
+
+const ReplyToThreadInputSchema = Schema.Struct({
+  threadId: THREAD_ID,
+  text: describeWire(
+    Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(INBOX_BOUNDS.MAX_MESSAGE_CHARS)),
+    "The member's message, in Markdown, short and complete.",
+  ),
+});
+
+export const REPLY_TO_THREAD_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.REPLY_TO_THREAD,
+  description:
+    "Write a message on a thread in the member's inbox as the member, open or settled. " +
+    `It answers no ask, even one standing open: answer that with ` +
+    `${MEMBER_MCP_TOOL.ANSWER_ASK}.`,
+  input: ReplyToThreadInputSchema,
+  annotations: ADDITIVE,
+  run: (asked) => Effect.flatMap(AdmittedMember, (member) => replyAsMember(member.userId, asked)),
+});
+
+const CloseThreadInputSchema = Schema.Struct({
+  threadId: THREAD_ID,
+  revision: describeWire(
+    Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    `The thread's revision, as ${MEMBER_MCP_TOOL.READ_INBOX} answered it.`,
+  ),
+});
+
+export const CLOSE_THREAD_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.CLOSE_THREAD,
+  description:
+    "Close an open thread in the member's inbox without answering it, as the member, at the " +
+    `revision ${MEMBER_MCP_TOOL.READ_INBOX} answered, so a thread its agent changed since is ` +
+    "not closed unseen. An agent waiting on its answer is told at once that the member closed " +
+    "it, which it takes as their not wanting what it asked; any other reads the close in its " +
+    `own time. Close only what the member does not want.`,
+  input: CloseThreadInputSchema,
+  annotations: DESTRUCTIVE,
+  run: (asked) =>
+    Effect.flatMap(AdmittedMember, (member) => closeThreadAsMember(member.userId, asked)),
+});
+
+const MarkThreadReadInputSchema = Schema.Struct({
+  threadId: THREAD_ID,
+  read: describeWire(
+    Schema.Boolean,
+    "true to mark it read, as opening it does; false to mark it unread, which holds until the " +
+      "member reads it again.",
+  ),
+});
+
+export const MARK_THREAD_READ_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.MARK_THREAD_READ,
+  description:
+    "Mark a thread in the member's inbox read or unread for them alone, as they would in the " +
+    "window: no other member's read moves, and no agent hears of it.",
+  input: MarkThreadReadInputSchema,
+  annotations: IDEMPOTENT_CHANGE,
+  run: (asked) =>
+    Effect.flatMap(AdmittedMember, (member) => markThreadReadAsMember(member.userId, asked)),
+});
+
+const MarkInboxReadInputSchema = Schema.Struct({ workspace: WORKSPACE_INPUT });
+
+export const MARK_INBOX_READ_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.MARK_INBOX_READ,
+  description:
+    "Mark every thread of a workspace's inbox read for the member you act for, open or " +
+    "settled, as Mark all read does in the window: no other member's read moves, and no agent " +
+    "hears of it.",
+  input: MarkInboxReadInputSchema,
+  annotations: IDEMPOTENT_CHANGE,
+  run: ({ workspace }) => asMemberInWorkspace(workspace, markInboxReadAsMember),
+});
+
+const RemindThreadInputSchema = Schema.Struct({
+  threadId: THREAD_ID,
+  at: describeWire(
+    Schema.NullOr(dateTimeSchema),
+    "When the thread comes back, as a time with its offset, such as 2026-10-20T09:00-07:00, " +
+      "in the member's own zone where you know it; null to end a reminder set before.",
+  ),
+});
+
+export const REMIND_THREAD_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.REMIND_THREAD,
+  description:
+    "Set a reminder on a thread in the member's inbox for them alone, as Remind me does in the " +
+    "window: it stays out of their inbox until the time named, and comes back then, read or " +
+    "unread as it stands. A reminder set again replaces the one before, and null ends it. No " +
+    "agent hears of it.",
+  input: RemindThreadInputSchema,
+  annotations: IDEMPOTENT_CHANGE,
+  run: ({ threadId, at }) =>
+    Effect.flatMap(AdmittedMember, (member) =>
+      remindThreadAsMember(member.userId, {
+        threadId,
+        at: at === null ? null : Date.parse(at),
+      }),
+    ),
+});
+
+const LATER_MESSAGE_ID_CHARS = 200;
+
+const LaterMessageInputFields = {
+  messageId: describeWire(
+    Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(LATER_MESSAGE_ID_CHARS)),
+    `The message's id, as ${MEMBER_MCP_TOOL.READ_INBOX} answers it on each message of a thread.`,
+  ),
+  threadId: Schema.optionalKey(
+    describeWire(
+      wireUuidSchema,
+      `The inbox thread the message is in, as ${MEMBER_MCP_TOOL.READ_INBOX} answered it; ` +
+        "leave it out for a message of a Manager's chat.",
+    ),
+  ),
+  agentId: Schema.optionalKey(
+    describeWire(
+      wireUuidSchema,
+      "The Manager whose chat holds the message; leave it out for a message of an inbox thread.",
+    ),
+  ),
+};
+
+const RemindMessageInputSchema = Schema.Struct({
+  ...LaterMessageInputFields,
+  at: describeWire(
+    Schema.NullOr(dateTimeSchema),
+    "When the reminder comes due, as a time with its offset, such as 2026-10-20T09:00-07:00, " +
+      "in the member's own zone where you know it; null to end a reminder set before, leaving " +
+      "the message saved.",
+  ),
+});
+
+export const REMIND_MESSAGE_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.REMIND_MESSAGE,
+  description:
+    "Set a reminder on one message for the member alone, as Remind me about this does in the " +
+    "window: the message joins their Later list, and once the time comes it stands overdue " +
+    "there until they complete it, change it, or end it. Reading the message settles nothing. " +
+    "A reminder set again replaces the one before. Name the message by its id and either its " +
+    "inbox thread or its Manager. No agent hears of it.",
+  input: RemindMessageInputSchema,
+  annotations: IDEMPOTENT_CHANGE,
+  run: ({ at, ...message }) =>
+    Effect.flatMap(AdmittedMember, (member) =>
+      remindMessageAsMember(member.userId, {
+        ...message,
+        at: at === null ? null : Date.parse(at),
+      }),
+    ),
+});
+
+const SaveMessageInputSchema = Schema.Struct({
+  ...LaterMessageInputFields,
+  saved: describeWire(
+    Schema.Boolean,
+    "true to save it for later; false to take it out of Later, its reminder with it.",
+  ),
+});
+
+export const SAVE_MESSAGE_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.SAVE_MESSAGE,
+  description:
+    "Save one message for later for the member alone, as Save for later does in the window, " +
+    "or take it out of their Later list. A message already in Later stays as it stands, its " +
+    "reminder kept. Name the message by its id and either its inbox thread or its Manager. No " +
+    "agent hears of it.",
+  input: SaveMessageInputSchema,
+  annotations: DESTRUCTIVE,
+  run: (asked) =>
+    Effect.flatMap(AdmittedMember, (member) => saveMessageAsMember(member.userId, asked)),
+});
+
+const ListLaterInputSchema = Schema.Struct({
+  filter: Schema.optionalKey(
+    describeWire(
+      Schema.Literals(Object.values(LATER_FILTER)),
+      "Only the items that stand so: overdue, upcoming, no-reminder (saved with none), or " +
+        "completed. Leave it out for every item not completed.",
+    ),
+  ),
+});
+
+export const LIST_LATER_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.LIST_LATER,
+  description:
+    "The member's Later list, across their workspaces: the messages they saved or set a " +
+    "reminder on, overdue first, then upcoming by due time, then saved with none. Each " +
+    "answers its id, where it stands, its times, and its message: its id, thread or " +
+    "Manager, writer, and opening words.",
+  input: ListLaterInputSchema,
+  annotations: READ_ONLY,
+  run: ({ filter }) =>
+    Effect.flatMap(AdmittedMember, (member) => listLaterAsMember(member.userId, filter)),
+});
+
+const StartThreadInputSchema = Schema.Struct({
+  agentId: AgentIdInputSchema.fields.agentId,
+  title: Schema.optionalKey(
+    describeWire(
+      inboxStartRequestSchema.fields.title.schema,
+      "The thread's subject; leave it out to have it titled from the message.",
+    ),
+  ),
+  text: ReplyToThreadInputSchema.fields.text,
+});
+
+export const START_THREAD_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.START_THREAD,
+  description:
+    "Start a thread in the member's inbox with a coding agent they may message, as the member, " +
+    "as a new mail is written: its subject and first message. " +
+    `The agent answers on the thread, which ${MEMBER_MCP_TOOL.READ_INBOX} ` +
+    "reads.",
+  input: StartThreadInputSchema,
+  annotations: ADDITIVE,
+  run: (asked) =>
+    Effect.flatMap(AdmittedMember, (member) => startThreadAsMember(member.userId, asked)),
+});
