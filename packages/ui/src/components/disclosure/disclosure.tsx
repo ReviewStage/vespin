@@ -18,7 +18,6 @@ export const DISCLOSURE_BODY = {
   INDENTED: "indented",
   FLUSH: "flush",
   CARD: "card",
-  LIST: "list",
   NONE: "none",
 } as const;
 
@@ -247,7 +246,6 @@ export const DISCLOSURE_SUMMARY = {
   ROW: "row",
   CHIP: "chip",
   HEAD: "head",
-  GROUP: "group",
   TRANSCRIPT: "transcript",
 } as const;
 
@@ -270,7 +268,6 @@ const SUMMARY_LOOK = {
     SUMMARY_ROW,
     "h-ui-32 min-h-0 rounded-none ps-ui-12 pe-ui-12 text-inherit in-data-[look=dock]:ps-ui-16 in-data-[look=dock]:pe-ui-16 pointer-coarse:h-auto pointer-coarse:min-h-touch",
   ),
-  [DISCLOSURE_SUMMARY.GROUP]: cn(SUMMARY_ROW, "w-fit max-w-full min-h-9 pe-2.5 font-label"),
   [DISCLOSURE_SUMMARY.TRANSCRIPT]:
     "cursor-default list-none select-none [&::-webkit-details-marker]:hidden [&>svg]:size-control-icon [&>svg]:flex-none",
 } as const satisfies Record<DisclosureSummaryLook, string>;
@@ -461,7 +458,6 @@ const BODY_INSET = {
   [DISCLOSURE_BODY.FLUSH]: "flex flex-col gap-ui-4 p-ui-4",
   [DISCLOSURE_BODY.CARD]:
     "border-t border-border px-list-inset py-row-inset in-data-[look=dock]:px-ui-16",
-  [DISCLOSURE_BODY.LIST]: "flex flex-col gap-ui-8 py-ui-8",
   [DISCLOSURE_BODY.NONE]: undefined,
 } as const satisfies Record<DisclosureBodyInset, string | undefined>;
 

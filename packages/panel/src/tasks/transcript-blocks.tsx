@@ -74,7 +74,6 @@ import {
   DISCLOSURE_BODY,
   DISCLOSURE_LOOK,
   DISCLOSURE_SUMMARY,
-  DISCLOSURE_TURN,
   Disclosure,
   DisclosureBody,
   DisclosureChevron,
@@ -88,12 +87,8 @@ import {
   InlineRef,
   type InlineRefLook,
   LAYOUT_ELEMENT,
-  LINE_BUTTON_LOOK,
-  LineButton,
-  LineRow,
   NOTE_LINE_LOOK,
   NoteLine,
-  OneLine,
   ProviderMark,
   ReactionChip,
   ReactionRow,
@@ -104,10 +99,8 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
-  ToolCard,
-  ToolCardFoot,
-  ToolCardStack,
-  ToolCardTile,
+  ToolCallGroup,
+  type ToolCallSummary,
   Tooltip,
   TextLink as UiTextLink,
   useDisclosurePreviewShown,
@@ -210,16 +203,12 @@ import {
 } from "../ai-elements/reasoning.js";
 import {
   Tool,
-  ToolContent,
-  ToolError,
-  ToolHeader,
-  type ToolHeaderProps,
   ToolInput,
-  ToolLine,
+  type ToolMarks,
   ToolOutput,
-  ToolStatus,
-  ToolSummary,
+  type ToolProps,
   ToolTerminal,
+  ToolWaiting,
 } from "../ai-elements/tool.js";
 import { useDrawnDark } from "../drawn-dark.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
@@ -259,7 +248,6 @@ import { useAgentFace } from "./use-known-names.js";
 import { opensAsLink, useOpenLink } from "./use-open-link.js";
 import { useKeyTarget } from "./use-task-outside.js";
 import type { CutBody } from "./whole-parts.js";
-import { WorkingTime } from "./working-time.js";
 
 const INERT_LINK_CLASS =
   "text-link-inert underline decoration-dotted decoration-inert-link decoration-1 underline-offset-[0.24em]";
@@ -1500,8 +1488,8 @@ function CallServerChip({
   );
 }
 
-export type TranscriptToolProps = Omit<ComponentProps<typeof Tool>, "children"> &
-  Pick<ToolHeaderProps, "state"> & {
+export type TranscriptToolProps = ToolMarks &
+  Pick<ToolProps, "state"> & {
     view: ToolCallView;
     agent?: Actor | undefined;
     agentCard?: ReactNode;
@@ -1522,26 +1510,6 @@ export interface HeldCall {
 
 function isRunning(state: ToolPartState): boolean {
   return state === TOOL_PART_STATE.INPUT_STREAMING || state === TOOL_PART_STATE.INPUT_AVAILABLE;
-}
-
-function runningTime(state: ToolPartState, startedAt: number | undefined): ReactNode | undefined {
-  return isRunning(state) && startedAt !== undefined ? (
-    <WorkingTime startedAt={startedAt} className="" />
-  ) : undefined;
-}
-
-type UseOpenWhileResult = { open: boolean; onOpenChange: (open: boolean) => void };
-
-function useOpenWhile(shown: boolean): UseOpenWhileResult {
-  const [open, setOpen] = useState(shown);
-  const [was, setWas] = useState(shown);
-
-  if (was !== shown) {
-    setWas(shown);
-    setOpen(shown);
-  }
-
-  return { open, onOpenChange: setOpen };
 }
 
 export function CallGlyph({ view }: { view: ToolCallView }): ReactNode {
@@ -1628,9 +1596,6 @@ export function TranscriptTool({
       <OnMachine machine={onMachine} />
     ) : undefined;
 
-  const refused = "refused" in view && view.refused;
-  const failed = state === TOOL_PART_STATE.OUTPUT_ERROR || refused;
-  const opened = useOpenWhile(failed || held?.waiting === true);
   const provider = "provider" in view ? view.provider : undefined;
 
   const serverChip =
@@ -1647,69 +1612,68 @@ export function TranscriptTool({
   const errored = errorText !== undefined && errorText.trim() !== "";
 
   return (
-    <Tool {...props} {...opened} foot={held?.actions}>
-      <ToolHeader
-        state={state}
-        icon={reacted?.icon ?? <CallGlyph view={view} />}
-        iconLabel={reacted?.iconLabel}
-        label={line.verb}
-        labelReplayMasked={line.verb === callDescription(view)}
-        subject={line.subject}
-        chip={chip}
-        subjectIsCode={line.code}
-        subjectInBody={
-          (command && input.kind === TOOL_BLOCK.COMMAND) || (!search && blockSays(input, subject))
-        }
-        placeChip={onMachineChip ?? serverChip}
-        time={runningTime(state, startedAt)}
-        status={held?.status ?? (notRun === undefined ? undefined : machineNotRunLabel(notRun))}
-        paused={held?.waiting}
-        refused={refused}
-      />
-      <ToolContent>
-        <ToolError text={cut === undefined ? errorText : undefined} />
-        {held?.about === undefined ? null : (
-          <NoteLine look={NOTE_LINE_LOOK.INSET}>
-            <ReplayPrivate>{held.about}</ReplayPrivate>
-          </NoteLine>
-        )}
-        {notRun !== undefined ? (
-          <>
-            {input.kind === TOOL_BLOCK.COMMAND ? (
-              <ToolTerminal input={input} block={undefined} />
+    <Tool
+      marks={props}
+      foot={held?.actions}
+      error={cut === undefined ? errorText : undefined}
+      state={state}
+      icon={reacted?.icon ?? <CallGlyph view={view} />}
+      iconLabel={reacted?.iconLabel}
+      label={line.verb}
+      labelReplayMasked={line.verb === callDescription(view)}
+      subject={line.subject}
+      chip={chip}
+      subjectInBody={
+        (command && input.kind === TOOL_BLOCK.COMMAND) || (!search && blockSays(input, subject))
+      }
+      placeChip={onMachineChip ?? serverChip}
+      startedAt={startedAt}
+      status={held?.status ?? (notRun === undefined ? undefined : machineNotRunLabel(notRun))}
+      paused={held?.waiting}
+      refused={"refused" in view && view.refused}
+    >
+      {held?.about === undefined ? null : (
+        <NoteLine look={NOTE_LINE_LOOK.INSET}>
+          <ReplayPrivate>{held.about}</ReplayPrivate>
+        </NoteLine>
+      )}
+      {notRun !== undefined ? (
+        <>
+          {input.kind === TOOL_BLOCK.COMMAND ? (
+            <ToolTerminal input={input} block={undefined} />
+          ) : (
+            <ToolInput block={input} markdown={toolMarkdown} />
+          )}
+          <MachineNotRunNote notRun={notRun} machine={machine} />
+        </>
+      ) : input.kind === TOOL_BLOCK.COMMAND ? (
+        cut === undefined ? (
+          <ToolTerminal input={input} block={output} />
+        ) : (
+          <CutWords cut={cut} waiting={CUT_PART_WORDS.OUTPUT}>
+            <ToolTerminal input={input} block={{ kind: TOOL_BLOCK.TEXT, text: cutPartText(cut) }} />
+          </CutWords>
+        )
+      ) : (
+        <>
+          <ToolInput block={input} markdown={toolMarkdown} />
+          {cut === undefined ? (
+            isRunning(state) && output === undefined && held === undefined ? (
+              <ToolWaiting />
             ) : (
-              <ToolInput block={input} markdown={toolMarkdown} />
-            )}
-            <MachineNotRunNote notRun={notRun} machine={machine} />
-          </>
-        ) : input.kind === TOOL_BLOCK.COMMAND ? (
-          cut === undefined ? (
-            <ToolTerminal input={input} block={output} />
+              <ToolOutput block={errored ? undefined : output} markdown={toolMarkdown} />
+            )
           ) : (
             <CutWords cut={cut} waiting={CUT_PART_WORDS.OUTPUT}>
-              <ToolTerminal
-                input={input}
+              <ToolOutput
                 block={{ kind: TOOL_BLOCK.TEXT, text: cutPartText(cut) }}
+                markdown={toolMarkdown}
               />
             </CutWords>
-          )
-        ) : (
-          <>
-            <ToolInput block={input} markdown={toolMarkdown} />
-            {cut === undefined ? (
-              <ToolOutput block={errored ? undefined : output} markdown={toolMarkdown} />
-            ) : (
-              <CutWords cut={cut} waiting={CUT_PART_WORDS.OUTPUT}>
-                <ToolOutput
-                  block={{ kind: TOOL_BLOCK.TEXT, text: cutPartText(cut) }}
-                  markdown={toolMarkdown}
-                />
-              </CutWords>
-            )}
-          </>
-        )}
-        {answered}
-      </ToolContent>
+          )}
+        </>
+      )}
+      {answered}
     </Tool>
   );
 }
@@ -1757,27 +1721,16 @@ export function TranscriptOpeningCall({
   const { line, chip } = chippedLine(kind, subject, undefined, agent);
 
   return (
-    <ToolCard>
-      <Tooltip label={hint} card={card ?? undefined}>
-        <LineButton
-          look={LINE_BUTTON_LOOK.CARD}
-          data-call-id={callId}
-          data-opens=""
-          {...FIND_DETAIL}
-          onClick={onOpen}
-        >
-          <ToolLine
-            state={state}
-            icon={<Icon aria-hidden="true" />}
-            label={line.verb}
-            subject={line.subject}
-            chip={chip}
-            subjectIsCode={line.code}
-            time={runningTime(state, startedAt)}
-          />
-        </LineButton>
-      </Tooltip>
-    </ToolCard>
+    <Tool
+      marks={{ "data-call-id": callId, "data-opens": "" }}
+      state={state}
+      icon={<Icon aria-hidden="true" />}
+      label={line.verb}
+      subject={line.subject}
+      chip={chip}
+      startedAt={startedAt}
+      opening={{ hint, card, onOpen }}
+    />
   );
 }
 
@@ -1815,32 +1768,29 @@ function SentCall({
   const { line, chip } = chippedLine(kind, subject, undefined, agent ?? UNNAMED_AGENT, opens);
 
   return (
-    <Tool data-call-id={callId}>
-      <ToolHeader
-        state={state}
-        icon={<Icon aria-hidden="true" />}
-        label={line.verb}
-        subject={line.subject}
-        chip={chip}
-        subjectIsCode={line.code}
-        subjectInBody
-        time={runningTime(state, startedAt)}
-      />
-      <ToolContent name="tool-sent-words">
-        {sent.words === undefined ? null : (
-          <blockquote className={QUOTE_CLASS}>
-            <TranscriptWords text={sent.words} />
-          </blockquote>
-        )}
-        {sent.note === undefined ? null : (
-          <blockquote className={QUOTE_CLASS}>
-            <Text as={TEXT_ELEMENT.DIV} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-              {SENT_WORDS.NOTE}
-            </Text>
-            <TranscriptWords text={sent.note} />
-          </blockquote>
-        )}
-      </ToolContent>
+    <Tool
+      marks={{ "data-call-id": callId }}
+      state={state}
+      icon={<Icon aria-hidden="true" />}
+      label={line.verb}
+      subject={line.subject}
+      chip={chip}
+      subjectInBody
+      startedAt={startedAt}
+    >
+      {sent.words === undefined ? null : (
+        <blockquote className={QUOTE_CLASS}>
+          <TranscriptWords text={sent.words} />
+        </blockquote>
+      )}
+      {sent.note === undefined ? null : (
+        <blockquote className={QUOTE_CLASS}>
+          <Text as={TEXT_ELEMENT.DIV} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+            {SENT_WORDS.NOTE}
+          </Text>
+          <TranscriptWords text={sent.note} />
+        </blockquote>
+      )}
     </Tool>
   );
 }
@@ -1920,8 +1870,8 @@ const TODO_LOOK = {
   [AGENT_TODO_STATUS.DONE]: { Icon: CircleCheckIcon, label: "Done" },
 } as const satisfies Record<AgentTodoStatus, { Icon: LucideIcon; label: string }>;
 
-export type TranscriptTodosProps = Omit<ComponentProps<typeof Tool>, "children"> &
-  Pick<ToolHeaderProps, "state" | "subject"> & {
+export type TranscriptTodosProps = ToolMarks &
+  Pick<ToolProps, "state" | "subject"> & {
     todos: AgentTodos["todos"];
     errorText: string | undefined;
     live: boolean;
@@ -1989,21 +1939,17 @@ export function TranscriptTodos({
   ...props
 }: TranscriptTodosProps): ReactNode {
   const words = CALL_WORDS[CALL_KIND.TODOS];
-  const opened = useOpenWhile(state === TOOL_PART_STATE.OUTPUT_ERROR);
 
   return (
-    <Tool data-todos="" {...props} {...opened}>
-      <ToolHeader
-        state={state}
-        icon={<GLYPH.TODOS />}
-        label={words.verb}
-        subject={subject}
-        subjectIsCode={words.code}
-      />
-      <ToolContent name="select-text">
-        <ToolError text={errorText} />
-        <TodoItems todos={todos} live={live} />
-      </ToolContent>
+    <Tool
+      marks={{ "data-todos": "", ...props }}
+      error={errorText}
+      state={state}
+      icon={<GLYPH.TODOS />}
+      label={words.verb}
+      subject={subject}
+    >
+      <TodoItems todos={todos} live={live} />
     </Tool>
   );
 }
@@ -2078,122 +2024,69 @@ export function TranscriptSubagent({
   card,
   body,
 }: TranscriptSubagentProps): ReactNode {
-  const line = (
-    <>
-      <ToolCardTile>
-        <SubagentMark model={pair?.choice.model} />
-      </ToolCardTile>
-      <OneLine className="subagent-job flex-1 text-foreground">
-        <ReplayPrivate>{job}</ReplayPrivate>
-      </OneLine>
-      {pair === undefined ? null : (
-        <span className="subagent-pair shrink-0" data-subagent-pair="">
-          <ModelLabel choice={pair.choice} models={pair.models} />
-        </span>
-      )}
-      <ToolStatus state={state} time={runningTime(state, startedAt)} />
-    </>
-  );
-
   const failure =
     errorText === undefined || errorText.trim() === job.trim() ? undefined : errorText;
 
-  const foot = failure === undefined ? undefined : <ToolError text={failure} />;
-
   return (
-    <div className="subagent-row @container/subagent-row text-caption-inline" {...FIND_DETAIL}>
-      {onOpen === undefined && body !== undefined ? (
-        <Tool foot={foot}>
-          <ToolSummary data-subagent-row="" data-call-id={callId}>
-            {line}
-          </ToolSummary>
-          <ToolContent>
+    <div className="subagent-row @container/subagent-row">
+      <Tool
+        headMarks={{ "data-subagent-row": "", "data-call-id": callId }}
+        state={state}
+        icon={<SubagentMark model={pair?.choice.model} />}
+        subject={<span className="subagent-job">{job}</span>}
+        placeChip={
+          pair === undefined ? undefined : (
+            <span className="subagent-pair" data-subagent-pair="">
+              <ModelLabel choice={pair.choice} models={pair.models} />
+            </span>
+          )
+        }
+        startedAt={startedAt}
+        error={failure}
+        opening={onOpen === undefined ? undefined : { hint: SUBAGENT_HINT, card, onOpen }}
+      >
+        {body === undefined ? undefined : (
+          <>
             <ToolInput block={body.input} markdown={toolMarkdown} />
             <ToolOutput block={body.output} markdown={toolMarkdown} />
-          </ToolContent>
-        </Tool>
-      ) : (
-        <ToolCard>
-          {onOpen === undefined ? (
-            <LineRow look={LINE_BUTTON_LOOK.CARD} data-subagent-row="" data-call-id={callId}>
-              {line}
-            </LineRow>
-          ) : (
-            <Tooltip label={SUBAGENT_HINT} card={card ?? undefined}>
-              <LineButton
-                look={LINE_BUTTON_LOOK.CARD}
-                data-subagent-row=""
-                data-call-id={callId}
-                onClick={onOpen}
-              >
-                {line}
-              </LineButton>
-            </Tooltip>
-          )}
-          {foot === undefined ? null : <ToolCardFoot>{foot}</ToolCardFoot>}
-        </ToolCard>
-      )}
+          </>
+        )}
+      </Tool>
     </div>
-  );
-}
-
-const STACKED_TILES = 3;
-
-function TurnFold({
-  summary,
-  tiles,
-  running,
-  open = false,
-  children,
-}: {
-  summary: string;
-  tiles: readonly ReactNode[];
-  running: boolean;
-  open?: boolean;
-  children: ReactNode;
-}): ReactNode {
-  return (
-    <FindDetailFolds>
-      <Disclosure defaultOpen={open} data-turn-fold="" {...FIND_DETAIL}>
-        <DisclosureSummary look={DISCLOSURE_SUMMARY.GROUP}>
-          {tiles.length === 0 ? null : <ToolCardStack tiles={tiles} />}
-          <span className={running ? "text-muted-foreground" : undefined}>{summary}</span>
-          <DisclosureChevron turn={DISCLOSURE_TURN.DOWN} />
-        </DisclosureSummary>
-        <DisclosureBody inset={DISCLOSURE_BODY.LIST}>{children}</DisclosureBody>
-      </Disclosure>
-    </FindDetailFolds>
   );
 }
 
 function TurnRowView<B>({
   row,
-  glyph,
+  callOf,
   children,
 }: {
   row: TurnRow<B>;
-  glyph: (block: B) => ReactNode | undefined;
+  callOf: (block: B) => ToolCallSummary | undefined;
   children: (block: B) => ReactNode;
 }): ReactNode {
   switch (row.kind) {
     case TURN_ROW.BLOCK:
-      return glyph(row.block) === undefined ? (
+      return callOf(row.block) === undefined ? (
         children(row.block)
       ) : (
         <div className="py-ui-8">{children(row.block)}</div>
       );
     case TURN_ROW.GROUP:
       return (
-        <TurnFold
-          summary={row.summary}
-          tiles={row.blocks.flatMap((block) => glyph(block) ?? []).slice(-STACKED_TILES)}
-          running={row.running}
-          open={row.open}
-        >
-          {row.blocks.map((block, index) => (
-            <Fragment key={index}>{children(block)}</Fragment>
-          ))}
-        </TurnFold>
+        <FindDetailFolds>
+          <ToolCallGroup
+            label={row.summary}
+            calls={row.blocks.flatMap((block) => callOf(block) ?? [])}
+            running={row.running}
+            defaultOpen={row.open}
+            marks={{ "data-turn-fold": "", ...FIND_DETAIL }}
+          >
+            {row.blocks.map((block, index) => (
+              <Fragment key={index}>{children(block)}</Fragment>
+            ))}
+          </ToolCallGroup>
+        </FindDetailFolds>
       );
   }
 }
@@ -2205,18 +2098,18 @@ const SteadyTurnRow = memo(TurnRowView, (a, b) =>
 
 export function TranscriptRows<B>({
   rows,
-  glyph,
+  callOf,
   children,
 }: {
   rows: readonly TurnRow<B>[];
-  glyph: (block: B) => ReactNode | undefined;
+  callOf: (block: B) => ToolCallSummary | undefined;
   children: (block: B) => ReactNode;
 }): ReactNode {
   return rows.map((row) => (
     <SteadyTurnRow
       key={row.kind === TURN_ROW.GROUP ? `${row.key}-${String(row.open)}` : row.key}
       row={row}
-      glyph={glyph}
+      callOf={callOf}
     >
       {children}
     </SteadyTurnRow>

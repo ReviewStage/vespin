@@ -195,6 +195,7 @@ import {
   TEXT_ELEMENT,
   TEXT_VARIANT,
   Text,
+  type ToolCallSummary,
   UsageLimitNotice,
   useKeptAnnounce,
   WorkerUsageLimit,
@@ -251,6 +252,7 @@ import {
   RECEIVED_MESSAGE_CLASS,
 } from "../ai-elements/message.js";
 import { Plan, PlanContent, PlanHeader, PlanIcon, PlanTitle } from "../ai-elements/plan.js";
+import { toolCallStatus } from "../ai-elements/tool.js";
 import { viaMarkOf } from "../app-marks.js";
 import { appPlatform } from "../app-platform.js";
 import { AutomationsWanted, useAutomation } from "../automation-directory.js";
@@ -1190,8 +1192,15 @@ function AgentPartView({
   }
 }
 
-function partGlyph(part: AgentPart): ReactNode | undefined {
-  return part.kind === AGENT_PART.TOOL ? <CallGlyph view={toolCallView(part)} /> : undefined;
+function partCall(part: AgentPart): ToolCallSummary | undefined {
+  if (part.kind !== AGENT_PART.TOOL) return undefined;
+  const view = toolCallView(part);
+
+  return {
+    icon: <CallGlyph view={view} />,
+    status: toolCallStatus(part.state, "refused" in view && view.refused),
+    startedAt: part.startedAt,
+  };
 }
 
 const SteadyAgentPart = memo(AgentPartView, (a, b) =>
@@ -1910,7 +1919,7 @@ function AgentMessage({
       >
         {opens ? named : null}
         <MessageContent>
-          <TranscriptRows rows={stretch.rows} glyph={partGlyph}>
+          <TranscriptRows rows={stretch.rows} callOf={partCall}>
             {drawPart}
           </TranscriptRows>
         </MessageContent>
@@ -1944,7 +1953,7 @@ export function TurnWorkRows({
   return (
     <MessageReactionsOn value={reactions}>
       <MessageContent>
-        <TranscriptRows rows={rows} glyph={partGlyph}>
+        <TranscriptRows rows={rows} callOf={partCall}>
           {drawPart}
         </TranscriptRows>
       </MessageContent>

@@ -9,6 +9,8 @@ const MINUTE_TICK = Duration.minutes(1);
 
 const SECOND_MS = 1000;
 
+const TENTH_MS = 100;
+
 interface TickStore {
   readonly state: number | undefined;
   readonly subscribe: (heard: () => void) => { readonly unsubscribe: () => void };
@@ -79,16 +81,24 @@ export function useMinute(): number {
   return useTickWhileShown(minuteStore) ?? Date.now();
 }
 
-export function useSecond(): number {
-  const second = useCreateStore<number | undefined>(undefined);
+function useBoundary(periodMs: number): number {
+  const boundary = useCreateStore<number | undefined>(undefined);
   const shown = useKeptShown();
   useEffect(
     () =>
       whileKeptShown(shown, () =>
-        forkEffect(onBoundaries(SECOND_MS, (now) => second.setState(() => now))),
+        forkEffect(onBoundaries(periodMs, (now) => boundary.setState(() => now))),
       ),
-    [second, shown],
+    [boundary, periodMs, shown],
   );
 
-  return useTickWhileShown(second) ?? Date.now();
+  return useTickWhileShown(boundary) ?? Date.now();
+}
+
+export function useSecond(): number {
+  return useBoundary(SECOND_MS);
+}
+
+export function useTenth(): number {
+  return useBoundary(TENTH_MS);
 }

@@ -138,7 +138,7 @@ test("a running call counts from its start, and a finished one shows no time", a
     startedAt: Date.now() - 65_000,
   };
 
-  expect(await rowOf({ ...call, state: TOOL_PART_STATE.INPUT_AVAILABLE })).toMatch(/1m \ds/u);
+  expect(await rowOf({ ...call, state: TOOL_PART_STATE.INPUT_AVAILABLE })).toMatch(/1m 0\ds/u);
   act(() => root?.unmount());
 
   expect(await rowOf({ ...call, output: { stdout: "ok" } })).not.toMatch(/1m/u);

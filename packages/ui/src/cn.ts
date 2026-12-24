@@ -194,7 +194,7 @@ const PANEL_SHELL = {
     "heir-least",
     "settings-search-clearance",
   ],
-  radius: ["ui-12", "ui-14"],
+  radius: ["ui-14"],
 } as const;
 
 const PANEL_SIDE = {
@@ -248,7 +248,6 @@ const TASK_SURFACES = {
     "content-inset",
     "bubble",
     "transcript-gutter",
-    "tool-chip",
     "conversation-empty",
     "conversation-empty-wide",
     "conversation-older",

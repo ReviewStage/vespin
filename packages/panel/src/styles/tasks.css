@@ -1268,10 +1268,6 @@
   --transcript-gutter: calc(var(--ui-space-4) + 16px + var(--ui-icon-gap));
 }
 
-.tool-chip:has(+ .tool-subject) {
-  max-width: min(50%, var(--ui-tool-chip-width));
-}
-
 summary:focus-visible button[data-tool-agent-ref] {
   background: var(--ui-color-fill-selected);
 }
@@ -1290,10 +1286,6 @@ summary button[data-tool-agent-ref]:focus-visible {
   summary button[data-tool-agent-ref]:hover {
     background: var(--ui-color-fill-pressed);
   }
-}
-
-.tool-subject {
-  mask-image: linear-gradient(to left, transparent, #000 var(--ui-label-fade));
 }
 
 .pull-request-description-text :not(pre) > code,
