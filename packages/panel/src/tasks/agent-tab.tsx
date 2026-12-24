@@ -80,7 +80,7 @@ import {
 } from "@repo/features/agent-wire";
 import { carryOnLineWords } from "@repo/features/carry-on-words";
 import { DEVICE_LAUNCH_UNSTARTED } from "@repo/features/device-agent-wire";
-import { ENTITY_KIND, type KnownNames } from "@repo/features/entity-kind";
+import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { FAILURE_REASON, type FailureReason } from "@repo/features/failure-remedy";
 import { GOAL_REACH, planPayerOf } from "@repo/features/harness-spec";
 import { threadLineWords } from "@repo/features/inbox-wire";
@@ -326,7 +326,7 @@ import {
 import { PublishedBar, type PublishedDoors } from "./agent-published.js";
 import { AgentQueueDock } from "./agent-queue-dock.js";
 import { AgentRail, type RailLine } from "./agent-rail.js";
-import { SendingAgent } from "./agent-ref.js";
+import { AgentHoverCard, listedActor, SendingAgent } from "./agent-ref.js";
 import type { HeldTranscript } from "./agent-tab-card.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { ComputerDock, useAppsDocked } from "./computer-dock.js";
@@ -392,6 +392,7 @@ import { useMentionDoors } from "./task-mentions.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
 import { TranscriptAgent } from "./transcript-agent.js";
 import {
+  AgentReactions,
   CallPlaceProvider,
   CallReactions,
   SlackMessageChip,
@@ -425,7 +426,7 @@ import { useAgentPullRequest } from "./use-agent-pull-request.js";
 import { useAgentQueue, useQueueEditing } from "./use-agent-queue.js";
 import { type AgentTranscriptControl, useAgentTranscript } from "./use-agent-transcript.js";
 import type { AgentsControl } from "./use-agents.js";
-import { useKnownNames, useTaskStatus } from "./use-known-names.js";
+import { useTaskStatus } from "./use-known-names.js";
 import { usePlainLinkNames } from "./use-link-standing.js";
 import { CallEnds, CallStarts, VoiceLineRow } from "./voice-call-rows.js";
 import { type CutBody, useWholePart, useWholePartDoor, WholePartsProvider } from "./whole-parts.js";
@@ -524,6 +525,7 @@ function useLiveDoors(
 
 function AgentMessageRow({ message }: { message: AgentTranscriptMessage }): ReactNode {
   const sent = agentMessageOf(message);
+  const reactions = useContext(MessageReactionsOn).get(message.clientId ?? message.id);
 
   if (sent === undefined) return null;
   const text = messageWords(message);
@@ -553,6 +555,7 @@ function AgentMessageRow({ message }: { message: AgentTranscriptMessage }): Reac
           <TranscriptWords text={words} />
         </ChatBubble>
       )}
+      {reactions === undefined ? null : <AgentReactions reactions={reactions} />}
       <MessageLine
         align={MESSAGE_LINE_ALIGN.START}
         at={message.sentAt}
@@ -589,27 +592,41 @@ function GitHubLineRow({
   );
 }
 
-function calledAgentActor(
+interface CalledAgentChip {
+  readonly agent: Actor;
+  readonly card: ReactNode;
+}
+
+function useCalledAgentChip(
   part: Extract<AgentPart, { kind: typeof AGENT_PART.TOOL }>,
   cards: TranscriptCards | undefined,
-  known: KnownNames,
-): Actor | undefined {
+): CalledAgentChip | undefined {
   const called = calledAgent(part);
+  const id = called?.id;
+  const listed = useTaskListRow(useTaskListCollections().agents, id);
+  const onTask = id === undefined ? undefined : cards?.agent?.(id);
 
-  if (called === undefined) return undefined;
-  const listed = called.id === undefined ? undefined : cards?.agent?.(called.id);
+  if (id !== undefined && onTask !== undefined) {
+    return { agent: onTask, card: cards?.target({ kind: TOOL_TARGET.AGENT, agent: id }) };
+  }
 
-  if (listed !== undefined || called.title === undefined) return listed;
+  if (called?.title === undefined) return undefined;
+  const model = called.model ?? listed?.model;
 
-  const model =
-    called.model ?? (called.id === undefined ? undefined : known.agentModels.get(called.id));
+  const agent = listedActor(
+    {
+      kind: ACTOR_KIND.AGENT,
+      agentId: id,
+      name: called.title,
+      provider: model === undefined ? undefined : providerOf(model),
+      state: ACTOR_STATE.REST,
+    },
+    listed,
+  );
 
   return {
-    kind: ACTOR_KIND.AGENT,
-    agentId: called.id,
-    name: called.title,
-    provider: model === undefined ? undefined : providerOf(model),
-    state: ACTOR_STATE.REST,
+    agent,
+    card: id === undefined ? undefined : <AgentHoverCard actor={agent} agentId={id} />,
   };
 }
 
@@ -651,13 +668,7 @@ export function ToolCallView({
   const limit = callUsageLimit(part);
   const iconed = call.kind === CALL_KIND.COMPUTER ? { ...call, appIcon } : call;
   const view = limit === undefined ? iconed : { ...iconed, output: undefined };
-  const known = useKnownNames();
-  const called = calledAgent(part);
-
-  const agentCard =
-    called?.id === undefined
-      ? undefined
-      : cards?.target({ kind: TOOL_TARGET.AGENT, agent: called.id }, called.title);
+  const called = useCalledAgentChip(part, cards);
 
   return (
     <>
@@ -665,8 +676,8 @@ export function ToolCallView({
         data-call-id={part.callId}
         state={part.state}
         view={view}
-        agent={calledAgentActor(part, cards, known)}
-        agentCard={agentCard}
+        agent={called?.agent}
+        agentCard={called?.card}
         made={made}
         errorText={part.errorText}
         cut={cut}
@@ -913,17 +924,17 @@ function OpeningCallView({
   onOpen: () => void;
 }): ReactNode {
   const view = toolCallView(part);
-  const known = useKnownNames();
+  const called = useCalledAgentChip(part, cards);
 
   const opening = (
     <TranscriptOpeningCall
       callId={part.callId}
       kind={view.kind}
       subject={view.subject}
-      agent={calledAgentActor(part, cards, known)}
+      agent={called?.agent}
       state={part.state}
       hint={hint}
-      card={card}
+      card={card ?? called?.card}
       sent={sentWords(part.tool, part.input)}
       onOpen={onOpen}
     />
@@ -953,13 +964,7 @@ function TargetCallView({
   const cards = useLiveDoors(doors)?.cards;
 
   return (
-    <OpeningCallView
-      part={part}
-      hint={TARGET_HINT[target.kind]}
-      card={cards?.target(target, toolCallView(part).subject)}
-      cards={cards}
-      onOpen={onOpen}
-    />
+    <OpeningCallView part={part} hint={TARGET_HINT[target.kind]} cards={cards} onOpen={onOpen} />
   );
 }
 
