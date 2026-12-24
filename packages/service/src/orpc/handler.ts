@@ -200,8 +200,8 @@ function upgradeRequiredCounting(resolveUserId: UserIdResolver) {
 
         if (Option.isNone(caller)) return;
         const userId = caller.value;
-        const accounts = countedAt.get(client.platform) ?? new Map<string, number>();
         const now = yield* Clock.currentTimeMillis;
+        const accounts = countedAt.get(client.platform) ?? new Map<string, number>();
         const last = accounts.get(userId);
 
         if (last !== undefined && now - last < UPGRADE_COUNTED_EVERY_MS) return;

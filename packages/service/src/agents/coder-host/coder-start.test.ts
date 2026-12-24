@@ -677,14 +677,10 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           "each folder fallback is counted with why the Mac ran no VM",
         );
         assert.deepEqual(
-          new Set(
-            analytics.recorded.flatMap((event) =>
-              event.name === SERVER_EVENT.AGENT_START && "machine" in event.properties
-                ? [event.properties.machine]
-                : [],
-            ),
-          ),
-          new Set([AGENT_MACHINE.DEVICE]),
+          analytics.recorded
+            .filter((event) => event.name === SERVER_EVENT.AGENT_START)
+            .map(({ properties }) => ("machine" in properties ? properties.machine : undefined)),
+          Array.from({ length: 4 }, () => AGENT_MACHINE.DEVICE),
           "each Start is counted as on a device, naming none",
         );
       }),
