@@ -401,4 +401,19 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
         );
       }),
   );
+
+  it.effect("an account's items asked from an instant that is no number are refused", () =>
+    Effect.gen(function* () {
+      const reader = yield* openUser;
+
+      yield* Effect.forEach([ACCOUNT_INBOX_ITEMS.SINCE, INBOX_RECENT.SETTLED_FROM], (param) =>
+        askRead(
+          `${INBOX_ITEMS_READ.path}?${param}=yesterday`,
+          reader,
+          {},
+          HOSTED_HTTP_STATUS.BAD_REQUEST,
+        ),
+      );
+    }),
+  );
 });
