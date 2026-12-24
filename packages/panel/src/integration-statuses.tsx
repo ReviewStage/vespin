@@ -18,7 +18,16 @@ import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { effectServices, useWait } from "@repo/ui";
 import { useMutation } from "@tanstack/react-query";
 import { Clock, Context, Duration, Effect } from "effect";
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { actMutation } from "./act-mutations.js";
 import { useCurrentWorkspaceId } from "./current-workspace.js";
 import { integrationsQuery, useLiveRead } from "./live-reads.js";
@@ -53,18 +62,19 @@ function clockNow(): number {
   return Context.get(effectServices.state, Clock.Clock).currentTimeMillisUnsafe();
 }
 
-const ledgerOf = signInLedgers(clockNow);
-
 const selectOwner = ({ account }: AppStateSnapshot): string | undefined =>
   signedInAccountId(account);
 
-export function useIntegrationStatuses(): IntegrationStatuses {
+const IntegrationStatusesContext = createContext<IntegrationStatuses | undefined>(undefined);
+
+function useHeldStatuses(): IntegrationStatuses {
   const { mutateAsync: cancelIntegration } = useMutation(actMutation(ACT_KIND.INTEGRATIONS_CANCEL));
   const owner = useAppStateSlice(selectOwner);
   const currentWorkspace = useCurrentWorkspaceId();
   const workspaceId = owner === undefined ? undefined : currentWorkspace;
   const { held, retry } = useLiveRead(integrationsQuery(workspaceId));
   const answer = heldValue(held);
+  const [ledgerOf] = useState(() => signInLedgers(clockNow));
   const ledger = ledgerOf(owner, workspaceId);
   const signIns = useSyncExternalStore(ledger.subscribe, ledger.signIns);
   const wait = useWait();
@@ -128,4 +138,29 @@ export function useIntegrationStatuses(): IntegrationStatuses {
     ledger,
     cancelSignIn,
   ]);
+}
+
+function HeldStatuses({ children }: { children: ReactNode }): React.JSX.Element {
+  return (
+    <IntegrationStatusesContext value={useHeldStatuses()}>{children}</IntegrationStatusesContext>
+  );
+}
+
+export function IntegrationStatusesProvider({ children }: { children: ReactNode }): ReactNode {
+  const outer = useContext(IntegrationStatusesContext);
+  const workspaceId = useCurrentWorkspaceId();
+
+  if (outer !== undefined && outer.workspaceId === workspaceId) return children;
+
+  return <HeldStatuses>{children}</HeldStatuses>;
+}
+
+export function useIntegrationStatuses(): IntegrationStatuses {
+  const statuses = useContext(IntegrationStatusesContext);
+
+  if (statuses === undefined) {
+    throw new Error("useIntegrationStatuses is read outside IntegrationStatusesProvider.");
+  }
+
+  return statuses;
 }

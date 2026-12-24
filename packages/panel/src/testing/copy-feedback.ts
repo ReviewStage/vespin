@@ -18,6 +18,7 @@ import {
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, vi } from "vitest";
 import { useDraftsOwner } from "../composer-drafts.js";
+import { IntegrationStatusesProvider } from "../integration-statuses.js";
 import { LiveReadSubscription } from "../live-reads.js";
 import { TaskListCollectionsProvider } from "../task-list-collections.js";
 import { appStateQuery, followAppState } from "../use-app-state.js";
@@ -98,7 +99,11 @@ export function withQueryClient(element: ReactNode): ReactElement {
     createElement(
       TestAppStateSubscription,
       null,
-      createElement(OnTestClient.Provider, { value: true }, element),
+      createElement(
+        OnTestClient.Provider,
+        { value: true },
+        createElement(IntegrationStatusesProvider, null, element),
+      ),
     ),
   );
 }
