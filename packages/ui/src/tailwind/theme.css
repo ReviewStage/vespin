@@ -653,6 +653,8 @@
     0 0 0 2px var(--actor-stack-ground, var(--ui-color-ground));
   --shadow-actor-for-ring: 0 0 0 1.5px var(--actor-stack-ground, var(--ui-color-ground));
   --spacing-actor-mark-share: 80%;
+  --spacing-separator-upright: 18px;
+  --spacing-separator-label: 80%;
   --spacing-actor-for-x: 22%;
   --spacing-actor-for-y: 18%;
   --spacing-actor-for-near: 8%;

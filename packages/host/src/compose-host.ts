@@ -1367,6 +1367,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       drain,
       accountInboxFollow: agents.accountInboxFollow,
       taskListMoves: tasks.taskListMoves,
+      readRollouts: served(agentClient.readRollouts()),
       agentsListed: tasks.agentsListed,
     };
 

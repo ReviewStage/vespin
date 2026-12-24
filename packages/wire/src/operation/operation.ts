@@ -1,0 +1,87 @@
+import type { Schema } from "effect";
+import type { HttpMethod } from "../json.js";
+
+export const OPERATION_KIND = {
+  QUERY: "query",
+  MUTATION: "mutation",
+  CALL: "call",
+  STREAM: "stream",
+} as const;
+
+type OperationKind = (typeof OPERATION_KIND)[keyof typeof OPERATION_KIND];
+
+export const OPERATION_SCOPE = {
+  ACCOUNT: "account",
+  WORKSPACE: "workspace",
+  TASK: "task",
+  AGENT: "agent",
+  ITEM: "item",
+} as const;
+
+type OperationScope = (typeof OPERATION_SCOPE)[keyof typeof OPERATION_SCOPE];
+
+type OperationSchema = Schema.Codec<unknown, unknown>;
+
+interface Exposure {
+  readonly description: string;
+}
+
+interface NamedExposure extends Exposure {
+  readonly name: string;
+}
+
+interface CliExposure extends Exposure {
+  readonly command: readonly [string, ...string[]];
+  readonly flagByInput: Readonly<Record<string, NamedExposure>>;
+}
+
+interface OperationExposure {
+  readonly client?: Exposure;
+  readonly agentTool?: NamedExposure;
+  readonly memberTool?: NamedExposure;
+  readonly cli?: CliExposure;
+}
+
+interface OperationDeclaration {
+  readonly name: string;
+  readonly scope: OperationScope;
+  readonly since: number;
+  readonly method: HttpMethod;
+  readonly path: `/${string}`;
+  readonly input: OperationSchema;
+  readonly output: OperationSchema;
+  readonly expose?: OperationExposure;
+}
+
+type QueryDeclaration = Omit<OperationDeclaration, "input"> &
+  Partial<Pick<OperationDeclaration, "input">>;
+
+export type Operation =
+  | (QueryDeclaration & { readonly kind: typeof OPERATION_KIND.QUERY })
+  | (OperationDeclaration & {
+      readonly kind: Exclude<OperationKind, typeof OPERATION_KIND.QUERY>;
+    });
+
+export type AnsweredOnce = Operation & {
+  readonly kind: Exclude<Operation["kind"], typeof OPERATION_KIND.STREAM>;
+};
+
+export function isAnsweredOnce(operation: Operation): operation is AnsweredOnce {
+  return operation.kind !== OPERATION_KIND.STREAM;
+}
+
+export function query<const Declaration extends QueryDeclaration>(declaration: Declaration) {
+  return { ...declaration, kind: OPERATION_KIND.QUERY };
+}
+
+export function mutation<const Declaration extends OperationDeclaration>(declaration: Declaration) {
+  return { ...declaration, kind: OPERATION_KIND.MUTATION };
+}
+
+export function call<const Declaration extends OperationDeclaration>(declaration: Declaration) {
+  return { ...declaration, kind: OPERATION_KIND.CALL };
+}
+
+export function stream<const Declaration extends OperationDeclaration>(declaration: Declaration) {
+  return { ...declaration, kind: OPERATION_KIND.STREAM };
+}

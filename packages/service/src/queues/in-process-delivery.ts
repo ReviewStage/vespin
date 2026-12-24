@@ -1,4 +1,5 @@
 import { causeKind } from "@repo/runtime/effect";
+import { Viewer } from "@repo/wire";
 import { Cause, Clock, Context, type Duration, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
@@ -13,7 +14,8 @@ export const outsideTransaction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   );
 
 interface InProcessDelivery<R> {
-  readonly consume: (deliveryCount: number) => Effect.Effect<unknown, unknown, R>;
+  readonly job: string;
+  readonly consume: (deliveryCount: number, viewer: Viewer) => Effect.Effect<unknown, unknown, R>;
   readonly delay: Duration.Duration;
   readonly until: number;
   readonly again: Duration.Duration;
@@ -21,6 +23,7 @@ interface InProcessDelivery<R> {
 }
 
 export const deliveredInProcess = <R>({
+  job,
   consume,
   delay,
   until,
@@ -28,10 +31,11 @@ export const deliveredInProcess = <R>({
   label,
 }: InProcessDelivery<R>) =>
   Effect.gen(function* () {
+    const viewer = Viewer.cases.System.make({ job });
     yield* Effect.sleep(delay);
 
     for (let deliveryCount = 1; ; deliveryCount += 1) {
-      const failed = yield* consume(deliveryCount).pipe(
+      const failed = yield* consume(deliveryCount, viewer).pipe(
         Effect.as(false),
         Effect.catchCause((cause) =>
           Cause.hasInterruptsOnly(cause)
