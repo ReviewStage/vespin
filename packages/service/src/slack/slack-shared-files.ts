@@ -19,6 +19,7 @@ import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
 import { failureKind } from "@repo/runtime/effect";
 import { Duration, Effect, Option } from "effect";
 import type { KeptFiles } from "../agents/coder-host/start.js";
+import { FAN_OUT } from "../fan-out.js";
 import { keepLandedMedia } from "../storage/attachment-keeps.js";
 import {
   landStream,
@@ -307,7 +308,7 @@ export function keptSharedFiles(bot: SlackWorkspaceBot, files: readonly SharedFi
       : withAttachmentUploads(
           Effect.map(
             Effect.forEach(files, (file) => keptSharedFile(bot, target, file), {
-              concurrency: "unbounded",
+              concurrency: FAN_OUT.STORAGE,
             }),
             (kept) => kept.flat(),
           ),

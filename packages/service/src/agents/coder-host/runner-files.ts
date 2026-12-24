@@ -8,6 +8,7 @@ import {
 import type { RunnerLineFile, StoredRunnerLineFile } from "@repo/database/schemas/runner-line";
 import type { SandboxFile } from "@repo/sandbox";
 import { Array as Arr, Effect, Option, Predicate } from "effect";
+import { FAN_OUT } from "../../fan-out.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import {
   BlobStore,
@@ -64,7 +65,7 @@ const runnerFilesWritten = (
     const inline = files.filter((file): file is SandboxFile => !isStoredRunnerFile(file));
 
     if (!fetches) {
-      const readBacks = yield* Effect.forEach(stored, readBack, { concurrency: "unbounded" });
+      const readBacks = yield* Effect.forEach(stored, readBack, { concurrency: FAN_OUT.STORAGE });
 
       const unread = stored.filter((_, index) => Option.isNone(readBacks[index] ?? Option.none()));
 

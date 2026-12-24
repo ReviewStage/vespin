@@ -33,6 +33,7 @@ import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient } from "effect/sql";
 import { reconsiderRunArchive } from "../../automations/run-archive.js";
 import { recordServerEvent, SERVER_EVENT } from "../../events/server-events.js";
+import { FAN_OUT } from "../../fan-out.js";
 import {
   GitHubApp,
   type GitHubBearer,
@@ -419,7 +420,7 @@ const extrasPublished = (userId: string, agent: Agent, delivered: readonly strin
           yield* recordRepository(userId, agent, extra.repository, found, delivered);
         }).pipe(Effect.catch(extraUnread));
       },
-      { concurrency: "unbounded", discard: true },
+      { concurrency: FAN_OUT.GITHUB, discard: true },
     );
   }).pipe(Effect.catch(extraUnread));
 

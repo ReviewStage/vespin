@@ -20,6 +20,7 @@ import { failureKind } from "@repo/runtime/effect";
 import { Sandbox, SandboxRegistry } from "@repo/sandbox";
 import type { SandboxProviderKey, SandboxVcpus } from "@repo/wire";
 import { Cause, Clock, Context, Data, Duration, Effect, ErrorReporter, Option } from "effect";
+import { FAN_OUT } from "../fan-out.js";
 import { GitHubApp } from "../github/github-app.js";
 import { afterResponse } from "../http/after-response.js";
 import { AgentImage } from "./coder-host/agent-image.js";
@@ -196,7 +197,7 @@ export const credentialsOf = (workspaceId: string, repositories: readonly Connec
             }),
           ),
         ),
-      { concurrency: "unbounded" },
+      { concurrency: FAN_OUT.GITHUB },
     );
 
     return {

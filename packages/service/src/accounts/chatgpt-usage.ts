@@ -18,6 +18,7 @@ import {
 import { DateTime, Duration, Effect, Option, Redacted, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import { FAN_OUT } from "../fan-out.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import {
   CHATGPT_ACCESS,
@@ -244,7 +245,7 @@ const askDue = /* @__PURE__ */ Effect.fnUntraced(function* (
         if (!(yield* claimPlanUsageAsk(userId, row.id, now, since))) return;
         yield* askAndKeep(userId, ring, row, now);
       }),
-    { concurrency: "unbounded", discard: true },
+    { concurrency: FAN_OUT.CHATGPT, discard: true },
   );
 });
 

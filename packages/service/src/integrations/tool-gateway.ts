@@ -13,6 +13,7 @@ import MiniSearch from "minisearch";
 import type { AdmittedConversation } from "../agents/sessions/admitted-conversation.js";
 import type { UnparsedWireValue } from "../core.js";
 import type { HostedEnvironment } from "../environment.js";
+import { FAN_OUT } from "../fan-out.js";
 import {
   type ConnectionDoorServices,
   type ConnectionRefusal,
@@ -297,7 +298,7 @@ export function answerSearchTools<R>(
     const servers = yield* Effect.forEach(
       searched,
       (name) => Effect.map(door.tools(name), (tools): GatewayServer => ({ name, tools })),
-      { concurrency: "unbounded" },
+      { concurrency: FAN_OUT.INTEGRATION },
     );
 
     const tools = searchGatewayTools(servers, input.success);
