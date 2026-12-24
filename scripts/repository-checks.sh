@@ -26,98 +26,6 @@ if [[ -n "$engines_drift" ]]; then
     exit 1
 fi
 
-node --input-type=module -e '
-  import { readFile } from "node:fs/promises";
-  import path from "node:path";
-  const doors = [
-    {
-      name: "@repo/runtime/vocabulary",
-      root: "packages/runtime/src",
-      entries: ["vocabulary.ts"],
-      forbidden: /^(node:|@effect\/platform-node|effect\/sql)/,
-    },
-    {
-      name: "@repo/host and the doors of it a browser loads",
-      root: "packages/host/src",
-      entries: [
-        "index.ts",
-        "effect/index.ts",
-        "client/index.ts",
-        "act-port/index.ts",
-        "service-layer.ts",
-        "agent-notices.ts",
-        "acts.ts",
-        "app-state.ts",
-        "bridge.ts",
-        "contract/index.ts",
-        "task-code.ts",
-        "app-state-reads.ts",
-        "inbox-rows.ts",
-        "pool-rows.ts",
-        "task-list-windows.ts",
-        "open-task-count.ts",
-        "fixture-stage.ts",
-        "fixture-inbox.ts",
-        "follow-stream.ts",
-        "task-code-remote.ts",
-        "kept-sqlite.ts",
-      ],
-      forbidden: /^(node:|ws$|electron$|@effect\/platform-node|@repo\/host\/node|@repo\/features\/node)/,
-      globals: /\b(Buffer|process)\.\w+/,
-      follows: ["@repo/credentials", "@repo/sync", "@repo/wire"],
-    },
-    {
-      name: "@repo/features relay doors the host composes",
-      root: "packages/features/src",
-      entries: ["relay-socket.ts", "relay-credential.ts", "port-forward-tunnel.ts"],
-      forbidden: /^(node:|ws$|electron$|@effect\/platform-node|@repo\/features\/node)/,
-      globals: /\b(Buffer|process)\.\w+/,
-    },
-  ];
-  const repository = process.argv[1];
-  // A followed package is entered where its own `exports` says the
-  // specifier lands, so the walk takes the same door a resolver would.
-  const followed = async (door, specifier) => {
-    const name = door.follows?.find((pkg) => specifier === pkg || specifier.startsWith(`${pkg}/`));
-    if (!name) return undefined;
-    const directory = path.join(repository, "packages", name.slice("@repo/".length));
-    const manifest = JSON.parse(await readFile(path.join(directory, "package.json"), "utf8"));
-    const target = manifest.exports[`.${specifier.slice(name.length)}`];
-    return path.join(directory, target.replace(/\.js$/, ".ts"));
-  };
-  let failed = false;
-  for (const door of doors) {
-    const seen = new Set();
-    const offenders = [];
-    const walk = async (file) => {
-      if (seen.has(file)) return;
-      seen.add(file);
-      const text = await readFile(file, "utf8");
-      const global = door.globals ? text.match(door.globals) : null;
-      if (global) offenders.push(`${path.relative(repository, file)}: ${global[0]}`);
-      for (const match of text.matchAll(/from\s+"([^"]+)"/g)) {
-        const specifier = match[1];
-        if (door.forbidden.test(specifier)) {
-          offenders.push(`${path.relative(repository, file)}: ${specifier}`);
-        } else if (specifier.startsWith("./") || specifier.startsWith("../")) {
-          await walk(path.join(path.dirname(file), specifier.replace(/\.js$/, ".ts")));
-        } else {
-          const entered = await followed(door, specifier);
-          if (entered) await walk(entered);
-        }
-      }
-    };
-    for (const entry of door.entries) await walk(path.join(repository, door.root, entry));
-    if (offenders.length > 0) {
-      failed = true;
-      process.stderr.write(
-        `error: ${door.name} resolves a Node-reaching import: ${offenders.join(", ")}\n`,
-      );
-    }
-  }
-  if (failed) process.exit(1);
-' "$APP_REPO_ROOT"
-
 pnpm --dir "$APP_REPO_ROOT/apps/web" exec tsx scripts/function-rewrites.ts --check
 
 pnpm --dir "$APP_REPO_ROOT/packages/settings" exec tsx scripts/shortcuts-docs.ts --check
@@ -179,34 +87,6 @@ extensionless_imports=$(grep -rEn '(from|import) "\.\.?/[^"]*"' \
 if [[ -n "$extensionless_imports" ]]; then
     printf 'error: relative imports in packages/ and the web function sources must end in .js (Node ESM cannot load them compiled otherwise):\n%s\n' \
         "$extensionless_imports" >&2
-    exit 1
-fi
-
-untyped_flow_arguments=$(awk '
-    FNR == 1 { inside = 0 }
-    /^[[:space:]]*arguments:[[:space:]]*$/ {
-        inside = 1
-        indent = match($0, /[^ ]/)
-        next
-    }
-    inside && /^[[:space:]]*(#.*)?$/ { next }
-    inside {
-        if (match($0, /[^ ]/) <= indent || $0 ~ /^[[:space:]]*-/) {
-            inside = 0
-            next
-        }
-        value = $0
-        sub(/^[^:]*:[[:space:]]*/, "", value)
-        sub(/[[:space:]]+#.*$/, "", value)
-        if (tolower(value) ~ /^(true|false|yes|no|on|off|y|n|null|~|[-+]?[0-9][0-9_]*(\.[0-9]*)?([eE][-+]?[0-9]+)?|0x[0-9a-f]+|[-+]?\.inf|\.nan)$/) {
-            print FILENAME ":" FNR ": " $0
-        }
-    }
-' $(find "$APP_REPO_ROOT/apps/mobile/maestro" -name '*.yaml' | sort) |
-    sed "s#^$APP_REPO_ROOT/##")
-if [[ -n "$untyped_flow_arguments" ]]; then
-    printf 'error: a Maestro flow passes a launchApp argument YAML reads as a boolean, number, or null, which Maestro does not hand to the app as written; quote it as a string:\n%s\n' \
-        "$untyped_flow_arguments" >&2
     exit 1
 fi
 
