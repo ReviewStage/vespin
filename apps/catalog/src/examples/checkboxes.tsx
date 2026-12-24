@@ -41,6 +41,36 @@ function Wordless({ label }: { label: string }): React.JSX.Element {
   return <Checkbox label={label} checked={checked} onChange={setChecked} />;
 }
 
+const ALERTS = ["Mentions", "Approvals", "Weekly summary"] as const;
+
+function SelectAll(): React.JSX.Element {
+  const [chosen, setChosen] = useState<readonly string[]>(["Mentions"]);
+  const every = chosen.length === ALERTS.length;
+
+  return (
+    <Stack gap={GAP.CONTROL} align={ALIGN.START}>
+      <Checkbox
+        checked={every}
+        mixed={chosen.length > 0 && !every}
+        onChange={(next) => setChosen(next ? ALERTS : [])}
+      >
+        Every alert
+      </Checkbox>
+      {ALERTS.map((alert) => (
+        <Checkbox
+          key={alert}
+          checked={chosen.includes(alert)}
+          onChange={(next) =>
+            setChosen(next ? [...chosen, alert] : chosen.filter((kept) => kept !== alert))
+          }
+        >
+          {alert}
+        </Checkbox>
+      ))}
+    </Stack>
+  );
+}
+
 function Checkboxes(): React.JSX.Element {
   return (
     <>
@@ -55,6 +85,9 @@ function Checkboxes(): React.JSX.Element {
             Unavailable while sending
           </Checkbox>
         </Stack>
+      </CatalogSection>
+      <CatalogSection id="checkbox-select-all" title="Select all, mixed while some are chosen">
+        <SelectAll />
       </CatalogSection>
       <CatalogSection id="checkbox-wordless" title="Without words, a task list's markers">
         <Stack gap={GAP.CONTROL} align={ALIGN.START}>

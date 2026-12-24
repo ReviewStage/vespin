@@ -1,12 +1,7 @@
 import { type ReactNode, useId } from "react";
 import { cn } from "../../cn.js";
 import { Checkbox as ShadcnCheckbox } from "../../shadcn/checkbox.js";
-import {
-  CHOICE_BOX_CORNER,
-  CHOICE_BOX_FRAME,
-  CHOICE_BOX_MARK,
-  CHOICE_BOX_MARK_INK,
-} from "../choice-list/choice-box.js";
+import { CHOICE_BOX_CORNER, CHOICE_BOX_FRAME, CHOICE_BOX_MARK } from "../choice-list/choice-box.js";
 
 export const CHECKBOX_SIZE = {
   REGULAR: "regular",
@@ -30,18 +25,20 @@ type Named =
     };
 
 const CHECKBOX =
-  "ui-checkbox inline-flex items-start gap-icon-gap min-w-0 align-top font-ui text-body cursor-press";
+  "ui-checkbox group/checkbox inline-flex items-start gap-icon-gap min-w-0 align-top font-ui text-body cursor-press";
 
 const BOX_ALONE =
   "relative pointer-coarse:before:absolute pointer-coarse:before:top-1/2 pointer-coarse:before:left-1/2 pointer-coarse:before:size-touch pointer-coarse:before:[transform:translate(-50%,-50%)] pointer-coarse:before:content-['']";
 
+const BOX_IN_LABEL =
+  "group-hover/checkbox:not-data-checked:not-data-indeterminate:not-data-disabled:not-data-readonly:border-muted-foreground group-active/checkbox:not-data-disabled:not-data-readonly:scale-90";
+
 const BOX_CHOICE = cn(
   CHOICE_BOX_FRAME,
   CHOICE_BOX_CORNER,
-  "not-data-checked:not-data-indeterminate:border-muted-foreground [&_svg]:hidden",
+  "not-data-checked:not-data-indeterminate:border-muted-foreground",
+  CHOICE_BOX_MARK,
 );
-
-const BOX_CHOICE_MARK = cn(CHOICE_BOX_MARK, CHOICE_BOX_MARK_INK);
 
 const DETAIL =
   "ui-checkbox-detail min-w-0 pl-[calc(var(--spacing-select-box)+var(--spacing-icon-gap))]";
@@ -100,9 +97,9 @@ export function Checkbox({
       <ShadcnCheckbox
         className={cn(
           "ui-checkbox-box",
+          BOX_IN_LABEL,
           words && size === CHECKBOX_SIZE.REGULAR && BOX_ON_LINE,
           size === CHECKBOX_SIZE.CHOICE && BOX_CHOICE,
-          size === CHECKBOX_SIZE.CHOICE && checked && !mixed && BOX_CHOICE_MARK,
         )}
         id={id}
         name={name}

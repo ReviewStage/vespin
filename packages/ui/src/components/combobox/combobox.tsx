@@ -22,6 +22,7 @@ import {
 } from "../../shadcn/combobox.js";
 import { ANNOUNCE, useAnnounce } from "../announcer/announcer.js";
 import { BUTTON_LIGHT, BUTTON_SIZE } from "../button/button.js";
+import { CheckMark } from "../choice-list/check-mark.js";
 import { CHOICE_BOX_CORNER } from "../choice-list/choice-box.js";
 import { MoreButton } from "../more-button/more-button.js";
 import { OneLine } from "../one-line/one-line.js";
@@ -99,14 +100,14 @@ function OptionCheckbox({ checked }: { checked: boolean }): React.JSX.Element {
     <span
       className={cn(
         CHOICE_BOX_CORNER,
-        "ui-combobox-option-checkbox grid size-[14px] shrink-0 place-content-center border [&>svg]:size-3 [&>svg]:stroke-3 [&>svg]:text-current",
+        "ui-combobox-option-checkbox grid size-[14px] shrink-0 place-content-center border",
         checked
           ? "border-accent-fill bg-accent-fill text-on-accent"
           : "border-control-edge bg-field",
       )}
       aria-hidden="true"
     >
-      {checked ? <CheckIcon /> : null}
+      <CheckMark data-checked={checked ? "" : undefined} />
     </span>
   );
 }

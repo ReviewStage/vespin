@@ -14,12 +14,8 @@ import {
   rovingItem,
   useRovingKeys,
 } from "../roving-keys/roving-keys.js";
-import {
-  CHOICE_BOX_CORNER,
-  CHOICE_BOX_FRAME,
-  CHOICE_BOX_MARK,
-  CHOICE_BOX_MARK_INK,
-} from "./choice-box.js";
+import { CheckMark } from "./check-mark.js";
+import { CHOICE_BOX_CORNER, CHOICE_BOX_FRAME, CHOICE_BOX_MARK } from "./choice-box.js";
 
 export const CHOICE_SELECT = {
   ONE: "one",
@@ -78,7 +74,7 @@ const ROW_LOOK = {
 const ROW_ACROSS = "flex-[1_1_0] items-start";
 
 const CONTROL = cn(
-  "ui-choice-control inline-grid flex-none place-items-center box-border border-solid transition-[background-color,border-color] duration-(--ui-duration-hover) ease-motion-exit",
+  "ui-choice-control inline-grid flex-none place-content-center place-items-center box-border border-solid transition-[background-color,border-color] duration-(--ui-duration-hover) ease-motion-exit",
   CHOICE_BOX_FRAME,
 );
 
@@ -93,7 +89,7 @@ const CONTROL_MARK = {
 
 const CONTROL_INK = {
   radio: { accent: "after:bg-on-accent", toned: "after:bg-ground" },
-  box: { accent: CHOICE_BOX_MARK_INK, toned: "after:border-ground" },
+  box: { accent: "text-on-accent", toned: "text-ground" },
 } as const;
 
 const PILL_MARK =
@@ -323,12 +319,14 @@ function ChoiceControl({
           : "self-start mt-[calc((var(--ui-type-body-leading)-var(--ui-space-16))/2)]",
         !checked && "border-muted-foreground",
         checked && (toned ? CONTROL_TONE_FILL : CONTROL_ACCENT_FILL),
-        checked && CONTROL_MARK[control],
+        (checked || !radio) && CONTROL_MARK[control],
         checked && CONTROL_INK[control][toned ? "toned" : "accent"],
       )}
       data-control={control}
       aria-hidden="true"
-    />
+    >
+      {radio ? null : <CheckMark data-checked={checked ? "" : undefined} />}
+    </span>
   );
 }
 
