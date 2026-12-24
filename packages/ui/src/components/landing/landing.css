@@ -1174,25 +1174,26 @@
     stroke: var(--ui-color-text);
     mask-image: linear-gradient(to right, transparent, black 90%, transparent);
     mask-repeat: no-repeat;
+    mask-position: -67% 0;
     mask-size: 40% 100%;
-    animation: ui-landing-beam-travel 5.6s var(--ui-motion-exit) infinite backwards;
-    animation-play-state: paused;
   }
 
   .ui-landing-keys[data-running] .ui-landing-beam-pulse {
+    animation: ui-landing-beam-travel 5.6s var(--ui-motion-exit)
+      calc(var(--ui-landing-beam-turn, 0) * 1.4s) infinite backwards;
     animation-play-state: var(--ui-loop-motion);
   }
 
   .ui-landing-beam:nth-child(4) > .ui-landing-beam-pulse {
-    animation-delay: 1.4s;
+    --ui-landing-beam-turn: 1;
   }
 
   .ui-landing-beam:nth-child(3) > .ui-landing-beam-pulse {
-    animation-delay: 2.8s;
+    --ui-landing-beam-turn: 2;
   }
 
   .ui-landing-beam:nth-child(2) > .ui-landing-beam-pulse {
-    animation-delay: 4.2s;
+    --ui-landing-beam-turn: 3;
   }
 
   .ui-landing-beam[data-paused] > .ui-landing-beam-tile > svg {
