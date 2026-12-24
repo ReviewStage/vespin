@@ -118,13 +118,22 @@ function plusGroups(chosen: Chosen): readonly (readonly MenuEntry[])[] {
   ];
 }
 
-function keyboardShowsFocus(): void {
+interface Mouse {
+  hovered: Element | null;
+}
+
+function browserKeepsFocusAndHover(): Mouse {
+  const mouse: Mouse = { hovered: null };
   const matches = Element.prototype.matches;
   vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector) {
-    return selector === ":focus-visible"
-      ? this === document.activeElement
-      : matches.call(this, selector);
+    if (selector === ":focus-visible") return this === document.activeElement;
+
+    if (selector === ":hover") return this.contains(mouse.hovered);
+
+    return matches.call(this, selector);
   });
+
+  return mouse;
 }
 
 function serversPanel(): HTMLElement | null {
@@ -274,8 +283,8 @@ test("the button names the menu it opened while it stands, and none once it is c
   expect(more.getAttribute("aria-controls")).toBeNull();
 });
 
-test("one highlight follows the item under the keyboard or the mouse, whichever moved last, skips a dimmed one, and stays on a submenu's item while its submenu stands", () => {
-  keyboardShowsFocus();
+test("one highlight glides to the item under the keyboard or the mouse, whichever moved last, holds across a rule, leaves for a dimmed item, and stays on a submenu's item while its submenu stands", () => {
+  const mouse = browserKeepsFocusAndHover();
   vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (
     this: HTMLElement,
   ) {
@@ -293,17 +302,27 @@ test("one highlight follows the item under the keyboard or the mouse, whichever 
       each.dataset["danger"],
     ]);
 
-  const point = (label: string) =>
+  const point = (to: Element) => {
+    mouse.hovered = to;
+    act(() => menu.focus());
     act(() => {
-      button(label).dispatchEvent(new MouseEvent("pointermove", { bubbles: true }));
+      to.dispatchEvent(new MouseEvent("pointermove", { bubbles: true }));
     });
+  };
 
   key("ArrowDown");
   expect(lit()).toEqual([["0px 68px", undefined]]);
-  point("Delete");
+  const drawn = menu.querySelector(".ui-menu-highlight");
+  point(menu.querySelector("hr") ?? expect.fail("a rule parts the groups"));
+  expect(lit()).toEqual([["0px 68px", undefined]]);
+  point(button("Delete"));
   expect(lit()).toEqual([["0px 102px", "true"]]);
+  expect(menu.querySelector(".ui-menu-highlight")).toBe(drawn);
+  point(button("Move"));
+  expect(lit()).toEqual([]);
+  act(() => button("Delete").focus());
   key("ArrowUp");
-  expect(lit()).toEqual([["0px 0px", undefined]]);
+  expect(lit()).toEqual([["0px 68px", undefined]]);
   key("End");
   key("ArrowUp");
   key("ArrowRight");

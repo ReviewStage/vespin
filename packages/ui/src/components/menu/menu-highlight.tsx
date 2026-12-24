@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { SCROLL_SIZE, ScrollArea } from "../scroll-area/scroll-area.js";
 
-export const MENU_ITEM =
-  ':is([role="menuitem"], [role="menuitemcheckbox"]):not(:disabled, [aria-disabled="true"])';
+const ANY_ITEM = ':is([role="menuitem"], [role="menuitemcheckbox"])';
+
+export const MENU_ITEM = `${ANY_ITEM}:not(:disabled, [aria-disabled="true"])`;
 
 const STILL_LIT = `${MENU_ITEM}:is(:focus-visible, [data-popup-open])`;
 
@@ -60,6 +61,11 @@ export function MenuRows({ children }: { children: React.ReactNode }): React.JSX
     return item !== null && rows.current?.contains(item) === true ? item : null;
   };
 
+  const betweenItems = (target: EventTarget): boolean =>
+    target instanceof Element &&
+    rows.current?.contains(target) === true &&
+    target.closest(ANY_ITEM) === null;
+
   return (
     <ScrollArea size={SCROLL_SIZE.CONTENT}>
       <div
@@ -70,7 +76,7 @@ export function MenuRows({ children }: { children: React.ReactNode }): React.JSX
           if (event.pointerType === "touch") return;
           const item = itemAt(event.target);
 
-          if (item === null || item !== lit.current) light(item);
+          if (item === null ? !betweenItems(event.target) : item !== lit.current) light(item);
         }}
         onPointerLeave={() => light(null)}
         onFocus={(event) => {
@@ -79,7 +85,9 @@ export function MenuRows({ children }: { children: React.ReactNode }): React.JSX
           if (item?.matches(":focus-visible") === true) light(item);
         }}
         onBlur={(event) => {
-          if (event.target === lit.current && !event.target.matches(":hover")) light(null);
+          const pointed = event.currentTarget.matches(":hover");
+
+          if (event.target === lit.current && !pointed) light(null);
         }}
       >
         {highlight === undefined ? null : (
