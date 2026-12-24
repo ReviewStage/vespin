@@ -28,7 +28,7 @@ import {
 } from "@repo/sync";
 import { Effect, Queue, Schema, type Scope, Stream } from "effect";
 import { type AppIntegrations, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import {
   confirmWrite,
@@ -59,7 +59,9 @@ export interface IntegrationsFollowDependencies {
 
 const KEPT_WORKSPACES = 8;
 
-function keptIntegrations(store: HeldKeptStore): HeldKept<string, IntegrationStatusesAnswer> {
+function keptIntegrations(
+  store: HeldKeptStore | undefined,
+): HeldKeeping<string, IntegrationStatusesAnswer> {
   return keptHeld(store, {
     read: "integrations",
     version: 2,
@@ -294,7 +296,7 @@ export function heldIntegrations(
           }),
         ),
       tell: dependencies.tell,
-      kept: dependencies.held === undefined ? NOT_STORED : keptIntegrations(dependencies.held),
+      kept: keptIntegrations(dependencies.held),
     });
 
     return {

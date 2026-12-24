@@ -65,7 +65,7 @@ import { followAutomationRead, historyAtEdges } from "./automation-follow.js";
 import type { AccountComposer } from "./compose-account.js";
 import type { Composer } from "./composer.js";
 import { type AUTOMATION_ACTS, AUTOMATION_FOLLOWS } from "./contract/index.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
@@ -155,7 +155,9 @@ const AUTOMATION_GONE = refusedFacts(AUTOMATION_CALL_FAILURE.NOT_FOUND, undefine
 
 const KEPT_RUN_HISTORIES = 20;
 
-function keptRuns(store: HeldKeptStore): HeldKept<string, readonly AutomationRunSummary[]> {
+function keptRuns(
+  store: HeldKeptStore | undefined,
+): HeldKeeping<string, readonly AutomationRunSummary[]> {
   return keptHeld(store, {
     read: "automationRuns",
     version: 1,
@@ -188,9 +190,9 @@ function keptWorkspaceRunsOf(
 }
 
 function keptWorkspaceRuns(
-  store: HeldKeptStore,
+  store: HeldKeptStore | undefined,
   refusedHere: ReadonlySet<string>,
-): HeldKept<string, readonly AutomationWorkspaceRun[]> {
+): HeldKeeping<string, readonly AutomationWorkspaceRun[]> {
   const kept = keptHeld(store, {
     read: "automationWorkspaceRuns",
     version: 1,
@@ -200,6 +202,8 @@ function keptWorkspaceRuns(
     keptOf: (runs: readonly AutomationWorkspaceRun[]) => runs,
     rowsOf: (runs): readonly AutomationWorkspaceRun[] => runs,
   });
+
+  if ("ephemeral" in kept) return kept;
 
   return {
     ...kept,
@@ -682,7 +686,7 @@ export function composeAutomations(
         gate,
         follow: follows[AUTOMATION_FOLLOW.RUNS],
         tell: liveTold(kernel.emit, follow, LIVE_READ.AUTOMATION_RUNS),
-        kept: dependencies.held === undefined ? NOT_STORED : keptRuns(dependencies.held),
+        kept: keptRuns(dependencies.held),
       }),
       [AUTOMATION_FOLLOW.WORKSPACE_RUNS]: heldSlice<
         typeof LIVE_READ.AUTOMATION_WORKSPACE_RUNS,
@@ -693,10 +697,7 @@ export function composeAutomations(
         gate,
         follow: follows[AUTOMATION_FOLLOW.WORKSPACE_RUNS],
         tell: liveTold(kernel.emit, follow, LIVE_READ.AUTOMATION_WORKSPACE_RUNS),
-        kept:
-          dependencies.held === undefined
-            ? NOT_STORED
-            : keptWorkspaceRuns(dependencies.held, refusedHere),
+        kept: keptWorkspaceRuns(dependencies.held, refusedHere),
       }),
     });
 

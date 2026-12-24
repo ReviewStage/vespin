@@ -260,6 +260,7 @@ import {
   unfetched,
 } from "./held-fetch.js";
 import {
+  type HeldKeeping,
   type HeldKept,
   type HeldKeptStore,
   keptHeld,
@@ -826,13 +827,10 @@ export function composeAgents(
     const holders = yield* holderInboxes(inboxes, {
       gate,
       tell: liveTold(dependencies.kernel.emit, AGENT_INBOX_FOLLOWS.AGENTS_INBOX_FOLLOW),
-      kept:
-        dependencies.held === undefined
-          ? NOT_STORED
-          : keptWhile(
-              keptScopeInboxes(dependencies.held, inboxCursors, dependencies.accountId),
-              (scope) => reachesOf(dependencies).task(scope.id),
-            ),
+      kept: keptWhile(
+        keptScopeInboxes(dependencies.held, inboxCursors, dependencies.accountId),
+        (scope) => reachesOf(dependencies).task(scope.id),
+      ),
     });
 
     const refusals = pullRequestRefusals(dependencies.keptPullRequests);
@@ -1264,7 +1262,7 @@ function choiceLanded(
   });
 }
 
-function keptShownAgents(store: HeldKeptStore): HeldKept<string, AgentPage> {
+function keptShownAgents(store: HeldKeptStore | undefined): HeldKeeping<string, AgentPage> {
   return keptHeld(store, {
     read: "shownAgent",
     version: 1,
@@ -1282,7 +1280,9 @@ function reachesOf(dependencies: Pick<AgentsDependencies, "reaches">): Reaches {
 
 const KEPT_WORKSPACE_TOOLS = 50;
 
-function keptWorkspaceTools(store: HeldKeptStore): HeldKept<string, WorkspaceToolsAnswer> {
+function keptWorkspaceTools(
+  store: HeldKeptStore | undefined,
+): HeldKeeping<string, WorkspaceToolsAnswer> {
   return keptHeld(store, {
     read: "workspace-tools",
     version: 1,
@@ -1303,12 +1303,9 @@ function fetchedReads(
     const gate = gateOf(dependencies);
 
     const tools = yield* heldFetch<typeof LIVE_READ.WORKSPACE_TOOLS, string>({
-      kept:
-        dependencies.held === undefined
-          ? NOT_STORED
-          : keptWhile(keptWorkspaceTools(dependencies.held), (agentId) =>
-              reachesOf(dependencies).agent(agentId),
-            ),
+      kept: keptWhile(keptWorkspaceTools(dependencies.held), (agentId) =>
+        reachesOf(dependencies).agent(agentId),
+      ),
       empty: NO_KEYS_HELD,
       path: (agentId) => [agentId],
       gate,
@@ -1356,7 +1353,7 @@ function fetchedReads(
               : unfetched(answer.cause)
             : Effect.succeed(Option.some(answer.agent)),
         ),
-      kept: dependencies.held === undefined ? NOT_STORED : keptShownAgents(dependencies.held),
+      kept: keptShownAgents(dependencies.held),
       refuses: isAgentGone,
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_SHOWN_FOLLOW),
     });

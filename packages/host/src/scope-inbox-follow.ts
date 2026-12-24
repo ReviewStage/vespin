@@ -17,7 +17,7 @@ import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { type EntityPool, ephemeral, type HeldRows, NOT_KEPT, type RowKind } from "@repo/sync";
 import { Data, Effect, Equal, RcMap, Schema, type Scope, Stream, SubscriptionRef } from "effect";
 import { type AppHolderInboxes, NO_HOLDER_INBOXES } from "./app-state.js";
-import { type HeldKeeping, type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import {
   INBOX_ITEM,
   type InboxChange,
@@ -110,10 +110,10 @@ export function scopeInboxCursors(): ScopeInboxCursors {
 }
 
 export function keptScopeInboxes(
-  store: HeldKeptStore,
+  store: HeldKeptStore | undefined,
   cursors: ScopeInboxCursors,
   accountId: () => string | undefined,
-): HeldKept<InboxScopeKey, readonly InboxItem[]> {
+): HeldKeeping<InboxScopeKey, readonly InboxItem[]> {
   const kept = keptHeld(store, {
     read: "taskInbox",
     version: 1,
@@ -123,6 +123,8 @@ export function keptScopeInboxes(
     keptOf: (synced: SyncedInbox) => synced,
     rowsOf: (synced): SyncedInbox => synced,
   });
+
+  if ("ephemeral" in kept) return kept;
 
   return {
     loaded: (scope) =>

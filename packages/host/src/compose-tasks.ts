@@ -216,7 +216,6 @@ import type { HostMethodTable } from "./gateway-door.js";
 import { heldFetch, unfetched } from "./held-fetch.js";
 import {
   type HeldKeeping,
-  type HeldKept,
   type HeldKeptStore,
   keptHeld,
   keptNested,
@@ -318,11 +317,7 @@ function keptLinkStandings(
   dependencies: Pick<TasksDependencies, "held">,
   reachesWorkspace: (workspaceId: string) => boolean,
 ): HeldKeeping<LinkStandingKey, AppLinkStanding> {
-  const store = dependencies.held;
-
-  if (store === undefined) return NOT_STORED;
-
-  const kept = keptNested(store, {
+  const kept = keptNested(dependencies.held, {
     read: "link-standings",
     version: 1,
     entries: KEPT_LINK_STANDINGS.WORKSPACES,
@@ -685,7 +680,9 @@ function editOutcome(answer: TasksEditAnswer): WriteOutcome {
 
 const KEPT_TASK_READS = { PAGES: 40 } as const;
 
-function keptPages(store: HeldKeptStore): HeldKept<PageOwnerKey, readonly PageLine[]> {
+function keptPages(
+  store: HeldKeptStore | undefined,
+): HeldKeeping<PageOwnerKey, readonly PageLine[]> {
   return keptHeld(store, {
     read: "taskPages",
     version: 1,
@@ -732,7 +729,9 @@ function rowFollowerFields(followers: readonly RowFollower[]): Partial<PlanRow> 
 
 const KEPT_REPOSITORY_LISTS = 20;
 
-function keptRepositoryLists(store: HeldKeptStore): HeldKept<string, GitHubRepositoriesAnswer> {
+function keptRepositoryLists(
+  store: HeldKeptStore | undefined,
+): HeldKeeping<string, GitHubRepositoriesAnswer> {
   return keptHeld(store, {
     read: "repositoryList",
     version: 1,
@@ -983,7 +982,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         (listed) =>
           listed.ok ? Effect.succeed(Option.some(listed.answer)) : unfetched(listed.cause),
       ),
-    kept: dependencies.held === undefined ? NOT_STORED : keptRepositoryLists(dependencies.held),
+    kept: keptRepositoryLists(dependencies.held),
     refuses: (cause) => cause.refusal === HOSTED_API_ERROR.NOT_FOUND,
     tell: (held: AppRepositoryLists) => {
       repositoryListsFetched = held;
@@ -1155,8 +1154,9 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const syncsTasks = () => dependencies.syncs?.(SYNC_FAMILY.TASKS.switch) === true;
   const wholeSyncParams = () => (syncsTasks() ? pagedSyncParams("", undefined) : undefined);
 
-  const legacyHistories: HeldKeeping<string, DescriptionRevisionsAnswer> =
-    dependencies.held === undefined ? NOT_STORED : keptHistories(dependencies.held);
+  const legacyHistories: HeldKeeping<string, DescriptionRevisionsAnswer> = keptHistories(
+    dependencies.held,
+  );
 
   const heldHistories = yield* heldSlice<typeof LIVE_READ.HISTORY, string>({
     empty: NO_KEYS_HELD,
@@ -1266,8 +1266,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     });
   }
 
-  const legacyPages: HeldKeeping<PageOwnerKey, readonly PageLine[]> =
-    dependencies.held === undefined ? NOT_STORED : keptPages(dependencies.held);
+  const legacyPages: HeldKeeping<PageOwnerKey, readonly PageLine[]> = keptPages(dependencies.held);
 
   const heldPageReads = yield* heldSlice<typeof LIVE_READ.PAGES, PageOwnerKey>({
     empty: NO_PAGES,

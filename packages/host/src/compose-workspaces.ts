@@ -125,7 +125,6 @@ import {
   type HeldKeptStore,
   keptHeld,
   keptWhile,
-  NOT_STORED,
   type Reaches,
 } from "./held-kept.js";
 import { ActRefused, type HostActTable, liveTold } from "./host-acts.js";
@@ -354,20 +353,18 @@ function keptWorkspaceRead<Rows, Kept>(
 ): HeldKeeping<string, Rows> {
   const store = dependencies.held;
 
-  return store === undefined
-    ? NOT_STORED
-    : keptWhile(
-        keptHeld(store, {
-          read,
-          version: 1,
-          entries: KEPT_WORKSPACES,
-          keyOf: (workspaceId: string) => workspaceId,
-          schema,
-          keptOf,
-          rowsOf,
-        }),
-        (workspaceId) => dependencies.tasks.reaches.workspace(workspaceId),
-      );
+  return keptWhile(
+    keptHeld(store, {
+      read,
+      version: 1,
+      entries: KEPT_WORKSPACES,
+      keyOf: (workspaceId: string) => workspaceId,
+      schema,
+      keptOf,
+      rowsOf,
+    }),
+    (workspaceId) => dependencies.tasks.reaches.workspace(workspaceId),
+  );
 }
 
 function slackBotOf(answer: WorkspaceCallResult<WorkspaceSlackBot>): TasksWorkspaceSlackBotAnswer {
@@ -1549,21 +1546,18 @@ function workspaceBilling({ dependencies, served, gate }: WorkspacesReach) {
   const { kernel, client, held: store, accountId } = dependencies;
 
   return heldFetch<typeof LIVE_READ.WORKSPACE_BILLING, string>({
-    kept:
-      store === undefined
-        ? NOT_STORED
-        : keptWhile(
-            keptHeld(store, {
-              read: "workspace-billing",
-              version: 1,
-              entries: KEPT_BILLING,
-              keyOf: (workspaceId: string) => JSON.stringify([accountId() ?? "", workspaceId]),
-              schema: billingStatusAnswerSchema,
-              keptOf: (status: BillingStatusAnswer) => status,
-              rowsOf: (status): BillingStatusAnswer => status,
-            }),
-            (workspaceId) => dependencies.tasks.reaches.workspace(workspaceId),
-          ),
+    kept: keptWhile(
+      keptHeld(store, {
+        read: "workspace-billing",
+        version: 1,
+        entries: KEPT_BILLING,
+        keyOf: (workspaceId: string) => JSON.stringify([accountId() ?? "", workspaceId]),
+        schema: billingStatusAnswerSchema,
+        keptOf: (status: BillingStatusAnswer) => status,
+        rowsOf: (status): BillingStatusAnswer => status,
+      }),
+      (workspaceId) => dependencies.tasks.reaches.workspace(workspaceId),
+    ),
     empty: NO_KEYS_HELD,
     path: (workspaceId) => [workspaceId],
     gate,
@@ -1602,18 +1596,15 @@ function usageSeen(
 function workspaceBillingUsage({ dependencies, served, gate }: WorkspacesReach) {
   const { kernel, client, held: store, accountId } = dependencies;
 
-  const stored =
-    store === undefined
-      ? NOT_STORED
-      : keptHeld(store, {
-          read: "workspace-billing-usage",
-          version: 1,
-          entries: KEPT_BILLING,
-          keyOf: (workspaceId: string) => JSON.stringify([accountId() ?? "", workspaceId]),
-          schema: billingDailyUsageAnswerSchema,
-          keptOf: (usage: BillingDailyUsageAnswer) => usage,
-          rowsOf: (usage): BillingDailyUsageAnswer => usage,
-        });
+  const stored = keptHeld(store, {
+    read: "workspace-billing-usage",
+    version: 1,
+    entries: KEPT_BILLING,
+    keyOf: (workspaceId: string) => JSON.stringify([accountId() ?? "", workspaceId]),
+    schema: billingDailyUsageAnswerSchema,
+    keptOf: (usage: BillingDailyUsageAnswer) => usage,
+    rowsOf: (usage): BillingDailyUsageAnswer => usage,
+  });
 
   const seen: HeldKeeping<string, BillingDailyUsageAnswer> =
     "ephemeral" in stored

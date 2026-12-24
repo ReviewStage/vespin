@@ -7,7 +7,7 @@ import {
 import type { LIVE_READ } from "@repo/features/live-wire";
 import { Data, Effect, type Scope } from "effect";
 import { type AppInboxThreadsOlder, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, keptWhile, NOT_STORED } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptHeld, keptWhile } from "./held-kept.js";
 import { type HeldRows, type HeldSlice, heldSlice } from "./live-collection.js";
 
 const KEPT_THREADS = 32;
@@ -62,7 +62,9 @@ function keptRun(rows: InboxThreadOlder): InboxThreadOlder {
   return { top: rows.top, messages, next: first === undefined ? rows.top : first.id };
 }
 
-function keptThreadsOlder(store: HeldKeptStore): HeldKept<InboxThreadOlderKey, InboxThreadOlder> {
+function keptThreadsOlder(
+  store: HeldKeptStore | undefined,
+): HeldKeeping<InboxThreadOlderKey, InboxThreadOlder> {
   const kept = keptHeld<InboxThreadOlderKey, InboxThreadOlder, InboxThreadOlder>(store, {
     read: "inbox-thread-older",
     version: 1,
@@ -73,6 +75,8 @@ function keptThreadsOlder(store: HeldKeptStore): HeldKept<InboxThreadOlderKey, I
     keptOf: keptRun,
     rowsOf: (rows) => rows,
   });
+
+  if ("ephemeral" in kept) return kept;
 
   return {
     ...kept,
@@ -105,11 +109,8 @@ export function heldThreadsOlder(
       ),
     tell: dependencies.tell,
     pause: true,
-    kept:
-      dependencies.held === undefined
-        ? NOT_STORED
-        : keptWhile(keptThreadsOlder(dependencies.held), (key) =>
-            dependencies.reachesWorkspace(key.workspaceId),
-          ),
+    kept: keptWhile(keptThreadsOlder(dependencies.held), (key) =>
+      dependencies.reachesWorkspace(key.workspaceId),
+    ),
   });
 }

@@ -22,7 +22,7 @@ import {
 } from "@repo/sync";
 import { Data, Deferred, Effect, Schema, SchemaTransformation, type Scope } from "effect";
 import { type AppAgentFollowers, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, keptWhile, NOT_STORED } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptHeld, keptWhile } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import {
   confirmWrite,
@@ -112,8 +112,8 @@ export class AgentFollowersKey extends Data.Class<{
 const KEPT_MANAGERS = 20;
 
 function keptFollowers(
-  store: HeldKeptStore,
-): HeldKept<AgentFollowersKey, readonly AgentFollowerWire[]> {
+  store: HeldKeptStore | undefined,
+): HeldKeeping<AgentFollowersKey, readonly AgentFollowerWire[]> {
   return keptHeld(store, {
     read: "agent-followers",
     version: 1,
@@ -296,12 +296,9 @@ export function heldAgentFollowers(
             }),
         ),
       tell: dependencies.tell,
-      kept:
-        dependencies.held === undefined
-          ? NOT_STORED
-          : keptWhile(keptFollowers(dependencies.held), (key) =>
-              dependencies.reachesWorkspace(key.workspaceId),
-            ),
+      kept: keptWhile(keptFollowers(dependencies.held), (key) =>
+        dependencies.reachesWorkspace(key.workspaceId),
+      ),
     });
 
     return { ...slice, workspaceOf: (agentId) => following.get(agentId) };
