@@ -241,7 +241,7 @@ import {
   WEBHOOK_SECRET_MUTATION,
 } from "./use-automations.js";
 import { type RunChoices, useRunChoices } from "./use-run-choices.js";
-import { WebhookCurlRow, WebhookTestRow } from "./webhook-tools.js";
+import { WebhookCurlRow, WebhookSecretDialog, WebhookTestRow } from "./webhook-tools.js";
 
 const AUTOMATION_FIELD = "automation-field w-automation-field max-w-full";
 
@@ -1572,35 +1572,14 @@ function LinearRows({
   );
 }
 
-function ShownSecretRow({
-  secret,
-  onDone,
-}: {
-  secret: string;
-  onDone: () => void;
-}): React.JSX.Element {
-  return (
-    <SettingsRow label={WEBHOOK_WORDS.SECRET} description={WEBHOOK_WORDS.SECRET_ONCE}>
-      {() => (
-        <>
-          <CopyField label="Secret" value={secret} what="secret" copy={copyThroughShell} />
-          <Button onClick={onDone}>Done</Button>
-        </>
-      )}
-    </SettingsRow>
-  );
-}
-
 function WebhookRows({
   automation,
-  secret,
   runs,
   onSecret,
   onSendTest,
   onReplayRun,
 }: {
   automation: AutomationSummary | undefined;
-  secret: string | undefined;
   runs: RunsRead;
   onSecret: (secret: string | undefined) => void;
   onSendTest: (payload: string) => Promise<string | undefined>;
@@ -1611,7 +1590,6 @@ function WebhookRows({
   const rotationAct = useConfirmAct(minting, {
     send: () => {
       if (automation === undefined) return Promise.resolve();
-      onSecret(undefined);
 
       return minting.mutateAsync(automation.id).then((answer) => {
         if (!("failure" in answer)) onSecret(answer.webhookSecret);
@@ -1665,18 +1643,14 @@ function WebhookRows({
           </>
         )}
       </SettingsRow>
-      {secret === undefined ? (
-        <SettingsRow label={<>Secret</>}>
-          {() => (
-            <Button variant={BUTTON_VARIANT.OUTLINE} onClick={rotation.ask}>
-              {WEBHOOK_WORDS.NEW_SECRET}
-            </Button>
-          )}
-        </SettingsRow>
-      ) : (
-        <ShownSecretRow key={secret} secret={secret} onDone={() => onSecret(undefined)} />
-      )}
-      <WebhookCurlRow url={url} secret={secret} />
+      <SettingsRow label={WEBHOOK_WORDS.SECRET}>
+        {() => (
+          <Button variant={BUTTON_VARIANT.OUTLINE} onClick={rotation.ask}>
+            {WEBHOOK_WORDS.NEW_SECRET}
+          </Button>
+        )}
+      </SettingsRow>
+      <WebhookCurlRow url={url} />
       <WebhookTestRow
         automationId={automation.id}
         runs={runs}
@@ -2278,7 +2252,6 @@ function EditorForm({
   workspace,
   offersOwner,
   repositories,
-  shownSecret,
   onSecret,
   runs,
   onSendTest,
@@ -2301,7 +2274,6 @@ function EditorForm({
   workspace: Workspace | undefined;
   offersOwner: boolean;
   repositories: RepositoryChooser;
-  shownSecret: string | undefined;
   onSecret: (secret: string | undefined) => void;
   runs: RunsRead;
   onSendTest: (payload: string) => Promise<string | undefined>;
@@ -2467,7 +2439,6 @@ function EditorForm({
             ) : (
               <WebhookRows
                 automation={automation}
-                secret={shownSecret}
                 runs={runs}
                 onSecret={onSecret}
                 onSendTest={onSendTest}
@@ -2857,8 +2828,7 @@ export function AutomationEditor({
     if ("failure" in answer) return AUTOMATION_SAVE_REFUSAL_WORDS[answer.failure];
     setShownProblems(false);
 
-    if (answer.automation.trigger.kind !== AUTOMATION_TRIGGER.WEBHOOK) setShownSecret(undefined);
-    else if (answer.webhookSecret !== undefined) setShownSecret(answer.webhookSecret);
+    if (answer.webhookSecret !== undefined) setShownSecret(answer.webhookSecret);
 
     if (automation === undefined) placeLeave.pass(() => onCreated(answer.automation.id));
 
@@ -3062,7 +3032,6 @@ export function AutomationEditor({
             workspace={workspace}
             offersOwner={offersOwner}
             repositories={repositories}
-            shownSecret={shownSecret}
             onSecret={setShownSecret}
             runs={runs.read}
             onSendTest={sendTestPayload}
@@ -3091,6 +3060,9 @@ export function AutomationEditor({
           {...runsRead}
         />
       ) : null}
+      {shownSecret === undefined ? null : (
+        <WebhookSecretDialog secret={shownSecret} onDone={() => setShownSecret(undefined)} />
+      )}
       <ConfirmDialog
         open
         confirm={leaving}
