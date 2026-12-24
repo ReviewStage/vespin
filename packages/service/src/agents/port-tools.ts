@@ -133,13 +133,22 @@ function answered<A extends object>(
   );
 }
 
-const SHARE_UNREAD = {} as const;
+const SHARE_UNREAD = {
+  note: "Whether a port is shared could not be read just now. The call may be made again.",
+} as const;
 
 function listedWithShare(reach: PortsReach, unrouted: UnroutedWords) {
   return answered(
     Effect.zipWith(
       routedAgentPorts(reach.userId, reach.agentId),
-      sharedAgentPort(reach.userId, reach.agentId).pipe(Effect.orElseSucceed(() => SHARE_UNREAD)),
+      sharedAgentPort(reach.userId, reach.agentId).pipe(
+        Effect.catch((refusal) =>
+          Effect.as(
+            Effect.logWarning(`a port's share was not read: ${refusal.error}`),
+            SHARE_UNREAD,
+          ),
+        ),
+      ),
       (listed, shared) => ({ ...listed, ...shared }),
     ),
     unrouted,
