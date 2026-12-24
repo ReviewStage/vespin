@@ -84,7 +84,7 @@
   }
 
   .ui-rb__digits {
-    display: inline-flex;
+    display: flex;
     padding-left: var(--ui-reaction-count-inset);
     font-size: var(--ui-reaction-count-size);
     font-weight: var(--ui-reaction-count-weight);
