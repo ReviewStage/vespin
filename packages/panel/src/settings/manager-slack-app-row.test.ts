@@ -377,6 +377,10 @@ test("refused tokens are said on the row while no Slack workspace is known", asy
 });
 
 test("a first name Slack refuses stays in the field, marked invalid, until it is edited", async () => {
+  const answer = Promise.withResolvers<{
+    failure: typeof SLACK_MANAGER_APP_FAILURE.NAME_REFUSED;
+  }>();
+
   fakeActPort({
     [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () => Promise.resolve({ saved: true }),
     [ACT_KIND.SLACK_MANAGER_APP_LIST]: () =>
@@ -390,8 +394,7 @@ test("a first name Slack refuses stays in the field, marked invalid, until it is
           },
         ],
       }),
-    [ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: () =>
-      Promise.resolve({ failure: SLACK_MANAGER_APP_FAILURE.NAME_REFUSED }),
+    [ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: () => answer.promise,
   });
 
   const container = mountRow();
@@ -405,9 +408,13 @@ test("a first name Slack refuses stays in the field, marked invalid, until it is
 
   await act(async () => buttonNamed(container, "Add to Slack")?.click());
 
+  await vi.waitFor(() => expect(input.disabled).toBe(true));
+  await act(async () => answer.resolve({ failure: SLACK_MANAGER_APP_FAILURE.NAME_REFUSED }));
+
   await vi.waitFor(() =>
     expect(container.textContent).toContain("Slack doesn't allow this name. Try another."),
   );
+  expect(input.disabled).toBe(false);
   expect(input.value).toBe("Growth & Customers");
   expect(input.getAttribute("aria-invalid")).toBe("true");
 

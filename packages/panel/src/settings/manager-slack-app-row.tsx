@@ -456,6 +456,7 @@ export function ManagerSlackAppRow({
           spellCheck={false}
           maxLength={SLACK_MANAGER_HANDLE_MAX_CHARS}
           invalid={clash !== undefined || nameRefused}
+          disabled={installing.isPending}
           value={handle}
           onChange={change}
         />
