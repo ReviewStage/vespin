@@ -109,7 +109,13 @@ import {
   SPACE,
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
-import { MONOSPACE_FONT, PROSE_SIZE, ROLE_SIZE, TEXT_SIZE } from "./tokens/type.js";
+import {
+  LINE_HEIGHT_SCALE,
+  MONOSPACE_FONT,
+  PROSE_SIZE,
+  ROLE_SIZE,
+  TEXT_SIZE,
+} from "./tokens/type.js";
 import { Video } from "./video.js";
 
 const HEADING_LOOK: Readonly<Record<1 | 2 | 3 | 4 | 5 | 6, TextStyle>> = {
@@ -215,6 +221,9 @@ const styles = StyleSheet.create({
 function chipDrop(drawing: Drawing, markSide: number, edge = 0): ViewStyle {
   const drop = inlineChipDrop({
     lineSize: drawing.lineSize,
+    lineHeight:
+      lineLeading(drawing.prose, drawing.lineSize)?.lineHeight ??
+      drawing.lineSize * LINE_HEIGHT_SCALE,
     labelSize: ROLE_SIZE.ROW_LINE,
     markSide,
     edge,
@@ -788,7 +797,7 @@ function Line({
   const openings = lineOpenings(runs, drawing);
   const heard = lineHeard(runs, drawing);
   const lined = { ...drawing, lineSize: style?.fontSize ?? drawing.lineSize };
-  const leading = lineLeading(drawing.prose, style);
+  const leading = lineLeading(drawing.prose, style?.fontSize);
 
   const actions =
     openings.length === 0
@@ -1689,9 +1698,10 @@ function Blocks({
 
 export { MARKDOWN_LOOK } from "./markdown-model.js";
 
-function lineLeading(prose: TextStyle, style: TextStyle | undefined): TextStyle | undefined {
-  const size = style?.fontSize;
-
+function lineLeading(
+  prose: TextStyle,
+  size: number | undefined,
+): { readonly lineHeight: number } | undefined {
   if (prose.lineHeight === undefined || size === undefined) return undefined;
 
   return { lineHeight: (size * prose.lineHeight) / (prose.fontSize ?? PROSE_SIZE) };
