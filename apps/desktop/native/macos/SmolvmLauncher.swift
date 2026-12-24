@@ -12,6 +12,7 @@ private let MACHINES = "machines"
 private let ROOTFS = "agent-rootfs"
 private let DOCKER = "docker"
 private let CACHE_DISKS = "cache-disks"
+private let IMAGES = "images"
 private let LOG_FOLDER = "Library/Logs/Vespin Host"
 private let LOG_FOLDER_VARIABLE = "APP_HOST_LOG_FOLDER"
 private let GUEST_ROLLOUT_PORT_VARIABLE = "SMOLVM_GUEST_ROLLOUT_HOST_PORT"
@@ -88,10 +89,12 @@ private struct SmolvmLauncher {
         let docker = (state as NSString).appendingPathComponent(DOCKER)
         let socket = (state as NSString).appendingPathComponent(SOCKET)
         let cacheDisks = (state as NSString).appendingPathComponent(CACHE_DISKS)
+        let images = (state as NSString).appendingPathComponent(IMAGES)
         ownerOnly(state)
         ownerOnly((socket as NSString).deletingLastPathComponent)
         ownerOnly(docker)
         ownerOnly(cacheDisks)
+        ownerOnly(images)
         loggedTo((home as NSString).appendingPathComponent(given[LOG_FOLDER_VARIABLE] ?? LOG_FOLDER))
         excludedFromBackup(state)
         let engine = servedEngine(state)
@@ -100,6 +103,7 @@ private struct SmolvmLauncher {
             binary, "serve", "start", "--listen", "unix://\(socket)",
             "--state-dir", (state as NSString).appendingPathComponent(MACHINES),
             "--cache-disk-dir", cacheDisks,
+            "--local-image-dir", images,
         ]
         var environment = [
             "HOME=\(home)",

@@ -15,6 +15,7 @@ import {
   markHostDeviceRefused,
   readHostDevice,
 } from "../host-device-record.js";
+import { agentImages } from "./agent-image.js";
 import { hostKeepAwake } from "./host-keep-awake.js";
 import { hostRunnersLeftStopped } from "./host-runners-left.js";
 import { hostServiceStanding } from "./host-standing.js";
@@ -111,6 +112,7 @@ export const hostDaemon = Effect.fnUntraced(function* (options: HostDaemonOption
           decider: vms.decider,
           seeds: vms.seeds,
           machines: vms.machines,
+          image: yield* agentImages({ folder: vms.images, arch: platform.deviceArch }),
           arch: platform.deviceArch,
           capacity: { cpus: os.availableParallelism(), memoryMib: Math.floor(os.totalmem() / MIB) },
           serve: vms.serve,

@@ -58,4 +58,6 @@ export {
   SMOLVM_SERVE_ROUTE,
   type SmolvmServeRoute,
   smolvmEngineServed,
+  smolvmPlaces,
+  smolvmServeArgs,
 } from "./smolvm-serve.js";

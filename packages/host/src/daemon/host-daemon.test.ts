@@ -342,6 +342,7 @@ describe("a host's daemon", () => {
           decider: ENV_KEPT_DECIDER,
           seeds: places.cacheDisks,
           machines: places.machines,
+          images: places.images,
           restarted: false,
           serve: Stream.empty,
         }),
