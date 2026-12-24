@@ -31,7 +31,7 @@ import {
   readOverdueLaterReminders,
   takeDueLaterItems,
 } from "@repo/database/models/later-items";
-import { latestTurnsOf, turnSendersOf } from "@repo/database/models/message-reads";
+import { latestTurnOf, turnSendersOf } from "@repo/database/models/message-reads";
 import { readLastActive } from "@repo/database/models/presence-store";
 import { listPushDevices, type PushDevice } from "@repo/database/models/push-device-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
@@ -668,9 +668,7 @@ function suppressFailedTurn(
       if (!senders.has(MESSAGE_SENDER.MEMBER)) return true;
     }
 
-    const latest =
-      standing ??
-      (yield* latestTurnsOf(agent.userId, [agent.conversationId])).get(agent.conversationId);
+    const latest = standing ?? (yield* latestTurnOf(agent.userId, agent.conversationId));
 
     if (latest !== undefined && latest.id !== turnId) return true;
 
@@ -826,9 +824,7 @@ function stillStandingTurn(userId: string, agentId: string, turnId: string) {
 
     if (Option.isNone(agent)) return Option.none<(badge: number) => MemberNotification>();
 
-    const latest = (yield* latestTurnsOf(agent.value.userId, [agent.value.conversationId])).get(
-      agent.value.conversationId,
-    );
+    const latest = yield* latestTurnOf(agent.value.userId, agent.value.conversationId);
 
     return latest?.id === turnId
       ? yield* turnNotification(agent.value, userId, latest, latest)

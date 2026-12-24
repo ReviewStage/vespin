@@ -2,7 +2,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { readAgentQueue } from "@repo/database/models/agent-queue-store";
 import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import {
-  latestTurnsOf,
+  latestTurnOf,
   listCallLines,
   listMessagesPast,
   type MessageCursor,
@@ -161,9 +161,9 @@ function standsOpen(status: string | undefined): boolean {
 }
 
 const agentWorking = (target: AgentTarget) =>
-  Effect.map(latestTurnsOf(target.userId, [target.conversationId]), (turns) => {
-    return standsOpen(turns.get(target.conversationId)?.status);
-  });
+  Effect.map(latestTurnOf(target.userId, target.conversationId), (turn) =>
+    standsOpen(turn?.status),
+  );
 
 const callStart = Effect.fnUntraced(function* (call: VoiceCallRow, target: AgentTarget) {
   const read = yield* listCallLines(target.userId, target.conversationId, call.id, CODER_TOOL_SET);
@@ -206,8 +206,7 @@ const toldFrom = Effect.fnUntraced(function* (holder: VoiceCallHolder, target: A
   const { call } = holder;
 
   if (call.toldSeq !== null) return Option.some(call.toldSeq);
-  const turns = yield* latestTurnsOf(target.userId, [target.conversationId]);
-  const turn = turns.get(target.conversationId);
+  const turn = yield* latestTurnOf(target.userId, target.conversationId);
   const now = yield* messageCursorNow(target.userId, target.conversationId);
   let told = now.seq;
 

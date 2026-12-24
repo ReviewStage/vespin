@@ -8,7 +8,7 @@ import { readMemberPreferences } from "@repo/database/models/account-store";
 import { type Agent, hasRepository } from "@repo/database/models/agent-store";
 import { readNativeSequence } from "@repo/database/models/native-projection-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
-import { readAccountNames } from "@repo/database/models/workspace-store";
+import { readAccountName } from "@repo/database/models/workspace-store";
 import { TOOL_GATEWAY } from "@repo/features/agent-tools";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
 import { githubWakesOffFrom, workingStyleFrom } from "@repo/settings";
@@ -66,8 +66,7 @@ const agentTaskNumber = (userId: string, agent: Agent) =>
       );
 
 const agentDeveloperName = (agent: Agent) =>
-  readAccountNames([agent.userId]).pipe(
-    Effect.map((names) => names.get(agent.userId)),
+  readAccountName(agent.userId).pipe(
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => undefined),
   );

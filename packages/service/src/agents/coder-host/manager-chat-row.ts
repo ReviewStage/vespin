@@ -8,7 +8,7 @@ import {
   readManagerChatMessage,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
-import { latestTurnsOf } from "@repo/database/models/message-reads";
+import { latestTurnOf } from "@repo/database/models/message-reads";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
@@ -48,11 +48,9 @@ export type ManagerSaid =
 const TURN_MESSAGES = 100;
 
 export const runningTurnOf = (manager: Pick<Agent, "userId" | "conversationId">) =>
-  Effect.map(latestTurnsOf(manager.userId, [manager.conversationId]), (turns) => {
-    const turn = turns.get(manager.conversationId);
-
-    return turn !== undefined && RUNNING_TURN_STATUSES.has(turn.status) ? turn.id : null;
-  });
+  Effect.map(latestTurnOf(manager.userId, manager.conversationId), (turn) =>
+    turn !== undefined && RUNNING_TURN_STATUSES.has(turn.status) ? turn.id : null,
+  );
 
 export function writeManagerSaid(
   manager: Agent,

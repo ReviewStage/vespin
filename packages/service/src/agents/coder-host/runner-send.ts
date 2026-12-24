@@ -2,7 +2,7 @@ import { sessionSandboxOf } from "@repo/database/models/agent-session-sandboxes"
 import {
   type Agent,
   lastSettledTurnsOfReached,
-  latestTurnsOfReached,
+  latestTurnOfReached,
   readAgentRouting,
   recordAgentNativeSession,
 } from "@repo/database/models/agent-store";
@@ -165,7 +165,7 @@ const sendHolding = (
     } as const;
 
     const { conversationId } = agent;
-    const turn = (yield* latestTurnsOfReached([conversationId])).get(conversationId);
+    const turn = yield* latestTurnOfReached(conversationId);
     const turnRunning = turn?.status === TURN_STATUS.RUNNING;
     const restart = replayed || (yield* experimentsChanged(ctx, agent, turnRunning));
 

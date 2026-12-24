@@ -4,7 +4,7 @@ import { agentQueueNow, pauseAgentQueue } from "@repo/database/models/agent-queu
 import {
   type Agent,
   type AgentLatestTurn,
-  latestTurnsOf,
+  latestTurnOf,
   readAgent,
 } from "@repo/database/models/agent-store";
 import { liveDeviceAgents } from "@repo/database/models/device-agent-store";
@@ -395,7 +395,7 @@ const agentCarriedOnReturn = (
 
     if (Option.isNone(agent)) return false;
     const { conversationId } = agent.value;
-    const turn = (yield* latestTurnsOf(userId, [conversationId])).get(conversationId);
+    const turn = yield* latestTurnOf(userId, conversationId);
 
     if (cutOffReasonOf(agent.value, turn) === undefined) return false;
     const decided = yield* decidedCarryOn(agent.value, turn);
