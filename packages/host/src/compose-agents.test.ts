@@ -2372,7 +2372,7 @@ it.effect(
       ) =>
         Effect.gen(function* () {
           const harness = yield* subject({
-            keptPullRequests: store,
+            held: store,
             pullRequests: {
               overviewConversation: (_key, paging) =>
                 Effect.sync(() => {
@@ -2437,7 +2437,7 @@ it.effect(
           const store = memoryKept();
 
           const first = yield* subject({
-            keptPullRequests: store,
+            held: store,
             pullRequests: { viewed: () => Effect.succeed(marks) },
           });
 
@@ -2447,7 +2447,7 @@ it.effect(
           yield* settled;
 
           const next = yield* subject({
-            keptPullRequests: store,
+            held: store,
             pullRequests: { viewed: () => Effect.never },
           });
 
@@ -2475,7 +2475,7 @@ it.effect(
       const part = { part: PULL_REQUEST_PART.VIEWED, ...RELAY_PULL_REQUEST };
 
       const harness = yield* subject({
-        keptPullRequests: memoryKept(),
+        held: memoryKept(),
         pullRequests: {
           viewed: () =>
             Effect.sync(() => ({
@@ -3270,7 +3270,7 @@ it.effect(
 function threadsLaunch(stateRoot: string) {
   return Effect.gen(function* () {
     const store = yield* localStore(stateRoot);
-    const launch = yield* subject({ keptManagerThreads: store.local.held });
+    const launch = yield* subject({ held: store.local.held });
     yield* store.local.open("user-dana", launch.refused);
     yield* launch.open;
 
