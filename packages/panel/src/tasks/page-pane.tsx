@@ -56,7 +56,6 @@ import {
   PaneBar,
   PaneBarActions,
   PlaceholderScope,
-  RESIZE_EDGE_SIDE,
   ResizeEdge,
   Skeleton,
   SkeletonRegion,
@@ -65,7 +64,6 @@ import {
   TEXT_VARIANT,
   Text,
   Tooltip,
-  useResizeEdge,
 } from "@repo/ui";
 import {
   commentsHome,
@@ -110,11 +108,7 @@ import {
 import { useCopyToast } from "../copy-feedback.js";
 import { useLinkItems, useLinkWorkspace } from "../copy-link-item.js";
 import { barMenu, type MenuAction } from "../desktop/action-menu.js";
-import {
-  PAGE_COMMENTS_WIDTH,
-  usePageCommentsWidth,
-  usePagePinsHidden,
-} from "../desktop/folded-groups.js";
+import { usePagePinsHidden } from "../desktop/folded-groups.js";
 import {
   PAGE_COMMENT_LAYER,
   PAGE_COMMENTS,
@@ -147,7 +141,12 @@ import {
   unreadLabel,
   withQuote,
 } from "./comment-focus.js";
-import { COMMENTS_COLUMN, useCommentsColumn } from "./comments-column.js";
+import {
+  COMMENTS_COLUMN,
+  COMMENTS_WIDTH,
+  useCommentsColumn,
+  useCommentsEdge,
+} from "./comments-column.js";
 import type { PageComments } from "./description-comments.js";
 import { useSaveText } from "./file-menu.js";
 import { FramePictures } from "./frame-pictures.js";
@@ -807,12 +806,6 @@ const PAGE_PINS_WORDS = {
   SHOW: "Show comment pins",
 } as const;
 
-const COMMENTS_SHARE = 0.5;
-
-function pageReserve(row: HTMLElement): number {
-  return row.getBoundingClientRect().width * (1 - COMMENTS_SHARE);
-}
-
 function threadMarks(
   threads: readonly DescriptionCommentThread[],
   held: PageReviewControl["held"],
@@ -972,7 +965,6 @@ function PagePaneBody({
   const unreadThreads =
     comments === undefined ? 0 : unreadComments(comments.control.threads, comments.doors.me);
 
-  const commentsWidth = usePageCommentsWidth();
   const outline = usePageOutline(frame, page.id, `${page.id}@${version}@${reloads}`);
 
   const openByElement = threadsByElement(threads ?? []);
@@ -998,15 +990,7 @@ function PagePaneBody({
           },
         };
 
-  const commentsEdge = useResizeEdge({
-    side: RESIZE_EDGE_SIDE.LEFT,
-    width: commentsWidth.width,
-    bounds: PAGE_COMMENTS_WIDTH,
-    reserve: pageReserve,
-    label: "Resize comments",
-    onResize: commentsWidth.onResize,
-    onToggleCollapsed: commenting.toggleColumn,
-  });
+  const commentsColumn = useCommentsEdge(COMMENTS_WIDTH.PAGE, commenting.toggleColumn);
 
   const comment = () => {
     if (commenting.picking) return commenting.stopPick();
@@ -1269,9 +1253,9 @@ function PagePaneBody({
               className="page-comments-column"
               aria-label="Comments"
               data-aside={commenting.picking ? "" : undefined}
-              style={cssCustomProperties({ "--page-comments-width": `${commentsWidth.width}px` })}
+              style={cssCustomProperties({ "--page-comments-width": `${commentsColumn.width}px` })}
             >
-              <ResizeEdge edge={commentsEdge} />
+              <ResizeEdge edge={commentsColumn.edge} />
               <PAGE_COMMENTS
                 control={comments.control}
                 doors={comments.doors}
