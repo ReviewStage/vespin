@@ -7,6 +7,7 @@ import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { saveSlackConfigToken } from "@repo/database/models/slack-config-token-store";
 import { linkSlackInstallation } from "@repo/database/models/slack-installation-store";
 import {
+  createSlackManagerApp,
   installSlackManagerApp,
   slackManagerAppOfAgent,
 } from "@repo/database/models/slack-manager-app-store";
@@ -162,7 +163,10 @@ const teamChannels: SlackWebApi = (method) =>
       : { ok: false, error: "unknown_method" },
   );
 
-const openManagerWithToken = (slack: Layer.Layer<HttpClient.HttpClient>, title = "Test") =>
+const openManagerWithToken = (
+  slack: Layer.Layer<HttpClient.HttpClient>,
+  title: string | null = "Test",
+) =>
   Effect.gen(function* () {
     const db = yield* Database;
     const userId = yield* openAccount;
@@ -500,6 +504,34 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
           Option.map(stored, ({ handle }) => handle),
         ],
         [["Releases"], Option.some("Releases")],
+      );
+    }),
+  );
+
+  it.effect("leaves an unset handle unset when an untitled Manager is named", () =>
+    Effect.gen(function* () {
+      const slack = slackApi();
+      const manager = yield* openManagerWithToken(slack.layer, null);
+
+      yield* createSlackManagerApp(ring, {
+        organizationId: manager.workspaceId,
+        agentId: manager.agentId,
+        appId: slack.appId,
+        teamId: TEAM_ID,
+        clientId: "1.2",
+        clientSecret: Redacted.make(CLIENT_SECRET),
+        signingSecret: Redacted.make(SIGNING_SECRET),
+        createdByUserId: yield* openAccount,
+      });
+      yield* manager.renamed("Releases");
+      const stored = yield* slackManagerAppOfAgent(ring, manager.workspaceId, manager.agentId);
+
+      assert.deepEqual(
+        [
+          slack.updated.map((manifest) => manifest.features.bot_user.display_name),
+          Option.map(stored, ({ handle }) => handle),
+        ],
+        [["Releases"], Option.some(null)],
       );
     }),
   );
