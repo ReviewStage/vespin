@@ -4,7 +4,7 @@ import { cn } from "../cn.js";
 export const TOOLTIP_GAP = 6;
 export const TOOLTIP_MARGIN = 6;
 
-export const TOOLTIP_SURFACE = `ui-tooltip font-sans text-tag font-tag origin-(--transform-origin) animate-tooltip-in data-leaving:pointer-events-none data-leaving:animate-tooltip-leave in-data-[ui-profile=desktop]:[-webkit-app-region:no-drag]`;
+export const TOOLTIP_SURFACE = `ui-tooltip font-sans text-tag font-tag origin-(--transform-origin) animate-tooltip-in data-leaving:pointer-events-none in-data-[ui-profile=desktop]:[-webkit-app-region:no-drag]`;
 
 function Tooltip({ ...props }: TooltipPrimitive.Root.Props) {
   return <TooltipPrimitive.Root data-slot="tooltip" {...props} />;
@@ -42,7 +42,7 @@ function TooltipContent({
           data-slot="tooltip-content"
           className={cn(
             TOOLTIP_SURFACE,
-            "pointer-events-none flex w-fit max-w-tooltip items-center gap-icon-gap rounded-tooltip border border-tooltip-edge bg-tooltip px-2 py-1 text-tooltip-foreground shadow-tooltip wrap-anywhere",
+            "pointer-events-none data-instant:animate-none data-leaving:animate-none flex min-h-7 w-fit max-w-tooltip items-center gap-icon-gap rounded-tooltip border border-tooltip-edge bg-tooltip p-2 text-tooltip-foreground shadow-tooltip wrap-anywhere",
             className,
           )}
           {...props}
