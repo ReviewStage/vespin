@@ -1019,141 +1019,71 @@
     padding: 0;
   }
 
-  .ui-landing-overload {
-    --ui-landing-overload-coral: light-dark(
-      var(--ui-color-manager-face-red),
-      var(--ui-color-danger)
-    );
-
+  .ui-to {
+    position: relative;
+    width: 100%;
     aspect-ratio: 3 / 2;
     overflow: hidden;
     mask-image:
-      linear-gradient(to right, black 70%, transparent),
-      linear-gradient(to bottom, black 70%, transparent);
+      linear-gradient(to right, black 70%, transparent 100%),
+      linear-gradient(to bottom, black 70%, transparent 100%);
     mask-composite: intersect;
   }
 
-  .ui-landing-overload > svg {
+  .ui-to-art {
+    position: absolute;
+    inset: 0;
     display: block;
     width: 100%;
     height: 100%;
   }
 
-  .ui-landing-overload-window {
-    --ui-landing-overload-edge: color-mix(in srgb, var(--ui-color-border-strong) 65%, transparent);
+  .ui-to-bar {
+    animation: ui-to-shimmer 2.4s ease-in-out infinite;
+    animation-play-state: var(--ui-loop-motion);
   }
 
-  .ui-landing-overload-frame,
-  .ui-landing-overload-page {
-    stroke: var(--ui-landing-overload-edge);
-    stroke-width: 0.7;
+  @keyframes ui-to-shimmer {
+    0%,
+    100% {
+      fill: var(--ui-color-tab-overload-bar);
+    }
+
+    50% {
+      fill: var(--ui-color-tab-overload-bar-lit);
+    }
   }
 
-  .ui-landing-overload-frame {
-    fill: light-dark(var(--ui-color-chip-hover), var(--ui-color-surface));
-  }
-
-  .ui-landing-overload-page {
-    fill: light-dark(
-      var(--ui-color-surface),
-      color-mix(in srgb, var(--ui-color-chip-hover), var(--ui-color-chip-selected))
-    );
-  }
-
-  .ui-landing-overload-lights,
-  .ui-landing-overload-content {
-    fill: var(--ui-color-chip-edge-strong);
-  }
-
-  .ui-landing-overload-lit,
-  .ui-landing-overload-content {
+  .ui-to-blobs,
+  .ui-to-front {
+    opacity: 0;
     pointer-events: none;
     transition: opacity var(--ui-duration-fast);
   }
 
-  .ui-landing-overload-lit {
-    opacity: 0;
-  }
-
-  .ui-landing-overload-content {
+  .ui-to-content {
     opacity: 0.2;
+    pointer-events: none;
+    transition: opacity var(--ui-duration-fast);
   }
 
-  .ui-landing-overload-window[data-front]
-    > :is(.ui-landing-overload-lit, .ui-landing-overload-content) {
+  .ui-to-blobs-3,
+  .ui-to-front-3,
+  .ui-to-content-3 {
     opacity: 1;
   }
 
-  @media (hover: hover) {
-    .ui-landing-overload-windows:hover > .ui-landing-overload-window[data-front]:not(:hover) {
-      > .ui-landing-overload-lit {
-        opacity: 0;
-      }
-
-      > .ui-landing-overload-content {
-        opacity: 0.2;
-      }
-    }
-
-    .ui-landing-overload-window:hover
-      > :is(.ui-landing-overload-lit, .ui-landing-overload-content) {
-      opacity: 1;
-    }
+  .ui-to-art[data-hovered="1"] :is(.ui-to-blobs-1, .ui-to-front-1, .ui-to-content-1),
+  .ui-to-art[data-hovered="2"] :is(.ui-to-blobs-2, .ui-to-front-2, .ui-to-content-2) {
+    opacity: 1;
   }
 
-  .ui-landing-overload-content > rect {
-    opacity: 0.3;
-    animation: ui-landing-overload-shimmer 2400ms ease-in-out infinite;
-    animation-play-state: var(--ui-loop-motion);
+  .ui-to-art:is([data-hovered="1"], [data-hovered="2"]) :is(.ui-to-blobs-3, .ui-to-front-3) {
+    opacity: 0;
   }
 
-  @keyframes ui-landing-overload-shimmer {
-    50% {
-      opacity: 0.65;
-    }
-  }
-
-  .ui-landing-overload-lit > .ui-landing-overload-lights {
-    > :nth-child(1) {
-      fill: var(--ui-landing-overload-coral);
-    }
-
-    > :nth-child(2) {
-      fill: var(--ui-color-manager-face-peach);
-    }
-
-    > :nth-child(3) {
-      fill: var(--ui-color-manager-face-blue);
-    }
-  }
-
-  .ui-landing-overload-outline {
-    fill: none;
-    stroke-width: 0.8;
-  }
-
-  .ui-landing-overload stop[data-ink="coral"] {
-    stop-color: var(--ui-landing-overload-coral);
-  }
-
-  .ui-landing-overload stop[data-ink="red"] {
-    stop-color: var(--ui-color-manager-face-red);
-  }
-
-  .ui-landing-overload stop[data-ink="peach"] {
-    stop-color: var(--ui-color-manager-face-peach);
-  }
-
-  .ui-landing-overload stop[data-ink="purple"] {
-    stop-color: var(--ui-color-manager-face-purple);
-  }
-
-  .ui-landing-overload stop[data-ink="blue"] {
-    stop-color: var(--ui-color-manager-face-blue);
-  }
-
-  .ui-landing-overload ellipse {
-    opacity: 0.3;
+  .ui-to-art:is([data-hovered="1"], [data-hovered="2"]) .ui-to-content-3 {
+    opacity: 0.2;
   }
 
   .ui-landing-starts {

@@ -42,4 +42,20 @@
   --ui-display-wordmark-size: 1rem;
   --ui-display-wordmark-weight: 700;
   --ui-display-wordmark-tracking: -0.01em;
+
+  --ui-color-tab-overload-peach: #ffb89e;
+  --ui-color-tab-overload-purple: #c8a8e5;
+  --ui-color-tab-overload-blue: #a8b5ff;
+  --ui-color-tab-overload-coral: #ff6b5c;
+  --ui-color-tab-overload-edge-blue: #b5c0ff;
+  --ui-color-tab-overload-edge-purple: #d5bbef;
+  --ui-color-tab-overload-edge-peach: #ffc5ab;
+  --ui-color-tab-overload-edge-pink: #ffb5bc;
+  --ui-color-tab-overload-frame: light-dark(#f4f5f7, #1b1b1d);
+  --ui-color-tab-overload-frame-line: light-dark(#e4e7ec, rgba(255, 255, 255, 0.1));
+  --ui-color-tab-overload-dot: light-dark(#cccccc, #3a3a3f);
+  --ui-color-tab-overload-page: light-dark(#ffffff, #232326);
+  --ui-color-tab-overload-page-line: light-dark(#e4e7ec, rgba(255, 255, 255, 0.08));
+  --ui-color-tab-overload-bar: light-dark(#eff1f4, #2e2e32);
+  --ui-color-tab-overload-bar-lit: light-dark(#dde1e5, #3a3a3f);
 }

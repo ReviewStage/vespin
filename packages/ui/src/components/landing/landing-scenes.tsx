@@ -54,7 +54,6 @@ import {
   WorkspaceFace,
 } from "./landing-desktop.js";
 import { LandingPhone, LandingWindow } from "./landing-devices.js";
-import { LandingOverload } from "./landing-overload.js";
 import { heldStill } from "./landing-paint.js";
 import { DemoPointer, usePointer } from "./landing-pointer.js";
 import { MINUTE, STORY_NOW, still, useStory, useTimeline, useTyping } from "./landing-story.js";
@@ -74,6 +73,7 @@ import {
   TaskRef,
   TeamMessage,
 } from "./landing-team.js";
+import { TabOverload } from "./tab-overload.js";
 
 export const LANDING_SCENE = {
   OVERLOAD: "overload",
@@ -813,7 +813,7 @@ function DesktopChief(): React.JSX.Element {
 }
 
 function OverloadScene(): React.JSX.Element {
-  return <LandingOverload label="Three overlapping browser windows" />;
+  return <TabOverload className="ui-landing-scene" />;
 }
 
 function PhonePlaces(): React.JSX.Element {
