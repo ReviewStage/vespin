@@ -62,7 +62,11 @@ const askedOf = (request: HttpClientRequest.HttpClientRequest, url: URL): Asked 
 
 const bodyOf = ({ bytes }: Asked) => JSON.parse(new TextDecoder().decode(bytes));
 
-function hostedInstabox(intercepted: Intercepted = () => undefined) {
+function hostedInstabox(
+  intercepted: Intercepted = () => undefined,
+  answerHeld: (asked: Asked) => Effect.Effect<void> = () => Effect.void,
+) {
+  const createdUnder = new Map<string | undefined, string>();
   const machines = new Map<string, FakeMachine>();
   const snapshots = new Map<string, FakeMachine["files"]>();
   const asked: Asked[] = [];
@@ -207,6 +211,10 @@ function hostedInstabox(intercepted: Intercepted = () => undefined) {
     }
 
     if (request.method === "POST" && collection === "machines" && id === "") {
+      const key = request.headers["idempotency-key"];
+      const before = createdUnder.get(key);
+
+      if (before !== undefined) return Effect.succeed(json(202, operation(before)));
       const { env = {}, snapshotId, autoSuspendAfterSeconds } = bodyOf(request);
       const kept = snapshotId === undefined ? new Map() : snapshots.get(snapshotId);
 
@@ -222,6 +230,7 @@ function hostedInstabox(intercepted: Intercepted = () => undefined) {
       };
 
       machines.set(machine.id, machine);
+      createdUnder.set(key, machine.id);
 
       return Effect.succeed(json(202, operation(machine.id)));
     }
@@ -243,8 +252,9 @@ function hostedInstabox(intercepted: Intercepted = () => undefined) {
     asked.push(one);
     const early = intercepted(one);
 
-    return Effect.map(early === undefined ? answerTo(one) : Effect.succeed(early), (response) =>
-      HttpClientResponse.fromWeb(request, response),
+    return (early === undefined ? answerTo(one) : Effect.succeed(early)).pipe(
+      Effect.tap(() => answerHeld(one)),
+      Effect.map((response) => HttpClientResponse.fromWeb(request, response)),
     );
   });
 
@@ -518,5 +528,58 @@ it.effect("a port is published private, with its token outside the URL", () =>
     });
     assert.notInclude(url, "ibp_fixture");
     assert.strictEqual(token === undefined ? undefined : Redacted.value(token), "ibp_fixture");
+  }),
+);
+
+it.effect("a create interrupted before its answer deletes the machine it made", () =>
+  Effect.gen(function* () {
+    const { provider, machines } = hostedInstabox(undefined, ({ path }) =>
+      path === "/v1/machines" ? Effect.sleep(Duration.seconds(5)) : Effect.void,
+    );
+
+    const creating = yield* Effect.forkChild(provider.create(ASK));
+    yield* TestClock.adjust(Duration.seconds(1));
+    assert.strictEqual(machines.size, 1);
+    const interrupting = yield* Effect.forkChild(Fiber.interrupt(creating));
+    yield* TestClock.adjust(Duration.seconds(5));
+    yield* Fiber.join(interrupting);
+
+    assert.strictEqual(machines.size, 0);
+  }),
+);
+
+it.effect("a create whose answer never came is asked again for the same machine", () =>
+  Effect.gen(function* () {
+    let held = false;
+
+    const { provider, machines } = hostedInstabox(undefined, ({ path }) => {
+      if (path !== "/v1/machines" || held) return Effect.void;
+      held = true;
+
+      return Effect.never;
+    });
+
+    const creating = yield* Effect.forkChild(provider.create(ASK));
+    yield* TestClock.adjust(Duration.minutes(2));
+    const { name } = yield* Fiber.join(creating);
+
+    assert.deepStrictEqual([...machines.keys()], [name]);
+  }),
+);
+
+it.effect("a start whose wait for the operation under way fails starts nothing", () =>
+  Effect.gen(function* () {
+    const { provider, machines, asked } = hostedInstabox(({ path }) =>
+      path === "/v1/operations/op_suspend" ? refusal(500, "internal") : undefined,
+    );
+
+    const { name } = yield* provider.create(ASK);
+    const machine = machines.get(name);
+    assert.isDefined(machine);
+    Object.assign(machine, { state: "suspending", operationId: "op_suspend" });
+    const failure = yield* Effect.flip(provider.start(name));
+
+    assert.strictEqual(failure._tag, "SandboxUnavailable");
+    assert.isFalse(asked.some(({ path }) => /\/(?:start|resume)$/u.test(path)));
   }),
 );

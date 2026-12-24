@@ -5,6 +5,7 @@ import {
   Data,
   Duration,
   Effect,
+  Fiber,
   Option,
   Predicate,
   Redacted,
@@ -447,7 +448,7 @@ export function instaboxProvider({
           : Effect.succeed(machine),
     );
 
-  const ended = (operationId: string): Effect.Effect<void, InstaboxRefused> =>
+  const settledOperation = (operationId: string): Effect.Effect<Operation, InstaboxRefused> =>
     sent(
       HttpClientRequest.get(`/v1/operations/${encodeURIComponent(operationId)}`),
       bodyAs(OperationSchema),
@@ -461,11 +462,13 @@ export function instaboxProvider({
         duration: BOUND.OPERATION,
         orElse: () => Effect.fail(outlasted(BOUND.OPERATION)),
       }),
-      Effect.flatMap(({ state, error }) =>
-        state === OPERATION_STATE.SUCCEEDED
-          ? Effect.void
-          : Effect.fail(refusedBy(error ?? { code: "operation_failed" })),
-      ),
+    );
+
+  const ended = (operationId: string): Effect.Effect<void, InstaboxRefused> =>
+    Effect.flatMap(settledOperation(operationId), ({ state, error }) =>
+      state === OPERATION_STATE.SUCCEEDED
+        ? Effect.void
+        : Effect.fail(refusedBy(error ?? { code: "operation_failed" })),
     );
 
   const operated = (request: () => HttpClientRequest.HttpClientRequest) =>
@@ -478,7 +481,7 @@ export function instaboxProvider({
       const machine = yield* machineOf(name);
 
       if (machine.operationId == null) return machine;
-      yield* Effect.ignore(ended(machine.operationId));
+      yield* settledOperation(machine.operationId);
 
       return yield* machineOf(name);
     });
@@ -520,6 +523,16 @@ export function instaboxProvider({
       Effect.isSuccess,
     );
 
+  const requested = (ask: SandboxCreate) =>
+    Effect.suspend(() => {
+      const request = posted("/v1/machines", createBody(ask, lifetime));
+
+      return Effect.retry(sent(request, bodyAs(OperationSchema)), {
+        while: ({ code }) => code === CODE.TIMED_OUT,
+        times: 1,
+      });
+    });
+
   const created = (ask: SandboxCreate): Effect.Effect<OpenedSandbox, SandboxError> =>
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
@@ -531,11 +544,14 @@ export function instaboxProvider({
           });
         }
 
-        const { id, machineId } = yield* restore(
-          Effect.suspend(() =>
-            sent(posted("/v1/machines", createBody(ask, lifetime)), bodyAs(OperationSchema)),
+        const requesting = yield* Effect.forkDetach(Effect.interruptible(requested(ask)));
+
+        const { id, machineId } = yield* restore(Fiber.join(requesting)).pipe(
+          Effect.onInterrupt(() =>
+            Effect.ignore(Effect.flatMap(Fiber.join(requesting), (made) => unmade(made.machineId))),
           ),
-        ).pipe(Effect.mapError((refusal) => createErrorOf(refusal, ask)));
+          Effect.mapError((refusal) => createErrorOf(refusal, ask)),
+        );
 
         return yield* restore(Effect.andThen(ended(id), machineOf(machineId))).pipe(
           Effect.map(openedOf),
