@@ -16,16 +16,18 @@
   }
 
   [data-arrival="check"] .lucide-check {
-    --ui-check-length: 24;
+    --ui-check-length: 24px;
+    --ui-check-delay: 0ms;
   }
 
   [data-arrival="check"] .lucide-circle-check {
-    --ui-check-length: 12;
+    --ui-check-length: 12px;
+    --ui-check-delay: var(--ui-duration-quick);
   }
 
   [data-arrival="check"] :is(.lucide-check, .lucide-circle-check) > path {
     stroke-dasharray: var(--ui-check-length);
-    animation: ui-check-draw var(--ui-duration-shape) var(--ui-motion-pane) var(--ui-duration-quick)
+    animation: ui-check-draw var(--ui-duration-shape) var(--ui-motion-pane) var(--ui-check-delay)
       backwards;
   }
 

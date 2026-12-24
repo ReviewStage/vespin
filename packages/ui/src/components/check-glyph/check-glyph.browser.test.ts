@@ -45,7 +45,21 @@ test("a check draws in only when it passes while shown, and never again when its
 
   stand(CHECK_STATE.PENDING);
   stand(CHECK_STATE.PASSED);
-  expect(drawn()).toContain(container.querySelector("path"));
+  const tick = container.querySelector("path");
+
+  if (tick === null) throw new Error("A passed check draws no tick");
+  expect(drawn()).toContain(tick);
+
+  for (const each of drawing()) {
+    each.pause();
+    each.currentTime = 100;
+  }
+
+  const left = Number.parseFloat(getComputedStyle(tick).strokeDashoffset);
+  expect(left).toBeGreaterThan(-24);
+  expect(left).toBeLessThan(0);
+
+  for (const each of drawing()) each.play();
 
   await Promise.all(drawing().map((each) => each.finished));
   await expect.poll(() => container.querySelector("[data-arrival]")).toBeNull();
