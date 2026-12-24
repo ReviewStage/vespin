@@ -40,6 +40,14 @@ tester.run("import-boundary", importBoundaryRule, {
       code: 'import { hostAssemblyLayer } from "@repo/host";',
       filename: at("apps/web/src/app/web-host.ts"),
     },
+    {
+      code: 'import { useContext } from "react";',
+      filename: at("packages/sync/src/operation-hooks.ts"),
+    },
+    {
+      code: 'import { operationCall } from "@repo/wire/operation";',
+      filename: at("packages/sync/src/operations.ts"),
+    },
     { code: "const now = Date.now();", filename: at("packages/host/src/node/clock.ts") },
     { code: "const now = Date.now();", filename: at("packages/host/src/compose-host.test.ts") },
     { code: "const now = Date.now();", filename: at("packages/panel/src/act.ts") },
@@ -54,6 +62,11 @@ tester.run("import-boundary", importBoundaryRule, {
     crossed(
       'import { ENTITY_KIND } from "@repo/features/entity-kind";',
       "packages/sync/src/pool.ts",
+    ),
+    crossed('import { useContext } from "react";', "packages/sync/src/operations.ts"),
+    crossed(
+      'import { createRoot } from "react-dom/client";',
+      "packages/sync/src/operation-hooks.ts",
     ),
     ambient("const now = Date.now();", "packages/host/src/compose-host.ts"),
     ambient("const root = process.cwd();", "packages/host/src/compose-host.ts"),
