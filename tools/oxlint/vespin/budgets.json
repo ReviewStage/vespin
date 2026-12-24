@@ -125,5 +125,13 @@
     ],
     "except": ["**/*.test.*"],
     "pattern": "\\bDatabase\\.use\\(|(?<!scopedDb\\()\\byield\\* Database\\b"
+  },
+  "of-live-mappers": {
+    "counts": "exported OfLive mappers, each shaping a live read's rows into the answer its held twin gives",
+    "count": 34,
+    "direction": "fall",
+    "files": ["{apps,packages}/**/*.{ts,tsx}"],
+    "except": ["**/*.test.*"],
+    "pattern": "\\bexport (?:function|const) \\w+OfLive\\w*"
   }
 }
