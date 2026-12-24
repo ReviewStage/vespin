@@ -177,6 +177,7 @@ function deferred<Value = void>() {
 }
 
 function sessionFixture(overrides?: {
+  readonly callStands?: () => boolean;
   readonly setAudioActive?: (active: boolean) => Promise<void>;
   readonly prepare?: () => Promise<void>;
   readonly transcribe?: (
@@ -233,11 +234,13 @@ function sessionFixture(overrides?: {
     maxDurationMs: 60_000,
     autoStopMs: 59_000,
     notes: {
+      onCall: "on-call",
       denied: "denied",
       micFailed: "mic-failed",
       noWords: "no-words",
       failed: "failed",
     },
+    callStands: overrides?.callStands ?? (() => false),
     now: () => 1_000,
     dropClip: (uri) => dropped.push(uri),
     transcribe: overrides?.transcribe ?? (async () => ({ text: "Hello world" })),
@@ -266,6 +269,26 @@ it("enters recording and fires haptic before prepareToRecordAsync resolves when 
   await starting;
 
   expect(fixture.recorder.isRecording).toBe(true);
+  fixture.session.dispose();
+});
+
+it("refuses to start while a call stands without touching the audio session, and starts once it ends", async () => {
+  let calling = true;
+  const fixture = sessionFixture({ callStands: () => calling });
+
+  await fixture.session.start();
+  fixture.session.blur();
+
+  expect(fixture.steps).toEqual([]);
+  expect(fixture.phases).toEqual([]);
+  expect(fixture.notes).toEqual(["on-call"]);
+  expect(fixture.recorder.isRecording).toBe(false);
+
+  calling = false;
+  await fixture.session.start();
+
+  expect(fixture.recorder.isRecording).toBe(true);
+  expect(fixture.notes.at(-1)).toBeUndefined();
   fixture.session.dispose();
 });
 

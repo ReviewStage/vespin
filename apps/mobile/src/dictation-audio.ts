@@ -107,6 +107,7 @@ export interface DictationRecorderSeam {
 }
 
 interface DictationSessionNotes {
+  readonly onCall: string;
   readonly denied: string;
   readonly micFailed: string;
   readonly noWords: string;
@@ -120,6 +121,7 @@ export interface DictationSessionSeam {
   readonly maxDurationMs: number;
   readonly autoStopMs: number;
   readonly notes: DictationSessionNotes;
+  readonly callStands: () => boolean;
   readonly now?: (() => number) | undefined;
   readonly dropClip: (uri: string | null) => void;
   readonly transcribe: (
@@ -351,6 +353,14 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
 
   const start = async () => {
     if (busy) return;
+
+    if (seam.callStands()) {
+      seam.onBuzz(DICTATION_BUZZ.ERROR);
+      seam.onNote(seam.notes.onCall);
+
+      return;
+    }
+
     busy = true;
     capturing = true;
     session += 1;
