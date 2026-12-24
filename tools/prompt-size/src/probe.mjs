@@ -21,9 +21,11 @@ const { Option } = await load("effect");
 
 const NEVER_OPEN_GATES = ["wakeup", "private-manager"];
 const NO_TASK_THROW = "works on no task";
+
 const allGates = Object.values(gates.TOOL_GATE ?? {}).filter(
   (gate) => !NEVER_OPEN_GATES.includes(gate),
 );
+
 const except = (...closed) => allGates.filter((gate) => !closed.includes(gate));
 
 const experiments = new Proxy(
