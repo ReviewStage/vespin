@@ -3,9 +3,12 @@ import { isDeepStrictEqual } from "node:util";
 import { loadModule, type RepositoryGuard, readText } from "./guard.ts";
 
 const CLAUDE_PROBE = "tools/claude-code-probe";
-const CODEX_SANITIZER = "packages/agent-runner/src/testing/sanitize.ts";
+const RUNNER_SANITIZER = "packages/agent-runner/src/testing/sanitize.ts";
 const CLAUDE_FIXTURES = [`${CLAUDE_PROBE}/fixtures/claude-code-stream.jsonl`];
-const CODEX_FIXTURES = ["packages/agent-runner/src/testing/app-server.jsonl"];
+const RUNNER_FIXTURES = [
+  "packages/agent-runner/src/testing/app-server.jsonl",
+  "packages/agent-runner/src/testing/claude-code.jsonl",
+];
 
 type FindLeaks = (text: string, secrets: readonly never[]) => readonly string[];
 type Scrub = (value: unknown) => unknown;
@@ -43,15 +46,15 @@ function fixturesOf(root: string, files: readonly string[]) {
 
 async function probeProblems(root: string): Promise<readonly string[]> {
   const claude = await loadModule(root, `${CLAUDE_PROBE}/src/sanitize.ts`);
-  const codex = await loadModule(root, CODEX_SANITIZER);
+  const codex = await loadModule(root, RUNNER_SANITIZER);
   if (typeof claude.fixtureLeaks !== "function" || typeof claude.sanitizer !== "function")
     throw new Error(`${CLAUDE_PROBE}'s sanitize.ts no longer exports fixtureLeaks and sanitizer`);
   if (typeof codex.findLeaks !== "function")
-    throw new Error(`${CODEX_SANITIZER} no longer exports findLeaks`);
+    throw new Error(`${RUNNER_SANITIZER} no longer exports findLeaks`);
   const scrub = (claude.sanitizer as (options: object) => Scrub)({ secrets: [], replacements: [] });
   return [
     ...fixtureProblems(fixturesOf(root, CLAUDE_FIXTURES), claude.fixtureLeaks as FindLeaks, scrub),
-    ...fixtureProblems(fixturesOf(root, CODEX_FIXTURES), codex.findLeaks as FindLeaks, undefined),
+    ...fixtureProblems(fixturesOf(root, RUNNER_FIXTURES), codex.findLeaks as FindLeaks, undefined),
   ];
 }
 
