@@ -86,7 +86,7 @@ export function AuthWorkspaceMark({
         name={name}
         src={src}
         size={AVATAR_SIZE.PAGE}
-        outline={AVATAR_OUTLINE.TILE}
+        outline={AVATAR_OUTLINE.SQUARE}
         decorative
       />
       <AuthBadge tone={tone} />

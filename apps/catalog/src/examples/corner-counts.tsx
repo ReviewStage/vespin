@@ -71,7 +71,7 @@ function CornerCounts(): React.JSX.Element {
             name="Acme"
             id="workspace-acme"
             size={AVATAR_SIZE.ROW}
-            outline={AVATAR_OUTLINE.TILE}
+            outline={AVATAR_OUTLINE.SQUARE}
             decorative
           />
         </CornerDot>

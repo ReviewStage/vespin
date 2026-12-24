@@ -46,7 +46,7 @@ export function RepositoryPicture({
       name=""
       src={url}
       size={size}
-      outline={AVATAR_OUTLINE.TILE}
+      outline={AVATAR_OUTLINE.SQUARE}
       decorative
       edged
       blank

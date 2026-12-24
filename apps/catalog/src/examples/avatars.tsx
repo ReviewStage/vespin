@@ -1,9 +1,11 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
+  AVATAR_KIND,
   AVATAR_OUTLINE,
   AVATAR_SIZE,
   AVATAR_STATUS,
   Avatar,
+  AvatarGroup,
   GAP,
   Inline,
   ProductMark,
@@ -28,6 +30,8 @@ const NAMES = [
   "Margaret Hamilton",
   "Radia Perlman",
   "Hedy Lamarr",
+  "Annie Easley",
+  "Jean Bartik",
 ];
 
 function Avatars(): React.JSX.Element {
@@ -86,11 +90,18 @@ function Avatars(): React.JSX.Element {
         <Stack gap={GAP.CONTROL}>
           {Object.values(AVATAR_SIZE).map((size) => (
             <Inline key={size} gap={GAP.CONTROL}>
-              <Avatar name="Acme" src={PICTURE} outline={AVATAR_OUTLINE.TILE} size={size} />
-              <Avatar name="Acme" outline={AVATAR_OUTLINE.TILE} size={size} />
-              <Avatar name="Acme" src={BROKEN} outline={AVATAR_OUTLINE.TILE} size={size} />
-              <Avatar name="" src={PICTURE} outline={AVATAR_OUTLINE.TILE} size={size} edged blank />
-              <Avatar name="" outline={AVATAR_OUTLINE.TILE} size={size} edged blank />
+              <Avatar name="Acme" src={PICTURE} outline={AVATAR_OUTLINE.SQUARE} size={size} />
+              <Avatar name="Acme" outline={AVATAR_OUTLINE.SQUARE} size={size} />
+              <Avatar name="Acme" src={BROKEN} outline={AVATAR_OUTLINE.SQUARE} size={size} />
+              <Avatar
+                name=""
+                src={PICTURE}
+                outline={AVATAR_OUTLINE.SQUARE}
+                size={size}
+                edged
+                blank
+              />
+              <Avatar name="" outline={AVATAR_OUTLINE.SQUARE} size={size} edged blank />
             </Inline>
           ))}
         </Stack>
@@ -117,6 +128,25 @@ function Avatars(): React.JSX.Element {
                 status={AVATAR_STATUS.ONLINE}
               />
             </Inline>
+          ))}
+        </Stack>
+      </CatalogSection>
+      <CatalogSection id="avatar-agents" title="Agents, and one at work">
+        <Inline gap={GAP.CONTROL}>
+          {["planner", "reviewer", "triage"].map((id) => (
+            <Avatar key={id} name={id} kind={AVATAR_KIND.AGENT} size={AVATAR_SIZE.CARD} />
+          ))}
+          <Avatar name="tester" kind={AVATAR_KIND.AGENT} size={AVATAR_SIZE.CARD} working />
+        </Inline>
+      </CatalogSection>
+      <CatalogSection id="avatar-group" title="A group past its limit">
+        <Stack gap={GAP.CONTROL}>
+          {[AVATAR_SIZE.STACK, AVATAR_SIZE.CARD].map((size) => (
+            <AvatarGroup key={size} size={size} aria-label={`${NAMES.length} people`}>
+              {NAMES.map((name) => (
+                <Avatar key={name} name={name} />
+              ))}
+            </AvatarGroup>
           ))}
         </Stack>
       </CatalogSection>

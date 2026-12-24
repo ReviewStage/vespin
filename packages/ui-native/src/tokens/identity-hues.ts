@@ -3,7 +3,7 @@
 //
 // The six hues a workspace's letter stands on, by the hue
 // @repo/features/workspace-tile's identityHue reads off its id, in the light
-// theme and the dark. @repo/ui's identity.css draws the same six as soft tints.
+// theme and the dark.
 
 export const IDENTITY_HUE = {
   LIGHT: ["#4a5fc0", "#23766f", "#237293", "#a8435f", "#6a4fbd", "#3f7434"],

@@ -16,6 +16,7 @@ import {
   AVATAR_OUTLINE,
   AVATAR_SIZE,
   Avatar,
+  AvatarGroup,
   type AvatarSize,
   type CommentAuthor,
   cn,
@@ -401,14 +402,12 @@ export function ActorMark({
   tiled = false,
   forWhom,
   pile = ACTOR_PILE.NONE,
-  overlapping = false,
 }: {
   actor: Actor;
   size?: ActorSize;
   tiled?: boolean;
   forWhom?: Actor | undefined;
   pile?: ActorPile;
-  overlapping?: boolean;
 }): React.JSX.Element {
   return (
     <span
@@ -422,7 +421,6 @@ export function ActorMark({
         actor.kind === ACTOR_KIND.SOMEONE && "text-muted-foreground",
         grayed(actor) && "bg-actor-tile [&>*]:opacity-80 [&>*]:grayscale",
         ringOf(actor, pile, tiled),
-        overlapping && "-ml-actor-overlap",
       )}
       data-kind={actor.kind}
       data-bot={actor.kind === ACTOR_KIND.GITHUB && actor.bot ? "true" : undefined}
@@ -897,18 +895,16 @@ function CardedFace({
   actor,
   face,
   tiled,
-  spacing,
 }: {
   actor: Actor;
   face: StackFace;
   tiled: boolean;
-  spacing: string;
 }): React.JSX.Element {
   const name = faceName(actor, face);
 
   return (
     <Tooltip label={name} card={actorCard(actor)}>
-      <li className={cn("actor-stack-face relative inline-flex", spacing)} aria-label={name}>
+      <li className="actor-stack-face relative inline-flex" aria-label={name}>
         <ActorMark actor={actor} size={ACTOR_SIZE.STACK} tiled={tiled} pile={ACTOR_PILE.IN_FACE} />
         {face.badge === undefined ? null : (
           <span
@@ -938,13 +934,11 @@ function MoreFaces({
   faces,
   more,
   label,
-  spacing,
 }: {
   actors: readonly Actor[];
   faces: readonly StackFace[];
-  more: string;
+  more: ReactNode;
   label: string;
-  spacing: string;
 }): React.JSX.Element {
   const names = actors.map((actor, index) => faceName(actor, faces[index] ?? {}));
 
@@ -966,7 +960,7 @@ function MoreFaces({
 
   return (
     <Tooltip label={names.join(", ")} card={card}>
-      <li className={cn(PILE_COUNT, spacing)} aria-label={names.join(", ")}>
+      <li className="actor-stack-more relative inline-flex" aria-label={names.join(", ")}>
         {more}
       </li>
     </Tooltip>
@@ -974,15 +968,6 @@ function MoreFaces({
 }
 
 const MORE_FACES_LABEL = "Everyone else";
-
-const PILE_COUNT =
-  "actor-stack-more relative inline-grid h-avatar-stack min-w-avatar-stack place-items-center rounded-ui-full bg-actor-tile px-tight-gap text-[length:calc(var(--spacing-avatar-stack)*0.425)] leading-none font-ui-semibold text-muted-foreground tabular-nums shadow-actor-ring";
-
-function pileSpacing(index: number, apart: boolean): string {
-  if (index === 0) return "";
-
-  return apart ? "ml-item-gap" : "-ml-actor-overlap";
-}
 
 function overlaps(drawn: number, faces: readonly StackFace[] | undefined): boolean {
   return drawn > 1 && !(faces ?? []).slice(0, drawn).some((face) => face.badge !== undefined);
@@ -1001,13 +986,19 @@ export function ActorStack({
   faces?: readonly StackFace[];
   label?: string;
 }): React.JSX.Element {
-  const rest = counted ? actors.length - drawn : 0;
   const shown = actors.slice(0, drawn);
   const tiled = overlaps(shown.length, faces);
 
+  const pile = {
+    className: "actor-stack",
+    size: ACTOR_SIZE.STACK,
+    max: drawn,
+    total: counted ? actors.length : shown.length,
+  };
+
   if (faces === undefined) {
     return (
-      <span className="actor-stack inline-flex items-center" aria-hidden="true">
+      <AvatarGroup {...pile} aria-hidden="true">
         {shown.map((actor, index) => (
           <ActorMark
             key={index}
@@ -1015,39 +1006,31 @@ export function ActorStack({
             size={ACTOR_SIZE.STACK}
             tiled={tiled}
             pile={ACTOR_PILE.IN_PILE}
-            overlapping={index > 0}
           />
         ))}
-        {rest > 0 ? (
-          <span className={cn(PILE_COUNT, pileSpacing(shown.length, false))}>{`+${rest}`}</span>
-        ) : null}
-      </span>
+      </AvatarGroup>
     );
   }
 
-  const apart = shown.some((_, index) => faces[index]?.badge !== undefined);
-
   return (
-    <ul className="actor-stack m-0 inline-flex list-none items-center p-0" aria-label={label}>
-      {shown.map((actor, index) => (
-        <CardedFace
-          key={index}
-          actor={actor}
-          face={faces[index] ?? {}}
-          tiled={tiled}
-          spacing={pileSpacing(index, apart)}
-        />
-      ))}
-      {rest > 0 ? (
+    <AvatarGroup
+      {...pile}
+      list
+      apart={shown.some((_, index) => faces[index]?.badge !== undefined)}
+      aria-label={label}
+      more={(face) => (
         <MoreFaces
           actors={actors.slice(drawn)}
           faces={faces.slice(drawn)}
-          more={`+${rest}`}
+          more={face}
           label={label ?? MORE_FACES_LABEL}
-          spacing={pileSpacing(shown.length, apart)}
         />
-      ) : null}
-    </ul>
+      )}
+    >
+      {shown.map((actor, index) => (
+        <CardedFace key={index} actor={actor} face={faces[index] ?? {}} tiled={tiled} />
+      ))}
+    </AvatarGroup>
   );
 }
 

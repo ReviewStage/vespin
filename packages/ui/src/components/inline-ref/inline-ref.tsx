@@ -214,10 +214,10 @@ const WORDS_GLYPH = [
   "[&_svg]:inline-block [&_:is(.ui-status-glyph,.ui-manager-face,.ui-app-icon,.ui-avatar)]:inline-block",
   "[&_:is(.ui-status-glyph,.ui-manager-face)>*]:align-top [&_.ui-app-icon>svg]:align-top",
   "[&_.ui-avatar]:select-auto [&_.ui-avatar]:[container-type:size] [&_img::selection]:bg-transparent",
-  "[&_.ui-avatar>*]:static [&_.ui-avatar>*]:inline-block [&_.ui-avatar>*]:align-top [&_.ui-avatar>*+*]:-ms-[100%]",
-  "[&_[data-slot=avatar-fallback]]:leading-[100cqh] [&_.ui-avatar-glyph]:inline-block [&_.ui-avatar-glyph]:align-top",
+  "[&_[data-slot=avatar-face]]:inline-block [&_[data-slot=avatar-face]]:align-top [&_[data-slot=avatar-face]>*]:inline-block [&_[data-slot=avatar-face]>*]:size-full [&_[data-slot=avatar-face]>*]:align-top [&_[data-slot=avatar-face]>*+*]:-ms-[100%]",
+  "[&_[data-slot=avatar-fallback]]:leading-[100cqh] [&_[data-slot=avatar-glyph]]:inline-block [&_[data-slot=avatar-glyph]]:align-top",
   "[&_[data-letter]]:invisible [&_[data-letter]]:before:visible [&_[data-letter]]:before:absolute [&_[data-letter]]:before:inset-0 [&_[data-letter]]:before:content-[attr(data-letter)]",
-  "[&_.ui-avatar-glyph]:leading-0 [&_.ui-avatar-glyph]:before:inline-block [&_.ui-avatar-glyph]:before:h-full [&_.ui-avatar-glyph]:before:align-middle [&_.ui-avatar-glyph>*]:align-middle",
+  "[&_[data-slot=avatar-glyph]]:leading-0 [&_[data-slot=avatar-glyph]]:before:inline-block [&_[data-slot=avatar-glyph]]:before:h-full [&_[data-slot=avatar-glyph]]:before:align-middle [&_[data-slot=avatar-glyph]>*]:align-middle",
 ].join(" ");
 
 const WORDS_GLYPH_STAND = "align-[-0.125em] leading-none after:inline-block after:h-[1em]";

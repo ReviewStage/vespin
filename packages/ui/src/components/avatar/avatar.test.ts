@@ -3,7 +3,7 @@
 import { act, type ComponentProps, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import { AVATAR_SIZE, AVATAR_STATUS, Avatar } from "./avatar.js";
+import { AVATAR_SIZE, AVATAR_STATUS, Avatar, AvatarGroup } from "./avatar.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -24,27 +24,31 @@ function drawAvatar(props: Partial<ComponentProps<typeof Avatar>> = {}) {
   document.body.append(container);
   const root = createRoot(container);
   roots.push(root);
-  act(() =>
-    root.render(createElement(Avatar, { name: "Ada Lovelace", src: "/ada.png", ...props })),
-  );
+
+  const draw = (next: Partial<ComponentProps<typeof Avatar>>) =>
+    act(() =>
+      root.render(createElement(Avatar, { name: "Ada Lovelace", src: "/ada.png", ...next })),
+    );
+
+  draw(props);
   const img = container.querySelector("img");
 
   if (img === null) throw new Error("The avatar drew no picture");
 
-  return { container, img };
+  return { container, img, draw };
 }
 
-test("a picture fades in as the initials and their tint leave", () => {
-  const { container, img } = drawAvatar();
+test("a picture shows once it has loaded, and a new one starts over", () => {
+  const { container, img, draw } = drawAvatar();
   const disc = container.querySelector<HTMLElement>("[data-slot=avatar]");
-  expect(img.dataset).toMatchObject({ loaded: "false" });
+  expect(disc?.dataset).not.toHaveProperty("ready");
   expect(container.textContent).toBe("AL");
-  expect(disc?.dataset).toHaveProperty("hue");
 
   act(() => img.dispatchEvent(new Event("load")));
-  expect(img.dataset).toMatchObject({ loaded: "true" });
-  expect(container.textContent).toBe("");
-  expect(disc?.dataset).not.toHaveProperty("hue");
+  expect(disc?.dataset).toHaveProperty("ready");
+
+  draw({ src: "/ada-2.png" });
+  expect(disc?.dataset).not.toHaveProperty("ready");
 });
 
 test("a picture that fails leaves the initials", () => {
@@ -69,11 +73,29 @@ test("a status is read out after the name", () => {
   );
 });
 
-test("a picture the browser already holds is drawn at once, with no initials", () => {
+test("a picture the browser already holds is drawn at once", () => {
   vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(true);
   vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(40);
-  const { container, img } = drawAvatar();
+  const { container } = drawAvatar();
 
-  expect(img.dataset).toMatchObject({ loaded: "true" });
-  expect(container.textContent).toBe("");
+  expect(container.querySelector<HTMLElement>("[data-slot=avatar]")?.dataset).toHaveProperty(
+    "ready",
+  );
+});
+
+test("a group counts everyone past its limit, those it was not handed included", () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  roots.push(root);
+  act(() =>
+    root.render(
+      createElement(
+        AvatarGroup,
+        { max: 2, total: 9 },
+        ["Ada", "Grace", "Hedy"].map((name) => createElement(Avatar, { key: name, name })),
+      ),
+    ),
+  );
+
+  expect(container.textContent).toBe("AG+7");
 });

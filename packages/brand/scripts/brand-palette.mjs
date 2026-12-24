@@ -180,13 +180,29 @@ export const IDENTITY = {
 };
 
 export const IDENTITY_SOFT = {
+  HUES: [214, 152, 40, 22, 330, 268, 174, 196],
+  LIGHT: { TINT: "70% 92%", INK: "48%", INK_LIGHTNESS: [36, 33, 35, 36, 36, 36, 32, 36] },
+  DARK: { TINT: "28% 24%", INK: "60%", INK_LIGHTNESS: [80, 80, 80, 80, 80, 80, 80, 80] },
+};
+
+export const AVATAR_SOFT = {
   LIGHT: {
-    TINT: ["#dce9f9", "#dcf9f6", "#dcf1f9", "#f9dceb", "#eadcf9", "#dcf9ec"],
-    INK: ["#305688", "#29756d", "#307088", "#88305c", "#593088", "#297552"],
+    RAISED: "#ffffff",
+    "RAISED-LOW": "#f7f7f8",
+    EDGE: "rgba(0, 0, 0, 0.1)",
+    MARK: "rgba(0, 96, 226, 0.78)",
+    ONLINE: "#5fc88a",
+    AWAY: "#e8b000",
+    BUSY: "#f04438",
   },
   DARK: {
-    TINT: ["#2c3b4e", "#2c4e4b", "#2c454e", "#4e2c3d", "#3c2c4e", "#2c4e3e"],
-    INK: ["#adc8eb", "#adebe4", "#addaeb", "#ebadcc", "#caadeb", "#adebce"],
+    RAISED: "#222226",
+    "RAISED-LOW": "#1b1b1e",
+    EDGE: "rgba(255, 255, 255, 0.1)",
+    MARK: "rgba(77, 141, 255, 0.85)",
+    ONLINE: "#7dcf9f",
+    AWAY: "#e6c24d",
+    BUSY: "#ff6b5f",
   },
 };
 

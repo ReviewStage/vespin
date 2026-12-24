@@ -52,7 +52,7 @@ export function WorkspaceTile({
       id={workspace.id}
       src={url}
       size={AVATAR_OF[size]}
-      outline={AVATAR_OUTLINE.TILE}
+      outline={AVATAR_OUTLINE.SQUARE}
       decorative
     />
   );

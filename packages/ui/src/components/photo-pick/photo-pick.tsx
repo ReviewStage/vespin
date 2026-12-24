@@ -66,7 +66,7 @@ export function PhotoPick({
                   {...(id === undefined ? {} : { id })}
                   src={photo}
                   size={AVATAR_SIZE.CARD}
-                  outline={AVATAR_OUTLINE.TILE}
+                  outline={AVATAR_OUTLINE.SQUARE}
                   decorative
                 />
               </ReplayPrivate>

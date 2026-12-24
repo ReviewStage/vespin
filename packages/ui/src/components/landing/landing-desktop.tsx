@@ -184,7 +184,7 @@ export function WorkspaceFace({ size }: { size: AvatarSize }): React.JSX.Element
     <Avatar
       name={PRODUCT_NAME}
       size={size}
-      outline={AVATAR_OUTLINE.TILE}
+      outline={AVATAR_OUTLINE.SQUARE}
       glyph={<ProductMark inherit />}
       branded
       decorative

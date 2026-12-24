@@ -52,8 +52,10 @@
   --ui-sheet-gap: var(--ui-space-8);
   --ui-sheet-radius: var(--ui-radius-14);
   --ui-title-bar-inset: var(--ui-space-8);
+  --ui-avatar-mark: 14px;
   --ui-avatar-row: var(--ui-space-20);
   --ui-avatar-account: 26px;
+  --ui-avatar-masthead: 56px;
   --ui-chip-inset: var(--ui-space-8);
   --ui-badge-inline: var(--ui-space-8);
   --ui-page-measure: 720px;
@@ -269,8 +271,10 @@
   --ui-sheet-gap: var(--ui-space-8);
   --ui-sheet-radius: var(--ui-radius-14);
   --ui-title-bar-inset: var(--ui-space-8);
+  --ui-avatar-mark: 14px;
   --ui-avatar-row: var(--ui-space-20);
   --ui-avatar-account: 26px;
+  --ui-avatar-masthead: 56px;
   --ui-chip-inset: var(--ui-space-8);
   --ui-badge-inline: var(--ui-space-8);
   --ui-page-measure: 720px;

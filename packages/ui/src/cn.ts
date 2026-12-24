@@ -26,7 +26,6 @@ const FEEDBACK_DISPLAY = {
   leading: ["tag"],
   spacing: [
     "avatar-account",
-    "avatar-anonymous-share",
     "avatar-card",
     "avatar-glyph",
     "avatar-glyph-share",
@@ -37,7 +36,6 @@ const FEEDBACK_DISPLAY = {
     "avatar-portrait",
     "avatar-row",
     "avatar-stack",
-    "avatar-status",
     "badge-block",
     "badge-glyph",
     "badge-inline",
@@ -109,7 +107,7 @@ const FEEDBACK_DISPLAY = {
     "skeleton",
     "toast",
   ],
-  shadow: ["avatar-edge", "card-lift", "card-soft", "toast", "toast-dismiss"],
+  shadow: ["card-lift", "card-soft", "toast", "toast-dismiss"],
   container: ["progress"],
 } as const;
 
