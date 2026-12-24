@@ -1,0 +1,105 @@
+@layer components {
+  .ui-change-summary {
+    container: ui-change-summary / inline-size;
+  }
+
+  .ui-change-summary-comparison {
+    padding: var(--ui-space-8) var(--ui-settings-row-inline);
+    border-bottom: 1px solid var(--ui-color-border);
+    text-align: end;
+  }
+
+  .ui-change-rows {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) repeat(4, auto);
+    column-gap: var(--ui-space-8);
+    margin: 0;
+    padding: 0 var(--ui-settings-row-inline);
+  }
+
+  .ui-change-row {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
+    row-gap: var(--ui-space-4);
+    padding: var(--ui-settings-row-block) 0;
+  }
+
+  .ui-change-row + .ui-change-row {
+    border-top: 1px solid var(--ui-color-border);
+  }
+
+  .ui-change-label {
+    grid-column: 1;
+    min-width: 0;
+    margin: 0;
+  }
+
+  .ui-change-figures {
+    display: grid;
+    grid-column: 2 / 5;
+    grid-template-columns: subgrid;
+    align-items: center;
+    text-align: end;
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .ui-change-prior {
+    grid-column: 1;
+  }
+
+  .ui-change-arrow {
+    display: inline-flex;
+    grid-column: 2;
+    color: var(--ui-color-text-muted);
+  }
+
+  .ui-change-arrow > svg {
+    width: var(--ui-icon-12);
+    height: var(--ui-icon-12);
+  }
+
+  .ui-change-value {
+    grid-column: 3;
+  }
+
+  .ui-change-delta {
+    grid-column: 5;
+    justify-self: end;
+    margin: 0;
+    padding-inline-start: var(--ui-space-8);
+    white-space: nowrap;
+  }
+
+  .ui-change-skeleton {
+    grid-column: 2 / -1;
+    width: calc(2 * var(--ui-space-96));
+    margin: 0;
+  }
+
+  @container ui-change-summary (width < 440px) {
+    .ui-change-rows {
+      grid-template-columns: repeat(3, auto) minmax(0, 1fr);
+    }
+
+    .ui-change-label {
+      grid-column: 1 / -1;
+    }
+
+    .ui-change-figures {
+      grid-column: 1 / 4;
+      text-align: start;
+    }
+
+    .ui-change-delta {
+      grid-column: 4;
+    }
+
+    .ui-change-skeleton {
+      grid-column: 1 / -1;
+    }
+  }
+}

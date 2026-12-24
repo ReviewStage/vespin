@@ -423,7 +423,7 @@ test("filters Overview, caption, and Breakdown by provider and resets empty filt
   await vi.waitFor(() => {
     expect(container.textContent).toContain("10K");
     expect(container.querySelector('button[aria-label="Provider: OpenAI"]')).not.toBeNull();
-    expect(container.textContent).toContain("· all providers");
+    expect(container.textContent).toContain("All providers15");
     expect(container.textContent).toContain("GPT 6 Astra");
     expect(container.textContent).not.toContain("Opus 5.5");
   });
@@ -608,7 +608,7 @@ test("shows filtered empty state with one-click reset when a person has no usage
   });
 });
 
-test("formats zero-baseline Est. API value trends in dollars, not microdollars", async () => {
+test("compares each figure with the days before, in its own unit from a zero baseline", async () => {
   fakeActs({
     act: (request: AnyAct): Promise<FakeActAnswer> => {
       if (request.kind === ACT_KIND.WORKSPACE_BILLING_TOKENS) {
@@ -632,7 +632,10 @@ test("formats zero-baseline Est. API value trends in dollars, not microdollars",
 
         return Promise.resolve({
           status: FAKE_ANSWER.DONE,
-          value: activityAnswer(from, to, userId),
+          value: {
+            ...activityAnswer(from, to, userId),
+            ...(from < "2026-11-01" && { pullRequestsMerged: 5 }),
+          },
         });
       }
 
@@ -650,13 +653,16 @@ test("formats zero-baseline Est. API value trends in dollars, not microdollars",
 
   await vi.waitFor(() => {
     expect(container.textContent).toContain("~$1.20");
-    expect(container.textContent).toContain("+$1.20 against the 30 days before");
-    expect(container.textContent).toContain("5 h");
-    expect(container.textContent).toContain("+5 h against the 30 days before");
+    expect(container.textContent).toContain("Against the 30 days before");
+    expect(container.textContent).toContain("~$0.00 to ~$1.20+$1.20");
+    expect(container.textContent).toContain("0 h to 5 h+5 h");
   });
 
+  const risen = [...container.querySelectorAll('[data-tone="complete"]')];
+  expect(risen.map((badge) => badge.textContent)).toEqual(["+40%"]);
+
   expect(container.textContent).not.toContain("1,200,000");
-  expect(container.textContent).not.toContain("+300 against");
+  expect(container.textContent).not.toContain("+300");
 });
 
 test("switching between members does not flash a false empty state while loading", async () => {

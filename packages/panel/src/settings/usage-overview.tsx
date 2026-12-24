@@ -21,19 +21,30 @@ import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
+  CHANGE_TONE,
   CHOICE_BAR_LOOK,
   CHOICE_BAR_SIZE,
+  ChangeSummary,
+  ChangeSummarySkeleton,
+  type ChangeTone,
   ChoiceBar,
   GAP,
   Inline,
+  type MetricChange,
+  type MetricDelta,
+  SETTINGS_SECTION_FRAME,
   SettingsBlock,
   SettingsSection,
 } from "@repo/ui";
-import { formatTrendMove } from "@repo/ui/admin-format";
+import {
+  formatTrendMove,
+  TREND_DIRECTION,
+  type TrendDirection,
+  trendDirection,
+} from "@repo/ui/admin-format";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
-import { AdminSection, STAT_LAYOUT, StatCards, type StatSpec } from "../admin/charts/stat-card.js";
 import { billingActivityQuery, billingTokensQuery } from "../billing.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
@@ -80,7 +91,7 @@ const WORDS = {
   TOKENS: "Tokens",
   API_VALUE: "Est. API value",
   API_VALUE_HINT: `Public API list rates · not billed by ${PRODUCT_NAME}`,
-  ALL_PROVIDERS_SCOPE: "all providers",
+  ALL_PROVIDERS_SCOPE: "All providers",
   AGENTS_STARTED: "Coding agents started",
   PULL_REQUESTS_MERGED: "Pull requests merged",
   SANDBOX_HOURS: "Cloud sandbox hours",
@@ -92,7 +103,7 @@ const WORDS = {
   TOKENS_READ_FAILED: "Couldn't load usage.",
   NO_INPUT: "No input tokens",
   UNKNOWN: "—",
-  against: (move: string, days: number) => `${move} against the ${days} days before`,
+  against: (days: number) => `Against the ${days} days before`,
   cached: (cached: number, input: number) =>
     `${formatCompact(cached)} of ${formatCompact(input)} input tokens`,
 } as const;
@@ -173,131 +184,191 @@ function figuresOf(
   };
 }
 
-function againstPrior(
-  overview: Overview,
-  pick: (figures: RangeFigures) => number | undefined,
-): string {
-  const recent = pick(overview.shown);
-  const { range, figures } = overview.prior;
-  const prior = figures === undefined ? undefined : pick(figures);
-
-  if (recent === undefined) return WORDS.UNREAD;
-
-  if (range === undefined) return WORDS.NO_PRIOR;
-
-  if (prior === undefined) return WORDS.notCompared(rangeLength(range));
-
-  return WORDS.against(formatTrendMove({ recent, prior }), rangeLength(range));
+interface OverviewMetric {
+  readonly key: string;
+  readonly label: string;
+  readonly title?: string | undefined;
+  readonly noted: boolean;
+  readonly rise: ChangeTone;
+  readonly ofActivity: boolean;
+  readonly pick: (figures: RangeFigures) => number | null | undefined;
+  readonly format: (amount: number | null) => string;
+  readonly formatMove: (recent: number, prior: number) => string;
+  readonly note?: ((shown: RangeFigures) => string) | undefined;
 }
 
-function apiValueHint(overview: Overview): string | undefined {
-  const recent = overview.shown.listPriceMicroUsd;
-
-  if (recent === null) return undefined;
-
-  const { range, figures } = overview.prior;
-  const prior = figures?.listPriceMicroUsd ?? undefined;
-
-  if (range === undefined || prior === undefined) return undefined;
-
-  if (recent === 0 && prior === 0) return undefined;
-
-  const move =
-    prior === 0 ? `+${formatUsd(recent / MICRO_USD_PER_USD)}` : formatTrendMove({ recent, prior });
-
-  return WORDS.against(move, rangeLength(range));
+function relativeMove(formatAmount: (amount: number) => string) {
+  return (recent: number, prior: number): string =>
+    prior === 0 && recent > 0 ? `+${formatAmount(recent)}` : formatTrendMove({ recent, prior });
 }
 
-function sandboxHoursHint(overview: Overview): string | undefined {
-  const recent = overview.shown.sandboxMinutes;
+function pointsMove(recent: number, prior: number): string {
+  const points = recent - prior;
 
-  if (recent === undefined) return WORDS.UNREAD;
+  if (points === 0) return formatTrendMove({ recent, prior });
+  const size = Math.abs(points);
 
-  const { range, figures } = overview.prior;
-  const prior = figures?.sandboxMinutes;
-
-  if (range === undefined || prior === undefined) return undefined;
-
-  if (recent === 0 && prior === 0) return undefined;
-
-  const move = prior === 0 ? `+${formatSandboxHours(recent)}` : formatTrendMove({ recent, prior });
-
-  return WORDS.against(move, rangeLength(range));
+  return `${points > 0 ? "+" : "−"}${size} ${size === 1 ? "pt" : "pts"}`;
 }
 
-function shownCount(value: number | undefined): string {
-  return value === undefined ? WORDS.UNKNOWN : formatCount(value);
+function cacheHitPercent({ cachedInputTokens, inputTokens }: RangeFigures): number | null {
+  return inputTokens === 0 ? null : Math.round((cachedInputTokens / inputTokens) * 100);
 }
 
-function activityHint(
-  overview: Overview,
-  pick: (figures: RangeFigures) => number | undefined,
-): string {
-  const hint = againstPrior(overview, pick);
-
-  return overview.providerFiltered ? `${hint} · ${WORDS.ALL_PROVIDERS_SCOPE}` : hint;
+function shownCount(amount: number | null): string {
+  return amount === null ? WORDS.UNKNOWN : formatCount(amount);
 }
 
-const OVERVIEW_STATS: readonly StatSpec<Overview>[] = [
+const OVERVIEW_METRICS: readonly OverviewMetric[] = [
   {
     key: "tokens",
-    label: () => WORDS.TOKENS,
-    value: (overview) => formatCompact(overview.shown.tokens),
-    hint: (overview) => againstPrior(overview, (figures) => figures.tokens),
+    label: WORDS.TOKENS,
+    noted: false,
+    rise: CHANGE_TONE.NEUTRAL,
+    ofActivity: false,
+    pick: (figures) => figures.tokens,
+    format: (amount) => (amount === null ? WORDS.UNKNOWN : formatCompact(amount)),
+    formatMove: relativeMove(formatCompact),
   },
   {
     key: "api-value",
-    label: () => WORDS.API_VALUE,
-    value: (overview) => formatEstimatedUsd(overview.shown.listPriceMicroUsd),
-    hint: apiValueHint,
-    title: () => WORDS.API_VALUE_HINT,
+    label: WORDS.API_VALUE,
+    title: WORDS.API_VALUE_HINT,
+    noted: false,
+    rise: CHANGE_TONE.NEUTRAL,
+    ofActivity: false,
+    pick: (figures) => figures.listPriceMicroUsd,
+    format: formatEstimatedUsd,
+    formatMove: relativeMove((microUsd) => formatUsd(microUsd / MICRO_USD_PER_USD)),
   },
   {
     key: "cache",
-    label: () => WORDS.CACHE_HIT,
-    value: ({ shown }) =>
-      formatPercent(shown.inputTokens === 0 ? null : shown.cachedInputTokens / shown.inputTokens),
-    hint: ({ shown }) =>
+    label: WORDS.CACHE_HIT,
+    noted: true,
+    rise: CHANGE_TONE.POSITIVE,
+    ofActivity: false,
+    pick: cacheHitPercent,
+    format: (amount) => formatPercent(amount === null ? null : amount / 100),
+    formatMove: pointsMove,
+    note: (shown) =>
       shown.inputTokens === 0
         ? WORDS.NO_INPUT
         : WORDS.cached(shown.cachedInputTokens, shown.inputTokens),
   },
   {
     key: "agents",
-    label: () => WORDS.AGENTS_STARTED,
-    value: (overview) => shownCount(overview.shown.activity?.agentsStarted),
-    hint: (overview) => activityHint(overview, (figures) => figures.activity?.agentsStarted),
-    retry: (overview) => overview.retryActivity,
+    label: WORDS.AGENTS_STARTED,
+    noted: false,
+    rise: CHANGE_TONE.NEUTRAL,
+    ofActivity: true,
+    pick: (figures) => figures.activity?.agentsStarted,
+    format: shownCount,
+    formatMove: relativeMove(formatCount),
   },
   {
     key: "merged",
-    label: () => WORDS.PULL_REQUESTS_MERGED,
-    value: (overview) => shownCount(overview.shown.activity?.pullRequestsMerged),
-    hint: (overview) => activityHint(overview, (figures) => figures.activity?.pullRequestsMerged),
-    retry: (overview) => overview.retryActivity,
+    label: WORDS.PULL_REQUESTS_MERGED,
+    noted: false,
+    rise: CHANGE_TONE.POSITIVE,
+    ofActivity: true,
+    pick: (figures) => figures.activity?.pullRequestsMerged,
+    format: shownCount,
+    formatMove: relativeMove(formatCount),
   },
   {
     key: "sandbox-hours",
-    label: () => WORDS.SANDBOX_HOURS,
-    value: (overview) => formatSandboxHours(overview.shown.sandboxMinutes),
-    hint: sandboxHoursHint,
-    title: () => WORDS.SANDBOX_HOURS_HINT,
+    label: WORDS.SANDBOX_HOURS,
+    title: WORDS.SANDBOX_HOURS_HINT,
+    noted: false,
+    rise: CHANGE_TONE.NEUTRAL,
+    ofActivity: false,
+    pick: (figures) => figures.sandboxMinutes,
+    format: (amount) => formatSandboxHours(amount ?? undefined),
+    formatMove: relativeMove(formatSandboxHours),
   },
 ];
 
-function OverviewTiles({
+function deltaTone(rise: ChangeTone, direction: TrendDirection): ChangeTone {
+  if (rise === CHANGE_TONE.NEUTRAL || direction === TREND_DIRECTION.FLAT) {
+    return CHANGE_TONE.NEUTRAL;
+  }
+
+  return direction === TREND_DIRECTION.UP ? CHANGE_TONE.POSITIVE : CHANGE_TONE.NEGATIVE;
+}
+
+function metricDelta(metric: OverviewMetric, recent: number, prior: number): MetricDelta {
+  const direction = trendDirection({ recent, prior });
+
+  return {
+    words: metric.formatMove(recent, prior),
+    direction,
+    tone: deltaTone(metric.rise, direction),
+  };
+}
+
+function metricChange(metric: OverviewMetric, overview: Overview): MetricChange {
+  const { key, label, title, pick, format } = metric;
+  const { shown, prior: before, providerFiltered, retryActivity } = overview;
+  const recent = pick(shown);
+  const prior = before.figures === undefined ? undefined : pick(before.figures);
+
+  const notes = [
+    recent === undefined ? WORDS.UNREAD : metric.note?.(shown),
+    recent !== undefined &&
+    prior === undefined &&
+    before.range !== undefined &&
+    before.figures !== undefined
+      ? WORDS.notCompared(rangeLength(before.range))
+      : undefined,
+    metric.ofActivity && providerFiltered ? WORDS.ALL_PROVIDERS_SCOPE : undefined,
+  ].filter((note) => note !== undefined);
+
+  return {
+    key,
+    label,
+    title,
+    value: format(recent ?? null),
+    prior: recent === undefined || prior === undefined ? undefined : format(prior),
+    delta:
+      recent === undefined || recent === null || prior === undefined || prior === null
+        ? undefined
+        : metricDelta(metric, recent, prior),
+    note: notes.length === 0 ? undefined : notes.join(" · "),
+    onRetry: metric.ofActivity ? retryActivity : undefined,
+  };
+}
+
+function comparisonWords({ range, figures }: PriorFigures): string {
+  if (range === undefined) return WORDS.NO_PRIOR;
+
+  return figures === undefined
+    ? WORDS.notCompared(rangeLength(range))
+    : WORDS.against(rangeLength(range));
+}
+
+function OverviewSummary({
+  range,
   overview,
-  action,
 }: {
+  range: DayRange;
   overview: Overview | undefined;
-  action: ReactNode;
 }): React.JSX.Element {
+  if (overview === undefined) {
+    return (
+      <ChangeSummarySkeleton
+        comparison={WORDS.against(rangeLength(range))}
+        metrics={OVERVIEW_METRICS}
+      />
+    );
+  }
+
   return (
-    <AdminSection {...settingsSectionHead(SECTION.USAGE_OVERVIEW)} action={action}>
-      <ReplayPrivate>
-        <StatCards layout={STAT_LAYOUT.GRID} stats={OVERVIEW_STATS} data={overview} />
-      </ReplayPrivate>
-    </AdminSection>
+    <ReplayPrivate>
+      <ChangeSummary
+        comparison={comparisonWords(overview.prior)}
+        changes={OVERVIEW_METRICS.map((metric) => metricChange(metric, overview))}
+      />
+    </ReplayPrivate>
   );
 }
 
@@ -586,7 +657,7 @@ function useOverview(
     : undefined;
 }
 
-function MemberTiles({
+function MemberSummary({
   workspaceId,
   range,
   answer,
@@ -601,11 +672,7 @@ function MemberTiles({
 }): React.JSX.Element {
   const overview = useOverview(workspaceId, range, answer, manages, userId, undefined);
 
-  return (
-    <ReplayPrivate>
-      <StatCards layout={STAT_LAYOUT.GRID} stats={OVERVIEW_STATS} data={overview} />
-    </ReplayPrivate>
-  );
+  return <OverviewSummary range={range} overview={overview} />;
 }
 
 function OverviewControls({
@@ -662,10 +729,13 @@ export function UsageOverview({
 
   return (
     <>
-      <OverviewTiles
-        overview={overview}
+      <SettingsSection
+        {...settingsSectionHead(SECTION.USAGE_OVERVIEW)}
         action={<OverviewControls range={range} today={today} filter={filter} onRange={onRange} />}
-      />
+        frame={SETTINGS_SECTION_FRAME.NONE}
+      >
+        <OverviewSummary range={range} overview={overview} />
+      </SettingsSection>
       <TokensByDay
         answer={answer}
         member={member}
@@ -692,7 +762,7 @@ export function MemberUsage({
 
   if (tokens.data !== undefined) {
     return (
-      <MemberTiles
+      <MemberSummary
         workspaceId={workspaceId}
         range={range}
         answer={tokens.data}
@@ -713,5 +783,5 @@ export function MemberUsage({
     );
   }
 
-  return <StatCards layout={STAT_LAYOUT.GRID} stats={OVERVIEW_STATS} data={undefined} />;
+  return <OverviewSummary range={range} overview={undefined} />;
 }

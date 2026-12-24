@@ -2,8 +2,6 @@ import {
   CARD_PADDING,
   Card,
   GAP,
-  Inline,
-  RetryButton,
   SETTINGS_SECTION_FRAME,
   SettingsSection,
   Skeleton,
@@ -18,9 +16,6 @@ import { Fragment } from "react";
 const METRIC_CARD_GROUPED =
   "shadow-[1px_0_0_var(--ui-color-border),0_1px_0_var(--ui-color-border)] px-(--ui-card-inset) py-(--ui-card-inset-compact) @min-[720px]/admin-section:flex-1 @min-[720px]/admin-section:basis-36";
 
-const METRIC_CARD_GRID =
-  "shadow-[1px_0_0_var(--ui-color-border),0_1px_0_var(--ui-color-border)] px-(--ui-card-inset) py-(--ui-card-inset-compact)";
-
 const METRIC_FIGURE = "whitespace-nowrap tabular-nums";
 
 const SKELETON_LABEL_WIDTH = "60%";
@@ -31,17 +26,15 @@ const SKELETON_HINT_WIDTH = "80%";
 
 function MetricFrame({
   grouped,
-  grid = false,
   title,
   children,
 }: {
   grouped: boolean;
-  grid?: boolean;
   title?: string | undefined;
   children: React.ReactNode;
 }): React.JSX.Element {
   return grouped ? (
-    <div className={grid ? METRIC_CARD_GRID : METRIC_CARD_GROUPED} title={title}>
+    <div className={METRIC_CARD_GROUPED} title={title}>
       {children}
     </div>
   ) : (
@@ -66,18 +59,16 @@ export function MetricCard({
   hint,
   title,
   grouped = false,
-  grid = false,
   children,
 }: {
   label: string;
   hint?: React.ReactNode;
   title?: string | undefined;
   grouped?: boolean;
-  grid?: boolean;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <MetricFrame grouped={grouped} grid={grid} title={title}>
+    <MetricFrame grouped={grouped} title={title}>
       <Stack gap={GAP.CONTROL}>
         <Text as={TEXT_ELEMENT.DIV} variant={TEXT_VARIANT.LABEL} tone={TEXT_TONE.MUTED}>
           {label}
@@ -96,45 +87,32 @@ function StatCard({
   value,
   hint,
   title,
-  onRetry,
   grouped = false,
-  grid = false,
 }: {
   label: string;
   value: string;
   hint?: React.ReactNode;
   title?: string | undefined;
-  onRetry?: (() => void) | undefined;
   grouped?: boolean;
-  grid?: boolean;
 }): React.JSX.Element {
   return (
-    <MetricCard label={label} hint={hint} title={title} grouped={grouped} grid={grid}>
-      {onRetry === undefined ? (
-        <MetricFigure>{value}</MetricFigure>
-      ) : (
-        <Inline gap={GAP.CONTROL}>
-          <MetricFigure>{value}</MetricFigure>
-          <RetryButton name={label} onRetry={onRetry} />
-        </Inline>
-      )}
+    <MetricCard label={label} hint={hint} title={title} grouped={grouped}>
+      <MetricFigure>{value}</MetricFigure>
     </MetricCard>
   );
 }
 
 export function MetricCardSkeleton({
   grouped = false,
-  grid = false,
   hint = true,
   children,
 }: {
   grouped?: boolean;
-  grid?: boolean;
   hint?: boolean;
   children?: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <MetricFrame grouped={grouped} grid={grid}>
+    <MetricFrame grouped={grouped}>
       <Stack gap={GAP.CONTROL}>
         <Text as={TEXT_ELEMENT.DIV} variant={TEXT_VARIANT.LABEL}>
           <Skeleton width={SKELETON_LABEL_WIDTH} />
@@ -174,31 +152,16 @@ function StatGroup({ children }: { children: React.ReactNode }): React.JSX.Eleme
   );
 }
 
-const STAT_GRID =
-  "grid grid-cols-1 gap-px @min-[380px]/stat-grid:grid-cols-2 @min-[560px]/stat-grid:grid-cols-3";
-
-function StatGrid({ children }: { children: React.ReactNode }): React.JSX.Element {
-  return (
-    <Card padding={CARD_PADDING.FLUSH}>
-      <div className="@container/stat-grid">
-        <div className={STAT_GRID}>{children}</div>
-      </div>
-    </Card>
-  );
-}
-
 export interface StatSpec<T> {
   key: string;
   label: (data: T) => string;
   value: (data: T) => string;
   hint?: ((data: T) => React.ReactNode) | undefined;
   title?: ((data: T) => string) | undefined;
-  retry?: ((data: T) => (() => void) | undefined) | undefined;
 }
 
 export const STAT_LAYOUT = {
   GROUP: "group",
-  GRID: "grid",
   ROW: "row",
   PAIRS: "pairs",
 } as const;
@@ -222,21 +185,18 @@ export function StatCards<T>({
   stats: readonly StatSpec<T>[];
   data: T | undefined;
 }): React.JSX.Element {
-  const grid = layout === STAT_LAYOUT.GRID;
-  const grouped = layout === STAT_LAYOUT.GROUP || grid;
+  const grouped = layout === STAT_LAYOUT.GROUP;
 
   const card = (stat: StatSpec<T>) =>
     data === undefined ? (
-      <MetricCardSkeleton grouped={grouped} grid={grid} hint={stat.hint !== undefined} />
+      <MetricCardSkeleton grouped={grouped} hint={stat.hint !== undefined} />
     ) : (
       <StatCard
         label={stat.label(data)}
         value={stat.value(data)}
         hint={stat.hint?.(data)}
         title={stat.title?.(data)}
-        onRetry={stat.retry?.(data)}
         grouped={grouped}
-        grid={grid}
       />
     );
 
@@ -254,14 +214,6 @@ export function StatCards<T>({
             <Fragment key={stat.key}>{card(stat)}</Fragment>
           ))}
         </StatGroup>
-      );
-    case STAT_LAYOUT.GRID:
-      return (
-        <StatGrid>
-          {stats.map((stat) => (
-            <Fragment key={stat.key}>{card(stat)}</Fragment>
-          ))}
-        </StatGrid>
       );
     case STAT_LAYOUT.ROW:
       return <div className={STAT_ROW}>{stats.map(cell)}</div>;

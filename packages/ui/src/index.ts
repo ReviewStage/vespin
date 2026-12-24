@@ -90,6 +90,8 @@ export * from "./components/card-press/card-press.js";
 
 export * from "./components/card-stack/card-stack.js";
 
+export * from "./components/change-summary/change-summary.js";
+
 export * from "./components/check-glyph/check-glyph.js";
 
 export * from "./components/checkbox/checkbox.js";
