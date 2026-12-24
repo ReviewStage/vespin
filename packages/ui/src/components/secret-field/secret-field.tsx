@@ -25,6 +25,7 @@ export type SecretFieldStatus = (typeof SECRET_FIELD_STATUS)[keyof typeof SECRET
 
 export function SecretField({
   label,
+  labelHidden = false,
   description,
   error,
   optional = false,
@@ -39,9 +40,11 @@ export function SecretField({
   preservePastedLines = false,
   status,
   statusLabel = "",
+  beside,
   ref,
 }: {
   label: ReactNode;
+  labelHidden?: boolean | undefined;
   description?: ReactNode;
   error?: ShownError | undefined;
   optional?: boolean | undefined;
@@ -56,6 +59,7 @@ export function SecretField({
   preservePastedLines?: boolean | undefined;
   status?: SecretFieldStatus | undefined;
   statusLabel?: string | undefined;
+  beside?: ReactNode;
   ref?: Ref<HTMLInputElement> | undefined;
 }): React.JSX.Element {
   const [shown, setShown] = useState(false);
@@ -66,62 +70,71 @@ export function SecretField({
   const toggle = shown ? FIELD_WORDS.HIDE : FIELD_WORDS.SHOW;
 
   return (
-    <FormField label={label} description={description} error={error} optional={optional}>
+    <FormField
+      label={label}
+      labelHidden={labelHidden}
+      description={description}
+      error={error}
+      optional={optional}
+    >
       {(control) => (
-        <div className="relative">
-          <TextField
-            ref={ref}
-            field={
-              saved
-                ? {
-                    ...control,
-                    "aria-describedby": [savedId, control["aria-describedby"]]
-                      .filter((part) => part !== undefined)
-                      .join(" "),
-                  }
-                : control
-            }
-            type={shown ? TEXT_FIELD_TYPE.TEXT : TEXT_FIELD_TYPE.PASSWORD}
-            autoComplete={TEXT_FIELD_AUTO_COMPLETE.OFF}
-            autoCorrect={false}
-            spellCheck={false}
-            placeholder={saved ? SAVED_MASK : placeholder}
-            disabled={disabled}
-            readOnly={status !== undefined}
-            value={value}
-            onChange={onChange}
-            onEnter={onEnter}
-            onEscape={onEscape}
-            onPasted={onPasted}
-            preservePastedLines={preservePastedLines}
-            end={TEXT_FIELD_END.PRESS}
-          />
-          {saved ? <VisuallyHidden id={savedId}>{FIELD_WORDS.SAVED}</VisuallyHidden> : null}
-          <span className="absolute inset-y-0 end-1.5 flex items-center">
-            {status === SECRET_FIELD_STATUS.CHECKING ? (
-              <span className="inline-grid size-6 place-items-center">
-                <Spinner label={statusLabel} means={SPINNER_MEANS.PROGRESS} />
-              </span>
-            ) : status === SECRET_FIELD_STATUS.ACCEPTED ? (
-              <span
-                className="inline-grid size-6 place-items-center text-complete [&_svg]:size-ui-16"
-                role="status"
-              >
-                <CheckIcon />
-                <VisuallyHidden>{statusLabel}</VisuallyHidden>
-              </span>
-            ) : typed ? (
-              <Tooltip label={toggle} fixedCopy>
-                <IconButton
-                  icon={shown ? <HideSecretIcon /> : <ShowSecretIcon />}
-                  label={toggle}
-                  size={BUTTON_SIZE.COMPACT}
-                  disabled={disabled}
-                  onClick={() => setShown((now) => !now)}
-                />
-              </Tooltip>
-            ) : null}
-          </span>
+        <div className="flex min-w-0 items-center gap-control-gap">
+          <div className="relative min-w-0 flex-1">
+            <TextField
+              ref={ref}
+              field={
+                saved
+                  ? {
+                      ...control,
+                      "aria-describedby": [savedId, control["aria-describedby"]]
+                        .filter((part) => part !== undefined)
+                        .join(" "),
+                    }
+                  : control
+              }
+              type={shown ? TEXT_FIELD_TYPE.TEXT : TEXT_FIELD_TYPE.PASSWORD}
+              autoComplete={TEXT_FIELD_AUTO_COMPLETE.OFF}
+              autoCorrect={false}
+              spellCheck={false}
+              placeholder={saved ? SAVED_MASK : placeholder}
+              disabled={disabled}
+              readOnly={status !== undefined}
+              value={value}
+              onChange={onChange}
+              onEnter={onEnter}
+              onEscape={onEscape}
+              onPasted={onPasted}
+              preservePastedLines={preservePastedLines}
+              end={TEXT_FIELD_END.PRESS}
+            />
+            {saved ? <VisuallyHidden id={savedId}>{FIELD_WORDS.SAVED}</VisuallyHidden> : null}
+            <span className="absolute inset-y-0 end-1.5 flex items-center">
+              {status === SECRET_FIELD_STATUS.CHECKING ? (
+                <span className="inline-grid size-6 place-items-center">
+                  <Spinner label={statusLabel} means={SPINNER_MEANS.PROGRESS} />
+                </span>
+              ) : status === SECRET_FIELD_STATUS.ACCEPTED ? (
+                <span
+                  className="inline-grid size-6 place-items-center text-complete [&_svg]:size-ui-16"
+                  role="status"
+                >
+                  <CheckIcon />
+                  <VisuallyHidden>{statusLabel}</VisuallyHidden>
+                </span>
+              ) : typed ? (
+                <Tooltip label={toggle} fixedCopy>
+                  <IconButton
+                    icon={shown ? <HideSecretIcon /> : <ShowSecretIcon />}
+                    label={toggle}
+                    size={BUTTON_SIZE.COMPACT}
+                    disabled={disabled}
+                    onClick={() => setShown((now) => !now)}
+                  />
+                </Tooltip>
+              ) : null}
+            </span>
+          </div>
+          {beside}
         </div>
       )}
     </FormField>

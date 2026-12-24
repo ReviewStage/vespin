@@ -136,6 +136,8 @@ export * from "./components/composer-frame/composer-frame.js";
 
 export * from "./components/confirm-dialog/confirm-dialog.js";
 
+export * from "./components/connect-form/connect-form.js";
+
 export * from "./components/context-lines/context-lines.js";
 
 export * from "./components/copy-button/copy-button.js";

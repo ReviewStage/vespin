@@ -41,6 +41,7 @@ import { COMPLETION_SOUNDS_EXAMPLE } from "./examples/completion-sounds";
 import { COMPOSER_FOOTS_EXAMPLE } from "./examples/composer-foots";
 import { COMPOSER_FRAMES_EXAMPLE } from "./examples/composer-frames";
 import { CONFIRM_DIALOGS_EXAMPLE } from "./examples/confirm-dialogs";
+import { CONNECT_FORMS_EXAMPLE } from "./examples/connect-forms";
 import { COPY_BUTTONS_EXAMPLE } from "./examples/copy-buttons";
 import { CORNER_COUNTS_EXAMPLE } from "./examples/corner-counts";
 import { COUNT_FIGURES_EXAMPLE } from "./examples/count-figures";
@@ -239,6 +240,7 @@ export const EXAMPLES: readonly Example[] = [
   COLLECTION_PAGE_EXAMPLE,
   COMBOBOX_EXAMPLE,
   CONFIRM_DIALOGS_EXAMPLE,
+  CONNECT_FORMS_EXAMPLE,
   COPY_BUTTONS_EXAMPLE,
   CODE_CARDS_EXAMPLE,
   COMMAND_ASK_EXAMPLE,
