@@ -39,7 +39,6 @@ import {
   type ManagerThreadMessage,
   type ManagerThreadView,
   threadPinned,
-  threadRepliesHeld,
 } from "./manager-threads-live.js";
 import { MENTION_KIND, mentionsIn } from "./mention-link.js";
 import { type NewLineMessage, wroteThroughOf } from "./new-line-model.js";
@@ -366,11 +365,15 @@ function threadMessagesOf(thread: ManagerThreadView): readonly ManagerThreadMess
   return [thread.root, ...thread.askedEarlier, ...thread.replies];
 }
 
+function allRepliesHeld(thread: ManagerThreadView): boolean {
+  return thread.askedEarlier.length + thread.replies.length >= thread.replyCount;
+}
+
 function unreadRepliesHeld(thread: ManagerThreadView): boolean {
   const oldestShown = thread.replies[0];
 
   return (
-    threadRepliesHeld(thread) ||
+    allRepliesHeld(thread) ||
     (thread.readThrough !== null &&
       oldestShown !== undefined &&
       oldestShown.createdAt <= thread.readThrough)
@@ -445,7 +448,7 @@ function quietThread(thread: ManagerThreadView, readerId: string | undefined): b
   return (
     !thread.markedUnread &&
     thread.remindAt === null &&
-    threadRepliesHeld(thread) &&
+    allRepliesHeld(thread) &&
     theirs.length > 0 &&
     theirs.every(quietMessage)
   );

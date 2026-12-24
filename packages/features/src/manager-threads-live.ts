@@ -177,18 +177,12 @@ function messagesByThread(
   return index;
 }
 
-export function threadRepliesHeld(
-  thread: Pick<ManagerThreadView, "askedEarlier" | "replies" | "replyCount">,
-): boolean {
-  return thread.askedEarlier.length + thread.replies.length >= thread.replyCount;
-}
-
 export function threadPinned(
-  thread: Pick<ManagerThreadView, "pinned" | "root" | "askedEarlier" | "replies" | "replyCount">,
+  thread: Pick<ManagerThreadView, "pinned" | "root" | "askedEarlier" | "replies">,
 ): boolean {
   return (
-    [thread.root, ...thread.askedEarlier, ...thread.replies].some(isChatPinned) ||
-    (thread.pinned === true && !threadRepliesHeld(thread))
+    thread.pinned === true ||
+    [thread.root, ...thread.askedEarlier, ...thread.replies].some(isChatPinned)
   );
 }
 

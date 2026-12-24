@@ -191,10 +191,7 @@ type MailRunCard = Keyed &
     | { readonly kind: typeof FEED_ENTRY.TASK_THREAD; readonly holder: InboxAnyHolder }
     | {
         readonly kind: typeof FEED_ENTRY.MANAGER_THREAD;
-        readonly thread: Pick<
-          ManagerThreadView,
-          "pinned" | "root" | "askedEarlier" | "replies" | "replyCount"
-        >;
+        readonly thread: Pick<ManagerThreadView, "pinned" | "root" | "askedEarlier" | "replies">;
         readonly asks: readonly { readonly holder: InboxAnyHolder }[];
       }
   );

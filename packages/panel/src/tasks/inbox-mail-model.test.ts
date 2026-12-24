@@ -272,14 +272,10 @@ describe("mailRuns", () => {
     expect(shown.map(({ key }) => key)).toEqual(["e", "a"]);
   });
 
-  it("moves a thread the moment its shown message is pinned or unpinned, before its row says so", () => {
-    const pressed = (key: string, pinnedReply: boolean) => {
-      const each = card(key, pinnedReply);
-
-      return { ...each, thread: { ...each.thread, pinned: !pinnedReply } };
-    };
-
-    const { runs } = mailRuns([pressed("a", true), pressed("b", false)], [], undefined);
+  it("stands a thread under Pinned the moment its shown message is pinned, before its row says so", () => {
+    const pressed = card("a", true);
+    const pinning = { ...pressed, thread: { ...pressed.thread, pinned: false } };
+    const { runs } = mailRuns([pinning, card("b", false)], [], undefined);
 
     expect(runs?.map(({ run, cards: inRun }) => [run, inRun.map(({ key }) => key)])).toEqual([
       [INBOX_RUN.PINNED, ["a"]],
@@ -345,10 +341,10 @@ describe("mailListed", () => {
         { holder: { task: task("task-plain") }, items: [item("item-plain")] },
       ],
       threads: [
-        chat("pinned", 10, { pinned: true, replyCount: 5 }),
+        chat("pinned", 10, { pinned: true }),
         chat("read", 20, { pinned: false }),
         chat("unread", 30, { pinned: false, unread: true, markedUnread: true }),
-        chat("later", 40, { pinned: true, replyCount: 5, remindAt: now + 1 }),
+        chat("later", 40, { pinned: true, remindAt: now + 1 }),
       ],
       agents: [],
       readerId: "user-reader",
