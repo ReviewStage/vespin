@@ -11,7 +11,7 @@ const LEAD_ROW = "flex items-start gap-ui-12";
 const QUIET_ROW = "flex min-w-0 items-center";
 
 const LEAD_SLOT =
-  "flex h-lh w-ui-16 flex-none items-center justify-center text-label text-muted-foreground";
+  "flex h-lh w-ui-16 flex-none items-center justify-center text-label text-foreground";
 
 export function WaitingLine({
   quiet = false,

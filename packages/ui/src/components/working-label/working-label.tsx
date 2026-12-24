@@ -18,13 +18,9 @@ export const WORKING_LABEL_LOOK = {
 
 export type WorkingLabelLook = (typeof WORKING_LABEL_LOOK)[keyof typeof WORKING_LABEL_LOOK];
 
-const LOOK_CLASS = {
-  [WORKING_LABEL_LOOK.PLAIN]: "data-[state=done]:text-foreground",
-  [WORKING_LABEL_LOOK.PILL]:
-    "h-control ps-ui-8 pe-ui-12 text-caption font-caption text-muted-foreground data-[state=done]:text-foreground",
-} as const satisfies Record<WorkingLabelLook, string>;
-
 const SHED = "--ui-working-label-shed";
+
+const SHADOW_ROOM = 4;
 
 interface Shown {
   readonly words: string;
@@ -38,6 +34,32 @@ interface Glide {
   readonly end: RefObject<HTMLSpanElement | null>;
 }
 
+function glidePill(
+  pill: HTMLElement,
+  grown: number,
+  follow: Keyframe[],
+  timing: KeyframeAnimationOptions,
+): Animation[] {
+  const shed = Math.max(0, -grown);
+  const cap = pill.offsetHeight / 2 - 1;
+
+  const cut = (short: number): Keyframe => ({
+    clipPath: `inset(${-SHADOW_ROOM}px ${shed + cap + short}px ${-SHADOW_ROOM}px ${-SHADOW_ROOM}px)`,
+  });
+
+  pill.style.setProperty(SHED, `${shed}px`);
+
+  const body = pill.animate([cut(grown), cut(0)], { ...timing, pseudoElement: "::before" });
+  body.addEventListener("finish", () => pill.style.removeProperty(SHED));
+
+  const end = pill.animate(
+    follow.map((frame) => ({ ...frame, opacity: 1 })),
+    { ...timing, pseudoElement: "::after" },
+  );
+
+  return [body, end];
+}
+
 function useGlide(turn: number): Glide {
   const label = useRef<HTMLSpanElement | null>(null);
   const room = useRef<HTMLSpanElement | null>(null);
@@ -49,35 +71,32 @@ function useGlide(turn: number): Glide {
     const after = room.current?.offsetWidth ?? 0;
     width.current = after;
 
-    if (turn === 0 || before === undefined || before === after || label.current === null) {
+    const pill = label.current;
+
+    if (turn === 0 || before === undefined || before === after || pill === null) {
       return undefined;
     }
 
-    const timing = tokenTiming(label.current, MOTION_TOKEN.DURATION_SPRING, MOTION_TOKEN.SPRING);
+    const timing = tokenTiming(pill, MOTION_TOKEN.DURATION_SPRING, MOTION_TOKEN.EASE_SETTLE);
 
     if (timing === undefined) return undefined;
     const grown = after - before;
-    label.current.style.setProperty(SHED, `${Math.max(0, -grown)}px`);
+    const follow = [{ transform: `translateX(${-grown}px)` }, { transform: "none" }];
 
-    const glides = glidingBoxes(label.current, room.current).map((box) => {
-      const round = getComputedStyle(box).borderRadius;
+    const glides =
+      pill.dataset.look === WORKING_LABEL_LOOK.PILL ? glidePill(pill, grown, follow, timing) : [];
 
-      return box.animate(
-        [
-          { clipPath: `inset(0 ${grown}px 0 0 round ${round})` },
-          { clipPath: `inset(0 0 0 0 round ${round})` },
-        ],
-        timing,
-      );
-    });
-
-    if (end.current !== null) {
-      const follow = [{ transform: `translateX(${-grown}px)` }, { transform: "none" }];
-      glides.push(end.current.animate(follow, timing));
+    if (room.current !== null) {
+      const uncover = [{ clipPath: `inset(0 ${grown}px 0 0)` }, { clipPath: "inset(0)" }];
+      glides.push(room.current.animate(uncover, timing));
     }
+
+    if (end.current !== null) glides.push(end.current.animate(follow, timing));
 
     return () => {
       for (const glide of glides) glide.cancel();
+
+      pill.style.removeProperty(SHED);
     };
   }, [turn]);
 
@@ -92,12 +111,6 @@ function Shine({ words }: { words: string }): React.JSX.Element {
       </span>
     </span>
   );
-}
-
-function glidingBoxes(label: HTMLElement, room: HTMLElement | null): readonly HTMLElement[] {
-  const pill = label.dataset.look === WORKING_LABEL_LOOK.PILL;
-
-  return [pill ? label : null, room].filter((box) => box !== null);
 }
 
 export function WorkingLabel({
@@ -124,7 +137,7 @@ export function WorkingLabel({
   return (
     <span
       ref={glide.label}
-      className={`ui-working-label inline-flex max-w-full min-w-0 items-center align-top gap-icon-gap ${LOOK_CLASS[look]}`}
+      className="ui-working-label inline-flex max-w-full min-w-0 items-center align-top gap-icon-gap"
       data-look={look}
       data-state={state}
     >

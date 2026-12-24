@@ -1,18 +1,54 @@
 @layer components {
-  .ui-working-label[data-look="pill"] {
-    position: relative;
-    isolation: isolate;
-    border-radius: var(--ui-radius-full);
-    clip-path: inset(0 round var(--ui-radius-full));
+  .ui-working-label {
+    --ui-working-mark-size: 1em;
+
+    font-weight: var(--ui-working-label-weight);
+    letter-spacing: var(--ui-working-label-tracking);
   }
 
-  .ui-working-label[data-look="pill"]::before {
+  .ui-working-label[data-state="working"] {
+    color: var(--ui-color-text-soft);
+  }
+
+  .ui-working-label[data-state="done"],
+  .ui-working-label > .ui-working-mark {
+    color: var(--ui-color-text);
+  }
+
+  .ui-working-label[data-look="pill"] {
+    --ui-working-mark-size: var(--ui-working-pill-mark);
+
+    position: relative;
+    isolation: isolate;
+    height: var(--ui-working-pill-height);
+    padding-inline: var(--ui-working-pill-inset-start) var(--ui-working-pill-inset-end);
+    font-size: var(--ui-working-pill-text);
+    line-height: 1.3;
+  }
+
+  .ui-working-label[data-look="pill"]::before,
+  .ui-working-label[data-look="pill"]::after {
     content: "";
     position: absolute;
     z-index: -1;
     inset: 0;
+    border-radius: var(--ui-radius-full);
+    background: var(--ui-color-surface);
+    box-shadow: var(--ui-shadow-pill);
+  }
+
+  /* While the pill glides, ::before is its body, cut short of the moving end,
+     and ::after is that end, so the hairline stays whole at every width. */
+  .ui-working-label[data-look="pill"]::before {
     inset-inline-end: calc(-1 * var(--ui-working-label-shed, 0px));
-    background: var(--ui-color-chip-selected);
+  }
+
+  .ui-working-label[data-look="pill"]::after {
+    opacity: 0;
+    clip-path: inset(
+      calc(-1 * var(--ui-space-4)) calc(-1 * var(--ui-space-4)) calc(-1 * var(--ui-space-4))
+        calc(100% - var(--ui-working-pill-height) / 2)
+    );
   }
 
   .ui-working-label-room {
@@ -20,11 +56,11 @@
   }
 
   .ui-working-label-words[data-rolled] {
-    animation: ui-working-label-arrive var(--ui-duration-shape) var(--ui-spring) backwards;
+    animation: ui-working-label-arrive var(--ui-duration-shape) var(--ui-motion-settle) backwards;
   }
 
   .ui-working-label-leaving {
-    animation: ui-working-label-leave var(--ui-duration-fast) var(--ui-motion-exit) forwards;
+    animation: ui-working-label-leave var(--ui-duration-fast) var(--ui-motion-settle) forwards;
   }
 
   .ui-working-label-shine {
@@ -47,7 +83,7 @@
   }
 
   .ui-working-label-lit {
-    color: var(--ui-color-text);
+    color: var(--ui-color-shine);
     animation-direction: reverse;
   }
 

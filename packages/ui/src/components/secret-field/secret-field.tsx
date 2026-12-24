@@ -114,8 +114,7 @@ export function SecretField({
             <span className="absolute inset-y-0 end-1.5 flex items-center">
               {status !== undefined ? (
                 <span
-                  className="inline-grid size-6 place-items-center text-muted-foreground data-[status=accepted]:text-complete"
-                  data-status={status}
+                  className="inline-grid size-6 place-items-center text-foreground"
                   role="status"
                 >
                   {accepted || checkingSettled ? <WorkingMark done={accepted} /> : null}
