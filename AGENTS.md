@@ -63,8 +63,9 @@ never hand-build one. A missing control or variant is added there.
   a provider's credential; nothing else scans for secrets.
 - Member content (messages, command and tool output, integration results,
   Slack messages, webhook bodies) may reach the agent it is for, its model,
-  transcript and traces, and members who can open its task; never a counted
-  event or a fixture. Captures of a member's Mac never reach a trace.
+  transcript and traces, members who can open its task, and, for a Manager's
+  messages in a Slack thread, that channel's readers; never a counted event or
+  a fixture. Captures of a member's Mac never reach a trace.
 - A member's message that links to a Vespin chat or thread message keeps a
   copy of that message's author, time, words, and the name of its chat or
   thread, as the sender could read it, for anyone who can read the member's
