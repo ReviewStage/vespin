@@ -204,7 +204,15 @@ export function sandboxProviderContract(provider: string, opened: () => SandboxP
         if (sandboxes.snapshot === undefined) return;
         const source = yield* sandboxes.create(ASK);
         yield* sandboxes.writeFiles(placeOf(source), [FILE]);
-        const { id } = yield* sandboxes.snapshot(placeOf(source));
+        yield* sandboxes.stop(placeOf(source));
+        const resumed = yield* sandboxes.start(source.name);
+        assert.isDefined(resumed);
+        const { id } = yield* sandboxes.snapshot(placeOf(resumed));
+        const after = yield* sandboxes.start(source.name);
+
+        if (after !== undefined) {
+          yield* sandboxes.writeFiles(placeOf(after), [{ ...FILE, contents: new Uint8Array([1]) }]);
+        }
 
         const restored = yield* sandboxes.create({
           ...ASK,

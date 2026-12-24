@@ -41,6 +41,11 @@ const wrapped = (hooks: MemorySandboxHooks, config?: Partial<ComputeSandboxConfi
 sandboxProviderContract("ComputeSDK with labeled names and snapshots", wrapped({}));
 
 sandboxProviderContract(
+  "ComputeSDK with snapshots that keep their source running",
+  wrapped({ snapshotKeepsSource: true }),
+);
+
+sandboxProviderContract(
   "ComputeSDK with opaque names, private ports and no snapshots",
   wrapped(
     { idOf: (label) => `sbx_${label}`, keepsNoSnapshots: true, fixedLifetime: true },
