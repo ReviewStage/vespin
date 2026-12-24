@@ -7,8 +7,8 @@ import {
   type PullRequestState,
   REVIEW_STATE,
   type ReviewState,
-} from "./agent-wire.js";
-import { REVIEW_WORDS } from "./pull-request-model.js";
+} from "@repo/features/agent-wire";
+import { REVIEW_WORDS } from "@repo/features/pull-request-model";
 
 export const PROGRESS_MARK = {
   FAILED: "failed",

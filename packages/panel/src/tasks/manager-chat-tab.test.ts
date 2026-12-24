@@ -14,7 +14,6 @@ import {
   type AgentTurn,
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
-import { CHIEF_START } from "@repo/features/chief-welcome";
 import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
 import {
   INBOX_ASK,
@@ -51,6 +50,7 @@ import { installEditorLayout, pressInComposer } from "../testing/composer.js";
 import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
+import { CHIEF_START } from "./chief-welcome-model.js";
 import {
   AsksInThreadProvider,
   ChatMessageAsk,

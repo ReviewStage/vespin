@@ -1,14 +1,4 @@
 import { AGENT_MACHINE, type AgentSummary } from "@repo/features/agent-wire";
-import {
-  CHIEF_ASK_KIND,
-  CHIEF_START,
-  CHIEF_START_SHOWN,
-  type ChiefAsk,
-  type ChiefStartShown,
-  chiefAsks,
-  chiefStartShown,
-  firstTaskAsk,
-} from "@repo/features/chief-welcome";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { EVERY_WORKSPACE } from "@repo/host/app-state";
@@ -38,6 +28,16 @@ import { useTaskListCollections, useTaskListRowAs } from "../task-list-collectio
 import type { ConnectFailure } from "./agent-model.js";
 import { askChiefComposer } from "./chief-composer.js";
 import { agentLeftOf } from "./chief-setup.js";
+import {
+  CHIEF_ASK_KIND,
+  CHIEF_START,
+  CHIEF_START_SHOWN,
+  type ChiefAsk,
+  type ChiefStartShown,
+  chiefAsks,
+  chiefStartShown,
+  firstTaskAsk,
+} from "./chief-welcome-model.js";
 import { NOTICE_LOOK, useConnectAgent } from "./connect-agent-banner.js";
 import {
   type RepositoryMend,

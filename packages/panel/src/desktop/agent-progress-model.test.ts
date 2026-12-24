@@ -1,12 +1,12 @@
-import { describe, expect, it } from "vitest";
-import { agentProgress, PROGRESS_MARK } from "./agent-progress-model.js";
 import {
   AGENT_MILESTONE,
   type AgentMilestone,
   CHECK_STATE,
   PULL_REQUEST_STATE,
   REVIEW_STATE,
-} from "./agent-wire.js";
+} from "@repo/features/agent-wire";
+import { describe, expect, it } from "vitest";
+import { agentProgress, PROGRESS_MARK } from "./agent-progress-model.js";
 
 function on(kind: AgentMilestone["kind"], at: number, number = 7): AgentMilestone {
   return { kind, at, number };

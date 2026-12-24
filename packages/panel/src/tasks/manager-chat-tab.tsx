@@ -12,7 +12,6 @@ import type {
 } from "@repo/features/agent-view";
 import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
 import { AGENT_MACHINE, type AgentSummary, isUploadedAttachment } from "@repo/features/agent-wire";
-import { CHIEF_START_SHOWN, chiefChatFresh } from "@repo/features/chief-welcome";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
 import {
@@ -175,6 +174,7 @@ import { ChatWorkingLine, useLiveWorkToggle } from "./chat-working-line.js";
 import { useChiefComposerAsks } from "./chief-composer.js";
 import { ChiefModelsUnread, isOwnChiefOfStaff, useChiefBox } from "./chief-setup.js";
 import { ChiefStartCard, useChiefStart } from "./chief-welcome.js";
+import { CHIEF_START_SHOWN, chiefChatFresh } from "./chief-welcome-model.js";
 import { ComputerDock, useAppsDocked } from "./computer-dock.js";
 import { useDeckSent } from "./deck-sent.js";
 import { DeviceHoldDock } from "./device-hold-dock.js";

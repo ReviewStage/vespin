@@ -1,4 +1,4 @@
-import { DICTATION_BOUNDS } from "./dictation-wire.js";
+import { DICTATION_BOUNDS } from "@repo/features/dictation-wire";
 
 const PATH_PATTERN = /[\w.@-]+(?:\/[\w.@-]+)+/gu;
 

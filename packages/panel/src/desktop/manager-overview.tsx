@@ -1,9 +1,3 @@
-import {
-  agentProgress,
-  PROGRESS_MARK,
-  type ProgressMark,
-  type ProgressStep,
-} from "@repo/features/agent-progress-model";
 import type { AgentPullRequest, ListedAgent } from "@repo/features/agent-wire";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { inboxLineKind, inboxPreview } from "@repo/features/inbox-list-model";
@@ -73,6 +67,12 @@ import {
   useListedAgentPullRequests,
 } from "../tasks/use-workspace-agents.js";
 import { AGENT_ROW_CELLS, AgentListRow } from "./agent-list-row.js";
+import {
+  agentProgress,
+  PROGRESS_MARK,
+  type ProgressMark,
+  type ProgressStep,
+} from "./agent-progress-model.js";
 import { PersonSectionFrame } from "./person-frame.js";
 import { RecentTasks } from "./recent-tasks.js";
 
