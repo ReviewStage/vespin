@@ -4868,6 +4868,9 @@ const OwnMessageSchema = Schema.Struct({
   text: Schema.String,
   answers: Schema.NullOr(inboxAnswersSchema),
   ask: Schema.NullOr(inboxReadAskSchema),
+  itemId: Schema.String,
+  clientKey: Schema.NullOr(Schema.String),
+  createdAt: InstantColumnSchema,
   title: Schema.String,
   key: Schema.String,
   chatId: Schema.NullOr(Schema.String),
@@ -4891,6 +4894,9 @@ const findOwnMessage = SqlSchema.findOneOption({
           text: inboxMessage.text,
           answers: inboxMessage.answers,
           ask: ASK_MESSAGE.ask,
+          itemId: inboxItem.id,
+          clientKey: inboxMessage.clientKey,
+          createdAt: inboxMessage.createdAt,
           title: inboxItem.title,
           key: inboxItem.key,
           chatId: inboxMessage.chatId,
@@ -5027,8 +5033,17 @@ export const INBOX_MESSAGE_EDIT = {
   REFUSED: "refused",
 } as const;
 
+interface ResolveEdited {
+  readonly userId: string;
+  readonly itemId: string;
+  readonly askId: string;
+  readonly closeKey: string;
+  readonly at: Date;
+}
+
 export interface InboxMessageEdited {
   readonly outcome: typeof INBOX_MESSAGE_EDIT.CHANGED;
+  readonly resolve: ResolveEdited | undefined;
   readonly messageId: string;
   readonly before: InboxMessageEdit & { readonly editedAt: Date | null };
   readonly after: InboxMessageEdit;
@@ -5054,7 +5069,7 @@ function editRefusal(
 ): string | undefined {
   const files = row.files.map((file) => inboxFileOfRow(file));
 
-  if (answers !== undefined && row.answers?.ask !== answers.ask) {
+  if (answers !== undefined && row.answers !== null && row.answers.ask !== answers.ask) {
     return "An answer stays on the ask it answered.";
   }
 
@@ -5067,6 +5082,98 @@ function editRefusal(
   return ask === undefined
     ? "The ask is one this version does not know."
     : inboxAnswersRefusal(ask, standing, text, files);
+}
+
+function resolvedAskOf(
+  userId: string,
+  row: typeof OwnMessageSchema.Type,
+  askId: string,
+): InboxStoreEffect<Option.Option<{ readonly ask: InboxAsk; readonly resolve: ResolveEdited }>> {
+  const { itemId, clientKey, createdAt: at } = row;
+
+  if (clientKey === null) return Effect.succeedNone;
+
+  return Effect.map(
+    findItemAsk({ itemId, askId }),
+    Option.flatMap(({ ask: standing }) => {
+      const ask = knownAsk(standing);
+
+      const resolvedHere =
+        standing.status === INBOX_ASK_STATUS.WITHDRAWN &&
+        standing.withdrawnReason === undefined &&
+        standing.withdrawnBy === userId &&
+        standing.withdrawnAt === at.getTime();
+
+      return ask !== undefined && resolvedHere
+        ? Option.some({ ask, resolve: { userId, itemId, askId, closeKey: clientKey, at } })
+        : Option.none();
+    }),
+  );
+}
+
+function settleAskAgain(
+  messageId: string,
+  standing: typeof AskStandingSchema.Type,
+): InboxStoreEffect<void> {
+  return Effect.andThen(
+    standAsk({
+      messageId,
+      status: INBOX_ASK_STATUS.OPEN,
+      withdrawnReason: null,
+      withdrawnAt: null,
+    }),
+    Effect.asVoid(standAsk({ messageId, ...standing })),
+  );
+}
+
+function answerResolved(resolve: ResolveEdited, now: Date): InboxStoreEffect<void> {
+  const { userId, itemId, askId, closeKey } = resolve;
+
+  return Effect.gen(function* () {
+    yield* settleAskAgain(askId, {
+      status: INBOX_ASK_STATUS.ANSWERED,
+      withdrawnReason: null,
+      withdrawnAt: null,
+    });
+
+    const reopened = yield* withdrawClose({
+      userId,
+      itemId,
+      closeKey,
+      closedReason: null,
+      openAsk: askId,
+      now,
+    });
+
+    if (Option.isNone(reopened)) return;
+    const { revision } = yield* itemAsWritten(userId, itemId);
+    yield* answerItem({ userId, itemId, revision, askId, answerKey: closeKey, now });
+  });
+}
+
+function resolveAgain(resolve: ResolveEdited, now: Date): InboxStoreEffect<void> {
+  const { userId, itemId, askId, closeKey, at } = resolve;
+
+  return Effect.gen(function* () {
+    yield* settleAskAgain(askId, {
+      status: INBOX_ASK_STATUS.WITHDRAWN,
+      withdrawnReason: null,
+      withdrawnAt: at.getTime(),
+      withdrawnBy: userId,
+    });
+
+    const reopened = yield* withdrawAnswer({
+      userId,
+      itemId,
+      answerKey: closeKey,
+      openAsk: askId,
+      now,
+    });
+
+    if (Option.isNone(reopened)) return;
+    const { revision } = yield* itemAsWritten(userId, itemId);
+    yield* memberCloseItem({ userId, itemId, revision, closeKey, now: at });
+  });
 }
 
 export function editInboxMessage(
@@ -5087,7 +5194,13 @@ export function editInboxMessage(
 
         if (Option.isNone(found)) return Option.none();
         const row = found.value;
-        const ask = row.ask === null ? undefined : knownAsk(row.ask);
+
+        const resolved =
+          answers !== undefined && row.answers === null
+            ? Option.getOrUndefined(yield* resolvedAskOf(userId, row, answers.ask))
+            : undefined;
+
+        const ask = resolved?.ask ?? (row.ask === null ? undefined : knownAsk(row.ask));
         const refusal = editRefusal(row, ask, text, answers);
 
         if (refusal !== undefined) {
@@ -5095,7 +5208,7 @@ export function editInboxMessage(
         }
 
         const repicked =
-          answers !== undefined && row.answers !== null && !sameAnswers(row.answers, answers);
+          answers !== undefined && (row.answers === null || !sameAnswers(row.answers, answers));
 
         if (!repicked && row.text === text) {
           return Option.some({ outcome: INBOX_MESSAGE_EDIT.SAME } as const);
@@ -5109,8 +5222,11 @@ export function editInboxMessage(
         yield* keepInboxMessageVersions(eq(inboxMessage.id, messageId), after.text, now);
         yield* writeMessageEdit({ messageId, edit: after, editedAt: now });
 
+        if (resolved !== undefined) yield* answerResolved(resolved.resolve, now);
+
         return Option.some({
           outcome: INBOX_MESSAGE_EDIT.CHANGED,
+          resolve: resolved?.resolve,
           messageId,
           before: { ...was, editedAt: row.editedAt },
           after,
@@ -5128,12 +5244,17 @@ export function editInboxMessage(
 }
 
 export function undoInboxMessageEdit(edited: InboxMessageEdited): InboxStoreEffect<void> {
-  const { messageId, before, editedAt: undone } = edited;
+  const { messageId, before, editedAt: undone, resolve } = edited;
   const { editedAt, ...edit } = before;
 
   return inTransaction(
     Effect.flatMap(undoMessageEdit({ messageId, edit, editedAt, undone }), (undid) =>
-      undid.length === 0 ? Effect.void : dropInboxMessageVersion({ messageId, replacedAt: undone }),
+      undid.length === 0
+        ? Effect.void
+        : Effect.andThen(
+            dropInboxMessageVersion({ messageId, replacedAt: undone }),
+            resolve === undefined ? Effect.void : resolveAgain(resolve, undone),
+          ),
     ),
   );
 }

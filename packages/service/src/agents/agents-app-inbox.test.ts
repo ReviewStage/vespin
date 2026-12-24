@@ -30,7 +30,12 @@ import {
 import { listManagerMembers } from "@repo/database/models/manager-member-store";
 import { removeProviderKey } from "@repo/database/models/provider-key-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
-import { linkSlackInstallation } from "@repo/database/models/slack-installation-store";
+import {
+  claimSlackThreadChatRoot,
+  linkSlackInstallation,
+  recordSlackAgentThread,
+  recordSlackChatMessage,
+} from "@repo/database/models/slack-installation-store";
 import { saveDescriptionText, updateTask } from "@repo/database/models/task-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
@@ -38,6 +43,7 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { member, organization } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import {
   DEVICE_LAYOUT,
   getTestDB,
@@ -75,6 +81,7 @@ import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_IMAGE_TYPE,
+  INBOX_MESSAGE_AUTHOR,
   INBOX_REPLY,
   INBOX_STATUS,
   inboxAnswerSchema,
@@ -134,7 +141,14 @@ import { authDatabaseHooks } from "../auth/auth-counts.js";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { InboxTitleModelOf } from "../inbox/inbox-procedures.js";
-import { answerInboxAsk, postInboxThread, readOpenAsk } from "../inbox/inbox-store.js";
+import {
+  answerInboxAsk,
+  editInboxMessage,
+  INBOX_MESSAGE_EDIT,
+  postInboxThread,
+  readOpenAsk,
+  undoInboxMessageEdit,
+} from "../inbox/inbox-store.js";
 import { answeredAsMember } from "../inbox/member-answer.js";
 import { settleSetupAsks, settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
 import {
@@ -255,11 +269,16 @@ function managerCall(manager: Agent): AgentCall {
 }
 
 it.layer(getTestDB())("the developer's inbox", (it) => {
-  const openInbox = (agentSessions = fakeAgentSessions(), titleModel?: InboxTitleModelOf) =>
+  const openInbox = (
+    agentSessions = fakeAgentSessions(),
+    titleModel?: InboxTitleModelOf,
+    slack?: SlackWebApi,
+  ) =>
     Effect.gen(function* () {
       const opened = yield* openTask({
         agentSessions,
         ...(titleModel === undefined ? undefined : { titleModel }),
+        ...(slack === undefined ? undefined : { slack }),
       });
 
       const { agent, target } = yield* startedAgent(opened.owner, opened.task.id, opened.ask);
@@ -845,9 +864,12 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
     },
   } as const;
 
-  const askedOnManagerChat = (agentSessions: ReturnType<typeof fakeAgentSessions>) =>
+  const askedOnManagerChat = (
+    agentSessions: ReturnType<typeof fakeAgentSessions>,
+    slack?: SlackWebApi,
+  ) =>
     Effect.gen(function* () {
-      const inbox = yield* openInbox(agentSessions);
+      const inbox = yield* openInbox(agentSessions, undefined, slack);
       const { owner, agent, post } = inbox;
       const db = yield* Database;
 
@@ -1642,6 +1664,186 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           "a resolve the ask was asked again after leaves no empty row behind",
         );
       }),
+  );
+
+  it.effect(
+    "a member's edit of their resolve without an answer to a pick answers the ask, and tells the Manager; an edit undone leaves the resolve as it stood",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+
+        const { owner, agent, ask, item, askId, db, read } =
+          yield* askedOnManagerChat(agentSessions);
+
+        const closing = request(INBOX_CLOSE, owner, {
+          method: "POST",
+          id: item.id,
+          body: { revision: item.revision, clientKey: randomUUID() },
+        });
+
+        const headers = new Headers(closing.headers);
+        headers.set(CLIENT_HEADER.CLIENT, `${CLIENT_PLATFORM.IOS}/0.1.9`);
+        headers.set(CLIENT_HEADER.API_VERSION, String(HOSTED_API_VERSION));
+        yield* ask(new Request(closing, { headers }));
+
+        const thread = yield* readManagerChatThread(owner, agent.id, "a1b2c3d4");
+        const said = thread.find((message) => message.authorKind === MANAGER_CHAT_AUTHOR.PERSON);
+        assert.ok(said !== undefined, JSON.stringify(thread));
+
+        const standing = Effect.gen(function* () {
+          const [row] = yield* db
+            .select({ answers: inboxMessage.answers })
+            .from(inboxMessage)
+            .where(eq(inboxMessage.id, said.inboxMessageId ?? ""));
+
+          const found = (yield* read()).items.find((each) => each.id === item.id);
+
+          return {
+            item: found?.status,
+            settledAt: found?.settledAt,
+            ask: found?.thread?.find((each) => each.id === askId)?.ask,
+            choices: row?.answers?.choices,
+          };
+        });
+
+        const answers = { ask: askId, reply: INBOX_REPLY.CHOSE, choices: ["Approve the icon"] };
+        const resolved = yield* standing;
+
+        const undone = yield* editInboxMessage(owner, {
+          agentId: agent.id,
+          messageId: said.inboxMessageId ?? "",
+          text: "",
+          answers,
+        });
+
+        assert.ok(Option.isSome(undone) && undone.value.outcome === INBOX_MESSAGE_EDIT.CHANGED);
+        yield* undoInboxMessageEdit(undone.value);
+        assert.deepEqual(yield* standing, resolved);
+
+        const edited = yield* ask(
+          request(chatMessagePath(said.id), owner, {
+            method: "PATCH",
+            id: agent.id,
+            body: {
+              text: "",
+              clientKey: randomUUID(),
+              answers,
+            },
+          }),
+        );
+
+        assert.equal(
+          readAnswer(managerChatEditAnswerSchema, HOSTED_HTTP_STATUS.OK, edited).changed,
+          true,
+        );
+
+        const answered = yield* standing;
+
+        assert.deepEqual(
+          [answered.item, answered.ask?.status, answered.choices],
+          [INBOX_STATUS.ANSWERED, INBOX_ASK_STATUS.ANSWERED, ["Approve the icon"]],
+        );
+
+        const heard = JSON.stringify(agentSessions.sent.at(-1)?.message);
+        assert.ok(heard.includes('edited their answer to \\"App icon: sign off?\\"'), heard);
+        assert.ok(heard.includes("Before:\\nResolved without an answer."), heard);
+        assert.ok(heard.includes('After:\\nChose \\"Approve the icon\\".'), heard);
+      }),
+  );
+
+  it.effect("a resolve edited to a pick posts the answer to the ask's Slack thread", () =>
+    Effect.gen(function* () {
+      const posted: Readonly<Record<string, string>>[] = [];
+
+      const slack: SlackWebApi = (method, args) => {
+        if (method === "chat.postMessage") posted.push(args);
+
+        return Effect.succeed({ ok: true, channel: "C0001", ts: "1700000000.000300" });
+      };
+
+      const { owner, agent, ask, close, item, askId, db } = yield* askedOnManagerChat(
+        fakeAgentSessions(),
+        slack,
+      );
+
+      const { organizationId } = Option.getOrThrow(yield* readAgent(owner, agent.id));
+      const thread = { organizationId, channelId: "C0001", threadTs: "1700000000.000100" };
+      yield* writeManagerChatMessage(owner, {
+        agentId: agent.id,
+        id: "f0f0f0f0",
+        clientKey: randomUUID(),
+        authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+        authorUserId: owner,
+        authorName: "Ada Lovelace",
+        text: "Draw the icon.",
+        attachments: [],
+        inReplyTo: null,
+        broadcast: false,
+        turnId: null,
+        lineId: null,
+        now: new Date(yield* Clock.currentTimeMillis),
+      });
+      yield* linkSlackInstallation({
+        organizationId,
+        teamId: "T0001",
+        teamName: "Team",
+        userId: owner,
+      });
+      yield* recordSlackAgentThread({
+        ...thread,
+        agentId: agent.id,
+        userId: owner,
+        origin: SLACK_THREAD_ORIGIN.START,
+      });
+      yield* claimSlackThreadChatRoot({ ...thread, agentId: agent.id, root: "f0f0f0f0" });
+      yield* recordSlackChatMessage({
+        organizationId,
+        agentId: agent.id,
+        chatId: "a1b2c3d4",
+        channelId: thread.channelId,
+        ts: "1700000000.000200",
+        managerApp: false,
+        direct: false,
+      });
+      yield* db
+        .update(inboxMessage)
+        .set({ threadRoot: "f0f0f0f0" })
+        .where(and(eq(inboxMessage.agentId, agent.id), eq(inboxMessage.chatId, "a1b2c3d4")));
+
+      yield* close(item.id, {
+        revision: item.revision,
+        clientKey: randomUUID(),
+        text: "Handled it myself.",
+      });
+
+      const [note] = yield* db
+        .select({ id: inboxMessage.id })
+        .from(inboxMessage)
+        .where(
+          and(
+            eq(inboxMessage.itemId, item.id),
+            eq(inboxMessage.author, INBOX_MESSAGE_AUTHOR.MEMBER),
+          ),
+        );
+
+      expect(posted).toEqual([]);
+
+      yield* ask(
+        request(chatMessagePath(note?.id ?? ""), owner, {
+          method: "PATCH",
+          id: agent.id,
+          body: {
+            text: "Handled it myself.",
+            clientKey: randomUUID(),
+            answers: { ask: askId, reply: INBOX_REPLY.CHOSE, choices: ["Approve the icon"] },
+          },
+        }),
+      );
+
+      expect(posted).toHaveLength(1);
+      expect(posted[0]).toMatchObject({ channel: "C0001", thread_ts: thread.threadTs });
+      expect(posted[0]?.blocks).toContain("✓ *Approve the icon*");
+    }),
   );
 
   it.effect(

@@ -103,8 +103,14 @@ function editPlace(edit: InboxMessageEditShown): string {
 }
 
 function inboxEditWords(edit: InboxMessageEditShown): string {
-  const what = edit.before.answers === null ? "reply on" : "answer to";
-  const was = snapshotWords(edit.ask, edit.before);
+  const answersResolve = edit.before.answers === null && edit.after.answers !== null;
+  const what = edit.after.answers === null ? "reply on" : "answer to";
+  const said = snapshotWords(edit.ask, edit.before);
+
+  const was = answersResolve
+    ? ["Resolved without an answer.", said].filter((part) => part !== "").join("\n\n")
+    : said;
+
   const now = snapshotWords(edit.ask, edit.after);
 
   return `${edit.name} edited their ${what} "${edit.title}" (${editPlace(edit)}).\n\nBefore:\n${was}\n\nAfter:\n${now}`;

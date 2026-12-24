@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import type { AgentPendingApproval } from "@repo/features/agent-approval-wire";
 import { BOOT_FAILURE, BOOT_PHASE } from "@repo/features/agent-boot";
+import { REWIND_WORDS } from "@repo/features/agent-rewind-model";
 import { AGENT_CALL_FAILURE, type AgentInboxMessageParams } from "@repo/features/agent-view";
 import {
   AGENT_ATTACHMENT_TYPE,
@@ -468,7 +469,7 @@ async function threadWithAsks(
   const container = document.body.appendChild(document.createElement("div"));
   const rendered = createRoot(container);
   roots.push(rendered);
-  const control = agentsControl({ agents: [manager] });
+  const control = agentsControl({ agents: [manager], me: "user-dana" });
 
   function WithAsks({ children }: { children: ReactNode }): ReactNode {
     useDraftsOwner(undefined);
@@ -532,6 +533,79 @@ test("a thread opened under sync-messages draws a resolve of an ask from the dev
 
   assert.ok(text.includes("Cut the release tonight?"), text);
   assert.ok(text.includes(INBOX_EVENT_WORDS.RESOLVED), text);
+});
+
+test("Edit on a reader's resolve without an answer opens the ask's options, and saves a pick as the answer", async () => {
+  const askId = "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+  const settledAt = 1_800_000_000_009;
+
+  const asking = askedRow(
+    askId,
+    3,
+    "Cut the release tonight?",
+    "Cut it",
+    {
+      id: ASKED_ITEM_ID,
+      key: "a1b2c3d4",
+      title: "Cut the release tonight?",
+      revision: 2,
+      status: INBOX_STATUS.CLOSED,
+      closedReason: null,
+      closedBy: { userId: "user-dana", name: "Dana" },
+      settledAt,
+      updatedAt: settledAt,
+    },
+    INBOX_ASK_STATUS.WITHDRAWN,
+  );
+
+  const note = kept("5d2e8a41-3c6b-4f0e-9a17-2b8c4d6e0f31", "e5f6a7b8", 4, {
+    itemId: ASKED_ITEM_ID,
+    author: INBOX_MESSAGE_AUTHOR.MEMBER,
+    userId: "user-dana",
+    name: "Dana",
+    threadRoot: "a1b2c3d4",
+    topLevel: false,
+    createdAt: settledAt,
+  });
+
+  await testQueryClientNow().prefetchQuery(SIDE_BUNDLES.descriptionEditor);
+  const text = await threadWithAsks([asking, note]);
+  expect(text).toContain(INBOX_EVENT_WORDS.RESOLVED);
+
+  const press = async (label: string) => {
+    const button = [...document.querySelectorAll<HTMLElement>("button, [role=radio]")].find(
+      (each) => [each.textContent?.trim(), each.getAttribute("aria-label")].includes(label),
+    );
+
+    expect(button, label).toBeDefined();
+    await act(async () => button?.click());
+    await settle();
+  };
+
+  const sent: unknown[] = [];
+  fakeActPort({
+    ...fakeActPortCalls(),
+    [ACT_KIND.AGENTS_CHAT_EDIT]: (request) => {
+      sent.push(request);
+
+      return Promise.resolve({ changed: true });
+    },
+  });
+  const row = document.querySelector('[data-message-id="e5f6a7b8"]');
+  expect(row).not.toBeNull();
+  await act(async () => row?.dispatchEvent(new MouseEvent("pointerover", { bubbles: true })));
+  await settle();
+  await press(REWIND_WORDS.EDIT);
+  await press("Cut it");
+  await press(CHAT_EDIT_WORDS.SAVE);
+
+  expect(sent).toMatchObject([
+    {
+      messageId: "e5f6a7b8",
+      text: "",
+      answers: { ask: askId, reply: INBOX_REPLY.CHOSE, choices: ["Cut it"] },
+    },
+  ]);
 });
 
 test("an ask drawn from the device's rows stands at its newest standing, its options inline for the reader and held for a teammate's, with whom it waits on", async () => {
