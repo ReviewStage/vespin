@@ -170,7 +170,7 @@ function lookInThread(
   named: InboxAttachmentRef,
 ): InboxStoreEffect<PictureLookResult> {
   return Effect.gen(function* () {
-    const home = yield* readInboxItemHome(agent.userId, named.itemId);
+    const home = yield* readInboxItemHome(yield* memberDb(agent.userId), named.itemId);
 
     if (Option.isNone(home) || home.value.workspaceId !== agent.organizationId) {
       return pictureNotLooked(PICTURE_LOOK_REFUSAL.ELSEWHERE);
@@ -345,7 +345,7 @@ export function runAgentComment(
         const { mediaId, thread: threadId } = mediaReply;
 
         yield* Effect.gen(function* () {
-          const holder = yield* readCommentThreadHolder(admitted.caller, threadId);
+          const holder = yield* readCommentThreadHolder(yield* memberDb(admitted.caller), threadId);
 
           if (
             Option.isNone(holder) ||
@@ -370,7 +370,7 @@ export function runAgentComment(
           const href = linkOf(place, step);
 
           const inReplyTo = Option.getOrUndefined(
-            yield* readPictureChatThread(admitted.caller, manager.id, mediaId),
+            yield* readPictureChatThread(yield* memberDb(admitted.caller), manager.id, mediaId),
           );
 
           yield* writeManagerSaid(manager, {

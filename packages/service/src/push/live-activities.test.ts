@@ -577,7 +577,7 @@ it.layer(getTestDB())("a member's live activity", (it) => {
         const snoozedUntil =
           (yield* Clock.currentTimeMillis) + Duration.toMillis(Duration.hours(1));
 
-        yield* remindAsMember(owner, itemId, snoozedUntil);
+        yield* remindAsMember(yield* memberDb(owner), itemId, snoozedUntil);
         assert.deepEqual(waitingShown(), [
           [APNS_LIVE_ACTIVITY_EVENT.START, 1],
           [APNS_LIVE_ACTIVITY_EVENT.UPDATE, 0],

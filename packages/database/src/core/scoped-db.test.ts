@@ -521,6 +521,20 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
     }),
   );
 
+  it.effect("updates a member's own inbox items and none of another's", () =>
+    Effect.gen(function* () {
+      const own = yield* openTenant;
+      const foreign = yield* openTenant;
+      const db = scopedDb(yield* Database).forMember(own.userId);
+      const both = inArray(inboxItem.id, [own.item, foreign.item]);
+      const updated = yield* db.updateInboxItems({ title: "Renamed" }, both).returning({
+        id: inboxItem.id,
+      });
+
+      expect(updated).toEqual([{ id: own.item }]);
+    }),
+  );
+
   it.effect("writes a member's selects as the reach helpers do", () =>
     Effect.gen(function* () {
       const db = yield* Database;

@@ -183,6 +183,11 @@ function scopedWrites(db: DatabaseClient, viewer: Viewer) {
         .update(deviceAgentRequest)
         .set(set)
         .where(and(deviceRequestScope(viewer), where)),
+    updateInboxItems: (set: PgUpdateSetSource<typeof inboxItem>, where?: SQL) =>
+      db
+        .update(inboxItem)
+        .set(set)
+        .where(and(itemScope(viewer), where)),
     updateTasks: (set: PgUpdateSetSource<typeof task>, where?: SQL) =>
       db
         .update(task)

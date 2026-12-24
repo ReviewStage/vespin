@@ -130,7 +130,7 @@ const automationStands = ({ userId, workspaceId }: LinkSender, automationId: str
 const threadStands = ({ userId, workspaceId }: LinkSender, itemId: string) =>
   isUuid(itemId)
     ? Effect.map(
-        readInboxItemHome(userId, itemId),
+        Effect.flatMap(memberDb(userId), (db) => readInboxItemHome(db, itemId)),
         Option.exists((home) => home.workspaceId === workspaceId),
       )
     : Effect.succeed(false);
@@ -141,7 +141,7 @@ const commentStands = (
   taskId: string | null,
 ) =>
   Effect.map(
-    readCommentThreadHome(userId, threadId, workspaceId),
+    Effect.flatMap(memberDb(userId), (db) => readCommentThreadHome(db, threadId, workspaceId)),
     Option.exists((home) => home.taskId === taskId),
   );
 

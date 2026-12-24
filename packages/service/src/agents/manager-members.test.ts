@@ -277,8 +277,9 @@ it.layer(services)("a private Manager's members", (it) => {
         .where(eq(inboxItem.id, itemId));
 
       const named = (userId: string) =>
-        Effect.map(memberOpenAsks(userId, workspace), (asks) =>
-          asks.map(({ blocks }) => blocks.map(({ name }) => name)),
+        Effect.map(
+          Effect.flatMap(memberDb(userId), (db) => memberOpenAsks(db, workspace)),
+          (asks) => asks.map(({ blocks }) => blocks.map(({ name }) => name)),
         );
 
       expect(yield* named(admin)).toEqual([["Hidden"]]);
@@ -322,7 +323,7 @@ it.layer(services)("a private Manager's members", (it) => {
       expect((yield* listManagerMembersAsked(teammate, manager.id)).members).toEqual([
         { userId: teammate, owner: true },
       ]);
-      const said = yield* queryManagerChat(teammate, manager.id, { limit: 10 });
+      const said = yield* queryManagerChat(yield* memberDb(teammate), manager.id, { limit: 10 });
       expect(said.map(({ text }) => text)).toEqual([
         "Ada left, so Grace now owns this Manager, and it runs on their subscriptions and API keys.",
       ]);

@@ -55,6 +55,7 @@ export const INPUTS_NO_SCHEMA_SAYS = new Map<
       body: { text: "words", clientKey: KEY },
     }),
   ],
+  ["messages.preview", ({ managerId, chatId }) => ({ id: managerId, message: chatId })],
   [
     "live.messages",
     ({ managerId, chatId }, { userId }) => ({

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   MANAGER_CHAT_OUTCOME,
   writeManagerChatMessage,
@@ -209,7 +210,7 @@ it.layer(getTestDB())("a Manager's Slack reply linking Pages", (it) => {
           ["r0r0r0r0", null],
           ["a1b2c3d4", "r0r0r0r0"],
         ] as const) {
-          const outcome = yield* writeManagerChatMessage(owner, {
+          const outcome = yield* writeManagerChatMessage(yield* memberDb(owner), {
             agentId: manager.id,
             id,
             clientKey: randomUUID(),

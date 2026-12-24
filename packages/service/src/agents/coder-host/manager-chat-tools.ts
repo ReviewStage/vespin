@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import type { Agent } from "@repo/database/models/agent-store";
 import { readConversationPictureHashes } from "@repo/database/models/conversation-pictures";
 import {
@@ -397,21 +398,25 @@ const answered = (
   Effect.map(
     Effect.all(
       {
-        replies: readManagerChatReplies(
-          owner.userId,
-          owner.agentId,
-          messages.flatMap((message) => (message.threadRoot === null ? [message.id] : [])),
+        replies: Effect.flatMap(memberDb(owner.userId), (db) =>
+          readManagerChatReplies(
+            db,
+            owner.agentId,
+            messages.flatMap((message) => (message.threadRoot === null ? [message.id] : [])),
+          ),
         ),
         reactions: readManagerChatReactions(
           owner.userId,
           owner.agentId,
           messages.map((message) => message.id),
         ),
-        answers: readChatAnswers(
-          owner.userId,
-          owner.agentId,
-          messages.flatMap((message) =>
-            message.inboxMessageId === null ? [] : [message.inboxMessageId],
+        answers: Effect.flatMap(memberDb(owner.userId), (db) =>
+          readChatAnswers(
+            db,
+            owner.agentId,
+            messages.flatMap((message) =>
+              message.inboxMessageId === null ? [] : [message.inboxMessageId],
+            ),
           ),
         ),
       },
@@ -446,15 +451,17 @@ export function runReadChatMessages(
     const limit = read.limit ?? CHAT_LIMIT.DEFAULT;
 
     return Effect.flatMap(
-      queryManagerChat(owner.userId, owner.agentId, {
-        top: true,
-        ...(window.success.after === undefined ? undefined : { sentAfter: window.success.after }),
-        ...(window.success.before === undefined
-          ? undefined
-          : { sentBefore: window.success.before }),
-        ...(from.success === 0 ? undefined : { beforeSeq: from.success }),
-        limit,
-      }),
+      Effect.flatMap(memberDb(owner.userId), (db) =>
+        queryManagerChat(db, owner.agentId, {
+          top: true,
+          ...(window.success.after === undefined ? undefined : { sentAfter: window.success.after }),
+          ...(window.success.before === undefined
+            ? undefined
+            : { sentBefore: window.success.before }),
+          ...(from.success === 0 ? undefined : { beforeSeq: from.success }),
+          limit,
+        }),
+      ),
       (messages) => {
         const last = messages.at(-1);
         const next = messages.length === limit && last !== undefined ? String(last.seq) : undefined;
@@ -478,11 +485,21 @@ export function runReadChatThread(
     if (Result.isFailure(from)) return Effect.succeed(agentToolRejected(from.failure));
 
     return Effect.gen(function* () {
-      const named = yield* readManagerChatMessage(owner.userId, owner.agentId, read.message_id);
+      const named = yield* readManagerChatMessage(
+        yield* memberDb(owner.userId),
+        owner.agentId,
+        read.message_id,
+      );
 
       if (Option.isNone(named)) return agentToolRejected(CHAT_REFUSAL.UNKNOWN(read.message_id));
       const root = named.value.threadRoot ?? named.value.id;
-      const [parent, ...replies] = yield* readManagerChatThread(owner.userId, owner.agentId, root);
+
+      const [parent, ...replies] = yield* readManagerChatThread(
+        yield* memberDb(owner.userId),
+        owner.agentId,
+        root,
+      );
+
       const { after, before } = window.success;
 
       const inWindow = replies.filter(
@@ -550,11 +567,13 @@ export function runSearchChat(
 
     if (read.sort === SEARCH_SORT.TIMESTAMP || keywords.length === 0) {
       return Effect.flatMap(
-        queryManagerChat(owner.userId, owner.agentId, {
-          ...filtered,
-          offset: from.success,
-          limit: limit + 1,
-        }),
+        Effect.flatMap(memberDb(owner.userId), (db) =>
+          queryManagerChat(db, owner.agentId, {
+            ...filtered,
+            offset: from.success,
+            limit: limit + 1,
+          }),
+        ),
         (found) =>
           answered(
             owner,
@@ -566,7 +585,9 @@ export function runSearchChat(
     }
 
     return Effect.flatMap(
-      queryManagerChat(owner.userId, owner.agentId, { ...filtered, limit: SEARCH_POOL + 1 }),
+      Effect.flatMap(memberDb(owner.userId), (db) =>
+        queryManagerChat(db, owner.agentId, { ...filtered, limit: SEARCH_POOL + 1 }),
+      ),
       (found) => {
         const pool = found.slice(0, SEARCH_POOL);
         const ranked = pool.toSorted((a, b) => scoreOf(b, keywords) - scoreOf(a, keywords));
@@ -695,7 +716,11 @@ export function runEditChat(
 ): Effect.Effect<WireRecord, never, DatabaseServices | SlackBot> {
   return readChatWith(call, input, Schema.decodeUnknownResult(EDIT_CHAT_INPUT), (owner, edit) =>
     Effect.gen(function* () {
-      const standing = yield* readManagerChatMessage(owner.userId, owner.agentId, edit.message_id);
+      const standing = yield* readManagerChatMessage(
+        yield* memberDb(owner.userId),
+        owner.agentId,
+        edit.message_id,
+      );
 
       const words = Option.isSome(standing)
         ? yield* editWords(owner.manager, standing.value, edit.text, sandbox)

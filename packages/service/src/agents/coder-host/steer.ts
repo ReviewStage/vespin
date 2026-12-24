@@ -208,7 +208,9 @@ const chatHeaderOfLine = (agent: Agent, line: LostLine) => {
   return agent.kind !== AGENT_KIND.MANAGER || reader === null
     ? Effect.succeed(undefined)
     : Effect.map(
-        readManagerChatMessageOfLine(reader, agent.id, line.id),
+        Effect.flatMap(memberDb(reader), (db) =>
+          readManagerChatMessageOfLine(db, agent.id, line.id),
+        ),
         Option.match({
           onNone: () => undefined,
           onSome: (message) =>

@@ -1,5 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { memberDb } from "@repo/database/core/scoped-db";
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import {
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
@@ -73,22 +73,22 @@ export interface DescriptionCommentsProcedureSeams {
 }
 
 function descriptionCommentsPast(
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
   after: string,
   subject: DescriptionCommentSubject | undefined,
 ): Effect.Effect<Option.Option<DescriptionCommentsAnswer>, StoreFailure, DatabaseServices> {
   return heldUntilMoved(
-    descriptionCommentStamps(userId, taskId, subject),
+    descriptionCommentStamps(db, taskId, subject),
     after,
     [
       [TOPIC.TASK, taskId],
-      [TOPIC.ACCOUNT, userId],
+      [TOPIC.ACCOUNT, db.userId],
     ],
     CODER.MESSAGES_POLL,
     CODER.MESSAGES_HOLD,
   ).pipe(
-    Effect.andThen(readDescriptionCommentThreads(userId, taskId, subject)),
+    Effect.andThen(readDescriptionCommentThreads(db, taskId, subject)),
     Effect.map(Option.map((threads) => ({ threads, cursor: cursorOf(threads) }))),
   );
 }
@@ -128,7 +128,9 @@ type DescriptionCommentDone = Extract<
 >;
 
 function threadHomeOf(comment: MentioningComment, thread: DescriptionCommentThread) {
-  return readCommentThreadHome(comment.userId, thread.id, comment.workspaceId).pipe(
+  return Effect.flatMap(memberDb(comment.userId), (db) =>
+    readCommentThreadHome(db, thread.id, comment.workspaceId),
+  ).pipe(
     Effect.map(Option.getOrUndefined),
     Effect.tapError(logStoreFailure),
     Effect.catch(() => Effect.succeed(undefined)),
@@ -205,28 +207,26 @@ const commentAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const shownByOf = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   thread: DescriptionCommentThread,
 ): Effect.fn.Return<string | undefined, HostedRefusal, DatabaseServices> {
   if (thread.page !== undefined) {
-    const found = yield* hostedStoreOrUnavailable(
-      readPageById(yield* memberDb(userId), thread.page.id, undefined),
-    );
+    const found = yield* hostedStoreOrUnavailable(readPageById(db, thread.page.id, undefined));
 
     return Option.getOrUndefined(found)?.page.shownBy?.agentId;
   }
 
   if (thread.media === undefined) return undefined;
-  const picture = yield* hostedStoreOrUnavailable(readCommentPicture(userId, thread.media.id));
+  const picture = yield* hostedStoreOrUnavailable(readCommentPicture(db, thread.media.id));
 
   return Option.getOrUndefined(picture)?.agentId ?? undefined;
 });
 
 const writerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   thread: DescriptionCommentThread,
 ): Effect.fn.Return<DescriptionCommentAsked | undefined, HostedRefusal, DatabaseServices> {
-  const agentId = yield* shownByOf(userId, thread);
+  const agentId = yield* shownByOf(db, thread);
 
   return agentId === undefined ? undefined : { actor: DESCRIPTION_COMMENT_ACTOR.AGENT, agentId };
 });
@@ -277,8 +277,9 @@ const mentionsHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (
   home: CommentThreadHome,
 ) {
   const { userId } = comment;
+  const db = yield* memberDb(userId);
 
-  const writer = yield* Effect.option(writerOf(userId, thread));
+  const writer = yield* Effect.option(writerOf(db, thread));
   const handOvers = handedTo(thread, comment.words, Option.getOrUndefined(writer));
 
   if (Option.isNone(writer)) return handOvers.map(({ to }) => to);
@@ -368,13 +369,13 @@ const askedTaskOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const holderAgentIdOf = (
-  userId: string,
+  db: MemberDatabase,
   home: CommentThreadHome,
   threadId: string,
 ): Effect.Effect<string | undefined, never, DatabaseServices> =>
   home.taskId !== null
     ? Effect.succeed(undefined)
-    : readCommentThreadHolder(userId, threadId).pipe(
+    : readCommentThreadHolder(db, threadId).pipe(
         Effect.map((holder) =>
           Option.isSome(holder) ? (holder.value.agentId ?? undefined) : undefined,
         ),
@@ -383,7 +384,7 @@ const holderAgentIdOf = (
       );
 
 const chatThreadOf = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   to: CommentRecipient,
   holderAgentId: string | undefined,
   thread: DescriptionCommentThread,
@@ -391,7 +392,7 @@ const chatThreadOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (thread.media === undefined || to.id !== holderAgentId) return undefined;
 
   return Option.getOrUndefined(
-    yield* hostedStoreOrUnavailable(readPictureChatThread(userId, to.id, thread.media.id)),
+    yield* hostedStoreOrUnavailable(readPictureChatThread(db, to.id, thread.media.id)),
   );
 });
 
@@ -405,6 +406,7 @@ const askHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (input: {
   readonly files: readonly AgentAttachment[];
 }) {
   const { userId, home, thread, clientKey, words, to, files } = input;
+  const db = yield* memberDb(userId);
 
   const asked = thread.entries.findLast(
     (entry) => entry.kind === DESCRIPTION_COMMENT_ENTRY.ASKED && entry.writer.by?.userId === userId,
@@ -415,16 +417,14 @@ const askHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (input: {
   const page =
     thread.page === undefined
       ? undefined
-      : yield* hostedStoreOrUnavailable(
-          readPageById(yield* memberDb(userId), thread.page.id, undefined),
-        );
+      : yield* hostedStoreOrUnavailable(readPageById(db, thread.page.id, undefined));
 
-  const agentId = yield* holderAgentIdOf(userId, home, thread.id);
+  const agentId = yield* holderAgentIdOf(db, home, thread.id);
 
   const text = commentAskMessage({
     task,
     thread,
-    chatThread: yield* chatThreadOf(userId, to, agentId, thread),
+    chatThread: yield* chatThreadOf(db, to, agentId, thread),
     sender: asked?.writer.by?.name ?? "A member",
     ...(page === undefined || Option.isNone(page)
       ? undefined
@@ -505,15 +505,15 @@ export function reviewable(thread: DescriptionCommentThread): boolean {
 }
 
 function reviewedThread(
-  userId: string,
+  db: MemberDatabase,
   home: CommentThreadHome,
   thread: DescriptionCommentThread,
   id: string,
 ) {
   const read =
     home.taskId === null
-      ? readCommentThread(userId, id, home.workspaceId)
-      : readDescriptionCommentThread(userId, home.taskId, id);
+      ? readCommentThread(db, id, home.workspaceId)
+      : readDescriptionCommentThread(db, home.taskId, id);
 
   return Effect.map(
     read,
@@ -556,7 +556,7 @@ const reviewThreads = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   for (const id of named) {
     const read = yield* Effect.option(
-      hostedStoreOrUnavailable(reviewedThread(comment.userId, home, thread, id)),
+      hostedStoreOrUnavailable(reviewedThread(yield* memberDb(comment.userId), home, thread, id)),
     );
 
     if (Option.isNone(read)) allRead = false;
@@ -573,8 +573,9 @@ const reviewHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (
   along: readonly string[],
 ) {
   const { userId } = comment;
+  const db = yield* memberDb(userId);
   const { threads, allRead } = yield* reviewThreads(thread, comment, home, along);
-  const writer = yield* Effect.option(writerOf(userId, thread));
+  const writer = yield* Effect.option(writerOf(db, thread));
 
   const asked = new Map<
     string | undefined,
@@ -688,6 +689,7 @@ const reviewAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   agent: CommentRecipient,
 ) {
   const { userId } = comment;
+  const db = yield* memberDb(userId);
   const keys: { readonly threadId: string; readonly clientKey: string }[] = [];
   const asked: DescriptionCommentThread[] = [];
 
@@ -710,8 +712,8 @@ const reviewAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (last === undefined || !reviewable(last)) return;
   const task = yield* askedTaskOf(userId, home.taskId);
-  const agentId = yield* holderAgentIdOf(userId, home, last.id);
-  const on = yield* reviewedOnOf(userId, last, yield* chatThreadOf(userId, agent, agentId, last));
+  const agentId = yield* holderAgentIdOf(db, home, last.id);
+  const on = yield* reviewedOnOf(userId, last, yield* chatThreadOf(db, agent, agentId, last));
 
   if (on === undefined) return;
 
@@ -771,7 +773,7 @@ export function descriptionCommentsProcedures(seams: DescriptionCommentsProcedur
 
       const read = yield* hostedStoreOrUnavailable(
         descriptionCommentsPast(
-          context.userId,
+          context.db,
           taskId,
           input.after ?? DESCRIPTION_COMMENTS_CURSOR_START,
           subject,
@@ -785,9 +787,7 @@ export function descriptionCommentsProcedures(seams: DescriptionCommentsProcedur
     mediaCounts: member.mediaCounts.effect(function* ({ input, context }) {
       const taskId = yield* pathUuid(input.id);
 
-      const read = yield* hostedStoreOrUnavailable(
-        readTaskMediaCommentCounts(context.userId, taskId),
-      );
+      const read = yield* hostedStoreOrUnavailable(readTaskMediaCommentCounts(context.db, taskId));
 
       if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -826,7 +826,7 @@ export function descriptionCommentsProcedures(seams: DescriptionCommentsProcedur
         (action.held === true || action.along !== undefined)
       ) {
         const read = yield* hostedStoreOrUnavailable(
-          readDescriptionCommentThread(context.userId, taskId, threadId),
+          readDescriptionCommentThread(context.db, taskId, threadId),
         );
 
         if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
