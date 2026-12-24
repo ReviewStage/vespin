@@ -55,8 +55,10 @@ export {
   literalsOrNullReadingUnknown,
   literalsReadingUnknown,
   optionalReadingUnknown,
+  type ReadMark,
   type ReadSetPath,
   readingUnknownAs,
+  readMark,
   strictReadSets,
 } from "./lenient-read.js";
 
@@ -156,3 +158,5 @@ export {
 } from "./uuid.js";
 
 export { valueKind } from "./value-kind.js";
+
+export { Viewer, viewerUserId } from "./viewer.js";

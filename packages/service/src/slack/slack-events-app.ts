@@ -178,7 +178,8 @@ const LifecycleEventSchema = Schema.Struct({
 
 type LifecycleEvent = typeof LifecycleEventSchema.Type;
 
-const signatureHolds = hmacVerifier({
+const signedViewer = hmacVerifier({
+  source: "slack",
   header: SLACK_SIGNATURE.HEADER,
   encoding: "hex",
   prefix: `${SLACK_SIGNATURE.VERSION}=`,
@@ -676,6 +677,7 @@ export function slackInboundHandler(
 ): (request: Request) => Promise<Response> {
   return queueConsumer(
     services,
+    SLACK_INBOUND.TOPIC,
     (message) =>
       Effect.gen(function* () {
         const decoded = yield* Effect.option(
@@ -724,7 +726,9 @@ const eventsEndpoint = Effect.gen(function* () {
   const body = yield* readBodyBytesEffect(MAXIMUM_REQUEST_BYTES);
   const now = yield* Clock.currentTimeMillis;
 
-  if (!signatureHolds(request, body, secret, now)) {
+  const viewer = signedViewer(request, body, secret, now);
+
+  if (viewer === undefined) {
     yield* Effect.logWarning("A Slack request was refused: its signature did not hold");
 
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
@@ -798,7 +802,9 @@ const verifiedManagerApp = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Option.isNone(app)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const now = yield* Clock.currentTimeMillis;
 
-  if (!signatureHolds(request, body, app.value.signingSecret, now)) {
+  const viewer = signedViewer(request, body, app.value.signingSecret, now);
+
+  if (viewer === undefined) {
     yield* Effect.logWarning("A Manager's Slack request was refused: its signature did not hold");
 
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
