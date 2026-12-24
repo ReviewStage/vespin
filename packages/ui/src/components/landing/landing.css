@@ -89,6 +89,43 @@
     flex-direction: column;
   }
 
+  .ui-landing-hero-grid {
+    --ui-landing-grid-cell: 40px;
+    --ui-landing-grid-bay: calc(var(--ui-landing-grid-cell) * 4);
+    --ui-landing-grid-line: color-mix(in srgb, var(--ui-color-text) 4%, transparent);
+    --ui-landing-grid-beam: color-mix(in srgb, var(--ui-color-text) 6%, transparent);
+
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    mask-image: radial-gradient(70% 60% at 50% 36%, black, transparent);
+    pointer-events: none;
+  }
+
+  .ui-landing-hero-grid::before {
+    content: "";
+    position: absolute;
+    inset: calc(-1 * var(--ui-landing-grid-bay)) 0 0 calc(-1 * var(--ui-landing-grid-bay));
+    background-image:
+      linear-gradient(to right, var(--ui-landing-grid-beam) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--ui-landing-grid-beam) 1px, transparent 1px),
+      linear-gradient(to right, var(--ui-landing-grid-line) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--ui-landing-grid-line) 1px, transparent 1px);
+    background-size:
+      var(--ui-landing-grid-bay) var(--ui-landing-grid-bay),
+      var(--ui-landing-grid-bay) var(--ui-landing-grid-bay),
+      var(--ui-landing-grid-cell) var(--ui-landing-grid-cell),
+      var(--ui-landing-grid-cell) var(--ui-landing-grid-cell);
+    animation: ui-landing-grid-drift 48s linear infinite;
+    animation-play-state: var(--ui-loop-motion);
+  }
+
+  @keyframes ui-landing-grid-drift {
+    to {
+      transform: translate3d(var(--ui-landing-grid-bay), var(--ui-landing-grid-bay), 0);
+    }
+  }
+
   .ui-landing-hero-words {
     position: relative;
     z-index: 1;

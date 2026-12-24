@@ -188,6 +188,7 @@ export function LandingPage({
       <LandingCastScope cast={cast}>
         <main>
           <div className="ui-landing-hero">
+            <div className="ui-landing-hero-grid" aria-hidden="true" />
             <div className="ui-landing-hero-words">
               {badge === undefined ? null : <div className="ui-landing-hero-badge">{badge}</div>}
               <h1 className="ui-landing-title">{title}</h1>
