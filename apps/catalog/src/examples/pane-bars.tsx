@@ -7,7 +7,6 @@ import {
   CopyIcon,
   DownloadIcon,
   IconButton,
-  ONE_LINE_END,
   PaneBar,
   PaneBarActions,
   type PaneBarMenu,
@@ -102,9 +101,7 @@ function PaneBars(): React.JSX.Element {
             path={
               <Breadcrumbs
                 label="Page's task"
-                crumbs={[
-                  { label: "Teammate invitations", end: ONE_LINE_END.ELLIPSIS, onPress: stay },
-                ]}
+                crumbs={[{ label: "Teammate invitations", onPress: stay }]}
               />
             }
             actions={<ViewSource />}

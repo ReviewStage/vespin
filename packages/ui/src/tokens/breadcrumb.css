@@ -1,0 +1,32 @@
+:root {
+  --ui-color-breadcrumb-muted: light-dark(#737373, #8f8f8f);
+  --ui-color-breadcrumb-faint: light-dark(#c4c4c4, #52525b);
+  --ui-color-breadcrumb-wash: light-dark(#f0f0f0, rgba(255, 255, 255, 0.06));
+  --ui-color-breadcrumb-surface: light-dark(#ffffff, #19191b);
+  --ui-color-breadcrumb-text: light-dark(#262626, #e4e4e7);
+  --ui-color-breadcrumb-icon: light-dark(#8f8f8f, #8b8b92);
+  --ui-color-breadcrumb-glow: light-dark(#f4f4f5, #26262a);
+  --ui-breadcrumb-shadow:
+    0 0 0 1px light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.06)),
+    0 18px 40px -12px light-dark(rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0.6)),
+    0 4px 12px -4px light-dark(rgba(0, 0, 0, 0.06), transparent);
+
+  --ui-breadcrumb-size: 13.5px;
+  --ui-breadcrumb-leading: 20px;
+  --ui-breadcrumb-label-max: 200px;
+  --ui-breadcrumb-glyph: 14px;
+  --ui-breadcrumb-more-width: 26px;
+  --ui-breadcrumb-more-height: 22px;
+  --ui-breadcrumb-menu-inset: 5px;
+  --ui-breadcrumb-menu-least: 180px;
+  --ui-breadcrumb-menu-most: 320px;
+  --ui-breadcrumb-row-height: 34px;
+  --ui-breadcrumb-row-height-touch: 42px;
+  --ui-breadcrumb-row-gap: 9px;
+  --ui-breadcrumb-row-radius: 9px;
+
+  --ui-breadcrumb-hover: 120ms;
+  --ui-breadcrumb-arrive: 260ms;
+  --ui-breadcrumb-menu-arrive: 220ms;
+  --ui-breadcrumb-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}

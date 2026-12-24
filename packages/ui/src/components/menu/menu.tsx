@@ -68,8 +68,6 @@ const MENU_MARGIN = 8;
 
 const MENU_INSET = 4;
 
-const MOST_NEST = 3;
-
 export const MENU_ITEM_MARK = {
   CHECK: "check",
   SWITCH: "switch",
@@ -139,7 +137,6 @@ export interface MenuAction {
   opens?: boolean | undefined;
   stays?: boolean | undefined;
   row?: string | undefined;
-  nest?: number | undefined;
   card?: React.ReactNode;
   replayMasked?: boolean | undefined;
   detailMasked?: boolean | undefined;
@@ -841,11 +838,7 @@ export function MenuItem({
     ...rovingItem(),
     label: action.label,
     "aria-label": heard,
-    className: cn("ui-menu-item", action.nest !== undefined && "pl-menu-nest"),
-    style:
-      action.nest === undefined
-        ? undefined
-        : cssCustomProperties({ "--ui-menu-nest": String(Math.min(action.nest, MOST_NEST)) }),
+    className: "ui-menu-item",
     "aria-disabled": action.disabled === true ? true : undefined,
     "data-detail": secondLine(action) ? "true" : undefined,
     "data-current": action.current === true ? "true" : undefined,

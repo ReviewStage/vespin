@@ -313,10 +313,9 @@ function useParentCrumb(
   return {
     label: key === undefined ? parent.name : `${key} ${parent.name}`,
     labelReplayMasked: true,
-    glyph: parent.status === undefined ? undefined : <TaskStatusMark status={parent.status} />,
+    icon: parent.status === undefined ? undefined : <TaskStatusMark status={parent.status} />,
     hint: parent.name,
     card,
-    kept: true,
     onPress: onOpen === undefined ? undefined : () => onOpen(parent.id),
   };
 }
@@ -324,7 +323,7 @@ function useParentCrumb(
 function keyCrumb(task: TaskSummary, workspaceName: string): Crumb | undefined {
   if (task.number === undefined) return undefined;
 
-  return { label: taskKey(workspaceName, task.number), current: true, fixed: true };
+  return { label: taskKey(workspaceName, task.number), current: true };
 }
 
 function PathLine({
@@ -384,8 +383,7 @@ function RepositoryPath({
   const repository: Crumb = {
     label: menu.label,
     labelReplayMasked: task.repository !== null,
-    glyph: menu.glyph,
-    kept: true,
+    icon: menu.glyph,
     popup: BREADCRUMB_POPUP.DIALOG,
     expanded: menu.open,
     onPress: menu.press,

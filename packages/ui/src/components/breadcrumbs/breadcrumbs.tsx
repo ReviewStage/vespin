@@ -1,401 +1,427 @@
 import {
-  type ComponentProps,
-  type ComponentType,
-  isValidElement,
+  type KeyboardEvent,
   type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
   useState,
 } from "react";
-import { GLYPH } from "../../icons/glyph-registry.js";
+import { cssCustomProperties } from "../../css.js";
+import { onFontsSettled } from "../../fonts-settled.js";
 import { ReplayWords } from "../../session-replay-marks.js";
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from "../../shadcn/breadcrumb.js";
-import { useDisclosure } from "../../use-disclosure.js";
-import { BUTTON_VARIANT } from "../button/button.js";
-import { FoldingButton, type FoldingButtonHint } from "../folding-button/folding-button.js";
-import { dropBelowStart, Menu, type MenuAction, useMenu } from "../menu/menu.js";
-import {
-  ClippedLine,
-  ONE_LINE_ELEMENT,
-  ONE_LINE_END,
-  type OneLineEnd,
-} from "../one-line/clipped-line.js";
+import { ClippedLine, ONE_LINE_ELEMENT, ONE_LINE_END } from "../one-line/clipped-line.js";
 import { Tooltip, wholeWordsHint } from "../tooltip/hint.js";
-import { BREADCRUMB_SHOWN, type Crumb } from "./crumb.js";
-import { useCrumbFold } from "./crumb-fold.js";
 
-export const BREADCRUMBS_VARIANT = {
-  CAPTION: "caption",
-  TITLE: "title",
+export const BREADCRUMB_POPUP = {
+  DIALOG: "dialog",
+  MENU: "menu",
 } as const;
 
-export type BreadcrumbsVariant = (typeof BREADCRUMBS_VARIANT)[keyof typeof BREADCRUMBS_VARIANT];
+export type BreadcrumbPopup = (typeof BREADCRUMB_POPUP)[keyof typeof BREADCRUMB_POPUP];
 
-export type BreadcrumbHint = ComponentType<
-  ComponentProps<FoldingButtonHint> & { card?: ReactNode | undefined }
->;
-
-const MAX_ITEMS = 4;
-
-const FOLDED_SEPARATOR = " › ";
-
-const SHOWN_WIDTHS = {
-  [BREADCRUMB_SHOWN.ALWAYS]: { wide: true, narrow: true, narrowest: true },
-  [BREADCRUMB_SHOWN.WIDE]: { wide: true, narrow: false, narrowest: false },
-  [BREADCRUMB_SHOWN.WIDE_OR_NARROW]: { wide: true, narrow: true, narrowest: false },
-  [BREADCRUMB_SHOWN.NARROW]: { wide: false, narrow: true, narrowest: false },
-  [BREADCRUMB_SHOWN.NARROWEST]: { wide: false, narrow: false, narrowest: true },
-} as const;
-
-interface Widths {
-  readonly wide: boolean;
-  readonly narrow: boolean;
-  readonly narrowest: boolean;
+export interface Crumb {
+  readonly label: string;
+  readonly labelReplayMasked?: boolean | undefined;
+  readonly onPress?: ((opener: HTMLElement) => void) | undefined;
+  readonly icon?: ReactNode;
+  readonly hint?: string | undefined;
+  readonly card?: ReactNode;
+  readonly current?: boolean | undefined;
+  readonly popup?: BreadcrumbPopup | undefined;
+  readonly expanded?: boolean | undefined;
 }
 
-const LOOK = {
-  [BREADCRUMBS_VARIANT.CAPTION]: {
-    nav: "text-caption",
-    item: "",
-    wordsItem: "",
-    words: "aria-[current=page]:font-ui-medium",
-    end: ONE_LINE_END.ELLIPSIS,
-  },
-  [BREADCRUMBS_VARIANT.TITLE]: {
-    nav: "text-soft-foreground",
-    item: "min-w-control flex-[0_1000_auto]",
-    wordsItem: "min-w-0 flex-initial",
-    words: "text-toolbar-title font-toolbar-title",
-    end: ONE_LINE_END.FADE,
-  },
-} as const;
+export function Breadcrumbs({
+  label,
+  crumbs: items,
+  end,
+  separator = "chevron",
+  maxItems = 4,
+}: {
+  label: string;
+  crumbs: readonly Crumb[];
+  end?: ReactNode;
+  separator?: "slash" | "chevron" | undefined;
+  maxItems?: number | undefined;
+}): React.JSX.Element | null {
+  const list = useRef<HTMLOListElement>(null);
+  const n = items.length;
+  const empty = n === 0;
+  const byCount = n > Math.max(2, maxItems) ? n - Math.max(2, maxItems) : 0;
+  const [extra, setExtra] = useState(0);
+  const [measure, setMeasure] = useState(0);
+  const sig = `${items.map((item) => item.label).join("\u0000")}|${maxItems}`;
+  const [seen, setSeen] = useState(sig);
 
-function Chevron({ at }: { at: Widths }): React.JSX.Element {
+  if (seen !== sig) {
+    setSeen(sig);
+    setExtra(0);
+  }
+
+  const most = n > 2 ? n - 1 : 0;
+  const hidden = Math.min(most, byCount + extra);
+  const from = hidden > n - 2 ? 0 : 1;
+  const folded = items.slice(from, from + hidden);
+
+  useLayoutEffect(() => {
+    const ol = list.current;
+
+    if (ol === null || hidden >= most) return;
+
+    if (need(ol) > ol.clientWidth + 1) setExtra((was) => was + 1);
+  }, [hidden, most, sig, measure]);
+
+  useEffect(() => {
+    const ol = list.current;
+
+    if (empty || ol === null || typeof ResizeObserver === "undefined") return undefined;
+    let width = ol.clientWidth;
+
+    const again = () => {
+      setExtra(0);
+      setMeasure((was) => was + 1);
+    };
+
+    const observer = new ResizeObserver(() => {
+      if (Math.abs(ol.clientWidth - width) < 1) return;
+      width = ol.clientWidth;
+      again();
+    });
+
+    observer.observe(ol);
+    const stopFonts = onFontsSettled(again);
+
+    return () => {
+      observer.disconnect();
+      stopFonts();
+    };
+  }, [empty]);
+
+  if (empty) return null;
+
+  const sep = (key: string) => (
+    <li key={key} className="ui-bcr__sep" role="presentation" aria-hidden="true">
+      {separator === "slash" ? "/" : <ChevronIcon />}
+    </li>
+  );
+
+  const nodes: ReactNode[] = [];
+
+  items.forEach((item, i) => {
+    if (i >= from && i < from + hidden) {
+      if (i === from) {
+        if (i > 0) nodes.push(sep("s-more"));
+        nodes.push(
+          <li key="more" className="ui-bcr__item">
+            <More items={folded} />
+          </li>,
+        );
+      }
+
+      return;
+    }
+
+    if (i > 0) nodes.push(sep(`s-${i}`));
+    const last = end === undefined && i === n - 1;
+    nodes.push(
+      <li key={`${i}-${item.label}`} className="ui-bcr__item" data-current={last || undefined}>
+        <CrumbControl item={item} current={item.current ?? (last && item.onPress === undefined)} />
+      </li>,
+    );
+  });
+
+  if (end !== undefined) {
+    nodes.push(sep("s-end"));
+    nodes.push(
+      <li key="end" className="ui-bcr__item" data-current="true">
+        <span className="ui-bcr__current">{end}</span>
+      </li>,
+    );
+  }
+
   return (
-    <BreadcrumbSeparator
-      className="ui-breadcrumb-separator"
-      data-wide={at.wide}
-      data-narrow={at.narrow}
-      data-narrowest={at.narrowest}
-    />
+    <nav aria-label={label} className="ui-bcr" data-pair={n === 2 ? "" : undefined}>
+      <ol ref={list} className="ui-bcr__list">
+        {nodes}
+      </ol>
+    </nav>
   );
 }
 
-function chevronBefore(crumbs: readonly Crumb[], at: number): Widths | undefined {
-  const own = SHOWN_WIDTHS[crumbs[at]?.shownAt ?? BREADCRUMB_SHOWN.ALWAYS];
-
-  const before = crumbs
-    .slice(0, at)
-    .flatMap((each) =>
-      each.shown === false ? [] : [SHOWN_WIDTHS[each.shownAt ?? BREADCRUMB_SHOWN.ALWAYS]],
-    );
-
-  const led = {
-    wide: before.some((widths) => widths.wide),
-    narrow: before.some((widths) => widths.narrow),
-    narrowest: before.some((widths) => widths.narrowest),
-  };
-
-  if (!(own.wide && led.wide) && !(own.narrow && led.narrow) && !(own.narrowest && led.narrowest)) {
-    return undefined;
-  }
-
-  return {
-    wide: !own.wide || led.wide,
-    narrow: !own.narrow || led.narrow,
-    narrowest: !own.narrowest || led.narrowest,
-  };
+export function BreadcrumbBar({ children }: { children: ReactNode }): React.JSX.Element {
+  return <div className="flex min-w-0 flex-auto items-center gap-[inherit]">{children}</div>;
 }
 
-function CrumbFace({
-  glyph,
-  label,
-  masked,
-  end,
-  hinted,
-}: {
-  glyph: ReactNode;
-  label: string;
-  masked: boolean | undefined;
-  end: OneLineEnd;
-  hinted: boolean;
-}): React.JSX.Element {
-  return (
+function CrumbControl({ item, current }: { item: Crumb; current: boolean }): React.JSX.Element {
+  const { onPress } = item;
+  const hinted = item.hint !== undefined || item.card !== undefined;
+  const className = current ? "ui-bcr__current" : "ui-bcr__link";
+
+  const inner = (
     <>
-      {glyph === undefined ? null : (
-        <span className="flex flex-none [&_svg]:size-breadcrumb-glyph" aria-hidden="true">
-          {glyph}
+      {item.icon === undefined ? null : (
+        <span className="ui-bcr__icon" aria-hidden="true">
+          {item.icon}
         </span>
       )}
       <ClippedLine
-        className="ui-breadcrumb-label min-w-0 overflow-hidden whitespace-nowrap"
+        className="ui-bcr__label"
         as={ONE_LINE_ELEMENT.SPAN}
-        end={end}
-        hint={hinted ? undefined : wholeWordsHint(label)}
-        words={label}
+        end={ONE_LINE_END.ELLIPSIS}
+        hint={hinted ? undefined : wholeWordsHint(item.label)}
+        words={item.label}
       >
-        <ReplayWords masked={masked}>{label}</ReplayWords>
+        <ReplayWords masked={item.labelReplayMasked}>
+          <bdi>{item.label}</bdi>
+        </ReplayWords>
       </ClippedLine>
     </>
-  );
-}
-
-function CrumbControl({
-  crumb,
-  leaf,
-  variant,
-  hint: Hint,
-}: {
-  crumb: Crumb;
-  leaf: boolean;
-  variant: BreadcrumbsVariant;
-  hint: BreadcrumbHint;
-}): React.JSX.Element {
-  const { label, labelReplayMasked: masked, icon, onPress } = crumb;
-  const current = (crumb.current ?? (leaf && onPress === undefined)) ? "page" : undefined;
-
-  if (icon !== undefined) {
-    return (
-      <ReplayWords masked={masked}>
-        <FoldingButton
-          label={label}
-          icon={icon}
-          variant={BUTTON_VARIANT.QUIET}
-          hint={Hint}
-          onClick={onPress === undefined ? undefined : (event) => onPress(event.currentTarget)}
-        />
-      </ReplayWords>
-    );
-  }
-
-  if (crumb.editing !== undefined && crumb.editing !== null) return <>{crumb.editing}</>;
-
-  const hinted = crumb.hint !== undefined || crumb.card !== undefined;
-
-  const face = (
-    <CrumbFace
-      glyph={crumb.glyph}
-      label={label}
-      masked={masked}
-      end={crumb.end ?? LOOK[variant].end}
-      hinted={hinted}
-    />
   );
 
   const control =
     onPress === undefined ? (
-      <BreadcrumbPage
-        className={`flex min-w-0 items-center gap-icon-gap-regular ${LOOK[variant].words}`}
-        aria-current={current}
+      <span
+        className={className}
+        data-static={current ? undefined : ""}
+        aria-current={current ? "page" : undefined}
       >
-        {face}
-      </BreadcrumbPage>
+        {inner}
+      </span>
     ) : (
-      <BreadcrumbLink
-        render={<button type="button" />}
-        aria-label={crumb.name}
-        aria-current={current}
-        aria-haspopup={crumb.popup}
-        aria-expanded={crumb.popup === undefined ? undefined : crumb.expanded === true}
+      <button
+        type="button"
+        className={className}
+        aria-current={current ? "page" : undefined}
+        aria-haspopup={item.popup}
+        aria-expanded={item.popup === undefined ? undefined : item.expanded === true}
         onClick={(event) => onPress(event.currentTarget)}
       >
-        {face}
-      </BreadcrumbLink>
+        {inner}
+      </button>
     );
 
   return hinted ? (
-    <Hint label={crumb.hint} card={crumb.card}>
+    <Tooltip label={item.hint} card={item.card}>
       {control}
-    </Hint>
+    </Tooltip>
   ) : (
     control
   );
 }
 
-function FoldedCrumbs({
-  hidden,
-  menu,
-  hint: Hint,
-}: {
-  hidden: readonly Crumb[];
-  menu: ReturnType<typeof useMenu>;
-  hint: BreadcrumbHint;
-}): React.JSX.Element {
-  const trigger = menu.trigger(dropBelowStart);
-  const standing = hidden.find((crumb) => crumb.expanded === true);
+function need(ol: HTMLElement): number {
+  let sum = 0;
 
-  return (
-    <Hint label={hidden.map((crumb) => crumb.label).join(FOLDED_SEPARATOR)}>
-      <BreadcrumbLink
-        {...trigger}
-        className="h-breadcrumb-more-block w-breadcrumb-more flex-none justify-center py-0 hover:bg-muted aria-expanded:bg-muted"
-        render={<button type="button" />}
-        aria-label={`Show ${hidden.length} more in the path`}
-        aria-haspopup={standing?.popup ?? trigger["aria-haspopup"]}
-        aria-expanded={trigger["aria-expanded"] || standing !== undefined}
-        onClick={(event) => {
-          if (standing?.onPress === undefined) trigger.onClick(event);
-          else standing.onPress(event.currentTarget);
-        }}
-      >
-        <span className="flex [&_svg]:size-control-icon" aria-hidden="true">
-          <GLYPH.MORE />
-        </span>
-      </BreadcrumbLink>
-    </Hint>
-  );
-}
-
-const CRUMB_MOTION = {
-  ARRIVING: "arriving",
-  LEAVING: "leaving",
-} as const;
-
-function CrumbItem({
-  crumb,
-  chevron,
-  legible,
-  whole,
-  variant,
-  children,
-}: {
-  crumb: Crumb;
-  chevron: Widths | undefined;
-  legible: boolean;
-  whole: boolean;
-  variant: BreadcrumbsVariant;
-  children: ReactNode;
-}): React.JSX.Element | null {
-  const shown = crumb.shown ?? true;
-  const presence = useDisclosure(shown);
-  const [was, setWas] = useState(shown);
-  const [arriving, setArriving] = useState(false);
-
-  if (shown !== was) {
-    setWas(shown);
-    setArriving(shown);
+  for (const li of ol.children) {
+    const label = li.querySelector(".ui-bcr__label");
+    const box = li.getBoundingClientRect().width;
+    sum +=
+      label === null
+        ? box
+        : box - label.getBoundingClientRect().width + Math.min(label.scrollWidth, CAP);
   }
 
-  if (!presence.mounted) return null;
+  return sum;
+}
 
-  const motion = presence.leaving
-    ? CRUMB_MOTION.LEAVING
-    : arriving
-      ? CRUMB_MOTION.ARRIVING
-      : undefined;
+const CAP = 200;
 
-  const words = crumb.icon === undefined && crumb.onPress === undefined;
+function More({ items }: { items: readonly Crumb[] }): React.JSX.Element {
+  const uid = useId();
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const standing = items.find((item) => item.expanded === true);
+
+  const rows = () => [...(panel.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+
+  const close = (refocus: boolean) => {
+    setOpen(false);
+
+    if (refocus) button.current?.focus({ preventScroll: true });
+  };
+
+  useLayoutEffect(() => {
+    const el = panel.current;
+    const b = button.current;
+
+    if (!open || el === null || b === null) return undefined;
+
+    if ("showPopover" in el && !el.matches(":popover-open")) el.showPopover();
+    const update = () => place(el, b.getBoundingClientRect());
+    update();
+    el.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true });
+    window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
+
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
+
+      if ("hidePopover" in el && el.isConnected && el.matches(":popover-open")) el.hidePopover();
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+
+    const down = (event: PointerEvent) => {
+      const { target } = event;
+
+      if (!(target instanceof Node)) return;
+
+      if (panel.current?.contains(target) !== true && button.current?.contains(target) !== true) {
+        setOpen(false);
+      }
+    };
+
+    document.addEventListener("pointerdown", down, true);
+
+    return () => document.removeEventListener("pointerdown", down, true);
+  }, [open]);
+
+  const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    const all = rows();
+    const at = all.findIndex((row) => row.matches(":focus"));
+    const go = (i: number) => all[(i + all.length) % all.length]?.focus();
+
+    if (event.key === "ArrowDown") go(at + 1);
+    else if (event.key === "ArrowUp") go(at - 1);
+    else if (event.key === "Home") go(0);
+    else if (event.key === "End") go(all.length - 1);
+    else if (event.key === "Escape") close(true);
+    else if (event.key === "Tab") {
+      setOpen(false);
+
+      return;
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  const pick = (item: Crumb) => {
+    const opener = button.current;
+    close(true);
+
+    if (opener !== null) item.onPress?.(opener);
+  };
 
   return (
-    <BreadcrumbItem
-      ref={presence.ref}
-      className={words ? LOOK[variant].wordsItem : LOOK[variant].item}
-      data-shown={crumb.shownAt ?? BREADCRUMB_SHOWN.ALWAYS}
-      data-words={words}
-      data-fixed={crumb.fixed === true ? "true" : undefined}
-      data-legible={legible ? "true" : undefined}
-      data-whole={whole ? "true" : undefined}
-      data-motion={motion}
-      inert={presence.leaving}
-    >
-      {chevron === undefined ? null : <Chevron at={chevron} />}
-      {children}
-    </BreadcrumbItem>
+    <>
+      <Tooltip label={items.map((item) => item.label).join(" / ")}>
+        <button
+          ref={button}
+          type="button"
+          className="ui-bcr__more"
+          aria-label={items.length === 1 ? "Show 1 more crumb" : `Show ${items.length} more crumbs`}
+          aria-haspopup={standing?.popup ?? "menu"}
+          aria-expanded={open || standing !== undefined}
+          aria-controls={open ? `${uid}-menu` : undefined}
+          onClick={(event) => {
+            if (standing?.onPress === undefined) setOpen((was) => !was);
+            else standing.onPress(event.currentTarget);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowDown" && !open) {
+              event.preventDefault();
+              setOpen(true);
+            }
+          }}
+        >
+          <MoreIcon />
+        </button>
+      </Tooltip>
+      {open ? (
+        <div
+          ref={panel}
+          id={`${uid}-menu`}
+          className="ui-bcr__menu"
+          role="menu"
+          aria-label="More crumbs"
+          tabIndex={-1}
+          popover="manual"
+          onKeyDown={onKey}
+        >
+          {items.map((item, i) => (
+            <button
+              key={`${i}-${item.label}`}
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              className="ui-bcr__menu-item"
+              style={cssCustomProperties({ "--ui-bcr-depth": String(Math.min(i, 3)) })}
+              aria-disabled={item.onPress === undefined ? true : undefined}
+              onClick={item.onPress === undefined ? undefined : () => pick(item)}
+            >
+              <span className="ui-bcr__menu-icon" aria-hidden="true">
+                {item.icon ?? <NestIcon />}
+              </span>
+              <ClippedLine as={ONE_LINE_ELEMENT.SPAN} end={ONE_LINE_END.ELLIPSIS}>
+                <ReplayWords masked={item.labelReplayMasked}>
+                  <bdi>{item.label}</bdi>
+                </ReplayWords>
+              </ClippedLine>
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </>
   );
 }
 
-export function Breadcrumbs({
-  label,
-  crumbs,
-  end,
-  variant = BREADCRUMBS_VARIANT.CAPTION,
-  hint = Tooltip,
-  maxItems = MAX_ITEMS,
-}: {
-  label: string;
-  crumbs: readonly Crumb[];
-  end?: ReactNode;
-  variant?: BreadcrumbsVariant;
-  hint?: BreadcrumbHint | undefined;
-  maxItems?: number | undefined;
-}): React.JSX.Element {
-  const [measured, drawn, hidden] = useCrumbFold(crumbs, maxItems);
-  const menu = useMenu(hidden.length > 0);
+function place(el: HTMLElement, r: DOMRect): void {
+  const pad = 8;
+  const gap = 6;
+  const vw = document.documentElement.clientWidth || window.innerWidth;
+  const vh = window.innerHeight;
+  el.style.maxHeight = "";
+  const w = el.offsetWidth;
+  const h = el.offsetHeight;
+  const below = vh - r.bottom - gap - pad;
+  const above = r.top - gap - pad;
+  const down = below >= h || below >= above;
+  const fit = Math.max(120, Math.min(h, down ? below : above));
+  const rtl = getComputedStyle(el).direction === "rtl";
+  const left = Math.min(Math.max(pad, rtl ? r.right - w : r.left - 4), vw - pad - w);
+  el.style.top = `${Math.round(down ? r.bottom + gap : r.top - gap - fit)}px`;
+  el.style.left = `${Math.round(left)}px`;
 
-  const path = drawn.map((each) => each.crumb);
-  const leaf = end === undefined ? path.findLastIndex((crumb) => crumb.shown !== false) : -1;
-  const opener = menu.open?.opener;
+  if (h > fit) el.style.maxHeight = `${fit}px`;
+  el.dataset.side = down ? "bottom" : "top";
+}
 
-  const hiddenRows: MenuAction[] = hidden.map((crumb, at) => ({
-    key: at,
-    label: crumb.label,
-    replayMasked: crumb.labelReplayMasked,
-    icon: isValidElement(crumb.glyph) ? crumb.glyph : <GLYPH.NESTED />,
-    nest: at,
-    disabled: crumb.onPress === undefined,
-    onSelect: () => {
-      if (opener !== undefined) crumb.onPress?.(opener);
-    },
-  }));
+const STROKE = {
+  viewBox: "0 0 24 24",
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: "1.5",
+  strokeLinecap: "round",
+  strokeLinejoin: "round",
+  focusable: "false",
+} as const;
 
+function ChevronIcon(): React.JSX.Element {
   return (
-    <Breadcrumb
-      ref={variant === BREADCRUMBS_VARIANT.CAPTION ? measured : undefined}
-      className={`ui-breadcrumbs relative min-w-0 flex-initial overflow-clip ${LOOK[variant].nav}`}
-      data-variant={variant}
-      aria-label={label}
-    >
-      <BreadcrumbList>
-        {drawn.map((each, at) => (
-          <CrumbItem
-            key={each.key}
-            crumb={each.crumb}
-            chevron={chevronBefore(path, at)}
-            legible={each.legible}
-            whole={each.whole}
-            variant={variant}
-          >
-            {each.folded ? (
-              <FoldedCrumbs hidden={hidden} menu={menu} hint={hint} />
-            ) : (
-              <CrumbControl
-                key={each.crumb.label}
-                crumb={each.crumb}
-                leaf={at === leaf}
-                variant={variant}
-                hint={hint}
-              />
-            )}
-          </CrumbItem>
-        ))}
-        {end === undefined ? null : (
-          <BreadcrumbItem className={LOOK[variant].wordsItem} data-words="true">
-            {drawn.length === 0 ? null : <Chevron at={SHOWN_WIDTHS[BREADCRUMB_SHOWN.ALWAYS]} />}
-            <span className="flex min-w-0 text-foreground">{end}</span>
-          </BreadcrumbItem>
-        )}
-      </BreadcrumbList>
-      {menu.drawn === undefined ? null : (
-        <Menu
-          label="Earlier in the path"
-          menu={menu.drawn}
-          groups={[hiddenRows]}
-          onClose={menu.close}
-        />
-      )}
-    </Breadcrumb>
+    <svg {...STROKE} aria-hidden="true">
+      <path d="M9 6s6 4.42 6 6-6 6-6 6" />
+    </svg>
   );
 }
 
-export function BreadcrumbBar({ children }: { children: ReactNode }): React.JSX.Element {
+function MoreIcon(): React.JSX.Element {
   return (
-    <div className="@container/ui-breadcrumb-bar flex min-w-0 flex-auto items-center gap-[inherit]">
-      {children}
-    </div>
+    <svg {...STROKE} aria-hidden="true">
+      <path d="M6 12.5V12m12 .5V12m-6 .5V12m-5 .5a1 1 0 1 0-2 0 1 1 0 0 0 2 0Zm12 0a1 1 0 1 0-2 0 1 1 0 0 0 2 0Zm-6 0a1 1 0 1 0-2 0 1 1 0 0 0 2 0Z" />
+    </svg>
+  );
+}
+
+function NestIcon(): React.JSX.Element {
+  return (
+    <svg {...STROKE} aria-hidden="true">
+      <path d="M19 15h-7c-3.77 0-5.66 0-6.83-1.17C4 12.66 4 10.77 4 7V4" />
+      <path d="M15 20s5-3.68 5-5-5-5-5-5" />
+    </svg>
   );
 }

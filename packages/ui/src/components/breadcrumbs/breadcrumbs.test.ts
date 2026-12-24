@@ -3,8 +3,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import { Breadcrumbs } from "./breadcrumbs.js";
-import type { Crumb } from "./crumb.js";
+import { Breadcrumbs, type Crumb } from "./breadcrumbs.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -50,7 +49,7 @@ test("a path past its most crumbs folds its middle into a menu that opens each o
     })),
   );
 
-  const words = [...room.querySelectorAll(".ui-breadcrumb-label")].map((each) => each.textContent);
+  const words = [...room.querySelectorAll(".ui-bcr__label")].map((each) => each.textContent);
   expect(words).toEqual(["acme/relay", "db", "invites", "accept.ts"]);
   expect(room.querySelector('[aria-current="page"]')?.textContent).toBe("accept.ts");
 
@@ -62,6 +61,7 @@ test("a path past its most crumbs folds its middle into a menu that opens each o
 
   pressed(menuItems()[1]);
   expect(onPress).toHaveBeenCalledExactlyOnceWith(2);
+  expect(menuItems()).toEqual([]);
   expect(document.activeElement).toBe(trigger);
 });
 
@@ -82,4 +82,36 @@ test("a folded crumb whose own popup stands is closed by the trigger, not covere
   pressed(trigger);
   expect(onPress).toHaveBeenCalledExactlyOnceWith(1);
   expect(menuItems()).toEqual([]);
+});
+
+test("the folded crumbs walk by arrow, wrap, and hand the focus back on Escape", () => {
+  const drawn = document.createElement("style");
+  drawn.textContent = ".ui-bcr__menu { display: grid !important; }";
+  document.body.append(drawn);
+
+  const room = drawPath(
+    ["acme/relay", "src", "db", "invites", "links", "accept.ts"].map((label) => ({
+      label,
+      onPress: () => undefined,
+    })),
+  );
+
+  const press = (key: string) =>
+    act(() => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+      );
+    });
+
+  const trigger = room.querySelector<HTMLElement>('[aria-haspopup="menu"]');
+  act(() => trigger?.focus());
+  press("ArrowDown");
+  expect(document.activeElement?.textContent).toBe("src");
+  press("ArrowUp");
+  expect(document.activeElement?.textContent).toBe("db");
+  press("ArrowDown");
+  expect(document.activeElement?.textContent).toBe("src");
+  press("Escape");
+  expect(menuItems()).toEqual([]);
+  expect(document.activeElement).toBe(trigger);
 });

@@ -70,8 +70,6 @@ export * from "./components/block-menu/block-menu.js";
 
 export * from "./components/breadcrumbs/breadcrumbs.js";
 
-export * from "./components/breadcrumbs/crumb.js";
-
 export * from "./components/button/button.js";
 
 export * from "./components/calendar/calendar.js";

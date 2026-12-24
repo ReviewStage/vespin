@@ -450,7 +450,7 @@ function ownCursor(declaration: CssDeclaration, block: CssBlock): boolean {
   return block.preludes.some((prelude) => PROFILE_PICK.test(prelude));
 }
 
-const PATH_CLASS = /\.ui-breadcrumbs\b/u;
+const CRUMB_CLASS = /^\.ui-bcr__item(?![\w-])/u;
 
 function withoutArguments(selector: string): string {
   let out = selector.replace(/\[[^\]]*\]/gu, "[]");
@@ -520,7 +520,7 @@ function isCrumbBox(block: CssBlock): boolean {
           .trim()
           .split(/[\s>+~]+/u)
           .at(-1) ?? "";
-      return PATH_CLASS.test(part) && /^li(?![\w-])/u.test(last);
+      return CRUMB_CLASS.test(last);
     });
 }
 

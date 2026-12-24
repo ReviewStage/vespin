@@ -1,10 +1,7 @@
 import {
   BREADCRUMB_POPUP,
-  BREADCRUMB_SHOWN,
-  BREADCRUMBS_VARIANT,
   BreadcrumbBar,
   Breadcrumbs,
-  type Crumb,
   FolderIcon,
   GAP,
   Stack,
@@ -15,42 +12,25 @@ import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
 const REPOSITORY = "acme/relay";
-const FOLDERS = ["packages", "db", "src"] as const;
+const FOLDERS = ["packages", "db"] as const;
 const FILE = "accept-invite.ts";
 
 function FilePath(): React.JSX.Element {
   const [open, setOpen] = useState<number | undefined>(undefined);
-  const press = (at: number) => () => setOpen(open === at ? undefined : at);
-
-  const pressed = (at: number) => ({
-    popup: BREADCRUMB_POPUP.DIALOG,
-    expanded: open === at,
-    onPress: press(at),
-  });
-
-  const crumbs: Crumb[] = [
-    {
-      label: "…",
-      name: `Folders: ${[REPOSITORY, ...FOLDERS].join("/")}`,
-      shownAt: BREADCRUMB_SHOWN.NARROWEST,
-      ...pressed(-2),
-    },
-    { label: REPOSITORY, shownAt: BREADCRUMB_SHOWN.WIDE_OR_NARROW, ...pressed(0) },
-    {
-      label: "…",
-      name: `Folders: ${FOLDERS.slice(0, 2).join("/")}`,
-      shownAt: BREADCRUMB_SHOWN.NARROW,
-      ...pressed(-1),
-    },
-    { label: "packages", shownAt: BREADCRUMB_SHOWN.WIDE, ...pressed(1) },
-    { label: "db", shownAt: BREADCRUMB_SHOWN.WIDE, ...pressed(2) },
-    { label: "src", shownAt: BREADCRUMB_SHOWN.WIDE_OR_NARROW, ...pressed(3) },
-    { label: FILE, current: true, ...pressed(4) },
-  ];
+  const names = [REPOSITORY, ...FOLDERS, FILE];
 
   return (
     <BreadcrumbBar>
-      <Breadcrumbs label="Path" crumbs={crumbs} />
+      <Breadcrumbs
+        label="Path"
+        crumbs={names.map((label, at) => ({
+          label,
+          current: at === names.length - 1,
+          popup: BREADCRUMB_POPUP.DIALOG,
+          expanded: open === at,
+          onPress: () => setOpen(open === at ? undefined : at),
+        }))}
+      />
     </BreadcrumbBar>
   );
 }
@@ -115,7 +95,7 @@ function BreadcrumbsExample(): React.JSX.Element {
               label="Path"
               crumbs={[
                 { label: "an-organization-with-a-long-name/a-repository-named-at-length" },
-                { label: "a-folder-whose-name-runs-on", fixed: true },
+                { label: "a-folder-whose-name-runs-on" },
                 { label: "a-file-whose-name-runs-on-past-its-bar.ts", current: true },
               ]}
             />
@@ -128,8 +108,8 @@ function BreadcrumbsExample(): React.JSX.Element {
             <Breadcrumbs
               label="Path"
               crumbs={[
-                { label: "Ship the invite flow", glyph: <FolderIcon />, onPress: () => undefined },
-                { label: "Fix the double invite", glyph: <UserIcon />, onPress: () => undefined },
+                { label: "Ship the invite flow", icon: <FolderIcon />, onPress: () => undefined },
+                { label: "Fix the double invite", icon: <UserIcon />, onPress: () => undefined },
               ]}
             />
           </BreadcrumbBar>
@@ -139,7 +119,6 @@ function BreadcrumbsExample(): React.JSX.Element {
         <Stack gap={GAP.CONTROL}>
           <Breadcrumbs
             label="Path"
-            variant={BREADCRUMBS_VARIANT.TITLE}
             crumbs={[
               { label: "Issues", icon: <FolderIcon />, onPress: () => undefined },
               { label: "REL-128", current: true },
@@ -148,7 +127,6 @@ function BreadcrumbsExample(): React.JSX.Element {
           <div className="catalog-folded catalog-column">
             <Breadcrumbs
               label="Path"
-              variant={BREADCRUMBS_VARIANT.TITLE}
               crumbs={[
                 { label: "Issues", icon: <FolderIcon />, onPress: () => undefined },
                 {

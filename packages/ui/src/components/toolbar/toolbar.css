@@ -49,6 +49,10 @@
     gap: var(--ui-space-8);
   }
 
+  .ui-toolbar-heading .ui-bcr {
+    flex: 0 1 auto;
+  }
+
   .ui-toolbar-heading > .ui-toolbar-detail {
     align-self: center;
   }
@@ -95,7 +99,7 @@
       .ui-toolbar-title-menu,
       .ui-toolbar-pick-up,
       .ui-toolbar-tag,
-      .ui-breadcrumbs
+      .ui-bcr
     ) {
     max-width: 100%;
   }

@@ -4,8 +4,7 @@ import { NotFoundIcon } from "../../icons/lucide-glyphs.js";
 import { said } from "../../said.js";
 import { ReplayPrivate, ReplayWords } from "../../session-replay-marks.js";
 import { type TitleSeat, useWrapWhenCut } from "../../use-wrap-when-cut.js";
-import { BREADCRUMBS_VARIANT, Breadcrumbs } from "../breadcrumbs/breadcrumbs.js";
-import type { Crumb } from "../breadcrumbs/crumb.js";
+import { Breadcrumbs, type Crumb } from "../breadcrumbs/breadcrumbs.js";
 import { EmptyState, type EmptyStateAction } from "../empty-state/empty-state.js";
 import {
   INLINE_EDIT_LOOK,
@@ -79,7 +78,7 @@ const TITLE_FOCUS = ".ui-toolbar-title-press, .ui-toolbar-title-menu[tabindex]";
 
 const HEADING_SEAT: TitleSeat = {
   room: ":scope > .ui-toolbar-heading",
-  words: ":is(.ui-breadcrumb-label, .ui-toolbar-title)",
+  words: ":is(.ui-bcr__label, .ui-toolbar-title)",
 };
 
 export interface ToolbarPlace {
@@ -252,16 +251,12 @@ function TitleMenu({
 }
 
 function placeCrumb(place: ToolbarPlace): Crumb {
-  const onPress = () => place.onPress();
-
-  return place.icon === undefined
-    ? { label: place.label, labelReplayMasked: place.labelReplayMasked, onPress }
-    : {
-        label: place.label,
-        labelReplayMasked: place.labelReplayMasked,
-        icon: place.icon,
-        onPress,
-      };
+  return {
+    label: place.label,
+    labelReplayMasked: place.labelReplayMasked,
+    icon: place.icon,
+    onPress: () => place.onPress(),
+  };
 }
 
 function ToolbarTrail({
@@ -278,18 +273,11 @@ function ToolbarTrail({
   end?: ReactNode;
 }): React.JSX.Element {
   const own: Crumb[] =
-    title === "" || end !== undefined
+    title === "" || end !== undefined || shown === false
       ? []
-      : [{ label: title, labelReplayMasked: masked, current: true, shown }];
+      : [{ label: title, labelReplayMasked: masked, current: true }];
 
-  return (
-    <Breadcrumbs
-      label={TRAIL_LABEL}
-      variant={BREADCRUMBS_VARIANT.TITLE}
-      crumbs={[...trail.map(placeCrumb), ...own]}
-      end={end}
-    />
-  );
+  return <Breadcrumbs label={TRAIL_LABEL} crumbs={[...trail.map(placeCrumb), ...own]} end={end} />;
 }
 
 function ToolbarPickedUp({ pickUp }: { pickUp: ToolbarPickUp }): React.JSX.Element {
