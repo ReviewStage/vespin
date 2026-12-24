@@ -33,6 +33,7 @@ function drawn(element: ReturnType<typeof createElement>): HTMLButtonElement {
 
 test("a busy icon button says what it is doing and takes no press", () => {
   const onClick = vi.fn();
+
   const button = drawn(
     createElement(IconButton, {
       icon: "+",
@@ -53,6 +54,7 @@ test("a busy icon button says what it is doing and takes no press", () => {
 test("a disabled icon button that keeps focus tells why instead of pressing", () => {
   const onClick = vi.fn();
   const onRefused = vi.fn();
+
   const button = drawn(
     createElement(IconButton, {
       icon: "+",
