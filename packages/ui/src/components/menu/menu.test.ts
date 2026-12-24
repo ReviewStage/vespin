@@ -118,6 +118,15 @@ function plusGroups(chosen: Chosen): readonly (readonly MenuEntry[])[] {
   ];
 }
 
+function keyboardShowsFocus(): void {
+  const matches = Element.prototype.matches;
+  vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector) {
+    return selector === ":focus-visible"
+      ? this === document.activeElement
+      : matches.call(this, selector);
+  });
+}
+
 function serversPanel(): HTMLElement | null {
   return document.querySelector<HTMLElement>('[role="dialog"][aria-label="Servers"]');
 }
@@ -263,6 +272,43 @@ test("the button names the menu it opened while it stands, and none once it is c
   expect(more.getAttribute("aria-controls")).toBe(standing.id);
   press(more);
   expect(more.getAttribute("aria-controls")).toBeNull();
+});
+
+test("one highlight follows the item under the keyboard or the mouse, whichever moved last, skips a dimmed one, and stays on a submenu's item while its submenu stands", () => {
+  keyboardShowsFocus();
+  vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return [...document.querySelectorAll('[role="menuitem"]')].indexOf(this) * 34;
+  });
+
+  mount(createElement(Harness, { groups: [...taskGroups([]), ...viewGroups([])] }));
+  press(button("More"));
+
+  const menu = openMenu() ?? expect.fail("the menu is open");
+
+  const lit = () =>
+    [...menu.querySelectorAll<HTMLElement>(".ui-menu-highlight")].map((each) => [
+      each.style.translate,
+      each.dataset["danger"],
+    ]);
+
+  const point = (label: string) =>
+    act(() => {
+      button(label).dispatchEvent(new MouseEvent("pointermove", { bubbles: true }));
+    });
+
+  key("ArrowDown");
+  expect(lit()).toEqual([["0px 68px", undefined]]);
+  point("Delete");
+  expect(lit()).toEqual([["0px 102px", "true"]]);
+  key("ArrowUp");
+  expect(lit()).toEqual([["0px 0px", undefined]]);
+  key("End");
+  key("ArrowUp");
+  key("ArrowRight");
+  expect(focused()).toBe("Repository");
+  expect(lit()).toEqual([["0px 136px", undefined]]);
 });
 
 test("typing the start of an item's name moves to it, as a system menu's typeahead does", () => {

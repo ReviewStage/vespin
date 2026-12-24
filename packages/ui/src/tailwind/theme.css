@@ -346,6 +346,9 @@
   --animate-menu-in:
     ui-menu-arrive var(--ui-duration-quick) var(--ui-motion-exit) both,
     ui-menu-drop var(--ui-duration-fast) var(--ui-spring-fast) both;
+  --animate-menu-grow:
+    ui-menu-arrive var(--ui-duration-quick) var(--ui-motion-exit) both,
+    ui-menu-grow var(--ui-duration-fast) var(--ui-spring-fast) both;
   --animate-tooltip-in:
     ui-tooltip-fade var(--ui-duration-quick) var(--ui-motion-exit) both,
     ui-tooltip-grow var(--ui-duration-fast) var(--ui-spring-fast) both;

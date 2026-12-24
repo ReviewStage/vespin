@@ -45,6 +45,7 @@ import { SPINNER_SIZE, SpinnerRing } from "../spinner/spinner.js";
 import { SwitchMark } from "../switch/switch.js";
 import { hintedControlOf, Tooltip } from "../tooltip/hint.js";
 import type { ContextMenuProps } from "./context-menu.js";
+import { MENU_ITEM, MenuRows } from "./menu-highlight.js";
 import { inNarrowRoom, MenuSheetFrame } from "./menu-sheet.js";
 import { MenuGlyph } from "./menu-surface.js";
 import { useSubmenuAim } from "./submenu-aim.js";
@@ -92,9 +93,6 @@ export const MENU_HINT_SHOWN = {
 export type MenuHintShown = (typeof MENU_HINT_SHOWN)[keyof typeof MENU_HINT_SHOWN];
 
 export const MENU_DROP = 4;
-
-const MENU_ITEM =
-  ':is([role="menuitem"], [role="menuitemcheckbox"]):not(:disabled, [aria-disabled="true"])';
 
 const BESIDE_OR_ACROSS = { side: "flip", align: "flip", fallbackAxisSide: "none" } as const;
 
@@ -944,13 +942,7 @@ function SteeredItem({
   );
 }
 
-function MenuRows({ children }: { children: React.ReactNode }): React.JSX.Element {
-  return (
-    <ScrollArea size={SCROLL_SIZE.CONTENT}>
-      <div className="flex flex-col">{children}</div>
-    </ScrollArea>
-  );
-}
+const MENU_GROWS = "origin-(--transform-origin) animate-menu-grow";
 
 function besideMenu(item: HTMLElement | null, side: string): number {
   const menu = item?.closest('[role="menu"]');
@@ -1090,7 +1082,7 @@ function Submenu({
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent
         ref={drawn}
-        className="ui-menu"
+        className={cn("ui-menu", MENU_GROWS)}
         aria-label={entry.label}
         layer={layer}
         side="right"
@@ -1430,8 +1422,8 @@ function FloatingMenu({
   const anchor = useMemo(() => pointAt(hung.x, hung.y), [hung]);
   useLayoutEffect(() => {
     if (popup === null || settled?.placement === placement) return;
-    const { width, height } = popup.getBoundingClientRect();
-    setSettled({ placement, hung: settledOf(placement, { width, height }, seen) });
+    const size = { width: popup.offsetWidth, height: popup.offsetHeight };
+    setSettled({ placement, hung: settledOf(placement, size, seen) });
   }, [popup, placement, settled, seen]);
   const layer = layerOf(opener);
 
@@ -1623,7 +1615,7 @@ function FloatingMenu({
       <DropdownMenuContent
         ref={drawn}
         id={id}
-        className="ui-menu"
+        className={cn("ui-menu", openOn === undefined && MENU_GROWS)}
         aria-label={label}
         layer={layer}
         anchor={anchor}

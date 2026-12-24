@@ -82,7 +82,7 @@ function DropdownMenuItem({
     <MenuPrimitive.Item
       data-slot="dropdown-menu-item"
       data-variant={variant}
-      className={cn(DROPDOWN_MENU_ITEM, DROPDOWN_MENU_ITEM_LIT, className)}
+      className={cn(DROPDOWN_MENU_ITEM, className)}
       {...props}
     />
   );
@@ -103,7 +103,7 @@ function DropdownMenuSubTrigger({
   return (
     <MenuPrimitive.SubmenuTrigger
       data-slot="dropdown-menu-sub-trigger"
-      className={cn(DROPDOWN_MENU_ITEM, DROPDOWN_MENU_ITEM_LIT, className)}
+      className={cn(DROPDOWN_MENU_ITEM, className)}
       {...props}
     >
       {children}
@@ -144,7 +144,7 @@ function DropdownMenuCheckboxItem({
   return (
     <MenuPrimitive.CheckboxItem
       data-slot="dropdown-menu-checkbox-item"
-      className={cn(DROPDOWN_MENU_ITEM, DROPDOWN_MENU_ITEM_LIT, className)}
+      className={cn(DROPDOWN_MENU_ITEM, className)}
       checked={checked}
       {...props}
     >

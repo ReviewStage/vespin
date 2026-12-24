@@ -15,6 +15,23 @@
     outline: none;
   }
 
+  .ui-menu-highlight {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: -1;
+    border-radius: var(--ui-menu-row-radius);
+    background: var(--ui-color-fill-strong);
+    pointer-events: none;
+    transition-duration: var(--ui-duration-quick);
+    transition-property: translate, width, height, background-color;
+    transition-timing-function: var(--ui-motion-pane);
+  }
+
+  .ui-menu-highlight[data-danger="true"] {
+    background: color-mix(in srgb, var(--ui-color-danger) 16%, transparent);
+  }
+
   .ui-menu-item-glyph {
     display: inline-flex;
   }
@@ -114,6 +131,12 @@
   @keyframes ui-menu-drop {
     from {
       transform: translateY(calc(-1 * var(--ui-space-4)));
+    }
+  }
+
+  @keyframes ui-menu-grow {
+    from {
+      transform: scale(0.96);
     }
   }
 
