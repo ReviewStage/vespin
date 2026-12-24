@@ -5,8 +5,8 @@ what to do instead. This file holds only what they cannot see.
 
 Run `./scripts/bootstrap.sh` once, then only what your change touches:
 `pnpm exec vitest run <path>`, `pnpm exec biome check <path>`, `pnpm oxlint`,
-and `pnpm --filter <package> typecheck`. CI runs the rest. `pnpm see --list`
-drives the web app on fixtures.
+and `pnpm turbo run typecheck --filter=<package>`. CI runs the rest.
+`pnpm see --list` drives the web app on fixtures.
 
 ## Never
 
