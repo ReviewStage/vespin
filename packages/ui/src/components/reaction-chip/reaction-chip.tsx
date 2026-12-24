@@ -1,8 +1,7 @@
-import { formatCount } from "@repo/features/number-format";
+import { formatCompact } from "@repo/features/number-format";
 import { andListParts } from "@repo/features/words";
 import { Fragment, type ReactNode, useState } from "react";
-import { Badge } from "../badge/badge.js";
-import { CHIP_LOOK, CHIP_SIZE, Chip } from "../chip/chip.js";
+import { CHIP_LOOK, Chip, StaticChip } from "../chip/chip.js";
 import { HoverCard, HoverCardHead } from "../hover-card/hover-card.js";
 import { GAP, Inline, LAYOUT_ELEMENT } from "../layout/layout.js";
 import { RollingNumber } from "../rolling-number/rolling-number.js";
@@ -64,7 +63,7 @@ function ReactionEmoji({ emoji, reacted }: { emoji: string; reacted: boolean }):
   return (
     <span
       key={shown.turn}
-      className="ui-reaction-emoji inline-block font-emoji"
+      className="ui-reaction-emoji inline-block font-emoji text-dialog leading-none"
       data-pop={shown.turn > 0 ? "" : undefined}
       aria-hidden="true"
     >
@@ -87,22 +86,21 @@ export function ReactionChip({
     <>
       <ReactionEmoji emoji={emoji} reacted={reacted} />
       <span aria-hidden="true">
-        <RollingNumber value={count} text={formatCount(count)} />
+        <RollingNumber value={count} text={formatCompact(count)} />
       </span>
     </>
   );
 
   return (
-    <li>
+    <li className="flex min-w-0">
       <Tooltip label={label} card={card === undefined ? undefined : <ReactionCard words={card} />}>
         {onPress === undefined ? (
-          <span className="flex" role="img" aria-label={label}>
-            <Badge lit={reacted}>{face}</Badge>
-          </span>
+          <StaticChip look={CHIP_LOOK.REACTION} lit={reacted} role="img" aria-label={label}>
+            {face}
+          </StaticChip>
         ) : (
           <Chip
             look={CHIP_LOOK.REACTION}
-            size={CHIP_SIZE.COMPACT}
             aria-label={label}
             aria-pressed={reacted}
             busy={busy}
@@ -121,8 +119,8 @@ export function ReactionRow({ children }: { children: ReactNode }): React.JSX.El
   return (
     <Inline
       as={LAYOUT_ELEMENT.UL}
-      gap={GAP.TIGHT}
-      className="ui-reactions"
+      gap={GAP.ROW}
+      className="ui-reactions w-fit max-w-full bg-chip px-(--ui-space-10) py-tight-gap"
       aria-label={REACTIONS_WORDS}
     >
       {children}

@@ -538,6 +538,7 @@
   --spacing-chip-inset: var(--ui-chip-inset);
   --spacing-chip-lead: calc(var(--ui-chip-inset) + 1px);
   --spacing-chip-inset-wide: var(--ui-space-12);
+  --spacing-chip-reaction-inset: calc(var(--ui-space-10) - 1px);
   --spacing-chip-tight: var(--ui-space-4);
   --spacing-chip-compact: calc(var(--ui-type-caption-leading) + 2 * var(--ui-space-2));
   --spacing-chip-compact-inset: calc(var(--ui-chip-inset) - 1px);

@@ -12,6 +12,7 @@ import {
 } from "@repo/features/pull-request-write-wire";
 import {
   AnchoredPopover,
+  BUTTON_CORNERS,
   IconButton,
   POPOVER_ALIGN,
   POPOVER_PANEL_LOOK,
@@ -205,6 +206,7 @@ function AddReaction({
       <Tooltip label={ADD_REACTION} fixedCopy>
         <IconButton
           ref={trigger}
+          corners={BUTTON_CORNERS.ROUND}
           icon={<SmilePlusIcon aria-hidden="true" />}
           label={ADD_REACTION}
           aria-haspopup="dialog"

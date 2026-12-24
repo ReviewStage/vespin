@@ -34,17 +34,17 @@ test("a reaction chip rolls its count and pops its emoji on the reader's own pre
   roots.push(root);
   const popped = () => container.querySelector("[data-pop]")?.textContent;
 
-  act(() => root.render(chip(1234, false)));
-  expect(container.textContent).toBe("👍1,234");
+  act(() => root.render(chip(999, false)));
+  expect(container.textContent).toBe("👍999");
   expect(container.querySelector(".ui-rolling-number")).not.toBeNull();
   expect(popped()).toBeUndefined();
 
-  act(() => root.render(chip(1235, false)));
-  expect(container.textContent).toBe("👍1,235");
+  act(() => root.render(chip(1000, false)));
+  expect(container.textContent).toBe("👍1K");
   expect(popped()).toBeUndefined();
 
   act(() => root.render(chip(1236, true)));
-  expect(container.textContent).toBe("👍1,236");
+  expect(container.textContent).toBe("👍1.2K");
   expect(popped()).toBe("👍");
   expect(container.querySelector("button")?.getAttribute("aria-label")).toBe(
     "1236 reacted with thumbs up",
