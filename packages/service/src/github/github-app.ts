@@ -1,22 +1,28 @@
 import { createPrivateKey, createSign, type KeyObject } from "node:crypto";
-import { Database, type DatabaseServices, type StoreFailure } from "@repo/database/core/query";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import {
   GITHUB_ACCOUNT_TYPE,
   GITHUB_INSTALLATION_STATUS,
   type GitHubAccountType,
   type GitHubInstallationStatus,
 } from "@repo/database/github-installation-vocabulary";
-import { InstantColumnSchema } from "@repo/database/models/columns";
 import {
   noteGitHubRepositories,
   noteGitHubRepository,
   type RepositorySighting,
 } from "@repo/database/models/github-repositories";
 import {
+  type AccountTokenRow,
+  clearGithubTokensOf,
+  insertGithubAccount,
+  lockGithubAccount,
+  lockGithubHolders,
+  writeSealedTokens,
+} from "@repo/database/models/github-token-store";
+import {
   carryOverUnchecked,
   checkedAppRepositoryIds,
 } from "@repo/database/models/workspace-repositories";
-import { account } from "@repo/database/schemas/auth";
 import { BOT_LOGIN_SUFFIX } from "@repo/features/github-login";
 import {
   byLastPushed,
@@ -30,7 +36,6 @@ import {
   REPOSITORY_UNREACHED,
   type RepositoryUnreached,
 } from "@repo/features/repository-reach-wire";
-import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import { TOKEN_REPOSITORIES_MAX } from "@repo/features/workspace-wire";
 import {
   AUTHORIZATION_PART,
@@ -61,7 +66,6 @@ import {
 import { repositoryParts } from "@repo/wire";
 import { generateRandomString, symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { generateCodeChallenge } from "better-auth/oauth2";
-import { and, desc, eq } from "drizzle-orm";
 import {
   Cache,
   Clock,
@@ -82,7 +86,7 @@ import {
   type Scope,
 } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
-import { SqlClient, SqlSchema } from "effect/sql";
+import { SqlClient } from "effect/sql";
 import { AUTH_SECRET_ENVIRONMENT, GITHUB_APP_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { type GitHubRepository, text } from "../core.js";
 import { HostedEnvironment, present, presentSecret } from "../environment.js";
@@ -109,8 +113,6 @@ const APP_JWT = {
 export const USER_TOKEN_REFRESH_MARGIN_MS = 60_000;
 
 const ACCOUNT_ID_LENGTH = 32;
-
-const GITHUB_APP_SCOPE = "";
 
 const PKCE_METHOD = "S256";
 
@@ -612,125 +614,6 @@ type UserRecord = typeof UserSchema.Type;
 
 const RepositoryPermissionsSchema = Schema.Struct({
   permissions: Schema.optional(Schema.Struct({ push: Schema.Boolean })),
-});
-
-const AccountTokenRowSchema = Schema.Struct({
-  id: Schema.String,
-  accessToken: Schema.NullOr(Schema.String),
-  refreshToken: Schema.NullOr(Schema.String),
-  accessTokenExpiresAt: Schema.NullOr(InstantColumnSchema),
-  refreshTokenExpiresAt: Schema.NullOr(InstantColumnSchema),
-});
-
-type AccountTokenRow = typeof AccountTokenRowSchema.Type;
-
-const lockGithubAccount = SqlSchema.findOneOption({
-  Request: Schema.String,
-  Result: AccountTokenRowSchema,
-  execute: (userId) =>
-    Database.use((db) =>
-      db
-        .select({
-          id: account.id,
-          accessToken: account.accessToken,
-          refreshToken: account.refreshToken,
-          accessTokenExpiresAt: account.accessTokenExpiresAt,
-          refreshTokenExpiresAt: account.refreshTokenExpiresAt,
-        })
-        .from(account)
-        .where(and(eq(account.userId, userId), eq(account.providerId, SOCIAL_PROVIDER.GITHUB)))
-        .orderBy(desc(account.updatedAt))
-        .limit(1)
-        .for("update"),
-    ),
-});
-
-const SealedTokensSchema = Schema.Struct({
-  id: Schema.String,
-  accessToken: Schema.String,
-  refreshToken: Schema.String,
-  accessTokenExpiresAt: Schema.Date,
-  refreshTokenExpiresAt: Schema.Date,
-  updatedAt: Schema.Date,
-});
-
-const writeSealedTokens = SqlSchema.void({
-  Request: SealedTokensSchema,
-  execute: (sealed) =>
-    Database.use((db) =>
-      db
-        .update(account)
-        .set({
-          accessToken: sealed.accessToken,
-          refreshToken: sealed.refreshToken,
-          accessTokenExpiresAt: sealed.accessTokenExpiresAt,
-          refreshTokenExpiresAt: sealed.refreshTokenExpiresAt,
-          updatedAt: sealed.updatedAt,
-        })
-        .where(eq(account.id, sealed.id)),
-    ),
-});
-
-const GithubHolderSchema = Schema.Struct({ id: Schema.String, userId: Schema.String });
-
-const lockGithubHolders = SqlSchema.findAll({
-  Request: Schema.String,
-  Result: GithubHolderSchema,
-  execute: (githubUserId) =>
-    Database.use((db) =>
-      db
-        .select({ id: account.id, userId: account.userId })
-        .from(account)
-        .where(
-          and(eq(account.providerId, SOCIAL_PROVIDER.GITHUB), eq(account.accountId, githubUserId)),
-        )
-        .orderBy(desc(account.updatedAt))
-        .for("update"),
-    ),
-});
-
-const insertGithubAccount = SqlSchema.void({
-  Request: Schema.Struct({
-    ...SealedTokensSchema.fields,
-    userId: Schema.String,
-    githubUserId: Schema.String,
-  }),
-  execute: (row) =>
-    Database.use((db) =>
-      db.insert(account).values({
-        id: row.id,
-        accountId: row.githubUserId,
-        providerId: SOCIAL_PROVIDER.GITHUB,
-        userId: row.userId,
-        accessToken: row.accessToken,
-        refreshToken: row.refreshToken,
-        accessTokenExpiresAt: row.accessTokenExpiresAt,
-        refreshTokenExpiresAt: row.refreshTokenExpiresAt,
-        scope: GITHUB_APP_SCOPE,
-        createdAt: row.updatedAt,
-        updatedAt: row.updatedAt,
-      }),
-    ),
-});
-
-const clearGithubTokensOf = SqlSchema.void({
-  Request: Schema.Struct({ githubUserId: Schema.String, updatedAt: Schema.Date }),
-  execute: ({ githubUserId, updatedAt }) =>
-    Database.use((db) =>
-      db
-        .update(account)
-        .set({
-          accessToken: null,
-          refreshToken: null,
-          idToken: null,
-          accessTokenExpiresAt: null,
-          refreshTokenExpiresAt: null,
-          updatedAt,
-        })
-        .where(
-          and(eq(account.providerId, SOCIAL_PROVIDER.GITHUB), eq(account.accountId, githubUserId)),
-        ),
-    ),
 });
 
 function base64url(value: string): string {

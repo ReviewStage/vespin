@@ -93,6 +93,8 @@ import {
 } from "../github-connection-store.js";
 import {
   type GitHubTokenFacts,
+  insertGithubAccount,
+  lockGithubAccount,
   readGitHubTokenRow,
   saveGitHubToken,
   setGitHubTokenStatus,
@@ -1244,6 +1246,27 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           assert.equal(afterCurrent?.status, GITHUB_TOKEN_STATUS.INVALID);
           assert.equal(yield* readGitHubTokenRow(other), undefined);
         }),
+    );
+
+    it.effect("an account's GitHub sign-in tokens are locked for that account alone", () =>
+      Effect.gen(function* () {
+        const { owner, other } = yield* openAccounts;
+        const id = randomUUID();
+
+        yield* insertGithubAccount({
+          id,
+          userId: owner,
+          githubUserId: "4242",
+          accessToken: "sealed-fixture-token",
+          refreshToken: "sealed-fixture-refresh",
+          accessTokenExpiresAt: new Date(1),
+          refreshTokenExpiresAt: new Date(2),
+          updatedAt: new Date(0),
+        });
+
+        assert.equal(Option.getOrUndefined(yield* lockGithubAccount(owner))?.id, id);
+        assert.ok(Option.isNone(yield* lockGithubAccount(other)));
+      }),
     );
   });
 
