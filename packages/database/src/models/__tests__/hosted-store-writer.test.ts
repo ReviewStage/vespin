@@ -340,6 +340,7 @@ test("each notice is kept once as its own part, and a finished turn refuses a ne
   const usageLimit = { agent: USAGE_LIMIT_AGENT.CLAUDE, resetsAt: NOW };
   const connectionLost = { provider: CONNECTION_LOST_PROVIDER.ANTHROPIC, restoredAt: null };
   const compacted = { tokensBefore: 1_000 };
+
   const goal = {
     event: GOAL_EVENT.SET,
     condition: "The tests pass.",
@@ -348,12 +349,14 @@ test("each notice is kept once as its own part, and a finished turn refuses a ne
     tokens: null,
     tokenBudget: null,
   };
+
   const bodies: readonly RunEventBody[] = [
     { kind: RUN_EVENT.USAGE_LIMIT_REACHED, notice: usageLimit },
     { kind: RUN_EVENT.CONNECTION_LOST, notice: connectionLost },
     { kind: RUN_EVENT.COMPACTED, notice: compacted },
     { kind: RUN_EVENT.GOAL, notice: goal },
   ];
+
   await feed(target, [stream.started(RUN_TURN_ORIGIN.TYPED, TURN_TRIGGER.ASK)]);
   const notices = bodies.map((body) => stream.event(body));
 
