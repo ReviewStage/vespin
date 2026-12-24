@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { readAgent } from "@repo/database/models/agent-store";
 import {
@@ -145,8 +145,8 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
         const layout = yield* Effect.flip((yield* deviceMachine).layout(agent));
 
         for (const refused of [launch, layout]) {
-          assert.ok(refused instanceof LaunchRefused);
-          assert.equal(refused.runtimeRefusal, RUNTIME_REFUSAL.DEVICE_REMOVED);
+          expect(refused).toBeInstanceOf(LaunchRefused);
+          expect(refused).toHaveProperty("runtimeRefusal", RUNTIME_REFUSAL.DEVICE_REMOVED);
         }
       }),
     );
