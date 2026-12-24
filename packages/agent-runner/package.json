@@ -33,7 +33,7 @@
     "undici": "8.14.1"
   },
   "devDependencies": {
-    "@cursor/sdk": "1.6.1",
+    "@cursor/sdk": "1.7.0",
     "@effect/vitest": "catalog:",
     "@sentry/cli": "2.58.6",
     "@types/node": "catalog:",

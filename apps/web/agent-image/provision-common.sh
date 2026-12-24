@@ -4,7 +4,7 @@ readonly PLAYWRIGHT_VERSION=1.64.1
 readonly CLAUDE_AGENT_SDK_VERSION=0.3.355
 readonly CLAUDE_CODE_VERSION=2.1.355
 readonly CODEX_VERSION=0.179.0
-readonly CURSOR_SDK_VERSION=1.6.1
+readonly CURSOR_SDK_VERSION=1.7.0
 
 provision_harnesses() {
   install -d -m 0755 /opt /opt/agent
