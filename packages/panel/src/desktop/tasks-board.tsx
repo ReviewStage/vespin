@@ -100,7 +100,7 @@ import {
 } from "@repo/ui";
 import { actorName } from "@repo/ui/actor-model";
 import { FIND_SKIP_ATTRIBUTE } from "@repo/ui/find-skip";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
 import {
   useVirtualRuns,
@@ -238,7 +238,7 @@ function TaskBoardRepository({
       >
         <RepositoryPicture repository={repository} pictures={pictures} size={AVATAR_SIZE.GLYPH} />
         <ChipName>
-          <ReplayMask>{label}</ReplayMask>
+          <ReplayPrivate>{label}</ReplayPrivate>
         </ChipName>
       </Chip>
     </Tooltip>
@@ -308,7 +308,7 @@ const TaskBoardCard = memo(function TaskBoardCard({
   const repository = task.repository === null ? undefined : repositoryLabel(task.repository, []);
 
   const own = {
-    ...rowMenu("Task", actions.groups(), tasks.shown, true),
+    ...rowMenu("Task", actions.groups(), tasks.shown),
     footer: actions.footer,
     subject: taskSubject(task, repository, key),
   };
@@ -341,9 +341,9 @@ const TaskBoardCard = memo(function TaskBoardCard({
       <span className="tasks-board-card-head flex min-h-ui-20 items-center gap-item-gap text-muted-foreground">
         {drawn(TASK_PROPERTY.KEY) ? (
           <span className={BOARD_CARD_KEY}>
-            <ReplayMask>
+            <ReplayPrivate>
               <TaskKey workspaceName={workspaceName} number={task.number} decorative />
-            </ReplayMask>
+            </ReplayPrivate>
           </span>
         ) : null}
         <span className="tasks-board-card-marks ml-auto inline-flex min-w-0 items-center gap-item-gap text-caption text-muted-foreground tabular-nums">
@@ -364,7 +364,7 @@ const TaskBoardCard = memo(function TaskBoardCard({
                   truncate
                   className="tasks-board-maker text-muted-foreground"
                 >
-                  <ReplayMask>{actorName(maker.actor)}</ReplayMask>
+                  <ReplayPrivate>{actorName(maker.actor)}</ReplayPrivate>
                 </Text>
               )}
               <CreatorFace task={task} onOpen={onOpen} />
@@ -403,11 +403,11 @@ const TaskBoardCard = memo(function TaskBoardCard({
             onOpenInTab={openTaskInTab(tasks.workspaces, task)}
           >
             <span id={nameId} className={BOARD_NAME}>
-              <ReplayMask>{task.name}</ReplayMask>
+              <ReplayPrivate>{task.name}</ReplayPrivate>
             </span>
             {key === undefined || !drawn(TASK_PROPERTY.KEY) ? null : (
               <VisuallyHidden {...{ [FIND_SKIP_ATTRIBUTE]: "" }}>
-                <ReplayMask>{`, ${key}`}</ReplayMask>
+                <ReplayPrivate>{`, ${key}`}</ReplayPrivate>
               </VisuallyHidden>
             )}
           </CardPress>
@@ -473,7 +473,7 @@ const boardQuickAddLine: QuickAddLine = ({ draft, pending, refused }) =>
       <span className={BOARD_CARD_TITLE}>
         {draft?.status}
         <span className={BOARD_NAME}>
-          <ReplayMask>{draft?.title ?? pending}</ReplayMask>
+          <ReplayPrivate>{draft?.title ?? pending}</ReplayPrivate>
         </span>
       </span>
       {draft === undefined ? null : (
@@ -487,7 +487,7 @@ const boardQuickAddLine: QuickAddLine = ({ draft, pending, refused }) =>
     </Card>
   ) : (
     <li className={`tasks-board-draft-note ${BOARD_CARD_NOTE}`}>
-      <ReplayMask>{refused}</ReplayMask>
+      <ReplayPrivate>{refused}</ReplayPrivate>
     </li>
   );
 
@@ -534,7 +534,7 @@ function columnHead(head: TasksGroupHead, people: ColumnPeople): ColumnHead {
     return head.assigneeId === null
       ? { mark: <UnassignedMark size={ACTOR_SIZE.MARK} decorative />, words: NO_ASSIGNEE_WORDS }
       : {
-          mark: <ReplayMask>{people.mark(head.assigneeId)}</ReplayMask>,
+          mark: <ReplayPrivate>{people.mark(head.assigneeId)}</ReplayPrivate>,
           words: people.words(head.assigneeId),
           masked: true,
         };
@@ -714,7 +714,7 @@ function TaskBoardColumnView({
       role={narrow ? "tabpanel" : undefined}
     >
       <GroupHeader
-        label={masked === true ? <ReplayMask>{words}</ReplayMask> : words}
+        label={masked === true ? <ReplayPrivate>{words}</ReplayPrivate> : words}
         glyph={mark}
         count={column.tasks.length === 0 ? undefined : groupCount(column.tasks.length)}
         surface={GROUP_SURFACE.WIDE}

@@ -27,7 +27,7 @@ import {
   wholeWordsHint,
 } from "@repo/ui";
 import { accountActor } from "@repo/ui/actor-model";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { mutationOptions, useMutation, useQuery } from "@tanstack/react-query";
@@ -53,7 +53,6 @@ export async function signOutSayingFailure(onSignOut: () => Promise<void>): Prom
   } catch (cause) {
     showToast({
       words: SIGN_OUT_FAILED,
-      replayUnmasked: true,
       tone: STATUS_TONE.DANGER,
       failure: { surface: FAILURE_SURFACE.ACCOUNT_SIGN_OUT, cause },
     });
@@ -164,13 +163,13 @@ export function AccountSection({
           <SettingsRow
             lead={SETTINGS_ROW_LEAD.FACE}
             leading={
-              <ReplayMask>
+              <ReplayPrivate>
                 <ActorMark actor={accountActor(account)} size={ACTOR_SIZE.CARD} />
-              </ReplayMask>
+              </ReplayPrivate>
             }
             label={
               <OneLine hint={wholeWordsHint(account.email)}>
-                <ReplayMask>{account.email}</ReplayMask>
+                <ReplayPrivate>{account.email}</ReplayPrivate>
               </OneLine>
             }
             description={
@@ -223,7 +222,6 @@ export function AccountSection({
             verb: "Delete account",
             running: "Deleting account",
             loss: CONFIRM_LOSS.IRREVERSIBLE,
-            replayUnmasked: true,
             titleReplayMasked: true,
             bodyReplayMasked: listKnown && goneWith !== undefined,
           }}

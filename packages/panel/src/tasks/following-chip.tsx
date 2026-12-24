@@ -31,7 +31,7 @@ import {
 } from "@repo/ui";
 import { type Actor, actorName, personActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayWords } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { TaskFollowerWire } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -72,7 +72,6 @@ export function useFollowerWrites(taskId: string) {
       .then((answer: FollowerAnswer) => {
         if (!("failure" in answer)) return;
         toastFailure({
-          replayUnmasked: true,
           words: followerRefusedNote(answer.failure),
           surface: FAILURE_SURFACE.TASK_FOLLOW,
           cause: answer,
@@ -149,7 +148,7 @@ function FollowerCard({
                   glyph={
                     <DeviceStandingGlyph device={undefined} standing={standing} hinted={false} />
                   }
-                  label={<ReplayWords masked>{machine.name}</ReplayWords>}
+                  label={<ReplayPrivate>{machine.name}</ReplayPrivate>}
                   end={STANDING_WORDS[standing]}
                 />
               </li>

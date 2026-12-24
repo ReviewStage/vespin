@@ -48,7 +48,6 @@ export function TurnIntoMenu({
       label={TURN_INTO_LABEL}
       menu={menu}
       openOnChecked
-      replayUnmasked
       groups={TURN_INTO_GROUPS.map((group) =>
         group.map((block) => blockAction(block, current, onTurn)),
       )}

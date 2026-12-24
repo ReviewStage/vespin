@@ -37,7 +37,7 @@ import {
   useMenu,
 } from "@repo/ui";
 import { ACTOR_KIND, type Actor, accountActor, SOMEONE_REASON } from "@repo/ui/actor-model";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation } from "@tanstack/react-query";
 import {
   LifeBuoyIcon,
@@ -84,9 +84,9 @@ export function AccountAvatar({
   }
 
   return (
-    <ReplayMask>
+    <ReplayPrivate>
       <ActorMark actor={accountActor(account)} size={size} />
-    </ReplayMask>
+    </ReplayPrivate>
   );
 }
 
@@ -184,7 +184,7 @@ function AccountHeading({
           truncate
           className="account-menu-name font-ui-semibold text-foreground"
         >
-          {account.name}
+          <ReplayPrivate>{account.name}</ReplayPrivate>
         </Text>
       )}
       <Text
@@ -193,7 +193,7 @@ function AccountHeading({
         truncate
         className="account-menu-email text-muted-foreground"
       >
-        {account.email}
+        <ReplayPrivate>{account.email}</ReplayPrivate>
       </Text>
     </>
   );
@@ -290,12 +290,15 @@ function AccountMenu({
         icon={<AccountAvatar account={account} size={ACTOR_SIZE.ROW} />}
         menu={trigger(riseAbove)}
       >
-        {signedIn ? <ReplayMask>{account.name ?? account.email}</ReplayMask> : "Not signed in"}
+        {signedIn ? (
+          <ReplayPrivate>{account.name ?? account.email}</ReplayPrivate>
+        ) : (
+          "Not signed in"
+        )}
       </NavItem>
       {drawn === undefined ? null : (
         <ActionMenu
           label="Account"
-          replayUnmasked
           menu={drawn}
           heading={signedIn ? <AccountHeading account={account} /> : undefined}
           groups={groups}

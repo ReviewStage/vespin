@@ -92,7 +92,6 @@ export function useMenuCopy(): (copying: () => Promise<void>, label: string) => 
           words: label,
           tone: STATUS_TONE.COMPLETE,
           glyph: label === LINK_COPY.COPIED ? GLYPH.LINK : GLYPH.COPY,
-          replayUnmasked: true,
         });
       },
       (cause: unknown) => {
@@ -101,7 +100,6 @@ export function useMenuCopy(): (copying: () => Promise<void>, label: string) => 
           words: COPY_FAILED_NOTE,
           tone: STATUS_TONE.DANGER,
           failure: { surface: FAILURE_SURFACE.COPY, cause },
-          replayUnmasked: true,
         });
       },
     );

@@ -18,7 +18,6 @@ import {
 import { neverBusyAct } from "@repo/ui/confirm-state";
 import { commentsHome, type DescriptionCommentsControl } from "@repo/ui/description-comments";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useAsyncAction } from "@repo/ui/use-async-action";
 import { useSelector } from "@tanstack/react-store";
 import { Schema } from "effect";
@@ -58,7 +57,6 @@ const DISCARD_QUESTION: DialogQuestion = {
   verb: "Discard review",
   running: "Discarding",
   loss: CONFIRM_LOSS.IRREVERSIBLE,
-  replayUnmasked: true,
 };
 
 export interface PendingComment {
@@ -132,7 +130,6 @@ function commentRemoval<Held extends PendingComment>(): LocalWrite<
   return {
     words: PAGE_REVIEW_WORDS.REMOVED,
     glyph: GLYPH.DELETE,
-    unmasked: () => true,
     act: (lines, { clientKey }) =>
       lines.set((now) => now.filter((comment) => comment.clientKey !== clientKey)),
     undo: (lines, { at, gone }) =>
@@ -458,7 +455,7 @@ export function CommentReviewPress<Held extends PendingComment>({
                 cause: FAILURE_CONDITION.REFUSED,
               })}
             >
-              <ReplayUnmask>{PAGE_REVIEW_WORDS.NOT_SENT}</ReplayUnmask>
+              {PAGE_REVIEW_WORDS.NOT_SENT}
             </ErrorState>
           ) : null
         }

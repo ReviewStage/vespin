@@ -30,7 +30,6 @@ export function threadMarkRefused(
   if (asked.thread === undefined || !("failure" in answer)) return;
 
   showToast({
-    replayUnmasked: true,
     words: THREAD_MARK_REFUSED,
     tone: STATUS_TONE.DANGER,
     failure: { surface: FAILURE_SURFACE.ACT, cause: answer },

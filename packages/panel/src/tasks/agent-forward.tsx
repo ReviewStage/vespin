@@ -153,7 +153,6 @@ function notOpened(port: number, unavailable: boolean): void {
   showToast({
     words: unavailable ? `Port ${port} is in use on this Mac.` : WORDS.NOT_LISTENING,
     tone: STATUS_TONE.ATTENTION,
-    replayUnmasked: true,
   });
 }
 
@@ -404,7 +403,6 @@ export function useForwardToast(agent: PlugAgent): void {
       detail: WORDS.FROM_SANDBOX,
       action: {
         label: WORDS.OPEN,
-        replayUnmasked: true,
         onPress: () => void forwardAndOpen(agent.id, started.port),
       },
     });

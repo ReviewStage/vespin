@@ -75,7 +75,6 @@ const RELATION_WRITE = {
   BLOCK_REMOVAL: {
     words: BLOCK_REMOVED_NOTE,
     glyph: UnlinkIcon,
-    unmasked: () => true,
     kind: ACT_KIND.TASKS_BLOCK,
     read: (_rows, removed) => removed,
     act: (send, { taskId, relation, otherId }) =>
@@ -101,7 +100,6 @@ const RELATION_WRITE = {
   PARENT_REMOVAL: {
     words: PARENT_REMOVED_NOTE,
     glyph: UnlinkIcon,
-    unmasked: () => true,
     kind: ACT_KIND.TASKS_SET_PARENT,
     read: (rows, { taskId }) => {
       const parentTaskId =
@@ -170,7 +168,6 @@ export function useTaskRelationWrites(): TaskRelationWrites {
 
       if (words === undefined) return;
       toastFailure({
-        replayUnmasked: true,
         words,
         surface,
         cause: answer,

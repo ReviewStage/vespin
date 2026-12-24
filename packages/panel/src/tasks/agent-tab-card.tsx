@@ -31,7 +31,7 @@ import {
 } from "@repo/ui";
 import type { Actor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   ACTOR_SIZE,
   ActorMark,
@@ -201,7 +201,7 @@ function RepositoryLine({ repository }: { repository: string }): React.JSX.Eleme
       glyph={
         <RepositoryPicture repository={repository} pictures={pictures} size={AVATAR_SIZE.MARK} />
       }
-      label={<ReplayMask>{repository}</ReplayMask>}
+      label={<ReplayPrivate>{repository}</ReplayPrivate>}
     />
   );
 }

@@ -37,6 +37,7 @@ import {
   VisuallyHidden,
 } from "@repo/ui";
 import { CircleCheckIcon, CircleSlashIcon, GLYPH } from "@repo/ui/icons";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { GOAL_EVENT, type GoalNotice } from "@repo/wire/ui-messages";
 import { createContext, memo, type ReactNode, useContext, useEffect, useState } from "react";
 import { PLAN_BODY_LAYOUT, Plan, PlanContent, PlanHeader, PlanIcon } from "../ai-elements/plan.js";
@@ -282,7 +283,7 @@ export function GoalNoticeView({ notice: stored }: { notice: GoalNotice }): Reac
   if (notice.look === GOAL_NOTICE_LOOK.TRAIL) {
     return (
       <NoteLine look={NOTE_LINE_LOOK.TRAIL} glyph={trailGlyph(notice.event)} data-goal-trail="">
-        {notice.words}
+        <ReplayPrivate>{notice.words}</ReplayPrivate>
       </NoteLine>
     );
   }
@@ -301,7 +302,9 @@ export function GoalNoticeView({ notice: stored }: { notice: GoalNotice }): Reac
           <span className="flex min-w-0 flex-1 items-baseline gap-tight-gap py-row-inset">
             <OneLine className="flex-none text-muted-foreground">{said}</OneLine>
             {body === null ? null : (
-              <OneLine className="agent-goal-preview min-w-0 flex-1">{body}</OneLine>
+              <OneLine className="agent-goal-preview min-w-0 flex-1">
+                <ReplayPrivate>{body}</ReplayPrivate>
+              </OneLine>
             )}
             {turn === undefined ? null : (
               <OneLine className="ms-auto flex-none ps-tight-gap text-muted-foreground">

@@ -32,7 +32,6 @@ import {
   Toolbar,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef } from "react";
 import { askAct } from "../act.js";
@@ -140,20 +139,12 @@ function DraftsHead({
   phoneStart: React.ReactNode;
 }): React.JSX.Element {
   if (room === SHELL_ROOM.NARROW) {
-    return (
-      <PhoneHead
-        place="drafts"
-        start={phoneStart}
-        title={DRAFTS_AND_SENT_WORDS}
-        titleReplayUnmasked
-        end={null}
-      />
-    );
+    return <PhoneHead place="drafts" start={phoneStart} title={DRAFTS_AND_SENT_WORDS} end={null} />;
   }
 
   return (
     <div className="flex-none">
-      <Toolbar title={DRAFTS_AND_SENT_WORDS} titleReplayUnmasked />
+      <Toolbar title={DRAFTS_AND_SENT_WORDS} />
     </div>
   );
 }
@@ -301,7 +292,7 @@ function DraftsList({
 
   if (drafts.length === 0) {
     return (
-      <EmptyState icon={<GLYPH.DRAFTS_AND_SENT />} title={WORDS.NO_DRAFTS} replayUnmasked>
+      <EmptyState icon={<GLYPH.DRAFTS_AND_SENT />} title={WORDS.NO_DRAFTS}>
         {WORDS.NO_DRAFTS_LINE}
       </EmptyState>
     );
@@ -405,16 +396,12 @@ export function DraftsPage({
             label={DRAFTS_AND_SENT_WORDS}
             subject={workspaceId}
             toolbar={<DraftsHead room={room} phoneStart={phoneStart} />}
-            filters={
-              <ReplayUnmask>
-                <DraftsTabs tab={tab} drafts={drafts} onTab={onTab} />
-              </ReplayUnmask>
-            }
+            filters={<DraftsTabs tab={tab} drafts={drafts} onTab={onTab} />}
             state={tab === DRAFTS_TAB.DRAFTS ? COLLECTION_STATE.READY : sentState(sent)}
             loadingLabel={WORDS.READING_SENT}
             skeleton={<SentListSkeleton />}
             empty={
-              <EmptyState icon={<GLYPH.DRAFTS_AND_SENT />} title={WORDS.NO_SENT} replayUnmasked>
+              <EmptyState icon={<GLYPH.DRAFTS_AND_SENT />} title={WORDS.NO_SENT}>
                 {WORDS.NO_SENT_LINE}
               </EmptyState>
             }

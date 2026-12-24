@@ -52,7 +52,6 @@ function selectionActs(
       label: status.label,
       ...(status.icon !== undefined && { icon: status.icon }),
       menu: [status.items],
-      replayUnmasked: true,
     },
     { ...commandHead(PANEL_COMMAND.DELETE_TASK), danger: true, onAct: doors.askDelete },
   ];
@@ -68,7 +67,6 @@ function deleteChosenQuestion(count: number): DialogQuestion {
     verb: `Permanently delete ${one ? TERM.TASK.one : TERM.TASK.many}`,
     running: "Deleting",
     loss: CONFIRM_LOSS.IRREVERSIBLE,
-    replayUnmasked: true,
   };
 }
 
@@ -215,7 +213,6 @@ export function chosenRowMenu(thing: string, chosen: ChosenRows, shown: boolean)
     thing,
     groups: selectionMenu(chosen.acts()),
     heading: countWords(chosen.count, chosen.noun),
-    replayUnmasked: true,
     shown,
   };
 }

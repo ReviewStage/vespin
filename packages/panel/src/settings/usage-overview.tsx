@@ -30,7 +30,7 @@ import {
   SettingsSection,
 } from "@repo/ui";
 import { formatTrendMove } from "@repo/ui/admin-format";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { AdminSection, STAT_LAYOUT, StatCards, type StatSpec } from "../admin/charts/stat-card.js";
@@ -294,9 +294,9 @@ function OverviewTiles({
 }): React.JSX.Element {
   return (
     <AdminSection {...settingsSectionHead(SECTION.USAGE_OVERVIEW)} action={action}>
-      <ReplayMask>
+      <ReplayPrivate>
         <StatCards layout={STAT_LAYOUT.GRID} stats={OVERVIEW_STATS} data={overview} />
-      </ReplayMask>
+      </ReplayPrivate>
     </AdminSection>
   );
 }
@@ -463,15 +463,15 @@ function TokensByDay({
   const emptyWords: ReactNode = isFilteredEmpty ? (
     isSandbox ? (
       <>
-        No cloud sandbox hours for <ReplayMask>{memberName}</ReplayMask> in these days.
+        No cloud sandbox hours for <ReplayPrivate>{memberName}</ReplayPrivate> in these days.
       </>
     ) : memberName !== undefined && providerName !== undefined ? (
       <>
-        No {providerName} usage for <ReplayMask>{memberName}</ReplayMask> in these days.
+        No {providerName} usage for <ReplayPrivate>{memberName}</ReplayPrivate> in these days.
       </>
     ) : memberName !== undefined ? (
       <>
-        No usage for <ReplayMask>{memberName}</ReplayMask> in these days.
+        No usage for <ReplayPrivate>{memberName}</ReplayPrivate> in these days.
       </>
     ) : (
       `No ${providerName} usage in these days.`
@@ -602,9 +602,9 @@ function MemberTiles({
   const overview = useOverview(workspaceId, range, answer, manages, userId, undefined);
 
   return (
-    <ReplayMask>
+    <ReplayPrivate>
       <StatCards layout={STAT_LAYOUT.GRID} stats={OVERVIEW_STATS} data={overview} />
-    </ReplayMask>
+    </ReplayPrivate>
   );
 }
 

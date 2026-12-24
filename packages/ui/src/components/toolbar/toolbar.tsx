@@ -2,7 +2,7 @@ import { Predicate } from "effect";
 import { type ReactNode, type Ref, type RefObject, useLayoutEffect, useRef } from "react";
 import { NotFoundIcon } from "../../icons/lucide-glyphs.js";
 import { said } from "../../said.js";
-import { ReplayMask, ReplayWords } from "../../session-replay-marks.js";
+import { ReplayPrivate, ReplayWords } from "../../session-replay-marks.js";
 import { type TitleSeat, useWrapWhenCut } from "../../use-wrap-when-cut.js";
 import { BREADCRUMBS_VARIANT, Breadcrumbs } from "../breadcrumbs/breadcrumbs.js";
 import type { Crumb } from "../breadcrumbs/crumb.js";
@@ -84,6 +84,7 @@ const HEADING_SEAT: TitleSeat = {
 
 export interface ToolbarPlace {
   readonly label: string;
+  readonly labelReplayMasked?: boolean | undefined;
   readonly icon?: ReactNode;
   readonly onPress: () => void;
 }
@@ -122,8 +123,7 @@ export interface ToolbarProps {
   readonly titlePress?: ToolbarTitlePress | undefined;
   readonly titleMenu?: ToolbarTitleMenu | undefined;
   readonly titleEdit?: ToolbarTitleEdit | undefined;
-  readonly titleReplayUnmasked?: boolean | undefined;
-  readonly titleReplayPrivate?: boolean | undefined;
+  readonly titleReplayMasked?: boolean | undefined;
   readonly trail?: readonly ToolbarPlace[] | undefined;
   readonly pickUp?: ToolbarPickUp | undefined;
   readonly detail?: ReactNode;
@@ -141,16 +141,14 @@ export interface ToolbarProps {
 
 function ToolbarTitle({
   title,
-  unmasked,
-  privately,
+  masked,
   press,
   menu,
   edit,
   within,
 }: {
   title: ReactNode;
-  unmasked: boolean;
-  privately: boolean;
+  masked: boolean;
   press?: ToolbarTitlePress | undefined;
   menu?: ToolbarTitleMenu | undefined;
   edit?: ToolbarTitleEdit | undefined;
@@ -160,7 +158,7 @@ function ToolbarTitle({
 
   if (edit !== undefined) {
     const field = (
-      <ReplayWords unmasked={unmasked} privately={privately}>
+      <ReplayWords masked={masked}>
         <InlineEdit
           value={title}
           label={edit.label}
@@ -201,9 +199,7 @@ function ToolbarTitle({
           >
             {press.icon}
             <OneLine className="min-w-0" words={title}>
-              <ReplayWords unmasked={unmasked} privately={privately}>
-                {title}
-              </ReplayWords>
+              <ReplayWords masked={masked}>{title}</ReplayWords>
             </OneLine>
           </button>
         </Tooltip>
@@ -213,9 +209,7 @@ function ToolbarTitle({
 
   return (
     <OneLine as={ONE_LINE_ELEMENT.H1} hint={wholeWordsHint(title)} className={TITLE} words={title}>
-      <ReplayWords unmasked={unmasked} privately={privately}>
-        {title}
-      </ReplayWords>
+      <ReplayWords masked={masked}>{title}</ReplayWords>
     </OneLine>
   );
 }
@@ -261,23 +255,32 @@ function placeCrumb(place: ToolbarPlace): Crumb {
   const onPress = () => place.onPress();
 
   return place.icon === undefined
-    ? { label: place.label, onPress }
-    : { label: place.label, icon: place.icon, onPress };
+    ? { label: place.label, labelReplayMasked: place.labelReplayMasked, onPress }
+    : {
+        label: place.label,
+        labelReplayMasked: place.labelReplayMasked,
+        icon: place.icon,
+        onPress,
+      };
 }
 
 function ToolbarTrail({
   trail,
   title,
+  masked,
   shown,
   end,
 }: {
   trail: readonly ToolbarPlace[];
   title: string;
+  masked: boolean;
   shown?: boolean | undefined;
   end?: ReactNode;
 }): React.JSX.Element {
   const own: Crumb[] =
-    title === "" || end !== undefined ? [] : [{ label: title, current: true, shown }];
+    title === "" || end !== undefined
+      ? []
+      : [{ label: title, labelReplayMasked: masked, current: true, shown }];
 
   return (
     <Breadcrumbs
@@ -297,7 +300,7 @@ function ToolbarPickedUp({ pickUp }: { pickUp: ToolbarPickUp }): React.JSX.Eleme
       aria-hidden={pickUp.shown ? undefined : "true"}
     >
       <OneLine hint={pickUp.shown ? wholeWordsHint(pickUp.name) : undefined} className={TITLE}>
-        {pickUp.name}
+        <ReplayPrivate>{pickUp.name}</ReplayPrivate>
       </OneLine>
     </span>
   );
@@ -311,8 +314,7 @@ export function Toolbar({
   titlePress,
   titleMenu,
   titleEdit,
-  titleReplayUnmasked = false,
-  titleReplayPrivate = false,
+  titleReplayMasked = false,
   trail,
   pickUp,
   detail,
@@ -382,41 +384,34 @@ export function Toolbar({
           crumbs={crumbs}
         >
           {crumbs && Predicate.isString(title) && title !== "" ? (
-            <ReplayMask>
-              <ToolbarTrail
-                trail={trail}
-                title={title}
-                end={
-                  titlePress === undefined ? undefined : (
-                    <ToolbarTitle
-                      title={title}
-                      unmasked={titleReplayUnmasked}
-                      privately={titleReplayPrivate}
-                      press={titlePress}
-                      menu={titleMenu}
-                    />
-                  )
-                }
-              />
-            </ReplayMask>
+            <ToolbarTrail
+              trail={trail}
+              title={title}
+              masked={titleReplayMasked}
+              end={
+                titlePress === undefined ? undefined : (
+                  <ToolbarTitle
+                    title={title}
+                    masked={titleReplayMasked}
+                    press={titlePress}
+                    menu={titleMenu}
+                  />
+                )
+              }
+            />
           ) : crumbs && !said(title) && pickUp !== undefined ? (
-            <ReplayMask>
-              <ToolbarTrail trail={trail} title={pickUp.name} shown={pickUp.shown} />
-            </ReplayMask>
+            <ToolbarTrail trail={trail} title={pickUp.name} masked shown={pickUp.shown} />
           ) : said(title) ? (
             <ToolbarTitle
               title={title}
-              unmasked={titleReplayUnmasked}
-              privately={titleReplayPrivate}
+              masked={titleReplayMasked}
               press={titlePress}
               menu={titleMenu}
               edit={edit}
               within={within}
             />
           ) : pickUp !== undefined && pickUp.name !== "" ? (
-            <ReplayMask>
-              <ToolbarPickedUp pickUp={pickUp} />
-            </ReplayMask>
+            <ToolbarPickedUp pickUp={pickUp} />
           ) : null}
         </TitleMenu>
         {said(titleEnd) ? <span className={TITLE_MARK}>{titleEnd}</span> : null}
@@ -432,23 +427,14 @@ export function NotFound({
   thing,
   bar,
   action,
-  replayUnmasked = false,
 }: {
   thing: NotFoundThing;
   bar?: ToolbarProps | undefined;
   action?: EmptyStateAction | undefined;
-  replayUnmasked?: boolean | undefined;
 }): React.JSX.Element {
   const state = (
-    <EmptyState
-      icon={<NotFoundIcon />}
-      title={NOT_FOUND_TITLE}
-      action={action}
-      replayUnmasked={replayUnmasked}
-    >
-      <ReplayWords unmasked={replayUnmasked}>
-        {`This ${thing} doesn't exist, or you don't have access to it.`}
-      </ReplayWords>
+    <EmptyState icon={<NotFoundIcon />} title={NOT_FOUND_TITLE} action={action}>
+      {`This ${thing} doesn't exist, or you don't have access to it.`}
     </EmptyState>
   );
 

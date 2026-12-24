@@ -4,7 +4,7 @@ import { useId, useImperativeHandle, useLayoutEffect, useRef } from "react";
 import { cn } from "../../cn.js";
 import { CheckIcon, ChevronRightIcon } from "../../icons/lucide-glyphs.js";
 import { offsetWithin } from "../../offset-within.js";
-import { REPLAY_MASKED, ReplayWords } from "../../session-replay-marks.js";
+import { REPLAY_PRIVATE, ReplayWords } from "../../session-replay-marks.js";
 import {
   COMBOBOX_EMPTY,
   COMBOBOX_HEADING,
@@ -83,7 +83,7 @@ export interface ComboboxOptionMore {
 
 export interface ComboboxGroup {
   readonly label?: string | undefined;
-  readonly replayUnmasked?: boolean | undefined;
+  readonly labelReplayMasked?: boolean | undefined;
   readonly options: readonly ComboboxOption[];
 }
 
@@ -114,10 +114,14 @@ export function ComboboxOptionItem({
       {...place}
       {...engine}
       onClick={option.disabled === true ? undefined : engine.onClick}
-      {...(option.replayMasked === true ? REPLAY_MASKED : undefined)}
       data-row-menu={more === undefined ? undefined : ""}
       data-menu-open={more?.expanded === true ? "true" : undefined}
-      className={cn("ui-combobox-option", COMBOBOX_ITEM, under && COMBOBOX_ITEM_TALL)}
+      className={cn(
+        "ui-combobox-option",
+        COMBOBOX_ITEM,
+        under && COMBOBOX_ITEM_TALL,
+        option.replayMasked === true && REPLAY_PRIVATE,
+      )}
       style={place?.style}
     >
       {option.lead === undefined ? null : (
@@ -435,7 +439,7 @@ export function ComboboxList({
                   className={cn("ui-combobox-heading", COMBOBOX_HEADING)}
                   aria-hidden="true"
                 >
-                  <ReplayWords unmasked={group.replayUnmasked}>{group.label}</ReplayWords>
+                  <ReplayWords masked={group.labelReplayMasked}>{group.label}</ReplayWords>
                 </Text>
               ) : null}
               {rows}

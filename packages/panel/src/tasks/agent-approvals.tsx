@@ -56,7 +56,6 @@ import {
   STATUS_TONE,
 } from "@repo/ui";
 import type { ShownError } from "@repo/ui/reported-failure";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { TOOL_PART_STATE } from "@repo/wire/ui-messages";
 
 import { Predicate } from "effect";
@@ -155,7 +154,6 @@ export function useAgentPermissionMode(input: {
     const write = writes.current;
     setNote(undefined);
     showToast({
-      replayUnmasked: true,
       words: `${PERMISSION_MODE_LABEL[next]}. ${MODE_APPLIES}`,
       tone: STATUS_TONE.COMPLETE,
       glyph: MODE_GLYPH[next],
@@ -417,7 +415,7 @@ function DenyNoteBox({ busy, maxLength, onDeny, onCancel }: DenyNoteDoors): Reac
       className="comment-field approval-deny-note"
       beforeSend={
         <Button variant={BUTTON_VARIANT.QUIET} disabled={busy} onClick={onCancel}>
-          <ReplayUnmask>{DENY_NOTE_WORDS.CANCEL}</ReplayUnmask>
+          {DENY_NOTE_WORDS.CANCEL}
         </Button>
       }
       send={{

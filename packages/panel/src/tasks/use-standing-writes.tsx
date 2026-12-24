@@ -181,7 +181,6 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
     sendStatuses(asked, stopAgents).then(({ landed, refused, cause }) => {
       if (landed.length === 0) {
         toast({
-          replayUnmasked: true,
           words: settleFailedNote(status, refused),
           tone: STATUS_TONE.DANGER,
           failure: { surface: FAILURE_SURFACE.TASK_SETTLE, cause },
@@ -362,7 +361,6 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
           ...(held?.words ?? NO_WORDS),
           running: held?.running ?? RUNNING.STOPPING,
           loss: CONFIRM_LOSS.IRREVERSIBLE,
-          replayUnmasked: true,
           bodyReplayMasked: held?.bodyMasked === true,
         }}
       />

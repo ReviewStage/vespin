@@ -29,7 +29,6 @@ import {
   useSecond,
 } from "@repo/ui";
 import { GLYPH, ICON_SIZE } from "@repo/ui/icons";
-import { ReplayWords } from "@repo/ui/session-replay-marks";
 import {
   hashKey,
   type QueryClient,
@@ -391,6 +390,7 @@ export function NewTaskRunsOnChip({
           ? RUNS_ON_WORDS.CLOUD
           : offerStateWords(device, book, machineName(device, devices, thisMac))
       }
+      valueReplayMasked={device !== undefined}
       valueIcon={device === undefined ? <GLYPH.CLOUD /> : <DeviceGlyph device={device} />}
       iconOnly={narrow}
       rows={runsOnRows(devices, book, thisMac)}
@@ -430,9 +430,7 @@ export function RunsOnPlace({
       <GlyphSlot size={ICON_SIZE.SMALL}>
         {cloud ? <GLYPH.CLOUD /> : <DeviceGlyph device={device} />}
       </GlyphSlot>
-      <span>
-        <ReplayWords unmasked={cloud || mac === undefined}>{words}</ReplayWords>
-      </span>
+      <span>{words}</span>
     </Inline>
   );
 }

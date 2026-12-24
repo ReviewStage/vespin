@@ -69,7 +69,6 @@ const DELETE_QUESTION: DialogQuestion = {
   verb: QUEUE_DELETE_QUESTION.VERB,
   running: "Deleting",
   loss: CONFIRM_LOSS.IRREVERSIBLE,
-  replayUnmasked: true,
 };
 
 export const AgentQueueDock = memo(function AgentQueueDock({

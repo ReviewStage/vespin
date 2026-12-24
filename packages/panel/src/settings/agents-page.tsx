@@ -187,7 +187,6 @@ function DefaultRows({
       <PickerRow
         replayUnmasked
         label="Model"
-        labelReplayUnmasked
         detail={note}
         saves={modelWrite.savedAt}
         error={refusalShown(modelWrite.refusal, FAILURE_SURFACE.SETTING_WRITE)}
@@ -234,7 +233,6 @@ function DefaultRows({
       ) : (
         <SwitchRow
           label={FAST_WORD}
-          labelReplayUnmasked
           detail={
             fastNote === undefined ? undefined : (
               <>

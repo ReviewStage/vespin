@@ -4,8 +4,14 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test } from "vitest";
 import { neverBusyAct } from "../../confirm-state.js";
+import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import { KeptPane } from "../kept-pane/kept-pane.js";
-import { CONFIRM_LOSS, ConfirmDialog, useConfirmDialog } from "./confirm-dialog.js";
+import {
+  CONFIRM_LOSS,
+  ConfirmDialog,
+  type DialogQuestion,
+  useConfirmDialog,
+} from "./confirm-dialog.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -39,7 +45,13 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function Asked({ subjectKey }: { subjectKey?: string }): React.JSX.Element {
+function Asked({
+  subjectKey,
+  question = QUESTION,
+}: {
+  subjectKey?: string;
+  question?: DialogQuestion;
+}): React.JSX.Element {
   const confirm = useConfirmDialog(
     { subject: true, subjectKey, surfaceOpen: true },
     neverBusyAct(() => undefined),
@@ -48,7 +60,7 @@ function Asked({ subjectKey }: { subjectKey?: string }): React.JSX.Element {
 
   ask = confirm.ask;
 
-  return createElement(ConfirmDialog, { open: true, confirm, question: QUESTION });
+  return createElement(ConfirmDialog, { open: true, confirm, question });
 }
 
 function dialogOpen(): boolean {
@@ -85,4 +97,26 @@ test("a confirm asked about one subject closes when its surface moves to another
 
   draw("task-a");
   expect(dialogOpen()).toBe(false);
+});
+
+test("a question naming a workspace masks the name in its title and its button in session replay", () => {
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+
+  const question = {
+    ...QUESTION,
+    title: "Leave Acme?",
+    verb: "Leave Acme",
+    titleReplayMasked: true,
+    verbReplayMasked: true,
+  };
+
+  act(() => root?.render(createElement(Asked, { question })));
+  act(() => ask?.());
+
+  const dialog = document.querySelector('[role="alertdialog"], [role="dialog"]');
+  expect(dialog?.textContent).toContain("Leave Acme");
+
+  for (const masked of dialog?.querySelectorAll(`.${REPLAY_PRIVATE}`) ?? []) masked.remove();
+  expect(dialog?.textContent).toContain("Cancel");
+  expect(dialog?.textContent).not.toContain("Acme");
 });

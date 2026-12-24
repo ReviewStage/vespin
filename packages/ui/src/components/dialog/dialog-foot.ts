@@ -7,8 +7,6 @@ export const DIALOG_FOOT =
 export const DIALOG_ANSWERS =
   "ml-auto flex shrink-0 gap-dialog-action-gap [&>.ui-button]:min-w-dialog-action";
 
-export const DialogReplayUnmasked = createContext(false);
-
 export interface DialogChordAct {
   current: { readonly chord: ShortcutChord; readonly press: () => void } | undefined;
 }

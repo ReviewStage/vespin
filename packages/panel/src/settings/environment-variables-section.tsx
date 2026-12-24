@@ -84,7 +84,7 @@ import {
   GLYPH,
   SlidersHorizontalIcon,
 } from "@repo/ui/icons";
-import { ReplayMask, ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { Schema } from "effect";
@@ -185,7 +185,6 @@ function showSaved(words: string): void {
     words,
     tone: STATUS_TONE.COMPLETE,
     subject: SAVED_TOAST,
-    replayUnmasked: true,
   });
 }
 
@@ -490,8 +489,7 @@ function VariableRow({
               verb: WORDS.MAKE_SECRET,
               running: "Saving",
               loss: CONFIRM_LOSS.IRREVERSIBLE,
-              replayUnmasked: true,
-              titleReplayPrivate: true,
+              titleReplayMasked: true,
             }}
           />
           <ConfirmDialog
@@ -502,8 +500,7 @@ function VariableRow({
               verb: VARIABLE_WORDS.DELETE,
               running: "Deleting",
               loss: CONFIRM_LOSS.IRREVERSIBLE,
-              replayUnmasked: true,
-              titleReplayPrivate: true,
+              titleReplayMasked: true,
             }}
           />
         </>
@@ -556,8 +553,7 @@ function useEditDialog(
       open={form.open}
       size={DIALOG_SIZE.CONFIRM}
       title={`Edit ${variable.name}`}
-      replayUnmasked
-      titleReplayPrivate
+      titleReplayMasked
       initialFocus={multiline ? lines : line}
       busy={form.settling}
       refused={form.refusal !== undefined}
@@ -585,7 +581,7 @@ function useEditDialog(
         ) : (
           <FormField label="Value" error={replayMaskedError(form.refusal)}>
             {(control) => (
-              <ReplayMask>
+              <ReplayPrivate>
                 {multiline ? (
                   <TextArea
                     ref={lines}
@@ -611,7 +607,7 @@ function useEditDialog(
                     onEnter={form.submit}
                   />
                 )}
-              </ReplayMask>
+              </ReplayPrivate>
             )}
           </FormField>
         )}
@@ -740,7 +736,6 @@ function useAddDialog(
       open={form.open}
       size={DIALOG_SIZE.WIDE}
       title={WORDS.ADD}
-      replayUnmasked
       initialFocus={firstName}
       busy={form.settling}
       refused={form.refusal !== undefined}
@@ -793,7 +788,7 @@ function useAddDialog(
             {writes.words[KIND_SHOWN[kind].detail]}
           </Text>
         </Stack>
-        <ReplayMask>
+        <ReplayPrivate>
           <NameValueRows
             rows={rows}
             secret={secret}
@@ -805,7 +800,7 @@ function useAddDialog(
             onRemove={(key) => setDrafts((now) => now.filter((draft) => draft.key !== key))}
             onPasteLines={spread}
           />
-        </ReplayMask>
+        </ReplayPrivate>
         <div>
           <Button
             variant={BUTTON_VARIANT.OUTLINE}
@@ -855,7 +850,6 @@ function ViewOptions({
           menu={menu.drawn}
           heading={WORDS.ORDER_BY}
           groups={[rows]}
-          replayUnmasked
           onClose={menu.close}
         />
       )}

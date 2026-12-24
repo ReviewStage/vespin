@@ -39,7 +39,6 @@ import {
   DialogChordContext,
   type DialogFoot,
   DialogFootContext,
-  DialogReplayUnmasked,
   type FootClaim,
 } from "./dialog-foot.js";
 import { useHeldFocus } from "./held-focus.js";
@@ -167,9 +166,7 @@ function DialogHead({
   title,
   subtitle,
   closeLabel,
-  replayUnmasked,
   titleReplayMasked,
-  titleReplayPrivate,
   onClose,
 }: {
   titleId: string;
@@ -177,20 +174,12 @@ function DialogHead({
   title: string;
   subtitle: string | undefined;
   closeLabel: string | undefined;
-  replayUnmasked: boolean;
   titleReplayMasked: boolean;
-  titleReplayPrivate: boolean;
   onClose: () => void;
 }): React.JSX.Element {
   const words = (
     <Text variant={TEXT_VARIANT.DIALOG} as={TEXT_ELEMENT.H2} id={titleId}>
-      <ReplayWords
-        unmasked={replayUnmasked}
-        masked={titleReplayMasked}
-        privately={titleReplayPrivate}
-      >
-        {title}
-      </ReplayWords>
+      <ReplayWords masked={titleReplayMasked}>{title}</ReplayWords>
     </Text>
   );
 
@@ -202,7 +191,7 @@ function DialogHead({
         {words}
         {subtitle === undefined ? null : (
           <Text id={subtitleId} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-            <ReplayWords unmasked={replayUnmasked}>{subtitle}</ReplayWords>
+            {subtitle}
           </Text>
         )}
       </div>
@@ -219,17 +208,13 @@ function PageSheetHead({
   titleId,
   title,
   closeLabel,
-  replayUnmasked,
   titleReplayMasked,
-  titleReplayPrivate,
   onClose,
 }: {
   titleId: string;
   title: string;
   closeLabel: string | undefined;
-  replayUnmasked: boolean;
   titleReplayMasked: boolean;
-  titleReplayPrivate: boolean;
   onClose: () => void;
 }): React.JSX.Element {
   return (
@@ -240,13 +225,7 @@ function PageSheetHead({
         )}
       </span>
       <Text variant={TEXT_VARIANT.DIALOG} as={TEXT_ELEMENT.H2} id={titleId} truncate>
-        <ReplayWords
-          unmasked={replayUnmasked}
-          masked={titleReplayMasked}
-          privately={titleReplayPrivate}
-        >
-          {title}
-        </ReplayWords>
+        <ReplayWords masked={titleReplayMasked}>{title}</ReplayWords>
       </Text>
     </div>
   );
@@ -276,9 +255,7 @@ export type DialogProps = DialogName & {
   role?: DialogRole | undefined;
   size?: DialogSize | undefined;
   describedBy?: string | undefined;
-  replayUnmasked?: boolean | undefined;
   titleReplayMasked?: boolean | undefined;
-  titleReplayPrivate?: boolean | undefined;
   busy?: boolean | undefined;
   refused?: boolean | undefined;
   holding?: boolean | undefined;
@@ -468,9 +445,7 @@ export function Dialog({
   closeLabel,
   labelledBy,
   describedBy,
-  replayUnmasked = false,
   titleReplayMasked = false,
-  titleReplayPrivate = false,
   busy = false,
   refused = false,
   holding = false,
@@ -652,9 +627,7 @@ export function Dialog({
             titleId={titleId}
             title={title}
             closeLabel={closeLabel}
-            replayUnmasked={replayUnmasked}
             titleReplayMasked={titleReplayMasked}
-            titleReplayPrivate={titleReplayPrivate}
             onClose={dismiss}
           />
         ) : (
@@ -664,9 +637,7 @@ export function Dialog({
             title={title}
             subtitle={subtitle}
             closeLabel={closeLabel}
-            replayUnmasked={replayUnmasked}
             titleReplayMasked={titleReplayMasked}
-            titleReplayPrivate={titleReplayPrivate}
             onClose={dismiss}
           />
         )}
@@ -676,17 +647,13 @@ export function Dialog({
           className={MIDDLE}
           inert={claimed !== undefined}
         >
-          <DialogFootContext value={foot}>
-            <ReplayWords unmasked={replayUnmasked}>{children}</ReplayWords>
-          </DialogFootContext>
+          <DialogFootContext value={foot}>{children}</DialogFootContext>
         </div>
         {claimed !== undefined || (actions === undefined && actionsStart === undefined) ? null : (
           <div className={DIALOG_FOOT}>
             {actionsStart}
             <div className={DIALOG_ANSWERS}>
-              <DialogReplayUnmasked value={replayUnmasked}>
-                <DialogChordContext value={chordAct}>{actions}</DialogChordContext>
-              </DialogReplayUnmasked>
+              <DialogChordContext value={chordAct}>{actions}</DialogChordContext>
             </div>
           </div>
         )}

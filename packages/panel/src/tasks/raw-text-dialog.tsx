@@ -168,7 +168,6 @@ function RawTextDialog({
       open
       title={RAW_TEXT_WORDS.TITLE}
       size={DIALOG_SIZE.WIDE}
-      replayUnmasked
       onDismiss={onDismiss}
       actions={<DialogActions onDone={onDismiss} />}
     >

@@ -83,7 +83,7 @@ import {
   UserIcon,
   UserPenIcon,
 } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { VirtualRowMeasurements } from "@repo/ui/virtual-rows";
 import { repositoryParts } from "@repo/wire";
 import type { Store } from "@tanstack/react-store";
@@ -132,7 +132,7 @@ export function collectionState(tasks: TasksControl, empty: boolean): Collection
 
 export function TasksEmpty({ icon }: { icon: ReactNode }): React.JSX.Element {
   return (
-    <EmptyState icon={icon} title={noneYetWords(TERM.TASK)} replayUnmasked>
+    <EmptyState icon={icon} title={noneYetWords(TERM.TASK)}>
       {CHIEF_OF_STAFF_WORDS.ASK_TO_START}
     </EmptyState>
   );
@@ -480,7 +480,11 @@ function filterEntries(
         key: value ?? undefined,
         label: label ?? words,
         icon:
-          PERSON_FIELDS.includes(field) && value !== null ? <ReplayMask>{icon}</ReplayMask> : icon,
+          PERSON_FIELDS.includes(field) && value !== null ? (
+            <ReplayPrivate>{icon}</ReplayPrivate>
+          ) : (
+            icon
+          ),
         ...(detail !== undefined && { detail, detailPlace: MENU_DETAIL.BESIDE }),
         card,
         checked: kept.includes(value),
@@ -499,7 +503,6 @@ function filterEntries(
         noMatch: noMatchWords(person ? TERM.MEMBER : TERM.REPOSITORY),
         actions: values,
         note: person ? memberReadNote(reader) : undefined,
-        replayUnmasked: true,
       });
     }
 
@@ -561,7 +564,6 @@ export function TasksFilterButton({
         <ActionMenu
           label={FILTER}
           menu={menu.drawn}
-          replayUnmasked
           groups={filterEntries(tasks, filter, onFilter, shared, reader, managers, pictures)}
           onClose={menu.close}
         />
@@ -584,7 +586,7 @@ function ChipValues({ values }: { values: readonly ChipValue[] }): React.JSX.Ele
       {values.slice(0, CHIP_VALUES).map((each, at) => (
         <Fragment key={String(each.value)}>
           {at === 0 ? null : ", "}
-          {each.masked ? <ReplayMask>{each.words}</ReplayMask> : each.words}
+          {each.masked ? <ReplayPrivate>{each.words}</ReplayPrivate> : each.words}
         </Fragment>
       ))}
       {more > 0 ? ` +${more}` : null}

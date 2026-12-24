@@ -5,7 +5,7 @@ import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
-import { showsInReplay } from "../../session-replay-marks.js";
+import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import { IconButton } from "../button/button.js";
 import { Tooltip } from "./hint.js";
 
@@ -68,7 +68,8 @@ test("a hint of fixed product copy shows its words and shortcut in a replay", ()
   const pill = hover(onlyButton());
 
   expect(pill.textContent).toContain("New task");
-  expect(showsInReplay(pill)).toBe(true);
+  expect(pill.querySelector(`.${REPLAY_PRIVATE}`)).toBeNull();
+  expect(pill.closest(`.${REPLAY_PRIVATE}`)).toBeNull();
 });
 
 test("a hint that is not marked fixed copy keeps its words masked in a replay, on its pill and in its spoken words", () => {
@@ -83,7 +84,7 @@ test("a hint that is not marked fixed copy keeps its words masked in a replay, o
   const spoken = document.getElementById(control.getAttribute("aria-describedby") ?? "");
 
   expect(pill.textContent).toBe("Ada Lovelace's launch plan");
-  expect(showsInReplay(pill)).toBe(false);
+  expect(pill.querySelector(`.${REPLAY_PRIVATE}`)?.textContent).toBe("Ada Lovelace's launch plan");
   expect(spoken?.textContent).toBe("Ada Lovelace's launch plan");
-  expect(showsInReplay(spoken)).toBe(false);
+  expect(spoken?.closest(`.${REPLAY_PRIVATE}`)).not.toBeNull();
 });

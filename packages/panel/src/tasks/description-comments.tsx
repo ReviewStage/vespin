@@ -138,7 +138,7 @@ import {
   MessageSquarePlusIcon,
   RotateCcwIcon,
 } from "@repo/ui/icons";
-import { ReplayPrivate, ReplayUnmask, writeWithheldSheet } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate, writeWithheldSheet } from "@repo/ui/session-replay-marks";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { VIRTUAL_ROWS_ANCHOR, VirtualRows, type VirtualRowsHandle } from "@repo/ui/virtual-rows";
 import { useSelector } from "@tanstack/react-store";
@@ -599,7 +599,6 @@ const DELETE_QUESTION: DialogQuestion = {
   verb: "Delete comment",
   running: "Deleting",
   loss: CONFIRM_LOSS.IRREVERSIBLE,
-  replayUnmasked: true,
 };
 
 const DELETE_THREAD_QUESTION: DialogQuestion = {
@@ -608,7 +607,6 @@ const DELETE_THREAD_QUESTION: DialogQuestion = {
   verb: "Delete thread",
   running: "Deleting",
   loss: CONFIRM_LOSS.IRREVERSIBLE,
-  replayUnmasked: true,
 };
 
 const DISCARD_QUESTION: DialogQuestion = {
@@ -617,7 +615,6 @@ const DISCARD_QUESTION: DialogQuestion = {
   verb: "Discard comment",
   running: "Discarding",
   loss: CONFIRM_LOSS.IRREVERSIBLE,
-  replayUnmasked: true,
 };
 
 const DISCARD_MANY_QUESTION: DialogQuestion = {
@@ -626,7 +623,6 @@ const DISCARD_MANY_QUESTION: DialogQuestion = {
   verb: "Discard comments",
   running: "Discarding",
   loss: CONFIRM_LOSS.IRREVERSIBLE,
-  replayUnmasked: true,
 };
 
 function CommentEdited({
@@ -888,15 +884,13 @@ function CommentEntry({
         }
       >
         {editing === undefined ? (
-          <>
-            <WordsDatesContext value={dates}>
-              <PostedComment
-                taskId={doors.control.taskId}
-                files={entry.files ?? NO_FILES}
-                words={shown}
-              />
-            </WordsDatesContext>
-          </>
+          <WordsDatesContext value={dates}>
+            <PostedComment
+              taskId={doors.control.taskId}
+              files={entry.files ?? NO_FILES}
+              words={shown}
+            />
+          </WordsDatesContext>
         ) : (
           <CommentEditField
             kept={{ taskId: doors.control.taskId, files: entry.files ?? NO_FILES }}
@@ -991,7 +985,7 @@ function CommentEditField({
       data-variant={REPLY_VARIANT.EDIT}
       beforeSend={
         <Button variant={BUTTON_VARIANT.QUIET} onClick={onCancel}>
-          <ReplayUnmask>{COMMENT_WORDS.CANCEL}</ReplayUnmask>
+          {COMMENT_WORDS.CANCEL}
         </Button>
       }
       send={{ label: COMMENT_WORDS.SAVE, empty: false, held: box.files.reading }}
@@ -1275,7 +1269,7 @@ function ReplyField({
   const other =
     review === undefined || holds ? undefined : (
       <Button disabled={words.trim() === "" || files.reading || unsent.length > 0} onClick={hold}>
-        <ReplayUnmask>{PAGE_REVIEW_WORDS.START}</ReplayUnmask>
+        {PAGE_REVIEW_WORDS.START}
       </Button>
     );
 
@@ -1322,15 +1316,12 @@ function ReplyField({
               })}
               also={
                 <TextButton tone={TEXT_BUTTON_TONE.QUIET} onClick={discard.ask}>
-                  <ReplayUnmask>{COMMENT_WORDS.DISCARD}</ReplayUnmask>
+                  {COMMENT_WORDS.DISCARD}
                 </TextButton>
               }
             >
-              {failure ?? (
-                <ReplayUnmask>
-                  {unsent.length === 1 ? COMMENT_WORDS.NOT_SENT : COMMENT_WORDS.NOT_SENT_MANY}
-                </ReplayUnmask>
-              )}
+              {failure ??
+                (unsent.length === 1 ? COMMENT_WORDS.NOT_SENT : COMMENT_WORDS.NOT_SENT_MANY)}
             </ErrorState>
             <ConfirmDialog
               open
@@ -1411,7 +1402,7 @@ function GoneQuote({
     <>
       <div className="comment-gone">
         <TrashIcon />
-        <ReplayUnmask>{COMMENT_WORDS.GONE}</ReplayUnmask>
+        {COMMENT_WORDS.GONE}
       </div>
       <ThreadQuote thread={thread} gone onShowWords={onShowWords} />
     </>
@@ -1665,9 +1656,7 @@ function ThreadCard({
           }}
         >
           {replies.length === 0 ? (
-            <VisuallyHidden>
-              <ReplayUnmask>{COMMENT_WORDS.OPEN_THREAD}</ReplayUnmask>
-            </VisuallyHidden>
+            <VisuallyHidden>{COMMENT_WORDS.OPEN_THREAD}</VisuallyHidden>
           ) : (
             <span className="mt-list-gap mr-0 mb-0 ml-comment-indent flex items-center gap-item-gap text-caption-inline text-muted-foreground">
               <span className="inline-flex">
@@ -1675,7 +1664,7 @@ function ThreadCard({
                   <WriterMark key={JSON.stringify(writer)} writer={writer} agents={doors.agents} />
                 ))}
               </span>
-              <ReplayUnmask>{countWords(replies.length, TERM.REPLY)}</ReplayUnmask>
+              {countWords(replies.length, TERM.REPLY)}
               <span className="comment-time">
                 {" · "}
                 <Time at={replies.at(-1)?.at ?? thread.updatedAt} now={now} />
@@ -2732,7 +2721,7 @@ export function DescriptionCommentLayer({
             fixedCopy
           >
             <Button keepFocus icon={<MessageSquarePlusIcon />} onClick={bubble.start}>
-              <ReplayUnmask>{COMMENT_WORDS.COMMENT}</ReplayUnmask>
+              {COMMENT_WORDS.COMMENT}
             </Button>
           </Tooltip>
         </MenuSurface>
@@ -3033,21 +3022,17 @@ function ThreadList({
         data-flush={flush === true ? "" : undefined}
       >
         {control.failed ? (
-          <ReplayUnmask>
-            <ErrorState
-              failure={unreadShown(FAILURE_SURFACE.DESCRIPTION_COMMENTS_READ)}
-              placement={ERROR_STATE_PLACEMENT.CENTERED}
-              onRetry={control.onRetry}
-            >
-              Couldn't load the comments.
-            </ErrorState>
-          </ReplayUnmask>
+          <ErrorState
+            failure={unreadShown(FAILURE_SURFACE.DESCRIPTION_COMMENTS_READ)}
+            placement={ERROR_STATE_PLACEMENT.CENTERED}
+            onRetry={control.onRetry}
+          >
+            Couldn't load the comments.
+          </ErrorState>
         ) : none ? (
-          <ReplayUnmask>
-            <EmptyState replayUnmasked icon={<CommentsIcon />} title={empty.title}>
-              {empty.line}
-            </EmptyState>
-          </ReplayUnmask>
+          <EmptyState icon={<CommentsIcon />} title={empty.title}>
+            {empty.line}
+          </EmptyState>
         ) : !control.read ? (
           <CommentsSkeleton />
         ) : (
@@ -3169,37 +3154,35 @@ function DescriptionCommentList({
   });
 
   const choice = (
-    <ReplayUnmask>
-      <ChoiceBar<CommentsFilter>
-        label={LISTING_WORDS.LABEL}
-        items={[
-          {
-            value: COMMENTS_FILTER.OPEN,
-            label: LISTING_WORDS[COMMENTS_FILTER.OPEN],
-            count: String(open.length),
-          },
-          ...(unread.count === undefined
-            ? []
-            : [
-                {
-                  value: COMMENTS_FILTER.UNREAD,
-                  label: LISTING_WORDS[COMMENTS_FILTER.UNREAD],
-                  count: String(unread.count),
-                },
-              ]),
-          {
-            value: COMMENTS_FILTER.RESOLVED,
-            label: LISTING_WORDS[COMMENTS_FILTER.RESOLVED],
-            count: String(resolved.length),
-          },
-        ]}
-        value={shownListing}
-        look={CHOICE_BAR_LOOK.SEGMENTED}
-        size={CHOICE_BAR_SIZE.COMPACT}
-        stretch
-        onChange={onListing}
-      />
-    </ReplayUnmask>
+    <ChoiceBar<CommentsFilter>
+      label={LISTING_WORDS.LABEL}
+      items={[
+        {
+          value: COMMENTS_FILTER.OPEN,
+          label: LISTING_WORDS[COMMENTS_FILTER.OPEN],
+          count: String(open.length),
+        },
+        ...(unread.count === undefined
+          ? []
+          : [
+              {
+                value: COMMENTS_FILTER.UNREAD,
+                label: LISTING_WORDS[COMMENTS_FILTER.UNREAD],
+                count: String(unread.count),
+              },
+            ]),
+        {
+          value: COMMENTS_FILTER.RESOLVED,
+          label: LISTING_WORDS[COMMENTS_FILTER.RESOLVED],
+          count: String(resolved.length),
+        },
+      ]}
+      value={shownListing}
+      look={CHOICE_BAR_LOOK.SEGMENTED}
+      size={CHOICE_BAR_SIZE.COMPACT}
+      stretch
+      onChange={onListing}
+    />
   );
 
   const threads = (
@@ -3276,7 +3259,6 @@ function ThreadsPane({
       <WordsDatePickerRoom>
         <PaneBar
           title={COMMENTS_FILTER_WORDS[filter]}
-          titleReplayUnmasked
           detail={listed.length}
           actions={
             <ResolvedOnly
@@ -3787,11 +3769,7 @@ export function HeldPin({
 }
 
 function DraftWords(): React.JSX.Element {
-  return (
-    <QuietWords>
-      <ReplayUnmask>{DRAFT_WORD}</ReplayUnmask>
-    </QuietWords>
-  );
+  return <QuietWords>{DRAFT_WORD}</QuietWords>;
 }
 
 function DraftPin({
@@ -4254,7 +4232,6 @@ function ThreadSheet({
     <div ref={body} className="page-comment-sheet">
       <PaneBar
         title={countWords(threads.length, TERM.COMMENT)}
-        titleReplayUnmasked
         actions={
           <Tooltip label={COMMENT_WORDS.CLOSE_THREAD} fixedCopy>
             <IconButton

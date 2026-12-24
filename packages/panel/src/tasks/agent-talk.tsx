@@ -17,7 +17,6 @@ const SWITCH_QUESTION = {
   verb: "End and call",
   running: "Ending the other call",
   loss: CONFIRM_LOSS.IRREVERSIBLE,
-  replayUnmasked: true,
 } as const;
 
 export interface TalkInto {

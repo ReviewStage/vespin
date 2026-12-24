@@ -26,7 +26,6 @@ export function useTranscriptCopier(): TranscriptCopier {
       words: TRANSCRIPT_UNREAD_NOTE,
       tone: STATUS_TONE.DANGER,
       failure: { surface: FAILURE_SURFACE.TRANSCRIPT_COPY, cause },
-      replayUnmasked: true,
     });
 
   return (read) => (copy) => {

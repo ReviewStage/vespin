@@ -9,7 +9,7 @@ import {
   TextArea,
 } from "@repo/ui";
 import { markdownClass } from "@repo/ui/markdown-class";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -211,7 +211,7 @@ function PromptEditorSurface({
         : { label: label ?? "", describedBy, invalid: isInvalid || undefined };
 
     return (
-      <ReplayMask>
+      <ReplayPrivate>
         <TextArea
           {...naming}
           value={value}
@@ -224,7 +224,7 @@ function PromptEditorSurface({
           rows={rows}
           grow
         />
-      </ReplayMask>
+      </ReplayPrivate>
     );
   }
 
@@ -235,7 +235,7 @@ function PromptEditorSurface({
     maxLength !== undefined && value.length >= maxLength ? TEXT_TONE.DANGER : TEXT_TONE.MUTED;
 
   return (
-    <ReplayMask>
+    <ReplayPrivate>
       <ComposerFrame
         ref={pickers?.room}
         look={COMPOSER_LOOK.INPUT}
@@ -281,7 +281,7 @@ function PromptEditorSurface({
           createPortal(<EditorCodeHeader block={each.what} />, each.element, each.key),
         )}
       </ComposerFrame>
-    </ReplayMask>
+    </ReplayPrivate>
   );
 }
 

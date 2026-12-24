@@ -32,7 +32,7 @@ import {
 import { accountActor, creatorActor } from "@repo/ui/actor-model";
 import { confirmAsked } from "@repo/ui/confirm-state";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation } from "@tanstack/react-query";
 import { type RefObject, useEffect, useId, useState } from "react";
 import { ActorRef } from "../actor-ref.js";
@@ -296,11 +296,13 @@ function standingSubmenus(
       : [
           {
             ...assigned,
-            ...(assigned.icon !== undefined && { icon: <ReplayMask>{assigned.icon}</ReplayMask> }),
+            ...(assigned.icon !== undefined && {
+              icon: <ReplayPrivate>{assigned.icon}</ReplayPrivate>,
+            }),
             items: assigned.items.map((item, at) =>
               assignees[at]?.id === NO_ASSIGNEE
                 ? item
-                : { ...item, replayMasked: true, icon: <ReplayMask>{item.icon}</ReplayMask> },
+                : { ...item, replayMasked: true, icon: <ReplayPrivate>{item.icon}</ReplayPrivate> },
             ),
           },
         ]),
@@ -528,37 +530,33 @@ function TaskMenuFooter({
   return (
     <>
       <p className="task-menu-note actor-line m-0 flex-wrap overflow-clip [overflow-clip-margin:var(--ui-focus-ring-room)]">
-        <ReplayUnmask>
-          {"Created by "}
-          {origin === undefined ? null : (
-            <>
-              <ReplayMask>
-                <ActorRef actor={origin} />
-              </ReplayMask>
-              {" for "}
-            </>
-          )}
-          <ReplayMask>
-            <ActorRef actor={creatorActor(task, reader, you)} sentence />
-          </ReplayMask>
-          {" · "}
-          <Time at={task.createdAt} now={now} look={TIME_LOOK.AGO} />
-        </ReplayUnmask>
+        {"Created by "}
+        {origin === undefined ? null : (
+          <>
+            <ReplayPrivate>
+              <ActorRef actor={origin} />
+            </ReplayPrivate>
+            {" for "}
+          </>
+        )}
+        <ReplayPrivate>
+          <ActorRef actor={creatorActor(task, reader, you)} sentence />
+        </ReplayPrivate>
+        {" · "}
+        <Time at={task.createdAt} now={now} look={TIME_LOOK.AGO} />
       </p>
       {edit === undefined && task.updatedAt <= task.createdAt ? null : (
         <p className="task-menu-note actor-line m-0 flex-wrap overflow-clip [overflow-clip-margin:var(--ui-focus-ring-room)]">
-          <ReplayUnmask>
-            {named ? "Last edited by " : "Last edited"}
-            {edit === undefined ? null : (
-              <ReplayMask>
-                <EditedBy edit={edit} place={place} sentence />
-              </ReplayMask>
-            )}
-            {edit?.via === undefined ? null : " "}
-            {viaMarkOf(edit?.via)}
-            {" · "}
-            <Time at={edit?.at ?? task.updatedAt} now={now} look={TIME_LOOK.AGO} />
-          </ReplayUnmask>
+          {named ? "Last edited by " : "Last edited"}
+          {edit === undefined ? null : (
+            <ReplayPrivate>
+              <EditedBy edit={edit} place={place} sentence />
+            </ReplayPrivate>
+          )}
+          {edit?.via === undefined ? null : " "}
+          {viaMarkOf(edit?.via)}
+          {" · "}
+          <Time at={edit?.at ?? task.updatedAt} now={now} look={TIME_LOOK.AGO} />
         </p>
       )}
     </>
@@ -570,7 +568,6 @@ function deleteQuestion(task: TaskSummary | undefined): DialogQuestion {
     ...deleteTaskWords(task),
     running: "Deleting",
     loss: CONFIRM_LOSS.IRREVERSIBLE,
-    replayUnmasked: true,
   };
 }
 

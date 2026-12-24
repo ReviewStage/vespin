@@ -20,7 +20,6 @@ import {
   useConfirmDialog,
 } from "@repo/ui";
 import { CONFIRM_STAGE } from "@repo/ui/confirm-state";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useState } from "react";
 import { confirmFailure } from "../failure-report.js";
 import { overCommentBound } from "./comment-editor.js";
@@ -53,7 +52,6 @@ const DISCARD_QUESTION: DialogQuestion = {
   verb: DISCARD_REVIEW_WORDS.ACT,
   running: "Discarding",
   loss: CONFIRM_LOSS.IRREVERSIBLE,
-  replayUnmasked: true,
 };
 
 const EVENT_OPTIONS = [
@@ -109,17 +107,15 @@ export function PullRequestReview({
         sending={sending}
         pending={pendingItems}
         choices={
-          <ReplayUnmask>
-            <ChoiceList<ReviewEvent>
-              legend={EVENTS_LEGEND}
-              options={EVENT_OPTIONS}
-              value={[event]}
-              disabled={writes.pending !== undefined}
-              onChange={([next]) => {
-                if (next !== undefined) setEvent(next);
-              }}
-            />
-          </ReplayUnmask>
+          <ChoiceList<ReviewEvent>
+            legend={EVENTS_LEGEND}
+            options={EVENT_OPTIONS}
+            value={[event]}
+            disabled={writes.pending !== undefined}
+            onChange={([next]) => {
+              if (next !== undefined) setEvent(next);
+            }}
+          />
         }
         note={<PullRequestWriteNote writes={writes} className="pull-request-review-note" />}
         onDiscard={pending == null ? undefined : discarding.ask}

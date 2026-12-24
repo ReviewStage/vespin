@@ -78,7 +78,7 @@ import {
 } from "@repo/ui";
 import { ACTOR_KIND, type Actor, DELETED_ACCOUNT_ACTOR, personActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayMask, ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { VIRTUAL_ROWS_ANCHOR, VirtualRows } from "@repo/ui/virtual-rows";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { mutationOptions, useMutation, useQuery } from "@tanstack/react-query";
@@ -483,7 +483,6 @@ function forgetQuestion(asked: readonly MemorySummary[], left: number, scope: Me
   return {
     ...forgetWords(asked.length, left, scope.kind),
     loss: CONFIRM_LOSS.IRREVERSIBLE,
-    replayUnmasked: true,
   };
 }
 
@@ -502,7 +501,6 @@ function NothingShown({
         icon={<SearchIcon />}
         title={PAGE_LINE.NO_MATCH}
         action={{ label: PAGE_LINE.CLEAR, onClick: onClear }}
-        replayUnmasked
       />
     );
   }
@@ -612,7 +610,6 @@ function MemoryCard({
       labelledBy={titleId}
       ref={dialog}
       initialFocus={field}
-      replayUnmasked
       onDismiss={onDismiss}
       onExited={onExited}
     >
@@ -620,7 +617,7 @@ function MemoryCard({
         <Text variant={TEXT_VARIANT.DIALOG} as={TEXT_ELEMENT.H2} id={titleId}>
           {title}
         </Text>
-        <ReplayMask>
+        <ReplayPrivate>
           <MessageBox
             box={box}
             className="memory-field"
@@ -629,7 +626,7 @@ function MemoryCard({
               empty: editing.text.trim() === "",
             }}
           />
-        </ReplayMask>
+        </ReplayPrivate>
       </div>
     </Dialog>
   );
@@ -1014,7 +1011,7 @@ export function MemorySection({
 
   return memories.data !== undefined ? (
     <MemberDirectory workspace={workspace} readerId={readerId}>
-      <ReplayMask>
+      <ReplayPrivate>
         <MemoryList
           key={workspace.id}
           readerId={readerId}
@@ -1023,7 +1020,7 @@ export function MemorySection({
           place={placeOf(workspace.id, scope)}
           workspaceStep={workspace.slug ?? workspace.id}
         />
-      </ReplayMask>
+      </ReplayPrivate>
     </MemberDirectory>
   ) : memories.isError ? (
     <ReadFailed

@@ -2,6 +2,7 @@ import { createContext, type ReactNode, use, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { said } from "../../said.js";
 import { KEPT_SCROLL, usePlaceKept } from "../../scroll-kept.js";
+import { ReplayWords } from "../../session-replay-marks.js";
 import { type PageScroll, PageScrollContext } from "../page-frame/page-scroll.js";
 import { useHeadingAway } from "../page-header/heading-away.js";
 import { PAGE_HEADER_END, PAGE_HEADER_LOOK, PageHeader } from "../page-header/page-header.js";
@@ -32,6 +33,7 @@ export function SettingsPageAction({ children }: { children: ReactNode }): React
 
 export function SettingsPageColumn({
   title,
+  titleReplayMasked,
   titleId,
   description,
   actions,
@@ -44,6 +46,7 @@ export function SettingsPageColumn({
   children,
 }: {
   title: ReactNode;
+  titleReplayMasked?: boolean | undefined;
   titleId?: string | undefined;
   description?: ReactNode;
   actions?: ReactNode;
@@ -99,7 +102,7 @@ export function SettingsPageColumn({
             }
           >
             <PageHeader
-              title={title}
+              title={<ReplayWords masked={titleReplayMasked}>{title}</ReplayWords>}
               titleId={titleId}
               description={description}
               actions={actions}
@@ -133,17 +136,17 @@ export type SettingsPageLook = (typeof SETTINGS_PAGE_LOOK)[keyof typeof SETTINGS
 
 export function SettingsPage({
   title,
+  titleReplayMasked,
   description,
   actions,
   lead,
   look = TOOLBAR_LOOK.WINDOW,
   width = SETTINGS_PAGE_WIDTH.MEASURE,
-  titleReplayUnmasked = false,
   subject,
   children,
 }: {
   title: ReactNode;
-  titleReplayUnmasked?: boolean | undefined;
+  titleReplayMasked?: boolean | undefined;
   description?: ReactNode;
   actions?: ReactNode;
   lead?: ReactNode;
@@ -169,13 +172,14 @@ export function SettingsPage({
               start: TOOLBAR_INSET.COLUMN,
               end: TOOLBAR_INSET.COLUMN,
               title,
-              titleReplayUnmasked,
+              titleReplayMasked,
               actions,
             }
           : { pickUp: { name: named.name, shown: named.away } })}
       />
       <SettingsPageColumn
         title={title}
+        titleReplayMasked={titleReplayMasked}
         description={description}
         actions={actions}
         width={width}

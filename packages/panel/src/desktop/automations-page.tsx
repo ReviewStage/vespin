@@ -83,7 +83,6 @@ import {
   HistoryIcon,
   SlidersHorizontalIcon,
 } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { PlusIcon } from "lucide-react";
@@ -366,12 +365,10 @@ function AutomationsHead({
         place="automations"
         start={phoneStart}
         title={AUTOMATIONS}
-        titleReplayUnmasked
         end={
           <PlaceMore
             thing="Automation list"
             shown={tasks.shown}
-            replayUnmasked
             groups={(opener) => [
               [
                 {
@@ -604,68 +601,66 @@ function ListPage({
   const workspacesUnread = workspace === undefined && workspacesRead.failed;
 
   return (
-    <ReplayUnmask>
-      <CollectionPage
-        frame={PAGE_FRAME.TOOLBAR}
-        label="Automations"
-        subject={workspace?.id}
-        toolbar={
-          <AutomationsHead
-            tasks={tasks}
-            room={room}
-            phoneStart={phoneStart}
-            ordering={{ order, onOrder }}
-          />
-        }
-        filters={<AutomationsTabs tasks={tasks} />}
-        intro={<PageIntro intro={INTRO.AUTOMATIONS} />}
-        state={listState(workspacesUnread, read)}
-        loadingLabel={READING_AUTOMATIONS}
-        skeleton={<AutomationListSkeleton narrow={room === SHELL_ROOM.NARROW} />}
-        error={
-          workspacesUnread ? (
-            <ErrorState
-              failure={unreadShown(FAILURE_SURFACE.WORKSPACES_READ)}
-              onRetry={workspacesRead.onRetry}
-              placement={ERROR_STATE_PLACEMENT.CENTERED}
-            >
-              {WORKSPACES_UNREAD_LINE}
-            </ErrorState>
-          ) : (
-            <ErrorState
-              failure={unreadShown(FAILURE_SURFACE.AUTOMATIONS_READ)}
-              onRetry={reload}
-              placement={ERROR_STATE_PLACEMENT.CENTERED}
-            >
-              {UNREAD_LINE}
-            </ErrorState>
-          )
-        }
-      >
-        {listed.length === 0 ? (
-          <div className="automations-empty flex min-h-0 flex-1 flex-col before:flex-2 before:content-[''] after:flex-3 after:content-[''] [&>.ui-empty-state]:flex-none">
-            <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}>
-              {AUTOMATION_PHONE_WORDS.EMPTY}
-            </EmptyState>
-            <SuggestedAutomations tasks={tasks} listed={listed} />
-          </div>
-        ) : null}
-        <AutomationRows
-          listed={listed}
-          order={order}
-          workspace={workspace}
-          managers={managers}
-          narrow={room === SHELL_ROOM.NARROW}
-          onOpen={(automation) =>
-            door.open({ kind: AUTOMATIONS_PAGE.EDIT, automationId: automation.id })
-          }
-          onDeleted={(automationId) =>
-            door.open({ kind: AUTOMATIONS_PAGE.LIST, deleted: automationId })
-          }
+    <CollectionPage
+      frame={PAGE_FRAME.TOOLBAR}
+      label="Automations"
+      subject={workspace?.id}
+      toolbar={
+        <AutomationsHead
+          tasks={tasks}
+          room={room}
+          phoneStart={phoneStart}
+          ordering={{ order, onOrder }}
         />
-        {listed.length === 0 ? null : <SuggestedAutomations tasks={tasks} listed={listed} />}
-      </CollectionPage>
-    </ReplayUnmask>
+      }
+      filters={<AutomationsTabs tasks={tasks} />}
+      intro={<PageIntro intro={INTRO.AUTOMATIONS} />}
+      state={listState(workspacesUnread, read)}
+      loadingLabel={READING_AUTOMATIONS}
+      skeleton={<AutomationListSkeleton narrow={room === SHELL_ROOM.NARROW} />}
+      error={
+        workspacesUnread ? (
+          <ErrorState
+            failure={unreadShown(FAILURE_SURFACE.WORKSPACES_READ)}
+            onRetry={workspacesRead.onRetry}
+            placement={ERROR_STATE_PLACEMENT.CENTERED}
+          >
+            {WORKSPACES_UNREAD_LINE}
+          </ErrorState>
+        ) : (
+          <ErrorState
+            failure={unreadShown(FAILURE_SURFACE.AUTOMATIONS_READ)}
+            onRetry={reload}
+            placement={ERROR_STATE_PLACEMENT.CENTERED}
+          >
+            {UNREAD_LINE}
+          </ErrorState>
+        )
+      }
+    >
+      {listed.length === 0 ? (
+        <div className="automations-empty flex min-h-0 flex-1 flex-col before:flex-2 before:content-[''] after:flex-3 after:content-[''] [&>.ui-empty-state]:flex-none">
+          <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}>
+            {AUTOMATION_PHONE_WORDS.EMPTY}
+          </EmptyState>
+          <SuggestedAutomations tasks={tasks} listed={listed} />
+        </div>
+      ) : null}
+      <AutomationRows
+        listed={listed}
+        order={order}
+        workspace={workspace}
+        managers={managers}
+        narrow={room === SHELL_ROOM.NARROW}
+        onOpen={(automation) =>
+          door.open({ kind: AUTOMATIONS_PAGE.EDIT, automationId: automation.id })
+        }
+        onDeleted={(automationId) =>
+          door.open({ kind: AUTOMATIONS_PAGE.LIST, deleted: automationId })
+        }
+      />
+      {listed.length === 0 ? null : <SuggestedAutomations tasks={tasks} listed={listed} />}
+    </CollectionPage>
   );
 }
 
@@ -755,67 +750,65 @@ function RunsPage({
   );
 
   return (
-    <ReplayUnmask>
-      <CollectionPage
-        frame={PAGE_FRAME.TOOLBAR}
-        newAbove={newAbove}
-        subject={workspace?.id}
-        label={AUTOMATIONS}
-        toolbar={<AutomationsHead tasks={tasks} room={room} phoneStart={phoneStart} />}
-        filters={
-          <AutomationsTabs tasks={tasks}>
-            <ChoiceBar<RunsShown>
-              label={AUTOMATIONS_TABS_HEARD.RUNS_SHOWN}
-              items={runsShownChoices(read !== undefined && "runs" in read ? read.runs : [])}
-              value={shown}
-              look={CHOICE_BAR_LOOK.SEGMENTED}
-              onChange={(next) => {
-                const under = route.standingInNow();
+    <CollectionPage
+      frame={PAGE_FRAME.TOOLBAR}
+      newAbove={newAbove}
+      subject={workspace?.id}
+      label={AUTOMATIONS}
+      toolbar={<AutomationsHead tasks={tasks} room={room} phoneStart={phoneStart} />}
+      filters={
+        <AutomationsTabs tasks={tasks}>
+          <ChoiceBar<RunsShown>
+            label={AUTOMATIONS_TABS_HEARD.RUNS_SHOWN}
+            items={runsShownChoices(read !== undefined && "runs" in read ? read.runs : [])}
+            value={shown}
+            look={CHOICE_BAR_LOOK.SEGMENTED}
+            onChange={(next) => {
+              const under = route.standingInNow();
 
-                if (under !== undefined)
-                  route.onOpen({ kind: AUTOMATIONS_PAGE.RUNS, shown: next }, under, true);
-              }}
-            />
-          </AutomationsTabs>
-        }
-        state={runsState(workspacesUnread, read)}
-        loadingLabel={READING_RUNS}
-        skeleton={<RunsSkeleton />}
-        error={
-          workspacesUnread ? (
-            <ErrorState
-              failure={unreadShown(FAILURE_SURFACE.WORKSPACES_READ)}
-              onRetry={workspacesRead.onRetry}
-              placement={ERROR_STATE_PLACEMENT.CENTERED}
-            >
-              {WORKSPACES_UNREAD_LINE}
-            </ErrorState>
-          ) : (
-            <ErrorState
-              failure={unreadShown(FAILURE_SURFACE.AUTOMATION_RUNS_READ)}
-              onRetry={reload}
-              placement={ERROR_STATE_PLACEMENT.CENTERED}
-            >
-              {RUNS_UNREAD_LINE}
-            </ErrorState>
-          )
-        }
-      >
-        {read !== undefined && "runs" in read ? (
-          <WorkspaceRuns
-            runs={read.runs}
-            older={older}
-            shown={shown}
-            mine={mine}
-            now={now}
-            onOpenAgent={(agentId) => openRunAgent(tasks, collections, agentId)}
-            onOpenAutomation={(automationId) =>
-              door.open({ kind: AUTOMATIONS_PAGE.EDIT, automationId })
-            }
+              if (under !== undefined)
+                route.onOpen({ kind: AUTOMATIONS_PAGE.RUNS, shown: next }, under, true);
+            }}
           />
-        ) : null}
-      </CollectionPage>
-    </ReplayUnmask>
+        </AutomationsTabs>
+      }
+      state={runsState(workspacesUnread, read)}
+      loadingLabel={READING_RUNS}
+      skeleton={<RunsSkeleton />}
+      error={
+        workspacesUnread ? (
+          <ErrorState
+            failure={unreadShown(FAILURE_SURFACE.WORKSPACES_READ)}
+            onRetry={workspacesRead.onRetry}
+            placement={ERROR_STATE_PLACEMENT.CENTERED}
+          >
+            {WORKSPACES_UNREAD_LINE}
+          </ErrorState>
+        ) : (
+          <ErrorState
+            failure={unreadShown(FAILURE_SURFACE.AUTOMATION_RUNS_READ)}
+            onRetry={reload}
+            placement={ERROR_STATE_PLACEMENT.CENTERED}
+          >
+            {RUNS_UNREAD_LINE}
+          </ErrorState>
+        )
+      }
+    >
+      {read !== undefined && "runs" in read ? (
+        <WorkspaceRuns
+          runs={read.runs}
+          older={older}
+          shown={shown}
+          mine={mine}
+          now={now}
+          onOpenAgent={(agentId) => openRunAgent(tasks, collections, agentId)}
+          onOpenAutomation={(automationId) =>
+            door.open({ kind: AUTOMATIONS_PAGE.EDIT, automationId })
+          }
+        />
+      ) : null}
+    </CollectionPage>
   );
 }
 
@@ -842,15 +835,13 @@ function AutomationAbsentPage({
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <ReplayUnmask>
-      <DetailPage
-        frame={PAGE_FRAME.TOOLBAR}
-        label="Automation"
-        toolbar={<Toolbar {...backBar(onBack, phone)} />}
-      >
-        {children}
-      </DetailPage>
-    </ReplayUnmask>
+    <DetailPage
+      frame={PAGE_FRAME.TOOLBAR}
+      label="Automation"
+      toolbar={<Toolbar {...backBar(onBack, phone)} />}
+    >
+      {children}
+    </DetailPage>
   );
 }
 
@@ -879,11 +870,7 @@ function UnreadPage({
 }
 
 function GonePage({ onBack, phone }: { onBack: () => void; phone: boolean }): React.JSX.Element {
-  return (
-    <ReplayUnmask>
-      <NotFound replayUnmasked thing={NOT_FOUND_THING.AUTOMATION} bar={backBar(onBack, phone)} />
-    </ReplayUnmask>
-  );
+  return <NotFound thing={NOT_FOUND_THING.AUTOMATION} bar={backBar(onBack, phone)} />;
 }
 
 function ReadingPage({

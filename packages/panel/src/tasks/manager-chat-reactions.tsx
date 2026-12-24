@@ -43,7 +43,6 @@ import {
   SOMEONE_REASON,
 } from "@repo/ui/actor-model";
 import { SmilePlusIcon } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, type RefObject, useCallback, useRef, useState } from "react";
 import { pressMutation } from "../act-mutations.js";
@@ -156,24 +155,22 @@ function ReactionEmojiPicker({
   const emoji = useEmojiGroups();
 
   return (
-    <ReplayUnmask>
-      <IconPicker
-        searchLabel={CHAT_REACTION_PICKER_WORDS.SEARCH}
-        search={search}
+    <IconPicker
+      searchLabel={CHAT_REACTION_PICKER_WORDS.SEARCH}
+      search={search}
+      query={query}
+      onQuery={setQuery}
+      legend={CHAT_REACTION_PICKER_WORDS.LEGEND}
+    >
+      <IconPickerEmoji
+        groups={emoji.data}
+        failed={emoji.isError}
         query={query}
-        onQuery={setQuery}
-        legend={CHAT_REACTION_PICKER_WORDS.LEGEND}
-      >
-        <IconPickerEmoji
-          groups={emoji.data}
-          failed={emoji.isError}
-          query={query}
-          chosen={undefined}
-          onEmoji={onEmoji}
-          lead={QUICK}
-        />
-      </IconPicker>
-    </ReplayUnmask>
+        chosen={undefined}
+        onEmoji={onEmoji}
+        lead={QUICK}
+      />
+    </IconPicker>
   );
 }
 

@@ -72,7 +72,6 @@ function threadDeleteQuestion({ replies }: ThreadDeleteOffer): DialogQuestion {
     verb: replies === 0 ? CHAT_THREAD_DELETE_WORDS.MESSAGE : CHAT_THREAD_DELETE_WORDS.THREAD,
     running: CHAT_THREAD_DELETE_WORDS.RUNNING,
     loss: CONFIRM_LOSS.IRREVERSIBLE,
-    replayUnmasked: true,
   };
 }
 
@@ -291,7 +290,6 @@ export function useMessageActions({
             label={moreLabel(ACTION_WORDS.THING)}
             menu={more.drawn}
             groups={moreGroups()}
-            replayUnmasked
             onClose={more.close}
           />
         )}
@@ -300,7 +298,6 @@ export function useMessageActions({
             label={moreLabel(ACTION_WORDS.THING)}
             menu={menu.drawn}
             groups={groups()}
-            replayUnmasked
             onClose={menu.close}
           />
         )}

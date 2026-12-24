@@ -22,13 +22,7 @@ function MenuGlyph({
         <IconButton roving icon={act.icon} label={act.label} {...drop.trigger()} />
       </Tooltip>
       {drop.drawn === undefined ? null : (
-        <Menu
-          label={act.label}
-          menu={drop.drawn}
-          groups={menu}
-          onClose={drop.close}
-          replayUnmasked={act.replayUnmasked}
-        />
+        <Menu label={act.label} menu={drop.drawn} groups={menu} onClose={drop.close} />
       )}
     </>
   );

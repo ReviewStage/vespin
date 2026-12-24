@@ -345,12 +345,11 @@ export function useAgentComposer(input: {
     if (mounted.current && now.agentId === agentId && now.shown !== false) return;
     const { onOpen } = now;
     toast({
-      replayUnmasked: true,
       words: NOT_DELIVERED_TOAST,
       tone: STATUS_TONE.DANGER,
       failure: { surface: FAILURE_SURFACE.AGENT_SEND, cause: answer, about: { agentId } },
       ...(onOpen !== undefined && {
-        action: { label: OPEN_WORD, onPress: onOpen, replayUnmasked: true },
+        action: { label: OPEN_WORD, onPress: onOpen },
       }),
     });
   };

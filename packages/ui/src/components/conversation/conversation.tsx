@@ -17,7 +17,6 @@ import {
 } from "react";
 import { cn } from "../../cn.js";
 import { cssCustomProperties } from "../../css.js";
-import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import { standsAtEnd, useEndAnchor } from "../end-anchor/end-anchor.js";
 import { Fill } from "../layout/layout.js";
 import { NEW_ITEMS_TOWARD, NewItemsPill } from "../new-above/new-above.js";
@@ -441,7 +440,6 @@ export function ConversationContent({
         data-virtualized={virtualized ? "true" : undefined}
         className={cn(
           "conversation-log px-content-inset pt-section-gap",
-          REPLAY_PRIVATE,
           ALIGN_CLASS[align],
           className,
         )}

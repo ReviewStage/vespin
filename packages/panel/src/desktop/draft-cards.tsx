@@ -78,7 +78,6 @@ const DELETE_QUESTION: DialogQuestion = {
   verb: WORDS.DELETE,
   running: WORDS.DELETING,
   loss: CONFIRM_LOSS.IRREVERSIBLE,
-  replayUnmasked: true,
 };
 
 type DraftSent = { readonly sent: true } | { readonly sent: false; readonly cause: unknown };
@@ -276,7 +275,6 @@ function useDraftSend(
         words: WORDS.UNSENT,
         tone: STATUS_TONE.DANGER,
         failure: { surface: FAILURE_SURFACE.DRAFT_SEND, cause: sent.cause },
-        replayUnmasked: true,
       });
     });
   };

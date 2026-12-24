@@ -1,7 +1,7 @@
 import { PHOTO_WORDS } from "@repo/features/workspace-settings-words";
 import { GLYPH } from "../../icons/glyph-registry.js";
 import { CameraIcon, ImageUpIcon } from "../../icons/icons.js";
-import { ReplayMask } from "../../session-replay-marks.js";
+import { ReplayPrivate } from "../../session-replay-marks.js";
 import { AVATAR_OUTLINE, AVATAR_SIZE, Avatar } from "../avatar/avatar.js";
 import type { FilePicker } from "../file-picker/file-picker.js";
 import { Menu, useMenu } from "../menu/menu.js";
@@ -60,7 +60,7 @@ export function PhotoPick({
             <CameraIcon aria-hidden="true" />
           ) : (
             <>
-              <ReplayMask>
+              <ReplayPrivate>
                 <Avatar
                   name={named === "" ? unnamed : named}
                   {...(id === undefined ? {} : { id })}
@@ -69,7 +69,7 @@ export function PhotoPick({
                   outline={AVATAR_OUTLINE.TILE}
                   decorative
                 />
-              </ReplayMask>
+              </ReplayPrivate>
               <span className={OVER} aria-hidden="true">
                 <CameraIcon />
               </span>
@@ -96,7 +96,6 @@ export function PhotoPick({
             ],
           ]}
           onClose={menu.close}
-          replayUnmasked
         />
       )}
       {picker.input}

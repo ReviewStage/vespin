@@ -147,7 +147,6 @@ export function useResetCreditOffer(
         confirm={asked}
         question={{
           title: `${words}?`,
-          replayUnmasked: true,
           body: resetCreditQuestionBody(plan),
           bodyReplayMasked: true,
           verb: WORDS.VERB,

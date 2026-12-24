@@ -120,7 +120,7 @@ import {
   type CommandItem,
 } from "@repo/ui/command";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayMask, ReplayUnmask, ReplayWords } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate, ReplayWords } from "@repo/ui/session-replay-marks";
 import { changesTab, fileTab, inTaskOrder, STRIP_TAB_KIND, tabKey } from "@repo/ui/tab-strip-model";
 import { APP_PANEL_TAB, type AppPanelTab } from "@repo/wire/app-settings";
 import { type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
@@ -504,7 +504,6 @@ interface PaletteRow {
   loose?: boolean | undefined;
   onChoose: () => void;
   replayMasked?: boolean | undefined;
-  replayPrivate?: boolean | undefined;
   snippet?: { readonly text: string; readonly ranges: readonly MatchRange[] } | undefined;
 }
 
@@ -522,7 +521,7 @@ interface DrawnSection {
   readonly id: string;
   readonly counted: PaletteSectionId;
   readonly label?: string | undefined;
-  readonly labelPrivate?: boolean | undefined;
+  readonly labelMasked?: boolean | undefined;
   readonly rows: readonly PaletteRow[];
   readonly note?: ReactNode;
   readonly act?: CommandGroup["act"];
@@ -655,7 +654,7 @@ function filesNotice(
   }
 
   return held.read === FILES_READ.MISSED
-    ? { kind: PALETTE_NOTICE.SAID, line: <ReplayMask>{held.notice}</ReplayMask> }
+    ? { kind: PALETTE_NOTICE.SAID, line: <ReplayPrivate>{held.notice}</ReplayPrivate> }
     : undefined;
 }
 
@@ -742,7 +741,6 @@ function fileRow(path: string, open: (path: string) => void): PaletteRow {
   return {
     ...fileLook(path),
     replayMasked: true,
-    replayPrivate: true,
     loose: true,
     card: <FileCard path={path} />,
     onChoose: () => open(path),
@@ -877,7 +875,6 @@ function taskRows(
 
       return {
         replayMasked: true,
-        replayPrivate: true,
         icon: tabLook({ kind: TAB_KIND.PLAN, name: task.name, status: task.status }).icon,
         detail:
           madeBy === null
@@ -1198,7 +1195,6 @@ function messageRow(
 
   return {
     replayMasked: true,
-    replayPrivate: true,
     icon: seams.grouped ? <MessageHitAuthorIcon hit={hit} /> : <MessageHitIcon hit={hit} />,
     label,
     terms: [label],
@@ -1617,13 +1613,12 @@ function snippetItem(
   return {
     id,
     label: row.label,
-    icon: row.replayMasked === true ? <ReplayMask>{row.icon}</ReplayMask> : row.icon,
+    icon: row.replayMasked === true ? <ReplayPrivate>{row.icon}</ReplayPrivate> : row.icon,
     detail: <Highlighted text={snippet.text} ranges={snippet.ranges} />,
     detailUnder: true,
     hint: row.endMark,
     card: row.card,
     replayMasked: row.replayMasked,
-    replayPrivate: row.replayPrivate,
     words: row.label,
     onSelect: row.onChoose,
   };
@@ -1689,12 +1684,11 @@ function paletteItem(
   return {
     id,
     label: <Highlighted text={row.label} ranges={hit?.label ?? []} />,
-    icon: row.replayMasked === true ? <ReplayMask>{row.icon}</ReplayMask> : row.icon,
+    icon: row.replayMasked === true ? <ReplayPrivate>{row.icon}</ReplayPrivate> : row.icon,
     detail: words,
     hint: end,
     card: row.card,
     replayMasked: row.replayMasked,
-    replayPrivate: row.replayPrivate,
     words: row.label,
     onSelect: row.onChoose,
   };
@@ -1728,17 +1722,15 @@ function PaletteFilters({
 
   return (
     <div ref={band}>
-      <ReplayUnmask>
-        <ChoiceBar
-          label="Filter"
-          items={filters.map((each) => ({ value: each, label: FILTER_LABEL[each] }))}
-          value={filter}
-          onChange={onFilter}
-          look={CHOICE_BAR_LOOK.SEGMENTED}
-          size={CHOICE_BAR_SIZE.COMPACT}
-          focus={CHOICE_BAR_FOCUS.NONE}
-        />
-      </ReplayUnmask>
+      <ChoiceBar
+        label="Filter"
+        items={filters.map((each) => ({ value: each, label: FILTER_LABEL[each] }))}
+        value={filter}
+        onChange={onFilter}
+        look={CHOICE_BAR_LOOK.SEGMENTED}
+        size={CHOICE_BAR_SIZE.COMPACT}
+        focus={CHOICE_BAR_FOCUS.NONE}
+      />
     </div>
   );
 }
@@ -1753,15 +1745,13 @@ function PaletteFooter({ typed, runs }: { typed: boolean; runs: boolean }): Reac
     <>
       {hints.map((hint) => (
         <span key={hint.label} aria-hidden="true">
-          <ReplayUnmask>
-            {hint.chords.map((chord, index) => (
-              <Fragment key={chord.key.accelerator}>
-                {index > 0 && chord.bare !== true ? " / " : null}
-                <Shortcut chord={chord} />
-              </Fragment>
-            ))}{" "}
-            {hint.label}
-          </ReplayUnmask>
+          {hint.chords.map((chord, index) => (
+            <Fragment key={chord.key.accelerator}>
+              {index > 0 && chord.bare !== true ? " / " : null}
+              <Shortcut chord={chord} />
+            </Fragment>
+          ))}{" "}
+          {hint.label}
         </span>
       ))}
     </>
@@ -1809,7 +1799,6 @@ const PaletteDialog = memo(function PaletteDialog({
     <CommandDialog
       {...dialog}
       label="Command palette"
-      replayUnmasked
       keepMounted
       groups={groups}
       filter={COMMAND_FILTER.NONE}
@@ -2360,11 +2349,9 @@ const PaletteBody = memo(function PaletteBody({
 
   const noteOf = (section: PaletteSection): ReactNode =>
     section.notice !== undefined ? (
-      <ReplayUnmask>
-        <NoticeLine notice={section.notice} />
-      </ReplayUnmask>
+      <NoticeLine notice={section.notice} />
     ) : cut && section.kind === PALETTE_FILTER.FILES ? (
-      <ReplayUnmask>{TRUNCATED_LINE}</ReplayUnmask>
+      TRUNCATED_LINE
     ) : undefined;
 
   const pageGroups = (): readonly DrawnSection[] => {
@@ -2475,7 +2462,7 @@ const PaletteBody = memo(function PaletteBody({
         id: place.placeId,
         counted: PALETTE_FILTER.MESSAGES,
         label: messageHitPlaceHeading(place, workspaceName),
-        labelPrivate: true,
+        labelMasked: true,
         rows: place.hits.map((opened) => messageRowOf(opened, true)),
         note:
           at === 0 && notice?.kind === PALETTE_NOTICE.FAILED
@@ -2549,15 +2536,7 @@ const PaletteBody = memo(function PaletteBody({
         page={
           phone
             ? {
-                head: (
-                  <PhoneHead
-                    place="search"
-                    start={null}
-                    title={SEARCH_TITLE}
-                    titleReplayUnmasked
-                    end={null}
-                  />
-                ),
+                head: <PhoneHead place="search" start={null} title={SEARCH_TITLE} end={null} />,
                 foot: <MobileBar tasks={tasks} leave={() => setOpen(false)} searching />,
               }
             : undefined

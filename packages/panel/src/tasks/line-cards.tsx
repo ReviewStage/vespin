@@ -27,6 +27,7 @@ import {
   SubjectLine,
 } from "@repo/ui";
 import { CircleCheckIcon, CircleSlashIcon, GLYPH } from "@repo/ui/icons";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type {
   CommentLineMetadata,
   GitHubLineMetadata,
@@ -107,7 +108,11 @@ export function SuggestionLineHead({
   return (
     <SubjectLine lead={SUGGESTION_LEAD} fit={fit} data-suggestion-line="">
       <span className="inline-flex min-w-0 items-center">
-        {href === undefined ? suggestedBy.name : linkChip(href, suggestedBy.name, doors)}
+        {href === undefined ? (
+          <ReplayPrivate>{suggestedBy.name}</ReplayPrivate>
+        ) : (
+          linkChip(href, suggestedBy.name, doors)
+        )}
         {then}
       </span>
     </SubjectLine>
@@ -146,7 +151,11 @@ export function CommentLineHead({
   const href = commentLink(line, doors);
 
   const chip =
-    href === undefined ? commentLineSubject(line) : linkChip(href, commentLineSubject(line), doors);
+    href === undefined ? (
+      <ReplayPrivate>{commentLineSubject(line)}</ReplayPrivate>
+    ) : (
+      linkChip(href, commentLineSubject(line), doors)
+    );
 
   return (
     <SubjectLine lead={leadOf(COMMENT_LINE_LEAD, received)} fit={fit} data-comment-line="">

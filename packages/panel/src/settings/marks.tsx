@@ -2,7 +2,7 @@ import { failureFactsSchema } from "@repo/features/failure-facts";
 import type { FailureAbout, FailureSurface } from "@repo/features/shown-failure";
 import { ErrorState, SettingsLine } from "@repo/ui";
 import type { ShownError } from "@repo/ui/reported-failure";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { Predicate, Schema } from "effect";
 import { actFailureFacts } from "../act.js";
 import { readFailedShown } from "../failure-report.js";
@@ -47,5 +47,5 @@ export function replayMaskedError(error: ShownError | undefined): ShownError | u
     return error;
   }
 
-  return { ...error, words: <ReplayMask>{words}</ReplayMask> };
+  return { ...error, words: <ReplayPrivate>{words}</ReplayPrivate> };
 }

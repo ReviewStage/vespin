@@ -27,7 +27,6 @@ function sendQuestion(takes: string | undefined, cuts: boolean): DialogQuestion 
   return {
     ...editSendAsk(takes, cuts),
     loss: CONFIRM_LOSS.IRREVERSIBLE,
-    replayUnmasked: true,
     bodyReplayMasked: takes !== undefined,
   };
 }

@@ -27,7 +27,7 @@ import {
 } from "@repo/ui";
 import { personActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayWords } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import type { UnparsedWireValue } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -143,7 +143,6 @@ async function moveDefault(
 
   if ("failure" in answer) {
     toastFailure({
-      replayUnmasked: true,
       words: MACHINE_REFUSAL_WORDS.REFUSED,
       surface: FAILURE_SURFACE.ACT,
       cause: answer,
@@ -157,7 +156,6 @@ async function moveDefault(
 
   if (!("failure" in sent)) return true;
   toastFailure({
-    replayUnmasked: true,
     words: MACHINE_REFUSAL_WORDS.UNSENT,
     surface: FAILURE_SURFACE.ACT,
     cause: sent.failure,
@@ -240,9 +238,9 @@ function useDefaultOffers(others: readonly CallMachine[], size?: ButtonSize) {
                 />{" "}
               </>
             )}
-            <ReplayWords masked>
+            <ReplayPrivate>
               {machineName({ deviceId: machine.id, name: machine.name }, listed, thisMac)}
-            </ReplayWords>
+            </ReplayPrivate>
           </Button>
         ));
 
@@ -337,7 +335,7 @@ function MacConnectCard({
         }
         description={
           <>
-            <ReplayWords masked>{agent}</ReplayWords> {MAC_CONNECT_WORDS.RUNS_ON}{" "}
+            <ReplayPrivate>{agent}</ReplayPrivate> {MAC_CONNECT_WORDS.RUNS_ON}{" "}
             <ActorRef actor={person} possessive /> Mac.
           </>
         }
@@ -352,7 +350,7 @@ function MacConnectCard({
         leading={<MachineGlyph machine={{ online: true }} />}
         title={
           <>
-            <ReplayWords masked>{mac.name}</ReplayWords> {MAC_CONNECT_WORDS.CONNECTED}
+            <ReplayPrivate>{mac.name}</ReplayPrivate> {MAC_CONNECT_WORDS.CONNECTED}
           </>
         }
         actions={
@@ -366,7 +364,7 @@ function MacConnectCard({
               disabled={pressed}
               onClick={() => use(mac)}
             >
-              {MAC_CONNECT_WORDS.TRY_AGAIN} <ReplayWords masked>{mac.name}</ReplayWords>
+              {MAC_CONNECT_WORDS.TRY_AGAIN} <ReplayPrivate>{mac.name}</ReplayPrivate>
             </Button>
           ) : undefined
         }
@@ -381,7 +379,7 @@ function MacConnectCard({
       leading={<GLYPH.DESKTOP />}
       title={
         <>
-          <ReplayWords masked>{agent}</ReplayWords>{" "}
+          <ReplayPrivate>{agent}</ReplayPrivate>{" "}
           {refused ? MAC_CONNECT_WORDS.NEEDS : MAC_CONNECT_WORDS.LOOKED}
         </>
       }

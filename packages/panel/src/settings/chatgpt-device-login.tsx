@@ -38,7 +38,7 @@ import {
   TextPopover,
   WaitingLine,
 } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
@@ -98,7 +98,7 @@ function CodeSteps({ login }: { login: ChatGptDeviceStartAnswer }): React.JSX.El
   return (
     <OutsideSteps waiting={WORDS.WAITING}>
       <Step number={1} title={WORDS.ENTER_CODE} state={STEP_STATE.CURRENT}>
-        <ReplayMask>
+        <ReplayPrivate>
           <CopyField
             label={WORDS.CODE}
             value={login.userCode}
@@ -106,7 +106,7 @@ function CodeSteps({ login }: { login: ChatGptDeviceStartAnswer }): React.JSX.El
             copy={copyThroughShell}
             width={COPY_FIELD_WIDTH.HUG}
           />
-        </ReplayMask>
+        </ReplayPrivate>
         <Inline gap={GAP.FIELD} align={ALIGN.BASELINE}>
           <OutsideLink href={url} open={openLink}>
             {WORDS.VERIFICATION_PAGE}

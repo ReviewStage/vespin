@@ -44,7 +44,6 @@ import {
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
-import { ReplayUnmask, ReplayWords } from "@repo/ui/session-replay-marks";
 import { type ReactNode, useState } from "react";
 import { ACTOR_SIZE, ActorMark, UnassignedMark } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
@@ -130,6 +129,7 @@ function TaskAssigneePicker({
       label="Assignee"
       value={assignee?.userId ?? NO_ASSIGNEE}
       valueLabel={assignee?.name ?? NO_ASSIGNEE_WORDS}
+      valueReplayMasked={assignee !== undefined}
       valueIcon={
         assignee === undefined ? (
           <UnassignedMark size={ACTOR_SIZE.INLINE} decorative />
@@ -230,6 +230,7 @@ function TaskManagerPicker({
       label={MANAGER_WORDS}
       value={manager?.agentId ?? NO_MANAGER}
       valueLabel={manager?.name ?? NO_MANAGER_WORDS}
+      valueReplayMasked={manager !== undefined}
       valueIcon={manager === undefined ? <NoManagerMark /> : <ManagerMark face={manager.face} />}
       rows={useManagerRows(task.workspaceId, manager)}
       placeholder="Set Manager"
@@ -311,6 +312,7 @@ function useParentCrumb(
 
   return {
     label: key === undefined ? parent.name : `${key} ${parent.name}`,
+    labelReplayMasked: true,
     glyph: parent.status === undefined ? undefined : <TaskStatusMark status={parent.status} />,
     hint: parent.name,
     card,
@@ -380,6 +382,7 @@ function RepositoryPath({
 
   const repository: Crumb = {
     label: menu.label,
+    labelReplayMasked: task.repository !== null,
     glyph: menu.glyph,
     kept: true,
     popup: BREADCRUMB_POPUP.DIALOG,
@@ -465,27 +468,25 @@ function TaskStatusPicker({
   onPick: ((status: TaskStatus) => void) | undefined;
 }): React.JSX.Element {
   return (
-    <ReplayUnmask>
-      <Picker
-        replayUnmasked
-        label={label}
-        value={status}
-        valueLabel={TASK_STATUS_WORDS[status]}
-        valueIcon={<TaskStatusMark status={status} />}
-        rows={STATUS_ROWS}
-        noMatch="No statuses match"
-        align={POPOVER_ALIGN.START}
-        width={CHIP_WIDTH.AUTO}
-        look={CHIP_LOOK.TOOLBAR}
-        disabled={onPick === undefined}
-        openRequest={openRequest}
-        onPick={(id) => {
-          const picked = statusOf(id);
+    <Picker
+      replayUnmasked
+      label={label}
+      value={status}
+      valueLabel={TASK_STATUS_WORDS[status]}
+      valueIcon={<TaskStatusMark status={status} />}
+      rows={STATUS_ROWS}
+      noMatch="No statuses match"
+      align={POPOVER_ALIGN.START}
+      width={CHIP_WIDTH.AUTO}
+      look={CHIP_LOOK.TOOLBAR}
+      disabled={onPick === undefined}
+      openRequest={openRequest}
+      onPick={(id) => {
+        const picked = statusOf(id);
 
-          if (picked !== undefined && picked !== status) onPick?.(picked);
-        }}
-      />
-    </ReplayUnmask>
+        if (picked !== undefined && picked !== status) onPick?.(picked);
+      }}
+    />
   );
 }
 
@@ -540,38 +541,36 @@ export function TaskStandingChips({
           openRequest={statusAsks}
           onPick={onSet === undefined ? undefined : (picked) => onSet({ status: picked })}
         />
-        <ReplayUnmask>
-          <Picker
-            replayUnmasked
-            label="Priority"
-            value={priority}
-            valueLabel={TASK_PRIORITY_WORDS[priority]}
-            valueIcon={<TaskPriorityMark priority={priority} />}
-            rows={PRIORITY_ROWS}
-            noMatch="No priorities match"
-            align={POPOVER_ALIGN.START}
-            width={CHIP_WIDTH.AUTO}
-            look={CHIP_LOOK.TOOLBAR}
-            disabled={onSet === undefined}
-            onPick={(id) => {
-              const picked = priorityOf(id);
 
-              if (picked !== undefined && picked !== priority) onSet?.({ priority: picked });
-            }}
-          />
-        </ReplayUnmask>
-        <ReplayWords unmasked={task.assignee === undefined}>
-          <TaskAssigneePicker
-            assignee={task.assignee}
-            onPick={onSet === undefined ? undefined : (assigneeId) => onSet({ assigneeId })}
-          />
-        </ReplayWords>
-        <ReplayWords unmasked={task.manager === undefined}>
-          <TaskManagerPicker
-            task={task}
-            onPick={onSet === undefined ? undefined : (managerAgentId) => onSet({ managerAgentId })}
-          />
-        </ReplayWords>
+        <Picker
+          replayUnmasked
+          label="Priority"
+          value={priority}
+          valueLabel={TASK_PRIORITY_WORDS[priority]}
+          valueIcon={<TaskPriorityMark priority={priority} />}
+          rows={PRIORITY_ROWS}
+          noMatch="No priorities match"
+          align={POPOVER_ALIGN.START}
+          width={CHIP_WIDTH.AUTO}
+          look={CHIP_LOOK.TOOLBAR}
+          disabled={onSet === undefined}
+          onPick={(id) => {
+            const picked = priorityOf(id);
+
+            if (picked !== undefined && picked !== priority) onSet?.({ priority: picked });
+          }}
+        />
+
+        <TaskAssigneePicker
+          assignee={task.assignee}
+          onPick={onSet === undefined ? undefined : (assigneeId) => onSet({ assigneeId })}
+        />
+
+        <TaskManagerPicker
+          task={task}
+          onPick={onSet === undefined ? undefined : (managerAgentId) => onSet({ managerAgentId })}
+        />
+
         <FollowingChip task={task} editable={onSet !== undefined} />
         {asked}
         {end}

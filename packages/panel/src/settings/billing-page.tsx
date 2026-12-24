@@ -29,7 +29,7 @@ import {
   memberActor,
   SOMEONE_REASON,
 } from "@repo/ui/actor-model";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useState } from "react";
@@ -176,15 +176,15 @@ function MemberUsageSection({
               <SettingsRow
                 lead={SETTINGS_ROW_LEAD.FACE}
                 leading={
-                  <ReplayMask>
+                  <ReplayPrivate>
                     <ActorMark actor={actor} size={ACTOR_SIZE.ROW} />
-                  </ReplayMask>
+                  </ReplayPrivate>
                 }
-                label={name}
+                label={<ReplayPrivate>{name}</ReplayPrivate>}
               >
                 {() => (
                   <SettingsRowValue>
-                    <ReplayMask>{dollarsOf(row.amountMicroUsd)}</ReplayMask>
+                    <ReplayPrivate>{dollarsOf(row.amountMicroUsd)}</ReplayPrivate>
                   </SettingsRowValue>
                 )}
               </SettingsRow>
@@ -202,7 +202,7 @@ function OwnUsageSection({ total }: { total: number }): React.JSX.Element {
       <SettingsRow label={WORDS.OWN_CLOUD_AGENTS}>
         {() => (
           <SettingsRowValue>
-            <ReplayMask>{dollarsOf(total)}</ReplayMask>
+            <ReplayPrivate>{dollarsOf(total)}</ReplayPrivate>
           </SettingsRowValue>
         )}
       </SettingsRow>

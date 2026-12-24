@@ -161,7 +161,6 @@ export function MenuRow({
           label={moreLabel(thing)}
           menu={menu.drawn}
           groups={groups}
-          replayUnmasked
           {...(heading === undefined ? undefined : { heading })}
           onClose={menu.close}
         />
