@@ -272,7 +272,7 @@ function AccountMenu({
           identity={
             signedIn
               ? {
-                  mark: <AccountAvatar account={account} size={ACTOR_SIZE.CARD} />,
+                  mark: <AccountAvatar account={account} size={ACTOR_SIZE.IDENTITY} />,
                   name: account.name,
                   email: account.email,
                 }

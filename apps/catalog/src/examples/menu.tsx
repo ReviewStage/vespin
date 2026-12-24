@@ -264,7 +264,7 @@ function AccountMenu(): React.JSX.Element {
           label="Account"
           menu={menu.drawn}
           identity={{
-            mark: <Avatar id="ada" name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />,
+            mark: <Avatar id="ada" name="Ada Lovelace" size={AVATAR_SIZE.IDENTITY} decorative />,
             name: "Ada Lovelace",
             email: "ada.lovelace@analytical-engine.example",
           }}

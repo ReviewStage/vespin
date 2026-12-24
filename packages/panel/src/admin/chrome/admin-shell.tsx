@@ -68,7 +68,7 @@ function AccountFoot({
           label="Account"
           menu={menu.drawn}
           identity={{
-            mark: <AccountAvatar account={account} />,
+            mark: <AccountAvatar account={account} size={AVATAR_SIZE.IDENTITY} />,
             name: account.name.trim() || undefined,
             email: account.email,
           }}

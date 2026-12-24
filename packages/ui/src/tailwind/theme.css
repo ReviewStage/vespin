@@ -288,6 +288,7 @@
   --spacing-em: 1em;
   --color-sidebar: var(--ui-color-sidebar);
   --color-frame: var(--ui-color-frame);
+  --color-menu-tray: var(--ui-color-menu-tray);
   --ease-spring: var(--ui-spring);
   --spacing-viewport-top: var(--ui-viewport-top);
   --spacing-keyboard-inset: var(--ui-keyboard-inset);
@@ -430,6 +431,7 @@
   --spacing-ui-40: var(--ui-space-40);
   --spacing-menu-least: 196px;
   --spacing-menu-most: 280px;
+  --spacing-menu-identity: calc(10 * var(--ui-space-32));
   --spacing-menu-chevron: 14px;
   --spacing-menu-max: min(
     var(--available-height, var(--ui-stage-height)),
@@ -572,6 +574,7 @@
   --spacing-channel-text: calc(var(--spacing-channel-avatar) + var(--ui-space-8));
   --container-thread-replies: 600px;
   --container-channel-card: calc(var(--container-thread-replies) - var(--ui-space-8));
+  --spacing-avatar-identity: calc(var(--ui-space-40) + var(--ui-space-2));
   --spacing-avatar-page: var(--ui-space-48);
   --spacing-avatar-masthead: 56px;
   --spacing-avatar-portrait: var(--ui-space-64);
