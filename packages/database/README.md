@@ -13,6 +13,7 @@ how to write a query and roll out a migration.
 | `pnpm db:generate --custom --name=<what_it_does>` | Write a folder for hand-written SQL |
 | `pnpm --filter @repo/database check:migrations` | `drizzle-kit check`: refuse two branches' migrations that do not commute (`./scripts/check.sh` runs it) |
 | `pnpm --filter @repo/web db:migrate` | Apply what a database has not recorded, on `DATABASE_URL_UNPOOLED` |
+| `pnpm --filter @repo/web db:migrate:online <folder>` | Apply one online folder a deploy left pending, on `DATABASE_URL_UNPOOLED` |
 | `pnpm --filter @repo/database sync:render <migration> <table>…` | Write synced tables' capture into a migration, around its own statements |
 
 Each migration is a folder, `migrations/<UTC timestamp>_<name>/`, holding
@@ -25,18 +26,91 @@ conflicting folder and every later one it added, and regenerate.
 
 `src/core/migrator.ts`'s `runWebMigrations` is the one runner, for
 `db:migrate` and for every test database. It applies every folder
-`public.__drizzle_migrations` does not name, in folder-name order, each in a
-transaction of its own that runs the folder's statements under a 5 s
-`lock_timeout` and records its row, and answers the names it applied. A
+`public.__drizzle_migrations` does not name, in folder-name order, and answers
+the names it applied. An ordinary folder runs in a transaction of its own,
+under a 5 s `lock_timeout`, that also records its row. A
 migration's commit lets go of its locks before the next one starts, and its
 `SET LOCAL` settings end with it. A failing migration rolls back alone: the
-ones before it stay applied and recorded, and none after it runs. Nothing
-serializes two runs: a second process started while the first is under way
-reads the history before the first commits, so a database is migrated by
-one process at a time, which is the deploy's to keep. The history
+ones before it stay applied and recorded, and none after it runs. A run holds
+a session advisory lock on its one connection, so a second run waits for it, up
+to 15 minutes, then reads what it recorded. The history
 table sits in `public` rather than Drizzle's default `drizzle` schema, because
 `20261013123642_dead_tables_drop` drops that schema and would take the table
 with it partway through a fresh database's run.
+
+### Online migrations
+
+`CREATE INDEX CONCURRENTLY` and a backfill that commits per batch cannot run
+in a transaction, and `VALIDATE CONSTRAINT` should not hold its lock through
+one. A folder whose `migration.sql` opens with this line runs outside any
+transaction, one statement at a time (`src/core/online-migration.ts`):
+
+```sql
+-- vespin:online
+```
+
+Words after the mark, such as the tables it works on, are ignored. Generate the folder as usual, so its
+`snapshot.json` declares the end state, then rewrite its SQL. Its row is
+written after its last statement, so a failure leaves it pending and the next
+run starts it again from the first statement:
+
+- Every statement must be safe to run again. An index is built with
+  `CREATE [UNIQUE] INDEX CONCURRENTLY IF NOT EXISTS`; the runner refuses any
+  other `CREATE INDEX`, and drops an invalid index of that name first.
+- The runner sets the timeouts before each statement. `lock_timeout` is 2 s,
+  and a statement that loses a lock or a deadlock is retried for 2 minutes.
+  `statement_timeout` is 30 s, and none for `VALIDATE CONSTRAINT`, `DO`,
+  `CALL`, and `CONCURRENTLY`. A `CONCURRENTLY` statement waits 5 minutes
+  for a lock, because it waits out every older transaction and blocks no
+  write while it does.
+- Code may rely on the result (an index for a plan, a validated constraint)
+  only in a deploy that follows its production run.
+- An ordinary migration that needs the index merges after that run too, or its
+  deploy fails. It asserts the index and never
+  repeats the `CREATE INDEX IF NOT EXISTS`, which locks the table before it
+  looks at the name:
+
+  ```sql
+  DO $$ BEGIN
+    IF to_regclass('public.<index>') IS NULL THEN RAISE EXCEPTION '<index> is not built'; END IF;
+  END $$;
+  ```
+
+A backfill walks the primary key, 500 to 5,000 rows a batch, and commits each:
+
+```sql
+DO $$
+DECLARE
+  last_id uuid := '00000000-0000-0000-0000-000000000000';
+  batch uuid[];
+BEGIN
+  LOOP
+    SELECT array_agg(id ORDER BY id) INTO batch FROM (
+      SELECT id FROM "<table>" WHERE id > last_id AND "<column>" IS NULL
+      ORDER BY id LIMIT 1000 FOR UPDATE
+    ) AS picked;
+    EXIT WHEN batch IS NULL;
+    UPDATE "<table>" SET "<column>" = <value> WHERE id = ANY(batch);
+    last_id := batch[cardinality(batch)];
+    COMMIT;
+    PERFORM pg_sleep(0.1);
+  END LOOP;
+END $$;
+```
+
+With `FOR UPDATE SKIP LOCKED` the walk passes over rows a live writer holds, so
+follow it with a second walk, or a `VALIDATE CONSTRAINT` that fails on any left.
+
+A production deploy runs no online folder. It logs a warning naming each one,
+leaves it pending, applies the ordinary folders, and succeeds. Once that deploy
+is live, run `db:migrate:online <folder>` from `main` against production. It
+refuses while an earlier folder is pending, so run several in order. It holds
+the run lock, so a deploy that starts meanwhile waits for it and fails after 15
+minutes.
+
+Every other run, a Preview's build included, applies online folders in order
+with the rest. A Preview works on its own copy of production's data, and a
+folder that cannot finish within Vercel's 45-minute build limit fails it.
 
 ### Vespin Sync's capture
 
