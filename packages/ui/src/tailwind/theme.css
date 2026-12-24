@@ -244,7 +244,6 @@
   --spacing-task-row-draft: calc(var(--ui-row-inset) - 1px);
   --spacing-tasks-list-maker: 16ch;
   --spacing-select-box: var(--ui-check-size);
-  --spacing-check-mark: var(--ui-check-mark-size);
   --spacing-select-gutter: calc(
     var(--ui-row-inset) +
     var(--spacing-select-box) +
@@ -688,10 +687,6 @@
   --color-choice-thumb: var(--ui-color-thumb);
   --color-tone-ink: var(--ui-tone-ink);
 
-  --radius-choice-box: var(--ui-check-radius);
-  --color-check-edge: var(--ui-color-border-strong);
-  --color-check-edge-hover: color-mix(in srgb, var(--ui-color-text-muted) 48%, transparent);
-  --shadow-check: 0 1px 1px color-mix(in srgb, var(--ui-color-shadow-soft) 50%, transparent);
   --text-caption-inline: var(--ui-type-caption-size);
 
   --text-toolbar-title: var(--ui-type-toolbar-title-size);

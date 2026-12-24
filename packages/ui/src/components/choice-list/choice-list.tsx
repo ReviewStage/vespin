@@ -8,14 +8,13 @@ import { ICON_STROKE_WIDTH } from "../../icons/icon-size.js";
 import { Check } from "../../icons/icons.js";
 import { ignoredByReplay, REPLAY_PRIVATE, ReplayWords } from "../../session-replay-marks.js";
 import { STATUS_TONE, type StatusTone } from "../../status-tone.js";
+import { CheckboxBox } from "../checkbox/checkbox-box.js";
 import {
   ROVING_ORIENTATION,
   ROVING_STOP,
   rovingItem,
   useRovingKeys,
 } from "../roving-keys/roving-keys.js";
-import { CheckMark } from "./check-mark.js";
-import { CHOICE_BOX } from "./choice-box.js";
 
 export const CHOICE_SELECT = {
   ONE: "one",
@@ -84,12 +83,10 @@ const RADIO_STATE = {
     "border-tone-ink bg-tone-ink after:size-1.5 after:rounded-ui-full after:bg-ground after:content-['']",
 } as const;
 
-const BOX = cn(
-  CHOICE_BOX,
-  "group-[:hover:not(:disabled,[aria-disabled])]/choice:not-data-checked:border-check-edge-hover group-[:active:not(:disabled,[aria-disabled])]/choice:scale-90",
-);
+const BOX =
+  "group-[:hover:not(:disabled,[aria-disabled])]/choice:[--ui-chk-edge:var(--ui-chk-edge-hover)] group-[:active:not(:disabled,[aria-disabled])]/choice:[transform:scale(0.9)]";
 
-const BOX_TONED = "data-checked:border-tone-ink data-checked:bg-tone-ink";
+const BOX_TONED = "[--ui-chk-fill:var(--ui-tone-ink)]";
 
 const CONTROL_ON_LINE = {
   radio: "self-start mt-[calc((var(--ui-type-body-leading)-var(--ui-space-16))/2)]",
@@ -313,24 +310,26 @@ function ChoiceControl({
   tone: StatusTone | undefined;
   inCard: boolean;
 }): React.JSX.Element {
-  const control = radio ? "radio" : "box";
   const toned = tone !== undefined && tone !== STATUS_TONE.NEUTRAL;
+
+  const placed = inCard
+    ? "mt-0 self-center [:disabled>&]:opacity-disabled"
+    : CONTROL_ON_LINE[radio ? "radio" : "box"];
+
+  if (!radio) {
+    return <CheckboxBox checked={checked} className={cn(BOX, placed, toned && BOX_TONED)} />;
+  }
 
   return (
     <span
       className={cn(
         "ui-choice-control",
-        radio ? RADIO : BOX,
-        inCard ? "mt-0 self-center [:disabled>&]:opacity-disabled" : CONTROL_ON_LINE[control],
-        radio && RADIO_STATE[checked ? (toned ? "toned" : "accent") : "rest"],
-        !radio && toned && BOX_TONED,
+        RADIO,
+        placed,
+        RADIO_STATE[checked ? (toned ? "toned" : "accent") : "rest"],
       )}
-      data-checked={checked ? "" : undefined}
-      data-control={control}
       aria-hidden="true"
-    >
-      {radio ? null : <CheckMark data-checked={checked ? "" : undefined} />}
-    </span>
+    />
   );
 }
 

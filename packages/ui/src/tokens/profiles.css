@@ -13,9 +13,6 @@
   --ui-control-radius: var(--ui-radius-10);
   --ui-control-icon: var(--ui-icon-16);
   --ui-touch-target: 44px;
-  --ui-check-size: var(--ui-space-16);
-  --ui-check-mark-size: var(--ui-space-16);
-  --ui-check-radius: 5px;
   --ui-pane-bar-height: calc(var(--ui-control-height) + 2 * var(--ui-tight-gap) + 1px);
   --ui-title-floor: calc(10 * var(--ui-space-12));
   --ui-control-inset: var(--ui-space-12);
@@ -233,9 +230,6 @@
   --ui-control-radius: var(--ui-radius-10);
   --ui-control-icon: var(--ui-icon-16);
   --ui-touch-target: 44px;
-  --ui-check-size: var(--ui-space-16);
-  --ui-check-mark-size: var(--ui-space-16);
-  --ui-check-radius: 5px;
   --ui-pane-bar-height: calc(var(--ui-control-height) + 2 * var(--ui-tight-gap) + 1px);
   --ui-title-floor: calc(10 * var(--ui-space-12));
   --ui-control-inset: var(--ui-space-16);
@@ -444,11 +438,28 @@
   --ui-z-tooltip: 32;
 }
 
+[data-ui-profile] {
+  --ui-check-size: var(--ui-space-16);
+  --ui-check-mark-size: var(--ui-space-16);
+  --ui-check-radius: 5px;
+  --ui-check-text-size: 13.5px;
+  --ui-check-leading: 20px;
+  --ui-check-detail-size: 12.5px;
+  --ui-check-detail-leading: 17px;
+  --ui-check-error-size: 12px;
+  --ui-check-error-leading: 16px;
+  --ui-check-card-inset: 12px 14px;
+  --ui-check-motion: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-check-delay: 40ms;
+}
+
 @media (pointer: coarse) {
   [data-ui-profile] {
     --ui-check-size: var(--ui-space-20);
     --ui-check-mark-size: 18px;
     --ui-check-radius: 5.5px;
+    --ui-check-text-size: 15px;
+    --ui-check-leading: 22px;
   }
 }
 

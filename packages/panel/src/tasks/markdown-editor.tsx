@@ -381,9 +381,9 @@ export function MarkdownEditor({
       {taskBoxes.drawn.map((each) =>
         createPortal(
           <Checkbox
-            label={each.what.label}
+            aria-label={each.what.label}
             checked={each.what.checked}
-            onChange={each.what.toggle}
+            onChange={(event) => each.what.toggle(event.target.checked)}
           />,
           each.element,
           each.key,

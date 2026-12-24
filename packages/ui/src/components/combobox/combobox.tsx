@@ -22,8 +22,7 @@ import {
 } from "../../shadcn/combobox.js";
 import { ANNOUNCE, useAnnounce } from "../announcer/announcer.js";
 import { BUTTON_LIGHT, BUTTON_SIZE } from "../button/button.js";
-import { CheckMark } from "../choice-list/check-mark.js";
-import { CHOICE_BOX } from "../choice-list/choice-box.js";
+import { CheckboxBox } from "../checkbox/checkbox-box.js";
 import { MoreButton } from "../more-button/more-button.js";
 import { OneLine } from "../one-line/one-line.js";
 import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
@@ -95,18 +94,6 @@ export type ComboboxOptionEngineProps = Omit<
   "className" | "style" | "children"
 >;
 
-function OptionCheckbox({ checked }: { checked: boolean }): React.JSX.Element {
-  return (
-    <span
-      className={cn("ui-combobox-option-checkbox", CHOICE_BOX)}
-      data-checked={checked ? "" : undefined}
-      aria-hidden="true"
-    >
-      <CheckMark data-checked={checked ? "" : undefined} />
-    </span>
-  );
-}
-
 export function ComboboxOptionItem({
   option,
   place,
@@ -140,7 +127,7 @@ export function ComboboxOptionItem({
       )}
       style={place?.style}
     >
-      {option.checked === undefined ? null : <OptionCheckbox checked={option.checked} />}
+      {option.checked === undefined ? null : <CheckboxBox checked={option.checked} />}
       {option.lead === undefined ? null : (
         <span
           className={cn(

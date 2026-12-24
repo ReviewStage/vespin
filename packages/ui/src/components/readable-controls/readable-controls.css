@@ -8,13 +8,7 @@
   }
 
   .ui-readable-controls
-    :is(
-      .ui-choice-label,
-      .ui-choice-detail,
-      .ui-checkbox-words,
-      .ui-field-words,
-      .ui-field-optional
-    ) {
+    :is(.ui-choice-label, .ui-choice-detail, .ui-chk__label, .ui-field-words, .ui-field-optional) {
     -webkit-user-select: text;
     user-select: text;
   }
