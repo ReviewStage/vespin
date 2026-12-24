@@ -59,8 +59,6 @@ export const workspaceSlackBotChannelsAnswerSchema = EffectSchema.Struct({
 
 export type WorkspaceSlackBotChannels = typeof workspaceSlackBotChannelsAnswerSchema.Type;
 
-export type WorkspaceSlackChannel = WorkspaceSlackBotChannels["channels"][number];
-
 export function slackChannelNamed<Channel extends { readonly id: string; readonly name: string }>(
   channels: readonly Channel[],
   named: string,

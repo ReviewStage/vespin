@@ -36,6 +36,7 @@ function slackChannelsQuery(workspaceId: string | undefined, connected: boolean)
         : askAct(ACT_KIND.WORKSPACE_SLACK_CHANNELS_READ, { workspaceId }),
     enabled: connected && workspaceId !== undefined,
     retry: false,
+    gcTime: 0,
   });
 }
 
