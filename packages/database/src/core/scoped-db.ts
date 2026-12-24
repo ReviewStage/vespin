@@ -1,17 +1,19 @@
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import type { Viewer } from "@repo/wire";
+import { Viewer } from "@repo/wire";
 import { and, eq, exists, isNull, or, type SQL } from "drizzle-orm";
-import type { SelectedFields } from "drizzle-orm/pg-core";
+import type { PgUpdateSetSource, SelectedFields } from "drizzle-orm/pg-core";
+import { Effect } from "effect";
 import { agentTable } from "../schemas/agent.js";
 import { organization } from "../schemas/auth.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
+import { deviceAgentRequest } from "../schemas/device-agent.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
-import { conversations } from "../schemas/storage.js";
+import { conversations, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
-import { type DatabaseClient, queryBuilder } from "./query.js";
-import { agentScope, itemScope, taskScope, workspaceScope } from "./scope.js";
+import { Database, type DatabaseClient, queryBuilder } from "./query.js";
+import { agentScope, deviceRequestScope, itemScope, taskScope, workspaceScope } from "./scope.js";
 
 function throughTask(viewer: Viewer, on: SQL): SQL {
   return exists(
@@ -22,18 +24,28 @@ function throughTask(viewer: Viewer, on: SQL): SQL {
   );
 }
 
+function agentTaskReached(viewer: Viewer): SQL | undefined {
+  const throughItsTask = () =>
+    or(isNull(agentTable.taskId), throughTask(viewer, eq(task.id, agentTable.taskId)));
+
+  const ownRow = () => undefined;
+
+  return Viewer.match(viewer, {
+    Member: throughItsTask,
+    Agent: throughItsTask,
+    Runner: ownRow,
+    Device: ownRow,
+    Webhook: throughItsTask,
+    System: throughItsTask,
+  });
+}
+
 function throughAgent(viewer: Viewer, ...on: readonly SQL[]): SQL {
   return exists(
     queryBuilder
       .select({ one: agentTable.id })
       .from(agentTable)
-      .where(
-        and(
-          ...on,
-          agentScope(viewer),
-          or(isNull(agentTable.taskId), throughTask(viewer, eq(task.id, agentTable.taskId))),
-        ),
-      ),
+      .where(and(...on, agentScope(viewer), agentTaskReached(viewer))),
   );
 }
 
@@ -60,10 +72,12 @@ const SCOPED_THROUGH_PARENT = {
       ),
       throughItem(viewer, eq(inboxItem.id, inboxMessage.itemId)),
     ),
+  turns: (viewer: Viewer) =>
+    throughAgent(viewer, eq(agentTable.conversationId, turns.conversationId)),
   voiceCall: (viewer: Viewer) => throughAgent(viewer, eq(agentTable.id, voiceCallTable.agentId)),
 } as const;
 
-function scopedTo(db: DatabaseClient, viewer: Viewer) {
+function scopedReads(db: DatabaseClient, viewer: Viewer) {
   return {
     selectWorkspaces: <F extends SelectedFields>(fields: F, where?: SQL) =>
       db
@@ -90,6 +104,11 @@ function scopedTo(db: DatabaseClient, viewer: Viewer) {
         .select(fields)
         .from(conversations)
         .where(and(SCOPED_THROUGH_PARENT.conversations(viewer), where)),
+    selectTurns: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      db
+        .select(fields)
+        .from(turns)
+        .where(and(SCOPED_THROUGH_PARENT.turns(viewer), where)),
     selectInboxMessages: <F extends SelectedFields>(fields: F, where?: SQL) =>
       db
         .select(fields)
@@ -108,8 +127,39 @@ function scopedTo(db: DatabaseClient, viewer: Viewer) {
   };
 }
 
-export type ScopedDatabase = ReturnType<typeof scopedTo>;
+function scopedWrites(db: DatabaseClient, viewer: Viewer) {
+  return {
+    updateDeviceRequests: (set: PgUpdateSetSource<typeof deviceAgentRequest>, where?: SQL) =>
+      db
+        .update(deviceAgentRequest)
+        .set(set)
+        .where(and(deviceRequestScope(viewer), where)),
+  };
+}
+
+export type ScopedDatabase = ReturnType<typeof scopedReads> & ReturnType<typeof scopedWrites>;
+
+export type SystemDatabase = DatabaseClient & { readonly job: string };
+
+function unscopedFor(db: DatabaseClient, job: string): SystemDatabase {
+  const handle: DatabaseClient = Object.create(Object.getPrototypeOf(db));
+
+  return Object.assign(handle, db, { job });
+}
 
 export function scopedDb(db: DatabaseClient) {
-  return { for: (viewer: Viewer) => scopedTo(db, viewer) };
+  return {
+    for: (viewer: Viewer): ScopedDatabase => ({
+      ...scopedReads(db, viewer),
+      ...scopedWrites(db, viewer),
+    }),
+    forSystem: (job: string) => unscopedFor(db, job),
+  };
+}
+
+export function runAsSystem(job: string) {
+  return <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R | Database> =>
+    Effect.flatMap(Database, (db) =>
+      Effect.provideService(effect, Database, scopedDb(db).forSystem(job)),
+    );
 }

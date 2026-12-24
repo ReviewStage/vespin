@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
+import { DEVICE_AGENT_REQUEST_KIND } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import { Viewer } from "@repo/wire";
 import { eq, inArray } from "drizzle-orm";
-import { DateTime, Effect } from "effect";
+import { DateTime, Effect, Option } from "effect";
+import { claimDeviceAgentRequest } from "../models/device-agent-store.js";
 import { createTask } from "../models/task-store.js";
 import {
   agentReachableBy,
@@ -16,21 +18,24 @@ import {
 import { agentTable } from "../schemas/agent.js";
 import { organization } from "../schemas/auth.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
+import { deviceAgentRequest } from "../schemas/device-agent.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
-import { conversations } from "../schemas/storage.js";
+import { conversations, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
 import {
   getTestDB,
   openAccount,
+  openHost,
   openInboxItem,
   openManagerAgent,
+  openRunningTurn,
   openTaskAgent,
   openWorkspace,
 } from "../testing/index.js";
 import { Database } from "./query.js";
-import { scopedDb } from "./scoped-db.js";
+import { runAsSystem, scopedDb } from "./scoped-db.js";
 
 const { Member, Agent, Runner, Device, Webhook, System } = Viewer.cases;
 
@@ -141,6 +146,19 @@ const NOTHING = {
   revisions: [],
   calls: [],
 };
+
+const targetOf = Effect.fnUntraced(function* (userId: string, agentId: string) {
+  const db = yield* Database;
+
+  const [row] = yield* db
+    .select({ conversationId: agentTable.conversationId })
+    .from(agentTable)
+    .where(eq(agentTable.id, agentId));
+
+  if (row === undefined) return yield* Effect.die("the agent just written is gone");
+
+  return { userId, conversationId: row.conversationId };
+});
 
 it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
   it.effect("selects a member's own tenant and none of another's", () =>
@@ -259,18 +277,95 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
     }),
   );
 
-  it.effect("selects nothing for a viewer that is neither a member nor an agent", () =>
+  it.effect("selects nothing for a webhook or a system viewer", () =>
     Effect.gen(function* () {
-      const { userId } = yield* openTenant;
+      yield* openTenant;
 
       for (const viewer of [
-        Runner.make({ conversationId: randomUUID(), userId }),
-        Device.make({ deviceId: randomUUID(), userId }),
         Webhook.make({ source: "github" }),
         System.make({ job: "due-checks" }),
       ]) {
         expect(yield* readAll(viewer)).toEqual(NOTHING);
       }
+    }),
+  );
+
+  it.effect("keeps a runner to its own agent, and from another agent's turn", () =>
+    Effect.gen(function* () {
+      const { userId, workspace, task: taskId, agent } = yield* openTenant;
+      const other = yield* openTaskAgent(userId, workspace, taskId);
+      const db = yield* Database;
+
+      const own = yield* targetOf(userId, agent);
+      const ownTurn = yield* openRunningTurn(own, []);
+      const otherTurn = yield* openRunningTurn(yield* targetOf(userId, other), []);
+      const viewer = Runner.make(own);
+      const runner = scopedDb(db).for(viewer);
+
+      expect(yield* readAll(viewer)).toEqual({
+        ...NOTHING,
+        agents: [agent],
+        conversationAgents: [agent],
+        calls: [agent],
+      });
+      expect(yield* runner.selectTurns({ id: turns.id })).toEqual([{ id: ownTurn }]);
+      expect(yield* runner.selectTurns({ id: turns.id }, eq(turns.id, otherTurn))).toEqual([]);
+
+      const stranger = Runner.make({ ...own, userId: yield* openAccount });
+      expect(yield* scopedDb(db).for(stranger).selectTurns({ id: turns.id })).toEqual([]);
+    }),
+  );
+
+  it.effect("keeps a device to its own account's agents and its own commands", () =>
+    Effect.gen(function* () {
+      const own = yield* openTenant;
+      const foreign = yield* openTenant;
+      const { deviceId } = yield* openHost(own.userId);
+      const id = randomUUID();
+      const db = yield* Database;
+      yield* db.insert(deviceAgentRequest).values({
+        id,
+        agentId: own.agent,
+        userId: own.userId,
+        deviceId,
+        kind: DEVICE_AGENT_REQUEST_KIND.READ_FILE,
+        args: { path: "notes.txt" },
+      });
+
+      const claimedBy = (viewer: Viewer) =>
+        Effect.map(claimDeviceAgentRequest(scopedDb(db).for(viewer), id), Option.isSome);
+
+      const viewer = Device.make({ deviceId, userId: own.userId });
+      const stranger = Device.make({ deviceId, userId: foreign.userId });
+      const turn = yield* openRunningTurn(yield* targetOf(own.userId, own.agent), []);
+      const turnsOf = (reader: Viewer) => scopedDb(db).for(reader).selectTurns({ id: turns.id });
+
+      expect((yield* readAll(viewer)).agents).toEqual([own.agent, own.manager].sort());
+      expect((yield* readAll(stranger)).agents).toEqual([foreign.agent, foreign.manager].sort());
+      expect(yield* turnsOf(viewer)).toEqual([{ id: turn }]);
+      expect(yield* turnsOf(stranger)).toEqual([]);
+      expect(yield* claimedBy(stranger)).toBe(false);
+      expect(yield* claimedBy(Device.make({ deviceId: randomUUID(), userId: own.userId }))).toBe(
+        false,
+      );
+      expect(yield* claimedBy(Member.make({ userId: own.userId }))).toBe(false);
+      expect(yield* claimedBy(viewer)).toBe(true);
+    }),
+  );
+
+  it.effect("runs a system job on an unscoped handle that names it", () =>
+    Effect.gen(function* () {
+      const { task: taskId } = yield* openTenant;
+
+      const read = yield* Effect.gen(function* () {
+        const db = yield* Database;
+        const rows = yield* db.select({ id: task.id }).from(task).where(eq(task.id, taskId));
+
+        return { job: "job" in db ? db.job : undefined, rows };
+      }).pipe(runAsSystem("due-checks"));
+
+      expect(read).toEqual({ job: "due-checks", rows: [{ id: taskId }] });
+      expect(yield* Database).not.toHaveProperty("job");
     }),
   );
 
