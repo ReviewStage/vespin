@@ -1,3 +1,5 @@
+@import "../text-reveal/text-reveal.css";
+
 @layer components {
   .ui-landing-page {
     position: relative;
@@ -164,58 +166,6 @@
     line-height: var(--ui-display-landing-title-leading);
     letter-spacing: var(--ui-display-landing-title-tracking);
     text-wrap: balance;
-  }
-
-  .ui-landing-word {
-    display: inline-block;
-  }
-
-  .ui-landing-word:nth-child(1) {
-    --ui-landing-word-place: 0;
-  }
-
-  .ui-landing-word:nth-child(2) {
-    --ui-landing-word-place: 1;
-  }
-
-  .ui-landing-word:nth-child(3) {
-    --ui-landing-word-place: 2;
-  }
-
-  .ui-landing-word:nth-child(4) {
-    --ui-landing-word-place: 3;
-  }
-
-  .ui-landing-word:nth-child(5) {
-    --ui-landing-word-place: 4;
-  }
-
-  .ui-landing-word:nth-child(6) {
-    --ui-landing-word-place: 5;
-  }
-
-  .ui-landing-word:nth-child(7) {
-    --ui-landing-word-place: 6;
-  }
-
-  .ui-landing-word:nth-child(n + 8) {
-    --ui-landing-word-place: 7;
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    .ui-landing-word {
-      animation: ui-landing-word-reveal var(--ui-display-reveal-duration)
-        var(--ui-display-reveal-motion)
-        calc(var(--ui-landing-word-place) * var(--ui-display-reveal-stagger)) backwards;
-    }
-  }
-
-  @keyframes ui-landing-word-reveal {
-    from {
-      opacity: 0;
-      filter: blur(var(--ui-display-reveal-blur));
-      transform: translateY(var(--ui-display-reveal-rise));
-    }
   }
 
   .ui-landing-hero-lead,

@@ -1,7 +1,8 @@
-import { Fragment, type ReactNode, useId } from "react";
+import { type ReactNode, useId } from "react";
 import { ICON_SIZE } from "../../icons/icons.js";
 import { MarkOrb } from "../../marks/mark-orb.js";
 import { GLYPH_INK, GlyphSlot } from "../glyph-slot/glyph-slot.js";
+import { TextReveal } from "../text-reveal/text-reveal.js";
 import { type LandingCast, LandingCastProvider } from "./landing-desktop.js";
 import { LANDING_FIELD, LandingField, type LandingFieldPattern } from "./landing-field.js";
 import { LandingHeroApp } from "./landing-hero.js";
@@ -158,19 +159,6 @@ function LandingCastScope({
   return <LandingCastProvider value={cast}>{children}</LandingCastProvider>;
 }
 
-function LandingTitleWords({ title }: { title: string }): React.JSX.Element {
-  return (
-    <>
-      {title.split(" ").map((word, place) => (
-        <Fragment key={place}>
-          {place === 0 ? null : " "}
-          <span className="ui-landing-word">{word}</span>
-        </Fragment>
-      ))}
-    </>
-  );
-}
-
 export function LandingPage({
   bar,
   barCall,
@@ -203,9 +191,7 @@ export function LandingPage({
           <div className="ui-landing-hero">
             <div className="ui-landing-hero-words">
               {badge === undefined ? null : <div className="ui-landing-hero-badge">{badge}</div>}
-              <h1 className="ui-landing-title">
-                <LandingTitleWords title={title} />
-              </h1>
+              <TextReveal as="h1" className="ui-landing-title" text={title} />
               <div className="ui-landing-hero-row">
                 {lead === undefined ? null : <p className="ui-landing-hero-lead">{lead}</p>}
                 <div className="ui-landing-actions">{actions}</div>

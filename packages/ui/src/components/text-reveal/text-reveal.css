@@ -1,0 +1,71 @@
+@layer components {
+  .ui-trv__p {
+    display: inline-block;
+    overflow-wrap: anywhere;
+    opacity: 0;
+    filter: blur(var(--ui-display-reveal-blur));
+    transform: translateY(var(--ui-display-reveal-rise));
+    will-change: opacity, filter, transform;
+  }
+
+  .ui-trv__p:nth-child(1) {
+    --ui-trv-i: 0;
+  }
+
+  .ui-trv__p:nth-child(2) {
+    --ui-trv-i: 1;
+  }
+
+  .ui-trv__p:nth-child(3) {
+    --ui-trv-i: 2;
+  }
+
+  .ui-trv__p:nth-child(4) {
+    --ui-trv-i: 3;
+  }
+
+  .ui-trv__p:nth-child(5) {
+    --ui-trv-i: 4;
+  }
+
+  .ui-trv__p:nth-child(6) {
+    --ui-trv-i: 5;
+  }
+
+  .ui-trv__p:nth-child(7) {
+    --ui-trv-i: 6;
+  }
+
+  .ui-trv__p:nth-child(n + 8) {
+    --ui-trv-i: 7;
+  }
+
+  .ui-trv[data-shown] .ui-trv__p {
+    animation: ui-trv-in var(--ui-display-reveal-duration) var(--ui-display-reveal-motion) both;
+    animation-delay: calc(var(--ui-trv-i) * var(--ui-display-reveal-stagger));
+  }
+
+  @keyframes ui-trv-in {
+    from {
+      opacity: 0;
+      filter: blur(var(--ui-display-reveal-blur));
+      transform: translateY(var(--ui-display-reveal-rise));
+    }
+
+    to {
+      opacity: 1;
+      filter: blur(0);
+      transform: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce), (scripting: none) {
+    .ui-trv .ui-trv__p,
+    .ui-trv[data-shown] .ui-trv__p {
+      opacity: 1;
+      filter: none;
+      transform: none;
+      animation: none;
+    }
+  }
+}
