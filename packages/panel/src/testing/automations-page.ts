@@ -45,7 +45,7 @@ import { OpenFeedbackProvider } from "../open-feedback.js";
 import { type ShellLeaveAsk, usePlaceLeave } from "../places/place-leave.js";
 import { useAutomationsDoor, useBoardDoor } from "../places/routed-doors.js";
 import { ProposalEditProvider, useProposalEdit } from "../proposal-edit.js";
-import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
+import { SHELL_ROOM } from "../shell-room.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-place.js";
 import { ToastHost } from "../toast-host.js";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "./app-bridge.js";
@@ -696,11 +696,7 @@ function ProposalDoor(): null {
   return null;
 }
 
-export function mountPages(
-  start: AutomationsPlace,
-  workspace: Workspace = WORKSPACE,
-  room: ShellRoom = SHELL_ROOM.WIDE,
-): HTMLElement {
+export function mountPages(start: AutomationsPlace, workspace: Workspace = WORKSPACE): HTMLElement {
   holdChoices();
   world.unlisted = false;
   world.places = [start];
@@ -765,7 +761,7 @@ export function mountPages(
           }),
         },
       },
-      room,
+      room: SHELL_ROOM.WIDE,
     });
 
     return createElement(ProposalEditProvider, {

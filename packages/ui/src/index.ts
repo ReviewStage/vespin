@@ -490,6 +490,8 @@ export * from "./components/slack-thread/slack-thread.js";
 
 export * from "./components/slider/slider.js";
 
+export * from "./components/smart-recommendation/smart-recommendation.js";
+
 export * from "./components/spinner/spinner.js";
 
 export * from "./components/split-bar/split-bar.js";
@@ -503,8 +505,6 @@ export * from "./components/stepped-back/stepped-back.js";
 export * from "./components/steps/steps.js";
 
 export * from "./components/subject-line/subject-line.js";
-
-export * from "./components/suggestion-card/suggestion-card.js";
 
 export * from "./components/swatch/swatch.js";
 

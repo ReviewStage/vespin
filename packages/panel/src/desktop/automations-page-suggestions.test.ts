@@ -4,7 +4,6 @@ import { AUTOMATION_PRESET } from "@repo/features/automation-presets";
 import { AUTOMATION_CALL_FAILURE } from "@repo/features/automation-view";
 import { act } from "react";
 import { expect, test } from "vitest";
-import { SHELL_ROOM } from "../shell-room.js";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
 import {
   button,
@@ -27,14 +26,14 @@ test("Add makes the suggested automation at once, and Undo deletes it and offers
   expect(world.creates).toMatchObject([
     { name: "Memory digest", preset: AUTOMATION_PRESET.MEMORY_DIGEST, repositories: [] },
   ]);
-  expect(suggestions(page)).toContain("Added");
+  expect(suggestions(page)).toContain("Memory digest added");
 
   const [made] = world.standing;
   act(() => button("Undo").click());
   await settle();
   expect(world.deletes).toEqual([made?.id]);
   expect(button("Add")).toBeDefined();
-  expect(suggestions(page)).not.toContain("Added");
+  expect(suggestions(page)).not.toContain("Memory digest added");
 });
 
 test("an Undo the service refuses leaves the suggestion added", async () => {
@@ -47,22 +46,29 @@ test("an Undo the service refuses leaves the suggestion added", async () => {
   act(() => button("Undo").click());
   await settle();
   expect(world.deletes).toEqual([]);
-  expect(suggestions(page)).toContain("Added");
+  expect(suggestions(page)).toContain("Memory digest added");
 });
 
-test("a dismissed suggestion goes, and its toast's Undo brings it back", async () => {
+test("an alternative that needs a repository opens the filled editor and makes nothing", async () => {
   const page = mountPages({ kind: AUTOMATIONS_PAGE.LIST });
   await settle();
-  expect(suggestions(page)).toContain("Memory digest");
+  act(() => button("Alternatives").click());
 
-  act(() => button("Dismiss Memory digest").click());
-  await settle();
-  expect(suggestions(page)).not.toContain("Memory digest");
-  expect(suggestions(page)).toContain("Triage a red main");
+  const option = [...page.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((each) =>
+    each.textContent?.includes("Triage a red main"),
+  );
 
-  act(() => button("Undo").click());
+  act(() => option?.click());
+  act(() => button("Set up").click());
   await settle();
-  expect(suggestions(page)).toContain("Memory digest");
+  expect(world.places.at(-1)).toEqual({ kind: AUTOMATIONS_PAGE.NEW });
+
+  const values = [...page.querySelectorAll<HTMLInputElement>("input, textarea")].map(
+    ({ value }) => value,
+  );
+
+  expect(values).toContain("Triage a red main");
+  expect(world.creates).toEqual([]);
 });
 
 test("a suggestion added in one workspace is still offered in another", async () => {
@@ -70,27 +76,13 @@ test("a suggestion added in one workspace is still offered in another", async ()
   await settle();
   act(() => button("Add").click());
   await settle();
-  expect(suggestions(page)).toContain("Added");
+  expect(suggestions(page)).toContain("Memory digest added");
 
   world.standing = [];
   act(() => world.moveTo?.({ ...WORKSPACE, id: "workspace-other", name: "Other" }));
   await settle();
   expect(suggestions(page)).toContain("Memory digest");
-  expect(suggestions(page)).not.toContain("Added");
-});
-
-test("a narrow window shows one suggestion at a time, and paging keeps focus on the arrow", async () => {
-  const page = mountPages({ kind: AUTOMATIONS_PAGE.LIST }, WORKSPACE, SHELL_ROOM.NARROW);
-  await settle();
-  expect(suggestions(page)).toContain("Memory digest");
-  expect(suggestions(page)).not.toContain("Triage a red main");
-
-  button("Next suggestion").focus();
-  act(() => button("Next suggestion").click());
-  await settle();
-  expect(suggestions(page)).toContain("Triage a red main");
-  expect(suggestions(page)).not.toContain("Memory digest");
-  expect(document.activeElement).toBe(button("Next suggestion"));
+  expect(suggestions(page)).not.toContain("Memory digest added");
 });
 
 test("an added suggestion whose automation is deleted elsewhere is offered again", async () => {
@@ -98,11 +90,11 @@ test("an added suggestion whose automation is deleted elsewhere is offered again
   await settle();
   act(() => button("Add").click());
   await settle();
-  expect(suggestions(page)).toContain("Added");
+  expect(suggestions(page)).toContain("Memory digest added");
 
   world.standing = [];
   act(() => layStanding());
   await settle();
-  expect(suggestions(page)).not.toContain("Added");
+  expect(suggestions(page)).not.toContain("Memory digest added");
   expect(button("Add")).toBeDefined();
 });

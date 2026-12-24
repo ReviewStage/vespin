@@ -45,7 +45,6 @@ import {
 } from "@repo/features/automation-words";
 import { readerZone } from "@repo/features/date-mention";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
-import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import type { WorkspaceLinear } from "@repo/features/linear-install-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { suggestedWords } from "@repo/features/suggestion-model";
@@ -73,11 +72,10 @@ import {
   NOT_FOUND_THING,
   NotFound,
   PAGE_FRAME,
-  ProviderMark,
+  RECOMMENDATION_SIGNAL,
+  type Recommendation,
+  SmartRecommendation,
   STATUS_TONE,
-  SuggestionCard,
-  SuggestionCards,
-  type SuggestionNeeds,
   TOOLBAR_INSET,
   Toolbar,
   type ToolbarProps,
@@ -89,7 +87,6 @@ import {
   CalendarClockIcon,
   CalendarPlusIcon,
   ClockIcon,
-  GLYPH,
   HistoryIcon,
   SlidersHorizontalIcon,
 } from "@repo/ui/icons";
@@ -116,11 +113,9 @@ import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
 import { askChiefComposer } from "../tasks/chief-composer.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useChiefOfStaff, useManagerChoices } from "../tasks/workspace-managers.js";
-import { useToast } from "../toast.js";
-import { toastOnlyUndo } from "../undo-stack.js";
 import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { keptKey, useKeptLeaving } from "../use-kept.js";
-import { type KeptEarlier, useAccountChoice, useDeviceFold } from "../view-choices.js";
+import { useAccountChoice, useDeviceFold } from "../view-choices.js";
 import { useExperimentsIn } from "../workspace-experiments.js";
 import { useWorkspacesRead } from "../workspaces-read.js";
 import type { MenuEntry } from "./action-menu.js";
@@ -445,21 +440,13 @@ function AutomationsHead({
 
 const SUGGESTIONS: readonly {
   readonly preset: AutomationPresetName;
-  readonly glyph: React.ReactNode;
   readonly experiment?: Experiment;
   readonly integration?: TriggerProvider;
 }[] = [
-  {
-    preset: AUTOMATION_PRESET.MEMORY_DIGEST,
-    glyph: <GLYPH.MEMORY />,
-  },
-  {
-    preset: AUTOMATION_PRESET.RED_MAIN_TRIAGE,
-    glyph: <GLYPH.CHECKS />,
-  },
+  { preset: AUTOMATION_PRESET.MEMORY_DIGEST },
+  { preset: AUTOMATION_PRESET.RED_MAIN_TRIAGE },
   {
     preset: AUTOMATION_PRESET.SENTRY_ALERT_INVESTIGATION,
-    glyph: <ProviderMark provider={INTEGRATION_PROVIDER.SENTRY} />,
     integration: TRIGGER_PROVIDER.SENTRY,
   },
 ];
@@ -472,36 +459,43 @@ function useOfferedPresets(workspaceId: string | undefined): readonly Automation
   );
 }
 
-interface SuggestionStanding {
-  readonly needs?: SuggestionNeeds;
-  readonly asks?: boolean;
+type SuggestionStanding = Pick<Recommendation, "signal" | "signalText" | "acceptText" | "disabled">;
+
+function sentryNeeds(workspace: Workspace | undefined): SuggestionStanding {
+  if (workspace !== undefined && managesWorkspace(workspace)) {
+    return {
+      signal: RECOMMENDATION_SIGNAL.WEAK,
+      signalText: AUTOMATION_SUGGESTION_WORDS.NEEDS_SENTRY,
+      acceptText: AUTOMATION_SUGGESTION_WORDS.CONNECT_SENTRY,
+    };
+  }
+
+  return {
+    signal: RECOMMENDATION_SIGNAL.WEAK,
+    signalText: AUTOMATION_SUGGESTION_WORDS.ASK_SENTRY,
+    acceptText: AUTOMATION_SUGGESTION_WORDS.SET_UP,
+    disabled: true,
+  };
 }
 
-function sentryNeeds(
-  sentry: SentryOffer,
-  workspace: Workspace | undefined,
-): SuggestionStanding | undefined {
-  const read = sentry.read;
-
-  if (read === undefined || !read.configured) return undefined;
-
-  if (read.installations.length > 0) return {};
-  const manages = workspace !== undefined && managesWorkspace(workspace);
-  const mark = <ProviderMark provider={INTEGRATION_PROVIDER.SENTRY} />;
-
-  return manages
-    ? { needs: { mark, words: AUTOMATION_SUGGESTION_WORDS.CONNECT_SENTRY } }
-    : { needs: { mark, words: AUTOMATION_SUGGESTION_WORDS.ASK_SENTRY }, asks: true };
+function presetStanding(filled: AutomationPreset): SuggestionStanding {
+  return filled.inRepository
+    ? {
+        signal: RECOMMENDATION_SIGNAL.GOOD,
+        signalText: AUTOMATION_SUGGESTION_WORDS.NEEDS_REPOSITORY,
+        acceptText: AUTOMATION_SUGGESTION_WORDS.SET_UP,
+      }
+    : {
+        signal: RECOMMENDATION_SIGNAL.STRONG,
+        signalText: AUTOMATION_SUGGESTION_WORDS.READY,
+        acceptText: AUTOMATION_SUGGESTION_WORDS.ADD,
+      };
 }
 
 const CREATE_SUGGESTED = pressMutation(ACT_KIND.AUTOMATIONS_CREATE, {
   words: ({ failure }) => AUTOMATION_SAVE_REFUSAL_WORDS[failure],
   surface: FAILURE_SURFACE.AUTOMATION_SAVE,
 });
-
-const NONE_DISMISSED: readonly string[] = [];
-
-const NO_EARLIER_DISMISSED: KeptEarlier<readonly string[]> = [undefined, () => undefined];
 
 interface AddedSuggestion {
   readonly preset: AutomationPresetName;
@@ -549,27 +543,15 @@ function SuggestedAutomations({
   tasks,
   listed,
   adding: { added, add, undo },
-  narrow,
 }: {
   tasks: TasksControl;
   listed: readonly AutomationSummary[];
   adding: ReturnType<typeof useAddedSuggestion>;
-  narrow: boolean;
 }): React.JSX.Element | null {
   const door = useAutomationsDoor(tasks);
-  const toast = useToast();
   const workspace = tasks.workspace;
   const offered = useOfferedPresets(workspace?.id);
   const sentry = useWorkspaceSentry(workspace?.id);
-  const [at, setAt] = useState(1);
-
-  const { value: dismissed, change: changeDismissed } = useAccountChoice(
-    VIEW_CHOICE_KEY.AUTOMATION_SUGGESTIONS_DISMISSED,
-    workspace?.id,
-    NONE_DISMISSED,
-    useAppStateSlice(selectFixtureStaged) === true,
-    NO_EARLIER_DISMISSED,
-  );
 
   const taken = new Set(
     listed.flatMap((automation) =>
@@ -579,71 +561,60 @@ function SuggestedAutomations({
     ),
   );
 
-  const dismiss = (preset: AutomationPresetName) => {
-    const restored = (was: readonly string[]) => was.filter((each) => each !== preset);
-    changeDismissed((was) => [...restored(was), preset]);
-    toast(toastOnlyUndo(AUTOMATION_SUGGESTION_WORDS.DISMISSED, () => changeDismissed(restored)));
-  };
-
-  const suggested = SUGGESTIONS.flatMap(({ preset, glyph, integration }) => {
-    const held = added?.preset === preset ? added : undefined;
-
+  const suggested = SUGGESTIONS.flatMap(({ preset, integration }) => {
     if (!offered.includes(preset)) return [];
 
-    if (held === undefined && (taken.has(preset) || dismissed.includes(preset))) return [];
+    if (added?.preset !== preset && taken.has(preset)) return [];
 
-    const standing: SuggestionStanding | undefined =
-      integration === undefined ? {} : sentryNeeds(sentry, workspace);
+    if (integration !== undefined && sentry.read?.configured !== true) return [];
 
-    return standing === undefined ? [] : [{ preset, glyph, standing, held }];
+    const filled = automationPreset(preset);
+    const unconnected = integration !== undefined && sentry.read?.installations.length === 0;
+    const standing = unconnected ? sentryNeeds(workspace) : presetStanding(filled);
+
+    const option: Recommendation = {
+      id: preset,
+      label: filled.name,
+      reason: (
+        <>
+          <strong>{filled.name}</strong>
+          {`\n${filled.description}`}
+        </>
+      ),
+      ...standing,
+      disabled: workspace === undefined || standing.disabled,
+    };
+
+    return [{ preset, option, unconnected, inRepository: filled.inRepository }];
   });
+
+  const accept = ({ id }: Recommendation) => {
+    const taking = suggested.find(({ preset }) => preset === id);
+
+    if (taking === undefined) return;
+
+    if (!taking.inRepository) {
+      add(taking.preset);
+
+      return;
+    }
+
+    if (taking.unconnected) sentry.onInstall();
+    door.open({ kind: AUTOMATIONS_PAGE.NEW, preset: taking.preset });
+  };
 
   if (suggested.length === 0) return null;
 
-  const shownAt = Math.min(at, suggested.length);
-  const shown = narrow ? suggested.slice(shownAt - 1, shownAt) : suggested;
-
-  const cards = shown.map(({ preset, glyph, standing, held }) => {
-    const filled = automationPreset(preset);
-
-    const press = () => {
-      if (standing.needs !== undefined) sentry.onInstall();
-      door.open({ kind: AUTOMATIONS_PAGE.NEW, preset });
-    };
-
-    const accept = filled.inRepository
-      ? { label: AUTOMATION_SUGGESTION_WORDS.SET_UP, onAccept: press }
-      : {
-          label: AUTOMATION_SUGGESTION_WORDS.ADD,
-          busyLabel: AUTOMATION_SUGGESTION_WORDS.ADDING,
-          busy: held !== undefined,
-          onAccept: () => add(preset),
-        };
-
-    return (
-      <SuggestionCard
-        key={narrow ? "shown" : preset}
-        glyph={glyph}
-        name={filled.name}
-        detail={filled.description}
-        needs={standing.needs}
-        disabled={workspace === undefined || standing.asks === true}
-        alternatives={narrow ? { at: shownAt, total: suggested.length, onStep: setAt } : undefined}
-        accept={standing.needs === undefined ? accept : undefined}
-        accepted={
-          held?.automationId === undefined
-            ? undefined
-            : { words: AUTOMATION_SUGGESTION_WORDS.ADDED, onUndo: undo }
-        }
-        onDismiss={workspace === undefined ? undefined : () => dismiss(preset)}
-        onPress={press}
-      />
-    );
-  });
-
   return (
     <div className="automation-suggestions mt-page-section-gap">
-      <SuggestionCards title={AUTOMATION_SUGGESTION_WORDS.SUGGESTED}>{cards}</SuggestionCards>
+      <SmartRecommendation
+        title={AUTOMATION_SUGGESTION_WORDS.SUGGESTED}
+        options={suggested.map(({ option }) => option)}
+        accepting={added?.preset}
+        accepted={added?.automationId === undefined ? undefined : added.preset}
+        onAccept={accept}
+        onUndo={undo}
+      />
     </div>
   );
 }
@@ -709,14 +680,7 @@ function ListPage({
   const managers = useManagerChoices(workspace?.id);
   const adding = useAddedSuggestion(workspace?.id, listed);
 
-  const suggestions = (
-    <SuggestedAutomations
-      tasks={tasks}
-      listed={listed}
-      adding={adding}
-      narrow={room === SHELL_ROOM.NARROW}
-    />
-  );
+  const suggestions = <SuggestedAutomations tasks={tasks} listed={listed} adding={adding} />;
 
   const workspacesUnread = workspace === undefined && workspacesRead.failed;
 

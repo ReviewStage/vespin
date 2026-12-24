@@ -145,9 +145,6 @@
   --animate-drop-in:
     arrive-fade var(--ui-duration-quick) var(--ui-motion-exit),
     drop-in var(--ui-duration-fast) var(--ui-spring-fast);
-  --animate-swap-in:
-    arrive-fade var(--ui-duration-quick) var(--ui-motion-exit) backwards,
-    swap-rise var(--ui-duration-fast) var(--ui-spring-fast) backwards;
   --animate-tick-up:
     arrive-fade var(--ui-duration-quick) var(--ui-motion-exit) backwards,
     tick-up var(--ui-duration-fast) var(--ui-spring-fast) backwards;
@@ -193,11 +190,6 @@
   @keyframes drop-in {
     from {
       transform: translateY(-4px);
-    }
-  }
-  @keyframes swap-rise {
-    from {
-      transform: translateY(2px);
     }
   }
   @keyframes tick-up {
@@ -641,20 +633,6 @@
   --text-icon-picker: var(--ui-icon-20);
   --text-icon-picker--line-height: 1;
   --spacing-icon-picker-category-rule: 2px;
-  --radius-tray-card: var(--ui-space-16);
-  --radius-tray: calc(var(--ui-space-16) + var(--ui-card-inset-thin));
-  --color-tray: var(--ui-color-fill-hover);
-  --color-tray-card: light-dark(
-    var(--ui-color-surface),
-    color-mix(in srgb, var(--ui-color-ink) 4%, var(--ui-color-surface))
-  );
-  --color-tray-words: color-mix(in srgb, var(--ui-color-text) 50%, var(--ui-color-text-muted));
-  --spacing-tray-foot: calc(var(--ui-control-height) + 2 * var(--ui-space-8));
-  --grid-template-columns-suggestion-cards: repeat(auto-fill, minmax(240px, 1fr));
-  --grid-template-columns-suggestion-cards-three: repeat(
-    auto-fill,
-    minmax(max(min(160px, 100%), calc((100% - 2 * var(--ui-block-gap)) / 3)), 1fr)
-  );
   --grid-template-columns-section-icons: repeat(10, minmax(0, 1fr));
   --color-actor-tile: color-mix(in srgb, var(--ui-color-ink) 10%, var(--ui-color-ground));
   --color-actor-stack-ground: var(--actor-stack-ground, var(--ui-color-ground));

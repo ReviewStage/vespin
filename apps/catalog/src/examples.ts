@@ -165,12 +165,12 @@ import { SIDEBAR_CARDS_EXAMPLE } from "./examples/sidebar-cards";
 import { SIDEBAR_PARTS_EXAMPLE } from "./examples/sidebar-parts";
 import { SKELETONS_EXAMPLE } from "./examples/skeletons";
 import { SLIDER_EXAMPLE } from "./examples/slider";
+import { SMART_RECOMMENDATION_EXAMPLE } from "./examples/smart-recommendation";
 import { SOCIAL_SIGN_IN_EXAMPLE } from "./examples/social-sign-in";
 import { SPINNERS_EXAMPLE } from "./examples/spinners";
 import { SPLIT_BARS_EXAMPLE } from "./examples/split-bars";
 import { SPLIT_BUTTONS_EXAMPLE } from "./examples/split-buttons";
 import { STEPS_EXAMPLE } from "./examples/steps";
-import { SUGGESTION_CARDS_EXAMPLE } from "./examples/suggestion-cards";
 import { SWATCHES_EXAMPLE } from "./examples/swatches";
 import { SWITCHES_EXAMPLE } from "./examples/switches";
 import { TAB_NOTICES_EXAMPLE } from "./examples/tab-notices";
@@ -278,7 +278,7 @@ export const EXAMPLES: readonly Example[] = [
   INLINE_REFS_EXAMPLE,
   INTRO_CARDS_EXAMPLE,
   SIDEBAR_CARDS_EXAMPLE,
-  SUGGESTION_CARDS_EXAMPLE,
+  SMART_RECOMMENDATION_EXAMPLE,
   SWATCHES_EXAMPLE,
   TEXT_BUTTONS_EXAMPLE,
   TEXT_FIELDS_EXAMPLE,

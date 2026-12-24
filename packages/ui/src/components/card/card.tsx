@@ -20,7 +20,6 @@ export const CARD_LOOK = {
   CODE: "code",
   OUTLINE: "outline",
   WELL: "well",
-  TRAY: "tray",
 } as const;
 
 export type CardLook = (typeof CARD_LOOK)[keyof typeof CARD_LOOK];
@@ -30,7 +29,6 @@ export const CARD_CORNER = {
   CONTROL: "control",
   MENU: "menu",
   DIALOG: "dialog",
-  TRAY: "tray",
 } as const;
 
 export type CardCorner = (typeof CARD_CORNER)[keyof typeof CARD_CORNER];
@@ -84,7 +82,6 @@ const LOOK_CLASS: Record<CardLook, string> = {
   [CARD_LOOK.CODE]: "bg-card-code",
   [CARD_LOOK.OUTLINE]: "bg-transparent",
   [CARD_LOOK.WELL]: "bg-well",
-  [CARD_LOOK.TRAY]: "bg-tray-card",
 };
 
 function edgeClass(look: CardLook): string {
@@ -117,8 +114,6 @@ function cornerClass(look: CardLook, corner: CardCorner): string {
   if (corner === CARD_CORNER.MENU) return "rounded-menu";
 
   if (corner === CARD_CORNER.DIALOG) return "rounded-dialog";
-
-  if (corner === CARD_CORNER.TRAY) return "rounded-tray-card";
 
   if (look === CARD_LOOK.RAISED) return "rounded-card-raised";
 
