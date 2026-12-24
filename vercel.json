@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "main": true,
+      "agent/integrations-cluster-preview": true,
       "**": false
     }
   },
