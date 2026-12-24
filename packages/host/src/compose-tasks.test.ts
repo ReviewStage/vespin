@@ -19,7 +19,7 @@ import { LIVE_POLL_URL, LIVE_READ, type SealedLiveQueryWire } from "@repo/featur
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { READ_MARK } from "@repo/features/read-mark";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
-import { revisionsOfLiveRows } from "@repo/features/task-history-live";
+import { revisionsOf } from "@repo/features/task-history-live";
 import {
   PERSON_PAGE_TASKS,
   SETTLED_PAGE_SIZE,
@@ -3648,7 +3648,7 @@ it.effect(
         Array.from({ length: from - to + 1 }, (_, at) => historyRow(from - at, (from - at) * 10));
 
       history.set({ revisions: rows(page + 1, 1) });
-      service.olderHistory[2] = revisionsOfLiveRows({ revisions: [historyRow(1, 10)] });
+      service.olderHistory[2] = revisionsOf({ revisions: [historyRow(1, 10)] });
 
       const quit = yield* Scope.make();
       const before = yield* historyLaunch(service, held).pipe(Scope.provide(quit));

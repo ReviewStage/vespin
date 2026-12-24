@@ -20,7 +20,6 @@ import {
   readAutomation,
   recordAutomationRun,
 } from "@repo/database/models/automation-store";
-import { listRevisions } from "@repo/database/models/description-revisions";
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
 import { listManagerMembers } from "@repo/database/models/manager-member-store";
@@ -147,6 +146,7 @@ import {
   SERVER_EVENT,
 } from "../../events/server-events.js";
 import { LINK_OUTCOME } from "../../github/github-installations.js";
+import { taskHistoryServed } from "../../live/reads/task-history.js";
 import { PageLinks } from "../../pages/page-links.js";
 import {
   type ModelCatalog,
@@ -2396,7 +2396,7 @@ test("create_task makes a task in the caller's workspace for the member the agen
   );
 
   const history = await database.run(
-    Effect.flatMap(memberDb(bob), (db) => listRevisions(db, taskId)),
+    taskHistoryServed.read({ userId: bob, input: { id: taskId } }),
   );
 
   assert.deepEqual(

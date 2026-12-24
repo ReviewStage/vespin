@@ -6,7 +6,6 @@ import { memberDb } from "@repo/database/core/scoped-db";
 import {
   DESCRIPTION_REVISION,
   type DescriptionWriter,
-  listRevisions,
 } from "@repo/database/models/description-revisions";
 import { readTask } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
@@ -15,6 +14,7 @@ import type { DescriptionNote } from "@repo/features/description-notes";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import { Duration, Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
+import { taskHistoryServed } from "../live/reads/task-history.js";
 import { added } from "../testing/task-contents.js";
 import {
   DESCRIPTION_SAVE_REFUSAL,
@@ -47,10 +47,7 @@ const openTask = Effect.gen(function* () {
 });
 
 const revisionsOf = (userId: string, taskId: string) =>
-  Effect.map(
-    Effect.flatMap(memberDb(userId), (db) => listRevisions(db, taskId)),
-    (page) => page.revisions,
-  );
+  Effect.map(taskHistoryServed.read({ userId, input: { id: taskId } }), (page) => page.revisions);
 
 it.layer(getTestDB())("a description's history", (it) => {
   it.effect("another account reads no history of a plan it does not own", () =>

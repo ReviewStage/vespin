@@ -163,7 +163,7 @@ interface LiveReadRequest<Read extends AnyLiveRead> {
   readonly params: LiveReadParams<Read>;
 }
 
-type ServedParams<Read extends AnyLiveRead> = Readonly<{
+export type ServedParams<Read extends AnyLiveRead> = Readonly<{
   [Key in keyof Read["params"] & string as Read["params"][Key] extends typeof LIVE_PARAM.SERVED
     ? Key
     : never]: string;
@@ -255,13 +255,13 @@ type PageBinding<Read extends AnyLiveRead> = LivePageBinding<
   PartStatements<Read>
 >;
 
-interface ScopedPageBinding<Read extends AnyLiveRead, Reached>
+export interface ScopedPageBinding<Read extends AnyLiveRead, Reached>
   extends Omit<PageBinding<Read>, "parents" | "statements"> {
   parents(params: LiveReadParams<Read>, reached: Reached): ReturnType<PageBinding<Read>["parents"]>;
   statements(params: LiveReadParams<Read>, page: LivePage, reached: Reached): PartStatements<Read>;
 }
 
-interface ScopedDeltaBinding<Read extends AnyLiveRead, Reached>
+export interface ScopedDeltaBinding<Read extends AnyLiveRead, Reached>
   extends Omit<LiveDeltaBinding<Read>, "whole" | "lost" | "withheld" | "statements" | "page"> {
   readonly whole?: readonly SyncTable[];
   withheld?(

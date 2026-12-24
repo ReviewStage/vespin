@@ -57,7 +57,7 @@ import {
   type StoreFailure,
 } from "../core/query.js";
 import { findRow, findRowOption, findRows, type RowOf, type SelectedRow } from "../core/rows.js";
-import type { MemberDatabase } from "../core/scoped-db.js";
+import type { MemberDatabase, ScopedDatabase } from "../core/scoped-db.js";
 import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
 import { agentTable, type StoredArchive } from "../schemas/agent.js";
 import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
@@ -674,7 +674,9 @@ function readSeenManagers(
   );
 }
 
-function devicesOf(rows: readonly TaskSummaryRow[]): TaskStoreEffect<ReadonlyMap<string, Device>> {
+type PlacedTask = Pick<TaskSummaryRow, "machine" | "deviceId">;
+
+function devicesOf(rows: readonly PlacedTask[]): TaskStoreEffect<ReadonlyMap<string, Device>> {
   return devicesNamed(
     rows.flatMap((row) => {
       const place = agentPlaceOf(row);
@@ -687,7 +689,7 @@ function devicesOf(rows: readonly TaskSummaryRow[]): TaskStoreEffect<ReadonlyMap
 type RunsOn = { readonly runsOn?: TaskRunsOn };
 
 function runsOnOf(
-  row: TaskSummaryRow,
+  row: PlacedTask,
   names: ReadonlyMap<string, string>,
   devices: ReadonlyMap<string, Device>,
 ): RunsOn {
@@ -1476,6 +1478,30 @@ export function listTasks(
       blocks: row.blocks,
       ...(row.madeByRun ? { madeByRun: true } : undefined),
     }));
+  });
+}
+
+export function readTasksRunsOn(
+  db: ScopedDatabase,
+): TaskStoreEffect<ReadonlyMap<string, TaskRunsOn>> {
+  return Effect.gen(function* () {
+    const { machine, deviceId } = TASK_SUMMARY_COLUMNS;
+
+    const placed = yield* db.selectTasks(
+      { id: task.id, machine, deviceId },
+      sql`${machine} = ${AGENT_MACHINE.DEVICE}`,
+    );
+
+    const devices = yield* devicesOf(placed);
+    const names = yield* readAccountNames([...devices.values()].map((device) => device.userId));
+
+    return new Map(
+      placed.flatMap((row) => {
+        const { runsOn } = runsOnOf(row, names, devices);
+
+        return runsOn === undefined ? [] : [[row.id, runsOn] as const];
+      }),
+    );
   });
 }
 

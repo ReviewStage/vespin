@@ -13,7 +13,7 @@ import {
 } from "@repo/database/models/comment-thread-writes";
 import { actOnCommentThread, readCommentThread } from "@repo/database/models/comment-threads";
 import { readDescriptionCommentThread } from "@repo/database/models/description-comments";
-import { listRevisions, readRevision } from "@repo/database/models/description-revisions";
+import { readRevision } from "@repo/database/models/description-revisions";
 import { githubConnection } from "@repo/database/models/github-connection-store";
 import { homeWorkspaceOf } from "@repo/database/models/home-workspace";
 import { readPageById } from "@repo/database/models/task-pages";
@@ -239,6 +239,7 @@ import {
   removeSkill,
 } from "../installed-skills/installed-skills.js";
 import type { IntegrationOwner } from "../integrations/integration-store.js";
+import { taskHistoryServed } from "../live/reads/task-history.js";
 import { hostedKeyRing } from "../orpc/base.js";
 import type { OfferedModel } from "../providers/model-catalog.js";
 import {
@@ -789,7 +790,13 @@ const LIST_DESCRIPTION_REVISIONS_TOOL = memberMcpTool({
   run: (asked) =>
     historyAsMember(asked, HISTORY_READ_WORDS, (userId, taskId) =>
       Effect.map(
-        Effect.flatMap(memberDb(userId), (db) => listRevisions(db, taskId, asked.before)),
+        taskHistoryServed.read({
+          userId,
+          input: {
+            id: taskId,
+            ...(asked.before === undefined ? undefined : { before: asked.before }),
+          },
+        }),
         (page) => ({
           status: ACTION_RESULT_STATUS.ACCEPTED,
           revisions: page.revisions.map(revisionLineOf),

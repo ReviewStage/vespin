@@ -7,7 +7,7 @@ import { memberDb } from "@repo/database/core/scoped-db";
 import { LATER_SUBJECT as STORED_SUBJECT } from "@repo/database/later-vocabulary";
 import { readAgent } from "@repo/database/models/agent-store";
 import { ensureChiefOfStaff } from "@repo/database/models/chief-of-staff";
-import { DESCRIPTION_REVISION, listRevisions } from "@repo/database/models/description-revisions";
+import { DESCRIPTION_REVISION } from "@repo/database/models/description-revisions";
 import { listLaterItems, putLaterItem } from "@repo/database/models/later-items";
 import {
   LIVE_ACTIVITY_TOKEN,
@@ -67,6 +67,7 @@ import {
   readInboxItem,
 } from "../inbox/inbox-store.js";
 import { laterProcedures } from "../later/later-procedures.js";
+import { taskHistoryServed } from "../live/reads/task-history.js";
 import { APNS_PUSH_TYPE, type ApnsSender } from "../push/apns.js";
 import { LIVE_ACTIVITY_CAUSE, refreshLiveActivity } from "../push/live-activities.js";
 import type { WebServices } from "../runtime.js";
@@ -138,7 +139,7 @@ const describedTwice = (userId: string) =>
 
 const revisionsOf = (userId: string, taskId: string) =>
   Effect.map(
-    Effect.flatMap(memberDb(userId), (db) => listRevisions(db, taskId)),
+    taskHistoryServed.read({ userId, input: { id: taskId } }),
     ({ revisions }) => revisions.length,
   );
 

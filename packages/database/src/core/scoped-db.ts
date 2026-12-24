@@ -199,7 +199,26 @@ export function scopedQueries(viewer: Viewer) {
         .select(fields)
         .from(automation)
         .where(and(automationScope(viewer), where)),
+    selectTasks: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      queryBuilder
+        .select(fields)
+        .from(task)
+        .where(and(taskScope(viewer), where)),
+    selectAgents: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      queryBuilder
+        .select(fields)
+        .from(agentTable)
+        .where(and(and(agentScope(viewer), agentTaskReached(viewer)), where)),
+    selectDescriptionRevisions: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      queryBuilder
+        .select(fields)
+        .from(descriptionRevision)
+        .where(and(SCOPED_THROUGH_PARENT.descriptionRevision(viewer), where)),
   };
+}
+
+export function memberQueries(userId: string): ScopedQueries {
+  return scopedQueries(Viewer.cases.Member.make({ userId }));
 }
 
 export type ScopedQueries = ReturnType<typeof scopedQueries>;

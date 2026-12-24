@@ -1,5 +1,5 @@
 import { queryBuilder } from "@repo/database/core/query";
-import { taskScope } from "@repo/database/core/scope";
+import { memberQueries, type ScopedQueries } from "@repo/database/core/scoped-db";
 import { milestonesOfAgent } from "@repo/database/models/agent-milestones";
 import { sandboxRecordedFor } from "@repo/database/models/agent-sandboxes";
 import {
@@ -15,7 +15,6 @@ import { taskMadeByRun } from "@repo/database/models/run-tasks";
 import { taskBlockedFor, taskBlockIdsFor } from "@repo/database/models/task-block-store";
 import {
   agentReachableBy,
-  agentVisibleTo,
   MANAGER_IS_PRIVATE,
   taskReadableBy,
 } from "@repo/database/models/workspace-store";
@@ -66,7 +65,6 @@ import { type AgentFailure, CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import { NO_TASK_OWNER, TASK_LIST_READ } from "@repo/features/task-list-live";
 import { TASK_BLOCK_RELATION, TASK_SETTLED } from "@repo/features/task-wire";
 import { SANDBOX_LEASE_TTL } from "@repo/sandbox";
-import { Viewer } from "@repo/wire";
 import {
   and,
   asc,
@@ -106,8 +104,8 @@ const manager = alias(agentTable, "manager");
 
 const subTask = alias(task, "sub_task");
 
-function subTaskCountOf(reachedTask: SQL, finished: boolean): SQL<number> {
-  const reached = queryBuilder.select({ id: task.id }).from(task).where(reachedTask);
+function subTaskCountOf(db: ScopedQueries, finished: boolean): SQL<number> {
+  const reached = db.selectTasks({ id: task.id });
 
   const children = queryBuilder
     .select({ count: sql<number>`count(*)::int` })
@@ -151,7 +149,7 @@ function followersColumnOf<Value>(
   return sql<Value[] | null>`array(${followers})`;
 }
 
-export function tasksStatement(userId: string, reached: SQL, narrowed: SQL) {
+export function tasksStatement(db: ScopedQueries, userId: string, narrowed?: SQL) {
   return liveRowsStatement(
     TASK_LIST_READ.parts.tasks,
     {
@@ -177,8 +175,8 @@ export function tasksStatement(userId: string, reached: SQL, narrowed: SQL) {
         creatorAgentId: task.creatorAgentId,
         fromMessage: fromMessageReachedBy(userId, task.fromMessage),
         parentTaskId: task.parentTaskId,
-        subTaskCount: subTaskCountOf(reached, false),
-        finishedSubTaskCount: subTaskCountOf(reached, true),
+        subTaskCount: subTaskCountOf(db, false),
+        finishedSubTaskCount: subTaskCountOf(db, true),
         mode: task.mode,
         blocked: sql<boolean>`${taskBlockedFor(userId)}`,
         blockedBy: taskBlockIdsFor(userId, TASK_BLOCK_RELATION.BLOCKED_BY),
@@ -197,9 +195,8 @@ export function tasksStatement(userId: string, reached: SQL, narrowed: SQL) {
       },
     },
     (selection) =>
-      queryBuilder
-        .select(selection)
-        .from(task)
+      db
+        .selectTasks(selection, narrowed)
         .leftJoin(taskPin, and(eq(taskPin.taskId, task.id), eq(taskPin.userId, userId)))
         .leftJoin(taskRead, and(eq(taskRead.taskId, task.id), eq(taskRead.userId, userId)))
         .leftJoin(user, eq(user.id, task.userId))
@@ -207,8 +204,7 @@ export function tasksStatement(userId: string, reached: SQL, narrowed: SQL) {
         .leftJoin(
           manager,
           and(eq(manager.id, task.managerAgentId), agentReachableBy(userId, manager)),
-        )
-        .where(and(reached, narrowed)),
+        ),
   );
 }
 
@@ -242,22 +238,17 @@ export function liveTaskOf(userId: string, since: Date): SQL {
   );
 }
 
-function liveAgentOf(userId: string, reached: SQL, since: Date): SQL {
-  const live = queryBuilder
-    .select({ id: task.id })
-    .from(task)
-    .where(and(reached, liveTaskOf(userId, since)));
-
-  return inArray(agentTable.taskId, live);
+function liveAgentOf(db: ScopedQueries, userId: string, since: Date): SQL {
+  return inArray(agentTable.taskId, db.selectTasks({ id: task.id }, liveTaskOf(userId, since)));
 }
 
-export function listedAgentOf(userId: string, reached: SQL, since: Date): SQL {
+export function listedAgentOf(db: ScopedQueries, userId: string, since: Date): SQL {
   const onNoTask = and(
     isNull(agentTable.taskId),
     or(isNull(agentTable.archivedAt), gte(agentTable.archivedAt, since)),
   );
 
-  return or(liveAgentOf(userId, reached, since), onNoTask) ?? sql`false`;
+  return or(liveAgentOf(db, userId, since), onNoTask) ?? sql`false`;
 }
 
 export function issuesStatement() {
@@ -270,7 +261,24 @@ export function issuesStatement() {
 
 const PENDING_CHOICE = sql`(${conversations.nativeHanded} -> ${HANDED_SWITCH_KEY.PENDING}::text -> 'choice')`;
 
-export function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
+const LIVE_COLUMNS = {
+  model: sql<string>`coalesce(${PENDING_CHOICE} ->> 'model', ${agentTable.model})`,
+  effort: sql<string>`coalesce(${PENDING_CHOICE} ->> 'effort', ${agentTable.effort})`,
+  milestones: milestonesOfAgent<AgentRow["milestones"]>(),
+};
+
+export const HELD_COLUMNS = {
+  model: sql<string>`${agentTable.model}`,
+  effort: sql<string>`${agentTable.effort}`,
+  milestones: sql<AgentRow["milestones"]>`'{}'::jsonb[]`,
+};
+
+export function agentsStatement(
+  db: ScopedQueries,
+  userId: string,
+  narrowed?: SQL,
+  { model, effort, milestones }: typeof LIVE_COLUMNS = LIVE_COLUMNS,
+) {
   const latest = latestTurnOf(agentTable.conversationId, "latest_turn");
 
   return liveRowsStatement(
@@ -281,8 +289,8 @@ export function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
         id: agentTable.id,
         taskId: agentTable.taskId,
         workspaceId: agentTable.organizationId,
-        model: sql<string>`coalesce(${PENDING_CHOICE} ->> 'model', ${agentTable.model})`,
-        effort: sql<string>`coalesce(${PENDING_CHOICE} ->> 'effort', ${agentTable.effort})`,
+        model,
+        effort,
         contextWindow: sql<
           string | null
         >`case when ${PENDING_CHOICE} is null then ${agentTable.contextWindow} else coalesce(${PENDING_CHOICE} ->> 'contextWindow', ${CONTEXT_WINDOW.LONG}) end`,
@@ -307,7 +315,7 @@ export function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
         disabledServers: agentTable.disabledServers,
         published: PULL_REQUEST_OF_AGENT_BRANCH,
         pullRequests: PULL_REQUEST_ARRAY_OF_AGENT,
-        milestones: milestonesOfAgent<AgentRow["milestones"]>(),
+        milestones,
         startedFrom: agentTable.startedFrom,
         source: agentTable.source,
         fromMessage: fromMessageReachedBy(userId, agentTable.fromMessage),
@@ -355,9 +363,8 @@ export function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
       },
     },
     (selection) =>
-      queryBuilder
-        .select(selection)
-        .from(agentTable)
+      db
+        .selectAgents(selection, narrowed)
         .leftJoin(agentPin, and(eq(agentPin.agentId, agentTable.id), eq(agentPin.userId, userId)))
         .leftJoin(
           agentRead,
@@ -375,26 +382,20 @@ export function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
         )
         .leftJoin(device, eq(device.id, agentTable.deviceId))
         .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
-        .leftJoinLateral(latest, sql`true`)
-        .where(and(agentVisibleTo(userId), narrowed)),
+        .leftJoinLateral(latest, sql`true`),
   );
 }
 
-function tasksReachedBy(userId: string): SQL {
-  return taskScope(Viewer.cases.Member.make({ userId }));
-}
-
 export function inboxHoldersStatements(userId: string, items: SQL) {
+  const db = memberQueries(userId);
+
   const held = (column: typeof inboxItem.taskId | typeof inboxItem.agentId) =>
     sql`(select ${column} from ${inboxItem} where ${inboxItem.id} in (${items}))`;
 
   return {
-    tasks: tasksStatement(
-      userId,
-      tasksReachedBy(userId),
-      sql`${task.id} in ${held(inboxItem.taskId)}`,
-    ),
+    tasks: tasksStatement(db, userId, sql`${task.id} in ${held(inboxItem.taskId)}`),
     agents: agentsStatement(
+      db,
       userId,
       sql`(${agentTable.taskId} in ${held(inboxItem.taskId)} or ${agentTable.id} in ${held(inboxItem.agentId)})`,
     ),
@@ -402,17 +403,18 @@ export function inboxHoldersStatements(userId: string, items: SQL) {
 }
 
 export function inboxOutsideStatements(userId: string, named: SQL, since: Date, carried: boolean) {
-  const reached = tasksReachedBy(userId);
+  const db = memberQueries(userId);
 
   const outside = carried
     ? sql`(${task.id} in (${named}) and not coalesce(${liveTaskOf(userId, since)}, false))`
     : sql`false`;
 
-  const outsideTasks = queryBuilder.select({ id: task.id }).from(task).where(and(reached, outside));
+  const outsideTasks = db.selectTasks({ id: task.id }, outside);
 
   return {
-    outsideTasks: tasksStatement(userId, reached, outside),
+    outsideTasks: tasksStatement(db, userId, outside),
     outsideAgents: agentsStatement(
+      db,
       userId,
       carried ? inArray(agentTable.taskId, outsideTasks) : sql`false`,
     ),

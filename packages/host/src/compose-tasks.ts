@@ -64,7 +64,7 @@ import { pinStampsAfter } from "@repo/features/pin-order";
 import { markedAs, readMarkOf } from "@repo/features/read-mark";
 import { SIDEBAR_READ } from "@repo/features/sidebar-live";
 import { SYNC_FAMILY, type SyncSwitch } from "@repo/features/sync-families";
-import { revisionsOfLiveRows, TASK_HISTORY_READ } from "@repo/features/task-history-live";
+import { revisionsOf, TASK_HISTORY_READ } from "@repo/features/task-history-live";
 import {
   PERSON_PAGE_READ,
   type SettledPageCursor,
@@ -1145,7 +1145,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         (rows) =>
           Effect.sync(() => {
             historiesAnswered.add(taskId);
-            answers.answered(withNewestPage(answers.rows(), revisionsOfLiveRows(rows)));
+            answers.answered(withNewestPage(answers.rows(), revisionsOf(rows)));
           }),
       ).pipe(Effect.ignore);
       historiesAnswered.delete(taskId);
