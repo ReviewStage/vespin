@@ -98,12 +98,7 @@ env:
 - assertVisible:
     text: "Should an owner be able to resend an expired invite from this page?"
     below: "Resolve"
-- longPressOn:
-    text: "Should an owner be able to resend an expired invite from this page?"
-    rightOf:
-      text: "Should an owner be able to resend an expired invite from this page?"
-      id: "inbox-row"
-    above: "Reply"
+- longPressOn: "Should an owner be able to resend an expired invite from this page?"
 - assertVisible: "Copy link"
 - assertVisible: "Edit"
 - assertVisible: "Delete thread"
@@ -115,12 +110,7 @@ env:
 - takeScreenshot: comment-editing
 - tapOn: "Cancel"
 - assertNotVisible: "Editing message"
-- longPressOn:
-    text: "Should an owner be able to resend an expired invite from this page?"
-    rightOf:
-      text: "Should an owner be able to resend an expired invite from this page?"
-      id: "inbox-row"
-    above: "Reply"
+- longPressOn: "Should an owner be able to resend an expired invite from this page?"
 - runFlow:
     when:
       true: ${SIDE_RAIL == 'true'}
