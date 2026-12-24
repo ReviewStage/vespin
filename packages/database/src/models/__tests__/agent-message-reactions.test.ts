@@ -93,7 +93,9 @@ it.layer(getTestDB())("reactions on an agent's message", (it) => {
       expect(read.map((each) => [each.lineId, each.emoji, each.reactorAgentId])).toEqual([
         [newest, "👍", manager],
       ]);
+      expect(yield* readAgentMessageReactions(owner, manager)).toEqual(read);
       expect(yield* readAgentMessageReactions(outsider, worker)).toEqual([]);
+      expect(yield* readAgentMessageReactions(outsider, manager)).toEqual([]);
     }),
   );
 

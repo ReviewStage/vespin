@@ -1494,22 +1494,28 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
         const stranger = yield* openUser;
         const task = yield* startTask(owner, { name: "Teammate invitations" });
 
-        const started = yield* createAgent(owner, {
-          taskId: task.id,
-          idempotencyKey: randomUUID(),
-          model: "anthropic/claude-opus-5.5",
-          effort: "high",
-          repository: "acme/relay",
-          descriptionSnapshot: "# Teammate invitations\n",
-          prompt: null,
-          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-        });
+        const start = () =>
+          createAgent(owner, {
+            taskId: task.id,
+            idempotencyKey: randomUUID(),
+            model: "anthropic/claude-opus-5.5",
+            effort: "high",
+            repository: "acme/relay",
+            descriptionSnapshot: "# Teammate invitations\n",
+            prompt: null,
+            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          });
+
+        const started = yield* start();
+        const peerStarted = yield* start();
 
         assert.ok(Option.isSome(started));
+        assert.ok(Option.isSome(peerStarted));
         const { agent } = started.value;
+        const { agent: peer } = peerStarted.value;
 
         yield* reactAgentMessage({
-          senderAgentId: agent.id,
+          senderAgentId: peer.id,
           lineId: "line-1",
           reactorAgentId: agent.id,
           kind: "thumbsup",
@@ -1539,6 +1545,12 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
         assert.deepEqual(answer.queries.reactions?.rows, [
           { lineId: "line-1", reactorAgentId: agent.id, kind: "thumbsup" },
         ]);
+
+        const sender = Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(
+          (yield* askTranscript({ bearer: owner, agentId: peer.id })).body,
+        );
+
+        assert.deepEqual(sender.queries.reactions?.rows, answer.queries.reactions?.rows);
 
         const idsOf = (rows: readonly unknown[] | undefined) =>
           Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ id: Schema.String })))(rows).map(

@@ -10,6 +10,7 @@ import {
   AGENT_BRIEF,
   AGENT_FAILURE,
   AGENT_STATUS,
+  type AgentMessageReaction,
   type AgentStatus,
   type AgentSummary,
   type AgentTranscriptMessage,
@@ -19,7 +20,7 @@ import { TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { loadMarkdown } from "@repo/ui/markdown-load";
-import { MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
+import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { mp4Bytes } from "@repo/wire/testing";
 import { USAGE_LIMIT_AGENT, USAGE_LIMIT_PART } from "@repo/wire/ui-messages";
@@ -128,6 +129,7 @@ async function drawnTab(
   statuses: readonly [AgentStatus, AgentStatus] = [AGENT_STATUS.COMPLETED, AGENT_STATUS.COMPLETED],
   state?: Partial<ListedAppState>,
   readOnly = false,
+  reactions: readonly AgentMessageReaction[] = [],
 ) {
   fakeAppBridge({});
 
@@ -150,6 +152,7 @@ async function drawnTab(
     cursor: "2:0",
     status,
     title: null,
+    reactions: [...reactions],
   });
 
   pushedTranscripts(
@@ -678,4 +681,35 @@ test("a turn that stops at a usage limit right after a failover says both", asyn
   expect(tab.container.textContent).toContain(
     "Claude plan hit its limit. Send a message to continue.",
   );
+});
+
+test("a message from another agent draws the reaction this agent gave it", async () => {
+  const lineId = "9a3f1c52-7f0e-4a75-9d8b-2f1f6f0c7e11";
+
+  const received: AgentTranscriptMessage = {
+    id: "row-received",
+    clientId: lineId,
+    role: MESSAGE_ROLE.USER,
+    parts: [{ type: "text", text: "The digest is out." }],
+    metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
+    sentAt: 90_000,
+    sentBy: { name: "Weekly digest", agent: true, agentId: "5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5" },
+  };
+
+  const tab = await drawnTab([received], undefined, undefined, undefined, false, [
+    {
+      messageId: lineId,
+      kind: "thumbsup",
+      emoji: "👍",
+      agentId: AGENT,
+      name: "Fix the tile",
+      model: AGENT_SUMMARY.model,
+    },
+  ]);
+
+  await tab.landRow();
+
+  const line = tab.container.querySelector("[data-agent-message]");
+  expect(line?.textContent).toContain("The digest is out.");
+  expect(line?.querySelector('[aria-label="Reactions"]')?.textContent).toBe("👍1");
 });

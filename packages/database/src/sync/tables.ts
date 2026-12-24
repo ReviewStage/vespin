@@ -320,7 +320,10 @@ export const voiceCallSync = defineSyncTable(voiceCallTable, {
 });
 
 export const agentMessageReactionSync = defineSyncTable(agentMessageReaction, {
-  topics: [{ kind: TOPIC.AGENT, column: agentMessageReaction.senderAgentId }],
+  topics: [
+    { kind: TOPIC.AGENT, column: agentMessageReaction.senderAgentId },
+    { kind: TOPIC.AGENT, column: agentMessageReaction.reactorAgentId },
+  ],
 });
 
 export const managerChatReactionSync = defineSyncTable(managerChatReaction, {

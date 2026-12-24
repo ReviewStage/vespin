@@ -498,7 +498,13 @@ function transcriptStatements(params: TranscriptParams, past?: MessageCursor) {
       queryBuilder
         .select(selection)
         .from(agentMessageReaction)
-        .innerJoin(agentTable, eq(agentTable.id, agentMessageReaction.senderAgentId))
+        .innerJoin(
+          agentTable,
+          or(
+            eq(agentTable.id, agentMessageReaction.senderAgentId),
+            eq(agentTable.id, agentMessageReaction.reactorAgentId),
+          ),
+        )
         .where(
           and(
             eq(agentTable.conversationId, conversationId),

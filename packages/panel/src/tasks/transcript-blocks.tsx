@@ -1841,6 +1841,36 @@ function ReactorRef({ reactor }: { reactor: MessageReactor }): ReactNode {
   return <ActorRef actor={{ ...actor, agentId: reactor.agentId }} chip />;
 }
 
+export function AgentReactions({
+  reactions,
+}: {
+  reactions: readonly MessageReactionShown[];
+}): ReactNode {
+  return (
+    <ReactionRow>
+      {reactions.map((reaction) => {
+        const counted = reactionCountOf(reaction);
+
+        return (
+          <ReactionChip
+            key={reaction.kind}
+            emoji={chatReactionEmoji(counted)}
+            count={counted.count}
+            label={chatReactionWords(counted)}
+            card={{
+              ...chatReactionCard(counted),
+              reactors: reaction.reactors.map((reactor) => (
+                <ReactorRef key={reactor.agentId} reactor={reactor} />
+              )),
+            }}
+            reacted={false}
+          />
+        );
+      })}
+    </ReactionRow>
+  );
+}
+
 export function CallReactions({
   reactions,
 }: {
@@ -1848,27 +1878,7 @@ export function CallReactions({
 }): ReactNode {
   return (
     <div className="tool-reactions mb-item-gap ml-transcript-gutter">
-      <ReactionRow>
-        {reactions.map((reaction) => {
-          const counted = reactionCountOf(reaction);
-
-          return (
-            <ReactionChip
-              key={reaction.kind}
-              emoji={chatReactionEmoji(counted)}
-              count={counted.count}
-              label={chatReactionWords(counted)}
-              card={{
-                ...chatReactionCard(counted),
-                reactors: reaction.reactors.map((reactor) => (
-                  <ReactorRef key={reactor.agentId} reactor={reactor} />
-                )),
-              }}
-              reacted={false}
-            />
-          );
-        })}
-      </ReactionRow>
+      <AgentReactions reactions={reactions} />
     </div>
   );
 }
