@@ -74,14 +74,14 @@ const ROW_LOOK = {
 const ROW_ACROSS = "flex-[1_1_0] items-start";
 
 const RADIO =
-  "inline-grid flex-none place-content-center place-items-center box-border size-4 rounded-[50%] border-[1.5px] border-solid transition-[background-color,border-color] duration-(--ui-duration-hover) ease-motion-exit";
+  "inline-grid flex-none place-content-center place-items-center box-border size-4 rounded-ui-full border-[1.5px] border-solid transition-[background-color,border-color] duration-(--ui-duration-hover) ease-motion-exit";
 
 const RADIO_STATE = {
   rest: "border-muted-foreground",
   accent:
-    "border-accent-fill bg-accent-fill after:size-1.5 after:rounded-[50%] after:bg-on-accent after:content-['']",
+    "border-accent-fill bg-accent-fill after:size-1.5 after:rounded-ui-full after:bg-on-accent after:content-['']",
   toned:
-    "border-tone-ink bg-tone-ink after:size-1.5 after:rounded-[50%] after:bg-ground after:content-['']",
+    "border-tone-ink bg-tone-ink after:size-1.5 after:rounded-ui-full after:bg-ground after:content-['']",
 } as const;
 
 const BOX = cn(
