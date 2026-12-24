@@ -15,11 +15,7 @@ import {
 } from "@repo/database/models/agent-store";
 import { DispatchClaimHeld, underDispatchClaim } from "@repo/database/models/dispatch-claim";
 import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
-import {
-  latestTurnsOf,
-  listMessagesBefore,
-  readRecords,
-} from "@repo/database/models/message-reads";
+import { latestTurnOf, listMessagesBefore, readRecords } from "@repo/database/models/message-reads";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { requeueRunnerLine, withdrawRunnerLine } from "@repo/database/models/runner-line-store";
 import { releaseConversationWaitedTurns, type WaitedTurn } from "@repo/database/models/turn-state";
@@ -109,11 +105,6 @@ const goalRunning = (agent: Agent, from: Harness) =>
     return read.goal?.state === AGENT_GOAL_STATE.ACTIVE && read.goal.ended !== true;
   });
 
-const turnUnderWay = (agent: Agent) =>
-  Effect.map(latestTurnsOf(agent.userId, [agent.conversationId]), (latest) =>
-    turnExecuting(latest.get(agent.conversationId)),
-  );
-
 export type ReleasedTurnsResumed<R> = (
   released: readonly WaitedTurn[],
 ) => Effect.Effect<void, StoreFailure, R>;
@@ -163,7 +154,11 @@ const switchApplied = <R>(
     const target = targetOf(agent);
 
     const moved = Effect.gen(function* () {
-      if (yield* hostedStoreOrUnavailable(turnUnderWay(agent))) return undefined;
+      const latest = yield* hostedStoreOrUnavailable(
+        latestTurnOf(agent.userId, agent.conversationId),
+      );
+
+      if (turnExecuting(latest)) return undefined;
       const standing = yield* hostedStoreOrUnavailable(readAgentRouting(agent.userId, agent.id));
 
       if (harnessOf(Option.getOrUndefined(standing)?.runtime) !== from) {

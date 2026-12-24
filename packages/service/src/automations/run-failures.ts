@@ -2,7 +2,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import {
   type Agent,
   type AgentLatestTurn,
-  latestTurnsOf,
+  latestTurnOf,
   readAgent,
 } from "@repo/database/models/agent-store";
 import {
@@ -125,8 +125,7 @@ const agentFailureRecorded = Effect.fnUntraced(function* (
   const run = yield* startedRunNeverCompleted(agent.id);
 
   if (Option.isNone(run)) return;
-  const latestTurns = yield* latestTurnsOf(agent.userId, [agent.conversationId]);
-  const latest = latestTurns.get(agent.conversationId);
+  const latest = yield* latestTurnOf(agent.userId, agent.conversationId);
 
   if (latest === undefined || latest.status !== TURN_STATUS.FAILED) return;
 

@@ -7,7 +7,7 @@ import {
   type SubjectOrigin,
 } from "@repo/database/models/origins";
 import { slackThreadOfChatRoot } from "@repo/database/models/slack-installation-store";
-import { readAccountNames } from "@repo/database/models/workspace-store";
+import { readAccountName } from "@repo/database/models/workspace-store";
 import { ORIGIN_KIND } from "@repo/database/origin-vocabulary";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { PRODUCT_NAME } from "@repo/features/product-name";
@@ -207,9 +207,7 @@ const requesterName = (agent: Agent, first: SubjectOrigin | undefined) =>
     const requester = first === undefined ? agent.userId : first.requesterUserId;
 
     if (requester === null) return undefined;
-    const names = yield* readAccountNames([requester]);
-
-    const name = names.get(requester);
+    const name = yield* readAccountName(requester);
 
     return name === undefined || name.trim() === "" ? undefined : name;
   });

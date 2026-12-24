@@ -1080,6 +1080,10 @@ export function readAccountNames(
   );
 }
 
+export function readAccountName(userId: string): WorkspaceStoreEffect<string | undefined> {
+  return Effect.map(readAccountNames([userId]), (names) => names.get(userId));
+}
+
 const ITEM_WORKSPACE = sql<string>`${inboxItem.organizationId}`;
 
 function itemAgentSeenBy(userId: string): SQL {

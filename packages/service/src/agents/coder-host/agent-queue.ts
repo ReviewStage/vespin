@@ -16,7 +16,7 @@ import {
 } from "@repo/database/models/agent-queue-store";
 import { type Agent, readAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import type { HandedFile } from "@repo/database/models/attached-file-parts";
-import { latestTurnsOfReached } from "@repo/database/models/message-reads";
+import { latestTurnOfReached } from "@repo/database/models/message-reads";
 import type { WaitedTurn } from "@repo/database/models/turn-state";
 import { type SettledAgentTurn, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
@@ -86,7 +86,7 @@ function handedOfQueued(file: QueuedMessageRow["attachments"][number]): HandedFi
 }
 
 const atWork = Effect.fn("web/queueAtWork")(function* (agent: Agent) {
-  const turn = (yield* latestTurnsOfReached([agent.conversationId])).get(agent.conversationId);
+  const turn = yield* latestTurnOfReached(agent.conversationId);
   const boot = Option.getOrUndefined(yield* agentBootOf(agent.id))?.phase;
 
   const status = statusOfStanding(agent, { turn, boot }, yield* Clock.currentTimeMillis);
@@ -284,13 +284,12 @@ export const queueAtTurnEnd = Effect.fn("web/queueAtTurnEnd")(function* (
 
   const agent = pendingSwitch === undefined ? ended : yield* pendingSwitch(ended);
 
-  const turns = yield* latestTurnsOfReached([agent.conversationId]).pipe(
+  const turn = yield* latestTurnOfReached(agent.conversationId).pipe(
     Effect.catchCause((cause) =>
       Effect.as(Effect.logWarning("agent-queue: a turn read failed", cause), undefined),
     ),
   );
 
-  const turn = turns?.get(agent.conversationId);
   const because = PAUSE_OF_TURN.get(turn?.status ?? "");
 
   if (because !== undefined) {

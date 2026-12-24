@@ -11,7 +11,7 @@ import {
   slackThreadOfChatRoot,
   workspaceSlackInstallation,
 } from "@repo/database/models/slack-installation-store";
-import { readAccountNames } from "@repo/database/models/workspace-store";
+import { readAccountName } from "@repo/database/models/workspace-store";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { slackChatMessage } from "@repo/database/schemas/slack-installation";
@@ -657,8 +657,7 @@ export const postMemberChatReplyToSlack = (
   words: { readonly text: string; readonly attachments?: readonly HandedFile[] },
 ) =>
   Effect.gen(function* () {
-    const names = yield* readAccountNames([userId]);
-    const member = names.get(userId);
+    const member = yield* readAccountName(userId);
 
     if (member === undefined) return;
     yield* postChatReplyToSlack(manager, threadRoot, words.text, {

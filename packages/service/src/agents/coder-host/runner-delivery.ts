@@ -2,7 +2,7 @@ import { INPUT_LINE, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { settleRunnerLostTurns, turnRunningIn } from "@repo/database/models/abandoned-turns";
 import {
   type Agent,
-  latestTurnsOfReached,
+  latestTurnOfReached,
   readAgentOfConversation,
   readAgentRouting,
   recordAgentRunnerToken,
@@ -398,7 +398,7 @@ export const deliverTurn = (ctx: RunnerContext, sessionId: string, conversationI
 const warmHolding = (ctx: RunnerContext, sessionId: string, agent: Agent) =>
   Effect.gen(function* () {
     const { conversationId } = agent;
-    const turn = (yield* latestTurnsOfReached([conversationId])).get(conversationId);
+    const turn = yield* latestTurnOfReached(conversationId);
 
     if (turn?.status === TURN_STATUS.RUNNING) return;
     const found = yield* foundAwake(ctx.machine, ctx.userId, sessionId);

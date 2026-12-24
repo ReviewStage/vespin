@@ -1,7 +1,7 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { failAgentBoot } from "@repo/database/models/agent-boot-store";
-import { latestTurnsOf, RUNNING_TURN_STATUSES, readAgent } from "@repo/database/models/agent-store";
+import { latestTurnOf, RUNNING_TURN_STATUSES, readAgent } from "@repo/database/models/agent-store";
 import {
   claimDeviceAgentLine,
   deviceAgentLineStanding,
@@ -180,7 +180,7 @@ export function settledDeviceAgentLine(
 
     if (Option.isNone(agent)) return true;
     const { conversationId } = agent.value;
-    const turn = (yield* latestTurnsOf(userId, [conversationId])).get(conversationId);
+    const turn = yield* latestTurnOf(userId, conversationId);
 
     const held =
       turn !== undefined &&

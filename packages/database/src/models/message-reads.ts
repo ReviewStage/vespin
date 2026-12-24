@@ -958,6 +958,19 @@ export function latestTurnsOfReached(
   return latestTurnsRead(null, conversationIds);
 }
 
+export function latestTurnOf(
+  userId: string,
+  conversationId: string,
+): Effect.Effect<LatestTurn | undefined, StoreFailure, DatabaseServices> {
+  return Effect.map(latestTurnsOf(userId, [conversationId]), (turns) => turns.get(conversationId));
+}
+
+export function latestTurnOfReached(
+  conversationId: string,
+): Effect.Effect<LatestTurn | undefined, StoreFailure, DatabaseServices> {
+  return Effect.map(latestTurnsOfReached([conversationId]), (turns) => turns.get(conversationId));
+}
+
 const findTurnStoppedUnder = SqlSchema.findAll({
   Request: Schema.Struct({ conversationId: Schema.String, key: Schema.String }),
   Result: Schema.Struct({ id: Schema.String }),

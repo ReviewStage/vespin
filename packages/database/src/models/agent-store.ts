@@ -130,6 +130,8 @@ import { pickManagerFace } from "./manager-faces.js";
 import {
   type LatestTurn,
   lastSettledTurnsOfReached,
+  latestTurnOf,
+  latestTurnOfReached,
   latestTurnsOf,
   latestTurnsOfReached,
   type TurnUsageRow,
@@ -169,7 +171,14 @@ export interface AgentStarted {
 
 export type AgentLatestTurn = LatestTurn;
 
-export { lastSettledTurnsOfReached, latestTurnsOf, latestTurnsOfReached, type TurnUsageRow };
+export {
+  lastSettledTurnsOfReached,
+  latestTurnOf,
+  latestTurnOfReached,
+  latestTurnsOf,
+  latestTurnsOfReached,
+  type TurnUsageRow,
+};
 
 export type WithRepository<A extends { readonly repository: string | null }> = A & {
   readonly repository: string;

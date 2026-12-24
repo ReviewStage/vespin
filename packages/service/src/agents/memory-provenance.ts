@@ -6,7 +6,7 @@ import {
 } from "@repo/database/models/agent-store";
 import type { MemorySource } from "@repo/database/models/memory-store";
 import {
-  latestTurnsOf,
+  latestTurnOf,
   listTurnOpeners,
   type MessageListRead,
   readMessageByClientId,
@@ -109,9 +109,7 @@ const turnUnderWay = (
   agent: Agent,
 ): Effect.Effect<TurnUnderWay | undefined, StoreFailure, DatabaseServices> =>
   Effect.gen(function* () {
-    const turn = (yield* latestTurnsOf(agent.userId, [agent.conversationId])).get(
-      agent.conversationId,
-    );
+    const turn = yield* latestTurnOf(agent.userId, agent.conversationId);
 
     if (turn === undefined || !RUNNING_TURN_STATUSES.has(turn.status)) return undefined;
 

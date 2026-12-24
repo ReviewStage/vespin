@@ -39,7 +39,7 @@ import {
   setTaskParent,
   type TaskChanges,
 } from "@repo/database/models/task-store";
-import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
+import { isWorkspaceMember, readAccountName } from "@repo/database/models/workspace-store";
 import type { ConversationTarget, StoreWriter } from "@repo/database/models/writer";
 import type { StoredArchive } from "@repo/database/schemas/agent";
 import {
@@ -2182,9 +2182,9 @@ export function queueRecord(queue: AgentQueue): WireRecord {
 const resolvedInstructionsOf = (agent: Agent) =>
   Effect.gen(function* () {
     if (agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF && agent.instructions === null) {
-      const names = yield* readAccountNames([agent.userId]);
+      const name = yield* readAccountName(agent.userId);
 
-      return resolvedManagerInstructions(agent, names.get(agent.userId)) ?? "";
+      return resolvedManagerInstructions(agent, name) ?? "";
     }
 
     return resolvedManagerInstructions(agent) ?? "";
