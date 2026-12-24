@@ -279,7 +279,10 @@ export const actPortContract: typeof actContract & typeof pushesContract = {
   ...pushesContract,
 };
 
+export const ACT_PRESS_HEADER = "act-press";
+
 export interface ActPortCallContext {
+  readonly press?: string | undefined;
   readonly trace?: SendTrace | undefined;
 }
 

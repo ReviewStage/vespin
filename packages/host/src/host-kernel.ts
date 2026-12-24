@@ -2,7 +2,7 @@ import { LINK_ORIGIN } from "@repo/features/link-home";
 import type { EmitGatewayEvent } from "./gateway-payloads.js";
 import type { RunMode } from "./run-mode.js";
 
-export type OpenExternal = (url: string, landing?: string) => Promise<void>;
+export type OpenExternal = (url: string, landing?: string, press?: string) => Promise<void>;
 
 export interface HostKernel {
   readonly runMode: RunMode;

@@ -48,6 +48,7 @@ import { LocalStoreBackend } from "./local-copy.js";
 import { KEPT_KINDS, type KeepsKind, LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
+import { ActPress } from "./open-address.js";
 import { POOL_INDEX, POOL_KIND } from "./pool-rows.js";
 import type { SecretCipher as SecretCipherType } from "./settings-store.js";
 import { fixedAccountSource } from "./testing/fixed-account-source.js";
@@ -1051,8 +1052,8 @@ it.effect("a browser that cannot open fails a sign-in and leaves an integration 
           Layer.mergeAll(
             machineOver(stateRoot, {
               service: service.layer,
-              openExternal: async (url, landing) => {
-                asked.push([url, landing]);
+              openExternal: async (url, landing, press) => {
+                asked.push([url, landing, press]);
                 throw new Error("no browser");
               },
             }),
@@ -1076,10 +1077,14 @@ it.effect("a browser that cannot open fails a sign-in and leaves an integration 
 
     const { acts } = Context.get(built, HostAssemblyTag);
 
-    expect(yield* acts.INTEGRATIONS_CONNECT({ provider: INTEGRATION_PROVIDER.LINEAR })).toEqual({
-      failure: INTEGRATION_CALL_FAILURE.NOT_OPENED,
-    });
-    expect(asked).toEqual([[consentUrl, expect.stringMatching(`${INTEGRATION_LANDING.PATH}$`)]]);
+    const connected = acts
+      .INTEGRATIONS_CONNECT({ provider: INTEGRATION_PROVIDER.LINEAR })
+      .pipe(Effect.provideService(ActPress, "press-1"));
+
+    expect(yield* connected).toEqual({ failure: INTEGRATION_CALL_FAILURE.NOT_OPENED });
+    expect(asked).toEqual([
+      [consentUrl, expect.stringMatching(`${INTEGRATION_LANDING.PATH}$`), "press-1"],
+    ]);
 
     yield* Effect.promise(() =>
       expect(source?.openExternal("https://vespin.dev/sign-in")).rejects.toThrow("no browser"),

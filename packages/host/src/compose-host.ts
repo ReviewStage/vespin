@@ -142,6 +142,7 @@ import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { type ManagerThreadsPool, managerThreadsPool } from "./manager-threads-pool.js";
 import { messagesParams, messagesPool } from "./messages-pool.js";
+import { openAddress } from "./open-address.js";
 import { inboxAnswers, outboxLanded } from "./outbox-landed.js";
 import {
   OLDER_PAGE,
@@ -658,8 +659,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         }),
         openExternal: (url) =>
           Effect.isSuccess(
-            Effect.tryPromise(() =>
-              kernel.openExternal(url, `${kernel.hostedServiceBaseUrl}${INTEGRATION_LANDING.PATH}`),
+            openAddress(
+              kernel.openExternal,
+              url,
+              `${kernel.hostedServiceBaseUrl}${INTEGRATION_LANDING.PATH}`,
             ),
           ),
       }),

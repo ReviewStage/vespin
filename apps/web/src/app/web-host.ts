@@ -271,7 +271,7 @@ function seamLayers(
     }),
     Layer.succeed(Environment, ConfigProvider.fromEnv({ env: {} })),
     Layer.succeed(IdSource, { create: () => crypto.randomUUID() }),
-    Layer.succeed(ExternalOpener, { open: async (url) => tabs.open(url) }),
+    Layer.succeed(ExternalOpener, { open: async (url, _landing, press) => tabs.open(url, press) }),
     reporterLayer(report),
     Layer.succeed(ShutdownSignal, { notify: undefined }),
     Layer.succeed(ServiceOrigin, location.origin),
@@ -378,10 +378,10 @@ function portDependencies(
     tasks: {
       acts: operator.acts,
       colorCode: highlightSnippet,
-      openExternal: async (url) => tabs.open(url),
+      openExternal: async (url, _landing, press) => tabs.open(url, press),
       serviceBaseUrl: location.origin,
     },
-    workspaces: { openExternal: async (url) => tabs.open(url) },
+    workspaces: { openExternal: async (url, _landing, press) => tabs.open(url, press) },
   };
 }
 
