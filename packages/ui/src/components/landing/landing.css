@@ -971,61 +971,146 @@
   }
 
   .ui-landing-integrations {
-    --ui-landing-integrations-tile: 84px;
-    --ui-landing-integrations-mark: 34px;
-    --ui-landing-integrations-gap: 10px;
-
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-landing-integrations-gap);
+    container-type: inline-size;
+    max-width: 420px;
+    aspect-ratio: 1;
+    margin-inline: auto;
   }
 
-  .ui-landing-integrations-row {
-    display: flex;
-    justify-content: center;
-    gap: var(--ui-landing-integrations-gap);
+  .ui-landing-integrations[data-paused] {
+    --ui-loop-motion: paused;
   }
 
-  .ui-landing-integrations-tile {
-    display: flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    box-sizing: border-box;
-    width: var(--ui-landing-integrations-tile);
-    height: var(--ui-landing-integrations-tile);
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--ui-radius-14);
-    background: var(--ui-color-float-solid);
+  .ui-landing-integrations-frame {
+    --ui-landing-integrations-unit: calc(100cqw / 320);
+
+    position: relative;
+    width: 100%;
+    height: 100%;
     color: var(--ui-color-text);
-    transition-property: border-color, box-shadow;
-    transition-duration: var(--ui-duration-hover);
   }
 
-  .ui-landing-integrations-tile > svg {
-    width: var(--ui-landing-integrations-mark);
-    height: var(--ui-landing-integrations-mark);
-    filter: grayscale(1) brightness(1.25);
-    opacity: 0.6;
-    transition: opacity var(--ui-duration-hover);
+  .ui-landing-integrations-ring {
+    position: absolute;
+    inset: 0;
   }
 
-  .ui-landing-integrations-tile[data-hub] {
-    border-color: var(--ui-color-border-strong);
+  .ui-landing-integrations-hub,
+  .ui-landing-integrations-bubble {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: calc(var(--ui-landing-integrations-size) * var(--ui-landing-integrations-unit));
+    aspect-ratio: 1;
+    opacity: 0;
   }
 
-  .ui-landing-integrations-tile[data-hub] > svg {
+  .ui-landing-integrations[data-shown]
+    :is(.ui-landing-integrations-hub, .ui-landing-integrations-bubble) {
     opacity: 1;
   }
 
+  .ui-landing-integrations-bubble {
+    translate: calc(-50% + var(--ui-landing-integrations-x) * var(--ui-landing-integrations-unit))
+      calc(-50% + var(--ui-landing-integrations-y) * var(--ui-landing-integrations-unit));
+  }
+
+  .ui-landing-integrations-hub,
+  .ui-landing-integrations-face {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--ui-radius-full);
+    background: var(--ui-display-cluster-bubble);
+    box-shadow: var(--ui-display-cluster-shadow);
+  }
+
+  .ui-landing-integrations-hub {
+    --ui-landing-integrations-size: 132;
+
+    background: var(--ui-display-cluster-hub);
+    translate: -50% -50%;
+  }
+
+  .ui-landing-integrations-hub > svg {
+    width: 34%;
+    height: 34%;
+  }
+
+  .ui-landing-integrations-face {
+    width: 100%;
+    height: 100%;
+    transition:
+      scale var(--ui-duration-fast) var(--ui-display-cluster-bounce),
+      box-shadow var(--ui-duration-fast);
+  }
+
+  .ui-landing-integrations-face > svg {
+    width: 50%;
+    height: 50%;
+  }
+
+  .ui-landing-integrations[data-shown] .ui-landing-integrations-hub {
+    animation: ui-landing-integrations-hub var(--ui-duration-shape) var(--ui-display-cluster-bounce)
+      both;
+  }
+
+  .ui-landing-integrations[data-shown] .ui-landing-integrations-bubble {
+    animation: ui-landing-integrations-out var(--ui-duration-shape) var(--ui-display-cluster-bounce)
+      both;
+    animation-delay: calc(
+      var(--ui-settle-delay) +
+      var(--ui-landing-integrations-turn) *
+      var(--ui-display-cluster-stagger)
+    );
+  }
+
+  .ui-landing-integrations[data-shown]
+    :is(.ui-landing-integrations-ring, .ui-landing-integrations-face) {
+    animation: ui-landing-integrations-spin 48s linear 0.8s infinite;
+    animation-play-state: var(--ui-loop-motion);
+  }
+
+  .ui-landing-integrations[data-shown] .ui-landing-integrations-face {
+    animation-direction: reverse;
+  }
+
   @media (hover: hover) {
-    .ui-landing-integrations-tile:hover {
-      border-color: var(--ui-color-border-strong);
-      box-shadow: 0 0 48px -8px color-mix(in srgb, var(--ui-color-text) 28%, transparent);
+    .ui-landing-integrations-face:hover {
+      box-shadow: var(--ui-display-cluster-shadow-hover);
+      scale: 1.12;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ui-landing-integrations[data-shown]
+      :is(.ui-landing-integrations-hub, .ui-landing-integrations-bubble) {
+      animation: none;
+    }
+  }
+
+  @keyframes ui-landing-integrations-hub {
+    from {
+      opacity: 0;
+      scale: 0.6;
+    }
+  }
+
+  @keyframes ui-landing-integrations-out {
+    from {
+      opacity: 0;
+      scale: 0.3;
+      translate: -50% -50%;
     }
 
-    .ui-landing-integrations-tile:hover > svg {
+    25% {
       opacity: 1;
+    }
+  }
+
+  @keyframes ui-landing-integrations-spin {
+    to {
+      rotate: 360deg;
     }
   }
 
@@ -1503,12 +1588,6 @@
 
     .ui-landing-inbox-feed {
       --ui-hero-reading-room: var(--ui-space-8);
-    }
-
-    .ui-landing-integrations {
-      --ui-landing-integrations-tile: 50px;
-      --ui-landing-integrations-mark: 22px;
-      --ui-landing-integrations-gap: 6px;
     }
 
     .ui-landing-stage[data-scene="devices"] {

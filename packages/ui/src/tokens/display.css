@@ -33,6 +33,20 @@
     0 0 96px -24px color-mix(in srgb, var(--ui-color-text-muted) 12%, transparent);
   --ui-display-landing-bar: color-mix(in srgb, var(--ui-color-ground) 76%, transparent);
 
+  --ui-display-cluster-hub: light-dark(#ffffff, #2a2a2e);
+  --ui-display-cluster-bubble: light-dark(#ffffff, #232326);
+  --ui-display-cluster-ring: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.08));
+  --ui-display-cluster-shadow:
+    0 0 0 1px var(--ui-display-cluster-ring),
+    0 1px 2px light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.4)),
+    0 8px 20px -8px light-dark(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.6));
+  --ui-display-cluster-shadow-hover:
+    0 0 0 1px var(--ui-display-cluster-ring),
+    0 2px 4px light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.45)),
+    0 14px 28px -10px light-dark(rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0.7));
+  --ui-display-cluster-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ui-display-cluster-stagger: 45ms;
+
   --ui-display-window-radius: 0.875rem;
   --ui-display-bar-radius: 1.75rem;
   --ui-display-phone-radius: 19cqw;
