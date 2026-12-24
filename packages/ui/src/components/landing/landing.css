@@ -1124,41 +1124,85 @@
   }
 
   .ui-landing-stack {
-    max-width: 440px;
-    margin-inline: auto;
+    container: landing-stack / inline-size;
+  }
+
+  .ui-landing-stack-frame {
+    --ui-landing-stack-unit: calc(100cqw / 600);
+    --ui-landing-stack-row: calc(52 * var(--ui-landing-stack-unit));
+    --ui-landing-stack-ink: var(--ui-color-text);
+    position: relative;
+    aspect-ratio: 3 / 2;
   }
 
   .ui-landing-stack-art {
-    display: block;
-    width: 100%;
-    height: auto;
+    position: absolute;
+    top: calc(40 * var(--ui-landing-stack-unit));
+    left: calc(48 * var(--ui-landing-stack-unit));
+    width: calc(240 * var(--ui-landing-stack-unit));
+    height: calc(320 * var(--ui-landing-stack-unit));
     overflow: visible;
   }
 
-  .ui-landing-stack-layer {
-    --ui-landing-stack-ink: var(--ui-color-text);
-    fill: var(--ui-landing-stack-ink);
-    transition-property: transform, opacity;
-    transition-duration: var(--ui-duration-shape), var(--ui-duration-quick);
-    transition-timing-function: var(--ui-motion-pane);
+  .ui-landing-stack-plate {
+    transition: transform var(--ui-duration-shape) var(--ui-motion-pane);
   }
 
-  :is(.ui-landing-stack-top, .ui-landing-stack-left, .ui-landing-stack-right) {
-    stroke: color-mix(in srgb, var(--ui-landing-stack-ink) 26%, var(--ui-color-ground));
-    stroke-linejoin: round;
+  .ui-landing-stack-glow {
+    fill: color-mix(in srgb, var(--ui-landing-stack-ink) 30%, transparent);
+  }
+
+  :is(.ui-landing-stack-side, .ui-landing-stack-face) {
+    stroke: color-mix(in srgb, var(--ui-landing-stack-ink) 13%, transparent);
     vector-effect: non-scaling-stroke;
+    transition: fill var(--ui-duration-fast);
   }
 
-  .ui-landing-stack-top {
-    fill: color-mix(in srgb, var(--ui-landing-stack-ink) 10%, var(--ui-color-ground));
+  .ui-landing-stack-side {
+    fill: color-mix(in srgb, var(--ui-landing-stack-ink) 12%, var(--ui-color-ground));
   }
 
-  .ui-landing-stack-left {
-    fill: color-mix(in srgb, var(--ui-landing-stack-ink) 6%, var(--ui-color-ground));
+  .ui-landing-stack-face {
+    fill: color-mix(in srgb, var(--ui-landing-stack-ink) 4%, transparent);
   }
 
-  .ui-landing-stack-right {
-    fill: color-mix(in srgb, var(--ui-landing-stack-ink) 2%, var(--ui-color-ground));
+  .ui-landing-stack-plate[data-above] .ui-landing-stack-side {
+    fill: color-mix(in srgb, var(--ui-landing-stack-ink) 6%, transparent);
+  }
+
+  .ui-landing-stack-plate[data-above] .ui-landing-stack-face {
+    fill: color-mix(in srgb, var(--ui-landing-stack-ink) 2.5%, transparent);
+  }
+
+  :is(
+    .ui-landing-stack-glow,
+    .ui-landing-stack-side-lit,
+    .ui-landing-stack-face-lit,
+    .ui-landing-stack-glyph
+  ) {
+    opacity: 0;
+    transition: opacity var(--ui-duration-fast);
+  }
+
+  .ui-landing-stack-plate[data-chosen]
+    :is(
+      .ui-landing-stack-glow,
+      .ui-landing-stack-side-lit,
+      .ui-landing-stack-face-lit,
+      .ui-landing-stack-glyph
+    ) {
+    opacity: 1;
+  }
+
+  .ui-landing-stack-side-lit {
+    fill: color-mix(in srgb, var(--ui-landing-stack-ink) 62%, var(--ui-color-ground));
+  }
+
+  .ui-landing-stack-face-lit {
+    fill: color-mix(in srgb, var(--ui-landing-stack-ink) 16%, var(--ui-color-ground));
+    stroke: var(--ui-landing-stack-ink);
+    stroke-width: 1.6;
+    vector-effect: non-scaling-stroke;
   }
 
   .ui-landing-stack-glyph {
@@ -1168,21 +1212,88 @@
   .ui-landing-stack-glyph > svg {
     width: 100%;
     height: 100%;
+    stroke-width: 1.5;
   }
 
-  @media (hover: hover) {
-    .ui-landing-stack-layers:hover > g > .ui-landing-stack-layer:not(:hover) {
-      opacity: 0.5;
-    }
+  .ui-landing-stack-menu {
+    position: absolute;
+    top: 50%;
+    left: calc(326 * var(--ui-landing-stack-unit));
+    box-sizing: border-box;
+    width: calc(248 * var(--ui-landing-stack-unit));
+    padding: calc(8 * var(--ui-landing-stack-unit));
+    transform: translateY(-50%);
+    border-radius: calc(18 * var(--ui-landing-stack-unit));
+    background: color-mix(in srgb, var(--ui-landing-stack-ink) 5%, var(--ui-color-ground));
   }
 
-  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-    .ui-landing-stack:hover .ui-landing-stack-layer[data-layer="apps"] {
-      transform: translateY(-18px);
+  .ui-landing-stack-pill {
+    position: absolute;
+    inset: calc(8 * var(--ui-landing-stack-unit));
+    bottom: auto;
+    height: var(--ui-landing-stack-row);
+    border-radius: calc(12 * var(--ui-landing-stack-unit));
+    background: color-mix(in srgb, var(--ui-landing-stack-ink) 11%, var(--ui-color-ground));
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--ui-landing-stack-ink) 8%, transparent),
+      0 1px 2px var(--ui-color-shadow-soft);
+    transition: transform var(--ui-duration-shape) var(--ui-motion-pane);
+  }
+
+  .ui-landing-stack-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: calc(10 * var(--ui-landing-stack-unit));
+    box-sizing: border-box;
+    width: 100%;
+    height: var(--ui-landing-stack-row);
+    margin: 0;
+    padding: 0 calc(14 * var(--ui-landing-stack-unit));
+    border: 0;
+    border-radius: calc(12 * var(--ui-landing-stack-unit));
+    outline-offset: -2px;
+    background: none;
+    color: var(--ui-color-text-muted);
+    font: inherit;
+    font-size: calc(12 * var(--ui-landing-stack-unit));
+    line-height: 1.3;
+    text-align: start;
+    white-space: nowrap;
+    cursor: var(--ui-cursor-press);
+  }
+
+  .ui-landing-stack-title {
+    color: color-mix(in srgb, var(--ui-landing-stack-ink) 72%, var(--ui-color-ground));
+    font-size: calc(14 * var(--ui-landing-stack-unit));
+    font-weight: var(--ui-type-label-weight);
+    letter-spacing: -0.01em;
+    transition: color var(--ui-duration-fast);
+  }
+
+  .ui-landing-stack-row[aria-selected="true"] .ui-landing-stack-title {
+    color: var(--ui-landing-stack-ink);
+  }
+
+  @container landing-stack (width < 520px) {
+    .ui-landing-stack-frame {
+      --ui-landing-stack-unit: 1px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 24px;
+      aspect-ratio: auto;
     }
 
-    .ui-landing-stack:hover .ui-landing-stack-layer[data-layer="connections"] {
-      transform: translateY(18px);
+    :is(.ui-landing-stack-art, .ui-landing-stack-menu) {
+      position: relative;
+      inset: auto;
+      transform: none;
+    }
+
+    .ui-landing-stack-menu {
+      width: 100%;
     }
   }
 
