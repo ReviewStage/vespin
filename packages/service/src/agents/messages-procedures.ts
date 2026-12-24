@@ -85,6 +85,7 @@ import {
   editMemberMessageInSlack,
   mirrorChatReactionToSlack,
   postMemberChatReplyToSlack,
+  redrawChatAskInSlack,
 } from "../slack/slack-chat-mirror.js";
 import { presignClientUpload } from "../storage/client-uploads.js";
 import { commentLineMetadata } from "../tasks/comment-ask.js";
@@ -393,6 +394,13 @@ const itemMessageEdit = /* @__PURE__ */ Effect.fnUntraced(function* (
         ),
       );
       yield* afterResponse("an answer's Slack edit", editChatAnswerInSlack(messageId));
+
+      if (edited.resolve !== undefined) {
+        yield* afterResponse(
+          "an edited resolve's Slack post",
+          redrawChatAskInSlack(edited.resolve.itemId),
+        );
+      }
 
       return { changed: true };
   }

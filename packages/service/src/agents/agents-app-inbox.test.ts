@@ -134,7 +134,14 @@ import { authDatabaseHooks } from "../auth/auth-counts.js";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { InboxTitleModelOf } from "../inbox/inbox-procedures.js";
-import { answerInboxAsk, postInboxThread, readOpenAsk } from "../inbox/inbox-store.js";
+import {
+  answerInboxAsk,
+  editInboxMessage,
+  INBOX_MESSAGE_EDIT,
+  postInboxThread,
+  readOpenAsk,
+  undoInboxMessageEdit,
+} from "../inbox/inbox-store.js";
 import { answeredAsMember } from "../inbox/member-answer.js";
 import { settleSetupAsks, settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
 import {
@@ -1641,6 +1648,91 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           [],
           "a resolve the ask was asked again after leaves no empty row behind",
         );
+      }),
+  );
+
+  it.effect(
+    "a member's edit of their resolve without an answer to a pick answers the ask, and tells the Manager; an edit undone leaves the resolve as it stood",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+
+        const { owner, agent, ask, item, askId, db, read } =
+          yield* askedOnManagerChat(agentSessions);
+
+        const closing = request(INBOX_CLOSE, owner, {
+          method: "POST",
+          id: item.id,
+          body: { revision: item.revision, clientKey: randomUUID() },
+        });
+
+        const headers = new Headers(closing.headers);
+        headers.set(CLIENT_HEADER.CLIENT, `${CLIENT_PLATFORM.IOS}/0.1.9`);
+        headers.set(CLIENT_HEADER.API_VERSION, String(HOSTED_API_VERSION));
+        yield* ask(new Request(closing, { headers }));
+
+        const thread = yield* readManagerChatThread(owner, agent.id, "a1b2c3d4");
+        const said = thread.find((message) => message.authorKind === MANAGER_CHAT_AUTHOR.PERSON);
+        assert.ok(said !== undefined, JSON.stringify(thread));
+
+        const standing = Effect.gen(function* () {
+          const [row] = yield* db
+            .select({ answers: inboxMessage.answers })
+            .from(inboxMessage)
+            .where(eq(inboxMessage.id, said.inboxMessageId ?? ""));
+
+          const found = (yield* read()).items.find((each) => each.id === item.id);
+
+          return {
+            item: found?.status,
+            settledAt: found?.settledAt,
+            ask: found?.thread?.find((each) => each.id === askId)?.ask,
+            choices: row?.answers?.choices,
+          };
+        });
+
+        const answers = { ask: askId, reply: INBOX_REPLY.CHOSE, choices: ["Approve the icon"] };
+        const resolved = yield* standing;
+
+        const undone = yield* editInboxMessage(owner, {
+          agentId: agent.id,
+          messageId: said.inboxMessageId ?? "",
+          text: "",
+          answers,
+        });
+
+        assert.ok(Option.isSome(undone) && undone.value.outcome === INBOX_MESSAGE_EDIT.CHANGED);
+        yield* undoInboxMessageEdit(undone.value);
+        assert.deepEqual(yield* standing, resolved);
+
+        const edited = yield* ask(
+          request(chatMessagePath(said.id), owner, {
+            method: "PATCH",
+            id: agent.id,
+            body: {
+              text: "",
+              clientKey: randomUUID(),
+              answers,
+            },
+          }),
+        );
+
+        assert.equal(
+          readAnswer(managerChatEditAnswerSchema, HOSTED_HTTP_STATUS.OK, edited).changed,
+          true,
+        );
+
+        const answered = yield* standing;
+
+        assert.deepEqual(
+          [answered.item, answered.ask?.status, answered.choices],
+          [INBOX_STATUS.ANSWERED, INBOX_ASK_STATUS.ANSWERED, ["Approve the icon"]],
+        );
+
+        const heard = JSON.stringify(agentSessions.sent.at(-1)?.message);
+        assert.ok(heard.includes('edited their answer to \\"App icon: sign off?\\"'), heard);
+        assert.ok(heard.includes("Before:\\nResolved without an answer."), heard);
+        assert.ok(heard.includes('After:\\nChose \\"Approve the icon\\".'), heard);
       }),
   );
 
