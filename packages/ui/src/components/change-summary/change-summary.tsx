@@ -55,7 +55,7 @@ const DIRECTION_ICON = {
 
 const PENDING_NOTE_WIDTH = "60%";
 
-export function DeltaBadge({ delta }: { delta: MetricDelta }): React.JSX.Element {
+function DeltaBadge({ delta }: { delta: MetricDelta }): React.JSX.Element {
   return (
     <Badge tone={BADGE_TONE[delta.tone]} icon={DIRECTION_ICON[delta.direction]}>
       {delta.words}
