@@ -23,6 +23,7 @@ import type { RendererClient } from "../renderer-client";
 import { DESKTOP_PLATFORM } from "./desktop-platform";
 import { BLANK_WINDOW, startDesktopSentry } from "./desktop-sentry";
 import { createReportingRoot, reloadWindow, WINDOW_FAILED } from "./desktop-sentry-root";
+import { forgetRendererClientSignedOut } from "./forget-renderer-client";
 
 export interface WindowTiming {
   readonly timesStart: boolean;
@@ -84,6 +85,8 @@ export function mountWindow(
       stopFollowing = following.stop;
       taskList = following.taskList;
       await following.written;
+
+      if (rendererClient === undefined) forgetRendererClientSignedOut(queryClient);
     } catch (error) {
       stopFollowing();
       console.error("The window's state could not be read; its surface is not drawn.", error);

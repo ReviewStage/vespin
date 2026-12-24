@@ -1,3 +1,4 @@
+import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { type AppStateBridgeReads, followAppStateOver } from "@repo/host/app-state-reads";
 import type { AppBridge } from "@repo/host/bridge";
 import {
@@ -6,7 +7,7 @@ import {
   startShellWorker,
   workerLine,
 } from "@repo/host/shell-client";
-import { tabStorage } from "@repo/host/web-store";
+import { forgetWebStores, tabStorage } from "@repo/host/web-store";
 import { actPort, installActPort, installAppBridge, openPushStream } from "@repo/panel/app-bridge";
 import { RENDERER_CLIENT, type RendererClient } from "../../renderer-client";
 
@@ -55,6 +56,13 @@ async function shellFollowed(shell: AppStateBridgeReads) {
 
 export async function openRendererClient(client: RendererClient, shell: AppBridge): Promise<void> {
   const followed = await shellFollowed(shell);
+
+  if (followed.state.account.status === ACCOUNT_STATUS.SIGNED_OUT) {
+    await forgetWebStores(tabStorage()).catch((error) =>
+      report("The window's signed-out stores were not cleared", error),
+    );
+  }
+
   const shellActs = actPort();
   const acts = new MessageChannel();
   const worker = openWorker();

@@ -253,7 +253,7 @@ export async function usableOpfsDisk(
 }
 
 export async function forgetAccountFolders(
-  disk: CollectionsDisk | undefined,
+  disk: Pick<CollectionsDisk, "root"> | undefined,
   forgotten: (accountId: string) => boolean,
   whileUnheld: WhileUnheld,
 ): Promise<void> {

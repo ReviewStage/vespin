@@ -17,4 +17,4 @@ export {
 
 export { forgetTabStores, storeFreeFor, type TabLocks, webLocalStore } from "./web-local-store.js";
 
-export { webStoreLayer } from "./web-store-layer.js";
+export { forgetWebStores, webStoreLayer } from "./web-store-layer.js";

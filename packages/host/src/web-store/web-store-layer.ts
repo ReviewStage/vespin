@@ -1,8 +1,15 @@
 import { Effect, Layer } from "effect";
 import { LocalStoreBackend } from "../local-copy.js";
 import { DEVICE_KEPT_KINDS } from "../sync-switches.js";
-import { type AccountMemory, usableOpfsDisk } from "./web-kept-collections.js";
-import { storeFreeFor, webLocalStore } from "./web-local-store.js";
+import { FILES_KEY } from "./local-storage-file-system.js";
+import {
+  type AccountMemory,
+  forgetAccountFolders,
+  KEPT_MEMORY_KEYS,
+  type OpfsStorage,
+  usableOpfsDisk,
+} from "./web-kept-collections.js";
+import { forgetTabStores, storeFreeFor, webLocalStore } from "./web-local-store.js";
 
 export function webStoreLayer(
   memory: AccountMemory,
@@ -30,4 +37,21 @@ export function webStoreLayer(
         }),
     ),
   );
+}
+
+export async function forgetWebStores(
+  memory: AccountMemory,
+  databases: IDBFactory = indexedDB,
+  storage: OpfsStorage = navigator.storage,
+): Promise<void> {
+  for (const key of [FILES_KEY, ...KEPT_MEMORY_KEYS]) memory.removeItem(key);
+
+  await Promise.all([
+    forgetTabStores(databases),
+    forgetAccountFolders(
+      { root: () => storage.getDirectory() },
+      () => true,
+      (_, remove) => remove(),
+    ),
+  ]);
 }

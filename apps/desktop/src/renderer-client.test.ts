@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
+import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { NO_ROLLOUTS, ROLLOUT, rolloutsFrom } from "@repo/features/rollouts";
 import { runModeFor } from "@repo/host";
+import { appStateQuery } from "@repo/panel/use-app-state";
+import { QueryClient } from "@tanstack/react-query";
 import { Context, Effect } from "effect";
 import { describe, it, vi } from "vitest";
 import { serveRendererClients } from "./main/ipc/renderer-client";
 import { hardenedWebPreferences } from "./main/window/hardened-window";
+import { forgetRendererClientSignedOut } from "./renderer/forget-renderer-client";
 import {
   RENDERER_CLIENT,
   rendererClientArguments,
@@ -52,6 +56,24 @@ describe("the window's own client", () => {
     assert.deepEqual(rendererClientNamed(["electron", ...additionalArguments]), {
       serviceBaseUrl: SERVICE,
     });
+  });
+
+  it("has its stores cleared at a sign-out while it is off, and once for each", () => {
+    const client = new QueryClient();
+    const forgets = vi.fn(async () => undefined);
+
+    const become = (status: string) =>
+      client.setQueryData<object>(appStateQuery.queryKey, { account: { status } });
+
+    become(ACCOUNT_STATUS.SIGNED_IN);
+    forgetRendererClientSignedOut(client, forgets);
+    assert.equal(forgets.mock.calls.length, 0);
+    become(ACCOUNT_STATUS.SIGNED_OUT);
+    become(ACCOUNT_STATUS.SIGNED_OUT);
+    assert.equal(forgets.mock.calls.length, 1);
+    become(ACCOUNT_STATUS.SIGNED_IN);
+    become(ACCOUNT_STATUS.SIGNED_OUT);
+    assert.equal(forgets.mock.calls.length, 2);
   });
 
   it("leaves the page that loads while it is off with no worker of its own", () => {

@@ -17,6 +17,8 @@ import {
   type CollectionsDisk,
   type EarlyTerms,
   earlyDisk,
+  forgetWebStores,
+  memoryStorage,
   type RawDisk,
   type TabLocks,
   usableOpfsDisk,
@@ -435,6 +437,33 @@ it.effect("keeps another account's kept rows on disk while a tab of it still hol
 
     assert.deepEqual(yield* keptTurns(webLocalStore(tab), ACCOUNT), ["turn-1"]);
   }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect(
+  "deletes every account's store for a window that starts signed out, and nothing else",
+  () =>
+    Effect.gen(function* () {
+      const disk = diskIn(yield* temporaryDirectoryScoped("web-kept-"));
+      const tab = { ...browser(), kept: KEPT_WITH_INBOX, disk };
+      yield* keptTurns(webLocalStore(tab), ACCOUNT, [{ id: "turn-1", text: "Ship it" }]);
+      const drafts = tab.databases.open("drafts");
+      yield* Effect.promise(() => vi.waitFor(() => assert.equal(drafts.readyState, "done")));
+      drafts.result.close();
+      const memory = memoryStorage();
+
+      for (const key of ["app.host.files", "app.kept.account", "app.kept.words", "app.drafts"]) {
+        memory.setItem(key, ACCOUNT);
+      }
+
+      yield* Effect.promise(() =>
+        forgetWebStores(memory, tab.databases, { getDirectory: disk.root }),
+      );
+
+      assert.deepEqual(yield* databaseNames(tab), ["drafts"]);
+      assert.equal(memory.length, 1);
+      assert.equal(memory.key(0), "app.drafts");
+      assert.deepEqual(yield* keptTurns(webLocalStore(tab), ACCOUNT), []);
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
 it.effect("deletes every other account's store as an account signs in, and keeps its own", () =>
