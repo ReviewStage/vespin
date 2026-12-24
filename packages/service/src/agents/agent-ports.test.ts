@@ -75,7 +75,7 @@ it.layer(getTestDB())("agent ports", (it) => {
     }),
   );
 
-  it.effect("list_ports answers the listening ports when the share could not be read", () =>
+  it.effect("list_ports says so when the share could not be read, and answers the ports", () =>
     Effect.gen(function* () {
       const { userId, manager } = yield* openManagerSession;
 
@@ -83,7 +83,12 @@ it.layer(getTestDB())("agent ports", (it) => {
         Effect.provide(Layer.merge(Layer.succeed(AgentSandbox, SHARE_UNREADABLE), PREVIEWS)),
       );
 
-      assert.deepEqual(listed, { status: "accepted", running: true, ports: [3000] });
+      assert.deepEqual(listed, {
+        status: "accepted",
+        running: true,
+        ports: [3000],
+        note: "Whether a port is shared could not be read just now. The call may be made again.",
+      });
     }),
   );
 

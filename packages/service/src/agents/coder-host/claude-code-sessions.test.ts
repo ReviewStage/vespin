@@ -52,7 +52,7 @@ import { setInstallScript } from "@repo/database/models/workspace-sandbox-script
 import { recordWorkspaceSeed, workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { type QueuedAgentTurn, storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
-import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
+import { AGENT_SANDBOX_BEAT_KIND, agentSandboxTable } from "@repo/database/schemas/agent-sandbox";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
 import { user } from "@repo/database/schemas/auth";
@@ -90,7 +90,7 @@ import {
 } from "@repo/features/device-agent-wire";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
-import { SANDBOX_REQUEST_KIND } from "@repo/features/sandbox-request-wire";
+import { SANDBOX_REQUEST_KIND, SANDBOX_VM_STATE } from "@repo/features/sandbox-request-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import {
@@ -143,6 +143,7 @@ import {
 } from "effect";
 import type { HttpClient } from "effect/http";
 import { SqlClient } from "effect/sql";
+import { SqlError, UnknownError } from "effect/sql/SqlError";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { MESSAGE_AUTHOR, TURN_FAILURE, TURN_STATUS } from "../../core.js";
@@ -4343,6 +4344,73 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       assert.equal(stopped, true);
       assert.equal(api.memory.state.snapshots.length, 1);
     }),
+  );
+
+  it.effect(
+    "a host VM put away while the store cannot say whether a chat holds it is not recorded as put away",
+    () =>
+      Effect.gen(function* () {
+        const { agent, sessions, mac, onHost, github } = yield* repositoryAgent(
+          runnerSandboxApi(),
+          relayInstallation(),
+          true,
+        );
+
+        const opened = yield* onHost(
+          deliveredOpen(sessions, yield* writtenLine(agent, "Check the relay.")),
+        );
+
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* runnerTook(agent.id);
+        yield* openTurnsEnded(agent);
+        yield* TestClock.adjust(Duration.seconds(1));
+        const db = yield* Database;
+
+        const [vm] = yield* db
+          .select()
+          .from(agentSandboxTable)
+          .where(eq(agentSandboxTable.agentId, agent.id));
+
+        assert.ok(vm !== undefined);
+        let unread = 0;
+
+        const down = Effect.fail(
+          new SqlError({ reason: new UnknownError({ cause: new Error("down"), message: "down" }) }),
+        );
+
+        const holdsUnreadOncePaused: typeof db = Object.setPrototypeOf(
+          {
+            select: (...fields: Parameters<typeof db.select>) => {
+              const readsHold = Object.keys(fields[0] ?? {}).join() === "sandboxName";
+
+              if (!readsHold || mac.vms.get(vm.sandboxName) === SANDBOX_VM_STATE.RUNNING) {
+                return db.select(...fields);
+              }
+
+              unread += 1;
+
+              return { from: () => ({ where: () => down }) };
+            },
+          },
+          db,
+        );
+
+        const stopped = yield* onHost(
+          sandboxStoppedIfUnheld({
+            userId: agent.userId,
+            agentId: agent.id,
+            sessionId: opened.sessionId,
+          }).pipe(Effect.provideService(Database, holdsUnreadOncePaused), Effect.provide(github)),
+        );
+
+        const [after] = yield* db
+          .select()
+          .from(agentSandboxTable)
+          .where(eq(agentSandboxTable.agentId, agent.id));
+
+        expect({ stopped, unread }).toEqual({ stopped: false, unread: 1 });
+        expect(after?.usedAt).toEqual(vm.usedAt);
+      }),
   );
 
   it.effect(
