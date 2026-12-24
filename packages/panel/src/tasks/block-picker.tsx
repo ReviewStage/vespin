@@ -245,7 +245,7 @@ export function useBlockPicker({
     if (!open) return false;
     const bare = !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey;
 
-    if (event.key === "Tab" && bare) {
+    if (event.key === "Tab") {
       choose(at);
 
       return true;

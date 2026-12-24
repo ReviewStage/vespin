@@ -1,4 +1,3 @@
-import { atWordAround } from "@repo/features/at-word";
 import { mentionAt, skillTokens } from "@repo/features/skill-mention";
 import { skillWord } from "@repo/features/skill-word";
 import { Editor, Extension, type JSONContent, Node } from "@tiptap/core";
@@ -38,6 +37,12 @@ import {
   withLineEnding,
 } from "./document-source.js";
 import { MENTION_NODE, pastedMention } from "./mention-node.js";
+import {
+  inCodeMark,
+  LEAF_CHARACTER,
+  mentionTriggerAt,
+  type TriggerMatch,
+} from "./mention-trigger.js";
 
 const COMPOSING_KEY_CODE = 229;
 
@@ -51,8 +56,6 @@ const CHIPPED_META = "prompt-skills-chipped";
 
 const SKILL_NODE = "skill";
 
-const LEAF_CHARACTER = "\uFFFC";
-
 function leafText(node: PmNode): string {
   return node.type.name === "hardBreak" ? "\n" : LEAF_CHARACTER;
 }
@@ -61,12 +64,6 @@ const NAME_CHARACTER = /[A-Za-z0-9-]/u;
 
 const MARKDOWN_HINT =
   /(?:^|\n)\s*(?:#{1,6}\s|[-*+]\s|\d{1,9}[.)]\s|>\s|```|~~~)|`[^`\n]+`|\*\*[^*\n]+\*\*/u;
-
-interface TriggerMatch {
-  readonly trigger: ComposerTrigger;
-  readonly from: number;
-  readonly to: number;
-}
 
 interface PickerState {
   mentionFound: TriggerMatch | undefined;
@@ -141,13 +138,6 @@ function promptSkillNode(drawChip: PromptEditorSkills["drawChip"]) {
   });
 }
 
-function inCodeMark(doc: PmNode, pos: number): boolean {
-  return doc
-    .resolve(pos)
-    .marks()
-    .some((mark) => mark.type.spec.code === true);
-}
-
 function isUnmarkedRange(doc: PmNode, from: number, to: number): boolean {
   let unmarked = true;
   doc.nodesBetween(from, to, (node) => {
@@ -202,35 +192,6 @@ function chipSkills(
   return tr;
 }
 
-function mentionTriggerAt(view: EditorView): TriggerMatch | undefined {
-  const { selection, doc } = view.state;
-
-  if (!selection.empty || !view.hasFocus()) return undefined;
-  const { $from } = selection;
-
-  if ($from.parent.type.spec.code === true) return undefined;
-  const { parent, parentOffset } = $from;
-  const before = parent.textBetween(0, parentOffset, undefined, leafText);
-  const after = parent.textBetween(parentOffset, parent.content.size, undefined, leafText);
-  const word = atWordAround(before, after);
-
-  if (word === undefined) return undefined;
-  const from = $from.start() + before.length - word.query.length - 1;
-
-  if (inCodeMark(doc, from + 1)) return undefined;
-  const box = view.coordsAtPos(from);
-
-  return {
-    trigger: {
-      start: from,
-      query: word.query,
-      rect: { left: box.left, top: box.top, bottom: box.bottom },
-    },
-    from,
-    to: selection.from + word.rest,
-  };
-}
-
 function skillTriggerAt(view: EditorView): TriggerMatch | undefined {
   const { selection, doc } = view.state;
 
@@ -272,7 +233,7 @@ function reportPickers(
   skills: PromptEditorSkills | undefined,
 ): void {
   if (mentions !== undefined) {
-    state.mentionFound = mentionTriggerAt(view);
+    state.mentionFound = mentionTriggerAt(view, leafText);
     const next = state.mentionFound?.trigger;
 
     if (!sameTrigger(next, state.mentionReported)) {
