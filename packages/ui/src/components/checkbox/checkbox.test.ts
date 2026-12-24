@@ -34,3 +34,30 @@ test.each([
   act(() => root.unmount());
   page.remove();
 });
+
+test("a box is named by its label alone, and described by its second line", () => {
+  const page = document.createElement("div");
+  document.body.append(page);
+  const root = createRoot(page);
+
+  act(() =>
+    root.render(
+      createElement(Checkbox, {
+        label: "Weekly summary",
+        description: "Sent on Mondays.",
+        checked: false,
+        onChange: () => undefined,
+      }),
+    ),
+  );
+  const box = page.querySelector("input");
+
+  const words = (attribute: string) =>
+    document.getElementById(box?.getAttribute(attribute) ?? "")?.textContent;
+
+  expect(words("aria-labelledby")).toBe("Weekly summary");
+  expect(words("aria-describedby")).toBe("Sent on Mondays.");
+
+  act(() => root.unmount());
+  page.remove();
+});

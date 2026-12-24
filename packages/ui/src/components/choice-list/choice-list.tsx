@@ -86,7 +86,7 @@ const RADIO_STATE = {
 const BOX =
   "group-[:hover:not(:disabled,[aria-disabled])]/choice:[--ui-chk-edge:var(--ui-chk-edge-hover)] group-[:active:not(:disabled,[aria-disabled])]/choice:[transform:scale(0.9)]";
 
-const BOX_TONED = "[--ui-chk-fill:var(--ui-tone-ink)]";
+const BOX_TONED = "[--ui-chk-fill:var(--ui-tone-ink)] [--ui-chk-on-fill:var(--ui-color-ground)]";
 
 const CONTROL_ON_LINE = {
   radio: "self-start mt-[calc((var(--ui-type-body-leading)-var(--ui-space-16))/2)]",

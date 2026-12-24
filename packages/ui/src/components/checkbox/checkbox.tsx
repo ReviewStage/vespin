@@ -48,6 +48,7 @@ export function Checkbox({
 }: CheckboxProps): React.JSX.Element {
   const autoId = useId();
   const inputId = id ?? `${autoId}-input`;
+  const labelId = `${autoId}-label`;
   const descId = `${autoId}-desc`;
   const errorId = `${autoId}-error`;
   const input = useRef<HTMLInputElement | null>(null);
@@ -71,6 +72,9 @@ export function Checkbox({
       <label className="ui-chk__row" htmlFor={inputId}>
         <span className="ui-chk__control">
           <input
+            aria-labelledby={
+              label != null && rest["aria-label"] === undefined ? labelId : undefined
+            }
             {...rest}
             ref={inputRef}
             id={inputId}
@@ -96,7 +100,11 @@ export function Checkbox({
         </span>
         {(label != null || description != null) && (
           <span className="ui-chk__text">
-            {label != null && <span className="ui-chk__label">{label}</span>}
+            {label != null && (
+              <span className="ui-chk__label" id={labelId}>
+                {label}
+              </span>
+            )}
             {description != null && (
               <span className="ui-chk__desc" id={descId}>
                 {description}
