@@ -49,6 +49,8 @@ import {
   integrationConnectOf,
 } from "../testing/integration-connect.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
+import { CONNECTION_POLICY } from "./agent-runtime/role.js";
+import { turnServers } from "./agent-runtime/servers.js";
 import {
   addManagerMemberAsked,
   listManagerMembersAsked,
@@ -403,7 +405,7 @@ const connected = (
     yield* completeIntegrationSignIn(holder, provider, state);
   });
 
-it.layer(services)("a public Manager's connections", (it) => {
+it.layer(services)("a Manager's connections", (it) => {
   it.effect("are all of its owner's until its owner, and nobody else, chooses", () =>
     Effect.gen(function* () {
       const { owner, starter, teammate, workspace } = yield* openTeam;
@@ -435,26 +437,50 @@ it.layer(services)("a public Manager's connections", (it) => {
     }),
   );
 
-  it.effect("stay as they were when it is made private, chosen or not, and public again", () =>
-    Effect.gen(function* () {
-      const { starter, teammate, workspace } = yield* openTeam;
-      const unchosen = yield* openManagerAgent(starter, workspace);
-      const chosen = yield* openManagerAgent(starter, workspace);
-      yield* connected(workspace, starter, INTEGRATION_PROVIDER.LINEAR);
-      yield* connected(workspace, starter, INTEGRATION_PROVIDER.NOTION);
-      yield* connected(workspace, teammate, INTEGRATION_PROVIDER.SENTRY);
-      yield* managerServersAllowed(starter, chosen.id, ["notion"]);
+  it.effect(
+    "are handed to its turns alike public and private: every one of its owner's, later ones included, or those chosen",
+    () =>
+      Effect.gen(function* () {
+        const { starter, teammate, workspace } = yield* openTeam;
+        const unchosen = yield* openManagerAgent(starter, workspace);
+        const chosen = yield* openManagerAgent(starter, workspace);
+        yield* connected(workspace, teammate, INTEGRATION_PROVIDER.SENTRY);
+        yield* connected(workspace, starter, INTEGRATION_PROVIDER.NOTION);
+        yield* managerServersAllowed(starter, chosen.id, ["notion"]);
 
-      for (const [id, servers] of [
-        [unchosen.id, ["linear", "notion"]],
-        [chosen.id, ["notion"]],
-      ] as const) {
-        for (const flipped of [managerMadePrivateAsked, managerMadePublicAsked]) {
-          yield* flipped(teammate, id);
-          const { allowedServers } = yield* managerServersAsked(starter, id);
-          expect(allowedServers.toSorted()).toEqual(servers);
-        }
-      }
-    }),
+        const handedTo = ({ id, conversationId }: typeof chosen) =>
+          Effect.gen(function* () {
+            const { allowedServers } = yield* managerServersAsked(starter, id);
+
+            const standing = yield* turnServers(
+              {
+                caller: starter,
+                target: { userId: starter, conversationId },
+                runtimeSessionId: undefined,
+                timeZone: undefined,
+              },
+              CONNECTION_POLICY.AGENT_SWITCHES,
+            );
+
+            const handed = standing.on
+              ? standing.connections.map((each) => each.connectionName)
+              : [];
+
+            expect(handed.toSorted()).toEqual(allowedServers.toSorted());
+
+            return handed.toSorted();
+          });
+
+        for (const { id } of [unchosen, chosen]) yield* managerMadePrivateAsked(teammate, id);
+
+        yield* connected(workspace, starter, INTEGRATION_PROVIDER.LINEAR);
+        expect(yield* handedTo(unchosen)).toEqual(["linear", "notion"]);
+        expect(yield* handedTo(chosen)).toEqual(["notion"]);
+
+        for (const { id } of [unchosen, chosen]) yield* managerMadePublicAsked(teammate, id);
+
+        expect(yield* handedTo(unchosen)).toEqual(["linear", "notion"]);
+        expect(yield* handedTo(chosen)).toEqual(["notion"]);
+      }),
   );
 });

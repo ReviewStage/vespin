@@ -220,7 +220,7 @@ export function turnServers(
 
     const allowance = yield* readServersOverAgent(caller, agent.value);
 
-    if (onPrivateSide(agent.value) && Option.isNone(allowance)) return SERVERS_OFF;
+    if (onPrivateSide(agent.value) && agent.value.privateManagerId === null) return SERVERS_OFF;
 
     const allowed = (connectionName: string) =>
       Option.isNone(allowance) || allowance.value.includes(connectionName);

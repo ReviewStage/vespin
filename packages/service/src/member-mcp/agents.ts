@@ -580,8 +580,8 @@ export const LIST_MANAGER_SERVERS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_MANAGER_SERVERS,
   description:
     "List which of its owner's connections a Manager the member can open may use, by connection " +
-    "name, as allowedServers. It and its agents are handed no other of them. A public Manager may " +
-    "use every one, those connected later included, until its owner chooses.",
+    "name, as allowedServers. It and its agents are handed no other of them. A Manager may use " +
+    "every one, those connected later included, until its owner chooses.",
   input: ManagerInputSchema,
   annotations: READ_ONLY,
   run: ({ agentId }) => listManagerServersAsMember(agentId),

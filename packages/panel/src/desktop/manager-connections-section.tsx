@@ -36,6 +36,7 @@ import {
 } from "@tanstack/react-query";
 import { askAct, toastFailure, unreachedAs } from "../act.js";
 import { pressMutation } from "../act-mutations.js";
+import { ActorRef } from "../actor-ref.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useIntegrationStatuses } from "../integration-statuses.js";
 import { useWorkspaceDirectory } from "../member-directory.js";
@@ -124,11 +125,17 @@ function ServersTitle({
   readerId: string | undefined;
 }): React.JSX.Element {
   const { actor, you } = useWorkspacePerson(ownerId, workspaceId, readerId);
-  const whose = actorName(actor, { possessive: true });
 
   return (
     <>
-      {you ? whose : <ReplayPrivate>{whose}</ReplayPrivate>} {WORDS.CONNECTIONS}
+      {you ? (
+        actorName(actor, { possessive: true })
+      ) : (
+        <ReplayPrivate>
+          <ActorRef actor={actor} possessive chip />
+        </ReplayPrivate>
+      )}{" "}
+      {WORDS.CONNECTIONS}
     </>
   );
 }
