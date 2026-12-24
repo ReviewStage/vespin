@@ -2086,7 +2086,7 @@ it.effect(
 );
 
 it.effect(
-  "an invitation stored with no role reads as a member's in the list and in its offer",
+  "an invitation stored with no role reads as a member's in both lists and in its offer",
   () =>
     Effect.gen(function* () {
       const plugin = yield* openWorkspacePlugin;
@@ -2120,6 +2120,10 @@ it.effect(
         assert.deepEqual(
           listed.map(({ id, role }) => ({ id, role })),
           [{ id: made.id, role: "member" }],
+        );
+        assert.deepEqual(
+          yield* liveInvitationsOf(ada, acme, yield* Clock.currentTimeMillis),
+          listed,
         );
         assert.equal("offer" in offered ? offered.offer.role : undefined, "member");
       }).pipe(Effect.provide(plugin.database));

@@ -15,8 +15,8 @@ import { LIVE_READ, LIVE_USER_QUERY } from "./live-wire.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
 import {
-  INVITATION_ROLE,
   invitationAcceptUrl,
+  invitationRoleOf,
   type WorkspaceInvitation,
 } from "./workspace-invitation-wire.js";
 import {
@@ -266,21 +266,13 @@ export function workspaceInvitationsOfLiveRows(
 ): readonly WorkspaceInvitation[] {
   return orderedLiveRows(WORKSPACE_INVITATIONS_READ.parts.invitations, rows.invitations)
     .filter((one) => one.expiresAt > now)
-    .flatMap((one) => {
-      const role = Object.values(INVITATION_ROLE).find((each) => each === one.role);
-
-      if (role === undefined) return [];
-
-      return [
-        {
-          id: one.id,
-          email: one.email,
-          role,
-          expiresAt: new Date(one.expiresAt).toISOString(),
-          acceptUrl: invitationAcceptUrl(origin, one.id, one.email),
-        },
-      ];
-    });
+    .map((one) => ({
+      id: one.id,
+      email: one.email,
+      role: invitationRoleOf(one.role),
+      expiresAt: new Date(one.expiresAt).toISOString(),
+      acceptUrl: invitationAcceptUrl(origin, one.id, one.email),
+    }));
 }
 
 export function nextInvitationExpiry(

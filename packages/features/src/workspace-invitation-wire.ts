@@ -33,6 +33,10 @@ export function invitationAcceptQuery(search: string): InvitationAcceptQuery {
 
 export const INVITATION_ROLE = ASSIGNABLE_ROLE;
 
+export function invitationRoleOf(role: string | null): WorkspaceInvitation["role"] {
+  return role === INVITATION_ROLE.ADMIN ? INVITATION_ROLE.ADMIN : INVITATION_ROLE.MEMBER;
+}
+
 const INVITATION_BOUNDS = {
   MAX_EMAIL_CHARS: 254,
   MAX_BATCH_SIZE: 100,

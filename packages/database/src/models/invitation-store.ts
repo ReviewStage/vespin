@@ -1,8 +1,4 @@
 import { randomUUID } from "node:crypto";
-import {
-  INVITATION_ROLE,
-  type WorkspaceInvitation,
-} from "@repo/features/workspace-invitation-wire";
 import { and, eq, gt, inArray } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -11,6 +7,8 @@ import { findRow, findRowOption, findRows, type RowOf } from "../core/rows.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
 import { INVITATION_STATUS } from "../storage-vocabulary.js";
 import { WORKSPACE_NAME } from "./workspace-store.js";
+
+export { invitationRoleOf } from "@repo/features/workspace-invitation-wire";
 
 export type InvitationStoreEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -160,10 +158,6 @@ export function isPendingInvitation(
   now: number,
 ): boolean {
   return row.status === INVITATION_STATUS.PENDING && row.expiresAt.getTime() > now;
-}
-
-export function invitationRoleOf(role: string | null): WorkspaceInvitation["role"] {
-  return role === INVITATION_ROLE.ADMIN ? INVITATION_ROLE.ADMIN : INVITATION_ROLE.MEMBER;
 }
 
 export function invitationOfId(
