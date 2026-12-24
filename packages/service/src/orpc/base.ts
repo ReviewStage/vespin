@@ -65,7 +65,7 @@ export interface HostedContext
   readonly request: Request;
 }
 
-export interface HostedCaller {
+interface HostedCaller {
   readonly userId: string;
 }
 
