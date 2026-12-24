@@ -78,7 +78,6 @@ import {
   useAgentMedia,
   useAgentTranscript,
   useCardManagerChat,
-  useFollowedAgent,
   useHeldTranscript,
   useManagerChat,
   useManagerChatThread,
@@ -122,6 +121,7 @@ import { openInSafari, useOpenLink } from "../open-link.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { LinkWorkspace } from "../tasks/link-standings.js";
+import { useAgentRow } from "../tasks/task-windows.js";
 import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
 import { useBarRoom } from "../use-bar-room.js";
 import { useDictation } from "../use-dictation.js";
@@ -212,7 +212,7 @@ export function ChatThreadBox({
   readonly root: string;
   readonly onSent?: (() => void) | undefined;
 }) {
-  const agent = useFollowedAgent(agentId);
+  const agent = useAgentRow(agentId);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const onUnarchive = useUnarchive(agentId, useShownAgent(agentId));
   const transcript = useHeldTranscript(agentId)?.rows;
@@ -315,7 +315,7 @@ export function ManagerThread({
   const barRoom = useBarRoom();
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
-  const agent = useFollowedAgent(id);
+  const agent = useAgentRow(id);
   const shown = useShownAgent(id);
   const onUnarchive = useUnarchive(id, shown);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });

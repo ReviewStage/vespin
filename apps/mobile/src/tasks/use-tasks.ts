@@ -1,5 +1,4 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
-import type { InboxWaiting } from "@repo/features/inbox-list-model";
 import { LINK_DESTINATION, taskNumberOf } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { PAGE_OWNER, type PageLine } from "@repo/features/page-wire";
@@ -150,10 +149,6 @@ import { type TaskRelationWrites, useTaskRelationWrites } from "./use-relations.
 import { useWorkspaceRepositories } from "./use-start.js";
 
 const NO_TASK_IDS: readonly string[] = [];
-
-export function useWaiting(workspaceId: string | undefined): InboxWaiting {
-  return useInboxWaiting(workspaceId);
-}
 
 function workingAgentsIn(
   listed: readonly ListedAgent[] | undefined,
@@ -735,7 +730,7 @@ export function useTasksListing(
   const taskSections = useDrawnSections(view?.taskSections ?? NO_TASK_SECTIONS);
   const repositoryPins = useDrawnRepositoryPins(view?.repositoryPins ?? NO_PINS);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
-  const waiting = useWaiting(workspace?.id);
+  const waiting = useInboxWaiting(workspace?.id);
   const reading = useWholeListRead();
   const listed = useTreeRows(reading && drawsTree, workspace?.id);
   const tokens = useMemo(() => searchTokens(search), [search]);
@@ -1049,7 +1044,7 @@ export function useTaskOverview(
     select: selectTaskListListed,
   });
 
-  const waiting = useWaiting(workspace?.id);
+  const waiting = useInboxWaiting(workspace?.id);
   const { rename, setPriority, setAssignee } = useTaskWrites();
 
   const taskId = listedId ?? idNamed(named);

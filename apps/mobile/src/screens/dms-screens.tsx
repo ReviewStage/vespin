@@ -63,7 +63,6 @@ import {
   useState,
 } from "react";
 import { FaceAsking } from "../agents/face-ask.js";
-import { useFollowedAgent } from "../agents/use-agent.js";
 import {
   AgentListContext,
   type DmsShown,
@@ -91,6 +90,7 @@ import { StackBarLead } from "../stack-column-bar.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
 import { useOnOwnTab, useOwnTab } from "../tab-route.js";
 import { type SectionIconAsk, useSectionIconAsk } from "../tasks/section-icon-ask.js";
+import { useAgentRow } from "../tasks/task-windows.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { useHomeTiles } from "../tasks/use-home-tiles.js";
 import { type TaskPlacing, useTaskPlacing } from "../tasks/use-tasks.js";
@@ -712,7 +712,7 @@ function DmsPageScreen({ selection }: { readonly selection: UseSplitSelectionRes
 }
 
 function useLeaveOnArchive(id: string, onLeave: () => void): void {
-  const agent = useFollowedAgent(id);
+  const agent = useAgentRow(id);
   const archived = agent !== undefined && agent.archivedAt !== undefined;
   const standing = agent !== undefined && agent.archivedAt === undefined;
   const stood = useRef(standing);

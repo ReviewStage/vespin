@@ -8,7 +8,7 @@ import { useCallback, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { useHostActs } from "../host/host-provider.js";
 import { foregroundClock } from "../launch-state.js";
-import { useFollowedAgent } from "./use-agent.js";
+import { useAgentRow } from "../tasks/task-windows.js";
 
 const HOLDER = randomUUID();
 
@@ -27,7 +27,7 @@ function appActive(): boolean {
 export function useWarmAgent(agentId: string | undefined): void {
   const acts = useHostActs();
   const active = useSyncExternalStore(onAppStateChanged, appActive);
-  const agent = useFollowedAgent(agentId);
+  const agent = useAgentRow(agentId);
 
   const warmId =
     active && agentId !== undefined && agent !== undefined && agentWarmable(agent)

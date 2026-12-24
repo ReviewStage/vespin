@@ -146,7 +146,7 @@ import { useQuery } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactNode, useEffect, useState } from "react";
-import { useFollowedAgent, useShownAgentRead } from "../agents/use-agent.js";
+import { useShownAgentRead } from "../agents/use-agent.js";
 import { useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useNewestNote } from "../newest-note.js";
@@ -182,7 +182,7 @@ import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { LinkWorkspace } from "../tasks/link-standings.js";
-import { useAgentPullRequestLines } from "../tasks/task-windows.js";
+import { useAgentPullRequestLines, useAgentRow } from "../tasks/task-windows.js";
 import {
   useAgentOriginTrail,
   useListedPullRequestOpener,
@@ -836,7 +836,7 @@ function PullRequestPage({
   const onOwnTab = useOnOwnTab();
   const colors = useColors();
   const openLink = useOpenLink(key.workspaceId);
-  const agent = useFollowedAgent(id);
+  const agent = useAgentRow(id);
 
   const listed = useAgentPullRequestLines(id).find((line) =>
     samePullRequest(line.url, gitHubPullRequestUrl(key)),

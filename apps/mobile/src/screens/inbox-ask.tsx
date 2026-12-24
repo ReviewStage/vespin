@@ -102,7 +102,7 @@ import {
 import { Predicate } from "effect";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useAgentBox } from "../agents/agent-box.js";
-import { useFollowedAgent, useShownAgent, useUnarchive } from "../agents/use-agent.js";
+import { useShownAgent, useUnarchive } from "../agents/use-agent.js";
 import type { AnswerEditing } from "../agents/use-agent-composer.js";
 import { attachActions } from "../attach-menu.js";
 import { messageFiles } from "../inbox/message-files.js";
@@ -116,6 +116,7 @@ import {
 } from "../inbox/use-thread-answer.js";
 import { useNewestNote } from "../newest-note.js";
 import { useOpenLink } from "../open-link.js";
+import { useAgentRow } from "../tasks/task-windows.js";
 import {
   attachedFiles,
   MESSAGE_PICTURES,
@@ -761,7 +762,7 @@ export function ThreadComposer({
   const { onDraft, note: sendNote, sendTyped, asNew, setAsNew } = answer;
   const { draft, answerReady, nods } = useThreadDraft(answer);
   const [pictureNote, setPictureNote] = useState<string | undefined>(undefined);
-  const box = useAgentBox(item.agentId, useFollowedAgent(item.agentId));
+  const box = useAgentBox(item.agentId, useAgentRow(item.agentId));
   const onUnarchive = useUnarchive(item.agentId, useShownAgent(item.agentId));
 
   const heldFiles = useRef(draft.attachments);

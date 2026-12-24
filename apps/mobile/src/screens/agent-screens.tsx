@@ -203,7 +203,6 @@ import {
   useAgentPullRequests,
   useAgentTranscript,
   useChatGaps,
-  useFollowedAgent,
   useManagerChat,
   useManagerChatRetry,
   useManagerChatThread,
@@ -270,7 +269,7 @@ import { notePick } from "../row-picks.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
 import { useSplashKept } from "../splash.js";
-import { barMenuItem } from "../stack-bar-menu.js";
+import { nativeMenu } from "../stack-bar-menu.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useSurfaceOpenSpan } from "../surface-open-span.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
@@ -370,7 +369,7 @@ type AgentBarLook = {
 function agentBarItems(look: AgentBarLook): NativeStackHeaderItem[] {
   const { drawer } = look;
 
-  return drawer === undefined ? [] : [barMenuItem(drawer)];
+  return drawer === undefined ? [] : [nativeMenu(drawer)];
 }
 
 const FIRST_DRAWER: BarMenu = {
@@ -805,7 +804,7 @@ const AgentConversation = memo(function AgentConversation({
   const focused = useIsFocused();
   const colors = useColors();
   const barRoom = useBarRoom();
-  const agent = useFollowedAgent(id);
+  const agent = useAgentRow(id);
   const settled = useAfterPushTransition();
   const { agent: shown, settled: shownSettled, failed: shownFailed } = useShownAgentRead(id);
 
