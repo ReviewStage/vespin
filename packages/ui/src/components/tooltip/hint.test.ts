@@ -7,6 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import { IconButton } from "../button/button.js";
+import { HoverCard } from "../hover-card/hover-card.js";
 import { Tooltip } from "./hint.js";
 
 declare global {
@@ -21,6 +22,7 @@ beforeAll(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.replaceChildren();
@@ -87,4 +89,100 @@ test("a hint that is not marked fixed copy keeps its words masked in a replay, o
   expect(pill.querySelector(`.${REPLAY_PRIVATE}`)?.textContent).toBe("Ada Lovelace's launch plan");
   expect(spoken?.textContent).toBe("Ada Lovelace's launch plan");
   expect(spoken?.closest(`.${REPLAY_PRIVATE}`)).not.toBeNull();
+});
+
+const TRIGGER = new DOMRect(100, 100, 80, 20);
+const CARD = new DOMRect(100, 126, 280, 120);
+
+function pointer(type: string, target: EventTarget, at: readonly [number, number], by = "mouse") {
+  act(() => {
+    target.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        clientX: at[0],
+        clientY: at[1],
+        pointerType: by,
+        isPrimary: true,
+      }),
+    );
+  });
+}
+
+function pass(ms: number): void {
+  act(() => {
+    vi.advanceTimersByTime(ms);
+  });
+}
+
+const cardStands = () => document.querySelector("[role='tooltip']") !== null;
+
+function mountCarded(): void {
+  mount(
+    createElement(Tooltip, {
+      label: "Ada Lovelace",
+      card: createElement(HoverCard, null, "Ada Lovelace"),
+      children: createElement(IconButton, { icon: null, label: "Ada" }),
+    }),
+  );
+}
+
+function openCard(): HTMLElement {
+  mountCarded();
+  const control = onlyButton();
+  vi.spyOn(control, "getBoundingClientRect").mockReturnValue(TRIGGER);
+  const card = hover(control);
+  vi.spyOn(card, "getBoundingClientRect").mockReturnValue(CARD);
+
+  return control;
+}
+
+test("a card stays while the pointer travels to it, and leaves soon after the pointer turns away", () => {
+  const control = openCard();
+
+  pointer("pointerout", control, [102, 120]);
+
+  for (const x of [120, 160, 200]) {
+    pass(MOTION_DELAY_MS.SETTLE);
+    pointer("pointermove", document.body, [x, 125]);
+  }
+
+  pass(MOTION_DELAY_MS.SETTLE);
+  expect(cardStands()).toBe(true);
+
+  pointer("pointermove", document.body, [200, 60]);
+  pass(MOTION_DELAY_MS.SETTLE);
+  expect(cardStands()).toBe(false);
+});
+
+test("a card leaves when the pointer stops on its way there", () => {
+  const control = openCard();
+
+  pointer("pointerout", control, [110, 120]);
+  pass(MOTION_DELAY_MS.TRAVEL);
+
+  expect(cardStands()).toBe(false);
+});
+
+test("a tap elsewhere takes down a card the pointer opened, and a tap on its control opens none", () => {
+  const control = openCard();
+
+  pointer("pointerdown", document.body, [400, 400], "touch");
+  expect(cardStands()).toBe(false);
+
+  pointer("pointerover", control, [110, 110], "touch");
+  pointer("pointerdown", control, [110, 110], "touch");
+  pointer("pointerup", control, [110, 110], "touch");
+  act(() => control.click());
+  pass(MOTION_DELAY_MS.HINT);
+  expect(cardStands()).toBe(false);
+});
+
+test("a tap elsewhere ends a rest before its card opens", () => {
+  mountCarded();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  pointer("pointerover", onlyButton(), [110, 110]);
+  pointer("pointerdown", document.body, [400, 400], "touch");
+  pass(MOTION_DELAY_MS.HINT);
+
+  expect(cardStands()).toBe(false);
 });

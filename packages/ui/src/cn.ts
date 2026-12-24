@@ -490,6 +490,7 @@ const merge = extendTailwindMerge({
         "dialog-drop",
         "menu",
         "tooltip",
+        "hover-card",
         "switch-thumb",
         ...FEEDBACK_DISPLAY.shadow,
         ...CONTENT_TEXT.shadow,

@@ -38,12 +38,15 @@ import type { OneLineHint } from "../one-line/clipped-line.js";
 import { Shortcut } from "../shortcut/shortcut.js";
 import { VISUALLY_HIDDEN_CLASS } from "../visually-hidden/visually-hidden.js";
 import { type CardBox, TOOLTIP_CHORD, TooltipCard, TooltipPill } from "./tooltip.js";
+import { type Corridor, corridorTo, type Point } from "./travel-corridor.js";
 
 const WARM_MS = MOTION_DELAY_MS.HINT;
 
 const HINT_REST = Duration.millis(MOTION_DELAY_MS.HINT);
 
 const CARD_LINGER = Duration.millis(MOTION_DELAY_MS.SETTLE);
+
+const TRAVEL_LINGER = Duration.millis(MOTION_DELAY_MS.TRAVEL);
 
 const MODIFIER_KEYS: ReadonlySet<string> = new Set([
   "Alt",
@@ -148,11 +151,13 @@ function hearRestEnders(): void {
   window.addEventListener("keydown", key, true);
   window.addEventListener("scroll", scrolled, true);
   window.addEventListener("blur", endRest);
+  window.addEventListener("pointerdown", endRest, true);
 
   unhear = () => {
     window.removeEventListener("keydown", key, true);
     window.removeEventListener("scroll", scrolled, true);
     window.removeEventListener("blur", endRest);
+    window.removeEventListener("pointerdown", endRest, true);
   };
 }
 
@@ -163,17 +168,55 @@ const hintRest = createRest<() => void>(HINT_REST, (show) => {
 
 interface Linger {
   readonly leave: (hide: () => void) => void;
+  readonly travel: (hide: () => void, corridor: Corridor) => void;
   readonly stop: () => void;
 }
 
 function cardLinger(wait: Wait): Linger {
+  let unfollow: (() => void) | undefined;
+
+  const stop = () => {
+    unfollow?.();
+    unfollow = undefined;
+    wait.stop();
+  };
+
+  const hideAfter = (span: Duration.Duration, hide: () => void) =>
+    wait.start(Effect.andThen(Effect.sleep(span), Effect.sync(hide)));
+
+  const leave = (hide: () => void) => {
+    stop();
+    hideAfter(CARD_LINGER, hide);
+  };
+
   return {
-    leave: (hide) => wait.start(Effect.andThen(Effect.sleep(CARD_LINGER), Effect.sync(hide))),
-    stop: wait.stop,
+    leave,
+    travel: (hide, corridor) => {
+      stop();
+
+      const follow = (event: PointerEvent) => {
+        if (event.pointerType === "touch") return;
+
+        if (corridor.holds({ x: event.clientX, y: event.clientY })) {
+          hideAfter(TRAVEL_LINGER, hide);
+        } else {
+          leave(hide);
+        }
+      };
+
+      window.addEventListener("pointermove", follow, true);
+      unfollow = () => window.removeEventListener("pointermove", follow, true);
+      hideAfter(TRAVEL_LINGER, hide);
+    },
+    stop,
   };
 }
 
-const NO_LINGER: Linger = { leave: () => undefined, stop: () => undefined };
+const NO_LINGER: Linger = {
+  leave: () => undefined,
+  travel: () => undefined,
+  stop: () => undefined,
+};
 
 interface AnchorProps {
   "aria-label"?: string | undefined;
@@ -513,10 +556,16 @@ export function Tooltip({
     showRef.current = show;
   });
 
-  const leave = useCallback(() => {
-    if (carded && latest() !== undefined) linger.leave(hide);
-    else hide();
-  }, [carded, latest, linger, hide]);
+  const leave = useCallback(
+    (from?: Point) => {
+      const cardBox = pillElement.current?.getBoundingClientRect();
+
+      if (!carded || latest() === undefined) hide();
+      else if (from === undefined || cardBox === undefined) linger.leave(hide);
+      else linger.travel(hide, corridorTo(from, cardBox));
+    },
+    [carded, latest, linger, hide],
+  );
 
   const leaveRef = useRef(leave);
   useLayoutEffect(() => {
@@ -664,7 +713,9 @@ export function Tooltip({
     if (!up || row === undefined) return;
 
     const out = (event: PointerEvent) => {
-      if (event.pointerType !== "touch" && !overCard.current) leave();
+      if (event.pointerType !== "touch" && !overCard.current) {
+        leave({ x: event.clientX, y: event.clientY });
+      }
     };
 
     const back = () => linger.stop();
@@ -679,12 +730,13 @@ export function Tooltip({
     };
   }, [up, region, leave, linger, hide]);
 
-  const touchedUp = shown?.touched === true;
   useEffect(() => {
-    if (!touchedUp) return;
+    if (!up) return;
 
     const pressed = (event: PointerEvent) => {
       const { target } = event;
+
+      if (event.pointerType !== "touch" && latest()?.touched !== true) return;
 
       if (!(target instanceof Node)) return;
 
@@ -697,7 +749,7 @@ export function Tooltip({
     window.addEventListener("pointerdown", pressed, true);
 
     return () => window.removeEventListener("pointerdown", pressed, true);
-  }, [touchedUp, latest, hide]);
+  }, [up, latest, hide]);
 
   const hold = useTouchHold();
   const fingerPress = useRef(false);
@@ -734,7 +786,9 @@ export function Tooltip({
 
       if (event.pointerType === "touch") return;
 
-      if (region() === undefined || latest() === undefined) leave();
+      if (region() === undefined || latest() === undefined) {
+        leave({ x: event.clientX, y: event.clientY });
+      }
     },
     onPointerDown: (event) => {
       own.onPointerDown?.(event);

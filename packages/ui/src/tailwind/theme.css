@@ -229,6 +229,7 @@
   --shadow-dialog-drop: var(--ui-dialog-drop-shadow);
   --shadow-menu: var(--ui-menu-shadow);
   --shadow-tooltip: var(--ui-tooltip-shadow);
+  --shadow-hover-card: var(--ui-hover-card-shadow);
   --z-index-dialog: var(--ui-z-dialog);
   --z-index-tooltip: var(--ui-z-tooltip);
   --spacing-dialog-inset: var(--ui-dialog-inset);

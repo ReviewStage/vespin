@@ -184,6 +184,8 @@
 
   --ui-hover-card-code-size: 12px;
   --ui-hover-card-glyph: 14px;
+  --ui-hover-card-shadow:
+    0 1px 2px var(--ui-color-shadow-soft), 0 8px 24px -4px var(--ui-color-shadow);
   --ui-hover-card-list-height: min(
     calc(7.5 * var(--ui-menu-row-height)),
     calc(var(--ui-stage-height) * 0.4)
@@ -401,6 +403,8 @@
 
   --ui-hover-card-code-size: 11px;
   --ui-hover-card-glyph: 14px;
+  --ui-hover-card-shadow:
+    0 1px 2px var(--ui-color-shadow-soft), 0 8px 24px -4px var(--ui-color-shadow);
   --ui-hover-card-list-height: min(
     calc(7.5 * var(--ui-menu-row-height)),
     calc(var(--ui-stage-height) * 0.4)
