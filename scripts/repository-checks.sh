@@ -6,7 +6,6 @@ SCRIPT_DIRECTORY=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 source "$SCRIPT_DIRECTORY/lib/workspace.sh"
 
 check_outputs=$(mktemp -d)
-trap 'wait; rm -rf "$check_outputs"' EXIT
 check_limit=$(getconf _NPROCESSORS_ONLN)
 check_pids=()
 
@@ -18,13 +17,15 @@ check() {
 
 finish_checks() {
     local index failed=0
-    for index in "${!check_pids[@]}"; do
+    for ((index = 0; index < ${#check_pids[@]}; index++)); do
         wait "${check_pids[$index]}" || failed=1
         cat "$check_outputs/$index"
     done
     check_pids=()
     return "$failed"
 }
+
+trap 'finish_checks || true; rm -rf "$check_outputs"' EXIT
 
 in_root() {
     cd "$APP_REPO_ROOT"
