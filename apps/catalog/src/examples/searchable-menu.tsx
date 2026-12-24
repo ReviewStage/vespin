@@ -22,6 +22,7 @@ import {
   RectFloat,
   SEARCHABLE_MENU_LAYER,
   SearchableMenu,
+  SearchPicker,
   Spinner,
   TEXT_LINK_LOOK,
   TextLink,
@@ -637,6 +638,14 @@ function SearchableMenuExample(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="searchable-menu-embedded" title="Embedded in a floated layer">
         <Embedded />
+      </CatalogSection>
+      <CatalogSection id="searchable-menu-picker" title="Opened from a search field">
+        <SearchPicker
+          label="Add repositories"
+          rows={REPOSITORIES}
+          noMatch="No repositories match"
+          onPick={() => undefined}
+        />
       </CatalogSection>
       <CatalogSection id="searchable-menu-phone" title="On a phone, a sheet">
         <PhoneSheet />

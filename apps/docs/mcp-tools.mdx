@@ -368,37 +368,37 @@ Before you make a Manager, a task, or an agent, look for one that already fits: 
 | `instructions` | string | Its standing instructions, carried on its every turn: what it owns and how it works; left out, the template's, or none. An empty string makes it with none, the template's included. (up to 20000 characters) |
 | `model` | string | The model it runs on, by its catalog id, as list_models lists it; left out with effort, the member's default model and effort. (1 to 200 characters) |
 | `effort` | string | The reasoning effort, as the model lists it; given with the model or not at all. (1 to 200 characters) |
-| `privateTo` | array of string | Makes it private: the account ids of the workspace members who can open it beside the member, as list_workspace_members answered them; empty for the member alone. Left out, everyone in the workspace can open it. A private Manager can't be made public. (up to 100 items) |
+| `privateTo` | array of string | Makes it private: the account ids of the workspace members who can open it beside the member, as list_workspace_members answered them; empty for the member alone. Left out, everyone in the workspace can open it. (up to 100 items) |
 
 ### list_manager_members
 
-Who can open a private Manager you belong to, by account id, and which of them owns it.
+A Manager's owner and the people added to it by name, by account id. Only they can open a private Manager. Everyone in the workspace can open a public one.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string, required | The private Manager's id, as list_agents answered it. (1 to 36 characters) |
+| `agentId` | string, required | The Manager's id, as list_agents answered it. (1 to 36 characters) |
 
 ### add_manager_member
 
-Adds someone in the workspace to a private Manager you belong to. They can open its whole chat, its tasks, and their agents, including what was said before they joined.
+Adds someone in the workspace to a Manager you can open. They can open a private one's whole chat, its tasks, and their agents, including what was said before they joined, and they keep access to a public one if it's made private.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string, required | The private Manager's id, as list_agents answered it. (1 to 36 characters) |
+| `agentId` | string, required | The Manager's id, as list_agents answered it. (1 to 36 characters) |
 | `userId` | string, required | The account id of the workspace member to add, as list_workspace_members answered it. (1 to 200 characters) |
 
 ### remove_manager_member
 
-Removes someone from a private Manager you belong to, or leaves it when you name yourself. The turns of the agents they started under it stop. Only the owner can remove the owner, by leaving. Another member then owns it and pays for it. If nobody is left, it's archived and can't be opened again.
+Removes someone added to a Manager you can open, or leaves it when you name yourself. On a private one, the turns of the agents they started under it stop. Only a private one's owner can remove the owner, by leaving. Another member then owns it, and it runs on their subscriptions and API keys. If nobody is left, it's archived and can't be opened again.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string, required | The private Manager's id, as list_agents answered it. (1 to 36 characters) |
+| `agentId` | string, required | The Manager's id, as list_agents answered it. (1 to 36 characters) |
 | `userId` | string, required | The account id to remove, as list_manager_members answered it; the member's own to leave. (1 to 200 characters) |
 
 ### make_manager_private
 
-Makes a public Manager private. It can't be made public again. Workspace owners and admins only. Only you and whoever started it, who owns it and pays for it, can open it and its tasks. Everyone else is unassigned, links to other tasks are removed, and its turns and its agents' turns stop. A Manager whose starter left the workspace is refused.
+Makes a public Manager you can open private. Its Settings in the app make it public again. Only you, its owner, and the people added to it by name can open it and its tasks. A Manager whose owner left the workspace is refused.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -406,19 +406,19 @@ Makes a public Manager private. It can't be made public again. Workspace owners 
 
 ### list_manager_servers
 
-Which of its owner's connections a private Manager you belong to may use.
+Which of its owner's connections a private Manager you can open, or a public one that was private, may use.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string, required | The private Manager's id, as list_agents answered it. (1 to 36 characters) |
+| `agentId` | string, required | The Manager's id, as list_agents answered it. (1 to 36 characters) |
 
 ### set_manager_servers
 
-Chooses which of your connections a private Manager you own may use. Only its owner can.
+Chooses which of your connections a Manager you own may use. Only its owner can.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string, required | The private Manager's id, as list_agents answered it. (1 to 36 characters) |
+| `agentId` | string, required | The Manager's id, as list_agents answered it. (1 to 36 characters) |
 | `allowedServers` | array of string, required | The connections it may use, by the connection name list_integrations answered or a custom MCP server's name, the whole list, which replaces the one standing; empty allows none. (up to 32 items) |
 
 ### message_agent
@@ -957,11 +957,11 @@ Deletes an environment variable. Owners and admins only.
 
 ### list_manager_environment_variables
 
-The environment variables of a private Manager you belong to, by name. Never their values.
+The environment variables of a Manager you can open, by name. Never their values.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string, required | The private Manager's id, as list_agents answered it. (1 to 36 characters) |
+| `agentId` | string, required | The Manager's id, as list_agents answered it. (1 to 36 characters) |
 
 ## Skills
 

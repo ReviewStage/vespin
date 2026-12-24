@@ -14,7 +14,7 @@ import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentFollower } from "../schemas/agent-follower.js";
 import { member } from "../schemas/auth.js";
-import { agentVisibleTo } from "./workspace-store.js";
+import { agentReadableBy, agentVisibleTo } from "./workspace-store.js";
 
 export type AgentFollowerEffect<A, E = never> = Effect.Effect<
   A,
@@ -99,6 +99,7 @@ const findFollowers = findRows({
             eq(agentFollower.agentId, agentId),
             ne(agentFollower.userId, agentTable.userId),
             memberOfAgentWorkspace(agentFollower.userId),
+            agentReadableBy(agentFollower.userId),
           ),
         )
         .orderBy(asc(agentFollower.createdAt), asc(agentFollower.userId)),

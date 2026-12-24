@@ -1798,30 +1798,6 @@ const findAgentsOfLeaver = findRows({
     ),
 });
 
-const findAgentsUnderManager = findRows({
-  Request: Schema.String,
-  decode: AGENT_ROW_DECODERS,
-  execute: (managerId) =>
-    Database.use((db) =>
-      db
-        .select(AGENT_COLUMNS)
-        .from(agentTable)
-        .where(
-          and(
-            isNull(agentTable.archivedAt),
-            inArray(
-              agentTable.taskId,
-              queryBuilder
-                .select({ id: task.id })
-                .from(task)
-                .where(eq(task.managerAgentId, managerId)),
-            ),
-          ),
-        )
-        .orderBy(asc(agentTable.createdAt), asc(agentTable.id)),
-    ),
-});
-
 const findAgentLinesOfWorkspace = findRows({
   Request: AgentsOfWorkspaceSchema,
   decode: AGENT_LINE_ROW_DECODERS,
@@ -2870,10 +2846,6 @@ export function listAgentsOfLeaver(
   userId: string,
 ): AgentStoreEffect<readonly Agent[]> {
   return findAgentsOfLeaver({ organizationId, userId });
-}
-
-export function listAgentsUnderManager(managerId: string): AgentStoreEffect<readonly Agent[]> {
-  return findAgentsUnderManager(managerId);
 }
 
 export function listWorkspaceAgentLines(

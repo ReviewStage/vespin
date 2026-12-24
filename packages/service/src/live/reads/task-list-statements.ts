@@ -17,6 +17,7 @@ import {
   agentVisibleTo,
   MANAGER_IS_PRIVATE,
   taskReachableBy,
+  taskReadableBy,
 } from "@repo/database/models/workspace-store";
 import {
   agentPin,
@@ -133,6 +134,7 @@ function followersColumnOf<Value>(
     .where(
       and(
         eq(taskFollower.taskId, task.id),
+        taskReadableBy(taskFollower.userId),
         exists(
           queryBuilder
             .select({ one: sql`1` })

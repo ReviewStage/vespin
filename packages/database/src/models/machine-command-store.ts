@@ -52,6 +52,7 @@ import { MESSAGE_SENDER, messageSenderSchema } from "../storage-vocabulary.js";
 import { InstantColumnSchema } from "./columns.js";
 import { armCommandsAway, isDefaultMachine } from "./device-store.js";
 import type { TaskStoreEffect } from "./task-store.js";
+import { firstTaskReader, taskReadableBy } from "./workspace-store.js";
 import type { ConversationTarget } from "./writer.js";
 
 const CommandKeySchema = Schema.Struct({ userId: Schema.String, id: Schema.String });
@@ -506,13 +507,13 @@ const findMacOwner = SqlSchema.findOneOption({
     workspaceId: Schema.NullOr(Schema.String),
     targetDeviceId: Schema.NullOr(Schema.String),
     deviceId: Schema.NullOr(Schema.String),
-    starterId: Schema.String,
+    starterId: Schema.NullOr(Schema.String),
   }),
   execute: ({ userId, conversationId }) =>
     Database.use((db) =>
       db
         .select({
-          userId: sql<string>`coalesce(${member.userId}, ${ownAgent.userId})`,
+          userId: sql<string>`coalesce(${firstTaskReader(member.userId, ownAgent.userId)}, ${ownAgent.userId})`,
           taskId: task.id,
           managerId: sql<
             string | null
@@ -520,7 +521,9 @@ const findMacOwner = SqlSchema.findOneOption({
           workspaceId: task.organizationId,
           targetDeviceId: ownAgent.targetDeviceId,
           deviceId: ownAgent.deviceId,
-          starterId: ownAgent.userId,
+          starterId: sql<
+            string | null
+          >`case when ${task.id} is null or ${taskReadableBy(ownAgent.userId)} then ${ownAgent.userId} end`,
         })
         .from(conversations)
         .leftJoin(parent, eq(parent.id, conversations.parentConversationId))

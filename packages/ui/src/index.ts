@@ -434,6 +434,8 @@ export * from "./components/search-match/search-match.js";
 
 export * from "./components/searchable-menu/menu-note-row.js";
 
+export * from "./components/searchable-menu/search-picker.js";
+
 export * from "./components/searchable-menu/searchable-menu.js";
 
 export * from "./components/secret-field/secret-field.js";

@@ -19,35 +19,35 @@ const OWNER_WORD = "owner";
 
 const MEMBER_WORD = "member";
 
-export const PRIVATE_MANAGER_REFUSAL_WORDS = {
-  [HOSTED_API_ERROR.NOT_FOUND]:
-    "No private Manager you are a member of has that id. vespin manager list shows which are private.",
+export const OWN_SETTINGS_REFUSAL_WORDS = {
+  [HOSTED_API_ERROR.NOT_FOUND]: "No Manager you can open has that id, or it has none of its own.",
 } as const;
 
 const ADD_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_FOUND]:
-    "No private Manager you are a member of has that id, or that person is not in its workspace.",
-} as const;
-
-const OWNER_STAYS_WORDS = "The Manager's owner can't be removed; they alone can leave.";
-
-const REMOVE_REFUSAL_WORDS = {
-  ...PRIVATE_MANAGER_REFUSAL_WORDS,
-  [HOSTED_API_ERROR.NOT_PERMITTED]: OWNER_STAYS_WORDS,
+    "No Manager you can open has that id, or that person is not in its workspace.",
 } as const;
 
 const MANAGER_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_FOUND]: "No Manager you can open has that id.",
 } as const;
 
+const OWNER_STAYS_WORDS =
+  "The Manager's owner can't be removed; they alone can leave, and only a private one.";
+
+const REMOVE_REFUSAL_WORDS = {
+  ...MANAGER_REFUSAL_WORDS,
+  [HOSTED_API_ERROR.NOT_PERMITTED]: OWNER_STAYS_WORDS,
+} as const;
+
 const MAKE_PRIVATE_REFUSAL_WORDS = {
   ...MANAGER_REFUSAL_WORDS,
   [HOSTED_API_ERROR.NOT_PERMITTED]:
-    "Only the workspace's owner or an admin makes a Manager private, and not one whose starter left the workspace.",
+    "A Manager whose owner left the workspace can't be made private.",
 } as const;
 
 const ALLOW_REFUSAL_WORDS = {
-  ...PRIVATE_MANAGER_REFUSAL_WORDS,
+  ...OWN_SETTINGS_REFUSAL_WORDS,
   [HOSTED_API_ERROR.NOT_PERMITTED]: "Only the Manager's owner changes the MCP servers it may use.",
 } as const;
 
@@ -124,7 +124,7 @@ export const privateCommand = Command.make(
     Effect.gen(function* () {
       const people = yield* managerPeople(id);
       yield* confirmOrYes(
-        "Make this Manager private? Only its starter, who owns it and pays for it, and you can open it and its tasks. Everyone else is unassigned, links to other tasks are removed, its running turns stop, and it can't be made public again.",
+        "Make this Manager private? Only its owner, the people added to it (vespin manager members), and you can open it and its tasks.",
         yes,
         "Nothing was changed.",
       );
@@ -140,9 +140,7 @@ export const privateCommand = Command.make(
       yield* membersAnswer(made, people, [`Manager ${made.agentId} is private to:`]);
     }),
 ).pipe(
-  Command.withDescription(
-    "Make a Manager private to its starter and you, for good (workspace owner or admin)",
-  ),
+  Command.withDescription("Make a Manager private to its owner, the people added to it, and you"),
   Command.withExamples([
     { command: "vespin manager make-private <id>", description: "After you confirm" },
     { command: "vespin manager make-private <id> --yes", description: "From a script" },
@@ -168,7 +166,9 @@ const addCommand = Command.make(
       yield* membersAnswer(changed, people, [`Added ${shownAs(people, userId)}.`]);
     }),
 ).pipe(
-  Command.withDescription("Add a member of the workspace to a private Manager"),
+  Command.withDescription(
+    "Add a member of the workspace to a Manager, so they can open it while it is private",
+  ),
   Command.withExamples([
     { command: "vespin manager members add <id> ada@example.com", description: "Let Ada open it" },
   ]),
@@ -214,7 +214,7 @@ const removeCommand = Command.make(
         hosted.managerMembers.list,
         { id },
         HOSTED_DEADLINE.USUAL,
-        PRIVATE_MANAGER_REFUSAL_WORDS,
+        MANAGER_REFUSAL_WORDS,
       );
 
       const removed = members.find((each) => each.userId === userId);
@@ -243,7 +243,7 @@ const removeCommand = Command.make(
     }),
 ).pipe(
   Command.withDescription(
-    "Remove a member from a private Manager, or leave it yourself; an owner who leaves hands it to its longest-standing member, and the last to leave archives it",
+    "Remove someone added to a Manager, or leave it yourself; an owner who leaves a private one hands it to its longest-standing member, and the last to leave archives it",
   ),
   Command.withExamples([
     {
@@ -269,13 +269,15 @@ export const membersCommand = Command.make(
         hosted.managerMembers.list,
         { id },
         HOSTED_DEADLINE.USUAL,
-        PRIVATE_MANAGER_REFUSAL_WORDS,
+        MANAGER_REFUSAL_WORDS,
       );
 
       yield* membersAnswer(listed, people, []);
     }),
 ).pipe(
-  Command.withDescription("List who can open a private Manager, and add or remove a member"),
+  Command.withDescription(
+    "List a Manager's owner and the people added to it, who can open it while it is private, and add or remove one",
+  ),
   Command.withSubcommands([addCommand, removeCommand]),
   Command.withExamples([
     { command: "vespin manager members <id>", description: "Its owner and members" },
@@ -329,7 +331,7 @@ const setServersCommand = Command.make(
       yield* serversAnswer(id, changed);
     }),
 ).pipe(
-  Command.withDescription("Set which of your MCP servers a private Manager may use (owner only)"),
+  Command.withDescription("Set which of your MCP servers a Manager may use (owner only)"),
   Command.withExamples([
     { command: "vespin manager servers set <id> linear,notion", description: "Allow two alone" },
     { command: 'vespin manager servers set <id> ""', description: "Allow none" },
@@ -347,14 +349,14 @@ export const serversCommand = Command.make(
         hosted.managerMembers.servers,
         { id },
         HOSTED_DEADLINE.USUAL,
-        PRIVATE_MANAGER_REFUSAL_WORDS,
+        OWN_SETTINGS_REFUSAL_WORDS,
       );
 
       yield* serversAnswer(id, allowed);
     }),
 ).pipe(
   Command.withDescription(
-    "List which of its owner's MCP servers a private Manager may use, and set them",
+    "List which of its owner's MCP servers a private Manager, or one that was private, may use, and set them",
   ),
   Command.withSubcommands([setServersCommand]),
   Command.withExamples([

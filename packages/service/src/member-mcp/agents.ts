@@ -474,8 +474,7 @@ const CreateManagerInputSchema = Schema.Struct({
       managerCreateRequestSchema.fields.privateTo.schema,
       "Makes it private: the account ids of the workspace members who can open it beside the " +
         `member, as ${MEMBER_MCP_TOOL.LIST_WORKSPACE_MEMBERS} answered them; empty for the member ` +
-        "alone. Left out, everyone in the workspace can open it. A private Manager can't be made " +
-        "public.",
+        "alone. Left out, everyone in the workspace can open it.",
     ),
   ),
 });
@@ -494,26 +493,27 @@ export const MEMBER_CREATE_MANAGER_TOOL = memberMcpTool({
     listWriteAsMember(workspace, (call) => runCreateManager(call, asked)),
 });
 
-const PRIVATE_MANAGER_ID_INPUT = describeWire(
+const MANAGER_ID_INPUT = describeWire(
   wireUuidSchema,
-  `The private Manager's id, as ${MEMBER_MCP_TOOL.LIST_AGENTS} answered it.`,
+  `The Manager's id, as ${MEMBER_MCP_TOOL.LIST_AGENTS} answered it.`,
 );
 
-export const PrivateManagerInputSchema = Schema.Struct({ agentId: PRIVATE_MANAGER_ID_INPUT });
+export const ManagerInputSchema = Schema.Struct({ agentId: MANAGER_ID_INPUT });
 
 export const LIST_MANAGER_MEMBERS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_MANAGER_MEMBERS,
   description:
-    "List who can open a private Manager the member belongs to, as its Settings show them: each " +
-    "by account id, and whether they own it. The owner pays for it. " +
+    "List a Manager's owner and the people added to it by name, as its Settings show them: each " +
+    "by account id, and whether they own it. It runs on the owner's subscriptions and API keys. " +
+    "They alone can open a private Manager; everyone in the workspace can open a public one. " +
     `${MEMBER_MCP_TOOL.LIST_WORKSPACE_MEMBERS} gives their names.`,
-  input: PrivateManagerInputSchema,
+  input: ManagerInputSchema,
   annotations: READ_ONLY,
   run: ({ agentId }) => listManagerMembersAsMember(agentId),
 });
 
 const AddManagerMemberInputSchema = Schema.Struct({
-  agentId: PRIVATE_MANAGER_ID_INPUT,
+  agentId: MANAGER_ID_INPUT,
   userId: describeWire(
     managerMemberAddRequestSchema.fields.userId,
     "The account id of the workspace member to add, as " +
@@ -524,16 +524,17 @@ const AddManagerMemberInputSchema = Schema.Struct({
 export const ADD_MANAGER_MEMBER_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.ADD_MANAGER_MEMBER,
   description:
-    "Add someone in the workspace to a private Manager the member belongs to. They can then open " +
-    "its whole chat, its tasks, and their agents, what was said before they joined included. Any " +
-    "of its members may add another. Add someone only when the member asks for it.",
+    "Add someone in the workspace to a Manager the member can open. They can then open a private " +
+    "one's whole chat, its tasks, and their agents, what was said before they joined included, " +
+    "and keep access to a public one if it is made private. Anyone who can open it may add " +
+    "another. Add someone only when the member asks for it.",
   input: AddManagerMemberInputSchema,
   annotations: { ...ADDITIVE, idempotentHint: true },
   run: ({ agentId, userId }) => addManagerMemberAsMember(agentId, userId),
 });
 
 const RemoveManagerMemberInputSchema = Schema.Struct({
-  agentId: PRIVATE_MANAGER_ID_INPUT,
+  agentId: MANAGER_ID_INPUT,
   userId: describeWire(
     managerMemberAddRequestSchema.fields.userId,
     `The account id to remove, as ${MEMBER_MCP_TOOL.LIST_MANAGER_MEMBERS} answered it; the ` +
@@ -544,11 +545,12 @@ const RemoveManagerMemberInputSchema = Schema.Struct({
 export const REMOVE_MANAGER_MEMBER_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.REMOVE_MANAGER_MEMBER,
   description:
-    "Remove someone from a private Manager the member belongs to, or leave it by naming the " +
-    "member's own account id. The turns of the agents they started under it stop, and they can " +
-    "open neither it nor its tasks. Only the owner removes the owner, by leaving: another member " +
-    "then owns it and pays for it, and where none is left it is archived and nobody can open it " +
-    "again. Remove someone only when the member asks for it.",
+    "Remove someone added to a Manager the member can open, or leave it by naming the member's " +
+    "own account id. On a public one they no longer keep access if it is made private. On a " +
+    "private one the turns of the agents they started under it stop, and they can open neither " +
+    "it nor its tasks. Only a private one's owner removes the owner, by leaving: another member " +
+    "then owns it, and it runs on their subscriptions and API keys. Where none is left it is " +
+    "archived and nobody can open it again. Remove someone only when the member asks for it.",
   input: RemoveManagerMemberInputSchema,
   annotations: DESTRUCTIVE,
   run: ({ agentId, userId }) => removeManagerMemberAsMember(agentId, userId),
@@ -564,11 +566,11 @@ const MakeManagerPrivateInputSchema = Schema.Struct({
 export const MAKE_MANAGER_PRIVATE_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.MAKE_MANAGER_PRIVATE,
   description:
-    "Make a public Manager private, for good: it can't be made public again. Only the " +
-    "workspace's owner or an admin may. Then only whoever started it, who owns it and pays for " +
-    "it, and the member can open it and its tasks; everyone else is unassigned, links to other " +
-    "tasks are removed, and its turns and its agents' stop. One whose starter left the " +
-    "workspace is refused. Do it only when the member asks for it.",
+    "Make a public Manager the member can open private. Then only its " +
+    "owner, the people added to it by name, whom " +
+    `${MEMBER_MCP_TOOL.LIST_MANAGER_MEMBERS} answers, and the member can open it and its tasks. ` +
+    "One whose owner left the workspace is refused. Its " +
+    "Settings in the app make it public again. Do it only when the member asks for it.",
   input: MakeManagerPrivateInputSchema,
   annotations: DESTRUCTIVE,
   run: ({ agentId }) => managerMadePrivateAsMember(agentId),
@@ -577,15 +579,16 @@ export const MAKE_MANAGER_PRIVATE_TOOL = memberMcpTool({
 export const LIST_MANAGER_SERVERS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_MANAGER_SERVERS,
   description:
-    "List which of its owner's connections a private Manager the member belongs to may use, by " +
-    "connection name, as allowedServers. It and its agents are handed no other of them.",
-  input: PrivateManagerInputSchema,
+    "List which of its owner's connections a private Manager the member can open, or a public one " +
+    "that was private, may use, by connection name, as allowedServers. It and its agents are " +
+    "handed no other of them.",
+  input: ManagerInputSchema,
   annotations: READ_ONLY,
   run: ({ agentId }) => listManagerServersAsMember(agentId),
 });
 
 const SetManagerServersInputSchema = Schema.Struct({
-  agentId: PRIVATE_MANAGER_ID_INPUT,
+  agentId: MANAGER_ID_INPUT,
   allowedServers: describeWire(
     managerServersSchema.fields.allowedServers,
     `The connections it may use, by the connection name ${MEMBER_MCP_TOOL.LIST_INTEGRATIONS} ` +
@@ -597,8 +600,8 @@ const SetManagerServersInputSchema = Schema.Struct({
 export const SET_MANAGER_SERVERS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.SET_MANAGER_SERVERS,
   description:
-    "Choose which of the member's own connections a private Manager they own may use. Only its " +
-    "owner may. Every member of the Manager can then have it act through them, so allow one only " +
+    "Choose which of the member's own connections a Manager they own may use. Only its " +
+    "owner may. Everyone who can open the Manager can then have it act through them, so allow one only " +
     `when the member asks for it. Read what stands first with ${MEMBER_MCP_TOOL.LIST_MANAGER_SERVERS}, ` +
     "since the list replaces it.",
   input: SetManagerServersInputSchema,

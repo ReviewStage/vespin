@@ -14,7 +14,7 @@ import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
 import { member, user } from "../schemas/auth.js";
 import { task } from "../schemas/task.js";
 import { taskFollower } from "../schemas/task-follower.js";
-import { reachableTask, taskReachableBy } from "./workspace-store.js";
+import { reachableTask, taskReachableBy, taskReadableBy } from "./workspace-store.js";
 
 export type TaskFollowerEffect<A, E = never> = Effect.Effect<A, StoreFailure | E, DatabaseServices>;
 
@@ -100,7 +100,13 @@ const findFollowers = findRows({
         })
         .from(taskFollower)
         .innerJoin(task, eq(task.id, taskFollower.taskId))
-        .where(and(eq(taskFollower.taskId, taskId), memberOfTaskWorkspace(taskFollower.userId)))
+        .where(
+          and(
+            eq(taskFollower.taskId, taskId),
+            memberOfTaskWorkspace(taskFollower.userId),
+            taskReadableBy(taskFollower.userId),
+          ),
+        )
         .orderBy(asc(taskFollower.createdAt), asc(taskFollower.userId)),
     ),
 });
@@ -126,6 +132,7 @@ const findNamedFollowers = findRows({
             inArray(taskFollower.taskId, [...taskIds]),
             taskReachableBy(userId),
             memberOfTaskWorkspace(taskFollower.userId),
+            taskReadableBy(taskFollower.userId),
           ),
         )
         .orderBy(asc(taskFollower.createdAt), asc(taskFollower.userId)),

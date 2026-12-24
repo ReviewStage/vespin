@@ -52,11 +52,8 @@ import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-pl
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { AutomationRows } from "./automations-page.js";
-import { MakeManagerPrivateRow } from "./make-manager-private-row.js";
 import { ManagerConnectionsSection } from "./manager-connections-section.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
-import { ManagerMembersSection } from "./manager-members-section.js";
-import { ManagerPeopleSection } from "./manager-people-section.js";
 import type {
   ManagerSettingsActs,
   ManagerSettingsBodyProps,
@@ -64,6 +61,7 @@ import type {
   ManagerSettingsSubject,
 } from "./manager-settings-dialog.js";
 import { MANAGER_SETTINGS_SECTION, MANAGER_SETTINGS_UNNAMED } from "./manager-settings-section.js";
+import { ManagerSharingSection } from "./manager-sharing-section.js";
 import { ManagerVariablesSection } from "./manager-variables-section.js";
 import { useAutomations } from "./use-automations.js";
 
@@ -383,17 +381,6 @@ function GeneralSection({
         <SettingsRow label={WORDS.MACHINE}>{() => box.place(false)}</SettingsRow>
         <ModelRow agent={agent} me={agents.me} box={box} />
         <InstructionsRow agent={agent} agents={agents} onSaved={onReread} />
-        {agent.workspaceId === undefined ||
-        agent.readPrivate !== false ||
-        isChiefOfStaff(agent) ? null : (
-          <MakeManagerPrivateRow
-            agent={agent}
-            title={agent.title ?? MANAGER_SETTINGS_UNNAMED}
-            workspaceId={agent.workspaceId}
-            me={agents.me}
-            onMade={onReread}
-          />
-        )}
         {agent.workspaceId === undefined || isChiefOfStaff(agent) ? null : (
           <ManagerSlackAppRow workspaceId={agent.workspaceId} agentId={agent.id} />
         )}
@@ -574,17 +561,13 @@ export function ManagerSettingsBody({
           onReread={page.retry}
         />
       ) : null}
-      {section === MANAGER_SETTINGS_SECTION.PEOPLE && !unread ? (
-        page.agent?.isPrivate === true ? (
-          <ManagerMembersSection
-            agentId={agent.id}
-            title={agent.title ?? MANAGER_SETTINGS_UNNAMED}
-            workspaceId={workspaceId}
-            onLeft={onClose}
-          />
-        ) : (
-          <ManagerPeopleSection agentId={agent.id} workspaceId={workspaceId} />
-        )
+      {section === MANAGER_SETTINGS_SECTION.SHARING && !unread ? (
+        <ManagerSharingSection
+          agent={manager}
+          title={agent.title ?? MANAGER_SETTINGS_UNNAMED}
+          onReread={page.retry}
+          onLeft={onClose}
+        />
       ) : null}
       {section === MANAGER_SETTINGS_SECTION.AUTOMATIONS && !unread ? (
         <AutomationsSection agent={manager} onClose={onClose} />

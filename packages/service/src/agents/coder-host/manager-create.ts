@@ -103,8 +103,7 @@ const CREATE_MANAGER_INPUT = Schema.Struct({
       Schema.Array(memberLinkWrittenSchema).check(Schema.isMaxLength(MANAGER_BOUNDS.MAX_MEMBERS)),
       "Makes it private: the workspace members who can open it beside the member who started you, " +
         `each by their mention link or userId as ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} answers it; ` +
-        "empty for that member alone. Left out, everyone in the workspace can open it. A private " +
-        "Manager can't be made public.",
+        "empty for that member alone. Left out, everyone in the workspace can open it.",
     ),
   ),
   fromMessage: FROM_MESSAGE_INPUT,

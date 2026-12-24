@@ -421,6 +421,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
   },
   sent: { list: SCREEN_ONLY },
   agentEnvironment: { save: SECRET, delete: SECRET },
+  managerMembers: { makePublic: MEMBER_ONLY, handOver: MEMBER_ONLY },
   agentFollowers: {
     list: SCREEN_ONLY,
     follow: MEMBER_ONLY,

@@ -247,7 +247,7 @@ function sectionsOf<Row extends MenuRow>(rows: readonly Row[]): Section<Row>[] {
   return sections;
 }
 
-function firstOpen(rows: readonly MenuRow[]): number {
+export function firstOpen(rows: readonly MenuRow[]): number {
   return rows.findIndex((row) => row.disabled === undefined);
 }
 
@@ -338,7 +338,7 @@ function rowHint(row: MenuRow): React.ReactNode {
   );
 }
 
-function optionGroups(
+export function menuOptionGroups(
   rows: readonly MenuRow[],
   value: string | undefined,
   checked: ReadonlySet<string> | undefined,
@@ -948,7 +948,7 @@ export function SearchableMenu(
       ref={list}
       id={listId}
       label={props.label}
-      groups={optionGroups(
+      groups={menuOptionGroups(
         matches,
         value,
         props.checked,

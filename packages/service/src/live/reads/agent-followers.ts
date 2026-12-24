@@ -1,7 +1,7 @@
 import { liveKeysIn } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
-import { agentReachableBy } from "@repo/database/models/workspace-store";
+import { agentReachableBy, agentReadableBy } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentFollower } from "@repo/database/schemas/agent-follower";
 import { member } from "@repo/database/schemas/auth";
@@ -75,6 +75,7 @@ function followersStatement(userId: string, agentId: string, narrowed?: SQL) {
             reachedAgent(userId, agentId),
             ne(agentFollower.userId, agentTable.userId),
             memberOfAgentWorkspace(agentFollower.userId),
+            agentReadableBy(agentFollower.userId),
             narrowed,
           ),
         ),

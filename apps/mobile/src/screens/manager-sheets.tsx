@@ -1,4 +1,3 @@
-import { teammateStarter } from "@repo/features/agent-starter";
 import { AGENT_BOUNDS, type ListedAgent } from "@repo/features/agent-wire";
 import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { IOS_TAB, iosAgentRoute, iosRouteOnTab } from "@repo/features/ios-app-links";
@@ -8,7 +7,7 @@ import {
   MANAGER_MEMBER_FAILURE,
   MANAGER_MEMBERS_WORDS,
   MANAGER_VISIBILITY_WORDS,
-  managerMadePrivateLines,
+  managerMadePrivateLine,
   managerNotMadePrivateNote,
 } from "@repo/features/manager-members-view";
 import { agentName } from "@repo/features/model-label";
@@ -21,7 +20,7 @@ import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectAccountId, selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   ActionRow,
   Avatar,
@@ -65,6 +64,7 @@ import {
 } from "../agents/use-agent.js";
 import { useAgentActions } from "../agents/use-agent-actions.js";
 import { useAgentModelPick } from "../agents/use-agent-model.js";
+import { useManagerMembers } from "../agents/use-manager-members.js";
 import { useCreateManager } from "../agents/use-managers.js";
 import { useCloseSheet } from "../close-sheet.js";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -537,9 +537,7 @@ interface MakePrivate {
 
 function useMakePrivate(agent: ListedAgent | undefined): MakePrivate | undefined {
   const acts = useHostActs();
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
-  const workspace = workspaces.find((each) => each.id === agent?.workspaceId);
+  const { members, people, readerId } = useManagerMembers(agent?.id ?? "");
   const [asking, setAsking] = useState(false);
   const [made, setMade] = useState(false);
 
@@ -559,10 +557,17 @@ function useMakePrivate(agent: ListedAgent | undefined): MakePrivate | undefined
     made ||
     agent.isPrivate === true ||
     isChiefOfStaff(agent) ||
-    workspace === undefined ||
-    !managesWorkspace(workspace)
+    members === undefined ||
+    people === undefined
   )
     return undefined;
+
+  const others = members
+    .filter(({ userId }) => userId !== readerId)
+    .map(
+      ({ userId }) =>
+        people.find((person) => person.userId === userId)?.name ?? MANAGER_MEMBERS_WORDS.MEMBER,
+    );
 
   const make = () => {
     void making.run(() => {
@@ -593,7 +598,7 @@ function useMakePrivate(agent: ListedAgent | undefined): MakePrivate | undefined
     ask: (
       <ConfirmAsk
         title={`Make ${agentName(agent)} private?`}
-        message={managerMadePrivateLines(teammateStarter(agent.startedBy, readerId)).join("\n")}
+        message={managerMadePrivateLine(others)}
         act={MANAGER_VISIBILITY_WORDS.MAKE}
         destructive
         presented={asking}

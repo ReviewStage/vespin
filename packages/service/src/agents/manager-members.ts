@@ -4,19 +4,22 @@ import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import {
   type Agent,
   listAgentsOfLeaver,
-  listAgentsUnderManager,
   readVisibleAgent,
 } from "@repo/database/models/agent-store";
 import {
   addManagerMember,
   allowManagerServers,
+  handOverManager,
   leaveWorkspaceManagers,
   listManagerMembers,
+  listManagerPeople,
   type ManagerDeparture,
   type ManagerMember,
   type ManagerMemberEffect,
   type ManagerNotMadePrivate,
+  type ManagerNotMadePublic,
   makeManagerPrivate,
+  makeManagerPublic,
   managersOwnedBy,
   managerToMakePrivate,
   readManagerServers,
@@ -34,7 +37,6 @@ import type {
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { failureKind } from "@repo/runtime/effect";
 import { Clock, Effect, Option } from "effect";
-import { managedWorkspace } from "../accounts/workspace-access.js";
 import { managerAutomationsPaused } from "../automations/automation-cadence.js";
 import {
   HOSTED_REFUSAL,
@@ -64,7 +66,7 @@ function answerOf(agentId: string, members: readonly ManagerMember[]): ManagerMe
   };
 }
 
-const visibleManager = Effect.fn("web/visibleManager")(function* (
+export const visibleManager = Effect.fn("web/visibleManager")(function* (
   userId: string,
   managerId: string,
 ): Effect.fn.Return<Agent, HostedRefusal, DatabaseServices> {
@@ -81,21 +83,17 @@ const visibleManager = Effect.fn("web/visibleManager")(function* (
   return agent.value;
 });
 
-export const privateManager = (userId: string, managerId: string) =>
-  Effect.filterOrFail(
-    visibleManager(userId, managerId),
-    onPrivateSide,
-    () => HOSTED_REFUSAL.NOT_FOUND,
-  );
-
 function permitted<A>(
-  write: ManagerMemberEffect<A, ManagerNotMadePrivate>,
+  write: ManagerMemberEffect<A, ManagerNotMadePrivate | ManagerNotMadePublic>,
 ): Effect.Effect<A, HostedRefusal, DatabaseServices> {
   return Effect.flatMap(
     hostedStoreOrUnavailable(
       write.pipe(
         Effect.map((written): Option.Option<A> => Option.some(written)),
-        Effect.catchTag("ManagerNotMadePrivate", () => Effect.succeed(Option.none<A>())),
+        Effect.catchTags({
+          ManagerNotMadePrivate: () => Effect.succeed(Option.none<A>()),
+          ManagerNotMadePublic: () => Effect.succeed(Option.none<A>()),
+        }),
       ),
     ),
     Option.match({
@@ -109,9 +107,9 @@ export const listManagerMembersAsked = Effect.fn("web/listManagerMembers")(funct
   userId: string,
   managerId: string,
 ) {
-  yield* privateManager(userId, managerId);
+  yield* visibleManager(userId, managerId);
 
-  return answerOf(managerId, yield* hostedStoreOrUnavailable(listManagerMembers(managerId)));
+  return answerOf(managerId, yield* hostedStoreOrUnavailable(listManagerPeople(managerId)));
 });
 
 export const addManagerMemberAsked = Effect.fn("web/addManagerMember")(function* (
@@ -119,7 +117,7 @@ export const addManagerMemberAsked = Effect.fn("web/addManagerMember")(function*
   managerId: string,
   addedId: string,
 ) {
-  yield* privateManager(userId, managerId);
+  yield* visibleManager(userId, managerId);
   const members = yield* hostedStoreOrUnavailable(addManagerMember(userId, managerId, addedId));
 
   if (Option.isNone(members)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -191,29 +189,44 @@ export const managersHandedOn = Effect.fn("web/managersHandedOn")(function* (
 });
 
 export const heirTold = (leaverId: string, { managerId, heirId }: ManagerDeparture) =>
+  heirId === null
+    ? Effect.void
+    : newOwnerTold(
+        leaverId,
+        managerId,
+        heirId,
+        (leaver, heir) =>
+          `${leaver} left, so ${heir} now owns this Manager, and it runs on their subscriptions and API keys.`,
+      );
+
+const newOwnerTold = (
+  formerId: string,
+  managerId: string,
+  heirId: string,
+  saidOf: (former: string, heir: string) => string,
+) =>
   Effect.gen(function* () {
-    if (heirId === null) return;
     const manager = yield* readVisibleAgent(heirId, managerId);
 
     if (Option.isNone(manager)) return;
-    const names = yield* readAccountNames([leaverId, heirId]);
-    const leaver = names.get(leaverId);
+    const names = yield* readAccountNames([formerId, heirId]);
+    const former = names.get(formerId);
     const heir = names.get(heirId);
 
-    if (leaver === undefined || heir === undefined) return;
+    if (former === undefined || heir === undefined) return;
 
     const said = yield* writeManagerSaid(manager.value, {
       clientKey: randomUUID(),
-      text: `${leaver} left, so ${heir} now owns this Manager and pays for it.`,
+      text: saidOf(former, heir),
       attachments: [],
     });
 
     if (said.kind !== MANAGER_SAID.KEPT) {
-      yield* Effect.logWarning(`a private Manager's new owner was not told: ${said.kind}`);
+      yield* Effect.logWarning(`a Manager's new owner was not told: ${said.kind}`);
     }
   }).pipe(
     Effect.catch((failure) =>
-      Effect.logWarning(`a private Manager's new owner was not told: ${failureKind(failure)}`),
+      Effect.logWarning(`a Manager's new owner was not told: ${failureKind(failure)}`),
     ),
   );
 
@@ -222,24 +235,27 @@ export const removeManagerMemberAsked = Effect.fn("web/removeManagerMember")(fun
   managerId: string,
   removedId: string,
 ) {
-  const manager = yield* privateManager(userId, managerId);
-  const members = yield* hostedStoreOrUnavailable(listManagerMembers(managerId));
+  const manager = yield* visibleManager(userId, managerId);
+  const isPrivate = onPrivateSide(manager);
+  const members = yield* hostedStoreOrUnavailable(listManagerPeople(managerId));
   const removed = members.find((member) => member.userId === removedId);
 
   if (removed === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-  if (removed.role === MANAGER_MEMBER_ROLE.OWNER && removedId !== userId) {
+  if (removed.role === MANAGER_MEMBER_ROLE.OWNER && !(isPrivate && removedId === userId)) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   }
 
-  const agents = yield* hostedStoreOrUnavailable(
-    listAgentsOfLeaver(manager.organizationId, removedId),
-  );
+  if (isPrivate) {
+    const agents = yield* hostedStoreOrUnavailable(
+      listAgentsOfLeaver(manager.organizationId, removedId),
+    );
 
-  yield* everyTurnStoppedByStarter(
-    STOPPER,
-    agents.filter((agent) => agent.privateManagerId === managerId),
-  );
+    yield* everyTurnStoppedByStarter(
+      STOPPER,
+      agents.filter((agent) => agent.privateManagerId === managerId),
+    );
+  }
 
   if (removed.role === MANAGER_MEMBER_ROLE.OWNER) {
     yield* ownerLeaving(manager);
@@ -254,7 +270,9 @@ export const removeManagerMemberAsked = Effect.fn("web/removeManagerMember")(fun
 
   return answerOf(
     managerId,
-    removedId === userId ? [] : yield* hostedStoreOrUnavailable(listManagerMembers(managerId)),
+    isPrivate && removedId === userId
+      ? []
+      : yield* hostedStoreOrUnavailable(listManagerPeople(managerId)),
   );
 });
 
@@ -263,22 +281,59 @@ export const managerMadePrivateAsked = Effect.fn("web/makeManagerPrivate")(funct
   managerId: string,
 ) {
   const manager = yield* visibleManager(userId, managerId);
-  yield* managedWorkspace(userId, manager.organizationId);
 
   if (onPrivateSide(manager)) return yield* listManagerMembersAsked(userId, managerId);
   yield* permitted(managerToMakePrivate(managerId));
 
-  const under = yield* hostedStoreOrUnavailable(listAgentsUnderManager(managerId));
-  yield* everyTurnStoppedByStarter(STOPPER, [manager, ...under]);
-
   return answerOf(managerId, yield* permitted(makeManagerPrivate(userId, managerId)));
+});
+
+export const managerMadePublicAsked = Effect.fn("web/makeManagerPublic")(function* (
+  userId: string,
+  managerId: string,
+) {
+  const manager = yield* visibleManager(userId, managerId);
+
+  if (!onPrivateSide(manager)) return yield* listManagerMembersAsked(userId, managerId);
+
+  return answerOf(managerId, yield* permitted(makeManagerPublic(userId, managerId)));
+});
+
+export const managerHandedOverAsked = Effect.fn("web/handOverManager")(function* (
+  userId: string,
+  managerId: string,
+  heirId: string,
+) {
+  const manager = yield* visibleManager(userId, managerId);
+
+  if (manager.userId !== userId) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  yield* visibleManager(heirId, managerId);
+  const people = yield* hostedStoreOrUnavailable(listManagerPeople(managerId));
+
+  if (heirId === userId || !people.some((person) => person.userId === heirId)) {
+    return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  }
+
+  yield* sessionEnded(manager);
+  const handed = yield* hostedStoreOrUnavailable(handOverManager(userId, managerId, heirId));
+
+  if (Option.isNone(handed)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  yield* newOwnerTold(
+    userId,
+    managerId,
+    heirId,
+    (former, heir) =>
+      `${former} handed this Manager over to ${heir}, who now owns it. It runs on their subscriptions and API keys.`,
+  );
+
+  return answerOf(managerId, handed.value);
 });
 
 export const managerServersAsked = Effect.fn("web/managerServers")(function* (
   userId: string,
   managerId: string,
 ): Effect.fn.Return<ManagerServersAnswer, HostedRefusal, DatabaseServices> {
-  yield* privateManager(userId, managerId);
+  yield* visibleManager(userId, managerId);
   const servers = yield* hostedStoreOrUnavailable(readManagerServers(managerId));
 
   if (Option.isNone(servers)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -291,7 +346,7 @@ export const managerServersAllowed = Effect.fn("web/allowManagerServers")(functi
   managerId: string,
   servers: readonly string[],
 ): Effect.fn.Return<ManagerServersAnswer, HostedRefusal, DatabaseServices> {
-  yield* privateManager(userId, managerId);
+  yield* visibleManager(userId, managerId);
 
   if (!(yield* hostedStoreOrUnavailable(allowManagerServers(userId, managerId, servers)))) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);

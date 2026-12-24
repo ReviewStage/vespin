@@ -29,7 +29,7 @@ import {
 } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { KeptPane } from "@repo/ui";
-import { act, createElement } from "react";
+import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { AgentActAnswer } from "../act.js";
@@ -37,6 +37,7 @@ import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testi
 import { handState, signedInAs, stateWith } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { agentsControl } from "../testing/tasks-control.js";
+import { ToastHost } from "../toast-host.js";
 import { ManagerSettingsBody } from "./manager-settings-body.js";
 import {
   type ManagerSettingsSubject,
@@ -361,7 +362,13 @@ async function openSettings(
     },
   );
   root = createRoot(document.body.appendChild(document.createElement("div")));
-  await act(async () => root?.render(withQueryClient(createElement(Settings, { agent }))));
+  await act(async () =>
+    root?.render(
+      withQueryClient(
+        createElement(Fragment, null, createElement(Settings, { agent }), createElement(ToastHost)),
+      ),
+    ),
+  );
   await act(async () => ask?.());
 }
 
@@ -381,16 +388,16 @@ async function type(selector: string, next: string): Promise<void> {
   });
 }
 
-test("a Chief of Staff's settings offer no People, while another Manager's do", async () => {
+test("a Chief of Staff's settings offer no Sharing, while another Manager's do", async () => {
   const answer = answersFor(false, () => ({ variables: [] }));
   await openSettings(answer);
-  expect(buttonNamed("People")).toBeDefined();
+  expect(buttonNamed("Sharing")).toBeDefined();
   act(() => root?.unmount());
 
   await openSettings(answer, [TEAM], {}, { ...MANAGER, managerRole: MANAGER_ROLE.CHIEF_OF_STAFF });
   expect(buttonNamed("Automations")).toBeDefined();
-  expect(buttonNamed("People")).toBeUndefined();
-  expect(buttonNamed("Members")).toBeUndefined();
+  expect(buttonNamed("Sharing")).toBeUndefined();
+  expect(buttonNamed("Cloud environment")).toBeUndefined();
 });
 
 test("a private Manager's settings keep a secret whose save is refused in its dialog and list it once it is saved", async () => {
@@ -432,11 +439,19 @@ test("a private Manager's variables are listed while its workspace is missing fr
   await vi.waitFor(() => expect(document.body.textContent).toContain(TOKEN.name));
 });
 
-test("a Manager that is not private has no Cloud environment in its settings", async () => {
-  await openSettings(answersFor(false, () => ({ variables: [] })));
+test("a public Manager offers Connections only where its owner chose them", async () => {
+  const unchosen = answersFor(false, () => ({ variables: [] }));
+  await openSettings(unchosen);
+  await vi.waitFor(() => expect(buttonNamed("Cloud environment")).toBeDefined());
+  expect(buttonNamed("Connections")).toBeUndefined();
+  act(() => root?.unmount());
 
-  await vi.waitFor(() => expect(buttonNamed("Memory")).toBeDefined());
-  expect(buttonNamed("Cloud environment")).toBeUndefined();
+  await openSettings((request) =>
+    request.kind === ACT_KIND.AGENTS_ALLOWED_SERVERS
+      ? Promise.resolve({ status: FAKE_ANSWER.DONE, value: { allowedServers: [] } })
+      : unchosen(request),
+  );
+  await vi.waitFor(() => expect(buttonNamed("Connections")).toBeDefined());
 });
 
 const READER: WorkspaceMember = {
@@ -457,7 +472,7 @@ function rowMenu(): HTMLElement | null {
   return document.querySelector<HTMLElement>(`[aria-label="${READER.name} actions"]`);
 }
 
-test("an owner leaving a private Manager is told who takes it over and pays before anything is sent", async () => {
+test("an owner leaving a private Manager is told who takes it over before anything is sent", async () => {
   const removed: string[] = [];
   const shared = answersFor(true, () => ({ variables: [] }));
 
@@ -491,22 +506,18 @@ test("an owner leaving a private Manager is told who takes it over and pays befo
     account: signedInAs({ id: READER.userId, email: READER.email, name: READER.name }).account,
     [LIVE_READ.WORKSPACE_MEMBERS]: { [TEAM.id]: { rows: { members: [READER, HEIR] } } },
   });
-  await press("Members");
+  await press("Sharing");
   await vi.waitFor(() => expect(rowMenu()).not.toBeNull());
   await act(async () => rowMenu()?.click());
-  await act(async () =>
-    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
-      .find((item) => item.textContent?.trim() === "Leave")
-      ?.click(),
-  );
+  await act(async () => menuItem("Remove access")?.click());
 
   await vi.waitFor(() =>
-    expect(document.body.textContent).toContain(`${HEIR.name} becomes the owner and pays for it.`),
+    expect(document.body.textContent).toContain(`${HEIR.name} becomes the owner, and`),
   );
   expect(removed).toEqual([]);
 });
 
-test("a private Manager's Members say so when whether its agents may use the reader's machines can't be read", async () => {
+test("a Manager's Sharing says so when whether its agents may use the reader's machines can't be read", async () => {
   const shared = answersFor(true, () => ({ variables: [] }));
 
   await openSettings(
@@ -520,7 +531,7 @@ test("a private Manager's Members say so when whether its agents may use the rea
     [TEAM],
     { [LIVE_READ.AGENT_FOLLOWERS]: { [TEAM.id]: { [MANAGER.id]: { failed: true } } } },
   );
-  await press("Members");
+  await press("Sharing");
 
   await vi.waitFor(() =>
     expect(document.body.textContent).toContain(
@@ -529,11 +540,24 @@ test("a private Manager's Members say so when whether its agents may use the rea
   );
 });
 
-test("a workspace admin is told who will own and pay for a Manager before it is made private", async () => {
+function menuItem(name: string): HTMLElement | undefined {
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (item) => item.textContent?.trim() === name,
+  );
+}
+
+test("removing Everyone makes a Manager private at once, and says why where it is refused", async () => {
   const made: string[] = [];
   const shared = answersFor(false, () => ({ variables: [] }));
 
   const answer = (request: AnyAct): Promise<FakeActAnswer> => {
+    if (request.kind === ACT_KIND.AGENTS_MEMBERS) {
+      return Promise.resolve({
+        status: FAKE_ANSWER.DONE,
+        value: { agentId: MANAGER.id, members: [{ userId: HEIR.userId, owner: true }] },
+      });
+    }
+
     if (request.kind !== ACT_KIND.AGENTS_MAKE_PRIVATE) return shared(request);
     made.push(request.payload.agentId);
 
@@ -543,16 +567,15 @@ test("a workspace admin is told who will own and pay for a Manager before it is 
     });
   };
 
-  await openSettings(answer, [{ ...TEAM, role: WORKSPACE_ROLE.ADMIN }]);
-  await press("Make private");
-  await vi.waitFor(() => expect(document.body.textContent).toContain("You own it and pay for it."));
-  expect(made).toEqual([]);
-
-  await act(async () =>
-    [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')]
-      .find((button) => button.textContent?.trim() === "Make private")
-      ?.click(),
-  );
+  await openSettings(answer, [TEAM], {
+    account: signedInAs({ id: READER.userId, email: READER.email, name: READER.name }).account,
+    [LIVE_READ.WORKSPACE_MEMBERS]: { [TEAM.id]: { rows: { members: [READER, HEIR] } } },
+  });
+  await press("Sharing");
+  const everyone = `[aria-label="Everyone at ${TEAM.name} actions"]`;
+  await vi.waitFor(() => expect(document.querySelector(everyone)).not.toBeNull());
+  await act(async () => document.querySelector<HTMLElement>(everyone)?.click());
+  await act(async () => menuItem("Remove access")?.click());
   await vi.waitFor(() => expect(document.body.textContent).toContain("left the workspace"));
   expect(made).toEqual([MANAGER.id]);
 });

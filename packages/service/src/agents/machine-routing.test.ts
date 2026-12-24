@@ -6,8 +6,9 @@ import { followAgent, setAgentFollowerMachines } from "@repo/database/models/age
 import { createAgent } from "@repo/database/models/agent-store";
 import { changeMachine, registerDevice } from "@repo/database/models/device-store";
 import { markMachineListening } from "@repo/database/models/machine-command-store";
+import { makeManagerPrivate, makeManagerPublic } from "@repo/database/models/manager-member-store";
 import { followTask, setFollowerMachines } from "@repo/database/models/task-follower-store";
-import { createTask } from "@repo/database/models/task-store";
+import { createTask, updateTask } from "@repo/database/models/task-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentFollower } from "@repo/database/schemas/agent-follower";
 import { user } from "@repo/database/schemas/auth";
@@ -375,6 +376,46 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
           [bens],
           "the composer's list offers the follower's machine alone",
         );
+      }),
+  );
+
+  it.effect(
+    "a private task's call never reaches a machine of its assignee, follower, or starter who can no longer open it, until it is public again",
+    () =>
+      Effect.gen(function* () {
+        const { owner, teammate, workspace, taskId, target } = yield* openPeople;
+        const { managerId } = yield* openManager(owner, workspace);
+        const agentId = yield* openTaskAgent(teammate, workspace, taskId);
+        const laptop = yield* openMachine(owner, "Laptop", true);
+        const studio = yield* openMachine(teammate, "Studio", true);
+        yield* setAgent(agentId, { deviceId: studio });
+
+        const [started] = yield* Database.use((db) =>
+          db
+            .select({ conversationId: agentTable.conversationId })
+            .from(agentTable)
+            .where(eq(agentTable.id, agentId)),
+        );
+
+        const theirs = { userId: teammate, conversationId: started?.conversationId ?? "" };
+
+        yield* updateTask(owner, taskId, { managerAgentId: managerId, assigneeId: teammate });
+        yield* followTask(owner, { taskId, followerId: teammate, machines: true });
+
+        const reached = Effect.forEach([target, theirs], (from) =>
+          Effect.map(defaultMachinesOf(from), (machines) => machines.map(({ id }) => id).sort()),
+        );
+
+        const open = yield* reached;
+        yield* makeManagerPrivate(owner, managerId);
+        const hidden = yield* reached;
+        const ran = routedTo(yield* route(theirs, {}));
+        yield* makeManagerPublic(owner, managerId);
+
+        assert.ok(open.every((ids) => ids.includes(studio)));
+        assert.deepEqual(hidden, [[laptop], [laptop]]);
+        assert.equal(ran, laptop);
+        assert.deepEqual(yield* reached, open);
       }),
   );
 

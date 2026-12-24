@@ -11,7 +11,8 @@ import {
   listWorkspaceVariables,
   openWorkspaceEnvironmentNamingSecrets,
 } from "@repo/database/models/workspace-environment-store";
-import type { AgentMachineKind } from "@repo/features/agent-wire";
+import { AGENT_KIND, type AgentMachineKind } from "@repo/features/agent-wire";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { Effect, Option, Result } from "effect";
 import { HostedEnvironment } from "../environment.js";
 import { PageLinks } from "../pages/page-links.js";
@@ -26,7 +27,8 @@ const NO_VARIABLES: OpenedAgentEnvironment = { environment: {}, secrets: [] };
 const withoutHandoff = (sealed: Readonly<Record<string, string>>) =>
   Object.fromEntries(Object.entries(sealed).filter(([name]) => name !== RUNNER_ENV.GATEWAY));
 
-const holdsVariables = (agent: Agent) => agent.privateManagerId === agent.id;
+const holdsVariables = (agent: Agent) =>
+  agent.kind === AGENT_KIND.MANAGER && !isChiefOfStaff(agent);
 
 function sealedEnvironmentOf(agent: Agent, withOwnVariables: boolean) {
   return Effect.gen(function* () {

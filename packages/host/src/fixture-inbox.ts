@@ -5074,7 +5074,10 @@ function stagedInboxAppState(
       [FIXTURE_IDS.WORKSPACE]: { rows: CLOUD_ENVIRONMENT.VARIABLES.variables },
     },
     [LIVE_READ.AGENT_FOLLOWERS]: {
-      [FIXTURE_IDS.WORKSPACE]: { [AGENT.DOCS_MANAGER]: { rows: managerFollowers } },
+      [FIXTURE_IDS.WORKSPACE]: {
+        [AGENT.MANAGER]: { rows: managerFollowers },
+        [AGENT.DOCS_MANAGER]: { rows: managerFollowers },
+      },
     },
     [LIVE_READ.REPOSITORY_LISTS]: Object.fromEntries(
       workspaceIds.map((id) => [id, { rows: REPOSITORIES }]),
@@ -5874,7 +5877,7 @@ function stagedAgents(): readonly AgentSummary[] {
   ];
 }
 
-const privateManagers = new Set<string>();
+const privateManagers = new Set<string>([AGENT.DOCS_MANAGER]);
 
 function stagedAgentPage(held: AgentSummary): AgentPage {
   const task = [...OWN_TASKS, ...LISTED_TASKS, INVITES_TASK].find(
@@ -5888,8 +5891,10 @@ function stagedAgentPage(held: AgentSummary): AgentPage {
         ? []
         : [task.repository];
 
+  const { isPrivate: _, ...rest } = held;
+
   return {
-    ...held,
+    ...rest,
     automationId: null,
     workspaceId: FIXTURE_IDS.WORKSPACE,
     repository: repositories[0] ?? null,
@@ -6163,7 +6168,7 @@ function followersMoved(
   return { agentId, followers: managerFollowers };
 }
 
-let managerVariables: WorkspaceEnvironmentAnswer["variables"] = [
+const managerVariables: WorkspaceEnvironmentAnswer["variables"] = [
   {
     name: "CMS_API_TOKEN",
     secret: true,
@@ -6182,10 +6187,26 @@ let managerVariables: WorkspaceEnvironmentAnswer["variables"] = [
   },
 ];
 
+const variablesOfManager = new Map<string, typeof managerVariables>([
+  [AGENT.MANAGER, []],
+  [AGENT.DOCS_MANAGER, managerVariables],
+]);
+
+function variablesMoved(
+  agentId: string,
+  move: (variables: typeof managerVariables) => typeof managerVariables,
+): AgentEnvironmentAnswerView {
+  const held = variablesOfManager.get(agentId);
+
+  if (held === undefined) return { failure: AGENT_ENVIRONMENT_FAILURE.NOT_FOUND };
+  const variables = move(held);
+  variablesOfManager.set(agentId, variables);
+
+  return { variables };
+}
+
 function managerVariablesAnswer(agentId: string): AgentEnvironmentAnswerView {
-  return agentId === AGENT.DOCS_MANAGER
-    ? { variables: managerVariables }
-    : { failure: AGENT_ENVIRONMENT_FAILURE.NOT_FOUND };
+  return variablesMoved(agentId, (variables) => variables);
 }
 
 function managerVariablesSaved({
@@ -6193,38 +6214,32 @@ function managerVariablesSaved({
   secret,
   variables,
 }: PortActPayload<typeof ACT_KIND.AGENTS_ENVIRONMENT_SAVE>): AgentEnvironmentAnswerView {
-  if (agentId !== AGENT.DOCS_MANAGER) return { failure: AGENT_ENVIRONMENT_FAILURE.NOT_FOUND };
+  return variablesMoved(agentId, (held) => {
+    const saved = variables.map(({ name, value }) => {
+      const standing = held.find((each) => each.name === name);
 
-  const saved = variables.map(({ name, value }) => {
-    const standing = managerVariables.find((each) => each.name === name);
+      return { name, value, standing, hidden: secret || standing?.secret === true };
+    });
 
-    return { name, value, standing, hidden: secret || standing?.secret === true };
+    const names = new Set(saved.map(({ name }) => name));
+
+    return [
+      ...held.filter((each) => !names.has(each.name)),
+      ...saved.map(({ name, value, standing, hidden }) => ({
+        name,
+        secret: hidden,
+        ...(hidden ? undefined : { value }),
+        createdAt: standing?.createdAt ?? LANDED,
+        updatedAt: LANDED,
+        createdBy: standing?.createdBy ?? DEAN,
+        ...(standing === undefined ? undefined : { updatedBy: DEAN }),
+      })),
+    ];
   });
-
-  const names = new Set(saved.map(({ name }) => name));
-
-  managerVariables = [
-    ...managerVariables.filter((each) => !names.has(each.name)),
-    ...saved.map(({ name, value, standing, hidden }) => ({
-      name,
-      secret: hidden,
-      ...(hidden ? undefined : { value }),
-      createdAt: standing?.createdAt ?? LANDED,
-      updatedAt: LANDED,
-      createdBy: standing?.createdBy ?? DEAN,
-      ...(standing === undefined ? undefined : { updatedBy: DEAN }),
-    })),
-  ];
-
-  return managerVariablesAnswer(agentId);
 }
 
 function managerVariableDeleted(agentId: string, name: string): AgentEnvironmentAnswerView {
-  if (agentId === AGENT.DOCS_MANAGER) {
-    managerVariables = managerVariables.filter((each) => each.name !== name);
-  }
-
-  return managerVariablesAnswer(agentId);
+  return variablesMoved(agentId, (variables) => variables.filter((each) => each.name !== name));
 }
 
 let managerSlackHandle = "Release manager";
@@ -6246,19 +6261,27 @@ function managerSlackRenamed({
   return { handle };
 }
 
-let privateMembers: readonly ManagerMemberWire[] = [
-  { userId: DEAN.userId, owner: true },
-  { userId: CHARLES.userId, owner: false },
-];
+const managerPeople = new Map<string, readonly ManagerMemberWire[]>(
+  [AGENT.MANAGER, AGENT.DOCS_MANAGER].map((agentId) => [
+    agentId,
+    [
+      { userId: DEAN.userId, owner: true },
+      { userId: CHARLES.userId, owner: false },
+    ],
+  ]),
+);
 
 function membersMoved(
   agentId: string,
   move: (members: readonly ManagerMemberWire[]) => readonly ManagerMemberWire[],
 ): ManagerMembersAnswerView {
-  if (agentId !== AGENT.DOCS_MANAGER) return { failure: MANAGER_MEMBER_FAILURE.NOT_FOUND };
-  privateMembers = move(privateMembers);
+  const held = managerPeople.get(agentId);
 
-  return { agentId, members: privateMembers };
+  if (held === undefined) return { failure: MANAGER_MEMBER_FAILURE.NOT_FOUND };
+  const members = move(held);
+  managerPeople.set(agentId, members);
+
+  return { agentId, members };
 }
 
 let privateServers: readonly string[] = [INTEGRATION_PROVIDER.GITHUB, INTEGRATION_PROVIDER.LINEAR];
@@ -6923,8 +6946,17 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.AGENTS_MAKE_PRIVATE]: ({ agentId }) => {
     privateManagers.add(agentId);
 
-    return { agentId, members: [{ userId: DEAN.userId, owner: true }] };
+    return membersMoved(agentId, (members) => members);
   },
+  [ACT_KIND.AGENTS_MAKE_PUBLIC]: ({ agentId }) => {
+    privateManagers.delete(agentId);
+
+    return membersMoved(agentId, (members) => members);
+  },
+  [ACT_KIND.AGENTS_HAND_OVER]: ({ agentId, userId }) =>
+    membersMoved(agentId, (members) =>
+      members.map((each) => ({ ...each, owner: each.userId === userId })),
+    ),
   [ACT_KIND.AGENTS_REMOVE_MEMBER]: ({ agentId, userId }) =>
     membersMoved(agentId, (members) => members.filter((each) => each.userId !== userId)),
   [ACT_KIND.AGENTS_ALLOWED_SERVERS]: ({ agentId }) => serversAllowed(agentId),

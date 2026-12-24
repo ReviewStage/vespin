@@ -396,7 +396,9 @@ it.effect(
         const said = yield* queryManagerChat(grace.id, manager.id, { limit: 5 });
         assert.deepEqual(
           said.map(({ text }) => text),
-          ["ada left, so grace now owns this Manager and pays for it."],
+          [
+            "ada left, so grace now owns this Manager, and it runs on their subscriptions and API keys.",
+          ],
         );
       }).pipe(Effect.provide(sqlClientOverPglite(client)), Effect.scoped);
     }),

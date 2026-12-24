@@ -457,7 +457,8 @@ it.effect("manager members remove refuses another member's removal of the owner 
 
     expect(refused).toMatchObject({
       exit: CLI_EXIT.REFUSED,
-      message: "The Manager's owner can't be removed; they alone can leave.",
+      message:
+        "The Manager's owner can't be removed; they alone can leave, and only a private one.",
     });
   }),
 );

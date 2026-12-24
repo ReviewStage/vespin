@@ -1611,6 +1611,22 @@ export class HostedAgentClient {
     return hostedCall(this.#hosted.managerMembers.makePrivate, { id: agentId });
   }
 
+  makePublic(
+    agentId: string,
+  ): Effect.Effect<ManagerMembersAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.managerMembers.makePublic, { id: agentId });
+  }
+
+  handOver(
+    agentId: string,
+    userId: string,
+  ): Effect.Effect<ManagerMembersAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.managerMembers.handOver, {
+      params: { id: agentId },
+      body: { userId },
+    });
+  }
+
   saveVariables(
     agentId: string,
     body: AgentVariablesSaveRequest,

@@ -164,6 +164,9 @@ const IOS = {
   MANAGER_PEOPLE: notYet(
     "iOS's Manager Settings has no People section yet, so a Manager's followers are listed and changed on the desktop and the web",
   ),
+  MANAGER_SHARING: notYet(
+    "iOS's Manager Settings has no Sharing section yet, so a Manager is made public or handed over on the desktop and the web",
+  ),
   BILLING: byDesign(
     "iOS's Billing page reads the plan's usage and card standing; the card, usage by day, and setting billing up open on vespin.dev",
   ),
@@ -385,6 +388,8 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_ADD_MEMBER]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_REMOVE_MEMBER]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MAKE_PRIVATE]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_MAKE_PUBLIC]: panel(IOS.MANAGER_SHARING),
+  [PORT_ACT_KIND.AGENTS_HAND_OVER]: panel(IOS.MANAGER_SHARING),
   [PORT_ACT_KIND.AGENTS_ALLOWED_SERVERS]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_ALLOW_SERVERS]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_ENVIRONMENT]: EVERYWHERE,
