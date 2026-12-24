@@ -358,6 +358,13 @@ test("Send test payload popover sends custom payload and 1-click Replay last pay
   expect(page.querySelector("textarea[aria-label='Payload body']")).toBeNull();
 });
 
+const slackTrigger = (channel: readonly string[]) => ({
+  kind: AUTOMATION_TRIGGER.INTEGRATION,
+  provider: TRIGGER_PROVIDER.SLACK,
+  event: SLACK_TRIGGER_EVENT.MESSAGE_POSTED,
+  filters: { channel },
+});
+
 test("a Slack trigger's channels are picked in the list, which names a saved id, stays open, and unpicks a channel it doesn't list", async () => {
   world.slackChannels = ["feedback", "general", "releases"].map((name, index) => ({
     id: `C000${index}`,
@@ -365,13 +372,6 @@ test("a Slack trigger's channels are picked in the list, which names a saved id,
     private: false,
     joined: name === "general",
   }));
-
-  const slackTrigger = (channel: readonly string[]) => ({
-    kind: AUTOMATION_TRIGGER.INTEGRATION,
-    provider: TRIGGER_PROVIDER.SLACK,
-    event: SLACK_TRIGGER_EVENT.MESSAGE_POSTED,
-    filters: { channel },
-  });
 
   const listening = automation(7, { trigger: slackTrigger(["C0001", "#founders"]) });
   world.standing = [listening];
@@ -399,5 +399,23 @@ test("a Slack trigger's channels are picked in the list, which names a saved id,
       automationId: listening.id,
       change: { trigger: slackTrigger(["C0001", "#customer-escalations"]) },
     },
+  ]);
+});
+
+test("without Slack's channel list, a channel saved by its id can still be unpicked, and one typed by its id is saved as typed", async () => {
+  const listening = automation(7, { trigger: slackTrigger(["C0123456789"]) });
+  world.standing = [listening];
+
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.EDIT, automationId: listening.id });
+  await settle();
+
+  pick(page, "Channels", "Unlisted channel");
+  type(document.querySelector("input[placeholder='Search channels']"), "G0123456789");
+  act(() => button("Add G0123456789").click());
+  act(() => button("Save").click());
+  await settle();
+
+  expect(world.changes).toEqual([
+    { automationId: listening.id, change: { trigger: slackTrigger(["G0123456789"]) } },
   ]);
 });

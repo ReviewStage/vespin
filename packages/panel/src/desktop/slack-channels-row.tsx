@@ -92,7 +92,7 @@ export function SlackChannelsRow({
 
   const rows = [
     ...picked
-      .filter((each) => !each.listed && (each.name !== undefined || read.data !== undefined))
+      .filter((each) => !each.listed && (each.name !== undefined || !read.isLoading))
       .map(({ id, name }) => ({ id, label: name ?? SLACK_WORDS.UNLISTED_CHANNEL })),
     ...listed
       .toSorted((one, other) => one.name.localeCompare(other.name))
@@ -116,6 +116,7 @@ export function SlackChannelsRow({
   };
 
   const typed = bareName(query);
+  const added = SLACK_CHANNEL_ID.test(query.trim()) ? query.trim() : `#${typed}`;
 
   const foot: readonly FootRow[] =
     typed === "" || rows.some(({ label }) => bareName(label) === typed)
@@ -123,9 +124,9 @@ export function SlackChannelsRow({
       : [
           {
             id: "add",
-            label: `Add #${typed}`,
+            label: `Add ${added}`,
             icon: <GLYPH.ADD />,
-            onPress: () => onValues([...values, `#${typed}`]),
+            onPress: () => onValues([...values, added]),
           },
         ];
 
