@@ -268,3 +268,39 @@ export function workspaceMentionsBuilder(): (
     return built.read;
   };
 }
+
+export interface MentionSourceStore {
+  readonly want: (box: symbol, workspaceId: string | undefined) => string | undefined;
+  readonly publish: (reads: WorkspaceMentionReads | undefined) => void;
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly read: () => WorkspaceMentionsRead | undefined;
+}
+
+export function mentionSourceStore(
+  build: (reads: WorkspaceMentionReads) => WorkspaceMentionsRead,
+): MentionSourceStore {
+  const wants = new Map<symbol, string>();
+  const listeners = new Set<() => void>();
+  let published: WorkspaceMentionsRead | undefined;
+
+  return {
+    want: (box, workspaceId) => {
+      wants.delete(box);
+
+      if (workspaceId !== undefined) wants.set(box, workspaceId);
+
+      return [...wants.values()].at(-1);
+    },
+    publish: (reads) => {
+      published = reads === undefined ? undefined : build(reads);
+
+      for (const listener of listeners) listener();
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+
+      return () => listeners.delete(listener);
+    },
+    read: () => published,
+  };
+}

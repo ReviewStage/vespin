@@ -73,7 +73,7 @@ import { useHostActs, useHostCount } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
 import { useIntegrationsRead } from "./integrations/signed-in-workspace.js";
 import { useIntegrationTools } from "./integrations/use-integration-tools.js";
-import { useMentionSource } from "./mention-source.js";
+import { useMentionSource, usePeopleAndManagerMentions } from "./mention-source.js";
 import { useTaskPullRequestsRow } from "./tasks/task-windows.js";
 import { useModelCatalog } from "./tasks/use-start.js";
 import { useSettledFocus } from "./use-settled-focus.js";
@@ -318,21 +318,21 @@ function useMentionState(
   const { workspaceId, taskId, agentId, description } = place;
   const { word } = pills;
   const asking = word !== undefined && workspaceId !== undefined;
-  const reading = asking || (pills.focused === true && workspaceId !== undefined);
   const settled = useSettledFocus(ahead && pills.focused === true);
-  const building = asking || (settled && reading);
-  const shared = useMentionSource(workspaceId, reading, building);
+  const whole = useMentionSource(workspaceId, asking);
+  const eager = usePeopleAndManagerMentions(settled ? workspaceId : undefined);
+  const shared = whole ?? eager;
   const acts = useHostActs();
   const count = useHostCount();
-  const readTask = reading ? taskId : undefined;
-  const readAgent = reading && taskId === undefined ? agentId : undefined;
+  const readTask = asking ? taskId : undefined;
+  const readAgent = asking && taskId === undefined ? agentId : undefined;
 
   useLiveFollow(readTask, (id) => acts[ACT_KIND.TASKS_PAGES_FOLLOW]({ taskId: id }));
   useLiveFollow(readAgent, (id) => acts[ACT_KIND.TASKS_PAGES_FOLLOW]({ agentId: id }));
 
   const pagePool = useQuery({
     ...appStateQuery,
-    select: reading ? selectPagePool : selectNoPages,
+    select: asking ? selectPagePool : selectNoPages,
   }).data;
 
   const ownPages = useMemo(
@@ -357,7 +357,7 @@ function useMentionState(
 
   const current = taskId === undefined ? undefined : shared?.tasks.get(taskId);
   const repository = current?.repository ?? place.repository ?? null;
-  const readsPaths = reading && workspaceId !== undefined && repository !== null;
+  const readsPaths = asking && repository !== null;
 
   const { data: paths, isPending: pathsPending } = useQuery({
     queryKey: [PATHS_QUERY_ROOT, workspaceId, taskId, repository],
@@ -375,7 +375,7 @@ function useMentionState(
 
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
   const accountId = signedInAccountId(account);
-  const readsApps = reading && place.apps === true && accountId !== undefined;
+  const readsApps = asking && place.apps === true && accountId !== undefined;
 
   const { data: allowedApps, isPending: appsPending } = useQuery({
     queryKey: [ALLOWED_APPS_QUERY_ROOT, accountId],
@@ -391,7 +391,7 @@ function useMentionState(
     },
   });
 
-  const readsServers = reading && place.servers === true;
+  const readsServers = asking && place.servers === true;
   const integrationsRead = useIntegrationsRead(readsServers);
   const integrations = integrationsRead.held?.rows;
 
@@ -456,7 +456,7 @@ function useMentionState(
   );
 
   const candidates = useMemo((): Candidates | undefined => {
-    if (!building || shared === undefined) return undefined;
+    if (shared === undefined) return undefined;
     const { step } = shared.rows;
     const now = Date.now();
     const marks = new Map<string, ChipMark>();
@@ -529,7 +529,6 @@ function useMentionState(
 
     return { sources, marks };
   }, [
-    building,
     shared,
     taskId,
     agentId,
@@ -560,7 +559,9 @@ function useMentionState(
   const describedNumber = current?.number;
 
   const offer = useMemo((): MentionOffered => {
-    if (candidates === undefined || step === undefined || query === undefined) return NO_OFFER;
+    if (whole === undefined || candidates === undefined) return NO_OFFER;
+
+    if (step === undefined || query === undefined) return NO_OFFER;
 
     const sections =
       description === undefined || taskId === undefined || describedName === undefined
@@ -583,7 +584,17 @@ function useMentionState(
       dateCandidates(words, Date.now(), readerZone(), { workspace: step, repository: null });
 
     return mentionOffer({ ...candidates.sources, description: sections, dates }, query);
-  }, [candidates, step, query, description, taskId, describedName, describedNumber, workspaceName]);
+  }, [
+    whole,
+    candidates,
+    step,
+    query,
+    description,
+    taskId,
+    describedName,
+    describedNumber,
+    workspaceName,
+  ]);
 
   const bareOffer = useMemo((): MentionOffered => {
     if (candidates === undefined || step === undefined) return NO_OFFER;
