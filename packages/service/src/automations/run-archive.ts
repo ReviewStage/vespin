@@ -5,7 +5,7 @@ import {
   runArchivableAgentsOf,
   settleRunArchive,
 } from "@repo/database/models/automation-store";
-import { finishRunTask } from "@repo/database/models/task-store";
+import { markRunTaskDone } from "@repo/database/models/task-store";
 import { AGENT_STATUS, type AgentStatus } from "@repo/features/agent-wire";
 import { causeKind } from "@repo/runtime/effect";
 import { Clock, Effect, Option } from "effect";
@@ -116,7 +116,8 @@ const archiveRunAsRead = Effect.fnUntraced(function* (
       !ENDED_UNWELL.has(status) && (archived || agent.archivedAt !== null),
   );
 
-  if (finishedWell && first.runTaskId !== null) yield* finishRunTask(first.userId, first.runTaskId);
+  if (finishedWell && first.runTaskId !== null)
+    yield* markRunTaskDone(first.userId, first.runTaskId);
   yield* settleRunArchive(first.runId);
 });
 

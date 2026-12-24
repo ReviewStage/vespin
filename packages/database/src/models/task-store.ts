@@ -1895,86 +1895,36 @@ const broughtBackWithTask = Effect.fnUntraced(function* (taskId: string, complet
   yield* clearArchives(archived.map(({ id }) => id));
 });
 
-const TASK_MOVER = { HAND: "hand", WORK: "work" } as const;
-
-type TaskMover = (typeof TASK_MOVER)[keyof typeof TASK_MOVER];
-
-const TASK_STANDING = { OPEN: "open", SETTLED: "settled" } as const;
-
-type TaskStanding = (typeof TASK_STANDING)[keyof typeof TASK_STANDING];
-
-const TASK_MOVE_EFFECT = {
-  BRING_BACK_AGENTS: "bring-back-agents",
-  ARCHIVE_IDLE_AGENTS: "archive-idle-agents",
-  SETTLE_INBOX: "settle-inbox",
-} as const;
-
-type TaskMoveEffect = (typeof TASK_MOVE_EFFECT)[keyof typeof TASK_MOVE_EFFECT];
-
-const TASK_MOVE_EFFECTS = {
-  [TASK_MOVER.HAND]: {
-    [TASK_STANDING.OPEN]: {
-      [TASK_STANDING.OPEN]: [],
-      [TASK_STANDING.SETTLED]: [
-        TASK_MOVE_EFFECT.ARCHIVE_IDLE_AGENTS,
-        TASK_MOVE_EFFECT.SETTLE_INBOX,
-      ],
-    },
-    [TASK_STANDING.SETTLED]: {
-      [TASK_STANDING.OPEN]: [TASK_MOVE_EFFECT.BRING_BACK_AGENTS],
-      [TASK_STANDING.SETTLED]: [
-        TASK_MOVE_EFFECT.BRING_BACK_AGENTS,
-        TASK_MOVE_EFFECT.ARCHIVE_IDLE_AGENTS,
-        TASK_MOVE_EFFECT.SETTLE_INBOX,
-      ],
-    },
-  },
-  [TASK_MOVER.WORK]: {
-    [TASK_STANDING.OPEN]: { [TASK_STANDING.OPEN]: [], [TASK_STANDING.SETTLED]: [] },
-    [TASK_STANDING.SETTLED]: { [TASK_STANDING.OPEN]: [], [TASK_STANDING.SETTLED]: [] },
-  },
-} as const satisfies Record<
-  TaskMover,
-  Record<TaskStanding, Record<TaskStanding, readonly TaskMoveEffect[]>>
->;
-
-function standingOf(status: TaskStatus): TaskStanding {
-  return isTaskSettled(status) ? TASK_STANDING.SETTLED : TASK_STANDING.OPEN;
-}
-
 interface TaskStatusMove<R> {
   readonly taskId: string;
-  readonly mover: TaskMover;
   readonly from: TaskStatus;
   readonly finishedAt: Date | null;
   readonly to: TaskStatus;
   readonly now: Date;
-  readonly doneArchive?: TaskDoneArchive<R> | undefined;
+  readonly doneArchive: TaskDoneArchive<R> | undefined;
 }
 
-const taskStatusMoved = Effect.fnUntraced(function* <R, E2, R2>(
-  move: TaskStatusMove<R>,
+const taskMovedByHand = Effect.fnUntraced(function* <R, E2, R2>(
+  { taskId, from, finishedAt, to, now, doneArchive }: TaskStatusMove<R>,
   beforeItems: Effect.Effect<void, E2, R2>,
 ) {
-  const effects: readonly TaskMoveEffect[] =
-    TASK_MOVE_EFFECTS[move.mover][standingOf(move.from)][standingOf(move.to)];
-
-  const { taskId, finishedAt, doneArchive, now } = move;
-
-  if (effects.includes(TASK_MOVE_EFFECT.BRING_BACK_AGENTS) && finishedAt !== null) {
+  if (isTaskSettled(from) && finishedAt !== null) {
     yield* broughtBackWithTask(taskId, finishedAt);
   }
 
+  if (!isTaskSettled(to)) {
+    yield* beforeItems;
+
+    return [];
+  }
+
   const archived =
-    effects.includes(TASK_MOVE_EFFECT.ARCHIVE_IDLE_AGENTS) && doneArchive !== undefined
-      ? yield* archivedIdleWithTask(taskId, undefined, doneArchive, now)
-      : [];
+    doneArchive === undefined
+      ? []
+      : yield* archivedIdleWithTask(taskId, undefined, doneArchive, now);
 
   yield* beforeItems;
-
-  if (effects.includes(TASK_MOVE_EFFECT.SETTLE_INBOX)) {
-    yield* settleTaskInboxItems(taskId, move.to, now);
-  }
+  yield* settleTaskInboxItems(taskId, to, now);
 
   yield* settleAgentInboxItems(
     archived.map(({ id }) => id),
@@ -2130,10 +2080,9 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
         const archived: readonly TaskArchivedAgent[] =
           columns.status === undefined
             ? yield* Effect.as(followed, [])
-            : yield* taskStatusMoved(
+            : yield* taskMovedByHand(
                 {
                   taskId,
-                  mover: TASK_MOVER.HAND,
                   from: locked.value.status,
                   finishedAt: locked.value.completedAt,
                   to: columns.status,
@@ -2314,25 +2263,13 @@ export function beginTaskWorkCommitted(
           ...statusColumnsOf(TASK_STATUS.IN_PROGRESS, now, undefined),
         }).pipe(Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)));
 
-        yield* taskStatusMoved<never, never, never>(
-          {
-            taskId,
-            mover: TASK_MOVER.WORK,
-            from: locked.value.status,
-            finishedAt: locked.value.completedAt,
-            to: TASK_STATUS.IN_PROGRESS,
-            now,
-          },
-          Effect.void,
-        );
-
         return Option.some({ txid });
       }),
     ),
   );
 }
 
-export function finishRunTask(userId: string, taskId: string): TaskStoreEffect<boolean> {
+export function markRunTaskDone(userId: string, taskId: string): TaskStoreEffect<boolean> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
