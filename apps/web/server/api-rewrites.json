@@ -279,6 +279,10 @@
     "dest": "/api/default.js?route=workspaces/logo"
   },
   {
+    "src": "/api/feedback",
+    "dest": "/api/feedback.js?route=feedback"
+  },
+  {
     "src": "/api/maintenance/reconcile",
     "dest": "/api/maintenance-reconcile.js?route=maintenance/reconcile"
   },
@@ -313,14 +317,6 @@
   {
     "src": "/api/browser/live\\.js",
     "dest": "/api/browser/live.js"
-  },
-  {
-    "src": "/api/feedback",
-    "dest": "/api/feedback"
-  },
-  {
-    "src": "/api/feedback\\.mjs",
-    "dest": "/api/feedback.mjs"
   },
   {
     "src": "/api/live/socket",
