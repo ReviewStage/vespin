@@ -67,8 +67,6 @@
         "src/app/demo-main.tsx",
         "src/entry-server.tsx",
         "scripts/*.ts",
-        "server/feedback.mjs",
-        "server/feedback.d.mts",
         "playwright.config.ts",
         "e2e/*.spec.ts",
         "vite.config.ts"

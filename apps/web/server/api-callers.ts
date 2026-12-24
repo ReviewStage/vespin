@@ -6,7 +6,7 @@ import { walkProcedureContractsSync } from "@orpc/server";
 import { hostedContract } from "@repo/features/contract";
 import ts from "@typescript/typescript6";
 import { Option, Predicate, Schema } from "effect";
-import { functionAliasPath, HAND_WRITTEN_FUNCTIONS } from "./build-output.js";
+import { functionAliasPath } from "./build-output.js";
 import { functionPublicPath, webFunctions } from "./function-layout.js";
 import { ORPC_FALLBACK_SRC, type Rewrite, readApiRewritesTable } from "./function-rewrites.js";
 
@@ -621,10 +621,9 @@ function resolveCallers(
 async function buildOutputAliases(web: string): Promise<readonly string[]> {
   const standalone = (await webFunctions(web)).filter((definition) => !definition.dispatches);
 
-  return [
-    ...standalone.map((definition) => `/${functionAliasPath(functionPublicPath(definition))}`),
-    ...HAND_WRITTEN_FUNCTIONS.map((fn) => `/${functionAliasPath(fn.path)}`),
-  ].sort();
+  return standalone
+    .map((definition) => `/${functionAliasPath(functionPublicPath(definition))}`)
+    .sort();
 }
 
 export async function checkApiCallers(input: {
