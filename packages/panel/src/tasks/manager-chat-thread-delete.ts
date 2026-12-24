@@ -1,10 +1,8 @@
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { CHAT_THREAD_DELETE_WORDS } from "@repo/features/manager-chat-view";
-import { FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
-import { toastFailure } from "../act.js";
 import { pressMutation } from "../act-mutations.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import type { ThreadDeleteOffer } from "./chat-message-actions.js";
@@ -32,25 +30,19 @@ export function threadDeleteOffer(
 
 export function useChatThreadDelete(agentId: string): ChatThreadDelete {
   const client = useQueryClient();
-  const { mutateAsync: remove } = useMutation(pressMutation(ACT_KIND.AGENTS_CHAT_THREAD_DELETE));
+
+  const { mutateAsync: remove } = useMutation(
+    pressMutation(ACT_KIND.AGENTS_CHAT_THREAD_DELETE, {
+      words: () => CHAT_THREAD_DELETE_WORDS.REFUSED,
+    }),
+  );
 
   return useCallback(
     (root: string) => {
       void remove({ agentId, messageId: root, clientKey: crypto.randomUUID() }).then(
         (answer) => {
-          if (!("failure" in answer)) {
-            void client.invalidateQueries({ queryKey: [QUERY_ROOT.MESSAGE_PREVIEW, agentId] });
-
-            return;
-          }
-
-          toastFailure({
-            words: CHAT_THREAD_DELETE_WORDS.REFUSED,
-            surface: FAILURE_SURFACE.ACT,
-            act: ACT_KIND.AGENTS_CHAT_THREAD_DELETE,
-            cause: answer,
-            about: failureAboutOf({ agentId }),
-          });
+          if ("failure" in answer) return;
+          void client.invalidateQueries({ queryKey: [QUERY_ROOT.MESSAGE_PREVIEW, agentId] });
         },
         () => undefined,
       );

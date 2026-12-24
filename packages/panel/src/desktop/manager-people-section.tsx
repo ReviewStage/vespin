@@ -1,7 +1,6 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
-  AGENT_FOLLOWER_FAILURE,
-  type AgentFollowersAnswerView,
+  type AgentFollowerFailure,
   MANAGER_PEOPLE_WORDS,
   managerFollowerMachinesSentence,
   managerFollowerRefusedNote,
@@ -25,8 +24,7 @@ import { actorName, personActor } from "@repo/ui/actor-model";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRef } from "react";
-import { toastFailure, type Unreached, unreachedAs } from "../act.js";
-import { actMutation } from "../act-mutations.js";
+import { pressMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, actorMarkWidth, PersonName } from "../actor-ref.js";
 import {
   agentFollowersQuery,
@@ -53,11 +51,11 @@ function followerRowSkeleton(): SettingsRowSkeletonLayout {
 
 const FOLLOWERS_SKELETON_ROWS = 2;
 
-type FollowerAnswer =
-  | AgentFollowersAnswerView
-  | Unreached<typeof AGENT_FOLLOWER_FAILURE.UNANSWERED>;
-
-const followerUnreached = unreachedAs(AGENT_FOLLOWER_FAILURE.UNANSWERED);
+const FOLLOWERS_REFUSED = {
+  words: ({ failure }: { readonly failure: AgentFollowerFailure }) =>
+    managerFollowerRefusedNote(failure),
+  surface: FAILURE_SURFACE.MANAGER_SETTINGS,
+};
 
 function useManagerFollowers(agentId: string, workspaceId: string | undefined) {
   const held = useHeld(agentFollowersQuery(workspaceId, agentId));
@@ -65,55 +63,53 @@ function useManagerFollowers(agentId: string, workspaceId: string | undefined) {
 
   const chained = useRef<{ canceled: boolean } | undefined>(undefined);
 
-  const { mutateAsync: sendFollow } = useMutation(actMutation(ACT_KIND.AGENTS_FOLLOW));
-  const { mutateAsync: sendUnfollow } = useMutation(actMutation(ACT_KIND.AGENTS_UNFOLLOW));
-
-  const { mutateAsync: sendMachines } = useMutation(
-    actMutation(ACT_KIND.AGENTS_SET_FOLLOWER_MACHINES),
+  const { mutateAsync: sendFollow } = useMutation(
+    pressMutation(ACT_KIND.AGENTS_FOLLOW, FOLLOWERS_REFUSED),
   );
 
-  const { mutateAsync: sendAdd } = useMutation(actMutation(ACT_KIND.AGENTS_ADD_FOLLOWER));
-  const { mutateAsync: sendRemove } = useMutation(actMutation(ACT_KIND.AGENTS_REMOVE_FOLLOWER));
+  const { mutate: sendUnfollow } = useMutation(
+    pressMutation(ACT_KIND.AGENTS_UNFOLLOW, FOLLOWERS_REFUSED),
+  );
 
-  const asked = (sent: () => Promise<AgentFollowersAnswerView>): Promise<boolean> =>
-    sent()
-      .catch(followerUnreached)
-      .then((answer: FollowerAnswer) => {
-        if (!("failure" in answer)) return true;
+  const { mutate: sendMachines } = useMutation(
+    pressMutation(ACT_KIND.AGENTS_SET_FOLLOWER_MACHINES, FOLLOWERS_REFUSED),
+  );
 
-        toastFailure({
-          words: managerFollowerRefusedNote(answer.failure),
-          surface: FAILURE_SURFACE.MANAGER_SETTINGS,
-          cause: answer,
-          about: { agentId },
-        });
+  const { mutate: sendAdd } = useMutation(
+    pressMutation(ACT_KIND.AGENTS_ADD_FOLLOWER, FOLLOWERS_REFUSED),
+  );
 
-        return false;
-      });
+  const { mutate: sendRemove } = useMutation(
+    pressMutation(ACT_KIND.AGENTS_REMOVE_FOLLOWER, FOLLOWERS_REFUSED),
+  );
+
+  const follow = (): Promise<boolean> =>
+    sendFollow({ agentId }).then(
+      (answer) => !("failure" in answer),
+      () => false,
+    );
 
   return {
     held,
     retryHeld: () => {
       if (workspaceId !== undefined) retryHeld({ workspaceId, agentId });
     },
-    follow: () => asked(() => sendFollow({ agentId })),
+    follow: () => void follow(),
     followWithMachines: () => {
       const request = { canceled: false };
       chained.current = request;
 
-      return asked(() => sendFollow({ agentId })).then(
-        (followed) =>
-          followed && !request.canceled && asked(() => sendMachines({ agentId, machines: true })),
-      );
+      void follow().then((followed) => {
+        if (followed && !request.canceled) sendMachines({ agentId, machines: true });
+      });
     },
     unfollow: () => {
       if (chained.current !== undefined) chained.current.canceled = true;
-
-      return asked(() => sendUnfollow({ agentId }));
+      sendUnfollow({ agentId });
     },
-    setMachines: (machines: boolean) => asked(() => sendMachines({ agentId, machines })),
-    add: (userId: string) => asked(() => sendAdd({ agentId, userId })),
-    remove: (userId: string) => asked(() => sendRemove({ agentId, userId })),
+    setMachines: (machines: boolean) => sendMachines({ agentId, machines }),
+    add: (userId: string) => sendAdd({ agentId, userId }),
+    remove: (userId: string) => sendRemove({ agentId, userId }),
   };
 }
 
@@ -168,11 +164,11 @@ function FollowerRow({
     ? []
     : [
         you
-          ? { label: FOLLOWING_WORDS.UNFOLLOW, onSelect: () => void writes.unfollow() }
+          ? { label: FOLLOWING_WORDS.UNFOLLOW, onSelect: () => writes.unfollow() }
           : {
               label: MANAGER_PEOPLE_WORDS.REMOVE,
               danger: true,
-              onSelect: () => void writes.remove(follower.userId),
+              onSelect: () => writes.remove(follower.userId),
             },
       ];
 
@@ -256,12 +252,12 @@ function OwnMachines({
 
   const turn = (on: boolean) => {
     if (reader === undefined) {
-      if (on) void writes.followWithMachines();
+      if (on) writes.followWithMachines();
 
       return;
     }
 
-    void writes.setMachines(on);
+    writes.setMachines(on);
   };
 
   return (
@@ -369,7 +365,7 @@ export function ManagerPeopleSection({
             <AddPerson
               taken={followers}
               workspaceId={workspaceId}
-              onPick={(userId) => void (userId === readerId ? writes.follow() : writes.add(userId))}
+              onPick={(userId) => (userId === readerId ? writes.follow() : writes.add(userId))}
             />
           )
         }

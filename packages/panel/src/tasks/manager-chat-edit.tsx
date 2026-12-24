@@ -3,11 +3,9 @@ import { type AnswerEdit, answerEdited, answerEditSaves } from "@repo/features/i
 import type { InboxAnswers } from "@repo/features/inbox-wire";
 import { withEditPress } from "@repo/features/manager-chat-live";
 import { CHAT_EDIT_WORDS } from "@repo/features/manager-chat-view";
-import { FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { toastFailure } from "../act.js";
 import { pressMutation } from "../act-mutations.js";
 import {
   DRAFT_PLACE,
@@ -39,7 +37,11 @@ export interface ChatEdit {
 export function useChatEdit(box: ChatEditBox): ChatEdit {
   const { agentId } = box;
   const client = useQueryClient();
-  const { mutateAsync: edit } = useMutation(pressMutation(ACT_KIND.AGENTS_CHAT_EDIT));
+
+  const { mutateAsync: edit } = useMutation(
+    pressMutation(ACT_KIND.AGENTS_CHAT_EDIT, { words: () => CHAT_EDIT_WORDS.REFUSED }),
+  );
+
   const [editing, setEditing] = useState<string | undefined>(undefined);
 
   const onSave = useCallback(
@@ -60,17 +62,7 @@ export function useChatEdit(box: ChatEditBox): ChatEdit {
       );
 
       edit({ agentId, messageId, text, ...picked, clientKey: crypto.randomUUID() }).then(
-        (answer) => {
-          if ("failure" in answer) {
-            toastFailure({
-              words: CHAT_EDIT_WORDS.REFUSED,
-              surface: FAILURE_SURFACE.ACT,
-              act: ACT_KIND.AGENTS_CHAT_EDIT,
-              cause: answer,
-              about: failureAboutOf({ agentId }),
-            });
-          }
-
+        () => {
           void client.invalidateQueries({ queryKey: [QUERY_ROOT.MESSAGE_PREVIEW, agentId] });
           resolve();
         },

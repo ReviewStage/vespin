@@ -4,7 +4,6 @@ import {
   type AutomationCallFailure,
   type AutomationChangeParams,
   type AutomationCreateParams,
-  type AutomationDeletedView,
   type AutomationView,
 } from "@repo/features/automation-view";
 import type { AutomationSummary } from "@repo/features/automation-wire";
@@ -13,16 +12,14 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { useConfirmDialog } from "@repo/ui";
-import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
+import { neverBusyAct } from "@repo/ui/confirm-state";
 import { mutationOptions, useMutation } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { sendAct, type Unreached, unreachedAs } from "../act.js";
-import { actMutation } from "../act-mutations.js";
-import { useConfirmAct } from "../confirm-act.js";
+import { actMutation, pressMutation } from "../act-mutations.js";
 import { confirmFailure } from "../failure-report.js";
 import { automationsQuery, automationsRetryMutation, useHeld } from "../live-reads.js";
 import { useRoutedMemory } from "../places/routed-exits.js";
-import { useRefusalToast } from "../settings/instant-writes.js";
 
 type AutomationsRead =
   | { readonly automations: readonly AutomationSummary[] }
@@ -37,22 +34,17 @@ const unreached = unreachedAs(AUTOMATION_CALL_FAILURE.UNANSWERED);
 
 const UNANSWERED = { failure: AUTOMATION_CALL_FAILURE.UNANSWERED } as const;
 
-const ACCEPTED: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
-
-const AUTOMATION_DELETE_MUTATION = mutationOptions({
-  mutationKey: [ACT_KIND.AUTOMATIONS_DELETE],
-  mutationFn: (
-    automationId: string,
-  ): Promise<AutomationDeletedView | Unreached<typeof AUTOMATION_CALL_FAILURE.UNANSWERED>> =>
-    sendAct(ACT_KIND.AUTOMATIONS_DELETE, { automationId }).catch(unreached),
-});
-
 export function useAutomationDeletion(
   automationId: string | undefined,
   onDeleted: (automationId: string) => void,
 ) {
-  const removing = useMutation(AUTOMATION_DELETE_MUTATION);
-  const refusalToast = useRefusalToast(FAILURE_SURFACE.AUTOMATION_DELETE);
+  const { mutateAsync: remove } = useMutation(
+    pressMutation(ACT_KIND.AUTOMATIONS_DELETE, {
+      words: ({ failure }) => AUTOMATION_DELETE_REFUSAL_WORDS[failure],
+      surface: FAILURE_SURFACE.AUTOMATION_DELETE,
+    }),
+  );
+
   const seenDeleted = useRoutedMemory().deletedAutomations;
 
   const unseen = (automationId: string) =>
@@ -63,35 +55,17 @@ export function useAutomationDeletion(
       return left;
     });
 
-  const answered = (answer: NonNullable<typeof removing.data>): ActionResult =>
-    "failure" in answer
-      ? {
-          status: ACTION_RESULT_STATUS.REJECTED,
-          reason: AUTOMATION_DELETE_REFUSAL_WORDS[answer.failure],
-        }
-      : ACCEPTED;
+  const confirmAct = neverBusyAct(() => {
+    if (automationId === undefined) return;
 
-  const confirmAct = useConfirmAct(
-    removing,
-    {
-      send: () => {
-        if (automationId === undefined) return Promise.resolve();
-
-        onDeleted(automationId);
-
-        return removing.mutateAsync(automationId).then((answer) => {
-          if ("failure" in answer) unseen(automationId);
-
-          return answer;
-        });
+    onDeleted(automationId);
+    void remove({ automationId }).then(
+      (answer) => {
+        if ("failure" in answer) unseen(automationId);
       },
-      answered,
-    },
-    {
-      answered: (sent) => (sent === undefined ? ACCEPTED : answered(sent)),
-      said: refusalToast,
-    },
-  );
+      () => unseen(automationId),
+    );
+  });
 
   return useConfirmDialog(
     confirmAct,

@@ -169,7 +169,13 @@ function useSlot(
     true,
   );
 
-  const choosing = useMutation(pressMutation(ACT_KIND.SOUND_CHOOSE));
+  const choosing = useMutation(
+    pressMutation(ACT_KIND.SOUND_CHOOSE, {
+      words: () => SOUND_WORDS.NOT_CHOSEN,
+      surface: FAILURE_SURFACE.SOUND_CLIP_WRITE,
+    }),
+  );
+
   const stored = view.settings[field] === token;
   const chosen = chosenSound(sounds, slot)?.id;
   const picks = useRef(0);
@@ -182,7 +188,9 @@ function useSlot(
       { slot, id },
       {
         onSuccess: (answer) => {
-          if ("failure" in answer || answer.id !== id) toastRefused(SOUND_WORDS.NOT_CHOSEN, answer);
+          if ("failure" in answer) return;
+
+          if (answer.id !== id) toastRefused(SOUND_WORDS.NOT_CHOSEN, answer);
           else if (!stored && pick === picks.current) write.run(token);
         },
       },
@@ -243,7 +251,12 @@ function useNameDialog(
   const [naming, setNaming] = useState<Naming>();
   const [name, setName] = useState("");
   const field = useRef<HTMLInputElement | null>(null);
-  const { mutate: sendAdd } = useMutation(pressMutation(ACT_KIND.SOUND_ADD));
+
+  const { mutate: sendAdd } = useMutation({
+    ...pressMutation(ACT_KIND.SOUND_ADD),
+    onSuccess: () => undefined,
+  });
+
   const trimmed = name.trim();
   const valid = trimmed.length > 0 && trimmed.length <= SOUND_CLIP_BOUNDS.MAX_NAME_CHARS;
 
@@ -469,16 +482,19 @@ export function useYourSounds(view: SettingsRowsInput): YourSounds {
     picker.open();
   };
 
-  const renaming = useMutation(pressMutation(ACT_KIND.SOUND_RENAME));
+  const renaming = useMutation(
+    pressMutation(ACT_KIND.SOUND_RENAME, {
+      words: () => SOUND_WORDS.NOT_RENAMED,
+      surface: FAILURE_SURFACE.SOUND_CLIP_WRITE,
+    }),
+  );
+
   const [opened, setOpened] = useState<string>();
 
   const renames = renameWrite(renaming, {
     ask: (id, name) => ({ id, name }),
     asked: ({ id, name }) => ({ subjectId: id, name }),
     refused: (answer) => "failure" in answer,
-    onRefused: (answer) => {
-      if (answer !== undefined) toastRefused(SOUND_WORDS.NOT_RENAMED, answer);
-    },
   });
 
   const inline: InlineSoundRename = { renames, opened, onEnded: () => setOpened(undefined) };
