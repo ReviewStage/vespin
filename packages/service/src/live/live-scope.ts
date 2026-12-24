@@ -1,4 +1,4 @@
-import { liveStatementOf } from "@repo/database/core/live-statement";
+import { type LiveStatement, liveStatementOf } from "@repo/database/core/live-statement";
 import { Database, queryBuilder } from "@repo/database/core/query";
 import { agentScope, itemScope, taskScope, workspaceScope } from "@repo/database/core/scope";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -8,16 +8,24 @@ import type { SyncTable } from "@repo/database/sync/sync-table";
 import { agentSync, inboxItemSync, memberSync, taskSync } from "@repo/database/sync/tables";
 import type { Viewer } from "@repo/wire";
 import { and, eq, exists, not, type SQL, sql } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, type Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../http/http-effect.js";
 import type { SyncMoved } from "../sync/live-query.js";
-import { TASK_ADMISSION_TABLES } from "./reads/task-reach.js";
+import { lostReach, TASK_ADMISSION_TABLES } from "./reads/task-reach.js";
 
-export interface LiveScope {
+interface ScopeTables {
   readonly rows: readonly SyncTable[];
   readonly admission: readonly SyncTable[];
+}
+
+export interface LiveRowScope extends ScopeTables {
   reached(viewer: Viewer, id: string): SQL;
   mayLose(id: string, moved: SyncMoved): boolean;
+}
+
+export interface LiveListScope extends ScopeTables {
+  reached(viewer: Viewer): SQL;
+  lost(userId: string, moved: SyncMoved): Option.Option<LiveStatement> | undefined;
 }
 
 const ONE = { one: sql`1` };
@@ -71,7 +79,13 @@ export const LIVE_SCOPE = {
       moved.keys(agentSync, agentTable.id).length > 0 ||
       moved.keys(taskSync, task.id).length > 0,
   },
-} as const satisfies Readonly<Record<string, LiveScope>>;
+  TASKS: {
+    rows: [taskSync, agentSync],
+    admission: TASK_ADMISSION_TABLES,
+    reached: taskScope,
+    lost: lostReach,
+  },
+} as const satisfies Readonly<Record<string, LiveRowScope | LiveListScope>>;
 
 export function admitted(reached: SQL) {
   return Effect.flatMap(
