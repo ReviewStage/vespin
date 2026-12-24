@@ -763,8 +763,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         keptModels: keptModelsOf(settings),
         modelsWorkspace: { shown: settings.shownWorkspace, moved: settings.workspaceShown },
         held,
-        keptManagerThreads: held,
-        keptPullRequests: held,
         reader: () => {
           const signedIn = account.session.snapshot();
 

@@ -383,7 +383,7 @@ const unchanged: OutboxStep = (outbox) => outbox;
 export function agentQueues(
   pool: EntityPool,
   accountId: () => string | undefined,
-  agentListed: (agentId: string) => AgentSummary | undefined = () => undefined,
+  agentListed: (agentId: string) => AgentSummary | undefined,
 ): Effect.Effect<AgentQueues, never, Scope.Scope> {
   return Effect.flatMap(PubSub.unbounded<void>(), (moves) =>
     Effect.sync(() => {

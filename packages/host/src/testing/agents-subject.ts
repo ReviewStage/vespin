@@ -109,16 +109,17 @@ import {
 import {
   type AgentClient,
   type AgentsComposer,
+  type AgentsDependencies,
   composeAgents,
   type KeptModels,
   type PullRequestClient,
 } from "../compose-agents.js";
 import { type LoopStallsSeam, PlatformLoopStalls } from "../effect/seams.js";
-import type { HeldKeptStore, Reaches } from "../held-kept.js";
-import type { InboxKeeping, PlacedInboxItem } from "../inbox-collections.js";
+import { type HeldKeptStore, REACHES_ALL, type Reaches } from "../held-kept.js";
+import { INBOX_KEEPING, type InboxKeeping, type PlacedInboxItem } from "../inbox-collections.js";
 import { KEPT_CONTENT_CHARACTERS, keptContent } from "../kept-content.js";
-import type { KeptWords } from "../kept-words.js";
-import type { TurnsPool } from "../turns-pool.js";
+import { type KeptWords, keptWordsInMemory } from "../kept-words.js";
+import { inboxAnswers } from "../outbox-landed.js";
 import { windowFocus } from "../window-focus.js";
 import { type PolledLive, polledLive } from "./polled-live.js";
 import { recordingEmit } from "./recording-emit.js";
@@ -1709,6 +1710,24 @@ type PullRequestPartRead =
 
 type SubjectActs = AgentsComposer["acts"] & AccountAsksComposer["acts"];
 
+const NO_TURNS: AgentsDependencies["turns"] = {
+  borrowed: () => Option.none(),
+  forgetAgent: () => Effect.void,
+  kept: () => Effect.succeed({ landed: false, messages: [], head: undefined }),
+};
+
+const NO_KEPT_MODELS: KeptModels = {
+  loaded: () => Effect.undefined,
+  keep: () => Effect.void,
+  forget: () => Effect.void,
+};
+
+const NO_PREFERENCE_WORKSPACE: AgentsDependencies["preferenceWorkspace"] = {
+  shown: () => Effect.undefined,
+  moved: Effect.succeed(Stream.empty),
+  rows: { shown: () => [], held: () => [] },
+};
+
 export function subject(
   options: {
     signedIn?: boolean;
@@ -1727,16 +1746,14 @@ export function subject(
     inboxKeeping?: () => InboxKeeping;
     inboxKeepingKnown?: Effect.Effect<void>;
     messagesOn?: () => boolean;
-    turns?: TurnsPool;
+    turns?: AgentsDependencies["turns"];
     keptWords?: KeptWords;
     keptModels?: KeptModels;
     held?: HeldKeptStore;
-    keptManagerThreads?: HeldKeptStore;
     readableOutside?: () => boolean;
     stalls?: LoopStallsSeam;
     pullRequests?: Partial<PullRequestClient>;
     agentClient?: Partial<AgentClient>;
-    keptPullRequests?: HeldKeptStore;
     keysWorkspace?: AccountAsksDependencies["keysWorkspace"];
   } = {},
 ) {
@@ -1771,17 +1788,23 @@ export function subject(
 
     const composing = composeAgents({
       kernel,
-      ...(options.inboxKeeping === undefined ? undefined : { inboxKeeping: options.inboxKeeping }),
-      ...(options.inboxKeepingKnown === undefined
-        ? undefined
-        : { inboxKeepingKnown: options.inboxKeepingKnown }),
-      ...(options.messagesOn === undefined ? undefined : { messagesOn: options.messagesOn }),
-      ...(options.turns === undefined ? undefined : { turns: options.turns }),
-      ...(options.keptWords === undefined ? undefined : { keptWords: options.keptWords }),
-      ...(options.keptModels === undefined ? undefined : { keptModels: options.keptModels }),
+      inboxKeeping: options.inboxKeeping ?? (() => INBOX_KEEPING.WHOLE),
+      inboxKeepingKnown: options.inboxKeepingKnown ?? Effect.void,
+      messagesOn: options.messagesOn ?? (() => false),
+      messagesStood: Effect.void,
+      turns: options.turns ?? NO_TURNS,
+      keptWords: options.keptWords ?? keptWordsInMemory(),
+      keptModels: options.keptModels ?? NO_KEPT_MODELS,
+      reader: () => undefined,
+      retryInboxRows: Effect.void,
+      accountSettingsMoved: Effect.void,
+      preferenceWorkspace: NO_PREFERENCE_WORKSPACE,
+      inboxAnswered: inboxAnswers(),
+      pullRequestListings: Effect.succeed(Stream.empty),
+      openedOutside: () => Effect.void,
+      inboxNamed: () => Effect.void,
       modelsWorkspace: options.keysWorkspace ?? SHOWN_KEYS_WORKSPACE,
       held: options.held,
-      keptManagerThreads: options.keptManagerThreads,
       recordProductEvent: () => undefined,
       account,
       accountId,
@@ -1792,21 +1815,18 @@ export function subject(
           ? service.client
           : { ...service.client, ...options.agentClient },
       pullRequests: { ...NO_PULL_REQUESTS, ...options.pullRequests },
-      keptPullRequests: options.keptPullRequests,
       ports: {
         list: () => Effect.succeed({ running: false, ports: [] }),
         shared: () => Effect.succeed({ shared: null }),
         share: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
         unshare: () => Effect.succeed({ shared: null }),
       },
-      ...(options.listed === undefined ? undefined : { listed: options.listed }),
-      ...(options.agentListed === undefined ? undefined : { agentListed: options.agentListed }),
-      ...(options.tasksListed === undefined ? undefined : { tasksListed: options.tasksListed }),
-      ...(options.reaches === undefined ? undefined : { reaches: options.reaches }),
-      ...(options.itemHome === undefined ? undefined : { itemHome: options.itemHome }),
-      ...(options.taskListMoves === undefined
-        ? undefined
-        : { taskListMoves: options.taskListMoves }),
+      listed: options.listed ?? (() => Effect.void),
+      agentListed: options.agentListed ?? (() => undefined),
+      tasksListed: options.tasksListed ?? (() => []),
+      reaches: options.reaches ?? REACHES_ALL,
+      itemHome: options.itemHome ?? (() => undefined),
+      taskListMoves: options.taskListMoves ?? Effect.succeed(Stream.empty),
       coldMarked: () =>
         readableOutside()
           ? (rows) =>

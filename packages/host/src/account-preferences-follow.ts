@@ -311,7 +311,7 @@ export interface PreferenceRows {
 export function holdToldPreferences(
   preferences: Pick<HeldSlice<AccountPreferencesKey>, "hold">,
   rows: PreferenceRows,
-  moved: Effect.Effect<Stream.Stream<void>, never, Scope.Scope> | undefined,
+  moved: Effect.Effect<Stream.Stream<void>, never, Scope.Scope>,
   userId: string,
 ): Effect.Effect<void> {
   return Effect.scoped(
@@ -330,7 +330,7 @@ export function holdToldPreferences(
         ),
       );
 
-      const moves = moved === undefined ? Stream.empty : yield* moved;
+      const moves = yield* moved;
       yield* holdTold;
       yield* Stream.runForEach(moves, () => holdTold);
 
