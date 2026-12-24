@@ -42,7 +42,6 @@ import {
   SANDBOX_OUTCOME,
   SANDBOX_REQUEST_BOUNDS,
   SANDBOX_REQUEST_KIND,
-  SANDBOX_VM_STATE,
   type SandboxAnswer,
   type SandboxOutcome,
   type SandboxRequest,
@@ -109,6 +108,16 @@ import { logStoreFailure } from "../../http/store-failure.js";
 import { AGENT_TAG, ORGANIZATION_TAG } from "../agent-sandbox-open.js";
 import { holdingRunnerIfFree } from "../coder-host/runner-lease.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
+import {
+  hostVmAnswer,
+  isGone,
+  PROVIDER_ANSWER,
+  type ProviderAnswer,
+  SANDBOX_KNOWN,
+  type SandboxState,
+  STORED_HOST_SANDBOX,
+  sandboxState,
+} from "./sandbox-state.js";
 
 const HOST_SANDBOX = {
   POLL: Duration.millis(250),
@@ -307,7 +316,19 @@ function runningOf(row: HostSandboxRow): string {
   return row.session ?? String(row.startedAt.getTime());
 }
 
-function listedOf(row: HostSandboxRow, running: boolean): ListedSandbox {
+const hostState = (row: HostSandboxRow, answer: ProviderAnswer): SandboxState =>
+  sandboxState(answer, STORED_HOST_SANDBOX[row.desiredState]);
+
+const stateAfterRefresh = (
+  read: HostSandboxRow,
+  now: HostSandboxRow,
+  state: SandboxState,
+): SandboxState =>
+  now.desiredState === read.desiredState ? state : hostState(now, PROVIDER_ANSWER.UNREAD);
+
+function listedOf(row: HostSandboxRow, state: SandboxState): ListedSandbox {
+  const running = state.kind === SANDBOX_KNOWN.UP;
+
   return {
     name: row.name,
     status: running ? SANDBOX_STATUS.RUNNING : SANDBOX_STATUS.STOPPED,
@@ -764,14 +785,19 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
       yield* stored(call)(markHostSandboxWanted(name, HOST_SANDBOX_STATE.DELETED));
     });
 
-  const listedPutAway = (row: HostSandboxRow) =>
-    asked(SANDBOX_CALL.GET, row, { kind: SANDBOX_REQUEST_KIND.GET, args: {} }).pipe(
-      Effect.map((read) =>
-        read.state === SANDBOX_VM_STATE.MISSING
-          ? undefined
-          : listedOf(row, read.state === SANDBOX_VM_STATE.RUNNING),
-      ),
-      Effect.catchTag("SandboxUnavailable", () => Effect.succeed(listedOf(row, false))),
+  const stateRead = (call: SandboxCall, row: HostSandboxRow) =>
+    asked(call, row, { kind: SANDBOX_REQUEST_KIND.GET, args: {} }).pipe(
+      Effect.map((read) => ({
+        state: hostState(row, hostVmAnswer(read.state, runningOf(row))),
+        session: read.session,
+      })),
+      Effect.catchTag("SandboxUnavailable", (failure) => {
+        const state = hostState(row, PROVIDER_ANSWER.UNREAD);
+
+        return state.kind === SANDBOX_KNOWN.UNKNOWN
+          ? Effect.fail(failure)
+          : Effect.succeed({ state, session: undefined });
+      }),
     );
 
   const listed = (name: string) =>
@@ -782,24 +808,22 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         return undefined;
       }
 
-      if (row.value.desiredState === HOST_SANDBOX_STATE.STOPPED) {
-        return yield* listedPutAway(row.value);
+      const { state, session } = yield* stateRead(SANDBOX_CALL.GET, row.value);
+
+      if (isGone(state)) return undefined;
+
+      if (
+        state.kind !== SANDBOX_KNOWN.UP ||
+        row.value.desiredState === HOST_SANDBOX_STATE.STOPPED
+      ) {
+        return listedOf(row.value, state);
       }
 
-      const read = yield* asked(SANDBOX_CALL.GET, row.value, {
-        kind: SANDBOX_REQUEST_KIND.GET,
-        args: {},
-      });
-
-      if (read.state === SANDBOX_VM_STATE.MISSING) return undefined;
-
-      if (read.state !== SANDBOX_VM_STATE.RUNNING) return listedOf(row.value, false);
-
-      const now = yield* refreshed(SANDBOX_CALL.GET, row.value, read.session);
+      const now = yield* refreshed(SANDBOX_CALL.GET, row.value, session);
 
       if (Option.isNone(now)) return undefined;
 
-      return listedOf(now.value, now.value.desiredState === HOST_SANDBOX_STATE.RUNNING);
+      return listedOf(now.value, stateAfterRefresh(row.value, now.value, state));
     });
 
   const created = (call: SandboxCall, ask: HostSandboxCreate) =>
@@ -949,19 +973,19 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         return yield* Effect.fail(unavailable(call, SAID.CREATING, true));
       }
 
-      const read = yield* asked(call, row, { kind: SANDBOX_REQUEST_KIND.GET, args: {} });
+      const { state, session } = yield* stateRead(call, row);
 
-      if (read.state === SANDBOX_VM_STATE.MISSING) return Option.none<OpenedSandbox>();
+      if (isGone(state)) return Option.none<OpenedSandbox>();
 
       if (row.desiredState === HOST_SANDBOX_STATE.CREATING) return yield* deletedFirst(call, row);
 
-      if (read.state !== SANDBOX_VM_STATE.RUNNING) return yield* wokenOrGone(call, row);
+      if (state.kind !== SANDBOX_KNOWN.UP) return yield* wokenOrGone(call, row);
 
-      const now = yield* refreshed(call, row, read.session);
+      const now = yield* refreshed(call, row, session);
 
       if (Option.isNone(now)) return yield* deletedFirst(call, row);
 
-      if (now.value.desiredState === HOST_SANDBOX_STATE.RUNNING) {
+      if (stateAfterRefresh(row, now.value, state).kind === SANDBOX_KNOWN.UP) {
         return Option.some(openedOf(now.value));
       }
 

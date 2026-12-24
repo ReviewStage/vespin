@@ -18,7 +18,6 @@ import { RUN_ACTION_PLACE, runActionRunsIn } from "@repo/features/workspace-sand
 import {
   type ListedSandbox,
   SANDBOX_GIT_CREDENTIAL,
-  SANDBOX_STATUS,
   Sandbox,
   type SandboxError,
   type SandboxRegistry,
@@ -47,6 +46,7 @@ import {
   type RepositoryCredential,
 } from "../github-credential.js";
 import { droppedPortProxy, heldPortProxy, sessionRouteLock } from "../held-port-proxy.js";
+import { listedState, SANDBOX_KNOWN } from "../machine/sandbox-state.js";
 import { boxGitCredential } from "../sandbox-git-credential-token.js";
 import { githubSetupRan } from "../sandbox-github-setup.js";
 import { sessionPlacedSandbox } from "../sandbox-placement.js";
@@ -103,14 +103,6 @@ import {
 const TERMINAL_HOME = "/vercel";
 
 const TERMINAL_CREDENTIAL_MODE = 0o600;
-
-const STATE_OF_STATUS = new Map<string | undefined, SandboxState>([
-  [SANDBOX_STATUS.RUNNING, SANDBOX_STATE.RUNNING],
-  [SANDBOX_STATUS.STARTING, SANDBOX_STATE.STARTING],
-  [SANDBOX_STATUS.STOPPING, SANDBOX_STATE.STOPPED],
-  [SANDBOX_STATUS.STOPPED, SANDBOX_STATE.STOPPED],
-  [SANDBOX_STATUS.FAILED, SANDBOX_STATE.STOPPED],
-]);
 
 export const SHELL_REFUSAL = {
   NOT_RUNNING: "not-running",
@@ -215,10 +207,13 @@ function terminalFiles(files: readonly GitHubCredentialFile[]) {
   );
 }
 
-function stateOf(sandbox: ListedSandbox | undefined): SandboxState {
+function wireStateOf(sandbox: ListedSandbox | undefined): SandboxState {
   if (sandbox === undefined) return SANDBOX_STATE.STARTING;
+  const state = listedState(sandbox);
 
-  return STATE_OF_STATUS.get(sandbox.status) ?? SANDBOX_STATE.STOPPED;
+  if (state.kind !== SANDBOX_KNOWN.UP) return SANDBOX_STATE.STOPPED;
+
+  return state.starting ? SANDBOX_STATE.STARTING : SANDBOX_STATE.RUNNING;
 }
 
 const PreviewRecordJson = Schema.fromJsonString(Schema.Struct({ port: Schema.Int }));
@@ -466,7 +461,7 @@ function agentSandboxOver(
   const standing = (sessionId: string) =>
     Effect.gen(function* () {
       const sandbox = yield* Effect.provideContext(agentSandboxOf(api, sessionId), context);
-      const listed = stateOf(sandbox);
+      const listed = wireStateOf(sandbox);
 
       const state =
         listed === SANDBOX_STATE.RUNNING &&
@@ -500,7 +495,7 @@ function agentSandboxOver(
       );
 
       if (opened === undefined) return SANDBOX_STATE.STARTING;
-      const woken = stateOf(opened.sandbox);
+      const woken = wireStateOf(opened.sandbox);
 
       if (woken === SANDBOX_STATE.RUNNING) {
         yield* afterResponse(
