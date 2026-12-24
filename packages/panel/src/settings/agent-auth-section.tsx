@@ -121,11 +121,11 @@ import { type InlineRename, type RenameWrite, useInlineRename } from "@repo/ui/u
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Option } from "effect";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePreferencesWorkspace } from "../account-choices.js";
 import { actMutation } from "../act-mutations.js";
 import { appPlatform } from "../app-platform.js";
-import { useConfirmAct } from "../confirm-act.js";
+import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { ActionMenu, type MenuAction, type MenuEntry } from "../desktop/action-menu.js";
 import { useRowDrag } from "../desktop/use-row-drag.js";
@@ -199,8 +199,6 @@ const CREDENTIAL_ROW_SKELETON: SettingsRowSkeletonLayout = {
 };
 
 const WORDS = CREDENTIAL_WORDS;
-
-const ACCEPTED_KEY: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
 
 const PLAN_DISCONNECT_REFUSED = {
   [PROVIDER_KEY_PROVIDER.ANTHROPIC]: {
@@ -748,42 +746,35 @@ function usePlanRemoval(
   onUnconfirmed: (unconfirmed: boolean) => void,
   surroundings?: ConfirmSurroundings,
 ): DialogConfirm {
-  const keyRemoving = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_REMOVE));
+  const { mutateAsync: sendRemoval, ...removing } = useMutation(
+    actMutation(ACT_KIND.PROVIDER_KEYS_REMOVE),
+  );
+
   const refused = PLAN_DISCONNECT_REFUSED[provider];
   const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_REMOVE);
-  const { mutateAsync: removeAtOnce } = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_REMOVE));
   const workspaceId = useKeysWorkspace();
 
-  const disconnect = useCallback((): Promise<ActionResult> => {
-    const removal = { provider, kind: plan.kind, subscriptionId: plan.id, workspaceId };
+  const answered = (answer: NonNullable<typeof removing.data>): ActionResult =>
+    "failure" in answer ? refused : ANSWER_ACCEPTED;
 
-    void removeAtOnce(removal)
-      .catch(() => undefined)
-      .then((answer): ActionResult => {
-        if (answer === undefined || "failure" in answer) return refused;
-        onUnconfirmed(answer.revocationUnconfirmed === true);
+  const removalAct = useConfirmAct(
+    removing,
+    {
+      send: () => sendRemoval({ provider, kind: plan.kind, subscriptionId: plan.id, workspaceId }),
+      answered,
+      failed: () => refused,
+    },
+    {
+      answered: (sent) => {
+        if (sent === undefined) return refused;
 
-        return ACCEPTED_KEY;
-      })
-      .then(refusalToast);
+        if (!("failure" in sent)) onUnconfirmed(sent.revocationUnconfirmed === true);
 
-    return Promise.resolve(ACCEPTED_KEY);
-  }, [
-    onUnconfirmed,
-    provider,
-    plan.kind,
-    plan.id,
-    workspaceId,
-    refused,
-    refusalToast,
-    removeAtOnce,
-  ]);
-
-  const removalAct = useConfirmAct(keyRemoving, {
-    send: disconnect,
-    answered: (removed): ActionResult => ("failure" in removed ? refused : ACCEPTED_KEY),
-    failed: () => refused,
-  });
+        return answered(sent);
+      },
+      said: refusalToast,
+    },
+  );
 
   return useConfirmDialog(
     removalAct,
@@ -797,35 +788,34 @@ function useKeyRemoval(
   key: ProviderKeySummary,
   surroundings?: ConfirmSurroundings,
 ): DialogConfirm {
-  const keyRemoving = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_REMOVE));
+  const { mutateAsync: sendRemoval, ...removing } = useMutation(
+    actMutation(ACT_KIND.PROVIDER_KEYS_REMOVE),
+  );
+
   const keyId = key.id;
   const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_REMOVE);
-  const { mutateAsync: removeAtOnce } = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_REMOVE));
   const workspaceId = useKeysWorkspace();
 
-  const remove = useCallback((): Promise<ActionResult> => {
-    const removal = {
-      provider,
-      workspaceId,
-      ...(keyId === undefined ? undefined : { subscriptionId: keyId }),
-    };
+  const answered = (answer: NonNullable<typeof removing.data>): ActionResult =>
+    "failure" in answer ? KEY_REMOVE_REFUSED : ANSWER_ACCEPTED;
 
-    void removeAtOnce(removal)
-      .catch(() => undefined)
-      .then(
-        (answer): ActionResult =>
-          answer === undefined || "failure" in answer ? KEY_REMOVE_REFUSED : ACCEPTED_KEY,
-      )
-      .then(refusalToast);
-
-    return Promise.resolve(ACCEPTED_KEY);
-  }, [provider, keyId, workspaceId, refusalToast, removeAtOnce]);
-
-  const removalAct = useConfirmAct(keyRemoving, {
-    send: remove,
-    answered: (answer): ActionResult => ("failure" in answer ? KEY_REMOVE_REFUSED : ACCEPTED_KEY),
-    failed: () => KEY_REMOVE_REFUSED,
-  });
+  const removalAct = useConfirmAct(
+    removing,
+    {
+      send: () =>
+        sendRemoval({
+          provider,
+          workspaceId,
+          ...(keyId === undefined ? undefined : { subscriptionId: keyId }),
+        }),
+      answered,
+      failed: () => KEY_REMOVE_REFUSED,
+    },
+    {
+      answered: (sent) => (sent === undefined ? KEY_REMOVE_REFUSED : answered(sent)),
+      said: refusalToast,
+    },
+  );
 
   return useConfirmDialog(
     removalAct,
