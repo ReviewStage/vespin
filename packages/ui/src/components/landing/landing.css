@@ -1250,6 +1250,7 @@
   }
 
   .ui-landing-delegation-agent {
+    --ui-landing-delegation-place: 0;
     --ui-landing-delegation-late: calc(
       var(--ui-landing-delegation-place) *
       var(--ui-landing-delegation-stagger)
@@ -1263,6 +1264,14 @@
     align-items: center;
     gap: calc(14 * var(--ui-landing-delegation-u));
     transform: translateX(-50%);
+  }
+
+  .ui-landing-delegation-agent:nth-child(2) {
+    --ui-landing-delegation-place: 1;
+  }
+
+  .ui-landing-delegation-agent:nth-child(3) {
+    --ui-landing-delegation-place: 2;
   }
 
   .ui-landing-delegation-node,

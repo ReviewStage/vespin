@@ -1,5 +1,4 @@
 import { useRef } from "react";
-import { cssCustomProperties } from "../../css.js";
 import { ArrowUpIcon } from "../../icons/lucide-glyphs.js";
 import { MARK_PROVIDER, type MarkProvider, ProviderMark } from "../../marks/provider-mark.js";
 import { MANAGER_FACE_SIZE } from "../manager-face/manager-face.js";
@@ -38,18 +37,9 @@ const LABEL = `The prompt “${PROMPT}” brings up a team of three: ${TEAMMATES
   ({ manager }) => TEAM[manager].name,
 ).join(", ")}`;
 
-function TeammateNode({
-  teammate: { manager, tools },
-  place,
-}: {
-  teammate: Teammate;
-  place: number;
-}): React.JSX.Element {
+function TeammateNode({ teammate: { manager, tools } }: { teammate: Teammate }): React.JSX.Element {
   return (
-    <div
-      className="ui-landing-delegation-agent"
-      style={cssCustomProperties({ "--ui-landing-delegation-place": String(place) })}
-    >
+    <div className="ui-landing-delegation-agent">
       <div className="ui-landing-delegation-node">
         <ManagerMark manager={manager} size={MANAGER_FACE_SIZE.FILL} />
         <span className="ui-landing-delegation-dot" />
@@ -103,9 +93,11 @@ export function LandingDelegation(): React.JSX.Element {
             <ArrowUpIcon />
           </span>
         </div>
-        {TEAMMATES.map((teammate, place) => (
-          <TeammateNode key={teammate.manager} teammate={teammate} place={place} />
-        ))}
+        <div className="ui-landing-delegation-team">
+          {TEAMMATES.map((teammate) => (
+            <TeammateNode key={teammate.manager} teammate={teammate} />
+          ))}
+        </div>
       </div>
     </div>
   );
