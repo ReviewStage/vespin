@@ -2142,6 +2142,15 @@ importers:
       '@noble/hashes':
         specifier: 2.5.1
         version: 2.5.1
+      '@orpc/contract':
+        specifier: 'catalog:'
+        version: 2.0.0-beta.44
+      '@orpc/experimental-effect':
+        specifier: 'catalog:'
+        version: 2.0.0-beta.44(crossws@0.4.12)(effect@4.0.4)
+      '@orpc/openapi':
+        specifier: 'catalog:'
+        version: 2.0.0-beta.44(crossws@0.4.12)
       ai:
         specifier: 'catalog:'
         version: 7.1.7(zod@4.6.7)
@@ -21641,7 +21650,7 @@ snapshots:
       '@babel/plugin-transform-unicode-regex': 7.29.7(@babel/core@7.29.7)
       '@babel/preset-typescript': 7.29.7(@babel/core@7.29.7)
       '@babel/traverse': 7.29.13
-      '@babel/types': 7.29.11
+      '@babel/types': 7.29.20
       '@jridgewell/remapping': 2.3.5
       '@react-native/metro-config': 0.88.1(@babel/core@7.29.7)
       convert-source-map: 2.0.0

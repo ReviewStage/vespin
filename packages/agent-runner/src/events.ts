@@ -1,7 +1,14 @@
-import { isWireArray, WireValueSchema } from "@repo/wire";
+import {
+  HTTP_STATUS,
+  isWireArray,
+  type RunnerHandshake,
+  RunnerProtocolRefusalSchema,
+  WireValueSchema,
+} from "@repo/wire";
 import {
   Cause,
   Data,
+  Deferred,
   Duration,
   Effect,
   Fiber,
@@ -39,6 +46,7 @@ const BATCH_REFUSED_STATUS = new Set([400, 413]);
 export class EventsUndelivered extends Data.TaggedError("EventsUndelivered")<{
   readonly transient: boolean;
   readonly batchRefused?: boolean;
+  readonly protocolRefused?: boolean;
   readonly detail: string;
 }> {}
 
@@ -48,6 +56,7 @@ interface SinkOptions {
   readonly firstSequence: number;
   readonly secrets: readonly Redacted.Redacted[];
   readonly picturesUrl?: string | undefined;
+  readonly handshake: RunnerHandshake;
 }
 
 export interface EventSink {
@@ -179,8 +188,10 @@ const redacted = Effect.fnUntraced(function* (
   return Object.fromEntries(walked);
 });
 
-function bodyOf(events: readonly string[]): string {
-  return `{"events":[${events.join(",")}]}`;
+const HEARTBEAT_BODY = JSON.stringify({ events: [] });
+
+function bodyOf(handshake: RunnerHandshake, events: readonly string[]): string {
+  return `{"handshake":${JSON.stringify(handshake)},"events":[${events.join(",")}]}`;
 }
 
 interface FirstBody {
@@ -189,13 +200,14 @@ interface FirstBody {
 }
 
 const firstBodyWithin = Effect.fnUntraced(function* (
+  handshake: RunnerHandshake,
   events: readonly RunnerEvent[],
   secrets: readonly Redacted.Redacted[],
   keep: KeepPicture,
   maxBytes: number,
 ): Effect.fn.Return<FirstBody> {
   const held: string[] = [];
-  let bytes = Buffer.byteLength(bodyOf([]));
+  let bytes = Buffer.byteLength(bodyOf(handshake, []));
 
   for (const event of events) {
     const text = yield* eventText(event, secrets, keep);
@@ -206,7 +218,7 @@ const firstBodyWithin = Effect.fnUntraced(function* (
     bytes += size;
   }
 
-  return { body: bodyOf(held), count: held.length };
+  return { body: bodyOf(handshake, held), count: held.length };
 });
 
 const eventText = Effect.fnUntraced(function* (
@@ -285,6 +297,8 @@ function batchKeeper(client: HttpClient.HttpClient, options: SinkOptions): KeepP
   };
 }
 
+const decodeProtocolRefusal = Schema.decodeUnknownOption(RunnerProtocolRefusalSchema);
+
 function postOnce(
   client: HttpClient.HttpClient,
   options: SinkOptions,
@@ -302,14 +316,30 @@ function postOnce(
     ),
     Effect.flatMap((response) => {
       if (response.status >= 200 && response.status < 300) return Effect.void;
-      const transient = transientStatus(response.status);
 
-      return Effect.fail(
-        new EventsUndelivered({
-          transient,
-          batchRefused: BATCH_REFUSED_STATUS.has(response.status),
-          detail: `The service answered ${response.status}`,
-        }),
+      const unanswered = new EventsUndelivered({
+        transient: transientStatus(response.status),
+        batchRefused: BATCH_REFUSED_STATUS.has(response.status),
+        detail: `The service answered ${response.status}`,
+      });
+
+      if (response.status !== HTTP_STATUS.UPGRADE_REQUIRED) return Effect.fail(unanswered);
+
+      return response.json.pipe(
+        Effect.mapError(() => unanswered),
+        Effect.flatMap((body) =>
+          Effect.fail(
+            Option.match(decodeProtocolRefusal(body), {
+              onNone: () => unanswered,
+              onSome: ({ protocolRefused }) =>
+                new EventsUndelivered({
+                  transient: false,
+                  protocolRefused: true,
+                  detail: protocolRefused,
+                }),
+            }),
+          ),
+        ),
       );
     }),
   );
@@ -328,6 +358,21 @@ const postBatch = Effect.fn("agent-runner/postBatch")(function* (
   );
 });
 
+export const attachRunner = Effect.fn("agent-runner/attachRunner")(function* (
+  options: SinkOptions,
+  refused: Deferred.Deferred<string>,
+) {
+  const client = yield* HttpClient.HttpClient;
+
+  yield* postBatch(client, options, bodyOf(options.handshake, [])).pipe(
+    Effect.catch((undelivered) =>
+      undelivered.protocolRefused === true
+        ? Deferred.succeed(refused, undelivered.detail)
+        : Effect.logWarning(`agent-runner: the handshake was not taken: ${undelivered.detail}`),
+    ),
+  );
+});
+
 export const openEventSink = Effect.fn("agent-runner/openEventSink")(function* (
   options: SinkOptions,
 ): Effect.fn.Return<EventSink, never, HttpClient.HttpClient | Scope.Scope> {
@@ -343,6 +388,7 @@ export const openEventSink = Effect.fn("agent-runner/openEventSink")(function* (
 
       while (left.length > 0) {
         const { body, count } = yield* firstBodyWithin(
+          options.handshake,
           left,
           secrets,
           keep,
@@ -368,7 +414,7 @@ export const openEventSink = Effect.fn("agent-runner/openEventSink")(function* (
 
   const heartbeat = yield* Effect.forkScoped(
     Effect.schedule(
-      Effect.ignore(Effect.suspend(() => postOnce(client, options, bodyOf([])))),
+      Effect.ignore(Effect.suspend(() => postOnce(client, options, HEARTBEAT_BODY))),
       Schedule.spaced(Duration.millis(RUNNER_HEARTBEAT.EVERY_MS)),
     ),
   );

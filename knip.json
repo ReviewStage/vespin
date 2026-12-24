@@ -112,6 +112,9 @@
     "tools/bench": {
       "entry": [
         "bench.ts",
+        "first-sync/main-process.ts",
+        "first-sync/page/main.ts",
+        "first-sync/service.ts",
         "host-bench.ts",
         "host-worker.ts",
         "host-load-run.ts",

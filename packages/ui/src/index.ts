@@ -450,6 +450,8 @@ export * from "./components/selection/selection-region.js";
 
 export * from "./components/selection/selection-toolbar.js";
 
+export * from "./components/separator/separator.js";
+
 export * from "./components/session-line/session-line.js";
 
 export * from "./components/settings-dialog/settings-dialog.js";
