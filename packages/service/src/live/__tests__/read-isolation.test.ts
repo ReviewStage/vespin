@@ -1,4 +1,4 @@
-import { expect, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import {
   notePullRequestsMoved,
@@ -15,6 +15,7 @@ import {
 } from "@repo/database/testing";
 import { ACCOUNT_INBOX_OUTSIDE } from "@repo/features/account-inbox-wire";
 import { TRANSCRIPT_HEAD } from "@repo/features/agent-transcript-live";
+import { MEDIA_COMMENTS_READ, TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
 import { LIVE_MODE, LIVE_PARAM } from "@repo/features/live-read";
 import {
   INBOX_RECENT,
@@ -69,11 +70,13 @@ const ANSWERED: ReadonlySet<number> = new Set([
 const idsOf = (tenant: TestTenant) => [
   tenant.taskId,
   tenant.settledTaskId,
+  tenant.closedTaskId,
   tenant.agentId,
   tenant.managerId,
   tenant.automationId,
   tenant.itemId,
   tenant.pictureId,
+  tenant.closedFileId,
   tenant.taskPageId,
   tenant.agentPageId,
 ];
@@ -87,7 +90,7 @@ const ARGUMENTS = new Map<string, (tenant: TestTenant) => readonly string[]>([
   ["root", (tenant) => [tenant.chatId]],
   ["device", (tenant) => [tenant.deviceId]],
   ["page", (tenant) => [tenant.taskPageId]],
-  ["media", (tenant) => [tenant.pictureId]],
+  ["media", (tenant) => [tenant.pictureId, tenant.closedFileId]],
   ["number", () => [String(TENANT_PULL_REQUEST)]],
   ["query", () => [TENANT_SEARCH_WORD]],
   ["kind", () => Object.values(THREAD_KEY)],
@@ -329,5 +332,30 @@ it.layer(SEEDED)("a live read asked by a member of tenant one", (it) => {
       expect(text).toContain("SAVED_SECRET");
       expect(text).not.toContain(secretValueOf(two));
     }),
+  );
+
+  it.effect(
+    "a comment on a task's file is read by whoever opens the task, and by no other member of its workspace",
+    () =>
+      Effect.gen(function* () {
+        const { two } = yield* Tenants;
+        const comment = `${two.mark} closed comment`;
+
+        for (const [name, asked] of [
+          [MEDIA_COMMENTS_READ.name, { id: two.closedFileId }],
+          [TASK_COMMENTS_READ.name, { id: two.closedTaskId, media: two.closedFileId }],
+        ] as const) {
+          const read = READS.find((each) => each.name === name) ?? assert.fail(name);
+
+          for (const poll of [{}, { [LIVE_POLL.SYNC]: "" }]) {
+            const opened = yield* ask(read, two.userId, { ...asked, ...poll });
+            const shut = yield* ask(read, two.teammateId, { ...asked, ...poll });
+
+            expect(opened.text).toContain(comment);
+            expect(shut.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
+            expect(shut.text).not.toContain(two.mark);
+          }
+        }
+      }),
   );
 });

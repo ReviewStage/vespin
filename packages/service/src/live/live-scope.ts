@@ -2,21 +2,27 @@ import { type LiveStatement, liveStatementOf } from "@repo/database/core/live-st
 import { Database, queryBuilder } from "@repo/database/core/query";
 import {
   agentScope,
+  attachmentScope,
   automationScope,
   itemScope,
+  pageScope,
   taskScope,
   workspaceScope,
 } from "@repo/database/core/scope";
 import { agentTable } from "@repo/database/schemas/agent";
+import { attachment } from "@repo/database/schemas/attachment";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { task } from "@repo/database/schemas/task";
+import { taskPageVersion } from "@repo/database/schemas/task-page";
 import type { SyncTable } from "@repo/database/sync/sync-table";
 import {
   agentSync,
+  attachmentSync,
   automationSync,
   inboxItemSync,
   managerMemberSync,
   memberSync,
+  taskPageVersionSync,
   taskSync,
 } from "@repo/database/sync/tables";
 import type { Viewer } from "@repo/wire";
@@ -111,6 +117,30 @@ export const LIVE_SCOPE = {
       moved.keys(inboxItemSync, inboxItem.id).includes(id) ||
       moved.keys(agentSync, agentTable.id).length > 0 ||
       moved.keys(taskSync, task.id).length > 0,
+  },
+  PAGE: {
+    rows: [taskPageVersionSync, agentSync, taskSync],
+    admission: TASK_ADMISSION_TABLES,
+    reached: (viewer, id) =>
+      exists(
+        queryBuilder
+          .select(ONE)
+          .from(taskPageVersion)
+          .where(and(eq(taskPageVersion.pageId, id), pageScope(viewer))),
+      ),
+    mayLose: () => true,
+  },
+  ATTACHMENT: {
+    rows: [attachmentSync, inboxItemSync, agentSync, taskSync],
+    admission: TASK_ADMISSION_TABLES,
+    reached: (viewer, id) =>
+      exists(
+        queryBuilder
+          .select(ONE)
+          .from(attachment)
+          .where(and(eq(attachment.id, id), attachmentScope(viewer))),
+      ),
+    mayLose: () => true,
   },
   TASKS: {
     rows: [taskSync, agentSync],
