@@ -79,6 +79,31 @@ export type LaunchLiveActivity = (typeof LAUNCH_LIVE_ACTIVITY)[keyof typeof LAUN
 
 export type LaunchSentryTest = (typeof LAUNCH_SENTRY_TEST)[keyof typeof LAUNCH_SENTRY_TEST];
 
+export interface FixtureScenario {
+  readonly updateNeeded: boolean;
+  readonly machineAsk: boolean;
+  readonly setupOwed: boolean;
+  readonly emptyTasks: boolean;
+  readonly noChiefOfStaff: boolean;
+  readonly dueReminder: boolean;
+  readonly pullRequestChips: boolean;
+  readonly landThreads: boolean;
+  readonly landManagerChat: boolean;
+  readonly longLists: boolean;
+  readonly landRows: boolean;
+  readonly flipMarks: boolean;
+  readonly inboxStored: boolean;
+  readonly inboxLate: boolean;
+  readonly queuedAnswers: boolean;
+  readonly unsentSends: boolean;
+  readonly holdTasksRead: boolean;
+  readonly resetCredits: boolean;
+  readonly descriptionDiagram: boolean;
+  readonly refusesWrites: boolean;
+  readonly mediaOrigin: string | undefined;
+  readonly streamTurn: number | undefined;
+}
+
 const STUB_AUTH_SERVER = "stub";
 
 function buildReleased(): boolean {
@@ -171,75 +196,8 @@ export function launchLiveActivity(): LaunchLiveActivity | undefined {
   return launchSaysTrue(LAUNCH_ARGUMENT.LIVE_ACTIVITY) ? LAUNCH_LIVE_ACTIVITY.WORKING : undefined;
 }
 
-export function launchMachineAsk(): boolean {
-  return launchSaysTrue(LAUNCH_ARGUMENT.MACHINE_ASK);
-}
-
-export function launchSetupOwed(): boolean {
-  return launchSaysTrue(LAUNCH_ARGUMENT.SETUP_OWED);
-}
-
-export function launchInboxStored(): boolean {
-  return (
-    launchFixtureProfile() !== undefined &&
-    (launchSaysTrue(LAUNCH_ARGUMENT.INBOX_STORED) || launchInboxLate())
-  );
-}
-
-export function launchInboxLate(): boolean {
-  return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.INBOX_LATE);
-}
-
-export function launchUnsentSends(): boolean {
-  return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.UNSENT_SENDS);
-}
-
-export function launchEmptyTasks(): boolean {
-  return launchSaysTrue(LAUNCH_ARGUMENT.EMPTY_TASKS);
-}
-
-export function launchNoChiefOfStaff(): boolean {
-  return launchSaysTrue(LAUNCH_ARGUMENT.NO_CHIEF_OF_STAFF);
-}
-
-export function launchPullRequestChips(): boolean {
-  return launchSaysTrue(LAUNCH_ARGUMENT.PULL_REQUEST_CHIPS);
-}
-
-export function launchDueReminder(): boolean {
-  return launchSaysTrue(LAUNCH_ARGUMENT.DUE_REMINDER);
-}
-
-export function launchLandThreads(): boolean {
-  return launchSaysTrue(LAUNCH_ARGUMENT.LAND_THREADS);
-}
-
-export function launchLongLists(): boolean {
-  return launchSaysTrue(LAUNCH_ARGUMENT.LONG_LISTS);
-}
-
-export function launchLandManagerChat(): boolean {
-  return launchSaysTrue(LAUNCH_ARGUMENT.LAND_MANAGER_CHAT);
-}
-
-export function launchLandRows(): boolean {
-  return launchSaysTrue(LAUNCH_ARGUMENT.LAND_ROWS);
-}
-
-export function launchFlipMarks(): boolean {
-  return launchSaysTrue(LAUNCH_ARGUMENT.FLIP_MARKS);
-}
-
 export function launchHoldsTasksRead(): boolean {
   return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.HOLD_TASKS_READ);
-}
-
-export function launchResetCredits(): boolean {
-  return launchSaysTrue(LAUNCH_ARGUMENT.RESET_CREDITS);
-}
-
-export function launchDescriptionDiagram(): boolean {
-  return launchSaysTrue(LAUNCH_ARGUMENT.DESCRIPTION_DIAGRAM);
 }
 
 export function launchBusyAccount(): boolean {
@@ -253,10 +211,6 @@ export function launchBusyRender(): number | undefined {
   return launchFixtureProfile() !== undefined && Number.isInteger(ms) && ms > 0 ? ms : undefined;
 }
 
-export function launchUpdateNeeded(): boolean {
-  return launchSaysTrue(LAUNCH_ARGUMENT.UPDATE_NEEDED);
-}
-
 export function launchPillField(): boolean {
   return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.PILL_FIELD);
 }
@@ -267,10 +221,6 @@ export function launchSwipeCard(): boolean {
 
 export function launchCatchUp(): boolean {
   return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.CATCH_UP);
-}
-
-export function launchQueuedAnswers(): boolean {
-  return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.QUEUED_ANSWERS);
 }
 
 export function launchStreamTurn(): number | undefined {
@@ -300,10 +250,6 @@ export function launchShareTo(): string | undefined {
   return Predicate.isString(named) && named !== "" ? named : undefined;
 }
 
-export function launchRefusesWrites(): boolean {
-  return launchSaysTrue(LAUNCH_ARGUMENT.REFUSE_WRITES);
-}
-
 function launchLoopbackOrigin(name: LaunchArgument): string | undefined {
   const named: unknown = LAUNCH[name];
 
@@ -314,12 +260,38 @@ function launchLoopbackOrigin(name: LaunchArgument): string | undefined {
   return loopback && url.protocol === "http:" ? url.origin : undefined;
 }
 
-export function launchMediaOrigin(): string | undefined {
-  return launchLoopbackOrigin(LAUNCH_ARGUMENT.MEDIA_ORIGIN);
-}
-
 export function launchBusyAccountOrigin(): string | undefined {
   return launchLoopbackOrigin(LAUNCH_ARGUMENT.BUSY_ACCOUNT_ORIGIN);
+}
+
+export function launchFixtureScenario(): FixtureScenario {
+  const onFixture = launchFixtureProfile() !== undefined;
+  const inboxLate = onFixture && launchSaysTrue(LAUNCH_ARGUMENT.INBOX_LATE);
+
+  return {
+    updateNeeded: launchSaysTrue(LAUNCH_ARGUMENT.UPDATE_NEEDED),
+    machineAsk: launchSaysTrue(LAUNCH_ARGUMENT.MACHINE_ASK),
+    setupOwed: launchSaysTrue(LAUNCH_ARGUMENT.SETUP_OWED),
+    emptyTasks: launchSaysTrue(LAUNCH_ARGUMENT.EMPTY_TASKS),
+    noChiefOfStaff: launchSaysTrue(LAUNCH_ARGUMENT.NO_CHIEF_OF_STAFF),
+    dueReminder: launchSaysTrue(LAUNCH_ARGUMENT.DUE_REMINDER),
+    pullRequestChips: launchSaysTrue(LAUNCH_ARGUMENT.PULL_REQUEST_CHIPS),
+    landThreads: launchSaysTrue(LAUNCH_ARGUMENT.LAND_THREADS),
+    landManagerChat: launchSaysTrue(LAUNCH_ARGUMENT.LAND_MANAGER_CHAT),
+    longLists: launchSaysTrue(LAUNCH_ARGUMENT.LONG_LISTS),
+    landRows: launchSaysTrue(LAUNCH_ARGUMENT.LAND_ROWS),
+    flipMarks: launchSaysTrue(LAUNCH_ARGUMENT.FLIP_MARKS),
+    inboxStored: inboxLate || (onFixture && launchSaysTrue(LAUNCH_ARGUMENT.INBOX_STORED)),
+    inboxLate,
+    queuedAnswers: onFixture && launchSaysTrue(LAUNCH_ARGUMENT.QUEUED_ANSWERS),
+    unsentSends: onFixture && launchSaysTrue(LAUNCH_ARGUMENT.UNSENT_SENDS),
+    holdTasksRead: launchHoldsTasksRead(),
+    resetCredits: launchSaysTrue(LAUNCH_ARGUMENT.RESET_CREDITS),
+    descriptionDiagram: launchSaysTrue(LAUNCH_ARGUMENT.DESCRIPTION_DIAGRAM),
+    refusesWrites: launchSaysTrue(LAUNCH_ARGUMENT.REFUSE_WRITES),
+    mediaOrigin: launchLoopbackOrigin(LAUNCH_ARGUMENT.MEDIA_ORIGIN),
+    streamTurn: launchStreamTurn(),
+  };
 }
 
 export function launchSentryTest(): LaunchSentryTest | undefined {

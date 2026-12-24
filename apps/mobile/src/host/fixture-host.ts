@@ -132,6 +132,7 @@ import { SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
 import { keepIdentity } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Predicate, Struct } from "effect";
+import type { FixtureScenario } from "./launch-arguments.js";
 
 const FIXTURE_WORKSPACE_IDS: readonly string[] = [FIXTURE_IDS.WORKSPACE];
 
@@ -887,46 +888,34 @@ function withQueuedAnswers(held: AppStateSnapshot, queuedAnswers: boolean): AppS
 
 export function stageFixture(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
-  updateNeeded = false,
-  machineAsk = false,
-  setupOwed = false,
-  resetCredits = false,
-  dueReminder = false,
-  longLists = false,
-  descriptionDiagram = false,
-  pullRequestChips = false,
-  emptyTasks = false,
-  noChiefOfStaff = false,
-  queuedAnswers = false,
-  unsentSends = false,
-  inboxStored = false,
+  scenario: Partial<FixtureScenario> = {},
 ): void {
-  if (pullRequestChips) PULL_REQUEST_CHIPS.add(state);
+  if (scenario.pullRequestChips) PULL_REQUEST_CHIPS.add(state);
 
-  if (inboxStored) INBOX_STORED.add(state);
+  if (scenario.inboxStored) INBOX_STORED.add(state);
 
-  if (queuedAnswers) QUEUED_ANSWERS.add(state);
+  if (scenario.queuedAnswers) QUEUED_ANSWERS.add(state);
 
-  if (emptyTasks) EMPTY_TASKS.add(state);
+  if (scenario.emptyTasks) EMPTY_TASKS.add(state);
 
-  if (noChiefOfStaff) NO_CHIEF_OF_STAFF.add(state);
+  if (scenario.noChiefOfStaff) NO_CHIEF_OF_STAFF.add(state);
 
-  if (unsentSends) UNSENT_SENDS.add(state);
+  if (scenario.unsentSends) UNSENT_SENDS.add(state);
 
-  if (dueReminder && !THREAD_REMINDERS.has(state)) {
+  if (scenario.dueReminder && !THREAD_REMINDERS.has(state)) {
     THREAD_REMINDERS.set(state, dueThreadReminders());
     LATER.set(state, dueLaterKept(LATER.get(state) ?? FIXTURE_LATER));
   }
 
-  if (machineAsk) MACHINE_ASKED.add(state);
+  if (scenario.machineAsk) MACHINE_ASKED.add(state);
 
-  if (setupOwed) SETUP_OWED.add(state);
+  if (scenario.setupOwed) SETUP_OWED.add(state);
 
-  if (resetCredits) RESET_CREDITS.add(state);
+  if (scenario.resetCredits) RESET_CREDITS.add(state);
 
-  if (longLists) LONG_LISTS.add(state);
+  if (scenario.longLists) LONG_LISTS.add(state);
 
-  if (descriptionDiagram) DESCRIPTION_DIAGRAM.add(state);
+  if (scenario.descriptionDiagram) DESCRIPTION_DIAGRAM.add(state);
 
   const snapshot = state.snapshot();
 
@@ -1022,7 +1011,7 @@ export function stageFixture(
       QUEUED_ANSWERS.has(state),
     ),
     tasks: heldTasksView(listed.tasks, reading),
-    network: stagedNetwork(held, updateNeeded),
+    network: stagedNetwork(held, scenario.updateNeeded === true),
     [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, RESET_CREDITS.has(state)),
     [LIVE_READ.WORKSPACE_BILLING]: stagedBilling(inbox),
   };
@@ -1826,10 +1815,10 @@ export function fixtureActs(
   acts: ActPortClient,
   profile: RunProfile,
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
-  refusesWrites = false,
-  mediaOrigin?: string,
-  streamEvery?: number | undefined,
+  scenario: Partial<FixtureScenario>,
 ): ActPortClient {
+  const { refusesWrites = false, mediaOrigin, streamTurn: streamEvery } = scenario;
+
   return new Proxy(acts, {
     get(target, kind) {
       const sent = memberAt<unknown>(target, kind);
