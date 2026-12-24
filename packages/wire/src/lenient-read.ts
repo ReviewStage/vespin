@@ -11,7 +11,7 @@ import {
 
 const READ_MARK = "vespin/read";
 
-type ReadMark =
+export type ReadMark =
   | {
       readonly tolerant: true;
       readonly inner: SchemaAST.AST | undefined;
@@ -23,7 +23,7 @@ const ITEM_KIND_MARK = "vespin/itemKind";
 
 export type ReadSetPath = string;
 
-function readMark(ast: SchemaAST.AST): ReadMark | undefined {
+export function readMark(ast: SchemaAST.AST): ReadMark | undefined {
   const mark = ast.annotations?.[READ_MARK];
 
   if (!Predicate.isObject(mark) || !Predicate.hasProperty(mark, "tolerant")) return undefined;

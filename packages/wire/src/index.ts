@@ -55,8 +55,10 @@ export {
   literalsOrNullReadingUnknown,
   literalsReadingUnknown,
   optionalReadingUnknown,
+  type ReadMark,
   type ReadSetPath,
   readingUnknownAs,
+  readMark,
   strictReadSets,
 } from "./lenient-read.js";
 
