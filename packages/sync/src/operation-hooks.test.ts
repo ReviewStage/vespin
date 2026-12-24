@@ -311,3 +311,25 @@ test("a query asked with no input is read, whether or not it declares one", asyn
   assert.deepEqual(heard, [pending, ready, pending, ready]);
   assert.deepEqual(asked, [undefined, undefined]);
 });
+
+test("a query whose stream closes before it answers fails, and one that answered stays ready", async () => {
+  const { replica, settle } = await staged();
+  const ends: QueryState<Note>[] = [];
+
+  for (const live of [Stream.empty, Stream.succeed({ notes: [TRIAGE] })]) {
+    const stop = subscribeQuery({ ...replica, live: () => live }, LIST, FOLDER, (state) => {
+      ends.push(state);
+    });
+
+    await settle();
+    stop();
+  }
+
+  assert.deepEqual(
+    [...new Set(ends)].filter(({ status }) => status !== QUERY_STATUS.PENDING),
+    [
+      { status: QUERY_STATUS.FAILED, data: undefined },
+      { status: QUERY_STATUS.READY, data: [TRIAGE] },
+    ],
+  );
+});

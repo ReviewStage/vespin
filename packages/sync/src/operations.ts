@@ -197,6 +197,11 @@ function followed<Input, Output, Row extends object, Change, Failure extends Tra
           yield* draw;
         }),
       ),
+      Effect.andThen(
+        Effect.sync(() => {
+          if (status === QUERY_STATUS.PENDING) moved(UNREAD);
+        }),
+      ),
       Effect.catch(() =>
         Effect.suspend(() => {
           if (status === QUERY_STATUS.PENDING) {
