@@ -1,6 +1,6 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
-import { expect, it, vi } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { getOpenAPIMeta } from "@orpc/openapi";
 import type { TestTenant } from "@repo/database/testing";
 import { hostedContract } from "@repo/features/contract";
@@ -299,8 +299,6 @@ const provesIsolation = (procedure: Procedure) =>
   });
 
 function register(procedures: readonly Procedure[]) {
-  vi.stubEnv("BETTER_AUTH_SECRET", "isolation-test-secret-with-enough-length");
-
   it.layer(isolationTenants, { excludeTestServices: true })(
     "a member of tenant one naming tenant two's rows",
     (it) => {
