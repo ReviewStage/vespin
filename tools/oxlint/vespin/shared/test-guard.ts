@@ -4,6 +4,8 @@ import { repositoryPathOf } from "./repository-path.ts";
 
 export const TEST_SOURCE = /\.test\.(?:[cm]?[jt]sx?)$/u;
 
+const SPEC_SOURCE = /\.spec\.(?:[cm]?[jt]sx?)$/u;
+
 const TEST_TREE = /(?:^|\/)(?:tests|testing)\//u;
 
 export function isTestFile(file: string): boolean {
@@ -19,6 +21,10 @@ const GUARD_TREE = "tools/oxlint/vespin/";
 export function isWatchedTest(filename: string): boolean {
   const file = repositoryPathOf(filename);
   return TEST_SOURCE.test(file) && !file.startsWith(GUARD_TREE);
+}
+
+export function isWatchedTestOrSpec(filename: string): boolean {
+  return isWatchedTest(filename) || SPEC_SOURCE.test(repositoryPathOf(filename));
 }
 
 export function literalText(node: ESTree.Node | null | undefined): string | undefined {

@@ -55,10 +55,20 @@ export {
   literalsOrNullReadingUnknown,
   literalsReadingUnknown,
   optionalReadingUnknown,
+  type ReadMark,
   type ReadSetPath,
   readingUnknownAs,
+  readMark,
   strictReadSets,
 } from "./lenient-read.js";
+
+export {
+  RUNNER_PROTOCOL,
+  type RunnerHandshake,
+  RunnerHandshakeSchema,
+  type RunnerProtocolRefusal,
+  RunnerProtocolRefusalSchema,
+} from "./runner-protocol.js";
 
 export {
   DEFAULT_SANDBOX_PROVIDER,
@@ -156,3 +166,5 @@ export {
 } from "./uuid.js";
 
 export { valueKind } from "./value-kind.js";
+
+export { Viewer, viewerUserId } from "./viewer.js";
