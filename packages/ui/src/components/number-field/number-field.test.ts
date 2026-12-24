@@ -3,8 +3,7 @@
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { FormField } from "../form-field/form-field.js";
-import { NumberField } from "./number-field.js";
+import { FormField, NumberField } from "../../index.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -94,11 +93,15 @@ test("a typed value steps from what was typed, and Enter takes it held to the bo
   type("42");
   expect(press("PageUp")).toBe("52");
 
+  act(() => input().focus());
   type("150");
-  press("Enter");
+  expect(press("Enter")).toBe("100");
+  type("+");
+  expect(press("Enter")).toBe("100");
   type("");
-  press("Enter");
-  expect(entered).toEqual([100, undefined]);
+  expect(press("Enter")).toBe("");
+  expect(entered).toEqual([100, 100, undefined]);
+  expect(document.activeElement).toBe(input());
 });
 
 test("a typed value past a bound is drawn at the bound once the field is left", () => {
@@ -112,6 +115,7 @@ test("a typed value past a bound is drawn at the bound once the field is left", 
 test.each([
   ["42%", "80"],
   ["7.5", "8"],
+  ["+", "80"],
 ])("typing %s leaves %s", (typed, left) => {
   act(() => input().focus());
   type(typed);
@@ -127,6 +131,7 @@ test("the unit is read with the value and stays out of it", () => {
     least: input().getAttribute("aria-valuemin"),
     most: input().getAttribute("aria-valuemax"),
     words: input().getAttribute("aria-valuetext"),
+    drawn: found('span[aria-hidden="true"]').textContent,
     name: document.getElementById(input().getAttribute("aria-labelledby") ?? "")?.textContent,
   }).toEqual({
     value: "80",
@@ -134,6 +139,7 @@ test("the unit is read with the value and stays out of it", () => {
     least: "1",
     most: "100",
     words: "80%",
+    drawn: "%",
     name: "Stop at",
   });
 });

@@ -1,5 +1,5 @@
 import { NumberField as NumberFieldPrimitive } from "@base-ui/react/number-field";
-import type { KeyboardEvent, Ref } from "react";
+import { type KeyboardEvent, type Ref, useReducer } from "react";
 import { isComposingKey } from "../../composing-key.js";
 import { MinusIcon, PlusIcon } from "../../icons/lucide-glyphs.js";
 import type { FieldControl } from "../form-field/form-field.js";
@@ -64,6 +64,8 @@ export function NumberField({
   onEnter?: (() => void) | undefined;
   ref?: Ref<HTMLInputElement> | undefined;
 }): React.JSX.Element {
+  const [, redrawValue] = useReducer((drawn: number) => drawn + 1, 0);
+
   return (
     <NumberFieldPrimitive.Root
       id={field.id}
@@ -96,6 +98,7 @@ export function NumberField({
           aria-valuenow={value}
           aria-valuetext={value === undefined ? undefined : `${String(value)}${unit}`}
           onFocus={selectOnFocus ? (event) => event.target.select() : undefined}
+          onBlur={redrawValue}
           onPaste={(event) => event.preventBaseUIHandler()}
           onKeyDown={(event) => {
             if (event.key === "PageUp") stepLarge(event, LARGE_STEP.UP);
@@ -104,6 +107,8 @@ export function NumberField({
 
             if (event.key !== "Enter" || onEnter === undefined || isComposingKey(event)) return;
             event.preventDefault();
+            event.currentTarget.blur();
+            event.currentTarget.focus();
             onEnter();
           }}
         />
