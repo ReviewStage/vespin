@@ -32,7 +32,7 @@ const alertRowVariants = cva("ui-banner-row flex", {
       card: "items-center gap-banner-card",
       row: "items-start gap-icon-gap",
       inset:
-        "min-h-control items-center gap-icon-gap [&>.ui-banner-actions>.ui-button[data-variant=outline]:last-child]:me-banner-outline-end",
+        "min-h-control items-center gap-icon-gap [&>.ui-banner-actions>.ui-button[data-variant=secondary]:last-child]:me-banner-outline-end",
     },
   },
 });

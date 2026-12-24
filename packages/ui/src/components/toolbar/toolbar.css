@@ -115,7 +115,7 @@
     justify-content: flex-end;
   }
 
-  .ui-toolbar .ui-folding-button > .ui-button[data-variant="quiet"] {
+  .ui-toolbar .ui-folding-button > .ui-button[data-variant="ghost"] {
     padding-left: calc(var(--ui-space-8) - 1px);
   }
 

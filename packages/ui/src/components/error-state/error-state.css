@@ -9,7 +9,7 @@
     }
 
     .ui-error-state-retry .ui-button {
-      --ui-button-ink: var(--ui-color-text-muted);
+      --ui-btn-ink: var(--ui-color-text-muted);
     }
   }
 }

@@ -219,36 +219,26 @@
 }
 
 [data-ui-profile] {
-  --ui-color-button: light-dark(var(--geist-background-100), var(--geist-gray-200));
-  --ui-color-button-hover: light-dark(var(--geist-background-200), var(--geist-gray-300));
-  --ui-color-button-edge: light-dark(var(--geist-gray-300), var(--geist-gray-alpha-400));
-
-  --ui-color-raised-top: light-dark(
-    color-mix(in srgb, var(--ui-color-text) 88%, #fff),
-    color-mix(in srgb, var(--ui-color-text) 61%, #fff)
-  );
-  --ui-color-raised-bottom: light-dark(
-    color-mix(in srgb, var(--ui-color-text) 96%, #fff),
-    color-mix(in srgb, var(--ui-color-text) 96%, #000)
-  );
-  --ui-color-raised-hover-top: light-dark(color-mix(in srgb, var(--ui-color-text) 84%, #fff), #fff);
-  --ui-color-raised-hover-bottom: light-dark(
-    color-mix(in srgb, var(--ui-color-text) 92%, #fff),
-    var(--ui-color-text)
-  );
-  --ui-color-raised-edge-top: light-dark(color-mix(in srgb, var(--ui-color-text) 78%, #fff), #fff);
-  --ui-color-raised-edge-middle: light-dark(
-    color-mix(in srgb, var(--ui-color-text) 88%, #fff),
-    var(--ui-color-text)
-  );
-  --ui-color-raised-edge-bottom: light-dark(
-    var(--ui-color-text),
-    color-mix(in srgb, var(--ui-color-text) 90%, #000)
-  );
-  --ui-color-raised-ring: light-dark(var(--ui-color-ink), var(--ui-color-shadow-deep));
-
-  --ui-color-danger-soft: light-dark(
-    var(--geist-red-200),
-    color-mix(in srgb, var(--ui-color-danger) 16%, transparent)
-  );
+  --ui-color-button-ink: light-dark(#171717, #ededed);
+  --ui-color-button-on-ink: light-dark(#fafafa, #121213);
+  --ui-color-button-dark-top: light-dark(#323137, #f4f4f5);
+  --ui-color-button-dark-bottom: light-dark(#201e25, #e4e4e7);
+  --ui-color-button-dark-hover-top: light-dark(#3c3b42, #ffffff);
+  --ui-color-button-dark-hover-bottom: light-dark(#29272f, #ececef);
+  --ui-color-button-edge-top: light-dark(#4b4951, #ffffff);
+  --ui-color-button-edge-mid: light-dark(#31303a, #ececef);
+  --ui-color-button-edge-bottom: light-dark(#18171b, #d4d4d8);
+  --ui-color-button-ring: light-dark(#0d0d0d, rgba(0, 0, 0, 0.6));
+  --ui-color-button-dark-shadow: light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.4));
+  --ui-color-button-surface: light-dark(#ffffff, #232326);
+  --ui-color-button-surface-hover: light-dark(#fafafa, #2a2a2d);
+  --ui-color-button-surface-shadow: light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.4));
+  --ui-color-button-line: light-dark(#e5e5e5, rgba(255, 255, 255, 0.1));
+  --ui-color-button-muted: light-dark(#737373, #8f8f8f);
+  --ui-color-button-hover: light-dark(#404040, #ededed);
+  --ui-color-button-fill: light-dark(#f0f0f0, rgba(255, 255, 255, 0.06));
+  --ui-color-button-shine: light-dark(rgba(255, 255, 255, 0.82), rgba(237, 237, 237, 0.95));
+  --ui-color-button-shine-on-ink: light-dark(rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.9));
+  --ui-color-button-danger: light-dark(#c4320a, #ff8a7a);
+  --ui-color-button-danger-fill: light-dark(#ffe9e6, color-mix(in srgb, #ff6b5f 16%, transparent));
 }

@@ -1,18 +1,5 @@
 @layer components {
-  .ui-split-button {
-    --ui-split-edge: var(--ui-color-border);
-  }
-
-  .ui-split-button:is([data-variant="outline"], [data-variant="danger-outline"]) {
-    --ui-split-edge: var(--ui-color-button-edge);
-  }
-
-  .ui-split-button:is([data-variant="primary"], [data-variant="danger"], [data-variant="ink"]) {
-    --ui-split-edge: transparent;
-  }
-
-  .ui-split-button > .ui-button[data-variant] {
-    --ui-button-edge: var(--ui-split-edge);
-    --ui-button-press: 1;
+  .ui-split-button > .ui-button {
+    --ui-btn-press: 1;
   }
 }

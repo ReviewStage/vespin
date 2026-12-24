@@ -438,6 +438,13 @@
   --ui-z-tooltip: 32;
 }
 
+[data-ui-profile] {
+  --ui-type-button-compact-size: 12px;
+  --ui-type-button-small-size: 13px;
+  --ui-type-button-size: 14px;
+  --ui-type-button-large-size: 15px;
+}
+
 @media not all and (pointer: coarse) {
   [data-ui-profile="web"][data-ui-density="compact"] {
     --ui-control-height: 32px;

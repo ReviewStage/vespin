@@ -46,7 +46,7 @@ const FAILED_GLYPH =
 const FAILED_WORDS = "ui-picture-failed-words @max-[160px]/ui-picture-failed:hidden";
 
 const FAILED_RETRY =
-  "ui-picture-failed-retry contents @max-[160px]/ui-picture-failed:[&_.ui-button-words]:sr-only";
+  "ui-picture-failed-retry contents @max-[160px]/ui-picture-failed:[&_.ui-button-label]:sr-only";
 
 const FRAME =
   "ui-picture-set-frame grid w-full place-items-center aspect-picture text-muted-foreground [&>.ui-picture-stand-in]:p-ui-8";

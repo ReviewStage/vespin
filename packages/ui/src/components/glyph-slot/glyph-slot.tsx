@@ -43,7 +43,7 @@ const INK_CLASS = {
 } as const satisfies Record<GlyphInk, string>;
 
 export const GLYPH_PLACE_CONTROL =
-  "[&>.ui-button[data-size=compact]]:-m-ui-4 [&>.ui-button[data-size=compact]]:max-w-none";
+  "[&>.ui-button[data-size=xs]]:-m-ui-4 [&>.ui-button[data-size=xs]]:max-w-none";
 
 function slotClass(
   ink: GlyphInk,

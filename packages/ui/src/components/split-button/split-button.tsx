@@ -57,10 +57,10 @@ const SPLIT_BOX = cn(
   "[&>.ui-button:last-child]:rounded-s-none",
   "fold-folded:[&>.ui-button:first-child]:w-control",
   "fold-folded:[&>.ui-button:first-child]:p-0",
-  "fold-folded:[&>.ui-button:first-child_.ui-button-words]:sr-only",
+  "fold-folded:[&>.ui-button:first-child_.ui-button-label]:sr-only",
   "fold-bare:[&>.ui-button:first-child]:w-control",
   "fold-bare:[&>.ui-button:first-child]:p-0",
-  "fold-bare:[&>.ui-button:first-child_.ui-button-words]:sr-only",
+  "fold-bare:[&>.ui-button:first-child_.ui-button-label]:sr-only",
   "fold-bare:[&>.ui-button:first-child]:border-e",
   "fold-bare:[&>.ui-button:first-child]:rounded-control",
   "fold-bare:[&>.ui-button:last-child]:hidden",
@@ -68,14 +68,8 @@ const SPLIT_BOX = cn(
 
 const SPLIT_FULL = "flex w-full [&>.ui-button:first-child]:flex-1";
 
-const SPLIT_FILLED_RULE =
-  "[&>.ui-button:last-child]:border-s-[color-mix(in_srgb,var(--ui-button-ink)_30%,transparent)]";
-
-const FILLED: ReadonlySet<ButtonVariant> = new Set([
-  BUTTON_VARIANT.PRIMARY,
-  BUTTON_VARIANT.DANGER,
-  BUTTON_VARIANT.INK,
-]);
+const SPLIT_DANGER_RULE =
+  "[&>.ui-button:last-child]:border-s-[color-mix(in_srgb,currentColor_30%,transparent)]";
 
 export function SplitButton({
   variant = BUTTON_VARIANT.QUIET,
@@ -141,7 +135,7 @@ export function SplitButton({
       className={cn(
         SPLIT_BOX,
         width === SPLIT_BUTTON_WIDTH.FULL && SPLIT_FULL,
-        FILLED.has(variant) && SPLIT_FILLED_RULE,
+        variant === BUTTON_VARIANT.DANGER && SPLIT_DANGER_RULE,
       )}
       data-variant={variant}
       onClickCapture={

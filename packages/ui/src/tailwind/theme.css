@@ -67,7 +67,6 @@
   --radius-ui-6: var(--ui-radius-6);
   --radius-ui-8: var(--ui-radius-8);
   --radius-ui-10: var(--ui-radius-10);
-  --radius-ui-12: var(--ui-radius-12);
   --radius-ui-full: var(--ui-radius-full);
   --radius-control: var(--ui-control-radius);
   --radius-menu-row: var(--ui-menu-row-radius);
@@ -90,9 +89,6 @@
   --color-control-edge: var(--ui-color-border-selected);
   --color-accent-fill: var(--ui-color-accent);
   --color-on-accent: var(--ui-color-on-accent);
-  --color-button-fill: var(--ui-button-fill);
-  --color-button-ink: var(--ui-button-ink);
-  --color-button-edge: var(--ui-button-edge);
   --color-well: var(--ui-color-well);
   --color-field-focus: var(--ui-color-input-focus);
   --color-ground: var(--ui-color-ground);
@@ -478,8 +474,6 @@
   --color-banner-strip-edge: color-mix(in srgb, var(--ui-tone-ink) 30%, var(--ui-color-border));
   --color-tone-tint: var(--ui-tone-tint);
   --spacing-banner-strip-block: var(--ui-space-2);
-  --spacing-button-prominent: var(--ui-space-40);
-  --spacing-button-prominent-inset: var(--ui-space-16);
   --spacing-demo-bar-inset: var(--ui-space-8);
   --spacing-banner-strip-end: var(--ui-space-12);
   --spacing-banner-strip-start: var(--ui-space-20);

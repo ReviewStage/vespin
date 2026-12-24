@@ -522,7 +522,6 @@
 
 .title-bar-controls {
   --title-bar-ground: var(--ui-color-ground);
-  --ui-button-ground: var(--title-bar-ground);
   position: absolute;
   z-index: 2;
   top: calc(var(--title-bar-middle) - var(--ui-control-height) / 2);

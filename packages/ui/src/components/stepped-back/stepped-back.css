@@ -18,10 +18,6 @@
   }
 
   .ui-stepped-back .ui-button {
-    --ui-button-ink: var(--ui-color-text-muted);
-  }
-
-  .ui-stepped-back .ui-button[data-variant="outline"] {
-    --ui-button-edge: var(--ui-color-border);
+    --ui-btn-ink: var(--ui-color-text-muted);
   }
 }

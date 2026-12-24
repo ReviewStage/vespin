@@ -1,6 +1,6 @@
 import { type MouseEvent, memo, type Ref, useCallback, useRef } from "react";
 import { GLYPH } from "../../icons/glyph-registry.js";
-import { type ButtonLight, type ButtonSize, IconButton } from "../button/button.js";
+import { type ButtonSize, IconButton } from "../button/button.js";
 import { Tooltip } from "../tooltip/hint.js";
 
 export function moreLabel(thing: string): string {
@@ -10,7 +10,6 @@ export function moreLabel(thing: string): string {
 interface MoreButtonProps {
   thing: string;
   size?: ButtonSize | undefined;
-  lights?: ButtonLight | undefined;
   disabled?: boolean | undefined;
   tabbable?: boolean | undefined;
   ref?: Ref<HTMLButtonElement> | undefined;
@@ -23,7 +22,6 @@ interface MoreButtonProps {
 const DrawnMoreButton = memo(function DrawnMoreButton({
   thing,
   size,
-  lights,
   disabled,
   tabbable,
   ref,
@@ -41,7 +39,6 @@ const DrawnMoreButton = memo(function DrawnMoreButton({
         icon={<GLYPH.MORE />}
         label={label}
         {...(size === undefined ? {} : { size })}
-        lights={lights}
         disabled={disabled}
         tabbable={tabbable}
         onClick={onClick}

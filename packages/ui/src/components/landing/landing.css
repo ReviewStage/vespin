@@ -842,7 +842,6 @@
 
   .ui-landing-frame {
     --ui-toolbar-height: var(--ui-space-48);
-    --ui-button-ground: var(--ui-color-sidebar);
 
     display: grid;
     grid-template-columns: 60px 264px minmax(0, 1fr);
@@ -1218,7 +1217,6 @@
     align-items: center;
     justify-content: center;
     min-width: 0;
-    --ui-button-ground: var(--ui-color-sidebar);
   }
 
   .ui-landing-card-search > * {

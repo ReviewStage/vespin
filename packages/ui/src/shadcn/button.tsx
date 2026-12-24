@@ -1,63 +1,196 @@
-import { Button as ButtonPrimitive } from "@base-ui/react/button";
-import { cva, type VariantProps } from "class-variance-authority";
+import { Predicate } from "effect";
+import {
+  type AnchorHTMLAttributes,
+  type ComponentPropsWithRef,
+  isValidElement,
+  type ReactNode,
+  type SyntheticEvent,
+  useState,
+} from "react";
 import { cn } from "../cn.js";
 
-const buttonVariants = cva(
-  "group/button relative flex-none items-center justify-center max-w-full m-0 border border-solid border-button-edge font-ui no-underline whitespace-nowrap",
-  {
-    variants: {
-      size: {
-        control: "inline-flex h-control rounded-control text-label font-label",
-        compact: "inline-flex h-6 px-2 rounded-ui-8 text-tag font-tag",
-        prominent:
-          "inline-flex h-button-prominent px-button-prominent-inset rounded-ui-12 text-label font-label",
-        gate: "flex w-full h-provider-gate pointer-coarse:h-provider-gate-touch px-ui-16 rounded-control text-label font-label",
-        icon: "inline-flex size-control p-0 rounded-control text-label font-label",
-        "icon-prominent":
-          "inline-flex size-button-prominent p-0 rounded-ui-12 text-label font-label",
-        "icon-compact": "inline-flex size-6 p-0 rounded-ui-8 text-label font-label",
-        "icon-large": "inline-flex size-control-large p-0 rounded-ui-12 text-label font-label",
-        "icon-picker":
-          "inline-flex w-full aspect-square p-0 rounded-control text-icon-picker font-label",
-        row: "flex w-full justify-start h-menu-row px-2 rounded-menu-row text-body font-text",
-      },
-      corners: {
-        square: "",
-        round: "",
-      },
-    },
-    compoundVariants: [
-      {
-        corners: "round",
-        size: "control",
-        class: "rounded-ui-full px-[calc(var(--ui-control-height)/2)]",
-      },
-      { corners: "round", size: "compact", class: "rounded-ui-full" },
-      { corners: "round", size: "prominent", class: "rounded-ui-full" },
-      { corners: "round", size: "icon", class: "rounded-ui-full" },
-      { corners: "round", size: "icon-large", class: "rounded-ui-full" },
-      { corners: "round", size: "icon-prominent", class: "rounded-ui-full" },
-    ],
-    defaultVariants: {
-      size: "control",
-      corners: "square",
-    },
-  },
-);
+type Variant = "primary" | "secondary" | "ghost" | "destructive";
+
+type Size = "xs" | "sm" | "md" | "lg";
+
+interface Look {
+  variant?: Variant | undefined;
+  size?: Size | undefined;
+}
+
+interface Parts {
+  loading?: boolean | undefined;
+  icon?: ReactNode;
+  iconRight?: ReactNode;
+  children?: ReactNode;
+}
+
+type ButtonProps = ComponentPropsWithRef<"button"> & Look & Parts & { after?: ReactNode };
+
+type ButtonAnchorProps = AnchorHTMLAttributes<HTMLAnchorElement> & Look & Omit<Parts, "loading">;
+
+function holds(node: ReactNode): boolean {
+  return node !== undefined && node !== null && node !== false && node !== "";
+}
+
+function face({ variant = "primary", size = "md", icon, iconRight, children }: Look & Parts) {
+  const iconOnly = !holds(children) && (holds(icon) || holds(iconRight));
+
+  return {
+    "data-variant": variant,
+    "data-size": size,
+    "data-icon-only": iconOnly || undefined,
+  };
+}
 
 function Button({
+  variant,
+  size,
+  loading = false,
+  icon,
+  iconRight,
+  after,
+  children,
   className,
-  size = "control",
-  corners = "square",
-  ...props
-}: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
+  onClick,
+  type = "button",
+  ...rest
+}: ButtonProps) {
   return (
-    <ButtonPrimitive
-      data-slot="button"
-      className={cn(buttonVariants({ size, corners, className }))}
-      {...props}
-    />
+    <button
+      {...face({ variant, size, icon, iconRight, children })}
+      type={type}
+      className={cn("ui-button", className)}
+      data-loading={loading || undefined}
+      aria-busy={loading || undefined}
+      aria-disabled={loading || undefined}
+      onClick={(event) => {
+        if (loading) {
+          event.preventDefault();
+
+          return;
+        }
+
+        onClick?.(event);
+      }}
+      {...rest}
+    >
+      <ButtonParts loading={loading} icon={icon} iconRight={iconRight}>
+        {children}
+      </ButtonParts>
+      {after}
+    </button>
   );
 }
 
-export { Button, buttonVariants };
+function ButtonAnchor({
+  variant,
+  size,
+  icon,
+  iconRight,
+  children,
+  className,
+  ...rest
+}: ButtonAnchorProps) {
+  return (
+    <a
+      {...face({ variant, size, icon, iconRight, children })}
+      className={cn("ui-button", className)}
+      {...rest}
+    >
+      <ButtonParts icon={icon} iconRight={iconRight}>
+        {children}
+      </ButtonParts>
+    </a>
+  );
+}
+
+function ButtonParts({ loading = false, icon, iconRight, children }: Parts) {
+  const labelKey = Predicate.isString(children) ? children : "label";
+  const iconKey = loading && holds(icon) ? "spinner" : contentKey(icon);
+  const iconRightKey = contentKey(iconRight);
+  const morphs = useChanged(`${labelKey}|${iconKey}|${iconRightKey}`);
+
+  return (
+    <>
+      {holds(icon) && (
+        <Part
+          className="ui-button-icon"
+          aria-hidden="true"
+          key={`icon-${iconKey}`}
+          morphs={morphs}
+          onErrorCapture={hideBroken}
+        >
+          {loading ? <ButtonSpinner /> : icon}
+        </Part>
+      )}
+      {holds(children) && (
+        <Part className="ui-button-label" key={`label-${labelKey}`} morphs={morphs}>
+          {children}
+        </Part>
+      )}
+      {holds(iconRight) && (
+        <Part
+          className="ui-button-icon"
+          aria-hidden="true"
+          key={`icon-right-${iconRightKey}`}
+          morphs={morphs}
+          onErrorCapture={hideBroken}
+        >
+          {iconRight}
+        </Part>
+      )}
+    </>
+  );
+}
+
+function Part({ morphs, ...props }: ComponentPropsWithRef<"span"> & { morphs: boolean }) {
+  const [entering] = useState(morphs);
+
+  return <span data-entering={entering || undefined} {...props} />;
+}
+
+function useChanged(content: string): boolean {
+  const [seen, setSeen] = useState({ content, changed: false });
+
+  if (seen.content !== content) setSeen({ content, changed: true });
+
+  return seen.changed;
+}
+
+function hideBroken(event: SyntheticEvent<HTMLElement>) {
+  if (event.target instanceof HTMLImageElement) event.target.style.visibility = "hidden";
+}
+
+function ButtonSpinner() {
+  return (
+    <svg
+      className="ui-button-spinner"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="8.5" opacity={0.2} />
+      <path d="M12 3.5a8.5 8.5 0 0 1 8.5 8.5" />
+    </svg>
+  );
+}
+
+const ids = new WeakMap<object, number>();
+let nextId = 1;
+
+function contentKey(node: ReactNode): number {
+  if (!isValidElement(node) || Predicate.isString(node.type)) return 0;
+  const known = ids.get(node.type);
+
+  if (known !== undefined) return known;
+  const id = nextId++;
+  ids.set(node.type, id);
+
+  return id;
+}
+
+export { Button, ButtonAnchor, ButtonSpinner };

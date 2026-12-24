@@ -37,7 +37,7 @@ function draw(element: React.JSX.Element): HTMLButtonElement {
 
 const glyph = createElement("svg", { "data-glyph": "" });
 
-test("a busy button keeps its words, rings in its icon's place, and refuses a press", () => {
+test("a busy button keeps its words, spins in its icon's place, and refuses a press", () => {
   const onClick = vi.fn();
 
   const button = draw(
@@ -55,21 +55,46 @@ test("a busy button keeps its words, rings in its icon's place, and refuses a pr
   expect(onClick).not.toHaveBeenCalled();
   expect(button.getAttribute("aria-busy")).toBe("true");
   expect(button.getAttribute("aria-label")).toBe("Saving");
-  expect(button.dataset.loading).toBe("true");
   expect(button.textContent).toBe("Save");
-  expect(button.querySelector(".ui-button-face")?.classList.contains("invisible")).toBe(false);
-  expect(button.querySelectorAll(".ui-button-face > .ui-button-ring")).toHaveLength(1);
+  expect(button.querySelector("[data-glyph]")).toBeNull();
+  expect(button.querySelectorAll(".ui-button-spinner")).toHaveLength(1);
 });
 
-test("a busy button with no icon draws no ring, and a glyph alone gives way to one", () => {
-  const words = draw(createElement(Button, { busy: true, busyLabel: "Saving", children: "Save" }));
+test("only the part of a button that changed enters again, and none does at first", () => {
+  const box = createRoot(document.body.appendChild(document.createElement("div")));
+  roots.push(box);
 
-  expect(words.querySelector(".ui-button-ring")).toBeNull();
+  const show = (words: string) =>
+    act(() => box.render(createElement(Button, { icon: glyph, children: words })));
 
-  const icon = draw(
-    createElement(IconButton, { icon: glyph, label: "Pin", busy: true, busyLabel: "Pinning" }),
+  const entering = () => [...document.querySelectorAll("[data-entering]")];
+
+  show("Copy");
+  expect(entering()).toHaveLength(0);
+
+  show("Copied");
+  expect(entering().map((part) => part.textContent)).toEqual(["Copied"]);
+});
+
+test("a button kept focusable while disabled refuses a press and says so", () => {
+  const onClick = vi.fn();
+  const onRefused = vi.fn();
+
+  const button = draw(
+    createElement(IconButton, {
+      icon: glyph,
+      label: "Send",
+      disabled: true,
+      focusableWhenDisabled: true,
+      onClick,
+      onRefused,
+    }),
   );
 
-  expect(icon.querySelector(".ui-button-face")?.classList.contains("invisible")).toBe(true);
-  expect(icon.querySelectorAll(".ui-button-ring")).toHaveLength(1);
+  act(() => button.click());
+
+  expect(button.disabled).toBe(false);
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  expect(onClick).not.toHaveBeenCalled();
+  expect(onRefused).toHaveBeenCalledOnce();
 });

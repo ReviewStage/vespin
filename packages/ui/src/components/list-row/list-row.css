@@ -560,7 +560,7 @@
   }
 
   @media (pointer: coarse) {
-    .ui-list-row-more > .ui-button[data-size="compact"][data-icon-only="true"] {
+    .ui-list-row-more > .ui-button[data-size="xs"][data-icon-only="true"] {
       min-width: var(--ui-touch-target);
     }
   }

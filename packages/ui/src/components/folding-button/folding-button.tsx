@@ -25,8 +25,8 @@ const FOLDING_BOX = cn(
   "ui-folding-button inline-flex flex-none min-w-0 max-w-full",
   "fold-folded:[&>.ui-button]:w-control",
   "fold-folded:[&>.ui-button]:p-0",
-  "fold-folded:[&>.ui-button[data-size=compact]]:w-6",
-  "fold-folded:[&_.ui-button-words]:sr-only",
+  "fold-folded:[&>.ui-button[data-size=xs]]:w-6",
+  "fold-folded:[&_.ui-button-label]:sr-only",
 );
 
 const FOLDING_ROW = "flex w-full";
