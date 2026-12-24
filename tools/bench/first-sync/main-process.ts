@@ -65,7 +65,15 @@ try {
     ),
   );
 
-  process.send?.(synced);
+  await new Promise<void>((resolve, reject) => {
+    if (process.send === undefined) {
+      reject(new Error("the main process is started by run.ts, which hears its result"));
+
+      return;
+    }
+
+    process.send(synced, (failed: Error | null) => (failed === null ? resolve() : reject(failed)));
+  });
 } finally {
   rmSync(stateRoot, { recursive: true, force: true });
 }
