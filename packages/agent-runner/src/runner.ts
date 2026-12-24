@@ -1,4 +1,5 @@
 import { tmpdir } from "node:os";
+import { RUNNER_PROTOCOL } from "@repo/wire";
 import {
   type Cause,
   Clock,
@@ -16,7 +17,7 @@ import {
 import { checkoutRefresher } from "./checkout-refresh.js";
 import { runCodex } from "./codex.js";
 import { runCursor } from "./cursor.js";
-import { type EventSink, openEventSink } from "./events.js";
+import { attachRunner, type EventSink, openEventSink } from "./events.js";
 import { runGemini } from "./gemini.js";
 import { claudeCodeAdapter } from "./harness/claude-code-adapter.js";
 import { type HarnessAdapter, type HarnessOpening, openingOf } from "./harness/harness-adapter.js";
@@ -48,7 +49,7 @@ import {
 } from "./protocol.js";
 import { reclaimSandboxTemps } from "./sandbox-temp-reclaim.js";
 import { scrubsAsNamedSecret } from "./secret-scrub.js";
-import { type LaunchTrace, launchTrace } from "./trace.js";
+import { HARNESS_VERSION, type LaunchTrace, launchTrace } from "./trace.js";
 
 const HEADER_LINE = /\r?\n/;
 
@@ -238,20 +239,23 @@ interface ReadLaunch {
 const runLaunch = Effect.fn("agent-runner/runLaunch")(function* (read: ReadLaunch) {
   const { config, lines, refused, bearer, trace, input } = read;
 
-  const onClaudeCode =
-    (config.harness ?? RUNNER_HARNESS.CLAUDE_CODE) === RUNNER_HARNESS.CLAUDE_CODE;
+  const harness = config.harness ?? RUNNER_HARNESS.CLAUDE_CODE;
 
-  const env = onClaudeCode ? withUserGateway(input.env) : input.env;
+  const env = harness === RUNNER_HARNESS.CLAUDE_CODE ? withUserGateway(input.env) : input.env;
 
   const secrets = [...read.secrets, ...gatewaySecretsOf(env)];
 
-  const posted = yield* openEventSink({
+  const posting = {
     url: config.eventsUrl,
     picturesUrl: config.picturesUrl,
     bearer,
     firstSequence: config.firstSequence,
     secrets,
-  });
+    handshake: { protocol: RUNNER_PROTOCOL, harnessVersion: HARNESS_VERSION[harness] },
+  };
+
+  const posted = yield* openEventSink(posting);
+  const protocolRefused = yield* attachRunner(posting);
 
   const refreshCheckouts =
     config.manager === true && !runsOnHost(env)
@@ -277,7 +281,7 @@ const runLaunch = Effect.fn("agent-runner/runLaunch")(function* (read: ReadLaunc
 
   const context = {
     lines,
-    env: harnessEnvOf(env, config.harness ?? RUNNER_HARNESS.CLAUDE_CODE),
+    env: harnessEnvOf(env, harness),
     bearer,
     sink,
     cutOff,
@@ -292,8 +296,9 @@ const runLaunch = Effect.fn("agent-runner/runLaunch")(function* (read: ReadLaunc
     );
   }
 
-  const outcome: LaunchOutcome =
-    config.harness === RUNNER_HARNESS.CODEX
+  const outcome: LaunchOutcome = Option.isSome(protocolRefused)
+    ? ended(RUNNER_END.FAILED, protocolRefused.value)
+    : config.harness === RUNNER_HARNESS.CODEX
       ? yield* runCodex({ ...context, config })
       : config.harness === RUNNER_HARNESS.CURSOR
         ? yield* runCursor({ ...context, config })
