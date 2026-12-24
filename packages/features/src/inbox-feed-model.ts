@@ -8,12 +8,7 @@ import {
   type ListedAgent,
 } from "./agent-wire.js";
 import { RESOLVE } from "./inbox-ask-words.js";
-import {
-  INBOX_PREVIEW_TAIL,
-  type InboxFields,
-  type InboxRow,
-  threadNeedsReader,
-} from "./inbox-digest.js";
+import { INBOX_PREVIEW_TAIL, type InboxFields, type InboxRow } from "./inbox-digest.js";
 import {
   INBOX_SETTLED_STANDING,
   type InboxAnyHolder,
@@ -22,6 +17,7 @@ import {
   inboxSettledStanding,
   isUnread,
   readersItem,
+  waitsOnReaderNow,
 } from "./inbox-list-model.js";
 import {
   INBOX_MESSAGE_AUTHOR,
@@ -248,16 +244,12 @@ function mentionsReader(text: string, readerId: string): boolean {
   );
 }
 
-function askWaitsOnReader(item: InboxRow, readerId: string | undefined, now: number): boolean {
-  return threadNeedsReader(item, readerId) && !inboxItemPutOff(item, now);
-}
-
 function threadAskStanding(
   items: readonly InboxRow[],
   readerId: string | undefined,
   now: number,
 ): ThreadAskStanding | undefined {
-  if (items.some((item) => askWaitsOnReader(item, readerId, now))) {
+  if (items.some((item) => waitsOnReaderNow(item, readerId, now))) {
     return { kind: THREAD_ASK.NEEDS_YOU };
   }
 
@@ -861,7 +853,7 @@ function itemEntry<Holder, Item extends InboxRow>(
     unread: isUnread(item),
     ...reminderFields(reminder),
     ...needFields({
-      ask: askWaitsOnReader(item, readerId, now),
+      ask: waitsOnReaderNow(item, readerId, now),
       mention:
         readerId !== undefined && !inboxItemPutOff(item, now) && itemMentions(item, readerId),
       due: reminder.due && item.setAside !== true,

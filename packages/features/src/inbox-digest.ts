@@ -112,13 +112,12 @@ export function inboxAgentsTurn(row: InboxRowAsking): boolean {
   return inboxAsksOpen(row) && row.digest.tail.at(-1)?.author === INBOX_MESSAGE_AUTHOR.MEMBER;
 }
 
+export function threadNeedsAnswer(row: InboxRowAsking): boolean {
+  return inboxAsksOpen(row) && !inboxAgentsTurn(row);
+}
+
 export function threadNeedsReader(row: InboxRowWaiting, readerId: string | undefined): boolean {
-  return (
-    readerId !== undefined &&
-    inboxAsksOpen(row) &&
-    !inboxAgentsTurn(row) &&
-    inboxWaitsOn(row)?.userId === readerId
-  );
+  return readerId !== undefined && threadNeedsAnswer(row) && inboxWaitsOn(row)?.userId === readerId;
 }
 
 export function inboxDigestThread(digest: InboxDigest): readonly InboxMessage[] {
