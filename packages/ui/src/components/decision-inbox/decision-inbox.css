@@ -72,7 +72,7 @@
     margin: 0;
     padding: 5px 12px;
     border: 0;
-    border-radius: calc(var(--ui-radius-10) - 1px);
+    border-radius: calc(1.5 * var(--ui-radius-6));
     background: var(--ui-color-decision-answer);
     box-shadow:
       0 0 0 1px var(--ui-color-decision-answer-edge),
