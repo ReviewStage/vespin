@@ -1,4 +1,4 @@
-import type { DialogRoot } from "@base-ui/react/dialog";
+import { Dialog as DialogPrimitive, type DialogRoot } from "@base-ui/react/dialog";
 import { shortcutMatches } from "@repo/settings/shortcuts";
 import {
   type ReactNode,
@@ -12,7 +12,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { cn } from "../../cn.js";
 import { isComposingKey } from "../../composing-key.js";
 import { GLYPH } from "../../icons/glyph-registry.js";
 import { motionHeld } from "../../motion-timing.js";
@@ -31,12 +30,9 @@ import {
   CARD_LOOK as FRAME_LOOK,
 } from "../card/card.js";
 import { EdgeClip } from "../edge-clip/edge-clip.js";
-import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
+import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
 import { closesCard } from "./close-chord.js";
 import {
-  ALERT_ANSWERS,
-  DIALOG_ANSWERS,
-  DIALOG_FOOT,
   type DialogChordAct,
   DialogChordContext,
   type DialogFoot,
@@ -70,7 +66,7 @@ export type DialogSize = (typeof DIALOG_SIZE)[keyof typeof DIALOG_SIZE];
 type DialogName =
   | {
       title: string;
-      subtitle?: string | undefined;
+      subtitle?: ReactNode;
       closeLabel?: string | undefined;
       labelledBy?: undefined;
     }
@@ -95,99 +91,17 @@ const DISMISSAL: ReadonlySet<DialogRoot.ChangeEventReason> = new Set([
   "outside-press",
 ]);
 
-const FRAME = [
+const BARE_LOOK = [
   "ui-dialog focus:outline-none",
-  "data-[expanding=true]:animate-none",
-  "data-[dropping=true]:shadow-dialog-drop",
+  "data-[size=window]:w-auto data-[size=window]:max-h-none data-[size=window]:max-w-none data-[size=window]:place-self-stretch data-[size=window]:min-h-0 data-[size=window]:min-w-0 data-[size=window]:gap-0 data-[size=window]:rounded-none data-[size=window]:border-0 data-[size=window]:bg-transparent data-[size=window]:p-0 data-[size=window]:shadow-none data-[size=window]:ml-[max(var(--spacing-ui-16),env(safe-area-inset-left,0px))] data-[size=window]:mr-[max(var(--spacing-ui-16),env(safe-area-inset-right,0px))] data-[size=window]:mb-[max(var(--spacing-ui-16),env(safe-area-inset-bottom,0px)_-_var(--ui-keyboard-inset))] data-[size=window]:mt-[max(var(--spacing-dialog-window-top),env(safe-area-inset-top,0px))] @min-[1024px]/ui-dialog-room:data-[size=window]:mx-ui-48 @min-[1024px]/ui-dialog-room:data-[size=window]:mb-ui-24",
+  "data-[size=sheet]:w-dialog-wide data-[size=sheet]:gap-0 data-[size=sheet]:rounded-none data-[size=sheet]:border-0 data-[size=sheet]:bg-transparent data-[size=sheet]:p-0 data-[size=sheet]:shadow-none data-[size=sheet]:animate-none data-[size=sheet]:data-ending-style:animate-sheet-leave",
+  "data-[size=page-sheet]:w-full data-[size=page-sheet]:max-h-none data-[size=page-sheet]:place-self-stretch data-[size=page-sheet]:min-h-0 data-[size=page-sheet]:gap-3 data-[size=page-sheet]:rounded-b-none data-[size=page-sheet]:border-b-0 data-[size=page-sheet]:shadow-none data-[size=page-sheet]:mt-dialog-page-sheet-top data-[size=page-sheet]:pt-card-inset-snug data-[size=page-sheet]:pr-[max(var(--spacing-card-inset-snug),env(safe-area-inset-right,0px))] data-[size=page-sheet]:pl-[max(var(--spacing-card-inset-snug),env(safe-area-inset-left,0px))] data-[size=page-sheet]:pb-[max(var(--spacing-card-inset-snug),env(safe-area-inset-bottom,0px)_-_var(--ui-keyboard-inset))] data-[size=page-sheet]:animate-sheet-rise data-[size=page-sheet]:data-ending-style:animate-sheet-sink",
   "data-[nudge=true]:animate-dialog-nudge",
   "data-[refused=true]:animate-dialog-shake",
 ].join(" ");
 
-const TRAY = [
-  "gap-0 rounded-dialog-tray border-0 bg-dialog-tray p-dialog-tray shadow-dialog-tray",
-  "room-narrow:w-auto room-narrow:max-h-dialog-sheet-room room-narrow:max-w-none room-narrow:self-end room-narrow:justify-self-stretch room-narrow:origin-bottom room-narrow:rounded-b-none",
-  "room-narrow:-mr-dialog-margin-right room-narrow:-mb-dialog-margin-bottom room-narrow:-ml-dialog-margin-left",
-  "room-narrow:pr-[max(var(--spacing-dialog-tray),env(safe-area-inset-right,0px))] room-narrow:pb-[max(var(--spacing-dialog-tray),env(safe-area-inset-bottom,0px)_-_var(--ui-keyboard-inset))] room-narrow:pl-[max(var(--spacing-dialog-tray),env(safe-area-inset-left,0px))]",
-  "room-narrow:animate-sheet-rise room-narrow:data-[nudge=true]:animate-sheet-nudge room-narrow:data-[refused=true]:animate-sheet-shake room-narrow:data-ending-style:animate-sheet-sink",
-].join(" ");
-
-const FACE =
-  "flex min-h-0 flex-1 flex-col rounded-dialog-card bg-background shadow-dialog-card [--ui-sticky-ground:var(--ui-color-overlay)]";
-
-const FACE_SCROLL = `${FACE} overflow-x-hidden overflow-y-auto`;
-
-const FACE_CLIP = `${FACE} overflow-clip`;
-
-const SCROLL_EDGES =
-  "-my-px border-y border-transparent supports-[animation-timeline:scroll()]:animate-dialog-edges supports-[animation-timeline:scroll()]:[animation-timeline:scroll(self),scroll(self)] supports-[animation-timeline:scroll()]:[animation-range:0px_8px,calc(100%_-_8px)_100%]";
-
-const BODY = "flex min-h-0 flex-col [--ui-focus-ring-offset:var(--ui-focus-ring-inset)]";
-
-const BODY_INSET = "px-dialog-inset pt-ui-12 pb-dialog-inset first:pt-dialog-inset";
-
-const BODY_SCROLL = `${BODY} ${BODY_INSET} ${SCROLL_EDGES} flex-1 overflow-x-hidden overflow-y-auto overscroll-contain`;
-
-interface SizeLook {
-  frame: string;
-  face?: string;
-  body: string;
-}
-
-const LOOK: Record<DialogSize, SizeLook> = {
-  [DIALOG_SIZE.CONFIRM]: { frame: "", face: FACE_SCROLL, body: `${BODY_SCROLL} gap-2` },
-  [DIALOG_SIZE.WIDE]: {
-    frame: "w-dialog-wide",
-    face: FACE_SCROLL,
-    body: `${BODY_SCROLL} gap-block-gap`,
-  },
-  [DIALOG_SIZE.COMPOSER]: {
-    frame: "w-dialog-composer",
-    face: FACE,
-    body: `${BODY} ${BODY_INSET} flex-1 gap-3`,
-  },
-  [DIALOG_SIZE.SPLIT]: {
-    frame: "w-dialog-split room-narrow:h-dialog-sheet-room",
-    face: FACE_SCROLL,
-    body: `${BODY} ${BODY_INSET} h-dialog-split-height flex-[0_1_auto] gap-block-gap overflow-hidden room-narrow:h-auto room-narrow:flex-1 room-narrow:overflow-y-auto room-narrow:overscroll-contain`,
-  },
-  [DIALOG_SIZE.MEDIA]: {
-    frame: "w-auto min-w-dialog-media-min max-w-dialog-media-max",
-    face: FACE_CLIP,
-    body: "contents",
-  },
-  [DIALOG_SIZE.SECTIONS]: {
-    frame: "w-dialog-sections h-dialog-sections-height room-narrow:h-dialog-sheet-room",
-    face: FACE_CLIP,
-    body: "contents",
-  },
-  [DIALOG_SIZE.HISTORY]: {
-    frame:
-      "w-dialog-sections min-h-dialog-history-min max-h-dialog-history-max room-narrow:h-dialog-sheet-room",
-    face: FACE_CLIP,
-    body: "contents",
-  },
-  [DIALOG_SIZE.WINDOW]: {
-    frame:
-      "w-auto max-h-none max-w-none place-self-stretch min-h-0 min-w-0 gap-0 rounded-none border-0 bg-transparent p-0 shadow-none ml-[max(var(--spacing-ui-16),env(safe-area-inset-left,0px))] mr-[max(var(--spacing-ui-16),env(safe-area-inset-right,0px))] mb-[max(var(--spacing-ui-16),env(safe-area-inset-bottom,0px)_-_var(--ui-keyboard-inset))] mt-[max(var(--spacing-dialog-window-top),env(safe-area-inset-top,0px))] @min-[1024px]/ui-dialog-room:mx-ui-48 @min-[1024px]/ui-dialog-room:mb-ui-24",
-    body: "contents",
-  },
-  [DIALOG_SIZE.SHEET]: {
-    frame:
-      "w-dialog-wide gap-0 rounded-none border-0 bg-transparent p-0 shadow-none animate-none data-[nudge=true]:animate-none data-ending-style:animate-sheet-leave",
-    body: "contents",
-  },
-  [DIALOG_SIZE.PAGE_SHEET]: {
-    frame:
-      "w-full max-h-none place-self-stretch min-h-0 gap-3 rounded-b-none border-b-0 shadow-none mt-dialog-page-sheet-top pt-card-inset-snug pr-[max(var(--spacing-card-inset-snug),env(safe-area-inset-right,0px))] pl-[max(var(--spacing-card-inset-snug),env(safe-area-inset-left,0px))] pb-[max(var(--spacing-card-inset-snug),env(safe-area-inset-bottom,0px)_-_var(--ui-keyboard-inset))] animate-sheet-rise data-[nudge=true]:animate-sheet-nudge data-[refused=true]:animate-sheet-shake data-ending-style:animate-sheet-sink",
-    body: `${BODY} flex-1 gap-3 justify-end`,
-  },
-};
-
-const ANSWERED_SHEETS: ReadonlySet<DialogSize> = new Set([
-  DIALOG_SIZE.CONFIRM,
-  DIALOG_SIZE.WIDE,
-  DIALOG_SIZE.SPLIT,
-]);
+const BARE_BODY =
+  "flex min-h-0 flex-1 flex-col gap-[inherit] [--ui-focus-ring-offset:var(--ui-focus-ring-inset)] data-[size=window]:contents data-[size=sheet]:contents data-[size=page-sheet]:justify-end";
 
 const COLUMNS =
   "ui-dialog-columns grid min-h-0 flex-1 grid-cols-dialog-split grid-rows-[minmax(0,1fr)] gap-section-gap room-narrow:flex-none room-narrow:grid-cols-1 room-narrow:grid-rows-none";
@@ -235,6 +149,9 @@ export function DialogColumns({
   );
 }
 
+const shows = (value: ReactNode): boolean =>
+  value !== undefined && value !== null && value !== false && value !== true && value !== "";
+
 function DialogHead({
   titleId,
   subtitleId,
@@ -247,33 +164,33 @@ function DialogHead({
   titleId: string;
   subtitleId: string;
   title: string;
-  subtitle: string | undefined;
+  subtitle: ReactNode;
   closeLabel: string | undefined;
   titleReplayMasked: boolean;
   onClose: () => void;
 }): React.JSX.Element {
-  const words = (
-    <Text variant={TEXT_VARIANT.LABEL} as={TEXT_ELEMENT.H2} id={titleId}>
-      <ReplayWords masked={titleReplayMasked}>{title}</ReplayWords>
-    </Text>
-  );
-
   return (
-    <div
-      className={`ui-dialog-head flex flex-none items-start gap-ui-12 pt-dialog-inset pl-dialog-inset ${closeLabel === undefined ? "pr-dialog-inset" : "pr-ui-12"}`}
-    >
-      <div className="flex min-w-0 flex-1 flex-col gap-tight-gap">
-        {words}
-        {subtitle === undefined ? null : (
-          <Text id={subtitleId} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+    <div className="ui-dlg__head" data-closable={closeLabel !== undefined}>
+      <div className="ui-dlg__heading">
+        <h2 className="ui-dlg__title" id={titleId}>
+          <ReplayWords masked={titleReplayMasked}>{title}</ReplayWords>
+        </h2>
+        {shows(subtitle) && (
+          <p className="ui-dlg__desc" id={subtitleId}>
             {subtitle}
-          </Text>
+          </p>
         )}
       </div>
-      {closeLabel === undefined ? null : (
-        <span className="flex h-lh flex-none items-center text-label">
-          <IconButton icon={<GLYPH.CLOSE />} label={closeLabel} onClick={onClose} />
-        </span>
+      {closeLabel !== undefined && (
+        <button
+          type="button"
+          className="ui-dlg__close"
+          aria-label={closeLabel}
+          title={closeLabel}
+          onClick={onClose}
+        >
+          <GLYPH.CLOSE />
+        </button>
       )}
     </div>
   );
@@ -306,9 +223,6 @@ function PageSheetHead({
   );
 }
 
-const TRAY_ROOM =
-  "ui-dialog-backdrop window-narrow:animate-sheet-scrim window-narrow:data-ending-style:animate-sheet-leave";
-
 const WINDOW_ROOM = "ui-dialog-backdrop p-0";
 
 const SHEET_ROOM =
@@ -317,13 +231,17 @@ const SHEET_ROOM =
 const PAGE_SHEET_ROOM =
   "ui-dialog-backdrop p-0 animate-sheet-scrim data-ending-style:animate-sheet-leave";
 
-function roomOf(size: DialogSize): string {
-  if (size === DIALOG_SIZE.WINDOW) return WINDOW_ROOM;
+const BARE_ROOM: Partial<Record<DialogSize, string>> = {
+  [DIALOG_SIZE.WINDOW]: WINDOW_ROOM,
+  [DIALOG_SIZE.SHEET]: SHEET_ROOM,
+  [DIALOG_SIZE.PAGE_SHEET]: PAGE_SHEET_ROOM,
+};
 
-  if (size === DIALOG_SIZE.PAGE_SHEET) return PAGE_SHEET_ROOM;
-
-  return size === DIALOG_SIZE.SHEET ? SHEET_ROOM : TRAY_ROOM;
-}
+const ANSWERED_SHEETS: ReadonlySet<DialogSize> = new Set([
+  DIALOG_SIZE.CONFIRM,
+  DIALOG_SIZE.WIDE,
+  DIALOG_SIZE.SPLIT,
+]);
 
 const CLOSE = "Close";
 
@@ -352,6 +270,7 @@ export type DialogProps = DialogName & {
   actions?: React.ReactNode;
   actionsStart?: React.ReactNode;
   expand?: PictureExpand | undefined;
+  bare?: boolean | undefined;
   children: React.ReactNode;
 };
 
@@ -558,9 +477,9 @@ export function Dialog({
   actions,
   actionsStart,
   expand,
+  bare = false,
   children,
 }: DialogProps): React.JSX.Element | null {
-  const look = LOOK[size];
   const card = useRef<HTMLDivElement | null>(null);
   const pressedOn = useRef<EventTarget | null>(null);
   const [drawn, setDrawn] = useState(false);
@@ -678,37 +597,54 @@ export function Dialog({
     onKeyDown?.(event);
   };
 
-  const inside = (
+  const room = {
+    onClick: (event: React.MouseEvent) => event.stopPropagation(),
+    ...dropTarget,
+  };
+
+  const panel = {
+    ref: (node: HTMLDivElement | null) => {
+      card.current = node;
+      setDrawn(node !== null);
+    },
+    "data-size": size,
+    role,
+    "aria-modal": "true",
+    "aria-labelledby": labelledBy ?? titleId,
+    "aria-describedby": describedBy ?? (shows(subtitle) ? subtitleId : undefined),
+    "aria-busy": busy,
+    tabIndex: -1,
+    initialFocus: () => (busy ? card.current : (initialFocus?.current ?? card.current)),
+    finalFocus: false,
+    onKeyDown: keyDown,
+    onPointerDown: (event: React.PointerEvent) => {
+      pressedOn.current = event.target;
+    },
+    onClick: (event: React.MouseEvent) => {
+      const { target } = event;
+
+      if (target !== pressedOn.current || !(target instanceof Element)) return;
+
+      if (target.hasAttribute(VEIL_ATTRIBUTE)) dismiss();
+    },
+  } as const;
+
+  const body = <DialogFootContext value={foot}>{children}</DialogFootContext>;
+  const asking = claimed !== undefined;
+
+  const footer = (
     <>
-      {title === undefined ? null : size === DIALOG_SIZE.PAGE_SHEET ? (
-        <PageSheetHead
-          titleId={titleId}
-          title={title}
-          closeLabel={closeLabel}
-          titleReplayMasked={titleReplayMasked}
-          onClose={dismiss}
-        />
-      ) : (
-        <DialogHead
-          titleId={titleId}
-          subtitleId={subtitleId}
-          title={title}
-          subtitle={subtitle}
-          closeLabel={closeLabel}
-          titleReplayMasked={titleReplayMasked}
-          onClose={dismiss}
-        />
+      {!asking && (shows(actions) || shows(actionsStart)) && (
+        <div className="ui-dlg__foot">
+          {shows(actionsStart) && <div className="ui-dlg__foot-start">{actionsStart}</div>}
+          <DialogChordContext value={chordAct}>{actions}</DialogChordContext>
+        </div>
       )}
-      <div
-        data-slot="dialog-body"
-        data-size={size}
-        className={look.body}
-        inert={claimed !== undefined}
-      >
-        <DialogFootContext value={foot}>{children}</DialogFootContext>
-      </div>
+      <div ref={setSlot} className="ui-dlg__foot" hidden={!asking} />
     </>
   );
+
+  const bareRoom = BARE_ROOM[size];
 
   return (
     <ShadcnDialog
@@ -729,56 +665,52 @@ export function Dialog({
         if (!done) exited();
       }}
     >
-      <DialogContent
-        ref={(node: HTMLDivElement | null) => {
-          card.current = node;
-          setDrawn(node !== null);
-        }}
-        className={cn(FRAME, look.face !== undefined && TRAY, look.frame)}
-        data-size={size}
-        data-dropping={dropping}
-        role={role}
-        aria-modal="true"
-        aria-labelledby={labelledBy ?? titleId}
-        aria-describedby={describedBy ?? (subtitle === undefined ? undefined : subtitleId)}
-        aria-busy={busy}
-        tabIndex={-1}
-        initialFocus={() => (busy ? card.current : (initialFocus?.current ?? card.current))}
-        finalFocus={false}
-        onKeyDown={keyDown}
-        onPointerDown={(event) => {
-          pressedOn.current = event.target;
-        }}
-        onClick={(event) => {
-          const { target } = event;
-
-          if (target !== pressedOn.current || !(target instanceof Element)) return;
-
-          if (target.hasAttribute(VEIL_ATTRIBUTE)) dismiss();
-        }}
-        viewport={{
-          className: roomOf(size),
-          onClick: (event) => event.stopPropagation(),
-          ...dropTarget,
-        }}
-      >
-        {look.face === undefined ? inside : <div className={look.face}>{inside}</div>}
-        {claimed !== undefined || (actions === undefined && actionsStart === undefined) ? null : (
-          <div className={DIALOG_FOOT}>
-            {actionsStart}
-            <div
-              className={
-                role === DIALOG_ROLE.ALERT_DIALOG
-                  ? `${DIALOG_ANSWERS} ${ALERT_ANSWERS}`
-                  : DIALOG_ANSWERS
-              }
+      {bareRoom === undefined ? (
+        <DialogPrimitive.Portal>
+          <DialogPrimitive.Viewport {...room} className="ui-dlg">
+            <DialogPrimitive.Popup
+              {...panel}
+              className="ui-dialog ui-dlg__panel"
+              data-alert={role === DIALOG_ROLE.ALERT_DIALOG}
+              data-dropping={dropping}
             >
-              <DialogChordContext value={chordAct}>{actions}</DialogChordContext>
-            </div>
+              <div className="ui-dlg__card">
+                {title !== undefined && (
+                  <DialogHead
+                    titleId={titleId}
+                    subtitleId={subtitleId}
+                    title={title}
+                    subtitle={subtitle}
+                    closeLabel={closeLabel}
+                    titleReplayMasked={titleReplayMasked}
+                    onClose={dismiss}
+                  />
+                )}
+                <div className="ui-dlg__body" data-bare={bare} inert={asking}>
+                  {body}
+                </div>
+              </div>
+              {footer}
+            </DialogPrimitive.Popup>
+          </DialogPrimitive.Viewport>
+        </DialogPrimitive.Portal>
+      ) : (
+        <DialogContent {...panel} className={BARE_LOOK} viewport={{ ...room, className: bareRoom }}>
+          {title !== undefined && (
+            <PageSheetHead
+              titleId={titleId}
+              title={title}
+              closeLabel={closeLabel}
+              titleReplayMasked={titleReplayMasked}
+              onClose={dismiss}
+            />
+          )}
+          <div className={BARE_BODY} data-size={size} inert={asking}>
+            {body}
           </div>
-        )}
-        <div ref={setSlot} className={DIALOG_FOOT} hidden={claimed === undefined} />
-      </DialogContent>
+          {footer}
+        </DialogContent>
+      )}
     </ShadcnDialog>
   );
 }

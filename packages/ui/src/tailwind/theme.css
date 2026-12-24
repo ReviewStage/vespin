@@ -215,8 +215,6 @@
   --spacing-settings-search-clearance: calc(var(--ui-space-32) + 3 * var(--ui-control-height));
 
   --color-scrim: var(--ui-color-scrim);
-  --color-dialog-scrim: var(--ui-color-dialog-scrim);
-  --color-dialog-tray: var(--ui-color-dialog-tray);
   --color-popover: var(--ui-color-overlay);
   --color-popover-foreground: var(--ui-color-text);
   --color-border-strong: var(--ui-color-border-strong);
@@ -225,20 +223,14 @@
   --color-tooltip-foreground: var(--ui-color-tooltip-text);
   --color-tooltip-edge: var(--ui-color-tooltip-edge);
   --radius-dialog: var(--ui-dialog-radius);
-  --radius-dialog-tray: var(--ui-dialog-tray-radius);
-  --radius-dialog-card: var(--ui-dialog-card-radius);
   --radius-menu: var(--ui-menu-radius);
   --radius-tooltip: var(--ui-tooltip-radius);
   --shadow-dialog: var(--ui-dialog-shadow);
-  --shadow-dialog-tray: var(--ui-dialog-tray-shadow);
-  --shadow-dialog-card: var(--ui-dialog-card-shadow);
-  --shadow-dialog-drop: var(--ui-dialog-drop-shadow);
   --shadow-menu: var(--ui-menu-shadow);
   --shadow-tooltip: var(--ui-tooltip-shadow);
   --z-index-dialog: var(--ui-z-dialog);
   --z-index-tooltip: var(--ui-z-tooltip);
   --spacing-dialog-inset: var(--ui-dialog-inset);
-  --spacing-dialog-tray: var(--ui-dialog-tray-inset);
   --spacing-welcome-tile: 56px;
   --spacing-welcome-mark: 34px;
   --spacing-welcome-composer: min(var(--ui-page-measure), 100%);
@@ -261,19 +253,6 @@
   --grid-template-columns-tasks-list: var(--tasks-list-columns);
   --spacing-dialog-action-gap: var(--ui-dialog-action-gap);
   --spacing-dialog-room: var(--ui-dialog-room);
-  --spacing-dialog-margin-top: max(var(--ui-space-24), env(safe-area-inset-top, 0px));
-  --spacing-dialog-margin-right: max(var(--ui-space-24), env(safe-area-inset-right, 0px));
-  --spacing-dialog-margin-bottom: max(
-    var(--ui-space-24),
-    env(safe-area-inset-bottom, 0px) -
-    var(--ui-keyboard-inset)
-  );
-  --spacing-dialog-margin-left: max(var(--ui-space-24), env(safe-area-inset-left, 0px));
-  --spacing-dialog-sheet-room: calc(
-    var(--ui-dialog-room) +
-    max(var(--ui-space-24), env(safe-area-inset-bottom, 0px) - var(--ui-keyboard-inset)) -
-    var(--ui-space-16)
-  );
   --spacing-dialog-window-top: var(--ui-dialog-window-top, var(--ui-space-24));
   --spacing-card-inset-snug: var(--ui-card-inset-snug);
   --spacing-dialog-page-sheet-top: calc(env(safe-area-inset-top, 0px) + var(--ui-space-12));
@@ -319,14 +298,11 @@
   --container-dialog-composer: min(var(--ui-dialog-composer-width), 100%);
   --container-dialog-sections: min(var(--ui-dialog-sections-width), 100%);
   --spacing-dialog-sections-height: var(--ui-dialog-sections-height);
-  --spacing-dialog-history-min: var(--ui-dialog-history-min-height);
-  --spacing-dialog-history-max: var(--ui-dialog-history-max-height);
   --grid-template-columns-dialog-sections: var(--ui-dialog-sections-list-width) minmax(0, 1fr);
   --container-dialog-split: min(var(--ui-dialog-split-width), 100%);
   --spacing-dialog-split-height: var(--ui-dialog-split-height);
   --grid-template-columns-dialog-split: var(--ui-dialog-split-start) minmax(0, 1fr);
   --container-dialog-media-min: min(var(--ui-dialog-media-min-width), 100%);
-  --container-dialog-media-max: min(var(--ui-dialog-media-max-width), 100%);
   --container-dialog-command: min(560px, 100%);
   --spacing-dialog-command-top: var(--ui-command-top);
   --spacing-dialog-command-room: var(--ui-command-room);
@@ -347,29 +323,18 @@
   --animate-dialog-scrim: ui-dialog-fade var(--ui-duration-quick) var(--ui-motion-exit);
   --animate-sheet-scrim: ui-dialog-fade var(--ui-duration-pane) var(--ui-motion-pane);
   --animate-sheet-leave: leave-fade var(--ui-duration-pane) var(--ui-motion-pane) forwards;
-  --animate-sheet-rise: ui-sheet-rise var(--ui-duration-fast) var(--ui-dialog-motion);
-  --animate-sheet-sink: ui-sheet-sink var(--ui-duration-pane) var(--ui-motion-exit) forwards;
+  --animate-sheet-rise: ui-sheet-rise var(--ui-duration-pane) var(--ui-motion-pane);
+  --animate-sheet-sink: ui-sheet-sink var(--ui-duration-pane) var(--ui-motion-pane) forwards;
   --animate-dialog-in:
     ui-dialog-fade var(--ui-duration-quick) var(--ui-motion-exit),
-    ui-dialog-rise var(--ui-duration-fast) var(--ui-dialog-motion);
-  --animate-dialog-out:
-    leave-fade var(--ui-duration-quick) var(--ui-motion-exit) forwards,
-    ui-dialog-sink var(--ui-duration-quick) var(--ui-motion-exit) forwards;
-  --animate-dialog-scrim-out: leave-fade var(--ui-duration-quick) var(--ui-motion-exit) forwards;
-  --animate-dialog-edges: ui-dialog-edge-top 1ms linear both, ui-dialog-edge-bottom 1ms linear both;
-  --animate-sheet-nudge:
-    ui-sheet-rise var(--ui-duration-fast) var(--ui-dialog-motion),
-    ui-dialog-nudge var(--ui-duration-pane) ease-out;
-  --animate-sheet-shake:
-    ui-sheet-rise var(--ui-duration-fast) var(--ui-dialog-motion),
-    ui-dialog-shake var(--ui-duration-fast) var(--ui-motion-exit);
+    ui-dialog-rise var(--ui-duration-fast) var(--ui-spring-fast);
   --animate-dialog-nudge:
     ui-dialog-fade var(--ui-duration-quick) var(--ui-motion-exit),
-    ui-dialog-rise var(--ui-duration-fast) var(--ui-dialog-motion),
-    ui-dialog-nudge var(--ui-duration-pane) ease-out;
+    ui-dialog-rise var(--ui-duration-fast) var(--ui-spring-fast),
+    ui-dialog-nudge var(--ui-duration-fast) var(--ui-spring-fast);
   --animate-dialog-shake:
     ui-dialog-fade var(--ui-duration-quick) var(--ui-motion-exit),
-    ui-dialog-rise var(--ui-duration-fast) var(--ui-dialog-motion),
+    ui-dialog-rise var(--ui-duration-fast) var(--ui-spring-fast),
     ui-dialog-shake var(--ui-duration-fast) var(--ui-motion-exit);
   --animate-menu-in:
     ui-menu-arrive var(--ui-duration-quick) var(--ui-motion-exit) both,
@@ -399,37 +364,13 @@
 
   @keyframes ui-dialog-rise {
     from {
-      transform: translateY(var(--ui-space-8)) scale(0.97);
-    }
-  }
-
-  @keyframes ui-dialog-sink {
-    to {
-      transform: scale(0.98);
-    }
-  }
-
-  @keyframes ui-dialog-edge-top {
-    from {
-      border-top-color: transparent;
-    }
-    to {
-      border-top-color: var(--ui-color-border);
-    }
-  }
-
-  @keyframes ui-dialog-edge-bottom {
-    from {
-      border-bottom-color: var(--ui-color-border);
-    }
-    to {
-      border-bottom-color: transparent;
+      transform: scale(0.96);
     }
   }
 
   @keyframes ui-dialog-nudge {
-    50% {
-      transform: scale(1.012);
+    40% {
+      transform: scale(1.02);
     }
   }
 
@@ -1051,17 +992,6 @@
     @slot;
   }
   @container ui-dialog-room (width < 640px) {
-    :root:not([data-ui-room]) & {
-      @slot;
-    }
-  }
-}
-
-@custom-variant window-narrow {
-  :root[data-ui-room="narrow"] & {
-    @slot;
-  }
-  @media (width < 640px) {
     :root:not([data-ui-room]) & {
       @slot;
     }

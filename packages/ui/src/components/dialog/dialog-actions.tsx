@@ -13,7 +13,7 @@ export const DIALOG_TONE = {
 export type DialogTone = (typeof DIALOG_TONE)[keyof typeof DIALOG_TONE];
 
 const ACT_VARIANT = {
-  [DIALOG_TONE.DANGER]: BUTTON_VARIANT.DANGER_TINT,
+  [DIALOG_TONE.DANGER]: BUTTON_VARIANT.DANGER,
   [DIALOG_TONE.PRIMARY]: BUTTON_VARIANT.PRIMARY,
 } as const satisfies Record<DialogTone, string>;
 

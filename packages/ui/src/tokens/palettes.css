@@ -219,10 +219,33 @@
 }
 
 [data-ui-profile] {
-  --ui-color-dialog-scrim: light-dark(rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0.5));
-  --ui-color-dialog-tray: light-dark(
-    var(--geist-gray-100),
-    color-mix(in srgb, var(--ui-color-ground), var(--ui-color-surface))
-  );
-  --ui-color-dialog-shadow: light-dark(rgba(0, 0, 0, 0.28), rgba(0, 0, 0, 0.7));
+  --ui-dlg-scrim: light-dark(rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0.5));
+  --ui-dlg-tray: light-dark(#f0f0f0, #111113);
+  --ui-dlg-surface: light-dark(#ffffff, #19191b);
+  --ui-dlg-ink: light-dark(#171717, #ededed);
+  --ui-dlg-text: light-dark(#6b6b6b, #a1a1a1);
+  --ui-dlg-icon: light-dark(#737373, #8b8b92);
+  --ui-dlg-line: light-dark(#ececec, #2a2a2e);
+  --ui-dlg-wash: light-dark(#f0f0f0, rgba(255, 255, 255, 0.06));
+  --ui-dlg-shadow:
+    0 0 0 1px light-dark(rgba(0, 0, 0, 0.04), rgba(255, 255, 255, 0.06)),
+    0 24px 56px -12px light-dark(rgba(0, 0, 0, 0.28), rgba(0, 0, 0, 0.7)),
+    0 6px 16px -6px light-dark(rgba(0, 0, 0, 0.08), transparent);
+  --ui-dlg-card-shadow: 0 0 0 1px var(--ui-dlg-line), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --ui-dlg-btn: light-dark(#ffffff, #232326);
+  --ui-dlg-btn-hover: light-dark(#fafafa, #2a2a2d);
+  --ui-dlg-btn-line: light-dark(#e5e5e5, rgba(255, 255, 255, 0.1));
+  --ui-dlg-btn-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --ui-dlg-on-dark: light-dark(#fafafa, #121213);
+  --ui-dlg-dark-top: light-dark(#323137, #f4f4f5);
+  --ui-dlg-dark-bottom: light-dark(#201e25, #e4e4e7);
+  --ui-dlg-dark-hover-top: light-dark(#3c3b42, #ffffff);
+  --ui-dlg-dark-hover-bottom: light-dark(#29272f, #ececef);
+  --ui-dlg-edge-top: light-dark(#4b4951, #ffffff);
+  --ui-dlg-edge-bottom: light-dark(#18171b, #d4d4d8);
+  --ui-dlg-dark-shadow:
+    0 0 0 1px light-dark(#0d0d0d, rgba(0, 0, 0, 0.6)), 0 2px 4px rgba(0, 0, 0, 0.1);
+  --ui-dlg-danger: light-dark(#c4320a, #ff8a7a);
+  --ui-dlg-danger-bg: light-dark(#ffe9e6, rgba(255, 107, 95, 0.16));
+  --ui-dlg-danger-bg-hover: light-dark(#ffdcd6, rgba(255, 107, 95, 0.22));
 }

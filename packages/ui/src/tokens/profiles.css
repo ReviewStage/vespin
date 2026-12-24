@@ -118,7 +118,7 @@
   --ui-inline-ref-bleed: 3px;
 
   --ui-dialog-confirm-width: 400px;
-  --ui-dialog-wide-width: 520px;
+  --ui-dialog-wide-width: 480px;
   --ui-dialog-composer-width: 720px;
   --ui-dialog-sections-list-width: 220px;
   --ui-dialog-sections-width: calc(
@@ -129,7 +129,6 @@
   );
   --ui-dialog-sections-height: 640px;
   --ui-dialog-history-min-height: 280px;
-  --ui-dialog-history-max-height: min(var(--ui-dialog-sections-height), var(--ui-dialog-room));
   --ui-dialog-split-width: 880px;
   --ui-dialog-split-height: 540px;
   --ui-dialog-split-start: 42%;
@@ -137,14 +136,6 @@
   --ui-dialog-media-max-width: 1200px;
   --ui-dialog-inset: var(--ui-space-20);
   --ui-dialog-radius: var(--ui-radius-14);
-  --ui-dialog-tray-inset: var(--ui-space-4);
-  --ui-dialog-card-radius: var(--ui-radius-16);
-  --ui-dialog-tray-radius: calc(var(--ui-dialog-card-radius) + var(--ui-dialog-tray-inset));
-  --ui-dialog-card-shadow: 0 0 0 1px var(--ui-color-border), 0 1px 2px var(--ui-color-shadow-soft);
-  --ui-dialog-tray-shadow:
-    0 0 0 1px var(--ui-color-fill-hover), 0 24px 56px -12px var(--ui-color-dialog-shadow),
-    0 6px 16px -6px var(--ui-color-shadow-soft);
-  --ui-dialog-motion: cubic-bezier(0.22, 1, 0.36, 1);
   --ui-dialog-action-gap: var(--ui-space-8);
   --ui-dialog-shadow: 0 16px 56px var(--ui-color-shadow);
   --ui-dialog-drop-shadow:
@@ -342,7 +333,7 @@
   --ui-inline-ref-bleed: 3px;
 
   --ui-dialog-confirm-width: 400px;
-  --ui-dialog-wide-width: 520px;
+  --ui-dialog-wide-width: 480px;
   --ui-dialog-composer-width: 720px;
   --ui-dialog-sections-list-width: 220px;
   --ui-dialog-sections-width: calc(
@@ -353,7 +344,6 @@
   );
   --ui-dialog-sections-height: 640px;
   --ui-dialog-history-min-height: 280px;
-  --ui-dialog-history-max-height: min(var(--ui-dialog-sections-height), var(--ui-dialog-room));
   --ui-dialog-split-width: 880px;
   --ui-dialog-split-height: 540px;
   --ui-dialog-split-start: 42%;
@@ -361,14 +351,6 @@
   --ui-dialog-media-max-width: 1200px;
   --ui-dialog-inset: var(--ui-space-20);
   --ui-dialog-radius: var(--ui-radius-14);
-  --ui-dialog-tray-inset: var(--ui-space-4);
-  --ui-dialog-card-radius: var(--ui-radius-16);
-  --ui-dialog-tray-radius: calc(var(--ui-dialog-card-radius) + var(--ui-dialog-tray-inset));
-  --ui-dialog-card-shadow: 0 0 0 1px var(--ui-color-border), 0 1px 2px var(--ui-color-shadow-soft);
-  --ui-dialog-tray-shadow:
-    0 0 0 1px var(--ui-color-fill-hover), 0 24px 56px -12px var(--ui-color-dialog-shadow),
-    0 6px 16px -6px var(--ui-color-shadow-soft);
-  --ui-dialog-motion: cubic-bezier(0.22, 1, 0.36, 1);
   --ui-dialog-action-gap: var(--ui-space-8);
   --ui-dialog-shadow: 0 16px 56px var(--ui-color-shadow);
   --ui-dialog-drop-shadow:
@@ -488,4 +470,18 @@
 
     --ui-menu-row-height: 34px;
   }
+}
+
+[data-ui-profile] {
+  --ui-dlg-radius: 16px;
+  --ui-dlg-type-size: 13.5px;
+  --ui-dlg-type-leading: 20px;
+  --ui-dlg-title-size: 15px;
+  --ui-dlg-title-leading: 22px;
+  --ui-dlg-label-size: 13px;
+  --ui-dlg-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-dlg-ease-soft: ease;
+  --ui-dlg-ease-in: ease-in;
+  --ui-dlg-ease-out: ease-out;
+  --ui-dlg-ease-sink: cubic-bezier(0.4, 0, 1, 1);
 }
