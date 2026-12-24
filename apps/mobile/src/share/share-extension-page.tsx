@@ -178,23 +178,28 @@ const NO_THREADS: ShareThreads = new Map();
 
 function useLiveThreads(snapshot: ShareSnapshotRead | undefined) {
   const [threads, setThreads] = useState(NO_THREADS);
+  const [reading] = useState(() => new Map<string, Set<string>>());
 
   const read = useCallback(
     (thread: ShareOpenThread) => {
-      if (snapshot === undefined) return;
+      const roots = reading.get(thread.to) ?? new Set<string>();
+
+      if (snapshot === undefined || roots.has(thread.root)) return;
+      reading.set(thread.to, roots.add(thread.root));
       setThreads((was) => withShareThread(was, thread, (held) => ({ ...held, failed: false })));
 
       void threadFromExtension(thread, readerOf(snapshot))
         .catch(() => undefined)
-        .then((answer) =>
+        .then((answer) => {
+          roots.delete(thread.root);
           setThreads((was) =>
             withShareThread(was, thread, (held) =>
               answer === undefined ? { ...held, failed: true } : { read: answer, failed: false },
             ),
-          ),
-        );
+          );
+        });
     },
-    [snapshot],
+    [snapshot, reading],
   );
 
   return { threads, read };
