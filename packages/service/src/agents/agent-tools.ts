@@ -162,6 +162,7 @@ import {
   type OfferedModel,
   validateModelChoice,
 } from "../providers/model-catalog.js";
+import type { SlackBot } from "../slack/slack-bot.js";
 import { pushedManagerSlackApp } from "../slack/slack-manager-app-procedures.js";
 import type { BlobStoreFailure } from "../storage/blob-store.js";
 import { taskChangeAsked, taskChangeSettled, taskChangeWritten } from "../tasks/task-change.js";
@@ -3435,7 +3436,7 @@ export function runUnarchiveAgent(
 export function runUpdateAgent(
   call: AgentCall,
   input: UnparsedWireValue,
-): Effect.Effect<WireRecord, never, AgentToolServices | HostedEnvironment> {
+): Effect.Effect<WireRecord, never, AgentToolServices | HostedEnvironment | SlackBot> {
   const asked = readUpdateAsked(input);
 
   if (Result.isFailure(asked)) {

@@ -115,6 +115,16 @@ function slackApi({
         return Response.json({ ok: false, error: "no_permission" });
       }
 
+      const manifest: Heard["manifest"] = JSON.parse(form.get("manifest") ?? "null");
+
+      if (manifest.display_information.name.includes("&")) {
+        return Response.json({
+          ok: false,
+          error: "invalid_manifest",
+          errors: [{ message: "is invalid", pointer: "/display_information/name" }],
+        });
+      }
+
       if (updateRefusal !== undefined) {
         return Response.json({
           ok: false,
@@ -126,7 +136,7 @@ function slackApi({
         });
       }
 
-      updated.push(JSON.parse(form.get("manifest") ?? "null"));
+      updated.push(manifest);
       updatedBy.push(authorization);
 
       return Response.json({ ok: true, app_id: form.get("app_id") });
@@ -536,28 +546,53 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
   );
 
   it.effect(
-    "moves a handle that matches the title along with each rename, cut to Slack's 35 characters",
+    "moves a name nobody picked along with every retitle, even after one Slack refused, and keeps its suffix where the title is taken",
     () =>
       Effect.gen(function* () {
         const slack = slackApi();
-        const manager = yield* openManagerWithToken(slack.layer, "Product");
+        const manager = yield* openManagerWithToken(slack.layer);
 
         yield* manager.create();
+        yield* manager.renamed("Growth");
         yield* manager.renamed("Quarterly release coordination and triage");
         yield* manager.renamed("Releases");
+        yield* manager.renamed("Growth & Customers");
         const stored = yield* slackManagerAppOfAgent(ring, manager.workspaceId, manager.agentId);
 
         assert.deepEqual(
           [
+            slack.heard.map(({ manifest }) => manifest.features.bot_user.display_name),
             slack.updated.map((manifest) => manifest.features.bot_user.display_name),
             Option.map(stored, ({ handle }) => handle),
           ],
-          [["Quarterly release coordination and", "Releases"], Option.some("Releases")],
+          [
+            ["Test Manager"],
+            ["Growth", "Quarterly release coordination and", "Releases Manager"],
+            Option.some("Releases Manager"),
+          ],
         );
+
+        yield* manager.renamed("Growth and Customers");
+
+        assert.equal(slack.updated.at(-1)?.features.bot_user.display_name, "Growth and Customers");
       }),
   );
 
-  it.effect("leaves an unset handle unset when an untitled Manager is named", () =>
+  it.effect("keeps a name the member typed, even one that matches the title", () =>
+    Effect.gen(function* () {
+      const slack = slackApi();
+      const manager = yield* openManagerWithToken(slack.layer, "Product");
+
+      yield* manager.create();
+      yield* manager.rename("Growth");
+      yield* manager.renamed("Growth");
+      yield* manager.renamed("Support");
+
+      assert.equal(slack.updated.at(-1)?.features.bot_user.display_name, "Growth");
+    }),
+  );
+
+  it.effect("names an app that stored no handle after its Manager", () =>
     Effect.gen(function* () {
       const slack = slackApi();
       const manager = yield* openManagerWithToken(slack.layer, null);
@@ -572,7 +607,7 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
         signingSecret: Redacted.make(SIGNING_SECRET),
         createdByUserId: yield* openAccount,
       });
-      yield* manager.renamed("Releases");
+      yield* manager.renamed("Growth");
       const stored = yield* slackManagerAppOfAgent(ring, manager.workspaceId, manager.agentId);
 
       assert.deepEqual(
@@ -580,7 +615,7 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
           slack.updated.map((manifest) => manifest.features.bot_user.display_name),
           Option.map(stored, ({ handle }) => handle),
         ],
-        [["Releases"], Option.some(null)],
+        [["Growth"], Option.some("Growth")],
       );
     }),
   );
@@ -616,7 +651,7 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
             manifest.display_information.name,
             slack.updatedBy[index],
           ]),
-          [["Test Manager", `Bearer ${ACCESS_TOKEN}`]],
+          [["Releases Manager", `Bearer ${ACCESS_TOKEN}`]],
         );
       }),
   );

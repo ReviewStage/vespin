@@ -318,6 +318,7 @@ const createManagerSlackApp = Effect.fn("web/createManagerSlackApp")(function* (
       signingSecret: created.app.signingSecret,
       createdByUserId: userId,
       handle: created.handle,
+      handlePicked: handle !== null,
     }),
   );
 
@@ -339,25 +340,22 @@ export const pushedManagerSlackApp = Effect.fn("web/pushedManagerSlackApp")(
 
     if (Option.isNone(app)) return;
 
-    const { appId, handle } = app.value;
-    const title = agent.title?.trim();
+    const reached = { agent, app: app.value };
 
-    const matched =
-      previousTitle !== null && handle === slackManagerShownHandle(null, previousTitle, []);
-
-    const followed =
-      matched && title && title !== previousTitle ? slackManagerShownHandle(null, title, []) : null;
-
-    const synced = followed === null ? app.value : { ...app.value, handle: followed };
-
-    yield* syncManagerSlackApp(ring, userId, { agent, app: synced }, origin);
-
-    if (followed !== null) {
-      yield* renameSlackManagerApp(
-        { organizationId: agent.organizationId, agentId: agent.id, appId },
-        followed,
-      );
+    if (app.value.handlePicked || agent.title === previousTitle) {
+      return yield* syncManagerSlackApp(ring, userId, reached, origin);
     }
+
+    const { title, memberNames } = yield* managerNaming(agent);
+    const channelNames = yield* workspaceChannelNames(agent.organizationId);
+    const handle = slackManagerDefaultHandle(title, memberNames, channelNames ?? []);
+    const followed = { agent, app: { ...app.value, handle } };
+
+    yield* syncManagerSlackApp(ring, userId, followed, origin);
+    yield* renameSlackManagerApp(
+      { organizationId: agent.organizationId, agentId: agent.id, appId: app.value.appId },
+      { handle, handlePicked: false },
+    );
   },
   Effect.catch((failure) =>
     Effect.logWarning("A Manager's change could not be pushed to its Slack app", failure),
@@ -460,7 +458,7 @@ export function slackManagerAppProcedures(seams: SlackManagerAppProcedureSeams) 
           hostedStoreOrUnavailable(
             renameSlackManagerApp(
               { organizationId: agent.organizationId, agentId: agent.id, appId: app.appId },
-              handle,
+              { handle, handlePicked: true },
             ),
           ),
         ),

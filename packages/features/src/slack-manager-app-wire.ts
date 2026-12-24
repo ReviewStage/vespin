@@ -31,6 +31,8 @@ export type SlackManagerAppFailure =
 
 export const SLACK_MANAGER_HANDLE_MAX_CHARS = 35;
 
+const REQUESTED_HANDLE_MAX_CHARS = 80;
+
 const SLACK_USERNAME_MAX_CHARS = 21;
 
 const NAME_SEPARATORS = /[\s._-]+/gu;
@@ -70,14 +72,14 @@ export const slackManagerAppRenameRequestSchema = EffectSchema.Struct({
   handle: EffectSchema.String.check(
     EffectSchema.isTrimmed(),
     EffectSchema.isMinLength(1),
-    EffectSchema.isMaxLength(SLACK_MANAGER_HANDLE_MAX_CHARS),
+    EffectSchema.isMaxLength(REQUESTED_HANDLE_MAX_CHARS),
   ),
 });
 
 export const slackManagerAppCreateRequestSchema = EffectSchema.Struct({
   ...slackManagerAppRequestSchema.fields,
   handle: EffectSchema.optionalKey(
-    EffectSchema.String.check(EffectSchema.isMaxLength(SLACK_MANAGER_HANDLE_MAX_CHARS)),
+    EffectSchema.String.check(EffectSchema.isMaxLength(REQUESTED_HANDLE_MAX_CHARS)),
   ),
 });
 
