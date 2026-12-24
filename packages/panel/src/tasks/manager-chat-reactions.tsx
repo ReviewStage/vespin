@@ -22,8 +22,8 @@ import {
 import type { ManagerFace } from "@repo/features/manager-face";
 import { ACT_KIND } from "@repo/host/acts";
 import {
-  BUTTON_SIZE,
   HeldMessageAction,
+  ICON_BUTTON_SIZE,
   IconPicker,
   IconPickerEmoji,
   IconPickerMenuPanel,
@@ -180,7 +180,7 @@ function AddReactionAction({
       hint={CHAT_ADD_REACTION_WORDS}
       open={open}
       onOpenChange={(next) => onOpenChange(next)}
-      size={BUTTON_SIZE.COMPACT}
+      size={ICON_BUTTON_SIZE.MESSAGE}
       initialFocus={search}
     >
       <ReactionEmojiPicker

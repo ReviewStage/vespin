@@ -58,6 +58,7 @@ export const ICON_BUTTON_SIZE = {
   ...BUTTON_SIZE,
   LARGE: "large",
   PICKER: "picker",
+  MESSAGE: "message",
 } as const;
 
 export type IconButtonSize = (typeof ICON_BUTTON_SIZE)[keyof typeof ICON_BUTTON_SIZE];
@@ -148,6 +149,8 @@ function boxSize(
   if (iconOnly && size === ICON_BUTTON_SIZE.LARGE) return "icon-large";
 
   if (iconOnly && size === ICON_BUTTON_SIZE.PICKER) return "icon-picker";
+
+  if (iconOnly && size === ICON_BUTTON_SIZE.MESSAGE) return "icon-message";
 
   if (iconOnly && size === BUTTON_SIZE.PROMINENT) return "icon-prominent";
 

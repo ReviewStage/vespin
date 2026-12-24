@@ -183,7 +183,7 @@ export function ChannelMessage({
         {under}
       </div>
       {actions === undefined || actions === null ? null : (
-        <div className="ui-channel-message-actions pointer-events-none absolute -top-ui-12 end-ui-8 z-1">
+        <div className="ui-channel-message-actions pointer-events-none absolute top-ui-4 end-ui-8 z-1 -translate-y-1/2">
           <MessageActions held={held} look={MESSAGE_ACTIONS_LOOK.FLOATING}>
             {actions}
           </MessageActions>

@@ -9,11 +9,11 @@ import {
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { ContextMenuProps, DialogQuestion, MenuPlacement } from "@repo/ui";
 import {
-  BUTTON_SIZE,
   CONFIRM_LOSS,
   ConfirmDialog,
   CopyIcon,
   HeldMessageAction,
+  ICON_BUTTON_SIZE,
   MoreButton,
   moreLabel,
   useConfirmDialog,
@@ -268,7 +268,11 @@ export function useMessageActions({
       ))}
       {moreOffered ? (
         <HeldMessageAction>
-          <MoreButton thing={ACTION_WORDS.THING} size={BUTTON_SIZE.COMPACT} {...more.trigger()} />
+          <MoreButton
+            thing={ACTION_WORDS.THING}
+            size={ICON_BUTTON_SIZE.MESSAGE}
+            {...more.trigger()}
+          />
         </HeldMessageAction>
       ) : null}
     </>

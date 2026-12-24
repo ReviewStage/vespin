@@ -14,6 +14,7 @@ import {
   chatRunOf,
   HarnessMark,
   HeldMessageAction,
+  ICON_BUTTON_SIZE,
   IconButton,
   INLINE_REF_LOOK,
   InlineRef,
@@ -90,7 +91,12 @@ const RUN = ["Merged this morning.", "It's behind the Invites flag.", "Turning i
 const COPY = (
   <MessageActions>
     <HeldMessageAction>
-      <IconButton icon={<CopyIcon />} label="Copy" size={BUTTON_SIZE.COMPACT} onClick={() => {}} />
+      <IconButton
+        icon={<CopyIcon />}
+        label="Copy"
+        size={ICON_BUTTON_SIZE.MESSAGE}
+        onClick={() => {}}
+      />
     </HeldMessageAction>
   </MessageActions>
 );

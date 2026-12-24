@@ -1,7 +1,7 @@
 import type { PopoverRoot } from "@base-ui/react/popover";
 import { type ReactNode, type RefObject, useRef } from "react";
 import { Popover, PopoverContent } from "../../shadcn/popover.js";
-import { type ButtonSize, type ButtonVariant, IconButton } from "../button/button.js";
+import { type ButtonVariant, IconButton, type IconButtonSize } from "../button/button.js";
 import { Tooltip } from "../tooltip/hint.js";
 
 const POPOVER_LAYER = {
@@ -67,7 +67,7 @@ export function PopoverIconButton({
   title: string;
   open: boolean;
   onOpenChange: (open: boolean, away: boolean) => void;
-  size?: ButtonSize | undefined;
+  size?: IconButtonSize | undefined;
   variant?: ButtonVariant | undefined;
   disabled?: boolean | undefined;
   hint?: string | undefined;

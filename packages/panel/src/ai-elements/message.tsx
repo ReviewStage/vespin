@@ -1,4 +1,11 @@
-import { BUTTON_SIZE, cn, HeldMessageAction, IconButton, MessageFrame, Tooltip } from "@repo/ui";
+import {
+  cn,
+  HeldMessageAction,
+  ICON_BUTTON_SIZE,
+  IconButton,
+  MessageFrame,
+  Tooltip,
+} from "@repo/ui";
 import { MARKDOWN_LOOK, Markdown, type MarkdownProps } from "@repo/ui/markdown";
 import { useQuery } from "@tanstack/react-query";
 import type { UIMessage } from "ai";
@@ -81,7 +88,7 @@ export function MessageAction({
     <IconButton
       icon={children}
       label={label}
-      size={BUTTON_SIZE.COMPACT}
+      size={ICON_BUTTON_SIZE.MESSAGE}
       pressed={pressed}
       disabled={disabled}
       focusableWhenDisabled={disabled}

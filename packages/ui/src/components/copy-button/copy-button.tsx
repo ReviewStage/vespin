@@ -5,7 +5,7 @@ import { CheckIcon } from "../../icons/lucide-glyphs.js";
 import { ReplayPrivate } from "../../session-replay-marks.js";
 import { useWait } from "../../wait.js";
 import { ANNOUNCE, type Announce, announce, type Retire } from "../announcer/announcer.js";
-import { type ButtonSize, IconButton } from "../button/button.js";
+import { IconButton, type IconButtonSize } from "../button/button.js";
 import {
   CHIP_CUT,
   CHIP_LOOK,
@@ -117,7 +117,7 @@ export type CopyButtonProps = CopyButtonBase &
   (
     | {
         look?: typeof COPY_LOOK.ICON | undefined;
-        size?: ButtonSize | undefined;
+        size?: IconButtonSize | undefined;
       }
     | {
         look: typeof COPY_LOOK.CHIP;

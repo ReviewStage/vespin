@@ -1,6 +1,6 @@
 import { REWIND_ACTION, type RewindAction } from "@repo/features/agent-rewind-model";
 import { fileMarkers } from "@repo/features/file-marker";
-import { BUTTON_SIZE, CopyButton, HeldMessageAction, MessageActions } from "@repo/ui";
+import { CopyButton, HeldMessageAction, ICON_BUTTON_SIZE, MessageActions } from "@repo/ui";
 import { LinkIcon } from "lucide-react";
 import { type ReactNode, useContext } from "react";
 import { MessageAction } from "../ai-elements/message.js";
@@ -62,7 +62,7 @@ export function CopyMessageAction({
       {lead}
       {copyable ? (
         <HeldMessageAction>
-          <CopyButton text={words} what={COPY_WHAT} copy={copy} size={BUTTON_SIZE.COMPACT} />
+          <CopyButton text={words} what={COPY_WHAT} copy={copy} size={ICON_BUTTON_SIZE.MESSAGE} />
         </HeldMessageAction>
       ) : null}
       {messageId === undefined || place === undefined || copyLink === undefined ? null : (

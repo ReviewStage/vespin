@@ -24,14 +24,15 @@ export const MESSAGE_ACTIONS_LOOK = {
 export type MessageActionsLook = (typeof MESSAGE_ACTIONS_LOOK)[keyof typeof MESSAGE_ACTIONS_LOOK];
 
 const ACTIONS =
-  "ui-message-actions pointer-events-none flex flex-none items-center rounded-ui-6 opacity-0 transition-opacity duration-(--ui-duration-hover) ease-motion-exit [&:is(:where(:root[data-keyboard=true])_:focus-within)]:pointer-events-auto [&:is(:where(:root[data-keyboard=true])_:focus-within)]:opacity-100 data-[held]:pointer-events-auto data-[held]:opacity-100 group-hover/message:pointer-events-auto group-hover/message:opacity-100 no-hover:group-data-[actions-shown=true]/message:pointer-events-auto no-hover:group-data-[actions-shown=true]/message:opacity-100";
+  "ui-message-actions flex flex-none items-center gap-ui-2 transition-opacity duration-(--ui-duration-pane) ease-motion-exit [&:is(:where(:root[data-keyboard=true])_:focus-within)]:opacity-100 data-[held]:opacity-100 group-hover/message:opacity-100";
 
 const ACTIONS_LOOK = {
-  [MESSAGE_ACTIONS_LOOK.INLINE]: "gap-ui-2 bg-muted pointer-coarse:gap-ui-20",
-  [MESSAGE_ACTIONS_LOOK.FLOATING]: "gap-ui-2 border border-border bg-popover p-ui-2 shadow-menu",
+  [MESSAGE_ACTIONS_LOOK.INLINE]: "opacity-quiet no-hover:opacity-100",
+  [MESSAGE_ACTIONS_LOOK.FLOATING]:
+    "pointer-events-none rounded-ui-10 border border-border bg-popover p-ui-2 opacity-0 shadow-card-soft [&:is(:where(:root[data-keyboard=true])_:focus-within)]:pointer-events-auto data-[held]:pointer-events-auto group-hover/message:pointer-events-auto no-hover:group-data-[actions-shown=true]/message:pointer-events-auto no-hover:group-data-[actions-shown=true]/message:opacity-100",
 } as const satisfies Record<MessageActionsLook, string>;
 
-const HELD_ACTION = "ui-message-action-held inline-flex size-6 flex-none";
+const HELD_ACTION = "ui-message-action-held inline-flex size-message-action flex-none";
 
 const ActionsDrawnContext = createContext(true);
 

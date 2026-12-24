@@ -1,15 +1,23 @@
 @layer components {
-  .ui-message-actions .ui-copy-glyph .credential-check {
-    color: var(--ui-color-text);
+  .ui-message-actions {
+    --ui-button-hover-fill: var(--ui-color-fill-hover);
+  }
+
+  .ui-message-actions .ui-button[data-icon-only="true"]:not(:hover, [aria-expanded="true"]) {
+    --ui-button-ink: var(--ui-color-text-soft);
   }
 
   .ui-message-actions .ui-button-face {
     transition:
       opacity var(--ui-duration-quick) var(--ui-motion-exit),
-      transform var(--ui-duration-fast) var(--ui-spring-fast);
+      transform var(--ui-duration-quick) var(--ui-motion-pane);
+  }
+
+  .ui-message-actions .ui-button:active:not(:disabled, [aria-disabled="true"]) {
+    --ui-button-fill: var(--ui-button-hover-fill);
   }
 
   .ui-message-actions .ui-button:active:not(:disabled, [aria-disabled="true"]) .ui-button-face {
-    transform: scale(0.85);
+    transform: scale(0.9);
   }
 }

@@ -19,6 +19,7 @@
   --ui-control-gap: var(--ui-space-8);
   --ui-disabled-opacity: 0.5;
   --ui-unsent-opacity: 0.6;
+  --ui-quiet-opacity: 0.6;
   --ui-cursor-press: default;
   --ui-cursor-link: pointer;
   --ui-icon-gap-compact: var(--ui-space-4);
@@ -236,6 +237,7 @@
   --ui-control-gap: var(--ui-space-8);
   --ui-disabled-opacity: 0.5;
   --ui-unsent-opacity: 0.6;
+  --ui-quiet-opacity: 0.6;
   --ui-cursor-press: pointer;
   --ui-cursor-link: pointer;
   --ui-icon-gap-compact: var(--ui-space-4);
