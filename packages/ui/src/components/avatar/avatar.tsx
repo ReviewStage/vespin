@@ -82,10 +82,11 @@ const HUE_CLASS: ReadonlyMap<number, string> = new Map([
   [6, "bg-identity-6 text-identity-ink-6"],
 ]);
 
-const GLYPH_BOX = "ui-avatar-glyph grid size-full place-items-center *:size-avatar-glyph-share";
+const GLYPH_FRAME = "ui-avatar-glyph grid size-full place-items-center";
 
-const ANONYMOUS_BOX =
-  "ui-avatar-glyph grid size-full place-items-center *:size-avatar-anonymous-share *:stroke-[1.8]";
+const GLYPH_BOX = `${GLYPH_FRAME} *:size-avatar-glyph-share`;
+
+const ANONYMOUS_BOX = `${GLYPH_FRAME} *:size-avatar-anonymous-share *:stroke-[1.8]`;
 
 export const AVATAR_STATUS = {
   ONLINE: "online",
