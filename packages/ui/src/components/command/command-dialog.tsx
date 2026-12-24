@@ -89,9 +89,9 @@ const PAGE_BAND = "min-w-0 flex-none px-ui-12 pb-ui-8";
 
 const PAGE_FOOT = "min-w-0 flex-none";
 
-const HEADING_WITH_ACT = "flex items-center justify-between gap-ui-8 pr-row-inset";
+const HEADING_WITH_ACT = "flex items-center justify-between gap-ui-8 pr-menu-row-inset";
 
-const NOTE = "px-row-inset pt-ui-4 pb-ui-8 text-caption text-muted-foreground";
+const NOTE = "px-menu-row-inset pt-ui-4 pb-ui-8 text-caption text-muted-foreground";
 
 const HEADING = cn("block", COMBOBOX_HEADING);
 

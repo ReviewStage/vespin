@@ -6,4 +6,15 @@
   .ui-combobox-option[aria-selected="true"] .ui-row-more {
     opacity: 1;
   }
+
+  .ui-combobox-option-end .credential-check path {
+    stroke-dasharray: 23;
+    animation: ui-combobox-check-draw var(--ui-duration-fast) var(--ui-motion-glide) both;
+  }
+
+  @keyframes ui-combobox-check-draw {
+    from {
+      stroke-dashoffset: -23;
+    }
+  }
 }

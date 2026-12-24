@@ -49,6 +49,7 @@ const MOTION_DURATION_MS = {
   SPRING: 460,
   EXIT: 90,
   QUICK: 140,
+  GLIDE: 180,
   HOVER: 70,
   PANE: 240,
   SHOWCASE: 1000,
@@ -65,6 +66,8 @@ const MOTION_DELAY_MS = {
 const MOTION_EXIT = "cubic-bezier(0.4, 0, 0.6, 1)";
 
 const MOTION_PANE = "cubic-bezier(0.2, 0, 0, 1)";
+
+const MOTION_GLIDE = "cubic-bezier(0.22, 1, 0.36, 1)";
 
 const NATIVE_ROLES = [
   "ACCENT",
@@ -425,12 +428,14 @@ function uiMotionTokensCss() {
   --ui-duration-hover: ${ms(MOTION_DURATION_MS.HOVER)};
   --ui-duration-exit: ${ms(MOTION_DURATION_MS.EXIT)};
   --ui-duration-quick: ${ms(MOTION_DURATION_MS.QUICK)};
+  --ui-duration-glide: ${ms(MOTION_DURATION_MS.GLIDE)};
   --ui-duration-pane: ${ms(MOTION_DURATION_MS.PANE)};
   --ui-duration-fast: ${ms(MOTION_DURATION_MS.FAST)};
   --ui-duration-shape: ${ms(MOTION_DURATION_MS.SPRING)};
   --ui-duration-showcase: ${ms(MOTION_DURATION_MS.SHOWCASE)};
   --ui-motion-exit: ${MOTION_EXIT};
   --ui-motion-pane: ${MOTION_PANE};
+  --ui-motion-glide: ${MOTION_GLIDE};
   --ui-hint-delay: ${ms(MOTION_DELAY_MS.HINT)};
   --ui-late-delay: ${ms(MOTION_DELAY_MS.LATE)};
   --ui-confirm-delay: ${ms(MOTION_DELAY_MS.CONFIRM)};

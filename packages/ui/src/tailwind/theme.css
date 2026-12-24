@@ -260,6 +260,7 @@
   --spacing-dialog-reach: var(--ui-space-12);
   --spacing-dialog-page-sheet-top: calc(env(safe-area-inset-top, 0px) + var(--ui-space-12));
   --spacing-menu-inset: var(--ui-menu-inset);
+  --spacing-menu-row-inset: var(--ui-menu-row-inset);
   --spacing-block-gap: var(--ui-block-gap);
   --spacing-tight-gap: var(--ui-tight-gap);
   --spacing-row-inset: var(--ui-row-inset);
@@ -326,6 +327,7 @@
   --font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   --ease-motion-exit: var(--ui-motion-exit);
   --ease-pane: var(--ui-motion-pane);
+  --ease-glide: var(--ui-motion-glide);
 
   --animate-dialog-scrim: ui-dialog-fade var(--ui-duration-quick) var(--ui-motion-exit);
   --animate-sheet-scrim: ui-dialog-fade var(--ui-duration-pane) var(--ui-motion-pane);
@@ -435,7 +437,10 @@
     var(--available-height, var(--ui-stage-height)),
     calc(var(--ui-stage-height) - 2 * var(--ui-space-8))
   );
-  --spacing-combobox-list: var(--ui-combobox-list-max, 280px);
+  --spacing-combobox-list: var(--ui-combobox-list-max, 288px);
+  --spacing-combobox-row-block: 7px;
+  --spacing-combobox-mark: 14px;
+  --spacing-combobox-search: calc(var(--ui-menu-inset) + var(--ui-menu-row-inset));
   --spacing-combobox-lead: 9ch;
   --spacing-combobox-faces: calc(var(--spacing-avatar-stack) * 2 - var(--spacing-actor-overlap));
   --text-group: var(--ui-type-group-size);
@@ -543,6 +548,10 @@
   --spacing-chip-compact-inset: calc(var(--ui-chip-inset) - 1px);
   --spacing-title-floor: var(--ui-title-floor);
   --spacing-chip-chevron: var(--ui-space-12);
+  --spacing-chip-field-end: var(--ui-space-10);
+  --color-chip-field: var(--ui-color-surface);
+  --color-chip-field-open: var(--ui-color-border-open);
+  --shadow-chip-field: 0 1px 2px color-mix(in srgb, var(--ui-color-shadow-soft) 50%, transparent);
   --spacing-chip-remove: calc(var(--ui-control-height) - var(--ui-space-12));
   --spacing-chip-remove-glyph: 10px;
   --spacing-chip-field: var(--ui-select-field-width);

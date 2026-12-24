@@ -22,7 +22,7 @@ const SEARCH_WELL =
 const SEARCH_LOOK_CLASS = {
   [SEARCH_FIELD_LOOK.WELL]: undefined,
   [SEARCH_FIELD_LOOK.MENU]:
-    "h-menu-search rounded-none border-0 border-b bg-transparent px-ui-12 outline-none [&>svg]:size-menu-glyph",
+    "h-menu-search rounded-none border-0 border-b bg-transparent px-combobox-search outline-none [&>svg]:size-menu-glyph",
 } as const satisfies Record<SearchFieldLook, string | undefined>;
 
 const SEARCH_INPUT =
