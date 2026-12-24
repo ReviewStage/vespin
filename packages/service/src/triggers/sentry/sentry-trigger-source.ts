@@ -11,12 +11,11 @@ import {
 import { Effect, Option, Result, Schema } from "effect";
 import {
   boundedSummary,
-  hmacVerifier,
+  type HmacSignature,
   type NormalizedEvent,
   readDelivery,
-  TRIGGER_VERIFICATION,
-  type TriggerDelivery,
   type TriggerSource,
+  type WebhookDelivery,
 } from "../trigger-source.js";
 import { SentryApp } from "./sentry-app-config.js";
 
@@ -44,7 +43,11 @@ const SUMMARY_VALUE_CHARS = 512;
 
 const SUMMARY_FRAMES = 5;
 
-const verifySignature = hmacVerifier({ header: SENTRY_HEADER.SIGNATURE, encoding: "hex" });
+const SENTRY_SIGNATURE: HmacSignature = {
+  source: TRIGGER_PROVIDER.SENTRY,
+  header: SENTRY_HEADER.SIGNATURE,
+  encoding: "hex",
+};
 
 const OptionalText = Schema.optionalKey(Schema.NullOr(Schema.String));
 
@@ -132,14 +135,6 @@ function present(value: string | number | null | undefined): string | undefined 
   const text = String(value).trim();
 
   return text.length === 0 ? undefined : text;
-}
-
-function dedupeKeyOf(delivery: TriggerDelivery): string {
-  const requestId = present(delivery.headers[SENTRY_HEADER.REQUEST_ID]);
-
-  return requestId === undefined
-    ? createHash("sha256").update(delivery.body).digest("hex")
-    : createHash("sha256").update(requestId).digest("hex");
 }
 
 function projectOfEventUrl(url: string | undefined): string | undefined {
@@ -265,7 +260,7 @@ function issueEvent(read: Issue, dedupeKey: string): NormalizedEvent {
   };
 }
 
-function envelopeOf(delivery: TriggerDelivery) {
+function envelopeOf(delivery: WebhookDelivery) {
   const read = readDelivery(EnvelopeSchema, delivery.payload);
 
   if (Result.isFailure(read)) return undefined;
@@ -280,16 +275,11 @@ function envelopeOf(delivery: TriggerDelivery) {
 export const sentryTriggerSource: TriggerSource<SentryApp> = {
   provider: TRIGGER_PROVIDER.SENTRY,
   path: SENTRY_TRIGGER_PATH,
-  verify: (request, body) =>
-    Effect.gen(function* () {
-      const settings = yield* Effect.option((yield* SentryApp).settings);
-
-      if (Option.isNone(settings)) return TRIGGER_VERIFICATION.UNCONFIGURED;
-
-      return verifySignature(request, body, settings.value.clientSecret)
-        ? TRIGGER_VERIFICATION.VALID
-        : TRIGGER_VERIFICATION.INVALID;
-    }),
+  signature: SENTRY_SIGNATURE,
+  secret: Effect.flatMap(SentryApp, ({ settings }) =>
+    Effect.option(Effect.map(settings, ({ clientSecret }) => clientSecret)),
+  ),
+  deliveryId: (request) => present(request.headers[SENTRY_HEADER.REQUEST_ID]),
   lifecycle: (delivery) =>
     Effect.gen(function* () {
       const envelope = envelopeOf(delivery);
@@ -313,7 +303,7 @@ export const sentryTriggerSource: TriggerSource<SentryApp> = {
     const envelope = envelopeOf(delivery);
 
     if (envelope === undefined) return [];
-    const dedupeKey = dedupeKeyOf(delivery);
+    const dedupeKey = createHash("sha256").update(delivery.id).digest("hex");
 
     if (
       envelope.resource === SENTRY_RESOURCE.EVENT_ALERT &&

@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { runAsSystem } from "@repo/database/core/scoped-db";
 import {
   type AgentSandboxRelease,
   type AgentSandboxReleaseBounds,
@@ -592,7 +593,9 @@ const vercelRelease = (sandboxName: string) =>
 const inProcessRelease = (
   sandboxName: string,
 ): Effect.Effect<void, never, DatabaseServices | SandboxRegistry> =>
-  Effect.asVoid(consumeSandboxRelease(sandboxName).pipe(Effect.ignore));
+  Effect.asVoid(
+    consumeSandboxRelease(sandboxName).pipe(runAsSystem(SANDBOX_RELEASE.TOPIC), Effect.ignore),
+  );
 
 const SandboxReleases = Context.Reference<SandboxReleasesService>("@repo/service/SandboxReleases", {
   defaultValue: () => ({ publish: inProcessRelease }),
@@ -624,6 +627,7 @@ export function sandboxReleasesHandler(
 ): (request: Request) => Promise<Response> {
   return queueConsumer(
     services,
+    SANDBOX_RELEASE.TOPIC,
     (message) =>
       Effect.gen(function* () {
         const decoded = yield* Effect.option(

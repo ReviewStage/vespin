@@ -11,9 +11,11 @@ import {
   laterReachedBy,
 } from "../../later/later-store.js";
 import { bindLiveRead, liveRowsStatement, WHOLE_ON_MOVE } from "../live-read-binding.js";
+import { LIVE_SCOPE } from "../live-scope.js";
 import { ITEM_GATES } from "./scope-inbox.js";
 
 export const laterRead = bindLiveRead(LATER_READ, {
+  scope: { of: LIVE_SCOPE.SELF },
   reads: [laterItemSync, inboxItemSync, ...ITEM_GATES],
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
   delta: WHOLE_ON_MOVE,

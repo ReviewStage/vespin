@@ -1,5 +1,5 @@
 import { liveKeysIn } from "@repo/database/core/live-statement";
-import { taskReachableBy, workspacesWithTasks } from "@repo/database/models/workspace-store";
+import { workspacesWithTasks } from "@repo/database/models/workspace-store";
 import { agentPin, taskPin } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { task } from "@repo/database/schemas/task";
@@ -19,37 +19,37 @@ import { hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { instantParam } from "../../sync/live-param.js";
 import { readerAndWorkspaceTopics } from "../../sync/reader-topics.js";
 import { bindLiveRead } from "../live-read-binding.js";
+import { LIVE_SCOPE } from "../live-scope.js";
 import { movedAgents, movedPlans, withheldAgents, withheldTasks } from "./task-list-moves.js";
 import {
   agentsStatement,
   issuesStatement,
   listedAgentOf,
   liveTaskOf,
-  TASK_LIST_TABLES,
+  TASK_LIST_READS,
   tasksStatement,
 } from "./task-list-statements.js";
-import { lostReach, TASK_ADMISSION_TABLES } from "./task-reach.js";
 
 const TASKS_A_PAGE = 80;
 
 export const tasksRead = bindLiveRead(TASK_LIST_READ, {
-  reads: TASK_LIST_TABLES,
+  scope: { of: LIVE_SCOPE.TASKS },
+  reads: TASK_LIST_READS,
   topics: ({ userId }) => readerAndWorkspaceTopics(userId),
   serve: () =>
     Effect.map(Clock.currentTimeMillis, (now) => ({
       liveSince: String(now - TASK_LIVE_WINDOW_MILLIS),
     })),
-  statements: ({ userId, liveSince }) => {
+  statements: ({ userId, liveSince }, reached) => {
     const since = instantParam(liveSince);
 
     return {
-      tasks: tasksStatement(userId, liveTaskOf(userId, since)),
-      agents: agentsStatement(userId, listedAgentOf(userId, since)),
+      tasks: tasksStatement(userId, reached, liveTaskOf(userId, since)),
+      agents: agentsStatement(userId, listedAgentOf(userId, reached, since)),
       issues: issuesStatement(),
     };
   },
   delta: {
-    whole: TASK_ADMISSION_TABLES,
     anyTopic: [messagesSync, conversationsSync],
     own: {
       tasks: [taskSync, { table: taskPinSync, column: taskPin.taskId }],
@@ -59,18 +59,18 @@ export const tasksRead = bindLiveRead(TASK_LIST_READ, {
       tasks: withheldTasks(userId, moved),
       agents: withheldAgents(userId, moved),
     }),
-    lost: ({ userId }, moved) => lostReach(userId, moved),
-    statements: ({ userId, liveSince }, moved) => {
+    statements: ({ userId, liveSince }, moved, reached) => {
       const since = instantParam(liveSince);
 
       return {
         tasks: tasksStatement(
           userId,
+          reached,
           and(liveTaskOf(userId, since), movedPlans(moved)) ?? sql`false`,
         ),
         agents: agentsStatement(
           userId,
-          and(listedAgentOf(userId, since), movedAgents(moved)) ?? sql`false`,
+          and(listedAgentOf(userId, reached, since), movedAgents(moved)) ?? sql`false`,
         ),
         issues: issuesStatement(),
       };
@@ -81,12 +81,11 @@ export const tasksRead = bindLiveRead(TASK_LIST_READ, {
         [task.createdAt, ORDER.DESC],
         [task.id, ORDER.DESC],
       ],
-      parents: ({ userId, liveSince }) => ({
+      parents: ({ userId, liveSince }, reached) => ({
         table: task,
-        where:
-          and(taskReachableBy(userId), liveTaskOf(userId, instantParam(liveSince))) ?? sql`false`,
+        where: and(reached, liveTaskOf(userId, instantParam(liveSince))) ?? sql`false`,
       }),
-      statements: (params, { keys, first }) => {
+      statements: (params, { keys, first }, reached) => {
         const { userId } = params;
         const since = instantParam(params.liveSince);
 
@@ -98,9 +97,13 @@ export const tasksRead = bindLiveRead(TASK_LIST_READ, {
         return {
           tasks: tasksStatement(
             userId,
+            reached,
             and(liveTaskOf(userId, since), liveKeysIn(task.id, keys)) ?? sql`false`,
           ),
-          agents: agentsStatement(userId, and(listedAgentOf(userId, since), ofPage) ?? sql`false`),
+          agents: agentsStatement(
+            userId,
+            and(listedAgentOf(userId, reached, since), ofPage) ?? sql`false`,
+          ),
           issues: issuesStatement(),
         };
       },
