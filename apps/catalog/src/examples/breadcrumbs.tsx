@@ -55,6 +55,30 @@ function FilePath(): React.JSX.Element {
   );
 }
 
+const DEEP_PATH = [
+  REPOSITORY,
+  "packages",
+  "members",
+  "src",
+  "a-folder-whose-name-runs-on-well-past-its-room",
+  "accept-invite.ts",
+] as const;
+
+function DeepPath(): React.JSX.Element {
+  return (
+    <BreadcrumbBar>
+      <Breadcrumbs
+        label="Path"
+        crumbs={DEEP_PATH.map((label, at) => ({
+          label,
+          current: at === DEEP_PATH.length - 1,
+          onPress: () => undefined,
+        }))}
+      />
+    </BreadcrumbBar>
+  );
+}
+
 function BreadcrumbsExample(): React.JSX.Element {
   return (
     <>
@@ -68,6 +92,19 @@ function BreadcrumbsExample(): React.JSX.Element {
           </div>
           <div className="catalog-crumb-bar catalog-crumb-bar-narrowest">
             <FilePath />
+          </div>
+        </Stack>
+      </CatalogSection>
+      <CatalogSection id="breadcrumbs-deep" title="A deep path, its middle folded into a menu">
+        <Stack gap={GAP.CONTROL}>
+          <div className="catalog-crumb-bar">
+            <DeepPath />
+          </div>
+          <div className="catalog-crumb-bar catalog-crumb-bar-narrow">
+            <DeepPath />
+          </div>
+          <div className="catalog-crumb-bar catalog-crumb-bar-narrowest">
+            <DeepPath />
           </div>
         </Stack>
       </CatalogSection>

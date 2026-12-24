@@ -1,0 +1,83 @@
+// @vitest-environment jsdom
+
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, test, vi } from "vitest";
+import { Breadcrumbs } from "./breadcrumbs.js";
+import type { Crumb } from "./crumb.js";
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
+}
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const roots: Root[] = [];
+
+afterEach(() => {
+  for (const root of roots.splice(0)) act(() => root.unmount());
+  document.body.replaceChildren();
+});
+
+function drawPath(crumbs: readonly Crumb[]): HTMLElement {
+  const room = document.createElement("div");
+  document.body.append(room);
+  const root = createRoot(room);
+  roots.push(root);
+  act(() => root.render(createElement(Breadcrumbs, { label: "Path", crumbs })));
+
+  return room;
+}
+
+function pressed(element: Element | null | undefined): void {
+  if (!(element instanceof HTMLElement)) throw new Error("the control was not drawn");
+  act(() => element.click());
+}
+
+function menuItems(): HTMLElement[] {
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+}
+
+test("a path past its most crumbs folds its middle into a menu that opens each one", () => {
+  const onPress = vi.fn();
+  const names = ["acme/relay", "src", "db", "src", "invites", "accept.ts"];
+
+  const room = drawPath(
+    names.map((label, at) => ({
+      label,
+      labelReplayMasked: true,
+      onPress: at === names.length - 1 ? undefined : () => onPress(at),
+    })),
+  );
+
+  const words = [...room.querySelectorAll(".ui-breadcrumb-label")].map((each) => each.textContent);
+  expect(words).toEqual(["acme/relay", "src", "invites", "accept.ts"]);
+  expect(room.querySelector('[aria-current="page"]')?.textContent).toBe("accept.ts");
+
+  const trigger = room.querySelector<HTMLElement>('[aria-haspopup="menu"]');
+  pressed(trigger);
+  expect(trigger?.getAttribute("aria-expanded")).toBe("true");
+  expect(menuItems().map((item) => item.textContent)).toEqual(["src", "db"]);
+  expect(menuItems().every((item) => item.querySelector(".ph-mask") !== null)).toBe(true);
+
+  pressed(menuItems()[1]);
+  expect(onPress).toHaveBeenCalledExactlyOnceWith(2);
+  expect(document.activeElement).toBe(trigger);
+});
+
+test("a folded crumb whose own popup stands is closed by the trigger, not covered by the menu", () => {
+  const onPress = vi.fn();
+
+  const room = drawPath(
+    ["acme/relay", "src", "db", "invites", "accept.ts"].map((label, at) => ({
+      label,
+      popup: "dialog",
+      expanded: at === 1,
+      onPress: () => onPress(at),
+    })),
+  );
+
+  pressed(room.querySelector('[aria-haspopup="menu"]'));
+  expect(onPress).toHaveBeenCalledExactlyOnceWith(1);
+  expect(menuItems()).toEqual([]);
+});

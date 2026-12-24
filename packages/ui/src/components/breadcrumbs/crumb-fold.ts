@@ -2,8 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { onFontsSettled } from "../../fonts-settled.js";
 import { BREADCRUMB_SHOWN, type Crumb } from "./crumb.js";
 
-const FOLDED_WORDS = "…";
-const FOLDED_SEPARATOR = " › ";
+const FOLDED_CRUMB: Crumb = { label: "…", fixed: true };
 
 interface DrawnCrumb {
   readonly key: string;
@@ -13,54 +12,70 @@ interface DrawnCrumb {
   readonly folded: boolean;
 }
 
-function foldable(crumb: Crumb): boolean {
+interface FoldRoom {
+  readonly least: number;
+  readonly middle: number;
+  readonly most: number;
+}
+
+function foldable(crumb: Crumb | undefined): boolean {
   return (
+    crumb !== undefined &&
     crumb.icon === undefined &&
-    crumb.popup === undefined &&
     crumb.kept !== true &&
     crumb.shown !== false &&
     (crumb.shownAt ?? BREADCRUMB_SHOWN.ALWAYS) === BREADCRUMB_SHOWN.ALWAYS
   );
 }
 
-function foldableCount(crumbs: readonly Crumb[]): number {
+function foldRoom(crumbs: readonly Crumb[], maxItems: number): FoldRoom {
   const last = crumbs.findLastIndex((crumb) => crumb.shown !== false);
+  const stop = crumbs.findIndex((crumb, at) => at > 0 && (at >= last || !foldable(crumb)));
+  const middle = Math.max(stop - 1, 0);
+  const shown = crumbs.filter((crumb) => crumb.shown !== false).length;
 
-  return Math.max(
-    crumbs.findIndex((crumb, at) => at >= last || !foldable(crumb)),
-    0,
-  );
+  return {
+    least: Math.min(Math.max(shown - maxItems, 0), middle),
+    middle,
+    most: last > 0 && foldable(crumbs[0]) ? middle + 1 : middle,
+  };
 }
 
 function legible(crumb: Crumb): boolean {
-  return crumb.icon === undefined && crumb.popup === undefined;
+  return crumb.icon === undefined && (crumb.popup === undefined || crumb.kept !== true);
 }
 
-function folded(crumbs: readonly Crumb[], count: number, most: number): readonly DrawnCrumb[] {
-  const kept = crumbs
-    .map((crumb, at) => {
-      const words = legible(crumb);
+function drawnCrumbs(
+  crumbs: readonly Crumb[],
+  from: number,
+  count: number,
+  most: number,
+): readonly DrawnCrumb[] {
+  const drawn: DrawnCrumb[] = crumbs.map((crumb, at) => {
+    const words = legible(crumb);
 
-      return {
-        key: String(at),
-        crumb,
-        legible: words,
-        whole: words && count < most,
-        folded: false,
-      };
-    })
-    .slice(count);
+    return {
+      key: String(at),
+      crumb,
+      legible: words,
+      whole: words && count < most,
+      folded: false,
+    };
+  });
 
-  if (count === 0) return kept;
-  const names = crumbs.slice(0, count).map((crumb) => crumb.label);
-  const hint = names.join(FOLDED_SEPARATOR);
-  const crumb: Crumb = { label: FOLDED_WORDS, hint, name: hint };
+  if (count === 0) return drawn;
 
-  return [{ key: "folded", crumb, legible: false, whole: false, folded: true }, ...kept];
+  return drawn.toSpliced(from, count, {
+    key: "folded",
+    crumb: FOLDED_CRUMB,
+    legible: false,
+    whole: false,
+    folded: true,
+  });
 }
 
-function signature(crumbs: readonly Crumb[]): string {
-  return JSON.stringify(crumbs.map((crumb) => [crumb.label, crumb.shown !== false]));
+function signature(crumbs: readonly Crumb[], least: number): string {
+  return JSON.stringify([least, crumbs.map((crumb) => [crumb.label, crumb.shown !== false])]);
 }
 
 function widthsOf(nav: HTMLElement): readonly number[] {
@@ -99,15 +114,17 @@ function watchCrumbs(observer: ResizeObserver, list: Element, watched: Set<Eleme
 
 export function useCrumbFold(
   crumbs: readonly Crumb[],
+  maxItems: number,
 ): [
   (nav: HTMLElement | null) => (() => void) | undefined,
   readonly DrawnCrumb[],
   readonly Crumb[],
 ] {
-  const key = signature(crumbs);
-  const [state, setState] = useState({ key, count: 0 });
-  const count = state.key === key ? state.count : 0;
-  const most = foldableCount(crumbs);
+  const { least, middle, most } = foldRoom(crumbs, maxItems);
+  const key = signature(crumbs, least);
+  const [state, setState] = useState({ key, count: least });
+  const count = state.key === key ? Math.max(state.count, least) : least;
+  const from = count > middle ? 0 : 1;
   const bar = useRef<HTMLElement | null>(null);
   const observer = useRef<ResizeObserver | null>(null);
   const watched = useRef(new Set<Element>());
@@ -180,5 +197,5 @@ export function useCrumbFold(
     settledFor.current = { key, count };
   });
 
-  return [attach, folded(crumbs, count, most), crumbs.slice(0, count)];
+  return [attach, drawnCrumbs(crumbs, from, count, most), crumbs.slice(from, from + count)];
 }

@@ -316,6 +316,7 @@ function useParentCrumb(
     glyph: parent.status === undefined ? undefined : <TaskStatusMark status={parent.status} />,
     hint: parent.name,
     card,
+    kept: true,
     onPress: onOpen === undefined ? undefined : () => onOpen(parent.id),
   };
 }
