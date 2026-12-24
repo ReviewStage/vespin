@@ -8,7 +8,7 @@ Object.assign(document.documentElement.dataset, { uiProfile: "web", uiTheme: "da
 
 const LOGOS = ["Fern", "Moss", "Reed"].map((name) => ({ name }));
 
-function drawn(): { strip: HTMLElement; row: HTMLElement; left: () => number } {
+function drawn() {
   const frame = document.body.appendChild(document.createElement("div"));
   frame.style.width = "800px";
   frame.style.marginTop = "200px";
