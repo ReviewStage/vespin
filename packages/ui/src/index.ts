@@ -546,6 +546,8 @@ export * from "./components/toast/toast-actions.js";
 
 export * from "./components/toast/toast-stack.js";
 
+export * from "./components/tool-card/tool-card.js";
+
 export * from "./components/toolbar/toolbar.js";
 
 export * from "./components/tooltip/hint.js";

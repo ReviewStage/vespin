@@ -5,6 +5,7 @@ import { cn } from "../../cn.js";
 import { CODE_BODY_CLASS, CODE_CARD_CLASS, CODE_LINES_CLASS } from "../../code-face.js";
 import { cssCustomProperties } from "../../css.js";
 import { useUntilFound } from "../../use-until-found.js";
+import { BUTTON_SIZE } from "../button/button.js";
 import { CARD_CORNER, CARD_ELEMENT, CARD_LOOK, CARD_PADDING, Card } from "../card/card.js";
 import { CopyButton } from "../copy-button/copy-button.js";
 import { TextButton } from "../text-button/text-button.js";
@@ -21,7 +22,17 @@ export {
   type CodeCardTitlePicker,
 } from "./block-card-header.js";
 
-const CODE_CARD_CUT_LINES = 40;
+export const CODE_CARD_LOOK = {
+  CARD: "card",
+  SECTION: "section",
+} as const;
+
+export type CodeCardLook = (typeof CODE_CARD_LOOK)[keyof typeof CODE_CARD_LOOK];
+
+const CUT_LINES = {
+  [CODE_CARD_LOOK.CARD]: { over: 40, lead: 40 },
+  [CODE_CARD_LOOK.SECTION]: { over: 12, lead: 10 },
+} as const satisfies Record<CodeCardLook, { over: number; lead: number }>;
 
 const CUT_LABEL = {
   CUT: "Show all",
@@ -37,6 +48,11 @@ const ROW_CLASS = {
 } as const satisfies Record<CodeRow, string>;
 
 const BODY_ROWS = `${CODE_BODY_CLASS} px-0 [&>code]:block [&>code]:min-w-fit`;
+
+const SECTION_WELL =
+  "ui-code-card-body m-0 max-h-tool-card-code overflow-y-auto overscroll-contain rounded-ui-8 inset-ring inset-ring-card-edge bg-muted py-2.5 font-mono text-caption leading-reading text-muted-foreground whitespace-pre-wrap wrap-anywhere select-text [tab-size:2] [&_span[style]]:text-code-run [&>code]:block [&>code]:[font:inherit] data-[more=true]:[&>code]:[mask-image:linear-gradient(to_bottom,black_calc(100%-3lh),transparent)]";
+
+const SECTION_LINES = cn(SECTION_WELL, "px-list-inset");
 
 const WRAPPED_LINES = cn(CODE_LINES_CLASS, "whitespace-pre-wrap wrap-anywhere");
 
@@ -147,6 +163,7 @@ export function CodeCard({
   glyph,
   title,
   titleIs = CODE_CARD_TITLE.NAME,
+  look = CODE_CARD_LOOK.CARD,
   code,
   body,
   lines,
@@ -162,6 +179,7 @@ export function CodeCard({
   glyph?: ReactNode;
   title: ReactNode;
   titleIs?: CodeCardTitle;
+  look?: CodeCardLook;
   lines?: CodeLines | undefined;
   rows?: readonly CodeRow[] | undefined;
   copied?: string | undefined;
@@ -175,9 +193,9 @@ export function CodeCard({
   const bodyId = useId();
   const [whole, setWhole] = useState(false);
   const text = (rows === undefined ? (code ?? "").replace(/\n$/u, "") : (code ?? "")).split("\n");
-  const cut = code !== undefined && text.length > CODE_CARD_CUT_LINES;
+  const cut = code !== undefined && text.length > CUT_LINES[look].over;
   const rest = useUntilFound<HTMLSpanElement>(cut && !whole, () => setWhole(true));
-  const lead = cut ? CODE_CARD_CUT_LINES : text.length;
+  const lead = cut ? CUT_LINES[look].lead : text.length;
 
   const drawLines = (from: number, to: number): ReactNode =>
     rows === undefined ? (
@@ -189,6 +207,75 @@ export function CodeCard({
         rows={rows.slice(from)}
       />
     );
+
+  const section = look === CODE_CARD_LOOK.SECTION;
+
+  const linesClass = section
+    ? rows === undefined
+      ? SECTION_LINES
+      : SECTION_WELL
+    : rows !== undefined
+      ? BODY_ROWS
+      : wrap
+        ? WRAPPED_LINES
+        : CODE_LINES_CLASS;
+
+  const drawn =
+    code === undefined ? (
+      body
+    ) : (
+      <pre
+        id={bodyId}
+        className={linesClass}
+        data-rows={rows === undefined ? undefined : true}
+        data-more={section && cut && !whole ? true : undefined}
+      >
+        <code>
+          {drawLines(0, lead)}
+          {cut ? (
+            <>
+              {rows === undefined ? "\n" : null}
+              <span ref={rest} className="ui-code-card-rest block">
+                {drawLines(lead, text.length)}
+              </span>
+            </>
+          ) : null}
+        </code>
+      </pre>
+    );
+
+  const cutToggle = cut ? (
+    <TextButton
+      aria-expanded={whole}
+      aria-controls={bodyId}
+      onClick={() => setWhole((was) => !was)}
+    >
+      {whole ? CUT_LABEL.WHOLE : CUT_LABEL.CUT}
+    </TextButton>
+  ) : null;
+
+  if (section) {
+    return (
+      <figure
+        className="ui-code-section m-0 flex min-w-0 flex-col gap-ui-6 text-caption"
+        aria-label={label}
+        {...data}
+      >
+        <figcaption className="flex min-h-ui-24 min-w-0 items-center justify-between gap-ui-8 font-label text-muted-foreground">
+          {title}
+          <span className="flex flex-none items-center">
+            {actions}
+            {copied === undefined ? null : (
+              <CopyButton text={copied} what={COPY_WHAT} size={BUTTON_SIZE.COMPACT} copy={copy} />
+            )}
+          </span>
+        </figcaption>
+        {drawn}
+        {cutToggle === null ? null : <div>{cutToggle}</div>}
+        {foot}
+      </figure>
+    );
+  }
 
   return (
     <Card
@@ -208,38 +295,12 @@ export function CodeCard({
         actions={actions}
         copy={copy}
       />
-      {code === undefined ? (
-        body
-      ) : (
-        <pre
-          id={bodyId}
-          className={rows !== undefined ? BODY_ROWS : wrap ? WRAPPED_LINES : CODE_LINES_CLASS}
-          data-rows={rows === undefined ? undefined : true}
-        >
-          <code>
-            {drawLines(0, lead)}
-            {cut ? (
-              <>
-                {rows === undefined ? "\n" : null}
-                <span ref={rest} className="ui-code-card-rest block">
-                  {drawLines(lead, text.length)}
-                </span>
-              </>
-            ) : null}
-          </code>
-        </pre>
-      )}
-      {cut ? (
+      {drawn}
+      {cutToggle === null ? null : (
         <div className="ui-code-card-foot border-t border-border px-list-inset py-tight-gap text-caption text-muted-foreground">
-          <TextButton
-            aria-expanded={whole}
-            aria-controls={bodyId}
-            onClick={() => setWhole((was) => !was)}
-          >
-            {whole ? CUT_LABEL.WHOLE : CUT_LABEL.CUT}
-          </TextButton>
+          {cutToggle}
         </div>
-      ) : null}
+      )}
       {foot === undefined ? null : (
         <div className="ui-code-card-foot flex min-w-0 items-center justify-between gap-control-gap border-t border-border px-list-inset py-tight-gap text-caption">
           {foot}

@@ -156,6 +156,8 @@ test("a call that fails opens on its error, and stays closed once a person close
   };
 
   expect(await drawn(failed)).toContain("ENOENT");
+  expect(document.querySelector("summary")?.textContent).toContain("Failed");
+  expect(document.querySelector("[data-tool-error] button")).not.toBeNull();
 
   act(() => document.querySelector("summary")?.click());
 

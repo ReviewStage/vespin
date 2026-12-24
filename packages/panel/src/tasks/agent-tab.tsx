@@ -393,6 +393,7 @@ import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
 import { TranscriptAgent } from "./transcript-agent.js";
 import {
   AgentReactions,
+  CallGlyph,
   CallPlaceProvider,
   CallReactions,
   SlackMessageChip,
@@ -1189,6 +1190,10 @@ function AgentPartView({
   }
 }
 
+function partGlyph(part: AgentPart): ReactNode | undefined {
+  return part.kind === AGENT_PART.TOOL ? <CallGlyph view={toolCallView(part)} /> : undefined;
+}
+
 const SteadyAgentPart = memo(AgentPartView, (a, b) =>
   sameFieldsBy(a, b, { part: (ours, theirs) => readAlike(ours, theirs, 1) }),
 );
@@ -1905,7 +1910,9 @@ function AgentMessage({
       >
         {opens ? named : null}
         <MessageContent>
-          <TranscriptRows rows={stretch.rows}>{drawPart}</TranscriptRows>
+          <TranscriptRows rows={stretch.rows} glyph={partGlyph}>
+            {drawPart}
+          </TranscriptRows>
         </MessageContent>
         {ends ? foot : null}
         {ends ? <ForkedToLine messageId={message.id} /> : null}
@@ -1937,7 +1944,9 @@ export function TurnWorkRows({
   return (
     <MessageReactionsOn value={reactions}>
       <MessageContent>
-        <TranscriptRows rows={rows}>{drawPart}</TranscriptRows>
+        <TranscriptRows rows={rows} glyph={partGlyph}>
+          {drawPart}
+        </TranscriptRows>
       </MessageContent>
     </MessageReactionsOn>
   );

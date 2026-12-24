@@ -188,6 +188,8 @@ export const HideSecretIcon = lucideGlyph(EyeOff, "icon-button-glyph");
 
 export const CheckIcon = lucideGlyph(Check, "credential-check");
 
+export const CallDoneIcon = lucideGlyph(Check, "ui-glyph");
+
 export const MarkDoneIcon = lucideGlyph(Check, "icon-button-glyph");
 
 export const CopyIcon = lucideGlyph(Copy, "icon-button-glyph");

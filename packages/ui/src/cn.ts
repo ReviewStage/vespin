@@ -194,7 +194,7 @@ const PANEL_SHELL = {
     "heir-least",
     "settings-search-clearance",
   ],
-  radius: ["ui-14"],
+  radius: ["ui-12", "ui-14"],
 } as const;
 
 const PANEL_SIDE = {

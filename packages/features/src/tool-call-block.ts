@@ -7,6 +7,7 @@ export const TOOL_BLOCK = {
   TEXT: "text",
   MARKDOWN: "markdown",
   JSON: "json",
+  FIELDS: "fields",
 } as const;
 
 type ToolBlockKind = (typeof TOOL_BLOCK)[keyof typeof TOOL_BLOCK];
@@ -26,7 +27,7 @@ export const BLOCK_TITLE = {
 
 export const NO_OUTPUT = "No output";
 
-export const TOOL_FAILED = "failed";
+export const TOOL_FAILED = "Failed";
 
 const NONE = "(none)";
 
@@ -91,7 +92,7 @@ export function readableBlock(block: ToolBlock): ToolBlock {
     return { kind: TOOL_BLOCK.TEXT, text: only };
   }
 
-  return { kind: TOOL_BLOCK.TEXT, text: readableLines(value, "").join("\n") };
+  return { kind: TOOL_BLOCK.FIELDS, text: readableLines(value, "").join("\n") };
 }
 
 function acknowledges(block: ToolBlock): boolean {

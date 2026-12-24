@@ -67,6 +67,7 @@
   --radius-ui-6: var(--ui-radius-6);
   --radius-ui-8: var(--ui-radius-8);
   --radius-ui-10: var(--ui-radius-10);
+  --radius-ui-12: var(--ui-radius-12);
   --radius-ui-full: var(--ui-radius-full);
   --radius-control: var(--ui-control-radius);
   --radius-menu-row: var(--ui-menu-row-radius);
@@ -867,6 +868,8 @@
   --spacing-chat-bubble-narrow: 66%;
   --spacing-transcript-gutter: var(--transcript-gutter);
   --spacing-tool-chip: var(--ui-tool-chip-width);
+  --spacing-tool-card-error: 200px;
+  --spacing-tool-card-code: 640px;
   --spacing-conversation-empty: 280px;
   --spacing-conversation-empty-wide: 560px;
   --spacing-conversation-older: calc(100% - var(--ui-space-32));

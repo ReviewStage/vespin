@@ -114,6 +114,7 @@ const FENCE_LANGUAGE = {
   [TOOL_BLOCK.COMMAND]: "sh",
   [TOOL_BLOCK.PATCH]: "diff",
   [TOOL_BLOCK.JSON]: "json",
+  [TOOL_BLOCK.FIELDS]: "",
   [TOOL_BLOCK.TEXT]: "",
   [TOOL_BLOCK.MARKDOWN]: "markdown",
 } as const satisfies Record<ToolBlock["kind"], string>;

@@ -1,5 +1,5 @@
 import { CODE_ROW, type CodeRow } from "@repo/features/code-fence";
-import { GLYPH_STATE } from "@repo/features/glyph-state";
+import type { CodeLines } from "@repo/features/tasks-view";
 import {
   BLOCK_TITLE,
   COMMAND_PROMPT,
@@ -7,26 +7,29 @@ import {
   readableBlock,
   shownOutput,
   TOOL_BLOCK,
-  TOOL_FAILED,
   type ToolBlock,
 } from "@repo/features/tool-call-block";
 import {
-  CARD_CORNER,
-  CARD_LOOK,
-  CARD_PADDING,
-  Card,
+  CODE_CARD_LOOK,
   CODE_CARD_TITLE,
   CodeCard,
   cn,
-  DISCLOSURE_BODY,
-  DisclosureBody,
-  GlyphSlot,
+  LINE_BUTTON_LOOK,
   LineSummary,
   NOTE_LINE_LOOK,
   NoteLine,
   OneLine,
+  TOOL_CARD_STATUS,
+  ToolCard,
+  ToolCardBody,
+  ToolCardChevron,
+  ToolCardError,
+  ToolCardFoot,
+  ToolCardStatus,
+  type ToolCardStatusKind,
+  ToolCardTile,
   Tooltip,
-  useDisclosurePreviewShown,
+  useDisclosureFinding,
   useDisclosureState,
 } from "@repo/ui";
 import { REPLAY_PRIVATE, ReplayPrivate, ReplayWords } from "@repo/ui/session-replay-marks";
@@ -34,7 +37,6 @@ import { TOOL_PART_STATE, type ToolPartState } from "@repo/wire/ui-messages";
 import type { ReactNode } from "react";
 import { copyThroughShell } from "../copy-feedback.js";
 import { FIND_DETAIL, FindDetailFolds } from "../find-in-tab.js";
-import { StateGlyph } from "../state-glyph.js";
 import { Fold, type FoldProps } from "./fold.js";
 
 function patchRow(line: string): CodeRow {
@@ -50,35 +52,33 @@ const FOLD_HINT = {
   HIDE: "Hide the call",
 } as const;
 
-const TOOL_LABEL_CLASS = "tool-label min-w-0 overflow-hidden whitespace-nowrap text-foreground";
+const TOOL_LABEL_CLASS =
+  "tool-label min-w-0 overflow-hidden whitespace-nowrap font-mono font-label text-foreground";
 
-const TOOL_BODY_CLASS = `tool-body ${REPLAY_PRIVATE} my-tight-gap mr-0 ml-transcript-gutter`;
+export type ToolProps = Omit<FoldProps, "className"> & { foot?: ReactNode };
 
-export type ToolProps = Omit<FoldProps, "className">;
-
-export function Tool({ children, ...props }: ToolProps): ReactNode {
+export function Tool({ foot, children, ...props }: ToolProps): ReactNode {
   return (
     <FindDetailFolds>
-      <Fold className="tool text-caption-inline" {...FIND_DETAIL} {...props}>
-        {children}
-      </Fold>
+      <ToolCard>
+        <Fold className="tool text-caption-inline" {...FIND_DETAIL} {...props}>
+          {children}
+        </Fold>
+        {foot === undefined || foot === null ? null : <ToolCardFoot>{foot}</ToolCardFoot>}
+      </ToolCard>
     </FindDetailFolds>
   );
 }
 
-export function ToolStateMark({ state }: { state: ToolPartState }): ReactNode {
-  if (state === TOOL_PART_STATE.OUTPUT_AVAILABLE) return null;
+const STATUS_OF = {
+  [TOOL_PART_STATE.INPUT_STREAMING]: TOOL_CARD_STATUS.RUNNING,
+  [TOOL_PART_STATE.INPUT_AVAILABLE]: TOOL_CARD_STATUS.RUNNING,
+  [TOOL_PART_STATE.OUTPUT_AVAILABLE]: TOOL_CARD_STATUS.DONE,
+  [TOOL_PART_STATE.OUTPUT_ERROR]: TOOL_CARD_STATUS.FAILED,
+} as const satisfies Record<ToolPartState, ToolCardStatusKind>;
 
-  if (state === TOOL_PART_STATE.OUTPUT_ERROR) {
-    return (
-      <span className="tool-status flex-none whitespace-nowrap text-muted-foreground">
-        {" "}
-        {TOOL_FAILED}
-      </span>
-    );
-  }
-
-  return <StateGlyph state={GLYPH_STATE.WORKING} />;
+export function ToolStatus({ state, time }: { state: ToolPartState; time?: ReactNode }): ReactNode {
+  return <ToolCardStatus status={STATUS_OF[state]}>{time}</ToolCardStatus>;
 }
 
 export interface ToolHeaderProps {
@@ -92,6 +92,7 @@ export interface ToolHeaderProps {
   subjectIsCode?: boolean;
   subjectInBody?: boolean;
   placeChip?: ReactNode | undefined;
+  time?: ReactNode | undefined;
   status?: ReactNode | undefined;
   paused?: boolean | undefined;
   refused?: boolean | undefined;
@@ -107,6 +108,7 @@ export function ToolLine({
   chip,
   subjectIsCode = true,
   placeChip,
+  time,
   status,
   paused = false,
   refused = false,
@@ -121,6 +123,7 @@ export function ToolLine({
   | "chip"
   | "subjectIsCode"
   | "placeChip"
+  | "time"
   | "status"
   | "paused"
   | "refused"
@@ -130,8 +133,8 @@ export function ToolLine({
 
   return (
     <>
-      <GlyphSlot label={iconLabel}>{icon}</GlyphSlot>
-      <span className="flex min-w-0 flex-1 items-baseline gap-tight-gap">
+      <ToolCardTile label={iconLabel}>{icon}</ToolCardTile>
+      <span className="flex min-w-0 flex-1 items-baseline gap-ui-8">
         {label === undefined ? null : (
           <OneLine
             className={chip === undefined ? TOOL_LABEL_CLASS : `${TOOL_LABEL_CLASS} shrink-0`}
@@ -162,13 +165,13 @@ export function ToolLine({
           <ReplayPrivate>{placeChip}</ReplayPrivate>
         </span>
       )}
-      {status === undefined ? null : (
-        <span className="tool-status flex-none whitespace-nowrap text-muted-foreground">
-          {" "}
-          {status}
-        </span>
+      {failed ? (
+        <ToolStatus state={TOOL_PART_STATE.OUTPUT_ERROR} />
+      ) : paused || status !== undefined ? (
+        <ToolCardStatus status={undefined}>{status}</ToolCardStatus>
+      ) : (
+        <ToolStatus state={state} time={time} />
       )}
-      {paused ? null : <ToolStateMark state={failed ? TOOL_PART_STATE.OUTPUT_ERROR : state} />}
     </>
   );
 }
@@ -184,7 +187,10 @@ export function ToolSummary({
 
   return (
     <Tooltip label={open ? FOLD_HINT.HIDE : FOLD_HINT.SHOW} fixedCopy>
-      <LineSummary {...marks}>{children}</LineSummary>
+      <LineSummary look={LINE_BUTTON_LOOK.CARD} {...marks}>
+        {children}
+        <ToolCardChevron />
+      </LineSummary>
     </Tooltip>
   );
 }
@@ -200,11 +206,12 @@ export function ToolHeader({
   subjectIsCode = true,
   subjectInBody = false,
   placeChip,
+  time,
   status,
   paused,
   refused,
 }: ToolHeaderProps): ReactNode {
-  const previewed = useDisclosurePreviewShown(subjectInBody);
+  const finding = useDisclosureFinding();
 
   return (
     <ToolSummary>
@@ -214,10 +221,11 @@ export function ToolHeader({
         iconLabel={iconLabel}
         label={label}
         labelReplayMasked={labelReplayMasked}
-        subject={previewed ? subject : undefined}
+        subject={subjectInBody && finding ? undefined : subject}
         chip={chip}
         subjectIsCode={subjectIsCode}
         placeChip={placeChip}
+        time={time}
         status={status}
         paused={paused}
         refused={refused}
@@ -228,38 +236,38 @@ export function ToolHeader({
 
 export function ToolContent({
   name,
-  bare = false,
   children,
 }: {
   name?: string | undefined;
-  bare?: boolean;
   children: ReactNode;
 }): ReactNode {
-  if (bare) {
-    return (
-      <DisclosureBody inset={DISCLOSURE_BODY.NONE}>
-        <div className={cn(TOOL_BODY_CLASS, "flex flex-col gap-tight-gap", name)} data-bare="">
-          {children}
-        </div>
-      </DisclosureBody>
-    );
-  }
-
-  return (
-    <DisclosureBody inset={DISCLOSURE_BODY.NONE}>
-      <Card
-        look={CARD_LOOK.TINT}
-        corner={CARD_CORNER.CONTROL}
-        padding={CARD_PADDING.FLUSH}
-        className={cn(TOOL_BODY_CLASS, "[&>*+*]:border-t [&>*+*]:border-border", name)}
-      >
-        {children}
-      </Card>
-    </DisclosureBody>
-  );
+  return <ToolCardBody className={cn("tool-body", REPLAY_PRIVATE, name)}>{children}</ToolCardBody>;
 }
 
 export type ToolMarkdown = (text: string) => ReactNode;
+
+const INK = "var(--ui-color-text)";
+
+const FIELD_NAME = /^(\s*(?:- )*)([^\s:][^:]*:)(.*)$/u;
+
+function inked(text: string): CodeLines[number][number] {
+  return { text, color: INK, lightColor: INK };
+}
+
+function fieldLines(text: string): CodeLines {
+  return text.split("\n").map((line) => {
+    const [, lead = "", name, value = ""] = FIELD_NAME.exec(line) ?? [];
+
+    return name === undefined ? [{ text: line }] : [{ text: lead }, inked(name), { text: value }];
+  });
+}
+
+function terminalLines(command: string, printed: string): CodeLines {
+  return [
+    ...command.split("\n").map((line) => [inked(line)]),
+    ...(printed === "" ? [] : printed.split("\n").map((line) => [{ text: line }])),
+  ];
+}
 
 function BlockCard({
   block,
@@ -284,9 +292,11 @@ function BlockCard({
 
   return (
     <CodeCard
+      look={CODE_CARD_LOOK.SECTION}
       title={title}
       titleIs={CODE_CARD_TITLE.WORDS}
       code={isCommand ? `${COMMAND_PROMPT}${block.text}` : block.text}
+      lines={block.kind === TOOL_BLOCK.FIELDS ? fieldLines(block.text) : undefined}
       copied={block.text === "" ? undefined : block.text}
       rows={block.kind === TOOL_BLOCK.PATCH ? block.text.split("\n").map(patchRow) : undefined}
       data={{ [data]: "" }}
@@ -318,21 +328,17 @@ export function ToolInput({
 
 export interface ToolOutputProps {
   block: ToolBlock | undefined;
-  errorText: string | undefined;
   markdown: ToolMarkdown;
 }
 
-function shownResult(
-  block: ToolBlock | undefined,
-  errorText: string | undefined,
-): ToolBlock | undefined {
-  if (errorText !== undefined) return { kind: TOOL_BLOCK.TEXT, text: errorText };
+export function ToolError({ text }: { text: string | undefined }): ReactNode {
+  if (text === undefined || text.trim() === "") return null;
 
-  return block === undefined ? undefined : shownOutput(block);
+  return <ToolCardError text={text} copy={copyThroughShell} />;
 }
 
-export function ToolOutput({ block, errorText, markdown }: ToolOutputProps): ReactNode {
-  const readable = shownResult(block, errorText);
+export function ToolOutput({ block, markdown }: ToolOutputProps): ReactNode {
+  const readable = block === undefined ? undefined : shownOutput(block);
 
   if (readable === undefined) return null;
 
@@ -358,32 +364,20 @@ export interface ToolTerminalProps extends Omit<ToolOutputProps, "markdown"> {
   input: ToolBlock;
 }
 
-export function ToolTerminal({ input, block, errorText }: ToolTerminalProps): ReactNode {
+export function ToolTerminal({ input, block }: ToolTerminalProps): ReactNode {
   const printed = block === undefined ? "" : readableBlock(block).text.trimEnd();
+  const command = `${COMMAND_PROMPT}${input.text}`;
 
-  const terminal = (
+  return (
     <CodeCard
+      look={CODE_CARD_LOOK.SECTION}
       title={BLOCK_TITLE.TERMINAL}
       titleIs={CODE_CARD_TITLE.WORDS}
-      code={[`${COMMAND_PROMPT}${input.text}`, ...(printed === "" ? [] : [printed])].join("\n")}
+      code={printed === "" ? command : `${command}\n${printed}`}
+      lines={terminalLines(command, printed)}
       copied={input.text === "" ? undefined : input.text}
       data={{ "data-tool-terminal": "" }}
       copy={copyThroughShell}
     />
-  );
-
-  if (errorText === undefined || errorText.trim() === "") return terminal;
-
-  return (
-    <>
-      {terminal}
-      <CodeCard
-        title={BLOCK_TITLE.OUTPUT}
-        titleIs={CODE_CARD_TITLE.WORDS}
-        code={errorText}
-        data={{ "data-tool-output": "" }}
-        copy={copyThroughShell}
-      />
-    </>
   );
 }
