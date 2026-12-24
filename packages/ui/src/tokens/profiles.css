@@ -475,3 +475,11 @@
     --ui-menu-row-height: 34px;
   }
 }
+
+[data-ui-profile] {
+  --ui-type-empty-title-size: 14px;
+  --ui-type-empty-title-leading: 21px;
+  --ui-type-empty-text-size: 13.5px;
+  --ui-type-empty-text-leading: 20px;
+  --ui-empty-measure: 430px;
+}

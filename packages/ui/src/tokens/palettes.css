@@ -203,6 +203,11 @@
 }
 
 [data-ui-profile] {
+  --ui-color-empty-tile: light-dark(#ffffff, #232326);
+  --ui-color-empty-frame: light-dark(#fafafa, rgba(255, 255, 255, 0.02));
+}
+
+[data-ui-profile] {
   --ui-color-selection: light-dark(#b3d7ff, #354c6a);
 }
 

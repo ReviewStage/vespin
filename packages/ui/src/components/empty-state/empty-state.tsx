@@ -1,19 +1,7 @@
 import type { ReactNode } from "react";
-import { Empty, EmptyContent, EmptyHeader, EmptyMedia } from "../../shadcn/empty.js";
+import { EmptyState as EmptyStateBase } from "../../shadcn/empty-state.js";
 import { BUTTON_VARIANT, Button, type ButtonVariant } from "../button/button.js";
-import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text, type TextElement } from "../text/text.js";
-
-const ROOM =
-  "ui-empty-state box-border flex min-h-0 flex-[1_1_0] flex-col items-center overflow-x-hidden overflow-y-auto p-ui-24 before:flex-[2_1_0] after:flex-[3_1_0]";
-
-const FRAME =
-  "ui-empty-state box-border flex flex-none flex-col items-center rounded-empty-frame border border-dashed border-empty-line bg-empty-frame px-ui-24 pt-ui-48 pb-empty-frame-end max-[560px]:px-empty-frame-narrow-inline max-[560px]:pt-empty-frame-narrow max-[560px]:pb-ui-40";
-
-const LINE = "max-w-empty-state text-balance";
-
-const LINE_ALONE = { variant: TEXT_VARIANT.LABEL } as const;
-
-const LINE_UNDER_TITLE = { variant: TEXT_VARIANT.CAPTION, tone: TEXT_TONE.SOFT } as const;
+import { TEXT_ELEMENT, type TextElement } from "../text/text.js";
 
 export const EMPTY_STATE_ACTION_LOOK = {
   QUIET: "quiet",
@@ -76,28 +64,31 @@ export function EmptyState({
   framed?: boolean | undefined;
   children?: ReactNode;
 }): React.JSX.Element {
-  return (
-    <div className={framed ? FRAME : ROOM}>
-      <Empty role={alert ? "alert" : undefined}>
-        {icon === undefined ? null : <EmptyMedia aria-hidden="true">{icon}</EmptyMedia>}
-        <EmptyHeader>
-          {title === undefined ? null : (
-            <Text as={titleAs} variant={TEXT_VARIANT.LABEL}>
-              {title}
-            </Text>
-          )}
-          {children === undefined ? null : (
-            <Text {...(title === undefined ? LINE_ALONE : LINE_UNDER_TITLE)} className={LINE}>
-              {children}
-            </Text>
-          )}
-        </EmptyHeader>
-        <EmptyContent>
+  const words = title === undefined ? { title: children } : { title, titleAs, text: children };
+
+  const state = (
+    <EmptyStateBase
+      {...words}
+      role={alert ? "alert" : undefined}
+      icon={icon}
+      bare={!framed}
+      tall={!framed}
+      className={framed ? "flex-none" : "flex-[1_0_auto]"}
+      action={
+        <>
           <WayOn way={action} />
           {beside}
           <WayOn way={secondary} />
-        </EmptyContent>
-      </Empty>
+        </>
+      }
+    />
+  );
+
+  if (framed) return state;
+
+  return (
+    <div className="ui-empty-state box-border flex min-h-0 flex-[1_1_0] flex-col overflow-x-hidden overflow-y-auto p-ui-24">
+      {state}
     </div>
   );
 }
