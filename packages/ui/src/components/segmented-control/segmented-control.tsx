@@ -38,7 +38,7 @@ export const SEGMENT_KIND = {
   TABS: "tabs",
 } as const;
 
-export type SegmentKind = (typeof SEGMENT_KIND)[keyof typeof SEGMENT_KIND];
+type SegmentKind = (typeof SEGMENT_KIND)[keyof typeof SEGMENT_KIND];
 
 const MOUSE_SLOP = 3;
 const TOUCH_SLOP = 8;
@@ -50,7 +50,7 @@ export interface SegmentCount {
   readonly drawn: ReactNode;
 }
 
-export interface SegmentOption<T extends string> {
+interface SegmentOption<T extends string> {
   readonly value: T;
   readonly label: string;
   readonly icon?: ReactNode;
