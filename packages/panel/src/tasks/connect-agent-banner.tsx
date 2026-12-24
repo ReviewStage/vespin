@@ -116,7 +116,11 @@ export function ConnectAgentBanner({
   const anyPaid = models.some((model) => model.credentialMissing !== true);
   const workspaceId = usePreferencesWorkspace();
   const keys = useProviderKeys(anyPaid ? undefined : workspaceId);
-  const source = anyPaid ? undefined : connectionSources(heldValue(keys.held))[0];
+  const sources = anyPaid ? [] : connectionSources(heldValue(keys.held));
+
+  const source =
+    sources.find((workspace) => workspace.providers.includes(unpaid.provider)) ?? sources[0];
+
   const copying = useCopyConnections(workspaceId);
 
   if (source !== undefined) {
