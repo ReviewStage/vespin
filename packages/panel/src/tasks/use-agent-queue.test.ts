@@ -176,6 +176,7 @@ test("Edit on a queued message whose video is too large to send inline holds it 
       },
       {
         owner: AGENT_ID,
+        shownBy: AGENT_ID,
         read: () => Promise.resolve({ contentType: "video/mp4", base64 }),
       },
     );

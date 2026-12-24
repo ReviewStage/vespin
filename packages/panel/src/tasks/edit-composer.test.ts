@@ -97,6 +97,7 @@ test("Edit on a sent message whose video was kept by upload sends it as an uploa
           {
             value: {
               owner: AGENT,
+              shownBy: AGENT,
               read: () => Promise.resolve({ contentType: "video/mp4", base64 }),
             },
           },

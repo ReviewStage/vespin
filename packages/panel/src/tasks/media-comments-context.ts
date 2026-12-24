@@ -17,6 +17,14 @@ export function useMediaCommentsContext(): MediaCommentsContextValue | undefined
   return useContext(MediaCommentsContext);
 }
 
+const PictureShownByContext = createContext<string | undefined>(undefined);
+
+export const PictureShownByProvider = PictureShownByContext.Provider;
+
+export function usePictureShownBy(): string | undefined {
+  return useContext(PictureShownByContext);
+}
+
 const PictureCommentHolderContext = createContext<CommentHolder | undefined>(undefined);
 
 export const PictureCommentHolderProvider = PictureCommentHolderContext.Provider;

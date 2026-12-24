@@ -238,3 +238,46 @@ test("media comments without mediaSrc omit the filename quote fallback", () => {
 
   expect(showButton).toBeUndefined();
 });
+
+test("a reply on a picture names who gets it, and says when an archived agent won't", () => {
+  const container = document.createElement("div");
+  root = createRoot(container);
+  const following = taskListFollowing();
+  following.write(1, {
+    tasks: [],
+    taskAgents: [listedAgent(MANAGER), listedAgent({ ...WRITER, archivedAt: 5 })],
+  });
+
+  act(() =>
+    root?.render(
+      withQueryClient(
+        createElement(TaskListCollectionsProvider, {
+          collections: following.collections,
+          children: createElement(MediaComments, {
+            control: {
+              taskId: undefined,
+              mediaId: "media-1",
+              shownBy: MANAGER.id,
+              threads: [THREAD],
+              read: true,
+              failed: false,
+              onRetry: () => undefined,
+              notes: new Map(),
+              start: () => Promise.reject(new Error("No comment is started here.")),
+              act: () => Promise.resolve(true),
+            },
+            doors: { agents: undefined, me: "user-1" },
+            open: THREAD.id,
+            filter: COMMENTS_FILTER.OPEN,
+            onFilter: () => undefined,
+            onOpen: () => undefined,
+          }),
+        }),
+      ),
+    ),
+  );
+
+  expect(container.querySelector("[data-comment-to]")?.textContent).toBe(
+    "ToBug FixerReport writerArchived, won't get this",
+  );
+});

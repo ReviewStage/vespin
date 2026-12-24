@@ -2,7 +2,6 @@ import {
   DISCARD_REVIEW_WORDS,
   REVIEW_EVENT_WORDS,
   REVIEW_SUBMIT_WORDS,
-  reviewSubmitLead,
 } from "@repo/features/pull-request-model";
 import {
   PULL_REQUEST_ACTION,
@@ -23,6 +22,7 @@ import { CONFIRM_STAGE } from "@repo/ui/confirm-state";
 import { useState } from "react";
 import { confirmFailure } from "../failure-report.js";
 import { overCommentBound } from "./comment-editor.js";
+import { ToGitHub } from "./comment-recipients.js";
 import type { PendingReview } from "./line-comment.js";
 import { PullRequestWriteNote, type PullRequestWrites } from "./pull-request-writes.js";
 import {
@@ -37,7 +37,6 @@ const REVIEW_WORDS: ReviewWords = {
   open: REVIEW_SUBMIT_WORDS.REVIEW,
   openWith: (count) => `Review, ${REVIEW_PANEL_WORDS.pending(count)}`,
   title: REVIEW_PANEL_WORDS.TITLE,
-  lead: reviewSubmitLead,
   body: REVIEW_PANEL_WORDS.BODY,
   placeholder: REVIEW_SUBMIT_WORDS.OPTIONAL_PLACEHOLDER,
   send: "Submit review",
@@ -94,6 +93,7 @@ export function PullRequestReview({
     <TaskMentions value={undefined}>
       <ReviewPress
         className="pull-request-review"
+        to={<ToGitHub />}
         words={{ ...REVIEW_WORDS, placeholder: placeholderOf(event) }}
         count={pending?.comments ?? 0}
         open={open}

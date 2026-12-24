@@ -45,13 +45,14 @@ import { AttachedFileChips, mediaIdsOf } from "./attached-file-chips.js";
 import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
 import { useWordFiles, WordFilesContext } from "./file-chips.js";
 import { useMediaCommentCounts } from "./media-comment-counts.js";
-import { PictureCommentHolderProvider } from "./media-comments-context.js";
+import { PictureCommentHolderProvider, PictureShownByProvider } from "./media-comments-context.js";
 import { useOpenOnPictureAsk } from "./page-section-ask.js";
 
 export interface AgentPictureDoor {
   readonly owner: string;
   readonly read: PictureReader;
   readonly holder?: CommentHolder;
+  readonly shownBy: string;
 }
 
 const AgentPicturesContext = createContext<AgentPictureDoor | undefined>(undefined);
@@ -65,7 +66,9 @@ export function AgentPicturesProvider({
 }): ReactNode {
   return (
     <AgentPicturesContext value={value}>
-      <PictureCommentHolderProvider value={value.holder}>{children}</PictureCommentHolderProvider>
+      <PictureShownByProvider value={value.shownBy}>
+        <PictureCommentHolderProvider value={value.holder}>{children}</PictureCommentHolderProvider>
+      </PictureShownByProvider>
     </AgentPicturesContext>
   );
 }
@@ -104,8 +107,8 @@ export function useAgentPictureDoor(agentId: string, callId?: string): AgentPict
   return useMemo(
     () =>
       callId === undefined
-        ? { owner: agentId, read, holder: { agentId } }
-        : { owner: callId, read },
+        ? { owner: agentId, read, holder: { agentId }, shownBy: agentId }
+        : { owner: callId, read, shownBy: agentId },
     [agentId, callId, read],
   );
 }
@@ -123,8 +126,9 @@ export function useMessagePictureDoor(
   );
 
   return useMemo(
-    () => (itemId === undefined ? agentDoor : { owner: itemId, read: readThread }),
-    [agentDoor, itemId, readThread],
+    () =>
+      itemId === undefined ? agentDoor : { owner: itemId, read: readThread, shownBy: agentId },
+    [agentDoor, agentId, itemId, readThread],
   );
 }
 
