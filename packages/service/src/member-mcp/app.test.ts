@@ -18,7 +18,7 @@ import {
   readDescriptionCommentThreads,
   startDescriptionCommentThread,
 } from "@repo/database/models/description-comments";
-import { listRevisions, recordRevision } from "@repo/database/models/description-revisions";
+import { recordRevision } from "@repo/database/models/description-revisions";
 import { completeLaterItem } from "@repo/database/models/later-items";
 import { listMemories, rememberMemory } from "@repo/database/models/memory-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
@@ -107,6 +107,7 @@ import {
   beginIntegrationSignIn,
   completeIntegrationSignIn,
 } from "../integrations/integration-store.js";
+import { taskHistoryServed } from "../live/reads/task-history.js";
 import type { PageSandbox } from "../pages/page-links.js";
 import { AGENT_KEY_RING } from "../testing/agent-credentials.js";
 import { endedAt } from "../testing/agent-turns.js";
@@ -740,7 +741,10 @@ it.effect(
           ),
         );
 
-        const { revisions } = yield* listRevisions(yield* memberDb(member.userId), rows.taskId);
+        const { revisions } = yield* taskHistoryServed.read({
+          userId: member.userId,
+          input: { id: rows.taskId },
+        });
 
         return {
           messages: threads.flat(),
@@ -1816,7 +1820,10 @@ it.effect(
           memoryId: kept.memory.id,
           automationId: Option.getOrThrow(automation).id,
           agentId: yield* openTaskAgent(stranger.userId, elsewhere, task.id),
-          revisions: yield* listRevisions(yield* memberDb(stranger.userId), task.id),
+          revisions: yield* taskHistoryServed.read({
+            userId: stranger.userId,
+            input: { id: task.id },
+          }),
         };
       }).pipe(Effect.provide(services));
 
@@ -1957,7 +1964,10 @@ it.effect(
       const after = yield* Effect.gen(function* () {
         return {
           task: yield* readTask(yield* memberDb(stranger.userId), taskId),
-          revisions: yield* listRevisions(yield* memberDb(stranger.userId), taskId),
+          revisions: yield* taskHistoryServed.read({
+            userId: stranger.userId,
+            input: { id: taskId },
+          }),
           sections: yield* listTaskSections(yield* memberDb(stranger.userId)),
           agent: yield* readAgent(stranger.userId, agentId),
           threads: yield* readDescriptionCommentThreads(stranger.userId, taskId),
