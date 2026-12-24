@@ -1,190 +1,71 @@
-import { PRODUCT_NAME } from "@repo/features/product-name";
-import { TASK_STATUS, type TaskStatus } from "@repo/features/task-wire";
 import { THEME } from "@repo/settings";
-import { useRef } from "react";
-import { cssCustomProperties } from "../../css.js";
-import { PlusIcon } from "../../icons/lucide-glyphs.js";
-import { TaskStatusMark } from "../../marks/task-marks.js";
 import { PROFILE, surfaceAttributes } from "../../tokens/surface.js";
-import { AVATAR_SIZE, Avatar, UnassignedAvatar } from "../avatar/avatar.js";
-import { BUTTON_SIZE, BUTTON_VARIANT, Button } from "../button/button.js";
-import { CHIP_LOOK, ChipName, StaticChip } from "../chip/chip.js";
-import { TEXT_ELEMENT, TEXT_TONE, Text } from "../text/text.js";
-import { TEXT_VARIANT } from "../text/text-role.js";
-import {
-  type LandingPerson,
-  LandingSearch,
-  MANAGER,
-  type ManagerId,
-  TEAM,
-  useLandingMember,
-  useLandingTeammate,
-  WorkspaceFace,
-} from "./landing-desktop.js";
-import { still, useTimeline } from "./landing-story.js";
-
-type SharedTask = {
-  readonly name: string;
-  readonly manager: ManagerId;
-  readonly status: TaskStatus;
-};
-
-const OWN_TASK: SharedTask = {
-  name: "SAML sign-in",
-  manager: MANAGER.BACKEND,
-  status: TASK_STATUS.IN_PROGRESS,
-};
-
-const OPEN_TASKS = {
-  FIRST: { name: "Onboarding", manager: MANAGER.FRONTEND, status: TASK_STATUS.TODO },
-  SECOND: { name: "Export test", manager: MANAGER.QA, status: TASK_STATUS.TODO },
-  THIRD: { name: "Weekly digest", manager: MANAGER.BACKEND, status: TASK_STATUS.TODO },
-} as const satisfies Record<string, SharedTask>;
+import { AVATAR_SIZE, Avatar } from "../avatar/avatar.js";
+import { type LandingPerson, useLandingMember, useLandingTeammate } from "./landing-desktop.js";
 
 const MAYA: LandingPerson = { name: "Maya Chen" };
 
-const THEO: LandingPerson = { name: "Theo Martin" };
+const SEAT = {
+  HOST: "host",
+  MEMBER: "member",
+  INVITED: "invited",
+} as const;
 
-const JOIN_BEATS: readonly number[] = [1600, 1500, 1500, 4800];
+type Seat = (typeof SEAT)[keyof typeof SEAT];
 
-function PersonChip({ person }: { person: LandingPerson }): React.JSX.Element {
+const OPEN_LINE = "M162 159C214 165 214 245 248 245";
+
+function PersonNode({ person, seat }: { person: LandingPerson; seat: Seat }): React.JSX.Element {
   return (
-    <StaticChip look={CHIP_LOOK.PILL}>
-      <Avatar name={person.name} src={person.picture} size={AVATAR_SIZE.INLINE} decorative />
-      <ChipName>{person.name.split(" ", 1).join("")}</ChipName>
-    </StaticChip>
-  );
-}
-
-function TaskRow({
-  task,
-  person,
-  place,
-  joined,
-}: {
-  task: SharedTask;
-  person: LandingPerson;
-  place: number;
-  joined: boolean;
-}): React.JSX.Element {
-  return (
-    <li className="ui-landing-shared-task">
-      <TaskStatusMark status={joined ? TASK_STATUS.IN_PROGRESS : task.status} />
-      <span className="ui-landing-shared-task-words">
-        <Text>{task.name}</Text>
-        <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-          {TEAM[task.manager].name}
-        </Text>
-      </span>
-      <span className="ui-landing-shared-seat">
-        {joined ? null : <UnassignedAvatar decorative />}
-        <span
-          className="ui-landing-shared-chip"
-          data-joined={joined || undefined}
-          style={cssCustomProperties({ "--ui-landing-shared-place": place })}
-        >
-          <PersonChip person={person} />
-        </span>
-      </span>
-    </li>
+    <span className="ui-landing-invite-node" data-seat={seat}>
+      <Avatar name={person.name} src={person.picture} size={AVATAR_SIZE.ACCOUNT} decorative />
+      <span className="ui-landing-invite-online" />
+    </span>
   );
 }
 
 export function WorkspaceScene(): React.JSX.Element {
-  const ref = useRef<HTMLDivElement>(null);
-  const joined = useTimeline(ref, JOIN_BEATS);
   const member = useLandingMember();
   const teammate = useLandingTeammate();
 
-  const invited = [
-    { person: teammate, task: OPEN_TASKS.FIRST },
-    { person: MAYA, task: OPEN_TASKS.SECOND },
-    { person: THEO, task: OPEN_TASKS.THIRD },
-  ];
-
-  const members = joined + 1;
-
   return (
     <div
-      ref={ref}
-      className="ui-landing-scene ui-landing-shared"
+      className="ui-landing-scene ui-landing-invite"
       role="img"
-      aria-label="Three invited teammates join a workspace one at a time, and each takes one of its open tasks"
+      aria-label="Two connected teammates, and a pointer dragging a third into the empty place beside them"
       {...surfaceAttributes(PROFILE.DESKTOP, THEME.DARK)}
     >
-      <div className="ui-landing-card" inert>
-        <div className="ui-landing-card-search">
-          <LandingSearch />
-        </div>
-        <div className="ui-landing-card-sheet">
-          <div className="ui-landing-shared-head">
-            <span className="ui-landing-shared-mark">
-              <WorkspaceFace size={AVATAR_SIZE.CARD} />
-            </span>
-            <span className="ui-landing-shared-task-words">
-              <Text as={TEXT_ELEMENT.H3} variant={TEXT_VARIANT.SECTION}>
-                {PRODUCT_NAME}
-              </Text>
-              <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-                {members === 1 ? "1 member" : `${String(members)} members`}
-              </Text>
-            </span>
-            <span
-              className="ui-landing-shared-faces"
-              style={cssCustomProperties({
-                "--ui-landing-shared-waiting": invited.length - joined,
-              })}
-            >
-              {[member, ...invited.map(({ person }) => person)].map((person, place) => (
-                <span
-                  key={person.name}
-                  className="ui-landing-shared-face"
-                  data-joined={place <= joined || undefined}
-                >
-                  <Avatar
-                    name={person.name}
-                    src={person.picture}
-                    size={AVATAR_SIZE.CARD}
-                    decorative
-                  />
-                </span>
-              ))}
-            </span>
-          </div>
-          <ul className="ui-landing-shared-tasks">
-            <TaskRow task={OWN_TASK} person={member} place={0} joined />
-            {invited.map(({ person, task }, at) => (
-              <TaskRow
-                key={person.name}
-                task={task}
-                person={person}
-                place={at + 1}
-                joined={at < joined}
-              />
-            ))}
-          </ul>
-          <div className="ui-landing-shared-invited">
-            <Button
-              variant={BUTTON_VARIANT.OUTLINE}
-              size={BUTTON_SIZE.COMPACT}
-              icon={<PlusIcon />}
-              onClick={still}
-            >
-              Invite
-            </Button>
-            <span className="ui-landing-shared-invites">
-              {invited.map(({ person }, at) => (
-                <span
-                  key={person.name}
-                  className="ui-landing-shared-invite"
-                  data-joined={at < joined || undefined}
-                >
-                  <PersonChip person={person} />
-                </span>
-              ))}
-            </span>
-          </div>
-        </div>
+      <div className="ui-landing-invite-art">
+        <svg
+          className="ui-landing-invite-lines"
+          viewBox="0 0 600 400"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path d="M162 159C214 159 222 105 258 105" />
+          <path className="ui-landing-invite-waiting" d={OPEN_LINE} />
+          <path className="ui-landing-invite-joined" d={OPEN_LINE} pathLength={1} />
+          <g className="ui-landing-invite-slot">
+            <circle cx="290" cy="245" r="40" />
+            <path className="ui-landing-invite-plus" d="M290 234v22M279 245h22" />
+          </g>
+        </svg>
+        <PersonNode person={member} seat={SEAT.HOST} />
+        <PersonNode person={MAYA} seat={SEAT.MEMBER} />
+        <span className="ui-landing-invite-drag">
+          <PersonNode person={teammate} seat={SEAT.INVITED} />
+          <svg
+            className="ui-landing-invite-pointer"
+            viewBox="-2.186 -0.256 18.514 22.277"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <path
+              transform="rotate(21.37)"
+              d="M13.92 4.07c1.69.66 3.03 1.18 3.94 1.68.46.25.87.53 1.16.86.31.35.51.79.48 1.29-.03.51-.27.92-.62 1.23-.33.3-.77.53-1.25.74-.96.4-2.36.78-4.12 1.26-.56.15-.98.27-1.26.37-.26.1-.38.18-.47.27-.09.09-.17.21-.27.47-.1.28-.22.7-.37 1.26-.48 1.76-.86 3.16-1.26 4.12-.2.49-.44.93-.74 1.25-.32.35-.72.6-1.23.62-.51.03-.94-.17-1.29-.48-.33-.29-.61-.7-.86-1.16-.5-.91-1.02-2.25-1.68-3.94L1.66 7.76C.96 5.99.41 4.59.16 3.51-.09 2.44-.12 1.39.63.63 1.39-.12 2.44-.09 3.51.16c1.08.25 2.48.8 4.25 1.5l6.16 2.41Z"
+            />
+          </svg>
+        </span>
       </div>
     </div>
   );
