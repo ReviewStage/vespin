@@ -24,6 +24,7 @@ import {
   CloseIcon,
   CopyButton,
   CornerCount,
+  cssCustomProperties,
   DIALOG_SIZE,
   DIALOG_VEIL,
   Dialog,
@@ -37,6 +38,7 @@ import {
   OneLine,
   PdfPagesSkeleton,
   RecordingStepRail,
+  ResizeEdge,
   recordingChapters,
   SidePanelIcon,
   TEXT_ELEMENT,
@@ -97,7 +99,12 @@ import {
   unreadComments,
   unreadLabel,
 } from "./comment-focus.js";
-import { COMMENTS_COLUMN, useCommentsColumn } from "./comments-column.js";
+import {
+  COMMENTS_COLUMN,
+  COMMENTS_WIDTH,
+  useCommentsColumn,
+  useCommentsEdge,
+} from "./comments-column.js";
 import type { PendingMediaComment } from "./description-comments.js";
 import { FileTypeIcon } from "./file-type-icon.js";
 import { useRecountMediaComments } from "./media-comment-counts.js";
@@ -806,6 +813,7 @@ export function AttachmentViewer({
   const [commenting, setCommenting] = useState(false);
   const [commentsOpen, changeCommentsOpen] = useCommentsColumn(COMMENTS_COLUMN.MEDIA, withComments);
   const toggleComments = () => changeCommentsOpen((was) => !was);
+  const commentsColumn = useCommentsEdge(COMMENTS_WIDTH.MEDIA, toggleComments);
   const [commentsFilter, setCommentsFilter] = useState<CommentsFilter>(COMMENTS_FILTER.OPEN);
   const [pending, setPending] = useState<PendingMediaComment | undefined>(undefined);
   const [openThreadId, setOpenThreadId] = useState<string | undefined>(undefined);
@@ -994,7 +1002,7 @@ export function AttachmentViewer({
   const hug = !phone && video && file.comparison === undefined && !commentsOpen;
 
   const walkKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (isTypingKey(event)) return;
+    if (event.defaultPrevented || isTypingKey(event)) return;
 
     if (image && !commenting && zoom.keyDown(event)) {
       event.preventDefault();
@@ -1263,7 +1271,11 @@ export function AttachmentViewer({
                   <aside
                     className="page-comments-column flex-none border-l border-border bg-well"
                     aria-label="Comments"
+                    style={cssCustomProperties({
+                      "--page-comments-width": `${commentsColumn.width}px`,
+                    })}
                   >
+                    {phone ? null : <ResizeEdge edge={commentsColumn.edge} />}
                     <MEDIA_COMMENTS
                       control={mediaComments.control}
                       doors={mediaComments.doors}
