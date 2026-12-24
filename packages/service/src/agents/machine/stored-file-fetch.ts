@@ -3,6 +3,7 @@ import type { StoredRunnerLineFile } from "@repo/database/schemas/runner-line";
 import { DEVICE_AGENT_BOUNDS } from "@repo/features/device-agent-wire";
 import type { CommandAsk, CommandRun, SandboxFile } from "@repo/sandbox";
 import { Effect, Option } from "effect";
+import { FAN_OUT } from "../../fan-out.js";
 import { BlobStore, type BlobStoreFailure, logBlobStoreFailure } from "../../storage/blob-store.js";
 import { assertConfigSafe } from "./sandbox-upload.js";
 
@@ -129,7 +130,7 @@ export function withStagedFiles<A, E, R, R2 = never>(
               byteCount: file.contents.byteLength,
             } satisfies StoredRunnerLineFile;
           }),
-        { concurrency: "unbounded" },
+        { concurrency: FAN_OUT.STORAGE },
       );
 
       return Option.some(yield* use(staged));
@@ -148,7 +149,7 @@ export function fetchesMissed<E>(
         Effect.flatMap(fetchedOne(fetch), (fetched) =>
           fetched ? Effect.succeed([]) : fetchMissed(fetch),
         ),
-      { concurrency: "unbounded" },
+      { concurrency: FAN_OUT.SANDBOX },
     ),
     (missed) => missed.flat(),
   );

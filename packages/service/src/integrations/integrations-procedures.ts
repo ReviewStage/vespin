@@ -25,6 +25,7 @@ import { Duration, Effect, Option, Redacted, Result, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
+import { FAN_OUT } from "../fan-out.js";
 import type { GitHubApp } from "../github/github-app.js";
 import {
   HOSTED_REFUSAL,
@@ -406,7 +407,7 @@ const providerStanding = /* @__PURE__ */ Effect.fnUntraced(function* (
         };
       });
     },
-    { concurrency: "unbounded" },
+    { concurrency: FAN_OUT.INTEGRATION },
   );
 
   const first = settled.find(({ row }) => row.connectionName === provider);

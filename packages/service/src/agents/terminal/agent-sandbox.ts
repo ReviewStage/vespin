@@ -28,6 +28,7 @@ import {
 } from "@repo/sandbox";
 import { Context, Duration, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import { HostedEnvironment } from "../../environment.js";
+import { FAN_OUT } from "../../fan-out.js";
 import { afterResponse } from "../../http/after-response.js";
 import {
   agentSandboxOf,
@@ -256,7 +257,7 @@ function summaryIn(api: SandboxService, running: SandboxRunning, listed: ListedR
 function runsIn(api: SandboxService, running: SandboxRunning) {
   return Effect.flatMap(listedIn(api, running), (listed) =>
     Effect.forEach(listed, (each) => summaryIn(api, running, each), {
-      concurrency: "unbounded",
+      concurrency: FAN_OUT.SANDBOX,
     }),
   );
 }
