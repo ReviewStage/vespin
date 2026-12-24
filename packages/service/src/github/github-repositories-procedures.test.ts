@@ -446,13 +446,22 @@ it.layer(getTestDB())("the repositories route", (it) => {
   );
 
   it.effect(
-    "the desktop's client reads through the route with no task: the listing, a folder, a file, a repository out of reach as unreachable, and nothing from a workspace it is not in",
+    "the desktop's client reads through the route with no task: the listing, a folder, a file, a repository out of reach as unreachable, one with no commits as an empty folder, and nothing from a workspace it is not in",
     () =>
       Effect.gen(function* () {
         const head = "c".repeat(40);
 
         const github = githubReaching(
-          [{ id: 7901, login: "acme", repositories: [{ owner: "acme", name: "relay" }] }],
+          [
+            {
+              id: 7901,
+              login: "acme",
+              repositories: [
+                { owner: "acme", name: "relay" },
+                { owner: "acme", name: "unborn" },
+              ],
+            },
+          ],
           undefined,
           {},
           (sent) => {
@@ -463,6 +472,10 @@ it.layer(getTestDB())("the repositories route", (it) => {
                 tree: [{ path: "invite.ts", type: "blob" }],
                 truncated: false,
               });
+            }
+
+            if (path === "/repos/acme/unborn/git/trees/main%3A") {
+              return Response.json({ message: "Git Repository is empty." }, { status: 409 });
             }
 
             if (path === "/repos/acme/relay/git/ref/heads%2Fmain") {
@@ -529,6 +542,13 @@ it.layer(getTestDB())("the repositories route", (it) => {
           ),
         );
 
+        const unborn = yield* asked(
+          desktop.readRepositoryTree(
+            { workspaceId: workspace, repository: "acme/unborn" },
+            { path: "", recursive: true },
+          ),
+        );
+
         const stranger = yield* asked(
           desktopOf(other).readRepositorySkills({
             workspaceId: workspace,
@@ -547,7 +567,7 @@ it.layer(getTestDB())("the repositories route", (it) => {
           repositories.ok
             ? repositories.answer.repositories.map((listed) => listed.fullName)
             : repositories,
-          ["acme/relay"],
+          ["acme/relay", "acme/unborn"],
         );
         assert.deepEqual(folder, {
           folder: {
@@ -570,6 +590,15 @@ it.layer(getTestDB())("the repositories route", (it) => {
           },
         });
         assert.deepEqual(unreached, { refusal: TASK_FILE_REFUSAL.NOT_REACHABLE });
+        assert.deepEqual(unborn, {
+          folder: {
+            path: "",
+            repository: "acme/unborn",
+            branch: "main",
+            entries: [],
+            truncated: false,
+          },
+        });
         assert.equal(stranger, undefined);
         assert.equal(strangerFile, undefined);
         assert.deepEqual(
@@ -579,6 +608,7 @@ it.layer(getTestDB())("the repositories route", (it) => {
             `GET /api/github/repositories/tree?workspaceId=${workspace}&repository=acme%2Frelay&path=src`,
             `GET /api/github/repositories/file?workspaceId=${workspace}&repository=acme%2Frelay&path=src%2Finvite.ts&first=2&last=2`,
             `GET /api/github/repositories/tree?workspaceId=${workspace}&repository=acme%2Fledger`,
+            `GET /api/github/repositories/tree?workspaceId=${workspace}&repository=acme%2Funborn&recursive=1`,
             `GET /api/github/repositories/skills?workspaceId=${workspace}&repository=acme%2Frelay&installed=1`,
             `GET /api/github/repositories/file?workspaceId=${workspace}&repository=acme%2Frelay&path=src%2Finvite.ts&first=2&last=2`,
           ],
