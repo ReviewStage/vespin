@@ -107,6 +107,7 @@ import { turnAccountNames } from "../agent-runtime/servers.js";
 import { withPlacedRecordedSandbox } from "../agent-sandbox-open.js";
 import {
   type AfterLimit,
+  keyReachOf,
   machineRoomAfterLimit,
   roomAfterLimit,
   soonestResetBeside,
@@ -732,7 +733,14 @@ function roomAfterLimitOf(applying: Applying, loginResetsAt: number | undefined)
 
     const { userId } = applying.target;
     const { workspaceId } = applying;
-    const moved = yield* roomAfterLimit(userId, workspaceId, provider, applying.subscriptionId);
+
+    const moved = yield* roomAfterLimit(
+      userId,
+      workspaceId,
+      provider,
+      yield* keyReachOf(userId, applying),
+      applying.subscriptionId,
+    );
 
     if (moved !== undefined) return { moved } satisfies AfterLimit;
 

@@ -620,7 +620,7 @@ const payersOf = Effect.fnUntraced(function* (
   userId: string,
   workspaceId: string,
   provider: ModelProvider,
-  reach: KeyReach = KEY_REACH.CLOUD,
+  reach: KeyReach,
 ): Effect.fn.Return<
   {
     readonly rows: AccountKeyRows;
@@ -675,7 +675,7 @@ export const nextTurnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   workspaceId: string,
   provider: ModelProvider,
-  reach: KeyReach = KEY_REACH.CLOUD,
+  reach: KeyReach,
 ): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
   const stood = yield* payersOf(userId, workspaceId, provider, reach);
   const asked = yield* refreshStalePlanUsage(userId, plansToRead(stood.ordered, stood.now));
@@ -808,9 +808,10 @@ export const roomAfterLimit = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   workspaceId: string,
   provider: ModelProvider,
+  reach: KeyReach,
   limitedSubscriptionId: string | undefined,
 ): Effect.fn.Return<UsageLimitMove | undefined, StoreFailure, DatabaseServices> {
-  const { rows, ordered, environment, now } = yield* payersOf(userId, workspaceId, provider);
+  const { rows, ordered, environment, now } = yield* payersOf(userId, workspaceId, provider, reach);
   const limited = rows.find((row) => row.id === limitedSubscriptionId);
 
   if (isGateway(limited)) return undefined;
@@ -985,7 +986,7 @@ export const recordedPayer = (
 
 export const planStandsAhead = <E, R>(
   userId: string,
-  agent: Pick<Agent, "id" | "organizationId"> & SandboxedAgent,
+  agent: Pick<Agent, "id" | "deviceId" | "organizationId"> & SandboxedAgent,
   provider: ModelProvider,
   standing: (subscriptionId: string | undefined) => Effect.Effect<unknown, E | LaunchRefused, R>,
 ): Effect.Effect<void, E | StoreFailure | LaunchRefused, R | DatabaseServices> =>
@@ -1006,9 +1007,11 @@ export const planStandsAhead = <E, R>(
     if (recorded.payer === AGENT_PAYER.API_KEY) return;
     yield* standing(recorded.subscriptionId).pipe(
       Effect.catchTag("LaunchRefused", (refused) =>
-        Effect.flatMap(
-          roomAfterLimit(userId, workspaceId, provider, recorded.subscriptionId),
-          (room) => (room ? Effect.void : Effect.fail(refused)),
+        keyReachOf(userId, agent).pipe(
+          Effect.flatMap((reach) =>
+            roomAfterLimit(userId, workspaceId, provider, reach, recorded.subscriptionId),
+          ),
+          Effect.flatMap((room) => (room ? Effect.void : Effect.fail(refused))),
         ),
       ),
     );
@@ -1059,6 +1062,9 @@ const PAYER_KIND = {
 
 export type PayerKind = (typeof PAYER_KIND)[keyof typeof PAYER_KIND];
 
+const payerKindOf = (row: ProviderKeyRow): PayerKind =>
+  row.kind === PROVIDER_KEY_KIND.API_KEY ? PAYER_KIND.API_KEY : PAYER_KIND.SUBSCRIPTION;
+
 export const providerPayerKinds = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   workspaceId: string,
@@ -1074,14 +1080,12 @@ export const providerPayerKinds = /* @__PURE__ */ Effect.fnUntraced(function* (
   const kinds = new Map<ModelProvider, readonly PayerKind[]>();
 
   for (const provider of Object.values(MODEL_PROVIDER)) {
-    const plan = keptPlans(userId, provider, ring, rows).length > 0;
-
+    const plans = keptPlans(userId, provider, ring, rows);
+    const keys = keysOf(provider, rows).filter(keyReachedFrom(KEY_REACH.CLOUD));
+    const ordered = [...plans, ...keys].toSorted(byPlace).map(payerKindOf);
     const key = yield* keepsApiKey(userId, provider, rows, environment);
 
-    kinds.set(provider, [
-      ...(plan ? [PAYER_KIND.SUBSCRIPTION] : []),
-      ...(key ? [PAYER_KIND.API_KEY] : []),
-    ]);
+    kinds.set(provider, [...new Set([...ordered, ...(key ? [PAYER_KIND.API_KEY] : [])])]);
   }
 
   return kinds;
