@@ -1,7 +1,12 @@
 import { Data, Effect, Schema } from "effect";
 import type { UnparsedWireValue } from "../json.js";
 import type { OperationTable } from "./define-operations.js";
-import { type AnsweredOnce, isAnsweredOnce, type OPERATION_KIND, type Operation } from "./operation.js";
+import {
+  type AnsweredOnce,
+  isAnsweredOnce,
+  type OPERATION_KIND,
+  type Operation,
+} from "./operation.js";
 
 export const OPERATION_PART = {
   INPUT: "input",
