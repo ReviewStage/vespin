@@ -810,10 +810,27 @@ it.layer(SUITE)("our Slack route", (it) => {
         managerRequest(agentId, "interactivity", { type: "block_actions" }),
       );
 
+      const unparsed = [
+        yield* answerManager(
+          bot,
+          slackRequest(
+            "application/json",
+            "{",
+            SIGNING_SECRET,
+            `/api/slack/managers/events?id=${agentId}`,
+          ),
+        ),
+        yield* answer(bot, slackRequest("application/json", "{", "another-secret")),
+      ];
+
       assert.deepEqual(own, {
         status: HOSTED_HTTP_STATUS.OK,
         body: { challenge: "challenge-fixture" },
       });
+      assert.deepEqual(
+        unparsed.map(({ status }) => status),
+        [HOSTED_HTTP_STATUS.UNAUTHORIZED, HOSTED_HTTP_STATUS.UNAUTHORIZED],
+      );
       assert.deepEqual(shared, {
         status: HOSTED_HTTP_STATUS.UNAUTHORIZED,
         body: { error: HOSTED_API_ERROR.INVALID_TOKEN },
@@ -863,79 +880,79 @@ it.layer(SUITE)("our Slack route", (it) => {
     }),
   );
 
-  it.effect("a DM to a Manager's own app reaches that Manager's conversation as the member's", () =>
-    Effect.gen(function* () {
-      const shared = slackBotOver(fakeSlack([]));
+  it.effect(
+    "a DM to a Manager's own app reaches that Manager's conversation once, as the member's, when Slack sends it twice",
+    () =>
+      Effect.gen(function* () {
+        const shared = slackBotOver(fakeSlack([]));
 
-      const bot = Layer.succeed(SlackBot, {
-        ...shared,
-        forAgent: (agent) =>
-          Effect.map(shared.forAgent(agent), (own) => ({ ...own, managerApp: true })),
-      });
+        const bot = Layer.succeed(SlackBot, {
+          ...shared,
+          forAgent: (agent) =>
+            Effect.map(shared.forAgent(agent), (own) => ({ ...own, managerApp: true })),
+        });
 
-      const { agentId, owner, conversationId, organizationId, chip } = yield* openManagerApp;
-      yield* connectAgentApiKeys(owner);
-      const database = yield* Database;
-      const teammate = `user-${randomUUID()}`;
-      yield* database.insert(user).values({ id: teammate, name: "Charles", email: "c@app.test" });
-      yield* joinWorkspace(organizationId, teammate);
-      yield* recordSlackMemberLookup(organizationId, teammate, "U0CHARLES");
-      const product = yield* openProductApp(owner, organizationId);
+        const { agentId, owner, conversationId, organizationId, chip } = yield* openManagerApp;
+        yield* connectAgentApiKeys(owner);
+        const database = yield* Database;
+        const teammate = `user-${randomUUID()}`;
+        yield* database.insert(user).values({ id: teammate, name: "Charles", email: "c@app.test" });
+        yield* joinWorkspace(organizationId, teammate);
+        yield* recordSlackMemberLookup(organizationId, teammate, "U0CHARLES");
+        const product = yield* openProductApp(owner, organizationId);
 
-      const [workspace] = yield* database
-        .select({ slug: organization.slug })
-        .from(organization)
-        .where(eq(organization.id, organizationId));
+        const [workspace] = yield* database
+          .select({ slug: organization.slug })
+          .from(organization)
+          .where(eq(organization.id, organizationId));
 
-      const writer = `U-${yield* ownerEmail(owner)}`;
+        const writer = `U-${yield* ownerEmail(owner)}`;
 
-      const dm = (text: string, ts: string) => ({
-        type: "event_callback",
-        team_id: "T0001",
-        event_id: `Ev${randomUUID()}`,
-        authorizations: [{ user_id: "U0MANAGER" }],
-        event: {
-          type: "message",
-          channel_type: "im",
-          user: writer,
-          text,
-          ts,
-          channel: "D0MANAGER",
-        },
-      });
-
-      yield* answerManager(bot, managerRequest(agentId, "events", dm("<@U0MANAGER>", "1.0")));
-
-      const answered = yield* answerManager(
-        bot,
-        managerRequest(
-          agentId,
-          "events",
-          dm(
-            `<@U0MANAGER> where do we stand on pricing, <@U0CHARLES> <@U0PRODUCT> and <@${OUTSIDE_SLACK_USER.ID}>? See <#C0001|feedback>, <!here>, <!subteam^S0123456789|@team> and <!subteam^S0123456790>, not \`<!subteam^S0123456790>\``,
-            "1700000004.000100",
-          ),
-        ),
-      );
-
-      const asked = yield* database
-        .select({ metadata: messages.metadata, sender: messages.senderUserId })
-        .from(messages)
-        .where(eq(messages.conversationId, conversationId));
-
-      assert.deepEqual(answered, { status: HOSTED_HTTP_STATUS.OK, body: {} });
-      assert.deepEqual(asked, [
-        {
-          metadata: {
-            channel: "slack",
-            words: `${chip} where do we stand on pricing, [@Charles](https://vespin.dev/${workspace?.slug}/person/${teammate}) [@Product](https://vespin.dev/${workspace?.slug}/agent/${product}) and [@Hunter *ops*](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2F2026-01-01%2Fhunter_192.png)? See #feedback, @here, [@team](mention://slack-usergroup/S0123456789) and [@design](mention://slack-usergroup/S0123456790), not \`<!subteam^S0123456790>\``,
-            url: "https://team.slack.com/archives/D0MANAGER/p1700000004000100",
+        const dm = (text: string, ts: string) => ({
+          type: "event_callback",
+          team_id: "T0001",
+          event_id: `Ev${randomUUID()}`,
+          authorizations: [{ user_id: "U0MANAGER" }],
+          event: {
+            type: "message",
+            channel_type: "im",
+            user: writer,
+            text,
+            ts,
+            channel: "D0MANAGER",
           },
-          sender: owner,
-        },
-      ]);
-      expect(yield* messagedAt(owner)).toEqual([{ at: new Date(yield* Clock.currentTimeMillis) }]);
-    }),
+        });
+
+        yield* answerManager(bot, managerRequest(agentId, "events", dm("<@U0MANAGER>", "1.0")));
+
+        const asking = dm(
+          `<@U0MANAGER> where do we stand on pricing, <@U0CHARLES> <@U0PRODUCT> and <@${OUTSIDE_SLACK_USER.ID}>? See <#C0001|feedback>, <!here>, <!subteam^S0123456789|@team> and <!subteam^S0123456790>, not \`<!subteam^S0123456790>\``,
+          "1700000004.000100",
+        );
+
+        const answered = yield* answerManager(bot, managerRequest(agentId, "events", asking));
+        yield* answerManager(bot, managerRequest(agentId, "events", asking));
+
+        const asked = yield* database
+          .select({ metadata: messages.metadata, sender: messages.senderUserId })
+          .from(messages)
+          .where(eq(messages.conversationId, conversationId));
+
+        assert.deepEqual(answered, { status: HOSTED_HTTP_STATUS.OK, body: {} });
+        assert.deepEqual(asked, [
+          {
+            metadata: {
+              channel: "slack",
+              words: `${chip} where do we stand on pricing, [@Charles](https://vespin.dev/${workspace?.slug}/person/${teammate}) [@Product](https://vespin.dev/${workspace?.slug}/agent/${product}) and [@Hunter *ops*](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2F2026-01-01%2Fhunter_192.png)? See #feedback, @here, [@team](mention://slack-usergroup/S0123456789) and [@design](mention://slack-usergroup/S0123456790), not \`<!subteam^S0123456790>\``,
+              url: "https://team.slack.com/archives/D0MANAGER/p1700000004000100",
+            },
+            sender: owner,
+          },
+        ]);
+        expect(yield* messagedAt(owner)).toEqual([
+          { at: new Date(yield* Clock.currentTimeMillis) },
+        ]);
+      }),
   );
 
   it.effect(
