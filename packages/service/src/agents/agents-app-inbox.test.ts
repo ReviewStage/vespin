@@ -93,6 +93,7 @@ import {
   INSTALLED_SKILL_SOURCE,
   SKILL_SETUP_KEY,
 } from "@repo/features/installed-skill-wire";
+import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { MANAGER_CHAT_AUTHOR, managerChatEditAnswerSchema } from "@repo/features/manager-chat-live";
 import { AGENT_DEFAULT_CHOICE } from "@repo/features/models-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
@@ -110,6 +111,7 @@ import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { APP_SETTING_SCHEMA, EXPERIMENT, SOUND_WHEN, WORKING_STYLE } from "@repo/settings";
 import { EXPERIMENT_ANCHOR, SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { THREAD_LINE_EVENT, type WireBoundaryInput, type WireValue } from "@repo/wire";
+import { noNetwork } from "@repo/wire/testing";
 import { and, eq } from "drizzle-orm";
 import {
   Cause,
@@ -136,6 +138,11 @@ import type { InboxTitleModelOf } from "../inbox/inbox-procedures.js";
 import { answerInboxAsk, postInboxThread, readOpenAsk } from "../inbox/inbox-store.js";
 import { answeredAsMember } from "../inbox/member-answer.js";
 import { settleSetupAsks, settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
+import {
+  beginIntegrationSignIn,
+  completeIntegrationSignIn,
+} from "../integrations/integration-store.js";
+import { listIntegrationToolsAsMember } from "../member-mcp/integrations.js";
 import type { WebServices } from "../runtime.js";
 import { SlackBot, SlackBotFailure, type SlackWebApi, slackBotOver } from "../slack/slack-bot.js";
 import { agentPaidBy } from "../testing/agent-payer.js";
@@ -166,7 +173,16 @@ import {
   userTexts,
 } from "../testing/agents-app-support.js";
 import { openedPagePolicy, SANDBOXED_PAGE } from "../testing/content-policy.js";
-import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
+import {
+  CONNECTOR_ASKED_NOTHING,
+  firstIntegrationAccount,
+  integrationConnectOf,
+} from "../testing/integration-connect.js";
+import {
+  LINEAR_AND_NOTION_CONNECT,
+  linearServer,
+  linearTokenOf,
+} from "../testing/integration-mcp-fake.js";
 import { AGENT_CALLER, type AgentCall } from "./agent-tools.js";
 import { runSaveOrProposeAutomation } from "./automation-tools.js";
 import { withdrawAsk } from "./coder-host/inbox.js";
@@ -177,6 +193,8 @@ import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { runSettings } from "./settings-tool.js";
 import { runSkills } from "./skills-tool.js";
 import { runWorkspaceSetup } from "./workspace-setup-tool.js";
+
+const LINEAR = INTEGRATION_PROVIDER.LINEAR;
 
 const readSetting = Schema.decodeUnknownSync(
   Schema.Struct({
@@ -2617,6 +2635,36 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           { before: true, pressed: HOSTED_HTTP_STATUS.OK, after: false, heard: true },
         );
       }),
+  );
+
+  it.effect("the setup tool answers the integration tools the member's own MCP already read", () =>
+    Effect.gen(function* () {
+      const { owner, manager, run } = yield* managerOpened;
+      const account = { organizationId: manager.organizationId, userId: owner };
+      const state = randomUUID();
+      yield* beginIntegrationSignIn(account, firstIntegrationAccount(owner, LINEAR), state);
+      yield* completeIntegrationSignIn(account, LINEAR, state);
+
+      const read = yield* run(
+        listIntegrationToolsAsMember(account, LINEAR, LINEAR).pipe(
+          Effect.provide([
+            LINEAR_AND_NOTION_CONNECT,
+            linearServer(linearTokenOf(owner), { calls: [], bearers: [] }),
+          ]),
+        ),
+      );
+
+      const listed = yield* run(
+        runWorkspaceSetup(
+          managerCall(manager),
+          unparsedWire({ action: "list", subject: "integration-tools", id: LINEAR }),
+          () => assert.fail("the sandbox was opened"),
+        ).pipe(Effect.provide([LINEAR_AND_NOTION_CONNECT, noNetwork])),
+      );
+
+      expect(read).toHaveProperty("tools.0.name");
+      expect(listed).toMatchObject(read);
+    }),
   );
 
   it.effect("the setup tool's server list never hands the model a server's address", () =>
