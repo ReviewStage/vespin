@@ -659,21 +659,28 @@ test("formats zero-baseline Est. API value trends in dollars, not microdollars",
   expect(container.textContent).not.toContain("+300 against");
 });
 
-test("switching between members does not flash a false empty state while loading", async () => {
-  let resolveTheo: ((answer: FakeActAnswer) => void) | undefined;
+test("switching between members holds the last figures, busy, and flashes no false empty state while loading", async () => {
+  let answerTheo: () => void = () => undefined;
+  let theoAsked = false;
+
+  const theoHeld = new Promise<void>((resolve) => {
+    answerTheo = resolve;
+  });
 
   fakeActs({
     act: (request: AnyAct): Promise<FakeActAnswer> => {
       if (request.kind === ACT_KIND.WORKSPACE_BILLING_TOKENS) {
         const { from = "2026-11-01", to = "2026-11-30", userId } = request.payload;
 
+        const answer = { status: FAKE_ANSWER.DONE, value: tokensAnswer(from, to, userId) } as const;
+
         if (userId === "user-theo") {
-          return new Promise<FakeActAnswer>((resolve) => {
-            resolveTheo = resolve;
-          });
+          theoAsked = true;
+
+          return theoHeld.then(() => answer);
         }
 
-        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: tokensAnswer(from, to, userId) });
+        return Promise.resolve(answer);
       }
 
       if (request.kind === ACT_KIND.WORKSPACE_BILLING_ACTIVITY) {
@@ -742,21 +749,20 @@ test("switching between members does not flash a false empty state while loading
   act(() => theoOption?.click());
 
   await vi.waitFor(() => {
-    expect(resolveTheo).toBeDefined();
+    expect(theoAsked).toBe(true);
   });
 
   expect(container.textContent).not.toContain("No usage for Theo Lindqvist");
+  expect(container.querySelector('[aria-busy="true"]')?.textContent).toContain("50K");
 
-  act(() =>
-    resolveTheo?.({
-      status: FAKE_ANSWER.DONE,
-      value: tokensAnswer("2026-11-01", "2026-11-30", "user-theo"),
-    }),
-  );
+  act(() => answerTheo());
 
   await vi.waitFor(() => {
     expect(container.textContent).toContain("GPT 6 Astra");
+    expect(container.querySelector('[aria-busy="true"]')).toBeNull();
   });
+  expect(container.textContent).toContain("10K");
+  expect(container.textContent).not.toContain("50K");
 });
 
 test("formatUsdTick distinguishes cent-scale values from zero", () => {

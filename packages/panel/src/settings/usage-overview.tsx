@@ -32,7 +32,7 @@ import {
 import { formatTrendMove } from "@repo/ui/admin-format";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { AdminSection, STAT_LAYOUT, StatCards, type StatSpec } from "../admin/charts/stat-card.js";
 import { billingActivityQuery, billingTokensQuery } from "../billing.js";
 import { ReadFailed } from "./marks.js";
@@ -238,25 +238,31 @@ function activityHint(
   return overview.providerFiltered ? `${hint} · ${WORDS.ALL_PROVIDERS_SCOPE}` : hint;
 }
 
+function cacheHitRate({ cachedInputTokens, inputTokens }: RangeFigures): number | null {
+  return inputTokens === 0 ? null : cachedInputTokens / inputTokens;
+}
+
 const OVERVIEW_STATS: readonly StatSpec<Overview>[] = [
   {
     key: "tokens",
     label: () => WORDS.TOKENS,
     value: (overview) => formatCompact(overview.shown.tokens),
+    amount: (overview) => overview.shown.tokens,
     hint: (overview) => againstPrior(overview, (figures) => figures.tokens),
   },
   {
     key: "api-value",
     label: () => WORDS.API_VALUE,
     value: (overview) => formatEstimatedUsd(overview.shown.listPriceMicroUsd),
+    amount: (overview) => overview.shown.listPriceMicroUsd,
     hint: apiValueHint,
     title: () => WORDS.API_VALUE_HINT,
   },
   {
     key: "cache",
     label: () => WORDS.CACHE_HIT,
-    value: ({ shown }) =>
-      formatPercent(shown.inputTokens === 0 ? null : shown.cachedInputTokens / shown.inputTokens),
+    value: ({ shown }) => formatPercent(cacheHitRate(shown)),
+    amount: ({ shown }) => cacheHitRate(shown),
     hint: ({ shown }) =>
       shown.inputTokens === 0
         ? WORDS.NO_INPUT
@@ -266,6 +272,7 @@ const OVERVIEW_STATS: readonly StatSpec<Overview>[] = [
     key: "agents",
     label: () => WORDS.AGENTS_STARTED,
     value: (overview) => shownCount(overview.shown.activity?.agentsStarted),
+    amount: (overview) => overview.shown.activity?.agentsStarted,
     hint: (overview) => activityHint(overview, (figures) => figures.activity?.agentsStarted),
     retry: (overview) => overview.retryActivity,
   },
@@ -273,6 +280,7 @@ const OVERVIEW_STATS: readonly StatSpec<Overview>[] = [
     key: "merged",
     label: () => WORDS.PULL_REQUESTS_MERGED,
     value: (overview) => shownCount(overview.shown.activity?.pullRequestsMerged),
+    amount: (overview) => overview.shown.activity?.pullRequestsMerged,
     hint: (overview) => activityHint(overview, (figures) => figures.activity?.pullRequestsMerged),
     retry: (overview) => overview.retryActivity,
   },
@@ -280,10 +288,19 @@ const OVERVIEW_STATS: readonly StatSpec<Overview>[] = [
     key: "sandbox-hours",
     label: () => WORDS.SANDBOX_HOURS,
     value: (overview) => formatSandboxHours(overview.shown.sandboxMinutes),
+    amount: (overview) => overview.shown.sandboxMinutes,
     hint: sandboxHoursHint,
     title: () => WORDS.SANDBOX_HOURS_HINT,
   },
 ];
+
+function useLastSettled(overview: Overview | undefined): Overview | undefined {
+  const last = useRef(overview);
+
+  if (overview !== undefined) last.current = overview;
+
+  return last.current;
+}
 
 function OverviewTiles({
   overview,
@@ -292,11 +309,18 @@ function OverviewTiles({
   overview: Overview | undefined;
   action: ReactNode;
 }): React.JSX.Element {
+  const shown = useLastSettled(overview);
+
   return (
     <AdminSection {...settingsSectionHead(SECTION.USAGE_OVERVIEW)} action={action}>
-      <ReplayPrivate>
-        <StatCards layout={STAT_LAYOUT.GRID} stats={OVERVIEW_STATS} data={overview} />
-      </ReplayPrivate>
+      <div
+        className="transition-opacity aria-busy:opacity-disabled"
+        aria-busy={overview === undefined && shown !== undefined}
+      >
+        <ReplayPrivate>
+          <StatCards layout={STAT_LAYOUT.GRID} stats={OVERVIEW_STATS} data={shown} />
+        </ReplayPrivate>
+      </div>
     </AdminSection>
   );
 }

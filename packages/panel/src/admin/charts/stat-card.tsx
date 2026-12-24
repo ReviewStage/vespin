@@ -4,6 +4,7 @@ import {
   GAP,
   Inline,
   RetryButton,
+  RollingNumber,
   SETTINGS_SECTION_FRAME,
   SettingsSection,
   Skeleton,
@@ -94,6 +95,7 @@ export function MetricCard({
 function StatCard({
   label,
   value,
+  amount,
   hint,
   title,
   onRetry,
@@ -102,19 +104,30 @@ function StatCard({
 }: {
   label: string;
   value: string;
+  amount?: number | null | undefined;
   hint?: React.ReactNode;
   title?: string | undefined;
   onRetry?: (() => void) | undefined;
   grouped?: boolean;
   grid?: boolean;
 }): React.JSX.Element {
+  const figure = (
+    <MetricFigure>
+      {amount === undefined || amount === null ? (
+        value
+      ) : (
+        <RollingNumber value={amount} text={value} />
+      )}
+    </MetricFigure>
+  );
+
   return (
     <MetricCard label={label} hint={hint} title={title} grouped={grouped} grid={grid}>
       {onRetry === undefined ? (
-        <MetricFigure>{value}</MetricFigure>
+        figure
       ) : (
         <Inline gap={GAP.CONTROL}>
-          <MetricFigure>{value}</MetricFigure>
+          {figure}
           <RetryButton name={label} onRetry={onRetry} />
         </Inline>
       )}
@@ -191,6 +204,7 @@ export interface StatSpec<T> {
   key: string;
   label: (data: T) => string;
   value: (data: T) => string;
+  amount?: ((data: T) => number | null | undefined) | undefined;
   hint?: ((data: T) => React.ReactNode) | undefined;
   title?: ((data: T) => string) | undefined;
   retry?: ((data: T) => (() => void) | undefined) | undefined;
@@ -232,6 +246,7 @@ export function StatCards<T>({
       <StatCard
         label={stat.label(data)}
         value={stat.value(data)}
+        amount={stat.amount?.(data)}
         hint={stat.hint?.(data)}
         title={stat.title?.(data)}
         onRetry={stat.retry?.(data)}
