@@ -9,7 +9,7 @@
     list-style: revert;
   }
 
-  .ui-prose code:where(:not(.ui-code-card-body > code)) {
+  .ui-prose code:where(:not(.ui-code__code)) {
     padding: 0.1em 0.4em;
     border-radius: 0.4em;
     background: var(--ui-prose-tint, var(--ui-color-fill-hover));
@@ -99,7 +99,7 @@
     color: var(--ui-color-accent-text);
   }
 
-  .ui-markdown pre:not(.ui-code-card-body) {
+  .ui-markdown pre:not(.ui-code__pre) {
     margin: 0;
     padding: 0.6em 0.8em;
     border-radius: 0.7em;
@@ -109,7 +109,7 @@
     text-align: left;
   }
 
-  .ui-markdown pre:not(.ui-code-card-body) code {
+  .ui-markdown pre:not(.ui-code__pre) code {
     display: block;
     font-weight: var(--ui-type-body-weight);
     line-height: var(--ui-type-reading-leading);

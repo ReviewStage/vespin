@@ -15,6 +15,7 @@ import {
   Text,
   TextButton,
 } from "@repo/ui";
+import { CODE_CARD_CLASS } from "@repo/ui/code-face";
 import { PlayIcon, ScrollTextIcon } from "@repo/ui/icons";
 import { useState } from "react";
 import type { Example } from "../example";
@@ -104,20 +105,22 @@ function PickedLanguage(): React.JSX.Element {
   const [open, setOpen] = useState(false);
 
   return (
-    <CodeCardHeader
-      glyph={<TerminalIcon />}
-      title="Shell"
-      titleIs={CODE_CARD_TITLE.WORDS}
-      copied={SHORT}
-      copy={copyToClipboard}
-      picker={{
-        label: "Language: Shell",
-        open,
-        menuId: "catalog-code-language",
-        onPress: () => setOpen(!open),
-        menu: null,
-      }}
-    />
+    <figure className={CODE_CARD_CLASS}>
+      <CodeCardHeader
+        glyph={<TerminalIcon />}
+        title="Shell"
+        titleIs={CODE_CARD_TITLE.WORDS}
+        copied={SHORT}
+        copy={copyToClipboard}
+        picker={{
+          label: "Language: Shell",
+          open,
+          menuId: "catalog-code-language",
+          onPress: () => setOpen(!open),
+          menu: null,
+        }}
+      />
+    </figure>
   );
 }
 

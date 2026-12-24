@@ -1,19 +1,10 @@
 import { CODE_ROW, type CodeRow } from "@repo/features/code-fence";
 import type { CodeLines, CodeToken } from "@repo/features/tasks-view";
-import { Fragment, type ReactNode, useId, useState } from "react";
-import { cn } from "../../cn.js";
-import {
-  CODE_BODY_CLASS,
-  CODE_CARD_CLASS,
-  CODE_FACE_CLASS,
-  CODE_LINES_CLASS,
-} from "../../code-face.js";
+import { type ReactNode, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { CODE_CARD_CLASS, CODE_CLASS, CODE_PRE_CLASS, CODE_SCROLL_CLASS } from "../../code-face.js";
 import { cssCustomProperties } from "../../css.js";
-import { useClipped } from "../../use-clipped.js";
 import { useUntilFound } from "../../use-until-found.js";
-import { BUTTON_SIZE } from "../button/button.js";
-import { CopyButton } from "../copy-button/copy-button.js";
-import { EdgeClip } from "../edge-clip/edge-clip.js";
+import { COPY_LOOK, CopyButton } from "../copy-button/copy-button.js";
 import { TextButton } from "../text-button/text-button.js";
 import {
   BlockCardHeader,
@@ -38,25 +29,6 @@ const CUT_LABEL = {
 const COPY_WHAT = "code";
 
 const SCROLLED_LABEL = "Code";
-
-const ROW = "ui-code-card-row bg-(--ui-code-row-tint)";
-
-const MARKED_ROW = "[--ui-code-row-tint:var(--color-code-marked)] shadow-code-marked";
-
-const LINE_NUMBER =
-  "ui-code-card-line-number sticky left-0 box-content w-(--ui-code-card-gutter) flex-none bg-card-code bg-[linear-gradient(var(--ui-code-row-tint),var(--ui-code-row-tint))] px-ui-16 text-right tabular-nums text-code-number! select-none group-focus-visible/code:[clip-path:inset(0_0_0_calc(var(--ui-focus-ring-width)_-_1px))]";
-
-const MARKED_NUMBER = "text-muted-foreground! shadow-code-marked";
-
-const ROW_CLASS = {
-  [CODE_ROW.ADDED]: "[--ui-code-row-tint:var(--color-code-added)]",
-  [CODE_ROW.REMOVED]: "[--ui-code-row-tint:var(--color-code-removed)]",
-  [CODE_ROW.CONTEXT]: "[--ui-code-row-tint:transparent]",
-} as const satisfies Record<CodeRow, string>;
-
-const BODY_ROWS = `${CODE_BODY_CLASS} group/code px-0 [&>code]:block [&>code]:min-w-fit`;
-
-const WRAP = "whitespace-pre-wrap wrap-anywhere";
 
 function runColors({ color, lightColor }: CodeToken): React.CSSProperties | undefined {
   if (color === undefined && lightColor === undefined) return undefined;
@@ -90,57 +62,30 @@ function CodeRows({
   rows: readonly CodeRow[] | undefined;
   from: number;
   numbered: boolean;
-  marked: readonly number[];
+  marked: ReadonlySet<number>;
 }): ReactNode {
   return text.map((words, at) => {
     const tokens = lines?.[at];
-    const kind = rows?.[at] ?? CODE_ROW.CONTEXT;
     const number = from + at + 1;
-    const isMarked = marked.includes(number);
-    const drawn = words === "" ? "\n" : tokens === undefined ? words : lineRuns(tokens);
 
     return (
       <span
         key={at}
-        className={cn(
-          ROW,
-          ROW_CLASS[kind],
-          numbered ? "flex pr-ui-16" : "block px-ui-16",
-          isMarked && MARKED_ROW,
-        )}
-        data-row={kind}
-        data-marked={isMarked || undefined}
+        className="ui-code__line"
+        data-row={rows?.[at] ?? CODE_ROW.CONTEXT}
+        data-marked={marked.has(number) || undefined}
       >
         {numbered ? (
-          <>
-            <span className={cn(LINE_NUMBER, isMarked && MARKED_NUMBER)} aria-hidden="true">
-              {number}
-            </span>
-            <span className="min-w-0 flex-auto">{drawn}</span>
-          </>
-        ) : (
-          drawn
-        )}
+          <span className="ui-code__ln" aria-hidden="true">
+            {number}
+          </span>
+        ) : null}
+        <span className="ui-code__text">
+          {words === "" ? "\n" : tokens === undefined ? words : lineRuns(tokens)}
+        </span>
       </span>
     );
   });
-}
-
-function CodeRuns({
-  text,
-  lines,
-}: {
-  text: readonly string[];
-  lines: CodeLines | undefined;
-}): ReactNode {
-  if (lines === undefined) return text.length === 1 && text[0] === "" ? "\n" : text.join("\n");
-
-  return lines.map((tokens, line) => (
-    <Fragment key={line}>
-      {line > 0 ? "\n" : null}
-      {lineRuns(tokens)}
-    </Fragment>
-  ));
 }
 
 export function CodeCardHeader({
@@ -170,7 +115,7 @@ export function CodeCardHeader({
         <>
           {actions}
           {copied === undefined ? null : (
-            <CopyButton text={copied} what={COPY_WHAT} size={BUTTON_SIZE.COMPACT} copy={copy} />
+            <CopyButton text={copied} what={COPY_WHAT} look={COPY_LOOK.CODE} copy={copy} />
           )}
         </>
       }
@@ -228,26 +173,44 @@ export function CodeCard({
   const text = (rows === undefined ? (code ?? "").replace(/\n$/u, "") : (code ?? "")).split("\n");
   const cut = code !== undefined && text.length > CODE_CARD_CUT_LINES;
   const rest = useUntilFound<HTMLSpanElement>(cut && !whole, () => setWhole(true));
-  const [scroller, scrolls] = useClipped();
-  const byRow = rows !== undefined || lineNumbers || highlightedLines.length > 0;
+  const marked = useMemo(() => new Set(highlightedLines), [highlightedLines]);
+  const scroller = useRef<HTMLDivElement>(null);
+  const [scrolls, setScrolls] = useState(false);
+  useLayoutEffect(() => {
+    const element = scroller.current;
+
+    if (element === null || typeof ResizeObserver === "undefined") return;
+    const check = () => setScrolls(element.scrollWidth > element.clientWidth + 1);
+    check();
+    const resized = new ResizeObserver(check);
+    resized.observe(element);
+
+    if (element.firstElementChild !== null) resized.observe(element.firstElementChild);
+
+    return () => resized.disconnect();
+  }, [code, wrap, lineNumbers]);
   const lead = cut ? CODE_CARD_CUT_LINES : text.length;
 
-  const drawLines = (from: number, to: number): ReactNode =>
-    byRow ? (
-      <CodeRows
-        text={text.slice(from, to)}
-        lines={lines?.slice(from, to)}
-        rows={rows?.slice(from, to)}
-        from={from}
-        numbered={lineNumbers}
-        marked={highlightedLines}
-      />
-    ) : (
-      <CodeRuns text={text.slice(from, to)} lines={lines?.slice(from, to)} />
-    );
+  const drawLines = (from: number, to: number): ReactNode => (
+    <CodeRows
+      text={text.slice(from, to)}
+      lines={lines?.slice(from, to)}
+      rows={rows?.slice(from, to)}
+      from={from}
+      numbered={lineNumbers}
+      marked={marked}
+    />
+  );
 
   return (
-    <figure className={CODE_CARD_CLASS} aria-label={label} {...data}>
+    <figure
+      className={CODE_CARD_CLASS}
+      aria-label={label}
+      data-wrap={wrap || undefined}
+      data-numbers={lineNumbers || undefined}
+      style={cssCustomProperties({ "--ui-code-digits": String(text.length).length })}
+      {...data}
+    >
       <CodeCardHeader
         glyph={glyph}
         title={title}
@@ -257,39 +220,28 @@ export function CodeCard({
         copy={copy}
       />
       {code === undefined ? (
-        <div className={`${CODE_FACE_CLASS} flex flex-col`}>
-          <EdgeClip>{body}</EdgeClip>
-        </div>
+        <div className={CODE_SCROLL_CLASS}>{body}</div>
       ) : (
-        <pre
+        <div
           ref={scroller}
           id={bodyId}
-          className={cn(byRow ? BODY_ROWS : CODE_LINES_CLASS, wrap && WRAP)}
-          style={
-            lineNumbers
-              ? cssCustomProperties({
-                  "--ui-code-card-gutter": `${String(text.length).length}ch`,
-                })
-              : undefined
-          }
-          data-rows={byRow || undefined}
+          className={CODE_SCROLL_CLASS}
           {...(scrolls ? { role: "region", tabIndex: 0, "aria-label": SCROLLED_LABEL } : {})}
         >
-          <code>
-            {drawLines(0, lead)}
-            {cut ? (
-              <>
-                {byRow ? null : "\n"}
-                <span ref={rest} className="ui-code-card-rest block">
+          <pre className={CODE_PRE_CLASS} dir="ltr">
+            <code className={CODE_CLASS}>
+              {drawLines(0, lead)}
+              {cut ? (
+                <span ref={rest} className="ui-code__rest block">
                   {drawLines(lead, text.length)}
                 </span>
-              </>
-            ) : null}
-          </code>
-        </pre>
+              ) : null}
+            </code>
+          </pre>
+        </div>
       )}
       {cut ? (
-        <div className="ui-code-card-foot px-list-inset py-tight-gap text-caption text-muted-foreground">
+        <div className="ui-code__foot">
           <TextButton
             aria-expanded={whole}
             aria-controls={bodyId}
@@ -299,11 +251,7 @@ export function CodeCard({
           </TextButton>
         </div>
       ) : null}
-      {foot === undefined ? null : (
-        <div className="ui-code-card-foot flex min-w-0 items-center justify-between gap-control-gap pt-ui-2 pr-0 pl-list-inset text-caption">
-          {foot}
-        </div>
-      )}
+      {foot === undefined ? null : <div className="ui-code__foot">{foot}</div>}
     </figure>
   );
 }

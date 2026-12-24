@@ -116,8 +116,8 @@ const CONTENT_TEXT = {
   "font-weight": ["toolbar-title"],
   leading: ["reading"],
   spacing: ["glyph", "glyph-inset", "working-mark", "inline-ref-mark"],
-  radius: ["code-face", "code-tray", "text-link"],
-  shadow: ["code-marked", "inline-ref-wash"],
+  radius: ["text-link"],
+  shadow: ["inline-ref-wash"],
 } as const;
 
 const PANEL_WINDOW = {

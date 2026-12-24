@@ -11,12 +11,11 @@ import {
   readDraft,
 } from "@repo/features/draft-text";
 import { type ReactNode, useMemo } from "react";
-import { CODE_CARD_CLASS, CODE_FACE_CLASS } from "../../code-face.js";
+import { CODE_CARD_CLASS, CODE_SCROLL_CLASS } from "../../code-face.js";
 import { DraftIcon, MailIcon } from "../../icons/lucide-glyphs.js";
 import { MARK_PROVIDER, ProviderMark } from "../../marks/provider-mark.js";
-import { BUTTON_SIZE } from "../button/button.js";
 import { BlockCardHeader, CODE_CARD_TITLE } from "../code-card/block-card-header.js";
-import { CopyButton } from "../copy-button/copy-button.js";
+import { COPY_LOOK, CopyButton } from "../copy-button/copy-button.js";
 import { PROSE_CLASS } from "../prose/prose.js";
 
 const TITLE = DRAFT_WORDS.TITLE;
@@ -83,12 +82,12 @@ export function DraftCard({
           <CopyButton
             text={rich.text}
             what={COPY_WHAT.BODY}
-            size={BUTTON_SIZE.COMPACT}
+            look={COPY_LOOK.CODE}
             copy={() => copy(rich)}
           />
         }
       />
-      <div className={CODE_FACE_CLASS}>
+      <div className={CODE_SCROLL_CLASS}>
         {draft.subject === undefined ? null : (
           <div className="ui-draft-card-subject flex min-h-control min-w-0 items-center gap-control-gap border-b border-border pr-ui-4 pl-ui-16">
             <span className="ui-draft-card-subject-label flex-none text-muted-foreground">
@@ -101,7 +100,7 @@ export function DraftCard({
               <CopyButton
                 text={draft.subject}
                 what={COPY_WHAT.SUBJECT}
-                size={BUTTON_SIZE.COMPACT}
+                look={COPY_LOOK.CODE}
                 copy={copyText}
               />
             </span>

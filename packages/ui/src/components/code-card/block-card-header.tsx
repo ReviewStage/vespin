@@ -19,20 +19,16 @@ export interface CodeCardTitlePicker {
   menu: ReactNode;
 }
 
-const TITLE_CLASS = "ui-code-card-title flex min-w-0 items-center font-label";
-
-const GLYPH = "ui-code-card-glyph mr-icon-gap inline-flex flex-none [&>svg]:size-icon-16";
-
 const PICKER =
-  "ui-code-card-picker group/picker flex min-w-0 items-center m-0 p-0 [border:0] rounded-ui-6 bg-transparent text-inherit [font:inherit] cursor-press transition-colors duration-(--ui-duration-hover) ease-plain hover:text-foreground focus-visible:text-foreground aria-expanded:text-foreground";
+  "ui-code__picker group/picker flex min-w-0 items-center m-0 p-0 [border:0] rounded-ui-6 bg-transparent text-inherit [font:inherit] cursor-press transition-colors duration-(--ui-duration-hover) ease-plain hover:text-foreground focus-visible:text-foreground aria-expanded:text-foreground";
 
 const PICKER_CHEVRON =
-  "ui-code-card-picker-chevron ms-0.5 inline-flex flex-none opacity-0 transition-opacity duration-(--ui-duration-hover) ease-plain group-hover/picker:opacity-100 group-focus-visible/picker:opacity-100 group-aria-expanded/picker:opacity-100 [&>svg]:size-caption-glyph";
+  "ui-code__picker-chevron ms-0.5 inline-flex flex-none opacity-0 transition-opacity duration-(--ui-duration-hover) ease-plain group-hover/picker:opacity-100 group-focus-visible/picker:opacity-100 group-aria-expanded/picker:opacity-100 [&>svg]:size-caption-glyph";
 
 function TitleWords({ glyph, title }: { glyph: ReactNode; title: ReactNode }): ReactNode {
   return (
     <>
-      {glyph === undefined ? null : <span className={GLYPH}>{glyph}</span>}
+      {glyph === undefined ? null : <span className="ui-code__glyph">{glyph}</span>}
       {Predicate.isString(title) ? <OneLine hint={wholeWordsHint(title)}>{title}</OneLine> : title}
     </>
   );
@@ -52,8 +48,8 @@ export function BlockCardHeader({
   actions: ReactNode;
 }): React.JSX.Element {
   return (
-    <figcaption className="ui-code-card-header flex min-h-control min-w-0 flex-none items-center justify-between gap-control-gap pr-ui-4 pl-list-inset text-caption text-muted-foreground">
-      <span className={TITLE_CLASS} data-title={titleIs}>
+    <figcaption className="ui-code__head">
+      <span className="ui-code__label" data-title={titleIs}>
         {picker === undefined ? (
           <TitleWords glyph={glyph} title={title} />
         ) : (
@@ -76,7 +72,7 @@ export function BlockCardHeader({
           </span>
         )}
       </span>
-      <span className="ui-code-card-actions ml-auto flex flex-none items-center">{actions}</span>
+      <span className="ui-code__actions">{actions}</span>
     </figcaption>
   );
 }

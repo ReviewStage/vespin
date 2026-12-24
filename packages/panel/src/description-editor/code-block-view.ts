@@ -1,4 +1,4 @@
-import { CODE_CARD_CLASS, CODE_LINES_CLASS } from "@repo/ui/code-face";
+import { CODE_CARD_CLASS, CODE_CLASS, CODE_PRE_CLASS, CODE_SCROLL_CLASS } from "@repo/ui/code-face";
 import { type AnyExtension, Extension, type NodeViewRenderer } from "@tiptap/core";
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { NodeSelection, Selection, TextSelection } from "@tiptap/pm/state";
@@ -29,10 +29,10 @@ function languageOf(node: PmNode): string {
   return String(node.attrs.language ?? "");
 }
 
-function languageClass(node: PmNode): string {
+function codeClass(node: PmNode): string {
   const language = languageOf(node);
 
-  return language === "" ? "" : `${LANGUAGE_CLASS_PREFIX}${language}`;
+  return language === "" ? CODE_CLASS : `${CODE_CLASS} ${LANGUAGE_CLASS_PREFIX}${language}`;
 }
 
 type Frame = { dom: HTMLElement; head: HTMLElement; code: HTMLElement };
@@ -42,12 +42,16 @@ function frameOf(node: PmNode): Frame {
   dom.className = CODE_CARD_CLASS;
   const head = document.createElement("div");
   head.contentEditable = "false";
+  const scroll = document.createElement("div");
+  scroll.className = CODE_SCROLL_CLASS;
   const pre = document.createElement("pre");
-  pre.className = CODE_LINES_CLASS;
+  pre.className = CODE_PRE_CLASS;
   const code = document.createElement("code");
-  code.className = languageClass(node);
+  code.className = codeClass(node);
+  code.dataset.flat = "";
   pre.append(code);
-  dom.append(head, pre);
+  scroll.append(pre);
+  dom.append(head, scroll);
 
   return { dom, head, code };
 }
@@ -145,7 +149,7 @@ function codeBlockView({ drawCodeHeader, drawDiagram }: CodeDrawers): NodeViewRe
         current = next;
 
         if (changed) {
-          code.className = languageClass(next);
+          code.className = codeClass(next);
           drawing.redraw(blockOf(next));
         }
 

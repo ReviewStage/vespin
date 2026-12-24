@@ -79,8 +79,8 @@ test("takes a tab stop only while its lines scroll sideways, numbers included", 
     },
   );
 
-  const width = vi.spyOn(HTMLPreElement.prototype, "scrollWidth", "get").mockReturnValue(0);
-  const body = drawCard({}).querySelector("pre");
+  const width = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(0);
+  const body = drawCard({}).querySelector("pre")?.parentElement;
 
   expect(body?.hasAttribute("tabindex")).toBe(false);
 
