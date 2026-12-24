@@ -1,16 +1,14 @@
+import { identityLetter } from "@repo/features/workspace-tile";
 import { type ClipboardEvent, type KeyboardEvent, type Ref, useRef } from "react";
-import { cn } from "../../cn.js";
 import { isComposingKey } from "../../composing-key.js";
-import { AlertIcon, CheckIcon } from "../../icons/lucide-glyphs.js";
+import { AlertIcon, CheckIcon, RemoveIcon } from "../../icons/lucide-glyphs.js";
 import { joinRefs } from "../../join-refs.js";
 import { ReplayPrivate } from "../../session-replay-marks.js";
-import { INPUT_CONTROL } from "../../shadcn/input.js";
-import { STATUS_TONE } from "../../status-tone.js";
 import { ANNOUNCE, announce } from "../announcer/announcer.js";
-import { AVATAR_SIZE, Avatar } from "../avatar/avatar.js";
-import { CHIP_LOOK, CHIP_SIZE, Chip, ChipName, StaticChip } from "../chip/chip.js";
+import { ChipName } from "../chip/chip.js";
 import type { FieldControl } from "../form-field/form-field.js";
 import { LANDED, land } from "../landed/landed.js";
+import { Tooltip } from "../tooltip/hint.js";
 
 export const EMAIL_CHIP_STATE = {
   DRAFT: "draft",
@@ -56,10 +54,8 @@ function pastedList(pasted: string): boolean {
   return [" ", "\t", "\n", ",", ";"].some((mark) => kept.includes(mark));
 }
 
-const WELL = cn(
-  INPUT_CONTROL,
-  "ui-email-chips flex flex-wrap items-center content-start gap-chip-tight h-auto min-h-control max-h-text-area-grow-max overflow-y-auto box-border w-full min-w-0 px-ui-4 py-ui-4 cursor-text transition-[border-color,background-color] duration-(--ui-duration-hover) ease-plain focus-within:bg-field-focus aria-disabled:cursor-default aria-disabled:opacity-disabled",
-);
+const WELL =
+  "ui-email-chips box-border flex w-full min-w-0 min-h-email-chips max-h-text-area-grow-max flex-wrap items-center gap-chip-tight overflow-y-auto overscroll-contain rounded-ui-10 border border-border bg-field px-ui-6 py-email-chips-block shadow-email-chips cursor-text transition-[border-color,background-color] duration-(--ui-duration-quick) ease-plain hover:border-border-strong focus-within:border-email-chips-focus focus-within:bg-field-focus data-invalid:border-destructive data-invalid:bg-email-chips-invalid aria-disabled:cursor-default aria-disabled:border-border aria-disabled:opacity-disabled";
 
 const NOT_AUTOFILLED = {
   autoComplete: "invitees",
@@ -70,7 +66,51 @@ const NOT_AUTOFILLED = {
 } as const;
 
 const TYPING =
-  "ui-email-chips-typing m-0 flex-1 basis-chip-field-half min-w-0 h-chip-compact border-0 bg-transparent p-0 ps-ui-4 font-body text-body font-text text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-default";
+  "ui-email-chips-typing m-0 h-email-chip min-w-email-chips-typing flex-[1_0_var(--spacing-email-chips-typing)] border-0 bg-transparent px-ui-6 py-0 font-body text-caption font-text text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-default pointer-coarse:h-email-chip-touch pointer-coarse:text-caption-touch";
+
+const CHIP =
+  "ui-email-chip relative isolate m-0 box-border inline-flex h-email-chip min-w-0 max-w-full items-center gap-email-chips-block rounded-email-chip border border-muted bg-muted px-ui-2 font-body text-caption font-caption leading-caption text-foreground whitespace-nowrap cursor-default pointer-coarse:h-email-chip-touch";
+
+const FACE =
+  "m-0 inline-flex min-w-0 items-center gap-email-chips-block border-0 bg-transparent p-0 text-inherit font-[inherit] leading-caption last:pe-ui-6";
+
+const MARK =
+  "flex size-email-chip-mark flex-none items-center justify-center rounded-full [&>svg]:size-ui-12";
+
+const LETTER = "bg-muted text-muted-foreground text-email-chip-letter font-label leading-none";
+
+const REMOVE =
+  "ui-email-chip-remove relative m-0 flex size-email-chip-mark flex-none items-center justify-center rounded-email-chip-remove border-0 bg-transparent p-0 text-soft-foreground cursor-press transition-[background-color,color] duration-(--ui-duration-quick) ease-plain before:absolute before:-inset-ui-4 before:content-[''] hover:bg-fill-selected hover:text-foreground pointer-coarse:size-ui-24 [&>svg]:size-chip-remove-glyph";
+
+function ChipMark({ chip }: { chip: EmailChip }): React.JSX.Element {
+  switch (chip.state) {
+    case EMAIL_CHIP_STATE.DRAFT:
+      return (
+        <span className={`${MARK} ${LETTER}`} aria-hidden="true">
+          <ReplayPrivate>{identityLetter(chip.words)}</ReplayPrivate>
+        </span>
+      );
+    case EMAIL_CHIP_STATE.SENDING:
+      return (
+        <span className={MARK} aria-hidden="true">
+          <span className="size-ui-6 rounded-full bg-working" />
+        </span>
+      );
+    case EMAIL_CHIP_STATE.SENT:
+      return (
+        <span className={`${MARK} text-complete`}>
+          <CheckIcon />
+        </span>
+      );
+    case EMAIL_CHIP_STATE.BAD:
+    case EMAIL_CHIP_STATE.REFUSED:
+      return (
+        <span className={`${MARK} text-destructive`}>
+          <AlertIcon />
+        </span>
+      );
+  }
+}
 
 function AddressChip({
   chip,
@@ -83,58 +123,48 @@ function AddressChip({
   onEdit: () => void;
   disabled: boolean;
 }): React.JSX.Element {
-  const wrong = chip.state === EMAIL_CHIP_STATE.BAD || chip.state === EMAIL_CHIP_STATE.REFUSED;
-
-  const mark = {
-    [EMAIL_CHIP_STATE.DRAFT]: <Avatar name={chip.words} size={AVATAR_SIZE.INLINE} decorative />,
-    [EMAIL_CHIP_STATE.BAD]: <AlertIcon />,
-    [EMAIL_CHIP_STATE.REFUSED]: <AlertIcon />,
-    [EMAIL_CHIP_STATE.SENDING]: null,
-    [EMAIL_CHIP_STATE.SENT]: <CheckIcon />,
-  }[chip.state];
-
-  const tone = {
-    [EMAIL_CHIP_STATE.DRAFT]: undefined,
-    [EMAIL_CHIP_STATE.BAD]: STATUS_TONE.DANGER,
-    [EMAIL_CHIP_STATE.REFUSED]: STATUS_TONE.DANGER,
-    [EMAIL_CHIP_STATE.SENDING]: STATUS_TONE.WORKING,
-    [EMAIL_CHIP_STATE.SENT]: STATUS_TONE.COMPLETE,
-  }[chip.state];
+  const settled = chip.state === EMAIL_CHIP_STATE.SENDING || chip.state === EMAIL_CHIP_STATE.SENT;
 
   const words = (
-    <ChipName>
-      <ReplayPrivate>{chip.words}</ReplayPrivate>
-    </ChipName>
+    <>
+      <ChipMark chip={chip} />
+      <ChipName>
+        <ReplayPrivate>{chip.words}</ReplayPrivate>
+      </ChipName>
+    </>
   );
 
-  if (disabled || !(wrong || chip.state === EMAIL_CHIP_STATE.DRAFT)) {
+  if (disabled || settled) {
     return (
-      <StaticChip
-        look={CHIP_LOOK.PILL}
-        size={CHIP_SIZE.COMPACT}
-        tone={tone}
-        aria-busy={chip.state === EMAIL_CHIP_STATE.SENDING ? true : undefined}
-      >
-        {mark}
-        {words}
-      </StaticChip>
+      <span className={CHIP} aria-busy={chip.state === EMAIL_CHIP_STATE.SENDING ? true : undefined}>
+        <span className={FACE}>{words}</span>
+      </span>
     );
   }
 
-  return (
-    <Chip
-      look={CHIP_LOOK.PILL}
-      size={CHIP_SIZE.COMPACT}
-      tone={tone}
-      onRemove={onRemove}
-      removeLabel={`Remove ${chip.words}`}
-      onOpen={onEdit}
-      hint={chip.reason}
-    >
-      {mark}
+  const face = (
+    <button type="button" className={`${FACE} cursor-press`} onClick={onEdit}>
       {words}
-      <span className="ui-email-chips-ring" data-focus-ring="" aria-hidden="true" />
-    </Chip>
+      <span
+        className="pointer-events-none absolute -inset-px rounded-email-chip"
+        data-focus-ring=""
+        aria-hidden="true"
+      />
+    </button>
+  );
+
+  return (
+    <span className={CHIP}>
+      {chip.reason === undefined ? face : <Tooltip label={chip.reason}>{face}</Tooltip>}
+      <button
+        type="button"
+        className={REMOVE}
+        aria-label={`Remove ${chip.words}`}
+        onClick={onRemove}
+      >
+        <RemoveIcon />
+      </button>
+    </span>
   );
 }
 
@@ -280,6 +310,7 @@ export function EmailChipsField({
       ref={well}
       className={WELL}
       aria-disabled={disabled ? true : undefined}
+      data-invalid={field?.["aria-invalid"] ? "" : undefined}
       onMouseDown={(event) => {
         if (event.target !== event.currentTarget || disabled) return;
         event.preventDefault();
@@ -307,7 +338,7 @@ export function EmailChipsField({
         spellCheck={false}
         value={typed}
         disabled={disabled}
-        placeholder={chips.length === 0 ? placeholder : undefined}
+        placeholder={chips.length === 0 ? placeholder : disabled ? undefined : "Add more"}
         aria-label={field === undefined ? label : undefined}
         aria-describedby={field?.["aria-describedby"]}
         aria-required={field?.["aria-required"]}
@@ -316,7 +347,7 @@ export function EmailChipsField({
           const words = event.target.value;
 
           if (endsAddress(words)) take(words);
-          else onTyped(words);
+          else onTyped(words.trimStart());
         }}
         onKeyDown={onKeyDown}
         onPaste={onPaste}

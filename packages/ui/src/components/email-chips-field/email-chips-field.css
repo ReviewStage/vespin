@@ -1,29 +1,60 @@
 @layer components {
   .ui-email-chips {
+    --ui-focus-ring-offset: var(--ui-space-2);
+  }
+
+  .ui-email-chip-remove {
     --ui-focus-ring-offset: var(--ui-focus-ring-inset);
   }
 
-  .ui-email-chips > .ui-chip {
-    position: relative;
-    isolation: isolate;
+  /* An arrow key pressed in the words brings focus here, which the root's keyboard mark leaves out. */
+  .ui-email-chip :focus-visible > [data-focus-ring] {
+    outline: var(--ui-focus-ring-width) solid var(--ui-color-focus-ring);
+    outline-offset: var(--ui-focus-ring-offset);
   }
 
-  .ui-email-chips-ring {
-    position: absolute;
-    inset: -1px;
-    border-radius: var(--ui-radius-full);
-    pointer-events: none;
+  .ui-email-chip {
+    --ui-email-chip-arrive: ui-email-chip-arrive var(--ui-duration-pane) var(--ui-motion-pane)
+      backwards;
+
+    animation: var(--ui-email-chip-arrive);
   }
 
-  .ui-email-chips > .ui-chip[data-landed]::before {
+  .ui-email-chip[aria-busy="true"] > * {
+    animation: ui-chip-wait 1.2s ease-in-out infinite;
+    animation-play-state: var(--ui-loop-motion);
+  }
+
+  /* Naming the arrival again keeps it from replaying when the light goes out. */
+  .ui-email-chip[data-landed="held"] {
+    --ui-landed-light: ui-landed var(--ui-duration-fast) calc(3 * var(--ui-settle-delay)) both;
+
+    animation: var(--ui-email-chip-arrive), var(--ui-landed-light);
+  }
+
+  .ui-email-chip[data-landed]::before {
     content: "";
     position: absolute;
     z-index: -1;
     inset: -1px;
-    border: 1px solid color-mix(in srgb, var(--ui-color-ink) 60%, transparent);
     border-radius: inherit;
-    background: color-mix(in srgb, var(--ui-color-ink) 20%, transparent);
+    background: color-mix(in srgb, var(--ui-color-ink) 18%, transparent);
     opacity: var(--ui-landed);
     pointer-events: none;
+    animation: ui-email-chip-light var(--ui-duration-quick);
+  }
+
+  @keyframes ui-email-chip-arrive {
+    from {
+      opacity: 0;
+      filter: blur(2px);
+      transform: scale(0.85);
+    }
+  }
+
+  @keyframes ui-email-chip-light {
+    from {
+      opacity: 0;
+    }
   }
 }

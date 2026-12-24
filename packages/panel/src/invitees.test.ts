@@ -238,7 +238,7 @@ test("the invite field lights the chip a repeated address names, and its chips t
       );
     });
 
-  const chips = () => [...document.querySelectorAll(".ui-email-chips > .ui-chip")];
+  const chips = () => [...document.querySelectorAll(".ui-email-chip")];
 
   const lit = () =>
     chips().flatMap((one) => (one.matches("[data-landed]") ? [one.textContent] : []));
@@ -248,6 +248,9 @@ test("the invite field lights the chip a repeated address names, and its chips t
   act(() => input?.focus());
   type("alice@example.com, bob@example.com, carol@example.com,");
   expect(lit()).toEqual([]);
+
+  type(" ");
+  expect(input?.value).toBe("");
 
   type("BOB@example.com,");
   expect(drawn()).toHaveLength(3);
