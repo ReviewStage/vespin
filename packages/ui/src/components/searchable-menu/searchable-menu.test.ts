@@ -495,11 +495,44 @@ test("in a list too short to search, typing the start of a row's name moves to i
   assert.deepEqual(asked.said, []);
 });
 
-test("in a list too short to search, Space picks the highlighted row", () => {
+test("in a list too short to search, Space picks the highlighted row, unless a name typed so far goes on with it", () => {
   const asked = mount({ rows: THEME_ROWS });
-  press({ key: " " });
 
-  assert.deepEqual(asked.said, ["pick dark"]);
+  for (const key of "color ") press({ key });
+  const within = [...asked.said];
+  press({ key: "ArrowDown" });
+
+  for (const key of "them ") press({ key });
+
+  assert.deepEqual(within, []);
+  assert.deepEqual(asked.said, ["pick tinted"]);
+});
+
+test("letters typed in a submenu start afresh from those typed in its menu", () => {
+  const picked: string[] = [];
+  mount({
+    rows: [
+      {
+        id: "effort",
+        label: "Effort",
+        submenu: {
+          label: "Effort",
+          rows: [
+            { id: "low", label: "Low" },
+            { id: "high", label: "High" },
+          ],
+          value: "low",
+          onPick: (id) => picked.push(id),
+        },
+      },
+    ],
+  });
+  press({ key: "e" });
+  press({ key: "ArrowRight" });
+  press({ key: "h" });
+  press({ key: "Enter" });
+
+  assert.deepEqual(picked, ["high"]);
 });
 
 function submenuIn(

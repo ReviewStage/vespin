@@ -585,6 +585,26 @@ test("an option a list engine owns is lit by the engine's aria-selected, and a p
   assert.deepEqual(pressed, ["relay"]);
 });
 
+test("an option with a second line holds its icon and check to its first line's height", () => {
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+  const option = { id: "ask", label: "Ask", icon: "?", detail: "Always ask", current: true };
+
+  const firstLined = (detailUnder: boolean) => {
+    act(() =>
+      root.render(createElement(ComboboxOptionItem, { option: { ...option, detailUnder } })),
+    );
+
+    return [".ui-combobox-option-glyph", ".ui-combobox-option-end"].map((part) =>
+      container.querySelector(part)?.classList.contains("h-lh"),
+    );
+  };
+
+  assert.deepEqual(firstLined(true), [true, true]);
+  assert.deepEqual(firstLined(false), [false, false]);
+});
+
 test("an option a list engine owns that cannot be chosen now passes no press on to the engine", () => {
   const pressed: string[] = [];
   const container = document.body.appendChild(document.createElement("div"));

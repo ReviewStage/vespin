@@ -38,6 +38,8 @@ interface TypedAhead {
   readonly at: number;
 }
 
+const NOTHING_TYPED: TypedAhead = { words: "", at: Number.NEGATIVE_INFINITY };
+
 function typedOnto(typed: TypedAhead, event: ComboboxKey): TypedAhead | undefined {
   if (event.key.length !== 1 || event.metaKey || event.ctrlKey || event.altKey) return undefined;
 
@@ -83,7 +85,7 @@ export function useComboboxField(input: {
   onKey?: ((event: ComboboxKey) => void) | undefined;
 }): ComboboxField {
   const { open, active, count } = input;
-  const typed = useRef<TypedAhead>({ words: "", at: Number.NEGATIVE_INFINITY });
+  const typed = useRef(NOTHING_TYPED);
 
   const typeAhead = (event: ComboboxKey): boolean => {
     if (!open || input.words === undefined) return false;
@@ -92,14 +94,16 @@ export function useComboboxField(input: {
     if (next === undefined) return false;
     event.preventDefault();
 
-    if (next.words === " ") {
+    const to = aheadTo(next.words, active, count, input.words, input.skipped);
+
+    if (event.key === " " && to === undefined) {
+      typed.current = NOTHING_TYPED;
       input.onChoose(active);
 
       return true;
     }
 
     typed.current = next;
-    const to = aheadTo(next.words, active, count, input.words, input.skipped);
 
     if (to !== undefined) input.onActiveChange(to);
 
@@ -112,6 +116,8 @@ export function useComboboxField(input: {
     if (event.key === "Escape" && (open || ime)) event.stopPropagation();
 
     if (ime) return false;
+
+    if (event.key.length > 1 && event.key !== "Shift") typed.current = NOTHING_TYPED;
     const moved = open ? steppedTo(event.key, active, count, input.skipped) : undefined;
 
     if (moved !== undefined) {
