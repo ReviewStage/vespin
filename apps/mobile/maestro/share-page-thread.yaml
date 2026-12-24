@@ -11,10 +11,13 @@ tags: [share]
     visible: "Release manager"
     timeout: 30000
 - runFlow:
-    file: subflows/scroll-to.yaml
+    file: subflows/scroll-in.yaml
     env:
-      ELEMENT: "3 replies.*"
+      ELEMENT: "On it. The invitations agent has its pull request open.*"
       DIRECTION: UP
+      PARTIAL: "true"
+      CLEAR: "true"
+- assertVisible: "3 replies.*"
 - waitForAnimationToEnd
 - takeScreenshot: share-page-thread-replies
 - longPressOn: "On it. The invitations agent has its pull request open.*"
@@ -32,9 +35,12 @@ tags: [share]
 - assertVisible: "New message"
 - assertNotVisible: "Which pull request is it?"
 - runFlow:
-    file: subflows/scroll-to.yaml
+    file: subflows/scroll-in.yaml
     env:
-      ELEMENT: "3 replies.*"
+      ELEMENT: "On it. The invitations agent has its pull request open.*"
       DIRECTION: UP
+      PARTIAL: "true"
+      CLEAR: "true"
+- assertVisible: "3 replies.*"
 - tapOn: "3 replies.*"
 - assertVisible: "Which pull request is it?"
