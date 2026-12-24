@@ -1967,8 +1967,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     return followedDelta({
       drawnIn: () => taskList.collections,
       cursor: mapCursor(cursors, taskId),
-      ask: (sync, page) =>
-        served(client.liveRead(read, { id: taskId, userId, ...pagedSyncParams(sync, page) }, {})),
+      ask: (sync) =>
+        served(
+          client.liveRead(read, { id: taskId, userId, ...pagedSyncParams(sync, undefined) }, {}),
+        ),
       rows: TASK_SET_ROWS,
       take,
     });
@@ -2118,7 +2120,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           set: (sync) => MutableHashMap.set(personCursors, key, sync),
           drop: () => MutableHashMap.remove(personCursors, key),
         },
-        ask: (sync, page) =>
+        ask: (sync) =>
           served(
             client.liveRead(
               PERSON_PAGE_READ,
@@ -2126,7 +2128,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
                 workspaceId: key.workspaceId,
                 personId: key.personId,
                 userId,
-                ...pagedSyncParams(sync, page),
+                ...pagedSyncParams(sync, undefined),
               },
               {},
             ),
@@ -2267,7 +2269,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     collections: TaskListCollections,
     userId: string,
     sync: string,
-    page: string | undefined,
   ) =>
     Effect.gen(function* () {
       let from = sync;
@@ -2287,7 +2288,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       return yield* served(
         client.liveRead(
           TASK_PAGE_READ,
-          { workspaceId, userId, ...pagedSyncParams(from, page) },
+          { workspaceId, userId, ...pagedSyncParams(from, undefined) },
           {},
         ),
       );
@@ -2350,8 +2351,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       return followedDelta({
         drawnIn: () => taskList.collections,
         cursor: mapCursor(settledCursors, workspaceId),
-        ask: (sync, page, collections) =>
-          settledAsked(workspaceId, answers, collections, userId, sync, page),
+        ask: (sync, collections) => settledAsked(workspaceId, answers, collections, userId, sync),
         rows: TASK_SET_ROWS,
         take: settledTaken(workspaceId, answers, userId),
         unanswered: answers.unanswered,

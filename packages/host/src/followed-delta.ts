@@ -24,7 +24,6 @@ interface FollowedDelta<Part extends string, Rows, Drawn> {
   readonly cursor: DeltaCursor;
   readonly ask: (
     sync: string,
-    page: string | undefined,
     drawn: Drawn,
   ) => Effect.Effect<SealedRead<Part> | { readonly failure: string }>;
   readonly rows: Schema.Decoder<Rows> | SlicedLiveRows<Rows>;
@@ -46,14 +45,14 @@ export function followedDelta<Part extends string, Rows, Drawn>({
 }: FollowedDelta<Part, Rows, Drawn>): Effect.Effect<void> {
   let drawn = drawnIn();
 
-  const asked = (sync: string, page?: string): Effect.Effect<SealedRead<Part> | LiveFailure> =>
+  const asked = (sync: string): Effect.Effect<SealedRead<Part> | LiveFailure> =>
     Effect.suspend(() => {
       const now = drawnIn();
 
       if (now !== drawn) cursor.drop();
       drawn = now;
 
-      const answer = cursor.get() === undefined ? ask(WHOLE, undefined, now) : ask(sync, page, now);
+      const answer = cursor.get() === undefined ? ask(WHOLE, now) : ask(sync, now);
 
       return Effect.map(answer, (sealed) => {
         if (!("failure" in sealed)) return sealed;
@@ -83,7 +82,7 @@ export function followedDelta<Part extends string, Rows, Drawn>({
     }
 
     return yield* followTakingRows(
-      { poll: (_after, _cursor, sync, page) => asked(sync ?? WHOLE, page) },
+      { poll: (_after, _cursor, sync) => asked(sync ?? WHOLE) },
       first,
       rows,
       taken,
