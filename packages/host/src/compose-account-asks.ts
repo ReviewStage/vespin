@@ -544,17 +544,11 @@ function writesAnswered(
   dependencies: AccountAsksDependencies,
   { keys, token, commands }: Pick<FetchedReads, "keys" | "token" | "commands">,
 ) {
-  const keysAnswered = (workspaceId: string, answer: ProviderKeysAnswerView) =>
-    Effect.suspend(() => {
-      const userId = dependencies.accountId();
-
-      if (userId === undefined || !("keys" in answer)) return Effect.void;
-
-      return Effect.andThen(
-        keys.answered(new AccountWorkspaceKey({ userId, workspaceId }), keyListOf(answer)),
-        dependencies.modelsMoved,
-      );
-    });
+  const keysAnswered = (userId: string, workspaceId: string, answer: ProviderKeysAnswer) =>
+    Effect.andThen(
+      keys.answered(new AccountWorkspaceKey({ userId, workspaceId }), keyListOf(answer)),
+      dependencies.modelsMoved,
+    );
 
   return {
     commandsWritten: (sentFor: string | undefined, answer: AllowedCommandsWriteAnswerView) =>
@@ -572,13 +566,31 @@ function writesAnswered(
       params: Params,
       write: (sent: Params) => Effect.Effect<ProviderKeysAnswerView>,
     ) =>
-      Effect.flatMap(write(params), (answer) =>
-        Effect.as(keysAnswered(params.workspaceId, answer), answer),
-      ),
+      Effect.gen(function* () {
+        const sentFor = dependencies.accountId();
+
+        if (sentFor === undefined) return SIGNED_OUT_SINCE;
+
+        const answer = yield* write(params);
+
+        if ("keys" in answer && dependencies.accountId() === sentFor) {
+          yield* keysAnswered(sentFor, params.workspaceId, answer);
+        }
+
+        return dependencies.accountId() === sentFor ? answer : SIGNED_OUT_SINCE;
+      }),
     deviceAnswered: <A extends ChatGptDevicePollAnswerView | GeminiPlanPollAnswerView>(
       workspaceId: string,
       answer: A,
-    ) => Effect.as("keys" in answer ? keysAnswered(workspaceId, answer.keys) : Effect.void, answer),
+    ) =>
+      Effect.gen(function* () {
+        const userId = dependencies.accountId();
+
+        if (userId !== undefined && "keys" in answer)
+          yield* keysAnswered(userId, workspaceId, answer.keys);
+
+        return answer;
+      }),
     tokenWritten: (answer: GitHubTokenAnswerView) =>
       Effect.as(
         Effect.suspend(() => {

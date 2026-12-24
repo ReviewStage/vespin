@@ -969,25 +969,32 @@ const findOtherWorkspaceProviders = findRows({
     ),
 });
 
-const lockWorkspaceRows = findRows({
-  Request: Schema.Struct({ userId: Schema.String, workspaceId: Schema.String }),
+const lockCopyRows = findRows({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    sourceWorkspaceId: Schema.String,
+    workspaceId: Schema.String,
+  }),
+  decode: SEALED_ROW_DECODERS,
   execute: (key) =>
     Database.use((db) =>
       db
-        .select({
-          ...COPY_COLUMNS,
-          id: accountProviderKey.id,
-          status: accountProviderKey.status,
-          baseUrl: accountProviderKey.baseUrl,
-          position: accountProviderKey.position,
-        })
+        .select(ROW_COLUMNS)
         .from(accountProviderKey)
         .where(
           and(
             eq(accountProviderKey.userId, key.userId),
-            eq(accountProviderKey.organizationId, key.workspaceId),
+            inArray(accountProviderKey.organizationId, [key.sourceWorkspaceId, key.workspaceId]),
             known(),
           ),
+        )
+        .orderBy(
+          asc(accountProviderKey.organizationId),
+          asc(accountProviderKey.provider),
+          asc(accountProviderKey.kind),
+          asc(accountProviderKey.position),
+          asc(accountProviderKey.createdAt),
+          asc(accountProviderKey.id),
         )
         .for("update"),
     ),
@@ -1091,13 +1098,17 @@ export function copyProviderKeysToWorkspace(
   workspaceId: string,
   ring: KeyRing,
   now: Date,
-): TaskStoreEffect<readonly ProviderKeyProvider[]> {
+): TaskStoreEffect<{
+  readonly copied: readonly ProviderKeyProvider[];
+  readonly connected: readonly ProviderKeyProvider[];
+}> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
         yield* client`select pg_advisory_xact_lock(hashtextextended(${workspaceId}, hashtextextended(${userId}, ${COPY_LOCK_SEED})))`;
-        const source = yield* findAccountRows({ userId, workspaceId: sourceWorkspaceId });
-        const destination = yield* lockWorkspaceRows({ userId, workspaceId });
+        const rows = yield* lockCopyRows({ userId, sourceWorkspaceId, workspaceId });
+        const source = rows.filter((row) => row.organizationId === sourceWorkspaceId);
+        const destination = rows.filter((row) => row.organizationId === workspaceId);
 
         const existing = destination.map((row) => ({
           provider: row.provider,
@@ -1105,10 +1116,13 @@ export function copyProviderKeysToWorkspace(
           baseUrl: row.baseUrl,
           position: row.position,
           secret: openedKey(ring, userId, row),
+          usageHeardAt: row.usageHeardAt,
+          usageWindows: row.usageWindows,
           replaceId: CONNECTED_PROVIDER_KEY_STATUSES.includes(row.status) ? null : row.id,
         }));
 
-        const copiedProviders: ProviderKeyProvider[] = [];
+        const copied: ProviderKeyProvider[] = [];
+        const connected = new Set<ProviderKeyProvider>();
 
         for (const row of source) {
           const { provider, kind, baseUrl } = row;
@@ -1121,6 +1135,7 @@ export function copyProviderKeysToWorkspace(
           const secret = openedKey(ring, userId, row);
 
           if (secret === undefined) continue;
+          connected.add(provider);
           const providerRows = existing.filter((entry) => entry.provider === provider);
 
           const matches = providerRows.filter(
@@ -1133,6 +1148,13 @@ export function copyProviderKeysToWorkspace(
 
           if (matches.some((entry) => entry.replaceId === null)) continue;
           const match = matches[0];
+
+          const usage =
+            match?.usageHeardAt != null &&
+            (row.usageHeardAt === null || match.usageHeardAt > row.usageHeardAt)
+              ? match
+              : row;
+
           const position = match?.position ?? bottomOf(providerRows);
           const sealed = sealProviderKey(ring, { userId, provider, kind }, secret);
 
@@ -1150,8 +1172,8 @@ export function copyProviderKeysToWorkspace(
             accessExpiresAt: row.accessExpiresAt,
             forAgents: row.forAgents,
             limitResetsAt: row.limitResetsAt,
-            usageWindows: row.usageWindows,
-            usageHeardAt: row.usageHeardAt,
+            usageWindows: usage.usageWindows,
+            usageHeardAt: usage.usageHeardAt,
             stopAtPercent: row.stopAtPercent,
             position,
             label: row.label,
@@ -1161,12 +1183,21 @@ export function copyProviderKeysToWorkspace(
           });
 
           if (match === undefined)
-            existing.push({ provider, kind, baseUrl, position, secret, replaceId: null });
+            existing.push({
+              provider,
+              kind,
+              baseUrl,
+              position,
+              secret,
+              replaceId: null,
+              usageHeardAt: row.usageHeardAt,
+              usageWindows: row.usageWindows,
+            });
           else match.replaceId = null;
-          copiedProviders.push(provider);
+          copied.push(provider);
         }
 
-        return copiedProviders;
+        return { copied, connected: [...connected] };
       }),
     ),
   );

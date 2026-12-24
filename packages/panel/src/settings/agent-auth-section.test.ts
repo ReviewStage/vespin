@@ -21,10 +21,11 @@ import { afterEach, expect, test, vi } from "vitest";
 import { installShownFailureReporter } from "../failure-report.js";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
-import { handState, signedInAs } from "../testing/app-state.js";
+import { handState, signedInAs, writeExperiments } from "../testing/app-state.js";
 import { testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { inShown, inShownWorkspace, SHOWN_WORKSPACE } from "../testing/shown-workspace.js";
 import { standingToastWords } from "../testing/toast.js";
+import { divertDangerToasts } from "../toast.js";
 import { ToastHost } from "../toast-host.js";
 import { AgentAuthSection, AgentConnectSection } from "./agent-auth-section.js";
 
@@ -95,11 +96,20 @@ test("a key the provider rejects stays open while it is checked, shows the refus
         ? saved.promise
         : Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined }),
   });
+
+  const otherWorkspaces = [
+    {
+      workspaceId: "ws-personal",
+      workspaceName: "Personal",
+      providers: [PROVIDER_KEY_PROVIDER.OPENAI],
+    },
+  ];
+
   handState(
     {},
     {
       account: signedInAs(ACCOUNT).account,
-      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: inShown({ rows: { keys: [] } }) },
+      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: inShown({ rows: { keys: [], otherWorkspaces } }) },
     },
   );
 
@@ -122,6 +132,7 @@ test("a key the provider rejects stays open while it is checked, shows the refus
     ),
   );
 
+  act(() => revealSettingsRow(add));
   act(() => add.click());
 
   const field = requireElement(
@@ -140,7 +151,35 @@ test("a key the provider rejects stays open while it is checked, shows the refus
   await vi.waitFor(() =>
     expect(container.querySelector('[role="status"]')?.textContent).toBe("Checking"),
   );
+  act(() =>
+    writeExperiments(
+      {},
+      {
+        account: signedInAs(ACCOUNT).account,
+        [LIVE_READ.PROVIDER_KEYS]: {
+          [ACCOUNT.id]: inShown({
+            rows: {
+              otherWorkspaces,
+              keys: [
+                {
+                  provider: PROVIDER_KEY_PROVIDER.CURSOR,
+                  hint: "…mnop",
+                  addedAt: 1,
+                  status: PROVIDER_KEY_STATUS.UNVERIFIED,
+                  statusAt: 1,
+                  sending: true as const,
+                },
+              ],
+            },
+          }),
+        },
+      },
+    ),
+  );
+  await vi.waitFor(() => expect(container.textContent).not.toContain("Connections from Personal"));
   expect(field.isConnected).toBe(true);
+  expect(field.value).toBe(SYNTHETIC_CURSOR_API_KEY);
+  expect(container.querySelector('[role="status"]')?.textContent).toBe("Checking");
 
   await act(async () =>
     saved.resolve({
@@ -730,13 +769,26 @@ test("a refused key removal closes the question and shows its toast", async () =
   );
 });
 
-test.each([PROVIDER_KEY_STATUS.VERIFIED, PROVIDER_KEY_STATUS.LIMIT_REACHED])(
-  "setup offers manual connection and advances after copying %s connections",
-  async (status) => {
+test.each([
+  { status: PROVIDER_KEY_STATUS.VERIFIED, complete: true },
+  { status: PROVIDER_KEY_STATUS.LIMIT_REACHED, complete: true },
+  { status: PROVIDER_KEY_STATUS.VERIFIED, complete: false },
+])(
+  "setup advances only when the chosen source covers all displayed providers ($status, complete=$complete)",
+  async ({ status, complete }) => {
     const sent: AnyAct[] = [];
     let advanced = false;
+    let refused = false;
+    cleanups.push(
+      divertDangerToasts(() => {
+        refused = true;
+      }),
+    );
 
     const copied = {
+      connectedFromSource: complete
+        ? [PROVIDER_KEY_PROVIDER.ANTHROPIC, PROVIDER_KEY_PROVIDER.OPENAI]
+        : [PROVIDER_KEY_PROVIDER.ANTHROPIC],
       keys: [PROVIDER_KEY_PROVIDER.ANTHROPIC, PROVIDER_KEY_PROVIDER.OPENAI].map((provider) => ({
         provider,
         hint: "…",
@@ -834,7 +886,9 @@ test.each([PROVIDER_KEY_STATUS.VERIFIED, PROVIDER_KEY_STATUS.LIMIT_REACHED])(
     expect(advanced).toBe(false);
 
     act(() => addButton.click());
-    await vi.waitFor(() => expect(advanced).toBe(true));
+    await vi.waitFor(() => expect(advanced || refused).toBe(true));
+    expect(advanced).toBe(complete);
+    expect(refused).toBe(!complete);
 
     await vi.waitFor(() =>
       expect(sent).toContainEqual({

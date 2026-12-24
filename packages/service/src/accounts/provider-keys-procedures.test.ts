@@ -1369,6 +1369,10 @@ it.layer(getTestDB())("the provider keys route", (it) => {
 
         expect(copiedAgain.status).toBe(HTTP_STATUS.OK);
         const copiedAgainKeys = keysOf(copiedAgain);
+        expect(copiedAgainKeys.connectedFromSource).toEqual([
+          PROVIDER_KEY_PROVIDER.ANTHROPIC,
+          PROVIDER_KEY_PROVIDER.OPENAI,
+        ]);
         expect(copiedAgainKeys.keys).toHaveLength(1);
         expect(copiedAgainKeys.subscriptions).toHaveLength(1);
 
@@ -1424,6 +1428,40 @@ it.layer(getTestDB())("the provider keys route", (it) => {
             }
           }
         }
+
+        const newerUsage = [{ usedPercent: 97, resetsAt }];
+        const heard = new Date(now.getTime() + 1);
+        yield* db
+          .update(accountProviderKey)
+          .set({
+            status: PROVIDER_KEY_STATUS.INVALID,
+            usageWindows: newerUsage,
+            usageHeardAt: heard,
+            stopAtPercent: 75,
+          })
+          .where(
+            and(
+              eq(accountProviderKey.organizationId, targetWorkspaceId),
+              eq(accountProviderKey.userId, owner),
+              eq(accountProviderKey.kind, PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN),
+            ),
+          );
+
+        const repaired = keysOf(
+          yield* ask(
+            request(owner, {
+              method: "POST",
+              path: "/api/account/provider-keys/copy",
+              body: { sourceWorkspaceId, workspaceId: targetWorkspaceId },
+            }),
+          ),
+        );
+
+        expect(repaired.subscriptions?.[0]).toMatchObject({
+          usageWindows: newerUsage,
+          usageHeardAt: heard.getTime(),
+          stopAtPercent: 75,
+        });
 
         const otherCopyFromOtherOnly = yield* ask(
           request(owner, {
@@ -1512,6 +1550,19 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         expect(recovered.otherWorkspaces).toBeUndefined();
         yield* TestClock.adjust("1 minute");
         expect(keysOf(yield* copy()).keys).toEqual(recovered.keys);
+
+        yield* db
+          .update(accountProviderKey)
+          .set({ status: PROVIDER_KEY_STATUS.INVALID })
+          .where(
+            and(
+              eq(accountProviderKey.organizationId, sourceWorkspaceId),
+              eq(accountProviderKey.userId, owner),
+            ),
+          );
+        const stale = keysOf(yield* copy());
+        expect(stale.keys).toEqual(recovered.keys);
+        expect(stale.connectedFromSource).toEqual([]);
       }),
   );
 

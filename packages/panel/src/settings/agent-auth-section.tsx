@@ -1930,8 +1930,12 @@ function CredentialLists({
     onConnected,
   });
 
-  const copying = useCopyConnections(workspaceId, onCopied);
-  const [open, setOpen] = useState<OpenSteps | undefined>(undefined);
+  const [open, setOpen] = useState<(OpenSteps & { joined: boolean }) | undefined>(undefined);
+
+  const copying = useCopyConnections(workspaceId, () => {
+    setOpen(undefined);
+    onCopied?.();
+  });
 
   if (!signedIn) {
     return (
@@ -1964,7 +1968,7 @@ function CredentialLists({
 
   const aligned = pageAlignment(answer, HARNESSES_DRAWN, Date.now());
   const sources = connectionSources(answer);
-  const joined = sources.length > 0;
+  const joined = open?.joined ?? sources.length > 0;
 
   const rows = HARNESSES_DRAWN.map((provider) => (
     <HarnessCredentials
@@ -1972,7 +1976,7 @@ function CredentialLists({
       provider={provider}
       answer={answer}
       open={open?.provider === provider ? open : undefined}
-      onOpen={(steps) => setOpen({ ...steps, provider })}
+      onOpen={(steps) => setOpen({ ...steps, provider, joined })}
       onClose={() => setOpen(undefined)}
       aligned={aligned}
       folds={folds}

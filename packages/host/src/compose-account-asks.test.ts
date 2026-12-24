@@ -319,6 +319,49 @@ it.effect(
     }),
 );
 
+it.effect(
+  "a copy that finishes after an account switch never returns the previous account's connections",
+  () =>
+    Effect.gen(function* () {
+      let signedIn = "user-dana";
+
+      const { acts, client, providerKeys, answerKeys } = yield* subject({
+        accountId: () => signedIn,
+      });
+
+      answerKeys([], []);
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+
+      vi.spyOn(client, "copyProviderKeys").mockReturnValue(
+        Effect.gen(function* () {
+          yield* Deferred.succeed(started, undefined);
+          yield* Deferred.await(release);
+
+          return { keys: [KEPT] };
+        }),
+      );
+
+      const pending = yield* Effect.forkChild(
+        acts.PROVIDER_KEYS_COPY({
+          sourceWorkspaceId: "workspace-source",
+          workspaceId: KEYS_WORKSPACE,
+        }),
+      );
+
+      yield* Deferred.await(started);
+      signedIn = "user-eve";
+      yield* acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+      yield* settled;
+      yield* Deferred.succeed(release, undefined);
+      const reply = yield* Fiber.join(pending);
+      expect(reply).toMatchObject({ failure: AGENT_CALL_FAILURE.UNANSWERED });
+      expect(providerKeys().at(-1)).toEqual({
+        "user-eve": { [KEYS_WORKSPACE]: { rows: { keys: [] } } },
+      });
+    }),
+);
+
 it.effect("a key save waiting its turn is never sent once another account has signed in", () =>
   Effect.gen(function* () {
     let signedIn = "user-dana";

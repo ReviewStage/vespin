@@ -508,22 +508,19 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
 
       const now = yield* DateTime.nowAsDate;
 
-      const copied = yield* hostedStoreOrUnavailable(
+      const { copied, connected } = yield* hostedStoreOrUnavailable(
         copyProviderKeysToWorkspace(userId, sourceWorkspaceId, workspaceId, ring, now),
       );
 
-      const settled = new Set<ProviderKeyProvider>();
-
       for (const provider of copied) {
         yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });
-
-        if (!settled.has(provider)) {
-          settled.add(provider);
-          yield* settleProviderKeyAsks(userId, workspaceId, provider);
-        }
       }
 
-      return yield* keysAnswer(reader);
+      for (const provider of connected) {
+        yield* settleProviderKeyAsks(userId, workspaceId, provider);
+      }
+
+      return { ...(yield* keysAnswer(reader)), connectedFromSource: connected };
     }),
 
     removeProviderKey: keyed.removeProviderKey.effect(function* ({ context, input }) {

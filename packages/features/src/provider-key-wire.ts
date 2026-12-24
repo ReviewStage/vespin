@@ -310,6 +310,7 @@ export type OtherWorkspaceProviders = typeof otherWorkspaceProvidersSchema.Type;
 export const providerKeysAnswerSchema = EffectSchema.Struct({
   keys: arrayReadingKnown(providerKeySummarySchema),
   subscriptions: EffectSchema.optionalKey(arrayReadingKnown(subscriptionKeySummarySchema)),
+  connectedFromSource: EffectSchema.optionalKey(arrayReadingKnown(itemKind(providerSchema))),
   otherWorkspaces: EffectSchema.optionalKey(EffectSchema.Array(otherWorkspaceProvidersSchema)),
   rejected: EffectSchema.optionalKey(
     literalsReadingUnknown(Object.values(PROVIDER_KEY_REJECTION), PROVIDER_KEY_REJECTION.INVALID),

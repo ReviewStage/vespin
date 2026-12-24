@@ -45,15 +45,26 @@ export function useCopyConnections(workspaceId: string | undefined, onCopied?: (
 
   return {
     copyingFrom: mutation.isPending ? mutation.variables.sourceWorkspaceId : undefined,
-    copy(sourceWorkspaceId: string) {
+    copy(source: OtherWorkspaceProviders) {
       if (workspaceId === undefined || mutation.isPending) return;
       mutation.mutate(
-        { sourceWorkspaceId, workspaceId },
+        { sourceWorkspaceId: source.workspaceId, workspaceId },
         {
           onError: failed,
           onSuccess: (answer) => {
-            if ("failure" in answer || !hasConnectedProvider(answer)) failed();
-            else onCopied?.();
+            if ("failure" in answer) return failed();
+
+            if (
+              !source.providers.every((provider) => answer.connectedFromSource?.includes(provider))
+            ) {
+              refusalToast(
+                rejectedWith("Some connections are no longer available. Check your providers."),
+              );
+
+              return;
+            }
+
+            onCopied?.();
           },
         },
       );
@@ -113,7 +124,7 @@ export function ConnectionSource({
       busy={copyingFrom === source.workspaceId}
       busyLabel="Adding"
       disabled={copyingFrom !== undefined && copyingFrom !== source.workspaceId}
-      onClick={() => copy(source.workspaceId)}
+      onClick={() => copy(source)}
     >
       Add all
     </Button>
