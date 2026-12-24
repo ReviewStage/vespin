@@ -212,6 +212,7 @@ const thisMac = (stateRoot: string, options: MacOptions = {}) =>
               machineId: MACHINE_ID,
             }),
             usage: Effect.succeed(undefined),
+            unsuspended: Effect.void,
             status: Effect.sync(() => status),
             registeredHere: Effect.sync(() => registeredHere),
             job: Effect.sync(() => job),

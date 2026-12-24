@@ -15,7 +15,7 @@ import {
 import { THIS_MAC_AGENT_STATUS, ThisMacHost, type ThisMacHostSeam } from "@repo/host/effect";
 import { Duration, Effect, Layer, Option, Result, Schedule, Stream } from "effect";
 import { ChildProcess } from "effect/process";
-import { app } from "electron";
+import { app, powerSaveBlocker } from "electron";
 
 const LAUNCH_AGENTS = ["Library", "LaunchAgents"] as const;
 
@@ -45,6 +45,13 @@ const machine = Effect.sync(() => ({
   arch: DEVICE_ARCH.ARM64,
   ...DARWIN_HOST.machine(),
 }));
+
+const unsuspended = Effect.asVoid(
+  Effect.acquireRelease(
+    Effect.sync(() => powerSaveBlocker.start("prevent-app-suspension")),
+    (blocker) => Effect.sync(() => powerSaveBlocker.stop(blocker)),
+  ),
+);
 
 const ran = (command: string, args: readonly string[]) =>
   Effect.scoped(
@@ -260,6 +267,7 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
       totalBytes: () => os.totalmem(),
       vmStat: output(VM_STAT, []),
     }),
+    unsuspended,
     status,
     job,
     registeredHere: Effect.sync(() => {

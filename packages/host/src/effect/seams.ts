@@ -24,6 +24,7 @@ import {
   Option,
   type Path,
   type Result,
+  type Scope,
   type Stream,
   SubscriptionRef,
   type Tracer,
@@ -265,6 +266,7 @@ export interface ThisMacHostSeam {
     never,
     ChildProcessSpawner.ChildProcessSpawner
   >;
+  readonly unsuspended: Effect.Effect<void, never, Scope.Scope>;
   readonly status: Effect.Effect<ThisMacAgentStatus>;
   readonly job: Effect.Effect<
     Option.Option<LaunchdJob>,

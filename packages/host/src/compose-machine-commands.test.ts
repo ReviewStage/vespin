@@ -33,6 +33,7 @@ import {
   composeMachineCommands,
   type MachineCommandClient,
   type MachineCommandsDependencies,
+  type MachineCommandsDevice,
 } from "./compose-machine-commands.js";
 import {
   COMPUTER_HELPER_FAILURE,
@@ -470,6 +471,7 @@ interface Gate {
     apps: string[];
     applyFails?: number;
     usage?: Effect.Effect<MachineUsage | undefined>;
+    unsuspended?: MachineCommandsDevice["unsuspended"];
   };
   turnEnded?: (agentId: string) => Effect.Effect<void>;
   agentName?: (agentId: string) => string | undefined;
@@ -557,6 +559,7 @@ const subject = (
           arch: DEVICE_ARCH.ARM64,
         }),
         usage: gate.device.usage ?? Effect.succeed(undefined),
+        unsuspended: gate.device.unsuspended ?? Effect.void,
         settings: Effect.sync(() => ({
           commandMode: gate.mode,
           alwaysAllowedApps: [...(gate.device?.apps ?? [])],
@@ -647,6 +650,61 @@ it.effect("a machine's reading rides its beats, and one that never comes holds n
       );
     }
   }),
+);
+
+it.effect(
+  "the app is held from suspension only while it listens, until commands are off, the account signs out, or it quits",
+  () =>
+    Effect.gen(function* () {
+      let holds = 0;
+
+      const gate: Gate = {
+        mode: MACHINE_COMMAND_MODE.ALWAYS,
+        signedIn: true,
+        device: {
+          id: DEVICE_ID,
+          apps: [],
+          unsuspended: Effect.acquireRelease(
+            Effect.sync(() => {
+              holds += 1;
+            }),
+            () =>
+              Effect.sync(() => {
+                holds -= 1;
+              }),
+          ),
+        },
+      };
+
+      const { composer, moved } = yield* subject(
+        scriptedService(),
+        scriptedSpawner(() => ({ exitCode: 0 })),
+        gate,
+      );
+
+      const holdsAfter = (change: Partial<Gate>) =>
+        Effect.gen(function* () {
+          Object.assign(gate, change);
+          yield* moved;
+          yield* settled;
+
+          return holds;
+        });
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* composer.lifetime;
+          yield* settled;
+          assert.equal(holds, 1, "listening");
+          assert.equal(yield* holdsAfter({ mode: MACHINE_COMMAND_MODE.NEVER }), 0, "switched off");
+          assert.equal(yield* holdsAfter({ mode: MACHINE_COMMAND_MODE.ASK }), 1, "switched on");
+          assert.equal(yield* holdsAfter({ signedIn: false }), 0, "signed out");
+          assert.equal(yield* holdsAfter({ signedIn: true }), 1, "signed in");
+        }),
+      );
+
+      assert.equal(holds, 0, "quit");
+    }),
 );
 
 it.effect(

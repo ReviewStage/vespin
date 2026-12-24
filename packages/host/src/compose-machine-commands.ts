@@ -183,6 +183,7 @@ export interface MachineCommandsDevice extends ThisMachineDevice {
     never,
     ChildProcessSpawner.ChildProcessSpawner
   >;
+  readonly unsuspended: Effect.Effect<void, never, Scope.Scope>;
   readonly settings: Effect.Effect<MachineDeviceSettings>;
   readonly applySettings: (settings: MachineDeviceSettings) => Effect.Effect<boolean>;
 }
@@ -1464,6 +1465,21 @@ export function composeMachineCommands(
 
       if (dependencies.device !== undefined) {
         const device = dependencies.device;
+
+        yield* Effect.forkScoped(
+          SubscriptionRef.changes(gate).pipe(
+            Stream.map((standing) => standing !== undefined),
+            Stream.changes,
+            Stream.switchMap((listening) =>
+              listening
+                ? Stream.fromEffectDrain(
+                    Effect.scoped(Effect.andThen(device.unsuspended, Effect.never)),
+                  )
+                : Stream.empty,
+            ),
+            Stream.runDrain,
+          ),
+        );
 
         const said = yield* Queue.unbounded<DeviceLook>();
         const again = () => LOOK_AGAIN;
