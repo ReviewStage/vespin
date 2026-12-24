@@ -375,6 +375,7 @@ function inProcessPublish(
 ): Effect.Effect<void, never, VoiceCallLeaseServices> {
   return Effect.flatMap(Clock.currentTimeMillis, (now) =>
     deliveredInProcess({
+      job: VOICE_CALL_LEASE.TOPIC,
       consume: (delivery) => consumeVoiceCallLease({ ...message, delivery }),
       delay: Duration.zero,
       until: now + Duration.toMillis(VOICE_CALL_LEASE.LET_GO_AFTER),
@@ -399,6 +400,7 @@ export function voiceCallLeasesHandler(
 ): (request: Request) => Promise<Response> {
   return queueConsumer(
     services,
+    VOICE_CALL_LEASE.TOPIC,
     (message, deliveryCount) =>
       Effect.gen(function* () {
         const decoded = yield* Effect.option(
