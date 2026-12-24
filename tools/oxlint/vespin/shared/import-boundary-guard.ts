@@ -24,6 +24,7 @@ const IMPORT_BOUNDARIES: readonly ImportBoundary[] = [
   },
   {
     within: /^packages\/(?:features|gateway|host|service|sync|wire)\//u,
+    outside: /^packages\/sync\/src\/operation-hooks\.ts$/u,
     refuses: /^react(?:\/|$)/u,
     instead:
       "This package draws nothing: keep the logic here and the component in a package that draws.",
@@ -36,9 +37,9 @@ const IMPORT_BOUNDARIES: readonly ImportBoundary[] = [
   },
   {
     within: /^packages\/sync\/src\//u,
-    refuses: /^@repo\//u,
+    refuses: /^@repo\/(?!wire(?:\/|$))/u,
     instead:
-      "The sync engine names no entity kind and depends on `effect` and `@tanstack/db` alone: declare the kind or the write in its client, in `packages/host`.",
+      "The sync engine names no entity kind and imports no workspace package but `@repo/wire`: declare the kind or the write in its client, in `packages/host`.",
   },
 ];
 

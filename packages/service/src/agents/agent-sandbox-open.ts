@@ -39,7 +39,6 @@ import {
   withSessionClaim,
 } from "@repo/database/models/session-claims";
 import {
-  ENDED_STATUSES,
   isCloudProvider,
   isSandboxError,
   type ListedSandbox,
@@ -61,7 +60,6 @@ import {
   SnapshotGone,
   type SnapshotProgress,
   type SnapshotTaking,
-  UP_STATUSES,
 } from "@repo/sandbox";
 import { SANDBOX_PROVIDER_KEYS, type SandboxProviderKey } from "@repo/wire";
 import {
@@ -88,6 +86,17 @@ import {
   ownDriveStanding,
 } from "./drive-era.js";
 import { LAUNCH_STEP, launchStepTimed } from "./machine/launch-steps.js";
+import {
+  hasEnded,
+  isGone,
+  listedState,
+  PROVIDER_ANSWER,
+  SANDBOX_KNOWN,
+  type SandboxState,
+  sandboxState,
+  servingSession,
+  storedSessionSandbox,
+} from "./machine/sandbox-state.js";
 import { credentialsCleared, credentialsUnsealed } from "./sandbox-credentials.js";
 import { homeOf } from "./sandbox-home.js";
 import { hostNameResolved } from "./sandbox-host-name.js";
@@ -275,10 +284,13 @@ export const recordedSandboxName = (
 
 export interface AgentSandbox extends ListedSandbox {
   readonly agentId?: string;
+  readonly state: SandboxState;
 }
 
 function putAwayOf(recorded: RecordedSandbox): AgentSandbox {
-  return { name: recorded.name, status: SANDBOX_STATUS.STOPPED, agentId: recorded.agentId };
+  const status = SANDBOX_STATUS.STOPPED;
+
+  return { name: recorded.name, status, agentId: recorded.agentId, state: listedState({ status }) };
 }
 
 export const withRecordedSandbox = <A, R>(
@@ -363,7 +375,7 @@ export function agentSandboxTags(
 
 const agentOfSandbox = (
   sessionId: string,
-  standing: AgentSandbox,
+  standing: Pick<AgentSandbox, "agentId">,
 ): Effect.Effect<string | undefined, SandboxUnavailable, DatabaseServices> =>
   standing.agentId === undefined
     ? sessionAgentOf(sessionId).pipe(
@@ -374,9 +386,10 @@ const agentOfSandbox = (
 
 const adoptedBeforeRecorded = (api: SandboxLookup, sessionId: string) =>
   Effect.gen(function* () {
-    const standing = yield* listedById(api, `${api.namespace}${nameBeforeRecorded(sessionId)}`);
+    const listed = yield* listedById(api, `${api.namespace}${nameBeforeRecorded(sessionId)}`);
 
-    if (standing === undefined) return undefined;
+    if (listed === undefined) return undefined;
+    const standing: AgentSandbox = { ...listed, state: listedState(listed) };
     const agentId = yield* agentOfSandbox(sessionId, standing);
 
     if (agentId === undefined) return undefined;
@@ -402,12 +415,18 @@ export const agentSandboxOf = (
 
     if (recorded === undefined) return yield* adoptedBeforeRecorded(api, sessionId);
 
-    if (recorded.savedAs !== undefined && recorded.deleted) return putAwayOf(recorded);
-    const standing = yield* listedById(api, recorded.name);
+    const stored = storedSessionSandbox(recorded);
 
-    if (standing !== undefined) return { ...standing, agentId: recorded.agentId };
+    if (sandboxState(PROVIDER_ANSWER.UNREAD, stored).kind !== SANDBOX_KNOWN.UNKNOWN) {
+      return putAwayOf(recorded);
+    }
 
-    return recorded.savedAs === undefined ? undefined : putAwayOf(recorded);
+    const listed = yield* listedById(api, recorded.name);
+    const state = sandboxState(listed ?? PROVIDER_ANSWER.MISSING, stored);
+
+    if (listed !== undefined) return { ...listed, agentId: recorded.agentId, state };
+
+    return isGone(state) ? undefined : putAwayOf(recorded);
   });
 
 export const isRecordedSandbox = (
@@ -446,7 +465,7 @@ const pausedSourceReserved = (api: SandboxService, sessionId: string) =>
       if (id === undefined) return undefined;
       const listed = yield* api.get(id);
 
-      if (listed === undefined || !ENDED_STATUSES.has(listed.status)) return undefined;
+      if (listed === undefined || !hasEnded(listedState(listed))) return undefined;
       const reserved = randomUUID();
 
       const marked = yield* reserveSessionSnapshotTakingClaimed(
@@ -473,8 +492,11 @@ const forkSourcePausedAgain = (api: SandboxService, session: string, name: strin
     if (yield* snapshotTakingStands(api, session)) return;
     const listed = yield* listedById(api, name);
 
-    if (listed?.running === undefined || !UP_STATUSES.has(listed.status)) return;
-    yield* pausedForLater(api, { name, running: listed.running, session });
+    if (listed === undefined) return;
+    const state = listedState(listed);
+
+    if (state.kind !== SANDBOX_KNOWN.UP || state.running === undefined) return;
+    yield* pausedForLater(api, { name, running: state.running, session });
   }).pipe(
     Effect.catch((failure) =>
       Effect.logWarning(`a fork's paused source was not paused again: ${failure._tag}`),
@@ -572,14 +594,12 @@ export const putAwaySnapshotOf = (
 
 const isPutAway = (
   sessionId: string,
-  sandbox: ListedSandbox,
+  sandbox: AgentSandbox,
 ): Effect.Effect<boolean, SandboxUnavailable, DatabaseServices | SandboxRegistry> =>
   Effect.map(
     recordedSandbox(sessionId),
     (recorded) =>
-      recorded?.name === sandbox.name &&
-      recorded.savedAs !== undefined &&
-      ENDED_STATUSES.has(sandbox.status),
+      recorded?.name === sandbox.name && recorded.savedAs !== undefined && hasEnded(sandbox.state),
   );
 
 export function reopenedOf(
@@ -606,7 +626,7 @@ export function reopenedOf(
       };
     }
 
-    if (standing.status !== undefined && !ENDED_STATUSES.has(standing.status)) {
+    if (standing.state.kind !== SANDBOX_KNOWN.UNKNOWN && !hasEnded(standing.state)) {
       return yield* new SandboxEnding({});
     }
 
@@ -1030,10 +1050,10 @@ const savedSandboxRunning = (
     return { name: sandbox.name, running: sandbox.running };
   });
 
-function runningOf(sandbox: ListedSandbox): SandboxRunning | undefined {
-  return sandbox.status === SANDBOX_STATUS.RUNNING && sandbox.running !== undefined
-    ? { name: sandbox.name, running: sandbox.running }
-    : undefined;
+function runningOf(sandbox: AgentSandbox): SandboxRunning | undefined {
+  const running = servingSession(sandbox.state);
+
+  return running === undefined ? undefined : { name: sandbox.name, running };
 }
 
 export const recordedSandboxRunning = (
@@ -1048,7 +1068,7 @@ export const recordedSandboxRunning = (
 
     if (running !== undefined) return running;
 
-    if (!ENDED_STATUSES.has(sandbox.status)) return undefined;
+    if (!hasEnded(sandbox.state)) return undefined;
 
     if (yield* isPutAway(sessionId, sandbox)) return yield* savedSandboxRunning(sessionId, sandbox);
     const resumed = yield* pausedResumed(api, sessionId);
