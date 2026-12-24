@@ -112,6 +112,7 @@
     "vespin/retired": "error",
     "vespin/no-query-status-gate": "error",
     "vespin/overlay-through-helper": "error",
+    "vespin/package-layers": "error",
     "vespin/providers-from-one-list": "error",
     "vespin/row-behavior-in-row": "error",
     "vespin/sandbox-delete-in-one-place": "error",

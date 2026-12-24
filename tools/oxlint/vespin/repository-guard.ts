@@ -8,6 +8,7 @@ import { hookDepsBaselineShrinksGuard } from "./guards/hook-deps-baseline-shrink
 import { importCyclesGuard } from "./guards/import-cycles.ts";
 import { launchBundleGuard } from "./guards/launch-bundle.ts";
 import { overlayBaselineShrinksGuard } from "./guards/overlay-baseline-shrinks.ts";
+import { packageLayersGuard } from "./guards/package-layers.ts";
 import { probeFixturesGuard } from "./guards/probe-fixtures.ts";
 import { standardRunnersGuard } from "./guards/standard-runners.ts";
 import { webPagesGuard } from "./guards/web-pages.ts";
@@ -23,6 +24,7 @@ const GUARDS: Readonly<Record<string, RepositoryGuard>> = {
   "import-cycles": importCyclesGuard,
   "launch-bundle": launchBundleGuard,
   "overlay-baseline-shrinks": overlayBaselineShrinksGuard,
+  "package-layers": packageLayersGuard,
   "probe-fixtures": probeFixturesGuard,
   "standard-runners": standardRunnersGuard,
   "web-pages": webPagesGuard,
