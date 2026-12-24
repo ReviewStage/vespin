@@ -131,10 +131,10 @@ export function queryKey<Input, Output, Row extends object, Change>(
   { operation }: ReplicaQuery<Input, Output, Row, Change>,
   input: Input,
 ): string | undefined {
-  if (operation.input === undefined) return NO_INPUT;
-
   return Result.getOrUndefined(
-    Result.map(Schema.encodeResult(operation.input)(input), (encoded) => JSON.stringify(encoded)),
+    Result.map(Schema.encodeUnknownResult(operation.input ?? Schema.Undefined)(input), (encoded) =>
+      encoded === undefined ? NO_INPUT : JSON.stringify(encoded),
+    ),
   );
 }
 

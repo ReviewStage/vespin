@@ -292,3 +292,22 @@ test("a query whose answer its schema refuses fails, and keeps the rows it had",
     { status: QUERY_STATUS.FAILED, data: [TRIAGE] },
   ]);
 });
+
+test("a query asked with no input is read, whether or not it declares one", async () => {
+  const { replica, asked, answer, settle } = await staged();
+  const { input: _input, ...undeclared } = operations["notes.list"];
+  const heard: QueryState<Note>[] = [];
+
+  for (const operation of [undeclared, { ...undeclared, input: Schema.Undefined }]) {
+    const all = replicaQuery({ operation, kind: NOTE, answer: ({ notes }) => ({ rows: notes }) });
+    const stop = subscribeQuery(replica, all, undefined, (state) => heard.push(state));
+    await settle();
+    await answer({ notes: [TRIAGE] });
+    stop();
+  }
+
+  const pending = { status: QUERY_STATUS.PENDING, data: undefined };
+  const ready = { status: QUERY_STATUS.READY, data: [TRIAGE] };
+  assert.deepEqual(heard, [pending, ready, pending, ready]);
+  assert.deepEqual(asked, [undefined, undefined]);
+});
