@@ -7,7 +7,7 @@ import {
   Dialog,
   DialogActions,
   ErrorLine,
-  NumberField,
+  NumberInput,
   SettingsRow,
   useConfirmDialog,
 } from "@repo/ui";
@@ -40,10 +40,10 @@ export function useStopAt(plan: SubscriptionKeySummary): StopAt {
   const stopping = useMutation(actMutation(ACT_KIND.SUBSCRIPTION_STOP_AT));
   const workspaceId = useKeysWorkspace();
   const [capped, setCapped] = useState(false);
-  const [percent, setPercent] = useState<number | undefined>(undefined);
+  const [percent, setPercent] = useState<number | null>(null);
   const field = useRef<HTMLInputElement | null>(null);
   const sent = stopping.isPending ? stopping.variables.stopAtPercent : undefined;
-  const asked = capped ? percent : null;
+  const asked = capped ? (percent ?? undefined) : null;
 
   const shown: SubscriptionKeySummary =
     sent === undefined
@@ -117,24 +117,29 @@ export function useStopAt(plan: SubscriptionKeySummary): StopAt {
       {capped ? (
         <SettingsRow label={WORDS.STOP_AT} labelsControl error={form.refusal}>
           {(control) => (
-            <NumberField
-              ref={field}
-              field={{
-                id: control.controlId,
-                labelId: control.labelId,
-                "aria-describedby": control["aria-describedby"],
-                "aria-invalid": control["aria-invalid"],
-                "aria-required": undefined,
+            <form
+              className="w-chip-field max-w-full"
+              noValidate
+              onSubmit={(event) => {
+                event.preventDefault();
+                form.submit();
               }}
-              min={PLAN_STOP_AT.MIN_PERCENT}
-              max={PLAN_STOP_AT.MAX_PERCENT}
-              unit="%"
-              selectOnFocus
-              value={percent}
-              disabled={form.settling}
-              onEnter={form.submit}
-              onChange={(next) => changed(() => setPercent(next))}
-            />
+            >
+              <NumberInput
+                ref={field}
+                id={control.controlId}
+                aria-labelledby={control.labelId}
+                aria-describedby={control["aria-describedby"]}
+                aria-invalid={control["aria-invalid"]}
+                min={PLAN_STOP_AT.MIN_PERCENT}
+                max={PLAN_STOP_AT.MAX_PERCENT}
+                unit="%"
+                value={percent}
+                disabled={form.settling}
+                onFocus={(event) => event.currentTarget.select()}
+                onValueChange={(next) => changed(() => setPercent(next))}
+              />
+            </form>
           )}
         </SettingsRow>
       ) : null}

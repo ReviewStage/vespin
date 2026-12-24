@@ -3,7 +3,7 @@
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { FormField, NumberField } from "../../index.js";
+import { NumberInput } from "../../index.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -13,23 +13,21 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root;
 
-let entered: (number | undefined)[];
+let taken: (number | null)[];
 
 function StopAt(): React.JSX.Element {
-  const [percent, setPercent] = useState<number | undefined>(80);
+  const [percent, setPercent] = useState<number | null>(80);
 
-  return createElement(FormField, {
+  return createElement(NumberInput, {
     label: "Stop at",
-    children: (field) =>
-      createElement(NumberField, {
-        field,
-        value: percent,
-        onChange: setPercent,
-        min: 1,
-        max: 100,
-        unit: "%",
-        onEnter: () => entered.push(percent),
-      }),
+    value: percent,
+    onValueChange: (next: number | null) => {
+      taken.push(next);
+      setPercent(next);
+    },
+    min: 1,
+    max: 100,
+    unit: "%",
   });
 }
 
@@ -60,7 +58,7 @@ function type(value: string): void {
 }
 
 beforeEach(() => {
-  entered = [];
+  taken = [];
   const container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
   act(() => root.render(createElement(StopAt)));
@@ -89,34 +87,33 @@ test("the arrows step by one, Page Up and Page Down by ten, and Home and End rea
   ).toEqual(["81", "80", "70", "80", "90", "100", "100", "1", "1", "100"]);
 });
 
-test("a typed value steps from what was typed, and Enter takes it held to the bounds", () => {
+test("a typed value steps from what was typed", () => {
   type("42");
-  expect(press("PageUp")).toBe("52");
 
-  act(() => input().focus());
+  expect(press("PageUp")).toBe("52");
+});
+
+test("Enter takes what was typed, held to the bounds, and an empty field as null", () => {
   type("150");
-  expect(press("Enter")).toBe("100");
-  type("+");
   expect(press("Enter")).toBe("100");
   type("");
   expect(press("Enter")).toBe("");
-  expect(entered).toEqual([100, 100, undefined]);
-  expect(document.activeElement).toBe(input());
+  expect(taken).toEqual([100, null]);
 });
 
-test("a typed value past a bound is drawn at the bound once the field is left", () => {
-  act(() => input().focus());
-  type("150");
-  act(() => input().blur());
+test("Escape drops what was typed", () => {
+  type("42");
 
-  expect(input().value).toBe("100");
+  expect(press("Escape")).toBe("80");
+  expect(taken).toEqual([]);
 });
 
 test.each([
-  ["42%", "80"],
-  ["7.5", "8"],
-  ["+", "80"],
-])("typing %s leaves %s", (typed, left) => {
+  ["150", "100"],
+  ["42%", "42"],
+  ["abc", ""],
+  ["-", "80"],
+])("typing %s and leaving the field leaves %s", (typed, left) => {
   act(() => input().focus());
   type(typed);
   act(() => input().blur());
@@ -124,24 +121,14 @@ test.each([
   expect(input().value).toBe(left);
 });
 
-test("the unit is read with the value and stays out of it", () => {
+test("the field is named by its label and says its value with the unit", () => {
   expect({
-    value: input().value,
+    name: input().labels?.[0]?.textContent,
     now: input().getAttribute("aria-valuenow"),
     least: input().getAttribute("aria-valuemin"),
     most: input().getAttribute("aria-valuemax"),
     words: input().getAttribute("aria-valuetext"),
-    drawn: found('span[aria-hidden="true"]').textContent,
-    name: document.getElementById(input().getAttribute("aria-labelledby") ?? "")?.textContent,
-  }).toEqual({
-    value: "80",
-    now: "80",
-    least: "1",
-    most: "100",
-    words: "80%",
-    drawn: "%",
-    name: "Stop at",
-  });
+  }).toEqual({ name: "Stop at", now: "80", least: "1", most: "100", words: "80 %" });
 });
 
 test("holding Increase keeps stepping and stops at the most", () => {
@@ -159,13 +146,10 @@ test("holding Increase keeps stepping and stops at the most", () => {
   expect(increase.getAttribute("aria-disabled")).toBe("true");
 });
 
-test("the label is the input's own", () => {
-  expect(found<HTMLLabelElement>("label").control).toBe(input());
-});
-
 test("pressing the unit puts the caret in the input", () => {
+  const unit = [...document.querySelectorAll("span")].find((span) => span.textContent === "%");
   act(() => {
-    found('span[aria-hidden="true"]').dispatchEvent(
+    unit?.dispatchEvent(
       new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 }),
     );
   });
