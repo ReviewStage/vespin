@@ -5,15 +5,46 @@ import {
 } from "@repo/database/models/github-token-store";
 import {
   type KeyRing,
+  type ProviderKeyUnreadable,
   parseKeyRing,
+  rewrapAgentVariable,
+  rewrapCustomMcpCredential,
   rewrapGitHubToken,
   rewrapProviderKey,
+  rewrapSlackBotToken,
+  rewrapSlackConfigToken,
+  rewrapSlackManagerSecret,
+  rewrapSlackMemberToken,
+  rewrapWorkspaceVariable,
+  type SealPurposeName,
+  SLACK_CONFIG_TOKEN,
+  SLACK_MANAGER_SECRET,
+  type SlackConfigTokenKind,
+  type SlackManagerSecret,
+  sealedColumnVersion,
+  type WrappedDataKey,
 } from "@repo/database/models/provider-key-seal";
 import {
   listEveryProviderKeyRow,
   rewrapProviderKeyRow,
 } from "@repo/database/models/provider-key-store";
-import type { TaskStoreEffect } from "@repo/database/models/task-store";
+import {
+  listEveryAgentVariable,
+  listEveryCustomMcpCredential,
+  listEverySlackBotToken,
+  listEverySlackConfigToken,
+  listEverySlackManagerSecret,
+  listEverySlackMemberToken,
+  listEveryWorkspaceVariable,
+  rewrapAgentVariableRow,
+  rewrapCustomMcpCredentialRow,
+  rewrapSlackBotTokenRow,
+  rewrapSlackConfigTokenRow,
+  rewrapSlackManagerSecretRow,
+  rewrapSlackMemberTokenRow,
+  rewrapWorkspaceVariableRow,
+} from "@repo/database/models/sealed-secret-rows";
+import type { TaskStoreEffect, TaskStoreFailure } from "@repo/database/models/task-store";
 import { Effect, type Redacted, Result } from "effect";
 import {
   cronCallRefusal,
@@ -36,47 +67,129 @@ export interface ProviderKeyRewrapOptions {
   readonly keys: Redacted.Redacted | undefined;
 }
 
-function rewrapProviderKeys(ring: KeyRing): TaskStoreEffect<ProviderKeyRewrap> {
-  return Effect.gen(function* () {
-    const counts = { moved: 0, current: 0, changed: 0, unreadable: 0 };
+const SHORT_LIVED = "short-lived";
 
-    for (const row of yield* listEveryProviderKeyRow()) {
-      if (row.keyVersion === ring.current) {
-        counts.current += 1;
-        continue;
-      }
+const OUTCOME = {
+  MOVED: "moved",
+  CURRENT: "current",
+  CHANGED: "changed",
+  UNREADABLE: "unreadable",
+} as const satisfies Record<string, keyof ProviderKeyRewrap>;
 
-      const rewrapped = rewrapProviderKey(ring, row, row);
+type Outcome = (typeof OUTCOME)[keyof typeof OUTCOME];
 
-      if (Result.isFailure(rewrapped)) {
-        counts.unreadable += 1;
-        continue;
-      }
+type RewrapKind = (ring: KeyRing) => TaskStoreEffect<readonly Outcome[]>;
 
-      if (yield* rewrapProviderKeyRow(row, rewrapped.success)) counts.moved += 1;
-      else counts.changed += 1;
-    }
-
-    for (const row of yield* listEveryGitHubTokenRow()) {
-      if (row.keyVersion === ring.current) {
-        counts.current += 1;
-        continue;
-      }
-
-      const rewrapped = rewrapGitHubToken(ring, row.userId, row);
-
-      if (Result.isFailure(rewrapped)) {
-        counts.unreadable += 1;
-        continue;
-      }
-
-      if (yield* rewrapGitHubTokenRow(row, rewrapped.success)) counts.moved += 1;
-      else counts.changed += 1;
-    }
-
-    return counts;
-  });
+interface SealedRows<Row, Sealed> {
+  readonly list: () => TaskStoreEffect<readonly Row[]>;
+  readonly versionOf: (row: Row) => number | undefined;
+  readonly rewrap: (ring: KeyRing, row: Row) => Result.Result<Sealed, ProviderKeyUnreadable>;
+  readonly write: (row: Row, rewrapped: Sealed) => TaskStoreEffect<boolean>;
 }
+
+function rewrapRows<Row, Sealed>(rows: SealedRows<Row, Sealed>): RewrapKind {
+  return (ring) =>
+    Effect.flatMap(rows.list(), (listed) =>
+      Effect.forEach(listed, (row): TaskStoreEffect<Outcome> => {
+        if (rows.versionOf(row) === ring.current) return Effect.succeed(OUTCOME.CURRENT);
+        const rewrapped = rows.rewrap(ring, row);
+
+        if (Result.isFailure(rewrapped)) return Effect.succeed(OUTCOME.UNREADABLE);
+
+        return Effect.map(rows.write(row, rewrapped.success), (wrote) =>
+          wrote ? OUTCOME.MOVED : OUTCOME.CHANGED,
+        );
+      }),
+    );
+}
+
+const wrappedVersion = (row: WrappedDataKey) => row.keyVersion;
+
+const columnVersion = (row: { readonly column: string }) => sealedColumnVersion(row.column);
+
+const slackManagerSecret = (which: SlackManagerSecret) =>
+  rewrapRows({
+    list: () => listEverySlackManagerSecret(which),
+    versionOf: columnVersion,
+    rewrap: (ring, row) => rewrapSlackManagerSecret(ring, row, which, row.column),
+    write: (row, rewrapped) => rewrapSlackManagerSecretRow(which, row, rewrapped),
+  });
+
+const slackConfigToken = (which: SlackConfigTokenKind) =>
+  rewrapRows({
+    list: () => listEverySlackConfigToken(which),
+    versionOf: columnVersion,
+    rewrap: (ring, row) => rewrapSlackConfigToken(ring, row, which, row.column),
+    write: (row, rewrapped) => rewrapSlackConfigTokenRow(which, row, rewrapped),
+  });
+
+const REWRAP = {
+  PROVIDER_KEY: rewrapRows({
+    list: listEveryProviderKeyRow,
+    versionOf: wrappedVersion,
+    rewrap: (ring, row) => rewrapProviderKey(ring, row, row),
+    write: rewrapProviderKeyRow,
+  }),
+  GITHUB_TOKEN: rewrapRows({
+    list: listEveryGitHubTokenRow,
+    versionOf: wrappedVersion,
+    rewrap: (ring, row) => rewrapGitHubToken(ring, row.userId, row),
+    write: rewrapGitHubTokenRow,
+  }),
+  MAC_LAUNCH: SHORT_LIVED,
+  CHATGPT_DEVICE_LOGIN: SHORT_LIVED,
+  WORKSPACE_ENVIRONMENT: rewrapRows({
+    list: listEveryWorkspaceVariable,
+    versionOf: wrappedVersion,
+    rewrap: (ring, row) => rewrapWorkspaceVariable(ring, row, row),
+    write: rewrapWorkspaceVariableRow,
+  }),
+  AGENT_ENVIRONMENT: rewrapRows({
+    list: listEveryAgentVariable,
+    versionOf: wrappedVersion,
+    rewrap: (ring, row) => rewrapAgentVariable(ring, row, row),
+    write: rewrapAgentVariableRow,
+  }),
+  SLACK_BOT_TOKEN: rewrapRows({
+    list: listEverySlackBotToken,
+    versionOf: wrappedVersion,
+    rewrap: (ring, row) => rewrapSlackBotToken(ring, row, row),
+    write: rewrapSlackBotTokenRow,
+  }),
+  CUSTOM_MCP_SERVER: rewrapRows({
+    list: listEveryCustomMcpCredential,
+    versionOf: wrappedVersion,
+    rewrap: (ring, row) => rewrapCustomMcpCredential(ring, row, row),
+    write: rewrapCustomMcpCredentialRow,
+  }),
+  SLACK_MANAGER_CLIENT_SECRET: slackManagerSecret(SLACK_MANAGER_SECRET.CLIENT_SECRET),
+  SLACK_MANAGER_SIGNING_SECRET: slackManagerSecret(SLACK_MANAGER_SECRET.SIGNING_SECRET),
+  SLACK_MANAGER_BOT_TOKEN: slackManagerSecret(SLACK_MANAGER_SECRET.BOT_TOKEN),
+  SLACK_CONFIG_ACCESS_TOKEN: slackConfigToken(SLACK_CONFIG_TOKEN.ACCESS),
+  SLACK_CONFIG_REFRESH_TOKEN: slackConfigToken(SLACK_CONFIG_TOKEN.REFRESH),
+  SLACK_MEMBER_TOKEN: rewrapRows({
+    list: listEverySlackMemberToken,
+    versionOf: columnVersion,
+    rewrap: (ring, row) => rewrapSlackMemberToken(ring, row, row.column),
+    write: rewrapSlackMemberTokenRow,
+  }),
+  SANDBOX_REQUEST_ARGS: SHORT_LIVED,
+  SANDBOX_REQUEST_OUTCOME: SHORT_LIVED,
+} satisfies Record<SealPurposeName, RewrapKind | typeof SHORT_LIVED>;
+
+const rewrapEverySecret = Effect.fnUntraced(function* (
+  ring: KeyRing,
+): Effect.fn.Return<ProviderKeyRewrap, TaskStoreFailure, DatabaseServices> {
+  const counts = { moved: 0, current: 0, changed: 0, unreadable: 0 };
+
+  for (const rewrap of Object.values(REWRAP)) {
+    if (rewrap === SHORT_LIVED) continue;
+
+    for (const outcome of yield* rewrap(ring)) counts[outcome] += 1;
+  }
+
+  return counts;
+});
 
 export const handleProviderKeyRewrap = /* @__PURE__ */ Effect.fn("web/handleProviderKeyRewrap")(
   function* (
@@ -94,7 +207,7 @@ export const handleProviderKeyRewrap = /* @__PURE__ */ Effect.fn("web/handleProv
       return errorResponse(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE);
     }
 
-    const counts = yield* rewrapProviderKeys(ring.success);
+    const counts = yield* rewrapEverySecret(ring.success);
 
     return jsonResponse(HOSTED_HTTP_STATUS.OK, { version: ring.success.current, ...counts });
   },

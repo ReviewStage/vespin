@@ -70,6 +70,7 @@
     "./models/slack-manager-app-store": "./src/models/slack-manager-app-store.js",
     "./models/device-agent-store": "./src/models/device-agent-store.js",
     "./models/sandbox-request-store": "./src/models/sandbox-request-store.js",
+    "./models/sealed-secret-rows": "./src/models/sealed-secret-rows.js",
     "./models/host-sandboxes": "./src/models/host-sandboxes.js",
     "./models/host-workspace-seeds": "./src/models/host-workspace-seeds.js",
     "./models/mac-app-icon-store": "./src/models/mac-app-icon-store.js",

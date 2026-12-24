@@ -247,23 +247,16 @@ deployment's `CRON_SECRET`, compared in constant time as the sweep's is, so
 the rewrap (`src/accounts/provider-key-rewrap.ts`) runs on the deployment
 over the ring it holds and the key-encryption keys never leave Vercel. It
 unwraps each older row's data key and wraps it under the head version,
-leaving the sealed key itself untouched, and moves members' GitHub
-personal access tokens (`github_personal_token`, sealed under the same ring
-by `src/github/github-token-procedures.ts`) the same way, and answers counts: the version,
-moved, already current, changed meanwhile, and unreadable. Run it again
-until nothing is changed meanwhile; once nothing names the old version,
-and a day and an hour has passed since, drop it from the list and redeploy.
-The wait is for a release still serving that kept a runner launch's swaps
-in `sandbox_firewall`, sealed under the ring, which the rewrap does not
-move; no release since `20261204204105_sandbox_firewall_undeclare` writes or
-reads one, and a row is a stopped session's a day and an hour after its last
-write. The rewrap
-does not move a workspace's environment variables (`workspace_environment_variable`)
-or a private Manager's (`agent_environment_variable`) either, and its counts
-leave them out: before dropping a version, check that
-`select count(*) from workspace_environment_variable where key_version = <old>`
-answers none, and the same of `agent_environment_variable`, and keep the
-version until each one they count is set again or removed, since dropping it leaves their values unopenable. A row counted unreadable reads
+leaving the sealed secret itself untouched. It covers every lasting kind of
+secret sealed under the ring: its kinds are one object keyed by
+`SEAL_PURPOSE`, so a new purpose fails to compile until it names its rows or
+says it is short-lived. It answers counts: the version, moved, already
+current, changed meanwhile, and unreadable. Run it again until nothing is
+moved or changed meanwhile. Two days after that, drop the old
+version from the list and redeploy. The wait is for the short-lived kinds,
+which the rewrap does not move or count: a Mac launch's secrets, a ChatGPT
+device login's codes, and a sandbox request's arguments and outcome, the
+longest of which are read for 26 hours. A row counted unreadable reads
 `unreadable` to its account, which is told to replace it. It is not a
 migration, since a migration holds no key and runs before the deployment
 whose ring it would need.
