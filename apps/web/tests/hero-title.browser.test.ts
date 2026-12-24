@@ -7,6 +7,8 @@ import { App } from "../src/App";
 function heroTitle(width: number): HTMLElement {
   const page = document.body.appendChild(document.createElement("div"));
   page.style.width = `${width}px`;
+  page.dataset.uiProfile = "web";
+  page.dataset.uiTheme = "dark";
   const root = createRoot(page);
 
   onTestFinished(() => {
@@ -26,6 +28,9 @@ test.each([390, 820, 1440])(
   "the hero title's words sit where plain text would at %ipx",
   (width) => {
     const title = heroTitle(width);
+
+    for (const reveal of title.getAnimations({ subtree: true })) reveal.finish();
+
     const plain = document.createElement("h1");
     plain.className = title.className;
     plain.textContent = "The unified workspace for you and your agents.";
@@ -49,11 +54,11 @@ test.each([390, 820, 1440])(
       range.setEnd(text, from + said.length);
       from += said.length + 1;
 
-      const masked = word.getBoundingClientRect();
+      const settled = word.getBoundingClientRect();
       const drawn = range.getBoundingClientRect();
-      expect(Math.abs(masked.left - drawn.left)).toBeLessThan(1);
+      expect(Math.abs(settled.left - drawn.left)).toBeLessThan(1);
       expect(
-        Math.abs(masked.top + masked.height / 2 + top - drawn.top - drawn.height / 2),
+        Math.abs(settled.top + settled.height / 2 + top - drawn.top - drawn.height / 2),
       ).toBeLessThan(1);
     }
   },
@@ -61,7 +66,7 @@ test.each([390, 820, 1440])(
 
 test("the hero title's words start in turn with no inline style, which the site's policy blocks", () => {
   const title = heroTitle(1440);
-  const words = [...title.querySelectorAll(".ui-landing-word-in")];
+  const words = [...title.querySelectorAll(".ui-landing-word")];
   const delays = words.map((word) => Number.parseFloat(getComputedStyle(word).animationDelay));
 
   expect(title.querySelector("[style]")).toBeNull();

@@ -26,6 +26,12 @@
   --ui-display-landing-feature-size: 2.75rem;
   --ui-display-landing-feature-tracking: -0.026em;
 
+  --ui-display-reveal-duration: 700ms;
+  --ui-display-reveal-stagger: 40ms;
+  --ui-display-reveal-motion: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ui-display-reveal-rise: 0.35em;
+  --ui-display-reveal-blur: 8px;
+
   --ui-display-landing-edge: inset 0 1px 0
     color-mix(in srgb, var(--ui-color-text-muted) 14%, transparent);
   --ui-display-landing-screen-glow:
@@ -42,4 +48,8 @@
   --ui-display-wordmark-size: 1rem;
   --ui-display-wordmark-weight: 700;
   --ui-display-wordmark-tracking: -0.01em;
+}
+
+[data-ui-profile="web"][data-ui-theme="dark"] {
+  --ui-display-reveal-blur: 6px;
 }

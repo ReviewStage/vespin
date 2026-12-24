@@ -164,9 +164,7 @@ function LandingTitleWords({ title }: { title: string }): React.JSX.Element {
       {title.split(" ").map((word, place) => (
         <Fragment key={place}>
           {place === 0 ? null : " "}
-          <span className="ui-landing-word">
-            <span className="ui-landing-word-in">{word}</span>
-          </span>
+          <span className="ui-landing-word">{word}</span>
         </Fragment>
       ))}
     </>
