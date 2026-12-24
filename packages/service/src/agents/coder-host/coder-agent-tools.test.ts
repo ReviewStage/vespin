@@ -39,6 +39,7 @@ import { writePage } from "@repo/database/models/task-pages";
 import { listTaskSections, writeTaskSections } from "@repo/database/models/task-section-store";
 import {
   createTask,
+  createTaskCommittedOnce,
   listTasks,
   readTask,
   readTaskHeader,
@@ -188,6 +189,7 @@ import {
 import { PUBLIC_READ_ONLY } from "../answer-reach.js";
 import { AUTOMATION_TOOL_REFUSAL } from "../automation-tools.js";
 import { AgentBrowser } from "../browser/agent-browser.js";
+import { calledId } from "../called-id.js";
 import { SandboxDesktop } from "../desktop/sandbox-desktop.js";
 import { NEW_MEMORY } from "../memory-tools.js";
 import { agentLinePreviewOf } from "../message-quotes.js";
@@ -3870,6 +3872,65 @@ test("update_task names its task and the tasks it blocks by their keys, read in 
         `name it by a key such as ${billing}, or by the id list_tasks answered.`,
     },
   );
+});
+
+test("create_task and read_task refuse in the task's own words when the store fails, and create_task asks for a changed call when its id is taken", async () => {
+  const { workspaceId, elsewhere, plans: tasks, agents } = await openWorkspaces();
+  const { caller, otherWorkspaces } = agents;
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), caller, agentSessions.services);
+  const asked = { name: "Unsaved", repository: null, status: TASK_STATUS.TODO };
+
+  const notSaved = {
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason: "Not run: the task could not be saved just now. The call may be made again.",
+  };
+
+  const withoutTable = async (table: string, asking: () => Promise<WireRecord>) => {
+    const rename = (from: string, to: string) =>
+      database.run(
+        Database.use((db) => db.execute(sql.raw(`alter table ${from} rename to ${to}`))),
+      );
+
+    await rename(table, `${table}_away`);
+
+    try {
+      return await asking();
+    } finally {
+      await rename(`${table}_away`, table);
+    }
+  };
+
+  expect(
+    await withoutTable("task_number_counter", () =>
+      call(AGENT_TOOL.CREATE_TASK, asked, "call-unsaved"),
+    ),
+  ).toEqual(notSaved);
+  expect(
+    await withoutTable("task_follower", () =>
+      call(AGENT_TOOL.READ_TASK, { taskId: tasks.invitations }),
+    ),
+  ).toEqual({
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason: "Not read: the task could not be read just now. The call may be made again.",
+  });
+
+  await database.run(
+    createTaskCommittedOnce(otherWorkspaces.userId, {
+      id: calledId(caller.userId, "call-taken"),
+      organizationId: elsewhere,
+      name: "Taken",
+      repository: RELAY_FULL_NAME,
+    }),
+  );
+
+  expect(await call(AGENT_TOOL.CREATE_TASK, asked, "call-taken")).toEqual({
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason:
+      "Not made: the id this call gives its task is already taken, and the same call again takes " +
+      "the same id; change the name or description and call again.",
+  });
+  expect(await tasksNamed(caller.userId, workspaceId, "Unsaved")).toEqual([]);
 });
 
 test("read_task reads a teammate's task of the caller's workspace by its id or its key with its description as saved, reads a long description on from each nextOffset, and reads no task of another workspace", async () => {
