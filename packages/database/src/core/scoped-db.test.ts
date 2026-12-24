@@ -228,6 +228,37 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
     }),
   );
 
+  it.effect("keeps an agent's own task and itself whatever repository its token holds", () =>
+    Effect.gen(function* () {
+      const tenant = yield* openTenant;
+      const { userId } = tenant;
+      const token = { githubAccess: GITHUB_ACCESS.TOKEN, repository: "acme/api" };
+      yield* Database.use((db) => db.update(task).set(token).where(eq(task.id, tenant.task)));
+      yield* Database.use((db) =>
+        db.update(agentTable).set(token).where(eq(agentTable.id, tenant.agent)),
+      );
+      const other = yield* openTaskAgent(userId, tenant.workspace, tenant.task);
+      yield* Database.use((db) => db.update(agentTable).set(token).where(eq(agentTable.id, other)));
+
+      const viewer = Agent.make({
+        agentId: tenant.agent,
+        userId,
+        scope: { taskId: tenant.task, repository: { ownerId: userId, repository: "acme/web" } },
+      });
+
+      expect(yield* readAll(viewer)).toEqual({
+        workspaces: [tenant.workspace],
+        tasks: [tenant.task],
+        agents: [tenant.agent],
+        items: [tenant.item],
+        conversationAgents: [tenant.agent],
+        messageHolders: [tenant.item],
+        revisions: [tenant.task],
+        calls: [tenant.agent],
+      });
+    }),
+  );
+
   it.effect("selects nothing for a viewer that is neither a member nor an agent", () =>
     Effect.gen(function* () {
       const { userId } = yield* openTenant;
