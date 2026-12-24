@@ -56,7 +56,7 @@ names the resource, the auth service as its one authorization server, the
 scopes, and that a token travels in the header. The authorization server's
 own metadata is the next section's.
 
-**The tools** (`src/member-mcp/tools.ts`) are declared once each, name,
+**The tools** (listed in `src/member-mcp/tools.ts`) are declared once each, name,
 description, wire input, and effect, and registered with the SDK by
 `src/member-mcp/server.ts`, which runs each tool's effect through the one
 promise door the SDK's awaited handlers need, on the services the request's
