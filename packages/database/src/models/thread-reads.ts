@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
@@ -80,60 +80,6 @@ const markUnread = SqlSchema.findAll({
           target: THREAD_KEY,
           set: { readThrough: sql`excluded.read_through`, markedUnread: true },
         })
-        .returning(TXID_RETURNING),
-    ),
-});
-
-const setReminder = SqlSchema.findAll({
-  Request: Schema.Struct({
-    ...ThreadRequestSchema.fields,
-    at: Schema.Date,
-    through: Schema.Date,
-    messageId: Schema.NullOr(Schema.String),
-  }),
-  Result: TxidRowSchema,
-  execute: ({ userId, agentId, kind, threadId, at, through, messageId }) =>
-    Database.use((db) =>
-      db
-        .insert(threadRead)
-        .values({
-          userId,
-          agentId,
-          threadKind: kind,
-          threadId,
-          remindAt: at,
-          remindThrough: through,
-          remindMessageId: messageId,
-        })
-        .onConflictDoUpdate({
-          target: THREAD_KEY,
-          set: {
-            remindAt: sql`excluded.remind_at`,
-            remindThrough: sql`excluded.remind_through`,
-            remindMessageId: sql`excluded.remind_message_id`,
-          },
-        })
-        .returning(TXID_RETURNING),
-    ),
-});
-
-const clearReminder = SqlSchema.findAll({
-  Request: ThreadRequestSchema,
-  Result: TxidRowSchema,
-  execute: ({ userId, agentId, kind, threadId }) =>
-    Database.use((db) =>
-      db
-        .update(threadRead)
-        .set({ remindAt: null, remindThrough: null, remindMessageId: null })
-        .where(
-          and(
-            eq(threadRead.userId, userId),
-            eq(threadRead.agentId, agentId),
-            eq(threadRead.threadKind, kind),
-            eq(threadRead.threadId, threadId),
-            isNotNull(threadRead.remindAt),
-          ),
-        )
         .returning(TXID_RETURNING),
     ),
 });
@@ -241,26 +187,6 @@ export function markThreadUnread(
   through: Date,
 ): AgentStoreEffect<string | undefined> {
   return Effect.map(markUnread({ ...threadRequest(userId, thread), through }), txidOf);
-}
-
-export function remindThread(
-  userId: string,
-  thread: ThreadRef,
-  at: Date,
-  through: Date,
-  messageId: string | null,
-): AgentStoreEffect<string | undefined> {
-  return Effect.map(
-    setReminder({ ...threadRequest(userId, thread), at, through, messageId }),
-    txidOf,
-  );
-}
-
-export function clearThreadReminder(
-  userId: string,
-  thread: ThreadRef,
-): AgentStoreEffect<string | undefined> {
-  return Effect.map(clearReminder(threadRequest(userId, thread)), txidOf);
 }
 
 export interface ThreadDoneKept {
