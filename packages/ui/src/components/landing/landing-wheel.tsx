@@ -1,6 +1,5 @@
 import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
 import { THEME } from "@repo/settings";
-import { cssCustomProperties } from "../../css.js";
 import { HarnessMark } from "../../marks/harness-mark.js";
 import { PROFILE, surfaceAttributes } from "../../tokens/surface.js";
 
@@ -19,25 +18,21 @@ const OPPOSITE_FACES = WHEEL_MODELS;
 
 const WHEEL_FACES = [...WHEEL_MODELS, ...OPPOSITE_FACES].map((model, face) => ({ ...model, face }));
 
-const TICKS_PER_FACE = 5;
-
-const TICKS = Array.from({ length: WHEEL_FACES.length * TICKS_PER_FACE }, (_, tick) => tick);
-
-function at(place: number): React.CSSProperties {
-  return cssCustomProperties({ "--ui-landing-wheel-at": place });
-}
+const TICKS = [0, 1, 2, 3, 4] as const;
 
 function WheelDrum(): React.JSX.Element {
   return (
     <div className="ui-landing-wheel-drum">
       {WHEEL_FACES.map(({ face, name, provider }) => (
-        <div key={face} className="ui-landing-wheel-face" style={at(face)}>
-          <HarnessMark provider={provider} />
-          {name}
+        <div key={face} className="ui-landing-wheel-spoke">
+          <div className="ui-landing-wheel-face">
+            <HarnessMark provider={provider} />
+            {name}
+          </div>
+          {TICKS.map((tick) => (
+            <i key={tick} className="ui-landing-wheel-tick" />
+          ))}
         </div>
-      ))}
-      {TICKS.map((tick) => (
-        <i key={tick} className="ui-landing-wheel-tick" style={at(tick / TICKS_PER_FACE)} />
       ))}
     </div>
   );

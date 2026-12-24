@@ -1159,13 +1159,65 @@
     animation-play-state: var(--ui-loop-motion);
   }
 
+  .ui-landing-wheel-spoke {
+    position: absolute;
+    top: 50%;
+    right: 0;
+    left: 0;
+    height: 0;
+    transform-style: preserve-3d;
+  }
+
+  .ui-landing-wheel-spoke:nth-child(2) {
+    transform: rotateX(-30deg);
+  }
+
+  .ui-landing-wheel-spoke:nth-child(3) {
+    transform: rotateX(-60deg);
+  }
+
+  .ui-landing-wheel-spoke:nth-child(4) {
+    transform: rotateX(-90deg);
+  }
+
+  .ui-landing-wheel-spoke:nth-child(5) {
+    transform: rotateX(-120deg);
+  }
+
+  .ui-landing-wheel-spoke:nth-child(6) {
+    transform: rotateX(-150deg);
+  }
+
+  .ui-landing-wheel-spoke:nth-child(7) {
+    transform: rotateX(-180deg);
+  }
+
+  .ui-landing-wheel-spoke:nth-child(8) {
+    transform: rotateX(-210deg);
+  }
+
+  .ui-landing-wheel-spoke:nth-child(9) {
+    transform: rotateX(-240deg);
+  }
+
+  .ui-landing-wheel-spoke:nth-child(10) {
+    transform: rotateX(-270deg);
+  }
+
+  .ui-landing-wheel-spoke:nth-child(11) {
+    transform: rotateX(-300deg);
+  }
+
+  .ui-landing-wheel-spoke:nth-child(12) {
+    transform: rotateX(-330deg);
+  }
+
   .ui-landing-wheel-face,
   .ui-landing-wheel-tick {
     position: absolute;
-    top: 50%;
+    top: 0;
     backface-visibility: hidden;
-    transform: translateY(-50%) rotateX(calc(var(--ui-landing-wheel-at) * -30deg))
-      translateZ(var(--ui-landing-wheel-radius));
+    transform: translateY(-50%) translateZ(var(--ui-landing-wheel-radius));
   }
 
   .ui-landing-wheel-face {
@@ -1200,8 +1252,24 @@
     background: currentColor;
   }
 
-  .ui-landing-wheel-tick:nth-of-type(5n + 1) {
+  .ui-landing-wheel-tick:nth-of-type(1) {
     width: calc(32 * var(--ui-landing-wheel-unit));
+  }
+
+  .ui-landing-wheel-tick:nth-of-type(2) {
+    transform: translateY(-50%) rotateX(-6deg) translateZ(var(--ui-landing-wheel-radius));
+  }
+
+  .ui-landing-wheel-tick:nth-of-type(3) {
+    transform: translateY(-50%) rotateX(-12deg) translateZ(var(--ui-landing-wheel-radius));
+  }
+
+  .ui-landing-wheel-tick:nth-of-type(4) {
+    transform: translateY(-50%) rotateX(-18deg) translateZ(var(--ui-landing-wheel-radius));
+  }
+
+  .ui-landing-wheel-tick:nth-of-type(5) {
+    transform: translateY(-50%) rotateX(-24deg) translateZ(var(--ui-landing-wheel-radius));
   }
 
   @keyframes ui-landing-wheel-turn {
