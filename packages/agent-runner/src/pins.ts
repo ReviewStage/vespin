@@ -54,7 +54,7 @@ export const CLAUDE_CODE_PIN = {
 export const CLAUDE_EXECUTABLE = `${CLAUDE_CODE_PIN.DIRECTORY}/${CLAUDE_CODE_PIN.BINARY}`;
 
 export const CODEX_PIN = {
-  VERSION: "0.179.0",
+  VERSION: "0.180.0",
   DIRECTORY: `${SANDBOX_TOOLS_DIRECTORY}/codex`,
   LINK: "/usr/local/bin/codex",
   HOME: `/home/${AGENT_USER}/.codex`,
@@ -223,7 +223,7 @@ export const SMOLVM_MAC_PIN: AgentToolPin = {
 
 const HOST_CLI_VERSION = {
   CLAUDE_CODE: "0.3.357",
-  CODEX: "0.179.0",
+  CODEX: "0.180.0",
   CURSOR_SDK: "1.7.0",
   GH: "2.103.3",
 } as const;
@@ -245,16 +245,16 @@ export const CODEX_MAC_PIN: AgentToolPin = {
   NAME: "codex",
   VERSION: HOST_CLI_VERSION.CODEX,
   ARCHIVE: `https://registry.npmjs.org/@openai/codex/-/codex-${HOST_CLI_VERSION.CODEX}-darwin-arm64.tgz`,
-  SHA256: "0877c27c872a62c2eddf45f7d55653fea678608c65bf58393450a11d54eaf93f",
-  BYTES: 146_070_789,
+  SHA256: "d1aceda1320d5ef95be559d97745e5d3c9034989377f0840efa3bd6b3c5c0e94",
+  BYTES: 147_801_584,
   ROOT: "package/vendor/aarch64-apple-darwin",
   MEMBERS: ["bin", "codex-path", "codex-resources", "codex-package.json"],
   BINARY: "bin/codex",
   TEAM: "2DC432GLL2",
   FILES: {
-    "bin/codex": "dff4bebb18d09865a49a8175b4872cbeebeef752e60cdce0d061fa94ad5ab7bf",
-    "bin/codex-code-mode-host": "688664cd7a94fd10e14f5620356fef2114141ddd419e0da50c7d6aacffd332cf",
-    "codex-path/rg": "8add767c59552481cb779f1ff74897d9dee97968b19bd88e06bc17abfd792443",
+    "bin/codex": "80203a1d83c9e8ec14ae4089f33adc3cd0d9df1007498cb129f14b2fe811316c",
+    "bin/codex-code-mode-host": "00038cc642d3e9ffe1d0418f984aa3c2947639db734116958d767293149fecad",
+    "codex-path/rg": "0ae3c100a34a2038f67ea4d9d28c7a4c545b35f64f3d3cb7446398b5dc1c7d71",
   },
 };
 
@@ -364,15 +364,15 @@ export const CODEX_LINUX_PINS: LinuxToolPins = {
     NAME: "codex",
     VERSION: HOST_CLI_VERSION.CODEX,
     ARCHIVE: `https://registry.npmjs.org/@openai/codex/-/codex-${HOST_CLI_VERSION.CODEX}-linux-x64.tgz`,
-    SHA256: "d30846a4ec4cf6176887936b204af7cf2125c06869958194856a4cc5d08e4810",
-    BYTES: 161_972_582,
+    SHA256: "237ce4730665925c4d49d870daf3a26605a24fdc60987abc939c47085ab44571",
+    BYTES: 163_489_578,
     ROOT: "package/vendor/x86_64-unknown-linux-musl",
     MEMBERS: ["bin", "codex-path", "codex-resources", "codex-package.json"],
     BINARY: "bin/codex",
     FILES: {
-      "bin/codex": "edfc602904a8b44824d8741ee1c38574ba880734157e17181de72aa56deac316",
+      "bin/codex": "046cfe6da4cb02263537141873d63f8a7b457062aabc4a47d99a08c37ccec51b",
       "bin/codex-code-mode-host":
-        "f7d8d2508f4c757b712ba736579b95d3249b602245136760cd95770cd21d9fec",
+        "9bfdaf2e6b076332cef23bc463e7546688400a5cb2ea9ccce45d31c0be907012",
       "codex-path/rg": "a60f4ad2206cb0234c077d9789231fd8a0f9895ff2e2dbbb3d2c944dc14b2613",
       "codex-resources/bwrap": "91a245ea678a7ae642f383a22576c3c476d0d6d3e2321a553f3ed8d4d487ed74",
     },
@@ -381,17 +381,17 @@ export const CODEX_LINUX_PINS: LinuxToolPins = {
     NAME: "codex",
     VERSION: HOST_CLI_VERSION.CODEX,
     ARCHIVE: `https://registry.npmjs.org/@openai/codex/-/codex-${HOST_CLI_VERSION.CODEX}-linux-arm64.tgz`,
-    SHA256: "8a712f8d26f108851f47c6c0ae84d6992b2e885bf5ef7754327824226307c233",
-    BYTES: 164_365_594,
+    SHA256: "c023b0091a4ecbd300f3dccdda38c65b325149569afd3b23878a151ee6372c12",
+    BYTES: 165_824_016,
     ROOT: "package/vendor/aarch64-unknown-linux-musl",
     MEMBERS: ["bin", "codex-path", "codex-resources", "codex-package.json"],
     BINARY: "bin/codex",
     FILES: {
-      "bin/codex": "ee3d5dc0b4aa3dd3ad758d580b91dac0e88a464d24e49c4e506d965969bbf6ac",
+      "bin/codex": "d18547f82cd1c96d6610efd397cf313a64da3803bc2ee037fe20002ff65d624e",
       "bin/codex-code-mode-host":
-        "daaa67b565c1e8480b94f6f23565c1d7e4cb349f11cb8f63fff37f8cee8e6e84",
+        "5b04ca9d454276596cfe9eae0b86122f6ce48cf999162dd72de374df59745773",
       "codex-path/rg": "f2d163ba909715818890c754b4faef6cff0d67025b503577a4700f8177b8dc12",
-      "codex-resources/bwrap": "0d784834f1674ff02aee25b42f2cbcfd27c5305863806cd6475d0eac8e33c378",
+      "codex-resources/bwrap": "57eb29cd8959f47ebf021e5fce49f1a154f60e8a8470f6f17a7226d32d044115",
     },
   },
 };
