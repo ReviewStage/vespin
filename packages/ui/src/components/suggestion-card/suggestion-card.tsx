@@ -71,7 +71,6 @@ export interface SuggestionAccept {
 
 export interface SuggestionAccepted {
   readonly words: string;
-  readonly busy?: boolean | undefined;
   readonly onUndo: () => void;
 }
 
@@ -80,7 +79,6 @@ const WORDS = {
   NEXT: "Next suggestion",
   DISMISS: "Dismiss",
   UNDO: "Undo",
-  UNDOING: "Undoing",
 } as const;
 
 function SuggestionPager({ at, total, onStep }: SuggestionAlternatives): React.JSX.Element {
@@ -118,8 +116,8 @@ function SuggestionActs({
         }
       : {
           label: WORDS.UNDO,
-          busy: accepted.busy === true,
-          busyLabel: WORDS.UNDOING,
+          busy: false,
+          busyLabel: WORDS.UNDO,
           onPress: accepted.onUndo,
         };
 

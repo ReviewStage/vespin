@@ -35,6 +35,7 @@ import { type AppAutomationReads, type AppStateSnapshot, RUN_PROFILE } from "@re
 import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "./automations-place.js";
+import { fixtureMoved } from "./fixture-moves.js";
 
 const NOW = Date.parse("2026-10-24T09:00:00Z");
 const MINUTE = 60_000;
@@ -53,7 +54,6 @@ const AUTOMATION_ID = {
   DEPLOY: uuid("3f0e6f5c-7d1a-4f6e-9a55", 3),
   SMOKE: uuid("3f0e6f5c-7d1a-4f6e-9a55", 4),
   CUTOVER: uuid("3f0e6f5c-7d1a-4f6e-9a55", 5),
-  ADDED: uuid("3f0e6f5c-7d1a-4f6e-9a55", 6),
 } as const;
 
 function onceAgo(agoDays: number) {
@@ -460,11 +460,20 @@ export function automationsLaunchPlace(profile: string): AutomationsPlace | unde
   return AUTOMATIONS_PLACES.get(profile);
 }
 
+let added: readonly AutomationSummary[] = [];
+let addedCount = 0;
+
+function keepAdded(next: readonly AutomationSummary[]): void {
+  added = next;
+  stagedCache = emptyStagedCache();
+  fixtureMoved();
+}
+
 function addedAutomation(
   payload: PortActPayload<typeof ACT_KIND.AUTOMATIONS_CREATE>,
 ): AutomationSummary {
   return {
-    id: AUTOMATION_ID.ADDED,
+    id: uuid("5b1c9e2d-8f3a-4c7b-a466", addedCount),
     taskId: null,
     taskName: null,
     workspaceId: payload.workspaceId ?? FIXTURE_IDS.WORKSPACE,
@@ -481,6 +490,7 @@ function addedAutomation(
     repositories: payload.repositories ?? [],
     mine: true,
     creatorId: ACCOUNT_ID,
+    ...(payload.preset === undefined ? undefined : { preset: payload.preset }),
   };
 }
 
@@ -494,11 +504,21 @@ export function automationsActAnswer(
   if (kind === ACT_KIND.AUTOMATIONS_CREATE) {
     // SAFETY: the act port pairs each kind with its own payload, and the kind is a create's.
     const made = payload as PortActPayload<typeof ACT_KIND.AUTOMATIONS_CREATE>;
+    addedCount += 1;
+    const automation = addedAutomation(made);
+    keepAdded([automation, ...added]);
 
-    return { answer: { automation: addedAutomation(made) } };
+    return { answer: { automation } };
   }
 
-  return kind === ACT_KIND.AUTOMATIONS_DELETE ? { answer: { deleted: true } } : undefined;
+  if (kind !== ACT_KIND.AUTOMATIONS_DELETE) return undefined;
+  // SAFETY: as above, the kind is a delete's.
+  const { automationId } = payload as PortActPayload<typeof ACT_KIND.AUTOMATIONS_DELETE>;
+
+  if (!added.some((each) => each.id === automationId)) return undefined;
+  keepAdded(added.filter((each) => each.id !== automationId));
+
+  return { answer: { deleted: true } };
 }
 
 interface FixtureDailyCounts {
@@ -642,26 +662,34 @@ function stagedReads(workspaceIds: readonly string[]): AppAutomationReads {
     Object.fromEntries(ids.map((id) => [id, { rows: rows(id) }]));
 
   return {
-    [LIVE_READ.AUTOMATIONS]: ofEach(workspaceIds, automations),
+    [LIVE_READ.AUTOMATIONS]: ofEach(workspaceIds, (id) => [
+      ...added.filter((each) => each.workspaceId === id),
+      ...automations(id),
+    ]),
     [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: ofEach(workspaceIds, workspaceRuns),
     [LIVE_READ.AUTOMATION_RUNS]: ofEach([...RUNS.keys()], (id) => RUNS.get(id) ?? []),
   };
 }
 
-const STAGED_READS = new WeakMap<readonly string[], AppAutomationReads>();
+function emptyStagedCache() {
+  return {
+    reads: new WeakMap<readonly string[], AppAutomationReads>(),
+    laid: {
+      [LIVE_READ.AUTOMATIONS]: new WeakMap<object, object>(),
+      [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: new WeakMap<object, object>(),
+      [LIVE_READ.AUTOMATION_RUNS]: new WeakMap<object, object>(),
+    } satisfies Record<keyof AppAutomationReads, WeakMap<object, object>>,
+  };
+}
 
-const LAID_OVER = {
-  [LIVE_READ.AUTOMATIONS]: new WeakMap<object, object>(),
-  [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: new WeakMap<object, object>(),
-  [LIVE_READ.AUTOMATION_RUNS]: new WeakMap<object, object>(),
-} as const satisfies Record<keyof AppAutomationReads, WeakMap<object, object>>;
+let stagedCache = emptyStagedCache();
 
 function laidOver<Read extends keyof AppAutomationReads>(
   read: Read,
   held: AppAutomationReads[Read],
   staged: AppAutomationReads[Read],
 ): AppAutomationReads[Read] {
-  const kept = LAID_OVER[read];
+  const kept = stagedCache.laid[read];
   const laid = kept.get(held);
 
   if (laid !== undefined) {
@@ -680,11 +708,11 @@ export function automationsAppState(
   workspaceIds: readonly string[],
 ): AppStateSnapshot {
   if (!AUTOMATIONS_PLACES.has(state.run.profile)) return state;
-  let staged = STAGED_READS.get(workspaceIds);
+  let staged = stagedCache.reads.get(workspaceIds);
 
   if (staged === undefined) {
     staged = stagedReads(workspaceIds);
-    STAGED_READS.set(workspaceIds, staged);
+    stagedCache.reads.set(workspaceIds, staged);
   }
 
   return {

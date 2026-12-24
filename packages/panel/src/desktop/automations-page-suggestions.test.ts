@@ -6,7 +6,14 @@ import { act } from "react";
 import { expect, test } from "vitest";
 import { SHELL_ROOM } from "../shell-room.js";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
-import { button, mountPages, settle, WORKSPACE, world } from "../testing/automations-page.js";
+import {
+  button,
+  layStanding,
+  mountPages,
+  settle,
+  WORKSPACE,
+  world,
+} from "../testing/automations-page.js";
 
 const suggestions = (page: HTMLElement) =>
   page.querySelector(".automation-suggestions")?.textContent ?? "";
@@ -84,4 +91,18 @@ test("a narrow window shows one suggestion at a time, and paging keeps focus on 
   expect(suggestions(page)).toContain("Triage a red main");
   expect(suggestions(page)).not.toContain("Memory digest");
   expect(document.activeElement).toBe(button("Next suggestion"));
+});
+
+test("an added suggestion whose automation is deleted elsewhere is offered again", async () => {
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.LIST });
+  await settle();
+  act(() => button("Add").click());
+  await settle();
+  expect(suggestions(page)).toContain("Added");
+
+  world.standing = [];
+  act(() => layStanding());
+  await settle();
+  expect(suggestions(page)).not.toContain("Added");
+  expect(button("Add")).toBeDefined();
 });

@@ -504,10 +504,8 @@ const NONE_DISMISSED: readonly string[] = [];
 const NO_EARLIER_DISMISSED: KeptEarlier<readonly string[]> = [undefined, () => undefined];
 
 interface AddedSuggestion {
-  readonly workspaceId: string;
   readonly preset: AutomationPresetName;
   readonly automationId?: string | undefined;
-  readonly undoing?: boolean | undefined;
 }
 
 function suggestedRequest(filled: AutomationPreset, workspaceId: string): AutomationCreateParams {
@@ -519,32 +517,29 @@ function suggestedRequest(filled: AutomationPreset, workspaceId: string): Automa
   return createRequestOf(presetDraft(blank, filled, false), workspaceId);
 }
 
-function useAddedSuggestion(workspaceId: string | undefined) {
+function useAddedSuggestion(workspaceId: string | undefined, listed: readonly AutomationSummary[]) {
   const { mutateAsync: create } = useMutation(CREATE_SUGGESTED);
-  const { mutateAsync: remove } = useMutation(DELETE_AUTOMATION);
-  const [held, setAdded] = useState<AddedSuggestion | undefined>(undefined);
-  const added = held?.workspaceId === workspaceId ? held : undefined;
+  const { mutate: remove } = useMutation(DELETE_AUTOMATION);
+  const [held, setHeld] = useState<AddedSuggestion | undefined>(undefined);
+  const automationId = held?.automationId;
+
+  const added =
+    automationId === undefined || listed.some((each) => each.id === automationId)
+      ? held
+      : undefined;
 
   const add = (preset: AutomationPresetName) => {
     if (workspaceId === undefined) return;
-    const adding = { workspaceId, preset };
-    setAdded(adding);
+    setHeld({ preset });
     void create({ ...suggestedRequest(automationPreset(preset), workspaceId), preset }).then(
       (answer) =>
-        setAdded(
-          "failure" in answer ? undefined : { ...adding, automationId: answer.automation.id },
-        ),
-      () => setAdded(undefined),
+        setHeld("failure" in answer ? undefined : { preset, automationId: answer.automation.id }),
+      () => setHeld(undefined),
     );
   };
 
   const undo = () => {
-    if (added?.automationId === undefined) return;
-    setAdded({ ...added, undoing: true });
-    void remove({ automationId: added.automationId }).then(
-      (answer) => setAdded("failure" in answer ? added : undefined),
-      () => setAdded(added),
-    );
+    if (automationId !== undefined) remove({ automationId });
   };
 
   return { added, add, undo };
@@ -638,11 +633,7 @@ function SuggestedAutomations({
         accepted={
           held?.automationId === undefined
             ? undefined
-            : {
-                words: AUTOMATION_SUGGESTION_WORDS.ADDED,
-                busy: held.undoing === true,
-                onUndo: undo,
-              }
+            : { words: AUTOMATION_SUGGESTION_WORDS.ADDED, onUndo: undo }
         }
         onDismiss={workspace === undefined ? undefined : () => dismiss(preset)}
         onPress={press}
@@ -716,7 +707,7 @@ function ListPage({
   );
 
   const managers = useManagerChoices(workspace?.id);
-  const adding = useAddedSuggestion(workspace?.id);
+  const adding = useAddedSuggestion(workspace?.id, listed);
 
   const suggestions = (
     <SuggestedAutomations
@@ -1116,7 +1107,15 @@ function AutomationsPages({
   const { place } = standing;
 
   if (place.kind === AUTOMATIONS_PAGE.LIST) {
-    return <ListPage tasks={tasks} automations={automations} room={room} phoneStart={phoneStart} />;
+    return (
+      <ListPage
+        key={workspace?.id}
+        tasks={tasks}
+        automations={automations}
+        room={room}
+        phoneStart={phoneStart}
+      />
+    );
   }
 
   if (place.kind === AUTOMATIONS_PAGE.RUNS) {

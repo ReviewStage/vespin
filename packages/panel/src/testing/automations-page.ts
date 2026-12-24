@@ -173,7 +173,7 @@ function carriedAgents(): readonly ListedAgent[] {
   return [...world.workspaceAgents.filter((agent) => !ids.has(agent.id)), ...live];
 }
 
-function layStanding(): void {
+export function layStanding(): void {
   host.lay();
 }
 
