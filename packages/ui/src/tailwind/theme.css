@@ -276,7 +276,7 @@
   --spacing-tasks-list-row: calc(var(--ui-control-height) + var(--ui-task-row-block));
   --spacing-task-row-draft: calc(var(--ui-row-inset) - 1px);
   --spacing-tasks-list-maker: 16ch;
-  --spacing-select-box: 14px;
+  --spacing-select-box: var(--ui-check-size);
   --spacing-select-gutter: calc(
     var(--ui-row-inset) +
     var(--spacing-select-box) +
@@ -720,7 +720,6 @@
   --color-choice-thumb: var(--ui-color-thumb);
   --color-tone-ink: var(--ui-tone-ink);
 
-  --radius-choice-box: var(--ui-space-4);
   --text-caption-inline: var(--ui-type-caption-size);
 
   --text-toolbar-title: var(--ui-type-toolbar-title-size);

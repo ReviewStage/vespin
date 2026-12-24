@@ -477,7 +477,6 @@ const merge = extendTailwindMerge({
         "ui-10",
         "ui-full",
         "choice-segment",
-        "choice-box",
         ...PANEL_WORK_COLUMN.radius,
         ...FEEDBACK_DISPLAY.radius,
         ...CONTENT_TEXT.radius,

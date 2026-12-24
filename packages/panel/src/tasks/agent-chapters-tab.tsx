@@ -866,9 +866,12 @@ function ChaptersReading({
                     fixedCopy
                   >
                     <span className="chapter-viewed me-control-gap flex items-center whitespace-nowrap text-caption-inline text-muted-foreground tabular-nums">
-                      <Checkbox checked={done} mixed={seen > 0 && !done} onChange={markChapter}>
-                        {CHAPTERS_WORDS.viewed(seen, row.paths.length)}
-                      </Checkbox>
+                      <Checkbox
+                        label={CHAPTERS_WORDS.viewed(seen, row.paths.length)}
+                        checked={done}
+                        indeterminate={seen > 0 && !done}
+                        onChange={markChapter}
+                      />
                     </span>
                   </Tooltip>
                 )}

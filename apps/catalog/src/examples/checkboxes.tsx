@@ -1,44 +1,47 @@
-import { ALIGN, CHECKBOX_SIZE, Checkbox, CodeCard, GAP, Stack } from "@repo/ui";
+import { ALIGN, CHECKBOX_VARIANT, Checkbox, type CheckboxProps, GAP, Stack } from "@repo/ui";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-const copyToClipboard = (text: string): Promise<void> => navigator.clipboard.writeText(text);
-
-function WithDetail(): React.JSX.Element {
-  const [checked, setChecked] = useState(false);
-
-  return (
-    <Checkbox
-      checked={checked}
-      onChange={setChecked}
-      detail={
-        <CodeCard
-          title="sh"
-          code={"xcrun notarytool store-credentials vespin \\\n  --team-id ABCD1234"}
-          copy={copyToClipboard}
-        />
-      }
-    >
-      On your Mac, store the notarization profile:
-    </Checkbox>
-  );
-}
-
-function Held({ start, children }: { start: boolean; children: string }): React.JSX.Element {
+function Held({
+  start = false,
+  ...box
+}: Omit<CheckboxProps, "checked" | "onChange"> & { start?: boolean }): React.JSX.Element {
   const [checked, setChecked] = useState(start);
 
   return (
-    <Checkbox checked={checked} onChange={setChecked}>
-      {children}
-    </Checkbox>
+    <Checkbox {...box} checked={checked} onChange={(event) => setChecked(event.target.checked)} />
   );
 }
 
-function Wordless({ label }: { label: string }): React.JSX.Element {
-  const [checked, setChecked] = useState(false);
+const ALERTS = ["Mentions", "Approvals", "Weekly summary"] as const;
 
-  return <Checkbox label={label} checked={checked} onChange={setChecked} />;
+function SelectAll(): React.JSX.Element {
+  const [chosen, setChosen] = useState<readonly string[]>(["Mentions"]);
+  const every = chosen.length === ALERTS.length;
+
+  return (
+    <Stack gap={GAP.CONTROL} align={ALIGN.START}>
+      <Checkbox
+        label="Every alert"
+        checked={every}
+        indeterminate={chosen.length > 0 && !every}
+        onChange={(event) => setChosen(event.target.checked ? ALERTS : [])}
+      />
+      {ALERTS.map((alert) => (
+        <Checkbox
+          key={alert}
+          label={alert}
+          checked={chosen.includes(alert)}
+          onChange={(event) =>
+            setChosen(
+              event.target.checked ? [...chosen, alert] : chosen.filter((kept) => kept !== alert),
+            )
+          }
+        />
+      ))}
+    </Stack>
+  );
 }
 
 function Checkboxes(): React.JSX.Element {
@@ -46,51 +49,56 @@ function Checkboxes(): React.JSX.Element {
     <>
       <CatalogSection id="checkbox-states" title="States">
         <Stack gap={GAP.CONTROL} align={ALIGN.START}>
-          <Held start={false}>Include my name and email</Held>
-          <Held start>Archive runs that succeed</Held>
-          <Checkbox checked={false} mixed onChange={() => undefined}>
-            Every server, some chosen
-          </Checkbox>
-          <Checkbox checked disabled onChange={() => undefined}>
-            Unavailable while sending
-          </Checkbox>
+          <Held label="Include my name and email" />
+          <Held start label="Archive runs that succeed" />
+          <Checkbox
+            label="Every server, some chosen"
+            checked={false}
+            indeterminate
+            readOnly
+            onChange={() => undefined}
+          />
+          <Checkbox label="Unavailable while sending" checked disabled onChange={() => undefined} />
         </Stack>
+      </CatalogSection>
+      <CatalogSection id="checkbox-select-all" title="Select all, mixed while some are chosen">
+        <SelectAll />
       </CatalogSection>
       <CatalogSection id="checkbox-wordless" title="Without words, a task list's markers">
         <Stack gap={GAP.CONTROL} align={ALIGN.START}>
-          <Wordless label="Send the invite" />
-          <Checkbox label="Pick a date" checked disabled onChange={() => undefined} />
+          <Held aria-label="Send the invite" />
+          <Checkbox aria-label="Pick a date" checked disabled onChange={() => undefined} />
         </Stack>
       </CatalogSection>
-      <CatalogSection id="checkbox-choice" title="A choice list's size, for the box over its rows">
+      <CatalogSection id="checkbox-description" title="A second line, and an error">
         <Stack gap={GAP.CONTROL} align={ALIGN.START}>
-          {[
-            { checked: false, mixed: false },
-            { checked: false, mixed: true },
-            { checked: true, mixed: false },
-          ].map((state) => (
-            <Checkbox
-              key={`${state.checked}-${state.mixed}`}
-              size={CHECKBOX_SIZE.CHOICE}
-              {...state}
-              onChange={() => undefined}
-            >
-              Select all
-            </Checkbox>
-          ))}
+          <Held start label="Weekly summary" description="Sent on Mondays at 9:00." />
+          <Held label="I have read the terms" error="Accept the terms to continue." />
         </Stack>
       </CatalogSection>
-      <CatalogSection id="checkbox-detail" title="A detail under its words, a to-do step's command">
+      <CatalogSection id="checkbox-card" title="Cards, pressed anywhere">
         <div className="catalog-narrow">
-          <WithDetail />
+          <Stack gap={GAP.CONTROL}>
+            <Held
+              start
+              variant={CHECKBOX_VARIANT.CARD}
+              label="Pull requests"
+              description="Opened, reviewed and merged."
+            />
+            <Held
+              variant={CHECKBOX_VARIANT.CARD}
+              label="Deployments"
+              description="Every production release."
+            />
+          </Stack>
         </div>
       </CatalogSection>
       <CatalogSection id="checkbox-narrow" title="Narrow column, long words">
         <div className="catalog-narrow">
-          <Held start>
-            Send the transcript of this call, its description, and the screenshots attached to it
-            with the report
-          </Held>
+          <Held
+            start
+            label="Send the transcript of this call, its description, and the screenshots attached to it with the report"
+          />
         </div>
       </CatalogSection>
     </>
