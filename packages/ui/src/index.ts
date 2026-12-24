@@ -622,6 +622,8 @@ export * from "./tokens/surface.js";
 
 export * from "./ui-runtime.js";
 
+export * from "./use-changed.js";
+
 export * from "./use-motion-held.js";
 
 export * from "./wait.js";

@@ -5,7 +5,9 @@ import { AlertIcon, CircleCheckIcon } from "../../icons/lucide-glyphs.js";
 import { type MarkProvider, PROVIDER_MARK_SIZE, ProviderMark } from "../../marks/provider-mark.js";
 import { ReplayPrivate, ReplayWords } from "../../session-replay-marks.js";
 import { STATUS_TONE } from "../../status-tone.js";
+import { useChanged } from "../../use-changed.js";
 import { CARD_CORNER, CARD_LOOK, CARD_PADDING, CARD_SHADOW, Card } from "../card/card.js";
+import { arrivalProps, GLYPH_ARRIVAL } from "../glyph-slot/glyph-slot.js";
 import {
   INLINE_REF_LOOK,
   INLINE_REF_NAME,
@@ -118,12 +120,16 @@ const ToastBody = memo(function ToastBody({
   actions,
 }: ToastBodyProps): React.JSX.Element {
   const Lead = glyph;
+  const changed = useChanged(tone);
 
   return (
     <ToastFrame>
       <BaseToast.Content className={TOAST_ROW}>
         <span
           className={`${TOAST_GLYPH} ${leadInk(tone, glyph !== undefined, mark !== undefined)}`}
+          {...arrivalProps(
+            changed && tone === STATUS_TONE.COMPLETE ? GLYPH_ARRIVAL.CHECK : undefined,
+          )}
           aria-hidden="true"
         >
           {mark !== undefined ? (

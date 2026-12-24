@@ -379,3 +379,20 @@ test("a pressed act that answers a failure ends in one toast that carries its ca
     },
   ]);
 });
+
+test("a working toast draws its check when the work is done, and a toast that opens done does not", () => {
+  mount("ada");
+  const arrivals = () => document.querySelectorAll('.ui-toast [data-arrival="check"]').length;
+
+  act(() => show?.({ words: "Link copied.", tone: STATUS_TONE.COMPLETE }));
+  expect(arrivals()).toBe(0);
+
+  let settle: ((notice: ToastNotice) => void) | undefined;
+  act(() => {
+    settle = work?.("Adding…");
+  });
+  expect(arrivals()).toBe(0);
+
+  act(() => settle?.({ words: "Added.", tone: STATUS_TONE.COMPLETE }));
+  expect(arrivals()).toBe(1);
+});

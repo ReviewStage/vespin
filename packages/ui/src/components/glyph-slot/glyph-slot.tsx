@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { AnimationEvent, ReactNode } from "react";
 import { ICON_SIZE, type IconSize } from "../../icons/icon-size.js";
 
 export const GLYPH_INK = {
@@ -18,6 +18,16 @@ export const GLYPH_ARRIVAL = {
 } as const;
 
 export type GlyphArrival = (typeof GLYPH_ARRIVAL)[keyof typeof GLYPH_ARRIVAL];
+
+const LAST_MOTIONS: ReadonlySet<string> = new Set(["ui-glyph-slot-step", "ui-check-draw"]);
+
+function settleArrival(event: AnimationEvent<HTMLElement>): void {
+  if (LAST_MOTIONS.has(event.animationName)) event.currentTarget.removeAttribute("data-arrival");
+}
+
+export function arrivalProps(arrival: GlyphArrival | undefined) {
+  return { "data-arrival": arrival, onAnimationEnd: settleArrival };
+}
 
 const SLOT_BASE = "ui-glyph-slot inline-flex flex-none items-center justify-center";
 
@@ -86,7 +96,7 @@ export function GlyphSlot({
         data-ink={ink}
         data-size={size}
         data-line={line ? "true" : undefined}
-        data-arrival={arrival}
+        {...arrivalProps(arrival)}
         aria-hidden="true"
       >
         {children}
@@ -100,7 +110,7 @@ export function GlyphSlot({
       data-ink={ink}
       data-size={size}
       data-line={line ? "true" : undefined}
-      data-arrival={arrival}
+      {...arrivalProps(arrival)}
       role="img"
       aria-label={label}
     >

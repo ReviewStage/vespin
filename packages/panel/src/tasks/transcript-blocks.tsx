@@ -104,6 +104,7 @@ import {
   Text,
   Tooltip,
   TextLink as UiTextLink,
+  useChanged,
   useDisclosurePreviewShown,
   useDisclosureState,
 } from "@repo/ui";
@@ -1919,10 +1920,9 @@ function TodoItems({
 }
 
 function TodoItem({ todo, live }: { todo: AgentTodos["todos"][number]; live: boolean }): ReactNode {
-  const [first] = useState(todo.status);
   const look = TODO_LOOK[todo.status];
   const working = live && todo.status === AGENT_TODO_STATUS.IN_PROGRESS;
-  const arrived = todo.status !== first;
+  const arrived = useChanged(todo.status);
   const done = todo.status === AGENT_TODO_STATUS.DONE;
 
   return (

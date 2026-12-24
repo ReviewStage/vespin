@@ -6,7 +6,7 @@ import { afterEach, expect, test } from "vitest";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { ShellRoomContext } from "../stage-room.js";
 import { type ChiefStart, ChiefStartCard } from "./chief-welcome.js";
-import { CHIEF_START_SHOWN, chiefAsks } from "./chief-welcome-model.js";
+import { CHIEF_START, CHIEF_START_SHOWN, chiefAsks } from "./chief-welcome-model.js";
 
 const REPOSITORIES = ["ada/relay", "ada/ledger"];
 
@@ -52,4 +52,27 @@ test("on a phone the Chief of Staff's asks show their whole title and drop the d
     expect(wide).toContain(ask.words);
     expect(wide).toContain(ask.what);
   }
+});
+
+test("a setup step draws its check when it finishes in front of the member, never when the card opens on it done", () => {
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const setup = { ...START, shown: CHIEF_START_SHOWN.CHECKLIST };
+
+  const draw = (start: ChiefStart) =>
+    act(() =>
+      root.render(createElement(ChiefStartCard, { agentId: "chief", taskId: null, start })),
+    );
+
+  const arrived = () =>
+    [...container.querySelectorAll('[data-arrival="check"]')].map(
+      (glyph) => glyph.closest("li")?.textContent,
+    );
+
+  draw(setup);
+  expect(arrived()).toEqual([]);
+
+  draw({ ...setup, written: true });
+  expect(arrived()).toEqual([CHIEF_START.FIRST_TASK]);
+  act(() => root.unmount());
 });

@@ -1,0 +1,57 @@
+import { CHECK_STATE, type CheckState } from "@repo/features/agent-wire";
+import { createElement } from "react";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
+import { beforeAll, expect, test } from "vitest";
+import { CheckGlyph } from "./check-glyph.js";
+
+const SHEETS = [
+  new URL("../../tokens/motion-tokens.css", import.meta.url),
+  new URL("../glyph-slot/glyph-slot.css", import.meta.url),
+];
+
+beforeAll(async () => {
+  await Promise.all(
+    SHEETS.map(
+      ({ href }) =>
+        new Promise((resolve, reject) => {
+          const link = document.createElement("link");
+          Object.assign(link, { rel: "stylesheet", href, onload: resolve, onerror: reject });
+          document.head.append(link);
+        }),
+    ),
+  );
+});
+
+test("a check draws in only when it passes while shown, and never again when its tab is shown again", async (t) => {
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+
+  t.onTestFinished(() => {
+    root.unmount();
+    container.remove();
+  });
+
+  const stand = (state: CheckState) =>
+    flushSync(() => root.render(createElement(CheckGlyph, { state })));
+
+  const drawing = () => container.getAnimations({ subtree: true });
+
+  const drawn = () =>
+    drawing().map(({ effect }) => (effect instanceof KeyframeEffect ? effect.target : null));
+
+  stand(CHECK_STATE.PASSED);
+  expect(drawing()).toEqual([]);
+
+  stand(CHECK_STATE.PENDING);
+  stand(CHECK_STATE.PASSED);
+  expect(drawn()).toContain(container.querySelector("path"));
+
+  await Promise.all(drawing().map((each) => each.finished));
+  await expect.poll(() => container.querySelector("[data-arrival]")).toBeNull();
+
+  container.style.display = "none";
+  expect(drawing()).toEqual([]);
+  container.style.display = "";
+  expect(drawing()).toEqual([]);
+});

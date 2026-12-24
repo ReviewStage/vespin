@@ -9,9 +9,34 @@
     animation-name: ui-glyph-slot-fade, ui-glyph-slot-check;
   }
 
+  :is(.ui-check-glyph, .ui-toast-glyph)[data-arrival="check"] {
+    animation:
+      ui-glyph-slot-fade var(--ui-duration-quick) var(--ui-motion-exit) backwards,
+      ui-glyph-slot-check var(--ui-duration-fast) var(--ui-spring-fast) backwards;
+  }
+
+  [data-arrival="check"] .lucide-check {
+    --ui-check-length: 24;
+  }
+
+  [data-arrival="check"] .lucide-circle-check {
+    --ui-check-length: 12;
+  }
+
+  [data-arrival="check"] :is(.lucide-check, .lucide-circle-check) > path {
+    stroke-dasharray: var(--ui-check-length);
+    animation: ui-check-draw var(--ui-duration-shape) var(--ui-motion-pane) var(--ui-duration-quick)
+      backwards;
+  }
+
   @media (prefers-reduced-motion: reduce) {
-    .ui-glyph-slot[data-arrival] {
+    .ui-glyph-slot[data-arrival],
+    :is(.ui-check-glyph, .ui-toast-glyph)[data-arrival="check"] {
       animation: ui-glyph-slot-fade var(--ui-duration-quick) var(--ui-motion-exit) backwards;
+    }
+
+    [data-arrival="check"] :is(.lucide-check, .lucide-circle-check) > path {
+      animation: none;
     }
   }
 
@@ -29,7 +54,13 @@
 
   @keyframes ui-glyph-slot-check {
     from {
-      transform: scale(0.3);
+      transform: scale(0.9);
+    }
+  }
+
+  @keyframes ui-check-draw {
+    from {
+      stroke-dashoffset: calc(-1 * var(--ui-check-length));
     }
   }
 }

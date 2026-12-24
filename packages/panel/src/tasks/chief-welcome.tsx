@@ -5,6 +5,7 @@ import { EVERY_WORKSPACE } from "@repo/host/app-state";
 import {
   BANNER_LOOK,
   CircleCheckIcon,
+  GLYPH_ARRIVAL,
   GLYPH_INK,
   GlyphSlot,
   LIST_ROW_TITLE_LINES,
@@ -15,6 +16,7 @@ import {
   NoticeCard,
   ProviderMark,
   STATUS_TONE,
+  useChanged,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -183,11 +185,11 @@ function AgentStep({
   );
 }
 
-function DoneStep({ title }: { title: string }): React.JSX.Element {
+function DoneStep({ title, arrived }: { title: string; arrived: boolean }): React.JSX.Element {
   return (
     <ListRow
       leading={
-        <GlyphSlot ink={GLYPH_INK.COMPLETE}>
+        <GlyphSlot ink={GLYPH_INK.COMPLETE} arrival={arrived ? GLYPH_ARRIVAL.CHECK : undefined}>
           <CircleCheckIcon />
         </GlyphSlot>
       }
@@ -206,16 +208,20 @@ function Checklist({
 }): React.JSX.Element {
   const { unpaid, models, mend, repositoryLeft, written } = start;
   const first = firstTaskAsk(start.repositories);
+  const agentDone = unpaid === undefined || models === undefined;
+  const agentArrived = useChanged(agentDone);
+  const githubArrived = useChanged(mend === undefined);
+  const writtenArrived = useChanged(written);
 
   return (
     <List label={CHIEF_START.SETUP_TITLE} variant={LIST_VARIANT.CARD}>
-      {unpaid === undefined || models === undefined ? (
-        <DoneStep title={CHIEF_START.AGENT} />
+      {agentDone ? (
+        <DoneStep title={CHIEF_START.AGENT} arrived={agentArrived} />
       ) : (
         <AgentStep models={models} unpaid={unpaid} />
       )}
       {repositoryLeft === false ? (
-        <DoneStep title={CHIEF_START.GITHUB} />
+        <DoneStep title={CHIEF_START.GITHUB} arrived={githubArrived} />
       ) : mend === undefined ? null : (
         <ListRow
           leading={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
@@ -227,7 +233,7 @@ function Checklist({
         />
       )}
       {written ? (
-        <DoneStep title={CHIEF_START.FIRST_TASK} />
+        <DoneStep title={CHIEF_START.FIRST_TASK} arrived={writtenArrived} />
       ) : (
         <ListRow
           leading={<EntityGlyph kind={ENTITY_KIND.PLAN} />}
