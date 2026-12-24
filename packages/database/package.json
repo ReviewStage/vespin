@@ -136,6 +136,7 @@
     "./models/origins": "./src/models/origins.js",
     "./models/manager-chat-messages": "./src/models/manager-chat-messages.js",
     "./models/inbox-message-versions": "./src/models/inbox-message-versions.js",
+    "./models/message-mirror": "./src/models/message-mirror.js",
     "./models/message-previews": "./src/models/message-previews.js",
     "./models/message-quotes": "./src/models/message-quotes.js",
     "./models/manager-chat-pins": "./src/models/manager-chat-pins.js",

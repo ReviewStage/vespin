@@ -15,6 +15,7 @@
     "build:site": "vite build --configLoader runner --ssr src/entry-server.tsx --outDir dist-server && tsx scripts/prerender.ts",
     "db:migrate": "tsx server/db/migrate.ts",
     "google-results:backfill": "tsx server/lapsed-google-results.ts",
+    "messages:backfill": "tsx server/message-mirror.ts",
     "demo:seed": "tsx server/demo-seed.ts",
     "dev": "vite --configLoader runner",
     "functions:rewrites": "tsx scripts/function-rewrites.ts --write",

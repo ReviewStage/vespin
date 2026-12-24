@@ -146,6 +146,8 @@ export * from "./manager-member.js";
 
 export * from "./memory.js";
 
+export * from "./message.js";
+
 export * from "./message-quote.js";
 
 export * from "./native-call-key.js";
