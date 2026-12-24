@@ -1,38 +1,30 @@
 @layer components {
   .ui-resize-edge {
+    --resize-edge-line: var(--ui-color-border);
+    --resize-edge-line-active: var(--ui-color-chip-edge-strong);
+    --resize-edge-grip: var(--ui-color-surface);
+    --resize-edge-grip-edge: color-mix(
+      in srgb,
+      var(--resize-edge-line) 70%,
+      var(--resize-edge-line-active)
+    );
     --resize-edge-reach: var(--ui-space-6);
-    --resize-edge-outset: calc(-1 * var(--resize-edge-reach) - 1px);
     --resize-edge-grip-breadth: var(--ui-space-8);
-    --resize-edge-grip-length: calc(var(--ui-space-24) + var(--ui-space-4));
+    --resize-edge-grip-length: calc(7 * var(--ui-space-4));
 
     position: absolute;
     z-index: 2;
     top: 0;
     bottom: 0;
     box-sizing: border-box;
-    width: calc(2 * var(--resize-edge-reach) + 1px);
-    padding: 0 var(--resize-edge-reach);
-    border-radius: var(--ui-space-4);
-    background-clip: content-box;
+    width: 0;
+    border: 0 solid var(--resize-edge-line);
+    border-inline-start-width: 1px;
     cursor: col-resize;
-    touch-action: none;
     outline: none;
-    transition: background-color var(--ui-duration-quick) var(--ui-motion-exit);
-  }
-
-  .ui-resize-edge::after {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: var(--resize-edge-grip-breadth);
-    height: var(--resize-edge-grip-length);
-    border-radius: var(--ui-radius-full);
-    background: var(--ui-color-surface);
-    box-shadow:
-      0 0 0 1px var(--ui-color-border-strong),
-      0 1px 2px var(--ui-color-shadow-soft);
-    content: "";
-    transform: translate(-50%, -50%);
+    touch-action: none;
+    transition: border-color var(--ui-duration-quick) ease;
+    user-select: none;
   }
 
   [data-ui-profile="desktop"] .ui-resize-edge {
@@ -40,50 +32,88 @@
   }
 
   .ui-resize-edge[data-side="left"] {
-    left: var(--resize-edge-outset);
+    left: -1px;
   }
 
   .ui-resize-edge[data-side="right"] {
-    right: var(--resize-edge-outset);
+    right: -1px;
   }
 
   .ui-resize-edge[data-side="top"] {
-    top: var(--resize-edge-outset);
+    top: -1px;
     right: 0;
     bottom: auto;
     left: 0;
     width: auto;
-    height: calc(2 * var(--resize-edge-reach) + 1px);
-    padding: var(--resize-edge-reach) 0;
+    height: 0;
+    border-width: 1px 0 0;
     cursor: row-resize;
   }
 
+  .ui-resize-edge::after {
+    position: absolute;
+    top: 0;
+    right: calc(-1 * var(--resize-edge-reach));
+    bottom: 0;
+    left: calc(-1 * var(--resize-edge-reach));
+    border-radius: var(--ui-space-4);
+    content: "";
+  }
+
   .ui-resize-edge[data-side="top"]::after {
-    width: var(--resize-edge-grip-length);
-    height: var(--resize-edge-grip-breadth);
+    top: calc(-1 * var(--resize-edge-reach));
+    right: 0;
+    bottom: calc(-1 * var(--resize-edge-reach));
+    left: 0;
   }
 
-  @media (hover: hover) {
-    .ui-resize-edge:hover {
-      background-color: var(--ui-color-border-strong);
-      transition-delay: var(--ui-duration-quick);
-    }
+  .ui-resize-edge:hover {
+    border-color: var(--resize-edge-line-active);
+    transition-delay: var(--ui-duration-quick);
   }
 
-  .ui-resize-edge:is(:active, :focus-visible) {
-    background-color: var(--ui-color-border-strong);
+  .ui-resize-edge:is([data-dragging], :focus-visible) {
+    border-color: var(--resize-edge-line-active);
     transition-delay: 0s;
   }
 
-  .ui-resize-edge:focus-visible {
+  .ui-resize-edge:focus-visible::after {
     outline: var(--ui-focus-ring-width) solid var(--ui-color-focus-ring);
     outline-offset: var(--ui-focus-ring-inset);
   }
 
+  .ui-resize-edge-grip {
+    position: absolute;
+    z-index: 1;
+    top: 50%;
+    left: 50%;
+    width: var(--resize-edge-grip-breadth);
+    height: var(--resize-edge-grip-length);
+    border-radius: var(--ui-radius-full);
+    background: var(--resize-edge-grip);
+    box-shadow:
+      0 0 0 1px var(--resize-edge-grip-edge),
+      0 1px 2px var(--ui-color-shadow-soft);
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+  }
+
+  .ui-resize-edge[data-side="top"] > .ui-resize-edge-grip {
+    width: var(--resize-edge-grip-length);
+    height: var(--resize-edge-grip-breadth);
+  }
+
   @media (pointer: coarse) {
     .ui-resize-edge {
+      --resize-edge-reach: var(--ui-space-12);
       --resize-edge-grip-breadth: var(--ui-space-10);
-      --resize-edge-grip-length: calc(var(--ui-space-32) + var(--ui-space-4));
+      --resize-edge-grip-length: calc(3 * var(--ui-space-12));
+    }
+  }
+
+  @media (forced-colors: active) {
+    .ui-resize-edge {
+      border-color: CanvasText;
     }
   }
 }

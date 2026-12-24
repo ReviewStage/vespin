@@ -302,11 +302,11 @@
   > .ui-resize-edge {
   z-index: calc(var(--ui-z-menu) - 1);
   top: 0;
-  left: calc(-1 * var(--resize-edge-reach));
+  left: 0;
 }
 
 .desktop-sidebar > .ui-resize-edge {
-  right: calc(-1 * var(--resize-edge-reach));
+  right: 0;
 }
 
 :where(:root):not([data-ui-room="narrow"])

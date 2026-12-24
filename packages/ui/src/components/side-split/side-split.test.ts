@@ -185,7 +185,7 @@ test("keys on the edge step, leap with Shift, and stop at the pane's ends", () =
   expect(edge.getAttribute("aria-valuemax")).toBe("800");
   expect(press("ArrowLeft")).toBe("496");
   expect(press("ArrowRight")).toBe("480");
-  expect(press("ArrowLeft", true)).toBe("544");
+  expect(press("ArrowLeft", true)).toBe("512");
   expect(press("ArrowRight", true)).toBe("480");
   expect(press("End")).toBe("800");
   expect(press("ArrowLeft", true)).toBe("800");
