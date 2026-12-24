@@ -1,6 +1,6 @@
 import { Predicate } from "effect";
 import type { ComponentPropsWithRef, ReactNode, Ref, RefObject } from "react";
-import { useId, useImperativeHandle, useLayoutEffect, useRef } from "react";
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef } from "react";
 import { cn } from "../../cn.js";
 import { CheckIcon, ChevronRightIcon } from "../../icons/lucide-glyphs.js";
 import { offsetWithin } from "../../offset-within.js";
@@ -366,14 +366,7 @@ export function ComboboxList({
     if (option !== undefined) onChoose(index, option);
   };
 
-  const pointed = useRef(false);
-  useLayoutEffect(() => {
-    if (pointed.current) {
-      pointed.current = false;
-
-      return;
-    }
-
+  const showActive = () => {
     const box = list.current;
     const row = at < 0 ? null : document.getElementById(comboboxOptionId(listId, at));
 
@@ -396,7 +389,22 @@ export function ComboboxList({
     const bottom = rowTop + row.offsetHeight - box.clientHeight;
 
     if (bottom > box.scrollTop) box.scrollTop = bottom;
+  };
+
+  const latestShowActive = useRef(showActive);
+  latestShowActive.current = showActive;
+  const pointed = useRef(false);
+  useLayoutEffect(() => {
+    if (pointed.current) pointed.current = false;
+    else latestShowActive.current();
   });
+  useEffect(() => {
+    if (list.current === null) return undefined;
+    const sized = new ResizeObserver(() => latestShowActive.current());
+    sized.observe(list.current);
+
+    return () => sized.disconnect();
+  }, []);
 
   let offset = 0;
 

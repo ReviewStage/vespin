@@ -283,6 +283,32 @@ test("the list scrolls itself to keep the active option in view as the keys move
   assert.equal(list.scrollTop, 0, "the first option brings its group's heading in with it");
 });
 
+test("a list cut short after it opened, as by a low window, brings the active option back into view", () => {
+  const resized: ((entries: readonly ResizeObserverEntry[]) => void)[] = [];
+  vi.stubGlobal(
+    "ResizeObserver",
+    class extends StandInResizeObserver {
+      constructor(heard: (entries: readonly ResizeObserverEntry[]) => void) {
+        super();
+        resized.push(heard);
+      }
+    },
+  );
+  const { field } = mount();
+  type(field(), "a");
+  press(field(), { key: "ArrowDown" });
+  const list = document.querySelector<HTMLElement>('[role="listbox"]') ?? assert.fail("the list");
+  const active = list.querySelector<HTMLElement>('[aria-selected="true"]') ?? assert.fail("active");
+  layOut(active, { offsetParent: list, offsetTop: 32, offsetHeight: 32 });
+  layOut(list, { clientHeight: 40 });
+
+  act(() => {
+    for (const heard of resized) heard([]);
+  });
+
+  assert.equal(list.scrollTop, 24);
+});
+
 test("the highlight glides to the active option from where the last one was seen", () => {
   const { field } = mount();
   type(field(), "a");
