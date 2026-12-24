@@ -1048,14 +1048,14 @@
   }
 
   .ui-landing-overload-workspace {
-    box-sizing: border-box;
     margin-block: auto;
     height: 420px;
     overflow: hidden;
-    border: 1px solid var(--ui-color-border);
     border-radius: var(--ui-display-window-radius);
     background: var(--ui-color-sidebar);
-    box-shadow: 0 40px 120px -20px var(--ui-color-shadow-deep);
+    box-shadow:
+      0 0 0 1px var(--ui-color-border),
+      0 40px 120px -20px var(--ui-color-shadow-deep);
     opacity: 0;
     transform: scale(0.92);
     transition-duration: var(--ui-duration-fast);
@@ -1070,7 +1070,7 @@
 
   .ui-landing-overload-screen {
     width: 860px;
-    height: calc(418px / var(--ui-landing-fit, 1));
+    height: calc(420px / var(--ui-landing-fit, 1));
     transform: scale(var(--ui-landing-fit, 1));
     transform-origin: 0 0;
   }
@@ -1542,7 +1542,7 @@
 
     .ui-landing-overload-screen {
       --ui-landing-overload-scale: min(1, var(--ui-landing-fit, 1) * 2.7);
-      height: calc(522px / var(--ui-landing-overload-scale));
+      height: calc(524px / var(--ui-landing-overload-scale));
       transform: scale(var(--ui-landing-overload-scale));
     }
 
