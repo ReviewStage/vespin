@@ -7,13 +7,15 @@ import { runModeFor } from "@repo/host";
 import { AgentNoticeDoors } from "@repo/host/agent-notices";
 import { AppStateStore, initialAppState } from "@repo/host/client";
 import { appSettingsWire, settingsView } from "@repo/settings/testing";
-import { Duration, Effect, Stream } from "effect";
+import { Deferred, Duration, Effect, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { expect, vi } from "vitest";
+import { beforeAll, expect, vi } from "vitest";
 import { linkTabNotices, webNoticeDoors } from "../src/app/web-notices";
 
 const READER = "reader";
 const DUE_IN = Duration.minutes(1);
+
+beforeAll(() => import("@repo/features/markdown-plain-text"));
 
 const DUE_ROW: LaterLiveRow = {
   id: "due",
@@ -72,6 +74,7 @@ const signedInTab = Effect.map(
 it.effect("a hidden tab posts a browser notification as a Later reminder comes due", (t) =>
   Effect.gen(function* () {
     const posted: { title: string; body: string | undefined }[] = [];
+    const notified = yield* Deferred.make<void>();
 
     class PostedNotification extends EventTarget {
       static readonly permission = "granted";
@@ -79,6 +82,7 @@ it.effect("a hidden tab posts a browser notification as a Later reminder comes d
       constructor(title: string, options?: NotificationOptions) {
         super();
         posted.push({ title, body: options?.body });
+        Deferred.doneUnsafe(notified, Effect.void);
       }
     }
 
@@ -109,10 +113,7 @@ it.effect("a hidden tab posts a browser notification as a Later reminder comes d
     expect(posted).toEqual([]);
 
     yield* TestClock.adjust(DUE_IN);
-    yield* Effect.promise(() =>
-      vi.waitFor(() =>
-        expect(posted).toEqual([{ title: "Reminder", body: "Check the build again" }]),
-      ),
-    );
+    yield* Deferred.await(notified);
+    expect(posted).toEqual([{ title: "Reminder", body: "Check the build again" }]);
   }),
 );
