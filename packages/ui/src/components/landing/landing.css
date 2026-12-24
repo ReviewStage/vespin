@@ -1123,6 +1123,178 @@
     height: var(--ui-landing-key-mark);
   }
 
+  .ui-landing-stage[data-scene="workspace"] .ui-landing-field {
+    color: var(--ui-color-text-muted);
+  }
+
+  .ui-landing-shared {
+    --ui-landing-shared-row: 64px;
+    --ui-landing-shared-pitch: 86px;
+    --ui-landing-shared-step: 28px;
+
+    container: landing-shared / inline-size;
+    color: var(--ui-color-text);
+    font-family: var(--ui-font-sans);
+    filter: grayscale(1);
+  }
+
+  .ui-landing-shared-head,
+  .ui-landing-shared-task,
+  .ui-landing-shared-invited {
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    height: var(--ui-landing-shared-row);
+    padding-inline: var(--ui-space-20);
+  }
+
+  .ui-landing-shared-head,
+  .ui-landing-shared-task {
+    gap: var(--ui-space-12);
+    border-bottom: 1px solid var(--ui-color-border);
+  }
+
+  .ui-landing-shared-head {
+    height: 80px;
+  }
+
+  .ui-landing-shared-task-words {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .ui-landing-shared-faces {
+    display: flex;
+    transform: translateX(calc(var(--ui-landing-shared-waiting) * var(--ui-landing-shared-step)));
+    transition: transform var(--ui-duration-shape) var(--ui-motion-pane);
+  }
+
+  .ui-landing-shared-face {
+    display: flex;
+    isolation: isolate;
+    border-radius: var(--ui-radius-full);
+    box-shadow: 0 0 0 2px var(--ui-color-ground);
+    opacity: 0;
+    transform: translateX(calc(-1 * var(--ui-space-12)));
+  }
+
+  .ui-landing-shared-face + .ui-landing-shared-face {
+    margin-left: calc(var(--ui-landing-shared-step) - var(--ui-space-32));
+  }
+
+  .ui-landing-shared-face[data-joined] {
+    opacity: 1;
+    transform: none;
+    transition-property: opacity, transform;
+    transition-duration: var(--ui-duration-shape);
+    transition-timing-function: var(--ui-motion-pane);
+  }
+
+  .ui-landing-shared-tasks {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .ui-landing-shared-seat {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: flex-end;
+    width: 100px;
+  }
+
+  .ui-landing-shared-chip,
+  .ui-landing-shared-invite {
+    display: flex;
+    width: max-content;
+  }
+
+  .ui-landing-shared-chip {
+    position: absolute;
+    right: 0;
+    z-index: 1;
+    visibility: hidden;
+    transform: translate(
+      calc((1 - var(--ui-landing-shared-place)) * var(--ui-landing-shared-pitch)),
+      calc((4 - var(--ui-landing-shared-place)) * var(--ui-landing-shared-row))
+    );
+  }
+
+  .ui-landing-shared-chip[data-joined] {
+    visibility: visible;
+    transform: none;
+    transition: transform var(--ui-duration-showcase) var(--ui-motion-pane);
+  }
+
+  .ui-landing-shared-invited {
+    justify-content: space-between;
+  }
+
+  .ui-landing-shared-invites {
+    position: relative;
+    z-index: 0;
+    display: flex;
+    align-items: center;
+  }
+
+  .ui-landing-shared-invite {
+    position: absolute;
+    right: 0;
+  }
+
+  .ui-landing-shared-invite:nth-child(1) {
+    z-index: 1;
+  }
+
+  .ui-landing-shared-invite:nth-child(2) {
+    right: var(--ui-landing-shared-pitch);
+  }
+
+  .ui-landing-shared-invite:nth-child(3) {
+    right: calc(2 * var(--ui-landing-shared-pitch));
+    z-index: -1;
+  }
+
+  .ui-landing-shared-invite[data-joined] {
+    visibility: hidden;
+  }
+
+  @container landing-shared (width < 420px) {
+    .ui-landing-shared > .ui-landing-card {
+      --ui-landing-shared-pitch: 27px;
+    }
+
+    .ui-landing-shared-head,
+    .ui-landing-shared-task,
+    .ui-landing-shared-invited {
+      padding-inline: var(--ui-space-12);
+    }
+  }
+
+  @container landing-shared (width < 290px) {
+    .ui-landing-shared > .ui-landing-card {
+      --ui-landing-shared-step: 23px;
+    }
+
+    .ui-landing-shared-seat {
+      width: 40px;
+    }
+
+    .ui-landing-shared .ui-chip-name {
+      display: none;
+    }
+  }
+
+  @container landing-shared (width < 250px) {
+    .ui-landing-shared-mark {
+      display: none;
+    }
+  }
+
   .ui-landing-manager-head {
     container: landing-manager-head / inline-size;
     display: flex;

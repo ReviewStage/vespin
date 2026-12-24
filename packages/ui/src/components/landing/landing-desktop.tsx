@@ -179,6 +179,10 @@ export function useLandingMember(): LandingPerson {
   return useContext(LandingCastContext).member;
 }
 
+export function useLandingTeammate(): LandingPerson {
+  return useContext(LandingCastContext).teammate;
+}
+
 export function WorkspaceFace({ size }: { size: AvatarSize }): React.JSX.Element {
   return (
     <Avatar

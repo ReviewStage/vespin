@@ -76,6 +76,11 @@ function Landing(): React.JSX.Element {
         scene={LANDING_SCENE.INBOX}
       />
       <LandingSection
+        title="Bring your whole team."
+        lead="Invite people by email to share your tasks. Open a teammate's agent to follow its work, or fork it."
+        scene={LANDING_SCENE.WORKSPACE}
+      />
+      <LandingSection
         title="Bring your own subscriptions and keys."
         lead="Run agents on your Claude, Codex, or Google AI plan, or bring your own API keys."
         scene={LANDING_SCENE.KEYS}
