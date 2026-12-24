@@ -1,0 +1,134 @@
+import type { FlashListRef } from "@shopify/flash-list";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import type { ScrollViewInstance } from "react-native";
+import {
+  nextIntent,
+  openedIntent,
+  SCROLL_EVENT,
+  SCROLL_INTENT,
+  type ScrollEvent,
+} from "./transcript-scroll-model.js";
+
+export const REVEAL_POSITION = 0.35;
+
+export function useTranscriptScroll<Item>({
+  list,
+  keys,
+  opensAtEnd,
+  reduceMotion,
+}: {
+  readonly list: RefObject<FlashListRef<Item> | null>;
+  readonly keys: readonly string[];
+  readonly opensAtEnd: boolean;
+  readonly reduceMotion: boolean;
+}) {
+  const intent = useRef(openedIntent(opensAtEnd));
+  const [followsEnd, setFollowsEnd] = useState(opensAtEnd);
+  const scrolledTo = useRef(0);
+  const keysNow = useRef(keys);
+
+  const intend = useCallback((event: ScrollEvent) => {
+    intent.current = nextIntent(intent.current, event);
+    setFollowsEnd(intent.current.kind === SCROLL_INTENT.FOLLOW_END);
+  }, []);
+
+  useEffect(() => {
+    keysNow.current = keys;
+    intend({ kind: SCROLL_EVENT.ROWS_CHANGED, keys });
+  }, [keys, intend]);
+
+  const isFollowingEnd = useCallback(() => intent.current.kind === SCROLL_INTENT.FOLLOW_END, []);
+
+  const holdEnd = useCallback(() => {
+    if (!isFollowingEnd()) return;
+    // SAFETY: FlashList's native scroll ref is the mounted React Native ScrollView's instance (`CompatScroller` names its component type).
+    const scroller = list.current?.getNativeScrollRef() as ScrollViewInstance | null | undefined;
+
+    scroller?.scrollToEnd({ animated: false });
+  }, [list, isFollowingEnd]);
+
+  const rowTop = useCallback(
+    (key: string) => {
+      const index = keysNow.current.indexOf(key);
+      const layout = index < 0 ? undefined : list.current?.getLayout(index);
+      const first = list.current?.getFirstItemOffset();
+
+      return layout === undefined || first === undefined ? undefined : layout.y + first;
+    },
+    [list],
+  );
+
+  const revealedAt = useCallback(
+    (key: string) => {
+      const index = keysNow.current.indexOf(key);
+      const height = index < 0 ? undefined : list.current?.getLayout(index)?.height;
+      const windowHeight = list.current?.getWindowSize().height;
+
+      return height === undefined || windowHeight === undefined
+        ? undefined
+        : (windowHeight - height) * REVEAL_POSITION;
+    },
+    [list],
+  );
+
+  const keepRowAt = useCallback(
+    (key: string, at: number | undefined) => {
+      const top = rowTop(key);
+
+      if (top === undefined || at === undefined) return;
+      list.current?.scrollToOffset({ offset: top - at, animated: false });
+    },
+    [list, rowTop],
+  );
+
+  const keepPlace = useCallback(() => {
+    const now = intent.current;
+
+    switch (now.kind) {
+      case SCROLL_INTENT.FOLLOW_END:
+        holdEnd();
+
+        return;
+      case SCROLL_INTENT.HOLD_ROW:
+        keepRowAt(now.key, now.at);
+
+        return;
+      case SCROLL_INTENT.REVEAL:
+        keepRowAt(now.key, revealedAt(now.key));
+
+        return;
+      case SCROLL_INTENT.FREE:
+        return;
+    }
+  }, [holdEnd, keepRowAt, revealedAt]);
+
+  const holdRow = useCallback(
+    (key: string) => {
+      const top = rowTop(key);
+
+      intend({
+        kind: SCROLL_EVENT.ROW_HELD,
+        key,
+        at: top === undefined ? undefined : top - scrolledTo.current,
+      });
+    },
+    [intend, rowTop],
+  );
+
+  const toLatest = useCallback(() => {
+    intend({ kind: SCROLL_EVENT.TO_LATEST });
+    list.current?.scrollToEnd({ animated: !reduceMotion });
+  }, [intend, list, reduceMotion]);
+
+  return {
+    followsEnd,
+    isFollowingEnd,
+    scrolledTo,
+    intend,
+    holdEnd,
+    holdRow,
+    keepPlace,
+    rowTop,
+    toLatest,
+  };
+}
