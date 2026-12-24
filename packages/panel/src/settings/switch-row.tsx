@@ -2,6 +2,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
   SavedTick,
+  SETTINGS_ROW_ALIGN,
   SettingsRow,
   type SettingsRowDensity,
   type SettingsRowIndent,
@@ -60,6 +61,7 @@ export function SwitchRow({
       error={replayMaskedError(refusalShown(write?.refusal, FAILURE_SURFACE.SETTING_WRITE))}
       density={density}
       indent={indent}
+      align={detail === undefined ? SETTINGS_ROW_ALIGN.CENTER : SETTINGS_ROW_ALIGN.FIRST_LINE}
       leading={leading}
       labelsControl
     >
