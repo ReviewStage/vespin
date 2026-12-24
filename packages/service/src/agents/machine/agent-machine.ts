@@ -211,6 +211,41 @@ export interface HomeFile {
   readonly contents: Redacted.Redacted<string> | undefined;
 }
 
+export interface SessionMachine {
+  readonly diffCheckout: (
+    range: CheckoutDiffRange,
+  ) => Effect.Effect<
+    CheckoutDiffOutcome,
+    SandboxError | LaunchRefused,
+    DatabaseServices | AgentSandbox
+  >;
+  readonly readFile: (
+    path: string,
+    bound: number,
+  ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
+  readonly checkoutPath: Effect.Effect<string, SandboxError | LaunchRefused>;
+  readonly writeFile: (file: {
+    readonly name: string;
+    readonly contents: Uint8Array;
+  }) => Effect.Effect<string, SandboxError | LaunchRefused>;
+  readonly selfUpload: Effect.Effect<SelfUpload | undefined, SandboxError | LaunchRefused>;
+  readonly renderRecordingGif: (options: {
+    readonly bytes: Uint8Array;
+    readonly extension: string;
+    readonly marks: readonly RecordingMark[];
+  }) => Effect.Effect<Uint8Array | undefined, SandboxError>;
+  readonly renderComparison: (options: {
+    readonly beforeBytes: Uint8Array;
+    readonly beforeExtension: string;
+    readonly beforeMarks: readonly RecordingMark[];
+    readonly afterBytes: Uint8Array;
+    readonly afterExtension: string;
+    readonly afterMarks: readonly RecordingMark[];
+    readonly beforeLabel?: string | undefined;
+    readonly afterLabel?: string | undefined;
+  }) => Effect.Effect<RenderedComparison | undefined, SandboxError>;
+}
+
 export interface AgentMachineService {
   readonly layout: (
     agent: Agent,
@@ -286,53 +321,12 @@ export interface AgentMachineService {
     text: string,
   ) => Effect.Effect<void, SandboxError | LaunchRefused>;
   readonly wrote: (handle: RunnerHandle, text: string) => Effect.Effect<boolean, SandboxError>;
-  readonly diffCheckout: (
-    session: string,
-    range: CheckoutDiffRange,
-  ) => Effect.Effect<
-    CheckoutDiffOutcome,
-    SandboxError | LaunchRefused,
-    DatabaseServices | AgentSandbox
-  >;
   readonly runnerExit: (
     handle: RunnerHandle,
     within?: Duration.Duration,
   ) => Effect.Effect<CommandExit, SandboxError>;
   readonly kill: (handle: RunnerHandle) => Effect.Effect<void, SandboxError>;
-  readonly readFile: (
-    session: string,
-    path: string,
-    bound: number,
-  ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
-  readonly checkoutPath: (session: string) => Effect.Effect<string, SandboxError | LaunchRefused>;
-  readonly writeFile: (
-    session: string,
-    file: { readonly name: string; readonly contents: Uint8Array },
-  ) => Effect.Effect<string, SandboxError | LaunchRefused>;
-  readonly selfUpload: (
-    session: string,
-  ) => Effect.Effect<SelfUpload | undefined, SandboxError | LaunchRefused>;
-  readonly renderRecordingGif: (
-    session: string,
-    options: {
-      readonly bytes: Uint8Array;
-      readonly extension: string;
-      readonly marks: readonly RecordingMark[];
-    },
-  ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
-  readonly renderComparison: (
-    session: string,
-    options: {
-      readonly beforeBytes: Uint8Array;
-      readonly beforeExtension: string;
-      readonly beforeMarks: readonly RecordingMark[];
-      readonly afterBytes: Uint8Array;
-      readonly afterExtension: string;
-      readonly afterMarks: readonly RecordingMark[];
-      readonly beforeLabel?: string | undefined;
-      readonly afterLabel?: string | undefined;
-    },
-  ) => Effect.Effect<RenderedComparison | undefined, SandboxError>;
+  readonly onSession: (session: string) => Effect.Effect<SessionMachine, SandboxError>;
 }
 
 export interface RenderedComparison {
@@ -345,7 +339,7 @@ export const PHONE_COPY = {
   AUDIO: "audio",
 } as const;
 
-export type PhoneCopyKind = (typeof PHONE_COPY)[keyof typeof PHONE_COPY];
+type PhoneCopyKind = (typeof PHONE_COPY)[keyof typeof PHONE_COPY];
 
 export interface SelfUpload {
   readonly probe: (

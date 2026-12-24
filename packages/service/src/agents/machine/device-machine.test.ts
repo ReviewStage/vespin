@@ -205,7 +205,7 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
       () =>
         Effect.gen(function* () {
           const { userId, deviceId, session } = yield* openLocalAgent();
-          const machine = yield* deviceMachine;
+          const machine = yield* (yield* deviceMachine).onSession(session);
           const path = "/Users/dev/.vespin/agents/screenshot.png";
           const head = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -214,7 +214,7 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
             headers: { "x-content-type": "image/png", "x-allow-overwrite": "0" },
           };
 
-          assert.equal(yield* machine.selfUpload(session), undefined);
+          assert.equal(yield* machine.selfUpload, undefined);
           assert.deepEqual(yield* deviceAgentRequestsWaiting(userId, deviceId), []);
 
           yield* registerDevice(userId, {
@@ -223,7 +223,7 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
             ...DEVICE_LAYOUT,
             capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN, DEVICE_CAPABILITY.UPLOAD_FILE],
           });
-          const upload = yield* machine.selfUpload(session);
+          const upload = yield* machine.selfUpload;
           assert.ok(upload !== undefined, "a host that takes uploads puts the file itself");
 
           const probing = yield* Effect.forkChild(upload.probe(path, 12));

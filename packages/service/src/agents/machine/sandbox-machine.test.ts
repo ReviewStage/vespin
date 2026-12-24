@@ -256,7 +256,9 @@ const homeWriting = (t: Parameters<typeof temporaryDirectory>[0]) =>
           ]),
         ),
       attach: (name: string, contents: Uint8Array) =>
-        Effect.result(lifecycle.writeFile(session, { name, contents })),
+        Effect.result(
+          Effect.flatMap(lifecycle.onSession(session), (on) => on.writeFile({ name, contents })),
+        ),
     };
   });
 
@@ -700,24 +702,24 @@ it.effect(
 
     return Effect.gen(function* () {
       const { sandboxes, session, context } = yield* forkStanding(undefined);
-      const lifecycle = sandboxLifecycle(context);
+      const machine = yield* sandboxLifecycle(context).onSession(session);
       const pdf = new TextEncoder().encode("%PDF-1.7 attachment");
       const clip = new TextEncoder().encode("webm-bytes");
 
-      const writtenPath = yield* lifecycle.writeFile(session, {
+      const writtenPath = yield* machine.writeFile({
         name: "description/att-1.pdf",
         contents: pdf,
       });
 
       expect(writtenPath).toBe("/workspace/.agent/attachments/description/att-1.pdf");
 
-      yield* lifecycle.renderRecordingGif(session, {
+      yield* machine.renderRecordingGif({
         bytes: clip,
         extension: "webm",
         marks: [],
       });
 
-      yield* lifecycle.renderComparison(session, {
+      yield* machine.renderComparison({
         beforeBytes: clip,
         beforeExtension: "webm",
         beforeMarks: [],
@@ -778,18 +780,18 @@ it.effect(
             : undefined,
       });
 
-      const lifecycle = sandboxLifecycle(context);
+      const machine = yield* sandboxLifecycle(context).onSession(session);
       const pdf = new TextEncoder().encode("%PDF-1.7 fallback");
       const clip = new TextEncoder().encode("webm-fallback");
 
-      const writtenPath = yield* lifecycle.writeFile(session, {
+      const writtenPath = yield* machine.writeFile({
         name: "description/att-fallback.pdf",
         contents: pdf,
       });
 
       expect(writtenPath).toBe("/workspace/.agent/attachments/description/att-fallback.pdf");
 
-      yield* lifecycle.renderRecordingGif(session, {
+      yield* machine.renderRecordingGif({
         bytes: clip,
         extension: "webm",
         marks: [],

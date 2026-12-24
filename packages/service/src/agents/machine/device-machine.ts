@@ -771,13 +771,16 @@ function deviceMachineOver(ctx: DeviceMachineContext): DeviceMachineService {
     wrote: (handle, text) => wroteLine(ctx, handle, text),
     runnerExit: (handle, within) => runnerExit(ctx, handle, within),
     kill: (handle) => killRunner(ctx, handle),
-    readFile: (session, path, bound) => readFile(ctx, session, path, bound),
-    checkoutPath: (session) => checkoutPathOf(ctx, session),
-    writeFile: (session, file) => writeFile(ctx, session, file),
-    diffCheckout: (session, range) => diffCheckout(ctx, session, range),
-    renderRecordingGif: () => Effect.succeed(undefined),
-    renderComparison: () => Effect.succeed(undefined),
-    selfUpload: (session) => selfUpload(ctx, session),
+    onSession: (session) =>
+      Effect.succeed({
+        readFile: (path, bound) => readFile(ctx, session, path, bound),
+        checkoutPath: checkoutPathOf(ctx, session),
+        writeFile: (file) => writeFile(ctx, session, file),
+        diffCheckout: (range) => diffCheckout(ctx, session, range),
+        renderRecordingGif: () => Effect.succeed(undefined),
+        renderComparison: () => Effect.succeed(undefined),
+        selfUpload: selfUpload(ctx, session),
+      }),
   };
 }
 
