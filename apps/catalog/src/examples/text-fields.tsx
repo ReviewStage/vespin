@@ -57,6 +57,7 @@ function PercentHeld(): React.JSX.Element {
       label="Stop at"
       min={1}
       max={100}
+      step={10}
       unit="%"
       value={percent}
       onValueChange={setPercent}

@@ -131,6 +131,7 @@ export function useStopAt(plan: SubscriptionKeySummary): StopAt {
                 aria-invalid={control["aria-invalid"]}
                 min={PLAN_STOP_AT.MIN_PERCENT}
                 max={PLAN_STOP_AT.MAX_PERCENT}
+                step={10}
                 unit="%"
                 value={percent}
                 disabled={form.settling}

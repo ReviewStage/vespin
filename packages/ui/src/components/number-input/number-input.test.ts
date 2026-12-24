@@ -15,7 +15,7 @@ let root: Root;
 
 let taken: (number | null)[];
 
-function StopAt(): React.JSX.Element {
+function StopAt({ step = 1 }: { step?: number }): React.JSX.Element {
   const [percent, setPercent] = useState<number | null>(80);
 
   return createElement(NumberInput, {
@@ -27,6 +27,7 @@ function StopAt(): React.JSX.Element {
     },
     min: 1,
     max: 100,
+    step,
     unit: "%",
   });
 }
@@ -85,6 +86,21 @@ test("the arrows step by one, Page Up and Page Down by ten, and Home and End rea
       "End",
     ].map(press),
   ).toEqual(["81", "80", "70", "80", "90", "100", "100", "1", "1", "100"]);
+});
+
+test("a step of ten lands on multiples of ten between the bounds", () => {
+  act(() => root.render(createElement(StopAt, { step: 10 })));
+
+  expect(["ArrowUp", "ArrowUp", "ArrowDown", "Home", "ArrowUp", "ArrowDown"].map(press)).toEqual([
+    "90",
+    "100",
+    "90",
+    "1",
+    "10",
+    "1",
+  ]);
+  type("63");
+  expect(press("ArrowUp")).toBe("70");
 });
 
 test("a typed value steps from what was typed", () => {

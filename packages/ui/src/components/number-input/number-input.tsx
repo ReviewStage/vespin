@@ -148,18 +148,15 @@ export function NumberInput({
     if (disabled || readOnly) return;
     const typed = draft !== null ? read(draft) : num;
     const base = typed !== null && Number.isFinite(typed) ? typed : null;
-    const origin = Number.isFinite(lo) ? lo : 0;
     let next: number;
 
     if (base === null) next = clamp(Number.isFinite(lo) ? lo : 0);
     else if (by !== stepSize)
-      next = clamp(
-        round(origin + Math.round((base + dir * by - origin) / stepSize) * stepSize, stepSize),
-      );
+      next = clamp(round(Math.round((base + dir * by) / stepSize) * stepSize, stepSize));
     else {
-      const k = (base - origin) / by;
+      const k = base / by;
       const snapped = dir > 0 ? Math.floor(k + 1e-9) + 1 : Math.ceil(k - 1e-9) - 1;
-      next = clamp(round(origin + snapped * by, by));
+      next = clamp(round(snapped * by, by));
     }
 
     setDraft(null);

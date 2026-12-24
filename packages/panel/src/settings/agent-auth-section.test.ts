@@ -563,6 +563,11 @@ test("a Codex plan takes a usage cap from its menu, and Enter saves the one type
   );
 
   act(() => {
+    stopAt.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+  });
+  expect(stopAt.value).toBe("90");
+
+  act(() => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(stopAt, "63");
     stopAt.dispatchEvent(new Event("input", { bubbles: true }));
   });
