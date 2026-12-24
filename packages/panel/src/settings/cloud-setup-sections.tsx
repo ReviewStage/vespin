@@ -80,7 +80,7 @@ import { useConfirmAct } from "../confirm-act.js";
 import { SectionIconWell, sectionGlyph } from "../desktop/section-icon-picker.js";
 import { useRowDrag } from "../desktop/use-row-drag.js";
 import { confirmFailure, refusalShown } from "../failure-report.js";
-import { sandboxSetupHeldQuery, sandboxSetupRetryMutation, useHeld } from "../live-reads.js";
+import { sandboxSetupHeldQuery, useLiveRead } from "../live-reads.js";
 import { renameWrite } from "../rename-write.js";
 import { useRepositoryMenu } from "../tasks/repository-chip.js";
 import { useRepositoriesIn } from "../tasks/task-repository-menus.js";
@@ -1136,14 +1136,13 @@ interface SandboxSetupRead {
 }
 
 function useSandboxSetup(workspaceId: string): SandboxSetupRead {
-  const held = useHeld(sandboxSetupHeldQuery(workspaceId));
-  const { mutate: retryHeld } = useMutation(sandboxSetupRetryMutation());
+  const { held, retry } = useLiveRead(sandboxSetupHeldQuery(workspaceId));
 
   return {
     answer: heldValue(held),
     failed: held.standing === HELD_STANDING.NEVER_FAILED,
     error: held,
-    retry: () => retryHeld({ workspaceId }),
+    retry,
   };
 }
 

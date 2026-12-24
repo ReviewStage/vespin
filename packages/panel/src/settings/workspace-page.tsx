@@ -25,6 +25,7 @@ import {
   workspaceSlugProblemOf,
 } from "@repo/features/workspace-wire";
 import { ACT_KIND, WORKSPACE_SLUG_REFUSAL } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import { SETTINGS_SECTION, type SettingsSubPage } from "@repo/settings/settings-views";
 import {
@@ -89,10 +90,9 @@ import { TILE_SIZE, useWorkspaceTileUrl, WorkspaceTile } from "../desktop/worksp
 import { confirmFailure, refusedShown } from "../failure-report.js";
 import {
   automationsQuery,
+  useLiveRead,
   workspaceInvitationsQuery,
-  workspaceInvitationsRetryMutation,
   workspaceMembersQuery,
-  workspaceMembersRetryMutation,
 } from "../live-reads.js";
 import { memberRows } from "../member-rows.js";
 import { useOpenPerson } from "../person-door.js";
@@ -189,17 +189,17 @@ type ListRead<Item> =
   | undefined;
 
 function useMembersRead(workspace: Workspace) {
-  const members = useQuery(workspaceMembersQuery(workspace.id));
-  const { mutate } = useMutation(workspaceMembersRetryMutation());
+  const { held, retry } = useLiveRead(workspaceMembersQuery(workspace.id));
+  const members = heldValue(held);
 
   const read: ListRead<WorkspaceMember> =
-    members.data !== undefined
-      ? { items: members.data.members }
-      : members.isError
-        ? { failed: WORKSPACE_READ_FAILED.MEMBERS, error: members.error }
+    members !== undefined
+      ? { items: members.members }
+      : held.standing === HELD_STANDING.NEVER_FAILED
+        ? { failed: WORKSPACE_READ_FAILED.MEMBERS, error: held }
         : undefined;
 
-  return { read, retry: () => mutate({ workspaceId: workspace.id }) };
+  return { read, retry };
 }
 
 function MemberRow({
@@ -760,9 +760,8 @@ function Invitations({ workspaceId }: { workspaceId: string }): React.JSX.Elemen
   );
 
   const copy = useCopyToast();
-  const invitations = useQuery(workspaceInvitationsQuery(workspaceId));
-  const retry = useMutation(workspaceInvitationsRetryMutation());
-  const pending = invitations.data;
+  const { held, retry } = useLiveRead(workspaceInvitationsQuery(workspaceId));
+  const pending = heldValue(held);
 
   const cancel = (invitationId: string) =>
     sendWorkspaceInvitationCancel({ workspaceId, invitationId });
@@ -779,12 +778,12 @@ function Invitations({ workspaceId }: { workspaceId: string }): React.JSX.Elemen
 
   return (
     <>
-      {invitations.isError ? (
+      {held.standing === HELD_STANDING.NEVER_FAILED ? (
         <ReadFailed
           line={WORKSPACE_READ_FAILED.INVITATIONS}
           surface={FAILURE_SURFACE.WORKSPACE_INVITATIONS_READ}
-          error={invitations.error}
-          onRetry={() => retry.mutate({ workspaceId })}
+          error={held}
+          onRetry={retry}
         />
       ) : pending === undefined ? (
         <SettingsRowsSkeleton

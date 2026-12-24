@@ -2,8 +2,8 @@ import type { AgentPage } from "@repo/features/agent-wire";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import { readFailed } from "@repo/features/read-failed";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { shownAgentQuery, shownAgentRetryMutation, useHeld } from "../live-reads.js";
+import { useQuery } from "@tanstack/react-query";
+import { shownAgentQuery, useLiveRead } from "../live-reads.js";
 import { agentPageFailure, agentPageQueryOptions } from "../tasks/agent-reads.js";
 
 export interface ManagerSettingsPage {
@@ -17,8 +17,9 @@ export interface ManagerSettingsPage {
 
 export function useManagerSettingsPage(agentId: string, reading: boolean): ManagerSettingsPage {
   const read = useQuery({ ...agentPageQueryOptions(agentId), enabled: reading });
-  const held = useHeld(shownAgentQuery(reading ? agentId : undefined));
-  const { mutate: retryHeld } = useMutation(shownAgentRetryMutation());
+
+  const { held, retry: retryHeld } = useLiveRead(shownAgentQuery(reading ? agentId : undefined));
+
   const answer = read.data;
   const answered = answer === undefined || "failure" in answer ? undefined : answer.agent;
   const failed = readFailed(read);
@@ -34,7 +35,7 @@ export function useManagerSettingsPage(agentId: string, reading: boolean): Manag
       failed: standing === undefined && (heldFailed || failed),
       cause: heldFailed && standing === undefined ? held.cause : agentPageFailure(read),
       retry: () => {
-        retryHeld({ agentId });
+        void retryHeld();
         void read.refetch();
       },
     };
@@ -47,7 +48,7 @@ export function useManagerSettingsPage(agentId: string, reading: boolean): Manag
     failed,
     cause: agentPageFailure(read),
     retry: () => {
-      retryHeld({ agentId });
+      void retryHeld();
       void read.refetch();
     },
   };

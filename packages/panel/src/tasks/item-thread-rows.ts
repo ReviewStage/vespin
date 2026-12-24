@@ -7,8 +7,7 @@ import { type ReadWindow, WINDOW_READ } from "@repo/host/read-window";
 import { useMutation } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { actMutation } from "../act-mutations.js";
-import { poolRowsRetryMutation } from "../live-reads.js";
-import { usePoolRows } from "../pool-rows.js";
+import { usePoolRowsRead } from "../pool-rows.js";
 import { inboxMessageOfRow, sentAttachments } from "./thread-rows.js";
 import type { PendingInboxReply } from "./use-task-inbox.js";
 import type { ThreadOlder } from "./use-thread-older.js";
@@ -107,8 +106,7 @@ function ownRows(
 }
 
 export function useItemThreadRows(itemId: string | undefined): ItemThreadRows {
-  const window = usePoolRows(POOL_KIND.MESSAGE, POOL_INDEX.ITEM, itemId);
-  const { mutate: reread } = useMutation(poolRowsRetryMutation());
+  const { window, retry } = usePoolRowsRead(POOL_KIND.MESSAGE, POOL_INDEX.ITEM, itemId);
   const olderRead = useMutation(actMutation(ACT_KIND.POOL_ROWS_OLDER));
   const { mutate: readEarlier } = olderRead;
   const [whole, setWhole] = useState<string | undefined>(undefined);
@@ -139,20 +137,15 @@ export function useItemThreadRows(itemId: string | undefined): ItemThreadRows {
     );
   }, [readEarlier, itemId]);
 
-  const rereadWindow = useCallback(() => {
-    if (itemId !== undefined)
-      reread({ kind: POOL_KIND.MESSAGE, index: POOL_INDEX.ITEM, value: itemId });
-  }, [reread, itemId]);
-
   const older = useMemo(
     (): ThreadOlder => ({
       messages: NO_MESSAGES,
       load: more && !olderOut && !olderFailed ? readOlder : undefined,
-      retry: failed ? rereadWindow : readOlder,
+      retry: failed ? retry : readOlder,
       loading: olderOut,
       failed: failed || olderFailed,
     }),
-    [more, olderOut, olderFailed, failed, readOlder, rereadWindow],
+    [more, olderOut, olderFailed, failed, readOlder, retry],
   );
 
   return {

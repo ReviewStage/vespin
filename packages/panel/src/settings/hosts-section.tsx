@@ -22,6 +22,7 @@ import {
   SIGNED_OUT_WORDS,
 } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   ANNOUNCE,
   BUTTON_VARIANT,
@@ -61,7 +62,7 @@ import {
 import { LANDED, land } from "@repo/ui/landed";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { actMutation, pressMutation } from "../act-mutations.js";
 import { useConfirmAct } from "../confirm-act.js";
@@ -69,7 +70,7 @@ import { copyThroughShell } from "../copy-feedback.js";
 import { type PresenceBook, presenceStanding, useDevicePresence } from "../device-presence.js";
 import { confirmFailure } from "../failure-report.js";
 import { focusSeek } from "../focus-seek.js";
-import { hostsQuery, hostsRetryMutation } from "../live-reads.js";
+import { hostsQuery, useLiveRead } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { type MachineLanding, useSettingsMachineLanding } from "../places/routed-exits.js";
 import { showToast } from "../toast.js";
@@ -477,10 +478,10 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
 
   useSecond();
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const read = useQuery(hostsQuery(signedIn ? accountId : undefined));
-  const retry = useMutation(hostsRetryMutation());
-  const hosts = read.data?.hosts;
-  const installScriptUrl = read.data?.installScriptUrl;
+  const { held, retry } = useLiveRead(hostsQuery(signedIn ? accountId : undefined));
+  const read = heldValue(held);
+  const hosts = read?.hosts;
+  const installScriptUrl = read?.installScriptUrl;
   const book = useDevicePresence(signedIn);
   const landing = useSettingsMachineLanding();
 
@@ -801,12 +802,12 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
             />
           ) : null}
         </>
-      ) : read.isError ? (
+      ) : held.standing === HELD_STANDING.NEVER_FAILED ? (
         <ReadFailed
           line={readFailedWords("your machines")}
           surface={FAILURE_SURFACE.HOSTS_READ}
-          error={read.error}
-          onRetry={() => retry.mutate()}
+          error={held}
+          onRetry={retry}
         />
       ) : (
         <SettingsRowsSkeleton label={loadingWords("your machines")} rows={HOSTS_SKELETON} />

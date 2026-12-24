@@ -97,11 +97,7 @@ import { copyThroughShell } from "../copy-feedback.js";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import { useFormDialog } from "../desktop/use-form-dialog.js";
 import { confirmFailure } from "../failure-report.js";
-import {
-  useHeld,
-  workspaceEnvironmentQuery,
-  workspaceEnvironmentRetryMutation,
-} from "../live-reads.js";
+import { useLiveRead, workspaceEnvironmentQuery } from "../live-reads.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
 import { showToast } from "../toast.js";
 import { parseDotenv } from "./dotenv.js";
@@ -932,15 +928,14 @@ function VariableList({
 type VariablesRead = Pick<VariablesSource, "variables" | "failure">;
 
 function useFollowedVariables(workspaceId: string): VariablesRead {
-  const read = useHeld(workspaceEnvironmentQuery(workspaceId));
-  const { mutate: retry } = useMutation(workspaceEnvironmentRetryMutation());
+  const { held: read, retry } = useLiveRead(workspaceEnvironmentQuery(workspaceId));
 
   if (read.standing === HELD_STANDING.NEVER) return { variables: undefined, failure: undefined };
 
   if (read.standing === HELD_STANDING.NEVER_FAILED) {
     return {
       variables: undefined,
-      failure: { error: read.cause, retry: () => retry({ workspaceId }) },
+      failure: { error: read.cause, retry },
     };
   }
 

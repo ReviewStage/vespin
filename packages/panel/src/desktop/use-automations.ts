@@ -1,6 +1,5 @@
 import {
   AUTOMATION_CALL_FAILURE,
-  AUTOMATION_FOLLOW,
   type AutomationCallFailure,
   type AutomationChangeParams,
   type AutomationCreateParams,
@@ -18,7 +17,7 @@ import { useCallback, useMemo } from "react";
 import { sendAct, type Unreached, unreachedAs } from "../act.js";
 import { actMutation, pressMutation } from "../act-mutations.js";
 import { confirmFailure } from "../failure-report.js";
-import { automationsQuery, automationsRetryMutation, useHeld } from "../live-reads.js";
+import { automationsQuery, useLiveRead } from "../live-reads.js";
 import { useRoutedMemory } from "../places/routed-exits.js";
 
 type AutomationsRead =
@@ -95,8 +94,7 @@ export function useAutomationChange(): (
 export function useAutomations(workspaceId: string | undefined) {
   const { mutateAsync: sendCreate } = useMutation(actMutation(ACT_KIND.AUTOMATIONS_CREATE));
   const change = useAutomationChange();
-  const held = useHeld(automationsQuery(workspaceId));
-  const { mutateAsync: retry } = useMutation(automationsRetryMutation());
+  const { held, retry: reload } = useLiveRead(automationsQuery(workspaceId));
   const rows = heldValue(held);
   const failed = held.standing === HELD_STANDING.NEVER_FAILED;
 
@@ -107,17 +105,6 @@ export function useAutomations(workspaceId: string | undefined) {
 
     return failed ? UNANSWERED : undefined;
   }, [workspaceId, rows, failed]);
-
-  const reload = useCallback(
-    (): Promise<void> =>
-      workspaceId === undefined
-        ? Promise.resolve()
-        : retry({ kind: AUTOMATION_FOLLOW.WORKSPACE, id: workspaceId }).then(
-            () => undefined,
-            () => undefined,
-          ),
-    [retry, workspaceId],
-  );
 
   const create = useCallback(
     (params: AutomationCreateParams): Promise<AutomationWriteAnswer> =>

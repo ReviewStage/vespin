@@ -16,6 +16,7 @@ import {
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { MACHINE_COMMAND_MODE_LABEL } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import {
@@ -36,12 +37,12 @@ import {
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
-import { machinesQuery, machinesRetryMutation } from "../live-reads.js";
+import { machinesQuery, useLiveRead } from "../live-reads.js";
 import { useAllowedApps } from "../tasks/mac-apps.js";
 import { MachineGlyph } from "../tasks/workspace-machines.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
@@ -321,8 +322,7 @@ export interface MachineSettingsRead {
 
 export function useMachineSettings(signedIn: boolean): MachineSettingsRead {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const read = useQuery(machinesQuery(signedIn ? accountId : undefined));
-  const retry = useMutation(machinesRetryMutation());
+  const { held, retry } = useLiveRead(machinesQuery(signedIn ? accountId : undefined));
 
   const allowed = useAllowedApps(signedIn);
 
@@ -339,11 +339,11 @@ export function useMachineSettings(signedIn: boolean): MachineSettingsRead {
   );
 
   return {
-    machines: read.data,
+    machines: heldValue(held),
     appsOf: (id) => looks.get(id) ?? new Map(),
-    failed: read.isError,
-    error: read.error,
-    retry: () => retry.mutate(),
+    failed: held.standing === HELD_STANDING.NEVER_FAILED,
+    error: held,
+    retry,
   };
 }
 

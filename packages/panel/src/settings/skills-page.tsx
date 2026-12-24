@@ -20,6 +20,7 @@ import {
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   BUTTON_VARIANT,
   Button,
@@ -48,11 +49,7 @@ import { useCallback, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
-import {
-  installedSkillsQuery,
-  installedSkillsRetryMutation,
-  workspaceMembersQuery,
-} from "../live-reads.js";
+import { installedSkillsQuery, useLiveRead, workspaceMembersQuery } from "../live-reads.js";
 import { SkillCard, SkillMark } from "../tasks/skill-ref.js";
 import { useDrawnThroughExit } from "../use-held-through-exit.js";
 import { useRefusalToast } from "./instant-writes.js";
@@ -262,8 +259,7 @@ function ShownSkills({
   workspace: Workspace;
   readerId: string | undefined;
 }): React.JSX.Element {
-  const held = useQuery(installedSkillsQuery(workspace.id));
-  const retry = useMutation(installedSkillsRetryMutation());
+  const { held, retry } = useLiveRead(installedSkillsQuery(workspace.id));
   const [adding, setAdding] = useState(false);
   const [opening, setOpening] = useState(0);
 
@@ -275,7 +271,7 @@ function ShownSkills({
   const [landed, setLanded] = useState<ReadonlySet<string>>(new Set());
   const members = useQuery(workspaceMembersQuery(workspace.id)).data?.members;
 
-  const skills = useWithPendingSkills(readerId, workspace.id, held.data);
+  const skills = useWithPendingSkills(readerId, workspace.id, heldValue(held));
 
   const created = useCallback((made: InstalledSkillSummary) => {
     setLanded(new Set([made.id]));
@@ -331,13 +327,13 @@ function ShownSkills({
           {SKILLS_LINE.NEW_SKILL}
         </Button>
       </SettingsPageAction>
-      {skills === undefined && held.isError ? (
+      {skills === undefined && held.standing === HELD_STANDING.NEVER_FAILED ? (
         <SettingsSection {...settingsSectionHead(SECTION.SKILLS_FIRST, { workspace })}>
           <ReadFailed
             line={SKILLS_LINE.READ_FAILED}
             surface={FAILURE_SURFACE.SKILLS_READ}
-            error={held.error}
-            onRetry={() => retry.mutate({ workspaceId: workspace.id })}
+            error={held}
+            onRetry={retry}
           />
         </SettingsSection>
       ) : (

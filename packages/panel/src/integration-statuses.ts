@@ -14,13 +14,14 @@ import type {
 } from "@repo/features/integration-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { effectServices, useWait } from "@repo/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Clock, Context, Duration, Effect } from "effect";
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { actMutation } from "./act-mutations.js";
 import { useCurrentWorkspaceId } from "./current-workspace.js";
-import { integrationsQuery, integrationsRetryMutation } from "./live-reads.js";
+import { integrationsQuery, useLiveRead } from "./live-reads.js";
 import { useAppStateSlice } from "./use-app-state.js";
 
 export interface IntegrationStatuses {
@@ -62,9 +63,8 @@ export function useIntegrationStatuses(): IntegrationStatuses {
   const owner = useAppStateSlice(selectOwner);
   const currentWorkspace = useCurrentWorkspaceId();
   const workspaceId = owner === undefined ? undefined : currentWorkspace;
-  const held = useQuery(integrationsQuery(workspaceId));
-  const { mutateAsync: retryIntegrations } = useMutation(integrationsRetryMutation());
-  const answer = held.data;
+  const { held, retry } = useLiveRead(integrationsQuery(workspaceId));
+  const answer = heldValue(held);
   const ledger = ledgerOf(owner, workspaceId);
   const signIns = useSyncExternalStore(ledger.subscribe, ledger.signIns);
   const wait = useWait();
@@ -96,8 +96,8 @@ export function useIntegrationStatuses(): IntegrationStatuses {
 
   const accounts = answer?.accounts ?? NO_ACCOUNTS;
   const addable = answer?.addable ?? NO_PROVIDERS;
-  const readFailed = held.isError;
-  const readError = held.error;
+  const readFailed = held.standing === HELD_STANDING.NEVER_FAILED;
+  const readError = held;
 
   return useMemo((): IntegrationStatuses => {
     const statusOf = (server: string) => serverStatus(standing, signIns, server);
@@ -112,11 +112,7 @@ export function useIntegrationStatuses(): IntegrationStatuses {
       signInOf: (server) => signIns.get(server),
       readFailed,
       readError,
-      read: () =>
-        (workspaceId === undefined ? Promise.resolve() : retryIntegrations({ workspaceId })).then(
-          () => undefined,
-          () => undefined,
-        ),
+      read: retry,
       signInBegun: ledger.begin,
       cancelSignIn,
     };
@@ -128,7 +124,7 @@ export function useIntegrationStatuses(): IntegrationStatuses {
     addable,
     readFailed,
     readError,
-    retryIntegrations,
+    retry,
     ledger,
     cancelSignIn,
   ]);

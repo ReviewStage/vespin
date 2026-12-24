@@ -56,6 +56,7 @@ import { loadingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppProviderKeyList, AppSending } from "@repo/host/app-state";
 import type { PortActPayload } from "@repo/host/contract";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SETTINGS_SECTION } from "@repo/settings/settings-views";
 import {
   ANNOUNCE,
@@ -119,7 +120,7 @@ import { GLYPH, PlusIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { type InlineRename, type RenameWrite, useInlineRename } from "@repo/ui/use-inline-rename";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Option } from "effect";
 import { useEffect, useRef, useState } from "react";
 import { usePreferencesWorkspace } from "../account-choices.js";
@@ -130,7 +131,7 @@ import { copyThroughShell } from "../copy-feedback.js";
 import { ActionMenu, type MenuAction, type MenuEntry } from "../desktop/action-menu.js";
 import { useRowDrag } from "../desktop/use-row-drag.js";
 import { confirmFailure, refusalCause, refusedShown } from "../failure-report.js";
-import { providerKeysQuery, providerKeysRetryMutation } from "../live-reads.js";
+import { providerKeysQuery, useLiveRead } from "../live-reads.js";
 import { type PlanUsageMeters, planUsageMeters } from "../plan-usage.js";
 import { renameWrite } from "../rename-write.js";
 import { ResetCreditCard, useResetCreditOffer } from "../reset-credit.js";
@@ -1874,10 +1875,13 @@ function useCredentials({
 }): UseCredentialsResult {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
   const workspaceId = usePreferencesWorkspace();
-  const keys = useQuery(providerKeysQuery(signedIn ? accountId : undefined, workspaceId));
-  const retryKeys = useMutation(providerKeysRetryMutation());
-  const answer = keys.data;
-  const readFailed = keys.isError;
+
+  const { held, retry } = useLiveRead(
+    providerKeysQuery(signedIn ? accountId : undefined, workspaceId),
+  );
+
+  const answer = heldValue(held);
+  const readFailed = held.standing === HELD_STANDING.NEVER_FAILED;
 
   useEffect(() => {
     if (onKeys !== undefined && (answer !== undefined || readFailed)) onKeys(answer?.keys ?? []);
@@ -1892,8 +1896,8 @@ function useCredentials({
     answer,
     workspaceId,
     readFailed,
-    readError: keys.error,
-    retry: () => retryKeys.mutate(),
+    readError: held,
+    retry,
   };
 }
 

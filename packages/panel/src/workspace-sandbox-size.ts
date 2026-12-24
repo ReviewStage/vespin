@@ -8,7 +8,7 @@ import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import type { SandboxVcpus } from "@repo/wire";
 import { type QueryClient, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { askAct, sendAct } from "./act.js";
-import { sandboxSizeHeldQuery, sandboxSizeRetryMutation, useHeld } from "./live-reads.js";
+import { sandboxSizeHeldQuery, useLiveRead } from "./live-reads.js";
 import { QUERY_ROOT } from "./query-keys.js";
 
 export function sandboxSizeQuery(workspaceId: string) {
@@ -33,8 +33,7 @@ function vcpusOf(answer: WorkspaceSandboxSizeAnswer | undefined): SandboxVcpus |
 }
 
 export function useSandboxSize(workspaceId: string, wanted = true): SandboxSizeRead {
-  const held = useHeld(sandboxSizeHeldQuery(wanted ? workspaceId : undefined));
-  const { mutate: retryHeld } = useMutation(sandboxSizeRetryMutation());
+  const { held, retry } = useLiveRead(sandboxSizeHeldQuery(wanted ? workspaceId : undefined));
   const answer = heldValue(held);
 
   return {
@@ -43,7 +42,7 @@ export function useSandboxSize(workspaceId: string, wanted = true): SandboxSizeR
     sizable: answer === undefined || sandboxSizable(answer),
     failed: held.standing === HELD_STANDING.NEVER_FAILED,
     error: held,
-    retry: () => retryHeld({ workspaceId }),
+    retry,
   };
 }
 

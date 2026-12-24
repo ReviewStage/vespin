@@ -29,12 +29,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { DRAFT_PLACE, useDraftWriter } from "../composer-drafts.js";
-import {
-  type CommentSubject,
-  descriptionCommentsQuery,
-  descriptionCommentsRetryMutation,
-  useHeld,
-} from "../live-reads.js";
+import { type CommentSubject, descriptionCommentsQuery, useLiveRead } from "../live-reads.js";
 import { usePoolRows } from "../pool-rows.js";
 import {
   beginSurfaceOpen,
@@ -63,6 +58,7 @@ interface DrawnComments {
   readonly local: boolean;
   readonly from: FirstDraw | undefined;
   readonly applied: boolean;
+  readonly retry: () => void;
 }
 
 function oldestFirst(left: StoredThread, right: StoredThread): number {
@@ -97,7 +93,7 @@ function storedThreads(
 
 function useDrawnComments(subject: CommentSubject | undefined): DrawnComments {
   const read = useQuery(descriptionCommentsQuery(subject));
-  const held = useHeld(descriptionCommentsQuery(subject));
+  const { held, retry } = useLiveRead(descriptionCommentsQuery(subject));
   const applied = useAppStateSlice(SELECT_TASKS_APPLIED) === true;
   const described = applied ? subject : undefined;
   const pageId = described?.pageId;
@@ -131,6 +127,7 @@ function useDrawnComments(subject: CommentSubject | undefined): DrawnComments {
         local: true,
         from: FIRST_DRAW.STORED,
         applied,
+        retry,
       };
     }
 
@@ -145,8 +142,9 @@ function useDrawnComments(subject: CommentSubject | undefined): DrawnComments {
       local: heldLive,
       from,
       applied,
+      retry,
     };
-  }, [rows, refused, turnedAway, stored, isSuccess, isError, heldLive, heldKept, applied]);
+  }, [rows, refused, turnedAway, stored, isSuccess, isError, heldLive, heldKept, applied, retry]);
 }
 
 function useCommentsOpenSpan(
@@ -223,7 +221,6 @@ export function useDescriptionComments(
     onScreen,
     drawn,
   );
-  const { mutate: retryComments } = useMutation(descriptionCommentsRetryMutation());
   const { mutateAsync: sendStart } = useMutation(actMutation(ACT_KIND.TASKS_COMMENT_START));
   const { mutateAsync: sendCommentAct } = useMutation(actMutation(ACT_KIND.TASKS_COMMENT_ACT));
   const { mutateAsync: sendMark } = useMutation(actMutation(ACT_KIND.TASKS_COMMENT_MARK_READ));
@@ -326,7 +323,7 @@ export function useDescriptionComments(
     [home, taskId, sendCommentAct, note, takenBack, drafts],
   );
 
-  const { threads: rows, read: isSuccess, failed: isError, refused } = drawn;
+  const { threads: rows, read: isSuccess, failed: isError, refused, retry } = drawn;
   const pageId = subject?.pageId;
   const mediaId = subject?.mediaId;
 
@@ -341,15 +338,6 @@ export function useDescriptionComments(
     },
     [sendMark, mediaId, recountMedia],
   );
-
-  const retry = useCallback(() => {
-    if (home === undefined) return;
-    retryComments({
-      ...(taskId === undefined ? undefined : { taskId }),
-      ...(pageId === undefined ? undefined : { pageId }),
-      ...(mediaId === undefined ? undefined : { mediaId }),
-    });
-  }, [retryComments, home, taskId, pageId, mediaId]);
 
   return useMemo(
     () =>

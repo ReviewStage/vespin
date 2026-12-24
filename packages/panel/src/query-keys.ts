@@ -14,6 +14,7 @@ export const QUERY_ROOT = {
   WORKSPACE_BILLING_ACTIVITY: "workspace-billing-activity",
   AUTOMATION_RUNS_DAILY: "automation-runs-daily",
   WORKSPACE_MACHINES: "workspace-machines",
+  LIVE_READ_RETRY: "live-read-retry",
   AGENT_VIEWERS: "agent-viewers",
   AGENT_MEMBERS: "agent-members",
   AGENT_ALLOWED_SERVERS: "agent-allowed-servers",

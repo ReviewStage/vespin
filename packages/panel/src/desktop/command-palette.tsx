@@ -68,7 +68,7 @@ import type {
   WorkspaceMembersAnswer,
 } from "@repo/features/workspace-wire";
 import type { AppInboxTask } from "@repo/host/app-state";
-import { HELD_STANDING, type HeldRead } from "@repo/host/held-read";
+import { HELD_STANDING, type HeldRead, heldValue, standingHolds } from "@repo/host/held-read";
 import { HOST_CAPABILITY, type HostCapability } from "@repo/settings";
 import {
   SETTINGS_PAGE_LIST,
@@ -123,7 +123,6 @@ import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate, ReplayWords } from "@repo/ui/session-replay-marks";
 import { changesTab, fileTab, inTaskOrder, STRIP_TAB_KIND, tabKey } from "@repo/ui/tab-strip-model";
 import { APP_PANEL_TAB, type AppPanelTab } from "@repo/wire/app-settings";
-import { type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import {
   Fragment,
@@ -169,11 +168,10 @@ import { type InboxView, useInboxView } from "../inbox-route.js";
 import { type CopyLink, inSidePanel } from "../links-at-hand.js";
 import type { LinkAtHand } from "../links-at-hand-model.js";
 import {
+  type LiveReadHeld,
   repositoryPathsQuery,
-  repositoryPathsRetryMutation,
-  useHeld,
+  useLiveRead,
   workspaceMembersQuery,
-  workspaceMembersRetryMutation,
 } from "../live-reads.js";
 import { MemberDirectory, useWorkspaceDirectory } from "../member-directory.js";
 import { memberRows } from "../member-rows.js";
@@ -670,8 +668,7 @@ function tasksNotice(
 
 function peopleNotice(
   tasks: Pick<TasksControl, "signedIn" | "workspace" | "workspaces" | "listFailed">,
-  read: UseQueryResult<WorkspaceMembersAnswer>,
-  retry: () => void,
+  { held, retry }: LiveReadHeld<WorkspaceMembersAnswer>,
 ): PaletteNotice | undefined {
   if (tasks.workspace === undefined) {
     const coming = tasks.signedIn && tasks.workspaces.length === 0 && !tasks.listFailed;
@@ -679,9 +676,9 @@ function peopleNotice(
     return coming ? { kind: PALETTE_NOTICE.READING, line: PEOPLE_READING_LINE } : undefined;
   }
 
-  if (read.data !== undefined) return undefined;
+  if (standingHolds(held.standing)) return undefined;
 
-  return read.isError
+  return held.standing === HELD_STANDING.NEVER_FAILED
     ? { kind: PALETTE_NOTICE.FAILED, line: PEOPLE_FAILED_LINE, onRetry: retry }
     : { kind: PALETTE_NOTICE.READING, line: PEOPLE_READING_LINE };
 }
@@ -2007,9 +2004,8 @@ const PaletteBody = memo(function PaletteBody({
 
   const tokens = searchTokens(sought);
   const pageEmpty = phone && filter === PALETTE_FILTER.ALL && tokens.length === 0;
-  const membersRead = useQuery(workspaceMembersQuery(tasks.workspace?.id));
-  const { mutate: retryMembers } = useMutation(workspaceMembersRetryMutation());
-  const members = membersRead.data?.members;
+  const membersRead = useLiveRead(workspaceMembersQuery(tasks.workspace?.id));
+  const members = heldValue(membersRead.held)?.members;
 
   const tasksShown =
     open && tasks.signedIn && (filter === PALETTE_FILTER.ALL || filter === PALETTE_FILTER.TASKS);
@@ -2151,13 +2147,12 @@ const PaletteBody = memo(function PaletteBody({
   const filesPlace =
     taskId === undefined || repository === null ? undefined : { taskId, repository };
 
-  const filesRead = useHeld({ ...repositoryPathsQuery(filesPlace), enabled: filesAsked });
-  const held = filesOpen ? filesHeld(filesRead) : undefined;
-  const filesRetry = useMutation(repositoryPathsRetryMutation());
+  const { held: filesRead, retry: retryFiles } = useLiveRead({
+    ...repositoryPathsQuery(filesPlace),
+    enabled: filesAsked,
+  });
 
-  const retryFiles = () => {
-    if (filesPlace !== undefined) filesRetry.mutate(filesPlace);
-  };
+  const held = filesOpen ? filesHeld(filesRead) : undefined;
 
   const paths = held?.read === FILES_READ.LISTED ? held.paths : undefined;
   const fileQuery = filter === PALETTE_FILTER.FILES || tokens.length > 0 ? sought : undefined;
@@ -2319,12 +2314,7 @@ const PaletteBody = memo(function PaletteBody({
       filter === PALETTE_FILTER.AGENTS ? tasksNotice(tasks) : undefined,
     [PALETTE_FILTER.INBOX]: () => (inboxAsked ? inboxNotice(inboxSearch) : undefined),
     [PALETTE_FILTER.MESSAGES]: () => (messagesAsked ? messagesNotice(messageSearch) : undefined),
-    [PALETTE_FILTER.PEOPLE]: () =>
-      peopleNotice(tasks, membersRead, () => {
-        const workspaceId = tasks.workspace?.id;
-
-        if (workspaceId !== undefined) retryMembers({ workspaceId });
-      }),
+    [PALETTE_FILTER.PEOPLE]: () => peopleNotice(tasks, membersRead),
     [PALETTE_FILTER.AUTOMATIONS]: () =>
       automationsAsked ? automationsNotice(tasks, automations) : undefined,
     [PALETTE_FILTER.FILES]: () =>

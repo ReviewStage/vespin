@@ -19,6 +19,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
 import { CONNECT_AGENT, type ConnectAgent } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
   Badge,
@@ -52,14 +53,14 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayWords } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { appMark, CONNECT_APP, type ConnectApp } from "../app-marks.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { confirmFailure } from "../failure-report.js";
-import { mcpClientsQuery, mcpClientsRetryMutation } from "../live-reads.js";
+import { mcpClientsQuery, useLiveRead } from "../live-reads.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { DRAWN_AT_ONCE, useRefusalToast } from "./instant-writes.js";
@@ -370,9 +371,8 @@ function ConnectRows({
 
 export function McpSection(): React.JSX.Element {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const read = useQuery(mcpClientsQuery(accountId));
-  const retry = useMutation(mcpClientsRetryMutation());
-  const rows = read.data;
+  const { held, retry } = useLiveRead(mcpClientsQuery(accountId));
+  const rows = heldValue(held);
   const [revoked, setRevoked] = useState<ReadonlyMap<string, McpClient>>(new Map());
   const [known, setKnown] = useState<ReadonlySet<string> | undefined>(undefined);
 
@@ -380,7 +380,7 @@ export function McpSection(): React.JSX.Element {
     setKnown(new Set(rows.clients.map((client) => client.clientId)));
   }
 
-  if (rows === undefined && !read.isError) {
+  if (rows === undefined && held.standing !== HELD_STANDING.NEVER_FAILED) {
     return (
       <SettingsSectionsSkeleton
         label={loadingWords("the connected agents")}
@@ -400,8 +400,8 @@ export function McpSection(): React.JSX.Element {
         <ReadFailed
           line={PAGE_LINE.READ_FAILED}
           surface={FAILURE_SURFACE.MCP_CLIENTS_READ}
-          error={read.error}
-          onRetry={() => retry.mutate()}
+          error={held}
+          onRetry={retry}
         />
       ) : (
         <>

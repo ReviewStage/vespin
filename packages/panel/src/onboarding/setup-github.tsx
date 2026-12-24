@@ -87,7 +87,6 @@ import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   type Mutation,
   type UseQueryResult,
-  useIsMutating,
   useMutation,
   useMutationState,
   useQuery,
@@ -96,11 +95,7 @@ import { useEffect, useId, useState } from "react";
 import type { ActVariables } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { refusedShown } from "../failure-report.js";
-import {
-  githubTokenQuery,
-  repositoryListsQuery,
-  tokenRepositoriesRetryMutation,
-} from "../live-reads.js";
+import { githubTokenQuery, repositoryListsQuery } from "../live-reads.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import { GitHubTokenPaste, useGitHubTokenSave } from "../settings/github-dialog.js";
 import { replayMaskedError } from "../settings/marks.js";
@@ -912,10 +907,7 @@ export function GitHubSetup({
 
   const known = listing.data !== undefined && tokens.read === TOKEN_REPOSITORIES_READ.READY;
 
-  const rereading =
-    useIsMutating({ mutationKey: tokenRepositoriesRetryMutation().mutationKey }) > 0;
-
-  const holding = appChecks.settling || rereading;
+  const holding = appChecks.settling || tokens.retrying;
 
   useEffect(() => {
     if (!holding) onReached({ access, known });

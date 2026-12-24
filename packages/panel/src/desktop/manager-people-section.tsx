@@ -26,12 +26,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRef } from "react";
 import { pressMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, actorMarkWidth, PersonName } from "../actor-ref.js";
-import {
-  agentFollowersQuery,
-  agentFollowersRetryMutation,
-  machinesQuery,
-  useHeld,
-} from "../live-reads.js";
+import { agentFollowersQuery, machinesQuery, useLiveRead } from "../live-reads.js";
 import { useWorkspaceDirectory } from "../member-directory.js";
 import { memberReadNote, memberRows } from "../member-rows.js";
 import { AddMenuButton } from "../settings/add-menu-button.js";
@@ -58,8 +53,7 @@ const FOLLOWERS_REFUSED = {
 };
 
 function useManagerFollowers(agentId: string, workspaceId: string | undefined) {
-  const held = useHeld(agentFollowersQuery(workspaceId, agentId));
-  const { mutate: retryHeld } = useMutation(agentFollowersRetryMutation());
+  const { held, retry: retryHeld } = useLiveRead(agentFollowersQuery(workspaceId, agentId));
 
   const chained = useRef<{ canceled: boolean } | undefined>(undefined);
 
@@ -91,9 +85,7 @@ function useManagerFollowers(agentId: string, workspaceId: string | undefined) {
 
   return {
     held,
-    retryHeld: () => {
-      if (workspaceId !== undefined) retryHeld({ workspaceId, agentId });
-    },
+    retryHeld,
     follow: () => void follow(),
     followWithMachines: () => {
       const request = { canceled: false };

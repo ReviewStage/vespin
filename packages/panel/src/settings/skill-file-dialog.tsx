@@ -23,13 +23,8 @@ import {
   Text,
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
-import { useMutation } from "@tanstack/react-query";
 import { unreadShown } from "../failure-report.js";
-import {
-  installedSkillContentQuery,
-  installedSkillContentRetryMutation,
-  useHeld,
-} from "../live-reads.js";
+import { installedSkillContentQuery, useLiveRead } from "../live-reads.js";
 import { MarkdownMessage } from "../markdown-message.js";
 
 export const SKILL_CONTENT_READ = {
@@ -65,10 +60,9 @@ interface SkillContent {
 }
 
 export function useSkillContent(workspaceId: string, skillId: string): SkillContent {
-  const held = useHeld(installedSkillContentQuery(workspaceId, skillId));
-  const { mutate: readAgain } = useMutation(installedSkillContentRetryMutation());
+  const { held, retry } = useLiveRead(installedSkillContentQuery(workspaceId, skillId));
 
-  return { read: heldContentRead(held), retry: () => readAgain({ workspaceId, skillId }) };
+  return { read: heldContentRead(held), retry };
 }
 
 export function SkillFileDialog({

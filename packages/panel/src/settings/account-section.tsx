@@ -9,6 +9,7 @@ import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure
 import { IRREVERSIBLE_WORDS, VERB } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND, accountDeleteRefusalWords, accountDeleteWorkspacesWords } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
   BUTTON_VARIANT,
@@ -30,13 +31,13 @@ import { accountActor } from "@repo/ui/actor-model";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import { mutationOptions, useMutation, useQuery } from "@tanstack/react-query";
+import { mutationOptions, useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { sendAct } from "../act.js";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { confirmFailure, failureShown } from "../failure-report.js";
-import { githubTokenQuery, githubTokenRetryMutation } from "../live-reads.js";
+import { githubTokenQuery, useLiveRead } from "../live-reads.js";
 import { showToast } from "../toast.js";
 import { GitHubTokenDialog, TokenFacts, useGitHubTokenDisconnect } from "./github-dialog.js";
 import { MenuRow } from "./menu-row.js";
@@ -60,9 +61,8 @@ export async function signOutSayingFailure(onSignOut: () => Promise<void>): Prom
 }
 
 function GitHubTokenRow({ accountId }: { accountId: string | undefined }): React.JSX.Element {
-  const read = useQuery(githubTokenQuery(accountId));
-  const retry = useMutation(githubTokenRetryMutation());
-  const token = read.data?.token;
+  const { held, retry } = useLiveRead(githubTokenQuery(accountId));
+  const token = heldValue(held)?.token;
   const [adding, setAdding] = useState(false);
   const disconnect = useGitHubTokenDisconnect();
   const kept = Boolean(token);
@@ -88,17 +88,18 @@ function GitHubTokenRow({ accountId }: { accountId: string | undefined }): React
                 Add
               </Button>
             ) : undefined,
-          below: read.isError ? (
-            <ErrorState
-              failure={failureShown({
-                surface: FAILURE_SURFACE.ACCOUNT_TOKEN_READ,
-                cause: read.error ?? FAILURE_CONDITION.UNREAD,
-              })}
-              onRetry={() => retry.mutate()}
-            >
-              {TOKEN_READ_FAILED}
-            </ErrorState>
-          ) : undefined,
+          below:
+            held.standing === HELD_STANDING.NEVER_FAILED ? (
+              <ErrorState
+                failure={failureShown({
+                  surface: FAILURE_SURFACE.ACCOUNT_TOKEN_READ,
+                  cause: held.cause ?? FAILURE_CONDITION.UNREAD,
+                })}
+                onRetry={retry}
+              >
+                {TOKEN_READ_FAILED}
+              </ErrorState>
+            ) : undefined,
         }}
       />
       {token ? disconnect.question : null}

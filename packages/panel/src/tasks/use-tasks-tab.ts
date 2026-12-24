@@ -71,7 +71,7 @@ import { showAgentsColumn } from "../desktop/main-tabs.js";
 import { ManagerPagesHeld } from "../desktop/manager-page-held.js";
 import { listedInboxChoice } from "../inbox-choice.js";
 import { keptItemHome, useInboxRoute } from "../inbox-route.js";
-import { heldTaskQuery, historyRetryMutation } from "../live-reads.js";
+import { heldTaskQuery } from "../live-reads.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { PANEL_SPAN, PANEL_SPAN_ATTRIBUTE, recordPanelSpan } from "../panel-spans.js";
 import {
@@ -1607,20 +1607,14 @@ export function useTasksTab(input: {
   const historyRead = useHistoryRows(historyShown ? historyTaskId : undefined);
   useHistoryOpenSpan(historyTaskId, historyShown, historyRead);
 
-  const { mutate: retryHistory } = useMutationCalls(historyRetryMutation());
-
-  const onRetryHistory = useCallback(() => {
-    if (historyTaskId !== undefined) retryHistory({ taskId: historyTaskId });
-  }, [retryHistory, historyTaskId]);
-
   const heldHistory = useMemo(
     () => ({
       rows: historyRead.rows,
       failed: historyRead.failed,
       pageable: historyRead.pageable,
-      onRetry: onRetryHistory,
+      onRetry: historyRead.retry,
     }),
-    [historyRead.rows, historyRead.failed, historyRead.pageable, onRetryHistory],
+    [historyRead.rows, historyRead.failed, historyRead.pageable, historyRead.retry],
   );
 
   const history = useDescriptionHistory({

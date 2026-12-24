@@ -8,8 +8,15 @@ import { NO_REPOSITORY } from "@repo/host/app-state";
 import { heldValue } from "@repo/host/held-read";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, test, vi } from "vitest";
-import { heldTaskQuery, readHeld, repositoryPathsQuery, useHeld } from "./live-reads.js";
+import { afterEach, expect, test, vi } from "vitest";
+import {
+  heldTaskQuery,
+  readHeld,
+  repositoryPathsQuery,
+  useHeld,
+  useLiveRead,
+  workspaceMembersQuery,
+} from "./live-reads.js";
 import { fakeActPort } from "./testing/app-bridge.js";
 import { signedInAs } from "./testing/app-state.js";
 import { testQueryClientNow, withQueryClient, writeAppState } from "./testing/copy-feedback.js";
@@ -135,4 +142,38 @@ test("a task read again after another was opened hands back the rows it drew bef
 
   assert.notEqual(first, undefined);
   assert.equal(drawn.at(-1), first);
+});
+
+function MembersRetry({ workspaceId }: { workspaceId: string | undefined }) {
+  const { retry } = useLiveRead(workspaceMembersQuery(workspaceId));
+
+  return createElement("button", { type: "button", onClick: retry });
+}
+
+test("a live read's retry reads again what the component shows, following its key and resting while it has none", async () => {
+  const retried: unknown[] = [];
+  fakeActPort({
+    [ACT_KIND.WORKSPACE_MEMBERS_RETRY]: (key) => {
+      retried.push(key);
+
+      return Promise.resolve();
+    },
+  });
+  writeAppState(document);
+  const place = window.document.createElement("div");
+  root = createRoot(place);
+
+  const pressFor = async (workspaceId: string | undefined) => {
+    act(() => root?.render(withQueryClient(createElement(MembersRetry, { workspaceId }))));
+    await act(async () => place.querySelector("button")?.click());
+  };
+
+  await pressFor("workspace-relay");
+  await pressFor("workspace-personal");
+  await pressFor(undefined);
+
+  expect(retried).toEqual([
+    { workspaceId: "workspace-relay" },
+    { workspaceId: "workspace-personal" },
+  ]);
 });

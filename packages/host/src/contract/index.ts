@@ -20,6 +20,7 @@ import {
 } from "./installed-skills.js";
 import { INTEGRATION_ACTS, INTEGRATION_FOLLOWS, integrationActsContract } from "./integrations.js";
 import type { PortActKind } from "./kinds.js";
+import type { AnyLiveFollow } from "./live-follow.js";
 import { macAppActsContract } from "./mac-apps.js";
 import { macPhotoActsContract } from "./mac-photos.js";
 import { macResourcesActsContract } from "./mac-resources.js";
@@ -189,6 +190,14 @@ type HostActs = typeof ACCOUNT_ACTS &
   typeof TASKS_FOLLOWS &
   typeof WORKSPACE_ACTS &
   typeof WORKSPACE_FOLLOWS;
+
+type HostFollow = Extract<HostActs[keyof HostActs], AnyLiveFollow>;
+
+export type LiveFollowKind = HostFollow["kind"];
+
+export type LiveRetryKind<Follow extends LiveFollowKind> = NonNullable<
+  Extract<HostFollow, { readonly kind: Follow }>["retryKind"]
+>;
 
 export const HOST_ACTS: HostActs = {
   ...ACCOUNT_ACTS,
