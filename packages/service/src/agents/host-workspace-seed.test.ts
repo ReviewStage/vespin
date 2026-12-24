@@ -361,38 +361,48 @@ it.layer(getTestDB())("a Mac's workspace seed build", (it) => {
       }),
   );
 
-  it.effect("ends and clears a copy that stops making progress, well before the round limit", () =>
-    Effect.gen(function* () {
-      const { key, sandbox, services } = yield* openSeedingMac(
-        ["copying-kib 40\0", "copying-kib 80\0", "copying-kib 80\0"],
-        new Set(["Relay"]),
-        ownInstallation(),
-      );
-
-      const builder = yield* seedBuildOpened(key).pipe(Effect.provide(services));
-      assert.ok(builder !== null);
-      const round = yield* seedRoundStarted(builder).pipe(Effect.provide(services));
-      assert.ok(round !== null);
-
-      const polledAfter = (minutes: number, from: SeedRound) =>
-        Effect.andThen(
-          TestClock.adjust(Duration.minutes(minutes)),
-          seedRoundPolled(builder, from).pipe(Effect.provide(services)),
+  it.effect(
+    "ends and clears a copy that stops making progress, and publishes nothing from a round that never ended",
+    () =>
+      Effect.gen(function* () {
+        const { key, sandbox, services, published } = yield* openSeedingMac(
+          [
+            "copying-kib 40\0",
+            "copying-kib 40\0acme/relay\nlanded\n\0",
+            "copying-kib 40\0acme/relay\nlanded\n\0",
+          ],
+          new Set(["Relay", "Monolith"]),
+          ownInstallation(),
         );
 
-      const started = yield* polledAfter(14, round);
-      const grown = yield* polledAfter(14, started);
-      const stalled = yield* polledAfter(15, grown);
+        const builder = yield* seedBuildOpened(key).pipe(Effect.provide(services));
+        assert.ok(builder !== null);
+        const round = yield* seedRoundStarted(builder).pipe(Effect.provide(services));
+        assert.ok(round !== null);
 
-      expect([started.done, grown.done, stalled.done]).toEqual([false, false, true]);
-      expect(
-        sandbox.state.commands.filter((command) => command.ask.args.includes("cleared")).length,
-      ).toBe(1);
-      expect(
-        (yield* hostWorkspaceSeedFailures(key, EPOCH)).find(
-          (each) => each.repository === "acme/relay",
-        )?.failure,
-      ).toBe("the copy stopped making progress before it copied the repository");
-    }),
+        const polledAfter = (minutes: number, from: SeedRound) =>
+          Effect.andThen(
+            TestClock.adjust(Duration.minutes(minutes)),
+            seedRoundPolled(builder, from).pipe(Effect.provide(services)),
+          );
+
+        const started = yield* polledAfter(14, round);
+        const grown = yield* polledAfter(14, started);
+        const stalled = yield* polledAfter(15, grown);
+
+        expect([started.done, grown.done, stalled.done]).toEqual([false, false, true]);
+        expect(
+          sandbox.state.commands.filter((command) => command.ask.args.includes("cleared")).length,
+        ).toBe(1);
+        expect(
+          (yield* hostWorkspaceSeedFailures(key, EPOCH)).find(
+            (each) => each.repository === "acme/monolith",
+          )?.failure,
+        ).toBe("the copy stopped making progress before it copied the repository");
+
+        yield* seedBuildClosed(builder, grown).pipe(Effect.provide(services));
+        expect(grown.landed).toEqual(["acme/relay"]);
+        expect(published).toEqual([]);
+      }),
   );
 });

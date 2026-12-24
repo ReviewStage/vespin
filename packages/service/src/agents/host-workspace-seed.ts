@@ -414,7 +414,7 @@ export const seedRoundPolled = Effect.fn("web/seedRoundPolled")(function* (
   const minted = due ? yield* credentialsOf(builder.organizationId, round.copies) : undefined;
   const renewed = minted !== undefined && minted.unreached.length === 0;
 
-  if (renewed) {
+  if (minted !== undefined && minted.reached.length > 0) {
     yield* copyCredentialsWritten(
       api,
       runningOf(builder),
@@ -530,9 +530,10 @@ export const seedBuildClosed = Effect.fn("web/seedBuildClosed")(function* (
 
   const landed = round?.landed ?? [];
   const up = UP_STATUSES.has(standing.status) && standing.running === builder.running;
+  const finished = round === null || (round.done && !round.unfinished);
 
   const kept =
-    up && round?.unfinished !== true && (landed.length > 0 || builder.pruned)
+    up && finished && (landed.length > 0 || builder.pruned)
       ? yield* published(builder, landed).pipe(
           Effect.onError(() => Effect.ignore(api.delete(builder.name))),
         )
