@@ -30,6 +30,7 @@ import {
   Effect,
   Layer,
   Option,
+  Predicate,
   Result,
   Schema,
 } from "effect";
@@ -72,6 +73,7 @@ import {
   wakeHasAgent,
 } from "./agent-wakes.js";
 import { clearRevokedAuthorization, GitHubApp } from "./github-app.js";
+import { decodeGitHubDelivery, type GitHubDelivery } from "./github-delivery.js";
 import { GITHUB_DELIVERY_READ } from "./github-delivery-read-bounds.js";
 import { setInstallationStatus } from "./github-installations.js";
 import { actOnGitHubMention, githubMentionOf, type MentionServices } from "./github-mentions.js";
@@ -90,13 +92,6 @@ const signatureHolds = hmacVerifier({
   encoding: "hex",
   prefix: "sha256=",
 });
-
-const PULL_REQUEST_EVENTS: ReadonlySet<string> = new Set([
-  GITHUB_WEBHOOK_EVENT.PULL_REQUEST,
-  GITHUB_WEBHOOK_EVENT.PULL_REQUEST_REVIEW,
-  GITHUB_WEBHOOK_EVENT.PULL_REQUEST_REVIEW_COMMENT,
-  GITHUB_WEBHOOK_EVENT.PULL_REQUEST_REVIEW_THREAD,
-]);
 
 const REPOSITORY_ACTION = {
   RENAMED: "renamed",
@@ -148,61 +143,6 @@ const EVENT_SPAN_ATTRIBUTE = "github.event";
 
 const NOTED_REPOSITORIES = { CAPACITY: 4_096, TTL: Duration.hours(1) } as const;
 
-const RepositorySchema = Schema.Struct({
-  full_name: Schema.String,
-  default_branch: Schema.optionalKey(Schema.String),
-});
-
-const HeadSchema = Schema.Struct({ head: Schema.Struct({ ref: Schema.String }) });
-
-const PullRequestDeliverySchema = Schema.Struct({
-  action: Schema.String,
-  repository: RepositorySchema,
-  pull_request: HeadSchema,
-});
-
-const CheckSuiteDeliverySchema = Schema.Struct({
-  repository: RepositorySchema,
-  check_suite: Schema.Struct({
-    head_branch: Schema.NullOr(Schema.String),
-    pull_requests: Schema.Array(HeadSchema),
-  }),
-});
-
-const StatusDeliverySchema = Schema.Struct({
-  repository: RepositorySchema,
-  branches: Schema.Array(Schema.Struct({ name: Schema.String })),
-});
-
-const MovedHeadSchema = Schema.Struct({ ref: Schema.String, sha: Schema.String });
-
-const PullRequestMovedSchema = Schema.Struct({
-  pull_request: Schema.Struct({ number: Schema.Int, head: MovedHeadSchema }),
-});
-
-const IssueMovedSchema = Schema.Struct({
-  issue: Schema.Struct({
-    number: Schema.Int,
-    pull_request: Schema.optionalKey(Schema.Struct({})),
-  }),
-});
-
-const CheckSuiteMovedSchema = Schema.Struct({
-  check_suite: Schema.Struct({
-    head_branch: Schema.NullOr(Schema.String),
-    pull_requests: Schema.Array(Schema.Struct({ number: Schema.Int, head: MovedHeadSchema })),
-  }),
-});
-
-const StatusMovedSchema = Schema.Struct({
-  branches: Schema.Array(Schema.Struct({ name: Schema.String })),
-});
-
-const InstallationDeliverySchema = Schema.Struct({
-  action: Schema.String,
-  installation: Schema.Struct({ id: Schema.Number }),
-});
-
 const SightedDeliverySchema = Schema.Struct({
   repository: Schema.Struct({
     id: Schema.Number,
@@ -211,87 +151,61 @@ const SightedDeliverySchema = Schema.Struct({
   }),
 });
 
-const OwnerLoginSchema = Schema.Struct({ login: Schema.String });
-
-const RepositoryChangeDeliverySchema = Schema.Struct({
-  action: Schema.String,
-  repository: Schema.Struct({ name: Schema.String, owner: OwnerLoginSchema }),
-  changes: Schema.Struct({
-    repository: Schema.optionalKey(Schema.Struct({ name: Schema.Struct({ from: Schema.String }) })),
-    owner: Schema.optionalKey(
-      Schema.Struct({
-        from: Schema.Struct({
-          user: Schema.optionalKey(OwnerLoginSchema),
-          organization: Schema.optionalKey(OwnerLoginSchema),
-        }),
-      }),
-    ),
-  }),
-});
-
-const AuthorizationDeliverySchema = Schema.Struct({
-  action: Schema.String,
-  sender: Schema.Struct({ id: Schema.Number }),
-});
-
 interface DeliveryTarget {
   readonly repository: string;
   readonly branches: readonly string[];
 }
 
 function branchesOf(
-  named: readonly (string | null)[],
+  named: readonly (string | null | undefined)[],
   defaultBranch: string | undefined,
 ): readonly string[] {
   return [
-    ...new Set(
-      named.filter((branch): branch is string => branch !== null && branch !== defaultBranch),
-    ),
+    ...new Set(named.filter(Predicate.isString).filter((branch) => branch !== defaultBranch)),
   ];
 }
 
-function deliveryTarget(event: string, payload: UnparsedWireValue): DeliveryTarget | undefined {
+const deliveryTarget = /* @__PURE__ */ Effect.fnUntraced(function* (
+  event: string,
+  payload: UnparsedWireValue,
+): Effect.fn.Return<DeliveryTarget | undefined> {
   switch (event) {
     case GITHUB_WEBHOOK_EVENT.PULL_REQUEST: {
-      const read = readDelivery(PullRequestDeliverySchema, payload);
+      const read = yield* decodeGitHubDelivery(event, payload);
 
-      if (Result.isFailure(read) || !PULL_REQUEST_ACTIONS.has(read.success.action))
-        return undefined;
+      if (read === undefined || !PULL_REQUEST_ACTIONS.has(read.action)) return undefined;
 
       return {
-        repository: read.success.repository.full_name,
-        branches: branchesOf(
-          [read.success.pull_request.head.ref],
-          read.success.repository.default_branch,
-        ),
+        repository: read.repository.full_name,
+        branches: branchesOf([read.pull_request.head.ref], read.repository.default_branch),
       };
     }
 
     case GITHUB_WEBHOOK_EVENT.CHECK_SUITE: {
-      const read = readDelivery(CheckSuiteDeliverySchema, payload);
+      const read = yield* decodeGitHubDelivery(event, payload);
 
-      if (Result.isFailure(read)) return undefined;
-      const suite = read.success.check_suite;
+      if (read === undefined) return undefined;
+      const suite = read.check_suite;
+      const heads = suite.pull_requests.map((pr) => pr.head?.ref);
+
+      if (heads.includes(undefined)) return undefined;
 
       return {
-        repository: read.success.repository.full_name,
-        branches: branchesOf(
-          [suite.head_branch, ...suite.pull_requests.map((pr) => pr.head.ref)],
-          read.success.repository.default_branch,
-        ),
+        repository: read.repository.full_name,
+        branches: branchesOf([suite.head_branch, ...heads], read.repository.default_branch),
       };
     }
 
     case GITHUB_WEBHOOK_EVENT.STATUS: {
-      const read = readDelivery(StatusDeliverySchema, payload);
+      const read = yield* decodeGitHubDelivery(event, payload);
 
-      if (Result.isFailure(read)) return undefined;
+      if (read === undefined) return undefined;
 
       return {
-        repository: read.success.repository.full_name,
+        repository: read.repository.full_name,
         branches: branchesOf(
-          read.success.branches.map((branch) => branch.name),
-          read.success.repository.default_branch,
+          read.branches.map((branch) => branch.name),
+          read.repository.default_branch,
         ),
       };
     }
@@ -299,64 +213,76 @@ function deliveryTarget(event: string, payload: UnparsedWireValue): DeliveryTarg
     default:
       return undefined;
   }
-}
+});
 
 type PullRequestsMoved =
   | { readonly named: readonly MovedPullRequest[]; readonly move: PullRequestMove }
   | { readonly branches: readonly string[] };
 
-function pullRequestsMoved(
+function movedPullRequest({
+  number,
+  head,
+}: {
+  readonly number: number;
+  readonly head?: { readonly ref: string; readonly sha?: string };
+}): MovedPullRequest {
+  return head?.sha === undefined ? { number } : { number, head: { ref: head.ref, sha: head.sha } };
+}
+
+const pullRequestsMoved = /* @__PURE__ */ Effect.fnUntraced(function* (
   event: string,
   payload: UnparsedWireValue,
-): PullRequestsMoved | undefined {
-  if (PULL_REQUEST_EVENTS.has(event)) {
-    const read = readDelivery(PullRequestMovedSchema, payload);
-
-    if (Result.isFailure(read)) return undefined;
-    const { number, head } = read.success.pull_request;
-
-    return { named: [{ number, head }], move: PULL_REQUEST_MOVE.OVERVIEW };
-  }
-
+): Effect.fn.Return<PullRequestsMoved | undefined> {
   switch (event) {
-    case GITHUB_WEBHOOK_EVENT.ISSUE_COMMENT: {
-      const read = readDelivery(IssueMovedSchema, payload);
+    case GITHUB_WEBHOOK_EVENT.PULL_REQUEST:
+    case GITHUB_WEBHOOK_EVENT.PULL_REQUEST_REVIEW:
+    case GITHUB_WEBHOOK_EVENT.PULL_REQUEST_REVIEW_COMMENT:
+    case GITHUB_WEBHOOK_EVENT.PULL_REQUEST_REVIEW_THREAD: {
+      const read = yield* decodeGitHubDelivery(event, payload);
 
-      if (Result.isFailure(read) || read.success.issue.pull_request === undefined) {
+      if (read === undefined) return undefined;
+
+      return { named: [movedPullRequest(read.pull_request)], move: PULL_REQUEST_MOVE.OVERVIEW };
+    }
+
+    case GITHUB_WEBHOOK_EVENT.ISSUE_COMMENT: {
+      const read = yield* decodeGitHubDelivery(event, payload);
+
+      if (read === undefined || read.issue.pull_request === undefined) {
         return undefined;
       }
 
-      return { named: [{ number: read.success.issue.number }], move: PULL_REQUEST_MOVE.OVERVIEW };
+      return { named: [{ number: read.issue.number }], move: PULL_REQUEST_MOVE.OVERVIEW };
     }
 
     case GITHUB_WEBHOOK_EVENT.CHECK_SUITE: {
-      const read = readDelivery(CheckSuiteMovedSchema, payload);
+      const read = yield* decodeGitHubDelivery(event, payload);
 
-      if (Result.isFailure(read)) return undefined;
-      const suite = read.success.check_suite;
+      if (read === undefined) return undefined;
+      const suite = read.check_suite;
 
       if (suite.pull_requests.length === 0) {
         return suite.head_branch === null ? undefined : { branches: [suite.head_branch] };
       }
 
       return {
-        named: suite.pull_requests.map(({ number, head }) => ({ number, head })),
+        named: suite.pull_requests.map(movedPullRequest),
         move: PULL_REQUEST_MOVE.CHECKS,
       };
     }
 
     case GITHUB_WEBHOOK_EVENT.STATUS: {
-      const read = readDelivery(StatusMovedSchema, payload);
+      const read = yield* decodeGitHubDelivery(event, payload);
 
-      return Result.isFailure(read)
+      return read === undefined
         ? undefined
-        : { branches: read.success.branches.map((branch) => branch.name) };
+        : { branches: read.branches.map((branch) => branch.name) };
     }
 
     default:
       return undefined;
   }
-}
+});
 
 function noteMoved(repositoryId: number, moved: PullRequestsMoved, at: Date) {
   return "branches" in moved
@@ -364,17 +290,16 @@ function noteMoved(repositoryId: number, moved: PullRequestsMoved, at: Date) {
     : notePullRequestsMoved(repositoryId, moved.named, at, moved.move);
 }
 
-function formerName(payload: UnparsedWireValue): string | undefined {
-  const read = readDelivery(RepositoryChangeDeliverySchema, payload);
-
-  if (Result.isFailure(read)) return undefined;
-  const { action, repository, changes } = read.success;
-
-  if (action === REPOSITORY_ACTION.RENAMED && changes.repository !== undefined) {
+function formerName({
+  action,
+  repository,
+  changes,
+}: GitHubDelivery<typeof GITHUB_WEBHOOK_EVENT.REPOSITORY>): string | undefined {
+  if (action === REPOSITORY_ACTION.RENAMED && changes?.repository !== undefined) {
     return `${repository.owner.login}/${changes.repository.name.from}`;
   }
 
-  const from = changes.owner?.from;
+  const from = changes?.owner?.from;
   const formerOwner = from?.organization?.login ?? from?.user?.login;
 
   return action === REPOSITORY_ACTION.TRANSFERRED && formerOwner !== undefined
@@ -382,18 +307,24 @@ function formerName(payload: UnparsedWireValue): string | undefined {
     : undefined;
 }
 
-function repositorySighting(
+const repositorySighting = /* @__PURE__ */ Effect.fnUntraced(function* (
   event: string,
   payload: UnparsedWireValue,
-): RepositorySighting | undefined {
+): Effect.fn.Return<RepositorySighting | undefined> {
   const read = readDelivery(SightedDeliverySchema, payload);
 
   if (Result.isFailure(read)) return undefined;
   const { id, full_name: fullName, updated_at: updatedAt } = read.success.repository;
-  const formerly = event === GITHUB_WEBHOOK_EVENT.REPOSITORY ? formerName(payload) : undefined;
+
+  const change =
+    event === GITHUB_WEBHOOK_EVENT.REPOSITORY
+      ? yield* decodeGitHubDelivery(event, payload)
+      : undefined;
+
+  const formerly = change === undefined ? undefined : formerName(change);
 
   return { id, fullName, updatedAt, formerly };
-}
+});
 
 class NotedRepositories extends Context.Service<
   NotedRepositories,
@@ -422,40 +353,14 @@ const noteSighting = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* Cache.set(noted, sighting.id, Option.some(sighting.fullName));
 });
 
-function installationTarget(
-  payload: UnparsedWireValue,
-): { readonly installationId: number; readonly status: GitHubInstallationStatus } | undefined {
-  const read = readDelivery(InstallationDeliverySchema, payload);
-
-  if (Result.isFailure(read)) return undefined;
-  const status = INSTALLATION_ACTION_STATUS.get(read.success.action);
-
-  return status === undefined
-    ? undefined
-    : { installationId: read.success.installation.id, status };
-}
+type InstallationDelivery = GitHubDelivery<typeof GITHUB_WEBHOOK_EVENT.INSTALLATION>;
 
 function installationChanged(
   changes: ReadonlyMap<string, ReadonlySet<string>>,
   event: string,
-  payload: UnparsedWireValue,
+  { action, installation }: InstallationDelivery,
 ): number | undefined {
-  const actions = changes.get(event);
-
-  if (actions === undefined) return undefined;
-  const read = readDelivery(InstallationDeliverySchema, payload);
-
-  if (Result.isFailure(read) || !actions.has(read.success.action)) return undefined;
-
-  return read.success.installation.id;
-}
-
-function revokedAuthorization(payload: UnparsedWireValue): number | undefined {
-  const read = readDelivery(AuthorizationDeliverySchema, payload);
-
-  if (Result.isFailure(read) || read.success.action !== AUTHORIZATION_REVOKED) return undefined;
-
-  return read.success.sender.id;
+  return changes.get(event)?.has(action) === true ? installation.id : undefined;
 }
 
 const readAgainOnBranches = /* @__PURE__ */ Effect.fn("web/githubWebhookReadAgain")(function* (
@@ -516,18 +421,18 @@ const deliveryNeedsReads = /* @__PURE__ */ Effect.fn("web/githubDeliveryNeedsRea
   now: number,
 ): Effect.fn.Return<boolean, never, DatabaseServices> {
   if (
-    githubMentionOf(event, payload, agentLogin) !== undefined ||
-    deliveryTarget(event, payload) !== undefined
+    (yield* githubMentionOf(event, payload, agentLogin)) !== undefined ||
+    (yield* deliveryTarget(event, payload)) !== undefined
   ) {
     return true;
   }
 
   const wakes = [
-    agentWakeOf(event, payload, now),
-    checksCompletedWakeOf(event, payload, now),
+    yield* agentWakeOf(event, payload, now),
+    yield* checksCompletedWakeOf(event, payload, now),
   ].filter((wake): wake is AgentWake => wake !== undefined);
 
-  const started = checksStartedOf(event, payload);
+  const started = yield* checksStartedOf(event, payload);
 
   if (wakes.length === 0 && started === undefined) return false;
 
@@ -558,16 +463,19 @@ const deliveryReads = /* @__PURE__ */ Effect.fn("web/githubDeliveryReads")(funct
   payload,
 }: DeliveryToRead): Effect.fn.Return<DeliveryReadCounts, HostedRefusal, DeliveryReadServices> {
   const agentLogin = yield* Effect.orElseSucceed((yield* GitHubApp).botLogin, () => undefined);
-  const mention = githubMentionOf(event, payload, agentLogin);
+  const mention = yield* githubMentionOf(event, payload, agentLogin);
   const taken = mention === undefined ? false : yield* actOnGitHubMention(mention);
-  const target = deliveryTarget(event, payload) ?? checksStartedOf(event, payload);
+
+  const target =
+    (yield* deliveryTarget(event, payload)) ?? (yield* checksStartedOf(event, payload));
+
   const read = target === undefined ? 0 : yield* readAgainOnBranches(target);
   const now = yield* Clock.currentTimeMillis;
   yield* hostedStoreOrUnavailable(reviewRecorded(event, payload, agentLogin, now));
 
   const wakes = [
-    taken ? undefined : agentWakeOf(event, payload, now),
-    checksCompletedWakeOf(event, payload, now),
+    taken ? undefined : yield* agentWakeOf(event, payload, now),
+    yield* checksCompletedWakeOf(event, payload, now),
   ];
 
   const sessionsForAccount: SessionsForAccount = routedSessions;
@@ -698,17 +606,23 @@ const deliveryEndpoint = /* @__PURE__ */ Effect.fn("web/githubWebhookEndpoint")(
       event === GITHUB_WEBHOOK_EVENT.INSTALLATION ||
       event === GITHUB_WEBHOOK_EVENT.INSTALLATION_REPOSITORIES
     ) {
-      const moved =
-        event === GITHUB_WEBHOOK_EVENT.INSTALLATION ? installationTarget(payload) : undefined;
+      const read = yield* decodeGitHubDelivery(event, payload);
 
-      if (moved !== undefined) {
-        yield* hostedStoreOrUnavailable(setInstallationStatus(moved.installationId, moved.status));
+      if (read === undefined) return hostedJsonResponse(200, { read: 0 });
+
+      const status =
+        event === GITHUB_WEBHOOK_EVENT.INSTALLATION
+          ? INSTALLATION_ACTION_STATUS.get(read.action)
+          : undefined;
+
+      if (status !== undefined) {
+        yield* hostedStoreOrUnavailable(setInstallationStatus(read.installation.id, status));
       }
 
-      const withdrawn = installationChanged(DRIVE_CHANGE_ACTIONS, event, payload);
+      const withdrawn = installationChanged(DRIVE_CHANGE_ACTIONS, event, read);
 
       if (withdrawn !== undefined) yield* installationSeedsBuilt(withdrawn);
-      const granted = installationChanged(MAC_SEED_CHANGE_ACTIONS, event, payload);
+      const granted = installationChanged(MAC_SEED_CHANGE_ACTIONS, event, read);
 
       if (granted !== undefined) yield* installationMacSeedsWarmed(granted);
 
@@ -716,19 +630,19 @@ const deliveryEndpoint = /* @__PURE__ */ Effect.fn("web/githubWebhookEndpoint")(
     }
 
     if (event === GITHUB_WEBHOOK_EVENT.APP_AUTHORIZATION) {
-      const githubUserId = revokedAuthorization(payload);
+      const read = yield* decodeGitHubDelivery(event, payload);
 
-      if (githubUserId !== undefined) {
-        yield* hostedStoreOrUnavailable(clearRevokedAuthorization(githubUserId));
+      if (read?.action === AUTHORIZATION_REVOKED) {
+        yield* hostedStoreOrUnavailable(clearRevokedAuthorization(read.sender.id));
       }
 
       return hostedJsonResponse(200, { read: 0 });
     }
 
-    const sighting = repositorySighting(event, payload);
+    const sighting = yield* repositorySighting(event, payload);
 
     if (sighting !== undefined) yield* noteSighting(event, sighting);
-    const moved = pullRequestsMoved(event, payload);
+    const moved = yield* pullRequestsMoved(event, payload);
 
     if (sighting !== undefined && moved !== undefined) {
       const at = new Date(yield* Clock.currentTimeMillis);

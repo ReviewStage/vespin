@@ -658,7 +658,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           delivery("check_suite", {
             action: "completed",
             repository,
-            check_suite: { head_branch: ref, pull_requests: [{ head: { ref } }] },
+            check_suite: { head_branch: ref, pull_requests: [{ number, head: { ref } }] },
           });
 
         const review = (login: string, id: number) =>
@@ -997,8 +997,8 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         yield* beginAgentBoot(agent.id, new Date(now), undefined);
         const appLogin = `${GITHUB_FIXTURE.SLUG}[bot]`;
 
-        const reviewed = (id: number) => {
-          const wake = agentWakeOf(
+        const reviewed = Effect.fnUntraced(function* (id: number) {
+          const wake = yield* agentWakeOf(
             "pull_request_review",
             {
               action: "submitted",
@@ -1018,10 +1018,10 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
 
           assert.ok(wake !== undefined);
 
-          return wakeAgents(routedSessions, wake, randomUUID(), appLogin).pipe(
+          return yield* wakeAgents(routedSessions, wake, randomUUID(), appLogin).pipe(
             Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
           );
-        };
+        });
 
         assert.equal(yield* reviewed(5_001), 1);
         assert.equal((yield* agentQueueNow(agent.id)).messages.length, 1);
@@ -1063,48 +1063,55 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
       expect(isCiCheckWakeupPrompt(prompt)).toBe(false);
     }
   });
-  it("wakes on a completed check run unless it passed while its own suite is still in flight", () => {
-    const wakeKind = (
-      conclusion: string,
-      suite: { readonly status?: string | null; readonly head_branch?: string | null },
-    ) =>
-      checksCompletedWakeOf(
-        "check_run",
-        {
-          action: "completed",
-          repository: { ...repository, html_url: `https://github.com/${RELAY_FULL_NAME}` },
-          check_run: {
-            head_sha: HEAD_SHA,
-            conclusion,
-            completed_at: "2026-12-23T12:00:00Z",
-            app: { slug: "github-actions", id: 15_368 },
-            check_suite: { head_branch: "feature/checks", ...suite },
-            pull_requests: [{ number: 41, head: { ref: "feature/checks" } }],
-          },
-        },
-        0,
-      )?.kind;
+  it.effect(
+    "wakes on a completed check run unless it passed while its own suite is still in flight",
+    () =>
+      Effect.gen(function* () {
+        const wakeKind = (
+          conclusion: string,
+          suite: { readonly status?: string | null; readonly head_branch?: string | null },
+        ) =>
+          Effect.map(
+            checksCompletedWakeOf(
+              "check_run",
+              {
+                action: "completed",
+                repository: { ...repository, html_url: `https://github.com/${RELAY_FULL_NAME}` },
+                check_run: {
+                  head_sha: HEAD_SHA,
+                  conclusion,
+                  completed_at: "2026-12-23T12:00:00Z",
+                  app: { slug: "github-actions", id: 15_368 },
+                  check_suite: { head_branch: "feature/checks", ...suite },
+                  pull_requests: [{ number: 41, head: { ref: "feature/checks" } }],
+                },
+              },
+              0,
+            ),
+            (wake) => wake?.kind,
+          );
 
-    for (const status of ["queued", "in_progress"]) {
-      for (const conclusion of ["success", "neutral", "skipped"]) {
-        expect(wakeKind(conclusion, { status })).toBeUndefined();
-      }
+        for (const status of ["queued", "in_progress"]) {
+          for (const conclusion of ["success", "neutral", "skipped"]) {
+            expect(yield* wakeKind(conclusion, { status })).toBeUndefined();
+          }
 
-      for (const conclusion of ["failure", "timed_out", "action_required", "cancelled"]) {
-        expect(wakeKind(conclusion, { status })).toBe("checks-completed");
-      }
-    }
+          for (const conclusion of ["failure", "timed_out", "action_required", "cancelled"]) {
+            expect(yield* wakeKind(conclusion, { status })).toBe("checks-completed");
+          }
+        }
 
-    for (const suite of [
-      { status: "completed" },
-      { status: null },
-      {},
-      { status: "in_progress", head_branch: null },
-      { status: "in_progress", head_branch: "feature/same-head" },
-    ]) {
-      expect(wakeKind("success", suite)).toBe("checks-completed");
-    }
-  });
+        for (const suite of [
+          { status: "completed" },
+          { status: null },
+          {},
+          { status: "in_progress", head_branch: null },
+          { status: "in_progress", head_branch: "feature/same-head" },
+        ]) {
+          expect(yield* wakeKind("success", suite)).toBe("checks-completed");
+        }
+      }),
+  );
   it.effect(
     "skips green checks-completed wakes only when auto-merge is armed, and cancels CI wakeups while preserving unrelated timers",
     () =>
@@ -1137,15 +1144,15 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           },
         });
 
-        const wakeCompleted = (conclusion: string) => {
-          const wake = checksCompletedWakeOf("check_suite", suitePayload(conclusion), now);
+        const wakeCompleted = Effect.fnUntraced(function* (conclusion: string) {
+          const wake = yield* checksCompletedWakeOf("check_suite", suitePayload(conclusion), now);
 
           if (wake === undefined) throw new Error("expected checks-completed wake");
 
-          return wakeAgents(routedSessions, wake, randomUUID(), undefined).pipe(
+          return yield* wakeAgents(routedSessions, wake, randomUUID(), undefined).pipe(
             Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
           );
-        };
+        });
 
         yield* bookAgentWakeup(agent.id, {
           at: due,
@@ -1195,7 +1202,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
 
         yield* answer(github, SECRET, delivery("pull_request", pullRequestDelivery("opened", ref)));
 
-        const wake = checksCompletedWakeOf(
+        const wake = yield* checksCompletedWakeOf(
           "check_suite",
           {
             action: "completed",
@@ -1247,7 +1254,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         const armed: DueCheck[] = [];
         const services = Layer.mergeAll(github.layer, HARNESS.layer);
 
-        const wake = checksCompletedWakeOf(
+        const wake = yield* checksCompletedWakeOf(
           "check_suite",
           {
             action: "completed",
@@ -1330,7 +1337,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
       yield* answer(github, SECRET, delivery("pull_request", pullRequestDelivery("opened", ref)));
       const armed: DueCheck[] = [];
 
-      const wake = checksCompletedWakeOf(
+      const wake = yield* checksCompletedWakeOf(
         "check_suite",
         {
           action: "completed",
@@ -1393,7 +1400,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         yield* beginAgentBoot(agent.id, new Date(now), undefined);
         yield* answer(github, SECRET, delivery("pull_request", pullRequestDelivery("opened", ref)));
 
-        const wake = checksCompletedWakeOf(
+        const wake = yield* checksCompletedWakeOf(
           "check_run",
           {
             action: "completed",
@@ -1470,7 +1477,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
       yield* beginAgentBoot(agent.id, new Date(now), undefined);
       yield* answer(github, SECRET, delivery("pull_request", pullRequestDelivery("opened", ref)));
 
-      const wake = checksCompletedWakeOf(
+      const wake = yield* checksCompletedWakeOf(
         "status",
         {
           state: "success",
@@ -1560,7 +1567,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
 
         yield* answer(github, SECRET, delivery("pull_request", pullRequestDelivery("opened", ref)));
 
-        const failWake = agentWakeOf(
+        const failWake = yield* agentWakeOf(
           "check_suite",
           {
             action: "completed",
@@ -1622,7 +1629,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
             now,
           );
 
-        const mergedWake = endWake(true);
+        const mergedWake = yield* endWake(true);
 
         if (mergedWake === undefined) throw new Error("expected merged wake");
         expect(
@@ -1637,7 +1644,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           prompt: "Check CI on PR #41",
         });
 
-        const closedWake = endWake(false);
+        const closedWake = yield* endWake(false);
 
         if (closedWake === undefined) throw new Error("expected closed wake");
         expect(
@@ -1652,7 +1659,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
   it.effect(
     "strictly allowlists known boilerplate [bot] issue_comment wakes while never filtering failed deploys, actionable bot comments, human comments, or pull_request_review findings",
     () =>
-      Effect.sync(() => {
+      Effect.gen(function* () {
         const now = Date.parse("2026-12-11T12:00:00Z");
 
         const prComment = (login: string, body: string) =>
@@ -1674,71 +1681,71 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           );
 
         expect(
-          prComment(
+          yield* prComment(
             "coderabbitai[bot]",
             "<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n## Walkthrough\nChanges summary.",
           ),
         ).toBeUndefined();
 
         expect(
-          prComment(
+          yield* prComment(
             "coderabbitai[bot]",
             "<!-- This is an auto-generated comment: skip review by coderabbit.ai -->\n> [!IMPORTANT]\n> ## Review skipped",
           ),
         ).toBeUndefined();
 
         expect(
-          prComment(
+          yield* prComment(
             "cubic-dev-ai[bot]",
             "<!-- cubic:review-summary:start -->\n**All reported issues were addressed** across 4 files\n<!-- cubic:review-summary:end -->",
           ),
         ).toBeUndefined();
 
         expect(
-          prComment(
+          yield* prComment(
             "vercel[bot]",
             "[vc]: #abc123\nThe latest updates on your projects. Learn more about [Vercel for GitHub](https://vercel.link/github-learn-more).\n| Project | Deployment | Actions |\n| vespin | ![Ready](https://vercel.com/static/status/ready.svg) [Ready](https://vercel.com/stage-review/vespin/abc) | [Preview](https://vespin-git-fix-error-handling.vercel.app) |",
           ),
         ).toBeUndefined();
 
         expect(
-          prComment(
+          yield* prComment(
             "vercel[bot]",
             "[vc]: #abc123\nThe latest updates on your projects. Learn more about [Vercel for GitHub](https://vercel.link/github-learn-more).\n| Project | Deployment |\n| vespin | ![Error](https://vercel.com/static/status/error.svg) [Error](https://vercel.com/stage-review/vespin/abc) |",
           ),
         ).toBeDefined();
 
         expect(
-          prComment(
+          yield* prComment(
             "vercel[bot]",
             "[vc]: #abc123\nThe latest updates on your projects. Learn more about [Vercel for GitHub](https://vercel.link/github-learn-more).\n| app | ![Ready](https://vercel.com/static/status/ready.svg) |\n| docs | ![Error](https://vercel.com/static/status/error.svg) |",
           ),
         ).toBeDefined();
 
         expect(
-          prComment(
+          yield* prComment(
             "coderabbitai[bot]",
             "Good question — the retry loop uses exponential backoff with jitter.",
           ),
         ).toBeDefined();
 
         expect(
-          prComment("cubic-dev-ai[bot]", "Found a race condition in the webhook handler."),
+          yield* prComment("cubic-dev-ai[bot]", "Found a race condition in the webhook handler."),
         ).toBeDefined();
 
         expect(
-          prComment("sentry[bot]", "New unresolved issue detected on this branch."),
+          yield* prComment("sentry[bot]", "New unresolved issue detected on this branch."),
         ).toBeDefined();
 
         expect(
-          prComment(
+          yield* prComment(
             "dean",
             "<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n## Walkthrough",
           ),
         ).toBeDefined();
 
         expect(
-          agentWakeOf(
+          yield* agentWakeOf(
             "pull_request_review",
             {
               action: "submitted",
@@ -1777,8 +1784,12 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         yield* beginAgentBoot(agent.id, new Date(now), undefined);
         const appLogin = `${GITHUB_FIXTURE.SLUG}[bot]`;
 
-        const sendReview = (login: string, id: number, deliveryId: string = randomUUID()) => {
-          const wake = agentWakeOf(
+        const sendReview = Effect.fnUntraced(function* (
+          login: string,
+          id: number,
+          deliveryId: string = randomUUID(),
+        ) {
+          const wake = yield* agentWakeOf(
             "pull_request_review",
             {
               action: "submitted",
@@ -1798,13 +1809,13 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
 
           if (wake === undefined) throw new Error("expected wake");
 
-          return wakeAgents(routedSessions, wake, deliveryId, appLogin).pipe(
+          return yield* wakeAgents(routedSessions, wake, deliveryId, appLogin).pipe(
             Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
           );
-        };
+        });
 
-        const sendComment = (login: string, id: number, body: string) => {
-          const wake = agentWakeOf(
+        const sendComment = Effect.fnUntraced(function* (login: string, id: number, body: string) {
+          const wake = yield* agentWakeOf(
             "issue_comment",
             {
               action: "created",
@@ -1823,10 +1834,10 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
 
           if (wake === undefined) throw new Error("expected wake");
 
-          return wakeAgents(routedSessions, wake, randomUUID(), appLogin).pipe(
+          return yield* wakeAgents(routedSessions, wake, randomUUID(), appLogin).pipe(
             Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
           );
-        };
+        });
 
         const managerMessages = () =>
           Database.use((db) =>
@@ -1880,7 +1891,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         yield* archiveAgent(owner, agent.id, true);
         const now = yield* Clock.currentTimeMillis;
 
-        const failWake = agentWakeOf(
+        const failWake = yield* agentWakeOf(
           "check_suite",
           {
             action: "completed",
@@ -1965,7 +1976,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         yield* archiveAgent(owner, agent.id, true);
         const now = yield* Clock.currentTimeMillis;
 
-        const failWake = agentWakeOf(
+        const failWake = yield* agentWakeOf(
           "check_suite",
           {
             action: "completed",
@@ -2038,8 +2049,8 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
             Effect.succeed(true),
           );
 
-        const sendBotReview = (id: number) => {
-          const wake = agentWakeOf(
+        const sendBotReview = Effect.fnUntraced(function* (id: number) {
+          const wake = yield* agentWakeOf(
             "pull_request_review",
             {
               action: "submitted",
@@ -2059,10 +2070,10 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
 
           if (wake === undefined) throw new Error("expected wake");
 
-          return wakeAgents(routedSessions, wake, randomUUID(), appLogin).pipe(
+          return yield* wakeAgents(routedSessions, wake, randomUUID(), appLogin).pipe(
             Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
           );
-        };
+        });
 
         yield* writeWakeLine("committed-1", GITHUB_LINE_EVENT.REVIEW, "coderabbitai[bot]");
         yield* writeWakeLine("committed-2", GITHUB_LINE_EVENT.REVIEW, "coderabbitai[bot]");
@@ -2248,7 +2259,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
               repository: unmatchedRepo,
               check_suite: {
                 head_branch: "feature/other",
-                pull_requests: [{ head: { ref: "feature/other" } }],
+                pull_requests: [{ number: 999, head: { ref: "feature/other" } }],
               },
             }),
           )).status,
