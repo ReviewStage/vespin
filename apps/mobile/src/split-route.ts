@@ -13,10 +13,11 @@ import {
   usePathname,
   useRouter,
 } from "expo-router";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { lowerKeyboard } from "./native-interactions-module.js";
 import { useAppSidebar } from "./sidebar-shown.js";
 import { showPickedPage } from "./split-columns.js";
+import { keepPick, pickOf, useNextArrival, useSplitPicked } from "./split-picks.js";
 import { useOwnTab } from "./tab-route.js";
 
 export const SPLIT_TAB = {
@@ -30,31 +31,6 @@ export { STAYS_PAGE } from "@repo/features/ios-chat-ask-route";
 
 function itemRoute(tab: SplitTab, id: string): string {
   return iosRouteOnTab(`${tab}/${encodeURIComponent(id)}`, undefined);
-}
-
-const picked = new Map<SplitTab, string>();
-
-const listeners = new Set<() => void>();
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-function told(): void {
-  for (const listener of listeners) listener();
-}
-
-function keepPick(tab: SplitTab, id: string | undefined): void {
-  if (picked.get(tab) === id) return;
-
-  if (id === undefined) picked.delete(tab);
-  else picked.set(tab, id);
-
-  told();
 }
 
 const rootPicks = new Map<SplitTab, (id: string) => void>();
@@ -76,10 +52,6 @@ export function usePickInPlace(tab: SplitTab): (id: string) => void {
     },
     [router, tab],
   );
-}
-
-function useSplitPicked(tab: SplitTab): string | undefined {
-  return useSyncExternalStore(subscribe, () => picked.get(tab));
 }
 
 export function useShownAgent(): string | undefined {
@@ -106,7 +78,8 @@ export function useSplitSelection(tab: SplitTab, pushed = false): UseSplitSelect
   const beside = regular && !pushed;
   const navigation = useNavigation<RootNavigation>();
   const [held, hold] = useState<HeldPick | undefined>(undefined);
-  const routed = selected ?? (beside ? picked.get(tab) : undefined);
+  const arrival = useNextArrival(navigation);
+  const routed = selected ?? (beside ? pickOf(tab) : undefined);
 
   useEffect(() => hold(undefined), [routed]);
 
@@ -118,7 +91,7 @@ export function useSplitSelection(tab: SplitTab, pushed = false): UseSplitSelect
     useCallback(() => {
       if (beside) return;
 
-      const shown = selected ?? picked.get(tab);
+      const shown = selected ?? pickOf(tab);
 
       if (shown === undefined) return;
       keepPick(tab, undefined);
@@ -135,7 +108,7 @@ export function useSplitSelection(tab: SplitTab, pushed = false): UseSplitSelect
 
   const unselect = useCallback(
     (id: string) => {
-      if (picked.get(tab) !== id) return;
+      if (pickOf(tab) !== id) return;
       hold(undefined);
       keepPick(tab, undefined);
       router.setParams({ selected: undefined });
@@ -144,6 +117,8 @@ export function useSplitSelection(tab: SplitTab, pushed = false): UseSplitSelect
   );
 
   const select = (id: string) => {
+    arrival.drop();
+
     if (navigation.isFocused()) {
       pick(id);
       router.setParams({ selected: id });
@@ -152,9 +127,7 @@ export function useSplitSelection(tab: SplitTab, pushed = false): UseSplitSelect
       return;
     }
 
-    const stop = navigation.addListener("transitionEnd", (event) => {
-      if (event.data.closing) return;
-      stop();
+    arrival.wait(() => {
       pick(id);
       navigation.setParams({ selected: id });
       showPickedPage();
