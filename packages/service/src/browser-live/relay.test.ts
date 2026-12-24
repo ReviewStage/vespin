@@ -153,7 +153,6 @@ function liveBrowser(
     yield* recordedFakeSandbox(yield* openAccount, SESSION);
 
     const browser = agentBrowserOver(
-      sandbox.api,
       fakeCdpDialer(peer),
       FAKE_IMAGE,
       Context.add(yield* Effect.context<DatabaseServices>(), SandboxRegistry, sandbox.registry),

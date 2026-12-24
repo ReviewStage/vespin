@@ -5,17 +5,12 @@ import {
   COMPUTER_SCROLL_DIRECTION,
 } from "@repo/features/machine-command-wire";
 import type { RecordingMarkInput } from "@repo/features/recording-wire";
-import type {
-  CommandAsk,
-  CommandRun,
-  SandboxRegistry,
-  SandboxRunning,
-  SandboxService,
-} from "@repo/sandbox";
+import type { CommandAsk, CommandRun, SandboxRegistry } from "@repo/sandbox";
 import { Context, Data, Effect, Layer, Result } from "effect";
 import type { ReservedUpload } from "../../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import {
+  type PlacedSandboxRunning,
   runningAgentSandbox,
   SANDBOX_UNREACHABLE,
   SANDBOX_UNREACHABLE_MESSAGE,
@@ -30,7 +25,6 @@ import {
   stopRecording,
 } from "../browser/sandbox-recorder.js";
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
-import { sessionPlacedSandbox } from "../sandbox-placement.js";
 import { readSandboxRecording, type SandboxRecordingRead } from "../sandbox-recording-read.js";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
 import { desktopRecordingVideo, startDesktopRecording } from "./desktop-recorder.js";
@@ -527,24 +521,11 @@ export function sandboxDesktopOver(
   };
 
   const placed = (sessionId: string) =>
-    Effect.gen(function* () {
-      const api = yield* Effect.mapError(
-        Effect.provideContext(sessionPlacedSandbox(sessionId), context),
-        () => unreachable(DESKTOP_UNREACHABLE.SANDBOX_UNAVAILABLE),
-      );
+    Effect.mapError(runningAgentSandbox(image, sessionId, context), (failure) =>
+      unreachable(failure.reason),
+    );
 
-      const sandbox = yield* Effect.mapError(
-        runningAgentSandbox(api, image, sessionId, context),
-        (failure) => unreachable(failure.reason),
-      );
-
-      return { api, sandbox };
-    });
-
-  const runIn = (
-    at: { readonly api: SandboxService; readonly sandbox: SandboxRunning },
-    ask: CommandAsk,
-  ) =>
+  const runIn = (at: PlacedSandboxRunning, ask: CommandAsk) =>
     Effect.mapError(at.api.run(at.sandbox, ask), () =>
       unreachable(DESKTOP_UNREACHABLE.SANDBOX_UNAVAILABLE),
     );

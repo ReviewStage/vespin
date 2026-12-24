@@ -235,7 +235,6 @@ const runningBrowser = Effect.gen(function* () {
     layer: Layer.succeed(
       AgentBrowser,
       agentBrowserOver(
-        sandbox.api,
         fakeCdpDialer(peer),
         FAKE_IMAGE,
         Context.add(yield* Effect.context<DatabaseServices>(), SandboxRegistry, sandbox.registry),
