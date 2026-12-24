@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
+import { Database } from "@repo/database/core/query";
 import { latestTurnsOfReached, readAgent } from "@repo/database/models/agent-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { storeWriter } from "@repo/database/models/writer";
+import { turns } from "@repo/database/schemas/storage";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { agentAtWork } from "@repo/features/agent-status";
 import { memorySandbox } from "@repo/sandbox/testing";
+import { eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
 import { HttpClient } from "effect/http";
 import {
@@ -34,6 +37,7 @@ const writer = storeWriter({ tools: CODER_TOOL_SET });
 const TURN_STANDING = {
   QUEUED: "queued",
   RUNNING: "running",
+  PAUSED: "paused",
 } as const;
 
 type TurnStanding = (typeof TURN_STANDING)[keyof typeof TURN_STANDING];
@@ -55,7 +59,7 @@ const agentWithTurn = (runtimeTurnId: string | undefined, standing: TurnStanding
       ...(runtimeTurnId === undefined ? undefined : { runtimeTurnId }),
     });
 
-    if (standing === TURN_STANDING.RUNNING) {
+    if (standing !== TURN_STANDING.QUEUED && runtimeTurnId !== undefined) {
       yield* write.consume(target, {
         conversationId: sessionKey(target.conversationId),
         turnId,
@@ -65,6 +69,15 @@ const agentWithTurn = (runtimeTurnId: string | undefined, standing: TurnStanding
         trigger: TURN_TRIGGER.ASK,
         at: 0,
       });
+    }
+
+    if (standing === TURN_STANDING.PAUSED) {
+      yield* Database.use((db) =>
+        db
+          .update(turns)
+          .set({ status: TURN_STATUS.PAUSED, waitsUntil: new Date(60 * 60_000) })
+          .where(eq(turns.id, turnId)),
+      );
     }
 
     return { agent, turnId };
@@ -92,11 +105,11 @@ const stopped = (agent: Effect.Success<ReturnType<typeof agentWithTurn>>["agent"
 it.layer(Layer.mergeAll(getTestDB(), memorySandbox().layer, UNREACHED))(
   "a Stop on a coding agent's turn",
   (it) => {
-    it.effect(
-      "settles a queued turn no runtime has taken yet as canceled, asking no runtime, and the agent stops working",
-      () =>
+    it.effect.each([TURN_STANDING.QUEUED, TURN_STANDING.PAUSED])(
+      "settles a %s turn no runtime has taken yet as canceled, asking no runtime, and the agent stops working",
+      (standing) =>
         Effect.gen(function* () {
-          const { agent, turnId } = yield* agentWithTurn(undefined, TURN_STANDING.QUEUED);
+          const { agent, turnId } = yield* agentWithTurn(undefined, standing);
           const { answer, cancels, turn } = yield* stopped(agent);
 
           expect({ answer, cancels, turn: turn?.id, status: turn?.status }).toEqual({
@@ -112,6 +125,7 @@ it.layer(Layer.mergeAll(getTestDB(), memorySandbox().layer, UNREACHED))(
     it.effect.each([
       { name: "a queued turn its runtime named", standing: TURN_STANDING.QUEUED },
       { name: "a running turn", standing: TURN_STANDING.RUNNING },
+      { name: "a paused turn", standing: TURN_STANDING.PAUSED },
     ])("asks the runtime to stop $name and stamps it for its end", ({ standing }) =>
       Effect.gen(function* () {
         const { agent } = yield* agentWithTurn(RUNTIME_TURN_ID, standing);

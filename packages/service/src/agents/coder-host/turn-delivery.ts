@@ -1,5 +1,9 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { queuedTurnOf, turnStatusOf, turnsAwaitingRunner } from "@repo/database/models/turn-state";
+import {
+  queuedTurnOf,
+  turnAwaitsPickup,
+  turnsAwaitingRunner,
+} from "@repo/database/models/turn-state";
 import {
   HandOverListener,
   type QueuedAgentTurn,
@@ -7,7 +11,7 @@ import {
   storeWriter,
 } from "@repo/database/models/writer";
 import { causeKind, failureKind } from "@repo/runtime/effect";
-import { TURN_STATUS, type WireValue } from "@repo/wire";
+import type { WireValue } from "@repo/wire";
 import { send } from "@vercel/queue";
 import { Cause, Clock, Context, Duration, Effect, Layer, Option, Schema } from "effect";
 import { outsideTransaction } from "../../queues/in-process-delivery.js";
@@ -73,9 +77,7 @@ const consumeTurnDelivery = /* @__PURE__ */ Effect.fn("web/consumeTurnDelivery")
   const turn = delivered.value;
 
   return yield* Effect.gen(function* () {
-    const status = yield* turnStatusOf(turn.conversationId, turn.turnId);
-
-    if (!Option.contains(status, TURN_STATUS.QUEUED)) return QUEUE_ACKNOWLEDGED;
+    if (!(yield* turnAwaitsPickup(turn))) return QUEUE_ACKNOWLEDGED;
 
     if (turn.guard === true) {
       const queue = yield* TurnQueue;

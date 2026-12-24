@@ -18,6 +18,7 @@ import {
   sandboxRequestsWaiting,
   withdrawExpiredSandboxRequests,
 } from "@repo/database/models/sandbox-request-store";
+import { turnUnstarted } from "@repo/database/models/turn-standing";
 import { storeWriter } from "@repo/database/models/writer";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import { BOOT_FAILURE } from "@repo/features/agent-boot";
@@ -210,7 +211,7 @@ export function settledDeviceAgentLine(
     }
 
     const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
-    const unopened = !newest.value.stopped && turn?.status === TURN_STATUS.QUEUED;
+    const unopened = !newest.value.stopped && turn !== undefined && turnUnstarted(turn);
     const detail = unopened ? launchStoppedDetail(newest.value.step, unstarted) : undefined;
     const failure = unopened ? TURN_FAILURE.MODEL : TURN_FAILURE.RUNNER_LOST;
 

@@ -10,13 +10,13 @@ import {
 } from "@repo/database/models/agent-store";
 import { underDispatchClaim } from "@repo/database/models/dispatch-claim";
 import { holdingAgentLines, runnerLineWaitingSince } from "@repo/database/models/runner-line-store";
+import { turnStarted } from "@repo/database/models/turn-standing";
 import { storeWriter, unsentTurnLines } from "@repo/database/models/writer";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { TURN_FAILURE } from "@repo/features/turn-run";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import { isRefusedForGood } from "@repo/sandbox";
-import { TURN_STATUS } from "@repo/wire";
 import { Clock, Duration, Effect, Option, Result, Schedule } from "effect";
 import { SERVER_HANDOFF_PATH } from "../../events/server-events.js";
 import { afterResponse } from "../../http/after-response.js";
@@ -400,7 +400,7 @@ const warmHolding = (ctx: RunnerContext, sessionId: string, agent: Agent) =>
     const { conversationId } = agent;
     const turn = yield* latestTurnOfReached(conversationId);
 
-    if (turn?.status === TURN_STATUS.RUNNING) return;
+    if (turn !== undefined && turnStarted(turn)) return;
     const found = yield* foundAwake(ctx.machine, ctx.userId, sessionId);
 
     if (Option.isNone(found) || found.value.agentId !== agent.id) return;

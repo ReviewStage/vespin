@@ -31,6 +31,7 @@ import {
 import { devicesNamed } from "@repo/database/models/device-store";
 import { readNativeProjection } from "@repo/database/models/native-projection-store";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
+import { turnStarted, turnUnstarted } from "@repo/database/models/turn-standing";
 import {
   hasOpenTurn,
   type LapsedTurn,
@@ -50,7 +51,7 @@ import { redactCredentials } from "@repo/features/credential-redaction";
 import { causeKind } from "@repo/runtime/effect";
 import { COMMAND_GONE, type CommandExit, scrubbedOutput } from "@repo/sandbox";
 import { Cause, Clock, Data, Duration, Effect, ErrorReporter, Exit, Option } from "effect";
-import { RUN_STATUS, TURN_FAILURE, TURN_STATUS } from "../../core.js";
+import { RUN_STATUS, TURN_FAILURE } from "../../core.js";
 import {
   DUE_CHECK_ACTED,
   DUE_CHECK_SETTLED,
@@ -254,7 +255,7 @@ const runnerStanding = (machine: MachineLifecycle, agent: ReconciledAgent) =>
   });
 
 function ownedByLaunch(turn: LapsedTurn, launch: number): boolean {
-  return turn.status === TURN_STATUS.QUEUED || turn.attempt === launch;
+  return turnUnstarted(turn) || turn.attempt === launch;
 }
 
 function endOf(
@@ -284,7 +285,7 @@ function endOf(
     };
   }
 
-  if (turn.status === TURN_STATUS.QUEUED) {
+  if (turnUnstarted(turn)) {
     return runner.kind === RUNNER.EXITED && runner.exit !== RUNNER_EXIT.ENDED
       ? {
           status: RUN_STATUS.FAILED,
@@ -471,7 +472,7 @@ const reapedHolding = (agent: ReconciledAgent, readFirst: ReadonlySet<string>) =
 
     if (settled.size === 0) return [];
     const own = lapsed.filter((turn) => settled.has(turn.id) && ownedByLaunch(turn, launch));
-    const ran = own.some((turn) => turn.status === TURN_STATUS.RUNNING);
+    const ran = own.some(turnStarted);
 
     if (ran || (own.length > 0 && !(yield* hasOpenTurn(agent.conversationId)))) {
       yield* letGo(machine, agent, runner);

@@ -2,7 +2,6 @@ import { AGENT_KIND } from "@repo/features/agent-wire";
 import { managerFaceSchema } from "@repo/features/manager-face";
 import { managerOfAgent } from "@repo/features/manager-of-agent";
 import { pushEnvironmentSchema, pushNotifySchema } from "@repo/features/push-device-wire";
-import { TURN_STATUS } from "@repo/wire";
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, min, or, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -18,6 +17,7 @@ import { task } from "../schemas/task.js";
 import { InstantColumnSchema } from "./columns.js";
 import { agentRowWorksFor } from "./origins.js";
 import type { PushDeviceToken } from "./push-device-store.js";
+import { startedTurn } from "./turn-standing.js";
 import { agentReachableBy, agentVisibleTo, taskReachableBy } from "./workspace-store.js";
 
 type LiveActivityEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -438,7 +438,7 @@ const findRunningAgentTurns = SqlSchema.findAll({
           and(
             agentRowWorksFor(userId, userId),
             agentVisibleTo(userId),
-            eq(turns.status, TURN_STATUS.RUNNING),
+            startedTurn(),
             isNull(agentTable.archivedAt),
           ),
         )
@@ -461,7 +461,7 @@ const findRunningAgentsUnder = SqlSchema.findAll({
         .leftJoin(task, eq(task.id, agentTable.taskId))
         .where(
           and(
-            eq(turns.status, TURN_STATUS.RUNNING),
+            startedTurn(),
             isNull(agentTable.archivedAt),
             under === RUNNING_UNDER.TASK
               ? eq(agentTable.taskId, id)

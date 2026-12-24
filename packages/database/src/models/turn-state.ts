@@ -4,9 +4,9 @@ import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { TurnFilesSummarySchema, type TurnFilesSummaryView } from "@repo/features/turn-files-wire";
 import {
   SANDBOX_PROVIDER,
-  TURN_OPEN,
   TURN_ORIGIN,
   TURN_STATUS,
+  TURN_UNFINISHED,
   type TurnOrigin,
   type TurnStatus,
   type TurnTerminalStatus,
@@ -25,6 +25,8 @@ import {
   lte,
   ne,
   or,
+  type SQL,
+  type SQLWrapper,
   sql,
 } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
@@ -39,6 +41,7 @@ import { keepTurnUsage } from "./conversation-usage.js";
 import { armDueCheck, DUE_CHECK_KIND } from "./due-checks.js";
 import { noReceiptOfLine } from "./message-reads.js";
 import { QUIET_TASK_SUBJECT, quietTaskChecksArmed } from "./task-stalls.js";
+import { startedTurn, unstartedTurn } from "./turn-standing.js";
 
 type TurnStateEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -100,7 +103,10 @@ function withinCapAt(at: Date) {
 }
 
 function lapsedAt(at: Date) {
-  return and(inArray(turns.status, [...TURN_OPEN]), or(lt(turns.leaseUntil, at), pastCapAt(at)));
+  return and(
+    inArray(turns.status, [...TURN_UNFINISHED]),
+    or(lt(turns.leaseUntil, at), pastCapAt(at)),
+  );
 }
 
 function lapsesAfter(deadline: number): number {
@@ -121,6 +127,14 @@ function pickupBy(queuedAt: Date): Date {
 
 function progressBy(at: Date): Date {
   return new Date(at.getTime() + TURN_DEADLINE.PROGRESS_MS);
+}
+
+function capFromBy(at: Date) {
+  return sql`case when ${turns.capFrom} > ${at.toISOString()}::timestamptz then ${at.toISOString()}::timestamptz else ${turns.capFrom} end`;
+}
+
+function unpaused(resumed: SQL, kept: SQLWrapper) {
+  return sql`case when ${turns.status} = ${TURN_STATUS.PAUSED} then ${resumed} else ${kept} end`;
 }
 
 function stopBy(at: Date): Date {
@@ -180,7 +194,7 @@ const namedRun = SqlSchema.void({
           and(
             eq(turns.id, row.turnId),
             eq(turns.conversationId, row.conversationId),
-            eq(turns.status, TURN_STATUS.QUEUED),
+            unstartedTurn(),
           ),
         ),
     ),
@@ -228,6 +242,7 @@ const startQueued = SqlSchema.findAll({
         .set({
           status: TURN_STATUS.RUNNING,
           startedAt: row.startedAt,
+          waitsUntil: null,
           waitsOnDevice: false,
           leaseUntil: sql`case when ${turns.cancelRequestedAt} is null then ${until} else least(coalesce(${turns.leaseUntil}, ${until}), ${until}) end`,
           attempt: row.attempt,
@@ -236,7 +251,7 @@ const startQueued = SqlSchema.findAll({
           and(
             eq(turns.id, row.turnId),
             eq(turns.conversationId, row.conversationId),
-            eq(turns.status, TURN_STATUS.QUEUED),
+            unstartedTurn(),
           ),
         )
         .returning({ id: turns.id }),
@@ -281,7 +296,7 @@ const endOpen = SqlSchema.findAll({
           and(
             eq(turns.id, row.turnId),
             eq(turns.conversationId, row.conversationId),
-            inArray(turns.status, [...TURN_OPEN]),
+            inArray(turns.status, [...TURN_UNFINISHED]),
             eq(turns.attempt, row.attempt),
             row.lapsedAt === null ? undefined : lapsedAt(row.lapsedAt),
           ),
@@ -384,7 +399,7 @@ const deleteQueued = SqlSchema.void({
           and(
             eq(turns.id, row.turnId),
             eq(turns.conversationId, row.conversationId),
-            eq(turns.status, TURN_STATUS.QUEUED),
+            unstartedTurn(),
           ),
         ),
     ),
@@ -426,7 +441,7 @@ const findJoinable = SqlSchema.findOneOption({
         .where(
           and(
             eq(turns.conversationId, conversationId),
-            inArray(turns.status, [...TURN_OPEN]),
+            inArray(turns.status, [...TURN_UNFINISHED]),
             isNull(turns.cancelRequestedAt),
             or(isNull(turns.leaseUntil), gte(turns.leaseUntil, at)),
             or(isNull(turns.startedAt), withinCapAt(at)),
@@ -445,7 +460,12 @@ const findOpen = SqlSchema.findOneOption({
       db
         .select({ id: turns.id })
         .from(turns)
-        .where(and(eq(turns.conversationId, conversationId), inArray(turns.status, [...TURN_OPEN])))
+        .where(
+          and(
+            eq(turns.conversationId, conversationId),
+            inArray(turns.status, [...TURN_UNFINISHED]),
+          ),
+        )
         .limit(1),
     ),
 });
@@ -458,7 +478,7 @@ const findQueued = SqlSchema.findOneOption({
       db
         .select({ id: turns.id })
         .from(turns)
-        .where(and(eq(turns.conversationId, conversationId), eq(turns.status, TURN_STATUS.QUEUED)))
+        .where(and(eq(turns.conversationId, conversationId), unstartedTurn()))
         .orderBy(asc(turns.queuedAt), asc(turns.id))
         .limit(1),
     ),
@@ -496,6 +516,29 @@ const findStatus = SqlSchema.findOneOption({
         .select({ status: turns.status })
         .from(turns)
         .where(and(eq(turns.conversationId, conversationId), eq(turns.id, turnId))),
+    ),
+});
+
+const findAwaitingPickup = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    conversationId: Schema.String,
+    turnId: Schema.String,
+  }),
+  Result: IdSchema,
+  execute: ({ userId, conversationId, turnId }) =>
+    Database.use((db) =>
+      db
+        .select({ id: turns.id })
+        .from(turns)
+        .where(
+          and(
+            eq(turns.userId, userId),
+            eq(turns.conversationId, conversationId),
+            eq(turns.id, turnId),
+            unstartedTurn(),
+          ),
+        ),
     ),
 });
 
@@ -598,14 +641,17 @@ const moveRunning = SqlSchema.findAll({
       db
         .update(turns)
         .set({
+          status: TURN_STATUS.RUNNING,
+          waitsUntil: unpaused(sql`null`, turns.waitsUntil),
+          capFrom: unpaused(capFromBy(row.at), turns.capFrom),
           attempt: row.attempt,
-          leaseUntil: new Date(row.at.getTime() + TURN_DEADLINE.PROGRESS_MS),
+          leaseUntil: progressBy(row.at),
         })
         .where(
           and(
             eq(turns.id, row.turnId),
             eq(turns.conversationId, row.conversationId),
-            eq(turns.status, TURN_STATUS.RUNNING),
+            startedTurn(),
             lt(turns.attempt, row.attempt),
           ),
         )
@@ -634,7 +680,7 @@ const holdRunning = SqlSchema.findAll({
           and(
             eq(turns.id, row.turnId),
             eq(turns.conversationId, row.conversationId),
-            eq(turns.status, TURN_STATUS.RUNNING),
+            startedTurn(),
             isNull(turns.cancelRequestedAt),
           ),
         )
@@ -662,7 +708,7 @@ const holdQueued = SqlSchema.findAll({
         .where(
           and(
             eq(turns.conversationId, row.conversationId),
-            eq(turns.status, TURN_STATUS.QUEUED),
+            unstartedTurn(),
             isNull(turns.cancelRequestedAt),
           ),
         )
@@ -681,7 +727,7 @@ const holdQueuedForDevice = SqlSchema.findAll({
         .where(
           and(
             eq(turns.conversationId, conversationId),
-            eq(turns.status, TURN_STATUS.QUEUED),
+            unstartedTurn(),
             isNull(turns.cancelRequestedAt),
           ),
         )
@@ -701,12 +747,17 @@ const releaseFromDevice = SqlSchema.findAll({
     Database.use((db) =>
       db
         .update(turns)
-        .set({ waitsOnDevice: false, leaseUntil: until })
+        .set({
+          status: TURN_STATUS.QUEUED,
+          waitsUntil: unpaused(sql`null`, turns.waitsUntil),
+          waitsOnDevice: false,
+          leaseUntil: until,
+        })
         .where(
           and(
             eq(turns.id, turnId),
             eq(turns.conversationId, conversationId),
-            eq(turns.status, TURN_STATUS.QUEUED),
+            unstartedTurn(),
             eq(turns.waitsOnDevice, true),
             gt(turns.leaseUntil, now),
             isNull(turns.cancelRequestedAt),
@@ -734,7 +785,7 @@ const findWaitingOnDevice = SqlSchema.findAll({
             eq(agentTable.userId, userId),
             eq(agentTable.deviceId, deviceId),
             isNull(agentTable.archivedAt),
-            eq(turns.status, TURN_STATUS.QUEUED),
+            unstartedTurn(),
             eq(turns.waitsOnDevice, true),
             isNull(turns.cancelRequestedAt),
           ),
@@ -748,24 +799,26 @@ const WaitedTurnSchema = Schema.Struct({
   status: TurnStatusSchema,
 });
 
-const WAITING_STATUSES = [TURN_STATUS.RUNNING, TURN_STATUS.QUEUED];
+const RESUMED_STATUS = sql<TurnStatus>`case when ${turns.startedAt} is null then ${TURN_STATUS.QUEUED} else ${TURN_STATUS.RUNNING} end`;
 
 function waitingTurn() {
-  return and(inArray(turns.status, WAITING_STATUSES), isNull(turns.cancelRequestedAt));
+  return and(
+    inArray(turns.status, [...TURN_UNFINISHED]),
+    isNotNull(turns.waitsUntil),
+    or(ne(turns.status, TURN_STATUS.PAUSED), eq(turns.waitsOnDevice, false)),
+    isNull(turns.cancelRequestedAt),
+  );
 }
 
 const findWaitedTurn = SqlSchema.findOneOption({
   Request: Schema.Struct({ turnId: Schema.String }),
-  Result: Schema.Struct({ waitsUntil: Schema.Date, status: TurnStatusSchema }),
+  Result: Schema.Struct({ waitsUntil: Schema.Date }),
   execute: ({ turnId }) =>
     Database.use((db) =>
       db
-        .select({
-          waitsUntil: sql<Date>`${turns.waitsUntil}`.mapWith(turns.waitsUntil),
-          status: turns.status,
-        })
+        .select({ waitsUntil: sql<Date>`${turns.waitsUntil}`.mapWith(turns.waitsUntil) })
         .from(turns)
-        .where(and(eq(turns.id, turnId), waitingTurn(), isNotNull(turns.waitsUntil))),
+        .where(and(eq(turns.id, turnId), waitingTurn())),
     ),
 });
 
@@ -773,19 +826,19 @@ const releaseWaitedOne = SqlSchema.findOneOption({
   Request: Schema.Struct({
     turnId: Schema.String,
     at: Schema.Date,
-    statuses: Schema.Array(TurnStatusSchema),
+    relaunches: Schema.Boolean,
   }),
   Result: WaitedTurnSchema,
-  execute: ({ turnId, at, statuses }) =>
+  execute: ({ turnId, at, relaunches }) =>
     Database.use((db) =>
       db
         .update(turns)
-        .set({ waitsUntil: null })
+        .set({ status: RESUMED_STATUS, waitsUntil: null })
         .where(
           and(
             eq(turns.id, turnId),
             waitingTurn(),
-            inArray(turns.status, [...statuses]),
+            relaunches ? undefined : isNull(turns.startedAt),
             lte(turns.waitsUntil, at),
           ),
         )
@@ -825,7 +878,7 @@ const pushQueued = SqlSchema.void({
         .where(
           and(
             eq(turns.conversationId, row.conversationId),
-            eq(turns.status, TURN_STATUS.QUEUED),
+            unstartedTurn(),
             isNull(turns.cancelRequestedAt),
             lt(turns.leaseUntil, row.until),
           ),
@@ -835,9 +888,10 @@ const pushQueued = SqlSchema.void({
 
 function releasedEarlyAt(at: Date) {
   return {
+    status: RESUMED_STATUS,
     waitsUntil: null,
-    capFrom: sql`case when ${turns.capFrom} > ${at.toISOString()}::timestamptz then ${at.toISOString()}::timestamptz else ${turns.capFrom} end`,
-    leaseUntil: sql`case when ${turns.status} = ${TURN_STATUS.RUNNING} then ${progressBy(at).toISOString()}::timestamptz else ${turns.leaseUntil} end`,
+    capFrom: capFromBy(at),
+    leaseUntil: sql`case when ${turns.startedAt} is not null then ${progressBy(at).toISOString()}::timestamptz else ${turns.leaseUntil} end`,
   };
 }
 
@@ -850,12 +904,7 @@ const releaseConversationWaits = SqlSchema.findAll({
         .update(turns)
         .set(releasedEarlyAt(at))
         .where(
-          and(
-            eq(turns.userId, userId),
-            eq(turns.conversationId, conversationId),
-            waitingTurn(),
-            isNotNull(turns.waitsUntil),
-          ),
+          and(eq(turns.userId, userId), eq(turns.conversationId, conversationId), waitingTurn()),
         )
         .returning({
           userId: turns.userId,
@@ -876,9 +925,7 @@ const releasePlanWaits = SqlSchema.findAll({
         .set(releasedEarlyAt(at))
         .where(
           and(
-            inArray(turns.status, [TURN_STATUS.RUNNING, TURN_STATUS.QUEUED]),
-            isNull(turns.cancelRequestedAt),
-            isNotNull(turns.waitsUntil),
+            waitingTurn(),
             inArray(
               turns.conversationId,
               db
@@ -911,11 +958,7 @@ const findSuperseded = SqlSchema.findAll({
         .select({ id: turns.id })
         .from(turns)
         .where(
-          and(
-            eq(turns.conversationId, conversationId),
-            eq(turns.status, TURN_STATUS.RUNNING),
-            lt(turns.attempt, launch),
-          ),
+          and(eq(turns.conversationId, conversationId), startedTurn(), lt(turns.attempt, launch)),
         ),
     ),
 });
@@ -999,7 +1042,7 @@ const findOpenTurnDeadline = SqlSchema.findOneOption({
         .where(
           and(
             eq(turns.id, turnId),
-            inArray(turns.status, [...TURN_OPEN]),
+            inArray(turns.status, [...TURN_UNFINISHED]),
             isNotNull(turns.leaseUntil),
           ),
         ),
@@ -1033,7 +1076,7 @@ const findRunningDeadline = SqlSchema.findOneOption({
           and(
             eq(turns.userId, userId),
             eq(turns.conversationId, conversationId),
-            eq(turns.status, TURN_STATUS.RUNNING),
+            startedTurn(),
             gt(turns.leaseUntil, at),
           ),
         )
@@ -1068,7 +1111,7 @@ const findUnendedPersistentSandboxes = SqlSchema.findAll({
         )
         .where(
           and(
-            eq(turns.status, TURN_STATUS.RUNNING),
+            startedTurn(),
             persistentTurn,
             isNull(turns.endsBy),
             isNull(turns.cancelRequestedAt),
@@ -1092,7 +1135,7 @@ const setEndsBy = SqlSchema.findAll({
         .where(
           and(
             eq(turns.id, turnId),
-            eq(turns.status, TURN_STATUS.RUNNING),
+            startedTurn(),
             persistentTurn,
             isNull(turns.endsBy),
             isNull(turns.cancelRequestedAt),
@@ -1120,7 +1163,7 @@ const findRunningSandboxes = SqlSchema.findAll({
         )
         .where(
           and(
-            eq(turns.status, TURN_STATUS.RUNNING),
+            startedTurn(),
             gt(turns.leaseUntil, at),
             or(
               eq(agentTable.machine, AGENT_MACHINE.VERCEL),
@@ -1234,7 +1277,12 @@ export function startTurn(
       return true;
     }
 
-    if (standing.value.status !== TURN_STATUS.QUEUED) return false;
+    if (
+      standing.value.status !== TURN_STATUS.QUEUED &&
+      standing.value.status !== TURN_STATUS.PAUSED
+    ) {
+      return false;
+    }
 
     const started = yield* startQueued({
       turnId: start.turnId,
@@ -1448,6 +1496,14 @@ export function turnStatusOf(
   );
 }
 
+export function turnAwaitsPickup(turn: {
+  readonly userId: string;
+  readonly conversationId: string;
+  readonly turnId: string;
+}): TurnStateEffect<boolean> {
+  return Effect.map(findAwaitingPickup(turn), Option.isSome);
+}
+
 export type AwaitingRunner = typeof AwaitingRunnerSchema.Type;
 
 export function turnsAwaitingRunner(
@@ -1553,16 +1609,16 @@ export type WaitedTurn = typeof WaitedTurnSchema.Type;
 
 export function waitedTurnOf(
   turnId: string,
-): TurnStateEffect<Option.Option<{ readonly waitsUntil: Date; readonly status: TurnStatus }>> {
+): TurnStateEffect<Option.Option<{ readonly waitsUntil: Date }>> {
   return findWaitedTurn({ turnId });
 }
 
 export function releaseWaitedTurn(
   turnId: string,
   at: Date,
-  statuses: readonly TurnStatus[],
+  relaunches: boolean,
 ): TurnStateEffect<Option.Option<WaitedTurn>> {
-  return releaseWaitedOne({ turnId, at, statuses });
+  return releaseWaitedOne({ turnId, at, relaunches });
 }
 
 export function overdueWaitedTurns(

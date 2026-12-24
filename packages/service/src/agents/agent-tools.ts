@@ -143,7 +143,6 @@ import {
   isStoredToolPart,
   MESSAGE_ROLE,
   type StoredUIMessage,
-  TURN_STATUS,
   type UnparsedWireValue,
   type WireRecord,
   wireUuidSchema,
@@ -1457,9 +1456,11 @@ const DEVICE_HELD_WORDS =
   "The device it runs on is offline; the message is delivered once the device is back online";
 
 function heldWords(agent: Agent, turn: AgentLatestTurn | undefined): string | undefined {
-  if (turn?.waitsOnDevice === true && turn.status === TURN_STATUS.QUEUED) return DEVICE_HELD_WORDS;
+  if (turn === undefined || !RUNNING_TURN_STATUSES.has(turn.status)) return undefined;
 
-  if (turn?.waitsUntil == null) return undefined;
+  if (turn.waitsOnDevice === true) return DEVICE_HELD_WORDS;
+
+  if (turn.waitsUntil == null) return undefined;
 
   if (turn.waitsOnCap === true) {
     return `${PLAN_CAPS_HELD_WORDS}; resumes at ${turn.waitsUntil.toISOString()}`;
