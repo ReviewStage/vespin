@@ -1,6 +1,8 @@
 import { agentPinsGuard } from "./guards/agent-pins.ts";
 import { antiSlopListsGuard } from "./guards/anti-slop-lists.ts";
+import { browserDoorsGuard } from "./guards/browser-doors.ts";
 import { catalogExamplesGuard } from "./guards/catalog-examples.ts";
+import { flowArgumentsGuard } from "./guards/flow-arguments.ts";
 import type { RepositoryGuard } from "./guards/guard.ts";
 import { hookDepsBaselineShrinksGuard } from "./guards/hook-deps-baseline-shrinks.ts";
 import { importCyclesGuard } from "./guards/import-cycles.ts";
@@ -14,7 +16,9 @@ import { REPOSITORY_ROOT } from "./shared/repository-path.ts";
 const GUARDS: Readonly<Record<string, RepositoryGuard>> = {
   "agent-pins": agentPinsGuard,
   "anti-slop-lists": antiSlopListsGuard,
+  "browser-doors": browserDoorsGuard,
   "catalog-examples": catalogExamplesGuard,
+  "flow-arguments": flowArgumentsGuard,
   "hook-deps-baseline-shrinks": hookDepsBaselineShrinksGuard,
   "import-cycles": importCyclesGuard,
   "launch-bundle": launchBundleGuard,
