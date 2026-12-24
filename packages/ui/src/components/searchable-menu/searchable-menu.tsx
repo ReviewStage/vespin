@@ -24,7 +24,7 @@ import {
   type ComboboxOption,
   comboboxOptionId,
 } from "../combobox/combobox.js";
-import { useComboboxField } from "../combobox/use-combobox-field.js";
+import { type ComboboxKey, useComboboxField } from "../combobox/use-combobox-field.js";
 import { GLYPH_INK, GlyphSlot } from "../glyph-slot/glyph-slot.js";
 import { LIST_DENSITY, List, ListRow } from "../list-row/list-row.js";
 import { MENU_ITEM_MARK, MenuItem } from "../menu/menu.js";
@@ -78,6 +78,7 @@ export interface MenuRow {
   why?: MenuRowWhy | undefined;
   searchOnly?: boolean | undefined;
   submenu?: Submenu | undefined;
+  folded?: boolean | undefined;
   actions?: RowActions | undefined;
   card?: React.ReactNode;
   end?: React.ReactNode;
@@ -365,10 +366,11 @@ export function menuOptionGroups(
       disabled: row.disabled !== undefined,
       opens: row.submenu !== undefined,
       current:
-        checkboxes || (value === undefined && checked === undefined)
+        checkboxes || row.folded !== undefined || (value === undefined && checked === undefined)
           ? undefined
           : row.id === value || checked?.has(row.id) === true,
-      checked: checkboxes ? checked?.has(row.id) === true : undefined,
+      checked: checkboxes && row.folded === undefined ? checked?.has(row.id) === true : undefined,
+      folded: row.folded,
       card: row.card,
       more:
         row.actions === undefined
@@ -572,6 +574,7 @@ export function SearchableMenu(
     onSearch?: ((query: string) => void) | undefined;
     onQuery?: ((query: string) => void) | undefined;
     onPick: (id: string) => void;
+    onFold?: ((id: string, folded: boolean) => void) | undefined;
     onClose: () => void;
     onLeave: (left: EventTarget | null) => void;
     foot?: readonly FootRow[] | undefined;
@@ -751,6 +754,8 @@ export function SearchableMenu(
   const chooseRow = (row: MenuRow, index: number) => {
     if (row.disabled !== undefined) return;
 
+    if (row.folded !== undefined) return props.onFold?.(row.id, !row.folded);
+
     if (row.submenu === undefined) return onPick(row.id);
     setHighlight(index);
     openSubmenu(index);
@@ -810,6 +815,17 @@ export function SearchableMenu(
     else chooseRow(row, index);
   };
 
+  const foldAround = (event: ComboboxKey) => {
+    const headAt = matches.findLastIndex((row, index) => index <= at && row.folded !== undefined);
+    const head = matches[headAt];
+
+    if (head === undefined) return;
+    event.preventDefault();
+    setHighlight(headAt);
+
+    if (head.folded === false) props.onFold?.(head.id, true);
+  };
+
   const steered = open === undefined ? at : subAt;
 
   const keys = useComboboxField({
@@ -840,6 +856,11 @@ export function SearchableMenu(
       } else if (event.key === "ArrowRight" && branch !== undefined && open === undefined) {
         event.preventDefault();
         openSubmenu(at);
+      } else if (event.key === "ArrowRight" && !lit.pinned && lit.row?.folded === true) {
+        event.preventDefault();
+        props.onFold?.(lit.row.id, false);
+      } else if (event.key === "ArrowLeft" && !lit.pinned) {
+        foldAround(event);
       }
     },
   });

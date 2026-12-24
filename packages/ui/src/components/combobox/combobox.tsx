@@ -2,7 +2,12 @@ import { Predicate } from "effect";
 import type { ComponentPropsWithRef, ReactNode, Ref, RefObject } from "react";
 import { useId, useImperativeHandle, useLayoutEffect, useRef } from "react";
 import { cn } from "../../cn.js";
-import { CheckIcon, ChevronRightIcon } from "../../icons/lucide-glyphs.js";
+import {
+  CheckIcon,
+  ChevronRightIcon,
+  FoldChevronDownIcon,
+  FoldChevronIcon,
+} from "../../icons/lucide-glyphs.js";
 import { offsetWithin } from "../../offset-within.js";
 import { REPLAY_PRIVATE, ReplayWords } from "../../session-replay-marks.js";
 import {
@@ -33,6 +38,7 @@ import {
   VirtualRows,
   type VirtualRowsHandle,
 } from "../virtual-rows/virtual-rows.js";
+import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 import type { ComboboxField } from "./use-combobox-field.js";
 
 export const COMBOBOX_LIST_HEIGHT = {
@@ -70,6 +76,7 @@ export interface ComboboxOption {
   readonly detailWords?: string | undefined;
   readonly hint?: ReactNode;
   readonly opens?: boolean | undefined;
+  readonly folded?: boolean | undefined;
   readonly disabled?: boolean | undefined;
   readonly current?: boolean | undefined;
   readonly checked?: boolean | undefined;
@@ -121,7 +128,8 @@ export function ComboboxOptionItem({
 } & ComboboxOptionEngineProps): React.JSX.Element {
   const under = option.detailUnder === true && option.detail !== undefined;
   const more = option.more;
-  const ended = option.opens === true || option.current === true || more !== undefined;
+  const folds = option.folded !== undefined;
+  const ended = option.opens === true || option.current === true || folds || more !== undefined;
 
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: the field or the engine reads the keys and names this option active.
@@ -224,7 +232,12 @@ export function ComboboxOptionItem({
               "ml-auto",
           )}
         >
-          {option.opens === true ? (
+          {folds ? (
+            <>
+              {option.folded ? <FoldChevronIcon /> : <FoldChevronDownIcon />}
+              <VisuallyHidden>{option.folded ? "Collapsed" : "Expanded"}</VisuallyHidden>
+            </>
+          ) : option.opens === true ? (
             <ChevronRightIcon />
           ) : option.current === true ? (
             <CheckIcon />

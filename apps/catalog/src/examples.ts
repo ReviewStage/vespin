@@ -71,6 +71,7 @@ import { FACTS_EXAMPLE } from "./examples/facts";
 import { FEED_CARDS_EXAMPLE } from "./examples/feed-cards";
 import { FILE_PICKERS_EXAMPLE } from "./examples/file-picker";
 import { FILE_TEXT_EXAMPLE } from "./examples/file-text";
+import { FILTER_MENU_EXAMPLE } from "./examples/filter-menu";
 import { FOLD_MOTION_EXAMPLE } from "./examples/fold-motion";
 import { FOLDING_BUTTONS_EXAMPLE } from "./examples/folding-buttons";
 import { FORM_FIELD_EXAMPLE } from "./examples/form-field";
@@ -347,6 +348,7 @@ export const EXAMPLES: readonly Example[] = [
   SAVED_TICKS_EXAMPLE,
   SEARCH_FIELDS_EXAMPLE,
   SEARCH_MATCHES_EXAMPLE,
+  FILTER_MENU_EXAMPLE,
   SEARCHABLE_MENU_EXAMPLE,
   SECRET_FIELDS_EXAMPLE,
   NAME_VALUE_ROWS_EXAMPLE,

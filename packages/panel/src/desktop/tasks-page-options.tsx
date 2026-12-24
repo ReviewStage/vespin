@@ -39,17 +39,16 @@ import {
   toggledFilter,
   valueCounts,
 } from "@repo/features/tasks-page-model";
-import { CHIEF_OF_STAFF_WORDS, noMatchWords, noneYetWords, TERM } from "@repo/features/words";
+import { CHIEF_OF_STAFF_WORDS, noneYetWords, TERM } from "@repo/features/words";
 import {
   CHIP_LOOK,
   Chip,
   ChipName,
   COLLECTION_STATE,
   type CollectionState,
-  CornerDot,
   EmptyState,
-  IconButton,
-  MENU_DETAIL,
+  type FilterGroup,
+  FilterMenu,
   MENU_ITEM_MARK,
   NoRepositoryGlyph,
   RepositoryPicture,
@@ -57,7 +56,6 @@ import {
   TaskPriorityMark,
   TaskStatusMark,
   TextButton,
-  Tooltip,
   useMenu,
 } from "@repo/ui";
 import {
@@ -75,9 +73,7 @@ import {
   ClockIcon,
   EyeIcon,
   GLYPH,
-  ListFilterIcon,
   ListIcon,
-  RotateCcwIcon,
   SignalHighIcon,
   UserCheckIcon,
   UserIcon,
@@ -95,8 +91,7 @@ import { useMemberDirectory } from "../member-directory.js";
 import { memberReadNote, memberRows } from "../member-rows.js";
 import { ManagerMark } from "../tasks/task-standing.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import { ActionMenu, type MenuAction, type MenuEntry } from "./action-menu.js";
-import { actionSearchPanel } from "./action-search-menu.js";
+import type { MenuAction, MenuEntry } from "./action-menu.js";
 import { type MenuAsk, useAskedMenu } from "./phone-head.js";
 import type { GroupedManagers } from "./tasks-page-managers.js";
 import type { ChosenTasksStore } from "./tasks-selection.js";
@@ -430,8 +425,8 @@ function fieldValues(
   }
 }
 
-const SEARCH_MEMBERS = "Search members";
-const SEARCH_REPOSITORIES = "Search repositories";
+const SEARCH_FILTERS = "Search filters";
+const NO_FILTERS_MATCH = "No filters match";
 
 const PERSON_FIELDS: readonly TasksFilterField[] = [
   TASKS_FILTER_FIELD.ASSIGNEE,
@@ -465,7 +460,9 @@ function offeredFields(shared: boolean): readonly TasksFilterField[] {
 
 export const FILTERED = "Filtered";
 
-function filterEntries(
+const NO_VALUE = "none";
+
+function filterGroups(
   tasks: readonly TaskSummary[],
   filter: TasksFilter,
   onFilter: (filter: TasksFilter) => void,
@@ -473,56 +470,34 @@ function filterEntries(
   reader: ReturnType<typeof useMemberDirectory>,
   managers: GroupedManagers,
   pictures: boolean,
-): MenuEntry[][] {
-  const fields: MenuEntry[] = offeredFields(shared).map((field) => {
+): readonly FilterGroup[] {
+  return offeredFields(shared).map((field) => {
     const kept = filterValues(filter, field);
-    const head = { label: FIELD_WORDS[field], icon: FIELD_ICON[field] };
 
-    const values = fieldValues(field, tasks, filter, reader, managers, pictures).map(
-      ({ value, words, label, icon, detail, card }): MenuAction => ({
-        key: value ?? undefined,
-        label: label ?? words,
-        icon:
-          PERSON_FIELDS.includes(field) && value !== null ? (
-            <ReplayPrivate>{icon}</ReplayPrivate>
-          ) : (
-            icon
-          ),
-        ...(detail !== undefined && { detail, detailPlace: MENU_DETAIL.BESIDE }),
-        card,
-        checked: kept.includes(value),
-        stays: true,
-        replayMasked: value !== null && masksValues(field),
-        onSelect: () => onFilter(toggledFilter(filter, field, value)),
-      }),
-    );
-
-    if (namesData(field)) {
-      const person = PERSON_FIELDS.includes(field);
-
-      return actionSearchPanel(head, {
-        label: FIELD_WORDS[field],
-        placeholder: person ? SEARCH_MEMBERS : SEARCH_REPOSITORIES,
-        noMatch: noMatchWords(person ? TERM.MEMBER : TERM.REPOSITORY),
-        actions: values,
-        note: person ? memberReadNote(reader) : undefined,
-      });
-    }
-
-    return { ...head, items: values };
+    return {
+      id: field,
+      label: FIELD_WORDS[field],
+      icon: FIELD_ICON[field],
+      note: PERSON_FIELDS.includes(field) ? memberReadNote(reader) : undefined,
+      options: fieldValues(field, tasks, filter, reader, managers, pictures).map(
+        ({ value, words, label, icon, detail, card }) => ({
+          id: value ?? NO_VALUE,
+          label: label ?? words,
+          icon:
+            PERSON_FIELDS.includes(field) && value !== null ? (
+              <ReplayPrivate>{icon}</ReplayPrivate>
+            ) : (
+              icon
+            ),
+          detail,
+          card,
+          replayMasked: value !== null && masksValues(field),
+          checked: kept.includes(value),
+          onToggle: () => onFilter(toggledFilter(filter, field, value)),
+        }),
+      ),
+    };
   });
-
-  return [
-    fields,
-    [
-      {
-        label: "Clear filters",
-        icon: <RotateCcwIcon />,
-        disabled: filteredFields(filter).length === 0,
-        onSelect: () => onFilter({}),
-      },
-    ],
-  ];
 }
 
 export function TasksFilterButton({
@@ -547,31 +522,21 @@ export function TasksFilterButton({
   const menu = useMenu(shown);
   useAskedMenu(menu.show, asked?.ask);
   const reader = useMemberDirectory();
-  const filtered = filteredFields(filter).length > 0;
 
   return (
-    <>
-      {asked === undefined ? (
-        <CornerDot shown={filtered}>
-          <Tooltip label={FILTER} fixedCopy>
-            <IconButton
-              icon={<ListFilterIcon />}
-              label={FILTER}
-              aria-description={filtered ? FILTERED : undefined}
-              {...menu.trigger()}
-            />
-          </Tooltip>
-        </CornerDot>
-      ) : null}
-      {menu.drawn === undefined ? null : (
-        <ActionMenu
-          label={FILTER}
-          menu={menu.drawn}
-          groups={filterEntries(tasks, filter, onFilter, shared, reader, managers, pictures)}
-          onClose={menu.close}
-        />
+    <FilterMenu
+      label={FILTER}
+      placeholder={SEARCH_FILTERS}
+      noMatch={NO_FILTERS_MATCH}
+      menu={menu}
+      trigger={asked === undefined}
+      count={filteredFields(filter).reduce(
+        (total, field) => total + filterValues(filter, field).length,
+        0,
       )}
-    </>
+      groups={() => filterGroups(tasks, filter, onFilter, shared, reader, managers, pictures)}
+      onClear={() => onFilter({})}
+    />
   );
 }
 
