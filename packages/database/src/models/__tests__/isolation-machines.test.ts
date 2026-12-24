@@ -77,6 +77,7 @@ import {
   beatDevice,
   changeMachine,
   deviceLayout,
+  deviceReachedBy,
   devicesSeenSince,
   joinCommandDevice,
   registerDevice,
@@ -148,6 +149,16 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
             [],
             "a workspace the member is not in",
           );
+
+          const reached = (reader: string, id: string) =>
+            Effect.map(deviceReachedBy(reader, id), (found) =>
+              Option.getOrUndefined(Option.map(found, (each) => each.name)),
+            );
+
+          assert.equal(yield* reached(owner, laptop), "Laptop", "their own");
+          assert.equal(yield* reached(owner, studio), "Studio", "a teammate's");
+          assert.equal(yield* reached(owner, theirs), undefined, "an outsider's");
+          assert.equal(yield* reached(outsider, studio), undefined, "read by an outsider");
         }),
     );
 
