@@ -15,9 +15,9 @@ interface RowWrite<Row> {
   readonly value: Row;
 }
 
-interface RowBatch {
+interface TaskListWork {
   readonly rows: number;
-  readonly commit: () => void;
+  readonly run: () => void;
 }
 
 const COMMIT_ROWS = 100;
@@ -51,8 +51,11 @@ interface TaskListPart<Row extends object> {
 interface PartFeed<Row extends object> {
   readonly held: () => ReadonlyMap<string, Row> | undefined;
   readonly listen: (hear: (told: FeedTold<Row>) => void) => () => void;
-  readonly lay: (rows: readonly Row[]) => readonly RowBatch[];
-  readonly move: (rows: readonly Row[], ids: readonly string[] | undefined) => readonly RowBatch[];
+  readonly lay: (rows: readonly Row[]) => readonly TaskListWork[];
+  readonly move: (
+    rows: readonly Row[],
+    ids: readonly string[] | undefined,
+  ) => readonly TaskListWork[];
   readonly settle: () => void;
   readonly trouble: (cause: unknown) => void;
   readonly heal: () => void;
@@ -106,7 +109,7 @@ function partFeed<Row extends object>(part: TaskListPart<Row>): PartFeed<Row> {
     rows: Map<string, Row>,
     laid: readonly Row[],
     gone: readonly [string, Row][],
-  ): RowBatch[] => {
+  ): TaskListWork[] => {
     for (const [key] of gone) rows.delete(key);
     held = rows;
 
@@ -118,7 +121,7 @@ function partFeed<Row extends object>(part: TaskListPart<Row>): PartFeed<Row> {
     return Array.from({ length: Math.ceil(writes.length / COMMIT_ROWS) }, (_, at) => {
       const batch = writes.slice(at * COMMIT_ROWS, (at + 1) * COMMIT_ROWS);
 
-      return { rows: batch.length, commit: () => tell({ kind: FEED_TOLD.CHANGE, writes: batch }) };
+      return { rows: batch.length, run: () => tell({ kind: FEED_TOLD.CHANGE, writes: batch }) };
     });
   };
 
@@ -386,76 +389,51 @@ function taskListPager(asks: TaskListAsks): TaskListPager {
   };
 }
 
-type TaskListJob = () => Generator<void> | undefined;
-
 interface TaskListQueue {
-  readonly run: (job: TaskListJob) => void;
-  readonly commit: (batches: readonly RowBatch[]) => Generator<void>;
+  readonly add: (added: readonly TaskListWork[]) => void;
   readonly stop: () => void;
 }
 
 function taskListQueue(): TaskListQueue {
-  const jobs: TaskListJob[] = [];
-  let running: Generator<void> | undefined;
+  const waiting: TaskListWork[] = [];
   let draining = false;
-  let committed = 0;
-  let stops = 0;
   let nextTurn: ReturnType<typeof setTimeout> | undefined;
 
   const drain = (): void => {
     if (draining || nextTurn !== undefined) return;
     draining = true;
-    committed = 0;
+    let committed = 0;
 
     try {
-      while (running !== undefined || jobs.length > 0) {
-        running ??= jobs.shift()?.();
+      let work = waiting[0];
 
-        const job = running;
-
-        if (job === undefined) continue;
-
-        const done = job.next().done === true;
-
-        if (running !== job) continue;
-
-        if (done) running = undefined;
-        else {
-          nextTurn = setTimeout(() => {
-            nextTurn = undefined;
-            drain();
-          }, 0);
-
-          return;
-        }
+      while (work !== undefined && committed + work.rows <= COMMIT_ROWS) {
+        waiting.shift();
+        committed += work.rows;
+        work.run();
+        work = waiting[0];
       }
     } finally {
       draining = false;
+
+      if (waiting.length > 0) {
+        nextTurn = setTimeout(() => {
+          nextTurn = undefined;
+          drain();
+        }, 0);
+      }
     }
   };
 
   return {
-    run: (job) => {
-      jobs.push(job);
+    add: (added) => {
+      for (const work of added) waiting.push(work);
       drain();
     },
-    commit: function* (batches) {
-      const stopsBefore = stops;
-
-      for (const batch of batches) {
-        if (committed + batch.rows > COMMIT_ROWS) yield;
-
-        committed += batch.rows;
-        batch.commit();
-
-        if (stops !== stopsBefore) yield;
-      }
-    },
     stop: () => {
-      stops += 1;
       clearTimeout(nextTurn);
-      jobs.length = 0;
-      running = undefined;
+      nextTurn = undefined;
+      waiting.length = 0;
     },
   };
 }
@@ -498,12 +476,10 @@ export function taskListFollowing(asks: TaskListAsks = NO_ASKS): TaskListFollowi
     if (at < version) return false;
     version = at;
 
-    for (const feed of Object.values(feeds)) feed.heal();
-
     return true;
   };
 
-  const lay = (view: TaskListParts): RowBatch[] => {
+  const lay = (view: TaskListParts): TaskListWork[] => {
     laid = true;
 
     return [
@@ -514,7 +490,7 @@ export function taskListFollowing(asks: TaskListAsks = NO_ASKS): TaskListFollowi
     ];
   };
 
-  const moveIn = (move: TaskListPartMoved): readonly RowBatch[] => {
+  const moveIn = (move: TaskListPartMoved): readonly TaskListWork[] => {
     const field = move.key[0];
 
     if (field === undefined || !Object.hasOwn(feeds, field)) return [];
@@ -529,60 +505,67 @@ export function taskListFollowing(asks: TaskListAsks = NO_ASKS): TaskListFollowi
     return feed.move(move.rows, move.ids);
   };
 
-  function* apply(batches: readonly RowBatch[], pages: TaskListPagesHeard): Generator<void> {
-    yield* queue.commit(batches);
+  const apply = (
+    batches: readonly TaskListWork[],
+    pages: TaskListPagesHeard,
+  ): readonly TaskListWork[] => [
+    {
+      rows: 0,
+      run: () => {
+        for (const feed of Object.values(feeds)) feed.heal();
+      },
+    },
+    ...batches,
+    {
+      rows: 0,
+      run: () => {
+        for (const feed of Object.values(feeds)) feed.settle();
+        pager.heard(pages);
+      },
+    },
+  ];
 
-    for (const feed of Object.values(feeds)) feed.settle();
-    pager.heard(pages);
-  }
-
-  function* take(delivery: TaskListDelivery): Generator<void> {
-    if (!current(delivery.version)) return;
+  const take = (delivery: TaskListDelivery): readonly TaskListWork[] => {
+    if (!current(delivery.version)) return [];
 
     const batches =
       delivery.whole === undefined ? (delivery.moved ?? []).flatMap(moveIn) : lay(delivery.whole);
 
-    yield* apply(batches, { more: delivery.more === true, answered: delivery.answered ?? 0 });
-  }
+    return apply(batches, { more: delivery.more === true, answered: delivery.answered ?? 0 });
+  };
 
-  function* takeEarly(): Generator<void> {
+  const takeEarly = (): readonly TaskListWork[] => {
     const waiting = early;
     early = [];
 
-    for (const delivery of waiting) yield* take(delivery);
-  }
+    return waiting.flatMap(take);
+  };
 
   return {
     collections,
-    write: (at, parts, pages = ALL_PAGES) =>
-      queue.run(function* () {
-        if (!current(at)) return;
-        yield* apply(lay(parts), pages);
-        yield* takeEarly();
-      }),
-    loaded: (loaded) =>
-      queue.run(() => {
-        pager.loaded(loaded);
+    write: (at, parts, pages = ALL_PAGES) => {
+      if (!current(at)) return;
+      queue.add([...apply(lay(parts), pages), ...takeEarly()]);
+    },
+    loaded: (loaded) => queue.add([{ rows: 0, run: () => pager.loaded(loaded) }]),
+    deliver: (delivery) => {
+      if (!laid && delivery.whole === undefined) {
+        early.push(delivery);
 
-        return undefined;
-      }),
-    deliver: (delivery) =>
-      queue.run(function* () {
-        if (!laid && delivery.whole === undefined) {
-          early.push(delivery);
+        return;
+      }
 
-          return;
-        }
-
-        yield* take(delivery);
-        yield* takeEarly();
-      }),
+      queue.add([...take(delivery), ...takeEarly()]);
+    },
     trouble: (cause) =>
-      queue.run(() => {
-        for (const feed of Object.values(feeds)) feed.trouble(cause);
-
-        return undefined;
-      }),
+      queue.add([
+        {
+          rows: 0,
+          run: () => {
+            for (const feed of Object.values(feeds)) feed.trouble(cause);
+          },
+        },
+      ]),
     index: () => {
       unbuilt.shift()?.();
 

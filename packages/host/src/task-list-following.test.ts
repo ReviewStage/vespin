@@ -127,6 +127,39 @@ describe("taskListFollowing with a large delivery", () => {
     following.stop();
   });
 
+  it("goes on to what is queued after a listener throws", () => {
+    const following = taskListFollowing();
+    const { tasks, paging } = following.collections;
+    const first = tasksNamed(250, "first");
+
+    const heard = paging.listen(() => {
+      heard();
+      throw new Error("listener failed");
+    });
+
+    following.write(1, { tasks: first });
+    deliverTasks(following, 2, first, tasksNamed(250, "second"));
+
+    expect(() => vi.runAllTimers()).toThrow("listener failed");
+
+    vi.runAllTimers();
+
+    expect(tasks.get("task-249")?.name).toBe("second");
+
+    following.stop();
+  });
+
+  it("is not wedged by a turn dropped at stop", () => {
+    const following = taskListFollowing();
+
+    following.write(1, { tasks: tasksNamed(250, "first") });
+    following.stop();
+    following.write(2, { tasks: [] });
+    vi.runAllTimers();
+
+    expect(following.collections.paging.complete()).toBe(true);
+  });
+
   it("commits no more once stopped", () => {
     const following = taskListFollowing();
 
