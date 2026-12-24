@@ -1,10 +1,11 @@
-import type { ClipboardEvent, KeyboardEvent, Ref } from "react";
+import type { ChangeEvent, ClipboardEvent, KeyboardEvent, Ref } from "react";
 import { cn } from "../../cn.js";
 import { isComposingKey } from "../../composing-key.js";
 import { cssCustomProperties } from "../../css.js";
 import { ShadcnInput } from "../../shadcn/input.js";
-import { ShadcnTextarea, TEXTAREA_WELL } from "../../shadcn/textarea.js";
+import { ShadcnTextarea } from "../../shadcn/textarea.js";
 import type { FieldControl } from "../form-field/form-field.js";
+import { TextArea as FramedTextArea } from "../text-area/text-area.js";
 
 export const TEXT_FIELD_TYPE = {
   TEXT: "text",
@@ -132,7 +133,7 @@ const TEXT_AREA_GROW =
   "min-h-text-area-least max-h-text-area-grow-max field-sizing-content resize-none";
 
 const TEXT_AREA_BARE =
-  "p-0 pt-text-area-inset-start px-text-area-inset-inline pb-text-area-inset-end rounded-none border-0 bg-transparent resize-none outline-none";
+  "p-0 pt-text-area-inset-start px-text-area-inset-inline pb-text-area-inset-end rounded-none border-0 bg-transparent focus:bg-transparent resize-none outline-none";
 
 const TEXT_FIELD_FONT_CLASS = {
   [TEXT_FIELD_FONT.BODY]: undefined,
@@ -334,6 +335,10 @@ export function TextArea({
   grow = false,
   look = TEXT_AREA_LOOK.WELL,
   growLimit = TEXT_AREA_GROW_LIMIT.NOTE,
+  maxRows,
+  counter,
+  expandable,
+  expandedRows,
   enterKeyHint,
   busy = false,
   onSubmit,
@@ -348,6 +353,10 @@ export function TextArea({
   grow?: boolean;
   look?: TextAreaLook | undefined;
   growLimit?: TextAreaGrowLimit | undefined;
+  maxRows?: number | undefined;
+  counter?: boolean | undefined;
+  expandable?: boolean | undefined;
+  expandedRows?: number | undefined;
   enterKeyHint?: EnterKeyHint | undefined;
   busy?: boolean | undefined;
   onSubmit?: (() => void) | undefined;
@@ -355,13 +364,46 @@ export function TextArea({
   onPaste?: ((event: ClipboardEvent<HTMLTextAreaElement>) => void) | undefined;
   ref?: Ref<HTMLTextAreaElement> | undefined;
 }): React.JSX.Element {
+  const shared = {
+    ...entryAttributes(props),
+    ref,
+    enterKeyHint,
+    value: props.value,
+    readOnly: busy || props.readOnly,
+    "aria-busy": busy || undefined,
+    onChange: (event: ChangeEvent<HTMLTextAreaElement>) => props.onChange(event.target.value),
+    onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => {
+      answerEscape(event, busy && props.onEscape !== undefined ? noop : props.onEscape);
+
+      if (onSubmit === undefined || !submitting(event, submitKey)) return;
+      event.preventDefault();
+
+      if (!busy) onSubmit();
+    },
+    onPaste,
+  };
+
+  if (look === TEXT_AREA_LOOK.WELL) {
+    return (
+      <FramedTextArea
+        {...shared}
+        inputClassName={TEXT_FIELD_FONT_CLASS[props.font ?? TEXT_FIELD_FONT.BODY]}
+        minRows={rows}
+        maxRows={maxRows}
+        counter={counter}
+        expandable={expandable}
+        expandedRows={expandedRows}
+      />
+    );
+  }
+
   return (
     <ShadcnTextarea
-      ref={ref}
+      {...shared}
       className={cn(
-        look === TEXT_AREA_LOOK.BARE ? TEXT_AREA_BARE : TEXTAREA_WELL,
+        TEXT_AREA_BARE,
         grow && TEXT_AREA_GROW,
-        grow && look === TEXT_AREA_LOOK.BARE && "min-h-text-area-bare-least",
+        grow && "min-h-text-area-bare-least",
         grow && growLimit === TEXT_AREA_GROW_LIMIT.NONE && "max-h-none",
         TEXT_FIELD_FONT_CLASS[props.font ?? TEXT_FIELD_FONT.BODY],
       )}
@@ -369,22 +411,7 @@ export function TextArea({
       data-grow={grow}
       data-look={look}
       data-grow-limit={grow ? growLimit : undefined}
-      enterKeyHint={enterKeyHint}
       style={grow ? cssCustomProperties({ "--ui-text-area-rows": rows }) : undefined}
-      {...entryAttributes(props)}
-      value={props.value}
-      readOnly={busy || props.readOnly}
-      aria-busy={busy || undefined}
-      onChange={(event) => props.onChange(event.target.value)}
-      onKeyDown={(event) => {
-        answerEscape(event, busy && props.onEscape !== undefined ? noop : props.onEscape);
-
-        if (onSubmit === undefined || !submitting(event, submitKey)) return;
-        event.preventDefault();
-
-        if (!busy) onSubmit();
-      }}
-      onPaste={onPaste}
     />
   );
 }

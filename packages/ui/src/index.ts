@@ -318,8 +318,6 @@ export * from "./components/meta-reason/meta-reason.js";
 
 export * from "./components/more-button/more-button.js";
 
-export * from "./components/more-room-button/more-room-button.js";
-
 export * from "./components/name-value-rows/name-value-rows.js";
 
 export * from "./components/nav-item/nav-item.js";
@@ -521,6 +519,8 @@ export * from "./components/task-agents-mark/task-agents-mark.js";
 export * from "./components/task-row/task-row.js";
 
 export * from "./components/text/text.js";
+
+export { TextAreaFrame } from "./components/text-area/text-area.js";
 
 export * from "./components/text-button/text-button.js";
 

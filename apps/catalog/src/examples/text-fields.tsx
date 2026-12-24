@@ -18,10 +18,11 @@ import {
   TEXT_TONE,
   Text,
   TextArea,
+  TextAreaFrame,
   TextField,
 } from "@repo/ui";
 import { inputProblem } from "@repo/ui/reported-failure";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
@@ -118,6 +119,31 @@ function MessageBox(): React.JSX.Element {
         {sent === undefined ? "Nothing sent yet." : `Sent: ${sent}`}
       </Text>
     </Stack>
+  );
+}
+
+const PROMPT = "Read the failing checks and open a pull request with the fix.";
+
+const PROMPT_LIMIT = 200;
+
+function RoomyFrame(): React.JSX.Element {
+  const id = useId();
+  const [expanded, setExpanded] = useState(false);
+
+  return (
+    <TextAreaFrame
+      inputId={id}
+      length={PROMPT.length}
+      maxLength={PROMPT_LIMIT}
+      counter
+      expandable
+      expanded={expanded}
+      onToggle={() => setExpanded(!expanded)}
+    >
+      <div id={id} className="ui-ta__input">
+        {PROMPT}
+      </div>
+    </TextAreaFrame>
   );
 }
 
@@ -243,6 +269,28 @@ function TextFields(): React.JSX.Element {
               />
             )}
           </Held>
+        </div>
+      </CatalogSection>
+      <CatalogSection id="text-area-room" title="Many lines, with more room and a count">
+        <div className="catalog-column">
+          <Stack gap={GAP.FIELD}>
+            <Held start={PROMPT}>
+              {(value, onChange) => (
+                <TextArea
+                  label="Prompt"
+                  value={value}
+                  onChange={onChange}
+                  maxLength={PROMPT_LIMIT}
+                  counter
+                  expandable
+                />
+              )}
+            </Held>
+            <TextArea label="Refused" value={PROMPT} onChange={() => undefined} rows={2} invalid />
+            <TextArea label="Kept" value={PROMPT} onChange={() => undefined} rows={2} readOnly />
+            <TextArea label="Off" value={PROMPT} onChange={() => undefined} rows={2} disabled />
+            <RoomyFrame />
+          </Stack>
         </div>
       </CatalogSection>
       <CatalogSection id="text-area-submit" title="Many lines, submitted with ⌘Return">

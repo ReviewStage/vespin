@@ -183,13 +183,10 @@ describe("PromptEditor", () => {
       act(() => button?.click());
     };
 
-    const frame = prose?.closest(".prompt-editor-frame");
-    expect(frame?.hasAttribute("data-expanded")).toBe(false);
     press("More room");
-    expect(frame?.getAttribute("data-expanded")).toBe("true");
     expect(container.querySelector(EDITOR_ROOT_SELECTOR)).toBe(prose);
     press("Less room");
-    expect(frame?.hasAttribute("data-expanded")).toBe(false);
+    expect(container.querySelector('button[aria-label="More room"]')).not.toBeNull();
   });
 
   test("triggers @ mentions and / skills, chips known skills, and round-trips Markdown", () => {

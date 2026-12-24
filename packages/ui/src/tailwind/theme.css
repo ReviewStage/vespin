@@ -111,7 +111,7 @@
     var(--ui-text-area-rows) *
     var(--ui-type-body-leading) +
     2 *
-    var(--ui-space-8) +
+    var(--ui-space-6) +
     2px
   );
   --spacing-text-area-bare-least: max(
@@ -123,20 +123,6 @@
       var(--ui-text-area-inset-end, 0px)
     )
   );
-  --color-text-area-edge: var(--ui-color-border);
-  --color-text-area-edge-hover: color-mix(
-    in srgb,
-    var(--ui-color-text) 10%,
-    var(--ui-color-border)
-  );
-  --color-text-area-edge-focus: color-mix(
-    in srgb,
-    var(--ui-color-text) 24%,
-    var(--ui-color-border)
-  );
-  --color-text-area-edge-invalid: color-mix(in srgb, var(--ui-color-danger) 50%, transparent);
-  --color-text-area-invalid: color-mix(in srgb, var(--ui-color-danger) 5%, transparent);
-  --shadow-text-area: 0 1px 2px color-mix(in srgb, var(--ui-color-shadow-soft) 50%, transparent);
   --spacing-text-area-grow-max: var(--ui-text-area-grow-max);
   --spacing-text-area-inset-start: var(--ui-text-area-inset-start, 0px);
   --spacing-text-area-inset-inline: var(--ui-text-area-inset-inline, 0px);

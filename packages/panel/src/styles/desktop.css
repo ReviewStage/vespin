@@ -924,13 +924,7 @@ body,
 }
 
 .automation-prompt-skeleton {
-  height: calc(
-    var(--automation-prompt-rows) *
-    var(--agent-composer-line) +
-    2 *
-    var(--ui-space-8) +
-    2px
-  );
+  height: calc(var(--automation-prompt-rows) * var(--ui-ta-lh) + 2 * var(--ui-ta-pad-block));
 }
 
 .desktop-shell[data-room="wide"][data-sidebar-collapsed="true"] .automation-runs-screen::before {

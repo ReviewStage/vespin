@@ -1,12 +1,4 @@
-import {
-  COMPOSER_LOOK,
-  ComposerFrame,
-  cssCustomProperties,
-  type FieldControl,
-  LengthCounter,
-  MoreRoomButton,
-  TextArea,
-} from "@repo/ui";
+import { cssCustomProperties, type FieldControl, TextArea, TextAreaFrame } from "@repo/ui";
 import { markdownClass } from "@repo/ui/markdown-class";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -45,6 +37,10 @@ import { useTaskMentions } from "./tasks/task-mentions.js";
 import { useWritingPickers, type WritingServers } from "./tasks/use-writing-pickers.js";
 
 const DEFAULT_ROWS = 4;
+
+const MAX_ROWS = 16;
+
+const EXPANDED_ROWS = 32;
 
 const NO_KEY_TARGETS: ReadonlyMap<string, string> = new Map();
 
@@ -90,11 +86,13 @@ interface PromptEditorPickerWiring {
 
 function MountedPrompt({
   id,
+  rows,
   module,
   props,
   handle,
 }: {
   id: string;
+  rows: number;
   module: DescriptionEditorModule;
   props: MountedPromptEditorProps;
   handle: RefObject<PromptEditorHandle | undefined>;
@@ -149,7 +147,18 @@ function MountedPrompt({
     };
   }, [module, handle]);
 
-  return <div ref={host} id={id} className="prompt-editor-host" />;
+  return (
+    <div
+      ref={host}
+      id={id}
+      className="prompt-editor-host"
+      style={cssCustomProperties({
+        "--prompt-editor-rows": rows,
+        "--prompt-editor-max-rows": Math.max(rows, MAX_ROWS),
+        "--prompt-editor-expanded-rows": EXPANDED_ROWS,
+      })}
+    />
+  );
 }
 
 function PromptEditorSurface({
@@ -176,7 +185,9 @@ function PromptEditorSurface({
   const ownHandle = useRef<PromptEditorHandle | undefined>(undefined);
   const handle = pickers?.handle ?? ownHandle;
   const codeHeaders = useEditorDrawings<EditorCodeBlock>();
-  const hostId = useId();
+  const id = useId();
+  const hostId = `${id}-host`;
+  const counterId = `${id}-count`;
   const [expanded, setExpanded] = useState(false);
   const editable = !readOnly && !disabled;
   const isInvalid = invalid ?? field?.["aria-invalid"] === true;
@@ -184,7 +195,10 @@ function PromptEditorSurface({
   const aria: EditorAria = {
     ...pickers?.aria,
     "aria-labelledby": field?.labelId,
-    "aria-describedby": describedBy ?? field?.["aria-describedby"],
+    "aria-describedby":
+      [describedBy ?? field?.["aria-describedby"], maxLength === undefined ? undefined : counterId]
+        .filter(Boolean)
+        .join(" ") || undefined,
     "aria-invalid": isInvalid ? "true" : undefined,
     "aria-required": field?.["aria-required"] === true ? "true" : undefined,
     "aria-readonly": readOnly ? "true" : undefined,
@@ -229,7 +243,10 @@ function PromptEditorSurface({
           placeholder={placeholder}
           maxLength={maxLength}
           rows={rows}
-          grow
+          maxRows={MAX_ROWS}
+          counter
+          expandable
+          expandedRows={EXPANDED_ROWS}
         />
       </ReplayPrivate>
     );
@@ -237,63 +254,51 @@ function PromptEditorSurface({
 
   return (
     <ReplayPrivate>
-      <div className="prompt-editor">
-        {" "}
-        <ComposerFrame
-          ref={pickers?.room}
-          look={COMPOSER_LOOK.TEXT_AREA}
-          invalid={isInvalid}
-          className="prompt-editor-frame"
-          data-disabled={disabled ? "true" : undefined}
-          data-readonly={readOnly ? "true" : undefined}
-          data-expanded={expanded ? "true" : undefined}
-          style={cssCustomProperties({ "--prompt-editor-rows": rows })}
-        >
-          <MountedPrompt
-            id={hostId}
-            module={module.data}
-            props={{
-              markdown: value,
-              id: field?.id,
-              label: field === undefined ? label : undefined,
-              placeholder,
-              className: markdownClass("text-body-size leading-reading text-foreground"),
-              editable,
-              aria,
-              maxLength,
-              onDraft: onChange,
-              onBlur,
-              onSave,
-              onKey: pickers?.onKey,
-              onPasteText,
-              mentions: pickers?.mentions,
-              skills: pickers?.skills,
-              drawCodeHeader: codeHeaders.keep,
-              colorCode: (language, code) => heldColoring(queryClient, language, code),
-            }}
-            handle={handle}
-          />
-          {disabled ? null : (
-            <span className="prompt-editor-more-room">
-              <MoreRoomButton
-                expanded={expanded}
-                onExpandedChange={setExpanded}
-                controls={hostId}
-              />
-            </span>
-          )}
-          {pickers?.menus}
-          {pickers?.portals}
-          {codeHeaders.drawn.map((each) =>
-            createPortal(<EditorCodeHeader block={each.what} />, each.element, each.key),
-          )}
-        </ComposerFrame>
-        {maxLength === undefined ? null : (
-          <div className="prompt-editor-foot">
-            <LengthCounter length={value.length} limit={maxLength} />
-          </div>
+      <TextAreaFrame
+        boxRef={pickers?.room}
+        length={value.length}
+        maxLength={maxLength}
+        counter
+        invalid={isInvalid}
+        disabled={disabled}
+        readOnly={readOnly}
+        expandable
+        expanded={expanded}
+        onToggle={() => setExpanded(!expanded)}
+        inputId={hostId}
+        counterId={counterId}
+      >
+        <MountedPrompt
+          id={hostId}
+          rows={rows}
+          module={module.data}
+          props={{
+            markdown: value,
+            id: field?.id,
+            label: field === undefined ? label : undefined,
+            placeholder,
+            className: markdownClass("ui-ta__input"),
+            editable,
+            aria,
+            maxLength,
+            onDraft: onChange,
+            onBlur,
+            onSave,
+            onKey: pickers?.onKey,
+            onPasteText,
+            mentions: pickers?.mentions,
+            skills: pickers?.skills,
+            drawCodeHeader: codeHeaders.keep,
+            colorCode: (language, code) => heldColoring(queryClient, language, code),
+          }}
+          handle={handle}
+        />
+        {pickers?.menus}
+        {pickers?.portals}
+        {codeHeaders.drawn.map((each) =>
+          createPortal(<EditorCodeHeader block={each.what} />, each.element, each.key),
         )}
-      </div>{" "}
+      </TextAreaFrame>
     </ReplayPrivate>
   );
 }
