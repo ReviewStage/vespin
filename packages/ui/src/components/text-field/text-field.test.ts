@@ -252,27 +252,59 @@ test("a field asked to is left out of the system's autofill, and is the browser'
   assert.equal(fieldNamed(page, "Note").getAttribute("autocomplete"), null);
 });
 
-test("inside a field, a text entry is named, described, and marked invalid by the field's words", () => {
-  const page = render(
+test("inside a field, a text entry is named by the label and described by the hint, or by the error in its place", () => {
+  const drawn = (error: string | undefined) =>
     createElement(FormField, {
       label: "Workspace name",
       description: "Everyone sees it.",
-      error: inputProblem("Give it a name."),
+      error: inputProblem(error),
+      children: (field) =>
+        createElement(TextField, { field, value: "", onChange: () => undefined }),
+    });
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+
+  const reads = (error: string | undefined) => {
+    act(() => root.render(drawn(error)));
+    const field = container.querySelector("input") ?? assert.fail("no field");
+    const describedBy = field.getAttribute("aria-describedby") ?? assert.fail("not described");
+
+    return {
+      label: container.querySelector(`label[for="${field.id}"]`)?.textContent,
+      described: document.getElementById(describedBy)?.textContent,
+      invalid: field.getAttribute("aria-invalid"),
+    };
+  };
+
+  const hinted = { label: "Workspace name", described: "Everyone sees it.", invalid: null };
+  assert.deepEqual(reads(undefined), hinted);
+  assert.deepEqual(reads("Give it a name."), {
+    label: "Workspace name",
+    described: "Give it a name.",
+    invalid: "true",
+  });
+  assert.deepEqual(reads(undefined), hinted);
+});
+
+test("a counted field is described by its hint and its count", () => {
+  const page = render(
+    createElement(FormField, {
+      label: "Name",
+      description: "Everyone sees it.",
+      count: { length: 23, limit: 24 },
       children: (field) =>
         createElement(TextField, { field, value: "", onChange: () => undefined }),
     }),
   );
 
-  const field = page.querySelector("input") ?? assert.fail("no field");
-  assert.equal(page.querySelector(`label[for="${field.id}"]`)?.textContent, "Workspace name");
+  const describedBy = page.querySelector("input")?.getAttribute("aria-describedby") ?? "";
 
-  const described = (field.getAttribute("aria-describedby") ?? "")
-    .split(" ")
-    .map((id) => document.getElementById(id)?.textContent)
-    .join(" ");
-
-  assert.equal(described, "Everyone sees it. Give it a name.");
-  assert.equal(field.getAttribute("aria-invalid"), "true");
+  assert.deepEqual(
+    describedBy.split(" ").map((id) => document.getElementById(id)?.textContent),
+    ["Everyone sees it.", "23/24"],
+  );
 });
 
 test("a text entry standing alone in a settings row is described by the row's description", () => {

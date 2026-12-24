@@ -9,16 +9,21 @@ export {
 
 export { COMMAND_PREFIX, type CommandPrefix, CommandPrefixSchema } from "./command-prefix.js";
 
+export { countedNumber } from "./counted-number.js";
+
 export {
   GITHUB_HOST,
   GITHUB_REPOSITORY_GRAMMAR,
   GITHUB_REPOSITORY_MAX_CHARS,
   GITHUB_SSO_URL_PATTERN,
+  githubRepositoryFullNameSchema,
   isGithubHost,
   isGithubRepositoryName,
   repositoryParts,
   sameRepository,
 } from "./github-repository.js";
+
+export { HOSTED_API_ERROR, type HostedApiError } from "./hosted-api-error.js";
 
 export {
   HTTP_METHOD,
@@ -168,3 +173,5 @@ export {
 export { valueKind } from "./value-kind.js";
 
 export { Viewer, viewerUserId } from "./viewer.js";
+
+export { chosenIdSchema, isWireUuid, WIRE_UUID_LENGTH, wireUuidSchema } from "./wire-uuid.js";

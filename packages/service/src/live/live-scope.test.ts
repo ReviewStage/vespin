@@ -2,14 +2,17 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
+import { selfScope } from "@repo/database/core/scope";
 import {
   pageReadableBy,
   reachableTask,
   taskReachableBy,
 } from "@repo/database/models/workspace-store";
+import { laterItem } from "@repo/database/schemas/later-item";
 import { task } from "@repo/database/schemas/task";
 import { taskPageVersion } from "@repo/database/schemas/task-page";
-import { taskSync } from "@repo/database/sync/tables";
+import { TOPIC } from "@repo/database/sync/notification";
+import { inboxItemSync, managerMemberSync, memberSync, taskSync } from "@repo/database/sync/tables";
 import {
   getTestDB,
   openAccount,
@@ -28,8 +31,11 @@ import { instantParam } from "../sync/live-param.js";
 import type { SyncMoved } from "../sync/live-query.js";
 import { liveRowsStatement } from "./live-read-binding.js";
 import { admitted, LIVE_SCOPE, lostStatement } from "./live-scope.js";
+import { composerDraftsRead } from "./reads/composer-drafts.js";
 import { movedPages, taskPagesRead } from "./reads/pages.js";
 import { personPageRead } from "./reads/person-page.js";
+import { taskInboxRead } from "./reads/scope-inbox.js";
+import { sidebarRead } from "./reads/sidebar.js";
 import { taskHistoryRead } from "./reads/task-history.js";
 import {
   agentsStatement,
@@ -45,6 +51,8 @@ import { taskRecordRead } from "./reads/task-record.js";
 import { taskRelationsRead, taskRowsRead } from "./reads/task-rows.js";
 import { taskSearchRead } from "./reads/task-search.js";
 import { tasksRead } from "./reads/tasks.js";
+import { viewChoicesRead } from "./reads/view-choices.js";
+import { workspaceMembersRead } from "./reads/workspace-members.js";
 
 const dialect = new PgDialect();
 
@@ -187,6 +195,56 @@ it("a read over every task a member reaches is lost by reach and asks no admissi
     expect(read.admit).toBeUndefined();
     expect(new Set(read.reads)).toEqual(listTables);
   }
+});
+
+it("a workspace read is admitted by membership alone and never lost by a moved row", () => {
+  const params = { userId: "user-1", workspaceId: randomUUID() };
+  const { admit, delta, reads } = workspaceMembersRead;
+
+  expect(admit).toBeDefined();
+  expect(delta?.lost?.(params, movedKeys([params.workspaceId]))).toBeUndefined();
+  expect(workspaceMembersRead.topics(params)).toEqual([
+    [TOPIC.WORKSPACE_PEOPLE, params.workspaceId],
+  ]);
+  expect(reads).toContain(memberSync);
+});
+
+it.each([
+  [viewChoicesRead, [memberSync]],
+  [composerDraftsRead, [memberSync]],
+  [sidebarRead, TASK_ADMISSION_TABLES],
+] as const)(
+  "$0.name asks no admission and is answered whole as its own rows' gates move",
+  (read, whole) => {
+    expect(read.admit).toBeUndefined();
+    expect(read.delta?.whole).toEqual(whole);
+    expect(read.reads).toEqual(expect.arrayContaining([...whole]));
+  },
+);
+
+it("only a member's own viewer reaches the rows of an account", () => {
+  const { Member, Agent, System } = Viewer.cases;
+  const userId = "user-1";
+  const scope = { taskId: null, repository: null };
+  const written = (viewer: Viewer) => dialect.sqlToQuery(selfScope(viewer, laterItem.userId));
+  const own = dialect.sqlToQuery(eq(laterItem.userId, userId));
+
+  expect(written(Member.make({ userId }))).toEqual(own);
+  expect(written(System.make({ job: "sweep" })).sql).toBe("false");
+  expect(written(Agent.make({ userId, agentId: randomUUID(), scope })).sql).toContain("false");
+});
+
+it("a task's inbox is lost when an item moves, not when its task does, and whole on a Manager's members alone", () => {
+  const params = { userId: "user-1", id: randomUUID() };
+
+  const movedIn = (moved: typeof taskSync | typeof inboxItemSync): SyncMoved => ({
+    ...movedKeys([]),
+    keys: (table) => (table === moved ? [params.id] : []),
+  });
+
+  expect(taskInboxRead.delta?.lost?.(params, movedIn(taskSync))).toBeUndefined();
+  expect(taskInboxRead.delta?.lost?.(params, movedIn(inboxItemSync))).toBeDefined();
+  expect(taskInboxRead.delta?.whole).toEqual([managerMemberSync]);
 });
 
 it.layer(getTestDB())("a live read's scope", (it) => {
