@@ -92,7 +92,7 @@ import { useRef, useState } from "react";
 import { actFailureWords } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ActorLine, ActorRef } from "../actor-ref.js";
-import { sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { useConfirmAct } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import { useFormDialog } from "../desktop/use-form-dialog.js";
@@ -374,14 +374,13 @@ function VariableRow({
 
   const deleteAct = useConfirmAct(deleting, {
     send: () => deleting.mutateAsync(),
-    answered: sameAnswer,
     failed: rejected,
   });
 
   const deletion = useConfirmDialog(
-    { subject: asked.same, surfaceOpen: true },
     deleteAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_VARIABLE_DELETE),
+    { subject: asked.same },
   );
 
   const sealing = useMutation({
@@ -393,15 +392,12 @@ function VariableRow({
 
   const sealAct = useConfirmAct(sealing, {
     send: () => sealing.mutateAsync(),
-    answered: sameAnswer,
     failed: rejected,
   });
 
-  const seal = useConfirmDialog(
-    { subject: asked.same && value !== undefined, surfaceOpen: true },
-    sealAct,
-    confirmFailure(FAILURE_SURFACE.WORKSPACE_VARIABLE_SAVE),
-  );
+  const seal = useConfirmDialog(sealAct, confirmFailure(FAILURE_SURFACE.WORKSPACE_VARIABLE_SAVE), {
+    subject: asked.same && value !== undefined,
+  });
 
   const copyName: MenuAction = {
     label: "Copy name",
@@ -534,15 +530,10 @@ function useEditDialog(
 
   const act = useConfirmAct(editing, {
     send: () => editing.mutateAsync(),
-    answered: sameAnswer,
     failed: rejected,
   });
 
-  const confirm = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
-    act,
-    confirmFailure(FAILURE_SURFACE.WORKSPACE_VARIABLE_SAVE),
-  );
+  const confirm = useConfirmDialog(act, confirmFailure(FAILURE_SURFACE.WORKSPACE_VARIABLE_SAVE));
 
   const form = useFormDialog(
     confirm,
@@ -697,15 +688,10 @@ function useAddDialog(
 
   const act = useConfirmAct(saving, {
     send: () => saving.mutateAsync(),
-    answered: sameAnswer,
     failed: rejected,
   });
 
-  const confirm = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
-    act,
-    confirmFailure(FAILURE_SURFACE.WORKSPACE_VARIABLE_SAVE),
-  );
+  const confirm = useConfirmDialog(act, confirmFailure(FAILURE_SURFACE.WORKSPACE_VARIABLE_SAVE));
 
   const form = useFormDialog(confirm, ready);
 

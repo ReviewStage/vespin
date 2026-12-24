@@ -523,11 +523,9 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
     },
   );
 
-  const removing = useConfirmDialog(
-    { subject: asked !== undefined && asked.accountId === accountId, surfaceOpen: true },
-    removingAct,
-    confirmFailure(FAILURE_SURFACE.HOST_REMOVE),
-  );
+  const removing = useConfirmDialog(removingAct, confirmFailure(FAILURE_SURFACE.HOST_REMOVE), {
+    subject: asked !== undefined && asked.accountId === accountId,
+  });
 
   const askRemove = (host: HostLine, label: string) => {
     const offline =
@@ -622,11 +620,9 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
     failed: () => UNREACHED,
   });
 
-  const turningOff = useConfirmDialog(
-    { subject: thisMac?.enrolled === true || keptMac !== undefined, surfaceOpen: true },
-    turningOffAct,
-    confirmFailure(FAILURE_SURFACE.THIS_MAC_SET),
-  );
+  const turningOff = useConfirmDialog(turningOffAct, confirmFailure(FAILURE_SURFACE.THIS_MAC_SET), {
+    subject: thisMac?.enrolled === true || keptMac !== undefined,
+  });
 
   const askRemoveThisMac = () => {
     setDeleteFolders(true);

@@ -31,7 +31,7 @@ import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { askAct } from "../act.js";
-import { sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { useConfirmAct } from "../confirm-act.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
@@ -213,14 +213,9 @@ function useTokenRemoval(workspaceId: string, onRemoved: () => void) {
 
   const removalAct = useConfirmAct(removing, {
     send: () => removing.mutateAsync(),
-    answered: sameAnswer,
   });
 
-  return useConfirmDialog(
-    { subject: true, surfaceOpen: true },
-    removalAct,
-    confirmFailure(FAILURE_SURFACE.WORKSPACE_SLACK_CONFIG_TOKEN),
-  );
+  return useConfirmDialog(removalAct, confirmFailure(FAILURE_SURFACE.WORKSPACE_SLACK_CONFIG_TOKEN));
 }
 
 function WorkspaceTokenRow({ workspace }: { workspace: Workspace }): React.JSX.Element {

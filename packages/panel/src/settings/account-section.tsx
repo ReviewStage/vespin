@@ -34,7 +34,7 @@ import { mutationOptions, useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { sendAct } from "../act.js";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
-import { sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { useConfirmAct } from "../confirm-act.js";
 import { confirmFailure, failureShown } from "../failure-report.js";
 import { githubTokenQuery, githubTokenRetryMutation } from "../live-reads.js";
 import { showToast } from "../toast.js";
@@ -148,14 +148,9 @@ export function AccountSection({
 
   const deletionAct = useConfirmAct(deleting, {
     send: () => deleting.mutateAsync(),
-    answered: sameAnswer,
   });
 
-  const deletion = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
-    deletionAct,
-    confirmFailure(FAILURE_SURFACE.ACCOUNT_DELETE),
-  );
+  const deletion = useConfirmDialog(deletionAct, confirmFailure(FAILURE_SURFACE.ACCOUNT_DELETE));
 
   return (
     <>

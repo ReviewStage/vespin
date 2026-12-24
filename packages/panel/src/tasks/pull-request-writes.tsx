@@ -382,9 +382,9 @@ export function PullRequestStateMenu({
   const mayBeQueued = inQueue || unread;
 
   const confirm = useConfirmDialog(
-    { subject: asked && mayBeQueued, surfaceOpen: shown },
     writes.confirmAct({ action: PULL_REQUEST_ACTION.CLOSE }),
     confirmFailure(FAILURE_SURFACE.PULL_REQUEST_DEQUEUE),
+    { subject: asked && mayBeQueued, surfaceOpen: shown },
   );
 
   if ((!shown || !mayBeQueued) && asked && !confirm.busy) setAsked(false);

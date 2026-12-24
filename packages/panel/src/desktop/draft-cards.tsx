@@ -463,7 +463,6 @@ function DraftMessage({
   const send = useDraftSend(draft, item, onEdit);
 
   const deleting = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
     neverBusyAct(() => writer.drop((each) => Equal.equals(each, draft.place))),
     confirmFailure(FAILURE_SURFACE.DRAFT_DELETE),
   );

@@ -99,11 +99,11 @@ export const AgentQueueDock = memo(function AgentQueueDock({
   const asked = doomed !== undefined && messages.some((message) => message.id === doomed.id);
 
   const confirm = useConfirmDialog(
-    { subject: asked, surfaceOpen: true },
     neverBusyAct(() => {
       if (doomed !== undefined) void onDelete(doomed);
     }),
     confirmFailure(FAILURE_SURFACE.AGENT_QUEUE_DELETE),
+    { subject: asked },
   );
 
   if (messages.length === 0) return null;

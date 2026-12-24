@@ -190,11 +190,9 @@ export function useMcpClientRevoke(
     failed: () => refused,
   });
 
-  const confirm = useConfirmDialog(
-    { subject: !revoked, surfaceOpen: true },
-    confirmAct,
-    confirmFailure(FAILURE_SURFACE.MCP_CLIENT_REVOKE),
-  );
+  const confirm = useConfirmDialog(confirmAct, confirmFailure(FAILURE_SURFACE.MCP_CLIENT_REVOKE), {
+    subject: !revoked,
+  });
 
   return confirm;
 }

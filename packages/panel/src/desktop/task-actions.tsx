@@ -39,7 +39,7 @@ import { ActorRef } from "../actor-ref.js";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { viaMarkOf } from "../app-marks.js";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
-import { ANSWER_ACCEPTED, sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
 import { useCopyToast } from "../copy-feedback.js";
 import { confirmFailure } from "../failure-report.js";
 import { useRefusalToast } from "../settings/instant-writes.js";
@@ -602,15 +602,14 @@ export function useTaskMenuItems(
     deleting,
     {
       send: () => deleting.mutateAsync(taskId),
-      answered: sameAnswer,
     },
     { answered: (sent) => sent ?? ANSWER_ACCEPTED, said: deleteRefusalToast },
   );
 
   const deletion = useConfirmDialog(
-    { subject: task !== undefined, subjectKey: taskId, surfaceOpen: tasks.shown },
     deletionAct,
     confirmFailure(FAILURE_SURFACE.TASK_DELETE, { taskId }),
+    { subject: task !== undefined, subjectKey: taskId, surfaceOpen: tasks.shown },
   );
 
   const markDone =

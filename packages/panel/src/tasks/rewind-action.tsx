@@ -75,11 +75,11 @@ export function RevertMessageAction({ messageId }: { messageId: string }): React
   const lineId = doors?.revertsAt.get(messageId);
 
   const confirm = useConfirmDialog(
-    { subject: lineId !== undefined, surfaceOpen: true },
     neverBusyAct(() => {
       if (lineId !== undefined) doors?.onRevert(lineId);
     }),
     confirmFailure(FAILURE_SURFACE.AGENT_REWIND),
+    { subject: lineId !== undefined },
   );
 
   if (doors === undefined || lineId === undefined) return null;

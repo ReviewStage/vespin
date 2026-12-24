@@ -11,19 +11,25 @@ export interface ConfirmMutation<Answer> {
   readonly reset: () => void;
 }
 
-export interface ConfirmSend<Answer, Sent> {
-  readonly send: () => Promise<Sent> | Promise<void>;
+interface ConfirmAnswered<Answer> {
   readonly answered: (answer: Answer) => ActionResult;
+}
+
+export type ConfirmSend<Answer, Sent> = {
+  readonly send: () => Promise<Sent> | Promise<void>;
   readonly failed?: ((error: Error) => ActionResult) | undefined;
   readonly refusedFirst?: (() => ActionResult | undefined) | undefined;
-}
+} & ([Answer] extends [ActionResult] ? Partial<ConfirmAnswered<Answer>> : ConfirmAnswered<Answer>);
 
 export function refusedWith(refused: Error): ActionResult {
   return { status: ACTION_RESULT_STATUS.REJECTED, reason: refused.message };
 }
 
-export function sameAnswer(answer: ActionResult): ActionResult {
-  return answer;
+function answerOf<Answer, Sent>(act: ConfirmSend<Answer, Sent>, data: Answer): ActionResult {
+  if (act.answered !== undefined) return act.answered(data);
+
+  // SAFETY: ConfirmSend leaves `answered` optional only where Answer is an ActionResult.
+  return data as ActionResult;
 }
 
 export interface ConfirmAtOnce<Sent> {
@@ -63,7 +69,7 @@ export function useConfirmAct<Answer, Sent>(
   }
 
   const answer =
-    error !== null ? act.failed?.(error) : data === undefined ? undefined : act.answered(data);
+    error !== null ? act.failed?.(error) : data === undefined ? undefined : answerOf(act, data);
 
   return {
     run: () => {

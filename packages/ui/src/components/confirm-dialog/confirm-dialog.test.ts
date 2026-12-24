@@ -41,9 +41,9 @@ afterEach(() => {
 
 function Asked({ subjectKey }: { subjectKey?: string }): React.JSX.Element {
   const confirm = useConfirmDialog(
-    { subject: true, subjectKey, surfaceOpen: true },
     neverBusyAct(() => undefined),
     () => NO_FAILURE,
+    { subjectKey },
   );
 
   ask = confirm.ask;

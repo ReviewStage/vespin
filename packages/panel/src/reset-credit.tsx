@@ -124,11 +124,9 @@ export function useResetCreditOffer(
     failed: refusedWith,
   });
 
-  const asked = useConfirmDialog(
-    { subject: offered && askedOn !== undefined && plan.id === askedOn, surfaceOpen: true },
-    act,
-    confirmFailure(FAILURE_SURFACE.ACT),
-  );
+  const asked = useConfirmDialog(act, confirmFailure(FAILURE_SURFACE.ACT), {
+    subject: offered && askedOn !== undefined && plan.id === askedOn,
+  });
 
   if (!offered) return undefined;
   const words = resetCreditPressWords(plan.resetCredits ?? 0);

@@ -187,9 +187,9 @@ export function useMessageActions({
         };
 
   const deleting = useConfirmDialog(
-    { subject: deleteThread !== undefined, surfaceOpen: true },
     neverBusyAct(() => deleteThread?.onDelete()),
     confirmFailure(FAILURE_SURFACE.ACT),
+    { subject: deleteThread !== undefined },
   );
 
   const deleteItem: MenuAction | undefined =

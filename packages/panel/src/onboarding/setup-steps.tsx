@@ -254,9 +254,9 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   });
 
   const teamDelete = useConfirmDialog(
-    { subject: leftTeam !== undefined, surfaceOpen: last },
     teamDeleteAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_DELETE),
+    { subject: leftTeam !== undefined, surfaceOpen: last },
   );
 
   const finishing = useRef(false);

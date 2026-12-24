@@ -180,9 +180,9 @@ function useRenameDialog({
   });
 
   const confirm = useConfirmDialog(
-    { subject: handle !== undefined, surfaceOpen: true },
     confirmAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_SLACK_MANAGER_APP, { agentId }),
+    { subject: handle !== undefined },
   );
 
   const form = useFormDialog(confirm, picked !== "" && picked !== handle);

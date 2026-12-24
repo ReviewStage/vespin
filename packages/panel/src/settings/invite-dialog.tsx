@@ -28,7 +28,7 @@ import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
-import { sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { useConfirmAct } from "../confirm-act.js";
 import { useFormDialog } from "../desktop/use-form-dialog.js";
 import { confirmFailure } from "../failure-report.js";
 import {
@@ -132,14 +132,9 @@ export function useInviteDialog({
 
   const confirmAct = useConfirmAct(inviting, {
     send: send,
-    answered: sameAnswer,
   });
 
-  const confirm = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
-    confirmAct,
-    confirmFailure(FAILURE_SURFACE.WORKSPACE_INVITE),
-  );
+  const confirm = useConfirmDialog(confirmAct, confirmFailure(FAILURE_SURFACE.WORKSPACE_INVITE));
 
   const form = useFormDialog(confirm, invitees.pending.length > 0);
 

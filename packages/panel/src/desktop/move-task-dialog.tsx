@@ -243,11 +243,11 @@ export function useMoveTaskDialog(
     },
   );
 
-  const confirm = useConfirmDialog(
-    { subject: offered, subjectKey: task?.id, surfaceOpen: tasks.shown },
-    moveAct,
-    confirmFailure(FAILURE_SURFACE.TASK_MOVE),
-  );
+  const confirm = useConfirmDialog(moveAct, confirmFailure(FAILURE_SURFACE.TASK_MOVE), {
+    subject: offered,
+    subjectKey: task?.id,
+    surfaceOpen: tasks.shown,
+  });
 
   const form = useFormDialog(confirm, chosen !== undefined, task?.id);
 

@@ -743,13 +743,11 @@ function CredentialPasteSteps({
   );
 }
 
-const ROW_REMOVAL: ConfirmSurroundings = { subject: true, surfaceOpen: true };
-
 function usePlanRemoval(
   provider: PlanProvider,
   plan: SubscriptionKeySummary,
   onUnconfirmed: (unconfirmed: boolean) => void,
-  surroundings: ConfirmSurroundings,
+  surroundings?: ConfirmSurroundings,
 ): DialogConfirm {
   const keyRemoving = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_REMOVE));
   const refused = PLAN_DISCONNECT_REFUSED[provider];
@@ -789,16 +787,16 @@ function usePlanRemoval(
   });
 
   return useConfirmDialog(
-    surroundings,
     removalAct,
     confirmFailure(FAILURE_SURFACE.AGENT_KEY_REMOVE),
+    surroundings,
   );
 }
 
 function useKeyRemoval(
   provider: SettingsProvider,
   key: ProviderKeySummary,
-  surroundings: ConfirmSurroundings,
+  surroundings?: ConfirmSurroundings,
 ): DialogConfirm {
   const keyRemoving = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_REMOVE));
   const keyId = key.id;
@@ -831,9 +829,9 @@ function useKeyRemoval(
   });
 
   return useConfirmDialog(
-    surroundings,
     removalAct,
     confirmFailure(FAILURE_SURFACE.AGENT_KEY_REMOVE),
+    surroundings,
   );
 }
 
@@ -1150,7 +1148,7 @@ function PlanRow({
 }): React.JSX.Element {
   const harness = HARNESS[provider];
   const acts = PLAN_ACTS[provider];
-  const removal = usePlanRemoval(provider, plan, onUnconfirmed, ROW_REMOVAL);
+  const removal = usePlanRemoval(provider, plan, onUnconfirmed);
   const door = useRef<HTMLButtonElement | null>(null);
   const stop = useStopAt(plan);
   const line = planLine(provider, stop.shown, Date.now());
@@ -1303,7 +1301,7 @@ function KeyRow({
   renames: RenameWrite;
 }): React.JSX.Element {
   const harness = HARNESS[provider];
-  const removal = useKeyRemoval(provider, apiKey, ROW_REMOVAL);
+  const removal = useKeyRemoval(provider, apiKey);
   const door = useRef<HTMLButtonElement | null>(null);
   const name = apiKeyName(apiKey);
   const words = keyLineWords(provider, apiKey, Date.now());
@@ -1571,7 +1569,6 @@ function PlanRemoval({
 }): React.JSX.Element {
   const removal = usePlanRemoval(provider, plan, onUnconfirmed, {
     subject: held,
-    surfaceOpen: true,
     askedFromStart: true,
   });
 
@@ -1589,7 +1586,6 @@ function KeyRemoval({
 }): React.JSX.Element {
   const removal = useKeyRemoval(provider, apiKey, {
     subject: held,
-    surfaceOpen: true,
     askedFromStart: true,
   });
 

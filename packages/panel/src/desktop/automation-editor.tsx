@@ -1675,9 +1675,9 @@ function WebhookRows({
   });
 
   const rotation = useConfirmDialog(
-    { subject: automation !== undefined, surfaceOpen: true },
     rotationAct,
     confirmFailure(FAILURE_SURFACE.AUTOMATION_SECRET_ROTATE, { automationId: automation?.id }),
+    { subject: automation !== undefined },
   );
 
   const url =
@@ -3041,7 +3041,6 @@ export function AutomationEditor({
   );
 
   const leaving = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
     neverBusyAct(() => leavingBy.current?.leave()),
     confirmFailure(FAILURE_SURFACE.AUTOMATION_LEAVE),
   );

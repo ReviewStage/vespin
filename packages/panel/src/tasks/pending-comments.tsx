@@ -91,12 +91,12 @@ export function usePendingActs(
   const surfaceOpen = useContext(PendingSurfaceContext);
 
   const deleting = useConfirmDialog(
-    { subject: draft !== undefined, surfaceOpen },
     writes.confirmAct({
       action: PULL_REQUEST_ACTION.DELETE_REVIEW_COMMENT,
       commentId: draft?.id ?? "",
     }),
     confirmFailure(FAILURE_SURFACE.PULL_REQUEST_COMMENT_DELETE),
+    { subject: draft !== undefined, surfaceOpen },
   );
 
   const out = writes.pending;

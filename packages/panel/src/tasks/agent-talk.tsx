@@ -43,9 +43,9 @@ export function AgentCallButton({ into }: { into: TalkInto | NewAgentTalk }): Re
   };
 
   const switching = useConfirmDialog(
-    { subject: call !== undefined, surfaceOpen: true },
     neverBusyAct(start),
     confirmFailure(FAILURE_SURFACE.VOICE_CALL),
+    { subject: call !== undefined },
   );
 
   return (

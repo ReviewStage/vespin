@@ -85,9 +85,9 @@ export function PullRequestReview({
   const [body, setBody] = useState("");
 
   const discarding = useConfirmDialog(
-    { subject: pending != null, surfaceOpen: open },
     writes.confirmAct({ action: PULL_REQUEST_ACTION.DISCARD_REVIEW }),
     confirmFailure(FAILURE_SURFACE.PULL_REQUEST_REVIEW_DISCARD),
+    { subject: pending != null, surfaceOpen: open },
   );
 
   const sending = writes.pending !== undefined || discarding.stage !== CONFIRM_STAGE.RESTING;

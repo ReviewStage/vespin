@@ -131,9 +131,9 @@ export function useLinkedSendAsk(place: QuotePlace, chat: LinkedSendChat): Linke
   }, []);
 
   const confirm = useConfirmDialog(
-    { subject: standing, surfaceOpen: true },
     neverBusyAct(() => settle(choice === LINKED_SEND_CHOICE.SHOWN)),
     confirmFailure(FAILURE_SURFACE.AGENT_SEND),
+    { subject: standing },
   );
 
   const open = confirmAsked(confirm.stage);

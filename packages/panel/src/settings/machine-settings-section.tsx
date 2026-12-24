@@ -385,11 +385,9 @@ export function useMachineRemove(): MachineRemove {
     },
   );
 
-  const removing = useConfirmDialog(
-    { subject: asked !== undefined && asked.accountId === accountId, surfaceOpen: true },
-    removingAct,
-    confirmFailure(FAILURE_SURFACE.MACHINE_REMOVE),
-  );
+  const removing = useConfirmDialog(removingAct, confirmFailure(FAILURE_SURFACE.MACHINE_REMOVE), {
+    subject: asked !== undefined && asked.accountId === accountId,
+  });
 
   return {
     ask: (machine, label) => {

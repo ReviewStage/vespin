@@ -329,7 +329,6 @@ function SlackDisconnect({ workspace }: { workspace: Workspace }): React.JSX.Ele
   );
 
   const disconnect = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
     disconnectAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_SLACK_BOT_DISCONNECT),
   );
@@ -471,7 +470,6 @@ function SentryDisconnect({
   );
 
   const disconnect = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
     disconnectAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_SENTRY_DISCONNECT),
   );
@@ -619,7 +617,6 @@ function LinearDisconnect({
   );
 
   const disconnect = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
     disconnectAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_LINEAR_DISCONNECT),
   );

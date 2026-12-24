@@ -416,11 +416,11 @@ export function CommentReviewPress<Held extends PendingComment>({
   const count = review.held.length;
 
   const discarding = useConfirmDialog(
-    { subject: count > 0, surfaceOpen: open },
     neverBusyAct(() => {
       review.discard();
     }),
     confirmFailure(FAILURE_SURFACE.DESCRIPTION_COMMENT_DISCARD),
+    { subject: count > 0, surfaceOpen: open },
   );
 
   const nothing = count === 0 && body.trim() === "";

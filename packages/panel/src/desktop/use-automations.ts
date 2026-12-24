@@ -94,9 +94,9 @@ export function useAutomationDeletion(
   );
 
   return useConfirmDialog(
-    { subject: automationId !== undefined, surfaceOpen: true },
     confirmAct,
     confirmFailure(FAILURE_SURFACE.AUTOMATION_DELETE, { automationId }),
+    { subject: automationId !== undefined },
   );
 }
 

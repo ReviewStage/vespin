@@ -530,15 +530,12 @@ export function useNewManagerDialog({
 
   const confirmAct = useConfirmAct(creating, {
     send: () => creating.mutateAsync(),
-    answered: (answer: ActionResult) => answer,
     failed: refusedWith,
   });
 
-  const confirm = useConfirmDialog(
-    { subject: tasks.signedIn, surfaceOpen: true },
-    confirmAct,
-    confirmFailure(FAILURE_SURFACE.MANAGER_CREATE),
-  );
+  const confirm = useConfirmDialog(confirmAct, confirmFailure(FAILURE_SURFACE.MANAGER_CREATE), {
+    subject: tasks.signedIn,
+  });
 
   const valid =
     name.trim() !== "" && choice !== undefined && workspaceId !== undefined && !devicesUnread;

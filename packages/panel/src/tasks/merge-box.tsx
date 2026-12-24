@@ -322,9 +322,9 @@ function BypassPress({
   const bypass = mergeRequestOf(MERGE_ACTION.BYPASS, method, asked?.head ?? headSha);
 
   const confirm = useConfirmDialog(
-    { subject: standing, surfaceOpen: shown },
     writes.confirmAct(bypass.request),
     confirmFailure(FAILURE_SURFACE.PULL_REQUEST_WRITE),
+    { subject: standing, surfaceOpen: shown },
   );
 
   if ((!shown || !standing) && asked !== undefined && !confirm.busy) setAsked(undefined);
@@ -394,9 +394,9 @@ export function MergeControl({
   const inQueue = (merging?.queued ?? null) !== null;
 
   const confirm = useConfirmDialog(
-    { subject: asked && inQueue, surfaceOpen: shown },
     writes.confirmAct({ action: PULL_REQUEST_ACTION.DEQUEUE }),
     confirmFailure(FAILURE_SURFACE.PULL_REQUEST_DEQUEUE),
+    { subject: asked && inQueue, surfaceOpen: shown },
   );
 
   if ((!shown || !inQueue) && asked && !confirm.busy) setAsked(false);

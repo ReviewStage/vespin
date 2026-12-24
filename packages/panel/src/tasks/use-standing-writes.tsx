@@ -234,9 +234,9 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
   };
 
   const question = useConfirmDialog(
-    { subject: held !== undefined, surfaceOpen: true },
     act,
     confirmFailure(held?.surface ?? FAILURE_SURFACE.TASK_SETTLE),
+    { subject: held !== undefined },
   );
 
   const confirm = {
