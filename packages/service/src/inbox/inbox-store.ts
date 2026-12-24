@@ -189,7 +189,7 @@ import {
   type ThreadMessages,
 } from "../later/later-reminders.js";
 import { columnAs, liveRowsStatement, outerJoined } from "../live/live-read-binding.js";
-import { noteHidden, wordlessNote } from "../live/manager-chat-rows.js";
+import { messageShown, wordlessNote } from "../live/manager-chat-rows.js";
 import {
   type AttachmentUploads,
   type LandedUpload,
@@ -335,7 +335,7 @@ function windowMessages(itemOf: SQL): SQL {
   const latest = queryBuilder
     .select({ id: sibling.id })
     .from(sibling)
-    .where(ofItem)
+    .where(and(ofItem, messageShown(sibling)))
     .orderBy(desc(sibling.createdAt), desc(sibling.id))
     .limit(INBOX_BOUNDS.MAX_MESSAGES_READ);
 
@@ -362,7 +362,7 @@ export function itemWindowMessages(): SQL {
 }
 
 const THREAD_MESSAGES = messagesAs(
-  sql`select * from ${inboxMessage} where ${inboxMessage.itemId} = ${ITEM_ID} and ${windowMessages(ITEM_ID)}`,
+  sql`select * from ${inboxMessage} where ${inboxMessage.itemId} = ${ITEM_ID} and ${windowMessages(ITEM_ID)} and ${messageShown(inboxMessage)}`,
 );
 
 const ADDRESSEE_NAME = sql<
@@ -1920,17 +1920,6 @@ export interface InboxReader {
   readonly userId: string;
 }
 
-const SAID_ROW = {
-  ...MESSAGE,
-  itemId: qualified(inboxMessage, inboxMessage.itemId),
-  attachments: qualified(inboxMessage, inboxMessage.attachments),
-  chatId: qualified(inboxMessage, inboxMessage.chatId),
-};
-
-function drawn(): SQL {
-  return sql`not ${noteHidden(SAID_ROW)}`;
-}
-
 function scopeLiveStatements(scope: InboxScope) {
   return itemsLiveStatements({ userId: scope.userId }, scopeCarried(scope));
 }
@@ -1949,7 +1938,7 @@ function itemsLiveStatements(reader: InboxReader, read: SQL | undefined, chosen?
   const latestMessage = and(
     inArray(inboxMessage.itemId, itemIds),
     chosen ?? windowMessages(qualified(inboxMessage, inboxMessage.itemId)),
-    drawn(),
+    messageShown(inboxMessage),
   );
 
   const columns = {
@@ -2249,7 +2238,7 @@ function stampsAndItemsOf(
         unread: unreadFor(userId),
         waitsOn: WAITS_ON,
         channelId: inboxItem.organizationId,
-        messages: sql<number>`(select count(*)::int from ${inboxMessage} where ${and(sql`${qualified(inboxMessage, inboxMessage.itemId)} = ${ITEM_ID}`, drawn())})`,
+        messages: sql<number>`(select count(*)::int from ${inboxMessage} where ${and(sql`${qualified(inboxMessage, inboxMessage.itemId)} = ${ITEM_ID}`, messageShown(inboxMessage))})`,
         remindMessageId: remindMessageIdFor(userId),
         setAside: setAsideFor(userId),
       },
@@ -2621,7 +2610,7 @@ export function inboxThreadStatements(
     : itemsLiveStatements(reader, read, liveKeysBound(inboxMessage.id, keys));
 }
 
-function olderThan(itemId: string, before: string): SQL {
+function olderThan(itemId: SQLWrapper | string, before: string): SQL {
   const cursor = sql.identifier("cursor");
   const column = (name: string) => sql`${cursor}.${sql.identifier(name)}`;
 
@@ -2638,7 +2627,12 @@ const findOlderMessages = SqlSchema.findAll({
         .from(inboxMessage)
         .innerJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
         .where(
-          and(eq(inboxMessage.itemId, itemId), itemVisibleTo(userId), olderThan(itemId, before)),
+          and(
+            eq(inboxMessage.itemId, itemId),
+            itemVisibleTo(userId),
+            olderThan(itemId, before),
+            messageShown(inboxMessage),
+          ),
         )
         .orderBy(desc(inboxMessage.createdAt), desc(inboxMessage.id))
         .limit(INBOX_BOUNDS.MAX_MESSAGES_READ + 1),
@@ -3872,16 +3866,14 @@ export function readInboxItem(
 }
 
 function pageMessages(before: string | null): SQL {
-  const cursor = sql.identifier("cursor");
-  const column = (name: string) => sql`${cursor}.${sql.identifier(name)}`;
-
-  const older =
-    before === null
-      ? sql``
-      : sql` and (${inboxMessage.createdAt}, ${inboxMessage.id}) < (select ${column(inboxMessage.createdAt.name)}, ${column(inboxMessage.id.name)} from ${inboxMessage} as ${cursor} where ${column(inboxMessage.id.name)} = ${before} and ${column(inboxMessage.itemId.name)} = ${ITEM_ID})`;
+  const paged = and(
+    sql`${inboxMessage.itemId} = ${ITEM_ID}`,
+    before === null ? undefined : olderThan(ITEM_ID, before),
+    messageShown(inboxMessage),
+  );
 
   return messagesAs(
-    sql`select * from ${inboxMessage} where ${inboxMessage.itemId} = ${ITEM_ID}${older} order by ${inboxMessage.createdAt} desc, ${inboxMessage.id} desc limit ${sql.raw(String(INBOX_BOUNDS.MAX_MESSAGES_READ + 1))}`,
+    sql`select * from ${inboxMessage} where ${paged} order by ${inboxMessage.createdAt} desc, ${inboxMessage.id} desc limit ${sql.raw(String(INBOX_BOUNDS.MAX_MESSAGES_READ + 1))}`,
   );
 }
 

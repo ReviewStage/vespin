@@ -35,7 +35,7 @@ import {
   MANAGER_THREADS_READ,
 } from "@repo/features/manager-threads-live";
 import { MANAGER_CHAT_PIN_ROWS_READ, MANAGER_THREAD_ROWS_READ } from "@repo/features/messages-live";
-import { and, desc, eq, exists, inArray, isNull, not, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, exists, inArray, not, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
 import {
@@ -55,19 +55,8 @@ import {
 } from "../../inbox/manager-threads.js";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { bindLiveRead, liveRowsStatement, outerJoined, ownOrder } from "../live-read-binding.js";
-import {
-  managerChatMessageColumns,
-  SLACK_THREAD_COLUMNS,
-  settlesAsk,
-} from "../manager-chat-rows.js";
-import {
-  AMONG_LATEST_REPLIES,
-  ASK_KEYED,
-  FROM_OPEN_ASK,
-  PINNED,
-  PINNED_SHOWN,
-  SHOWN_IN_THREAD,
-} from "../thread-shown.js";
+import { managerChatMessageColumns, SLACK_THREAD_COLUMNS } from "../manager-chat-rows.js";
+import { PINNED_LEFT_OUT, PINNED_SHOWN, SHOWN_IN_THREAD } from "../thread-shown.js";
 import { admitManagerTopics, managerChatTopics } from "./manager-chat.js";
 import {
   movedMessages,
@@ -257,20 +246,7 @@ function pinnedMessagesStatement(userId: string, agentId: string) {
       queryBuilder
         .select(selection)
         .from(inboxMessage)
-        .where(
-          and(
-            eq(chatColumns.agentId, agentId),
-            inPage,
-            sql`not ${settlesAsk(inboxMessage)}`,
-            or(
-              isNull(chatColumns.threadRoot),
-              AMONG_LATEST_REPLIES,
-              ASK_KEYED,
-              FROM_OPEN_ASK,
-              PINNED,
-            ),
-          ),
-        ),
+        .where(and(eq(chatColumns.agentId, agentId), inPage, PINNED_SHOWN)),
   );
 }
 
@@ -681,16 +657,7 @@ function unpinnedWhere(userId: string, agentId: string, moved: SyncMoved): SQL |
         eq(inboxMessage.agentId, agentId),
         sql`${inboxMessage.chatId} = moved_pin.chat_id`,
         inThreads(sql`${pinnedPageOf(userId, agentId)}`),
-        sql`not ${settlesAsk(inboxMessage)}`,
-        not(
-          or(
-            isNull(chatColumns.threadRoot),
-            AMONG_LATEST_REPLIES,
-            ASK_KEYED,
-            FROM_OPEN_ASK,
-            PINNED,
-          ) ?? sql`false`,
-        ),
+        PINNED_LEFT_OUT,
       ),
     );
 

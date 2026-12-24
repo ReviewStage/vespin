@@ -59,7 +59,7 @@ import { Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { expect } from "vitest";
 import { CODER_TOOL_SET } from "../../agents/coder-host/tool-set.js";
-import { postInboxThread } from "../../inbox/inbox-store.js";
+import { inboxThreadPage, postInboxThread, readInboxItem } from "../../inbox/inbox-store.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { managerChatRead, managerChatThreadRead } from "./manager-chat.js";
 
@@ -692,7 +692,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
   );
 
   it.effect(
-    "draws a member's resolve without a word on an ask as its own row, and its thread's ask with it, and none once the ask is asked again",
+    "draws a member's resolve without a word on an ask as its own row, live, in a chat page, and read directly, and in none of them once the ask is asked again",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount("Dean Stratakos");
@@ -729,20 +729,44 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
           .set({ itemId: item?.id ?? "" })
           .where(eq(inboxMessage.clientKey, resolve.clientKey));
 
-        const drawn = () =>
-          Effect.map(liveThreadOf(owner, agentId, asked.id), (thread) => ({
-            chat: thread.messages.map((message) => message.id),
-            ask: (thread.asks?.[0]?.thread ?? []).map((message) => message.text),
-          }));
+        const itemId = item?.id ?? "";
 
-        assert.deepEqual(yield* drawn(), { chat: [resolve.id, said.id], ask: [""] });
+        const drawn = () =>
+          Effect.gen(function* () {
+            const thread = yield* liveThreadOf(owner, agentId, asked.id);
+            const page = yield* livePageOf(owner, agentId);
+            const direct = Option.getOrThrow(yield* inboxThreadPage(owner, itemId, undefined));
+            const read = Option.getOrThrow(yield* readInboxItem(owner, itemId));
+
+            return {
+              chat: thread.messages.map((message) => message.id),
+              page: page.messages.map((message) => message.id),
+              ask: (thread.asks?.[0]?.thread ?? []).map((message) => message.text),
+              direct: direct.messages.map((message) => message.text),
+              item: (read.item.thread ?? []).map((message) => message.text),
+            };
+          });
+
+        assert.deepEqual(yield* drawn(), {
+          chat: [resolve.id, said.id],
+          page: [resolve.id, said.id, asked.id],
+          ask: [""],
+          direct: [""],
+          item: [""],
+        });
 
         yield* db
           .update(inboxItem)
           .set({ status: INBOX_STATUS.OPEN, answerKey: null, closedBy: null })
           .where(eq(inboxItem.id, item?.id ?? ""));
 
-        assert.deepEqual(yield* drawn(), { chat: [said.id], ask: [] });
+        assert.deepEqual(yield* drawn(), {
+          chat: [said.id],
+          page: [said.id, asked.id],
+          ask: [],
+          direct: [],
+          item: [],
+        });
       }),
   );
 

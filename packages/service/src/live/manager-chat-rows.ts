@@ -148,8 +148,8 @@ export function settlesAsk(row: SaidRow): SQL<boolean> {
   return sql<boolean>`(${row.itemId} is not null and (${row.answers} is not null or ${keyedAnswer(row)} or ${wordlessNote(row)} or ${withdrawNote(row)}))`;
 }
 
-export function noteHidden(row: SaidRow): SQL<boolean> {
-  return sql<boolean>`(${wordlessNote(row)} and not ${keyedAnswer(row)})`;
+export function messageShown(row: SaidRow): SQL<boolean> {
+  return sql<boolean>`(not ${wordlessNote(row)} or ${keyedAnswer(row)})`;
 }
 
 const SLACK_MIRRORED = sql<boolean>`exists (
