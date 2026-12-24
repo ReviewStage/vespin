@@ -146,7 +146,7 @@ const REMOVABLE_INSET = {
   [CHIP_LOOK.OUTLINE]: "ps-chip-inset-wide pe-chip-tight",
 } as const satisfies Record<ChipLook, string>;
 
-export const CHIP_WIDTH_BOX = {
+const WIDTH_BOX = {
   [CHIP_WIDTH.AUTO]: "",
   [CHIP_WIDTH.FIELD]: "w-chip-field",
   [CHIP_WIDTH.MIN_FIELD]: "min-w-chip-min-field",
@@ -195,7 +195,7 @@ function chipClasses(
     inset,
     look === CHIP_LOOK.FIELD && !iconOnly ? "justify-start" : "justify-center",
     width === CHIP_WIDTH.MIN_FIELD ? "" : "min-w-0",
-    CHIP_WIDTH_BOX[width],
+    WIDTH_BOX[width],
     compact
       ? "h-chip-compact gap-icon-gap-compact text-caption leading-caption"
       : `h-control text-label ${removable ? "gap-chip-tight" : "gap-icon-gap-regular"}`,

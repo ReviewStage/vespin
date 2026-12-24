@@ -132,6 +132,8 @@ import {
   cssCustomProperties,
   DatePicker,
   DetailPage,
+  dateOfDay,
+  dayOfDate,
   ErrorState,
   Fill,
   FiringGlyph,
@@ -649,14 +651,16 @@ function ScheduleRows({
                   ) : null}
                   {once ? (
                     <DatePicker
-                      width={CHIP_WIDTH.MIN_FIELD}
-                      label="Date"
-                      value={schedule.date === "" ? undefined : schedule.date}
-                      today={today}
-                      earliest={today}
-                      describedBy={control["aria-describedby"]}
-                      invalid={control["aria-invalid"]}
-                      onChange={(date) => onSchedule({ ...schedule, date })}
+                      className={AUTOMATION_FIELD}
+                      size="sm"
+                      locale="en-US"
+                      aria-label="Date"
+                      aria-describedby={control["aria-describedby"]}
+                      aria-invalid={control["aria-invalid"]}
+                      value={schedule.date === "" ? null : dateOfDay(schedule.date)}
+                      today={dateOfDay(today)}
+                      min={dateOfDay(today)}
+                      onChange={(date) => onSchedule({ ...schedule, date: dayOfDate(date) })}
                     />
                   ) : null}
                   {schedule.kind === SCHEDULE_KIND.HOURLY ? (

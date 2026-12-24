@@ -20,6 +20,7 @@
 @import "./components/copy-button/copy-button.css";
 @import "./components/swatch/swatch.css";
 @import "./components/calendar/calendar.css";
+@import "./components/date-picker/date-picker.css";
 @import "./components/call/call-controls.css";
 @import "./components/block-list/block-list.css";
 @import "./components/card/card.css";

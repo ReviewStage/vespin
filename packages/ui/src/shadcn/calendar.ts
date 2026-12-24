@@ -53,11 +53,11 @@ export const CALENDAR_DAY_BUTTON =
 export const CALENDAR_DAY_FACE = {
   OPEN: "hover:bg-muted",
   OFF: "cursor-default opacity-disabled",
-  PICKED: "animate-calendar-pick bg-ink font-emphasis",
+  PICKED: "animate-calendar-pick bg-working font-emphasis",
 } as const;
 
 export const CALENDAR_DAY_INK = {
-  PICKED: "text-ink-foreground",
+  PICKED: "text-ground",
   QUIET: "text-soft-foreground",
   OWN: "text-foreground",
 } as const;

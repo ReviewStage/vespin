@@ -9,7 +9,6 @@ import {
   AudioLines,
   Bell,
   Bold,
-  CalendarDays,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -287,8 +286,6 @@ export const PlusIcon = lucideGlyph(Plus, "icon-button-glyph");
 export const MemoryIcon = lucideGlyph(Lightbulb, "icon-button-glyph");
 
 export const ChevronDownIcon = lucideGlyph(ChevronDown, "settings-chevron");
-
-export const DateIcon = lucideGlyph(CalendarDays, "ui-glyph");
 
 export const FoldChevronIcon = lucideGlyph(ChevronRight, "ui-disclosure-chevron");
 

@@ -236,39 +236,10 @@
     }
   }
 
-  --color-picker-edge-open: color-mix(in srgb, var(--ui-color-text) 28%, transparent);
-  --shadow-picker-field: 0 1px 2px var(--ui-color-shadow-soft);
-  --shadow-picker:
-    0 18px 40px -12px var(--ui-color-shadow-deep), 0 4px 12px -4px var(--ui-color-shadow-soft);
-  --animate-picker-value: ui-picker-value var(--ui-duration-pane) var(--ui-motion-pane) backwards;
-  --animate-picker-below: ui-picker-below var(--ui-duration-pane) var(--ui-motion-pane) both;
-  --animate-picker-above: ui-picker-above var(--ui-duration-pane) var(--ui-motion-pane) both;
-
-  @keyframes ui-picker-value {
-    from {
-      opacity: 0;
-      filter: blur(2px);
-      transform: translateY(var(--ui-space-4));
-    }
-  }
-  @keyframes ui-picker-below {
-    from {
-      opacity: 0;
-      transform: translateY(calc(-1 * var(--ui-space-4))) scale(0.98);
-    }
-  }
-  @keyframes ui-picker-above {
-    from {
-      opacity: 0;
-      transform: translateY(var(--ui-space-4)) scale(0.98);
-    }
-  }
-
   --spacing-row-mark: 14px;
   --spacing-section-gap: var(--ui-section-gap);
   --tracking-identity: -0.01em;
   --radius-ui-14: var(--ui-radius-14);
-  --radius-ui-16: var(--ui-radius-16);
   --spacing-settings-row-block: var(--ui-settings-row-block);
   --spacing-settings-row-inline: var(--ui-settings-row-inline);
   --spacing-settings-row: var(--ui-settings-row-min-height);
@@ -487,7 +458,6 @@
   --spacing-ui-4: var(--ui-space-4);
   --spacing-ui-6: var(--ui-space-6);
   --spacing-ui-8: var(--ui-space-8);
-  --spacing-ui-10: var(--ui-space-10);
   --spacing-ui-12: var(--ui-space-12);
   --spacing-ui-16: var(--ui-space-16);
   --spacing-ui-40: var(--ui-space-40);

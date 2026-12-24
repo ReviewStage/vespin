@@ -20,8 +20,6 @@ import { Tooltip } from "../tooltip/hint.js";
 const PANEL = [
   "ui-popover-panel flex flex-col rounded-menu border border-border-strong bg-popover text-popover-foreground shadow-menu animate-menu-in focus-visible:outline-none *:shrink-0 data-ending-style:pointer-events-none data-ending-style:animate-menu-leave",
   "data-[look=card]:max-h-popover-room data-[look=card]:gap-block-gap data-[look=card]:overflow-x-hidden data-[look=card]:overflow-y-auto data-[look=card]:overscroll-contain data-[look=card]:p-card-inset-snug data-[look=card]:text-caption",
-  "data-[look=picker]:my-ui-2 data-[look=picker]:max-h-popover-room data-[look=picker]:overflow-x-hidden data-[look=picker]:overflow-y-auto data-[look=picker]:overscroll-contain data-[look=picker]:rounded-ui-16 data-[look=picker]:border-border data-[look=picker]:p-ui-10 data-[look=picker]:shadow-picker",
-  "data-[look=picker]:not-data-ending-style:origin-top-left data-[look=picker]:not-data-ending-style:animate-picker-below in-data-[side=above]:data-[look=picker]:not-data-ending-style:origin-bottom-left in-data-[side=above]:data-[look=picker]:not-data-ending-style:animate-picker-above",
 ].join(" ");
 
 const HEAD = "-mr-2 flex items-center justify-between gap-control-gap";
@@ -52,7 +50,6 @@ export function PopoverCardHead({
 export const POPOVER_PANEL_LOOK = {
   CARD: "card",
   MENU: "menu",
-  PICKER: "picker",
 } as const;
 
 export type PopoverPanelLook = (typeof POPOVER_PANEL_LOOK)[keyof typeof POPOVER_PANEL_LOOK];

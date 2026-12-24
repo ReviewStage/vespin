@@ -2,8 +2,8 @@
 
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { DatePicker } from "./date-picker.js";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { DatePicker, dateOfDay, dayOfDate } from "./date-picker.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -16,19 +16,14 @@ const TODAY = "2026-12-24";
 const roots: Root[] = [];
 
 beforeEach(() => {
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe(): void {}
-      disconnect(): void {}
-    },
-  );
+  const topLayer = document.createElement("style");
+  topLayer.textContent = "[popover] { display: block !important; }";
+  document.head.replaceChildren(topLayer);
 });
 
 afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.replaceChildren();
-  vi.unstubAllGlobals();
 });
 
 function draw(value: string, onChange: (day: string) => void): HTMLButtonElement {
@@ -38,7 +33,13 @@ function draw(value: string, onChange: (day: string) => void): HTMLButtonElement
   roots.push(root);
   act(() =>
     root.render(
-      createElement(DatePicker, { label: "Date", value, today: TODAY, earliest: TODAY, onChange }),
+      createElement(DatePicker, {
+        label: "Date",
+        value: dateOfDay(value),
+        today: dateOfDay(TODAY),
+        min: dateOfDay(TODAY),
+        onChange: (day) => onChange(dayOfDate(day)),
+      }),
     ),
   );
   const field = container.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]');
