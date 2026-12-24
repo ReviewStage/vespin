@@ -1,0 +1,89 @@
+@layer components {
+  .ui-working-label[data-look="pill"] {
+    position: relative;
+    isolation: isolate;
+    border-radius: var(--ui-radius-full);
+    clip-path: inset(0 round var(--ui-radius-full));
+  }
+
+  .ui-working-label[data-look="pill"]::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    inset-inline-end: calc(-1 * var(--ui-working-label-shed, 0px));
+    background: var(--ui-color-chip-selected);
+  }
+
+  .ui-working-label-room {
+    clip-path: inset(0);
+  }
+
+  .ui-working-label-words[data-rolled] {
+    animation: ui-working-label-arrive var(--ui-duration-shape) var(--ui-spring) backwards;
+  }
+
+  .ui-working-label-leaving {
+    animation: ui-working-label-leave var(--ui-duration-fast) var(--ui-motion-exit) forwards;
+  }
+
+  .ui-working-label-shine {
+    display: none;
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .ui-working-label-band,
+  .ui-working-label-lit {
+    display: block;
+    animation: ui-working-label-sweep 1.8s linear infinite;
+    animation-play-state: var(--ui-loop-motion);
+  }
+
+  .ui-working-label-band {
+    mask-image: linear-gradient(90deg, transparent 14%, #000 50%, transparent 86%);
+  }
+
+  .ui-working-label-lit {
+    color: var(--ui-color-text);
+    animation-direction: reverse;
+  }
+
+  .ui-working-label-lit::before {
+    content: attr(data-words) / "";
+  }
+
+  @container style(--ui-loop-motion: running) {
+    .ui-working-label-shine {
+      display: block;
+    }
+  }
+
+  @keyframes ui-working-label-arrive {
+    from {
+      opacity: 0;
+      transform: translateY(70%);
+      filter: blur(3px);
+    }
+  }
+
+  @keyframes ui-working-label-leave {
+    to {
+      opacity: 0;
+      transform: translateY(-70%);
+      filter: blur(3px);
+    }
+  }
+
+  @keyframes ui-working-label-sweep {
+    from {
+      transform: translateX(-100%);
+    }
+
+    to {
+      transform: translateX(100%);
+    }
+  }
+}

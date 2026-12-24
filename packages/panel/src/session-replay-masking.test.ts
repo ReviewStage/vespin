@@ -62,6 +62,7 @@ test("a recording masks the attributes that carry words or addresses, on any ele
     "srcset",
     "content",
     "data-value",
+    "data-words",
     "data-file",
     "data-task-id",
     "data-message-id",

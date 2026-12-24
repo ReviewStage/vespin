@@ -1,14 +1,55 @@
 @layer components {
   @container style(--ui-loop-motion: running) {
-    .ui-working-mark[data-frames-loaded] {
+    .ui-working-mark-rays[data-frames-loaded] {
       background-color: currentColor;
-      mask: var(--ui-working-breath-frames) center / 100% 100% no-repeat;
+      mask: var(--ui-working-turn-frames) center / 100% 100% no-repeat;
       will-change: transform;
       contain: paint;
     }
 
-    .ui-working-mark[data-frames-loaded] > * {
+    .ui-working-mark-rays[data-frames-loaded] > * {
       visibility: hidden;
+    }
+  }
+
+  .ui-working-mark[data-settled] > .ui-working-mark-rays {
+    animation: ui-working-mark-leave var(--ui-duration-fast) var(--ui-motion-exit) forwards;
+  }
+
+  .ui-working-mark[data-settled] > .ui-working-mark-check {
+    animation:
+      ui-working-mark-fade var(--ui-duration-pane) var(--ui-motion-exit) backwards,
+      ui-working-mark-grow var(--ui-duration-shape) var(--ui-spring) backwards;
+  }
+
+  .ui-working-mark[data-settled] > .ui-working-mark-check > path {
+    stroke-dasharray: 1;
+    animation: ui-working-mark-draw var(--ui-duration-shape) var(--ui-motion-pane) backwards;
+  }
+
+  @keyframes ui-working-mark-leave {
+    to {
+      opacity: 0;
+      transform: scale(0.6) rotate(-45deg);
+      visibility: hidden;
+    }
+  }
+
+  @keyframes ui-working-mark-fade {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes ui-working-mark-grow {
+    from {
+      transform: scale(0.6);
+    }
+  }
+
+  @keyframes ui-working-mark-draw {
+    from {
+      stroke-dashoffset: 1;
     }
   }
 }

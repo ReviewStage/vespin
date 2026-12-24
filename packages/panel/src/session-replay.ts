@@ -42,6 +42,7 @@ const WORDED_ATTRIBUTES = new Set([
   "rr_src",
   "rr_dataurl",
   "data-value",
+  "data-words",
   "data-file",
   "data-letter",
   "data-inbox-field-label",

@@ -1,10 +1,10 @@
 import { FIELD_WORDS } from "@repo/features/words";
 import { type ReactNode, type Ref, useId, useState } from "react";
-import { CheckIcon, HideSecretIcon, ShowSecretIcon } from "../../icons/lucide-glyphs.js";
+import { HideSecretIcon, ShowSecretIcon } from "../../icons/lucide-glyphs.js";
 import type { ShownError } from "../../reported-failure.js";
 import { BUTTON_SIZE, IconButton } from "../button/button.js";
 import { FormField } from "../form-field/form-field.js";
-import { SPINNER_MEANS, Spinner } from "../spinner/spinner.js";
+import { useSettled } from "../spinner/settle-wait.js";
 import {
   TEXT_FIELD_AUTO_COMPLETE,
   TEXT_FIELD_END,
@@ -13,6 +13,7 @@ import {
 } from "../text-field/text-field.js";
 import { Tooltip } from "../tooltip/hint.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
+import { WorkingMark } from "../working-mark/working-mark.js";
 
 const SAVED_MASK = "••••••••••••";
 
@@ -65,6 +66,8 @@ export function SecretField({
   const [shown, setShown] = useState(false);
   const savedId = useId();
   const typed = value !== "";
+  const accepted = status === SECRET_FIELD_STATUS.ACCEPTED;
+  const checkingSettled = useSettled(status === SECRET_FIELD_STATUS.CHECKING);
 
   if (shown && (!typed || status !== undefined)) setShown(false);
   const toggle = shown ? FIELD_WORDS.HIDE : FIELD_WORDS.SHOW;
@@ -109,16 +112,13 @@ export function SecretField({
             />
             {saved ? <VisuallyHidden id={savedId}>{FIELD_WORDS.SAVED}</VisuallyHidden> : null}
             <span className="absolute inset-y-0 end-1.5 flex items-center">
-              {status === SECRET_FIELD_STATUS.CHECKING ? (
-                <span className="inline-grid size-6 place-items-center">
-                  <Spinner label={statusLabel} means={SPINNER_MEANS.PROGRESS} />
-                </span>
-              ) : status === SECRET_FIELD_STATUS.ACCEPTED ? (
+              {status !== undefined ? (
                 <span
-                  className="inline-grid size-6 place-items-center text-complete [&_svg]:size-ui-16"
+                  className="inline-grid size-6 place-items-center text-muted-foreground data-[status=accepted]:text-complete"
+                  data-status={status}
                   role="status"
                 >
-                  <CheckIcon />
+                  {accepted || checkingSettled ? <WorkingMark done={accepted} /> : null}
                   <VisuallyHidden>{statusLabel}</VisuallyHidden>
                 </span>
               ) : typed ? (

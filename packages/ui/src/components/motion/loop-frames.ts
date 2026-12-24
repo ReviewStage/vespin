@@ -1,7 +1,7 @@
 import { useCallback, useSyncExternalStore } from "react";
 
 export const LOOP_FRAMES = {
-  WORKING_BREATH: "--ui-working-breath-frames",
+  WORKING_TURN: "--ui-working-turn-frames",
 } as const;
 
 type LoopFrames = (typeof LOOP_FRAMES)[keyof typeof LOOP_FRAMES];

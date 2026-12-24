@@ -19,6 +19,8 @@ import {
   useAnnounce,
   useMinute,
   useSecond,
+  WORKING_LABEL_STATE,
+  WorkingLabel,
 } from "@repo/ui";
 import type { ReactNode } from "react";
 import { TurnCard } from "./turn-card.js";
@@ -83,24 +85,35 @@ export function WorkingLine({
   words = WORKING_LINE,
   after,
   heard,
+  waiting = false,
+  marked = true,
 }: {
   startedAt: number | undefined;
   words?: string;
   after?: ReactNode;
   heard?: string;
+  waiting?: boolean;
+  marked?: boolean;
 }): ReactNode {
   useAnnounce(ANNOUNCE.POLITE, heard ?? words);
 
+  const end =
+    after === undefined && startedAt === undefined ? undefined : (
+      <>
+        {after === undefined ? null : <> {after}</>}
+        {startedAt === undefined ? null : <WorkingTime startedAt={startedAt} />}
+      </>
+    );
+
   return (
     <NoteLine look={NOTE_LINE_LOOK.INSET} selectable data-working="">
-      {after === undefined ? (
-        words
-      ) : (
-        <span>
-          {words.trimEnd()} {after}
-        </span>
-      )}
-      {startedAt === undefined ? null : <WorkingTime startedAt={startedAt} />}
+      <WorkingLabel
+        state={waiting ? WORKING_LABEL_STATE.WAITING : WORKING_LABEL_STATE.WORKING}
+        marked={marked}
+        end={end}
+      >
+        {after === undefined ? words : words.trimEnd()}
+      </WorkingLabel>
     </NoteLine>
   );
 }

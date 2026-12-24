@@ -1,55 +1,78 @@
-import { createContext, type ReactNode, useContext } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
 import { LOOP_FRAMES, useLoopFramesLoaded } from "../motion/loop-frames.js";
 
-const CELL = 3;
+const VIEW_BOX = "0 0 16 16";
 
-const PITCH = 5;
+const REST_INK = 0.18;
 
-const SIDE = 16;
+const RAY_COUNT = 8;
 
-const INSET = (SIDE - (2 * PITCH + CELL)) / 2;
+const RAYS = Array.from({ length: RAY_COUNT }, (_, ray) => ({
+  turn: `rotate(${(ray * 360) / RAY_COUNT} 8 8)`,
+  ink: 1 - (1 - REST_INK) * (((RAY_COUNT - ray) % RAY_COUNT) / RAY_COUNT),
+}));
 
-const REST_INK = 0.3;
+function Rays(): React.JSX.Element {
+  const framesLoaded = useLoopFramesLoaded(LOOP_FRAMES.WORKING_TURN);
 
-const BREATH_FRAMES = 16;
-
-const BREATH_LAG = 2;
-
-const GRID = [0, 1, 2].flatMap((row) => [0, 1, 2].map((column) => [column, row] as const));
-
-function cellStyle(column: number, row: number): React.CSSProperties {
-  const percent = (pixels: number) => `${(pixels / SIDE) * 100}%`;
-
-  return {
-    left: percent(INSET + column * PITCH),
-    top: percent(INSET + row * PITCH),
-    width: percent(CELL),
-    height: percent(CELL),
-  };
+  return (
+    <span
+      className="ui-working-mark-rays absolute inset-0"
+      data-frames-loaded={framesLoaded || undefined}
+    >
+      <svg className="block size-full" viewBox={VIEW_BOX} aria-hidden="true">
+        {RAYS.map(({ turn, ink }) => (
+          <line
+            key={turn}
+            x1="8"
+            y1="1.75"
+            x2="8"
+            y2="4.75"
+            transform={turn}
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            opacity={ink}
+          />
+        ))}
+      </svg>
+    </span>
+  );
 }
 
-function cellInk(column: number, row: number): number {
-  const phase = ((((-(column + row) * BREATH_LAG) / BREATH_FRAMES) % 1) + 1) % 1;
-
-  return REST_INK + (1 - REST_INK) * (1 - Math.abs(1 - 2 * phase));
+function DrawnCheck(): React.JSX.Element {
+  return (
+    <svg
+      className="ui-working-mark-check absolute inset-0 size-full"
+      viewBox={VIEW_BOX}
+      aria-hidden="true"
+    >
+      <path
+        d="M3.5 8.4 6.6 11.3 12.5 4.9"
+        pathLength={1}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
 }
 
-export function WorkingMark(): React.JSX.Element {
-  const framesLoaded = useLoopFramesLoaded(LOOP_FRAMES.WORKING_BREATH);
+export function WorkingMark({ done = false }: { done?: boolean }): React.JSX.Element {
+  const [worked, setWorked] = useState(!done);
+
+  if (!done && !worked) setWorked(true);
 
   return (
     <span
       className="ui-working-mark relative inline-block size-working-mark flex-none align-middle"
-      data-frames-loaded={framesLoaded || undefined}
+      data-settled={done && worked ? "" : undefined}
       aria-hidden="true"
     >
-      {GRID.map(([column, row], index) => (
-        <span
-          key={index}
-          className="ui-working-mark-cell absolute rounded-avatar-tile bg-current"
-          style={{ ...cellStyle(column, row), opacity: cellInk(column, row) }}
-        />
-      ))}
+      {worked ? <Rays /> : null}
+      {done ? <DrawnCheck /> : null}
     </span>
   );
 }

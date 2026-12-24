@@ -2682,7 +2682,7 @@ function AgentTranscriptView({
           {!working ? null : persists ? (
             <PersistentLine startedAt={startedAt} sleeping={sleepsNow(messages)} />
           ) : (
-            <WorkingLine startedAt={startedAt} words={workingWords} />
+            <WorkingLine startedAt={startedAt} words={workingWords} waiting={waitsOnYou} />
           )}
           {limitNotice}
           {ended === undefined ? null : (
