@@ -1,27 +1,17 @@
 import { liveKeysIn } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
-import { readVisibleAgent } from "@repo/database/models/agent-store";
-import { agentReachableBy, agentReadableBy } from "@repo/database/models/workspace-store";
+import { agentReadableBy } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentFollower } from "@repo/database/schemas/agent-follower";
 import { member } from "@repo/database/schemas/auth";
 import { TOPIC } from "@repo/database/sync/notification";
-import {
-  agentFollowerSync,
-  agentSync,
-  githubPersonalTokenSync,
-  githubRepositoryReadSync,
-  managerMemberSync,
-  memberSync,
-} from "@repo/database/sync/tables";
+import { agentFollowerSync, agentSync, memberSync } from "@repo/database/sync/tables";
 import { AGENT_FOLLOWERS_READ } from "@repo/features/agent-followers-live";
-import { and, eq, exists, isNull, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, exists, ne, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { Effect, Option } from "effect";
-import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
-import { lostAgent, TASK_ADMISSION_TABLES } from "./task-reach.js";
+import { LIVE_SCOPE } from "../live-scope.js";
 
 const theirs = alias(member, "their_member");
 
@@ -34,15 +24,7 @@ function memberOfAgentWorkspace(userId: typeof agentTable.userId | typeof agentF
   );
 }
 
-function reachedAgent(userId: string, agentId: string): SQL | undefined {
-  return and(eq(agentTable.id, agentId), isNull(agentTable.taskId), agentReachableBy(userId));
-}
-
-function readerJoin(userId: string) {
-  return and(eq(member.organizationId, agentTable.organizationId), eq(member.userId, userId));
-}
-
-function ownerStatement(userId: string, agentId: string, narrowed?: SQL) {
+function ownerStatement(reached: SQL, agentId: string, narrowed?: SQL) {
   return liveRowsStatement(
     AGENT_FOLLOWERS_READ.parts.owner,
     { columns: { userId: agentTable.userId }, instants: { startedAt: agentTable.createdAt } },
@@ -50,14 +32,18 @@ function ownerStatement(userId: string, agentId: string, narrowed?: SQL) {
       queryBuilder
         .select(selection)
         .from(agentTable)
-        .innerJoin(member, readerJoin(userId))
         .where(
-          and(reachedAgent(userId, agentId), memberOfAgentWorkspace(agentTable.userId), narrowed),
+          and(
+            eq(agentTable.id, agentId),
+            reached,
+            memberOfAgentWorkspace(agentTable.userId),
+            narrowed,
+          ),
         ),
   );
 }
 
-function followersStatement(userId: string, agentId: string, narrowed?: SQL) {
+function followersStatement(reached: SQL, agentId: string, narrowed?: SQL) {
   return liveRowsStatement(
     AGENT_FOLLOWERS_READ.parts.followers,
     {
@@ -69,10 +55,10 @@ function followersStatement(userId: string, agentId: string, narrowed?: SQL) {
         .select(selection)
         .from(agentFollower)
         .innerJoin(agentTable, eq(agentTable.id, agentFollower.agentId))
-        .innerJoin(member, readerJoin(userId))
         .where(
           and(
-            reachedAgent(userId, agentId),
+            eq(agentTable.id, agentId),
+            reached,
             ne(agentFollower.userId, agentTable.userId),
             memberOfAgentWorkspace(agentFollower.userId),
             agentReadableBy(agentFollower.userId),
@@ -113,37 +99,26 @@ function peopleMoved(agentId: string, moved: SyncMoved): SQL {
 }
 
 export const agentFollowersRead = bindLiveRead(AGENT_FOLLOWERS_READ, {
-  reads: [
-    agentFollowerSync,
-    agentSync,
-    memberSync,
-    githubPersonalTokenSync,
-    githubRepositoryReadSync,
-    managerMemberSync,
-  ],
+  scope: {
+    of: LIVE_SCOPE.UNTASKED_AGENT,
+    id: "id",
+    alsoLost: ({ id }, moved) => peopleMoved(id, moved),
+  },
+  reads: [agentFollowerSync],
   topics: ({ userId, id }) => [
     [TOPIC.AGENT, id],
     [TOPIC.ACCOUNT, userId],
   ],
-  statements: ({ userId, id }) => ({
-    owner: ownerStatement(userId, id),
-    followers: followersStatement(userId, id),
+  statements: ({ id }, reached) => ({
+    owner: ownerStatement(reached, id),
+    followers: followersStatement(reached, id),
   }),
   delta: {
-    whole: TASK_ADMISSION_TABLES,
     anyTopic: [memberSync],
     own: { followers: { table: agentFollowerSync, column: agentFollower.userId } },
-    lost: ({ userId, id }, moved) =>
-      lostAgent(id, reachedAgent(userId, id) ?? sql`false`, peopleMoved(id, moved)),
-    statements: ({ userId, id }, moved) => ({
-      owner: ownerStatement(userId, id, movedAgent(moved)),
-      followers: followersStatement(userId, id, movedFollowers(moved)),
+    statements: ({ id }, moved, reached) => ({
+      owner: ownerStatement(reached, id, movedAgent(moved)),
+      followers: followersStatement(reached, id, movedFollowers(moved)),
     }),
   },
-  admit: ({ userId, id }) =>
-    Effect.flatMap(hostedStoreOrUnavailable(readVisibleAgent(userId, id)), (agent) =>
-      Option.isSome(agent) && agent.value.taskId === null
-        ? Effect.void
-        : Effect.fail(HOSTED_REFUSAL.NOT_FOUND),
-    ),
 });

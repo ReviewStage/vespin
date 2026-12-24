@@ -1,26 +1,14 @@
 import { liveKeysIn } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
-import { readPagesAgentWorkspace } from "@repo/database/models/task-pages";
 import { pageReadableBy } from "@repo/database/models/workspace-store";
 import { taskPageVersion } from "@repo/database/schemas/task-page";
 import { TOPIC } from "@repo/database/sync/notification";
-import {
-  agentSync,
-  githubPersonalTokenSync,
-  githubRepositoryReadSync,
-  managerMemberSync,
-  memberSync,
-  taskPageVersionSync,
-  taskSync,
-} from "@repo/database/sync/tables";
+import { taskPageVersionSync } from "@repo/database/sync/tables";
 import { AGENT_PAGES_READ, TASK_PAGES_READ } from "@repo/features/task-pages-live";
 import { and, desc, eq, isNull, type SQL, sql } from "drizzle-orm";
-import { Effect, Option } from "effect";
-import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
 import { LIVE_SCOPE } from "../live-scope.js";
-import { lostAgent, TASK_ADMISSION_TABLES } from "./task-reach.js";
 
 const NEWEST_COLUMNS = {
   pageId: taskPageVersion.pageId,
@@ -39,7 +27,7 @@ function taskPagesNewest(userId: string, taskId: string, reached: SQL, narrowed?
     .as("newest");
 }
 
-function agentPagesNewest(userId: string, agentId: string, narrowed?: SQL) {
+function agentPagesNewest(userId: string, agentId: string, reached: SQL, narrowed?: SQL) {
   return queryBuilder
     .selectDistinctOn([taskPageVersion.pageId], NEWEST_COLUMNS)
     .from(taskPageVersion)
@@ -48,6 +36,7 @@ function agentPagesNewest(userId: string, agentId: string, narrowed?: SQL) {
         isNull(taskPageVersion.taskId),
         eq(taskPageVersion.agentId, agentId),
         pageReadableBy(userId),
+        reached,
         narrowed,
       ),
     )
@@ -71,15 +60,6 @@ function newestPages(newest: ReturnType<typeof taskPagesNewest>) {
     (selection) => queryBuilder.select(selection).from(newest),
   );
 }
-
-const READS_ON_TASK = [
-  taskSync,
-  taskPageVersionSync,
-  memberSync,
-  githubPersonalTokenSync,
-  githubRepositoryReadSync,
-  managerMemberSync,
-];
 
 export function movedPages(moved: SyncMoved): SQL {
   const versions = queryBuilder
@@ -110,23 +90,20 @@ export const taskPagesRead = bindLiveRead(TASK_PAGES_READ, {
 });
 
 export const agentPagesRead = bindLiveRead(AGENT_PAGES_READ, {
-  reads: [agentSync, ...READS_ON_TASK],
+  scope: { of: LIVE_SCOPE.AGENT, id: "id" },
+  reads: [taskPageVersionSync],
   topics: ({ userId, id }) => [
     [TOPIC.AGENT, id],
     [TOPIC.ACCOUNT, userId],
   ],
-  statements: ({ userId, id }) => ({ pages: newestPages(agentPagesNewest(userId, id)) }),
+  statements: ({ userId, id }, reached) => ({
+    pages: newestPages(agentPagesNewest(userId, id, reached)),
+  }),
   delta: {
-    whole: TASK_ADMISSION_TABLES,
     anyTopic: [],
     own: {},
-    lost: ({ id }) => lostAgent(id, sql`true`),
-    statements: ({ userId, id }, moved) => ({
-      pages: newestPages(agentPagesNewest(userId, id, movedPages(moved))),
+    statements: ({ userId, id }, moved, reached) => ({
+      pages: newestPages(agentPagesNewest(userId, id, reached, movedPages(moved))),
     }),
   },
-  admit: ({ userId, id }) =>
-    Effect.flatMap(hostedStoreOrUnavailable(readPagesAgentWorkspace(userId, id)), (workspace) =>
-      Option.isNone(workspace) ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND) : Effect.void,
-    ),
 });
