@@ -9,7 +9,6 @@ import {
   type AgentTranscriptMessage,
   agentMessageReplyLine,
 } from "@repo/features/agent-wire";
-import { callStartMetadata } from "@repo/features/call-start-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import { INBOX_APPROVAL_OPTION, INBOX_ASK } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -87,19 +86,8 @@ export function toolPart(
   return { type: `tool-${tool}`, toolCallId: callId, state: "output-available", input, output };
 }
 
-export function runningPart(
-  tool: string,
-  callId: string,
-  input: WireRecord,
-  at?: number,
-): WireRecord {
-  return {
-    type: `tool-${tool}`,
-    toolCallId: callId,
-    state: "input-available",
-    input,
-    ...(at === undefined ? undefined : { callProviderMetadata: callStartMetadata(at) }),
-  };
+export function runningPart(tool: string, callId: string, input: WireRecord): WireRecord {
+  return { type: `tool-${tool}`, toolCallId: callId, state: "input-available", input };
 }
 
 function asked(
@@ -466,12 +454,10 @@ function transcriptMessages(
           },
           { output: "Done." },
         ),
-        runningPart(
-          AGENT_TOOL.BASH,
-          "fixture-invites-resend-test",
-          { command: "pnpm test src/members", description: "Run the members tests" },
-          startedAt + 73 * MINUTE,
-        ),
+        runningPart(AGENT_TOOL.BASH, "fixture-invites-resend-test", {
+          command: "pnpm test src/members",
+          description: "Run the members tests",
+        }),
       ],
       startedAt: startedAt + 70 * MINUTE,
     },
@@ -575,12 +561,11 @@ export function fixtureDigestTranscript(
             machine: readerMac(reader),
           },
         ),
-        runningPart(
-          AGENT_TOOL.COMPUTER,
-          "fixture-digest-mail-click",
-          { action: "click", app: MAIL_APP.name, target: { element_index: 2 } },
-          startedAt + 2 * MINUTE,
-        ),
+        runningPart(AGENT_TOOL.COMPUTER, "fixture-digest-mail-click", {
+          action: "click",
+          app: MAIL_APP.name,
+          target: { element_index: 2 },
+        }),
       ],
       startedAt: startedAt + MINUTE,
     },
