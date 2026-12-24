@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 
+import type { ESTree } from "@oxlint/plugins";
 import { Schema } from "effect";
 
 import {
@@ -14,9 +15,11 @@ import {
   type PackageRows,
   PackageRowsSchema,
   packageDirectoryOf,
+  specifierOf,
 } from "../shared/package-layers-guard.ts";
 import { baseCommit, fileAt } from "./base-file.ts";
 import { type RepositoryGuard, readJson, readText, record } from "./guard.ts";
+import { readModule } from "./module-graph.ts";
 
 const BASELINE_PATH = `tools/oxlint/vespin/${LAYERS_BASELINE_FILE}`;
 
@@ -26,7 +29,7 @@ const MANIFEST = /^(?:apps|packages)\/[^/]+\/package\.json$/u;
 
 const SOURCE = /\.[cm]?[jt]sx?$/u;
 
-const SPECIFIER = /\b(?:from|import)\s*\(?\s*["']([^"'\n]+)["']/gu;
+const QUOTED = /["'`]([^"'`\n]+)["'`]/gu;
 
 const DEPENDENCY_FIELDS = [
   "dependencies",
@@ -55,6 +58,20 @@ function manifestEdges(root: string, manifest: string): readonly string[] {
   return [...new Set(names)].filter((name) => importedPackage(manifest, name) !== undefined);
 }
 
+function specifiersIn(program: unknown): readonly string[] {
+  const found: string[] = [];
+  const visit = (value: unknown): void => {
+    if (value === null || typeof value !== "object") return;
+    if ("type" in value) {
+      const specifier = specifierOf(value as ESTree.Node);
+      if (specifier !== undefined) found.push(specifier);
+    }
+    for (const child of Object.values(value)) visit(child);
+  };
+  visit(program);
+  return found;
+}
+
 function baselinedImports(
   root: string,
   files: readonly string[],
@@ -68,9 +85,15 @@ function baselinedImports(
     const seen = found.get(directory) ?? new Set<string>();
     found.set(directory, seen);
     if (seen.size === row.length) continue;
-    for (const [, specifier = ""] of readText(root, file).matchAll(SPECIFIER)) {
+    const unseen = (specifier: string): string | undefined => {
       const name = importedPackage(file, specifier);
-      if (name !== undefined && row.includes(name)) seen.add(name);
+      return name !== undefined && row.includes(name) && !seen.has(name) ? name : undefined;
+    };
+    const quoted = [...readText(root, file).matchAll(QUOTED)];
+    if (!quoted.some(([, text = ""]) => unseen(text) !== undefined)) continue;
+    for (const specifier of specifiersIn(readModule(path.join(root, file)).program)) {
+      const name = unseen(specifier);
+      if (name !== undefined) seen.add(name);
     }
   }
   return Object.fromEntries([...found].map(([directory, names]) => [directory, [...names]]));

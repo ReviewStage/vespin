@@ -47,7 +47,7 @@ describe("layerProblems", () => {
   it("names a baselined edge once its last import is gone", () => {
     const files = {
       "packages/ui/package.json": JSON.stringify({ name: "@repo/ui" }),
-      "packages/ui/src/a.ts": "export const a = 1;\n",
+      "packages/ui/src/a.ts": `// import { a } from "@repo/features/a";\nexport const a = 'import "@repo/features/a"';\n`,
     };
     expect(problemsOf(files, { "packages/ui": [] }, { "packages/ui": ["@repo/features"] })).toEqual(
       [`${BASELINE} names packages/ui → @repo/features, which no file imports: delete it`],

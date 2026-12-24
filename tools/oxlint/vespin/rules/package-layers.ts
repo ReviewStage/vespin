@@ -7,6 +7,7 @@ import {
   PACKAGE_LAYERS,
   PACKAGE_LAYERS_BASELINE,
   packageDirectoryOf,
+  specifierOf,
 } from "../shared/package-layers-guard.ts";
 import { repositoryPathOf } from "../shared/repository-path.ts";
 
@@ -26,9 +27,10 @@ export const packageLayersRule = defineRule({
     let file = "";
     let directory = "";
 
-    const check = (node: ESTree.Node, source: ESTree.Node | null): void => {
-      if (source?.type !== "Literal" || typeof source.value !== "string") return;
-      const name = importedPackage(file, source.value);
+    const check = (node: ESTree.Node): void => {
+      const specifier = specifierOf(node);
+      if (specifier === undefined) return;
+      const name = importedPackage(file, specifier);
       if (name === undefined) return;
       if (mayImport(PACKAGE_LAYERS, directory, name)) return;
       if (mayImport(PACKAGE_LAYERS_BASELINE, directory, name)) return;
@@ -43,21 +45,13 @@ export const packageLayersRule = defineRule({
         directory = found;
         return true;
       },
-      ImportDeclaration(node) {
-        check(node, node.source);
-      },
-      ExportAllDeclaration(node) {
-        check(node, node.source);
-      },
-      ExportNamedDeclaration(node) {
-        check(node, node.source);
-      },
-      ImportExpression(node) {
-        check(node, node.source);
-      },
-      TSImportType(node) {
-        check(node, node.source);
-      },
+      ImportDeclaration: check,
+      ExportAllDeclaration: check,
+      ExportNamedDeclaration: check,
+      ImportExpression: check,
+      TSImportType: check,
+      TSExternalModuleReference: check,
+      CallExpression: check,
     };
   },
 });

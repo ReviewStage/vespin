@@ -1,5 +1,6 @@
 import path from "node:path";
 
+import type { ESTree } from "@oxlint/plugins";
 import { Schema } from "effect";
 
 import { readPluginFile } from "./repository-path.ts";
@@ -41,6 +42,31 @@ export function importedPackage(file: string, specifier: string): string | undef
   if (target === undefined) return undefined;
   const name = packageNameOf(target);
   return name === packageNameOf(own) ? undefined : name;
+}
+
+function staticText(node: ESTree.Node | null | undefined): string | undefined {
+  if (node?.type === "Literal") return typeof node.value === "string" ? node.value : undefined;
+  if (node?.type !== "TemplateLiteral" || node.expressions.length > 0) return undefined;
+  return node.quasis[0]?.value.raw;
+}
+
+export function specifierOf(node: ESTree.Node): string | undefined {
+  switch (node.type) {
+    case "ImportDeclaration":
+    case "ExportAllDeclaration":
+    case "ExportNamedDeclaration":
+    case "ImportExpression":
+    case "TSImportType":
+      return staticText(node.source);
+    case "TSExternalModuleReference":
+      return staticText(node.expression);
+    case "CallExpression":
+      return node.callee.type === "Identifier" && node.callee.name === "require"
+        ? staticText(node.arguments[0])
+        : undefined;
+    default:
+      return undefined;
+  }
 }
 
 export function mayImport(rows: PackageRows, directory: string, name: string): boolean {
