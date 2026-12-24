@@ -41,9 +41,10 @@ import {
   setTaskParent,
   type TaskChanges,
 } from "@repo/database/models/task-store";
-import { isWorkspaceMember, readAccountName } from "@repo/database/models/workspace-store";
+import { readAccountName } from "@repo/database/models/workspace-store";
 import type { ConversationTarget, StoreWriter } from "@repo/database/models/writer";
-import type { StoredArchive } from "@repo/database/schemas/agent";
+import { agentTable, type StoredArchive } from "@repo/database/schemas/agent";
+import { organization } from "@repo/database/schemas/auth";
 import {
   AGENT_PERMISSION_MODE,
   type AgentPermissionMode,
@@ -126,7 +127,7 @@ import { usageLimitTitle } from "@repo/features/usage-limit-words";
 import { taskKey } from "@repo/features/workspace-key";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { SandboxRegistry } from "@repo/sandbox";
-import { cutText } from "@repo/wire";
+import { cutText, Viewer } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import {
   USAGE_LIMIT_PART,
@@ -135,6 +136,7 @@ import {
 } from "@repo/wire/ui-messages";
 import { wellFormedSoFar } from "@repo/wire/well-formed";
 import { isTextUIPart } from "ai";
+import { eq } from "drizzle-orm";
 import { Clock, Data, Effect, Option, Predicate, Result, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient } from "effect/sql";
@@ -151,7 +153,6 @@ import {
 } from "../core.js";
 import { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
-import { ownAgentWorkspace } from "../github/workspace-repository.js";
 import { afterResponse } from "../http/after-response.js";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { logStoreFailure, logStoreFailureAmong } from "../http/store-failure.js";
@@ -175,12 +176,14 @@ import {
   choiceRouteOf,
 } from "./agent-change.js";
 import {
+  agentViewer,
   answerableAgents,
   answerableTaskIds,
-  answerReachOf,
   PUBLIC_READ_ONLY,
   privateToAnother,
   taskWriteRefusal,
+  viewerDb,
+  viewerOf,
   writesAgent,
 } from "./answer-reach.js";
 import { queueOnPage } from "./coder-host/agent-queue-page.js";
@@ -1684,11 +1687,27 @@ function taskAnswer({ task, onYourTask }: AgentTaskReading) {
 export const callerWorkspace = (
   caller: AgentCaller,
 ): Effect.Effect<Option.Option<string>, StoreFailure, DatabaseServices> =>
-  caller.kind === AGENT_CALLER.AGENT
-    ? ownAgentWorkspace(caller.agent.userId, caller.agent)
-    : Effect.map(isWorkspaceMember(caller.userId, caller.workspaceId), (member) =>
-        member ? Option.some(caller.workspaceId) : Option.none(),
+  Effect.gen(function* () {
+    if (caller.kind === AGENT_CALLER.AGENT) {
+      const db = yield* viewerDb(agentViewer(caller.agent));
+
+      const [own] = yield* db.selectAgents(
+        { workspaceId: agentTable.organizationId },
+        eq(agentTable.id, caller.agent.id),
       );
+
+      return Option.fromUndefinedOr(own?.workspaceId);
+    }
+
+    const db = yield* viewerDb(Viewer.cases.Member.make({ userId: caller.userId }));
+
+    const [joined] = yield* db.selectWorkspaces(
+      { id: organization.id },
+      eq(organization.id, caller.workspaceId),
+    );
+
+    return Option.fromUndefinedOr(joined?.id);
+  });
 
 const agentRouteOf = (agent: Agent) =>
   Effect.map(nativeRouteOfReached(agent.conversationId), Option.getOrUndefined);
@@ -1701,7 +1720,7 @@ export const workspaceAgentOf = (caller: AgentCaller, agentId: string) =>
     const userId = callerUserId(caller);
     const found = yield* workspaceAgent(userId, workspace.value, agentId, callerAgent(caller)?.id);
 
-    if (Option.isNone(found) || privateToAnother(answerReachOf(callerAgent(caller)), found.value)) {
+    if (Option.isNone(found) || privateToAnother(viewerOf(callerAgent(caller)), found.value)) {
       return Option.none();
     }
 
@@ -1719,7 +1738,7 @@ const writableAgentOf = (caller: AgentCaller, agentId: string) =>
   Effect.map(workspaceAgentOf(caller, agentId), (found) => {
     if (Option.isNone(found)) return Result.fail(AGENT_TOOL_REFUSAL.NO_AGENT);
 
-    return writesAgent(answerReachOf(callerAgent(caller)), found.value.agent)
+    return writesAgent(viewerOf(callerAgent(caller)), found.value.agent)
       ? Result.succeed(found.value)
       : Result.fail(PUBLIC_READ_ONLY);
   });
@@ -1729,9 +1748,9 @@ export const answerableAgentOf = (caller: AgentCaller, agentId: string) =>
     const found = yield* workspaceAgentOf(caller, agentId);
 
     if (Option.isNone(found)) return found;
-    const reach = answerReachOf(callerAgent(caller));
+    const viewer = viewerOf(callerAgent(caller));
 
-    const named = yield* answerableAgents(reach, callerUserId(caller), [found.value.agent]);
+    const named = yield* answerableAgents(viewer, [found.value.agent]);
 
     return named.length === 0 ? Option.none() : found;
   });
@@ -1940,8 +1959,8 @@ const listedReadings = (
   taskOf: (agent: Agent) => AgentTask | null,
 ) =>
   Effect.gen(function* () {
-    const reach = answerReachOf(callerAgent(caller));
-    const agents = yield* answerableAgents(reach, callerUserId(caller), listed);
+    const viewer = viewerOf(callerAgent(caller));
+    const agents = yield* answerableAgents(viewer, listed);
     const standing = yield* standingsOf(agents);
     const newest = yield* newestJournalsOf(agents);
     const offered = yield* offeredModels;
@@ -2696,8 +2715,7 @@ export function runStartAgent(
       }
 
       const sideRefused = yield* taskWriteRefusal(
-        answerReachOf(calling),
-        userId,
+        viewerOf(calling),
         taskId,
         from === undefined ? START_AGENT_REFUSAL.NO_SUCH_TASK : START_AGENT_REFUSAL.NO_SOURCE,
       );
@@ -2876,8 +2894,8 @@ export const taskUpdateAnswer = (
     const userId = callerUserId(caller);
     const { step, name } = yield* workspaceNamingOf(userId, task.workspaceId);
     const managers = yield* answerableManagersOf(caller, [task]);
-    const reach = answerReachOf(callerAgent(caller));
-    const blocks = blocksNamed ? yield* taskBlockReadingsNow(userId, task.id, reach) : undefined;
+    const viewer = viewerOf(callerAgent(caller));
+    const blocks = blocksNamed ? yield* taskBlockReadingsNow(userId, task.id, viewer) : undefined;
 
     const answer: WireRecord = {
       status: ACTION_RESULT_STATUS.ACCEPTED,
@@ -3101,8 +3119,7 @@ export function runUpdateTask(
       }
 
       const sideRefused = yield* taskWriteRefusal(
-        answerReachOf(callerAgent(caller)),
-        userId,
+        viewerOf(callerAgent(caller)),
         taskId,
         UPDATE_TASK_REFUSAL.NO_TASK,
       );
@@ -3596,11 +3613,10 @@ export function runListTasks(
 
         const userId = callerUserId(caller);
         const listed = yield* listTaskOutlines(yield* memberDb(userId), workspace.value);
-        const reach = answerReachOf(callerAgent(caller));
+        const viewer = viewerOf(callerAgent(caller));
 
         const answerable = yield* answerableTaskIds(
-          reach,
-          userId,
+          viewer,
           listed.map((task) => task.id),
         );
 
@@ -3806,9 +3822,9 @@ const pageStandingOf = (caller: AgentCaller, taskId: string) =>
   Effect.gen(function* () {
     if (!(yield* taskOfCallerWorkspace(caller, taskId))) return Option.none<PageStanding>();
     const userId = callerUserId(caller);
-    const reach = answerReachOf(callerAgent(caller));
+    const viewer = viewerOf(callerAgent(caller));
 
-    if (!(yield* answerableTaskIds(reach, userId, [taskId])).has(taskId)) {
+    if (!(yield* answerableTaskIds(viewer, [taskId])).has(taskId)) {
       return Option.none<PageStanding>();
     }
 

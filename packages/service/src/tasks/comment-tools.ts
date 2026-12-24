@@ -33,7 +33,7 @@ import {
 import { isUuid } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
-import { type AnswerReach, holderRefusal, SIDE_USE } from "../agents/answer-reach.js";
+import { type AgentViewer, holderRefusal, SIDE_USE } from "../agents/answer-reach.js";
 import { TASK_REF_INPUT, TASK_REF_WORDS } from "../agents/task-ref.js";
 import {
   ACTION_RESULT_STATUS,
@@ -49,7 +49,7 @@ export interface CommentToolBinding {
   readonly taskId?: string | undefined;
   readonly workspaceId?: string | undefined;
   readonly writer: DescriptionCommentWriterRef;
-  readonly reach?: AnswerReach;
+  readonly viewer?: AgentViewer;
 }
 
 export const COMMENT_TOOL_REFUSAL = {
@@ -276,7 +276,7 @@ export function runCommentTool(
   binding: CommentToolBinding,
   input: UnparsedWireValue,
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
-  const { taskId, workspaceId, writer, reach } = binding;
+  const { taskId, workspaceId, writer, viewer } = binding;
   const onTask = taskId !== undefined;
 
   const act = (thread: string, action: CommentToolAction) =>
@@ -300,19 +300,17 @@ export function runCommentTool(
     use: (typeof SIDE_USE)[keyof typeof SIDE_USE],
     hidden: string,
   ) =>
-    Option.isNone(held)
-      ? Effect.succeed(hidden)
-      : holderRefusal(reach, writer.userId, held.value, use, hidden);
+    Option.isNone(held) ? Effect.succeed(hidden) : holderRefusal(viewer, held.value, use, hidden);
 
   const threadShut = (thread: string) =>
-    reach === undefined || taskId !== undefined
+    viewer === undefined || taskId !== undefined
       ? Effect.succeed(undefined)
       : Effect.flatMap(readCommentThreadHolder(writer.userId, thread), (held) =>
           heldAway(held, SIDE_USE.WRITE, COMMENT_TOOL_REFUSAL.NO_THREAD_SEEN),
         );
 
   const threadsSeen = (threads: readonly DescriptionCommentThread[]) =>
-    reach === undefined
+    viewer === undefined
       ? Effect.succeed(threads)
       : Effect.filter(threads, ({ id }) =>
           Effect.map(
