@@ -10,6 +10,7 @@ export const MOTION_DURATION_MS = {
   SPRING: 460,
   EXIT: 90,
   QUICK: 140,
+  GLIDE: 180,
   HOVER: 70,
   PANE: 240,
   SHOWCASE: 1000,

@@ -260,6 +260,10 @@
   --spacing-dialog-reach: var(--ui-space-12);
   --spacing-dialog-page-sheet-top: calc(env(safe-area-inset-top, 0px) + var(--ui-space-12));
   --spacing-menu-inset: var(--ui-menu-inset);
+  --spacing-menu-row-inset: var(--ui-menu-row-inset);
+  --spacing-menu-row-gap: var(--ui-menu-row-gap);
+  --spacing-menu-row-tall: var(--ui-menu-row-tall-height);
+  --spacing-menu-row-tall-block: var(--ui-menu-row-tall-block);
   --spacing-block-gap: var(--ui-block-gap);
   --spacing-tight-gap: var(--ui-tight-gap);
   --spacing-row-inset: var(--ui-row-inset);
@@ -347,8 +351,11 @@
     ui-menu-arrive var(--ui-duration-quick) var(--ui-motion-exit) both,
     ui-menu-drop var(--ui-duration-fast) var(--ui-spring-fast) both;
   --animate-menu-grow:
-    ui-menu-arrive var(--ui-duration-quick) var(--ui-motion-exit) both,
-    ui-menu-grow var(--ui-duration-fast) var(--ui-spring-fast) both;
+    ui-menu-arrive var(--ui-duration-pane) var(--ui-motion-glide) both,
+    ui-menu-grow var(--ui-duration-pane) var(--ui-motion-glide) both;
+  --animate-submenu-grow:
+    ui-menu-arrive var(--ui-duration-glide) var(--ui-motion-glide) both,
+    ui-submenu-grow var(--ui-duration-glide) var(--ui-motion-glide) both;
   --animate-tooltip-in:
     ui-tooltip-fade var(--ui-duration-quick) var(--ui-motion-exit) both,
     ui-tooltip-grow var(--ui-duration-fast) var(--ui-spring-fast) both;
@@ -431,8 +438,8 @@
   --spacing-ui-12: var(--ui-space-12);
   --spacing-ui-16: var(--ui-space-16);
   --spacing-ui-40: var(--ui-space-40);
-  --spacing-menu-least: 196px;
-  --spacing-menu-most: 280px;
+  --spacing-menu-least: 180px;
+  --spacing-menu-most: 320px;
   --spacing-menu-chevron: 14px;
   --spacing-menu-max: min(
     var(--available-height, var(--ui-stage-height)),
@@ -599,6 +606,8 @@
   --color-card-code: var(--ui-color-code-ground);
   --color-card-drop: var(--ui-color-focus-ring);
   --color-card-edge: var(--ui-color-card-edge);
+  --color-menu-edge: var(--ui-color-menu-edge);
+  --color-danger-wash: var(--ui-color-danger-wash);
   --spacing-card: var(--ui-card-inset);
   --spacing-card-snug: var(--ui-card-inset-snug);
   --spacing-card-compact: var(--ui-card-inset-compact);

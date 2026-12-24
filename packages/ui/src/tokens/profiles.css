@@ -190,11 +190,16 @@
   );
 
   --ui-menu-row-height: 34px;
-  --ui-menu-row-radius: var(--ui-radius-8);
-  --ui-menu-inset: var(--ui-space-4);
-  --ui-menu-radius: calc(var(--ui-menu-row-radius) + var(--ui-menu-inset));
+  --ui-menu-row-radius: 9px;
+  --ui-menu-inset: 5px;
+  --ui-menu-row-inset: var(--ui-space-10);
+  --ui-menu-row-gap: 9px;
+  --ui-menu-row-tall-height: 46px;
+  --ui-menu-row-tall-block: 7px;
+  --ui-menu-radius: calc(var(--ui-menu-row-radius) + var(--ui-menu-inset) + 1px);
   --ui-menu-glyph: 16px;
-  --ui-menu-shadow: 0 8px 32px var(--ui-color-shadow-soft);
+  --ui-menu-shadow:
+    0 18px 40px -12px var(--ui-color-shadow-deep), 0 4px 12px -4px var(--ui-color-shadow-soft);
   --ui-float-shadow:
     0 0 0 1px var(--ui-color-border-strong), 0 2px 4px var(--ui-color-shadow-soft),
     0 12px 24px -6px var(--ui-color-shadow), 0 32px 80px -8px var(--ui-color-shadow-deep);
@@ -407,11 +412,16 @@
   );
 
   --ui-menu-row-height: 44px;
-  --ui-menu-row-radius: var(--ui-radius-8);
-  --ui-menu-inset: var(--ui-space-4);
-  --ui-menu-radius: calc(var(--ui-menu-row-radius) + var(--ui-menu-inset));
+  --ui-menu-row-radius: 9px;
+  --ui-menu-inset: 5px;
+  --ui-menu-row-inset: var(--ui-space-10);
+  --ui-menu-row-gap: 9px;
+  --ui-menu-row-tall-height: 46px;
+  --ui-menu-row-tall-block: 7px;
+  --ui-menu-radius: calc(var(--ui-menu-row-radius) + var(--ui-menu-inset) + 1px);
   --ui-menu-glyph: 16px;
-  --ui-menu-shadow: 0 8px 32px var(--ui-color-shadow-soft);
+  --ui-menu-shadow:
+    0 18px 40px -12px var(--ui-color-shadow-deep), 0 4px 12px -4px var(--ui-color-shadow-soft);
   --ui-float-shadow:
     0 0 0 1px var(--ui-color-border-strong), 0 2px 4px var(--ui-color-shadow-soft),
     0 12px 24px -6px var(--ui-color-shadow), 0 32px 80px -8px var(--ui-color-shadow-deep);

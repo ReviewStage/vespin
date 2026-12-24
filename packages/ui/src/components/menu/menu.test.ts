@@ -330,6 +330,18 @@ test("one highlight glides to the item under the keyboard or the mouse, whicheve
   expect(lit()).toEqual([["0px 136px", undefined]]);
 });
 
+test("a menu grows from its button's corner and a submenu from its item, neither under the entrance a plain surface plays", () => {
+  mount(createElement(Harness, { groups: viewGroups([]) }));
+  press(button("More"));
+  key("ArrowRight");
+
+  const entrances = [...document.querySelectorAll(".ui-menu")].map((menu) =>
+    [...menu.classList].filter((name) => name.startsWith("animate-")),
+  );
+
+  expect(entrances).toEqual([["animate-menu-grow"], ["animate-submenu-grow"]]);
+});
+
 test("typing the start of an item's name moves to it, as a system menu's typeahead does", () => {
   mount(createElement(Harness, { groups: taskGroups([]) }));
   press(button("More"));

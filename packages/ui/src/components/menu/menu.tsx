@@ -67,7 +67,7 @@ type MenuGrow = (typeof MENU_GROW)[keyof typeof MENU_GROW];
 
 const MENU_MARGIN = 8;
 
-const MENU_INSET = 4;
+const MENU_INSET = 5;
 
 export const MENU_ITEM_MARK = {
   CHECK: "check",
@@ -92,7 +92,9 @@ export const MENU_HINT_SHOWN = {
 
 export type MenuHintShown = (typeof MENU_HINT_SHOWN)[keyof typeof MENU_HINT_SHOWN];
 
-export const MENU_DROP = 4;
+export const MENU_DROP = 6;
+
+const SUBMENU_GAP = 4;
 
 const BESIDE_OR_ACROSS = { side: "flip", align: "flip", fallbackAxisSide: "none" } as const;
 
@@ -517,9 +519,9 @@ function onItemCard(target: Node | null, menus: readonly (HTMLElement | null)[])
 
 function endSlot(afterHint: boolean, setting: boolean): string {
   return cn(
-    "ui-menu-item-end grid size-menu-glyph flex-none place-items-center text-muted-foreground [&>svg]:size-menu-glyph [&>svg]:flex-none [&>svg]:text-inherit [&>svg.settings-chevron]:size-menu-chevron",
+    "ui-menu-item-end grid size-menu-chevron flex-none place-items-center text-muted-foreground [&>svg]:size-menu-chevron [&>svg]:flex-none [&>svg]:text-inherit",
     !afterHint && "ml-auto",
-    setting && "text-foreground",
+    setting && "ui-menu-item-tick text-foreground",
   );
 }
 
@@ -681,7 +683,7 @@ function ItemBody({
       <span
         className={cn(
           "ui-menu-item-copy flex min-w-0 flex-1",
-          beside ? "flex-row items-baseline gap-ui-8" : "flex-col gap-ui-2",
+          beside ? "flex-row items-baseline gap-ui-8" : "flex-col gap-px",
         )}
         data-place={beside ? MENU_DETAIL.BESIDE : undefined}
       >
@@ -775,12 +777,12 @@ function ActionRow({
       role="group"
       aria-label={row}
       className={cn(
-        "ui-menu-row flex h-menu-row w-full flex-none items-center gap-ui-2 ps-row-inset",
+        "ui-menu-row flex h-menu-row w-full flex-none items-center gap-ui-2 ps-menu-row-inset",
         DROPDOWN_MENU_TEXT,
       )}
     >
       <span
-        className="ui-menu-row-name flex min-w-0 flex-1 items-center gap-icon-gap pe-ui-8"
+        className="ui-menu-row-name flex min-w-0 flex-1 items-center gap-menu-row-gap pe-ui-8"
         aria-hidden="true"
       >
         <MenuGlyph>{null}</MenuGlyph>
@@ -864,7 +866,14 @@ export function MenuItem({
   if (action.checked !== undefined) {
     return (
       <Carded action={action}>
-        <DropdownMenuCheckboxItem {...shared} checked={action.checked}>
+        <DropdownMenuCheckboxItem
+          {...shared}
+          className={cn(
+            shared.className,
+            action.checked && action.mark !== MENU_ITEM_MARK.SWITCH && "font-label",
+          )}
+          checked={action.checked}
+        >
           <ItemBody action={action} />
         </DropdownMenuCheckboxItem>
       </Carded>
@@ -906,7 +915,7 @@ function SteeredItem({
     "aria-label": heard,
     "aria-disabled": off ? "true" : undefined,
     tabIndex: -1,
-    className: cn("ui-menu-item", DROPDOWN_MENU_ITEM, "data-highlighted:bg-secondary"),
+    className: cn("ui-menu-item", DROPDOWN_MENU_ITEM, "data-highlighted:bg-muted"),
     "data-steered": "true",
     "data-highlighted": steered.highlighted ? "true" : undefined,
     "data-variant": action.danger ? "destructive" : undefined,
@@ -944,15 +953,17 @@ function SteeredItem({
 
 const MENU_GROWS = "origin-(--transform-origin) animate-menu-grow";
 
+const SUBMENU_GROWS = "origin-(--transform-origin) animate-submenu-grow";
+
 function besideMenu(item: HTMLElement | null, side: string): number {
   const menu = item?.closest('[role="menu"]');
 
-  if (item === null || menu === null || menu === undefined) return MENU_DROP;
+  if (item === null || menu === null || menu === undefined) return SUBMENU_GAP;
   const inside = item.getBoundingClientRect();
   const edge = menu.getBoundingClientRect();
   const within = side === "left" ? inside.left - edge.left : edge.right - inside.right;
 
-  return within + MENU_DROP;
+  return within + SUBMENU_GAP;
 }
 
 function Submenu({
@@ -1082,7 +1093,7 @@ function Submenu({
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent
         ref={drawn}
-        className={cn("ui-menu", MENU_GROWS)}
+        className={cn("ui-menu", SUBMENU_GROWS)}
         aria-label={entry.label}
         layer={layer}
         side="right"
@@ -1166,8 +1177,8 @@ function panelPlace(
 ): PanelPlace {
   const right = seen.x + seen.width - MENU_MARGIN;
   const bottom = seen.y + seen.height - MENU_MARGIN;
-  const after = menu.right + MENU_DROP;
-  const before = menu.left - MENU_DROP - size.width;
+  const after = menu.right + SUBMENU_GAP;
+  const before = menu.left - SUBMENU_GAP - size.width;
   const x = after + size.width <= right || before < seen.x + MENU_MARGIN ? after : before;
   const down = item.top - MENU_INSET;
   const y = down + size.height <= bottom ? down : item.bottom + MENU_INSET - size.height;
@@ -1356,10 +1367,10 @@ function MenuPanelLayer({
 }
 
 const MENU_HEADING =
-  "ui-menu-heading flex flex-col gap-ui-2 px-row-inset py-ui-4 text-caption leading-[inherit]";
+  "ui-menu-heading flex flex-col gap-ui-2 px-menu-row-inset py-ui-4 text-caption leading-[inherit]";
 
 const MENU_FOOTER =
-  "ui-menu-footer flex flex-col gap-ui-2 px-row-inset py-ui-4 text-caption leading-[inherit] text-muted-foreground";
+  "ui-menu-footer flex flex-col gap-ui-2 px-menu-row-inset py-ui-4 text-caption leading-[inherit] text-muted-foreground";
 
 interface MenuProps {
   label: string;

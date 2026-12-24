@@ -200,6 +200,14 @@
 
 [data-ui-profile] {
   --ui-color-card-edge: var(--ui-color-border);
+  --ui-color-menu-edge: var(--geist-gray-alpha-100);
+}
+
+[data-ui-profile] {
+  --ui-color-danger-wash: light-dark(
+    color-mix(in srgb, var(--ui-color-danger) 8%, transparent),
+    color-mix(in srgb, var(--ui-color-danger) 14%, transparent)
+  );
 }
 
 [data-ui-profile] {

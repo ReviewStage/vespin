@@ -7,6 +7,8 @@ export const MENU_ITEM = `${ANY_ITEM}:not(:disabled, [aria-disabled="true"])`;
 
 const STILL_LIT = `${MENU_ITEM}:is(:focus-visible, [data-popup-open])`;
 
+const LIT = "data-lit";
+
 interface Highlight {
   readonly left: number;
   readonly top: number;
@@ -43,7 +45,9 @@ export function MenuRows({ children }: { children: React.ReactNode }): React.JSX
   const [highlight, setHighlight] = useState<Highlight | undefined>(undefined);
 
   const light = (item: HTMLElement | null) => {
+    lit.current?.removeAttribute(LIT);
     lit.current = item ?? rows.current?.querySelector<HTMLElement>(STILL_LIT) ?? null;
+    lit.current?.setAttribute(LIT, "true");
     const next = lit.current === null ? undefined : highlightOf(lit.current);
     setHighlight((last) => (sameHighlight(last, next) ? last : next));
   };
@@ -71,7 +75,7 @@ export function MenuRows({ children }: { children: React.ReactNode }): React.JSX
       <div
         ref={rows}
         role="none"
-        className="relative isolate flex flex-col"
+        className="relative isolate flex flex-col gap-px"
         onPointerMove={(event) => {
           if (event.pointerType === "touch") return;
           const item = itemAt(event.target);
