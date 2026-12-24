@@ -45,13 +45,14 @@ function viteOf(root: string): Promise<Vite> {
   return import(pathToFileURL(fromWeb.resolve("vite")).href);
 }
 
-export async function builtPage(root: string, outDir: string): Promise<void> {
-  const rig = path.join(root, "tools/bench/web-launch");
+export async function builtPage(root: string, outDir: string, bench = "web-launch"): Promise<void> {
+  const rig = path.join(root, "tools/bench", bench);
   const page = path.join(rig, "page");
+  const stubs = path.join(root, "tools/bench/web-launch/page");
 
   if (!existsSync(path.join(page, "main.ts"))) {
     throw new Error(
-      `${root} has no web launch bench; check out a commit that has tools/bench/web-launch, or compare one build under several --housekeeping modes`,
+      `${root} has no ${bench} bench; check out a commit that has tools/bench/${bench}, or compare one build under several --housekeeping modes`,
     );
   }
 
@@ -86,9 +87,9 @@ export async function builtPage(root: string, outDir: string): Promise<void> {
     ],
     resolve: {
       alias: {
-        "node:assert/strict": path.join(page, "node-assert.ts"),
-        "node:assert": path.join(page, "node-assert.ts"),
-        "node:util": path.join(page, "node-util.ts"),
+        "node:assert/strict": path.join(stubs, "node-assert.ts"),
+        "node:assert": path.join(stubs, "node-assert.ts"),
+        "node:util": path.join(stubs, "node-util.ts"),
         "@repo/wire/testing": path.join(root, "packages/wire/src/testing/http-client-fake.ts"),
       },
     },

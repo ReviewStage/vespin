@@ -97,6 +97,7 @@
     "vespin/subscription-says-start": "error",
     "vespin/no-open-page-from-button": "error",
     "vespin/no-placeholder-ellipsis": "error",
+    "vespin/no-positional-scope": "error",
     "vespin/no-product-name": "error",
     "vespin/no-raw-heading-outside-ui": "error",
     "vespin/no-raw-press-outside-ui": "error",

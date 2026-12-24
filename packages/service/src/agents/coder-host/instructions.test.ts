@@ -485,6 +485,21 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
     expect(manager).not.toContain("manager-backend");
   });
 
+  it("private Manager instructions omit public-only delegation, create_manager, and propose guidance", () => {
+    const privateManager = managerInstructions({ name: "Finance", privateSide: true }, true);
+    expect(privateManager).toContain("hand all of it to a coding agent");
+    expect(privateManager).toContain("keep and search your private Manager's memory");
+    expect(privateManager).not.toContain("another Manager");
+    expect(privateManager).not.toContain("message other Managers");
+    expect(privateManager).not.toContain(AGENT_TOOL.CREATE_MANAGER);
+    expect(privateManager).not.toContain("propose: true");
+
+    const publicManager = managerInstructions({ name: "Product" }, true);
+    expect(publicManager).toContain("another Manager or a coding agent");
+    expect(publicManager).toContain(AGENT_TOOL.CREATE_MANAGER);
+    expect(publicManager).toContain("propose: true");
+  });
+
   it.effect(
     "coding agent instructions include the matching working style merge line for each style",
     () =>

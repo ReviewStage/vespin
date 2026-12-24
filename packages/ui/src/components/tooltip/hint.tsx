@@ -196,6 +196,7 @@ interface Shown {
   anchor: HTMLElement;
   region: HTMLElement | undefined;
   touched: boolean;
+  instant: boolean;
 }
 
 interface Drawn {
@@ -358,7 +359,7 @@ function Hint({
   onCardPress: () => void;
   onCardChoice: () => void;
 }): React.JSX.Element {
-  const { anchor, region } = drawn.shown;
+  const { anchor, region, instant } = drawn.shown;
   const placed = { id, anchor, leaving, ref: hold };
 
   if (card !== undefined) {
@@ -382,6 +383,7 @@ function Hint({
       {...placed}
       label={drawn.label}
       fixedCopy={fixedCopy}
+      instant={instant}
       shortcut={
         chord === undefined ? undefined : <Shortcut chord={chord} className={TOOLTIP_CHORD} />
       }
@@ -461,13 +463,13 @@ export function Tooltip({
     setShown(undefined);
   }, [latest, stopRest, carded, id, setShown, linger]);
 
-  const stand = (anchor: HTMLElement, touched: boolean) => {
+  const stand = (anchor: HTMLElement, touched: boolean, instant: boolean) => {
     if (label === undefined) return;
     const beneath = standing.findLastIndex((each) => each.id !== id && each.holds(anchor));
     takeDownOver(beneath + 1, id);
     unstack(id);
     const row = region();
-    setShown({ anchor, region: row, touched });
+    setShown({ anchor, region: row, touched, instant });
     standing.push({
       id,
       anchor,
@@ -478,7 +480,7 @@ export function Tooltip({
     });
   };
 
-  const show = (anchor: HTMLElement, touched = false) => {
+  const show = (anchor: HTMLElement, touched = false, focused = false) => {
     if (label === undefined) return;
 
     if (latest()?.anchor === anchor) {
@@ -498,14 +500,16 @@ export function Tooltip({
       return;
     }
 
-    if (touched || performance.now() < warmUntil) {
+    const warm = performance.now() < warmUntil;
+
+    if (touched || warm || (focused && !carded)) {
       stopRest();
-      stand(anchor, touched);
+      stand(anchor, touched, warm);
 
       return;
     }
 
-    rest(() => stand(anchor, false), anchor);
+    rest(() => stand(anchor, false, false), anchor);
   };
 
   const showRef = useRef(show);
@@ -775,7 +779,9 @@ export function Tooltip({
       if (event.target !== event.currentTarget) return;
       learn(event.currentTarget);
 
-      if (document.documentElement.dataset.keyboard === "true") show(event.currentTarget);
+      if (document.documentElement.dataset.keyboard === "true") {
+        show(event.currentTarget, false, true);
+      }
     },
     onBlur: (event) => {
       own.onBlur?.(event);
