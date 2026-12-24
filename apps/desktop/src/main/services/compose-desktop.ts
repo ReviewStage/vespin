@@ -273,6 +273,8 @@ export function composeDesktop(
       const notices = yield* linkClientNotices({
         state,
         host: operator.host,
+        acts: operator.acts,
+        accountInboxFollow: host.accountInboxFollow,
         taskList: host.taskListMoves,
         presenter: {
           openMachineCommandAsk: () => windows.panels.focusExpanded(),

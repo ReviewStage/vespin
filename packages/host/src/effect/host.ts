@@ -74,6 +74,7 @@ export interface HostAssembly {
   readonly startOrder: readonly Composer[];
   readonly armed: Effect.Effect<void, never, Scope.Scope>;
   readonly drain: HostDrain;
+  readonly accountInboxFollow: Effect.Effect<void, never, Scope.Scope>;
   readonly taskListMoves: Effect.Effect<Stream.Stream<TaskListMoved>, never, Scope.Scope>;
   readonly agentsListed: () => readonly ListedAgent[] | undefined;
   readonly inboxRows: InboxRowsSource;

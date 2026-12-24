@@ -501,6 +501,8 @@ const composedWeb = (
       const notices = yield* linkTabNotices({
         state,
         host: operator.host,
+        acts: operator.acts,
+        accountInboxFollow: assembly.accountInboxFollow,
         taskList: assembly.taskListMoves,
         presenter: {
           openMachineCommandAsk: () => window.focus(),

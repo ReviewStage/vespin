@@ -4912,3 +4912,45 @@ it.effect(
       expect(harness.messageSends().at(-1)).toEqual({ queued: [], refused: [] });
     }),
 );
+
+it.effect(
+  "the account inbox is told to its other follower after one lets go, and to none after both",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      harness.sealAccount(LIVE_ANSWERED);
+
+      const waiting = (items: number) =>
+        harness.live.account.set({
+          items: [],
+          taskless: [],
+          tasks: [{ taskId: TASK_ID, items, updatedAt: items }],
+          automations: [],
+          failedRuns: [],
+        });
+
+      const told = () =>
+        harness
+          .accountInboxes()
+          .map((answer) => isRecord(answer) && isWireArray(answer.tasks) && answer.tasks[0])
+          .map((task) => isRecord(task) && task.items);
+
+      waiting(1);
+      const first = yield* Scope.make();
+      const second = yield* Scope.make();
+      yield* Scope.provide(harness.accountInboxFollow, first);
+      yield* Scope.provide(harness.accountInboxFollow, second);
+      yield* settled;
+      expect(told()).toEqual([1, 1]);
+
+      yield* Scope.close(first, Exit.void);
+      waiting(2);
+      yield* nextPoll;
+      expect(told()).toEqual([1, 1, 2]);
+
+      yield* Scope.close(second, Exit.void);
+      waiting(3);
+      yield* nextPoll;
+      expect(told()).toEqual([1, 1, 2]);
+    }),
+);

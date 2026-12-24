@@ -57,12 +57,6 @@ export interface HostOperator {
   tasksRegained(): Effect.Effect<void>;
   workspacesRefresh(): Effect.Effect<void>;
   tasksPage(params: TasksPageParams): Effect.Effect<TasksPageAnswer>;
-  agentAccountInboxFollow(): Effect.Effect<void>;
-  agentAccountInboxUnfollow(): Effect.Effect<void>;
-  managerThreadsHold(): Effect.Effect<void>;
-  managerThreadsUnhold(): Effect.Effect<void>;
-  laterHold(): Effect.Effect<void>;
-  laterUnhold(): Effect.Effect<void>;
   onInboxWordsMoved(listener: (moved: number) => void): () => void;
   onSyncAppliedChanged(listener: (families: readonly SyncSwitch[]) => void): () => void;
   onMachineCommandAsksChanged(listener: (asks: readonly MachineCommandAsk[]) => void): () => void;
@@ -186,14 +180,6 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
         ),
         answerOf(tasksPageAnswerSchema, TASK_UNANSWERED),
       ),
-    agentAccountInboxFollow: () =>
-      fire(client.call(GATEWAY_METHOD.AGENTS_ACCOUNT_INBOX_FOLLOW, {})),
-    agentAccountInboxUnfollow: () =>
-      fire(client.call(GATEWAY_METHOD.AGENTS_ACCOUNT_INBOX_UNFOLLOW, {})),
-    managerThreadsHold: () => fire(client.call(GATEWAY_METHOD.AGENTS_MANAGER_THREADS_HOLD, {})),
-    managerThreadsUnhold: () => fire(client.call(GATEWAY_METHOD.AGENTS_MANAGER_THREADS_UNHOLD, {})),
-    laterHold: () => fire(client.call(GATEWAY_METHOD.ACCOUNT_LATER_HOLD, {})),
-    laterUnhold: () => fire(client.call(GATEWAY_METHOD.ACCOUNT_LATER_UNHOLD, {})),
     onInboxWordsMoved: (listener) =>
       on(GATEWAY_EVENT.INBOX_WORDS_MOVED, ({ moved }) => listener(moved)),
     onOfflineRefusedChanged: (listener) =>
