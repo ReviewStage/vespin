@@ -2,10 +2,10 @@ import type { ComponentPropsWithRef } from "react";
 import { cn } from "../../cn.js";
 
 const MARK =
-  "group/check-mark pointer-events-none size-3.5 shrink-0 fill-none stroke-current stroke-[1.8] [stroke-linecap:round] [stroke-linejoin:round]";
+  "group/check-mark pointer-events-none size-check-mark shrink-0 fill-none stroke-current stroke-[1.8] [stroke-linecap:round] [stroke-linejoin:round]";
 
 const TICK =
-  "opacity-0 [stroke-dasharray:1] [stroke-dashoffset:1] group-data-checked/check-mark:opacity-100 group-data-checked/check-mark:[stroke-dashoffset:0] group-data-checked/check-mark:[transition:stroke-dashoffset_var(--ui-duration-fast)_var(--ui-motion-pane)]";
+  "opacity-0 [stroke-dasharray:1] [stroke-dashoffset:1] group-data-checked/check-mark:opacity-100 group-data-checked/check-mark:[stroke-dashoffset:0] group-data-checked/check-mark:[transition:stroke-dashoffset_var(--ui-duration-fast)_40ms_var(--ui-motion-pane)]";
 
 const DASH =
   "origin-center scale-x-0 opacity-0 group-data-indeterminate/check-mark:scale-x-100 group-data-indeterminate/check-mark:opacity-100 group-data-indeterminate/check-mark:[transition:scale_var(--ui-duration-pane)_var(--ui-motion-pane)]";

@@ -1,5 +1,2 @@
-export const CHOICE_BOX_FRAME = "size-4 border-[1.5px]";
-
-export const CHOICE_BOX_CORNER = "rounded-choice-box";
-
-export const CHOICE_BOX_MARK = "[&>svg]:size-4";
+export const CHOICE_BOX =
+  "flex size-select-box shrink-0 items-center justify-center box-border rounded-choice-box border border-solid border-check-edge bg-surface text-ground shadow-check [transition:scale_var(--ui-duration-quick)_var(--ui-motion-pane),background-color_var(--ui-duration-quick)_var(--ui-motion-exit),border-color_var(--ui-duration-quick)_var(--ui-motion-exit),box-shadow_var(--ui-duration-quick)_var(--ui-motion-exit)] data-checked:border-foreground data-checked:bg-foreground data-checked:shadow-none data-indeterminate:border-foreground data-indeterminate:bg-foreground data-indeterminate:shadow-none";

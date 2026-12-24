@@ -15,7 +15,7 @@ import {
   useRovingKeys,
 } from "../roving-keys/roving-keys.js";
 import { CheckMark } from "./check-mark.js";
-import { CHOICE_BOX_CORNER, CHOICE_BOX_FRAME, CHOICE_BOX_MARK } from "./choice-box.js";
+import { CHOICE_BOX } from "./choice-box.js";
 
 export const CHOICE_SELECT = {
   ONE: "one",
@@ -61,7 +61,7 @@ const LIST_LOOK = {
 } as const satisfies Record<ChoiceLook, string>;
 
 const ROW =
-  "ui-choice flex items-center gap-3 min-w-0 m-0 py-row-inset px-list-inset [border:0] rounded-control outline-offset-[calc(-1*var(--ui-focus-ring-width))] font-ui text-body text-left cursor-press transition-[--ui-choice-fill,background-color] duration-(--ui-duration-hover) ease-motion-exit";
+  "ui-choice group/choice flex items-center gap-3 min-w-0 m-0 py-row-inset px-list-inset [border:0] rounded-control outline-offset-[calc(-1*var(--ui-focus-ring-width))] font-ui text-body text-left cursor-press transition-[--ui-choice-fill,background-color] duration-(--ui-duration-hover) ease-motion-exit";
 
 const ROW_LOOK = {
   plain: "",
@@ -73,23 +73,27 @@ const ROW_LOOK = {
 
 const ROW_ACROSS = "flex-[1_1_0] items-start";
 
-const CONTROL = cn(
-  "ui-choice-control inline-grid flex-none place-content-center place-items-center box-border border-solid transition-[background-color,border-color] duration-(--ui-duration-hover) ease-motion-exit",
-  CHOICE_BOX_FRAME,
-);
+const RADIO =
+  "inline-grid flex-none place-content-center place-items-center box-border size-4 rounded-[50%] border-[1.5px] border-solid transition-[background-color,border-color] duration-(--ui-duration-hover) ease-motion-exit";
 
-const CONTROL_ACCENT_FILL = "border-accent-fill bg-accent-fill";
-
-const CONTROL_TONE_FILL = "border-tone-ink bg-tone-ink";
-
-const CONTROL_MARK = {
-  radio: "after:size-1.5 after:rounded-[50%] after:content-['']",
-  box: CHOICE_BOX_MARK,
+const RADIO_STATE = {
+  rest: "border-muted-foreground",
+  accent:
+    "border-accent-fill bg-accent-fill after:size-1.5 after:rounded-[50%] after:bg-on-accent after:content-['']",
+  toned:
+    "border-tone-ink bg-tone-ink after:size-1.5 after:rounded-[50%] after:bg-ground after:content-['']",
 } as const;
 
-const CONTROL_INK = {
-  radio: { accent: "after:bg-on-accent", toned: "after:bg-ground" },
-  box: { accent: "text-on-accent", toned: "text-ground" },
+const BOX = cn(
+  CHOICE_BOX,
+  "group-[:hover:not(:disabled,[aria-disabled])]/choice:not-data-checked:border-check-edge-hover group-[:active:not(:disabled,[aria-disabled])]/choice:scale-90",
+);
+
+const BOX_TONED = "data-checked:border-tone-ink data-checked:bg-tone-ink";
+
+const CONTROL_ON_LINE = {
+  radio: "self-start mt-[calc((var(--ui-type-body-leading)-var(--ui-space-16))/2)]",
+  box: "self-start mt-[calc((var(--ui-type-body-leading)-var(--spacing-select-box))/2)]",
 } as const;
 
 const PILL_MARK =
@@ -106,7 +110,10 @@ const ROWS_ROW = "ui-choice-card flex flex-col gap-2 px-settings-row-inline py-s
 
 const ROWS_ROW_COMPACT = "ui-choice-card flex flex-col gap-2 px-settings-row-inline py-row-inset";
 
-const ROWS_BODY_INSET = "ps-[calc(var(--ui-space-16)+var(--ui-space-12))]";
+const ROWS_BODY_INSET = {
+  radio: "ps-[calc(var(--ui-space-16)+var(--ui-space-12))]",
+  box: "ps-[calc(var(--spacing-select-box)+var(--ui-space-12))]",
+} as const;
 
 const CARD_RING = {
   rest: "[box-shadow:inset_0_0_0_1px_var(--ui-color-border)]",
@@ -312,16 +319,13 @@ function ChoiceControl({
   return (
     <span
       className={cn(
-        CONTROL,
-        radio ? "rounded-[50%]" : CHOICE_BOX_CORNER,
-        inCard
-          ? "mt-0 self-center [:disabled>&]:opacity-disabled"
-          : "self-start mt-[calc((var(--ui-type-body-leading)-var(--ui-space-16))/2)]",
-        !checked && "border-muted-foreground",
-        checked && (toned ? CONTROL_TONE_FILL : CONTROL_ACCENT_FILL),
-        (checked || !radio) && CONTROL_MARK[control],
-        checked && CONTROL_INK[control][toned ? "toned" : "accent"],
+        "ui-choice-control",
+        radio ? RADIO : BOX,
+        inCard ? "mt-0 self-center [:disabled>&]:opacity-disabled" : CONTROL_ON_LINE[control],
+        radio && RADIO_STATE[checked ? (toned ? "toned" : "accent") : "rest"],
+        !radio && toned && BOX_TONED,
       )}
+      data-checked={checked ? "" : undefined}
       data-control={control}
       aria-hidden="true"
     >
@@ -478,7 +482,12 @@ function ChoiceRow({
         )}
       </div>
       {option.below === undefined || option.below === null ? null : (
-        <div className={cn("ui-choice-card-body flex flex-col gap-1.5", rows && ROWS_BODY_INSET)}>
+        <div
+          className={cn(
+            "ui-choice-card-body flex flex-col gap-1.5",
+            rows && ROWS_BODY_INSET[radio ? "radio" : "box"],
+          )}
+        >
           {option.below}
         </div>
       )}

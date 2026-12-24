@@ -115,7 +115,7 @@ const CONTENT_TEXT = {
   text: ["toolbar-title", "shortcut"],
   "font-weight": ["toolbar-title"],
   leading: ["reading"],
-  spacing: ["glyph", "glyph-inset", "working-mark", "inline-ref-mark"],
+  spacing: ["check-mark", "select-box", "glyph", "glyph-inset", "working-mark", "inline-ref-mark"],
   radius: ["text-link"],
   shadow: ["inline-ref-wash"],
 } as const;
@@ -491,6 +491,7 @@ const merge = extendTailwindMerge({
         "menu",
         "tooltip",
         "switch-thumb",
+        "check",
         ...FEEDBACK_DISPLAY.shadow,
         ...CONTENT_TEXT.shadow,
         ...PANEL_WINDOW.shadow,

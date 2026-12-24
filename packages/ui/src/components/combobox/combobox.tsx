@@ -23,7 +23,7 @@ import {
 import { ANNOUNCE, useAnnounce } from "../announcer/announcer.js";
 import { BUTTON_LIGHT, BUTTON_SIZE } from "../button/button.js";
 import { CheckMark } from "../choice-list/check-mark.js";
-import { CHOICE_BOX_CORNER } from "../choice-list/choice-box.js";
+import { CHOICE_BOX } from "../choice-list/choice-box.js";
 import { MoreButton } from "../more-button/more-button.js";
 import { OneLine } from "../one-line/one-line.js";
 import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
@@ -98,13 +98,8 @@ export type ComboboxOptionEngineProps = Omit<
 function OptionCheckbox({ checked }: { checked: boolean }): React.JSX.Element {
   return (
     <span
-      className={cn(
-        CHOICE_BOX_CORNER,
-        "ui-combobox-option-checkbox grid size-[14px] shrink-0 place-content-center border",
-        checked
-          ? "border-accent-fill bg-accent-fill text-on-accent"
-          : "border-control-edge bg-field",
-      )}
+      className={cn("ui-combobox-option-checkbox", CHOICE_BOX)}
+      data-checked={checked ? "" : undefined}
       aria-hidden="true"
     >
       <CheckMark data-checked={checked ? "" : undefined} />

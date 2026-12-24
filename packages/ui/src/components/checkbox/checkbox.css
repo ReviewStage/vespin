@@ -4,7 +4,7 @@
   }
 
   .ui-checkbox[data-disabled="true"] {
-    color: var(--ui-color-text-muted);
+    opacity: var(--ui-disabled-opacity);
   }
 
   @media (pointer: coarse) {

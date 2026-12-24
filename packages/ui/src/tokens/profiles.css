@@ -13,6 +13,9 @@
   --ui-control-radius: var(--ui-radius-10);
   --ui-control-icon: var(--ui-icon-16);
   --ui-touch-target: 44px;
+  --ui-check-size: var(--ui-space-16);
+  --ui-check-mark-size: var(--ui-space-16);
+  --ui-check-radius: 5px;
   --ui-pane-bar-height: calc(var(--ui-control-height) + 2 * var(--ui-tight-gap) + 1px);
   --ui-title-floor: calc(10 * var(--ui-space-12));
   --ui-control-inset: var(--ui-space-12);
@@ -230,6 +233,9 @@
   --ui-control-radius: var(--ui-radius-10);
   --ui-control-icon: var(--ui-icon-16);
   --ui-touch-target: 44px;
+  --ui-check-size: var(--ui-space-16);
+  --ui-check-mark-size: var(--ui-space-16);
+  --ui-check-radius: 5px;
   --ui-pane-bar-height: calc(var(--ui-control-height) + 2 * var(--ui-tight-gap) + 1px);
   --ui-title-floor: calc(10 * var(--ui-space-12));
   --ui-control-inset: var(--ui-space-16);
@@ -436,6 +442,14 @@
   --ui-z-dialog: 30;
   --ui-z-toast: 31;
   --ui-z-tooltip: 32;
+}
+
+@media (pointer: coarse) {
+  [data-ui-profile] {
+    --ui-check-size: var(--ui-space-20);
+    --ui-check-mark-size: 18px;
+    --ui-check-radius: 5.5px;
+  }
 }
 
 @media not all and (pointer: coarse) {
