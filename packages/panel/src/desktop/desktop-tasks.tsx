@@ -98,6 +98,7 @@ import {
 import { useDescriptionEdit, useDescriptionRetry } from "../tasks/description-doors.js";
 import { useDescriptionOutlineDoor } from "../tasks/description-outline.js";
 import { editAgentsOf, useEditAgents } from "../tasks/edit-ref.js";
+import type { FeedTasks } from "../tasks/inbox-feed.js";
 import { keyedItem } from "../tasks/inbox-model.js";
 import { MediaCommentsProvider } from "../tasks/media-comments-context.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
@@ -119,7 +120,7 @@ import { useInboxWaitingTasks } from "../tasks/use-inbox-slices.js";
 import type { MainTab } from "../tasks/use-main-tabs.js";
 import { OpenAddressesHere, openPullRequestsHere, useOpenPlace } from "../tasks/use-open-link.js";
 import { usePins } from "../tasks/use-pin-writes.js";
-import type { SidePanelTab } from "../tasks/use-side-panel.js";
+import type { SidePanelControl, SidePanelTab } from "../tasks/use-side-panel.js";
 import { useTaskInbox } from "../tasks/use-task-inbox.js";
 import { type TaskLooks, useMarkedUnread } from "../tasks/use-task-looks.js";
 import { useTaskRelationWrites } from "../tasks/use-task-relation-writes.js";
@@ -159,6 +160,7 @@ import {
   phoneFindGroups,
   type TaskHeadBack,
 } from "./phone-head.js";
+import type { RelatedTasksControl } from "./related-tasks.js";
 import { SHELL_MARK, useShellMark } from "./shell-marks.js";
 import {
   listedAgentOf,
@@ -445,7 +447,7 @@ function OpenedTaskMembers({
   tasks,
   children,
 }: {
-  tasks: TasksControl;
+  tasks: Pick<TasksControl, "region" | "activeTaskId" | "typedNames" | "workspaces" | "me">;
   children: ReactNode;
 }): React.JSX.Element {
   const opened = openedOf(tasks.region, useNamedTask(tasks.activeTaskId, tasks.typedNames));
@@ -457,13 +459,43 @@ function OpenedTaskMembers({
   );
 }
 
+type DescriptionTasks = FeedTasks &
+  RelatedTasksControl &
+  Pick<
+    TasksControl,
+    | "activeTaskId"
+    | "agentThreads"
+    | "agentsCarried"
+    | "commentReveal"
+    | "history"
+    | "inboxShown"
+    | "mainTabs"
+    | "onCloseMenu"
+    | "onCommentRevealed"
+    | "onDraftName"
+    | "onLeaveTask"
+    | "onSectionRevealed"
+    | "onSelect"
+    | "onShowInbox"
+    | "onThreadsLeft"
+    | "onThreadsShown"
+    | "openMenu"
+    | "placeLeave"
+    | "sectionReveal"
+    | "sidePanel"
+    | "tabKeys"
+    | "takeTabKeys"
+    | "taskOnScreen"
+    | "unreadTabs"
+  >;
+
 function DescriptionDocument({
   tasks,
   looks,
   room,
   away,
 }: {
-  tasks: TasksControl;
+  tasks: DescriptionTasks;
   looks: TaskLooks;
   room: ShellRoom;
   away: TaskHeadBack;
@@ -1578,20 +1610,20 @@ function DescriptionDocument({
 }
 
 function TaskOpening({
-  tasks,
+  sidePanel,
+  onGoHome,
   room = SHELL_ROOM.WIDE,
   away,
 }: {
-  tasks: TasksControl;
+  sidePanel: SidePanelControl;
+  onGoHome: () => void;
   room?: ShellRoom;
   away?: TaskHeadBack | undefined;
 }): React.JSX.Element {
-  const drawing = useSidePanelDrawing(tasks.sidePanel);
+  const drawing = useSidePanelDrawing(sidePanel);
 
   const phoneAway =
-    room === SHELL_ROOM.NARROW
-      ? (away ?? { label: HOME_BACK, onPress: tasks.onGoHome })
-      : undefined;
+    room === SHELL_ROOM.NARROW ? (away ?? { label: HOME_BACK, onPress: onGoHome }) : undefined;
 
   return (
     <TaskPageSkeleton
@@ -1638,7 +1670,12 @@ export const DesktopTasks = memo(function DesktopTasks({
   return (
     <PlaceholderScope surfaces={TASK_PAGE_SURFACES}>
       {tasks.page === TASKS_PAGE.HOME ? (
-        <TaskOpening tasks={tasks} room={room} away={away} />
+        <TaskOpening
+          sidePanel={tasks.sidePanel}
+          onGoHome={tasks.onGoHome}
+          room={room}
+          away={away}
+        />
       ) : (
         <SkillFiles
           source={tasks.agents.readSkills}

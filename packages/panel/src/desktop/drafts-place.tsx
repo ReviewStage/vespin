@@ -318,7 +318,7 @@ function SentList({
   tasks,
 }: {
   listed: readonly SentRow[];
-  tasks: TasksControl;
+  tasks: Pick<TasksControl, "onOpenThread" | "agentView" | "onRevealMessage">;
 }): React.JSX.Element {
   const openPlace = useOpenPlace();
   const { agents } = useTaskListCollections();

@@ -20,18 +20,17 @@ import {
 import type { DeckSettled } from "./deck-sent.js";
 import { useInboxResolver } from "./inbox-close.js";
 import { type DeckDoneDoors, finishDeckCard, sendDeckCard } from "./inbox-deck-done.js";
-import { type CardDoors, useFeedActs, type ViewedThread } from "./inbox-feed.js";
+import { type CardDoors, type FeedTasks, useFeedActs, type ViewedThread } from "./inbox-feed.js";
 import { cardsHeld } from "./inbox-zero.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
 import type { InboxReadMarks } from "./use-inbox-read-marks.js";
-import type { TasksControl } from "./use-tasks-tab.js";
 
 export type InboxDeckCard = DeckCard<InboxAnyHolder, InboxRow>;
 
 export interface InboxDeckHostProps {
   readonly groups: readonly InboxGroup<InboxAnyHolder>[];
-  readonly tasks: TasksControl;
+  readonly tasks: FeedTasks;
   readonly agents: AgentsControl;
   readonly marks: InboxReadMarks;
   readonly shown: boolean;

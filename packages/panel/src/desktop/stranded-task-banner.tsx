@@ -11,7 +11,7 @@ interface StrandedTaskNotice {
 }
 
 export function useStrandedTaskBanner(
-  tasks: TasksControl,
+  tasks: Pick<TasksControl, "shown" | "me" | "workspaces" | "moveTask">,
   task: TaskSummary | undefined,
 ): StrandedTaskNotice {
   const moving = useMoveTaskDialog(tasks, task);

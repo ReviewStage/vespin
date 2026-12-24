@@ -693,7 +693,10 @@ function useOwnAgentRouted(): string | undefined {
     .agentId;
 }
 
-function pooledTask(tasks: TasksControl, routed: boolean): string | undefined {
+function pooledTask(
+  tasks: Pick<TasksControl, "page" | "activeTaskId">,
+  routed: boolean,
+): string | undefined {
   return routed && tasks.page === TASKS_PAGE.TASK ? tasks.activeTaskId : undefined;
 }
 

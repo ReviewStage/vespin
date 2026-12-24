@@ -24,7 +24,7 @@ export interface OwnAgentPlace {
 }
 
 export function useOwnAgentPlace(
-  tasks: TasksControl,
+  tasks: Pick<TasksControl, "workspaces" | "typedNames" | "onShowMention">,
   agent: ListedAgent,
   models: AgentsControl["models"],
   onOpenFile: MentionDoors["onOpenFile"],

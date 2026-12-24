@@ -46,10 +46,9 @@ import {
   type TaskRelationWrites,
   useTaskRelationWrites,
 } from "../tasks/use-task-relation-writes.js";
-import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import type { MenuEntry } from "./action-menu.js";
 import type { QuickAdd } from "./quick-add.js";
-import { type RelatedTaskRow, RelatedTasks } from "./related-tasks.js";
+import { type RelatedTaskRow, RelatedTasks, type RelatedTasksControl } from "./related-tasks.js";
 import { chipSubmenu } from "./standing-submenus.js";
 
 const GROUP_WORDS = {
@@ -265,7 +264,7 @@ export function OverviewRelations({
   onOpenTask,
 }: {
   task: Task;
-  tasks: TasksControl;
+  tasks: RelatedTasksControl;
   door: TaskRelationDoor;
   quick: QuickAdd;
   room: DescriptionRoom;

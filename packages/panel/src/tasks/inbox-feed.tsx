@@ -687,7 +687,7 @@ function useNewLine(key: string, ready: boolean, thread: NewLineThread) {
   };
 }
 
-function useItemPlace(holder: InboxAnyHolder, tasks: TasksControl): string {
+function useItemPlace(holder: InboxAnyHolder, tasks: Pick<TasksControl, "typedNames">): string {
   const task = useNamedTask(holderTask(holder)?.id, tasks.typedNames);
 
   return task?.name ?? holderName(holder);
@@ -829,8 +829,22 @@ function newerItem(
   return other.updatedAt > one.updatedAt ? other : one;
 }
 
+export type FeedTasks = Pick<
+  TasksControl,
+  | "agentView"
+  | "me"
+  | "onOpenThread"
+  | "onShowAgent"
+  | "onShowMention"
+  | "onShowTask"
+  | "shown"
+  | "typedNames"
+  | "workspace"
+  | "workspaces"
+>;
+
 export interface CardDoors {
-  readonly tasks: TasksControl;
+  readonly tasks: FeedTasks;
   readonly agents: AgentsControl;
   readonly acts: FeedActs;
   readonly resolve: InboxResolver;
@@ -1025,7 +1039,7 @@ export function FeedThreadsProvider({
 }: {
   readerId: string | undefined;
   agents: AgentsControl;
-  tasks: TasksControl;
+  tasks: Pick<TasksControl, "typedNames" | "workspace" | "workspaces" | "onShowMention">;
   onOpenFile?: SharedOpenFile | undefined;
   children: ReactNode;
 }): React.JSX.Element {
@@ -1077,7 +1091,7 @@ interface TaskThreadProps {
   row: InboxRow;
   unread: boolean;
   whole: InboxItem | undefined;
-  tasks: TasksControl;
+  tasks: FeedTasks;
   agents: AgentsControl;
   marks: InboxReadMarks;
   allReplies: boolean;
@@ -1698,7 +1712,7 @@ export function InboxThreadTab({
   groups: readonly InboxGroup<InboxAnyHolder>[];
   whole: ReadonlyMap<string, InboxItem>;
   unread: boolean;
-  tasks: TasksControl;
+  tasks: FeedTasks;
   agents: AgentsControl;
   marks: InboxReadMarks;
 }): React.JSX.Element {
@@ -1872,7 +1886,7 @@ interface ManagerAsksRead {
 
 function useManagerAsks(
   managerId: string,
-  tasks: TasksControl,
+  tasks: Pick<TasksControl, "me" | "workspace" | "shown">,
   agents: AgentsControl,
 ): ManagerAsksRead {
   const readerId = tasks.me;
@@ -1923,7 +1937,7 @@ export function FeedManagerThreadTab({
   opened,
 }: {
   tab: ThreadStripTab;
-  tasks: TasksControl;
+  tasks: FeedTasks;
   agents: AgentsControl;
   opened?: ThreadOpening | undefined;
 }): React.JSX.Element | null {
@@ -3214,7 +3228,7 @@ function useFeedTriage({
 }
 
 export interface InboxFeedProps {
-  tasks: TasksControl;
+  tasks: FeedTasks;
   agents: AgentsControl;
   groups: readonly InboxGroup<InboxAnyHolder>[];
   whole: ReadonlyMap<string, InboxItem>;
@@ -3985,7 +3999,7 @@ export function ManagerInboxFeed({
   onFeedKeys,
   head,
 }: {
-  tasks: TasksControl;
+  tasks: FeedTasks;
   agents: AgentsControl;
   focus?: string | undefined;
   keysAside: boolean;
@@ -4037,7 +4051,7 @@ export function PinnedThreadCards({
   scroller,
   shown,
 }: {
-  tasks: TasksControl;
+  tasks: FeedTasks;
   agents: AgentsControl;
   inbox: Pick<HeldTaskInboxControl, "board">;
   holder: InboxAnyHolder;
@@ -4173,7 +4187,7 @@ export function ThreadDoneKey({
   root,
   keys,
 }: {
-  tasks: TasksControl;
+  tasks: FeedTasks;
   agents: AgentsControl;
   inbox: Pick<HeldTaskInboxControl, "board">;
   holder: InboxAnyHolder;
@@ -4205,7 +4219,7 @@ export function FeedThreadDoneKey({
   tab,
   keys,
 }: {
-  tasks: TasksControl;
+  tasks: FeedTasks;
   agents: AgentsControl;
   groups: readonly InboxGroup<InboxAnyHolder>[];
   workspaceId: string | undefined;
@@ -4239,7 +4253,7 @@ function GroupsDoneKey({
   holds,
   keys,
 }: {
-  tasks: TasksControl;
+  tasks: FeedTasks;
   agents: AgentsControl;
   groups: readonly InboxGroup<InboxAnyHolder>[];
   managerId: string | undefined;
