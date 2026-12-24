@@ -23,6 +23,7 @@ import {
   FAILED_STATUS,
   failed,
   failureWords,
+  imageDownloading,
   namedOutcome,
 } from "./runner-failure.js";
 import { holdingRunner } from "./runner-lease.js";
@@ -137,6 +138,7 @@ export const bootSession = (ctx: RunnerContext, conversationId: string) =>
         CODER.RUNNER_LEASE.SEND_WAIT,
       ).pipe(
         Effect.as(layout.linesRead ? MACHINE_UP.READY : MACHINE_UP.AWAITS_HOST),
+        Effect.catchIf(imageDownloading, () => Effect.succeed(MACHINE_UP.AWAITS_IMAGE)),
         Effect.catch((failure) =>
           Effect.as(
             agentFailureSaid(

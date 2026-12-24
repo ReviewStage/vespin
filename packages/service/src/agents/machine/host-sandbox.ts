@@ -131,6 +131,7 @@ const SAID = {
   OFFLINE: "the machine is offline",
   NO_ANSWER: "the machine did not answer in time",
   NOT_YET: "the machine cannot do this yet",
+  IMAGE_DOWNLOADING: "the machine is still downloading the agent image",
   FAILED: "the machine could not do it",
   AMISS: "the machine answered amiss",
   STORE: "the host sandboxes could not be read",
@@ -561,6 +562,14 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
         if (read.outcome === SANDBOX_OUTCOME.MISSING) return yield* new SandboxGone({ call });
 
         if (read.outcome === SANDBOX_OUTCOME.FAILED) {
+          if (read.code === SANDBOX_FAILURE_CODE.IMAGE_DOWNLOADING) {
+            return yield* new SandboxUnavailable({
+              call,
+              detail: SAID.IMAGE_DOWNLOADING,
+              imageDownloading: true,
+            });
+          }
+
           const delay = RESUME_SETTLE.DELAYS[attempt];
 
           if (

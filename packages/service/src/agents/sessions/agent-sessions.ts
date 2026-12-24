@@ -126,6 +126,7 @@ export interface SessionMessage<Turn extends SessionTurn = SessionTurn> {
 export const MACHINE_UP = {
   READY: "ready",
   AWAITS_HOST: "awaits-host",
+  AWAITS_IMAGE: "awaits-image",
 } as const;
 
 export type MachineUp = (typeof MACHINE_UP)[keyof typeof MACHINE_UP];

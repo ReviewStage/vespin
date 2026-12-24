@@ -1,4 +1,5 @@
 import { RUNNER_EXIT } from "@repo/agent-runner/protocol";
+import type { StoreFailure } from "@repo/database/core/query";
 import {
   type LapsedTurnEnd,
   type LostTurnEnd,
@@ -45,7 +46,7 @@ import {
   unendedPersistentTurnSandboxes,
 } from "@repo/database/models/turn-state";
 import { storeWriter } from "@repo/database/models/writer";
-import { BOOT_FAILURE } from "@repo/features/agent-boot";
+import { BOOT_FAILURE, BOOT_STEP } from "@repo/features/agent-boot";
 import { AGENT_MACHINE, DEVICE_LEASE } from "@repo/features/agent-wire";
 import { redactCredentials } from "@repo/features/credential-redaction";
 import { causeKind } from "@repo/runtime/effect";
@@ -568,6 +569,19 @@ export type BootFailureReport = (
   boot: FailedBoot,
 ) => Effect.Effect<void, never, DueCheckServices>;
 
+export type ImageAskedAgain = (
+  agent: Agent,
+  attempt: number,
+) => Effect.Effect<boolean, StoreFailure, DueCheckServices>;
+
+const lapsedImageAskedAgain = (boot: AgentBootRow, askedAgain: ImageAskedAgain) =>
+  Effect.gen(function* () {
+    if (boot.step !== BOOT_STEP.IMAGE) return false;
+    const agent = yield* agentOfBoot(boot.agentId);
+
+    return Option.isSome(agent) && (yield* askedAgain(agent.value, boot.attempt));
+  });
+
 const failedLapsedBoot = (boot: AgentBootRow, now: Date, reported: BootFailureReport) =>
   Effect.gen(function* () {
     const agent = yield* agentOfBoot(boot.agentId);
@@ -653,12 +667,17 @@ export const turnDeadlineChecks: DueCheckHandler = {
   overdue: (now, graceMs, limit) => overdueTurnDeadlines(new Date(now - graceMs), limit),
 };
 
-export const agentBootChecks = (reported: BootFailureReport): DueCheckHandler => ({
+export const agentBootChecks = (
+  reported: BootFailureReport,
+  askedAgain: ImageAskedAgain,
+): DueCheckHandler => ({
   handle: (agentId) =>
     Effect.gen(function* () {
       const before = yield* bootStanding(agentId);
 
       if ("answer" in before) return before.answer;
+
+      if (yield* lapsedImageAskedAgain(before.lapsed, askedAgain)) return DUE_CHECK_ACTED;
 
       if (yield* failedLapsedBoot(before.lapsed, new Date(before.now), reported)) {
         return DUE_CHECK_ACTED;

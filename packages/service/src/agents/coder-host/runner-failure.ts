@@ -160,6 +160,10 @@ export function launchRetriesFor(
     : TURN_DELIVERY.LAUNCH_RETRIES_FOR;
 }
 
+export function imageDownloading(failure: { readonly _tag: string }): boolean {
+  return failure instanceof SandboxUnavailable && failure.imageDownloading === true;
+}
+
 export function sandboxEnding(failure: { readonly _tag: string }): boolean {
   return Predicate.isTagged(failure, "SandboxEnding");
 }
