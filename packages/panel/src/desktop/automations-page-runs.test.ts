@@ -9,11 +9,13 @@ import {
 } from "@repo/features/agent-wire";
 import { AUTOMATION_CALL_FAILURE } from "@repo/features/automation-view";
 import {
+  AUTOMATION_ACTION,
   AUTOMATION_FIRING,
   AUTOMATION_RUN_STATUS,
   AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
+import { SETUP_PROPOSAL_KIND } from "@repo/features/setup-proposal-wire";
 import { SLACK_TRIGGER_EVENT, TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act } from "react";
@@ -81,6 +83,32 @@ test("a webhook made in the window shows its secret once, with Copy kept out of 
   assert.equal(copyFieldValue(page, "secret"), undefined);
   assert.ok(!(page.ownerDocument.body.innerHTML ?? "").includes(MADE_SECRET), "it is gone");
   assert.ok(button("New secret"), "a new secret is the only way to another");
+});
+
+test("a proposal made into a webhook shows its secret once it is created", async () => {
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.LIST });
+  await settle();
+
+  act(() =>
+    world.editProposal?.("proposal-1", {
+      kind: SETUP_PROPOSAL_KIND.AUTOMATION,
+      runsOn: null,
+      request: {
+        name: "Fix Sentry alerts",
+        trigger: SWEEP.trigger,
+        action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Fix the error the alert names." },
+      },
+    }),
+  );
+  await settle();
+  pick(page, "Type", "Webhook");
+  act(() => button("Create automation").click());
+  await settle();
+
+  expect(world.creates).toMatchObject([
+    { proposal: "proposal-1", trigger: { kind: AUTOMATION_TRIGGER.WEBHOOK } },
+  ]);
+  expect(copyFieldValue(page, "secret")?.textContent).toBe(MADE_SECRET);
 });
 
 test("a shown secret is let go of once the automation is saved as anything but a webhook", async () => {
