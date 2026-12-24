@@ -90,13 +90,13 @@ type RemovableChipProps = ChipFace & {
 export type ChipProps = ButtonChipProps | LinkChipProps | RemovableChipProps;
 
 const CHIP_BASE =
-  "ui-chip group/chip m-0 inline-flex items-center border font-body no-underline whitespace-nowrap transition-[background-color,border-color,color] duration-(--ui-duration-hover) ease-plain";
+  "ui-chip group/chip m-0 inline-flex items-center border font-body no-underline whitespace-nowrap transition-[background-color,color] duration-(--ui-duration-hover) ease-plain";
 
 const LOOK_FACE = {
   [CHIP_LOOK.TOOLBAR]:
     "border-transparent bg-transparent text-body-foreground hover:not-disabled:not-aria-disabled:bg-fill-selected hover:not-disabled:not-aria-disabled:text-foreground aria-expanded:bg-fill-selected aria-expanded:text-foreground active:not-disabled:not-aria-disabled:bg-fill-pressed",
   [CHIP_LOOK.FIELD]:
-    "border-border bg-chip-field text-foreground shadow-chip-field [--ui-focus-ring-offset:var(--ui-space-2)] hover:not-disabled:not-aria-disabled:border-border-strong aria-expanded:not-disabled:not-aria-disabled:border-chip-field-open aria-invalid:border-destructive aria-invalid:bg-destructive/4 disabled:shadow-none aria-disabled:shadow-none",
+    "border-border bg-transparent text-foreground hover:not-disabled:not-aria-disabled:bg-fill-selected aria-expanded:bg-fill-selected active:not-disabled:not-aria-disabled:bg-fill-pressed",
   [CHIP_LOOK.PILL]:
     "border-chip-edge bg-chip text-foreground hover:not-disabled:not-aria-disabled:bg-chip-hover aria-expanded:bg-chip-hover",
   [CHIP_LOOK.FILTER]:
@@ -130,7 +130,7 @@ const LOOK_CORNER = {
 
 const LOOK_INSET = {
   [CHIP_LOOK.TOOLBAR]: "px-chip-inset",
-  [CHIP_LOOK.FIELD]: "ps-control-inset pe-chip-field-end",
+  [CHIP_LOOK.FIELD]: "ps-control-inset pe-chip-inset",
   [CHIP_LOOK.PILL]: "ps-chip-inset pe-chip-inset-wide",
   [CHIP_LOOK.FILTER]: "px-chip-inset-wide",
   [CHIP_LOOK.REACTION]: "px-chip-inset-wide",
@@ -198,14 +198,8 @@ function chipClasses(
     WIDTH_BOX[width],
     compact
       ? "h-chip-compact gap-icon-gap-compact text-caption leading-caption"
-      : `h-control text-label ${removable ? "gap-chip-tight" : look === CHIP_LOOK.FIELD ? "gap-icon-gap" : "gap-icon-gap-regular"}`,
-    !compact
-      ? look === CHIP_LOOK.FIELD
-        ? "font-text"
-        : "font-label"
-      : look === CHIP_LOOK.PILL
-        ? "font-tag"
-        : "font-caption",
+      : `h-control text-label ${removable ? "gap-chip-tight" : "gap-icon-gap-regular"}`,
+    !compact ? "font-label" : look === CHIP_LOOK.PILL ? "font-tag" : "font-caption",
     iconOnly ? `flex-none ${compact ? "w-chip-compact" : "w-control"}` : "flex-initial",
     busy ? "cursor-progress" : removable ? "cursor-default" : "cursor-press",
     "max-w-full",
@@ -225,9 +219,7 @@ function faceClasses(
     smallGlyphs
       ? "[&>:is(svg,img)]:size-chip-chevron [&>.ui-status-glyph>svg]:size-chip-chevron"
       : "[&>:is(svg,img)]:size-control-icon [&>.ui-status-glyph>svg]:size-control-icon",
-    look === CHIP_LOOK.FIELD && !iconOnly
-      ? "flex-1 [&>svg.settings-chevron]:me-ui-2 [&>svg.settings-chevron]:ms-auto [&>svg.settings-chevron]:transition-transform [&>svg.settings-chevron]:duration-(--ui-duration-pane) [&>svg.settings-chevron]:ease-glide group-aria-expanded/chip:[&>svg.settings-chevron]:rotate-180"
-      : "flex-initial",
+    look === CHIP_LOOK.FIELD && !iconOnly ? "flex-1 [&>.settings-chevron]:ml-auto" : "flex-initial",
     iconOnly ? "[&>.settings-chevron]:hidden" : "",
     busy ? "" : "group-disabled/chip:opacity-disabled group-aria-disabled/chip:opacity-disabled",
   ]

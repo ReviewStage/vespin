@@ -151,6 +151,7 @@ import { SEARCH_MATCHES_EXAMPLE } from "./examples/search-matches";
 import { SEARCHABLE_MENU_EXAMPLE } from "./examples/searchable-menu";
 import { SECRET_FIELDS_EXAMPLE } from "./examples/secret-fields";
 import { SELECTION_EXAMPLE } from "./examples/selection";
+import { SELECTS_EXAMPLE } from "./examples/selects";
 import { SETTINGS_DIALOG_EXAMPLE } from "./examples/settings-dialog";
 import { SETTINGS_ORDERED_ROWS_EXAMPLE } from "./examples/settings-ordered-rows";
 import { SETTINGS_PAGE_EXAMPLE } from "./examples/settings-page";
@@ -221,6 +222,7 @@ export const EXAMPLES: readonly Example[] = [
   CALENDAR_EXAMPLE,
   DATE_RANGE_PICKER_EXAMPLE,
   CALL_CONTROLS_EXAMPLE,
+  SELECTS_EXAMPLE,
   SHARE_PICKER_EXAMPLE,
   LENGTH_COUNTERS_EXAMPLE,
   CARDS_EXAMPLE,

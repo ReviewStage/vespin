@@ -204,7 +204,7 @@ const MENU =
 const FOOT = "ui-searchable-menu-foot block flex-none border-t border-border p-menu-inset";
 
 const NOTE =
-  "ui-searchable-menu-note mx-menu-inset px-menu-row-inset pt-ui-4 pb-0 [.ui-searchable-menu-submenu>&]:pb-row-inset";
+  "ui-searchable-menu-note mx-menu-inset px-row-inset pt-ui-4 pb-0 [.ui-searchable-menu-submenu>&]:pb-row-inset";
 
 const LEAD =
   "ui-searchable-menu-lead flex flex-none flex-col gap-block-gap border-b border-border p-card-inset-snug text-caption";
@@ -213,11 +213,11 @@ const LAST_LINE =
   "ui-searchable-menu-last-line block flex-none border-t border-border p-menu-inset";
 
 const LAST_LINE_BODY =
-  "ui-searchable-menu-last-line-body flex items-center justify-between gap-ui-8 px-menu-row-inset";
+  "ui-searchable-menu-last-line-body flex items-center justify-between gap-ui-8 px-row-inset";
 
 const LAST_LINE_END = "ui-searchable-menu-last-line-end flex-none whitespace-nowrap";
 
-const LAST_LINE_BELOW = "ui-searchable-menu-last-line-below px-menu-row-inset pt-ui-6 pb-ui-4";
+const LAST_LINE_BELOW = "ui-searchable-menu-last-line-below px-row-inset pt-ui-6 pb-ui-4";
 
 const LAST_LINE_WORDS =
   "ui-searchable-menu-last-line-words flex min-w-0 items-center gap-icon-gap text-muted-foreground";
@@ -817,9 +817,6 @@ export function SearchableMenu(
     active: steered,
     count: open === undefined ? matches.length + foot.length : open.rows.length,
     skipped: open === undefined ? blocked : (index) => open.rows[index]?.disabled !== undefined,
-    words: searching
-      ? undefined
-      : (index) => (open === undefined ? rowAt(index).row : open.rows[index])?.label,
     controls: controlled.join(" "),
     activeId: subActive ?? listActive ?? footActive,
     onActiveChange: (index) => {
@@ -850,7 +847,7 @@ export function SearchableMenu(
   const onKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.target === field.current || event.target === list.current) return;
 
-    if (event.key === "Enter" || event.key === " ") return;
+    if (event.key === "Enter") return;
     keys.onKeyDown(event);
   };
 

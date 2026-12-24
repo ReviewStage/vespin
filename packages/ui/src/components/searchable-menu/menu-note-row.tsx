@@ -7,7 +7,7 @@ export type MenuNoteRowEnd =
   | { readonly words: string };
 
 const ROW =
-  "ui-menu-note-row -mx-list-inset flex min-h-menu-row min-w-0 items-center gap-icon-gap self-stretch px-menu-row-inset text-start text-body whitespace-nowrap text-foreground";
+  "ui-menu-note-row -mx-list-inset flex min-h-menu-row min-w-0 items-center gap-icon-gap self-stretch px-row-inset text-start text-body whitespace-nowrap text-foreground";
 
 const END = "ui-menu-note-row-end ml-auto flex min-w-0 flex-[0_1000_auto] items-center";
 

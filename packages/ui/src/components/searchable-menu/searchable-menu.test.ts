@@ -480,61 +480,6 @@ test("a list too short to search holds focus, names its highlight, and reads the
   assert.deepEqual(asked.said, ["pick haiku"]);
 });
 
-test("in a list too short to search, typing the start of a row's name moves to it", () => {
-  const asked = mount({ rows: THEME_ROWS });
-  press({ key: "t" });
-  const first = announced();
-  press({ key: "t" });
-  const again = announced();
-  press({ key: "c" });
-  const unmatched = announced();
-
-  assert.equal(first, "Theme");
-  assert.equal(again, "Themed tints", "the same letter again goes on to the next row it begins");
-  assert.equal(unmatched, "Themed tints", "letters no row begins with move nothing");
-  assert.deepEqual(asked.said, []);
-});
-
-test("in a list too short to search, Space picks the highlighted row, unless a name typed so far goes on with it", () => {
-  const asked = mount({ rows: THEME_ROWS });
-
-  for (const key of "color ") press({ key });
-  const within = [...asked.said];
-  press({ key: "ArrowDown" });
-
-  for (const key of "them ") press({ key });
-
-  assert.deepEqual(within, []);
-  assert.deepEqual(asked.said, ["pick tinted"]);
-});
-
-test("letters typed in a submenu start afresh from those typed in its menu", () => {
-  const picked: string[] = [];
-  mount({
-    rows: [
-      {
-        id: "effort",
-        label: "Effort",
-        submenu: {
-          label: "Effort",
-          rows: [
-            { id: "low", label: "Low" },
-            { id: "high", label: "High" },
-          ],
-          value: "low",
-          onPick: (id) => picked.push(id),
-        },
-      },
-    ],
-  });
-  press({ key: "e" });
-  press({ key: "ArrowRight" });
-  press({ key: "h" });
-  press({ key: "Enter" });
-
-  assert.deepEqual(picked, ["high"]);
-});
-
 function submenuIn(
   room: number,
   rowLeft: number,

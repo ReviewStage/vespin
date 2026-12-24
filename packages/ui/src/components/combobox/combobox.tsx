@@ -1,6 +1,6 @@
 import { Predicate } from "effect";
 import type { ComponentPropsWithRef, ReactNode, Ref, RefObject } from "react";
-import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef } from "react";
+import { useId, useImperativeHandle, useLayoutEffect, useRef } from "react";
 import { cn } from "../../cn.js";
 import { CheckIcon, ChevronRightIcon } from "../../icons/lucide-glyphs.js";
 import { offsetWithin } from "../../offset-within.js";
@@ -33,7 +33,6 @@ import {
   VirtualRows,
   type VirtualRowsHandle,
 } from "../virtual-rows/virtual-rows.js";
-import { COMBOBOX_LIST_SLOT, OptionHighlight } from "./option-highlight.js";
 import type { ComboboxField } from "./use-combobox-field.js";
 
 export const COMBOBOX_LIST_HEIGHT = {
@@ -122,7 +121,6 @@ export function ComboboxOptionItem({
 } & ComboboxOptionEngineProps): React.JSX.Element {
   const under = option.detailUnder === true && option.detail !== undefined;
   const more = option.more;
-  const lit = engine["aria-selected"] === true || engine["aria-selected"] === "true";
   const ended = option.opens === true || option.current === true || more !== undefined;
 
   return (
@@ -146,7 +144,6 @@ export function ComboboxOptionItem({
       )}
       style={place?.style}
     >
-      {lit && option.disabled !== true ? <OptionHighlight /> : null}
       {option.checked === undefined ? null : <OptionCheckbox checked={option.checked} />}
       {option.lead === undefined ? null : (
         <span
@@ -296,7 +293,7 @@ export function ComboboxListBox({
       {...engine}
       className={cn("ui-combobox-list", COMBOBOX_LIST)}
       style={undefined}
-      data-slot={COMBOBOX_LIST_SLOT}
+      data-slot="combobox-list"
       data-height={height}
     >
       {children}
@@ -356,7 +353,14 @@ export function ComboboxList({
     if (option !== undefined) onChoose(index, option);
   };
 
-  const showActive = () => {
+  const pointed = useRef(false);
+  useLayoutEffect(() => {
+    if (pointed.current) {
+      pointed.current = false;
+
+      return;
+    }
+
     const box = list.current;
     const row = at < 0 ? null : document.getElementById(comboboxOptionId(listId, at));
 
@@ -379,22 +383,7 @@ export function ComboboxList({
     const bottom = rowTop + row.offsetHeight - box.clientHeight;
 
     if (bottom > box.scrollTop) box.scrollTop = bottom;
-  };
-
-  const latestShowActive = useRef(showActive);
-  latestShowActive.current = showActive;
-  const pointed = useRef(false);
-  useLayoutEffect(() => {
-    if (pointed.current) pointed.current = false;
-    else latestShowActive.current();
   });
-  useEffect(() => {
-    if (list.current === null) return undefined;
-    const sized = new ResizeObserver(() => latestShowActive.current());
-    sized.observe(list.current);
-
-    return () => sized.disconnect();
-  }, []);
 
   let offset = 0;
 
@@ -418,7 +407,7 @@ export function ComboboxList({
       ref={list}
       id={listId}
       className={cn("ui-combobox-list", COMBOBOX_LIST)}
-      data-slot={COMBOBOX_LIST_SLOT}
+      data-slot="combobox-list"
       role="listbox"
       aria-label={label}
       aria-multiselectable={

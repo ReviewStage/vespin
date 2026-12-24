@@ -36,6 +36,7 @@ import {
   SETTINGS_ROW_STATE,
   SETTINGS_SKELETON_CONTROL,
   SecretField,
+  Select,
   SettingsRowMark,
   SettingsRowStateLine,
   SettingsSection,
@@ -88,7 +89,7 @@ import {
 } from "./custom-mcp-form.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
-import { Picker } from "./picker-row.js";
+import { FIELD_WIDTH } from "./picker-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
 const SAVE_CHORD: ShortcutChord = { key: SHORTCUT_KEY.ENTER };
@@ -262,7 +263,6 @@ function McpServerDialog({
   const header = form.auth === CUSTOM_MCP_AUTH.HEADER;
   const oauth = form.auth === CUSTOM_MCP_AUTH.OAUTH;
   const clientRefused = refusal?.field === CUSTOM_MCP_FIELD.CLIENT_ID;
-  const auth = CUSTOM_MCP_AUTH_OPTIONS.find((option) => option.value === form.auth);
 
   return (
     <Dialog
@@ -332,21 +332,15 @@ function McpServerDialog({
           error={fieldError(CUSTOM_MCP_FIELD.AUTH, refusal, undefined)}
         >
           {(field) => (
-            <Picker
-              label={CUSTOM_MCP_WORDS.AUTH}
-              describedBy={field["aria-describedby"]}
-              invalid={field["aria-invalid"]}
-              width={CHIP_WIDTH.FILL}
-              replayUnmasked
+            <Select
+              aria-label={CUSTOM_MCP_WORDS.AUTH}
+              aria-describedby={field["aria-describedby"]}
+              aria-invalid={field["aria-invalid"]}
+              className={FIELD_WIDTH[CHIP_WIDTH.FILL]}
               disabled={busy}
               value={form.auth}
-              valueLabel={auth?.label ?? form.auth}
-              rows={CUSTOM_MCP_AUTH_OPTIONS.map((option) => ({
-                id: option.value,
-                label: option.label,
-              }))}
-              noMatch=""
-              onPick={(id) => {
+              options={CUSTOM_MCP_AUTH_OPTIONS}
+              onChange={(id) => {
                 const picked = CUSTOM_MCP_AUTH_OPTIONS.find((option) => option.value === id);
 
                 if (picked !== undefined) change({ auth: picked.value satisfies CustomMcpAuth });
