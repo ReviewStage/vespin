@@ -2,7 +2,6 @@ import {
   dailyAutomationRuns,
   listAutomationRuns,
   listAutomationRunsBefore,
-  listAutomations,
   listWorkspaceRunsBefore,
   readAutomation,
 } from "@repo/database/models/automation-store";
@@ -30,7 +29,7 @@ import {
 } from "../http/http-effect.js";
 import { proposedRunsOn } from "../inbox/proposal-confirms.js";
 import { settleProposalAsk } from "../inbox/setup-asks.js";
-import { AUTOMATION_RUNS_HELD } from "../live/reads/automations.js";
+import { AUTOMATION_RUNS_HELD, automationsServed } from "../live/reads/automations.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import { handle } from "../orpc/handle.js";
 import {
@@ -53,18 +52,7 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
   const automations = hosted.automations.use(accountMiddleware(seams.resolveUserId));
 
   return automations.router({
-    list: handle(hostedOperations["automations.list"], function* ({ input, userId }) {
-      const listed =
-        input.taskId === undefined
-          ? yield* hostedStoreOrUnavailable(
-              listAutomations(userId, { organizationId: input.workspaceId }),
-            )
-          : [];
-
-      const summaries = yield* Effect.forEach(listed, (each) => summaryOf(userId, each));
-
-      return { automations: summaries };
-    }),
+    list: automationsServed.first,
 
     create: handle(hostedOperations["automations.create"], function* ({ input: made, userId }) {
       const runsOn =

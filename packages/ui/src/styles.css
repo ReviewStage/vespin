@@ -68,6 +68,7 @@
 @import "./components/video-player/before-after-player.css";
 @import "./components/video-player/recording-step-rail.css";
 @import "./components/video-player/video-player.css";
+@import "./components/text-field/text-field.css";
 @import "./components/time/time.css";
 @import "./components/toast/toast.css";
 @import "./components/toolbar/toolbar.css";

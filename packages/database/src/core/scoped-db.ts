@@ -5,6 +5,7 @@ import type { PgUpdateSetSource, SelectedFields } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
 import { agentTable } from "../schemas/agent.js";
 import { organization } from "../schemas/auth.js";
+import { automation } from "../schemas/automation.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
 import { deviceAgentRequest } from "../schemas/device-agent.js";
 import { inboxItem } from "../schemas/inbox.js";
@@ -13,7 +14,14 @@ import { conversations, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
 import { Database, type DatabaseClient, queryBuilder } from "./query.js";
-import { agentScope, deviceRequestScope, itemScope, taskScope, workspaceScope } from "./scope.js";
+import {
+  agentScope,
+  automationScope,
+  deviceRequestScope,
+  itemScope,
+  taskScope,
+  workspaceScope,
+} from "./scope.js";
 
 function throughTask(viewer: Viewer, on: SQL): SQL {
   return exists(
@@ -163,3 +171,15 @@ export function runAsSystem(job: string) {
       Effect.provideService(effect, Database, scopedDb(db).forSystem(job)),
     );
 }
+
+export function scopedQueries(viewer: Viewer) {
+  return {
+    selectAutomations: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      queryBuilder
+        .select(fields)
+        .from(automation)
+        .where(and(automationScope(viewer), where)),
+  };
+}
+
+export type ScopedQueries = ReturnType<typeof scopedQueries>;

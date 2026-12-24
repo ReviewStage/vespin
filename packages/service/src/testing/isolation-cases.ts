@@ -38,6 +38,13 @@ export const INPUTS_NO_SCHEMA_SAYS = new Map<
     ({ automationId }) => ({ params: { id: automationId }, body: { name: "words" } }),
   ],
   [
+    "descriptionComments.start",
+    ({ taskId, taskPageId }) => ({
+      params: { id: taskId },
+      body: { clientKey: KEY, page: { id: taskPageId, version: 1 }, words: "words" },
+    }),
+  ],
+  [
     "messages.chatEdit",
     ({ managerId, chatId }) => ({
       params: { id: managerId, message: chatId },
