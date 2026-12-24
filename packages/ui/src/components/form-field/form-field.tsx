@@ -15,7 +15,16 @@ export interface FieldControl {
   readonly "aria-required": true | undefined;
 }
 
-const OPTIONAL_MARK = "ui-field-optional ms-ui-6 text-caption font-text text-muted-foreground";
+const OPTIONAL_MARK =
+  "ui-field-optional ms-ui-2 whitespace-nowrap text-caption font-text text-muted-foreground";
+
+const REQUIRED_MARK = "ui-field-required ms-ui-2 font-text text-muted-foreground";
+
+const SWAP =
+  "grid min-w-0 grid-cols-1 *:col-start-1 *:row-start-1 *:data-[leaving=true]:hidden [&_.ui-error-line-copy]:-my-ui-4";
+
+const HINT =
+  "transition-opacity duration-(--ui-duration-quick) ease-plain data-[replaced=true]:invisible data-[replaced=true]:opacity-0";
 
 export function FormField({
   label,
@@ -23,6 +32,7 @@ export function FormField({
   description,
   error,
   optional = false,
+  requiredMark = false,
   count,
   children,
 }: {
@@ -30,6 +40,7 @@ export function FormField({
   labelHidden?: boolean | undefined;
   description?: ReactNode;
   optional?: boolean | undefined;
+  requiredMark?: boolean | undefined;
   error?: ShownError | undefined;
   count?: { readonly length: number; readonly limit: number } | undefined;
   children: (control: FieldControl) => ReactNode;
@@ -42,9 +53,7 @@ export function FormField({
   const failed = error !== undefined && said(error.words);
   const described = said(description);
 
-  const describedBy = [described ? descriptionId : undefined, failed ? errorId : undefined]
-    .filter((part) => part !== undefined)
-    .join(" ");
+  const describedBy = failed ? errorId : described ? descriptionId : undefined;
 
   const labeled = (
     <FieldLabel
@@ -53,7 +62,16 @@ export function FormField({
       htmlFor={controlId}
     >
       <span className="ui-field-words">{label}</span>
-      {optional ? <span className={OPTIONAL_MARK}>{FIELD_WORDS.OPTIONAL}</span> : null}
+      {optional ? (
+        <>
+          {" "}
+          <span className={OPTIONAL_MARK}>{FIELD_WORDS.OPTIONAL}</span>
+        </>
+      ) : requiredMark ? (
+        <span className={REQUIRED_MARK} aria-hidden>
+          *
+        </span>
+      ) : null}
     </FieldLabel>
   );
 
@@ -70,12 +88,22 @@ export function FormField({
       {children({
         id: controlId,
         labelId,
-        "aria-describedby": describedBy === "" ? undefined : describedBy,
+        "aria-describedby": describedBy,
         "aria-invalid": failed ? true : undefined,
         "aria-required": optional ? undefined : true,
       })}
-      {described ? <FieldDescription id={descriptionId}>{description}</FieldDescription> : null}
-      <ErrorLine id={errorId} error={failed ? error : undefined} />
+      <div className={described ? SWAP : "contents"}>
+        {described ? (
+          <FieldDescription
+            id={descriptionId}
+            className={HINT}
+            data-replaced={failed ? "true" : undefined}
+          >
+            {description}
+          </FieldDescription>
+        ) : null}
+        <ErrorLine id={errorId} error={failed ? error : undefined} />
+      </div>
     </Field>
   );
 }
