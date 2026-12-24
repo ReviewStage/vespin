@@ -130,6 +130,10 @@ export const BlobStore = Context.Reference<BlobStoreValues>("BlobStore", {
   defaultValue: unconfiguredStore,
 });
 
+export function isBlobStoreUnconfigured<Failure>(failure: Failure): boolean {
+  return failure instanceof BlobStoreFailure && failure.reason === BLOB_STORE_FAILURE.UNCONFIGURED;
+}
+
 export function logBlobStoreFailure(failure: BlobStoreFailure): Effect.Effect<void> {
   const line = `Blob store unavailable: ${failure.operation} ${failure.reason}`;
 

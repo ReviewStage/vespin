@@ -20,6 +20,7 @@ import { m4aBytes, mp4Padded } from "@repo/wire/testing";
 import { Effect, Layer, Option } from "effect";
 import { Base64 } from "effect/encoding";
 import { ACTION_RESULT_STATUS } from "../../core.js";
+import { BlobStore } from "../../storage/blob-store.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { CODER } from "./bounds.js";
 import { recordDescriptionEdit } from "./description-edit.js";
@@ -186,6 +187,26 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("edit_description's pictures", (
       );
 
       assert.deepEqual(answer, { status: ACTION_RESULT_STATUS.ACCEPTED, taken: 1 });
+    }),
+  );
+
+  it.effect("a picture on a server without file storage is refused with no retry offered", () =>
+    Effect.gen(function* () {
+      const { owner, taskId, agentId } = yield* openAgentTask;
+
+      const answer = yield* recordDescriptionEdit(
+        { userId: owner, taskId },
+        { agentId },
+        unparsedWire(pictureCall("shots/members.png")),
+        0,
+        sandboxWith({ "shots/members.png": SCREENSHOT }),
+      ).pipe(Effect.provideService(BlobStore, BlobStore.defaultValue()));
+
+      assert.deepEqual(answer, {
+        status: ACTION_RESULT_STATUS.REJECTED,
+        reason:
+          "Not saved: file storage is not configured on this server, so no picture or file can be added. Do not retry with pictures; save the notes without them.",
+      });
     }),
   );
 });
