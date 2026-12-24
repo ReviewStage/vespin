@@ -34,7 +34,6 @@ import {
   INBOX_NOT_READ,
   INBOX_READ_MARK,
   INBOX_SETTLED_STANDING,
-  INBOX_SHOW,
   type InboxAnyHolder,
   type InboxDecideAsk,
   type InboxListed,
@@ -176,6 +175,13 @@ import {
   useOpenThreadOnWeb,
 } from "../inbox/message-files.js";
 import { useRowLinkNames, useTitleLinkNames } from "../inbox/preview-link-names.js";
+import {
+  handThreadOrder,
+  type ThreadSteps,
+  type ThreadStepsProps,
+  threadSteps,
+  WithThreadSteps,
+} from "../inbox/thread-steps.js";
 import { useChatAskRoute, useOpeningRoute } from "../inbox/use-held-route.js";
 import {
   type InboxThreadHeld,
@@ -266,8 +272,6 @@ const PLAYED_LABEL = {
   [INBOX_MEDIA.VIDEO]: "Video",
   [INBOX_MEDIA.AUDIO]: "Sound clip",
 } as const;
-
-const handedOrders = new Map<string, readonly string[]>();
 
 const UNLISTED_AGENT = "Agent";
 
@@ -536,12 +540,6 @@ function agentLabelOf(agent: ListedAgent | undefined): {
 export function useAgentLabel(agentId: string): ReturnType<typeof agentLabelOf> {
   return agentLabelOf(useAgentRow(agentId));
 }
-
-type ThreadSteps = {
-  readonly order: readonly string[];
-  readonly previous?: string | undefined;
-  readonly next?: string | undefined;
-};
 
 type ThreadPlace =
   | { readonly inStack: true; readonly steps: ThreadSteps }
@@ -1051,7 +1049,7 @@ function ThreadDetail({
       return;
     }
 
-    handedOrders.set(id, place.steps.order);
+    handThreadOrder(id, place.steps.order);
     router.replace(inboxRoute(id));
   };
 
@@ -1456,7 +1454,7 @@ function useFeedPush(
       return;
     }
 
-    handedOrders.set(
+    handThreadOrder(
       id,
       sections
         .flatMap((section) => (section.fold?.folded === true ? [] : section.entries))
@@ -1471,29 +1469,14 @@ function useFeedPush(
   }, []);
 }
 
-function useThreadSteps(id: string): ThreadSteps {
+function ThreadStepsFromListing({ id, draw }: ThreadStepsProps) {
   const { show } = useInboxScope();
   const { whose } = useInboxWhose();
   const { pinnedFirst } = useInboxPinnedFirst();
-  const [handed] = useState(() => handedOrders.get(id));
-  const ordered = handed?.includes(id) === true;
+  const listing = useInboxListing({ show, search: "", pinnedFirst, whose });
+  const order = listing.shown.map(({ item }) => item.id);
 
-  const listing = useInboxListing({
-    show: ordered ? INBOX_SHOW.NEEDS_ME : show,
-    search: "",
-    pinnedFirst,
-    whose,
-  });
-
-  useEffect(() => {
-    handedOrders.delete(id);
-  }, [id]);
-
-  const order = ordered && handed !== undefined ? handed : listing.shown.map(({ item }) => item.id);
-
-  const at = order.indexOf(id);
-
-  return at < 0 ? { order } : { order, previous: order[at - 1], next: order[at + 1] };
+  return draw(threadSteps(id, order));
 }
 
 function useInboxHeld(agent?: string): InboxHeld {
@@ -1619,7 +1602,6 @@ export function InboxThreadScreen() {
   const { id } = params;
   const fromList = params[OPENED_FROM.PARAM] === OPENED_FROM.LIST;
   const { listed, readerId, feed, retry, home } = useInboxThread(id);
-  const steps = useThreadSteps(id);
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const chat = useChatAskPlace(listed?.item);
@@ -1667,7 +1649,7 @@ export function InboxThreadScreen() {
   useSurfaceOpen(PRODUCT_SURFACE.THREAD, id);
   useOpenDrawnCount(PRODUCT_SURFACE.THREAD, listed !== undefined);
 
-  return (
+  const draw = (steps: ThreadSteps) => (
     <FacesAtRest>
       {listed !== undefined && (chat === undefined || chat.placed) ? (
         <ThreadDetail
@@ -1691,4 +1673,6 @@ export function InboxThreadScreen() {
       )}
     </FacesAtRest>
   );
+
+  return <WithThreadSteps id={id} draw={draw} fallback={ThreadStepsFromListing} />;
 }
