@@ -1091,8 +1091,8 @@ importers:
   packages/agent-runner:
     dependencies:
       '@anthropic-ai/claude-agent-sdk':
-        specifier: 0.3.355
-        version: 0.3.355(@anthropic-ai/sdk@0.136.0)(@modelcontextprotocol/sdk@1.32.3)(zod@4.6.7)
+        specifier: 0.3.357
+        version: 0.3.357(@anthropic-ai/sdk@0.136.0)(@modelcontextprotocol/sdk@1.32.3)(zod@4.6.7)
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.0.4(effect@4.0.4)(redis@6.2.1)
@@ -1619,7 +1619,7 @@ importers:
         version: 19.2.8(react@19.2.8)
       recharts:
         specifier: 'catalog:'
-        version: 3.11.1(@types/react@19.2.18)(react-dom@19.2.8)(react-is@19.2.8)(react@19.2.8)(redux@5.0.1)
+        version: 3.11.1(@types/react@19.2.18)(react-dom@19.2.8)(react-is@19.3.1)(react@19.2.8)(redux@5.0.1)
       rehype-raw:
         specifier: 7.0.0
         version: 7.0.0
@@ -2012,7 +2012,7 @@ importers:
         version: 1.6.0(react@19.2.8)
       recharts:
         specifier: 'catalog:'
-        version: 3.11.1(@types/react@19.2.18)(react-dom@19.2.8)(react-is@19.2.8)(react@19.2.8)(redux@5.0.1)
+        version: 3.11.1(@types/react@19.2.18)(react-dom@19.2.8)(react-is@19.3.1)(react@19.2.8)(redux@5.0.1)
       remark-breaks:
         specifier: 4.0.0
         version: 4.0.0
@@ -2437,8 +2437,8 @@ packages:
   '@antfu/install-pkg@2.1.0':
     resolution: {integrity: sha512-sdg9NxU3zR4Mnawfbc/x6GB5Wf17WYud5qOuEuxXjaKpYpMkISSJEjItGebXJ2bQ4DIcly4NYH23mtkGJjvKUw==}
 
-  '@anthropic-ai/claude-agent-sdk@0.3.355':
-    resolution: {integrity: sha512-17eq37sz6AMnrKjmIcFA840LZX6lUFTYk2NGNtoKPH9zwTeKXs7GkROWNV7lpC8ipIfGERQ/ZhNA8YwKsyfyxQ==}
+  '@anthropic-ai/claude-agent-sdk@0.3.357':
+    resolution: {integrity: sha512-ToJ7vOvah9x9ZklHULF+sAVbiNWy9pMh7k5eAatQN2L/3Twbic3J6/CQT0C4K+EFWI0HOO312r1O9u849uOHYA==}
     engines: {node: '>=18.14.0'}
     peerDependencies:
       '@anthropic-ai/sdk': '>=0.93.0'
@@ -12433,7 +12433,7 @@ snapshots:
       package-manager-detector: 1.8.0
       tinyexec: 1.3.1
 
-  '@anthropic-ai/claude-agent-sdk@0.3.355(@anthropic-ai/sdk@0.136.0)(@modelcontextprotocol/sdk@1.32.3)(zod@4.6.7)':
+  '@anthropic-ai/claude-agent-sdk@0.3.357(@anthropic-ai/sdk@0.136.0)(@modelcontextprotocol/sdk@1.32.3)(zod@4.6.7)':
     dependencies:
       '@anthropic-ai/sdk': 0.136.0(zod@4.6.7)
       '@modelcontextprotocol/sdk': 1.32.3(zod@4.6.7)
@@ -21730,7 +21730,7 @@ snapshots:
       string_decoder: 1.1.1
       util-deprecate: 1.0.2
 
-  recharts@3.11.1(@types/react@19.2.18)(react-dom@19.2.8)(react-is@19.2.8)(react@19.2.8)(redux@5.0.1):
+  recharts@3.11.1(@types/react@19.2.18)(react-dom@19.2.8)(react-is@19.3.1)(react@19.2.8)(redux@5.0.1):
     dependencies:
       '@reduxjs/toolkit': 2.12.0(react-redux@9.3.0)(react@19.2.8)
       clsx: 2.1.1
@@ -21740,7 +21740,7 @@ snapshots:
       immer: 11.1.18
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
-      react-is: 19.2.8
+      react-is: 19.3.1
       react-redux: 9.3.0(@types/react@19.2.18)(react@19.2.8)(redux@5.0.1)
       reselect: 5.2.0
       tiny-invariant: 1.3.3
