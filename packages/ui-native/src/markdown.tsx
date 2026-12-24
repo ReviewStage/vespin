@@ -58,7 +58,7 @@ import {
   usePicturesView,
   usePictureView,
 } from "./held-menu.js";
-import { inlineChipDrop } from "./inline-chip-model.js";
+import { inlineChipDrop, inlineMarkRise } from "./inline-chip-model.js";
 import { KEPT_KIND, type Kept } from "./keep-model.js";
 import { LinkCard } from "./link-card.js";
 import { linkCardFacts } from "./link-card-model.js";
@@ -391,6 +391,7 @@ function MentionChip({
   const { name, heard, closed, onPress, menuKey, menu, lead } = useDrawnChip(chip, drawing);
   const size = ROLE_SIZE.ROW_LINE;
   const markSize = size * fontScale;
+  const rise = inlineMarkRise({ labelSize: size, fontScale, pixelRatio: PixelRatio.get() });
 
   useEffect(() => onNamed(chip, heard), [chip, heard, onNamed]);
 
@@ -410,7 +411,7 @@ function MentionChip({
             },
           ]}
         >
-          {lead(markSize)}
+          <View style={{ transform: [{ translateY: -rise }] }}>{lead(markSize)}</View>
           <Text
             numberOfLines={1}
             style={{

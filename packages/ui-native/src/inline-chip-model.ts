@@ -1,6 +1,6 @@
 import { LINE_HEIGHT_SCALE } from "./tokens/type.js";
 
-const TEXT_FACE = { ASCENT: 1.005, DESCENT: 0.295 } as const;
+const TEXT_FACE = { ASCENT: 1.005, DESCENT: 0.295, CAP_HEIGHT: 0.71 } as const;
 
 const FALLBACK_DESCENT = 2.8;
 
@@ -34,4 +34,16 @@ export function inlineChipDrop(chip: InlineChip): number {
     TEXT_FACE.DESCENT * labelSize * fontScale;
 
   return labelBaselineOverFoot - footBelowBaseline;
+}
+
+export function inlineMarkRise({
+  labelSize,
+  fontScale,
+  pixelRatio,
+}: Pick<InlineChip, "labelSize" | "fontScale" | "pixelRatio">): number {
+  const labelLine = labelSize * LINE_HEIGHT_SCALE * fontScale;
+  const labelHeight = Math.ceil(labelLine * pixelRatio) / pixelRatio;
+  const capitalsMiddle = TEXT_FACE.DESCENT + TEXT_FACE.CAP_HEIGHT / 2;
+
+  return labelHeight / 2 - labelLine + capitalsMiddle * labelSize * fontScale;
 }

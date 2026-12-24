@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inlineChipDrop } from "./inline-chip-model.js";
+import { inlineChipDrop, inlineMarkRise } from "./inline-chip-model.js";
 
 describe("inlineChipDrop", () => {
   const message = { lineSize: 17, labelSize: 15, edge: 0, pixelRatio: 3 };
@@ -13,4 +13,16 @@ describe("inlineChipDrop", () => {
 
     expect(inlineChipDrop(chip)).toBeCloseTo(drop, 1);
   });
+});
+
+describe("inlineMarkRise", () => {
+  it.each([
+    { fontScale: 1, rise: 0.86 },
+    { fontScale: 2, rise: 1.71 },
+  ])(
+    "centers a mark on its label's capitals at $fontScale times the size",
+    ({ fontScale, rise }) => {
+      expect(inlineMarkRise({ labelSize: 15, fontScale, pixelRatio: 3 })).toBeCloseTo(rise, 1);
+    },
+  );
 });
