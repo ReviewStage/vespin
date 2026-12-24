@@ -35,7 +35,7 @@ import {
   type ScheduleTrigger,
   scheduleRunsOnce,
 } from "./automation-wire.js";
-import { dateLabel, dateOfWords, dateWall } from "./date-mention.js";
+import { dateOfWords } from "./date-mention.js";
 import { INTEGRATION_PROVIDER } from "./integration-wire.js";
 import type { ModelChoice } from "./models-wire.js";
 import { formatCount } from "./number-format.js";
@@ -388,17 +388,6 @@ export function withScheduleKind(
   const tomorrow = dateOfWords("tomorrow", now.getTime(), draft.timezone)?.start ?? "";
 
   return { ...schedule, kind, date: tomorrow };
-}
-
-export function onceDateOf(words: string, now: Date, zone: string): string | undefined {
-  const span = dateOfWords(words, now.getTime(), zone);
-  const wall = span === undefined ? undefined : dateWall(span, zone);
-
-  return wall?.start.time === undefined && wall?.end === undefined ? wall?.start.day : undefined;
-}
-
-export function onceDateText(date: string): string {
-  return date === "" ? "" : dateLabel({ start: date });
 }
 
 function cronOf(schedule: ScheduleDraft): string {

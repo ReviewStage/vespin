@@ -1,0 +1,102 @@
+// @vitest-environment jsdom
+
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { DatePicker } from "./date-picker.js";
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
+}
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const TODAY = "2026-12-24";
+
+const roots: Root[] = [];
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe(): void {}
+      disconnect(): void {}
+    },
+  );
+});
+
+afterEach(() => {
+  for (const root of roots.splice(0)) act(() => root.unmount());
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+});
+
+function draw(value: string, onChange: (day: string) => void): HTMLButtonElement {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() =>
+    root.render(
+      createElement(DatePicker, { label: "Date", value, today: TODAY, earliest: TODAY, onChange }),
+    ),
+  );
+  const field = container.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]');
+
+  if (field === null) throw new Error("no field");
+
+  return field;
+}
+
+function key(name: string): void {
+  act(() => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }),
+    );
+  });
+}
+
+function focusedDay(): string | undefined {
+  return document.activeElement instanceof HTMLElement
+    ? document.activeElement.dataset.day
+    : undefined;
+}
+
+test("the keyboard opens the calendar on the chosen day, stops at the earliest, and picks a day back to the field", () => {
+  const changed: string[] = [];
+  const field = draw("2026-12-25", (day) => changed.push(day));
+
+  field.focus();
+  key("ArrowDown");
+  const opened = focusedDay();
+  key("ArrowLeft");
+  key("ArrowLeft");
+  const stopped = focusedDay();
+  key("PageDown");
+  const paged = focusedDay();
+  key("Enter");
+
+  expect({ opened, stopped, paged, changed, focused: document.activeElement === field }).toEqual({
+    opened: "2026-12-25",
+    stopped: TODAY,
+    paged: "2027-01-24",
+    changed: ["2027-01-24"],
+    focused: true,
+  });
+});
+
+test("a day already past opens on the earliest day, and Escape leaves it as it was", () => {
+  const changed: string[] = [];
+  const field = draw("2026-11-02", (day) => changed.push(day));
+
+  act(() => field.click());
+  const opened = focusedDay();
+  key("Escape");
+
+  expect({
+    opened,
+    changed,
+    expanded: field.getAttribute("aria-expanded"),
+    focused: document.activeElement === field,
+  }).toEqual({ opened: TODAY, changed: [], expanded: "false", focused: true });
+});

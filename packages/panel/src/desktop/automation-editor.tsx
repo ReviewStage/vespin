@@ -16,8 +16,6 @@ import {
   filterValuesOf,
   type GitHubTriggerSettings,
   integrationFiltersOf,
-  onceDateOf,
-  onceDateText,
   presetDraft,
   proposedCreateRequestOf,
   proposedDraft,
@@ -89,7 +87,7 @@ import {
   automationOwnerName,
   automationToggleRefusal,
 } from "@repo/features/automation-words";
-import { clockOfWords, readerZone } from "@repo/features/date-mention";
+import { clockOfWords, dateToday, readerZone } from "@repo/features/date-mention";
 import { INTEGRATION_NAME, integrationConnectionOf } from "@repo/features/integration-wire";
 import type { WorkspaceLinear } from "@repo/features/linear-install-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
@@ -132,6 +130,7 @@ import {
   ConfirmDialog,
   CopyField,
   cssCustomProperties,
+  DatePicker,
   DetailPage,
   ErrorState,
   Fill,
@@ -352,8 +351,6 @@ export function useAutomationTurn(
 
 const UNREADABLE_TIME = "Write the time as 2:00 AM.";
 
-const UNREADABLE_DATE = "Write the date as Nov 27.";
-
 function ClockField({
   hour,
   minute,
@@ -392,54 +389,6 @@ function ClockField({
         const clock = clockOfWords(text);
 
         if (clock !== undefined) onClock(clock);
-      }}
-      onBlur={() => setTyped(unreadable ? typed : undefined)}
-    />
-  );
-}
-
-function DateField({
-  date,
-  timezone,
-  inputRef,
-  describedBy,
-  invalid,
-  onDate,
-  onUnreadable,
-}: {
-  date: string;
-  timezone: string;
-  inputRef: RefObject<HTMLInputElement | null>;
-  describedBy: string | undefined;
-  invalid: boolean | undefined;
-  onDate: (date: string) => void;
-  onUnreadable: (unreadable: boolean) => void;
-}): React.JSX.Element {
-  const [typed, setTyped] = useState<string | undefined>(undefined);
-  const now = useMinute();
-
-  const unreadable =
-    typed !== undefined && onceDateOf(typed, new Date(now), timezone) === undefined;
-
-  useEffect(() => {
-    onUnreadable(unreadable);
-
-    return () => onUnreadable(false);
-  }, [unreadable, onUnreadable]);
-
-  return (
-    <TextField
-      ref={inputRef}
-      label="Date"
-      describedBy={describedBy}
-      invalid={invalid === true || unreadable}
-      value={typed ?? onceDateText(date)}
-      onEscape={() => inputRef.current?.blur()}
-      onChange={(text) => {
-        setTyped(text);
-        const day = onceDateOf(text, new Date(), timezone);
-
-        if (day !== undefined) onDate(day);
       }}
       onBlur={() => setTyped(unreadable ? typed : undefined)}
     />
@@ -619,19 +568,14 @@ function ScheduleRows({
 }): React.JSX.Element {
   const now = new Date(useMinute());
   const cron = useRef<HTMLInputElement>(null);
-  const day = useRef<HTMLInputElement>(null);
   const time = useRef<HTMLInputElement>(null);
   const { schedule, timezone } = draft;
   const zones = TIME_ZONES.includes(timezone) ? TIME_ZONES : [timezone, ...TIME_ZONES];
   const once = schedule.kind === SCHEDULE_KIND.ONCE;
-  const [unreadableDate, setUnreadableDate] = useState(false);
+  const today = dateToday(now.getTime(), timezone) ?? now.toISOString().slice(0, 10);
   const [unreadableTime, setUnreadableTime] = useState(false);
 
-  const unreadable = unreadableDate
-    ? UNREADABLE_DATE
-    : unreadableTime
-      ? UNREADABLE_TIME
-      : undefined;
+  const unreadable = unreadableTime ? UNREADABLE_TIME : undefined;
 
   useEffect(() => {
     onUnreadable(unreadable);
@@ -704,17 +648,16 @@ function ScheduleRows({
                     />
                   ) : null}
                   {once ? (
-                    <span className={AUTOMATION_FIELD}>
-                      <DateField
-                        inputRef={day}
-                        date={schedule.date}
-                        timezone={timezone}
-                        describedBy={control["aria-describedby"]}
-                        invalid={control["aria-invalid"]}
-                        onDate={(date) => onSchedule({ ...schedule, date })}
-                        onUnreadable={setUnreadableDate}
-                      />
-                    </span>
+                    <DatePicker
+                      width={CHIP_WIDTH.MIN_FIELD}
+                      label="Date"
+                      value={schedule.date === "" ? undefined : schedule.date}
+                      today={today}
+                      earliest={today}
+                      describedBy={control["aria-describedby"]}
+                      invalid={control["aria-invalid"]}
+                      onChange={(date) => onSchedule({ ...schedule, date })}
+                    />
                   ) : null}
                   {schedule.kind === SCHEDULE_KIND.HOURLY ? (
                     <Picker

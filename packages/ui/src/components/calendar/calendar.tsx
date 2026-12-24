@@ -1,4 +1,12 @@
-import { type FocusEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import {
+  type FocusEvent,
+  type KeyboardEvent,
+  type RefObject,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { DAYS_PER_WEEK } from "../../activity-calendar.js";
 import { cn } from "../../cn.js";
 import { BackIcon, ForwardIcon } from "../../icons/lucide-glyphs.js";
@@ -144,15 +152,15 @@ function restingDay(
   month: string,
   start: string | undefined,
   today: string,
+  earliest: string,
   latest: string,
 ): string {
-  if (start !== undefined && monthOf(start) === month) return start;
+  const resting = [start, today].find((day) => day !== undefined && monthOf(day) === month);
+  const day = resting ?? `${month}-01`;
 
-  if (monthOf(latest) === month && latest < today) return latest;
+  if (day < earliest && monthOf(earliest) === month) return earliest;
 
-  if (monthOf(today) === month) return today;
-
-  return `${month}-01`;
+  return day > latest && monthOf(latest) === month ? latest : day;
 }
 
 function dayFace(picked: boolean, off: boolean): string {
@@ -184,7 +192,9 @@ export function Calendar({
   today,
   start,
   end,
+  earliest = FIRST_DAY,
   latest = LAST_DAY,
+  focusRef,
   onPick,
   onShowMonth,
 }: {
@@ -192,7 +202,9 @@ export function Calendar({
   today: string;
   start?: string | undefined;
   end?: string | undefined;
+  earliest?: string | undefined;
   latest?: string | undefined;
+  focusRef?: RefObject<HTMLButtonElement | null> | undefined;
   onPick: (day: string) => void;
   onShowMonth: (month: string) => void;
 }): React.JSX.Element {
@@ -204,7 +216,7 @@ export function Calendar({
   const focusDay =
     moved !== undefined && monthOf(moved) === month
       ? moved
-      : restingDay(month, start, today, latest);
+      : restingDay(month, start, today, earliest, latest);
 
   const ranged = start !== undefined && end !== undefined && end !== start;
   const first = `${month}-01`;
@@ -250,7 +262,7 @@ export function Calendar({
     if (target === undefined) return;
     event.preventDefault();
 
-    if (!onCalendar(target) || target > latest) return;
+    if (!onCalendar(target) || target < earliest || target > latest) return;
     following.current = target;
     setMoved(target);
 
@@ -276,7 +288,8 @@ export function Calendar({
               icon={<BackIcon />}
               label="Previous month"
               size={BUTTON_SIZE.COMPACT}
-              disabled={month <= monthOf(FIRST_DAY)}
+              disabled={month <= monthOf(earliest)}
+              focusableWhenDisabled
               onClick={() => showMonth(-1)}
             />
           </Tooltip>
@@ -286,6 +299,7 @@ export function Calendar({
               label="Next month"
               size={BUTTON_SIZE.COMPACT}
               disabled={month >= monthOf(latest)}
+              focusableWhenDisabled
               onClick={() => showMonth(1)}
             />
           </Tooltip>
@@ -324,7 +338,7 @@ export function Calendar({
                 const isToday = day === today;
                 const outside = monthOf(day) !== month;
                 const picked = place !== undefined && place !== CALENDAR_PLACE.BETWEEN;
-                const off = day > latest;
+                const off = day < earliest || day > latest;
 
                 return (
                   // biome-ignore lint/a11y/useAriaPropsSupportedByRole: inside a grid a cell is a gridcell, which takes aria-selected; the rule reads it as a plain table's cell.
@@ -339,6 +353,7 @@ export function Calendar({
                     data-place={place}
                   >
                     <button
+                      ref={day === focusDay ? focusRef : undefined}
                       type="button"
                       className={cn(
                         "ui-calendar-day",

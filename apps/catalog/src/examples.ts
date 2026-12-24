@@ -48,6 +48,7 @@ import { COUNT_FIGURES_EXAMPLE } from "./examples/count-figures";
 import { COUNT_PARTS_EXAMPLE } from "./examples/count-parts";
 import { DAILY_BARS_EXAMPLE } from "./examples/daily-bars";
 import { DATA_TABLE_EXAMPLE } from "./examples/data-table";
+import { DATE_PICKER_EXAMPLE } from "./examples/date-picker";
 import { DATE_RANGE_PICKER_EXAMPLE } from "./examples/date-range-picker";
 import { DETAIL_PAGE_EXAMPLE } from "./examples/detail-page";
 import { DEVICE_CODE_STEPS_EXAMPLE } from "./examples/device-code-steps";
@@ -219,6 +220,7 @@ export const EXAMPLES: readonly Example[] = [
   BUTTONS_EXAMPLE,
   READABLE_CONTROLS_EXAMPLE,
   CALENDAR_EXAMPLE,
+  DATE_PICKER_EXAMPLE,
   DATE_RANGE_PICKER_EXAMPLE,
   CALL_CONTROLS_EXAMPLE,
   SHARE_PICKER_EXAMPLE,
