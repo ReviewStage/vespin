@@ -70,16 +70,7 @@ import {
   ZoomInIcon,
   ZoomOutIcon,
 } from "lucide-react";
-import {
-  type RefObject,
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type RefObject, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { DIAGRAM_REFUSED_LINE, PDF_REFUSED_LINE, useSideBundles } from "../bundle-loader.js";
 import {
   copyImageThroughShell,
@@ -115,11 +106,7 @@ import {
   useMediaCommentsContext,
   usePictureCommentHolder,
 } from "./media-comments-context.js";
-import {
-  type PictureCommentAsk,
-  settlePictureComment,
-  usePictureCommentAsk,
-} from "./page-section-ask.js";
+import { settlePictureComment, useAnsweredAsk, usePictureCommentAsk } from "./page-section-ask.js";
 import { useDescriptionComments } from "./use-description-comments.js";
 import { linkPressOf } from "./use-open-link.js";
 import { WholeFile, type WholeFileNote } from "./whole-file.js";
@@ -867,24 +854,19 @@ export function AttachmentViewer({
 
   const commentAsk = usePictureCommentAsk(commentable ? mediaId : undefined);
   const askedThread = commentsControl?.threads.find((thread) => thread.id === commentAsk?.threadId);
-  const [heardAsk, setHeardAsk] = useState<PictureCommentAsk | undefined>(undefined);
 
-  if (commentAsk !== undefined && askedThread !== undefined && heardAsk !== commentAsk) {
-    setHeardAsk(commentAsk);
+  useAnsweredAsk(commentAsk, settlePictureComment, askedThread !== undefined, ({ threadId }) => {
     setSelecting(false);
     setCommenting(false);
     setPending(undefined);
-    setCommentsFilter(openThread(askedThread) ? COMMENTS_FILTER.OPEN : COMMENTS_FILTER.RESOLVED);
-    setOpenThreadId(askedThread.id);
-  }
-
-  const showsColumn = useEffectEvent(() => changeCommentsOpen(() => true));
-
-  useEffect(() => {
-    if (heardAsk === undefined) return;
-    showsColumn();
-    settlePictureComment(heardAsk);
-  }, [heardAsk]);
+    setCommentsFilter(
+      askedThread !== undefined && openThread(askedThread)
+        ? COMMENTS_FILTER.OPEN
+        : COMMENTS_FILTER.RESOLVED,
+    );
+    setOpenThreadId(threadId);
+    changeCommentsOpen(() => true);
+  });
 
   if (selecting && commentsControl?.read === true && askedThread === undefined) {
     setSelecting(false);

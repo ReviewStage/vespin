@@ -161,10 +161,9 @@ import {
 } from "./page-review.js";
 import { PAGE_SANDBOX } from "./page-sandbox.js";
 import {
-  type PageCommentAsk,
-  type PageVersionAsk,
   settlePageComment,
   settlePageVersion,
+  useAnsweredAsk,
   usePageCommentAsk,
   usePageVersionAsk,
 } from "./page-section-ask.js";
@@ -891,18 +890,12 @@ function PagePaneBody({
   const threads = comments?.control.threads;
   const [chosen, setChosen] = useState<number | undefined>(undefined);
   const versionAsk = usePageVersionAsk(page.id);
-  const [heardVersion, setHeardVersion] = useState<PageVersionAsk | undefined>(undefined);
 
-  if (versionAsk !== undefined && heardVersion !== versionAsk) {
-    setHeardVersion(versionAsk);
-    setChosen(versionAsk.version >= page.version ? undefined : versionAsk.version);
-  }
+  useAnsweredAsk(versionAsk, settlePageVersion, true, (ask) =>
+    setChosen(ask.version >= page.version ? undefined : ask.version),
+  );
 
-  useEffect(() => {
-    if (heardVersion !== undefined) settlePageVersion(heardVersion);
-  }, [heardVersion]);
-
-  const version = chosen === undefined ? page.version : Math.min(chosen, page.version);
+  const version = Math.min(versionAsk?.version ?? chosen ?? page.version, page.version);
   const phone = usePhoneRoom();
   const review = usePageReview(comments?.control, page.id, version);
   const reviewing = phone ? undefined : review;
@@ -945,21 +938,21 @@ function PagePaneBody({
 
   const commentAsk = usePageCommentAsk(page.id);
   const askedThread = threads?.find((thread) => thread.id === commentAsk?.threadId);
-  const [heardAsk, setHeardAsk] = useState<PageCommentAsk | undefined>(undefined);
+  const [linkedThreadId, setLinkedThreadId] = useState<string | undefined>(undefined);
 
-  if (commentAsk !== undefined && askedThread !== undefined && heardAsk !== commentAsk) {
-    setHeardAsk(commentAsk);
+  useAnsweredAsk(commentAsk, settlePageComment, askedThread !== undefined, ({ threadId }) => {
+    setLinkedThreadId(threadId);
     setShowing(undefined);
-    setCommentsFilter(openThread(askedThread) ? COMMENTS_FILTER.OPEN : COMMENTS_FILTER.RESOLVED);
-    commenting.setOpen([askedThread.id]);
-  }
-
-  useEffect(() => {
-    if (heardAsk !== undefined) settlePageComment(heardAsk);
-  }, [heardAsk]);
+    setCommentsFilter(
+      askedThread !== undefined && openThread(askedThread)
+        ? COMMENTS_FILTER.OPEN
+        : COMMENTS_FILTER.RESOLVED,
+    );
+    commenting.setOpen([threadId]);
+  });
 
   const linkedOpen =
-    heardAsk !== undefined && commenting.open?.includes(heardAsk.threadId) === true;
+    linkedThreadId !== undefined && commenting.open?.includes(linkedThreadId) === true;
 
   const columnShown = commenting.column || (pins.hidden && linkedOpen);
 
