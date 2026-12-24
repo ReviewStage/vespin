@@ -18,6 +18,8 @@ export const COMBOBOX_ITEM_DETAIL =
 
 export const COMBOBOX_ITEM_TALL = "h-auto min-h-menu-row items-start py-ui-6 whitespace-normal";
 
+export const COMBOBOX_ITEM_FIRST_LINE = "h-lh";
+
 export const COMBOBOX_ITEM_LABEL_STACKED = "flex flex-col gap-ui-2";
 
 export const COMBOBOX_ITEM_DETAIL_UNDER =

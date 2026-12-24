@@ -307,8 +307,8 @@ test("the highlight glides to the active option from where the last one was seen
     },
   });
   const list = document.querySelector<HTMLElement>('[role="listbox"]') ?? assert.fail("the list");
-  list.style.setProperty("--ui-duration-fast", "280ms");
-  list.style.setProperty("--ui-spring-fast", "linear");
+  list.style.setProperty("--ui-duration-quick", "140ms");
+  list.style.setProperty("--ui-motion-pane", "linear");
 
   press(field(), { key: "ArrowDown" });
   Reflect.deleteProperty(HTMLElement.prototype, "animate");

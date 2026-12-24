@@ -12,6 +12,7 @@ import {
   COMBOBOX_ITEM_DETAIL,
   COMBOBOX_ITEM_DETAIL_UNDER,
   COMBOBOX_ITEM_END,
+  COMBOBOX_ITEM_FIRST_LINE,
   COMBOBOX_ITEM_GLYPH,
   COMBOBOX_ITEM_HINT,
   COMBOBOX_ITEM_LABEL,
@@ -160,7 +161,15 @@ export function ComboboxOptionItem({
         </span>
       )}
       {option.icon === undefined ? null : (
-        <span className={cn("ui-combobox-option-glyph", COMBOBOX_ITEM_GLYPH)}>{option.icon}</span>
+        <span
+          className={cn(
+            "ui-combobox-option-glyph",
+            COMBOBOX_ITEM_GLYPH,
+            under && COMBOBOX_ITEM_FIRST_LINE,
+          )}
+        >
+          {option.icon}
+        </span>
       )}
       {option.before === undefined || option.before === null ? null : (
         <span className="ui-combobox-option-before inline-flex flex-none items-center">
@@ -221,6 +230,7 @@ export function ComboboxOptionItem({
           className={cn(
             "ui-combobox-option-end",
             COMBOBOX_ITEM_END,
+            under && COMBOBOX_ITEM_FIRST_LINE,
             (option.detail === undefined || under) &&
               option.hint === undefined &&
               more === undefined &&

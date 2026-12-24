@@ -17,7 +17,7 @@ function boxIn(list: Element, highlight: Element): HighlightBox {
 }
 
 function glide(highlight: HTMLElement, from: HighlightBox, to: HighlightBox): void {
-  const timing = tokenTiming(highlight, MOTION_TOKEN.DURATION_FAST, MOTION_TOKEN.SPRING_FAST);
+  const timing = tokenTiming(highlight, MOTION_TOKEN.DURATION_QUICK, MOTION_TOKEN.EASE_PANE);
 
   if (timing === undefined) return;
   highlight.animate(
