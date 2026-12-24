@@ -25,6 +25,7 @@
   --ui-color-fill-pressed: var(--geist-gray-alpha-500);
   --ui-color-border: light-dark(var(--geist-gray-400), var(--geist-gray-300));
   --ui-color-border-strong: light-dark(var(--geist-gray-alpha-500), var(--geist-gray-alpha-400));
+  --ui-color-hover-card-edge: var(--geist-gray-alpha-100);
   --ui-color-border-selected: var(--geist-gray-alpha-600);
   --ui-color-border-menu-open: var(--ui-color-border-selected);
   --ui-color-input: light-dark(#fff, rgba(0, 0, 0, 0.4));
@@ -91,6 +92,7 @@
   --ui-color-fill-pressed: var(--geist-gray-alpha-500);
   --ui-color-border: var(--geist-gray-400);
   --ui-color-border-strong: var(--geist-gray-alpha-500);
+  --ui-color-hover-card-edge: var(--geist-gray-alpha-100);
   --ui-color-border-selected: var(--geist-gray-1000);
   --ui-color-border-menu-open: var(--geist-gray-alpha-600);
   --ui-color-input: var(--geist-background-100);
@@ -150,6 +152,7 @@
   --ui-color-fill-pressed: var(--geist-gray-alpha-500);
   --ui-color-border: var(--geist-gray-300);
   --ui-color-border-strong: var(--geist-gray-alpha-400);
+  --ui-color-hover-card-edge: var(--geist-gray-alpha-100);
   --ui-color-border-selected: var(--geist-gray-1000);
   --ui-color-border-menu-open: var(--geist-gray-alpha-600);
   --ui-color-input: var(--ui-color-overlay);

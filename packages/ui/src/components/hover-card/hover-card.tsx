@@ -9,19 +9,21 @@ import { ClippedLine, ONE_LINE_ELEMENT, ONE_LINE_END } from "../one-line/clipped
 import { SCROLL_SIZE, ScrollArea } from "../scroll-area/scroll-area.js";
 import { Skeleton, SkeletonRegion } from "../skeleton/skeleton.js";
 
-const CARD = `ui-hover-card flex flex-col gap-1`;
+const CARD =
+  "ui-hover-card flex flex-col gap-hover-card-gap [&>:is(.ui-hover-card-row,.ui-hover-card-scroll,:has(>.ui-hover-card-row))]:-my-[calc(var(--ui-hover-card-gap)/2)]";
+
 const HEAD = "ui-hover-card-head flex items-baseline gap-icon-gap";
-const LEAD = "ui-hover-card-lead flex items-center gap-control-gap";
+const LEAD = "ui-hover-card-lead flex items-center gap-hover-card-gap";
 const LED_HEAD = "min-w-0 flex-1";
 
 const GLYPH =
   "ui-hover-card-glyph inline-flex h-lh w-menu-glyph flex-none items-center justify-center self-start [&>:not(.ui-avatar,:has(.ui-avatar))]:size-control-icon [&>.ui-status-glyph>svg]:size-control-icon";
 
-const TITLE = "ui-hover-card-title flex min-w-0 flex-1 flex-col gap-0.5";
+const TITLE = "ui-hover-card-title flex min-w-0 flex-1 flex-col";
 
 const NAME = `ui-hover-card-name ${REPLAY_PRIVATE} overflow-hidden text-label leading-[inherit] font-label wrap-anywhere`;
 
-const SUB = `ui-hover-card-sub ${REPLAY_PRIVATE} flex min-w-0 items-center gap-1 text-caption leading-[inherit] text-muted-foreground tabular-nums [&>span]:min-w-0 [&>span]:wrap-anywhere`;
+const SUB = `ui-hover-card-sub ${REPLAY_PRIVATE} flex min-w-0 items-center gap-1 text-caption text-muted-foreground tabular-nums [&>span]:min-w-0 [&>span]:wrap-anywhere`;
 
 const CORNER =
   "ui-hover-card-corner flex-none whitespace-nowrap text-caption leading-[inherit] text-muted-foreground tabular-nums data-tone:text-tone-ink";
@@ -50,7 +52,7 @@ const ROW_LABEL = `ui-hover-card-row-label ${REPLAY_PRIVATE} min-w-0 flex-1 over
 const ROW_END =
   "ui-hover-card-row-end flex-none whitespace-nowrap text-caption leading-[inherit] text-muted-foreground tabular-nums";
 
-const FIGURES = "ui-hover-card-figures m-0 flex flex-col gap-list-gap text-caption";
+const FIGURES = "ui-hover-card-figures m-0 flex flex-col gap-tight-gap text-caption";
 
 const FIGURE =
   "ui-hover-card-figure flex justify-between gap-control-gap [&_dd]:m-0 [&_dd]:tabular-nums [&_dt]:text-muted-foreground";

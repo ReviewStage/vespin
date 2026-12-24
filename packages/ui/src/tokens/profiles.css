@@ -180,12 +180,17 @@
   --ui-tooltip-radius: 7px;
   --ui-tooltip-shadow: 0 4px 14px var(--ui-color-shadow);
   --ui-tooltip-max-width: calc(var(--ui-stage-width) - 12px);
-  --ui-tooltip-card-width: 280px;
+  --ui-tooltip-card-width: 288px;
 
-  --ui-hover-card-code-size: 12px;
+  --ui-hover-card-code-size: 13px;
   --ui-hover-card-glyph: 14px;
+  --ui-hover-card-radius: calc(var(--ui-radius-10) + var(--ui-space-6));
+  --ui-hover-card-inset: var(--ui-space-16);
+  --ui-hover-card-gap: var(--ui-space-10);
+  --ui-hover-card-shift: var(--ui-space-4);
   --ui-hover-card-shadow:
-    0 1px 2px var(--ui-color-shadow-soft), 0 8px 24px -4px var(--ui-color-shadow);
+    0 0 0 1px var(--ui-color-hover-card-edge), 0 18px 40px -12px var(--ui-color-shadow-deep),
+    0 4px 12px -4px var(--ui-color-shadow-soft);
   --ui-hover-card-list-height: min(
     calc(7.5 * var(--ui-menu-row-height)),
     calc(var(--ui-stage-height) * 0.4)
@@ -399,12 +404,17 @@
   --ui-tooltip-radius: 7px;
   --ui-tooltip-shadow: 0 4px 14px var(--ui-color-shadow);
   --ui-tooltip-max-width: calc(var(--ui-stage-width) - 12px);
-  --ui-tooltip-card-width: 280px;
+  --ui-tooltip-card-width: 288px;
 
-  --ui-hover-card-code-size: 11px;
+  --ui-hover-card-code-size: 12px;
   --ui-hover-card-glyph: 14px;
+  --ui-hover-card-radius: calc(var(--ui-radius-10) + var(--ui-space-6));
+  --ui-hover-card-inset: var(--ui-space-16);
+  --ui-hover-card-gap: var(--ui-space-10);
+  --ui-hover-card-shift: var(--ui-space-4);
   --ui-hover-card-shadow:
-    0 1px 2px var(--ui-color-shadow-soft), 0 8px 24px -4px var(--ui-color-shadow);
+    0 0 0 1px var(--ui-color-hover-card-edge), 0 18px 40px -12px var(--ui-color-shadow-deep),
+    0 4px 12px -4px var(--ui-color-shadow-soft);
   --ui-hover-card-list-height: min(
     calc(7.5 * var(--ui-menu-row-height)),
     calc(var(--ui-stage-height) * 0.4)
@@ -474,7 +484,7 @@
     --ui-settings-row-list-block: var(--ui-space-8);
     --ui-settings-row-list-min-height: 44px;
 
-    --ui-hover-card-code-size: 12px;
+    --ui-hover-card-code-size: 13px;
 
     --ui-menu-row-height: 34px;
   }

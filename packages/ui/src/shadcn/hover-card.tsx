@@ -1,7 +1,13 @@
 import { PreviewCard as PreviewCardPrimitive } from "@base-ui/react/preview-card";
 import { cn } from "../cn.js";
 import { MenuCardFrame } from "../components/card/card.js";
-import { TOOLTIP_GAP, TOOLTIP_MARGIN, TOOLTIP_SURFACE } from "./tooltip.js";
+import { TOOLTIP_SURFACE } from "./tooltip.js";
+
+const HOVER_CARD_GAP = 8;
+const HOVER_CARD_MARGIN = 8;
+
+const ARRIVE =
+  "origin-top-left animate-hover-card-in data-leaving:animate-none data-[side=bottom]:[--hover-card-from-y:calc(-1*var(--ui-hover-card-shift))] data-[side=top]:origin-bottom-left data-[side=top]:[--hover-card-from-y:var(--ui-hover-card-shift)] data-[side=right]:[--hover-card-from-x:calc(-1*var(--ui-hover-card-shift))] data-[side=left]:origin-top-right data-[side=left]:[--hover-card-from-x:var(--ui-hover-card-shift)]";
 
 function HoverCard({ ...props }: PreviewCardPrimitive.Root.Props) {
   return <PreviewCardPrimitive.Root data-slot="hover-card" {...props} />;
@@ -10,7 +16,7 @@ function HoverCard({ ...props }: PreviewCardPrimitive.Root.Props) {
 function HoverCardContent({
   className,
   side = "bottom",
-  sideOffset = TOOLTIP_GAP,
+  sideOffset = HOVER_CARD_GAP,
   align = "start",
   alignOffset = 0,
   anchor,
@@ -29,7 +35,7 @@ function HoverCardContent({
         side={side}
         sideOffset={sideOffset}
         anchor={anchor}
-        collisionPadding={TOOLTIP_MARGIN}
+        collisionPadding={HOVER_CARD_MARGIN}
         collisionAvoidance={collisionAvoidance}
         positionMethod="fixed"
         className="isolate z-tooltip"
@@ -39,7 +45,8 @@ function HoverCardContent({
           render={(frame) => <MenuCardFrame {...frame} />}
           className={cn(
             TOOLTIP_SURFACE,
-            "ui-tooltip-card pointer-events-auto flex w-tooltip-card cursor-default flex-col items-stretch gap-1 border-border-strong px-tooltip-card-inline py-1.5 font-text text-popover-foreground shadow-hover-card wrap-normal select-text empty:hidden",
+            ARRIVE,
+            "ui-tooltip-card pointer-events-auto flex w-tooltip-card cursor-default flex-col items-stretch gap-hover-card-gap rounded-hover-card border-0 p-hover-card text-label font-text text-popover-foreground shadow-hover-card wrap-normal select-text empty:hidden",
             className,
           )}
           {...props}
