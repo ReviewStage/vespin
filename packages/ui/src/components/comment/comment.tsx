@@ -21,12 +21,12 @@ export interface CommentAuthor {
   readonly face?: ReactNode;
 }
 
-const FRAME = "ui-comment grid grid-cols-[auto_minmax(0,1fr)] gap-x-icon-gap gap-y-control-gap";
+const FRAME = "ui-comment grid grid-cols-[auto_minmax(0,1fr)] gap-x-icon-gap gap-y-tight-gap";
 
 const FACE = "ui-comment-face col-start-1 row-start-1 inline-flex self-center";
 
 const HEAD =
-  "ui-comment-head relative col-start-2 row-start-1 flex min-w-0 self-center items-baseline gap-icon-gap text-label";
+  "ui-comment-head col-start-2 row-start-1 flex min-w-0 items-baseline gap-icon-gap text-label";
 
 const NAME = "ui-comment-name min-w-0";
 
@@ -34,15 +34,15 @@ const NAME_SAYING = "ui-comment-name flex min-w-0 items-baseline";
 const WHO = "ui-comment-who";
 const SAID = "ui-comment-said flex-none whitespace-pre font-ui-regular text-muted-foreground";
 const STATUS = "ui-comment-status inline-flex flex-none items-baseline";
-const TIME = "ui-comment-time ms-auto flex-none tabular-nums";
+const TIME = "ui-comment-time flex-none";
 const EDITED = "ui-comment-edited flex-none";
 
 const UNREAD = "ui-comment-unread size-status-dot flex-none self-center rounded-disc bg-accent-ink";
 
 const TRAILING =
-  "ui-comment-trailing ms-auto inline-flex h-lh flex-none items-center gap-control-gap self-start [.ui-comment-time~&]:ms-0";
+  "ui-comment-trailing ms-auto inline-flex h-lh flex-none items-center gap-control-gap self-start";
 
-const BODY = "ui-comment-body col-span-full row-start-2 min-w-0 text-body";
+const BODY = "ui-comment-body col-start-2 row-start-2 min-w-0 text-body";
 
 function Frame({
   as: Element,
@@ -110,7 +110,7 @@ export function Comment({
             outline={author.outline ?? AVATAR_OUTLINE.CIRCLE}
             glyph={glyph}
             tiled={glyph !== undefined}
-            size={AVATAR_SIZE.COMMENT}
+            size={AVATAR_SIZE.ROW}
             decorative
           />
         )}
@@ -129,6 +129,16 @@ export function Comment({
           </Text>
         )}
         {status === undefined ? null : <span className={STATUS}>{status}</span>}
+        {at === undefined ? null : (
+          <Text
+            className={TIME}
+            variant={TEXT_VARIANT.CAPTION}
+            tone={TEXT_TONE.MUTED}
+            as={TEXT_ELEMENT.SPAN}
+          >
+            <Time at={at} now={now} look={TIME_LOOK.SINCE} />
+          </Text>
+        )}
         {edited === undefined || edited === null ? null : (
           <Text
             className={EDITED}
@@ -144,16 +154,6 @@ export function Comment({
             <span className={UNREAD} aria-hidden="true" />
             <VisuallyHidden>{unread}</VisuallyHidden>
           </>
-        )}
-        {at === undefined ? null : (
-          <Text
-            className={TIME}
-            variant={TEXT_VARIANT.CAPTION}
-            tone={TEXT_TONE.MUTED}
-            as={TEXT_ELEMENT.SPAN}
-          >
-            <Time at={at} now={now} look={TIME_LOOK.SINCE} />
-          </Text>
         )}
         {trailing === undefined ? null : <span className={TRAILING}>{trailing}</span>}
       </HeadLine>

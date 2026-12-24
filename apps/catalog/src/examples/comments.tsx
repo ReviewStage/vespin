@@ -8,6 +8,11 @@ import {
   Comment,
   CommentPin,
   CommentQuote,
+  CommentThread,
+  CommentThreadFold,
+  CommentThreadMessage,
+  CommentThreadReplies,
+  CommentThreadStatus,
   EditedMark,
   GAP,
   LAYOUT_ELEMENT,
@@ -78,6 +83,39 @@ function Comments(): React.JSX.Element {
               now={now}
             />
           </Stack>
+        </div>
+      </CatalogSection>
+      <CatalogSection id="comment-thread-tray" title="A thread on its tray">
+        <div className="catalog-frame">
+          <CommentThread title="Comment" count="2 messages" messages={2}>
+            <CommentThreadMessage
+              author={{ name: "Ada Lovelace", id: "user-ada", picture: PICTURE }}
+              at={now - 3 * 60 * MINUTE}
+              now={now}
+            >
+              Can the retry wait for the queue to drain first?
+            </CommentThreadMessage>
+            <CommentThreadMessage
+              author={{ name: "Grace Hopper", id: "user-grace" }}
+              at={now - 40 * MINUTE}
+              now={now}
+            >
+              Yes. It waits on the drain now.
+            </CommentThreadMessage>
+            <CommentThreadStatus at={now - 2 * MINUTE} now={now}>
+              Ada Lovelace resolved this
+            </CommentThreadStatus>
+          </CommentThread>
+          <CommentThreadFold>
+            <CommentThreadMessage
+              author={{ name: "Grace Hopper", id: "user-grace" }}
+              at={now - 5 * MINUTE}
+              now={now}
+            >
+              Nice, merging once CI is green.
+            </CommentThreadMessage>
+            <CommentThreadReplies>2 replies</CommentThreadReplies>
+          </CommentThreadFold>
         </div>
       </CatalogSection>
       <CatalogSection id="comment-pin" title="Pinned to what they are on">
