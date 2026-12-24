@@ -17,6 +17,7 @@ import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { LIMIT_REACHED_WORDS } from "@repo/features/agent-failure-words";
 import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import { redactCredentialsKeepingPaths } from "@repo/features/credential-redaction";
+import { BOT_LOGIN_SUFFIX, isBotLogin } from "@repo/features/github-login";
 import { mentionMarkdownLink } from "@repo/features/link-grammar";
 import { fenceAfter } from "@repo/features/markdown-fence";
 import { PRODUCT_NAME } from "@repo/features/product-name";
@@ -56,12 +57,11 @@ import { HOSTED_API_ERROR } from "../http/http.js";
 import { taskCreateReported } from "../tasks/task-create-relation.js";
 import { GitHubApp, type GitHubBearer } from "./github-app.js";
 import { GITHUB_WEBHOOK_EVENT } from "./github-webhook-event.js";
+import { GITHUB_BOT_TYPE } from "./pull-requests.js";
 
 const MENTION_ACTION = "created";
 
 const WRITE_ASSOCIATIONS: ReadonlySet<string> = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
-
-const BOT = { LOGIN_SUFFIX: "[bot]", TYPE: "Bot" } as const;
 
 const HEARD_REACTION = "eyes";
 
@@ -161,9 +161,9 @@ export function githubMentionOf(
 
   if (
     !WRITE_ASSOCIATIONS.has(comment.author_association) ||
-    user.type === BOT.TYPE ||
-    user.login.endsWith(BOT.LOGIN_SUFFIX) ||
-    !mentionsBot(comment.body, appLogin.replace(BOT.LOGIN_SUFFIX, ""))
+    user.type === GITHUB_BOT_TYPE ||
+    isBotLogin(user.login) ||
+    !mentionsBot(comment.body, appLogin.replace(BOT_LOGIN_SUFFIX, ""))
   ) {
     return undefined;
   }

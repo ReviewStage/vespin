@@ -42,6 +42,7 @@ import {
   copiesStarted,
   copyCredentialsWritten,
   copyProgress,
+  prunedFolders,
   type RepositoryCopy,
 } from "./repository-copies.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
@@ -194,18 +195,12 @@ const failuresRecorded = (
     yield* Effect.logWarning(`a Mac's workspace seed misses ${failures.length} repositories`);
   });
 
-const PRUNE_SCRIPT = [
-  "set -e",
-  'printf "%s\\n" "$@" | while IFS= read -r folder; do [ -n "$folder" ] && rm -rf -- "$folder"; done',
-].join("\n");
-
 const prunedIn = (api: SandboxService, place: SandboxRunning, folders: readonly string[]) =>
   Effect.gen(function* () {
     if (folders.length === 0) return;
 
     const ran = yield* api.run(place, {
-      command: "bash",
-      args: ["-c", PRUNE_SCRIPT, "prune", ...folders],
+      ...prunedFolders(folders),
       cwd: REPOSITORY_SANDBOX_CONTRACT.PATH.SEED,
     });
 

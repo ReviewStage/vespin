@@ -1,6 +1,7 @@
 import { AGENT_USER } from "@repo/agent-runner/pins";
 import { CHECKOUT_BRANCH_EXIT, CHECKOUT_BRANCH_FUNCTIONS } from "@repo/features/checkout-branch";
 import {
+  type CommandAsk,
   type SandboxService,
   type SandboxTarget,
   SandboxUnavailable,
@@ -258,6 +259,11 @@ const PROGRESS_SCRIPT = [
   `if [ -n "$gone" ] && [ ! -e "$run/${COPY_FILE.DONE}" ]; then printf '${COPY_STATE.DEAD}'; fi`,
 ].join("\n");
 
+const PRUNE_SCRIPT = [
+  "set -e",
+  'printf "%s\\n" "$@" | while IFS= read -r folder; do [ -n "$folder" ] && rm -rf -- "$folder"; done',
+].join("\n");
+
 const CLEARED_SCRIPT = [
   `for owner in ${REPOSITORY_COPY.RUNS}/*/${COPY_FILE.LOCK}/pid; do`,
   '  [ -f "$owner" ] && kill -KILL "$(cat "$owner")" 2>/dev/null',
@@ -328,6 +334,10 @@ function progressOf(printed: string): CopyProgress {
     state,
     copyingKib: Number(copying?.slice(COPYING_KIB.length)) || 0,
   };
+}
+
+export function prunedFolders(folders: readonly string[]): CommandAsk {
+  return { command: "bash", args: ["-c", PRUNE_SCRIPT, "prune", ...folders] };
 }
 
 export function copyPaceFrom(now: number): CopyPace {
