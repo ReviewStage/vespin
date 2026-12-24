@@ -129,7 +129,12 @@ test("a key the provider rejects stays open while it is checked, shows the refus
   );
 
   act(() => typeInto(field, SYNTHETIC_CURSOR_API_KEY));
-  act(() => field.form?.requestSubmit());
+  act(() =>
+    requireElement(
+      [...container.querySelectorAll("button")].find((each) => each.textContent === "Connect"),
+      "the Connect button",
+    ).click(),
+  );
 
   await vi.waitFor(() =>
     expect(container.querySelector('[role="status"]')?.textContent).toBe("Checking"),
@@ -455,10 +460,6 @@ test("a custom endpoint asks for its base URL first and saves the auth token thr
   );
   expect(sent.some((each) => each.kind === ACT_KIND.PROVIDER_KEYS_SAVE)).toBe(false);
 
-  act(() => typeInto(baseUrl, "https://litellm.example.com"));
-  expect(container.querySelectorAll('[data-state="done"]').length).toBe(1);
-  act(() => typeInto(baseUrl, ""));
-  expect(container.querySelectorAll('[data-state="done"]').length).toBe(0);
   act(() => typeInto(baseUrl, "https://litellm.example.com"));
   act(() => tokenField.form?.requestSubmit());
 

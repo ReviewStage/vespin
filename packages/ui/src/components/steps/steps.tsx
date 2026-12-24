@@ -81,7 +81,7 @@ export function OutsideSteps({
   );
 }
 
-export interface PasteFirstStep {
+interface PasteFirstStep {
   readonly title: ReactNode;
   readonly body: (done: () => void) => ReactNode;
 }
@@ -90,9 +90,7 @@ export function PasteSteps({
   first,
   fieldRef,
   label,
-  description,
   placeholder,
-  saved = false,
   busy = false,
   busyWords,
   accepted = false,
@@ -101,17 +99,11 @@ export function PasteSteps({
   value,
   onChange,
   onSave,
-  onEscape,
-  beforeField,
-  firstDone: firstDoneHeld,
-  preservePastedLines = false,
 }: {
   first: PasteFirstStep;
   fieldRef?: Ref<HTMLInputElement> | undefined;
   label: string;
-  description?: string | undefined;
   placeholder: string;
-  saved?: boolean | undefined;
   busy?: boolean | undefined;
   busyWords?: string | undefined;
   accepted?: boolean | undefined;
@@ -120,13 +112,8 @@ export function PasteSteps({
   value: string;
   onChange: (value: string) => void;
   onSave: (value: string) => void;
-  onEscape?: (() => void) | undefined;
-  beforeField?: ReactNode;
-  firstDone?: boolean | undefined;
-  preservePastedLines?: boolean | undefined;
 }): React.JSX.Element {
-  const [firstDoneOnce, setFirstDone] = useState(false);
-  const firstDone = firstDoneHeld ?? firstDoneOnce;
+  const [firstDone, setFirstDone] = useState(false);
 
   const status: SecretFieldStatus | undefined = accepted
     ? SECRET_FIELD_STATUS.ACCEPTED
@@ -156,15 +143,12 @@ export function PasteSteps({
           {first.body(() => setFirstDone(true))}
         </Step>
         <Step number={2} state={fieldStep}>
-          {beforeField}
           <SecretField
             ref={fieldRef}
             label={label}
-            description={description}
             status={status}
             statusLabel={accepted ? acceptedWords : busyWords}
             error={error}
-            saved={saved}
             placeholder={placeholder}
             value={value}
             onChange={onChange}
@@ -172,8 +156,6 @@ export function PasteSteps({
               if (!busy && !accepted) onSave(value);
             }}
             onPasted={onSave}
-            preservePastedLines={preservePastedLines}
-            onEscape={onEscape}
           />
         </Step>
       </Steps>

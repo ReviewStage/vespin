@@ -67,6 +67,7 @@ import {
   COPY_FIELD_PROMPT,
   COPY_FIELD_WIDTH,
   ConfirmDialog,
+  ConnectForm,
   CopyField,
   type DialogConfirm,
   type DialogQuestion,
@@ -78,8 +79,6 @@ import {
   MoreButton,
   moreLabel,
   OutsideLink,
-  type PasteFirstStep,
-  PasteSteps,
   PROGRESS_TONE,
   PROVIDER_MARK_SIZE,
   type ProgressTone,
@@ -122,7 +121,7 @@ import { type InlineRename, type RenameWrite, useInlineRename } from "@repo/ui/u
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { Option } from "effect";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { usePreferencesWorkspace } from "../account-choices.js";
 import { actMutation } from "../act-mutations.js";
 import { appPlatform } from "../app-platform.js";
@@ -153,17 +152,20 @@ type SettingsProvider = CredentialProvider;
 
 interface Harness extends HarnessInfo {
   readonly rowMark: React.JSX.Element;
+  readonly createKeyIn: string;
   readonly anchor: string;
 }
 
 const HARNESS = {
   [PROVIDER_KEY_PROVIDER.ANTHROPIC]: {
     ...HARNESS_INFO[PROVIDER_KEY_PROVIDER.ANTHROPIC],
+    createKeyIn: "Create a key in the ",
     rowMark: <ProviderMark provider={MARK_PROVIDER.CLAUDE} size={PROVIDER_MARK_SIZE.ROW} />,
     anchor: SETTINGS_SECTION.CLAUDE,
   },
   [PROVIDER_KEY_PROVIDER.OPENAI]: {
     ...HARNESS_INFO[PROVIDER_KEY_PROVIDER.OPENAI],
+    createKeyIn: "Create a key in the ",
     rowMark: (
       <SettingsRowMark>
         <HarnessMark provider={MODEL_PROVIDER.OPENAI} />
@@ -173,6 +175,7 @@ const HARNESS = {
   },
   [PROVIDER_KEY_PROVIDER.CURSOR]: {
     ...HARNESS_INFO[PROVIDER_KEY_PROVIDER.CURSOR],
+    createKeyIn: "Create a key in ",
     rowMark: (
       <SettingsRowMark>
         <HarnessMark provider={MODEL_PROVIDER.CURSOR} />
@@ -182,6 +185,7 @@ const HARNESS = {
   },
   [PROVIDER_KEY_PROVIDER.GOOGLE]: {
     ...HARNESS_INFO[PROVIDER_KEY_PROVIDER.GOOGLE],
+    createKeyIn: "Create a key in ",
     rowMark: (
       <SettingsRowMark>
         <HarnessMark provider={MODEL_PROVIDER.GOOGLE} />
@@ -304,23 +308,6 @@ function RemovalQuestion({
   question: DialogQuestion;
 }): React.JSX.Element {
   return <ConfirmDialog open confirm={confirm} question={{ ...question }} />;
-}
-
-function GetKeyLink({
-  provider,
-  onOpened,
-}: {
-  provider: SettingsProvider;
-  onOpened: () => void;
-}): React.JSX.Element {
-  const openLink = useOpenLink();
-  const { keyUrl, keySite } = HARNESS[provider];
-
-  return (
-    <OutsideLink href={keyUrl} open={openLink} onOpened={onOpened}>
-      {`Open ${keySite}`}
-    </OutsideLink>
-  );
 }
 
 function CredentialMenu({
@@ -482,25 +469,42 @@ function usePastedSecret({
   };
 }
 
-const SETUP_TOKEN_FIRST: PasteFirstStep = {
-  title: WORDS.RUN_SETUP_TOKEN,
-  body: (done) => (
-    <CopyField
-      label={WORDS.SETUP_TOKEN_COMMAND_LABEL}
-      value={WORDS.SETUP_TOKEN_COMMAND}
-      what={WORDS.COMMAND}
-      copy={(text) => copyThroughShell(text).then(done)}
-      width={COPY_FIELD_WIDTH.FULL}
-      prompt={COPY_FIELD_PROMPT.SHELL}
-    />
-  ),
-};
+function Caption({ children }: { children: ReactNode }): React.JSX.Element {
+  return (
+    <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+      {children}
+    </Text>
+  );
+}
 
-function keyFirst(provider: SettingsProvider): PasteFirstStep {
-  return {
-    title: WORDS.CREATE_KEY,
-    body: (done) => <GetKeyLink provider={provider} onOpened={done} />,
-  };
+function SetupTokenLead(): React.JSX.Element {
+  return (
+    <>
+      <Caption>{WORDS.RUN_THEN_PASTE}</Caption>
+      <CopyField
+        label={WORDS.SETUP_TOKEN_COMMAND_LABEL}
+        value={WORDS.SETUP_TOKEN_COMMAND}
+        what={WORDS.COMMAND}
+        copy={copyThroughShell}
+        width={COPY_FIELD_WIDTH.FULL}
+        prompt={COPY_FIELD_PROMPT.SHELL}
+      />
+    </>
+  );
+}
+
+function KeyLead({ provider }: { provider: SettingsProvider }): React.JSX.Element {
+  const openLink = useOpenLink();
+  const { keyUrl, keySite, createKeyIn } = HARNESS[provider];
+
+  return (
+    <Caption>
+      {createKeyIn}
+      <OutsideLink href={keyUrl} open={openLink}>
+        {keySite}
+      </OutsideLink>
+    </Caption>
+  );
 }
 
 type SavePayload = Omit<PortActPayload<typeof ACT_KIND.PROVIDER_KEYS_SAVE>, "workspaceId">;
@@ -509,10 +513,9 @@ interface PasteKind {
   readonly provider: SettingsProvider;
   readonly keyKind: PastedKeyKind;
   readonly credentialKind: CredentialSaveKind;
-  readonly first: PasteFirstStep;
+  readonly lead: React.JSX.Element | undefined;
   readonly label: string;
   readonly description?: string;
-  readonly placeholder: string;
   readonly payload: (key: string, baseUrl?: string | null) => SavePayload;
   readonly failed: string;
   readonly refused: (rejection: ProviderKeyRejection) => string;
@@ -528,9 +531,8 @@ function setupTokenPaste(placement: PlanPlacement): PasteKind {
     provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
     keyKind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
     credentialKind: CREDENTIAL_SAVE_KIND.SETUP_TOKEN,
-    first: SETUP_TOKEN_FIRST,
-    label: WORDS.PASTE_TOKEN,
-    placeholder: WORDS.TOKEN_EXAMPLE,
+    lead: <SetupTokenLead />,
+    label: WORDS.TOKEN,
     payload: (key) => ({
       provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
       kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
@@ -547,12 +549,11 @@ function keyPaste(provider: SettingsProvider, replacing?: ProviderKeySummary): P
     provider,
     keyKind: PROVIDER_KEY_KIND.API_KEY,
     credentialKind: CREDENTIAL_SAVE_KIND.API_KEY,
-    first: keyFirst(provider),
-    label: WORDS.PASTE_KEY,
+    lead: <KeyLead provider={provider} />,
+    label: WORDS.KEY,
     ...(provider === PROVIDER_KEY_PROVIDER.ANTHROPIC
       ? { description: WORDS.ANTHROPIC_KEY_CHECK }
       : undefined),
-    placeholder: HARNESS[provider].keyExample,
     payload: (key, baseUrl) => ({
       provider,
       key,
@@ -570,8 +571,8 @@ function keyPaste(provider: SettingsProvider, replacing?: ProviderKeySummary): P
 function endpointPaste(provider: SettingsProvider): PasteKind {
   return {
     ...keyPaste(provider),
+    lead: undefined,
     label: WORDS.AUTH_TOKEN,
-    placeholder: "",
     gateway: { saved: undefined, required: true },
   };
 }
@@ -616,7 +617,7 @@ function sentBaseUrl(written: GatewayBaseUrlWritten): string | null | undefined 
   }
 }
 
-function CredentialPasteSteps({
+function CredentialConnectForm({
   kind,
   held,
   onKept,
@@ -658,8 +659,9 @@ function CredentialPasteSteps({
     field.current?.select();
   }, [secret.rejection]);
 
-  const baseUrlField = (onWritten: (value: string) => void) => (
+  const baseUrlField = (
     <FormField
+      labelHidden
       label={required ? WORDS.ENDPOINT_BASE_URL : WORDS.BASE_URL}
       optional={!required}
       error={refusedShown(
@@ -682,14 +684,13 @@ function CredentialPasteSteps({
           autoCorrect={false}
           autoFocus={required}
           spellCheck={false}
-          placeholder={WORDS.BASE_URL_EXAMPLE}
+          placeholder={required ? WORDS.BASE_URL_EXAMPLE : WORDS.BASE_URL_OPTIONAL}
           readOnly={secret.checking}
           value={baseUrl}
           onChange={(value) => {
             setBaseUrl(value);
             setTouched(true);
             setBaseUrlRefused(false);
-            onWritten(value);
           }}
           onEscape={onEscape}
         />
@@ -698,23 +699,10 @@ function CredentialPasteSteps({
   );
 
   return (
-    <PasteSteps
-      first={
-        required
-          ? {
-              title: WORDS.ENTER_BASE_URL,
-              body: () => baseUrlField(() => undefined),
-            }
-          : kind.first
-      }
-      firstDone={required ? !missing : undefined}
+    <ConnectForm
       fieldRef={field}
       label={throughGateway ? WORDS.AUTH_TOKEN : kind.label}
       description={throughGateway ? undefined : kind.description}
-      placeholder={throughGateway ? "" : kind.placeholder}
-      beforeField={
-        kind.gateway === undefined || required ? undefined : baseUrlField(() => undefined)
-      }
       saved={held}
       busy={secret.checking}
       busyWords={WORDS.CHECKING}
@@ -742,7 +730,10 @@ function CredentialPasteSteps({
         } else secret.paste(value);
       }}
       onEscape={onEscape}
-    />
+    >
+      {kind.gateway === undefined ? null : baseUrlField}
+      {kind.lead}
+    </ConnectForm>
   );
 }
 
@@ -1098,7 +1089,7 @@ function PlanSteps({
   switch (provider) {
     case PROVIDER_KEY_PROVIDER.ANTHROPIC:
       return (
-        <CredentialPasteSteps
+        <CredentialConnectForm
           kind={setupTokenPaste(placement)}
           held={held}
           onKept={onDone}
@@ -1359,7 +1350,7 @@ function KeyRow({
         below={
           open === STEPS.REPLACE
             ? () => (
-                <CredentialPasteSteps
+                <CredentialConnectForm
                   kind={keyPaste(provider, apiKey)}
                   held
                   onKept={onClose}
@@ -1711,7 +1702,7 @@ function HarnessCredentials({
           replacing !== undefined
             ? () =>
                 "key" in replacing ? (
-                  <CredentialPasteSteps
+                  <CredentialConnectForm
                     kind={keyPaste(provider, replacing.key)}
                     held
                     onKept={close(STEPS.REPLACE)}
@@ -1736,7 +1727,7 @@ function HarnessCredentials({
                 )
               : adding === STEPS.KEY
                 ? () => (
-                    <CredentialPasteSteps
+                    <CredentialConnectForm
                       kind={keyPaste(provider)}
                       held={false}
                       onKept={close(STEPS.KEY)}
@@ -1745,7 +1736,7 @@ function HarnessCredentials({
                   )
                 : adding === STEPS.ENDPOINT
                   ? () => (
-                      <CredentialPasteSteps
+                      <CredentialConnectForm
                         kind={endpointPaste(provider)}
                         held={false}
                         onKept={close(STEPS.ENDPOINT)}

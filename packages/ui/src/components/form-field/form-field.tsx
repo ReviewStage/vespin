@@ -5,6 +5,7 @@ import { said } from "../../said.js";
 import { Field, FieldDescription, FieldLabel } from "../../shadcn/field.js";
 import { ErrorLine } from "../error-line/error-line.js";
 import { LengthCounter } from "../length-counter/length-counter.js";
+import { VISUALLY_HIDDEN_CLASS } from "../visually-hidden/visually-hidden.js";
 
 export interface FieldControl {
   readonly id: string;
@@ -18,6 +19,7 @@ const OPTIONAL_MARK = "ui-field-optional ms-ui-6 text-caption font-text text-mut
 
 export function FormField({
   label,
+  labelHidden = false,
   description,
   error,
   optional = false,
@@ -25,6 +27,7 @@ export function FormField({
   children,
 }: {
   label: ReactNode;
+  labelHidden?: boolean | undefined;
   description?: ReactNode;
   optional?: boolean | undefined;
   error?: ShownError | undefined;
@@ -44,7 +47,11 @@ export function FormField({
     .join(" ");
 
   const labeled = (
-    <FieldLabel className="ui-field-label" id={labelId} htmlFor={controlId}>
+    <FieldLabel
+      className={labelHidden ? VISUALLY_HIDDEN_CLASS : "ui-field-label"}
+      id={labelId}
+      htmlFor={controlId}
+    >
       <span className="ui-field-words">{label}</span>
       {optional ? <span className={OPTIONAL_MARK}>{FIELD_WORDS.OPTIONAL}</span> : null}
     </FieldLabel>
