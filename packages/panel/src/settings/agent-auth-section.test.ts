@@ -14,7 +14,7 @@ import {
 } from "@repo/features/provider-key-wire";
 import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
-import { act, createElement } from "react";
+import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { installShownFailureReporter } from "../failure-report.js";
@@ -23,6 +23,8 @@ import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
 import { handState, signedInAs } from "../testing/app-state.js";
 import { testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { inShown, inShownWorkspace, SHOWN_WORKSPACE } from "../testing/shown-workspace.js";
+import { standingToastWords } from "../testing/toast.js";
+import { ToastHost } from "../toast-host.js";
 import { AgentAuthSection, AgentConnectSection } from "./agent-auth-section.js";
 
 const ACCOUNT = { id: "user-dana", email: "dana@example.com", name: "Dana" };
@@ -359,7 +361,11 @@ function drawConnect(sent: AnyAct[], rows: ProviderKeysAnswer = { keys: [] }): H
 
       return Promise.resolve({
         status: FAKE_ANSWER.DONE,
-        value: request.kind === ACT_KIND.PROVIDER_KEYS_SAVE ? { keys: [] } : undefined,
+        value:
+          request.kind === ACT_KIND.PROVIDER_KEYS_SAVE ||
+          request.kind === ACT_KIND.PROVIDER_KEYS_REMOVE
+            ? { keys: [] }
+            : undefined,
       });
     },
   });
@@ -624,5 +630,97 @@ test("choosing Disconnect again after canceling removes the credential chosen la
     expect(
       sent.flatMap((each) => (each.kind === ACT_KIND.PROVIDER_KEYS_REMOVE ? [each.payload] : [])),
     ).toEqual([expect.objectContaining({ subscriptionId: "second-plan" })]),
+  );
+});
+
+test("a refused key removal closes the question and shows its toast", async () => {
+  const removal = Promise.withResolvers<FakeActAnswer>();
+  const sent: AnyAct[] = [];
+  fakeActs({
+    act: (request: AnyAct): Promise<FakeActAnswer> => {
+      sent.push(request);
+
+      return request.kind === ACT_KIND.PROVIDER_KEYS_REMOVE
+        ? removal.promise
+        : Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined });
+    },
+  });
+  handState(
+    {},
+    {
+      account: signedInAs(ACCOUNT).account,
+      [LIVE_READ.PROVIDER_KEYS]: {
+        [ACCOUNT.id]: inShown({
+          rows: {
+            keys: [
+              {
+                provider: PROVIDER_KEY_PROVIDER.CURSOR,
+                id: "spare-key",
+                label: "Spare",
+                hint: "mnop",
+                addedAt: 1,
+                status: PROVIDER_KEY_STATUS.VERIFIED,
+                statusAt: 1,
+              },
+            ],
+          },
+        }),
+      },
+    },
+  );
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() =>
+    root.render(
+      withQueryClient(
+        inShownWorkspace(
+          createElement(
+            Fragment,
+            null,
+            createElement(AgentAuthSection, { signedIn: true, onKeys: () => undefined }),
+            createElement(ToastHost),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  const menu = await vi.waitFor(() =>
+    requireElement(
+      container.querySelector<HTMLButtonElement>('button[aria-label="Spare actions"]'),
+      "the key's menu",
+    ),
+  );
+
+  await chooseFrom(menu, "Delete key");
+
+  const confirm = await vi.waitFor(() =>
+    requireElement(
+      [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find(
+        (each) => each.textContent === "Delete key",
+      ),
+      "Delete key",
+    ),
+  );
+
+  act(() => confirm.click());
+
+  await vi.waitFor(() => expect(document.querySelector('[role="alertdialog"]')).toBeNull());
+  await vi.waitFor(() =>
+    expect(sent.filter((each) => each.kind === ACT_KIND.PROVIDER_KEYS_REMOVE)).toEqual([
+      expect.objectContaining({
+        payload: expect.objectContaining({ subscriptionId: "spare-key" }),
+      }),
+    ]),
+  );
+  expect(standingToastWords()).toEqual([]);
+
+  await act(async () => removal.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not now." }));
+
+  await vi.waitFor(() =>
+    expect(standingToastWords()).toEqual(["Couldn't delete the key. Try again."]),
   );
 });
