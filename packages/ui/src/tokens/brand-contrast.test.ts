@@ -9,8 +9,6 @@ const WHITE = "#ffffff";
 
 const CURRENT_ROW_INK = 0.12;
 
-const BADGE_TINT = { LIGHT: 0.1, DARK: 0.18 } as const;
-
 function channels(hex: string): [number, number, number] {
   const value = Number.parseInt(hex.slice(1), 16);
 
@@ -47,24 +45,7 @@ function mixed(ink: string, ground: string, share: number): string {
 function pairs(theme: Theme): [string, string, string, number][] {
   const current = mixed(theme.ACCENT_TEXT, theme.SIDEBAR, CURRENT_ROW_INK);
 
-  const tint = luminance(theme.GROUND) > 0.5 ? BADGE_TINT.LIGHT : BADGE_TINT.DARK;
-
-  const badges = Object.entries({
-    neutral: theme.TEXT_MUTED,
-    working: theme.WORKING,
-    attention: theme.ATTENTION,
-    complete: theme.COMPLETE,
-    merged: theme.MERGED,
-    danger: theme.DANGER_TEXT,
-  }).map(([tone, ink]): [string, string, string, number] => [
-    `a ${tone} badge's words on its tint`,
-    ink,
-    mixed(ink, theme.OVERLAY, tint),
-    WORDS,
-  ]);
-
   return [
-    ...badges,
     ["text on the ground", theme.TEXT, theme.GROUND, WORDS],
     ["text on the sidebar", theme.TEXT, theme.SIDEBAR, WORDS],
     ["text on a raised surface", theme.TEXT, theme.OVERLAY, WORDS],

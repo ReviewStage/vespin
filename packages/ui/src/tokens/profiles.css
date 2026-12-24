@@ -55,7 +55,6 @@
   --ui-avatar-row: var(--ui-space-20);
   --ui-avatar-account: 26px;
   --ui-chip-inset: var(--ui-space-8);
-  --ui-badge-inline: var(--ui-space-8);
   --ui-page-measure: 720px;
   --ui-settings-measure: 640px;
   --ui-wide-measure: 1040px;
@@ -272,7 +271,6 @@
   --ui-avatar-row: var(--ui-space-20);
   --ui-avatar-account: 26px;
   --ui-chip-inset: var(--ui-space-8);
-  --ui-badge-inline: var(--ui-space-8);
   --ui-page-measure: 720px;
   --ui-settings-measure: 640px;
   --ui-wide-measure: 1040px;

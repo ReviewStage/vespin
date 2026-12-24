@@ -21,7 +21,7 @@ const PANEL_WORK_COLUMN = {
 } as const;
 
 const FEEDBACK_DISPLAY = {
-  text: ["badge", "dialog"],
+  text: ["dialog"],
   "font-weight": ["dialog"],
   leading: ["tag"],
   spacing: [
@@ -36,12 +36,6 @@ const FEEDBACK_DISPLAY = {
     "avatar-portrait",
     "avatar-row",
     "avatar-stack",
-    "badge",
-    "badge-dot",
-    "badge-glyph",
-    "badge-inline",
-    "badge-lead",
-    "badge-swatch",
     "banner-card",
     "banner-card-start",
     "banner-disc",

@@ -1,6 +1,7 @@
 import { formatCount } from "@repo/features/number-format";
 import { andListParts } from "@repo/features/words";
 import { Fragment, type ReactNode } from "react";
+import { STATUS_TONE } from "../../status-tone.js";
 import { Badge } from "../badge/badge.js";
 import { CHIP_LOOK, CHIP_SIZE, Chip } from "../chip/chip.js";
 import { HoverCard, HoverCardHead } from "../hover-card/hover-card.js";
@@ -81,7 +82,7 @@ export function ReactionChip({
       <Tooltip label={label} card={card === undefined ? undefined : <ReactionCard words={card} />}>
         {onPress === undefined ? (
           <span className="flex" role="img" aria-label={label}>
-            <Badge lit={reacted}>{face}</Badge>
+            <Badge tone={reacted ? STATUS_TONE.ATTENTION : STATUS_TONE.NEUTRAL}>{face}</Badge>
           </span>
         ) : (
           <Chip

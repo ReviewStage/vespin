@@ -13,7 +13,6 @@ import {
   SettingsSection,
   STATUS_TONE,
   Text,
-  VISUALLY_HIDDEN_UNDER,
 } from "@repo/ui";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
@@ -68,6 +67,18 @@ function Badges(): React.JSX.Element {
           <Badge dot>Queued</Badge>
         </Inline>
       </CatalogSection>
+      <CatalogSection id="badge-medium" title="Medium">
+        <Inline gap={GAP.CONTROL}>
+          <Badge size="md">Draft</Badge>
+          <Badge tone={STATUS_TONE.WORKING} size="md" live>
+            Working
+          </Badge>
+          <Badge tone={STATUS_TONE.COMPLETE} size="md" icon={<CheckIcon />}>
+            Signed in
+          </Badge>
+          <Badge size="md" count={12} />
+        </Inline>
+      </CatalogSection>
       <CatalogSection id="badge-live" title="Live, its dot pulsing">
         <Inline gap={GAP.CONTROL}>
           <Badge live>Listening</Badge>
@@ -103,16 +114,6 @@ function Badges(): React.JSX.Element {
           <RowCount value={0} noun="need you" tone={STATUS_TONE.ATTENTION} />
         </Inline>
       </CatalogSection>
-      <CatalogSection id="badge-swatch" title="A provider's colors">
-        <Inline gap={GAP.ICON}>
-          {LABELS.map((label) => (
-            <Badge key={label.name} swatch={label.color}>
-              {label.name}
-            </Badge>
-          ))}
-          <Badge>+3</Badge>
-        </Inline>
-      </CatalogSection>
       <CatalogSection id="badge-fill" title="Filled with a provider's color">
         <Inline gap={GAP.ICON}>
           {LABELS.map((label) => (
@@ -125,12 +126,6 @@ function Badges(): React.JSX.Element {
           <Badge fill="0e8a16">waiting on the release train before it can merge</Badge>
         </div>
       </CatalogSection>
-      <CatalogSection id="badge-lit" title="Lit, the reader's own">
-        <Inline gap={GAP.ICON}>
-          <Badge lit>👍 12</Badge>
-          <Badge>🚀 1</Badge>
-        </Inline>
-      </CatalogSection>
       <CatalogSection id="badge-line" title="On a line of words">
         <div className="catalog-column">
           <Text>
@@ -138,20 +133,6 @@ function Badges(): React.JSX.Element {
             notarization step <Badge tone={STATUS_TONE.ATTENTION}>Needs you</Badge> before it can
             finish.
           </Text>
-        </div>
-      </CatalogSection>
-      <CatalogSection id="badge-room" title="Words given up in a narrow room">
-        <div className="catalog-narrow catalog-room">
-          <Badge
-            tone={STATUS_TONE.COMPLETE}
-            icon={<CheckIcon />}
-            hideWordsUnder={VISUALLY_HIDDEN_UNDER.SNUG}
-          >
-            Ready to merge
-          </Badge>
-          <Badge tone={STATUS_TONE.ATTENTION} hideWordsUnder={VISUALLY_HIDDEN_UNDER.SNUG}>
-            Pending
-          </Badge>
         </div>
       </CatalogSection>
       <CatalogSection id="badge-narrow" title="Narrow column, long words">

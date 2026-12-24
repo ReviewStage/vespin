@@ -1,0 +1,24 @@
+[data-ui-profile] {
+  --ui-color-badge-neutral-bg: light-dark(#f0f0f0, #26262a);
+  --ui-color-badge-neutral-fg: light-dark(#616161, #a1a1a6);
+  --ui-color-badge-neutral-dot: light-dark(#a3a3a3, #6b6b72);
+  --ui-color-badge-info-bg: light-dark(#eaf1ff, #16243f);
+  --ui-color-badge-info-fg: light-dark(#2456d6, #8ab4ff);
+  --ui-color-badge-success-bg: light-dark(#e6f6ed, #123020);
+  --ui-color-badge-success-fg: light-dark(#1e8a4f, #5fc88a);
+  --ui-color-badge-warning-bg: light-dark(#fff1e0, #3a2610);
+  --ui-color-badge-warning-fg: light-dark(#b25e00, #ffb35c);
+  --ui-color-badge-danger-bg: light-dark(#fdecea, #3b1c14);
+  --ui-color-badge-danger-fg: light-dark(#c4320a, #ff8a7a);
+  --ui-color-badge-purple-bg: light-dark(#f4ebfd, #2a1c3d);
+  --ui-color-badge-purple-fg: light-dark(#8a35d6, #c9a2f5);
+
+  --ui-badge-text: 11px;
+  --ui-badge-leading: 16px;
+  --ui-badge-md-text: 12px;
+  --ui-badge-md-height: 22px;
+  --ui-badge-md-pad: 9px;
+  --ui-badge-md-lead: 7px;
+  --ui-badge-md-mark: 13px;
+  --ui-badge-md-gap: 5px;
+}
