@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { type SandboxVcpus, valueKind } from "@repo/wire";
+import type { SandboxVcpus } from "@repo/wire";
 import {
   type CreateInstanceOptions,
   INSTANCE_SIZE_PROFILES,
@@ -37,7 +37,8 @@ import {
   type SandboxService,
   type TouchBound,
 } from "./sandbox.js";
-import { redactedDetail, redactedTail, scrubbedOutput } from "./scrubbed-output.js";
+import { causeDetail, neutralOf, Refused, SANDBOX_CALL_SPAN } from "./sandbox-call.js";
+import { redactedTail } from "./scrubbed-output.js";
 import { SHELL_TIER_COMMANDS } from "./shell-tier-commands.js";
 import {
   COMMAND_GONE,
@@ -58,16 +59,11 @@ import {
   type SandboxCapabilities,
   type SandboxCapability,
   type SandboxCreate,
-  SandboxCredentialRefused,
-  SandboxEnding,
   type SandboxError,
   type SandboxFile,
   type SandboxGetOrCreate,
-  SandboxGone,
   type SandboxIds,
   SandboxLeftBehind,
-  SandboxNameTaken,
-  SandboxPlanLimit,
   type SandboxPortAuth,
   type SandboxRoute,
   type SandboxStatus,
@@ -75,7 +71,6 @@ import {
   SandboxUnavailable,
   SandboxUnsupported,
   SNAPSHOT_PROGRESS,
-  SnapshotGone,
   type SnapshotProgress,
   type SnapshotTaking,
   sandboxNameOf,
@@ -152,54 +147,10 @@ const REACHED_CACHE = {
 
 const STDERR_TAIL_CHARS = 600;
 
-const CAUSE_DEPTH = 3;
-
-const SANDBOX_CALL_SPAN = {
-  [SANDBOX_CALL.CREATE]: "web/sandboxCreate",
-  [SANDBOX_CALL.GET_OR_CREATE]: "web/sandboxGetOrCreate",
-  [SANDBOX_CALL.FS_WRITE]: "web/sandboxWriteFiles",
-  [SANDBOX_CALL.FS_READ]: "web/sandboxReadFile",
-  [SANDBOX_CALL.CMD]: "web/sandboxCommand",
-  [SANDBOX_CALL.LOGS]: "web/sandboxCommandLogs",
-  [SANDBOX_CALL.KILL]: "web/sandboxKill",
-  [SANDBOX_CALL.GET]: "web/sandboxGet",
-  [SANDBOX_CALL.DELETE]: "web/sandboxDelete",
-  [SANDBOX_CALL.RUN]: "web/sandboxSession",
-  [SANDBOX_CALL.TOUCH]: "web/sandboxTouch",
-  [SANDBOX_CALL.SNAPSHOT]: "web/sandboxSnapshot",
-  [SANDBOX_CALL.ROUTE]: "web/sandboxRoute",
-  [SANDBOX_CALL.PAUSE]: "web/sandboxPause",
-  [SANDBOX_CALL.NETWORK_POLICY]: "web/sandboxNetworkPolicy",
-  [SANDBOX_CALL.RESUME]: "web/sandboxResume",
-  [SANDBOX_CALL.VOLUME]: "web/sandboxVolume",
-} as const satisfies Record<SandboxCall, string>;
-
-class Refused extends Data.TaggedError("Refused")<{
-  readonly call: SandboxCall;
-  readonly refusal: ProviderRefusal;
-  readonly detail?: string;
-}> {}
-
 class LeftBehind extends Data.TaggedError("LeftBehind")<{
   readonly refused: Refused;
   readonly instanceId: string;
 }> {}
-
-function said(text: string): string {
-  return redactedDetail(scrubbedOutput(text));
-}
-
-function causeDetail(cause: unknown): string {
-  const lines: string[] = [];
-  let at: unknown = cause;
-
-  while (at instanceof Error && lines.length < CAUSE_DEPTH) {
-    lines.push(`${at.name}: ${at.message}`);
-    at = at.cause;
-  }
-
-  return said(lines.length === 0 ? valueKind(cause) : lines.join(" <- "));
-}
 
 function unavailable(call: SandboxCall, detail: string, retryable = false): Refused {
   return new Refused({ call, refusal: refused(REFUSAL.UNAVAILABLE, retryable), detail });
@@ -210,33 +161,6 @@ function unsupported(call: SandboxCall, capability: SandboxCapability): Refused 
     call,
     refusal: { code: REFUSAL.UNSUPPORTED, retryable: false, capability },
   });
-}
-
-function neutralOf({ call, refusal, detail }: Refused, provider: string): SandboxError {
-  const said = detail === undefined ? undefined : { detail };
-
-  switch (refusal.code) {
-    case REFUSAL.GONE:
-      return new SandboxGone({ call });
-    case REFUSAL.SNAPSHOT_GONE:
-      return new SnapshotGone({ call });
-    case REFUSAL.NAME_TAKEN:
-      return new SandboxNameTaken({ call });
-    case REFUSAL.ENDING:
-      return new SandboxEnding({ call });
-    case REFUSAL.CREDENTIAL:
-      return new SandboxCredentialRefused({ call, ...said });
-    case REFUSAL.PLAN_LIMIT:
-      return new SandboxPlanLimit({ call, code: refusal.limit ?? REFUSAL.PLAN_LIMIT, ...said });
-    case REFUSAL.UNAVAILABLE:
-      return new SandboxUnavailable({
-        call,
-        ...(refusal.retryable ? { retryable: true } : undefined),
-        ...said,
-      });
-    case REFUSAL.UNSUPPORTED:
-      return new SandboxUnsupported({ call, capability: refusal.capability, provider });
-  }
 }
 
 function snapshotKeepsSource(declared: SnapshotCapabilities | undefined): boolean {

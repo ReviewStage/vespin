@@ -398,22 +398,32 @@ describe("mailListed", () => {
     expect(keys(mailListed(quietCards, quietView, now))).toEqual(["50"]);
   });
 
-  it("lets a pinned thread go once it is marked done, until something new is said in it", () => {
-    const pinned = cards.find(({ key }) => key === "10");
+  it("lists a pinned thread whether Done came before its pin or after, and lets an unpinned one go", () => {
+    const thread = (key: string) => {
+      const card = cards.find((each) => each.key === key);
 
-    if (pinned === undefined) throw new Error("the pinned thread has no card");
-    const done = deckView(deckHandled(view.deck, pinned), cards, DECK_START, now);
+      if (card?.kind !== FEED_ENTRY.MANAGER_THREAD) throw new Error(`thread ${key} has no card`);
 
-    expect(keys(mailListed(cards, done, now))).not.toContain("10");
+      return card;
+    };
 
-    const replied = cards.map((card) =>
-      card === pinned ? { ...card, activityAt: card.activityAt + 1 } : card,
-    );
+    const [pinned, plain, unread] = [thread("10"), thread("20"), thread("30")];
+    const done = [pinned, plain, unread].reduce((deck, card) => deckHandled(deck, card), view.deck);
 
-    expect(keys(mailListed(replied, done, now))).toContain("10");
+    const listed = (shown: typeof cards) =>
+      keys(mailListed(shown, deckView(done, shown, DECK_START, now), now));
+
+    expect(listed([pinned, plain, unread])).toEqual(["10"]);
+
+    const pinnedSince = {
+      ...plain,
+      thread: { ...plain.thread, root: { ...plain.thread.root, pinnedAt: now } },
+    };
+
+    expect(listed([pinned, pinnedSince, unread])).toEqual(["10", "20"]);
   });
 
-  it("keeps a pinned task's thread away after Done closes its open item", () => {
+  it("keeps a pinned task's thread after Done closes its open item", () => {
     const itemCards = (status: InboxStatus, updatedAt: number) =>
       deckCards(
         inboxFeedEntries({
@@ -436,6 +446,6 @@ describe("mailListed", () => {
     const closed = itemCards(INBOX_STATUS.CLOSED, 2);
     const done = deckView(deckHandled(EMPTY_INBOX_DECK, open), closed, DECK_START, now);
 
-    expect(mailListed(closed, done, now)).toEqual([]);
+    expect(keys(mailListed(closed, done, now))).toEqual(["item-open"]);
   });
 });
