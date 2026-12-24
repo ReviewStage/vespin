@@ -102,6 +102,9 @@
     },
     "packages/host": {
       "entry": ["src/effect/index.ts"],
+      "project": ["src/**"]
+    },
+    "packages/device": {
       "project": ["src/**", "scripts/**"],
       "ignore": ["src/node/smolvm/smolvm-api.ts"]
     },

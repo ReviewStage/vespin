@@ -44,6 +44,7 @@ import {
 import { DESCRIPTION_COMMENT_OUTCOME } from "../models/comment-thread-writes.js";
 import { upsertComposerDraft } from "../models/composer-drafts.js";
 import { startDescriptionCommentThread } from "../models/description-comments.js";
+import { registerDevice } from "../models/device-store.js";
 import { enrollOwnDevice } from "../models/host-store.js";
 import { installSkill } from "../models/installed-skill-store.js";
 import { linkIntegrationInstallation } from "../models/integration-installation-store.js";
@@ -83,6 +84,7 @@ import {
   INBOX_ATTACHMENT_KIND,
   INVITATION_STATUS,
 } from "../storage-vocabulary.js";
+import { DEVICE_LAYOUT } from "./devices.js";
 import { openInboxItem, openManagerAgent } from "./task-agents.js";
 import { openRunningTurn } from "./turns.js";
 import { joinWorkspace, openWorkspace, WORKSPACE_ROLE } from "./workspaces.js";
@@ -147,6 +149,13 @@ const seedAccount = ({ mark, userId, workspaceId, now }: TenantPlace) =>
       version: "0.5.0",
       secretHash: `${mark} secret`,
       machine: { name: `${mark} box`, platform: DEVICE_PLATFORM.LINUX, arch: DEVICE_ARCH.X64 },
+    });
+    yield* registerDevice(userId, {
+      ...DEVICE_LAYOUT,
+      id: deviceId,
+      name: `${mark} box`,
+      platform: DEVICE_PLATFORM.LINUX,
+      arch: DEVICE_ARCH.X64,
     });
     yield* queueMachineCommand(userId, {
       id: randomUUID(),

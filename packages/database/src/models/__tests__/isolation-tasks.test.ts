@@ -42,13 +42,7 @@ import {
 import { addTaskBlock, readTaskBlocks, removeTaskBlock } from "../task-block-store.js";
 import { followTask, listTaskFollowers, setFollowerMachines } from "../task-follower-store.js";
 import { agentIdOfTaskNumber, taskIdOfNumber, taskKeyOfAgent } from "../task-number-store.js";
-import {
-  listPages,
-  readPageById,
-  readPagesAgentWorkspace,
-  readPageVersion,
-  writePage,
-} from "../task-pages.js";
+import { listPages, readPageById, readPageVersion, writePage } from "../task-pages.js";
 import { deleteTaskSectionIn, listTaskSections, writeTaskSections } from "../task-section-store.js";
 import {
   beginTaskWork,
@@ -869,7 +863,6 @@ it.layer(getTestDB())(
             expect(Option.isNone(yield* readPageVersion(teammate, atChief, shown.id, 1))).toBe(
               true,
             );
-            expect(Option.isNone(yield* readPagesAgentWorkspace(teammate, chief.id))).toBe(true);
             expect(yield* listPages(teammate, atChief)).toEqual([]);
             expect(
               Option.isNone(

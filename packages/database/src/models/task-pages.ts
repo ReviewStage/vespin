@@ -369,16 +369,6 @@ export function readPageVersion(
   );
 }
 
-export function readPagesAgentWorkspace(
-  userId: string,
-  agentId: string,
-): TaskStoreEffect<Option.Option<string>> {
-  return Effect.map(
-    findAgentWorkspace({ userId, agentId }),
-    Option.map((found) => found.workspaceId),
-  );
-}
-
 export interface FoundPage {
   readonly workspaceId: string;
   readonly taskId: string | null;

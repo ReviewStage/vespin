@@ -28,8 +28,10 @@ import {
   AUTOMATION_RUNS_READ,
   AUTOMATION_WORKSPACE_RUNS_READ,
   AUTOMATIONS_READ,
+  automationSummaryOf,
 } from "@repo/features/automation-live";
 import { AUTOMATION_BOUNDS, type AutomationRunStatus } from "@repo/features/automation-wire";
+import { hostedOperations } from "@repo/features/contract";
 import { MESSAGE_CHANNEL, TURN_UNFINISHED } from "@repo/wire";
 import { HOST_MINTED_ID_NAMESPACE, SENT_KIND } from "@repo/wire/host-ids";
 import {
@@ -53,6 +55,7 @@ import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect
 import { sessionEndedOf } from "../agent-standing.js";
 import { bindLiveRead, liveRowsStatement, outerJoined, QUIET_LOOK } from "../live-read-binding.js";
 import { LIVE_SCOPE } from "../live-scope.js";
+import { serve } from "../serve.js";
 
 export const AUTOMATION_RUNS_HELD = AUTOMATION_BOUNDS.RUNS_PAGE;
 
@@ -211,12 +214,9 @@ function runAgentColumns(userId: string, latest: ReturnType<typeof runTurnOf>) {
   };
 }
 
-export const automationsRead = bindLiveRead(AUTOMATIONS_READ, {
-  scope: { of: LIVE_SCOPE.AUTOMATIONS },
-  reads: AUTOMATION_READS,
-  look: QUIET_LOOK,
-  topics: ({ workspaceId }) => [[TOPIC.WORKSPACE_AUTOMATIONS, workspaceId]],
-  statements: ({ userId, workspaceId }, reached) => {
+export const automationsServed = serve(
+  hostedOperations["automations.list"],
+  (db, { userId, input: { workspaceId, taskId } }) => {
     const lastRun = queryBuilder
       .select({
         id: automationRun.id,
@@ -272,29 +272,45 @@ export const automationsRead = bindLiveRead(AUTOMATIONS_READ, {
 
     const agent = runAgentColumns(userId, latest);
 
-    return {
+    const listed = and(
+      workspaceId === undefined ? undefined : eq(automation.organizationId, workspaceId),
+      taskId === undefined ? undefined : sql`false`,
+    );
+
+    return (ordered) => ({
       automations: liveRowsStatement(
         AUTOMATIONS_READ.parts.automations,
         {
-          ordered: false,
+          ordered,
           columns: { ...own.columns, ...run.columns, ...agent.columns },
           instants: { ...own.instants, ...run.instants, ...agent.instants },
         },
         (selection) =>
-          queryBuilder
-            .select(inGroupOrder(selection, [own, run, agent]))
-            .from(automation)
+          db
+            .selectAutomations(inGroupOrder(selection, [own, run, agent]), listed)
             .leftJoinLateral(lastRun, sql`true`)
             .leftJoin(agentTable, and(eq(agentTable.id, lastRun.agentId), agentVisibleTo(userId)))
             .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
-            .leftJoinLateral(latest, sql`true`)
-            .where(and(reached, eq(automation.organizationId, workspaceId))),
+            .leftJoinLateral(latest, sql`true`),
       ),
-    };
+    });
   },
-  admit: ({ workspaceId }) =>
-    workspaceId === "" ? Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST) : Effect.void,
-});
+  {
+    read: AUTOMATIONS_READ,
+    scope: { of: LIVE_SCOPE.AUTOMATIONS },
+    reads: AUTOMATION_READS,
+    look: QUIET_LOOK,
+    topics: ({ workspaceId }) => [[TOPIC.WORKSPACE_AUTOMATIONS, workspaceId]],
+    admit: ({ workspaceId }) =>
+      workspaceId === "" ? Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST) : Effect.void,
+    input: ({ workspaceId }) => ({ workspaceId }),
+    answer: ({ automations }, now) => ({
+      automations: automations.map((row) => automationSummaryOf(row, now)),
+    }),
+  },
+);
+
+export const automationsRead = automationsServed.live;
 
 export const automationWorkspaceRunsRead = bindLiveRead(AUTOMATION_WORKSPACE_RUNS_READ, {
   scope: { of: LIVE_SCOPE.AUTOMATIONS },

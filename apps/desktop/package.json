@@ -23,6 +23,7 @@
     "@fontsource-variable/geist-mono": "catalog:",
     "@repo/brand": "workspace:*",
     "@repo/credentials": "workspace:*",
+    "@repo/device": "workspace:*",
     "@repo/features": "workspace:*",
     "@repo/gateway": "workspace:*",
     "@repo/host": "workspace:*",

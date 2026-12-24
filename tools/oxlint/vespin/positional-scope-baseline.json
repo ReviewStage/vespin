@@ -739,7 +739,6 @@
     "listPages",
     "readPageById",
     "readPageVersion",
-    "readPagesAgentWorkspace",
     "writePage"
   ],
   "packages/database/src/models/task-section-store.ts": [

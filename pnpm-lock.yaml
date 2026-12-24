@@ -565,6 +565,9 @@ importers:
       '@repo/credentials':
         specifier: workspace:*
         version: link:../../packages/credentials
+      '@repo/device':
+        specifier: workspace:*
+        version: link:../../packages/device
       '@repo/features':
         specifier: workspace:*
         version: link:../../packages/features
@@ -656,6 +659,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.0.4(effect@4.0.4)(redis@6.2.1)
+      '@repo/device':
+        specifier: workspace:*
+        version: link:../../packages/device
       '@repo/features':
         specifier: workspace:*
         version: link:../../packages/features
@@ -1267,6 +1273,52 @@ importers:
         specifier: 'catalog:'
         version: 7.0.2
 
+  packages/device:
+    dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.0.4(effect@4.0.4)(redis@6.2.1)
+      '@repo/agent-runner':
+        specifier: workspace:*
+        version: link:../agent-runner
+      '@repo/features':
+        specifier: workspace:*
+        version: link:../features
+      '@repo/gateway':
+        specifier: workspace:*
+        version: link:../gateway
+      '@repo/host':
+        specifier: workspace:*
+        version: link:../host
+      '@repo/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@repo/settings':
+        specifier: workspace:*
+        version: link:../settings
+      '@repo/wire':
+        specifier: workspace:*
+        version: link:../wire
+      effect:
+        specifier: 'catalog:'
+        version: 4.0.4
+    devDependencies:
+      '@cursor/sdk':
+        specifier: 1.4.0
+        version: 1.4.0(zod@4.6.7)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.0.4(effect@4.0.4)(vitest@5.1.2)
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
+
   packages/features:
     dependencies:
       '@orpc/client':
@@ -1428,9 +1480,6 @@ importers:
       '@orpc/server':
         specifier: 'catalog:'
         version: 2.0.0-beta.44(crossws@0.4.12)
-      '@repo/agent-runner':
-        specifier: workspace:*
-        version: link:../agent-runner
       '@repo/credentials':
         specifier: workspace:*
         version: link:../credentials
@@ -1474,9 +1523,6 @@ importers:
         specifier: 4.8.2
         version: 4.8.2
     devDependencies:
-      '@cursor/sdk':
-        specifier: 1.4.0
-        version: 1.4.0(zod@4.6.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.0.4(effect@4.0.4)(vitest@5.1.2)
