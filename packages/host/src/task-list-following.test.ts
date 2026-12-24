@@ -96,11 +96,53 @@ describe("taskListFollowing with a large delivery", () => {
     following.stop();
   });
 
+  it("keeps each turn bounded across queued deliveries", () => {
+    const following = taskListFollowing();
+    const { tasks } = following.collections;
+    const first = tasksNamed(150, "first");
+    let changed = 0;
+
+    const heard = tasks.subscribeChanges(
+      (changes) => {
+        changed += changes.length;
+      },
+      { includeInitialState: false },
+    );
+
+    following.write(1, { tasks: first });
+    deliverTasks(following, 2, first, tasksNamed(150, "second"));
+
+    const turns = [changed];
+
+    while (vi.getTimerCount() > 0) {
+      const before = changed;
+      vi.advanceTimersToNextTimer();
+      turns.push(changed - before);
+    }
+
+    expect(changed).toBe(300);
+    expect(Math.max(...turns)).toBeLessThanOrEqual(100);
+
+    heard.unsubscribe();
+    following.stop();
+  });
+
   it("commits no more once stopped", () => {
     const following = taskListFollowing();
 
     following.write(1, { tasks: tasksNamed(250, "first") });
     following.stop();
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("schedules no further turn when stopped from inside a commit", () => {
+    const following = taskListFollowing();
+    following.collections.tasks.subscribeChanges(() => following.stop(), {
+      includeInitialState: false,
+    });
+
+    following.write(1, { tasks: tasksNamed(250, "first") });
 
     expect(vi.getTimerCount()).toBe(0);
   });

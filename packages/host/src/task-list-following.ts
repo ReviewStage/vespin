@@ -390,6 +390,7 @@ type TaskListJob = () => Generator<void> | undefined;
 
 interface TaskListQueue {
   readonly run: (job: TaskListJob) => void;
+  readonly commit: (batches: readonly RowBatch[]) => Generator<void>;
   readonly stop: () => void;
 }
 
@@ -397,19 +398,28 @@ function taskListQueue(): TaskListQueue {
   const jobs: TaskListJob[] = [];
   let running: Generator<void> | undefined;
   let draining = false;
+  let committed = 0;
+  let stops = 0;
   let nextTurn: ReturnType<typeof setTimeout> | undefined;
 
   const drain = (): void => {
     if (draining || nextTurn !== undefined) return;
     draining = true;
+    committed = 0;
 
     try {
       while (running !== undefined || jobs.length > 0) {
         running ??= jobs.shift()?.();
 
-        if (running === undefined) continue;
+        const job = running;
 
-        if (running.next().done === true) running = undefined;
+        if (job === undefined) continue;
+
+        const done = job.next().done === true;
+
+        if (running !== job) continue;
+
+        if (done) running = undefined;
         else {
           nextTurn = setTimeout(() => {
             nextTurn = undefined;
@@ -429,26 +439,25 @@ function taskListQueue(): TaskListQueue {
       jobs.push(job);
       drain();
     },
+    commit: function* (batches) {
+      const stopsBefore = stops;
+
+      for (const batch of batches) {
+        if (committed + batch.rows > COMMIT_ROWS) yield;
+
+        committed += batch.rows;
+        batch.commit();
+
+        if (stops !== stopsBefore) yield;
+      }
+    },
     stop: () => {
+      stops += 1;
       clearTimeout(nextTurn);
       jobs.length = 0;
       running = undefined;
     },
   };
-}
-
-function* commitInTurns(batches: readonly RowBatch[]): Generator<void> {
-  let committed = 0;
-
-  for (const batch of batches) {
-    if (committed + batch.rows > COMMIT_ROWS) {
-      yield;
-      committed = 0;
-    }
-
-    batch.commit();
-    committed += batch.rows;
-  }
 }
 
 export function taskListFollowing(asks: TaskListAsks = NO_ASKS): TaskListFollowing {
@@ -521,7 +530,7 @@ export function taskListFollowing(asks: TaskListAsks = NO_ASKS): TaskListFollowi
   };
 
   function* apply(batches: readonly RowBatch[], pages: TaskListPagesHeard): Generator<void> {
-    yield* commitInTurns(batches);
+    yield* queue.commit(batches);
 
     for (const feed of Object.values(feeds)) feed.settle();
     pager.heard(pages);
