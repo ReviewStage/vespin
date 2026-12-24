@@ -24,6 +24,7 @@ import {
   dropInboxMessageVersion,
   keepInboxMessageVersions,
 } from "@repo/database/models/inbox-message-versions";
+import { settlementColumns } from "@repo/database/models/inbox-settle";
 import {
   MANAGER_CHAT_OUTCOME,
   writeManagerChatMessage,
@@ -1212,13 +1213,15 @@ const closeItem = SqlSchema.findOneOption({
       db
         .update(inboxItem)
         .set({
-          status: INBOX_STATUS.CLOSED,
-          closedReason: reason,
-          closedBy: null,
+          ...settlementColumns({
+            status: INBOX_STATUS.CLOSED,
+            answerKey: null,
+            closedBy: null,
+            closedReason: reason,
+            settledAt: now,
+          }),
           revision: sql`${inboxItem.revision} + 1`,
-          settledAt: now,
           readThrough: sql`greatest(${inboxItem.readThrough}, ${now.toISOString()}::timestamptz)`,
-          openAskMessageId: null,
           touched: TOUCHED,
         })
         .where(
@@ -1294,13 +1297,15 @@ const closeThreadAsks = SqlSchema.findAll({
       return db
         .update(inboxItem)
         .set({
-          status: INBOX_STATUS.CLOSED,
-          closedReason: REPLACED_IN_THREAD,
-          closedBy: null,
+          ...settlementColumns({
+            status: INBOX_STATUS.CLOSED,
+            answerKey: null,
+            closedBy: null,
+            closedReason: REPLACED_IN_THREAD,
+            settledAt: now,
+          }),
           revision: sql`${inboxItem.revision} + 1`,
-          settledAt: now,
           readThrough: sql`greatest(${inboxItem.readThrough}, ${now.toISOString()}::timestamptz)`,
-          openAskMessageId: null,
           touched: TOUCHED,
         })
         .where(
@@ -2982,12 +2987,13 @@ const answerItem = SqlSchema.findOneOption({
       db
         .update(inboxItem)
         .set({
-          status: INBOX_STATUS.ANSWERED,
-          answerKey,
-          answeredBy: userId,
-          settledAt: now,
+          ...settlementColumns({
+            status: INBOX_STATUS.ANSWERED,
+            answerKey,
+            answeredBy: userId,
+            settledAt: now,
+          }),
           updatedAt: now,
-          openAskMessageId: null,
           touched: TOUCHED,
         })
         .where(
@@ -3017,11 +3023,12 @@ const acknowledgeNotice = SqlSchema.findOneOption({
       db
         .update(inboxItem)
         .set({
-          status: INBOX_STATUS.ANSWERED,
-          answerKey,
-          answeredBy: userId,
-          settledAt: now,
-          openAskMessageId: null,
+          ...settlementColumns({
+            status: INBOX_STATUS.ANSWERED,
+            answerKey,
+            answeredBy: userId,
+            settledAt: now,
+          }),
           touched: TOUCHED,
         })
         .where(
@@ -3093,13 +3100,14 @@ const memberCloseItem = SqlSchema.findOneOption({
       db
         .update(inboxItem)
         .set({
-          status: INBOX_STATUS.CLOSED,
-          answerKey: closeKey,
-          closedBy: userId,
-          closedReason: null,
-          settledAt: now,
+          ...settlementColumns({
+            status: INBOX_STATUS.CLOSED,
+            answerKey: closeKey,
+            closedBy: userId,
+            closedReason: null,
+            settledAt: now,
+          }),
           updatedAt: now,
-          openAskMessageId: null,
           touched: TOUCHED,
         })
         .where(
@@ -4093,12 +4101,11 @@ const withdrawAnswer = SqlSchema.findOneOption({
       db
         .update(inboxItem)
         .set({
-          status: INBOX_STATUS.OPEN,
-          answerKey: null,
-          answeredBy: null,
-          settledAt: null,
+          ...settlementColumns({
+            status: INBOX_STATUS.OPEN,
+            openAskMessageId: openAsk,
+          }),
           updatedAt: now,
-          openAskMessageId: openAsk,
           touched: TOUCHED,
         })
         .where(
@@ -4254,13 +4261,11 @@ const withdrawClose = SqlSchema.findOneOption({
       db
         .update(inboxItem)
         .set({
-          status: INBOX_STATUS.OPEN,
-          answerKey: null,
-          closedBy: null,
-          closedReason: null,
-          settledAt: null,
+          ...settlementColumns({
+            status: INBOX_STATUS.OPEN,
+            openAskMessageId: openAsk,
+          }),
           updatedAt: now,
-          openAskMessageId: openAsk,
           touched: TOUCHED,
         })
         .where(
@@ -4352,13 +4357,14 @@ const handOffItem = SqlSchema.findOneOption({
       db
         .update(inboxItem)
         .set({
-          status: INBOX_STATUS.CLOSED,
-          answerKey: handOffKey,
-          closedBy: userId,
-          closedReason: INBOX_SETTLED_REASON.WITH_CHIEF_OF_STAFF,
-          settledAt: now,
+          ...settlementColumns({
+            status: INBOX_STATUS.CLOSED,
+            answerKey: handOffKey,
+            closedBy: userId,
+            closedReason: INBOX_SETTLED_REASON.WITH_CHIEF_OF_STAFF,
+            settledAt: now,
+          }),
           updatedAt: now,
-          openAskMessageId: null,
           touched: TOUCHED,
         })
         .where(
@@ -5515,11 +5521,13 @@ const insertStartedItem = SqlSchema.findOne({
           revision: 1,
           version: INBOX_WIRE_VERSION,
           needsReply: false,
-          status: INBOX_STATUS.ANSWERED,
-          answerKey: clientKey,
-          answeredBy: memberId,
+          ...settlementColumns({
+            status: INBOX_STATUS.ANSWERED,
+            answerKey: clientKey,
+            answeredBy: memberId,
+            settledAt: now,
+          }),
           postedAt: now,
-          settledAt: now,
           updatedAt: now,
         })
         .returning({ id: inboxItem.id }),
