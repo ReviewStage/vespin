@@ -100,3 +100,18 @@ test("a day already past opens on the earliest day, and Escape leaves it as it w
     focused: document.activeElement === field,
   }).toEqual({ opened: TODAY, changed: [], expanded: "false", focused: true });
 });
+
+test("stepping back to the first month keeps focus on its arrow, with the calendar open", () => {
+  const field = draw("2027-01-05", () => undefined);
+
+  act(() => field.click());
+  const arrow = document.querySelector<HTMLButtonElement>('[aria-label="Previous month"]');
+  act(() => arrow?.click());
+  act(() => arrow?.focus());
+
+  expect({
+    off: arrow?.getAttribute("aria-disabled"),
+    focused: document.activeElement === arrow,
+    expanded: field.getAttribute("aria-expanded"),
+  }).toEqual({ off: "true", focused: true, expanded: "true" });
+});
