@@ -269,7 +269,10 @@ const callbackLanding = /* @__PURE__ */ Effect.fnUntraced(function* (
   ];
 
   if (!connector.configured) return landed(INTEGRATION_LANDING_STATUS.UNAVAILABLE);
-  const issued = yield* Effect.result(connector.token(row.connectSubject, { fresh: true }));
+
+  const issued = yield* Effect.result(
+    connector.settle({ userId: row.userId, subject: row.connectSubject, callbackUrl: request.url }),
+  );
 
   if (Result.isFailure(issued)) {
     if (issued.failure.reason === INTEGRATION_CONNECT_FAILURE.NOT_AUTHORIZED) {

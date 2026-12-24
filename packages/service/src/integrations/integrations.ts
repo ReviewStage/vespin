@@ -32,6 +32,7 @@ export interface IntegrationDefinition {
   readonly ALLOWED_ACCOUNTS_VARIABLE?: string;
   readonly MULTIPLE_ACCOUNTS_VARIABLE?: string;
   readonly ADD_ACCOUNT_PROMPT?: string;
+  readonly GOOGLE_OAUTH_SCOPES?: readonly string[];
   readonly ACCOUNT_NAME?: AccountNameRead;
   readonly MCP_URL: string;
   readonly MCP_DIALECT?: McpDialect;
@@ -177,6 +178,12 @@ export const INTEGRATION = {
     ALLOWED_ACCOUNTS_VARIABLE: "GOOGLE_CALENDAR_ALLOWED_ACCOUNTS",
     MULTIPLE_ACCOUNTS_VARIABLE: "GOOGLE_CALENDAR_MULTIPLE_ACCOUNTS",
     ADD_ACCOUNT_PROMPT: "select_account",
+    GOOGLE_OAUTH_SCOPES: [
+      "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+      "https://www.googleapis.com/auth/calendar.events.freebusy",
+      "https://www.googleapis.com/auth/calendar.events.readonly",
+      "https://www.googleapis.com/auth/calendar.events",
+    ],
     ACCOUNT_NAME: {
       URL: "https://www.googleapis.com/calendar/v3/users/me/calendarList/primary",
       NAME: (answer: WireValue) => Option.map(decodeCalendarListEntry(answer), (read) => read.id),

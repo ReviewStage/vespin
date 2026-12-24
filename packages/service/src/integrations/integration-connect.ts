@@ -64,7 +64,13 @@ interface AllowedAccounts {
   readonly emails: readonly string[];
 }
 
-export interface ConnectorService {
+export interface IntegrationSignInReturn {
+  readonly userId: string;
+  readonly subject: string;
+  readonly callbackUrl: string;
+}
+
+export interface ConnectorService<R = never> {
   readonly configured: boolean;
   readonly allowedAccounts?: AllowedAccounts;
   readonly multipleAccounts: boolean;
@@ -73,12 +79,15 @@ export interface ConnectorService {
     subject: string,
     callbackUrl: string,
     options?: { readonly prompt?: string },
-  ) => Effect.Effect<IntegrationAuthorization, IntegrationConnectFailure>;
+  ) => Effect.Effect<IntegrationAuthorization, IntegrationConnectFailure, R>;
+  readonly settle: (
+    signIn: IntegrationSignInReturn,
+  ) => Effect.Effect<IntegrationToken, IntegrationConnectFailure, R>;
   readonly token: (
     subject: string,
     options: { readonly fresh: boolean },
-  ) => Effect.Effect<IntegrationToken, IntegrationConnectFailure>;
-  readonly revoke: (subject: string) => Effect.Effect<void, IntegrationConnectFailure>;
+  ) => Effect.Effect<IntegrationToken, IntegrationConnectFailure, R>;
+  readonly revoke: (subject: string) => Effect.Effect<void, IntegrationConnectFailure, R>;
 }
 
 export type IntegrationConnectService = Readonly<Record<IntegrationProvider, ConnectorService>>;
@@ -122,10 +131,11 @@ const NOT_CONFIGURED = new IntegrationConnectFailure({
   reason: INTEGRATION_CONNECT_FAILURE.NOT_CONFIGURED,
 });
 
-const UNCONFIGURED_CONNECTOR: ConnectorService = {
+export const UNCONFIGURED_CONNECTOR: ConnectorService = {
   configured: false,
   multipleAccounts: false,
   authorize: () => Effect.fail(NOT_CONFIGURED),
+  settle: () => Effect.fail(NOT_CONFIGURED),
   token: () => Effect.fail(NOT_CONFIGURED),
   revoke: () => Effect.fail(NOT_CONFIGURED),
 };
@@ -209,6 +219,22 @@ export function vercelConnector(
   connector: string,
   sdk: ConnectSdk = VERCEL_CONNECT_SDK,
 ): ConnectorService {
+  const token = (subject: string, { fresh }: { readonly fresh: boolean }) =>
+    Effect.tryPromise({
+      try: () => sdk.getTokenResponse(connector, subjectOf(subject), { forceRefresh: fresh }),
+      catch: failureOf,
+    }).pipe(
+      Effect.map((response): IntegrationToken => {
+        const accountName = grantAccountName(response);
+
+        return {
+          token: Redacted.make(response.token),
+          expiresAt: response.expiresAt,
+          ...(accountName !== undefined ? { accountName } : undefined),
+        };
+      }),
+    );
+
   return {
     configured: true,
     multipleAccounts: false,
@@ -229,21 +255,8 @@ export function vercelConnector(
               ),
         ),
       ),
-    token: (subject, { fresh }) =>
-      Effect.tryPromise({
-        try: () => sdk.getTokenResponse(connector, subjectOf(subject), { forceRefresh: fresh }),
-        catch: failureOf,
-      }).pipe(
-        Effect.map((response): IntegrationToken => {
-          const accountName = grantAccountName(response);
-
-          return {
-            token: Redacted.make(response.token),
-            expiresAt: response.expiresAt,
-            ...(accountName !== undefined ? { accountName } : undefined),
-          };
-        }),
-      ),
+    settle: ({ subject }) => token(subject, { fresh: true }),
+    token,
     revoke: (subject) =>
       Effect.tryPromise({
         try: () => sdk.revokeToken(connector, subjectOf(subject)),
@@ -351,7 +364,9 @@ export const accountIntegrationConnect = /* @__PURE__ */ Effect.fn("web/accountI
 
 const SINGLE_ACCOUNT_WORDS: ReadonlySet<string> = new Set(["off", "false", "0"]);
 
-function connectorFromEnvironment(provider: IntegrationProvider) {
+type OwnConnector = (provider: IntegrationProvider) => ConnectorService | undefined;
+
+function connectorFromEnvironment(provider: IntegrationProvider, own: OwnConnector) {
   const {
     CONNECTOR_VARIABLE,
     ALLOWED_ACCOUNTS_VARIABLE,
@@ -359,13 +374,20 @@ function connectorFromEnvironment(provider: IntegrationProvider) {
     ADD_ACCOUNT_PROMPT,
   }: IntegrationDefinition = INTEGRATION[provider];
 
-  if (CONNECTOR_VARIABLE === undefined || ALLOWED_ACCOUNTS_VARIABLE === undefined) {
+  const owned = own(provider);
+
+  if (
+    (owned === undefined && CONNECTOR_VARIABLE === undefined) ||
+    ALLOWED_ACCOUNTS_VARIABLE === undefined
+  ) {
     return Effect.succeed(UNCONFIGURED_CONNECTOR);
   }
 
   return Effect.map(
     Config.all([
-      Config.option(Config.String(CONNECTOR_VARIABLE)),
+      owned !== undefined || CONNECTOR_VARIABLE === undefined
+        ? Config.succeed(Option.none<string>())
+        : Config.option(Config.String(CONNECTOR_VARIABLE)),
       Config.option(Config.String(ALLOWED_ACCOUNTS_VARIABLE)),
       MULTIPLE_ACCOUNTS_VARIABLE === undefined
         ? Config.succeed(Option.none<string>())
@@ -373,15 +395,16 @@ function connectorFromEnvironment(provider: IntegrationProvider) {
     ]),
     ([connectorRead, allowedRead, multipleRead]): ConnectorService => {
       const connector = text(Option.getOrUndefined(connectorRead));
+      const base = owned ?? (connector === undefined ? undefined : vercelConnector(connector));
 
-      if (connector === undefined) return UNCONFIGURED_CONNECTOR;
+      if (base === undefined || !base.configured) return UNCONFIGURED_CONNECTOR;
 
       const multipleAccounts =
         MULTIPLE_ACCOUNTS_VARIABLE !== undefined &&
         !Option.exists(multipleRead, (word) => SINGLE_ACCOUNT_WORDS.has(word.trim().toLowerCase()));
 
       const configured: ConnectorService = {
-        ...vercelConnector(connector),
+        ...base,
         multipleAccounts,
         ...(ADD_ACCOUNT_PROMPT !== undefined
           ? { addAccountPrompt: ADD_ACCOUNT_PROMPT }
@@ -396,16 +419,25 @@ function connectorFromEnvironment(provider: IntegrationProvider) {
   );
 }
 
+export function integrationConnectLayer(
+  own: OwnConnector,
+): Layer.Layer<IntegrationConnect, Config.ConfigError> {
+  return Layer.effect(
+    IntegrationConnect,
+    Effect.map(
+      Effect.forEach(INTEGRATION_PROVIDER_LIST, (provider) =>
+        Effect.map(
+          connectorFromEnvironment(provider, own),
+          (connector) => [provider, connector] as const,
+        ),
+      ),
+      // SAFETY: the entries are one per provider of INTEGRATION_PROVIDER_LIST, which is every provider.
+      (entries) => Object.fromEntries(entries) as IntegrationConnectService,
+    ),
+  );
+}
+
 export const integrationConnectFromEnvironment: Layer.Layer<
   IntegrationConnect,
   Config.ConfigError
-> = Layer.effect(
-  IntegrationConnect,
-  Effect.map(
-    Effect.forEach(INTEGRATION_PROVIDER_LIST, (provider) =>
-      Effect.map(connectorFromEnvironment(provider), (connector) => [provider, connector] as const),
-    ),
-    // SAFETY: the entries are one per provider of INTEGRATION_PROVIDER_LIST, which is every provider.
-    (entries) => Object.fromEntries(entries) as IntegrationConnectService,
-  ),
-);
+> = integrationConnectLayer(() => undefined);

@@ -89,6 +89,7 @@ const DECLARED_TABLES = [
   "github_rate_hold",
   "github_repository",
   "github_repository_read",
+  "google_oauth_grant",
   "held_push",
   "host_pairing",
   "host_pairing_guess",

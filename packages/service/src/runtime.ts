@@ -27,7 +27,7 @@ import { githubAppFromEnvironment } from "./github/github-app.js";
 import { githubHoldStoreLayer } from "./github/github-hold-store.js";
 import { githubDeliveryReadsFromEnvironment } from "./github/github-webhook-app.js";
 import { pullRequestLinksLayer } from "./github/pull-request-links.js";
-import { integrationConnectFromEnvironment } from "./integrations/integration-connect.js";
+import { integrationConnectWithGoogleFromEnvironment } from "./integrations/google-oauth.js";
 import { sentryLogger } from "./observability/sentry.js";
 import { pageLinksFromEnvironment } from "./pages/page-links.js";
 import { cursorModelCatalogLayer } from "./providers/cursor-models.js";
@@ -59,8 +59,12 @@ const githubApp = githubAppFromEnvironment.pipe(
   ),
 );
 
+const integrationConnect = integrationConnectWithGoogleFromEnvironment.pipe(
+  Layer.provide(Layer.merge(webSqlClient, FetchHttpClient.layer)),
+);
+
 const slackBot = slackBotFromEnvironment.pipe(
-  Layer.provide(Layer.merge(FetchHttpClient.layer, integrationConnectFromEnvironment)),
+  Layer.provide(Layer.merge(FetchHttpClient.layer, integrationConnect)),
 );
 
 const apnsSender = apnsSenderFromEnvironment.pipe(Layer.provide(apnsHttp2Transport));
@@ -102,7 +106,7 @@ export const webServices = Layer.mergeAll(
   ),
   sentryAppFromEnvironment,
   linearAppFromEnvironment,
-  integrationConnectFromEnvironment,
+  integrationConnect,
   slackBot,
   slackAppFromEnvironment,
   webLogger,

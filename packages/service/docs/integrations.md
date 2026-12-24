@@ -59,8 +59,23 @@ alone. The grant ends with the account's GitHub, when the developer
 disconnects or revokes the App or deletes the account.
 
 **Who holds what.** Vercel Connect holds each grant, encrypted, and refreshes
-it; Vespin never stores a token. Vespin holds one row per account and provider
-in `integration_connection` (`schemas/integration.ts`), which is its own word
+it; Vespin never stores a token, except for a provider whose catalog entry
+names `GOOGLE_OAUTH_SCOPES` (Google Calendar) on a deployment that sets
+`GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET`. There Vespin's own
+Google client signs the account in (`src/integrations/google-oauth.ts`):
+Google returns to `/api/account/integrations/connected` with the sign-in's
+state, the code is exchanged under a PKCE verifier derived from that state,
+and the access and refresh tokens are sealed in `google_oauth_grant` under the
+provider key ring, keyed by provider and subject. Disconnecting revokes the
+refresh token at Google and deletes the row, even when Google's revoke call
+fails. The row carries no foreign key to the user, so deleting the account
+leaves it for the after-delete revoke, which revokes and deletes it the same
+way. A key version stays in `PROVIDER_KEY_ENCRYPTION_KEYS` while any row is
+sealed under it, since nothing rewraps these rows yet. Only an `invalid_grant`
+answer from Google expires a connection; any other refusal (a wrong client
+secret's `invalid_client`) answers unavailable and leaves it connected.
+
+Vespin holds one row per account and provider in `integration_connection` (`schemas/integration.ts`), which is its own word
 on whether its agents may use the grant: `connected` lets them, anything else
 or no row does not. Connect has no way to ask whether a sign-in finished and
 its SDK caches tokens in process, so this row is also what makes a Disconnect

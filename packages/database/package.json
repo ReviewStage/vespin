@@ -67,6 +67,7 @@
     "./models/integration-installation-store": "./src/models/integration-installation-store.js",
     "./models/slack-installation-store": "./src/models/slack-installation-store.js",
     "./models/slack-config-token-store": "./src/models/slack-config-token-store.js",
+    "./models/google-oauth-grant-store": "./src/models/google-oauth-grant-store.js",
     "./models/slack-manager-app-store": "./src/models/slack-manager-app-store.js",
     "./models/device-agent-store": "./src/models/device-agent-store.js",
     "./models/sandbox-request-store": "./src/models/sandbox-request-store.js",

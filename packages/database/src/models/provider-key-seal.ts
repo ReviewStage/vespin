@@ -65,6 +65,14 @@ const SEAL_PURPOSE = {
     DATA_KEY: "luke/slack-member-token/data-key",
     SECRET: "luke/slack-member-token/token",
   },
+  GOOGLE_OAUTH_ACCESS_TOKEN: {
+    DATA_KEY: "luke/google-oauth-access-token/data-key",
+    SECRET: "luke/google-oauth-access-token/token",
+  },
+  GOOGLE_OAUTH_REFRESH_TOKEN: {
+    DATA_KEY: "luke/google-oauth-refresh-token/data-key",
+    SECRET: "luke/google-oauth-refresh-token/token",
+  },
   SANDBOX_REQUEST_ARGS: {
     DATA_KEY: "luke/sandbox-request/args-data-key",
     SECRET: "luke/sandbox-request/args",
@@ -169,6 +177,19 @@ export interface SlackMemberTokenOwner {
   readonly teamId: string;
 }
 
+export interface GoogleOAuthGrantOwner {
+  readonly userId: string;
+  readonly provider: string;
+  readonly connectSubject: string;
+}
+
+export const GOOGLE_OAUTH_TOKEN = {
+  ACCESS: "access_token",
+  REFRESH: "refresh_token",
+} as const;
+
+export type GoogleOAuthTokenKind = (typeof GOOGLE_OAUTH_TOKEN)[keyof typeof GOOGLE_OAUTH_TOKEN];
+
 export const SLACK_CONFIG_TOKEN = {
   ACCESS: "access_token",
   REFRESH: "refresh_token",
@@ -228,6 +249,11 @@ const SLACK_MANAGER_PURPOSE = {
 const SLACK_CONFIG_PURPOSE = {
   [SLACK_CONFIG_TOKEN.ACCESS]: SEAL_PURPOSE.SLACK_CONFIG_ACCESS_TOKEN,
   [SLACK_CONFIG_TOKEN.REFRESH]: SEAL_PURPOSE.SLACK_CONFIG_REFRESH_TOKEN,
+} as const;
+
+const GOOGLE_OAUTH_PURPOSE = {
+  [GOOGLE_OAUTH_TOKEN.ACCESS]: SEAL_PURPOSE.GOOGLE_OAUTH_ACCESS_TOKEN,
+  [GOOGLE_OAUTH_TOKEN.REFRESH]: SEAL_PURPOSE.GOOGLE_OAUTH_REFRESH_TOKEN,
 } as const;
 
 function additionalData(purpose: string, names: SealNames, version?: number): Buffer {
@@ -806,4 +832,28 @@ export function openSlackMemberToken(
   column: string,
 ): Result.Result<Redacted.Redacted<string>, ProviderKeyUnreadable> {
   return openSealedColumn(ring, SEAL_PURPOSE.SLACK_MEMBER_TOKEN, slackMemberNames(owner), column);
+}
+
+function googleOAuthNames(owner: GoogleOAuthGrantOwner): SealNames {
+  return [owner.userId, owner.provider, owner.connectSubject];
+}
+
+export function sealGoogleOAuthToken(
+  ring: KeyRing,
+  owner: GoogleOAuthGrantOwner,
+  which: GoogleOAuthTokenKind,
+  token: Redacted.Redacted<string>,
+): string {
+  return encodeSealedColumn(
+    sealSecret(ring, GOOGLE_OAUTH_PURPOSE[which], googleOAuthNames(owner), token),
+  );
+}
+
+export function openGoogleOAuthToken(
+  ring: KeyRing,
+  owner: GoogleOAuthGrantOwner,
+  which: GoogleOAuthTokenKind,
+  column: string,
+): Result.Result<Redacted.Redacted<string>, ProviderKeyUnreadable> {
+  return openSealedColumn(ring, GOOGLE_OAUTH_PURPOSE[which], googleOAuthNames(owner), column);
 }
