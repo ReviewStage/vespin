@@ -399,7 +399,7 @@ function ownParts<Read extends AnyLiveRead>(
   return parts;
 }
 
-function viewerParam<Read extends AnyLiveRead>(read: Read): keyof Read["params"] & string {
+export function viewerParam<Read extends AnyLiveRead>(read: Read): keyof Read["params"] & string {
   const named = EffectRecord.keys(read.params).find((key) => read.params[key] === LIVE_PARAM.USER);
 
   if (named === undefined)
