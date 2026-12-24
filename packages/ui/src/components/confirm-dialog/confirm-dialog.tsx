@@ -64,7 +64,7 @@ export function useConfirmDialog(
   return held;
 }
 
-const BODY = "m-0 text-body text-muted-foreground wrap-anywhere";
+const BODY = "m-0 text-label font-text text-muted-foreground wrap-anywhere";
 const GATE = "font-mono text-foreground wrap-anywhere";
 
 interface ActState {
@@ -165,7 +165,7 @@ function ConfirmCard({
       }
     >
       {question.body ? (
-        <p id={bodyId} className={BODY}>
+        <p id={bodyId} className={`${BODY} -mt-ui-8`}>
           <ReplayWords masked={question.bodyReplayMasked}>{question.body}</ReplayWords>
         </p>
       ) : null}
@@ -270,7 +270,7 @@ export function ConfirmDialog({
 }
 
 const FOOT_QUESTION = "flex min-w-0 flex-1 items-center gap-dialog-action-gap";
-const FOOT_WORDS = "flex min-w-0 flex-1 flex-col";
+const FOOT_WORDS = "flex min-w-0 flex-1 flex-col pl-ui-16";
 
 export function ConfirmConsequences({ lines }: { lines: readonly string[] }): React.JSX.Element {
   return (

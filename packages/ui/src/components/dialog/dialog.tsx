@@ -12,6 +12,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { cn } from "../../cn.js";
 import { isComposingKey } from "../../composing-key.js";
 import { GLYPH } from "../../icons/glyph-registry.js";
 import { motionHeld } from "../../motion-timing.js";
@@ -94,42 +95,99 @@ const DISMISSAL: ReadonlySet<DialogRoot.ChangeEventReason> = new Set([
   "outside-press",
 ]);
 
-const CARD_LOOK = [
+const FRAME = [
   "ui-dialog focus:outline-none",
-  "data-[size=wide]:w-dialog-wide data-[size=wide]:gap-block-gap",
-  "data-[size=composer]:w-dialog-composer data-[size=composer]:gap-3",
-  "room-narrow:data-[size=composer]:-ml-dialog-reach room-narrow:data-[size=composer]:-mr-dialog-reach room-narrow:data-[size=composer]:w-dialog-composer-reach room-narrow:data-[size=composer]:pt-card-inset-snug room-narrow:data-[size=composer]:pr-card-inset-snug room-narrow:data-[size=composer]:pb-card-inset-snug room-narrow:data-[size=composer]:pl-card-inset-snug",
-  "data-[size=media]:w-auto data-[size=media]:min-w-dialog-media-min data-[size=media]:max-w-dialog-media-max data-[size=media]:gap-0 data-[size=media]:overflow-hidden data-[size=media]:p-0",
-  "data-[size=window]:w-auto data-[size=window]:max-h-none data-[size=window]:max-w-none data-[size=window]:place-self-stretch data-[size=window]:min-h-0 data-[size=window]:min-w-0 data-[size=window]:gap-0 data-[size=window]:rounded-none data-[size=window]:border-0 data-[size=window]:bg-transparent data-[size=window]:p-0 data-[size=window]:shadow-none data-[size=window]:ml-[max(var(--spacing-ui-16),env(safe-area-inset-left,0px))] data-[size=window]:mr-[max(var(--spacing-ui-16),env(safe-area-inset-right,0px))] data-[size=window]:mb-[max(var(--spacing-ui-16),env(safe-area-inset-bottom,0px)_-_var(--ui-keyboard-inset))] data-[size=window]:mt-[max(var(--spacing-dialog-window-top),env(safe-area-inset-top,0px))] @min-[1024px]/ui-dialog-room:data-[size=window]:mx-ui-48 @min-[1024px]/ui-dialog-room:data-[size=window]:mb-ui-24",
-  "data-[size=sheet]:w-dialog-wide data-[size=sheet]:gap-0 data-[size=sheet]:rounded-none data-[size=sheet]:border-0 data-[size=sheet]:bg-transparent data-[size=sheet]:p-0 data-[size=sheet]:shadow-none data-[size=sheet]:animate-none data-[size=sheet]:data-ending-style:animate-sheet-leave",
-  "data-[size=page-sheet]:w-full data-[size=page-sheet]:max-h-none data-[size=page-sheet]:place-self-stretch data-[size=page-sheet]:min-h-0 data-[size=page-sheet]:gap-3 data-[size=page-sheet]:rounded-b-none data-[size=page-sheet]:border-b-0 data-[size=page-sheet]:shadow-none data-[size=page-sheet]:mt-dialog-page-sheet-top data-[size=page-sheet]:pt-card-inset-snug data-[size=page-sheet]:pr-[max(var(--spacing-card-inset-snug),env(safe-area-inset-right,0px))] data-[size=page-sheet]:pl-[max(var(--spacing-card-inset-snug),env(safe-area-inset-left,0px))] data-[size=page-sheet]:pb-[max(var(--spacing-card-inset-snug),env(safe-area-inset-bottom,0px)_-_var(--ui-keyboard-inset))] data-[size=page-sheet]:animate-sheet-rise data-[size=page-sheet]:data-ending-style:animate-sheet-sink",
-  "data-[size=sections]:w-dialog-sections data-[size=sections]:h-dialog-sections-height data-[size=sections]:gap-0 data-[size=sections]:overflow-hidden data-[size=sections]:p-0 room-narrow:data-[size=sections]:w-full room-narrow:data-[size=sections]:h-dialog-room",
-  "data-[size=history]:w-dialog-sections data-[size=history]:h-auto data-[size=history]:min-h-dialog-history-min data-[size=history]:max-h-dialog-history-max data-[size=history]:gap-0 data-[size=history]:overflow-hidden data-[size=history]:p-0 room-narrow:data-[size=history]:w-full room-narrow:data-[size=history]:h-dialog-room",
-  "data-[size=split]:w-dialog-split data-[size=split]:gap-block-gap room-narrow:data-[size=split]:w-full room-narrow:data-[size=split]:h-dialog-room",
   "data-[expanding=true]:animate-none",
   "data-[dropping=true]:shadow-dialog-drop",
   "data-[nudge=true]:animate-dialog-nudge",
   "data-[refused=true]:animate-dialog-shake",
 ].join(" ");
 
-const PHONE_SHEET_SIZES: ReadonlySet<DialogSize> = new Set([DIALOG_SIZE.CONFIRM, DIALOG_SIZE.WIDE]);
-
-const PHONE_SHEET = [
-  "room-narrow:w-auto room-narrow:max-h-dialog-sheet-room room-narrow:self-end room-narrow:justify-self-stretch room-narrow:origin-bottom",
+const TRAY = [
+  "gap-0 rounded-dialog-tray border-0 bg-dialog-tray p-dialog-tray shadow-dialog-tray",
+  "room-narrow:w-auto room-narrow:max-h-dialog-sheet-room room-narrow:max-w-none room-narrow:self-end room-narrow:justify-self-stretch room-narrow:origin-bottom room-narrow:rounded-b-none",
   "room-narrow:-mr-dialog-margin-right room-narrow:-mb-dialog-margin-bottom room-narrow:-ml-dialog-margin-left",
-  "room-narrow:rounded-b-none room-narrow:border-b-0",
-  "room-narrow:pr-[max(var(--spacing-dialog-inset),env(safe-area-inset-right,0px))] room-narrow:pb-[max(var(--spacing-dialog-inset),env(safe-area-inset-bottom,0px)_-_var(--ui-keyboard-inset))] room-narrow:pl-[max(var(--spacing-dialog-inset),env(safe-area-inset-left,0px))]",
+  "room-narrow:pr-[max(var(--spacing-dialog-tray),env(safe-area-inset-right,0px))] room-narrow:pb-[max(var(--spacing-dialog-tray),env(safe-area-inset-bottom,0px)_-_var(--ui-keyboard-inset))] room-narrow:pl-[max(var(--spacing-dialog-tray),env(safe-area-inset-left,0px))]",
   "room-narrow:animate-sheet-rise room-narrow:data-[nudge=true]:animate-sheet-nudge room-narrow:data-[refused=true]:animate-sheet-shake room-narrow:data-ending-style:animate-sheet-sink",
 ].join(" ");
 
-const PHONE_SHEET_ROOM =
-  "window-narrow:animate-sheet-scrim window-narrow:data-ending-style:animate-sheet-leave";
+const FACE =
+  "flex min-h-0 flex-1 flex-col rounded-dialog-card bg-background shadow-dialog-card [--ui-sticky-ground:var(--ui-color-overlay)]";
+
+const FACE_SCROLL = `${FACE} overflow-x-hidden overflow-y-auto`;
+
+const FACE_CLIP = `${FACE} overflow-clip`;
 
 const SCROLL_EDGES =
-  "-mx-dialog-inset -my-px border-y border-transparent px-dialog-inset supports-[animation-timeline:scroll()]:animate-dialog-edges supports-[animation-timeline:scroll()]:[animation-timeline:scroll(self),scroll(self)] supports-[animation-timeline:scroll()]:[animation-range:0px_8px,calc(100%_-_8px)_100%]";
+  "-my-px border-y border-transparent supports-[animation-timeline:scroll()]:animate-dialog-edges supports-[animation-timeline:scroll()]:[animation-timeline:scroll(self),scroll(self)] supports-[animation-timeline:scroll()]:[animation-range:0px_8px,calc(100%_-_8px)_100%]";
 
-const MIDDLE =
-  "flex min-h-0 flex-1 flex-col gap-[inherit] overflow-x-hidden overflow-y-auto overscroll-contain [--ui-focus-ring-offset:var(--ui-focus-ring-inset)] data-[size=media]:contents data-[size=window]:contents data-[size=sheet]:contents data-[size=sections]:contents data-[size=history]:contents data-[size=composer]:overflow-visible data-[size=page-sheet]:justify-end data-[size=page-sheet]:overflow-visible data-[size=split]:flex-[0_1_auto] data-[size=split]:h-dialog-split-height data-[size=split]:overflow-hidden room-narrow:data-[size=split]:flex-1 room-narrow:data-[size=split]:h-auto room-narrow:data-[size=split]:overflow-y-auto";
+const BODY = "flex min-h-0 flex-col [--ui-focus-ring-offset:var(--ui-focus-ring-inset)]";
+
+const BODY_INSET = "px-dialog-inset pt-ui-12 pb-dialog-inset first:pt-dialog-inset";
+
+const BODY_SCROLL = `${BODY} ${BODY_INSET} ${SCROLL_EDGES} flex-1 overflow-x-hidden overflow-y-auto overscroll-contain`;
+
+interface SizeLook {
+  frame: string;
+  face?: string;
+  body: string;
+}
+
+const LOOK: Record<DialogSize, SizeLook> = {
+  [DIALOG_SIZE.CONFIRM]: { frame: "", face: FACE_SCROLL, body: `${BODY_SCROLL} gap-2` },
+  [DIALOG_SIZE.WIDE]: {
+    frame: "w-dialog-wide",
+    face: FACE_SCROLL,
+    body: `${BODY_SCROLL} gap-block-gap`,
+  },
+  [DIALOG_SIZE.COMPOSER]: {
+    frame: "w-dialog-composer",
+    face: FACE,
+    body: `${BODY} ${BODY_INSET} flex-1 gap-3`,
+  },
+  [DIALOG_SIZE.SPLIT]: {
+    frame: "w-dialog-split room-narrow:h-dialog-sheet-room",
+    face: FACE_SCROLL,
+    body: `${BODY} ${BODY_INSET} h-dialog-split-height flex-[0_1_auto] gap-block-gap overflow-hidden room-narrow:h-auto room-narrow:flex-1 room-narrow:overflow-y-auto room-narrow:overscroll-contain`,
+  },
+  [DIALOG_SIZE.MEDIA]: {
+    frame: "w-auto min-w-dialog-media-min max-w-dialog-media-max",
+    face: FACE_CLIP,
+    body: "contents",
+  },
+  [DIALOG_SIZE.SECTIONS]: {
+    frame: "w-dialog-sections h-dialog-sections-height room-narrow:h-dialog-sheet-room",
+    face: FACE_CLIP,
+    body: "contents",
+  },
+  [DIALOG_SIZE.HISTORY]: {
+    frame:
+      "w-dialog-sections min-h-dialog-history-min max-h-dialog-history-max room-narrow:h-dialog-sheet-room",
+    face: FACE_CLIP,
+    body: "contents",
+  },
+  [DIALOG_SIZE.WINDOW]: {
+    frame:
+      "w-auto max-h-none max-w-none place-self-stretch min-h-0 min-w-0 gap-0 rounded-none border-0 bg-transparent p-0 shadow-none ml-[max(var(--spacing-ui-16),env(safe-area-inset-left,0px))] mr-[max(var(--spacing-ui-16),env(safe-area-inset-right,0px))] mb-[max(var(--spacing-ui-16),env(safe-area-inset-bottom,0px)_-_var(--ui-keyboard-inset))] mt-[max(var(--spacing-dialog-window-top),env(safe-area-inset-top,0px))] @min-[1024px]/ui-dialog-room:mx-ui-48 @min-[1024px]/ui-dialog-room:mb-ui-24",
+    body: "contents",
+  },
+  [DIALOG_SIZE.SHEET]: {
+    frame:
+      "w-dialog-wide gap-0 rounded-none border-0 bg-transparent p-0 shadow-none animate-none data-[nudge=true]:animate-none data-ending-style:animate-sheet-leave",
+    body: "contents",
+  },
+  [DIALOG_SIZE.PAGE_SHEET]: {
+    frame:
+      "w-full max-h-none place-self-stretch min-h-0 gap-3 rounded-b-none border-b-0 shadow-none mt-dialog-page-sheet-top pt-card-inset-snug pr-[max(var(--spacing-card-inset-snug),env(safe-area-inset-right,0px))] pl-[max(var(--spacing-card-inset-snug),env(safe-area-inset-left,0px))] pb-[max(var(--spacing-card-inset-snug),env(safe-area-inset-bottom,0px)_-_var(--ui-keyboard-inset))] animate-sheet-rise data-[nudge=true]:animate-sheet-nudge data-[refused=true]:animate-sheet-shake data-ending-style:animate-sheet-sink",
+    body: `${BODY} flex-1 gap-3 justify-end`,
+  },
+};
+
+const ANSWERED_SHEETS: ReadonlySet<DialogSize> = new Set([
+  DIALOG_SIZE.CONFIRM,
+  DIALOG_SIZE.WIDE,
+  DIALOG_SIZE.SPLIT,
+]);
 
 const COLUMNS =
   "ui-dialog-columns grid min-h-0 flex-1 grid-cols-dialog-split grid-rows-[minmax(0,1fr)] gap-section-gap room-narrow:flex-none room-narrow:grid-cols-1 room-narrow:grid-rows-none";
@@ -195,15 +253,15 @@ function DialogHead({
   onClose: () => void;
 }): React.JSX.Element {
   const words = (
-    <Text variant={TEXT_VARIANT.DIALOG} as={TEXT_ELEMENT.H2} id={titleId}>
+    <Text variant={TEXT_VARIANT.LABEL} as={TEXT_ELEMENT.H2} id={titleId}>
       <ReplayWords masked={titleReplayMasked}>{title}</ReplayWords>
     </Text>
   );
 
-  if (subtitle === undefined && closeLabel === undefined) return words;
-
   return (
-    <div className="ui-dialog-head flex items-start gap-control-gap">
+    <div
+      className={`ui-dialog-head flex flex-none items-start gap-ui-12 pt-dialog-inset pl-dialog-inset ${closeLabel === undefined ? "pr-dialog-inset" : "pr-ui-12"}`}
+    >
       <div className="flex min-w-0 flex-1 flex-col gap-tight-gap">
         {words}
         {subtitle === undefined ? null : (
@@ -213,7 +271,7 @@ function DialogHead({
         )}
       </div>
       {closeLabel === undefined ? null : (
-        <span className="flex h-lh flex-none items-center text-dialog">
+        <span className="flex h-lh flex-none items-center text-label">
           <IconButton icon={<GLYPH.CLOSE />} label={closeLabel} onClick={onClose} />
         </span>
       )}
@@ -248,6 +306,9 @@ function PageSheetHead({
   );
 }
 
+const TRAY_ROOM =
+  "ui-dialog-backdrop window-narrow:animate-sheet-scrim window-narrow:data-ending-style:animate-sheet-leave";
+
 const WINDOW_ROOM = "ui-dialog-backdrop p-0";
 
 const SHEET_ROOM =
@@ -261,12 +322,10 @@ function roomOf(size: DialogSize): string {
 
   if (size === DIALOG_SIZE.PAGE_SHEET) return PAGE_SHEET_ROOM;
 
-  if (size === DIALOG_SIZE.SHEET) return SHEET_ROOM;
-
-  return PHONE_SHEET_SIZES.has(size)
-    ? `ui-dialog-backdrop ${PHONE_SHEET_ROOM}`
-    : "ui-dialog-backdrop";
+  return size === DIALOG_SIZE.SHEET ? SHEET_ROOM : TRAY_ROOM;
 }
+
+const CLOSE = "Close";
 
 const HELD_NOTICE = "Your draft is kept. Press Escape again to close.";
 
@@ -481,7 +540,7 @@ export function Dialog({
   size = DIALOG_SIZE.CONFIRM,
   title,
   subtitle,
-  closeLabel,
+  closeLabel = role === DIALOG_ROLE.DIALOG ? CLOSE : undefined,
   labelledBy,
   describedBy,
   titleReplayMasked = false,
@@ -501,7 +560,7 @@ export function Dialog({
   expand,
   children,
 }: DialogProps): React.JSX.Element | null {
-  const phoneSheet = PHONE_SHEET_SIZES.has(size);
+  const look = LOOK[size];
   const card = useRef<HTMLDivElement | null>(null);
   const pressedOn = useRef<EventTarget | null>(null);
   const [drawn, setDrawn] = useState(false);
@@ -525,7 +584,7 @@ export function Dialog({
   useEffect(() => {
     if (claimed === undefined) handBack(asker, card.current);
   }, [claimed, asker]);
-  useSheetStanding(phoneSheet && drawn);
+  useSheetStanding(ANSWERED_SHEETS.has(size) && drawn);
   useRefusalShake(card, refused || claimed?.refused === true);
   useLayoutEffect(() => {
     if (drawn && expand !== undefined && card.current !== null) expand.grow(card.current);
@@ -619,6 +678,38 @@ export function Dialog({
     onKeyDown?.(event);
   };
 
+  const inside = (
+    <>
+      {title === undefined ? null : size === DIALOG_SIZE.PAGE_SHEET ? (
+        <PageSheetHead
+          titleId={titleId}
+          title={title}
+          closeLabel={closeLabel}
+          titleReplayMasked={titleReplayMasked}
+          onClose={dismiss}
+        />
+      ) : (
+        <DialogHead
+          titleId={titleId}
+          subtitleId={subtitleId}
+          title={title}
+          subtitle={subtitle}
+          closeLabel={closeLabel}
+          titleReplayMasked={titleReplayMasked}
+          onClose={dismiss}
+        />
+      )}
+      <div
+        data-slot="dialog-body"
+        data-size={size}
+        className={look.body}
+        inert={claimed !== undefined}
+      >
+        <DialogFootContext value={foot}>{children}</DialogFootContext>
+      </div>
+    </>
+  );
+
   return (
     <ShadcnDialog
       open={open && mounted}
@@ -643,7 +734,7 @@ export function Dialog({
           card.current = node;
           setDrawn(node !== null);
         }}
-        className={phoneSheet ? `${CARD_LOOK} ${PHONE_SHEET}` : CARD_LOOK}
+        className={cn(FRAME, look.face !== undefined && TRAY, look.frame)}
         data-size={size}
         data-dropping={dropping}
         role={role}
@@ -671,33 +762,7 @@ export function Dialog({
           ...dropTarget,
         }}
       >
-        {title === undefined ? null : size === DIALOG_SIZE.PAGE_SHEET ? (
-          <PageSheetHead
-            titleId={titleId}
-            title={title}
-            closeLabel={closeLabel}
-            titleReplayMasked={titleReplayMasked}
-            onClose={dismiss}
-          />
-        ) : (
-          <DialogHead
-            titleId={titleId}
-            subtitleId={subtitleId}
-            title={title}
-            subtitle={subtitle}
-            closeLabel={closeLabel}
-            titleReplayMasked={titleReplayMasked}
-            onClose={dismiss}
-          />
-        )}
-        <div
-          data-slot="dialog-body"
-          data-size={size}
-          className={phoneSheet ? `${MIDDLE} ${SCROLL_EDGES}` : MIDDLE}
-          inert={claimed !== undefined}
-        >
-          <DialogFootContext value={foot}>{children}</DialogFootContext>
-        </div>
+        {look.face === undefined ? inside : <div className={look.face}>{inside}</div>}
         {claimed !== undefined || (actions === undefined && actionsStart === undefined) ? null : (
           <div className={DIALOG_FOOT}>
             {actionsStart}

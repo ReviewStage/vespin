@@ -75,7 +75,7 @@ export function CommandAsk({
       actionsStart={<AskDeadline expiresAt={expiresAt} />}
       actions={
         <>
-          <Button ref={deny} variant={BUTTON_VARIANT.QUIET} onClick={denied}>
+          <Button ref={deny} variant={BUTTON_VARIANT.OUTLINE} onClick={denied}>
             {note.denyLabel}
           </Button>
           <Button variant={BUTTON_VARIANT.PRIMARY} onClick={run}>

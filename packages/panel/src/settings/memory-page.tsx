@@ -615,7 +615,7 @@ function MemoryCard({
       onExited={onExited}
     >
       <div className="memory-card flex min-h-0 flex-col gap-block-gap" ref={body}>
-        <Text variant={TEXT_VARIANT.DIALOG} as={TEXT_ELEMENT.H2} id={titleId}>
+        <Text variant={TEXT_VARIANT.LABEL} as={TEXT_ELEMENT.H2} id={titleId}>
           {title}
         </Text>
         <ReplayPrivate>

@@ -73,7 +73,7 @@ function DialogContent({
         className={cn(
           DIALOG_ROOM,
           DIALOG_ROOM_MARGIN,
-          "@container/ui-dialog-room box-border grid grid-cols-1 place-items-center bg-scrim animate-dialog-scrim data-ending-style:pointer-events-none data-ending-style:animate-dialog-scrim-out",
+          "@container/ui-dialog-room box-border grid grid-cols-1 place-items-center bg-dialog-scrim animate-dialog-scrim data-ending-style:pointer-events-none data-ending-style:animate-dialog-scrim-out",
           viewportClassName,
         )}
         {...room}

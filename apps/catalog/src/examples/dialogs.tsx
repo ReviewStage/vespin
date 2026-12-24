@@ -106,7 +106,7 @@ function NoteDialog({ open, onClose }: DialogBody): React.JSX.Element {
       actionsStart={<IconButton icon={<ImageIcon />} label="Attach screenshot" />}
       actions={
         <>
-          <Button variant={BUTTON_VARIANT.QUIET} onClick={onClose}>
+          <Button variant={BUTTON_VARIANT.OUTLINE} onClick={onClose}>
             Cancel
           </Button>
           <Button variant={BUTTON_VARIANT.PRIMARY} disabled={note.trim() === ""} onClick={onClose}>

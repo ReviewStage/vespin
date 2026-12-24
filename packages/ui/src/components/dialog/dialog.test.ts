@@ -375,7 +375,7 @@ test("a question that must be answered is an alert dialog, named by its title an
   expect(described && document.getElementById(described)?.textContent).toBe("It goes for good.");
 });
 
-test("a dialog given a title and actions is named by its title, and what it holds comes before its tool and then its answers, Tab wrapping from the last answer", () => {
+test("a dialog given a title and actions is named by its title, and its close button and what it holds come before its tool and then its answers, Tab wrapping from the last answer", () => {
   const field = createRef<HTMLTextAreaElement>();
   draw(
     createElement(Dialog, {
@@ -400,10 +400,10 @@ test("a dialog given a title and actions is named by its title, and what it hold
     (control) => control.textContent || control.getAttribute("aria-label"),
   );
 
-  expect(controls).toEqual(["Feedback", "Attach", "Cancel", "Send"]);
+  expect(controls).toEqual(["Close", "Feedback", "Attach", "Cancel", "Send"]);
   button("Send").focus();
   key("Tab");
-  expect(holds(field.current)).toBe(true);
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Close");
 });
 
 function ChordOwner({
