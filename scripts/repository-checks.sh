@@ -63,8 +63,89 @@ if [ "${GITHUB_ACTIONS:-}" = "true" ] && [ -n "${GITHUB_SHA:-}" ]; then
   export OVERLAY_BASELINE_BASE="${OVERLAY_BASELINE_BASE:-$GITHUB_SHA^1}"
   export HOOK_DEPS_BASELINE_BASE="${HOOK_DEPS_BASELINE_BASE:-$GITHUB_SHA^1}"
   export PACKAGE_LAYERS_BASELINE_BASE="${PACKAGE_LAYERS_BASELINE_BASE:-$GITHUB_SHA^1}"
+  export CONTRACT_SHAPE_TAGS_BASE="${CONTRACT_SHAPE_TAGS_BASE:-$GITHUB_SHA^1}"
 fi
 pnpm --dir "$APP_REPO_ROOT/packages/features" exec tsx scripts/fetched-reads.ts
+
+contract_shape_tags=packages/features/scripts/contract-shape-older-tags.txt
+if [[ -n "${CONTRACT_SHAPE_TAGS_BASE:-}" ]] &&
+    git -C "$APP_REPO_ROOT" cat-file -e "$CONTRACT_SHAPE_TAGS_BASE:$contract_shape_tags" 2>/dev/null; then
+    added_shape_tags=$(comm -13 \
+        <(git -C "$APP_REPO_ROOT" show "$CONTRACT_SHAPE_TAGS_BASE:$contract_shape_tags" | sort) \
+        <(sort "$APP_REPO_ROOT/$contract_shape_tags"))
+    if [[ -n "$added_shape_tags" ]]; then
+        printf 'error: %s only shrinks, and these tags were added to it:\n%s\n' \
+            "$contract_shape_tags" "$added_shape_tags" >&2
+        exit 1
+    fi
+fi
+
+newest_tag() {
+    if [[ "${GITHUB_ACTIONS:-}" != "true" ]]; then
+        git tag --list "$1[0-9]*" --sort=-v:refname | sed -n 1p
+        return
+    fi
+    local tag
+    tag=$(git ls-remote --tags --refs --sort=-v:refname origin "refs/tags/$1[0-9]*" |
+        sed -n '1s#.*refs/tags/##p')
+    if [[ -n "$tag" ]]; then
+        git fetch --quiet --no-tags --depth=1 origin "+refs/tags/$tag:refs/tags/$tag"
+    fi
+    printf '%s\n' "$tag"
+}
+
+compare_contract_shapes() (
+    set -euo pipefail
+    cd "$APP_REPO_ROOT"
+    shapes=$(mktemp -d)
+    trap 'for tree in "$shapes"/*/; do
+        [[ ! -e "$tree/.git" ]] || git worktree remove --force "$tree"
+    done
+    rm -rf "$shapes"' EXIT
+    pnpm --silent --dir packages/features exec tsx scripts/contract-shape.ts "$shapes/head.json"
+    broken=0
+    for family in v host-v cli-v ios-v; do
+        tag=$(newest_tag "$family")
+        if [[ -z "$tag" ]]; then
+            printf 'error: no %s* tag to compare the hosted contract with; run `git fetch --tags`\n' "$family" >&2
+            broken=1
+            continue
+        fi
+        if ! git cat-file -e "$tag:packages/features/scripts/contract-shape.ts" 2>/dev/null; then
+            if grep -qxF "$tag" "$contract_shape_tags"; then
+                printf 'contract-shape: skipped %s, which is older than the snapshot script\n' "$tag"
+            else
+                printf 'error: %s holds no contract-shape.ts and %s does not name it\n' "$tag" "$contract_shape_tags" >&2
+                broken=1
+            fi
+            continue
+        fi
+        commit=$(git rev-parse "$tag^{commit}")
+        tree="$shapes/$commit"
+        if [[ ! -e "$tree" ]]; then
+            git worktree add --quiet --detach "$tree" "$commit"
+            pnpm --dir "$tree" install --silent --frozen-lockfile --prefer-offline --ignore-scripts \
+                --filter '@repo/features...'
+            pnpm --silent --dir "$tree/packages/features" exec tsx scripts/contract-shape.ts "$shapes/$commit.json"
+        fi
+        pnpm --silent --dir packages/features exec tsx scripts/contract-shape-diff.ts \
+            "$tag" "$tree" "$shapes/$commit.json" "$shapes/head.json" || broken=1
+    done
+    exit "$broken"
+)
+
+CONTRACT_SHAPE_BREAK=warning
+set +e
+compare_contract_shapes
+contract_shape_status=$?
+set -e
+if ((contract_shape_status != 0)); then
+    printf '::%s::The hosted contract does not hold what a released client uses, or could not be compared: see contract-shape above\n' \
+        "$CONTRACT_SHAPE_BREAK"
+    if [[ "$CONTRACT_SHAPE_BREAK" == error ]]; then
+        exit 1
+    fi
+fi
 
 pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/loopback-page.ts --check
 

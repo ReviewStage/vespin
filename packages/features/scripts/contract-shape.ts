@@ -21,6 +21,7 @@ import { emitJsonSchema } from "@repo/wire/effect";
 import { Option, Result, Schema, SchemaAST } from "effect";
 import { hostedContract } from "../src/contract/index.js";
 import { procedureOutputWire } from "../src/contract/output-wire.js";
+import { getLiveRows } from "../src/live-read.js";
 
 const ANY_VALUE: WireRecord = {};
 
@@ -176,12 +177,22 @@ function describedProcedure(procedure: AnyProcedureContract): WireRecord {
   if (output === undefined && outputSchemas.length > 0)
     throw new Error("an output is no Effect schema");
 
-  return {
+  const described = {
     path: route,
     method,
     input: inputNode(inputSchemas[0]),
     output: output === undefined ? null : wireNode(output.ast),
   };
+
+  const parts = getLiveRows(procedure);
+
+  if (parts === undefined) return described;
+
+  const rows = Object.fromEntries(
+    Object.entries(parts).map(([part, { row }]) => [part, wireNode(row.ast)]),
+  );
+
+  return { ...described, rows };
 }
 
 function proceduresBeneath(

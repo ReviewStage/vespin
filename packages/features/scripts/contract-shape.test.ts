@@ -3,6 +3,8 @@ import { openapi } from "@orpc/openapi";
 import { arrayReadingKnown, literalsReadingUnknown } from "@repo/wire";
 import { Schema } from "effect";
 import { expect, test } from "vitest";
+import { LIVE_MODE, liveProcedure, liveRead, liveRows, ORDER } from "../src/live-read.js";
+import { HOSTED_SERVICE_PATH } from "../src/service-paths.js";
 import { printedContract } from "./contract-shape.js";
 
 const listedSchema = Schema.Struct({
@@ -91,4 +93,31 @@ test("a contract's shape names each procedure's path, method, input and output i
 
   expect(printed).toBe(`${JSON.stringify(expected, null, 2)}\n`);
   expect(printedContract(fixtureContract)).toBe(printed);
+});
+
+test("a live read's shape names the rows each of its parts carries", () => {
+  const read = liveRead({
+    name: "relays",
+    path: HOSTED_SERVICE_PATH.AGENTS,
+    params: {},
+    mode: LIVE_MODE.SNAPSHOT,
+    parts: {
+      relays: liveRows({
+        row: Schema.Struct({ id: Schema.String, note: Schema.optionalKey(Schema.String) }),
+        key: "id",
+        order: [["id", ORDER.ASC]],
+      }),
+    },
+  });
+
+  expect(JSON.parse(printedContract({ relays: liveProcedure(read) }))).toMatchObject({
+    relays: {
+      rows: {
+        relays: {
+          properties: { id: { type: "string" }, note: { type: "string" } },
+          required: ["id"],
+        },
+      },
+    },
+  });
 });
