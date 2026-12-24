@@ -195,7 +195,7 @@ it.layer(getTestDB())("the Slack bot", (it) => {
           bodies.map((body) => [body.get("username"), body.get("icon_url")]),
           [
             ["Someone else", "https://app.test/face.png"],
-            [null, "https://app.test/api/slack/manager-face?character=cat&color=blue&v=3"],
+            [null, "https://app.test/api/slack/manager-face?character=cat&color=blue&v=4"],
           ],
         );
       }).pipe(Effect.provide(recordingSlack(bearers, bodies)));
