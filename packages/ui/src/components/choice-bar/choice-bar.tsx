@@ -31,6 +31,8 @@ import {
 } from "../roving-keys/roving-keys.js";
 import { SCROLL_AXIS } from "../scroll-area/scroll-area.js";
 import { Tooltip } from "../tooltip/hint.js";
+import { useChoiceDrag } from "./use-choice-drag.js";
+import { useChoiceMorph } from "./use-choice-morph.js";
 
 const CHOICE_ROLE = {
   TAB: "tab",
@@ -79,6 +81,11 @@ export type ChoiceAppAttributes = { [attribute: `data-${string}`]: string | unde
 const THUMB = {
   PLACED: "placed",
   SLIDING: "sliding",
+} as const;
+
+const THUMB_TOWARD = {
+  START: "start",
+  END: "end",
 } as const;
 
 const THUMB_ELEMENT = ":scope > .ui-choice-bar-thumb";
@@ -153,7 +160,7 @@ const OPTION = cn(
   "ui-choice-bar-option relative inline-flex items-center justify-center m-0 [border:0] [background:none]",
   "outline-offset-[var(--ui-focus-ring-inset)] text-muted-foreground font-ui font-label whitespace-nowrap",
   "[transition:background-color_var(--ui-duration-hover)_var(--ui-motion-exit),color_var(--ui-duration-hover)_var(--ui-motion-exit)]",
-  "cursor-press disabled:cursor-default disabled:opacity-disabled",
+  "cursor-press select-none disabled:cursor-default disabled:opacity-disabled",
   "hover:not-disabled:text-foreground aria-selected:text-foreground aria-checked:text-foreground",
   "pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:top-1/2 pointer-coarse:before:h-[max(100%,var(--ui-touch-target))] pointer-coarse:before:[transform:translateY(-50%)] pointer-coarse:before:content-['']",
 );
@@ -173,7 +180,7 @@ const OPTION_LOOK = {
 
 const OPTION_LOOK_STATE = {
   segmented:
-    "my-0.5 first-of-type:ms-0.5 last-of-type:me-0.5 rounded-choice-segment [[data-ui-profile=web]_&]:text-foreground",
+    "my-0.5 first-of-type:ms-0.5 last-of-type:me-0.5 aria-selected:touch-pan-y aria-checked:touch-pan-y rounded-choice-segment [[data-ui-profile=web]_&]:text-foreground",
   underline: "rounded-none",
 } as const satisfies Record<ChoiceBarLook, string>;
 
@@ -183,7 +190,7 @@ const OPTION_FLEX = {
 } as const;
 
 const THUMB_BOX =
-  "ui-choice-bar-thumb absolute top-0 left-0 hidden [[data-thumb]_&]:block origin-top-left pointer-events-none motion-safe:[[data-thumb=sliding]_&]:[transition:transform_var(--ui-duration-fast)_var(--ui-spring-fast)]";
+  "ui-choice-bar-thumb absolute top-0 left-0 hidden [[data-thumb]_&]:block pointer-events-none";
 
 const THUMB_LOOK = {
   underline: UNDERLINE_BAR,
@@ -198,33 +205,34 @@ const COUNT =
   "ui-choice-bar-count inline-flex items-center gap-1 text-muted-foreground text-caption tabular-nums font-caption";
 
 interface ThumbBox {
-  readonly x: number;
-  readonly y: number;
+  readonly start: number;
+  readonly end: number;
   readonly width: number;
+  readonly top: number;
   readonly height: number;
 }
 
-function setThumb(bar: HTMLElement, box: ThumbBox, scaleX: number, scaleY: number): void {
-  const style = bar.style;
-  style.setProperty("--ui-choice-bar-thumb-x", `${box.x}px`);
-  style.setProperty("--ui-choice-bar-thumb-y", `${box.y}px`);
-  style.setProperty("--ui-choice-bar-thumb-width", `${box.width}px`);
-  style.setProperty("--ui-choice-bar-thumb-height", `${box.height}px`);
-  style.setProperty("--ui-choice-bar-thumb-scale-x", String(scaleX));
-  style.setProperty("--ui-choice-bar-thumb-scale-y", String(scaleY));
+const THUMB_SIDES = [
+  "start",
+  "end",
+  "width",
+  "top",
+  "height",
+] as const satisfies readonly (keyof ThumbBox)[];
+
+function thumbAt(thumb: HTMLElement, side: keyof ThumbBox): number {
+  return Number(thumb.style.getPropertyValue(`--ui-choice-bar-thumb-${side}`));
 }
 
-function thumbStands(bar: HTMLElement, box: ThumbBox): boolean {
-  const style = bar.style;
-
-  return (
-    style.getPropertyValue("--ui-choice-bar-thumb-x") === `${box.x}px` &&
-    style.getPropertyValue("--ui-choice-bar-thumb-y") === `${box.y}px` &&
-    style.getPropertyValue("--ui-choice-bar-thumb-width") === `${box.width}px` &&
-    style.getPropertyValue("--ui-choice-bar-thumb-height") === `${box.height}px` &&
-    style.getPropertyValue("--ui-choice-bar-thumb-scale-x") === "1" &&
-    style.getPropertyValue("--ui-choice-bar-thumb-scale-y") === "1"
-  );
+function gliding(thumb: HTMLElement): boolean {
+  return thumb
+    .getAnimations()
+    .some(
+      (each) =>
+        each instanceof CSSTransition &&
+        each.transitionProperty.startsWith("--ui-choice-bar-thumb-") &&
+        each.transitionProperty !== "--ui-choice-bar-thumb-press",
+    );
 }
 
 function placeThumb(bar: HTMLElement, slide: boolean): void {
@@ -238,34 +246,27 @@ function placeThumb(bar: HTMLElement, slide: boolean): void {
   }
 
   const box = {
-    x: chosen.offsetLeft,
-    y: chosen.offsetTop,
+    start: chosen.offsetLeft,
+    end: chosen.offsetLeft + chosen.offsetWidth,
     width: chosen.offsetWidth,
+    top: chosen.offsetTop,
     height: chosen.offsetHeight,
   };
 
   const shown = bar.hasAttribute("data-thumb");
 
-  if (shown && thumbStands(bar, box)) return;
+  if (shown && THUMB_SIDES.every((side) => thumbAt(thumb, side) === box[side])) return;
 
-  if (slide && shown) {
-    const drawn = thumb.getBoundingClientRect();
-    const within = bar.getBoundingClientRect();
-
-    const from = {
-      x: drawn.left - within.left - bar.clientLeft + bar.scrollLeft,
-      y: drawn.top - within.top - bar.clientTop + bar.scrollTop,
-      width: box.width,
-      height: box.height,
-    };
-
-    bar.setAttribute("data-thumb", THUMB.PLACED);
-    setThumb(bar, from, drawn.width / box.width, drawn.height / box.height);
-    thumb.getBoundingClientRect();
+  if (slide) {
+    thumb.dataset.toward =
+      box.start < thumbAt(thumb, "start") ? THUMB_TOWARD.START : THUMB_TOWARD.END;
   }
 
-  bar.setAttribute("data-thumb", slide && shown ? THUMB.SLIDING : THUMB.PLACED);
-  setThumb(bar, box, 1, 1);
+  bar.setAttribute("data-thumb", shown && (slide || gliding(thumb)) ? THUMB.SLIDING : THUMB.PLACED);
+
+  for (const side of THUMB_SIDES) {
+    thumb.style.setProperty(`--ui-choice-bar-thumb-${side}`, String(box[side]));
+  }
 }
 
 function revealChosen(bar: HTMLElement): void {
@@ -279,12 +280,13 @@ function revealChosen(bar: HTMLElement): void {
   else if (end > bar.scrollLeft) bar.scrollLeft = end;
 }
 
-function useThumb(chosen: string | undefined, placed: OptionsPlaced) {
+function useThumb(chosen: string | undefined, placed: OptionsPlaced, words: string) {
   const bar = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
-    if (bar.current === null) return;
-    placeThumb(bar.current, true);
-    revealChosen(bar.current);
+    if (bar.current !== null) placeThumb(bar.current, true);
+  }, [chosen, placed, words]);
+  useLayoutEffect(() => {
+    if (bar.current !== null) revealChosen(bar.current);
   }, [chosen, placed]);
 
   const optionRef = useCallback((element: HTMLElement | null) => {
@@ -529,6 +531,18 @@ function countOf(count: ChoiceItem<string>["count"]): ReactNode {
   return <CountParts parts={isParts(count) ? count : [{ text: count }]} />;
 }
 
+function wordsOf(items: readonly ChoiceItem<string>[]): string {
+  return JSON.stringify(
+    items.map(({ value, label, count }) => [
+      value,
+      label,
+      count === undefined || !isParts(count)
+        ? count
+        : count.map((part) => [part.text, part.glyphLabel]),
+    ]),
+  );
+}
+
 interface OptionsPlaced {
   readonly look: ChoiceBarLook;
   readonly size: ChoiceBarSize;
@@ -582,7 +596,8 @@ export function ChoiceBar<Value extends string>(props: ChoiceBarProps<Value>): R
     values: items.map((item) => item.value),
   });
 
-  const thumb = useThumb(value, placed);
+  const wording = wordsOf(items);
+  const thumb = useThumb(value, placed, wording);
   const inSteps = fold === CHOICE_BAR_FOLD.CHOSEN_LAST;
   const measured = fold === CHOICE_BAR_FOLD.TOGETHER || inSteps;
 
@@ -608,25 +623,32 @@ export function ChoiceBar<Value extends string>(props: ChoiceBarProps<Value>): R
 
   const ownFold = useOwnFold(ownFolds);
 
+  const morphRef = useChoiceMorph(thumb.bar, wording);
+
   const optionRef = useMemo(
-    () => joinRefs(thumb.optionRef, ownFold.optionRef),
-    [thumb.optionRef, ownFold.optionRef],
+    () => joinRefs(thumb.optionRef, ownFold.optionRef, morphRef),
+    [thumb.optionRef, ownFold.optionRef, morphRef],
   );
 
   const role = panels === undefined ? CHOICE_ROLE.RADIO : CHOICE_ROLE.TAB;
   const roving = focus === CHOICE_BAR_FOCUS.ROVING;
   const choose = (chosen: Value) => props.onChange(chosen);
 
+  const land = (option: HTMLElement) => {
+    if (roving) option.focus();
+    const landed = items.find((item) => item.value === option.dataset.value);
+
+    if (landed !== undefined && landed.value !== value) choose(landed.value);
+  };
+
   const keys = useRovingKeys<HTMLDivElement>({
     orientation: role === CHOICE_ROLE.TAB ? ROVING_ORIENTATION.HORIZONTAL : ROVING_ORIENTATION.BOTH,
     stop: roving ? ROVING_STOP.CHOSEN : ROVING_STOP.NONE,
-    moveTo: (option) => {
-      option.focus();
-      const landed = items.find((item) => item.value === option.dataset.value);
-
-      if (landed !== undefined && landed.value !== value) choose(landed.value);
-    },
+    moveTo: land,
   });
+
+  const segmented = look === CHOICE_BAR_LOOK.SEGMENTED;
+  const onPointerDown = useChoiceDrag(segmented, land);
 
   const barRef = useMemo(() => joinRefs(thumb.barRef, keys.ref), [thumb.barRef, keys.ref]);
 
@@ -637,7 +659,6 @@ export function ChoiceBar<Value extends string>(props: ChoiceBarProps<Value>): R
     else if (props.clearable === true) props.onChange(undefined);
   };
 
-  const segmented = look === CHOICE_BAR_LOOK.SEGMENTED;
   const tight = !segmented && fold !== CHOICE_BAR_FOLD.OWN;
 
   const optionClass = cn(
@@ -657,6 +678,7 @@ export function ChoiceBar<Value extends string>(props: ChoiceBarProps<Value>): R
       onValueChange={press}
       data-roving={keys["data-roving"]}
       onFocus={keys.onFocus}
+      onPointerDown={onPointerDown}
       {...groupAttributes(role, label, disabled || !roving ? undefined : keys.onKeyDown)}
       {...appAttributes}
       data-axis={SCROLL_AXIS.HORIZONTAL}
@@ -697,8 +719,13 @@ export function ChoiceBar<Value extends string>(props: ChoiceBarProps<Value>): R
                 {item.icon}
               </span>
             )}
-            <span className="ui-choice-bar-label">
-              <ReplayWords masked={item.replayMasked}>{item.label}</ReplayWords>
+            <span
+              className="ui-choice-bar-label"
+              data-name={item.replayMasked === true ? undefined : item.label}
+            >
+              <span className="ui-choice-bar-name">
+                <ReplayWords masked={item.replayMasked}>{item.label}</ReplayWords>
+              </span>
             </span>
             {item.mark}
             {count === undefined ? null : <span className={COUNT}>{count}</span>}

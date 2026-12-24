@@ -1,9 +1,96 @@
+@property --ui-choice-bar-thumb-start {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --ui-choice-bar-thumb-end {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --ui-choice-bar-thumb-press {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
 @layer components {
   .ui-choice-bar-thumb {
-    width: var(--ui-choice-bar-thumb-width);
-    height: var(--ui-choice-bar-thumb-height);
-    transform: translate(var(--ui-choice-bar-thumb-x), var(--ui-choice-bar-thumb-y))
-      scale(var(--ui-choice-bar-thumb-scale-x), var(--ui-choice-bar-thumb-scale-y));
+    --ui-choice-bar-thumb-lead: calc(var(--ui-duration-fast) * 0.65);
+    --ui-choice-bar-thumb-stretch: calc(
+      (var(--ui-choice-bar-thumb-end) - var(--ui-choice-bar-thumb-start)) /
+      var(--ui-choice-bar-thumb-width, 1)
+    );
+    width: calc(var(--ui-choice-bar-thumb-width) * 1px);
+    height: calc(var(--ui-choice-bar-thumb-height) * 1px);
+    transform: translate(
+        calc(
+          (
+            var(--ui-choice-bar-thumb-start) +
+            var(--ui-choice-bar-thumb-end) -
+            var(--ui-choice-bar-thumb-width)
+          ) *
+          0.5px
+        ),
+        calc(var(--ui-choice-bar-thumb-top) * 1px)
+      )
+      scale(
+        calc(var(--ui-choice-bar-thumb-stretch) * var(--ui-choice-bar-thumb-press)),
+        var(--ui-choice-bar-thumb-press)
+      );
+    transition: --ui-choice-bar-thumb-press var(--ui-duration-quick) var(--ui-motion-pane);
+  }
+
+  .ui-choice-bar[data-look="segmented"] > .ui-choice-bar-thumb {
+    --ui-choice-bar-thumb-radius: calc(var(--ui-control-radius) - var(--ui-space-2));
+    border-radius:
+      calc(var(--ui-choice-bar-thumb-radius) / var(--ui-choice-bar-thumb-stretch)) /
+      var(--ui-choice-bar-thumb-radius);
+  }
+
+  .ui-choice-bar[data-look="segmented"][data-pressed] > .ui-choice-bar-thumb {
+    --ui-choice-bar-thumb-press: 0.97;
+  }
+
+  .ui-choice-bar[data-thumb="sliding"] > .ui-choice-bar-thumb {
+    transition:
+      --ui-choice-bar-thumb-start var(--ui-duration-fast) var(--ui-motion-pane),
+      --ui-choice-bar-thumb-end var(--ui-choice-bar-thumb-lead) var(--ui-motion-pane),
+      --ui-choice-bar-thumb-press var(--ui-duration-quick) var(--ui-motion-pane);
+  }
+
+  .ui-choice-bar[data-thumb="sliding"] > .ui-choice-bar-thumb[data-toward="start"] {
+    transition-duration:
+      var(--ui-choice-bar-thumb-lead), var(--ui-duration-fast), var(--ui-duration-quick);
+  }
+
+  .ui-choice-bar-label {
+    display: inline-grid;
+    justify-items: center;
+  }
+
+  .ui-choice-bar-name,
+  .ui-choice-bar-label[data-name]::after {
+    grid-area: 1 / 1;
+    transition: opacity var(--ui-duration-quick) var(--ui-motion-exit);
+  }
+
+  .ui-choice-bar-label[data-name]::after {
+    content: attr(data-name) / "";
+    font-weight: var(--ui-type-emphasis-weight);
+    opacity: 0;
+  }
+
+  :is([aria-selected="true"], [aria-checked="true"]) > .ui-choice-bar-label[data-name] {
+    &::after {
+      opacity: 1;
+    }
+
+    > .ui-choice-bar-name {
+      opacity: 0;
+    }
   }
 
   @container ui-choice-bar (width < 520px) {
