@@ -14,6 +14,7 @@
   },
   "scripts": {
     "assets:upload": "tsx scripts/upload-public-asset.ts",
+    "bench:first-sync": "pnpm --filter @repo/bench first-sync",
     "build": "pnpm --recursive --if-present run build",
     "check": "node scripts/check.mjs",
     "db:generate": "pnpm --filter @repo/database db:generate",
