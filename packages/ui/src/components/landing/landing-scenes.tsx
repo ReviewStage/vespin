@@ -5,15 +5,11 @@ import {
   MANAGER_TEMPLATES,
   type ManagerTemplate,
 } from "@repo/features/manager-templates";
-import { MODEL_PROVIDER } from "@repo/features/models-wire";
-import { PRODUCT_NAME } from "@repo/features/product-name";
 import { dayRuleText } from "@repo/features/time-format";
 import { THEME } from "@repo/settings";
 import { type ReactNode, useRef } from "react";
 import { GLYPH, InboxIcon, ListTodoIcon, ZapIcon } from "../../icons/icons.js";
 import { SearchIcon } from "../../icons/lucide-glyphs.js";
-import { HarnessMark } from "../../marks/harness-mark.js";
-import { ProductMark } from "../../marks/product-mark.js";
 import { MARK_PROVIDER, PROVIDER_MARK_SIZE, ProviderMark } from "../../marks/provider-mark.js";
 import { PROFILE, surfaceAttributes } from "../../tokens/surface.js";
 import { AVATAR_SIZE } from "../avatar/avatar.js";
@@ -54,6 +50,7 @@ import {
   WorkspaceFace,
 } from "./landing-desktop.js";
 import { LandingPhone, LandingWindow } from "./landing-devices.js";
+import { KeysScene } from "./landing-keys.js";
 import { heldStill } from "./landing-paint.js";
 import { DemoPointer, usePointer } from "./landing-pointer.js";
 import { MINUTE, STORY_NOW, still, useStory, useTimeline, useTyping } from "./landing-story.js";
@@ -245,15 +242,6 @@ const START = {
 } as const;
 
 const ACK_REACTION = "👀";
-
-const KEY_GRID = { COLUMNS: 7, ROWS: 3 } as const;
-
-const KEY_HUB = KEY_GRID.COLUMNS + Math.floor(KEY_GRID.COLUMNS / 2);
-
-const KEY_TILES: readonly number[] = Array.from(
-  { length: KEY_GRID.COLUMNS * KEY_GRID.ROWS },
-  (_, place) => place,
-);
 
 function pointerAt(aims: ReadonlyMap<number, string | null>, beat: number): string | null {
   for (let at = beat; at >= 0; at -= 1) {
@@ -757,38 +745,6 @@ function StartsScene(): React.JSX.Element {
           ) : null}
           <StartsCards key="on-show" step={turning ? 0 : step} />
         </div>
-      </div>
-    </div>
-  );
-}
-
-function KeysScene(): React.JSX.Element {
-  const marks = new Map<number, ReactNode>([
-    [KEY_HUB - 2, <HarnessMark key="claude" provider={MODEL_PROVIDER.ANTHROPIC} />],
-    [KEY_HUB - 1, <HarnessMark key="codex" provider={MODEL_PROVIDER.OPENAI} />],
-    [KEY_HUB, <ProductMark key="vespin" inherit />],
-    [KEY_HUB + 1, <HarnessMark key="gemini" provider={MODEL_PROVIDER.GOOGLE} />],
-    [KEY_HUB + 2, <HarnessMark key="cursor" provider={MODEL_PROVIDER.CURSOR} />],
-  ]);
-
-  return (
-    <div
-      className="ui-landing-scene ui-landing-keys"
-      role="img"
-      aria-label={`Claude's and OpenAI's marks lit left of ${PRODUCT_NAME}'s, and Gemini's and Cursor's right of it`}
-      {...DESKTOP_SURFACE}
-    >
-      <div className="ui-landing-key-grid" inert>
-        {KEY_TILES.map((tile) => (
-          <span
-            key={tile}
-            className="ui-landing-key-tile"
-            data-lit={marks.has(tile) || undefined}
-            data-hub={tile === KEY_HUB || undefined}
-          >
-            {marks.get(tile)}
-          </span>
-        ))}
       </div>
     </div>
   );
