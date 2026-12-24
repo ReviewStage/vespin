@@ -14,7 +14,7 @@ import {
   taskSync,
 } from "@repo/database/sync/tables";
 import { Viewer } from "@repo/wire";
-import { and, eq, exists, not, or, type SQL, sql } from "drizzle-orm";
+import { and, exists, not, or, type SQL, sql } from "drizzle-orm";
 import type { SyncMoved } from "../../sync/live-query.js";
 
 export const TASK_ADMISSION_TABLES = [
@@ -24,7 +24,7 @@ export const TASK_ADMISSION_TABLES = [
   managerMemberSync,
 ];
 
-export function taskReached(userId: string, taskId: string): SQL {
+function taskReached(userId: string, taskId: string): SQL {
   return exists(
     queryBuilder.select({ one: sql`1` }).from(task).where(reachableTask(userId, taskId)),
   );
@@ -72,19 +72,5 @@ export function lostReach(userId: string, moved: SyncMoved) {
       .select({ id: sql<string>`${userId}::text` })
       .from(sql`(select 1) as "one"`)
       .where(lost),
-  );
-}
-
-export function lostAgent(agentId: string, reached: SQL, also?: SQL) {
-  const standing = queryBuilder
-    .select({ one: sql`1` })
-    .from(agentTable)
-    .where(and(eq(agentTable.id, agentId), reached));
-
-  return liveStatementOf(
-    queryBuilder
-      .select({ id: sql<string>`${agentId}::text` })
-      .from(sql`(select 1) as "one"`)
-      .where(or(not(exists(standing)), also)),
   );
 }

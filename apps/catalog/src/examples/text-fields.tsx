@@ -3,6 +3,7 @@ import {
   ENTER_KEY_HINT,
   FormField,
   GAP,
+  NumberInput,
   SettingsRow,
   Stack,
   TEXT_AREA_GROW_LIMIT,
@@ -10,18 +11,18 @@ import {
   TEXT_AREA_SUBMIT,
   TEXT_FIELD_AUTO_COMPLETE,
   TEXT_FIELD_FONT,
-  TEXT_FIELD_INPUT_MODE,
   TEXT_FIELD_SIZE,
   TEXT_FIELD_TYPE,
-  TEXT_FIELD_WIDTH,
   TEXT_TONE,
   Text,
   TextArea,
+  TextAreaFrame,
   TextField,
+  TimePicker,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { inputProblem } from "@repo/ui/reported-failure";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
@@ -51,21 +52,18 @@ function NumberHeld(): React.JSX.Element {
 }
 
 function PercentHeld(): React.JSX.Element {
-  const [percent, setPercent] = useState("80");
+  const [percent, setPercent] = useState<number | null>(80);
 
   return (
-    <FormField label="Stop at">
-      {(field) => (
-        <TextField
-          field={field}
-          inputMode={TEXT_FIELD_INPUT_MODE.NUMERIC}
-          suffix="%"
-          width={TEXT_FIELD_WIDTH.NUMBER}
-          value={percent}
-          onChange={setPercent}
-        />
-      )}
-    </FormField>
+    <NumberInput
+      label="Stop at"
+      min={1}
+      max={100}
+      step={10}
+      unit="%"
+      value={percent}
+      onValueChange={setPercent}
+    />
   );
 }
 
@@ -202,6 +200,31 @@ function MessageBox(): React.JSX.Element {
   );
 }
 
+const PROMPT = "Read the failing checks and open a pull request with the fix.";
+
+const PROMPT_LIMIT = 200;
+
+function RoomyFrame(): React.JSX.Element {
+  const id = useId();
+  const [expanded, setExpanded] = useState(false);
+
+  return (
+    <TextAreaFrame
+      inputId={id}
+      length={PROMPT.length}
+      maxLength={PROMPT_LIMIT}
+      counter
+      expandable
+      expanded={expanded}
+      onToggle={() => setExpanded(!expanded)}
+    >
+      <div id={id} className="ui-ta__input">
+        {PROMPT}
+      </div>
+    </TextAreaFrame>
+  );
+}
+
 function TextFields(): React.JSX.Element {
   return (
     <>
@@ -267,16 +290,7 @@ function TextFields(): React.JSX.Element {
             </Held>
             <Held start="09:00">
               {(value, onChange) => (
-                <FormField label="Time">
-                  {(field) => (
-                    <TextField
-                      field={field}
-                      type={TEXT_FIELD_TYPE.TIME}
-                      value={value}
-                      onChange={onChange}
-                    />
-                  )}
-                </FormField>
+                <TimePicker label="Time" value={value} onChange={(time) => onChange(time ?? "")} />
               )}
             </Held>
             <NumberHeld />
@@ -329,6 +343,28 @@ function TextFields(): React.JSX.Element {
               />
             )}
           </Held>
+        </div>
+      </CatalogSection>
+      <CatalogSection id="text-area-room" title="Many lines, with more room and a count">
+        <div className="catalog-column">
+          <Stack gap={GAP.FIELD}>
+            <Held start={PROMPT}>
+              {(value, onChange) => (
+                <TextArea
+                  label="Prompt"
+                  value={value}
+                  onChange={onChange}
+                  maxLength={PROMPT_LIMIT}
+                  counter
+                  expandable
+                />
+              )}
+            </Held>
+            <TextArea label="Refused" value={PROMPT} onChange={() => undefined} rows={2} invalid />
+            <TextArea label="Kept" value={PROMPT} onChange={() => undefined} rows={2} readOnly />
+            <TextArea label="Off" value={PROMPT} onChange={() => undefined} rows={2} disabled />
+            <RoomyFrame />
+          </Stack>
         </div>
       </CatalogSection>
       <CatalogSection id="text-area-submit" title="Many lines, submitted with ⌘Return">

@@ -216,7 +216,7 @@ test("a task box is named by its item, asks with its item's place in the words, 
       }),
   });
 
-  const boxes = [...container.querySelectorAll<HTMLElement>('[role="checkbox"]')];
+  const boxes = [...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
   assert.deepEqual(
     boxes.map((box) => box.getAttribute("aria-label")),
     ["Write the migration", "Wire the row"],
@@ -225,11 +225,7 @@ test("a task box is named by its item, asks with its item's place in the words, 
   assert.ok(second !== undefined, "each task item draws a box");
   await act(async () => second.click());
   assert.deepEqual(asked, [words.indexOf("- [ ] Wire")]);
-  assert.equal(
-    second.getAttribute("aria-checked"),
-    "false",
-    "a box whose tick asks nothing stands as written",
-  );
+  assert.equal(second.checked, false, "a box whose tick asks nothing stands as written");
 });
 
 test("a task box a reader cannot tick is the shared box, named by its item, ticked as written, and a press leaves it", async () => {
@@ -238,18 +234,18 @@ test("a task box a reader cannot tick is the shared box, named by its item, tick
     words: "- [x] Write the migration\n- [ ] Wire the row",
   });
 
-  const boxes = [...container.querySelectorAll<HTMLElement>('[role="checkbox"]')];
+  const boxes = [...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
   assert.deepEqual(
-    boxes.map((box) => [box.getAttribute("aria-label"), box.getAttribute("aria-checked")]),
+    boxes.map((box) => [box.getAttribute("aria-label"), box.checked]),
     [
-      ["Write the migration", "true"],
-      ["Wire the row", "false"],
+      ["Write the migration", true],
+      ["Wire the row", false],
     ],
   );
   const first = boxes[0];
   assert.ok(first !== undefined, "each task item draws a box");
   await act(async () => first.click());
-  assert.equal(first.getAttribute("aria-checked"), "true", "a press changes nothing");
+  assert.equal(first.checked, true, "a press changes nothing");
 });
 
 test("words drawn from HTML ask a task box's tick by its place among the words' boxes and their count", async () => {
@@ -267,7 +263,10 @@ test("words drawn from HTML ask a task box's tick by its place among the words' 
       }),
   });
 
-  const second = container.querySelector<HTMLElement>('[role="checkbox"][aria-label="Autofix"]');
+  const second = container.querySelector<HTMLElement>(
+    'input[type="checkbox"][aria-label="Autofix"]',
+  );
+
   assert.ok(second !== null, "each task item draws a box");
   await act(async () => second.click());
   assert.deepEqual(asked, [[1, 2]]);

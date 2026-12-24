@@ -18,12 +18,15 @@ import { TOPIC } from "@repo/database/sync/notification";
 import { inboxItemSync, managerMemberSync, memberSync, taskSync } from "@repo/database/sync/tables";
 import {
   getTestDB,
+  joinWorkspace,
   openAccount,
   openInboxItem,
+  openManagerAgent,
   openTaskAgent,
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { TASK_PAGES_READ } from "@repo/features/task-pages-live";
 import { Viewer } from "@repo/wire";
@@ -34,11 +37,14 @@ import { SqlClient } from "effect/sql";
 import { instantParam } from "../sync/live-param.js";
 import type { SyncMoved } from "../sync/live-query.js";
 import { liveRowsStatement } from "./live-read-binding.js";
-import { admitted, LIVE_SCOPE, lostStatement } from "./live-scope.js";
+import { admitted, LIVE_SCOPE, type LiveRowScope, lostStatement } from "./live-scope.js";
+import { agentFollowersRead } from "./reads/agent-followers.js";
+import { agentOriginRead } from "./reads/agent-origin.js";
+import { agentBrowserTabsRead, taskBrowserTabsRead } from "./reads/browser-tabs.js";
 import { composerDraftsRead } from "./reads/composer-drafts.js";
 import { mediaCommentsRead } from "./reads/media-comments.js";
 import { pageCommentsRead } from "./reads/page-comments.js";
-import { movedPages, taskPagesRead } from "./reads/pages.js";
+import { agentPagesRead, movedPages, taskPagesRead } from "./reads/pages.js";
 import { personPageRead } from "./reads/person-page.js";
 import { taskInboxRead } from "./reads/scope-inbox.js";
 import { sidebarRead } from "./reads/sidebar.js";
@@ -254,6 +260,40 @@ it.each([
   },
 );
 
+it.each([
+  [agentPagesRead, LIVE_SCOPE.AGENT],
+  [agentBrowserTabsRead, LIVE_SCOPE.AGENT],
+  [agentOriginRead, LIVE_SCOPE.AGENT],
+  [agentFollowersRead, LIVE_SCOPE.UNTASKED_AGENT],
+] as const)("$0.name asks whether its agent is still reached, whatever moved", (read, scope) => {
+  const userId = "user-1";
+  const id = randomUUID();
+  const reached = scope.reached(Viewer.cases.Member.make({ userId }), id);
+  const unreached = Option.getOrThrow(lostStatement(id, reached));
+
+  const lost = Option.getOrThrow(
+    read.delta?.lost?.({ userId, id }, movedKeys([])) ?? Option.none(),
+  );
+
+  expect(lost.sql.startsWith(unreached.sql.replace(/ where .*/su, " where "))).toBe(true);
+  expect(lost.params).toEqual(expect.arrayContaining([...unreached.params]));
+  expect(read.admit).toBeDefined();
+  expect(read.delta?.whole).toEqual(TASK_ADMISSION_TABLES);
+  expect(read.reads).toEqual(expect.arrayContaining([...scope.rows, ...TASK_ADMISSION_TABLES]));
+});
+
+it("a task's browser tabs are lost as its task moves or an agent may have left it", () => {
+  const params = { userId: "user-1", id: randomUUID() };
+  const lost = taskBrowserTabsRead.delta?.lost;
+  const left: SyncMoved = { ...movedKeys([]), topics: () => [randomUUID()] };
+
+  expect(lost?.(params, movedKeys([]))).toBeUndefined();
+  expect(lost?.(params, movedKeys([params.id]))).toEqual(
+    lostTask(params.userId, params.id, movedKeys([params.id])),
+  );
+  expect(lost?.(params, left)).toBeDefined();
+});
+
 it("only a member's own viewer reaches the rows of an account", () => {
   const { Member, Agent, System } = Viewer.cases;
   const userId = "user-1";
@@ -288,6 +328,7 @@ it.layer(getTestDB())("a live read's scope", (it) => {
       const { id: taskId, workspaceId } = yield* startTask(owner, { name: "Flaky tests" });
       const agentId = yield* openTaskAgent(owner, workspaceId, taskId);
       const itemId = yield* openInboxItem(owner, workspaceId, taskId, agentId, false);
+      const { id: managerId } = yield* openManagerAgent(owner, workspaceId);
 
       const page = yield* writePage(
         owner,
@@ -314,6 +355,7 @@ it.layer(getTestDB())("a live read's scope", (it) => {
         [LIVE_SCOPE.WORKSPACE, workspaceId],
         [LIVE_SCOPE.TASK, taskId],
         [LIVE_SCOPE.AGENT, agentId],
+        [LIVE_SCOPE.UNTASKED_AGENT, managerId],
         [LIVE_SCOPE.ITEM, itemId],
         [LIVE_SCOPE.PAGE, Option.getOrThrow(page).id],
         [LIVE_SCOPE.ATTACHMENT, Option.getOrThrow(Option.fromUndefinedOr(file)).id],
@@ -326,6 +368,35 @@ it.layer(getTestDB())("a live read's scope", (it) => {
         expect(Exit.isSuccess(yield* Effect.exit(admitted(reachedBy(stranger))))).toBe(false);
         expect(yield* rowsLost(lostStatement(id, reachedBy(stranger)))).toBe(1);
       }
+    }),
+  );
+
+  it.effect("refuses an agent whose task GitHub keeps from the member, and one on any task", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const teammate = yield* openAccount;
+      const { id: taskId, workspaceId } = yield* startTask(owner, { name: "Flaky tests" });
+      yield* joinWorkspace(workspaceId, teammate);
+      const agentId = yield* openTaskAgent(owner, workspaceId, taskId);
+
+      const admits = (scope: LiveRowScope, userId: string) =>
+        Effect.map(
+          Effect.exit(admitted(scope.reached(Viewer.cases.Member.make({ userId }), agentId))),
+          Exit.isSuccess,
+        );
+
+      expect(yield* admits(LIVE_SCOPE.UNTASKED_AGENT, owner)).toBe(false);
+      expect(yield* admits(LIVE_SCOPE.AGENT, teammate)).toBe(true);
+
+      yield* Database.use((db) =>
+        db
+          .update(task)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: "acme/private" })
+          .where(eq(task.id, taskId)),
+      );
+
+      expect(yield* admits(LIVE_SCOPE.AGENT, owner)).toBe(true);
+      expect(yield* admits(LIVE_SCOPE.AGENT, teammate)).toBe(false);
     }),
   );
 });

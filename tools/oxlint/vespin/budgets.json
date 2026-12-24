@@ -38,7 +38,7 @@
   },
   "reach-helpers-outside-database": {
     "counts": "references to a reach helper outside packages/database",
-    "count": 287,
+    "count": 275,
     "direction": "fall",
     "files": ["{apps,packages}/**/*.{ts,tsx}"],
     "except": ["packages/database/**", "**/*.test.*"],
@@ -46,7 +46,7 @@
   },
   "reach-helpers-in-live": {
     "counts": "references to a reach helper in the live reads, which take their reach from a declared scope",
-    "count": 17,
+    "count": 11,
     "direction": "fall",
     "files": ["packages/service/src/live/**/*.ts"],
     "except": ["**/*.test.*"],
@@ -93,7 +93,7 @@
   },
   "models-with-positional-scope": {
     "counts": "exported model functions positional-scope-baseline.json names, which take userId, organizationId, or agentId as a positional scope",
-    "count": 726,
+    "count": 725,
     "direction": "fall",
     "files": ["tools/oxlint/vespin/positional-scope-baseline.json"],
     "pattern": "\"[^\"]+\"(?=[,\\]\\n])"
