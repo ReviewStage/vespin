@@ -213,17 +213,18 @@ function heldByOwn(reach: AnswerReach, { taskId, agentId }: HeldBy): boolean {
   return taskId === null ? agentId === reach.ownAgentId : taskId === reach.ownTaskId;
 }
 
-const holderStanding = (userId: string, { taskId, agentId }: HeldBy) =>
+const holderReached = (userId: string, { taskId, agentId }: HeldBy) =>
   Effect.gen(function* () {
     if (taskId !== null) {
-      return Option.map(yield* readTaskHeader(userId, taskId), (task): PrivateStanding => task);
+      return Option.map(
+        yield* readTaskHeader(userId, taskId),
+        (header): GitHubReached => ({ kind: REACHED_ROW.TASK, id: taskId, ...header }),
+      );
     }
 
-    if (agentId === null) {
-      return Option.some<PrivateStanding>({ isPrivate: false, privateManagerId: null });
-    }
+    if (agentId === null) return Option.none<GitHubReached>();
 
-    return Option.map(yield* readVisibleAgent(userId, agentId), (agent): PrivateStanding => agent);
+    return Option.map(yield* readVisibleAgent(userId, agentId), agentReached);
   });
 
 export const holderRefusal = (
@@ -235,13 +236,16 @@ export const holderRefusal = (
 ): Effect.Effect<string | undefined, StoreFailure, DatabaseServices> => {
   if (reach === undefined || heldByOwn(reach, held)) return Effect.succeed(undefined);
 
-  return Effect.map(holderStanding(userId, held), (standing) => {
-    if (Option.isNone(standing) || !seesSide(reach, standing.value)) return hidden;
+  const sideRefusal = (row: PrivateStanding) =>
+    use === SIDE_USE.READ || writesSide(reach, row) ? undefined : PUBLIC_READ_ONLY;
 
-    return use === SIDE_USE.READ || writesSide(reach, standing.value)
-      ? undefined
-      : PUBLIC_READ_ONLY;
-  });
+  if (held.taskId === null && held.agentId === null) {
+    return Effect.succeed(sideRefusal({ isPrivate: false, privateManagerId: null }));
+  }
+
+  return Effect.map(holderReached(userId, held), (row) =>
+    Option.isNone(row) || !answers(reach, row.value) ? hidden : sideRefusal(row.value),
+  );
 };
 
 export const seesPageOf = (reach: AnswerReach, userId: string, home: PageOwner | null) =>

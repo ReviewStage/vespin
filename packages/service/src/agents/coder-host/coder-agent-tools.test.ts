@@ -21,6 +21,8 @@ import {
 } from "@repo/database/models/automation-store";
 import { listRevisions } from "@repo/database/models/description-revisions";
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
+import { recordRepositoryReads } from "@repo/database/models/github-repository-reads";
+import { saveGitHubToken } from "@repo/database/models/github-token-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
 import { listManagerMembers } from "@repo/database/models/manager-member-store";
 import {
@@ -4932,6 +4934,56 @@ test("list_agents, read_agent, and read_agent_changes never name an agent its st
 
   const listed = listedIds(await call(AGENT_TOOL.LIST_AGENTS, {}), "agents");
   assert.ok(!listed.includes(hidden.agent.id) && !listed.includes(sibling.agent.id));
+});
+
+test("an agent on App access writes no other task worked on a member's own GitHub token, even one its starter can open, and still writes its own and one on the App", async () => {
+  const { workspaceId, plans: tasks, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const { userId: alice, taskId: ownTask } = agents.caller;
+  const theirs = await openTokenTask(agents.teammates.userId, workspaceId, "acme/private");
+  const starters = await openTokenTask(alice, workspaceId, "acme/side");
+  const sealed = { keyVersion: 1, sealedDataKey: "sealed-key", sealedToken: "sealed-token" };
+
+  const facts = {
+    hint: "ghp_…oken",
+    githubUserId: "1",
+    githubLogin: "octo-member",
+    expiresAt: null,
+  };
+
+  const now = new Date("2026-12-01T00:00:00Z");
+  const read = [{ repository: "acme/private", readable: true }];
+  await database.run(saveGitHubToken(alice, sealed, facts, now));
+  await database.run(recordRepositoryReads(alice, sealed.sealedToken, read, now));
+  await database.run(
+    Effect.flatMap(Database, (db) =>
+      db.update(task).set({ githubAccess: GITHUB_ACCESS.TOKEN }).where(eq(task.id, ownTask)),
+    ),
+  );
+
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+
+  const update = (taskId: string) =>
+    call(AGENT_TOOL.UPDATE_TASK, { taskId, priority: TASK_PRIORITY.HIGH });
+
+  const priorityOf = async (taskId: string) =>
+    Option.getOrThrow(await database.run(readTask(alice, taskId))).task.priority;
+
+  const unseen = await update(randomUUID());
+  expect(unseen).toEqual({
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason: UPDATE_TASK_REFUSAL.NO_TASK,
+  });
+
+  for (const { taskId } of [theirs, starters]) {
+    expect(await update(taskId)).toEqual(unseen);
+    expect(await priorityOf(taskId)).toBe(TASK_PRIORITY.NONE);
+  }
+
+  for (const taskId of [tasks.billing, ownTask]) {
+    expect((await update(taskId)).status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+    expect(await priorityOf(taskId)).toBe(TASK_PRIORITY.HIGH);
+  }
 });
 
 test("a Chief of Staff, whose transcript its owner alone reads, lists and reads an agent its owner started on their own GitHub token, which a shared Manager and a teammate's Chief of Staff never name", async () => {
