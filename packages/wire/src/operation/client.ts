@@ -1,7 +1,12 @@
 import { Data, Effect, Schema } from "effect";
 import type { UnparsedWireValue } from "../json.js";
 import type { OperationTable } from "./define-operations.js";
-import { OPERATION_KIND, type Operation } from "./operation.js";
+import {
+  type AnsweredOnce,
+  isAnsweredOnce,
+  type OPERATION_KIND,
+  type Operation,
+} from "./operation.js";
 
 export const OPERATION_PART = {
   INPUT: "input",
@@ -13,20 +18,27 @@ export class OperationMismatch extends Data.TaggedError("OperationMismatch")<{
   readonly part: (typeof OPERATION_PART)[keyof typeof OPERATION_PART];
 }> {}
 
-type AnsweredOnce = Operation & {
-  readonly kind: Exclude<Operation["kind"], typeof OPERATION_KIND.STREAM>;
-};
+export interface OperationSent {
+  readonly idempotencyKey?: string;
+}
 
 export type OperationTransport<Failure, Requirements> = (
   operation: AnsweredOnce,
   input: UnparsedWireValue,
+  sent: OperationSent,
 ) => Effect.Effect<unknown, Failure, Requirements>;
 
-type OperationArguments<Entry extends Operation> = Entry extends {
+type InputArguments<Entry extends Operation> = Entry extends {
   readonly input: Schema.Codec<infer Input, unknown>;
 }
   ? [input: Input]
   : [];
+
+type OperationArguments<Entry extends Operation> = Entry extends {
+  readonly kind: typeof OPERATION_KIND.MUTATION;
+}
+  ? [...InputArguments<Entry>, sent?: OperationSent]
+  : InputArguments<Entry>;
 
 type OperationClient<Table extends OperationTable, Failure, Requirements> = {
   readonly [Name in keyof Table as Table[Name] extends AnsweredOnce ? Name : never]: (
@@ -34,12 +46,11 @@ type OperationClient<Table extends OperationTable, Failure, Requirements> = {
   ) => Effect.Effect<Table[Name]["output"]["Type"], Failure | OperationMismatch, Requirements>;
 };
 
-function isAnsweredOnce(operation: Operation): operation is AnsweredOnce {
-  return operation.kind !== OPERATION_KIND.STREAM;
-}
-
-function operationCall<Failure, Requirements>(
-  operation: AnsweredOnce,
+export function operationCall<Input, Output, Failure, Requirements>(
+  operation: AnsweredOnce & {
+    readonly input?: Schema.Codec<Input, unknown>;
+    readonly output: Schema.Codec<Output, unknown>;
+  },
   transport: OperationTransport<Failure, Requirements>,
 ) {
   const encode = Schema.encodeUnknownEffect(operation.input ?? Schema.Undefined);
@@ -48,10 +59,10 @@ function operationCall<Failure, Requirements>(
   const mismatch = (part: OperationMismatch["part"]) => () =>
     new OperationMismatch({ operation: operation.name, part });
 
-  return Effect.fnUntraced(function* <Input>(input?: Input) {
+  return Effect.fnUntraced(function* (input?: Input, sent: OperationSent = {}) {
     const encoded = yield* Effect.mapError(encode(input), mismatch(OPERATION_PART.INPUT));
     // SAFETY: an operation's input schema encodes to the JSON its request carries.
-    const answer = yield* transport(operation, encoded as UnparsedWireValue);
+    const answer = yield* transport(operation, encoded as UnparsedWireValue, sent);
 
     return yield* Effect.mapError(decode(answer), mismatch(OPERATION_PART.OUTPUT));
   });

@@ -1,8 +1,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { TRIGGER_PROVIDER, type TriggerProvider } from "@repo/features/trigger-catalog";
-import { HTTP_METHOD } from "@repo/wire";
 import { Clock, Effect, Layer, Option } from "effect";
-import { HttpRouter, HttpServerRequest, type HttpServerResponse } from "effect/http";
+import { HttpRouter, type HttpServerResponse } from "effect/http";
 import { cadenceOrUnavailable } from "../automations/automation-cadence.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
@@ -12,16 +11,15 @@ import {
   hostedNotFoundRoute,
   hostedRefusing,
   hostedStoreOrUnavailable,
-  parseJsonBytes,
-  readBodyBytesEffect,
 } from "../http/http-effect.js";
+import { type WebhookCredential, webhookIngress } from "../intake/webhook-ingress.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import type { LinearApp } from "./linear/linear-app-config.js";
 import { linearTriggerSource } from "./linear/linear-trigger-source.js";
 import type { SentryApp } from "./sentry/sentry-app-config.js";
 import { sentryTriggerSource } from "./sentry/sentry-trigger-source.js";
 import { queueIntegrationEvent } from "./trigger-queue.js";
-import { TRIGGER_REFUSAL, type TriggerDelivery, type TriggerSource } from "./trigger-source.js";
+import type { TriggerSource, WebhookDelivery } from "./trigger-source.js";
 
 const MAXIMUM_DELIVERY_BYTES = 1024 * 1024;
 
@@ -33,32 +31,11 @@ const TRIGGER_SOURCES = {
 } as const satisfies Partial<Record<TriggerProvider, TriggerSource<TriggerSourceServices>>>;
 
 function deliveryEndpoint(source: TriggerSource<TriggerSourceServices>) {
-  return Effect.fn("web/triggerIngressEndpoint")(function* (): Effect.fn.Return<
-    HttpServerResponse.HttpServerResponse,
-    HostedRefusal,
-    HttpServerRequest.HttpServerRequest | DatabaseServices | TriggerSourceServices
-  > {
-    const request = yield* HttpServerRequest.HttpServerRequest;
+  const accepted = source.acceptedStatus ?? HOSTED_HTTP_STATUS.ACCEPTED;
 
-    if (request.method !== HTTP_METHOD.POST) {
-      return yield* Effect.fail(HOSTED_REFUSAL.METHOD_NOT_ALLOWED);
-    }
-
-    const accepted = source.acceptedStatus ?? HOSTED_HTTP_STATUS.ACCEPTED;
-    const body = yield* readBodyBytesEffect(MAXIMUM_DELIVERY_BYTES);
-    const headers = request.headers;
-    const viewer = yield* source.verify({ headers }, body);
-
-    if (viewer === TRIGGER_REFUSAL.UNCONFIGURED) {
-      return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-    }
-
-    if (viewer === TRIGGER_REFUSAL.INVALID) {
-      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
-    }
-
-    const delivery: TriggerDelivery = { headers, body, payload: yield* parseJsonBytes(body) };
-
+  const handle = Effect.fnUntraced(function* (
+    delivery: WebhookDelivery,
+  ): Effect.fn.Return<HttpServerResponse.HttpServerResponse, HostedRefusal, DatabaseServices> {
     if (
       source.lifecycle !== undefined &&
       (yield* hostedStoreOrUnavailable(source.lifecycle(delivery)))
@@ -83,11 +60,27 @@ function deliveryEndpoint(source: TriggerSource<TriggerSourceServices>) {
 
     return hostedJsonResponse(accepted, { queued });
   });
+
+  return webhookIngress<WebhookCredential, DatabaseServices | TriggerSourceServices>({
+    signature: source.signature,
+    maximumBytes: MAXIMUM_DELIVERY_BYTES,
+    credential: () =>
+      Effect.flatMap(
+        source.secret,
+        Option.match({
+          onNone: () => Effect.fail(HOSTED_REFUSAL.UNAVAILABLE),
+          onSome: (secret) => Effect.succeed({ secret }),
+        }),
+      ),
+    ...(source.parse === undefined ? undefined : { parse: source.parse }),
+    deliveryId: source.deliveryId,
+    handle,
+  }).pipe(Effect.withSpan("web/triggerIngressEndpoint"));
 }
 
 export function triggerIngressApp(): WebRoutes<DatabaseServices | TriggerSourceServices> {
   const deliveries = Object.values(TRIGGER_SOURCES).map((source) =>
-    HttpRouter.add(ANY_METHOD, source.path, hostedRefusing(deliveryEndpoint(source)())),
+    HttpRouter.add(ANY_METHOD, source.path, hostedRefusing(deliveryEndpoint(source))),
   );
 
   return Layer.mergeAll(hostedNotFoundRoute, ...deliveries);
