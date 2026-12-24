@@ -70,13 +70,13 @@
   .ui-sw__thumb {
     position: absolute;
     inset: 2px;
-    filter: drop-shadow(0 1px 1px var(--ui-color-switch-off-shadow));
+    filter: drop-shadow(0 1px 1px var(--ui-color-switch-shadow));
   }
 
   .ui-sw__thumb::before {
     display: block;
     height: 100%;
-    background: var(--ui-color-switch-off-thumb);
+    background: var(--ui-color-switch-thumb);
     clip-path: inset(0 var(--travel) 0 0 round var(--ui-radius-full));
     transition: clip-path var(--ui-duration-fast) var(--ui-motion-settle);
     content: "";
@@ -87,19 +87,14 @@
   }
 
   :is(.ui-sw__input:checked + .ui-sw__track, .ui-sw__track[data-checked]) {
-    background: var(--ui-color-switch-filled);
+    background: var(--ui-color-accent);
   }
 
   .ui-sw:not([data-disabled]) .ui-sw__row:hover .ui-sw__input:checked + .ui-sw__track {
-    background: var(--ui-color-switch-filled-hover);
-  }
-
-  :is(.ui-sw__input:checked + .ui-sw__track, .ui-sw__track[data-checked]) .ui-sw__thumb {
-    filter: drop-shadow(0 1px 1px var(--ui-color-switch-filled-shadow));
+    background: var(--ui-color-switch-on-hover);
   }
 
   :is(.ui-sw__input:checked + .ui-sw__track, .ui-sw__track[data-checked]) .ui-sw__thumb::before {
-    background: var(--ui-color-switch-filled-thumb);
     clip-path: inset(0 0 0 var(--travel) round var(--ui-radius-full));
   }
 
