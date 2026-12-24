@@ -50,13 +50,12 @@ export const MANAGER_AGENT_WORDS = {
   NO_MATCH: "No Managers match",
 } as const;
 
-export type ManagerOfAgent = Pick<ListedAgent, "id" | "face" | "workspaceId" | "repository">;
+export type ManagerOfAgent = Pick<ListedAgent, "id" | "face" | "workspaceId">;
 
 interface ManagerChoice {
   readonly id: string;
   readonly name: string;
   readonly face: ListedAgent["face"];
-  readonly repository: string | null;
 }
 
 function managerChoices(
@@ -69,16 +68,12 @@ function managerChoices(
       id: agent.id,
       name: agent.title ?? MANAGER_WORDS,
       face: agent.face,
-      repository: agent.repository ?? null,
     }),
   );
 
   if (choices.some((choice) => choice.id === opened.id)) return choices;
 
-  return [
-    { id: opened.id, name: openedName, face: opened.face, repository: opened.repository },
-    ...choices,
-  ];
+  return [{ id: opened.id, name: openedName, face: opened.face }, ...choices];
 }
 
 function managerRows(choices: readonly ManagerChoice[]): readonly MenuRow[] {
@@ -131,10 +126,9 @@ function ManagerAgentCard({
     id: manager.id,
     name,
     face: manager.face,
-    repository: manager.repository,
   };
 
-  const usual = useManagerRepository(current.id, workspaceId, current.repository);
+  const usual = useManagerRepository(current.id, workspaceId);
   const [chosen, setChosen] = useState<string | null | undefined>(undefined);
   const repository = chosen === undefined ? usual : chosen;
   const chooser = useRepositoriesIn()(workspaceId);

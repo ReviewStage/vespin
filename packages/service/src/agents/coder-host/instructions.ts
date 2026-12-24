@@ -588,7 +588,7 @@ function agentRoleInstructions(agent: Agent, context: AgentInstructionsContext):
   const workingStyle = context.workingStyle ?? WORKING_STYLE_DEFAULT;
 
   const coder = coderInstructions(
-    agent.repository,
+    agent.kind === AGENT_KIND.MANAGER ? null : agent.repository,
     agentBriefOf(agent),
     ownTask,
     {

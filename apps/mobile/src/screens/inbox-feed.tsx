@@ -1348,10 +1348,7 @@ function ManagerThreadCard({
   const openAskOnWeb = useOpenThreadOnWeb(manager?.workspaceId);
   const openAskPage = useOpenOptionPage(manager?.workspaceId, onOpenLink);
 
-  const askLinks = useMemo(
-    () => ({ repository: manager?.repository, openLink: onOpenLink }),
-    [manager?.repository, onOpenLink],
-  );
+  const askLinks = useMemo(() => ({ repository: null, openLink: onOpenLink }), [onOpenLink]);
 
   const askScope = useCallback(
     (itemId: string): ChatCardAskMedia => {
@@ -1364,7 +1361,7 @@ function ManagerThreadCard({
           openPage: openAskPage,
           openLink: onOpenLink,
           openVideoElsewhere: () => openAskOnWeb({ taskId: undefined, itemId }),
-          repository: manager?.repository,
+          repository: null,
         },
         scope: (drawn) => (
           <PicturesProvider
@@ -1377,7 +1374,7 @@ function ManagerThreadCard({
         ),
       };
     },
-    [askFiles, openAskPage, onOpenLink, openAskOnWeb, manager?.repository],
+    [askFiles, openAskPage, onOpenLink, openAskOnWeb],
   );
 
   const inboxReplies = useMemo(
@@ -1631,7 +1628,6 @@ function ManagerThreadCard({
         newAboveRoot={newAboveRoot}
         newAt={drawn.newAt}
         earlier={earlier}
-        repository={manager?.repository}
         onOpenLink={onOpenLink}
         onInView={doors.inView(entry.key)}
         look={doors.look}

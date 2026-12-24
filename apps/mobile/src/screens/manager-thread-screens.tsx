@@ -533,10 +533,7 @@ export function ManagerThread({
     [markThreadUnread, markedFrom],
   );
 
-  const askLinks = useMemo(
-    () => ({ repository: agent?.repository ?? null, openLink }),
-    [agent?.repository, openLink],
-  );
+  const askLinks = useMemo(() => ({ repository: null, openLink }), [openLink]);
 
   const askDrawing = useChatAskDrawing({
     agentId: id,
@@ -818,7 +815,7 @@ export function ManagerThread({
                 reveal={reveal}
                 gaps={gapReads}
                 sending={ownSending}
-                repository={agent?.repository}
+                repository={null}
                 onOpenLink={openLink}
                 onToggle={(item) => setToggles((was) => toggledAt(was, item))}
                 onOpenPage={(item) =>

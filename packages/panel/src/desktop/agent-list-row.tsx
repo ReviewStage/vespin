@@ -261,7 +261,6 @@ export function AgentListRow({
           id: agent.id,
           ...(agent.face === undefined ? undefined : { face: agent.face }),
           workspaceId: agent.workspaceId,
-          repository: agent.repository ?? null,
         }
       : undefined;
 
