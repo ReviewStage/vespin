@@ -6,8 +6,8 @@
     --ui-chk-surface: var(--ui-color-surface);
     --ui-chk-edge: var(--ui-color-border-strong);
     --ui-chk-edge-hover: color-mix(in srgb, var(--ui-color-text-muted) 48%, transparent);
-    --ui-chk-fill: var(--ui-color-text);
-    --ui-chk-on-fill: var(--ui-color-ground);
+    --ui-chk-fill: var(--ui-color-accent);
+    --ui-chk-on-fill: var(--ui-color-on-accent);
     --ui-chk-soft: color-mix(in srgb, var(--ui-color-shadow-soft) 50%, transparent);
     --ui-chk-card-shadow: 0 0 0 1px var(--ui-color-border), 0 1px 2px var(--ui-chk-soft);
     --ui-chk-card-shadow-hover:
