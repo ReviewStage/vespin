@@ -299,7 +299,7 @@ export function Reactions({
   };
 
   return (
-    <>
+    <div className="pt-tight-gap">
       <ReactionRow>
         {drawn.map((reaction) => (
           <ReactionPill
@@ -320,6 +320,6 @@ export function Reactions({
         {pressable ? <AddReaction mine={mine} waiting={waiting} onPick={send} /> : null}
       </ReactionRow>
       <PullRequestWriteNote writes={writes} className="pull-request-reaction-note" />
-    </>
+    </div>
   );
 }

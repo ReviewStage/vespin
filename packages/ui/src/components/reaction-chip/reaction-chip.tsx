@@ -2,6 +2,7 @@ import { formatCompact } from "@repo/features/number-format";
 import { andListParts } from "@repo/features/words";
 import { type ComponentPropsWithRef, Fragment, type ReactNode, useState } from "react";
 import { HoverCard, HoverCardHead } from "../hover-card/hover-card.js";
+import { RollingNumber } from "../rolling-number/rolling-number.js";
 import { Tooltip } from "../tooltip/hint.js";
 
 const REACTIONS_WORDS = "Reactions";
@@ -52,29 +53,12 @@ function ReactionCard({ words }: { words: ReactionCardWords }): React.JSX.Elemen
   );
 }
 
-function Digit({ digit, rolls }: { digit: string; rolls: boolean }): React.JSX.Element {
-  const [rolled] = useState(rolls);
-
-  return (
-    <span className="ui-rb__digit" data-roll={rolled ? "" : undefined}>
-      {digit}
-    </span>
-  );
-}
+const COMPACT_FROM = 1000;
 
 function Count({ value }: { value: number }): React.JSX.Element {
-  const text = formatCompact(value);
-  const [shown, setShown] = useState({ text, changed: false });
-
-  if (text !== shown.text) setShown({ text, changed: true });
-
   return (
-    <span className="ui-rb__count" aria-hidden="true">
-      <span className="ui-rb__digits">
-        {[...text].map((digit, i) => (
-          <Digit key={`${text.length - i}-${digit}`} digit={digit} rolls={shown.changed} />
-        ))}
-      </span>
+    <span className="tabular-nums" aria-hidden="true">
+      {value < COMPACT_FROM ? <RollingNumber value={value} /> : formatCompact(value)}
     </span>
   );
 }
