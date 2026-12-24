@@ -319,16 +319,25 @@ function ChoiceLists(): React.JSX.Element {
         />
       </CatalogSection>
       <CatalogSection id="choice-list-pill" title="Pills">
-        <Held
-          legend="Effort"
-          options={[
-            { value: "medium", label: "medium" },
-            { value: "high", label: "high" },
-            { value: "xhigh", label: "xhigh", badge: "Recommended" },
-          ]}
-          start={["high"]}
-          look={CHOICE_LOOK.PILL}
-        />
+        <Stack gap={GAP.SECTION}>
+          <Held
+            legend="Effort"
+            options={[
+              { value: "medium", label: "medium" },
+              { value: "high", label: "high" },
+              { value: "xhigh", label: "xhigh", badge: "Recommended" },
+            ]}
+            start={["high"]}
+            look={CHOICE_LOOK.PILL}
+          />
+          <Held
+            legend="Channels"
+            options={CHANNELS.map(({ value, label }) => ({ value, label }))}
+            start={["email", "pager"]}
+            select={CHOICE_SELECT.MANY}
+            look={CHOICE_LOOK.PILL}
+          />
+        </Stack>
       </CatalogSection>
       <CatalogSection id="choice-list-card" title="Cards holding controls">
         <Held

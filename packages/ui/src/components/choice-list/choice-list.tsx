@@ -59,18 +59,18 @@ const LIST = "ui-choice-list min-w-0 m-0 p-0 [border:0] list-none";
 const LIST_LOOK = {
   plain: "flex gap-1",
   marked: "flex gap-1",
-  pill: "flex flex-row flex-wrap gap-1.5",
+  pill: "flex flex-row flex-wrap items-center gap-2",
   card: "flex gap-2",
   rows: "flex",
 } as const satisfies Record<ChoiceLook, string>;
 
 const ROW =
-  "ui-choice flex items-center gap-3 min-w-0 m-0 py-row-inset px-list-inset [border:0] rounded-control outline-offset-[calc(-1*var(--ui-focus-ring-width))] font-ui text-body text-left cursor-press transition-[--ui-choice-fill,background-color,scale] duration-(--ui-duration-hover) ease-motion-exit";
+  "ui-choice flex items-center gap-3 min-w-0 m-0 py-row-inset px-list-inset [border:0] rounded-control outline-offset-[calc(-1*var(--ui-focus-ring-width))] font-ui text-body text-left cursor-press transition-[--ui-choice-fill,background-color] duration-(--ui-duration-hover) ease-motion-exit";
 
 const ROW_LOOK = {
   plain: "",
   marked: "",
-  pill: "gap-icon-gap min-h-control py-1 px-3 rounded-[calc(var(--ui-control-height)/2)] text-caption leading-body active:not-disabled:not-aria-disabled:scale-[0.97]",
+  pill: "justify-center gap-icon-gap-regular min-h-choice-segment min-w-choice-segment pointer-coarse:min-h-control py-1 px-3 rounded-choice-chip outline-offset-(--ui-focus-ring-offset) text-caption leading-body transition-[background-color,box-shadow,color,scale] duration-(--ui-duration-quick) ease-motion-pane motion-safe:active:not-disabled:not-aria-disabled:scale-[0.96]",
   card: "p-0 flex-auto after:absolute after:inset-0 after:rounded-control after:content-['']",
   rows: "p-0 flex-auto",
 } as const satisfies Record<ChoiceLook, string>;
@@ -95,14 +95,6 @@ const CONTROL_MARK = {
 const CONTROL_INK = {
   radio: { accent: "after:bg-on-accent", toned: "after:bg-ground" },
   box: { accent: CHOICE_BOX_MARK_INK, toned: "after:border-ground" },
-} as const;
-
-const PILL_MARK =
-  "ui-choice-pill-mark inline-grid flex-none place-items-center size-3.5 box-border rounded-ui-full border-[1.5px] border-solid transition-[background-color,border-color] duration-(--ui-duration-hover) ease-motion-exit";
-
-const PILL_MARK_STATE = {
-  rest: "border-muted-foreground",
-  picked: "border-foreground bg-foreground text-ground",
 } as const;
 
 const CARD = "ui-choice-card relative isolate flex flex-col gap-2 p-3 rounded-control";
@@ -182,25 +174,6 @@ function PickedCheck({ className }: { className: string }): React.JSX.Element {
       focusable="false"
     />
   );
-}
-
-function PillMark({ checked }: { checked: boolean }): React.JSX.Element {
-  return (
-    <span
-      className={cn(PILL_MARK, checked ? PILL_MARK_STATE.picked : PILL_MARK_STATE.rest)}
-      aria-hidden="true"
-    >
-      {checked ? (
-        <Check className="size-2.5" strokeWidth={ICON_STROKE_WIDTH} focusable="false" />
-      ) : null}
-    </span>
-  );
-}
-
-function PillLead({ radio, checked }: { radio: boolean; checked: boolean }): React.JSX.Element {
-  if (!radio) return <PillMark checked={checked} />;
-
-  return <PickedCheck className={cn("flex-none m-0", checked ? "block" : "hidden")} />;
 }
 
 function afterPress<Value extends string>(
@@ -352,7 +325,6 @@ function RowInside({
 }): React.JSX.Element {
   return (
     <>
-      {look === CHOICE_LOOK.PILL ? <PillLead radio={radio} checked={checked} /> : null}
       {look === CHOICE_LOOK.MARKED || held(look) ? (
         <ChoiceControl radio={radio} checked={checked} tone={option.tone} inCard={held(look)} />
       ) : null}

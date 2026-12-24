@@ -668,21 +668,55 @@
   --default-transition-timing-function: var(--ui-spring);
 
   --spacing-choice-fill-compact: calc(var(--ui-control-height) - var(--ui-space-4));
-  --spacing-choice-segment: calc(var(--ui-control-height) - 2 * var(--ui-space-2));
-  --spacing-choice-segment-compact: calc(var(--ui-control-height) - 2 * var(--ui-space-4));
-  --spacing-choice-reach: max(0px, calc((var(--ui-touch-target) - var(--ui-control-height)) / 2));
+  --spacing-choice-segment-most: calc(var(--ui-space-32) + var(--ui-space-4));
+  --spacing-choice-segment: min(
+    calc(var(--ui-control-height) - var(--ui-space-2)),
+    var(--spacing-choice-segment-most)
+  );
+  --spacing-choice-segment-compact: min(
+    calc(var(--ui-control-height) - var(--ui-space-6)),
+    var(--spacing-choice-segment-most)
+  );
+  --spacing-choice-tray: calc(var(--ui-space-2) + 1px);
+  --spacing-choice-tray-compact: var(--ui-space-2);
+  --spacing-choice-reach: max(
+    0px,
+    calc((var(--ui-touch-target) - var(--spacing-choice-segment)) / 2 - var(--spacing-choice-tray))
+  );
   --spacing-choice-reach-compact: max(
     0px,
-    calc((var(--ui-touch-target) - var(--ui-control-height)) / 2 + var(--ui-space-2))
+    calc(
+      (var(--ui-touch-target) - var(--spacing-choice-segment-compact)) /
+      2 -
+      var(--spacing-choice-tray-compact)
+    )
   );
   --spacing-caption-glyph: var(--ui-type-caption-size);
   --spacing-words-glyph: 1em;
-  --radius-choice-segment: calc(var(--ui-control-radius) - var(--ui-space-2));
+  --radius-choice-tray: calc(var(--ui-control-radius) + 1px);
+  --radius-choice-tray-compact: calc(var(--ui-control-radius) - 1px);
+  --radius-choice-segment: calc(var(--radius-choice-tray) - var(--spacing-choice-tray));
+  --radius-choice-segment-compact: calc(
+    var(--radius-choice-tray-compact) -
+    var(--spacing-choice-tray-compact)
+  );
+  --radius-choice-chip: calc(var(--radius-choice-tray) - var(--ui-space-2));
   --radius-choice-trough:
-    var(--ui-control-radius) / calc(var(--ui-control-radius) + var(--spacing-choice-reach));
+    var(--radius-choice-tray) / calc(var(--radius-choice-tray) + var(--spacing-choice-reach));
   --radius-choice-trough-compact:
-    var(--ui-control-radius) / calc(var(--ui-control-radius) + var(--spacing-choice-reach-compact));
-  --color-choice-thumb: var(--ui-color-thumb);
+    var(--radius-choice-tray-compact) /
+    calc(var(--radius-choice-tray-compact) + var(--spacing-choice-reach-compact));
+  --color-choice-tray: light-dark(
+    var(--ui-color-chip-hover),
+    color-mix(in srgb, var(--ui-color-chip), var(--ui-color-ground))
+  );
+  --color-choice-thumb: light-dark(var(--ui-color-chip), var(--ui-color-chip-selected));
+  --shadow-choice-thumb:
+    0 0 0 0.5px light-dark(var(--ui-color-shadow-soft), transparent),
+    0 0 0 1px light-dark(transparent, var(--ui-color-fill-hover)),
+    0 1px 2px var(--ui-color-shadow-soft),
+    0 2px 8px -2px
+    light-dark(color-mix(in srgb, var(--ui-color-shadow-soft) 75%, transparent), transparent);
   --color-tone-ink: var(--ui-tone-ink);
 
   --radius-choice-box: var(--ui-space-4);

@@ -124,15 +124,14 @@ const WORDS_MORE =
 const BAR_LOOK = {
   underline:
     "flex flex-auto [.ui-collection-page-filters>&]:basis-full self-stretch items-stretch @container/ui-choice-bar",
-  segmented:
-    "inline-flex gap-0.5 p-0 rounded-control bg-muted bg-clip-content pointer-fine:[box-shadow:inset_0_0_0_1px_var(--ui-color-border)]",
+  segmented: "inline-flex gap-0 p-0 bg-choice-tray bg-clip-content",
 } as const satisfies Record<ChoiceBarLook, string>;
 
-const SEGMENTED_REACH = {
+const SEGMENTED_TRAY = {
   regular:
-    "pointer-coarse:py-choice-reach pointer-coarse:-my-choice-reach pointer-coarse:rounded-choice-trough",
+    "rounded-choice-tray pointer-coarse:py-choice-reach pointer-coarse:-my-choice-reach pointer-coarse:rounded-choice-trough",
   compact:
-    "pointer-coarse:py-choice-reach-compact pointer-coarse:-my-choice-reach-compact pointer-coarse:rounded-choice-trough-compact",
+    "rounded-choice-tray-compact pointer-coarse:py-choice-reach-compact pointer-coarse:-my-choice-reach-compact pointer-coarse:rounded-choice-trough-compact",
 } as const satisfies Record<ChoiceBarSize, string>;
 
 const UNDERLINE_GAP = {
@@ -153,8 +152,8 @@ const TIGHT_OPTION = "fold-tight:[[data-fold]_&]:gap-1";
 const OPTION = cn(
   "ui-choice-bar-option relative inline-flex items-center justify-center m-0 [border:0] [background:none]",
   "outline-offset-[var(--ui-focus-ring-inset)] text-muted-foreground font-ui font-label whitespace-nowrap",
-  "[transition:background-color_var(--ui-duration-hover)_var(--ui-motion-exit),color_var(--ui-duration-hover)_var(--ui-motion-exit),scale_var(--ui-duration-hover)_var(--ui-motion-exit)]",
-  "active:not-disabled:scale-[0.97]",
+  "[transition:background-color_var(--ui-duration-hover)_var(--ui-motion-exit),color_var(--ui-duration-hover)_var(--ui-motion-exit),scale_var(--ui-duration-quick)_var(--ui-motion-pane)]",
+  "motion-safe:active:not-disabled:scale-[0.96]",
   "cursor-press disabled:cursor-default disabled:opacity-disabled",
   "hover:not-disabled:text-foreground aria-selected:text-foreground aria-checked:text-foreground",
   "pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:top-1/2 pointer-coarse:before:h-[max(100%,var(--ui-touch-target))] pointer-coarse:before:[transform:translateY(-50%)] pointer-coarse:before:content-['']",
@@ -162,22 +161,18 @@ const OPTION = cn(
 
 const OPTION_LOOK = {
   segmented: {
-    regular: "h-choice-segment py-0 px-3 gap-icon-gap-regular text-label",
-    compact: "h-choice-segment-compact py-0 px-2 gap-icon-gap-compact text-caption",
+    regular:
+      "h-choice-segment min-w-choice-segment my-choice-tray first-of-type:ms-choice-tray last-of-type:me-choice-tray rounded-choice-segment py-0 px-3 gap-icon-gap-regular text-label",
+    compact:
+      "h-choice-segment-compact min-w-choice-segment-compact my-choice-tray-compact first-of-type:ms-choice-tray-compact last-of-type:me-choice-tray-compact rounded-choice-segment-compact py-0 px-2.5 gap-icon-gap-regular text-caption",
   },
   underline: {
     regular:
-      "h-auto min-h-control self-stretch py-0 px-[var(--ui-choice-pad)] gap-icon-gap-regular text-label",
+      "rounded-none h-auto min-h-control self-stretch py-0 px-[var(--ui-choice-pad)] gap-icon-gap-regular text-label",
     compact:
-      "h-auto min-h-choice-fill-compact self-stretch py-0 px-[var(--ui-choice-pad)] gap-icon-gap-compact text-caption",
+      "rounded-none h-auto min-h-choice-fill-compact self-stretch py-0 px-[var(--ui-choice-pad)] gap-icon-gap-compact text-caption",
   },
 } as const satisfies Record<ChoiceBarLook, Record<ChoiceBarSize, string>>;
-
-const OPTION_LOOK_STATE = {
-  segmented:
-    "my-0.5 first-of-type:ms-0.5 last-of-type:me-0.5 rounded-choice-segment active:not-disabled:bg-fill-pressed [[data-ui-profile=web]_&]:text-foreground",
-  underline: "rounded-none",
-} as const satisfies Record<ChoiceBarLook, string>;
 
 const OPTION_FLEX = {
   own: "flex-none",
@@ -188,10 +183,12 @@ const THUMB_BOX =
   "ui-choice-bar-thumb absolute top-0 left-0 hidden [[data-thumb]_&]:block origin-top-left pointer-events-none motion-safe:[[data-thumb=sliding]_&]:[transition:transform_var(--ui-duration-fast)_var(--ui-spring-fast)]";
 
 const THUMB_LOOK = {
-  underline: UNDERLINE_BAR,
-  segmented:
-    "rounded-choice-segment bg-choice-thumb [box-shadow:0_0_0_0.5px_var(--ui-color-border-strong),0_1px_2px_var(--ui-color-shadow-soft)]",
-} as const satisfies Record<ChoiceBarLook, string>;
+  underline: { regular: UNDERLINE_BAR, compact: UNDERLINE_BAR },
+  segmented: {
+    regular: "rounded-choice-segment bg-choice-thumb shadow-choice-thumb",
+    compact: "rounded-choice-segment-compact bg-choice-thumb shadow-choice-thumb",
+  },
+} as const satisfies Record<ChoiceBarLook, Record<ChoiceBarSize, string>>;
 
 const ICON =
   "ui-choice-bar-icon inline-flex [--ui-glyph-size:var(--ui-control-icon)] [&>svg]:size-control-icon";
@@ -645,7 +642,6 @@ export function ChoiceBar<Value extends string>(props: ChoiceBarProps<Value>): R
   const optionClass = cn(
     OPTION,
     OPTION_LOOK[look][size],
-    OPTION_LOOK_STATE[look],
     segmented && stretch ? OPTION_FLEX.shared : OPTION_FLEX.own,
     tight && TIGHT_OPTION,
   );
@@ -666,7 +662,7 @@ export function ChoiceBar<Value extends string>(props: ChoiceBarProps<Value>): R
         BAR,
         BAR_LOOK[look],
         segmented
-          ? [SEGMENTED_WIDTH[stretch ? "stretch" : "hug"], SEGMENTED_REACH[size]]
+          ? [SEGMENTED_WIDTH[stretch ? "stretch" : "hug"], SEGMENTED_TRAY[size]]
           : [UNDERLINE_GAP[size], tight && TIGHT_BAR],
         words && WORDS_BAR,
       )}
@@ -676,7 +672,7 @@ export function ChoiceBar<Value extends string>(props: ChoiceBarProps<Value>): R
       data-folded={step === FOLD_STEP.NONE ? undefined : step}
       data-stretch={stretch ? "true" : undefined}
     >
-      <span className={cn(THUMB_BOX, THUMB_LOOK[look])} aria-hidden="true" />
+      <span className={cn(THUMB_BOX, THUMB_LOOK[look][size])} aria-hidden="true" />
       {items.map((item) => {
         const chosen = item.value === value;
         const count = countOf(item.count);
