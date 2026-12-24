@@ -4,6 +4,9 @@ import { DurationSharding } from "../../scripts/lib/test-shards.mjs";
 export default defineConfig({
   test: {
     name: "service",
+    isolate: false,
+    unstubEnvs: true,
+    unstubGlobals: true,
     include: ["src/**/*.test.ts"],
     setupFiles: ["../wire/src/testing/file-time-cap.ts"],
     globalSetup: ["../database/src/testing/migrated-pglite-setup.ts"],
