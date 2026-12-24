@@ -1,4 +1,5 @@
 import { listAgentFollowers } from "@repo/database/models/agent-follower-store";
+import { AGENT_PLACE, agentPlaceOf } from "@repo/database/models/agent-place";
 import { MACHINE_LISTENER_FRESH_MS } from "@repo/database/models/device-store";
 import {
   type CommandMachine,
@@ -99,7 +100,7 @@ function peopleOf(routing: MachineRouting) {
     const starter = routing.starterId;
 
     if (
-      routing.deviceId !== null &&
+      agentPlaceOf(routing).kind === AGENT_PLACE.DEVICE &&
       starter !== null &&
       !people.some((person) => person.userId === starter)
     ) {

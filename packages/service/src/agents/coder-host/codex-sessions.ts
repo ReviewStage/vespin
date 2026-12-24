@@ -9,6 +9,7 @@ import {
   RUNNER_GATEWAY,
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
+import { agentPlaceOf } from "@repo/database/models/agent-place";
 import type { Agent } from "@repo/database/models/agent-store";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER, MODEL_SPEED } from "@repo/features/models-wire";
@@ -82,7 +83,7 @@ const persistentOn = (userId: string, agent: Agent) =>
   Effect.gen(function* () {
     if (runsInSandbox(agent)) return CODEX_EFFORT.PERSISTENT;
 
-    const meets = yield* hostMeets(userId, agent.deviceId, PERSISTENT_EFFORT_HOST_FLOOR);
+    const meets = yield* hostMeets(userId, agentPlaceOf(agent), PERSISTENT_EFFORT_HOST_FLOOR);
 
     return meets ? CODEX_EFFORT.PERSISTENT : persistentFallbackOf(agent);
   });
@@ -96,7 +97,7 @@ const effortOn = (userId: string, agent: Agent) => {
 
   if (effort !== CODEX_EFFORT.MAX) return Effect.succeed(effort);
 
-  return Effect.map(hostMeets(userId, agent.deviceId, MAX_EFFORT_HOST_FLOOR), (meets) =>
+  return Effect.map(hostMeets(userId, agentPlaceOf(agent), MAX_EFFORT_HOST_FLOOR), (meets) =>
     meets ? CODEX_EFFORT.MAX : CODEX_EFFORT.XHIGH,
   );
 };

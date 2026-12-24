@@ -68,6 +68,7 @@ import { taskRead } from "../schemas/task-read.js";
 import { taskSectionEntry } from "../schemas/task-section.js";
 import { VISIBILITY, type Visibility } from "../storage-vocabulary.js";
 import { agentAutomationNameSql } from "./agent-name.js";
+import { AGENT_PLACE, agentPlaceOf } from "./agent-place.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { ArchivedByColumnSchema, FromMessageColumnSchema, InstantColumnSchema } from "./columns.js";
 import { deleteConversations } from "./conversation-delete.js";
@@ -617,7 +618,10 @@ function namedAccountsOf(
   devices: ReadonlyMap<string, Device>,
 ): readonly string[] {
   return rows.flatMap((row) => {
-    const deviceOwner = row.deviceId === null ? undefined : devices.get(row.deviceId)?.userId;
+    const place = agentPlaceOf(row);
+
+    const deviceOwner =
+      place.kind === AGENT_PLACE.DEVICE ? devices.get(place.deviceId)?.userId : undefined;
 
     return [row.userId, row.assigneeId, deviceOwner].filter(
       (account): account is string => account !== null && account !== undefined,
@@ -678,9 +682,11 @@ function readSeenManagers(
 
 function devicesOf(rows: readonly TaskSummaryRow[]): TaskStoreEffect<ReadonlyMap<string, Device>> {
   return devicesNamed(
-    rows.flatMap((row) =>
-      row.machine !== AGENT_MACHINE.DEVICE || row.deviceId === null ? [] : [row.deviceId],
-    ),
+    rows.flatMap((row) => {
+      const place = agentPlaceOf(row);
+
+      return place.kind === AGENT_PLACE.DEVICE ? [place.deviceId] : [];
+    }),
   );
 }
 
@@ -691,8 +697,10 @@ function runsOnOf(
   names: ReadonlyMap<string, string>,
   devices: ReadonlyMap<string, Device>,
 ): RunsOn {
-  if (row.machine !== AGENT_MACHINE.DEVICE) return {};
-  const found = row.deviceId === null ? undefined : devices.get(row.deviceId);
+  const place = agentPlaceOf(row);
+
+  if (place.kind === AGENT_PLACE.CLOUD) return {};
+  const found = place.kind === AGENT_PLACE.DEVICE_REMOVED ? undefined : devices.get(place.deviceId);
   const owner = found === undefined ? undefined : names.get(found.userId);
 
   return {

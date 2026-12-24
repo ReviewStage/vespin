@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { readAgent } from "@repo/database/models/agent-store";
 import {
   answerDeviceAgentRequest,
   claimDeviceAgentRequest,
   deviceAgentRequestsWaiting,
 } from "@repo/database/models/device-agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
+import { device } from "@repo/database/schemas/device";
 import { deviceAgentLine } from "@repo/database/schemas/device-agent";
 import { DEVICE_LAYOUT, getTestDB } from "@repo/database/testing";
 import {
@@ -25,7 +27,9 @@ import { GITHUB_FIXTURE_BOT, githubReaching, NO_GITHUB } from "../../testing/git
 import { noHostedEnvironment } from "../../testing/hosted-environment.js";
 import { openLocalAgent } from "../../testing/local-agent.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
+import { RUNTIME_REFUSAL } from "../sessions/agent-sessions.js";
 import { AgentSandbox, type AgentSandboxService } from "../terminal/agent-sandbox.js";
+import { LaunchRefused } from "./agent-machine.js";
 import { deviceMachine } from "./device-machine.js";
 
 const RING = `1:${Buffer.alloc(32, 7).toString("base64")}`;
@@ -127,6 +131,23 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
         );
         assert.ok(Option.isNone(second), "a line is claimed once");
         assert.equal(after?.sealed, null, "the claim clears the row's copy");
+      }),
+    );
+
+    it.effect("an agent whose device was deleted is refused as removed, never held as away", () =>
+      Effect.gen(function* () {
+        const opened = yield* openLocalAgent();
+        const db = yield* Database;
+        yield* db.delete(device).where(eq(device.id, opened.deviceId));
+        const agent = Option.getOrThrow(yield* readAgent(opened.userId, opened.agent.id));
+
+        const launch = yield* Effect.flip(launched(opened));
+        const layout = yield* Effect.flip((yield* deviceMachine).layout(agent));
+
+        for (const refused of [launch, layout]) {
+          assert.ok(refused instanceof LaunchRefused);
+          assert.equal(refused.runtimeRefusal, RUNTIME_REFUSAL.DEVICE_REMOVED);
+        }
       }),
     );
 

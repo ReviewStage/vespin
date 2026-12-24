@@ -3,6 +3,7 @@ import {
   inReadSnapshot,
   type StoreFailure,
 } from "@repo/database/core/query";
+import { AGENT_PLACE, agentPlaceOf } from "@repo/database/models/agent-place";
 import {
   type Agent,
   type AgentLatestTurn,
@@ -2493,13 +2494,16 @@ function startModeRefusal(
 export function agentRunsOnOf(
   agent: Pick<Agent, "machine" | "deviceId">,
 ): AgentRunsOnRequest | null {
-  const machine = agent.machine ?? AGENT_MACHINE.VERCEL;
+  const place = agentPlaceOf(agent);
 
-  if (machine === AGENT_MACHINE.VERCEL) return { machine };
-
-  return agent.deviceId === null || agent.deviceId === undefined
-    ? null
-    : { machine, deviceId: agent.deviceId };
+  switch (place.kind) {
+    case AGENT_PLACE.CLOUD:
+      return { machine: AGENT_MACHINE.VERCEL };
+    case AGENT_PLACE.DEVICE:
+      return { machine: AGENT_MACHINE.DEVICE, deviceId: place.deviceId };
+    case AGENT_PLACE.DEVICE_REMOVED:
+      return null;
+  }
 }
 
 const startTaskNamed = (caller: AgentCaller, written: string) =>
