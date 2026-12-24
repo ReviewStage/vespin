@@ -9,7 +9,7 @@ import {
 import { CLI_EXIT, type CliExit, cliExitOfFault, cliExitOfStatus } from "@repo/features/cli-exit";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { HTTP_METHOD } from "@repo/wire";
-import { Data, Effect, Predicate, Ref, Result, Schema, type Scope } from "effect";
+import { Data, Effect, Predicate, Result, Schema, type Scope } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import {
   ACCOUNT_FAILURE_ACTION,
@@ -88,15 +88,15 @@ function renewed(store: CliAccountStore, client: AccountClient) {
     const refreshed = yield* Effect.result(client.refresh(account.refreshToken));
 
     if (Result.isSuccess(refreshed)) {
-      const renewal = { ...account, ...refreshed.success };
-      yield* Effect.mapError(store.write(renewal), refreshFailed);
-
-      return renewal;
+      return yield* Effect.mapError(
+        store.write({ ...account, ...refreshed.success }),
+        refreshFailed,
+      );
     }
 
     const now = yield* Effect.mapError(store.read, refreshFailed);
 
-    if (now !== undefined && now.refreshToken !== account.refreshToken) return now;
+    if (now !== undefined && now.refreshToken !== account.refreshToken) return;
 
     if (accountFailureAction(refreshed.failure) === ACCOUNT_FAILURE_ACTION.SIGN_OUT) {
       yield* Effect.mapError(
@@ -115,16 +115,21 @@ function renewed(store: CliAccountStore, client: AccountClient) {
 export const storedAccountCredential = Effect.fnUntraced(function* (
   store: CliAccountStore,
   client: AccountClient,
+  report: (message: string) => Effect.Effect<void>,
 ) {
-  const held = yield* Ref.make(yield* Effect.mapError(store.read, storeFailed));
+  yield* Effect.mapError(store.read, storeFailed);
+
+  const current = Effect.catch(store.read, (failed) =>
+    Effect.as(report(failed.message), undefined),
+  );
 
   return {
     authorization: () =>
-      Effect.map(Ref.get(held), (account) =>
+      Effect.map(current, (account) =>
         account === undefined ? undefined : `Bearer ${account.accessToken}`,
       ),
-    renew: () => Effect.flatMap(renewed(store, client), (account) => Ref.set(held, account)),
-    holder: () => Effect.map(Ref.get(held), (account) => account?.id ?? account?.email),
+    renew: () => Effect.tapError(renewed(store, client), (failed) => report(failed.message)),
+    holder: () => Effect.map(current, (account) => account?.id ?? account?.email),
   } satisfies CallCredential;
 });
 

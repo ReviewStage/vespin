@@ -1,9 +1,5 @@
 import { AccountClient } from "@repo/credentials";
-import {
-  type CliAccountFailed,
-  type CliAccountStore,
-  storedAccountCredential,
-} from "@repo/credentials/cli";
+import { type CliAccountFailed, storedAccountCredential } from "@repo/credentials/cli";
 import {
   type CallCredential,
   fixedBearer,
@@ -86,18 +82,6 @@ export function commandFailed(failed: CliAccountFailed): CommandFailed {
   return new CommandFailed({ exit: failed.exit, message: failed.message });
 }
 
-const storedCredential = Effect.fnUntraced(function* (
-  store: CliAccountStore,
-  client: AccountClient,
-) {
-  const stored = yield* Effect.mapError(storedAccountCredential(store, client), commandFailed);
-
-  return {
-    ...stored,
-    renew: () => Effect.tapError(stored.renew(), (failed) => note(failed.message)),
-  } satisfies CallCredential;
-});
-
 export const session = Effect.gen(function* () {
   const origin = yield* serviceOrigin;
   const client = accountClient(origin);
@@ -110,7 +94,7 @@ export const session = Effect.gen(function* () {
 
   const credential: CallCredential =
     environmentToken === undefined
-      ? yield* storedCredential(store, client)
+      ? yield* Effect.mapError(storedAccountCredential(store, client, note), commandFailed)
       : fixedBearer(environmentToken);
 
   const hosted: HostedClient = hostedClient({ baseUrl: origin, credential });

@@ -17,7 +17,7 @@ it.effect("a sign-in store that cannot be read fails with the store's own messag
     };
 
     const client = new AccountClient({ baseUrl: "https://service.example.test", clientId: "cli" });
-    const failed = yield* Effect.flip(storedAccountCredential(store, client));
+    const failed = yield* Effect.flip(storedAccountCredential(store, client, () => Effect.void));
 
     expect(failed.message).toBe("The Keychain could not be read (36).");
     expect(failed.exit).toBe(CLI_EXIT.REFUSED);
