@@ -1798,13 +1798,20 @@ it.effect(
       assert.equal(refused._tag, "ReplicaWritesWaiting");
 
       yield* pool.resetReplica(QUEUED_ON_RESET.DISCARDED);
+      yield* pool.write(
+        renameOver(() => Effect.succeed({ refused: "not renamed", unanswered: true as const })),
+        "next account's",
+      );
       yield* Deferred.succeed(leaving, undefined);
-      yield* Fiber.join(first);
-      yield* Fiber.join(second);
+      yield* Fiber.await(first);
+      yield* Fiber.await(second);
       yield* settled;
 
       assert.deepEqual(sent, ["first"]);
-      assert.deepEqual(pool.queued(), []);
+      assert.deepEqual(
+        pool.queued().map(({ input }) => input),
+        ["next account's"],
+      );
     }).pipe(Effect.scoped),
 );
 

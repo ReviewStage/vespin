@@ -2209,11 +2209,11 @@ function written<Row extends object, Change, Input, Answer>(
       yield* drawnOn;
       yield* awaitEach(before, (each) => (entry === undefined ? each.reached : each.answered));
 
-      if (plan !== undefined && entry !== undefined && (behindWaiting() || !stillAsked())) {
+      if (!stillAsked()) return yield* Effect.interrupt;
+
+      if (plan !== undefined && entry !== undefined && behindWaiting()) {
         return { behind: { plan, entry } } as const;
       }
-
-      if (!stillAsked()) return yield* Effect.interrupt;
 
       return yield* attempt(false);
     });
