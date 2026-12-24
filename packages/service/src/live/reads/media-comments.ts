@@ -1,7 +1,7 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
 import { attachmentReadableBy } from "@repo/database/models/attachment-reach";
-import { readCommentPicture } from "@repo/database/models/description-comments";
+import { readCommentPicture } from "@repo/database/models/media-comments";
 import {
   attachment,
   descriptionComment,

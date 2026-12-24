@@ -2,16 +2,15 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { COMMENT_READS_SINCE } from "@repo/database/models/comment-thread-reads";
+import type { DescriptionCommentWriterRef } from "@repo/database/models/comment-thread-rows";
+import { DESCRIPTION_COMMENT_OUTCOME } from "@repo/database/models/comment-thread-writes";
+import { actOnCommentThread, markCommentThread } from "@repo/database/models/comment-threads";
 import { keepConversationPicture } from "@repo/database/models/conversation-pictures";
 import {
-  actOnCommentThread,
-  DESCRIPTION_COMMENT_OUTCOME,
-  type DescriptionCommentWriterRef,
-  markCommentThread,
   readMediaCommentCounts,
   readMediaCommentThreads,
   startMediaCommentThread,
-} from "@repo/database/models/description-comments";
+} from "@repo/database/models/media-comments";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
   expectTopicsFire,

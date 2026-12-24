@@ -19,11 +19,12 @@ import { followAgent, unfollowAgent } from "@repo/database/models/agent-follower
 import { reactAgentMessage } from "@repo/database/models/agent-message-reactions";
 import { createAgent, renameAgent } from "@repo/database/models/agent-store";
 import {
-  actOnDescriptionCommentThread,
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
+} from "@repo/database/models/comment-thread-writes";
+import {
+  actOnDescriptionCommentThread,
   startDescriptionCommentThread,
-  startMediaCommentThread,
 } from "@repo/database/models/description-comments";
 import { registerDevice } from "@repo/database/models/device-store";
 import {
@@ -57,6 +58,7 @@ import {
 } from "@repo/database/models/manager-chat-messages";
 import { pinManagerChat, pinMessage } from "@repo/database/models/manager-chat-pins";
 import { reactManagerChat, reactMessage } from "@repo/database/models/manager-chat-reactions";
+import { startMediaCommentThread } from "@repo/database/models/media-comments";
 import { rememberMemory } from "@repo/database/models/memory-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { claimChapterGeneration } from "@repo/database/models/pull-request-chapters-store";

@@ -1,6 +1,6 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
-import { readPageCommentThreads } from "@repo/database/models/description-comments";
+import { readPageCommentThreads } from "@repo/database/models/page-comments";
 import { readPageById } from "@repo/database/models/task-pages";
 import { pageReadableBy, taskReachableBy } from "@repo/database/models/workspace-store";
 import { descriptionComment, descriptionCommentThread } from "@repo/database/schemas/attachment";

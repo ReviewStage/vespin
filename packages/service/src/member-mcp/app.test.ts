@@ -11,9 +11,9 @@ import {
   listAutomationRuns,
   readAutomation,
 } from "@repo/database/models/automation-store";
+import { DESCRIPTION_COMMENT_OUTCOME } from "@repo/database/models/comment-thread-writes";
 import { keepConversationPicture } from "@repo/database/models/conversation-pictures";
 import {
-  DESCRIPTION_COMMENT_OUTCOME,
   readDescriptionCommentThreads,
   startDescriptionCommentThread,
 } from "@repo/database/models/description-comments";

@@ -2,13 +2,13 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
+import type { DescriptionCommentWriterRef } from "@repo/database/models/comment-thread-rows";
+import { DESCRIPTION_COMMENT_OUTCOME } from "@repo/database/models/comment-thread-writes";
+import { actOnCommentThread } from "@repo/database/models/comment-threads";
 import {
-  actOnCommentThread,
-  DESCRIPTION_COMMENT_OUTCOME,
-  type DescriptionCommentWriterRef,
   readPageCommentThreads,
   startPageCommentThread,
-} from "@repo/database/models/description-comments";
+} from "@repo/database/models/page-comments";
 import { writePage } from "@repo/database/models/task-pages";
 import { createTask } from "@repo/database/models/task-store";
 import { task } from "@repo/database/schemas/task";

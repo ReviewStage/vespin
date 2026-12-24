@@ -25,6 +25,7 @@ import { type AttachmentBody, attachmentBodyFields, attachmentBodyOf } from "./a
 import { findReachableTask, lockOpenDescriptionText } from "./comment-task-reach.js";
 import { openUnreadFor, readerMarkOn } from "./comment-thread-reads.js";
 import {
+  countsBy,
   type DescriptionCommentStamp,
   type DescriptionCommentWriterRef,
   findThreads,
@@ -52,50 +53,6 @@ import { pictureOnTask, placedOnMedia } from "./media-comments.js";
 import { placedOnPage } from "./page-comments.js";
 import type { TaskStoreEffect } from "./task-store.js";
 import { taskReachableBy } from "./workspace-store.js";
-
-export type {
-  DescriptionCommentStamp,
-  DescriptionCommentWriterRef,
-} from "./comment-thread-rows.js";
-
-export {
-  DESCRIPTION_COMMENT_OUTCOME,
-  type DescriptionCommentOutcome,
-  type StoredCommentFile,
-  type StoredDescriptionCommentAction,
-  type StoredDescriptionCommentStart,
-} from "./comment-thread-writes.js";
-
-export {
-  actOnCommentThread,
-  type CommentThreadHolder,
-  type CommentThreadHome,
-  markCommentThread,
-  readCommentThread,
-  readCommentThreadFile,
-  readCommentThreadHolder,
-  readCommentThreadHome,
-  readCommentVersions,
-  withdrawCommentThreadAsk,
-} from "./comment-threads.js";
-
-export {
-  readCommentedPicture,
-  readCommentPicture,
-  readMediaCommentCounts,
-  readMediaCommentThreads,
-  readMediaCopiesCommentThreads,
-  startMediaCommentThread,
-} from "./media-comments.js";
-
-export {
-  actOnPageCommentThread,
-  pageCommentStamps,
-  readPageCommentCounts,
-  readPageCommentThread,
-  readPageCommentThreads,
-  startPageCommentThread,
-} from "./page-comments.js";
 
 export type DescriptionCommentSubject = { readonly pageId: string } | { readonly mediaId: string };
 
@@ -214,13 +171,8 @@ export function readTaskMediaCommentCounts(
 
     if (Option.isNone(reached)) return Option.none();
     const rows = yield* findMediaCommentCounts({ userId, taskId });
-    const counts: Record<string, DescriptionCommentMediaCount> = {};
 
-    for (const row of rows) {
-      counts[row.mediaId] = { open: row.open, total: row.total, unread: row.unread };
-    }
-
-    return Option.some(counts);
+    return Option.some(countsBy(rows, (row) => row.mediaId));
   });
 }
 

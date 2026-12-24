@@ -1,5 +1,5 @@
 import { readAgent, readVisibleAgent } from "@repo/database/models/agent-store";
-import type { CommentThreadHome } from "@repo/database/models/description-comments";
+import type { CommentThreadHome } from "@repo/database/models/comment-threads";
 import { storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { AGENT_TOOL } from "@repo/features/agent-tools";

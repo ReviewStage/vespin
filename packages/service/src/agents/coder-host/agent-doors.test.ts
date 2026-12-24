@@ -13,9 +13,9 @@ import { DESCRIPTION_ATTACHMENT_KEEP } from "@repo/database/models/description-a
 import {
   readDescriptionCommentThreads,
   startDescriptionCommentThread,
-  startMediaCommentThread,
 } from "@repo/database/models/description-comments";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
+import { startMediaCommentThread } from "@repo/database/models/media-comments";
 import { createTask, readTask, saveDescriptionText } from "@repo/database/models/task-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {

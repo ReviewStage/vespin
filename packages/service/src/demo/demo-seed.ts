@@ -1,11 +1,11 @@
 import type { DB } from "@better-auth/drizzle-adapter";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { type Agent, createAgent } from "@repo/database/models/agent-store";
+import type { DescriptionCommentWriterRef } from "@repo/database/models/comment-thread-rows";
 import {
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
-  type DescriptionCommentWriterRef,
-} from "@repo/database/models/description-comments";
+} from "@repo/database/models/comment-thread-writes";
 import { enrollOwnDevice } from "@repo/database/models/host-store";
 import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey, setProviderKeyForAgents } from "@repo/database/models/provider-key-store";

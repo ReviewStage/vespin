@@ -6,14 +6,13 @@ import { readAccountTimeZone } from "@repo/database/models/account-time-zone";
 import type { Agent } from "@repo/database/models/agent-store";
 import { readAutomation } from "@repo/database/models/automation-store";
 import { chiefsOfStaffServing } from "@repo/database/models/chief-of-staff";
+import type { DescriptionCommentWriterRef } from "@repo/database/models/comment-thread-rows";
 import {
-  actOnCommentThread,
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
-  type DescriptionCommentWriterRef,
-  readCommentThread,
-  readDescriptionCommentThread,
-} from "@repo/database/models/description-comments";
+} from "@repo/database/models/comment-thread-writes";
+import { actOnCommentThread, readCommentThread } from "@repo/database/models/comment-threads";
+import { readDescriptionCommentThread } from "@repo/database/models/description-comments";
 import { listRevisions, readRevision } from "@repo/database/models/description-revisions";
 import { githubConnection } from "@repo/database/models/github-connection-store";
 import { homeWorkspaceOf } from "@repo/database/models/home-workspace";

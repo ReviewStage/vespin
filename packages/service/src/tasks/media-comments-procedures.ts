@@ -1,15 +1,19 @@
 import {
-  type CommentThreadHome,
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
+} from "@repo/database/models/comment-thread-writes";
+import {
+  type CommentThreadHome,
   markCommentThread,
-  readCommentPicture,
   readCommentThread,
   readCommentThreadHome,
   readCommentVersions,
+} from "@repo/database/models/comment-threads";
+import {
+  readCommentPicture,
   readMediaCommentCounts,
   readMediaCommentThreads,
-} from "@repo/database/models/description-comments";
+} from "@repo/database/models/media-comments";
 import {
   DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_ACTOR,
