@@ -251,9 +251,8 @@ interface LiveReadAnswering<Read extends AnyLiveRead> {
   answered?(queries: Readonly<Record<string, SealedLiveQueryWire>>): Effect.Effect<void>;
 }
 
-export interface LiveReadBinding<Read extends AnyLiveRead, Topics extends LiveTopics = LiveTopics>
+interface LiveReadBinding<Read extends AnyLiveRead, Topics extends LiveTopics = LiveTopics>
   extends LiveReadAnswering<Read> {
-  readonly scope?: undefined;
   readonly reads: readonly SyncTable[];
   topics(params: LiveReadParams<Read>): Topics;
   statements(params: LiveReadParams<Read>, past?: string): PartStatements<Read>;
@@ -317,7 +316,7 @@ export interface ScopedLiveReadBinding<
   Read extends AnyLiveRead,
   Topics extends LiveTopics = LiveTopics,
   Reached = SQL,
-> extends Omit<LiveReadBinding<Read, Topics>, "scope" | "admitTopics" | "statements" | "delta"> {
+> extends Omit<LiveReadBinding<Read, Topics>, "admitTopics" | "statements" | "delta"> {
   readonly scope: ScopeBinding<Read, Reached>;
   statements(params: LiveReadParams<Read>, reached: Reached, past?: string): PartStatements<Read>;
   readonly delta?: ScopedDeltaBinding<Read, Reached> | typeof WHOLE_ON_MOVE;
@@ -627,24 +626,13 @@ export function bindLiveRead<
 export function bindLiveRead<
   Read extends AnyLiveRead & { readonly name: LiveReadName },
   Topics extends LiveTopics,
->(read: Read, binding: LiveReadBinding<Read, Topics>): BoundLiveRead<Read, Topics>;
-export function bindLiveRead<
-  Read extends AnyLiveRead & { readonly name: LiveReadName },
-  Topics extends LiveTopics,
   Reached,
 >(
   read: Read,
-  declared:
-    | LiveReadBinding<Read, Topics>
-    | ScopedLiveReadBinding<Read, Topics, Reached>
-    | HomedLiveReadBinding<Read>,
+  declared: ScopedLiveReadBinding<Read, Topics, Reached> | HomedLiveReadBinding<Read>,
 ): BoundLiveRead<Read> {
   const binding: LiveReadBinding<Read> =
-    declared.scope === undefined
-      ? declared
-      : "homeTopics" in declared
-        ? homedBinding(read, declared)
-        : scopedBinding(read, declared);
+    "homeTopics" in declared ? homedBinding(read, declared) : scopedBinding(read, declared);
 
   if (binding.reads.length === 0) throw new Error(`the live read ${read.name} reads no table`);
   const cursor = binding.cursor !== undefined && binding.cursor.parts.length > 0;
@@ -655,7 +643,7 @@ export function bindLiveRead<
   if ((binding.delta !== undefined) !== (read.mode === LIVE_MODE.DELTA))
     throw new Error(`the live read ${read.name} answers deltas only in delta mode`);
 
-  const { delta, statements, scope: _scope, ...answering } = binding;
+  const { delta, statements, ...answering } = binding;
   const narrowed = delta === undefined || "wholeOnMove" in delta ? undefined : delta;
 
   const unlogged = binding.reads.find(

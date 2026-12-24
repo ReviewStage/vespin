@@ -705,7 +705,7 @@ function seenThroughGitHub(userId: string, row: GitHubReachedColumns): SQL {
   return sql`(${eq(row.access, GITHUB_ACCESS.APP)} or ${eq(row.owner, userId)} or ${readsRepository})`;
 }
 
-interface AgentReachColumns {
+export interface AgentReachColumns {
   readonly id: SQLWrapper;
   readonly taskId: SQLWrapper;
   readonly visibility: SQLWrapper;
