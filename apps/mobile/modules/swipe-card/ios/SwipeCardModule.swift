@@ -523,6 +523,7 @@ final class SwipeCardView: ExpoView {
       view.layer.cornerRadius = corner
       view.layer.cornerCurve = .continuous
     }
+    content.subviews.first?.frame = content.bounds
     frozen.subviews.forEach { $0.frame = frozen.bounds }
     card.layer.shadowPath = UIBezierPath(roundedRect: card.bounds, cornerRadius: corner).cgPath
     cardElement.accessibilityFrameInContainerSpace = bounds
