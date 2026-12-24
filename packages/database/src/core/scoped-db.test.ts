@@ -527,6 +527,7 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
       const foreign = yield* openTenant;
       const db = scopedDb(yield* Database).forMember(own.userId);
       const both = inArray(inboxItem.id, [own.item, foreign.item]);
+
       const updated = yield* db.updateInboxItems({ title: "Renamed" }, both).returning({
         id: inboxItem.id,
       });

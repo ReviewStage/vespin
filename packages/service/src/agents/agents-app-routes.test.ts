@@ -528,6 +528,7 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
         );
 
         const db = yield* Database;
+
         const worker = {
           userId: owner,
           conversationId: childConversationId(stored.conversationId, "call-worker"),
