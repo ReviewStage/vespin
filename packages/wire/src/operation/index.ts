@@ -1,7 +1,9 @@
 export {
   OPERATION_PART,
   OperationMismatch,
+  type OperationSent,
   type OperationTransport,
+  operationCall,
   operationClient,
 } from "./client.js";
 
