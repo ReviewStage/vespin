@@ -36,7 +36,10 @@ export function jsonStateFile<T>(options: JsonStateFileOptions<T>): JsonStateFil
       const next = mutate(read());
 
       try {
-        fs.writeFileSync(filePath(), `${JSON.stringify(options.write(next))}\n`);
+        const file = filePath();
+        const written = `${file}.writing`;
+        fs.writeFileSync(written, `${JSON.stringify(options.write(next))}\n`);
+        fs.renameSync(written, file);
       } catch (error) {
         options.report?.(
           `Could not persist ${options.fileName}: ${error instanceof Error ? error.message : String(error)}`,
