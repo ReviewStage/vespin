@@ -108,6 +108,8 @@ function scopedTo(db: DatabaseClient, viewer: Viewer) {
   };
 }
 
+export type ScopedDatabase = ReturnType<typeof scopedTo>;
+
 export function scopedDb(db: DatabaseClient) {
   return { for: (viewer: Viewer) => scopedTo(db, viewer) };
 }
