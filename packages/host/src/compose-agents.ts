@@ -2729,17 +2729,25 @@ function composed(
       Effect.as(FiberHandle.clear(mainThreadsHold), {}),
   };
 
+  const slices = [
+    transcriptSlice,
+    holders,
+    repositoryChapters,
+    origins,
+    suggestions,
+    followers,
+    threadsOlder,
+    managerChats,
+    tools,
+    shownAgents,
+    parts,
+    repositoryParts,
+  ];
+
   const reset = Effect.gen(function* () {
     yield* threadStarts.reset;
     yield* messageWritten.reset;
-    yield* transcriptSlice.end;
-    yield* holders.end;
-    yield* repositoryChapters.end;
-    yield* origins.end;
-    yield* suggestions.end;
-    yield* followers.end;
-    yield* threadsOlder.end;
-    yield* managerChats.end;
+    yield* Effect.forEach(slices, (slice) => slice.end, { discard: true });
     yield* managerThreads.end;
     accountReader = undefined;
     keptShown = false;
@@ -2764,11 +2772,7 @@ function composed(
     olderKeep.clear();
     pins.clear();
     yield* preferences.end;
-    yield* tools.end;
-    yield* shownAgents.end;
     yield* models.end;
-    yield* parts.end;
-    yield* repositoryParts.end;
   });
 
   const openInbox = sessionReads.open(LIVE_READ.INBOX_ITEMS, followItems);
@@ -2776,20 +2780,9 @@ function composed(
   const open = Effect.gen(function* () {
     yield* openInbox;
     yield* sessionReads.open(LIVE_READ.ACCOUNT_PREFERENCES, holdPreferences);
-    yield* transcriptSlice.open;
-    yield* holders.open;
-    yield* repositoryChapters.open;
-    yield* origins.open;
-    yield* suggestions.open;
-    yield* followers.open;
-    yield* threadsOlder.open;
-    yield* managerChats.open;
+    yield* Effect.forEach(slices, (slice) => slice.open, { discard: true });
     yield* managerThreadsHold.open;
     yield* modelsHold.open;
-    yield* tools.open;
-    yield* shownAgents.open;
-    yield* parts.open;
-    yield* repositoryParts.open;
     yield* layKept;
   });
 
