@@ -1,7 +1,6 @@
 import { liveKeysIn } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
 import { readPagesAgentWorkspace } from "@repo/database/models/task-pages";
-import { readTaskHeader } from "@repo/database/models/task-store";
 import { pageReadableBy } from "@repo/database/models/workspace-store";
 import { taskPageVersion } from "@repo/database/schemas/task-page";
 import { TOPIC } from "@repo/database/sync/notification";
@@ -20,7 +19,8 @@ import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
-import { lostAgent, lostTask, TASK_ADMISSION_TABLES, taskReached } from "./task-reach.js";
+import { LIVE_SCOPE } from "../live-scope.js";
+import { lostAgent, TASK_ADMISSION_TABLES } from "./task-reach.js";
 
 const NEWEST_COLUMNS = {
   pageId: taskPageVersion.pageId,
@@ -30,18 +30,11 @@ const NEWEST_COLUMNS = {
   shownBy: taskPageVersion.shownBy,
 };
 
-function taskPagesNewest(userId: string, taskId: string, narrowed?: SQL) {
+function taskPagesNewest(userId: string, taskId: string, reached: SQL, narrowed?: SQL) {
   return queryBuilder
     .selectDistinctOn([taskPageVersion.pageId], NEWEST_COLUMNS)
     .from(taskPageVersion)
-    .where(
-      and(
-        eq(taskPageVersion.taskId, taskId),
-        pageReadableBy(userId),
-        taskReached(userId, taskId),
-        narrowed,
-      ),
-    )
+    .where(and(eq(taskPageVersion.taskId, taskId), pageReadableBy(userId), reached, narrowed))
     .orderBy(taskPageVersion.pageId, desc(taskPageVersion.version))
     .as("newest");
 }
@@ -98,25 +91,22 @@ export function movedPages(moved: SyncMoved): SQL {
 }
 
 export const taskPagesRead = bindLiveRead(TASK_PAGES_READ, {
-  reads: READS_ON_TASK,
+  scope: { of: LIVE_SCOPE.TASK, id: "id" },
+  reads: [taskPageVersionSync],
   topics: ({ userId, id }) => [
     [TOPIC.TASK, id],
     [TOPIC.ACCOUNT, userId],
   ],
-  statements: ({ userId, id }) => ({ pages: newestPages(taskPagesNewest(userId, id)) }),
+  statements: ({ userId, id }, reached) => ({
+    pages: newestPages(taskPagesNewest(userId, id, reached)),
+  }),
   delta: {
-    whole: TASK_ADMISSION_TABLES,
     anyTopic: [],
     own: {},
-    lost: ({ userId, id }, moved) => lostTask(userId, id, moved),
-    statements: ({ userId, id }, moved) => ({
-      pages: newestPages(taskPagesNewest(userId, id, movedPages(moved))),
+    statements: ({ userId, id }, moved, reached) => ({
+      pages: newestPages(taskPagesNewest(userId, id, reached, movedPages(moved))),
     }),
   },
-  admit: ({ userId, id }) =>
-    Effect.flatMap(hostedStoreOrUnavailable(readTaskHeader(userId, id)), (task) =>
-      Option.isNone(task) ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND) : Effect.void,
-    ),
 });
 
 export const agentPagesRead = bindLiveRead(AGENT_PAGES_READ, {
