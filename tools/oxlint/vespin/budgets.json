@@ -38,11 +38,19 @@
   },
   "reach-helpers-outside-database": {
     "counts": "references to a reach helper outside packages/database",
-    "count": 335,
+    "count": 315,
     "direction": "fall",
     "files": ["{apps,packages}/**/*.{ts,tsx}"],
     "except": ["packages/database/**", "**/*.test.*"],
     "pattern": "\\b(?:workspaceReachableBy|taskReachableBy|agentReachableBy|itemVisibleTo|answeredWorkspace|managedWorkspace|isWorkspaceMember|readVisibleAgent)\\b"
+  },
+  "reach-helpers-in-live": {
+    "counts": "references to a reach helper in the live reads, which take their reach from a declared scope",
+    "count": 37,
+    "direction": "fall",
+    "files": ["packages/service/src/live/**/*.ts"],
+    "except": ["**/*.test.*"],
+    "pattern": "\\b(?:workspaceReachableBy|taskReachableBy|agentReachableBy|itemVisibleTo)\\b"
   },
   "hosted-api-versions": {
     "counts": "constants naming a hosted API version, HOSTED_API_VERSION and HOSTED_API_FLOOR among them",
@@ -89,5 +97,18 @@
     "direction": "fall",
     "files": ["tools/oxlint/vespin/positional-scope-baseline.json"],
     "pattern": "\"[^\"]+\"(?=[,\\]\\n])"
+  },
+  "webhook-routes-outside-ingress": {
+    "counts": "hmacVerifier references outside webhookIngress, the two billing webhooks aside",
+    "count": 0,
+    "direction": "fall",
+    "files": ["packages/service/src/**/*.ts"],
+    "except": [
+      "packages/service/src/intake/webhook-ingress.ts",
+      "packages/service/src/triggers/trigger-source.ts",
+      "packages/service/src/billing/*-webhook-app.ts",
+      "**/*.test.*"
+    ],
+    "pattern": "\\bhmacVerifier\\b"
   }
 }
