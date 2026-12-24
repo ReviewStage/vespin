@@ -1,6 +1,5 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
-import { workspaceReachableBy } from "@repo/database/models/workspace-store";
 import { member, user } from "@repo/database/schemas/auth";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
@@ -17,34 +16,28 @@ import { and, eq, not, or, type SQL, sql } from "drizzle-orm";
 import { formerOf, MEMBER_COLUMNS } from "../../accounts/workspace-members.js";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { bindLiveRead, liveRowsStatement, QUIET_LOOK } from "../live-read-binding.js";
-import { admitWorkspaceMember } from "./workspace-member.js";
-
-interface PeopleParams {
-  readonly userId: string;
-  readonly workspaceId: string;
-}
+import { LIVE_SCOPE } from "../live-scope.js";
 
 function movedAccounts(moved: SyncMoved): readonly string[] {
   return [...moved.keys(userSync, user.id), ...moved.topics(memberSync, TOPIC.ACCOUNT)];
 }
 
-function withheldUnreached({ userId, workspaceId }: PeopleParams, keys: readonly string[]) {
+function withheldUnreached(reached: SQL, keys: readonly string[]) {
   return liveStatementOf(
     queryBuilder
       .select({ id: sql<string>`moved.id` })
       .from(
         sql`jsonb_array_elements_text(${JSON.stringify([...new Set(keys)])}::jsonb) as moved(id)`,
       )
-      .where(not(workspaceReachableBy(userId, workspaceId))),
+      .where(not(reached)),
   );
 }
 
 function peopleStatements(
-  { userId, workspaceId }: PeopleParams,
+  workspaceId: string,
+  reached: SQL,
   narrowed?: { readonly members: SQL | undefined; readonly former: SQL },
 ) {
-  const reached = workspaceReachableBy(userId, workspaceId);
-
   return {
     members: liveRowsStatement(
       WORKSPACE_MEMBERS_READ.parts.members,
@@ -72,6 +65,7 @@ function peopleStatements(
 }
 
 export const workspaceMembersRead = bindLiveRead(WORKSPACE_MEMBERS_READ, {
+  scope: { of: LIVE_SCOPE.WORKSPACE, id: "workspaceId" },
   reads: [
     memberSync,
     userSync,
@@ -83,10 +77,8 @@ export const workspaceMembersRead = bindLiveRead(WORKSPACE_MEMBERS_READ, {
   ],
   look: QUIET_LOOK,
   topics: ({ workspaceId }) => [[TOPIC.WORKSPACE_PEOPLE, workspaceId]],
-  statements: (params) => peopleStatements(params),
-  admit: admitWorkspaceMember,
+  statements: ({ workspaceId }, reached) => peopleStatements(workspaceId, reached),
   delta: {
-    whole: [],
     anyTopic: [],
     unlogged: [descriptionRevisionSync],
     own: {
@@ -96,14 +88,14 @@ export const workspaceMembersRead = bindLiveRead(WORKSPACE_MEMBERS_READ, {
         { table: userSync, column: user.id },
       ],
     },
-    withheld: (params, moved) => ({
-      members: withheldUnreached(params, moved.keys(memberSync, member.id)),
-      former: withheldUnreached(params, movedAccounts(moved)),
+    withheld: (_params, moved, reached) => ({
+      members: withheldUnreached(reached, moved.keys(memberSync, member.id)),
+      former: withheldUnreached(reached, movedAccounts(moved)),
     }),
-    statements: (params, moved) => {
+    statements: ({ workspaceId }, moved, reached) => {
       const accounts = movedAccounts(moved);
 
-      return peopleStatements(params, {
+      return peopleStatements(workspaceId, reached, {
         members: or(
           liveKeysIn(member.id, moved.keys(memberSync, member.id)),
           liveKeysIn(user.id, accounts),

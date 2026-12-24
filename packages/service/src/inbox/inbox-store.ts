@@ -1562,8 +1562,12 @@ const findSettledStamps = SqlSchema.findAll({
     ),
 });
 
+function waitingAmong(userId: string, reached: SQL) {
+  return and(reached, ASKING, not(AGENTS_TURN), not(setAsideFor(userId)));
+}
+
 function accountWaiting(userId: string) {
-  return and(itemVisibleTo(userId), ASKING, not(AGENTS_TURN), not(setAsideFor(userId)));
+  return waitingAmong(userId, itemVisibleTo(userId));
 }
 
 function toDoCount(userId: string): SQL<number> {
@@ -1810,15 +1814,15 @@ const findTasksWithItems = SqlSchema.findAll({
     ),
 });
 
-export function accountInboxTaskIds(userId: string): SQL {
+export function accountInboxTaskIds(reached: SQL): SQL {
   return queryBuilder
     .select({ taskId: inboxItem.taskId })
     .from(inboxItem)
-    .where(and(isNotNull(inboxItem.taskId), itemVisibleTo(userId)))
+    .where(and(isNotNull(inboxItem.taskId), reached))
     .getSQL();
 }
 
-export function accountInboxLiveStatements(userId: string) {
+export function accountInboxLiveStatements(userId: string, reached: SQL) {
   const { parts } = ACCOUNT_INBOX_READ;
 
   const items = liveRowsStatement(
@@ -1850,7 +1854,7 @@ export function accountInboxLiveStatements(userId: string) {
         .select(selection)
         .from(inboxItem)
         .innerJoin(agentTable, eq(agentTable.id, inboxItem.agentId))
-        .where(accountWaiting(userId)),
+        .where(waitingAmong(userId, reached)),
   );
 
   const taskless = liveRowsStatement(
@@ -1904,7 +1908,7 @@ export function accountInboxLiveStatements(userId: string) {
       queryBuilder
         .select(selection)
         .from(inboxItem)
-        .where(and(isNotNull(inboxItem.taskId), itemVisibleTo(userId)))
+        .where(and(isNotNull(inboxItem.taskId), reached))
         .groupBy(inboxItem.taskId),
   );
 
@@ -1930,26 +1934,24 @@ export function accountInboxLiveStatements(userId: string) {
 
 type LiveMessageRow = (typeof SCOPE_INBOX_PARTS.messages.row)["Encoded"];
 
-function scopeCarried(scope: InboxScope): SQL | undefined {
+function taskCarried(taskId: string, reached: SQL): SQL | undefined {
+  const onTask = and(eq(inboxItem.taskId, taskId), reached);
+
   const latestSettled = queryBuilder
     .select({ id: inboxItem.id })
     .from(inboxItem)
-    .where(and(inScope(scope), ne(inboxItem.status, INBOX_STATUS.OPEN)))
+    .where(and(onTask, ne(inboxItem.status, INBOX_STATUS.OPEN)))
     .orderBy(...LATEST_FIRST)
     .limit(INBOX_BOUNDS.MAX_ITEMS_READ);
 
   return and(
-    inScope(scope),
+    onTask,
     or(eq(inboxItem.status, INBOX_STATUS.OPEN), inArray(inboxItem.id, latestSettled)),
   );
 }
 
 export interface InboxReader {
   readonly userId: string;
-}
-
-function scopeLiveStatements(scope: InboxScope) {
-  return itemsLiveStatements({ userId: scope.userId }, scopeCarried(scope));
 }
 
 function openAskOf(read: SQL | undefined): SQL {
@@ -2087,6 +2089,7 @@ export const UNREAD_CARRIED = {
 type UnreadCarried = (typeof UNREAD_CARRIED)[keyof typeof UNREAD_CARRIED];
 
 export interface AccountItemsReader extends InboxReader {
+  readonly reached: SQL;
   readonly settledSince: Date;
   readonly unreadCarried: UnreadCarried;
 }
@@ -2103,7 +2106,7 @@ function unreadCarriedFor(userId: string, carried: UnreadCarried): SQL | undefin
 }
 
 export function accountItemsCarried(reader: AccountItemsReader): SQL {
-  return and(itemVisibleTo(reader.userId), withinWindow(reader)) ?? sql`true`;
+  return and(reader.reached, withinWindow(reader)) ?? sql`true`;
 }
 
 function settledWithin({ userId, settledSince, unreadCarried }: AccountItemsReader): SQL {
@@ -2163,7 +2166,7 @@ function accountOlderItems(reader: AccountItemsReader, workspaceId?: string): SQ
   const inWorkspace =
     workspaceId === undefined ? undefined : eq(inboxItem.organizationId, workspaceId);
 
-  return and(itemVisibleTo(reader.userId), not(withinWindow(reader)), inWorkspace) ?? sql`false`;
+  return and(reader.reached, not(withinWindow(reader)), inWorkspace) ?? sql`false`;
 }
 
 function olderItemsPast(
@@ -2524,8 +2527,8 @@ export function inboxSearchStatements(reader: InboxReader, found: readonly strin
   );
 }
 
-export function taskInboxLiveStatements(reader: InboxReader, taskId: string) {
-  return scopeLiveStatements({ userId: reader.userId, scope: INBOX_SCOPE.TASK, id: taskId });
+export function taskInboxLiveStatements(reader: InboxReader, taskId: string, reached: SQL) {
+  return itemsLiveStatements(reader, taskCarried(taskId, reached));
 }
 
 function goneAmong(table: typeof inboxMessage | typeof attachment, keys: readonly string[]) {
@@ -2584,54 +2587,35 @@ function movedTaskItems(taskId: string, moved: SyncMoved): SQL {
   );
 }
 
-export function taskInboxDeltaStatements(reader: InboxReader, taskId: string, moved: SyncMoved) {
+export function taskInboxDeltaStatements(
+  reader: InboxReader,
+  taskId: string,
+  moved: SyncMoved,
+  reached: SQL,
+) {
   return itemsLiveStatements(
     reader,
-    and(
-      scopeCarried({ userId: reader.userId, scope: INBOX_SCOPE.TASK, id: taskId }),
-      movedTaskItems(taskId, moved),
-    ),
+    and(taskCarried(taskId, reached), movedTaskItems(taskId, moved)),
   );
 }
 
-export function taskInboxWithheld(userId: string, moved: SyncMoved) {
+export function taskInboxWithheld(moved: SyncMoved, reached: SQL) {
   const keys = JSON.stringify(moved.keys(inboxItemSync, inboxItem.id));
 
   return queryBuilder
     .select({ id: sql<string>`moved.id`.as("id") })
     .from(sql`jsonb_array_elements_text(${keys}::jsonb) as moved(id)`)
     .leftJoin(inboxItem, sql`${inboxItem.id} = moved.id::uuid`)
-    .where(or(isNull(inboxItem.id), not(itemVisibleTo(userId))));
-}
-
-export function taskInboxLost(moved: SyncMoved) {
-  const keys = moved.keys(inboxItemSync, inboxItem.id);
-
-  if (keys.length === 0) return undefined;
-
-  return queryBuilder
-    .select({ id: sql<string>`moved.id`.as("id") })
-    .from(sql`jsonb_array_elements_text(${JSON.stringify(keys)}::jsonb) as moved(id)`)
-    .where(
-      notExists(
-        queryBuilder
-          .select({ one: inboxItem.id })
-          .from(inboxItem)
-          .where(sql`${inboxItem.id} = moved.id::uuid`),
-      ),
-    );
-}
-
-function threadItemOf(userId: string, itemId: string): SQL | undefined {
-  return and(eq(inboxItem.id, itemId), itemVisibleTo(userId));
+    .where(or(isNull(inboxItem.id), not(reached)));
 }
 
 export function inboxThreadStatements(
   reader: InboxReader,
   itemId: string,
   keys: readonly string[] | undefined,
+  reached: SQL,
 ) {
-  const read = threadItemOf(reader.userId, itemId);
+  const read = and(eq(inboxItem.id, itemId), reached);
 
   return keys === undefined
     ? itemsLiveStatements(reader, read)

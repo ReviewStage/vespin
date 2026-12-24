@@ -2,9 +2,11 @@ import { failureKind, reportUnexpected } from "@repo/runtime/effect";
 import type {
   CollectionsStore,
   KeptAnswer,
+  OpenReplica,
   OutboxStore,
   PoolStore,
   QueuedEntry,
+  ReplicaStorage,
   RowsStore,
 } from "@repo/sync";
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Result, Scope, Stream } from "effect";
@@ -60,8 +62,9 @@ export interface LocalQueues {
   readonly drafts: LocalDrafts;
 }
 
-export interface LocalStoreOpened {
-  readonly rows: RowsStore;
+type LocalStoreFailure = LocalDatabaseFailed | LocalQueueReadFailed;
+
+export interface LocalStoreOpened extends OpenReplica<LocalStoreFailure> {
   readonly queues: LocalQueues | undefined;
   readonly held?: HeldKeptStore | undefined;
   readonly collections: Effect.Effect<
@@ -96,7 +99,7 @@ export function inboxKeepingOf(keeps: KeepsInbox, switchedOn: boolean): InboxKee
     : INBOX_KEEPING.WHOLE;
 }
 
-export interface LocalStoreBackendSeam {
+export interface LocalStoreBackendSeam extends ReplicaStorage<LocalStoreFailure> {
   readonly open: (
     accountId: string,
     keeps: KeepsKind,
@@ -142,10 +145,7 @@ interface Opened {
   readonly scope: Scope.Closeable;
 }
 
-function reported(
-  kind: string,
-  failure: LocalDatabaseFailed | LocalQueueReadFailed,
-): Effect.Effect<void> {
+function reported(kind: string, failure: LocalStoreFailure): Effect.Effect<void> {
   return reportUnexpected(kind, { failure: failure._tag, cause: failureKind(failure.cause) });
 }
 

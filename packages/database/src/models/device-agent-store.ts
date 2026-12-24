@@ -31,10 +31,11 @@ import {
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { DateTime, Effect, Option, Schema } from "effect";
+import { Array as Arr, DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { findRowOption, type RowOf } from "../core/rows.js";
+import type { ScopedDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { device } from "../schemas/device.js";
 import { deviceAgentLine, deviceAgentRequest } from "../schemas/device-agent.js";
@@ -675,12 +676,16 @@ const insertRequest = SqlSchema.findAll({
     ),
 });
 
+const REQUEST_WAITING = and(
+  isNull(deviceAgentRequest.claimedAt),
+  inArray(deviceAgentRequest.kind, Object.values(DEVICE_AGENT_REQUEST_KIND)),
+);
+
 function requestWaiting(userId: string, deviceId: string) {
   return and(
     eq(deviceAgentRequest.userId, userId),
     eq(deviceAgentRequest.deviceId, deviceId),
-    isNull(deviceAgentRequest.claimedAt),
-    inArray(deviceAgentRequest.kind, Object.values(DEVICE_AGENT_REQUEST_KIND)),
+    REQUEST_WAITING,
   );
 }
 
@@ -702,23 +707,7 @@ const findWaitingRequests = SqlSchema.findAll({
     ),
 });
 
-const claimRequest = SqlSchema.findOneOption({
-  Request: Schema.Struct({ ...DeviceRowKeySchema.fields, now: Schema.Date }),
-  Result: WaitingRequestSchema,
-  execute: ({ userId, deviceId, id, now }) =>
-    Database.use((db) =>
-      db
-        .update(deviceAgentRequest)
-        .set({ claimedAt: now })
-        .where(and(eq(deviceAgentRequest.id, id), requestWaiting(userId, deviceId)))
-        .returning({
-          id: deviceAgentRequest.id,
-          agentId: deviceAgentRequest.agentId,
-          kind: deviceAgentRequest.kind,
-          args: deviceAgentRequest.args,
-        }),
-    ),
-});
+const decodeWaitingRequests = Schema.decodeUnknownEffect(Schema.Array(WaitingRequestSchema));
 
 const writeAnswer = SqlSchema.findAll({
   Request: Schema.Struct({
@@ -1160,11 +1149,24 @@ export function deviceAgentRequestsWaiting(
 }
 
 export function claimDeviceAgentRequest(
-  userId: string,
-  deviceId: string,
+  db: ScopedDatabase,
   id: string,
 ): DeviceAgentEffect<Option.Option<DeviceAgentWaitingRequest>> {
-  return Effect.flatMap(DateTime.nowAsDate, (now) => claimRequest({ userId, deviceId, id, now }));
+  return Effect.gen(function* () {
+    const claimed = yield* db
+      .updateDeviceRequests(
+        { claimedAt: yield* DateTime.nowAsDate },
+        and(eq(deviceAgentRequest.id, id), REQUEST_WAITING),
+      )
+      .returning({
+        id: deviceAgentRequest.id,
+        agentId: deviceAgentRequest.agentId,
+        kind: deviceAgentRequest.kind,
+        args: deviceAgentRequest.args,
+      });
+
+    return Arr.head(yield* decodeWaitingRequests(claimed));
+  });
 }
 
 export function answerDeviceAgentRequest(

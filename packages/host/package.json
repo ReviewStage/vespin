@@ -56,6 +56,8 @@
     "./local-database": "./src/local-database.js",
     "./local-queues": "./src/local-queues.js",
     "./local-rows": "./src/local-rows.js",
+    "./local-sqlite": "./src/local-sqlite.js",
+    "./testing/previous-store": "./src/testing/previous-store.js",
     "./task-list-following": "./src/task-list-following.js",
     "./task-list-row-readers": "./src/task-list-row-readers.js",
     "./open-task-count": "./src/open-task-count.js",

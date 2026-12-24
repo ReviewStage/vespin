@@ -1,6 +1,6 @@
 import { it } from "@effect/vitest";
+import { Database } from "@repo/database/core/query";
 import { getTestDB } from "@repo/database/testing";
-import { Viewer } from "@repo/wire";
 import { Duration, Effect, Option, Queue } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -33,21 +33,22 @@ it.layer(getTestDB())("a message delivered in process", (it) => {
   );
 
   it.effect(
-    "comes again with its count and its System viewer after a failure, until it is no longer kept",
+    "comes again with its count and its system handle after a failure, until it is no longer kept",
     () =>
       Effect.gen(function* () {
         const counts: number[] = [];
-        const viewers: Viewer[] = [];
+        const handles: unknown[] = [];
         const now = yield* Effect.clockWith((clock) => clock.currentTimeMillis);
 
         yield* deliveredInProcess({
           job: "test-job",
-          consume: (count, viewer) => {
-            counts.push(count);
-            viewers.push(viewer);
+          consume: (count) =>
+            Effect.flatMap(Database, (db) => {
+              counts.push(count);
+              handles.push(db);
 
-            return Effect.fail("not yet");
-          },
+              return Effect.fail("not yet");
+            }),
           delay: Duration.seconds(5),
           until: now + Duration.toMillis(Duration.seconds(25)),
           again: Duration.seconds(10),
@@ -63,8 +64,8 @@ it.layer(getTestDB())("a message delivered in process", (it) => {
         yield* TestClock.adjust(Duration.minutes(1));
         expect(counts).toEqual([1, 2]);
 
-        const system = Viewer.cases.System.make({ job: "test-job" });
-        expect(viewers).toEqual([system, system]);
+        const system = expect.objectContaining({ job: "test-job" });
+        expect(handles).toEqual([system, system]);
       }),
   );
 });

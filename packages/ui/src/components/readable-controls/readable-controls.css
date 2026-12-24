@@ -12,8 +12,8 @@
       .ui-choice-label,
       .ui-choice-detail,
       .ui-checkbox-words,
-      .ui-field-words,
-      .ui-field-optional
+      .ui-fld__label,
+      .ui-fld__optional
     ) {
     -webkit-user-select: text;
     user-select: text;
