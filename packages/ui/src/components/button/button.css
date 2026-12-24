@@ -293,12 +293,9 @@
       opacity var(--ui-duration-quick) var(--ui-motion-exit);
   }
 
-  @media (prefers-reduced-motion: no-preference) {
-    .ui-button[data-icon-only="true"]:active:not(:disabled, [aria-disabled="true"])
-      .ui-button-face {
-      transform: scale(0.92);
-      transition: transform var(--ui-duration-exit) var(--ui-motion-exit);
-    }
+  .ui-button[data-icon-only="true"]:active:not(:disabled, [aria-disabled="true"]) .ui-button-face {
+    transform: scale(var(--ui-press-dip, 1));
+    transition: transform var(--ui-duration-exit) var(--ui-motion-exit);
   }
 
   .ui-button[data-icon-only="true"][aria-busy="true"] > .ui-button-ring {

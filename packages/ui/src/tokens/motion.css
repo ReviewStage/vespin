@@ -1,6 +1,7 @@
 :root {
   --ui-loop-motion: running;
   --ui-scroll-glide: smooth;
+  --ui-press-dip: 0.92;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -13,5 +14,6 @@
     --ui-duration-showcase: 1ms;
     --ui-loop-motion: paused;
     --ui-scroll-glide: auto;
+    --ui-press-dip: 1;
   }
 }
