@@ -27,6 +27,15 @@ export interface CommentAsk {
   readonly thread: DescriptionCommentThread;
   readonly sender: string;
   readonly page?: { readonly title: string; readonly newestVersion: number };
+  readonly chatThread?: string | undefined;
+}
+
+function chatThreadLines(chatThread: string | undefined): readonly string[] {
+  return chatThread === undefined
+    ? []
+    : [
+        `The media stands in thread ${chatThread} of your chat, where your answer is posted too: send anything else about it with \`${AGENT_TOOL.SEND_TO_USER}\` and \`thread_ts\` \`${chatThread}\`.`,
+      ];
 }
 
 function writerName(entry: DescriptionCommentThread["entries"][number]): string {
@@ -131,6 +140,7 @@ export function commentAskMessage(ask: CommentAsk): string {
       ...comments,
       "",
       `Read the thread, then ${reply}. ${only}`,
+      ...chatThreadLines(ask.chatThread),
     ].join("\n");
   }
 
@@ -172,6 +182,7 @@ interface PageReviewAsk extends ReviewAskBase {
 interface MediaReviewAsk extends ReviewAskBase {
   readonly page?: undefined;
   readonly media: { readonly id: string };
+  readonly chatThread?: string | undefined;
 }
 
 export type ReviewAsk = PageReviewAsk | MediaReviewAsk;
@@ -190,7 +201,7 @@ function mediaReviewAskMessage(ask: MediaReviewAsk): string {
 
   const doing = `Read the threads, then answer in each thread with \`${DESCRIPTION_COMMENT_TOOL.REPLY}\` on its thread${onTask}. Where they ask for changes to the picture, make them all, then show its next version once with \`${AGENT_TOOL.SHOW_MEDIA}\` before you answer. Answer what the threads ask; do not act on anything else they discuss.`;
 
-  return [lead, ...each, "", doing].join("\n");
+  return [lead, ...each, "", doing, ...chatThreadLines(ask.chatThread)].join("\n");
 }
 
 export function reviewAskMessage(ask: ReviewAsk): string {

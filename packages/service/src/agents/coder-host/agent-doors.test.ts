@@ -14,7 +14,10 @@ import {
   readDescriptionCommentThreads,
   startDescriptionCommentThread,
 } from "@repo/database/models/description-comments";
-import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
+import {
+  queryManagerChat,
+  writeManagerChatMessage,
+} from "@repo/database/models/manager-chat-messages";
 import { startMediaCommentThread } from "@repo/database/models/media-comments";
 import { createTask, readTask, saveDescriptionText } from "@repo/database/models/task-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
@@ -37,6 +40,7 @@ import {
 } from "@repo/features/description-comment-wire";
 import { inboxAttachmentAddress } from "@repo/features/inbox-attachment-link";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import { PICTURE_TYPE } from "@repo/features/picture-wire";
 import { mediaCommentReplyOf } from "@repo/features/transcript-lines";
@@ -337,7 +341,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
   );
 
   it.effect(
-    "replying to a media comment on a Manager mirrors a Manager chat message linking the comment thread",
+    "replying to a media comment on a Manager mirrors a message linking the comment thread into the chat thread its picture stands in",
     () =>
       Effect.gen(function* () {
         const userId = yield* openGithubUser();
@@ -363,6 +367,30 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
             },
           ),
         ).id;
+
+        const say = (id: string, inReplyTo: string | null, pictureId?: string) =>
+          writeManagerChatMessage(userId, {
+            agentId: manager.id,
+            id,
+            clientKey: randomUUID(),
+            authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+            authorUserId: null,
+            authorName: "Release manager",
+            text: "The mockup",
+            attachments:
+              pictureId === undefined
+                ? []
+                : [{ id: pictureId, mediaType: CONVERSATION_MEDIA_TYPE.PNG }],
+            inReplyTo,
+            broadcast: false,
+            turnId: null,
+            lineId: null,
+            now: new Date(0),
+          });
+
+        yield* say("a1b2c3d4", null);
+        yield* say("0f0f0f0f", "a1b2c3d4", mediaId);
+        yield* say("1e1e1e1e", null, mediaId);
 
         const started = yield* startMediaCommentThread(
           { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId },
@@ -399,6 +427,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
         );
 
         assert.ok(mirrored);
+        assert.equal(mirrored.threadRoot, "a1b2c3d4");
         assert.deepEqual(mediaCommentReplyOf(mirrored.text), {
           line: {
             channel: MESSAGE_CHANNEL.COMMENT,

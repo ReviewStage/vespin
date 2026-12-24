@@ -7,6 +7,7 @@ import {
   readVisibleAgent,
 } from "@repo/database/models/agent-store";
 import { readCommentThreadHolder } from "@repo/database/models/comment-threads";
+import { readPictureChatThread } from "@repo/database/models/manager-chat-messages";
 import { readTaskHeader } from "@repo/database/models/task-store";
 import type { StoreWriter } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -61,7 +62,7 @@ import {
   recordDescriptionEdit,
 } from "./description-edit.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
-import { turnThreadOf, writeManagerSaid } from "./manager-chat-row.js";
+import { writeManagerSaid } from "./manager-chat-row.js";
 import {
   openPullRequest,
   PULL_REQUEST_UNAVAILABLE,
@@ -369,7 +370,10 @@ export function runAgentComment(
           if (place === undefined) return;
           const step = yield* workspaceStepOf(admitted.caller, workspaceId);
           const href = linkOf(place, step);
-          const inReplyTo = yield* turnThreadOf(manager);
+
+          const inReplyTo = Option.getOrUndefined(
+            yield* readPictureChatThread(admitted.caller, manager.id, mediaId),
+          );
 
           yield* writeManagerSaid(manager, {
             clientKey: `comment-reply:${randomUUID()}`,

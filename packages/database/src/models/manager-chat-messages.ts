@@ -288,6 +288,27 @@ const findMessages = SqlSchema.findAll({
     }),
 });
 
+const findPictureThread = SqlSchema.findOneOption({
+  Request: Schema.Struct({ ...ChatKeySchema.fields, pictureId: Schema.String }),
+  Result: Schema.Struct({ thread: Schema.String }),
+  execute: ({ userId, agentId, pictureId }) =>
+    Database.use((db) =>
+      db
+        .select({ thread: sql<string>`coalesce(${chatColumns.threadRoot}, ${chatColumns.id})` })
+        .from(inboxMessage)
+        .innerJoin(agentTable, eq(agentTable.id, chatColumns.agentId))
+        .where(
+          ofReachedChat(
+            userId,
+            agentId,
+            sql`${chatColumns.attachments} @> ${JSON.stringify([{ id: pictureId }])}::jsonb`,
+          ),
+        )
+        .orderBy(asc(chatColumns.seq))
+        .limit(1),
+    ),
+});
+
 function keptAttachment(attachment: ManagerChatAttachment): ManagerChatAttachment {
   if ("url" in attachment) return { ...attachment, name: wellFormedText(attachment.name) };
   const { name, caption, ...rest } = attachment;
@@ -1149,6 +1170,17 @@ export function editManagerSaid(edit: ManagerSaidEditWrite): AgentStoreEffect<Ma
         return saidRefusalOf(yield* findSaidStanding({ agentId: managerId, id: messageId }));
       }),
     ),
+  );
+}
+
+export function readPictureChatThread(
+  userId: string,
+  agentId: string,
+  pictureId: string,
+): AgentStoreEffect<Option.Option<string>> {
+  return Effect.map(
+    findPictureThread({ userId, agentId, pictureId }),
+    Option.map(({ thread }) => thread),
   );
 }
 
