@@ -147,8 +147,11 @@ import {
   type WireRecord,
   wireUuidSchema,
 } from "../core.js";
+import { deploymentOrigin } from "../deployment-origin.js";
+import type { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
 import { ownAgentWorkspace } from "../github/workspace-repository.js";
+import { afterResponse } from "../http/after-response.js";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { logStoreFailure, logStoreFailureAmong } from "../http/store-failure.js";
 import {
@@ -157,6 +160,7 @@ import {
   type OfferedModel,
   validateModelChoice,
 } from "../providers/model-catalog.js";
+import { pushedManagerSlackApp } from "../slack/slack-manager-app-procedures.js";
 import type { BlobStoreFailure } from "../storage/blob-store.js";
 import { taskChangeAsked, taskChangeSettled, taskChangeWritten } from "../tasks/task-change.js";
 import { followerReadingsOf } from "../tasks/task-following.js";
@@ -3410,7 +3414,7 @@ export function runUnarchiveAgent(
 export function runUpdateAgent(
   call: AgentCall,
   input: UnparsedWireValue,
-): Effect.Effect<WireRecord, never, AgentToolServices> {
+): Effect.Effect<WireRecord, never, AgentToolServices | HostedEnvironment> {
   const asked = readUpdateAsked(input);
 
   if (Result.isFailure(asked)) {
@@ -3507,6 +3511,16 @@ export function runUpdateAgent(
 
       if (Option.isNone(written)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
       const { agent } = written.value;
+      const origin = deploymentOrigin();
+
+      if (title !== undefined && agent.kind === AGENT_KIND.MANAGER && origin !== undefined) {
+        const previousTitle = found.success.agent.title;
+
+        yield* afterResponse(
+          "a Manager's Slack app push",
+          pushedManagerSlackApp(member, agent, previousTitle, origin),
+        );
+      }
 
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,

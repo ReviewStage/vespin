@@ -210,6 +210,7 @@ const listedSummaries = /* @__PURE__ */ Effect.fnUntraced(function* (
 function managerSlackAppPushed(
   userId: string,
   changed: Option.Option<AgentCommitted>,
+  previousTitle: string | null,
   request: Request,
 ) {
   const agent = Option.getOrUndefined(changed)?.agent;
@@ -218,7 +219,7 @@ function managerSlackAppPushed(
 
   return afterResponse(
     "a Manager's Slack app push",
-    pushedManagerSlackApp(userId, agent, new URL(request.url).origin),
+    pushedManagerSlackApp(userId, agent, previousTitle, new URL(request.url).origin),
   );
 }
 
@@ -656,7 +657,7 @@ const changeProcedure = (deps: AgentsProcedureDeps) =>
     if ("title" in body) {
       const changed = yield* hostedChange(changedAgent(userId, agent, { title: body.title }));
 
-      yield* managerSlackAppPushed(userId, changed, context.request);
+      yield* managerSlackAppPushed(userId, changed, agent.title, context.request);
 
       return yield* committedAgent(userId, changed);
     }
@@ -713,7 +714,7 @@ const changeProcedure = (deps: AgentsProcedureDeps) =>
       const { face } = body;
       const changed = yield* hostedChange(changedAgent(userId, agent, { face }));
 
-      yield* managerSlackAppPushed(userId, changed, context.request);
+      yield* managerSlackAppPushed(userId, changed, agent.title, context.request);
 
       return yield* committedAgent(userId, changed);
     }
