@@ -115,6 +115,8 @@ const FAILED_EXIT_CODE = 1;
 
 const CALL_FAILED = "The call failed.";
 
+const OFFLOADED_NOTES = /(?:\n\[Resource offloaded to file:\/\/[^\n]*\])+$/;
+
 const readNotification = Schema.decodeUnknownOption(
   Schema.Struct({
     method: Schema.Literal(GEMINI_SESSION_UPDATE),
@@ -358,7 +360,7 @@ function settlementOf(stored: StoredCall, call: ToolCall, failed: boolean): Tool
       {
         workspaceTool: true,
         name: stored.workspaceTool,
-        text: workspaceAnswerText(contentBlocks(call)),
+        text: workspaceAnswerText(contentBlocks(call)).replace(OFFLOADED_NOTES, ""),
       },
       failed,
     );

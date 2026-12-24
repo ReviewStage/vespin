@@ -25,6 +25,7 @@ import {
   Struct,
 } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { withFiledAnswers } from "./agy-answers.js";
 import { writeAgyContext } from "./agy-context.js";
 import { agyInstallScript } from "./agy-install.js";
 import {
@@ -408,6 +409,7 @@ const IDLE: LaunchState = { kind: LAUNCH_STATE.IDLE, warm: false };
 
 interface Seen {
   readonly context: LaunchContext<GeminiConfig>;
+  readonly home: string;
   readonly signals: Queue.Queue<Signal>;
   readonly approvals: Approvals;
   readonly rules: PermissionRules;
@@ -662,7 +664,12 @@ function takeNotification(seen: Seen, method: string, message: Schema.Json): Eff
   return Effect.gen(function* () {
     if (seen.heard !== undefined)
       hear(seen.heard, notification.params.update, yield* monotonicMillis);
-    yield* seen.context.sink.emit(notification);
+    const { sessionId, update: told } = notification.params;
+
+    yield* seen.context.sink.emit({
+      ...notification,
+      params: { sessionId, update: yield* withFiledAnswers(seen.home, told) },
+    });
   });
 }
 
@@ -1450,6 +1457,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
 
   const seen: Seen = {
     context,
+    home,
     signals,
     approvals,
     rules: {
