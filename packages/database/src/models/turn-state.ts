@@ -703,7 +703,6 @@ const holdQueued = SqlSchema.findAll({
         .set({
           waitsUntil: row.until,
           waitsOnCap: row.onCap,
-          waitsOnDevice: false,
           leaseUntil: new Date(row.until.getTime() + row.pickupWithinMs),
         })
         .where(

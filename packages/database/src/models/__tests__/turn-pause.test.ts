@@ -11,6 +11,7 @@ import { readAgent } from "../agent-store.js";
 import {
   carryTurn,
   hasOpenTurn,
+  holdQueuedTurns,
   releaseConversationWaitedTurns,
   releaseTurnFromDevice,
   releaseWaitedTurn,
@@ -188,6 +189,20 @@ it.layer(getTestDB())("a paused turn", (it) => {
       expect(yield* standingOf(turnId)).toEqual({
         ...going(TURN_STATUS.QUEUED),
         waitsUntil: RESET,
+      });
+    }),
+  );
+
+  it.effect("a turn waiting for its device still waits for it once a plan limit holds it too", () =>
+    Effect.gen(function* () {
+      const target = yield* openTarget;
+      const turnId = yield* turnIn(target, TURN_STATUS.QUEUED, { waitsOnDevice: true });
+
+      expect(yield* holdQueuedTurns(target, RESET, PICKUP_MS, true)).toEqual([turnId]);
+      expect(yield* standingOf(turnId)).toEqual({
+        status: TURN_STATUS.QUEUED,
+        waitsUntil: RESET,
+        waitsOnDevice: true,
       });
     }),
   );
