@@ -34,17 +34,7 @@ function routedLifecycle(cloud: MachineLifecycle, mac: DeviceMachineService): Ma
     wrote: (handle, text) => of(handle.machine).wrote(handle, text),
     runnerExit: (handle, within) => of(handle.machine).runnerExit(handle, within),
     kill: (handle) => of(handle.machine).kill(handle),
-    readFile: (session, path, bound) =>
-      bySession(session, (machine) => machine.readFile(session, path, bound)),
-    checkoutPath: (session) => bySession(session, (machine) => machine.checkoutPath(session)),
-    writeFile: (session, file) => bySession(session, (machine) => machine.writeFile(session, file)),
-    diffCheckout: (session, range) =>
-      bySession(session, (machine) => machine.diffCheckout(session, range)),
-    renderRecordingGif: (session, options) =>
-      bySession(session, (machine) => machine.renderRecordingGif(session, options)),
-    renderComparison: (session, options) =>
-      bySession(session, (machine) => machine.renderComparison(session, options)),
-    selfUpload: (session) => bySession(session, (machine) => machine.selfUpload(session)),
+    onSession: (session) => bySession(session, (machine) => machine.onSession(session)),
   };
 }
 

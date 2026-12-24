@@ -1106,179 +1106,183 @@ function lifecycleOver(
 
     kill: (handle) => api.kill(handle, handle.command),
 
-    readFile: (session, path, bound) =>
-      Effect.flatMap(runningSession(session), (running) => api.readFile(running, path, bound + 1)),
-
-    checkoutPath: () => Effect.succeed(CODER.CHECKOUT_PATH),
-
-    writeFile: (session, file) =>
-      Effect.gen(function* () {
-        const running = yield* runningSession(session);
-        const path = `${ATTACHMENT_DIRECTORY}/${file.name}`;
-
-        const missed = yield* fetchedStagedFiles(
-          running,
-          [{ path, contents: file.contents, mode: ATTACHMENT_FILE_MODE }],
-          ATTACHMENT_DIRECTORY,
-          true,
-        ).pipe(
-          Effect.catchTag("BlobStoreFailure", (failure) =>
-            Effect.andThen(
-              isBlobStoreUnconfigured(failure) ? Effect.void : logBlobStoreFailure(failure),
-              Effect.succeed([path]),
-            ),
+    onSession: (session) =>
+      Effect.succeed({
+        readFile: (path, bound) =>
+          Effect.flatMap(runningSession(session), (running) =>
+            api.readFile(running, path, bound + 1),
           ),
-        );
 
-        if (missed.length > 0) {
-          yield* agentFilesWritten(api, running, ATTACHMENT_DIRECTORY, ATTACHMENT_FILE_MODE, [
-            { path: file.name, contents: file.contents },
-          ]);
-        }
+        checkoutPath: Effect.succeed(CODER.CHECKOUT_PATH),
 
-        return path;
-      }),
+        writeFile: (file) =>
+          Effect.gen(function* () {
+            const running = yield* runningSession(session);
+            const path = `${ATTACHMENT_DIRECTORY}/${file.name}`;
 
-    diffCheckout: (session, range) =>
-      diffCheckout(api, { sessionId: session, range }).pipe(
-        Effect.provideService(SandboxRegistry, Context.get(context, SandboxRegistry)),
-      ),
-
-    renderRecordingGif: (session, options) =>
-      Effect.flatMap(runningSession(session), (running) =>
-        Effect.gen(function* () {
-          const safeExt = options.extension.replace(/[^a-z0-9]/giu, "") || "webm";
-          const tempPath = `/tmp/vespin-gif-${crypto.randomUUID()}.${safeExt}`;
-
-          return yield* Effect.gen(function* () {
-            yield* stagedToTemp(running, [
-              { path: tempPath, contents: options.bytes, mode: ATTACHMENT_FILE_MODE },
-            ]);
-            const run = yield* api.run(running, burnRecordingGifAsk(tempPath, options.marks));
-
-            return burnedGifOf(run);
-          }).pipe(
-            Effect.ensuring(
-              api.run(running, { command: "rm", args: ["-f", tempPath] }).pipe(Effect.ignore),
-            ),
-          );
-        }),
-      ),
-
-    renderComparison: (session, options) =>
-      Effect.flatMap(runningSession(session), (running) =>
-        Effect.gen(function* () {
-          const id = crypto.randomUUID();
-          const beforeExt = options.beforeExtension.replace(/[^a-z0-9]/giu, "") || "webm";
-          const afterExt = options.afterExtension.replace(/[^a-z0-9]/giu, "") || "webm";
-          const beforePath = `/tmp/vespin-cmp-before-${id}.${beforeExt}`;
-          const afterPath = `/tmp/vespin-cmp-after-${id}.${afterExt}`;
-          const outPath = `/tmp/vespin-cmp-out-${id}.mp4`;
-          const previewPath = `/tmp/vespin-cmp-preview-${id}.gif`;
-
-          return yield* Effect.gen(function* () {
-            yield* stagedToTemp(running, [
-              { path: beforePath, contents: options.beforeBytes, mode: ATTACHMENT_FILE_MODE },
-              { path: afterPath, contents: options.afterBytes, mode: ATTACHMENT_FILE_MODE },
-            ]);
-
-            const sizes = burnedComparisonSizesOf(
-              yield* api.run(
-                running,
-                burnComparisonAsk(
-                  beforePath,
-                  afterPath,
-                  {
-                    beforeMarks: options.beforeMarks,
-                    afterMarks: options.afterMarks,
-                    beforeLabel: options.beforeLabel,
-                    afterLabel: options.afterLabel,
-                  },
-                  outPath,
-                  previewPath,
+            const missed = yield* fetchedStagedFiles(
+              running,
+              [{ path, contents: file.contents, mode: ATTACHMENT_FILE_MODE }],
+              ATTACHMENT_DIRECTORY,
+              true,
+            ).pipe(
+              Effect.catchTag("BlobStoreFailure", (failure) =>
+                Effect.andThen(
+                  isBlobStoreUnconfigured(failure) ? Effect.void : logBlobStoreFailure(failure),
+                  Effect.succeed([path]),
                 ),
               ),
             );
 
-            if (sizes === undefined) return undefined;
-            const video = yield* api.readFile(running, outPath, MAX_MEDIA_FILE_BYTES + 1);
+            if (missed.length > 0) {
+              yield* agentFilesWritten(api, running, ATTACHMENT_DIRECTORY, ATTACHMENT_FILE_MODE, [
+                { path: file.name, contents: file.contents },
+              ]);
+            }
 
-            if (video?.byteLength !== sizes.video || !streamableMp4(video)) return undefined;
+            return path;
+          }),
 
-            const preview =
-              sizes.preview === 0
-                ? undefined
-                : validBurnedGifBytes(
-                    yield* api
-                      .readFile(running, previewPath, BURN_LAYOUT.GIF_MAX_BYTES + 1)
-                      .pipe(Effect.orElseSucceed(() => undefined)),
-                    BURN_LAYOUT.GIF_MAX_BYTES,
-                    sizes.preview,
-                  );
+        diffCheckout: (range) =>
+          diffCheckout(api, { sessionId: session, range }).pipe(
+            Effect.provideService(SandboxRegistry, Context.get(context, SandboxRegistry)),
+          ),
 
-            return { video, preview };
-          }).pipe(
-            Effect.ensuring(
-              api
-                .run(running, {
-                  command: "rm",
-                  args: ["-f", beforePath, afterPath, outPath, previewPath],
-                })
-                .pipe(Effect.ignore),
-            ),
-          );
-        }),
-      ),
+        renderRecordingGif: (options) =>
+          Effect.flatMap(runningSession(session), (running) =>
+            Effect.gen(function* () {
+              const safeExt = options.extension.replace(/[^a-z0-9]/giu, "") || "webm";
+              const tempPath = `/tmp/vespin-gif-${crypto.randomUUID()}.${safeExt}`;
 
-    selfUpload: (session) =>
-      Effect.succeed({
-        probe: (path, headBytes) =>
-          Effect.flatMap(runningSession(session), (running) =>
-            Effect.map(api.run(running, probeFileAsk(path, headBytes)), fileProbeOf),
-          ),
-        upload: (path, upload) =>
-          Effect.flatMap(runningSession(session), (running) =>
-            Effect.asVoid(api.run(running, uploadFileAsk(path, upload))),
-          ),
-        uploadPhoneCopy: (path, kind, upload) =>
-          Effect.flatMap(runningSession(session), (running) =>
-            Effect.map(
-              api.run(
-                running,
-                kind === PHONE_COPY.VIDEO
-                  ? phoneVideoUploadAsk(path, upload)
-                  : phoneAudioUploadAsk(path, upload),
-              ),
-              copyUploaded,
-            ),
-          ),
-        uploadBurnedVideo: (path, marks, upload) =>
-          Effect.flatMap(runningSession(session), (running) =>
-            Effect.map(
-              api.run(running, burnRecordingMp4UploadAsk(path, marks, upload)),
-              copyUploaded,
-            ),
-          ),
-        uploadBurnedComparisonVideo: (options, upload) =>
-          Effect.flatMap(runningSession(session), (running) =>
-            Effect.map(
-              api.run(
-                running,
-                burnComparisonMp4UploadAsk(
-                  options.beforePath,
-                  options.afterPath,
-                  {
-                    beforeMarks: options.beforeMarks,
-                    afterMarks: options.afterMarks,
-                    beforeLabel: options.beforeLabel,
-                    afterLabel: options.afterLabel,
-                  },
-                  upload,
+              return yield* Effect.gen(function* () {
+                yield* stagedToTemp(running, [
+                  { path: tempPath, contents: options.bytes, mode: ATTACHMENT_FILE_MODE },
+                ]);
+                const run = yield* api.run(running, burnRecordingGifAsk(tempPath, options.marks));
+
+                return burnedGifOf(run);
+              }).pipe(
+                Effect.ensuring(
+                  api.run(running, { command: "rm", args: ["-f", tempPath] }).pipe(Effect.ignore),
                 ),
-              ),
-              copyUploaded,
-            ),
+              );
+            }),
           ),
+
+        renderComparison: (options) =>
+          Effect.flatMap(runningSession(session), (running) =>
+            Effect.gen(function* () {
+              const id = crypto.randomUUID();
+              const beforeExt = options.beforeExtension.replace(/[^a-z0-9]/giu, "") || "webm";
+              const afterExt = options.afterExtension.replace(/[^a-z0-9]/giu, "") || "webm";
+              const beforePath = `/tmp/vespin-cmp-before-${id}.${beforeExt}`;
+              const afterPath = `/tmp/vespin-cmp-after-${id}.${afterExt}`;
+              const outPath = `/tmp/vespin-cmp-out-${id}.mp4`;
+              const previewPath = `/tmp/vespin-cmp-preview-${id}.gif`;
+
+              return yield* Effect.gen(function* () {
+                yield* stagedToTemp(running, [
+                  { path: beforePath, contents: options.beforeBytes, mode: ATTACHMENT_FILE_MODE },
+                  { path: afterPath, contents: options.afterBytes, mode: ATTACHMENT_FILE_MODE },
+                ]);
+
+                const sizes = burnedComparisonSizesOf(
+                  yield* api.run(
+                    running,
+                    burnComparisonAsk(
+                      beforePath,
+                      afterPath,
+                      {
+                        beforeMarks: options.beforeMarks,
+                        afterMarks: options.afterMarks,
+                        beforeLabel: options.beforeLabel,
+                        afterLabel: options.afterLabel,
+                      },
+                      outPath,
+                      previewPath,
+                    ),
+                  ),
+                );
+
+                if (sizes === undefined) return undefined;
+                const video = yield* api.readFile(running, outPath, MAX_MEDIA_FILE_BYTES + 1);
+
+                if (video?.byteLength !== sizes.video || !streamableMp4(video)) return undefined;
+
+                const preview =
+                  sizes.preview === 0
+                    ? undefined
+                    : validBurnedGifBytes(
+                        yield* api
+                          .readFile(running, previewPath, BURN_LAYOUT.GIF_MAX_BYTES + 1)
+                          .pipe(Effect.orElseSucceed(() => undefined)),
+                        BURN_LAYOUT.GIF_MAX_BYTES,
+                        sizes.preview,
+                      );
+
+                return { video, preview };
+              }).pipe(
+                Effect.ensuring(
+                  api
+                    .run(running, {
+                      command: "rm",
+                      args: ["-f", beforePath, afterPath, outPath, previewPath],
+                    })
+                    .pipe(Effect.ignore),
+                ),
+              );
+            }),
+          ),
+
+        selfUpload: Effect.succeed({
+          probe: (path, headBytes) =>
+            Effect.flatMap(runningSession(session), (running) =>
+              Effect.map(api.run(running, probeFileAsk(path, headBytes)), fileProbeOf),
+            ),
+          upload: (path, upload) =>
+            Effect.flatMap(runningSession(session), (running) =>
+              Effect.asVoid(api.run(running, uploadFileAsk(path, upload))),
+            ),
+          uploadPhoneCopy: (path, kind, upload) =>
+            Effect.flatMap(runningSession(session), (running) =>
+              Effect.map(
+                api.run(
+                  running,
+                  kind === PHONE_COPY.VIDEO
+                    ? phoneVideoUploadAsk(path, upload)
+                    : phoneAudioUploadAsk(path, upload),
+                ),
+                copyUploaded,
+              ),
+            ),
+          uploadBurnedVideo: (path, marks, upload) =>
+            Effect.flatMap(runningSession(session), (running) =>
+              Effect.map(
+                api.run(running, burnRecordingMp4UploadAsk(path, marks, upload)),
+                copyUploaded,
+              ),
+            ),
+          uploadBurnedComparisonVideo: (options, upload) =>
+            Effect.flatMap(runningSession(session), (running) =>
+              Effect.map(
+                api.run(
+                  running,
+                  burnComparisonMp4UploadAsk(
+                    options.beforePath,
+                    options.afterPath,
+                    {
+                      beforeMarks: options.beforeMarks,
+                      afterMarks: options.afterMarks,
+                      beforeLabel: options.beforeLabel,
+                      afterLabel: options.afterLabel,
+                    },
+                    upload,
+                  ),
+                ),
+                copyUploaded,
+              ),
+            ),
+        }),
       }),
   };
 }
@@ -2238,21 +2242,7 @@ export function sandboxLifecycle(
 
     kill: (handle) => at(handle.session, (on) => on.kill(handle)),
 
-    readFile: (session, path, bound) => at(session, (on) => on.readFile(session, path, bound)),
-
-    checkoutPath: () => Effect.succeed(CODER.CHECKOUT_PATH),
-
-    writeFile: (session, file) => at(session, (on) => on.writeFile(session, file)),
-
-    diffCheckout: (session, range) => at(session, (on) => on.diffCheckout(session, range)),
-
-    renderRecordingGif: (session, options) =>
-      at(session, (on) => on.renderRecordingGif(session, options)),
-
-    renderComparison: (session, options) =>
-      at(session, (on) => on.renderComparison(session, options)),
-
-    selfUpload: (session) => at(session, (on) => on.selfUpload(session)),
+    onSession: (session) => at(session, (on) => on.onSession(session)),
   };
 }
 
