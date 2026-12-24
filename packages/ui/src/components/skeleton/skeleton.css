@@ -34,7 +34,8 @@
   }
 
   .ui-skeleton-region {
-    animation: ui-skeleton-region-in var(--ui-duration-fast) ease var(--ui-skeleton-delay) backwards;
+    animation: ui-skeleton-region-in var(--ui-duration-fast) var(--ui-motion-exit)
+      var(--ui-skeleton-delay) backwards;
   }
 
   @keyframes ui-skeleton-region-in {
