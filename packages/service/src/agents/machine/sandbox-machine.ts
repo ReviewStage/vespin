@@ -1808,8 +1808,9 @@ function machineOver(
         Effect.gen(function* () {
           const sandboxName = yield* settledSandboxName(ask.session, ask.agent.id);
           yield* recordedSandboxBooting(ask.agent.id, sandboxName);
-          yield* recordedBootStep(ask.agent.id, BOOT_STEP.SANDBOX);
           const agent = ask.agent;
+
+          if (!runsOnHostVm(agent)) yield* recordedBootStep(agent.id, BOOT_STEP.SANDBOX);
 
           const identifying = yield* Effect.forkChild(
             Effect.exit(

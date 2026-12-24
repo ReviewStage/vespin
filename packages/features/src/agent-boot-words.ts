@@ -33,6 +33,8 @@ export function bootStartingWords(
   host: string | undefined,
   step: BootStep | undefined,
 ): string {
+  if (step === BOOT_STEP.IMAGE) return STEP_WORDS[step];
+
   if (machine === AGENT_MACHINE.VERCEL) {
     return step === undefined ? BOOT_WORDS.PREPARING : STEP_WORDS[step];
   }

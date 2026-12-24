@@ -80,7 +80,13 @@ function startingSaid(
 ): StartingSaid {
   const words = bootStartingWords(machine, host?.name, step);
 
-  if (machine === AGENT_MACHINE.VERCEL || host?.deviceId === undefined) return { words };
+  if (
+    machine === AGENT_MACHINE.VERCEL ||
+    step === BOOT_STEP.IMAGE ||
+    host?.deviceId === undefined
+  ) {
+    return { words };
+  }
 
   return {
     words: BOOT_WORDS.STARTING_ON_BEFORE,
