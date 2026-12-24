@@ -130,6 +130,8 @@ private let playbackGap: CGFloat = 8
 
 private let playbackTimeSize: CGFloat = 12
 
+private let videoNameMost = 60
+
 private let normalSpeed: Float = 1
 
 private let playbackSpeeds: [Float] = [0.5, normalSpeed, 1.25, 1.5, 2]
@@ -195,6 +197,21 @@ private let videoHeadersKey = "AVURLAssetHTTPHeaderFieldsKey"
 private let emojiMarkEdgeWidth: CGFloat = 0.5
 
 private let emojiMarkScale: CGFloat = 0.62
+
+private func downloadedVideo(_ entry: PictureEntry) async throws -> URL {
+  var request = URLRequest(url: entry.source)
+  for (field, value) in entry.headers { request.setValue(value, forHTTPHeaderField: field) }
+  let (downloaded, response) = try await URLSession.shared.download(for: request)
+  guard let answer = response as? HTTPURLResponse, (200..<300).contains(answer.statusCode) else {
+    throw URLError(.badServerResponse)
+  }
+  let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  let title = entry.title.replacingOccurrences(of: "/", with: "-").prefix(videoNameMost)
+  let file = folder.appending(path: "\(title.isEmpty ? "Video" : title).mp4")
+  try FileManager.default.moveItem(at: downloaded, to: file)
+  return file
+}
 
 private func hexColor(_ hex: String) -> UIColor {
   let digits = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
@@ -1278,6 +1295,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   private let bottomBar = PassThroughStack()
   private lazy var playback = PlaybackBar { [weak self] in self?.restLater() }
   private var rest: Task<Void, Never>?
+  private var sharing: Task<Void, Never>?
   private var scrubber: PictureScrubber?
   private var scrubberHeightConstraint: NSLayoutConstraint?
   private var bottomBarBottomConstraint: NSLayoutConstraint?
@@ -1354,6 +1372,11 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     if let at = shown?.index { name(at) }
   }
 
+  override func viewWillDisappear(_ animated: Bool) {
+    super.viewWillDisappear(animated)
+    sharing?.cancel()
+  }
+
   private func placeTopBar() {
     topBar.translatesAutoresizingMaskIntoConstraints = false
     view.addSubview(topBar)
@@ -1413,6 +1436,8 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
       constant: isCompactVertical ? topBarCompactTopInset : topBarTopInset
     )
     topBarTopConstraint = top
+    let centered = titlePill.centerXAnchor.constraint(equalTo: topBar.centerXAnchor)
+    centered.priority = .defaultLow
 
     NSLayoutConstraint.activate([
       top,
@@ -1435,7 +1460,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
       more.widthAnchor.constraint(equalToConstant: topBarButtonSize),
       more.heightAnchor.constraint(equalToConstant: topBarButtonSize),
 
-      titlePill.centerXAnchor.constraint(equalTo: topBar.centerXAnchor),
+      centered,
       titlePill.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
       titlePill.topAnchor.constraint(greaterThanOrEqualTo: topBar.topAnchor),
       titlePill.bottomAnchor.constraint(lessThanOrEqualTo: topBar.bottomAnchor),
@@ -1571,7 +1596,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     titlePill.isHidden = entry.title.isEmpty && subtitle == nil
     captionLabel.text = entry.caption
     captionBox.isHidden = entry.caption == nil || barsHidden
-    shareButton?.isHidden = entry.kind == .video && !entry.source.isFileURL
+    sharing?.cancel()
     follow((shown as? VideoPage)?.player)
   }
 
@@ -1726,9 +1751,47 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
 
   private func share() {
     guard let page = shown else { return }
-    let item: Any = page.entry.source.isFileURL ? page.entry.source : (page.image as Any)
+    let entry = page.entry
+    if entry.source.isFileURL {
+      present(sharing: entry.source)
+    } else if entry.kind == .video {
+      shareDownloaded(entry)
+    } else if let image = page.image {
+      present(sharing: image)
+    }
+  }
+
+  private func shareDownloaded(_ entry: PictureEntry) {
+    showDownloading(true)
+    sharing = Task { [weak self] in
+      let result: Result<URL, any Error>
+      do { result = .success(try await downloadedVideo(entry)) } catch { result = .failure(error) }
+      let file = try? result.get()
+      let discard = { if let file { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) } }
+      self?.showDownloading(false)
+      guard let self, !Task.isCancelled else { return discard() }
+      guard let file else { return self.showDownloadFailure() }
+      self.present(sharing: file, onFinish: discard)
+    }
+  }
+
+  private func showDownloading(_ downloading: Bool) {
+    shareButton?.configuration?.showsActivityIndicator = downloading
+    shareButton?.isEnabled = !downloading
+  }
+
+  private func showDownloadFailure() {
+    let alert = UIAlertController(title: "Could not download the video. Try again.", message: nil, preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: "OK", style: .default))
+    present(alert, animated: true)
+  }
+
+  private func present(sharing item: Any, onFinish: @escaping () -> Void = {}) {
     let sheet = UIActivityViewController(activityItems: [item], applicationActivities: nil)
     sheet.popoverPresentationController?.sourceItem = shareButton
+    sheet.completionWithItemsHandler = { activity, completed, _, _ in
+      if completed || activity == nil { onFinish() }
+    }
     present(sheet, animated: true)
   }
 }

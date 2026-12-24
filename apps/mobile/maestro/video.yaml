@@ -42,6 +42,8 @@ env:
 - assertVisible:
     id: "picture-viewer-mute"
 - assertVisible:
+    id: "picture-viewer-share"
+- assertVisible:
     id: "picture-viewer-more"
 - takeScreenshot: video-full-screen
 - tapOn:
