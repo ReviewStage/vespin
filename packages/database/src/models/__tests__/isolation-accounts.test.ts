@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { describe, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { GITHUB_CONNECT_CLAIM } from "@repo/features/github-connection-wire";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
@@ -742,13 +742,13 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
 
         const before = yield* usageOf;
 
-        assert.equal(yield* claimPlanUsageAsk(other, id, at, new Date(1_000)), false);
+        expect(yield* claimPlanUsageAsk(other, id, at, new Date(1_000))).toBe(false);
         yield* setPlanUsageWindows(other, id, windows, at);
-        assert.deepEqual(yield* usageOf, before);
+        expect(yield* usageOf).toEqual(before);
 
-        assert.equal(yield* claimPlanUsageAsk(owner, id, at, new Date(1_000)), true);
+        expect(yield* claimPlanUsageAsk(owner, id, at, new Date(1_000))).toBe(true);
         yield* setPlanUsageWindows(owner, id, windows, at);
-        assert.deepEqual(yield* usageOf, [[windows, at]]);
+        expect(yield* usageOf).toEqual([[windows, at]]);
       }),
     );
 
@@ -911,7 +911,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
             false,
           );
           yield* removeProviderKey(other, otherWorkspace, ANTHROPIC, CLAUDE_SETUP_TOKEN, second);
-          yield* reorderSubscriptions(other, otherWorkspace, ANTHROPIC, [second, first]);
+          yield* reorderSubscriptions(other, ownerWorkspace, ANTHROPIC, [second, first]);
 
           const othersLock = yield* withProviderKeyLocked(
             other,
