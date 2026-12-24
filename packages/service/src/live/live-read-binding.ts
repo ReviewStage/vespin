@@ -37,11 +37,22 @@ import {
   Option,
   type Schema,
 } from "effect";
-import type { HostedRefusal } from "../http/http-effect.js";
+import {
+  HOSTED_REFUSAL,
+  type HostedRefusal,
+  hostedStoreOrUnavailable,
+} from "../http/http-effect.js";
 import type { WebServices } from "../runtime.js";
 import type { LiveReadName, LiveTopics, SyncMoved } from "../sync/live-query.js";
 import type { LivePage, LivePageBinding } from "./live-pages.js";
-import { admitted, type LiveListScope, type LiveRowScope, lostStatement } from "./live-scope.js";
+import {
+  admitted,
+  type LiveHome,
+  type LiveHomeScope,
+  type LiveListScope,
+  type LiveRowScope,
+  lostStatement,
+} from "./live-scope.js";
 
 export const WithheldHealedAt = Context.Reference<number>("@repo/service/WithheldHealedAt", {
   defaultValue: () => 57_000_000,
@@ -282,8 +293,13 @@ export interface ScopedDeltaBinding<Read extends AnyLiveRead, Reached>
   readonly page?: ScopedPageBinding<Read, Reached>;
 }
 
+interface ScopeByParam<Read extends AnyLiveRead, Scope> {
+  readonly param: keyof Read["params"] & string;
+  readonly scopes: Readonly<Record<string, Scope>>;
+}
+
 interface RowScopeBinding<Read extends AnyLiveRead, Reached = SQL> {
-  readonly of: LiveRowScope<Reached>;
+  readonly of: LiveRowScope<Reached> | ScopeByParam<Read, LiveRowScope<Reached>>;
   readonly id: keyof Read["params"] & string;
   alsoLost?(params: LiveReadParams<Read>, moved: SyncMoved): SQL | undefined;
 }
@@ -305,6 +321,16 @@ export interface ScopedLiveReadBinding<
   readonly scope: ScopeBinding<Read, Reached>;
   statements(params: LiveReadParams<Read>, reached: Reached, past?: string): PartStatements<Read>;
   readonly delta?: ScopedDeltaBinding<Read, Reached> | typeof WHOLE_ON_MOVE;
+}
+
+interface HomeScopeBinding<Read extends AnyLiveRead> extends RowScopeBinding<Read> {
+  readonly of: LiveHomeScope | ScopeByParam<Read, LiveHomeScope>;
+}
+
+export interface HomedLiveReadBinding<Read extends AnyLiveRead>
+  extends Omit<ScopedLiveReadBinding<Read>, "scope" | "topics"> {
+  readonly scope: HomeScopeBinding<Read>;
+  homeTopics(params: LiveReadParams<Read>, home: Option.Option<LiveHome>): readonly SyncTopic[];
 }
 
 interface BoundDelta<Read extends AnyLiveRead> {
@@ -409,8 +435,31 @@ export function viewerParam<Read extends AnyLiveRead>(read: Read): keyof Read["p
   return named;
 }
 
+function scopesOf<Read extends AnyLiveRead, Scope extends object>(
+  read: Read,
+  of: Scope | ScopeByParam<Read, Scope>,
+) {
+  if (!("scopes" in of)) return { among: [of], scopeOf: () => of };
+
+  const { param, scopes } = of;
+
+  return {
+    among: Object.values(scopes),
+    scopeOf: (params: LiveReadParams<Read>): Scope => {
+      const scope = scopes[params[param]];
+
+      if (scope === undefined)
+        throw new Error(`the live read ${read.name} has no scope for ${param} ${params[param]}`);
+
+      return scope;
+    },
+  };
+}
+
 type ScopeDerived<Read extends AnyLiveRead, Reached> = Pick<LiveReadBinding<Read>, "admit"> &
   Required<Pick<LiveDeltaBinding<Read>, "lost">> & {
+    readonly rows: readonly SyncTable[];
+    readonly admission: readonly SyncTable[];
     reached(params: LiveReadParams<Read>): Reached;
   };
 
@@ -427,25 +476,36 @@ function scopeDerived<Read extends AnyLiveRead, Reached>(
     const { of, within } = scope;
 
     return {
+      rows: of.rows,
+      admission: of.admission,
       reached: (params) => of.reached(viewer(params)),
       lost: (params, moved) => of.lost(params[user], moved),
       ...(within === undefined
         ? undefined
         : {
             admit: (params: LiveReadParams<Read>) =>
-              admitted(within.of.reached(viewer(params), params[within.id])),
+              admitted(
+                scopesOf(read, within.of)
+                  .scopeOf(params)
+                  .reached(viewer(params), params[within.id]),
+              ),
           }),
     };
   }
 
-  const { of, id } = scope;
-  const reached = (params: LiveReadParams<Read>) => of.reached(viewer(params), params[id]);
+  const { id } = scope;
+  const { among, scopeOf } = scopesOf(read, scope.of);
+
+  const reached = (params: LiveReadParams<Read>) =>
+    scopeOf(params).reached(viewer(params), params[id]);
 
   return {
+    rows: among.flatMap((of) => of.rows),
+    admission: among.flatMap((of) => of.admission),
     reached,
     admit: (params) => admitted(reached(params)),
     lost: (params, moved) => {
-      const own = of.mayLose(params[id], moved) ? reached(params) : undefined;
+      const own = scopeOf(params).mayLose(params[id], moved) ? reached(params) : undefined;
       const also = scope.alsoLost?.(params, moved);
 
       return own === undefined && also === undefined
@@ -481,15 +541,14 @@ function scopedBinding<Read extends AnyLiveRead, Topics extends LiveTopics, Reac
     ...binding
   }: ScopedLiveReadBinding<Read, Topics, Reached>,
 ): LiveReadBinding<Read, Topics> {
-  const { of } = scope;
-  const { reached, lost, admit: admitScope } = scopeDerived(read, scope);
+  const { rows, admission, reached, lost, admit: admitScope } = scopeDerived(read, scope);
   const narrowing = delta === undefined || "wholeOnMove" in delta ? undefined : delta;
-  const whole = [...new Set([...of.admission, ...(narrowing?.whole ?? [])])];
+  const whole = [...new Set([...admission, ...(narrowing?.whole ?? [])])];
 
   const derived: LiveReadBinding<Read, Topics> = {
     ...binding,
     ...admittedThen(admitScope, admit),
-    reads: [...new Set([...of.rows, ...reads, ...whole])],
+    reads: [...new Set([...rows, ...reads, ...whole])],
     statements: (params, past) => statements(params, reached(params), past),
   };
 
@@ -523,6 +582,40 @@ function scopedBinding<Read extends AnyLiveRead, Topics extends LiveTopics, Reac
   };
 }
 
+type HomeTopics = Effect.Effect<readonly SyncTopic[], StoreFailure, DatabaseServices>;
+
+function homedBinding<Read extends AnyLiveRead>(
+  read: Read,
+  { homeTopics, admit, ...binding }: HomedLiveReadBinding<Read>,
+): LiveReadBinding<Read, HomeTopics> {
+  const { scope } = binding;
+  const { scopeOf } = scopesOf(read, scope.of);
+  const { reached } = scopeDerived<Read, SQL>(read, scope);
+
+  const homeOf = (params: LiveReadParams<Read>) =>
+    scopeOf(params).home(params[scope.id], reached(params));
+
+  const { admit: _scopeAdmit, ...derived } = scopedBinding<Read, HomeTopics, SQL>(read, {
+    ...binding,
+    topics: (params) => Effect.map(homeOf(params), (home) => homeTopics(params, home)),
+  });
+
+  return {
+    ...derived,
+    ...(admit === undefined ? undefined : { admit }),
+    admitTopics: (params) =>
+      Effect.flatMap(hostedStoreOrUnavailable(homeOf(params)), (home) =>
+        Option.isNone(home)
+          ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND)
+          : Effect.succeed(homeTopics(params, home)),
+      ),
+  };
+}
+
+export function bindLiveRead<Read extends AnyLiveRead & { readonly name: LiveReadName }>(
+  read: Read,
+  binding: HomedLiveReadBinding<Read>,
+): BoundLiveRead<Read, HomeTopics>;
 export function bindLiveRead<
   Read extends AnyLiveRead & { readonly name: LiveReadName },
   Topics extends LiveTopics,
@@ -541,9 +634,17 @@ export function bindLiveRead<
   Reached,
 >(
   read: Read,
-  declared: LiveReadBinding<Read, Topics> | ScopedLiveReadBinding<Read, Topics, Reached>,
-): BoundLiveRead<Read, Topics> {
-  const binding = declared.scope === undefined ? declared : scopedBinding(read, declared);
+  declared:
+    | LiveReadBinding<Read, Topics>
+    | ScopedLiveReadBinding<Read, Topics, Reached>
+    | HomedLiveReadBinding<Read>,
+): BoundLiveRead<Read> {
+  const binding: LiveReadBinding<Read> =
+    declared.scope === undefined
+      ? declared
+      : "homeTopics" in declared
+        ? homedBinding(read, declared)
+        : scopedBinding(read, declared);
 
   if (binding.reads.length === 0) throw new Error(`the live read ${read.name} reads no table`);
   const cursor = binding.cursor !== undefined && binding.cursor.parts.length > 0;

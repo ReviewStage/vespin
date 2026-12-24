@@ -358,6 +358,7 @@ it.layer(getTestDB())("a live read's scope", (it) => {
         [LIVE_SCOPE.TASK, taskId],
         [LIVE_SCOPE.AGENT, agentId],
         [LIVE_SCOPE.UNTASKED_AGENT, managerId],
+        [LIVE_SCOPE.MANAGER, managerId],
         [LIVE_SCOPE.ITEM, itemId],
         [LIVE_SCOPE.PAGE, Option.getOrThrow(page).id],
         [LIVE_SCOPE.ATTACHMENT, Option.getOrThrow(Option.fromUndefinedOr(file)).id],
@@ -388,6 +389,7 @@ it.layer(getTestDB())("a live read's scope", (it) => {
         );
 
       expect(yield* admits(LIVE_SCOPE.UNTASKED_AGENT, owner)).toBe(false);
+      expect(yield* admits(LIVE_SCOPE.MANAGER, owner)).toBe(false);
       expect(yield* admits(LIVE_SCOPE.AGENT, teammate)).toBe(true);
 
       yield* Database.use((db) =>

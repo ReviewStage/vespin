@@ -56,9 +56,10 @@ import {
 } from "../../inbox/manager-threads.js";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { bindLiveRead, liveRowsStatement, outerJoined, ownOrder } from "../live-read-binding.js";
+import { LIVE_SCOPE } from "../live-scope.js";
 import { managerChatMessageColumns, SLACK_THREAD_COLUMNS } from "../manager-chat-rows.js";
 import { PINNED_LEFT_OUT, PINNED_SHOWN, SHOWN_IN_THREAD } from "../thread-shown.js";
-import { admitManagerTopics, managerChatTopics } from "./manager-chat.js";
+import { managerChatTopics } from "./manager-chat.js";
 import {
   movedMessages,
   standing,
@@ -299,29 +300,23 @@ export const managerThreadsRead = bindLiveRead(MANAGER_THREADS_READ, {
 });
 
 export const managerChatPinsRead = bindLiveRead(MANAGER_CHAT_PINS_READ, {
+  scope: { of: LIVE_SCOPE.MANAGER, id: "id" },
   reads: [
     inboxMessageSync,
     managerChatReactionSync,
     managerChatPinSync,
     slackAgentThreadSync,
     attachmentSync,
-    agentSync,
-    memberSync,
     userSync,
     threadReadSync,
     laterItemSync,
     inboxItemSync,
-    taskSync,
-    githubPersonalTokenSync,
-    githubRepositoryReadSync,
-    managerMemberSync,
   ],
-  topics: managerChatTopics,
+  homeTopics: managerChatTopics,
   statements: ({ userId, id }) => ({
     threads: pinnedThreadsStatement(userId, id),
     messages: pinnedMessagesStatement(userId, id),
   }),
-  admitTopics: admitManagerTopics,
 });
 
 function shownIdsOf(shown: SQL | undefined) {
@@ -698,41 +693,27 @@ function unpinnedWhere(userId: string, agentId: string, moved: SyncMoved): SQL |
   );
 }
 
-function pinsLost(userId: string, agentId: string, moved: SyncMoved) {
-  const lost = or(lostReachWhere(userId, moved), unpinnedWhere(userId, agentId, moved));
-
-  if (lost === undefined) return undefined;
-
-  return liveStatementOf(
-    queryBuilder
-      .select({ id: sql<string>`${userId}::text` })
-      .from(sql`(select 1) as "one"`)
-      .where(lost),
-  );
-}
-
 export const managerChatPinRowsRead = bindLiveRead(MANAGER_CHAT_PIN_ROWS_READ, {
+  scope: {
+    of: LIVE_SCOPE.MANAGER,
+    id: "id",
+    alsoLost: ({ userId, id }, moved) =>
+      or(lostReachWhere(userId, moved), unpinnedWhere(userId, id, moved)),
+  },
   reads: [
     inboxMessageSync,
     managerChatReactionSync,
     managerChatPinSync,
     slackAgentThreadSync,
     attachmentSync,
-    agentSync,
-    memberSync,
     userSync,
     threadReadSync,
     laterItemSync,
     inboxItemSync,
-    taskSync,
-    githubPersonalTokenSync,
-    githubRepositoryReadSync,
-    managerMemberSync,
   ],
-  topics: managerChatTopics,
+  homeTopics: managerChatTopics,
   statements: ({ userId, id }) => pinRowsParts(userId, id),
   delta: {
-    whole: TASK_ADMISSION_TABLES,
     anyTopic: [],
     own: {
       threads: { table: inboxMessageSync, column: inboxMessage.id },
@@ -744,8 +725,6 @@ export const managerChatPinRowsRead = bindLiveRead(MANAGER_CHAT_PIN_ROWS_READ, {
       messages: standing(inboxMessage, moved.keys(inboxMessageSync, inboxMessage.id)),
       files: standing(attachment, moved.keys(attachmentSync, attachment.id)),
     }),
-    lost: ({ userId, id }, moved) => pinsLost(userId, id, moved),
     statements: ({ userId, id }, moved) => pinRowsDelta(userId, id, moved),
   },
-  admitTopics: admitManagerTopics,
 });

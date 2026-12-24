@@ -1,23 +1,12 @@
-import { type DatabaseServices, queryBuilder, type StoreFailure } from "@repo/database/core/query";
-import { readVisibleAgentHome } from "@repo/database/models/agent-store";
-import { agentReachableBy } from "@repo/database/models/workspace-store";
-import { agentTable } from "@repo/database/schemas/agent";
-import { member } from "@repo/database/schemas/auth";
+import { queryBuilder } from "@repo/database/core/query";
 import { chatColumns, chatColumnsOf, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
-  agentSync,
-  githubPersonalTokenSync,
-  githubRepositoryReadSync,
   inboxMessageSync,
   managerChatPinSync,
   managerChatReactionSync,
-  managerMemberSync,
-  memberSync,
   slackAgentThreadSync,
-  userSync,
 } from "@repo/database/sync/tables";
-import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
   MANAGER_CHAT_PAGE,
   MANAGER_CHAT_PAGING,
@@ -28,10 +17,10 @@ import {
 } from "@repo/features/manager-chat-live";
 import { and, desc, eq, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { Effect, Option } from "effect";
-import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
+import { Option } from "effect";
 import { chatAskLiveStatements } from "../../inbox/inbox-store.js";
 import { bindLiveRead, liveRowsStatement, ownOrder } from "../live-read-binding.js";
+import { LIVE_SCOPE, type LiveHome } from "../live-scope.js";
 import {
   managerChatMessageColumns,
   managerChatThreadColumns,
@@ -87,7 +76,7 @@ function threadSpans(agentId: string, message: string, before: string) {
   };
 }
 
-function messagesStatement(userId: string, agentId: string, span: PageSpan) {
+function messagesStatement(userId: string, agentId: string, span: PageSpan, reached: SQL) {
   const message = managerChatMessageColumns(userId);
   const thread = managerChatThreadColumns(span.summarized);
 
@@ -108,19 +97,7 @@ function messagesStatement(userId: string, agentId: string, span: PageSpan) {
         queryBuilder
           .select(selection)
           .from(inboxMessage)
-          .innerJoin(agentTable, eq(agentTable.id, chatColumns.agentId))
-          .innerJoin(
-            member,
-            and(eq(member.organizationId, agentTable.organizationId), eq(member.userId, userId)),
-          )
-          .where(
-            and(
-              eq(chatColumns.agentId, agentId),
-              eq(agentTable.kind, AGENT_KIND.MANAGER),
-              agentReachableBy(userId),
-              span.from,
-            ),
-          )
+          .where(and(eq(chatColumns.agentId, agentId), reached, span.from))
           .orderBy(desc(chatColumns.seq))
           .limit(span.limit),
       ),
@@ -163,73 +140,42 @@ export const CHAT_READS = [
   managerChatReactionSync,
   managerChatPinSync,
   slackAgentThreadSync,
-  agentSync,
-  memberSync,
-  userSync,
-  githubPersonalTokenSync,
-  githubRepositoryReadSync,
-  managerMemberSync,
   ...SCOPE_INBOX_READS,
 ];
 
-interface ManagerKey {
-  readonly userId: string;
-  readonly id: string;
-}
-
-function managerTopicsIn({ userId, id }: ManagerKey, workspaceId: Option.Option<string>) {
-  return Option.match(workspaceId, {
-    onNone: (): readonly SyncTopic[] => [
-      [TOPIC.AGENT, id],
-      [TOPIC.ACCOUNT, userId],
-    ],
-    onSome: (workspace): readonly SyncTopic[] => [
-      [TOPIC.AGENT, id],
-      [TOPIC.WORKSPACE_PEOPLE, workspace],
-      [TOPIC.ACCOUNT, userId],
-    ],
-  });
-}
-
 export function managerChatTopics(
-  key: ManagerKey,
-): Effect.Effect<readonly SyncTopic[], StoreFailure, DatabaseServices> {
-  return Effect.map(readVisibleAgentHome(key.userId, key.id), (home) =>
-    managerTopicsIn(
-      key,
-      Option.map(home, ({ workspaceId }) => workspaceId),
-    ),
-  );
-}
-
-export function admitManagerTopics(key: ManagerKey) {
-  return Effect.flatMap(
-    hostedStoreOrUnavailable(readVisibleAgentHome(key.userId, key.id)),
-    (home) =>
-      Option.isSome(home) && home.value.kind === AGENT_KIND.MANAGER
-        ? Effect.succeed(managerTopicsIn(key, Option.some(home.value.workspaceId)))
-        : Effect.fail(HOSTED_REFUSAL.NOT_FOUND),
-  );
+  { userId, id }: { readonly userId: string; readonly id: string },
+  home: Option.Option<LiveHome>,
+): readonly SyncTopic[] {
+  return [
+    [TOPIC.AGENT, id],
+    ...Option.match(home, {
+      onNone: (): readonly SyncTopic[] => [],
+      onSome: ({ workspaceId }): readonly SyncTopic[] => [[TOPIC.WORKSPACE_PEOPLE, workspaceId]],
+    }),
+    [TOPIC.ACCOUNT, userId],
+  ];
 }
 
 export const managerChatRead = bindLiveRead(MANAGER_CHAT_READ, {
+  scope: { of: LIVE_SCOPE.MANAGER, id: "id" },
   reads: CHAT_READS,
-  topics: managerChatTopics,
-  statements: ({ userId, id, before, paging }) => {
+  homeTopics: managerChatTopics,
+  statements: ({ userId, id, before, paging }, reached) => {
     const span = chatSpan(before, paging);
 
     return {
-      messages: messagesStatement(userId, id, span),
+      messages: messagesStatement(userId, id, span, reached),
       ...asksStatements(userId, id, span),
     };
   },
-  admitTopics: admitManagerTopics,
 });
 
 export const managerChatThreadRead = bindLiveRead(MANAGER_CHAT_THREAD_READ, {
+  scope: { of: LIVE_SCOPE.MANAGER, id: "id" },
   reads: CHAT_READS,
-  topics: managerChatTopics,
-  statements: ({ userId, id, root, before }) => {
+  homeTopics: managerChatTopics,
+  statements: ({ userId, id, root, before }, reached) => {
     const spans = threadSpans(id, root, before);
 
     const replies = queryBuilder
@@ -246,10 +192,9 @@ export const managerChatThreadRead = bindLiveRead(MANAGER_CHAT_THREAD_READ, {
     };
 
     return {
-      messages: messagesStatement(userId, id, spans.replies),
-      root: messagesStatement(userId, id, spans.root),
+      messages: messagesStatement(userId, id, spans.replies, reached),
+      root: messagesStatement(userId, id, spans.root, reached),
       ...asksStatements(userId, id, asked),
     };
   },
-  admitTopics: admitManagerTopics,
 });

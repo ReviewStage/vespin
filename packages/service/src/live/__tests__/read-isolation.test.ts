@@ -10,6 +10,7 @@ import {
   fakeWorkspaceSeams,
   getTestDB,
   openTwoTenants,
+  PRIVATE_MANAGER_WORD,
   TENANT_PULL_REQUEST,
   TENANT_SEARCH_WORD,
   type TestTenant,
@@ -78,6 +79,7 @@ const idsOf = (tenant: TestTenant) => [
   tenant.closedTaskId,
   tenant.agentId,
   tenant.managerId,
+  tenant.privateManagerId,
   tenant.automationId,
   tenant.itemId,
   tenant.pictureId,
@@ -90,9 +92,9 @@ const ARGUMENTS = new Map<string, (tenant: TestTenant) => readonly string[]>([
   ["id", idsOf],
   ["workspaceId", (tenant) => [tenant.workspaceId]],
   ["personId", (tenant) => [tenant.userId, tenant.teammateId]],
-  ["managerId", (tenant) => [tenant.managerId]],
+  ["managerId", (tenant) => [tenant.managerId, tenant.privateManagerId]],
   ["repository", (tenant) => [tenant.repository]],
-  ["root", (tenant) => [tenant.chatId]],
+  ["root", (tenant) => [tenant.chatId, tenant.privateChatId]],
   ["device", (tenant) => [tenant.deviceId]],
   ["page", (tenant) => [tenant.taskPageId]],
   ["media", (tenant) => [tenant.pictureId, tenant.closedFileId]],
@@ -106,6 +108,18 @@ const SETTINGS = new Map<string, string>([
   [INBOX_RECENT.SETTLED_FROM, SETTLED_FROM],
   [ACCOUNT_INBOX_OUTSIDE.QUERY, ACCOUNT_INBOX_OUTSIDE.CARRY],
   [TRANSCRIPT_HEAD.QUERY, TRANSCRIPT_HEAD.ASKED],
+]);
+
+const PRIVATE_MANAGER_READS: ReadonlySet<string> = new Set([
+  "agentSuggestion",
+  "agentTranscript",
+  "managerChat",
+  "managerChatPinRows",
+  "managerChatPins",
+  "managerChatThread",
+  "managerThreadRows",
+  "managerThreads",
+  "messages",
 ]);
 
 type Asked = Readonly<Record<string, string>>;
@@ -137,6 +151,16 @@ function argumentsOf(read: BoundLiveRead, tenants: readonly TestTenant[]): reado
     },
     [{}],
   );
+}
+
+function namesPrivateManager(asked: Asked, tenant: TestTenant): boolean {
+  const named = {
+    id: tenant.privateManagerId,
+    managerId: tenant.privateManagerId,
+    root: tenant.privateChatId,
+  };
+
+  return Object.entries(named).every(([name, value]) => (asked[name] ?? value) === value);
 }
 
 function pollsOf(read: BoundLiveRead, settledBeforeTwo: number): readonly Asked[] {
@@ -404,4 +428,37 @@ it.layer(SEEDED)("a live read asked by a member of tenant one", (it) => {
         }
       }),
   );
+});
+
+it.layer(SEEDED)("a private Manager's words", (it) => {
+  for (const read of READS) {
+    it.effect(`${read.name} answers them to its member and never to a teammate`, () =>
+      Effect.gen(function* () {
+        const { two, settledBeforeTwo } = yield* Tenants;
+        const cases = argumentsOf(read, [two]).filter((asked) => namesPrivateManager(asked, two));
+        const leaks: unknown[] = [];
+        const unheld: Asked[] = [];
+
+        for (const poll of pollsOf(read, settledBeforeTwo)) {
+          let held = false;
+
+          for (const asked of cases) {
+            const { text } = yield* ask(read, two.teammateId, { ...asked, ...poll });
+
+            if (text.includes(PRIVATE_MANAGER_WORD)) leaks.push({ asked, poll });
+
+            if (!PRIVATE_MANAGER_READS.has(read.name) || held) continue;
+            const own = yield* ask(read, two.userId, { ...asked, ...poll });
+            held = own.text.includes(PRIVATE_MANAGER_WORD);
+          }
+
+          if (!held) unheld.push(poll);
+        }
+
+        expect(leaks).toEqual([]);
+
+        if (PRIVATE_MANAGER_READS.has(read.name)) expect(unheld).toEqual([]);
+      }),
+    );
+  }
 });
