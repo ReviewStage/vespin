@@ -63,17 +63,28 @@ function isNetworkErrorMessage(message: string): boolean {
   return SILENT_NETWORK_ERROR_PATTERNS.some((pattern) => message.includes(pattern));
 }
 
-const READ_ONLY_VOLUME_ERROR_PATTERN = "read-only volume";
-
-const SIGNATURE_ERROR_PATTERNS = ["Code signature", "did not pass validation"] as const;
+const UPDATE_FAILURE_PATTERNS: readonly (readonly [UpdateFailure, RegExp])[] = [
+  [UPDATE_FAILURE.READ_ONLY_VOLUME, /read-only volume/u],
+  [UPDATE_FAILURE.SIGNATURE, /Code signature|did not pass validation/u],
+  [UPDATE_FAILURE.DISK_SPACE, /ENOSPC|No space left on device|out of space|enough space/iu],
+  [UPDATE_FAILURE.CHECKSUM, /checksum mismatch|downloaded file (?:digest )?is/u],
+  [
+    UPDATE_FAILURE.HTTP,
+    /^\d{3} |HttpError|HTTP error|Update (?:check|download) failed|download answered \d{3}/u,
+  ],
+  [
+    UPDATE_FAILURE.NETWORK,
+    /net::ERR_|socket hang up|EPIPE|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|timed out|aborted by the server/u,
+  ],
+  [UPDATE_FAILURE.EXTRACT, /ditto:|PKZip|ZIP file not provided|locate update bundle/u],
+  [
+    UPDATE_FAILURE.INSTALL,
+    /App Still Running|Failed to copy bundle|move bundle contents|Permissions Error|Target bundle|create temporary|lower version number|No update filepath/u,
+  ],
+];
 
 function updateFailureOf(message: string): UpdateFailure | undefined {
-  if (message.includes(READ_ONLY_VOLUME_ERROR_PATTERN)) return UPDATE_FAILURE.READ_ONLY_VOLUME;
-
-  if (SIGNATURE_ERROR_PATTERNS.some((pattern) => message.includes(pattern)))
-    return UPDATE_FAILURE.SIGNATURE;
-
-  return undefined;
+  return UPDATE_FAILURE_PATTERNS.find(([, pattern]) => pattern.test(message))?.[0];
 }
 
 type UpdateState =

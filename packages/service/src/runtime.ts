@@ -22,7 +22,7 @@ import {
 import { webSqlClient } from "./db/sql-client.js";
 import { dueCheckListener, dueChecksFromEnvironment } from "./due-checks/due-checks.js";
 import { hostedEnvironment } from "./environment.js";
-import { productAnalyticsFromEnvironment } from "./events/server-events.js";
+import { pausedTurnListener, productAnalyticsFromEnvironment } from "./events/server-events.js";
 import { githubAppFromEnvironment } from "./github/github-app.js";
 import { githubHoldStoreLayer } from "./github/github-hold-store.js";
 import { githubDeliveryReadsFromEnvironment } from "./github/github-webhook-app.js";
@@ -113,6 +113,7 @@ export const webServices = Layer.mergeAll(
   pageLinksFromEnvironment,
   automationCadenceFromEnvironment,
   queuedTurnListener,
+  pausedTurnListener,
   startedTurnListener.pipe(Layer.provide(apnsSender)),
   turnQueueFromEnvironment,
   sandboxReleasesFromEnvironment,

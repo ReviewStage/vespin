@@ -29,7 +29,7 @@ import { Clock, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { HostedEnvironment } from "../environment.js";
-import { recordingProductAnalytics } from "../events/server-events.js";
+import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
@@ -240,6 +240,23 @@ it.layer(getTestDB())("a member who turned the Inbox off", (it) => {
 
       assert.equal(partOf(yield* ask(request(owner, { inbox: false })), "inbox"), true);
       assert.equal(partOf(yield* ask(request(owner)), "inbox"), true);
+    }),
+  );
+});
+
+it.layer(getTestDB())("a member who finishes setup", (it) => {
+  it.effect("is counted once, however many clients send the finish", () =>
+    Effect.gen(function* () {
+      const { owner, ask } = yield* openAccounts;
+      yield* ask(request(owner, { setupFinished: false }));
+      yield* ask(request(owner, { setupFinished: true }));
+      yield* ask(request(owner, { setupFinished: true }));
+
+      expect(
+        ANALYTICS.recorded.filter(
+          (event) => event.userId === owner && event.name === SERVER_EVENT.ONBOARDING_COMPLETE,
+        ),
+      ).toHaveLength(1);
     }),
   );
 });

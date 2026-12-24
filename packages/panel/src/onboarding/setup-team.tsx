@@ -145,7 +145,8 @@ export function useTeamForm({
     setPressed(made === undefined ? PRESS.CREATE : PRESS.SAVE);
     setPickRefusal(undefined);
     removing.clear();
-    void creating.run(async () => {
+
+    const save = async () => {
       let workspaceId = made?.id;
 
       if (workspaceId === undefined) {
@@ -156,7 +157,14 @@ export function useTeamForm({
       }
 
       return write(workspaceId, pending);
-    });
+    };
+
+    void creating.run(() =>
+      save().catch((why: Error) => {
+        onDone([rejectionWords(why)]);
+        throw why;
+      }),
+    );
   };
 
   return {

@@ -158,6 +158,7 @@ import {
   holdQueuedTurns,
   holdQueuedTurnsForDevice,
   holdTurn,
+  pausedTurnIds,
   pushQueuedPickup,
   queueTurn,
   releaseTurnFromDevice,
@@ -221,6 +222,26 @@ export class StartedTurnListener extends Context.Service<
   StartedTurnListener,
   { readonly heard: (turn: StartedAgentTurn) => Effect.Effect<void, never, DatabaseServices> }
 >()("StartedTurnListener") {}
+
+export const TURN_PAUSE = {
+  PLAN_LIMIT: "plan_limit",
+  USAGE_CAP: "usage_cap",
+  DEVICE_OFFLINE: "device_offline",
+} as const;
+
+export type TurnPause = (typeof TURN_PAUSE)[keyof typeof TURN_PAUSE];
+
+export interface PausedAgentTurn {
+  readonly userId: string;
+  readonly conversationId: string;
+  readonly turnId: string;
+  readonly reason: TurnPause;
+}
+
+export class PausedTurnListener extends Context.Service<
+  PausedTurnListener,
+  { readonly heard: (turn: PausedAgentTurn) => Effect.Effect<void, never, DatabaseServices> }
+>()("PausedTurnListener") {}
 
 export interface QueuedAgentTurn {
   readonly userId: string;
@@ -1031,9 +1052,10 @@ interface WriterContext {
   readonly settled: SettledAgentTurn[];
   readonly queued: QueuedAgentTurn[];
   readonly started: StartedAgentTurn[];
+  readonly paused: PausedAgentTurn[];
 }
 
-type AfterCommit = Pick<WriterContext, "settled" | "queued" | "started">;
+type AfterCommit = Pick<WriterContext, "settled" | "queued" | "started" | "paused">;
 
 type Write<Result> = Effect.Effect<Result, StoreFailure, DatabaseServices>;
 
@@ -2996,6 +3018,34 @@ function startedAfterCommit(
   );
 }
 
+function pausedAfterCommit(
+  paused: readonly PausedAgentTurn[],
+): Effect.Effect<void, never, DatabaseServices> {
+  if (paused.length === 0) return Effect.void;
+
+  return Effect.flatMap(Effect.serviceOption(PausedTurnListener), (listener) =>
+    Option.isNone(listener)
+      ? Effect.void
+      : Effect.forEach(paused, listener.value.heard, { discard: true }),
+  );
+}
+
+const heldPausing = /* @__PURE__ */ Effect.fnUntraced(function* (
+  context: WriterContext,
+  reason: TurnPause,
+  hold: Write<readonly string[]>,
+) {
+  const { target } = context;
+  const pausedBefore = new Set(yield* pausedTurnIds(target.conversationId));
+  const held = yield* hold;
+
+  for (const turnId of held) {
+    if (!pausedBefore.has(turnId)) context.paused.push({ ...target, turnId, reason });
+  }
+
+  return held;
+});
+
 export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreWriter> {
   function contextOf(
     target: ConversationTarget,
@@ -3019,7 +3069,7 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
     absent: () => A,
   ): Effect.Effect<A, StoreFailure | E, DatabaseServices> {
     return Effect.suspend(() => {
-      const after: AfterCommit = { settled: [], queued: [], started: [] };
+      const after: AfterCommit = { settled: [], queued: [], started: [], paused: [] };
 
       return transactionArmingDueChecks(
         Effect.gen(function* () {
@@ -3032,6 +3082,7 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
           Effect.all(
             [
               startedAfterCommit(after.started),
+              pausedAfterCommit(after.paused),
               settledAfterCommit(after.settled),
               queuedAfterCommit(after.queued),
             ],
@@ -3295,15 +3346,36 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
       ),
     holdTurn: (target, hold) =>
       underConversation(target, (context) =>
-        Effect.map(holdTurn(context.target, hold), Result.succeed),
+        Effect.map(
+          heldPausing(
+            context,
+            TURN_PAUSE.PLAN_LIMIT,
+            Effect.map(holdTurn(context.target, hold), (held) => (held ? [hold.turnId] : [])),
+          ),
+          (held) => Result.succeed(held.length > 0),
+        ),
       ),
     holdQueuedTurns: (target, until, pickupWithinMs, onCap) =>
       underConversation(target, (context) =>
-        Effect.map(holdQueuedTurns(context.target, until, pickupWithinMs, onCap), Result.succeed),
+        Effect.map(
+          heldPausing(
+            context,
+            onCap === true ? TURN_PAUSE.USAGE_CAP : TURN_PAUSE.PLAN_LIMIT,
+            holdQueuedTurns(context.target, until, pickupWithinMs, onCap),
+          ),
+          Result.succeed,
+        ),
       ),
     holdQueuedTurnsForDevice: (target) =>
       underConversation(target, (context) =>
-        Effect.map(holdQueuedTurnsForDevice(context.target, context.now), Result.succeed),
+        Effect.map(
+          heldPausing(
+            context,
+            TURN_PAUSE.DEVICE_OFFLINE,
+            holdQueuedTurnsForDevice(context.target, context.now),
+          ),
+          Result.succeed,
+        ),
       ),
     releaseTurnFromDevice: (target, turnId) =>
       underConversation(target, (context) =>

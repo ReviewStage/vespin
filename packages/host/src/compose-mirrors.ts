@@ -373,8 +373,9 @@ export function composeMirrors(
         ),
       );
 
-    const counted = (mirror: Mirror, dropped: MirrorDropped) =>
+    const counted = (agentId: string, mirror: Mirror, dropped: MirrorDropped) =>
       Effect.gen(function* () {
+        if (agentListed(agentId) === undefined) return;
         const last = mirror.counted;
 
         if (last?.step === dropped.step && last.failure === dropped.failure) return;
@@ -589,11 +590,11 @@ export function composeMirrors(
         }),
       );
 
-    const failed = (mirror: Mirror, dropped: MirrorDropped) =>
+    const failed = (agentId: string, mirror: Mirror, dropped: MirrorDropped) =>
       Effect.gen(function* () {
         mirror.failed = dropped;
         yield* told;
-        yield* counted(mirror, dropped);
+        yield* counted(agentId, mirror, dropped);
       });
 
     const attempt = (agentId: string, mirror: Mirror) =>
@@ -605,7 +606,7 @@ export function composeMirrors(
             error instanceof MirrorDropped
               ? Effect.andThen(
                   Effect.annotateCurrentSpan(droppedAttributes(error)),
-                  failed(mirror, error),
+                  failed(agentId, mirror, error),
                 )
               : Effect.void,
           ),
@@ -652,7 +653,9 @@ export function composeMirrors(
           mirror.prefetching = up;
         }).pipe(
           Effect.as(true),
-          Effect.catchTag("MirrorDropped", (dropped) => Effect.as(counted(mirror, dropped), false)),
+          Effect.catchTag("MirrorDropped", (dropped) =>
+            Effect.as(counted(agentId, mirror, dropped), false),
+          ),
         );
       }).pipe(
         Effect.onExit((exit) =>
@@ -689,7 +692,7 @@ export function composeMirrors(
             code: TUNNEL_CLOSE.NOT_RUNNING,
           });
 
-          return Effect.andThen(failed(mirror, dropped), Effect.fail(dropped));
+          return Effect.andThen(failed(agentId, mirror, dropped), Effect.fail(dropped));
         });
 
         const ended = yield* Effect.exit(

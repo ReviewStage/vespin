@@ -63,6 +63,6 @@ const DEPLOYMENT_SEAMS: HostedRouterSeams = {
 };
 
 export const orpcRoute: Route = routeFromHostedFetch(
-  hostedFetch(hostedRouter(DEPLOYMENT_SEAMS)),
+  hostedFetch(hostedRouter(DEPLOYMENT_SEAMS), resolveHostedUserId),
   nativeAgents,
 );

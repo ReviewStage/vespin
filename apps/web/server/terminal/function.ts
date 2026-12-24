@@ -79,12 +79,15 @@ function standLive(live: RelayServer): void {
           server: live,
           ownOrigins: new Set(deployment.ownOrigins),
           resolveUserId: resolveRelayUserId,
-          fetch: hostedFetch({
-            live: liveProcedures({
-              resolveUserId: resolveHostedUserId,
-              workspaces: workspaceSeams(auth.api),
-            }),
-          }),
+          fetch: hostedFetch(
+            {
+              live: liveProcedures({
+                resolveUserId: resolveHostedUserId,
+                workspaces: workspaceSeams(auth.api),
+              }),
+            },
+            resolveHostedUserId,
+          ),
           origin: new URL(deployment.baseURL).origin,
         });
 

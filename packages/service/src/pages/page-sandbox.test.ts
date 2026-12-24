@@ -98,10 +98,13 @@ const standing = (sandbox: PageSandbox | undefined) =>
         Option.fromNullishOr(incoming.headers.get("authorization")?.replace("Bearer ", "")),
       );
 
-    const procedures = hostedFetch({
-      agentPages: agentPagesProcedures({ resolveUserId }),
-      taskFiles: taskFilesProcedures({ resolveUserId }),
-    });
+    const procedures = hostedFetch(
+      {
+        agentPages: agentPagesProcedures({ resolveUserId }),
+        taskFiles: taskFilesProcedures({ resolveUserId }),
+      },
+      resolveUserId,
+    );
 
     const frame = (userId: string, path: string, load: Load = LOAD.FRAME) =>
       Effect.promise(() =>

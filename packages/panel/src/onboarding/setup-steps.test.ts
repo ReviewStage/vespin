@@ -36,7 +36,11 @@ const PERSONAL_WORKSPACE = {
 } as const;
 
 const roots: Root[] = [];
-const uninstallPlatform = fakeAppPlatform({ recordSurfaceEvent: () => undefined });
+const counted: unknown[] = [];
+
+const uninstallPlatform = fakeAppPlatform({
+  recordSurfaceEvent: (_name, properties) => counted.push(properties),
+});
 
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -48,6 +52,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.innerHTML = "";
   window.localStorage.clear();
+  counted.length = 0;
 });
 
 function setupState(accountId: string, setupFinished = false) {
@@ -274,4 +279,40 @@ test("persists step navigation in local storage scoped by account, resumes on re
   ]);
   expect(onFinish).toHaveBeenCalledTimes(1);
   expect(JSON.parse(window.localStorage.getItem("app.setupPlace") ?? "{}")).toEqual({});
+});
+
+test("counts the team step errored when its workspace is refused, and stays on it", async () => {
+  fakeActPort({
+    [ACT_KIND.WORKSPACE_CREATE]: () => Promise.reject(new Error("That name is taken.")),
+  });
+
+  window.localStorage.setItem(
+    "app.setupPlace",
+    JSON.stringify({ [ACCOUNT_A]: { audience: SETUP_AUDIENCE.TEAM, at: 2 } }),
+  );
+  mountSetup(ACCOUNT_A);
+  await act(async () => {
+    await Promise.resolve();
+  });
+
+  const name = document.body.querySelector<HTMLInputElement>('input:not([type="file"])');
+
+  if (name === null) throw new Error("Missing the team's name field");
+
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(name, "Acme");
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  counted.length = 0;
+  await act(async () => {
+    buttonNamed("Create").click();
+    await Promise.resolve();
+  });
+
+  await vi.waitFor(() =>
+    expect(counted).toEqual([
+      { setup_step: "team", setup_outcome: "errored", setup_audience: "team" },
+    ]),
+  );
+  expect(document.body.textContent).toContain(NEW_WORKSPACE_WORDS.TITLE);
 });

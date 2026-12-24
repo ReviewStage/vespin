@@ -744,6 +744,18 @@ const holdQueuedForDevice = SqlSchema.findAll({
     ),
 });
 
+const findPausedTurns = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: IdSchema,
+  execute: (conversationId) =>
+    Database.use((db) =>
+      db
+        .select({ id: turns.id })
+        .from(turns)
+        .where(and(eq(turns.conversationId, conversationId), eq(turns.status, TURN_STATUS.PAUSED))),
+    ),
+});
+
 const releaseFromDevice = SqlSchema.findAll({
   Request: Schema.Struct({
     turnId: Schema.String,
@@ -1552,6 +1564,10 @@ const waitsArmed = (held: readonly { readonly id: string }[], until: Date) =>
     ),
     held.map((row) => row.id),
   );
+
+export function pausedTurnIds(conversationId: string): TurnStateEffect<readonly string[]> {
+  return Effect.map(findPausedTurns(conversationId), (rows) => rows.map((row) => row.id));
+}
 
 export function holdTurn(
   target: TurnTarget,

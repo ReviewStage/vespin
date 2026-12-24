@@ -29,6 +29,7 @@ import {
   type SettledTurnListener,
   type StartedTurnListener,
   storeWriter,
+  TURN_PAUSE,
 } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { conversations, messages, turns } from "@repo/database/schemas/storage";
@@ -1004,6 +1005,15 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         expect(
           written.map((row) => [row.status, row.waitsUntil?.getTime() ?? null, row.failure]),
         ).toEqual([turn]);
+        expect(
+          ANALYTICS.recorded.flatMap((event) =>
+            event.userId === agent.userId &&
+            event.name === SERVER_EVENT.TURN_PAUSE &&
+            "reason" in event.properties
+              ? [event.properties.reason]
+              : [],
+          ),
+        ).toEqual(turn[0] === TURN_STATUS.PAUSED ? [TURN_PAUSE.PLAN_LIMIT] : []);
       }),
   );
   it.effect.each([

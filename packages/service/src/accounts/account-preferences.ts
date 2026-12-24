@@ -38,6 +38,7 @@ import { chiefsOfStaffEnsured } from "../agents/chief-of-staff.js";
 import { chiefOfStaffRoundsArmed } from "../agents/chief-of-staff-round-clock.js";
 import { markedRunnable, unconnectedProviders } from "../agents/coder-host/agent-runtime-choice.js";
 import { accountModelChoices } from "../agents/coder-host/start.js";
+import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
 import { afterResponse } from "../http/after-response.js";
 import {
   HOSTED_REFUSAL,
@@ -322,13 +323,12 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   }
 
-  const answeredBefore =
-    write.onboardingSurvey === undefined
+  const preferencesBefore =
+    write.onboardingSurvey === undefined && write.setupFinished !== true
       ? undefined
-      : (yield* hostedStoreOrUnavailable(seams.readPreferences(userId, workspaceId)))?.preferences
-          .onboardingSurvey;
+      : (yield* hostedStoreOrUnavailable(seams.readPreferences(userId, workspaceId)))?.preferences;
 
-  const keptBefore = onboardingSurveyFrom(answeredBefore);
+  const keptBefore = onboardingSurveyFrom(preferencesBefore?.onboardingSurvey);
 
   const row = yield* hostedStoreOrUnavailable(seams.writePreferences(userId, workspaceId, write));
   const answered = onboardingSurveyFrom(write.onboardingSurvey);
@@ -340,6 +340,10 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
         : settleSetupAsks(userId, key),
     { discard: true },
   );
+
+  if (write.setupFinished === true && preferencesBefore?.setupFinished !== true) {
+    yield* recordServerEvent(SERVER_EVENT.ONBOARDING_COMPLETE, { userId }, {});
+  }
 
   if (write.setupFinished === true) {
     yield* afterResponse("Chiefs of Staff at setup's finish", chiefsOfStaffEnsured(userId));

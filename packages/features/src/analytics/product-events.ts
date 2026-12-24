@@ -54,6 +54,7 @@ export const PRODUCT_EVENT = {
   PROVIDER_KEY_CLIENT_REJECT: "provider_key:client_reject",
   TIP_STEP: "tip:step",
   CALL_SHARE_START: "call:share_start",
+  PUSH_OPEN: "push:open",
 } as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENT)[keyof typeof PRODUCT_EVENT];
@@ -87,6 +88,7 @@ export const PRODUCT_SURFACE_EVENT = {
   PROVIDER_KEY_CLIENT_REJECT: PRODUCT_EVENT.PROVIDER_KEY_CLIENT_REJECT,
   TIP_STEP: PRODUCT_EVENT.TIP_STEP,
   CALL_SHARE_START: PRODUCT_EVENT.CALL_SHARE_START,
+  PUSH_OPEN: PRODUCT_EVENT.PUSH_OPEN,
 } as const;
 
 export type ProductSurfaceEventName =
@@ -212,6 +214,7 @@ export const PRODUCT_EVENT_PROPERTY = {
   REJECTION_REASON: "rejection_reason",
   TIP: "tip",
   TIP_OUTCOME: "tip_outcome",
+  PUSH_KIND: "push_kind",
 } as const;
 
 type ProductEventProperty = (typeof PRODUCT_EVENT_PROPERTY)[keyof typeof PRODUCT_EVENT_PROPERTY];
@@ -237,6 +240,12 @@ export const PRODUCT_UPDATE_ACTION = {
 export const PRODUCT_UPDATE_FAILURE = {
   READ_ONLY_VOLUME: "read_only_volume",
   SIGNATURE: "signature",
+  DISK_SPACE: "disk_space",
+  CHECKSUM: "checksum",
+  HTTP: "http",
+  NETWORK: "network",
+  EXTRACT: "extract",
+  INSTALL: "install",
   OTHER: "other",
 } as const;
 
@@ -533,6 +542,7 @@ export const PRODUCT_SETUP_OUTCOME = {
   SHOWN: "shown",
   DONE: "done",
   SKIPPED: "skipped",
+  ERRORED: "errored",
 } as const;
 
 export type ProductSetupOutcome =
@@ -557,6 +567,15 @@ export const PRODUCT_SETUP_WAY = {
 } as const;
 
 export type ProductSetupWay = (typeof PRODUCT_SETUP_WAY)[keyof typeof PRODUCT_SETUP_WAY];
+
+export const PRODUCT_PUSH_KIND = {
+  ASK: "ask",
+  POST: "post",
+  RUN_FAILED: "run_failed",
+  REMINDER: "reminder",
+} as const;
+
+export type ProductPushKind = (typeof PRODUCT_PUSH_KIND)[keyof typeof PRODUCT_PUSH_KIND];
 
 export const PRODUCT_PALETTE_KIND = {
   AGENTS: "agents",
@@ -1263,6 +1282,7 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.SETUP_OUTCOME]: Schema.Literals(Object.values(PRODUCT_SETUP_OUTCOME)),
   [PRODUCT_EVENT_PROPERTY.SETUP_AUDIENCE]: Schema.Literals(Object.values(PRODUCT_SETUP_AUDIENCE)),
   [PRODUCT_EVENT_PROPERTY.SETUP_WAY]: Schema.Literals(Object.values(PRODUCT_SETUP_WAY)),
+  [PRODUCT_EVENT_PROPERTY.PUSH_KIND]: Schema.Literals(Object.values(PRODUCT_PUSH_KIND)),
   [PRODUCT_EVENT_PROPERTY.PALETTE_KIND]: Schema.Literals(Object.values(PRODUCT_PALETTE_KIND)),
   [PRODUCT_EVENT_PROPERTY.PALETTE_FILTER]: Schema.Literals(Object.values(PRODUCT_PALETTE_FILTER)),
   [PRODUCT_EVENT_PROPERTY.MENTION_KIND]: Schema.Literals(Object.values(PRODUCT_MENTION_KIND)),
@@ -1408,6 +1428,7 @@ const PRODUCT_EVENT_PROPERTIES = {
   ],
   [PRODUCT_EVENT.TIP_STEP]: [PRODUCT_EVENT_PROPERTY.TIP, PRODUCT_EVENT_PROPERTY.TIP_OUTCOME],
   [PRODUCT_EVENT.CALL_SHARE_START]: [],
+  [PRODUCT_EVENT.PUSH_OPEN]: [PRODUCT_EVENT_PROPERTY.PUSH_KIND],
 } as const satisfies { [Name in ProductEventName]: readonly ProductEventProperty[] };
 
 const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {

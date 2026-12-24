@@ -1,12 +1,19 @@
 import type { Harness } from "@repo/agent-runner/protocol";
 import type { DatabaseServices } from "@repo/database/core/query";
-import { settledTurnAgent } from "@repo/database/models/agent-store";
+import { readAgentOfConversation, settledTurnAgent } from "@repo/database/models/agent-store";
 import { readWorkspaceFace, type WorkspaceFace } from "@repo/database/models/workspace-store";
-import { type SettledAgentTurn, SettledTurnListener } from "@repo/database/models/writer";
+import {
+  type PausedAgentTurn,
+  PausedTurnListener,
+  type SettledAgentTurn,
+  SettledTurnListener,
+  type TurnPause,
+} from "@repo/database/models/writer";
 import { PULL_REQUEST_CHAPTERS_FAILURE } from "@repo/database/pull-request-chapters-vocabulary";
 import type { ConversationRuntime } from "@repo/database/storage-vocabulary";
-import type { AgentKind, AgentMachineKind } from "@repo/features/agent-wire";
+import { AGENT_MACHINE, type AgentKind, type AgentMachineKind } from "@repo/features/agent-wire";
 import type { AutomationFiringKind, AutomationTriggerKind } from "@repo/features/automation-wire";
+import type { ClientIdentity } from "@repo/features/client-identity";
 import type { DeviceVmsUnavailable } from "@repo/features/device-agent-wire";
 import type { GitHubTokenRejection } from "@repo/features/github-token-wire";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
@@ -89,6 +96,9 @@ export const SERVER_EVENT = {
   AGENT_TOOL_OPEN: "agent:tool_open",
   AGENT_HARNESS_SWITCH: "agent:harness_switch",
   HOST_FOLDER_FALLBACK: "host:folder_fallback",
+  TURN_PAUSE: "turn:pause",
+  ONBOARDING_COMPLETE: "onboarding:complete",
+  CLIENT_UPGRADE_REQUIRED: "client:upgrade_required",
 } as const;
 
 export type ProviderLoginRejection =
@@ -323,6 +333,7 @@ export interface ServerEventProperties {
     started_by: Values<typeof SERVER_AGENT_STARTER>;
     has_task: boolean;
     agent_kind: AgentKind;
+    machine: AgentMachineKind;
   };
   [SERVER_EVENT.PULL_REQUEST_CREATE]: {
     opened_as: Values<typeof SERVER_PULL_REQUEST_OPENER>;
@@ -431,6 +442,17 @@ export interface ServerEventProperties {
   [SERVER_EVENT.HOST_FOLDER_FALLBACK]: {
     reason: DeviceVmsUnavailable | typeof SERVER_HOST_VMS_UNREPORTED;
   };
+  [SERVER_EVENT.TURN_PAUSE]: {
+    reason: TurnPause;
+    agent_kind: AgentKind;
+    machine: AgentMachineKind;
+  };
+  [SERVER_EVENT.ONBOARDING_COMPLETE]: Record<string, never>;
+  [SERVER_EVENT.CLIENT_UPGRADE_REQUIRED]: {
+    client: ClientIdentity["platform"];
+    api_version: number;
+    minimum_api_version: number;
+  };
 }
 
 type AccountEventName =
@@ -448,7 +470,9 @@ type AccountEventName =
   | typeof SERVER_EVENT.SKILL_CHANGE
   | typeof SERVER_EVENT.DICTATION_USE
   | typeof SERVER_EVENT.HOST_PAIRING_CHANGE
-  | typeof SERVER_EVENT.HOST_FOLDER_FALLBACK;
+  | typeof SERVER_EVENT.HOST_FOLDER_FALLBACK
+  | typeof SERVER_EVENT.ONBOARDING_COMPLETE
+  | typeof SERVER_EVENT.CLIENT_UPGRADE_REQUIRED;
 
 export type ServerEventActor<Name extends ServerEventName> = Name extends AccountEventName
   ? { readonly userId: string; readonly workspaceId?: never }
@@ -826,19 +850,39 @@ export function turnEndCounted(
 
 const turnEndCounting = Layer.succeed(SettledTurnListener, { heard: turnEndCounted });
 
+function turnPauseCounted(turn: PausedAgentTurn): Effect.Effect<void, never, DatabaseServices> {
+  return recordServerEventOf(
+    SERVER_EVENT.TURN_PAUSE,
+    Effect.map(
+      readAgentOfConversation(turn.userId, turn.conversationId),
+      Option.map((agent) => ({
+        actor: { userId: turn.userId, workspaceId: agent.organizationId },
+        properties: {
+          reason: turn.reason,
+          agent_kind: agent.kind,
+          machine: agent.machine ?? AGENT_MACHINE.VERCEL,
+        },
+      })),
+    ),
+  );
+}
+
+export const pausedTurnListener = Layer.succeed(PausedTurnListener, { heard: turnPauseCounted });
+
 export const productAnalyticsFromEnvironment = productAnalyticsOfEnvironment;
 
 export function recordingProductAnalytics() {
   const recorded: ServerEvent[] = [];
   const responses: SurveyResponse[] = [];
 
-  const layer = Layer.merge(
+  const layer = Layer.mergeAll(
     Layer.succeed(ProductAnalytics, {
       capture: (event) => Effect.sync(() => void recorded.push(event)),
       respond: (response) => Effect.sync(() => void responses.push(response)),
       nameWorkspace: () => Effect.void,
     }),
     turnEndCounting,
+    pausedTurnListener,
   );
 
   return { layer, recorded, responses };
