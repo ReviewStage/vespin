@@ -108,6 +108,7 @@
   .ui-badge-icon {
     display: grid;
     flex: none;
+    grid-template-columns: minmax(0, 1fr);
     place-items: center;
     width: var(--ui-badge-mark);
     height: var(--ui-badge-mark);
