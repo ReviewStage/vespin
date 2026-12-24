@@ -19,6 +19,7 @@ import {
   useMenu,
 } from "@repo/ui";
 import { accountLabel } from "@repo/ui/account-initials";
+import { escapeDismisses } from "@repo/ui/escape-dismisses";
 import { UNREPORTED } from "@repo/ui/reported-failure";
 import { LogOutIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -162,11 +163,9 @@ function useDrawerDismiss(
     };
 
     const key = (event: KeyboardEvent) => {
-      const target = event.target;
+      if (!escapeDismisses(event)) return;
 
-      if (event.key !== "Escape" || !(target instanceof Node)) return;
-
-      if (shell.current?.contains(target) !== true) return;
+      if (!(event.target instanceof Node) || shell.current?.contains(event.target) !== true) return;
       onClose();
       toggle.current?.focus();
     };
