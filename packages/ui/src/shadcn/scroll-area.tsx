@@ -14,10 +14,10 @@ function ScrollBar({ className, ...props }: Omit<React.ComponentProps<"div">, "c
     <div
       data-slot="scroll-bar"
       aria-hidden="true"
-      className={cn("pointer-events-none absolute", className)}
+      className={cn("absolute touch-none select-none", className)}
       {...props}
     >
-      <div data-slot="scroll-thumb" className="pointer-events-auto rounded-ui-full" />
+      <div data-slot="scroll-thumb" />
     </div>
   );
 }

@@ -1,10 +1,10 @@
-@property --ui-scroll-fade-above {
+@property --ui-scroll-fade-start {
   syntax: "<length>";
   inherits: false;
   initial-value: 0px;
 }
 
-@property --ui-scroll-fade-below {
+@property --ui-scroll-fade-end {
   syntax: "<length>";
   inherits: false;
   initial-value: 0px;
@@ -13,6 +13,11 @@
 @layer components {
   .ui-scroll-area[tabindex="-1"] {
     outline: none;
+  }
+
+  :root[data-keyboard="true"] .ui-scroll-area:focus-visible:not([tabindex="-1"]) {
+    outline: var(--ui-focus-ring-width) solid var(--ui-color-focus-ring);
+    outline-offset: var(--ui-focus-ring-inset);
   }
 
   .ui-scroll-area[data-axis="vertical"] {
@@ -30,25 +35,23 @@
     overflow-y: auto;
   }
 
-  .ui-scroll-frame[data-fade="edges"] > .ui-scroll-area:not([data-axis="horizontal"]) {
+  .ui-scroll-frame[data-fade="edges"] > .ui-scroll-area {
+    --ui-scroll-fade-toward: to bottom;
+
     mask-image: linear-gradient(
-      to bottom,
+      var(--ui-scroll-fade-toward),
       transparent,
-      #000 var(--ui-scroll-fade-above),
-      #000 calc(100% - var(--ui-scroll-fade-below)),
+      #000 var(--ui-scroll-fade-start),
+      #000 calc(100% - var(--ui-scroll-fade-end)),
       transparent
     );
     transition:
-      --ui-scroll-fade-above var(--ui-duration-quick) var(--ui-motion-exit),
-      --ui-scroll-fade-below var(--ui-duration-quick) var(--ui-motion-exit);
+      --ui-scroll-fade-start var(--ui-duration-quick) var(--ui-motion-pane),
+      --ui-scroll-fade-end var(--ui-duration-quick) var(--ui-motion-pane);
   }
 
-  .ui-scroll-frame[data-more-above] > .ui-scroll-area {
-    --ui-scroll-fade-above: var(--ui-scroll-fade);
-  }
-
-  .ui-scroll-frame[data-more-below] > .ui-scroll-area {
-    --ui-scroll-fade-below: var(--ui-scroll-fade);
+  .ui-scroll-frame[data-fade="edges"][data-axis="horizontal"] > .ui-scroll-area {
+    --ui-scroll-fade-toward: to right;
   }
 
   .ui-scroll-bar {
@@ -60,35 +63,42 @@
       scrollbar-width: none;
     }
 
+    .ui-scroll-bar {
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity var(--ui-duration-fast) var(--ui-motion-pane);
+    }
+
     .ui-scroll-bar[data-overflows] {
       display: block;
       container-type: size;
     }
 
+    .ui-scroll-frame:is(:hover, [data-scrolling]) > .ui-scroll-bar,
+    .ui-scroll-bar:active {
+      opacity: 1;
+      pointer-events: auto;
+      transition-duration: var(--ui-duration-quick);
+    }
+
     .ui-scroll-bar[data-axis="vertical"] {
       inset-block: var(--ui-scroll-bar-inset);
-      inset-inline-end: var(--ui-scroll-bar-inset);
-      width: var(--ui-scroll-bar-width);
+      inset-inline-end: 0;
+      width: var(--ui-scroll-bar-track);
     }
 
     .ui-scroll-bar[data-axis="horizontal"] {
       inset-inline: var(--ui-scroll-bar-inset);
-      inset-block-end: var(--ui-scroll-bar-inset);
-      height: var(--ui-scroll-bar-width);
+      inset-block-end: 0;
+      height: var(--ui-scroll-bar-track);
     }
 
-    .ui-scroll-frame[data-axis="both"] > .ui-scroll-bar[data-axis="vertical"] {
-      inset-block-end: calc(2 * var(--ui-scroll-bar-inset) + var(--ui-scroll-bar-width));
+    .ui-scroll-frame[data-both-overflow] > .ui-scroll-bar[data-axis="vertical"] {
+      inset-block-end: var(--ui-scroll-bar-track);
     }
 
-    .ui-scroll-frame[data-axis="both"] > .ui-scroll-bar[data-axis="horizontal"] {
-      inset-inline-end: calc(2 * var(--ui-scroll-bar-inset) + var(--ui-scroll-bar-width));
-    }
-
-    .ui-scroll-bar > * {
-      background: var(--ui-color-scrollbar);
-      opacity: 0;
-      transition: opacity var(--ui-duration-quick) var(--ui-motion-exit);
+    .ui-scroll-frame[data-both-overflow] > .ui-scroll-bar[data-axis="horizontal"] {
+      inset-inline-end: var(--ui-scroll-bar-track);
     }
 
     .ui-scroll-bar[data-axis="vertical"] > * {
@@ -112,9 +122,45 @@
       transform: translateX(calc(var(--ui-scroll-bar-at) * (100cqw - var(--ui-scroll-thumb))));
     }
 
-    .ui-scroll-frame:is(:hover, [data-scrolling]) > .ui-scroll-bar > *,
-    .ui-scroll-bar > :active {
-      opacity: 1;
+    .ui-scroll-bar > *::before {
+      --ui-scroll-thumb-cut: calc(var(--ui-scroll-bar-width-hover) - var(--ui-scroll-bar-width));
+
+      content: "";
+      position: absolute;
+      background: var(--ui-color-scrollbar);
+      transition:
+        clip-path var(--ui-duration-quick) var(--ui-motion-pane),
+        background-color var(--ui-duration-quick) var(--ui-motion-pane);
+    }
+
+    .ui-scroll-bar[data-axis="vertical"] > *::before {
+      inset-block: 0;
+      inset-inline-end: var(--ui-scroll-bar-inset);
+      width: var(--ui-scroll-bar-width-hover);
+      clip-path: inset(0 0 0 var(--ui-scroll-thumb-cut) round var(--ui-radius-full));
+    }
+
+    .ui-scroll-bar[data-axis="horizontal"] > *::before {
+      inset-inline: 0;
+      inset-block-end: var(--ui-scroll-bar-inset);
+      height: var(--ui-scroll-bar-width-hover);
+      clip-path: inset(var(--ui-scroll-thumb-cut) 0 0 0 round var(--ui-radius-full));
+    }
+
+    .ui-scroll-bar:is(:hover, :active) > *::before {
+      --ui-scroll-thumb-cut: 0px;
+
+      background: var(--ui-color-scrollbar-hover);
+    }
+
+    .ui-scroll-bar > :active::before {
+      background: var(--ui-color-scrollbar-held);
+    }
+  }
+
+  @media (forced-colors: active) {
+    .ui-scroll-bar > *::before {
+      background: CanvasText;
     }
   }
 }

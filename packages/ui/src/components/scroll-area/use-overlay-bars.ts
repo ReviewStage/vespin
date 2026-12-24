@@ -5,6 +5,10 @@ const SCROLL_END_SLACK = 1;
 
 const SCROLLING_MS = 800;
 
+const PAGE_SHARE = 0.9;
+
+const SCROLL_GLIDE = { TOKEN: "--ui-scroll-glide", AT_ONCE: "auto" } as const;
+
 export const BAR_AXIS = { VERTICAL: "vertical", HORIZONTAL: "horizontal" } as const;
 
 export type BarAxis = (typeof BAR_AXIS)[keyof typeof BAR_AXIS];
@@ -25,9 +29,17 @@ function extentOf(scroller: HTMLElement, axis: BarAxis): Extent {
       };
 }
 
+function overflowsIn({ view, content }: Pick<Extent, "view" | "content">): boolean {
+  return content - view > SCROLL_END_SLACK;
+}
+
+function fadeOver(past: number): string {
+  return `min(${Math.max(0, past)}px, var(--ui-scroll-fade))`;
+}
+
 function placeBar(bar: HTMLElement, { offset, view, content }: Extent): void {
   const past = content - view;
-  const overflows = past > SCROLL_END_SLACK;
+  const overflows = overflowsIn({ view, content });
   bar.toggleAttribute("data-overflows", overflows);
 
   if (!overflows) return;
@@ -80,12 +92,48 @@ function dragBar(scroller: HTMLElement, bar: HTMLElement, axis: BarAxis, signal:
     },
     { signal },
   );
-  thumb.addEventListener("mousedown", (event) => event.preventDefault(), { signal });
-  thumb.addEventListener(
+}
+
+function steerFromBar(
+  scroller: HTMLElement,
+  bar: HTMLElement,
+  axis: BarAxis,
+  signal: AbortSignal,
+): void {
+  const vertical = axis === BAR_AXIS.VERTICAL;
+
+  bar.addEventListener("mousedown", (event) => event.preventDefault(), { signal });
+  bar.addEventListener(
+    "pointerdown",
+    (event) => {
+      scroller.dispatchEvent(new PointerEvent(event.type, { button: event.button }));
+      const thumb = bar.firstElementChild;
+
+      if (event.button !== 0 || thumb === null || event.target !== bar) return;
+      const held = thumb.getBoundingClientRect();
+      const back = vertical ? event.clientY < held.top : event.clientX < held.left;
+      const { view } = extentOf(scroller, axis);
+      const step = view * PAGE_SHARE * (back ? -1 : 1);
+      const glide = getComputedStyle(bar).getPropertyValue(SCROLL_GLIDE.TOKEN).trim();
+      scroller.scrollBy({
+        [vertical ? "top" : "left"]: step,
+        behavior: glide === SCROLL_GLIDE.AT_ONCE ? "instant" : "smooth",
+      });
+    },
+    { signal },
+  );
+  bar.addEventListener(
     "wheel",
     (event) => {
       if (event.ctrlKey) return;
       event.preventDefault();
+      scroller.dispatchEvent(
+        new WheelEvent(event.type, {
+          deltaX: event.deltaX,
+          deltaY: event.deltaY,
+          deltaMode: event.deltaMode,
+        }),
+      );
       scroller.scrollBy({
         left: wheelPixels(event, event.deltaX, scroller.clientWidth),
         top: wheelPixels(event, event.deltaY, scroller.clientHeight),
@@ -111,6 +159,9 @@ export function useOverlayBars(frame: RefObject<HTMLElement | null>): void {
       return bar === null ? [] : [{ axis, bar }];
     });
 
+    const faded =
+      box.dataset.axis === BAR_AXIS.HORIZONTAL ? BAR_AXIS.HORIZONTAL : BAR_AXIS.VERTICAL;
+
     const place = () => {
       const extents = bars.map(({ axis, bar }) => ({
         axis,
@@ -118,13 +169,18 @@ export function useOverlayBars(frame: RefObject<HTMLElement | null>): void {
         extent: extentOf(scroller, axis),
       }));
 
+      box.toggleAttribute(
+        "data-both-overflow",
+        extents.length > 1 && extents.every(({ extent }) => overflowsIn(extent)),
+      );
+
       for (const { axis, bar, extent } of extents) {
         placeBar(bar, extent);
 
-        if (axis === BAR_AXIS.HORIZONTAL) continue;
+        if (axis !== faded || box.dataset.fade !== "edges") continue;
         const { offset, view, content } = extent;
-        box.toggleAttribute("data-more-above", offset > SCROLL_END_SLACK);
-        box.toggleAttribute("data-more-below", content - view - offset > SCROLL_END_SLACK);
+        scroller.style.setProperty("--ui-scroll-fade-start", fadeOver(offset));
+        scroller.style.setProperty("--ui-scroll-fade-end", fadeOver(content - view - offset));
       }
     };
 
@@ -156,7 +212,10 @@ export function useOverlayBars(frame: RefObject<HTMLElement | null>): void {
     scroller.addEventListener("keydown", steer, { signal });
     box.addEventListener("pointerenter", place, { signal });
 
-    for (const { axis, bar } of bars) dragBar(scroller, bar, axis, signal);
+    for (const { axis, bar } of bars) {
+      dragBar(scroller, bar, axis, signal);
+      steerFromBar(scroller, bar, axis, signal);
+    }
 
     const sized = new ResizeObserver(place);
 
