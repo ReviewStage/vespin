@@ -297,7 +297,7 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
       if (!(yield* stillOn(accountKey, workspaceId))) return false;
 
       const saved = yield* store.applyAccountPreferences(
-        snapshotAccountPreferences(remote.preferences, remote.hasStoredSnapshot, local),
+        snapshotAccountPreferences(remote.preferences, local),
         { accountEmail: accountKey, preferences: baseline },
       );
 

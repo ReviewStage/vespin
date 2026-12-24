@@ -9,8 +9,8 @@ import type { AppStateSnapshot } from "@repo/host/app-state";
 import { FIXTURE_STAGE, fixtureStageApplies, fixtureStageNamed } from "@repo/host/fixture-stage";
 import {
   APP_SETTING_SCHEMA,
-  tipsSeenFrom,
-  tipsSeenWith,
+  seenIdsFrom,
+  seenIdsWith,
   WORKING_STYLE_DEFAULT,
 } from "@repo/settings";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
@@ -160,7 +160,7 @@ export function SidebarTip({
     read: settings?.read === true,
     staged,
     firstAgentAt,
-    seen: tipsSeenFrom(settings?.seen),
+    seen: seenIdsFrom(settings?.seen),
     used,
     now,
   };
@@ -168,7 +168,7 @@ export function SidebarTip({
   const markSeen = (tip: Tip) =>
     updateSetting({
       field: APP_SETTING_SCHEMA.tipsSeen.field,
-      value: tipsSeenWith(settings?.seen, tip),
+      value: seenIdsWith(settings?.seen, tip),
     });
 
   const due = roomy && tipDue(world, schedule);

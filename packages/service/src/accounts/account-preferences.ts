@@ -17,23 +17,21 @@ import type { ModelChoice } from "@repo/features/models-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   type AccountPreferenceField,
-  accountPreferencesFromWire,
   accountPreferencesParts,
   DIFF_DISPLAY_FIELDS,
   experimentChoicesFrom,
   GRADUATED_ACCOUNT_EXPERIMENTS_ON,
   introsSeenAnswered,
-  introsSeenUnion,
   NO_EXPERIMENTS,
   type OnboardingSurvey,
   onboardingSurveyFrom,
   onboardingSurveyHasAnswer,
   onboardingSurveyStored,
   ownPreferenceFromWire,
-  tipsSeenUnion,
+  seenIdsUnion,
 } from "@repo/settings";
 import { isPreferenceSettingKey } from "@repo/settings/setting-tiers";
-import type { UnparsedWireValue } from "@repo/wire";
+import { isRecord, type UnparsedWireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Effect, Result, Schema } from "effect";
 import { chiefsOfStaffEnsured } from "../agents/chief-of-staff.js";
@@ -258,10 +256,8 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
   const write: AccountPreferencesWrite = {};
 
   if (body.preferences !== undefined) {
-    const preferences = accountPreferencesFromWire(body.preferences);
-
-    if (preferences === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-    write.preferences = preferences;
+    if (!isRecord(body.preferences)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+    write.preferences = {};
   }
 
   if (body.onboardingSurvey !== undefined) {
@@ -277,14 +273,14 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   if (body.introsSeen !== undefined) {
-    const introsSeen = introsSeenUnion(ownPreferenceFromWire("introsSeen", body.introsSeen), "[]");
+    const introsSeen = seenIdsUnion(ownPreferenceFromWire("introsSeen", body.introsSeen), "[]");
 
     if (introsSeen === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
     write.introsSeen = introsSeen;
   }
 
   if (body.tipsSeen !== undefined) {
-    const tipsSeen = tipsSeenUnion(ownPreferenceFromWire("tipsSeen", body.tipsSeen), "[]");
+    const tipsSeen = seenIdsUnion(ownPreferenceFromWire("tipsSeen", body.tipsSeen), "[]");
 
     if (tipsSeen === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
     write.tipsSeen = tipsSeen;

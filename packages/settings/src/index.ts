@@ -77,7 +77,6 @@ export {
   type Intro,
   introsSeenAnswered,
   introsSeenFrom,
-  introsSeenUnion,
   introsSeenWith,
 } from "./intros.js";
 
@@ -151,7 +150,6 @@ export {
   type AppSettingValue,
   accountPreferencesFromParts,
   accountPreferencesFromStored,
-  accountPreferencesFromWire,
   accountPreferencesParts,
   accountPreferencesToPush,
   accountPreferencesToWrite,
@@ -176,7 +174,7 @@ export {
   WORKSPACE_PREFERENCE_FIELDS,
 } from "./schema-access.js";
 
-export { SEEN_IDS_MAX } from "./seen-ids.js";
+export { SEEN_IDS_MAX, seenIdsFrom, seenIdsUnion, seenIdsWith } from "./seen-ids.js";
 
 export {
   joinedTeamOf,
@@ -212,8 +210,6 @@ export { SOUND_WHEN, SOUND_WHEN_LIST, type SoundWhen } from "./sound-when.js";
 export { syncFamiliesOn } from "./sync-families.js";
 
 export { isTheme, THEME, type Theme } from "./theme.js";
-
-export { tipsSeenFrom, tipsSeenUnion, tipsSeenWith } from "./tips.js";
 
 export { voiceSamplePath } from "./voice-choice.js";
 
