@@ -32,7 +32,7 @@ const TIMES = Array.from({ length: 24 * HOUR_ROWS }, (_, index) => {
 const LAST = TIMES.length - 1;
 
 const FIELD =
-  "ui-time-picker-field flex h-control w-full min-w-0 cursor-text items-center gap-icon-gap rounded-control border border-border bg-surface ps-control-inset pe-ui-2 text-body font-text text-foreground tabular-nums shadow-card-soft transition-[border-color,background-color] duration-(--ui-duration-hover) ease-plain not-focus-within:hover:border-border-strong focus-within:border-border-menu-open data-[open=true]:border-border-menu-open has-aria-invalid:border-destructive has-aria-invalid:bg-time-invalid";
+  "ui-time-picker-field flex h-control w-full min-w-0 cursor-text items-center gap-icon-gap rounded-control border border-border bg-surface ps-control-inset pe-ui-2 text-body font-text text-foreground tabular-nums shadow-card-soft transition-[border-color,background-color] duration-(--ui-duration-hover) ease-plain not-focus-within:hover:border-border-strong focus-within:border-border-menu-open data-[invalid=true]:border-destructive data-[invalid=true]:bg-time-invalid";
 
 const FIELD_CLOCK =
   "inline-flex flex-none text-soft-foreground [&>svg]:size-control-icon [&>svg]:stroke-[1.5]";
@@ -221,7 +221,7 @@ export function TimePicker({
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: the field reads the keys. */}
       <div
         className={FIELD}
-        data-open={open}
+        data-invalid={invalid}
         onClick={(event) => {
           if (event.target !== input.current) {
             input.current?.focus();
