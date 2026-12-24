@@ -146,7 +146,7 @@ import {
   type WorkspaceToolsAnswer,
   workspaceToolsAnswerSchema,
 } from "@repo/features/workspace-tools-wire";
-import { GATEWAY_EVENT, GATEWAY_METHOD } from "@repo/gateway";
+import { GATEWAY_EVENT } from "@repo/gateway";
 import {
   type AnyWrite,
   anyBeside,
@@ -251,7 +251,6 @@ import {
 import { droppedRowsCount } from "./dropped-rows.js";
 import { PlatformLoopStalls } from "./effect/seams.js";
 import { besidePool, besidePoolByKey } from "./fetch-beside.js";
-import type { HostMethodTable } from "./gateway-door.js";
 import {
   type AccountHeld,
   accountHeld,
@@ -570,6 +569,7 @@ type AgentsActs = HostActTable<typeof AGENT_INBOX_ACTS> &
 
 export interface AgentsComposer extends Composer {
   readonly acts: AgentsActs;
+  readonly accountInboxFollow: Effect.Effect<void, never, Scope.Scope>;
   readonly modelsMoved: Effect.Effect<void>;
   readonly open: Effect.Effect<void>;
   readonly openInbox: Effect.Effect<void>;
@@ -1044,9 +1044,6 @@ export function composeAgents(
           );
     });
 
-    const accountFollow = yield* FiberHandle.make();
-    const accountLaid = yield* FiberHandle.make();
-    const mainThreadsHold = yield* FiberHandle.make();
     const fetched = yield* fetchedReads(dependencies, asked);
 
     const parts = yield* agentPullRequests({
@@ -1099,7 +1096,7 @@ export function composeAgents(
       http,
       { transcripts, slice: transcriptSlice, queues },
       { inboxes, holders, accountWide },
-      { accounts, followed: accountFollow, laid: accountLaid, threadsHeld: mainThreadsHold },
+      accounts,
       {
         reads: sessionReads,
         followItems,
@@ -1140,11 +1137,9 @@ interface ScopeFollows {
   readonly accountWide: AccountWideReads;
 }
 
-interface AccountFollow {
-  readonly accounts: AccountInboxes;
-  readonly followed: FiberHandle.FiberHandle;
-  readonly laid: FiberHandle.FiberHandle;
-  readonly threadsHeld: FiberHandle.FiberHandle;
+interface InboxFollower {
+  readonly layKept: Effect.Effect<void>;
+  readonly end: Effect.Effect<void>;
 }
 
 interface SessionReads {
@@ -1339,12 +1334,7 @@ function composed(
   http: HttpClient.HttpClient,
   { transcripts, slice: transcriptSlice, queues }: Transcripts,
   { inboxes, holders, accountWide }: ScopeFollows,
-  {
-    accounts,
-    followed: accountFollow,
-    laid: accountLaid,
-    threadsHeld: mainThreadsHold,
-  }: AccountFollow,
+  accounts: AccountInboxes,
   {
     reads: sessionReads,
     followItems,
@@ -2606,82 +2596,60 @@ function composed(
   const tellAccountInbox = (answer: AgentAccountInboxAnswerView) =>
     Effect.sync(() => kernel.emit(GATEWAY_EVENT.ACCOUNT_INBOX_CHANGED, answer));
 
-  let accountReader: string | undefined;
-  let accountAnswered = false;
-  let keptShown = false;
+  const inboxFollowers = new Set<InboxFollower>();
 
-  const layKept = Effect.gen(function* () {
-    const userId = accountReader;
+  const accountInboxFollow = Effect.gen(function* () {
+    const userId = dependencies.accountId();
 
-    if (userId === undefined || accountAnswered || keptShown) return;
+    if (!gate() || userId === undefined) return yield* tellAccountInbox(gateKept());
 
-    if (Option.isSome(yield* FiberHandle.get(accountLaid))) return;
-    const held = yield* accounts.held(userId);
+    const laid = yield* FiberHandle.make();
+    const followed = yield* FiberHandle.make();
+    let answered = false;
+    let keptShown = false;
 
-    if (held === undefined || accountAnswered || accountReader !== userId) return;
+    const layKept = Effect.gen(function* () {
+      if (answered || keptShown) return;
 
-    const laying = () => !accountAnswered;
+      if (Option.isSome(yield* FiberHandle.get(laid))) return;
+      const held = yield* accounts.held(userId);
 
-    const laid = Stream.runForEach(Stream.takeWhile(keptAnswers(held), laying), (answer) =>
-      Effect.andThen(
-        Effect.sync(() => {
-          keptShown = true;
-        }),
-        tellAccountInbox({ ...answer, kept: true }),
-      ),
-    );
+      if (held === undefined || answered || !inboxFollowers.has(follower)) return;
 
-    yield* FiberHandle.run(accountLaid, laid, { onlyIfMissing: true });
-  });
+      const laying = () => !answered;
 
-  const methods: HostMethodTable = {
-    [GATEWAY_METHOD.AGENTS_ACCOUNT_INBOX_FOLLOW]: () =>
-      Effect.gen(function* () {
-        const told = (answer: AccountInboxAnswer, outside: TaskListLiveRows | undefined) =>
-          Effect.gen(function* () {
-            accountAnswered = true;
-            keptShown = false;
-            yield* FiberHandle.clear(accountLaid);
-            yield* dependencies.inboxNamed(inboxTaskIds(answer), outside);
-            yield* tellAccountInbox(answer);
-          });
-
-        const userId = dependencies.accountId();
-        const following = gate() && userId !== undefined;
-        accountReader = following ? userId : undefined;
-        accountAnswered = false;
-        keptShown = false;
-        yield* FiberHandle.clear(accountLaid);
-        yield* layKept;
-
-        const follow = following
-          ? followAccountInbox(accounts, userId, told)
-          : tellAccountInbox(gateKept());
-
-        yield* FiberHandle.run(accountFollow, follow);
-
-        return {};
-      }),
-    [GATEWAY_METHOD.AGENTS_ACCOUNT_INBOX_UNFOLLOW]: () =>
-      Effect.gen(function* () {
-        accountReader = undefined;
-        keptShown = false;
-        yield* FiberHandle.clear(accountLaid);
-        yield* FiberHandle.clear(accountFollow);
-
-        return {};
-      }),
-    [GATEWAY_METHOD.AGENTS_MANAGER_THREADS_HOLD]: () =>
-      Effect.as(
-        FiberHandle.run(
-          mainThreadsHold,
-          Effect.scoped(Effect.andThen(managerThreadsHold.hold, Effect.never)),
+      const laidRows = Stream.runForEach(Stream.takeWhile(keptAnswers(held), laying), (answer) =>
+        Effect.andThen(
+          Effect.sync(() => {
+            keptShown = true;
+          }),
+          tellAccountInbox({ ...answer, kept: true }),
         ),
-        {},
-      ),
-    [GATEWAY_METHOD.AGENTS_MANAGER_THREADS_UNHOLD]: () =>
-      Effect.as(FiberHandle.clear(mainThreadsHold), {}),
-  };
+      );
+
+      yield* FiberHandle.run(laid, laidRows, { onlyIfMissing: true });
+    });
+
+    const told = (answer: AccountInboxAnswer, outside: TaskListLiveRows | undefined) =>
+      Effect.gen(function* () {
+        answered = true;
+        yield* FiberHandle.clear(laid);
+        yield* dependencies.inboxNamed(inboxTaskIds(answer), outside);
+        yield* tellAccountInbox(answer);
+      });
+
+    const follower: InboxFollower = {
+      layKept,
+      end: Effect.andThen(FiberHandle.clear(laid), FiberHandle.clear(followed)),
+    };
+
+    yield* Effect.acquireRelease(
+      Effect.sync(() => inboxFollowers.add(follower)),
+      () => Effect.sync(() => inboxFollowers.delete(follower)),
+    );
+    yield* layKept;
+    yield* FiberHandle.run(followed, followAccountInbox(accounts, userId, told));
+  });
 
   const slices = [
     transcriptSlice,
@@ -2703,10 +2671,10 @@ function composed(
     yield* messageWritten.reset;
     yield* Effect.forEach(slices, (slice) => slice.end, { discard: true });
     yield* managerThreads.end;
-    accountReader = undefined;
-    keptShown = false;
-    yield* FiberHandle.clear(accountLaid);
-    yield* FiberHandle.clear(accountFollow);
+    const ended = [...inboxFollowers];
+    inboxFollowers.clear();
+
+    for (const follower of ended) yield* follower.end;
 
     for (const key of yield* RcMap.keys(transcripts)) yield* RcMap.invalidate(transcripts, key);
     yield* kept.clear;
@@ -2737,12 +2705,14 @@ function composed(
     yield* Effect.forEach(slices, (slice) => slice.open, { discard: true });
     yield* managerThreadsHold.open;
     yield* modelsHold.open;
-    yield* layKept;
+
+    for (const follower of inboxFollowers) yield* follower.layKept;
   });
 
   return {
-    methods,
+    methods: {},
     acts,
+    accountInboxFollow,
     modelsMoved: models.wake(() => true),
     lifetime: Effect.andThen(threadStarts.watch, messageWritten.watch),
     open,

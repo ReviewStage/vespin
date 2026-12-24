@@ -23,6 +23,11 @@ const RUN = {
   platform: "darwin",
 } as const;
 
+const NO_FOLLOWS = {
+  AGENTS_MANAGER_THREADS_FOLLOW: { hold: () => Effect.void, retry: () => Effect.void },
+  LATER_FOLLOW: { hold: () => Effect.void, retry: () => Effect.void },
+};
+
 const settle = Effect.repeat(Effect.yieldNow, { times: 20 });
 
 const askedWith = (turnNotifications: boolean) =>
@@ -41,15 +46,11 @@ const askedWith = (turnNotifications: boolean) =>
       yield* linkClientNotices({
         state,
         host: {
-          agentAccountInboxFollow: () => Effect.void,
-          agentAccountInboxUnfollow: () => Effect.void,
-          managerThreadsHold: () => Effect.void,
-          managerThreadsUnhold: () => Effect.void,
-          laterHold: () => Effect.void,
-          laterUnhold: () => Effect.void,
           on: () => () => undefined,
           workspacesRefresh: () => Effect.void,
         },
+        acts: NO_FOLLOWS,
+        accountInboxFollow: Effect.void,
         taskList: Effect.succeed(Stream.never),
         presenter: { openMachineCommandAsk: () => undefined, openPlace: () => undefined },
         onPanelFocusChanged: () => () => undefined,
@@ -87,5 +88,71 @@ it.effect(
         posted: [{ kind: NOTICE_KIND.MACHINE_COMMAND_ASK, askId: "ask-1" }],
         chimed,
       });
+    }),
+);
+
+it.effect(
+  "what is saved for later is followed only while notifications are on, and let go as the client closes",
+  () =>
+    Effect.gen(function* () {
+      let holders = 0;
+
+      const laterHold = Effect.acquireRelease(
+        Effect.sync(() => {
+          holders += 1;
+        }),
+        () =>
+          Effect.sync(() => {
+            holders -= 1;
+          }),
+      );
+
+      const state = new AppStateStore(initialAppState(RUN, true, []), Context.empty());
+
+      const notifies = (turnNotifications: boolean) =>
+        Effect.andThen(
+          Effect.sync(() =>
+            state.update({
+              settings: {
+                stored: { ...APP_SETTING_DEFAULTS, turnNotifications },
+                experiments: NO_EXPERIMENTS,
+                accountRead: true,
+              },
+            }),
+          ),
+          Effect.andThen(
+            settle,
+            Effect.sync(() => holders),
+          ),
+        );
+
+      const linked = Effect.gen(function* () {
+        yield* linkClientNotices({
+          state,
+          host: { on: () => () => undefined, workspacesRefresh: () => Effect.void },
+          acts: {
+            ...NO_FOLLOWS,
+            LATER_FOLLOW: { ...NO_FOLLOWS.LATER_FOLLOW, hold: () => laterHold },
+          },
+          accountInboxFollow: Effect.void,
+          taskList: Effect.succeed(Stream.never),
+          presenter: { openMachineCommandAsk: () => undefined, openPlace: () => undefined },
+          onPanelFocusChanged: () => () => undefined,
+          report: () => undefined,
+          remindsLater: true,
+        });
+
+        return [yield* notifies(true), yield* notifies(false), yield* notifies(true)];
+      }).pipe(
+        Effect.provideService(AgentNoticeDoors, {
+          post: () => undefined,
+          badge: () => undefined,
+          waitingCount: () => undefined,
+          chime: () => undefined,
+        }),
+      );
+
+      expect(yield* Effect.scoped(linked)).toEqual([1, 0, 1]);
+      expect(holders).toBe(0);
     }),
 );

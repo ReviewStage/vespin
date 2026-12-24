@@ -78,14 +78,9 @@ import { PULL_REQUEST_CHAPTERS_READ } from "@repo/features/pull-request-chapters
 import { READ_MARK } from "@repo/features/read-mark";
 import type { TaskListLiveRows } from "@repo/features/task-list-live";
 import type { TaskSummary } from "@repo/features/task-wire";
-import {
-  GATEWAY_CLIENT_ROLE,
-  GATEWAY_EVENT,
-  type GatewayEventKind,
-  type GatewayMethod,
-} from "@repo/gateway";
+import { GATEWAY_EVENT, type GatewayEventKind } from "@repo/gateway";
 import { type EntityPool, entityPool } from "@repo/sync";
-import { isRecord, type WireRecord, type WireValue } from "@repo/wire";
+import { isRecord, type WireValue } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { Duration, Effect, Option, Predicate, Schema, type Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
@@ -216,8 +211,6 @@ export const ITEM: InboxItem = {
   postedAt: 1_800_000_000_000,
   updatedAt: 1_800_000_060_000,
 };
-
-const context = { client: { clientId: "desktop", role: GATEWAY_CLIENT_ROLE.OPERATOR } };
 
 const SAID = {
   messages: [
@@ -1857,13 +1850,6 @@ export function subject(
         : { repositoriesMoved: options.repositoriesMoved }),
     }).pipe(Effect.provide(noNetwork));
 
-    const call = (method: GatewayMethod, params: WireRecord = {}) => {
-      const handler = composer.methods[method] ?? accountAsks.methods[method];
-      assert.ok(handler, `no handler for ${method}`);
-
-      return handler(params, context);
-    };
-
     const transcripts = (
       transcript: { readonly agentId: string; readonly callId?: string } = FOLLOWED,
     ) => {
@@ -1892,7 +1878,7 @@ export function subject(
     const acts: SubjectActs = { ...composer.acts, ...accountAsks.acts };
 
     return {
-      call,
+      accountInboxFollow: composer.accountInboxFollow,
       focus,
       acts,
       client: service.client,

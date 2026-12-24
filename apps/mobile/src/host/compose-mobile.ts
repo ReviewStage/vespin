@@ -497,6 +497,8 @@ const composedMobile = (options: MobileHostOptions) =>
       const notices = yield* linkClientNotices({
         state,
         host: operator.host,
+        acts: operator.acts,
+        accountInboxFollow: assembly.accountInboxFollow,
         taskList: assembly.taskListMoves,
         presenter: { openMachineCommandAsk: () => undefined, openPlace: () => undefined },
         onPanelFocusChanged: device.onAppActiveChanged,
