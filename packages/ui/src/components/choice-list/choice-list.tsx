@@ -104,6 +104,9 @@ const PILL_MARK_STATE = {
   picked: "border-accent-fill bg-accent-fill text-on-accent",
 } as const;
 
+const CHOICE_KEY =
+  "ui-choice-number inline-grid flex-none self-center place-items-center box-border size-ui-20 rounded-choice-box border border-solid border-border-strong text-muted-foreground text-caption leading-none tabular-nums [[aria-checked=true]_&]:border-border-selected [[aria-checked=true]_&]:text-foreground";
+
 const CARD = "ui-choice-card relative isolate flex flex-col gap-2 p-3 rounded-control";
 
 const ROWS_ROW = "ui-choice-card flex flex-col gap-2 px-settings-row-inline py-settings-row-block";
@@ -159,6 +162,7 @@ export interface ChoiceListOpen<Value extends string> extends ChoiceListBase<Val
   required?: boolean | undefined;
   busy?: boolean | undefined;
   readOnly?: boolean | undefined;
+  confirmed?: boolean | undefined;
   look?: ChoiceLook | undefined;
   density?: ChoiceDensity | undefined;
   numbered?: boolean | undefined;
@@ -218,14 +222,6 @@ function afterPress<Value extends string>(
   return props.clearable === true ? [] : undefined;
 }
 
-function labelFlex(option: ChoiceOption<string>, look: ChoiceLook | undefined): string {
-  if (look === CHOICE_LOOK.PILL) return "flex-initial";
-
-  if (option.badge === undefined) return "flex-[1_1_0]";
-
-  return look === CHOICE_LOOK.CARD ? "flex-[1_1_6em]" : "flex-[1_1_10em]";
-}
-
 function asWritten(written: string): ReactNode {
   return written;
 }
@@ -253,10 +249,18 @@ function ChoiceWords({
         <span
           className={cn(
             "ui-choice-label min-w-0 font-label wrap-anywhere",
-            labelFlex(option, look),
+            look === CHOICE_LOOK.PILL ? "flex-initial" : "flex-[1_1_0]",
           )}
         >
           <ReplayWords masked={option.replayMasked}>{words(option.label)}</ReplayWords>
+          {option.badge === undefined ? null : (
+            <>
+              <span className="sr-only">{"\u00a0"}</span>
+              <span className="ui-choice-badge ms-icon-gap text-muted-foreground text-caption leading-none font-caption whitespace-nowrap">
+                {option.badge}
+              </span>
+            </>
+          )}
           {!compact || option.state === undefined || option.state === null ? null : (
             <>
               <span className="sr-only">{"\u00a0"}</span>
@@ -269,21 +273,9 @@ function ChoiceWords({
             <span className="ui-choice-after ms-icon-gap inline-flex align-baseline">{hung}</span>
           )}
         </span>
-        {option.badge === undefined && number === undefined ? null : (
-          <span className="ui-choice-end inline-flex flex-none items-center gap-2">
-            {option.badge === undefined ? null : (
-              <span className="ui-choice-badge text-muted-foreground text-caption leading-body whitespace-nowrap">
-                {option.badge}
-              </span>
-            )}
-            {number === undefined ? null : (
-              <span
-                className="ui-choice-number min-w-[1ch] text-muted-foreground text-caption leading-body tabular-nums text-center"
-                aria-hidden="true"
-              >
-                {number}
-              </span>
-            )}
+        {number === undefined ? null : (
+          <span className={CHOICE_KEY} aria-hidden="true">
+            {number}
           </span>
         )}
       </span>
@@ -303,14 +295,17 @@ function ChoiceControl({
   radio,
   checked,
   tone,
+  confirmed,
   inCard,
 }: {
   radio: boolean;
   checked: boolean;
+  confirmed: boolean;
   tone: StatusTone | undefined;
   inCard: boolean;
 }): React.JSX.Element {
   const control = radio ? "radio" : "box";
+  const mark = confirmed ? "box" : control;
   const toned = tone !== undefined && tone !== STATUS_TONE.NEUTRAL;
 
   return (
@@ -321,10 +316,10 @@ function ChoiceControl({
         inCard
           ? "mt-0 self-center [:disabled>&]:opacity-disabled"
           : "self-start mt-[calc((var(--ui-type-body-leading)-var(--ui-space-16))/2)]",
-        !checked && "border-muted-foreground",
+        !checked && (confirmed ? "border-border-strong" : "border-muted-foreground"),
         checked && (toned ? CONTROL_TONE_FILL : CONTROL_ACCENT_FILL),
-        checked && CONTROL_MARK[control],
-        checked && CONTROL_INK[control][toned ? "toned" : "accent"],
+        checked && CONTROL_MARK[mark],
+        checked && CONTROL_INK[mark][toned ? "toned" : "accent"],
       )}
       data-control={control}
       aria-hidden="true"
@@ -336,6 +331,7 @@ function RowInside({
   radio,
   option,
   checked,
+  confirmed,
   look,
   compact = false,
   number,
@@ -344,6 +340,7 @@ function RowInside({
   radio: boolean;
   option: ChoiceOption<string>;
   checked: boolean;
+  confirmed: boolean;
   look: ChoiceLook;
   compact?: boolean;
   number: number | undefined;
@@ -353,7 +350,13 @@ function RowInside({
     <>
       {look === CHOICE_LOOK.PILL ? <PillLead radio={radio} checked={checked} /> : null}
       {look === CHOICE_LOOK.MARKED || held(look) ? (
-        <ChoiceControl radio={radio} checked={checked} tone={option.tone} inCard={held(look)} />
+        <ChoiceControl
+          radio={radio}
+          checked={checked}
+          tone={confirmed ? STATUS_TONE.COMPLETE : option.tone}
+          confirmed={confirmed}
+          inCard={held(look)}
+        />
       ) : null}
       {option.mark === undefined ? null : (
         <span
@@ -381,6 +384,7 @@ function ChoiceRow({
   tabStop,
   disabled,
   readOnly,
+  confirmed,
   dims,
   look,
   compact = false,
@@ -396,6 +400,7 @@ function ChoiceRow({
   tabStop: boolean;
   disabled: boolean;
   readOnly: boolean;
+  confirmed: boolean;
   dims: boolean;
   look: ChoiceLook;
   compact?: boolean;
@@ -423,7 +428,8 @@ function ChoiceRow({
       "disabled:cursor-default aria-disabled:cursor-default",
       dims && "disabled:opacity-disabled",
     ),
-    "data-tone": option.tone,
+    "data-tone": confirmed ? STATUS_TONE.COMPLETE : option.tone,
+    "data-picked": confirmed ? checked : undefined,
     disabled,
     readOnly,
     "aria-disabled": readOnly || undefined,
@@ -447,6 +453,7 @@ function ChoiceRow({
       radio={radio}
       option={option}
       checked={checked}
+      confirmed={confirmed}
       look={look}
       compact={compact}
       number={number}
@@ -500,7 +507,8 @@ function OpenChoices<Value extends string>(props: ChoiceListOpen<Value>): React.
     options,
     value,
     disabled = false,
-    readOnly = false,
+    confirmed = false,
+    readOnly = confirmed,
     describedBy,
     invalid,
     required,
@@ -555,6 +563,7 @@ function OpenChoices<Value extends string>(props: ChoiceListOpen<Value>): React.
       tabStop={!one}
       disabled={disabled || option.disabled === true}
       readOnly={readOnly}
+      confirmed={confirmed}
       dims={!readOnly && !held(look)}
       look={look}
       compact={density === CHOICE_DENSITY.COMPACT}

@@ -83,6 +83,7 @@ import {
   QuietWords,
   ReadableControls,
   Stack,
+  SteppedBack,
   TEXT_ELEMENT,
   TEXT_FIELD_TYPE,
   TEXT_TONE,
@@ -183,6 +184,7 @@ function ChoiceOptions({
   disabled,
   numbered = false,
   readOnly = false,
+  confirmed = false,
   onDraft,
 }: {
   choice: Pick<InboxChoice, "options" | "multiple" | "recommended" | "recommendations">;
@@ -190,6 +192,7 @@ function ChoiceOptions({
   disabled: boolean;
   numbered?: boolean;
   readOnly?: boolean;
+  confirmed?: boolean;
   onDraft?: ((draft: InboxDraft) => void) | undefined;
 }): React.JSX.Element {
   const cards = optionsCarryMedia(choice);
@@ -217,6 +220,7 @@ function ChoiceOptions({
         clearable
         disabled={disabled}
         readOnly={readOnly}
+        confirmed={confirmed}
         onChange={(choices) =>
           onDraft?.(cards ? withCardValues(draft, choices) : { ...draft, choices: [...choices] })
         }
@@ -887,6 +891,7 @@ export function HeldControls({
   title: string | undefined;
   draft: InboxDraft;
   faded?: boolean | undefined;
+  confirmed?: boolean | undefined;
 }): React.JSX.Element {
   return (
     <AskWords faded={faded}>
@@ -899,10 +904,12 @@ function LeftControls({
   ask,
   title,
   draft,
+  confirmed = false,
 }: {
   ask: InboxAsk;
   title: string | undefined;
   draft: InboxDraft;
+  confirmed?: boolean | undefined;
 }): React.JSX.Element | null {
   switch (ask.type) {
     case INBOX_ASK.SETUP:
@@ -910,18 +917,27 @@ function LeftControls({
     case INBOX_ASK.DECIDE:
       return decideButtons(ask) ? (
         <div className={INBOX_ASK_PRESSES}>
-          {ask.options.map((option, at) => (
-            <AskPress
-              key={option.label}
-              label={option.label}
-              recommended={recommendedLabels(ask).includes(option.label)}
-              tone={at === 0 ? ANSWER_TONE.AHEAD : ANSWER_TONE.BACK}
-              pressed={draft.choices.includes(option.label)}
-            />
-          ))}
+          {ask.options.map((option, at) => {
+            const picked = draft.choices.includes(option.label);
+
+            const press = (
+              <AskPress
+                label={option.label}
+                recommended={recommendedLabels(ask).includes(option.label)}
+                tone={at === 0 ? ANSWER_TONE.AHEAD : ANSWER_TONE.BACK}
+                pressed={picked}
+              />
+            );
+
+            return (
+              <Fragment key={option.label}>
+                {confirmed && !picked ? <SteppedBack>{press}</SteppedBack> : press}
+              </Fragment>
+            );
+          })}
         </div>
       ) : (
-        <ChoiceOptions choice={ask} draft={draft} disabled={false} readOnly />
+        <ChoiceOptions choice={ask} draft={draft} disabled={false} readOnly confirmed={confirmed} />
       );
     case INBOX_ASK.DO: {
       const steps = stepsOf(ask, title);
@@ -1082,7 +1098,7 @@ export function ThreadAnswer({
       className="inbox-ask-answered mb-tight-gap flex min-w-0 flex-col gap-block-gap"
       data-inbox-answered=""
     >
-      <HeldControls ask={answered.ask} title={title} draft={answered.draft} />
+      <HeldControls ask={answered.ask} title={title} draft={answered.draft} confirmed />
     </div>
   );
 }

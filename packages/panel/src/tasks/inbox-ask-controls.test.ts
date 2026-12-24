@@ -307,3 +307,55 @@ test("an answered to-do folds its steps behind a ticked tally above the member's
   act(() => root.unmount());
   page.remove();
 });
+
+test("an answered ask marks what was picked and steps the rest back", async () => {
+  const page = document.createElement("div");
+  const root = createRoot(page);
+
+  const thread: readonly InboxMessage[] = [
+    {
+      id: ASK_ID,
+      author: INBOX_MESSAGE_AUTHOR.AGENT,
+      text: "Who can withdraw an invite?",
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "The sender" }, { label: "Any admin" }, { label: "Both" }],
+        recommended: "Both",
+        status: INBOX_ASK_STATUS.ANSWERED,
+      },
+      createdAt: 1,
+    },
+  ];
+
+  await act(async () =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        createElement(TaskListCollectionsProvider, {
+          collections: taskListFollowing().collections,
+          children: createElement(
+            OpenLinkProvider,
+            { value: () => {} },
+            createElement(ThreadAnswer, {
+              thread,
+              answers: { ask: ASK_ID, reply: INBOX_REPLY.CHOSE, choices: ["Any admin"] },
+            }),
+          ),
+        }),
+      ),
+    ),
+  );
+
+  const rows = [...page.querySelectorAll<HTMLElement>('[role="radio"]')];
+
+  assert.deepEqual(
+    rows.map((row) => [row.dataset.value, row.dataset.picked, row.getAttribute("aria-disabled")]),
+    [
+      ["The sender", "false", "true"],
+      ["Any admin", "true", "true"],
+      ["Both", "false", "true"],
+    ],
+  );
+  act(() => root.unmount());
+});

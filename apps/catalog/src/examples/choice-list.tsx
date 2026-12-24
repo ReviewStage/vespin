@@ -384,6 +384,16 @@ function ChoiceLists(): React.JSX.Element {
           pickedNote="Your pick"
         />
       </CatalogSection>
+      <CatalogSection id="choice-list-confirmed" title="Confirmed, as an ask answered">
+        <ChoiceList
+          legend="What was answered"
+          options={RETRIES}
+          value={["three"]}
+          look={CHOICE_LOOK.MARKED}
+          confirmed
+          onChange={() => undefined}
+        />
+      </CatalogSection>
       <CatalogSection id="choice-list-stepped-back" title="Stepped back, as an ask taken back">
         <SteppedBack>
           <Stack gap={GAP.CONTROL}>
