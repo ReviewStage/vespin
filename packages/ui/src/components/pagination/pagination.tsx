@@ -1,4 +1,3 @@
-import { cssCustomProperties } from "../../css.js";
 import { ChevronLeftIcon, ChevronRightIcon } from "../../icons/icons.js";
 import {
   PAGINATION_NUMBER,
@@ -138,10 +137,7 @@ export function Pagination({
   if (pages.count < 2) return null;
 
   return (
-    <PaginationNav
-      aria-label={label}
-      style={cssCustomProperties({ "--ui-pagination-digits": String(pages.count).length })}
-    >
+    <PaginationNav aria-label={label} data-digits={String(pages.count).length}>
       <PaginationRow>
         <span className="whitespace-nowrap">
           Page {pages.current} <span className="text-soft-foreground">of</span> {pages.count}

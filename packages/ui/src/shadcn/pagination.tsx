@@ -13,7 +13,7 @@ function Pagination({ className, ...props }: React.ComponentProps<"nav">) {
     <nav
       data-slot="pagination"
       className={cn(
-        "ui-pagination @container/ui-pagination w-full min-w-0 font-ui text-label font-text tabular-nums text-pagination-ink",
+        "ui-pagination @container/ui-pagination w-full min-w-0 font-ui text-label font-text tabular-nums text-pagination-ink [--ui-pagination-digits:1] data-[digits=2]:[--ui-pagination-digits:2] data-[digits=3]:[--ui-pagination-digits:3] data-[digits=4]:[--ui-pagination-digits:4]",
         className,
       )}
       {...props}
