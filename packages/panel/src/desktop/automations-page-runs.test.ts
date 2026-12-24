@@ -25,7 +25,6 @@ import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
 import {
   automation,
   button,
-  layIntegrations,
   MADE_SECRET,
   mountPages,
   pick,
@@ -34,7 +33,6 @@ import {
   SWEEP,
   settle,
   type,
-  WORKSPACE,
   world,
   writePrompt,
 } from "../testing/automations-page.js";
@@ -458,41 +456,48 @@ test("an automation that runs once saves the day picked from the calendar, which
   ]);
 });
 
-const connectButton = (page: HTMLElement) =>
-  [...page.querySelectorAll("button")].find((each) => each.textContent === "Connect");
+const slackOption = () =>
+  [...document.querySelectorAll<HTMLButtonElement>("[role=option]")].find((each) =>
+    each.textContent?.startsWith("Slack"),
+  );
 
-test("picking Slack while the workspace hasn't connected it offers Connect, and connecting leaves the picked trigger standing", async () => {
+test("picking Slack while the workspace hasn't connected it starts the install, again on a second pick, and connecting leaves the picked trigger standing", async () => {
   const page = mountPages(
     { kind: AUTOMATIONS_PAGE.EDIT, automationId: SWEEP.id },
     { ...WORKSPACE, role: WORKSPACE_ROLE.OWNER },
   );
 
   await settle();
-  expect(connectButton(page)).toBeUndefined();
+  act(() => button("Type: Schedule").click());
+  expect(slackOption()?.textContent).toBe("SlackConnect");
+  act(() => slackOption()?.click());
+  await settle();
+  expect(world.slackInstalls).toEqual([WORKSPACE.id]);
 
   pick(page, "Type", "Slack");
   await settle();
-  expect(page.textContent).toContain("Connect Slack to run on new messages.");
-  act(() => button("Connect").click());
-  await settle();
-  expect(world.slackInstalls).toEqual([WORKSPACE.id]);
+  expect(world.slackInstalls).toEqual([WORKSPACE.id, WORKSPACE.id]);
 
   world.slackChannels = [];
   act(() => layIntegrations(WORKSPACE.id));
   await settle();
 
-  expect(connectButton(page)).toBeUndefined();
-  expect(page.textContent).not.toContain("Connect Slack");
-  button("Type: Slack");
+  act(() => button("Type: Slack").click());
+  expect(slackOption()?.textContent).toBe("Slack");
+  act(() => slackOption()?.click());
+  await settle();
+  expect(world.slackInstalls).toHaveLength(2);
 });
 
-test("a member who can't connect Slack is told who can, with no Connect", async () => {
+test("a member who can't connect Slack is told who can, and picking it installs nothing", async () => {
   const page = mountPages({ kind: AUTOMATIONS_PAGE.EDIT, automationId: SWEEP.id });
   await settle();
 
-  pick(page, "Type", "Slack");
+  act(() => button("Type: Schedule").click());
+  expect(slackOption()?.textContent).toBe("Slack");
+  act(() => slackOption()?.click());
   await settle();
 
   expect(page.textContent).toContain("An owner or admin needs to connect Slack to this workspace.");
-  expect(connectButton(page)).toBeUndefined();
+  expect(world.slackInstalls).toEqual([]);
 });

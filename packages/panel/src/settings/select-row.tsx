@@ -41,7 +41,7 @@ export function SelectRow<Value extends string | number>({
   onChange,
 }: RowChange<Value> & {
   label: string;
-  detail?: string | undefined;
+  detail?: React.ReactNode;
   value: Value;
   options: readonly {
     value: Value;

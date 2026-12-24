@@ -1662,6 +1662,7 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.WORKSPACE_BILLING_ACTIVITY]: (asked) =>
     stagedActivityAnswer(stagedRange(asked), asked.userId),
   [ACT_KIND.AUTOMATIONS_RUNS_DAILY]: (asked) => stagedAutomationRunsDaily(asked),
+  [ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL]: () => undefined,
   [ACT_KIND.WORKSPACE_SLACK_CHANNELS_READ]: () => acmeSlackChannels,
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ]: () => acmeSandboxSize,
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_PUT]: ({ vcpus }) => {

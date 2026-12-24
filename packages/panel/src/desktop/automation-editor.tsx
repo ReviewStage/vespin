@@ -216,7 +216,7 @@ import type { ProposedAutomation } from "../proposal-edit.js";
 import { FIELD_WIDTH, PickerRow } from "../settings/picker-row.js";
 import { SelectRow } from "../settings/select-row.js";
 import { SwitchRow } from "../settings/switch-row.js";
-import { type Connect, ConnectButton } from "../settings/workspace-integrations.js";
+import type { Connect } from "../settings/workspace-integrations.js";
 import { hiddenColumns, SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { agentMenuRow, useAgentRowPlace } from "../tasks/agent-menu-row.js";
 import { agentName } from "../tasks/agent-model.js";
@@ -2153,9 +2153,21 @@ function EditorForm({
 
   const promptPlaceholder = automationPromptPlaceholder(draft.target, chosenManagerName);
 
+  const connectsSlack = workspace !== undefined && managesWorkspace(workspace);
+
+  const slackConnecting =
+    slack?.connected === false && connectsSlack ? slack.connecting : undefined;
+
+  const asksForSlack =
+    choice === TRIGGER_CHOICE.SLACK && slack?.connected === false && !connectsSlack;
+
   const typeChoices = AUTOMATION_TRIGGERS.map((trigger) => ({
     ...trigger,
     icon: <FiringGlyph mark={triggerChoiceMark(trigger.value)} />,
+    tag:
+      trigger.value === TRIGGER_CHOICE.SLACK && slackConnecting !== undefined
+        ? SLACK_WORDS.CONNECT
+        : undefined,
   }));
 
   const sentryOffered =
@@ -2187,11 +2199,6 @@ function EditorForm({
         )
       : sentryOffered;
 
-  const slackConnecting =
-    choice === TRIGGER_CHOICE.SLACK && slack?.connected === false ? slack.connecting : undefined;
-
-  const connectsSlack = workspace !== undefined && managesWorkspace(workspace);
-
   const workspaceName = workspace?.name ?? "Workspace";
   const mine = automation === undefined || automation.mine === true;
 
@@ -2214,31 +2221,28 @@ function EditorForm({
           width={CHIP_WIDTH.MIN_FIELD}
           label="Type"
           detail={
-            slackConnecting === undefined
-              ? undefined
-              : connectsSlack
-                ? SLACK_WORDS.CONNECT_DETAIL
-                : SLACK_WORDS.ASK_TO_CONNECT
+            asksForSlack ? (
+              <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.INHERIT} tone={TEXT_TONE.DANGER}>
+                {SLACK_WORDS.ASK_TO_CONNECT}
+              </Text>
+            ) : undefined
           }
           value={choice}
           options={triggers}
           parse={triggerChoiceOf}
           error={
-            refusedShown(slackConnecting?.refusal, FAILURE_SURFACE.WORKSPACE_SLACK_BOT) ??
+            refusedShown(
+              choice === TRIGGER_CHOICE.SLACK ? slackConnecting?.refusal : undefined,
+              FAILURE_SURFACE.WORKSPACE_SLACK_BOT,
+            ) ??
             (draft.triggerKind === AUTOMATION_TRIGGER.SCHEDULE
               ? undefined
               : inputProblem(problems[DRAFT_FIELD.SCHEDULE]))
           }
-          action={
-            slackConnecting !== undefined && connectsSlack ? (
-              <ConnectButton
-                running={slackConnecting.running}
-                busyLabel="Opening Slack"
-                onConnect={slackConnecting.connect}
-              />
-            ) : undefined
-          }
-          onChange={(picked) => onDraft(withTriggerChoice(draft, picked, followRunnerDefault))}
+          onChange={(picked) => {
+            if (picked === TRIGGER_CHOICE.SLACK) slackConnecting?.connect();
+            onDraft(withTriggerChoice(draft, picked, followRunnerDefault));
+          }}
         />
         <RevealChoice value={choice}>
           {(kind) =>
