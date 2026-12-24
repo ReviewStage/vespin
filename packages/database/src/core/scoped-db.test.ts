@@ -147,6 +147,19 @@ const NOTHING = {
   calls: [],
 };
 
+const targetOf = Effect.fnUntraced(function* (userId: string, agentId: string) {
+  const db = yield* Database;
+
+  const [row] = yield* db
+    .select({ conversationId: agentTable.conversationId })
+    .from(agentTable)
+    .where(eq(agentTable.id, agentId));
+
+  if (row === undefined) return yield* Effect.die("the agent just written is gone");
+
+  return { userId, conversationId: row.conversationId };
+});
+
 it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
   it.effect("selects a member's own tenant and none of another's", () =>
     Effect.gen(function* () {
@@ -283,21 +296,9 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
       const other = yield* openTaskAgent(userId, workspace, taskId);
       const db = yield* Database;
 
-      const targetOf = (agentId: string) =>
-        Effect.gen(function* () {
-          const [row] = yield* db
-            .select({ conversationId: agentTable.conversationId })
-            .from(agentTable)
-            .where(eq(agentTable.id, agentId));
-
-          if (row === undefined) return yield* Effect.die("the agent just written is gone");
-
-          return { userId, conversationId: row.conversationId };
-        });
-
-      const own = yield* targetOf(agent);
+      const own = yield* targetOf(userId, agent);
       const ownTurn = yield* openRunningTurn(own, []);
-      const otherTurn = yield* openRunningTurn(yield* targetOf(other), []);
+      const otherTurn = yield* openRunningTurn(yield* targetOf(userId, other), []);
       const viewer = Runner.make(own);
       const runner = scopedDb(db).for(viewer);
 
@@ -335,8 +336,15 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
         Effect.map(claimDeviceAgentRequest(scopedDb(db).for(viewer), id), Option.isSome);
 
       const viewer = Device.make({ deviceId, userId: own.userId });
+      const stranger = Device.make({ deviceId, userId: foreign.userId });
+      const turn = yield* openRunningTurn(yield* targetOf(own.userId, own.agent), []);
+      const turnsOf = (reader: Viewer) => scopedDb(db).for(reader).selectTurns({ id: turns.id });
+
       expect((yield* readAll(viewer)).agents).toEqual([own.agent, own.manager].sort());
-      expect(yield* claimedBy(Device.make({ deviceId, userId: foreign.userId }))).toBe(false);
+      expect((yield* readAll(stranger)).agents).toEqual([foreign.agent, foreign.manager].sort());
+      expect(yield* turnsOf(viewer)).toEqual([{ id: turn }]);
+      expect(yield* turnsOf(stranger)).toEqual([]);
+      expect(yield* claimedBy(stranger)).toBe(false);
       expect(yield* claimedBy(Device.make({ deviceId: randomUUID(), userId: own.userId }))).toBe(
         false,
       );
