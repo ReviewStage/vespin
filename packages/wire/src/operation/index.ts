@@ -16,3 +16,10 @@ export {
   query,
   stream,
 } from "./operation.js";
+
+export {
+  type OperationContract,
+  type OperationInput,
+  toContract,
+  toProcedure,
+} from "./to-contract.js";

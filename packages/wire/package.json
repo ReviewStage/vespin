@@ -22,6 +22,9 @@
   },
   "dependencies": {
     "@noble/hashes": "2.5.1",
+    "@orpc/contract": "catalog:",
+    "@orpc/experimental-effect": "catalog:",
+    "@orpc/openapi": "catalog:",
     "ai": "catalog:",
     "effect": "catalog:"
   },
