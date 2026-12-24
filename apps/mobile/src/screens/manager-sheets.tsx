@@ -720,7 +720,7 @@ export function ManagerSettingsScreen() {
                 <ValueRow label={WORDS.MACHINE} value={agent.mac?.name ?? WORDS.CLOUD} />
               </ListSection>
               {makePrivate?.section}
-              {agent.workspaceId === undefined || agent.isPrivate === true ? null : (
+              {agent.workspaceId === undefined || isChiefOfStaff(agent) ? null : (
                 <ManagerSlackAppSection workspaceId={agent.workspaceId} agentId={agent.id} />
               )}
               {agent.isPrivate === true ? (

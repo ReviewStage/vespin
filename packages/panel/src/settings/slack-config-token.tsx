@@ -27,6 +27,7 @@ import {
   useConfirmDialog,
 } from "@repo/ui";
 import type { ShownError } from "@repo/ui/reported-failure";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -111,7 +112,7 @@ function TokenSteps({
   return (
     <>
       {refused ? `${SLACK_CONFIG_TOKEN_WORDS.REFUSED} ` : null}Generate a configuration token for{" "}
-      {teamName} at <AppsLink />.
+      <ReplayPrivate>{teamName}</ReplayPrivate> at <AppsLink />.
     </>
   );
 }
