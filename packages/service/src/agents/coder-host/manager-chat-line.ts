@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
@@ -35,6 +35,13 @@ const CHAT_ID_BYTES = 4;
 
 function mintedChatId(): string {
   return randomBytes(CHAT_ID_BYTES).toString("hex");
+}
+
+function keyedChatId(key: string): string {
+  return createHash("sha256")
+    .update(key)
+    .digest("hex")
+    .slice(0, CHAT_ID_BYTES * 2);
 }
 
 const threadRootOf = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -272,15 +279,15 @@ export function withdrawChatOf(
 
 export const slackThreadChat = /* @__PURE__ */ Effect.fnUntraced(function* (
   thread: SlackThread & { readonly agentId: string },
-  words: string,
+  message: { readonly key: string; readonly words: string },
 ) {
-  const id = mintedChatId();
+  const id = keyedChatId(message.key);
   const root = yield* claimSlackThreadChatRoot({ ...thread, root: id });
 
   const chat: SteerChat = {
     id,
     threadRoot: Option.getOrNull(Option.filter(root, (standing) => standing !== id)),
-    text: words,
+    text: message.words,
   };
 
   return chat;

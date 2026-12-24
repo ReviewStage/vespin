@@ -148,7 +148,7 @@ const continueFromSlack = Effect.fnUntraced(function* (
   const started = yield* Effect.result(
     startAgent(routedSessions(userId), userId, {
       ...placeOfAgent(source),
-      idempotencyKey: addressed.eventId,
+      idempotencyKey: calledId(source.id, addressed.messageKey),
       choice: undefined,
       prompt: undefined,
       note: followUpPrompt(addressed, permalink),
@@ -233,7 +233,10 @@ export const sendToAgent = Effect.fnUntraced(function* (
   const line = slackLine(addressed, permalink, false, teammate);
 
   const chat = manager
-    ? yield* slackThreadChat({ ...kept, agentId: agent.value.id }, line.words)
+    ? yield* slackThreadChat(
+        { ...kept, agentId: agent.value.id },
+        { key: addressed.messageKey, words: line.words },
+      )
     : undefined;
 
   const root = chat?.threadRoot ?? null;
@@ -265,7 +268,7 @@ export const sendToAgent = Effect.fnUntraced(function* (
   const repeated = yield* sentLineStands(
     target.userId,
     target.conversationId,
-    sentLineId(addressed.eventId),
+    sentLineId(addressed.messageKey),
   ).pipe(
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => false),
@@ -292,7 +295,7 @@ export const sendToAgent = Effect.fnUntraced(function* (
               ),
         attachments: [...attachments, ...storedFiles],
         serverWords: addressed.text,
-        clientKey: addressed.eventId,
+        clientKey: addressed.messageKey,
         sender:
           teammate === undefined
             ? { kind: MESSAGE_SENDER.MEMBER, userId }
@@ -361,7 +364,7 @@ const slackTaskOf = Effect.fnUntraced(function* (
   userId: string,
   repository: string | null,
 ) {
-  const id = calledId(userId, addressed.eventId);
+  const id = calledId(userId, addressed.messageKey);
 
   const written = Effect.gen(function* () {
     const made =
@@ -429,7 +432,7 @@ export const startFromSlack = Effect.fnUntraced(function* (
     startAgent(routedSessions(userId), userId, {
       taskId: made.success.taskId,
       cause: made.success.cause,
-      idempotencyKey: addressed.eventId,
+      idempotencyKey: addressed.messageKey,
       choice: undefined,
       prompt: startPrompt(addressed, earlierLines, permalink),
       attachments,
@@ -480,7 +483,7 @@ const replyAnswers = Effect.fnUntraced(function* (
   if (Option.isNone(stored)) return undefined;
   const { item } = stored.value;
   const thread = item.thread ?? [];
-  const replayed = thread.find((message) => message.clientKey === addressed.eventId);
+  const replayed = thread.find((message) => message.clientKey === addressed.messageKey);
   const draft = { ...EMPTY_INBOX_DRAFT, note: addressed.text, attachments };
 
   const answers =
@@ -515,7 +518,7 @@ const answerChatAskByReply = Effect.fnUntraced(function* (
 
   return yield* messageAsMember(storeWriter({ tools: CODER_TOOL_SET }), userId, itemId.value, {
     text: addressed.text,
-    clientKey: addressed.eventId,
+    clientKey: addressed.messageKey,
     attachments,
     answers,
     heardFrom,
