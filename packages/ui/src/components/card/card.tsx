@@ -29,7 +29,6 @@ export const CARD_CORNER = {
   CONTROL: "control",
   MENU: "menu",
   DIALOG: "dialog",
-  TOAST: "toast",
 } as const;
 
 export type CardCorner = (typeof CARD_CORNER)[keyof typeof CARD_CORNER];
@@ -52,7 +51,6 @@ export const CARD_SHADOW = {
   CARD: "card",
   MENU: "menu",
   DIALOG: "dialog",
-  TOAST: "toast",
 } as const;
 
 export type CardShadow = (typeof CARD_SHADOW)[keyof typeof CARD_SHADOW];
@@ -95,7 +93,6 @@ const SHADOW_CLASS: Record<CardShadow, string> = {
   [CARD_SHADOW.CARD]: "shadow-card",
   [CARD_SHADOW.MENU]: "shadow-menu",
   [CARD_SHADOW.DIALOG]: "shadow-dialog",
-  [CARD_SHADOW.TOAST]: "shadow-toast",
 };
 
 const HOVER_CLASS: Record<CardHover, string> = {
@@ -115,8 +112,6 @@ function cornerClass(look: CardLook, corner: CardCorner): string {
   if (corner === CARD_CORNER.MENU) return "rounded-menu";
 
   if (corner === CARD_CORNER.DIALOG) return "rounded-dialog";
-
-  if (corner === CARD_CORNER.TOAST) return "rounded-toast";
 
   if (look === CARD_LOOK.RAISED) return "rounded-card-raised";
 

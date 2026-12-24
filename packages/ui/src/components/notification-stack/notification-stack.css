@@ -1,0 +1,229 @@
+@layer components {
+  .ui-ns {
+    position: fixed;
+    z-index: var(--ui-z-toast);
+    right: var(--ui-space-16);
+    bottom: calc(var(--ui-space-16) + var(--ui-keyboard-inset));
+    box-sizing: border-box;
+    width: min(var(--ui-notification-width), calc(var(--ui-stage-width) - 2 * var(--ui-space-16)));
+    color: var(--ui-color-text);
+  }
+
+  :root[data-ui-room="narrow"] .ui-ns {
+    right: calc(var(--ui-space-8) + env(safe-area-inset-right, 0px));
+    bottom: calc(
+      max(var(--ui-keyboard-inset), env(safe-area-inset-bottom, 0px)) +
+      var(--ui-space-8)
+    );
+    width: min(
+      var(--ui-notification-width),
+      calc(
+        var(--ui-stage-width) -
+        2 *
+        var(--ui-space-8) -
+        env(safe-area-inset-left, 0px) -
+        env(safe-area-inset-right, 0px)
+      )
+    );
+  }
+
+  .ui-ns__card {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--ui-color-notification);
+    border: 1px solid var(--ui-color-notification-line);
+    border-radius: var(--ui-notification-radius);
+    box-shadow: var(--ui-shadow-toast);
+    transform-origin: 50% 100%;
+    transition:
+      transform var(--ui-duration-shape) var(--ui-notification-ease),
+      opacity var(--ui-duration-fast);
+  }
+
+  .ui-ns__card > * {
+    transition: opacity var(--ui-duration-pane);
+  }
+
+  .ui-ns__card:not([data-depth="0"]) > * {
+    opacity: 0;
+  }
+
+  .ui-ns__card[data-starting-style] {
+    opacity: 0;
+  }
+
+  .ui-ns__card[data-leaving] {
+    opacity: 0;
+    transition:
+      transform var(--ui-duration-fast) var(--ui-notification-ease),
+      opacity var(--ui-duration-pane);
+  }
+
+  .ui-ns__pattern {
+    position: absolute;
+    z-index: -1;
+    top: 0;
+    right: 0;
+    width: var(--ui-notification-pattern-width);
+    height: var(--ui-notification-pattern-height);
+    max-height: 100%;
+    stroke: var(--ui-color-notification-art);
+    stroke-width: 1;
+    pointer-events: none;
+    mask-image: radial-gradient(120% 110% at 100% 0%, #000 20%, transparent 70%);
+  }
+
+  .ui-ns__dot {
+    fill: var(--ui-color-notification-dot);
+    stroke: none;
+  }
+
+  .ui-ns__fill {
+    fill: var(--ui-color-notification-art-fill);
+  }
+
+  .ui-ns__body {
+    position: relative;
+    isolation: isolate;
+    padding: var(--ui-notification-inset-top) var(--ui-space-20) var(--ui-space-20);
+  }
+
+  .ui-ns__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ui-space-8);
+    min-height: var(--ui-notification-top-height);
+    margin-bottom: var(--ui-notification-top-gap);
+  }
+
+  .ui-ns__badge {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ui-space-6);
+    padding: var(--ui-space-2) var(--ui-notification-badge-inset);
+    border-radius: var(--ui-radius-full);
+    background: var(--ui-color-notification-badge);
+    box-shadow: inset 0 0 0 1px var(--ui-color-notification-line);
+    font-size: var(--ui-notification-badge-size);
+    font-weight: var(--ui-weight-medium);
+    line-height: var(--ui-notification-badge-leading);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: var(--ui-color-notification-badge-text);
+  }
+
+  .ui-ns__glyph {
+    display: flex;
+    flex: none;
+    width: var(--ui-icon-12);
+    height: var(--ui-icon-12);
+  }
+
+  .ui-ns__glyph > svg {
+    width: 100%;
+    height: 100%;
+  }
+
+  .ui-ns__glyph[data-tone="danger"],
+  .ui-ns__glyph[data-tone="attention"] {
+    color: var(--ui-tone-ink);
+  }
+
+  .ui-ns__acts {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--ui-space-2);
+    margin: calc(-1 * var(--ui-space-2)) calc(-1 * var(--ui-space-6)) 0 0;
+  }
+
+  .ui-ns__close {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: var(--ui-notification-close);
+    height: var(--ui-notification-close);
+    padding: 0;
+    border: 0;
+    border-radius: var(--ui-radius-8);
+    background: transparent;
+    color: var(--ui-color-notification-muted);
+    cursor: var(--ui-cursor-press);
+    transition:
+      background-color var(--ui-duration-quick),
+      color var(--ui-duration-quick);
+  }
+
+  .ui-ns__close:hover {
+    background: var(--ui-color-fill-hover);
+    color: var(--ui-color-text);
+  }
+
+  .ui-ns__title {
+    margin: 0;
+    font-size: var(--ui-notification-title-size);
+    font-weight: var(--ui-weight-medium);
+    line-height: var(--ui-notification-title-leading);
+    letter-spacing: -0.01em;
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+
+  .ui-ns__text {
+    margin: var(--ui-space-6) 0 0;
+    max-width: var(--ui-notification-text-width);
+    font-size: var(--ui-notification-text-size);
+    line-height: var(--ui-notification-text-leading);
+    color: var(--ui-color-notification-muted);
+    text-align: start;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+  }
+
+  .ui-ns__btn {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ui-space-8);
+    min-height: var(--ui-space-32);
+    max-width: 100%;
+    margin-top: var(--ui-space-16);
+    padding: var(--ui-space-6) var(--ui-space-12);
+    border: 0;
+    border-radius: var(--ui-notification-button-radius);
+    background: var(--ui-color-notification-button);
+    box-shadow:
+      0 0 0 1px var(--ui-color-notification-line),
+      var(--ui-shadow-notification-button);
+    font: inherit;
+    font-size: var(--ui-notification-button-size);
+    font-weight: var(--ui-weight-medium);
+    color: var(--ui-color-text);
+    text-align: start;
+    overflow-wrap: anywhere;
+    text-decoration: none;
+    cursor: var(--ui-cursor-press);
+    transition:
+      background-color var(--ui-duration-quick),
+      transform var(--ui-duration-quick);
+  }
+
+  .ui-ns__btn:hover {
+    background: var(--ui-color-notification-button-hover);
+  }
+
+  .ui-ns__btn:active {
+    transform: scale(0.98);
+  }
+
+  .ui-ns__btn svg {
+    flex: none;
+    color: var(--ui-color-notification-muted);
+  }
+}

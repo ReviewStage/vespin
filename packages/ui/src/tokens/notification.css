@@ -1,0 +1,21 @@
+:root {
+  --ui-notification-width: 380px;
+  --ui-notification-radius: 20px;
+  --ui-notification-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-notification-pattern-width: 220px;
+  --ui-notification-pattern-height: 160px;
+  --ui-notification-inset-top: 18px;
+  --ui-notification-top-height: 26px;
+  --ui-notification-top-gap: 14px;
+  --ui-notification-badge-inset: 9px;
+  --ui-notification-badge-size: 11px;
+  --ui-notification-badge-leading: 18px;
+  --ui-notification-close: 28px;
+  --ui-notification-title-size: 16px;
+  --ui-notification-title-leading: 22px;
+  --ui-notification-text-size: 14px;
+  --ui-notification-text-leading: 21px;
+  --ui-notification-text-width: 34ch;
+  --ui-notification-button-size: 13px;
+  --ui-notification-button-radius: 9px;
+}

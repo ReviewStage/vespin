@@ -90,13 +90,6 @@ const FEEDBACK_DISPLAY = {
     "spinner-region-inset",
     "spinner-small",
     "status-dot",
-    "toast-actions",
-    "toast-dismiss",
-    "toast-gap",
-    "toast-glyph-inset",
-    "toast-inline",
-    "toast-line-gap",
-    "toast-top",
   ],
   radius: [
     "avatar-square",
@@ -107,9 +100,8 @@ const FEEDBACK_DISPLAY = {
     "card-raised",
     "card-thin-inner",
     "skeleton",
-    "toast",
   ],
-  shadow: ["avatar-edge", "avatar-tile-edge", "card-lift", "card-soft", "toast", "toast-dismiss"],
+  shadow: ["avatar-edge", "avatar-tile-edge", "card-lift", "card-soft", "toast-dismiss"],
   container: ["progress"],
 } as const;
 

@@ -1,7 +1,7 @@
-const STANDING_TOAST = ".ui-toast:not([data-ending-style]):not([data-limited])";
+const STANDING_TOAST = ".ui-ns__card:not([data-ending-style]):not([data-limited])";
 
 export function standingToastWords(): string[] {
-  return [...document.querySelectorAll(`${STANDING_TOAST} .ui-toast-words`)]
+  return [...document.querySelectorAll(`${STANDING_TOAST} .ui-ns__title`)]
     .map((words) => words.textContent ?? "")
     .reverse();
 }

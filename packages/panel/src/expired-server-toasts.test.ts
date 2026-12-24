@@ -78,7 +78,7 @@ function unmount(): void {
 }
 
 function dismissButton(): HTMLButtonElement {
-  const button = document.querySelector<HTMLButtonElement>(".ui-toast-dismiss button");
+  const button = document.querySelector<HTMLButtonElement>(".ui-ns__close");
 
   if (button === null) throw new Error("expected a dismiss button on the standing toast");
 
@@ -86,7 +86,7 @@ function dismissButton(): HTMLButtonElement {
 }
 
 function actionButton(label: string): HTMLButtonElement {
-  const button = [...document.querySelectorAll<HTMLButtonElement>(".ui-toast button")].find(
+  const button = [...document.querySelectorAll<HTMLButtonElement>(".ui-ns__card button")].find(
     (candidate) => candidate.textContent?.trim() === label,
   );
 
