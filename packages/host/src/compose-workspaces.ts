@@ -1874,6 +1874,16 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
     billingUsage,
   };
 
+  const slices = [
+    tokens.tokenRepositories,
+    integrated.integrations,
+    sandbox,
+    environment.held,
+    personMachines,
+    billing,
+    billingUsage,
+  ];
+
   const methods: HostMethodTable = {
     [GATEWAY_METHOD.WORKSPACES_REFRESH]: () =>
       Effect.gen(function* () {
@@ -1909,13 +1919,7 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
       if (gate()) yield* list.standOnLocal;
     }),
     open: Effect.gen(function* () {
-      yield* tokens.tokenRepositories.open;
-      yield* integrated.integrations.open;
-      yield* sandbox.open;
-      yield* environment.held.open;
-      yield* personMachines.open;
-      yield* billing.open;
-      yield* billingUsage.open;
+      yield* Effect.forEach(slices, (slice) => slice.open, { discard: true });
 
       if (!gate()) return;
       yield* list.followed;
@@ -1929,13 +1933,7 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
       yield* people.membersReads.held.end;
       yield* people.invitationsReads.held.end;
       yield* list.photosReset;
-      yield* tokens.tokenRepositories.end;
-      yield* integrated.integrations.end;
-      yield* sandbox.end;
-      yield* environment.held.end;
-      yield* personMachines.end;
-      yield* billing.end;
-      yield* billingUsage.end;
+      yield* Effect.forEach(slices, (slice) => slice.end, { discard: true });
       yield* list.reset;
       yield* github.reset;
       yield* github.forgotten;
