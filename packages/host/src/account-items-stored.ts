@@ -28,7 +28,7 @@ import {
   threadMessagesOf,
   threadOfRows,
 } from "./inbox-messages.js";
-import { type InboxThreadRead, threadsLaid } from "./inbox-threads-laid.js";
+import { INBOX_PREP_SLICE, type InboxThreadRead, threadsLaid } from "./inbox-threads-laid.js";
 import { type KeptWords, type MessageWords, messageWordsOf } from "./kept-words.js";
 import {
   answersWhole,
@@ -86,26 +86,16 @@ function holdersOf(cursor: StoredCursor | undefined): Holders {
 }
 
 function holdersAfter(
-  holders: Holders,
-  items: readonly PlacedInboxRow[],
+  before: ReadonlyMap<string, TaskSummary>,
+  at: ReadonlyMap<string, number>,
   listed: (taskIds: readonly string[]) => readonly TaskSummary[],
 ): Holders {
-  const at = new Map(holders.at);
-
-  for (const item of items) {
-    if (item.taskId !== null)
-      at.set(item.taskId, Math.max(at.get(item.taskId) ?? 0, item.updatedAt));
-  }
-
   const latest = [...at]
     .sort(([, one], [, other]) => other - one)
     .slice(0, KEPT_HOLDERS)
     .map(([taskId]) => taskId);
 
-  const summaries = new Map([
-    ...holders.summaries,
-    ...listed(latest).map((task) => [task.id, task] as const),
-  ]);
+  const summaries = new Map([...before, ...listed(latest).map((task) => [task.id, task] as const)]);
 
   const kept = latest.flatMap((taskId) => {
     const summary = summaries.get(taskId);
@@ -130,18 +120,35 @@ function cursorOf(holders: Holders, standing: SyncStanding | undefined): StoredC
   return { at: standing.next, ...kept };
 }
 
-function placedOf(
+const preparedRows = Effect.fnUntraced(function* (
   rows: AccountInboxItemsLiveRows,
   items: readonly InboxItem[],
-): readonly PlacedItem[] {
+  holderAt: ReadonlyMap<string, number>,
+  sliced: boolean,
+) {
   const taskOf = new Map(rows.stamps.map((stamp) => [stamp.id, stamp.taskId]));
+  const at = new Map(holderAt);
+  const keys: string[] = [];
+  const threads: PlacedInboxRow[] = [];
+  const messages: ThreadMessage[] = [];
+  const words: MessageWords[] = [];
 
-  return items.flatMap((item) => {
+  for (const [index, item] of items.entries()) {
+    if (sliced && index > 0 && index % INBOX_PREP_SLICE === 0) yield* Effect.yieldNow;
     const taskId = taskOf.get(item.id);
 
-    return taskId === undefined ? [] : [{ item, taskId }];
-  });
-}
+    if (taskId === undefined) continue;
+    const thread = placedRow(item, taskId);
+    keys.push(item.id);
+    threads.push(thread);
+    messages.push(...threadMessagesOf(item));
+    words.push(...messageWordsOf(item));
+
+    if (taskId !== null) at.set(taskId, Math.max(at.get(taskId) ?? 0, thread.updatedAt));
+  }
+
+  return { keys, threads, messages, words, holderAt: at };
+});
 
 interface FirstPage {
   readonly keys: readonly string[];
@@ -150,19 +157,6 @@ interface FirstPage {
 }
 
 const NO_FIRST_PAGE: FirstPage = { keys: [], messages: [], words: [] };
-
-interface PlacedItem {
-  readonly item: InboxItem;
-  readonly taskId: string | null;
-}
-
-function messagesOf(placed: readonly PlacedItem[]): readonly ThreadMessage[] {
-  return placed.flatMap(({ item }) => threadMessagesOf(item));
-}
-
-function rowsOf(placed: readonly PlacedItem[]): readonly PlacedInboxRow[] {
-  return placed.map(({ item, taskId }) => placedRow(item, taskId));
-}
 
 export function readOnceGone(row: PlacedInboxItem): PlacedInboxItem {
   return row.unread === true ? { ...row, unread: false } : row;
@@ -276,15 +270,14 @@ function keptThreads(
 
 function movedMessages(
   pool: EntityPool,
-  placed: readonly PlacedItem[],
+  keys: readonly string[],
+  rows: readonly ThreadMessage[],
   gone: readonly string[],
-): Effect.Effect<{ readonly rows: readonly ThreadMessage[]; readonly gone: readonly string[] }> {
-  const rows = messagesOf(placed);
+): Effect.Effect<readonly string[]> {
   const carried = new Set(rows.map((row) => row.id));
 
-  return Effect.map(
-    threadMessageIds(pool, [...placed.map(({ item }) => item.id), ...gone]),
-    (kept) => ({ rows, gone: [...kept].filter((id) => !carried.has(id)) }),
+  return Effect.map(threadMessageIds(pool, [...keys, ...gone]), (kept) =>
+    [...kept].filter((id) => !carried.has(id)),
   );
 }
 
@@ -352,31 +345,38 @@ export function followStoredItems(
 
     const landed = (rows: AccountInboxItemsLiveRows, standing: SyncStanding | undefined) =>
       Effect.gen(function* () {
-        const ids = rows.items.map((item) => item.id);
-        const held = yield* keptThreads(pool, answersWhole(standing) ? [] : ids);
+        const held = yield* keptThreads(
+          pool,
+          answersWhole(standing) ? [] : rows.items.map((item) => item.id),
+        );
+
         const heldThread = (id: string) => held.get(id);
         const laid = yield* threadsLaid(rows, standing, heldThread, follow.thread);
-        const placed = placedOf(rows, laid.items);
-        const threads = rowsOf(placed);
-        holders = holdersAfter(holders, threads, follow.tasksListed);
+        const lastPage = standing?.paged === true && standing.carried !== undefined;
+
+        const {
+          keys,
+          threads,
+          messages: carried,
+          words: said,
+          holderAt,
+        } = yield* preparedRows(rows, laid.items, holders.at, lastPage);
+
+        holders = holdersAfter(holders.summaries, holderAt, follow.tasksListed);
         const at = syncIdOf(standing);
         const keptAt = follow.laidAt(laid.whole, standing) ? standing : undefined;
         const cursor = cursorOf(holders, keptAt);
 
-        const lastPage = standing?.paged === true && standing.carried !== undefined;
         const earlier = firstPage;
-        const placedIds = placed.map(({ item }) => item.id);
         const whole = standing?.past === undefined || lastPage;
-        const keptKeys = lastPage ? [...earlier.keys, ...placedIds] : undefined;
+        const keptKeys = lastPage ? [...earlier.keys, ...keys] : undefined;
 
-        const said = placed.flatMap(({ item }) => messageWordsOf(item));
-        const carried = messagesOf(placed);
         firstPage =
           standing?.paged === true && !lastPage
-            ? { keys: placedIds, messages: carried, words: said }
+            ? { keys, messages: carried, words: said }
             : NO_FIRST_PAGE;
 
-        const live = new Set(keptKeys ?? placedIds);
+        const live = new Set(keptKeys ?? keys);
 
         const dropped = whole
           ? yield* droppedThreads(pool, live)
@@ -386,9 +386,9 @@ export function followStoredItems(
           yield* messages.answer([...earlier.messages, ...carried]);
           yield* wordsWritten(follow.words.replaced([...earlier.words, ...said]));
         } else {
-          const moved = yield* movedMessages(pool, placed, standing.gone);
-          yield* messages.answer(moved.rows, { gone: moved.gone });
-          yield* wordsWritten(follow.words.rewritten([...placedIds, ...standing.gone], said));
+          const gone = yield* movedMessages(pool, keys, carried, standing.gone);
+          yield* messages.answer(carried, { gone });
+          yield* wordsWritten(follow.words.rewritten([...keys, ...standing.gone], said));
         }
 
         yield* whole

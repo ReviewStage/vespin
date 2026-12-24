@@ -19,6 +19,7 @@ import {
 } from "@repo/features/agent-wire";
 import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { FEED_NEED, FEED_NEED_WORDS, managerThreadReason } from "@repo/features/inbox-feed-model";
+import { INBOX_ITEMS_READ } from "@repo/features/inbox-live";
 import { INBOX_SEARCH_PLACE } from "@repo/features/inbox-service-search";
 import {
   INBOX_ASK,
@@ -56,7 +57,7 @@ import {
 import { READ_MARK } from "@repo/features/read-mark";
 import { taskSummaryOf } from "@repo/features/task-list-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { type EntityPool, entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
+import { type EntityPool, entityPool, ephemeral, NOT_KEPT, ROWS_IN_COLLECTION } from "@repo/sync";
 import { isRecord, isWireArray, type WireRecord, type WireValue } from "@repo/wire";
 import { createLiveQueryCollection } from "@tanstack/db";
 import {
@@ -69,6 +70,7 @@ import {
   Layer,
   Predicate,
   Queue,
+  Schema,
   Scope,
   Stream,
 } from "effect";
@@ -85,6 +87,8 @@ import type { AgentsComposer } from "./compose-agents.js";
 import { REACHES_ALL } from "./held-kept.js";
 import { INBOX_KEEPING, INBOX_THREAD, type InboxKeeping } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
+import { threadsLaid } from "./inbox-threads-laid.js";
+import { KEPT_LIST } from "./kept-lists.js";
 import { localCopy } from "./local-copy.js";
 import { KEPT_KINDS, LocalDatabaseDriver, openLocalDatabase } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
@@ -1397,6 +1401,7 @@ interface KeptLaunchOptions {
   readonly keeping?: () => InboxKeeping;
   readonly known?: Effect.Effect<void>;
   readonly messagesOn?: () => boolean;
+  readonly tasksListed?: typeof LISTED.tasksListed;
 }
 
 function keptLaunch(root: string, options: KeptLaunchOptions = {}) {
@@ -1419,6 +1424,7 @@ function keptLaunch(root: string, options: KeptLaunchOptions = {}) {
       ...(options.messagesOn === undefined ? undefined : { messagesOn: options.messagesOn }),
       keptWords: local.words,
       accountId: options.signedIn ?? (() => account),
+      ...(options.tasksListed === undefined ? undefined : { tasksListed: options.tasksListed }),
     });
 
     yield* local.open(account, {
@@ -4304,32 +4310,73 @@ it.effect(
       yield* Scope.close(quit, Exit.void);
 
       const third = { ...OTHER_ITEM, id: "7b8c9d0e-1f2a-4b3c-9d4e-5f6a7b8c9d0e" };
-      const next = yield* keptLaunch(root);
+
+      const later = Array.from({ length: 25 }, (_, index) => ({
+        ...OTHER_ITEM,
+        id: `10000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+      }));
+
+      const lastPage = yield* Deferred.make<void>();
+      const next = yield* keptLaunch(root, LISTED);
       next.sealItems(LIVE_ANSWERED);
 
-      next.pageItems([
-        {
-          stamps: [stampOf(OTHER_ITEM, OTHER_TASK_ID)],
-          items: [{ ...ITEM_ROW, ...OTHER_ITEM }],
-          messages: [messageRowOf(OTHER_ITEM, otherMessage, 2)],
-        },
-        {
-          stamps: [stampOf(third, OTHER_TASK_ID)],
-          items: [{ ...ITEM_ROW, ...third }],
-          messages: [messageRowOf(third, thirdMessage, 3)],
-        },
-        { stamps: [], items: [] },
-      ]);
+      const cursor = next.pool
+        .stand(INBOX_THREAD, {
+          kept: { ...KEPT_LIST.INBOX, row: ROWS_IN_COLLECTION },
+          redraw: () => Effect.void,
+          confirmation: () => undefined,
+        })
+        .pipe(
+          Effect.map((read) => read.stored),
+          Effect.scoped,
+        );
+
+      next.pageItems(
+        [
+          {
+            stamps: [stampOf(OTHER_ITEM, OTHER_TASK_ID)],
+            items: [{ ...ITEM_ROW, ...OTHER_ITEM }],
+            messages: [messageRowOf(OTHER_ITEM, otherMessage, 2)],
+          },
+          {
+            stamps: later.map((item) => stampOf(item, OTHER_TASK_ID)),
+            items: later.map((item) => ({ ...ITEM_ROW, ...item })),
+          },
+          {
+            stamps: [stampOf(third, TASK_ID)],
+            items: [{ ...ITEM_ROW, ...third }],
+            messages: [messageRowOf(third, thirdMessage, 3)],
+          },
+        ],
+        Deferred.await(lastPage),
+      );
 
       yield* next.open;
+      yield* settled;
+
+      expect(yield* keptItemIds(next.pool)).toEqual([HELD_ITEM.id, OTHER_ITEM.id].toSorted());
+      expect(yield* keptMessageIds(next.pool)).toEqual([heldMessage, otherMessage].toSorted());
+      expect(yield* searchedThreads(next, ["at 1"])).toEqual([HELD_ITEM.id]);
+      const openingCursor = yield* cursor;
+      expect(openingCursor).toMatchObject({ holderAt: { [OTHER_TASK_ID]: OTHER_ITEM.updatedAt } });
+      expect(openingCursor).not.toHaveProperty("at", "50");
+
+      yield* Deferred.succeed(lastPage, undefined);
       yield* settled;
 
       assert.deepEqual(
         next.asked.filter((each) => each.startsWith("account-items-page:")),
         ["account-items-page:1", "account-items-page:2"],
       );
-      assert.deepEqual(yield* keptItemIds(next.pool), [OTHER_ITEM.id, third.id].toSorted());
+      assert.deepEqual(
+        yield* keptItemIds(next.pool),
+        [OTHER_ITEM.id, ...later.map((item) => item.id), third.id].toSorted(),
+      );
       assert.deepEqual(yield* keptMessageIds(next.pool), [otherMessage, thirdMessage].toSorted());
+      expect(yield* cursor).toMatchObject({
+        at: "50",
+        holderAt: { [OTHER_TASK_ID]: OTHER_ITEM.updatedAt, [TASK_ID]: third.updatedAt },
+      });
       assert.deepEqual(
         {
           held: yield* searchedThreads(next, ["at 1"]),
@@ -4340,6 +4387,51 @@ it.effect(
         { held: [], first: [OTHER_ITEM.id], last: [third.id], takenBack: [] },
       );
     }).pipe(Effect.provide(keptPlatform)),
+);
+
+it.effect(
+  "a completed bulk Inbox snapshot yields during thread assembly but the first page does not",
+  () =>
+    Effect.gen(function* () {
+      const rows = Schema.decodeUnknownSync(INBOX_ITEMS_READ.rows)({
+        stamps: [],
+        items: Array.from({ length: 26 }, (_, index) => ({
+          ...ITEM_ROW,
+          id: `10000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+          updatedAt: ITEM_ROW.updatedAt + index,
+        })),
+        messages: [
+          messageRowOf(
+            { ...HELD_ITEM, id: "10000000-0000-4000-8000-000000000025" },
+            "3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d",
+            1,
+          ),
+        ],
+        files: [],
+      });
+
+      const first = { past: "", next: "", gone: [], paged: true } as const;
+      const complete = { ...first, next: "50", carried: new Set(rows.items.map(({ id }) => id)) };
+
+      const lay = (standing: typeof first | typeof complete) =>
+        threadsLaid(
+          rows,
+          standing,
+          () => undefined,
+          () => Effect.die("whole snapshot read a thread"),
+        );
+
+      const ready = yield* Effect.forkChild(lay(first), { startImmediately: true });
+      expect(ready.pollUnsafe()).toBeDefined();
+
+      const preparing = yield* Effect.forkChild(lay(complete), { startImmediately: true });
+      expect(preparing.pollUnsafe()).toBeUndefined();
+
+      const landed = yield* Fiber.join(preparing);
+      expect(landed.items.map(({ id }) => id)).toEqual(rows.items.map(({ id }) => id).reverse());
+      expect(landed.items[0]?.thread?.[0]?.text).toBe("Said at 1");
+      expect(landed).toEqual(yield* Fiber.join(ready));
+    }),
 );
 
 it.effect(
