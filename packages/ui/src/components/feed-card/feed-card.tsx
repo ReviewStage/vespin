@@ -175,7 +175,7 @@ const HEAD_PART = "relative flex min-h-ui-24 min-w-0 items-center gap-icon-gap-c
 const HEAD_PART_FIT = {
   WHOLE: "max-w-full flex-none",
   HALF: "max-w-1/2 flex-none",
-  CLIPPED: "max-w-max flex-[1_1_calc(var(--spacing-ui-96)+var(--spacing-ui-24))]",
+  CLIPPED: "max-w-max flex-[1_1_var(--spacing-ui-96)]",
 } as const;
 
 const BEFORE_MARK = "-me-[calc(var(--spacing-icon-gap-compact)+var(--spacing-ui-2))]";
