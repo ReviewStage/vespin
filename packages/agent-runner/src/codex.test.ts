@@ -39,7 +39,7 @@ import {
 import { fakeCheckoutSnapshots } from "./testing/fake-checkout-snapshots.js";
 import { fakeClaudeCode } from "./testing/fake-claude-code.js";
 import { fakeProbe } from "./testing/fake-probe.js";
-import { makeFakeService } from "./testing/fake-service.js";
+import { ANSWER, makeFakeService } from "./testing/fake-service.js";
 
 const BEARER = "runner-bearer-for-tests";
 const EVENTS_URL = "https://app.test/runner/events";
@@ -470,9 +470,14 @@ it.effect("ends the launch as failed when app-server exits, its secrets taken ou
   }),
 );
 
+const TURNS_A_SECOND = 5;
+
 const passed = Effect.fn(function* (seconds: number, run: Fiber.Fiber<unknown, unknown>) {
   for (let second = 0; second < seconds && run.pollUnsafe() === undefined; second += 1) {
-    yield* Effect.promise(() => new Promise((done) => setImmediate(done)));
+    for (let turn = 0; turn < TURNS_A_SECOND; turn += 1) {
+      yield* Effect.promise(() => new Promise((done) => setImmediate(done)));
+    }
+
     yield* TestClock.adjust("1 second");
   }
 });
@@ -666,4 +671,38 @@ it.effect(
         assert.ok(!Object.values(process?.env ?? {}).some((value) => value?.includes(secret)));
       }
     }),
+);
+
+it.effect("starts no turn when the service refuses the launch while app-server opens", () =>
+  Effect.gen(function* () {
+    const service = makeFakeService({
+      url: EVENTS_URL,
+      firstSequence: FIRST_SEQUENCE,
+      answers: [ANSWER.REFUSE],
+    });
+
+    const initialize = exchange(FIRST, 0);
+
+    const opening: Exchange = {
+      ...initialize,
+      reply: [
+        { method: "configWarning", params: { summary: "A warning.", details: null } },
+        ...initialize.reply,
+      ],
+      holdAnswer: Effect.sleep("5 seconds"),
+    };
+
+    const { spawned, write, run } = yield* launch(
+      [{ exchanges: [opening, ...OPEN.slice(1), exchange(FIRST, 5)] }],
+      service,
+    );
+
+    yield* write(CONFIG);
+    yield* write(message("Run sleep 600.", LINE.FIRST));
+    yield* passed(20, run);
+    yield* Fiber.await(run);
+
+    expect(received(spawned[0], "thread/start")).toHaveLength(1);
+    expect(received(spawned[0], "turn/start")).toEqual([]);
+  }),
 );

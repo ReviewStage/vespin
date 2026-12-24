@@ -1,4 +1,5 @@
 import { Data, type Effect, type Scope, type Stream } from "effect";
+import type { EventSink } from "../events.js";
 import type { LaunchContext, LaunchOutcome } from "../launch.js";
 import type { RunnerMessage } from "../protocol.js";
 
@@ -29,6 +30,7 @@ export function openingOf(
 export interface HarnessLaunch<Config>
   extends Pick<LaunchContext<Config>, "config" | "env" | "bearer" | "trace"> {
   readonly opening: HarnessOpening;
+  readonly withhold: EventSink["withhold"];
 }
 
 export class HarnessUnlaunched extends Data.TaggedError("HarnessUnlaunched")<{
