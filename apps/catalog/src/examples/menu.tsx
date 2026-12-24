@@ -29,7 +29,6 @@ import {
   Menu,
   type MenuEntry,
   MenuGlyph,
-  MenuIdentity,
   MenuItem,
   MenuSurface,
   MoreButton,
@@ -264,13 +263,11 @@ function AccountMenu(): React.JSX.Element {
         <Menu
           label="Account"
           menu={menu.drawn}
-          heading={
-            <MenuIdentity
-              mark={<Avatar id="ada" name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />}
-              name="Ada Lovelace"
-              email="ada.lovelace@analytical-engine.example"
-            />
-          }
+          identity={{
+            mark: <Avatar id="ada" name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />,
+            name: "Ada Lovelace",
+            email: "ada.lovelace@analytical-engine.example",
+          }}
           footer="Shared with Charles Babbage and Mary Somerville"
           groups={[
             [

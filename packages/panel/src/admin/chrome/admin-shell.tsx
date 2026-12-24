@@ -5,7 +5,6 @@ import {
   ErrorState,
   IconButton,
   Menu,
-  MenuIdentity,
   NAV_CURRENT,
   NAV_ITEM_VARIANT,
   NavItem,
@@ -68,13 +67,11 @@ function AccountFoot({
         <Menu
           label="Account"
           menu={menu.drawn}
-          heading={
-            <MenuIdentity
-              mark={<AccountAvatar account={account} />}
-              name={account.name.trim() || undefined}
-              email={account.email}
-            />
-          }
+          identity={{
+            mark: <AccountAvatar account={account} />,
+            name: account.name.trim() || undefined,
+            email: account.email,
+          }}
           groups={[[{ label: VERB.SIGN_OUT, icon: <LogOutIcon />, onSelect: onSignOut }]]}
           onClose={menu.close}
         />

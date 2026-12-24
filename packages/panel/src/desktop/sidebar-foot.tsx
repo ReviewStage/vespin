@@ -23,7 +23,6 @@ import {
   GearIcon,
   IconButton,
   KeyboardIcon,
-  MenuIdentity,
   NAV_ITEM_VARIANT,
   NavItem,
   ProviderMark,
@@ -270,14 +269,14 @@ function AccountMenu({
         <ActionMenu
           label="Account"
           menu={drawn}
-          heading={
-            signedIn ? (
-              <MenuIdentity
-                mark={<AccountAvatar account={account} size={ACTOR_SIZE.CARD} />}
-                name={account.name}
-                email={account.email}
-              />
-            ) : undefined
+          identity={
+            signedIn
+              ? {
+                  mark: <AccountAvatar account={account} size={ACTOR_SIZE.CARD} />,
+                  name: account.name,
+                  email: account.email,
+                }
+              : undefined
           }
           groups={groups}
           onClose={close}

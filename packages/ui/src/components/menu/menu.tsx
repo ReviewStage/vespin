@@ -45,6 +45,7 @@ import { SPINNER_SIZE, SpinnerRing } from "../spinner/spinner.js";
 import { SwitchMark } from "../switch/switch.js";
 import { hintedControlOf, Tooltip } from "../tooltip/hint.js";
 import type { ContextMenuProps } from "./context-menu.js";
+import { MenuIdentity, type MenuIdentityProps } from "./menu-identity.js";
 import { inNarrowRoom, MenuSheetFrame } from "./menu-sheet.js";
 import { MenuGlyph } from "./menu-surface.js";
 import { useSubmenuAim } from "./submenu-aim.js";
@@ -1366,7 +1367,7 @@ function MenuPanelLayer({
 const MENU_HEADING =
   "ui-menu-heading flex flex-col gap-ui-2 px-row-inset py-ui-4 text-caption leading-[inherit]";
 
-const IDENTITY_RULES = "has-[.ui-menu-identity]:[&_.ui-menu-rule]:mx-0";
+const IDENTITY_RULES = "data-identity:[&_.ui-menu-rule]:mx-0";
 
 const MENU_FOOTER =
   "ui-menu-footer flex flex-col gap-ui-2 px-row-inset py-ui-4 text-caption leading-[inherit] text-muted-foreground";
@@ -1376,6 +1377,7 @@ interface MenuProps {
   menu: DrawnMenu;
   subject?: MenuSubject | undefined;
   heading?: React.ReactNode;
+  identity?: MenuIdentityProps | undefined;
   footer?: React.ReactNode;
   groups: readonly (readonly MenuEntry[])[];
   openOnChecked?: boolean;
@@ -1387,6 +1389,7 @@ function FloatingMenu({
   label,
   menu,
   heading,
+  identity,
   footer,
   groups,
   openOnChecked = false,
@@ -1396,6 +1399,7 @@ function FloatingMenu({
   groups: readonly (readonly FloatingEntry[])[];
 }): React.JSX.Element {
   const { id, placement, opener, leaving, ref: hold } = menu;
+  const headed = identity === undefined ? heading : <MenuIdentity {...identity} />;
   const element = useRef<HTMLDivElement | null>(null);
   const [popup, setPopup] = useState<HTMLDivElement | null>(null);
 
@@ -1626,6 +1630,7 @@ function FloatingMenu({
         ref={drawn}
         id={id}
         className={cn("ui-menu", IDENTITY_RULES)}
+        data-identity={identity === undefined ? undefined : ""}
         aria-label={label}
         layer={layer}
         anchor={anchor}
@@ -1643,10 +1648,10 @@ function FloatingMenu({
         onPointerOver={pointerOver}
       >
         <MenuRows>
-          {heading === undefined ? null : (
+          {headed === undefined ? null : (
             <>
               <div className={MENU_HEADING} role="none">
-                {heading}
+                {headed}
               </div>
               <DropdownMenuSeparator className="ui-menu-rule" />
             </>
@@ -1948,6 +1953,7 @@ function MenuSheet({
   menu,
   subject,
   heading,
+  identity,
   footer,
   groups,
   openOnChecked = false,
@@ -1955,6 +1961,7 @@ function MenuSheet({
   onClose,
 }: MenuProps): React.JSX.Element {
   const { id, opener, leaving, ref: hold } = menu;
+  const headed = identity === undefined ? heading : <MenuIdentity {...identity} />;
   const [opened, setOpened] = useState<readonly string[]>(openedOn(openOn));
   const { page, rows, above } = sheetPage(groups, opened);
 
@@ -2051,16 +2058,17 @@ function MenuSheet({
             id={id}
             role="menu"
             aria-label={page?.label ?? label}
-            className="ui-menu-sheet-rows"
+            className={cn("ui-menu-sheet-rows", IDENTITY_RULES)}
+            data-identity={identity === undefined ? undefined : ""}
             data-roving={roving["data-roving"]}
             onKeyDown={keyDown}
             onFocus={roving.onFocus}
           >
             {page === undefined ? (
               <>
-                {heading === undefined ? null : (
+                {headed === undefined ? null : (
                   <div className={MENU_HEADING} role="none">
-                    {heading}
+                    {headed}
                   </div>
                 )}
                 <SheetRows groups={groups} onChoose={choose} onOpen={open} />

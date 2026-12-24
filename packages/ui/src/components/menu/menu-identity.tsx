@@ -2,15 +2,13 @@ import type { ReactNode } from "react";
 import { ReplayPrivate } from "../../session-replay-marks.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 
-export function MenuIdentity({
-  mark,
-  name,
-  email,
-}: {
+export interface MenuIdentityProps {
   mark: ReactNode;
   name: string | undefined;
   email: string;
-}): React.JSX.Element {
+}
+
+export function MenuIdentity({ mark, name, email }: MenuIdentityProps): React.JSX.Element {
   return (
     <div className="ui-menu-identity flex min-w-0 items-center gap-control-gap py-ui-2">
       <ReplayPrivate>{mark}</ReplayPrivate>

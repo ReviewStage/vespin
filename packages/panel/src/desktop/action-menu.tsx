@@ -132,6 +132,7 @@ export function ActionMenu({
   label: string;
   menu: DrawnMenu;
   heading?: React.ReactNode;
+  identity?: React.ComponentProps<typeof Menu>["identity"];
   groups: readonly (readonly MenuEntry[])[];
   onClose: (returnFocus: boolean) => void;
 }): React.JSX.Element {
