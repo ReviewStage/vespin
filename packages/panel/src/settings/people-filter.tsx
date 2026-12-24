@@ -1,11 +1,10 @@
-import { noMatchWords, TERM } from "@repo/features/words";
 import {
   BUTTON_VARIANT,
   Button,
   CHIP_LOOK,
   Chip,
   ChipName,
-  FilterMenu,
+  FilterMenuButton,
   GAP,
   Inline,
   useMenu,
@@ -16,9 +15,6 @@ import { ReplayWords } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { PEOPLE_FILTER_WORDS } from "../member-rows.js";
-
-const FILTER = "Filter";
-const SEARCH_PEOPLE = "Search members";
 
 export const FORMER_PEOPLE_KEY = "former";
 
@@ -87,12 +83,8 @@ export function PeopleFilter({
   const menu = useMenu(true);
 
   return (
-    <FilterMenu
-      label={FILTER}
-      placeholder={SEARCH_PEOPLE}
-      noMatch={noMatchWords(TERM.MEMBER)}
+    <FilterMenuButton
       menu={menu}
-      count={kept.size}
       groups={() => [
         {
           id: field,
@@ -100,15 +92,12 @@ export function PeopleFilter({
           options: people.map((person) => ({
             id: person.key,
             label: person.label,
-            icon: person.face,
-            detail: String(person.count),
             replayMasked: person.named,
-            checked: kept.has(person.key),
-            onToggle: () => onKept(toggled(kept, person.key)),
           })),
         },
       ]}
-      onClear={() => onKept(new Set())}
+      value={{ [field]: [...kept] }}
+      onChange={(value) => onKept(new Set(value[field]))}
     />
   );
 }

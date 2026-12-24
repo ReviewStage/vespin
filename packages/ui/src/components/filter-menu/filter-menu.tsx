@@ -1,227 +1,290 @@
-import { countWords, TERM } from "@repo/features/words";
-import { type ReactNode, useRef, useState } from "react";
-import { FilterIcon } from "../../icons/lucide-glyphs.js";
-import {
-  POPOVER_ALIGN,
-  POPOVER_SIDE,
-  POPOVER_WIDTH,
-} from "../anchored-popover/anchored-popover.js";
-import { IconButton } from "../button/button.js";
-import { CornerCount } from "../corner-count/corner-count.js";
-import type { DrawnMenu, useMenu } from "../menu/menu.js";
-import { type MenuRow, SearchableMenu } from "../searchable-menu/searchable-menu.js";
-import { Tooltip } from "../tooltip/hint.js";
+import { type KeyboardEvent, type ReactNode, type Ref, useId, useRef, useState } from "react";
+import { cn } from "../../cn.js";
+import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
+import { ONE_LINE_END, OneLine } from "../one-line/one-line.js";
 
-export interface FilterOption {
+interface FilterOption {
   readonly id: string;
   readonly label: string;
-  readonly icon?: ReactNode;
-  readonly detail?: string | undefined;
-  readonly card?: ReactNode;
   readonly replayMasked?: boolean | undefined;
-  readonly checked: boolean;
-  readonly onToggle: () => void;
 }
 
 export interface FilterGroup {
   readonly id: string;
   readonly label: string;
+  readonly options: readonly FilterOption[];
   readonly chipPrefix?: string | undefined;
   readonly note?: ReactNode;
-  readonly options: readonly FilterOption[];
 }
 
-interface FilterMenuWords {
-  readonly label: string;
-  readonly placeholder: string;
-  readonly noMatch: string;
+export type FilterValue = Readonly<Record<string, readonly string[]>>;
+
+type Row =
+  | { readonly key: string; readonly head: string; readonly group: FilterGroup }
+  | {
+      readonly key: string;
+      readonly head: string;
+      readonly group: FilterGroup;
+      readonly option: FilterOption;
+    };
+
+function headKey(group: FilterGroup): string {
+  return `g:${group.id}`;
 }
 
-const TITLE = "Filters";
-
-function checkedIn(group: FilterGroup): number {
-  return group.options.filter((option) => option.checked).length;
-}
-
-function optionRowId(group: FilterGroup, option: FilterOption): string {
-  return `${group.id}/${option.id}`;
-}
-
-function optionRow(group: FilterGroup, option: FilterOption, headed: boolean): MenuRow {
-  return {
-    id: optionRowId(group, option),
-    label: option.label,
-    icon: option.icon,
-    detail: option.detail,
-    terms: option.detail === undefined ? [] : [option.detail],
-    card: option.card,
-    replayMasked: option.replayMasked,
-    section: headed ? group.label : undefined,
-  };
-}
-
-function headRow(group: FilterGroup, folded: boolean): MenuRow {
-  const checked = checkedIn(group);
-
-  return {
-    id: group.id,
-    label: group.label,
-    folded,
-    tally: group.options.length,
-    end: checked === 0 ? undefined : countWords(checked, TERM.FILTER),
-  };
-}
-
-function openAtFirst(groups: readonly FilterGroup[]): ReadonlySet<string> {
-  const filtered = groups.filter((group) => checkedIn(group) > 0);
-
-  return new Set((filtered.length > 0 ? filtered : groups.slice(0, 1)).map((group) => group.id));
-}
-
-function FilterList({
-  label,
-  placeholder,
-  noMatch,
-  menu,
-  groups,
-  onClear,
-  onClose,
-  onLeave,
-}: FilterMenuWords & {
-  menu: DrawnMenu;
-  groups: readonly FilterGroup[];
-  onClear: () => void;
-  onClose: () => void;
-  onLeave: (left: EventTarget | null) => void;
-}): React.JSX.Element {
-  const [open, setOpen] = useState(() => openAtFirst(groups));
-  const [query, setQuery] = useState("");
-  const [wasLeaving, setWasLeaving] = useState(menu.leaving);
-
-  if (wasLeaving !== menu.leaving) {
-    setWasLeaving(menu.leaving);
-
-    if (!menu.leaving) setQuery("");
-  }
-
-  const headed = groups.length === 1 || query !== "";
-  const listed = headed ? groups : groups.filter((group) => open.has(group.id));
-
-  const rows = groups.flatMap((group) => {
-    const options = group.options.map((option) => optionRow(group, option, headed));
-
-    if (headed) return options;
-
-    return open.has(group.id) ? [headRow(group, false), ...options] : [headRow(group, true)];
-  });
-
-  const options = new Map(
-    groups.flatMap((group) =>
-      group.options.map((option) => [optionRowId(group, option), option] as const),
-    ),
-  );
-
-  return (
-    <SearchableMenu
-      id={menu.id}
-      ref={menu.ref}
-      leaving={menu.leaving}
-      label={label}
-      placeholder={placeholder}
-      rows={rows}
-      value={undefined}
-      checked={new Set([...options].flatMap(([id, option]) => (option.checked ? [id] : [])))}
-      checkboxes
-      note={listed.find((group) => group.note !== undefined)?.note}
-      noMatch={noMatch}
-      replayUnmasked
-      align={POPOVER_ALIGN.END}
-      side={POPOVER_SIDE.BELOW}
-      width={POPOVER_WIDTH.WIDE}
-      tray={{
-        title: TITLE,
-        chips: groups.flatMap((group) =>
-          group.options.flatMap((option) =>
-            option.checked
-              ? [
-                  {
-                    id: optionRowId(group, option),
-                    label: `${group.chipPrefix ?? ""}${option.label}`,
-                    replayMasked: option.replayMasked,
-                    onRemove: option.onToggle,
-                  },
-                ]
-              : [],
-          ),
-        ),
-        onClear,
-      }}
-      onQuery={setQuery}
-      onPick={(id) => options.get(id)?.onToggle()}
-      onFold={(id, folded) =>
-        setOpen((was) => {
-          const next = new Set(was);
-
-          if (folded) next.delete(id);
-          else next.add(id);
-
-          return next;
-        })
-      }
-      onClose={onClose}
-      onLeave={onLeave}
-    />
-  );
+function optionKey(group: FilterGroup, option: FilterOption): string {
+  return `o:${group.id}:${option.id}`;
 }
 
 export function FilterMenu({
-  menu,
-  count,
   groups,
-  trigger = true,
-  onClear,
-  ...words
-}: FilterMenuWords & {
-  menu: ReturnType<typeof useMenu>;
-  count: number;
-  groups: () => readonly FilterGroup[];
-  trigger?: boolean | undefined;
-  onClear: () => void;
-}): React.JSX.Element | null {
-  const holder = useRef<HTMLSpanElement>(null);
+  value,
+  onChange,
+  title = "Filters",
+  ref,
+}: {
+  groups: readonly FilterGroup[];
+  value: FilterValue;
+  onChange: (value: FilterValue) => void;
+  title?: string | undefined;
+  ref?: Ref<HTMLButtonElement> | undefined;
+}): React.JSX.Element {
+  const uid = useId();
 
-  const list =
-    menu.drawn === undefined ? null : (
-      <FilterList
-        {...words}
-        menu={menu.drawn}
-        groups={groups()}
-        onClear={onClear}
-        onClose={() => menu.close(true)}
-        onLeave={(left) => {
-          if (!(left instanceof Node && holder.current?.contains(left))) menu.close(false);
-        }}
-      />
-    );
+  const [open, setOpen] = useState<ReadonlySet<string>>(
+    () => new Set(groups.slice(0, 1).map((group) => group.id)),
+  );
 
-  if (!trigger) return list;
+  const [focus, setFocus] = useState<string | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+
+  const pickedIn = (group: FilterGroup) => value[group.id] ?? [];
+
+  const toggle = (group: FilterGroup, option: FilterOption) => {
+    const picked = pickedIn(group);
+    onChange({
+      ...value,
+      [group.id]: picked.includes(option.id)
+        ? picked.filter((id) => id !== option.id)
+        : [...picked, option.id],
+    });
+  };
+
+  const toggleGroup = (id: string) =>
+    setOpen((was) => {
+      const next = new Set(was);
+
+      if (!next.delete(id)) next.add(id);
+
+      return next;
+    });
+
+  const chips = groups.flatMap((group) =>
+    group.options
+      .filter((option) => pickedIn(group).includes(option.id))
+      .map((option) => ({
+        key: optionKey(group, option),
+        group,
+        option,
+        label: `${group.chipPrefix ?? ""}${option.label}`,
+      })),
+  );
+
+  const rows: readonly Row[] = groups.flatMap((group) => {
+    const head = headKey(group);
+
+    return [
+      { key: head, head, group },
+      ...(open.has(group.id)
+        ? group.options.map((option) => ({ key: optionKey(group, option), head, group, option }))
+        : []),
+    ];
+  });
+
+  const stop = rows.find((row) => row.key === focus)?.key ?? rows[0]?.key;
+
+  const moveTo = (key: string | undefined) => {
+    if (key === undefined) return;
+    setFocus(key);
+    list.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.focus();
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const at = rows.findIndex((row) => row.key === stop);
+    const row = rows[at];
+
+    if (row === undefined) return;
+
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      moveTo((rows[at + (event.key === "ArrowDown" ? 1 : -1)] ?? row).key);
+    } else if (event.key === "Home" || event.key === "End") {
+      event.preventDefault();
+      moveTo(rows.at(event.key === "Home" ? 0 : -1)?.key);
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+
+      if (!open.has(row.group.id)) toggleGroup(row.group.id);
+    } else if (event.key === "ArrowLeft") {
+      event.preventDefault();
+
+      if (open.has(row.group.id)) toggleGroup(row.group.id);
+      moveTo(row.head);
+    }
+  };
 
   return (
-    <span ref={holder} className="ui-filter-menu relative inline-flex flex-none">
-      <Tooltip label={words.label} fixedCopy>
-        <IconButton
-          icon={
-            <CornerCount count={count}>
-              <FilterIcon />
-            </CornerCount>
-          }
-          label={words.label}
-          aria-description={count === 0 ? undefined : `${count} selected`}
-          {...menu.trigger()}
-          aria-haspopup="dialog"
-        />
-      </Tooltip>
-      {list}
-    </span>
+    <div className="ui-filter-menu">
+      <div className="ui-filter-menu__card">
+        <div className="ui-filter-menu__head">
+          <OneLine className="ui-filter-menu__title">{title}</OneLine>
+          <button
+            type="button"
+            className="ui-filter-menu__clear"
+            disabled={chips.length === 0}
+            onClick={() => {
+              moveTo(stop);
+              onChange({});
+            }}
+          >
+            Clear all
+          </button>
+        </div>
+
+        <div className="ui-filter-menu__chips" aria-live="polite">
+          {chips.map(({ key, group, option, label }) => (
+            <span
+              key={key}
+              className={cn("ui-filter-menu__chip", option.replayMasked === true && REPLAY_PRIVATE)}
+            >
+              <OneLine className="ui-filter-menu__chip-label" end={ONE_LINE_END.ELLIPSIS}>
+                {label}
+              </OneLine>
+              <button
+                type="button"
+                aria-label={`Remove ${label}`}
+                onClick={() => {
+                  moveTo(stop);
+                  toggle(group, option);
+                }}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />
+                </svg>
+              </button>
+            </span>
+          ))}
+        </div>
+
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys move between the buttons it holds, each of which takes its own press. */}
+        <div className="ui-filter-menu__groups" ref={list} onKeyDown={onKeyDown}>
+          {groups.map((group, at) => {
+            const isOpen = open.has(group.id);
+            const count = chips.filter((chip) => chip.group === group).length;
+            const head = headKey(group);
+
+            return (
+              <section
+                key={group.id}
+                className="ui-filter-menu__group"
+                data-open={isOpen ? "" : undefined}
+              >
+                <button
+                  type="button"
+                  ref={at === 0 ? ref : undefined}
+                  className="ui-filter-menu__group-head"
+                  data-key={head}
+                  tabIndex={stop === head ? 0 : -1}
+                  aria-expanded={isOpen}
+                  aria-controls={`${uid}-${at}`}
+                  onFocus={() => setFocus(head)}
+                  onClick={() => toggleGroup(group.id)}
+                >
+                  <svg className="ui-filter-menu__chevron" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M6.5 9.5 12 15l5.5-5.5" />
+                  </svg>
+                  <OneLine className="ui-filter-menu__group-label" end={ONE_LINE_END.ELLIPSIS}>
+                    {group.label}
+                  </OneLine>
+                  <span className="ui-filter-menu__group-count">
+                    {group.options.length.toLocaleString("en-US")}
+                  </span>
+                  <span className="ui-filter-menu__group-picked">
+                    {count > 0 ? `${count} filter${count === 1 ? "" : "s"}` : ""}
+                  </span>
+                </button>
+                {/* biome-ignore lint/a11y/useSemanticElements: a group of checkboxes under its own head, not a form's fieldset. */}
+                <div
+                  className="ui-filter-menu__panel"
+                  id={`${uid}-${at}`}
+                  role="group"
+                  aria-label={group.label}
+                  hidden={!isOpen}
+                >
+                  {group.options.map((option) => {
+                    const key = optionKey(group, option);
+
+                    return (
+                      // biome-ignore lint/a11y/useSemanticElements: the arrow keys move between these rows, which a native checkbox would answer itself.
+                      <button
+                        key={option.id}
+                        type="button"
+                        role="checkbox"
+                        aria-checked={pickedIn(group).includes(option.id)}
+                        className={cn(
+                          "ui-filter-menu__option",
+                          option.replayMasked === true && REPLAY_PRIVATE,
+                        )}
+                        data-key={key}
+                        tabIndex={stop === key ? 0 : -1}
+                        onFocus={() => setFocus(key)}
+                        onClick={() => toggle(group, option)}
+                      >
+                        <span className="ui-filter-menu__box" aria-hidden="true">
+                          <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="m6 12.5 4 4 8-9" />
+                          </svg>
+                        </span>
+                        <OneLine
+                          className="ui-filter-menu__option-label"
+                          end={ONE_LINE_END.ELLIPSIS}
+                        >
+                          {option.label}
+                        </OneLine>
+                      </button>
+                    );
+                  })}
+                  {group.note}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="ui-filter-menu__hints" aria-hidden="true">
+        <span className="ui-filter-menu__hint">
+          <kbd>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 5v14m0 0-5-5m5 5 5-5" />
+            </svg>
+          </kbd>
+          <kbd>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 19V5m0 0-5 5m5-5 5 5" />
+            </svg>
+          </kbd>
+          To navigate
+        </span>
+        <span className="ui-filter-menu__hint">
+          <kbd>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M18 6v6.5a2 2 0 0 1-2 2H7m0 0 3.5-3.5M7 14.5 10.5 18" />
+            </svg>
+          </kbd>
+          To select
+        </span>
+      </div>
+    </div>
   );
 }

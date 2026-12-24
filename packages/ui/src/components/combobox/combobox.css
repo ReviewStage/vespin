@@ -3,19 +3,6 @@
     outline: none;
   }
 
-  .ui-combobox-option-box > svg > path {
-    stroke-dasharray: 24;
-  }
-
-  .ui-combobox-option-box[data-checked] > svg > path {
-    stroke-dashoffset: 0;
-    transition: stroke-dashoffset var(--ui-duration-fast) var(--ui-motion-pane);
-  }
-
-  .ui-combobox-option-box:not([data-checked]) > svg > path {
-    stroke-dashoffset: 24;
-  }
-
   .ui-combobox-option[aria-selected="true"] .ui-row-more {
     opacity: 1;
   }

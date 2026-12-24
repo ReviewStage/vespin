@@ -1,13 +1,6 @@
 import { type ClassValue, clsx } from "clsx";
 import { extendTailwindMerge } from "tailwind-merge";
 
-const MENU_TRAY = {
-  spacing: ["ui-10", "fold-row", "tray-chip", "tray-chip-remove", "tray-key", "tray-list"],
-  radius: ["tray", "tray-card"],
-  shadow: ["tray-card"],
-  animate: ["tray-chip-in"],
-} as const;
-
 const PANEL_PLACES = {
   spacing: [
     "automation-field",
@@ -388,7 +381,6 @@ const merge = extendTailwindMerge({
         ...PAGE_PATTERNS.leading,
       ],
       spacing: [
-        ...MENU_TRAY.spacing,
         ...PANEL_PLACES.spacing,
         "ui-2",
         "ui-4",
@@ -486,7 +478,6 @@ const merge = extendTailwindMerge({
         "ui-full",
         "choice-segment",
         "choice-box",
-        ...MENU_TRAY.radius,
         ...PANEL_WORK_COLUMN.radius,
         ...FEEDBACK_DISPLAY.radius,
         ...CONTENT_TEXT.radius,
@@ -500,7 +491,6 @@ const merge = extendTailwindMerge({
         "menu",
         "tooltip",
         "switch-thumb",
-        ...MENU_TRAY.shadow,
         ...FEEDBACK_DISPLAY.shadow,
         ...CONTENT_TEXT.shadow,
         ...PANEL_WINDOW.shadow,
@@ -535,7 +525,6 @@ const merge = extendTailwindMerge({
         "menu-in",
         "tooltip-in",
         "tooltip-leave",
-        ...MENU_TRAY.animate,
         ...PANEL_WINDOW.animate,
         ...PANEL_WORK_COLUMN.animate,
       ],

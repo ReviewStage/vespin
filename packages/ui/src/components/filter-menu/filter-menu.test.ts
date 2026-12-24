@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, test, vi } from "vitest";
-import { type FilterGroup, FilterMenu, useMenu } from "../../index.js";
+import { FilterMenuButton, type FilterValue, useMenu } from "../../index.js";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -18,6 +18,7 @@ const roots: Root[] = [];
 
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", StandInResizeObserver);
+  vi.stubGlobal("CSS", { escape: (value: string) => value });
 });
 
 afterEach(() => {
@@ -26,172 +27,126 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const FIELDS = [
-  { id: "status", label: "Status", options: ["Todo", "Done"] },
-  { id: "priority", label: "Priority", options: ["Urgent", "Low"] },
+const GROUPS = [
+  {
+    id: "status",
+    label: "Status",
+    options: [
+      { id: "todo", label: "Todo" },
+      { id: "done", label: "Done" },
+    ],
+  },
+  {
+    id: "creator",
+    label: "Creator",
+    chipPrefix: "Creator: ",
+    options: [{ id: "ada", label: "Ada" }],
+  },
 ];
 
 function Filtered({
   first,
-  fields,
+  heard,
 }: {
-  first: readonly string[];
-  fields: typeof FIELDS;
+  first: FilterValue;
+  heard: (value: FilterValue) => void;
 }): React.JSX.Element {
   const menu = useMenu(true);
-  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(first));
+  const [value, setValue] = useState(first);
 
-  const groups = (): readonly FilterGroup[] =>
-    fields.map(({ id, label, options }) => ({
-      id,
-      label,
-      options: options.map((option) => ({
-        id: option,
-        label: option,
-        checked: picked.has(option),
-        onToggle: () =>
-          setPicked((was) => {
-            const next = new Set(was);
-
-            if (!next.delete(option)) next.add(option);
-
-            return next;
-          }),
-      })),
-    }));
-
-  return createElement(FilterMenu, {
-    label: "Filter",
-    placeholder: "Search filters",
-    noMatch: "No filters match",
+  return createElement(FilterMenuButton, {
     menu,
-    count: picked.size,
-    groups,
-    onClear: () => setPicked(new Set()),
+    groups: () => GROUPS,
+    value,
+    onChange: (next) => {
+      heard(next);
+      setValue(next);
+    },
   });
 }
 
-function opened(first: readonly string[] = [], fields = FIELDS): void {
-  const root = createRoot(document.body.appendChild(document.createElement("div")));
+function openMenu(first: FilterValue = {}) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
   roots.push(root);
-  act(() => root.render(createElement(Filtered, { first, fields })));
-  act(() => trigger().click());
+  const heard = vi.fn<(value: FilterValue) => void>();
+  act(() => root.render(createElement(Filtered, { first, heard })));
+  press(named("Filter"));
+
+  return heard;
 }
 
-function trigger(): HTMLElement {
-  return (
-    document.querySelector<HTMLElement>('button[aria-label="Filter"]') ?? assert.fail("a trigger")
+function named(name: string): HTMLElement {
+  const found = [...document.querySelectorAll<HTMLElement>("button")].find(
+    (button) =>
+      button.closest("[hidden]") === null &&
+      (button.getAttribute("aria-label") ?? button.textContent ?? "").startsWith(name),
   );
+
+  assert.ok(found, `no button named ${name}`);
+
+  return found;
 }
 
-function rows(): string[] {
-  return [...document.querySelectorAll('[role="option"]')].map((row) => {
-    const label = row.querySelector(".ui-combobox-option-label")?.textContent ?? "";
-    const checked = row.getAttribute("aria-checked");
-
-    return checked === "true" ? `${label} ✓` : label;
-  });
+function press(button: HTMLElement): void {
+  act(() => button.click());
 }
 
-function field(): HTMLInputElement {
-  return document.querySelector<HTMLInputElement>('[role="combobox"]') ?? assert.fail("a field");
-}
-
-function lit(): string | undefined {
-  return document
-    .getElementById(field().getAttribute("aria-activedescendant") ?? "")
-    ?.querySelector(".ui-combobox-option-label, .ui-menu-item-label")?.textContent;
-}
-
-function press(...keys: string[]): void {
-  for (const key of keys) {
-    act(() => {
-      field().dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key }));
-    });
-  }
-}
-
-function type(words: string): void {
+function key(name: string): void {
   act(() => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field(), words);
-    field().dispatchEvent(new Event("input", { bubbles: true }));
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }),
+    );
   });
 }
 
-function clear(): HTMLButtonElement {
-  return (
-    [...document.querySelectorAll<HTMLButtonElement>("button")].find(
-      (button) => button.textContent === "Clear all",
-    ) ?? assert.fail("a clear button")
-  );
+function dialog(): Element | null {
+  return document.querySelector('[role="dialog"]');
 }
 
-test("the menu opens on its first group while nothing filters", () => {
-  opened();
-
-  assert.deepEqual(rows(), ["Status", "Todo", "Done", "Priority"]);
+test("the menu opens focused on its first group, and Escape closes it back onto its button", () => {
+  openMenu();
+  assert.equal(document.activeElement, named("Status"));
+  key("Escape");
+  assert.equal(dialog(), null);
+  assert.equal(document.activeElement, named("Filter"));
 });
 
-test("the menu opens on the groups that filter", () => {
-  opened(["Low"]);
-
-  assert.deepEqual(rows(), ["Status", "Priority", "Urgent", "Low ✓"]);
+test("arrow keys move through open groups only, and fold and open them", () => {
+  openMenu();
+  key("ArrowDown");
+  assert.equal(document.activeElement, named("Todo"));
+  key("End");
+  assert.equal(document.activeElement, named("Creator"));
+  key("ArrowRight");
+  key("ArrowDown");
+  assert.equal(document.activeElement, named("Ada"));
+  key("ArrowLeft");
+  assert.equal(document.activeElement, named("Creator"));
+  assert.equal(named("Creator").getAttribute("aria-expanded"), "false");
+  key("Home");
+  assert.equal(document.activeElement, named("Status"));
 });
 
-test("the arrows open a group and fold it from any of its options, and Enter picks one and leaves the menu open", () => {
-  opened();
-  press("ArrowDown", "ArrowDown", "ArrowLeft");
-  const folded = [rows(), lit()];
-  press("ArrowDown", "ArrowRight", "ArrowDown", "Enter");
-
-  assert.deepEqual(folded, [["Status", "Priority"], "Status"]);
-  assert.deepEqual(rows(), ["Status", "Priority", "Urgent ✓", "Low"]);
-  assert.equal(trigger().getAttribute("aria-description"), "1 selected");
+test("picking an option keeps the menu open and the other groups' picks", () => {
+  const heard = openMenu({ creator: ["ada"] });
+  press(named("Todo"));
+  assert.deepEqual(heard.mock.lastCall, [{ creator: ["ada"], status: ["todo"] }]);
+  assert.equal(named("Todo").getAttribute("aria-checked"), "true");
+  press(named("Todo"));
+  assert.deepEqual(heard.mock.lastCall, [{ creator: ["ada"], status: [] }]);
 });
 
-test("a search finds options in folded groups, picks one, and hands the groups back once cleared", () => {
-  opened();
-  type("urg");
-  const found = rows();
-  press("Enter");
-  type("");
-
-  assert.deepEqual(found, ["Urgent"]);
-  assert.deepEqual(rows(), ["Status", "Todo", "Done", "Priority"]);
-  assert.equal(trigger().getAttribute("aria-description"), "1 selected");
-});
-
-test("one press clears every group's picks, and the button then has nothing to clear", () => {
-  opened(["Todo", "Low"]);
-  const counted = trigger().getAttribute("aria-description");
-  act(() => clear().click());
-
-  assert.equal(counted, "2 selected");
-  assert.deepEqual(rows(), ["Status", "Todo", "Done", "Priority", "Urgent", "Low"]);
-  assert.equal(trigger().getAttribute("aria-description"), null);
-  assert.equal(clear().disabled, true);
-  assert.equal(document.activeElement, field());
-});
-
-test("a pick stands as a chip above the groups, and removing the chip unpicks it with the menu left open", () => {
-  opened(["Todo", "Low"]);
-
-  const chips = () =>
-    [...document.querySelectorAll('button[aria-label^="Remove "]')].map((button) =>
-      button.getAttribute("aria-label"),
-    );
-
-  const shown = chips();
-  act(() => document.querySelector<HTMLElement>('button[aria-label="Remove Todo"]')?.click());
-
-  assert.deepEqual(shown, ["Remove Todo", "Remove Low"]);
-  assert.deepEqual(chips(), ["Remove Low"]);
-  assert.deepEqual(rows(), ["Status", "Todo", "Done", "Priority", "Urgent", "Low ✓"]);
-  assert.equal(document.activeElement, field());
-});
-
-test("a lone group lists its options with nothing to fold", () => {
-  opened([], FIELDS.slice(0, 1));
-
-  assert.deepEqual(rows(), ["Todo", "Done"]);
+test("removing a chip and clearing all leave the menu open with focus in its list", () => {
+  const heard = openMenu({ status: ["todo", "done"], creator: ["ada"] });
+  named("Remove Creator: Ada").focus();
+  press(named("Remove Creator: Ada"));
+  assert.deepEqual(heard.mock.lastCall, [{ status: ["todo", "done"], creator: [] }]);
+  assert.equal(document.activeElement, named("Status"));
+  named("Clear all").focus();
+  press(named("Clear all"));
+  assert.deepEqual(heard.mock.lastCall, [{}]);
+  assert.equal(document.activeElement, named("Status"));
+  assert.ok(named("Clear all").matches(":disabled"));
 });

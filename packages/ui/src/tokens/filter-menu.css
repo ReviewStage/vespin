@@ -1,0 +1,48 @@
+:root {
+  --ui-filter-menu-tray: light-dark(#f0f0f0, #161618);
+  --ui-filter-menu-card: light-dark(#ffffff, #232326);
+  --ui-filter-menu-card-line: light-dark(#e5e5e5, rgba(255, 255, 255, 0.08));
+  --ui-filter-menu-ink: light-dark(#171717, #ededed);
+  --ui-filter-menu-text: light-dark(#404040, #c4c4c4);
+  --ui-filter-menu-muted: #8f8f8f;
+  --ui-filter-menu-chip: light-dark(#f3f3f3, #2a2a2d);
+  --ui-filter-menu-chip-hover: light-dark(#ebebeb, #313135);
+  --ui-filter-menu-box: light-dark(#f0f0f0, #2a2a2d);
+  --ui-filter-menu-box-line: light-dark(#e3e3e3, rgba(255, 255, 255, 0.1));
+  --ui-filter-menu-check: light-dark(#ffffff, #121213);
+  --ui-filter-menu-row-hover: light-dark(#f7f7f7, rgba(255, 255, 255, 0.05));
+  --ui-filter-menu-kbd: light-dark(#ffffff, #232326);
+  --ui-filter-menu-focus: light-dark(rgba(0, 96, 226, 0.7), rgba(77, 141, 255, 0.8));
+  --ui-filter-menu-shadow: 0 1px 2px light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.4));
+  --ui-filter-menu-kbd-shadow: 0 1px 1px rgba(0, 0, 0, 0.04);
+  --ui-filter-menu-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-filter-menu-ease-hover: ease;
+  --ui-filter-menu-duration-hover: 160ms;
+  --ui-filter-menu-duration-pick: 180ms;
+  --ui-filter-menu-duration-dim: 200ms;
+  --ui-filter-menu-duration-draw: 260ms;
+  --ui-filter-menu-radius-tray: 24px;
+  --ui-filter-menu-radius-card: 20px;
+  --ui-filter-menu-radius-row: 10px;
+  --ui-filter-menu-radius-clear: 8px;
+  --ui-filter-menu-radius-key: 6px;
+  --ui-filter-menu-title-size: 15px;
+  --ui-filter-menu-row-size: 14px;
+  --ui-filter-menu-chip-size: 13px;
+  --ui-filter-menu-count-size: 12.5px;
+  --ui-filter-menu-title-weight: 600;
+  --ui-filter-menu-group-weight: 500;
+  --ui-filter-menu-chip-height: 30px;
+  --ui-filter-menu-remove-size: 22px;
+  --ui-filter-menu-group-height: 36px;
+  --ui-filter-menu-option-height: 34px;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --ui-filter-menu-chip-height: 44px;
+    --ui-filter-menu-remove-size: 40px;
+    --ui-filter-menu-group-height: 44px;
+    --ui-filter-menu-option-height: 44px;
+  }
+}

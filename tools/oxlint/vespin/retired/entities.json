@@ -256,7 +256,6 @@
         "packages/panel/src/desktop/task-row-parts.tsx": 1,
         "packages/panel/src/desktop/tasks-board.tsx": 1,
         "packages/panel/src/desktop/tasks-list.tsx": 1,
-        "packages/panel/src/desktop/tasks-page-options.tsx": 1,
         "packages/panel/src/tasks/agent-tab.tsx": 1,
         "packages/panel/src/tasks/inbox-item-parts.tsx": 1,
         "packages/panel/src/tasks/tab-look.tsx": 2,

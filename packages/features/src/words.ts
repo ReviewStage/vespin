@@ -19,7 +19,6 @@ export const TERM = {
   SKILL: { one: "skill", many: "skills" },
   INTEGRATION: { one: "integration", many: "integrations" },
   RESULT: { one: "result", many: "results" },
-  FILTER: { one: "filter", many: "filters" },
   SECTION: { one: "section", many: "sections" },
   FILE: { one: "file", many: "files" },
   COMMENT: { one: "comment", many: "comments" },

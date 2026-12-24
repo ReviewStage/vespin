@@ -1,79 +1,40 @@
-import { type FilterGroup, FilterMenu, useMenu } from "@repo/ui";
+import {
+  type FilterGroup,
+  FilterMenu,
+  FilterMenuButton,
+  type FilterValue,
+  useMenu,
+} from "@repo/ui";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-interface Field extends Omit<FilterGroup, "options"> {
-  readonly options: readonly string[];
-}
-
-const PRIORITY: Field = {
-  id: "priority",
-  label: "Priority",
-  options: ["Urgent", "High", "Medium", "Low"],
-};
-
-const PEOPLE: Field = {
-  id: "creator",
-  label: "Creator",
-  chipPrefix: "Creator: ",
-  options: ["Ada", "Grace", "Katherine"],
-};
-
-function Filtering({
-  fields,
-  first = [],
-}: {
-  fields: readonly Field[];
-  first?: readonly string[];
-}): React.JSX.Element {
-  const menu = useMenu(true);
-  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(first));
-
-  const toggle = (option: string) =>
-    setPicked((was) => {
-      const next = new Set(was);
-
-      if (!next.delete(option)) next.add(option);
-
-      return next;
-    });
-
-  const groups = (): readonly FilterGroup[] =>
-    fields.map((field) => ({
-      ...field,
-      options: field.options.map((option) => ({
-        id: option,
-        label: option,
-        checked: picked.has(option),
-        onToggle: () => toggle(option),
-      })),
-    }));
-
-  return (
-    <FilterMenu
-      label="Filter"
-      placeholder="Search filters"
-      noMatch="No filters match"
-      menu={menu}
-      count={picked.size}
-      groups={groups}
-      onClear={() => setPicked(new Set())}
-    />
-  );
-}
+const GROUPS: readonly FilterGroup[] = [
+  {
+    id: "priority",
+    label: "Priority",
+    options: ["Urgent", "High", "Medium", "Low"].map((label) => ({ id: label, label })),
+  },
+  {
+    id: "creator",
+    label: "Creator",
+    chipPrefix: "Creator: ",
+    options: ["Ada", "Grace", "Katherine"].map((label) => ({ id: label, label })),
+  },
+];
 
 function FilterMenus(): React.JSX.Element {
+  const menu = useMenu(true);
+  const [value, setValue] = useState<FilterValue>({ priority: ["High"], creator: ["Ada"] });
+
   return (
     <>
-      <CatalogSection id="filter-menu-groups" title="Groups that fold">
-        <div className="catalog-popover-stage">
-          <Filtering fields={[PRIORITY, PEOPLE]} first={["High", "Ada"]} />
-        </div>
+      <CatalogSection id="filter-menu" title="Filter menu">
+        <FilterMenu groups={GROUPS} value={value} onChange={setValue} />
       </CatalogSection>
-      <CatalogSection id="filter-menu-lone" title="One group">
+      <CatalogSection id="filter-menu-button" title="Under its button">
         <div className="catalog-popover-stage">
-          <Filtering fields={[PEOPLE]} />
+          <FilterMenuButton menu={menu} groups={() => GROUPS} value={value} onChange={setValue} />
         </div>
       </CatalogSection>
     </>
