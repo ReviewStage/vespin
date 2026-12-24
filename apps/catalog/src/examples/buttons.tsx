@@ -181,6 +181,23 @@ function Buttons(): React.JSX.Element {
           ))}
         </Stack>
       </CatalogSection>
+      <CatalogSection id="buttons-icon-variants" title="Glyph alone, every variant">
+        <Stack gap={GAP.TIGHT}>
+          {STATES.map((state) => (
+            <Inline key={state.id}>
+              {Object.values(BUTTON_VARIANT).map((variant) => (
+                <IconButton
+                  key={variant}
+                  icon={<PlusIcon />}
+                  label={variant}
+                  variant={variant}
+                  {...state.props}
+                />
+              ))}
+            </Inline>
+          ))}
+        </Stack>
+      </CatalogSection>
       <CatalogSection id="buttons-icon-sizes" title="Glyph alone, every size">
         <Stack gap={GAP.TIGHT}>
           {STATES.map((state) => (

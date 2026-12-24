@@ -162,6 +162,9 @@ function boxSize(
   return compact ? "compact" : "control";
 }
 
+const ICON_ONLY_MOTION =
+  "transition-[--ui-button-fill,background-color,border-color,color,box-shadow,scale,opacity] duration-(--ui-duration-quick) ease-pane";
+
 const PRESSABLE_CURSOR = "cursor-press disabled:cursor-default";
 
 interface ButtonLook {
@@ -194,6 +197,7 @@ function buttonLook({
     corners: corners ?? BUTTON_CORNERS.SQUARE,
     className: cn(
       "ui-button",
+      iconOnly && ICON_ONLY_MOTION,
       busy ? "cursor-progress" : settled ? "cursor-default" : PRESSABLE_CURSOR,
       fades && "disabled:opacity-disabled",
     ),

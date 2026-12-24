@@ -14,4 +14,11 @@
   .ui-split-button > .ui-button[data-variant] {
     --ui-button-edge: var(--ui-split-edge);
   }
+
+  .ui-split-button > .ui-button[data-icon-only="true"] {
+    --ui-button-ground: transparent;
+    --ui-press-dip: 1;
+    background: var(--ui-button-fill);
+    box-shadow: none;
+  }
 }
