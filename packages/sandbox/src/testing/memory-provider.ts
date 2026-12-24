@@ -386,6 +386,14 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
     return kept;
   };
 
+  const inherited = new Map<string, readonly SandboxFile[]>();
+  const snapshotFiles = new Map<string, readonly SandboxFile[]>();
+
+  const filesIn = (running: string): readonly SandboxFile[] => [
+    ...(inherited.get(running) ?? []),
+    ...state.files.filter((each) => each.running === running).map((each) => each.file),
+  ];
+
   const boxFiles: MemoryFiles = {
     write: (handle, written) => {
       refused(MEMORY_CALL.WRITE, handle.name);
@@ -398,11 +406,10 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
     },
     read: (handle, path, maxBytes) => {
       refused(MEMORY_CALL.READ_FILE, handle.name);
-      const record = upOf(handle);
 
-      return state.files
-        .findLast((each) => each.running === record.running && each.file.path === path)
-        ?.file.contents.slice(0, maxBytes);
+      return filesIn(upOf(handle).running)
+        .findLast((file) => file.path === path)
+        ?.contents.slice(0, maxBytes);
     },
   };
 
@@ -578,8 +585,10 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
       throw snapshotMissing();
     }
 
+    const kept = filesIn(record.running);
     record.status = SANDBOX_STATUS.RUNNING;
     record.running = memorySessionOpened(state);
+    inherited.set(record.running, kept);
     state.resumed.push({ name: record.name, running: record.running });
 
     return record;
@@ -650,6 +659,10 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
               ]),
             ),
           };
+
+          if (snapshotId !== undefined) {
+            inherited.set(made.running, snapshotFiles.get(snapshotId) ?? []);
+          }
 
           state.sandboxes.set(name, made);
           state.made.push(made);
@@ -735,6 +748,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
                       ? MEMORY_SNAPSHOT_STATUS.PENDING
                       : MEMORY_SNAPSHOT_STATUS.READY,
                 });
+                snapshotFiles.set(id, filesIn(record.running));
                 record.snapshotId = id;
 
                 const taken = { id, metadata: { status: MEMORY_SNAPSHOT_CREATED } };

@@ -12,7 +12,7 @@ import { TestClock } from "effect/testing";
 import { afterEach, expect, vi } from "vitest";
 import { sandboxRegistry } from "../registry.js";
 import { SANDBOX_STATUS, type SandboxError } from "../vocabulary.js";
-import { cloudSandboxEntries } from "./sandbox-provider.js";
+import { cloudSandboxEntries } from "./cloud-sandbox-entries.js";
 
 const NAME = "agent-sandbox-fixture";
 
