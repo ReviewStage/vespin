@@ -1,0 +1,22 @@
+:root {
+  --ui-team-invite-bubble: light-dark(#ffffff, #232326);
+  --ui-team-invite-bubble-ring: light-dark(rgba(10, 10, 10, 0.06), rgba(255, 255, 255, 0.08));
+  --ui-team-invite-face: light-dark(#eef0f4, #2e2e33);
+  --ui-team-invite-line-a: light-dark(#e4e7ec, rgba(255, 255, 255, 0.14));
+  --ui-team-invite-line-b: light-dark(#e4e7ec, rgba(255, 255, 255, 0.14));
+  --ui-team-invite-dash: light-dark(#e4e7ec, rgba(255, 255, 255, 0.14));
+  --ui-team-invite-plus: light-dark(#c4c4c4, #5c5c61);
+  --ui-team-invite-online: light-dark(#34c46a, #3fd17a);
+  --ui-team-invite-dot-ring: light-dark(#e2f6e9, #24392c);
+  --ui-team-invite-dot-edge: light-dark(rgba(52, 196, 106, 0.1), rgba(63, 209, 122, 0.12));
+  --ui-team-invite-cursor: #141b34;
+  --ui-team-invite-cursor-edge: #fff;
+  --ui-team-invite-cursor-shade: rgba(0, 0, 0, 0.16);
+  --ui-team-invite-shade-far: light-dark(rgba(0, 0, 0, 0.07), rgba(0, 0, 0, 0.4));
+  --ui-team-invite-shade-near: light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.3));
+  --ui-team-invite-lift-far: light-dark(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.5));
+  --ui-team-invite-lift-near: light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.3));
+  --ui-team-invite-loop: 4.4s;
+  --ui-team-invite-ease: cubic-bezier(0.7, 0, 0.25, 1);
+  --ui-team-invite-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}

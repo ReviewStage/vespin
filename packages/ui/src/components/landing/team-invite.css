@@ -1,0 +1,295 @@
+@layer components {
+  .ui-team-invite {
+    --u: calc(100cqw / 600);
+
+    --ui-team-invite-shadow:
+      0 calc(10 * var(--u)) calc(24 * var(--u)) var(--ui-team-invite-shade-far),
+      0 calc(2 * var(--u)) calc(5 * var(--u)) var(--ui-team-invite-shade-near);
+    --ui-team-invite-lift:
+      0 calc(18 * var(--u)) calc(34 * var(--u)) var(--ui-team-invite-lift-far),
+      0 calc(3 * var(--u)) calc(8 * var(--u)) var(--ui-team-invite-lift-near);
+    position: relative;
+    width: 100%;
+    aspect-ratio: 3 / 2;
+    overflow: hidden;
+    container-type: inline-size;
+  }
+  .ui-team-invite *,
+  .ui-team-invite *::before,
+  .ui-team-invite *::after {
+    box-sizing: border-box;
+  }
+
+  .ui-team-invite-lines {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+  .ui-team-invite-stop-a {
+    stop-color: var(--ui-team-invite-line-a);
+  }
+  .ui-team-invite-stop-b {
+    stop-color: var(--ui-team-invite-line-b);
+  }
+  .ui-team-invite-line {
+    fill: none;
+    stroke-width: 2.4;
+    stroke-linecap: round;
+  }
+  .ui-team-invite-line--dashed {
+    stroke: var(--ui-team-invite-dash);
+    stroke-dasharray: 6 7.23;
+    animation: ui-team-invite-dashed var(--ui-team-invite-loop) linear infinite;
+    animation-play-state: var(--ui-loop-motion);
+  }
+  .ui-team-invite-line--slot {
+    stroke: var(--ui-team-invite-dash);
+    stroke-dasharray: 6 7.23;
+  }
+  .ui-team-invite-line--joined {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: ui-team-invite-joined var(--ui-team-invite-loop) linear infinite;
+    animation-play-state: var(--ui-loop-motion);
+  }
+
+  .ui-team-invite-node {
+    position: absolute;
+    width: calc(84 * var(--u));
+    height: calc(84 * var(--u));
+    margin: calc(-42 * var(--u)) 0 0 calc(-42 * var(--u));
+    padding: calc(5 * var(--u));
+    border-radius: var(--ui-radius-full);
+    background: var(--ui-team-invite-bubble);
+    box-shadow:
+      inset 0 0 0 calc(1 * var(--u)) var(--ui-team-invite-bubble-ring),
+      var(--ui-team-invite-shadow);
+  }
+  .ui-team-invite-node--a {
+    left: calc(120 * var(--u));
+    top: calc(159 * var(--u));
+  }
+  .ui-team-invite-node--b {
+    left: calc(300 * var(--u));
+    top: calc(105 * var(--u));
+  }
+  .ui-team-invite-face {
+    --ui-avatar-account: calc(74 * var(--u));
+    --spacing-avatar-account: var(--ui-avatar-account);
+
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    border-radius: var(--ui-radius-full);
+    background: var(--ui-team-invite-face);
+  }
+
+  .ui-team-invite-dot {
+    position: absolute;
+    right: calc(1 * var(--u));
+    bottom: calc(3 * var(--u));
+    width: calc(24 * var(--u));
+    height: calc(24 * var(--u));
+    border: calc(7 * var(--u)) solid var(--ui-team-invite-dot-ring);
+    border-radius: var(--ui-radius-full);
+    background: var(--ui-team-invite-online);
+    box-shadow: 0 0 0 calc(2 * var(--u)) var(--ui-team-invite-dot-edge);
+  }
+
+  .ui-team-invite-slot {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: ui-team-invite-slot var(--ui-team-invite-loop) linear infinite;
+    animation-play-state: var(--ui-loop-motion);
+  }
+  .ui-team-invite-plus {
+    fill: none;
+    stroke: var(--ui-team-invite-plus);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+  }
+
+  .ui-team-invite-drag {
+    position: absolute;
+    left: calc(456 * var(--u));
+    top: calc(281 * var(--u));
+    animation: ui-team-invite-drag var(--ui-team-invite-loop) infinite;
+    animation-play-state: var(--ui-loop-motion);
+  }
+  .ui-team-invite-node--c {
+    left: 0;
+    top: 0;
+    animation: ui-team-invite-lift var(--ui-team-invite-loop) infinite;
+    animation-play-state: var(--ui-loop-motion);
+  }
+  .ui-team-invite-node--c .ui-team-invite-dot {
+    animation: ui-team-invite-online var(--ui-team-invite-loop) infinite;
+    animation-play-state: var(--ui-loop-motion);
+  }
+
+  .ui-team-invite-cursor {
+    position: absolute;
+    left: calc(11.28 * var(--u));
+    top: calc(13.45 * var(--u));
+    width: calc(40 * var(--u));
+    height: calc(48.13 * var(--u));
+    overflow: visible;
+    transform-origin: calc(4.72 * var(--u)) calc(0.55 * var(--u));
+    filter: drop-shadow(0 calc(3 * var(--u)) calc(7 * var(--u)) var(--ui-team-invite-cursor-shade));
+    animation: ui-team-invite-cursor var(--ui-team-invite-loop) infinite;
+    animation-play-state: var(--ui-loop-motion);
+  }
+  .ui-team-invite-cursor path {
+    fill: var(--ui-team-invite-cursor);
+    stroke: var(--ui-team-invite-cursor-edge);
+    stroke-width: 1.7;
+    stroke-linejoin: round;
+    paint-order: stroke;
+  }
+
+  @keyframes ui-team-invite-drag {
+    0%,
+    16% {
+      transform: translate(0, 0);
+      opacity: 1;
+      animation-timing-function: var(--ui-team-invite-ease);
+    }
+    42%,
+    88% {
+      transform: translate(calc(-166 * var(--u)), calc(-36 * var(--u)));
+      opacity: 1;
+    }
+    94% {
+      transform: translate(calc(-166 * var(--u)), calc(-36 * var(--u)));
+      opacity: 0;
+    }
+    95% {
+      transform: translate(0, 0);
+      opacity: 0;
+    }
+    100% {
+      transform: translate(0, 0);
+      opacity: 1;
+    }
+  }
+  @keyframes ui-team-invite-lift {
+    0%,
+    12% {
+      transform: scale(1);
+      box-shadow:
+        inset 0 0 0 calc(1 * var(--u)) var(--ui-team-invite-bubble-ring),
+        var(--ui-team-invite-shadow);
+      animation-timing-function: var(--ui-team-invite-ease);
+    }
+    16%,
+    40% {
+      transform: scale(1.07);
+      box-shadow:
+        inset 0 0 0 calc(1 * var(--u)) var(--ui-team-invite-bubble-ring),
+        var(--ui-team-invite-lift);
+      animation-timing-function: var(--ui-team-invite-ease);
+    }
+    46%,
+    100% {
+      transform: scale(1);
+      box-shadow:
+        inset 0 0 0 calc(1 * var(--u)) var(--ui-team-invite-bubble-ring),
+        var(--ui-team-invite-shadow);
+    }
+  }
+  @keyframes ui-team-invite-online {
+    0%,
+    48% {
+      transform: scale(0);
+    }
+    52% {
+      transform: scale(1.25);
+    }
+    56%,
+    100% {
+      transform: scale(1);
+    }
+  }
+  @keyframes ui-team-invite-cursor {
+    0%,
+    11% {
+      transform: translate(0, 0) scale(1);
+      opacity: 1;
+      animation-timing-function: var(--ui-team-invite-ease-out);
+    }
+    14%,
+    42% {
+      transform: translate(0, 0) scale(0.86);
+      opacity: 1;
+      animation-timing-function: var(--ui-team-invite-ease-out);
+    }
+    47% {
+      transform: translate(0, 0) scale(1);
+      opacity: 1;
+      animation-timing-function: var(--ui-team-invite-ease);
+    }
+    62%,
+    88% {
+      transform: translate(calc(70 * var(--u)), calc(44 * var(--u))) scale(1);
+      opacity: 0;
+    }
+    95% {
+      transform: translate(calc(20 * var(--u)), calc(14 * var(--u))) scale(1);
+      opacity: 0;
+    }
+    100% {
+      transform: translate(0, 0) scale(1);
+      opacity: 1;
+    }
+  }
+  @keyframes ui-team-invite-slot {
+    0%,
+    30% {
+      opacity: 1;
+      transform: scale(1);
+      animation-timing-function: var(--ui-team-invite-ease);
+    }
+    42%,
+    90% {
+      opacity: 0;
+      transform: scale(1.12);
+    }
+    100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+  @keyframes ui-team-invite-dashed {
+    0%,
+    46% {
+      opacity: 1;
+    }
+    50%,
+    92% {
+      opacity: 0;
+    }
+    100% {
+      opacity: 1;
+    }
+  }
+  @keyframes ui-team-invite-joined {
+    0%,
+    44% {
+      stroke-dashoffset: 1;
+      opacity: 1;
+    }
+    54%,
+    88% {
+      stroke-dashoffset: 0;
+      opacity: 1;
+    }
+    94%,
+    100% {
+      stroke-dashoffset: 0;
+      opacity: 0;
+    }
+  }
+}
