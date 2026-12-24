@@ -420,6 +420,8 @@ if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
 fi
 released_tags=$(git -C "$APP_REPO_ROOT" tag --list)
 client_identity=packages/features/src/client-identity.ts
+api_floor_before_grace=36
+api_floor_grace_days=14
 for client_prefix in v host-v cli-v ios-v; do
     newest_tag=$(grep -E "^${client_prefix}[0-9]+\.[0-9]+\.[0-9]+$" <<<"$released_tags" | sort -V | tail -n 1 || true)
     [[ -z "$newest_tag" ]] && continue
@@ -434,6 +436,19 @@ for client_prefix in v host-v cli-v ios-v; do
     if ((api_floor > released_version)); then
         printf 'error: HOSTED_API_FLOOR is %s, but %s, the newest release of its client, sends hosted API %s; release every client at %s before raising the floor (AGENTS.md, "Breaking the hosted wire")\n' \
             "$api_floor" "$newest_tag" "$released_version" "$api_floor" >&2
+        exit 1
+    fi
+    ((api_floor > api_floor_before_grace)) || continue
+    while read -r release_tag; do
+        identity_source=$(git -C "$APP_REPO_ROOT" show "refs/tags/$release_tag:$client_identity")
+        released_version=$(sed -n 's/^export const HOSTED_API_VERSION = \([0-9][0-9]*\)[^0-9].*$/\1/p' <<<"$identity_source")
+        ((${released_version:-0} >= api_floor)) || break
+        first_tag=$release_tag
+    done < <(grep -E "^${client_prefix}[0-9]+\.[0-9]+\.[0-9]+$" <<<"$released_tags" | sort -rV)
+    first_released_at=$(git -C "$APP_REPO_ROOT" for-each-ref --format='%(creatordate:unix)' "refs/tags/$first_tag")
+    if (($(date +%s) - first_released_at < api_floor_grace_days * 86400)); then
+        printf 'error: HOSTED_API_FLOOR is %s, but %s, the first release of its client to send it, is less than %s days old; wait before raising the floor\n' \
+            "$api_floor" "$first_tag" "$api_floor_grace_days" >&2
         exit 1
     fi
 done
