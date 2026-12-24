@@ -10,11 +10,13 @@ import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 import { CODEX_BUNDLED_MODELS_JSON } from "./codex-protocol/bundled-models.js";
 import {
+  APPROVAL_DECISION,
   CODEX_EFFORT,
   type CodexConfig,
   GATEWAY_ENV,
   INPUT_LINE,
   type InputLine,
+  PERMISSION_MODE,
   RUNNER_END,
   RUNNER_ENV,
   RUNNER_EVENT,
@@ -29,6 +31,7 @@ import {
   fakeAppServer,
   type RecordedMessage,
   received,
+  recordedCodexSession,
   recordedExchanges,
   type Script,
   type Spawned,
@@ -252,6 +255,69 @@ function fakeService(watchFor?: string) {
     watchFor,
   });
 }
+
+const RECORDED_REQUEST_ID = "00000000-0000-4000-8000-000000000006";
+
+it.effect.each([
+  { recorded: "fresh", asks: true, opened: {} },
+  { recorded: "resumed", asks: false, opened: { threadId: THREAD } },
+])(
+  "sends app-server what a recorded Codex session sent it, and posts that session's events as they were recorded: $recorded",
+  ({ recorded, asks, opened }) =>
+    Effect.gen(function* () {
+      const { exchanges, sent, posted } = recordedCodexSession(recorded);
+      const service = fakeService(RUNNER_EVENT.IDLE);
+      const { spawned, write, run } = yield* launch([{ exchanges }], service);
+      const { agentId: _unsnapshotted, ...config } = CONFIG;
+
+      yield* write({
+        ...config,
+        ...opened,
+        cwd: "/workspace/repository",
+        effort: CODEX_EFFORT.LOW,
+        permissionMode: PERMISSION_MODE.ASK,
+        warm: true,
+      });
+
+      for (const turn of received({ received: sent }, "turn/start")) {
+        const content = turn.input.flatMap((block) =>
+          block.type === "text" ? [{ type: block.type, text: block.text }] : [],
+        );
+
+        const uuid = turn.clientUserMessageId ?? undefined;
+        yield* write({ type: INPUT_LINE.MESSAGE, content, ...(uuid && { uuid }) });
+      }
+
+      let requestId: string | undefined;
+
+      while (asks && requestId === undefined) {
+        yield* Effect.yieldNow;
+        requestId = service.applied.flatMap(({ message }) =>
+          "type" in message && message.type === RUNNER_EVENT.APPROVAL_REQUESTED
+            ? [message.requestId]
+            : [],
+        )[0];
+      }
+
+      if (requestId !== undefined) {
+        const decision = APPROVAL_DECISION.ALLOW;
+        yield* write({ type: INPUT_LINE.APPROVAL, requestId, decision });
+      }
+
+      yield* service.seen;
+      yield* write({ type: INPUT_LINE.RETIRE });
+
+      assert.equal(yield* Fiber.join(run), RUNNER_END.IDLED);
+      assert.deepEqual(spawned[0]?.received, sent);
+      assert.deepEqual(
+        service.applied.map(({ sequence, message: event }) => ({
+          sequence,
+          message: "requestId" in event ? { ...event, requestId: RECORDED_REQUEST_ID } : event,
+        })),
+        posted.map((event, index) => ({ sequence: FIRST_SEQUENCE + index, message: event })),
+      );
+    }),
+);
 
 it.effect(
   "a thread resumed in a sandbox that no longer holds its rollout has every file of it written back whole from the service's store first, across its pages, a revert's segment among them, and none whose subpath escapes its home",
