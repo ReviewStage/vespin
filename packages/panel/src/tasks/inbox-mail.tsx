@@ -490,7 +490,16 @@ function MailPanes({
   thread: routed,
 }: MailProps): React.JSX.Element {
   const { frame, now, pending, cards, hadCards, doors, deck, setDeck, finishCard, holds, keyed } =
-    useInboxDeckHost({ groups, tasks, agents, marks, shown, onViewThread, managerId });
+    useInboxDeckHost({
+      groups,
+      tasks,
+      agents,
+      marks,
+      shown,
+      onViewThread,
+      managerId,
+      quietPinned: true,
+    });
 
   const list = useRef<HTMLDivElement | null>(null);
   const readerId = tasks.me;
