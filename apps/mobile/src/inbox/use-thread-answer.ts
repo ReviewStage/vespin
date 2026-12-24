@@ -1,5 +1,5 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
-import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_KIND, type AgentAttachment } from "@repo/features/agent-wire";
 import {
   type InboxDraftPlace,
@@ -36,10 +36,8 @@ import { INBOX_PUSH_PRESS, type ThreadPushPress } from "@repo/features/inbox-pus
 import {
   filesLost,
   sentReplyWords,
-  UNHEARD_UNDELIVERED,
   type UndeliveredReply,
   undeliveredDraft,
-  undeliveredHoldsWords,
   undeliveredOn,
   undeliveredRetryRevision,
   undeliveredTakenBack,
@@ -80,10 +78,8 @@ import { QUEUED_MESSAGE_SEND_KIND } from "@repo/host/app-state";
 import {
   selectAccount,
   selectInboxStarts,
-  selectQueuedMessageSends,
   selectRefusedMessageSends,
 } from "@repo/host/app-state-reads";
-import { actRefusalSentence } from "@repo/host/contract";
 import {
   BUZZ,
   buzz,
@@ -122,6 +118,14 @@ import {
   threadAskOf,
 } from "./ask-draft.js";
 import {
+  clearStarts,
+  refusedWords,
+  sendInboxReply,
+  sendInboxStart,
+  startUnderWay,
+  undeliveredOfRefused,
+} from "./inbox-sends.js";
+import {
   dropUndelivered,
   keepUndelivered,
   settleUndelivered,
@@ -151,14 +155,6 @@ interface ThreadHeld {
 const NONE_TAKEN: ReadonlySet<string> = new Set();
 
 const NOTHING_HELD: ThreadHeld = { draft: EMPTY_INBOX_DRAFT, sending: new Map(), note: undefined };
-
-export function refusedWords(failure: AgentCallFailure): string {
-  if (failure === AGENT_CALL_FAILURE.NOT_FOUND) return "This agent no longer exists.";
-
-  if (failure === AGENT_CALL_FAILURE.UNANSWERED) return "No answer came back. Try again.";
-
-  return "The message could not be sent. Try again.";
-}
 
 export const SETTLE = {
   RESOLVE: { actionName: SHAKE_UNDO_ACTION.RESOLVE, untaken: RESOLVE_UNTAKEN },
@@ -191,10 +187,6 @@ interface ReplySent {
   readonly attachments: readonly AgentAttachment[];
   readonly answers?: InboxAnswers | undefined;
   readonly revision?: number | undefined;
-}
-
-function heardRefusal(cause: unknown): boolean {
-  return actRefusalSentence(cause) !== undefined;
 }
 
 function pressedDraft(
@@ -546,14 +538,6 @@ function answerOut(
   );
 }
 
-function dropAnswersTo(itemId: string, askId: string | undefined): void {
-  if (askId === undefined) return;
-
-  for (const line of undeliveredOnItem(itemId)) {
-    if (line.answers?.ask === askId && !undeliveredHoldsWords(line)) dropUndelivered(line.key);
-  }
-}
-
 export function pendingThreadFile(
   itemId: string,
   attachmentId: string,
@@ -653,7 +637,7 @@ export function clearInboxDrafts(): void {
   sends.set(new Map());
   refusedMessagesKept.clear();
   refusedStartsKept.clear();
-  starting.clear();
+  clearStarts();
 }
 
 export function useInboxDraftsSignOut(signedIn: boolean): void {
@@ -786,22 +770,7 @@ export function useRefusedMessagesKept(): void {
 
       if (refusedMessagesKept.has(send.key)) continue;
       refusedMessagesKept.add(send.key);
-      keepUndelivered(readerId, {
-        key: send.key,
-        taskId: send.taskId,
-        itemId: send.itemId,
-        text: send.text,
-        attachments: send.attachments ?? [],
-        files: send.attachments?.length ?? 0,
-        ...(send.answers === undefined ? undefined : { answers: send.answers }),
-        ...(send.revision === undefined ? undefined : { revision: send.revision }),
-        at: send.at,
-        why: refusedWords(send.failure),
-        failed: {
-          failure: send.failure,
-          ...(send.cause === undefined ? undefined : { cause: send.cause }),
-        },
-      });
+      keepUndelivered(readerId, undeliveredOfRefused(send));
     }
   }, [readerId, refused]);
 }
@@ -951,8 +920,6 @@ export interface ThreadAnswer {
   readonly deleteUndelivered: (key: string) => void;
 }
 
-const starting = new Map<string, string>();
-
 export function useThreadAnswer(
   listed: {
     readonly holder: InboxAnyHolder;
@@ -1050,36 +1017,6 @@ export function useThreadAnswer(
     });
   };
 
-  const isQueued = (key: string): boolean => {
-    const state = queryClient.getQueryData(appStateQuery.queryKey);
-
-    return state !== undefined && selectQueuedMessageSends(state).some((each) => each.key === key);
-  };
-
-  const undelivered = (
-    line: Omit<UndeliveredReply, "why">,
-    words: string,
-    heard: boolean,
-    failed?: UndeliveredReply["failed"],
-  ) => {
-    replyLetGo(line.key);
-    hold(item, (was) => {
-      const sending = new Map(was.sending);
-      sending.delete(line.key);
-
-      return { ...was, sending, note: heard ? words : was.note };
-    });
-
-    if (!heard && isQueued(line.key)) return;
-
-    if (readerId !== undefined)
-      keepUndelivered(readerId, {
-        ...line,
-        why: heard ? words : UNHEARD_UNDELIVERED,
-        ...(failed === undefined ? undefined : { failed }),
-      });
-  };
-
   const donateThreadManager = () => {
     if (!("agent" in listed.holder) || listed.holder.agent.kind !== AGENT_KIND.MANAGER) return;
     const { agent } = listed.holder;
@@ -1119,52 +1056,22 @@ export function useThreadAnswer(
       at,
     };
 
-    let heard = true;
-    let failed: UndeliveredReply["failed"];
-    write(
-      () =>
-        acts[ACT_KIND.AGENTS_INBOX_MESSAGE]({
-          itemId,
-          text: sent.text,
-          ...(sent.attachments.length === 0 ? undefined : { attachments: [...sent.attachments] }),
-          ...(sent.answers === undefined ? undefined : { answers: sent.answers }),
-          ...(sent.revision === undefined ? undefined : { revision: sent.revision }),
-          clientKey: key,
-        }).then(
-          (answer) => {
-            if ("failure" in answer) {
-              heard = answer.failure !== AGENT_CALL_FAILURE.UNANSWERED;
-              failed = {
-                failure: answer.failure,
-                ...(answer.cause === undefined ? undefined : { cause: answer.cause }),
-              };
-            } else {
-              heard = true;
-              failed = undefined;
-            }
+    void sendInboxReply({ acts, write, readerId, queryClient }, line, {
+      refused: (words, heard) => {
+        replyLetGo(key);
+        hold(item, (was) => {
+          const sending = new Map(was.sending);
+          sending.delete(key);
 
-            return answer;
-          },
-          (cause: unknown) => {
-            heard = heardRefusal(cause);
-            failed = undefined;
-            throw cause;
-          },
-        ),
-      {
-        refused: (answer) => ("failure" in answer ? refusedWords(answer.failure) : undefined),
-        unanswered: refusedWords(AGENT_CALL_FAILURE.UNANSWERED),
-        inPlace: (words) => undelivered(line, words, heard, failed),
-        went: sent.answers === undefined ? BUZZ.LIGHT : BUZZ.SUCCESS,
-        done: () => {
-          dropUndelivered(key);
-          dropAnswersTo(itemId, sent.answers?.ask);
-          hold(item, (was) => ({ ...was, taken: new Set(was.taken).add(key) }));
-          donateThreadManager();
-          onAccepted?.();
-        },
+          return { ...was, sending, note: heard ? words : was.note };
+        });
       },
-    );
+      done: () => {
+        hold(item, (was) => ({ ...was, taken: new Set(was.taken).add(key) }));
+        donateThreadManager();
+        onAccepted?.();
+      },
+    });
   };
 
   const sendDraft = (sending: InboxDraft, fromBox: boolean, ticks = true) => {
@@ -1323,16 +1230,7 @@ export function useThreadAnswer(
   );
 
   const startUnder = (text: string, attachments: readonly AgentAttachment[], key: string) => {
-    if (starting.has(itemId)) return;
-    starting.set(itemId, key);
-    const at = undeliveredLine(key)?.at ?? Date.now();
-    let startedId: string | undefined;
-    let heard = true;
-
-    const from =
-      workspaceId !== undefined
-        ? { itemId, workspaceId, taskId: holderTask(listed.holder)?.id ?? null }
-        : undefined;
+    if (startUnderWay(itemId)) return;
 
     hold(item, (was) => ({
       ...was,
@@ -1340,70 +1238,43 @@ export function useThreadAnswer(
       started: { key, words: text, attachments },
       startOut: key,
     }));
-    void write(
-      () =>
-        acts[ACT_KIND.AGENTS_INBOX_START]({
-          agentId: item.agentId,
-          text,
-          ...(attachments.length === 0 ? undefined : { attachments: [...attachments] }),
-          clientKey: key,
-          ...(from === undefined ? undefined : { from }),
-        }).then(
-          (answer) => {
-            if (!("failure" in answer)) startedId = answer.item.id;
-            else heard = answer.failure !== AGENT_CALL_FAILURE.UNANSWERED;
-
-            return answer;
-          },
-          (cause: unknown) => {
-            heard = heardRefusal(cause);
-            throw cause;
-          },
-        ),
+    void sendInboxStart(
+      { acts, write, readerId },
+      { agentId: item.agentId, workspaceId },
       {
-        refused: (answer) => ("failure" in answer ? refusedWords(answer.failure) : undefined),
-        unanswered: refusedWords(AGENT_CALL_FAILURE.UNANSWERED),
-        inPlace: (words) => {
-          hold(item, (was) => ({ ...was, note: heard ? words : was.note }));
-
-          if (readerId === undefined) return;
-          keepUndelivered(readerId, {
-            key,
-            taskId: holderTask(listed.holder)?.id ?? null,
-            itemId,
-            text,
-            attachments,
-            files: attachments.length,
-            at,
-            why: heard ? words : UNHEARD_UNDELIVERED,
-            startsThread: true,
-          });
-        },
-        went: BUZZ.SUCCESS,
-        done: () => dropUndelivered(key),
+        key,
+        taskId,
+        itemId,
+        text,
+        attachments,
+        files: attachments.length,
+        at: undeliveredLine(key)?.at ?? Date.now(),
       },
-    ).then((went) => {
-      if (starting.get(itemId) !== key) return;
-      starting.delete(itemId);
-      hold(item, ({ startOut: _out, ...was }) => {
-        if (!was.sending.has(key)) return was;
-        const sending = new Map(was.sending);
-        sending.delete(key);
+      {
+        refused: (words, heard) =>
+          hold(item, (was) => ({ ...was, note: heard ? words : was.note })),
+        ended: (startedId) => {
+          hold(item, ({ startOut: _out, ...was }) => {
+            if (!was.sending.has(key)) return was;
+            const sending = new Map(was.sending);
+            sending.delete(key);
 
-        return { ...was, sending };
-      });
+            return { ...was, sending };
+          });
 
-      if (!went || startedId === undefined || heldOf(item).read().started?.key !== key) return;
-      donateThreadManager();
-      hold(item, ({ started: _sent, ...was }) => was);
-      onStarted?.(startedId);
-    });
+          if (startedId === undefined || heldOf(item).read().started?.key !== key) return;
+          donateThreadManager();
+          hold(item, ({ started: _sent, ...was }) => was);
+          onStarted?.(startedId);
+        },
+      },
+    );
   };
 
   const start = (sending: InboxDraft): boolean => {
     const text = sending.note.trim();
 
-    if (text === "" || starting.has(itemId)) return false;
+    if (text === "" || startUnderWay(itemId)) return false;
     const { attachments } = sending;
     const before = heldOf(item).read().started;
 

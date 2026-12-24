@@ -63,7 +63,6 @@ import {
   type ComposerSend,
   type QueuedLine,
   type SaidPicture,
-  sentPictures,
   stashHandBack,
   type TakeDroppedPictures,
   wordsHandedBack,
@@ -85,6 +84,7 @@ import { useComposerPills } from "../use-composer-pills.js";
 import { useKnownPictureThumbnails } from "../use-pictures.js";
 import { ranTypedCommand, type SkillCommands } from "../use-skill-offer.js";
 import { useWrite } from "../use-write.js";
+import { heldSends, type Sent, sendChatAgain } from "./chat-sends.js";
 import { useChiefAskLaid } from "./chief-ask.js";
 import {
   clearSentAgentDraft,
@@ -96,14 +96,6 @@ import {
 } from "./composer-drafts.js";
 
 const PLACEHOLDER = "Send a follow-up";
-
-interface Sent {
-  readonly id: string;
-  readonly words: string;
-  readonly pictures: readonly HeldPicture[];
-}
-
-const heldSends = sentPictures<Sent>();
 
 export function useHeldSendsSignOut(signedIn: boolean): void {
   const wasSignedIn = useRef(signedIn);
@@ -720,26 +712,17 @@ export function useAgentComposer(
 
     if (line === undefined) return;
     setNote(undefined);
-    void write(
-      () =>
-        acts[ACT_KIND.AGENTS_CHAT_SEND]({
-          agentId,
-          text: line.text,
-          clientKey,
-          ...(line.attachments === undefined ? undefined : { attachments: line.attachments }),
-          ...(line.threadRoot === undefined ? undefined : { threadRoot: line.threadRoot }),
-          retry: true,
-        }),
+    void sendChatAgain(
       {
-        went: BUZZ.LIGHT,
-        inPlace: (refusal: string) => {
+        acts,
+        write,
+        refusedWords: (refused) => messageRefusalWords(refused, agent, readerId),
+        inPlace: (refusal) => {
           if (mounted.current) setNote(refusal);
         },
-        done: () => heldSends.delete(clientKey),
-        refused: (answer) =>
-          "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
-        unanswered: NOT_HEARD_BACK,
       },
+      agentId,
+      line,
     ).then((went) => {
       if (went) donateSentManager();
     });

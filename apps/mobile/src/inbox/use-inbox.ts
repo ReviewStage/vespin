@@ -105,17 +105,12 @@ import {
   useInboxWholeGroupsIn,
 } from "./inbox-groups.js";
 import { useSearchedWords, useThreadMessages } from "./inbox-rows.js";
+import { refusedWords } from "./inbox-sends.js";
 import { useInboxStanding } from "./inbox-standing.js";
 import { useInboxRunFolds } from "./inbox-view-choices.js";
 import { type InboxOlderPages, useInboxOlderPages } from "./use-inbox-older-pages.js";
 import { useInboxServiceSearch } from "./use-inbox-service-search.js";
-import {
-  refusedWords,
-  SETTLE,
-  type SettledThread,
-  useSendsDrawn,
-  useSettleUndo,
-} from "./use-thread-answer.js";
+import { SETTLE, type SettledThread, useSendsDrawn, useSettleUndo } from "./use-thread-answer.js";
 
 const INBOX_MEDIA_PREFIX = "inbox";
 
