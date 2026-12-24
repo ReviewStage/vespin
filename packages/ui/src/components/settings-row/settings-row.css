@@ -39,11 +39,7 @@
   }
 
   .ui-settings-row-end:has(
-    > :last-child:is(
-        .ui-button[data-icon-only="true"],
-        .ui-settings-link-row-glyph,
-        .ui-settings-row-act-slot
-      )
+    > :last-child:is(.ui-icb, .ui-settings-link-row-glyph, .ui-settings-row-act-slot)
   ) {
     margin-inline-end: calc((var(--ui-control-icon) - var(--ui-control-height)) / 2);
   }

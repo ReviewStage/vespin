@@ -32,7 +32,6 @@
   --spacing-side-panel: max(280px, calc(100% - var(--document-reserve)));
   --spacing-half-container: 50cqi;
   --spacing-control-icon: var(--ui-control-icon);
-  --spacing-control-large: calc(var(--ui-control-height) + var(--ui-space-8));
   --spacing-icon-gap: var(--ui-icon-gap);
   --spacing-icon-gap-compact: var(--ui-icon-gap-compact);
   --spacing-icon-gap-regular: var(--ui-icon-gap-regular);
@@ -91,7 +90,7 @@
   --color-on-accent: var(--ui-color-on-accent);
   --color-button-fill: var(--ui-button-fill);
   --color-button-ink: var(--ui-button-ink);
-  --color-button-edge: var(--ui-button-edge-faded, var(--ui-button-edge));
+  --color-button-edge: var(--ui-button-edge);
   --color-well: var(--ui-color-well);
   --color-field-focus: var(--ui-color-input-focus);
   --color-ground: var(--ui-color-ground);
@@ -630,8 +629,6 @@
     2 *
     var(--ui-card-inset-snug)
   );
-  --text-icon-picker: var(--ui-icon-20);
-  --text-icon-picker--line-height: 1;
   --spacing-icon-picker-category-rule: 2px;
   --grid-template-columns-suggestion-cards: repeat(auto-fill, minmax(240px, 1fr));
   --grid-template-columns-suggestion-cards-three: repeat(

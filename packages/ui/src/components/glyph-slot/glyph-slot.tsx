@@ -42,8 +42,7 @@ const INK_CLASS = {
   [GLYPH_INK.ATTENTION]: "text-attention",
 } as const satisfies Record<GlyphInk, string>;
 
-export const GLYPH_PLACE_CONTROL =
-  "[&>.ui-button[data-size=compact]]:-m-ui-4 [&>.ui-button[data-size=compact]]:max-w-none";
+export const GLYPH_PLACE_CONTROL = "[&>.ui-icb[data-size=compact]]:-m-ui-4";
 
 function slotClass(
   ink: GlyphInk,

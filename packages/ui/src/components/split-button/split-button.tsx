@@ -11,13 +11,7 @@ import type {
 import { useCallback, useRef } from "react";
 import { cn } from "../../cn.js";
 import { ChevronDownIcon } from "../../icons/lucide-glyphs.js";
-import {
-  BUTTON_VARIANT,
-  type BusyProps,
-  Button,
-  type ButtonVariant,
-  IconButton,
-} from "../button/button.js";
+import { BUTTON_VARIANT, type BusyProps, Button, type ButtonVariant } from "../button/button.js";
 import { Tooltip } from "../tooltip/hint.js";
 
 export const SPLIT_BUTTON_WIDTH = {
@@ -55,6 +49,9 @@ const SPLIT_BOX = cn(
   "ui-split-button inline-flex flex-none items-center min-w-0 max-w-full",
   "[&>.ui-button:first-child]:border-e-0 [&>.ui-button:first-child]:rounded-e-none",
   "[&>.ui-button:last-child]:rounded-s-none",
+  "[&>.ui-button:last-child]:w-control",
+  "[&>.ui-button:last-child]:p-0",
+  "[&>.ui-button:last-child_.ui-button-words]:sr-only",
   "fold-folded:[&>.ui-button:first-child]:w-control",
   "fold-folded:[&>.ui-button:first-child]:p-0",
   "fold-folded:[&>.ui-button:first-child_.ui-button-words]:sr-only",
@@ -156,15 +153,16 @@ export function SplitButton({
       }
     >
       <Hint label={hintLabel}>{main}</Hint>
-      <IconButton
+      <Button
         variant={variant}
         icon={<ChevronDownIcon />}
-        label={menuLabel}
         disabled={disabled}
         focusableWhenDisabled
         {...triggerProps}
         ref={chevronRef}
-      />
+      >
+        {menuLabel}
+      </Button>
     </span>
   );
 }

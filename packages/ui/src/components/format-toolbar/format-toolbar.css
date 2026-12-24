@@ -1,9 +1,4 @@
 @layer components {
-  .ui-format-toolbar .ui-button[aria-pressed="true"] {
-    --ui-button-fill: color-mix(in srgb, var(--ui-color-accent-text) 14%, transparent);
-    --ui-button-ink: var(--ui-color-accent-text);
-  }
-
   .ui-format-toolbar .ui-button-trailing > svg {
     width: var(--ui-space-12);
     height: var(--ui-space-12);

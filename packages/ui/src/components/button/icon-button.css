@@ -1,0 +1,257 @@
+@layer components {
+  .ui-icb {
+    --ui-icb-icon: var(--ui-color-text-soft);
+    --ui-icb-ink: var(--ui-color-text);
+    --ui-icb-hover: light-dark(var(--ui-color-text-muted), var(--ui-color-text));
+    --ui-icb-fill: var(--ui-color-fill-hover);
+    --ui-icb-pressed: var(--ui-color-fill-strong);
+    --ui-icb-surface: var(--ui-color-surface);
+    --ui-icb-surface-hover: light-dark(var(--ui-color-sidebar), var(--ui-color-chip-selected));
+    --ui-icb-surface-shadow: var(--ui-color-shadow-soft);
+    --ui-icb-line: var(--ui-color-border);
+    --ui-icb-on-ink: var(--ui-color-ground);
+    --ui-icb-dark-top: light-dark(
+      color-mix(in srgb, var(--ui-color-ink) 80%, var(--ui-color-ground)),
+      color-mix(in srgb, var(--ui-color-ink) 96%, var(--ui-color-ground))
+    );
+    --ui-icb-dark-bottom: light-dark(
+      color-mix(in srgb, var(--ui-color-ink) 88%, var(--ui-color-ground)),
+      color-mix(in srgb, var(--ui-color-ink) 89%, var(--ui-color-ground))
+    );
+    --ui-icb-dark-hover-top: light-dark(
+      color-mix(in srgb, var(--ui-color-ink) 76%, var(--ui-color-ground)),
+      var(--ui-color-ink)
+    );
+    --ui-icb-dark-hover-bottom: light-dark(
+      color-mix(in srgb, var(--ui-color-ink) 84%, var(--ui-color-ground)),
+      color-mix(in srgb, var(--ui-color-ink) 92%, var(--ui-color-ground))
+    );
+    --ui-icb-edge-top: light-dark(
+      color-mix(in srgb, var(--ui-color-ink) 71%, var(--ui-color-ground)),
+      var(--ui-color-ink)
+    );
+    --ui-icb-edge-mid: light-dark(
+      color-mix(in srgb, var(--ui-color-ink) 81%, var(--ui-color-ground)),
+      color-mix(in srgb, var(--ui-color-ink) 92%, var(--ui-color-ground))
+    );
+    --ui-icb-edge-bottom: light-dark(
+      color-mix(in srgb, var(--ui-color-ink) 91%, var(--ui-color-ground)),
+      color-mix(in srgb, var(--ui-color-ink) 83%, var(--ui-color-ground))
+    );
+    --ui-icb-ring: light-dark(
+      color-mix(in srgb, var(--ui-color-ink) 95%, var(--ui-color-ground)),
+      var(--ui-color-shadow-deep)
+    );
+    --ui-icb-dark-shadow: var(--ui-color-shadow-soft);
+    --ui-icb-ease: var(--ui-motion-pane);
+
+    --size: var(--ui-space-40);
+    --icon: calc(var(--ui-icon-16) + var(--ui-space-2));
+    --radius: var(--ui-radius-12);
+
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    box-sizing: border-box;
+    width: var(--size);
+    height: var(--size);
+    padding: 0;
+    margin: 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--ui-icb-icon);
+    font: inherit;
+    text-decoration: none;
+    cursor: var(--ui-cursor-press);
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      background-color var(--ui-duration-quick) var(--ui-icb-ease),
+      border-color var(--ui-duration-quick) var(--ui-icb-ease),
+      color var(--ui-duration-quick) var(--ui-icb-ease),
+      box-shadow var(--ui-duration-quick) var(--ui-icb-ease),
+      transform var(--ui-duration-quick) var(--ui-icb-ease),
+      opacity var(--ui-duration-quick) var(--ui-icb-ease);
+  }
+
+  .ui-icb[data-size="sm"] {
+    --size: var(--ui-control-height);
+    --icon: var(--ui-control-icon);
+    --radius: var(--ui-control-radius);
+  }
+
+  .ui-icb[data-size="compact"] {
+    --size: var(--ui-space-24);
+    --icon: var(--ui-control-icon);
+    --radius: var(--ui-radius-6);
+  }
+
+  .ui-icb[data-size="picker"] {
+    --size: 100%;
+    --icon: var(--ui-icon-20);
+    --radius: var(--ui-control-radius);
+    height: auto;
+    aspect-ratio: 1;
+    font-size: var(--ui-icon-20);
+    line-height: 1;
+  }
+
+  .ui-icb[data-corners="round"] {
+    --radius: var(--ui-radius-full);
+  }
+
+  .ui-icb__icon {
+    display: grid;
+    place-items: center;
+    width: var(--icon);
+    height: var(--icon);
+    pointer-events: none;
+  }
+
+  .ui-icb svg {
+    display: block;
+    flex: none;
+    width: var(--icon);
+    height: var(--icon);
+    stroke-width: 1.75;
+  }
+
+  @media (hover: hover) {
+    .ui-icb[data-variant="ghost"]:hover:not(:disabled, [aria-disabled="true"]) {
+      background: var(--ui-icb-fill);
+      color: var(--ui-icb-hover);
+    }
+  }
+
+  .ui-icb[data-variant="ghost"]:is([aria-pressed="true"], [aria-haspopup][aria-expanded="true"]) {
+    background: var(--ui-icb-pressed);
+    color: var(--ui-icb-ink);
+  }
+
+  .ui-icb[data-variant="secondary"] {
+    border-color: var(--ui-icb-line);
+    background: var(--ui-icb-surface);
+    box-shadow: 0 1px 2px var(--ui-icb-surface-shadow);
+  }
+
+  @media (hover: hover) {
+    .ui-icb[data-variant="secondary"]:hover:not(:disabled, [aria-disabled="true"]) {
+      background: var(--ui-icb-surface-hover);
+      color: var(--ui-icb-hover);
+    }
+  }
+
+  .ui-icb[data-variant="secondary"]:is(
+    [aria-pressed="true"],
+    [aria-haspopup][aria-expanded="true"]
+  ) {
+    background: var(--ui-icb-fill);
+    box-shadow: none;
+    color: var(--ui-icb-ink);
+  }
+
+  .ui-icb[data-variant="primary"] {
+    background:
+      linear-gradient(to bottom, var(--ui-icb-dark-top), var(--ui-icb-dark-bottom)) padding-box,
+      linear-gradient(
+        to bottom,
+        var(--ui-icb-edge-top),
+        var(--ui-icb-edge-mid),
+        var(--ui-icb-edge-bottom)
+      )
+      border-box;
+    box-shadow:
+      0 0 0 1px var(--ui-icb-ring),
+      0 2px 4px var(--ui-icb-dark-shadow);
+    color: var(--ui-icb-on-ink);
+  }
+
+  @media (hover: hover) {
+    .ui-icb[data-variant="primary"]:hover:not(:disabled, [aria-disabled="true"]) {
+      background:
+        linear-gradient(to bottom, var(--ui-icb-dark-hover-top), var(--ui-icb-dark-hover-bottom))
+        padding-box,
+        linear-gradient(
+          to bottom,
+          var(--ui-icb-edge-top),
+          var(--ui-icb-edge-mid),
+          var(--ui-icb-edge-bottom)
+        )
+        border-box;
+    }
+  }
+
+  .ui-icb[data-tone="danger"] {
+    --ui-icb-icon: var(--ui-color-danger-text);
+    --ui-icb-ink: var(--ui-color-danger-text);
+    --ui-icb-hover: var(--ui-color-danger-text);
+    --ui-icb-on-ink: var(--ui-color-on-danger);
+    --ui-icb-dark-top: color-mix(
+      in srgb,
+      var(--ui-color-danger-fill) 88%,
+      var(--ui-color-on-danger)
+    );
+    --ui-icb-dark-bottom: var(--ui-color-danger-fill);
+    --ui-icb-dark-hover-top: color-mix(
+      in srgb,
+      var(--ui-color-danger-fill) 80%,
+      var(--ui-color-on-danger)
+    );
+    --ui-icb-dark-hover-bottom: color-mix(
+      in srgb,
+      var(--ui-color-danger-fill) 92%,
+      var(--ui-color-on-danger)
+    );
+    --ui-icb-edge-top: color-mix(
+      in srgb,
+      var(--ui-color-danger-fill) 72%,
+      var(--ui-color-on-danger)
+    );
+    --ui-icb-edge-mid: color-mix(
+      in srgb,
+      var(--ui-color-danger-fill) 88%,
+      var(--ui-color-on-danger)
+    );
+    --ui-icb-edge-bottom: var(--ui-color-danger-fill);
+    --ui-icb-ring: var(--ui-color-danger-fill);
+  }
+
+  .ui-icb[data-tone="media"] {
+    --ui-icb-icon: var(--ui-color-on-veil);
+    --ui-icb-ink: var(--ui-color-on-veil);
+    --ui-icb-hover: var(--ui-color-on-veil);
+    --ui-icb-fill: color-mix(in srgb, var(--ui-color-on-veil) 18%, transparent);
+    --ui-icb-pressed: color-mix(in srgb, var(--ui-color-on-veil) 28%, transparent);
+  }
+
+  .ui-icb:active:not(:disabled, [aria-disabled="true"]) {
+    transform: scale(var(--ui-press-dip));
+  }
+
+  .ui-icb:is(:disabled, [aria-disabled="true"]) {
+    cursor: default;
+  }
+
+  .ui-icb:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"], [data-done="true"]) {
+    opacity: 0.4;
+  }
+
+  .ui-icb[aria-busy="true"] {
+    cursor: progress;
+  }
+
+  .ui-icb[data-done="true"] > .ui-icb__icon {
+    opacity: 0;
+  }
+
+  @media (pointer: coarse) {
+    .ui-icb::after {
+      position: absolute;
+      inset: min(0px, (100% - var(--ui-touch-target)) / 2);
+      content: "";
+    }
+  }
+}

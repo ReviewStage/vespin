@@ -59,7 +59,7 @@
   }
 
   @media (pointer: coarse) {
-    .ui-group-header-actions .ui-button[data-size="compact"][data-icon-only="true"] {
+    .ui-group-header-actions .ui-icb[data-size="compact"] {
       min-width: var(--ui-touch-target);
     }
   }

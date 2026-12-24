@@ -191,7 +191,7 @@
   }
 
   @media (pointer: coarse) {
-    .ui-nav-item-actions .ui-button[data-size="compact"][data-icon-only="true"] {
+    .ui-nav-item-actions .ui-icb[data-size="compact"] {
       min-width: var(--ui-touch-target);
     }
   }

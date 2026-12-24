@@ -19,9 +19,9 @@ import {
   BUTTON_VARIANT,
   Button,
   type ButtonSize,
-  type ButtonVariant,
   CHOICE_BAR_LOOK,
   ChoiceBar,
+  type IconButtonVariant,
   IconPicker,
   IconPickerChoice,
   type IconPickerColor,
@@ -432,7 +432,7 @@ export function SectionIconWell({
   onOpenChange: (open: boolean, away: boolean) => void;
   onIcon: (icon: TaskSectionIcon | undefined) => void;
   size?: ButtonSize | undefined;
-  variant?: ButtonVariant | undefined;
+  variant?: IconButtonVariant | undefined;
   disabled?: boolean | undefined;
   title?: string | undefined;
 }): React.JSX.Element {

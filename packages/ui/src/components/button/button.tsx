@@ -15,6 +15,11 @@ import { ArrowUpIcon, ArrowUpRightIcon, CheckIcon, StopIcon } from "../../icons/
 import { middlePressOf, preventFocusMove } from "../../middle-press.js";
 import { replayMotion } from "../../replay-motion.js";
 import { buttonVariants, Button as ShadcnButton } from "../../shadcn/button.js";
+import {
+  IconButtonAnchor,
+  type IconButtonLook,
+  IconButton as IconButtonSurface,
+} from "../../shadcn/icon-button.js";
 import { useDisclosure } from "../../use-disclosure.js";
 import { rovingItem } from "../roving-keys/roving-keys.js";
 import { useSettled } from "../spinner/settle-wait.js";
@@ -62,12 +67,30 @@ export const ICON_BUTTON_SIZE = {
 
 export type IconButtonSize = (typeof ICON_BUTTON_SIZE)[keyof typeof ICON_BUTTON_SIZE];
 
-export const BUTTON_LIGHT = {
-  FILL: "fill",
-  GLYPH: "glyph",
-} as const;
+export type IconButtonVariant = Exclude<
+  ButtonVariant,
+  "attention" | "danger-outline" | "working-tint" | "danger-tint" | "row"
+>;
 
-export type ButtonLight = (typeof BUTTON_LIGHT)[keyof typeof BUTTON_LIGHT];
+const ICON_LOOK = {
+  [BUTTON_VARIANT.QUIET]: { variant: "ghost" },
+  [BUTTON_VARIANT.SUBTLE]: { variant: "ghost" },
+  [BUTTON_VARIANT.OUTLINE]: { variant: "secondary" },
+  [BUTTON_VARIANT.PRIMARY]: { variant: "primary" },
+  [BUTTON_VARIANT.INK]: { variant: "primary" },
+  [BUTTON_VARIANT.DANGER]: { variant: "primary", tone: "danger" },
+  [BUTTON_VARIANT.DANGER_QUIET]: { variant: "ghost", tone: "danger" },
+  [BUTTON_VARIANT.MEDIA]: { variant: "ghost", tone: "media" },
+} as const satisfies Record<IconButtonVariant, IconButtonLook>;
+
+const ICON_SIZE_LOOK = {
+  [ICON_BUTTON_SIZE.COMPACT]: "compact",
+  [ICON_BUTTON_SIZE.CONTROL]: "sm",
+  [ICON_BUTTON_SIZE.PROMINENT]: "md",
+  [ICON_BUTTON_SIZE.GATE]: "md",
+  [ICON_BUTTON_SIZE.LARGE]: "md",
+  [ICON_BUTTON_SIZE.PICKER]: "picker",
+} as const satisfies Record<IconButtonSize, NonNullable<IconButtonLook["size"]>>;
 
 export const SUBMIT_STATE = {
   READY: "ready",
@@ -138,32 +161,15 @@ type ButtonBase = LandingProps &
 
 type BoxSize = NonNullable<VariantProps<typeof buttonVariants>["size"]>;
 
-function boxSize(
-  variant: ButtonVariant | undefined,
-  size: IconButtonSize | undefined,
-  iconOnly: boolean,
-): BoxSize {
-  const compact = size === BUTTON_SIZE.COMPACT;
-
-  if (iconOnly && size === ICON_BUTTON_SIZE.LARGE) return "icon-large";
-
-  if (iconOnly && size === ICON_BUTTON_SIZE.PICKER) return "icon-picker";
-
-  if (iconOnly && size === BUTTON_SIZE.PROMINENT) return "icon-prominent";
-
-  if (iconOnly) return compact ? "icon-compact" : "icon";
-
+function boxSize(variant: ButtonVariant | undefined, size: ButtonSize | undefined): BoxSize {
   if (variant === BUTTON_VARIANT.ROW) return "row";
 
   if (size === BUTTON_SIZE.PROMINENT) return "prominent";
 
   if (size === BUTTON_SIZE.GATE) return "gate";
 
-  return compact ? "compact" : "control";
+  return size === BUTTON_SIZE.COMPACT ? "compact" : "control";
 }
-
-const ICON_ONLY_MOTION =
-  "transition-[--ui-button-fill,background-color,border-color,color,box-shadow,scale,opacity] duration-(--ui-duration-quick) ease-pane";
 
 const PRESSABLE_CURSOR = "cursor-press disabled:cursor-default";
 
@@ -177,27 +183,24 @@ function buttonLook({
   variant,
   size,
   corners,
-  iconOnly,
   busy = false,
   settled = false,
   fades = true,
 }: {
   variant: ButtonVariant | undefined;
-  size: IconButtonSize | undefined;
+  size: ButtonSize | undefined;
   corners: ButtonCorners | undefined;
-  iconOnly: boolean;
   busy?: boolean;
   settled?: boolean;
   fades?: boolean;
 }): ButtonLook {
-  const box = boxSize(variant, size, iconOnly);
+  const box = boxSize(variant, size);
 
   return {
     size: box,
     corners: corners ?? BUTTON_CORNERS.SQUARE,
     className: cn(
       "ui-button",
-      iconOnly && ICON_ONLY_MOTION,
       busy ? "cursor-progress" : settled ? "cursor-default" : PRESSABLE_CURSOR,
       fades && "disabled:opacity-disabled",
     ),
@@ -219,10 +222,7 @@ function faceClasses(size: BoxSize | undefined, ringShown: boolean, done: boolea
 
 function BusyRing(): React.JSX.Element {
   return (
-    <span
-      className="ui-button-ring absolute inset-0 m-auto size-(--ui-button-glyph)"
-      aria-hidden="true"
-    >
+    <span className="ui-button-ring absolute inset-0 m-auto size-control-icon" aria-hidden="true">
       <SpinnerRing />
     </span>
   );
@@ -235,7 +235,9 @@ const DENIED_ATTRIBUTE = "data-denied";
 const TURN_ATTRIBUTE = "data-turn";
 
 function turn(button: HTMLElement): void {
-  const glyph = button.querySelector(":scope > .ui-button-face > svg:first-child");
+  const glyph = button.querySelector(
+    ":scope > :is(.ui-button-face, .ui-icb__icon) > svg:first-child",
+  );
 
   if (glyph !== null) replayMotion(button, TURN_ATTRIBUTE, glyph);
 }
@@ -269,8 +271,6 @@ function stateProps(props: ButtonBase, name: string | undefined, done = false) {
     onContextMenu: props.onContextMenu,
     onFocus: props.onFocus,
     onBlur: props.onBlur,
-    "data-variant": props.variant ?? BUTTON_VARIANT.QUIET,
-    "data-corners": props.corners === BUTTON_CORNERS.ROUND ? BUTTON_CORNERS.ROUND : undefined,
     onClick: (event: MouseEvent<HTMLButtonElement>) => {
       if (refusing) {
         event.preventDefault();
@@ -442,17 +442,18 @@ export function Button({
         variant: props.variant,
         size,
         corners: props.corners,
-        iconOnly: false,
         busy,
         settled: shown || state["aria-disabled"] === true,
         fades: !readOnly,
       })}
+      data-variant={props.variant ?? BUTTON_VARIANT.QUIET}
+      data-corners={props.corners === BUTTON_CORNERS.ROUND ? BUTTON_CORNERS.ROUND : undefined}
       data-size={size === BUTTON_SIZE.COMPACT ? BUTTON_SIZE.COMPACT : undefined}
       data-read-only={readOnly || undefined}
       data-done={shown || undefined}
       aria-pressed={pressed}
     >
-      <span className={faceClasses(boxSize(props.variant, size, false), ringShown, shown)}>
+      <span className={faceClasses(boxSize(props.variant, size), ringShown, shown)}>
         {icon}
         <span className={WORDS}>{children}</span>
         {badge === undefined ? null : (
@@ -504,7 +505,7 @@ export function ButtonLink({
 }): React.JSX.Element {
   return (
     <a
-      className={linkClasses(buttonLook({ variant, size, corners, iconOnly: false }))}
+      className={linkClasses(buttonLook({ variant, size, corners }))}
       data-variant={variant ?? BUTTON_VARIANT.QUIET}
       data-size={size === BUTTON_SIZE.COMPACT ? BUTTON_SIZE.COMPACT : undefined}
       {...hint}
@@ -513,7 +514,7 @@ export function ButtonLink({
       onClick={onClick}
       onAuxClick={onClick === undefined ? undefined : middlePressOf(onClick)}
     >
-      <span className={faceClasses(boxSize(variant, size, false), false, false)}>
+      <span className={faceClasses(boxSize(variant, size), false, false)}>
         {icon}
         <span className={WORDS}>{children}</span>
         {endIcon}
@@ -524,38 +525,34 @@ export function ButtonLink({
 }
 
 export function IconButtonLink({
-  href,
   icon,
   label,
-  variant,
-  size,
+  variant = BUTTON_VARIANT.QUIET,
+  size = ICON_BUTTON_SIZE.CONTROL,
   newTab = false,
   onClick,
-  ...hint
+  ...link
 }: LinkHintProps & {
   href: string;
   icon: ReactNode;
   label: string;
-  variant?: ButtonVariant;
-  size?: ButtonSize | undefined;
+  variant?: IconButtonVariant;
+  size?: IconButtonSize | undefined;
   newTab?: boolean;
   onClick?: ((event: MouseEvent<HTMLAnchorElement>) => void) | undefined;
 }): React.JSX.Element {
   return (
-    <a
-      className={linkClasses(buttonLook({ variant, size, corners: undefined, iconOnly: true }))}
-      data-icon-only="true"
-      data-variant={variant ?? BUTTON_VARIANT.QUIET}
-      {...hint}
-      href={href}
-      aria-label={label}
+    <IconButtonAnchor
+      {...ICON_LOOK[variant]}
+      size={ICON_SIZE_LOOK[size]}
+      icon={icon}
+      label={label}
+      {...link}
       onClick={onClick}
       onAuxClick={onClick === undefined ? undefined : middlePressOf(onClick)}
       target={newTab ? "_blank" : undefined}
       rel={newTab ? "noreferrer" : undefined}
-    >
-      <span className={faceClasses("icon", false, false)}>{icon}</span>
-    </a>
+    />
   );
 }
 
@@ -564,30 +561,14 @@ function submitGlyph(state: SubmitState): React.JSX.Element {
     case SUBMIT_STATE.READY:
       return <ArrowUpIcon />;
     case SUBMIT_STATE.SUBMITTED:
-      return (
-        <span className="ui-button-ring block size-control-icon">
-          <SpinnerRing />
-        </span>
-      );
+      return <SpinnerRing />;
     case SUBMIT_STATE.STREAMING:
       return <StopIcon />;
   }
 }
 
-function lightsGlyph(
-  variant: ButtonVariant | undefined,
-  size: IconButtonSize | undefined,
-  lights: ButtonLight | undefined,
-): boolean {
-  if ((variant ?? BUTTON_VARIANT.QUIET) !== BUTTON_VARIANT.QUIET) return false;
-
-  if (lights !== undefined) return lights === BUTTON_LIGHT.GLYPH;
-
-  return size === BUTTON_SIZE.COMPACT;
-}
-
 type IconProps =
-  | { icon: ReactNode; submit?: undefined; size?: IconButtonSize }
+  | { icon: ReactNode; submit?: undefined; size?: IconButtonSize | undefined }
   | {
       icon?: undefined;
       submit: SubmitState;
@@ -599,50 +580,34 @@ export function IconButton({
   submit,
   label,
   pressed,
-  size,
-  lights,
+  size = ICON_BUTTON_SIZE.CONTROL,
+  variant = BUTTON_VARIANT.QUIET,
+  corners = submit === undefined ? BUTTON_CORNERS.SQUARE : BUTTON_CORNERS.ROUND,
   ...props
-}: ButtonBase &
+}: Omit<ButtonBase, "variant"> &
+  LandingProps &
   IconProps & {
     label: string;
+    variant?: IconButtonVariant;
     pressed?: boolean | undefined;
-    lights?: ButtonLight | undefined;
   }): React.JSX.Element {
   const landing = useLanded(props);
   const { landed } = landing;
-  const busy = props.busy === true;
-  const ringShown = useSettled(busy);
-
-  const state = stateProps(
-    submit === undefined ? landedProps(props, landed) : { ...props, corners: BUTTON_CORNERS.ROUND },
-    label,
-    landed,
-  );
+  const ringShown = useSettled(props.busy === true);
+  const glyph = submit === undefined ? icon : submitGlyph(submit);
 
   return (
-    <ShadcnButton
-      {...state}
-      {...buttonLook({
-        variant: props.variant,
-        size,
-        corners: submit === undefined ? props.corners : BUTTON_CORNERS.ROUND,
-        iconOnly: true,
-        busy,
-        settled: landed || state["aria-disabled"] === true,
-        fades: submit === undefined,
-      })}
-      data-icon-only="true"
-      data-size={size === undefined || size === BUTTON_SIZE.CONTROL ? undefined : size}
-      data-lights={lightsGlyph(props.variant, size, lights) ? BUTTON_LIGHT.GLYPH : undefined}
-      data-submit={submit}
+    <IconButtonSurface
+      {...ICON_LOOK[variant]}
+      size={ICON_SIZE_LOOK[size]}
+      corners={corners}
+      icon={ringShown ? <SpinnerRing /> : glyph}
+      label={label}
+      pressed={pressed}
+      {...stateProps(submit === undefined ? landedProps(props, landed) : props, label, landed)}
       data-done={landed || undefined}
-      aria-pressed={pressed}
     >
-      <span className={faceClasses("icon", ringShown, landed)}>
-        {submit === undefined ? icon : submitGlyph(submit)}
-      </span>
-      {ringShown ? <BusyRing /> : null}
       {landing.mark ? <LandingMark landing={landing} /> : null}
-    </ShadcnButton>
+    </IconButtonSurface>
   );
 }

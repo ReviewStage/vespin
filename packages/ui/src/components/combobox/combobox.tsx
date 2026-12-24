@@ -21,7 +21,7 @@ import {
   COMBOBOX_LIST,
 } from "../../shadcn/combobox.js";
 import { ANNOUNCE, useAnnounce } from "../announcer/announcer.js";
-import { BUTTON_LIGHT, BUTTON_SIZE } from "../button/button.js";
+import { BUTTON_SIZE } from "../button/button.js";
 import { CHOICE_BOX_CORNER } from "../choice-list/choice-box.js";
 import { MoreButton } from "../more-button/more-button.js";
 import { OneLine } from "../one-line/one-line.js";
@@ -202,7 +202,6 @@ export function ComboboxOptionItem({
           <MoreButton
             thing={more.thing}
             size={BUTTON_SIZE.COMPACT}
-            lights={BUTTON_LIGHT.GLYPH}
             tabbable={false}
             aria-haspopup="menu"
             aria-expanded={more.expanded}

@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { BUTTON_LIGHT, type ButtonSize } from "../button/button.js";
+import type { ButtonSize } from "../button/button.js";
 import { withContextMenu } from "../menu/context-menu.js";
 import {
   dropBelowStart,
@@ -88,7 +88,6 @@ export function useRowMenu(
         ref={moreElement}
         thing={live.thing}
         size={size}
-        lights={BUTTON_LIGHT.GLYPH}
         aria-describedby={describedBy}
         {...state.trigger()}
       />

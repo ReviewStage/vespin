@@ -6,11 +6,11 @@ import {
   BUTTON_VARIANT,
   Button,
   ButtonLink,
-  type ButtonVariant,
   GAP,
   ICON_BUTTON_SIZE,
   IconButton,
   IconButtonLink,
+  type IconButtonVariant,
   Inline,
   MoreButton,
   PauseIcon,
@@ -43,10 +43,13 @@ const STATES = [
 
 const TOGGLE_STATES = STATES.filter(({ id }) => id !== "buttons-busy");
 
-const TOGGLE_VARIANTS = [
+const TOGGLE_VARIANTS = [BUTTON_VARIANT.QUIET, BUTTON_VARIANT.OUTLINE] as const;
+
+const ICON_VARIANTS = [
   BUTTON_VARIANT.QUIET,
-  BUTTON_VARIANT.SUBTLE,
   BUTTON_VARIANT.OUTLINE,
+  BUTTON_VARIANT.INK,
+  BUTTON_VARIANT.DANGER_QUIET,
   BUTTON_VARIANT.DANGER,
 ] as const;
 
@@ -63,7 +66,7 @@ function Toggle({
   ...state
 }: {
   from: boolean;
-  variant: ButtonVariant;
+  variant: IconButtonVariant;
   disabled?: boolean;
   focusableWhenDisabled?: boolean;
 }): React.JSX.Element {
@@ -185,7 +188,7 @@ function Buttons(): React.JSX.Element {
         <Stack gap={GAP.TIGHT}>
           {STATES.map((state) => (
             <Inline key={state.id}>
-              {Object.values(BUTTON_VARIANT).map((variant) => (
+              {ICON_VARIANTS.map((variant) => (
                 <IconButton
                   key={variant}
                   icon={<PlusIcon />}

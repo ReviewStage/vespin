@@ -614,6 +614,7 @@ body,
 }
 
 [data-ui-profile="desktop"] .ui-button,
+[data-ui-profile="desktop"] .ui-icb,
 [data-ui-profile="desktop"] .ui-chip,
 [data-ui-profile="desktop"] .ui-choice-bar-option,
 [data-ui-profile="desktop"] .ui-nav-item {

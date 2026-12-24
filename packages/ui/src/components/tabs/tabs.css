@@ -122,8 +122,8 @@
   }
 
   @media (pointer: coarse) {
-    .ui-tab-close .ui-button::before {
-      width: 100%;
+    .ui-tab-close .ui-icb::after {
+      inset-inline: 0;
     }
   }
 

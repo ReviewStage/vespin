@@ -150,8 +150,8 @@
   }
 
   @media (pointer: coarse) {
-    .ui-toast-dismiss .ui-button::before {
-      width: 100%;
+    .ui-toast-dismiss .ui-icb::after {
+      inset-inline: 0;
     }
   }
 }

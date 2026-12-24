@@ -1,5 +1,5 @@
 @layer components {
-  .ui-call-mute > .ui-button {
+  .ui-call-mute > .ui-icb {
     box-shadow: 0 0 0 calc(var(--ui-call-level, 0) * var(--ui-space-4))
       var(--ui-color-border-strong);
   }
