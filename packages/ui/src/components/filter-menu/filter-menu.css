@@ -107,6 +107,7 @@
     display: grid;
     flex: none;
     place-items: center;
+    grid-template-columns: minmax(0, 1fr);
     width: var(--ui-filter-menu-remove-size);
     height: var(--ui-filter-menu-remove-size);
     padding: 0;
@@ -233,6 +234,7 @@
   .ui-filter-menu__box {
     display: grid;
     place-items: center;
+    grid-template-columns: minmax(0, 1fr);
     width: 20px;
     height: 20px;
     flex: none;
@@ -279,6 +281,7 @@
   .ui-filter-menu__hint kbd {
     display: grid;
     place-items: center;
+    grid-template-columns: minmax(0, 1fr);
     width: 22px;
     height: 22px;
     border-radius: var(--ui-filter-menu-radius-key);
