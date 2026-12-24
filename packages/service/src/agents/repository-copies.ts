@@ -238,12 +238,13 @@ const STAGED_CLEARED_SCRIPT = 'rm -f -- "$@" 2>/dev/null || sudo -n rm -f -- "$@
 
 const PROGRESS_SCRIPT = [
   'run="$1"',
+  'root="$2"',
   `finished=""; [ -e "$run/${COPY_FILE.DONE}" ] && finished=1`,
   `owner="$(cat "$run/${COPY_FILE.LOCK}/pid" 2>/dev/null)"`,
   'gone=""; [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null && [ ! -d "/proc/$owner" ] && gone=1',
   "kib=0",
   `while IFS="${TAB}" read -r folder rest; do`,
-  `  partial="${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/$folder.copying"`,
+  '  partial="$root/$folder.copying"',
   '  [ -d "$partial" ] || continue',
   '  size="$(du -sk -- "$partial" 2>/dev/null | cut -f1)"',
   '  [ -n "$size" ] && kib=$((kib + size))',
@@ -487,10 +488,11 @@ export const copyProgress = Effect.fn("web/copyProgress")(function* (
   api: SandboxService,
   target: SandboxTarget,
   run: string,
+  root: string = REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE,
 ) {
   const read = yield* api.run(target, {
     command: "bash",
-    args: ["-c", PROGRESS_SCRIPT, "progress", runFolder(run)],
+    args: ["-c", PROGRESS_SCRIPT, "progress", runFolder(run), root],
   });
 
   return progressOf(read.stdout);
