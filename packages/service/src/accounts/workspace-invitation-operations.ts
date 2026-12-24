@@ -2,9 +2,10 @@ import {
   cancelWorkspaceInvitation,
   createWorkspaceInvitation,
   createWorkspaceInvitations,
-  INVITATION_STATUS,
   type InvitationMade,
   type InvitationRow,
+  invitationRoleOf,
+  isPendingInvitation,
   isWorkspaceMemberAddress,
   listWorkspaceInvitations,
   pendingWorkspaceInvitations,
@@ -37,33 +38,21 @@ const PENDING_INVITATION_LIMIT = 100;
 
 const INVITER_UNKNOWN = "A teammate";
 
-function invitationRoleOf(role: string | null): WorkspaceInvitation["role"] | undefined {
-  return Object.values(INVITATION_ROLE).find((one) => one === role);
-}
-
 function pendingInvitations(
   invitations: readonly InvitationRow[],
   origin: string,
   now: number,
 ): readonly WorkspaceInvitation[] {
   return invitations
-    .filter((one) => one.status === INVITATION_STATUS.PENDING && one.expiresAt.getTime() > now)
+    .filter((one) => isPendingInvitation(one, now))
     .toSorted((first, second) => first.expiresAt.getTime() - second.expiresAt.getTime())
-    .flatMap((one) => {
-      const role = invitationRoleOf(one.role);
-
-      if (role === undefined) return [];
-
-      return [
-        {
-          id: one.id,
-          email: one.email,
-          role,
-          expiresAt: one.expiresAt.toISOString(),
-          acceptUrl: invitationAcceptUrl(origin, one.id, one.email),
-        },
-      ];
-    });
+    .map((one) => ({
+      id: one.id,
+      email: one.email,
+      role: invitationRoleOf(one.role),
+      expiresAt: one.expiresAt.toISOString(),
+      acceptUrl: invitationAcceptUrl(origin, one.id, one.email),
+    }));
 }
 
 const pendingOf = Effect.fn("web/workspacePendingInvitations")(function* (
