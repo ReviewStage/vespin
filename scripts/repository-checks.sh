@@ -64,6 +64,7 @@ if [ "${GITHUB_ACTIONS:-}" = "true" ] && [ -n "${GITHUB_SHA:-}" ]; then
   export HOOK_DEPS_BASELINE_BASE="${HOOK_DEPS_BASELINE_BASE:-$GITHUB_SHA^1}"
   export PACKAGE_LAYERS_BASELINE_BASE="${PACKAGE_LAYERS_BASELINE_BASE:-$GITHUB_SHA^1}"
   export CONTRACT_SHAPE_TAGS_BASE="${CONTRACT_SHAPE_TAGS_BASE:-$GITHUB_SHA^1}"
+  export BUDGETS_BASE="${BUDGETS_BASE:-$GITHUB_SHA^1}"
 fi
 pnpm --dir "$APP_REPO_ROOT/packages/features" exec tsx scripts/fetched-reads.ts
 

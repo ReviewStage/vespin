@@ -9,6 +9,7 @@ six or more rounds (a 4-core sandbox varies ±0.5 ms a step, ±25 ms a draw).
 | `bench.ts` | What one step or press costs the web client's window |
 | `host-bench.ts` | The host's task-list live queries, which `bench.ts` cannot see: its fixture lays lists over the window's document |
 | `host-load.ts` | The desktop host's memory over a compressed hour |
+| `first-sync/` | An empty replica filling from the largest account, in a window and in the main process |
 | `web-launch/` | The web app's launch ([README](web-launch/README.md)) |
 
 `--help` on the first two lists their options.
@@ -74,3 +75,25 @@ allocation sites. RSS includes the worker and `tsx`'s compiled sources.
 - `--sample-at`, `--sample-for`, `--sample-interval`: the allocation profile
 - `--state <dir>`: keep the state root, so a second run is a warm relaunch
 - `--snapshots`: heap snapshots beside `--out`
+
+## The first sync
+
+```sh
+pnpm bench:first-sync
+```
+
+The whole client starts with nothing kept and reads the account from a loopback
+service, in Chromium with the web tab's store and in a Node process with the
+desktop's, each with its replica in memory (the default) and kept in SQLite (the
+"Instant sync" experiment). It prints the median of every launch, whether the
+runs agree within 10%, and writes `artifacts/first-sync/first-sync.json`.
+
+- `--runs`, `--launches`: how many runs, and launches of each kind in a run
+- `--scale`: the share of the largest account to seed. The 25 settled Inbox
+  threads stay, since the service sends that many whatever the account's size
+- `--latency`: milliseconds the service waits before each page. It is 0, so the
+  numbers are the client's own work; a real first sync adds a round trip a page
+- `--out`: the folder the numbers go to
+
+It draws no panel, and the main process is Node rather than Electron's.
+A block is the longest a timer waited, which is how long a press would have.
