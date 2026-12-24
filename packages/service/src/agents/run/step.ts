@@ -87,6 +87,16 @@ function wait(reason: RunWait, until: number, held: readonly RunCommand[]): RunS
   };
 }
 
+function stop(turnId: string | null): RunStep {
+  return {
+    run: { state: RUN_STATE.STOPPING, turnId },
+    commands: [
+      ...(turnId === null ? [] : [stopTurn(turnId)]),
+      armTimer({ state: RUN_STATE.STOPPING }),
+    ],
+  };
+}
+
 function rest(commands: readonly RunCommand[]): RunStep {
   return { run: { state: RUN_STATE.IDLE }, commands };
 }
@@ -116,31 +126,31 @@ function messagePosted(run: RunState): RunStep {
 }
 
 function turnStarted(run: RunState, turnId: string): RunStep {
-  if (run.state === RUN_STATE.STOPPING) return stay(run, [stopTurn(turnId)]);
+  if (run.state !== RUN_STATE.RUNNING && run.state !== RUN_STATE.STOPPING) return start(turnId);
 
-  if (run.state === RUN_STATE.RUNNING && run.turnId === turnId) return stay(run);
+  if (run.turnId === turnId) return stay(run);
 
-  return start(turnId);
+  return run.state === RUN_STATE.STOPPING ? stop(turnId) : start(turnId);
 }
 
 function turnEnded(run: RunState, turnId: string, failure: RunFailure | null): RunStep {
-  if (run.state === RUN_STATE.STOPPING) return rest([RELEASE]);
+  if (run.state !== RUN_STATE.RUNNING && run.state !== RUN_STATE.STOPPING) return stay(run);
 
-  if (run.state !== RUN_STATE.RUNNING || run.turnId !== turnId) return stay(run);
+  if (run.turnId !== turnId) return stay(run);
+
+  if (run.state === RUN_STATE.STOPPING) return rest([RELEASE]);
 
   return failure === null ? rest([RELEASE, tell(RUN_NEWS.FINISHED)]) : fail(failure, [RELEASE]);
 }
 
 function stopAsked(run: RunState): RunStep {
-  const stopping = { state: RUN_STATE.STOPPING } as const;
-
   switch (run.state) {
     case RUN_STATE.PROVISIONING:
       return rest([RELEASE]);
     case RUN_STATE.LAUNCHING:
-      return { run: stopping, commands: [armTimer(stopping)] };
+      return stop(null);
     case RUN_STATE.RUNNING:
-      return { run: stopping, commands: [stopTurn(run.turnId), armTimer(stopping)] };
+      return stop(run.turnId);
     case RUN_STATE.WAITING:
       return rest([]);
     case RUN_STATE.IDLE:

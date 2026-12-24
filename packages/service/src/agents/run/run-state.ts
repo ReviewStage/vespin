@@ -30,7 +30,7 @@ export type RunState =
       readonly reason: RunWait;
       readonly until: number;
     }
-  | { readonly state: typeof RUN_STATE.STOPPING }
+  | { readonly state: typeof RUN_STATE.STOPPING; readonly turnId: string | null }
   | { readonly state: typeof RUN_STATE.FAILED; readonly cause: RunFailure };
 
 export type RunDeadline =

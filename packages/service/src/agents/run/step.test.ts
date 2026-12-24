@@ -17,7 +17,8 @@ const RUNS = {
   launching: { state: RUN_STATE.LAUNCHING },
   running: { state: RUN_STATE.RUNNING, turnId: "a" },
   waiting: { state: RUN_STATE.WAITING, reason: RUN_WAIT.MEMBER_CAP, until: UNTIL },
-  stopping: { state: RUN_STATE.STOPPING },
+  stopping: { state: RUN_STATE.STOPPING, turnId: "a" },
+  stoppingLaunch: { state: RUN_STATE.STOPPING, turnId: null },
   failed: { state: RUN_STATE.FAILED, cause: TURN_FAILURE.MODEL },
 } as const satisfies Readonly<{ [name: string]: RunState }>;
 
@@ -44,7 +45,7 @@ const EVENTS = {
   runningBPassed: passed({ state: RUN_STATE.RUNNING, turnId: "b" }),
   waitingPassed: passed({ state: RUN_STATE.WAITING, until: UNTIL }),
   laterWaitingPassed: passed({ state: RUN_STATE.WAITING, until: LATER }),
-  stoppingPassed: passed(RUNS.stopping),
+  stoppingPassed: passed({ state: RUN_STATE.STOPPING }),
   lost: { kind: RUN_EVENT.MACHINE_LOST, cause: TURN_FAILURE.RUNNER_LOST },
   capped: { kind: RUN_EVENT.CAP_REACHED, reason: RUN_WAIT.MEMBER_CAP, until: UNTIL },
   limited: { kind: RUN_EVENT.CAP_REACHED, reason: RUN_WAIT.PLAN_LIMIT, until: LATER },
@@ -90,6 +91,9 @@ const LIMITS: Expected = [
 ];
 
 const RESTS: Expected = [RUNS.idle, RELEASE];
+const ARM_STOPPING = arm({ state: RUN_STATE.STOPPING });
+const STOPS_A: Expected = [RUNS.stopping, STOP_A, ARM_STOPPING];
+const STOPS_B: Expected = [{ state: RUN_STATE.STOPPING, turnId: "b" }, STOP_B, ARM_STOPPING];
 
 type Moves = { readonly [Name in RunName]: { readonly [Event in EventName]?: Expected } };
 
@@ -109,7 +113,7 @@ const MOVES: Moves = {
     attached: [RUNS.launching, DELIVER],
     startedA: STARTS_A,
     startedB: STARTS_B,
-    stop: [RUNS.stopping, arm(RUNS.stopping)],
+    stop: [RUNS.stoppingLaunch, ARM_STOPPING],
     launchingPassed: [UNANSWERED, RELEASE, TELL_FAILED],
     lost: [LOST, TELL_FAILED],
     capped: CAPS,
@@ -120,7 +124,7 @@ const MOVES: Moves = {
     startedB: STARTS_B,
     endedA: [RUNS.idle, RELEASE, TELL_FINISHED],
     brokeA: [{ state: RUN_STATE.FAILED, cause: TURN_FAILURE.REFUSAL }, RELEASE, TELL_FAILED],
-    stop: [RUNS.stopping, STOP_A, arm(RUNS.stopping)],
+    stop: STOPS_A,
     runningAPassed: [
       { state: RUN_STATE.FAILED, cause: TURN_FAILURE.DEADLINE },
       STOP_A,
@@ -141,11 +145,16 @@ const MOVES: Moves = {
   },
   stopping: {
     posted: PROVISIONS,
-    startedA: [RUNS.stopping, STOP_A],
-    startedB: [RUNS.stopping, STOP_B],
+    startedB: STOPS_B,
     endedA: RESTS,
-    endedB: RESTS,
     brokeA: RESTS,
+    stoppingPassed: RESTS,
+    lost: [RUNS.idle],
+  },
+  stoppingLaunch: {
+    posted: PROVISIONS,
+    startedA: STOPS_A,
+    startedB: STOPS_B,
     stoppingPassed: RESTS,
     lost: [RUNS.idle],
   },
@@ -193,9 +202,7 @@ function askedFor(command: RunCommand, before: RunState, event: RunEvent, after:
     case RUN_COMMAND.STOP:
       return before.state === RUN_STATE.RUNNING
         ? changed && command.turnId === before.turnId
-        : after.state === RUN_STATE.STOPPING &&
-            event.kind === RUN_EVENT.TURN_STARTED &&
-            command.turnId === event.turnId;
+        : changed && after.state === RUN_STATE.STOPPING && command.turnId === after.turnId;
     case RUN_COMMAND.RELEASE:
       return AT_WORK.has(before.state) && !AT_WORK.has(after.state);
     case RUN_COMMAND.ARM_TIMER:
@@ -231,6 +238,7 @@ it("holds one open turn at most and asks only for what its state change needs", 
 
           return (
             (run.state !== RUN_STATE.RUNNING || run.turnId === open) &&
+            (run.state !== RUN_STATE.STOPPING || run.turnId === null || run.turnId === open) &&
             stepped.commands.every((command) => askedFor(command, before, event, stepped.run))
           );
         });
