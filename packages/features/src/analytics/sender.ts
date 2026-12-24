@@ -66,6 +66,7 @@ export interface ProductEventSenderOptions {
   packaged: boolean;
   platform: ProductClientPlatform;
   sends: boolean;
+  capture?: ((event: ProductEvent) => void) | undefined;
   httpClient?: Layer.Layer<HttpClient.HttpClient>;
   recordedDays?: RecordedDayStore;
   now?: () => number;
@@ -80,6 +81,7 @@ export class ProductEventSender {
   readonly #appVersion: string;
   readonly #build: ProductEventBuild;
   readonly #sends: boolean;
+  readonly #capture: ((event: ProductEvent) => void) | undefined;
   readonly #now: () => number;
   readonly #flushIntervalMs: number;
   readonly #queueLimit: number;
@@ -120,6 +122,7 @@ export class ProductEventSender {
       [PRODUCT_EVENT_BUILD_FIELD.PLATFORM]: options.platform,
     };
     this.#sends = options.sends;
+    this.#capture = options.capture;
     this.#now = options.now ?? Date.now;
     const credential = resolvedCredential(options.credential);
     this.#readHolder = () =>
@@ -190,7 +193,10 @@ export class ProductEventSender {
       accounts.set(account, day);
 
       if (kept === day) return;
-      this.#enqueue(name, properties, { name, discriminator, account, day });
+      const recorded = { name, discriminator, account, day };
+      this.#enqueue(name, properties, recorded);
+
+      if (this.#capture !== undefined) yield* this.#keptDays.keepRecordedDay(recorded);
     });
   }
 
@@ -217,6 +223,13 @@ export class ProductEventSender {
     const event = productEventFromWire({ name, at: this.#now(), properties });
 
     if (!event) return;
+
+    if (this.#capture !== undefined) {
+      this.#capture(event);
+
+      return;
+    }
+
     const account = recorded?.account ?? this.#knownHolder;
     this.#queue.push({ event, account, ...(recorded ? { recorded } : undefined) });
     this.#trimQueue();

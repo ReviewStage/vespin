@@ -1,3 +1,4 @@
+import { PRODUCT_EVENT, type ProductEvent } from "@repo/features/analytics";
 import { describe, expect, it } from "vitest";
 import {
   type ReplayClient,
@@ -6,10 +7,27 @@ import {
   screenNameOf,
 } from "./replay-account.js";
 
+interface Device {
+  loaded: boolean;
+  distinctId: string;
+  optedOut: boolean;
+  workspace: string | undefined;
+  everOptedIn: boolean;
+  readonly identifiesSent: string[];
+  readonly screensSent: string[];
+  readonly captured: { name: string; distinctId: string; workspace: string | undefined }[];
+}
+
 function lateLoadingClient(stored: { distinctId: string; optedOut: boolean }) {
-  const identifiesSent: string[] = [];
-  const screensSent: string[] = [];
-  const device = { loaded: false, ...stored, identifiesSent, screensSent, everOptedIn: false };
+  const device: Device = {
+    loaded: false,
+    ...stored,
+    workspace: undefined,
+    identifiesSent: [],
+    screensSent: [],
+    captured: [],
+    everOptedIn: false,
+  };
 
   let load = () => {};
 
@@ -25,6 +43,7 @@ function lateLoadingClient(stored: { distinctId: string; optedOut: boolean }) {
     getDistinctId: () => (device.loaded ? device.distinctId : ""),
     reset: () => {
       device.distinctId = "anonymous";
+      device.workspace = undefined;
       device.optedOut = true;
     },
     optIn: async () => {
@@ -42,6 +61,14 @@ function lateLoadingClient(stored: { distinctId: string; optedOut: boolean }) {
     screen: async (name) => {
       device.screensSent.push(name);
     },
+    group: (_type, workspaceId) => {
+      device.workspace = workspaceId;
+    },
+    capture: (name) => {
+      if (device.optedOut) return;
+      const { distinctId, workspace } = device;
+      device.captured.push({ name, distinctId, workspace });
+    },
   };
 
   return { client, device, load };
@@ -58,7 +85,7 @@ describe("replayFollower", () => {
       optedOut: false,
     });
 
-    const { follow } = replayFollower(client, () => {});
+    const { follow } = replayFollower(client, "1.2.3", () => {});
 
     const followed = follow("account-1");
     await letPendingWorkRun();
@@ -74,7 +101,7 @@ describe("replayFollower", () => {
       optedOut: false,
     });
 
-    const { follow } = replayFollower(client, () => {});
+    const { follow } = replayFollower(client, "1.2.3", () => {});
 
     void follow(undefined);
     const signedIn = follow("account-2");
@@ -91,7 +118,7 @@ describe("replayFollower", () => {
 
   it("never opts in for a sign-in withdrawn before PostHog loaded", async () => {
     const { client, device, load } = lateLoadingClient({ distinctId: "anonymous", optedOut: true });
-    const { follow } = replayFollower(client, () => {});
+    const { follow } = replayFollower(client, "1.2.3", () => {});
 
     void follow("account-1");
     const withdrawn = follow(undefined);
@@ -114,6 +141,7 @@ describe("replayFollower", () => {
 
     const { follow } = replayFollower(
       { ...client, optOut: () => Promise.reject(failure) },
+      "1.2.3",
       (cause) => reported.push(cause),
     );
 
@@ -126,10 +154,61 @@ describe("replayFollower", () => {
   });
 });
 
+describe("product events", () => {
+  const event = (name: ProductEvent["name"]): ProductEvent => ({ name, at: 1, properties: {} });
+
+  it("holds events until the member is known, then files them under account and workspace", async () => {
+    const { client, device, load } = lateLoadingClient({ distinctId: "anonymous", optedOut: true });
+    const { capture, follow, showWorkspace } = replayFollower(client, "1.2.3", () => {});
+
+    capture(event(PRODUCT_EVENT.ACCOUNT_SIGN_IN));
+    void showWorkspace("workspace-1");
+    const followed = follow("account-1");
+    load();
+    await followed;
+    await showWorkspace("workspace-2");
+    capture(event(PRODUCT_EVENT.ACCOUNT_ACTION));
+
+    expect(device.captured).toEqual([
+      { name: "account:sign_in", distinctId: "account-1", workspace: "workspace-1" },
+      { name: "account:action", distinctId: "account-1", workspace: "workspace-2" },
+    ]);
+  });
+
+  it("never files an event held under one member under the next", async () => {
+    const { client, device, load } = lateLoadingClient({ distinctId: "anonymous", optedOut: true });
+    const { capture, follow } = replayFollower(client, "1.2.3", () => {});
+
+    void follow("account-1");
+    capture(event(PRODUCT_EVENT.ACCOUNT_ACTION));
+    void follow(undefined);
+    capture(event(PRODUCT_EVENT.ACCOUNT_SIGN_IN));
+    const followed = follow("account-2");
+    load();
+    await followed;
+
+    expect(device.captured).toEqual([
+      { name: "account:sign_in", distinctId: "account-2", workspace: undefined },
+    ]);
+  });
+
+  it("never sends an event held when usage data was turned off", async () => {
+    const { client, device, load } = lateLoadingClient({ distinctId: "anonymous", optedOut: true });
+    const { capture, dropWaiting, follow } = replayFollower(client, "1.2.3", () => {});
+
+    load();
+    capture(event(PRODUCT_EVENT.ACCOUNT_SIGN_IN));
+    dropWaiting();
+    await follow("account-1");
+
+    expect(device.captured).toEqual([]);
+  });
+});
+
 describe("replay screens", () => {
   it("names a screen only once the member is opted in, and stops at sign-out", async () => {
     const { client, device, load } = lateLoadingClient({ distinctId: "anonymous", optedOut: true });
-    const { follow, showScreen } = replayFollower(client, () => {});
+    const { follow, showScreen } = replayFollower(client, "1.2.3", () => {});
 
     void showScreen("/sign-in");
     void showScreen("/tasks");
@@ -144,7 +223,7 @@ describe("replay screens", () => {
 
   it("names no screen once a sign-out is asked for, before it runs", async () => {
     const { client, device, load } = lateLoadingClient({ distinctId: "anonymous", optedOut: true });
-    const { follow, showScreen } = replayFollower(client, () => {});
+    const { follow, showScreen } = replayFollower(client, "1.2.3", () => {});
 
     load();
     await follow("account-1");
@@ -170,6 +249,7 @@ describe("replay screens", () => {
 
     const { follow, showScreen } = replayFollower(
       { ...client, optIn: failingSecondOptIn },
+      "1.2.3",
       () => {},
     );
 
@@ -183,7 +263,7 @@ describe("replay screens", () => {
 
   it("names a screen once when the account and the route change together", async () => {
     const { client, device, load } = lateLoadingClient({ distinctId: "anonymous", optedOut: true });
-    const { follow, showScreen } = replayFollower(client, () => {});
+    const { follow, showScreen } = replayFollower(client, "1.2.3", () => {});
 
     load();
     const followed = follow("account-1");

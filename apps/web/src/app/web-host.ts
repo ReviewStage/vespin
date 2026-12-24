@@ -48,6 +48,7 @@ import {
   hostStandingLayer,
   IdSource,
   LocalStoreBackend,
+  PlatformEventCapture,
   RunMode,
   reporterLayer,
   ServiceOrigin,
@@ -99,6 +100,7 @@ import {
   webNoticeDoors,
 } from "./web-notices";
 import {
+  captureWebEvent,
   copyPng,
   copyRichText,
   copyText,
@@ -269,6 +271,7 @@ function seamLayers(
       platform: PRODUCT_PLATFORM.WEB,
       deviceZone: readerZone,
     }),
+    Layer.succeed(PlatformEventCapture, captureWebEvent),
     Layer.succeed(Environment, ConfigProvider.fromEnv({ env: {} })),
     Layer.succeed(IdSource, { create: () => crypto.randomUUID() }),
     Layer.succeed(ExternalOpener, { open: async (url, _landing, press) => tabs.open(url, press) }),
@@ -526,7 +529,7 @@ const composedWeb = (
       const made = yield* createInProcessBridge({
         state,
         windowFacts: () => ({ fullScreen: document.fullscreenElement !== null }),
-        reports: { notifyReady: settleAfterFrame(drawn), recordSurfaceEvent: count },
+        reports: { notifyReady: settleAfterFrame(drawn) },
         report,
       });
 

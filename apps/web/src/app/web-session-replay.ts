@@ -3,17 +3,18 @@ import { PANEL_PATH } from "@repo/features/link-home";
 import { POSTHOG_PROXY } from "@repo/features/posthog-proxy";
 import type { AppPlatform } from "@repo/panel/app-platform";
 import type { BundleImporter } from "@repo/panel/bundle-loader";
-import { type ApplySessionReplay, sessionReplay } from "@repo/panel/session-replay";
+import {
+  type ApplySessionReplay,
+  type SessionReplay,
+  sessionReplay,
+} from "@repo/panel/session-replay";
 import { webDeployment } from "./web-sentry";
 
 type SessionReplayBootstrap = Parameters<AppPlatform["applySessionReplay"]>[0];
 
 const OWN_PATH = /^\/(?![/*])\S*$/u;
 
-const RECORDING_STORAGE = {
-  persistence: "app_replay",
-  consent: "app_replay_consent",
-} as const;
+const APP_CONSENT = "app_replay_consent";
 
 const AFTER_ORIGIN = new Set(["/", "?", "#"]);
 
@@ -56,14 +57,14 @@ function namesAddress(value: string): boolean {
 
 const importSessionRecorder: BundleImporter<unknown> = () => import("./session-recorder");
 
-const recording: ApplySessionReplay = sessionReplay({
+const recording = sessionReplay({
   platform: PRODUCT_PLATFORM.WEB,
   projectApiKey,
   host: { api: POSTHOG_PROXY.PATH, ui: POSTHOG_PROXY.UI_ORIGIN },
   address: `${location.origin}${PANEL_PATH}`,
   namesOwnAddress: namesAddress,
   importRecorder: importSessionRecorder,
-  storage: RECORDING_STORAGE,
+  consentName: APP_CONSENT,
 });
 
 let latest: SessionReplayBootstrap | undefined;
@@ -85,18 +86,23 @@ channel.addEventListener("message", (event) => {
   if (event.data !== RECORDING_NOTICE.ACCOUNT_DELETED) return;
   held = { signedOutSince: latest !== undefined && latest.accountId === undefined };
 
-  if (latest !== undefined) recording({ ...latest, permitted: false });
+  if (latest !== undefined) recording.apply({ ...latest, permitted: false });
 });
 
 function deletionLanded(bootstrap: SessionReplayBootstrap): boolean {
   return !bootstrap.permitted && bootstrap.accountId === undefined;
 }
 
-export const applyWebSessionReplay: ApplySessionReplay = (bootstrap, importRecorder) => {
+const applyWebSessionReplay: ApplySessionReplay = (bootstrap, importRecorder) => {
   if (deletionLanded(bootstrap) && (latest === undefined || !deletionLanded(latest))) {
     channel.postMessage(RECORDING_NOTICE.ACCOUNT_DELETED);
   }
 
   latest = bootstrap;
-  recording(underHold(bootstrap), importRecorder);
+  recording.apply(underHold(bootstrap), importRecorder);
+};
+
+export const webSessionReplay: SessionReplay = {
+  apply: applyWebSessionReplay,
+  capture: recording.capture,
 };

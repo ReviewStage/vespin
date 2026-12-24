@@ -2,7 +2,12 @@ import { createORPCClient } from "@orpc/client";
 import { type AccountRenewalWindow, type AuthSession, authSessionConsent } from "@repo/credentials";
 import { SHARE_TOKEN_LIFETIME_MS } from "@repo/credentials/vault-tokens";
 import { GITHUB_INSTALL_LANDING } from "@repo/features";
-import { PRODUCT_PLATFORM, type ProductLaunchedIn } from "@repo/features/analytics";
+import {
+  PRODUCT_PLATFORM,
+  type ProductEvent,
+  type ProductLaunchedIn,
+  type RecordSurfaceEvent,
+} from "@repo/features/analytics";
 import { readerZone } from "@repo/features/date-mention";
 import { IOS_OAUTH_CALLBACK_URL } from "@repo/features/ios-sign-in-wire";
 import { LINK_ORIGIN } from "@repo/features/link-home";
@@ -64,6 +69,7 @@ import {
   type KeepIssuedToken,
   OAUTH_ACCOUNT_CLIENT,
   oauthVaultAccountSourceLayerFor,
+  PlatformEventCapture,
   PlatformMemoryWarnings,
   PlatformRenewalWindow,
   PlatformScreensInProcess,
@@ -114,6 +120,7 @@ type MobileSender = typeof APP_SCREENS;
 
 export interface MobileHost {
   readonly bridge: AppBridge;
+  readonly count: RecordSurfaceEvent;
   readonly opened: Effect.Effect<void>;
   readonly acts: ActPortClient;
   readonly inboxRows: InboxRowsSource;
@@ -124,6 +131,7 @@ export class MobileHostTag extends Context.Service<MobileHostTag, MobileHost>()(
 ) {}
 
 export interface DeviceSeams {
+  readonly captureEvent?: (event: ProductEvent) => void;
   readonly launchedIn?: ProductLaunchedIn;
   readonly fileSystem: Layer.Layer<FileSystem.FileSystem>;
   readonly createId: () => string;
@@ -209,6 +217,9 @@ function seamLayers(options: MobileHostOptions) {
       deviceZone: readerZone,
       ...(device.launchedIn === undefined ? undefined : { launchedIn: device.launchedIn }),
     }),
+    device.captureEvent === undefined
+      ? Layer.empty
+      : Layer.succeed(PlatformEventCapture, device.captureEvent),
     Layer.succeed(Environment, ConfigProvider.fromEnv({ env: {} })),
     Layer.succeed(IdSource, { create: device.createId }),
     Layer.succeed(ExternalOpener, { open: device.openExternal }),
@@ -513,7 +524,7 @@ const composedMobile = (options: MobileHostOptions) =>
         }),
       );
 
-      const count: AppBridge["recordSurfaceEvent"] = (name, properties) => {
+      const count: RecordSurfaceEvent = (name, properties) => {
         fork(
           Effect.catchCause(operator.host.recordEvent(name, properties), (cause) =>
             Effect.sync(() => report(`A surface event was not counted: ${Cause.pretty(cause)}`)),
@@ -524,7 +535,7 @@ const composedMobile = (options: MobileHostOptions) =>
       const made = yield* createInProcessBridge({
         state,
         windowFacts: () => ({ fullScreen: false }),
-        reports: { notifyReady: () => undefined, recordSurfaceEvent: count },
+        reports: { notifyReady: () => undefined },
         report,
       });
 
@@ -537,6 +548,7 @@ const composedMobile = (options: MobileHostOptions) =>
 
       return {
         bridge: made.bridge,
+        count,
         acts,
         operator,
         state,
@@ -582,6 +594,7 @@ export function composeMobile(
           MobileHostTag,
           Effect.map(HostOpeningTag, (opening) => ({
             bridge: mobile.bridge,
+            count: mobile.count,
             opened: opening.opened,
             inboxRows: mobile.inboxRows,
             acts:

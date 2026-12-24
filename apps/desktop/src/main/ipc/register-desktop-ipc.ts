@@ -61,7 +61,7 @@ import { macResourcesProcedures } from "./mac-resources-acts";
 import { macTerminalProcedures } from "./mac-terminal-acts";
 import { whenPageGone } from "./page-gone";
 import { updateProcedures } from "./update-acts";
-import { windowSurfaceProcedures, windowSurfaceReports } from "./window-surface";
+import { windowSurfaceProcedures } from "./window-surface";
 
 const MORE_PAGES = { taskListMore: true } as const;
 
@@ -257,7 +257,6 @@ export function registerDesktopIpc(services: DesktopServices): void {
   };
 
   const reports: ReportHandlers = {
-    ...windowSurfaceReports({ recordProductEvent }),
     reportOnline: (_context, online) => services.tellOnline(online),
     grantDroppedFiles: (context, files) => dropped.grant(context.sender, files),
     pageTaskList: (context, ask) => windowPushes.askPage(context.sender, ask),

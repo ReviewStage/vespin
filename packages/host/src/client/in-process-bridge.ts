@@ -20,7 +20,7 @@ type InProcessEvents = {
 interface InProcessBridgeDependencies {
   state: AppStateStore;
   windowFacts: () => AppWindowFacts;
-  reports: Pick<AppBridge, "notifyReady" | "recordSurfaceEvent">;
+  reports: Pick<AppBridge, "notifyReady">;
   report: (message: string) => void;
 }
 
@@ -119,7 +119,6 @@ export function createInProcessBridge(
       notifyReady: reports.notifyReady,
       pageTaskList: () => undefined,
       wantTaskListRows: () => undefined,
-      recordSurfaceEvent: reports.recordSurfaceEvent,
       onShowLink: said.onShowLink.subscribe,
       onMenuCommand: neverDelivered,
       onSwipeCommand: neverDelivered,

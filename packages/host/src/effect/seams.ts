@@ -1,6 +1,10 @@
 import type { AccountRenewalWindow, OpenConsent } from "@repo/credentials";
 import { ServiceReach } from "@repo/features";
-import type { ProductClientPlatform, ProductLaunchedIn } from "@repo/features/analytics";
+import type {
+  ProductClientPlatform,
+  ProductEvent,
+  ProductLaunchedIn,
+} from "@repo/features/analytics";
 import type {
   DeviceArch,
   DeviceCapability,
@@ -52,6 +56,11 @@ export interface AppIdentityFacts {
 export class AppIdentity extends Context.Service<AppIdentity, AppIdentityFacts>()(
   "@repo/host/AppIdentity",
 ) {}
+
+export class PlatformEventCapture extends Context.Service<
+  PlatformEventCapture,
+  (event: ProductEvent) => void
+>()("@repo/host/PlatformEventCapture") {}
 
 export class Environment extends Context.Service<Environment, ConfigProvider.ConfigProvider>()(
   "@repo/host/Environment",

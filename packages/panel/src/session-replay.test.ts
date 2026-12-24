@@ -119,7 +119,7 @@ test("a recording shows every word but those under the private mark, in code, ty
   vi.stubGlobal("fetch", () => Promise.resolve(new Response("{}", { status: 200 })));
   drawPage();
 
-  const applyReplay = sessionReplay({
+  const { apply: applyReplay } = sessionReplay({
     platform: PRODUCT_PLATFORM.DESKTOP,
     projectApiKey: () => "phc_test",
     host: { api: "https://us.i.posthog.com", ui: "https://us.posthog.com" },
