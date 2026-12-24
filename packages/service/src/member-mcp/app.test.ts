@@ -76,9 +76,11 @@ import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACTION_RESULT_STATUS, MESSAGE_AUTHOR, MESSAGE_ROLE, SANDBOX_PROVIDER } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
 import {
+  Cause,
   Clock,
   DateTime,
   Effect,
+  ErrorReporter,
   Fiber,
   Latch,
   Option,
@@ -1961,6 +1963,54 @@ it.effect(
         [[rows.runActionId, "A stranger's action"]],
       );
     }),
+);
+
+it.effect("a member's tool that dies is answered as failed and its defect reported once", () =>
+  Effect.gen(function* () {
+    const defect = new TypeError("the connector broke");
+    const reported: unknown[] = [];
+
+    const { auth, fetch, services } = yield* memberMcpStanding({
+      integrations: integrationConnectOf(() => ({
+        ...CONNECTOR_ASKED_NOTHING,
+        token: () => Effect.die(defect),
+      })),
+      reporting: ErrorReporter.layer([
+        ErrorReporter.make(({ cause }) => reported.push(Cause.squash(cause))),
+      ]),
+    });
+
+    const member = yield* Effect.promise(() => signUp(auth));
+    const account = firstIntegrationAccount(member.userId, INTEGRATION_PROVIDER.NOTION);
+
+    yield* Effect.gen(function* () {
+      const owner = yield* openIntegrationOwner(member.userId);
+      yield* beginIntegrationSignIn(owner, account, member.userId);
+      yield* completeIntegrationSignIn(owner, account.connectionName, member.userId, undefined);
+    }).pipe(Effect.provide(services));
+
+    const token = yield* Effect.promise(() =>
+      mintedToken(auth, member.cookie, {
+        clientId: MCP_CLIENT.id,
+        scope: [MEMBER_MCP_SCOPE.MCP],
+        resource: RESOURCE,
+      }),
+    );
+
+    const { client } = yield* connected(fetch, token, REVISION.MODERN);
+
+    const failed = yield* Effect.promise(() =>
+      client.callTool({
+        name: MEMBER_MCP_TOOL.LIST_INTEGRATION_TOOLS,
+        arguments: { connection: account.connectionName },
+      }),
+    );
+
+    yield* Effect.promise(() => client.close());
+
+    expect(failed.isError).toBe(true);
+    expect(reported).toEqual([defect]);
+  }),
 );
 
 it.effect(

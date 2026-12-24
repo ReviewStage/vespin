@@ -11,7 +11,7 @@ import {
   AUTOMATION_TRIGGER,
   scheduleRunsOnce,
 } from "@repo/features/automation-wire";
-import { failureKind } from "@repo/runtime/effect";
+import { causeKind } from "@repo/runtime/effect";
 import type { WireValue } from "@repo/wire";
 import { Clock, type Context, Effect, Option, Schema } from "effect";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
@@ -114,7 +114,7 @@ export function automationRunsHandler(
     consumeAutomationRunMessage(routedSessions, message).pipe(
       Effect.as(QUEUE_ACKNOWLEDGED),
       Effect.tapCause((cause) =>
-        Effect.logWarning(`an automation run's delivery will come again: ${failureKind(cause)}`),
+        Effect.logWarning(`an automation run's delivery will come again: ${causeKind(cause)}`),
       ),
     ),
   );

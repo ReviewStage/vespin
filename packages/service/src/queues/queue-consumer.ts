@@ -24,7 +24,9 @@ export function queueConsumer<R>(
   return handleCallback<WireValue>(
     async (message, metadata) => {
       const exit = await Effect.runPromiseExitWith(services)(
-        consume(message, metadata.deliveryCount),
+        Effect.withErrorReporting(consume(message, metadata.deliveryCount), {
+          defectsOnly: true,
+        }),
       );
 
       if (Exit.isFailure(exit)) throw Cause.squash(exit.cause);

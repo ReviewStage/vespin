@@ -10,7 +10,7 @@ import { isCustomMcpName } from "@repo/features/custom-mcp-wire";
 import { integrationConnectionOf } from "@repo/features/integration-wire";
 import { MACHINE_COMMAND_BOUNDS } from "@repo/features/machine-command-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { failureKind } from "@repo/runtime/effect";
+import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
 import {
   EXCESS_KEYS,
@@ -297,9 +297,10 @@ function callWorkspaceTool(
           : { _meta: { [WORKSPACE_MCP_WATCHED_META]: watched } }),
       }),
     ),
+    Effect.withErrorReporting({ defectsOnly: true }),
     Effect.catchCause((cause) =>
       Effect.as(
-        Effect.logWarning(`${PRODUCT_NAME} MCP tool ${name} failed: ${failureKind(cause)}`),
+        Effect.logWarning(`${PRODUCT_NAME} MCP tool ${name} failed: ${causeKind(cause)}`),
         Result.succeed(DOOR_FAILED_RESULT),
       ),
     ),
@@ -319,9 +320,10 @@ function listWorkspaceTools(
 
       return Result.succeed({ tools });
     }),
+    Effect.withErrorReporting({ defectsOnly: true }),
     Effect.catchCause((cause) =>
       Effect.as(
-        Effect.logWarning(`${PRODUCT_NAME} MCP tools/list failed: ${failureKind(cause)}`),
+        Effect.logWarning(`${PRODUCT_NAME} MCP tools/list failed: ${causeKind(cause)}`),
         rpcFailure(JSON_RPC_ERROR.INTERNAL_ERROR, "The tools could not be listed just now"),
       ),
     ),
