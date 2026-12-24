@@ -24,6 +24,20 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
+interface SeededAccount {
+  readonly plans: number;
+  readonly openPlans: number;
+  readonly now: number;
+  readonly spacing: number;
+}
+
+const STEP_ACCOUNT: SeededAccount = {
+  plans: SEED.PLANS,
+  openPlans: SEED.OPEN_PLANS,
+  now: NOW,
+  spacing: 3 * HOUR,
+};
+
 const WORKSPACE_TEAM = "1b4e28ba-2fa1-41d2-883f-0016d3cca427";
 const WORKSPACE_OWN = "6fa459ea-ee8a-4ca4-894e-db77e160355e";
 
@@ -76,11 +90,11 @@ function pullRequestAt(index: number, number: number) {
   };
 }
 
-function planAt(constants: SeedConstants, index: number): PlanRow {
-  const created = NOW - index * 3 * HOUR;
+function planAt(constants: SeedConstants, index: number, account: SeededAccount): PlanRow {
+  const created = account.now - index * account.spacing;
   const owner = pick(PEOPLE, index);
   const assignee = pick(PEOPLE, index + 1);
-  const open = index < SEED.OPEN_PLANS;
+  const open = index < account.openPlans;
   const { taskStatus, taskPriority } = constants;
 
   // SAFETY: the row names every field the plans statement delivers, as the build under test types them.
@@ -102,10 +116,10 @@ function planAt(constants: SeedConstants, index: number): PlanRow {
     updatedAt: created + 2 * HOUR,
     status: open ? (index % 2 === 0 ? taskStatus.IN_PROGRESS : taskStatus.TODO) : taskStatus.DONE,
     priority: pick([taskPriority.NONE, taskPriority.HIGH, taskPriority.MEDIUM], index),
-    number: SEED.PLANS - index,
+    number: account.plans - index,
     creatorActor: "developer",
     creatorAgentId: index % 3 === 0 ? uuid(2, index + 7) : null,
-    parentTaskId: index % 5 === 0 && index + 3 < SEED.PLANS ? uuid(1, index + 3) : null,
+    parentTaskId: index % 5 === 0 && index + 3 < account.plans ? uuid(1, index + 3) : null,
     subTaskCount: index % 5 === 3 ? 1 : 0,
     finishedSubTaskCount: 0,
     blocked: false,
@@ -117,11 +131,11 @@ function planAt(constants: SeedConstants, index: number): PlanRow {
   } as PlanRow;
 }
 
-function agentAt(constants: SeedConstants, index: number): AgentRow {
-  const plan = index % SEED.PLANS;
-  const created = NOW - plan * 3 * HOUR + (index >= SEED.PLANS ? 20 * MINUTE : 0);
+function agentAt(constants: SeedConstants, index: number, account: SeededAccount): AgentRow {
+  const plan = index % account.plans;
+  const created = account.now - plan * account.spacing + (index >= account.plans ? 20 * MINUTE : 0);
   const starter = pick(PEOPLE, index);
-  const archived = plan >= SEED.OPEN_PLANS;
+  const archived = plan >= account.openPlans;
   const working = index < SEED.WORKING;
 
   const pullRequests =
@@ -200,12 +214,18 @@ function agentAt(constants: SeedConstants, index: number): AgentRow {
   };
 }
 
-export function seedRows(constants: SeedConstants, agentCount: number) {
-  const plans = Array.from({ length: SEED.PLANS }, (_, index) => planAt(constants, index));
-
-  const agents = Array.from({ length: agentCount }, (_, index) => agentAt(constants, index)).sort(
-    (one, other) => other.createdAt - one.createdAt,
+export function seedRows(
+  constants: SeedConstants,
+  agentCount: number,
+  account: SeededAccount = STEP_ACCOUNT,
+) {
+  const plans = Array.from({ length: account.plans }, (_, index) =>
+    planAt(constants, index, account),
   );
+
+  const agents = Array.from({ length: agentCount }, (_, index) =>
+    agentAt(constants, index, account),
+  ).sort((one, other) => other.createdAt - one.createdAt);
 
   return { plans, agents };
 }
