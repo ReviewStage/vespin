@@ -65,12 +65,12 @@ const LIST_LOOK = {
 } as const satisfies Record<ChoiceLook, string>;
 
 const ROW =
-  "ui-choice flex items-center gap-3 min-w-0 m-0 py-row-inset px-list-inset [border:0] rounded-control outline-offset-[calc(-1*var(--ui-focus-ring-width))] font-ui text-body text-left cursor-press transition-[--ui-choice-fill,background-color] duration-(--ui-duration-hover) ease-motion-exit";
+  "ui-choice flex items-center gap-3 min-w-0 m-0 py-row-inset px-list-inset [border:0] rounded-control outline-offset-[calc(-1*var(--ui-focus-ring-width))] font-ui text-body text-left cursor-press transition-[--ui-choice-fill,background-color,scale] duration-(--ui-duration-hover) ease-motion-exit";
 
 const ROW_LOOK = {
   plain: "",
   marked: "",
-  pill: "gap-icon-gap min-h-control py-1 px-3 rounded-[calc(var(--ui-control-height)/2)] text-caption leading-body",
+  pill: "gap-icon-gap min-h-control py-1 px-3 rounded-[calc(var(--ui-control-height)/2)] text-caption leading-body active:not-disabled:not-aria-disabled:scale-[0.97]",
   card: "p-0 flex-auto after:absolute after:inset-0 after:rounded-control after:content-['']",
   rows: "p-0 flex-auto",
 } as const satisfies Record<ChoiceLook, string>;
@@ -78,8 +78,9 @@ const ROW_LOOK = {
 const ROW_ACROSS = "flex-[1_1_0] items-start";
 
 const CONTROL = cn(
-  "ui-choice-control inline-grid flex-none place-items-center box-border border-solid transition-[background-color,border-color] duration-(--ui-duration-hover) ease-motion-exit",
+  "ui-choice-control inline-grid flex-none place-items-center box-border border-solid transition-[background-color,border-color,scale] duration-(--ui-duration-hover) ease-motion-exit",
   CHOICE_BOX_FRAME,
+  "[.ui-choice:active:not(:disabled,[aria-disabled=true])>&]:scale-[0.85]",
 );
 
 const CONTROL_ACCENT_FILL = "border-accent-fill bg-accent-fill";
@@ -101,7 +102,7 @@ const PILL_MARK =
 
 const PILL_MARK_STATE = {
   rest: "border-muted-foreground",
-  picked: "border-accent-fill bg-accent-fill text-on-accent",
+  picked: "border-foreground bg-foreground text-ground",
 } as const;
 
 const CARD = "ui-choice-card relative isolate flex flex-col gap-2 p-3 rounded-control";
@@ -378,7 +379,6 @@ function ChoiceRow({
   radio,
   option,
   checked,
-  tabStop,
   disabled,
   readOnly,
   dims,
@@ -393,7 +393,6 @@ function ChoiceRow({
   radio: boolean;
   option: ChoiceOption<string>;
   checked: boolean;
-  tabStop: boolean;
   disabled: boolean;
   readOnly: boolean;
   dims: boolean;
@@ -415,7 +414,7 @@ function ChoiceRow({
     "data-value": option.value,
     inputRef: ignoredByReplay,
     ...rovingItem(),
-    tabIndex: tabStop && !readOnly ? 0 : -1,
+    tabIndex: -1,
     className: cn(
       ROW,
       ROW_LOOK[look],
@@ -521,7 +520,7 @@ function OpenChoices<Value extends string>(props: ChoiceListOpen<Value>): React.
 
   const roving = useRovingKeys<HTMLElement>({
     orientation: ROVING_ORIENTATION.BOTH,
-    stop: one ? ROVING_STOP.CHOSEN : ROVING_STOP.NONE,
+    stop: one ? ROVING_STOP.CHOSEN : ROVING_STOP.HELD,
     moveTo: (row) => {
       row.focus();
       const landed = options.find((option) => option.value === row.dataset.value);
@@ -552,7 +551,6 @@ function OpenChoices<Value extends string>(props: ChoiceListOpen<Value>): React.
       radio={one}
       option={option}
       checked={value.includes(option.value)}
-      tabStop={!one}
       disabled={disabled || option.disabled === true}
       readOnly={readOnly}
       dims={!readOnly && !held(look)}

@@ -124,7 +124,8 @@ const WORDS_MORE =
 const BAR_LOOK = {
   underline:
     "flex flex-auto [.ui-collection-page-filters>&]:basis-full self-stretch items-stretch @container/ui-choice-bar",
-  segmented: "inline-flex gap-0.5 p-0 rounded-control bg-muted bg-clip-content",
+  segmented:
+    "inline-flex gap-0.5 p-0 rounded-control bg-muted bg-clip-content pointer-fine:[box-shadow:inset_0_0_0_1px_var(--ui-color-border)]",
 } as const satisfies Record<ChoiceBarLook, string>;
 
 const SEGMENTED_REACH = {
@@ -152,7 +153,8 @@ const TIGHT_OPTION = "fold-tight:[[data-fold]_&]:gap-1";
 const OPTION = cn(
   "ui-choice-bar-option relative inline-flex items-center justify-center m-0 [border:0] [background:none]",
   "outline-offset-[var(--ui-focus-ring-inset)] text-muted-foreground font-ui font-label whitespace-nowrap",
-  "[transition:background-color_var(--ui-duration-hover)_var(--ui-motion-exit),color_var(--ui-duration-hover)_var(--ui-motion-exit)]",
+  "[transition:background-color_var(--ui-duration-hover)_var(--ui-motion-exit),color_var(--ui-duration-hover)_var(--ui-motion-exit),scale_var(--ui-duration-hover)_var(--ui-motion-exit)]",
+  "active:not-disabled:scale-[0.97]",
   "cursor-press disabled:cursor-default disabled:opacity-disabled",
   "hover:not-disabled:text-foreground aria-selected:text-foreground aria-checked:text-foreground",
   "pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:top-1/2 pointer-coarse:before:h-[max(100%,var(--ui-touch-target))] pointer-coarse:before:[transform:translateY(-50%)] pointer-coarse:before:content-['']",
@@ -173,7 +175,7 @@ const OPTION_LOOK = {
 
 const OPTION_LOOK_STATE = {
   segmented:
-    "my-0.5 first-of-type:ms-0.5 last-of-type:me-0.5 rounded-choice-segment [[data-ui-profile=web]_&]:text-foreground",
+    "my-0.5 first-of-type:ms-0.5 last-of-type:me-0.5 rounded-choice-segment active:not-disabled:bg-fill-pressed [[data-ui-profile=web]_&]:text-foreground",
   underline: "rounded-none",
 } as const satisfies Record<ChoiceBarLook, string>;
 
