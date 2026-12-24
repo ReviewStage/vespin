@@ -7,8 +7,6 @@ export const MOTION_TOKEN = {
   SPRING: "--ui-spring",
   SPRING_FAST: "--ui-spring-fast",
   EASE_EXIT: "--ui-motion-exit",
-  EASE_PANE: "--ui-motion-pane",
-  EASE_GLIDE: "--ui-motion-glide",
 } as const;
 
 export function milliseconds(value: string): number {

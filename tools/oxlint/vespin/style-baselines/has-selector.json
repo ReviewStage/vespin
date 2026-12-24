@@ -9,7 +9,6 @@
   "packages/ui/src/components/attachment-chip/attachment-chip.tsx": 1,
   "packages/ui/src/components/breadcrumbs/breadcrumbs.css": 6,
   "packages/ui/src/components/chip/chip.css": 1,
-  "packages/ui/src/components/choice-bar/choice-bar.css": 3,
   "packages/ui/src/components/code-card/code-editor.tsx": 2,
   "packages/ui/src/components/collection-page/collection-page.css": 2,
   "packages/ui/src/components/detail-page/detail-page.css": 8,

@@ -1,5 +1,5 @@
 import "../src/app/app.css";
-import { CHOICE_BAR_LOOK, ChoiceBar } from "@repo/ui";
+import { CHOICE_BAR_FOLD, CHOICE_BAR_LOOK, CheckIcon, ChoiceBar } from "@repo/ui";
 import { act, createElement as h, type ReactNode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, onTestFinished, test } from "vitest";
@@ -20,6 +20,8 @@ function drawn() {
     render: (children: ReactNode) => act(() => root.render(children)),
     lefts: () =>
       [...column.querySelectorAll("button")].map((each) => each.getBoundingClientRect().left),
+    widths: () =>
+      [...column.querySelectorAll("button")].map((each) => each.getBoundingClientRect().width),
     chosen: () => column.querySelector('[aria-checked="true"]')?.textContent,
   };
 }
@@ -59,66 +61,37 @@ test("a drag from one option to another picks the one it ends on, moves no optio
   await expect.poll(() => picked.at(-1)).toBeUndefined();
 });
 
-test("an option after a count that grows travels to its new place from its old one", async () => {
+test("tabs that fold their names to fit settle at every width, the chosen name last to go", async () => {
   const bar = drawn();
+  const names = ["Conversation", "Checks", "Chapters", "Files changed", "Commits"];
+  const named: number[] = [];
+  const NAMELESS_WIDTH = 64;
 
-  const counted = (count: string) =>
-    h(ChoiceBar<string>, {
-      label: "Show",
-      look: CHOICE_BAR_LOOK.SEGMENTED,
-      items: [
-        { value: "unread", label: "Unread", count },
-        { value: "all", label: "All" },
-      ],
-      value: "unread",
-      onChange: () => undefined,
-    });
+  for (let width = 720; width >= 160; width -= 7) {
+    bar.render(
+      h(
+        "div",
+        { style: { display: "flex", width } },
+        h(ChoiceBar<string>, {
+          label: "Pull request",
+          look: CHOICE_BAR_LOOK.UNDERLINE,
+          fold: CHOICE_BAR_FOLD.CHOSEN_LAST,
+          items: names.map((each) => ({
+            value: each,
+            label: each,
+            icon: h(CheckIcon),
+            count: "12",
+          })),
+          value: "Checks",
+          onChange: () => undefined,
+        }),
+      ),
+    );
 
-  bar.render(counted("9"));
-  await document.fonts.ready;
-  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  const [, before = 0] = bar.lefts();
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 
-  bar.render(counted("1,284"));
-  const motions = document.getAnimations();
-
-  for (const each of motions) {
-    each.pause();
-    each.currentTime = 0;
+    named.push(bar.widths().filter((each) => each > NAMELESS_WIDTH).length);
   }
 
-  const [, started = 0] = bar.lefts();
-  expect(Math.abs(started - before)).toBeLessThan(1);
-
-  for (const each of motions) each.play();
-
-  await expect.poll(() => bar.lefts()[1]).toBeGreaterThan(before + 10);
-});
-
-test("an option moved by a removal stays where it settled when a count then changes", async () => {
-  const bar = drawn();
-
-  const shown = (count: string, values: readonly string[]) =>
-    h(ChoiceBar<string>, {
-      label: "Show",
-      look: CHOICE_BAR_LOOK.SEGMENTED,
-      items: values.map((value) => ({
-        value,
-        label: value,
-        count: value === "unread" ? count : undefined,
-      })),
-      value: "unread",
-      onChange: () => undefined,
-    });
-
-  bar.render(shown("3", ["unread", "needs you", "all"]));
-  await document.fonts.ready;
-  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-
-  bar.render(shown("3", ["unread", "all"]));
-  await Promise.all(document.getAnimations().map((each) => each.finished));
-  const settled = bar.lefts();
-
-  bar.render(shown("4", ["unread", "all"]));
-  expect(bar.lefts()).toEqual(settled);
+  expect([...new Set(named)]).toEqual([names.length, 1, 0]);
 });

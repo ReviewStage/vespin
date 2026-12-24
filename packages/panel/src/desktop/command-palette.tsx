@@ -133,7 +133,6 @@ import {
   useCallback,
   useDeferredValue,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -1691,18 +1690,6 @@ function paletteItem(
   };
 }
 
-function revealChecked(band: HTMLElement): void {
-  const bar = band.querySelector<HTMLElement>('[role="radiogroup"]');
-  const checked = bar?.querySelector<HTMLElement>('[aria-checked="true"]');
-
-  if (bar === null || checked === null || checked === undefined) return;
-  const start = checked.offsetLeft;
-  const end = start + checked.offsetWidth;
-
-  if (start < bar.scrollLeft) bar.scrollLeft = start;
-  else if (end > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = end - bar.clientWidth;
-}
-
 function PaletteFilters({
   filters,
   filter,
@@ -1712,13 +1699,8 @@ function PaletteFilters({
   filter: PaletteFilter;
   onFilter: (filter: PaletteFilter) => void;
 }): React.JSX.Element {
-  const band = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (band.current !== null) revealChecked(band.current);
-  }, [filter, filters]);
-
   return (
-    <div ref={band}>
+    <div>
       <ChoiceBar
         label="Filter"
         items={filters.map((each) => ({ value: each, label: FILTER_LABEL[each] }))}

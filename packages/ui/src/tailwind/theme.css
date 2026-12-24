@@ -669,33 +669,8 @@
   --default-transition-duration: var(--ui-duration-quick);
   --default-transition-timing-function: var(--ui-spring);
 
-  --spacing-choice-fill: calc(var(--ui-control-height) + var(--ui-space-4));
-  --spacing-choice-fill-compact: var(--ui-control-height);
-  --spacing-choice-segment: calc(var(--ui-control-height) - var(--ui-space-2));
-  --spacing-choice-segment-compact: calc(var(--ui-control-height) - var(--ui-space-6));
-  --spacing-choice-inset: var(--ui-choice-tray-inset);
-  --spacing-choice-reach: max(
-    0px,
-    calc((var(--ui-touch-target) - var(--ui-control-height)) / 2 - var(--ui-space-2))
-  );
-  --spacing-choice-reach-compact: max(
-    0px,
-    calc((var(--ui-touch-target) - var(--ui-control-height) + var(--ui-space-2)) / 2)
-  );
   --spacing-caption-glyph: var(--ui-type-caption-size);
   --spacing-words-glyph: 1em;
-  --radius-choice-tray: var(--ui-choice-tray-radius);
-  --radius-choice-segment: calc(var(--ui-choice-tray-radius) - var(--ui-choice-tray-inset));
-  --radius-choice-trough:
-    var(--ui-choice-tray-radius) / calc(var(--ui-choice-tray-radius) + var(--spacing-choice-reach));
-  --radius-choice-trough-compact:
-    var(--ui-choice-tray-radius) /
-    calc(var(--ui-choice-tray-radius) + var(--spacing-choice-reach-compact));
-  --text-choice-count: calc(var(--ui-type-caption-size) - var(--ui-space-2));
-  --color-choice-tray: var(--ui-color-tray);
-  --color-choice-soft: var(--ui-color-text-soft);
-  --color-choice-ink: color-mix(in srgb, var(--ui-color-text) 60%, var(--ui-color-text-soft));
-  --color-choice-thumb: var(--ui-color-thumb);
   --color-tone-ink: var(--ui-tone-ink);
 
   --radius-choice-box: var(--ui-space-4);
@@ -1004,7 +979,6 @@
 @custom-variant data-horizontal (&[data-orientation="horizontal"]);
 @custom-variant data-vertical (&[data-orientation="vertical"]);
 
-@custom-variant fold-tight (@container style(--ui-fold: tight));
 @custom-variant room-narrow {
   :root[data-ui-room="narrow"] & {
     @slot;

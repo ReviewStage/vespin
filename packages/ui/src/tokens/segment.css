@@ -1,0 +1,6 @@
+:root {
+  --ui-type-segment-size: 13.5px;
+  --ui-type-segment-compact-size: 12.5px;
+  --ui-type-segment-count-size: 11px;
+  --ui-type-segment-count-compact-size: 10.5px;
+}

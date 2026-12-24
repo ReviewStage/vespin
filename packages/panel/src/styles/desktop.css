@@ -615,7 +615,7 @@ body,
 
 [data-ui-profile="desktop"] .ui-button,
 [data-ui-profile="desktop"] .ui-chip,
-[data-ui-profile="desktop"] .ui-choice-bar-option,
+[data-ui-profile="desktop"] .ui-seg__opt,
 [data-ui-profile="desktop"] .ui-nav-item {
   -webkit-app-region: no-drag;
 }
@@ -1863,7 +1863,7 @@ body,
   > .desktop-main
   .agent-page
   > .ui-pane-bar
-  :is(.ui-pane-bar-middle, .ui-choice-bar-frame, .ui-choice-bar),
+  :is(.ui-pane-bar-middle, .ui-seg),
 :where(:root):not([data-ui-room="narrow"])
   .places-shell
   > .desktop-main
@@ -1871,7 +1871,7 @@ body,
   > .ui-side-split
   > :not(.ui-side-split-pane)
   > .ui-pane-bar:first-child
-  :is(.ui-pane-bar-middle, .ui-choice-bar-frame, .ui-choice-bar) {
+  :is(.ui-pane-bar-middle, .ui-seg) {
   align-self: stretch;
 }
 
