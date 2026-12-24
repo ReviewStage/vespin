@@ -7,6 +7,7 @@ import {
   ButtonLink,
   MARK_PROVIDER,
   Pagination,
+  PaginationSteps,
   Prose,
   ProviderMark,
   PUBLIC_PAGE_WIDTH,
@@ -99,12 +100,10 @@ function PageNumbers({
   return (
     <div className={UNDER_NOTES}>
       <Pagination
-        label="Changelog pages"
-        previous={page > 1 ? { href: changelogPagePath(page - 1), label: "Newer page" } : undefined}
-        next={
-          page < pageCount ? { href: changelogPagePath(page + 1), label: "Older page" } : undefined
-        }
-        pages={{ current: page, count: pageCount, href: changelogPagePath }}
+        aria-label="Changelog pages"
+        page={page}
+        pageCount={pageCount}
+        pageHref={changelogPagePath}
       />
     </div>
   );
@@ -119,7 +118,7 @@ function ReleaseSteps({
 }): React.JSX.Element {
   return (
     <div className={UNDER_NOTES}>
-      <Pagination
+      <PaginationSteps
         label="Releases"
         previous={
           newer === undefined

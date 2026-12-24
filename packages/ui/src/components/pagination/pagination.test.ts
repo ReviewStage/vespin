@@ -1,46 +1,112 @@
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { expect, test } from "vitest";
-import { Pagination } from "./pagination.js";
+// @vitest-environment jsdom
 
-function strip(current: number, count: number): string {
-  const step = (page: number) =>
-    page < 1 || page > count ? undefined : { href: `#${page}`, label: `Page ${page}` };
+import { act, createElement, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { Pagination, type PaginationProps } from "./pagination.js";
 
-  const markup = renderToStaticMarkup(
-    createElement(Pagination, {
-      label: "Pages",
-      previous: step(current - 1),
-      next: step(current + 1),
-      pages: { current, count, href: (page) => `#${page}` },
-    }),
-  );
-
-  const slots = markup.match(/<li.*?<\/li>/g) ?? [];
-
-  return slots
-    .map((slot) => {
-      const words = slot.replace(/<[^>]+>/g, "");
-
-      return slot.includes('aria-current="page"') ? `[${words}]` : words;
-    })
-    .filter((words) => words !== "")
-    .join(" ");
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
 }
 
-test("a long run keeps its slots and elides only what it leaves out", () => {
-  expect(strip(1, 21)).toBe("[1] 2 3 4 5 … 21");
-  expect(strip(4, 21)).toBe("1 2 3 [4] 5 … 21");
-  expect(strip(5, 21)).toBe("1 … 4 [5] 6 … 21");
-  expect(strip(17, 21)).toBe("1 … 16 [17] 18 … 21");
-  expect(strip(18, 21)).toBe("1 … 17 [18] 19 20 21");
-  expect(strip(21, 21)).toBe("1 … 17 18 19 20 [21]");
+const roots: Root[] = [];
 
-  const slots = Array.from({ length: 21 }, (_, index) => strip(index + 1, 21).split(" ").length);
-  expect(new Set(slots)).toEqual(new Set([7]));
+beforeAll(() => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 });
 
-test("a run that fits shows every page", () => {
-  expect(strip(4, 7)).toBe("1 2 3 [4] 5 6 7");
-  expect(strip(1, 2)).toBe("[1] 2");
+afterEach(() => {
+  for (const root of roots.splice(0)) act(() => root.unmount());
+  document.body.replaceChildren();
+});
+
+function mount(element: React.ReactElement): void {
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  roots.push(root);
+  act(() => root.render(element));
+}
+
+function control(name: string): HTMLElement {
+  const found = document.querySelector<HTMLElement>(`[aria-label="${name}"]`);
+
+  if (found === null) throw new Error(`no ${name} drawn`);
+
+  return found;
+}
+
+function press(name: string): void {
+  act(() => {
+    control(name).focus();
+    control(name).click();
+  });
+}
+
+function currentPage(): string | null | undefined {
+  return document.querySelector('[aria-current="page"]')?.textContent;
+}
+
+function Pages({ start, ...props }: Omit<PaginationProps, "page"> & { start: number }) {
+  const [page, setPage] = useState(start);
+
+  return createElement(Pagination, { ...props, page, onPageChange: setPage });
+}
+
+test("the arrows and the numbers move the page, and focus follows a pressed number", () => {
+  mount(createElement(Pages, { start: 1, pageCount: 21 }));
+
+  press("Next page");
+  expect(currentPage()).toBe("2");
+
+  press("Page 5");
+  expect(currentPage()).toBe("5");
+  expect(document.activeElement).toBe(control("Page 5"));
+
+  press("Page 21");
+  press("Next page");
+  expect(currentPage()).toBe("21");
+});
+
+test("pages with addresses are links, and an arrow with nowhere to go is not", () => {
+  mount(createElement(Pagination, { page: 1, pageCount: 3, pageHref: (page) => `/p/${page}` }));
+
+  expect(control("Page 3").getAttribute("href")).toBe("/p/3");
+  expect(control("Next page").getAttribute("href")).toBe("/p/2");
+  expect(control("Previous page").hasAttribute("href")).toBe(false);
+  expect(control("Previous page").getAttribute("aria-disabled")).toBe("true");
+});
+
+test("a new page size keeps the first row on screen", () => {
+  const onPageSizeChange = vi.fn();
+  const onPageChange = vi.fn();
+  mount(
+    createElement(Pagination, {
+      page: 4,
+      total: 200,
+      pageSize: 10,
+      pageSizes: [10, 20],
+      onPageChange,
+      onPageSizeChange,
+    }),
+  );
+  const select = document.querySelector("select");
+
+  if (select === null) throw new Error("no page sizes drawn");
+
+  act(() => {
+    select.value = "20";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+
+  expect(onPageSizeChange).toHaveBeenCalledWith(20);
+  expect(onPageChange).toHaveBeenCalledWith(2);
+});
+
+test("nothing moves the page while rows load", () => {
+  const onPageChange = vi.fn();
+  mount(createElement(Pagination, { page: 2, pageCount: 9, disabled: true, onPageChange }));
+
+  press("Next page");
+  press("Page 4");
+
+  expect(onPageChange).not.toHaveBeenCalled();
 });
