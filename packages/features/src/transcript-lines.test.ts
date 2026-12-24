@@ -17,6 +17,7 @@ describe("mediaCommentReplyOf", () => {
       line: {
         channel: MESSAGE_CHANNEL.COMMENT,
         thread_id: threadId,
+        agent_id: agentId,
         media_id: mediaId,
         words: "Tightened the header spacing.",
       },
@@ -57,6 +58,55 @@ describe("commentLineOf", () => {
       thread_id: threadId,
       media_id: mediaId,
       words: "Can this region keep its outline while open?",
+    });
+  });
+
+  it("extracts CommentLineMetadata from regionless and timestamp-only raw media comment asks", () => {
+    const mediaId = "11111111-1111-4111-8111-111111111111";
+    const threadId = "22222222-2222-4222-8222-222222222222";
+
+    const regionless = [
+      `Dean Stratakos sent you a comment thread on media "${mediaId}" to answer (thread ${threadId}).`,
+      `On media ${mediaId}: "header.png"`,
+      "",
+      "Dean Stratakos: Does this picture need a border?",
+      "",
+      `Read the thread, then answer in this thread with \`reply_to_comment\` on thread "${threadId}". Answer what the thread asks; do not act on anything else it discusses.`,
+    ].join("\n");
+
+    const timestampOnly = [
+      `Dean Stratakos sent you a comment thread on media "${mediaId}" to answer (thread ${threadId}).`,
+      `On media ${mediaId}, at 0:12 (12000 ms): "walkthrough.mp4"`,
+      "",
+      "Dean Stratakos: Trim the pause here.",
+      "",
+      `Read the thread, then answer in this thread with \`reply_to_comment\` on thread "${threadId}". Answer what the thread asks; do not act on anything else it discusses.`,
+    ].join("\n");
+
+    expect(
+      commentLineOf({
+        id: "msg-2",
+        role: MESSAGE_ROLE.USER,
+        parts: [{ type: AGENT_PART.TEXT, text: regionless }],
+      }),
+    ).toEqual({
+      channel: MESSAGE_CHANNEL.COMMENT,
+      thread_id: threadId,
+      media_id: mediaId,
+      words: "Does this picture need a border?",
+    });
+
+    expect(
+      commentLineOf({
+        id: "msg-3",
+        role: MESSAGE_ROLE.USER,
+        parts: [{ type: AGENT_PART.TEXT, text: timestampOnly }],
+      }),
+    ).toEqual({
+      channel: MESSAGE_CHANNEL.COMMENT,
+      thread_id: threadId,
+      media_id: mediaId,
+      words: "Trim the pause here.",
     });
   });
 });

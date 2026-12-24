@@ -403,6 +403,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
           line: {
             channel: MESSAGE_CHANNEL.COMMENT,
             thread_id: threadId,
+            agent_id: manager.id,
             media_id: mediaId,
             words: "Tightened the header spacing.",
           },

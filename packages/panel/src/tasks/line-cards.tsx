@@ -129,9 +129,11 @@ function commentLink(
   const holder =
     line.task_id !== undefined
       ? { taskId: line.task_id }
-      : agentId !== undefined
-        ? { agentId }
-        : undefined;
+      : line.agent_id !== undefined
+        ? { agentId: line.agent_id }
+        : agentId !== undefined
+          ? { agentId }
+          : undefined;
 
   if (holder === undefined) return undefined;
 
@@ -173,8 +175,7 @@ export function CommentLineHead({
   agentId?: string | undefined;
 }): React.JSX.Element {
   const doors = useMentionDoors();
-  const contextAgentId = useContext(TranscriptAgent);
-  const href = commentLink(line, agentId ?? contextAgentId, doors);
+  const href = commentLink(line, agentId, doors);
 
   const chip =
     href === undefined ? (

@@ -244,17 +244,19 @@ function boundText(value: string, maxChars: number): string {
 export function commentLineMetadata(line: {
   readonly threadId: string;
   readonly taskId?: string | undefined;
+  readonly agentId?: string | undefined;
   readonly quote?: string | undefined;
   readonly page?: { readonly id?: string; readonly title: string } | undefined;
   readonly mediaId?: string | undefined;
   readonly words: string;
 }): CommentLineMetadata {
-  const { threadId, taskId, quote, page, mediaId, words } = line;
+  const { threadId, taskId, agentId, quote, page, mediaId, words } = line;
 
   return {
     channel: MESSAGE_CHANNEL.COMMENT,
     thread_id: threadId,
     ...(taskId === undefined ? undefined : { task_id: taskId }),
+    ...(agentId === undefined ? undefined : { agent_id: agentId }),
     ...(quote === undefined
       ? undefined
       : { quote: boundText(quote, COMMENT_LINE_BOUNDS.QUOTE_CHARS) }),
@@ -277,6 +279,7 @@ export const handCommentAskOver = /* @__PURE__ */ Effect.fnUntraced(function* (i
   readonly attachments: readonly AgentAttachment[];
   readonly line: {
     readonly taskId: string | undefined;
+    readonly agentId?: string | undefined;
     readonly quote: string | undefined;
     readonly page: { readonly id: string; readonly title: string } | undefined;
     readonly mediaId: string | undefined;
@@ -294,6 +297,7 @@ export const handCommentAskOver = /* @__PURE__ */ Effect.fnUntraced(function* (i
     metadata: commentLineMetadata({
       threadId,
       taskId: line.taskId,
+      agentId: line.agentId,
       quote: line.quote,
       page: line.page,
       mediaId: line.mediaId,

@@ -400,6 +400,7 @@ const askHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (input: {
 
   const line = {
     taskId: task?.id,
+    agentId: home.agentId ?? undefined,
     quote:
       (thread.page !== undefined && thread.page.element === undefined) ||
       (thread.media !== undefined &&
@@ -696,6 +697,7 @@ const reviewAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
     attachments: files,
     line: {
       taskId: task?.id,
+      agentId: home.agentId ?? undefined,
       quote: undefined,
       page: on.page === undefined ? undefined : { id: on.page.id, title: on.page.title },
       mediaId: last.media?.id,

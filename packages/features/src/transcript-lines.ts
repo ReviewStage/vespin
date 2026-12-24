@@ -124,7 +124,8 @@ export function threadLineOf(message: AgentTranscriptMessage): ThreadLineMetadat
 const MEDIA_ASK_LEAD =
   /^.+? sent you a comment thread on media "([^"]+)"(?: of the task "[^"]+")? to answer \(thread ([^)]+)\)\.$/u;
 
-const MEDIA_ASK_PLACE = /^On media [^,]+, (?:at [^,]+, )?normalized (?:box|point) \(/u;
+const MEDIA_ASK_PLACE =
+  /^On media ([^,:\s]+)(?:, at [^,]+)?(?:, normalized (?:box|point) \([^)]+\))?(?:: ".*")?$/u;
 
 const MEDIA_ASK_TAIL = /^Read the thread, then answer in this thread with `reply_to_comment`/u;
 
@@ -136,8 +137,9 @@ function mediaCommentAskOf(text: string): CommentLineMetadata | undefined {
 
   if (headerLines.length !== 2) return undefined;
   const lead = MEDIA_ASK_LEAD.exec(headerLines[0] ?? "");
+  const place = MEDIA_ASK_PLACE.exec(headerLines[1] ?? "");
 
-  if (lead === null || !MEDIA_ASK_PLACE.test(headerLines[1] ?? "")) return undefined;
+  if (lead === null || place === null || lead[1] !== place[1]) return undefined;
   const tail = sections.at(-1) ?? "";
 
   if (!MEDIA_ASK_TAIL.test(tail)) return undefined;
@@ -196,6 +198,7 @@ export function mediaCommentReplyOf(text: string): MediaCommentReplyLine | undef
       thread_id: place.threadId,
       media_id: place.mediaId,
       ...("taskId" in place ? { task_id: place.taskId } : undefined),
+      ...("agentId" in place ? { agent_id: place.agentId } : undefined),
       words,
     },
     words,
