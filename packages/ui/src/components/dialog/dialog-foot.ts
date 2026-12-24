@@ -7,6 +7,9 @@ export const DIALOG_FOOT =
 export const DIALOG_ANSWERS =
   "ml-auto flex shrink-0 gap-dialog-action-gap [&>.ui-button]:min-w-dialog-action";
 
+export const ALERT_ANSWERS =
+  "room-narrow:ml-0 room-narrow:flex-1 room-narrow:flex-wrap room-narrow:[&>.ui-button]:min-w-fit room-narrow:[&>.ui-button]:flex-1";
+
 export interface DialogChordAct {
   current: { readonly chord: ShortcutChord; readonly press: () => void } | undefined;
 }

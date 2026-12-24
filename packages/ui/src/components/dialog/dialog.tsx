@@ -33,6 +33,7 @@ import { EdgeClip } from "../edge-clip/edge-clip.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import { closesCard } from "./close-chord.js";
 import {
+  ALERT_ANSWERS,
   DIALOG_ANSWERS,
   DIALOG_FOOT,
   type DialogChordAct,
@@ -110,6 +111,22 @@ const CARD_LOOK = [
   "data-[nudge=true]:animate-dialog-nudge",
   "data-[refused=true]:animate-dialog-shake",
 ].join(" ");
+
+const PHONE_SHEET_SIZES: ReadonlySet<DialogSize> = new Set([DIALOG_SIZE.CONFIRM, DIALOG_SIZE.WIDE]);
+
+const PHONE_SHEET = [
+  "room-narrow:w-auto room-narrow:max-h-dialog-sheet-room room-narrow:self-end room-narrow:justify-self-stretch room-narrow:origin-bottom",
+  "room-narrow:-mr-dialog-margin-right room-narrow:-mb-dialog-margin-bottom room-narrow:-ml-dialog-margin-left",
+  "room-narrow:rounded-b-none room-narrow:border-b-0",
+  "room-narrow:pr-[max(var(--spacing-dialog-inset),env(safe-area-inset-right,0px))] room-narrow:pb-[max(var(--spacing-dialog-inset),env(safe-area-inset-bottom,0px)_-_var(--ui-keyboard-inset))] room-narrow:pl-[max(var(--spacing-dialog-inset),env(safe-area-inset-left,0px))]",
+  "room-narrow:animate-sheet-rise room-narrow:data-[nudge=true]:animate-sheet-nudge room-narrow:data-[refused=true]:animate-sheet-shake room-narrow:data-ending-style:animate-sheet-sink",
+].join(" ");
+
+const PHONE_SHEET_ROOM =
+  "window-narrow:animate-sheet-scrim window-narrow:data-ending-style:animate-sheet-leave";
+
+const SCROLL_EDGES =
+  "-mx-dialog-inset -my-px border-y border-transparent px-dialog-inset supports-[animation-timeline:scroll()]:animate-dialog-edges supports-[animation-timeline:scroll()]:[animation-timeline:scroll(self),scroll(self)] supports-[animation-timeline:scroll()]:[animation-range:0px_8px,calc(100%_-_8px)_100%]";
 
 const MIDDLE =
   "flex min-h-0 flex-1 flex-col gap-[inherit] overflow-x-hidden overflow-y-auto overscroll-contain [--ui-focus-ring-offset:var(--ui-focus-ring-inset)] data-[size=media]:contents data-[size=window]:contents data-[size=sheet]:contents data-[size=sections]:contents data-[size=history]:contents data-[size=composer]:overflow-visible data-[size=page-sheet]:justify-end data-[size=page-sheet]:overflow-visible data-[size=split]:flex-[0_1_auto] data-[size=split]:h-dialog-split-height data-[size=split]:overflow-hidden room-narrow:data-[size=split]:flex-1 room-narrow:data-[size=split]:h-auto room-narrow:data-[size=split]:overflow-y-auto";
@@ -244,7 +261,11 @@ function roomOf(size: DialogSize): string {
 
   if (size === DIALOG_SIZE.PAGE_SHEET) return PAGE_SHEET_ROOM;
 
-  return size === DIALOG_SIZE.SHEET ? SHEET_ROOM : "ui-dialog-backdrop";
+  if (size === DIALOG_SIZE.SHEET) return SHEET_ROOM;
+
+  return PHONE_SHEET_SIZES.has(size)
+    ? `ui-dialog-backdrop ${PHONE_SHEET_ROOM}`
+    : "ui-dialog-backdrop";
 }
 
 const HELD_NOTICE = "Your draft is kept. Press Escape again to close.";
@@ -462,6 +483,7 @@ export function Dialog({
   expand,
   children,
 }: DialogProps): React.JSX.Element | null {
+  const phoneSheet = PHONE_SHEET_SIZES.has(size);
   const card = useRef<HTMLDivElement | null>(null);
   const pressedOn = useRef<EventTarget | null>(null);
   const [drawn, setDrawn] = useState(false);
@@ -583,7 +605,15 @@ export function Dialog({
       open={open && mounted}
       modal="trap-focus"
       onOpenChange={(open, details) => {
-        if (!open && DISMISSAL.has(details.reason)) dismiss();
+        if (open || !DISMISSAL.has(details.reason)) return;
+
+        if (role === DIALOG_ROLE.ALERT_DIALOG && details.reason === "outside-press") {
+          nudge(card.current);
+
+          return;
+        }
+
+        dismiss();
       }}
       onOpenChangeComplete={(done) => {
         if (!done) exited();
@@ -594,7 +624,7 @@ export function Dialog({
           card.current = node;
           setDrawn(node !== null);
         }}
-        className={CARD_LOOK}
+        className={phoneSheet ? `${CARD_LOOK} ${PHONE_SHEET}` : CARD_LOOK}
         data-size={size}
         data-dropping={dropping}
         role={role}
@@ -644,7 +674,7 @@ export function Dialog({
         <div
           data-slot="dialog-body"
           data-size={size}
-          className={MIDDLE}
+          className={phoneSheet ? `${MIDDLE} ${SCROLL_EDGES}` : MIDDLE}
           inert={claimed !== undefined}
         >
           <DialogFootContext value={foot}>{children}</DialogFootContext>
@@ -652,7 +682,13 @@ export function Dialog({
         {claimed !== undefined || (actions === undefined && actionsStart === undefined) ? null : (
           <div className={DIALOG_FOOT}>
             {actionsStart}
-            <div className={DIALOG_ANSWERS}>
+            <div
+              className={
+                role === DIALOG_ROLE.ALERT_DIALOG
+                  ? `${DIALOG_ANSWERS} ${ALERT_ANSWERS}`
+                  : DIALOG_ANSWERS
+              }
+            >
               <DialogChordContext value={chordAct}>{actions}</DialogChordContext>
             </div>
           </div>

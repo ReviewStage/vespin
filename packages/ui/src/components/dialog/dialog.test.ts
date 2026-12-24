@@ -239,6 +239,26 @@ test("a press dragged out of the card leaves it open, and one on the dimmed wind
   expect(holds(opener)).toBe(true);
 });
 
+test("an alert dialog stands through a press on the dimmed window, and Escape still puts it away", () => {
+  const dismissed = vi.fn();
+  draw(
+    createElement(Dialog, {
+      open: true,
+      role: DIALOG_ROLE.ALERT_DIALOG,
+      title: "Delete the key?",
+      onDismiss: dismissed,
+      children: "Agents stop using it at once.",
+    }),
+  );
+  const dialog = card(DIALOG_ROLE.ALERT_DIALOG) ?? expect.fail("the dialog opens");
+  const backdrop = dialog.parentElement ?? expect.fail("no dimmed window");
+  press(backdrop, backdrop);
+  expect(dismissed).not.toHaveBeenCalled();
+  expect(dialog.dataset.nudge).toBe("true");
+  key("Escape");
+  expect(dismissed).toHaveBeenCalledTimes(1);
+});
+
 test("a card the window's size is put away by a press on its veil, and not by one on what the veil holds", () => {
   let dismissed = 0;
   draw(
