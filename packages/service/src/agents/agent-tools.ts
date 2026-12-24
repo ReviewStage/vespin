@@ -1883,10 +1883,9 @@ const startedReading = (agent: Agent, offered: readonly OfferedModel[], caller: 
 
 export const orStoreRefusal = <R>(
   effect: Effect.Effect<WireRecord, StoreFailure | BlobStoreFailure, R>,
+  reason: string = AGENT_TOOL_REFUSAL.STORE,
 ): Effect.Effect<WireRecord, never, R> =>
-  Effect.catch(effect, (failure) =>
-    Effect.as(logStoreFailure(failure), agentToolRejected(AGENT_TOOL_REFUSAL.STORE)),
-  );
+  Effect.catch(effect, (failure) => Effect.as(logStoreFailure(failure), agentToolRejected(reason)));
 
 const startedBefore = (call: AgentCall, userId: string) =>
   Effect.gen(function* () {

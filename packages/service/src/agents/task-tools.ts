@@ -93,6 +93,7 @@ export const READ_TASK_REFUSAL = {
   NO_TASK:
     "Not read: no task of your workspace has that id or key; " +
     `${AGENT_TOOL.LIST_TASKS} names them.`,
+  STORE: "Not read: the task could not be read just now. The call may be made again.",
 } as const;
 
 export function readTaskOtherPrefixRefusal(miss: { prefix: string; key: string }): string {
@@ -225,6 +226,7 @@ export function runReadTask(
         description: { ...description, saved },
       };
     }),
+    READ_TASK_REFUSAL.STORE,
   );
 }
 
@@ -282,6 +284,7 @@ export const CREATE_TASK_REFUSAL = {
     `${TASK_CREATE_RELATION_KIND.SUB_TASK_OF}, subTaskIds for ${TASK_CREATE_RELATION_KIND.PARENT_OF}, ` +
     `blockedBy for ${TASK_CREATE_RELATION_KIND.BLOCKED_BY}, or blocks for ` +
     `${TASK_CREATE_RELATION_KIND.BLOCKS}, and call again.`,
+  STORE: "Not run: the task could not be saved just now. The call may be made again.",
 } as const;
 
 const CREATE_TASK_FIELDS_BEFORE = {
@@ -527,7 +530,7 @@ const madeRefusal =
       Match.tag("TaskRelationUnreached", "TaskBlockSelf", "TaskBlockAcrossWorkspaces", () =>
         Effect.succeed(CREATE_TASK_REFUSAL.NO_RELATED),
       ),
-      Match.tag("TaskIdTaken", () => Effect.succeed(AGENT_TOOL_REFUSAL.STORE)),
+      Match.tag("TaskIdTaken", () => Effect.succeed(CREATE_TASK_REFUSAL.STORE)),
       Match.orElse((store): Effect.Effect<string, StoreFailure> => Effect.fail(store)),
     );
   };
@@ -714,5 +717,6 @@ export function runCreateTask(
 
       return createdAnswer(made, { ...naming, managers });
     }),
+    CREATE_TASK_REFUSAL.STORE,
   );
 }
