@@ -15,7 +15,7 @@ export function heldStill(): boolean {
   return !Predicate.isFunction(window.matchMedia) || motionHeld();
 }
 
-export function paintLoop(canvas: HTMLCanvasElement, draw: (seconds: number) => void): () => void {
+export function paintLoop(on: Element, draw: (seconds: number) => void): () => void {
   if (heldStill()) {
     draw(0);
 
@@ -29,7 +29,7 @@ export function paintLoop(canvas: HTMLCanvasElement, draw: (seconds: number) => 
     shown = entry?.isIntersecting ?? true;
   });
 
-  watch.observe(canvas);
+  watch.observe(on);
 
   const tick = (ms: number): void => {
     if (shown) draw(ms / 1000);

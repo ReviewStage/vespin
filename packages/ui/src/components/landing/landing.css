@@ -1067,117 +1067,66 @@
   }
 
   .ui-landing-orbit {
-    --ui-landing-orbit-body: 14cqi;
-    --ui-landing-orbit-mark: 6.25cqi;
-    --ui-landing-orbit-hub: 22cqi;
-    display: flex;
-    justify-content: center;
-  }
-
-  .ui-landing-orbit-system {
+    --ui-landing-orbit-edge: color-mix(in srgb, var(--ui-color-ink) 10%, transparent);
     position: relative;
-    width: min(100%, 480px);
-    aspect-ratio: 1;
-    container-type: inline-size;
+    aspect-ratio: 16 / 9;
+    color: var(--ui-color-working);
+    cursor: grab;
+    touch-action: pan-y;
+    user-select: none;
   }
 
-  .ui-landing-orbit-dial {
-    position: absolute;
-    inset: 31%;
-    width: 38%;
-    height: 38%;
+  .ui-landing-orbit[data-dragging] {
+    cursor: grabbing;
+  }
+
+  .ui-landing-orbit-art {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+
+  .ui-landing-orbit-band {
+    stop-color: color-mix(in srgb, var(--ui-color-ink) 5%, transparent);
+  }
+
+  .ui-landing-orbit-halo {
     fill: none;
-    stroke: var(--ui-color-text-muted);
-    stroke-width: 3;
-    stroke-dasharray: 0.5 4.5;
-    opacity: 0.5;
-  }
-
-  .ui-landing-orbit-path {
-    position: absolute;
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--ui-radius-full);
-  }
-
-  .ui-landing-orbit-path[data-ring="inner"] {
-    inset: 22%;
-  }
-
-  .ui-landing-orbit-path[data-ring="outer"] {
-    inset: calc(var(--ui-landing-orbit-body) / 2);
-  }
-
-  .ui-landing-orbit-turn {
-    position: absolute;
-    inset: 0;
-  }
-
-  .ui-landing-orbit-path[data-ring="inner"] :is(.ui-landing-orbit-turn, .ui-landing-orbit-body) {
-    animation: ui-landing-orbit-lap 60s linear -8s infinite;
-    animation-play-state: var(--ui-loop-motion);
-  }
-
-  .ui-landing-orbit-path[data-ring="outer"] :is(.ui-landing-orbit-turn, .ui-landing-orbit-body) {
-    animation: ui-landing-orbit-lap 96s linear -34s infinite;
-    animation-play-state: var(--ui-loop-motion);
-  }
-
-  .ui-landing-orbit-path .ui-landing-orbit-turn > .ui-landing-orbit-body {
-    animation-direction: reverse;
-  }
-
-  .ui-landing-orbit-body {
-    animation: ui-landing-orbit-lap var(--ui-landing-orbit-lap) linear var(--ui-landing-orbit-start)
-      infinite;
-    animation-play-state: var(--ui-loop-motion);
-  }
-
-  .ui-landing-orbit-body {
-    position: absolute;
-    top: calc(var(--ui-landing-orbit-body) / -2);
-    left: calc(50% - var(--ui-landing-orbit-body) / 2);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    box-sizing: border-box;
-    width: var(--ui-landing-orbit-body);
-    height: var(--ui-landing-orbit-body);
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--ui-radius-full);
-    background: var(--ui-color-float-solid);
-    color: var(--ui-color-text);
-  }
-
-  .ui-landing-orbit-body:last-child {
-    top: calc(100% - var(--ui-landing-orbit-body) / 2);
-  }
-
-  .ui-landing-orbit-body > * {
-    width: var(--ui-landing-orbit-mark);
-    height: var(--ui-landing-orbit-mark);
-  }
-
-  .ui-landing-orbit-body path {
-    fill: currentColor;
+    stroke: var(--ui-landing-orbit-edge);
   }
 
   .ui-landing-orbit-hub {
+    fill: var(--ui-color-float-solid);
+  }
+
+  .ui-landing-orbit-tile {
+    fill: var(--ui-color-float-solid);
+    stroke: var(--ui-landing-orbit-edge);
+  }
+
+  .ui-landing-orbit-number {
+    fill: color-mix(in srgb, var(--ui-color-ink) 40%, transparent);
+    font-size: var(--ui-type-caption-size);
+    font-weight: var(--ui-weight-medium);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.04em;
+  }
+
+  .ui-landing-orbit-name {
     position: absolute;
-    inset: calc(50% - var(--ui-landing-orbit-hub) / 2);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .ui-landing-orbit-hub > * {
-    width: 64%;
-    height: 64%;
-  }
-
-  @keyframes ui-landing-orbit-lap {
-    to {
-      transform: rotate(360deg);
-    }
+    top: var(--ui-landing-orbit-y);
+    left: var(--ui-landing-orbit-x);
+    padding: 3px 8px;
+    border-radius: var(--ui-radius-6);
+    background: var(--ui-color-ink);
+    color: var(--ui-color-ground);
+    font-size: var(--ui-type-caption-size);
+    font-weight: var(--ui-weight-medium);
+    line-height: 16px;
+    white-space: nowrap;
+    pointer-events: none;
+    transform: translate(-50%, calc(-100% - 8px));
   }
 
   .ui-landing-manager-head {
@@ -1494,6 +1443,10 @@
 
     .ui-landing-inbox-feed {
       --ui-hero-reading-room: var(--ui-space-8);
+    }
+
+    .ui-landing-stage[data-scene="keys"] {
+      padding-inline: 0;
     }
 
     .ui-landing-stage[data-scene="devices"] {
