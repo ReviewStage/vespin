@@ -8,6 +8,7 @@ import {
 import {
   Cause,
   Data,
+  Deferred,
   Duration,
   Effect,
   Fiber,
@@ -359,18 +360,15 @@ const postBatch = Effect.fn("agent-runner/postBatch")(function* (
 
 export const attachRunner = Effect.fn("agent-runner/attachRunner")(function* (
   options: SinkOptions,
-): Effect.fn.Return<Option.Option<string>, never, HttpClient.HttpClient> {
+  refused: Deferred.Deferred<string>,
+) {
   const client = yield* HttpClient.HttpClient;
 
-  return yield* postBatch(client, options, bodyOf(options.handshake, [])).pipe(
-    Effect.as(Option.none()),
+  yield* postBatch(client, options, bodyOf(options.handshake, [])).pipe(
     Effect.catch((undelivered) =>
       undelivered.protocolRefused === true
-        ? Effect.succeed(Option.some(undelivered.detail))
-        : Effect.as(
-            Effect.logWarning(`agent-runner: the handshake was not taken: ${undelivered.detail}`),
-            Option.none(),
-          ),
+        ? Deferred.succeed(refused, undelivered.detail)
+        : Effect.logWarning(`agent-runner: the handshake was not taken: ${undelivered.detail}`),
     ),
   );
 });

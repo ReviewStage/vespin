@@ -255,7 +255,7 @@ const runLaunch = Effect.fn("agent-runner/runLaunch")(function* (read: ReadLaunc
   };
 
   const posted = yield* openEventSink(posting);
-  const protocolRefused = yield* attachRunner(posting);
+  yield* attachRunner(posting, refused).pipe(Effect.forkScoped);
 
   const refreshCheckouts =
     config.manager === true && !runsOnHost(env)
@@ -296,9 +296,8 @@ const runLaunch = Effect.fn("agent-runner/runLaunch")(function* (read: ReadLaunc
     );
   }
 
-  const outcome: LaunchOutcome = Option.isSome(protocolRefused)
-    ? ended(RUNNER_END.FAILED, protocolRefused.value)
-    : config.harness === RUNNER_HARNESS.CODEX
+  const outcome: LaunchOutcome =
+    config.harness === RUNNER_HARNESS.CODEX
       ? yield* runCodex({ ...context, config })
       : config.harness === RUNNER_HARNESS.CURSOR
         ? yield* runCursor({ ...context, config })

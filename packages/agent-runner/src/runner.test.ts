@@ -884,7 +884,7 @@ it.effect(
     }),
 );
 
-it.effect("shakes hands with the service before its first event, and marks its events", () =>
+it.effect("shakes hands with the service once a launch, and marks its events", () =>
   Effect.gen(function* () {
     const service = fakeService();
     const { write, run } = yield* launch(SHORT_TURN, service);
@@ -898,7 +898,7 @@ it.effect("shakes hands with the service before its first event, and marks its e
   }),
 );
 
-it.effect("ends its launch on the service's words, never starting the CLI, when refused", () =>
+it.effect("ends its launch on the service's words when its protocol is refused", () =>
   Effect.gen(function* () {
     const protocolRefused = "Rebuild the sandbox image, then send a message to try again.";
 
@@ -908,16 +908,32 @@ it.effect("ends its launch on the service's words, never starting the CLI, when 
       protocolRefused,
     });
 
-    const { cli, write, run } = yield* launch(SHORT_TURN, service);
+    const { write, run } = yield* launch(SHORT_TURN, service);
     yield* write(CONFIG);
-    yield* write(FIRST_MESSAGE);
 
     assert.equal(yield* Fiber.join(run), RUNNER_END.FAILED);
-    assert.equal(cli.options, undefined);
     assert.deepEqual(
       service.applied.map(({ message }) => message),
       [{ type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail: protocolRefused }],
     );
+  }),
+);
+
+it.effect("takes a stop while the service does not answer its handshake", () =>
+  Effect.gen(function* () {
+    const service = fakeService();
+
+    const layer = fakeHttpClientLayer(async (url, init) =>
+      JSON.parse(String(init.body)).events.length === 0
+        ? new Response(null, { status: 503 })
+        : service.respond(url, init),
+    );
+
+    const { write, run } = yield* launch(SHORT_TURN, { ...service, layer });
+    yield* write(CONFIG);
+    yield* write({ type: INPUT_LINE.STOP });
+
+    assert.equal(yield* Fiber.join(run), RUNNER_END.STOPPED);
   }),
 );
 
