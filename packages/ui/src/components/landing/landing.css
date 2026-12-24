@@ -977,7 +977,6 @@
     --ui-lc-shadow-hover: var(--ui-display-cluster-shadow-hover);
     --ui-lc-ink: var(--ui-display-cluster-ink);
     --ui-lc-ease-out: var(--ui-display-cluster-bounce);
-    --ui-lc-spin: 48s;
     container-type: inline-size;
     width: 100%;
     max-width: 420px;
@@ -996,8 +995,9 @@
     left: 50%;
     top: 50%;
     z-index: 1;
-    display: grid;
-    place-items: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     width: calc(132 * var(--ui-lc-u));
     height: calc(132 * var(--ui-lc-u));
     translate: -50% -50%;
@@ -1035,12 +1035,13 @@
     inset: 0;
   }
   .ui-lc[data-shown] .ui-lc-orbit {
-    animation: ui-lc-spin var(--ui-lc-spin) linear 0.8s infinite;
+    animation: ui-lc-spin 48s linear 0.8s infinite;
     animation-play-state: var(--ui-loop-motion);
   }
   .ui-lc-face {
-    display: grid;
-    place-items: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     width: 100%;
     height: 100%;
     border-radius: var(--ui-radius-full);
@@ -1049,7 +1050,7 @@
     color: inherit;
   }
   .ui-lc[data-shown] .ui-lc-face {
-    animation: ui-lc-spin var(--ui-lc-spin) linear 0.8s infinite reverse;
+    animation: ui-lc-spin 48s linear 0.8s infinite reverse;
     animation-play-state: var(--ui-loop-motion);
   }
   .ui-lc-face svg {
