@@ -1,7 +1,9 @@
 import type { InboxDraftPlace } from "@repo/features/composer-draft-sync";
 import { COMPOSER_DRAFT_PLACE, composerDraftPlaceKey } from "@repo/features/composer-draft-wire";
 import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
-import { beforeEach, expect, it } from "vitest";
+import { act, createElement } from "react";
+import { create, type ReactTestRenderer } from "react-test-renderer";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { clearAgentDrafts, keptDraft, keptPictures } from "../agents/composer-drafts.js";
 import {
   type KeptDraftFiles,
@@ -12,12 +14,15 @@ import {
 } from "../kept-draft-files.js";
 import {
   clearInboxAnswers,
+  holdDraft,
   inboxAnswerOf,
   localInboxDraftsNow,
+  ownAnswerHeld,
   placeThreadAsks,
   restoreKeptInboxDraft,
   restoreKeptInboxFiles,
 } from "./inbox-answers.js";
+import { useDraftNote } from "./use-draft-note.js";
 
 const item: InboxItem = {
   id: "5b0c4c0e-6a57-4c0c-9d53-0a4c3a1f7e01",
@@ -64,6 +69,109 @@ beforeEach(() => {
   keepDraftsIn(NO_DRAFT_STORES);
   clearInboxAnswers();
   clearAgentDrafts();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+async function draftComposer() {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  const persisted = heldStore<KeptDraftWords>();
+  keepDraftsIn({ ...NO_DRAFT_STORES, words: persisted });
+  const held = ownAnswerHeld(item.id);
+  let composer: ReturnType<typeof useDraftNote> | undefined;
+  let away: (() => void) | undefined;
+  let mounted: ReactTestRenderer | undefined;
+
+  function listenAway(flush: () => void) {
+    away = flush;
+
+    return () => {
+      away = undefined;
+    };
+  }
+
+  function Composer() {
+    composer = useDraftNote(
+      item.id,
+      held.read().draft.note,
+      (note) =>
+        holdDraft(held, place, (answer, revision) => ({
+          answer: { ...answer, draft: { ...answer.draft, note } },
+          revision,
+        })),
+      listenAway,
+    );
+
+    return null;
+  }
+
+  await act(async () => {
+    mounted = create(createElement(Composer));
+  });
+
+  return {
+    persisted,
+    note: () => composer?.note,
+    type: (note: string) => act(async () => composer?.onNote(note)),
+    blur: () => act(async () => composer?.flush()),
+    send: (typed: string) => act(async () => composer?.flush(typed)),
+    background: () => act(async () => away?.()),
+    unmount: () => act(async () => mounted?.unmount()),
+  };
+}
+
+it("shows words immediately and publishes only the latest note after typing pauses", async () => {
+  const composer = await draftComposer();
+
+  await composer.type("r");
+  expect(composer.note()).toBe("r");
+  expect(inboxAnswerOf(item.id).draft.note).toBe("");
+  expect(composer.persisted.read()).toEqual([]);
+
+  await act(async () => vi.advanceTimersByTime(200));
+  restoreKeptInboxFiles(place, [file], 5, pictureOf);
+  const noteWithFile = inboxAnswerOf(item.id).draft.note;
+  await composer.type("reply");
+  await act(async () => vi.advanceTimersByTime(200));
+  expect(inboxAnswerOf(item.id).draft.note).toBe(noteWithFile);
+
+  await act(async () => vi.runAllTimers());
+  expect(inboxAnswerOf(item.id).draft).toMatchObject({ note: "reply", attachments: [file] });
+  expect(composer.persisted.read()).toMatchObject([{ text: "reply" }]);
+  await composer.unmount();
+});
+
+it.each(["blur", "background", "unmount"] as const)(
+  "publishes a pending note on %s",
+  async (event) => {
+    const composer = await draftComposer();
+
+    await composer.type("reply");
+    await composer[event]();
+    expect(inboxAnswerOf(item.id).draft.note).toBe("reply");
+    expect(composer.persisted.read()).toMatchObject([{ text: "reply" }]);
+
+    if (event !== "unmount") await composer.unmount();
+  },
+);
+
+it("publishes the words taken for send rather than the emptied field, and saves a later clear", async () => {
+  const composer = await draftComposer();
+
+  await composer.type("reply");
+  await composer.type("");
+  await composer.send("reply");
+  expect(composer.persisted.read()).toMatchObject([{ text: "reply" }]);
+
+  await composer.type("");
+  await composer.blur();
+  expect(inboxAnswerOf(item.id).draft.note).toBe("");
+  expect(composer.persisted.read()).toEqual([]);
+  await composer.unmount();
 });
 
 it.each([

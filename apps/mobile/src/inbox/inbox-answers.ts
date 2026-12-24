@@ -134,6 +134,14 @@ const inboxDraftAgents = selected<ReadonlySet<string>>(
   Equal.equals,
 );
 
+export function inboxDraftIdsOf(drafts: readonly ListedComposerDraft[]): readonly string[] {
+  return drafts.flatMap(({ place }) =>
+    place.kind === COMPOSER_DRAFT_PLACE.INBOX ? [place.itemId] : [],
+  );
+}
+
+const inboxDraftIds = selected(() => inboxDraftIdsOf(localInboxDrafts.read()), Equal.equals);
+
 export interface ThreadSends {
   readonly sending: InboxAnswer["sending"];
   readonly taken: InboxAnswer["taken"];
@@ -393,4 +401,8 @@ export const localInboxDraftsNow = localInboxDrafts.read;
 
 export function useLocalInboxDraftAgents(): ReadonlySet<string> {
   return useHeldValue(inboxDraftAgents);
+}
+
+export function useLocalInboxDraftIds(): readonly string[] {
+  return useHeldValue(inboxDraftIds);
 }

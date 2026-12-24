@@ -22,7 +22,11 @@ import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { agentName, providerOf } from "@repo/features/model-label";
 import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
-import { UNSENT_SEND_KIND, type UnsentSend } from "@repo/features/unsent-sends";
+import {
+  UNSENT_SEND_KIND,
+  type UnsentSend,
+  type UnsentSendsSummary,
+} from "@repo/features/unsent-sends";
 import { isManager } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppInboxItems, AppInboxRead, AppStateSnapshot } from "@repo/host/app-state";
@@ -50,6 +54,7 @@ import {
   localInboxDraftsNow,
   placeThreadAsks,
   useLocalInboxDraftAgents,
+  useLocalInboxDraftIds,
   useLocalInboxDrafts,
 } from "../inbox/inbox-answers.js";
 import { useInboxRows } from "../inbox/inbox-rows.js";
@@ -61,7 +66,7 @@ import {
 } from "../inbox/inbox-sends.js";
 import { dropUndelivered } from "../inbox/undelivered.js";
 import { useChatAskRoute, useHeldRoute, useOpeningRoute } from "../inbox/use-held-route.js";
-import { useUnsentSends } from "../inbox/use-unsent-sends.js";
+import { useInboxRowsByIds } from "../inbox/use-inbox-rows-by-ids.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRowsOf, useHeldAgentOf } from "../tasks/task-windows.js";
 import { heldPictureOf } from "../use-attached-pictures.js";
@@ -151,9 +156,8 @@ export interface WorkspaceUnsentSends {
 export function useWorkspaceUnsentSends(
   workspaceId: string | undefined,
   inboxItems: AppInboxItems | undefined,
+  unsent: UnsentSendsSummary,
 ): WorkspaceUnsentSends {
-  const unsent = useUnsentSends();
-
   const candidateAgentIds = useMemo(() => {
     const ids = new Set<string>();
 
@@ -239,10 +243,11 @@ function workspaceDraftsOf(
 function useWorkspaceDraftsRead(workspaceId: string | undefined): WorkspaceDraftsRead {
   const localAgents = useLocalDraftAgents();
   const localInbox = useLocalInboxDraftAgents();
+  const draftIds = useLocalInboxDraftIds();
 
   const picksHeld = useLocalPicksHeld();
 
-  const inboxItems = useDraftsSentInboxItems(localInbox.size > 0 || picksHeld);
+  const inboxItems = useDraftsSentInboxItems(draftIds, picksHeld);
 
   const candidateAgentIds = useMemo(
     () => [...new Set([...localAgents, ...localInbox])],
@@ -367,13 +372,31 @@ export function agentPlaceName(
   return agent === undefined ? (fallbackTitle ?? DRAFTS_SENT_WORDS.AGENT) : agentName(agent);
 }
 
-export function useDraftsSentInboxItems(wanted: boolean): AppInboxItems | undefined {
+export function unsentInboxIdsOf(sends: readonly UnsentSend[]): readonly string[] {
+  return sends.flatMap((send) =>
+    send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE ? [send.itemId] : [],
+  );
+}
+
+export function useDraftsSentInboxItems(
+  ids: readonly string[],
+  needsThreadAsks = false,
+): AppInboxItems | undefined {
   const feed = useQuery({ ...appStateQuery, select: selectInboxFeed }).data;
-  const kept = useInboxRows(wanted && feed?.stored === true ? INBOX_WHOLE : undefined);
+  const source = useInboxRowsSource();
+  const stored = feed?.stored === true;
+  const kept = useInboxRows(stored && needsThreadAsks ? INBOX_WHOLE : undefined);
+
+  const picked = useInboxRowsByIds(
+    source,
+    stored && !needsThreadAsks && ids.length > 0 ? ids : undefined,
+  );
+
+  const rows = needsThreadAsks ? kept : picked;
 
   return useMemo(
-    () => (feed === undefined ? undefined : inboxItemsOfFeed(feed, kept)),
-    [feed, kept],
+    () => (feed === undefined ? undefined : inboxItemsOfFeed(feed, rows)),
+    [feed, rows],
   );
 }
 
