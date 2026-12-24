@@ -4,6 +4,7 @@ import { Fragment, type ReactNode, useId, useState } from "react";
 import { cn } from "../../cn.js";
 import { CODE_BODY_CLASS, CODE_CARD_CLASS, CODE_LINES_CLASS } from "../../code-face.js";
 import { cssCustomProperties } from "../../css.js";
+import { useClipped } from "../../use-clipped.js";
 import { useUntilFound } from "../../use-until-found.js";
 import { CARD_CORNER, CARD_ELEMENT, CARD_LOOK, CARD_PADDING, Card } from "../card/card.js";
 import { CopyButton } from "../copy-button/copy-button.js";
@@ -30,15 +31,29 @@ const CUT_LABEL = {
 
 const COPY_WHAT = "code";
 
+const SCROLLED_LABEL = "Code";
+
+const ROW = "ui-code-card-row bg-(--ui-code-row-tint)";
+
+const MARKED_ROW =
+  "[--ui-code-row-tint:var(--color-muted)] shadow-[inset_2px_0_0_var(--color-muted-foreground)]";
+
+const LINE_NUMBER =
+  "ui-code-card-line-number sticky left-0 box-content w-(--ui-code-card-gutter) flex-none bg-card-code bg-[linear-gradient(var(--ui-code-row-tint),var(--ui-code-row-tint))] px-list-inset text-right tabular-nums text-soft-foreground! select-none group-focus-visible/code:[clip-path:inset(0_0_0_var(--ui-focus-ring-width))]";
+
+const MARKED_NUMBER = "text-foreground! shadow-[inset_2px_0_0_var(--color-muted-foreground)]";
+
+const GUTTER_DIGITS = 2;
+
 const ROW_CLASS = {
-  [CODE_ROW.ADDED]: "ui-code-card-row block px-list-inset bg-code-added",
-  [CODE_ROW.REMOVED]: "ui-code-card-row block px-list-inset bg-code-removed",
-  [CODE_ROW.CONTEXT]: "ui-code-card-row block px-list-inset",
+  [CODE_ROW.ADDED]: "[--ui-code-row-tint:var(--color-code-added)]",
+  [CODE_ROW.REMOVED]: "[--ui-code-row-tint:var(--color-code-removed)]",
+  [CODE_ROW.CONTEXT]: "[--ui-code-row-tint:transparent]",
 } as const satisfies Record<CodeRow, string>;
 
-const BODY_ROWS = `${CODE_BODY_CLASS} px-0 [&>code]:block [&>code]:min-w-fit`;
+const BODY_ROWS = `${CODE_BODY_CLASS} group/code px-0 [&>code]:block [&>code]:min-w-fit`;
 
-const WRAPPED_LINES = cn(CODE_LINES_CLASS, "whitespace-pre-wrap wrap-anywhere");
+const WRAP = "whitespace-pre-wrap wrap-anywhere";
 
 function runColors({ color, lightColor }: CodeToken): React.CSSProperties | undefined {
   if (color === undefined && lightColor === undefined) return undefined;
@@ -63,21 +78,46 @@ function CodeRows({
   text,
   lines,
   rows,
+  from,
+  numbered,
+  marked,
 }: {
   text: readonly string[];
   lines: CodeLines | undefined;
-  rows: readonly CodeRow[];
+  rows: readonly CodeRow[] | undefined;
+  from: number;
+  numbered: boolean;
+  marked: readonly number[];
 }): ReactNode {
   return text.map((words, at) => {
     const tokens = lines?.[at];
+    const kind = rows?.[at] ?? CODE_ROW.CONTEXT;
+    const number = from + at + 1;
+    const isMarked = marked.includes(number);
+    const drawn = words === "" ? "\n" : tokens === undefined ? words : lineRuns(tokens);
 
     return (
       <span
         key={at}
-        className={ROW_CLASS[rows[at] ?? CODE_ROW.CONTEXT]}
-        data-row={rows[at] ?? CODE_ROW.CONTEXT}
+        className={cn(
+          ROW,
+          ROW_CLASS[kind],
+          numbered ? "flex pr-list-inset" : "block px-list-inset",
+          isMarked && MARKED_ROW,
+        )}
+        data-row={kind}
+        data-marked={isMarked || undefined}
       >
-        {words === "" ? "\n" : tokens === undefined ? words : lineRuns(tokens)}
+        {numbered ? (
+          <>
+            <span className={cn(LINE_NUMBER, isMarked && MARKED_NUMBER)} aria-hidden="true">
+              {number}
+            </span>
+            <span className="min-w-0 flex-auto">{drawn}</span>
+          </>
+        ) : (
+          drawn
+        )}
       </span>
     );
   });
@@ -133,6 +173,8 @@ export function CodeCardHeader({
   );
 }
 
+const NO_LINES: readonly number[] = [];
+
 type CodeCardLines =
   | {
       code: string;
@@ -153,6 +195,8 @@ export function CodeCard({
   rows,
   copied = code,
   wrap = false,
+  lineNumbers = false,
+  highlightedLines = NO_LINES,
   actions,
   foot,
   label,
@@ -166,6 +210,8 @@ export function CodeCard({
   rows?: readonly CodeRow[] | undefined;
   copied?: string | undefined;
   wrap?: boolean | undefined;
+  lineNumbers?: boolean | undefined;
+  highlightedLines?: readonly number[] | undefined;
   actions?: ReactNode;
   foot?: ReactNode;
   label?: string | undefined;
@@ -177,17 +223,22 @@ export function CodeCard({
   const text = (rows === undefined ? (code ?? "").replace(/\n$/u, "") : (code ?? "")).split("\n");
   const cut = code !== undefined && text.length > CODE_CARD_CUT_LINES;
   const rest = useUntilFound<HTMLSpanElement>(cut && !whole, () => setWhole(true));
+  const [scroller, scrolls] = useClipped(code ?? "");
+  const byRow = rows !== undefined || lineNumbers || highlightedLines.length > 0;
   const lead = cut ? CODE_CARD_CUT_LINES : text.length;
 
   const drawLines = (from: number, to: number): ReactNode =>
-    rows === undefined ? (
-      <CodeRuns text={text.slice(from, to)} lines={lines?.slice(from, to)} />
-    ) : (
+    byRow ? (
       <CodeRows
         text={text.slice(from, to)}
         lines={lines?.slice(from, to)}
-        rows={rows.slice(from)}
+        rows={rows?.slice(from, to)}
+        from={from}
+        numbered={lineNumbers}
+        marked={highlightedLines}
       />
+    ) : (
+      <CodeRuns text={text.slice(from, to)} lines={lines?.slice(from, to)} />
     );
 
   return (
@@ -212,15 +263,24 @@ export function CodeCard({
         body
       ) : (
         <pre
+          ref={scroller}
           id={bodyId}
-          className={rows !== undefined ? BODY_ROWS : wrap ? WRAPPED_LINES : CODE_LINES_CLASS}
-          data-rows={rows === undefined ? undefined : true}
+          className={cn(byRow ? BODY_ROWS : CODE_LINES_CLASS, wrap && WRAP)}
+          style={
+            lineNumbers
+              ? cssCustomProperties({
+                  "--ui-code-card-gutter": `${Math.max(GUTTER_DIGITS, String(text.length).length)}ch`,
+                })
+              : undefined
+          }
+          data-rows={byRow || undefined}
+          {...(scrolls ? { role: "region", tabIndex: 0, "aria-label": SCROLLED_LABEL } : {})}
         >
           <code>
             {drawLines(0, lead)}
             {cut ? (
               <>
-                {rows === undefined ? "\n" : null}
+                {byRow ? null : "\n"}
                 <span ref={rest} className="ui-code-card-rest block">
                   {drawLines(lead, text.length)}
                 </span>

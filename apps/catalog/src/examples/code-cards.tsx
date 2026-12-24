@@ -145,6 +145,18 @@ function CodeCards(): React.JSX.Element {
         />
       </CatalogSection>
       <CatalogSection
+        id="code-card-numbered"
+        title="Numbered, with two lines highlighted and a long line to scroll"
+      >
+        <CodeCard
+          title="scripts/database.sh"
+          code={SCRIPT}
+          lineNumbers
+          highlightedLines={[8, 9]}
+          copy={copyToClipboard}
+        />
+      </CatalogSection>
+      <CatalogSection
         id="code-preview"
         title="A preview of a script's first lines, the rest fading out"
       >

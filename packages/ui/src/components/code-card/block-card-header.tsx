@@ -20,7 +20,8 @@ export interface CodeCardTitlePicker {
 }
 
 const TITLE_CLASS = {
-  [CODE_CARD_TITLE.NAME]: "ui-code-card-title flex min-w-0 items-center font-mono",
+  [CODE_CARD_TITLE.NAME]:
+    "ui-code-card-title flex min-w-0 items-center font-mono font-label text-foreground",
   [CODE_CARD_TITLE.WORDS]:
     "ui-code-card-title flex min-w-0 items-center font-label text-foreground",
 } as const satisfies Record<CodeCardTitle, string>;
@@ -56,7 +57,7 @@ export function BlockCardHeader({
   actions: ReactNode;
 }): React.JSX.Element {
   return (
-    <figcaption className="ui-code-card-header flex min-w-0 items-center justify-between gap-control-gap border-b border-border bg-muted pl-list-inset text-caption text-muted-foreground">
+    <figcaption className="ui-code-card-header flex min-w-0 items-center justify-between gap-control-gap border-b border-border pl-list-inset text-caption text-muted-foreground">
       <span className={TITLE_CLASS[titleIs]} data-title={titleIs}>
         {picker === undefined ? (
           <TitleWords glyph={glyph} title={title} />
