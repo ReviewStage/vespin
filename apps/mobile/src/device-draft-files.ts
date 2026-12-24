@@ -9,12 +9,9 @@ import {
   restoreKeptPictures,
 } from "./agents/composer-drafts.js";
 import { appStateQuery } from "./host/app-state-query.js";
+import { restoreKeptInboxDraft, restoreKeptInboxFiles } from "./inbox/inbox-answers.js";
 import { restoreUndeliveredFiles } from "./inbox/undelivered.js";
-import {
-  clearInboxDrafts,
-  restoreKeptInboxDraft,
-  restoreKeptInboxFiles,
-} from "./inbox/use-thread-answer.js";
+import { clearInboxDrafts } from "./inbox/use-thread-answer.js";
 import {
   type DraftStores,
   draftStores,
@@ -137,12 +134,14 @@ function moveCachedDraftFiles(): void {
 }
 
 function restoreWords(kept: KeptDraftWords): void {
-  if (kept.place.kind === COMPOSER_DRAFT_PLACE.INBOX) restoreKeptInboxDraft(kept.place, kept);
+  if (kept.place.kind === COMPOSER_DRAFT_PLACE.INBOX)
+    restoreKeptInboxDraft(kept.place, kept, heldPictureOf);
   else restoreKeptDraft(kept.place, kept);
 }
 
 function restoreFiles({ place, files, updatedAt }: KeptDraftFiles): void {
-  if (place.kind === COMPOSER_DRAFT_PLACE.INBOX) restoreKeptInboxFiles(place, files, updatedAt);
+  if (place.kind === COMPOSER_DRAFT_PLACE.INBOX)
+    restoreKeptInboxFiles(place, files, updatedAt, heldPictureOf);
   else restoreKeptPictures(place.agentId, place.thread, files.map(heldPictureOf), updatedAt);
 }
 

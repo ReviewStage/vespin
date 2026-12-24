@@ -44,6 +44,14 @@ import {
 } from "../agents/composer-drafts.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useInboxRowsSource } from "../host/host-provider.js";
+import {
+  discardInboxDraft,
+  heardLocalInboxDrafts,
+  localInboxDraftsNow,
+  placeThreadAsks,
+  useLocalInboxDraftAgents,
+  useLocalInboxDrafts,
+} from "../inbox/inbox-answers.js";
 import { useInboxRows } from "../inbox/inbox-rows.js";
 import {
   retryLineOf,
@@ -53,17 +61,10 @@ import {
 } from "../inbox/inbox-sends.js";
 import { dropUndelivered } from "../inbox/undelivered.js";
 import { useChatAskRoute, useHeldRoute, useOpeningRoute } from "../inbox/use-held-route.js";
-import {
-  discardInboxDraft,
-  heardLocalInboxDrafts,
-  localInboxDraftsNow,
-  placeThreadAsks,
-  useLocalInboxDraftAgents,
-  useLocalInboxDrafts,
-} from "../inbox/use-thread-answer.js";
 import { useUnsentSends } from "../inbox/use-unsent-sends.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRowsOf, useHeldAgentOf } from "../tasks/task-windows.js";
+import { heldPictureOf } from "../use-attached-pictures.js";
 import { useWrite } from "../use-write.js";
 
 const NO_SENT: readonly SentRow[] = [];
@@ -250,7 +251,7 @@ function useWorkspaceDraftsRead(workspaceId: string | undefined): WorkspaceDraft
 
   const agents = useAgentRowsOf(candidateAgentIds);
 
-  useEffect(() => placeThreadAsks(inboxItemsIn(inboxItems)), [inboxItems]);
+  useEffect(() => placeThreadAsks(inboxItemsIn(inboxItems), heldPictureOf), [inboxItems]);
 
   return useMemo(() => ({ workspaceId, agents, inboxItems }), [workspaceId, agents, inboxItems]);
 }
