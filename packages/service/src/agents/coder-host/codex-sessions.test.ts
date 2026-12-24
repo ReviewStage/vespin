@@ -195,17 +195,17 @@ const signIn = (userId: string, minutesLeft: number) =>
       accessExpiresAt,
     });
 
-    return yield* saveProviderKey(
+    return yield* saveProviderKey({
       userId,
-      yield* homeWorkspaceIdOf(userId),
-      PROVIDER_KEY_PROVIDER.OPENAI,
-      PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+      workspaceId: yield* homeWorkspaceIdOf(userId),
+      provider: PROVIDER_KEY_PROVIDER.OPENAI,
+      kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
       sealed,
       hint,
-      null,
+      fastAccess: null,
       now,
       accessExpiresAt,
-    );
+    });
   });
 
 function sessionsFor(userId: string, sequence: { next: number } = { next: 0 }) {
@@ -550,16 +550,16 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
           kind: PROVIDER_KEY_KIND.API_KEY,
         };
 
-        yield* saveProviderKey(
+        yield* saveProviderKey({
           userId,
-          agent.organizationId,
-          owner.provider,
-          owner.kind,
-          sealProviderKey(ring(), owner, Redacted.make(apiKey)),
-          "sk-proj…-key",
-          null,
-          new Date(0),
-        );
+          workspaceId: agent.organizationId,
+          provider: owner.provider,
+          kind: owner.kind,
+          sealed: sealProviderKey(ring(), owner, Redacted.make(apiKey)),
+          hint: "sk-proj…-key",
+          fastAccess: null,
+          now: new Date(0),
+        });
 
         const api = runnerSandboxApi();
         const openai = openAi();
@@ -639,18 +639,17 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         };
 
         const saved = (key: string, baseUrl: string, add: boolean) =>
-          saveProviderKey(
+          saveProviderKey({
             userId,
-            task.workspaceId,
-            owner.provider,
-            owner.kind,
-            sealProviderKey(ring(), owner, Redacted.make(key)),
-            "…ture",
-            null,
-            new Date(0),
-            null,
-            { baseUrl, add },
-          );
+            workspaceId: task.workspaceId,
+            provider: owner.provider,
+            kind: owner.kind,
+            sealed: sealProviderKey(ring(), owner, Redacted.make(key)),
+            hint: "…ture",
+            fastAccess: null,
+            now: new Date(0),
+            placement: { baseUrl, add },
+          });
 
         yield* saved("host-only-token", "http://localhost:8317/v1", false);
         const publicKey = yield* saved(token, gateway.url, true);

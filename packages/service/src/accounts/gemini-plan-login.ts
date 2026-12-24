@@ -480,22 +480,21 @@ const signInKept = (
   now: Date,
   accountEmail: string | undefined,
 ) =>
-  saveProviderKey(
-    owner.userId,
-    landing.organizationId,
-    PROVIDER_KEY_PROVIDER.GOOGLE,
-    PROVIDER_KEY_KIND.GEMINI_PLAN,
-    sealGeminiPlan(ring, owner.userId, files, AGY_PIN.VERSION),
-    GEMINI_PLAN_HINT,
-    null,
+  saveProviderKey({
+    userId: owner.userId,
+    workspaceId: landing.organizationId,
+    provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+    kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
+    sealed: sealGeminiPlan(ring, owner.userId, files, AGY_PIN.VERSION),
+    hint: GEMINI_PLAN_HINT,
+    fastAccess: null,
     now,
-    null,
-    {
+    placement: {
       add: landing.adds,
       ...(landing.replaces === null ? undefined : { subscriptionId: landing.replaces }),
       ...(accountEmail === undefined ? undefined : { accountEmail }),
     },
-  );
+  });
 
 const answerIn = (
   row: GeminiPlanLoginRow,

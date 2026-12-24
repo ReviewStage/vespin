@@ -150,18 +150,17 @@ const HARNESS = {
         kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
       };
 
-      return saveProviderKey(
+      return saveProviderKey({
         userId,
         workspaceId,
-        owner.provider,
-        owner.kind,
-        sealProviderKey(rigKeyRing(), owner, Redacted.make(`sk-ant-oat01-${randomUUID()}`)),
-        "sk-ant-oat…",
-        null,
-        new Date(0),
-        null,
-        add ? { add: true } : undefined,
-      );
+        provider: owner.provider,
+        kind: owner.kind,
+        sealed: sealProviderKey(rigKeyRing(), owner, Redacted.make(`sk-ant-oat01-${randomUUID()}`)),
+        hint: "sk-ant-oat…",
+        fastAccess: null,
+        now: new Date(0),
+        ...(add && { placement: { add: true } }),
+      });
     },
     keyProvider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
     limited: (lineId: string, resetsAt: number): readonly unknown[] => [
@@ -258,18 +257,18 @@ const HARNESS = {
           accessExpiresAt,
         });
 
-        return yield* saveProviderKey(
+        return yield* saveProviderKey({
           userId,
           workspaceId,
-          PROVIDER_KEY_PROVIDER.OPENAI,
-          PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+          provider: PROVIDER_KEY_PROVIDER.OPENAI,
+          kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
           sealed,
           hint,
-          null,
+          fastAccess: null,
           now,
           accessExpiresAt,
-          add ? { add: true } : undefined,
-        );
+          ...(add && { placement: { add: true } }),
+        });
       }),
     keyProvider: PROVIDER_KEY_PROVIDER.OPENAI,
     limited: (lineId: string, resetsAt: number): readonly unknown[] => [
@@ -327,21 +326,21 @@ const HARNESS = {
     model: "google/gemini-4-neon",
     planPayer: AGENT_PAYER.GEMINI_SUBSCRIPTION,
     savePlan: (userId: string, workspaceId: string, _add: boolean) =>
-      saveProviderKey(
+      saveProviderKey({
         userId,
         workspaceId,
-        PROVIDER_KEY_PROVIDER.GOOGLE,
-        PROVIDER_KEY_KIND.GEMINI_PLAN,
-        sealGeminiPlan(
+        provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+        kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
+        sealed: sealGeminiPlan(
           rigKeyRing(),
           userId,
           { token: `{"refresh_token":"fixture-${randomUUID()}"}`, authState: undefined },
           "1.5.21",
         ),
-        "Google AI",
-        null,
-        new Date(0),
-      ),
+        hint: "Google AI",
+        fastAccess: null,
+        now: new Date(0),
+      }),
     keyProvider: PROVIDER_KEY_PROVIDER.GOOGLE,
     limited: (lineId: string, _resetsAt: number) => geminiOutOfQuota(lineId),
     outOfQuota: (lineId: string) => geminiOutOfQuota(lineId),
@@ -403,16 +402,16 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
     const saveKey = () => {
       const owner = { userId, provider: spec.keyProvider, kind: PROVIDER_KEY_KIND.API_KEY };
 
-      return saveProviderKey(
+      return saveProviderKey({
         userId,
         workspaceId,
-        owner.provider,
-        owner.kind,
-        sealProviderKey(rigKeyRing(), owner, Redacted.make(`sk-fixture-${randomUUID()}`)),
-        "sk-…",
-        null,
-        new Date(0),
-      );
+        provider: owner.provider,
+        kind: owner.kind,
+        sealed: sealProviderKey(rigKeyRing(), owner, Redacted.make(`sk-fixture-${randomUUID()}`)),
+        hint: "sk-…",
+        fastAccess: null,
+        now: new Date(0),
+      });
     };
 
     if (fallback !== FALLBACK.NEXT_KEY) yield* spec.savePlan(userId, workspaceId, false);
@@ -792,16 +791,20 @@ it.layer(SUITE)("a Claude plan's room", (it) => {
           kind: PROVIDER_KEY_KIND.API_KEY,
         };
 
-        yield* saveProviderKey(
+        yield* saveProviderKey({
           userId,
           workspaceId,
-          keyOwner.provider,
-          keyOwner.kind,
-          sealProviderKey(rigKeyRing(), keyOwner, Redacted.make(`sk-ant-api03-${randomUUID()}`)),
-          "sk-ant-…",
-          null,
-          new Date(0),
-        );
+          provider: keyOwner.provider,
+          kind: keyOwner.kind,
+          sealed: sealProviderKey(
+            rigKeyRing(),
+            keyOwner,
+            Redacted.make(`sk-ant-api03-${randomUUID()}`),
+          ),
+          hint: "sk-ant-…",
+          fastAccess: null,
+          now: new Date(0),
+        });
         yield* TestClock.adjust(Duration.hours(1));
         const now = yield* Clock.currentTimeMillis;
         const resetsAt = now + Duration.toMillis(Duration.hours(2));
@@ -911,15 +914,15 @@ it.layer(SUITE)("a Claude plan's room", (it) => {
         const onProbe = yield* next;
 
         const readAt = new Date(yield* Clock.currentTimeMillis);
-        yield* setPlanUsage(
+        yield* setPlanUsage({
           userId,
-          PROVIDER_KEY_PROVIDER.ANTHROPIC,
-          PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
-          almostSpent,
-          readAt,
-          readAt,
-          plan.id,
-        );
+          provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+          kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+          window: almostSpent,
+          heardAt: readAt,
+          savedBy: readAt,
+          subscriptionId: plan.id,
+        });
         const onLaterReading = yield* next;
 
         yield* TestClock.adjust(Duration.days(3));
@@ -1246,18 +1249,17 @@ it.layer(SUITE)("a limit on an Anthropic account with a gateway key", (it) => {
         };
 
         const savedGateway = (baseUrl: string) =>
-          saveProviderKey(
+          saveProviderKey({
             userId,
             workspaceId,
-            owner.provider,
-            owner.kind,
-            sealProviderKey(rigKeyRing(), owner, Redacted.make(`fixture-${randomUUID()}`)),
-            "…ture",
-            null,
-            new Date(0),
-            null,
-            { baseUrl, add: true },
-          );
+            provider: owner.provider,
+            kind: owner.kind,
+            sealed: sealProviderKey(rigKeyRing(), owner, Redacted.make(`fixture-${randomUUID()}`)),
+            hint: "…ture",
+            fastAccess: null,
+            now: new Date(0),
+            placement: { baseUrl, add: true },
+          });
 
         const roomAfter = (limited: string) =>
           roomAfterLimit(userId, workspaceId, MODEL_PROVIDER.ANTHROPIC, limited).pipe(
@@ -1645,16 +1647,16 @@ const accountPaying = (harness: Harness, saved: SavedPayer, admin: boolean) =>
 
     const savedKey = `sk-saved-${randomUUID()}`;
     const owner = { userId, provider: spec.keyProvider, kind: PROVIDER_KEY_KIND.API_KEY };
-    yield* saveProviderKey(
+    yield* saveProviderKey({
       userId,
       workspaceId,
-      owner.provider,
-      owner.kind,
-      sealProviderKey(rigKeyRing(), owner, Redacted.make(savedKey)),
-      "sk-…",
-      null,
-      new Date(0),
-    );
+      provider: owner.provider,
+      kind: owner.kind,
+      sealed: sealProviderKey(rigKeyRing(), owner, Redacted.make(savedKey)),
+      hint: "sk-…",
+      fastAccess: null,
+      now: new Date(0),
+    });
 
     return { userId, workspaceId, savedKey };
   });

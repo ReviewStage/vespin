@@ -108,7 +108,7 @@ function asksInChat(standing: AgentStanding): boolean {
   return standing.open.has(TOOL_GATE.MANAGER);
 }
 
-export interface CoderMachine {
+interface CoderMachine {
   readonly local: boolean;
   readonly copiesCheckout?: boolean;
   readonly checkoutPath: string;
@@ -334,21 +334,39 @@ function statusLines(publishes: boolean, untold: QueueUntold): string[] {
   ];
 }
 
-export function coderInstructions(
-  repository: string | null,
-  brief: AgentBrief,
-  ownTask: OwnTask | undefined,
-  own: OwnAgent,
-  standing: AgentStanding,
-  authorship: CommitAuthorship | undefined = undefined,
-  startBranch: string | null = null,
-  memberToken = false,
-  harness: Harness = RUNNER_HARNESS.CLAUDE_CODE,
-  machine: CoderMachine = SANDBOX_MACHINE,
-  workspace: string = EXAMPLE_WORKSPACE,
-  wakesOff: readonly GitHubWake[] = [],
-  workingStyle: WorkingStyle = WORKING_STYLE_DEFAULT,
-): string {
+interface CoderInstructionsInput {
+  readonly repository: string | null;
+  readonly brief: AgentBrief;
+  readonly ownTask: OwnTask | undefined;
+  readonly own: OwnAgent;
+  readonly standing: AgentStanding;
+  readonly authorship?: CommitAuthorship | undefined;
+  readonly startBranch?: string | null;
+  readonly memberToken?: boolean;
+  readonly harness?: Harness;
+  readonly machine?: CoderMachine;
+  readonly workspace?: string | undefined;
+  readonly wakesOff?: readonly GitHubWake[] | undefined;
+  readonly workingStyle?: WorkingStyle;
+}
+
+export function coderInstructions(input: CoderInstructionsInput): string {
+  const {
+    repository,
+    brief,
+    ownTask,
+    own,
+    standing,
+    authorship,
+    startBranch = null,
+    memberToken = false,
+    harness = RUNNER_HARNESS.CLAUDE_CODE,
+    machine = SANDBOX_MACHINE,
+    workspace = EXAMPLE_WORKSPACE,
+    wakesOff = [],
+    workingStyle = WORKING_STYLE_DEFAULT,
+  } = input;
+
   const describes = ownTask !== undefined && offers(standing, EDIT_DESCRIPTION_TOOL.name);
   const chats = offers(standing, AGENT_TOOL.SEND_TO_USER);
   const publishes = !chats && repository !== null && offers(standing, AGENT_TOOL.OPEN_PULL_REQUEST);
@@ -522,7 +540,7 @@ export function managerInstructions(
   ].join("\n");
 }
 
-export interface OwnTask {
+interface OwnTask {
   readonly link: string;
   readonly id: string;
 }
@@ -532,7 +550,7 @@ interface OwnDeveloper {
   readonly name: string | undefined;
 }
 
-export interface OwnAgent {
+interface OwnAgent {
   readonly id: string;
   readonly runsOn: AgentRunsOnRequest | null;
   readonly developer: OwnDeveloper;
@@ -587,31 +605,31 @@ function agentRoleInstructions(agent: Agent, context: AgentInstructionsContext):
 
   const workingStyle = context.workingStyle ?? WORKING_STYLE_DEFAULT;
 
-  const coder = coderInstructions(
-    agent.kind === AGENT_KIND.MANAGER ? null : agent.repository,
-    agentBriefOf(agent),
+  const coder = coderInstructions({
+    repository: agent.kind === AGENT_KIND.MANAGER ? null : agent.repository,
+    brief: agentBriefOf(agent),
     ownTask,
-    {
+    own: {
       id: agent.id,
       runsOn: agentRunsOnOf(agent),
       developer: { userId: agent.userId, name: context.developerName },
       startedByAgent: agent.startedByAgentId !== null,
     },
-    context.standing,
-    context.authorship,
-    agent.startBranch,
-    agent.githubAccess === GITHUB_ACCESS.TOKEN,
-    context.harness,
-    {
+    standing: context.standing,
+    authorship: context.authorship,
+    startBranch: agent.startBranch,
+    memberToken: agent.githubAccess === GITHUB_ACCESS.TOKEN,
+    harness: context.harness,
+    machine: {
       local: !runsInSandbox(agent),
       copiesCheckout: runsInCloudSandbox(agent),
       checkoutPath: context.place?.checkoutPath ?? SANDBOX_MACHINE.checkoutPath,
       sharedFiles: context.place?.sharedFiles ?? SANDBOX_MACHINE.sharedFiles,
     },
-    context.workspace,
-    context.wakesOff,
+    workspace: context.workspace,
+    wakesOff: context.wakesOff,
     workingStyle,
-  );
+  });
 
   const told = [
     coder,

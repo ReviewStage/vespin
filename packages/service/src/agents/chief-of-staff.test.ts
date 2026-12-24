@@ -57,16 +57,16 @@ const geminiPlanSaved = (userId: string, workspaceId: string) => {
   );
 
   return Effect.as(
-    saveProviderKey(
+    saveProviderKey({
       userId,
       workspaceId,
-      PROVIDER_KEY_PROVIDER.GOOGLE,
-      PROVIDER_KEY_KIND.GEMINI_PLAN,
+      provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+      kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
       sealed,
-      "Google AI",
-      null,
-      new Date(0),
-    ),
+      hint: "Google AI",
+      fastAccess: null,
+      now: new Date(0),
+    }),
     sealed,
   );
 };

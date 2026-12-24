@@ -217,16 +217,16 @@ const askAndLift = /* @__PURE__ */ Effect.fnUntraced(function* (
   const room = yield* askAndKeep(userId, ring, row, now);
 
   if (row.status !== PROVIDER_KEY_STATUS.LIMIT_REACHED || !room) return;
-  yield* setPlanStatus(
+  yield* setPlanStatus({
     userId,
-    PROVIDER_KEY_PROVIDER.OPENAI,
-    PROVIDER_KEY_KIND.CHATGPT_OAUTH,
-    PROVIDER_KEY_STATUS.VERIFIED,
-    undefined,
+    provider: PROVIDER_KEY_PROVIDER.OPENAI,
+    kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+    status: PROVIDER_KEY_STATUS.VERIFIED,
+    limitResetsAt: undefined,
+    savedBy: now,
     now,
-    now,
-    row.id,
-  );
+    subscriptionId: row.id,
+  });
 });
 
 const askDue = /* @__PURE__ */ Effect.fnUntraced(function* (

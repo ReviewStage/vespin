@@ -786,19 +786,35 @@ function taskWords(noted: boolean): string {
     : "your task is the brief above.";
 }
 
-function preambleOf(
-  source: Agent,
-  published: AgentPullRequest | null,
-  work: SourceWork,
-  carried: CarriedWork | undefined,
-  forked: { readonly at: boolean; readonly edited: readonly string[] | undefined },
-  counts: { readonly kept: number; readonly total: number; readonly summarized: number },
-  unkept: readonly string[],
-  inPullRequest: boolean,
-  extras: readonly AgentRepositoryEntry[],
-  transcript: { readonly movedFrom: string | undefined } | undefined,
-  noted: boolean,
-): string {
+interface PreambleInput {
+  readonly source: Agent;
+  readonly published: AgentPullRequest | null;
+  readonly work: SourceWork;
+  readonly carried: CarriedWork | undefined;
+  readonly forked: { readonly at: boolean; readonly edited: readonly string[] | undefined };
+  readonly counts: { readonly kept: number; readonly total: number; readonly summarized: number };
+  readonly unkept: readonly string[];
+  readonly inPullRequest: boolean;
+  readonly extras: readonly AgentRepositoryEntry[];
+  readonly transcript: { readonly movedFrom: string | undefined } | undefined;
+  readonly noted: boolean;
+}
+
+function preambleOf(input: PreambleInput): string {
+  const {
+    source,
+    published,
+    work,
+    carried,
+    forked,
+    counts,
+    unkept,
+    inPullRequest,
+    extras,
+    transcript,
+    noted,
+  } = input;
+
   const name = agentNamedWithId(source);
 
   const lead = forked.at
@@ -887,19 +903,19 @@ export function replayOf(
   const { source, told, totalSteps } = from;
   const counts = { kept: kept.length, total: totalSteps, summarized: summary?.steps ?? 0 };
 
-  const preamble = preambleOf(
+  const preamble = preambleOf({
     source,
-    told.published,
-    told.work,
-    told.carried,
-    told.forked,
+    published: told.published,
+    work: told.work,
+    carried: told.carried,
+    forked: told.forked,
     counts,
-    told.unkept,
-    told.inPullRequest,
-    told.extras,
-    told.transcript === undefined ? undefined : { movedFrom: told.transcriptMovedFrom },
-    told.noted,
-  );
+    unkept: told.unkept,
+    inPullRequest: told.inPullRequest,
+    extras: told.extras,
+    transcript: told.transcript === undefined ? undefined : { movedFrom: told.transcriptMovedFrom },
+    noted: told.noted,
+  });
 
   const message = told.messageId === undefined ? undefined : { messageId: told.messageId };
 

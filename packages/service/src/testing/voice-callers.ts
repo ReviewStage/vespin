@@ -53,16 +53,16 @@ export const openVoiceCaller = (options: { readonly key?: boolean; readonly name
 
     const workspaceId = yield* openWorkspace(userId);
 
-    yield* saveProviderKey(
+    yield* saveProviderKey({
       userId,
       workspaceId,
-      owner.provider,
-      owner.kind,
-      sealProviderKey(ring.success, owner, Redacted.make(VOICE_CALLER_KEY)),
-      "sk-…oice",
-      null,
-      new Date(0),
-    );
+      provider: owner.provider,
+      kind: owner.kind,
+      sealed: sealProviderKey(ring.success, owner, Redacted.make(VOICE_CALLER_KEY)),
+      hint: "sk-…oice",
+      fastAccess: null,
+      now: new Date(0),
+    });
 
     return userId;
   });

@@ -169,16 +169,16 @@ const openAgent = (credentials: Credentials = { key: true }, onHostVm = false) =
         "1.5.21",
       );
 
-      yield* saveProviderKey(
+      yield* saveProviderKey({
         userId,
-        started.value.agent.organizationId,
-        PROVIDER_KEY_PROVIDER.GOOGLE,
-        PROVIDER_KEY_KIND.GEMINI_PLAN,
+        workspaceId: started.value.agent.organizationId,
+        provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+        kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
         sealed,
-        "Google AI",
-        null,
-        new Date(0),
-      );
+        hint: "Google AI",
+        fastAccess: null,
+        now: new Date(0),
+      });
 
       if (credentials.plan === "refused") {
         yield* setProviderKeyStatus(
@@ -199,16 +199,16 @@ const openAgent = (credentials: Credentials = { key: true }, onHostVm = false) =
     };
 
     if (credentials.key === true) {
-      yield* saveProviderKey(
+      yield* saveProviderKey({
         userId,
-        started.value.agent.organizationId,
-        owner.provider,
-        owner.kind,
-        sealProviderKey(ring(), owner, Redacted.make(API_KEY)),
-        "gemi…-key",
-        null,
-        new Date(0),
-      );
+        workspaceId: started.value.agent.organizationId,
+        provider: owner.provider,
+        kind: owner.kind,
+        sealed: sealProviderKey(ring(), owner, Redacted.make(API_KEY)),
+        hint: "gemi…-key",
+        fastAccess: null,
+        now: new Date(0),
+      });
     }
 
     return { userId, agent: started.value.agent };

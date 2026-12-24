@@ -890,16 +890,16 @@ function seedCredential(
 ) {
   return Effect.gen(function* () {
     const now = yield* Effect.map(Clock.currentTimeMillis, (at) => new Date(at));
-    yield* saveProviderKey(
-      owner.userId,
+    yield* saveProviderKey({
+      userId: owner.userId,
       workspaceId,
-      owner.provider,
-      owner.kind,
+      provider: owner.provider,
+      kind: owner.kind,
       sealed,
       hint,
-      null,
+      fastAccess: null,
       now,
-    );
+    });
 
     const marked = yield* setProviderKeyForAgents(
       owner.userId,

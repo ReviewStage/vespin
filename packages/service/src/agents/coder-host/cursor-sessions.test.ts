@@ -119,16 +119,16 @@ it.layer(SUITE)("a coding agent's sessions on Cursor", (it) => {
           kind: PROVIDER_KEY_KIND.API_KEY,
         };
 
-        yield* saveProviderKey(
+        yield* saveProviderKey({
           userId,
-          agent.organizationId,
-          owner.provider,
-          owner.kind,
-          sealProviderKey(ring(), owner, Redacted.make(apiKey)),
-          "crsr…-key",
-          null,
-          new Date(0),
-        );
+          workspaceId: agent.organizationId,
+          provider: owner.provider,
+          kind: owner.kind,
+          sealed: sealProviderKey(ring(), owner, Redacted.make(apiKey)),
+          hint: "crsr…-key",
+          fastAccess: null,
+          now: new Date(0),
+        });
 
         const api = runnerSandboxApi();
 

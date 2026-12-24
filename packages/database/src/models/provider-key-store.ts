@@ -620,7 +620,7 @@ export function listAccountProviderKeyRows(
   return findAccountRows({ userId, workspaceId });
 }
 
-export interface SubscriptionPlacement {
+interface SubscriptionPlacement {
   readonly subscriptionId?: string;
   readonly add?: boolean;
   readonly accountEmail?: string;
@@ -646,18 +646,33 @@ function landingOf(
   return placement.add === true ? undefined : rows[0]?.id;
 }
 
-export function saveProviderKey(
-  userId: string,
-  workspaceId: string,
-  provider: ProviderKeyProvider,
-  kind: ProviderKeyKind,
-  sealed: SealedProviderKey,
-  hint: string,
-  fastAccess: FastAccess | null,
-  now: Date,
-  accessExpiresAt: Date | null = null,
-  placement: SubscriptionPlacement = {},
-): TaskStoreEffect<string> {
+interface ProviderKeySave {
+  readonly userId: string;
+  readonly workspaceId: string;
+  readonly provider: ProviderKeyProvider;
+  readonly kind: ProviderKeyKind;
+  readonly sealed: SealedProviderKey;
+  readonly hint: string;
+  readonly fastAccess: FastAccess | null;
+  readonly now: Date;
+  readonly accessExpiresAt?: Date | null;
+  readonly placement?: SubscriptionPlacement;
+}
+
+export function saveProviderKey(save: ProviderKeySave): TaskStoreEffect<string> {
+  const {
+    userId,
+    workspaceId,
+    provider,
+    kind,
+    sealed,
+    hint,
+    fastAccess,
+    now,
+    accessExpiresAt = null,
+    placement = {},
+  } = save;
+
   const baseUrl = placement.baseUrl ?? null;
 
   const write = {
@@ -835,48 +850,39 @@ export function setProviderKeyStatus(
   return updateStatus({ userId, workspaceId, provider, sealedKey, status, now });
 }
 
-export type PlanStatus = typeof PlanStatusSchema.Type;
+type PlanStatus = typeof PlanStatusSchema.Type;
 
-export function setPlanStatus(
-  userId: string,
-  provider: ProviderKeyProvider,
-  kind: ProviderKeyKind,
-  status: PlanStatus,
-  limitResetsAt: Date | undefined,
-  savedBy: Date,
-  now: Date,
-  subscriptionId: string,
-): TaskStoreEffect<void> {
+interface PlanStatusWrite {
+  readonly userId: string;
+  readonly provider: ProviderKeyProvider;
+  readonly kind: ProviderKeyKind;
+  readonly status: PlanStatus;
+  readonly limitResetsAt: Date | undefined;
+  readonly savedBy: Date;
+  readonly now: Date;
+  readonly subscriptionId: string;
+}
+
+export function setPlanStatus(write: PlanStatusWrite): TaskStoreEffect<void> {
   return updatePlanStatus({
-    userId,
-    provider,
-    kind,
-    subscriptionId,
-    status,
-    limitResetsAt: status === PROVIDER_KEY_STATUS.LIMIT_REACHED ? (limitResetsAt ?? null) : null,
-    savedBy,
-    now,
+    ...write,
+    limitResetsAt:
+      write.status === PROVIDER_KEY_STATUS.LIMIT_REACHED ? (write.limitResetsAt ?? null) : null,
   });
 }
 
-export function setPlanUsage(
-  userId: string,
-  provider: ProviderKeyProvider,
-  kind: ProviderKeyKind,
-  window: StoredUsageWindow,
-  heardAt: Date,
-  savedBy: Date,
-  subscriptionId: string,
-): TaskStoreEffect<void> {
-  return mergePlanUsage({
-    userId,
-    provider,
-    kind,
-    subscriptionId,
-    window,
-    heardAt,
-    savedBy,
-  });
+interface PlanUsageWrite {
+  readonly userId: string;
+  readonly provider: ProviderKeyProvider;
+  readonly kind: ProviderKeyKind;
+  readonly window: StoredUsageWindow;
+  readonly heardAt: Date;
+  readonly savedBy: Date;
+  readonly subscriptionId: string;
+}
+
+export function setPlanUsage(write: PlanUsageWrite): TaskStoreEffect<void> {
+  return mergePlanUsage(write);
 }
 
 export function claimPlanUsageAsk(

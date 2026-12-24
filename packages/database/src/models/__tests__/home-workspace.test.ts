@@ -100,27 +100,27 @@ it.layer(getTestDB())("a member's home workspace", (it) => {
         const { ANTHROPIC } = PROVIDER_KEY_PROVIDER;
         const { API_KEY, CLAUDE_SETUP_TOKEN } = PROVIDER_KEY_KIND;
 
-        const key = yield* saveProviderKey(
+        const key = yield* saveProviderKey({
           userId,
-          home,
-          ANTHROPIC,
-          API_KEY,
-          sealed("key"),
-          "…k",
-          null,
-          new Date(1),
-        );
+          workspaceId: home,
+          provider: ANTHROPIC,
+          kind: API_KEY,
+          sealed: sealed("key"),
+          hint: "…k",
+          fastAccess: null,
+          now: new Date(1),
+        });
 
-        const plan = yield* saveProviderKey(
+        const plan = yield* saveProviderKey({
           userId,
-          home,
-          ANTHROPIC,
-          CLAUDE_SETUP_TOKEN,
-          sealed("plan"),
-          "…p",
-          null,
-          new Date(1),
-        );
+          workspaceId: home,
+          provider: ANTHROPIC,
+          kind: CLAUDE_SETUP_TOKEN,
+          sealed: sealed("plan"),
+          hint: "…p",
+          fastAccess: null,
+          now: new Date(1),
+        });
 
         const onKeyElsewhere = yield* agentAt(userId, other, new Date(1_000));
         const onPlanElsewhere = yield* agentAt(userId, other, new Date(1_000));
@@ -164,16 +164,16 @@ it.layer(getTestDB())("a member's home workspace", (it) => {
         const [from, to] = [yield* openWorkspace(userId), yield* openWorkspace(userId)];
         const agentId = yield* agentAt(userId, from, new Date(1_000));
 
-        const plan = yield* saveProviderKey(
+        const plan = yield* saveProviderKey({
           userId,
-          from,
-          PROVIDER_KEY_PROVIDER.ANTHROPIC,
-          PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
-          sealed("plan"),
-          "…p",
-          null,
-          new Date(1),
-        );
+          workspaceId: from,
+          provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+          kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+          sealed: sealed("plan"),
+          hint: "…p",
+          fastAccess: null,
+          now: new Date(1),
+        });
 
         yield* pointAt(agentId, plan);
 

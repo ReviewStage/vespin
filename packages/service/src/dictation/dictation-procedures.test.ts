@@ -69,16 +69,16 @@ const saveOwnKey = (userId: string, key: string) =>
       kind: PROVIDER_KEY_KIND.API_KEY,
     } as const;
 
-    yield* saveProviderKey(
+    yield* saveProviderKey({
       userId,
-      yield* openWorkspace(userId),
-      owner.provider,
-      owner.kind,
-      sealProviderKey(ring.success, owner, Redacted.make(key)),
-      "sk-…dict",
-      null,
-      new Date(0),
-    );
+      workspaceId: yield* openWorkspace(userId),
+      provider: owner.provider,
+      kind: owner.kind,
+      sealed: sealProviderKey(ring.success, owner, Redacted.make(key)),
+      hint: "sk-…dict",
+      fastAccess: null,
+      now: new Date(0),
+    });
   });
 
 const openAccount = (
