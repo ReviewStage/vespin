@@ -18,7 +18,6 @@ import { inboxItem } from "../schemas/inbox.js";
 import { managerMember } from "../schemas/manager-member.js";
 import { nativeCallKey } from "../schemas/native-call-key.js";
 import { runnerLine } from "../schemas/runner-line.js";
-import { slackManagerApp } from "../schemas/slack-manager-app.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskBlock } from "../schemas/task-block.js";
@@ -112,7 +111,6 @@ const findPublicManager = SqlSchema.findOneOption({
   Result: Schema.Struct({
     organizationId: Schema.String,
     starterId: Schema.String,
-    onSlack: Schema.Boolean,
   }),
   execute: (managerId) =>
     Database.use((db) =>
@@ -120,12 +118,6 @@ const findPublicManager = SqlSchema.findOneOption({
         .select({
           organizationId: agentTable.organizationId,
           starterId: agentTable.userId,
-          onSlack: sql<boolean>`${exists(
-            queryBuilder
-              .select({ one: slackManagerApp.agentId })
-              .from(slackManagerApp)
-              .where(eq(slackManagerApp.agentId, agentTable.id)),
-          )}`,
         })
         .from(agentTable)
         .where(
@@ -585,7 +577,7 @@ export function managerToMakePrivate(
   return Effect.gen(function* () {
     const found = yield* findPublicManager(managerId);
 
-    if (Option.isNone(found) || found.value.onSlack) return yield* new ManagerNotMadePrivate();
+    if (Option.isNone(found)) return yield* new ManagerNotMadePrivate();
     const { organizationId, starterId } = found.value;
 
     if (!(yield* isWorkspaceMember(starterId, organizationId))) {

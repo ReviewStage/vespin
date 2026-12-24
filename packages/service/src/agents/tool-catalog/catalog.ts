@@ -671,7 +671,7 @@ const CATALOG = [
     linkedKeys: SENT_TEXT,
   }),
   agentTool(READ_SLACK_TOOL, runReadSlack, SLACK_BOT),
-  agentTool(REACT_SLACK_TOOL, runReactSlack, { ...SLACK_BOT, ...PUBLIC_ONLY }),
+  agentTool(REACT_SLACK_TOOL, runReactSlack, SLACK_BOT),
   agentTool(DRAFT_MCP_SERVER_TOOL, runDraftMcpServer, PUBLIC_ONLY),
   agentTool(SEND_FEEDBACK_TOOL, runSendFeedback, { ...PUBLIC_ONLY, gates: [TOOL_GATE.UNMANAGED] }),
   agentTool(SCHEDULE_WAKEUP_TOOL, runScheduleWakeup, CODER_LOADED),

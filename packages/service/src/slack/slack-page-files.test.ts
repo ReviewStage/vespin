@@ -315,7 +315,7 @@ it.layer(getTestDB())("a Manager's Slack reply linking Pages", (it) => {
   );
 
   it.effect(
-    "attaches a page written as a plain Markdown link or a bare address, but not one inside code",
+    "attaches a page written as a plain Markdown link or a bare address, but not one inside code, for a private Manager too",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount;
@@ -351,14 +351,16 @@ it.layer(getTestDB())("a Manager's Slack reply linking Pages", (it) => {
           `See [the plan](${plain}) and ${bare}. Not \`${spanned}\`.\n\n` +
           `\`\`\`\n${fenced}\n\`\`\``;
 
-        const uploads = yield* slackPageFilesOf(
-          owner,
-          workspaceId,
-          text,
-          agentAnswerReach(manager),
-        );
+        const reach = agentAnswerReach(manager);
 
-        expect(uploads.map((upload) => upload.name)).toEqual(["plain.html", "bare.html"]);
+        for (const side of [
+          reach,
+          { ...reach, onPrivateSide: true, privateManagerId: manager.id },
+        ]) {
+          const uploads = yield* slackPageFilesOf(owner, workspaceId, text, side);
+
+          expect(uploads.map((upload) => upload.name)).toEqual(["plain.html", "bare.html"]);
+        }
       }),
   );
 });

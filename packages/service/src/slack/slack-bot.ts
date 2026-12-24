@@ -11,7 +11,6 @@ import { SLACK_MANAGER_APP_STATE } from "@repo/database/storage-vocabulary";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { Config, Effect, Layer, Option, type Redacted, Result } from "effect";
 import { HttpClient } from "effect/http";
-import { onPrivateSide } from "../agents/answer-reach.js";
 import { IntegrationConnect } from "../integrations/integration-connect.js";
 import { SlackApp } from "./slack-app.js";
 import {
@@ -146,8 +145,6 @@ export const slackBotFromEnvironment: Layer.Layer<
 
     const forAgent: SlackBotService["forAgent"] = (agent) =>
       Effect.gen(function* () {
-        if (onPrivateSide(agent)) return yield* sharedBotFor(forWorkspace, agent);
-
         const app = yield* slackManagerAppOfAgent(ring.value, agent.organizationId, agent.id).pipe(
           Effect.catch((failure) =>
             Effect.as(

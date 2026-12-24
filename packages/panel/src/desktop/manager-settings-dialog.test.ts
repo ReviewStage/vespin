@@ -38,7 +38,10 @@ import { handState, signedInAs, stateWith } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { agentsControl } from "../testing/tasks-control.js";
 import { ManagerSettingsBody } from "./manager-settings-body.js";
-import { useManagerSettingsDialog } from "./manager-settings-dialog.js";
+import {
+  type ManagerSettingsSubject,
+  useManagerSettingsDialog,
+} from "./manager-settings-dialog.js";
 import type { ManagerSettingsPage } from "./manager-settings-page.js";
 import { MANAGER_SETTINGS_SECTION } from "./manager-settings-section.js";
 import { prefetchManagerSettings } from "./pages-on-demand.js";
@@ -197,6 +200,32 @@ test("Manager instructions hide Save and Cancel at rest and discard edits on Can
   expect(instructionsField().value).toBe("Follow the release checklist.");
   expect(buttonNamed("Cancel")).toBeUndefined();
   expect(buttonNamed("Save")).toBeUndefined();
+});
+
+test("a private Manager's settings hold its Slack app and a Chief of Staff's hold none", async () => {
+  fakeActs({ act: () => Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." }) });
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+
+  const draw = (agent: ManagerSettingsSubject) =>
+    act(async () =>
+      root?.render(
+        withQueryClient(
+          createElement(ManagerSettingsBody, {
+            agent,
+            agents: AGENTS,
+            acts: ACTS,
+            section: MANAGER_SETTINGS_SECTION.GENERAL,
+            onClose: () => undefined,
+            page: { ...settingsPage(""), agent: { ...MANAGER_PAGE, isPrivate: true } },
+          }),
+        ),
+      ),
+    );
+
+  await draw(MANAGER);
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Slack app"));
+  await draw({ ...MANAGER, managerRole: MANAGER_ROLE.CHIEF_OF_STAFF });
+  expect(document.body.textContent).not.toContain("Slack app");
 });
 
 test("Manager instructions commit edits on Save, disable while pending, and hide actions on success", async () => {
@@ -524,7 +553,7 @@ test("a workspace admin is told who will own and pay for a Manager before it is 
       .find((button) => button.textContent?.trim() === "Make private")
       ?.click(),
   );
-  await vi.waitFor(() => expect(document.body.textContent).toContain("It's on Slack"));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("left the workspace"));
   expect(made).toEqual([MANAGER.id]);
 });
 

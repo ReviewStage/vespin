@@ -190,9 +190,17 @@ it.layer(getTestDB())("the Slack bot", (it) => {
         const own = yield* forAgent(manager);
         yield* own.reply("C0001", "1.0", { ...CONTENT, sender });
 
-        assert.deepEqual(bearers, ["Bearer xoxb-shared", "Bearer xoxb-manager"]);
+        const hidden = yield* forAgent({ ...manager, isPrivate: true });
+        yield* hidden.reply("C0001", "1.0", CONTENT);
+
+        assert.equal(hidden.managerApp, true);
+        assert.deepEqual(bearers, [
+          "Bearer xoxb-shared",
+          "Bearer xoxb-manager",
+          "Bearer xoxb-manager",
+        ]);
         assert.deepEqual(
-          bodies.map((body) => [body.get("username"), body.get("icon_url")]),
+          bodies.slice(0, 2).map((body) => [body.get("username"), body.get("icon_url")]),
           [
             ["Someone else", "https://app.test/face.png"],
             [null, "https://app.test/api/slack/manager-face?character=cat&color=blue&v=4"],

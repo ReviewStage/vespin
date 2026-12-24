@@ -48,7 +48,7 @@ const MAKE_PRIVATE_REFUSAL: ManagerRefusalWords = {
   notFound: "Not changed: no Manager the member can see has that id, or it is a Chief of Staff.",
   notPermitted:
     "Not changed: only the workspace's owner or an admin makes a Manager private, and never one " +
-    "on Slack or one whose starter left the workspace.",
+    "whose starter left the workspace.",
 };
 
 const SERVERS_REFUSAL: ManagerRefusalWords = {
