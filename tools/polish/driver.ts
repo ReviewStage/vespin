@@ -36,7 +36,7 @@ const STILL_MOTION_CSS = `
   --ui-hint-delay: 0s !important;
   --ui-settle-delay: 0s !important;
   --ui-loop-motion: paused !important;
-  --ui-loop-motion-reduced: paused !important;
+  --ui-loop-motion-essential: paused !important;
   --ui-scroll-glide: auto !important;
 }`;
 

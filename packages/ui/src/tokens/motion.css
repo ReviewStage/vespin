@@ -1,6 +1,7 @@
 :root {
   --ui-loop-motion: running;
-  --ui-loop-motion-reduced: paused;
+  --ui-loop-motion-essential: running;
+  --ui-spinner-turn: 750ms;
   --ui-scroll-glide: smooth;
 }
 
@@ -13,7 +14,7 @@
     --ui-duration-shape: 1ms;
     --ui-duration-showcase: 1ms;
     --ui-loop-motion: paused;
-    --ui-loop-motion-reduced: running;
+    --ui-spinner-turn: 2400ms;
     --ui-scroll-glide: auto;
   }
 }
