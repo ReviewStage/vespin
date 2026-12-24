@@ -535,23 +535,26 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
     }),
   );
 
-  it.effect("moves a handle that matches the title along with a rename", () =>
-    Effect.gen(function* () {
-      const slack = slackApi();
-      const manager = yield* openManagerWithToken(slack.layer, "Product");
+  it.effect(
+    "moves a handle that matches the title along with each rename, cut to Slack's 35 characters",
+    () =>
+      Effect.gen(function* () {
+        const slack = slackApi();
+        const manager = yield* openManagerWithToken(slack.layer, "Product");
 
-      yield* manager.create();
-      yield* manager.renamed("Releases");
-      const stored = yield* slackManagerAppOfAgent(ring, manager.workspaceId, manager.agentId);
+        yield* manager.create();
+        yield* manager.renamed("Quarterly release coordination and triage");
+        yield* manager.renamed("Releases");
+        const stored = yield* slackManagerAppOfAgent(ring, manager.workspaceId, manager.agentId);
 
-      assert.deepEqual(
-        [
-          slack.updated.map((manifest) => manifest.features.bot_user.display_name),
-          Option.map(stored, ({ handle }) => handle),
-        ],
-        [["Releases"], Option.some("Releases")],
-      );
-    }),
+        assert.deepEqual(
+          [
+            slack.updated.map((manifest) => manifest.features.bot_user.display_name),
+            Option.map(stored, ({ handle }) => handle),
+          ],
+          [["Quarterly release coordination and", "Releases"], Option.some("Releases")],
+        );
+      }),
   );
 
   it.effect("leaves an unset handle unset when an untitled Manager is named", () =>
