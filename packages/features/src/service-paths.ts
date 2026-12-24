@@ -1,9 +1,13 @@
+import { AUTOMATION_WORKSPACE_RUNS_PATH, AUTOMATIONS_PATH } from "@repo/wire/automations";
+import { LATER_PATH } from "@repo/wire/later";
+
 export const HOSTED_SERVICE_PATH = {
   EVENTS: "/api/events",
   FEEDBACK: "/api/feedback",
   ACCOUNT_FEEDBACK: "/api/account/feedback",
   ACCOUNT_PREFERENCES: "/api/account/preferences",
   ACCOUNT_ACCESS: "/api/account/access",
+  ACCOUNT_ROLLOUTS: "/api/account/rollouts",
   ACCOUNT_PROVIDER_KEYS: "/api/account/provider-keys",
   ACCOUNT_SOUNDS: "/api/account/sounds",
   ACCOUNT_SOUND_CHOICE: "/api/account/sounds/choice",
@@ -48,7 +52,7 @@ export const HOSTED_SERVICE_PATH = {
   ACCOUNT_CUSTOM_MCP_SERVERS_BEGIN: "/api/account/custom-mcp-servers/begin",
   ACCOUNT_CUSTOM_MCP_SERVERS_CONNECTED: "/api/account/custom-mcp-servers/connected",
   INBOX: "/api/inbox",
-  LATER: "/api/later",
+  LATER: LATER_PATH,
   COMPOSER_DRAFTS: "/api/composer-drafts",
   COMPOSER_DRAFT_FILE: "/api/composer-drafts/file",
   SENT: "/api/sent",
@@ -150,8 +154,8 @@ export const HOSTED_SERVICE_PATH = {
   MACHINE_ASK_CLOSE: "/api/mac-commands/asks/close",
   MACHINE_ASK_LAPSE: "/api/mac-commands/asks/lapse",
   LIVE_MACHINE_COMMANDS: "/api/live/mac-commands",
-  AUTOMATIONS: "/api/automations",
-  AUTOMATION_WORKSPACE_RUNS: "/api/automation-workspace-runs",
+  AUTOMATIONS: AUTOMATIONS_PATH,
+  AUTOMATION_WORKSPACE_RUNS: AUTOMATION_WORKSPACE_RUNS_PATH,
   INSTALLED_SKILLS: "/api/installed-skills",
   MODELS: "/api/models",
   TASKS: "/api/tasks",

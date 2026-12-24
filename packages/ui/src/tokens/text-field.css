@@ -1,0 +1,64 @@
+:root {
+  --ui-tf-ink: light-dark(#171717, #ededed);
+  --ui-tf-text: light-dark(#404040, #c8c8cc);
+  --ui-tf-muted: light-dark(#8f8f8f, #8b8b92);
+  --ui-tf-faint: light-dark(#b5b5b5, #5c5c63);
+  --ui-tf-surface: light-dark(#fff, #19191b);
+  --ui-tf-line: light-dark(#e6e6e8, #2a2a2e);
+  --ui-tf-edge: light-dark(#d4d4d8, #3a3a40);
+  --ui-tf-edge-focus: light-dark(#b4b4bb, #4e4e55);
+  --ui-tf-wash: light-dark(#f4f4f5, #26262a);
+  --ui-tf-readonly: light-dark(#fafafa, #151517);
+  --ui-tf-danger: light-dark(#c4320a, #ff8a7a);
+  --ui-tf-danger-edge: light-dark(#ff8a7a, color-mix(in srgb, #ff6b5f 45%, transparent));
+  --ui-tf-danger-edge-focus: light-dark(#f04438, rgba(255, 99, 105, 0.75));
+  --ui-tf-danger-wash: light-dark(
+    color-mix(in srgb, #f04438 4%, transparent),
+    color-mix(in srgb, #ff6b5f 6%, transparent)
+  );
+  --ui-tf-success: light-dark(#1e8a4f, #7dcf9f);
+  --ui-tf-focus: light-dark(rgba(0, 96, 226, 0.7), rgba(77, 141, 255, 0.8));
+  --ui-tf-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --ui-tf-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-tf-edge-ease: ease;
+  --ui-tf-edge-duration: 160ms;
+  --ui-tf-tone-duration: 140ms;
+  --ui-tf-nudge-duration: 320ms;
+  --ui-tf-reveal-duration: 260ms;
+  --ui-tf-swap-duration: 280ms;
+  --ui-tf-draw-duration: 320ms;
+  --ui-tf-draw-delay: 60ms;
+  --ui-tf-size: 13.5px;
+  --ui-tf-leading: 20px;
+  --ui-tf-md-height: 36px;
+  --ui-tf-md-inset: 12px;
+  --ui-tf-md-size: 13.5px;
+  --ui-tf-md-radius: 10px;
+  --ui-tf-sm-height: 32px;
+  --ui-tf-sm-inset: 10px;
+  --ui-tf-sm-size: 13px;
+  --ui-tf-sm-radius: 9px;
+  --ui-tf-action-radius: 7px;
+  --ui-tf-action-max: 28px;
+  --ui-tf-count-size: 12px;
+  --ui-tf-count-leading: 17px;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --ui-tf-md-height: 40px;
+    --ui-tf-md-size: 16px;
+    --ui-tf-sm-height: 36px;
+    --ui-tf-sm-size: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ui-tf-edge-duration: 1ms;
+    --ui-tf-nudge-duration: 1ms;
+    --ui-tf-reveal-duration: 1ms;
+    --ui-tf-swap-duration: 1ms;
+    --ui-tf-draw-duration: 1ms;
+  }
+}

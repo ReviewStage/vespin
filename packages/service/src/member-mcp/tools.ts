@@ -485,7 +485,7 @@ const MEMBER_LIST_MODELS_TOOL = memberMcpTool({
     "kinds of credential the member keeps that pay for it (subscription, api_key, both, or none " +
     "where nothing does), which a start never picks between, since each turn of a cloud agent " +
     "takes the first with room; the member's default model, effort, and the window it runs on, which " +
-    `the app's own Starts run on and a ${MEMBER_MCP_TOOL.START_AGENT} call never does, and ` +
+    `the app's own Starts and a fresh cloud ${MEMBER_MCP_TOOL.START_AGENT} call without model run on, and ` +
     "whether it is still offered; and chaptersProviders, " +
     "the providers whose API key the member saved, which " +
     `${MEMBER_MCP_TOOL.GENERATE_PULL_REQUEST_CHAPTERS} may run on, none where they saved none. ` +

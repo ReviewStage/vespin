@@ -27,11 +27,13 @@ import {
   MESSAGE_ROLE,
   type MessageRole,
   type SlackLineMetadata,
+  Viewer,
 } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Exit, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
+import { scopedDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
 import { device } from "../../schemas/device.js";
@@ -77,6 +79,7 @@ import {
   beatDevice,
   changeMachine,
   deviceLayout,
+  deviceReachedBy,
   devicesSeenSince,
   joinCommandDevice,
   registerDevice,
@@ -148,6 +151,16 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
             [],
             "a workspace the member is not in",
           );
+
+          const reached = (reader: string, id: string) =>
+            Effect.map(deviceReachedBy(reader, id), (found) =>
+              Option.getOrUndefined(Option.map(found, (each) => each.name)),
+            );
+
+          assert.equal(yield* reached(owner, laptop), "Laptop", "their own");
+          assert.equal(yield* reached(owner, studio), "Studio", "a teammate's");
+          assert.equal(yield* reached(owner, theirs), undefined, "an outsider's");
+          assert.equal(yield* reached(outsider, studio), undefined, "read by an outsider");
         }),
     );
 
@@ -517,13 +530,19 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           );
 
           const requestClaimedByOther = yield* claimDeviceAgentRequest(
-            other.userId,
-            owner.deviceId,
+            scopedDb(yield* Database).for(
+              Viewer.cases.Device.make({ userId: other.userId, deviceId: owner.deviceId }),
+            ),
             requestId,
           );
 
           yield* claimDeviceAgentLine(owner.userId, owner.deviceId, line.id);
-          yield* claimDeviceAgentRequest(owner.userId, owner.deviceId, requestId);
+          yield* claimDeviceAgentRequest(
+            scopedDb(yield* Database).for(
+              Viewer.cases.Device.make({ userId: owner.userId, deviceId: owner.deviceId }),
+            ),
+            requestId,
+          );
 
           const steppedByOther = [
             Option.isSome(
