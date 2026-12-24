@@ -14,6 +14,7 @@ import {
   foregroundAfter,
   foregroundPassed,
 } from "@repo/runtime/effect";
+import type { Confirmation } from "@repo/sync";
 import { cappedExponential } from "@repo/wire/effect";
 import {
   Array as Arr,
@@ -218,6 +219,10 @@ export function confirmWrite(
       Effect.logWarning(`live-follow: a write's transaction did not arrive (${why.reason})`),
     ),
   );
+}
+
+export function confirmationOf(wait: TxWait | undefined): Confirmation | undefined {
+  return wait === undefined ? undefined : (txid) => confirmWrite(wait, txid);
 }
 
 function txConfirmations() {

@@ -35,6 +35,7 @@ import { type AppHostReads, type AppWorkspaceIntegrations, NO_KEYS_HELD } from "
 import { type HeldKeeping, type HeldKeptStore, keptHeld, keptWhile } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import {
+  confirmationOf,
   confirmWrite,
   firstRead,
   followTakingRows,
@@ -158,11 +159,7 @@ function followIntegrations(
       const read = {
         kept: ephemeral(NOT_KEPT.HOLDER),
         redraw: () => drawn,
-        confirmation: () => {
-          const handed = wait;
-
-          return handed === undefined ? undefined : (txid: string) => confirmWrite(handed, txid);
-        },
+        confirmation: () => confirmationOf(wait),
       };
 
       const linear = yield* dependencies.pool.stand(LINEAR_ORGANIZATION, read);

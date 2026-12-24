@@ -19,7 +19,7 @@ import { type EntityPool, fieldKind, type HeldRows } from "@repo/sync";
 import { Effect, type Scope } from "effect";
 import { KEPT_LIST } from "./kept-lists.js";
 import { drawnAtEdges } from "./live-collection.js";
-import { confirmWrite, type TxWait } from "./live-follow.js";
+import { confirmationOf, type TxWait } from "./live-follow.js";
 
 export type AutomationRow = AutomationsLiveRows["automations"][number];
 
@@ -186,11 +186,7 @@ export function automationListCollections(
 
     const automations: HeldRows<AutomationRow> = yield* dependencies.pool.stand(AUTOMATION, {
       redraw: () => Effect.suspend(() => drawn),
-      confirmation: () => {
-        const wait = dependencies.txWait();
-
-        return wait === undefined ? undefined : (txid) => confirmWrite(wait, txid);
-      },
+      confirmation: () => confirmationOf(dependencies.txWait()),
       adopts: (row) => row.organizationId === dependencies.workspaceId,
       kept: { ...KEPT_LIST.AUTOMATIONS, workspace: dependencies.workspaceId },
     });

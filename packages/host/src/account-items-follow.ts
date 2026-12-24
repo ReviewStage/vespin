@@ -34,7 +34,7 @@ import { type InboxThreadRead, threadsLaid } from "./inbox-threads-laid.js";
 import { KEPT_LIST } from "./kept-lists.js";
 import { type KeptWords, keptWordsInMemory } from "./kept-words.js";
 import {
-  confirmWrite,
+  confirmationOf,
   droppedParts,
   firstRead,
   followTakingRows,
@@ -482,11 +482,7 @@ export function followAccountItems(
       if (dependencies.inboxKeeping?.() === INBOX_KEEPING.LEAN) {
         const threads = yield* dependencies.pool.stand(INBOX_THREAD, {
           redraw: () => Effect.void,
-          confirmation: () => {
-            const handed = wait;
-
-            return handed === undefined ? undefined : (txid) => confirmWrite(handed, txid);
-          },
+          confirmation: () => confirmationOf(wait),
           kept: { ...KEPT_LIST.INBOX, row: ROWS_IN_COLLECTION },
           owns: true,
         });
@@ -545,11 +541,7 @@ export function followAccountItems(
         INBOX_ITEM,
         {
           redraw: drawn,
-          confirmation: () => {
-            const handed = wait;
-
-            return handed === undefined ? undefined : (txid) => confirmWrite(handed, txid);
-          },
+          confirmation: () => confirmationOf(wait),
           kept: KEPT_LIST.INBOX,
           owns: true,
         },
