@@ -423,7 +423,7 @@ test("filters Overview, caption, and Breakdown by provider and resets empty filt
   await vi.waitFor(() => {
     expect(container.textContent).toContain("10K");
     expect(container.querySelector('button[aria-label="Provider: OpenAI"]')).not.toBeNull();
-    expect(container.textContent).toContain("All providers15");
+    expect(container.textContent).toContain("15\nAll providers");
     expect(container.textContent).toContain("GPT 6 Astra");
     expect(container.textContent).not.toContain("Opus 5.5");
   });
@@ -658,11 +658,61 @@ test("compares each figure with the days before, in its own unit from a zero bas
     expect(container.textContent).toContain("Up to 5 h from 0 h");
   });
 
-  const risen = [...container.querySelectorAll('[data-tone="positive"]')];
+  const risen = [...container.querySelectorAll('[data-tone="good"]')];
   expect(risen.map((mark) => mark.parentElement?.textContent)).toEqual(["Up 40% to 7 from 5"]);
 
   expect(container.textContent).not.toContain("1,200,000");
   expect(container.textContent).not.toContain("+300");
+});
+
+test("an unread activity figure is retried from its own row", async () => {
+  let failing = true;
+
+  fakeActs({
+    act: (request: AnyAct): Promise<FakeActAnswer> => {
+      if (request.kind === ACT_KIND.WORKSPACE_BILLING_TOKENS) {
+        const { from = "2026-11-01", to = "2026-11-30", userId } = request.payload;
+
+        return Promise.resolve({
+          status: FAKE_ANSWER.DONE,
+          value: tokensAnswer(from, to, userId),
+        });
+      }
+
+      if (request.kind === ACT_KIND.WORKSPACE_BILLING_ACTIVITY) {
+        const { from = "2026-11-01", to = "2026-11-30", userId } = request.payload;
+
+        return failing
+          ? Promise.reject(new Error("unread"))
+          : Promise.resolve({
+              status: FAKE_ANSWER.DONE,
+              value: activityAnswer(from, to, userId),
+            });
+      }
+
+      return Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined });
+    },
+  });
+
+  handState({}, LISTED_ACME);
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() => root.render(withQueryClient(createElement(UsagePage, { workspace: ACME }))));
+
+  await vi.waitFor(() => expect(container.textContent).toContain("Couldn't load"));
+
+  failing = false;
+
+  const retry = container.querySelector<HTMLButtonElement>(
+    'button[aria-label*="Pull requests merged"]',
+  );
+
+  act(() => retry?.click());
+
+  await vi.waitFor(() => expect(container.textContent).toContain("Pull requests merged7"));
 });
 
 test("switching between members does not flash a false empty state while loading", async () => {

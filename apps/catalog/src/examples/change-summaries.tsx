@@ -1,62 +1,38 @@
-import { CHANGE_TONE, ChangeSummary, ChangeSummarySkeleton, type MetricChange } from "@repo/ui";
-import { TREND_DIRECTION } from "@repo/ui/admin-format";
+import { ChangeSummary, type MetricChange, RetryButton } from "@repo/ui";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-const COMPARISON = "vs prior 30 days";
+const PERIOD = "vs prior 30 days";
 
 const CHANGES: readonly MetricChange[] = [
+  { label: "Tokens", change: "Up 20% to 80.3M from 67M" },
+  { label: "Pull requests merged", change: "Up 18% to 20 from 17", tone: "good" },
   {
-    key: "tokens",
-    label: "Tokens",
-    prior: "67M",
-    value: "80.3M",
-    delta: { amount: "20%", direction: TREND_DIRECTION.UP, tone: CHANGE_TONE.NEUTRAL },
-  },
-  {
-    key: "merged",
-    label: "Pull requests merged",
-    prior: "17",
-    value: "20",
-    delta: { amount: "18%", direction: TREND_DIRECTION.UP, tone: CHANGE_TONE.POSITIVE },
-  },
-  {
-    key: "cache",
     label: "Cache hit rate",
-    note: "62.9M of 78.7M input tokens",
-    prior: "85%",
-    value: "80%",
-    delta: { amount: "5 pts", direction: TREND_DIRECTION.DOWN, tone: CHANGE_TONE.NEGATIVE },
+    change: "Down 5 pts to 80% from 85%\n62.9M of 78.7M input tokens",
+    tone: "bad",
   },
+  { label: "Coding agents started", change: "Flat at 36" },
   {
-    key: "agents",
-    label: "Coding agents started",
-    prior: "36",
-    value: "36",
-    delta: { direction: TREND_DIRECTION.FLAT, tone: CHANGE_TONE.NEUTRAL },
-  },
-  {
-    key: "hours",
     label: "Cloud sandbox hours",
-    note: "Couldn't load",
-    value: "—",
-    onRetry: () => undefined,
+    change: "—\nCouldn't load",
+    action: <RetryButton name="Cloud sandbox hours" onRetry={() => undefined} />,
   },
 ];
 
-const PENDING = CHANGES.map(({ key, label, note }) => ({ key, label, noted: note !== undefined }));
+const PENDING = CHANGES.map(({ label }) => ({ label, change: undefined }));
 
 function ChangeSummaries(): React.JSX.Element {
   return (
     <>
       <CatalogSection id="change-summary" title="Neutral, better, worse, flat, and unread">
         <div className="catalog-column">
-          <ChangeSummary comparison={COMPARISON} changes={CHANGES} />
+          <ChangeSummary period={PERIOD} changes={CHANGES} />
         </div>
       </CatalogSection>
-      <CatalogSection id="change-summary-skeleton" title="Loading">
+      <CatalogSection id="change-summary-loading" title="Loading">
         <div className="catalog-column">
-          <ChangeSummarySkeleton comparison={COMPARISON} metrics={PENDING} />
+          <ChangeSummary period={PERIOD} changes={PENDING} />
         </div>
       </CatalogSection>
     </>

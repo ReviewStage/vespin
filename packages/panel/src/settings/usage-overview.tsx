@@ -21,22 +21,19 @@ import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
-  CHANGE_TONE,
   CHOICE_BAR_LOOK,
   CHOICE_BAR_SIZE,
   ChangeSummary,
-  ChangeSummarySkeleton,
-  type ChangeTone,
   ChoiceBar,
   GAP,
   Inline,
   type MetricChange,
-  type MetricDelta,
+  RetryButton,
   SETTINGS_SECTION_FRAME,
   SettingsBlock,
   SettingsSection,
 } from "@repo/ui";
-import { TREND_DIRECTION, type TrendDirection, trendDirection } from "@repo/ui/admin-format";
+import { TREND_DIRECTION, trendDirection } from "@repo/ui/admin-format";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
@@ -180,11 +177,9 @@ function figuresOf(
 }
 
 interface OverviewMetric {
-  readonly key: string;
   readonly label: string;
-  readonly title?: string | undefined;
-  readonly noted: boolean;
-  readonly rise: ChangeTone;
+  readonly hint?: string | undefined;
+  readonly moreIsBetter: boolean;
   readonly ofActivity: boolean;
   readonly pick: (figures: RangeFigures) => number | null | undefined;
   readonly format: (amount: number | null) => string;
@@ -212,31 +207,25 @@ function shownCount(amount: number | null): string {
 
 const OVERVIEW_METRICS: readonly OverviewMetric[] = [
   {
-    key: "tokens",
     label: WORDS.TOKENS,
-    noted: false,
-    rise: CHANGE_TONE.NEUTRAL,
+    moreIsBetter: false,
     ofActivity: false,
     pick: (figures) => figures.tokens,
     format: (amount) => (amount === null ? WORDS.UNKNOWN : formatCompact(amount)),
     formatMove: relativeMove,
   },
   {
-    key: "api-value",
     label: WORDS.API_VALUE,
-    title: WORDS.API_VALUE_HINT,
-    noted: false,
-    rise: CHANGE_TONE.NEUTRAL,
+    hint: WORDS.API_VALUE_HINT,
+    moreIsBetter: false,
     ofActivity: false,
     pick: (figures) => figures.listPriceMicroUsd,
     format: formatEstimatedUsd,
     formatMove: relativeMove,
   },
   {
-    key: "cache",
     label: WORDS.CACHE_HIT,
-    noted: true,
-    rise: CHANGE_TONE.POSITIVE,
+    moreIsBetter: true,
     ofActivity: false,
     pick: cacheHitPercent,
     format: (amount) => formatPercent(amount === null ? null : amount / 100),
@@ -247,31 +236,25 @@ const OVERVIEW_METRICS: readonly OverviewMetric[] = [
         : WORDS.cached(shown.cachedInputTokens, shown.inputTokens),
   },
   {
-    key: "agents",
     label: WORDS.AGENTS_STARTED,
-    noted: false,
-    rise: CHANGE_TONE.NEUTRAL,
+    moreIsBetter: false,
     ofActivity: true,
     pick: (figures) => figures.activity?.agentsStarted,
     format: shownCount,
     formatMove: relativeMove,
   },
   {
-    key: "merged",
     label: WORDS.PULL_REQUESTS_MERGED,
-    noted: false,
-    rise: CHANGE_TONE.POSITIVE,
+    moreIsBetter: true,
     ofActivity: true,
     pick: (figures) => figures.activity?.pullRequestsMerged,
     format: shownCount,
     formatMove: relativeMove,
   },
   {
-    key: "sandbox-hours",
     label: WORDS.SANDBOX_HOURS,
-    title: WORDS.SANDBOX_HOURS_HINT,
-    noted: false,
-    rise: CHANGE_TONE.NEUTRAL,
+    hint: WORDS.SANDBOX_HOURS_HINT,
+    moreIsBetter: false,
     ofActivity: false,
     pick: (figures) => figures.sandboxMinutes,
     format: (amount) => formatSandboxHours(amount ?? undefined),
@@ -279,26 +262,42 @@ const OVERVIEW_METRICS: readonly OverviewMetric[] = [
   },
 ];
 
-function deltaTone(rise: ChangeTone, direction: TrendDirection): ChangeTone {
-  if (rise === CHANGE_TONE.NEUTRAL || direction === TREND_DIRECTION.FLAT) {
-    return CHANGE_TONE.NEUTRAL;
+function changeWords(
+  { format, formatMove }: OverviewMetric,
+  recent: number | null | undefined,
+  prior: number | null | undefined,
+): string {
+  const value = format(recent ?? null);
+
+  if (recent === undefined || recent === null || prior === undefined || prior === null) {
+    return value;
   }
 
-  return direction === TREND_DIRECTION.UP ? CHANGE_TONE.POSITIVE : CHANGE_TONE.NEGATIVE;
-}
-
-function metricDelta(metric: OverviewMetric, recent: number, prior: number): MetricDelta {
   const direction = trendDirection({ recent, prior });
 
-  return {
-    amount: metric.formatMove(recent, prior),
-    direction,
-    tone: deltaTone(metric.rise, direction),
-  };
+  if (direction === TREND_DIRECTION.FLAT) return `Flat at ${value}`;
+
+  const move = formatMove(recent, prior);
+  const way = direction === TREND_DIRECTION.UP ? "Up" : "Down";
+
+  return `${way}${move === undefined ? "" : ` ${move}`} to ${value} from ${format(prior)}`;
 }
 
-function metricChange(metric: OverviewMetric, overview: Overview): MetricChange {
-  const { key, label, title, pick, format } = metric;
+function changeTone(
+  { moreIsBetter }: OverviewMetric,
+  recent: number | null | undefined,
+  prior: number | null | undefined,
+): MetricChange["tone"] {
+  if (!moreIsBetter || recent == null || prior == null || recent === prior) return "neutral";
+
+  return recent > prior ? "good" : "bad";
+}
+
+function metricChange(metric: OverviewMetric, overview: Overview | undefined): MetricChange {
+  const { label, hint, pick } = metric;
+
+  if (overview === undefined) return { label, hint, change: undefined };
+
   const { shown, prior: before, providerFiltered, retryActivity } = overview;
   const recent = pick(shown);
   const prior = before.figures === undefined ? undefined : pick(before.figures);
@@ -315,17 +314,17 @@ function metricChange(metric: OverviewMetric, overview: Overview): MetricChange 
   ].filter((note) => note !== undefined);
 
   return {
-    key,
     label,
-    title,
-    value: format(recent ?? null),
-    prior: recent === undefined || prior === undefined ? undefined : format(prior),
-    delta:
-      recent === undefined || recent === null || prior === undefined || prior === null
-        ? undefined
-        : metricDelta(metric, recent, prior),
-    note: notes.length === 0 ? undefined : notes.join(" · "),
-    onRetry: metric.ofActivity ? retryActivity : undefined,
+    hint,
+    change: [
+      changeWords(metric, recent, prior),
+      ...(notes.length === 0 ? [] : [notes.join(" · ")]),
+    ].join("\n"),
+    tone: changeTone(metric, recent, prior),
+    action:
+      metric.ofActivity && retryActivity !== undefined ? (
+        <RetryButton name={label} onRetry={retryActivity} />
+      ) : undefined,
   };
 }
 
@@ -344,19 +343,15 @@ function OverviewSummary({
   range: DayRange;
   overview: Overview | undefined;
 }): React.JSX.Element {
-  if (overview === undefined) {
-    return (
-      <ChangeSummarySkeleton
-        comparison={WORDS.against(rangeLength(range))}
-        metrics={OVERVIEW_METRICS}
-      />
-    );
-  }
-
   return (
     <ReplayPrivate>
       <ChangeSummary
-        comparison={comparisonWords(overview.prior)}
+        className="max-w-none"
+        period={
+          overview === undefined
+            ? WORDS.against(rangeLength(range))
+            : comparisonWords(overview.prior)
+        }
         changes={OVERVIEW_METRICS.map((metric) => metricChange(metric, overview))}
       />
     </ReplayPrivate>
