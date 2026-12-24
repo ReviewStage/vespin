@@ -1,37 +1,19 @@
-import { execFileSync } from "node:child_process";
-import { env } from "node:process";
-
 import { Schema } from "effect";
 
 import { type Baseline, BaselineSchema } from "../shared/baseline.ts";
 import { OVERLAY_BASELINE } from "../shared/overlay-guard.ts";
+import { baseCommit, fileAt } from "./base-file.ts";
 import type { RepositoryGuard } from "./guard.ts";
 
 const BASELINE_PATH = "tools/oxlint/vespin/overlay-baseline.json";
 
 function baseBaseline(root: string): Baseline | undefined {
-  const base = env.OVERLAY_BASELINE_BASE;
+  const base = baseCommit("OVERLAY_BASELINE_BASE", root);
+  const before = base === undefined ? undefined : fileAt(root, base, BASELINE_PATH);
 
-  if (base === undefined || base === "") return undefined;
+  if (before === undefined) return undefined;
 
-  const git = (args: readonly string[]) =>
-    execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: "pipe" });
-
-  try {
-    git(["rev-parse", "--verify", "--quiet", `${base}^{commit}`]);
-  } catch {
-    throw new Error(`OVERLAY_BASELINE_BASE names ${base}, which is no commit this checkout holds`);
-  }
-
-  const object = `${base}:${BASELINE_PATH}`;
-
-  try {
-    git(["cat-file", "-e", object]);
-  } catch {
-    return undefined;
-  }
-
-  return Schema.decodeUnknownSync(Schema.fromJsonString(BaselineSchema))(git(["show", object]));
+  return Schema.decodeUnknownSync(Schema.fromJsonString(BaselineSchema))(before);
 }
 
 async function grownProblems(root: string): Promise<readonly string[]> {
