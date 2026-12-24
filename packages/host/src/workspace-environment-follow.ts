@@ -1,9 +1,10 @@
 import { refusedFacts } from "@repo/features/failure-facts";
+import { orderedLiveRows } from "@repo/features/live-read";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   WORKSPACE_ENVIRONMENT_READ,
   type WorkspaceEnvironmentLiveAnswer,
-  workspaceVariablesOfLive,
+  workspaceVariablesOf,
 } from "@repo/features/workspace-environment-live";
 import type {
   WorkspaceEnvironmentAnswer,
@@ -202,7 +203,12 @@ function followEnvironment(
           first,
           WORKSPACE_ENVIRONMENT_READ.rows,
           (rows, _standing, read) =>
-            row.answer(workspaceVariablesOfLive(rows.variables, read.configs)),
+            row.answer(
+              workspaceVariablesOf(
+                orderedLiveRows(WORKSPACE_ENVIRONMENT_READ.parts.variables, rows.variables),
+                read.configs,
+              ),
+            ),
         ).pipe(
           Effect.as(false),
           Effect.catch((broken) => Effect.succeed(broken.reason === LIVE_GONE)),

@@ -167,12 +167,12 @@ import { INBOX_ITEMS_READ, INBOX_THREAD_READ, TASK_INBOX_READ } from "@repo/feat
 import { INBOX_ASK, INBOX_BOUNDS, INBOX_STATUS } from "@repo/features/inbox-wire";
 import {
   INSTALLED_SKILLS_READ,
-  installedSkillsOfLiveRows,
+  installedSkillSummaryOf,
 } from "@repo/features/installed-skill-live";
 import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
 import { INTEGRATION_STATUSES_READ, integrationLiveRowsOf } from "@repo/features/integration-live";
 import { INTEGRATION_PROVIDER, INTEGRATION_STATUS } from "@repo/features/integration-wire";
-import type { AnyLiveRead } from "@repo/features/live-read";
+import { type AnyLiveRead, orderedLiveParts, orderedLiveRows } from "@repo/features/live-read";
 import {
   INBOX_RECENT,
   INBOX_THREADS,
@@ -196,7 +196,7 @@ import {
   MANAGER_CHAT_READ,
 } from "@repo/features/manager-chat-live";
 import { MANAGER_CHAT_PINS_SHOWN } from "@repo/features/manager-threads-live";
-import { memoriesOfLiveRows, WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
+import { memorySummaryOf, WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
 import {
   MANAGER_CHAT_PIN_ROWS_READ,
   MANAGER_THREAD_ROWS_READ,
@@ -234,7 +234,7 @@ import { VIEW_CHOICES_READ } from "@repo/features/view-choice-live";
 import { VIEW_CHOICE_KEY, type ViewChoiceKey } from "@repo/features/view-choice-wire";
 import {
   WORKSPACE_ENVIRONMENT_READ,
-  workspaceVariablesOfLive,
+  workspaceVariablesOf,
 } from "@repo/features/workspace-environment-live";
 import {
   WORKSPACE_INTEGRATIONS_READ,
@@ -244,7 +244,7 @@ import {
   WORKSPACE_INVITATIONS_READ,
   WORKSPACE_MEMBERS_READ,
   WORKSPACES_READ,
-  workspacesOfLiveRows,
+  workspacesOf,
 } from "@repo/features/workspace-live";
 import { WORKSPACE_SANDBOX_MOVED_READ } from "@repo/features/workspace-sandbox-moved-live";
 import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
@@ -2133,8 +2133,8 @@ it.layer(getTestDB())("the account's workspaces' live read", (it) => {
               experiments: queries.experiments.rows,
             });
 
-            return workspacesOfLiveRows(rows).flatMap(({ id, invitedBy }) =>
-              invitedBy === undefined ? [] : [{ id, invitedBy }],
+            return workspacesOf(orderedLiveParts(WORKSPACES_READ, rows)).flatMap(
+              ({ id, invitedBy }) => (invitedBy === undefined ? [] : [{ id, invitedBy }]),
             );
           });
 
@@ -2557,11 +2557,9 @@ it.layer(getTestDB())("a workspace's memories' live read", (it) => {
               memories: answer.queries.memories.rows,
             });
 
-            return memoriesOfLiveRows(memories).map((memory) => [
-              memory.text,
-              memory.keptBy?.name,
-              memory.forgettable,
-            ]);
+            return orderedLiveRows(WORKSPACE_MEMORIES_READ.parts.memories, memories)
+              .map(memorySummaryOf)
+              .map((memory) => [memory.text, memory.keptBy?.name, memory.forgettable]);
           });
 
         assert.deepEqual(yield* read(keeper, workspaceId), [
@@ -2751,11 +2749,9 @@ it.layer(getTestDB())("the installed skills' live read", (it) => {
               skills: answer.queries.skills.rows,
             });
 
-            return installedSkillsOfLiveRows(skills).map((skill) => [
-              skill.name,
-              skill.scope,
-              skill.manageable,
-            ]);
+            return orderedLiveRows(INSTALLED_SKILLS_READ.parts.skills, skills)
+              .map(installedSkillSummaryOf)
+              .map((skill) => [skill.name, skill.scope, skill.manageable]);
           });
 
         const shared = ["release-notes", INSTALLED_SKILL_SCOPE.WORKSPACE] as const;
@@ -2873,14 +2869,15 @@ it.layer(getTestDB())("a workspace's environment variables' live read", (it) => 
         });
 
         assert.deepEqual(
-          workspaceVariablesOfLive(rows.variables, answer.configs).map(
-            ({ name, secret, value, createdBy }) => ({
-              name,
-              secret,
-              value,
-              by: createdBy?.userId,
-            }),
-          ),
+          workspaceVariablesOf(
+            orderedLiveRows(WORKSPACE_ENVIRONMENT_READ.parts.variables, rows.variables),
+            answer.configs,
+          ).map(({ name, secret, value, createdBy }) => ({
+            name,
+            secret,
+            value,
+            by: createdBy?.userId,
+          })),
           [
             { name: "API_TOKEN", secret: true, value: undefined, by: owner },
             { name: "REGION", secret: false, value: "us-east-1", by: owner },

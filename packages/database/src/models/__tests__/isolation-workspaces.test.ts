@@ -165,7 +165,7 @@ import {
   WorkspaceSlugTaken,
   workspaceIdOfSlug,
 } from "../workspace-slug-store.js";
-import { claimSoleWorkspace, listWorkspaces, workspacesWithTasks } from "../workspace-store.js";
+import { claimSoleWorkspace, workspaceOf, workspacesWithTasks } from "../workspace-store.js";
 import {
   addWorkspaceTokenRepositories,
   listWorkspaceTokenRepositories,
@@ -191,14 +191,10 @@ it.layer(getTestDB())(
 
               yield* claimSoleWorkspace(grace, shared);
 
-              const roles = (yield* listWorkspaces(grace)).map(({ id, role }) => ({ id, role }));
-              assert.deepEqual(
-                roles.toSorted((a, b) => a.id.localeCompare(b.id)),
-                [
-                  { id: shared, role: WORKSPACE_ROLE.MEMBER },
-                  { id: alone, role: WORKSPACE_ROLE.MEMBER },
-                ].toSorted((a, b) => a.id.localeCompare(b.id)),
-              );
+              for (const id of [shared, alone]) {
+                const read = Option.getOrThrow(yield* workspaceOf(grace, id));
+                assert.equal(read.role, WORKSPACE_ROLE.MEMBER);
+              }
             }),
         );
       });
@@ -233,29 +229,23 @@ it.layer(getTestDB())(
               yield* leaveWorkspace(rejoined, linus);
 
               const invitedBy = (userId: string) =>
-                Effect.map(listWorkspaces(userId), (workspaces) =>
-                  workspaces
-                    .map(({ id, invitedBy }) => ({ id, invitedBy }))
-                    .toSorted((a, b) => a.id.localeCompare(b.id)),
+                Effect.forEach([acme, own, left, rejoined], (id) =>
+                  Effect.map(
+                    workspaceOf(userId, id),
+                    Option.map((read) => read.invitedBy?.name),
+                  ),
                 );
 
-              assert.deepEqual(
-                yield* invitedBy(grace),
-                [
-                  { id: acme, invitedBy: { name: "Ada" } },
-                  { id: own, invitedBy: undefined },
-                  { id: left, invitedBy: undefined },
-                  { id: rejoined, invitedBy: undefined },
-                ].toSorted((a, b) => a.id.localeCompare(b.id)),
-              );
-              assert.deepEqual(yield* invitedBy(alan), [{ id: acme, invitedBy: undefined }]);
-              assert.deepEqual(
-                yield* invitedBy(ada),
-                [
-                  { id: acme, invitedBy: undefined },
-                  { id: rejoined, invitedBy: undefined },
-                ].toSorted((a, b) => a.id.localeCompare(b.id)),
-              );
+              const [unnamed, unread] = [Option.some(undefined), Option.none()];
+
+              assert.deepEqual(yield* invitedBy(grace), [
+                Option.some("Ada"),
+                unnamed,
+                unnamed,
+                unnamed,
+              ]);
+              assert.deepEqual(yield* invitedBy(alan), [unnamed, unread, unread, unread]);
+              assert.deepEqual(yield* invitedBy(ada), [unnamed, unread, unread, unnamed]);
             }),
         );
       });
@@ -275,21 +265,23 @@ it.layer(getTestDB())(
               const other = yield* openWorkspace(outsider);
               const at = new Date(1_000);
 
-              const requestedAt = (userId: string) =>
-                Effect.map(listWorkspaces(userId), (workspaces) =>
-                  workspaces.map((one) => [one.id, one.githubApprovalRequestedAt]),
+              const requestedAt = (userId: string, id: string) =>
+                Effect.map(
+                  workspaceOf(userId, id),
+                  Option.map((read) => read.githubApprovalRequestedAt),
                 );
 
               assert.equal(yield* recordGitHubApprovalRequest(outsider, acme, at), false);
               assert.equal(yield* recordGitHubApprovalRequest(grace, acme, at), false);
-              assert.deepEqual(yield* requestedAt(ada), [[acme, undefined]]);
+              assert.deepEqual(yield* requestedAt(ada, acme), Option.some(undefined));
 
               assert.equal(yield* recordGitHubApprovalRequest(ada, acme, at), true);
               yield* clearGitHubApprovalRequest(other);
 
-              assert.deepEqual(yield* requestedAt(ada), [[acme, 1_000]]);
-              assert.deepEqual(yield* requestedAt(grace), [[acme, 1_000]]);
-              assert.deepEqual(yield* requestedAt(outsider), [[other, undefined]]);
+              assert.deepEqual(yield* requestedAt(ada, acme), Option.some(1_000));
+              assert.deepEqual(yield* requestedAt(grace, acme), Option.some(1_000));
+              assert.deepEqual(yield* requestedAt(outsider, acme), Option.none());
+              assert.deepEqual(yield* requestedAt(outsider, other), Option.some(undefined));
             }),
         );
       });
@@ -571,8 +563,8 @@ it.layer(getTestDB())(
 
             yield* setWorkspaceSlug(acme, "acme");
             yield* setWorkspaceSlug(acme, "acme-labs");
-            const listed = yield* listWorkspaces(ada);
-            const outsiders = yield* listWorkspaces(bob);
+            const listed = Option.getOrThrow(yield* workspaceOf(ada, acme));
+            const outsiders = yield* workspaceOf(bob, acme);
 
             const named = {
               byOld: yield* workspaceIdOfSlug(ada, "ACME"),
@@ -585,13 +577,10 @@ it.layer(getTestDB())(
             yield* setWorkspaceSlug(acme, "acme");
 
             assert.deepEqual(
-              listed.map(({ slug, formerSlugs }) => ({ slug, formerSlugs })),
-              [{ slug: "acme-labs", formerSlugs: ["acme", first].toSorted() }],
+              { slug: listed.slug, formerSlugs: listed.formerSlugs },
+              { slug: "acme-labs", formerSlugs: ["acme", first].toSorted() },
             );
-            assert.deepEqual(
-              outsiders.map(({ formerSlugs }) => formerSlugs),
-              [undefined],
-            );
+            assert.deepEqual(outsiders, Option.none());
             assert.deepEqual(named, {
               byOld: Option.some(acme),
               byCurrent: Option.some(acme),

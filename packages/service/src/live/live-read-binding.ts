@@ -150,7 +150,7 @@ export function liveRowsStatement<
   );
 }
 
-type BesideOf<Read extends AnyLiveRead> = Schema.Struct<Read["beside"]>["Type"];
+export type BesideOf<Read extends AnyLiveRead> = Schema.Struct<Read["beside"]>["Type"];
 
 export type PartOf<Read extends AnyLiveRead> = keyof Read["parts"] & string;
 
@@ -163,7 +163,7 @@ interface LiveReadRequest<Read extends AnyLiveRead> {
   readonly params: LiveReadParams<Read>;
 }
 
-type ServedParams<Read extends AnyLiveRead> = Readonly<{
+export type ServedParams<Read extends AnyLiveRead> = Readonly<{
   [Key in keyof Read["params"] & string as Read["params"][Key] extends typeof LIVE_PARAM.SERVED
     ? Key
     : never]: string;
@@ -261,7 +261,7 @@ interface ScopedPageBinding<Read extends AnyLiveRead, Reached>
   statements(params: LiveReadParams<Read>, page: LivePage, reached: Reached): PartStatements<Read>;
 }
 
-interface ScopedDeltaBinding<Read extends AnyLiveRead, Reached>
+export interface ScopedDeltaBinding<Read extends AnyLiveRead, Reached>
   extends Omit<LiveDeltaBinding<Read>, "whole" | "lost" | "withheld" | "statements" | "page"> {
   readonly whole?: readonly SyncTable[];
   withheld?(
@@ -528,6 +528,11 @@ export function bindLiveRead<
   Read extends AnyLiveRead & { readonly name: LiveReadName },
   Topics extends LiveTopics,
 >(read: Read, binding: LiveReadBinding<Read, Topics>): BoundLiveRead<Read, Topics>;
+export function bindLiveRead<
+  Read extends AnyLiveRead & { readonly name: LiveReadName },
+  Topics extends LiveTopics,
+  Reached,
+>(read: Read, binding: ScopedLiveReadBinding<Read, Topics, Reached>): BoundLiveRead<Read, Topics>;
 export function bindLiveRead<
   Read extends AnyLiveRead & { readonly name: LiveReadName },
   Topics extends LiveTopics,

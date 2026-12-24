@@ -1,5 +1,4 @@
 import type { Agent } from "@repo/database/models/agent-store";
-import { listWorkspaces } from "@repo/database/models/workspace-store";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentBrowserTab } from "@repo/features/agent-browser-tab-wire";
 import { AGENT_QUEUE_BOUNDS, QUEUE_DELIVERY } from "@repo/features/agent-queue-wire";
@@ -94,6 +93,7 @@ import { agentWorkspace } from "../github/workspace-repository.js";
 import { afterResponse } from "../http/after-response.js";
 import type { HostedRefusal } from "../http/http-effect.js";
 import { logStoreFailureAmong } from "../http/store-failure.js";
+import { listWorkspaces } from "../live/reads/workspaces.js";
 import { postMemberChatReplyToSlack } from "../slack/slack-chat-mirror.js";
 import { settledTaskRefusal } from "../tasks/task-finish.js";
 import { readAcrossWorkspaces } from "./across-workspaces.js";

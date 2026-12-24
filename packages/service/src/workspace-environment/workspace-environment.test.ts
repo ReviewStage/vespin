@@ -8,12 +8,12 @@ import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { Effect, Redacted, Result } from "effect";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import { AGENT_KEY_RING } from "../testing/agent-credentials.js";
+import { workspaceConfigValues } from "./workspace-config-values.js";
 import {
   deleteWorkspaceVariable,
   listWorkspaceEnvironment,
   putWorkspaceVariable,
   saveWorkspaceVariables,
-  workspaceConfigValues,
 } from "./workspace-environment.js";
 
 const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));

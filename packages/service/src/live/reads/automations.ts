@@ -216,6 +216,7 @@ function runAgentColumns(userId: string, latest: ReturnType<typeof runTurnOf>) {
 
 export const automationsServed = serve(
   hostedOperations["automations.list"],
+  AUTOMATIONS_READ,
   (db, { userId, input: { workspaceId, taskId } }) => {
     const lastRun = queryBuilder
       .select({
@@ -296,7 +297,6 @@ export const automationsServed = serve(
     });
   },
   {
-    read: AUTOMATIONS_READ,
     scope: { of: LIVE_SCOPE.AUTOMATIONS },
     reads: AUTOMATION_READS,
     look: QUIET_LOOK,

@@ -3,22 +3,31 @@ import { Viewer } from "@repo/wire";
 import { and, eq, exists, isNull, or, type SQL } from "drizzle-orm";
 import type { PgUpdateSetSource, SelectedFields } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
+import { formerOf } from "../models/former-members.js";
+import { SERVED_EXPERIMENT_ROWS } from "../models/workspace-experiment-store.js";
 import { agentTable } from "../schemas/agent.js";
-import { organization } from "../schemas/auth.js";
+import { invitation, member, organization, user } from "../schemas/auth.js";
 import { automation } from "../schemas/automation.js";
+import { composerDraft } from "../schemas/composer-draft.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
 import { deviceAgentRequest } from "../schemas/device-agent.js";
+import { githubInstallation } from "../schemas/github-installation.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
+import { installedSkill } from "../schemas/installed-skill.js";
+import { laterItem } from "../schemas/later-item.js";
+import { memory } from "../schemas/memory.js";
 import { conversations, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
+import { workspaceEnvironmentVariable } from "../schemas/workspace-environment-variable.js";
 import { Database, type DatabaseClient, queryBuilder } from "./query.js";
 import {
   agentScope,
   automationScope,
   deviceRequestScope,
   itemScope,
+  selfScope,
   taskScope,
   workspaceScope,
 } from "./scope.js";
@@ -179,6 +188,79 @@ export function scopedQueries(viewer: Viewer) {
         .select(fields)
         .from(automation)
         .where(and(automationScope(viewer), where)),
+    selectMemberships: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      queryBuilder
+        .select(fields)
+        .from(member)
+        .where(and(selfScope(viewer, member.userId), where)),
+    selectMembers: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      queryBuilder
+        .select(fields)
+        .from(member)
+        .where(and(workspaceScope(viewer, member.organizationId), where)),
+    selectFormerMembers: <F extends SelectedFields>(
+      fields: F,
+      organizationId: string,
+      where?: SQL,
+    ) =>
+      queryBuilder
+        .select(fields)
+        .from(user)
+        .where(and(formerOf(organizationId), workspaceScope(viewer, organizationId), where)),
+    selectInvitations: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      queryBuilder
+        .select(fields)
+        .from(invitation)
+        .where(and(workspaceScope(viewer, invitation.organizationId), where)),
+    selectGitHubInstallations: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      queryBuilder
+        .select(fields)
+        .from(githubInstallation)
+        .where(and(workspaceScope(viewer, githubInstallation.organizationId), where)),
+    selectWorkspaceExperiments: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      queryBuilder
+        .select(fields)
+        .from(SERVED_EXPERIMENT_ROWS)
+        .where(and(workspaceScope(viewer, SERVED_EXPERIMENT_ROWS.organizationId), where)),
+    selectWorkspaceVariables: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      queryBuilder
+        .select(fields)
+        .from(workspaceEnvironmentVariable)
+        .where(and(workspaceScope(viewer, workspaceEnvironmentVariable.organizationId), where)),
+    selectMemories: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      queryBuilder
+        .select(fields)
+        .from(memory)
+        .where(and(workspaceScope(viewer, memory.organizationId), where)),
+    selectInstalledSkills: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      queryBuilder
+        .select(fields)
+        .from(installedSkill)
+        .where(
+          and(
+            or(
+              selfScope(viewer, installedSkill.ownerUserId),
+              workspaceScope(viewer, installedSkill.organizationId),
+            ),
+            where,
+          ),
+        ),
+    selectComposerDrafts: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      queryBuilder
+        .select(fields)
+        .from(composerDraft)
+        .where(
+          and(
+            selfScope(viewer, composerDraft.userId),
+            workspaceScope(viewer, composerDraft.organizationId),
+            where,
+          ),
+        ),
+    selectLaterItems: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      queryBuilder
+        .select(fields)
+        .from(laterItem)
+        .where(and(selfScope(viewer, laterItem.userId), where)),
   };
 }
 

@@ -11,11 +11,11 @@ import {
   openWorkspace,
   WORKSPACE_ROLE,
 } from "@repo/database/testing";
-import { WORKSPACE_MEMBERS_READ, workspaceMembersOfLiveRows } from "@repo/features/workspace-live";
+import { orderedLiveParts } from "@repo/features/live-read";
+import { WORKSPACE_MEMBERS_READ, workspacePeopleOf } from "@repo/features/workspace-live";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { workspaceMembersRead } from "../live/reads/workspace-members.js";
-import { listFormerMembers, listMembers } from "./workspace-members.js";
+import { workspaceMembersRead, workspaceMembersServed } from "../live/reads/workspace-members.js";
 
 const openUser = (name: string, image: string | null = null) =>
   Effect.gen(function* () {
@@ -40,8 +40,11 @@ const livePeopleOf = (readerId: string, organizationId: string) =>
       former: sql.unsafe(statements.former.sql, [...statements.former.params]),
     });
 
-    return workspaceMembersOfLiveRows(
-      yield* Schema.decodeUnknownEffect(WORKSPACE_MEMBERS_READ.rows)(rows),
+    return workspacePeopleOf(
+      orderedLiveParts(
+        WORKSPACE_MEMBERS_READ,
+        yield* Schema.decodeUnknownEffect(WORKSPACE_MEMBERS_READ.rows)(rows),
+      ),
     );
   });
 
@@ -63,24 +66,30 @@ it.layer(getTestDB())("a workspace's people, live", (it) => {
         yield* createTask(leaver, { organizationId: workspaceId, name: "Left behind" });
         yield* leaveWorkspace(workspaceId, leaver);
 
-        const members = yield* listMembers(workspaceId);
-        const former = yield* listFormerMembers(workspaceId);
+        const heldBy = (userId: string) =>
+          workspaceMembersServed.read({ userId, input: { workspaceId } });
+
+        const held = yield* heldBy(owner);
         assert.deepEqual(
-          members.map((one) => one.role),
+          held.members.map((one) => one.role),
           [WORKSPACE_ROLE.OWNER, WORKSPACE_ROLE.ADMIN, WORKSPACE_ROLE.MEMBER],
         );
         assert.deepEqual(
-          former.map((one) => one.userId),
+          held.former?.map((one) => one.userId),
           [leaver],
         );
 
         for (const reader of [owner, admin, teammate]) {
-          assert.deepEqual(yield* livePeopleOf(reader, workspaceId), { members, former });
+          assert.deepEqual(yield* livePeopleOf(reader, workspaceId), held);
+          assert.deepEqual(yield* heldBy(reader), held);
         }
 
         const nobody = { members: [] };
-        assert.deepEqual(yield* livePeopleOf(outsider, workspaceId), nobody);
-        assert.deepEqual(yield* livePeopleOf(leaver, workspaceId), nobody);
+
+        for (const reader of [outsider, leaver]) {
+          assert.deepEqual(yield* livePeopleOf(reader, workspaceId), nobody);
+          assert.deepEqual(yield* heldBy(reader), nobody);
+        }
       }),
   );
 });

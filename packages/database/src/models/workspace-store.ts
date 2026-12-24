@@ -92,9 +92,9 @@ export type WorkspaceStoreEffect<A, E = never> = Effect.Effect<
 
 const OrganizationIdSchema = Schema.Struct({ organizationId: Schema.String });
 
-type InstallationRow = RowOf<typeof findAllInstallations>;
+type InstallationRow = RowOf<typeof findInstallations>;
 
-type ExperimentRow = RowOf<typeof findAllExperiments>;
+type ExperimentRow = RowOf<typeof findExperiments>;
 
 const findPersonalWorkspace = SqlSchema.findOneOption({
   Request: Schema.String,
@@ -371,7 +371,7 @@ const findWorkspaceFace = SqlSchema.findOneOption({
     ),
 });
 
-function workspaceRows(db: DatabaseClient, userId: string, organizationId?: string) {
+function workspaceRows(db: DatabaseClient, userId: string, organizationId: string) {
   return db
     .select({
       id: organization.id,
@@ -406,7 +406,7 @@ function workspaceRows(db: DatabaseClient, userId: string, organizationId?: stri
     .orderBy(asc(WORKSPACE_NAME), asc(organization.id));
 }
 
-function installationRows(db: DatabaseClient, userId: string, organizationId?: string) {
+function installationRows(db: DatabaseClient, userId: string, organizationId: string) {
   return db
     .select({
       organizationId: githubInstallation.organizationId,
@@ -428,18 +428,13 @@ function installationRows(db: DatabaseClient, userId: string, organizationId?: s
     .orderBy(asc(githubInstallation.createdAt), asc(githubInstallation.installationId));
 }
 
-const findAllInstallations = findRows({
-  Request: Schema.String,
-  execute: (userId) => Database.use((db) => installationRows(db, userId)),
-});
-
 const findInstallations = findRows({
   Request: Schema.Struct({ userId: Schema.String, organizationId: Schema.String }),
   execute: ({ userId, organizationId }) =>
     Database.use((db) => installationRows(db, userId, organizationId)),
 });
 
-function experimentRows(db: DatabaseClient, userId: string, organizationId?: string) {
+function experimentRows(db: DatabaseClient, userId: string, organizationId: string) {
   return db
     .select({
       organizationId: SERVED_EXPERIMENT_ROWS.organizationId,
@@ -463,31 +458,11 @@ function experimentRows(db: DatabaseClient, userId: string, organizationId?: str
     .orderBy(asc(SERVED_EXPERIMENT_ROWS.experiment));
 }
 
-const findAllExperiments = findRows({
-  Request: Schema.String,
-  execute: (userId) => Database.use((db) => experimentRows(db, userId)),
-});
-
 const findExperiments = findRows({
   Request: Schema.Struct({ userId: Schema.String, organizationId: Schema.String }),
   execute: ({ userId, organizationId }) =>
     Database.use((db) => experimentRows(db, userId, organizationId)),
 });
-
-function byWorkspace<Row extends { readonly organizationId: string }>(
-  rows: readonly Row[],
-): ReadonlyMap<string, readonly Row[]> {
-  const grouped = new Map<string, Row[]>();
-
-  for (const row of rows) {
-    const listed = grouped.get(row.organizationId);
-
-    if (listed === undefined) grouped.set(row.organizationId, [row]);
-    else listed.push(row);
-  }
-
-  return grouped;
-}
 
 function experimentOfRow(row: ExperimentRow): NonNullable<Workspace["experiments"]>[number] {
   return {
@@ -500,11 +475,6 @@ function experimentOfRow(row: ExperimentRow): NonNullable<Workspace["experiments
     changedAt: row.changedAt.getTime(),
   };
 }
-
-const findWorkspaces = findRows({
-  Request: Schema.String,
-  execute: (userId) => Database.use((db) => workspaceRows(db, userId)),
-});
 
 const findWorkspace = findRowOption({
   Request: Schema.Struct({ userId: Schema.String, organizationId: Schema.String }),
@@ -536,7 +506,7 @@ function markOf(
 }
 
 function faceOfRow(
-  row: RowOf<typeof findWorkspaces>,
+  row: RowOf<typeof findWorkspace>,
   installations: readonly InstallationRow[],
 ): WorkspaceMark {
   return markOf(
@@ -547,7 +517,7 @@ function faceOfRow(
 }
 
 function workspaceOfRow(
-  row: RowOf<typeof findWorkspaces>,
+  row: RowOf<typeof findWorkspace>,
   installations: readonly InstallationRow[],
   experiments: readonly ExperimentRow[],
 ): Workspace {
@@ -973,21 +943,6 @@ export function workspaceAgentConversations(
   organizationId: string,
 ): WorkspaceStoreEffect<readonly WorkspaceAgentConversation[]> {
   return findWorkspaceAgentConversations(organizationId);
-}
-
-export function listWorkspaces(userId: string): WorkspaceStoreEffect<readonly Workspace[]> {
-  return Effect.gen(function* () {
-    const rows = yield* findWorkspaces(userId);
-    const installations = byWorkspace(yield* findAllInstallations(userId));
-    const experiments = byWorkspace(yield* findAllExperiments(userId));
-
-    return [
-      ...rows.filter((row) => row.personalOf !== null),
-      ...rows.filter((row) => row.personalOf === null),
-    ].map((row) =>
-      workspaceOfRow(row, installations.get(row.id) ?? [], experiments.get(row.id) ?? []),
-    );
-  });
 }
 
 const LOGO_BYTES = sql`decode(replace(${organization.logo}, ${"\\"}, ${"\\\\"}), 'escape')`;

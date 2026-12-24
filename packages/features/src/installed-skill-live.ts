@@ -13,7 +13,6 @@ import {
   liveRead,
   liveRows,
   ORDER,
-  orderedLiveRows,
 } from "./live-read.js";
 import { LIVE_READ, LIVE_USER_QUERY } from "./live-wire.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
@@ -55,13 +54,9 @@ export type InstalledSkillsLiveAnswer = LiveReadAnswer<typeof INSTALLED_SKILLS_R
 
 export type InstalledSkillLiveRow = LiveRowOf<typeof INSTALLED_SKILLS_READ.parts.skills>;
 
-export function installedSkillsOfLiveRows(
-  rows: readonly InstalledSkillLiveRow[],
-): readonly InstalledSkillSummary[] {
-  return orderedLiveRows(INSTALLED_SKILLS_READ.parts.skills, rows).map(
-    ({ workspaceId, ...row }) => ({
-      ...row,
-      ...(workspaceId === null ? undefined : { workspaceId }),
-    }),
-  );
+export function installedSkillSummaryOf({
+  workspaceId,
+  ...row
+}: InstalledSkillLiveRow): InstalledSkillSummary {
+  return { ...row, ...(workspaceId === null ? undefined : { workspaceId }) };
 }
