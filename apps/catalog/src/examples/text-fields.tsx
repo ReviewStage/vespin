@@ -3,6 +3,7 @@ import {
   ENTER_KEY_HINT,
   FormField,
   GAP,
+  NumberField,
   SettingsRow,
   Stack,
   TEXT_AREA_GROW_LIMIT,
@@ -11,10 +12,8 @@ import {
   TEXT_FIELD_AUTO_COMPLETE,
   TEXT_FIELD_FONT,
   TEXT_FIELD_GROUND,
-  TEXT_FIELD_INPUT_MODE,
   TEXT_FIELD_SIZE,
   TEXT_FIELD_TYPE,
-  TEXT_FIELD_WIDTH,
   TEXT_TONE,
   Text,
   TextArea,
@@ -51,16 +50,16 @@ function NumberHeld(): React.JSX.Element {
 }
 
 function PercentHeld(): React.JSX.Element {
-  const [percent, setPercent] = useState("80");
+  const [percent, setPercent] = useState<number | undefined>(80);
 
   return (
     <FormField label="Stop at">
       {(field) => (
-        <TextField
+        <NumberField
           field={field}
-          inputMode={TEXT_FIELD_INPUT_MODE.NUMERIC}
-          suffix="%"
-          width={TEXT_FIELD_WIDTH.NUMBER}
+          min={1}
+          max={100}
+          unit="%"
           value={percent}
           onChange={setPercent}
         />

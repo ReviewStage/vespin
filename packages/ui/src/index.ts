@@ -326,6 +326,8 @@ export * from "./components/new-above/new-above.js";
 
 export * from "./components/note-line/note-line.js";
 
+export * from "./components/number-field/number-field.js";
+
 export * from "./components/one-line/one-line.js";
 
 export * from "./components/option-media/option-media.js";

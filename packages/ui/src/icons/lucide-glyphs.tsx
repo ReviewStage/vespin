@@ -283,6 +283,8 @@ export const ArrowUpRightIcon = lucideGlyph(
 
 export const PlusIcon = lucideGlyph(Plus, "icon-button-glyph");
 
+export const MinusIcon = lucideGlyph(Minus, "icon-button-glyph");
+
 export const MemoryIcon = lucideGlyph(Lightbulb, "icon-button-glyph");
 
 export const ChevronDownIcon = lucideGlyph(ChevronDown, "settings-chevron");

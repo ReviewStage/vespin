@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { act, createElement, type ReactElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, test } from "vitest";
 import { inputProblem } from "../../reported-failure.js";
 import { FormField } from "../form-field/form-field.js";
 import { SettingsRow } from "../settings-row/settings-row.js";
@@ -12,7 +12,6 @@ import {
   TEXT_AREA_SUBMIT,
   TEXT_FIELD_AUTO_COMPLETE,
   TEXT_FIELD_TYPE,
-  TEXT_FIELD_WIDTH,
   TextArea,
   type TextAreaSubmit,
   TextField,
@@ -516,28 +515,4 @@ test("a text area names its return key's label to an on-screen keyboard", () => 
   );
 
   assert.equal(page.querySelector("textarea")?.getAttribute("enterkeyhint"), "send");
-});
-
-test("a field with a unit shows it beside the value, and leaves it out of the value and the field's name", () => {
-  const changes: string[] = [];
-
-  const page = render(
-    createElement(TextField, {
-      label: "Stop at",
-      suffix: "%",
-      width: TEXT_FIELD_WIDTH.NUMBER,
-      value: "80",
-      onChange: (value: string) => changes.push(value),
-    }),
-  );
-
-  const field = fieldNamed(page, "Stop at");
-  type(field, "75");
-
-  expect({
-    shown: page.textContent,
-    value: field.value,
-    changes,
-    unitHidden: [...page.querySelectorAll('[aria-hidden="true"]')].map((one) => one.textContent),
-  }).toEqual({ shown: "%", value: "80", changes: ["75"], unitHidden: ["%"] });
 });

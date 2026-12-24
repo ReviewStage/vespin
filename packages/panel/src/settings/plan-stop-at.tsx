@@ -1,4 +1,4 @@
-import { CREDENTIAL_WORDS, stopAtTyped } from "@repo/features/agent-credentials-model";
+import { CREDENTIAL_WORDS } from "@repo/features/agent-credentials-model";
 import { PLAN_STOP_AT, type SubscriptionKeySummary } from "@repo/features/provider-key-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
@@ -7,14 +7,10 @@ import {
   Dialog,
   DialogActions,
   ErrorLine,
+  NumberField,
   SettingsRow,
-  TEXT_FIELD_AUTO_COMPLETE,
-  TEXT_FIELD_INPUT_MODE,
-  TEXT_FIELD_WIDTH,
-  TextField,
   useConfirmDialog,
 } from "@repo/ui";
-import { inputProblem } from "@repo/ui/reported-failure";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { Struct } from "effect";
@@ -44,10 +40,9 @@ export function useStopAt(plan: SubscriptionKeySummary): StopAt {
   const stopping = useMutation(actMutation(ACT_KIND.SUBSCRIPTION_STOP_AT));
   const workspaceId = useKeysWorkspace();
   const [capped, setCapped] = useState(false);
-  const [typed, setTyped] = useState("");
+  const [percent, setPercent] = useState<number | undefined>(undefined);
   const field = useRef<HTMLInputElement | null>(null);
   const sent = stopping.isPending ? stopping.variables.stopAtPercent : undefined;
-  const percent = stopAtTyped(typed);
   const asked = capped ? percent : null;
 
   const shown: SubscriptionKeySummary =
@@ -82,18 +77,12 @@ export function useStopAt(plan: SubscriptionKeySummary): StopAt {
     if (confirm.rejection !== undefined) confirm.ask();
   };
 
-  const problem =
-    form.refusal ??
-    (!capped || typed.trim() === "" || percent !== undefined
-      ? undefined
-      : inputProblem(WORDS.STOP_AT_INVALID));
-
   const entry = {
     label: WORDS.USAGE_CAP,
     disabled: stopping.isPending,
     onSelect: () => {
       setCapped(shown.stopAtPercent !== undefined);
-      setTyped(String(shown.stopAtPercent ?? PLAN_STOP_AT.SUGGESTED_PERCENT));
+      setPercent(shown.stopAtPercent ?? PLAN_STOP_AT.SUGGESTED_PERCENT);
       confirm.ask();
     },
   };
@@ -126,9 +115,9 @@ export function useStopAt(plan: SubscriptionKeySummary): StopAt {
         onChange={(on) => changed(() => setCapped(on))}
       />
       {capped ? (
-        <SettingsRow label={WORDS.STOP_AT} labelsControl error={problem}>
+        <SettingsRow label={WORDS.STOP_AT} labelsControl error={form.refusal}>
           {(control) => (
-            <TextField
+            <NumberField
               ref={field}
               field={{
                 id: control.controlId,
@@ -137,17 +126,14 @@ export function useStopAt(plan: SubscriptionKeySummary): StopAt {
                 "aria-invalid": control["aria-invalid"],
                 "aria-required": undefined,
               }}
-              autoComplete={TEXT_FIELD_AUTO_COMPLETE.OFF}
-              autoCorrect={false}
-              spellCheck={false}
-              inputMode={TEXT_FIELD_INPUT_MODE.NUMERIC}
-              suffix="%"
-              width={TEXT_FIELD_WIDTH.NUMBER}
+              min={PLAN_STOP_AT.MIN_PERCENT}
+              max={PLAN_STOP_AT.MAX_PERCENT}
+              unit="%"
               selectOnFocus
-              value={typed}
+              value={percent}
               disabled={form.settling}
               onEnter={form.submit}
-              onChange={(next) => changed(() => setTyped(next))}
+              onChange={(next) => changed(() => setPercent(next))}
             />
           )}
         </SettingsRow>
