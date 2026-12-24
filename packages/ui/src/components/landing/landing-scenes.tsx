@@ -15,7 +15,6 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { dayRuleText } from "@repo/features/time-format";
 import { THEME } from "@repo/settings";
 import { type ReactNode, useRef } from "react";
-import { cssCustomProperties } from "../../css.js";
 import { GLYPH, InboxIcon, ListTodoIcon, ZapIcon } from "../../icons/icons.js";
 import { SearchIcon } from "../../icons/lucide-glyphs.js";
 import { HarnessMark } from "../../marks/harness-mark.js";
@@ -837,10 +836,6 @@ function WallMark({ tile }: { tile: WallTile }): ReactNode {
   return <ProviderMark provider={tile} size={PROVIDER_MARK_SIZE.TILE} />;
 }
 
-function tilesFromHub(row: number, rowLength: number, place: number): number {
-  return Math.hypot(place - (rowLength - 1) / 2, row - (INTEGRATION_WALL.length - 1) / 2);
-}
-
 function IntegrationsScene(): React.JSX.Element {
   return (
     <div
@@ -850,16 +845,14 @@ function IntegrationsScene(): React.JSX.Element {
       {...DESKTOP_SURFACE}
     >
       <div className="ui-landing-integration-wall" aria-hidden="true">
-        {INTEGRATION_WALL.map((tiles, row) => (
+        {INTEGRATION_WALL.map((tiles) => (
           <div key={tiles.join()} className="ui-landing-integration-row">
             {tiles.map((tile, place) => (
               <span
                 key={place}
                 className="ui-landing-integration-tile"
                 data-hub={tile === HUB || undefined}
-                style={cssCustomProperties({
-                  "--ui-landing-integration-far": tilesFromHub(row, tiles.length, place),
-                })}
+                data-out={Math.abs(place - (tiles.length - 1) / 2)}
               >
                 <WallMark tile={tile} />
               </span>
