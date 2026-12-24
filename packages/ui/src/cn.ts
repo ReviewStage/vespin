@@ -491,7 +491,6 @@ const merge = extendTailwindMerge({
         "menu",
         "tooltip",
         "switch-thumb",
-        "field",
         ...FEEDBACK_DISPLAY.shadow,
         ...CONTENT_TEXT.shadow,
         ...PANEL_WINDOW.shadow,

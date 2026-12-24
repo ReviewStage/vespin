@@ -10,7 +10,6 @@ import {
   TEXT_AREA_SUBMIT,
   TEXT_FIELD_AUTO_COMPLETE,
   TEXT_FIELD_FONT,
-  TEXT_FIELD_GROUND,
   TEXT_FIELD_INPUT_MODE,
   TEXT_FIELD_SIZE,
   TEXT_FIELD_TYPE,
@@ -70,10 +69,7 @@ function PercentHeld(): React.JSX.Element {
   );
 }
 
-const COPY_LINK = {
-  what: "URL",
-  run: (text: string) => navigator.clipboard.writeText(text),
-};
+const copyText = (text: string) => navigator.clipboard.writeText(text);
 
 function SlottedFields(): React.JSX.Element {
   return (
@@ -110,7 +106,7 @@ function SlottedFields(): React.JSX.Element {
                 field={field}
                 font={TEXT_FIELD_FONT.MONO}
                 clearable
-                copy={COPY_LINK}
+                copy={copyText}
                 value={value}
                 onChange={onChange}
               />
@@ -126,7 +122,6 @@ function SlottedFields(): React.JSX.Element {
                 field={field}
                 type={TEXT_FIELD_TYPE.PASSWORD}
                 autoComplete={TEXT_FIELD_AUTO_COMPLETE.OFF}
-                revealable
                 value={value}
                 onChange={onChange}
               />
@@ -138,7 +133,7 @@ function SlottedFields(): React.JSX.Element {
         {(value, onChange) => (
           <FormField label="Name">
             {(field) => (
-              <TextField field={field} counted maxLength={30} value={value} onChange={onChange} />
+              <TextField field={field} counter maxLength={30} value={value} onChange={onChange} />
             )}
           </FormField>
         )}
@@ -362,21 +357,6 @@ function TextFields(): React.JSX.Element {
       <CatalogSection id="text-area-bare" title="Many lines, bare in a message box">
         <div className="catalog-column">
           <MessageBox />
-        </div>
-      </CatalogSection>
-      <CatalogSection id="text-card-ground" title="On a card's ground">
-        <div className="catalog-column">
-          <Held start="">
-            {(value, onChange) => (
-              <TextField
-                label="Subject"
-                placeholder="Optional"
-                ground={TEXT_FIELD_GROUND.CARD}
-                value={value}
-                onChange={onChange}
-              />
-            )}
-          </Held>
         </div>
       </CatalogSection>
       <CatalogSection id="text-settings-row" title="In a settings row, invalid">

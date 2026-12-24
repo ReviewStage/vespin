@@ -106,8 +106,7 @@ export function SecretField({
               onEscape={onEscape}
               onPasted={onPasted}
               preservePastedLines={preservePastedLines}
-              revealable={mark === undefined}
-              trailing={mark}
+              suffix={mark}
             />
             {saved ? <VisuallyHidden id={savedId}>{FIELD_WORDS.SAVED}</VisuallyHidden> : null}
           </div>

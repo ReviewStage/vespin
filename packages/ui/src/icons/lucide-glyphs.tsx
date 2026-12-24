@@ -16,7 +16,6 @@ import {
   CircleAlert,
   CircleArrowUp,
   CircleCheck,
-  CircleX,
   Code,
   CodeXml,
   Copy,
@@ -262,11 +261,6 @@ export const ExitFullScreenIcon = lucideGlyph(Minimize, "icon-button-glyph");
 export const CodeIcon = lucideGlyph(CodeXml, "icon-button-glyph");
 
 export const CloseIcon = lucideGlyph(X, "icon-button-glyph");
-
-export const ClearIcon = lucideGlyph(
-  CircleX,
-  "icon-button-glyph fill-current [&>path]:stroke-surface",
-);
 
 export const EllipsisIcon = lucideGlyph(Ellipsis, "icon-button-glyph");
 

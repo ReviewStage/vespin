@@ -207,28 +207,6 @@
 }
 
 [data-ui-profile] {
-  --ui-color-field-edge: var(--geist-gray-300);
-  --ui-color-field-edge-hover: color-mix(in srgb, var(--geist-gray-300), var(--geist-gray-500));
-  --ui-color-field-edge-focus: color-mix(in srgb, var(--geist-gray-500) 65%, var(--geist-gray-600));
-  --ui-color-field-still: light-dark(
-    var(--ui-color-well),
-    color-mix(in srgb, var(--ui-color-well) 20%, var(--ui-color-surface))
-  );
-  --ui-color-field-refused: color-mix(
-    in srgb,
-    var(--ui-color-danger-text) 6%,
-    var(--ui-color-surface)
-  );
-  --ui-color-field-refused-edge: color-mix(in srgb, var(--ui-color-danger-text) 50%, transparent);
-  --ui-color-field-refused-edge-focus: color-mix(
-    in srgb,
-    var(--ui-color-danger-text) 80%,
-    transparent
-  );
-  --ui-shadow-field: 0 1px 2px color-mix(in srgb, var(--ui-color-shadow) 33%, transparent);
-}
-
-[data-ui-profile] {
   --ui-color-frame: light-dark(
     color-mix(in srgb, var(--ui-color-text) 8%, var(--ui-color-sidebar)),
     var(--ui-color-sidebar)

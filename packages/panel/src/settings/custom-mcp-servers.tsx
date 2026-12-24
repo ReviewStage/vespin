@@ -324,7 +324,7 @@ function McpServerDialog({
               disabled={busy}
               placeholder={CUSTOM_MCP_WORDS.URL_PLACEHOLDER}
               clearable
-              copy={{ what: CUSTOM_MCP_WORDS.URL, run: copyThroughShell }}
+              copy={copyThroughShell}
               onEnter={save}
               onChange={(url) => change({ url })}
             />
