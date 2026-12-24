@@ -1,0 +1,377 @@
+@layer components {
+  .ui-beam {
+    --ui-beam-ink: var(--ui-color-text);
+    --ui-beam-text: color-mix(in srgb, var(--ui-color-text), var(--ui-color-text-muted));
+    --ui-beam-faint: color-mix(in srgb, var(--geist-gray-600) 35%, var(--geist-gray-500));
+    --ui-beam-line: light-dark(var(--geist-gray-300), var(--geist-gray-400));
+    --ui-beam-line-hi: color-mix(in srgb, var(--ui-beam-accent) 45%, var(--ui-beam-line));
+    --ui-beam-card: var(--ui-color-surface);
+    --ui-beam-tray: light-dark(
+      var(--geist-gray-100),
+      color-mix(in srgb, var(--ui-color-surface), var(--ui-color-ground))
+    );
+    --ui-beam-accent: var(--ui-color-working);
+    --ui-beam-pulse: var(--ui-beam-accent);
+    --ui-beam-tip-color: light-dark(
+      color-mix(in srgb, var(--ui-beam-accent) 35%, var(--ui-color-on-veil)),
+      var(--ui-color-on-veil)
+    );
+    --ui-beam-ring: color-mix(in srgb, var(--ui-beam-accent) 22%, transparent);
+    --ui-beam-glow: color-mix(in srgb, var(--ui-beam-accent) 28%, transparent);
+    --ui-beam-hub: light-dark(var(--ui-color-text), var(--geist-gray-300));
+    --ui-beam-hub-mark: var(--ui-color-on-veil);
+    --ui-beam-hub-edge: light-dark(var(--ui-color-text), var(--geist-gray-alpha-400));
+    --ui-beam-tooltip: var(--ui-color-text);
+    --ui-beam-tooltip-text: var(--ui-color-ink-inverse);
+    --ui-beam-edge: light-dark(var(--geist-gray-alpha-400), var(--geist-gray-300));
+    --ui-beam-shadow-near: 0 1px 2px
+      color-mix(in srgb, var(--ui-color-shadow-soft) 60%, transparent);
+    --ui-beam-shadow:
+      0 0 0 1px var(--ui-beam-edge), var(--ui-beam-shadow-near),
+      0 8px 18px -10px var(--ui-color-shadow-deep);
+    --ui-beam-focus: var(--geist-gray-alpha-500);
+    position: relative;
+    width: 100%;
+    container-type: inline-size;
+    font-family: var(--ui-font-sans);
+    font-size: var(--ui-type-caption-size);
+    color: var(--ui-beam-text);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .ui-beam *,
+  .ui-beam *::before,
+  .ui-beam *::after {
+    box-sizing: border-box;
+  }
+
+  .ui-beam__beams {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+  }
+  .ui-beam__line {
+    fill: none;
+    stroke: var(--ui-beam-line);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    transition:
+      stroke var(--ui-duration-fast) var(--ui-motion-pane),
+      opacity var(--ui-duration-fast) var(--ui-motion-pane);
+  }
+  .ui-beam__line[data-off] {
+    stroke: var(--ui-beam-faint);
+    stroke-dasharray: 2 5;
+    opacity: 0.75;
+  }
+  .ui-beam[data-focus] .ui-beam__line:not([data-focus]) {
+    opacity: 0.35;
+  }
+  .ui-beam__line[data-focus]:not([data-off]) {
+    stroke: var(--ui-beam-line-hi);
+  }
+
+  .ui-beam__pulse {
+    opacity: 0;
+    transition: opacity var(--ui-duration-pane);
+  }
+  .ui-beam__pulse path {
+    fill: none;
+    stroke-linecap: round;
+    transition: opacity var(--ui-duration-fast) var(--ui-motion-pane);
+  }
+  .ui-beam__core {
+    stroke-width: 2;
+  }
+  .ui-beam__glow {
+    stroke-width: 6;
+    opacity: 0.45;
+  }
+  .ui-beam[data-focus] .ui-beam__pulse:not([data-focus]) path {
+    opacity: 0.25;
+  }
+  .ui-beam__pulse[data-focus] .ui-beam__glow {
+    opacity: 0.7;
+  }
+  .ui-beam__stop-tail {
+    stop-color: var(--ui-beam-pulse);
+    stop-opacity: 0;
+  }
+  .ui-beam__stop-mid {
+    stop-color: var(--ui-beam-pulse);
+    stop-opacity: 0.9;
+  }
+  .ui-beam__stop-head {
+    stop-color: var(--ui-beam-tip-color);
+    stop-opacity: 1;
+  }
+
+  .ui-beam__scene {
+    --ui-beam-stack: 0;
+    display: grid;
+    grid-template-columns: auto minmax(40px, 1fr) auto minmax(40px, 1fr) auto;
+    grid-template-areas: "in . hub . out";
+    align-items: center;
+    padding: 6px 0;
+  }
+  .ui-beam__group {
+    display: flex;
+    flex-direction: column;
+    gap: 26px;
+  }
+  .ui-beam__group--in {
+    grid-area: in;
+  }
+  .ui-beam__group--out {
+    grid-area: out;
+  }
+
+  .ui-beam__tool {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+    width: 60px;
+    height: 60px;
+    padding: 0;
+    border: 0;
+    border-radius: calc(var(--ui-radius-6) * 3);
+    background: var(--ui-beam-card);
+    box-shadow: var(--ui-beam-shadow);
+    color: var(--ui-beam-ink);
+    font: inherit;
+    cursor: var(--ui-cursor-press);
+    transition:
+      background-color var(--ui-duration-fast) var(--ui-motion-pane),
+      box-shadow var(--ui-duration-fast) var(--ui-motion-pane);
+  }
+  .ui-beam__tool:focus-visible {
+    outline: 2px solid var(--ui-beam-focus);
+    outline-offset: 3px;
+  }
+  .ui-beam__logo {
+    display: grid;
+    width: 28px;
+    height: 28px;
+    transition:
+      transform var(--ui-duration-fast) var(--ui-motion-pane),
+      filter var(--ui-duration-fast) var(--ui-motion-pane),
+      opacity var(--ui-duration-fast) var(--ui-motion-pane);
+  }
+  .ui-beam__logo > svg {
+    width: 100%;
+    height: 100%;
+  }
+  @media (hover: hover) {
+    .ui-beam__tool:hover .ui-beam__logo {
+      transform: scale(1.08);
+    }
+  }
+  .ui-beam__tool[data-off] {
+    background: var(--ui-beam-tray);
+  }
+  .ui-beam__tool[data-off] .ui-beam__logo {
+    filter: grayscale(1);
+    opacity: 0.4;
+  }
+
+  .ui-beam__ring {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow:
+      0 0 0 3px var(--ui-beam-ring),
+      0 0 22px 2px var(--ui-beam-glow);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .ui-beam__tip {
+    --ui-beam-tip-from: translate(-4px, -50%);
+    position: absolute;
+    z-index: 3;
+    top: 50%;
+    left: calc(100% + 10px);
+    padding: 5px 9px;
+    border-radius: var(--ui-radius-8);
+    background: var(--ui-beam-tooltip);
+    color: var(--ui-beam-tooltip-text);
+    font-size: var(--ui-type-caption-size);
+    font-weight: var(--ui-weight-medium);
+    line-height: 16px;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transform: var(--ui-beam-tip-from);
+    transition:
+      opacity var(--ui-duration-quick),
+      transform var(--ui-duration-fast) var(--ui-motion-pane);
+  }
+  .ui-beam__group--out .ui-beam__tip {
+    --ui-beam-tip-from: translate(4px, -50%);
+    left: auto;
+    right: calc(100% + 10px);
+  }
+  .ui-beam__tip-state {
+    opacity: 0.6;
+    font-weight: var(--ui-weight-regular);
+  }
+  .ui-beam__tool[data-tip] .ui-beam__tip {
+    opacity: 1;
+    transform: translate(0, -50%);
+  }
+
+  .ui-beam__center {
+    grid-area: hub;
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+    width: 80px;
+    height: 80px;
+    border-radius: calc(var(--ui-radius-12) * 2);
+    background: var(--ui-beam-hub);
+    box-shadow:
+      0 0 0 1px var(--ui-beam-hub-edge),
+      inset 0 1px 0 color-mix(in srgb, var(--ui-color-on-veil) 12%, transparent),
+      0 14px 28px -12px var(--ui-color-shadow-deep);
+    color: var(--ui-beam-hub-mark);
+  }
+  .ui-beam__mark {
+    display: grid;
+    width: 36px;
+    height: 36px;
+    fill: currentColor;
+  }
+  .ui-beam__mark > svg {
+    width: 100%;
+    height: 100%;
+  }
+  .ui-beam__ring--center {
+    inset: -1px;
+  }
+
+  .ui-beam__chip {
+    position: absolute;
+    top: calc(100% + 12px);
+    left: 50%;
+    translate: -50% 0;
+    display: block;
+    height: 26px;
+    overflow: hidden;
+    border-radius: var(--ui-radius-full);
+    background: var(--ui-beam-card);
+    box-shadow:
+      0 0 0 1px var(--ui-beam-edge),
+      var(--ui-beam-shadow-near);
+  }
+  .ui-beam__chip-inner {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    width: max-content;
+    height: 26px;
+    padding: 0 11px 0 10px;
+    font-size: var(--ui-type-caption-size);
+    font-weight: var(--ui-weight-medium);
+    color: var(--ui-beam-text);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .ui-beam__status {
+    display: inline-block;
+    animation: ui-beam-in var(--ui-duration-fast) var(--ui-motion-pane) both;
+  }
+  .ui-beam__dot {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--ui-radius-full);
+    background: var(--ui-beam-accent);
+    transition: background-color var(--ui-duration-fast);
+  }
+  .ui-beam__dot[data-idle] {
+    background: var(--ui-beam-faint);
+  }
+  .ui-beam__center[data-syncing] .ui-beam__dot {
+    animation: ui-beam-breathe 1100ms infinite;
+    animation-play-state: var(--ui-loop-motion);
+  }
+
+  @keyframes ui-beam-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+      filter: blur(2px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+      filter: none;
+    }
+  }
+  @keyframes ui-beam-breathe {
+    50% {
+      box-shadow: 0 0 0 3px var(--ui-beam-ring);
+    }
+  }
+
+  @container (max-width: 459px) {
+    .ui-beam__scene {
+      --ui-beam-stack: 1;
+      grid-template-columns: 1fr;
+      grid-template-areas: "in" "hub" "out";
+      justify-items: center;
+      row-gap: 78px;
+      padding: 0 0 4px;
+    }
+    .ui-beam__group {
+      flex-direction: row;
+      justify-content: center;
+      width: 100%;
+      gap: clamp(8px, 4cqw, 34px);
+    }
+    .ui-beam__tool {
+      flex: 0 1 56px;
+      width: auto;
+      min-width: 36px;
+      height: auto;
+      aspect-ratio: 1;
+    }
+    .ui-beam__center {
+      width: 76px;
+      height: 76px;
+    }
+    .ui-beam__tip,
+    .ui-beam__group--out .ui-beam__tip {
+      --ui-beam-tip-from: translate(-50%, -4px);
+      top: calc(100% + 8px);
+      right: auto;
+      left: 50%;
+    }
+    .ui-beam__group--out .ui-beam__tip {
+      --ui-beam-tip-from: translate(-50%, 4px);
+      top: auto;
+      bottom: calc(100% + 8px);
+    }
+    .ui-beam__tool[data-tip] .ui-beam__tip {
+      transform: translate(-50%, 0);
+    }
+    .ui-beam__tool:first-child .ui-beam__tip {
+      left: 0;
+      translate: 50% 0;
+    }
+    .ui-beam__tool:last-child .ui-beam__tip {
+      left: 100%;
+      translate: -50% 0;
+    }
+  }
+
+  @media (hover: none) and (pointer: coarse) {
+    .ui-beam__tool {
+      min-width: 44px;
+      min-height: 44px;
+    }
+  }
+}

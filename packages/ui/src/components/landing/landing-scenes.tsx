@@ -1,3 +1,4 @@
+import { harnessNameOf } from "@repo/features/agent-runtime-models";
 import { MANAGER_CHAT_INTRO, managerChatIntro } from "@repo/features/manager-greeting";
 import { MANAGER_VISIBILITY_WORDS } from "@repo/features/manager-members-view";
 import {
@@ -5,11 +6,15 @@ import {
   MANAGER_TEMPLATES,
   type ManagerTemplate,
 } from "@repo/features/manager-templates";
+import { MODEL_PROVIDERS } from "@repo/features/models-wire";
+import { PRODUCT_NAME } from "@repo/features/product-name";
 import { dayRuleText } from "@repo/features/time-format";
 import { THEME } from "@repo/settings";
 import { type ReactNode, useRef } from "react";
 import { GLYPH, InboxIcon, ListTodoIcon, ZapIcon } from "../../icons/icons.js";
 import { SearchIcon } from "../../icons/lucide-glyphs.js";
+import { HarnessMark } from "../../marks/harness-mark.js";
+import { ProductMark } from "../../marks/product-mark.js";
 import { MARK_PROVIDER, PROVIDER_MARK_SIZE, ProviderMark } from "../../marks/provider-mark.js";
 import { PROFILE, surfaceAttributes } from "../../tokens/surface.js";
 import { AVATAR_SIZE } from "../avatar/avatar.js";
@@ -37,6 +42,7 @@ import {
 import { TEXT_ELEMENT, TEXT_TONE, Text } from "../text/text.js";
 import { TEXT_VARIANT } from "../text/text-role.js";
 import { TextArea, TextField } from "../text-field/text-field.js";
+import { type BeamTool, IntegrationBeam } from "./integration-beam.js";
 import {
   DESKTOP_PLACE,
   DesktopFrame,
@@ -50,7 +56,6 @@ import {
   WorkspaceFace,
 } from "./landing-desktop.js";
 import { LandingPhone, LandingWindow } from "./landing-devices.js";
-import { KeysScene } from "./landing-keys.js";
 import { heldStill } from "./landing-paint.js";
 import { DemoPointer, usePointer } from "./landing-pointer.js";
 import { MINUTE, STORY_NOW, still, useStory, useTimeline, useTyping } from "./landing-story.js";
@@ -746,6 +751,25 @@ function StartsScene(): React.JSX.Element {
           <StartsCards key="on-show" step={turning ? 0 : step} />
         </div>
       </div>
+    </div>
+  );
+}
+
+const KEY_TOOLS: readonly BeamTool[] = MODEL_PROVIDERS.map((provider) => ({
+  name: harnessNameOf(provider),
+  logo: <HarnessMark provider={provider} />,
+}));
+
+const KEY_SIDE = Math.ceil(KEY_TOOLS.length / 2);
+
+function KeysScene(): React.JSX.Element {
+  return (
+    <div className="ui-landing-scene ui-landing-keys">
+      <IntegrationBeam
+        left={KEY_TOOLS.slice(0, KEY_SIDE)}
+        right={KEY_TOOLS.slice(KEY_SIDE)}
+        center={{ name: PRODUCT_NAME, logo: <ProductMark inherit /> }}
+      />
     </div>
   );
 }
