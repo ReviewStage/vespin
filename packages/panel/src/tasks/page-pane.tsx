@@ -895,7 +895,7 @@ function PagePaneBody({
     setChosen(ask.version >= page.version ? undefined : ask.version),
   );
 
-  const version = chosen === undefined ? page.version : Math.min(chosen, page.version);
+  const version = Math.min(versionAsk?.version ?? chosen ?? page.version, page.version);
   const phone = usePhoneRoom();
   const review = usePageReview(comments?.control, page.id, version);
   const reviewing = phone ? undefined : review;
