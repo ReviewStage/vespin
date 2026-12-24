@@ -33,6 +33,7 @@ import {
   VirtualRows,
   type VirtualRowsHandle,
 } from "../virtual-rows/virtual-rows.js";
+import { COMBOBOX_LIST_SLOT, OptionHighlight } from "./option-highlight.js";
 import type { ComboboxField } from "./use-combobox-field.js";
 
 export const COMBOBOX_LIST_HEIGHT = {
@@ -121,6 +122,7 @@ export function ComboboxOptionItem({
 } & ComboboxOptionEngineProps): React.JSX.Element {
   const under = option.detailUnder === true && option.detail !== undefined;
   const more = option.more;
+  const lit = engine["aria-selected"] === true || engine["aria-selected"] === "true";
   const ended = option.opens === true || option.current === true || more !== undefined;
 
   return (
@@ -144,6 +146,7 @@ export function ComboboxOptionItem({
       )}
       style={place?.style}
     >
+      {lit && option.disabled !== true ? <OptionHighlight /> : null}
       {option.checked === undefined ? null : <OptionCheckbox checked={option.checked} />}
       {option.lead === undefined ? null : (
         <span
@@ -293,7 +296,7 @@ export function ComboboxListBox({
       {...engine}
       className={cn("ui-combobox-list", COMBOBOX_LIST)}
       style={undefined}
-      data-slot="combobox-list"
+      data-slot={COMBOBOX_LIST_SLOT}
       data-height={height}
     >
       {children}
@@ -407,7 +410,7 @@ export function ComboboxList({
       ref={list}
       id={listId}
       className={cn("ui-combobox-list", COMBOBOX_LIST)}
-      data-slot="combobox-list"
+      data-slot={COMBOBOX_LIST_SLOT}
       role="listbox"
       aria-label={label}
       aria-multiselectable={

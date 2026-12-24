@@ -32,6 +32,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.replaceChildren();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const FRUIT = ["Apple", "Apricot", "Banana", "Cherry"];
@@ -280,6 +281,47 @@ test("the list scrolls itself to keep the active option in view as the keys move
 
   assert.equal(down, 28, "the second option's foot, under the heading, meets the list's");
   assert.equal(list.scrollTop, 0, "the first option brings its group's heading in with it");
+});
+
+test("the highlight glides to the active option from where the last one was seen", () => {
+  const { field } = mount();
+  type(field(), "a");
+  const glides: { row: string | null | undefined; frames: Keyframe[] }[] = [];
+
+  const tops = new Map([
+    ["Apple", 100],
+    ["Apricot", 132],
+  ]);
+
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    const row = this.closest('[role="option"]')?.textContent ?? "";
+
+    return new DOMRect(0, tops.get(row) ?? 72, 200, 32);
+  });
+  Object.defineProperty(HTMLElement.prototype, "animate", {
+    configurable: true,
+    value(this: HTMLElement, frames: Keyframe[]) {
+      glides.push({ row: this.closest('[role="option"]')?.textContent, frames });
+    },
+  });
+  const list = document.querySelector<HTMLElement>('[role="listbox"]') ?? assert.fail("the list");
+  list.style.setProperty("--ui-duration-fast", "280ms");
+  list.style.setProperty("--ui-spring-fast", "linear");
+
+  press(field(), { key: "ArrowDown" });
+  Reflect.deleteProperty(HTMLElement.prototype, "animate");
+
+  assert.deepEqual(glides, [
+    {
+      row: "Apricot",
+      frames: [
+        { transform: "translateY(-32px)", height: "32px" },
+        { transform: "none", height: "32px" },
+      ],
+    },
+  ]);
 });
 
 test("an option the pointer makes active is where the pointer is, so the list stands still under it", () => {

@@ -480,6 +480,28 @@ test("a list too short to search holds focus, names its highlight, and reads the
   assert.deepEqual(asked.said, ["pick haiku"]);
 });
 
+test("in a list too short to search, typing the start of a row's name moves to it", () => {
+  const asked = mount({ rows: THEME_ROWS });
+  press({ key: "t" });
+  const first = announced();
+  press({ key: "t" });
+  const again = announced();
+  press({ key: "c" });
+  const unmatched = announced();
+
+  assert.equal(first, "Theme");
+  assert.equal(again, "Themed tints", "the same letter again goes on to the next row it begins");
+  assert.equal(unmatched, "Themed tints", "letters no row begins with move nothing");
+  assert.deepEqual(asked.said, []);
+});
+
+test("in a list too short to search, Space picks the highlighted row", () => {
+  const asked = mount({ rows: THEME_ROWS });
+  press({ key: " " });
+
+  assert.deepEqual(asked.said, ["pick dark"]);
+});
+
 function submenuIn(
   room: number,
   rowLeft: number,

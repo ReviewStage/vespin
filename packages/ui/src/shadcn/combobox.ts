@@ -1,8 +1,8 @@
 export const COMBOBOX_LIST =
-  "relative flex max-h-combobox-list flex-col overflow-x-hidden overflow-y-auto overscroll-contain p-menu-inset data-[height=fill]:max-h-none data-[height=fill]:min-h-0 data-[height=fill]:flex-auto";
+  "relative isolate flex max-h-combobox-list flex-col overflow-x-hidden overflow-y-auto overscroll-contain p-menu-inset data-[height=fill]:max-h-none data-[height=fill]:min-h-0 data-[height=fill]:flex-auto";
 
 export const COMBOBOX_ITEM =
-  "group/option flex h-menu-row flex-none cursor-default items-center gap-icon-gap rounded-menu-row px-row-inset font-sans text-body whitespace-nowrap text-foreground select-none aria-selected:not-aria-disabled:bg-secondary";
+  "group/option relative flex h-menu-row flex-none cursor-default items-center gap-icon-gap rounded-menu-row px-row-inset font-sans text-body whitespace-nowrap text-foreground select-none";
 
 export const COMBOBOX_ITEM_LEAD =
   "inline-flex flex-none items-center group-aria-disabled/option:opacity-disabled";

@@ -817,6 +817,9 @@ export function SearchableMenu(
     active: steered,
     count: open === undefined ? matches.length + foot.length : open.rows.length,
     skipped: open === undefined ? blocked : (index) => open.rows[index]?.disabled !== undefined,
+    words: searching
+      ? undefined
+      : (index) => (open === undefined ? rowAt(index).row : open.rows[index])?.label,
     controls: controlled.join(" "),
     activeId: subActive ?? listActive ?? footActive,
     onActiveChange: (index) => {
@@ -847,7 +850,7 @@ export function SearchableMenu(
   const onKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.target === field.current || event.target === list.current) return;
 
-    if (event.key === "Enter") return;
+    if (event.key === "Enter" || event.key === " ") return;
     keys.onKeyDown(event);
   };
 
