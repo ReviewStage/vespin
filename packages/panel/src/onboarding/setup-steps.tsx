@@ -322,13 +322,18 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
         ? undefined
         : { id: team, name: workspaces.find((one) => one.id === team)?.name },
     onCreated: (made) => {
-      leave(false);
       move({ team: made });
       tasks.onChooseWorkspace(made);
     },
     onDone: (failed) => {
-      if (failed.length === 0) setAt(at + 1);
-      else countSetupStepErrored({ step, audience });
+      if (failed.length > 0) {
+        countSetupStepErrored({ step, audience });
+
+        return;
+      }
+
+      leave(false);
+      setAt(at + 1);
     },
   });
 

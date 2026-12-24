@@ -281,11 +281,16 @@ test("persists step navigation in local storage scoped by account, resumes on re
   expect(JSON.parse(window.localStorage.getItem("app.setupPlace") ?? "{}")).toEqual({});
 });
 
-test("counts the team step errored when its workspace is refused, and stays on it", async () => {
-  fakeActPort({
-    [ACT_KIND.WORKSPACE_CREATE]: () => Promise.reject(new Error("That name is taken.")),
-  });
+function typeInto(field: HTMLInputElement | null, value: string): void {
+  if (field === null) throw new Error("Missing the field to type into");
 
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+async function mountTeamStep(): Promise<void> {
   window.localStorage.setItem(
     "app.setupPlace",
     JSON.stringify({ [ACCOUNT_A]: { audience: SETUP_AUDIENCE.TEAM, at: 2 } }),
@@ -294,15 +299,15 @@ test("counts the team step errored when its workspace is refused, and stays on i
   await act(async () => {
     await Promise.resolve();
   });
+  typeInto(document.body.querySelector<HTMLInputElement>('input:not([type="file"])'), "Acme");
+}
 
-  const name = document.body.querySelector<HTMLInputElement>('input:not([type="file"])');
-
-  if (name === null) throw new Error("Missing the team's name field");
-
-  act(() => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(name, "Acme");
-    name.dispatchEvent(new Event("input", { bubbles: true }));
+test("counts the team step errored when its workspace is refused, and stays on it", async () => {
+  fakeActPort({
+    [ACT_KIND.WORKSPACE_CREATE]: () => Promise.reject(new Error("That name is taken.")),
   });
+
+  await mountTeamStep();
   counted.length = 0;
   await act(async () => {
     buttonNamed("Create").click();
@@ -315,4 +320,39 @@ test("counts the team step errored when its workspace is refused, and stays on i
     ]),
   );
   expect(document.body.textContent).toContain(NEW_WORKSPACE_WORDS.TITLE);
+});
+
+test("counts a team whose invitation is refused as errored, and as done once they go on", async () => {
+  fakeActPort({
+    [ACT_KIND.WORKSPACE_CREATE]: () =>
+      Promise.resolve({
+        id: "workspace-acme",
+        name: "Acme",
+        role: WORKSPACE_ROLE.OWNER,
+        github: null,
+      }),
+    [ACT_KIND.WORKSPACE_INVITE_BATCH]: () => Promise.reject(new Error("Could not invite them.")),
+  });
+
+  await mountTeamStep();
+  typeInto(
+    document.body.querySelector<HTMLInputElement>('input[placeholder="name@example.com"]'),
+    "grace@example.com",
+  );
+  counted.length = 0;
+  await act(async () => {
+    buttonNamed("Create").click();
+    await Promise.resolve();
+  });
+
+  const errored = { setup_step: "team", setup_outcome: "errored", setup_audience: "team" };
+  await vi.waitFor(() => expect(counted).toEqual([errored]));
+  await act(async () => {
+    await vi.waitFor(() => buttonNamed("Continue"));
+  });
+  act(() => {
+    buttonNamed("Continue").click();
+  });
+
+  expect(counted.slice(0, 2)).toEqual([errored, { ...errored, setup_outcome: "done" }]);
 });
