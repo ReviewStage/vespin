@@ -355,6 +355,8 @@ export function NumberInput({
             if (e.key === "Escape" && draft === null) return;
 
             if (e.key !== "Enter") e.preventDefault();
+
+            if (e.key === "Escape") e.stopPropagation();
             run();
           }}
         />

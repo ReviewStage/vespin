@@ -101,11 +101,18 @@ test("Enter takes what was typed, held to the bounds, and an empty field as null
   expect(taken).toEqual([100, null]);
 });
 
-test("Escape drops what was typed", () => {
+test("Escape drops what was typed before it reaches a dialog around the field", () => {
+  const heard = vi.fn();
+  document.addEventListener("keydown", heard);
   type("42");
 
   expect(press("Escape")).toBe("80");
   expect(taken).toEqual([]);
+  expect(heard).not.toHaveBeenCalled();
+
+  press("Escape");
+  document.removeEventListener("keydown", heard);
+  expect(heard).toHaveBeenCalledOnce();
 });
 
 test.each([

@@ -40,10 +40,10 @@ export function useStopAt(plan: SubscriptionKeySummary): StopAt {
   const stopping = useMutation(actMutation(ACT_KIND.SUBSCRIPTION_STOP_AT));
   const workspaceId = useKeysWorkspace();
   const [capped, setCapped] = useState(false);
-  const [percent, setPercent] = useState<number | null>(null);
+  const [percent, setPercent] = useState<number>(PLAN_STOP_AT.SUGGESTED_PERCENT);
   const field = useRef<HTMLInputElement | null>(null);
   const sent = stopping.isPending ? stopping.variables.stopAtPercent : undefined;
-  const asked = capped ? (percent ?? undefined) : null;
+  const asked = capped ? percent : null;
 
   const shown: SubscriptionKeySummary =
     sent === undefined
@@ -54,9 +54,7 @@ export function useStopAt(plan: SubscriptionKeySummary): StopAt {
 
   const confirmAct = useConfirmAct(stopping, {
     send: () =>
-      asked === undefined
-        ? Promise.resolve()
-        : stopping.mutateAsync({ subscriptionId: plan.id, stopAtPercent: asked, workspaceId }),
+      stopping.mutateAsync({ subscriptionId: plan.id, stopAtPercent: asked, workspaceId }),
     answered: (answer) => ("failure" in answer ? STOP_AT_REFUSED : ANSWER_ACCEPTED),
     failed: () => STOP_AT_REFUSED,
   });
@@ -69,7 +67,7 @@ export function useStopAt(plan: SubscriptionKeySummary): StopAt {
     }),
   );
 
-  const form = useFormDialog(confirm, asked !== undefined);
+  const form = useFormDialog(confirm, true);
 
   const changed = (next: () => void) => {
     next();
@@ -137,7 +135,7 @@ export function useStopAt(plan: SubscriptionKeySummary): StopAt {
                 value={percent}
                 disabled={form.settling}
                 onFocus={(event) => event.currentTarget.select()}
-                onValueChange={(next) => changed(() => setPercent(next))}
+                onValueChange={(next) => changed(() => setPercent(next ?? percent))}
               />
             </form>
           )}
