@@ -4,7 +4,6 @@ import { memberDb } from "@repo/database/core/scoped-db";
 import { findUserName } from "@repo/database/models/account-store";
 import { readAccountTimeZone } from "@repo/database/models/account-time-zone";
 import type { Agent } from "@repo/database/models/agent-store";
-import { readAutomation } from "@repo/database/models/automation-store";
 import { chiefsOfStaffServing } from "@repo/database/models/chief-of-staff";
 import type { DescriptionCommentWriterRef } from "@repo/database/models/comment-thread-rows";
 import {
@@ -16,8 +15,6 @@ import { readDescriptionCommentThread } from "@repo/database/models/description-
 import { readRevision } from "@repo/database/models/description-revisions";
 import { githubConnection } from "@repo/database/models/github-connection-store";
 import { homeWorkspaceOf } from "@repo/database/models/home-workspace";
-import { readPageById } from "@repo/database/models/task-pages";
-import { listTaskSections } from "@repo/database/models/task-section-store";
 import { readTask } from "@repo/database/models/task-store";
 import { personalWorkspaceOf } from "@repo/database/models/workspace-store";
 import { AGENT_TOOL, RETIRED_TOOL } from "@repo/features/agent-tools";
@@ -228,7 +225,6 @@ import {
   setWorkspaceTokenRepository,
   workspaceTokenRepositories,
 } from "../github/workspace-repositories.js";
-import { agentWorkspace } from "../github/workspace-repository.js";
 import type { HostedRefusal } from "../http/http-effect.js";
 import { logStoreFailureAmong } from "../http/store-failure.js";
 import {
@@ -348,6 +344,14 @@ import {
 } from "./integrations.js";
 import { listManagerVariablesAsMember } from "./manager-members.js";
 import {
+  MEMBER_WORKSPACE_REFUSAL,
+  workspaceNamed,
+  workspaceOfAgent,
+  workspaceOfAutomation,
+  workspaceOfPage,
+  workspaceOfSection,
+} from "./member-scope.js";
+import {
   MARK_FILES_VIEWED_FIELDS,
   READ_PULL_REQUEST_FIELDS,
   runMarkAgentFilesViewed,
@@ -372,9 +376,7 @@ import {
   IDEMPOTENT_CHANGE,
   inListedWorkspace,
   listAsMember,
-  listedWorkspace,
   listWriteAsMember,
-  MEMBER_WORKSPACE_REFUSAL,
   type MemberMcpTool,
   type MemberTaskNamed,
   type MemberTaskWords,
@@ -417,12 +419,6 @@ export const ALIASED_MEMBER_MCP_TOOL: ReadonlyMap<string, AliasedMemberMcpTool> 
     { tool: MEMBER_MCP_TOOL.UPDATE_AGENT, arguments: { archived: false } },
   ],
 ]);
-
-const pageWorkspace = (userId: string, pageId: string) =>
-  Effect.map(
-    Effect.flatMap(memberDb(userId), (db) => readPageById(db, pageId, undefined)),
-    Option.map((found) => found.workspaceId),
-  );
 
 const NoInputSchema = Schema.Struct({});
 
@@ -545,10 +541,8 @@ const MEMBER_READ_PAGE_TOOL = memberMcpTool({
   input: ReadPageInputSchema,
   annotations: READ_ONLY,
   run: (asked) =>
-    readAsMember(
-      (userId) => pageWorkspace(userId, asked.pageId),
-      READ_PAGE_REFUSAL.NO_PAGE,
-      (call) => runReadPage(call, asked),
+    readAsMember(workspaceOfPage(asked.pageId), READ_PAGE_REFUSAL.NO_PAGE, (call) =>
+      runReadPage(call, asked),
     ),
 });
 
@@ -689,14 +683,6 @@ const UPDATE_PREFERENCES_TOOL = memberMcpTool({
       );
     }),
 });
-
-const sectionWorkspace = (userId: string, sectionId: string) =>
-  Effect.map(Effect.flatMap(memberDb(userId), listTaskSections), ({ sections }) =>
-    Option.map(
-      Option.fromNullishOr(sections.find((section) => section.id === sectionId)),
-      (section) => section.workspaceId,
-    ),
-  );
 
 const DESCRIPTION_HISTORY_REFUSAL = {
   NO_TASK: `Not read: no task the member can open has that id; ${MEMBER_MCP_TOOL.LIST_TASKS} names them.`,
@@ -901,10 +887,8 @@ const MEMBER_DELETE_SECTION_TOOL = memberMcpTool({
   input: DELETE_SECTION_TOOL.inputSchema,
   annotations: DESTRUCTIVE,
   run: (asked) =>
-    writeAsMember(
-      (userId) => sectionWorkspace(userId, asked.sectionId),
-      { ...NO_SECTION_DELETED },
-      (call) => runDeleteSection(call, asked),
+    writeAsMember(workspaceOfSection(asked.sectionId), { ...NO_SECTION_DELETED }, (call) =>
+      runDeleteSection(call, asked),
     ),
 });
 
@@ -1266,16 +1250,24 @@ const PULL_REQUEST_BY_REPOSITORY_WORDS =
   "member's workspaces holds it, and where more than one does, the call is refused naming " +
   "them, to name one by its slug.";
 
-const heldWorkspace = (userId: string, slug: string | undefined, repository: string) =>
-  slug === undefined ? repositoryWorkspace(userId, repository) : listedWorkspace(userId, slug);
+const heldWorkspace = (
+  member: AdmittedMemberValues,
+  slug: string | undefined,
+  repository: string,
+) =>
+  slug === undefined
+    ? repositoryWorkspace(member.userId, repository)
+    : workspaceNamed(member, slug);
 
 const placedAsMember = <A extends object, R, RPlace>(
-  place: (userId: string) => Effect.Effect<Result.Result<string, string>, StoreFailure, RPlace>,
+  place: (
+    member: AdmittedMemberValues,
+  ) => Effect.Effect<Result.Result<string, string>, StoreFailure, RPlace>,
   run: (userId: string, workspaceId: string) => Effect.Effect<A, HostedRefusal | string, R>,
 ) =>
   Effect.gen(function* () {
     const member = yield* AdmittedMember;
-    const workspace = yield* place(member.userId);
+    const workspace = yield* place(member);
 
     if (Result.isFailure(workspace)) return agentToolRejected(workspace.failure);
 
@@ -1297,7 +1289,7 @@ const placedAsMember = <A extends object, R, RPlace>(
 const repositoryAsMember = <A extends object, R>(
   slug: string,
   run: (userId: string, workspaceId: string) => Effect.Effect<A, HostedRefusal | string, R>,
-) => placedAsMember((userId) => listedWorkspace(userId, slug), run);
+) => placedAsMember((member) => workspaceNamed(member, slug), run);
 
 const REPOSITORY_INPUT = describeWire(
   githubRepositoryFullNameSchema,
@@ -1563,7 +1555,7 @@ const READ_GITHUB_ISSUE_TOOL = memberMcpTool({
   annotations: READ_ONLY,
   run: ({ workspace, repository, number }) =>
     placedAsMember(
-      (userId) => heldWorkspace(userId, workspace, repository),
+      (member) => heldWorkspace(member, workspace, repository),
       (userId, workspaceId) =>
         Effect.gen(function* () {
           const place = { workspaceId, repository };
@@ -1658,27 +1650,24 @@ const AGENT_PULL_REQUEST_ACTION_TOOL = memberMcpTool({
   input: AgentPullRequestActionInputSchema,
   annotations: { readOnlyHint: false, destructiveHint: true },
   run: ({ agentId, number, change }) =>
-    readAsMember(
-      (userId) => agentWorkspace(userId, { id: agentId }),
-      AGENT_TOOL_REFUSAL.NO_AGENT,
-      (call) =>
-        orStoreRefusal(
-          Effect.gen(function* () {
-            const found = yield* workspaceAgentOf(call.caller, agentId);
+    readAsMember(workspaceOfAgent(agentId), AGENT_TOOL_REFUSAL.NO_AGENT, (call) =>
+      orStoreRefusal(
+        Effect.gen(function* () {
+          const found = yield* workspaceAgentOf(call.caller, agentId);
 
-            if (Option.isNone(found)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
+          if (Option.isNone(found)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
 
-            return yield* agentPullRequestAction(
-              callerUserId(call.caller),
-              found.value.agent,
-              number,
-              change,
-            ).pipe(
-              Effect.map(actionAnswerOf),
-              Effect.catch((refusal) => Effect.succeed(agentToolRejected(unmadeWords(refusal)))),
-            );
-          }),
-        ),
+          return yield* agentPullRequestAction(
+            callerUserId(call.caller),
+            found.value.agent,
+            number,
+            change,
+          ).pipe(
+            Effect.map(actionAnswerOf),
+            Effect.catch((refusal) => Effect.succeed(agentToolRejected(unmadeWords(refusal)))),
+          );
+        }),
+      ),
     ),
 });
 
@@ -1731,19 +1720,16 @@ const pullRequestAsMember = <R>(named: PullRequestNamedInput, call: PullRequestC
       return Effect.succeed(agentToolRejected(PULL_REQUEST_NAME_ONE));
     }
 
-    return readAsMember(
-      (userId) => agentWorkspace(userId, { id: agentId }),
-      AGENT_TOOL_REFUSAL.NO_AGENT,
-      (member) =>
-        orStoreRefusal(
-          Effect.gen(function* () {
-            const found = yield* workspaceAgentOf(member.caller, agentId);
+    return readAsMember(workspaceOfAgent(agentId), AGENT_TOOL_REFUSAL.NO_AGENT, (member) =>
+      orStoreRefusal(
+        Effect.gen(function* () {
+          const found = yield* workspaceAgentOf(member.caller, agentId);
 
-            if (Option.isNone(found)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
+          if (Option.isNone(found)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
 
-            return yield* call.agent(callerUserId(member.caller), found.value.agent, number);
-          }),
-        ),
+          return yield* call.agent(callerUserId(member.caller), found.value.agent, number);
+        }),
+      ),
     );
   }
 
@@ -1753,7 +1739,7 @@ const pullRequestAsMember = <R>(named: PullRequestNamedInput, call: PullRequestC
 
   return Effect.gen(function* () {
     const member = yield* AdmittedMember;
-    const held = yield* heldWorkspace(member.userId, workspace, repository);
+    const held = yield* heldWorkspace(member, workspace, repository);
 
     if (Result.isFailure(held)) return agentToolRejected(held.failure);
 
@@ -2423,12 +2409,6 @@ const MEMBER_FORGET_MEMORY_TOOL = memberMcpTool({
     memoryAsMember(workspace, (memory) => memberForget(memory, memoryId)),
 });
 
-const automationWorkspace = (userId: string, automationId: string) =>
-  Effect.map(
-    readAutomation(userId, automationId),
-    Option.map((automation) => automation.organizationId),
-  );
-
 const WEBHOOK_WORDS =
   `A webhook trigger is made only on the automations page in ${PRODUCT_NAME}, which shows ` +
   "its secret once, so no answer here carries one.";
@@ -2488,7 +2468,7 @@ const MEMBER_LIST_AUTOMATIONS_TOOL = memberMcpTool({
 
     if (automationId !== undefined) {
       return readAsMember(
-        (userId) => automationWorkspace(userId, automationId),
+        workspaceOfAutomation(automationId),
         AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION,
         list,
       );
@@ -2558,7 +2538,7 @@ const MEMBER_SAVE_AUTOMATION_TOOL = memberMcpTool({
 
     if (automationId !== undefined) {
       return writeAsMember(
-        (userId) => automationWorkspace(userId, automationId),
+        workspaceOfAutomation(automationId),
         AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION,
         (call) => runSaveAutomation(call, asked),
       );
@@ -2586,7 +2566,7 @@ const MEMBER_RUN_AUTOMATION_TOOL = memberMcpTool({
   annotations: ADDITIVE,
   run: (asked) =>
     writeAsMember(
-      (userId) => automationWorkspace(userId, asked.automationId),
+      workspaceOfAutomation(asked.automationId),
       AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION,
       (call) => runRunAutomation(call, asked),
     ),
@@ -2605,7 +2585,7 @@ const MEMBER_DELETE_AUTOMATION_TOOL = memberMcpTool({
   annotations: DESTRUCTIVE,
   run: (asked) =>
     writeAsMember(
-      (userId) => automationWorkspace(userId, asked.automationId),
+      workspaceOfAutomation(asked.automationId),
       AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION,
       (call) => runDeleteAutomation(call, asked),
     ),
@@ -2636,7 +2616,7 @@ const asIntegrationOwner = <A, R>(
     const member = yield* AdmittedMember;
 
     if (slug !== undefined) {
-      const workspace = yield* listedWorkspace(member.userId, slug);
+      const workspace = yield* workspaceNamed(member, slug);
 
       if (Result.isFailure(workspace)) return agentToolRejected(workspace.failure);
 
@@ -3493,7 +3473,7 @@ const LIST_REPOSITORY_PINS_TOOL = memberMcpTool({
     Effect.gen(function* () {
       const member = yield* AdmittedMember;
 
-      return yield* readRepositoryPins(yield* memberDb(member.userId)).pipe(
+      return yield* readRepositoryPins(member.db).pipe(
         Effect.map(pinsRecord),
         Effect.catch((refusal) => Effect.succeed(agentToolRejected(settingsRefusalWords(refusal)))),
       );
@@ -3524,7 +3504,7 @@ const PIN_REPOSITORY_TOOL = memberMcpTool({
     Effect.gen(function* () {
       const member = yield* AdmittedMember;
 
-      return yield* pinRepository(yield* memberDb(member.userId), repository, pinned).pipe(
+      return yield* pinRepository(member.db, repository, pinned).pipe(
         Effect.map((pins) => ({ status: ACTION_RESULT_STATUS.ACCEPTED, ...pinsRecord(pins) })),
         Effect.catch((refusal) => Effect.succeed(agentToolRejected(settingsRefusalWords(refusal)))),
       );

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { OpenAPILink } from "@orpc/openapi/fetch";
-import { Database } from "@repo/database/core/query";
+import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { addAllowedCommand } from "@repo/database/models/account-allowed-commands";
 import { recordApprovalAsked } from "@repo/database/models/agent-approvals";
 import { beginChatGptDeviceLogin } from "@repo/database/models/chatgpt-device-login-store";
@@ -319,7 +319,7 @@ export const isolationTenants = Layer.unwrap(
   ),
 );
 
-const servicesOf = (held: { readonly now: boolean }) =>
+export const isolationServicesOf = (held: { readonly now: boolean }) =>
   Effect.gen(function* () {
     const { installations } = yield* IsolationTenants;
     const clock = yield* Clock.Clock;
@@ -416,7 +416,7 @@ function routerOver({ plugin, bearers }: IsolationTenants["Service"]) {
   });
 }
 
-interface Answered {
+export interface Answered {
   readonly status: number;
   readonly text: string;
 }
@@ -425,10 +425,20 @@ const DEVICE_RESOURCE = "deviceAgents";
 
 const SIGNED_IN_PROCEDURE = "enrollOwn";
 
-export const openCaller = Effect.gen(function* () {
+export type OpenCaller = Effect.Effect<
+  (
+    tenant: TestTenant,
+    path: readonly [string, string],
+    input: UnparsedWireValue,
+  ) => Effect.Effect<Answered>,
+  never,
+  IsolationTenants | DatabaseServices
+>;
+
+export const openCaller: OpenCaller = Effect.gen(function* () {
   const tenants = yield* IsolationTenants;
   const held = { now: false };
-  const services = yield* servicesOf(held);
+  const services = yield* isolationServicesOf(held);
   const answer: HostedFetch = hostedFetchAsClient(routerOver(tenants));
 
   return (tenant: TestTenant, path: readonly [string, string], input: UnparsedWireValue) =>

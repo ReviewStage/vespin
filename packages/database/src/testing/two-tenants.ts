@@ -85,7 +85,7 @@ import {
   INVITATION_STATUS,
 } from "../storage-vocabulary.js";
 import { DEVICE_LAYOUT } from "./devices.js";
-import { openInboxItem, openManagerAgent } from "./task-agents.js";
+import { openInboxItem, openManagerAgent, openPrivateManager } from "./task-agents.js";
 import { createTask } from "./tasks.js";
 import { openRunningTurn } from "./turns.js";
 import { joinWorkspace, openWorkspace, WORKSPACE_ROLE } from "./workspaces.js";
@@ -93,6 +93,8 @@ import { joinWorkspace, openWorkspace, WORKSPACE_ROLE } from "./workspaces.js";
 const TWO_TENANTS = { ONE: "tenantone", TWO: "tenanttwo" } as const;
 
 export const TENANT_SEARCH_WORD = "flimbrook";
+
+export const PRIVATE_MANAGER_WORD = "quillhaven";
 
 export const TENANT_PULL_REQUEST = 7;
 
@@ -475,6 +477,50 @@ const seedManager = ({ mark, userId, teammateId, workspaceId, now }: TenantPlace
     return { managerId: manager.id, chatId, agentPageId: page.id };
   });
 
+const seedPrivateManager = ({ mark, userId, workspaceId, now }: TenantPlace) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+    const manager = yield* openPrivateManager(userId, workspaceId);
+    yield* db
+      .update(agentTable)
+      .set({ title: `${mark} ${PRIVATE_MANAGER_WORD} manager` })
+      .where(eq(agentTable.id, manager.id));
+    const chatId = `${mark}-private-root`;
+
+    const said = (id: string, inReplyTo: string | null) =>
+      writeManagerChatMessage(userId, {
+        agentId: manager.id,
+        id,
+        clientKey: randomUUID(),
+        authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+        authorUserId: userId,
+        authorName: `${mark} owner`,
+        text: `${mark} ${TENANT_SEARCH_WORD} ${PRIVATE_MANAGER_WORD}`,
+        attachments: [],
+        inReplyTo,
+        broadcast: false,
+        turnId: null,
+        lineId: null,
+        now,
+      });
+
+    yield* said(chatId, null);
+    yield* said(`${mark}-private-reply`, chatId);
+    yield* db
+      .update(inboxMessage)
+      .set({ suggestion: `${mark} ${PRIVATE_MANAGER_WORD}` })
+      .where(eq(inboxMessage.chatId, `${mark}-private-reply`));
+    yield* pinManagerChat(userId, {
+      agentId: manager.id,
+      messageId: chatId,
+      by: MANAGER_CHAT_AUTHOR.PERSON,
+      pinned: true,
+      now,
+    });
+
+    return { privateManagerId: manager.id, privateChatId: chatId };
+  });
+
 const seedAutomation = ({ mark, userId, workspaceId, now }: TenantPlace) =>
   Effect.gen(function* () {
     const made = Option.getOrThrow(
@@ -597,6 +643,8 @@ export interface TestTenant {
   readonly managerId: string;
   readonly chatId: string;
   readonly agentPageId: string;
+  readonly privateManagerId: string;
+  readonly privateChatId: string;
   readonly automationId: string;
   readonly itemId: string;
   readonly pictureId: string;
@@ -616,11 +664,12 @@ const openTenant = (mark: string) =>
     yield* seedWorkspace(place);
     const work = yield* seedTask(place);
     const chat = yield* seedManager(place);
+    const kept = yield* seedPrivateManager(place);
     const automation = yield* seedAutomation(place);
     const inbox = yield* seedInbox(place, work);
     const closed = yield* seedClosedTask(place);
 
-    return { ...place, ...account, ...work, ...chat, ...automation, ...inbox, ...closed };
+    return { ...place, ...account, ...work, ...chat, ...kept, ...automation, ...inbox, ...closed };
   });
 
 const NAMES_ONE = new RegExp(

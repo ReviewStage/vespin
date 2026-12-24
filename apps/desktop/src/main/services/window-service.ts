@@ -49,8 +49,8 @@ import {
 } from "electron";
 import {
   RENDERER_CLIENT,
+  type RendererClient,
   rendererClientArguments,
-  rendererClientAtLaunch,
 } from "../../renderer-client";
 import type { BuildLabelMenu } from "../app-menu";
 import { whenPageGone } from "../ipc/page-gone";
@@ -100,6 +100,7 @@ export interface WindowServiceDependencies {
   notificationsAnswered: (status: NotificationsStatus) => void;
   screenRecording: () => boolean;
   quietLaunch: boolean;
+  rendererClient: RendererClient | undefined;
 }
 
 export interface WindowService extends DesktopService {
@@ -131,6 +132,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     notificationsAnswered,
     screenRecording,
     quietLaunch,
+    rendererClient,
   } = dependencies;
 
   const { runMode } = config;
@@ -148,7 +150,6 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
   }
 
   const preloadPath = path.join(config.resourceDirectory, "preload.js");
-  const rendererClient = rendererClientAtLaunch(config);
 
   const rendererHtmlPath = path.join(
     config.resourceDirectory,

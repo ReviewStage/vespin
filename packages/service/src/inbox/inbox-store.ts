@@ -2520,11 +2520,8 @@ const findSearchHits = SqlSchema.findAll({
     ),
 });
 
-export function inboxSearchStatements(reader: InboxReader, found: readonly string[]) {
-  return stampsAndItemsOf(
-    reader,
-    and(itemVisibleTo(reader.userId), liveKeysBound(inboxItem.id, found)),
-  );
+export function inboxSearchStatements(reader: InboxReader, found: readonly string[], reached: SQL) {
+  return stampsAndItemsOf(reader, and(reached, liveKeysBound(inboxItem.id, found)));
 }
 
 export function taskInboxLiveStatements(reader: InboxReader, taskId: string, reached: SQL) {

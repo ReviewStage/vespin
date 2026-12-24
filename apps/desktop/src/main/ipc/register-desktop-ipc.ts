@@ -45,7 +45,6 @@ import {
   type WebContents,
   webContents,
 } from "electron";
-import { rendererClientAtLaunch } from "../../renderer-client";
 import { type AnswerHandlers, type ReportHandlers, registerBridgeHost } from "../bridge-host";
 import { appBundleId, appNotificationSettings } from "../native/app-bundle";
 import { installCli } from "../native/cli-install";
@@ -290,7 +289,7 @@ export function registerDesktopIpc(services: DesktopServices): void {
     },
   };
 
-  const rendererClient = rendererClientAtLaunch(config);
+  const { rendererClient } = services;
 
   if (rendererClient !== undefined) {
     serveRendererClients({
