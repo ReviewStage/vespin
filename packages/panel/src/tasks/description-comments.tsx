@@ -1,8 +1,6 @@
 import {
   AGENT_ATTACHMENT_TYPE,
-  AGENT_BOUNDS,
   type AgentAttachment,
-  base64Bytes,
   inlineAttachmentsOf,
 } from "@repo/features/agent-wire";
 import type { FileChip } from "@repo/features/attachment-model";
@@ -231,6 +229,7 @@ import {
   type ThreadReview,
 } from "./page-review.js";
 import { PendingWords } from "./pending-comments.js";
+import { heldAhead } from "./refused-send.js";
 import { pressPlace, ReplyPress, roomAround } from "./reply-to-selection.js";
 import { useMentionLink } from "./task-mentions.js";
 import { useHeldUnread, useUnreadListed } from "./unread-listing.js";
@@ -1210,20 +1209,20 @@ function ReplyField({
 
     if (first === undefined) return;
     attempt.current = first;
-    const typed = wordsNow.current;
 
-    const back = {
-      words: typed.trim() === "" ? first.words : `${first.words}\n\n${typed}`,
-      attachments: [...first.attachments, ...files.now()],
-    };
+    const back = heldAhead(
+      { text: first.words, attachments: first.attachments },
+      { text: wordsNow.current, attachments: files.now() },
+      DESCRIPTION_COMMENT_BOUNDS.MAX_WORDS_CHARS,
+    );
 
-    if (sends.length > 1 || !standing.current || !carried(back)) {
+    if (sends.length > 1 || !standing.current || back === undefined) {
       addUnsent(sends);
 
       return;
     }
 
-    update((now) => ({ ...now, text: back.words }));
+    update((now) => ({ ...now, text: back.text }));
     files.set(back.attachments);
   };
 
@@ -1376,15 +1375,6 @@ const unsentLines = heldLines<{
   readonly place: CommentPlace;
   readonly send: CommentSend;
 }>();
-
-function carried(send: Pick<CommentSend, "words" | "attachments">): boolean {
-  if (send.words.length > DESCRIPTION_COMMENT_BOUNDS.MAX_WORDS_CHARS) return false;
-
-  if (send.attachments.length > AGENT_BOUNDS.MAX_ATTACHMENTS) return false;
-  const bytes = send.attachments.reduce((sum, each) => sum + base64Bytes(each.data), 0);
-
-  return bytes <= AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES;
-}
 
 function sameFiles(was: readonly AgentAttachment[], now: readonly AgentAttachment[]): boolean {
   return was.length === now.length && was.every((file, at) => file === now[at]);

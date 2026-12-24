@@ -114,7 +114,7 @@ import {
   repositorySkillsQueryOptions,
 } from "./agent-reads.js";
 import type { HeldStart } from "./manager-agent-start.js";
-import { type HeldUpdate, heldUpdateOver } from "./refused-send.js";
+import { type BoxHeld, type HeldUpdate, heldUpdateOver, joinedAhead } from "./refused-send.js";
 import { keptSkills } from "./repository-skills.js";
 import type { SkillSource } from "./skill-picker.js";
 import type { MessageSender, MessageUnsender } from "./use-agent-composer.js";
@@ -827,7 +827,7 @@ function runsOnOf(runsOn: AgentRunsOnRequest | undefined): {
   return runsOn === undefined ? {} : { runsOn };
 }
 
-const NOTHING_CARRIED: Pick<Draft, "text" | "attachments"> = { text: "", attachments: [] };
+const NOTHING_CARRIED: BoxHeld = { text: "", attachments: [] };
 
 /** @public */
 export interface StartingAgent {
@@ -1347,17 +1347,21 @@ export function useAgents(input: {
     on: string,
     id: string,
     fork: AgentFork | undefined,
-    carried: Pick<Draft, "text" | "attachments"> = NOTHING_CARRIED,
+    carried: BoxHeld = NOTHING_CARRIED,
   ) => {
-    const text = [draft?.prompt ?? "", carried.text].filter((each) => each !== "").join("\n\n");
-    const attachments = [...(draft?.attachments ?? []), ...carried.attachments];
+    const standing =
+      draft === undefined
+        ? NOTHING_CARRIED
+        : { text: draft.prompt, attachments: draft.attachments };
+
+    const moved = joinedAhead(standing, carried);
 
     if (draft !== undefined) {
       const was = draft.id;
       writer.drop((place) => place.kind === DRAFT_PLACE.NEW_AGENT && place.draftId === was);
     }
 
-    writer.update(wordsPlace(on, id, fork), (kept) => ({ ...kept, text, attachments }));
+    writer.update(wordsPlace(on, id, fork), (kept) => ({ ...kept, ...moved }));
   };
 
   const onForkDraft = (fork: AgentFork): string => {

@@ -33,7 +33,6 @@ import type { AgentActAnswer } from "../act.js";
 import { uploadPreviewUrl } from "../attachment-upload.js";
 import {
   DRAFT_PLACE,
-  type Draft,
   type DraftPlace,
   EMPTY_DRAFT,
   useDraftBeside,
@@ -46,7 +45,13 @@ import { closesComposer, SENT_LINE_STATE, type SentLine } from "./agent-model.js
 import type { BoxWords } from "./box-words.js";
 import { sameNotes, sameSet, useKept } from "./kept-draws.js";
 import type { LinkedSendAsk } from "./linked-send-ask.js";
-import { type BoxHeld, type HeldUpdate, heldUpdateOver, putBackRefused } from "./refused-send.js";
+import {
+  type BoxHeld,
+  type HeldUpdate,
+  heldUpdateOver,
+  joinedAhead,
+  putBackRefused,
+} from "./refused-send.js";
 
 type OutgoingMessage = Omit<AgentMessageParams, "agentId"> & { readonly showLinked?: true };
 
@@ -176,16 +181,10 @@ function lineOf(
   };
 }
 
-function carried(lines: readonly SentLine[], box: Draft): Draft {
-  const refused = lines.filter((line) => line.state !== SENT_LINE_STATE.PENDING);
-
-  return {
-    ...EMPTY_DRAFT,
-    text: [...refused.map((line) => line.text), box.text]
-      .filter((text) => text !== "")
-      .join("\n\n"),
-    attachments: [...refused.flatMap((line) => line.attachments), ...box.attachments],
-  };
+function carried(lines: readonly SentLine[], box: BoxHeld): BoxHeld {
+  return lines
+    .filter((line) => line.state !== SENT_LINE_STATE.PENDING)
+    .reduceRight<BoxHeld>((now, line) => joinedAhead(line, now), box);
 }
 
 const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
@@ -562,12 +561,7 @@ export function useAgentComposer(input: {
     deliver({ ...retried, attachments: line.attachments, rewinds: rewinds?.messageId });
   };
 
-  const handBack = (line: SentLine) =>
-    kept.update((draft) => ({
-      ...draft,
-      text: [line.text, draft.text].filter((text) => text !== "").join("\n\n"),
-      attachments: [...line.attachments, ...draft.attachments],
-    }));
+  const handBack = (line: SentLine) => updateHeld((now) => joinedAhead(line, now));
 
   const dropLine = (id: string) => {
     const line = refusedLine(id);

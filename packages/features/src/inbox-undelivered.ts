@@ -22,6 +22,7 @@ import {
 } from "./inbox-wire.js";
 import { type InboxReader, inboxSendingFiles } from "./inbox-writes.js";
 import { FAILURE_CONDITION } from "./shown-failure.js";
+import { wordsAhead } from "./unsent-words.js";
 
 export const UNHEARD_UNDELIVERED = "";
 
@@ -269,7 +270,7 @@ export function undeliveredTakenBack(now: InboxDraft, went: InboxDraft): InboxDr
 
   return {
     ...(draftHoldsPicks(now) ? now : went),
-    note: [went.note, now.note].filter((words) => words.trim() !== "").join("\n"),
+    note: wordsAhead(went.note, now.note),
     attachments: [...went.attachments, ...now.attachments],
   };
 }
