@@ -11,7 +11,7 @@ export const DOWN_CAUSE = {
   GONE: "gone",
 } as const;
 
-export type DownCause = (typeof DOWN_CAUSE)[keyof typeof DOWN_CAUSE];
+type DownCause = (typeof DOWN_CAUSE)[keyof typeof DOWN_CAUSE];
 
 export type SandboxState =
   | {
