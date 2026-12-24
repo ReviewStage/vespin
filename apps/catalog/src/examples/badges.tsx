@@ -62,6 +62,10 @@ function Badges(): React.JSX.Element {
           <Badge tone={STATUS_TONE.COMPLETE} icon={<CheckIcon />}>
             Signed in
           </Badge>
+          <Badge tone={STATUS_TONE.ATTENTION} dot>
+            Needs you
+          </Badge>
+          <Badge dot>Queued</Badge>
         </Inline>
       </CatalogSection>
       <CatalogSection id="badge-live" title="Live, its dot pulsing">

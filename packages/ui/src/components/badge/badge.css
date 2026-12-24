@@ -9,7 +9,7 @@
     border-radius: inherit;
     background: inherit;
     content: "";
-    animation: ui-badge-live 1.8s ease-out infinite;
+    animation: ui-badge-live 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
     animation-play-state: var(--ui-loop-motion);
   }
 
@@ -22,7 +22,7 @@
     70%,
     to {
       opacity: 0;
-      transform: scale(2.2);
+      transform: scale(2.6);
     }
   }
 

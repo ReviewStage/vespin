@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { STATUS_TONE } from "../../status-tone.js";
+import { VISUALLY_HIDDEN_UNDER } from "../visually-hidden/visually-hidden.js";
 import { Badge } from "./badge.js";
 
 function drawn(badge: React.JSX.Element): HTMLElement {
@@ -23,13 +24,23 @@ test("a live badge pulses a dot hidden from screen readers, at any tone", () => 
   }
 });
 
-test("a badge that is not live never pulses, and a neutral one draws no dot", () => {
-  const toned = drawn(createElement(Badge, { tone: STATUS_TONE.COMPLETE, children: "Connected" }));
-  const neutral = drawn(createElement(Badge, { children: "Draft" }));
+test("a badge draws a still dot only when asked, or to stand in for words it gives up", () => {
+  const tone = STATUS_TONE.ATTENTION;
+  const plain = drawn(createElement(Badge, { tone, children: "Needs you" }));
+  const dotted = drawn(createElement(Badge, { tone, dot: true, children: "Needs you" }));
 
-  expect(toned.querySelector("[data-live]")).toBeNull();
-  expect(toned.querySelector(".ui-badge-dot")).not.toBeNull();
-  expect(neutral.querySelector(".ui-badge-dot")).toBeNull();
+  const narrowing = drawn(
+    createElement(Badge, {
+      tone,
+      hideWordsUnder: VISUALLY_HIDDEN_UNDER.SNUG,
+      children: "Needs you",
+    }),
+  );
+
+  expect(plain.querySelector(".ui-badge-dot")).toBeNull();
+  expect(dotted.querySelector(".ui-badge-dot")).not.toBeNull();
+  expect(dotted.querySelector("[data-live]")).toBeNull();
+  expect(narrowing.querySelector(".ui-badge-dot")).not.toBeNull();
 });
 
 test("a count over 99 is drawn capped and read whole", () => {

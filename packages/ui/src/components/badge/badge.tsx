@@ -15,9 +15,15 @@ const BADGE_FACE = {
   LIT: "lit",
 } as const;
 
+const BADGE_INSET = {
+  WORDS: "words",
+  LED: "led",
+  COUNT: "count",
+} as const;
+
 const SWATCH = "ui-badge-swatch size-badge-swatch flex-none rounded-full bg-muted-foreground";
 
-const DOT = "ui-badge-dot relative size-status-dot flex-none rounded-full bg-tone-ink";
+const DOT = "ui-badge-dot relative mx-px size-badge-dot flex-none rounded-full";
 
 function fillColors(color: string): CSSProperties | undefined {
   const inks = labelFill(color);
@@ -34,20 +40,6 @@ function fillColors(color: string): CSSProperties | undefined {
   });
 }
 
-function FilledWords({ children }: { children: string }): React.JSX.Element {
-  return (
-    <Text
-      as={TEXT_ELEMENT.SPAN}
-      variant={TEXT_VARIANT.INHERIT}
-      truncate
-      className="ui-badge-line block"
-      dir="auto"
-    >
-      {children}
-    </Text>
-  );
-}
-
 type BadgeWords = { children: ReactNode; count?: never } | { count: number; children?: never };
 
 export function Badge({
@@ -56,6 +48,7 @@ export function Badge({
   swatch,
   fill,
   lit = false,
+  dot = false,
   live = false,
   count,
   hideWordsUnder,
@@ -67,6 +60,7 @@ export function Badge({
   swatch?: string | undefined;
   fill?: string | undefined;
   lit?: boolean;
+  dot?: boolean | undefined;
   live?: boolean | undefined;
   hideWordsUnder?: VisuallyHiddenUnder | undefined;
   replayMasked?: boolean | undefined;
@@ -75,22 +69,33 @@ export function Badge({
   const filled = fill === undefined ? undefined : fillColors(fill);
   const counted = count !== undefined;
   const iconed = icon != null || swatch !== undefined;
-  const dotted = live || (tone !== STATUS_TONE.NEUTRAL && !iconed && !counted);
+  const dotted = live || dot || (hideWordsUnder !== undefined && !iconed);
+
+  const inset = counted
+    ? BADGE_INSET.COUNT
+    : iconed || dotted
+      ? BADGE_INSET.LED
+      : BADGE_INSET.WORDS;
+
   const face = lit ? BADGE_FACE.LIT : filled === undefined ? BADGE_FACE.PLAIN : BADGE_FACE.FILLED;
 
   return (
     <ShadcnBadge
-      className={lit && filled !== undefined ? "ui-badge whitespace-nowrap" : "ui-badge"}
+      className="ui-badge"
       variant={tone}
       face={face}
-      count={counted}
+      inset={inset}
       data-tone={tone}
       data-fill={filled === undefined ? undefined : "true"}
       data-lit={lit ? "true" : undefined}
       style={filled}
     >
       {dotted ? (
-        <span className={DOT} data-live={live ? "true" : undefined} aria-hidden="true" />
+        <span
+          className={`${DOT} ${tone === STATUS_TONE.NEUTRAL ? "bg-badge-dot-quiet" : "bg-tone-ink"}`}
+          data-live={live ? "true" : undefined}
+          aria-hidden="true"
+        />
       ) : null}
       {swatch === undefined ? null : (
         <span
@@ -100,20 +105,18 @@ export function Badge({
         />
       )}
       {icon}
-      <span
-        className="ui-badge-words min-w-0 wrap-break-word"
-        data-under={iconed || dotted ? hideWordsUnder : undefined}
+      <Text
+        as={TEXT_ELEMENT.SPAN}
+        variant={TEXT_VARIANT.INHERIT}
+        truncate
+        className="ui-badge-words block"
+        dir={filled !== undefined && Predicate.isString(children) ? "auto" : undefined}
+        data-under={hideWordsUnder}
       >
         <ReplayWords masked={replayMasked}>
-          {counted ? (
-            <CountFigure value={count} />
-          ) : filled !== undefined && Predicate.isString(children) ? (
-            <FilledWords>{children}</FilledWords>
-          ) : (
-            children
-          )}
+          {counted ? <CountFigure value={count} /> : children}
         </ReplayWords>
-      </span>
+      </Text>
     </ShadcnBadge>
   );
 }

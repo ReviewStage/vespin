@@ -4,7 +4,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { clsx } from "clsx";
 
 const badgeVariants = cva(
-  "group/badge inline-flex min-w-0 max-w-full flex-initial items-center gap-icon-gap-compact rounded-badge px-badge-inline py-badge-block font-body text-tag leading-tag font-tag inset-ring [&_svg]:flex-none [&_svg]:size-badge-glyph [&_svg]:text-tone-ink",
+  "group/badge inline-flex h-badge min-w-0 max-w-full flex-initial items-center gap-icon-gap-compact rounded-ui-full align-middle font-body text-badge font-tag whitespace-nowrap [&_svg]:flex-none [&_svg]:size-badge-glyph [&_svg]:text-tone-ink",
   {
     variants: {
       variant: {
@@ -17,13 +17,14 @@ const badgeVariants = cva(
         danger: "",
       },
       face: {
-        plain: "bg-tone-tint inset-ring-badge-edge",
-        filled: "bg-badge-fill inset-ring-badge-fill-edge text-badge-fill-words whitespace-nowrap",
-        lit: "bg-accent-fill/10 inset-ring-accent-fill text-accent-ink",
+        plain: "bg-badge-tint",
+        filled: "bg-badge-fill inset-ring inset-ring-badge-fill-edge text-badge-fill-words",
+        lit: "bg-accent-fill/10 inset-ring inset-ring-accent-fill text-accent-ink",
       },
-      count: {
-        true: "min-w-badge-count justify-center",
-        false: "",
+      inset: {
+        words: "px-badge-inline",
+        led: "ps-badge-lead pe-badge-inline",
+        count: "min-w-badge justify-center px-badge-lead",
       },
     },
     compoundVariants: [
@@ -31,13 +32,13 @@ const badgeVariants = cva(
       {
         face: "plain",
         variant: ["working", "starting", "attention", "complete", "merged", "danger"],
-        className: "text-foreground",
+        className: "text-tone-ink",
       },
     ],
     defaultVariants: {
       variant: "neutral",
       face: "plain",
-      count: false,
+      inset: "words",
     },
   },
 );
@@ -46,7 +47,7 @@ function Badge({
   className,
   variant = "neutral",
   face = "plain",
-  count = false,
+  inset = "words",
   render,
   ...props
 }: useRender.ComponentProps<"span"> & VariantProps<typeof badgeVariants>) {
@@ -54,7 +55,7 @@ function Badge({
     defaultTagName: "span",
     props: mergeProps<"span">(
       {
-        className: clsx(badgeVariants({ variant, face, count }), className),
+        className: clsx(badgeVariants({ variant, face, inset }), className),
       },
       props,
     ),
