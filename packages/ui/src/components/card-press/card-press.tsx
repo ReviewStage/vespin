@@ -22,7 +22,7 @@ const PRESS =
   "ui-card-press group/card-press peer/card-press flex min-w-0 flex-col items-stretch border-0 bg-transparent p-0 text-start text-inherit [font:inherit] disabled:cursor-default";
 
 const REACH =
-  "ui-card-press-reach absolute inset-0 rounded-control outline-offset-[calc(-1*var(--ui-focus-ring-width))] transition-[--ui-card-press-fill] duration-(--ui-duration-hover) ease-motion-exit group-data-[corner=menu]/card-press:rounded-menu group-data-[corner=tray]/card-press:rounded-card-tray group-data-[corner=within]/card-press:inset-ui-2 group-data-[corner=within]/card-press:rounded-control-compact group-data-[reach=card]/card-press:pointer-events-none group-[[data-selected=true]:not([data-corner=tray])]/card-press:bg-fill-selected group-[:active:not(:disabled)]/card-press:[--ui-card-press-fill:var(--ui-color-fill-pressed)]";
+  "ui-card-press-reach absolute inset-0 rounded-control outline-offset-[calc(-1*var(--ui-focus-ring-width))] transition-[--ui-card-press-fill] duration-(--ui-duration-hover) ease-motion-exit group-data-[corner=menu]/card-press:rounded-menu group-data-[corner=within]/card-press:inset-ui-2 group-data-[corner=within]/card-press:rounded-control-compact group-data-[reach=card]/card-press:pointer-events-none group-data-[selected=true]/card-press:bg-fill-selected group-[:active:not(:disabled)]/card-press:[--ui-card-press-fill:var(--ui-color-fill-pressed)]";
 
 export const CARD_PRESS_REACH = {
   OVERLAY: "overlay",
@@ -35,7 +35,7 @@ export const CARD_PRESS_CORNER = {
   CONTROL: "control",
   MENU: "menu",
   WITHIN: "within",
-  TRAY: "tray",
+  TITLE: "title",
 } as const;
 
 export type CardPressCorner = (typeof CARD_PRESS_CORNER)[keyof typeof CARD_PRESS_CORNER];
@@ -190,7 +190,9 @@ export function CardPress({
         {...withContextMenu(contextMenu, { onPointerDown, onTouchEnd })}
       >
         {children}
-        <span className={REACH} data-focus-ring="" aria-hidden="true" />
+        {corner === CARD_PRESS_CORNER.TITLE ? null : (
+          <span className={REACH} data-focus-ring="" aria-hidden="true" />
+        )}
       </button>
       {choosable && !disabled && selectBox !== undefined ? (
         <SelectBox selectKey={selectKey} place={selectBox} />

@@ -1,0 +1,27 @@
+:root {
+  --ui-crd-tray: light-dark(#f0f0f0, #111113);
+  --ui-crd-tray-selected: light-dark(#e6e6e6, #26262a);
+  --ui-crd-surface: light-dark(#ffffff, #19191b);
+  --ui-crd-strong: light-dark(#171717, #ededed);
+  --ui-crd-ink: light-dark(#404040, #c8c8cc);
+  --ui-crd-muted: light-dark(#6b6b6b, #a1a1a6);
+  --ui-crd-faint: light-dark(#8f8f8f, #8b8b92);
+  --ui-crd-line: light-dark(#ececec, #2a2a2e);
+  --ui-crd-line-strong: light-dark(#d9d9d9, #3a3a40);
+  --ui-crd-shadow:
+    0 0 0 1px var(--ui-crd-line), 0 1px 2px light-dark(rgba(0, 0, 0, 0.04), transparent);
+  --ui-crd-shadow-hover:
+    0 0 0 1px var(--ui-crd-line-strong),
+    0 2px 6px -1px light-dark(rgba(0, 0, 0, 0.08), transparent),
+    0 2px 6px light-dark(transparent, rgba(0, 0, 0, 0.4));
+  --ui-crd-shadow-selected: 0 0 0 1px var(--ui-crd-line-strong), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --ui-crd-focus: light-dark(rgba(0, 96, 226, 0.7), rgba(77, 141, 255, 0.8));
+  --ui-crd-radius: 20px;
+  --ui-crd-surface-radius: 16px;
+  --ui-crd-pad: 16px;
+  --ui-crd-title-size: 14px;
+  --ui-crd-text-size: 13px;
+  --ui-crd-foot-size: 12.5px;
+  --ui-crd-duration: 160ms;
+  --ui-crd-ease: ease;
+}

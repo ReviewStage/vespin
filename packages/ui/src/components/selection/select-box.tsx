@@ -19,7 +19,7 @@ const BOX =
 const PLACED: Record<SelectBoxPlace, string> = {
   [SELECT_BOX_PLACE.GUTTER]: "top-1/2 left-row-inset -translate-y-1/2",
   [SELECT_BOX_PLACE.CARD_HEAD]:
-    "top-[calc(var(--ui-space-4)+var(--spacing-row-inset)+(var(--spacing-ui-20)-var(--spacing-select-box))/2)] left-[calc(var(--spacing-list-inset)+var(--spacing-select-box-inset))]",
+    "top-[calc(var(--ui-space-4)+var(--ui-crd-pad)+(var(--spacing-ui-20)-var(--spacing-select-box))/2)] left-[calc(var(--ui-space-4)+var(--ui-crd-pad))]",
   [SELECT_BOX_PLACE.UNREAD_GUTTER]:
     "top-1/2 left-[calc(var(--ui-list-row-inset-inline)+(var(--spacing-status-dot)-var(--spacing-select-box))/2)] -translate-y-1/2 group-hover/list-row:opacity-100 group-data-[meta=title]/list-row:top-[calc(var(--ui-list-row-inset-block)+(var(--ui-list-row-head-leading)-var(--spacing-select-box))/2)] group-data-[meta=title]/list-row:translate-y-0",
 };

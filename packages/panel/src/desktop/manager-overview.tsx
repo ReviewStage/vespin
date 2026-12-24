@@ -15,9 +15,6 @@ import type { PersonAgent } from "@repo/features/person-page-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { countWords, type Noun, TERM } from "@repo/features/words";
 import {
-  CARD_LOOK,
-  CARD_PADDING,
-  Card,
   CheckGlyph,
   DETAIL_PAGE_INSET,
   DetailPage,
@@ -40,6 +37,7 @@ import {
   TaskRowLine,
   TaskRows,
   Time,
+  TrayCard,
   useMinute,
   VisuallyHidden,
 } from "@repo/ui";
@@ -95,9 +93,9 @@ const DONE_ROWS = MANAGER_OVERVIEW_ROWS[MANAGER_OVERVIEW_SECTION.DONE];
 
 function OverviewSection(props: ComponentProps<typeof PersonSectionFrame>): React.JSX.Element {
   return (
-    <Card look={CARD_LOOK.TRAY} padding={CARD_PADDING.SNUG}>
+    <TrayCard>
       <PersonSectionFrame {...props} />
-    </Card>
+    </TrayCard>
   );
 }
 

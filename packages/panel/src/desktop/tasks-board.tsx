@@ -41,7 +41,6 @@ import {
   BUTTON_SIZE,
   CARD_CORNER,
   CARD_ELEMENT,
-  CARD_HOVER,
   CARD_LOOK,
   CARD_PADDING,
   CARD_PRESS_CORNER,
@@ -91,6 +90,8 @@ import {
   Text,
   Time,
   Tooltip,
+  TrayCard,
+  TrayCardHeader,
   useMinute,
   usePlaceKept,
   useRovingColumns,
@@ -185,7 +186,7 @@ const UNREAD_LINE = readFailedWords(`your ${TERM.TASK.many}`);
 
 const CARD_HANDLE = CARD_PRESS_SELECTOR;
 
-const CARD_ESTIMATE_PX = 64;
+const CARD_ESTIMATE_PX = 130;
 
 const CARD_GAP_PX = 6;
 
@@ -198,19 +199,12 @@ const BOARD =
 
 const BOARD_CARD = "tasks-board-card group/board-card";
 
-const BOARD_CARD_WORDS =
-  "tasks-board-card-words flex flex-col gap-item-gap pt-row-inset pr-row-inset pb-item-gap pl-list-inset";
-
-const BOARD_CARD_TITLE =
-  "tasks-board-card-title flex min-w-0 items-start gap-ui-4 [&>:last-child]:min-w-0 [&>:last-child]:flex-auto";
-
-const BOARD_NAME =
-  "tasks-board-name line-clamp-3 text-label font-ui-medium text-foreground wrap-anywhere";
+const BOARD_NAME = "tasks-board-name line-clamp-3";
 
 const BOARD_CARD_NOTE = "tasks-board-card-note text-caption text-danger";
 
 const BOARD_CARD_KEY =
-  "tasks-board-card-key flex ms-[calc(var(--spacing-select-box-inset)-var(--ui-space-4))] group-has-[.ui-card-press:hover]/board-card:invisible group-has-[.ui-card-press:focus-visible]/board-card:invisible group-has-[.ui-select-box:hover]/board-card:invisible group-has-[.ui-select-box[data-shown=true]]/board-card:invisible";
+  "tasks-board-card-key flex group-has-[.ui-card-press:hover]/board-card:invisible group-has-[.ui-card-press:focus-visible]/board-card:invisible group-has-[.ui-select-box:hover]/board-card:invisible group-has-[.ui-select-box[data-shown=true]]/board-card:invisible";
 
 const BOARD_CARD_FOOT =
   "tasks-board-card-foot pointer-events-none relative z-1 flex min-w-0 items-end gap-tight-gap";
@@ -329,12 +323,9 @@ const TaskBoardCard = memo(function TaskBoardCard({
   const endedByKey = useRefocusAfterEdit(rename.editing, press);
 
   return (
-    <Card
-      as={CARD_ELEMENT.LI}
-      look={CARD_LOOK.TRAY}
-      padding={CARD_PADDING.NONE}
-      hover={CARD_HOVER.LIFT}
-      lit={menu.open}
+    <TrayCard
+      as="li"
+      interactive
       selected={selected}
       className={BOARD_CARD}
       {...place}
@@ -342,47 +333,49 @@ const TaskBoardCard = memo(function TaskBoardCard({
       {...menu.props}
       data-editing={rename.editing ? "true" : undefined}
     >
-      <div className={BOARD_CARD_WORDS}>
-        <span className="tasks-board-card-head flex min-h-ui-20 items-center gap-item-gap text-muted-foreground">
-          {drawn(TASK_PROPERTY.KEY) ? (
-            <span className={BOARD_CARD_KEY}>
-              <ReplayPrivate>
-                <TaskKey workspaceName={workspaceName} number={task.number} decorative />
-              </ReplayPrivate>
+      <span className="tasks-board-card-head flex min-h-ui-20 items-center gap-item-gap text-muted-foreground">
+        {drawn(TASK_PROPERTY.KEY) ? (
+          <span className={BOARD_CARD_KEY}>
+            <ReplayPrivate>
+              <TaskKey workspaceName={workspaceName} number={task.number} decorative />
+            </ReplayPrivate>
+          </span>
+        ) : null}
+        <span className="tasks-board-card-marks ml-auto inline-flex min-w-0 items-center gap-item-gap text-caption text-muted-foreground tabular-nums">
+          {drawn(TASK_PROPERTY.WAITING) && waiting > 0 ? (
+            <span className="tasks-board-waiting flex flex-none">
+              <WaitingCount count={waiting} />
             </span>
           ) : null}
-          <span className="tasks-board-card-marks ml-auto inline-flex min-w-0 items-center gap-item-gap text-caption text-muted-foreground tabular-nums">
-            {drawn(TASK_PROPERTY.WAITING) && waiting > 0 ? (
-              <span className="tasks-board-waiting flex flex-none">
-                <WaitingCount count={waiting} />
-              </span>
-            ) : null}
-            {drawn(TASK_PROPERTY.UPDATED) ? (
-              <Time at={taskTime(task, TASK_ORDER.UPDATED)} hint={false} />
-            ) : null}
-            {drawn(TASK_PROPERTY.CREATOR) ? (
-              <span className="tasks-board-face inline-flex min-w-0 items-center gap-tight-gap">
-                {maker === undefined ? null : (
-                  <Text
-                    as={TEXT_ELEMENT.SPAN}
-                    variant={TEXT_VARIANT.INHERIT}
-                    truncate
-                    className="tasks-board-maker text-muted-foreground"
-                  >
-                    <ReplayPrivate>{actorName(maker.actor)}</ReplayPrivate>
-                  </Text>
-                )}
-                <CreatorFace task={task} onOpen={onOpen} />
-              </span>
-            ) : null}
-          </span>
-        </span>
-        <span className={BOARD_CARD_TITLE}>
-          {drawn(TASK_PROPERTY.STATUS) ? (
-            <StatusChip task={task} look={CHIP_LOOK.TOOLBAR} onStanding={setStanding} />
+          {drawn(TASK_PROPERTY.UPDATED) ? (
+            <Time at={taskTime(task, TASK_ORDER.UPDATED)} hint={false} />
           ) : null}
-          {rename.editing ? (
-            <span className="tasks-board-name flex overflow-visible text-label font-ui-medium text-foreground wrap-anywhere">
+          {drawn(TASK_PROPERTY.CREATOR) ? (
+            <span className="tasks-board-face inline-flex min-w-0 items-center gap-tight-gap">
+              {maker === undefined ? null : (
+                <Text
+                  as={TEXT_ELEMENT.SPAN}
+                  variant={TEXT_VARIANT.INHERIT}
+                  truncate
+                  className="tasks-board-maker text-muted-foreground"
+                >
+                  <ReplayPrivate>{actorName(maker.actor)}</ReplayPrivate>
+                </Text>
+              )}
+              <CreatorFace task={task} onOpen={onOpen} />
+            </span>
+          ) : null}
+        </span>
+      </span>
+      <TrayCardHeader
+        icon={
+          drawn(TASK_PROPERTY.STATUS) ? (
+            <StatusChip task={task} look={CHIP_LOOK.TOOLBAR} onStanding={setStanding} />
+          ) : undefined
+        }
+        title={
+          rename.editing ? (
+            <span className="tasks-board-name flex overflow-visible">
               <InlineEdit
                 value={rename.asked ?? task.name}
                 label="Task name"
@@ -397,7 +390,7 @@ const TaskBoardCard = memo(function TaskBoardCard({
           ) : (
             <CardPress
               ref={press}
-              corner={CARD_PRESS_CORNER.TRAY}
+              corner={CARD_PRESS_CORNER.TITLE}
               disabled={actions.deletion.busy}
               selectKey={task.id}
               selectBox={SELECT_BOX_PLACE.CARD_HEAD}
@@ -417,82 +410,80 @@ const TaskBoardCard = memo(function TaskBoardCard({
                 </VisuallyHidden>
               )}
             </CardPress>
+          )
+        }
+      />
+      {rename.refused ? <span className={BOARD_CARD_NOTE}>{RENAME_FAILED_NOTE}</span> : null}
+      <div className={BOARD_CARD_FOOT}>
+        <div className={BOARD_CARD_PILLS}>
+          {drawn(TASK_PROPERTY.PRIORITY) ? (
+            <PriorityChip task={task} look={CHIP_LOOK.TOOLBAR} onStanding={setStanding} />
+          ) : null}
+          {drawn(TASK_PROPERTY.ASSIGNEE) ? (
+            <AssigneeChip task={task} look={CHIP_LOOK.TOOLBAR} onStanding={setStanding} />
+          ) : null}
+          {managerDrawn ? (
+            <ManagerChip task={task} look={CHIP_LOOK.TOOLBAR} onStanding={setStanding} />
+          ) : null}
+          {task.repository === null ||
+          repositoryName === undefined ||
+          !drawn(TASK_PROPERTY.REPOSITORY) ? null : (
+            <TaskBoardRepository
+              repository={task.repository}
+              label={repositoryName}
+              openGitHub={openRepositoryOnGitHub}
+              pictures={pictures}
+            />
           )}
-        </span>
-        {rename.refused ? <span className={BOARD_CARD_NOTE}>{RENAME_FAILED_NOTE}</span> : null}
-        <div className={BOARD_CARD_FOOT}>
-          <div className={BOARD_CARD_PILLS}>
-            {drawn(TASK_PROPERTY.PRIORITY) ? (
-              <PriorityChip task={task} look={CHIP_LOOK.TOOLBAR} onStanding={setStanding} />
-            ) : null}
-            {drawn(TASK_PROPERTY.ASSIGNEE) ? (
-              <AssigneeChip task={task} look={CHIP_LOOK.TOOLBAR} onStanding={setStanding} />
-            ) : null}
-            {managerDrawn ? (
-              <ManagerChip task={task} look={CHIP_LOOK.TOOLBAR} onStanding={setStanding} />
-            ) : null}
-            {task.repository === null ||
-            repositoryName === undefined ||
-            !drawn(TASK_PROPERTY.REPOSITORY) ? null : (
-              <TaskBoardRepository
-                repository={task.repository}
-                label={repositoryName}
-                openGitHub={openRepositoryOnGitHub}
-                pictures={pictures}
-              />
-            )}
-            {subTasksTotal === 0 ? null : (
-              <ProgressCount
-                done={subTasksFinished}
-                total={subTasksTotal}
-                label={`${subTasksFinished} of ${subTasksTotal} sub-tasks finished`}
-                look={PROGRESS_COUNT_LOOK.BADGE}
-              />
-            )}
-            {drawn(TASK_PROPERTY.AGENTS) ? (
-              <TaskRowStatus task={task} size={TASK_AGENTS_MARK_SIZE.MEDIUM} />
-            ) : null}
-          </div>
-          {menu.moreDrawn ? (
-            <span className="tasks-board-card-more pointer-events-auto flex flex-none">
-              {menu.more({ size: BUTTON_SIZE.COMPACT, describedBy: nameId })}
-            </span>
+          {subTasksTotal === 0 ? null : (
+            <ProgressCount
+              done={subTasksFinished}
+              total={subTasksTotal}
+              label={`${subTasksFinished} of ${subTasksTotal} sub-tasks finished`}
+              look={PROGRESS_COUNT_LOOK.BADGE}
+            />
+          )}
+          {drawn(TASK_PROPERTY.AGENTS) ? (
+            <TaskRowStatus task={task} size={TASK_AGENTS_MARK_SIZE.MEDIUM} />
           ) : null}
         </div>
+        {menu.moreDrawn ? (
+          <span className="tasks-board-card-more pointer-events-auto flex flex-none">
+            {menu.more({ size: BUTTON_SIZE.COMPACT, describedBy: nameId })}
+          </span>
+        ) : null}
       </div>
       {menu.popup}
       {actions.dialog}
-    </Card>
+    </TrayCard>
   );
 });
 
 const boardQuickAddLine: QuickAddLine = ({ draft, pending, refused }) =>
   refused === undefined ? (
-    <Card
-      as={CARD_ELEMENT.LI}
-      look={CARD_LOOK.TRAY}
-      padding={CARD_PADDING.NONE}
+    <TrayCard
+      as="li"
       className={`${BOARD_CARD} tasks-board-draft`}
       data-quick-add={draft === undefined ? undefined : ""}
       data-pending={pending === undefined ? undefined : "true"}
     >
-      <div className={BOARD_CARD_WORDS}>
-        <span className={BOARD_CARD_TITLE}>
-          {draft?.status}
+      <TrayCardHeader
+        icon={draft?.status}
+        title={
           <span className={BOARD_NAME}>
             <ReplayPrivate>{draft?.title ?? pending}</ReplayPrivate>
           </span>
-        </span>
-        {draft === undefined ? null : (
-          <div className={BOARD_CARD_FOOT}>
-            <div className={BOARD_CARD_PILLS}>
-              {draft.priority}
-              {draft.assignee}
-            </div>
+        }
+      />
+      {draft === undefined ? null : (
+        <div className={BOARD_CARD_FOOT}>
+          <div className={BOARD_CARD_PILLS}>
+            {draft.priority}
+            {draft.assignee}
           </div>
-        )}
-      </div>
-    </Card>
+        </div>
+      )}
+    </TrayCard>
   ) : (
     <li className={`tasks-board-draft-note ${BOARD_CARD_NOTE}`}>
       <ReplayPrivate>{refused}</ReplayPrivate>

@@ -1,0 +1,187 @@
+@layer components {
+  .ui-crd {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    min-width: 0;
+    margin: 0;
+    padding: 4px;
+    border-radius: var(--ui-crd-radius);
+    background: var(--ui-crd-tray);
+    color: var(--ui-crd-ink);
+    font-size: var(--ui-crd-text-size);
+    line-height: 20px;
+    text-align: start;
+    list-style: none;
+    -webkit-font-smoothing: antialiased;
+    transition: background-color var(--ui-crd-duration) var(--ui-crd-ease);
+  }
+
+  .ui-crd__card {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+    padding: var(--ui-crd-pad);
+    border-radius: var(--ui-crd-surface-radius);
+    background: var(--ui-crd-surface);
+    box-shadow: var(--ui-crd-shadow);
+    transition: box-shadow var(--ui-crd-duration) var(--ui-crd-ease);
+  }
+
+  .ui-crd__head {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .ui-crd__icon {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    min-height: 20px;
+    color: var(--ui-crd-muted);
+  }
+
+  .ui-crd__icon > svg {
+    display: block;
+    width: 16px;
+    height: 16px;
+  }
+
+  .ui-crd__titles {
+    display: grid;
+    flex: 1;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .ui-crd__title {
+    margin: 0;
+    font-size: var(--ui-crd-title-size);
+    line-height: 20px;
+    font-weight: var(--ui-weight-medium);
+    letter-spacing: -0.01em;
+    color: var(--ui-crd-strong);
+    overflow-wrap: anywhere;
+  }
+
+  .ui-crd__desc {
+    margin: 0;
+    font-size: var(--ui-crd-text-size);
+    line-height: 20px;
+    color: var(--ui-crd-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .ui-crd__action {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+  }
+
+  .ui-crd__body {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .ui-crd__foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    min-height: 40px;
+    padding-block: 4px 0;
+    padding-inline: var(--ui-crd-pad) 2px;
+    font-size: var(--ui-crd-foot-size);
+    line-height: 18px;
+    color: var(--ui-crd-faint);
+  }
+
+  .ui-crd__foot:first-child {
+    padding-block: 0;
+  }
+
+  .ui-crd[data-interactive] {
+    cursor: var(--ui-cursor-press);
+  }
+
+  .ui-crd[data-interactive]:is(:hover, [data-menu-open="true"]) .ui-crd__card {
+    box-shadow: var(--ui-crd-shadow-hover);
+  }
+
+  .ui-crd[data-interactive] .ui-crd__title :is(a, button):not(.ui-select-box) {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: inherit;
+    text-align: inherit;
+    text-decoration: none;
+    cursor: var(--ui-cursor-press);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .ui-crd[data-interactive] .ui-crd__title :is(a, button):not(.ui-select-box)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    border-radius: var(--ui-crd-radius);
+  }
+
+  .ui-crd[data-interactive]
+    :is(a, button, input, select, textarea, label, summary, [tabindex]):not(.ui-crd__title *) {
+    position: relative;
+    z-index: 1;
+  }
+
+  .ui-crd[data-interactive] .ui-crd__title :is(a, button):not(.ui-select-box):focus-visible {
+    outline: none;
+  }
+
+  .ui-crd[data-interactive] .ui-crd__title :is(a, button):not(.ui-select-box):focus-visible::after {
+    outline: 2px solid var(--ui-crd-focus);
+    outline-offset: 2px;
+  }
+
+  .ui-crd[data-selected] {
+    background: var(--ui-crd-tray-selected);
+  }
+
+  .ui-crd[data-selected] .ui-crd__card {
+    box-shadow: var(--ui-crd-shadow-selected);
+  }
+
+  @media (hover: none) {
+    .ui-crd[data-interactive]:hover:not([data-selected]) .ui-crd__card {
+      box-shadow: var(--ui-crd-shadow);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ui-crd,
+    .ui-crd__card {
+      transition: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .ui-crd__card {
+      border: 1px solid CanvasText;
+    }
+
+    .ui-crd[data-selected] {
+      outline: 2px solid Highlight;
+    }
+  }
+}

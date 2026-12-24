@@ -5,16 +5,12 @@ import {
   CARD_CORNER,
   CARD_DROP_TARGET,
   CARD_ELEMENT,
-  CARD_HOVER,
   CARD_LOOK,
   CARD_PADDING,
   CARD_PRESS_CORNER,
   CARD_SHADOW,
   Card,
-  CardBody,
-  CardFooter,
   CardHead,
-  CardHeader,
   CardPress,
   GAP,
   Inline,
@@ -24,6 +20,10 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
+  TrayCard,
+  TrayCardContent,
+  TrayCardFooter,
+  TrayCardHeader,
 } from "@repo/ui";
 import { useState } from "react";
 import type { Example } from "../example";
@@ -41,17 +41,20 @@ function SelectedCards(): React.JSX.Element {
   return (
     <Stack gap={GAP.CONTROL}>
       {SIZES.map((size) => (
-        <Card key={size} look={CARD_LOOK.TRAY} hover={CARD_HOVER.LIFT} selected={size === picked}>
-          <CardPress
-            corner={CARD_PRESS_CORNER.TRAY}
-            aria-pressed={size === picked}
-            onPress={() => setPicked(size)}
-          >
-            <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.LABEL}>
-              {size}
-            </Text>
-          </CardPress>
-        </Card>
+        <TrayCard key={size} interactive selected={size === picked}>
+          <TrayCardHeader
+            titleAs="p"
+            title={
+              <CardPress
+                corner={CARD_PRESS_CORNER.TITLE}
+                aria-pressed={size === picked}
+                onPress={() => setPicked(size)}
+              >
+                {size}
+              </CardPress>
+            }
+          />
+        </TrayCard>
       ))}
     </Stack>
   );
@@ -72,10 +75,10 @@ function Cards(): React.JSX.Element {
           </Card>
         </div>
       </CatalogSection>
-      <CatalogSection id="card-parts" title="Header, body, and footer">
+      <CatalogSection id="card-tray" title="On a tray">
         <div className="catalog-column">
-          <Card look={CARD_LOOK.TRAY}>
-            <CardHeader
+          <TrayCard>
+            <TrayCardHeader
               title="Support triage"
               description="Sorts new tickets and drafts the first reply"
               action={
@@ -84,22 +87,12 @@ function Cards(): React.JSX.Element {
                 </Button>
               }
             />
-            <CardBody>
-              <Text>142 tickets this week</Text>
-            </CardBody>
-            <CardFooter
-              action={
-                <Button variant={BUTTON_VARIANT.OUTLINE} onClick={stay}>
-                  Open
-                </Button>
-              }
-            >
-              Started 2 minutes ago
-            </CardFooter>
-          </Card>
+            <TrayCardContent>142 tickets this week</TrayCardContent>
+            <TrayCardFooter>Started 2 minutes ago</TrayCardFooter>
+          </TrayCard>
         </div>
       </CatalogSection>
-      <CatalogSection id="card-selected" title="Selected">
+      <CatalogSection id="card-selected" title="On a tray, one selected">
         <div className="catalog-column">
           <SelectedCards />
         </div>

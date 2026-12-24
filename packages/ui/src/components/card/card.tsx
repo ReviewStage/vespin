@@ -1,6 +1,6 @@
-import { Children, type HTMLAttributes, isValidElement, type ReactNode, type Ref } from "react";
+import type { HTMLAttributes, ReactNode, Ref } from "react";
 import { Card as ShadcnCard } from "../../shadcn/card.js";
-import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text, type TextElement } from "../text/text.js";
+import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
 
 export const CARD_PADDING = {
   FLUSH: "flush",
@@ -20,7 +20,6 @@ export const CARD_LOOK = {
   CODE: "code",
   OUTLINE: "outline",
   WELL: "well",
-  TRAY: "tray",
 } as const;
 
 export type CardLook = (typeof CARD_LOOK)[keyof typeof CARD_LOOK];
@@ -83,7 +82,6 @@ const LOOK_CLASS: Record<CardLook, string> = {
   [CARD_LOOK.CODE]: "bg-card-code",
   [CARD_LOOK.OUTLINE]: "bg-transparent",
   [CARD_LOOK.WELL]: "bg-well",
-  [CARD_LOOK.TRAY]: "",
 };
 
 function edgeClass(look: CardLook): string {
@@ -105,8 +103,6 @@ const HOVER_CLASS: Record<CardHover, string> = {
     "hover:bg-[linear-gradient(var(--color-muted),var(--color-muted))] data-[lit=true]:bg-[linear-gradient(var(--color-muted),var(--color-muted))]",
   [CARD_HOVER.LIFT]: "hover:shadow-card-lift data-[lit=true]:shadow-card-lift",
 };
-
-const FIRM_EDGE_CLASS = "hover:border-card-edge-firm data-[lit=true]:border-card-edge-firm";
 
 const INVALID_CLASS =
   "data-[invalid=true]:animate-field-shake data-[invalid=true]:border-destructive";
@@ -133,51 +129,13 @@ function overflowClass(look: CardLook, padding: CardPadding): string {
 }
 
 function transitionClass(look: CardLook, hover: CardHover): string {
-  if (hover === CARD_HOVER.LIFT) return "";
-
-  if (look !== CARD_LOOK.WELL && hover === CARD_HOVER.NONE) return "";
+  if (look !== CARD_LOOK.WELL || hover === CARD_HOVER.LIFT) return "";
 
   return "transition-[border-color] duration-(--ui-duration-hover) ease-plain";
 }
 
 function defaultShadow(look: CardLook): CardShadow {
   return look === CARD_LOOK.WELL ? CARD_SHADOW.NONE : CARD_SHADOW.CARD;
-}
-
-function trayClass(className: string | undefined): string {
-  return `ui-card flex min-w-0 flex-col rounded-card-tray border-0 p-ui-4 ${className ?? ""}`.trimEnd();
-}
-
-const ON_TRAY_CLASS =
-  "ui-card-on-tray flex min-w-0 flex-auto flex-col gap-card-part rounded-card-on-tray";
-
-function onTrayClass(padding: CardPadding): string {
-  if (padding === CARD_PADDING.FLUSH) return `${ON_TRAY_CLASS} overflow-clip`;
-
-  if (padding === CARD_PADDING.NONE) return ON_TRAY_CLASS;
-
-  return `${ON_TRAY_CLASS} ${padding === CARD_PADDING.THIN ? "p-card-thin" : "p-card-compact"}`;
-}
-
-function isFooter(child: ReactNode): boolean {
-  return isValidElement(child) && child.type === CardFooter;
-}
-
-function OnTray({
-  padding,
-  children,
-}: {
-  padding: CardPadding;
-  children: ReactNode;
-}): React.JSX.Element {
-  const parts = Children.toArray(children);
-
-  return (
-    <>
-      <div className={onTrayClass(padding)}>{parts.filter((part) => !isFooter(part))}</div>
-      {parts.filter(isFooter)}
-    </>
-  );
 }
 
 function frameClass(
@@ -199,7 +157,6 @@ function frameClass(
     dashed ? "border-dashed" : "",
     SHADOW_CLASS[shadow],
     HOVER_CLASS[hover],
-    hover === CARD_HOVER.NONE ? "" : FIRM_EDGE_CLASS,
     INVALID_CLASS,
     DROP_TARGET_CLASS,
     transitionClass(look, hover),
@@ -217,7 +174,6 @@ export function Card({
   shadow: asked,
   hover = CARD_HOVER.NONE,
   lit = false,
-  selected = false,
   dashed = false,
   invalid = false,
   className,
@@ -232,38 +188,31 @@ export function Card({
   shadow?: CardShadow | undefined;
   hover?: CardHover;
   lit?: boolean | undefined;
-  selected?: boolean | undefined;
   dashed?: boolean | undefined;
   invalid?: boolean | undefined;
   className?: string | undefined;
   ref?: Ref<HTMLElement> | undefined;
   children: ReactNode;
 }): React.JSX.Element {
-  const tray = look === CARD_LOOK.TRAY;
-  const shadow = tray ? CARD_SHADOW.NONE : (asked ?? defaultShadow(look));
+  const shadow = asked ?? defaultShadow(look);
 
   return (
     <ShadcnCard
       {...rest}
       as={Element}
       ref={ref}
-      className={
-        tray
-          ? trayClass(className)
-          : frameClass(look, corner, padding, shadow, hover, dashed, className)
-      }
+      className={frameClass(look, corner, padding, shadow, hover, dashed, className)}
       data-look={look}
       data-corner={corner}
       data-padding={padding}
       data-shadow={shadow === CARD_SHADOW.NONE ? undefined : shadow}
       data-hover={hover === CARD_HOVER.NONE ? undefined : hover}
       data-lit={lit ? "true" : undefined}
-      data-selected={selected ? "true" : undefined}
       data-dashed={dashed ? "true" : undefined}
       data-invalid={invalid ? "true" : undefined}
       noValidate={Element === CARD_ELEMENT.FORM ? true : undefined}
     >
-      {tray ? <OnTray padding={padding}>{children}</OnTray> : children}
+      {children}
     </ShadcnCard>
   );
 }
@@ -300,72 +249,5 @@ export function CardHead({ children }: { children: ReactNode }): React.JSX.Eleme
     >
       {children}
     </Text>
-  );
-}
-
-export function CardHeader({
-  title,
-  titleAs = TEXT_ELEMENT.H3,
-  description,
-  icon,
-  action,
-}: {
-  title: ReactNode;
-  titleAs?: TextElement | undefined;
-  description?: ReactNode;
-  icon?: ReactNode;
-  action?: ReactNode;
-}): React.JSX.Element {
-  return (
-    <div className="ui-card-header flex min-w-0 items-start gap-card-part">
-      {icon === undefined ? null : (
-        <span className="flex min-h-card-title-line min-w-ui-20 flex-none items-center justify-center text-muted-foreground [&>svg]:size-ui-16">
-          {icon}
-        </span>
-      )}
-      <div className="grid min-w-0 flex-1 gap-ui-2 wrap-anywhere">
-        <Text as={titleAs} variant={TEXT_VARIANT.LABEL} className="tracking-title">
-          {title}
-        </Text>
-        {description === undefined ? null : (
-          <Text as={TEXT_ELEMENT.DIV} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-            {description}
-          </Text>
-        )}
-      </div>
-      {action === undefined ? null : (
-        <div className="flex h-card-title-line max-w-1/2 flex-none items-center gap-ui-4">
-          {action}
-        </div>
-      )}
-    </div>
-  );
-}
-
-export function CardBody({ children }: { children: ReactNode }): React.JSX.Element {
-  return <div className="ui-card-body min-w-0 wrap-anywhere">{children}</div>;
-}
-
-export function CardFooter({
-  action,
-  children,
-}: {
-  action?: ReactNode;
-  children?: ReactNode;
-}): React.JSX.Element {
-  return (
-    <div className="ui-card-footer flex min-h-ui-40 min-w-0 flex-wrap items-center gap-ui-8 pt-ui-4 ps-card-compact pe-ui-2">
-      <Text
-        as={TEXT_ELEMENT.DIV}
-        variant={TEXT_VARIANT.CAPTION}
-        tone={TEXT_TONE.SOFT}
-        className="min-w-0 flex-1"
-      >
-        {children}
-      </Text>
-      {action === undefined ? null : (
-        <div className="flex flex-none items-center gap-ui-8">{action}</div>
-      )}
-    </div>
   );
 }
