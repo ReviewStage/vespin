@@ -511,6 +511,7 @@ interface PasteKind {
   readonly credentialKind: CredentialSaveKind;
   readonly first: PasteFirstStep;
   readonly label: string;
+  readonly description?: string;
   readonly placeholder: string;
   readonly payload: (key: string, baseUrl?: string | null) => SavePayload;
   readonly failed: string;
@@ -548,6 +549,9 @@ function keyPaste(provider: SettingsProvider, replacing?: ProviderKeySummary): P
     credentialKind: CREDENTIAL_SAVE_KIND.API_KEY,
     first: keyFirst(provider),
     label: WORDS.PASTE_KEY,
+    ...(provider === PROVIDER_KEY_PROVIDER.ANTHROPIC
+      ? { description: WORDS.ANTHROPIC_KEY_CHECK }
+      : undefined),
     placeholder: HARNESS[provider].keyExample,
     payload: (key, baseUrl) => ({
       provider,
@@ -706,6 +710,7 @@ function CredentialPasteSteps({
       firstDone={required ? !missing : undefined}
       fieldRef={field}
       label={throughGateway ? WORDS.AUTH_TOKEN : kind.label}
+      description={throughGateway ? undefined : kind.description}
       placeholder={throughGateway ? "" : kind.placeholder}
       beforeField={
         kind.gateway === undefined || required ? undefined : baseUrlField(() => undefined)

@@ -852,9 +852,13 @@ class Fold {
     this.#setTurn({ ...turn, usage: addModelUsage(turn.usage, grown) });
   }
 
-  #result(failure: string | undefined, planExcludesModel: boolean): void {
-    const settled = settledModelTurn(this.#closed(this.turn()), failure);
-    this.#setTurn(planExcludesModel ? { ...settled, planExcludesModel } : settled);
+  #result(moment: Extract<NativeMoment, { kind: typeof NATIVE_MOMENT.RESULT }>): void {
+    const { failure, forbidden, planExcludesModel } = moment;
+    this.#setTurn({
+      ...settledModelTurn(this.#closed(this.turn()), failure),
+      ...(forbidden === true && this.#context.ownKey ? { refused: true } : undefined),
+      ...(planExcludesModel === true ? { planExcludesModel } : undefined),
+    });
   }
 
   fold(moment: NativeMoment): void {
@@ -967,7 +971,7 @@ class Fold {
 
         return;
       case NATIVE_MOMENT.RESULT:
-        this.#result(moment.failure, moment.planExcludesModel === true);
+        this.#result(moment);
 
         return;
       case NATIVE_MOMENT.REFUSED: {

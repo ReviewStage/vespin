@@ -17,7 +17,7 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import {
   CodeRow,
-  FOOTER_TONE,
+  footerToneOf,
   ListSection,
   PUSH_ROW_GOES,
   PushRow,
@@ -67,6 +67,11 @@ export function AgentKeyPaste({
   const save = useAsyncAction<string>(() => failedWords);
   const sentAtOnce = useRef(false);
   const workspaceId = useTasksWorkspace()?.id;
+
+  const note =
+    !token && provider === PROVIDER_KEY_PROVIDER.ANTHROPIC
+      ? CREDENTIAL_WORDS.ANTHROPIC_KEY_CHECK
+      : undefined;
 
   const refused = token
     ? tokenRejectionWords
@@ -149,8 +154,8 @@ export function AgentKeyPaste({
           )}
           <ListSection
             title={token ? CREDENTIAL_WORDS.PASTE_TOKEN : CREDENTIAL_WORDS.PASTE_KEY}
-            footer={save.refusal}
-            footerTone={FOOTER_TONE.FAILURE}
+            footer={save.refusal ?? note}
+            footerTone={footerToneOf(save.refusal)}
           >
             <WordsField
               look={WORDS_LOOK.SECRET}

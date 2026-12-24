@@ -1109,6 +1109,87 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
 
   it.effect.each([
     {
+      status: 403,
+      error: "authentication_failed",
+      result: "API Error: 403 Request not allowed",
+      word: AGENT_FAILURE.PROVIDER_KEY,
+    },
+    {
+      status: 404,
+      error: "model_not_found",
+      result: "There's an issue with the selected model (claude-opus-5-5).",
+      word: AGENT_FAILURE.MODEL_NOT_IN_PLAN,
+    },
+  ])(
+    "a turn Anthropic answers $status on the member's own key reads as $word and leaves the key's status alone",
+    ({ status, error, result, word }) =>
+      Effect.gen(function* () {
+        const post = yield* standing;
+        const agent = yield* agentOn(HARNESS.CLAUDE_CODE, ["Run the probe."]);
+
+        const key = yield* saveProviderKey(
+          agent.userId,
+          agent.workspaceId,
+          PROVIDER_KEY_PROVIDER.ANTHROPIC,
+          PROVIDER_KEY_KIND.API_KEY,
+          { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-anthropic-key" },
+          "…wxyz",
+          null,
+          new Date(0),
+        );
+
+        yield* agentPaidBy(agent.agentId, AGENT_PAYER.API_KEY, key);
+
+        yield* post(
+          agent.bearer,
+          (
+            [
+              { type: RUNNER_EVENT.ACCEPTED, uuid: agent.lineId },
+              {
+                type: "assistant",
+                message: { id: "msg_refused", content: [{ type: "text", text: result }] },
+                error,
+                api_error_status: status,
+              },
+              {
+                type: "result",
+                subtype: "success",
+                is_error: true,
+                api_error_status: status,
+                result,
+              },
+              { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
+            ] satisfies readonly WireValue[]
+          ).map(
+            // SAFETY: each message above is one Claude Code or the runner emits, written in its JSON shape.
+            (message, sequence) => ({ sequence, message }) as RunnerEvent,
+          ),
+        );
+
+        const db = yield* Database;
+
+        const written = yield* db
+          .select({
+            status: turns.status,
+            failure: turns.failure,
+            failureDetail: turns.failureDetail,
+          })
+          .from(turns)
+          .where(eq(turns.conversationId, agent.target.conversationId));
+
+        const rows = yield* listProviderKeyRows(
+          agent.userId,
+          agent.workspaceId,
+          PROVIDER_KEY_KIND.API_KEY,
+        );
+
+        expect(written.map(agentFailureOf)).toEqual([word]);
+        expect(rows.map((row) => row.status)).toEqual([PROVIDER_KEY_STATUS.UNVERIFIED]);
+      }),
+  );
+
+  it.effect.each([
+    {
       said: "refused",
       detail: `${CURSOR_KEY_REFUSED} [permission_denied] [permission_denied] Error`,
       status: PROVIDER_KEY_STATUS.INVALID,

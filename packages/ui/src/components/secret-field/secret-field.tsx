@@ -25,6 +25,7 @@ export type SecretFieldStatus = (typeof SECRET_FIELD_STATUS)[keyof typeof SECRET
 
 export function SecretField({
   label,
+  description,
   error,
   optional = false,
   saved = false,
@@ -41,6 +42,7 @@ export function SecretField({
   ref,
 }: {
   label: ReactNode;
+  description?: ReactNode;
   error?: ShownError | undefined;
   optional?: boolean | undefined;
   saved?: boolean | undefined;
@@ -64,7 +66,7 @@ export function SecretField({
   const toggle = shown ? FIELD_WORDS.HIDE : FIELD_WORDS.SHOW;
 
   return (
-    <FormField label={label} error={error} optional={optional}>
+    <FormField label={label} description={description} error={error} optional={optional}>
       {(control) => (
         <div className="relative">
           <TextField
