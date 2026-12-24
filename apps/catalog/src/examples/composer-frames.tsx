@@ -74,7 +74,10 @@ function ComposerFrames(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="composer-invalid" title="Stopping its form">
         <div className="catalog-column">
-          <Box look={COMPOSER_LOOK.INPUT} invalid />
+          <Stack gap={GAP.FIELD}>
+            <Box look={COMPOSER_LOOK.INPUT} invalid />
+            <Box look={COMPOSER_LOOK.TEXT_AREA} invalid />
+          </Stack>
         </div>
       </CatalogSection>
     </>

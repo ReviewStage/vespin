@@ -11,7 +11,7 @@ export const CAPTION_LEAVE = {
 export type CaptionLeave = (typeof CAPTION_LEAVE)[keyof typeof CAPTION_LEAVE];
 
 const CAPTION_FIELD =
-  "ui-caption-field m-0 block h-auto min-h-0 w-full resize-none overflow-hidden rounded-none border-0 bg-transparent p-0 text-picture-caption text-muted-foreground outline-none field-sizing-content focus:bg-transparent placeholder:opacity-0 focus:placeholder:opacity-100 pointer-coarse:text-touch";
+  "ui-caption-field m-0 block h-auto min-h-0 w-full resize-none overflow-hidden rounded-none border-0 bg-transparent p-0 text-picture-caption text-muted-foreground outline-none field-sizing-content placeholder:opacity-0 focus:placeholder:opacity-100 pointer-coarse:text-touch";
 
 function wraps(field: HTMLTextAreaElement): boolean {
   const line = Number.parseFloat(getComputedStyle(field).lineHeight);

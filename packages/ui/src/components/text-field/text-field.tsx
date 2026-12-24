@@ -3,7 +3,7 @@ import { cn } from "../../cn.js";
 import { isComposingKey } from "../../composing-key.js";
 import { cssCustomProperties } from "../../css.js";
 import { ShadcnInput } from "../../shadcn/input.js";
-import { ShadcnTextarea } from "../../shadcn/textarea.js";
+import { ShadcnTextarea, TEXTAREA_WELL } from "../../shadcn/textarea.js";
 import type { FieldControl } from "../form-field/form-field.js";
 
 export const TEXT_FIELD_TYPE = {
@@ -132,7 +132,7 @@ const TEXT_AREA_GROW =
   "min-h-text-area-least max-h-text-area-grow-max field-sizing-content resize-none";
 
 const TEXT_AREA_BARE =
-  "p-0 pt-text-area-inset-start px-text-area-inset-inline pb-text-area-inset-end rounded-none border-0 bg-transparent focus:bg-transparent resize-none outline-none";
+  "p-0 pt-text-area-inset-start px-text-area-inset-inline pb-text-area-inset-end rounded-none border-0 bg-transparent resize-none outline-none";
 
 const TEXT_FIELD_FONT_CLASS = {
   [TEXT_FIELD_FONT.BODY]: undefined,
@@ -359,8 +359,8 @@ export function TextArea({
     <ShadcnTextarea
       ref={ref}
       className={cn(
+        look === TEXT_AREA_LOOK.BARE ? TEXT_AREA_BARE : TEXTAREA_WELL,
         grow && TEXT_AREA_GROW,
-        look === TEXT_AREA_LOOK.BARE && TEXT_AREA_BARE,
         grow && look === TEXT_AREA_LOOK.BARE && "min-h-text-area-bare-least",
         grow && growLimit === TEXT_AREA_GROW_LIMIT.NONE && "max-h-none",
         TEXT_FIELD_FONT_CLASS[props.font ?? TEXT_FIELD_FONT.BODY],

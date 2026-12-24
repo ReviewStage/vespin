@@ -3,10 +3,8 @@ import {
   ComposerFrame,
   cssCustomProperties,
   type FieldControl,
+  LengthCounter,
   MoreRoomButton,
-  TEXT_TONE,
-  TEXT_VARIANT,
-  Text,
   TextArea,
 } from "@repo/ui";
 import { markdownClass } from "@repo/ui/markdown-class";
@@ -46,11 +44,7 @@ import type { SkillSource } from "./tasks/skill-picker.js";
 import { useTaskMentions } from "./tasks/task-mentions.js";
 import { useWritingPickers, type WritingServers } from "./tasks/use-writing-pickers.js";
 
-const COUNTER_THRESHOLD = 0.8;
-
 const DEFAULT_ROWS = 4;
-
-const COUNTER_FORMAT = new Intl.NumberFormat("en-US");
 
 const NO_KEY_TARGETS: ReadonlyMap<string, string> = new Map();
 
@@ -241,69 +235,65 @@ function PromptEditorSurface({
     );
   }
 
-  const showCounter =
-    maxLength !== undefined && value.length >= Math.floor(maxLength * COUNTER_THRESHOLD);
-
-  const counterTone =
-    maxLength !== undefined && value.length >= maxLength ? TEXT_TONE.DANGER : TEXT_TONE.MUTED;
-
   return (
     <ReplayPrivate>
-      <ComposerFrame
-        ref={pickers?.room}
-        look={COMPOSER_LOOK.INPUT}
-        invalid={isInvalid}
-        className="prompt-editor-frame"
-        data-disabled={disabled ? "true" : undefined}
-        data-readonly={readOnly ? "true" : undefined}
-        data-expanded={expanded ? "true" : undefined}
-        style={cssCustomProperties({ "--prompt-editor-rows": rows })}
-      >
-        <MountedPrompt
-          id={hostId}
-          module={module.data}
-          props={{
-            markdown: value,
-            id: field?.id,
-            label: field === undefined ? label : undefined,
-            placeholder,
-            className: markdownClass("text-body-size leading-reading text-foreground"),
-            editable,
-            aria,
-            maxLength,
-            onDraft: onChange,
-            onBlur,
-            onSave,
-            onKey: pickers?.onKey,
-            onPasteText,
-            mentions: pickers?.mentions,
-            skills: pickers?.skills,
-            drawCodeHeader: codeHeaders.keep,
-            colorCode: (language, code) => heldColoring(queryClient, language, code),
-          }}
-          handle={handle}
-        />
-        <span className="prompt-editor-more-room">
-          <MoreRoomButton
-            expanded={expanded}
-            onExpandedChange={setExpanded}
-            controls={hostId}
-            disabled={disabled}
+      <div className="prompt-editor">
+        {" "}
+        <ComposerFrame
+          ref={pickers?.room}
+          look={COMPOSER_LOOK.TEXT_AREA}
+          invalid={isInvalid}
+          className="prompt-editor-frame"
+          data-disabled={disabled ? "true" : undefined}
+          data-readonly={readOnly ? "true" : undefined}
+          data-expanded={expanded ? "true" : undefined}
+          style={cssCustomProperties({ "--prompt-editor-rows": rows })}
+        >
+          <MountedPrompt
+            id={hostId}
+            module={module.data}
+            props={{
+              markdown: value,
+              id: field?.id,
+              label: field === undefined ? label : undefined,
+              placeholder,
+              className: markdownClass("text-body-size leading-reading text-foreground"),
+              editable,
+              aria,
+              maxLength,
+              onDraft: onChange,
+              onBlur,
+              onSave,
+              onKey: pickers?.onKey,
+              onPasteText,
+              mentions: pickers?.mentions,
+              skills: pickers?.skills,
+              drawCodeHeader: codeHeaders.keep,
+              colorCode: (language, code) => heldColoring(queryClient, language, code),
+            }}
+            handle={handle}
           />
-        </span>
-        {showCounter && maxLength !== undefined ? (
+          {disabled ? null : (
+            <span className="prompt-editor-more-room">
+              <MoreRoomButton
+                expanded={expanded}
+                onExpandedChange={setExpanded}
+                controls={hostId}
+              />
+            </span>
+          )}
+          {pickers?.menus}
+          {pickers?.portals}
+          {codeHeaders.drawn.map((each) =>
+            createPortal(<EditorCodeHeader block={each.what} />, each.element, each.key),
+          )}
+        </ComposerFrame>
+        {maxLength === undefined ? null : (
           <div className="prompt-editor-foot">
-            <Text variant={TEXT_VARIANT.CAPTION} tone={counterTone}>
-              {`${COUNTER_FORMAT.format(value.length)} / ${COUNTER_FORMAT.format(maxLength)}`}
-            </Text>
+            <LengthCounter length={value.length} limit={maxLength} />
           </div>
-        ) : null}
-        {pickers?.menus}
-        {pickers?.portals}
-        {codeHeaders.drawn.map((each) =>
-          createPortal(<EditorCodeHeader block={each.what} />, each.element, each.key),
         )}
-      </ComposerFrame>
+      </div>{" "}
     </ReplayPrivate>
   );
 }

@@ -928,7 +928,7 @@ body,
     var(--automation-prompt-rows) *
     var(--agent-composer-line) +
     2 *
-    var(--ui-space-6) +
+    var(--ui-space-8) +
     2px
   );
 }
