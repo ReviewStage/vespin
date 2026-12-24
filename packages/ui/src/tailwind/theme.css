@@ -848,7 +848,19 @@
   --color-auth-badge-danger: var(--ui-color-danger-fill);
   --color-auth-badge-on-danger: var(--ui-color-on-danger);
 
-  --container-empty-state: min(360px, 100%);
+  --container-empty-state: min(430px, 100%);
+  --color-empty-tile: light-dark(
+    var(--ui-color-surface),
+    color-mix(in srgb, var(--ui-color-text) 4%, var(--ui-color-surface))
+  );
+  --color-empty-frame: color-mix(in srgb, var(--ui-color-fill-hover) 40%, transparent);
+  --color-empty-line: var(--ui-color-fill-selected);
+  --radius-empty-tile: var(--ui-radius-12);
+  --radius-empty-frame: calc(var(--ui-radius-12) + var(--ui-space-4));
+  --spacing-empty-tile: calc(var(--ui-space-40) + var(--ui-space-4));
+  --spacing-empty-frame-end: calc(var(--ui-space-48) + var(--ui-space-4));
+  --spacing-empty-frame-narrow: calc(var(--ui-space-32) + var(--ui-space-4));
+  --spacing-empty-frame-narrow-inline: calc(var(--ui-space-16) + var(--ui-space-2));
   --spacing-state-row-inset: calc((var(--ui-control-height) - var(--ui-type-caption-leading)) / 2);
   --spacing-group-header-mark: var(--ui-icon-12);
 

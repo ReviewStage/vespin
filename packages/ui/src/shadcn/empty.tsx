@@ -6,7 +6,7 @@ function Empty({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="empty"
       className={cn(
-        "ui-empty-state-body m-auto box-border flex max-w-empty-state flex-col items-center gap-ui-16 p-ui-24 text-center text-balance",
+        "ui-empty-state-body m-auto box-border flex max-w-full flex-col items-center text-center tracking-title",
         className,
       )}
       {...props}
@@ -18,7 +18,10 @@ function EmptyHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="empty-header"
-      className={cn("ui-empty-state-words flex flex-col gap-ui-4", className)}
+      className={cn(
+        "ui-empty-state-words flex max-w-full flex-col items-center gap-ui-4",
+        className,
+      )}
       {...props}
     />
   );
@@ -29,7 +32,7 @@ function EmptyMedia({ className, ...props }: React.ComponentProps<"span">) {
     <span
       data-slot="empty-icon"
       className={cn(
-        "ui-empty-state-icon box-border flex size-ui-40 flex-none items-center justify-center rounded-ui-10 border border-border-strong bg-muted text-muted-foreground [&_svg]:size-ui-20",
+        "ui-empty-state-icon mb-ui-16 box-border flex size-empty-tile flex-none items-center justify-center rounded-empty-tile border border-solid border-empty-line bg-empty-tile text-soft-foreground shadow-card-soft [&_svg]:size-ui-20 [&_svg]:stroke-[1.75]",
         className,
       )}
       {...props}
@@ -42,7 +45,7 @@ function EmptyContent({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="empty-content"
       className={cn(
-        "ui-empty-state-actions flex max-w-full flex-wrap items-center justify-center gap-control-gap empty:hidden",
+        "ui-empty-state-actions mt-ui-20 flex max-w-full flex-wrap items-center justify-center gap-ui-8 empty:hidden",
         className,
       )}
       {...props}

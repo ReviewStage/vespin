@@ -4,10 +4,16 @@ import { BUTTON_VARIANT, Button, type ButtonVariant } from "../button/button.js"
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text, type TextElement } from "../text/text.js";
 
 const ROOM =
-  "ui-empty-state flex min-h-0 flex-[1_1_0] flex-col items-center overflow-x-hidden overflow-y-auto before:flex-[2_1_0] after:flex-[3_1_0]";
+  "ui-empty-state box-border flex min-h-0 flex-[1_1_0] flex-col items-center overflow-x-hidden overflow-y-auto p-ui-24 before:flex-[2_1_0] after:flex-[3_1_0]";
 
 const FRAME =
-  "ui-empty-state box-border flex flex-none flex-col items-center rounded-ui-14 border border-dashed border-border-strong py-ui-24";
+  "ui-empty-state box-border flex flex-none flex-col items-center rounded-empty-frame border border-dashed border-empty-line bg-empty-frame px-ui-24 pt-ui-48 pb-empty-frame-end max-[560px]:px-empty-frame-narrow-inline max-[560px]:pt-empty-frame-narrow max-[560px]:pb-ui-40";
+
+const LINE = "max-w-empty-state text-balance";
+
+const LINE_ALONE = { variant: TEXT_VARIANT.LABEL } as const;
+
+const LINE_UNDER_TITLE = { variant: TEXT_VARIANT.CAPTION, tone: TEXT_TONE.SOFT } as const;
 
 export const EMPTY_STATE_ACTION_LOOK = {
   QUIET: "quiet",
@@ -18,7 +24,7 @@ export type EmptyStateActionLook =
   (typeof EMPTY_STATE_ACTION_LOOK)[keyof typeof EMPTY_STATE_ACTION_LOOK];
 
 const ACTION_BUTTON = {
-  [EMPTY_STATE_ACTION_LOOK.QUIET]: BUTTON_VARIANT.QUIET,
+  [EMPTY_STATE_ACTION_LOOK.QUIET]: BUTTON_VARIANT.OUTLINE,
   [EMPTY_STATE_ACTION_LOOK.PRIMARY]: BUTTON_VARIANT.PRIMARY,
 } as const satisfies Record<EmptyStateActionLook, ButtonVariant>;
 
@@ -80,7 +86,11 @@ export function EmptyState({
               {title}
             </Text>
           )}
-          {children === undefined ? null : <Text tone={TEXT_TONE.MUTED}>{children}</Text>}
+          {children === undefined ? null : (
+            <Text {...(title === undefined ? LINE_ALONE : LINE_UNDER_TITLE)} className={LINE}>
+              {children}
+            </Text>
+          )}
         </EmptyHeader>
         <EmptyContent>
           <WayOn way={action} />
