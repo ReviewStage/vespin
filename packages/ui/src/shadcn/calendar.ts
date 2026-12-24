@@ -7,20 +7,36 @@ export const CALENDAR_PLACE = {
 
 export type CalendarPlace = (typeof CALENDAR_PLACE)[keyof typeof CALENDAR_PLACE];
 
-export const CALENDAR = "inline-flex flex-col gap-ui-8";
+export const CALENDAR_TURN = {
+  NEXT: "next",
+  PREVIOUS: "previous",
+} as const;
 
-export const CALENDAR_CAPTION = "flex items-center justify-between gap-control-gap ps-ui-6";
+export type CalendarTurn = (typeof CALENDAR_TURN)[keyof typeof CALENDAR_TURN];
 
-export const CALENDAR_CAPTION_LABEL = "font-sans text-label font-section text-foreground";
+export const CALENDAR = "inline-flex flex-col gap-ui-4";
 
-export const CALENDAR_NAV = "flex gap-ui-2";
+export const CALENDAR_CAPTION = "flex h-calendar-step items-center gap-ui-4";
+
+export const CALENDAR_CAPTION_LABEL =
+  "min-w-0 flex-1 text-center font-sans text-caption font-section whitespace-nowrap text-foreground";
+
+export const CALENDAR_CAPTION_WORDS = "block animate-calendar-title";
+
+export const CALENDAR_STEP =
+  "m-0 grid size-calendar-step flex-none cursor-press grid-cols-1 place-items-center rounded-calendar-day border-0 bg-transparent p-0 text-soft-foreground transition-colors duration-(--ui-duration-hover) ease-motion-exit hover:not-aria-disabled:bg-muted hover:not-aria-disabled:text-foreground aria-disabled:cursor-default aria-disabled:opacity-disabled [&>svg]:size-control-icon";
 
 export const CALENDAR_MONTH_GRID = "table-fixed border-separate border-spacing-0";
 
 export const CALENDAR_WEEKDAY =
-  "h-control w-control p-0 text-center font-sans text-tag font-tag text-muted-foreground";
+  "h-calendar-weekday w-calendar-cell p-0 text-center font-sans text-tag font-tag text-soft-foreground";
 
-export const CALENDAR_DAY = "w-control p-0";
+export const CALENDAR_WEEKS: Readonly<Record<CalendarTurn, string>> = {
+  [CALENDAR_TURN.NEXT]: "animate-calendar-next",
+  [CALENDAR_TURN.PREVIOUS]: "animate-calendar-previous",
+};
+
+export const CALENDAR_DAY = "w-calendar-cell bg-clip-content px-0 py-ui-2";
 
 export const CALENDAR_RANGE: Readonly<Record<CalendarPlace, string>> = {
   [CALENDAR_PLACE.SINGLE]: "",
@@ -32,20 +48,19 @@ export const CALENDAR_RANGE: Readonly<Record<CalendarPlace, string>> = {
 };
 
 export const CALENDAR_DAY_BUTTON =
-  "relative z-0 m-0 flex h-control w-full cursor-press items-center justify-center rounded-none border-0 bg-transparent p-0 font-sans focus-visible:rounded-control text-body tabular-nums before:absolute before:inset-0 before:-z-1 before:rounded-control before:transition-colors before:duration-(--ui-duration-hover) before:ease-motion-exit before:content-['']";
+  "relative m-0 mx-auto flex size-calendar-day cursor-press items-center justify-center rounded-calendar-day border-0 bg-transparent p-0 font-sans text-caption tabular-nums transition-[background-color,color,transform] duration-(--ui-duration-quick) ease-motion-exit active:not-disabled:scale-[0.94]";
 
 export const CALENDAR_DAY_FACE = {
-  OPEN: "hover:before:bg-muted",
+  OPEN: "hover:bg-muted",
   OFF: "cursor-default opacity-disabled",
-  PICKED: "before:bg-accent-fill",
+  PICKED: "animate-calendar-pick bg-ink font-emphasis",
 } as const;
 
 export const CALENDAR_DAY_INK = {
-  PICKED: "text-on-accent",
-  TODAY: "text-accent-ink",
-  OUTSIDE: "text-muted-foreground",
+  PICKED: "text-ink-foreground",
+  QUIET: "text-soft-foreground",
   OWN: "text-foreground",
 } as const;
 
 export const CALENDAR_TODAY =
-  "font-emphasis after:absolute after:bottom-ui-2 after:left-1/2 after:size-ui-4 after:-translate-x-1/2 after:rounded-full after:bg-current after:content-['']";
+  "font-emphasis after:absolute after:bottom-ui-4 after:left-1/2 after:size-calendar-dot after:-translate-x-1/2 after:rounded-full after:bg-current after:opacity-60 after:content-['']";

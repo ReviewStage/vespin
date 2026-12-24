@@ -1,17 +1,36 @@
-import { dateLabel } from "@repo/features/date-mention";
 import { type KeyboardEvent, useId, useRef, useState } from "react";
+import { cn } from "../../cn.js";
+import { ChevronDownIcon, DateIcon } from "../../icons/lucide-glyphs.js";
 import {
   AnchoredPopover,
   POPOVER_ALIGN,
+  POPOVER_SIDE,
   POPOVER_WIDTH,
 } from "../anchored-popover/anchored-popover.js";
 import { Calendar } from "../calendar/calendar.js";
-import { CHIP_LOOK, CHIP_WIDTH, Chip, ChipName, type ChipWidth } from "../chip/chip.js";
+import { CHIP_WIDTH, CHIP_WIDTH_BOX, type ChipWidth } from "../chip/chip.js";
 import { POPOVER_PANEL_LOOK, PopoverPanel } from "../popover-panel/popover-panel.js";
+import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
 
-const BODY = "max-h-popover-room overflow-y-auto overscroll-contain p-card-inset-snug";
+const FIELD =
+  "ui-date-picker-field group/date m-0 flex h-control max-w-full min-w-0 cursor-press items-center gap-ui-8 rounded-control border border-border bg-surface ps-control-inset pe-ui-10 text-start font-body text-body font-text text-foreground shadow-picker-field transition-[border-color,background-color] duration-(--ui-duration-quick) ease-plain hover:not-disabled:border-border-strong aria-expanded:border-picker-edge-open aria-expanded:hover:not-disabled:border-picker-edge-open aria-invalid:border-destructive aria-invalid:bg-destructive/6 disabled:cursor-default disabled:opacity-disabled";
+
+const GLYPH = "grid flex-none grid-cols-1 place-items-center text-soft-foreground";
+
+const CHEVRON =
+  "transition-transform duration-(--ui-duration-pane) ease-pane group-aria-expanded/date:rotate-180 [&>svg]:size-menu-chevron";
 
 const NO_DATE = "Pick a date";
+
+function dayWords(day: string): string {
+  return new Date(`${day}T00:00:00.000Z`).toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
 
 export function DatePicker({
   label,
@@ -39,10 +58,10 @@ export function DatePicker({
   const [open, setOpen] = useState(false);
   const [month, setMonth] = useState("");
   const box = useRef<HTMLSpanElement>(null);
-  const chip = useRef<HTMLButtonElement>(null);
+  const field = useRef<HTMLButtonElement>(null);
   const day = useRef<HTMLButtonElement>(null);
   const panelId = useId();
-  const words = value === undefined ? NO_DATE : dateLabel({ start: value });
+  const words = value === undefined ? NO_DATE : dayWords(value);
 
   const show = () => {
     const landing = value ?? today;
@@ -54,7 +73,7 @@ export function DatePicker({
 
   const close = () => {
     shut();
-    chip.current?.focus();
+    field.current?.focus();
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -65,11 +84,10 @@ export function DatePicker({
 
   return (
     <span className="ui-date-picker relative inline-flex min-w-0" ref={box}>
-      <Chip
-        ref={chip}
-        look={CHIP_LOOK.FIELD}
-        width={width}
-        chevron
+      <button
+        ref={field}
+        type="button"
+        className={cn(FIELD, CHIP_WIDTH_BOX[width])}
         aria-label={`${label}: ${words}`}
         aria-describedby={describedBy}
         aria-invalid={invalid}
@@ -80,36 +98,56 @@ export function DatePicker({
         onClick={open ? shut : show}
         onKeyDown={onKeyDown}
       >
-        <ChipName>{words}</ChipName>
-      </Chip>
-      <AnchoredPopover open={open} align={POPOVER_ALIGN.END} width={POPOVER_WIDTH.FIT}>
+        <span className={cn(GLYPH, "[&>svg]:size-control-icon")}>
+          <DateIcon />
+        </span>
+        <Text
+          key={words}
+          as={TEXT_ELEMENT.SPAN}
+          variant={TEXT_VARIANT.INHERIT}
+          truncate
+          className={cn(
+            "flex-1 tabular-nums",
+            value === undefined ? "text-soft-foreground" : "animate-picker-value",
+          )}
+        >
+          {words}
+        </Text>
+        <span className={cn(GLYPH, CHEVRON)}>
+          <ChevronDownIcon />
+        </span>
+      </button>
+      <AnchoredPopover
+        open={open}
+        align={POPOVER_ALIGN.START}
+        side={POPOVER_SIDE.BELOW}
+        width={POPOVER_WIDTH.FIT}
+      >
         <PopoverPanel
           open={open}
           id={panelId}
           title={label}
           replayUnmasked
-          look={POPOVER_PANEL_LOOK.MENU}
+          look={POPOVER_PANEL_LOOK.PICKER}
           initialFocus={day}
           onDismiss={close}
           onLeave={(left) => {
             if (!(left instanceof Node && box.current?.contains(left))) shut();
           }}
         >
-          <div className={BODY}>
-            <Calendar
-              month={month}
-              today={today}
-              start={value}
-              earliest={earliest}
-              latest={latest}
-              focusRef={day}
-              onPick={(picked) => {
-                close();
-                onChange(picked);
-              }}
-              onShowMonth={setMonth}
-            />
-          </div>
+          <Calendar
+            month={month}
+            today={today}
+            start={value}
+            earliest={earliest}
+            latest={latest}
+            focusRef={day}
+            onPick={(picked) => {
+              close();
+              onChange(picked);
+            }}
+            onShowMonth={setMonth}
+          />
         </PopoverPanel>
       </AnchoredPopover>
     </span>

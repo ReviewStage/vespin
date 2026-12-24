@@ -443,7 +443,7 @@ test("an automation that runs once saves the day picked from the calendar, which
   pick(page, "Runs", "Once");
   type(page.querySelector("input[aria-label='Automation name']"), "Ship the release");
   writePrompt(page, "Ship the release.");
-  act(() => button("Date: Nov 21, 2026").click());
+  act(() => button("Date: Sat, Nov 21, 2026").click());
   const yesterday = day("2026-11-19").disabled;
   act(() => day("2026-11-27").click());
   act(() => button("Create automation").click());

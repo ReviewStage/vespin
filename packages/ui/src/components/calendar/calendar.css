@@ -1,5 +1,29 @@
 @layer components {
+  .ui-calendar {
+    --ui-calendar-cell: calc(var(--ui-space-32) + var(--ui-space-2));
+  }
+
   .ui-calendar-day {
     outline-offset: var(--ui-focus-ring-inset);
+  }
+
+  @media (pointer: coarse) {
+    .ui-calendar {
+      --ui-calendar-cell: var(--ui-space-40);
+    }
+
+    .ui-calendar-step {
+      position: relative;
+    }
+
+    .ui-calendar-step::after {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: var(--ui-touch-target);
+      height: var(--ui-touch-target);
+      transform: translate(-50%, -50%);
+      content: "";
+    }
   }
 }
