@@ -151,6 +151,7 @@ import {
   RevealChoice,
   SETTINGS_SECTION_FRAME,
   SETTINGS_SKELETON_CONTROL,
+  Select,
   SettingsControlSkeleton,
   SettingsRow,
   type SettingsRowSkeletonLayout,
@@ -210,7 +211,7 @@ import { confirmFailure, failureShown, unreadShown } from "../failure-report.js"
 import { useCreator } from "../member-directory.js";
 import type { LeaveAsk, PlaceLeave } from "../places/place-leave.js";
 import type { ProposedAutomation } from "../proposal-edit.js";
-import { Picker, PickerRow } from "../settings/picker-row.js";
+import { FIELD_WIDTH, PickerRow } from "../settings/picker-row.js";
 import { SelectRow } from "../settings/select-row.js";
 import { SwitchRow } from "../settings/switch-row.js";
 import { hiddenColumns, SHELL_ROOM, type ShellRoom } from "../shell-room.js";
@@ -298,11 +299,6 @@ export interface AutomationWrites {
 }
 
 const TIME_ZONES = timeZoneNames();
-
-const NO_MATCH = {
-  DAYS: "No days match",
-  TIMES: "No times match",
-} as const;
 
 const ACCEPTED: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
 
@@ -692,15 +688,15 @@ function ScheduleRows({
               {(control) => (
                 <>
                   {schedule.kind === SCHEDULE_KIND.WEEKLY ? (
-                    <Picker
-                      width={CHIP_WIDTH.MIN_FIELD}
-                      label="Day"
-                      replayUnmasked
+                    <Select
+                      className={FIELD_WIDTH[CHIP_WIDTH.MIN_FIELD]}
+                      aria-label="Day"
                       value={String(schedule.weekday)}
-                      valueLabel={WEEKDAYS[schedule.weekday] ?? WEEKDAYS[0]}
-                      rows={WEEKDAYS.map((day, weekday) => ({ id: String(weekday), label: day }))}
-                      noMatch={NO_MATCH.DAYS}
-                      onPick={(id) => onSchedule({ ...schedule, weekday: Number(id) })}
+                      options={WEEKDAYS.map((day, weekday) => ({
+                        value: String(weekday),
+                        label: day,
+                      }))}
+                      onChange={(id) => onSchedule({ ...schedule, weekday: Number(id) })}
                     />
                   ) : null}
                   {once ? (
@@ -717,18 +713,16 @@ function ScheduleRows({
                     </span>
                   ) : null}
                   {schedule.kind === SCHEDULE_KIND.HOURLY ? (
-                    <Picker
-                      width={CHIP_WIDTH.MIN_FIELD}
-                      label="Minutes past the hour"
-                      replayUnmasked
+                    <Select
+                      className={FIELD_WIDTH[CHIP_WIDTH.MIN_FIELD]}
+                      aria-label="Minutes past the hour"
                       value={String(schedule.minute)}
-                      valueLabel={hourlyLabel(schedule.minute)}
-                      rows={HOURLY_MINUTES.map((minute) => ({
-                        id: String(minute),
+                      placeholder={hourlyLabel(schedule.minute)}
+                      options={HOURLY_MINUTES.map((minute) => ({
+                        value: String(minute),
                         label: hourlyLabel(minute),
                       }))}
-                      noMatch={NO_MATCH.TIMES}
-                      onPick={(id) => onSchedule({ ...schedule, minute: Number(id) })}
+                      onChange={(id) => onSchedule({ ...schedule, minute: Number(id) })}
                     />
                   ) : (
                     <span

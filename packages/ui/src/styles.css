@@ -68,6 +68,7 @@
 @import "./components/video-player/recording-step-rail.css";
 @import "./components/video-player/video-player.css";
 @import "./components/text-area/text-area.css";
+@import "./components/text-field/text-field.css";
 @import "./components/time/time.css";
 @import "./components/toast/toast.css";
 @import "./components/toolbar/toolbar.css";
@@ -75,6 +76,7 @@
 @import "./components/choice-list/choice-list.css";
 @import "./components/readable-controls/readable-controls.css";
 @import "./components/choice-bar/choice-bar.css";
+@import "./components/select/select.css";
 @import "./components/settings-page/settings-page.css";
 @import "./components/settings-section/settings-section.css";
 @import "./components/slider/slider.css";

@@ -57,7 +57,14 @@ import {
 import { READ_MARK } from "@repo/features/read-mark";
 import { taskSummaryOf } from "@repo/features/task-list-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { type EntityPool, entityPool, ephemeral, NOT_KEPT, ROWS_IN_COLLECTION } from "@repo/sync";
+import {
+  type EntityPool,
+  entityPool,
+  ephemeral,
+  NOT_KEPT,
+  QUEUED_ON_RESET,
+  ROWS_IN_COLLECTION,
+} from "@repo/sync";
 import { isRecord, isWireArray, type WireRecord, type WireValue } from "@repo/wire";
 import { createLiveQueryCollection } from "@tanstack/db";
 import {
@@ -1534,7 +1541,7 @@ it.effect(
       const said = yield* searchedThreads(first, ["said"]);
       signedIn = undefined;
       const signingOut = yield* searchedThreads(first, ["said"]);
-      yield* first.local.forget;
+      yield* first.pool.resetReplica(QUEUED_ON_RESET.DISCARDED);
       signedIn = "user-sam";
 
       yield* first.local.open("user-sam", {
@@ -1546,7 +1553,7 @@ it.effect(
       assert.equal(existsSync(join(root, "accounts", "user-dana")), false);
       assert.deepEqual(yield* keptItemIds(first.pool), []);
       const after = yield* searchedThreads(first, ["said"]);
-      yield* first.local.forget;
+      yield* first.pool.resetReplica(QUEUED_ON_RESET.DISCARDED);
       signedIn = "user-dana";
 
       yield* first.local.open("user-dana", {

@@ -1,13 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
-import { queryBuilder } from "@repo/database/core/query";
+import { Database, queryBuilder } from "@repo/database/core/query";
 import { selfScope } from "@repo/database/core/scope";
+import { attachmentReadableBy } from "@repo/database/models/attachment-reach";
+import { writePage } from "@repo/database/models/task-pages";
 import {
   pageReadableBy,
   reachableTask,
   taskReachableBy,
 } from "@repo/database/models/workspace-store";
+import { attachment } from "@repo/database/schemas/attachment";
 import { laterItem } from "@repo/database/schemas/later-item";
 import { task } from "@repo/database/schemas/task";
 import { taskPageVersion } from "@repo/database/schemas/task-page";
@@ -21,6 +24,7 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
+import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { TASK_PAGES_READ } from "@repo/features/task-pages-live";
 import { Viewer } from "@repo/wire";
 import { and, desc, eq, exists, type SQL, sql } from "drizzle-orm";
@@ -32,10 +36,13 @@ import type { SyncMoved } from "../sync/live-query.js";
 import { liveRowsStatement } from "./live-read-binding.js";
 import { admitted, LIVE_SCOPE, lostStatement } from "./live-scope.js";
 import { composerDraftsRead } from "./reads/composer-drafts.js";
+import { mediaCommentsRead } from "./reads/media-comments.js";
+import { pageCommentsRead } from "./reads/page-comments.js";
 import { movedPages, taskPagesRead } from "./reads/pages.js";
 import { personPageRead } from "./reads/person-page.js";
 import { taskInboxRead } from "./reads/scope-inbox.js";
 import { sidebarRead } from "./reads/sidebar.js";
+import { taskCommentsRead } from "./reads/task-comments.js";
 import { taskHistoryRead } from "./reads/task-history.js";
 import {
   agentsStatement,
@@ -131,10 +138,10 @@ it("a read scoped to its task is written as its hand-written form was", () => {
   ]);
 });
 
-it.each([taskRecordRead, taskHistoryRead])(
+it.each([taskRecordRead, taskHistoryRead, taskCommentsRead])(
   "$name is lost and answered whole as its task's hand-written form was",
   ({ delta, reads }) => {
-    const params = { userId: "user-1", id: randomUUID() };
+    const params = { userId: "user-1", id: randomUUID(), page: "", media: "" };
     const moved = movedKeys([params.id]);
 
     expect(delta?.lost?.(params, moved)).toEqual(lostTask(params.userId, params.id, moved));
@@ -143,6 +150,31 @@ it.each([taskRecordRead, taskHistoryRead])(
     expect(reads).toEqual(expect.arrayContaining([taskSync, ...TASK_ADMISSION_TABLES]));
   },
 );
+
+it("a picture's comments are lost as their hand-written form was, whatever moved", () => {
+  const params = { userId: "user-1", id: randomUUID() };
+
+  const readable = exists(
+    queryBuilder
+      .select({ one: sql`1` })
+      .from(attachment)
+      .where(and(eq(attachment.id, params.id), attachmentReadableBy(params.userId))),
+  );
+
+  expect(mediaCommentsRead.delta?.lost?.(params, movedKeys([]))).toEqual(
+    lostStatement(params.id, readable),
+  );
+});
+
+it.each([
+  [pageCommentsRead, ["task_page_version", "agent", "task"]],
+  [mediaCommentsRead, ["attachment", "inbox_item", "agent", "task"]],
+] as const)("$0.name watches every table its reach reads", ({ delta, reads }, tables) => {
+  expect(delta?.whole).toEqual(TASK_ADMISSION_TABLES);
+  expect(reads.map(({ name }) => name)).toEqual(
+    expect.arrayContaining([...tables, ...TASK_ADMISSION_TABLES.map(({ name }) => name)]),
+  );
+});
 
 it("the task list is written as its hand-written form was", () => {
   const userId = "user-1";
@@ -257,11 +289,34 @@ it.layer(getTestDB())("a live read's scope", (it) => {
       const agentId = yield* openTaskAgent(owner, workspaceId, taskId);
       const itemId = yield* openInboxItem(owner, workspaceId, taskId, agentId, false);
 
+      const page = yield* writePage(
+        owner,
+        taskPageOwner(taskId),
+        { title: "Rollout", html: "<p>Three steps.</p>" },
+        { kind: PAGE_SHOWER.AGENT, agentId },
+      );
+
+      const [file] = yield* Database.use((db) =>
+        db
+          .insert(attachment)
+          .values({
+            organizationId: workspaceId,
+            taskId,
+            contentType: "image/png",
+            blobKey: "attachments/live-scope-test",
+            byteCount: 3,
+            createdAt: new Date(),
+          })
+          .returning({ id: attachment.id }),
+      );
+
       for (const [scope, id] of [
         [LIVE_SCOPE.WORKSPACE, workspaceId],
         [LIVE_SCOPE.TASK, taskId],
         [LIVE_SCOPE.AGENT, agentId],
         [LIVE_SCOPE.ITEM, itemId],
+        [LIVE_SCOPE.PAGE, Option.getOrThrow(page).id],
+        [LIVE_SCOPE.ATTACHMENT, Option.getOrThrow(Option.fromUndefinedOr(file)).id],
       ] as const) {
         const reachedBy = (userId: string) =>
           scope.reached(Viewer.cases.Member.make({ userId }), id);

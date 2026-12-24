@@ -264,7 +264,6 @@ export function TextAreaFrame({
             type="button"
             className="ui-ta__expand"
             aria-label={expanded ? "Less room" : "More room"}
-            aria-pressed={expanded}
             aria-controls={inputId}
             onClick={onToggle}
           >
