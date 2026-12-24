@@ -61,8 +61,10 @@ export function spelledForOther(
   const revealed = Redacted.value(key);
   const anthropic = revealed.startsWith(ANTHROPIC_KEY_PREFIX);
   const openai = !anthropic && revealed.startsWith(OPENAI_KEY_PREFIX);
+
   const cursor =
     revealed.startsWith(CURSOR_KEY_PREFIX) || revealed.startsWith(CURSOR_LEGACY_KEY_PREFIX);
+
   const google = revealed.startsWith(GOOGLE_KEY_PREFIX);
 
   switch (provider) {

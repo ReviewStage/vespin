@@ -639,9 +639,11 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         const reversed = yield* ask(save(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, KEY.OPENAI));
         const toCursor = yield* ask(save(owner, PROVIDER_KEY_PROVIDER.CURSOR, KEY.OPENAI));
         const fromCursor = yield* ask(save(owner, PROVIDER_KEY_PROVIDER.OPENAI, KEY.CURSOR));
+
         const fromLegacyCursor = yield* ask(
           save(owner, PROVIDER_KEY_PROVIDER.OPENAI, KEY.CURSOR_LEGACY),
         );
+
         const answers = [misplaced, reversed, toCursor, fromCursor, fromLegacyCursor];
 
         for (const answered of answers) {
