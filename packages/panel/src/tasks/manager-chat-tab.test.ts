@@ -577,8 +577,8 @@ test("Edit on a reader's resolve without an answer opens the ask's options, and 
       (each) => [each.textContent?.trim(), each.getAttribute("aria-label")].includes(label),
     );
 
-    assert.ok(button !== undefined, `${label}: ${document.body.innerHTML}`);
-    await act(async () => button.click());
+    expect(button, label).toBeDefined();
+    await act(async () => button?.click());
     await settle();
   };
 
@@ -592,8 +592,8 @@ test("Edit on a reader's resolve without an answer opens the ask's options, and 
     },
   });
   const row = document.querySelector('[data-message-id="e5f6a7b8"]');
-  assert.ok(row !== null, document.body.innerHTML);
-  await act(async () => row.dispatchEvent(new MouseEvent("pointerover", { bubbles: true })));
+  expect(row).not.toBeNull();
+  await act(async () => row?.dispatchEvent(new MouseEvent("pointerover", { bubbles: true })));
   await settle();
   await press(REWIND_WORDS.EDIT);
   await press("Cut it");

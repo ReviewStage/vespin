@@ -84,6 +84,7 @@ import {
   editChatAnswerInSlack,
   editMemberMessageInSlack,
   mirrorChatReactionToSlack,
+  postChatAnswerToSlack,
   postMemberChatReplyToSlack,
   redrawChatAskInSlack,
 } from "../slack/slack-chat-mirror.js";
@@ -399,6 +400,10 @@ const itemMessageEdit = /* @__PURE__ */ Effect.fnUntraced(function* (
         yield* afterResponse(
           "an edited resolve's Slack post",
           redrawChatAskInSlack(edited.resolve.itemId),
+        );
+        yield* afterResponse(
+          "an edited resolve's Slack answer",
+          postChatAnswerToSlack(edited.resolve.itemId),
         );
       }
 
