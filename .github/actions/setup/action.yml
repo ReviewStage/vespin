@@ -1,5 +1,5 @@
 name: Set up the Vespin workspace
-description: Pin pnpm and Node from .nvmrc, then install the locked dependencies.
+description: Pin pnpm and Node from .nvmrc, then install the locked dependencies. Only main saves the pnpm store cache, which every other ref can restore.
 
 runs:
   using: composite
@@ -8,8 +8,25 @@ runs:
     - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
       with:
         node-version-file: .nvmrc
-        cache: pnpm
+        package-manager-cache: false
+    - id: store
+      run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      shell: bash
+    - id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.store.outputs.path }}
+        key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+        restore-keys: pnpm-store-${{ runner.os }}-${{ runner.arch }}-
       env:
         SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
     - run: ./scripts/bootstrap.sh
       shell: bash
+    - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+      run: pnpm store prune
+      shell: bash
+    - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.store.outputs.path }}
+        key: ${{ steps.cache.outputs.cache-primary-key }}
