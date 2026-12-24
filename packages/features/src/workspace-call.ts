@@ -32,9 +32,7 @@ const WORKSPACE_CALLS = {
   workspaceSentry: workspaceSentryContract,
   workspaceSlackBot: workspaceSlackBotContract,
   tokenRepositories: githubContract.tokenRepositories,
-  setTokenRepository: githubContract.setTokenRepository,
   setTokenRepositories: githubContract.setTokenRepositories,
-  setAppRepository: githubContract.setAppRepository,
   setAppRepositories: githubContract.setAppRepositories,
 };
 

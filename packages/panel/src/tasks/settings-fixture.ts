@@ -757,14 +757,24 @@ const MEMORIES: readonly MemorySummary[] = [
   ),
 ];
 
-const ACME_REPOSITORIES = ["vespin", "web", "api"].map((name, index) => ({
-  owner: LIVED_IN_ORG,
-  name,
-  fullName: `${LIVED_IN_ORG}/${name}`,
-  defaultBranch: "main",
-  private: true,
-  updatedAt: Date.parse("2026-10-06T11:00:00Z") - index * 86_400_000,
-}));
+function acmeRepository(name: string, daysAgo: number) {
+  return {
+    owner: LIVED_IN_ORG,
+    name,
+    fullName: `${LIVED_IN_ORG}/${name}`,
+    defaultBranch: "main",
+    private: true,
+    updatedAt: Date.parse("2026-10-06T11:00:00Z") - daysAgo * DAY,
+  };
+}
+
+const ACME_REPOSITORIES = [
+  acmeRepository("vespin", 0),
+  acmeRepository("web", 1),
+  acmeRepository("api", 2),
+];
+
+const ACME_UNCHECKED = [acmeRepository("docs", 3), acmeRepository("infra", 4)];
 
 let slackMemberConnected = true;
 
@@ -1847,6 +1857,7 @@ const STAGED_REPOSITORIES: AppRepositoryLists = Object.fromEntries(
       rows: {
         installed: true,
         repositories: workspace === WORKSPACE.STAGE ? ACME_REPOSITORIES : [],
+        unchecked: workspace === WORKSPACE.STAGE ? ACME_UNCHECKED : [],
         installationUrl: "https://github.com/apps/vespin-agent/installations/new",
       },
     },

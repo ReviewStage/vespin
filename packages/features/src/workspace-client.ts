@@ -79,11 +79,12 @@ import {
 } from "./workspace-sandbox-size-wire.js";
 import {
   type Workspace,
+  type WorkspaceAppRepositoriesRequest,
   type WorkspaceMachinesAnswer,
   type WorkspaceMember,
   type WorkspacePhotoType,
+  type WorkspaceTokenRepositoriesRequest,
   workspaceAppRepositoriesRequestSchema,
-  workspaceAppRepositoryRequestSchema,
   workspaceCreateRequestSchema,
   workspaceDeleteRequestSchema,
   workspaceExperimentSetRequestSchema,
@@ -98,7 +99,6 @@ import {
   workspaceRenameRequestSchema,
   workspaceSlugSetRequestSchema,
   workspaceTokenRepositoriesRequestSchema,
-  workspaceTokenRepositoryRequestSchema,
   workspaceTransferSchema,
 } from "./workspace-wire.js";
 
@@ -412,73 +412,27 @@ export class HostedWorkspaceClient {
     );
   }
 
-  setTokenRepository(
-    workspaceId: string,
-    repository: string,
-    added: boolean,
-  ): Effect.Effect<
-    WorkspaceCallResult<readonly WorkspaceTokenRepository[]>,
-    never,
-    HttpClient.HttpClient
-  > {
-    return resultOf(
-      admittedCall(
-        workspaceTokenRepositoryRequestSchema,
-        { workspaceId, repository, added },
-        (admitted) =>
-          hostedCall(this.#hosted.github.setTokenRepository, admitted, { as: WORKSPACE_RENAMES }),
-      ),
-      (answer) => answer.repositories,
-    );
-  }
-
   setTokenRepositories(
-    workspaceId: string,
-    repositories: readonly string[],
-    added: boolean,
+    change: WorkspaceTokenRepositoriesRequest,
   ): Effect.Effect<
     WorkspaceCallResult<readonly WorkspaceTokenRepository[]>,
     never,
     HttpClient.HttpClient
   > {
     return resultOf(
-      admittedCall(
-        workspaceTokenRepositoriesRequestSchema,
-        { workspaceId, repositories, added },
-        (admitted) =>
-          hostedCall(this.#hosted.github.setTokenRepositories, admitted, { as: WORKSPACE_RENAMES }),
+      admittedCall(workspaceTokenRepositoriesRequestSchema, change, (admitted) =>
+        hostedCall(this.#hosted.github.setTokenRepositories, admitted, { as: WORKSPACE_RENAMES }),
       ),
       (answer) => answer.repositories,
-    );
-  }
-
-  setAppRepository(
-    workspaceId: string,
-    repository: string,
-    checked: boolean,
-  ): Effect.Effect<WorkspaceCallResult<GitHubRepositoriesAnswer>, never, HttpClient.HttpClient> {
-    return resultOf(
-      admittedCall(
-        workspaceAppRepositoryRequestSchema,
-        { workspaceId, repository, checked },
-        (admitted) =>
-          hostedCall(this.#hosted.github.setAppRepository, admitted, { as: WORKSPACE_RENAMES }),
-      ),
-      (answer) => answer,
     );
   }
 
   setAppRepositories(
-    workspaceId: string,
-    repositories: readonly string[],
-    checked: boolean,
+    change: WorkspaceAppRepositoriesRequest,
   ): Effect.Effect<WorkspaceCallResult<GitHubRepositoriesAnswer>, never, HttpClient.HttpClient> {
     return resultOf(
-      admittedCall(
-        workspaceAppRepositoriesRequestSchema,
-        { workspaceId, repositories, checked },
-        (admitted) =>
-          hostedCall(this.#hosted.github.setAppRepositories, admitted, { as: WORKSPACE_RENAMES }),
+      admittedCall(workspaceAppRepositoriesRequestSchema, change, (admitted) =>
+        hostedCall(this.#hosted.github.setAppRepositories, admitted, { as: WORKSPACE_RENAMES }),
       ),
       (answer) => answer,
     );

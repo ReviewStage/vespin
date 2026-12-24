@@ -27,6 +27,8 @@ import {
   Button,
   CONFIRM_LOSS,
   ConfirmDialog,
+  GAP,
+  Inline,
   ProviderMark,
   SettingsLinkRow,
   SettingsRow,
@@ -44,6 +46,7 @@ import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
 import { useLiveRead, workspaceIntegrationsQuery } from "../live-reads.js";
 import { HeldElsewhereNotices } from "../onboarding/setup-github.js";
+import { GitHubRepositoriesEditor, useEditsRepositories } from "./github-repositories-editor.js";
 import { useRefusalToast } from "./instant-writes.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
@@ -185,7 +188,9 @@ function GitHubPage({ workspace }: { workspace: Workspace }): React.JSX.Element 
   const repositories = useTokenRepositories(workspace.id);
   const opening = useGitHubConnect(workspace.id);
   const [addRefusal, setAddRefusal] = useState<string>();
+  const [editing, setEditing] = useState(false);
   const connected = connections.length > 0;
+  const edits = useEditsRepositories(workspace.id, connected, repositories);
 
   const owns =
     connected ||
@@ -225,24 +230,39 @@ function GitHubPage({ workspace }: { workspace: Workspace }): React.JSX.Element 
         </SettingsRow>
       </SettingsSection>
       {connected ? null : <HeldElsewhereNotices workspaceId={workspace.id} />}
-      <SettingsSection
-        {...settingsSectionHead(SECTION_HEAD.GITHUB_ACCOUNTS)}
-        action={
-          <AddTokenRepository
-            workspaceId={workspace.id}
-            repositories={repositories}
-            onRefused={setAddRefusal}
-          />
-        }
-        empty={owns ? undefined : noneYetWords(TERM.REPOSITORY)}
-      >
-        {owns ? (
-          <>
-            <GitHubAccountRows workspaceId={workspace.id} connections={connections} />
-            <TokenOwnerRows repositories={repositories} />
-          </>
-        ) : null}
-      </SettingsSection>
+      {editing ? (
+        <GitHubRepositoriesEditor
+          workspaceId={workspace.id}
+          connected={connected}
+          onClose={() => setEditing(false)}
+        />
+      ) : (
+        <SettingsSection
+          {...settingsSectionHead(SECTION_HEAD.GITHUB_ACCOUNTS)}
+          action={
+            <Inline gap={GAP.CONTROL}>
+              <AddTokenRepository
+                workspaceId={workspace.id}
+                repositories={repositories}
+                onRefused={setAddRefusal}
+              />
+              {edits ? (
+                <Button variant={BUTTON_VARIANT.OUTLINE} onClick={() => setEditing(true)}>
+                  Edit
+                </Button>
+              ) : null}
+            </Inline>
+          }
+          empty={owns ? undefined : noneYetWords(TERM.REPOSITORY)}
+        >
+          {owns ? (
+            <>
+              <GitHubAccountRows workspaceId={workspace.id} connections={connections} />
+              <TokenOwnerRows repositories={repositories} />
+            </>
+          ) : null}
+        </SettingsSection>
+      )}
     </>
   );
 }

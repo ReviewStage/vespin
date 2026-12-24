@@ -84,7 +84,11 @@ the repositories added that way, adds one only where the member's token may
 push to it, and removes one for whoever added it or a workspace owner or
 admin. `PUT /api/github/app-repositories` checks or unchecks one of the App's
 repositories for an owner or admin, and `/api/github/app-repositories/set`
-several at once; both answer the listing. A workspace with nothing connected and nothing added has none. `workspaceRepositories(organizationId)` reads
+several at once, with those to uncheck in the same write under
+`alsoUnchecked`; both answer the listing. `/api/github/token-repositories/set`
+takes `alsoRemoved` the same way. The app saves a whole selection through the
+two `/set` paths; the single paths stay for released apps, and the CLI adds
+and removes token repositories one at a time. A workspace with nothing connected and nothing added has none. `workspaceRepositories(organizationId)` reads
 every installation the workspace holds from GitHub, mending each stored
 status, skips one GitHub no longer knows or its account suspended, mints a
 token for each listing alone (`metadata: read`), and pages `GET

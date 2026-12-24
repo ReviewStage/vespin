@@ -5,6 +5,7 @@ import {
   GITHUB_ACCESS,
   type GitHubAccess,
   type GitHubRepositoriesAnswer,
+  type WorkspaceTokenRepository,
 } from "@repo/features/github-repositories-wire";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
@@ -12,14 +13,17 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { act, createElement } from "react";
+import { AuthStepFoot } from "@repo/ui";
+import { act, createElement, Fragment, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
+import type { ActVariables } from "../act.js";
+import { GitHubRepositoriesEditor } from "../settings/github-repositories-editor.js";
 import { WorkspaceIntegrationPage } from "../settings/workspace-integrations.js";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
-import { AppInstall, GitHubSetup } from "./setup-github.js";
+import { AppInstall, GitHubSetup, useGitHubReached } from "./setup-github.js";
 
 const WORKSPACE_ID = "workspace-acme";
 const ACCOUNT_ID = "account-ada";
@@ -46,7 +50,35 @@ function repository(fullName: string, access: GitHubAccess, pushedAt: number) {
   };
 }
 
-function mountSetup(listing: Partial<GitHubRepositoriesAnswer>): HTMLElement {
+function SetupStep({ onward }: { onward: () => void }) {
+  const github = useGitHubReached();
+
+  return createElement(
+    Fragment,
+    null,
+    createElement(GitHubSetup, { workspaceId: WORKSPACE_ID, onReached: github.onReached }),
+    createElement(AuthStepFoot, {
+      at: 1,
+      total: 1,
+      next: github.ready
+        ? { label: "Continue", onPress: () => github.saveThen(onward) }
+        : undefined,
+    }),
+  );
+}
+
+function mountSetup(
+  listing: Partial<GitHubRepositoriesAnswer>,
+  onward: () => void = () => undefined,
+): void {
+  mountDrawn(listing, createElement(SetupStep, { onward }));
+}
+
+function mountDrawn(
+  listing: Partial<GitHubRepositoriesAnswer> | undefined,
+  drawn: ReactElement,
+  onToken: readonly WorkspaceTokenRepository[] = [],
+): void {
   handState(
     {},
     {
@@ -71,16 +103,19 @@ function mountSetup(listing: Partial<GitHubRepositoriesAnswer>): HTMLElement {
         },
       },
       [LIVE_READ.REPOSITORY_LISTS]: {
-        [WORKSPACE_ID]: {
-          rows: {
-            installed: false,
-            repositories: [],
-            installationUrl: "https://github.com/apps/vespin-agent/installations/new",
-            ...listing,
-          },
-        },
+        [WORKSPACE_ID]:
+          listing === undefined
+            ? { failed: true }
+            : {
+                rows: {
+                  installed: false,
+                  repositories: [],
+                  installationUrl: "https://github.com/apps/vespin-agent/installations/new",
+                  ...listing,
+                },
+              },
       },
-      [LIVE_READ.TOKEN_REPOSITORIES]: { [WORKSPACE_ID]: { rows: [] } },
+      [LIVE_READ.TOKEN_REPOSITORIES]: { [WORKSPACE_ID]: { rows: onToken } },
     },
   );
 
@@ -88,15 +123,7 @@ function mountSetup(listing: Partial<GitHubRepositoriesAnswer>): HTMLElement {
   document.body.append(container);
   const root = createRoot(container);
   roots.push(root);
-  act(() =>
-    root.render(
-      withQueryClient(
-        createElement(GitHubSetup, { workspaceId: WORKSPACE_ID, onReached: () => undefined }),
-      ),
-    ),
-  );
-
-  return container;
+  act(() => root.render(withQueryClient(drawn)));
 }
 
 function pressable(role: string, words: string): HTMLElement {
@@ -114,73 +141,253 @@ async function openTokenTab(): Promise<void> {
   await act(async () => tab.click());
 }
 
-test("a token with nothing added yet checks nothing by itself, and Select all adds every repository it reaches in one write, but none the App has checked", async () => {
-  const sent: unknown[] = [];
+type SavedSelection =
+  | ActVariables<typeof ACT_KIND.WORKSPACE_APP_REPOSITORIES_SET>
+  | ActVariables<typeof ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_SET>;
+
+function recordSaves(refuseFirst = false): readonly SavedSelection[] {
+  const sent: SavedSelection[] = [];
+  let refusing = refuseFirst;
+
+  const record = (payload: SavedSelection) => {
+    sent.push(payload);
+
+    if (!refusing) return;
+    refusing = false;
+    throw new Error("GitHub did not answer.");
+  };
 
   fakeActPort({
-    [ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_SET]: (payload) => {
-      sent.push(payload);
+    [ACT_KIND.WORKSPACE_APP_REPOSITORIES_SET]: async (payload) => {
+      record(payload);
 
-      return Promise.resolve([]);
+      return { installed: true, repositories: [], installationUrl: "https://github.com" };
     },
+    [ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_SET]: async (payload) => {
+      record(payload);
+
+      return [];
+    },
+    [ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_RETRY]: async () => undefined,
   });
 
-  mountSetup({
-    installed: true,
-    repositories: [repository("acme/secret", GITHUB_ACCESS.APP, 9)],
-    addable: [
-      repository("ada/notes", GITHUB_ACCESS.TOKEN, 3),
-      repository("ada/site", GITHUB_ACCESS.TOKEN, 2),
-    ],
-  });
-  await openTokenTab();
-  const every = await vi.waitFor(() => pressable("checkbox", "Select all"));
+  return sent;
+}
 
-  expect(every.getAttribute("aria-checked")).toBe("false");
+async function press(role: string, words: string): Promise<void> {
+  const found = await vi.waitFor(() => pressable(role, words));
+  await act(async () => found.click());
+}
+
+async function pressButton(words: string): Promise<void> {
+  const found = [...document.body.querySelectorAll("button")].find(
+    (one) => one.textContent === words,
+  );
+
+  if (found === undefined) throw new Error(`No button says ${words}.`);
+  await act(async () => found.click());
+}
+
+function boxOf(words: string): string | null {
+  return pressable("checkbox", words).getAttribute("aria-checked");
+}
+
+const RELAY = repository("acme/relay", GITHUB_ACCESS.APP, 3);
+
+const LEDGER = repository("acme/ledger", GITHUB_ACCESS.APP, 2);
+
+test("checking the App's repositories one by one or all at once sends nothing, and Continue sends one write with every check and uncheck", async () => {
+  const sent = recordSaves();
+  const onward = vi.fn();
+  const atlas = repository("acme/atlas", GITHUB_ACCESS.APP, 1);
+
+  mountSetup({ installed: true, repositories: [RELAY], unchecked: [LEDGER, atlas] }, onward);
+  await vi.waitFor(() => expect(boxOf("Select all")).toBe("mixed"));
+
+  await press("checkbox", "Select all");
+  expect(boxOf("Select all")).toBe("true");
+  await press("checkbox", "Select all");
+  expect(boxOf("Select all")).toBe("false");
+  await press("checkbox", "ledger");
+  await press("checkbox", "atlas");
   expect(sent).toEqual([]);
 
-  await act(async () => every.click());
+  await pressButton("Continue");
+  await vi.waitFor(() => expect(onward).toHaveBeenCalledOnce());
+  expect(sent).toEqual([
+    {
+      workspaceId: WORKSPACE_ID,
+      repositories: ["acme/ledger", "acme/atlas"],
+      checked: true,
+      alsoUnchecked: ["acme/relay"],
+    },
+  ]);
+});
+
+test("the token's repositories save the same way, but none the App has checked is offered", async () => {
+  const sent = recordSaves();
+  const onward = vi.fn();
+
+  mountSetup(
+    {
+      installed: true,
+      repositories: [repository("acme/secret", GITHUB_ACCESS.APP, 9)],
+      addable: [
+        repository("ada/notes", GITHUB_ACCESS.TOKEN, 3),
+        repository("ada/site", GITHUB_ACCESS.TOKEN, 2),
+      ],
+    },
+    onward,
+  );
+  await openTokenTab();
+  await press("checkbox", "Select all");
+  expect(sent).toEqual([]);
+
+  await pressButton("Continue");
+  await vi.waitFor(() => expect(onward).toHaveBeenCalledOnce());
+  expect(sent).toEqual([
+    { workspaceId: WORKSPACE_ID, repositories: ["ada/notes", "ada/site"], added: true },
+  ]);
+});
+
+test("a refused save stays on the step with the selection kept, and Continue sends it again", async () => {
+  const sent = recordSaves(true);
+  const onward = vi.fn();
+
+  mountSetup({ installed: true, repositories: [], unchecked: [RELAY] }, onward);
+  await press("checkbox", "relay");
+  await pressButton("Continue");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Could not connect."));
+  expect(onward).not.toHaveBeenCalled();
+  expect(boxOf("relay")).toBe("true");
+
+  await pressButton("Continue");
+  await vi.waitFor(() => expect(onward).toHaveBeenCalledOnce());
+  expect(sent).toHaveLength(2);
+});
+
+test("Continue with nothing changed goes on without a write", async () => {
+  const sent = recordSaves();
+  const onward = vi.fn();
+
+  mountSetup({ installed: true, repositories: [RELAY] }, onward);
+  await vi.waitFor(() => expect(boxOf("relay")).toBe("true"));
+  await pressButton("Continue");
+  expect(onward).toHaveBeenCalledOnce();
+  expect(sent).toEqual([]);
+});
+
+test("Settings opens the checklist from Edit, Cancel drops the selection, and Save sends one write and closes", async () => {
+  const sent = recordSaves();
+
+  const workspace: Workspace = {
+    id: WORKSPACE_ID,
+    name: "Acme",
+    role: WORKSPACE_ROLE.OWNER,
+    github: { login: "acme", active: true },
+    githubInstallations: [{ installationId: 101, login: "acme", active: true }],
+  };
+
+  mountDrawn(
+    { installed: true, repositories: [RELAY], unchecked: [LEDGER] },
+    createElement(WorkspaceIntegrationPage, {
+      workspace,
+      service: INTEGRATION_PROVIDER.GITHUB,
+    }),
+  );
+  await vi.waitFor(() => expect(document.body.textContent).toContain("1 repository"));
+  expect(document.body.querySelector('[role="checkbox"]')).toBeNull();
+
+  await pressButton("Edit");
+  await press("checkbox", "ledger");
+  await pressButton("Cancel");
+  await pressButton("Edit");
+  await vi.waitFor(() => expect(boxOf("ledger")).toBe("false"));
+
+  await press("checkbox", "Select all");
+  expect(sent).toEqual([]);
+  await pressButton("Save");
+  await vi.waitFor(() => expect(document.body.querySelector('[role="checkbox"]')).toBeNull());
+  expect(sent).toEqual([
+    { workspaceId: WORKSPACE_ID, repositories: ["acme/ledger"], checked: true },
+  ]);
+});
+
+const ON_TOKEN: WorkspaceTokenRepository = {
+  fullName: "acme/ledger",
+  addedBy: ACCOUNT_ID,
+  addedAt: 1,
+  removable: true,
+};
+
+test("a repository unchecked on the token and then checked on the App saves both changes", async () => {
+  const sent = recordSaves();
+
+  mountDrawn(
+    { installed: true, repositories: [RELAY], unchecked: [LEDGER] },
+    createElement(GitHubRepositoriesEditor, {
+      workspaceId: WORKSPACE_ID,
+      connected: true,
+      onClose: () => undefined,
+    }),
+    [ON_TOKEN],
+  );
+  await openTokenTab();
+  await press("checkbox", "ledger");
+  await press("radio", "GitHub App");
+  await press("checkbox", "ledger");
+  await pressButton("Save");
   await vi.waitFor(() =>
     expect(sent).toEqual([
-      { workspaceId: WORKSPACE_ID, repositories: ["ada/notes", "ada/site"], added: true },
+      { workspaceId: WORKSPACE_ID, repositories: ["acme/ledger"], checked: true },
+      { workspaceId: WORKSPACE_ID, repositories: ["acme/ledger"], added: false },
     ]),
   );
 });
 
-test("the list's header box is mixed while some are checked and checks the rest, and clears them once all are", async () => {
-  const sent: unknown[] = [];
+test("a repository unchecked on the App and then on the token saves both changes", async () => {
+  const sent = recordSaves();
 
-  fakeActPort({
-    [ACT_KIND.WORKSPACE_APP_REPOSITORIES_SET]: ({ repositories, checked }) => {
-      sent.push([repositories, checked]);
+  mountDrawn(
+    { installed: true, repositories: [LEDGER] },
+    createElement(GitHubRepositoriesEditor, {
+      workspaceId: WORKSPACE_ID,
+      connected: true,
+      onClose: () => undefined,
+    }),
+    [ON_TOKEN],
+  );
+  await press("checkbox", "ledger");
+  await openTokenTab();
+  await press("checkbox", "ledger");
+  await pressButton("Save");
+  await vi.waitFor(() =>
+    expect(sent).toEqual([
+      { workspaceId: WORKSPACE_ID, repositories: ["acme/ledger"], checked: false },
+      { workspaceId: WORKSPACE_ID, repositories: ["acme/ledger"], added: false },
+    ]),
+  );
+});
 
-      return Promise.reject(new Error("unread"));
-    },
-  });
+test("Settings still removes a token repository while GitHub's list cannot be read", async () => {
+  const sent = recordSaves();
 
-  const relay = repository("acme/relay", GITHUB_ACCESS.APP, 3);
-  const ledger = repository("acme/ledger", GITHUB_ACCESS.APP, 2);
-
-  mountSetup({ installed: true, repositories: [relay], unchecked: [ledger] });
-  const some = await vi.waitFor(() => pressable("checkbox", "Select all"));
-  expect(some.getAttribute("aria-checked")).toBe("mixed");
-  await act(async () => some.click());
-  await vi.waitFor(() => expect(sent).toEqual([[["acme/ledger"], true]]));
-
-  for (const root of roots.splice(0)) act(() => root.unmount());
-  sent.length = 0;
-
-  mountSetup({ installed: true, repositories: [relay, ledger] });
-
-  const all = await vi.waitFor(() => {
-    const box = pressable("checkbox", "Select all");
-    expect(box.getAttribute("aria-checked")).toBe("true");
-
-    return box;
-  });
-
-  await act(async () => all.click());
-  await vi.waitFor(() => expect(sent).toEqual([[["acme/relay", "acme/ledger"], false]]));
+  mountDrawn(
+    undefined,
+    createElement(GitHubRepositoriesEditor, {
+      workspaceId: WORKSPACE_ID,
+      connected: false,
+      onClose: () => undefined,
+    }),
+    [ON_TOKEN],
+  );
+  await press("checkbox", "ledger");
+  await pressButton("Save");
+  await vi.waitFor(() =>
+    expect(sent).toEqual([
+      { workspaceId: WORKSPACE_ID, repositories: ["acme/ledger"], added: false },
+    ]),
+  );
 });
 
 test("setup opens on the token's tab where a token is held and the App is not installed", async () => {

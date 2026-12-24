@@ -75,7 +75,6 @@ export interface TokenRepositories {
   readonly retry: () => void;
   readonly retrying: boolean;
   readonly change: (repository: string, added: boolean) => Promise<string | undefined>;
-  readonly changeEvery: (repositories: readonly string[], added: boolean) => void;
   readonly remove: (repository: string) => void;
 }
 
@@ -92,32 +91,22 @@ function tokenRepositoriesReadOf(
 const NONE_LISTED: readonly WorkspaceTokenRepository[] = [];
 
 export function useTokenRepositories(workspaceId: string): TokenRepositories {
-  const { mutateAsync: changeTokenRepository } = useMutation(
-    actMutation(ACT_KIND.WORKSPACE_TOKEN_REPOSITORY_SET),
-  );
-
-  const { mutate: changeTokenRepositories } = useMutation(
+  const { mutateAsync: changeTokenRepositories } = useMutation(
     actMutation(ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_SET),
   );
 
   const { mutate: removeTokenRepository } = useMutation(
-    pressMutation(ACT_KIND.WORKSPACE_TOKEN_REPOSITORY_SET),
+    pressMutation(ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_SET),
   );
 
   const { held, retry, retrying } = useLiveRead(tokenRepositoriesQuery(workspaceId));
 
   const change = useCallback(
     (repository: string, added: boolean) =>
-      changeTokenRepository({ workspaceId, repository, added }).then(
+      changeTokenRepositories({ workspaceId, repositories: [repository], added }).then(
         () => undefined,
         (refused: Error) => refused.message,
       ),
-    [changeTokenRepository, workspaceId],
-  );
-
-  const changeEvery = useCallback(
-    (repositories: readonly string[], added: boolean) =>
-      changeTokenRepositories({ workspaceId, repositories, added }),
     [changeTokenRepositories, workspaceId],
   );
 
@@ -125,7 +114,7 @@ export function useTokenRepositories(workspaceId: string): TokenRepositories {
     (repository: string) =>
       removeTokenRepository({
         workspaceId,
-        repository,
+        repositories: [repository],
         added: false,
       }),
     [removeTokenRepository, workspaceId],
@@ -138,7 +127,6 @@ export function useTokenRepositories(workspaceId: string): TokenRepositories {
     retry,
     retrying,
     change,
-    changeEvery,
     remove,
   };
 }

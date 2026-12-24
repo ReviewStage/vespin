@@ -307,14 +307,25 @@ export const TOKEN_REPOSITORIES_MAX = 500;
 
 const APP_REPOSITORIES_MAX = 5_000;
 
+function repositoryNamesSchema(max: number) {
+  return EffectSchema.Array(githubRepositoryFullNameSchema).check(
+    EffectSchema.isMinLength(1),
+    EffectSchema.isMaxLength(max),
+  );
+}
+
+const tokenRepositoryNamesSchema = repositoryNamesSchema(TOKEN_REPOSITORIES_MAX);
+
+const appRepositoryNamesSchema = repositoryNamesSchema(APP_REPOSITORIES_MAX);
+
 export const workspaceTokenRepositoriesRequestSchema = EffectSchema.Struct({
   workspaceId: workspaceIdSchema,
-  repositories: EffectSchema.Array(githubRepositoryFullNameSchema).check(
-    EffectSchema.isMinLength(1),
-    EffectSchema.isMaxLength(TOKEN_REPOSITORIES_MAX),
-  ),
+  repositories: tokenRepositoryNamesSchema,
   added: EffectSchema.Boolean,
+  alsoRemoved: EffectSchema.optionalKey(tokenRepositoryNamesSchema),
 });
+
+export type WorkspaceTokenRepositoriesRequest = typeof workspaceTokenRepositoriesRequestSchema.Type;
 
 export const workspaceAppRepositoryRequestSchema = EffectSchema.Struct({
   workspaceId: workspaceIdSchema,
@@ -324,12 +335,12 @@ export const workspaceAppRepositoryRequestSchema = EffectSchema.Struct({
 
 export const workspaceAppRepositoriesRequestSchema = EffectSchema.Struct({
   workspaceId: workspaceIdSchema,
-  repositories: EffectSchema.Array(githubRepositoryFullNameSchema).check(
-    EffectSchema.isMinLength(1),
-    EffectSchema.isMaxLength(APP_REPOSITORIES_MAX),
-  ),
+  repositories: appRepositoryNamesSchema,
   checked: EffectSchema.Boolean,
+  alsoUnchecked: EffectSchema.optionalKey(appRepositoryNamesSchema),
 });
+
+export type WorkspaceAppRepositoriesRequest = typeof workspaceAppRepositoriesRequestSchema.Type;
 
 export const workspaceLeaveAnswerSchema = workspaceLeaveRequestSchema;
 

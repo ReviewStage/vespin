@@ -60,7 +60,7 @@ import {
 } from "../use-app-state.js";
 import { keptKey, useKept } from "../use-kept.js";
 import { countSetupStepLeft, useSetupStepShown } from "./setup-counts.js";
-import { type GitHubReached, useGitHubApprovalPending } from "./setup-github.js";
+import { useGitHubApprovalPending, useGitHubReached } from "./setup-github.js";
 import { GitHubInstallStep } from "./setup-github-install.js";
 import { SurveyQuestions, useSurvey } from "./setup-survey.js";
 import { TeamForm, useTeamForm } from "./setup-team.js";
@@ -202,16 +202,9 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
 
   const setAt = (step: number) => move({ at: step });
   const [agent, setAgent] = useState(false);
-  const [reached, setReached] = useState<GitHubReached | undefined>(undefined);
+  const github = useGitHubReached();
   const [tokenOpen, setTokenOpen] = useState(false);
   const onConnected = useCallback((connected: boolean) => setAgent(connected), []);
-  const reachedNow = useRef<GitHubReached | undefined>(undefined);
-
-  const onReached = useCallback((now: GitHubReached) => {
-    reachedNow.current = now;
-    setReached(now);
-  }, []);
-
   const keys = useQuery(providerKeysQuery(accountId, usePreferencesWorkspace()));
   const survey = useSurvey();
 
@@ -258,10 +251,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   const finishing = useRef(false);
 
   const leave = (skipped: boolean) =>
-    countSetupStepLeft(
-      { step, audience },
-      { skipped, keys: keys.data, github: reachedNow.current },
-    );
+    countSetupStepLeft({ step, audience }, { skipped, keys: keys.data, github: github.reached });
 
   const finish = () => {
     if (leftTeam === undefined) return finishNow();
@@ -356,7 +346,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
           if (team !== undefined && listed !== undefined) tasks.onChooseWorkspace(listed);
           countSetupStepLeft(
             { step, audience: chosen },
-            { skipped: false, keys: keys.data, github: reachedNow.current },
+            { skipped: false, keys: keys.data, github: github.reached },
           );
           move({ audience: chosen, at: at + 1 });
         }}
@@ -482,7 +472,6 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   const leftName = workspaces.find((one) => one.id === leftTeam)?.name;
   const teamName = leftName ?? TEAM_DELETE_WORDS.UNNAMED;
   const finishLabel = last ? "Finish" : "Continue";
-  const connected = reached?.access !== undefined;
 
   const page =
     step === SETUP_STEP.GITHUB ? (
@@ -494,11 +483,17 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
           <AuthStepFoot
             at={at + 1}
             total={steps.length}
-            onBack={tokenOpen ? () => setTokenOpen(false) : back}
-            onSkip={connected || leftUnread || approvalPending ? undefined : skip}
+            onBack={github.saving ? undefined : tokenOpen ? () => setTokenOpen(false) : back}
+            onSkip={github.ready || leftUnread || approvalPending ? undefined : skip}
             next={
-              connected
-                ? { label: finishLabel, onPress: forward, disabled: leftUnread }
+              github.ready
+                ? {
+                    label: finishLabel,
+                    onPress: () => github.saveThen(forward),
+                    disabled: leftUnread,
+                    busy: github.saving,
+                    busyLabel: "Saving",
+                  }
                 : approvalPending
                   ? { label: GITHUB_APPROVAL_WORDS.SKIP, onPress: skip, disabled: leftUnread }
                   : undefined
@@ -512,7 +507,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
             workspaceId={workspaceId}
             tokenOpen={tokenOpen}
             onTokenOpen={setTokenOpen}
-            onReached={onReached}
+            onReached={github.onReached}
           />
         )}
       </AuthPage>
