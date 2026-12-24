@@ -56,7 +56,7 @@ const MAX_WORDS_CHARS = 80;
 
 const RANGE_JOIN = / (?:to|until|-|–|→) | ?→ ?/u;
 
-const CLOCK_WORDS = /^(?:(\d{1,2})(?::(\d{2}))?\s*(?:([ap])\.?(?:m\.?)?)?|(noon|midnight))$/iu;
+const CLOCK_WORDS = /^(?:(\d{1,2})(?:[:.]?(\d{2}))?\s*(?:([ap])\.?(?:m\.?)?)?|(noon|midnight))$/iu;
 
 const TRAILING_TIME =
   /(?:^| )(?:at )?(\d{1,2}(?::\d{2})? ?[ap]\.?(?:m\.?)?|\d{1,2}:\d{2}|noon|midnight)$/u;

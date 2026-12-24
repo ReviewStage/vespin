@@ -403,8 +403,6 @@ const merge = extendTailwindMerge({
         "nav-item-nest",
         "menu-glyph",
         "control-compact",
-        "time-inset",
-        "time-value",
         "text-area-least",
         "text-area-bare-least",
         "text-area-grow-max",

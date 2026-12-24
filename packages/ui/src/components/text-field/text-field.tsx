@@ -4,6 +4,7 @@ import { isComposingKey } from "../../composing-key.js";
 import { cssCustomProperties } from "../../css.js";
 import { ShadcnInput } from "../../shadcn/input.js";
 import { ShadcnTextarea } from "../../shadcn/textarea.js";
+import type { ComboboxField } from "../combobox/use-combobox-field.js";
 import type { FieldControl } from "../form-field/form-field.js";
 
 export const TEXT_FIELD_TYPE = {
@@ -11,7 +12,6 @@ export const TEXT_FIELD_TYPE = {
   EMAIL: "email",
   URL: "url",
   PASSWORD: "password",
-  TIME: "time",
   NUMBER: "number",
 } as const;
 
@@ -125,9 +125,6 @@ const TEXT_FIELD_WIDTH_CLASS = {
 const FIELD_SUFFIX =
   "pointer-events-none absolute inset-y-0 end-0 flex items-center pe-ui-12 text-muted-foreground";
 
-const TIME_FIELD =
-  "appearance-none py-time-inset [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-date-and-time-value]:m-0 [&::-webkit-date-and-time-value]:min-h-time-value [&::-webkit-date-and-time-value]:text-start";
-
 const TEXT_AREA_GROW =
   "min-h-text-area-least max-h-text-area-grow-max field-sizing-content resize-none";
 
@@ -235,6 +232,7 @@ export function TextField({
   end = TEXT_FIELD_END.NONE,
   suffix,
   width = TEXT_FIELD_WIDTH.FILL,
+  combobox,
   ref,
   ...props
 }: TextEntryProps &
@@ -251,6 +249,7 @@ export function TextField({
     end?: TextFieldEnd | undefined;
     suffix?: string | undefined;
     width?: TextFieldWidth | undefined;
+    combobox?: ComboboxField | undefined;
     ref?: Ref<HTMLInputElement> | undefined;
   }): React.JSX.Element {
   const input = (
@@ -261,7 +260,6 @@ export function TextField({
         TEXT_FIELD_GROUND_CLASS[ground],
         TEXT_FIELD_END_CLASS[end],
         TEXT_FIELD_FONT_CLASS[props.font ?? TEXT_FIELD_FONT.BODY],
-        props.type === TEXT_FIELD_TYPE.TIME && TIME_FIELD,
         suffix !== undefined && SUFFIXED_FIELD,
         suffix === undefined && TEXT_FIELD_WIDTH_CLASS[width],
       )}
@@ -273,6 +271,7 @@ export function TextField({
       onFocus={selectOnFocus ? (event) => event.target.select() : undefined}
       data-size={size}
       {...entryAttributes(props)}
+      {...combobox?.field}
       value={props.value ?? ""}
       onPaste={
         preservePastedLines &&
@@ -308,6 +307,7 @@ export function TextField({
         props.onChange(Number.isFinite(typed) ? typed : undefined);
       }}
       onKeyDown={(event) => {
+        if (combobox?.onKeyDown(event) === true) return;
         answerEscape(event, props.onEscape);
 
         if (event.key !== "Enter" || onEnter === undefined || isComposingKey(event)) return;

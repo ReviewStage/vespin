@@ -105,8 +105,6 @@
   --spacing-ui-20: var(--ui-space-20);
   --spacing-ui-24: var(--ui-space-24);
   --spacing-control-compact: calc(var(--ui-control-height) - 2 * var(--ui-space-2));
-  --spacing-time-inset: calc((var(--ui-control-height) - var(--ui-type-body-leading)) / 2 - 1px);
-  --spacing-time-value: var(--ui-type-body-leading);
   --spacing-text-area-least: calc(
     var(--ui-text-area-rows) *
     var(--ui-type-body-leading) +

@@ -536,6 +536,8 @@ export * from "./components/time/time.js";
 
 export * from "./components/time/time-clock.js";
 
+export * from "./components/time-picker/time-picker.js";
+
 export * from "./components/timeline/timeline.js";
 
 export * from "./components/title-search/title-search.js";

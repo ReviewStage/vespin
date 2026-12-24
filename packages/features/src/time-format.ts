@@ -203,6 +203,16 @@ export function clockText(hour: number, minute: number): string {
   return `${hour % 12 === 0 ? 12 : hour % 12}:${String(minute).padStart(2, "0")} ${half}`;
 }
 
+export function clockTime({
+  hour,
+  minute,
+}: {
+  readonly hour: number;
+  readonly minute: number;
+}): string {
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
 export function dateOfText(at: number, now: number): string {
   return dateText(at, now, true);
 }
