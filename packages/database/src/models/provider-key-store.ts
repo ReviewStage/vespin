@@ -620,7 +620,7 @@ export function listAccountProviderKeyRows(
   return findAccountRows({ userId, workspaceId });
 }
 
-export interface SubscriptionPlacement {
+interface SubscriptionPlacement {
   readonly subscriptionId?: string;
   readonly add?: boolean;
   readonly accountEmail?: string;
@@ -850,7 +850,7 @@ export function setProviderKeyStatus(
   return updateStatus({ userId, workspaceId, provider, sealedKey, status, now });
 }
 
-export type PlanStatus = typeof PlanStatusSchema.Type;
+type PlanStatus = typeof PlanStatusSchema.Type;
 
 interface PlanStatusWrite {
   readonly userId: string;

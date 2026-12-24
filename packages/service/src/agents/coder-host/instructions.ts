@@ -108,7 +108,7 @@ function asksInChat(standing: AgentStanding): boolean {
   return standing.open.has(TOOL_GATE.MANAGER);
 }
 
-export interface CoderMachine {
+interface CoderMachine {
   readonly local: boolean;
   readonly copiesCheckout?: boolean;
   readonly checkoutPath: string;
@@ -540,7 +540,7 @@ export function managerInstructions(
   ].join("\n");
 }
 
-export interface OwnTask {
+interface OwnTask {
   readonly link: string;
   readonly id: string;
 }
@@ -550,7 +550,7 @@ interface OwnDeveloper {
   readonly name: string | undefined;
 }
 
-export interface OwnAgent {
+interface OwnAgent {
   readonly id: string;
   readonly runsOn: AgentRunsOnRequest | null;
   readonly developer: OwnDeveloper;
