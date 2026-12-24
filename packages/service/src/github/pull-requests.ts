@@ -30,6 +30,7 @@ import {
   type ReviewState,
 } from "@repo/features/agent-wire";
 import { githubImageOf, imageTypeOfPath } from "@repo/features/github-image";
+import { parsedUrl } from "@repo/features/parsed-url";
 import { REACTION, type Reaction } from "@repo/features/pull-request-write-wire";
 import type { GitHubFailure } from "@repo/github";
 import {
@@ -513,16 +514,7 @@ function readChecks<A>(
     checks: [],
   };
 
-  return githubRead(request, schema).pipe(
-    Effect.map(tally),
-    Effect.catchTag("GitHubNotFound", () => Effect.succeed(none)),
-    Effect.catchTag("GitHubForbidden", () =>
-      Effect.as(
-        Effect.logWarning(`the GitHub App may not read a head's ${what}; the checks read as none`),
-        none,
-      ),
-    ),
-  );
+  return readOr(what, Effect.map(githubRead(request, schema), tally), none);
 }
 
 export function headChecksOf(
@@ -1411,18 +1403,7 @@ function readListed<A>(
   schema: Schema.Decoder<A>,
   checksOf: (answer: A) => readonly PullRequestCheck[],
 ): Read<readonly PullRequestCheck[]> {
-  const none: readonly PullRequestCheck[] = [];
-
-  return githubRead(request, schema).pipe(
-    Effect.map(checksOf),
-    Effect.catchTag("GitHubNotFound", () => Effect.succeed(none)),
-    Effect.catchTag("GitHubForbidden", () =>
-      Effect.as(
-        Effect.logWarning(`the GitHub App may not read a head's ${what}; none are listed`),
-        none,
-      ),
-    ),
-  );
+  return readOr(what, Effect.map(githubRead(request, schema), checksOf), []);
 }
 
 interface EntryWords {
@@ -2601,11 +2582,7 @@ const GITHUB_DEPLOYMENT_STATE = new Map<string, DeploymentState>([
 function deploymentUrlOf(spelled: string | null | undefined): string | null {
   if (spelled === null || spelled === undefined) return null;
 
-  try {
-    return new URL(spelled).protocol === "https:" ? spelled : null;
-  } catch {
-    return null;
-  }
+  return parsedUrl(spelled)?.protocol === "https:" ? spelled : null;
 }
 
 function deploymentOf(node: typeof DeploymentSchema.Type): PullRequestDeployment | undefined {

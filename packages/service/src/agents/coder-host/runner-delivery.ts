@@ -2,7 +2,7 @@ import { INPUT_LINE, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { settleRunnerLostTurns, turnRunningIn } from "@repo/database/models/abandoned-turns";
 import {
   type Agent,
-  latestTurnsOfReached,
+  latestTurnOfReached,
   readAgentOfConversation,
   readAgentRouting,
   recordAgentRunnerToken,
@@ -40,6 +40,7 @@ import {
   launchRetriesFor,
   mayTakeAgain,
   namedOutcome,
+  runtimeRefusalOf,
   sandboxEnding,
   sandboxFailed,
 } from "./runner-failure.js";
@@ -312,7 +313,7 @@ const settledIfDeviceAway = <E>(agent: Agent, failure: E) =>
 
 const heldForDevice = (ctx: RunnerContext, agent: Agent, failure: { readonly _tag: string }) =>
   Effect.gen(function* () {
-    if (launchRefusalsOf(failure).runtimeRefusal !== RUNTIME_REFUSAL.DEVICE_AWAY) return false;
+    if (runtimeRefusalOf(failure) !== RUNTIME_REFUSAL.DEVICE_AWAY) return false;
     const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
 
     const held = yield* writer.holdQueuedTurnsForDevice({
@@ -397,7 +398,7 @@ export const deliverTurn = (ctx: RunnerContext, sessionId: string, conversationI
 const warmHolding = (ctx: RunnerContext, sessionId: string, agent: Agent) =>
   Effect.gen(function* () {
     const { conversationId } = agent;
-    const turn = (yield* latestTurnsOfReached([conversationId])).get(conversationId);
+    const turn = yield* latestTurnOfReached(conversationId);
 
     if (turn !== undefined && turnStarted(turn)) return;
     const found = yield* foundAwake(ctx.machine, ctx.userId, sessionId);

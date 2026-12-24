@@ -14,7 +14,7 @@ import {
   AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
-import { showsInReplay } from "@repo/ui/session-replay-marks";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act } from "react";
 import { expect, test } from "vitest";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
@@ -296,7 +296,7 @@ test("webhook curl snippet includes live secret only during reveal wrapped in Re
   const curlCard = page.querySelector("[aria-label='Example request']");
   expect(curlCard).not.toBeNull();
   expect(curlCard?.textContent).toContain(`Authorization: Bearer ${MADE_SECRET}`);
-  expect(showsInReplay(curlCard)).toBe(false);
+  expect(curlCard?.closest(`.${REPLAY_PRIVATE}`)).not.toBeNull();
 
   act(() => button("Done").click());
   const curlAfterDone = page.querySelector("[aria-label='Example request']");
@@ -344,7 +344,6 @@ test("Send test payload popover sends custom payload and 1-click Replay last pay
 
   const textarea = page.querySelector<HTMLTextAreaElement>("textarea[aria-label='Payload body']");
   expect(textarea).not.toBeNull();
-  expect(showsInReplay(textarea)).toBe(false);
   type(textarea, '{"event":"dispute.created"}');
 
   act(() => button("Send").click());

@@ -56,6 +56,7 @@ export {
   AppIdentity,
   ComputerUseHelper,
   Environment,
+  ExternalOpener,
   type HostReporter,
   IdSource,
   type LocalAgentRunner,

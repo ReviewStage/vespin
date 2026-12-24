@@ -190,11 +190,9 @@ export function useMcpClientRevoke(
     failed: () => refused,
   });
 
-  const confirm = useConfirmDialog(
-    { subject: !revoked, surfaceOpen: true },
-    confirmAct,
-    confirmFailure(FAILURE_SURFACE.MCP_CLIENT_REVOKE),
-  );
+  const confirm = useConfirmDialog(confirmAct, confirmFailure(FAILURE_SURFACE.MCP_CLIENT_REVOKE), {
+    subject: !revoked,
+  });
 
   return confirm;
 }
@@ -253,7 +251,6 @@ function ClientRow({
         question={{
           ...mcpClientRevokeQuestion(name),
           loss: CONFIRM_LOSS.AFFECTS_OTHERS,
-          replayUnmasked: true,
           titleReplayMasked: named,
           bodyReplayMasked: named,
         }}

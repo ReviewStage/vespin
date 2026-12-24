@@ -30,6 +30,7 @@ import type { HttpClient } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "./slack-bot.js";
 import {
@@ -46,19 +47,8 @@ const SIGNING_SECRET = "signing-secret-fixture";
 const TEAM_ID = "T0001";
 
 const ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
+  ...noHostedEnvironment,
   providerKeyEncryptionKeys: Redacted.make(RING),
-  titleAnthropicApiKey: undefined,
-  voiceOpenAiApiKey: undefined,
-  suggestionsOpenAiApiKey: undefined,
-  previewApiKeys: {},
-  onPreview: false,
 };
 
 const ring = Result.getOrThrow(parseKeyRing(Redacted.make(RING)));

@@ -89,6 +89,7 @@ import {
   writeReceiptMiddleware,
 } from "../orpc/base.js";
 import type { ModelChoiceRefused } from "../providers/model-catalog.js";
+import { refreshLiveActivitiesAfterResponse } from "../push/live-activities.js";
 import { pushedManagerSlackApp } from "../slack/slack-manager-app-procedures.js";
 import { agentChoiceWritten, archivedAgent, changedAgent, hostedChange } from "./agent-change.js";
 import {
@@ -107,11 +108,7 @@ import { retryBoot } from "./coder-host/boot.js";
 import { ownsOf } from "./coder-host/manager-match.js";
 import { startManager } from "./coder-host/manager-start.js";
 import { harnessTakesMode } from "./coder-host/permission-mode.js";
-import {
-  agentPullRequestReach,
-  instancePublishedCache,
-  type PublishedReach,
-} from "./coder-host/published.js";
+import { agentPullRequestReach } from "./coder-host/published.js";
 import { productionSummaryModel, type SummaryModelOf } from "./coder-host/replay-summary.js";
 import { sandboxLetGo } from "./coder-host/runner-sessions.js";
 import { routedSessions } from "./coder-host/runtime-sessions.js";
@@ -152,7 +149,7 @@ import { listedPage } from "./workspace-agents.js";
 import { agentEnvironmentOf } from "./workspace-environment.js";
 import { defaultMachineChoices, runOnMacStanding } from "./workspace-tools.js";
 
-export interface AgentsProcedureSeams extends PublishedReach, SandboxDeleteReach {
+export interface AgentsProcedureSeams extends SandboxDeleteReach {
   resolveUserId: UserIdResolver;
   readonly sandbox: Layer.Layer<
     AgentSandbox,
@@ -344,6 +341,8 @@ const remindedThread = /* @__PURE__ */ Effect.fnUntraced(function* (
         ),
   );
 
+  yield* refreshLiveActivitiesAfterResponse([userId]);
+
   return { thread: root, remindAt: until, ...(txid === undefined ? undefined : { txid }) };
 });
 
@@ -416,7 +415,6 @@ interface AgentsProcedureDeps {
   readonly seams: AgentsProcedureSeams;
   readonly signedIn: ReturnType<typeof signedInAgents>;
   readonly writer: Effect.Effect<StoreWriter>;
-  readonly published: NonNullable<AgentsProcedureSeams["published"]>;
   readonly summaryModelOf: ReturnType<typeof summaryModelIn>;
 }
 
@@ -852,7 +850,7 @@ const changesProcedure = (deps: AgentsProcedureDeps) =>
   deps.signedIn.changes.effect(function* ({ input, context }) {
     const { userId, agent } = yield* reachedAgentById(context.userId, input.id);
     const number = yield* pullRequestNumberOf(input.number === undefined ? [] : [input.number]);
-    const pullRequest = yield* askedPullRequest(yield* deps.published, userId, agent, number);
+    const pullRequest = yield* askedPullRequest(userId, agent, number);
 
     return yield* agentChangesOf(userId, agent, pullRequest);
   });
@@ -1051,7 +1049,6 @@ export function agentsProcedures(
     seams,
     signedIn: signedInAgents(seams),
     writer: storeWriter({ tools: CODER_TOOL_SET }),
-    published: seams.published ?? instancePublishedCache(),
     summaryModelOf: summaryModelIn(seams),
   };
 

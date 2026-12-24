@@ -69,7 +69,7 @@ import {
 } from "@repo/ui";
 import { GLYPH, StarIcon, StarOffIcon } from "@repo/ui/icons";
 import type { ShownError } from "@repo/ui/reported-failure";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
 import { ACTION_RESULT_STATUS, type ActionResult, sameRepository } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
@@ -179,7 +179,7 @@ function ScriptEditor({
   const lines = useTypedCodeColoring(SCRIPT_LANGUAGE, value);
 
   return (
-    <ReplayMask>
+    <ReplayPrivate>
       <CodeEditor
         label={label}
         value={value}
@@ -194,7 +194,7 @@ function ScriptEditor({
         readOnly={!editable || busy}
         autoFocus={autoFocus}
       />
-    </ReplayMask>
+    </ReplayPrivate>
   );
 }
 
@@ -221,7 +221,7 @@ function LastRun({
       >
         Last ran <Time at={run.ranAt} look={TIME_LOOK.AGO} hint={false} />
         {" in "}
-        <ReplayMask>
+        <ReplayPrivate>
           <InlineRef
             look={INLINE_REF_LOOK.LINK}
             label={agent.name}
@@ -237,7 +237,7 @@ function LastRun({
                     )
             }
           />
-        </ReplayMask>
+        </ReplayPrivate>
         {`, exited ${run.exitCode}`}
       </Text>
     </OneLine>
@@ -267,7 +267,6 @@ function useScriptEdit(workspaceId: string, target: ScriptTarget, script: string
   );
 
   const removal = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
     removeAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_SANDBOX_SETUP_SAVE),
   );
@@ -421,7 +420,6 @@ function ScriptSectionEditor({
             verb: "Delete script",
             running: "Deleting",
             loss: CONFIRM_LOSS.IRREVERSIBLE,
-            replayUnmasked: true,
             titleReplayMasked: target.repository !== undefined,
           }}
         />
@@ -786,7 +784,6 @@ function RunActionRow({
   );
 
   const removal = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
     removeAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_SANDBOX_SETUP_SAVE),
   );
@@ -933,7 +930,7 @@ function RunActionRow({
             </SettingsRowMark>
           ),
           label: (
-            <ReplayMask>
+            <ReplayPrivate>
               <RenamableName
                 value={action === undefined ? label : (rename.asked ?? label)}
                 label="Run action name"
@@ -964,7 +961,7 @@ function RunActionRow({
                   <OneLine>{label}</OneLine>
                 )}
               </RenamableName>
-            </ReplayMask>
+            </ReplayPrivate>
           ),
           adornment:
             isDefault || availabilityBadge !== undefined ? (
@@ -975,9 +972,9 @@ function RunActionRow({
             ) : undefined,
           description:
             savedCommand === "" ? undefined : (
-              <ReplayMask>
+              <ReplayPrivate>
                 <CodePreview code={savedCommand} lines={previewLines} />
-              </ReplayMask>
+              </ReplayPrivate>
             ),
           controls: SETTINGS_ROW_CONTROLS.BESIDE,
           control: editing ? (
@@ -1017,7 +1014,6 @@ function RunActionRow({
             verb: "Delete run action",
             running: "Deleting",
             loss: CONFIRM_LOSS.IRREVERSIBLE,
-            replayUnmasked: true,
             titleReplayMasked: true,
           }}
         />

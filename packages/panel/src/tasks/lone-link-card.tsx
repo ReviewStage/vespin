@@ -94,6 +94,7 @@ function PullRequestRowCard({
             )
           }
           title={named}
+          titleReplayMasked
           meta={
             state === undefined && known?.lines === undefined ? undefined : (
               <span className={PUBLISHED_META_CLASS}>
@@ -153,6 +154,7 @@ function PageRowCard({
         <ListRow
           leading={glyph}
           title={name}
+          titleReplayMasked
           hint={{ Hint: RowHint, label: name }}
           onPress={(event) => {
             event.stopPropagation();

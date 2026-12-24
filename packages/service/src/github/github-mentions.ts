@@ -51,7 +51,9 @@ import { fencedWithin } from "../agents/fenced-text.js";
 import { agentLink } from "../agents/written-mentions.js";
 import { TURN_FAILURE } from "../core.js";
 import { HostedEnvironment } from "../environment.js";
+import { SERVER_TASK_SOURCE } from "../events/server-events.js";
 import { HOSTED_API_ERROR } from "../http/http.js";
+import { taskCreateReported } from "../tasks/task-create-relation.js";
 import { GitHubApp, type GitHubBearer } from "./github-app.js";
 import { GITHUB_WEBHOOK_EVENT } from "./github-webhook-event.js";
 
@@ -376,7 +378,8 @@ const mentionTaskOf = Effect.fnUntraced(function* (
   const id = calledId(userId, mentionKey(mention));
 
   if (Option.isSome(yield* readTask(userId, id))) return id;
-  yield* createTaskOnce(userId, {
+
+  const made = yield* createTaskOnce(userId, {
     id,
     organizationId,
     repository: mention.repository,
@@ -384,6 +387,10 @@ const mentionTaskOf = Effect.fnUntraced(function* (
     assigneeId: userId,
     text: "",
   });
+
+  if (Option.isSome(made)) {
+    yield* taskCreateReported(userId, organizationId, SERVER_TASK_SOURCE.GITHUB);
+  }
 
   return id;
 });

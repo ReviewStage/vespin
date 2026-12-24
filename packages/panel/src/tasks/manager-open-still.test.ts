@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { INBOX_SCOPE_KIND, TRANSCRIPT_KIND } from "@repo/features/agent-view";
 import {
   AGENT_BRIEF,
@@ -221,14 +222,42 @@ function assertStill(frames: readonly Frame[]): void {
   }
 }
 
-const PAINT_TURNS = 30;
+interface ReactScheduler {
+  readonly unstable_IdlePriority: number;
+  readonly unstable_scheduleCallback: (priority: number, callback: () => void) => void;
+}
+
+const reactDomPath = createRequire(import.meta.url).resolve("react-dom");
+
+const reactScheduler: ReactScheduler = createRequire(reactDomPath)("scheduler");
+
+function reactIdle(): Promise<void> {
+  return new Promise((idle) => {
+    reactScheduler.unstable_scheduleCallback(reactScheduler.unstable_IdlePriority, () => idle());
+  });
+}
+
+function nextFrame(): Promise<void> {
+  return new Promise((next) => {
+    requestAnimationFrame(() => next());
+  });
+}
+
+const PAINT_FRAMES = 3;
+
+const TURNS_A_FRAME = 10;
 
 async function asPainted(update: () => void): Promise<void> {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
   update();
 
-  for (let turn = 0; turn < PAINT_TURNS; turn += 1) {
-    await new Promise((next) => setTimeout(next));
+  for (let frame = 0; frame < PAINT_FRAMES; frame += 1) {
+    await nextFrame();
+
+    for (let turn = 0; turn < TURNS_A_FRAME; turn += 1) {
+      await new Promise((next) => setTimeout(next));
+      await reactIdle();
+    }
   }
 
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

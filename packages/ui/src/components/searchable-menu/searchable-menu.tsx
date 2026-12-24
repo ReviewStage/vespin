@@ -4,7 +4,7 @@ import { Predicate } from "effect";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { cssCustomProperties } from "../../css.js";
 import { ICON_SIZE } from "../../icons/icon-size.js";
-import { REPLAY_MASKED, ReplayWords } from "../../session-replay-marks.js";
+import { ReplayPrivate, ReplayWords } from "../../session-replay-marks.js";
 import {
   AnchoredPopover,
   POPOVER_BOUNDS,
@@ -28,7 +28,6 @@ import { useComboboxField } from "../combobox/use-combobox-field.js";
 import { GLYPH_INK, GlyphSlot } from "../glyph-slot/glyph-slot.js";
 import { LIST_DENSITY, List, ListRow } from "../list-row/list-row.js";
 import { MENU_ITEM_MARK, MenuItem } from "../menu/menu.js";
-import { MenuReplayUnmasked } from "../menu/menu-replay.js";
 import { inNarrowRoom, MenuSheetFrame, type SheetBack } from "../menu/menu-sheet.js";
 import { MENU_SURFACE_INSET, MenuSurface } from "../menu/menu-surface.js";
 import { useSubmenuAim } from "../menu/submenu-aim.js";
@@ -349,7 +348,7 @@ function optionGroups(
 ): ComboboxGroup[] {
   return sectionsOf(rows).map((section) => ({
     label: section.heading,
-    replayUnmasked: unmasked,
+    labelReplayMasked: !unmasked,
     options: section.rows.map(({ row, index }) => ({
       id: row.id,
       label: ledLabel(row, rowWords(row, unmasked, markedLabel(row, query))),
@@ -382,15 +381,9 @@ function optionGroups(
 }
 
 function rowWords(row: MenuRow, unmasked: boolean, words: React.ReactNode): React.ReactNode {
-  if (words === undefined || words === null || (!unmasked && row.replayMasked !== true)) {
-    return words;
-  }
+  if (words === undefined || words === null) return words;
 
-  return (
-    <ReplayWords unmasked={unmasked} masked={row.replayMasked}>
-      {words}
-    </ReplayWords>
-  );
+  return <ReplayWords masked={!unmasked || row.replayMasked}>{words}</ReplayWords>;
 }
 
 function submenuOptions(open: Submenu, unmasked: boolean): ComboboxOption[] {
@@ -423,7 +416,7 @@ function Head({ head, unmasked }: { head: MenuHead; unmasked: boolean }): React.
         />
       )}
       <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.LABEL}>
-        <ReplayWords unmasked={unmasked}>{head.words}</ReplayWords>
+        <ReplayWords masked={!unmasked}>{head.words}</ReplayWords>
       </Text>
     </div>
   );
@@ -439,7 +432,13 @@ function FootNote({ words }: { words: React.ReactNode }): React.JSX.Element {
   );
 }
 
-function LastLine({ line }: { line: MenuLastLine }): React.JSX.Element {
+function LastLine({
+  line,
+  unmasked,
+}: {
+  line: MenuLastLine;
+  unmasked: boolean;
+}): React.JSX.Element {
   return (
     <div className={LAST_LINE}>
       <div className={LAST_LINE_BODY}>
@@ -450,7 +449,7 @@ function LastLine({ line }: { line: MenuLastLine }): React.JSX.Element {
             </GlyphSlot>
           )}
           <Text as={TEXT_ELEMENT.P} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-            {line.masked === true ? <ReplayWords masked>{line.words}</ReplayWords> : line.words}
+            <ReplayWords masked={!unmasked || line.masked}>{line.words}</ReplayWords>
           </Text>
         </span>
         {line.end === undefined ? null : (
@@ -485,8 +484,8 @@ function PlacedRow({
     <RowHintOptions card={row.card}>
       <ListRow
         leading={row.faces ?? row.icon}
-        title={titleMasked === true ? <ReplayWords masked>{title}</ReplayWords> : title}
-        description={rowWords(row, false, description)}
+        title={titleMasked === true ? <ReplayPrivate>{title}</ReplayPrivate> : title}
+        description={rowWords(row, true, description)}
         meta={rowHint(row)}
         hint={row.card === undefined ? undefined : { Hint: RowHint, label: title }}
         disabled={disabled}
@@ -892,7 +891,7 @@ export function SearchableMenu(
         groups={[
           {
             label: shown.heading,
-            replayUnmasked: unmasked,
+            labelReplayMasked: !unmasked,
             options: submenuOptions(shown, unmasked),
           },
         ]}
@@ -902,7 +901,7 @@ export function SearchableMenu(
         steer={sheet ? keys : undefined}
       />
       {shown.note === undefined ? null : (
-        <FootNote words={<ReplayWords unmasked={unmasked}>{shown.note}</ReplayWords>} />
+        <FootNote words={<ReplayWords masked={!unmasked}>{shown.note}</ReplayWords>} />
       )}
     </>
   );
@@ -974,12 +973,10 @@ export function SearchableMenu(
           <MenuItem
             action={{
               label: row.label,
+              replayMasked: !unmasked,
               ...(row.icon === undefined ? undefined : { icon: row.icon }),
               tag: row.tag,
-              hint:
-                row.detail === undefined ? undefined : (
-                  <ReplayWords unmasked={unmasked}>{row.detail}</ReplayWords>
-                ),
+              hint: row.detail === undefined ? undefined : row.detail,
               onSelect: () => pressFoot(row, index),
               disabled: row.disabled !== undefined,
               checked: row.toggle?.on,
@@ -1016,8 +1013,8 @@ export function SearchableMenu(
 
   const footRows = (
     <>
-      <MenuReplayUnmasked value={unmasked}>{pinnedRows}</MenuReplayUnmasked>
-      {props.lastLine === undefined ? null : <LastLine line={props.lastLine} />}
+      {pinnedRows}
+      {props.lastLine === undefined ? null : <LastLine line={props.lastLine} unmasked={unmasked} />}
     </>
   );
 
@@ -1057,7 +1054,6 @@ export function SearchableMenu(
       inset={MENU_SURFACE_INSET.NONE}
       role="dialog"
       aria-label={props.label}
-      {...REPLAY_MASKED}
       leaving={leaving}
       onKeyDown={onKey}
       onMouseMove={hoverOff}

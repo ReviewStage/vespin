@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ReplayMask, ReplayUnmask } from "../../session-replay-marks.js";
+import { ReplayPrivate } from "../../session-replay-marks.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 
 export interface PortTableColumn {
@@ -22,11 +22,7 @@ export function PortTable({
   children?: ReactNode;
 }): React.JSX.Element {
   if (empty !== undefined) {
-    return (
-      <ReplayUnmask>
-        <p className="ui-port-table-note">{empty}</p>
-      </ReplayUnmask>
-    );
+    return <p className="ui-port-table-note">{empty}</p>;
   }
 
   return (
@@ -38,12 +34,10 @@ export function PortTable({
           </th>
           {columns.map((column) => (
             <th key={column.key} scope="col" className="ui-port-table-head">
-              <ReplayUnmask>
-                <span className="ui-port-table-head-icon" aria-hidden="true">
-                  {column.icon}
-                </span>
-                {column.label}
-              </ReplayUnmask>
+              <span className="ui-port-table-head-icon" aria-hidden="true">
+                {column.icon}
+              </span>
+              {column.label}
             </th>
           ))}
         </tr>
@@ -65,13 +59,12 @@ export function PortTableRow({
   return (
     <tr className="ui-port-table-row">
       <th scope="row" className="ui-port-table-port">
-        <ReplayUnmask>
-          <span className="ui-port-table-number">{port}</span>
-        </ReplayUnmask>
+        <span className="ui-port-table-number">{port}</span>
+
         {detail === undefined ? null : (
-          <ReplayMask>
+          <ReplayPrivate>
             <span className="ui-port-table-detail">{detail}</span>
-          </ReplayMask>
+          </ReplayPrivate>
         )}
       </th>
       {children}
@@ -88,12 +81,10 @@ export function PortTableCell({
 }): React.JSX.Element {
   return (
     <td className="ui-port-table-cell">
-      <ReplayUnmask>
-        <span className="ui-port-table-act">
-          {children}
-          <span className="ui-port-table-stop">{stop}</span>
-        </span>
-      </ReplayUnmask>
+      <span className="ui-port-table-act">
+        {children}
+        <span className="ui-port-table-stop">{stop}</span>
+      </span>
     </td>
   );
 }

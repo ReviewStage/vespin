@@ -41,7 +41,7 @@ import {
   useConfirmDialog,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
@@ -90,7 +90,6 @@ function rejected(reason: string): ActionResult {
 }
 
 const SKILL_NAMED_IN_REPLAY = {
-  replayUnmasked: true,
   titleReplayMasked: true,
   bodyReplayMasked: true,
 } as const;
@@ -153,11 +152,7 @@ function SkillRowView({
     },
   );
 
-  const removal = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
-    removalAct,
-    confirmFailure(FAILURE_SURFACE.SKILL_REMOVE),
-  );
+  const removal = useConfirmDialog(removalAct, confirmFailure(FAILURE_SURFACE.SKILL_REMOVE));
 
   const press = {
     [SKILL_ACTION.VIEW]: () => setViewing(true),
@@ -191,13 +186,13 @@ function SkillRowView({
                   <SkillMark />
                 </SettingsRowMark>
               ),
-              label: <ReplayMask>{skill.name}</ReplayMask>,
+              label: <ReplayPrivate>{skill.name}</ReplayPrivate>,
               description: (
                 <>
-                  <ReplayMask>{skill.description}</ReplayMask>
+                  <ReplayPrivate>{skill.description}</ReplayPrivate>
                   {row.line === undefined ? null : (
                     <SettingsRowStateLine block>
-                      <ReplayMask>{row.line}</ReplayMask>
+                      <ReplayPrivate>{row.line}</ReplayPrivate>
                     </SettingsRowStateLine>
                   )}
                 </>
@@ -248,10 +243,10 @@ function PendingSkillRowView({ row }: { row: SkillRow }): React.JSX.Element {
             <SkillMark />
           </SettingsRowMark>
         ),
-        label: <ReplayMask>{skill.name}</ReplayMask>,
+        label: <ReplayPrivate>{skill.name}</ReplayPrivate>,
         description: (
           <>
-            <ReplayMask>{skill.description}</ReplayMask>
+            <ReplayPrivate>{skill.description}</ReplayPrivate>
             <SettingsRowStateLine block>{PENDING_SKILL_LINE}</SettingsRowStateLine>
           </>
         ),

@@ -272,7 +272,6 @@ import {
 } from "../agents/coder-host/description-edit.js";
 import { chatOfLine } from "../agents/coder-host/manager-chat-line.js";
 import { CREATE_MANAGER_TOOL, runCreateManager } from "../agents/coder-host/manager-create.js";
-import { instancePublishedCache } from "../agents/coder-host/published.js";
 import { changedAgentQueue } from "../agents/coder-host/queue-change.js";
 import { productionSummaryModel } from "../agents/coder-host/replay-summary.js";
 import { sessionsRouter } from "../agents/coder-host/runtime-sessions.js";
@@ -4008,8 +4007,6 @@ const START_THREAD_TOOL = memberMcpTool({
     Effect.flatMap(AdmittedMember, (member) => startThreadAsMember(member.userId, asked)),
 });
 
-const KEPT_PUBLISHED = instancePublishedCache();
-
 const AGENT_PULL_REQUEST_ACTION_REFUSAL = {
   SIGN_IN:
     "Not made: sign in with GitHub to make this change as the member. They hold no GitHub " +
@@ -4086,7 +4083,6 @@ const AGENT_PULL_REQUEST_ACTION_TOOL = memberMcpTool({
             if (Option.isNone(found)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
 
             return yield* agentPullRequestAction(
-              KEPT_PUBLISHED,
               callerUserId(call.caller),
               found.value.agent,
               number,
@@ -4204,8 +4200,7 @@ const READ_PULL_REQUEST_TOOL = memberMcpTool({
     pullRequestAsMember(
       { workspace, agentId, repository, number },
       {
-        agent: (userId, agent, other) =>
-          runReadAgentPullRequest(KEPT_PUBLISHED, userId, agent, other, asked),
+        agent: (userId, agent, other) => runReadAgentPullRequest(userId, agent, other, asked),
         repository: (userId, workspaceId, named) =>
           runReadPullRequest(userId, workspaceId, named, asked),
       },
@@ -4227,8 +4222,7 @@ const MARK_PULL_REQUEST_FILES_VIEWED_TOOL = memberMcpTool({
     pullRequestAsMember(
       { workspace, agentId, repository, number },
       {
-        agent: (userId, agent, other) =>
-          runMarkAgentFilesViewed(KEPT_PUBLISHED, userId, agent, other, asked),
+        agent: (userId, agent, other) => runMarkAgentFilesViewed(userId, agent, other, asked),
         repository: (userId, workspaceId, named) =>
           runMarkFilesViewed(userId, workspaceId, named, asked),
       },
@@ -4379,7 +4373,7 @@ const READ_PULL_REQUEST_CHAPTERS_TOOL = memberMcpTool({
   run: (asked) =>
     chaptersAsMember(asked, {
       generates: false,
-      agent: (userId, agent, number) => agentChaptersRead(KEPT_PUBLISHED, userId, agent, number),
+      agent: (userId, agent, number) => agentChaptersRead(userId, agent, number),
       repository: repositoryChaptersRead,
     }),
 });
@@ -4415,7 +4409,7 @@ const GENERATE_PULL_REQUEST_CHAPTERS_TOOL = memberMcpTool({
             : Option.some(agentToolRejected(chaptersProviderRefusal(saved.success)));
         }),
       agent: (userId, agent, number) =>
-        agentChaptersGenerate({}, KEPT_PUBLISHED, userId, agent, String(number), provider),
+        agentChaptersGenerate({}, userId, agent, String(number), provider),
       repository: (userId, query) => repositoryChaptersGenerate({}, userId, query, provider),
     }),
 });

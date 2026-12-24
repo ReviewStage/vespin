@@ -53,7 +53,6 @@ const WORDS = [
   "Folder",
   "private-token",
   "acme/launch-plans",
-  "thread-9b1c",
   "budget-2027.pdf",
   "workspace-71a2",
   "workspace-8c4d",
@@ -61,6 +60,8 @@ const WORDS = [
   "task-5a6b",
   "launch-review",
   "thread-04aa",
+  "thread-9b1c",
+  "message-2d7e",
   "standup-notes",
   "c25hcHNob3Q",
 ];
@@ -79,24 +80,25 @@ function drawPage(): void {
     <!-- standup-notes -->
     <main>
       <h1>Settings</h1>
-      <p class="replay-private">Quarterly roadmap</p>
+      <p class="ph-mask">Quarterly roadmap</p>
       <a href="https://example.test/invite?token=private-token">Open the invite</a>
       <svg><use href="#file-icon-ts" /></svg>
       <p title="feature-branch" aria-label="Folder">Branch</p>
       <button type="button">Archive</button>
       <input value="typed-secret" placeholder="Filter branches" />
-      <span class="replay-private"><input placeholder="Folder" /></span>
+      <span class="ph-mask"><input placeholder="Folder" /></span>
       <div contenteditable="true" role="textbox" aria-placeholder="Delete">
         <p>typed-secret <span contenteditable="false" data-chip="skill"><span class="skill-chip">/feature-branch</span></span></p>
       </div>
       <ul>
         <li class="sidebar-repository">
-          <span id="thread-9b1c" data-thread="thread-9b1c">Sidebar</span>
-          <label for="thread-9b1c" aria-describedby="thread-9b1c">Name</label>
+          <span data-thread="thread-9b1c" data-message-id="message-2d7e">Sidebar</span>
+          <span class="ph-mask" id="thread-9b1c">Thread</span>
+          <label class="ph-mask" for="thread-9b1c" aria-describedby="thread-9b1c">Name</label>
         </li>
       </ul>
       <svg>
-        <rect name="thread-9b1c" width="8" height="8" />
+        <rect class="ph-mask" name="thread-9b1c" width="8" height="8" />
         <a xlink:href="https://example.test/ticket?token=private-token"><text>Ticket</text></a>
       </svg>
       <data value="thread-9b1c">Value</data>

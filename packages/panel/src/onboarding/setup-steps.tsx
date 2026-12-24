@@ -16,12 +16,13 @@ import {
   type SetupAudience,
   type SetupGate,
   type SetupPlace,
+  type SetupSurface,
   setupAtOf,
   setupGate,
   setupInvitedOf,
   setupPlaceFrom,
   setupPlaceOf,
-  setupPlaceStored,
+  setupPlacesJson,
   setupStepsOn,
 } from "@repo/settings";
 import {
@@ -35,7 +36,7 @@ import {
   ProductMark,
   useConfirmDialog,
 } from "@repo/ui";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -69,6 +70,8 @@ const SETUP_FINISHED = keptKey(
   Schema.fromJsonString(Schema.Array(Schema.String)),
 );
 
+const SETUP_PLACES = keptKey("app.setupPlace", setupPlacesJson);
+
 const TEAM_DELETE_WORDS = {
   TITLE: (name: string) => `Delete ${name}?`,
   BODY: `You chose Just me. Others joined it, so deleting it deletes it for them too. ${IRREVERSIBLE_WORDS}`,
@@ -97,8 +100,10 @@ export function useSetupGate(
   finishedHere: boolean,
 ): SetupGate {
   const [finishedOnDevice] = useKept(SETUP_FINISHED, []);
+  const [placesOnDevice] = useKept(SETUP_PLACES, {});
   const [startedHere, setStartedHere] = useState<string>();
   const settings = useAppStateSlice(selectAppSettingsView);
+  const localPlace = accountId === undefined ? undefined : placesOnDevice[accountId];
 
   const workspacesFailed = useAppStateSlice(selectWorkspacesFailed) === true;
 
@@ -135,7 +140,9 @@ export function useSetupGate(
     accountRead: settings?.accountRead === true,
     started:
       accountId !== undefined &&
-      (startedHere === accountId || setupPlaceFrom(settings?.setupPlace) !== undefined),
+      (startedHere === accountId ||
+        localPlace !== undefined ||
+        setupPlaceFrom(settings?.setupPlace) !== undefined),
     invited: setupInvitedOf(tasks.newTask.workspaces, workspacesFailed),
     agent,
   });
@@ -150,11 +157,7 @@ export function useSetupGate(
 export function SetupSteps(props: SetupStepsProps): React.JSX.Element {
   useHoldExpiredServerToasts();
 
-  return (
-    <ReplayUnmask>
-      <SetupStep {...props} />
-    </ReplayUnmask>
-  );
+  return <SetupStep {...props} />;
 }
 
 interface SetupStepsProps {
@@ -164,8 +167,7 @@ interface SetupStepsProps {
 }
 
 function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.Element {
-  const placing = useMutation(actMutation(ACT_KIND.SETTING_UPDATE));
-  const { mutate: updateSetting } = placing;
+  const { mutate: updateSetting } = useMutation(actMutation(ACT_KIND.SETTING_UPDATE));
   const { mutateAsync: signOut } = useMutation(actMutation(ACT_KIND.ACCOUNT_SIGN_OUT));
 
   const { mutate: deleteWorkspace } = useMutation({
@@ -178,43 +180,25 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   );
 
   const [, , keepFinished] = useKept(SETUP_FINISHED, []);
+  const [placesOnDevice, , changePlaces] = useKept(SETUP_PLACES, {});
   const stored = useAppStateSlice(selectAppSettingsView)?.setupPlace;
-
-  const asked =
-    placing.isPending && placing.variables.field === APP_SETTING_SCHEMA.setupPlace.field
-      ? setupPlaceFrom(placing.variables.value)
-      : undefined;
-
-  const kept = asked ?? setupPlaceFrom(stored);
+  const kept = placesOnDevice[accountId] ?? setupPlaceFrom(stored);
   const { workspaces } = tasks.newTask;
   const place = setupPlaceOf(kept, workspaces);
   const joinedTeam = joinedTeamOf(workspaces);
   const { audience, team } = place;
   const personal = workspaces.find((workspace) => workspace.personal === true)?.id;
-  const written = useRef<SetupPlace | undefined>(undefined);
-  const placeOut = asked !== undefined;
 
-  useEffect(() => {
-    if (!placeOut) written.current = setupPlaceFrom(stored);
-  }, [stored, placeOut]);
+  const move = useCallback(
+    (change: Partial<SetupPlace>) => {
+      changePlaces((places) => {
+        const current = setupPlaceOf(places[accountId] ?? setupPlaceFrom(stored), workspaces);
 
-  const keep = useCallback(
-    (next: SetupPlace) => {
-      written.current = next;
-      updateSetting({ field: APP_SETTING_SCHEMA.setupPlace.field, value: setupPlaceStored(next) });
+        return { ...places, [accountId]: { ...current, ...change } };
+      });
     },
-    [updateSetting],
+    [accountId, changePlaces, stored, workspaces],
   );
-
-  const move = (change: Partial<SetupPlace>) =>
-    keep({ ...setupPlaceOf(written.current ?? place, workspaces), ...change });
-
-  const setAudience = (chosen: SetupAudience) => {
-    move({ audience: chosen });
-    const listed = chosen === SETUP_AUDIENCE.TEAM ? team : personal;
-
-    if (team !== undefined && listed !== undefined) tasks.onChooseWorkspace(listed);
-  };
 
   const setAt = (step: number) => move({ at: step });
   const [agent, setAgent] = useState(false);
@@ -266,9 +250,9 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   });
 
   const teamDelete = useConfirmDialog(
-    { subject: leftTeam !== undefined, surfaceOpen: last },
     teamDeleteAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_DELETE),
+    { subject: leftTeam !== undefined, surfaceOpen: last },
   );
 
   const finishing = useRef(false);
@@ -290,7 +274,10 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   function finishNow(): void {
     leave(finishing.current);
     updateSetting({ field: APP_SETTING_SCHEMA.setupFinished.field, value: true });
-    keepFinished((finished) => [...finished, accountId]);
+    keepFinished((finished) =>
+      finished.includes(accountId) ? finished : [...finished, accountId],
+    );
+    changePlaces(({ [accountId]: _done, ...rest }) => rest);
 
     if (audience === SETUP_AUDIENCE.INVITED && joinedTeam !== undefined) {
       tasks.onChooseWorkspace(joinedTeam.id);
@@ -356,21 +343,24 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
 
   if (step === SETUP_STEP.WELCOME) {
     return (
-      <AuthPage
-        mark={<ProductMark />}
+      <WelcomeStep
+        key={accountId}
+        audience={audience}
+        at={at}
+        surface={surface}
         exit={exit}
-        title={`Welcome to ${PRODUCT_NAME}`}
-        foot={foot(true)}
-      >
-        <ChoiceList
-          legend={SETUP_WORDS.AUDIENCE}
-          options={SETUP_AUDIENCE_CHOICES}
-          value={[audience]}
-          onChange={([chosen]) => {
-            if (chosen !== undefined) setAudience(chosen);
-          }}
-        />
-      </AuthPage>
+        onBack={back}
+        onContinue={(chosen) => {
+          const listed = chosen === SETUP_AUDIENCE.TEAM ? team : personal;
+
+          if (team !== undefined && listed !== undefined) tasks.onChooseWorkspace(listed);
+          countSetupStepLeft(
+            { step, audience: chosen },
+            { skipped: false, keys: keys.data, github: reachedNow.current },
+          );
+          move({ audience: chosen, at: at + 1 });
+        }}
+      />
     );
   }
 
@@ -383,9 +373,9 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
           joinedTeam === undefined ? (
             <ProductMark />
           ) : (
-            <ReplayMask>
+            <ReplayPrivate>
               <WorkspaceTile workspace={joinedTeam} size={TILE_SIZE.PAGE} />
-            </ReplayMask>
+            </ReplayPrivate>
           )
         }
         exit={exit}
@@ -395,7 +385,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
           ) : (
             <>
               {JOINING_WORDS.TITLE}
-              <ReplayMask>{joinedTeam.name}</ReplayMask>
+              <ReplayPrivate>{joinedTeam.name}</ReplayPrivate>
             </>
           )
         }
@@ -403,7 +393,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
           inviter === undefined ? undefined : (
             <>
               {JOINING_WORDS.INVITED_BY}
-              <ReplayMask>{inviter}</ReplayMask>
+              <ReplayPrivate>{inviter}</ReplayPrivate>
             </>
           )
         }
@@ -552,7 +542,6 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
           verb: TEAM_DELETE_WORDS.VERB,
           running: TEAM_DELETE_WORDS.RUNNING,
           loss: CONFIRM_LOSS.IRREVERSIBLE,
-          replayUnmasked: true,
           titleReplayMasked: true,
         }}
       >
@@ -566,5 +555,51 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
         />
       </ConfirmDialog>
     </>
+  );
+}
+
+interface WelcomeStepProps {
+  readonly audience: SetupAudience;
+  readonly at: number;
+  readonly surface: SetupSurface;
+  readonly exit: { readonly label: string; readonly onPress: () => void };
+  readonly onBack: (() => void) | undefined;
+  readonly onContinue: (chosen: SetupAudience) => void;
+}
+
+function WelcomeStep({
+  audience,
+  at,
+  surface,
+  exit,
+  onBack,
+  onContinue,
+}: WelcomeStepProps): React.JSX.Element {
+  const [picked, setPicked] = useState<SetupAudience>(audience);
+  const total = setupStepsOn(picked, surface).length;
+
+  return (
+    <AuthPage
+      mark={<ProductMark />}
+      exit={exit}
+      title={`Welcome to ${PRODUCT_NAME}`}
+      foot={
+        <AuthStepFoot
+          at={at + 1}
+          total={total}
+          onBack={onBack}
+          next={{ label: "Continue", onPress: () => onContinue(picked) }}
+        />
+      }
+    >
+      <ChoiceList
+        legend={SETUP_WORDS.AUDIENCE}
+        options={SETUP_AUDIENCE_CHOICES}
+        value={[picked]}
+        onChange={([chosen]) => {
+          if (chosen !== undefined) setPicked(chosen);
+        }}
+      />
+    </AuthPage>
   );
 }

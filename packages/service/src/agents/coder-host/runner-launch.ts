@@ -21,7 +21,7 @@ import {
   queueRunnerLine,
   withdrawRunnerLine,
 } from "@repo/database/models/runner-line-store";
-import { readAccountNames } from "@repo/database/models/workspace-store";
+import { readAccountName } from "@repo/database/models/workspace-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import {
   AGENT_PERMISSION_MODE,
@@ -116,8 +116,8 @@ function resolvedInstructionsOf(agent: Agent) {
     agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF &&
     agent.instructions === null
   ) {
-    return readAccountNames([agent.userId]).pipe(
-      Effect.map((names) => resolvedManagerInstructions(agent, names.get(agent.userId))),
+    return readAccountName(agent.userId).pipe(
+      Effect.map((name) => resolvedManagerInstructions(agent, name)),
       Effect.tapError(logStoreFailure),
       Effect.orElseSucceed(() => resolvedManagerInstructions(agent)),
     );

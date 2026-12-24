@@ -12,10 +12,7 @@ import { causeKind, failureKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { send } from "@vercel/queue";
 import {
-  Cause,
   Clock,
-  Config,
-  ConfigProvider,
   Context,
   Data,
   Duration,
@@ -29,11 +26,12 @@ import {
 } from "effect";
 import type { HttpClient } from "effect/http";
 import { harnessOf } from "../agents/coder-host/native-runtime.js";
-import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import type { HostedEnvironment } from "../environment.js";
 import { recordServerEventIn, SERVER_EVENT, voiceCallDurationOf } from "../events/server-events.js";
 import type { GitHubApp } from "../github/github-app.js";
 import { logStoreFailure } from "../http/store-failure.js";
+import { deliveredInProcess } from "../queues/in-process-delivery.js";
+import { publishesToVercel } from "../queues/publishes-to-vercel.js";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
 import { closedSeconds, LIVE_SIDEBAND_EVENT, LiveSidebands, sessionGone } from "./live-sideband.js";
 import { VOICE_CALL_LEASE, VOICE_CALL_LIMIT } from "./voice-call-bounds.js";
@@ -372,63 +370,27 @@ const vercelPublish = (lease: VoiceCallLeaseMessage) =>
     ),
   );
 
-const deliveredInProcess = (message: VoiceCallLeaseMessage) =>
-  Effect.gen(function* () {
-    const until =
-      (yield* Clock.currentTimeMillis) + Duration.toMillis(VOICE_CALL_LEASE.LET_GO_AFTER);
-
-    let delivery = 1;
-
-    while (true) {
-      const failed = yield* consumeVoiceCallLease({ ...message, delivery }).pipe(
-        Effect.as(false),
-        Effect.catchCause((cause) =>
-          Cause.hasInterruptsOnly(cause)
-            ? Effect.failCause(cause)
-            : Effect.as(
-                Effect.logWarning(
-                  `a voice call's lease will be delivered again: ${causeKind(cause)}`,
-                ),
-                true,
-              ),
-        ),
-      );
-
-      if (!failed) return;
-      yield* Effect.sleep(VOICE_CALL_LEASE.FAILED_AGAIN);
-      delivery += 1;
-
-      if ((yield* Clock.currentTimeMillis) >= until) return;
-    }
-  });
-
 function inProcessPublish(
   message: VoiceCallLeaseMessage,
 ): Effect.Effect<void, never, VoiceCallLeaseServices> {
-  return Effect.gen(function* () {
-    const services = yield* Effect.context<VoiceCallLeaseServices>();
-    yield* Effect.forkDetach(deliveredInProcess(message).pipe(Effect.provideContext(services)));
-  });
+  return Effect.flatMap(Clock.currentTimeMillis, (now) =>
+    deliveredInProcess({
+      consume: (delivery) => consumeVoiceCallLease({ ...message, delivery }),
+      delay: Duration.zero,
+      until: now + Duration.toMillis(VOICE_CALL_LEASE.LET_GO_AFTER),
+      again: VOICE_CALL_LEASE.FAILED_AGAIN,
+      label: "a voice call's lease",
+    }),
+  );
 }
 
 export const voiceCallLeasesFromEnvironment = Layer.effect(
   VoiceCallLeases,
   Effect.map(
-    Config.option(Config.String(AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT)),
-    (deployment): VoiceCallLeasesService => ({
-      publish: Option.exists(
-        deployment,
-        (named) =>
-          named === DEPLOYMENT_ENVIRONMENT.PRODUCTION || named === DEPLOYMENT_ENVIRONMENT.PREVIEW,
-      )
-        ? vercelPublish
-        : inProcessPublish,
+    publishesToVercel,
+    (toVercel): VoiceCallLeasesService => ({
+      publish: toVercel ? vercelPublish : inProcessPublish,
     }),
-  ).pipe(
-    Effect.provideServiceEffect(
-      ConfigProvider.ConfigProvider,
-      Effect.sync(() => ConfigProvider.fromEnv()),
-    ),
   ),
 );
 

@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [inbox]
 env:
   SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---

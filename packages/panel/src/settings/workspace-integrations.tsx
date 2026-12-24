@@ -34,7 +34,7 @@ import {
   useConfirmDialog,
 } from "@repo/ui";
 import { ExternalLinkIcon } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
@@ -329,7 +329,6 @@ function SlackDisconnect({ workspace }: { workspace: Workspace }): React.JSX.Ele
   );
 
   const disconnect = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
     disconnectAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_SLACK_BOT_DISCONNECT),
   );
@@ -349,7 +348,6 @@ function SlackDisconnect({ workspace }: { workspace: Workspace }): React.JSX.Ele
         confirm={disconnect}
         question={{
           title: `Disconnect the Slack bot from ${workspace.name}?`,
-          replayUnmasked: true,
           titleReplayMasked: true,
           body: `${PRODUCT_NAME} stops messaging this workspace's members in Slack. The bot stays installed in Slack until a Slack admin removes it.`,
           verb: "Disconnect Slack bot",
@@ -471,7 +469,6 @@ function SentryDisconnect({
   );
 
   const disconnect = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
     disconnectAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_SENTRY_DISCONNECT),
   );
@@ -491,7 +488,6 @@ function SentryDisconnect({
         confirm={disconnect}
         question={{
           title: `Disconnect Sentry from ${workspace.name}?`,
-          replayUnmasked: true,
           titleReplayMasked: true,
           body: `Its alerts and new issues stop triggering this workspace's automations. Uninstall ${PRODUCT_NAME} in Sentry's settings to remove it there too.`,
           verb: "Disconnect Sentry",
@@ -530,7 +526,7 @@ function SentryPage({
             installation.account === undefined ? (
               INTEGRATION_NAME[INTEGRATION_PROVIDER.SENTRY]
             ) : (
-              <ReplayMask>{installation.account}</ReplayMask>
+              <ReplayPrivate>{installation.account}</ReplayPrivate>
             )
           }
         >
@@ -619,7 +615,6 @@ function LinearDisconnect({
   );
 
   const disconnect = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
     disconnectAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_LINEAR_DISCONNECT),
   );
@@ -639,7 +634,6 @@ function LinearDisconnect({
         confirm={disconnect}
         question={{
           title: `Disconnect Linear from ${workspace.name}?`,
-          replayUnmasked: true,
           titleReplayMasked: true,
           body: `Its issues and comments stop triggering this workspace's automations. Uninstall ${PRODUCT_NAME} in Linear's settings to remove it there too.`,
           verb: "Disconnect Linear",
@@ -678,7 +672,7 @@ function LinearPage({
             organization.name === undefined ? (
               INTEGRATION_NAME[INTEGRATION_PROVIDER.LINEAR]
             ) : (
-              <ReplayMask>{organization.name}</ReplayMask>
+              <ReplayPrivate>{organization.name}</ReplayPrivate>
             )
           }
           description="Its issues and comments start this workspace's automations"

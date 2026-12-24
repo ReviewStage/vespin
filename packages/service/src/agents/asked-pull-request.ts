@@ -3,7 +3,7 @@ import { agentAtWork } from "@repo/features/agent-status";
 import type { AgentAuthor, AgentPullRequest } from "@repo/features/agent-wire";
 import { githubPullRequestNumberSchema } from "@repo/features/github-repositories-wire";
 import { readEither } from "@repo/wire/effect";
-import { Cache, Effect, Result } from "effect";
+import { Effect, Result } from "effect";
 import { unparsedWire } from "../core.js";
 import type { GitHubWorkspaceReadFailure } from "../github/github-app.js";
 import { githubReadOrRefusal } from "../github/github-refusal.js";
@@ -13,11 +13,7 @@ import {
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
-import {
-  agentPullRequestOfNumber,
-  type PublishedCache,
-  PublishedKey,
-} from "./coder-host/published.js";
+import { agentPullRequestOfNumber, lookupPublished } from "./coder-host/published.js";
 import { statusOf } from "./coder-host/stop.js";
 
 export interface PullRequestSubject {
@@ -44,21 +40,11 @@ export function githubReadRefusal<A, R>(
   );
 }
 
-const keptPublished = /* @__PURE__ */ Effect.fnUntraced(function* (
-  published: PublishedCache,
-  userId: string,
-  agent: Agent,
-) {
+const keptPublished = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string, agent: Agent) {
   const status = yield* statusOf(agent);
   const ended = !agentAtWork(status);
 
-  return yield* Cache.get(published, new PublishedKey({ userId, agentId: agent.id, ended })).pipe(
-    Effect.catchTag(
-      "NoSuchAgent",
-      () => Effect.fail(HOSTED_REFUSAL.NOT_FOUND),
-      (failure) => githubReadRefusal(Effect.fail(failure)),
-    ),
-  );
+  return yield* lookupPublished(userId, agent, ended).pipe(githubReadRefusal);
 });
 
 export const pullRequestNumberOf = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -79,34 +65,20 @@ export const pullRequestNumberOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 export const askedPublished = /* @__PURE__ */ Effect.fnUntraced(function* (
-  published: PublishedCache,
   userId: string,
   agent: Agent,
   number: number | undefined,
 ) {
-  if (number === undefined) return yield* keptPublished(published, userId, agent);
+  if (number === undefined) return yield* keptPublished(userId, agent);
 
   return yield* agentPullRequestOfNumber(userId, agent, number).pipe(githubReadRefusal);
 });
 
-export const askedPullRequest = (
-  published: PublishedCache,
-  userId: string,
-  agent: Agent,
-  number: number | undefined,
-) =>
+export const askedPullRequest = (userId: string, agent: Agent, number: number | undefined) =>
   Effect.map(
-    askedPublished(published, userId, agent, number),
+    askedPublished(userId, agent, number),
     (answer): AgentPullRequest | null => answer.pullRequest,
   );
 
-export const forgetPublished = (published: PublishedCache, userId: string, agentId: string) =>
-  Effect.flatMap(Cache.keys(published), (keys) =>
-    Effect.forEach(
-      [...keys].filter((key) => key.agentId === agentId),
-      (key) => Cache.invalidate(published, key),
-      { discard: true },
-    ),
-  ).pipe(
-    Effect.andThen(forgetAgentPublishedRead(userId, agentId).pipe(Effect.catch(logStoreFailure))),
-  );
+export const forgetPublished = (userId: string, agentId: string) =>
+  forgetAgentPublishedRead(userId, agentId).pipe(Effect.catch(logStoreFailure));

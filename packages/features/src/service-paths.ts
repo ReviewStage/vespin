@@ -175,6 +175,7 @@ export const HOSTED_SERVICE_PATH = {
   GITHUB_TOKEN_REPOSITORIES: "/api/github/token-repositories",
   GITHUB_TOKEN_REPOSITORIES_SET: "/api/github/token-repositories/set",
   GITHUB_APP_REPOSITORIES: "/api/github/app-repositories",
+  GITHUB_APP_REPOSITORIES_SET: "/api/github/app-repositories/set",
   GITHUB_CONNECTION: "/api/github/connection",
   GITHUB_DISCONNECT: "/api/github/disconnect",
   WORKSPACES: "/api/workspaces",
@@ -211,6 +212,7 @@ export const HOSTED_SERVICE_PATH = {
   WORKSPACE_SLACK_BOT_NOTIFICATIONS: "/api/workspaces/slack-bot/notifications",
   WORKSPACE_SLACK_BOT_REPOSITORY: "/api/workspaces/slack-bot/repository",
   WORKSPACE_SLACK_BOT_CHANNEL: "/api/workspaces/slack-bot/channel",
+  WORKSPACE_SLACK_BOT_CHANNELS: "/api/workspaces/slack-bot/channels",
   SLACK_CONFIG_TOKEN: "/api/workspaces/slack-config-token",
   SLACK_CONFIG_TOKEN_REMOVE: "/api/workspaces/slack-config-token/remove",
   SLACK_MEMBER_TOKEN: "/api/workspaces/slack-member-token",
@@ -235,6 +237,7 @@ export const HOSTED_SERVICE_PATH = {
   WORKSPACES_LEAVE: "/api/workspaces/leave",
   WORKSPACES_DELETE: "/api/workspaces/delete",
   WORKSPACES_INVITATIONS: "/api/workspaces/invitations",
+  WORKSPACES_INVITATIONS_BATCH: "/api/workspaces/invitations/batch",
   WORKSPACES_INVITATIONS_CANCEL: "/api/workspaces/invitations/cancel",
   WORKSPACES_INVITATION_OFFER: "/api/workspaces/invitations/offer",
 } as const;

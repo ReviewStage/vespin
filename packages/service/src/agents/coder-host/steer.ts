@@ -16,7 +16,7 @@ import {
   type AgentLatestTurn,
   type AgentStoreEffect,
   dispatchMentioningServers,
-  latestTurnsOfReached,
+  latestTurnOfReached,
   RUNNING_TURN_STATUSES,
   readAgent,
   readAgentOfConversation,
@@ -39,7 +39,7 @@ import { withdrawRunnerLine } from "@repo/database/models/runner-line-store";
 import { readTaskDescription } from "@repo/database/models/task-store";
 import { turnStarted } from "@repo/database/models/turn-standing";
 import type { AwaitingRunner, WaitedTurn } from "@repo/database/models/turn-state";
-import { readAccountNames } from "@repo/database/models/workspace-store";
+import { readAccountName } from "@repo/database/models/workspace-store";
 import {
   type AwaitingLineMetadata,
   type ConversationTarget,
@@ -234,9 +234,9 @@ const chatAuthorOf = (
   if (sender.kind !== MESSAGE_SENDER.MEMBER) return Effect.succeed(undefined);
   const { userId } = sender;
 
-  return Effect.map(readAccountNames([userId]), (names) => ({
+  return Effect.map(readAccountName(userId), (name) => ({
     userId,
-    name: names.get(userId) ?? FORMER_MEMBER,
+    name: name ?? FORMER_MEMBER,
   }));
 };
 
@@ -267,28 +267,21 @@ const teammateLabel = (agent: Agent, sender: LineSender) => {
   const { userId } = sender;
 
   return Effect.map(
-    Effect.all([readAccountNames([userId]), workspaceStepOf(agent.userId, agent.organizationId)], {
+    Effect.all([readAccountName(userId), workspaceStepOf(agent.userId, agent.organizationId)], {
       concurrency: "unbounded",
     }),
-    ([names, step]) =>
+    ([name, step]) =>
       senderLabel(
-        writtenMention(
-          { kind: MENTION_KIND.PERSON, userId },
-          names.get(userId) ?? FORMER_MEMBER,
-          step,
-        ),
+        writtenMention({ kind: MENTION_KIND.PERSON, userId }, name ?? FORMER_MEMBER, step),
       ),
   );
 };
 
 const runningTurnOf = (agent: Agent) =>
   Effect.map(
-    hostedStoreOrUnavailable(latestTurnsOfReached([agent.conversationId])),
-    (turns): AgentLatestTurn | undefined => {
-      const turn = turns.get(agent.conversationId);
-
-      return turn !== undefined && RUNNING_TURN_STATUSES.has(turn.status) ? turn : undefined;
-    },
+    hostedStoreOrUnavailable(latestTurnOfReached(agent.conversationId)),
+    (turn): AgentLatestTurn | undefined =>
+      turn !== undefined && RUNNING_TURN_STATUSES.has(turn.status) ? turn : undefined,
   );
 
 const settledEnded = (writer: Effect.Effect<StoreWriter>, agent: Agent, turn: AgentLatestTurn) =>

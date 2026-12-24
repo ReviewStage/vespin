@@ -49,7 +49,7 @@ import {
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { inputProblem, type ShownError } from "@repo/ui/reported-failure";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
@@ -118,7 +118,7 @@ function FormRefusal({ words }: { words: string }): React.JSX.Element {
 
   return (
     <SettingsRowStateLine block state={SETTINGS_ROW_STATE.ATTENTION}>
-      <ReplayMask>{words}</ReplayMask>
+      <ReplayPrivate>{words}</ReplayPrivate>
     </SettingsRowStateLine>
   );
 }
@@ -268,7 +268,6 @@ function McpServerDialog({
     <Dialog
       open={open}
       title={edited === undefined ? CUSTOM_MCP_WORDS.ADD : editTitle(edited.name)}
-      replayUnmasked
       titleReplayMasked={edited !== undefined}
       busy={busy}
       holding={formHeld(form, opened)}
@@ -391,9 +390,7 @@ function McpServerDialog({
         ) : null}
         {oauth ? (
           <Disclosure open={advanced || clientRefused} onOpenChange={setAdvanced}>
-            <DisclosureSummary>
-              <ReplayUnmask>{CUSTOM_MCP_WORDS.ADVANCED}</ReplayUnmask>
-            </DisclosureSummary>
+            <DisclosureSummary>{CUSTOM_MCP_WORDS.ADVANCED}</DisclosureSummary>
             <DisclosureBody inset={DISCLOSURE_BODY.FLUSH}>
               <Stack gap={GAP.FIELD}>
                 <FormField
@@ -495,7 +492,7 @@ function useSignIn(server: CustomMcpServer): SignIn {
         busyLabel={CUSTOM_MCP_WORDS.SIGN_IN}
         onClick={signIn}
       >
-        <ReplayUnmask>{CUSTOM_MCP_WORDS.SIGN_IN}</ReplayUnmask>
+        {CUSTOM_MCP_WORDS.SIGN_IN}
       </Button>
     ),
     error: replayMaskedError(error),
@@ -514,7 +511,7 @@ function rowControl(
       return {
         control: (
           <Button variant={BUTTON_VARIANT.OUTLINE} onClick={onSetUp}>
-            <ReplayUnmask>{CUSTOM_MCP_WORDS.SET_UP}</ReplayUnmask>
+            {CUSTOM_MCP_WORDS.SET_UP}
           </Button>
         ),
         error: undefined,
@@ -556,7 +553,6 @@ function ServerRow({
   });
 
   const confirm = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
     confirmAct,
     confirmFailure(FAILURE_SURFACE.CUSTOM_MCP_SERVER_REMOVE),
   );
@@ -588,11 +584,11 @@ function ServerRow({
               <EntityGlyph kind={ENTITY_KIND.SERVER} />
             </SettingsRowMark>
           ),
-          label: <ReplayMask>{server.name}</ReplayMask>,
+          label: <ReplayPrivate>{server.name}</ReplayPrivate>,
           description: (
             <>
-              <ReplayMask>{server.url}</ReplayMask>
-              <ReplayUnmask>{` · ${serverState(server)}`}</ReplayUnmask>
+              <ReplayPrivate>{server.url}</ReplayPrivate>
+              {` · ${serverState(server)}`}
             </>
           ),
           control: control.control,
@@ -605,7 +601,6 @@ function ServerRow({
         question={{
           ...removeQuestion(server.name),
           loss: CONFIRM_LOSS.IRREVERSIBLE,
-          replayUnmasked: true,
           titleReplayMasked: true,
         }}
       />
@@ -659,7 +654,7 @@ export function CustomMcpServersSection(): React.JSX.Element {
       empty={servers?.length === 0 ? CUSTOM_MCP_WORDS.NONE : undefined}
       action={
         <Button variant={BUTTON_VARIANT.OUTLINE} icon={<GLYPH.ADD />} onClick={() => open({})}>
-          <ReplayUnmask>{CUSTOM_MCP_WORDS.ADD}</ReplayUnmask>
+          {CUSTOM_MCP_WORDS.ADD}
         </Button>
       }
     >
@@ -693,7 +688,6 @@ export function CustomMcpServersSection(): React.JSX.Element {
             toast({
               words: CUSTOM_MCP_WORDS.NOT_OPENED,
               tone: STATUS_TONE.DANGER,
-              replayUnmasked: true,
               failure: {
                 surface:
                   opening.edited === undefined

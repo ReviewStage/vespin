@@ -1,5 +1,4 @@
 import { BUTTON_SIZE, BUTTON_VARIANT, Button } from "@repo/ui";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useState } from "react";
 import { CommentEditor, overCommentBound } from "./comment-editor.js";
 import { REPLY_VARIANT } from "./comment-variant.js";
@@ -61,7 +60,7 @@ export function ReplyForm({
           disabled={busy}
           onClick={onDiscard}
         >
-          <ReplayUnmask>{words.cancel}</ReplayUnmask>
+          {words.cancel}
         </Button>
       }
       send={{

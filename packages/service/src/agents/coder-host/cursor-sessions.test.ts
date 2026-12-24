@@ -26,6 +26,7 @@ import { Effect, Layer, Option, Redacted, Result } from "effect";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { GITHUB_APP_WITH_TOKENS } from "../../testing/github-app-fake.js";
+import { noHostedEnvironment } from "../../testing/hosted-environment.js";
 import { instructionsHolding, writtenLine } from "../../testing/runner-rig.js";
 import {
   launchConfig,
@@ -58,19 +59,8 @@ const OPTIONS = {
 };
 
 const NO_KEYS: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
+  ...noHostedEnvironment,
   providerKeyEncryptionKeys: Redacted.make(KEK),
-  titleAnthropicApiKey: undefined,
-  voiceOpenAiApiKey: undefined,
-  suggestionsOpenAiApiKey: undefined,
-  previewApiKeys: {},
-  onPreview: false,
 };
 
 function ring(): KeyRing {

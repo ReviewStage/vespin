@@ -81,6 +81,7 @@ import {
   useMinute,
 } from "@repo/ui";
 import type { Actor } from "@repo/ui/actor-model";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { pullRequestLabelOf } from "@repo/ui/tab-strip-model";
 import type { ReactNode } from "react";
 import type {
@@ -1232,7 +1233,7 @@ export function ChipOrLink({
         (onOpen ?? openLink)(href);
       }}
     >
-      {words}
+      <ReplayPrivate>{words}</ReplayPrivate>
     </TextLink>
   );
 

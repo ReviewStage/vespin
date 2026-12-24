@@ -8,6 +8,7 @@ import { RECORDING_CURSOR_SOURCE } from "@repo/service/agents/browser/recording-
 import {
   AGENT_HOST_IMAGE_FILE,
   AGENT_RUNNER_FOLDER,
+  PROVISION_FILE,
   PROVISION_FILES,
   PROVISION_FOLDER,
 } from "@repo/service/agents/coder-host/agent-image";
@@ -15,9 +16,16 @@ import { Schema } from "effect";
 
 const WEB = join(import.meta.dirname, "..");
 
+const SHARED_PROVISION_FILES = [
+  PROVISION_FILE.COMMON,
+  PROVISION_FILE.GH_WRAPPER,
+  PROVISION_FILE.DOCKER_WRAPPER,
+  PROVISION_FILE.TMUX,
+] as const;
+
 const SOURCE = {
   DIRECTORY: join(WEB, "agent-image"),
-  COMMITTED: ["Dockerfile", "tmux.conf"],
+  COMMITTED: ["Dockerfile", ...SHARED_PROVISION_FILES],
   PROVISION: { name: "provision.sh", source: "cloud-provision.sh" },
   HOST_PIN: join(WEB, "agent-image", "host-image.json"),
   RUNNER_DIST: join(WEB, "..", "..", "packages", "agent-runner", "dist"),
@@ -25,7 +33,7 @@ const SOURCE = {
 
 const HOST_SOURCE = {
   DOCKERFILE: "host.Dockerfile",
-  COMMITTED: ["provision.sh", "tmux.conf"],
+  COMMITTED: ["provision.sh", ...SHARED_PROVISION_FILES],
 } as const;
 
 const HOST_FLAG = "--host";

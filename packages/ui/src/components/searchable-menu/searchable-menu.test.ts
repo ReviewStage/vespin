@@ -88,6 +88,7 @@ function mount(
     lastLine?: string;
     bounds?: PopoverBounds | undefined;
     embedded?: boolean;
+    replayUnmasked?: boolean;
   } = {},
 ) {
   const asked: Asked = { said: [], escapedPast: [], left: [] };
@@ -110,6 +111,7 @@ function mount(
         value: undefined,
         note: options.note,
         noMatch: "No models match",
+        replayUnmasked: options.replayUnmasked,
         onPick: (id) => asked.said.push(`pick ${id}`),
         onClose: () => asked.said.push("close"),
         onLeave: () => asked.left.push("leave"),
@@ -655,6 +657,7 @@ test("the pointer brushing the list's inset and back onto the row whose submenu 
 
 test("a row's own end marks stand at its end, after why it cannot be picked now, and a row with none ends in nothing", () => {
   mount({
+    replayUnmasked: true,
     placeholder: "Search agents",
     rows: [
       { id: "alerts", label: "Alerts", end: createElement("span", { className: "failed-mark" }) },

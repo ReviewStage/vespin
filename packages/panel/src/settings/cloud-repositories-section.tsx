@@ -17,7 +17,7 @@ import {
   SettingsSection,
   ShowMoreRow,
 } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import {
@@ -72,9 +72,9 @@ function RepositoryRow({
       </SettingsRowMark>
     ),
     label: (
-      <ReplayMask>
+      <ReplayPrivate>
         <OneLine>{repository.name}</OneLine>
-      </ReplayMask>
+      </ReplayPrivate>
     ),
     indent: SETTINGS_ROW_INDENT.MARK,
   };
@@ -127,7 +127,7 @@ function OwnerRows({
           actions={[]}
           row={{
             leading: <AccountMark login={owner.login} />,
-            label: <ReplayMask>{owner.login}</ReplayMask>,
+            label: <ReplayPrivate>{owner.login}</ReplayPrivate>,
             end: chevron,
           }}
         />

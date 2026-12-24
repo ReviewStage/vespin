@@ -34,7 +34,6 @@ import { AGENT_SOURCE } from "@repo/features/agent-wire";
 import { AUTOMATION_RUN_STATUS } from "@repo/features/automation-wire";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
-import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import {
   and,
   asc,
@@ -57,7 +56,14 @@ import { unionAll } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { isAdminRole } from "./admin-access.js";
-import { atOf, meaningfulActions, userIdOf, utcDay, within } from "./admin-activity-queries.js";
+import {
+  atOf,
+  DEVELOPER_REVISION,
+  meaningfulActions,
+  userIdOf,
+  utcDay,
+  within,
+} from "./admin-activity-queries.js";
 import {
   ADMIN_RETENTION_WEEKS,
   ADMIN_TREND_DAYS,
@@ -151,13 +157,7 @@ export function dailyCountRows(since: Date, until?: Date) {
         at: atOf(descriptionRevision.at),
       })
       .from(descriptionRevision)
-      .where(
-        and(
-          eq(descriptionRevision.actor, DESCRIPTION_ACTOR.DEVELOPER),
-          isNotNull(descriptionRevision.userId),
-          within(descriptionRevision.at, since, until),
-        ),
-      ),
+      .where(and(DEVELOPER_REVISION, within(descriptionRevision.at, since, until))),
     queryBuilder
       .select({
         tag: tag(DAILY_COUNT.INBOX_ANSWERED),
@@ -197,13 +197,7 @@ function reachRows(since: Date) {
     queryBuilder
       .select({ tag: tag(REACH_FEATURE.TASKS), userId: userIdOf(descriptionRevision.userId) })
       .from(descriptionRevision)
-      .where(
-        and(
-          eq(descriptionRevision.actor, DESCRIPTION_ACTOR.DEVELOPER),
-          isNotNull(descriptionRevision.userId),
-          gte(descriptionRevision.at, since),
-        ),
-      ),
+      .where(and(DEVELOPER_REVISION, gte(descriptionRevision.at, since))),
     queryBuilder
       .select({ tag: tag(REACH_FEATURE.AGENTS), userId: userIdOf(agentTable.userId) })
       .from(agentTable)

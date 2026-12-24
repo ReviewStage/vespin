@@ -10,7 +10,6 @@ import {
   type ActPortDependencies,
   type AgentProceduresDependencies,
   actPortFor,
-  clientSettingSideEffects,
   createActPortHandler,
   type PlatformActProcedures,
   refusedPlatformProcedures,
@@ -39,6 +38,7 @@ import {
   type DuplicateGatewayMethod,
   type DuplicateHostAct,
   Environment,
+  ExternalOpener,
   HOST_PLATFORM_CONCERN,
   HostAssemblyTag,
   type HostTag,
@@ -257,6 +257,7 @@ function seamLayers(
   storage: Storage,
   fixture: RunProfile | undefined,
   drawn: Deferred.Deferred<void>,
+  tabs: ConnectTabs,
 ) {
   return Layer.mergeAll(
     Layer.succeed(StateRoot, STATE_ROOT),
@@ -270,6 +271,7 @@ function seamLayers(
     }),
     Layer.succeed(Environment, ConfigProvider.fromEnv({ env: {} })),
     Layer.succeed(IdSource, { create: () => crypto.randomUUID() }),
+    Layer.succeed(ExternalOpener, { open: async (url) => tabs.open(url) }),
     reporterLayer(report),
     Layer.succeed(ShutdownSignal, { notify: undefined }),
     Layer.succeed(ServiceOrigin, location.origin),
@@ -371,7 +373,7 @@ function portDependencies(
       acts: operator.acts,
       reporterOf: (actor) => (actor.sender === window ? reporter : undefined),
       lastSettings: () => operator.settings(),
-      sideEffects: clientSettingSideEffects({ applyLoginItem: () => {} }),
+      applyLoginItem: () => {},
     },
     tasks: {
       acts: operator.acts,
@@ -412,7 +414,7 @@ const servedActPort = (
 const composedWeb = (
   fork: WebHostOptions["fork"],
   tab: PageLeave,
-  history: RouterHistory,
+  tabs: ConnectTabs,
   linkPlatform: LinkPlatform | undefined,
   fixture: RunProfile | undefined,
   stage: FixtureStage | undefined,
@@ -449,15 +451,12 @@ const composedWeb = (
         services,
       );
 
-      const tabs = connectTabs(tabBrowser(openTab, tab.leave, history));
       yield* Effect.acquireRelease(Effect.sync(tabs.listen), (stop) => Effect.sync(stop));
 
       const operator = yield* createOperatorClient({
         report,
         gateway: assembly.gateway,
         acts: assembly.acts,
-        nodes: assembly.nodes,
-        node: { openExternal: async (url) => tabs.open(url) },
         state,
       });
 
@@ -569,6 +568,7 @@ export function composeWeb(
 ): Layer.Layer<WebHostTag | HostTag, DuplicateGatewayMethod | DuplicateHostAct> {
   const { httpClient, fork, linkPlatform, history } = options;
   const tab = tabLeave();
+  const tabs = connectTabs(tabBrowser(openTab, tab.leave, history));
   const fixture = options.fixture?.profile;
   const storage = fixture === undefined ? tabStorage() : memoryStorage();
   const stage = options.fixture?.stage;
@@ -577,7 +577,7 @@ export function composeWeb(
   const assembly = Layer.provide(
     hostAssemblyLayer([HOST_PLATFORM_CONCERN.TERMINALS]),
     Layer.mergeAll(
-      Layer.provideMerge(hostKernelLayer, seamLayers(storage, fixture, drawn)),
+      Layer.provideMerge(hostKernelLayer, seamLayers(storage, fixture, drawn, tabs)),
       localStorageFileSystem(storage),
       Path.layer,
       httpClient,
@@ -611,7 +611,7 @@ export function composeWeb(
   );
 
   return Layer.merge(launched, staleBuild).pipe(
-    Layer.provideMerge(composedWeb(fork, tab, history, linkPlatform, fixture, stage, drawn)),
+    Layer.provideMerge(composedWeb(fork, tab, tabs, linkPlatform, fixture, stage, drawn)),
     Layer.provideMerge(assembly),
     Layer.provide(httpClient),
   );

@@ -8,6 +8,7 @@ import {
   readPicture,
 } from "@repo/ui/picture-read";
 import { type QueryClient, queryOptions, skipToken } from "@tanstack/react-query";
+import { forgetUploadPreviews } from "./attachment-upload.js";
 import { QUERY_ROOT } from "./query-keys.js";
 
 const heldUploads = new Map<string, Map<string, UploadedAttachment>>();
@@ -57,6 +58,7 @@ export function heldUploadNow(owner: string, id: string): UploadedAttachment | u
 
 export function forgetPictures(client: QueryClient): Promise<void> {
   heldUploads.clear();
+  forgetUploadPreviews();
 
   return client.resetQueries({ queryKey: [QUERY_ROOT.PICTURE] });
 }

@@ -4,7 +4,6 @@ import {
   type GatewayShutdownOptions,
   type GatewayShutdownReport,
   type GatewayShutdownSteps,
-  type NodeRegistry,
   shutdownGatewayEffect,
 } from "@repo/gateway";
 import {
@@ -71,7 +70,6 @@ export const hostDrain = /* @__PURE__ */ Effect.fn("host/hostDrain")(function* (
 export interface HostAssembly {
   readonly gateway: GatewayHost;
   readonly acts: HostActTable;
-  readonly nodes: NodeRegistry;
   readonly concerns: ReadonlySet<HostConcern>;
   readonly startOrder: readonly Composer[];
   readonly armed: Effect.Effect<void, never, Scope.Scope>;

@@ -16,6 +16,8 @@ export const SERVICE_BACKOFF = Schedule.exponential(RETRY.FIRST).pipe(
   Schedule.modifyDelay(({ duration }) => Effect.succeed(Duration.min(duration, RETRY.LONGEST))),
 );
 
+export const START_READ_RETRIES = 4;
+
 export function transientStatus(status: number): boolean {
   return status >= SERVER_ERROR || TRANSIENT_STATUS.has(status);
 }

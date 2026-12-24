@@ -85,6 +85,11 @@ import { runOnMacTool } from "../agents/machine-command.js";
 import { rememberProvenance } from "../agents/memory-provenance.js";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
+import {
+  recordingProductAnalytics,
+  SERVER_EVENT,
+  SERVER_TASK_SOURCE,
+} from "../events/server-events.js";
 import { type AfterResponse, keptAfterResponse } from "../http/after-response.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { editInboxMessage, postInboxThread, readInboxItem } from "../inbox/inbox-store.js";
@@ -102,6 +107,7 @@ import {
   type InstallationFixture,
   openGithubUser,
 } from "../testing/github-app-fake.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import {
   CONNECTOR_ASKED_NOTHING,
   firstIntegrationAccount,
@@ -263,19 +269,8 @@ function slackEvent(payload: WireRecord): Request {
 }
 
 const ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
+  ...noHostedEnvironment,
   providerKeyEncryptionKeys: KEY_RING,
-  titleAnthropicApiKey: undefined,
-  voiceOpenAiApiKey: undefined,
-  suggestionsOpenAiApiKey: undefined,
-  previewApiKeys: {},
-  onPreview: false,
 };
 
 const HARNESS = recordingHarness();
@@ -383,6 +378,8 @@ const BEACON_INSTALLATION: InstallationFixture = {
   repositories: [{ owner: "Acme", name: "Beacon" }],
 };
 
+const ANALYTICS = recordingProductAnalytics();
+
 const routeServices = (
   bot: Layer.Layer<SlackBot>,
   after: Layer.Layer<AfterResponse> | Layer.Layer<never> = Layer.empty,
@@ -406,6 +403,7 @@ const routeServices = (
         },
       ]),
       HARNESS.layer,
+      ANALYTICS.layer,
       integrationConnectOf(() => ({ ...CONNECTOR_ASKED_NOTHING, configured: false })),
       Layer.succeed(SentryApp, sentryAppService(undefined, [])),
       bot,
@@ -1346,7 +1344,7 @@ it.layer(SUITE)("our Slack route", (it) => {
   );
 
   it.effect(
-    "a mention starts an agent as the member Slack's email names, on an untitled task with a blank description in the repository the member last worked in, reacts to it with 👀, says nothing in the thread, and counts as the member's activity; one from no member starts nothing",
+    "a mention starts an agent as the member Slack's email names, on an untitled task with a blank description in the repository the member last worked in, reacts to it with 👀, says nothing in the thread, and counts as the member's activity and, once however often Slack sends it, as a task made; one from no member starts nothing",
     () => {
       const calls: SlackCall[] = [];
       const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack(calls)));
@@ -1387,7 +1385,24 @@ it.layer(SUITE)("our Slack route", (it) => {
         const before = opened();
         const stranger = yield* answer(bot, mention("U-nobody@app.test", `Ev${randomUUID()}`));
         const afterStranger = opened();
-        const started = yield* answer(bot, mention(`U-${row?.email}`, `Ev${randomUUID()}`));
+        const eventId = `Ev${randomUUID()}`;
+        const started = yield* answer(bot, mention(`U-${row?.email}`, eventId));
+
+        const tasksCounted = () =>
+          ANALYTICS.recorded.filter(
+            (event) => event.userId === owner && event.name === SERVER_EVENT.TASK_CREATE,
+          );
+
+        const counted = [
+          {
+            name: SERVER_EVENT.TASK_CREATE,
+            userId: owner,
+            workspaceId: task.workspaceId,
+            properties: { source: SERVER_TASK_SOURCE.SLACK },
+          },
+        ];
+
+        expect(tasksCounted()).toEqual(counted);
 
         assert.equal(stranger.status, HOSTED_HTTP_STATUS.OK);
         assert.equal(afterStranger, before);
@@ -1452,6 +1467,9 @@ it.layer(SUITE)("our Slack route", (it) => {
         expect(yield* messagedAt(owner)).toEqual([
           { at: new Date(yield* Clock.currentTimeMillis) },
         ]);
+
+        yield* answer(bot, mention(`U-${row?.email}`, eventId));
+        expect(tasksCounted()).toEqual(counted);
       });
     },
   );

@@ -26,13 +26,13 @@ import {
   useMinute,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { mutationOptions, useMutation } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
 import { sendAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
-import { sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { useConfirmAct } from "../confirm-act.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
@@ -99,14 +99,14 @@ export function TokenFacts({
   const now = useMinute();
 
   if (token.sending === true) {
-    return <ReplayMask>{`${PASTE_WORDS.RUNNING} ending ${token.hint}`}</ReplayMask>;
+    return <ReplayPrivate>{`${PASTE_WORDS.RUNNING} ending ${token.hint}`}</ReplayPrivate>;
   }
 
   const status = statusLabel(token.status);
 
   return (
     <>
-      <ReplayMask>{expiryLine(token.expiresAt, now)}</ReplayMask>
+      <ReplayPrivate>{expiryLine(token.expiresAt, now)}</ReplayPrivate>
       {status === undefined ? null : <Problem>{status}</Problem>}
     </>
   );
@@ -137,14 +137,9 @@ export function useGitHubTokenDisconnect() {
 
       return Promise.resolve(undefined);
     },
-    answered: sameAnswer,
   });
 
-  const removal = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
-    removalAct,
-    confirmFailure(FAILURE_SURFACE.GITHUB_TOKEN_REMOVE),
-  );
+  const removal = useConfirmDialog(removalAct, confirmFailure(FAILURE_SURFACE.GITHUB_TOKEN_REMOVE));
 
   return {
     act: {
@@ -164,7 +159,6 @@ export function useGitHubTokenDisconnect() {
           verb: "Disconnect token",
           running: "Disconnecting",
           loss: CONFIRM_LOSS.IRREVERSIBLE,
-          replayUnmasked: true,
         }}
       />
     ),
@@ -272,7 +266,6 @@ export function GitHubTokenDialog({
       open={open}
       title="Personal access token"
       size={DIALOG_SIZE.WIDE}
-      replayUnmasked
       busy={saving}
       initialFocus={field}
       onDismiss={() => {

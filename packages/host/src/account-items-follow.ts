@@ -142,7 +142,7 @@ export type AccountItemsPart = keyof typeof INBOX_ITEMS_READ.parts;
 
 const ACCOUNT_ITEMS_PARTS: readonly AccountItemsPart[] = Record.keys(INBOX_ITEMS_READ.parts);
 
-const INBOX_ITEMS_ROWS = liveRowsInSlices(INBOX_ITEMS_READ.parts);
+const INBOX_ITEMS_ROWS = liveRowsInSlices(INBOX_ITEMS_READ);
 
 type HeldAfterResult = {
   readonly held: Held;

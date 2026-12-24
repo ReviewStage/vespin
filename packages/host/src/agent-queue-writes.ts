@@ -23,7 +23,6 @@ import {
   type AgentQueueChange,
   type AgentSummary,
   type AgentTranscriptMessage,
-  type MessageAttachment,
   messageCommentSchema,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
@@ -38,7 +37,6 @@ import {
   type WriteDeclaration,
   type Written,
 } from "@repo/sync";
-import { MESSAGE_ROLE } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import {
   Effect,
@@ -53,6 +51,7 @@ import {
 } from "effect";
 import type { AppTranscript } from "./app-state.js";
 import { type CarriedWaits, carriedWaits, type HeldAnswers } from "./live-collection.js";
+import { filesOf, landedLines, sendingOf } from "./sending-line.js";
 import type { HeldTranscript } from "./transcript-follow.js";
 import { sentUntilAnswered } from "./unanswered-resend.js";
 
@@ -104,25 +103,6 @@ const messageWriteSchema = Schema.Struct({
 });
 
 type MessageWrite = typeof messageWriteSchema.Type;
-
-function filesOf(
-  attachments: readonly MessageAttachment[] | undefined,
-  pictures: readonly string[] | undefined,
-): Pick<QueuedMessage, "files"> {
-  if (attachments === undefined || attachments.length === 0) return {};
-
-  return {
-    files: attachments.map((file, index) => {
-      const id = pictures?.[index];
-
-      return {
-        name: file.name,
-        mediaType: file.mediaType,
-        ...(id === undefined ? undefined : { id }),
-      };
-    }),
-  };
-}
 
 function names(message: QueuedMessage, id: string): boolean {
   return message.id === id || message.sendKey === id;
@@ -257,26 +237,6 @@ function answeredOver(answered: AgentQueue): (queue: AgentQueue) => AgentQueue {
   return (queue) => (queue.revision >= answered.revision ? queue : answered);
 }
 
-function sendingOf({
-  params: { clientKey, text, attachments, pictures, steers, rewinds, taskId, comment, clearsDraft },
-  sentAt,
-  sentBy,
-}: MessageWrite): SendingMessage {
-  return {
-    id: sentLineId(clientKey),
-    clientKey,
-    text,
-    ...filesOf(attachments, pictures),
-    sentAt,
-    steers: steers === true,
-    ...(rewinds === undefined ? undefined : { rewinds: rewinds.messageId }),
-    ...(taskId === undefined ? undefined : { taskId }),
-    ...(sentBy === null ? undefined : { sentBy }),
-    ...(comment === undefined ? undefined : { comment }),
-    ...(clearsDraft === undefined ? undefined : { clearsDraft }),
-  };
-}
-
 function queuedWith(queue: AgentQueue, { params, sentBy }: MessageWrite): AgentQueue {
   if (queue.messages.some((message) => message.sendKey === params.clientKey)) return queue;
 
@@ -293,16 +253,6 @@ function queuedWith(queue: AgentQueue, { params, sentBy }: MessageWrite): AgentQ
       },
     ],
   };
-}
-
-function landedLines(messages: readonly AgentTranscriptMessage[]): ReadonlySet<string> {
-  return new Set(
-    messages.flatMap((message) =>
-      message.role === MESSAGE_ROLE.USER && message.clientId !== undefined
-        ? [message.clientId]
-        : [],
-    ),
-  );
 }
 
 function laid(

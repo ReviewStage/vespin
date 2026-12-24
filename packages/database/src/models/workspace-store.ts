@@ -794,10 +794,6 @@ export function agentVisibleTo(userId: string): SQL {
   return sql`(${agentReachableBy(userId)} and ${agentTaskReachedBy(userId)})`;
 }
 
-export function agentMessageableBy(userId: string): SQL {
-  return sql`(${memberOfWorkspace(userId, agentTable.organizationId)} and ${agentSeenBy(userId)} and ${agentTaskReachedBy(userId)})`;
-}
-
 function agentTaskReachedBy(userId: string): SQL {
   const taskReached = exists(
     queryBuilder
@@ -1082,6 +1078,10 @@ export function readAccountNames(
     findAccountNames(asked),
     (rows) => new Map(rows.map((row) => [row.id, row.name])),
   );
+}
+
+export function readAccountName(userId: string): WorkspaceStoreEffect<string | undefined> {
+  return Effect.map(readAccountNames([userId]), (names) => names.get(userId));
 }
 
 const ITEM_WORKSPACE = sql<string>`${inboxItem.organizationId}`;

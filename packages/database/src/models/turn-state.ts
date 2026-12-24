@@ -665,7 +665,6 @@ const holdRunning = SqlSchema.findAll({
       db
         .update(turns)
         .set({
-          status: TURN_STATUS.PAUSED,
           waitsUntil: row.until,
           waitsOnCap: false,
           capFrom: row.until,
@@ -696,7 +695,6 @@ const holdQueued = SqlSchema.findAll({
       db
         .update(turns)
         .set({
-          status: TURN_STATUS.PAUSED,
           waitsUntil: row.until,
           waitsOnCap: row.onCap,
           waitsOnDevice: false,
@@ -720,13 +718,7 @@ const holdQueuedForDevice = SqlSchema.findAll({
     Database.use((db) =>
       db
         .update(turns)
-        .set({
-          status: TURN_STATUS.PAUSED,
-          waitsUntil: until,
-          waitsOnCap: false,
-          waitsOnDevice: true,
-          leaseUntil: until,
-        })
+        .set({ waitsOnDevice: true, leaseUntil: until })
         .where(
           and(
             eq(turns.conversationId, conversationId),

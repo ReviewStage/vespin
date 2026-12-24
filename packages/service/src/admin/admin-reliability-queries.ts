@@ -3,6 +3,7 @@ import { GITHUB_INSTALLATION_STATUS } from "@repo/database/github-installation-v
 import { INTEGRATION_ROW_STATUS } from "@repo/database/integration-vocabulary";
 import { BootPhaseColumnSchema } from "@repo/database/models/agent-boot-store";
 import { AGENT_BRIEF_OF_ROW } from "@repo/database/models/agent-store";
+import { runClaimed } from "@repo/database/models/automation-store";
 import { InstantColumnSchema } from "@repo/database/models/columns";
 import { utcDayKey } from "@repo/database/models/quota";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
@@ -45,7 +46,7 @@ import {
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
 } from "@repo/features/provider-key-wire";
-import { and, count, countDistinct, eq, gte, inArray, notExists, sql } from "drizzle-orm";
+import { and, count, countDistinct, eq, gte, inArray, not, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Duration, Effect, Result, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -242,6 +243,7 @@ const findAutomationOutcomes = SqlSchema.findAll({
           and(
             gte(automationRun.settledAt, request.windowStart),
             inArray(automationRun.status, SETTLED_RUN_STATUSES),
+            not(runClaimed(automationRun)),
             keptByScope(request.scope),
           ),
         )

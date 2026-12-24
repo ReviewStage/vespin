@@ -16,16 +16,12 @@ import { hostedFetch } from "@repo/service/orpc/handler";
 import { PageLinks } from "@repo/service/pages/page-links";
 import { previewUpstreams } from "@repo/service/previews/preview-app";
 import { previewSocketServer, standPreviewSocket } from "@repo/service/previews/preview-socket";
-import { relayDependencies } from "@repo/service/terminal/production";
-import { standTerminalRelay, terminalRelayServer } from "@repo/service/terminal/service";
 import { tunnelDependencies } from "@repo/service/tunnel/production";
 import { standTunnel, tunnelServer } from "@repo/service/tunnel/service";
 import { Effect, Layer } from "effect";
 import { runWeb } from "../runtime.js";
 
 const agentImage = agentImageFromDirectory(dirname(fileURLToPath(import.meta.url)));
-
-let standingTerminal: RelayServer | undefined;
 
 let standingTunnel: RelayServer | undefined;
 
@@ -34,25 +30,6 @@ let standingBrowser: RelayServer | undefined;
 let standingLive: RelayServer | undefined;
 
 let standingPreview: RelayServer | undefined;
-
-function standTerminal(relay: RelayServer): void {
-  void standReported(
-    runWeb,
-    Effect.scoped(
-      Effect.gen(function* () {
-        const dependencies = yield* relayDependencies.pipe(Effect.provide(agentImage));
-        yield* standTerminalRelay({
-          server: relay,
-          ownOrigins: new Set(authDeployment(process.env).ownOrigins),
-          resolveUserId: resolveRelayUserId,
-          dependencies,
-        });
-
-        return yield* Effect.never;
-      }),
-    ),
-  );
-}
 
 function standTunnelOn(tunnel: RelayServer): void {
   void standReported(
@@ -134,15 +111,6 @@ function standPreview(preview: RelayServer): void {
       }),
     ),
   );
-}
-
-export function terminalFunctionServer() {
-  if (standingTerminal === undefined) {
-    standingTerminal = terminalRelayServer();
-    standTerminal(standingTerminal);
-  }
-
-  return standingTerminal.server;
 }
 
 export function tunnelFunctionServer() {

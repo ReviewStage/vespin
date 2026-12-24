@@ -133,6 +133,8 @@ function vercelCall<A>(
 
 const NOT_FOUND = "not_found";
 
+const PUBLISH_TIMED_OUT = "timed_out";
+
 const REWRITE_REFUSED: readonly string[] = [
   "schedule_type_change_not_allowed",
   "schedule_single_at_passed",
@@ -217,6 +219,17 @@ const VERCEL_CADENCE: AutomationCadenceService = {
           firing,
           delay === undefined ? undefined : { delaySeconds: Duration.toSeconds(delay) },
         ),
+      ).pipe(
+        Effect.timeoutOrElse({
+          duration: AUTOMATION_RUNS.PUBLISH_WAIT,
+          orElse: () =>
+            Effect.fail(
+              new AutomationCadenceUnavailable({
+                operation: CADENCE_OPERATION.PUBLISH,
+                code: PUBLISH_TIMED_OUT,
+              }),
+            ),
+        }),
       ),
     ),
 };

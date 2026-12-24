@@ -262,7 +262,7 @@ const SUMMARY_LOOK = {
   ),
   [DISCLOSURE_SUMMARY.CHIP]: cn(
     SUMMARY_ROW,
-    "ms-auto w-fit min-h-0 border border-border bg-surface py-ui-2 ps-ui-6 pe-ui-6 hover:bg-surface [&>svg]:size-ui-12",
+    "ms-auto w-fit min-h-0 border border-border bg-surface py-ui-2 ps-ui-6 pe-ui-6 hover:bg-surface [&>svg]:size-caption-glyph",
   ),
   [DISCLOSURE_SUMMARY.HEAD]: cn(
     SUMMARY_ROW,

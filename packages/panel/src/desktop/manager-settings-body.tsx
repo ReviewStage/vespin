@@ -32,7 +32,7 @@ import {
   Stack,
 } from "@repo/ui";
 import { PlusIcon } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
@@ -151,7 +151,7 @@ function IdentityRow({
         />
       }
       label={
-        <ReplayMask>
+        <ReplayPrivate>
           <RenamableName
             value={rename.asked ?? name}
             label={WORDS.NAME}
@@ -159,7 +159,7 @@ function IdentityRow({
             onBegin={renamable ? rename.begin : undefined}
             onEnd={({ value }) => rename.end(renamedTo(value, name))}
           />
-        </ReplayMask>
+        </ReplayPrivate>
       }
       editing={rename.editing}
       error={replayMaskedError(
@@ -183,7 +183,7 @@ function PayerLine({
   return (
     <>
       {WORDS.RUNS_ON_PREFIX}
-      <ReplayMask>{owner}</ReplayMask>
+      <ReplayPrivate>{owner}</ReplayPrivate>
       {WORDS.RUNS_ON_SUFFIX}
       {WORDS.STARTS_ON_YOURS}
     </>

@@ -421,6 +421,13 @@ const TYPED_LINE_METADATA: TypedAskMetadata = {
 
 export const APP_LINE_METADATA: AppLineMetadata = { channel: MESSAGE_CHANNEL.APP };
 
+export const APP_LINE = {
+  sender: { kind: MESSAGE_SENDER.APP },
+  metadata: APP_LINE_METADATA,
+  serverWords: "",
+  mentionWords: "",
+} as const;
+
 export function automationLineMetadata(
   firing: AutomationFiring,
   origins: readonly string[] = [],
@@ -1620,60 +1627,33 @@ function moveJournalBehindWhatFollowed(context: WriterContext, id: string): Writ
   });
 }
 
-const usageLimitReached = /* @__PURE__ */ Effect.fnUntraced(function* (
-  context: WriterContext,
-  event: Extract<RunEvent, { kind: typeof RUN_EVENT.USAGE_LIMIT_REACHED }>,
-): Effect.fn.Return<StoreWriteResult, StoreFailure, DatabaseServices> {
-  const opened = yield* journal(context, event.turnId);
-
-  if (Result.isFailure(opened)) return Result.fail(opened.failure);
-  const row = opened.success;
-  const id = String(event.sequence);
-
-  if (row.parts.some((part) => part.type === USAGE_LIMIT_PART && part.id === id)) {
-    return Result.succeed(STORE_WRITE_EFFECT.REPEATED);
+type NoticeEvent = Extract<
+  RunEvent,
+  {
+    kind:
+      | typeof RUN_EVENT.USAGE_LIMIT_REACHED
+      | typeof RUN_EVENT.CONNECTION_LOST
+      | typeof RUN_EVENT.COMPACTED
+      | typeof RUN_EVENT.GOAL;
   }
+>;
 
-  if (row.finishedAt !== null) return Result.fail({ refusal: STORE_WRITE_REFUSAL.FINISHED });
-
-  return yield* amendJournal(context, event.turnId, row, [
-    ...row.parts,
-    { type: USAGE_LIMIT_PART, id, data: event.notice },
-  ]);
-});
-
-const connectionLost = /* @__PURE__ */ Effect.fnUntraced(function* (
-  context: WriterContext,
-  event: Extract<RunEvent, { kind: typeof RUN_EVENT.CONNECTION_LOST }>,
-): Effect.fn.Return<StoreWriteResult, StoreFailure, DatabaseServices> {
-  const opened = yield* journal(context, event.turnId);
-
-  if (Result.isFailure(opened)) return Result.fail(opened.failure);
-  const row = opened.success;
-  const id = String(event.sequence);
-
-  if (row.parts.some((part) => part.type === CONNECTION_LOST_PART && part.id === id)) {
-    return Result.succeed(STORE_WRITE_EFFECT.REPEATED);
-  }
-
-  if (row.finishedAt !== null) return Result.fail({ refusal: STORE_WRITE_REFUSAL.FINISHED });
-
-  return yield* amendJournal(context, event.turnId, row, [
-    ...row.parts,
-    { type: CONNECTION_LOST_PART, id, data: event.notice },
-  ]);
-});
+type NoticePartType =
+  | typeof USAGE_LIMIT_PART
+  | typeof CONNECTION_LOST_PART
+  | typeof COMPACTED_PART
+  | typeof GOAL_PART;
 
 const noticeKept = /* @__PURE__ */ Effect.fnUntraced(function* (
   context: WriterContext,
-  event: Extract<RunEvent, { kind: typeof RUN_EVENT.COMPACTED | typeof RUN_EVENT.GOAL }>,
+  event: NoticeEvent,
+  type: NoticePartType,
 ): Effect.fn.Return<StoreWriteResult, StoreFailure, DatabaseServices> {
   const opened = yield* journal(context, event.turnId);
 
   if (Result.isFailure(opened)) return Result.fail(opened.failure);
   const row = opened.success;
   const id = String(event.sequence);
-  const type = event.kind === RUN_EVENT.COMPACTED ? COMPACTED_PART : GOAL_PART;
 
   if (row.parts.some((part) => part.type === type && part.id === id)) {
     return Result.succeed(STORE_WRITE_EFFECT.REPEATED);
@@ -1715,8 +1695,9 @@ const connectionRestored = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 });
 
-const sessionCleared = /* @__PURE__ */ Effect.fnUntraced(function* (
+const noticeMessage = /* @__PURE__ */ Effect.fnUntraced(function* (
   context: WriterContext,
+  part: Parts[number],
 ): Effect.fn.Return<void, StoreFailure, DatabaseServices> {
   const id = randomUUID();
   yield* insertMessage(context, {
@@ -1726,25 +1707,7 @@ const sessionCleared = /* @__PURE__ */ Effect.fnUntraced(function* (
       id,
       role: MESSAGE_ROLE.ASSISTANT,
       metadata: MODEL_AUTHORED,
-      parts: [{ type: SESSION_CLEARED_PART, data: { at: context.now.getTime() } }],
-    },
-    finishedAt: context.now,
-  });
-});
-
-const folderFallback = /* @__PURE__ */ Effect.fnUntraced(function* (
-  context: WriterContext,
-  notice: FolderFallbackNotice,
-): Effect.fn.Return<void, StoreFailure, DatabaseServices> {
-  const id = randomUUID();
-  yield* insertMessage(context, {
-    clientId: id,
-    turnId: undefined,
-    message: {
-      id,
-      role: MESSAGE_ROLE.ASSISTANT,
-      metadata: MODEL_AUTHORED,
-      parts: [{ type: FOLDER_FALLBACK_PART, data: notice }],
+      parts: [part],
     },
     finishedAt: context.now,
   });
@@ -1769,22 +1732,15 @@ function consume(context: WriterContext, event: RunEvent): Write<StoreWriteResul
     case RUN_EVENT.TEXT_DRAFTED:
       return textDrafted(context, event);
     case RUN_EVENT.USAGE_LIMIT_REACHED:
-      return usageLimitReached(context, event);
+      return noticeKept(context, event, USAGE_LIMIT_PART);
     case RUN_EVENT.CONNECTION_LOST:
-      return connectionLost(context, event);
+      return noticeKept(context, event, CONNECTION_LOST_PART);
     case RUN_EVENT.CONNECTION_RESTORED:
       return connectionRestored(context, event);
     case RUN_EVENT.COMPACTED:
+      return noticeKept(context, event, COMPACTED_PART);
     case RUN_EVENT.GOAL:
-      return noticeKept(context, event);
-    case RUN_EVENT.SLOW_STEP:
-    case RUN_EVENT.QUESTION_QUEUED:
-    case RUN_EVENT.QUESTION_WITHDRAWN:
-    case RUN_EVENT.CALL_ENDING:
-    case RUN_EVENT.ACTIONS_SETTLED:
-    case RUN_EVENT.REPLY_SENTENCE:
-    case RUN_EVENT.ENDED:
-      return Effect.succeed(Result.succeed(STORE_WRITE_EFFECT.IGNORED));
+      return noticeKept(context, event, GOAL_PART);
   }
 }
 
@@ -3361,10 +3317,21 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
         ),
       ),
     markSessionCleared: (target) =>
-      underConversation(target, (context) => Effect.map(sessionCleared(context), Result.succeed)),
+      underConversation(target, (context) =>
+        Effect.map(
+          noticeMessage(context, {
+            type: SESSION_CLEARED_PART,
+            data: { at: context.now.getTime() },
+          }),
+          Result.succeed,
+        ),
+      ),
     markFolderFallback: (target, notice) =>
       underConversation(target, (context) =>
-        Effect.map(folderFallback(context, notice), Result.succeed),
+        Effect.map(
+          noticeMessage(context, { type: FOLDER_FALLBACK_PART, data: notice }),
+          Result.succeed,
+        ),
       ),
   };
 

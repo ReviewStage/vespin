@@ -20,7 +20,7 @@ import { commandHead, PANEL_COMMAND } from "../command-items.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
 import { useRefusalToast } from "../settings/instant-writes.js";
-import { useSteadyDoor } from "../steady-door.js";
+import { useSteadyDrawRead } from "../steady-door.js";
 import { type TaskListRows, useTaskListRows } from "../task-list-collections.js";
 import { useTasksDelete } from "../tasks/task-delete.js";
 import { type StandingWrites, useStandingWrites } from "../tasks/use-standing-writes.js";
@@ -52,7 +52,6 @@ function selectionActs(
       label: status.label,
       ...(status.icon !== undefined && { icon: status.icon }),
       menu: [status.items],
-      replayUnmasked: true,
     },
     { ...commandHead(PANEL_COMMAND.DELETE_TASK), danger: true, onAct: doors.askDelete },
   ];
@@ -68,7 +67,6 @@ function deleteChosenQuestion(count: number): DialogQuestion {
     verb: `Permanently delete ${one ? TERM.TASK.one : TERM.TASK.many}`,
     running: "Deleting",
     loss: CONFIRM_LOSS.IRREVERSIBLE,
-    replayUnmasked: true,
   };
 }
 
@@ -112,7 +110,7 @@ export function useChosenOf(
   noun: Noun,
   acts: readonly SelectionAct[],
 ): (key: string) => ChosenRows | undefined {
-  const actsNow = useSteadyDoor(() => acts);
+  const actsNow = useSteadyDrawRead(() => acts);
   const count = selected.size;
 
   const several: ChosenRows | undefined = useMemo(
@@ -172,11 +170,10 @@ export function useTasksSelection(
     { answered: (sent) => sent ?? ACCEPTED, said: deleteRefusalToast },
   );
 
-  const deletion = useConfirmDialog(
-    { subject: doomed.length > 0, surfaceOpen: tasks.shown },
-    deletionAct,
-    confirmFailure(FAILURE_SURFACE.TASK_DELETE),
-  );
+  const deletion = useConfirmDialog(deletionAct, confirmFailure(FAILURE_SURFACE.TASK_DELETE), {
+    subject: doomed.length > 0,
+    surfaceOpen: tasks.shown,
+  });
 
   const acts = selectionActs(rows, [...selected], {
     standing,
@@ -215,7 +212,6 @@ export function chosenRowMenu(thing: string, chosen: ChosenRows, shown: boolean)
     thing,
     groups: selectionMenu(chosen.acts()),
     heading: countWords(chosen.count, chosen.noun),
-    replayUnmasked: true,
     shown,
   };
 }

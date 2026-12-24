@@ -22,7 +22,7 @@ import {
   TEXT_VARIANT,
   Text,
 } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation } from "@tanstack/react-query";
 import { unreadShown } from "../failure-report.js";
 import {
@@ -91,25 +91,24 @@ export function SkillFileDialog({
       open={open}
       title={skill.name}
       size={DIALOG_SIZE.WIDE}
-      replayUnmasked
       titleReplayMasked
       onDismiss={onClose}
       onExited={onExited}
       actions={<DialogActions onDone={onClose} />}
     >
       {read.kind === SKILL_CONTENT_READ.READING ? (
-        <ReplayMask>
+        <ReplayPrivate>
           <SpinnerRegion label={`Loading ${skill.name}`} delay />
-        </ReplayMask>
+        </ReplayPrivate>
       ) : read.kind === SKILL_CONTENT_READ.FAILED ? (
         <ErrorState failure={unreadShown(FAILURE_SURFACE.SKILL_READ)} onRetry={retry}>
-          <ReplayMask>{read.line}</ReplayMask>
+          <ReplayPrivate>{read.line}</ReplayPrivate>
         </ErrorState>
       ) : (
         <Stack gap={GAP.FIELD}>
-          <ReplayMask>
+          <ReplayPrivate>
             <MarkdownMessage words={fencedSkillFile(read.content.skillFile)} link={null} />
-          </ReplayMask>
+          </ReplayPrivate>
           <Stack gap={GAP.ITEM}>
             <Text variant={TEXT_VARIANT.SECTION} as={TEXT_ELEMENT.H3}>
               {SKILLS_LINE.FILES}
@@ -124,7 +123,7 @@ export function SkillFileDialog({
                       variant={TEXT_VARIANT.INHERIT}
                       font={TEXT_FONT.MONO}
                     >
-                      <ReplayMask>{file.path}</ReplayMask>
+                      <ReplayPrivate>{file.path}</ReplayPrivate>
                     </Text>
                   }
                 >

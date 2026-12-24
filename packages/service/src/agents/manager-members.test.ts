@@ -70,8 +70,7 @@ const automatedOn = (userId: string, organizationId: string, targetAgentId: stri
       guards: AUTOMATION_DEFAULT_GUARDS,
       nextRunAt: null,
       webhookSecretHash: null,
-      targetKind: AUTOMATION_TARGET.SAME_AGENT,
-      targetAgentId,
+      target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: targetAgentId },
     }),
     Option.getOrThrow,
   );

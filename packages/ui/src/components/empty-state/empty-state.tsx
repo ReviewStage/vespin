@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { ReplayWords } from "../../session-replay-marks.js";
 import { Empty, EmptyHeader, EmptyMedia } from "../../shadcn/empty.js";
 import { BUTTON_VARIANT, Button, type ButtonVariant } from "../button/button.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text, type TextElement } from "../text/text.js";
@@ -30,13 +29,7 @@ export interface EmptyStateAction {
   readonly busy?: string | undefined;
 }
 
-function WayOn({
-  way,
-  unmasked,
-}: {
-  way: EmptyStateAction | undefined;
-  unmasked: boolean;
-}): React.JSX.Element | null {
+function WayOn({ way }: { way: EmptyStateAction | undefined }): React.JSX.Element | null {
   if (way === undefined) return null;
 
   return (
@@ -48,7 +41,7 @@ function WayOn({
       {...(way.busy === undefined ? {} : { busy: true, busyLabel: way.busy })}
       onClick={way.onClick}
     >
-      <ReplayWords unmasked={unmasked}>{way.label}</ReplayWords>
+      {way.label}
     </Button>
   );
 }
@@ -57,7 +50,6 @@ export function EmptyState({
   icon,
   title,
   titleAs = TEXT_ELEMENT.H3,
-  replayUnmasked = false,
   action,
   secondary,
   beside,
@@ -67,7 +59,6 @@ export function EmptyState({
   icon?: ReactNode;
   title?: string | undefined;
   titleAs?: TextElement | undefined;
-  replayUnmasked?: boolean | undefined;
   action?: EmptyStateAction | undefined;
   secondary?: EmptyStateAction | undefined;
   beside?: ReactNode;
@@ -81,20 +72,20 @@ export function EmptyState({
         <EmptyHeader>
           {title === undefined ? null : (
             <Text as={titleAs} variant={TEXT_VARIANT.LABEL}>
-              <ReplayWords unmasked={replayUnmasked}>{title}</ReplayWords>
+              {title}
             </Text>
           )}
           {children === undefined ? null : <Text tone={TEXT_TONE.MUTED}>{children}</Text>}
         </EmptyHeader>
         {beside === undefined || beside === null ? (
-          <WayOn way={action} unmasked={replayUnmasked} />
+          <WayOn way={action} />
         ) : (
           <div className="ui-empty-state-beside flex items-center gap-control-gap">
-            <WayOn way={action} unmasked={replayUnmasked} />
+            <WayOn way={action} />
             {beside}
           </div>
         )}
-        <WayOn way={secondary} unmasked={replayUnmasked} />
+        <WayOn way={secondary} />
       </Empty>
     </div>
   );

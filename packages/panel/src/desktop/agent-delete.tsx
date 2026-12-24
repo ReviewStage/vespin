@@ -10,7 +10,7 @@ import {
 } from "@repo/ui";
 import { useMutation } from "@tanstack/react-query";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
-import { ANSWER_ACCEPTED, sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
 import { useRefusalToast } from "../settings/instant-writes.js";
 import { SHORTCUT_SUBJECT, shortcutSubject } from "../shortcut-target.js";
@@ -23,7 +23,6 @@ function deleteQuestion(name: string, archived: boolean): DialogQuestion {
     ...deleteAgentWords(name, archived),
     running: "Deleting",
     loss: CONFIRM_LOSS.IRREVERSIBLE,
-    replayUnmasked: true,
     bodyReplayMasked: true,
   };
 }
@@ -51,15 +50,14 @@ export function useAgentDelete(
 
         return deleting.mutateAsync(agent.id);
       },
-      answered: sameAnswer,
     },
     { answered: (sent) => sent ?? ANSWER_ACCEPTED, said: refusalToast },
   );
 
   const confirm = useConfirmDialog(
-    { subject: true, surfaceOpen: shown },
     confirmAct,
     confirmFailure(FAILURE_SURFACE.AGENT_DELETE, { agentId: agent.id }),
+    { surfaceOpen: shown },
   );
 
   return {

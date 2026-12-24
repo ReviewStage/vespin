@@ -8,7 +8,7 @@ import { agentTable } from "../schemas/agent.js";
 import { attachment } from "../schemas/attachment.js";
 import { user } from "../schemas/auth.js";
 import { inboxItem } from "../schemas/inbox.js";
-import { inboxMessage } from "../schemas/inbox-message.js";
+import { inboxMessage, SHOWN_AUTHOR_USER_ID, SLACK_AUTHOR_NAME } from "../schemas/inbox-message.js";
 import { messages, standingLine } from "../schemas/storage.js";
 import { InstantColumnSchema } from "./columns.js";
 import { inboxMessageReachableBy } from "./inbox-message-reach.js";
@@ -58,12 +58,10 @@ const findLinkedMessage = SqlSchema.findAll({
       db
         .select({
           author: inboxMessage.author,
-          userId: sql<
-            string | null
-          >`case when ${inboxMessage.slackAuthor} is null then ${inboxMessage.userId} end`,
+          userId: SHOWN_AUTHOR_USER_ID,
           authorName: sql<
             string | null
-          >`coalesce(${inboxMessage.slackAuthor} ->> 'name', ${inboxMessage.authorName}, ${user.name})`,
+          >`coalesce(${SLACK_AUTHOR_NAME}, ${inboxMessage.authorName}, ${user.name})`,
           authorPicture: sql<string | null>`case
             when ${inboxMessage.slackAuthor} is not null then ${inboxMessage.slackAuthor} ->> 'picture'
             else ${slackLinePicture}

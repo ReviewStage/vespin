@@ -185,7 +185,6 @@ function ViewMenu({
         <Menu
           label={INBOX_VIEW_WORDS.LABEL}
           menu={menu.drawn}
-          replayUnmasked
           groups={[
             shown.map((each) => ({
               label: INBOX_VIEW_WORDS[each],

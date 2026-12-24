@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { cn } from "../../cn.js";
 import { ICON_STROKE_WIDTH } from "../../icons/icon-size.js";
 import { Check } from "../../icons/icons.js";
-import { ignoredByReplay, REPLAY_MASKED, ReplayWords } from "../../session-replay-marks.js";
+import { ignoredByReplay, REPLAY_PRIVATE, ReplayWords } from "../../session-replay-marks.js";
 import { STATUS_TONE, type StatusTone } from "../../status-tone.js";
 import {
   ROVING_ORIENTATION,
@@ -175,7 +175,7 @@ export interface ChoiceListSettled<Value extends string> extends ChoiceListBase<
 function PickedCheck({ className }: { className: string }): React.JSX.Element {
   return (
     <Check
-      className={cn("ui-choice-check size-3 align-[-1px]", className)}
+      className={cn("ui-choice-check size-caption-glyph align-[-0.125em]", className)}
       strokeWidth={ICON_STROKE_WIDTH}
       aria-hidden="true"
       focusable="false"
@@ -357,8 +357,10 @@ function RowInside({
       ) : null}
       {option.mark === undefined ? null : (
         <span
-          className="ui-choice-mark inline-flex flex-none"
-          {...(option.replayMasked === true ? REPLAY_MASKED : undefined)}
+          className={cn(
+            "ui-choice-mark inline-flex flex-none",
+            option.replayMasked === true && REPLAY_PRIVATE,
+          )}
         >
           {option.mark}
         </span>
@@ -623,8 +625,10 @@ function SettledChoices<Value extends string>({
           <li key={option.value} className={ROW} data-picked={picked}>
             {option.mark === undefined ? null : (
               <span
-                className="ui-choice-mark inline-flex flex-none"
-                {...(option.replayMasked === true ? REPLAY_MASKED : undefined)}
+                className={cn(
+                  "ui-choice-mark inline-flex flex-none",
+                  option.replayMasked === true && REPLAY_PRIVATE,
+                )}
               >
                 {option.mark}
               </span>

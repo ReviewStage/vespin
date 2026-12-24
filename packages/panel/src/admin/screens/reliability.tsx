@@ -39,11 +39,9 @@ import {
   type DataTableColumns,
   DataTableSkeleton,
 } from "@repo/ui/data-table";
-import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { AccountCell, AccountCellSkeleton } from "../accounts-table/accounts-table.js";
-import { useAdminDoors } from "../admin-doors.js";
-import { adminReliabilityQuery, useAdminSignOut } from "../admin-queries.js";
+import { adminReliabilityQuery, useAdminRead, useAdminSignOut } from "../admin-queries.js";
 import {
   type AdminRosterChoice,
   type AdminScreenShell,
@@ -504,9 +502,8 @@ export function ReliabilityScreen({
     onOpenAccount: (id: string) => void;
   }): React.JSX.Element {
   const shownWindow = reliabilityWindow(windowDays);
-  const { reads, gate } = useAdminDoors();
   const query = windowedReadQuery(hideAdmins, shownWindow);
-  const read = useQuery({ ...adminReliabilityQuery(reads, query), enabled: !gate.heldAtGate?.() });
+  const { read, gate } = useAdminRead((reads) => adminReliabilityQuery(reads, query));
   const withdraw = useAdminSignOut(onSignOut);
   const signOut = () => withdraw.mutate();
 

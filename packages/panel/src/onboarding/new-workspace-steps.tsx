@@ -2,7 +2,6 @@ import { GITHUB_APPROVAL_WORDS } from "@repo/features/github-held-elsewhere";
 import { NEW_WORKSPACE_WORDS } from "@repo/features/workspace-settings-words";
 import { AuthPage, AuthStepFoot, ProductMark } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { type GitHubReached, GitHubSetup, useGitHubApprovalPending } from "./setup-github.js";
@@ -23,11 +22,7 @@ interface NewWorkspaceStepsProps {
 }
 
 export function NewWorkspaceSteps(props: NewWorkspaceStepsProps): React.JSX.Element {
-  return (
-    <ReplayUnmask>
-      <NewWorkspaceStep {...props} />
-    </ReplayUnmask>
-  );
+  return <NewWorkspaceStep {...props} />;
 }
 
 function NewWorkspaceStep({ tasks, onClose }: NewWorkspaceStepsProps): React.JSX.Element {

@@ -4,7 +4,7 @@ import {
   readAgent,
   readVisibleAgentWorkspace,
 } from "@repo/database/models/agent-store";
-import { readAccountNames } from "@repo/database/models/workspace-store";
+import { readAccountName } from "@repo/database/models/workspace-store";
 import { writeReceiptUndone } from "@repo/database/models/write-receipts";
 import type { LineSender, StoreWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
@@ -334,15 +334,11 @@ const setupHeard = (
   reply: InboxReply,
 ) =>
   Effect.map(
-    readAccountNames([userId]).pipe(
+    readAccountName(userId).pipe(
       Effect.tapError(logStoreFailure),
-      Effect.orElseSucceed(() => new Map<string, string>()),
+      Effect.orElseSucceed(() => undefined),
     ),
-    (names) =>
-      inboxHeardMessage(
-        item,
-        setupAnsweredWords(ask, reply.reply, names.get(userId) ?? FORMER_MEMBER),
-      ),
+    (name) => inboxHeardMessage(item, setupAnsweredWords(ask, reply.reply, name ?? FORMER_MEMBER)),
   );
 
 export const answeredAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (

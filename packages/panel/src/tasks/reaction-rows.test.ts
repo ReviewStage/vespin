@@ -8,7 +8,7 @@ import { MESSAGE_PREVIEW_SOURCE } from "@repo/features/message-preview-wire";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { showsInReplay } from "@repo/ui/session-replay-marks";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import type { WireRecord } from "@repo/wire";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -204,7 +204,10 @@ test("a Slack reaction names who wrote the message, with their Slack picture, ma
 
   expect(row.textContent).toMatch(/^🎉Reacted on Slack to .*Message from Hunter$/u);
   expect(row.querySelector("img")?.getAttribute("src")).toBe(avatar);
-  expect(showsInReplay(row.querySelector("a"))).toBe(false);
+
+  expect(
+    [...row.querySelectorAll(`a .${REPLAY_PRIVATE}`)].map((masked) => masked.textContent),
+  ).toContain("Message from Hunter");
 });
 
 test("a Slack reaction draws the emoji its colons name", async () => {

@@ -20,7 +20,6 @@
   "apps/mobile/src/split-columns.tsx": 1,
   "apps/mobile/src/tasks/task-windows.ts": 2,
   "apps/mobile/src/tasks/tree-view.ts": 2,
-  "apps/mobile/src/tasks/use-tasks.ts": 2,
   "apps/mobile/src/use-mention-offer.ts": 1,
   "apps/mobile/src/view-choices.ts": 1,
   "packages/panel/src/desktop/desktop-agent-page.tsx": 1,

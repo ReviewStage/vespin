@@ -44,7 +44,6 @@ import { agentsProcedures } from "../agents/agents-procedures.js";
 import type { MessageReceivedPart } from "../agents/attached-files.js";
 import { AgentImage } from "../agents/coder-host/agent-image.js";
 import { NATIVE_SESSION_PREFIX } from "../agents/coder-host/native-runtime.js";
-import { instancePublishedCache } from "../agents/coder-host/published.js";
 import type { SummaryModelOf } from "../agents/coder-host/replay-summary.js";
 import {
   type ApprovalLine,
@@ -93,7 +92,7 @@ import { PageLinks } from "../pages/page-links.js";
 import { modelCatalogOf, type OfferedModel } from "../providers/model-catalog.js";
 import type { WebServices } from "../runtime.js";
 import { SlackApp, slackAppService } from "../slack/slack-app.js";
-import { SlackBot, slackBotOver } from "../slack/slack-bot.js";
+import { SlackBot, type SlackWebApi, slackBotOver } from "../slack/slack-bot.js";
 import { tasksProcedures } from "../tasks/tasks-procedures.js";
 import { AGENT_KEY_RING, connectAgentApiKeys } from "../testing/agent-credentials.js";
 import {
@@ -117,6 +116,7 @@ import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-confi
 import { fixtureAgentImage } from "./agent-image-fake.js";
 import { memoryBlobStore } from "./blob-store-fake.js";
 import { hostedFetchAsClient } from "./hosted-client.js";
+import { noHostedEnvironment } from "./hosted-environment.js";
 
 export const ORIGIN = "https://app.test";
 export const TASK_AGENTS = "/api/tasks/agents";
@@ -390,19 +390,8 @@ export function fakeAgentSessions(
 }
 
 const NO_KEYS: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
+  ...noHostedEnvironment,
   providerKeyEncryptionKeys: AGENT_KEY_RING,
-  titleAnthropicApiKey: undefined,
-  voiceOpenAiApiKey: undefined,
-  suggestionsOpenAiApiKey: undefined,
-  previewApiKeys: {},
-  onPreview: false,
 };
 
 const ANALYTICS = recordingProductAnalytics();
@@ -454,6 +443,7 @@ export const standing = (
   sessionSandboxes: SandboxDeleteReach["sessionSandboxes"] = sessionSandboxesLayer,
   titleModel: InboxTitleModelOf = () => Effect.succeed(undefined),
   afterResponse: Layer.Layer<AfterResponse> | Layer.Layer<never> = Layer.empty,
+  slack?: SlackWebApi,
 ) =>
   Effect.gen(function* () {
     const client = yield* SqlClient.SqlClient;
@@ -476,7 +466,7 @@ export const standing = (
       Layer.succeed(SentryApp, sentryAppService(undefined, [])),
       Layer.succeed(PageLinks, { sandbox: undefined }),
       pullRequestLinksLayer,
-      Layer.succeed(SlackBot, slackBotOver(undefined)),
+      Layer.succeed(SlackBot, slackBotOver(slack)),
       Layer.succeed(SlackApp, slackAppService(undefined, [])),
       ANALYTICS.layer,
     );
@@ -517,12 +507,10 @@ export const standing = (
       Effect.provide(services),
     )) as Context.Context<WebServices>;
 
-    const shared = { ...seams, published: instancePublishedCache() };
-
     const routed = hostedFetchAsClient({
-      agentPullRequests: agentPullRequestProcedures(shared),
+      agentPullRequests: agentPullRequestProcedures(seams),
       agents: agentsProcedures({
-        ...shared,
+        ...seams,
         sandbox: agentSandboxLayer.pipe(
           Layer.provide(
             Layer.succeed(AgentImage, {
@@ -752,6 +740,7 @@ export const openTask = (
     readonly sessionSandboxes?: SandboxDeleteReach["sessionSandboxes"];
     readonly titleModel?: InboxTitleModelOf;
     readonly afterResponse?: Layer.Layer<AfterResponse>;
+    readonly slack?: SlackWebApi;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -790,6 +779,7 @@ export const openTask = (
       options.sessionSandboxes,
       options.titleModel,
       options.afterResponse,
+      options.slack,
     );
 
     return {
@@ -879,6 +869,7 @@ const publishedPullRequestDrafted =
 
 const publishedPullRequest = publishedPullRequestDrafted(() => false);
 
+export const AGENT_PULL_REQUEST = "/api/agents/pull-request";
 export const AGENT_PULL_REQUEST_ACTION = "/api/agents/pull-request-action";
 export const AGENT_PULL_REQUEST_VIEWED = "/api/agents/pull-request-viewed";
 

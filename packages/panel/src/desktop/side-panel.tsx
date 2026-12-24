@@ -74,7 +74,7 @@ import {
 } from "@repo/ui";
 import { GLYPH, ListIcon } from "@repo/ui/icons";
 import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
-import { ReplayUnmask, ReplayWords } from "@repo/ui/session-replay-marks";
+import { ReplayWords } from "@repo/ui/session-replay-marks";
 import {
   agentOfTab,
   agentTab,
@@ -1061,7 +1061,6 @@ function stripTabs(input: {
     tab,
     look: look(tab, {
       ...tabLook({ kind: TAB_KIND.PANEL, tab, thread: input.thread }),
-      labelReplayUnmasked: true,
       card: hungCard({ kind: TAB_KIND.PANEL, tab }),
     }),
     close: () => panel.onClose(tab),
@@ -1130,7 +1129,6 @@ function stripTabs(input: {
       tab,
       look: look(tab, {
         ...changesLook(tab, input.names),
-        labelReplayUnmasked: input.names(tab.changes) === undefined,
         card: changesCard,
       }),
       close: () => panel.onClose(tab),
@@ -1198,7 +1196,7 @@ function stripTabs(input: {
           look: look(tab, {
             icon: drawn.owner.icon,
             label: cloudBrowserTitleOf(drawn),
-            labelReplayUnmasked: !("tab" in drawn),
+            labelReplayMasked: "tab" in drawn,
             card: hungCard({
               kind: TAB_KIND.BROWSER,
               owner: drawn.owner,
@@ -1552,71 +1550,67 @@ function ActivityList({
         {strip.length === 0 ? (
           <div className="mb-control-gap px-row-inset">
             <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-              <ReplayUnmask>Nothing open beside Overview</ReplayUnmask>
+              Nothing open beside Overview
             </Text>
           </div>
         ) : (
-          <ReplayUnmask>
-            <List label="Activity" density={LIST_DENSITY.DENSE}>
-              {strip.map((entry) => (
-                <RowHintOptions key={tabKey(entry.tab)} card={entry.look.card}>
-                  <ListRow
-                    leading={entry.look.icon}
-                    title={entry.look.label}
-                    titleReplayMasked={entry.look.labelReplayUnmasked !== true}
-                    meta={
-                      entry.look.detail === undefined ? undefined : (
-                        <ReplayWords masked={entry.look.labelReplayUnmasked !== true}>
-                          {entry.look.detailTone === undefined ? (
-                            entry.look.detail
-                          ) : (
-                            <RowCount value={entry.look.detail} tone={entry.look.detailTone} />
-                          )}
-                        </ReplayWords>
-                      )
-                    }
-                    unread={entry.look.unread}
-                    hint={
-                      entry.look.card === undefined
-                        ? undefined
-                        : { Hint: RowHint, label: entry.look.label }
-                    }
-                    actions={
-                      <Tooltip label={`Close ${entry.look.label}`}>
-                        <IconButton
-                          icon={<CloseIcon />}
-                          label={`Close ${entry.look.label}`}
-                          onClick={entry.close}
-                        />
-                      </Tooltip>
-                    }
-                    onPress={() => {
-                      onListed(false);
-                      entry.look.onSelect();
-                    }}
-                  />
-                </RowHintOptions>
-              ))}
-            </List>
-          </ReplayUnmask>
+          <List label="Activity" density={LIST_DENSITY.DENSE}>
+            {strip.map((entry) => (
+              <RowHintOptions key={tabKey(entry.tab)} card={entry.look.card}>
+                <ListRow
+                  leading={entry.look.icon}
+                  title={entry.look.label}
+                  titleReplayMasked={entry.look.labelReplayMasked}
+                  meta={
+                    entry.look.detail === undefined ? undefined : (
+                      <ReplayWords masked={entry.look.labelReplayMasked}>
+                        {entry.look.detailTone === undefined ? (
+                          entry.look.detail
+                        ) : (
+                          <RowCount value={entry.look.detail} tone={entry.look.detailTone} />
+                        )}
+                      </ReplayWords>
+                    )
+                  }
+                  unread={entry.look.unread}
+                  hint={
+                    entry.look.card === undefined
+                      ? undefined
+                      : { Hint: RowHint, label: entry.look.label }
+                  }
+                  actions={
+                    <Tooltip label={`Close ${entry.look.label}`}>
+                      <IconButton
+                        icon={<CloseIcon />}
+                        label={`Close ${entry.look.label}`}
+                        onClick={entry.close}
+                      />
+                    </Tooltip>
+                  }
+                  onPress={() => {
+                    onListed(false);
+                    entry.look.onSelect();
+                  }}
+                />
+              </RowHintOptions>
+            ))}
+          </List>
         )}
         {more.length === 0 ? null : (
           <div className="side-panel-activity-more flex flex-col">
-            <ReplayUnmask>
-              <div className="pb-ui-4 px-row-inset">
-                <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-                  Open more
-                </Text>
-              </div>
-              <MenuRowList
-                label="Open a tab"
-                rows={more.map(entryRow)}
-                onPick={(id) => {
-                  onListed(false);
-                  more.find((entry) => entry.row.id === id)?.onPick();
-                }}
-              />
-            </ReplayUnmask>
+            <div className="pb-ui-4 px-row-inset">
+              <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+                Open more
+              </Text>
+            </div>
+            <MenuRowList
+              label="Open a tab"
+              rows={more.map(entryRow)}
+              onPick={(id) => {
+                onListed(false);
+                more.find((entry) => entry.row.id === id)?.onPick();
+              }}
+            />
           </div>
         )}
       </div>
@@ -2046,7 +2040,7 @@ function UnlistedPageTab({
     if (failed) failedNow();
   }, [failed, failedNow]);
 
-  if (missing) return <NotFound replayUnmasked thing={NOT_FOUND_THING.PAGE} />;
+  if (missing) return <NotFound thing={NOT_FOUND_THING.PAGE} />;
 
   return (
     <PlaceholderScope surfaces={UNLISTED_PAGE_SURFACES}>
@@ -2806,7 +2800,7 @@ function SidePanelBody({
           <PanelPhoneHead
             back={phone}
             title={listing ? TABS : (label ?? PANEL_LABEL)}
-            titleReplayUnmasked={listing || label === undefined}
+            titleReplayMasked={!listing && label !== undefined}
             listing={listing}
             shown={ownShown}
             onList={() => setOwnListed(true)}
@@ -2949,7 +2943,7 @@ const PANEL_LABEL = "Panel";
 function PanelPhoneHead({
   back,
   title,
-  titleReplayUnmasked,
+  titleReplayMasked,
   listing,
   shown,
   onList,
@@ -2957,7 +2951,7 @@ function PanelPhoneHead({
 }: {
   back: { readonly back: string; readonly onBack: () => void };
   title: string;
-  titleReplayUnmasked: boolean;
+  titleReplayMasked: boolean;
   listing: boolean;
   shown: ShownTab | undefined;
   onList: () => void;
@@ -2968,12 +2962,11 @@ function PanelPhoneHead({
       place="panel"
       start={<PhoneBack back={{ label: back.back, onPress: back.onBack }} />}
       title={title}
-      titleReplayUnmasked={titleReplayUnmasked}
+      titleReplayMasked={titleReplayMasked}
       end={
         <PlaceMore
           thing={PANEL_THING}
           shown
-          replayUnmasked={listing || shown === undefined}
           groups={(opener) => {
             const tabActions =
               listing || shown === undefined

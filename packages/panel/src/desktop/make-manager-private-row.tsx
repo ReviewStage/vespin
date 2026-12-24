@@ -23,7 +23,7 @@ import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
-import { ANSWER_ACCEPTED, refusedWith, sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 
@@ -66,15 +66,10 @@ export function MakeManagerPrivateRow({
 
   const act = useConfirmAct(making, {
     send: () => making.mutateAsync(),
-    answered: sameAnswer,
     failed: refusedWith,
   });
 
-  const confirm = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
-    act,
-    confirmFailure(FAILURE_SURFACE.MANAGER_SETTINGS),
-  );
+  const confirm = useConfirmDialog(act, confirmFailure(FAILURE_SURFACE.MANAGER_SETTINGS));
 
   const made = making.data?.status === ACTION_RESULT_STATUS.ACCEPTED;
 

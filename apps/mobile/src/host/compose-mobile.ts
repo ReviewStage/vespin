@@ -20,7 +20,6 @@ import {
   ACT_PORT_CROSSING,
   type ActPortDependencies,
   type AgentProceduresDependencies,
-  clientSettingSideEffects,
   createActPortHandler,
   feedbackProcedures,
   inProcessChannel,
@@ -50,6 +49,7 @@ import {
   type DuplicateGatewayMethod,
   type DuplicateHostAct,
   Environment,
+  ExternalOpener,
   HOST_PLATFORM_CONCERN,
   type HostAssembly,
   HostAssemblyTag,
@@ -86,6 +86,7 @@ import type * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import type * as FixtureHost from "./fixture-host.js";
 import { onLandTasksRead } from "./land-tasks-read-link.js";
+import type { FixtureScenario } from "./launch-arguments.js";
 
 const LANDED_THREAD_EVERY = "8 seconds";
 
@@ -149,28 +150,7 @@ export interface MobileHostOptions {
   readonly firstDrawn?: Effect.Effect<void> | undefined;
   readonly fork: (effect: Effect.Effect<void>) => void;
   readonly fixture: RunProfile | undefined;
-  readonly fixtureUpdateNeeded?: boolean | undefined;
-  readonly fixtureMachineAsk?: boolean | undefined;
-  readonly fixtureSetupOwed?: boolean | undefined;
-  readonly fixtureEmptyTasks?: boolean | undefined;
-  readonly fixtureNoChiefOfStaff?: boolean | undefined;
-  readonly fixtureDueReminder?: boolean | undefined;
-  readonly fixturePullRequestChips?: boolean | undefined;
-  readonly fixtureLandThreads?: boolean | undefined;
-  readonly fixtureLandManagerChat?: boolean | undefined;
-  readonly fixtureLongLists?: boolean | undefined;
-  readonly fixtureLandRows?: boolean | undefined;
-  readonly fixtureFlipMarks?: boolean | undefined;
-  readonly fixtureInboxStored?: boolean | undefined;
-  readonly fixtureInboxLate?: boolean | undefined;
-  readonly fixtureQueuedAnswers?: boolean | undefined;
-  readonly fixtureUnsentSends?: boolean | undefined;
-  readonly fixtureHoldTasksRead?: boolean | undefined;
-  readonly fixtureResetCredits?: boolean | undefined;
-  readonly fixtureDescriptionDiagram?: boolean | undefined;
-  readonly fixtureRefusesWrites?: boolean | undefined;
-  readonly fixtureMediaOrigin?: string | undefined;
-  readonly fixtureStreamTurn?: number | undefined;
+  readonly fixtureScenario: Partial<FixtureScenario>;
   readonly appVersion: string;
   readonly stateRoot: string;
   readonly device: DeviceSeams;
@@ -231,6 +211,7 @@ function seamLayers(options: MobileHostOptions) {
     }),
     Layer.succeed(Environment, ConfigProvider.fromEnv({ env: {} })),
     Layer.succeed(IdSource, { create: device.createId }),
+    Layer.succeed(ExternalOpener, { open: device.openExternal }),
     reporterLayer((message) => {
       report(message);
       device.keepLine?.(message);
@@ -284,7 +265,7 @@ function portDependencies(
       acts: operator.acts,
       reporterOf: (actor) => (actor.sender === APP_SCREENS ? reporter : undefined),
       lastSettings: () => operator.settings(),
-      sideEffects: clientSettingSideEffects({ applyLoginItem: () => {} }),
+      applyLoginItem: () => {},
     },
     tasks: {
       acts: operator.acts,
@@ -357,31 +338,20 @@ const stagedFixture = (
     | "onStoredInboxMoved"
   >,
   state: AppStateStore,
-  updateNeeded: boolean,
-  machineAsk: boolean,
-  setupOwed: boolean,
-  resetCredits: boolean,
-  landThreads: boolean,
-  landManagerChat: boolean,
-  dueReminder: boolean,
-  longLists: boolean,
-  landRows: boolean,
-  holdTasksRead: boolean,
-  descriptionDiagram: boolean,
-  pullRequestChips: boolean,
-  emptyTasks: boolean,
-  noChiefOfStaff: boolean,
-  flipMarks: boolean,
-  queuedAnswers: boolean,
-  unsentSends: boolean,
-  standsInbox: HostAssembly["fixtureInbox"],
-  inboxLate: boolean,
+  scenario: Partial<FixtureScenario>,
+  fixtureInbox: HostAssembly["fixtureInbox"],
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
       const { stageFixture, landThread, landManagerMessage } = fixtureHost;
       const landRow = fixtureHost.landRows;
-      const inboxStored = standsInbox === undefined ? undefined : yield* standsInbox;
+
+      const inboxStored =
+        scenario.inboxStored === true && fixtureInbox !== undefined
+          ? yield* fixtureInbox
+          : undefined;
+
+      const staged = { ...scenario, inboxStored: inboxStored !== undefined };
       let laid: AppInboxItems | undefined;
 
       const layStored = Effect.suspend(() => {
@@ -411,28 +381,13 @@ const stagedFixture = (
         );
       }
 
-      if (holdTasksRead) fixtureHost.holdTasksRead(state);
-      stageFixture(
-        state,
-        updateNeeded,
-        machineAsk,
-        setupOwed,
-        resetCredits,
-        dueReminder,
-        longLists,
-        descriptionDiagram,
-        pullRequestChips,
-        emptyTasks,
-        noChiefOfStaff,
-        queuedAnswers,
-        unsentSends,
-        inboxStored !== undefined,
-      );
+      if (scenario.holdTasksRead) fixtureHost.holdTasksRead(state);
+      stageFixture(state, staged);
 
-      if (!inboxLate) yield* layStored;
+      if (!scenario.inboxLate) yield* layStored;
       yield* publishAppStateChanges(
         state,
-        () => Effect.sync(() => stageFixture(state, updateNeeded)),
+        () => Effect.sync(() => stageFixture(state, staged)),
         report,
       );
 
@@ -446,13 +401,13 @@ const stagedFixture = (
         const followed = Effect.forever(Effect.andThen(Queue.take(storedMoved), layReported));
 
         yield* Effect.forkScoped(
-          inboxLate
+          scenario.inboxLate
             ? Effect.andThen(Effect.delay(layReported, LATE_INBOX_AFTER), followed)
             : followed,
         );
       }
 
-      if (landThreads) {
+      if (scenario.landThreads) {
         yield* Effect.forkScoped(
           Effect.sync(() => landThread(state)).pipe(
             Effect.delay(LANDED_THREAD_EVERY),
@@ -461,7 +416,7 @@ const stagedFixture = (
         );
       }
 
-      if (landManagerChat) {
+      if (scenario.landManagerChat) {
         yield* Effect.forkScoped(
           Effect.sync(() => landManagerMessage(state)).pipe(
             Effect.delay(LANDED_CHAT_EVERY),
@@ -470,7 +425,7 @@ const stagedFixture = (
         );
       }
 
-      if (landRows) {
+      if (scenario.landRows) {
         yield* Effect.forkScoped(
           Effect.sync(() => landRow(state)).pipe(
             Effect.delay(LANDED_ROWS_EVERY),
@@ -479,7 +434,7 @@ const stagedFixture = (
         );
       }
 
-      if (flipMarks) {
+      if (scenario.flipMarks) {
         yield* Effect.forkScoped(
           Effect.sync(() => fixtureHost.flipMarks(state)).pipe(
             Effect.delay(FLIPPED_MARKS_EVERY),
@@ -488,7 +443,7 @@ const stagedFixture = (
         );
       }
 
-      if (holdTasksRead) {
+      if (scenario.holdTasksRead) {
         yield* Effect.acquireRelease(
           Effect.sync(() => onLandTasksRead(() => fixtureHost.landTasksRead(state))),
           (stop) => Effect.sync(stop),
@@ -529,8 +484,6 @@ const composedMobile = (options: MobileHostOptions) =>
         report,
         gateway: assembly.gateway,
         acts: assembly.acts,
-        nodes: assembly.nodes,
-        node: { openExternal: device.openExternal },
         state,
       });
 
@@ -615,7 +568,7 @@ export function composeMobile(
   const launched = Layer.unwrap(
     Effect.gen(function* () {
       const mobile = yield* ComposedMobileTag;
-      const { fixture } = options;
+      const { fixture, fixtureScenario } = options;
 
       const fixtureHost =
         fixture === undefined
@@ -632,14 +585,7 @@ export function composeMobile(
             acts:
               fixture === undefined || fixtureHost === undefined
                 ? mobile.acts
-                : fixtureHost.fixtureActs(
-                    mobile.acts,
-                    fixture,
-                    mobile.state,
-                    options.fixtureRefusesWrites === true,
-                    options.fixtureMediaOrigin,
-                    options.fixtureStreamTurn,
-                  ),
+                : fixtureHost.fixtureActs(mobile.acts, fixture, mobile.state, fixtureScenario),
           })),
         ),
         effectServiceLayer(mobile.operator, report),
@@ -650,29 +596,7 @@ export function composeMobile(
       const staged =
         fixtureHost === undefined
           ? Layer.empty
-          : stagedFixture(
-              fixtureHost,
-              mobile.state,
-              options.fixtureUpdateNeeded === true,
-              options.fixtureMachineAsk === true,
-              options.fixtureSetupOwed === true,
-              options.fixtureResetCredits === true,
-              options.fixtureLandThreads === true,
-              options.fixtureLandManagerChat === true,
-              options.fixtureDueReminder === true,
-              options.fixtureLongLists === true,
-              options.fixtureLandRows === true,
-              options.fixtureHoldTasksRead === true,
-              options.fixtureDescriptionDiagram === true,
-              options.fixturePullRequestChips === true,
-              options.fixtureEmptyTasks === true,
-              options.fixtureNoChiefOfStaff === true,
-              options.fixtureFlipMarks === true,
-              options.fixtureQueuedAnswers === true,
-              options.fixtureUnsentSends === true,
-              options.fixtureInboxStored === true ? fixtureInbox : undefined,
-              options.fixtureInboxLate === true,
-            );
+          : stagedFixture(fixtureHost, mobile.state, fixtureScenario, fixtureInbox);
 
       const opening = Layer.effectDiscard(Effect.flatMap(HostOpeningTag, (held) => held.begin));
 

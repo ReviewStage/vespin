@@ -33,6 +33,7 @@ import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
 import { sessionOfBearer, signedInHeaders } from "../testing/bearer-session.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { SlackApp, type SlackAppSettings, slackAppService } from "./slack-app.js";
 import { slackBotProcedures } from "./slack-bot-procedures.js";
 import { slackInstallApp } from "./slack-install-app.js";
@@ -50,19 +51,8 @@ const SETTINGS: SlackAppSettings = {
 const KEYS = Redacted.make(`1:${Buffer.alloc(32, 7).toString("base64")}`);
 
 const ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
+  ...noHostedEnvironment,
   providerKeyEncryptionKeys: KEYS,
-  titleAnthropicApiKey: undefined,
-  voiceOpenAiApiKey: undefined,
-  suggestionsOpenAiApiKey: undefined,
-  previewApiKeys: {},
-  onPreview: false,
 };
 
 const TEAM = { id: "T0TEAM", name: "Acme" };

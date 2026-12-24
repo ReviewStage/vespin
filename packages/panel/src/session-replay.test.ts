@@ -2,14 +2,10 @@
 
 import { gunzipSync } from "node:zlib";
 import { PRODUCT_PLATFORM } from "@repo/features/analytics";
-import {
-  ignoredByReplay,
-  REPLAY_LEFT_OUT,
-  REPLAY_PRIVATE,
-  ReplayMask,
-  ReplayPrivate,
-  ReplayUnmask,
-} from "@repo/ui/session-replay-marks";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
+import { CHAT_RUN, CHAT_SIDE, ChatBubble } from "@repo/ui";
+import { Conversation, ConversationContent } from "@repo/ui/conversation";
+import { ignoredByReplay, REPLAY_LEFT_OUT, ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { text, valueFromJsonText, type WireValue } from "@repo/wire";
 import type { CaptureResult } from "posthog-js/dist/module.no-external";
 import posthog from "posthog-js/dist/module.no-external";
@@ -17,6 +13,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, test, vi } from "vitest";
 import { sessionReplay } from "./session-replay.js";
+import { ManagerChatIntro, ManagerInstructionsProvider } from "./tasks/manager-chat-intro.js";
 
 const stops: (() => void)[] = [];
 
@@ -35,6 +32,12 @@ const TYPED_MASKED = `"${"*".repeat(TYPED.length)}"`;
 const IGNORED = "one-time-code-481516";
 
 const IGNORED_MASKED = `"${"*".repeat(IGNORED.length)}"`;
+
+const FACE = {
+  character: MANAGER_FACE_CHARACTER.GHOST,
+  color: MANAGER_FACE_COLOR.BLUE,
+  emoji: "👩🏽‍🚀",
+};
 
 const GZIP_MAGIC = "\u001f\u008b";
 
@@ -56,10 +59,26 @@ function drawPage(): void {
       h("b", null, "Move to"),
       h(ReplayPrivate, null, h("i", null, "Fix the login")),
       h(
-        ReplayMask,
+        Conversation,
         null,
-        h("s", null, "Inbox excerpt"),
-        h(ReplayUnmask, null, h("em", null, "Needs you")),
+        h(
+          ConversationContent,
+          null,
+          h(ManagerInstructionsProvider, {
+            value: () => undefined,
+            children: h(ManagerChatIntro, {
+              name: "Chief of Staff",
+              replayMasked: false,
+              face: FACE,
+            }),
+          }),
+          h(ManagerChatIntro, { name: "Payroll Pat", replayMasked: true, face: undefined }),
+          h(ChatBubble, {
+            side: CHAT_SIDE.SENT,
+            run: CHAT_RUN.ALONE,
+            children: h("p", null, "Ship the invoice page"),
+          }),
+        ),
       ),
       h("pre", null, h("span", null, "const key = 1;")),
       h("div", { contentEditable: true, suppressContentEditableWarning: true }, "Drafted reply"),
@@ -67,7 +86,12 @@ function drawPage(): void {
       h("input", { className: "ignored" }),
       h("div", { className: REPLAY_LEFT_OUT }, "Remote screen"),
       h("div", { className: "open-tree" }),
-      h("div", { className: `private-tree ${REPLAY_PRIVATE}` }),
+      h(
+        "div",
+        { className: REPLAY_LEFT_OUT },
+        h("div", { className: "private-tree" }),
+        h("div", { className: "late-tree" }),
+      ),
     ),
   );
   ignoredByReplay(document.querySelector<HTMLInputElement>(".ignored"));
@@ -111,22 +135,47 @@ test("a recording shows every word but those under the private mark, in code, ty
 
   const sent: CaptureResult[] = [];
   stops.push(posthog.on("eventCaptured", (event) => sent.push(event)));
+  const lateTree = document.querySelector(".late-tree")?.attachShadow({ mode: "open" });
+
+  if (lateTree) lateTree.innerHTML = "<span>src/late.ts</span>";
+  await vi.advanceTimersByTimeAsync(100);
+
+  for (const tree of [".private-tree", ".late-tree"]) {
+    const drawn = document.querySelector(tree)?.shadowRoot;
+    drawn?.append(Object.assign(document.createElement("i"), { textContent: "src/key.ts" }));
+    drawn?.querySelector("span")?.replaceChildren("src/renamed.ts");
+  }
+
+  document.querySelector(".ui-chat-bubble")?.append("One more thing");
   typeInto(".typed", TYPED);
   typeInto(".ignored", IGNORED);
   await vi.advanceTimersByTimeAsync(10_000);
   const recording = opened(sent.filter((event) => event.event === "$snapshot"));
 
-  for (const shown of ["Move to", "Needs you", "Changed files", '"tagName":"input"', TYPED_MASKED])
+  for (const shown of [
+    "Move to",
+    "Changed files",
+    "Chief of Staff",
+    "Edit instructions",
+    FACE.emoji,
+    '"tagName":"input"',
+    TYPED_MASKED,
+  ])
     expect(recording).toContain(shown);
 
   for (const hidden of [
     "Fix the login",
-    "Inbox excerpt",
+    "Payroll Pat",
+    "Ship the invoice page",
+    "One more thing",
     "const key",
     "Drafted reply",
     "hunter2",
     TYPED,
     "src/auth.ts",
+    "src/late.ts",
+    "src/key.ts",
+    "src/renamed.ts",
     "Remote screen",
     IGNORED,
     IGNORED_MASKED,

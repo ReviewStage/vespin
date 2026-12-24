@@ -50,7 +50,6 @@ export function KeysSheet({
       open={open}
       title={SHEET_WORDS.TITLE}
       size={DIALOG_SIZE.WIDE}
-      replayUnmasked
       initialFocus={done}
       onDismiss={onDismiss}
       onKeyDown={(event) => {

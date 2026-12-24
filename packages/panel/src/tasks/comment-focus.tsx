@@ -22,7 +22,6 @@ import {
   type PendingThread,
   useDescriptionCommentsControl as useDescriptionCommentsControlOrUndefined,
 } from "@repo/ui/description-comments";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import {
   createContext,
   type ReactNode,
@@ -239,7 +238,7 @@ export function CommentsToggle({
           onClick={() => onListing(listed ? undefined : COMMENTS_FILTER.OPEN)}
         >
           <CornerCount count={unread} place={CORNER_COUNT_PLACE.INLINE}>
-            <ReplayUnmask>{commentCount(control.threads.length)}</ReplayUnmask>
+            {commentCount(control.threads.length)}
           </CornerCount>
           {unread === 0 ? null : <VisuallyHidden>{unreadLabel("", unread)}</VisuallyHidden>}
         </TextButton>

@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
+import { Database } from "@repo/database/core/query";
 import { latestTurnsOfReached, readAgent } from "@repo/database/models/agent-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { storeWriter } from "@repo/database/models/writer";
+import { turns } from "@repo/database/schemas/storage";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { agentAtWork } from "@repo/features/agent-status";
 import { memorySandbox } from "@repo/sandbox/testing";
+import { eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
 import { HttpClient } from "effect/http";
 import {
@@ -69,10 +72,12 @@ const agentWithTurn = (runtimeTurnId: string | undefined, standing: TurnStanding
     }
 
     if (standing === TURN_STANDING.PAUSED) {
-      const until = new Date(60 * 60_000);
-      yield* runtimeTurnId === undefined
-        ? write.holdQueuedTurns(target, until, 60_000)
-        : write.holdTurn(target, { turnId, until });
+      yield* Database.use((db) =>
+        db
+          .update(turns)
+          .set({ status: TURN_STATUS.PAUSED, waitsUntil: new Date(60 * 60_000) })
+          .where(eq(turns.id, turnId)),
+      );
     }
 
     return { agent, turnId };

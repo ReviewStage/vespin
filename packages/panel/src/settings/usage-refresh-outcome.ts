@@ -11,14 +11,12 @@ type UsageRefreshAnswer = ActResult<typeof ACT_KIND.PROVIDER_KEYS_REFRESH_USAGE>
 
 const REFRESHED: ToastNotice = {
   words: CREDENTIAL_WORDS.USAGE_REFRESHED,
-  replayUnmasked: true,
   tone: STATUS_TONE.COMPLETE,
 };
 
 function failedWith(failure: Omit<ShownFailure, "surface" | "act">): ToastNotice {
   return {
     words: CREDENTIAL_WORDS.REFRESH_USAGE_FAILED,
-    replayUnmasked: true,
     tone: STATUS_TONE.DANGER,
     failure: {
       surface: FAILURE_SURFACE.ACT,

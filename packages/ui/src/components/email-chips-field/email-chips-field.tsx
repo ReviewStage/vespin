@@ -3,6 +3,7 @@ import { cn } from "../../cn.js";
 import { isComposingKey } from "../../composing-key.js";
 import { AlertIcon, CheckIcon } from "../../icons/lucide-glyphs.js";
 import { joinRefs } from "../../join-refs.js";
+import { ReplayPrivate } from "../../session-replay-marks.js";
 import { INPUT_CONTROL } from "../../shadcn/input.js";
 import { STATUS_TONE } from "../../status-tone.js";
 import { AVATAR_SIZE, Avatar } from "../avatar/avatar.js";
@@ -96,7 +97,11 @@ function AddressChip({
     [EMAIL_CHIP_STATE.SENT]: STATUS_TONE.COMPLETE,
   }[chip.state];
 
-  const words = <ChipName>{chip.words}</ChipName>;
+  const words = (
+    <ChipName>
+      <ReplayPrivate>{chip.words}</ReplayPrivate>
+    </ChipName>
+  );
 
   if (disabled || !(wrong || chip.state === EMAIL_CHIP_STATE.DRAFT)) {
     return (

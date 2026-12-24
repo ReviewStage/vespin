@@ -35,7 +35,7 @@ import {
   Tooltip,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import type { ChangeMessage } from "@tanstack/react-db";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -247,7 +247,6 @@ function repositoryMenuProps(menu: ListedMenu, id: string) {
     id,
     label: menu.checked === undefined ? "Repository" : "Repositories",
     placeholder: "Search repositories",
-    replayUnmasked: true,
     rows: menu.rows.map((row) => ({ ...row, replayMasked: true })),
     noMatch: NO_MATCH,
   };
@@ -549,7 +548,9 @@ function MenuChip(
           }}
         >
           {menu.glyph}
-          <ChipName>{props.named ? <ReplayMask>{menu.label}</ReplayMask> : menu.label}</ChipName>
+          <ChipName>
+            {props.named ? <ReplayPrivate>{menu.label}</ReplayPrivate> : menu.label}
+          </ChipName>
         </Chip>
       </Tooltip>
       {menu.menu}

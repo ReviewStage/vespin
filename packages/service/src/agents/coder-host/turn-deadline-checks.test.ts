@@ -323,7 +323,7 @@ it.layer(Layer.mergeAll(getTestDB(), noNetwork, memorySandbox().layer))(
         yield* turnDeadlines.handle(turnId, resetAt);
         assert.deepEqual(
           yield* turnStatusOf(target.conversationId, turnId),
-          Option.some(TURN_STATUS.PAUSED),
+          Option.some(TURN_STATUS.QUEUED),
         );
       }),
     );

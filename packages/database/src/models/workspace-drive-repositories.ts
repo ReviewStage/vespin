@@ -1,9 +1,11 @@
-import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, eq, exists, gte, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { union } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import { agentTable } from "../schemas/agent.js";
 import { githubInstallation } from "../schemas/github-installation.js";
+import { turns } from "../schemas/storage.js";
 import { workspaceDriveRepository } from "../schemas/workspace-drive-repository.js";
 import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
 import type { AgentStoreEffect } from "./agent-store.js";
@@ -90,12 +92,12 @@ const findFailures = SqlSchema.findAll({
     ),
 });
 
-const findWorkspaces = SqlSchema.findAll({
-  Request: Schema.Void,
+const findActiveWorkspaces = SqlSchema.findAll({
+  Request: Schema.Struct({ since: Schema.Date }),
   Result: Schema.Struct({ organizationId: Schema.String }),
-  execute: () =>
-    Database.use((db) =>
-      union(
+  execute: ({ since }) =>
+    Database.use((db) => {
+      const connected = union(
         db
           .select({ organizationId: workspaceDriveRepository.organizationId })
           .from(workspaceDriveRepository),
@@ -108,8 +110,26 @@ const findWorkspaces = SqlSchema.findAll({
         db
           .select({ organizationId: workspaceTokenRepository.organizationId })
           .from(workspaceTokenRepository),
-      ),
-    ),
+      ).as("connected");
+
+      return db
+        .select({ organizationId: connected.organizationId })
+        .from(connected)
+        .where(
+          exists(
+            db
+              .select({ id: turns.id })
+              .from(agentTable)
+              .innerJoin(turns, eq(turns.conversationId, agentTable.conversationId))
+              .where(
+                and(
+                  eq(agentTable.organizationId, connected.organizationId),
+                  gte(turns.queuedAt, since),
+                ),
+              ),
+          ),
+        );
+    }),
 });
 
 const upsertRepositories = SqlSchema.void({
@@ -250,6 +270,8 @@ export function forgetWorkspaceDriveRepositories(
   return deleteRepositories({ organizationId, home, repositories: names });
 }
 
-export function workspacesWithRepositories(): AgentStoreEffect<readonly string[]> {
-  return Effect.map(findWorkspaces(undefined), (rows) => rows.map((row) => row.organizationId));
+export function activeWorkspacesWithRepositories(since: Date): AgentStoreEffect<readonly string[]> {
+  return Effect.map(findActiveWorkspaces({ since }), (rows) =>
+    rows.map((row) => row.organizationId),
+  );
 }

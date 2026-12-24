@@ -88,12 +88,10 @@ and its manifest (https://docs.slack.dev/reference/app-manifest/) holds:
   the older `features.assistant_view` cannot be chosen by a new app, and a
   switch to `agent_view` cannot be undone.
 
-An owner or admin names the repository a Slack start defaults to under
-Settings › Workspace › Slack bot (`POST /api/workspaces/slack-bot/repository`,
-kept as `slack_installation.default_repository`) and one per channel
-(`POST /api/workspaces/slack-bot/channel`, kept in `slack_channel_repository`),
-where they also put the bot in a public channel (`conversations.join`) or take
-it out of one (`conversations.leave`). The read answers an owner or admin the
-team's channels (`conversations.list`). A Slack start's repository is the one
-the message names, else its channel's, else the workspace's, else the
-member's latest agent's.
+A Slack start's repository is the one the message names, else the member's
+latest agent's.
+
+Any member reads the team's public channels and whether the bot has joined
+each (`GET /api/workspaces/slack-bot/channels`, from `conversations.list`).
+Saving an automation whose Slack trigger names a public channel joins the bot
+to it (`conversations.join`); a private one takes a person's `/invite`.

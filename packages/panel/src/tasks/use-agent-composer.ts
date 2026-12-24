@@ -30,6 +30,7 @@ import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { Option, Schema } from "effect";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AgentActAnswer } from "../act.js";
+import { uploadPreviewUrl } from "../attachment-upload.js";
 import {
   DRAFT_PLACE,
   type Draft,
@@ -116,7 +117,9 @@ function cutFrom(
 }
 
 export function fileUrl(file: MessageAttachment): string {
-  return isUploadedAttachment(file) ? "" : `data:${file.mediaType};base64,${file.data}`;
+  return isUploadedAttachment(file)
+    ? uploadPreviewUrl(file)
+    : `data:${file.mediaType};base64,${file.data}`;
 }
 
 function filesHeld(
@@ -342,12 +345,11 @@ export function useAgentComposer(input: {
     if (mounted.current && now.agentId === agentId && now.shown !== false) return;
     const { onOpen } = now;
     toast({
-      replayUnmasked: true,
       words: NOT_DELIVERED_TOAST,
       tone: STATUS_TONE.DANGER,
       failure: { surface: FAILURE_SURFACE.AGENT_SEND, cause: answer, about: { agentId } },
       ...(onOpen !== undefined && {
-        action: { label: OPEN_WORD, onPress: onOpen, replayUnmasked: true },
+        action: { label: OPEN_WORD, onPress: onOpen },
       }),
     });
   };
@@ -365,9 +367,11 @@ export function useAgentComposer(input: {
   }) => {
     const pictures = line.attachments.map((file) => {
       const id = crypto.randomUUID();
+      const url = fileUrl(file);
 
       if (isUploadedAttachment(file)) keepHeldUpload(agentId, id, file);
-      else keepPictureRead(queryClient, agentId, id, fileUrl(file));
+
+      if (url !== "") keepPictureRead(queryClient, agentId, id, url);
 
       return id;
     });

@@ -75,6 +75,7 @@ import { unreadThroughOf } from "@repo/features/read-mark";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import { dayText, sameDay } from "@repo/features/time-format";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { writeViaOf } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
 import type { ManagerChatGap } from "@repo/host/app-state";
@@ -672,9 +673,11 @@ function filesOf(
 
   const files = message.attachments.map((file) => {
     const id = crypto.randomUUID();
+    const url = fileUrl(file);
 
     if (isUploadedAttachment(file)) keepHeldUpload(agentId, id, file);
-    else keepPictureRead(client, agentId, id, fileUrl(file));
+
+    if (url !== "") keepPictureRead(client, agentId, id, url);
 
     return { name: file.name, mediaType: file.mediaType, id };
   });
@@ -1842,7 +1845,6 @@ function ManagerChatTabBody({
     },
     gone: () =>
       toast({
-        replayUnmasked: true,
         words: CHAT_MESSAGE_GONE,
         tone: STATUS_TONE.DANGER,
         failure: {
@@ -1942,7 +1944,10 @@ function ManagerChatTabBody({
     );
 
   const drawRow = (row: ChatRow): ReactNode => {
-    if (row.kind === CHAT_ROW.INTRO) return <ManagerChatIntro name={name} face={agent.face} />;
+    if (row.kind === CHAT_ROW.INTRO)
+      return (
+        <ManagerChatIntro name={name} replayMasked={!isChiefOfStaff(agent)} face={agent.face} />
+      );
 
     if (row.kind === CHAT_ROW.DAY) return <ChatDayRule at={row.at} />;
 

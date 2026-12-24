@@ -105,7 +105,7 @@ import {
 } from "../agents/composer-drafts.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { type KeptDraftWords, keepDraftFiles, listedDraftsKept } from "../kept-draft-files.js";
+import { draftStores, type KeptDraftWords, listedDraftsKept } from "../kept-draft-files.js";
 import { replyLetGo, replyPressed } from "../reply-drawn.js";
 import { registerShakeUndo } from "../shake-undo/shake-undo.js";
 import { donateManagerSuggestion } from "../share-suggestion.js";
@@ -269,7 +269,7 @@ function keepInboxFiles(): void {
   for (const [itemId, kept] of keptInboxFiles) {
     if (held.has(itemId)) continue;
     keptInboxFiles.delete(itemId);
-    keepDraftFiles(kept.place, [], 0);
+    draftStores().files.write(composerDraftPlaceKey(kept.place), undefined);
   }
 
   for (const [itemId, files] of held) {
@@ -277,7 +277,11 @@ function keepInboxFiles(): void {
 
     if (meta === undefined || keptInboxFiles.get(itemId)?.files === files) continue;
     keptInboxFiles.set(itemId, { place: meta.place, files });
-    keepDraftFiles(meta.place, files, meta.updatedAt);
+    draftStores().files.write(composerDraftPlaceKey(meta.place), {
+      place: meta.place,
+      files,
+      updatedAt: meta.updatedAt,
+    });
   }
 }
 

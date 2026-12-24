@@ -72,10 +72,9 @@ function sayReload(ask: ReloadAsk): void {
     detail: RELOAD_DETAIL,
     tone: STATUS_TONE.ATTENTION,
     glyph: UpdateIcon,
-    replayUnmasked: true,
     subject: RELOAD_SUBJECT,
     persists: true,
-    action: { label: "Reload", onPress: ask.reload, replayUnmasked: true },
+    action: { label: "Reload", onPress: ask.reload },
     onGone: () => {
       if (standingReload === ask) standingReload = undefined;
 
@@ -139,11 +138,9 @@ export function useUpdatedToast(update: UpdateSnapshot | undefined): void {
       words: `Updated to ${version}`,
       tone: STATUS_TONE.COMPLETE,
       glyph: UpdateIcon,
-      replayUnmasked: true,
       action: {
         label: "What's new",
         onPress: () => openChangelog(),
-        replayUnmasked: true,
       },
     });
   }, [toast, openChangelog, version]);
@@ -165,10 +162,9 @@ export function useReadyToast(): void {
       detail: "Restart to update.",
       tone: STATUS_TONE.ATTENTION,
       glyph: UpdateIcon,
-      replayUnmasked: true,
       subject: READY_SUBJECT,
       persists: true,
-      action: { label: "Restart", onPress: () => install(), replayUnmasked: true },
+      action: { label: "Restart", onPress: () => install() },
       onDismiss: () => keepDismissed(version),
       onGone: () => readyStanding.setState(() => false),
     });

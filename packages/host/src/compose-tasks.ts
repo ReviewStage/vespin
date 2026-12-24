@@ -798,9 +798,9 @@ function coldHolds(): ColdHolds {
   };
 }
 
-const TASK_SET_ROWS = liveRowsInSlices(TASK_ROWS_READ.parts);
+const TASK_SET_ROWS = liveRowsInSlices(TASK_ROWS_READ);
 
-const PERSON_PAGE_ROWS = liveRowsInSlices(PERSON_PAGE_READ.parts);
+const PERSON_PAGE_ROWS = liveRowsInSlices(PERSON_PAGE_READ);
 
 type PersonPageRows = typeof PERSON_PAGE_READ.rows.Type;
 

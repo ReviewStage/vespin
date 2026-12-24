@@ -2,7 +2,6 @@ import { createHash, randomBytes } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
 import {
-  AUTOMATION_ACCESS,
   type Automation,
   type AutomationChanges,
   type AutomationRunInHistory,
@@ -64,6 +63,8 @@ import {
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import type { ModelCatalog } from "../providers/model-catalog.js";
+import type { SlackBot } from "../slack/slack-bot.js";
+import { joinTriggerChannels, type SlackChannelStanding } from "../slack/slack-channels.js";
 import {
   AutomationCadence,
   cadenceOrUnavailable,
@@ -223,29 +224,19 @@ export const summaryOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   };
 });
 
-interface TargetColumns {
-  readonly targetKind: AutomationTarget["kind"];
-  readonly targetAgentId: string | null;
-}
-
 const checkedTarget = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   organizationId: string,
   target: AutomationTarget,
-): Effect.fn.Return<TargetColumns, HostedRefusal, DatabaseServices> {
-  if (target.kind === AUTOMATION_TARGET.NEW_AGENT) {
-    return { targetKind: AUTOMATION_TARGET.NEW_AGENT, targetAgentId: null };
-  }
-
-  if (target.agentId === null)
-    return { targetKind: AUTOMATION_TARGET.SAME_AGENT, targetAgentId: null };
+): Effect.fn.Return<AutomationTarget, HostedRefusal, DatabaseServices> {
+  if (target.kind === AUTOMATION_TARGET.NEW_AGENT || target.agentId === null) return target;
   const agent = yield* hostedStoreOrUnavailable(readVisibleAgent(userId, target.agentId));
 
   if (Option.isNone(agent) || agent.value.organizationId !== organizationId) {
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
 
-  return { targetKind: AUTOMATION_TARGET.SAME_AGENT, targetAgentId: agent.value.id };
+  return { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: agent.value.id };
 });
 
 const checkedScope = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -385,7 +376,7 @@ const changesOf = /* @__PURE__ */ Effect.fnUntraced(function* (
     ...(secretHash === undefined ? undefined : { webhookSecretHash: secretHash }),
     ...(scope === undefined ? undefined : { scope }),
     ...(repositories === undefined ? undefined : { repositories }),
-    ...target,
+    ...(target === undefined ? undefined : { target }),
     ...(asked.archiveSuccessful === undefined
       ? undefined
       : { archiveSuccessful: asked.archiveSuccessful }),
@@ -398,6 +389,7 @@ export interface AutomationWritten {
   readonly automation: AutomationSummary;
   readonly webhookSecret: string | undefined;
   readonly txid: string | undefined;
+  readonly slackChannels?: readonly SlackChannelStanding[] | undefined;
 }
 
 export const checkedAutomationCreate = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -434,7 +426,7 @@ export const createAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   AutomationWritten,
   HostedRefusal,
-  DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | SandboxRegistry
+  DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | SandboxRegistry | SlackBot
 > {
   const { nextRunAt, action, standing, scope, target } = yield* checkedAutomationCreate(
     userId,
@@ -458,7 +450,7 @@ export const createAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
       nextRunAt,
       webhookSecretHash: webhook?.hash ?? null,
       scope,
-      ...target,
+      target,
       privateManagerId,
       archiveSuccessful: made.archiveSuccessful ?? true,
       preset: made.preset ?? null,
@@ -490,6 +482,7 @@ export const createAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
       automation: yield* summaryOf(userId, held.value),
       webhookSecret: undefined,
       txid: undefined,
+      slackChannels: yield* joinTriggerChannels(held.value.organizationId, held.value.trigger),
     };
   }
 
@@ -507,6 +500,7 @@ export const createAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
     automation: yield* summaryOf(userId, created.value.automation),
     webhookSecret: webhook?.secret,
     txid: created.value.txid,
+    slackChannels: yield* joinTriggerChannels(standing.organizationId, made.trigger),
   };
 });
 
@@ -543,23 +537,16 @@ export const changeAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   AutomationWritten,
   HostedRefusal,
-  DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | SandboxRegistry
+  DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | SandboxRegistry | SlackBot
 > {
   if (asked.takeOver === true) return yield* takenOverAs(userId, standing, asked, source);
   const { changes, webhookSecret } = yield* changesOf(userId, standing, asked);
 
-  const access =
-    runsOn === undefined && Object.keys(asked).every((field) => field === "enabled")
-      ? AUTOMATION_ACCESS.TOGGLE
-      : AUTOMATION_ACCESS.CHANGE;
-
   const written = yield* hostedStoreOrUnavailable(
-    updateAutomationCommitted(
-      userId,
-      standing.id,
-      { ...changes, ...(runsOn === undefined ? undefined : { runsOn }) },
-      access,
-    ),
+    updateAutomationCommitted(userId, standing.id, {
+      ...changes,
+      ...(runsOn === undefined ? undefined : { runsOn }),
+    }),
   );
 
   if (Option.isNone(written)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
@@ -574,6 +561,10 @@ export const changeAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
     automation: yield* summaryOf(userId, written.value.automation),
     webhookSecret,
     txid: written.value.txid,
+    slackChannels:
+      asked.trigger === undefined && asked.enabled !== true
+        ? undefined
+        : yield* joinTriggerChannels(standing.organizationId, written.value.automation.trigger),
   };
 });
 

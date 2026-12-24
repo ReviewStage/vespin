@@ -126,6 +126,8 @@ export * from "./components/comment/comment-quote.js";
 
 export * from "./components/comment/media-comment-surface.js";
 
+export * from "./components/comment/media-comment-thumb.js";
+
 export * from "./components/composer-frame/composer-body.js";
 
 export * from "./components/composer-frame/composer-foot.js";

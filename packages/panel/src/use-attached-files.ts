@@ -4,6 +4,7 @@ import {
   type AgentAttachment,
   base64Bytes,
   isUploadedAttachment,
+  isUploadedImageType,
   spellsText,
   type UploadedAttachment,
   type UploadedAttachmentType,
@@ -25,7 +26,7 @@ import { DROP_PAYLOAD, type DropTarget, useDropTarget } from "@repo/ui";
 import { useEffect, useRef, useState } from "react";
 import { droppedFileReader } from "./app-platform.js";
 import { attachmentKindOf, countAttachmentTooLarge } from "./attachment-too-large.js";
-import { uploadedTypeOf } from "./attachment-upload.js";
+import { keepUploadPreview, uploadedTypeOf } from "./attachment-upload.js";
 import { reportShownFailure } from "./failure-report.js";
 import { encodeImage } from "./feedback-images.js";
 import { isPictureFile } from "./picture-files.js";
@@ -101,6 +102,37 @@ async function uploadOf<Uploaded extends UploadedAttachment>(
     : { attachment: uploaded };
 }
 
+function bytesOfBase64(base64: string): Uint8Array<ArrayBuffer> {
+  return Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+}
+
+async function uploadedImageOf<Uploaded extends UploadedAttachment>(
+  image: {
+    readonly name: string;
+    readonly mediaType: UploadedAttachmentType;
+    readonly data: string;
+  },
+  upload: FileUploader<Uploaded> | undefined,
+  inlineBytes: number,
+  source?: File,
+): Promise<FileRead<Uploaded>> {
+  const byteCount = base64Bytes(image.data);
+
+  if (upload === undefined || byteCount <= inlineBytes) {
+    return { attachment: { name: image.name, mediaType: image.mediaType, data: image.data } };
+  }
+
+  const body =
+    source ?? new File([bytesOfBase64(image.data)], image.name, { type: image.mediaType });
+
+  const uploaded = await upload(body, image.name, image.mediaType);
+
+  if (uploaded === undefined) return { refusal: REFUSAL.NOT_UPLOADED(image.name) };
+  keepUploadPreview(uploaded.upload, `data:${image.mediaType};base64,${image.data}`);
+
+  return { attachment: uploaded };
+}
+
 async function attachmentOf<Uploaded extends UploadedAttachment>(
   file: File,
   upload: FileUploader<Uploaded> | undefined,
@@ -112,15 +144,25 @@ async function attachmentOf<Uploaded extends UploadedAttachment>(
   const { name } = file;
   const gif = await stillGifOf(file);
 
-  if (gif !== undefined)
-    return { attachment: { name, mediaType: AGENT_ATTACHMENT_TYPE.GIF, data: gif } };
+  if (gif !== undefined) {
+    return uploadedImageOf(
+      { name, mediaType: AGENT_ATTACHMENT_TYPE.GIF, data: gif },
+      upload,
+      inlineBytes,
+      file,
+    );
+  }
 
   if (isPictureFile(file)) {
     const read = await encodeImage(file, AGENT_BOUNDS.MAX_IMAGE_BYTES);
 
     if ("unreadable" in read) return { refusal: read.unreadable ?? REFUSAL.UNREADABLE(name) };
 
-    return { attachment: { name, mediaType: read.image.mediaType, data: read.image.base64 } };
+    return uploadedImageOf(
+      { name, mediaType: read.image.mediaType, data: read.image.base64 },
+      upload,
+      inlineBytes,
+    );
   }
 
   const pdf = file.type === AGENT_ATTACHMENT_TYPE.PDF || name.toLowerCase().endsWith(".pdf");
@@ -222,7 +264,18 @@ async function fittedOf<Uploaded extends UploadedAttachment>(
     return { attachment: file };
   }
 
-  const bytes = Uint8Array.from(atob(file.data), (character) => character.charCodeAt(0));
+  if (
+    isUploadedImageType(file.mediaType) &&
+    base64Bytes(file.data) <= AGENT_BOUNDS.MAX_IMAGE_BYTES
+  ) {
+    return uploadedImageOf(
+      { name: file.name, mediaType: file.mediaType, data: file.data },
+      upload,
+      inlineBytes,
+    );
+  }
+
+  const bytes = bytesOfBase64(file.data);
 
   const uploaded = await uploadOf(
     new File([bytes], file.name, { type: file.mediaType }),
@@ -325,10 +378,32 @@ export function useAttachedFiles<Uploaded extends UploadedAttachment = never>(
     },
   };
 
+  const heldRef = useRef<readonly Held<Uploaded>[]>(options.holder?.attachments ?? own);
+  const externalRef = useRef(options.holder?.attachments);
+
+  if (options.holder?.attachments !== externalRef.current) {
+    externalRef.current = options.holder?.attachments;
+
+    if (options.holder !== undefined) heldRef.current = options.holder.attachments;
+  }
+
   const latest = useRef(options);
   latest.current = options;
-  const holderNow = () => latest.current.holder ?? ownHolder;
-  const heldNow = () => latest.current.holder?.attachments ?? ownNow.current;
+  const heldNow = () => (latest.current.holder === undefined ? ownNow.current : heldRef.current);
+
+  const updateHeld = (next: (now: readonly Held<Uploaded>[]) => readonly Held<Uploaded>[]) => {
+    const holder = latest.current.holder;
+
+    if (holder === undefined) {
+      ownHolder.update(next);
+
+      return;
+    }
+
+    heldRef.current = next(heldRef.current);
+    holder.update(next);
+  };
+
   const [reading, setReading] = useState(0);
 
   const [opened] = useState(
@@ -341,6 +416,23 @@ export function useAttachedFiles<Uploaded extends UploadedAttachment = never>(
   const settling = useRef(false);
   const wordsNow = useRef(options.words ?? "");
   const mounted = useRef(true);
+  const inFlight = useRef<Promise<void> | undefined>(undefined);
+
+  const serialized = (work: () => Promise<void>) => {
+    const previous = inFlight.current;
+    const run = previous === undefined ? work() : previous.then(work, work);
+
+    const settled = run.then(
+      () => {
+        if (inFlight.current === settled) inFlight.current = undefined;
+      },
+      () => {
+        if (inFlight.current === settled) inFlight.current = undefined;
+      },
+    );
+
+    inFlight.current = settled;
+  };
 
   useEffect(() => {
     mounted.current = true;
@@ -394,7 +486,7 @@ export function useAttachedFiles<Uploaded extends UploadedAttachment = never>(
     };
 
     const taken = withFiles(heldNow(), kept, most);
-    holderNow().update((now) => withFiles(now, kept, most).attachments);
+    updateHeld((now) => withFiles(now, kept, most).attachments);
     onRefusal(taken.refusal);
 
     const gone = chipped.filter(
@@ -406,7 +498,7 @@ export function useAttachedFiles<Uploaded extends UploadedAttachment = never>(
 
   const attach = (chosen: readonly File[]) => {
     if (chosen.length === 0 || latest.current.held === true) return;
-    const { most = AGENT_BOUNDS.MAX_ATTACHMENTS, upload, inWords, onRefusal } = latest.current;
+    const { most = AGENT_BOUNDS.MAX_ATTACHMENTS, inWords, onRefusal } = latest.current;
     const files = chosen.slice(0, Math.max(0, most - heldNow().length));
     const full = files.length < chosen.length ? REFUSAL.FULL(most) : undefined;
     const place = inWords?.place();
@@ -421,12 +513,13 @@ export function useAttachedFiles<Uploaded extends UploadedAttachment = never>(
 
     for (const name of chipped) placed.current.add(name);
     setReading((count) => count + 1);
-
-    void readFiles(files, names, upload, roomOf(heldNow(), most))
-      .then((read) => {
-        if (mounted.current) take({ ...read, refusal: read.refusal ?? full }, chipped);
-      })
-      .finally(() => setReading((count) => count - 1));
+    serialized(() =>
+      readFiles(files, names, latest.current.upload, roomOf(heldNow(), most))
+        .then((read) => {
+          if (mounted.current) take({ ...read, refusal: read.refusal ?? full }, chipped);
+        })
+        .finally(() => setReading((count) => count - 1)),
+    );
   };
 
   const drop = useDropTarget(
@@ -454,28 +547,30 @@ export function useAttachedFiles<Uploaded extends UploadedAttachment = never>(
 
       for (const name of names) placed.current.add(name);
       setReading((count) => count + 1);
-      void Promise.all(pending.map((each) => each.file))
-        .then(async (files) => {
-          const kept = files.flatMap((file, at) => (file === undefined ? [] : [at]));
+      serialized(() =>
+        Promise.all(pending.map((each) => each.file))
+          .then(async (files) => {
+            const kept = files.flatMap((file, at) => (file === undefined ? [] : [at]));
 
-          const { most = AGENT_BOUNDS.MAX_ATTACHMENTS, upload } = latest.current;
+            const { most = AGENT_BOUNDS.MAX_ATTACHMENTS, upload } = latest.current;
 
-          const done = await readFiles(
-            kept.flatMap((at) => files[at] ?? []),
-            kept.map((at) => names[at] ?? ""),
-            upload,
-            roomOf(heldNow(), most),
-          );
+            const done = await readFiles(
+              kept.flatMap((at) => files[at] ?? []),
+              kept.map((at) => names[at] ?? ""),
+              upload,
+              roomOf(heldNow(), most),
+            );
 
-          const lost = names.find((_, at) => files[at] === undefined);
+            const lost = names.find((_, at) => files[at] === undefined);
 
-          if (!mounted.current) return;
-          take(
-            { ...done, refusal: lost === undefined ? done.refusal : REFUSAL.UNREADABLE(lost) },
-            names,
-          );
-        })
-        .finally(() => setReading((count) => count - 1));
+            if (!mounted.current) return;
+            take(
+              { ...done, refusal: lost === undefined ? done.refusal : REFUSAL.UNREADABLE(lost) },
+              names,
+            );
+          })
+          .finally(() => setReading((count) => count - 1)),
+      );
 
       return names;
     },
@@ -496,14 +591,14 @@ export function useAttachedFiles<Uploaded extends UploadedAttachment = never>(
       latest.current.onRefusal(undefined);
       minted.current.add(file.name);
       placed.current.add(file.name);
-      holderNow().update((now) => withFiles(now, read, most).attachments);
+      updateHeld((now) => withFiles(now, read, most).attachments);
 
       return true;
     },
     now: heldNow,
     set: (next) => {
       latest.current.onRefusal(undefined);
-      holderNow().update(() => next);
+      updateHeld(() => next);
     },
     drop,
     settle: () => {
@@ -539,7 +634,7 @@ export function useAttachedFiles<Uploaded extends UploadedAttachment = never>(
       for (const name of marked) placed.current.add(name);
 
       if (gone.length === 0 && back.length === 0) return;
-      holderNow().update((now) => [
+      updateHeld((now) => [
         ...now.filter((file) => !gone.includes(file)),
         ...back.filter((file) => !now.some((each) => each.name === file.name)),
       ]);

@@ -1,4 +1,4 @@
-import { isComposingKey } from "@repo/ui/composing-key";
+import { escapeDismisses, KEY_LAYERS } from "@repo/ui/escape-dismisses";
 import type React from "react";
 import { useCallback, useEffect, useRef } from "react";
 
@@ -11,8 +11,6 @@ export const PANE_FLOAT = {
 export type PaneFloat = (typeof PANE_FLOAT)[keyof typeof PANE_FLOAT];
 
 const alwaysFloats = () => true;
-
-export const KEY_LAYERS = '[role="menu"], [role="dialog"], [role="alertdialog"]';
 
 const POPUP_OPEN = '[aria-haspopup]:not([aria-haspopup="false"])[aria-expanded="true"]';
 
@@ -164,15 +162,9 @@ export function useHoverPane(
     if (!floating) return;
 
     const putAway = (event: KeyboardEvent) => {
-      const held = ref.current;
-      const target = event.target instanceof Element ? event.target : null;
+      if (!escapeDismisses(event)) return;
 
-      if (event.key !== "Escape" || event.defaultPrevented || isComposingKey(event)) return;
-
-      if (target !== null && (held?.contains(target) || target.closest(KEY_LAYERS) !== null)) {
-        return;
-      }
-
+      if (event.target instanceof Node && ref.current?.contains(event.target) === true) return;
       event.preventDefault();
       close();
     };
@@ -204,8 +196,7 @@ export function useHoverPane(
       onState(PANE_FLOAT.CLOSED);
     },
     onKeyDown: (event) => {
-      if (event.key !== "Escape" || event.defaultPrevented || isComposingKey(event) || !floating)
-        return;
+      if (!floating || !escapeDismisses(event)) return;
       event.preventDefault();
       returning.current = true;
       close();

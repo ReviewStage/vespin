@@ -97,8 +97,7 @@ const holdWait = createWait();
 
 interface CardLook {
   readonly label: string;
-  readonly labelReplayUnmasked?: boolean | undefined;
-  readonly labelReplayPrivate?: boolean | undefined;
+  readonly labelReplayMasked?: boolean | undefined;
   readonly detail: string | undefined;
   readonly detailIcon?: React.JSX.Element | undefined;
   readonly endMark?: React.JSX.Element | undefined;
@@ -146,8 +145,7 @@ function taskLook(
 
   return {
     label: title?.label ?? TASK_WORDS,
-    labelReplayUnmasked: title?.label === undefined,
-    labelReplayPrivate: title?.label !== undefined,
+    labelReplayMasked: title?.label !== undefined,
     detail: title?.detail ?? (words.join(" · ") || undefined),
     detailIcon: column?.icon,
     endMark: column?.endMark?.type === WaitingCount ? undefined : column?.endMark,
@@ -158,13 +156,13 @@ function agentLook(agent: ListedAgent | undefined, tasks: TasksControl): CardLoo
   if (agent === undefined) {
     return {
       label: TAB_WORDS.AGENT,
-      labelReplayUnmasked: true,
       detail: undefined,
     };
   }
 
   return {
     label: agentName(agent, tasks.agents.models),
+    labelReplayMasked: true,
     ...automationDetail(agent, agent.workspaceId),
     endMark: agentEndMark(agent, false),
   };
@@ -187,7 +185,7 @@ function cardLook(
   if (routed === ROUTED_PLACE.PERSON && params.userId !== undefined) {
     return {
       label: title?.label ?? PERSON_WORDS,
-      labelReplayUnmasked: title?.label === undefined,
+      labelReplayMasked: title?.label !== undefined,
       detail: title?.detail,
     };
   }
@@ -196,7 +194,7 @@ function cardLook(
 
   return {
     label: title?.label ?? word ?? SCREEN_WORDS,
-    labelReplayUnmasked: title?.label === undefined,
+    labelReplayMasked: title?.label !== undefined,
     detail: title?.detail,
   };
 }
@@ -273,8 +271,7 @@ function ScreenCard({
       icon={<StepGlyph step={step} />}
       picture={useScreenSnapshot(step.place)}
       label={look.label}
-      labelReplayUnmasked={look.labelReplayUnmasked}
-      labelReplayPrivate={look.labelReplayPrivate}
+      labelReplayMasked={look.labelReplayMasked}
       detail={look.detail ?? detail}
       detailIcon={look.detailIcon}
       endMark={

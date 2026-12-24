@@ -52,11 +52,28 @@ under this deployment's secret. No checkout, listing, or task's reach of a
 repository takes that token: those are an installation's, or a member's own
 personal access token's, below.
 
-A workspace's repositories are those of the installations of the App
-connected to it (`src/github/github-installations.ts`), one per GitHub
-account, and those its members added on their own GitHub personal access
-token (`github_personal_token`). No member's sign-in is asked what it
-reaches, so a member who never signed in with GitHub reads, plans, and starts
+A workspace's repositories are those an owner or admin checked among what the
+installations of the App connected to it grant
+(`src/github/github-installations.ts`), one installation per GitHub account,
+and those its members added on their own GitHub personal access token
+(`github_personal_token`). A new installation starts with none checked, and a
+repository GitHub grants later stays unchecked. A check is `app_checked_at`
+on the repository's `workspace_repository` row, held by GitHub's id, so a
+rename keeps it.
+A token minted for a whole workspace names the checked repositories, so one
+GitHub grants while it lives stays out of its reach. GitHub names at most 500
+on a token, so past that it names the 500 updated last.
+
+Moving an installation to another workspace moves its checks with it.
+
+An installation linked before repositories were chosen has a null
+`app_checks_carried_at`: it
+reached every repository but the workspace's
+`workspace_unchecked_app_repository` rows. The first time its repositories are
+listed, `carryOverUnchecked` checks every one the listing holds but those, only
+while that is still null. A listing that fails changes nothing.
+
+No member's sign-in is asked what it reaches, so a member who never signed in with GitHub reads, plans, and starts
 agents on the installations' repositories all the same. Where no
 installation reaches a repository, the acting member's own token may
 (`src/github/workspace-repository.ts`): an agent acts as its starter only
@@ -65,7 +82,9 @@ App never falls back to anyone's token, and an automation acts as no member.
 `/api/github/token-repositories` (`src/github/github-procedures.ts`) lists
 the repositories added that way, adds one only where the member's token may
 push to it, and removes one for whoever added it or a workspace owner or
-admin. A workspace with nothing connected and nothing added has none. `workspaceRepositories(organizationId)` reads
+admin. `PUT /api/github/app-repositories` checks or unchecks one of the App's
+repositories for an owner or admin, and `/api/github/app-repositories/set`
+several at once; both answer the listing. A workspace with nothing connected and nothing added has none. `workspaceRepositories(organizationId)` reads
 every installation the workspace holds from GitHub, mending each stored
 status, skips one GitHub no longer knows or its account suspended, mints a
 token for each listing alone (`metadata: read`), and pages `GET
@@ -129,7 +148,8 @@ whether the workspace has an installation connected, `repositories` (owner,
 name, full name, default branch, private, when GitHub last saw it change,
 and `access`, `app` or `token`: the installations' listing, then the
 repositories added on a token that the member's own token also lists),
-`addable` (the repositories the member's own token may push to that the
+`unchecked` (what the installations grant that is not checked), `addable` (the
+repositories the member's own token may push to that the
 workspace lists nowhere yet, which Settings › Workspace's Add repository
 offers), and `installationUrl`. Nothing is stored. A `workspaceId` query
 names the workspace the listing is for, to a member of it; none named is the

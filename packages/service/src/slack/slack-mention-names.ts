@@ -3,7 +3,7 @@ import {
   type SlackManagerOfBot,
   slackManagerOfBotUser,
 } from "@repo/database/models/slack-manager-app-store";
-import { readAccountNames } from "@repo/database/models/workspace-store";
+import { readAccountName } from "@repo/database/models/workspace-store";
 import {
   insideCode,
   MENTION_KIND,
@@ -111,7 +111,7 @@ const writtenPerson = Effect.fnUntraced(function* (
   const member = yield* naming.memberOf(slackUserId);
 
   if (Option.isSome(member)) {
-    const accountName = (yield* readAccountNames([member.value])).get(member.value);
+    const accountName = yield* readAccountName(member.value);
 
     const name =
       accountName ??

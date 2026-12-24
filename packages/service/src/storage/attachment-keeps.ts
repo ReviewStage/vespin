@@ -12,7 +12,11 @@ import {
 } from "@repo/database/models/description-attachments";
 import type { TaskStoreFailure } from "@repo/database/models/task-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
-import { agentAttachmentTypeOf } from "@repo/features/agent-wire";
+import {
+  AGENT_ATTACHMENT_TYPE,
+  AGENT_BOUNDS,
+  agentAttachmentTypeOf,
+} from "@repo/features/agent-wire";
 import {
   CONVERSATION_PICTURE_BOUNDS,
   type ConversationMediaType,
@@ -22,7 +26,13 @@ import {
   type PictureOmission,
 } from "@repo/features/conversation-picture-wire";
 import type { DescriptionFile } from "@repo/features/description-attachment-wire";
-import { imageDimensions, sniffImageType } from "@repo/features/image-signature";
+import { isStillGif } from "@repo/features/gif-frames";
+import {
+  imageDimensions,
+  PICTURE_TYPE,
+  sniffImageType,
+  sniffPictureType,
+} from "@repo/features/image-signature";
 import { type MeasuredMedia, measuredMedia, sniffMediaType } from "@repo/features/media-signature";
 import type { RecordingMark } from "@repo/features/recording-wire";
 import { sha256Hex } from "@repo/wire";
@@ -166,12 +176,35 @@ export interface LandedFile {
   readonly landed: LandedUpload;
 }
 
-function landedMedia(sample: Uint8Array): MeasuredMedia | undefined {
+function landedMedia(sample: Uint8Array, byteCount: number): MeasuredMedia | undefined {
   const sniffed = sniffMediaType(sample);
 
-  if (sniffed === undefined || !isPlayedType(sniffed)) return undefined;
+  if (sniffed === undefined) return undefined;
 
-  return measuredMedia(sample, sniffed) ?? { contentType: sniffed, width: 0, height: 0 };
+  if (isPlayedType(sniffed)) {
+    return measuredMedia(sample, sniffed) ?? { contentType: sniffed, width: 0, height: 0 };
+  }
+
+  if (byteCount > AGENT_BOUNDS.MAX_IMAGE_BYTES) return undefined;
+
+  return measuredMedia(sample, sniffed);
+}
+
+function landedStillGif(name: string, landed: LandedUpload): HandedFile | undefined {
+  if (
+    landed.byteCount > AGENT_BOUNDS.MAX_IMAGE_BYTES ||
+    landed.sample.byteLength !== landed.byteCount ||
+    sniffPictureType(landed.sample) !== PICTURE_TYPE.GIF ||
+    !isStillGif(landed.sample)
+  ) {
+    return undefined;
+  }
+
+  return {
+    name,
+    mediaType: AGENT_ATTACHMENT_TYPE.GIF,
+    data: Buffer.from(landed.sample).toString("base64"),
+  };
 }
 
 export function keepLandedMedia(
@@ -179,9 +212,11 @@ export function keepLandedMedia(
   file: LandedFile,
 ): Effect.Effect<Option.Option<HandedFile>, TaskStoreFailure, DatabaseServices> {
   const { reserved, landed } = file;
-  const media = landedMedia(landed.sample);
+  const media = landedMedia(landed.sample, landed.byteCount);
 
-  if (media === undefined) return Effect.succeedNone;
+  if (media === undefined) {
+    return Effect.succeed(Option.fromNullishOr(landedStillGif(file.name, landed)));
+  }
 
   return Effect.gen(function* () {
     const kept = yield* keepConversationPicture(target, {

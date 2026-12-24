@@ -13,9 +13,7 @@ import {
   DataTable,
   DataTableSkeleton,
 } from "@repo/ui/data-table";
-import { useQuery } from "@tanstack/react-query";
-import { useAdminDoors } from "../admin-doors.js";
-import { adminAgentsQuery, useAdminSignOut } from "../admin-queries.js";
+import { adminAgentsQuery, useAdminRead, useAdminSignOut } from "../admin-queries.js";
 import {
   type AdminRosterChoice,
   type AdminScreenShell,
@@ -292,10 +290,9 @@ export function AgentsScreen({
   onSignOut,
   frame,
 }: AdminScreenShell & AdminRosterChoice & AdminWindowChoice): React.JSX.Element {
-  const { reads, gate } = useAdminDoors();
   const shownWindow = reliabilityWindow(windowDays);
   const query = windowedReadQuery(hideAdmins, shownWindow);
-  const read = useQuery({ ...adminAgentsQuery(reads, query), enabled: !gate.heldAtGate?.() });
+  const { read, gate } = useAdminRead((reads) => adminAgentsQuery(reads, query));
   const withdraw = useAdminSignOut(onSignOut);
   const signOut = () => withdraw.mutate();
 

@@ -934,3 +934,53 @@ it.effect(
       assert.deepEqual([chunk?.status, chunk?.attributes.input_tokens], ["ok", 152_000]);
     }),
 );
+
+it.effect(
+  "hydrates file-backed image blocks from disk as base64 vision inputs and degrades missing files to text",
+  () =>
+    Effect.gen(function* () {
+      const folder = mkdtempSync(join(tmpdir(), "vespin-runner-images-"));
+
+      try {
+        const imagePath = join(folder, "shot.png");
+        const bytes = Buffer.from("iVBORw0KGgo=", "base64");
+        writeFileSync(imagePath, bytes);
+        const missingPath = join(folder, "missing.png");
+        const { cli, write, run } = yield* launch(SHORT_TURN, fakeService());
+        yield* write(CONFIG);
+        yield* write({
+          type: INPUT_LINE.MESSAGE,
+          content: [
+            { type: "text", text: "Check both screenshots." },
+            {
+              type: "image",
+              source: { type: "file", media_type: IMAGE_MEDIA_TYPE.PNG, path: imagePath },
+            },
+            {
+              type: "image",
+              source: { type: "file", media_type: IMAGE_MEDIA_TYPE.PNG, path: missingPath },
+            },
+          ],
+        });
+        yield* Fiber.join(run);
+
+        expect(cli.prompts[0]?.message.content).toStrictEqual([
+          { type: "text", text: "Check both screenshots." },
+          {
+            type: "image",
+            source: {
+              type: "base64",
+              media_type: IMAGE_MEDIA_TYPE.PNG,
+              data: bytes.toString("base64"),
+            },
+          },
+          {
+            type: "text",
+            text: `[an image (${IMAGE_MEDIA_TYPE.PNG}) at ${missingPath} could not be read]`,
+          },
+        ]);
+      } finally {
+        rmSync(folder, { recursive: true, force: true });
+      }
+    }),
+);

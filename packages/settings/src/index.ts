@@ -133,11 +133,9 @@ export {
   APP_SETTING_SCHEMA,
   isAppSettingId,
   SETTING_SECTION,
-  SETTING_SIDE_EFFECT,
   SETTING_TIER,
   SETTINGS_PAGE,
   type SettingSection,
-  type SettingSideEffectId,
   type SettingSwitch,
   type SettingsPage,
   type SettingTier,
@@ -187,6 +185,7 @@ export {
   SETUP_SURFACE,
   type SetupGate,
   type SetupStep,
+  type SetupSurface,
   setupAtOf,
   setupGate,
   setupInvitedOf,
@@ -201,7 +200,9 @@ export {
   type SetupAudience,
   type SetupPlace,
   setupPlaceFrom,
+  setupPlaceSchema,
   setupPlaceStored,
+  setupPlacesJson,
 } from "./setup-place.js";
 
 export { SETUP_AUDIENCE_CHOICES, SETUP_WORDS } from "./setup-words.js";

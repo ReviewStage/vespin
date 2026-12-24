@@ -27,6 +27,7 @@ import {
   workspaceIdSchema,
 } from "../task-wire.js";
 import {
+  workspaceAppRepositoriesRequestSchema,
   workspaceAppRepositoryRequestSchema,
   workspaceTokenRepositoriesRequestSchema,
   workspaceTokenRepositoryRequestSchema,
@@ -41,6 +42,8 @@ const TOKEN_REPOSITORY_BODY_BYTES = 1_024;
 const TOKEN_REPOSITORIES_BODY_BYTES = 128 * 1_024;
 
 const APP_REPOSITORY_BODY_BYTES = TOKEN_REPOSITORY_BODY_BYTES;
+
+const APP_REPOSITORIES_BODY_BYTES = 1_024 * 1_024;
 
 export const GITHUB_REPOSITORY_TREE_RECURSIVE = "1";
 
@@ -120,6 +123,14 @@ export const githubContract = {
     .meta(bodyCap(APP_REPOSITORY_BODY_BYTES))
     .meta(openapi({ method: HTTP_METHOD.PUT, path: HOSTED_SERVICE_PATH.GITHUB_APP_REPOSITORIES }))
     .input(exactInput(workspaceAppRepositoryRequestSchema))
+    .output(EffectSchema.flip(githubRepositoriesAnswerSchema)),
+  setAppRepositories: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED))
+    .meta(bodyCap(APP_REPOSITORIES_BODY_BYTES))
+    .meta(
+      openapi({ method: HTTP_METHOD.PUT, path: HOSTED_SERVICE_PATH.GITHUB_APP_REPOSITORIES_SET }),
+    )
+    .input(exactInput(workspaceAppRepositoriesRequestSchema))
     .output(EffectSchema.flip(githubRepositoriesAnswerSchema)),
   repositoryFile: declaredProcedure
     .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))

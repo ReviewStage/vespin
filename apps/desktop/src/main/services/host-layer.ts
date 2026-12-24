@@ -15,6 +15,7 @@ import {
   type DuplicateGatewayMethod,
   type DuplicateHostAct,
   Environment,
+  ExternalOpener,
   type HostAssemblyTag,
   hostAssemblyLayer,
   hostKernelLayer,
@@ -73,6 +74,7 @@ function hostSeamLayersFor(dependencies: HostSeamDependencies) {
     Layer.succeed(Environment, ConfigProvider.fromEnvRecord(config.environment)),
     Layer.succeed(ServiceOrigin, config.hostedServiceBaseUrl),
     Layer.succeed(IdSource, { create: () => randomUUID() }),
+    Layer.succeed(ExternalOpener, { open: (url) => config.openExternal(url) }),
     Layer.succeed(PlatformLoopStalls, mainLoopStalls),
     reporterLayer(config.report),
     Layer.effect(

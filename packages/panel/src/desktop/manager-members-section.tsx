@@ -18,13 +18,13 @@ import {
   SettingsSection,
   useConfirmDialog,
 } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { askAct, toastFailure, unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, actorMarkWidth, PersonName } from "../actor-ref.js";
-import { ANSWER_ACCEPTED, refusedWith, sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
 import { useWorkspaceDirectory } from "../member-directory.js";
 import { QUERY_ROOT } from "../query-keys.js";
@@ -62,7 +62,6 @@ function useMemberWrites(agentId: string) {
 
     if ("failure" in answer) {
       toastFailure({
-        replayUnmasked: true,
         words: managerMemberRefusedNote(answer.failure),
         surface: FAILURE_SURFACE.MANAGER_SETTINGS,
         cause: answer,
@@ -118,15 +117,10 @@ function useLeave({
 
   const act = useConfirmAct(leaving, {
     send: () => leaving.mutateAsync(),
-    answered: sameAnswer,
     failed: refusedWith,
   });
 
-  const confirm = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
-    act,
-    confirmFailure(FAILURE_SURFACE.MANAGER_SETTINGS),
-  );
+  const confirm = useConfirmDialog(act, confirmFailure(FAILURE_SURFACE.MANAGER_SETTINGS));
 
   const body = managerLeaveLine(members, heir === undefined ? undefined : heirPerson.name);
 
@@ -192,9 +186,9 @@ function MemberRow({
       actions={act === undefined ? [] : [{ ...act, danger: true }]}
       row={{
         leading: (
-          <ReplayMask>
+          <ReplayPrivate>
             <ActorMark actor={actor} size={ACTOR_SIZE.CARD} />
-          </ReplayMask>
+          </ReplayPrivate>
         ),
         label: <PersonName name={name} you={you} />,
         control: <SettingsRowValue>{member.owner ? WORDS.OWNER : WORDS.MEMBER}</SettingsRowValue>,

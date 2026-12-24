@@ -249,7 +249,6 @@ export function useVersionRestore(
       if (result.status === ACTION_RESULT_STATUS.ACCEPTED) onRestored();
       else {
         toast({
-          replayUnmasked: true,
           words: result.reason,
           tone: STATUS_TONE.DANGER,
           failure: { surface: VERSION_RESTORE.surface, cause: result },

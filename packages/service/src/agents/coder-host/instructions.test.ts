@@ -540,6 +540,25 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
             workingStyle: WORKING_STYLE.BALANCED,
           }),
         ).toContain("Your working style is Balanced.");
+
+        expect(
+          agentCoderInstructions(managerAgent, {
+            ...base,
+            standing: managerStanding,
+            defaultModel: { model: "anthropic/claude-opus-5.6", effort: "medium" },
+          }),
+        ).toContain(
+          "The member's default agent model is `anthropic/claude-opus-5.6` (effort `medium`). Leaving `model` and `effort` out on `start_agent` runs on that default; you may still pass another connected model from `list_models` when a task clearly calls for it or the member asks.",
+        );
+
+        expect(
+          agentCoderInstructions(managerAgent, {
+            ...base,
+            standing: managerStanding,
+          }),
+        ).toContain(
+          "Leaving `model` and `effort` out on `start_agent` runs on the member's default model; you may still pass another connected model from `list_models` when a task clearly calls for it or the member asks.",
+        );
       }),
   );
 

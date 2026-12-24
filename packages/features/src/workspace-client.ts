@@ -61,7 +61,9 @@ import {
 } from "./workspace-environment-wire.js";
 import {
   type WorkspaceInvitation,
+  type WorkspaceInviteBatchAnswer,
   workspaceInvitationCancelSchema,
+  workspaceInviteBatchRequestSchema,
   workspaceInviteRequestSchema,
 } from "./workspace-invitation-wire.js";
 import {
@@ -80,6 +82,7 @@ import {
   type WorkspaceMachinesAnswer,
   type WorkspaceMember,
   type WorkspacePhotoType,
+  workspaceAppRepositoriesRequestSchema,
   workspaceAppRepositoryRequestSchema,
   workspaceCreateRequestSchema,
   workspaceDeleteRequestSchema,
@@ -465,6 +468,22 @@ export class HostedWorkspaceClient {
     );
   }
 
+  setAppRepositories(
+    workspaceId: string,
+    repositories: readonly string[],
+    checked: boolean,
+  ): Effect.Effect<WorkspaceCallResult<GitHubRepositoriesAnswer>, never, HttpClient.HttpClient> {
+    return resultOf(
+      admittedCall(
+        workspaceAppRepositoriesRequestSchema,
+        { workspaceId, repositories, checked },
+        (admitted) =>
+          hostedCall(this.#hosted.github.setAppRepositories, admitted, { as: WORKSPACE_RENAMES }),
+      ),
+      (answer) => answer,
+    );
+  }
+
   environment(
     workspaceId: string,
   ): Effect.Effect<WorkspaceCallResult<WorkspaceEnvironmentAnswer>, never, HttpClient.HttpClient> {
@@ -739,6 +758,19 @@ export class HostedWorkspaceClient {
         hostedCall(this.#hosted.workspaceInvitations.invite, admitted),
       ),
       (answer) => answer.invitation,
+    );
+  }
+
+  inviteBatch(
+    workspaceId: string,
+    emails: readonly string[],
+    role: string,
+  ): Effect.Effect<WorkspaceCallResult<WorkspaceInviteBatchAnswer>, never, HttpClient.HttpClient> {
+    return resultOf(
+      admittedCall(workspaceInviteBatchRequestSchema, { workspaceId, emails, role }, (admitted) =>
+        hostedCall(this.#hosted.workspaceInvitations.inviteBatch, admitted),
+      ),
+      (answer) => answer,
     );
   }
 

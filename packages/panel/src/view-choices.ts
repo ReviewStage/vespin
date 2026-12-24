@@ -172,7 +172,6 @@ export function useViewChoice<Key extends ViewChoiceKey>(
 
             if (!quietly) {
               showToast({
-                replayUnmasked: true,
                 words: CHOICE_REFUSED,
                 tone: STATUS_TONE.DANGER,
                 failure: {

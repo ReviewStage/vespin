@@ -70,7 +70,6 @@ import {
 } from "./schema-builders.js";
 import {
   SETTING_SECTION,
-  SETTING_SIDE_EFFECT,
   SETTING_TIER,
   SETTINGS_PAGE,
   type SettingsVisibility,
@@ -91,11 +90,9 @@ import { ZOOM_ACTUAL_SIZE, ZOOM_PERCENTS } from "./zoom.js";
 
 export {
   SETTING_SECTION,
-  SETTING_SIDE_EFFECT,
   SETTING_TIER,
   SETTINGS_PAGE,
   type SettingSection,
-  type SettingSideEffectId,
   type SettingSwitch,
   type SettingsPage,
   type SettingTier,
@@ -152,7 +149,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.PREFERENCES,
     section: SETTING_SECTION.GENERAL,
     order: 5,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
   }),
   zoom: choiceSetting({
@@ -167,7 +163,6 @@ export const APP_SETTING_SCHEMA = {
     section: SETTING_SECTION.GENERAL,
     order: 7,
     visible: desktopAppDrawn,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
   }),
   openAtLogin: toggleSetting({
@@ -178,7 +173,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.THIS_MAC,
     order: 1,
     visible: desktopAppDrawn,
-    sideEffect: SETTING_SIDE_EFFECT.LOGIN_ITEM,
     tier: SETTING_TIER.JUST_DO,
   }),
   installUpdates: toggleSetting({
@@ -189,7 +183,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.ABOUT,
     order: 1,
     visible: updatesDrawn,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
   }),
   macCommands: choiceSetting({
@@ -204,7 +197,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.THIS_MAC,
     order: 2,
     visible: () => false,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.ASK,
   }),
   computerUse: toggleSetting({
@@ -216,7 +208,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.THIS_MAC,
     order: 3,
     visible: () => false,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.ASK,
   }),
   computerUseApps: hiddenSetting({
@@ -224,7 +215,6 @@ export const APP_SETTING_SCHEMA = {
     id: APP_SETTING_ID.COMPUTER_USE_APPS,
     page: SETTINGS_PAGE.THIS_MAC,
     order: 4,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     json: computerUseAppsJson,
   }),
   keepAwake: choiceSetting({
@@ -239,7 +229,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.THIS_MAC,
     order: 3,
     visible: desktopAppDrawn,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
   }),
   voice: choiceSetting({
@@ -256,7 +245,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.AGENTS,
     section: SETTING_SECTION.VOICE,
     order: 30,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
     visible: accountDrawn,
   }),
@@ -271,7 +259,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.PREFERENCES,
     section: SETTING_SECTION.GENERAL,
     order: 300,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
     visible: accountDrawn,
   }),
@@ -286,7 +273,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.PREFERENCES,
     section: SETTING_SECTION.GENERAL,
     order: 302,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
     visible: accountDrawn,
   }),
@@ -299,7 +285,6 @@ export const APP_SETTING_SCHEMA = {
     section: SETTING_SECTION.GENERAL,
     order: 305,
     visible: () => false,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
   }),
   usageData: buildToggleSetting({
     field: "usageData",
@@ -311,7 +296,6 @@ export const APP_SETTING_SCHEMA = {
     section: SETTING_SECTION.PRIVACY,
     order: 310,
     visible: accountDrawn,
-    sideEffect: SETTING_SIDE_EFFECT.USAGE_DATA,
     tier: SETTING_TIER.ASK,
   }),
   preferBuiltInMicrophone: booleanChoiceSetting({
@@ -323,7 +307,6 @@ export const APP_SETTING_SCHEMA = {
     default: true,
     page: SETTINGS_PAGE.THIS_MAC,
     order: 4,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
     visible: microphoneRouteDrawn,
   }),
@@ -342,7 +325,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.AGENTS,
     section: SETTING_SECTION.AGENT_PREFERENCES,
     order: 400,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
     visible: accountDrawn,
   }),
@@ -357,7 +339,6 @@ export const APP_SETTING_SCHEMA = {
     default: COMMIT_AUTHOR_DEFAULT,
     page: SETTINGS_PAGE.GIT,
     order: 450,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
     visible: accountDrawn,
   }),
@@ -373,7 +354,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.AGENTS,
     section: SETTING_SECTION.MANAGERS,
     order: 50,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.ASK,
     visible: accountDrawn,
   }),
@@ -389,7 +369,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.AGENTS,
     section: SETTING_SECTION.AGENT_PREFERENCES,
     order: 100,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.ASK,
     visible: accountDrawn,
   }),
@@ -405,7 +384,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.PREFERENCES,
     section: SETTING_SECTION.NOTIFICATIONS,
     order: 500,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
     visible: accountDrawn,
   }),
@@ -420,7 +398,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.PREFERENCES,
     section: SETTING_SECTION.NOTIFICATIONS,
     order: 510,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
     visible: (view) =>
       view.accountDrawn && (view.settings.soundWhen ?? SOUND_WHEN.BACKGROUND) !== SOUND_WHEN.OFF,
@@ -436,7 +413,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.PREFERENCES,
     section: SETTING_SECTION.NOTIFICATIONS,
     order: 515,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
     visible: (view) =>
       view.accountDrawn && (view.settings.soundWhen ?? SOUND_WHEN.BACKGROUND) !== SOUND_WHEN.OFF,
@@ -449,7 +425,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.PREFERENCES,
     section: SETTING_SECTION.NOTIFICATIONS,
     order: 520,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
     visible: accountDrawn,
   }),
@@ -460,7 +435,6 @@ export const APP_SETTING_SCHEMA = {
     default: false,
     page: SETTINGS_PAGE.ACCOUNT,
     order: 900,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     visible: () => false,
   }),
   setupPlace: hiddenSetting({
@@ -468,7 +442,6 @@ export const APP_SETTING_SCHEMA = {
     id: APP_SETTING_ID.SETUP_PLACE,
     page: SETTINGS_PAGE.ACCOUNT,
     order: 910,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     json: setupPlaceJson,
   }),
   onboardingSurvey: hiddenSetting({
@@ -476,7 +449,6 @@ export const APP_SETTING_SCHEMA = {
     id: APP_SETTING_ID.ONBOARDING_SURVEY,
     page: SETTINGS_PAGE.ACCOUNT,
     order: 920,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     json: onboardingSurveyJson,
   }),
   introsSeen: hiddenSetting({
@@ -484,7 +456,6 @@ export const APP_SETTING_SCHEMA = {
     id: APP_SETTING_ID.INTROS_SEEN,
     page: SETTINGS_PAGE.ACCOUNT,
     order: 930,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     json: seenIdsJson,
   }),
   tipsSeen: hiddenSetting({
@@ -492,7 +463,6 @@ export const APP_SETTING_SCHEMA = {
     id: APP_SETTING_ID.TIPS_SEEN,
     page: SETTINGS_PAGE.ACCOUNT,
     order: 935,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     json: seenIdsJson,
   }),
   githubWakesOff: hiddenSetting({
@@ -500,7 +470,6 @@ export const APP_SETTING_SCHEMA = {
     id: APP_SETTING_ID.GITHUB_WAKES_OFF,
     page: SETTINGS_PAGE.GIT,
     order: 940,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     json: githubWakesOffJson,
   }),
   newAgentServersOff: hiddenSetting({
@@ -508,7 +477,6 @@ export const APP_SETTING_SCHEMA = {
     id: APP_SETTING_ID.NEW_AGENT_SERVERS_OFF,
     page: SETTINGS_PAGE.AGENTS,
     order: 950,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     json: newAgentServersOffJson,
   }),
   workspaceOrder: hiddenSetting({
@@ -516,7 +484,6 @@ export const APP_SETTING_SCHEMA = {
     id: APP_SETTING_ID.WORKSPACE_ORDER,
     page: SETTINGS_PAGE.ACCOUNT,
     order: 960,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     json: workspaceOrderJson,
   }),
   inbox: accountToggleSetting({
@@ -526,7 +493,6 @@ export const APP_SETTING_SCHEMA = {
     default: true,
     page: SETTINGS_PAGE.PREFERENCES,
     order: 306,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     visible: () => false,
   }),
   lineNumbers: accountToggleSetting({
@@ -537,7 +503,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.PREFERENCES,
     visible: inFileViewOnly,
     order: 225,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
   }),
   wordWrap: accountToggleSetting({
     field: "wordWrap",
@@ -547,7 +512,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.PREFERENCES,
     visible: inFileViewOnly,
     order: 220,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
   }),
   diffLayout: choiceSetting({
     field: "diffLayout",
@@ -559,7 +523,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.PREFERENCES,
     visible: inFileViewOnly,
     order: 200,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
   }),
   diffIndicators: choiceSetting({
     field: "diffIndicators",
@@ -571,7 +534,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.PREFERENCES,
     visible: inFileViewOnly,
     order: 210,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
   }),
   inlineDiff: choiceSetting({
     field: "inlineDiff",
@@ -583,7 +545,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.PREFERENCES,
     visible: inFileViewOnly,
     order: 205,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
   }),
   diffBackgrounds: accountToggleSetting({
     field: "diffBackgrounds",
@@ -593,7 +554,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.PREFERENCES,
     visible: inFileViewOnly,
     order: 215,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
   }),
   diffDarkTheme: choiceSetting({
     field: "diffDarkTheme",
@@ -605,7 +565,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.PREFERENCES,
     visible: inFileViewOnly,
     order: 235,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
   }),
   diffLightTheme: choiceSetting({
     field: "diffLightTheme",
@@ -617,7 +576,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.PREFERENCES,
     visible: inFileViewOnly,
     order: 240,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
   }),
   diffFont: choiceSetting({
     field: "diffFont",
@@ -629,7 +587,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.PREFERENCES,
     visible: inFileViewOnly,
     order: 245,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
   }),
   diffFontSize: choiceSetting({
     field: "diffFontSize",
@@ -641,7 +598,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.PREFERENCES,
     visible: inFileViewOnly,
     order: 250,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
   }),
   diffLineHeight: choiceSetting({
     field: "diffLineHeight",
@@ -653,7 +609,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.PREFERENCES,
     visible: inFileViewOnly,
     order: 255,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
   }),
   diffLigatures: accountToggleSetting({
     field: "diffLigatures",
@@ -663,7 +618,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.PREFERENCES,
     visible: inFileViewOnly,
     order: 260,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
   }),
   diffMinimizeComments: accountToggleSetting({
     field: "diffMinimizeComments",
@@ -673,7 +627,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.PREFERENCES,
     visible: inFileViewOnly,
     order: 230,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
   }),
   developerMode: toggleSetting({
     field: "developerMode",
@@ -683,7 +636,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.ABOUT,
     section: SETTING_SECTION.DEVELOPER,
     order: 900,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
   }),
 } as const;

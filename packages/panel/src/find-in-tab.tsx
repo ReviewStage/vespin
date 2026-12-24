@@ -20,7 +20,6 @@ import {
   useDisclosureFinding,
 } from "@repo/ui";
 import { FIND_SKIP_ATTRIBUTE } from "@repo/ui/find-skip";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { type StripTab, sameTab } from "@repo/ui/tab-strip-model";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { type Store, useCreateStore, useSelector } from "@tanstack/react-store";
@@ -329,27 +328,25 @@ function FindBar({
       {...{ [FIND_SKIP_ATTRIBUTE]: "" }}
     >
       <div className="find-bar-field mr-list-gap w-find-field">
-        <ReplayUnmask>
-          <SearchField
-            ref={field}
-            label="Find"
-            placeholder="Find"
-            value={query}
-            onChange={onQuery}
-            tally={
-              query.length === 0 || tally === undefined
-                ? undefined
-                : {
-                    count: tally.count,
-                    at: tally.at < 0 ? undefined : tally.at,
-                    more: tally.more,
-                  }
-            }
-            onEnter={() => onStep(FIND_STEP.NEXT)}
-            onShiftEnter={() => onStep(FIND_STEP.PREVIOUS)}
-            onEscape={onClose}
-          />
-        </ReplayUnmask>
+        <SearchField
+          ref={field}
+          label="Find"
+          placeholder="Find"
+          value={query}
+          onChange={onQuery}
+          tally={
+            query.length === 0 || tally === undefined
+              ? undefined
+              : {
+                  count: tally.count,
+                  at: tally.at < 0 ? undefined : tally.at,
+                  more: tally.more,
+                }
+          }
+          onEnter={() => onStep(FIND_STEP.NEXT)}
+          onShiftEnter={() => onStep(FIND_STEP.PREVIOUS)}
+          onEscape={onClose}
+        />
       </div>
       {details === undefined ? null : (
         <Tooltip label={DETAILS_LABEL} fixedCopy>
@@ -377,9 +374,7 @@ function FindBar({
       />
       <BarButton label="Close find" onPress={onClose} icon={<CloseIcon />} />
       {left === 0 || details === undefined ? null : (
-        <ReplayUnmask>
-          <LeftOutLine left={left} onInclude={() => details.onSearched(true)} />
-        </ReplayUnmask>
+        <LeftOutLine left={left} onInclude={() => details.onSearched(true)} />
       )}
     </MenuSurface>
   );

@@ -112,10 +112,6 @@ function agentOfAnswer(answer: AgentPageAnswerView): ListedAgent | undefined {
   return "failure" in answer ? undefined : listedAgentOfPage(answer.agent);
 }
 
-export function useFollowedAgent(agentId: string | undefined): FollowedAgent | undefined {
-  return useAgentRow(agentId);
-}
-
 export function useShownAgent(agentId: string): FollowedAgent | undefined {
   return useShownAgentRead(agentId).agent;
 }
@@ -125,7 +121,7 @@ const notShown = (): undefined => undefined;
 export function useShownAgentRead(agentId: string): ShownAgentRead {
   const acts = useHostActs();
   const follow = useHostFollow();
-  const listed = useFollowedAgent(agentId);
+  const listed = useAgentRow(agentId);
   const { data: listStatus } = useQuery({ ...appStateQuery, select: selectTasksListStatus });
   const own = listed === undefined && agentId !== "";
 

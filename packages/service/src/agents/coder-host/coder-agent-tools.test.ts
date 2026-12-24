@@ -1318,6 +1318,67 @@ test("a worker a Manager starts naming no permission mode inherits the Manager's
   expect((await storedStart(owner, fromAsk)).permissionMode).toBe(AGENT_PERMISSION_MODE.ASK);
 });
 
+test("start_agent without model resolves to the member's default model for both Managers and coding agents, while allowing explicit model overrides", async () => {
+  const { workspaceId, plans: tasks, agents } = await openWorkspaces();
+  const owner = agents.caller.userId;
+  const manager = await managerOn(owner, workspaceId);
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const managerCall = await peerCaller(hostOf(), manager, agentSessions.services);
+  const workerCall = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+
+  const defaultModel = "cursor/grok-4.7";
+
+  await database.run(
+    writeMemberPreferences(owner, workspaceId, {
+      agent: { model: defaultModel, effort: "high" },
+    }),
+  );
+
+  const managerOmitted = await managerCall(
+    AGENT_TOOL.START_AGENT,
+    {
+      runsOn: IN_THE_CLOUD,
+      taskId: tasks.invitations,
+      branch: DEFAULT_BRANCH,
+      prompt: "Use the developer's configured default model.",
+    },
+    "manager-default-model",
+  );
+
+  const managerOmittedStored = await storedStart(owner, managerOmitted);
+  expect([managerOmittedStored.model, managerOmittedStored.effort]).toEqual([defaultModel, "high"]);
+
+  const workerOmitted = await workerCall(
+    AGENT_TOOL.START_AGENT,
+    {
+      runsOn: IN_THE_CLOUD,
+      taskId: tasks.invitations,
+      branch: DEFAULT_BRANCH,
+      prompt: "Worker omitting model also uses the member's configured default model.",
+    },
+    "worker-default-model",
+  );
+
+  const workerOmittedStored = await storedStart(owner, workerOmitted);
+  expect([workerOmittedStored.model, workerOmittedStored.effort]).toEqual([defaultModel, "high"]);
+
+  const managerOverride = await managerCall(
+    AGENT_TOOL.START_AGENT,
+    {
+      model: OPUS,
+      effort: "low",
+      runsOn: IN_THE_CLOUD,
+      taskId: tasks.invitations,
+      branch: DEFAULT_BRANCH,
+      prompt: "Pick another connected model when appropriate.",
+    },
+    "manager-override-model",
+  );
+
+  const managerOverrideStored = await storedStart(owner, managerOverride);
+  expect([managerOverrideStored.model, managerOverrideStored.effort]).toEqual([OPUS, "low"]);
+});
+
 test("a Manager's create_task, start_agent, and create_manager each record the member's chat message it names, refuse unnamed calls on a multi-message turn, accept none, and a coding agent's record none", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const owner = agents.caller.userId;
@@ -2092,6 +2153,47 @@ test("list_tasks names the open tasks of the caller's workspace, its own marked,
   const paged = await call(AGENT_TOOL.LIST_TASKS, { offset: 1 });
   assert.equal(isWireArray(paged.tasks) ? paged.tasks.length : -1, 1);
   expect([billing.total, paged.total]).toEqual([1, 2]);
+
+  const exportNames = Array.from({ length: 60 }, (_, index) => `Export ${index}`);
+  await database.run(
+    Effect.flatMap(Database, (db) =>
+      db.insert(task).values(
+        exportNames.map((name, index) => ({
+          organizationId: workspaceId,
+          userId: caller.userId,
+          name,
+          number: 1000 + index,
+          description: "",
+          status: index < 55 ? TASK_STATUS.DONE : TASK_STATUS.TODO,
+          createdAt: new Date(Date.UTC(2020, 0, 1, 0, index)),
+        })),
+      ),
+    ),
+  );
+
+  const exportsPage = async (offset: number) => {
+    const { tasks, total, nextOffset } = await call(AGENT_TOOL.LIST_TASKS, {
+      nameContains: "export",
+      status: TASK_STATUS.DONE,
+      offset,
+    });
+
+    assert.ok(isWireArray(tasks));
+
+    return { names: tasks.map((each) => isRecord(each) && each.name), total, nextOffset };
+  };
+
+  const newestDone = exportNames.slice(0, 55).toReversed();
+  expect(await exportsPage(0)).toEqual({
+    names: newestDone.slice(0, 50),
+    total: 55,
+    nextOffset: 50,
+  });
+  expect(await exportsPage(50)).toEqual({
+    names: newestDone.slice(50),
+    total: 55,
+    nextOffset: null,
+  });
   assert.deepEqual(await call(AGENT_TOOL.LIST_TASKS, { offset: -1 }), {
     status: ACTION_RESULT_STATUS.REJECTED,
     reason: AGENT_TOOL_REFUSAL.UNREADABLE_TASKS,
@@ -4889,8 +4991,7 @@ test("a private Manager's tasks, agents, and automations are never named to its 
         guards: AUTOMATION_DEFAULT_GUARDS,
         nextRunAt: null,
         webhookSecretHash: null,
-        targetKind: AUTOMATION_TARGET.SAME_AGENT,
-        targetAgentId: manager.id,
+        target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: manager.id },
       }),
     ),
   );

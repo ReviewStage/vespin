@@ -13,20 +13,9 @@ import {
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import type { WireValue } from "@repo/wire";
 import { send } from "@vercel/queue";
-import {
-  Cause,
-  Clock,
-  Config,
-  ConfigProvider,
-  Context,
-  Duration,
-  Effect,
-  Layer,
-  Option,
-  Schema,
-} from "effect";
-import { SqlClient } from "effect/sql";
-import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../../auth/auth-deployment.js";
+import { Cause, Clock, Context, Duration, Effect, Layer, Option, Schema } from "effect";
+import { outsideTransaction } from "../../queues/in-process-delivery.js";
+import { publishesToVercel } from "../../queues/publishes-to-vercel.js";
 import {
   QUEUE_ACKNOWLEDGED,
   type QueueAnswer,
@@ -165,10 +154,6 @@ const VERCEL_TURN_QUEUE: TurnQueueService = {
     ),
 };
 
-const outsideTransaction = Effect.flatMap(SqlClient.SqlClient, (client) =>
-  Effect.map(Effect.context<DatabaseServices>(), Context.omit(client.transactionService)),
-);
-
 const deliveredInProcess = (message: TurnMessage, until: number) =>
   Effect.gen(function* () {
     if (message.guard === true) yield* Effect.sleep(TURN_DELIVERY.GUARD_AFTER);
@@ -206,9 +191,8 @@ function inProcessTurnQueue(): TurnQueueService {
         const until = now + Duration.toMillis(TURN_DELIVERY.RETENTION);
 
         if (how === TURN_PUBLISH.KEYED) kept.set(turn.turnId, until);
-        const services = yield* outsideTransaction;
         yield* Effect.forkDetach(
-          deliveredInProcess(turnMessage(turn, how), until).pipe(Effect.provideContext(services)),
+          outsideTransaction(deliveredInProcess(turnMessage(turn, how), until)),
         );
 
         return TURN_SENT.SENT;
@@ -233,19 +217,8 @@ export const TurnQueue = Context.Reference<TurnQueueService>("@repo/service/Turn
 
 export const turnQueueFromEnvironment = Layer.effect(
   TurnQueue,
-  Effect.map(Config.option(Config.String(AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT)), (deployment) =>
-    Option.exists(
-      deployment,
-      (named) =>
-        named === DEPLOYMENT_ENVIRONMENT.PRODUCTION || named === DEPLOYMENT_ENVIRONMENT.PREVIEW,
-    )
-      ? VERCEL_TURN_QUEUE
-      : inProcessTurnQueue(),
-  ).pipe(
-    Effect.provideServiceEffect(
-      ConfigProvider.ConfigProvider,
-      Effect.sync(() => ConfigProvider.fromEnv()),
-    ),
+  Effect.map(publishesToVercel, (toVercel) =>
+    toVercel ? VERCEL_TURN_QUEUE : inProcessTurnQueue(),
   ),
 );
 

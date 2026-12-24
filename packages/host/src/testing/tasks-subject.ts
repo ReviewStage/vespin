@@ -1016,6 +1016,7 @@ export function fakeService(tasks: Task[]): FakeService {
       setTokenRepository: () => Effect.succeed(service.tokenRepositorySet ?? UNANSWERED_WORKSPACE),
       setTokenRepositories: () => Effect.succeed(UNANSWERED_WORKSPACE),
       setAppRepository: () => Effect.succeed(UNANSWERED_WORKSPACE),
+      setAppRepositories: () => Effect.succeed(UNANSWERED_WORKSPACE),
       environment: () => Effect.succeed(UNANSWERED_WORKSPACE),
       putVariable: () => Effect.succeed(UNANSWERED_WORKSPACE),
       saveVariables: () => Effect.as(service.variablesAnswered, service.variablesSaved),
@@ -1376,6 +1377,27 @@ export function fakeService(tasks: Task[]): FakeService {
           service.invitations[workspaceId] = [...(service.invitations[workspaceId] ?? []), made];
 
           return { ok: true, answer: made } as const;
+        }),
+      inviteBatch: (workspaceId, emails, role) =>
+        Effect.sync(() => {
+          service.reads.push(`inviteBatch:${workspaceId}:${emails.join(",")}`);
+
+          if (service.notPermitted) return NOT_PERMITTED_WORKSPACE;
+
+          const invitations: WorkspaceInvitation[] = emails.map((email) => ({
+            id: `inv-${email}`,
+            email,
+            role: role === WORKSPACE_ROLE.ADMIN ? WORKSPACE_ROLE.ADMIN : WORKSPACE_ROLE.MEMBER,
+            expiresAt: "2026-10-16T12:00:00.000Z",
+            acceptUrl: `https://vespin.dev/accept-invitation.html?id=inv-${email}`,
+          }));
+
+          service.invitations[workspaceId] = [
+            ...(service.invitations[workspaceId] ?? []),
+            ...invitations,
+          ];
+
+          return { ok: true, answer: { invitations, refused: [] } } as const;
         }),
       cancelInvitation: (workspaceId, invitationId) =>
         Effect.sync(() => {

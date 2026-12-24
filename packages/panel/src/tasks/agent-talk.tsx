@@ -17,7 +17,6 @@ const SWITCH_QUESTION = {
   verb: "End and call",
   running: "Ending the other call",
   loss: CONFIRM_LOSS.IRREVERSIBLE,
-  replayUnmasked: true,
 } as const;
 
 export interface TalkInto {
@@ -43,9 +42,9 @@ export function AgentCallButton({ into }: { into: TalkInto | NewAgentTalk }): Re
   };
 
   const switching = useConfirmDialog(
-    { subject: call !== undefined, surfaceOpen: true },
     neverBusyAct(start),
     confirmFailure(FAILURE_SURFACE.VOICE_CALL),
+    { subject: call !== undefined },
   );
 
   return (

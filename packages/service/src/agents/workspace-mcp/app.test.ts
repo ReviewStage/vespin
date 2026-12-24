@@ -22,7 +22,7 @@ import { and, eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option, Redacted } from "effect";
 import { type HttpClient, HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
-import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
+import { HostedEnvironment } from "../../environment.js";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import type { IntegrationConnect } from "../../integrations/integration-connect.js";
 import { PageLinks } from "../../pages/page-links.js";
@@ -33,6 +33,7 @@ import { noSandboxBrowserLayer } from "../../testing/agent-browser-fake.js";
 import { SIZED_PNG } from "../../testing/agents-app-support.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
+import { noHostedEnvironment } from "../../testing/hosted-environment.js";
 import {
   CONNECTOR_ASKED_NOTHING,
   integrationConnectOf,
@@ -64,22 +65,6 @@ const SUITE = Layer.mergeAll(getTestDB(), memorySandbox().layer, blobs.layer);
 
 const ORIGIN = "https://app.test";
 
-const NO_ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
-  providerKeyEncryptionKeys: undefined,
-  titleAnthropicApiKey: undefined,
-  voiceOpenAiApiKey: undefined,
-  suggestionsOpenAiApiKey: undefined,
-  previewApiKeys: {},
-  onPreview: false,
-};
-
 const NO_INTEGRATIONS = integrationConnectOf(() => ({
   ...CONNECTOR_ASKED_NOTHING,
   configured: false,
@@ -105,7 +90,7 @@ const doorServices = Effect.gen(function* () {
     NO_GITHUB,
     modelCatalogOf([]),
     NO_INTEGRATIONS,
-    Layer.succeed(HostedEnvironment, NO_ENVIRONMENT),
+    Layer.succeed(HostedEnvironment, noHostedEnvironment),
     Layer.succeed(SentryApp, sentryAppService(undefined, [])),
     Layer.succeed(SlackBot, slackBotOver(undefined)),
     Layer.succeed(SlackApp, slackAppService(undefined, [])),

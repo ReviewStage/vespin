@@ -118,6 +118,7 @@ export const MANAGER_COVERAGE = {
         "setTokenRepository",
         "setTokenRepositories",
         "setAppRepository",
+        "setAppRepositories",
       ],
       repositoryPins: ["list", "set"],
     },
@@ -549,6 +550,7 @@ export const MANAGER_EXCLUSIONS = {
   workspaceGithub: { connect: NEEDS_BROWSER, disconnect: RETIRED, move: NOT_YET_BUILT },
   workspaceInvitations: {
     offer: NEEDS_BROWSER,
+    inviteBatch: SCREEN_ONLY,
   },
   workspaceLinear: {
     install: NEEDS_BROWSER,
@@ -559,6 +561,7 @@ export const MANAGER_EXCLUSIONS = {
     install: NEEDS_BROWSER,
   },
   workspaceSlackBot: {
+    channels: SCREEN_ONLY,
     install: NEEDS_BROWSER,
     disconnect: DESTRUCTIVE,
   },

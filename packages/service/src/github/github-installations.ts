@@ -8,8 +8,8 @@ import {
 } from "@repo/database/github-installation-vocabulary";
 import { clearGitHubApprovalRequest } from "@repo/database/models/github-approval-request-store";
 import { invalidateMovedMacSeeds } from "@repo/database/models/host-workspace-seeds";
+import { moveAppRepositories } from "@repo/database/models/workspace-repositories";
 import { WORKSPACE_NAME } from "@repo/database/models/workspace-store";
-import { migrateWorkspaceUncheckedAppRepositories } from "@repo/database/models/workspace-unchecked-app-repository-store";
 import { member, organization } from "@repo/database/schemas/auth";
 import { githubInstallIntent } from "@repo/database/schemas/github-install-intent";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
@@ -62,6 +62,7 @@ const WorkspaceInstallationSchema = Schema.Struct({
   installationId: Schema.Number,
   accountLogin: Schema.String,
   status: InstallationStatusSchema,
+  appChecksCarriedAt: Schema.NullOr(Schema.Date),
   updatedAt: Schema.Date,
 });
 
@@ -152,6 +153,7 @@ const upsertInstallation = SqlSchema.findOneOption({
           accountLogin: row.accountLogin,
           accountType: row.accountType,
           status: row.status,
+          appChecksCarriedAt: row.now,
           createdAt: row.now,
           updatedAt: row.now,
         })
@@ -163,6 +165,7 @@ const upsertInstallation = SqlSchema.findOneOption({
             accountLogin: row.accountLogin,
             accountType: row.accountType,
             status: sql`case when ${sameWorkspace} and ${githubInstallation.installationId} = ${row.installationId} then ${githubInstallation.status} else ${row.status} end`,
+            appChecksCarriedAt: sql`case when ${sameWorkspace} then ${githubInstallation.appChecksCarriedAt} else ${row.now} end`,
             createdAt: sql`case when ${sameWorkspace} then ${githubInstallation.createdAt} else ${row.now} end`,
             updatedAt: row.now,
           },
@@ -334,6 +337,7 @@ const findInstallationsOfWorkspace = SqlSchema.findAll({
           installationId: githubInstallation.installationId,
           accountLogin: githubInstallation.accountLogin,
           status: githubInstallation.status,
+          appChecksCarriedAt: githubInstallation.appChecksCarriedAt,
           updatedAt: githubInstallation.updatedAt,
         })
         .from(githubInstallation)
@@ -449,7 +453,7 @@ const finishInstallationMove = Effect.fnUntraced(function* (
   target: string,
   logins: readonly string[],
 ) {
-  yield* migrateWorkspaceUncheckedAppRepositories(source, target, logins);
+  yield* moveAppRepositories(source, target, logins);
   yield* clearGitHubApprovalRequest(target);
   yield* invalidateMovedMacSeeds({ organizationId: source, logins });
 });

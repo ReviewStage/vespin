@@ -147,7 +147,6 @@ export function refusedSettles(
 const RESOLVE_WRITE = {
   words: ({ items, words }) => words ?? (items.length === 1 ? RESOLVED_ONE : resolvedWords(items)),
   chip: ({ items }) => inboxItemChip(items),
-  unmasked: () => true,
   act: ({ close }, { items, keys }) =>
     Promise.all(
       items.map((item, at) =>

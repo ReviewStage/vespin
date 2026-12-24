@@ -31,7 +31,7 @@ import {
   Time,
   useMinute,
 } from "@repo/ui";
-import { ReplayMask, ReplayPrivate, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { samePullRequestAddress } from "@repo/ui/tab-strip-model";
 import { useLiveQuery } from "@tanstack/react-db";
 import { type ReactNode, useCallback, useMemo, useRef, useSyncExternalStore } from "react";
@@ -303,22 +303,21 @@ function CreatedFact({
   const now = useMinute();
 
   return (
-    <Fact label={<ReplayUnmask>{ORIGIN_WORDS.CREATED}</ReplayUnmask>}>
-      <ReplayMask>
+    <Fact label={ORIGIN_WORDS.CREATED}>
+      <ReplayPrivate>
         <ActorRef actor={maker ?? creator} />
-      </ReplayMask>
-      <ReplayUnmask>
-        <span className="text-muted-foreground">
-          {"· "}
-          <Time at={task.createdAt} now={now} look={TIME_LOOK.AGO} />
-        </span>
-      </ReplayUnmask>
+      </ReplayPrivate>
+
+      <span className="text-muted-foreground">
+        {"· "}
+        <Time at={task.createdAt} now={now} look={TIME_LOOK.AGO} />
+      </span>
     </Fact>
   );
 }
 
 function FromFact({ children }: { children: ReactNode }): ReactNode {
-  return <Fact label={<ReplayUnmask>{ORIGIN_WORDS.FROM_LABEL}</ReplayUnmask>}>{children}</Fact>;
+  return <Fact label={ORIGIN_WORDS.FROM_LABEL}>{children}</Fact>;
 }
 
 function MessageTaskOrigin({
@@ -364,7 +363,7 @@ function RootFrom({
 }): ReactNode {
   const { chip } = useChips(workspaceId);
 
-  return <ReplayMask>{rootPerson(root, chip)}</ReplayMask>;
+  return <ReplayPrivate>{rootPerson(root, chip)}</ReplayPrivate>;
 }
 
 function messagePlace(from: FromMessage): LinkDestination {

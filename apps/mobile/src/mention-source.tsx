@@ -7,6 +7,7 @@ import { selectInboxHoldings, selectWorkspaces } from "@repo/host/app-state-read
 import { INBOX_WHOLE, inboxHoldingsOfRows } from "@repo/host/inbox-rows";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import {
+  useToday,
   type WorkspaceMentionReads,
   type WorkspaceMentionsRead,
   workspaceMentionsBuilder,
@@ -90,6 +91,7 @@ function useWorkspaceMentionReads(
   );
 
   const models = useModelCatalog()?.models;
+  const today = useToday();
 
   return useMemo(
     () =>
@@ -106,6 +108,7 @@ function useWorkspaceMentionReads(
             automations,
             machines,
             models,
+            now: today,
           },
     [
       workspaceId,
@@ -118,6 +121,7 @@ function useWorkspaceMentionReads(
       automations,
       machines,
       models,
+      today,
     ],
   );
 }

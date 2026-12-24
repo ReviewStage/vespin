@@ -7,7 +7,7 @@ import {
 } from "@repo/database/models/agent-sandbox-holds";
 import { agentSandboxRelease, recordAgentSandboxUse } from "@repo/database/models/agent-sandboxes";
 import {
-  latestTurnsOf,
+  latestTurnOf,
   RUNNING_TURN_STATUSES,
   readAgent,
   readNativeRunStanding,
@@ -455,9 +455,7 @@ const keptWarmForMember = Effect.fn("web/keptWarmForMember")(function* (
 
   if (Option.isNone(agent) || agent.value.kind !== AGENT_KIND.MANAGER) return false;
 
-  const turn = (yield* latestTurnsOf(target.userId, [target.conversationId])).get(
-    target.conversationId,
-  );
+  const turn = yield* latestTurnOf(target.userId, target.conversationId);
 
   if (turn === undefined || RUNNING_TURN_STATUSES.has(turn.status)) return false;
 

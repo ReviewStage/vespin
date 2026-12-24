@@ -16,6 +16,7 @@ import {
 } from "@repo/runtime/effect";
 import { cappedExponential } from "@repo/wire/effect";
 import {
+  Array as Arr,
   Cause,
   Clock,
   Data,
@@ -23,6 +24,7 @@ import {
   Duration,
   Effect,
   Option,
+  Predicate,
   Queue,
   Random,
   Result,
@@ -527,27 +529,67 @@ export function liveRows<Part extends string>(
   return liveAnswers(dependencies, first);
 }
 
-const undecodedReads = new WeakMap<HostReporter, Set<string>>();
+const reportedReads = new WeakMap<HostReporter, Set<string>>();
 
-export function reportUndecoded(
-  schema: Schema.Decoder<unknown>,
-  carried: Readonly<Record<string, readonly unknown[]>>,
-  error: Schema.SchemaError,
-): Effect.Effect<void> {
+function reportOnce(said: string, detail: string): Effect.Effect<void> {
   return Effect.map(
     Effect.serviceOption(Reporter),
     Option.match({
       onNone: () => undefined,
       onSome: (reporter) => {
-        const read = SchemaAST.resolveTitle(schema.ast) ?? Object.keys(carried).join(", ");
-        const reported = undecodedReads.get(reporter) ?? new Set();
+        const reported = reportedReads.get(reporter) ?? new Set();
 
-        if (reported.has(read)) return;
-        undecodedReads.set(reporter, reported.add(read));
-        reporter.report(`The live read ${read} did not decode: ${failureKind(error)}`);
+        if (reported.has(said)) return;
+        reportedReads.set(reporter, reported.add(said));
+        reporter.report(`${said}: ${detail}`);
       },
     }),
   );
+}
+
+function readNameOf(
+  schema: Schema.Decoder<unknown>,
+  carried: Readonly<Record<string, readonly unknown[]>>,
+): string {
+  return SchemaAST.resolveTitle(schema.ast) ?? Object.keys(carried).join(", ");
+}
+
+function reportDropped<Rows>(
+  read: string,
+  carried: Readonly<Record<string, readonly unknown[]>>,
+  decoded: Rows,
+): Effect.Effect<void> {
+  const dropped = Object.entries(carried).flatMap(([part, rows]) => {
+    const held = Predicate.hasProperty(decoded, part) ? decoded[part] : undefined;
+
+    return Arr.isArray(held) && held.length < rows.length
+      ? [`${part} ${rows.length - held.length}`]
+      : [];
+  });
+
+  return dropped.length === 0
+    ? Effect.void
+    : reportOnce(`The live read ${read} dropped rows`, dropped.join(", "));
+}
+
+export function reportingDecoder<Rows>(
+  schema: Schema.Decoder<Rows>,
+): (carried: Readonly<Record<string, readonly unknown[]>>) => Effect.Effect<Option.Option<Rows>> {
+  const decode = Schema.decodeUnknownResult(schema);
+
+  return (carried) =>
+    Effect.suspend(() => {
+      const read = readNameOf(schema, carried);
+
+      return Result.match(decode(carried), {
+        onFailure: (error) =>
+          Effect.as(
+            reportOnce(`The live read ${read} did not decode`, failureKind(error)),
+            Option.none(),
+          ),
+        onSuccess: (rows) => Effect.as(reportDropped(read, carried, rows), Option.some(rows)),
+      });
+    });
 }
 
 export function decodedLiveRows<Part extends string, Rows>(
@@ -585,18 +627,11 @@ export function decodedLiveRows<Part extends string, Rows>(
 function rowsDecoder<Rows>(
   schema: Schema.Decoder<Rows> | SlicedLiveRows<Rows>,
 ): (carried: Readonly<Record<string, readonly unknown[]>>) => Effect.Effect<Option.Option<Rows>> {
-  if ("decodeInSlices" in schema) {
-    return (carried) => Effect.map(schema.decodeInSlices(carried), Option.some);
-  }
-
-  const decode = Schema.decodeUnknownResult(schema);
+  if (!("decodeInSlices" in schema)) return reportingDecoder(schema);
 
   return (carried) =>
-    Effect.suspend(() =>
-      Result.match(decode(carried), {
-        onFailure: (error) => Effect.as(reportUndecoded(schema, carried, error), Option.none()),
-        onSuccess: (rows) => Effect.succeed(Option.some(rows)),
-      }),
+    Effect.flatMap(schema.decodeInSlices(carried), (rows) =>
+      Effect.as(reportDropped(schema.name, carried, rows), Option.some(rows)),
     );
 }
 

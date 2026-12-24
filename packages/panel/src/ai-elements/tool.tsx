@@ -29,7 +29,7 @@ import {
   useDisclosurePreviewShown,
   useDisclosureState,
 } from "@repo/ui";
-import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
+import { REPLAY_PRIVATE, ReplayPrivate, ReplayWords } from "@repo/ui/session-replay-marks";
 import { TOOL_PART_STATE, type ToolPartState } from "@repo/wire/ui-messages";
 import type { ReactNode } from "react";
 import { copyThroughShell } from "../copy-feedback.js";
@@ -86,6 +86,7 @@ export interface ToolHeaderProps {
   icon: ReactNode;
   iconLabel?: string | undefined;
   label: string | undefined;
+  labelReplayMasked?: boolean | undefined;
   subject: string | undefined;
   chip?: ReactNode | undefined;
   subjectIsCode?: boolean;
@@ -101,6 +102,7 @@ export function ToolLine({
   icon,
   iconLabel,
   label,
+  labelReplayMasked,
   subject,
   chip,
   subjectIsCode = true,
@@ -114,6 +116,7 @@ export function ToolLine({
   | "icon"
   | "iconLabel"
   | "label"
+  | "labelReplayMasked"
   | "subject"
   | "chip"
   | "subjectIsCode"
@@ -133,12 +136,14 @@ export function ToolLine({
           <OneLine
             className={chip === undefined ? TOOL_LABEL_CLASS : `${TOOL_LABEL_CLASS} shrink-0`}
           >
-            {trailing ? `${label} ` : label.replace(/:$/u, "")}
+            <ReplayWords masked={labelReplayMasked}>
+              {trailing ? `${label} ` : label.replace(/:$/u, "")}
+            </ReplayWords>
           </OneLine>
         )}
         {chip === undefined ? null : (
           <span className="tool-chip flex min-w-0 max-w-tool-chip flex-initial whitespace-nowrap">
-            {chip}
+            <ReplayPrivate>{chip}</ReplayPrivate>
             {subject === undefined ? null : " "}
           </span>
         )}
@@ -147,12 +152,15 @@ export function ToolLine({
             className="tool-subject min-w-0 flex-1 overflow-hidden whitespace-nowrap data-code:font-mono data-code:text-caption-inline"
             data-code={subjectIsCode ? "" : undefined}
           >
-            {subject}
+            <ReplayPrivate>{subject}</ReplayPrivate>
           </span>
         )}
       </span>
       {placeChip === undefined ? null : (
-        <span className="tool-place flex flex-none items-center"> {placeChip}</span>
+        <span className="tool-place flex flex-none items-center">
+          {" "}
+          <ReplayPrivate>{placeChip}</ReplayPrivate>
+        </span>
       )}
       {status === undefined ? null : (
         <span className="tool-status flex-none whitespace-nowrap text-muted-foreground">
@@ -186,6 +194,7 @@ export function ToolHeader({
   icon,
   iconLabel,
   label,
+  labelReplayMasked,
   subject,
   chip,
   subjectIsCode = true,
@@ -204,6 +213,7 @@ export function ToolHeader({
         icon={icon}
         iconLabel={iconLabel}
         label={label}
+        labelReplayMasked={labelReplayMasked}
         subject={previewed ? subject : undefined}
         chip={chip}
         subjectIsCode={subjectIsCode}

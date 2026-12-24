@@ -66,7 +66,7 @@ export function useStopAt(plan: SubscriptionKeySummary): StopAt {
     failed: () => STOP_AT_REFUSED,
   });
 
-  const confirm = useConfirmDialog({ subject: true, surfaceOpen: true }, confirmAct, (refused) =>
+  const confirm = useConfirmDialog(confirmAct, (refused) =>
     failureShown({
       surface: FAILURE_SURFACE.ACT,
       act: ACT_KIND.SUBSCRIPTION_STOP_AT,
@@ -102,7 +102,6 @@ export function useStopAt(plan: SubscriptionKeySummary): StopAt {
     <Dialog
       open={form.open}
       title={WORDS.USAGE_CAP_TITLE}
-      replayUnmasked
       busy={form.settling}
       refused={form.refusal !== undefined}
       initialFocus={capped ? field : undefined}
@@ -121,7 +120,6 @@ export function useStopAt(plan: SubscriptionKeySummary): StopAt {
     >
       <SwitchRow
         label={WORDS.CAP_THIS_PLAN}
-        labelReplayUnmasked
         detail={capped ? WORDS.CAPPED_WORDS : WORDS.NO_CAP_WORDS}
         checked={capped}
         disabled={form.settling}

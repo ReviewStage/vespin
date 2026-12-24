@@ -56,7 +56,6 @@ function refusedSaying(words: string) {
     if (!("failure" in answer)) return;
 
     showToast({
-      replayUnmasked: true,
       words,
       tone: STATUS_TONE.DANGER,
       failure: { surface: FAILURE_SURFACE.ACT, cause: answer },

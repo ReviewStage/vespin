@@ -262,11 +262,11 @@ function TokenOwnerRow({
     owner.repositories.some((one) => one.fullName === asked.fullName && one.removable);
 
   const removal = useConfirmDialog(
-    { subject: standing, surfaceOpen: true },
     neverBusyAct(() => {
       if (asked !== undefined) onRemove(asked.fullName);
     }),
     confirmFailure(FAILURE_SURFACE.WORKSPACE_REPOSITORY_REMOVE),
+    { subject: standing },
   );
 
   const actions = owner.repositories
@@ -298,6 +298,7 @@ function TokenOwnerRow({
         confirm={removal}
         question={{
           title: `Remove ${asked?.fullName ?? ""}?`,
+          titleReplayMasked: true,
           body: "Agents in this workspace can't use it until someone adds it again.",
           verb: "Remove repository",
           running: WORDS.REMOVING,

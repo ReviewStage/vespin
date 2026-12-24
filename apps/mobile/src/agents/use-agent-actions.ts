@@ -28,10 +28,10 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import { heldNote } from "../refusal-place.js";
-import { useTaskListMarks } from "../tasks/task-windows.js";
+import { useAgentRow, useTaskListMarks } from "../tasks/task-windows.js";
 import { useWrite } from "../use-write.js";
 import { sendAgentPin, useAgentPinned } from "./agent-pins-drawn.js";
-import { AGENT_INSTRUCTIONS_QUERY, useFollowedAgent, useReadAgent } from "./use-agent.js";
+import { AGENT_INSTRUCTIONS_QUERY, useReadAgent } from "./use-agent.js";
 
 const ACT_FAILED = {
   RENAME: RENAME_FAILED,
@@ -173,7 +173,7 @@ export function useAgentActions(agentId: string, address: string | undefined): A
   const acts = useHostActs();
   const write = useWrite();
   const queryClient = useQueryClient();
-  const agent = useFollowedAgent(agentId);
+  const agent = useAgentRow(agentId);
   const pinned = useAgentPinned(agentId);
   const [note, setNote] = useState<string | undefined>(undefined);
   const [stopping, setStopping] = useState(false);

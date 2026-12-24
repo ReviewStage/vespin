@@ -40,14 +40,6 @@ export const SETTING_SECTION = {
 
 export type SettingSection = (typeof SETTING_SECTION)[keyof typeof SETTING_SECTION];
 
-export const SETTING_SIDE_EFFECT = {
-  NONE: "none",
-  LOGIN_ITEM: "login-item",
-  USAGE_DATA: "usage-data",
-} as const;
-
-export type SettingSideEffectId = (typeof SETTING_SIDE_EFFECT)[keyof typeof SETTING_SIDE_EFFECT];
-
 export const SETTING_TIER = {
   JUST_DO: "just-do",
   ASK: "ask",
@@ -112,7 +104,6 @@ export interface AppSettingSchemaEntry<
   readonly page: SettingsPage;
   readonly section: SettingSection;
   readonly order: number;
-  readonly sideEffect: SettingSideEffectId;
   readonly tier?: SettingTier | undefined;
   readonly rows: SettingRows;
   readonly ids: readonly Id[];

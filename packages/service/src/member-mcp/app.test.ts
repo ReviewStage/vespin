@@ -161,7 +161,12 @@ const decodeThreadRead = Schema.decodeUnknownSync(
       askId: Schema.optionalKey(Schema.String),
       openAsk: Schema.optionalKey(Schema.Struct({ id: Schema.String })),
       messages: Schema.Array(
-        Schema.Struct({ id: Schema.String, from: Schema.String, text: Schema.String }),
+        Schema.Struct({
+          id: Schema.String,
+          from: Schema.String,
+          fromUserId: Schema.optionalKey(Schema.String),
+          text: Schema.String,
+        }),
       ),
       older: Schema.optionalKey(Schema.String),
     }),
@@ -758,7 +763,7 @@ it.effect(
 );
 
 it.effect(
-  "read_inbox names a member's answer by its writer, and an answer whose writer no longer stands as someone",
+  "read_inbox names a member's answer by its writer, a Slack teammate's by their name with no user id, and an answer whose writer no longer stands as someone",
   () =>
     Effect.gen(function* () {
       const { auth, fetch, services } = yield* standing;
@@ -800,9 +805,22 @@ it.effect(
           );
 
           return decodeThreadRead(JSON.parse(answer.content[0].text))
-            .thread.messages.map(({ from }) => from)
-            .toSorted();
+            .thread.messages.map(({ from, fromUserId }) => ({ from, fromUserId }))
+            .toSorted((one, other) => one.from.localeCompare(other.from));
         });
+
+      const answerSetTo = (values: Partial<typeof inboxMessage.$inferInsert>) =>
+        Effect.flatMap(Database, (db) =>
+          db
+            .update(inboxMessage)
+            .set(values)
+            .where(
+              and(
+                eq(inboxMessage.itemId, rows.asked),
+                eq(inboxMessage.author, INBOX_MESSAGE_AUTHOR.MEMBER),
+              ),
+            ),
+        ).pipe(Effect.provide(services));
 
       yield* Effect.promise(() =>
         client.callTool({
@@ -817,25 +835,18 @@ it.effect(
 
       const named = yield* writersOf();
 
-      yield* Effect.flatMap(Database, (db) =>
-        db
-          .update(inboxMessage)
-          .set({ userId: null })
-          .where(
-            and(
-              eq(inboxMessage.itemId, rows.asked),
-              eq(inboxMessage.author, INBOX_MESSAGE_AUTHOR.MEMBER),
-            ),
-          ),
-      ).pipe(Effect.provide(services));
+      yield* answerSetTo({ slackAuthor: { name: "Maya" } });
+      const fromSlack = yield* writersOf();
 
+      yield* answerSetTo({ slackAuthor: null, userId: null });
       const unnamed = yield* writersOf();
 
       yield* Effect.promise(() => client.close());
 
-      expect({ named, unnamed }).toEqual({
-        named: ["agent", "you"],
-        unnamed: ["agent", "someone"],
+      expect({ named, fromSlack, unnamed }).toEqual({
+        named: [{ from: "agent" }, { from: "you", fromUserId: member.userId }],
+        fromSlack: [{ from: "agent" }, { from: "Maya" }],
+        unnamed: [{ from: "agent" }, { from: "someone" }],
       });
     }),
 );

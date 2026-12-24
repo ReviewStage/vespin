@@ -70,6 +70,8 @@ import { SERVER_AUTOMATION_SOURCE } from "../events/server-events.js";
 import type { GitHubApp } from "../github/github-app.js";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../http/http-effect.js";
 import type { ModelCatalog } from "../providers/model-catalog.js";
+import type { SlackBot } from "../slack/slack-bot.js";
+import { joinTriggerChannels, type SlackChannelStanding } from "../slack/slack-channels.js";
 import { SentryApp } from "../triggers/sentry/sentry-app-config.js";
 import {
   AGENT_TOOL_REFUSAL,
@@ -282,7 +284,10 @@ const TRIGGER = describeWire(
     `an alert rule whose action is "Send a notification via ${PRODUCT_NAME}"; issue-created ` +
     "ignores environment. Each filter matches any of its values, and all filters given must. " +
     "Slack: message-posted fires on each new top-level message in a channel the workspace's " +
-    "Slack bot is in, channel by name or id. Webhooks are made only on the automations page.",
+    "Slack bot is in, channel by name or id; making it, giving it a trigger, or resuming it joins " +
+    "the bot to each public one named, and the answer's slackChannels says of each whether it " +
+    "is joined, needs-invite (private, not found, or closed to the bot: a person runs /invite " +
+    "there unless the bot is already in it), or unanswered by Slack. Webhooks are made only on the automations page.",
 );
 
 const REPOSITORIES = describeWire(
@@ -501,7 +506,8 @@ type AutomationToolServices =
   | ModelCatalog
   | GitHubApp
   | HttpClient.HttpClient
-  | SentryApp;
+  | SentryApp
+  | SlackBot;
 
 function refusalWords(refusal: HostedRefusal): string {
   switch (refusal.error) {
@@ -1022,11 +1028,18 @@ function createRefused(refusal: HostedRefusal, scope: CreateAsked["scope"]): Wir
   );
 }
 
-function savedAutomation(summary: AutomationSummary, created: boolean): WireRecord {
+function savedAutomation(
+  summary: AutomationSummary,
+  created: boolean,
+  slackChannels: readonly SlackChannelStanding[] | undefined,
+): WireRecord {
   return {
     status: ACTION_RESULT_STATUS.ACCEPTED,
     created,
     automation: automationReading(summary, false),
+    ...(slackChannels === undefined
+      ? undefined
+      : { slackChannels: slackChannels.map((standing) => ({ ...standing })) }),
   };
 }
 
@@ -1058,7 +1071,11 @@ function runCreateAutomation(
         const kept = yield* summaryOf(userId, already.value).pipe(Effect.result);
 
         return Result.isSuccess(kept)
-          ? savedAutomation(kept.success, true)
+          ? savedAutomation(
+              kept.success,
+              true,
+              yield* joinTriggerChannels(workspace.value, already.value.trigger),
+            )
           : agentToolRejected(refusalWords(kept.failure));
       }
 
@@ -1087,7 +1104,7 @@ function runCreateAutomation(
         return agentToolRejected(AUTOMATION_TOOL_REFUSAL.UNAVAILABLE);
       }
 
-      return savedAutomation(written.success.automation, true);
+      return savedAutomation(written.success.automation, true, written.success.slackChannels);
     }),
   );
 }
@@ -1136,7 +1153,11 @@ function runCreateOrProposeAutomation(
       return yield* proposalCardPosted(call, sandbox, {
         subject: calledId(userId, call.clientKey),
         name: request.name,
-        detail: automationTriggerText(request.trigger, request.repositories),
+        detail: automationTriggerText(
+          request.trigger,
+          request.repositories,
+          yield* Clock.currentTimeMillis,
+        ),
         proposal: { kind: SETUP_PROPOSAL_KIND.AUTOMATION, request, runsOn },
       });
     }),
@@ -1272,7 +1293,7 @@ function runUpdateAutomation(
         return agentToolRejected(refusalWords(refusal));
       }
 
-      return savedAutomation(written.success.automation, false);
+      return savedAutomation(written.success.automation, false, written.success.slackChannels);
     }),
   );
 }

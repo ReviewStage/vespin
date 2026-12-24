@@ -201,11 +201,9 @@ export function PickerRow({
   density,
   indent,
   leading,
-  labelReplayUnmasked = false,
   action,
   ...picker
 }: Omit<PickerProps, "describedBy" | "invalid"> & {
-  labelReplayUnmasked?: boolean | undefined;
   detail?: React.ReactNode;
   saves?: number | undefined;
   error?: ShownError | undefined;
@@ -219,7 +217,7 @@ export function PickerRow({
       density={density}
       indent={indent}
       leading={leading}
-      label={<ReplayWords unmasked={labelReplayUnmasked}>{picker.label}</ReplayWords>}
+      label={picker.label}
       adornment={<SavedTick saves={saves} />}
       description={detail}
       error={replayMaskedError(error)}

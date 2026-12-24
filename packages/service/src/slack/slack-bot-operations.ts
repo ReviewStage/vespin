@@ -7,7 +7,7 @@ import {
   writeSlackNotifications,
 } from "@repo/database/models/slack-installation-store";
 import type { Workspace } from "@repo/database/models/workspace-store";
-import type { WorkspaceSlackBot } from "@repo/features/slack-bot-wire";
+import type { WorkspaceSlackBot, WorkspaceSlackBotChannels } from "@repo/features/slack-bot-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { Data, Effect, Option } from "effect";
 import { answeredWorkspace, managedWorkspace } from "../accounts/workspace-access.js";
@@ -18,6 +18,7 @@ import {
 } from "../http/http-effect.js";
 import { SLACK_BOT_SCOPES, SlackApp } from "./slack-app.js";
 import { SlackBot, slackBotConfigured } from "./slack-bot.js";
+import { reachedChannels } from "./slack-channels.js";
 import { slackAuthorizeUrl, slackInstallCallback } from "./slack-install-app.js";
 
 export class SlackBotUpdateUnconfirmed extends Data.TaggedError("SlackBotUpdateUnconfirmed") {}
@@ -52,21 +53,6 @@ function withTxid(slackBot: WorkspaceSlackBot, txid: Option.Option<string>): Wor
   });
 }
 
-const connectedWorkspace = Effect.fn("web/slackBotConnected")(function* (
-  userId: string,
-  workspaceId: string,
-) {
-  const workspace = yield* managedWorkspace(userId, workspaceId);
-  const installation = yield* hostedStoreOrUnavailable(workspaceSlackInstallation(workspace.id));
-
-  if (Option.isNone(installation)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  const { configured, forWorkspace } = yield* SlackBot;
-
-  if (!configured) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-
-  return { workspace, bot: yield* forWorkspace(workspace.id) };
-});
-
 export const readSlackBot = Effect.fn("web/readSlackBot")(function* (
   userId: string,
   workspaceId: string,
@@ -74,6 +60,30 @@ export const readSlackBot = Effect.fn("web/readSlackBot")(function* (
   const workspace = yield* answeredWorkspace(userId, workspaceId);
 
   return yield* workspaceSlackBot(workspace);
+});
+
+export const listWorkspaceSlackChannels = Effect.fn("web/listWorkspaceSlackChannels")(function* (
+  userId: string,
+  workspaceId: string,
+): Effect.fn.Return<WorkspaceSlackBotChannels, HostedRefusal, DatabaseServices | SlackBot> {
+  const { id } = yield* answeredWorkspace(userId, workspaceId);
+  const bot = yield* (yield* SlackBot).forWorkspace(id);
+
+  if (!bot.connected) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  const listed = yield* reachedChannels(bot);
+
+  if (Option.isNone(listed)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
+
+  return {
+    channels: listed.value
+      .filter((channel) => !channel.private)
+      .map((channel) => ({
+        id: channel.id,
+        name: channel.name,
+        private: channel.private,
+        joined: channel.member,
+      })),
+  };
 });
 
 export const installSlackBot = Effect.fn("web/installSlackBot")(function* (
@@ -122,20 +132,16 @@ export const setSlackNotifications = Effect.fn("web/setSlackNotifications")(func
   return { ...(yield* workspaceSlackBot(workspace)), txid };
 });
 
-export const setSlackDefaultRepository = Effect.fn("web/setSlackDefaultRepository")(function* (
+export const connectedSlackBot = Effect.fn("web/connectedSlackBot")(function* (
   userId: string,
   workspaceId: string,
 ): Effect.fn.Return<WorkspaceSlackBot, HostedRefusal, SlackBotServices> {
-  const { workspace } = yield* connectedWorkspace(userId, workspaceId);
+  const workspace = yield* managedWorkspace(userId, workspaceId);
+  const installation = yield* hostedStoreOrUnavailable(workspaceSlackInstallation(workspace.id));
 
-  return yield* workspaceSlackBot(workspace);
-});
+  if (Option.isNone(installation)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-export const changeSlackChannel = Effect.fn("web/changeSlackChannel")(function* (
-  userId: string,
-  workspaceId: string,
-): Effect.fn.Return<WorkspaceSlackBot, HostedRefusal, SlackBotServices> {
-  const { workspace } = yield* connectedWorkspace(userId, workspaceId);
+  if (!(yield* SlackBot).configured) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
 
   return yield* workspaceSlackBot(workspace);
 });

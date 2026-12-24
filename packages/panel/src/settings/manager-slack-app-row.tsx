@@ -27,7 +27,7 @@ import {
   useConfirmDialog,
 } from "@repo/ui";
 import { ArrowUpRightIcon, PencilIcon, RefreshCwIcon } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
@@ -180,9 +180,9 @@ function useRenameDialog({
   });
 
   const confirm = useConfirmDialog(
-    { subject: handle !== undefined, surfaceOpen: true },
     confirmAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_SLACK_MANAGER_APP, { agentId }),
+    { subject: handle !== undefined },
   );
 
   const form = useFormDialog(confirm, picked !== "" && picked !== handle);
@@ -198,7 +198,6 @@ function useRenameDialog({
       <Dialog
         open={form.open}
         title={WORDS.RENAME_TITLE}
-        replayUnmasked
         busy={form.settling}
         refused={form.refusal !== undefined}
         initialFocus={field}
@@ -450,7 +449,7 @@ export function ManagerSlackAppRow({
       : `${installed ? WORDS.INSTALLED_AS : WORDS.CREATED_AS} ${named}`;
 
   const standingWords = installed && named === undefined ? WORDS.INSTALLED : nameWords;
-  const description = <ReplayMask>{unmade ? handleWords : standingWords}</ReplayMask>;
+  const description = <ReplayPrivate>{unmade ? handleWords : standingWords}</ReplayPrivate>;
 
   const renameAction =
     named === undefined
@@ -492,7 +491,7 @@ export function ManagerSlackAppRow({
 
   const control = unmade ? (
     <Inline wrap={false}>
-      <ReplayMask>
+      <ReplayPrivate>
         <TextField
           label={WORDS.HANDLE}
           autoCorrect={false}
@@ -502,7 +501,7 @@ export function ManagerSlackAppRow({
           value={handle}
           onChange={setTyped}
         />
-      </ReplayMask>
+      </ReplayPrivate>
       <Button
         variant={BUTTON_VARIANT.OUTLINE}
         busy={installing.isPending}

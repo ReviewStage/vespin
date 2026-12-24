@@ -254,6 +254,23 @@ function stepOf(workspace: Pick<Workspace, "id" | "slug">): string {
   return workspace.slug ?? workspace.id;
 }
 
+function usePlaceElsewhere(
+  listing: { readonly workspaces: readonly Workspace[]; readonly listed: Workspace | undefined },
+  standingIn: string | undefined,
+  onElsewhere: (listedStep: string) => void,
+): void {
+  const { workspaces, listed } = listing;
+
+  const standing =
+    standingIn === undefined ? undefined : workspaceOfSlug(workspaces, standingIn)?.id;
+
+  const elsewhere = listed !== undefined && standing !== undefined && standing !== listed.id;
+  const listedStep = listed === undefined ? undefined : stepOf(listed);
+  useEffect(() => {
+    if (elsewhere && listedStep !== undefined) onElsewhere(listedStep);
+  }, [elsewhere, listedStep, onElsewhere]);
+}
+
 export interface TasksControl {
   page: TasksPage;
   shown: boolean;
@@ -645,68 +662,16 @@ export function useTasksTab(input: {
     listedSlug: () => (listedWorkspace === undefined ? undefined : stepOf(listedWorkspace)),
   });
 
-  const personWorkspace =
-    routedPerson.workspace === undefined
-      ? undefined
-      : workspaceOfSlug(viewed.workspaces, routedPerson.workspace)?.id;
-
-  const personElsewhere =
-    routedPerson.userId !== undefined &&
-    listedWorkspace !== undefined &&
-    personWorkspace !== undefined &&
-    personWorkspace !== listedWorkspace.id;
-
-  const closePerson = routedPerson.onClose;
-  useEffect(() => {
-    if (personElsewhere) closePerson();
-  }, [personElsewhere, closePerson]);
-
-  const boardWorkspace =
-    routedBoard.standingIn === undefined
-      ? undefined
-      : workspaceOfSlug(viewed.workspaces, routedBoard.standingIn)?.id;
-
-  const boardElsewhere =
-    routedBoard.open &&
-    listedWorkspace !== undefined &&
-    boardWorkspace !== undefined &&
-    boardWorkspace !== listedWorkspace.id;
-
   const listedStep = listedWorkspace === undefined ? undefined : stepOf(listedWorkspace);
-  const turnBoard = routedBoard.onTurn;
-  useEffect(() => {
-    if (boardElsewhere && listedStep !== undefined) turnBoard(listedStep);
-  }, [boardElsewhere, listedStep, turnBoard]);
+  const { onTurn: turnBoard } = routedBoard;
+  const { onTurn: turnAutomations } = routedAutomations;
+  const { onTurn: turnInbox } = routedInbox;
+  const listing = { workspaces: viewed.workspaces, listed: listedWorkspace };
+  usePlaceElsewhere(listing, routedPerson.workspace, routedPerson.onClose);
+  usePlaceElsewhere(listing, routedBoard.standingIn, turnBoard);
+  usePlaceElsewhere(listing, routedAutomations.standingIn, turnAutomations);
+  usePlaceElsewhere(listing, routedInbox.standingIn, turnInbox);
 
-  const automationsWorkspace =
-    routedAutomations.standingIn === undefined
-      ? undefined
-      : workspaceOfSlug(viewed.workspaces, routedAutomations.standingIn)?.id;
-
-  const automationsElsewhere =
-    listedWorkspace !== undefined &&
-    automationsWorkspace !== undefined &&
-    automationsWorkspace !== listedWorkspace.id;
-
-  const turnAutomations = routedAutomations.onTurn;
-  useEffect(() => {
-    if (automationsElsewhere && listedStep !== undefined) turnAutomations(listedStep);
-  }, [automationsElsewhere, listedStep, turnAutomations]);
-
-  const inboxWorkspace =
-    routedInbox.standingIn === undefined
-      ? undefined
-      : workspaceOfSlug(viewed.workspaces, routedInbox.standingIn)?.id;
-
-  const inboxElsewhere =
-    listedWorkspace !== undefined &&
-    inboxWorkspace !== undefined &&
-    inboxWorkspace !== listedWorkspace.id;
-
-  const turnInbox = routedInbox.onTurn;
-  useEffect(() => {
-    if (inboxElsewhere && listedStep !== undefined) turnInbox(listedStep);
-  }, [inboxElsewhere, listedStep, turnInbox]);
   const agentsCarried = viewed.listed === true;
   const inboxWaiting = useInboxWaitingTasks();
   const signedIn = fixture !== undefined || input.signedIn;
@@ -1605,7 +1570,6 @@ export function useTasksTab(input: {
 
         if (quiet !== true) {
           toast({
-            replayUnmasked: true,
             words: MOVE_REFUSED_NOTE,
             tone: STATUS_TONE.DANGER,
             failure: {

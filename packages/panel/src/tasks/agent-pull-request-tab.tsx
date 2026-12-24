@@ -762,13 +762,7 @@ function ThreadMenu({
     <span className="pull-request-thread-menu ml-auto flex">
       <MoreButton thing={THREAD_REVEAL_WORDS.THING} {...menu.trigger()} />
       {menu.drawn === undefined ? null : (
-        <ActionMenu
-          replayUnmasked
-          label={label}
-          menu={menu.drawn}
-          groups={groups}
-          onClose={menu.close}
-        />
+        <ActionMenu label={label} menu={menu.drawn} groups={groups} onClose={menu.close} />
       )}
     </span>
   );
@@ -800,7 +794,6 @@ function GitHubEntryMenu({ thing, url }: { thing: EntryThing; url: string }): Re
       <MoreButton thing={thing} {...menu.trigger()} />
       {menu.drawn === undefined ? null : (
         <ActionMenu
-          replayUnmasked
           label={moreLabel(thing)}
           menu={menu.drawn}
           groups={groups}
@@ -1568,6 +1561,7 @@ function DeploymentRow({
         />
       }
       title={deployment.environment}
+      titleReplayMasked
       description={DEPLOYMENT_WORDS[state]}
       meta={
         url === null ? null : (
@@ -2261,7 +2255,6 @@ function ConversationViewOptions({
       </CornerDot>
       {menu.drawn === undefined ? null : (
         <ActionMenu
-          replayUnmasked
           label={PULL_REQUEST_WORDS.VIEW_OPTIONS}
           menu={menu.drawn}
           groups={[items]}
@@ -2474,7 +2467,6 @@ function useThreadJumps(input: {
   useEffect(() => {
     if (!gone) return;
     toast({
-      replayUnmasked: true,
       words: THREAD_REVEAL_WORDS.GONE,
       tone: STATUS_TONE.DANGER,
       failure: {
@@ -2511,7 +2503,6 @@ function useThreadJumps(input: {
           onGone: (ask) => {
             if (jump.ask !== ask || target.id === undefined) return;
             toast({
-              replayUnmasked: true,
               words: THREAD_REVEAL_WORDS.FILE_GONE,
               tone: STATUS_TONE.DANGER,
               failure: {

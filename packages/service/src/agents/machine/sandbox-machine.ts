@@ -259,6 +259,7 @@ export const SANDBOX_LAYOUT: MachineLayout = {
   diskSessions: false,
   permissionModes: true,
   fetchesFiles: true,
+  fileImages: true,
 };
 
 const HOST_VM_LAYOUT: MachineLayout = {

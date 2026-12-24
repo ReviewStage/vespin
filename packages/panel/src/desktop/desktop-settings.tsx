@@ -37,7 +37,7 @@ import {
   useMenu,
   useRovingKeys,
 } from "@repo/ui";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
@@ -88,7 +88,7 @@ export interface SettingsStep {
 function pageDescription(view: SettingsView): ReactNode {
   switch (view) {
     case SETTINGS_VIEW.CONNECTED_ACCOUNTS:
-      return <ReplayUnmask>Apps your agents can use.</ReplayUnmask>;
+      return <>Apps your agents can use.</>;
     default:
       return undefined;
   }
@@ -126,13 +126,7 @@ function SettingsPageRow({
         {page.title}
       </NavItem>
       {menu.drawn === undefined || links.length === 0 ? null : (
-        <ActionMenu
-          label={PAGE_ACTIONS}
-          menu={menu.drawn}
-          groups={[links]}
-          replayUnmasked
-          onClose={menu.close}
-        />
+        <ActionMenu label={PAGE_ACTIONS} menu={menu.drawn} groups={[links]} onClose={menu.close} />
       )}
     </li>
   );
@@ -170,15 +164,7 @@ function ListHead({
   );
 
   if (room === SHELL_ROOM.NARROW) {
-    return (
-      <PhoneHead
-        place="settings-pages"
-        start={exit}
-        title={SETTINGS_LIST}
-        titleReplayUnmasked
-        end={null}
-      />
-    );
+    return <PhoneHead place="settings-pages" start={exit} title={SETTINGS_LIST} end={null} />;
   }
 
   return (
@@ -186,9 +172,7 @@ function ListHead({
       <div className="desktop-drag-strip" />
       <HistoryButtons history={history} room={room} />
       <div className="title-bar-controls">
-        <ReplayUnmask>
-          <OfflineMark />
-        </ReplayUnmask>
+        <OfflineMark />
       </div>
       {exit}
       <Text
@@ -196,7 +180,7 @@ function ListHead({
         variant={TEXT_VARIANT.TITLE}
         className={`settings-pages-title ${PLACE_LIST_TITLE}`}
       >
-        <ReplayUnmask>{SETTINGS_LIST}</ReplayUnmask>
+        {SETTINGS_LIST}
       </Text>
     </>
   );
@@ -225,12 +209,12 @@ function PageGroup({
   return (
     <section className="settings-nav-group [.settings-nav-group+&]:mt-section-gap">
       <GroupHeader
-        label={workspace === undefined ? heading : <ReplayMask>{workspace.name}</ReplayMask>}
+        label={workspace === undefined ? heading : <ReplayPrivate>{workspace.name}</ReplayPrivate>}
         glyph={
           workspace === undefined ? undefined : (
-            <ReplayMask>
+            <ReplayPrivate>
               <WorkspaceTile workspace={workspace} />
-            </ReplayMask>
+            </ReplayPrivate>
           )
         }
       >
@@ -396,35 +380,33 @@ export function DesktopSettings({
                 className="sidebar-section-body flex min-h-full flex-col p-ring-reach pe-column-inset"
                 {...roving}
               >
-                <ReplayUnmask>
-                  {search ? (
-                    <SettingsSearchResults
-                      search={search}
-                      listId={listId}
-                      active={active}
-                      shown={settings.view}
-                      onOpen={choose}
-                    />
-                  ) : (
-                    shownSettingsPageGroups(settings.capabilities, billing).map(
-                      ({ group, pages }) => (
-                        <PageGroup key={group} group={group} listed={listed}>
-                          <Stack as={LAYOUT_ELEMENT.UL} gap={GAP.ROW}>
-                            {pages.map((view) => (
-                              <SettingsPageRow
-                                key={view}
-                                view={view}
-                                current={view === settings.view}
-                                onOpen={() => open(view)}
-                                onPreload={view === SETTINGS_VIEW.USAGE ? preloadUsage : undefined}
-                              />
-                            ))}
-                          </Stack>
-                        </PageGroup>
-                      ),
-                    )
-                  )}
-                </ReplayUnmask>
+                {search ? (
+                  <SettingsSearchResults
+                    search={search}
+                    listId={listId}
+                    active={active}
+                    shown={settings.view}
+                    onOpen={choose}
+                  />
+                ) : (
+                  shownSettingsPageGroups(settings.capabilities, billing).map(
+                    ({ group, pages }) => (
+                      <PageGroup key={group} group={group} listed={listed}>
+                        <Stack as={LAYOUT_ELEMENT.UL} gap={GAP.ROW}>
+                          {pages.map((view) => (
+                            <SettingsPageRow
+                              key={view}
+                              view={view}
+                              current={view === settings.view}
+                              onOpen={() => open(view)}
+                              onPreload={view === SETTINGS_VIEW.USAGE ? preloadUsage : undefined}
+                            />
+                          ))}
+                        </Stack>
+                      </PageGroup>
+                    ),
+                  )
+                )}
               </div>
             </ScrollArea>
           </Fill>
@@ -442,14 +424,8 @@ export function DesktopSettings({
         <SettingsPage
           key={sub ?? settings.view}
           subject={sub ?? settings.view}
-          title={
-            onList === undefined ? (
-              <ReplayUnmask>{masked ? <ReplayMask>{title}</ReplayMask> : title}</ReplayUnmask>
-            ) : (
-              title
-            )
-          }
-          titleReplayUnmasked={!masked}
+          title={title}
+          titleReplayMasked={masked}
           description={sub === undefined ? pageDescription(settings.view) : undefined}
           lead={
             sub !== undefined && onSubChange !== undefined ? (

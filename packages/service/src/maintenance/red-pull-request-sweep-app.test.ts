@@ -19,6 +19,7 @@ import { SqlClient } from "effect/sql";
 import { expect } from "vitest";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { NO_GITHUB } from "../testing/github-app-fake.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import {
   MAINTENANCE_RED_PULL_REQUESTS_PATH,
   RED_PULL_REQUEST_SWEEP,
@@ -28,19 +29,8 @@ import { redPullRequestSweepApp } from "./red-pull-request-sweep-app.js";
 const CRON_SECRET = "cron-secret-red";
 
 const ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
+  ...noHostedEnvironment,
   cronSecret: Redacted.make(CRON_SECRET),
-  githubWebhookSecret: undefined,
-  providerKeyEncryptionKeys: undefined,
-  titleAnthropicApiKey: undefined,
-  voiceOpenAiApiKey: undefined,
-  suggestionsOpenAiApiKey: undefined,
-  previewApiKeys: {},
-  onPreview: false,
 };
 
 const fullWarningsOfOneSweep = Effect.gen(function* () {

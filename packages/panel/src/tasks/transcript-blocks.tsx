@@ -175,7 +175,7 @@ import {
   type MarkdownTaskTick,
 } from "@repo/ui/markdown";
 import { QUOTE_CLASS } from "@repo/ui/quote-face";
-import { REPLAY_MASKED } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { TOOL_PART_STATE, type ToolPartState } from "@repo/wire/ui-messages";
 import { Predicate } from "effect";
@@ -1332,7 +1332,6 @@ export function SlackMessageChip({
       }}
       linkHref={href}
       leaves
-      {...REPLAY_MASKED}
     />
   );
 }
@@ -1629,6 +1628,7 @@ export function TranscriptTool({
         }
         iconLabel={reacted?.iconLabel}
         label={line.verb}
+        labelReplayMasked={line.verb === callDescription(view)}
         subject={line.subject}
         chip={chip}
         subjectIsCode={line.code}
@@ -1642,7 +1642,9 @@ export function TranscriptTool({
       />
       <ToolContent bare>
         {held?.about === undefined ? null : (
-          <NoteLine look={NOTE_LINE_LOOK.INSET}>{held.about}</NoteLine>
+          <NoteLine look={NOTE_LINE_LOOK.INSET}>
+            <ReplayPrivate>{held.about}</ReplayPrivate>
+          </NoteLine>
         )}
         {notRun !== undefined ? (
           <>
@@ -1931,7 +1933,7 @@ function TodoItem({ todo, live }: { todo: AgentTodos["todos"][number]; live: boo
       <span
         className={`min-w-0 wrap-anywhere transition-[color] duration-(--ui-duration-quick) ease-motion-exit${done ? " text-muted-foreground" : ""}`}
       >
-        {todo.content}
+        <ReplayPrivate>{todo.content}</ReplayPrivate>
       </span>
     </li>
   );
@@ -1999,7 +2001,7 @@ function TodosDockFocus({ focus }: { focus: string | undefined }): ReactNode {
 
   return (
     <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.INHERIT} truncate className="flex-1">
-      {focus}
+      <ReplayPrivate>{focus}</ReplayPrivate>
     </Text>
   );
 }
@@ -2042,7 +2044,9 @@ export function TranscriptSubagent({
       <GlyphSlot>
         <SubagentMark model={pair?.choice.model} />
       </GlyphSlot>
-      <OneLine className="subagent-job flex-1 text-foreground">{job}</OneLine>
+      <OneLine className="subagent-job flex-1 text-foreground">
+        <ReplayPrivate>{job}</ReplayPrivate>
+      </OneLine>
       {pair === undefined ? null : (
         <span className="subagent-pair shrink-0" data-subagent-pair="">
           <ModelLabel choice={pair.choice} models={pair.models} />

@@ -1,7 +1,6 @@
 import type { InboxAnyHolder } from "@repo/features/inbox-list-model";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { BackButton, FILL_ELEMENT, Fill, TOOLBAR_INSET, Toolbar } from "@repo/ui";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { useAppCommand } from "../app-commands.js";
 import { ManagerInboxFeed } from "../tasks/inbox-feed.js";
@@ -40,17 +39,14 @@ export function AgentInboxFeed({
   const head = (
     <Toolbar
       title={TAB_WORDS.INBOX}
-      titleReplayUnmasked
       end={TOOLBAR_INSET.COLUMN}
       lead={
-        <ReplayUnmask>
-          <BackButton
-            label={TRANSCRIPT.LABEL}
-            place={TRANSCRIPT.PLACE}
-            command={APP_COMMAND.EXIT_AGENT_THREADS}
-            onBack={onBack}
-          />
-        </ReplayUnmask>
+        <BackButton
+          label={TRANSCRIPT.LABEL}
+          place={TRANSCRIPT.PLACE}
+          command={APP_COMMAND.EXIT_AGENT_THREADS}
+          onBack={onBack}
+        />
       }
     />
   );

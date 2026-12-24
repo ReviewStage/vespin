@@ -47,7 +47,6 @@ import {
   useResizeEdge,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { ExternalLinkIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ACTOR_SIZE, ActorMark, actorMarkWidth, automationRunActor } from "../actor-ref.js";
@@ -186,17 +185,14 @@ export function RunRow({
       metaAt={LIST_ROW_META.TITLE}
       description={
         <Tooltip label={line}>
-          <span>
-            <ReplayUnmask>{line}</ReplayUnmask>
-          </span>
+          <span>{line}</span>
         </Tooltip>
       }
       meta={
         <span className={AUTOMATION_ROW_META}>
           {stateEndMark(state, true)}
-          <ReplayUnmask>
-            <Time at={run.firedAt} now={now} />
-          </ReplayUnmask>
+
+          <Time at={run.firedAt} now={now} />
         </span>
       }
       current={linked ? LIST_ROW_CURRENT.ITEM : undefined}
@@ -208,7 +204,7 @@ export function RunRow({
             ? onOpenAutomation
             : () => openLink(subject.url)
       }
-      menu={rowMenu(RUN_THING, groups, undefined, true)}
+      menu={rowMenu(RUN_THING, groups)}
       more={!coarse}
     />
   );
@@ -403,9 +399,7 @@ export function AutomationRunsPanel({
         className="automation-runs flex min-w-0 flex-1 flex-col border-l border-border"
         aria-label="Runs"
       >
-        <ReplayUnmask>
-          <RunsBody headed {...shown} />
-        </ReplayUnmask>
+        <RunsBody headed {...shown} />
       </aside>
     </div>
   );
@@ -435,12 +429,10 @@ export function AutomationRunsScreen({
         place="automation-runs-page"
         start={<BackButton label={name} place={name} onBack={onBack} />}
         title={RUNS}
-        titleReplayUnmasked
         end={<PhoneFindButton />}
       />
-      <ReplayUnmask>
-        <RunsBody headed={false} {...shown} onOlder={hidden ? undefined : shown.onOlder} />
-      </ReplayUnmask>
+
+      <RunsBody headed={false} {...shown} onOlder={hidden ? undefined : shown.onOlder} />
     </Fill>
   );
 }

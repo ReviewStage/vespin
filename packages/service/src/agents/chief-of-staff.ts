@@ -175,8 +175,7 @@ const checkInMade = /* @__PURE__ */ Effect.fnUntraced(function* (
     nextRunAt: Result.getOrNull(readSchedule(trigger, now)),
     webhookSecretHash: null,
     scope: AUTOMATION_SCOPE.PERSONAL,
-    targetKind: AUTOMATION_TARGET.SAME_AGENT,
-    targetAgentId: agentId,
+    target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId },
     preset: CHECK_IN_PRESET,
   });
 

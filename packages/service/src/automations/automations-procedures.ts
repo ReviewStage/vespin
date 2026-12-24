@@ -1,5 +1,4 @@
 import {
-  AUTOMATION_ACCESS,
   dailyAutomationRuns,
   listAutomationRuns,
   listAutomationRunsBefore,
@@ -146,17 +145,9 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
       const id = yield* pathUuid(input.params.id);
       const key = input.body.idempotencyKey;
 
-      const automation = yield* hostedStoreOrUnavailable(
-        readAutomation(userId, id, AUTOMATION_ACCESS.RUN),
-      );
+      const automation = yield* hostedStoreOrUnavailable(readAutomation(userId, id));
 
-      if (Option.isNone(automation)) {
-        const readable = yield* hostedStoreOrUnavailable(readAutomation(userId, id));
-
-        return yield* Effect.fail(
-          Option.isSome(readable) ? HOSTED_REFUSAL.NOT_PERMITTED : HOSTED_REFUSAL.NOT_FOUND,
-        );
-      }
+      if (Option.isNone(automation)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
       const ran = yield* runAutomationNowAs(
         userId,

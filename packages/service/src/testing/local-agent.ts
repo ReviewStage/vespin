@@ -17,6 +17,7 @@ import { HostedEnvironment } from "../environment.js";
 import { LINK_OUTCOME } from "../github/github-installations.js";
 import { AGENT_KEY_RING } from "./agent-credentials.js";
 import { connectWorkspaceGitHub, type InstallationFixture } from "./github-app-fake.js";
+import { noHostedEnvironment } from "./hosted-environment.js";
 
 const LOCAL_HARNESS = {
   [CONVERSATION_RUNTIME.CLAUDE_CODE]: {
@@ -94,17 +95,6 @@ export const openLocalAgent = (options: LocalAgentOptions = {}) =>
   });
 
 export const LOCAL_AGENT_ENVIRONMENT = Layer.succeed(HostedEnvironment, {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
+  ...noHostedEnvironment,
   providerKeyEncryptionKeys: AGENT_KEY_RING,
-  titleAnthropicApiKey: undefined,
-  voiceOpenAiApiKey: undefined,
-  suggestionsOpenAiApiKey: undefined,
-  previewApiKeys: {},
-  onPreview: false,
 });

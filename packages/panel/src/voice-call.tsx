@@ -129,7 +129,6 @@ function toastCallFailure(words: string, cause: unknown, action?: ToastAction): 
     words,
     tone: STATUS_TONE.DANGER,
     failure: { surface: FAILURE_SURFACE.VOICE_CALL, cause },
-    replayUnmasked: true,
     ...(action === undefined ? undefined : { action }),
   });
 }

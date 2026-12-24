@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { GLYPH } from "../../icons/icons.js";
-import { ReplayMask } from "../../session-replay-marks.js";
+import { ReplayPrivate } from "../../session-replay-marks.js";
 import { AVATAR_SIZE } from "../avatar/avatar.js";
 import { BUTTON_SIZE, BUTTON_VARIANT, Button } from "../button/button.js";
 import { CHIP_LOOK, CHIP_SIZE, ChipName, StaticChip } from "../chip/chip.js";
@@ -39,7 +39,9 @@ export function SetupChangeChip({
   return (
     <StaticChip look={CHIP_LOOK.PILL} size={CHIP_SIZE.COMPACT}>
       {glyph}
-      <ChipName>{children}</ChipName>
+      <ChipName>
+        <ReplayPrivate>{children}</ReplayPrivate>
+      </ChipName>
     </StaticChip>
   );
 }
@@ -59,7 +61,7 @@ export function SetupRepositoryChip({
       <StaticChip look={CHIP_LOOK.PILL} size={CHIP_SIZE.COMPACT}>
         <RepositoryPicture repository={repository} pictures={pictures} size={AVATAR_SIZE.GLYPH} />
         <ChipName>
-          <ReplayMask>{repository}</ReplayMask>
+          <ReplayPrivate>{repository}</ReplayPrivate>
         </ChipName>
       </StaticChip>
     </Tooltip>

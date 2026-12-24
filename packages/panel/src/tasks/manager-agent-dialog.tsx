@@ -15,6 +15,7 @@ import {
   POPOVER_ALIGN,
   VisuallyHidden,
 } from "@repo/ui";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useAsyncAction } from "@repo/ui/use-async-action";
 import { ACTION_RESULT_STATUS } from "@repo/wire";
 import { type RefObject, useId, useMemo, useRef, useState } from "react";
@@ -229,6 +230,7 @@ function ManagerAgentCard({
     ? {
         size: DIALOG_SIZE.PAGE_SHEET,
         title: MANAGER_AGENT_WORDS.NEW(current.name),
+        titleReplayMasked: true,
         closeLabel: MANAGER_AGENT_WORDS.CLOSE,
       }
     : { size: DIALOG_SIZE.COMPOSER, labelledBy: titleId };
@@ -249,7 +251,9 @@ function ManagerAgentCard({
         <div className="new-task-composer flex min-w-0 flex-col gap-control-gap">
           <div className="flex min-w-0 flex-wrap items-center gap-item-gap">
             {phone ? null : (
-              <VisuallyHidden id={titleId}>{MANAGER_AGENT_WORDS.NEW(current.name)}</VisuallyHidden>
+              <VisuallyHidden id={titleId}>
+                <ReplayPrivate>{MANAGER_AGENT_WORDS.NEW(current.name)}</ReplayPrivate>
+              </VisuallyHidden>
             )}
             <Picker
               label={MANAGER_WORDS}

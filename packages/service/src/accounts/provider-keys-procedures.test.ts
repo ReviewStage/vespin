@@ -37,6 +37,7 @@ import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { keptAfterResponse } from "../http/after-response.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { CODEX_DEVICE_OAUTH } from "./chatgpt-credentials.js";
 import { CHATGPT_USAGE_URL } from "./chatgpt-usage.js";
@@ -100,22 +101,6 @@ const CURSOR_MODELS_URL = "https://api.cursor.com/v1/models";
 
 const GEMINI_MODEL_CHECK_URL =
   "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent";
-
-const NO_ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
-  providerKeyEncryptionKeys: undefined,
-  titleAnthropicApiKey: undefined,
-  voiceOpenAiApiKey: undefined,
-  suggestionsOpenAiApiKey: undefined,
-  previewApiKeys: {},
-  onPreview: false,
-};
 
 interface Answer {
   readonly status: number;
@@ -208,7 +193,7 @@ const answer = (
     const client = yield* SqlClient.SqlClient;
 
     const environment: HostedEnvironmentValues = {
-      ...NO_ENVIRONMENT,
+      ...noHostedEnvironment,
       providerKeyEncryptionKeys: seams.ring === undefined ? undefined : Redacted.make(seams.ring),
     };
 

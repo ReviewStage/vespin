@@ -1,6 +1,6 @@
 import type { InboxAnyHolder, InboxListed } from "@repo/features/inbox-list-model";
 import { LIST_INSET, List, usePageScroll } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { type RefObject, useMemo, useState } from "react";
 import { inboxRowDraftOf, useInboxRowDrafts } from "../composer-drafts.js";
 import { useFindOpen } from "../find-in-tab.js";
@@ -71,7 +71,7 @@ export function InboxItemRows({
 
   return (
     <>
-      <ReplayMask>
+      <ReplayPrivate>
         <List
           label={label}
           inset={LIST_INSET.ROW}
@@ -104,7 +104,7 @@ export function InboxItemRows({
             },
           }}
         />
-      </ReplayMask>
+      </ReplayPrivate>
       {acts.layers}
     </>
   );

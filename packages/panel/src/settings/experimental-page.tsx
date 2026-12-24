@@ -56,7 +56,6 @@ function flipQuestion(
   return {
     ...experimentFlipAsk(entry, on, workspace),
     loss: CONFIRM_LOSS.AFFECTS_OTHERS,
-    replayUnmasked: true,
     titleReplayMasked: true,
     bodyReplayMasked: true,
   };
@@ -126,17 +125,14 @@ function WorkspaceExperimentRow({
     failed: (error) => ({ status: ACTION_RESULT_STATUS.REJECTED, reason: error.message }),
   });
 
-  const confirm = useConfirmDialog(
-    { subject: asked !== undefined, surfaceOpen: true },
-    act,
-    confirmFailure(FAILURE_SURFACE.WORKSPACE_EXPERIMENT),
-  );
+  const confirm = useConfirmDialog(act, confirmFailure(FAILURE_SURFACE.WORKSPACE_EXPERIMENT), {
+    subject: asked !== undefined,
+  });
 
   return (
     <>
       <SwitchRow
         label={entry.name}
-        labelReplayUnmasked
         anchor={EXPERIMENT_ANCHOR[entry.key]}
         detail={
           <>
@@ -172,7 +168,6 @@ function AccountExperimentRow({
   return (
     <SwitchRow
       label={entry.name}
-      labelReplayUnmasked
       anchor={EXPERIMENT_ANCHOR[entry.key]}
       detail={<ExperimentDetail entry={entry} />}
       checked={on}
@@ -207,11 +202,7 @@ export function ExperimentalPage({
   }
 
   if (entries.length === 0) {
-    return (
-      <EmptyState icon={<FlaskConicalIcon />} replayUnmasked>
-        {EXPERIMENTAL_WORDS.NO_EXPERIMENTS}
-      </EmptyState>
-    );
+    return <EmptyState icon={<FlaskConicalIcon />}>{EXPERIMENTAL_WORDS.NO_EXPERIMENTS}</EmptyState>;
   }
 
   const { workspace: workspaceEntries, account: accountEntries } = experimentGroups(entries);

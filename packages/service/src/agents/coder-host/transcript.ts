@@ -9,6 +9,7 @@ import {
   delegationTitlesOf,
   type LinePlace,
   type LineSent,
+  latestTurnOf,
   latestTurnsOf,
   linePlacesOf,
   lineSendersOf,
@@ -180,9 +181,9 @@ const hostAsleepOn = (deviceId: string | null | undefined): TranscriptEffect<Hos
 
 const statusNow = (target: ConversationTarget, { createdAt, blank }: AgentStart, own?: OwnAgent) =>
   Effect.gen(function* () {
-    const { turns, booted } = yield* Effect.all(
+    const { turn, booted } = yield* Effect.all(
       {
-        turns: latestTurnsOf(target.userId, [target.conversationId]),
+        turn: latestTurnOf(target.userId, target.conversationId),
         booted:
           own === undefined ? Effect.succeed(Option.none<AgentBootRow>()) : agentBootOf(own.id),
       },
@@ -190,7 +191,6 @@ const statusNow = (target: ConversationTarget, { createdAt, blank }: AgentStart,
     );
 
     const now = yield* Clock.currentTimeMillis;
-    const turn = turns.get(target.conversationId);
     const bootRow = Option.getOrUndefined(booted);
     const standing = { createdAt, now, blank, boot: bootRow?.phase };
 
@@ -730,8 +730,7 @@ function ownTitleWindow(
     const own = yield* readAgentHeaderOfConversation(target.userId, target.conversationId);
 
     if (Option.isNone(own) || own.value.title !== null) return Option.none();
-    const turns = yield* latestTurnsOf(target.userId, [target.conversationId]);
-    const newest = turns.get(target.conversationId);
+    const newest = yield* latestTurnOf(target.userId, target.conversationId);
 
     const completed =
       newest?.status === TURN_STATUS.SETTLED &&

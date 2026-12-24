@@ -29,7 +29,7 @@ import {
   readTask,
   type StoredTask,
 } from "@repo/database/models/task-store";
-import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
+import { isWorkspaceMember, readAccountName } from "@repo/database/models/workspace-store";
 import {
   type AwaitingLineMetadata,
   automationLineMetadata,
@@ -922,9 +922,7 @@ const ownDeviceOf = Effect.fnUntraced(function* (
   }
 
   if (device.userId !== userId) {
-    const owner = (yield* hostedStoreOrUnavailable(readAccountNames([device.userId]))).get(
-      device.userId,
-    );
+    const owner = yield* hostedStoreOrUnavailable(readAccountName(device.userId));
 
     return yield* Effect.fail(
       localAgentRefused(LOCAL_AGENT_REFUSAL.NOT_OWNER, {
@@ -981,7 +979,7 @@ const startedAsOf = Effect.fnUntraced(function* (
 
   if (yield* hostedStoreOrUnavailable(seen)) return owner;
 
-  const name = (yield* hostedStoreOrUnavailable(readAccountNames([owner]))).get(owner);
+  const name = yield* hostedStoreOrUnavailable(readAccountName(owner));
 
   return yield* Effect.fail(
     localAgentRefused(LOCAL_AGENT_REFUSAL.NOT_OWNER, {

@@ -30,6 +30,7 @@ import {
 import { listManagerMembers } from "@repo/database/models/manager-member-store";
 import { removeProviderKey } from "@repo/database/models/provider-key-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
+import { linkSlackInstallation } from "@repo/database/models/slack-installation-store";
 import { saveDescriptionText, updateTask } from "@repo/database/models/task-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
@@ -97,6 +98,7 @@ import { AGENT_DEFAULT_CHOICE } from "@repo/features/models-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import {
+  PRIVATE_PROPOSAL_API_VERSION,
   PROPOSAL_SETUP_KEY,
   type ProposalSetupKey,
   SETUP_PROPOSAL_KIND,
@@ -135,6 +137,7 @@ import { answerInboxAsk, postInboxThread, readOpenAsk } from "../inbox/inbox-sto
 import { answeredAsMember } from "../inbox/member-answer.js";
 import { settleSetupAsks, settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
 import type { WebServices } from "../runtime.js";
+import { SlackBot, SlackBotFailure, type SlackWebApi, slackBotOver } from "../slack/slack-bot.js";
 import { agentPaidBy } from "../testing/agent-payer.js";
 import {
   ACCOUNT_INBOX,
@@ -2230,6 +2233,84 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   );
 
   it.effect(
+    "saving or resuming an automation on Slack channels joins the bot to a public one and says which need an invite",
+    () =>
+      Effect.gen(function* () {
+        const { owner, manager, run } = yield* managerOpened;
+        const joined: (string | undefined)[] = [];
+
+        const slack: SlackWebApi = (method, args) => {
+          if (method === "conversations.join") {
+            joined.push(args.channel);
+
+            return Effect.succeed({ ok: true });
+          }
+
+          return method === "conversations.list"
+            ? Effect.succeed({
+                ok: true,
+                channels: [
+                  { id: "C0001", name: "release", is_member: true },
+                  { id: "C0002", name: "feedback", is_member: false },
+                  { id: "G0001", name: "founders", is_member: true, is_private: true },
+                ],
+              })
+            : Effect.fail(new SlackBotFailure({ method }));
+        };
+
+        yield* linkSlackInstallation({
+          organizationId: manager.organizationId,
+          teamId: "T0001",
+          teamName: "Team",
+          userId: owner,
+        });
+
+        const saved = yield* run(
+          runSaveOrProposeAutomation(
+            { ...managerCall(manager), clientKey: randomUUID() },
+            unparsedWire({
+              name: "Feedback triage",
+              prompt: "Triage the post.",
+              trigger: {
+                kind: AUTOMATION_TRIGGER.INTEGRATION,
+                provider: "slack",
+                event: "message-posted",
+                filters: { channel: ["#release", "#Feedback", "founders", "elsewhere"] },
+              },
+              repositories: [],
+              model: AGENT_DEFAULT_CHOICE.model,
+              effort: AGENT_DEFAULT_CHOICE.effort,
+              scope: AUTOMATION_SCOPE.PERSONAL,
+              archiveSuccessful: false,
+              runsOn: { machine: AGENT_MACHINE.VERCEL },
+            }),
+            () => assert.fail("the sandbox was opened"),
+          ).pipe(Effect.provideService(SlackBot, slackBotOver(slack))),
+        );
+
+        expect(saved).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          slackChannels: [
+            { channel: "#release", status: "joined" },
+            { channel: "#Feedback", status: "joined" },
+            { channel: "founders", status: "needs-invite" },
+            { channel: "elsewhere", status: "needs-invite" },
+          ],
+        });
+        expect(joined).toEqual(["C0002"]);
+
+        yield* run(
+          runSaveOrProposeAutomation(
+            { ...managerCall(manager), clientKey: randomUUID() },
+            unparsedWire({ automationId: readMade(saved).automation.id, enabled: true }),
+            () => assert.fail("the sandbox was opened"),
+          ).pipe(Effect.provideService(SlackBot, slackBotOver(slack))),
+        );
+        expect(joined).toEqual(["C0002", "C0002"]);
+      }),
+  );
+
+  it.effect(
     "an automation the Manager proposes is made only when the member presses Create on its card, as its card's one line named it, one creation would refuse posts no card, and a proposed Manager's card stays a title alone",
     () =>
       Effect.gen(function* () {
@@ -2375,7 +2456,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   );
 
   it.effect(
-    "a private Manager a Chief of Staff proposes says who it is for, and stays private to them when the member creates it, but not when they make it public",
+    "a private Manager a Chief of Staff proposes says who it is for, and stays private to them when the member creates it, or edits it on a build that cannot read its privacy, but not when they make it public",
     () =>
       Effect.gen(function* () {
         const { owner, other, manager, db, ask, message, run } = yield* managerOpened;
@@ -2431,36 +2512,56 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         assert.equal(approved.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(approved.body));
         assert.deepEqual(yield* membersOf(pressed.subject), both);
 
-        const createdFrom = (name: string, subject: string) => {
+        const createdFrom = (
+          name: string,
+          apiVersion: number,
+          subject: string,
+          workspaceId = manager.organizationId,
+          idempotencyKey: string = randomUUID(),
+        ) => {
           const creating = request(HOSTED_SERVICE_PATH.MANAGERS, owner, {
             method: "POST",
             body: {
               ...choice,
               name,
               runsOn: { machine: AGENT_MACHINE.VERCEL },
-              idempotencyKey: randomUUID(),
-              workspaceId: manager.organizationId,
+              idempotencyKey,
+              workspaceId,
               proposal: subject,
             },
           });
 
           const headers = new Headers(creating.headers);
           headers.set(CLIENT_HEADER.CLIENT, `${CLIENT_PLATFORM.DESKTOP}/0.24.0`);
-          headers.set(CLIENT_HEADER.API_VERSION, String(HOSTED_API_VERSION));
+          headers.set(CLIENT_HEADER.API_VERSION, String(apiVersion));
 
           return ask(new Request(creating, { headers }));
         };
 
-        const edited = (name: string) =>
+        const edited = (name: string, apiVersion: number) =>
           Effect.gen(function* () {
             const { subject } = yield* proposed(name);
-            const made = yield* createdFrom(name, subject);
+            const made = yield* createdFrom(name, apiVersion, subject);
             const { agent } = readAnswer(agentAnswerSchema, HOSTED_HTTP_STATUS.CREATED, made);
 
             return yield* membersOf(agent.id);
           });
 
-        assert.deepEqual(yield* edited("Hiring"), []);
+        assert.deepEqual(yield* edited("Raise", PRIVATE_PROPOSAL_API_VERSION - 1), both);
+        assert.deepEqual(yield* edited("Hiring", PRIVATE_PROPOSAL_API_VERSION), []);
+
+        const older = PRIVATE_PROPOSAL_API_VERSION - 1;
+        const { subject } = yield* proposed("Board");
+        const elsewhere = yield* openWorkspace(owner);
+        const misplaced = yield* createdFrom("Board", older, subject, elsewhere);
+        assert.equal(misplaced.status, HOSTED_HTTP_STATUS.NOT_FOUND);
+
+        const key = randomUUID();
+        const first = yield* createdFrom("Board", older, subject, undefined, key);
+        const again = yield* createdFrom("Board", older, subject, undefined, key);
+        const { agent } = readAnswer(agentAnswerSchema, HOSTED_HTTP_STATUS.CREATED, first);
+        const { agent: same } = readAnswer(agentAnswerSchema, HOSTED_HTTP_STATUS.OK, again);
+        assert.deepEqual([same.id, yield* membersOf(agent.id)], [agent.id, both]);
       }),
   );
 

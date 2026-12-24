@@ -6,8 +6,8 @@ import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { QueryClient, QueryClientProvider, useMutation } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { test } from "vitest";
-import { ANSWER_ACCEPTED, sameAnswer, useConfirmAct } from "./confirm-act.js";
+import { expect, test, vi } from "vitest";
+import { ANSWER_ACCEPTED, useConfirmAct } from "./confirm-act.js";
 
 const REFUSED: ActionResult = { status: ACTION_RESULT_STATUS.REJECTED, reason: "Not yours." };
 
@@ -22,7 +22,7 @@ test("a question drawn at once goes as it is pressed, and says a later refusal o
 
     held = useConfirmAct(
       mutation,
-      { send: () => mutation.mutateAsync(), answered: sameAnswer },
+      { send: () => mutation.mutateAsync() },
       { answered: (sent) => sent ?? ANSWER_ACCEPTED, said: (each) => said.push(each) },
     );
 
@@ -54,5 +54,31 @@ test("a question drawn at once goes as it is pressed, and says a later refusal o
 
   assert.deepEqual(said, [REFUSED]);
   assert.equal(held?.refused, undefined);
+  act(() => root.unmount());
+});
+
+test("a refusal the mutation answers shows in the question without being mapped", async () => {
+  let held: ConfirmAct | undefined;
+
+  function Question() {
+    const mutation = useMutation({ mutationFn: () => Promise.resolve(REFUSED) });
+
+    held = useConfirmAct(mutation, { send: () => mutation.mutateAsync() });
+
+    return null;
+  }
+
+  const root = createRoot(document.createElement("div"));
+  act(() =>
+    root.render(
+      createElement(QueryClientProvider, { client: new QueryClient() }, createElement(Question)),
+    ),
+  );
+
+  await act(async () => {
+    await held?.run();
+  });
+
+  await act(() => vi.waitFor(() => expect(held?.refused).toEqual(REFUSED)));
   act(() => root.unmount());
 });

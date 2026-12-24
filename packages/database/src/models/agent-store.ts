@@ -130,6 +130,8 @@ import { pickManagerFace } from "./manager-faces.js";
 import {
   type LatestTurn,
   lastSettledTurnsOfReached,
+  latestTurnOf,
+  latestTurnOfReached,
   latestTurnsOf,
   latestTurnsOfReached,
   type TurnUsageRow,
@@ -139,7 +141,6 @@ import { startedTurn } from "./turn-standing.js";
 import {
   AGENT_IS_PRIVATE,
   AGENT_PRIVATE_MANAGER_ID,
-  agentMessageableBy,
   agentReachableBy,
   agentVisibleTo,
   isWorkspaceMember,
@@ -171,7 +172,14 @@ export interface AgentStarted {
 
 export type AgentLatestTurn = LatestTurn;
 
-export { lastSettledTurnsOfReached, latestTurnsOf, latestTurnsOfReached, type TurnUsageRow };
+export {
+  lastSettledTurnsOfReached,
+  latestTurnOf,
+  latestTurnOfReached,
+  latestTurnsOf,
+  latestTurnsOfReached,
+  type TurnUsageRow,
+};
 
 export type WithRepository<A extends { readonly repository: string | null }> = A & {
   readonly repository: string;
@@ -2437,7 +2445,7 @@ const findMessageableAgent = findRowOption({
       db
         .select(AGENT_COLUMNS)
         .from(agentTable)
-        .where(and(eq(agentTable.id, agentId), agentMessageableBy(userId)))
+        .where(and(eq(agentTable.id, agentId), agentVisibleTo(userId)))
         .limit(1),
     ),
 });

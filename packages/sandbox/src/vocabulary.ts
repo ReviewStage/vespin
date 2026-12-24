@@ -190,10 +190,8 @@ export class SandboxNameTaken extends Data.TaggedError("SandboxNameTaken")<{
 }
 
 export const SANDBOX_CAPABILITY = {
-  EXTEND_TIMEOUT: "extendTimeout",
   SIZES: "sizes",
   PORTS: "ports",
-  INTERACTIVE: "interactive",
   SNAPSHOT: "snapshot",
   DRIVE_FORK: "drive-fork",
   EGRESS_SWAP: "egress-swap",
@@ -205,23 +203,8 @@ export const SANDBOX_CAPABILITY = {
 
 export type SandboxCapability = (typeof SANDBOX_CAPABILITY)[keyof typeof SANDBOX_CAPABILITY];
 
-const CLOUD_CAPABILITIES: ReadonlySet<SandboxCapability> = new Set(
-  Object.values(SANDBOX_CAPABILITY),
-);
-
-const PROVIDER_CAPABILITIES: Readonly<Record<SandboxProviderKey, ReadonlySet<SandboxCapability>>> =
-  {
-    [SANDBOX_PROVIDER.VERCEL]: CLOUD_CAPABILITIES,
-    [SANDBOX_PROVIDER.SAIL]: CLOUD_CAPABILITIES,
-    [SANDBOX_PROVIDER.INSTABOX]: CLOUD_CAPABILITIES,
-    [SANDBOX_PROVIDER.HOST]: new Set(),
-  };
-
-export function sandboxProviderCan(
-  provider: SandboxProviderKey,
-  capability: SandboxCapability,
-): boolean {
-  return PROVIDER_CAPABILITIES[provider].has(capability);
+export function isCloudProvider(provider: SandboxProviderKey): boolean {
+  return provider !== SANDBOX_PROVIDER.HOST;
 }
 
 export class SandboxUnsupported extends Data.TaggedError("SandboxUnsupported")<{

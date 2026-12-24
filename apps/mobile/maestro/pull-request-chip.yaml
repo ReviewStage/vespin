@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [messages, pull-requests]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
@@ -102,6 +103,8 @@ env:
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
+- assertVisible: "pull request #126, Merged, Name a role when inviting, 96 added, 12 removed"
+- takeScreenshot: link-cards-catch-up
 - longPressOn:
     text: ".*sends the invite; withdrawing one is next.*"
     point: "3%, 50%"

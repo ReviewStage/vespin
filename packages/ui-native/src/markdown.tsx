@@ -61,6 +61,7 @@ import {
 import { inlineChipDrop } from "./inline-chip-model.js";
 import { KEPT_KIND, type Kept } from "./keep-model.js";
 import { LinkCard } from "./link-card.js";
+import { linkCardFacts } from "./link-card-model.js";
 import { useLinkStanding } from "./link-standings.js";
 import {
   COLUMN_ALIGN,
@@ -70,7 +71,6 @@ import {
   type LinkTarget,
   lineLinkCard,
   lineWords,
-  linkCardLine,
   MARKDOWN_BLOCK,
   MARKDOWN_LOOK,
   MARKDOWN_RUN,
@@ -102,7 +102,6 @@ import { type BrandColors, clearOf, toneColor, useColors } from "./tokens/colors
 import {
   CARD_SIZE,
   LAYOUT_SIZE,
-  LINK_CARD_SIZE,
   MARK_SIZE,
   RADIUS,
   RADIUS_OFF_GRID,
@@ -348,6 +347,7 @@ function useDrawnChip(chip: MarkdownChip, drawing: Drawing) {
 
   return {
     name,
+    read,
     heard: standing?.heard ?? named.heard,
     closed,
     onPress,
@@ -426,16 +426,14 @@ function MentionCard({
   readonly chip: MarkdownChip;
   readonly drawing: Drawing;
 }) {
-  const { name, heard, onPress, menuKey, menu, lead } = useDrawnChip(chip, drawing);
-  const glyph = useScaledSize(LINK_CARD_SIZE.GLYPH);
+  const { name, read, heard, onPress, menuKey, menu, lead } = useDrawnChip(chip, drawing);
+  const glyph = useScaledSize(MARK_SIZE.INLINE_GLYPH);
 
   return (
     <ContextMenu key={menuKey} {...menu} corner={CARD_SIZE.RADIUS}>
       <LinkCard
-        tile={lead(glyph)}
-        title={name}
-        line={linkCardLine(chip)}
-        heard={heard}
+        mark={lead(glyph)}
+        facts={linkCardFacts(chip, { name, heard }, read)}
         onOpen={onPress}
       />
     </ContextMenu>

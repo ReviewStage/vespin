@@ -34,12 +34,14 @@ import { agentTakingMessage, steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { memberMessaged } from "../agents/idle-check-ins.js";
 import { HostedEnvironment } from "../environment.js";
+import { SERVER_TASK_SOURCE } from "../events/server-events.js";
 import { workspaceRepository } from "../github/workspace-repository.js";
 import { HOSTED_API_ERROR } from "../http/http.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { messageAsMember } from "../inbox/inbox-procedures.js";
 import { readInboxItem } from "../inbox/inbox-store.js";
+import { taskCreateReported } from "../tasks/task-create-relation.js";
 import { type SlackAddressed, threadOf } from "./slack-addressed.js";
 import {
   followUpPrompt,
@@ -50,7 +52,6 @@ import {
 } from "./slack-agent-prompts.js";
 import type {
   SlackAgentBot,
-  SlackBotFailure,
   SlackTeammate,
   SlackThreadMessage,
   SlackWorkspaceBot,
@@ -69,19 +70,6 @@ const NAMED_REPOSITORY = /(?:^|\s)([A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+)(?=
 const THREAD_LATEST_HANDED = 50;
 
 const HEARD_EMOJI = "eyes";
-
-function linkOrNone(link: Effect.Effect<Option.Option<string>, SlackBotFailure>) {
-  return link.pipe(
-    Effect.catchTag("SlackBotFailure", (failure) =>
-      Effect.as(
-        Effect.logWarning("a Slack message's link was not read, so the agent goes without it", {
-          failure: failure.message,
-        }),
-        Option.none<string>(),
-      ),
-    ),
-  );
-}
 
 const namedAddressed = Effect.fnUntraced(function* (
   naming: SlackMentionNaming,
@@ -236,7 +224,7 @@ export const sendToAgent = Effect.fnUntraced(function* (
   const { addressed, earlierLines } = yield* namedAddressed(naming, heard, earlier);
 
   if (teammate === undefined) yield* memberMessaged(userId);
-  const permalink = yield* linkOrNone(bot.permalink(addressed.channel, addressed.ts));
+  const permalink = yield* bot.permalink(addressed.channel, addressed.ts);
   const { attachments, stored } = yield* sharedFiles(bot, addressed.files);
   const manager = agent.value.kind === AGENT_KIND.MANAGER;
   const kept = { organizationId, channelId: addressed.channel, threadTs: threadOf(addressed) };
@@ -375,25 +363,33 @@ const slackTaskOf = Effect.fnUntraced(function* (
 ) {
   const id = calledId(userId, addressed.eventId);
 
-  const made = Effect.gen(function* () {
-    if (Option.isNone(yield* readTask(userId, id))) {
-      yield* createTaskOnce(userId, {
-        id,
-        organizationId,
-        repository,
-        status: TASK_STATUS.IN_PROGRESS,
-        assigneeId: userId,
-        text: "",
-      });
-    }
+  const written = Effect.gen(function* () {
+    const made =
+      Option.isNone(yield* readTask(userId, id)) &&
+      Option.isSome(
+        yield* createTaskOnce(userId, {
+          id,
+          organizationId,
+          repository,
+          status: TASK_STATUS.IN_PROGRESS,
+          assigneeId: userId,
+          text: "",
+        }),
+      );
 
     const cause = yield* slackCause(addressed, organizationId, userId);
     yield* linkCause({ kind: ORIGIN_SUBJECT.TASK, taskId: id }, cause);
 
-    return { taskId: id, cause };
+    return { taskId: id, cause, made };
   });
 
-  return yield* Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(made));
+  const { made, ...task } = yield* Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(written),
+  );
+
+  if (made) yield* taskCreateReported(userId, organizationId, SERVER_TASK_SOURCE.SLACK);
+
+  return task;
 });
 
 export const startFromSlack = Effect.fnUntraced(function* (
@@ -411,7 +407,7 @@ export const startFromSlack = Effect.fnUntraced(function* (
   const earlier = earlierInThread(messages, heard);
   const naming = yield* slackMentionNaming(bot, organizationId, userId, heard.teamId);
   const { addressed, earlierLines } = yield* namedAddressed(naming, heard, earlier);
-  const permalink = yield* linkOrNone(bot.permalink(addressed.channel, addressed.ts));
+  const permalink = yield* bot.permalink(addressed.channel, addressed.ts);
   const { attachments, stored } = yield* sharedFiles(bot, addressed.files);
   const made = yield* Effect.result(slackTaskOf(addressed, organizationId, userId, repository));
 

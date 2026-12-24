@@ -43,10 +43,7 @@ const standingHost = (
   stateRoot: string,
   fixture: RunProfile | undefined,
   device: DeviceSeams = testDevice,
-  switches: Pick<
-    MobileHostOptions,
-    "fixtureEmptyTasks" | "fixtureNoChiefOfStaff" | "fixtureInboxStored" | "fixtureInboxLate"
-  > = {},
+  fixtureScenario: MobileHostOptions["fixtureScenario"] = {},
 ) =>
   Effect.gen(function* () {
     const services = yield* Effect.context<never>();
@@ -61,7 +58,7 @@ const standingHost = (
         appVersion: "0.1.0",
         stateRoot,
         device,
-        ...switches,
+        fixtureScenario,
       }),
     );
 
@@ -105,8 +102,8 @@ it.effect(
         const root = yield* ownFolder;
 
         const { bridge } = yield* standingHost(root, RUN_PROFILE.INBOX, testDevice, {
-          fixtureEmptyTasks: true,
-          fixtureNoChiefOfStaff: true,
+          emptyTasks: true,
+          noChiefOfStaff: true,
         });
 
         const versionNow = Effect.promise(() => bridge.requestAppState()).pipe(
@@ -130,7 +127,7 @@ it.effect(
           RUN_PROFILE.INBOX,
           testDevice,
           {
-            fixtureInboxStored: true,
+            inboxStored: true,
           },
         );
 
@@ -221,8 +218,8 @@ it.effect(
         const root = yield* ownFolder;
 
         const { bridge, inboxRows } = yield* standingHost(root, RUN_PROFILE.INBOX, testDevice, {
-          fixtureInboxStored: true,
-          fixtureInboxLate: true,
+          inboxStored: true,
+          inboxLate: true,
         });
 
         const versionNow = Effect.promise(() => bridge.requestAppState()).pipe(

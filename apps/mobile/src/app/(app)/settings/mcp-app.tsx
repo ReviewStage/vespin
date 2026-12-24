@@ -17,6 +17,7 @@ import {
   SCREEN_GROUND,
   Screen,
   SettingsForm,
+  useMinute,
   ValueRow,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -58,6 +59,7 @@ function McpAppPage({
   const write = useWrite();
   const router = useRouter();
   const [asking, setAsking] = useState(false);
+  const now = useMinute();
 
   const { data: held } = useQuery({
     ...appStateQuery,
@@ -80,7 +82,6 @@ function McpAppPage({
   if (client === undefined) return <Stack.Screen options={{ title: NO_BAR_TITLE }} />;
 
   const name = mcpClientName(client);
-  const now = Date.now();
   const destinations = mcpClientDestinations(client);
 
   const disconnect = () =>

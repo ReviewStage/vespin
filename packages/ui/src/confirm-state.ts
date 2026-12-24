@@ -1,5 +1,5 @@
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useInsertionEffect, useMemo, useRef, useState } from "react";
 import { useKeptShownWhile } from "./components/kept-pane/kept-pane.js";
 import type { ReportedFailure } from "./reported-failure.js";
 
@@ -12,14 +12,15 @@ export const CONFIRM_STAGE = {
 export type ConfirmStage = (typeof CONFIRM_STAGE)[keyof typeof CONFIRM_STAGE];
 
 export interface ConfirmSurroundings {
-  subject: boolean;
-  surfaceOpen: boolean;
+  subject?: boolean;
+  surfaceOpen?: boolean;
   subjectKey?: string | undefined;
+  askedFromStart?: boolean | undefined;
 }
 
 function confirmStage(
   held: ConfirmStage,
-  { subject, surfaceOpen }: ConfirmSurroundings,
+  { subject, surfaceOpen }: { subject: boolean; surfaceOpen: boolean },
 ): ConfirmStage {
   if (held === CONFIRM_STAGE.ACTING) return held;
 
@@ -76,19 +77,21 @@ export interface HeldConfirm {
 }
 
 export function useConfirm(
-  surroundings: ConfirmSurroundings,
   act: ConfirmAct,
   failure: ConfirmFailure,
+  { subject = true, surfaceOpen = true, subjectKey, askedFromStart }: ConfirmSurroundings = {},
 ): HeldConfirm {
-  const [held, setHeld] = useState<ConfirmStage>(CONFIRM_STAGE.RESTING);
-  const [heldKey, setHeldKey] = useState(surroundings.subjectKey);
+  const [held, setHeld] = useState<ConfirmStage>(
+    askedFromStart ? CONFIRM_STAGE.ASKING : CONFIRM_STAGE.RESTING,
+  );
+
+  const [heldKey, setHeldKey] = useState(subjectKey);
   const [answered, setAnswered] = useState(false);
   const [ran, setRan] = useState(false);
   const newestRan = useRef(ran);
-  newestRan.current = ran;
 
-  if (heldKey !== surroundings.subjectKey) {
-    setHeldKey(surroundings.subjectKey);
+  if (heldKey !== subjectKey) {
+    setHeldKey(subjectKey);
     setHeld(CONFIRM_STAGE.RESTING);
     setAnswered(false);
     setRan(false);
@@ -100,14 +103,18 @@ export function useConfirm(
   }
 
   const onScreen = useKeptShownWhile(held !== CONFIRM_STAGE.RESTING || ran);
-  const onSurface = surroundings.subject && surroundings.surfaceOpen && onScreen;
-  const stage = confirmStage(held, { subject: surroundings.subject, surfaceOpen: onSurface });
+  const onSurface = subject && surfaceOpen && onScreen;
+  const stage = confirmStage(held, { subject, surfaceOpen: onSurface });
 
   if (stage !== held) setHeld(stage);
   const standing = useRef(stage);
-  standing.current = stage;
   const newestAct = useRef(act);
-  newestAct.current = act;
+
+  useInsertionEffect(() => {
+    newestRan.current = ran;
+    standing.current = stage;
+    newestAct.current = act;
+  });
 
   const keep = useCallback(() => {
     if (!confirmWithdrawable(standing.current)) return;

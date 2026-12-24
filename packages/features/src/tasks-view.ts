@@ -87,10 +87,12 @@ import { WORKSPACE_CALL_FAILURE } from "./workspace-call.js";
 import {
   workspaceInvitationCancelSchema,
   workspaceInvitationSchema,
+  workspaceInviteBatchRequestSchema,
   workspaceInviteRequestSchema,
 } from "./workspace-invitation-wire.js";
 import {
   formerMemberSchema,
+  workspaceAppRepositoriesRequestSchema,
   workspaceAppRepositoryRequestSchema,
   workspaceCreateRequestSchema,
   workspaceDeleteRequestSchema,
@@ -916,6 +918,11 @@ export const tasksWorkspaceAppRepositorySetParamsSchema = workspaceAppRepository
 export type TasksWorkspaceAppRepositorySetParams =
   typeof tasksWorkspaceAppRepositorySetParamsSchema.Type;
 
+export const tasksWorkspaceAppRepositoriesSetParamsSchema = workspaceAppRepositoriesRequestSchema;
+
+export type TasksWorkspaceAppRepositoriesSetParams =
+  typeof tasksWorkspaceAppRepositoriesSetParamsSchema.Type;
+
 const tasksWorkspaceTokenRepositoriesAnswerSchema = EffectSchema.Union([
   workspaceTokenRepositoriesAnswerSchema,
   workspaceCallFailureSchema,
@@ -931,6 +938,10 @@ export const tasksWorkspaceDeleteParamsSchema = workspaceDeleteRequestSchema;
 export const tasksWorkspaceInviteParamsSchema = workspaceInviteRequestSchema;
 
 export type TasksWorkspaceInviteParams = typeof tasksWorkspaceInviteParamsSchema.Type;
+
+export const tasksWorkspaceInviteBatchParamsSchema = workspaceInviteBatchRequestSchema;
+
+export type TasksWorkspaceInviteBatchParams = typeof tasksWorkspaceInviteBatchParamsSchema.Type;
 
 export const tasksWorkspaceInvitationCancelParamsSchema = workspaceInvitationCancelSchema;
 

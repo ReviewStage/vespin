@@ -487,6 +487,10 @@ export const agentAttachmentSchema = EffectSchema.Struct({
 export type AgentAttachment = typeof agentAttachmentSchema.Type;
 
 export const UPLOADED_ATTACHMENT_TYPES = [
+  AGENT_ATTACHMENT_TYPE.PNG,
+  AGENT_ATTACHMENT_TYPE.JPEG,
+  AGENT_ATTACHMENT_TYPE.WEBP,
+  AGENT_ATTACHMENT_TYPE.GIF,
   AGENT_ATTACHMENT_TYPE.WEBM,
   AGENT_ATTACHMENT_TYPE.MP4,
   ...Object.values(AUDIO_TYPE),
@@ -494,12 +498,32 @@ export const UPLOADED_ATTACHMENT_TYPES = [
 
 export type UploadedAttachmentType = (typeof UPLOADED_ATTACHMENT_TYPES)[number];
 
+const UPLOADED_IMAGE_TYPES: ReadonlySet<string> = new Set([
+  AGENT_ATTACHMENT_TYPE.PNG,
+  AGENT_ATTACHMENT_TYPE.JPEG,
+  AGENT_ATTACHMENT_TYPE.WEBP,
+  AGENT_ATTACHMENT_TYPE.GIF,
+]);
+
+export function isUploadedImageType(mediaType: string): mediaType is UploadedAttachmentType {
+  return UPLOADED_IMAGE_TYPES.has(mediaType);
+}
+
+export function uploadedMaxBytes(mediaType: UploadedAttachmentType): number {
+  return isUploadedImageType(mediaType) ? AGENT_BOUNDS.MAX_IMAGE_BYTES : MAX_MEDIA_FILE_BYTES;
+}
+
 const UPLOAD_TOKEN_CHARS = 2_048;
 
 const uploadedAttachmentTypeSchema = EffectSchema.Literals(UPLOADED_ATTACHMENT_TYPES);
 
 const uploadedByteCountSchema = EffectSchema.Int.check(
   EffectSchema.isBetween({ minimum: 1, maximum: MAX_MEDIA_FILE_BYTES }),
+);
+
+const withinUploadedTypeBytes = EffectSchema.makeFilter(
+  (file: { readonly mediaType: UploadedAttachmentType; readonly byteCount: number }) =>
+    file.byteCount <= uploadedMaxBytes(file.mediaType),
 );
 
 const uploadedAttachmentSchema: EffectSchema.Codec<UploadedAttachment> = EffectSchema.Struct({
@@ -510,7 +534,7 @@ const uploadedAttachmentSchema: EffectSchema.Codec<UploadedAttachment> = EffectS
     EffectSchema.isMaxLength(UPLOAD_TOKEN_CHARS),
   ),
   byteCount: uploadedByteCountSchema,
-});
+}).check(withinUploadedTypeBytes);
 
 export type UploadedAttachment = {
   readonly name: string;
@@ -534,7 +558,7 @@ export function inlineAttachmentsOf(
 export const attachmentUploadRequestSchema = EffectSchema.Struct({
   mediaType: uploadedAttachmentTypeSchema,
   byteCount: uploadedByteCountSchema,
-});
+}).check(withinUploadedTypeBytes);
 
 export type AttachmentUploadRequest = typeof attachmentUploadRequestSchema.Type;
 

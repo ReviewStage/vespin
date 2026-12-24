@@ -11,14 +11,13 @@ import { workspaceOf } from "@repo/database/models/workspace-store";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { managesWorkspace } from "@repo/features/workspace-role";
-import { SANDBOX_CAPABILITY } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { PageLinks } from "../../pages/page-links.js";
 import { SLACK_REACH_REFUSAL } from "../../slack/slack-reach.js";
 import { onPrivateSide } from "../answer-reach.js";
 import { CODER_REFUSAL } from "../coder-host/bounds.js";
-import { runsInSandbox, sandboxLacks } from "../machine/in-sandbox.js";
+import { runsInSandbox, runsOnHostVm } from "../machine/in-sandbox.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 
 export const TOOL_GATE = {
@@ -94,8 +93,7 @@ export const GATES: Readonly<Record<ToolGate, Gate>> = {
     refusal: SETUP_NOT_PERMITTED,
   },
   [TOOL_GATE.PREVIEW_LINKS]: {
-    opens: (agent, { previewLinks }) =>
-      previewLinks || sandboxLacks(agent, SANDBOX_CAPABILITY.PORTS),
+    opens: (agent, { previewLinks }) => previewLinks || runsOnHostVm(agent),
     refusal: "Not shared: this deployment has no preview links.",
   },
   [TOOL_GATE.PRIVATE_MANAGER]: {

@@ -26,12 +26,12 @@ import {
 } from "@repo/ui";
 import { accountLabel } from "@repo/ui/account-initials";
 import { signInMethodLabel } from "@repo/ui/admin-format";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useAsyncAction } from "@repo/ui/use-async-action";
-import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { AttachmentViewer } from "../../tasks/attachment-viewer.js";
 import { useAdminDoors } from "../admin-doors.js";
-import { adminUserQuery, useAdminSignOut } from "../admin-queries.js";
+import { adminUserQuery, useAdminRead, useAdminSignOut } from "../admin-queries.js";
 import {
   type AdminScreenShell,
   type AdminWindowChoice,
@@ -300,7 +300,9 @@ function Masthead({ detail }: { detail: AdminUserDetail }): React.JSX.Element {
       }
       email={
         <Inline>
-          <Text tone={TEXT_TONE.MUTED}>{subject.email}</Text>
+          <Text tone={TEXT_TONE.MUTED}>
+            <ReplayPrivate>{subject.email}</ReplayPrivate>
+          </Text>
           {subject.admin ? <Badge tone={STATUS_TONE.NEUTRAL}>Admin</Badge> : null}
         </Inline>
       }
@@ -437,9 +439,9 @@ export function AccountScreen({
     onBack: () => void;
     onOpenWorkspace: (id: string) => void;
   }): React.JSX.Element {
-  const { reads, gate, impersonate } = useAdminDoors();
+  const { impersonate } = useAdminDoors();
   const query = accountReadQuery(id, windowDays);
-  const read = useQuery({ ...adminUserQuery(reads, query), enabled: !gate.heldAtGate?.() });
+  const { read, gate } = useAdminRead((reads) => adminUserQuery(reads, query));
   const withdraw = useAdminSignOut(onSignOut);
   const signOut = () => withdraw.mutate();
   const back: AdminWayBack = { tab: ADMIN_TAB.USERS, onBack };
@@ -469,7 +471,7 @@ export function AccountScreen({
     missing: () =>
       frame(
         <AdminPage title={ACCOUNT_TITLE} back={back} subject={id} note={note} controls={controls}>
-          <NotFound replayUnmasked thing={NOT_FOUND_THING.ACCOUNT} />
+          <NotFound thing={NOT_FOUND_THING.ACCOUNT} />
         </AdminPage>,
       ),
     failed: (error) =>
@@ -482,6 +484,7 @@ export function AccountScreen({
       frame(
         <AdminPage
           title={accountLabel(detail.account)}
+          titleReplayMasked
           back={back}
           subject={id}
           note={note}

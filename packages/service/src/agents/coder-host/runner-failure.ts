@@ -18,7 +18,12 @@ import { BLOB_STORE_FAILURE, BlobStoreFailure } from "../../storage/blob-store.j
 import { LaunchRefused } from "../machine/agent-machine.js";
 import { runsOnHostVm } from "../machine/in-sandbox.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
-import { PLAN_REFUSAL, RUNTIME_REFUSAL, SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
+import {
+  PLAN_REFUSAL,
+  RUNTIME_REFUSAL,
+  type RuntimeRefusal,
+  SESSION_SEND_OUTCOME,
+} from "../sessions/agent-sessions.js";
 import { AgentImageMissing } from "./agent-image.js";
 import { agentFailureSaid, keptFailureWords } from "./agent-log.js";
 import { CODER_REFUSAL } from "./bounds.js";
@@ -42,6 +47,16 @@ export function failedStatus(failure: { readonly _tag: string }): number {
   return FAILED_STATUS.UNAVAILABLE;
 }
 
+export function runtimeRefusalOf(failure: { readonly _tag: string }): RuntimeRefusal | undefined {
+  if (failure instanceof LaunchRefused) return failure.runtimeRefusal;
+
+  if (!(failure instanceof SandboxUnavailable)) return undefined;
+
+  if (failure.hostRemoved === true) return RUNTIME_REFUSAL.DEVICE_REMOVED;
+
+  return failure.hostOffline === true ? RUNTIME_REFUSAL.DEVICE_AWAY : undefined;
+}
+
 export function bootFailureOf(failure: { readonly _tag: string }): BootFailure {
   if (failure instanceof CheckoutRefused) return BOOT_FAILURE.CHECKOUT_FAILED;
 
@@ -49,9 +64,11 @@ export function bootFailureOf(failure: { readonly _tag: string }): BootFailure {
     return BOOT_FAILURE.SANDBOX_REFUSED;
   }
 
+  const runtimeRefusal = runtimeRefusalOf(failure);
+
   if (
-    (failure instanceof LaunchRefused && (failure.deviceAway || failure.deviceRemoved)) ||
-    (failure instanceof SandboxUnavailable && (failure.hostOffline || failure.hostRemoved))
+    runtimeRefusal === RUNTIME_REFUSAL.DEVICE_AWAY ||
+    runtimeRefusal === RUNTIME_REFUSAL.DEVICE_REMOVED
   ) {
     return BOOT_FAILURE.MAC_AWAY;
   }
@@ -84,51 +101,26 @@ export function sandboxFailed(failure: { readonly _tag: string }): boolean {
 export function namedOutcome(failure: { readonly _tag: string }): boolean {
   if (failure instanceof CheckoutRefused) return failure.reason === CODER_REFUSAL.NOT_REACHABLE;
 
-  if (isRefusedForGood(failure)) return true;
-
-  if (failure instanceof SandboxUnavailable) {
-    return failure.hostOffline === true || failure.hostRemoved === true;
-  }
+  if (isRefusedForGood(failure) || runtimeRefusalOf(failure) !== undefined) return true;
 
   return (
     failure instanceof LaunchRefused &&
-    (failure.planRefusal !== undefined ||
-      failure.keyRefusal !== undefined ||
-      failure.deviceRemoved === true ||
-      failure.deviceAway === true ||
-      failure.modesUnsupported === true ||
-      failure.modeRefused === true)
+    (failure.planRefusal !== undefined || failure.keyRefusal !== undefined)
   );
 }
 
 export function launchRefusalsOf(failure: { readonly _tag: string }) {
-  if (failure instanceof SandboxUnavailable) {
-    return {
-      ...(failure.hostRemoved === true
-        ? { runtimeRefusal: RUNTIME_REFUSAL.DEVICE_REMOVED }
-        : failure.hostOffline === true
-          ? { runtimeRefusal: RUNTIME_REFUSAL.DEVICE_AWAY }
-          : undefined),
-    };
-  }
+  const runtimeRefusal = runtimeRefusalOf(failure);
+  const runtime = runtimeRefusal !== undefined ? { runtimeRefusal } : undefined;
 
-  if (!(failure instanceof LaunchRefused)) return {};
+  if (!(failure instanceof LaunchRefused)) return { ...runtime };
 
   return {
     ...(failure.planRefusal !== undefined ? { planRefusal: failure.planRefusal } : undefined),
     ...(failure.planResetsAt !== undefined ? { planResetsAt: failure.planResetsAt } : undefined),
     ...(failure.planCapped === true ? { planCapped: failure.planCapped } : undefined),
     ...(failure.keyRefusal !== undefined ? { keyRefusal: failure.keyRefusal } : undefined),
-    ...(failure.deviceRemoved === true
-      ? { runtimeRefusal: RUNTIME_REFUSAL.DEVICE_REMOVED }
-      : undefined),
-    ...(failure.deviceAway === true ? { runtimeRefusal: RUNTIME_REFUSAL.DEVICE_AWAY } : undefined),
-    ...(failure.modesUnsupported === true
-      ? { runtimeRefusal: RUNTIME_REFUSAL.MODES_UNSUPPORTED }
-      : undefined),
-    ...(failure.modeRefused === true
-      ? { runtimeRefusal: RUNTIME_REFUSAL.MODE_REFUSED }
-      : undefined),
+    ...runtime,
   };
 }
 
@@ -177,11 +169,7 @@ export function sandboxGone(failure: { readonly _tag: string }): boolean {
 }
 
 export function cloudSandboxUnavailable(failure: { readonly _tag: string }): boolean {
-  return (
-    failure instanceof SandboxUnavailable &&
-    failure.hostOffline !== true &&
-    failure.hostRemoved !== true
-  );
+  return failure instanceof SandboxUnavailable && runtimeRefusalOf(failure) === undefined;
 }
 
 export const failed = (ctx: RunnerContext, call: string) => (failure: { readonly _tag: string }) =>

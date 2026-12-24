@@ -22,11 +22,13 @@ import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING } from "@repo/host/held-read";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
+import { useToday } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useDeferredValue, useMemo } from "react";
 import { useWorkspaceAutomations } from "../automations/use-automations.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useWholeListRead } from "../host/host-provider.js";
+import { useInboxWaiting } from "../inbox/inbox-groups.js";
 import { useInboxListing } from "../inbox/use-inbox.js";
 import { useHeldMembers } from "../member-pictures.js";
 import {
@@ -40,7 +42,6 @@ import {
   type ReadListing,
   type TaskAgentLine,
   useTasksListing,
-  useWaiting,
 } from "../tasks/use-tasks.js";
 import { useRecentOpened } from "./recent-opened.js";
 import { useMessageSearch } from "./use-message-search.js";
@@ -114,7 +115,7 @@ export function useSearchFound(
     agentTaskIds.length === 0 ? undefined : { kind: TASK_WINDOW.IDS, ids: agentTaskIds },
   );
 
-  const waiting = useWaiting(workspace?.id);
+  const waiting = useInboxWaiting(workspace?.id);
   const members = useHeldMembers(workspace?.id);
   const automations = useWorkspaceAutomations(workspace?.id);
 
@@ -159,9 +160,14 @@ export function useSearchFound(
     [members.members, query],
   );
 
+  const today = useToday();
+
   const automationsFound = useMemo(
-    () => rankedBySearch(automations.rows ?? [], query, automationSearchSubject),
-    [automations.rows, query],
+    () =>
+      rankedBySearch(automations.rows ?? [], query, (automation) =>
+        automationSearchSubject(automation, today),
+      ),
+    [automations.rows, query, today],
   );
 
   const inboxReading = inbox.held === HELD_STANDING.NEVER;
@@ -268,7 +274,7 @@ export function useSearchRecent(): SearchRecent {
   const workspace = listing.workspace;
 
   const pullRequests = useAgentPullRequestsOf(reading ? recentIds.agents : NO_IDS);
-  const waiting = useWaiting(workspace?.id);
+  const waiting = useInboxWaiting(workspace?.id);
 
   const found = useMemo(() => {
     const tasksById = new Map(listedTasks.map((task) => [task.id, task]));

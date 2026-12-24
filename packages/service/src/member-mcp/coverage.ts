@@ -320,6 +320,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     claim: NEEDS_BROWSER,
     disconnect: SECURITY,
     setAppRepository: NOT_YET_BUILT,
+    setAppRepositories: NOT_YET_BUILT,
   },
   githubToken: { read: SECRET, save: SECRET, remove: SECRET },
   hosts: {
@@ -512,7 +513,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     update: NOT_YET_BUILT,
   },
   workspaceGithub: { connect: NEEDS_BROWSER, disconnect: RETIRED, move: NOT_YET_BUILT },
-  workspaceInvitations: { offer: NEEDS_BROWSER },
+  workspaceInvitations: { offer: NEEDS_BROWSER, inviteBatch: SCREEN_ONLY },
   workspaceSandboxSize: { read: NOT_YET_BUILT, put: NOT_YET_BUILT },
   workspaceLinear: {
     install: NEEDS_BROWSER,
@@ -521,7 +522,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
   },
   workspaceSentry: { install: NEEDS_BROWSER },
   voice: { open: SCREEN_ONLY },
-  workspaceSlackBot: { install: NEEDS_BROWSER },
+  workspaceSlackBot: { channels: SCREEN_ONLY, install: NEEDS_BROWSER },
   workspaceEnvironment: { save: NOT_YET_BUILT },
   workspaces: {
     machines: SCREEN_ONLY,

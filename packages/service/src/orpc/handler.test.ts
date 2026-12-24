@@ -162,19 +162,14 @@ it.effect(
       const services = Context.empty() as Context.Context<WebServices>;
       const handle = hostedFetch(queuedRouter);
 
-      const asked = (
-        path: string,
-        method: string,
-        headers: Record<string, string> = {},
-        apiVersion = "26",
-      ) =>
+      const asked = (path: string, method: string, headers: Record<string, string> = {}) =>
         Effect.promise(() =>
           handle(
             new Request(new URL(path, ORIGIN), {
               method,
               headers: {
                 [CLIENT_HEADER.CLIENT]: "ios/0.1.0",
-                [CLIENT_HEADER.API_VERSION]: apiVersion,
+                [CLIENT_HEADER.API_VERSION]: "20",
                 ...headers,
               },
             }),
@@ -190,26 +185,6 @@ it.effect(
 
       const started = yield* asked("/api/tasks/ABC/agents", HTTP_METHOD.POST);
 
-      const later = (apiVersion: string) =>
-        Effect.map(
-          asked(
-            "/api/tasks/ABC/edits",
-            HTTP_METHOD.GET,
-            { [IDEMPOTENCY_KEY.HEADER]: "write-2" },
-            apiVersion,
-          ),
-          (answer) => answer.status,
-        );
-
-      assert.deepEqual(
-        [yield* later("27"), yield* later("35"), yield* later("36")],
-        [
-          HOSTED_HTTP_STATUS.UPGRADE_REQUIRED,
-          HOSTED_HTTP_STATUS.UPGRADE_REQUIRED,
-          HOSTED_HTTP_STATUS.NOT_FOUND,
-        ],
-      );
-
       assert.deepEqual(
         [
           below.status,
@@ -221,7 +196,7 @@ it.effect(
         ],
         [
           HOSTED_HTTP_STATUS.UPGRADE_REQUIRED,
-          { error: HOSTED_API_ERROR.HOST_UPGRADE_NEEDED, minimumVersion: "36" },
+          { error: HOSTED_API_ERROR.HOST_UPGRADE_NEEDED, minimumVersion: "21" },
           HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
           "",
           HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,

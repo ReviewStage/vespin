@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import { Clock, Duration, Effect, Option, Queue, Stream } from "effect";
 import type { LaunchContext, LaunchOutcome } from "./launch.js";
 import {
   type ContentBlock,
+  type ResolvedContentBlock,
   RUNNER_CONTROL,
   RUNNER_END,
   RUNNER_WARM,
@@ -39,11 +41,37 @@ export function detailOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }
 
+export function resolveContentBlocks(
+  content: readonly ContentBlock[],
+): readonly ResolvedContentBlock[] {
+  return content.map((block): ResolvedContentBlock => {
+    if (block.type === "text") return block;
+
+    if (block.source.type === "base64") return { type: "image", source: block.source };
+
+    try {
+      const data = readFileSync(block.source.path).toString("base64");
+
+      return {
+        type: "image",
+        source: { type: "base64", media_type: block.source.media_type, data },
+      };
+    } catch {
+      return {
+        type: "text",
+        text: `[an image (${block.source.media_type}) at ${block.source.path} could not be read]`,
+      };
+    }
+  });
+}
+
 export function outgoingOf(lineId: string, content: readonly ContentBlock[]): Outgoing {
+  const resolved = resolveContentBlocks(content);
+
   return {
     lines: [lineId],
-    text: content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n\n"),
-    images: content.flatMap((block) =>
+    text: resolved.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n\n"),
+    images: resolved.flatMap((block) =>
       block.type === "image"
         ? [{ data: block.source.data, mimeType: block.source.media_type }]
         : [],

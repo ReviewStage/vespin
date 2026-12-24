@@ -27,7 +27,6 @@ function sendQuestion(takes: string | undefined, cuts: boolean): DialogQuestion 
   return {
     ...editSendAsk(takes, cuts),
     loss: CONFIRM_LOSS.IRREVERSIBLE,
-    replayUnmasked: true,
     bodyReplayMasked: takes !== undefined,
   };
 }
@@ -182,9 +181,9 @@ export function EditComposer({
   };
 
   const confirm = useConfirmDialog(
-    { subject: asks, surfaceOpen: true },
     neverBusyAct(send),
     confirmFailure(FAILURE_SURFACE.MESSAGE_EDIT),
+    { subject: asks },
   );
 
   const submit = () => {

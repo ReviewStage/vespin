@@ -4,7 +4,10 @@ import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import {
   attachRunAgent,
+  claimAutomationRun,
   createAutomation,
+  dailyAutomationRuns,
+  listAutomationRuns,
   recordAutomationRun,
 } from "@repo/database/models/automation-store";
 import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
@@ -21,6 +24,7 @@ import {
   openManagerAgent,
   openRunningTurn,
 } from "@repo/database/testing";
+import { ADMIN_METRICS_SCOPE, ADMIN_METRICS_WINDOW } from "@repo/features/admin-wire";
 import {
   AUTOMATION_RUN_STANDING,
   automationRunStanding,
@@ -37,6 +41,7 @@ import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
   AUTOMATION_FIRING,
+  AUTOMATION_RUN_STATUS,
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
@@ -51,8 +56,9 @@ import {
 } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
-import { DateTime, Effect, Option, Schema } from "effect";
+import { Clock, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { readAdminReliabilitySource } from "../../admin/admin-reliability-queries.js";
 import { carryOnKey } from "../../agents/coder-host/carry-on.js";
 import { TURN_FAILURE } from "../../core.js";
 import { automationRunsRead, automationsRead, automationWorkspaceRunsRead } from "./automations.js";
@@ -223,8 +229,7 @@ const runHandedToManager = Effect.gen(function* () {
       guards: AUTOMATION_DEFAULT_GUARDS,
       nextRunAt: null,
       webhookSecretHash: null,
-      targetKind: AUTOMATION_TARGET.SAME_AGENT,
-      targetAgentId: manager.id,
+      target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: manager.id },
     }),
   );
 
@@ -529,8 +534,7 @@ it.layer(getTestDB())("the automations' live reads", (it) => {
             nextRunAt: null,
             webhookSecretHash: null,
             scope: AUTOMATION_SCOPE.PERSONAL,
-            targetKind: AUTOMATION_TARGET.SAME_AGENT,
-            targetAgentId: chief.id,
+            target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: chief.id },
             archiveSuccessful: false,
             runsOn: null,
           }),
@@ -595,5 +599,94 @@ it.layer(getTestDB())("the automations' live reads", (it) => {
         expect(teammateView.workspaceRunAgent).toBeNull();
         expect(teammateView.runAgent).toBeNull();
       }),
+  );
+
+  it.effect("a claimed run reads as queued and unsettled until its agent is attached", () =>
+    Effect.gen(function* () {
+      const reader = yield* openAccount;
+      const workspace = yield* openWorkspace(reader);
+      const manager = yield* openManagerAgent(reader, workspace);
+
+      const made = Option.getOrThrow(
+        yield* createAutomation(reader, {
+          organizationId: workspace,
+          name: "Inbox sweep",
+          trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 9 * * *", timezone: "UTC" },
+          action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Sweep the inbox." },
+          guards: AUTOMATION_DEFAULT_GUARDS,
+          nextRunAt: null,
+          webhookSecretHash: null,
+        }),
+      );
+
+      const run = Option.getOrThrow(
+        yield* recordAutomationRun(made, {
+          dedupeKey: randomUUID(),
+          firing: { kind: AUTOMATION_FIRING.SCHEDULE, dueAt: 1_000 },
+          firedAt: new Date(1_000),
+        }),
+      );
+
+      const sql = yield* SqlClient.SqlClient;
+
+      const served = Effect.gen(function* () {
+        const key = { userId: reader, workspaceId: workspace };
+        const list = Option.getOrThrow(automationsRead.statements(key)).automations;
+        const workspaceRuns = Option.getOrThrow(automationWorkspaceRunsRead.statements(key)).runs;
+        const runs = Option.getOrThrow(automationRunsRead.statements({ ...key, id: made.id })).runs;
+
+        const listRows = yield* Schema.decodeUnknownEffect(AUTOMATIONS_READ.rows)({
+          automations: yield* sql.unsafe(list.sql, [...list.params]),
+        });
+
+        const workspaceRows = yield* Schema.decodeUnknownEffect(
+          AUTOMATION_WORKSPACE_RUNS_READ.rows,
+        )({ runs: yield* sql.unsafe(workspaceRuns.sql, [...workspaceRuns.params]) });
+
+        const runRows = yield* Schema.decodeUnknownEffect(AUTOMATION_RUNS_READ.rows)({
+          runs: yield* sql.unsafe(runs.sql, [...runs.params]),
+        });
+
+        const reads = [
+          automationsOfLiveRows(listRows, 5_000, "https://vespin.test")[0]?.lastRun,
+          automationWorkspaceRunsOfLiveRows(workspaceRows, 5_000)[0],
+          automationRunsOfLiveRows(runRows, 5_000)[0],
+          (yield* listAutomationRuns(reader, made.id))[0],
+        ];
+
+        return reads.map((read) => ({ status: read?.status, settled: read?.settledAt !== null }));
+      });
+
+      const daily = dailyAutomationRuns(reader, made.id, new Date(0), new Date(86_400_000));
+
+      const adminTotal = Effect.gen(function* () {
+        const { daily: counted } = yield* readAdminReliabilitySource({
+          now: yield* Clock.currentTimeMillis,
+          scope: ADMIN_METRICS_SCOPE.ALL,
+          windowDays: ADMIN_METRICS_WINDOW.WEEK,
+          integrations: [],
+        });
+
+        return [...counted.automationRuns.values()].reduce((sum, { total }) => sum + total, 0);
+      });
+
+      const settledBefore = yield* adminTotal;
+      yield* claimAutomationRun(run.id);
+
+      expect(yield* adminTotal).toBe(settledBefore);
+      expect(yield* served).toEqual(
+        Array.from({ length: 4 }, () => ({ status: AUTOMATION_RUN_STATUS.QUEUED, settled: false })),
+      );
+      expect(yield* daily).toEqual([
+        { day: "1970-01-01", succeeded: 0, failed: 0, skipped: 0, inProgress: 1 },
+      ]);
+
+      yield* attachRunAgent(run.id, manager.id);
+
+      expect(yield* served).toEqual(
+        Array.from({ length: 4 }, () => ({ status: AUTOMATION_RUN_STATUS.STARTED, settled: true })),
+      );
+      expect(yield* adminTotal).toBe(settledBefore + 1);
+    }),
   );
 });

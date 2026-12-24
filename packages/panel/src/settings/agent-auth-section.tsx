@@ -112,9 +112,11 @@ import {
   type UsageMeterRow,
   useConfirmDialog,
   useMenu,
+  useMinute,
 } from "@repo/ui";
+import type { ConfirmSurroundings } from "@repo/ui/confirm-state";
 import { GLYPH, PlusIcon } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { type InlineRename, type RenameWrite, useInlineRename } from "@repo/ui/use-inline-rename";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -289,7 +291,7 @@ function State({
       state={ok ? SETTINGS_ROW_STATE.PLAIN : SETTINGS_ROW_STATE.ATTENTION}
       block={block}
     >
-      {subject === undefined ? null : <ReplayMask>{`${subject} · `}</ReplayMask>}
+      {subject === undefined ? null : <ReplayPrivate>{`${subject} · `}</ReplayPrivate>}
       {children}
     </SettingsRowStateLine>
   );
@@ -302,7 +304,7 @@ function RemovalQuestion({
   confirm: DialogConfirm;
   question: DialogQuestion;
 }): React.JSX.Element {
-  return <ConfirmDialog open confirm={confirm} question={{ ...question, replayUnmasked: true }} />;
+  return <ConfirmDialog open confirm={confirm} question={{ ...question }} />;
 }
 
 function GetKeyLink({
@@ -342,7 +344,6 @@ function CredentialMenu({
           subject={{ name: moreLabel(thing) }}
           menu={menu.drawn}
           groups={groups}
-          replayUnmasked
           onClose={menu.close}
         />
       )}
@@ -745,6 +746,7 @@ function usePlanRemoval(
   provider: PlanProvider,
   plan: SubscriptionKeySummary,
   onUnconfirmed: (unconfirmed: boolean) => void,
+  surroundings?: ConfirmSurroundings,
 ): DialogConfirm {
   const keyRemoving = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_REMOVE));
   const refused = PLAN_DISCONNECT_REFUSED[provider];
@@ -784,13 +786,17 @@ function usePlanRemoval(
   });
 
   return useConfirmDialog(
-    { subject: true, surfaceOpen: true },
     removalAct,
     confirmFailure(FAILURE_SURFACE.AGENT_KEY_REMOVE),
+    surroundings,
   );
 }
 
-function useKeyRemoval(provider: SettingsProvider, key: ProviderKeySummary): DialogConfirm {
+function useKeyRemoval(
+  provider: SettingsProvider,
+  key: ProviderKeySummary,
+  surroundings?: ConfirmSurroundings,
+): DialogConfirm {
   const keyRemoving = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_REMOVE));
   const keyId = key.id;
   const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_REMOVE);
@@ -822,9 +828,9 @@ function useKeyRemoval(provider: SettingsProvider, key: ProviderKeySummary): Dia
   });
 
   return useConfirmDialog(
-    { subject: true, surfaceOpen: true },
     removalAct,
     confirmFailure(FAILURE_SURFACE.AGENT_KEY_REMOVE),
+    surroundings,
   );
 }
 
@@ -1012,7 +1018,6 @@ function AddPress({
                 : []),
             ],
           ]}
-          replayUnmasked
           onClose={menu.close}
         />
       )}
@@ -1383,8 +1388,6 @@ function KeyRow({
   );
 }
 
-type RemovalAsks = React.RefObject<Map<string, () => void>>;
-
 function credentialName(
   provider: SettingsProvider,
   credential: Credential,
@@ -1422,7 +1425,7 @@ function FoldedLine({
   credentials: readonly Credential[];
   names: ReadonlyMap<string, string>;
 }): React.JSX.Element {
-  const now = Date.now();
+  const now = useMinute();
   const several = credentials.length > 1;
 
   return (
@@ -1490,21 +1493,20 @@ function FoldedMenu({
   credentials,
   names,
   sending,
-  asks,
   door,
   onOpen,
+  onRemove,
 }: {
   provider: SettingsProvider;
   credentials: readonly Credential[];
   names: ReadonlyMap<string, string>;
   sending: boolean;
-  asks: RemovalAsks;
   door: React.RefObject<HTMLButtonElement | null>;
   onOpen: (steps: AddSteps) => void;
+  onRemove: (credential: Credential) => void;
 }): React.JSX.Element {
   const harness = HARNESS[provider];
   const planProvider = keepsPlan(provider) ? provider : undefined;
-  const ask = (credential: Credential) => () => asks.current.get(credential.id)?.();
 
   const adds: readonly MenuAction[] = [
     ...(planProvider === undefined
@@ -1530,7 +1532,7 @@ function FoldedMenu({
           label: "key" in only ? WORDS.DELETE_KEY : WORDS.DISCONNECT,
           icon: "key" in only ? <GLYPH.DELETE /> : <GLYPH.DISCONNECT />,
           danger: true,
-          onSelect: ask(only),
+          onSelect: () => onRemove(only),
         }
       : {
           label: WORDS.DISCONNECT,
@@ -1539,7 +1541,7 @@ function FoldedMenu({
             label: credentialName(provider, credential, names),
             replayMasked: true,
             danger: true,
-            onSelect: ask(credential),
+            onSelect: () => onRemove(credential),
           })),
         };
 
@@ -1555,25 +1557,18 @@ function FoldedMenu({
 function PlanRemoval({
   provider,
   plan,
-  asks,
+  held,
   onUnconfirmed,
 }: {
   provider: PlanProvider;
   plan: SubscriptionKeySummary;
-  asks: RemovalAsks;
+  held: boolean;
   onUnconfirmed: (unconfirmed: boolean) => void;
 }): React.JSX.Element {
-  const removal = usePlanRemoval(provider, plan, onUnconfirmed);
-  const { ask } = removal;
-
-  useEffect(() => {
-    const held = asks.current;
-    held.set(plan.id, ask);
-
-    return () => {
-      held.delete(plan.id);
-    };
-  }, [asks, plan.id, ask]);
+  const removal = usePlanRemoval(provider, plan, onUnconfirmed, {
+    subject: held,
+    askedFromStart: true,
+  });
 
   return <RemovalQuestion confirm={removal} question={PLAN_DISCONNECT[provider]} />;
 }
@@ -1581,65 +1576,18 @@ function PlanRemoval({
 function KeyRemoval({
   provider,
   apiKey,
-  id,
-  asks,
+  held,
 }: {
   provider: SettingsProvider;
   apiKey: ProviderKeySummary;
-  id: string;
-  asks: RemovalAsks;
+  held: boolean;
 }): React.JSX.Element {
-  const removal = useKeyRemoval(provider, apiKey);
-  const { ask } = removal;
-
-  useEffect(() => {
-    const held = asks.current;
-    held.set(id, ask);
-
-    return () => {
-      held.delete(id);
-    };
-  }, [asks, id, ask]);
+  const removal = useKeyRemoval(provider, apiKey, {
+    subject: held,
+    askedFromStart: true,
+  });
 
   return <RemovalQuestion confirm={removal} question={keyRemovalQuestion(provider)} />;
-}
-
-function FoldedRemovals({
-  provider,
-  credentials,
-  asks,
-  onUnconfirmed,
-}: {
-  provider: SettingsProvider;
-  credentials: readonly Credential[];
-  asks: RemovalAsks;
-  onUnconfirmed: (unconfirmed: boolean) => void;
-}): React.JSX.Element {
-  const planProvider = keepsPlan(provider) ? provider : undefined;
-
-  return (
-    <>
-      {credentials.map((credential) =>
-        "key" in credential ? (
-          <KeyRemoval
-            key={credential.id}
-            provider={provider}
-            apiKey={credential.key}
-            id={credential.id}
-            asks={asks}
-          />
-        ) : planProvider === undefined ? null : (
-          <PlanRemoval
-            key={credential.id}
-            provider={planProvider}
-            plan={credential.plan}
-            asks={asks}
-            onUnconfirmed={onUnconfirmed}
-          />
-        ),
-      )}
-    </>
-  );
 }
 
 function HarnessCredentials({
@@ -1674,7 +1622,13 @@ function HarnessCredentials({
   const planProvider = keepsPlan(provider) ? provider : undefined;
   const adding = open === undefined || open.steps === STEPS.REPLACE ? undefined : open.steps;
   const folded = folds && credentials.length > 0;
-  const asks = useRef(new Map<string, () => void>());
+
+  const [removing, setRemoving] = useState<
+    { readonly credential: Credential; readonly opening: number } | undefined
+  >(undefined);
+
+  const removingHeld =
+    removing !== undefined && credentials.some((each) => each.id === removing.credential.id);
 
   const openedId = open !== undefined && "subscriptionId" in open ? open.subscriptionId : undefined;
   const replacingId = folded ? openedId : undefined;
@@ -1743,9 +1697,14 @@ function HarnessCredentials({
                         credentials={order.ordered}
                         names={names}
                         sending={sending}
-                        asks={asks}
                         door={addPress}
                         onOpen={openSteps}
+                        onRemove={(credential) =>
+                          setRemoving((last) => ({
+                            credential,
+                            opening: (last?.opening ?? 0) + 1,
+                          }))
+                        }
                       />
                     )
                   : undefined,
@@ -1828,14 +1787,22 @@ function HarnessCredentials({
           )
         }
       </SettingsRow>
-      {folded ? (
-        <FoldedRemovals
+      {removing === undefined ? null : "key" in removing.credential ? (
+        <KeyRemoval
+          key={removing.opening}
           provider={provider}
-          credentials={order.ordered}
-          asks={asks}
+          apiKey={removing.credential.key}
+          held={removingHeld}
+        />
+      ) : planProvider === undefined ? null : (
+        <PlanRemoval
+          key={removing.opening}
+          provider={planProvider}
+          plan={removing.credential.plan}
+          held={removingHeld}
           onUnconfirmed={setUnconfirmed}
         />
-      ) : null}
+      )}
       {folded || order.ordered.length === 0 ? null : (
         <SettingsOrderedRows
           label={harness.name}
@@ -2013,7 +1980,7 @@ function CredentialLists({
 
   return (
     <KeysWorkspaceProvider value={workspaceId}>
-      <ReplayMask>
+      <ReplayPrivate>
         <Stack gap={gap}>
           {HARNESSES_DRAWN.map((provider) => (
             <HarnessCredentials
@@ -2028,7 +1995,7 @@ function CredentialLists({
             />
           ))}
         </Stack>
-      </ReplayMask>
+      </ReplayPrivate>
     </KeysWorkspaceProvider>
   );
 }
