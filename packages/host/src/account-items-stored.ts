@@ -295,8 +295,8 @@ export interface StoredItemsFollow {
     page?: string,
   ) => Effect.Effect<AccountInboxItemsLiveAnswer | LiveFailure>;
   readonly thread: InboxThreadRead;
-  readonly laidAt: (whole: boolean, standing: SyncStanding | undefined) => boolean;
-  readonly movedOnceLanded: (standing: SyncStanding | undefined) => boolean;
+  readonly updateReadWhole: (whole: boolean, standing: SyncStanding | undefined) => boolean;
+  readonly takeBoundaryMoved: (standing: SyncStanding | undefined) => boolean;
   readonly pool: EntityPool;
   readonly items: HeldRows<PlacedInboxRow, InboxChange>;
   readonly messages: Effect.Effect<HeldRows<ThreadMessage, never>, never, Scope.Scope>;
@@ -364,7 +364,7 @@ export function followStoredItems(
 
         holders = holdersAfter(holders.summaries, holderAt, follow.tasksListed);
         const at = syncIdOf(standing);
-        const keptAt = follow.laidAt(laid.whole, standing) ? standing : undefined;
+        const keptAt = follow.updateReadWhole(laid.whole, standing) ? standing : undefined;
         const cursor = cursorOf(holders, keptAt);
 
         const earlier = firstPage;
@@ -403,7 +403,7 @@ export function followStoredItems(
               cursor,
             });
 
-        const moved = follow.movedOnceLanded(standing);
+        const moved = follow.takeBoundaryMoved(standing);
 
         if (dropped.length > 0 || moved) yield* leftLive(dropped);
         yield* told(false);

@@ -363,7 +363,7 @@ export function followAccountItems(
   let boundaryMoved = false;
   const threadRead = dependencies.thread?.(userId) ?? unreadThread;
 
-  const laidAt = (whole: boolean, standing: SyncStanding | undefined) => {
+  const updateReadWhole = (whole: boolean, standing: SyncStanding | undefined) => {
     if (standing?.past === undefined) readWhole = false;
 
     if (!whole) readWhole = true;
@@ -371,7 +371,7 @@ export function followAccountItems(
     return !readWhole;
   };
 
-  const movedOnceLanded = (standing: SyncStanding | undefined) => {
+  const takeBoundaryMoved = (standing: SyncStanding | undefined) => {
     const landedWhole = standing?.paged !== true || standing.carried !== undefined;
 
     if (!landedWhole || !boundaryMoved) return false;
@@ -502,8 +502,8 @@ export function followAccountItems(
         const read = yield* followStoredItems({
           seal: sealed,
           thread: threadRead,
-          laidAt,
-          movedOnceLanded,
+          updateReadWhole,
+          takeBoundaryMoved,
           pool: dependencies.pool,
           items: threads,
           messages,
@@ -619,7 +619,7 @@ export function followAccountItems(
           const was = held ?? new Map<string, HeldItem>();
           const heldThread = (id: string) => was.get(id)?.item.thread;
           const laid = yield* threadsLaid(decoded, standing, heldThread, threadRead);
-          const keptAt = laidAt(laid.whole, standing) ? standing : undefined;
+          const keptAt = updateReadWhole(laid.whole, standing) ? standing : undefined;
           const after = heldAfter(was, decoded, laid.items, standing);
           const gone = new Set(standing?.gone ?? []);
 
@@ -631,7 +631,7 @@ export function followAccountItems(
 
           yield* taken(was, after.held, after.sent, after.placed, standing, keptAt);
 
-          const moved = movedOnceLanded(standing);
+          const moved = takeBoundaryMoved(standing);
 
           if (dropped.length > 0 || moved) {
             yield* dependencies.leftLive?.(userId, dropped) ?? Effect.void;
