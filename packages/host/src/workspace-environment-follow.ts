@@ -27,7 +27,7 @@ import {
   type AppWorkspaceVariable,
   NO_KEYS_HELD,
 } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, keptWhile, NOT_STORED } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptHeld, keptWhile } from "./held-kept.js";
 import {
   type CarriedWaits,
   carriedWaits,
@@ -91,7 +91,9 @@ function keptVariable({
   return { ...named, secret: named.secret !== false };
 }
 
-function keptEnvironment(store: HeldKeptStore): HeldKept<string, readonly AppWorkspaceVariable[]> {
+function keptEnvironment(
+  store: HeldKeptStore | undefined,
+): HeldKeeping<string, readonly AppWorkspaceVariable[]> {
   return keptHeld(store, {
     read: "workspaceEnvironment",
     version: 1,
@@ -336,10 +338,7 @@ export function workspaceEnvironmentReads(
       tell: dependencies.tell,
       follow: (workspaceId, answers) =>
         followEnvironment(dependencies, workspaceId, answers, stand(workspaceId)),
-      kept:
-        dependencies.held === undefined
-          ? NOT_STORED
-          : keptWhile(keptEnvironment(dependencies.held), dependencies.reachesWorkspace),
+      kept: keptWhile(keptEnvironment(dependencies.held), dependencies.reachesWorkspace),
     });
 
     const carried = (workspaceId: string, until: (rows: readonly EnvironmentRow[]) => boolean) =>

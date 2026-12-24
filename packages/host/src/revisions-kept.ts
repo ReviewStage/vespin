@@ -91,7 +91,9 @@ function historyOfRow({ id: _id, ...history }: PooledRevisions) {
   return history satisfies DescriptionRevisionsAnswer;
 }
 
-export function keptHistories(store: HeldKeptStore): HeldKept<string, DescriptionRevisionsAnswer> {
+export function keptHistories(
+  store: HeldKeptStore | undefined,
+): HeldKeeping<string, DescriptionRevisionsAnswer> {
   return keptHeld(store, {
     read: "taskHistoryPages",
     version: 1,

@@ -13,7 +13,7 @@ import {
 } from "@repo/features/pull-request-chapters-wire";
 import { Effect, Option, type Scope } from "effect";
 import { type AppRepositoryPullRequestHeld, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import { pushedFailure, pushLive } from "./live-push.js";
 import {
@@ -44,8 +44,8 @@ export interface ChaptersFollowDependencies {
 const KEPT_CHAPTERS = 20;
 
 function keptChapters(
-  store: HeldKeptStore,
-): HeldKept<RepositoryPullRequestKey, PullRequestChaptersAnswer> {
+  store: HeldKeptStore | undefined,
+): HeldKeeping<RepositoryPullRequestKey, PullRequestChaptersAnswer> {
   return keptHeld(store, {
     read: KEPT_PULL_REQUEST_READ.CHAPTERS,
     version: 1,
@@ -130,10 +130,7 @@ export function heldRepositoryChapters(
       gate: dependencies.gate,
       follow: (key, answers) => followChapters(dependencies, key, answers),
       tell: dependencies.tell,
-      kept:
-        dependencies.refusals?.store === undefined
-          ? NOT_STORED
-          : keptChapters(dependencies.refusals.store),
+      kept: keptChapters(dependencies.refusals?.store),
     }),
     (slice) => {
       dependencies.refusals?.heard((key) => Effect.sync(() => slice.unserve(key)));

@@ -92,7 +92,7 @@ import {
   heldFetch,
   unfetched,
 } from "./held-fetch.js";
-import { type HeldKeeping, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import { heldHosts, hostRemove } from "./hosts-follow.js";
@@ -302,17 +302,15 @@ function keptAccountRead<Rows, Kept>(
 ): HeldKeeping<string, Rows> {
   const store = dependencies.held;
 
-  return store === undefined
-    ? NOT_STORED
-    : keptHeld(store, {
-        read,
-        version: 1,
-        entries: 1,
-        keyOf: (userId: string) => userId,
-        schema,
-        keptOf,
-        rowsOf,
-      });
+  return keptHeld(store, {
+    read,
+    version: 1,
+    entries: 1,
+    keyOf: (userId: string) => userId,
+    schema,
+    keptOf,
+    rowsOf,
+  });
 }
 
 function presenceOf(answer: DevicePresenceAnswer, askedAt: number): AppDevicePresence {

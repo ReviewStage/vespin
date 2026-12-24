@@ -14,7 +14,7 @@ import { Deferred, Duration, Effect, Option, Schema, type Scope } from "effect";
 import type { AppManagerThreads, AppManagerThreadsPage, ManagerThreadsGap } from "./app-state.js";
 import { NO_KEYS_HELD } from "./app-state.js";
 import { type FetchedKind, fetchedKind } from "./fetch-beside.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HeldAnswers, type HeldRows, type HeldSlice, heldSlice } from "./live-collection.js";
 import type { LiveFailure, SealedRead } from "./live-follow.js";
 import { pushedFailure, pushLive } from "./live-push.js";
@@ -129,7 +129,7 @@ function keptRunOf(held: AppManagerThreadsPage): ManagerThreadsPageView {
   return before === undefined ? { threads: run } : { threads: run, before };
 }
 
-function keptThreads(store: HeldKeptStore): HeldKept<string, AppManagerThreadsPage> {
+function keptThreads(store: HeldKeptStore | undefined): HeldKeeping<string, AppManagerThreadsPage> {
   return keptHeld(store, {
     read: "managerThreadsRun",
     version: 2,
@@ -489,7 +489,7 @@ export function heldManagerThreads(
           settledGone(userId, page, held, joined),
         ),
       tell: dependencies.tell,
-      kept: dependencies.held === undefined ? NOT_STORED : keptThreads(dependencies.held),
+      kept: keptThreads(dependencies.held),
     });
 
     const older = (before: number) =>

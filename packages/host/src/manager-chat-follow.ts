@@ -65,7 +65,7 @@ import {
   NO_KEYS_HELD,
 } from "./app-state.js";
 import {
-  type HeldKept,
+  type HeldKeeping,
   type HeldKeptNested,
   type HeldKeptStore,
   keptHeld,
@@ -284,9 +284,9 @@ function keptRun(
 }
 
 function keptChats(
-  store: HeldKeptStore,
+  store: HeldKeptStore | undefined,
   drawn: (agentId: string, chat: ManagerChatPageView) => AppManagerChat,
-): HeldKept<string, AppManagerChat> {
+): HeldKeeping<string, AppManagerChat> {
   const run = keptHeld(store, {
     read: "managerChatRun",
     version: 2,
@@ -297,6 +297,8 @@ function keptChats(
     keptOf: (chat: AppManagerChat) => keptPage(chat, KEPT_OLDER_CHARACTERS),
     rowsOf: (page): ManagerChatPageView => page,
   });
+
+  if ("ephemeral" in run) return run;
 
   return {
     ...run,
@@ -652,7 +654,7 @@ function keptThreads(
   };
 }
 
-function keptPins(store: HeldKeptStore): HeldKept<string, AppManagerChatPins> {
+function keptPins(store: HeldKeptStore | undefined): HeldKeeping<string, AppManagerChatPins> {
   return keptHeld(store, {
     read: "managerChatPins",
     version: 1,
@@ -744,7 +746,7 @@ export function heldManagerChats(
         followChat(dependencies, agentId, failuresNoted(agentId, answers), drawn),
       tell: dependencies.tell,
       pause: true,
-      kept: dependencies.held === undefined ? NOT_STORED : keptChats(dependencies.held, drawn),
+      kept: keptChats(dependencies.held, drawn),
     });
 
     const redraw = (agentId: string) => {
@@ -786,7 +788,7 @@ export function heldManagerChats(
       follow: (agentId, answers) => followPins(dependencies, agentId, answers),
       tell: (held) => dependencies.tellPins?.(held),
       pause: true,
-      kept: dependencies.held === undefined ? NOT_STORED : keptPins(dependencies.held),
+      kept: keptPins(dependencies.held),
     });
 
     const pinsLaid = (
