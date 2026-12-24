@@ -2,10 +2,6 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
-import { DEVICE_ARCH } from "@repo/features/device-agent-wire";
-import { HOST_INSTALL_PATH } from "@repo/features/host-release";
-import type { AppFlavorHost } from "@repo/host/app-flavor";
-import { buildCarriesDeveloperIdSigning } from "@repo/host/app-identity";
 import {
   DARWIN_HOST,
   launchdJobOf,
@@ -13,7 +9,11 @@ import {
   smolvmEngineServed,
   smolvmPlaces,
   smolvmServeArgs,
-} from "@repo/host/daemon";
+} from "@repo/device/daemon";
+import { DEVICE_ARCH } from "@repo/features/device-agent-wire";
+import { HOST_INSTALL_PATH } from "@repo/features/host-release";
+import type { AppFlavorHost } from "@repo/host/app-flavor";
+import { buildCarriesDeveloperIdSigning } from "@repo/host/app-identity";
 import { THIS_MAC_AGENT_STATUS, ThisMacHost, type ThisMacHostSeam } from "@repo/host/effect";
 import { Duration, Effect, Layer, Option, Result, Schedule, Stream } from "effect";
 import { ChildProcess } from "effect/process";

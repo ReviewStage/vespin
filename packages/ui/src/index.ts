@@ -148,6 +148,8 @@ export * from "./components/corner-count/corner-count.js";
 
 export * from "./components/count-figure/count-figure.js";
 
+export * from "./components/date-picker/date-picker.js";
+
 export * from "./components/date-range-picker/date-range-picker.js";
 
 export * from "./components/detail-page/detail-page.js";
@@ -439,6 +441,8 @@ export * from "./components/searchable-menu/search-picker.js";
 export * from "./components/searchable-menu/searchable-menu.js";
 
 export * from "./components/secret-field/secret-field.js";
+
+export * from "./components/select/select.js";
 
 export * from "./components/selection/selection-bar.js";
 
