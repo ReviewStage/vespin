@@ -1,0 +1,1 @@
+ALTER TABLE IF EXISTS ONLY "task" DROP CONSTRAINT "task_size", ADD CHECK ("note" <> 'NOT VALID');

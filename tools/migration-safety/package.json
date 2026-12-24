@@ -1,0 +1,16 @@
+{
+  "name": "@repo/migration-safety",
+  "version": "0.24.0",
+  "private": true,
+  "type": "module",
+  "description": "Refuses a new database migration whose DDL would hold a heavy lock in the deploy's transaction, or whose online folder is not safe to run again",
+  "scripts": {
+    "test:vitest": "tu-select-js vitest",
+    "typecheck": "tsc --project tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -38,6 +38,46 @@ table sits in `public` rather than Drizzle's default `drizzle` schema, because
 `20261013123642_dead_tables_drop` drops that schema and would take the table
 with it partway through a fresh database's run.
 
+### The safety check
+
+`tools/migration-safety` reads every folder its `baseline.json` does not name,
+in `scripts/repository-checks.sh` and `pnpm lint`. The baseline holds the
+folders that stood before the check; add none to it.
+
+An ordinary folder may not, on a table it did not create:
+
+| Rule | Refuses | Write instead |
+| --- | --- | --- |
+| `index-in-transaction` | `CREATE INDEX`, or a `UNIQUE`, `PRIMARY KEY`, or `EXCLUDE` constraint that builds its index | `CREATE INDEX CONCURRENTLY IF NOT EXISTS` in an online folder, then `USING INDEX` |
+| `constraint-without-not-valid` | `FOREIGN KEY` or `CHECK` without `NOT VALID` | `NOT VALID`, then `VALIDATE CONSTRAINT` in an online folder |
+| `set-not-null-unproven` | `SET NOT NULL` with no validated `NOT NULL` or `CHECK (col IS NOT NULL)` constraint in an earlier folder | That constraint `NOT VALID`, validated in an online folder first |
+| `column-type-rewrite` | A type change, except to `text` or a wider `varchar` from `varchar` | A new column, backfilled online |
+| `volatile-default` | `ADD COLUMN` with a serial, identity, stored expression, or a default calling a function not known to be steady | The column alone, `SET DEFAULT`, and an online backfill |
+| `online-only-statement` | `VALIDATE CONSTRAINT`, `REINDEX` | An online folder |
+
+An online folder opens with `-- vespin:online`, on its first line and nowhere
+else (`online-header-malformed`). It holds only statements that are safe to run again
+(`online-not-idempotent`), and no exclusive lock
+beside a backfill (`online-lock-with-backfill`). A `DO` block that writes rows
+commits inside its loop, and a `CALL` needs a marker, since the check cannot see
+its procedure. Schema changes inside a `DO` block follow the ordinary rules
+above, and `EXECUTE` counts as a write.
+
+In both, `drop-still-declared` refuses dropping or renaming a table or column
+the parent snapshot still declares: remove it from the schema module in one
+deploy, and drop it in a later one. The check cannot see deploys, so two folders in one
+pull request pass it. It does not read the body of a `DO` block in an ordinary
+folder. `CLUSTER` and `VACUUM FULL` are always refused.
+
+The check cannot see whether an online folder has run in production. A `SET NOT
+NULL` or `USING INDEX` that depends on one merges after that run.
+
+To allow one statement, put the rule and the reason above it:
+
+```sql
+-- vespin:migration-safety allow index-in-transaction the table holds one row per workspace
+```
+
 ### Vespin Sync's capture
 
 A synced table is declared in `src/sync/tables.ts` (`defineSyncTable`): the

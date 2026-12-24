@@ -1,0 +1,1 @@
+ALTER TABLE "task" ADD CONSTRAINT "task_slug" UNIQUE ("slug") USING INDEX TABLESPACE fast;

@@ -132,6 +132,10 @@
       "entry": ["demo-postgres.ts"],
       "project": ["*.ts"]
     },
+    "tools/migration-safety": {
+      "entry": ["src/cli.ts"],
+      "project": ["src/**"]
+    },
     "tools/oxlint/vespin": {
       "entry": ["repository-guard.ts"],
       "project": ["**/*.ts"]
