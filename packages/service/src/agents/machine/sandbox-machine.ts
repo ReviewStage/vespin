@@ -78,7 +78,7 @@ import {
 } from "effect";
 import { AfterResponse, afterResponse } from "../../http/after-response.js";
 import { logStoreFailure } from "../../http/store-failure.js";
-import { logBlobStoreFailure } from "../../storage/blob-store.js";
+import { isBlobStoreUnconfigured, logBlobStoreFailure } from "../../storage/blob-store.js";
 import { agentRepositoryCopyStarted, copiesInBackground } from "../agent-repository-copy.js";
 import {
   type AgentSandbox,
@@ -225,7 +225,6 @@ import {
   fetchFileAsk,
   fileFetched,
   fileFetches,
-  isBlobStoreUnconfigured,
   withStagedFiles,
 } from "./stored-file-fetch.js";
 

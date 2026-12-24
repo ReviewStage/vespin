@@ -39,7 +39,7 @@ import { SqlClient } from "effect/sql";
 import { ACTION_RESULT_STATUS, EXCESS_KEYS, isRecord, type UnparsedWireValue } from "../../core.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { type AttachmentUploads, withAttachmentUploads } from "../../storage/attachment-uploads.js";
-import type { BlobStoreFailure } from "../../storage/blob-store.js";
+import { type BlobStoreFailure, isBlobStoreUnconfigured } from "../../storage/blob-store.js";
 import {
   DESCRIPTION_SAVE_REFUSAL,
   DESCRIPTION_SAVE_STATUS,
@@ -130,6 +130,8 @@ export const DESCRIPTION_EDIT_REFUSAL = {
   UNREADABLE: "Not saved: the notes do not read under the notes' schema.",
   TOO_MANY: `Not saved: a turn may take at most ${DESCRIPTION_EDIT.MAX_NOTES_PER_TURN} notes on the description. Go on, and name what you would have noted in your message.`,
   UNAVAILABLE: "Not saved: the service could not reach its store.",
+  UNCONFIGURED:
+    "Not saved: file storage is not configured on this server, so no picture or file can be added. Do not retry with pictures; save the notes without them.",
   NO_TASK_NAMED: `Not saved: name the task whose description to edit as taskId, by ${TASK_REF_WORDS}.`,
   NO_TASK: `Not saved: no task of your workspace has that id; ${AGENT_TOOL.LIST_TASKS} names them.`,
   NO_TURN:
@@ -404,8 +406,14 @@ export function recordDescriptionEdit(
   }).pipe(
     withAttachmentUploads,
     Effect.tapError(logStoreFailure),
-    Effect.catch(() =>
-      Effect.succeed(descriptionEditRejected(DESCRIPTION_EDIT_REFUSAL.UNAVAILABLE)),
+    Effect.catch((failure) =>
+      Effect.succeed(
+        descriptionEditRejected(
+          isBlobStoreUnconfigured(failure)
+            ? DESCRIPTION_EDIT_REFUSAL.UNCONFIGURED
+            : DESCRIPTION_EDIT_REFUSAL.UNAVAILABLE,
+        ),
+      ),
     ),
   );
 }

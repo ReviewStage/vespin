@@ -9,10 +9,15 @@ import type { RunnerLineFile, StoredRunnerLineFile } from "@repo/database/schema
 import type { SandboxFile } from "@repo/sandbox";
 import { Array as Arr, Effect, Option, Predicate } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
-import { BlobStore, type BlobStoreFailure, logBlobStoreFailure } from "../../storage/blob-store.js";
+import {
+  BlobStore,
+  type BlobStoreFailure,
+  isBlobStoreUnconfigured,
+  logBlobStoreFailure,
+} from "../../storage/blob-store.js";
 import { type FileWordsSwap, missedFileSwap } from "../attached-files.js";
 import type { MachinePlace } from "../machine/agent-machine.js";
-import { isBlobStoreUnconfigured, withStagedFiles } from "../machine/stored-file-fetch.js";
+import { withStagedFiles } from "../machine/stored-file-fetch.js";
 import type { RunnerContext } from "./runner-context.js";
 import { isStoredRunnerFile, type RunnerFile, type RunnerMessage } from "./runner-message.js";
 

@@ -23,7 +23,7 @@ import { ACTION_RESULT_STATUS, type UnparsedWireValue, type WireRecord } from ".
 import { logStoreFailure } from "../../http/store-failure.js";
 import { keepStoredPictures } from "../../storage/attachment-keeps.js";
 import { type AttachmentUploads, withAttachmentUploads } from "../../storage/attachment-uploads.js";
-import type { BlobStoreFailure } from "../../storage/blob-store.js";
+import { type BlobStoreFailure, isBlobStoreUnconfigured } from "../../storage/blob-store.js";
 import type { CheckoutServices } from "./checkout.js";
 import {
   type InboxSandboxDoor,
@@ -51,6 +51,8 @@ const SHOW_MEDIA_REFUSAL = {
   UNREADABLE_FILE: "Not shown: that file could not be read from your sandbox:",
   NOT_VIDEO_PAIR: "Not shown: before_path pairs only WebM or MP4 recordings:",
   UNAVAILABLE: "Not shown: the files could not be kept just now. The call may be made again.",
+  UNCONFIGURED:
+    "Not shown: file storage is not configured on this server, so no file can be shown. Do not retry; say in plain text what the files show.",
 } as const;
 
 const SHOW_MEDIA_INPUT = Schema.Struct({
@@ -372,6 +374,14 @@ export function runShowMedia(
   }).pipe(
     withAttachmentUploads,
     Effect.tapError(logStoreFailure),
-    Effect.catch(() => Effect.succeed(showMediaRejected(SHOW_MEDIA_REFUSAL.UNAVAILABLE))),
+    Effect.catch((failure) =>
+      Effect.succeed(
+        showMediaRejected(
+          isBlobStoreUnconfigured(failure)
+            ? SHOW_MEDIA_REFUSAL.UNCONFIGURED
+            : SHOW_MEDIA_REFUSAL.UNAVAILABLE,
+        ),
+      ),
+    ),
   );
 }

@@ -74,7 +74,7 @@ import {
   copyAttachment,
   withAttachmentUploads,
 } from "../../storage/attachment-uploads.js";
-import type { BlobStoreFailure } from "../../storage/blob-store.js";
+import { type BlobStoreFailure, isBlobStoreUnconfigured } from "../../storage/blob-store.js";
 import {
   type AgentCall,
   agentToolRejected,
@@ -112,6 +112,8 @@ const SEND_TO_USER_REFUSAL = {
   SPOKEN:
     "You're on a call: answer in plain text; the voice will say it. Send only a message with an ask for a person here.",
   UNKEPT: "Not sent: the message could not be kept just now. The call may be made again.",
+  UNCONFIGURED:
+    "Not sent: file storage is not configured on this server, so no message can carry a picture, a recording, or a sound clip. Do not retry with one; send the words as plain text.",
   NO_THREAD: (id: string) =>
     `Not sent: No message in your chat has the id ${id}. Use chat_read_messages or chat_search to find message ids.`,
   UNASKED: "Not sent: to and title name an ask's; add the ask, or leave them out.",
@@ -746,6 +748,14 @@ export function sentToUser(
   }).pipe(
     withAttachmentUploads,
     Effect.tapError(logStoreFailure),
-    Effect.orElseSucceed(() => agentToolRejected(SEND_TO_USER_REFUSAL.UNKEPT)),
+    Effect.catch((failure) =>
+      Effect.succeed(
+        agentToolRejected(
+          isBlobStoreUnconfigured(failure)
+            ? SEND_TO_USER_REFUSAL.UNCONFIGURED
+            : SEND_TO_USER_REFUSAL.UNKEPT,
+        ),
+      ),
+    ),
   );
 }

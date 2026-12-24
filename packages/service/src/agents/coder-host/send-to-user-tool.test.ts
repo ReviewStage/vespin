@@ -667,6 +667,26 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
   );
 
   it.effect(
+    "a picture on a server without file storage is refused with no retry offered, and the words alone still send",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+
+        const send = (text: string) =>
+          sentWith(manager, text).pipe(Effect.provideService(BlobStore, BlobStore.defaultValue()));
+
+        expect(yield* send(WITH_SCREENSHOT)).toEqual({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason:
+            "Not sent: file storage is not configured on this server, so no message can carry a picture, a recording, or a sound clip. Do not retry with one; send the words as plain text.",
+        });
+        expect(yield* send("The form now reads well.")).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+        });
+      }),
+  );
+
+  it.effect(
     "a sound clip whose retyping copy fails is refused for a retry, writes no chat line, and leaves its upload to be purged",
     () =>
       Effect.gen(function* () {
@@ -679,7 +699,11 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
           selfUploadingSandbox(store, m4aBytes()),
         ).pipe(Effect.provideService(SlackBot, NO_SLACK), copyRefused, Effect.provide(store.layer));
 
-        assert.equal(posted.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(posted));
+        expect(posted).toEqual({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: "Not sent: the message could not be kept just now. The call may be made again.",
+        });
+
         const chat = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
         assert.deepEqual(chat, []);
         const uploaded = store.presigned.map((each) => each.pathname);
