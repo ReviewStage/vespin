@@ -150,10 +150,10 @@ export function App(): React.JSX.Element {
       footer={<SiteFooterLinks current={{ page: SITE_PAGE.HOME }} />}
       cast={LANDING_CAST}
     >
-      <section className="py-16">
+      <div className="py-16">
         <p className="mb-6 text-center text-label text-soft-foreground">Works with</p>
         <LogoMarquee logos={WORKS_WITH} labels="beside" label="Works with" />
-      </section>
+      </div>
       <LandingSection
         title="Your personal Chief of Staff."
         lead="Your point person for all your work. Ask for a feature or a fix, and it hands the work to the right agents and monitors it until it's finished."

@@ -69,26 +69,29 @@ function Landing(): React.JSX.Element {
       }}
       footer={<Foot />}
     >
-      <LogoMarquee
-        label="Works with"
-        labels="beside"
-        logos={[
-          MARK_PROVIDER.GITHUB,
-          MARK_PROVIDER.LINEAR,
-          MARK_PROVIDER.SLACK,
-          MARK_PROVIDER.NOTION,
-          MARK_PROVIDER.SENTRY,
-          MARK_PROVIDER.VERCEL,
-          MARK_PROVIDER.NEON,
-          MARK_PROVIDER.SUPABASE,
-          MARK_PROVIDER.GRANOLA,
-          MARK_PROVIDER.RESEND,
-          MARK_PROVIDER.MERCURY,
-        ].map((provider) => ({
-          svg: <ProviderMark provider={provider} />,
-          name: INTEGRATION_NAME[provider],
-        }))}
-      />
+      <div className="py-16">
+        <p className="mb-6 text-center text-label text-soft-foreground">Works with</p>
+        <LogoMarquee
+          label="Works with"
+          labels="beside"
+          logos={[
+            MARK_PROVIDER.GITHUB,
+            MARK_PROVIDER.LINEAR,
+            MARK_PROVIDER.SLACK,
+            MARK_PROVIDER.NOTION,
+            MARK_PROVIDER.SENTRY,
+            MARK_PROVIDER.VERCEL,
+            MARK_PROVIDER.NEON,
+            MARK_PROVIDER.SUPABASE,
+            MARK_PROVIDER.GRANOLA,
+            MARK_PROVIDER.RESEND,
+            MARK_PROVIDER.MERCURY,
+          ].map((provider) => ({
+            svg: <ProviderMark provider={provider} />,
+            name: INTEGRATION_NAME[provider],
+          }))}
+        />
+      </div>
       <LandingSection
         title="Chief of Staff"
         lead="One chat for all your work."
