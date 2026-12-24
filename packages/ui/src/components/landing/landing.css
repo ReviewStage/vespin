@@ -166,6 +166,30 @@
     text-wrap: balance;
   }
 
+  .ui-landing-word,
+  .ui-landing-word-in {
+    display: inline-block;
+  }
+
+  /* The mask reaches past the line box, whose leading is tighter than the face's descenders. */
+  .ui-landing-word {
+    clip-path: inset(-0.1em -0.1em -0.2em);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .ui-landing-word-in {
+      animation: ui-landing-word-rise var(--ui-duration-shape) var(--ui-motion-pane)
+        calc(var(--ui-landing-word-place) * var(--ui-duration-hover) / 2) backwards;
+    }
+  }
+
+  @keyframes ui-landing-word-rise {
+    from {
+      opacity: 0;
+      transform: translateY(120%);
+    }
+  }
+
   .ui-landing-hero-lead,
   .ui-landing-lead {
     max-width: 480px;

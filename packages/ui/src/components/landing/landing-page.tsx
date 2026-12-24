@@ -1,4 +1,5 @@
-import { type ReactNode, useId } from "react";
+import { Fragment, type ReactNode, useId } from "react";
+import { cssCustomProperties } from "../../css.js";
 import { ICON_SIZE } from "../../icons/icons.js";
 import { MarkOrb } from "../../marks/mark-orb.js";
 import { GLYPH_INK, GlyphSlot } from "../glyph-slot/glyph-slot.js";
@@ -158,6 +159,26 @@ function LandingCastScope({
   return <LandingCastProvider value={cast}>{children}</LandingCastProvider>;
 }
 
+function LandingTitleWords({ title }: { title: string }): React.JSX.Element {
+  return (
+    <>
+      {title.split(" ").map((word, place) => (
+        <Fragment key={place}>
+          {place === 0 ? null : " "}
+          <span className="ui-landing-word">
+            <span
+              className="ui-landing-word-in"
+              style={cssCustomProperties({ "--ui-landing-word-place": place })}
+            >
+              {word}
+            </span>
+          </span>
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
 export function LandingPage({
   bar,
   barCall,
@@ -173,7 +194,7 @@ export function LandingPage({
   bar: ReactNode;
   barCall?: ReactNode;
   badge?: ReactNode;
-  title: ReactNode;
+  title: string;
   lead?: ReactNode;
   actions: ReactNode;
   children: ReactNode;
@@ -190,7 +211,9 @@ export function LandingPage({
           <div className="ui-landing-hero">
             <div className="ui-landing-hero-words">
               {badge === undefined ? null : <div className="ui-landing-hero-badge">{badge}</div>}
-              <h1 className="ui-landing-title">{title}</h1>
+              <h1 className="ui-landing-title">
+                <LandingTitleWords title={title} />
+              </h1>
               <div className="ui-landing-hero-row">
                 {lead === undefined ? null : <p className="ui-landing-hero-lead">{lead}</p>}
                 <div className="ui-landing-actions">{actions}</div>
