@@ -197,6 +197,7 @@ import { CHANGE_FACE, FaceSheet } from "../agents/face-ask.js";
 import { useHandAgent } from "../agents/handed-agent.js";
 import type { ManagerViews } from "../agents/manager-views.js";
 import { useMessageLink } from "../agents/message-link.js";
+import { undeliveredLine } from "../agents/undelivered-line.js";
 import {
   useAgentBodyHeldAtFirst,
   useAgentMedia,
@@ -1252,17 +1253,13 @@ const AgentConversation = memo(function AgentConversation({
 
         return sent?.refused === undefined
           ? undefined
-          : {
+          : undeliveredLine({
+              lineId,
               why: messageRefusalWords(sent.refused, refusedAgent, readerId),
-              newThread: false,
-              ...(composerStands
-                ? {
-                    onRetry: () => undeliveredActs.current?.retry(lineId),
-                    onEdit: () => undeliveredActs.current?.edit(lineId),
-                    onDelete: () => undeliveredActs.current?.drop(lineId),
-                  }
-                : undefined),
-            };
+              whole: true,
+              composerStands,
+              acts: undeliveredActs,
+            });
       }
 
       const line = sending?.find((each) => each.id === lineId);
@@ -1270,19 +1267,15 @@ const AgentConversation = memo(function AgentConversation({
       if (line?.refused === undefined) return undefined;
       const whole = undeliveredWhole(line);
 
-      return {
+      return undeliveredLine({
+        lineId,
         why: whole
           ? messageRefusalWords(line.refused, refusedAgent, readerId)
           : UNDELIVERED_FILES_LOST,
-        newThread: false,
-        ...(composerStands
-          ? {
-              onRetry: whole ? () => undeliveredActs.current?.retry(lineId) : undefined,
-              onEdit: () => undeliveredActs.current?.edit(lineId),
-              onDelete: () => undeliveredActs.current?.drop(lineId),
-            }
-          : undefined),
-      };
+        whole,
+        composerStands,
+        acts: undeliveredActs,
+      });
     },
     [chat, chatSending, sending, refusedAgent, readerId, composerStands],
   );
