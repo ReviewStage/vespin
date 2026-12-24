@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { expect, it } from "@effect/vitest";
+import { RUNNER_PROTOCOL } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Effect, Fiber, Redacted } from "effect";
 import { TestClock } from "effect/testing";
@@ -11,6 +12,7 @@ import { makeFakeService } from "./testing/fake-service.js";
 const EVENTS_URL = "https://app.test/runner/events";
 const PICTURES_URL = "https://app.test/runner/pictures";
 const FIRST_SEQUENCE = 1;
+const HANDSHAKE = { protocol: RUNNER_PROTOCOL, harnessVersion: "1.0.0" };
 
 const THIRD_OF_BOUND = Math.ceil(RUNNER_EVENTS_MAX_BYTES / 3);
 
@@ -58,6 +60,7 @@ function posted(messages: readonly SDKUserMessage[]) {
         bearer: Redacted.make("runner-bearer"),
         firstSequence: FIRST_SEQUENCE,
         secrets: [],
+        handshake: HANDSHAKE,
       });
 
       for (const message of messages) yield* sink.emit(message);
@@ -150,6 +153,7 @@ it.effect("stops draining after an hour when the service never recovers", () =>
       bearer: Redacted.make("runner-bearer"),
       firstSequence: FIRST_SEQUENCE,
       secrets: [],
+      handshake: HANDSHAKE,
     });
 
     yield* sink.emit(toolAnswer("toolu_bash", "done", []));
