@@ -1,4 +1,5 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
+import { keptNotificationsAnswer } from "@repo/device/node";
 import { CLI_RELEASE } from "@repo/features/cli-release";
 import { workingAgentCount } from "@repo/features/tasks-view";
 import { AgentNoticeDoors, type AgentNotices } from "@repo/host/agent-notices";
@@ -22,7 +23,6 @@ import {
   hostStandingLayer,
   layersInOrder,
 } from "@repo/host/effect";
-import { keptNotificationsAnswer } from "@repo/host/node";
 import {
   confirmingHold,
   type DesktopQuit,
