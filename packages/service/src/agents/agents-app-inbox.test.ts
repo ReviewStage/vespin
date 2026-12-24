@@ -184,7 +184,7 @@ import {
   linearTokenOf,
 } from "../testing/integration-mcp-fake.js";
 import { AGENT_CALLER, type AgentCall } from "./agent-tools.js";
-import { runSaveOrProposeAutomation } from "./automation-tools.js";
+import { AUTOMATION_TOOL_REFUSAL, runSaveOrProposeAutomation } from "./automation-tools.js";
 import { withdrawAsk } from "./coder-host/inbox.js";
 import { runReadChatThread } from "./coder-host/manager-chat-tools.js";
 import { runCreateOrProposeManager } from "./coder-host/manager-create.js";
@@ -2251,7 +2251,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   );
 
   it.effect(
-    "saving or resuming an automation on Slack channels joins the bot to a public one and says which need an invite",
+    "saving an automation on Slack channels is refused until the workspace connects Slack, and saving or resuming one joins the bot to a public one and says which need an invite",
     () =>
       Effect.gen(function* () {
         const { owner, manager, run } = yield* managerOpened;
@@ -2276,14 +2276,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             : Effect.fail(new SlackBotFailure({ method }));
         };
 
-        yield* linkSlackInstallation({
-          organizationId: manager.organizationId,
-          teamId: "T0001",
-          teamName: "Team",
-          userId: owner,
-        });
-
-        const saved = yield* run(
+        const save = run(
           runSaveOrProposeAutomation(
             { ...managerCall(manager), clientKey: randomUUID() },
             unparsedWire({
@@ -2305,6 +2298,20 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             () => assert.fail("the sandbox was opened"),
           ).pipe(Effect.provideService(SlackBot, slackBotOver(slack))),
         );
+
+        expect(yield* save).toEqual({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: AUTOMATION_TOOL_REFUSAL.SLACK_TRIGGER_NOT_CONNECTED,
+        });
+
+        yield* linkSlackInstallation({
+          organizationId: manager.organizationId,
+          teamId: "T0001",
+          teamName: "Team",
+          userId: owner,
+        });
+
+        const saved = yield* save;
 
         expect(saved).toMatchObject({
           status: ACTION_RESULT_STATUS.ACCEPTED,

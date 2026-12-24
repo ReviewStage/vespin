@@ -171,6 +171,7 @@ import {
 } from "../../testing/integration-connect.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
 import { openedOnBoot, scriptedHarness } from "../../testing/native-harness-fake.js";
+import { LinearApp, linearAppService } from "../../triggers/linear/linear-app-config.js";
 import { SentryApp, sentryAppService } from "../../triggers/sentry/sentry-app-config.js";
 import {
   AGENT_CALLER,
@@ -543,6 +544,7 @@ const UNREACHED = Layer.mergeAll(
   LOCAL_AGENT_ENVIRONMENT,
   Layer.succeed(SlackBot, slackBotOver(undefined)),
   Layer.succeed(SlackApp, slackAppService(undefined, [])),
+  Layer.succeed(LinearApp, linearAppService(undefined, [])),
 );
 
 function callAsAgent(
