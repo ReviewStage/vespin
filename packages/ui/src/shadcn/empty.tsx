@@ -29,7 +29,7 @@ function EmptyMedia({ className, ...props }: React.ComponentProps<"span">) {
     <span
       data-slot="empty-icon"
       className={cn(
-        "ui-empty-state-icon box-border grid size-ui-40 flex-none place-items-center rounded-ui-10 border border-border-strong bg-muted text-muted-foreground [&_svg]:size-ui-20",
+        "ui-empty-state-icon box-border flex size-ui-40 flex-none items-center justify-center rounded-ui-10 border border-border-strong bg-muted text-muted-foreground [&_svg]:size-ui-20",
         className,
       )}
       {...props}
