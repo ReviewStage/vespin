@@ -153,6 +153,8 @@ function asksOf(
 
 const KEEPS_TYPED_IDS: ReadonlySet<string> = new Set(["composerDrafts.put"]);
 
+const ANSWERS_WHAT_IT_KEPT: ReadonlySet<string> = new Set(["workspaceSandboxSetup.putRunActions"]);
+
 const worded = (input: UnparsedWireValue) => JSON.stringify(input) ?? "";
 
 const isServerFailure = (status: number) => status === HOSTED_HTTP_STATUS.INTERNAL_ERROR;
@@ -178,7 +180,8 @@ const provesIsolation = (procedure: Procedure) =>
 
     for (const [ask, input] of attacks) {
       const { status, text } = yield* call(one.tenant, procedure.path, input);
-      const told = [...words].filter((word) => read(text).includes(word) && !ask.includes(word));
+      const said = ANSWERS_WHAT_IT_KEPT.has(procedure.name) ? read(text) : text;
+      const told = [...words].filter((word) => said.includes(word) && !ask.includes(word));
 
       if (told.length > 0 || isServerFailure(status))
         failures.push({ tenant: one.tenant.mark, ask, status, text, told });

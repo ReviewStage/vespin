@@ -142,24 +142,24 @@ export const restoreRows = (standing: readonly StoredRow[]) =>
     );
 
     if (moved.length === 0) return;
-    yield* sql`set session_replication_role = replica`;
+    yield* Effect.gen(function* () {
+      yield* sql`set session_replication_role = replica`;
 
-    for (const table of moved) {
-      const columns = yield* sql<{ readonly name: string }>`
-        select column_name as "name" from information_schema.columns
-        where table_schema = 'public' and table_name = ${table} and is_generated = 'NEVER'
-      `;
+      for (const table of moved) {
+        const columns = yield* sql<{ readonly name: string }>`
+          select column_name as "name" from information_schema.columns
+          where table_schema = 'public' and table_name = ${table} and is_generated = 'NEVER'
+        `;
 
-      const names = sql.literal(columns.map(({ name }) => `"${name}"`).join(", "));
-      const rows = `[${(kept[table] ?? []).map(({ text }) => text).join()}]`;
-      yield* sql`delete from ${sql(table)}`;
-      yield* sql`
-        insert into ${sql(table)} (${names}) overriding system value
-        select ${names} from jsonb_populate_recordset(null::${sql(table)}, ${rows}::jsonb)
-      `;
-    }
-
-    yield* sql`set session_replication_role = origin`;
+        const names = sql.literal(columns.map(({ name }) => `"${name}"`).join(", "));
+        const rows = `[${(kept[table] ?? []).map(({ text }) => text).join()}]`;
+        yield* sql`delete from ${sql(table)}`;
+        yield* sql`
+          insert into ${sql(table)} (${names}) overriding system value
+          select ${names} from jsonb_populate_recordset(null::${sql(table)}, ${rows}::jsonb)
+        `;
+      }
+    }).pipe(Effect.ensuring(Effect.orDie(sql`set session_replication_role = origin`)));
   });
 
 const deviceSecretOf = (tenant: TestTenant) => `${HOST_WIRE.DEVICE_SECRET_PREFIX}${tenant.mark}`;
