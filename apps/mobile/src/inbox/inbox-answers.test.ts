@@ -1,5 +1,5 @@
 import type { InboxDraftPlace } from "@repo/features/composer-draft-sync";
-import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
+import { COMPOSER_DRAFT_PLACE, composerDraftPlaceKey } from "@repo/features/composer-draft-wire";
 import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
 import { beforeEach, expect, it } from "vitest";
 import { clearAgentDrafts, keptDraft, keptPictures } from "../agents/composer-drafts.js";
@@ -94,7 +94,7 @@ it("leaves nothing of an answer, on screen or on the device, once the account's 
   keepDraftsIn(kept);
   restoreKeptInboxDraft(place, words, pictureOf);
   restoreKeptInboxFiles(place, [file], 5, pictureOf);
-  kept.files.write(`inbox:${item.id}`, { place, files: [file], updatedAt: 5 });
+  kept.files.write(composerDraftPlaceKey(place), { place, files: [file], updatedAt: 5 });
 
   expect(localInboxDraftsNow()).toMatchObject([{ attachmentCount: 1, updatedAt: 5 }]);
   expect(kept.words.held.size).toBe(1);
