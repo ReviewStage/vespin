@@ -3,7 +3,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { readWebhookAutomation } from "@repo/database/models/automation-store";
 import { wireUuidSchema } from "@repo/features";
 import { AUTOMATION_FIRING, AUTOMATION_WEBHOOK } from "@repo/features/automation-wire";
-import { HTTP_METHOD, unparsedWire } from "@repo/wire";
+import { HTTP_METHOD, unparsedWire, Viewer } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Clock, Effect, Layer, Option, Result } from "effect";
 import { HttpRouter, HttpServerRequest, type HttpServerResponse } from "effect/http";
@@ -34,11 +34,13 @@ function presentedSecret(request: Request): string | undefined {
     : undefined;
 }
 
-function secretHolds(secret: string, kept: string): boolean {
+function webhookViewer(secret: string, kept: string): Viewer | undefined {
   const offered = createHash("sha256").update(secret).digest();
   const wanted = Buffer.from(kept, "hex");
 
-  return offered.length === wanted.length && timingSafeEqual(offered, wanted);
+  return offered.length === wanted.length && timingSafeEqual(offered, wanted)
+    ? Viewer.cases.Webhook.make({ source: "automation" })
+    : undefined;
 }
 
 function dedupeKeyOf(request: Request): string {
@@ -72,13 +74,13 @@ const webhookEndpoint = /* @__PURE__ */ Effect.fn("web/automationWebhookEndpoint
 
     const automation = yield* hostedStoreOrUnavailable(readWebhookAutomation(id.success));
 
-    if (
-      Option.isNone(automation) ||
-      automation.value.webhookSecretHash === null ||
-      !secretHolds(secret, automation.value.webhookSecretHash)
-    ) {
+    if (Option.isNone(automation) || automation.value.webhookSecretHash === null) {
       return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
     }
+
+    const viewer = webhookViewer(secret, automation.value.webhookSecretHash);
+
+    if (viewer === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
 
     if (!automation.value.enabled) return hostedJsonResponse(HOSTED_HTTP_STATUS.OK, { queued: 0 });
     const body = yield* readBodyBytesEffect(AUTOMATION_WEBHOOK.MAX_BODY_BYTES);
