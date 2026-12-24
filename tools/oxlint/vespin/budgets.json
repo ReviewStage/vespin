@@ -38,7 +38,7 @@
   },
   "reach-helpers-outside-database": {
     "counts": "references to a reach helper outside packages/database",
-    "count": 290,
+    "count": 287,
     "direction": "fall",
     "files": ["{apps,packages}/**/*.{ts,tsx}"],
     "except": ["packages/database/**", "**/*.test.*"],
@@ -46,7 +46,7 @@
   },
   "reach-helpers-in-live": {
     "counts": "references to a reach helper in the live reads, which take their reach from a declared scope",
-    "count": 20,
+    "count": 17,
     "direction": "fall",
     "files": ["packages/service/src/live/**/*.ts"],
     "except": ["**/*.test.*"],

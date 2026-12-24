@@ -2,10 +2,12 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { Viewer } from "@repo/wire";
 import { and, eq, exists, isNull, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { attachmentReadableBy } from "../models/attachment-reach.js";
 import { automationReachedBy } from "../models/automation-store.js";
 import {
   agentReachableBy,
   itemVisibleTo,
+  pageReadableBy,
   taskReachableBy,
   workspaceReachableBy,
 } from "../models/workspace-store.js";
@@ -13,6 +15,7 @@ import { agentTable } from "../schemas/agent.js";
 import { automation } from "../schemas/automation.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { task } from "../schemas/task.js";
+import { taskPageVersion } from "../schemas/task-page.js";
 import { queryBuilder } from "./query.js";
 
 type AgentViewer = Extract<Viewer, { readonly _tag: "Agent" }>;
@@ -153,4 +156,24 @@ export function itemScope(viewer: Viewer): SQL {
       ),
     ),
   );
+}
+
+export function pageScope(viewer: Viewer): SQL {
+  const onReachedTask = exists(
+    queryBuilder
+      .select({ one: task.id })
+      .from(task)
+      .where(and(eq(task.id, taskPageVersion.taskId), taskScope(viewer))),
+  );
+
+  return scopeOf(
+    viewer,
+    (userId) =>
+      sql`(${pageReadableBy(userId)} and (${isNull(taskPageVersion.taskId)} or ${onReachedTask}))`,
+    () => REACHES_NOTHING,
+  );
+}
+
+export function attachmentScope(viewer: Viewer): SQL {
+  return scopeOf(viewer, attachmentReadableBy, () => REACHES_NOTHING);
 }
