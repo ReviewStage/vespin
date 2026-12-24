@@ -38,10 +38,15 @@ import {
   COPY_HELD,
   COPY_OUTCOME,
   COPY_STATE,
+  type CopyPace,
   type CopyProgress,
+  copiesCleared,
   copiesStarted,
   copyCredentialsWritten,
+  copyPaced,
+  copyPaceFrom,
   copyProgress,
+  copyStalled,
   prunedFolders,
   type RepositoryCopy,
 } from "./repository-copies.js";
@@ -78,14 +83,21 @@ const SEED_FAILURE = {
   UNREAD: "GitHub could not say whether the member reads it",
   DIED: "the copy stopped before it copied the repository",
   OVERRAN: "the copy ran past six hours before it copied the repository",
+  STALLED: "the copy stopped making progress before it copied the repository",
   UNREPORTED: "the copy finished without saying how the repository went",
   UNSAID: "git said nothing",
 } as const;
 
-function unfinishedFailure(state: CopyProgress["state"], overran: boolean): string {
+function unfinishedFailure(
+  state: CopyProgress["state"],
+  overran: boolean,
+  stalled: boolean,
+): string {
   if (state === COPY_STATE.DONE) return SEED_FAILURE.UNREPORTED;
 
-  return overran ? SEED_FAILURE.OVERRAN : SEED_FAILURE.DIED;
+  if (overran) return SEED_FAILURE.OVERRAN;
+
+  return stalled ? SEED_FAILURE.STALLED : SEED_FAILURE.DIED;
 }
 
 export interface SeedBuilder extends HostWorkspaceSeedKey {
@@ -109,6 +121,7 @@ export interface SeedRound {
   readonly copies: readonly SeedCopy[];
   readonly startedAt: number;
   readonly credentialsAt: number;
+  readonly pace?: CopyPace;
   readonly landed: readonly string[];
   readonly settled: readonly string[];
   readonly done: boolean;
@@ -370,6 +383,7 @@ export const seedRoundStarted = Effect.fn("web/seedRoundStarted")(function* (bui
     copies,
     startedAt: now,
     credentialsAt: now,
+    pace: copyPaceFrom(now),
     landed: [],
     settled: [],
     done: false,
@@ -396,14 +410,26 @@ export const seedRoundPolled = Effect.fn("web/seedRoundPolled")(function* (
 
   yield* keptUp(builder);
   const now = (yield* DateTime.nowAsDate).getTime();
-  const renewed = now - round.credentialsAt >= Duration.toMillis(HOST_SEED.RENEW_AFTER);
+  const due = now - round.credentialsAt >= Duration.toMillis(HOST_SEED.RENEW_AFTER);
+  const minted = due ? yield* credentialsOf(builder.organizationId, round.copies) : undefined;
+  const renewed = minted !== undefined && minted.unreached.length === 0;
 
   if (renewed) {
-    const { reached } = yield* credentialsOf(builder.organizationId, round.copies);
-    yield* copyCredentialsWritten(api, runningOf(builder), round.run, cloneCredentials(reached));
+    yield* copyCredentialsWritten(
+      api,
+      runningOf(builder),
+      round.run,
+      cloneCredentials(minted.reached),
+    );
   }
 
-  const progress = yield* copyProgress(api, runningOf(builder), round.run);
+  const progress = yield* copyProgress(
+    api,
+    runningOf(builder),
+    round.run,
+    REPOSITORY_SANDBOX_CONTRACT.PATH.SEED,
+  );
+
   const copying = new Set(round.copies.map((copy) => copy.folder));
   const settledBefore = new Set(round.settled);
 
@@ -422,7 +448,9 @@ export const seedRoundPolled = Effect.fn("web/seedRoundPolled")(function* (
 
   const settled = new Set([...round.settled, ...fresh.map((each) => each.folder)]);
   const overran = now - round.startedAt >= Duration.toMillis(HOST_SEED.ROUND_LIMIT);
-  const ended = progress.state !== COPY_STATE.RUNNING || overran;
+  const pace = copyPaced(round.pace ?? copyPaceFrom(now), progress, now);
+  const stalled = progress.state === COPY_STATE.RUNNING && copyStalled(pace, now);
+  const ended = progress.state !== COPY_STATE.RUNNING || overran || stalled;
 
   if (ended) {
     yield* failuresRecorded(
@@ -433,16 +461,19 @@ export const seedRoundPolled = Effect.fn("web/seedRoundPolled")(function* (
           : [
               {
                 repository: copy.folder,
-                failure: unfinishedFailure(progress.state, overran),
+                failure: unfinishedFailure(progress.state, overran, stalled),
               },
             ],
       ),
     );
   }
 
+  if (overran || stalled) yield* copiesCleared(api, runningOf(builder));
+
   return {
     ...round,
     credentialsAt: renewed ? now : round.credentialsAt,
+    pace,
     landed: [
       ...round.landed,
       ...fresh.flatMap((each) => (each.outcome === COPY_OUTCOME.LANDED ? [each.folder] : [])),
