@@ -45,13 +45,13 @@ export function SpinnerRing({ size }: { size?: SpinnerSize }): React.JSX.Element
 }
 
 export function Spinner({
-  label,
+  label = "",
   size = SPINNER_SIZE.INLINE,
   ink = SPINNER_INK.MUTED,
   delay = true,
   means = SPINNER_MEANS.LOADING,
 }: {
-  label: string;
+  label?: string | undefined;
   size?: SpinnerSize;
   ink?: SpinnerInk;
   delay?: boolean;
@@ -61,9 +61,19 @@ export function Spinner({
   const drawn = !delay || settled;
   usePlaceholderDrawn(SURFACE_PLACEHOLDER.SPINNER, drawn && means === SPINNER_MEANS.LOADING);
 
+  const ring = drawn ? <SpinnerRing /> : null;
+
+  if (label === "") {
+    return (
+      <span className={SPINNER_BOX} data-size={size} data-ink={ink} aria-hidden="true">
+        {ring}
+      </span>
+    );
+  }
+
   return (
     <span className={SPINNER_BOX} data-size={size} data-ink={ink} role="status">
-      {drawn ? <SpinnerRing /> : null}
+      {ring}
       <span className="ui-visually-hidden">{label}</span>
     </span>
   );

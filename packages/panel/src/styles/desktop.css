@@ -1029,6 +1029,7 @@ body,
 .desktop-task > .agent-page[hidden],
 .desktop-task > .page-find[hidden] {
   --ui-loop-motion: paused;
+  --ui-loop-motion-reduced: paused;
   visibility: hidden;
   transition: visibility 0s linear var(--ui-duration-pane);
 }

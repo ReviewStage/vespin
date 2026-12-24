@@ -1,5 +1,6 @@
 :root {
   --ui-loop-motion: running;
+  --ui-loop-motion-reduced: paused;
   --ui-scroll-glide: smooth;
 }
 
@@ -12,6 +13,7 @@
     --ui-duration-shape: 1ms;
     --ui-duration-showcase: 1ms;
     --ui-loop-motion: paused;
+    --ui-loop-motion-reduced: running;
     --ui-scroll-glide: auto;
   }
 }
