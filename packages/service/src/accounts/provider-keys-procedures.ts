@@ -56,7 +56,7 @@ import { settleProviderKeyAsks } from "../inbox/setup-asks.js";
 import { accountMiddleware, hosted, keyRingMiddleware } from "../orpc/base.js";
 import { cursorPlanRequired } from "../providers/cursor-models.js";
 import {
-  checkAnthropicKey,
+  checkProviderKey,
   providerKeyHint,
   spelledForOther,
 } from "../providers/provider-key-check.js";
@@ -429,10 +429,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
       const planRequired =
         provider === PROVIDER_KEY_PROVIDER.CURSOR && (yield* cursorPlanRequired(key));
 
-      const checked =
-        provider === PROVIDER_KEY_PROVIDER.ANTHROPIC && baseUrl === null
-          ? yield* checkAnthropicKey(key)
-          : {};
+      const checked = baseUrl === null ? yield* checkProviderKey(provider, key) : {};
 
       const sealed = sealProviderKey(ring, { userId, provider, kind }, key);
       const now = yield* DateTime.nowAsDate;

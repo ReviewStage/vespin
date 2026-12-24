@@ -152,11 +152,13 @@ default for the account's agents on or off, each answered with the keys as they 
 stand (`@repo/features/provider-key-wire`). No answer carries a key: what
 the account is shown is the provider, a hint of the key's prefix and last
 four characters (`sk-ant-…abcd`), when it was added, and its status —
-`verified`, `invalid`, `quota_exceeded`, or `unreadable` where the ring
-below can no longer open it. A save asks the provider first, with one read
-of its model list, which bills nothing (`src/providers/provider-key-check.ts`):
-a 200 keeps the key as verified, a 401 or 403 keeps nothing and answers
-`rejected: invalid`, anything else keeps nothing and answers `unreachable`,
+`unverified`, `invalid`, `quota_exceeded`, or `unreadable` where the ring
+below can no longer open it. A save asks the provider about the key first
+(`src/providers/provider-key-check.ts`): Anthropic with one small message,
+OpenAI and Gemini with one read of the model list, which bills nothing. The
+key is kept either way. One the provider refuses is kept as `invalid`, and
+any other failure to answer leaves it `unverified`, as does an OpenAI key
+that only lacks the scope to list models. A gateway's token is sent nowhere,
 and a key spelled as the other provider's is answered `wrong_provider`
 without being sent anywhere. Saves are braked at ten an hour per account
 on each instance, so the endpoint is no oracle for keys that are not the

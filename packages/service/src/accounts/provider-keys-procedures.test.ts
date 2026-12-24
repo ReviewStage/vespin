@@ -32,7 +32,7 @@ import { eq } from "drizzle-orm";
 import { Cause, Clock, Duration, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
-import { afterEach, expect, vi } from "vitest";
+import { expect } from "vitest";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { keptAfterResponse } from "../http/after-response.js";
@@ -100,8 +100,9 @@ const FAST_CHECK_URL = "https://api.anthropic.com/v1/messages";
 
 const CURSOR_MODELS_URL = "https://api.cursor.com/v1/models";
 
-const GEMINI_MODEL_CHECK_URL =
-  "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent";
+const OPENAI_MODELS_URL = "https://api.openai.com/v1/models";
+
+const GEMINI_MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models";
 
 interface Answer {
   readonly status: number;
@@ -405,23 +406,6 @@ const refusal = (status: number, error: string) => ({ status, body: { error } })
 
 const ANALYTICS = recordingProductAnalytics();
 
-afterEach(() => {
-  vi.restoreAllMocks();
-});
-
-function answerGemini(answers: ReadonlyMap<string, Response>) {
-  const through = globalThis.fetch.bind(globalThis);
-
-  vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
-    const url = input instanceof Request ? input.url : String(input);
-
-    if (!url.startsWith(GEMINI_MODEL_CHECK_URL)) return through(input, init);
-    const answer = answers.get(new Headers(init?.headers).get("x-goog-api-key") ?? "");
-
-    return Promise.resolve(answer?.clone() ?? jsonResponse({}));
-  });
-}
-
 const countedProviders = (userId: string) =>
   ANALYTICS.recorded
     .filter((event) => event.userId === userId && event.name === SERVER_EVENT.PROVIDER_KEY_CREATE)
@@ -497,7 +481,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
   );
 
   it.effect(
-    "a key its provider answers with a bare 403 is still kept, unverified, for every provider",
+    "a key its provider answers with a bare 403 is still kept: OpenAI and Gemini say it is invalid, Anthropic and Cursor leave it unverified",
     () =>
       Effect.gen(function* () {
         const googleKey = `${"AIza"}${"0".repeat(31)}rfsd`;
@@ -506,19 +490,8 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           [KEY.ANTHROPIC, HTTP_STATUS.FORBIDDEN],
           [KEY.OPENAI, HTTP_STATUS.FORBIDDEN],
           [KEY.CURSOR, HTTP_STATUS.FORBIDDEN],
+          [googleKey, HTTP_STATUS.FORBIDDEN],
         ]);
-
-        answerGemini(
-          new Map([
-            [
-              googleKey,
-              jsonResponse(
-                { error: { code: 403, message: "Your API key was reported as leaked." } },
-                HTTP_STATUS.FORBIDDEN,
-              ),
-            ],
-          ]),
-        );
 
         const { owner, ask, checks } = yield* openAccounts({
           ring: KEK.ONE,
@@ -527,27 +500,27 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         });
 
         const saves = [
-          [PROVIDER_KEY_PROVIDER.ANTHROPIC, KEY.ANTHROPIC],
-          [PROVIDER_KEY_PROVIDER.OPENAI, KEY.OPENAI],
-          [PROVIDER_KEY_PROVIDER.CURSOR, KEY.CURSOR],
-          [PROVIDER_KEY_PROVIDER.GOOGLE, googleKey],
+          [PROVIDER_KEY_PROVIDER.ANTHROPIC, KEY.ANTHROPIC, PROVIDER_KEY_STATUS.UNVERIFIED],
+          [PROVIDER_KEY_PROVIDER.OPENAI, KEY.OPENAI, PROVIDER_KEY_STATUS.INVALID],
+          [PROVIDER_KEY_PROVIDER.CURSOR, KEY.CURSOR, PROVIDER_KEY_STATUS.UNVERIFIED],
+          [PROVIDER_KEY_PROVIDER.GOOGLE, googleKey, PROVIDER_KEY_STATUS.INVALID],
         ] as const;
 
-        for (const [provider, key] of saves) {
+        for (const [provider, key, stands] of saves) {
           const saved = keysOf(yield* ask(save(owner, provider, key)));
 
           assert.equal(saved.rejected, undefined, provider);
           assert.deepEqual(
             saved.keys.filter((kept) => kept.provider === provider).map((kept) => kept.status),
-            [PROVIDER_KEY_STATUS.UNVERIFIED],
+            [stands],
             provider,
           );
         }
 
         assert.deepEqual(
           checks.map((check) => check.url),
-          [FAST_CHECK_URL, CURSOR_MODELS_URL],
-          "only Anthropic and Cursor are asked about the key",
+          [FAST_CHECK_URL, OPENAI_MODELS_URL, CURSOR_MODELS_URL, GEMINI_MODELS_URL],
+          "each provider is asked once about its own key",
         );
       }),
   );
