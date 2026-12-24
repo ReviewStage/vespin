@@ -25,7 +25,7 @@
 
   .ui-toast {
     --ui-toast-peek: var(--ui-space-8);
-    --ui-toast-scale: calc(1 - var(--toast-index, 0) * 0.05);
+    --ui-toast-scale: calc(1 - var(--toast-index, 0) * 0.04);
     --ui-toast-rise: calc(
       -1 *
       (
@@ -48,7 +48,6 @@
       scale(var(--ui-toast-scale));
     transition:
       transform var(--ui-duration-fast) var(--ui-spring-fast),
-      height var(--ui-duration-fast) var(--ui-spring-fast),
       opacity var(--ui-duration-quick) var(--ui-motion-exit);
   }
 
@@ -63,10 +62,8 @@
 
   .ui-toast[data-expanded]::after {
     position: absolute;
-    top: 100%;
-    right: 0;
-    left: 0;
-    height: var(--ui-space-8);
+    inset: calc(-1 * var(--ui-space-8)) 0;
+    z-index: -1;
     content: "";
   }
 
@@ -74,13 +71,30 @@
     height: 100%;
   }
 
+  .ui-toast-card::after {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--ui-color-scrim);
+    opacity: 0;
+    content: "";
+    pointer-events: none;
+    transition: opacity var(--ui-duration-quick) var(--ui-motion-exit);
+  }
+
+  .ui-toast:not([data-expanded]) .ui-toast-card::after {
+    opacity: calc(var(--toast-index, 0) * 0.12);
+  }
+
   .ui-toast-row {
     transition:
-      opacity var(--ui-duration-quick) var(--ui-motion-exit) var(--ui-duration-fast),
-      visibility 0s var(--ui-duration-fast);
+      opacity var(--ui-duration-quick) var(--ui-motion-exit),
+      visibility 0s;
   }
 
   .ui-toast-row[data-behind]:not([data-expanded]) {
+    max-height: 100%;
+    overflow: clip;
     opacity: 0;
     visibility: hidden;
     transition:
@@ -96,8 +110,7 @@
 
   .ui-toast[data-ending-style] {
     opacity: 0;
-    transform: translateX(var(--ui-space-8)) translateY(var(--ui-toast-rise))
-      scale(var(--ui-toast-scale));
+    transform: translateY(var(--ui-toast-rise)) scale(calc(var(--ui-toast-scale) * 0.96));
     transition:
       opacity var(--ui-duration-exit) var(--ui-motion-exit),
       transform var(--ui-duration-exit) var(--ui-motion-exit);
@@ -116,6 +129,30 @@
   .ui-toast[data-limited] {
     opacity: 0;
     visibility: hidden;
+  }
+
+  .ui-toast-clear {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(calc(-1 * var(--ui-toast-stack-top)));
+    pointer-events: auto;
+    transition:
+      transform var(--ui-duration-fast) var(--ui-spring-fast),
+      opacity var(--ui-duration-exit) var(--ui-motion-exit),
+      visibility 0s var(--ui-duration-exit);
+  }
+
+  .ui-toast-stack[data-expanded] .ui-toast-clear {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(calc(-1 * (var(--ui-toast-stack-top) + var(--ui-space-8))));
+    transition:
+      transform var(--ui-duration-fast) var(--ui-spring-fast),
+      opacity var(--ui-duration-quick) var(--ui-motion-exit),
+      visibility 0s;
   }
 
   .ui-toast-dismiss {

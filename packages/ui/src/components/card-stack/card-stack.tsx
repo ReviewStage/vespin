@@ -158,7 +158,7 @@ export function CardStack({
       <div className="ui-card-stack-deck" data-behind={String(behind)}>
         {Array.from({ length: behind }, (_, index) => (
           <span
-            key={String(index + 1)}
+            key={`${cardKey}:${String(index + 1)}`}
             className="ui-card-stack-behind"
             data-depth={String(index + 1)}
             aria-hidden="true"

@@ -53,15 +53,20 @@
     border-radius: var(--ui-card-radius);
     background: var(--ui-color-surface);
     pointer-events: none;
+    animation: ui-card-stack-step-up var(--ui-duration-pane) var(--ui-motion-pane);
   }
 
   .ui-card-stack-behind[data-depth="1"] {
+    --ui-card-stack-from: translateY(var(--ui-space-16)) scale(0.94);
+    --ui-card-stack-from-opacity: 0.5;
     transform: translateY(var(--ui-space-8)) scale(0.97);
     transform-origin: bottom center;
     opacity: 0.8;
   }
 
   .ui-card-stack-behind[data-depth="2"] {
+    --ui-card-stack-from: translateY(var(--ui-space-24)) scale(0.91);
+    --ui-card-stack-from-opacity: 0;
     transform: translateY(var(--ui-space-16)) scale(0.94);
     transform-origin: bottom center;
     opacity: 0.5;
@@ -97,6 +102,13 @@
     flex-wrap: wrap;
     justify-content: center;
     gap: var(--ui-space-8);
+  }
+
+  @keyframes ui-card-stack-step-up {
+    from {
+      transform: var(--ui-card-stack-from);
+      opacity: var(--ui-card-stack-from-opacity);
+    }
   }
 
   @keyframes ui-card-stack-in {

@@ -275,6 +275,24 @@ test("another account signing in sends the last one's toasts away", () => {
   assert.deepEqual(standing(), []);
 });
 
+test("Clear all stands once two toasts do, and dismisses each of them as its own button would", () => {
+  mount();
+  const dismissed: string[] = [];
+
+  const clearAll = () =>
+    [...document.querySelectorAll("button")].find((button) => button.textContent === "Clear all");
+
+  for (const words of ["Retry the webhook finished", "Update ready"]) {
+    assert.equal(clearAll(), undefined);
+    act(() => show?.({ ...persisting(words), onDismiss: () => dismissed.push(words) }));
+  }
+
+  act(() => clearAll()?.click());
+
+  assert.deepEqual(standing(), []);
+  assert.deepEqual(dismissed.sort(), ["Retry the webhook finished", "Update ready"]);
+});
+
 test("a working toast that settles with a chip keeps the focus it held", () => {
   mount();
   let settle: ((notice: ToastNotice) => void) | undefined;

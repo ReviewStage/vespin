@@ -1,7 +1,8 @@
 import { Toast as BaseToast, type ToastManager, type ToastObject } from "@base-ui/react/toast";
 import { Duration } from "effect";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { BUTTON_CORNERS, BUTTON_SIZE, BUTTON_VARIANT, Button } from "../button/button.js";
 import { TOAST_HOLD } from "./toast.js";
 
 const TOAST_LIMIT = 3;
@@ -18,16 +19,53 @@ export function createToastManager<Data extends object>(): ToastStackManager<Dat
   return BaseToast.createToastManager<Data>();
 }
 
+function ClearAll({
+  label,
+  heights,
+  onClear,
+}: {
+  label: string;
+  heights: readonly number[];
+  onClear: () => void;
+}): React.JSX.Element {
+  const total = heights.reduce((sum, height) => sum + height, 0);
+  const gaps = heights.length - 1;
+
+  const top: CSSProperties & Record<"--ui-toast-stack-top", string> = {
+    "--ui-toast-stack-top": `calc(${total}px + ${gaps} * var(--ui-space-8))`,
+  };
+
+  return (
+    <span
+      className="ui-toast-clear flex rounded-full border border-border-strong bg-background shadow-toast-dismiss"
+      style={top}
+      aria-live="off"
+    >
+      <Button
+        size={BUTTON_SIZE.COMPACT}
+        variant={BUTTON_VARIANT.QUIET}
+        corners={BUTTON_CORNERS.ROUND}
+        onClick={onClear}
+      >
+        {label}
+      </Button>
+    </span>
+  );
+}
+
 function Standing<Data extends object>({
   label,
+  clearLabel,
   container,
   draw,
 }: {
   label: string;
+  clearLabel: string | undefined;
   container: HTMLElement | null | undefined;
   draw: (toast: StandingToast<Data>) => ReactNode;
 }): ReactNode {
-  const { toasts } = BaseToast.useToastManager<Data>();
+  const { toasts, close } = BaseToast.useToastManager<Data>();
+  const standing = toasts.filter((toast) => toast.transitionStatus !== "ending");
 
   return createPortal(
     <BaseToast.Viewport
@@ -35,6 +73,13 @@ function Standing<Data extends object>({
       aria-label={label}
     >
       {toasts.map(draw)}
+      {clearLabel === undefined || standing.length < 2 ? null : (
+        <ClearAll
+          label={clearLabel}
+          heights={standing.slice(0, TOAST_LIMIT).map((toast) => toast.height ?? 0)}
+          onClear={() => close()}
+        />
+      )}
     </BaseToast.Viewport>,
     container ?? document.body,
   );
@@ -43,11 +88,13 @@ function Standing<Data extends object>({
 export function ToastStack<Data extends object>({
   manager,
   label,
+  clearLabel,
   container,
   children,
 }: {
   manager: ToastStackManager<Data>;
   label: string;
+  clearLabel?: string | undefined;
   container?: HTMLElement | null | undefined;
   children: (toast: StandingToast<Data>) => ReactNode;
 }): React.JSX.Element {
@@ -57,7 +104,7 @@ export function ToastStack<Data extends object>({
       limit={TOAST_LIMIT}
       timeout={Duration.toMillis(TOAST_HOLD)}
     >
-      <Standing label={label} container={container} draw={children} />
+      <Standing label={label} clearLabel={clearLabel} container={container} draw={children} />
     </BaseToast.Provider>
   );
 }

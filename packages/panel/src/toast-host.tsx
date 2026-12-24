@@ -26,6 +26,8 @@ const DISMISS_LABEL = "Dismiss";
 
 const STACK_LABEL = "Notifications";
 
+const CLEAR_LABEL = "Clear all";
+
 function noticeActions(notice: KeptNotice, toastId: string): React.JSX.Element {
   const { action, details } = notice;
 
@@ -156,7 +158,7 @@ export function ToastHost(): React.JSX.Element {
   return (
     <ToastLinksContext value={links}>
       <ToastLinkNames links={links} />
-      <ToastStack manager={toastManager} label={STACK_LABEL}>
+      <ToastStack manager={toastManager} label={STACK_LABEL} clearLabel={CLEAR_LABEL}>
         {(toast) => <ToastCard key={toast.id} toast={toast} />}
       </ToastStack>
     </ToastLinksContext>

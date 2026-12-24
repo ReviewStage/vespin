@@ -101,7 +101,7 @@ function CatalogStack({
   return (
     <div className="catalog-toast-stage" ref={setFrame}>
       {frame === null ? null : (
-        <ToastStack manager={manager} label={label} container={frame}>
+        <ToastStack manager={manager} label={label} clearLabel="Clear all" container={frame}>
           {(toast) => <CatalogToast key={toast.id} toast={toast} manager={manager} />}
         </ToastStack>
       )}
