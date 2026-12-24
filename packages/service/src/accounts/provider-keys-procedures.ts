@@ -500,17 +500,21 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
     }),
 
     copyProviderKeys: keyed.copyProviderKeys.effect(function* ({ context, input }) {
-      const reader = yield* readerOf(context, input.workspaceId);
-      const sourceWorkspaceId = yield* keysWorkspaceOf(context.userId, input.sourceWorkspaceId);
-      const { userId, workspaceId, ring } = reader;
+      const { userId, ring } = context;
+      const { workspaceId, sourceWorkspaceId } = input;
 
-      if (sourceWorkspaceId === workspaceId) return yield* keysAnswer(reader);
+      if (sourceWorkspaceId === workspaceId) {
+        return yield* keysAnswer(yield* readerOf(context, workspaceId));
+      }
 
       const now = yield* DateTime.nowAsDate;
 
-      const { copied, connected } = yield* hostedStoreOrUnavailable(
+      const result = yield* hostedStoreOrUnavailable(
         copyProviderKeysToWorkspace(userId, sourceWorkspaceId, workspaceId, ring, now),
       );
+
+      if (Option.isNone(result)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+      const { copied, connected } = result.value;
 
       for (const provider of copied) {
         yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });
@@ -520,7 +524,10 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         yield* settleProviderKeyAsks(userId, workspaceId, provider);
       }
 
-      return { ...(yield* keysAnswer(reader)), connectedFromSource: connected };
+      return {
+        ...(yield* keysAnswer({ userId, workspaceId, ring })),
+        connectedFromSource: connected,
+      };
     }),
 
     removeProviderKey: keyed.removeProviderKey.effect(function* ({ context, input }) {

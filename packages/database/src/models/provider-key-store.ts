@@ -969,12 +969,32 @@ const findOtherWorkspaceProviders = findRows({
     ),
 });
 
+const CopyWorkspacesSchema = Schema.Struct({
+  userId: Schema.String,
+  sourceWorkspaceId: Schema.String,
+  workspaceId: Schema.String,
+});
+
+const lockCopyMemberships = findRows({
+  Request: CopyWorkspacesSchema,
+  execute: ({ userId, sourceWorkspaceId, workspaceId }) =>
+    Database.use((db) =>
+      db
+        .select({ id: member.organizationId })
+        .from(member)
+        .where(
+          and(
+            eq(member.userId, userId),
+            inArray(member.organizationId, [sourceWorkspaceId, workspaceId]),
+          ),
+        )
+        .orderBy(asc(member.organizationId))
+        .for("key share"),
+    ),
+});
+
 const lockCopyRows = findRows({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    sourceWorkspaceId: Schema.String,
-    workspaceId: Schema.String,
-  }),
+  Request: CopyWorkspacesSchema,
   decode: SEALED_ROW_DECODERS,
   execute: (key) =>
     Database.use((db) =>
@@ -1098,15 +1118,22 @@ export function copyProviderKeysToWorkspace(
   workspaceId: string,
   ring: KeyRing,
   now: Date,
-): TaskStoreEffect<{
-  readonly copied: readonly ProviderKeyProvider[];
-  readonly connected: readonly ProviderKeyProvider[];
-}> {
+): TaskStoreEffect<
+  Option.Option<{
+    readonly copied: readonly ProviderKeyProvider[];
+    readonly connected: readonly ProviderKeyProvider[];
+  }>
+> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
         yield* client`select pg_advisory_xact_lock(hashtextextended(${workspaceId}, hashtextextended(${userId}, ${COPY_LOCK_SEED})))`;
-        const rows = yield* lockCopyRows({ userId, sourceWorkspaceId, workspaceId });
+        const pair = { userId, sourceWorkspaceId, workspaceId };
+        const memberships = yield* lockCopyMemberships(pair);
+
+        if (memberships.length !== 2) return Option.none();
+
+        const rows = yield* lockCopyRows(pair);
         const source = rows.filter((row) => row.organizationId === sourceWorkspaceId);
         const destination = rows.filter((row) => row.organizationId === workspaceId);
 
@@ -1197,7 +1224,7 @@ export function copyProviderKeysToWorkspace(
           copied.push(provider);
         }
 
-        return { copied, connected: [...connected] };
+        return Option.some({ copied, connected: [...connected] });
       }),
     ),
   );

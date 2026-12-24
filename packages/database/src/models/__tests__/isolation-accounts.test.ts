@@ -18,7 +18,7 @@ import { MANAGER_SORT } from "@repo/features/workspace-managers-model";
 import { EXPERIMENT, WORKING_STYLE } from "@repo/settings";
 import { TURN_ORIGIN, TURN_STATUS, type TurnStatus } from "@repo/wire";
 import { eq } from "drizzle-orm";
-import { Clock, Duration, Effect, Option } from "effect";
+import { Clock, DateTime, Duration, Effect, Option, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { Database, type DatabaseServices, type StoreFailure } from "../../core/query.js";
 import { LATER_SUBJECT } from "../../later-vocabulary.js";
@@ -40,6 +40,7 @@ import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
   getTestDB,
   joinWorkspace,
+  leaveWorkspace,
   openAccount,
   openAccounts,
   openInboxItem,
@@ -119,8 +120,10 @@ import {
 import { keepMacAppIcon, readMacAppIcon } from "../mac-app-icon-store.js";
 import { revokeOAuthClient } from "../oauth-grants.js";
 import { readLastActive, stampPresence } from "../presence-store.js";
+import { sealProviderKey } from "../provider-key-seal.js";
 import {
   claimPlanUsageAsk,
+  copyProviderKeysToWorkspace,
   listAccountProviderKeyRows,
   listProviderKeyRows,
   removeProviderKey,
@@ -491,6 +494,43 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
     const shown = (
       rows: readonly { provider: string; kind: string; sealedKey: string; status: string }[],
     ) => rows.map((row) => [row.provider, row.kind, row.sealedKey, row.status]);
+
+    it.effect(
+      "the copy transaction refuses a saved credential after either membership is revoked",
+      () =>
+        Effect.gen(function* () {
+          const { owner, ownerWorkspace } = yield* openKeyAccounts;
+          const destination = yield* openWorkspace(owner);
+          const now = yield* DateTime.nowAsDate;
+          const ring = { current: 1, keys: new Map([[1, Redacted.make(new Uint8Array(32))]]) };
+          const provider = PROVIDER_KEY_PROVIDER.OPENAI;
+          const kind = PROVIDER_KEY_KIND.API_KEY;
+
+          const key = sealProviderKey(
+            ring,
+            { userId: owner, provider, kind },
+            Redacted.make("test key"),
+          );
+
+          yield* saveProviderKey(owner, ownerWorkspace, provider, kind, key, "…key", null, now);
+
+          for (const revoked of [destination, ownerWorkspace]) {
+            yield* leaveWorkspace(revoked, owner);
+
+            const copy = yield* copyProviderKeysToWorkspace(
+              owner,
+              ownerWorkspace,
+              destination,
+              ring,
+              now,
+            );
+
+            expect(yield* listAccountProviderKeyRows(owner, destination)).toHaveLength(0);
+            expect(copy).toEqual(Option.none());
+            yield* joinWorkspace(revoked, owner);
+          }
+        }),
+    );
 
     it.effect(
       "an account's keys of every kind are read together in the providers' order, and no other account's among them",
