@@ -5,6 +5,7 @@
   --ui-fld-danger: light-dark(#c4320a, #ff8a7a);
   --ui-fld-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --ui-fld-duration: 260ms;
+  --ui-fld-gap: 7px;
   --ui-fld-size: 13.5px;
   --ui-fld-leading: 20px;
   --ui-fld-label-size: 13px;

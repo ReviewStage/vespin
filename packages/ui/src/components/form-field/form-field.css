@@ -2,7 +2,7 @@
   .ui-fld {
     display: flex;
     flex-direction: column;
-    gap: 7px;
+    gap: var(--ui-fld-gap);
     min-width: 0;
     font-family: var(--ui-font-sans);
     font-size: var(--ui-fld-size);
