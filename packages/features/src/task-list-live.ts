@@ -4,7 +4,6 @@ import {
   literalsReadingUnknown,
   optionalReadingUnknown,
   readingUnknownAs,
-  TURN_STATUS,
 } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { AGENT_PERMISSION_MODE, agentPendingApprovalSchema } from "./agent-approval-wire.js";
@@ -18,6 +17,7 @@ import {
   startingGraceEnd,
   turnStoppable,
 } from "./agent-status.js";
+import { agentTurnView, archivedByView } from "./agent-turn-view.js";
 import {
   AGENT_BRIEF,
   AGENT_KIND,
@@ -41,7 +41,6 @@ import {
   MANAGER_ROLE,
   managerNoticeSchema,
   NATIVE_AGENT_RUNTIMES,
-  turnStatusOfWord,
 } from "./agent-wire.js";
 import { agentServerNamed } from "./integration-wire.js";
 import {
@@ -413,21 +412,17 @@ function turnOf(row: AgentLiveRow): StatusTurn | undefined {
 
 function agentTurnOf(row: AgentLiveRow): AgentTurn | undefined {
   if (row.turnId === null || row.turnStatus === null || row.queuedAt === null) return undefined;
-  const failure = row.turnFailure ?? undefined;
 
-  return {
+  return agentTurnView({
     id: row.turnId,
     queuedAt: row.queuedAt,
-    status: turnStatusOfWord(row.turnStatus),
-    ...(row.cancelRequested === true ? { stopAsked: true } : undefined),
-    ...(failure === undefined ? undefined : { failure }),
-    ...(row.waitsUntil == null ? undefined : { waitsUntil: row.waitsUntil }),
-    ...(row.waitsUntil != null && row.waitsOnCap === true ? { waitsOnCap: true } : undefined),
-    ...((row.turnStatus === TURN_STATUS.QUEUED || row.turnStatus === TURN_STATUS.PAUSED) &&
-    row.waitsOnDevice === true
-      ? { waitsOnDevice: true }
-      : undefined),
-  };
+    status: row.turnStatus,
+    stopAsked: row.cancelRequested === true,
+    failure: row.turnFailure ?? undefined,
+    waitsUntil: row.waitsUntil,
+    waitsOnCap: row.waitsOnCap,
+    waitsOnDevice: row.waitsOnDevice,
+  });
 }
 
 function startOf(row: AgentLiveRow): StatusStart {
@@ -640,21 +635,9 @@ export function taskSummaryOf(
 }
 
 function archivedByOf(row: AgentLiveRow): AgentArchivedBy | undefined {
-  const archive = row.archivedBy;
+  if (row.archivedAt === null || row.archivedBy === null) return undefined;
 
-  if (row.archivedAt === null || archive === null) return undefined;
-
-  return {
-    by: archive.by,
-    ...(row.archiverName === null
-      ? undefined
-      : { member: { userId: archive.userId, name: row.archiverName } }),
-    ...(archive.agentId === undefined
-      ? undefined
-      : { agent: { id: archive.agentId, name: archive.agentName ?? "" } }),
-    ...(archive.reason === undefined ? undefined : { reason: archive.reason }),
-    ...(archive.withTask === true ? { withTask: true } : undefined),
-  };
+  return archivedByView(row.archivedBy, row.archiverName ?? undefined);
 }
 
 export type ContinuedBy = NonNullable<AgentSummary["continuedBy"]>;

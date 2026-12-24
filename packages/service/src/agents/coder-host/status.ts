@@ -6,10 +6,9 @@ import {
   type AgentStartedFromIt,
   agentBriefOf,
   agentLineOf,
-  RUNNING_TURN_STATUSES,
 } from "@repo/database/models/agent-store";
 import type { Device } from "@repo/database/models/device-store";
-import type { StoredArchive, StoredAutomationOrigin } from "@repo/database/schemas/agent";
+import type { StoredAutomationOrigin } from "@repo/database/schemas/agent";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import type { BootPhase } from "@repo/features/agent-boot";
 import { originSubjectsOf } from "@repo/features/agent-origin-live";
@@ -19,13 +18,13 @@ import {
   statusClockEdge as sharedStatusClockEdge,
   turnStoppable,
 } from "@repo/features/agent-status";
+import { agentTurnView, archivedByView } from "@repo/features/agent-turn-view";
 import {
   AGENT_BRIEF,
   AGENT_FAILURE,
   AGENT_KIND,
   AGENT_MACHINE,
   AGENT_STATUS,
-  type AgentArchivedBy,
   type AgentFailure,
   type AgentOrigin,
   type AgentPage,
@@ -35,7 +34,6 @@ import {
   agentOwnerOf,
   CONTEXT_WINDOW,
   type NativeAgentRuntime,
-  turnStatusOfWord,
 } from "@repo/features/agent-wire";
 import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
 import {
@@ -338,24 +336,17 @@ export function failureWordOf(latest: LatestTurnColumns): SQL<string | null> {
 
 function agentTurnOf(turn: AgentLatestTurn | undefined): AgentTurn | undefined {
   if (turn === undefined) return undefined;
-  const failure = agentFailureOf(turn);
 
-  return {
+  return agentTurnView({
     id: turn.id,
     queuedAt: turn.queuedAt.getTime(),
-    status: turnStatusOfWord(turn.status),
-    ...(turn.cancelRequestedAt === null ? undefined : { stopAsked: true }),
-    ...(failure === undefined ? undefined : { failure }),
-    ...(RUNNING_TURN_STATUSES.has(turn.status)
-      ? {
-          ...(turn.waitsUntil == null ? undefined : { waitsUntil: turn.waitsUntil.getTime() }),
-          ...(turn.waitsUntil != null && turn.waitsOnCap === true
-            ? { waitsOnCap: true }
-            : undefined),
-          ...(turn.waitsOnDevice === true ? { waitsOnDevice: true } : undefined),
-        }
-      : undefined),
-  };
+    status: turn.status,
+    stopAsked: turn.cancelRequestedAt !== null,
+    failure: agentFailureOf(turn),
+    waitsUntil: turn.waitsUntil?.getTime(),
+    waitsOnCap: turn.waitsOnCap,
+    waitsOnDevice: turn.waitsOnDevice,
+  });
 }
 
 export interface AgentTurnStanding {
@@ -379,20 +370,6 @@ export function agentActivityAt(
   standing: Pick<AgentStanding, "createdAt">,
 ): number {
   return Math.max(standing.createdAt.getTime(), lastSettledAt?.getTime() ?? 0);
-}
-
-function archivedByOf(archive: StoredArchive, names: ReadonlyMap<string, string>): AgentArchivedBy {
-  const member = names.get(archive.userId);
-
-  return {
-    by: archive.by,
-    ...(member === undefined ? undefined : { member: { userId: archive.userId, name: member } }),
-    ...(archive.agentId === undefined
-      ? undefined
-      : { agent: { id: archive.agentId, name: archive.agentName ?? "" } }),
-    ...(archive.reason === undefined ? undefined : { reason: archive.reason }),
-    ...(archive.withTask === true ? { withTask: true } : undefined),
-  };
 }
 
 const NO_MACS: ReadonlyMap<string, Device> = new Map();
@@ -469,7 +446,7 @@ function summaryFields(
     ...(agent.archivedAt === null ? undefined : { archivedAt: agent.archivedAt.getTime() }),
     ...(agent.archivedAt === null || agent.archivedBy === null
       ? undefined
-      : { archivedBy: archivedByOf(agent.archivedBy, names) }),
+      : { archivedBy: archivedByView(agent.archivedBy, names.get(agent.archivedBy.userId)) }),
     ...(agent.disabledServers.length === 0
       ? undefined
       : { disabledServers: agent.disabledServers }),
