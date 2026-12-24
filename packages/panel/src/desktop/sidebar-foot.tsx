@@ -23,15 +23,13 @@ import {
   GearIcon,
   IconButton,
   KeyboardIcon,
+  MenuIdentity,
   NAV_ITEM_VARIANT,
   NavItem,
   ProviderMark,
   riseAbove,
   SidebarAccountRow,
   SidebarFoot as SidebarFootBox,
-  TEXT_ELEMENT,
-  TEXT_VARIANT,
-  Text,
   Tooltip,
   UpdateIcon,
   useMenu,
@@ -170,35 +168,6 @@ function useSidebarUpdatePill(updates: UpdateControl): UpdatePillLook | undefine
   };
 }
 
-function AccountHeading({
-  account,
-}: {
-  account: Extract<AccountSnapshot, { status: typeof ACCOUNT_STATUS.SIGNED_IN }>;
-}): React.JSX.Element {
-  return (
-    <>
-      {account.name === undefined ? null : (
-        <Text
-          as={TEXT_ELEMENT.SPAN}
-          variant={TEXT_VARIANT.INHERIT}
-          truncate
-          className="account-menu-name font-ui-semibold text-foreground"
-        >
-          <ReplayPrivate>{account.name}</ReplayPrivate>
-        </Text>
-      )}
-      <Text
-        as={TEXT_ELEMENT.SPAN}
-        variant={TEXT_VARIANT.INHERIT}
-        truncate
-        className="account-menu-email text-muted-foreground"
-      >
-        <ReplayPrivate>{account.email}</ReplayPrivate>
-      </Text>
-    </>
-  );
-}
-
 function accountMenuGroups(
   signedIn: boolean,
   finger: boolean,
@@ -210,25 +179,26 @@ function accountMenuGroups(
     onSignOut: () => void;
   },
 ): MenuEntry[][] {
-  const profile =
-    acts.onProfile === undefined
+  const own: MenuEntry[] = [
+    ...(acts.onProfile === undefined
       ? []
-      : [{ label: "Your profile", icon: <UserRoundIcon />, onSelect: acts.onProfile }];
+      : [{ label: "Your profile", icon: <UserRoundIcon />, onSelect: acts.onProfile }]),
+    ...(finger
+      ? []
+      : [
+          {
+            label: "Keyboard shortcuts",
+            icon: <KeyboardIcon />,
+            command: APP_COMMAND.KEYBOARD_SHORTCUTS,
+            onSelect: () => runAppCommand(APP_COMMAND.KEYBOARD_SHORTCUTS),
+          },
+        ]),
+  ];
 
   const groups: MenuEntry[][] = [
-    ...(profile.length === 0 ? [] : [profile]),
+    ...(own.length === 0 ? [] : [own]),
     [
       { label: "What's new", icon: <NewspaperIcon />, onSelect: acts.onOpenChangelog },
-      ...(finger
-        ? []
-        : [
-            {
-              label: "Keyboard shortcuts",
-              icon: <KeyboardIcon />,
-              command: APP_COMMAND.KEYBOARD_SHORTCUTS,
-              onSelect: () => runAppCommand(APP_COMMAND.KEYBOARD_SHORTCUTS),
-            },
-          ]),
       {
         label: "Help",
         icon: <LifeBuoyIcon />,
@@ -300,7 +270,15 @@ function AccountMenu({
         <ActionMenu
           label="Account"
           menu={drawn}
-          heading={signedIn ? <AccountHeading account={account} /> : undefined}
+          heading={
+            signedIn ? (
+              <MenuIdentity
+                mark={<AccountAvatar account={account} size={ACTOR_SIZE.CARD} />}
+                name={account.name}
+                email={account.email}
+              />
+            ) : undefined
+          }
           groups={groups}
           onClose={close}
         />

@@ -5,6 +5,7 @@ import {
   ErrorState,
   IconButton,
   Menu,
+  MenuIdentity,
   NAV_CURRENT,
   NAV_ITEM_VARIANT,
   NavItem,
@@ -14,8 +15,6 @@ import {
   SidebarFoot,
   SidebarIcon,
   SidebarPlaces,
-  TEXT_TONE,
-  Text,
   useMenu,
 } from "@repo/ui";
 import { accountLabel } from "@repo/ui/account-initials";
@@ -70,10 +69,11 @@ function AccountFoot({
           label="Account"
           menu={menu.drawn}
           heading={
-            <>
-              <Text>{account.name}</Text>
-              <Text tone={TEXT_TONE.MUTED}>{account.email}</Text>
-            </>
+            <MenuIdentity
+              mark={<AccountAvatar account={account} />}
+              name={account.name.trim() || undefined}
+              email={account.email}
+            />
           }
           groups={[[{ label: VERB.SIGN_OUT, icon: <LogOutIcon />, onSelect: onSignOut }]]}
           onClose={menu.close}

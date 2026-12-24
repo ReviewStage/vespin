@@ -1366,6 +1366,8 @@ function MenuPanelLayer({
 const MENU_HEADING =
   "ui-menu-heading flex flex-col gap-ui-2 px-row-inset py-ui-4 text-caption leading-[inherit]";
 
+const IDENTITY_RULES = "has-[.ui-menu-identity]:[&_.ui-menu-rule]:mx-0";
+
 const MENU_FOOTER =
   "ui-menu-footer flex flex-col gap-ui-2 px-row-inset py-ui-4 text-caption leading-[inherit] text-muted-foreground";
 
@@ -1623,7 +1625,7 @@ function FloatingMenu({
       <DropdownMenuContent
         ref={drawn}
         id={id}
-        className="ui-menu"
+        className={cn("ui-menu", IDENTITY_RULES)}
         aria-label={label}
         layer={layer}
         anchor={anchor}

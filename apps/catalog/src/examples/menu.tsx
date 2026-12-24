@@ -3,6 +3,8 @@ import {
   ArchiveIcon,
   ArrowDownIcon,
   ArrowUpIcon,
+  AVATAR_SIZE,
+  Avatar,
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
@@ -27,6 +29,7 @@ import {
   Menu,
   type MenuEntry,
   MenuGlyph,
+  MenuIdentity,
   MenuItem,
   MenuSurface,
   MoreButton,
@@ -38,7 +41,6 @@ import {
   SearchField,
   Shortcut,
   TEXT_ELEMENT,
-  TEXT_TONE,
   TEXT_VARIANT,
   Text,
   TrashIcon,
@@ -263,10 +265,11 @@ function AccountMenu(): React.JSX.Element {
           label="Account"
           menu={menu.drawn}
           heading={
-            <>
-              <Text>Ada Lovelace</Text>
-              <Text tone={TEXT_TONE.MUTED}>ada.lovelace@analytical-engine.example</Text>
-            </>
+            <MenuIdentity
+              mark={<Avatar id="ada" name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />}
+              name="Ada Lovelace"
+              email="ada.lovelace@analytical-engine.example"
+            />
           }
           footer="Shared with Charles Babbage and Mary Somerville"
           groups={[

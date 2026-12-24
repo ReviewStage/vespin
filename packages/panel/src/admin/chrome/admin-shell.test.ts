@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
@@ -90,6 +91,21 @@ test("Escape with the account menu open leaves the admin drawer open", () => {
 
   pressEscape(focused);
   expect(drawerOpen()).toBe(true);
+});
+
+test("the account menu's heading keeps the member's face, name, and email out of session replay", () => {
+  openDrawer();
+  act(() => button("Dana").click());
+  const heading = document.querySelector('[role="menu"] .ui-menu-identity');
+
+  if (heading === null) throw new Error("No account heading");
+
+  const masked = [...heading.querySelectorAll(`.${REPLAY_PRIVATE}`)];
+
+  expect(masked.some((part) => part.querySelector(".ui-avatar") !== null)).toBe(true);
+  expect(masked.map((part) => part.textContent)).toEqual(
+    expect.arrayContaining([ACCOUNT.name, ACCOUNT.email]),
+  );
 });
 
 test("an Escape that is composing or already handled leaves the admin drawer open", () => {

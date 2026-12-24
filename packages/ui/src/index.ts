@@ -278,6 +278,8 @@ export * from "./components/menu/link-address.js";
 
 export * from "./components/menu/menu.js";
 
+export * from "./components/menu/menu-identity.js";
+
 export * from "./components/menu/menu-surface.js";
 
 export * from "./components/menu/touch-hold.js";
