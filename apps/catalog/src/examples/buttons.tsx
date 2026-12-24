@@ -6,6 +6,7 @@ import {
   BUTTON_VARIANT,
   Button,
   ButtonLink,
+  type ButtonVariant,
   GAP,
   ICON_BUTTON_SIZE,
   IconButton,
@@ -39,6 +40,46 @@ const STATES = [
   },
   { id: "buttons-busy", name: "Busy", props: { busy: true, busyLabel: "Saving" } },
 ] as const;
+
+const TOGGLE_STATES = STATES.filter(({ id }) => id !== "buttons-busy");
+
+const TOGGLE_VARIANTS = [
+  BUTTON_VARIANT.QUIET,
+  BUTTON_VARIANT.SUBTLE,
+  BUTTON_VARIANT.OUTLINE,
+  BUTTON_VARIANT.DANGER,
+] as const;
+
+const ROW_SIZES = [
+  ICON_BUTTON_SIZE.COMPACT,
+  ICON_BUTTON_SIZE.CONTROL,
+  ICON_BUTTON_SIZE.PROMINENT,
+  ICON_BUTTON_SIZE.LARGE,
+] as const;
+
+function Toggle({
+  from,
+  variant,
+  ...state
+}: {
+  from: boolean;
+  variant: ButtonVariant;
+  disabled?: boolean;
+  focusableWhenDisabled?: boolean;
+}): React.JSX.Element {
+  const [pressed, setPressed] = useState(from);
+
+  return (
+    <IconButton
+      icon={<PinIcon />}
+      label="Pin"
+      variant={variant}
+      pressed={pressed}
+      onClick={() => setPressed(!pressed)}
+      {...state}
+    />
+  );
+}
 
 function Landing(): React.JSX.Element {
   const [busy, setBusy] = useState(false);
@@ -125,6 +166,38 @@ function Buttons(): React.JSX.Element {
           <IconButton icon={<TrashIcon />} label="Delete" disabled />
           <IconButton icon={<PinIcon />} label="Pin" busy busyLabel="Pinning" />
         </Inline>
+      </CatalogSection>
+      <CatalogSection id="buttons-icon-toggle" title="Glyph alone, off and on">
+        <Stack gap={GAP.TIGHT}>
+          {TOGGLE_STATES.map((state) => (
+            <Inline key={state.id}>
+              {TOGGLE_VARIANTS.map((variant) => (
+                <Inline key={variant} gap={GAP.TIGHT}>
+                  <Toggle variant={variant} from={false} {...state.props} />
+                  <Toggle variant={variant} from {...state.props} />
+                </Inline>
+              ))}
+            </Inline>
+          ))}
+        </Stack>
+      </CatalogSection>
+      <CatalogSection id="buttons-icon-sizes" title="Glyph alone, every size">
+        <Stack gap={GAP.TIGHT}>
+          {STATES.map((state) => (
+            <Inline key={state.id}>
+              {ROW_SIZES.map((size) => (
+                <IconButton
+                  key={size}
+                  icon={<PlusIcon />}
+                  label={size}
+                  size={size}
+                  variant={BUTTON_VARIANT.OUTLINE}
+                  {...state.props}
+                />
+              ))}
+            </Inline>
+          ))}
+        </Stack>
       </CatalogSection>
       <CatalogSection id="buttons-link" title="As a link">
         <Inline>

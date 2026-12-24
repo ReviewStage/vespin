@@ -91,7 +91,7 @@
   --color-on-accent: var(--ui-color-on-accent);
   --color-button-fill: var(--ui-button-fill);
   --color-button-ink: var(--ui-button-ink);
-  --color-button-edge: var(--ui-button-edge);
+  --color-button-edge: var(--ui-button-edge-faded, var(--ui-button-edge));
   --color-well: var(--ui-color-well);
   --color-field-focus: var(--ui-color-input-focus);
   --color-ground: var(--ui-color-ground);

@@ -9,6 +9,7 @@
     --ui-button-fill: transparent;
     --ui-button-ink: var(--ui-color-text);
     --ui-button-edge: transparent;
+    --ui-button-glyph: var(--ui-control-icon);
     min-width: 0;
     padding: 0 var(--ui-control-inset);
     background: var(--ui-button-fill);
@@ -17,23 +18,20 @@
 
   .ui-button svg {
     flex: none;
-    width: var(--ui-control-icon);
-    height: var(--ui-control-icon);
+    width: var(--ui-button-glyph);
+    height: var(--ui-button-glyph);
   }
 
   .ui-button[data-icon-only="true"] {
     --ui-button-ink: var(--ui-color-text-muted);
   }
 
-  .ui-button[data-size="large"] svg {
-    width: var(--ui-icon-20);
-    height: var(--ui-icon-20);
-    fill: currentcolor;
+  .ui-button:is([data-size="large"], [data-size="picker"]) {
+    --ui-button-glyph: var(--ui-icon-20);
   }
 
-  .ui-button[data-size="picker"] svg {
-    width: var(--ui-icon-20);
-    height: var(--ui-icon-20);
+  .ui-button[data-size="large"] svg {
+    fill: currentcolor;
   }
 
   @media (pointer: coarse) {
@@ -163,6 +161,20 @@
     }
   }
 
+  @media (hover: hover) {
+    .ui-button[data-icon-only="true"][aria-pressed="false"]:is(
+        [data-variant="quiet"],
+        [data-variant="subtle"],
+        [data-variant="outline"]
+      ):where(:hover:not(:disabled, [aria-disabled="true"])) {
+      --ui-button-fill: var(--ui-button-hover-fill, var(--ui-color-fill-hover));
+    }
+  }
+
+  .ui-button[data-icon-only="true"][aria-pressed="true"]:not([data-lights="glyph"]) {
+    --ui-button-edge: color-mix(in srgb, var(--ui-button-ink) 20%, transparent);
+  }
+
   .ui-button[data-icon-only="true"][data-lights="glyph"]:where(
     [aria-expanded="true"],
     [aria-pressed="true"]
@@ -275,6 +287,24 @@
     transition: opacity var(--ui-duration-quick) var(--ui-motion-exit);
   }
 
+  .ui-button[data-icon-only="true"] .ui-button-face {
+    transition:
+      transform var(--ui-duration-fast) var(--ui-spring-fast),
+      opacity var(--ui-duration-quick) var(--ui-motion-exit);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .ui-button[data-icon-only="true"]:active:not(:disabled, [aria-disabled="true"])
+      .ui-button-face {
+      transform: scale(0.92);
+      transition: transform var(--ui-duration-exit) var(--ui-motion-exit);
+    }
+  }
+
+  .ui-button[data-icon-only="true"][aria-busy="true"] > .ui-button-ring {
+    animation: ui-button-done-fade var(--ui-duration-quick) var(--ui-motion-exit) backwards;
+  }
+
   .ui-button[data-denied="true"] {
     animation: ui-button-deny var(--ui-duration-fast) var(--ui-motion-exit);
   }
@@ -298,6 +328,20 @@
     --ui-button-fill-faded: color-mix(in srgb, var(--ui-button-fill) 45%, transparent);
     background: var(--ui-button-fill-faded);
     color: color-mix(in srgb, var(--ui-button-ink) 45%, transparent);
+  }
+
+  .ui-button[data-icon-only="true"][aria-disabled="true"]:not(
+    [aria-busy="true"],
+    [data-done="true"]
+  ) {
+    --ui-button-kept: calc(var(--ui-disabled-opacity) * 100%);
+    --ui-button-edge-faded: color-mix(
+      in srgb,
+      var(--ui-button-edge) var(--ui-button-kept),
+      transparent
+    );
+    background: color-mix(in srgb, var(--ui-button-fill) var(--ui-button-kept), transparent);
+    color: color-mix(in srgb, var(--ui-button-ink) var(--ui-button-kept), transparent);
   }
 
   .ui-button[data-read-only] .ui-button-words {

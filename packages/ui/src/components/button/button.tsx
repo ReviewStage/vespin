@@ -215,7 +215,10 @@ function faceClasses(size: BoxSize | undefined, ringShown: boolean, done: boolea
 
 function BusyRing(): React.JSX.Element {
   return (
-    <span className="ui-button-ring absolute inset-0 m-auto size-control-icon" aria-hidden="true">
+    <span
+      className="ui-button-ring absolute inset-0 m-auto size-(--ui-button-glyph)"
+      aria-hidden="true"
+    >
       <SpinnerRing />
     </span>
   );
