@@ -1,4 +1,4 @@
-import { MANAGER_CHAT_AUTHOR, type ManagerChatAuthor } from "./manager-chat-live.js";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatAuthor } from "@repo/features/manager-chat-live";
 
 export const CHIEF_START = {
   SETUP_TITLE: "Get set up",

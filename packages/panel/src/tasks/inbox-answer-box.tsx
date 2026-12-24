@@ -1,5 +1,4 @@
 import { AGENT_KIND, type AgentSummary } from "@repo/features/agent-wire";
-import { dictationKeywords } from "@repo/features/dictation-keywords";
 import { INBOX_BOX_WORDS, type InboxMissing, missingWords } from "@repo/features/inbox-ask-words";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { type InboxDraft, inboxMissing, inboxThreadSend } from "@repo/features/inbox-draft";
@@ -28,6 +27,7 @@ import { ARCHIVED_AGENT_WORDS } from "./agent-model.js";
 import { ArchivedDock, useSharedUnarchive } from "./archived-dock.js";
 import { useWordsOf } from "./box-words.js";
 import { useDeckSent } from "./deck-sent.js";
+import { dictationKeywords } from "./dictation-keywords.js";
 import { useInboxAcknowledger } from "./inbox-acknowledge.js";
 import { focusMissing } from "./inbox-ask-controls.js";
 import { inboxNoteWords } from "./inbox-model.js";

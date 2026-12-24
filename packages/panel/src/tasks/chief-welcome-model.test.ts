@@ -1,6 +1,11 @@
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { describe, expect, it } from "vitest";
-import { CHIEF_START_SHOWN, chiefAsks, chiefChatFresh, chiefStartShown } from "./chief-welcome.js";
-import { MANAGER_CHAT_AUTHOR } from "./manager-chat-live.js";
+import {
+  CHIEF_START_SHOWN,
+  chiefAsks,
+  chiefChatFresh,
+  chiefStartShown,
+} from "./chief-welcome-model.js";
 
 const said = (authorKind: (typeof MANAGER_CHAT_AUTHOR)[keyof typeof MANAGER_CHAT_AUTHOR]) => ({
   message: { authorKind },

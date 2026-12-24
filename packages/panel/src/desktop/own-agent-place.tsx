@@ -1,8 +1,8 @@
 import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
-import { dictationKeywords } from "@repo/features/dictation-keywords";
 import { type ReactNode, useMemo } from "react";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { MemberDirectory } from "../member-directory.js";
+import { dictationKeywords } from "../tasks/dictation-keywords.js";
 import type { MentionDoors } from "../tasks/mention-chip.js";
 import { PlaceSkillFiles } from "../tasks/place-skill-files.js";
 import { usePlaceSkills } from "../tasks/repository-skills.js";

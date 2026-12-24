@@ -1,6 +1,5 @@
 import type { AgentSummary } from "@repo/features/agent-wire";
 import { descriptionMarkdown } from "@repo/features/description-markdown";
-import { dictationKeywords } from "@repo/features/dictation-keywords";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import type { InboxItemPlace } from "@repo/features/inbox-attachment-link";
 import type { InboxItemHome } from "@repo/features/inbox-wire";
@@ -126,6 +125,7 @@ import {
 } from "./cloud-browser-tabs.js";
 import type { SectionReveal } from "./description-body.js";
 import type { RevisionSource } from "./description-history-model.js";
+import { dictationKeywords } from "./dictation-keywords.js";
 import type { ItemMessagePlace, MessageReveal } from "./message-links.js";
 import { askPageComment, askPageSection, askPictureComment } from "./page-section-ask.js";
 import { DRAWN_KINDS } from "./side-panel-tab-kinds.js";
