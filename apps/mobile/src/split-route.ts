@@ -13,7 +13,7 @@ import {
   usePathname,
   useRouter,
 } from "expo-router";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { lowerKeyboard } from "./native-interactions-module.js";
 import { useAppSidebar } from "./sidebar-shown.js";
 import { showPickedPage } from "./split-columns.js";
@@ -55,6 +55,14 @@ function keepPick(tab: SplitTab, id: string | undefined): void {
   else picked.set(tab, id);
 
   told();
+}
+
+export function useSplitPicksSignOut(signedIn: boolean): void {
+  useEffect(() => {
+    if (signedIn) return;
+    picked.clear();
+    told();
+  }, [signedIn]);
 }
 
 const rootPicks = new Map<SplitTab, (id: string) => void>();
@@ -106,9 +114,11 @@ export function useSplitSelection(tab: SplitTab, pushed = false): UseSplitSelect
   const beside = regular && !pushed;
   const navigation = useNavigation<RootNavigation>();
   const [held, hold] = useState<HeldPick | undefined>(undefined);
+  const stopPending = useRef<(() => void) | undefined>(undefined);
   const routed = selected ?? (beside ? picked.get(tab) : undefined);
 
   useEffect(() => hold(undefined), [routed]);
+  useEffect(() => () => stopPending.current?.(), []);
 
   useEffect(() => {
     if (beside && selected !== undefined) keepPick(tab, selected);
@@ -144,6 +154,9 @@ export function useSplitSelection(tab: SplitTab, pushed = false): UseSplitSelect
   );
 
   const select = (id: string) => {
+    stopPending.current?.();
+    stopPending.current = undefined;
+
     if (navigation.isFocused()) {
       pick(id);
       router.setParams({ selected: id });
@@ -155,11 +168,13 @@ export function useSplitSelection(tab: SplitTab, pushed = false): UseSplitSelect
     const stop = navigation.addListener("transitionEnd", (event) => {
       if (event.data.closing) return;
       stop();
+      stopPending.current = undefined;
       pick(id);
       navigation.setParams({ selected: id });
       showPickedPage();
     });
 
+    stopPending.current = stop;
     router.dismissTo({ pathname: tab });
   };
 

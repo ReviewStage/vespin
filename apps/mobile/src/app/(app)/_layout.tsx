@@ -51,6 +51,7 @@ import { useShakeUndo } from "../../shake-undo/shake-undo.js";
 import { ShareSheetSnapshot, useShareSheetSignOut } from "../../share-sheet.js";
 import { SHORT_SHEET_DETENTS } from "../../sheet-stack.js";
 import { useHoldPlacesStanding, useHoldSheetCovers } from "../../split-columns.js";
+import { useSplitPicksSignOut } from "../../split-route.js";
 import { deduplicatePushRouter } from "../../stack-router.js";
 import { SpotlightIndex } from "../../system-activity/spotlight-index.js";
 import { useSystemActivity } from "../../system-activity/use-system-activity.js";
@@ -144,6 +145,7 @@ function RootKept({
   useRecentOpenedSignOut(signedIn);
   useComposerDraftsSignOut(signedIn);
   useInboxDraftsSignOut(signedIn);
+  useSplitPicksSignOut(signedIn);
   useChiefAsksSignOut(signedIn);
   usePageDraftsSignOut(signedIn);
   useKeptStandingSignOut(signedIn);
