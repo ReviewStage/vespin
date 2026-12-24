@@ -364,8 +364,8 @@ env:
 - inputText: "releases"
 - tapOn:
     text: "Rename"
-    rightOf: "Cancel"
     below: "Rename Slack app"
+    above: "Installed as.*"
 - extendedWaitUntil:
     visible: "#releases already has this name.*"
     timeout: 10000
@@ -378,8 +378,8 @@ env:
 - inputText: "Ship captain"
 - tapOn:
     text: "Rename"
-    rightOf: "Cancel"
     below: "Rename Slack app"
+    above: "Installed as.*"
 - extendedWaitUntil:
     visible: ".*Ship captain.*"
     timeout: 10000
