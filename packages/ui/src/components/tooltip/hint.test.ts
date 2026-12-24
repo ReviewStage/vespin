@@ -23,6 +23,7 @@ beforeAll(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  delete document.documentElement.dataset.keyboard;
 
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.replaceChildren();
@@ -185,4 +186,51 @@ test("a tap elsewhere ends a rest before its card opens", () => {
   pass(MOTION_DELAY_MS.HINT);
 
   expect(cardStands()).toBe(false);
+});
+
+function toolbar(): readonly [HTMLElement, HTMLElement] {
+  mount(
+    createElement(
+      "div",
+      null,
+      ...["Feedback", "Settings"].map((label) =>
+        createElement(Tooltip, {
+          key: label,
+          label,
+          children: createElement(IconButton, { icon: null, label }),
+        }),
+      ),
+    ),
+  );
+  const [first, second] = document.querySelectorAll<HTMLElement>("button");
+
+  if (first === undefined || second === undefined) throw new Error("no toolbar drawn");
+
+  return [first, second];
+}
+
+function pills(): HTMLElement[] {
+  return [...document.querySelectorAll<HTMLElement>('[role="tooltip"]')];
+}
+
+test("keyboard focus shows a control's hint with no wait", () => {
+  const [first] = toolbar();
+  document.documentElement.dataset.keyboard = "true";
+  act(() => first.focus());
+
+  expect(pills().map((pill) => pill.textContent)).toEqual(["Feedback"]);
+  expect(pills()[0]?.hasAttribute("data-instant")).toBe(false);
+});
+
+test("a pointer moving to a neighbor swaps the hint at once, without either one animating", () => {
+  const [first, second] = toolbar();
+  expect(hover(first).hasAttribute("data-instant")).toBe(false);
+
+  act(() => {
+    first.dispatchEvent(new MouseEvent("pointerout", { bubbles: true, relatedTarget: second }));
+    second.dispatchEvent(new MouseEvent("pointerover", { bubbles: true, relatedTarget: first }));
+  });
+
+  expect(pills().map((pill) => pill.textContent)).toEqual(["Settings"]);
+  expect(pills()[0]?.hasAttribute("data-instant")).toBe(true);
 });

@@ -9,6 +9,7 @@
     "./app-settings": "./src/app-settings/index.js",
     "./effect": "./src/effect/index.js",
     "./host-ids": "./src/host-ids.js",
+    "./operation": "./src/operation/index.js",
     "./testing": "./src/testing/index.js",
     "./well-formed": "./src/well-formed.js",
     "./ui-messages": "./src/ui-messages/index.js",

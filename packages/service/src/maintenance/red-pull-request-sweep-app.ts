@@ -31,6 +31,7 @@ import {
 import type { WebRoutes } from "../route.js";
 import { sweptConflictingPullRequests } from "./conflicting-pull-request-sweep.js";
 import {
+  CRON_JOB,
   MAINTENANCE_RED_PULL_REQUESTS_PATH,
   RED_PULL_REQUEST_SWEEP,
 } from "./maintenance-bounds.js";
@@ -240,5 +241,7 @@ const sweptRedPullRequests = /* @__PURE__ */ Effect.fn("web/sweptRedPullRequests
 export function redPullRequestSweepApp(): WebRoutes<
   DatabaseServices | HostedEnvironment | HttpClient.HttpClient | GitHubApp | SandboxRegistry
 > {
-  return scheduledCallApp(MAINTENANCE_RED_PULL_REQUESTS_PATH, () => sweptRedPullRequests());
+  return scheduledCallApp(MAINTENANCE_RED_PULL_REQUESTS_PATH, CRON_JOB.RED_PULL_REQUESTS, () =>
+    sweptRedPullRequests(),
+  );
 }
