@@ -23,63 +23,10 @@
     box-shadow: inset 0 0 0 1px var(--ui-color-border-selected);
   }
 
-  button.ui-choice:active:not(:disabled, [aria-disabled="true"]) {
-    --ui-choice-fill: var(--ui-color-fill-pressed);
-  }
-
   .ui-choice[data-picked="false"] {
     background: none;
     box-shadow: inset 0 0 0 1px var(--ui-color-border);
     color: var(--ui-color-text-muted);
-  }
-
-  .ui-choice-list[data-look="pill"] > .ui-choice {
-    position: relative;
-    isolation: isolate;
-    background: var(--ui-color-chip);
-    box-shadow:
-      inset 0 0 0 1px var(--ui-color-chip-edge),
-      0 1px 2px
-      light-dark(color-mix(in srgb, var(--ui-color-shadow-soft) 50%, transparent), transparent);
-    color: var(--ui-color-text-muted);
-  }
-
-  .ui-choice-list[data-look="pill"] > .ui-choice::before {
-    position: absolute;
-    z-index: -1;
-    inset: 0;
-    border-radius: inherit;
-    background: var(--ui-color-chip-selected);
-    box-shadow: inset 0 0 0 1px var(--ui-color-chip-edge-strong);
-    content: "";
-    opacity: 0;
-    pointer-events: none;
-    transform: scale(0.86);
-    transition:
-      opacity var(--ui-duration-quick) var(--ui-motion-exit),
-      transform var(--ui-duration-fast) var(--ui-motion-pane);
-  }
-
-  .ui-choice-list[data-look="pill"] > .ui-choice[aria-checked="true"] {
-    box-shadow: none;
-    color: var(--ui-color-text);
-  }
-
-  .ui-choice-list[data-look="pill"] > .ui-choice[aria-checked="true"]::before {
-    opacity: 1;
-    transform: none;
-  }
-
-  @media (hover: hover) {
-    .ui-choice-list[data-look="pill"]
-      > button.ui-choice:hover:not(:disabled, [aria-disabled="true"], [aria-checked="true"]) {
-      background: var(--ui-color-chip-hover);
-      box-shadow:
-        inset 0 0 0 1px var(--ui-color-chip-edge-strong),
-        0 1px 2px
-        light-dark(color-mix(in srgb, var(--ui-color-shadow-soft) 50%, transparent), transparent);
-      color: var(--ui-color-text);
-    }
   }
 
   .ui-choice-card-head > .ui-choice,

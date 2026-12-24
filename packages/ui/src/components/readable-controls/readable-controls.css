@@ -13,7 +13,8 @@
       .ui-choice-detail,
       .ui-checkbox-words,
       .ui-field-words,
-      .ui-field-optional
+      .ui-field-optional,
+      .ui-toggle-group-label
     ) {
     -webkit-user-select: text;
     user-select: text;

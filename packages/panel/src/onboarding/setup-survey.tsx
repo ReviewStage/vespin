@@ -9,33 +9,18 @@ import {
   SURVEY_OTHER_MAX_CHARS,
   SURVEY_QUESTION,
   type SurveyDraft,
-  type SurveyIntent,
-  type SurveyReferral,
-  type SurveyRole,
+  type SurveyOption,
   sameSurveyAnswers,
   surveyDraftAnswered,
   surveyInOfferedOrder,
   surveyKept,
 } from "@repo/settings";
-import {
-  CHOICE_LOOK,
-  CHOICE_SELECT,
-  ChoiceList,
-  type ChoiceOption,
-  FormField,
-  GAP,
-  Stack,
-  TextField,
-} from "@repo/ui";
+import { FormField, GAP, Stack, TextField, TOGGLE_GROUP_VARIANT, ToggleGroup } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { selectAppSettingsView, useAppStateSlice } from "../use-app-state.js";
-
-const REFERRALS: readonly ChoiceOption<SurveyReferral>[] = SURVEY_OPTIONS.REFERRAL;
-const ROLES: readonly ChoiceOption<SurveyRole>[] = SURVEY_OPTIONS.ROLE;
-const INTENTS: readonly ChoiceOption<SurveyIntent>[] = SURVEY_OPTIONS.INTENT;
 
 export interface Survey {
   readonly answers: SurveyDraft;
@@ -53,7 +38,7 @@ function Question<Value extends string>({
   onOther,
 }: {
   label: string;
-  options: readonly ChoiceOption<Value>[];
+  options: readonly SurveyOption<Value>[];
   value: readonly Value[];
   other: string | undefined;
   onPick: (picked: readonly Value[]) => void;
@@ -63,13 +48,12 @@ function Question<Value extends string>({
     <Stack gap={GAP.TIGHT}>
       <FormField label={label}>
         {(control) => (
-          <ChoiceList
-            legend={label}
-            describedBy={control["aria-describedby"]}
-            options={options}
-            select={CHOICE_SELECT.MANY}
+          <ToggleGroup
+            aria-labelledby={control.labelId}
+            aria-describedby={control["aria-describedby"]}
+            variant={TOGGLE_GROUP_VARIANT.BUTTONS}
+            items={options}
             value={value}
-            look={CHOICE_LOOK.PILL}
             onChange={onPick}
           />
         )}
@@ -135,26 +119,28 @@ export function SurveyQuestions({ survey }: { survey: Survey }): React.JSX.Eleme
     <Stack gap={GAP.FIELD}>
       <Question
         label={SURVEY_QUESTION.REFERRAL}
-        options={REFERRALS}
+        options={SURVEY_OPTIONS.REFERRAL}
         value={answers.referral ?? []}
         other={answers.referralOther}
-        onPick={(picked) => answer({ referral: surveyInOfferedOrder(REFERRALS, picked) })}
+        onPick={(picked) =>
+          answer({ referral: surveyInOfferedOrder(SURVEY_OPTIONS.REFERRAL, picked) })
+        }
         onOther={(referralOther) => answer({ referralOther })}
       />
       <Question
         label={SURVEY_QUESTION.ROLE}
-        options={ROLES}
+        options={SURVEY_OPTIONS.ROLE}
         value={answers.role ?? []}
         other={answers.roleOther}
-        onPick={(picked) => answer({ role: surveyInOfferedOrder(ROLES, picked) })}
+        onPick={(picked) => answer({ role: surveyInOfferedOrder(SURVEY_OPTIONS.ROLE, picked) })}
         onOther={(roleOther) => answer({ roleOther })}
       />
       <Question
         label={SURVEY_QUESTION.INTENT}
-        options={INTENTS}
+        options={SURVEY_OPTIONS.INTENT}
         value={answers.intent ?? []}
         other={answers.intentOther}
-        onPick={(picked) => answer({ intent: surveyInOfferedOrder(INTENTS, picked) })}
+        onPick={(picked) => answer({ intent: surveyInOfferedOrder(SURVEY_OPTIONS.INTENT, picked) })}
         onOther={(intentOther) => answer({ intentOther })}
       />
     </Stack>

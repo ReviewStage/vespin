@@ -122,12 +122,9 @@ import {
   CHIP_LOOK,
   CHIP_WIDTH,
   CHOICE_BAR_LOOK,
-  CHOICE_LOOK,
-  CHOICE_SELECT,
   Chip,
   ChipName,
   ChoiceBar,
-  ChoiceList,
   CONFIRM_LOSS,
   ConfirmDialog,
   CopyField,
@@ -172,6 +169,7 @@ import {
   TEXT_VARIANT,
   Text,
   TextField,
+  ToggleGroup,
   Toolbar,
   type ToolbarPickUp,
   Tooltip,
@@ -1311,11 +1309,9 @@ function SentryRows({
         label={SENTRY_WORDS.LEVELS}
         description={SENTRY_WORDS.LEVELS_DETAIL}
         below={() => (
-          <ChoiceList
-            legend="Levels"
-            select={CHOICE_SELECT.MANY}
-            look={CHOICE_LOOK.PILL}
-            options={SENTRY_LEVELS}
+          <ToggleGroup
+            aria-label="Levels"
+            items={SENTRY_LEVELS}
             value={filters.level ?? []}
             onChange={(level) => filter({ level })}
           />

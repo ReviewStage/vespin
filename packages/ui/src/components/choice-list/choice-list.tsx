@@ -31,7 +31,6 @@ export type ChoiceSelect = (typeof CHOICE_SELECT)[keyof typeof CHOICE_SELECT];
 export const CHOICE_LOOK = {
   PLAIN: "plain",
   MARKED: "marked",
-  PILL: "pill",
   CARD: "card",
   ROWS: "rows",
 } as const;
@@ -59,7 +58,6 @@ const LIST = "ui-choice-list min-w-0 m-0 p-0 [border:0] list-none";
 const LIST_LOOK = {
   plain: "flex gap-1",
   marked: "flex gap-1",
-  pill: "flex flex-row flex-wrap items-center gap-2",
   card: "flex gap-2",
   rows: "flex",
 } as const satisfies Record<ChoiceLook, string>;
@@ -70,7 +68,6 @@ const ROW =
 const ROW_LOOK = {
   plain: "",
   marked: "",
-  pill: "justify-center gap-icon-gap-regular min-h-choice-segment min-w-choice-segment pointer-coarse:min-h-control py-1 px-3 rounded-choice-chip outline-offset-(--ui-focus-ring-offset) text-caption leading-body [transition:background-color_var(--ui-duration-hover)_var(--ui-motion-exit),box-shadow_var(--ui-duration-hover)_var(--ui-motion-exit),color_var(--ui-duration-hover)_var(--ui-motion-exit),scale_var(--ui-duration-quick)_var(--ui-motion-pane)] motion-safe:active:not-disabled:not-aria-disabled:scale-[0.96]",
   card: "p-0 flex-auto after:absolute after:inset-0 after:rounded-control after:content-['']",
   rows: "p-0 flex-auto",
 } as const satisfies Record<ChoiceLook, string>;
@@ -78,9 +75,8 @@ const ROW_LOOK = {
 const ROW_ACROSS = "flex-[1_1_0] items-start";
 
 const CONTROL = cn(
-  "ui-choice-control inline-grid flex-none place-items-center box-border border-solid transition-[background-color,border-color,scale] duration-(--ui-duration-hover) ease-motion-exit",
+  "ui-choice-control inline-grid flex-none place-items-center box-border border-solid transition-[background-color,border-color] duration-(--ui-duration-hover) ease-motion-exit",
   CHOICE_BOX_FRAME,
-  "[.ui-choice:active:not(:disabled,[aria-disabled=true])>&]:scale-[0.85]",
 );
 
 const CONTROL_ACCENT_FILL = "border-accent-fill bg-accent-fill";
@@ -193,8 +189,6 @@ function afterPress<Value extends string>(
 }
 
 function labelFlex(option: ChoiceOption<string>, look: ChoiceLook | undefined): string {
-  if (look === CHOICE_LOOK.PILL) return "flex-initial";
-
   if (option.badge === undefined) return "flex-[1_1_0]";
 
   return look === CHOICE_LOOK.CARD ? "flex-[1_1_6em]" : "flex-[1_1_10em]";
@@ -351,6 +345,7 @@ function ChoiceRow({
   radio,
   option,
   checked,
+  tabStop,
   disabled,
   readOnly,
   dims,
@@ -365,6 +360,7 @@ function ChoiceRow({
   radio: boolean;
   option: ChoiceOption<string>;
   checked: boolean;
+  tabStop: boolean;
   disabled: boolean;
   readOnly: boolean;
   dims: boolean;
@@ -386,7 +382,7 @@ function ChoiceRow({
     "data-value": option.value,
     inputRef: ignoredByReplay,
     ...rovingItem(),
-    tabIndex: -1,
+    tabIndex: tabStop && !readOnly ? 0 : -1,
     className: cn(
       ROW,
       ROW_LOOK[look],
@@ -460,9 +456,7 @@ function ChoiceRow({
 }
 
 function listClass(look: ChoiceLook, flow: ChoiceFlow): string {
-  const down = look !== CHOICE_LOOK.PILL && flow === CHOICE_FLOW.DOWN;
-
-  return cn(LIST, LIST_LOOK[look], down ? "flex-col" : "flex-row");
+  return cn(LIST, LIST_LOOK[look], flow === CHOICE_FLOW.DOWN ? "flex-col" : "flex-row");
 }
 
 function OpenChoices<Value extends string>(props: ChoiceListOpen<Value>): React.JSX.Element {
@@ -492,7 +486,7 @@ function OpenChoices<Value extends string>(props: ChoiceListOpen<Value>): React.
 
   const roving = useRovingKeys<HTMLElement>({
     orientation: ROVING_ORIENTATION.BOTH,
-    stop: one ? ROVING_STOP.CHOSEN : ROVING_STOP.HELD,
+    stop: one ? ROVING_STOP.CHOSEN : ROVING_STOP.NONE,
     moveTo: (row) => {
       row.focus();
       const landed = options.find((option) => option.value === row.dataset.value);
@@ -523,6 +517,7 @@ function OpenChoices<Value extends string>(props: ChoiceListOpen<Value>): React.
       radio={one}
       option={option}
       checked={value.includes(option.value)}
+      tabStop={!one}
       disabled={disabled || option.disabled === true}
       readOnly={readOnly}
       dims={!readOnly && !held(look)}

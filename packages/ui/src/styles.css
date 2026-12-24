@@ -67,6 +67,7 @@
 @import "./components/video-player/video-player.css";
 @import "./components/time/time.css";
 @import "./components/toast/toast.css";
+@import "./components/toggle-group/toggle-group.css";
 @import "./components/toolbar/toolbar.css";
 @import "./components/checkbox/checkbox.css";
 @import "./components/choice-list/choice-list.css";

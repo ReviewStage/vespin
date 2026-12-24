@@ -1,0 +1,270 @@
+@layer components {
+  .ui-toggle-group {
+    --ui-toggle-group-tray: light-dark(
+      var(--ui-color-chip-hover),
+      color-mix(in srgb, var(--ui-color-chip), var(--ui-color-ground))
+    );
+    --ui-toggle-group-pill: light-dark(var(--ui-color-chip), var(--ui-color-chip-selected));
+    --ui-toggle-group-pill-shadow:
+      0 0 0 0.5px light-dark(var(--ui-color-shadow-soft), transparent),
+      0 0 0 1px light-dark(transparent, var(--ui-color-fill-hover)),
+      0 1px 2px var(--ui-color-shadow-soft),
+      0 2px 8px -2px
+      light-dark(color-mix(in srgb, var(--ui-color-shadow-soft) 75%, transparent), transparent);
+    --ui-toggle-group-line: var(--ui-color-chip-edge);
+    --ui-toggle-group-line-strong: var(--ui-color-chip-edge-strong);
+    --ui-toggle-group-chip: var(--ui-color-chip);
+    --ui-toggle-group-chip-hover: var(--ui-color-chip-hover);
+    --ui-toggle-group-chip-shadow: 0 1px 2px
+      light-dark(color-mix(in srgb, var(--ui-color-shadow-soft) 50%, transparent), transparent);
+    --ui-toggle-group-fill: var(--ui-color-chip-selected);
+    --ui-toggle-group-ink: var(--ui-color-text);
+    --ui-toggle-group-text: var(--ui-color-text-soft);
+    --ui-toggle-group-hover-text: var(--ui-color-text);
+    --ui-toggle-group-h: calc(var(--ui-space-32) - var(--ui-space-2));
+    --ui-toggle-group-px: var(--ui-space-12);
+    --ui-toggle-group-fs: var(--ui-type-caption-size);
+    --ui-toggle-group-icon-size: var(--ui-icon-16);
+    --ui-toggle-group-gap: var(--ui-space-8);
+    --ui-toggle-group-pad: calc(var(--ui-space-2) + 1px);
+    --ui-toggle-group-r: calc(var(--ui-radius-10) + 1px);
+
+    box-sizing: border-box;
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ui-toggle-group-gap);
+    max-width: 100%;
+    min-width: 0;
+    vertical-align: middle;
+    font-family: var(--ui-font-sans);
+    font-size: var(--ui-toggle-group-fs);
+    font-weight: var(--ui-weight-medium);
+    line-height: var(--ui-space-20);
+    color: var(--ui-toggle-group-text);
+  }
+
+  .ui-toggle-group[data-size="sm"] {
+    --ui-toggle-group-h: calc(var(--ui-space-24) + var(--ui-space-2));
+    --ui-toggle-group-px: var(--ui-space-10);
+    --ui-toggle-group-gap: var(--ui-space-6);
+    --ui-toggle-group-pad: var(--ui-space-2);
+    --ui-toggle-group-r: calc(var(--ui-radius-10) - 1px);
+  }
+
+  .ui-toggle-group[data-size="lg"] {
+    --ui-toggle-group-h: calc(var(--ui-space-32) + var(--ui-space-4));
+    --ui-toggle-group-px: var(--ui-space-16);
+    --ui-toggle-group-fs: var(--ui-type-label-size);
+    --ui-toggle-group-pad: var(--ui-space-4);
+    --ui-toggle-group-r: calc(var(--ui-radius-12) + 1px);
+  }
+
+  .ui-toggle-group[data-disabled] {
+    opacity: var(--ui-disabled-opacity);
+  }
+
+  .ui-toggle-group:empty {
+    display: none;
+  }
+
+  .ui-toggle-group-item {
+    position: relative;
+    box-sizing: border-box;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: var(--ui-space-6);
+    max-width: 100%;
+    min-width: var(--ui-toggle-group-h);
+    height: var(--ui-toggle-group-h);
+    margin: 0;
+    padding: 0 var(--ui-toggle-group-px);
+    border: 0;
+    border-radius: calc(var(--ui-toggle-group-r) - var(--ui-toggle-group-pad));
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    white-space: nowrap;
+    cursor: var(--ui-cursor-press);
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      color var(--ui-duration-quick),
+      background-color var(--ui-duration-quick),
+      box-shadow var(--ui-duration-quick),
+      transform var(--ui-duration-quick) var(--ui-motion-pane);
+  }
+
+  .ui-toggle-group-item::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--ui-toggle-group-pill);
+    box-shadow: var(--ui-toggle-group-pill-shadow);
+    opacity: 0;
+    transform: scale(0.86);
+    pointer-events: none;
+    transition:
+      opacity var(--ui-duration-quick),
+      transform var(--ui-duration-fast) var(--ui-motion-pane);
+  }
+
+  .ui-toggle-group-item[aria-pressed="true"] {
+    color: var(--ui-toggle-group-ink);
+  }
+
+  .ui-toggle-group-item[aria-pressed="true"]::before {
+    opacity: 1;
+    transform: none;
+  }
+
+  .ui-toggle-group-item[data-icon-only] {
+    padding: 0;
+    width: var(--ui-toggle-group-h);
+  }
+
+  .ui-toggle-group-item:active:not(:disabled, [aria-disabled="true"]) {
+    transform: scale(0.96);
+  }
+
+  .ui-toggle-group-item:disabled {
+    opacity: var(--ui-disabled-opacity);
+  }
+
+  .ui-toggle-group-item:is(:disabled, [aria-disabled="true"]) {
+    cursor: default;
+  }
+
+  .ui-toggle-group[data-disabled] .ui-toggle-group-item:disabled {
+    opacity: 1;
+  }
+
+  .ui-toggle-group-item:focus-visible {
+    outline: var(--ui-focus-ring-width) solid var(--ui-color-focus-ring);
+    outline-offset: var(--ui-space-2);
+  }
+
+  @media (hover: hover) {
+    .ui-toggle-group-item:not([aria-pressed="true"], :disabled, [aria-disabled="true"]):hover {
+      color: var(--ui-toggle-group-hover-text);
+    }
+  }
+
+  .ui-toggle-group-icon,
+  .ui-toggle-group-label,
+  .ui-toggle-group-badge {
+    position: relative;
+    z-index: 1;
+  }
+
+  .ui-toggle-group-icon {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: var(--ui-toggle-group-icon-size);
+    height: var(--ui-toggle-group-icon-size);
+    overflow: hidden;
+  }
+
+  .ui-toggle-group-icon > :is(svg, img) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .ui-toggle-group-label {
+    min-width: 0;
+  }
+
+  .ui-toggle-group-badge {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    height: calc(var(--ui-space-16) + var(--ui-space-2));
+    padding: 0 var(--ui-space-6);
+    border-radius: var(--ui-radius-6);
+    background: var(--ui-color-neutral-tint);
+    font-size: var(--ui-type-tag-size);
+  }
+
+  .ui-toggle-group[data-variant="tray"] {
+    flex-wrap: nowrap;
+    gap: 0;
+    padding: var(--ui-toggle-group-pad);
+    overflow-x: auto;
+    border-radius: var(--ui-toggle-group-r);
+    background: var(--ui-toggle-group-tray);
+    scrollbar-width: none;
+  }
+
+  .ui-toggle-group[data-variant="tray"]::-webkit-scrollbar {
+    display: none;
+  }
+
+  .ui-toggle-group[data-variant="tray"] .ui-toggle-group-item {
+    max-width: none;
+  }
+
+  .ui-toggle-group[data-variant="tray"] .ui-toggle-group-item:focus-visible {
+    outline-offset: var(--ui-focus-ring-inset);
+  }
+
+  .ui-toggle-group[data-variant="buttons"] .ui-toggle-group-item {
+    height: auto;
+    min-height: var(--ui-toggle-group-h);
+    padding-block: var(--ui-space-4);
+    border-radius: calc(var(--ui-toggle-group-r) - var(--ui-space-2));
+    background: var(--ui-toggle-group-chip);
+    box-shadow:
+      inset 0 0 0 1px var(--ui-toggle-group-line),
+      var(--ui-toggle-group-chip-shadow);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .ui-toggle-group[data-variant="buttons"] .ui-toggle-group-item::before {
+    background: var(--ui-toggle-group-fill);
+    box-shadow: inset 0 0 0 1px var(--ui-toggle-group-line-strong);
+  }
+
+  .ui-toggle-group[data-variant="buttons"] .ui-toggle-group-item[aria-pressed="true"] {
+    box-shadow: none;
+  }
+
+  @media (hover: hover) {
+    .ui-toggle-group[data-variant="buttons"]
+      .ui-toggle-group-item:not([aria-pressed="true"], :disabled, [aria-disabled="true"]):hover {
+      background: var(--ui-toggle-group-chip-hover);
+      box-shadow:
+        inset 0 0 0 1px var(--ui-toggle-group-line-strong),
+        var(--ui-toggle-group-chip-shadow);
+    }
+  }
+
+  @media (pointer: coarse) {
+    .ui-toggle-group[data-size] {
+      --ui-toggle-group-h: calc(var(--ui-space-32) + var(--ui-space-4));
+    }
+
+    .ui-toggle-group[data-size="lg"] {
+      --ui-toggle-group-h: var(--ui-space-40);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ui-toggle-group-item,
+    .ui-toggle-group-item::before {
+      transition: none;
+    }
+
+    .ui-toggle-group-item:active:not(:disabled, [aria-disabled="true"]) {
+      transform: none;
+    }
+  }
+}
