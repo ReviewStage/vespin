@@ -77,6 +77,7 @@ type CardPressHintProps = Pick<
   | "onBlur"
   | "aria-describedby"
   | "aria-keyshortcuts"
+  | "aria-pressed"
 >;
 
 const CONTROL =

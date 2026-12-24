@@ -596,6 +596,7 @@
   --color-card-code: var(--ui-color-code-ground);
   --color-card-drop: var(--ui-color-focus-ring);
   --color-card-edge: var(--ui-color-card-edge);
+  --color-card-edge-firm: var(--ui-color-border-strong);
   --spacing-card: var(--ui-card-inset);
   --spacing-card-snug: var(--ui-card-inset-snug);
   --spacing-card-compact: var(--ui-card-inset-compact);
@@ -603,6 +604,9 @@
   --spacing-card-head-block: var(--ui-space-4);
   --spacing-card-head-inline: var(--ui-space-12);
   --spacing-card-head-gap: var(--ui-space-8);
+  --spacing-card-header: var(--ui-space-12);
+  --spacing-card-part: var(--ui-field-gap);
+  --spacing-card-title-line: var(--ui-type-label-leading);
   --radius-card: var(--ui-card-radius);
   --radius-card-thin-inner: calc(var(--ui-card-radius) - var(--ui-card-inset-thin));
   --radius-card-raised: var(--ui-radius-8);

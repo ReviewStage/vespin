@@ -3,9 +3,11 @@ import { formatCount } from "@repo/features/number-format";
 import {
   ALIGN,
   Card,
+  CardBody,
+  CardFooter,
+  CardHeader,
   GAP,
   Inline,
-  JUSTIFY,
   SKELETON_KIND,
   Skeleton,
   Stack,
@@ -109,26 +111,22 @@ export function ChartFrame({
 }): React.JSX.Element {
   return (
     <Card ref={ref}>
-      <Stack gap={GAP.FIELD}>
-        {title === undefined ? null : (
-          <Inline justify={JUSTIFY.BETWEEN} align={ALIGN.BASELINE}>
-            <Text as={TEXT_ELEMENT.H3} variant={TEXT_VARIANT.LABEL} tone={TEXT_TONE.MUTED}>
-              {title}
-            </Text>
-            {aside === undefined ? null : (
+      {title === undefined ? null : (
+        <CardHeader
+          title={title}
+          action={
+            aside === undefined ? undefined : (
               <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
                 {aside}
               </Text>
-            )}
-          </Inline>
-        )}
-        {children}
-        {legend === undefined ? null : (
-          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-            {legend}
-          </Text>
-        )}
-      </Stack>
+            )
+          }
+        />
+      )}
+      <CardBody>
+        <Stack gap={GAP.FIELD}>{children}</Stack>
+      </CardBody>
+      {legend === undefined ? null : <CardFooter>{legend}</CardFooter>}
       {overlay}
     </Card>
   );

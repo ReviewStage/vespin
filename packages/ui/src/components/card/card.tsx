@@ -1,6 +1,6 @@
 import type { HTMLAttributes, ReactNode, Ref } from "react";
 import { Card as ShadcnCard } from "../../shadcn/card.js";
-import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
+import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text, type TextElement } from "../text/text.js";
 
 export const CARD_PADDING = {
   FLUSH: "flush",
@@ -104,6 +104,11 @@ const HOVER_CLASS: Record<CardHover, string> = {
   [CARD_HOVER.LIFT]: "hover:shadow-card-lift data-[lit=true]:shadow-card-lift",
 };
 
+const FIRM_EDGE_CLASS = "hover:border-card-edge-firm data-[lit=true]:border-card-edge-firm";
+
+const SELECTED_CLASS =
+  "data-[selected=true]:border-card-edge-firm data-[selected=true]:bg-[linear-gradient(var(--color-fill-selected),var(--color-fill-selected))]";
+
 const INVALID_CLASS =
   "data-[invalid=true]:animate-field-shake data-[invalid=true]:border-destructive";
 
@@ -129,7 +134,9 @@ function overflowClass(look: CardLook, padding: CardPadding): string {
 }
 
 function transitionClass(look: CardLook, hover: CardHover): string {
-  if (look !== CARD_LOOK.WELL || hover === CARD_HOVER.LIFT) return "";
+  if (hover === CARD_HOVER.LIFT) return "";
+
+  if (look !== CARD_LOOK.WELL && hover === CARD_HOVER.NONE) return "";
 
   return "transition-[border-color] duration-(--ui-duration-hover) ease-plain";
 }
@@ -157,6 +164,8 @@ function frameClass(
     dashed ? "border-dashed" : "",
     SHADOW_CLASS[shadow],
     HOVER_CLASS[hover],
+    hover === CARD_HOVER.NONE ? "" : FIRM_EDGE_CLASS,
+    SELECTED_CLASS,
     INVALID_CLASS,
     DROP_TARGET_CLASS,
     transitionClass(look, hover),
@@ -174,6 +183,7 @@ export function Card({
   shadow: asked,
   hover = CARD_HOVER.NONE,
   lit = false,
+  selected = false,
   dashed = false,
   invalid = false,
   className,
@@ -188,6 +198,7 @@ export function Card({
   shadow?: CardShadow | undefined;
   hover?: CardHover;
   lit?: boolean | undefined;
+  selected?: boolean | undefined;
   dashed?: boolean | undefined;
   invalid?: boolean | undefined;
   className?: string | undefined;
@@ -208,6 +219,7 @@ export function Card({
       data-shadow={shadow === CARD_SHADOW.NONE ? undefined : shadow}
       data-hover={hover === CARD_HOVER.NONE ? undefined : hover}
       data-lit={lit ? "true" : undefined}
+      data-selected={selected ? "true" : undefined}
       data-dashed={dashed ? "true" : undefined}
       data-invalid={invalid ? "true" : undefined}
       noValidate={Element === CARD_ELEMENT.FORM ? true : undefined}
@@ -249,5 +261,74 @@ export function CardHead({ children }: { children: ReactNode }): React.JSX.Eleme
     >
       {children}
     </Text>
+  );
+}
+
+const PART_CLASS = "ui-card-part min-w-0 [.ui-card-part+&]:mt-card-part";
+
+export function CardHeader({
+  title,
+  titleAs = TEXT_ELEMENT.H3,
+  description,
+  icon,
+  action,
+}: {
+  title: ReactNode;
+  titleAs?: TextElement | undefined;
+  description?: ReactNode;
+  icon?: ReactNode;
+  action?: ReactNode;
+}): React.JSX.Element {
+  return (
+    <div className={`${PART_CLASS} ui-card-header flex items-start gap-card-header`}>
+      {icon === undefined ? null : (
+        <span className="flex min-h-card-title-line flex-none items-center text-muted-foreground [&>svg]:size-ui-16">
+          {icon}
+        </span>
+      )}
+      <div className="flex min-w-0 flex-1 flex-col gap-ui-2">
+        <Text as={titleAs} variant={TEXT_VARIANT.LABEL}>
+          {title}
+        </Text>
+        {description === undefined ? null : (
+          <Text as={TEXT_ELEMENT.DIV} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+            {description}
+          </Text>
+        )}
+      </div>
+      {action === undefined ? null : (
+        <div className="flex min-h-card-title-line max-w-1/2 flex-none items-center gap-item-gap [&>button]:-my-ui-6">
+          {action}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function CardBody({ children }: { children: ReactNode }): React.JSX.Element {
+  return <div className={`${PART_CLASS} ui-card-body`}>{children}</div>;
+}
+
+export function CardFooter({
+  action,
+  children,
+}: {
+  action?: ReactNode;
+  children?: ReactNode;
+}): React.JSX.Element {
+  return (
+    <div className={`${PART_CLASS} ui-card-footer flex flex-wrap items-center gap-card-header`}>
+      <Text
+        as={TEXT_ELEMENT.DIV}
+        variant={TEXT_VARIANT.CAPTION}
+        tone={TEXT_TONE.MUTED}
+        className="min-w-0 flex-1"
+      >
+        {children}
+      </Text>
+      {action === undefined ? null : (
+        <div className="flex flex-none items-center gap-item-gap">{action}</div>
+      )}
+    </div>
   );
 }

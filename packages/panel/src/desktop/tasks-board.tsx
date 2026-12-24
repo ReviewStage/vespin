@@ -257,6 +257,7 @@ const TaskBoardCard = memo(function TaskBoardCard({
   subTasksFinished,
   subTasksTotal,
   chosen,
+  selected,
   onSelect,
   onStanding,
   place,
@@ -272,6 +273,7 @@ const TaskBoardCard = memo(function TaskBoardCard({
   subTasksFinished: number;
   subTasksTotal: number;
   chosen: ChosenRows | undefined;
+  selected: boolean;
   onSelect: (taskId: string) => void;
   onStanding: (task: TaskSummary, standing: TaskStanding) => void;
   place: VirtualRowPlace;
@@ -331,7 +333,7 @@ const TaskBoardCard = memo(function TaskBoardCard({
       padding={CARD_PADDING.NONE}
       shadow={CARD_SHADOW.SOFT}
       hover={CARD_HOVER.LIFT}
-      lit={menu.open}
+      lit={menu.open || selected}
       className={BOARD_CARD}
       {...place}
       data-task-id={task.id}
@@ -599,6 +601,7 @@ function TaskBoardColumnView({
   waitingOn,
   subTasksOf,
   chosenOf,
+  selected,
   finding,
   holdRun,
   measured,
@@ -620,6 +623,7 @@ function TaskBoardColumnView({
   waitingOn: ReadonlyMap<string, number>;
   subTasksOf: ReadonlyMap<string, ChildTaskCount>;
   chosenOf: (taskId: string) => ChosenRows | undefined;
+  selected: ReadonlySet<string>;
   finding: boolean;
   holdRun: VirtualRuns["hold"];
   measured: Map<string, VirtualRowMeasurements> | undefined;
@@ -792,6 +796,7 @@ function TaskBoardColumnView({
                         subTasksFinished={subTasksOf.get(task.id)?.finished ?? 0}
                         subTasksTotal={subTasksOf.get(task.id)?.total ?? 0}
                         chosen={chosenOf(task.id)}
+                        selected={selected.has(task.id)}
                         onSelect={onSelect}
                         onStanding={onStanding}
                       />
@@ -983,6 +988,7 @@ export function TasksBoard({
               waitingOn={waitingOn}
               subTasksOf={subTasksOf}
               chosenOf={selection.chosenOf}
+              selected={selection.selected}
               finding={finding}
               holdRun={runs.hold}
               measured={frame.measured}

@@ -5,11 +5,16 @@ import {
   CARD_CORNER,
   CARD_DROP_TARGET,
   CARD_ELEMENT,
+  CARD_HOVER,
   CARD_LOOK,
   CARD_PADDING,
   CARD_SHADOW,
   Card,
+  CardBody,
+  CardFooter,
   CardHead,
+  CardHeader,
+  CardPress,
   GAP,
   Inline,
   JUSTIFY,
@@ -19,12 +24,40 @@ import {
   TEXT_VARIANT,
   Text,
 } from "@repo/ui";
+import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
 function stay(): void {}
 
 const ROWS = ["Ada Lovelace", "Grace Hopper", "Katherine Johnson"] as const;
+
+const SIZES = ["Small", "Medium", "Large"] as const;
+
+function SelectedCards(): React.JSX.Element {
+  const [picked, setPicked] = useState<string>(SIZES[1]);
+
+  return (
+    <Stack gap={GAP.CONTROL}>
+      {SIZES.map((size) => (
+        <Card
+          key={size}
+          corner={CARD_CORNER.CONTROL}
+          padding={CARD_PADDING.SNUG}
+          shadow={CARD_SHADOW.SOFT}
+          hover={CARD_HOVER.LIFT}
+          selected={size === picked}
+        >
+          <CardPress aria-pressed={size === picked} onPress={() => setPicked(size)}>
+            <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.LABEL}>
+              {size}
+            </Text>
+          </CardPress>
+        </Card>
+      ))}
+    </Stack>
+  );
+}
 
 function Cards(): React.JSX.Element {
   return (
@@ -39,6 +72,38 @@ function Cards(): React.JSX.Element {
               <Text tone={TEXT_TONE.MUTED}>No calls in this window.</Text>
             </Stack>
           </Card>
+        </div>
+      </CatalogSection>
+      <CatalogSection id="card-parts" title="Header, body, and footer">
+        <div className="catalog-column">
+          <Card>
+            <CardHeader
+              title="Support triage"
+              description="Sorts new tickets and drafts the first reply"
+              action={
+                <Button variant={BUTTON_VARIANT.OUTLINE} onClick={stay}>
+                  Edit
+                </Button>
+              }
+            />
+            <CardBody>
+              <Text>142 tickets this week</Text>
+            </CardBody>
+            <CardFooter
+              action={
+                <Button variant={BUTTON_VARIANT.OUTLINE} onClick={stay}>
+                  Open
+                </Button>
+              }
+            >
+              Started 2 minutes ago
+            </CardFooter>
+          </Card>
+        </div>
+      </CatalogSection>
+      <CatalogSection id="card-selected" title="Selected">
+        <div className="catalog-column">
+          <SelectedCards />
         </div>
       </CatalogSection>
       <CatalogSection id="card-raised" title="Raised, with a head">
