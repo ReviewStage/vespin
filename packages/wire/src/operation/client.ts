@@ -1,7 +1,7 @@
 import { Data, Effect, Schema } from "effect";
 import type { UnparsedWireValue } from "../json.js";
 import type { OperationTable } from "./define-operations.js";
-import { OPERATION_KIND, type Operation } from "./operation.js";
+import { type AnsweredOnce, isAnsweredOnce, type Operation } from "./operation.js";
 
 export const OPERATION_PART = {
   INPUT: "input",
@@ -12,10 +12,6 @@ export class OperationMismatch extends Data.TaggedError("OperationMismatch")<{
   readonly operation: string;
   readonly part: (typeof OPERATION_PART)[keyof typeof OPERATION_PART];
 }> {}
-
-type AnsweredOnce = Operation & {
-  readonly kind: Exclude<Operation["kind"], typeof OPERATION_KIND.STREAM>;
-};
 
 export type OperationTransport<Failure, Requirements> = (
   operation: AnsweredOnce,
@@ -33,10 +29,6 @@ type OperationClient<Table extends OperationTable, Failure, Requirements> = {
     ...args: OperationArguments<Table[Name]>
   ) => Effect.Effect<Table[Name]["output"]["Type"], Failure | OperationMismatch, Requirements>;
 };
-
-function isAnsweredOnce(operation: Operation): operation is AnsweredOnce {
-  return operation.kind !== OPERATION_KIND.STREAM;
-}
 
 function operationCall<Failure, Requirements>(
   operation: AnsweredOnce,

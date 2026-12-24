@@ -3,7 +3,7 @@ import { getOpenAPIMeta } from "@orpc/openapi";
 import { Schema } from "effect";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { HTTP_METHOD } from "../json.js";
-import { defineOperations, mutation, OPERATION_SCOPE, query, toContract } from "./index.js";
+import { defineOperations, mutation, OPERATION_SCOPE, query, stream, toContract } from "./index.js";
 
 const noteSchema = Schema.Struct({ id: Schema.String, at: Schema.DateFromString });
 
@@ -60,6 +60,19 @@ describe("toContract", () => {
     });
     expectTypeOf<keyof typeof contract>().toEqualTypeOf<"notes">();
     expectTypeOf<keyof typeof contract.notes>().toEqualTypeOf<"list" | "change">();
+  });
+
+  it("holds no procedure for a stream, which a procedure that answers once cannot carry", () => {
+    const tail = stream({
+      ...operations["notes.change"],
+      name: "notes.tail",
+      path: "/fixture/notes/{id}/tail",
+    });
+
+    const once = toContract(defineOperations([operations["notes.list"], tail]), oc);
+
+    expect(Object.keys(once.notes)).toEqual(["list"]);
+    expectTypeOf(once.notes).not.toHaveProperty("tail");
   });
 
   it("holds nothing for an empty table", () => {

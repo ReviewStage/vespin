@@ -10,7 +10,7 @@ import type {
 import { openapi } from "@orpc/openapi";
 import { Schema } from "effect";
 import type { OperationTable } from "./define-operations.js";
-import type { Operation } from "./operation.js";
+import { type AnsweredOnce, isAnsweredOnce, type Operation } from "./operation.js";
 
 export type OperationInput<Entry extends Operation> = Entry extends {
   readonly input: Schema.Codec<infer Type, infer Encoded>;
@@ -29,15 +29,19 @@ export type OperationProcedure<
 
 type ResourceOf<Name> = Name extends `${infer Resource}.${string}` ? Resource : never;
 
+type AnsweredOnceName<Table extends OperationTable> = keyof {
+  readonly [Name in keyof Table as Table[Name] extends AnsweredOnce ? Name : never]: Name;
+};
+
 export type OperationContract<Table extends OperationTable, Errors extends ErrorMap> = {
-  readonly [Resource in ResourceOf<keyof Table>]: {
-    readonly [Name in keyof Table as Name extends `${Resource}.${infer Procedure}`
+  readonly [Resource in ResourceOf<AnsweredOnceName<Table>>]: {
+    readonly [Name in AnsweredOnceName<Table> as Name extends `${Resource}.${infer Procedure}`
       ? Procedure
       : never]: OperationProcedure<Table[Name], Errors>;
   };
 };
 
-export function toProcedure<Entry extends Operation, Errors extends ErrorMap>(
+export function toProcedure<Entry extends AnsweredOnce, Errors extends ErrorMap>(
   operation: Entry,
   base: ContractBuilder<Errors>,
 ): OperationProcedure<Entry, Errors> {
@@ -56,7 +60,7 @@ export function toContract<Table extends OperationTable, Errors extends ErrorMap
 ): OperationContract<Table, Errors> {
   const resources: Record<string, Record<string, OperationProcedure<Operation, Errors>>> = {};
 
-  for (const operation of Object.values<Operation>(table)) {
+  for (const operation of Object.values<Operation>(table).filter(isAnsweredOnce)) {
     const dot = operation.name.indexOf(".");
 
     if (dot === -1) throw new Error(`Operation ${operation.name} names no resource`);

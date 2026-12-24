@@ -8,6 +8,7 @@ export {
 export { defineOperations, type OperationTable } from "./define-operations.js";
 
 export {
+  type AnsweredOnce,
   call,
   mutation,
   OPERATION_KIND,
