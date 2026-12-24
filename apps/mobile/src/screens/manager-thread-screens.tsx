@@ -282,6 +282,11 @@ function ManagerThreadComposerArea({
   useEffect(() => {
     editMessage.current = composer.editMessage;
     undeliveredActs.current = composer.undelivered;
+
+    return () => {
+      editMessage.current = undefined;
+      undeliveredActs.current = undefined;
+    };
   }, [editMessage, composer.editMessage, undeliveredActs, composer.undelivered]);
 
   if (ask === undefined || composer.answering !== undefined) {

@@ -197,6 +197,7 @@ import { CHANGE_FACE, FaceSheet } from "../agents/face-ask.js";
 import { useHandAgent } from "../agents/handed-agent.js";
 import type { ManagerViews } from "../agents/manager-views.js";
 import { useMessageLink } from "../agents/message-link.js";
+import { undeliveredLine } from "../agents/undelivered-line.js";
 import {
   useAgentBodyHeldAtFirst,
   useAgentMedia,
@@ -649,6 +650,11 @@ function AgentComposerArea({
   useEffect(() => {
     editMessage.current = composer.editMessage;
     undeliveredActs.current = composer.undelivered;
+
+    return () => {
+      editMessage.current = undefined;
+      undeliveredActs.current = undefined;
+    };
   }, [editMessage, composer.editMessage, undeliveredActs, composer.undelivered]);
 
   return (
@@ -1231,6 +1237,15 @@ const AgentConversation = memo(function AgentConversation({
   const messageLink = useMessageLink(id, shown?.workspaceId, ownSending);
   const refusedAgent = useKept<RefusedAgent | undefined>(agent, keptRefusedAgent);
 
+  const [composerFor, setComposerFor] = useState<ComposerConversation | undefined>(() =>
+    shownSettled ? { agentId: id, chat } : undefined,
+  );
+
+  const heldHere = composerFor?.agentId === id && composerFor.chat === chat;
+  const composerStands = heldHere || shownSettled;
+
+  if (composerStands && !heldHere) setComposerFor({ agentId: id, chat });
+
   const undelivered = useCallback(
     (lineId: string): UndeliveredLine | undefined => {
       if (chat) {
@@ -1238,13 +1253,13 @@ const AgentConversation = memo(function AgentConversation({
 
         return sent?.refused === undefined
           ? undefined
-          : {
+          : undeliveredLine({
+              lineId,
               why: messageRefusalWords(sent.refused, refusedAgent, readerId),
-              newThread: false,
-              onRetry: () => undeliveredActs.current?.retry(lineId),
-              onEdit: () => undeliveredActs.current?.edit(lineId),
-              onDelete: () => undeliveredActs.current?.drop(lineId),
-            };
+              whole: true,
+              composerStands,
+              acts: undeliveredActs,
+            });
       }
 
       const line = sending?.find((each) => each.id === lineId);
@@ -1252,17 +1267,17 @@ const AgentConversation = memo(function AgentConversation({
       if (line?.refused === undefined) return undefined;
       const whole = undeliveredWhole(line);
 
-      return {
+      return undeliveredLine({
+        lineId,
         why: whole
           ? messageRefusalWords(line.refused, refusedAgent, readerId)
           : UNDELIVERED_FILES_LOST,
-        newThread: false,
-        onRetry: whole ? () => undeliveredActs.current?.retry(lineId) : undefined,
-        onEdit: () => undeliveredActs.current?.edit(lineId),
-        onDelete: () => undeliveredActs.current?.drop(lineId),
-      };
+        whole,
+        composerStands,
+        acts: undeliveredActs,
+      });
     },
-    [chat, chatSending, sending, refusedAgent, readerId],
+    [chat, chatSending, sending, refusedAgent, readerId, composerStands],
   );
 
   const composer = useMemo(
@@ -1301,15 +1316,6 @@ const AgentConversation = memo(function AgentConversation({
     : held?.failed === true || transcript?.failure !== undefined;
 
   const read = chat ? chatPage !== undefined : messages !== undefined;
-
-  const [composerFor, setComposerFor] = useState<ComposerConversation | undefined>(() =>
-    shownSettled ? { agentId: id, chat } : undefined,
-  );
-
-  const heldHere = composerFor?.agentId === id && composerFor.chat === chat;
-  const composerStands = heldHere || shownSettled;
-
-  if (composerStands && !heldHere) setComposerFor({ agentId: id, chat });
 
   const barWords =
     shown === undefined ? (transcript?.word?.title ?? brief ?? "") : agentName(shown);
