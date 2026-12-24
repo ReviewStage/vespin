@@ -1077,11 +1077,16 @@ export const providerPayerKinds = /* @__PURE__ */ Effect.fnUntraced(function* (
   const rows = yield* keyRowsOf(userId, workspaceId, read);
   const environment = yield* deploymentEnvironment;
   const ring = environment?.providerKeyEncryptionKeys;
+  const now = yield* Clock.currentTimeMillis;
   const kinds = new Map<ModelProvider, readonly PayerKind[]>();
 
   for (const provider of Object.values(MODEL_PROVIDER)) {
     const plans = keptPlans(userId, provider, ring, rows);
-    const keys = keysOf(provider, rows).filter(keyReachedFrom(KEY_REACH.CLOUD));
+
+    const keys = keysOf(provider, rows)
+      .filter(keyReachedFrom(KEY_REACH.CLOUD))
+      .filter((row) => hasRoom(row, now));
+
     const ordered = [...plans, ...keys].toSorted(byPlace).map(payerKindOf);
     const key = yield* keepsApiKey(userId, provider, rows, environment);
 

@@ -1372,7 +1372,7 @@ it.layer(SUITE)("a limit on an Anthropic account with a gateway key", (it) => {
 
 it.layer(SUITE)("the models offered beside a plan and a key", (it) => {
   it.effect(
-    "are those of whichever the member placed first, as a cloud launch pays, passing over a gateway the cloud cannot reach",
+    "are those of whichever the member placed first, as a cloud launch pays, passing over a spent key and a gateway the cloud cannot reach",
     () =>
       Effect.gen(function* () {
         const { userId, workspaceId, agent } = yield* accountWith(
@@ -1420,6 +1420,15 @@ it.layer(SUITE)("the models offered beside a plan and a key", (it) => {
         expect(yield* placed([plan.id, key.id, onLan])).toEqual(onPlan);
         expect(yield* placed([key.id, plan.id, onLan])).toEqual(onKey);
         expect(yield* placed([onLan, plan.id, key.id])).toEqual(onPlan);
+
+        yield* Effect.flatMap(Database, (db) =>
+          db
+            .update(accountProviderKey)
+            .set({ status: PROVIDER_KEY_STATUS.QUOTA_EXCEEDED })
+            .where(eq(accountProviderKey.id, key.id)),
+        );
+
+        expect(yield* placed([key.id, plan.id, onLan])).toEqual(onPlan);
       }),
   );
 });
