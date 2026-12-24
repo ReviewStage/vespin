@@ -17,6 +17,7 @@ import {
   ORDER,
 } from "@repo/features/live-read";
 import { LIVE_POLL, type SealedLiveQueryWire } from "@repo/features/live-wire";
+import { Viewer } from "@repo/wire";
 import {
   asc,
   type Column,
@@ -40,6 +41,7 @@ import type { HostedRefusal } from "../http/http-effect.js";
 import type { WebServices } from "../runtime.js";
 import type { LiveReadName, LiveTopics, SyncMoved } from "../sync/live-query.js";
 import type { LivePage, LivePageBinding } from "./live-pages.js";
+import { admitted, type LiveScope, lostStatement } from "./live-scope.js";
 
 export const WithheldHealedAt = Context.Reference<number>("@repo/service/WithheldHealedAt", {
   defaultValue: () => 57_000_000,
@@ -240,11 +242,29 @@ interface LiveReadAnswering<Read extends AnyLiveRead> {
 
 export interface LiveReadBinding<Read extends AnyLiveRead, Topics extends LiveTopics = LiveTopics>
   extends LiveReadAnswering<Read> {
+  readonly scope?: undefined;
   readonly reads: readonly SyncTable[];
   topics(params: LiveReadParams<Read>): Topics;
   statements(params: LiveReadParams<Read>, past?: string): PartStatements<Read>;
   readonly cursor?: LiveCursorBinding<Read>;
   readonly delta?: LiveDeltaBinding<Read> | typeof WHOLE_ON_MOVE;
+}
+
+interface ScopedDeltaBinding<Read extends AnyLiveRead>
+  extends Omit<LiveDeltaBinding<Read>, "whole" | "lost" | "statements" | "page"> {
+  statements(params: LiveReadParams<Read>, moved: SyncMoved, reached: SQL): PartStatements<Read>;
+}
+
+export interface ScopedLiveReadBinding<
+  Read extends AnyLiveRead,
+  Topics extends LiveTopics = LiveTopics,
+> extends Omit<
+    LiveReadBinding<Read, Topics>,
+    "scope" | "admit" | "admitTopics" | "statements" | "delta"
+  > {
+  readonly scope: { readonly of: LiveScope; readonly id: keyof Read["params"] & string };
+  statements(params: LiveReadParams<Read>, reached: SQL, past?: string): PartStatements<Read>;
+  readonly delta?: ScopedDeltaBinding<Read> | typeof WHOLE_ON_MOVE;
 }
 
 interface BoundDelta<Read extends AnyLiveRead> {
@@ -340,10 +360,65 @@ function ownParts<Read extends AnyLiveRead>(
   return parts;
 }
 
+function viewerParam<Read extends AnyLiveRead>(read: Read): keyof Read["params"] & string {
+  const named = EffectRecord.keys(read.params).find((key) => read.params[key] === LIVE_PARAM.USER);
+
+  if (named === undefined)
+    throw new Error(`the live read ${read.name} is scoped to a viewer it names no param of`);
+
+  return named;
+}
+
+function scopedBinding<Read extends AnyLiveRead, Topics extends LiveTopics>(
+  read: Read,
+  { scope, statements, delta, reads, ...binding }: ScopedLiveReadBinding<Read, Topics>,
+): LiveReadBinding<Read, Topics> {
+  const { of, id } = scope;
+  const user = viewerParam(read);
+
+  const reached = (params: LiveReadParams<Read>) =>
+    of.reached(Viewer.cases.Member.make({ userId: params[user] }), params[id]);
+
+  const derived: LiveReadBinding<Read, Topics> = {
+    ...binding,
+    reads: [...new Set([...of.rows, ...reads, ...of.admission])],
+    admit: (params) => admitted(reached(params)),
+    statements: (params, past) => statements(params, reached(params), past),
+  };
+
+  if (delta === undefined) return derived;
+
+  if ("wholeOnMove" in delta) return { ...derived, delta };
+
+  return {
+    ...derived,
+    delta: {
+      ...delta,
+      whole: of.admission,
+      lost: (params, moved) =>
+        of.mayLose(params[id], moved) ? lostStatement(params[id], reached(params)) : undefined,
+      statements: (params, moved) => delta.statements(params, moved, reached(params)),
+    },
+  };
+}
+
 export function bindLiveRead<
   Read extends AnyLiveRead & { readonly name: LiveReadName },
   Topics extends LiveTopics,
->(read: Read, binding: LiveReadBinding<Read, Topics>): BoundLiveRead<Read, Topics> {
+>(read: Read, binding: ScopedLiveReadBinding<Read, Topics>): BoundLiveRead<Read, Topics>;
+export function bindLiveRead<
+  Read extends AnyLiveRead & { readonly name: LiveReadName },
+  Topics extends LiveTopics,
+>(read: Read, binding: LiveReadBinding<Read, Topics>): BoundLiveRead<Read, Topics>;
+export function bindLiveRead<
+  Read extends AnyLiveRead & { readonly name: LiveReadName },
+  Topics extends LiveTopics,
+>(
+  read: Read,
+  declared: LiveReadBinding<Read, Topics> | ScopedLiveReadBinding<Read, Topics>,
+): BoundLiveRead<Read, Topics> {
+  const binding = declared.scope === undefined ? declared : scopedBinding(read, declared);
+
   if (binding.reads.length === 0) throw new Error(`the live read ${read.name} reads no table`);
   const cursor = binding.cursor !== undefined && binding.cursor.parts.length > 0;
 
@@ -353,7 +428,7 @@ export function bindLiveRead<
   if ((binding.delta !== undefined) !== (read.mode === LIVE_MODE.DELTA))
     throw new Error(`the live read ${read.name} answers deltas only in delta mode`);
 
-  const { delta, statements, ...answering } = binding;
+  const { delta, statements, scope: _scope, ...answering } = binding;
   const narrowed = delta === undefined || "wholeOnMove" in delta ? undefined : delta;
 
   const unlogged = binding.reads.find(
