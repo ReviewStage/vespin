@@ -1067,9 +1067,9 @@
   }
 
   .ui-landing-orbit {
-    --ui-landing-orbit-body: 64px;
-    --ui-landing-orbit-mark: 28px;
-    --ui-landing-orbit-hub: 104px;
+    --ui-landing-orbit-body: 14cqi;
+    --ui-landing-orbit-mark: 6.25cqi;
+    --ui-landing-orbit-hub: 22cqi;
     display: flex;
     justify-content: center;
   }
@@ -1078,6 +1078,7 @@
     position: relative;
     width: min(100%, 480px);
     aspect-ratio: 1;
+    container-type: inline-size;
   }
 
   .ui-landing-orbit-dial {
@@ -1481,12 +1482,6 @@
 
     .ui-landing-more-tile {
       padding: 20px 0 22px;
-    }
-
-    .ui-landing-orbit {
-      --ui-landing-orbit-body: 48px;
-      --ui-landing-orbit-mark: 22px;
-      --ui-landing-orbit-hub: 76px;
     }
 
     .ui-landing-card[data-aside="true"] {

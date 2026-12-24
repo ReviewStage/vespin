@@ -15,7 +15,7 @@ export function OrbitScene(): React.JSX.Element {
     <div
       className="ui-landing-scene ui-landing-orbit"
       role="img"
-      aria-label={`The marks of Claude, OpenAI, Gemini, and Cursor in orbit around ${PRODUCT_NAME}'s`}
+      aria-label={`The marks of Claude, OpenAI, Gemini, and Cursor in orbit around ${PRODUCT_NAME}'s mark`}
     >
       <div className="ui-landing-orbit-system" inert>
         <svg className="ui-landing-orbit-dial" viewBox="0 0 100 100" aria-hidden="true">
