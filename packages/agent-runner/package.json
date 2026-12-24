@@ -10,6 +10,7 @@
     "./checkout-diff": "./src/checkout-diff.js",
     "./pins": "./src/pins.js",
     "./protocol": "./src/protocol.js",
+    "./release-packaging": "./src/release-packaging.js",
     "./secret-scrub": "./src/secret-scrub.js"
   },
   "types": "./src/protocol.ts",
