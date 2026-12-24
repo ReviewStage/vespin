@@ -37,8 +37,6 @@
     box-shadow: var(--ui-shadow-pill);
   }
 
-  /* While the pill glides, ::before is its body, cut short of the moving end,
-     and ::after is that end, so the hairline stays whole at every width. */
   .ui-working-label[data-look="pill"]::before {
     inset-inline-end: calc(-1 * var(--ui-working-label-shed, 0px));
   }
