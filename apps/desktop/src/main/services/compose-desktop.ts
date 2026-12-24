@@ -1,3 +1,4 @@
+import { signedInAccountId } from "@repo/credentials/snapshot";
 import { CLI_RELEASE } from "@repo/features/cli-release";
 import { workingAgentCount } from "@repo/features/tasks-view";
 import { AgentNoticeDoors, type AgentNotices } from "@repo/host/agent-notices";
@@ -37,11 +38,12 @@ import { effectServiceLayer, serviceLayer } from "@repo/host/service-layer";
 import type { ColorCode } from "@repo/host/task-code-remote";
 import { APP_SETTING_SCHEMA, HOST_CAPABILITY } from "@repo/settings";
 import type { NotificationsStatus } from "@repo/settings/settings-controls";
-import { Context, Effect, Layer, SubscriptionRef } from "effect";
+import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { app, BrowserWindow, net, systemPreferences, type WebContents } from "electron";
 import { registerDesktopIpc } from "../ipc/register-desktop-ipc";
 import { moveToApplications } from "../move-to-applications";
 import { takeQuietRelaunch } from "../quiet-relaunch";
+import { keepRollouts } from "../rollouts";
 import { createElectronUpdaterEngine } from "../update-installer";
 import { advertiseHandoff, type Handoff, handoff } from "../window/handoff";
 import { type MenuOffers, menuOffers } from "../window/menu-offers";
@@ -297,6 +299,13 @@ export function composeDesktop(
           regained: operator.host.tasksRegained(),
           report: config.report,
         });
+        yield* Effect.forkScoped(
+          keepRollouts(
+            config,
+            Stream.map(state.changes, ({ account }) => signedInAccountId(account)),
+            host.readRollouts,
+          ),
+        );
       }
 
       const updates = yield* createUpdateServiceHost({
