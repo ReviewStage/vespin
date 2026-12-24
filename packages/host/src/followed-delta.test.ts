@@ -33,6 +33,7 @@ it.effect.each([
 
       const following = yield* Effect.forkChild(
         followedDelta({
+          drawnIn: () => undefined,
           cursor: {
             get: () => kept,
             set: (sync) => {
@@ -59,4 +60,44 @@ it.effect.each([
 
       expect(asks).toEqual(expected);
     }),
+);
+
+it.effect("a follow whose list is replaced asks whole again and draws into the new one", () =>
+  Effect.gen(function* () {
+    const asks: string[] = [];
+    const taken: string[] = [];
+    let kept: string | undefined = "7";
+    let list = "old";
+
+    const following = yield* Effect.forkChild(
+      followedDelta({
+        drawnIn: () => list,
+        cursor: {
+          get: () => kept,
+          set: (sync) => {
+            kept = sync;
+          },
+          drop: () => {
+            kept = undefined;
+          },
+        },
+        ask: (sync) =>
+          Effect.suspend(() => {
+            asks.push(sync);
+
+            if (asks.length === 2) list = "new";
+
+            return asks.length > 3 ? Effect.never : Effect.succeed(sealed(String(7 + asks.length)));
+          }),
+        rows: WORKSPACE_MEMBERS_READ.rows,
+        take: (_rows, _standing, into) => Effect.sync(() => taken.push(into) > 0),
+      }),
+    );
+
+    yield* Effect.repeat(TestClock.adjust("10 seconds"), { times: 3 });
+    yield* Fiber.interrupt(following);
+
+    expect(asks).toEqual(["7", "8", "", "10"]);
+    expect(taken).toEqual(["old", "new"]);
+  }),
 );

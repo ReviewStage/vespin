@@ -19,38 +19,58 @@ export interface DeltaCursor {
   readonly drop: () => void;
 }
 
-interface FollowedDelta<Part extends string, Rows> {
+interface FollowedDelta<Part extends string, Rows, Drawn> {
+  readonly drawnIn: () => Drawn;
   readonly cursor: DeltaCursor;
   readonly ask: (
     sync: string,
     page: string | undefined,
+    drawn: Drawn,
   ) => Effect.Effect<SealedRead<Part> | { readonly failure: string }>;
   readonly rows: Schema.Decoder<Rows> | SlicedLiveRows<Rows>;
-  readonly take: (rows: Rows, standing: SyncStanding | undefined) => Effect.Effect<boolean>;
+  readonly take: (
+    rows: Rows,
+    standing: SyncStanding | undefined,
+    drawn: Drawn,
+  ) => Effect.Effect<boolean>;
   readonly unanswered?: () => void;
 }
 
-export function followedDelta<Part extends string, Rows>({
+export function followedDelta<Part extends string, Rows, Drawn>({
+  drawnIn,
   cursor,
   ask,
   rows,
   take,
   unanswered,
-}: FollowedDelta<Part, Rows>): Effect.Effect<void> {
+}: FollowedDelta<Part, Rows, Drawn>): Effect.Effect<void> {
+  let drawn = drawnIn();
+
   const asked = (sync: string, page?: string): Effect.Effect<SealedRead<Part> | LiveFailure> =>
-    Effect.suspend(() =>
-      Effect.map(cursor.get() === undefined ? ask(WHOLE, undefined) : ask(sync, page), (sealed) => {
+    Effect.suspend(() => {
+      const now = drawnIn();
+
+      if (now !== drawn) cursor.drop();
+      drawn = now;
+
+      const answer = cursor.get() === undefined ? ask(WHOLE, undefined, now) : ask(sync, page, now);
+
+      return Effect.map(answer, (sealed) => {
         if (!("failure" in sealed)) return sealed;
         cursor.drop();
 
         return { failure: sealed.failure, gone: sealed.failure === LIVE_SIGNED_OUT.failure };
-      }),
-    );
+      });
+    });
 
   const taken = (carried: Rows, standing: SyncStanding | undefined) =>
-    Effect.map(take(carried, standing), (resumes) => {
-      if (!resumes) cursor.drop();
-      else if (standing !== undefined && standing.next !== "") cursor.set(standing.next);
+    Effect.suspend(() => {
+      if (drawnIn() !== drawn) return Effect.void;
+
+      return Effect.map(take(carried, standing, drawn), (resumes) => {
+        if (!resumes) cursor.drop();
+        else if (standing !== undefined && standing.next !== "") cursor.set(standing.next);
+      });
     });
 
   const attempt = Effect.gen(function* () {

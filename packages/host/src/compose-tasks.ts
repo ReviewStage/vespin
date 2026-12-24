@@ -1942,12 +1942,14 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     taskId: string,
     cursors: Map<string, string>,
     holdOf: (holds: ColdHolds, collections: TaskListCollections) => ColdHold,
-    collections: TaskListCollections,
     userId: string,
   ): Effect.Effect<void> => {
-    const take = (carried: TaskListLiveRows, standing: SyncStanding | undefined) =>
+    const take = (
+      carried: TaskListLiveRows,
+      standing: SyncStanding | undefined,
+      collections: TaskListCollections,
+    ) =>
       Effect.gen(function* () {
-        if (taskList.collections !== collections) return false;
         const hold = holdOf(taskList.holds, collections);
         const delta = standing?.past !== undefined && standing.carried === undefined;
         const rows = newestOf(carried, syncIdOf(standing));
@@ -1963,6 +1965,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       });
 
     return followedDelta({
+      drawnIn: () => taskList.collections,
       cursor: mapCursor(cursors, taskId),
       ask: (sync, page) =>
         served(client.liveRead(read, { id: taskId, userId, ...pagedSyncParams(sync, page) }, {})),
@@ -1992,7 +1995,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           taskId,
           rowsCursors,
           (holds, now) => heldIn(holds.rows, taskId, now),
-          collections,
           userId,
         ),
       );
@@ -2003,7 +2005,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const followTask = (taskId: string): Effect.Effect<void> =>
     Effect.suspend(() => {
       const userId = dependencies.accountId();
-      const { collections } = taskList;
 
       if (!syncsTasks()) return Effect.void;
 
@@ -2020,7 +2021,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           taskId,
           relationsCursors,
           (holds, now) => heldIn(holds.relations, taskId, now),
-          collections,
           userId,
         ),
       );
@@ -2066,10 +2066,13 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     });
 
   const personTaken =
-    (key: PersonPageKey, answers: HeldAnswers<AppPersonPage>, collections: TaskListCollections) =>
-    (carried: PersonPageRows, standing: SyncStanding | undefined) =>
+    (key: PersonPageKey, answers: HeldAnswers<AppPersonPage>) =>
+    (
+      carried: PersonPageRows,
+      standing: SyncStanding | undefined,
+      collections: TaskListCollections,
+    ) =>
       Effect.gen(function* () {
-        if (taskList.collections !== collections) return false;
         const hold = personHeld(taskList.holds, key, collections);
         const delta = standing?.past !== undefined && standing.carried === undefined;
         const counted = carried.counts[0];
@@ -2109,6 +2112,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       if (answers.rows() === undefined || answers.kept()) MutableHashMap.remove(personCursors, key);
 
       return followedDelta({
+        drawnIn: () => taskList.collections,
         cursor: {
           get: () => Option.getOrUndefined(MutableHashMap.get(personCursors, key)),
           set: (sync) => MutableHashMap.set(personCursors, key, sync),
@@ -2128,7 +2132,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
             ),
           ),
         rows: PERSON_PAGE_ROWS,
-        take: personTaken(key, answers, taskList.collections),
+        take: personTaken(key, answers),
         unanswered: answers.unanswered,
       });
     });
@@ -2290,16 +2294,13 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     });
 
   const settledTaken =
+    (workspaceId: string, answers: HeldAnswers<AppSettledRun>, userId: string) =>
     (
-      workspaceId: string,
-      answers: HeldAnswers<AppSettledRun>,
+      carried: TaskListLiveRows,
+      standing: SyncStanding | undefined,
       collections: TaskListCollections,
-      userId: string,
     ) =>
-    (carried: TaskListLiveRows, standing: SyncStanding | undefined) =>
       Effect.gen(function* () {
-        if (taskList.collections !== collections) return false;
-
         const delta =
           standing?.past !== undefined &&
           standing.carried === undefined &&
@@ -2335,7 +2336,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   ): Effect.Effect<void> =>
     Effect.suspend(() => {
       const userId = dependencies.accountId();
-      const { collections } = taskList;
 
       if (!readableOutside() || userId === undefined) {
         settledWaiting.add(workspaceId);
@@ -2348,10 +2348,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       }
 
       return followedDelta({
+        drawnIn: () => taskList.collections,
         cursor: mapCursor(settledCursors, workspaceId),
-        ask: (sync, page) => settledAsked(workspaceId, answers, collections, userId, sync, page),
+        ask: (sync, page, collections) =>
+          settledAsked(workspaceId, answers, collections, userId, sync, page),
         rows: TASK_SET_ROWS,
-        take: settledTaken(workspaceId, answers, collections, userId),
+        take: settledTaken(workspaceId, answers, userId),
         unanswered: answers.unanswered,
       });
     });
