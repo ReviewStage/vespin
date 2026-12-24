@@ -65,7 +65,8 @@ import { HostedViews } from "./hosted-views.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 import type { RowDrop } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
-import { LineCounts, lineCountsHeard } from "./line-counts.js";
+import { LineCounts } from "./line-counts.js";
+import { lineCountsHeard } from "./line-counts-model.js";
 import {
   FoldChevron,
   type FoldWords,

@@ -198,12 +198,6 @@ export const MESSAGE_FOOT = {
   FACE_GAP: SPACE.S1,
 } as const;
 
-export const LINK_CARD_SIZE = {
-  TILE: SPACE.S10,
-  TILE_RADIUS: RADIUS.S,
-  GLYPH: MARK_SIZE.LEAD,
-} as const;
-
 export const COMPOSER_SIZE = {
   ROUND_MARGIN: 6,
 } as const;
