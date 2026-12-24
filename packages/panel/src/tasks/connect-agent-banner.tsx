@@ -43,7 +43,26 @@ function unpaidTitle(provider: ModelProvider, look: NoticeLook): string {
     : `Connect ${harness} to run this model`;
 }
 
-export interface ConnectAgent {
+export function offeredProviders(
+  models: readonly CatalogModel[],
+  unpaid: ConnectFailure,
+): readonly ModelProvider[] {
+  return models.some((model) => model.credentialMissing !== true)
+    ? [unpaid.provider]
+    : [...MODEL_PROVIDERS.filter((provider) => provider !== unpaid.provider), unpaid.provider];
+}
+
+export function useConnectProvider(): (
+  unpaid: ConnectFailure,
+  provider: ModelProvider | undefined,
+) => void {
+  const remedy = useRepositoryRemedy();
+
+  return (unpaid, provider) =>
+    remedy({ reason: FAILURE_REASON.CONNECT_AGENTS, text: unpaid.text, provider })?.();
+}
+
+interface ConnectAgent {
   readonly title: string;
   readonly line: string | undefined;
   readonly offered: readonly ModelProvider[];
@@ -53,21 +72,17 @@ export interface ConnectAgent {
 
 export const CONNECT_AN_AGENT = "Connect an agent";
 
-export function useConnectAgent(
+function useConnectAgent(
   models: readonly CatalogModel[],
   unpaid: ConnectFailure,
   look: NoticeLook = NOTICE_LOOK.INSET,
 ): ConnectAgent {
   const copy = CONNECT_AGENT_COPY[look];
-  const remedy = useRepositoryRemedy();
+  const connectProvider = useConnectProvider();
   const anyPaid = models.some((model) => model.credentialMissing !== true);
 
-  const offered = anyPaid
-    ? [unpaid.provider]
-    : [...MODEL_PROVIDERS.filter((provider) => provider !== unpaid.provider), unpaid.provider];
-
-  const connect = (provider: ModelProvider | undefined) =>
-    remedy({ reason: FAILURE_REASON.CONNECT_AGENTS, text: unpaid.text, provider })?.();
+  const offered = offeredProviders(models, unpaid);
+  const connect = (provider: ModelProvider | undefined) => connectProvider(unpaid, provider);
 
   const actions = (size: ButtonSize) =>
     offered.map((provider) => (

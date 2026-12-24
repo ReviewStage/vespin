@@ -54,7 +54,7 @@ test("on a phone the Chief of Staff's asks show their whole title and drop the d
   }
 });
 
-test("a setup step draws its check when it finishes in front of the member, never when the card opens on it done", () => {
+test("a setup step that finishes counts, keeps the focused row, and takes no further press", () => {
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   const setup = { ...START, shown: CHIEF_START_SHOWN.CHECKLIST };
@@ -64,20 +64,23 @@ test("a setup step draws its check when it finishes in front of the member, neve
       root.render(createElement(ChiefStartCard, { agentId: "chief", taskId: null, start })),
     );
 
-  const arrived = () =>
-    [...container.querySelectorAll('.ui-glyph-slot[data-arrival="check"]')].map(
-      (glyph) => glyph.closest("li")?.textContent,
+  const row = () =>
+    [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes(CHIEF_START.FIRST_TASK),
     );
 
   const counted = () =>
     container.querySelector('[role="progressbar"]')?.getAttribute("aria-valuetext");
 
   draw(setup);
-  expect(arrived()).toEqual([]);
   expect(counted()).toBe("2 of 3 done");
+  expect(row()?.getAttribute("aria-disabled")).toBe("false");
+  row()?.focus();
 
   draw({ ...setup, written: true });
-  expect(arrived()).toEqual([`Done: ${CHIEF_START.FIRST_TASK}`]);
   expect(counted()).toBe("3 of 3 done");
+  expect(row()?.textContent).toBe(`Done: ${CHIEF_START.FIRST_TASK}`);
+  expect(row()?.getAttribute("aria-disabled")).toBe("true");
+  expect(document.activeElement).toBe(row());
   act(() => root.unmount());
 });

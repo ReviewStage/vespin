@@ -386,6 +386,10 @@ export * from "./components/progress/progress.js";
 
 export * from "./components/progress-ring/progress-ring.js";
 
+export * from "./components/progress-tracker/progress-tracker.js";
+
+export * from "./components/progress-tracker/struck-words.js";
+
 export * from "./components/prose/prose.js";
 
 export * from "./components/provider-button/provider-button.js";
@@ -497,10 +501,6 @@ export * from "./components/split-bar/split-bar.js";
 export * from "./components/split-button/split-button.js";
 
 export * from "./components/status-dot/status-dot.js";
-
-export * from "./components/step-checklist/step-checklist.js";
-
-export * from "./components/step-checklist/struck-words.js";
 
 export * from "./components/stepped-back/stepped-back.js";
 

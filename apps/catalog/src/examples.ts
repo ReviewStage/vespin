@@ -130,6 +130,7 @@ import { PORTAL_FENCE_EXAMPLE } from "./examples/portal-fence";
 import { PRESS_SHORTCUTS_EXAMPLE } from "./examples/press-shortcuts";
 import { PROGRESS_EXAMPLE } from "./examples/progress";
 import { PROGRESS_RINGS_EXAMPLE } from "./examples/progress-rings";
+import { PROGRESS_TRACKER_EXAMPLE } from "./examples/progress-tracker";
 import { PROSE_EXAMPLE } from "./examples/prose";
 import { PROVIDER_BUTTONS_EXAMPLE } from "./examples/provider-buttons";
 import { PUBLIC_PAGE_EXAMPLE } from "./examples/public-page";
@@ -169,7 +170,6 @@ import { SOCIAL_SIGN_IN_EXAMPLE } from "./examples/social-sign-in";
 import { SPINNERS_EXAMPLE } from "./examples/spinners";
 import { SPLIT_BARS_EXAMPLE } from "./examples/split-bars";
 import { SPLIT_BUTTONS_EXAMPLE } from "./examples/split-buttons";
-import { STEP_CHECKLIST_EXAMPLE } from "./examples/step-checklist";
 import { STEPS_EXAMPLE } from "./examples/steps";
 import { SUGGESTION_CARDS_EXAMPLE } from "./examples/suggestion-cards";
 import { SWATCHES_EXAMPLE } from "./examples/swatches";
@@ -342,7 +342,7 @@ export const EXAMPLES: readonly Example[] = [
   PROSE_EXAMPLE,
   PROVIDER_BUTTONS_EXAMPLE,
   ROLLING_NUMBER_EXAMPLE,
-  STEP_CHECKLIST_EXAMPLE,
+  PROGRESS_TRACKER_EXAMPLE,
   PUBLIC_PAGE_EXAMPLE,
   LANDING_EXAMPLE,
   SCROLL_AREA_EXAMPLE,

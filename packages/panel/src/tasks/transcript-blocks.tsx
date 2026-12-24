@@ -1887,7 +1887,7 @@ export function CallReactions({
 }
 
 const TODO_LOOK = {
-  [AGENT_TODO_STATUS.PENDING]: { Icon: StepOpenIcon, ink: GLYPH_INK.SOFT, label: "Pending" },
+  [AGENT_TODO_STATUS.PENDING]: { Icon: StepOpenIcon, ink: GLYPH_INK.MUTED, label: "Pending" },
   [AGENT_TODO_STATUS.IN_PROGRESS]: {
     Icon: CircleDotDashedIcon,
     ink: GLYPH_INK.TEXT,

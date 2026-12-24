@@ -1,0 +1,59 @@
+:root {
+  --ui-progress-card: light-dark(#ffffff, #232326);
+  --ui-progress-line: light-dark(#e5e5e5, rgba(255, 255, 255, 0.08));
+  --ui-progress-ink: light-dark(#171717, #ededed);
+  --ui-progress-muted: light-dark(#a3a3a3, #8f8f8f);
+  --ui-progress-ring: light-dark(#8f8f8f, #6b6b70);
+  --ui-progress-focus: light-dark(rgba(0, 96, 226, 0.7), rgba(77, 141, 255, 0.8));
+  --ui-progress-track: light-dark(#f0f0f0, rgba(255, 255, 255, 0.1));
+  --ui-progress-hover: light-dark(#f7f7f7, #2a2a2d);
+  --ui-progress-tick: light-dark(#ffffff, #121213);
+  --ui-progress-shine: light-dark(rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.7));
+  --ui-progress-shadow:
+    0 1px 2px light-dark(rgba(0, 0, 0, 0.03), rgba(0, 0, 0, 0.4)),
+    0 8px 24px light-dark(rgba(0, 0, 0, 0.035), rgba(0, 0, 0, 0.35));
+  --ui-progress-radius: 20px;
+  --ui-progress-title-size: 16px;
+  --ui-progress-count-size: 14px;
+  --ui-progress-label-size: 15px;
+  --ui-progress-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-progress-ease-in: ease-in;
+  --ui-progress-ease-out: ease-out;
+  --ui-progress-untick-duration: 120ms;
+  --ui-progress-hover-duration: 160ms;
+  --ui-progress-tick-delay: 160ms;
+  --ui-progress-row-delay: 180ms;
+  --ui-progress-row-step: 90ms;
+  --ui-progress-ring-duration: 220ms;
+  --ui-progress-strike-delay: 220ms;
+  --ui-progress-fade-duration: 300ms;
+  --ui-progress-unstrike-duration: 380ms;
+  --ui-progress-tick-duration: 420ms;
+  --ui-progress-enter-duration: 520ms;
+  --ui-progress-pop-duration: 560ms;
+  --ui-progress-strike-duration: 620ms;
+  --ui-progress-row-duration: 640ms;
+  --ui-progress-fill-duration: 1100ms;
+  --ui-progress-shine-duration: 1400ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ui-progress-untick-duration: 1ms;
+    --ui-progress-hover-duration: 1ms;
+    --ui-progress-tick-delay: 0ms;
+    --ui-progress-row-delay: 0ms;
+    --ui-progress-row-step: 0ms;
+    --ui-progress-ring-duration: 1ms;
+    --ui-progress-strike-delay: 0ms;
+    --ui-progress-fade-duration: 1ms;
+    --ui-progress-unstrike-duration: 1ms;
+    --ui-progress-tick-duration: 1ms;
+    --ui-progress-enter-duration: 1ms;
+    --ui-progress-pop-duration: 1ms;
+    --ui-progress-strike-duration: 1ms;
+    --ui-progress-row-duration: 1ms;
+    --ui-progress-fill-duration: 1ms;
+    --ui-progress-shine-duration: 1ms;
+  }
+}

@@ -31,7 +31,7 @@ function ArrivingStep(): React.JSX.Element {
       <span className="catalog-glyph-line">
         <GlyphSlot
           key={String(done)}
-          ink={done ? GLYPH_INK.TEXT : GLYPH_INK.SOFT}
+          ink={done ? GLYPH_INK.TEXT : GLYPH_INK.MUTED}
           label={done ? "Done" : "Open"}
           arrival={moved ? (done ? GLYPH_ARRIVAL.CHECK : GLYPH_ARRIVAL.STEP) : undefined}
         >

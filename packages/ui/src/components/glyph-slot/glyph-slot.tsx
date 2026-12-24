@@ -3,7 +3,6 @@ import { ICON_SIZE, type IconSize } from "../../icons/icon-size.js";
 
 export const GLYPH_INK = {
   MUTED: "muted",
-  SOFT: "soft",
   TEXT: "text",
   INHERIT: "inherit",
   VOICE: "voice",
@@ -23,7 +22,6 @@ export type GlyphArrival = (typeof GLYPH_ARRIVAL)[keyof typeof GLYPH_ARRIVAL];
 const LAST_MOTIONS: ReadonlySet<string> = new Set([
   "ui-glyph-slot-step",
   "ui-check-draw",
-  "ui-step-shine",
   "ui-words-strike",
 ]);
 
@@ -51,7 +49,6 @@ const SEAT_CLASS = {
 
 const INK_CLASS = {
   [GLYPH_INK.MUTED]: "text-muted-foreground",
-  [GLYPH_INK.SOFT]: "text-soft-foreground",
   [GLYPH_INK.TEXT]: "text-foreground",
   [GLYPH_INK.INHERIT]: "",
   [GLYPH_INK.VOICE]: "text-working",

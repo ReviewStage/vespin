@@ -12,7 +12,7 @@ export function StruckWords({
 }): React.JSX.Element {
   return (
     <span
-      className={`ui-struck-words transition-[color] duration-(--ui-duration-pane) ease-motion-exit${struck ? " text-muted-foreground" : ""}`}
+      className="ui-struck-words"
       data-struck={struck ? "true" : undefined}
       {...arrivalProps(struck && arrived ? GLYPH_ARRIVAL.CHECK : undefined)}
     >

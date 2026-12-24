@@ -10,11 +10,10 @@ import {
   ListRow,
   MARK_PROVIDER,
   NoticeCard,
+  type ProgressStep,
+  ProgressTracker,
   ProviderMark,
   STATUS_TONE,
-  StepChecklist,
-  StepRow,
-  useChanged,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -38,7 +37,7 @@ import {
   chiefStartShown,
   firstTaskAsk,
 } from "./chief-welcome-model.js";
-import { NOTICE_LOOK, useConnectAgent } from "./connect-agent-banner.js";
+import { offeredProviders, useConnectProvider } from "./connect-agent-banner.js";
 import {
   type RepositoryMend,
   RepositoryMendDetail,
@@ -169,25 +168,6 @@ function Asks({
   );
 }
 
-function AgentStep({
-  models,
-  unpaid,
-}: {
-  models: readonly CatalogModel[];
-  unpaid: ConnectFailure;
-}): React.JSX.Element {
-  const connect = useConnectAgent(models, unpaid, NOTICE_LOOK.CHAT);
-
-  return (
-    <StepRow
-      icon={STEP_ICON.AGENT}
-      title={CHIEF_START.AGENT}
-      description={connect.line}
-      onPress={() => connect.connect(connect.offered.length === 1 ? connect.offered[0] : undefined)}
-    />
-  );
-}
-
 function Checklist({
   start,
   fill,
@@ -196,53 +176,48 @@ function Checklist({
   fill: (words: string) => void;
 }): React.JSX.Element {
   const { unpaid, models, mend, repositoryLeft, written } = start;
-  const first = firstTaskAsk(start.repositories);
-  const agentDone = unpaid === undefined || models === undefined;
+  const connectProvider = useConnectProvider();
   const githubDone = repositoryLeft === false;
-  const agentArrived = useChanged(agentDone);
-  const githubArrived = useChanged(mend === undefined);
-  const writtenArrived = useChanged(written);
-  const steps = [agentDone, githubDone, written];
 
-  return (
-    <StepChecklist
-      title={CHIEF_START.SETUP_TITLE}
-      done={steps.filter(Boolean).length}
-      total={steps.length}
-    >
-      {agentDone ? (
-        <StepRow icon={STEP_ICON.AGENT} title={CHIEF_START.AGENT} done arrived={agentArrived} />
-      ) : (
-        <AgentStep models={models} unpaid={unpaid} />
-      )}
-      {githubDone ? (
-        <StepRow icon={STEP_ICON.GITHUB} title={CHIEF_START.GITHUB} done arrived={githubArrived} />
-      ) : mend === undefined ? null : (
-        <StepRow
-          icon={STEP_ICON.GITHUB}
-          title={mend.state.label}
-          description={<RepositoryMendDetail mend={mend} />}
-          descriptionWraps
-          onPress={mend.open}
-        />
-      )}
-      {written ? (
-        <StepRow
-          icon={STEP_ICON.FIRST_TASK}
-          title={CHIEF_START.FIRST_TASK}
-          done
-          arrived={writtenArrived}
-        />
-      ) : (
-        <StepRow
-          icon={STEP_ICON.FIRST_TASK}
-          title={CHIEF_START.FIRST_TASK}
-          description={<AskTitle ask={first} />}
-          onPress={() => fill(first.words)}
-        />
-      )}
-    </StepChecklist>
-  );
+  const connectAgent =
+    unpaid === undefined || models === undefined
+      ? undefined
+      : () => {
+          const offered = offeredProviders(models, unpaid);
+          connectProvider(unpaid, offered.length === 1 ? offered[0] : undefined);
+        };
+
+  const steps: readonly ProgressStep[] = [
+    {
+      id: "agent",
+      label: CHIEF_START.AGENT,
+      icon: STEP_ICON.AGENT,
+      done: connectAgent === undefined,
+      onPress: connectAgent,
+    },
+    ...(githubDone || mend !== undefined
+      ? [
+          {
+            id: "github",
+            label: githubDone || mend === undefined ? CHIEF_START.GITHUB : mend.state.label,
+            icon: STEP_ICON.GITHUB,
+            done: githubDone,
+            detail:
+              mend === undefined || mend.manages ? undefined : <RepositoryMendDetail mend={mend} />,
+            onPress: mend?.open,
+          },
+        ]
+      : []),
+    {
+      id: "first-task",
+      label: CHIEF_START.FIRST_TASK,
+      icon: STEP_ICON.FIRST_TASK,
+      done: written,
+      onPress: () => fill(firstTaskAsk(start.repositories).words),
+    },
+  ];
+
+  return <ProgressTracker title={CHIEF_START.SETUP_TITLE} steps={steps} />;
 }
 
 export function ChiefStartCard({

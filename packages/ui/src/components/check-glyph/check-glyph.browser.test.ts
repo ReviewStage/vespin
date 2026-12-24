@@ -6,8 +6,8 @@ import { beforeAll, expect, test } from "vitest";
 import { CheckGlyph } from "./check-glyph.js";
 
 const SHEETS = [
-  new URL("../../tokens/motion-tokens.css", import.meta.url),
-  new URL("../glyph-slot/glyph-slot.css", import.meta.url),
+  new URL("../../tokens/progress-tracker.css", import.meta.url),
+  new URL("../progress-tracker/progress-tracker.css", import.meta.url),
 ];
 
 beforeAll(async () => {
