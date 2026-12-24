@@ -101,3 +101,37 @@ it.effect("a follow whose list is replaced asks whole again and draws into the n
     expect(taken).toEqual(["old", "new"]);
   }),
 );
+
+it.effect("a cursor its take read afresh is not set back to the answer's", () =>
+  Effect.gen(function* () {
+    let kept: string | undefined = "7";
+
+    const following = yield* Effect.forkChild(
+      followedDelta({
+        drawnIn: () => undefined,
+        cursor: {
+          get: () => kept,
+          set: (sync) => {
+            kept = sync;
+          },
+          drop: () => {
+            kept = undefined;
+          },
+        },
+        ask: (sync) => (sync === "7" ? Effect.succeed(sealed("8", "7")) : Effect.never),
+        rows: WORKSPACE_MEMBERS_READ.rows,
+        take: () =>
+          Effect.sync(() => {
+            kept = "9";
+
+            return true;
+          }),
+      }),
+    );
+
+    yield* Effect.repeat(TestClock.adjust("10 seconds"), { times: 3 });
+    yield* Fiber.interrupt(following);
+
+    expect(kept).toEqual("9");
+  }),
+);

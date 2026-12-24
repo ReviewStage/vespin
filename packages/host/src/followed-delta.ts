@@ -65,10 +65,13 @@ export function followedDelta<Part extends string, Rows, Drawn>({
   const taken = (carried: Rows, standing: SyncStanding | undefined) =>
     Effect.suspend(() => {
       if (drawnIn() !== drawn) return Effect.void;
+      const stood = cursor.get();
 
       return Effect.map(take(carried, standing, drawn), (resumes) => {
         if (!resumes) cursor.drop();
-        else if (standing !== undefined && standing.next !== "") cursor.set(standing.next);
+        else if (standing !== undefined && standing.next !== "" && cursor.get() === stood) {
+          cursor.set(standing.next);
+        }
       });
     });
 
