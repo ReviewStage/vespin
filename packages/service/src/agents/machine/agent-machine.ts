@@ -339,7 +339,7 @@ export const PHONE_COPY = {
   AUDIO: "audio",
 } as const;
 
-export type PhoneCopyKind = (typeof PHONE_COPY)[keyof typeof PHONE_COPY];
+type PhoneCopyKind = (typeof PHONE_COPY)[keyof typeof PHONE_COPY];
 
 export interface SelfUpload {
   readonly probe: (
