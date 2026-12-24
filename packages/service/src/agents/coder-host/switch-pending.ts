@@ -3,7 +3,7 @@ import type { Agent } from "@repo/database/models/agent-store";
 import type { LatestTurn } from "@repo/database/models/message-reads";
 import { CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import { modelChoiceSchema } from "@repo/features/models-wire";
-import type { WireValue } from "@repo/wire";
+import { TURN_STATUS, type WireValue } from "@repo/wire";
 import { Option, Schema } from "effect";
 
 const HarnessSchema = Schema.Literals(Object.values(RUNNER_HARNESS));
@@ -23,12 +23,12 @@ export function pendingSwitchOf(value: WireValue | null | undefined): Option.Opt
 }
 
 export function turnExecuting(
-  turn: Pick<LatestTurn, "settledAt" | "waitsUntil" | "waitsOnDevice"> | undefined,
+  turn: Pick<LatestTurn, "status" | "settledAt" | "waitsUntil" | "waitsOnDevice"> | undefined,
 ): boolean {
   return (
     turn !== undefined &&
     turn.settledAt === null &&
-    (turn.waitsUntil == null || turn.waitsOnDevice === true)
+    (turn.waitsUntil == null || (turn.status === TURN_STATUS.PAUSED && turn.waitsOnDevice === true))
   );
 }
 

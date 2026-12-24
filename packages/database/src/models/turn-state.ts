@@ -25,6 +25,8 @@ import {
   lte,
   ne,
   or,
+  type SQL,
+  type SQLWrapper,
   sql,
 } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
@@ -129,6 +131,10 @@ function progressBy(at: Date): Date {
 
 function capFromBy(at: Date) {
   return sql`case when ${turns.capFrom} > ${at.toISOString()}::timestamptz then ${at.toISOString()}::timestamptz else ${turns.capFrom} end`;
+}
+
+function unpaused(resumed: SQL, kept: SQLWrapper) {
+  return sql`case when ${turns.status} = ${TURN_STATUS.PAUSED} then ${resumed} else ${kept} end`;
 }
 
 function stopBy(at: Date): Date {
@@ -636,8 +642,8 @@ const moveRunning = SqlSchema.findAll({
         .update(turns)
         .set({
           status: TURN_STATUS.RUNNING,
-          waitsUntil: null,
-          capFrom: capFromBy(row.at),
+          waitsUntil: unpaused(sql`null`, turns.waitsUntil),
+          capFrom: unpaused(capFromBy(row.at), turns.capFrom),
           attempt: row.attempt,
           leaseUntil: progressBy(row.at),
         })
@@ -744,7 +750,7 @@ const releaseFromDevice = SqlSchema.findAll({
         .update(turns)
         .set({
           status: TURN_STATUS.QUEUED,
-          waitsUntil: null,
+          waitsUntil: unpaused(sql`null`, turns.waitsUntil),
           waitsOnDevice: false,
           leaseUntil: until,
         })
@@ -800,7 +806,7 @@ function waitingTurn() {
   return and(
     inArray(turns.status, [...TURN_UNFINISHED]),
     isNotNull(turns.waitsUntil),
-    eq(turns.waitsOnDevice, false),
+    or(ne(turns.status, TURN_STATUS.PAUSED), eq(turns.waitsOnDevice, false)),
     isNull(turns.cancelRequestedAt),
   );
 }

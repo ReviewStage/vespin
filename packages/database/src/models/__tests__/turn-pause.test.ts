@@ -161,6 +161,37 @@ it.layer(getTestDB())("a paused turn", (it) => {
     }),
   );
 
+  it.effect("a hold stored as running outlasts a newer launch that carries it", () =>
+    Effect.gen(function* () {
+      const target = yield* openTarget;
+      const turnId = yield* turnIn(target, TURN_STATUS.RUNNING, { waitsUntil: RESET });
+
+      expect(yield* carryTurn(target, { turnId, attempt: 5, at: NOW })).toBe(true);
+      expect(yield* standingOf(turnId)).toEqual({
+        ...going(TURN_STATUS.RUNNING),
+        waitsUntil: RESET,
+      });
+    }),
+  );
+
+  it.effect("a hold stored as queued outlasts the return of the device it also waited for", () =>
+    Effect.gen(function* () {
+      const target = yield* openTarget;
+
+      const turnId = yield* turnIn(target, TURN_STATUS.QUEUED, {
+        waitsUntil: RESET,
+        waitsOnDevice: true,
+      });
+
+      expect(yield* waitedTurnOf(turnId)).toEqual(Option.some({ waitsUntil: RESET }));
+      expect(yield* releaseTurnFromDevice(target, turnId, NOW)).toBe(true);
+      expect(yield* standingOf(turnId)).toEqual({
+        ...going(TURN_STATUS.QUEUED),
+        waitsUntil: RESET,
+      });
+    }),
+  );
+
   it.effect("awaits pickup for its own account alone", () =>
     Effect.gen(function* () {
       const target = yield* openTarget;
