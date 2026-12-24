@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { betterAuth } from "better-auth";
-import { memoryAdapter } from "better-auth/adapters/memory";
+import { type MemoryDB, memoryAdapter } from "better-auth/adapters/memory";
 import { Schema } from "effect";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import type { WireValue } from "../core.js";
@@ -20,6 +20,7 @@ const decodeStarted = Schema.decodeUnknownSync(Schema.Struct({ url: Schema.Strin
 interface Grant {
   readonly access_token: string;
   readonly refresh_token?: string;
+  readonly id_token?: string;
   readonly expires_in?: number;
   readonly refresh_token_expires_in?: number;
   readonly scope: string;
@@ -61,11 +62,13 @@ async function fakeGitHub(input: string | URL | Request, init?: RequestInit): Pr
   throw new Error(`this test reaches no network: ${url.href}`);
 }
 
-function authService() {
+const emptyStore = (): MemoryDB => ({ user: [], session: [], account: [], verification: [] });
+
+function authService(store = emptyStore()) {
   return betterAuth({
     baseURL: BASE_URL,
     secret: "fixture-session-secret-of-enough-length",
-    database: memoryAdapter({ user: [], session: [], account: [], verification: [] }),
+    database: memoryAdapter(store),
     databaseHooks: authDatabaseHooks,
     account: ACCOUNT_TOKEN_STORAGE,
     disabledPaths: [...DISABLED_AUTH_PATHS],
@@ -146,5 +149,20 @@ test("the auth service hands no browser the GitHub token: the token endpoints ar
 
     assert.equal(response.status, 404, path);
     assert.equal((await response.text()).includes(APP_GRANT.access_token), false);
+  }
+});
+
+test("neither a first sign-in nor a later one stores the provider's id_token", async () => {
+  const store = emptyStore();
+  const auth = authService(store);
+  grant = { ...APP_GRANT, id_token: "header.claims.signature" };
+
+  for (const time of ["first", "later"]) {
+    await signIn(auth);
+    assert.deepEqual(
+      store["account"]?.map((account) => account["idToken"]),
+      [null],
+      time,
+    );
   }
 });

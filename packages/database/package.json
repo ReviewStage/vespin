@@ -23,6 +23,7 @@
     "./models/tool-result-purge": "./src/models/tool-result-purge.js",
     "./models/conversation-usage": "./src/models/conversation-usage.js",
     "./models/turn-asker": "./src/models/turn-asker.js",
+    "./models/expired-credentials": "./src/models/expired-credentials.js",
     "./models/from-message": "./src/models/from-message.js",
     "./models/account-store": "./src/models/account-store.js",
     "./models/home-workspace": "./src/models/home-workspace.js",
