@@ -78,21 +78,20 @@ import { composeAgents, type KeptModels } from "./compose-agents.js";
 import { composeAutomations } from "./compose-automations.js";
 import { composeInstalledSkills } from "./compose-installed-skills.js";
 import { composeIntegrations } from "./compose-integrations.js";
-import {
-  composeMachineCommands,
-  type MacComputerUse,
-  type MachineCommandsDevice,
-} from "./compose-machine-commands.js";
 import { composeMirrors } from "./compose-mirrors.js";
 import { composePortForwards, type PortForwardsComposer } from "./compose-port-forwards.js";
 import { composeSettings, type SettingsComposer } from "./compose-settings.js";
 import { composeTasks } from "./compose-tasks.js";
 import { composeTerminals, type TerminalsComposer } from "./compose-terminals.js";
-import { composeThisMacHost } from "./compose-this-mac-host.js";
 import { composeWorkspaces } from "./compose-workspaces.js";
 import type { Composer, DuplicateGatewayMethod, DuplicateHostAct } from "./composer.js";
 import type { ComputerUseHelperSeam } from "./computer-use-helper.js";
 import { type POOL_ACTS, POOL_FOLLOWS } from "./contract/index.js";
+import {
+  DeviceConcerns,
+  type MacComputerUse,
+  type MachineCommandsDevice,
+} from "./device-concerns.js";
 import { mergedActs, mergedMethods } from "./effect/composer.js";
 import { type HostAssembly, HostAssemblyTag, hostDrain } from "./effect/host.js";
 import { HostKernelTag, HostService } from "./effect/kernel.js";
@@ -291,8 +290,13 @@ function machineCommandsDevice(
 }
 
 interface PlatformConcernRequirements {
-  [HOST_PLATFORM_CONCERN.MACHINE_COMMANDS]: ChildProcessSpawner.ChildProcessSpawner;
-  [HOST_PLATFORM_CONCERN.THIS_MAC_HOST]: ChildProcessSpawner.ChildProcessSpawner | ThisMacHost;
+  [HOST_PLATFORM_CONCERN.MACHINE_COMMANDS]:
+    | ChildProcessSpawner.ChildProcessSpawner
+    | DeviceConcerns;
+  [HOST_PLATFORM_CONCERN.THIS_MAC_HOST]:
+    | ChildProcessSpawner.ChildProcessSpawner
+    | DeviceConcerns
+    | ThisMacHost;
   [HOST_PLATFORM_CONCERN.TERMINALS]: TerminalSocket;
   [HOST_PLATFORM_CONCERN.PORT_FORWARDS]: LoopbackListener | TerminalSocket;
   [HOST_PLATFORM_CONCERN.MIRRORS]:
@@ -888,7 +892,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const machineCommands = platform.has(HOST_PLATFORM_CONCERN.MACHINE_COMMANDS)
       ? yield* served(
-          composeMachineCommands({
+          (yield* DeviceConcerns).machineCommands({
             kernel,
             account,
             accountId,
@@ -948,7 +952,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const thisMacHost = platform.has(HOST_PLATFORM_CONCERN.THIS_MAC_HOST)
       ? yield* served(
-          composeThisMacHost({
+          (yield* DeviceConcerns).thisMacHost({
             kernel,
             account,
             accountId,

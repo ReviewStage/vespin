@@ -49,7 +49,7 @@ export const EXCLUDED_PATHS: readonly string[] = [
   "packages/brand/src/generated/**",
   "packages/features/src/generated/**",
   "packages/credentials/src/generated/**",
-  "packages/host/src/node/smolvm/smolvm-api.ts",
+  "packages/device/src/node/smolvm/smolvm-api.ts",
 ];
 
 export const CONTINUED_MARKER =

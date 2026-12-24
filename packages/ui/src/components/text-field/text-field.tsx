@@ -1,5 +1,6 @@
 import { FIELD_WORDS } from "@repo/features/words";
 import {
+  type ChangeEvent,
   type ClipboardEvent,
   isValidElement,
   type KeyboardEvent,
@@ -16,6 +17,7 @@ import { cssCustomProperties } from "../../css.js";
 import { joinRefs } from "../../join-refs.js";
 import { ShadcnTextarea } from "../../shadcn/textarea.js";
 import type { FieldControl } from "../form-field/form-field.js";
+import { TextArea as FramedTextArea } from "../text-area/text-area.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 
 export const TEXT_FIELD_TYPE = {
@@ -23,7 +25,6 @@ export const TEXT_FIELD_TYPE = {
   EMAIL: "email",
   URL: "url",
   PASSWORD: "password",
-  TIME: "time",
   NUMBER: "number",
 } as const;
 
@@ -99,9 +100,6 @@ const TEXT_FIELD_SIZE_CLASS = {
   [TEXT_FIELD_SIZE.TITLE]: "text-title font-title tracking-title",
   [TEXT_FIELD_SIZE.INLINE]: "[font:inherit] text-inherit pointer-coarse:text-touch",
 } as const satisfies Record<TextFieldSize, string | undefined>;
-
-const TIME_FIELD =
-  "appearance-none py-time-inset [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-date-and-time-value]:m-0 [&::-webkit-date-and-time-value]:min-h-time-value [&::-webkit-date-and-time-value]:text-start";
 
 const TEXT_AREA_GROW =
   "min-h-text-area-least max-h-text-area-grow-max field-sizing-content resize-none";
@@ -318,7 +316,6 @@ export function TextField({
             "ui-tf__input",
             TEXT_FIELD_SIZE_CLASS[size],
             TEXT_FIELD_FONT_CLASS[props.font ?? TEXT_FIELD_FONT.BODY],
-            props.type === TEXT_FIELD_TYPE.TIME && TIME_FIELD,
           )}
           type={
             isPassword && revealed ? TEXT_FIELD_TYPE.TEXT : (props.type ?? TEXT_FIELD_TYPE.TEXT)
@@ -539,6 +536,10 @@ export function TextArea({
   grow = false,
   look = TEXT_AREA_LOOK.WELL,
   growLimit = TEXT_AREA_GROW_LIMIT.NOTE,
+  maxRows,
+  counter,
+  expandable,
+  expandedRows,
   enterKeyHint,
   busy = false,
   onSubmit,
@@ -553,6 +554,10 @@ export function TextArea({
   grow?: boolean;
   look?: TextAreaLook | undefined;
   growLimit?: TextAreaGrowLimit | undefined;
+  maxRows?: number | undefined;
+  counter?: boolean | undefined;
+  expandable?: boolean | undefined;
+  expandedRows?: number | undefined;
   enterKeyHint?: EnterKeyHint | undefined;
   busy?: boolean | undefined;
   onSubmit?: (() => void) | undefined;
@@ -560,13 +565,46 @@ export function TextArea({
   onPaste?: ((event: ClipboardEvent<HTMLTextAreaElement>) => void) | undefined;
   ref?: Ref<HTMLTextAreaElement> | undefined;
 }): React.JSX.Element {
+  const shared = {
+    ...entryAttributes(props),
+    ref,
+    enterKeyHint,
+    value: props.value,
+    readOnly: busy || props.readOnly,
+    "aria-busy": busy || undefined,
+    onChange: (event: ChangeEvent<HTMLTextAreaElement>) => props.onChange(event.target.value),
+    onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => {
+      answerEscape(event, busy && props.onEscape !== undefined ? noop : props.onEscape);
+
+      if (onSubmit === undefined || !submitting(event, submitKey)) return;
+      event.preventDefault();
+
+      if (!busy) onSubmit();
+    },
+    onPaste,
+  };
+
+  if (look === TEXT_AREA_LOOK.WELL) {
+    return (
+      <FramedTextArea
+        {...shared}
+        inputClassName={TEXT_FIELD_FONT_CLASS[props.font ?? TEXT_FIELD_FONT.BODY]}
+        minRows={rows}
+        maxRows={maxRows}
+        counter={counter}
+        expandable={expandable}
+        expandedRows={expandedRows}
+      />
+    );
+  }
+
   return (
     <ShadcnTextarea
-      ref={ref}
+      {...shared}
       className={cn(
+        TEXT_AREA_BARE,
         grow && TEXT_AREA_GROW,
-        look === TEXT_AREA_LOOK.BARE && TEXT_AREA_BARE,
-        grow && look === TEXT_AREA_LOOK.BARE && "min-h-text-area-bare-least",
+        grow && "min-h-text-area-bare-least",
         grow && growLimit === TEXT_AREA_GROW_LIMIT.NONE && "max-h-none",
         TEXT_FIELD_FONT_CLASS[props.font ?? TEXT_FIELD_FONT.BODY],
       )}
@@ -574,22 +612,7 @@ export function TextArea({
       data-grow={grow}
       data-look={look}
       data-grow-limit={grow ? growLimit : undefined}
-      enterKeyHint={enterKeyHint}
       style={grow ? cssCustomProperties({ "--ui-text-area-rows": rows }) : undefined}
-      {...entryAttributes(props)}
-      value={props.value}
-      readOnly={busy || props.readOnly}
-      aria-busy={busy || undefined}
-      onChange={(event) => props.onChange(event.target.value)}
-      onKeyDown={(event) => {
-        answerEscape(event, busy && props.onEscape !== undefined ? noop : props.onEscape);
-
-        if (onSubmit === undefined || !submitting(event, submitKey)) return;
-        event.preventDefault();
-
-        if (!busy) onSubmit();
-      }}
-      onPaste={onPaste}
     />
   );
 }

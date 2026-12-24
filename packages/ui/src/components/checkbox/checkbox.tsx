@@ -1,137 +1,123 @@
-import { type ReactNode, useId } from "react";
-import { cn } from "../../cn.js";
-import { Checkbox as ShadcnCheckbox } from "../../shadcn/checkbox.js";
 import {
-  CHOICE_BOX_CORNER,
-  CHOICE_BOX_FRAME,
-  CHOICE_BOX_MARK,
-  CHOICE_BOX_MARK_INK,
-} from "../choice-list/choice-box.js";
+  type ComponentPropsWithRef,
+  type ReactNode,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from "react";
+import { cn } from "../../cn.js";
+import { joinRefs } from "../../join-refs.js";
+import { ignoredByReplay } from "../../session-replay-marks.js";
+import { CheckboxBox } from "./checkbox-box.js";
 
-export const CHECKBOX_SIZE = {
-  REGULAR: "regular",
-  CHOICE: "choice",
+export const CHECKBOX_VARIANT = {
+  PLAIN: "plain",
+  CARD: "card",
 } as const;
 
-export type CheckboxSize = (typeof CHECKBOX_SIZE)[keyof typeof CHECKBOX_SIZE];
+export type CheckboxVariant = (typeof CHECKBOX_VARIANT)[keyof typeof CHECKBOX_VARIANT];
 
-type Named =
-  | {
-      children: ReactNode;
-      label?: undefined;
-      size?: CheckboxSize;
-      aside?: undefined;
-    }
-  | {
-      children?: undefined;
-      label: string;
-      size?: CheckboxSize;
-      aside?: ReactNode;
-    };
-
-const CHECKBOX =
-  "ui-checkbox inline-flex items-start gap-icon-gap min-w-0 align-top font-ui text-body cursor-press";
-
-const BOX_ALONE =
-  "relative pointer-coarse:before:absolute pointer-coarse:before:top-1/2 pointer-coarse:before:left-1/2 pointer-coarse:before:size-touch pointer-coarse:before:[transform:translate(-50%,-50%)] pointer-coarse:before:content-['']";
-
-const BOX_CHOICE = cn(
-  CHOICE_BOX_FRAME,
-  CHOICE_BOX_CORNER,
-  "not-data-checked:not-data-indeterminate:border-muted-foreground [&_svg]:hidden",
-);
-
-const BOX_CHOICE_MARK = cn(CHOICE_BOX_MARK, CHOICE_BOX_MARK_INK);
-
-const DETAIL =
-  "ui-checkbox-detail min-w-0 pl-[calc(var(--spacing-select-box)+var(--spacing-icon-gap))]";
-
-const CHOICE_WORDS = "items-center gap-3 font-label";
-
-const BOX_ON_LINE = "mt-[calc((var(--ui-type-body-leading)-14px)/2)]";
+export type CheckboxProps = Omit<
+  ComponentPropsWithRef<"input">,
+  "type" | "size" | "children" | "checked" | "defaultChecked"
+> & {
+  checked: boolean;
+  label?: ReactNode;
+  description?: ReactNode;
+  indeterminate?: boolean;
+  error?: ReactNode;
+  variant?: CheckboxVariant;
+};
 
 export function Checkbox({
-  checked,
-  onChange,
-  mixed = false,
-  disabled,
-  readOnly = false,
-  name,
-  id,
-  "aria-describedby": describedBy,
-  children,
   label,
-  size = CHECKBOX_SIZE.REGULAR,
-  aside,
-  detail,
-}: Named & {
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-  mixed?: boolean;
-  disabled?: boolean | undefined;
-  readOnly?: boolean | undefined;
-  name?: string | undefined;
-  id?: string | undefined;
-  "aria-describedby"?: string | undefined;
-  detail?: ReactNode;
-}): React.JSX.Element {
-  const words = label === undefined;
-  const asideId = useId();
+  description,
+  indeterminate = false,
+  error,
+  variant = CHECKBOX_VARIANT.PLAIN,
+  className,
+  id,
+  checked,
+  disabled,
+  readOnly,
+  onChange,
+  ref,
+  "aria-describedby": describedBy,
+  ...rest
+}: CheckboxProps): React.JSX.Element {
+  const autoId = useId();
+  const inputId = id ?? `${autoId}-input`;
+  const labelId = `${autoId}-label`;
+  const descId = `${autoId}-desc`;
+  const errorId = `${autoId}-error`;
+  const input = useRef<HTMLInputElement | null>(null);
+  const showsError = error != null && error !== true && error !== false && error !== "";
 
-  const described =
-    aside === undefined
-      ? describedBy
-      : [describedBy, asideId].filter((id) => id !== undefined).join(" ");
+  const inputRef = useMemo(() => joinRefs(ref, input, ignoredByReplay), [ref]);
 
-  const checkbox = (
-    // biome-ignore lint/a11y/noLabelWithoutControl: the box inside is Base UI's checkbox, whose native input the label's press reaches, which the rule cannot see through a component.
-    <label
-      className={cn(
-        CHECKBOX,
-        (disabled === true || readOnly) && "cursor-default",
-        !words && BOX_ALONE,
-        words && size === CHECKBOX_SIZE.CHOICE && CHOICE_WORDS,
-        aside !== undefined && "items-center",
-      )}
-      data-disabled={disabled === true}
-      data-read-only={readOnly || undefined}
-      data-words={words}
-    >
-      <ShadcnCheckbox
-        className={cn(
-          "ui-checkbox-box",
-          words && size === CHECKBOX_SIZE.REGULAR && BOX_ON_LINE,
-          size === CHECKBOX_SIZE.CHOICE && BOX_CHOICE,
-          size === CHECKBOX_SIZE.CHOICE && checked && !mixed && BOX_CHOICE_MARK,
-        )}
-        id={id}
-        name={name}
-        checked={checked}
-        indeterminate={mixed}
-        disabled={disabled}
-        readOnly={readOnly}
-        aria-label={label}
-        aria-describedby={described}
-        onCheckedChange={(next) => {
-          if (readOnly) return;
-          onChange(mixed ? true : next);
-        }}
-      />
-      {words ? <span className="ui-checkbox-words min-w-0 wrap-anywhere">{children}</span> : null}
-      {aside === undefined ? null : (
-        <span id={asideId} className="ui-checkbox-aside flex min-w-0">
-          {aside}
-        </span>
-      )}
-    </label>
-  );
-
-  if (detail === undefined || !words) return checkbox;
+  useLayoutEffect(() => {
+    if (input.current) input.current.indeterminate = indeterminate;
+  }, [indeterminate]);
 
   return (
-    <div className="ui-checkbox-detailed flex min-w-0 flex-col gap-tight-gap">
-      {checkbox}
-      <div className={DETAIL}>{detail}</div>
+    <div
+      className={cn("ui-chk", className)}
+      data-variant={variant}
+      data-checked={checked || undefined}
+      data-invalid={showsError || undefined}
+      data-disabled={disabled || undefined}
+      data-read-only={readOnly || undefined}
+    >
+      <label className="ui-chk__row" htmlFor={inputId}>
+        <span className="ui-chk__control">
+          <input
+            aria-labelledby={
+              label != null && rest["aria-label"] === undefined ? labelId : undefined
+            }
+            {...rest}
+            ref={inputRef}
+            id={inputId}
+            type="checkbox"
+            className="ui-chk__input"
+            checked={checked}
+            disabled={disabled}
+            readOnly={readOnly}
+            aria-readonly={readOnly || undefined}
+            aria-invalid={showsError || undefined}
+            aria-describedby={
+              [describedBy, description ? descId : null, showsError ? errorId : null]
+                .filter(Boolean)
+                .join(" ") || undefined
+            }
+            onChange={(event) => {
+              event.target.indeterminate = indeterminate;
+
+              if (!readOnly) onChange?.(event);
+            }}
+          />
+          <CheckboxBox />
+        </span>
+        {(label != null || description != null) && (
+          <span className="ui-chk__text">
+            {label != null && (
+              <span className="ui-chk__label" id={labelId}>
+                {label}
+              </span>
+            )}
+            {description != null && (
+              <span className="ui-chk__desc" id={descId}>
+                {description}
+              </span>
+            )}
+          </span>
+        )}
+      </label>
+      {showsError && (
+        <p className="ui-chk__error" id={errorId} aria-live="polite">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
