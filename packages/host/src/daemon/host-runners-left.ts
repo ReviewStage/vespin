@@ -21,9 +21,9 @@ export const hostRunnersLeftStopped = Effect.fnUntraced(function* (
   bootedAt: number,
 ) {
   const { report } = yield* Reporter;
-  const kept = yield* keptRunnerGroups(stateRoot);
+  const { groups, unread } = yield* keptRunnerGroups(stateRoot);
 
-  const alive = kept
+  const alive = groups
     .filter((record) => record.startedAt >= bootedAt && record.group !== process.pid)
     .map((record) => record.group)
     .filter((group) => signaled(group, 0));
@@ -39,6 +39,12 @@ export const hostRunnersLeftStopped = Effect.fnUntraced(function* (
     for (const group of alive) {
       if (signaled(group, 0)) signaled(group, "SIGKILL");
     }
+  }
+
+  if (unread > 0) {
+    report(
+      `${PRODUCT_NAME} host: ${countWords(unread, { one: "agent runner record", many: "agent runner records" })} could not be read, so any runner still going from them was not ended.`,
+    );
   }
 
   yield* forgetRunnerGroups(stateRoot);

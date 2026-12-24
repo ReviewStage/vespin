@@ -131,6 +131,7 @@ const followingDevice = (
     readonly worktreeStands?: boolean;
     readonly switchedOn?: Stream.Stream<boolean>;
     readonly identityUnset?: boolean;
+    readonly recordFails?: SystemErrorTag;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -155,10 +156,22 @@ const followingDevice = (
         }),
       exists: (path) =>
         Effect.succeed(options.worktreeStands === true && path === `${LAYOUT.checkoutPath}/.git`),
-      makeDirectory: (path) =>
-        options.writingTakes !== undefined && path.startsWith(LAYOUT.folder)
+      makeDirectory: (path) => {
+        if (options.recordFails !== undefined && path === `${STATE_ROOT}/runner-groups`) {
+          return Effect.fail(
+            systemError({
+              _tag: options.recordFails,
+              module: "FileSystem",
+              method: "makeDirectory",
+              pathOrDescriptor: path,
+            }),
+          );
+        }
+
+        return options.writingTakes !== undefined && path.startsWith(LAYOUT.folder)
           ? Effect.sleep(options.writingTakes)
-          : Effect.void,
+          : Effect.void;
+      },
       writeFile: () => Effect.void,
       symlink: (target, path) => Effect.sync(() => void links.set(path, target)),
       realPath: (path) => Effect.succeed(path),
@@ -453,6 +466,26 @@ it.effect(
         assert.equal(spawned.filter((each) => each.program === RUNNER).length, 0);
       }),
     ),
+);
+
+it.effect("a launch whose runner cannot be recorded ends that runner and is not started", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { spawned, settled } = yield* followingDevice(() => Effect.void, {
+        recordFails: "PermissionDenied",
+        runsUntilSignaled: true,
+      });
+
+      yield* until(() => spawned.some((each) => each.program === RUNNER));
+      yield* until(() => settled.length > 0);
+
+      assert.deepEqual(settled, [{ id: LINE_ID, exitCode: 1 }]);
+      assert.deepEqual(
+        spawned.filter((each) => each.program === RUNNER).map((each) => each.ended),
+        [{ killSignal: "SIGTERM", forceKillAfterMillis: 3000 }],
+      );
+    }),
+  ),
 );
 
 it.effect(

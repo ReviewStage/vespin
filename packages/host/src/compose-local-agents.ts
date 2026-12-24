@@ -730,7 +730,18 @@ export function composeLocalAgents(
             }
 
             const handle = started.value;
-            yield* keepRunnerGroup(kernel.stateRoot, agentId, handle.pid);
+
+            const recorded = yield* Effect.option(
+              keepRunnerGroup(kernel.stateRoot, agentId, handle.pid),
+            );
+
+            if (Option.isNone(recorded)) {
+              yield* Scope.close(runnerScope, Exit.void);
+              report("a local agent's runner could not be recorded, so its launch was not started");
+
+              return yield* notStarted(line.id);
+            }
+
             yield* Queue.offer(
               stdin,
               notedFirstLines(secrets.stdin, cleared ? [LAUNCH_NOTE.CLEARED] : [], cleared),
