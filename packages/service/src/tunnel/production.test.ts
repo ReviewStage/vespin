@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
 import { recordRepositoryReads } from "@repo/database/models/github-repository-reads";
 import { readGitHubTokenRow } from "@repo/database/models/github-token-store";
@@ -46,10 +47,10 @@ it.layer(SUITE)("the tunnel's reach", (it) => {
         const workspace = yield* openWorkspace(starter);
         yield* openWorkspace(outsider);
         yield* joinWorkspace(workspace, reader);
-        const sealed = (yield* readGitHubTokenRow(reader))?.sealedToken ?? "";
+        const sealed = (yield* readGitHubTokenRow(yield* memberDb(reader)))?.sealedToken ?? "";
 
         yield* recordRepositoryReads(
-          reader,
+          yield* memberDb(reader),
           sealed,
           [{ repository: REPOSITORY, readable: true }],
           yield* DateTime.nowAsDate,

@@ -22,12 +22,15 @@ import { laterItem } from "../schemas/later-item.js";
 import { machineCommand } from "../schemas/machine-command.js";
 import { machineCommandAsk } from "../schemas/machine-command-ask.js";
 import { memory } from "../schemas/memory.js";
+import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
 import { conversations, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { taskSection } from "../schemas/task-section.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
 import { workspaceEnvironmentVariable } from "../schemas/workspace-environment-variable.js";
+import { workspaceRepository } from "../schemas/workspace-repository.js";
+import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
 import { Database, type DatabaseClient, queryBuilder } from "./query.js";
 import {
   agentScope,
@@ -38,6 +41,7 @@ import {
   ownDeviceScope,
   pageReadScope,
   pageScope,
+  repositoryScope,
   selfScope,
   taskScope,
   workspaceScope,
@@ -279,11 +283,39 @@ function scopedWrites(db: DatabaseClient, viewer: Viewer) {
   };
 }
 
+function scopedRepositories(db: DatabaseClient, viewer: Viewer) {
+  return {
+    selectPullRequestChapters: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      db
+        .select(fields)
+        .from(pullRequestChapters)
+        .where(and(repositoryScope(viewer, pullRequestChapters), where)),
+    selectTokenRepositories: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      db
+        .select(fields)
+        .from(workspaceTokenRepository)
+        .where(and(repositoryScope(viewer, workspaceTokenRepository), where)),
+    updateWorkspaceRepositories: (
+      set: PgUpdateSetSource<typeof workspaceRepository>,
+      where?: SQL,
+    ) =>
+      db
+        .update(workspaceRepository)
+        .set(set)
+        .where(and(repositoryScope(viewer, workspaceRepository), where)),
+    deleteTokenRepositories: (where: SQL) =>
+      db
+        .delete(workspaceTokenRepository)
+        .where(and(repositoryScope(viewer, workspaceTokenRepository), where)),
+  };
+}
+
 export type ScopedDatabase = ReturnType<typeof scopedReads> &
   ReturnType<typeof scopedParentReads> &
   ReturnType<typeof scopedDeviceReads> &
   ReturnType<typeof scopedCollectionReads> &
-  ReturnType<typeof scopedWrites>;
+  ReturnType<typeof scopedWrites> &
+  ReturnType<typeof scopedRepositories>;
 
 export interface AccountDatabase extends ScopedDatabase {
   readonly userId: string;
@@ -313,6 +345,7 @@ export function scopedDb(db: DatabaseClient) {
     ...scopedDeviceReads(db, viewer),
     ...scopedCollectionReads(db, viewer),
     ...scopedWrites(db, viewer),
+    ...scopedRepositories(db, viewer),
   });
 
   return {

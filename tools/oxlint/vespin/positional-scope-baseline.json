@@ -76,11 +76,6 @@
   ],
   "packages/database/src/models/agent-message-reactions.ts": ["readAgentMessageReactions"],
   "packages/database/src/models/agent-milestones.ts": ["recordPullRequestMilestones"],
-  "packages/database/src/models/agent-pull-requests.ts": [
-    "readAgentPullRequests",
-    "readTaskPullRequests",
-    "recordAgentPullRequests"
-  ],
   "packages/database/src/models/agent-queue-store.ts": [
     "agentQueueNow",
     "claimQueueHead",
@@ -311,30 +306,10 @@
   "packages/database/src/models/device-store.ts": ["registerDevice"],
   "packages/database/src/models/from-message.ts": ["fromMessageReachedBy", "threadFromMessage"],
   "packages/database/src/models/gemini-plan-login-store.ts": ["dropGeminiPlanLogins"],
-  "packages/database/src/models/github-approval-request-store.ts": [
-    "clearGitHubApprovalRequest",
-    "recordGitHubApprovalRequest"
-  ],
-  "packages/database/src/models/github-connection-store.ts": [
-    "claimGitHubConnectIntent",
-    "githubConnection",
-    "openGitHubConnectIntent"
-  ],
+  "packages/database/src/models/github-approval-request-store.ts": ["clearGitHubApprovalRequest"],
   "packages/database/src/models/github-mention-store.ts": [
     "claimGitHubMentionTurn",
     "githubMentionMember"
-  ],
-  "packages/database/src/models/github-repository-reads.ts": [
-    "forgetRepositoryReads",
-    "recordRepositoryReads",
-    "unaskedTokenRepositories"
-  ],
-  "packages/database/src/models/github-token-store.ts": [
-    "linkedGitHubUserIds",
-    "readGitHubTokenRow",
-    "removeGitHubToken",
-    "saveGitHubToken",
-    "setGitHubTokenStatus"
   ],
   "packages/database/src/models/held-push-store.ts": [
     "holdReminderPush",
@@ -524,7 +499,6 @@
     "setSubscriptionStopAt",
     "withProviderKeyLocked"
   ],
-  "packages/database/src/models/pull-request-chapters-store.ts": ["latestPullRequestChapters"],
   "packages/database/src/models/push-device-store.ts": [
     "listPushDevices",
     "readPushDeviceStatus",
@@ -666,8 +640,7 @@
   "packages/database/src/models/workspace-repositories.ts": [
     "carryOverUnchecked",
     "checkedAppRepositoryIds",
-    "mirrorWorkspaceRepositories",
-    "setAppRepositoriesChecked"
+    "mirrorWorkspaceRepositories"
   ],
   "packages/database/src/models/workspace-sandbox-provider-store.ts": [
     "readWorkspaceSandboxProvider",
@@ -729,12 +702,6 @@
     "workspaceOf",
     "workspaceReachableBy",
     "workspacesWithTasks"
-  ],
-  "packages/database/src/models/workspace-token-repository-store.ts": [
-    "addWorkspaceTokenRepositories",
-    "listWorkspaceTokenRepositories",
-    "removeWorkspaceTokenRepositories",
-    "workspaceTokenRepositoryAdder"
   ],
   "packages/database/src/models/workspace-token-usage.ts": ["workspaceTokenTotals"],
   "packages/database/src/models/write-receipts.ts": ["keepWriteReceipt", "writeReceiptStands"],

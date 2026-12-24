@@ -74,7 +74,7 @@ export function githubProcedures(seams: GitHubProcedureSeams) {
 
   return {
     connect: signedIn.connect.effect(function* ({ context }) {
-      const intent = yield* hostedStoreOrUnavailable(openGitHubConnectIntent(context.userId));
+      const intent = yield* hostedStoreOrUnavailable(openGitHubConnectIntent(context.db));
       const url = new URL(GITHUB_CONNECT_PAGE.PATH, context.request.url);
       url.searchParams.set(GITHUB_CONNECT_PAGE.INTENT_PARAM, intent);
 
@@ -82,61 +82,61 @@ export function githubProcedures(seams: GitHubProcedureSeams) {
     }),
     claim: inSession.claim.effect(function* ({ context, input }) {
       const claim = yield* hostedStoreOrUnavailable(
-        claimGitHubConnectIntent(input.intent, context.userId),
+        claimGitHubConnectIntent(context.db, input.intent),
       );
 
       return { claim };
     }),
     connection: signedIn.connection.effect(function* ({ context }) {
-      return yield* hostedStoreOrUnavailable(githubConnection(context.userId));
+      return yield* hostedStoreOrUnavailable(githubConnection(context.db));
     }),
     disconnect: inSession.disconnect.effect(function* ({ context }) {
       yield* unlinkOrRefusal(seams.unlinkGitHub(context.sessionHeaders));
 
-      return yield* hostedStoreOrUnavailable(githubConnection(context.userId));
+      return yield* hostedStoreOrUnavailable(githubConnection(context.db));
     }),
     repositories: signedIn.repositories.effect(function* ({ context, input }) {
-      return yield* listWorkspaceRepositories(context.userId, input.workspaceId);
+      return yield* listWorkspaceRepositories(context.db, input.workspaceId);
     }),
     tokenRepositories: signedIn.tokenRepositories.effect(function* ({ context, input }) {
-      return yield* workspaceTokenRepositories(context.userId, input.workspaceId);
+      return yield* workspaceTokenRepositories(context.db, input.workspaceId);
     }),
     setTokenRepository: signedIn.setTokenRepository.effect(function* ({ context, input }) {
-      return yield* setWorkspaceTokenRepository(context.userId, input);
+      return yield* setWorkspaceTokenRepository(context.db, input);
     }),
     setTokenRepositories: signedIn.setTokenRepositories.effect(function* ({ context, input }) {
-      return yield* setWorkspaceTokenRepositories(context.userId, input);
+      return yield* setWorkspaceTokenRepositories(context.db, input);
     }),
     setAppRepository: signedIn.setAppRepository.effect(function* ({ context, input }) {
-      return yield* setWorkspaceAppRepository(context.userId, input);
+      return yield* setWorkspaceAppRepository(context.db, input);
     }),
     setAppRepositories: signedIn.setAppRepositories.effect(function* ({ context, input }) {
-      return yield* setWorkspaceAppRepositories(context.userId, input);
+      return yield* setWorkspaceAppRepositories(context.db, input);
     }),
     repositoryFile: signedIn.repositoryFile.effect(function* ({ context, input }) {
       const window = yield* fileWindowOf(input);
 
-      return yield* readPlaceFile(context.userId, input, window);
+      return yield* readPlaceFile(context.db, input, window);
     }),
     repositoryTree: signedIn.repositoryTree.effect(function* ({ context, input }) {
-      return yield* readPlaceTree(context.userId, input, {
+      return yield* readPlaceTree(context.db, input, {
         path: input.path ?? "",
         ...(input.recursive === undefined ? undefined : { recursive: true }),
       });
     }),
     repositorySkills: signedIn.repositorySkills.effect(function* ({ context, input }) {
       return yield* readPlaceSkills(
-        context.userId,
+        context.db,
         input.workspaceId,
         input.repository ?? null,
         input.installed !== undefined,
       );
     }),
     repositoryPullRequest: signedIn.repositoryPullRequest.effect(function* ({ context, input }) {
-      return { pullRequest: yield* readPlacePullRequest(context.userId, input, input.number) };
+      return { pullRequest: yield* readPlacePullRequest(context.db, input, input.number) };
     }),
     repositoryIssue: signedIn.repositoryIssue.effect(function* ({ context, input }) {
-      return { issue: yield* readPlaceIssue(context.userId, input, input.number) };
+      return { issue: yield* readPlaceIssue(context.db, input, input.number) };
     }),
   };
 }

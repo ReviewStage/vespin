@@ -516,14 +516,16 @@ function listed(
       return Effect.flatMap(serverUrl, (url) => mcpClientsRead(userId, url));
     case S.REPOSITORIES:
       return Effect.all({
-        repositories: listWorkspaceRepositories(userId, workspaceId),
+        repositories: Effect.flatMap(memberDb(userId), (db) =>
+          listWorkspaceRepositories(db, workspaceId),
+        ),
         pinned: Effect.map(
           Effect.flatMap(memberDb(userId), readRepositoryPins),
           ({ pins }) => pins,
         ),
       });
     case S.TOKEN_REPOSITORIES:
-      return workspaceTokenRepositories(userId, workspaceId);
+      return Effect.flatMap(memberDb(userId), (db) => workspaceTokenRepositories(db, workspaceId));
     case S.WORKSPACE_PHOTO:
       return Effect.fail(NOT_TAKEN);
   }
@@ -610,19 +612,19 @@ function doneAtOnce(
       const repository = input.id;
 
       if (action === A.CHANGE) {
-        return input.checked === undefined
+        const { checked } = input;
+
+        return checked === undefined
           ? undefined
           : withDoneCard(
-              setWorkspaceAppRepository(userId, {
-                workspaceId,
-                repository: input.id,
-                checked: input.checked,
-              }),
+              Effect.flatMap(memberDb(userId), (db) =>
+                setWorkspaceAppRepository(db, { workspaceId, repository, checked }),
+              ),
               {
                 key: WORKSPACE_SETUP_KEY.APP_REPOSITORY,
                 title: input.id,
                 subject: input.id,
-                ...turned(input.checked, {
+                ...turned(checked, {
                   on: DONE_WORDS.GRANTED,
                   off: DONE_WORDS.NOT_GRANTED,
                 }),
@@ -641,22 +643,28 @@ function doneAtOnce(
       );
     }
 
-    case S.TOKEN_REPOSITORIES:
-      return input.id === undefined || !isRepositoryName(input.id) || action === A.CHANGE
+    case S.TOKEN_REPOSITORIES: {
+      const { id: repository } = input;
+
+      return repository === undefined || !isRepositoryName(repository) || action === A.CHANGE
         ? undefined
         : withDoneCard(
-            setWorkspaceTokenRepository(userId, {
-              workspaceId,
-              repository: input.id,
-              added: action === A.ADD,
-            }),
+            Effect.flatMap(memberDb(userId), (db) =>
+              setWorkspaceTokenRepository(db, {
+                workspaceId,
+                repository,
+                added: action === A.ADD,
+              }),
+            ),
             {
               key: WORKSPACE_SETUP_KEY.TOKEN_REPOSITORY,
-              title: input.id,
-              subject: input.id,
+              title: repository,
+              subject: repository,
               ...turned(action === A.ADD, { on: DONE_WORDS.ADDED, off: DONE_WORDS.NOT_ADDED }),
             },
           );
+    }
+
     default:
       return undefined;
   }

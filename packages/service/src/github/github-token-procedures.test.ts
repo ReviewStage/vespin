@@ -20,9 +20,11 @@ import { SqlClient } from "effect/sql";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
+import { sentryLogger } from "../observability/sentry.js";
 import { fixtureGitHubApp, GITHUB_APP_SETTINGS } from "../testing/github-app-fake.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
+import { recordingSentry } from "../testing/sentry-transport.js";
 import { memberGitHubToken } from "./github-token.js";
 import { githubTokenProcedures } from "./github-token-procedures.js";
 
@@ -129,7 +131,7 @@ const openMembers = Effect.gen(function* () {
         fake.layer,
         Layer.provide(fixtureGitHubApp(GITHUB_APP_SETTINGS), fake.layer),
         ANALYTICS.layer,
-        Logger.layer([recorder]),
+        Logger.layer([recorder, sentryLogger]),
       );
 
       const response = yield* hostedAnswer({ githubToken: procedures }, services, request);
@@ -342,6 +344,29 @@ it.layer(getTestDB())("the GitHub token procedures", (it) => {
           logged.every((line) => !line.includes(TOKEN.GOOD) && !line.includes("not-a-key")),
           "no line logs the token or the ring",
         );
+      }),
+  );
+
+  it.effect(
+    "a save the store refuses carries the token in no answer, log line, or error report",
+    () =>
+      Effect.gen(function* () {
+        const { ask, logged } = yield* openMembers;
+        const sentry = recordingSentry();
+        const unheld = `user-${randomUUID()}`;
+
+        const answered = yield* ask(unheld, "PUT", { token: TOKEN.GOOD }).pipe(
+          Effect.provide(sentry.layer),
+        );
+
+        const reported = sentry.sent.map((item) => item.text);
+        assert.equal(answered.status, HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE);
+        assert.ok(logged.some((line) => line.includes("Hosted store unavailable")));
+        assert.ok(reported.some((text) => text.includes("Hosted store unavailable")));
+
+        for (const text of [answered.text, ...logged, ...reported]) {
+          assert.ok(!text.includes(TOKEN.GOOD));
+        }
       }),
   );
   it.effect.each([

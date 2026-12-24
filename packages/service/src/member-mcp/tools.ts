@@ -1317,8 +1317,9 @@ const LIST_REPOSITORIES_TOOL = memberMcpTool({
   run: ({ workspace }) =>
     repositoryAsMember(workspace, (userId, workspaceId) =>
       Effect.gen(function* () {
-        const listed = yield* listWorkspaceRepositories(userId, workspaceId);
-        const added = yield* workspaceTokenRepositories(userId, workspaceId);
+        const db = yield* memberDb(userId);
+        const listed = yield* listWorkspaceRepositories(db, workspaceId);
+        const added = yield* workspaceTokenRepositories(db, workspaceId);
 
         const { unchecked: _unchecked, ...reachable } = listed;
 
@@ -1350,7 +1351,9 @@ const SET_TOKEN_REPOSITORY_TOOL = memberMcpTool({
   annotations: IDEMPOTENT_CHANGE,
   run: ({ workspace, repository, added }) =>
     repositoryAsMember(workspace, (userId, workspaceId) =>
-      setWorkspaceTokenRepository(userId, { workspaceId, repository, added }),
+      Effect.flatMap(memberDb(userId), (db) =>
+        setWorkspaceTokenRepository(db, { workspaceId, repository, added }),
+      ),
     ),
 });
 
@@ -1455,7 +1458,11 @@ const READ_REPOSITORY_FILE_TOOL = memberMcpTool({
           Effect.flatMap(memberDb(userId), (db) => readTaskFile(db, taskId, window)),
           taskFileAnswerOf,
         ),
-      (userId, reached) => Effect.flatMap(readPlaceFile(userId, reached, window), readOrRefused),
+      (userId, reached) =>
+        memberDb(userId).pipe(
+          Effect.flatMap((db) => readPlaceFile(db, reached, window)),
+          Effect.flatMap(readOrRefused),
+        ),
     );
   },
 });
@@ -1496,7 +1503,11 @@ const LIST_REPOSITORY_FOLDER_TOOL = memberMcpTool({
           Effect.flatMap(memberDb(userId), (db) => readTaskTree(db, taskId, folder)),
           taskFileAnswerOf,
         ),
-      (userId, reached) => Effect.flatMap(readPlaceTree(userId, reached, folder), readOrRefused),
+      (userId, reached) =>
+        memberDb(userId).pipe(
+          Effect.flatMap((db) => readPlaceTree(db, reached, folder)),
+          Effect.flatMap(readOrRefused),
+        ),
     );
   },
 });
@@ -1523,7 +1534,10 @@ const LIST_REPOSITORY_SKILLS_TOOL = memberMcpTool({
   annotations: READ_ONLY,
   run: ({ workspace, repository }) =>
     repositoryAsMember(workspace, (userId, workspaceId) =>
-      Effect.flatMap(readPlaceSkills(userId, workspaceId, repository ?? null, true), readOrRefused),
+      memberDb(userId).pipe(
+        Effect.flatMap((db) => readPlaceSkills(db, workspaceId, repository ?? null, true)),
+        Effect.flatMap(readOrRefused),
+      ),
     ),
 });
 
@@ -1558,9 +1572,10 @@ const READ_GITHUB_ISSUE_TOOL = memberMcpTool({
       (member) => heldWorkspace(member, workspace, repository),
       (userId, workspaceId) =>
         Effect.gen(function* () {
+          const db = yield* memberDb(userId);
           const place = { workspaceId, repository };
-          const pullRequest = yield* readPlacePullRequest(userId, place, number);
-          const issue = pullRequest === null ? yield* readPlaceIssue(userId, place, number) : null;
+          const pullRequest = yield* readPlacePullRequest(db, place, number);
+          const issue = pullRequest === null ? yield* readPlaceIssue(db, place, number) : null;
 
           return { pullRequest, issue };
         }),
@@ -1579,7 +1594,7 @@ const READ_GITHUB_CONNECTION_TOOL = memberMcpTool({
   run: () =>
     Effect.gen(function* () {
       const member = yield* AdmittedMember;
-      const connection = yield* githubConnection(member.userId);
+      const connection = yield* githubConnection(yield* memberDb(member.userId));
 
       return { status: ACTION_RESULT_STATUS.ACCEPTED, ...connection };
     }),
@@ -1945,8 +1960,10 @@ const READ_PULL_REQUEST_CHAPTERS_TOOL = memberMcpTool({
   run: (asked) =>
     chaptersAsMember(asked, {
       generates: false,
-      agent: (userId, agent, number) => agentChaptersRead(userId, agent, number),
-      repository: repositoryChaptersRead,
+      agent: (userId, agent, number) =>
+        Effect.flatMap(memberDb(userId), (db) => agentChaptersRead(db, agent, number)),
+      repository: (userId, query) =>
+        Effect.flatMap(memberDb(userId), (db) => repositoryChaptersRead(db, query)),
     }),
 });
 
@@ -1981,8 +1998,13 @@ const GENERATE_PULL_REQUEST_CHAPTERS_TOOL = memberMcpTool({
             : Option.some(agentToolRejected(chaptersProviderRefusal(saved.success)));
         }),
       agent: (userId, agent, number) =>
-        agentChaptersGenerate({}, userId, agent, String(number), provider),
-      repository: (userId, query) => repositoryChaptersGenerate({}, userId, query, provider),
+        Effect.flatMap(memberDb(userId), (db) =>
+          agentChaptersGenerate({}, db, agent, String(number), provider),
+        ),
+      repository: (userId, query) =>
+        Effect.flatMap(memberDb(userId), (db) =>
+          repositoryChaptersGenerate({}, db, query, provider),
+        ),
     }),
 });
 

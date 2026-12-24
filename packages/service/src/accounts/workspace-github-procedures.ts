@@ -46,7 +46,7 @@ export function workspaceGithubProcedures(seams: WorkspaceGithubProcedureSeams) 
       );
 
       const state = yield* hostedStoreOrUnavailable(
-        createConnectIntent(context.userId, workspace.value.id),
+        createConnectIntent(context.db, workspace.value.id),
       );
 
       const url = new URL(installUrl);
@@ -59,7 +59,7 @@ export function workspaceGithubProcedures(seams: WorkspaceGithubProcedureSeams) 
     }),
     move: resource.move.effect(function* ({ input, context }) {
       const outcome = yield* hostedStoreOrUnavailable(
-        moveInstallationsAs(context.userId, input.sourceWorkspaceId, input.workspaceId),
+        moveInstallationsAs(context.db, input.sourceWorkspaceId, input.workspaceId),
       );
 
       if (outcome === MOVE_OUTCOME.NOT_FOUND) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);

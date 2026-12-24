@@ -1,3 +1,4 @@
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import type { AgentPullRequest } from "@repo/features/agent-wire";
 import type { PullRequestActionRequest } from "@repo/features/pull-request-write-wire";
 import { Effect, Option } from "effect";
@@ -53,10 +54,10 @@ export interface ReachedPullRequest {
 }
 
 export const reachedRepository = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   query: Omit<PullRequestQuery, "number">,
 ) {
-  const place = yield* memberPlace(userId, query);
+  const place = yield* memberPlace(db, query);
   const app = yield* GitHubApp;
 
   const minted = yield* githubReadRefusal(
@@ -76,7 +77,7 @@ export const reachedRepository = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 export const reachedByNumber = <A, R>(
-  userId: string,
+  db: MemberDatabase,
   query: PullRequestQuery,
   read: (
     bearer: GitHubBearer,
@@ -85,7 +86,7 @@ export const reachedByNumber = <A, R>(
   ) => Effect.Effect<Option.Option<A>, PullRequestReadFailure, R>,
 ) =>
   Effect.gen(function* () {
-    const { bearer, access, subject } = yield* reachedRepository(userId, query);
+    const { bearer, access, subject } = yield* reachedRepository(db, query);
 
     const found = yield* githubReadRefusal(
       read(bearer, subject.repository, query.number).pipe(markRefusedToken(access)),
@@ -102,9 +103,9 @@ interface ReachedOverview {
   readonly pullRequest: OverviewSubject;
 }
 
-export const reachedOverview = (userId: string, query: PullRequestQuery) =>
+export const reachedOverview = (db: MemberDatabase, query: PullRequestQuery) =>
   Effect.map(
-    reachedByNumber(userId, query, overviewPullOf),
+    reachedByNumber(db, query, overviewPullOf),
     ({ bearer, subject, found }): ReachedOverview => ({
       bearer,
       subject,
@@ -112,15 +113,19 @@ export const reachedOverview = (userId: string, query: PullRequestQuery) =>
     }),
   );
 
-export const reachedPullRequest = (userId: string, query: PullRequestQuery) =>
+export const reachedPullRequest = (db: MemberDatabase, query: PullRequestQuery) =>
   Effect.map(
-    reachedByNumber(userId, query, pullRequestOfNumber),
+    reachedByNumber(db, query, pullRequestOfNumber),
     ({ bearer, subject, found }): ReachedPullRequest => ({ bearer, subject, ...found }),
   );
 
-const writtenOn = <A>(userId: string, query: PullRequestQuery, write: MemberWrite<A>) =>
-  Effect.flatMap(reachedByNumber(userId, query, pullRequestByNumber), ({ subject }) =>
-    memberWriteOnReached(userId, { repository: subject.repository, number: query.number }, write),
+const writtenOn = <A>(db: MemberDatabase, query: PullRequestQuery, write: MemberWrite<A>) =>
+  Effect.flatMap(reachedByNumber(db, query, pullRequestByNumber), ({ subject }) =>
+    memberWriteOnReached(
+      db.userId,
+      { repository: subject.repository, number: query.number },
+      write,
+    ),
   );
 
 export function publishedOf(reached: ReachedPullRequest) {
@@ -137,22 +142,22 @@ export const changesOf = (reached: ReachedPullRequest) =>
 
 export const overviewOf = <A, R>(
   reached: ReachedOverview,
-  userId: string,
+  db: MemberDatabase,
   read: OverviewRead<A, R>,
 ) =>
   Effect.map(
-    githubReadRefusal(read(reached.bearer, reached.subject, reached.pullRequest, userId)),
+    githubReadRefusal(read(reached.bearer, reached.subject, reached.pullRequest, db.userId)),
     (part) => ({ pullRequest: part }),
   );
 
-export const viewedOf = (userId: string, query: PullRequestQuery) =>
-  Effect.map(writtenOn(userId, query, viewedRead), viewedAnswerOf);
+export const viewedOf = (db: MemberDatabase, query: PullRequestQuery) =>
+  Effect.map(writtenOn(db, query, viewedRead), viewedAnswerOf);
 
 export const actionOn = (
-  userId: string,
+  db: MemberDatabase,
   query: PullRequestQuery,
   request: PullRequestActionRequest,
 ) =>
-  Effect.tap(writtenOn(userId, query, actionWrite(request)), (written) =>
-    countedWrite(userId, query.workspaceId, request, written),
+  Effect.tap(writtenOn(db, query, actionWrite(request)), (written) =>
+    countedWrite(db.userId, query.workspaceId, request, written),
   ).pipe(Effect.map(writeAnswerOf));
