@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-export function useChanged(value: string | boolean): boolean {
+export function useChanged(value: string | number | boolean): boolean {
   const [seen, setSeen] = useState({ value, changed: false });
 
   if (seen.value === value) return seen.changed;

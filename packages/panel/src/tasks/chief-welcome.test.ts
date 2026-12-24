@@ -65,14 +65,19 @@ test("a setup step draws its check when it finishes in front of the member, neve
     );
 
   const arrived = () =>
-    [...container.querySelectorAll('[data-arrival="check"]')].map(
+    [...container.querySelectorAll('.ui-glyph-slot[data-arrival="check"]')].map(
       (glyph) => glyph.closest("li")?.textContent,
     );
 
+  const counted = () =>
+    container.querySelector('[role="progressbar"]')?.getAttribute("aria-valuetext");
+
   draw(setup);
   expect(arrived()).toEqual([]);
+  expect(counted()).toBe("2 of 3 done");
 
   draw({ ...setup, written: true });
-  expect(arrived()).toEqual([CHIEF_START.FIRST_TASK]);
+  expect(arrived()).toEqual([`Done: ${CHIEF_START.FIRST_TASK}`]);
+  expect(counted()).toBe("3 of 3 done");
   act(() => root.unmount());
 });

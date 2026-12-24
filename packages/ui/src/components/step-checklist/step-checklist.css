@@ -1,0 +1,55 @@
+@layer components {
+  .ui-step-checklist {
+    --ui-icon-gap: var(--ui-space-12);
+    --ui-list-inset: var(--ui-space-6);
+    --ui-type-label-weight: var(--ui-weight-regular);
+  }
+
+  .ui-step-bar-fill {
+    transform-origin: 0 50%;
+    transition: transform var(--ui-duration-showcase) var(--ui-motion-pane);
+  }
+
+  .ui-step-bar-shine {
+    opacity: 0;
+    background:
+      linear-gradient(
+        90deg,
+        transparent 30%,
+        color-mix(in srgb, var(--ui-color-ink-inverse) 30%, transparent) 50%,
+        transparent 70%
+      )
+      0 0 / 220% 100% no-repeat;
+  }
+
+  .ui-step-bar-shine[data-arrival="check"] {
+    animation: ui-step-shine var(--ui-duration-showcase) var(--ui-motion-exit);
+  }
+
+  .ui-struck-words[data-struck="true"] {
+    background: linear-gradient(currentColor, currentColor) 0 58% / 100% 1.5px no-repeat;
+  }
+
+  .ui-struck-words[data-arrival="check"] {
+    animation: ui-words-strike var(--ui-duration-shape) var(--ui-motion-pane)
+      var(--ui-duration-pane) backwards;
+  }
+
+  @keyframes ui-step-shine {
+    from {
+      opacity: 1;
+      background-position: 120% 0;
+    }
+
+    to {
+      opacity: 0;
+      background-position: -20% 0;
+    }
+  }
+
+  @keyframes ui-words-strike {
+    from {
+      background-size: 0% 1.5px;
+    }
+  }
+}

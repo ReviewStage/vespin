@@ -11,6 +11,8 @@ import {
   GlyphSlot,
   ProductMark,
   Stack,
+  StepDoneIcon,
+  StepOpenIcon,
   TEXT_VARIANT,
   Text,
   UserIcon,
@@ -29,11 +31,11 @@ function ArrivingStep(): React.JSX.Element {
       <span className="catalog-glyph-line">
         <GlyphSlot
           key={String(done)}
-          ink={done ? GLYPH_INK.MUTED : GLYPH_INK.TEXT}
-          label={done ? "Done" : "In progress"}
+          ink={done ? GLYPH_INK.TEXT : GLYPH_INK.SOFT}
+          label={done ? "Done" : "Open"}
           arrival={moved ? (done ? GLYPH_ARRIVAL.CHECK : GLYPH_ARRIVAL.STEP) : undefined}
         >
-          {done ? <CheckIcon /> : <CodeIcon />}
+          {done ? <StepDoneIcon /> : <StepOpenIcon />}
         </GlyphSlot>
         <Text variant={TEXT_VARIANT.CAPTION}>Send the invite email</Text>
       </span>

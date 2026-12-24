@@ -1,7 +1,8 @@
 import { Toast as BaseToast, type ToastObject } from "@base-ui/react/toast";
 import { Duration } from "effect";
 import { memo, type ReactNode } from "react";
-import { AlertIcon, CircleCheckIcon } from "../../icons/lucide-glyphs.js";
+import { AlertIcon } from "../../icons/lucide-glyphs.js";
+import { StepDoneIcon } from "../../icons/step-glyphs.js";
 import { type MarkProvider, PROVIDER_MARK_SIZE, ProviderMark } from "../../marks/provider-mark.js";
 import { ReplayPrivate, ReplayWords } from "../../session-replay-marks.js";
 import { STATUS_TONE } from "../../status-tone.js";
@@ -29,7 +30,7 @@ export const TOAST_HOLD = Duration.seconds(5);
 const MARK_INK = "text-foreground";
 
 const GLYPH_INK = {
-  [STATUS_TONE.COMPLETE]: "text-tone-ink",
+  [STATUS_TONE.COMPLETE]: "text-foreground",
   [STATUS_TONE.DANGER]: "text-tone-ink",
   [STATUS_TONE.ATTENTION]: "text-tone-ink",
   [STATUS_TONE.WORKING]: "text-muted-foreground",
@@ -74,7 +75,7 @@ const TOAST_TEXT =
 function ToneGlyph({ tone }: { tone: ToastTone }): React.JSX.Element {
   switch (tone) {
     case STATUS_TONE.COMPLETE:
-      return <CircleCheckIcon />;
+      return <StepDoneIcon />;
     case STATUS_TONE.DANGER:
     case STATUS_TONE.ATTENTION:
       return <AlertIcon />;

@@ -1,6 +1,7 @@
 import { CHECK_STATE, type CheckState } from "@repo/features/agent-wire";
 import type { ReactNode } from "react";
-import { CheckIcon, CircleSlashIcon, XIcon } from "../../icons/icons.js";
+import { CircleSlashIcon, XIcon } from "../../icons/icons.js";
+import { StepDoneIcon } from "../../icons/step-glyphs.js";
 import { useChanged } from "../../use-changed.js";
 import { arrivalProps, GLYPH_ARRIVAL } from "../glyph-slot/glyph-slot.js";
 import { SpinnerRing } from "../spinner/spinner.js";
@@ -8,14 +9,14 @@ import { SpinnerRing } from "../spinner/spinner.js";
 const CHECK_GLYPHS = {
   [CHECK_STATE.FAILED]: <XIcon />,
   [CHECK_STATE.PENDING]: <SpinnerRing />,
-  [CHECK_STATE.PASSED]: <CheckIcon />,
+  [CHECK_STATE.PASSED]: <StepDoneIcon />,
   [CHECK_STATE.SKIPPED]: <CircleSlashIcon />,
 } as const satisfies Record<CheckState, ReactNode>;
 
 const CHECK_INK = {
   [CHECK_STATE.FAILED]: "text-destructive",
   [CHECK_STATE.PENDING]: "text-muted-foreground",
-  [CHECK_STATE.PASSED]: "text-complete",
+  [CHECK_STATE.PASSED]: "text-foreground",
   [CHECK_STATE.SKIPPED]: "text-muted-foreground",
 } as const satisfies Record<CheckState, string>;
 

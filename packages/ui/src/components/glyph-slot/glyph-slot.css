@@ -6,34 +6,25 @@
   }
 
   .ui-glyph-slot[data-arrival="check"] {
-    animation-name: ui-glyph-slot-fade, ui-glyph-slot-check;
+    animation: none;
   }
 
-  :is(.ui-check-glyph, .ui-toast-glyph)[data-arrival="check"] {
-    animation:
-      ui-glyph-slot-fade var(--ui-duration-quick) var(--ui-motion-exit) backwards,
-      ui-glyph-slot-check var(--ui-duration-fast) var(--ui-spring-fast) backwards;
+  [data-arrival="check"] .ui-step-done {
+    animation: ui-step-done-pop var(--ui-duration-shape) var(--ui-motion-pane);
   }
 
-  [data-arrival="check"] .lucide-check {
-    --ui-check-length: 24px;
-    --ui-check-delay: 0ms;
+  [data-arrival="check"] .ui-step-done > circle {
+    animation: ui-step-done-fill var(--ui-duration-pane) var(--ui-motion-pane);
   }
 
-  [data-arrival="check"] .lucide-circle-check {
-    --ui-check-length: 12px;
-    --ui-check-delay: var(--ui-duration-quick);
-  }
-
-  [data-arrival="check"] :is(.lucide-check, .lucide-circle-check) > path {
-    stroke-dasharray: var(--ui-check-length);
-    animation: ui-check-draw var(--ui-duration-shape) var(--ui-motion-pane) var(--ui-check-delay)
+  [data-arrival="check"] .ui-step-done > path {
+    stroke-dasharray: 1px;
+    animation: ui-check-draw var(--ui-duration-shape) var(--ui-motion-pane) var(--ui-duration-quick)
       backwards;
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .ui-glyph-slot[data-arrival],
-    :is(.ui-check-glyph, .ui-toast-glyph)[data-arrival="check"] {
+    .ui-glyph-slot[data-arrival="step"] {
       animation: ui-glyph-slot-fade var(--ui-duration-quick) var(--ui-motion-exit) backwards;
     }
   }
@@ -50,15 +41,25 @@
     }
   }
 
-  @keyframes ui-glyph-slot-check {
+  @keyframes ui-step-done-pop {
     from {
       transform: scale(0.9);
+    }
+
+    60% {
+      transform: scale(1.06);
+    }
+  }
+
+  @keyframes ui-step-done-fill {
+    from {
+      fill-opacity: 0;
     }
   }
 
   @keyframes ui-check-draw {
     from {
-      stroke-dashoffset: calc(-1 * var(--ui-check-length));
+      stroke-dashoffset: 1px;
     }
   }
 }

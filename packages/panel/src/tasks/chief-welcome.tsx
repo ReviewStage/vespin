@@ -4,10 +4,6 @@ import type { CatalogModel } from "@repo/features/models-wire";
 import { EVERY_WORKSPACE } from "@repo/host/app-state";
 import {
   BANNER_LOOK,
-  CircleCheckIcon,
-  GLYPH_ARRIVAL,
-  GLYPH_INK,
-  GlyphSlot,
   LIST_ROW_TITLE_LINES,
   LIST_VARIANT,
   List,
@@ -16,6 +12,8 @@ import {
   NoticeCard,
   ProviderMark,
   STATUS_TONE,
+  StepChecklist,
+  StepRow,
   useChanged,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -57,6 +55,12 @@ const ASK_GLYPH = {
   [CHIEF_ASK_KIND.RED_MAIN]: <GLYPH.CHECKS />,
   [CHIEF_ASK_KIND.DIGEST]: <EntityGlyph kind={ENTITY_KIND.AUTOMATION} />,
 } as const satisfies Record<ChiefAsk["kind"], ReactNode>;
+
+const STEP_ICON = {
+  AGENT: <EntityGlyph kind={ENTITY_KIND.AGENT} />,
+  GITHUB: <ProviderMark provider={MARK_PROVIDER.GITHUB} />,
+  FIRST_TASK: <EntityGlyph kind={ENTITY_KIND.PLAN} />,
+} as const satisfies Record<string, ReactNode>;
 
 export interface ChiefStart {
   readonly shown: ChiefStartShown;
@@ -175,26 +179,11 @@ function AgentStep({
   const connect = useConnectAgent(models, unpaid, NOTICE_LOOK.CHAT);
 
   return (
-    <ListRow
-      leading={<EntityGlyph kind={ENTITY_KIND.AGENT} />}
+    <StepRow
+      icon={STEP_ICON.AGENT}
       title={CHIEF_START.AGENT}
       description={connect.line}
-      chevron
       onPress={() => connect.connect(connect.offered.length === 1 ? connect.offered[0] : undefined)}
-    />
-  );
-}
-
-function DoneStep({ title, arrived }: { title: string; arrived: boolean }): React.JSX.Element {
-  return (
-    <ListRow
-      leading={
-        <GlyphSlot ink={GLYPH_INK.COMPLETE} arrival={arrived ? GLYPH_ARRIVAL.CHECK : undefined}>
-          <CircleCheckIcon />
-        </GlyphSlot>
-      }
-      title={title}
-      muted
     />
   );
 }
@@ -209,51 +198,50 @@ function Checklist({
   const { unpaid, models, mend, repositoryLeft, written } = start;
   const first = firstTaskAsk(start.repositories);
   const agentDone = unpaid === undefined || models === undefined;
+  const githubDone = repositoryLeft === false;
   const agentArrived = useChanged(agentDone);
   const githubArrived = useChanged(mend === undefined);
   const writtenArrived = useChanged(written);
+  const steps = [agentDone, githubDone, written];
 
   return (
-    <List label={CHIEF_START.SETUP_TITLE} variant={LIST_VARIANT.CARD}>
+    <StepChecklist
+      title={CHIEF_START.SETUP_TITLE}
+      done={steps.filter(Boolean).length}
+      total={steps.length}
+    >
       {agentDone ? (
-        <DoneStep title={CHIEF_START.AGENT} arrived={agentArrived} />
+        <StepRow icon={STEP_ICON.AGENT} title={CHIEF_START.AGENT} done arrived={agentArrived} />
       ) : (
         <AgentStep models={models} unpaid={unpaid} />
       )}
-      {repositoryLeft === false ? (
-        <DoneStep title={CHIEF_START.GITHUB} arrived={githubArrived} />
+      {githubDone ? (
+        <StepRow icon={STEP_ICON.GITHUB} title={CHIEF_START.GITHUB} done arrived={githubArrived} />
       ) : mend === undefined ? null : (
-        <ListRow
-          leading={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
+        <StepRow
+          icon={STEP_ICON.GITHUB}
           title={mend.state.label}
           description={<RepositoryMendDetail mend={mend} />}
           descriptionWraps
-          chevron
           onPress={mend.open}
         />
       )}
       {written ? (
-        <DoneStep title={CHIEF_START.FIRST_TASK} arrived={writtenArrived} />
+        <StepRow
+          icon={STEP_ICON.FIRST_TASK}
+          title={CHIEF_START.FIRST_TASK}
+          done
+          arrived={writtenArrived}
+        />
       ) : (
-        <ListRow
-          leading={<EntityGlyph kind={ENTITY_KIND.PLAN} />}
+        <StepRow
+          icon={STEP_ICON.FIRST_TASK}
           title={CHIEF_START.FIRST_TASK}
           description={<AskTitle ask={first} />}
-          chevron
           onPress={() => fill(first.words)}
         />
       )}
-    </List>
-  );
-}
-
-function StartCard({ title, children }: { title: string; children: ReactNode }): React.JSX.Element {
-  return (
-    <div className="ms-channel-text max-w-channel-card">
-      <NoticeCard look={BANNER_LOOK.CARD} tone={STATUS_TONE.WORKING} title={title}>
-        <div className="flex min-w-0 flex-col pt-control-gap">{children}</div>
-      </NoticeCard>
-    </div>
+    </StepChecklist>
   );
 }
 
@@ -272,12 +260,20 @@ export function ChiefStartCard({
   const checklist = start.shown === CHIEF_START_SHOWN.CHECKLIST;
 
   return (
-    <StartCard title={checklist ? CHIEF_START.SETUP_TITLE : CHIEF_START.ASKS_TITLE}>
+    <div className="ms-channel-text max-w-channel-card">
       {checklist ? (
         <Checklist start={start} fill={fill} />
       ) : (
-        <Asks repositories={start.repositories} fill={fill} />
+        <NoticeCard
+          look={BANNER_LOOK.CARD}
+          tone={STATUS_TONE.WORKING}
+          title={CHIEF_START.ASKS_TITLE}
+        >
+          <div className="flex min-w-0 flex-col pt-control-gap">
+            <Asks repositories={start.repositories} fill={fill} />
+          </div>
+        </NoticeCard>
       )}
-    </StartCard>
+    </div>
   );
 }

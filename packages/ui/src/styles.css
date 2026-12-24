@@ -88,6 +88,7 @@
 @import "./components/tile-column/tile-column.css";
 @import "./components/auth-page/auth-page.css";
 @import "./components/glyph-slot/glyph-slot.css";
+@import "./components/step-checklist/step-checklist.css";
 @import "./components/corner-count/corner-count.css";
 @import "./components/status-dot/status-dot.css";
 @import "./components/resize-edge/resize-edge.css";

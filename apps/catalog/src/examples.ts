@@ -169,6 +169,7 @@ import { SOCIAL_SIGN_IN_EXAMPLE } from "./examples/social-sign-in";
 import { SPINNERS_EXAMPLE } from "./examples/spinners";
 import { SPLIT_BARS_EXAMPLE } from "./examples/split-bars";
 import { SPLIT_BUTTONS_EXAMPLE } from "./examples/split-buttons";
+import { STEP_CHECKLIST_EXAMPLE } from "./examples/step-checklist";
 import { STEPS_EXAMPLE } from "./examples/steps";
 import { SUGGESTION_CARDS_EXAMPLE } from "./examples/suggestion-cards";
 import { SWATCHES_EXAMPLE } from "./examples/swatches";
@@ -341,6 +342,7 @@ export const EXAMPLES: readonly Example[] = [
   PROSE_EXAMPLE,
   PROVIDER_BUTTONS_EXAMPLE,
   ROLLING_NUMBER_EXAMPLE,
+  STEP_CHECKLIST_EXAMPLE,
   PUBLIC_PAGE_EXAMPLE,
   LANDING_EXAMPLE,
   SCROLL_AREA_EXAMPLE,

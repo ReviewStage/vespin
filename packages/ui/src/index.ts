@@ -496,6 +496,10 @@ export * from "./components/split-button/split-button.js";
 
 export * from "./components/status-dot/status-dot.js";
 
+export * from "./components/step-checklist/step-checklist.js";
+
+export * from "./components/step-checklist/struck-words.js";
+
 export * from "./components/stepped-back/stepped-back.js";
 
 export * from "./components/steps/steps.js";
@@ -591,6 +595,8 @@ export * from "./css.js";
 export * from "./face/glyphs.js";
 
 export * from "./icons/lucide-glyphs.js";
+
+export * from "./icons/step-glyphs.js";
 
 export * from "./join-refs.js";
 

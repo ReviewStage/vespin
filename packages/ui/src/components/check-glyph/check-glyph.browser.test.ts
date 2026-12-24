@@ -52,12 +52,12 @@ test("a check draws in only when it passes while shown, and never again when its
 
   for (const each of drawing()) {
     each.pause();
-    each.currentTime = 100;
+    each.currentTime = 240;
   }
 
   const left = Number.parseFloat(getComputedStyle(tick).strokeDashoffset);
-  expect(left).toBeGreaterThan(-24);
-  expect(left).toBeLessThan(0);
+  expect(left).toBeGreaterThan(0);
+  expect(left).toBeLessThan(1);
 
   for (const each of drawing()) each.play();
 

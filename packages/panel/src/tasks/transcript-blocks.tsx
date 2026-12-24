@@ -81,6 +81,7 @@ import {
   GAP,
   GLYPH_ARRIVAL,
   GLYPH_INK,
+  type GlyphInk,
   GlyphSlot,
   INLINE_REF_LOOK,
   InlineCode,
@@ -97,6 +98,9 @@ import {
   ReactionRow,
   RollingNumber,
   Stack,
+  StepDoneIcon,
+  StepOpenIcon,
+  StruckWords,
   TEXT_ELEMENT,
   TEXT_LINK_LOOK,
   TEXT_TONE,
@@ -133,9 +137,7 @@ import {
   CalendarCogIcon,
   CalendarPlusIcon,
   CalendarXIcon,
-  CircleCheckIcon,
   CircleDotDashedIcon,
-  CircleIcon,
   CirclePlusIcon,
   CircleStopIcon,
   CornerDownRightIcon,
@@ -1885,10 +1887,17 @@ export function CallReactions({
 }
 
 const TODO_LOOK = {
-  [AGENT_TODO_STATUS.PENDING]: { Icon: CircleIcon, label: "Pending" },
-  [AGENT_TODO_STATUS.IN_PROGRESS]: { Icon: CircleDotDashedIcon, label: "In progress" },
-  [AGENT_TODO_STATUS.DONE]: { Icon: CircleCheckIcon, label: "Done" },
-} as const satisfies Record<AgentTodoStatus, { Icon: LucideIcon; label: string }>;
+  [AGENT_TODO_STATUS.PENDING]: { Icon: StepOpenIcon, ink: GLYPH_INK.SOFT, label: "Pending" },
+  [AGENT_TODO_STATUS.IN_PROGRESS]: {
+    Icon: CircleDotDashedIcon,
+    ink: GLYPH_INK.TEXT,
+    label: "In progress",
+  },
+  [AGENT_TODO_STATUS.DONE]: { Icon: StepDoneIcon, ink: GLYPH_INK.TEXT, label: "Done" },
+} as const satisfies Record<
+  AgentTodoStatus,
+  { Icon: LucideIcon | (() => React.JSX.Element); ink: GlyphInk; label: string }
+>;
 
 export type TranscriptTodosProps = Omit<ComponentProps<typeof Tool>, "children"> &
   Pick<ToolHeaderProps, "state" | "subject"> & {
@@ -1930,7 +1939,7 @@ function TodoItem({ todo, live }: { todo: AgentTodos["todos"][number]; live: boo
       <GlyphSlot
         key={todo.status}
         line
-        ink={todo.status === AGENT_TODO_STATUS.IN_PROGRESS ? GLYPH_INK.TEXT : GLYPH_INK.MUTED}
+        ink={look.ink}
         label={look.label}
         arrival={arrived ? (done ? GLYPH_ARRIVAL.CHECK : GLYPH_ARRIVAL.STEP) : undefined}
       >
@@ -1940,10 +1949,10 @@ function TodoItem({ todo, live }: { todo: AgentTodos["todos"][number]; live: boo
           <StateGlyph state={GLYPH_STATE.REST} glyph={<look.Icon aria-hidden="true" />} />
         )}
       </GlyphSlot>
-      <span
-        className={`min-w-0 wrap-anywhere transition-[color] duration-(--ui-duration-quick) ease-motion-exit${done ? " text-muted-foreground" : ""}`}
-      >
-        <ReplayPrivate>{todo.content}</ReplayPrivate>
+      <span className="min-w-0 wrap-anywhere">
+        <StruckWords struck={done} arrived={arrived}>
+          <ReplayPrivate>{todo.content}</ReplayPrivate>
+        </StruckWords>
       </span>
     </li>
   );
