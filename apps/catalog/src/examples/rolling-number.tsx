@@ -46,8 +46,8 @@ function RollingNumbers(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="rolling-number-formatted" title="A formatted figure">
         <Inline gap={GAP.CONTROL}>
-          <Text variant={TEXT_VARIANT.TITLE}>
-            <RollingNumber value={spend} text={USD.format(spend)} />
+          <Text variant={TEXT_VARIANT.FIGURE}>
+            <RollingNumber value={spend} text={USD.format(spend)} countIn />
           </Text>
           <Button variant={BUTTON_VARIANT.OUTLINE} onClick={() => setRange((now) => now + 1)}>
             Next figure

@@ -62,7 +62,7 @@ function glyphsOf(text: string, before: Shown | undefined, up: boolean): readonl
 function DigitWheel({ turn, arrived }: { turn: number; arrived: boolean }): React.JSX.Element {
   return (
     <span
-      className="ui-rolling-number-wheel inline-grid [clip-path:inset(0)]"
+      className="ui-rolling-number-wheel inline-grid text-center"
       style={cssCustomProperties({ "--ui-rolling-number-turn": turn })}
       data-arrived={arrived ? "" : undefined}
     >
@@ -81,9 +81,11 @@ function DigitWheel({ turn, arrived }: { turn: number; arrived: boolean }): Reac
 export function RollingNumber({
   value,
   text = String(value),
+  countIn = false,
 }: {
   value: number;
   text?: string | undefined;
+  countIn?: boolean | undefined;
 }): React.JSX.Element {
   const [held, setHeld] = useState<Shown>(() => ({
     value,
@@ -99,7 +101,10 @@ export function RollingNumber({
   }
 
   return (
-    <span className="ui-rolling-number relative inline-flex tabular-nums">
+    <span
+      className="ui-rolling-number relative inline-flex leading-figure whitespace-nowrap tabular-nums"
+      data-count-in={countIn ? "" : undefined}
+    >
       <VisuallyHidden>{text}</VisuallyHidden>
       <span className={`ui-rolling-number-drawn inline-flex ${REPLAY_LEFT_OUT}`} aria-hidden="true">
         {shown.glyphs.map(({ key, char, turn, arrived }) =>
@@ -108,7 +113,6 @@ export function RollingNumber({
               key={key}
               className="whitespace-pre before:content-[attr(data-char)]"
               data-char={char}
-              data-arrived={arrived ? "" : undefined}
             />
           ) : (
             <DigitWheel key={key} turn={turn} arrived={arrived} />

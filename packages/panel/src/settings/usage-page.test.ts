@@ -650,13 +650,13 @@ test("formats zero-baseline Est. API value trends in dollars, not microdollars",
 
   await vi.waitFor(() => {
     expect(container.textContent).toContain("~$1.20");
-    expect(container.textContent).toContain("+$1.20 against the 30 days before");
+    expect(container.textContent).toContain("+$1.20 vs 30 days before");
     expect(container.textContent).toContain("5 h");
-    expect(container.textContent).toContain("+5 h against the 30 days before");
+    expect(container.textContent).toContain("+5 h vs 30 days before");
   });
 
   expect(container.textContent).not.toContain("1,200,000");
-  expect(container.textContent).not.toContain("+300 against");
+  expect(container.textContent).not.toContain("+300 vs");
 });
 
 test("switching between members holds the last figures, busy, and flashes no false empty state while loading", async () => {

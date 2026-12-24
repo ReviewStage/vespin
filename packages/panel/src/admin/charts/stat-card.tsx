@@ -20,7 +20,9 @@ const METRIC_CARD_GROUPED =
   "shadow-[1px_0_0_var(--ui-color-border),0_1px_0_var(--ui-color-border)] px-(--ui-card-inset) py-(--ui-card-inset-compact) @min-[720px]/admin-section:flex-1 @min-[720px]/admin-section:basis-36";
 
 const METRIC_CARD_GRID =
-  "shadow-[1px_0_0_var(--ui-color-border),0_1px_0_var(--ui-color-border)] px-(--ui-card-inset) py-(--ui-card-inset-compact)";
+  "shadow-[1px_0_0_var(--ui-color-border),0_1px_0_var(--ui-color-border)] p-(--ui-space-20)";
+
+const METRIC_GRID_LINES = "flex flex-col gap-(--ui-space-10)";
 
 const METRIC_FIGURE = "whitespace-nowrap tabular-nums";
 
@@ -52,13 +54,63 @@ function MetricFrame({
   );
 }
 
-function MetricFigure({ children }: { children: React.ReactNode }): React.JSX.Element {
+function MetricFigure({
+  grid = false,
+  children,
+}: {
+  grid?: boolean;
+  children: React.ReactNode;
+}): React.JSX.Element {
   return (
     <div className={METRIC_FIGURE}>
-      <Text as={TEXT_ELEMENT.DIV} variant={TEXT_VARIANT.TITLE}>
+      <Text as={TEXT_ELEMENT.DIV} variant={grid ? TEXT_VARIANT.FIGURE : TEXT_VARIANT.TITLE}>
         {children}
       </Text>
     </div>
+  );
+}
+
+function MetricLines({
+  grid,
+  label,
+  hint,
+  children,
+}: {
+  grid: boolean;
+  label: React.ReactNode;
+  hint?: React.ReactNode;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  if (grid) {
+    return (
+      <div className={METRIC_GRID_LINES}>
+        <Text as={TEXT_ELEMENT.DIV} variant={TEXT_VARIANT.GROUP} className="text-foreground">
+          {label}
+        </Text>
+        {children}
+        {hint === undefined ? null : (
+          <Text as={TEXT_ELEMENT.DIV} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+            {hint}
+          </Text>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <Stack gap={GAP.CONTROL}>
+      <Text as={TEXT_ELEMENT.DIV} variant={TEXT_VARIANT.LABEL} tone={TEXT_TONE.MUTED}>
+        {label}
+      </Text>
+      <Stack gap={GAP.TIGHT}>
+        {children}
+        {hint === undefined ? null : (
+          <Text as={TEXT_ELEMENT.DIV} tone={TEXT_TONE.MUTED}>
+            {hint}
+          </Text>
+        )}
+      </Stack>
+    </Stack>
   );
 }
 
@@ -79,15 +131,9 @@ export function MetricCard({
 }): React.JSX.Element {
   return (
     <MetricFrame grouped={grouped} grid={grid} title={title}>
-      <Stack gap={GAP.CONTROL}>
-        <Text as={TEXT_ELEMENT.DIV} variant={TEXT_VARIANT.LABEL} tone={TEXT_TONE.MUTED}>
-          {label}
-        </Text>
-        <Stack gap={GAP.TIGHT}>
-          {children}
-          {hint === undefined ? null : <Text tone={TEXT_TONE.MUTED}>{hint}</Text>}
-        </Stack>
-      </Stack>
+      <MetricLines grid={grid} label={label} hint={hint}>
+        {children}
+      </MetricLines>
     </MetricFrame>
   );
 }
@@ -112,11 +158,11 @@ function StatCard({
   grid?: boolean;
 }): React.JSX.Element {
   const figure = (
-    <MetricFigure>
+    <MetricFigure grid={grid}>
       {amount === undefined || amount === null ? (
         value
       ) : (
-        <RollingNumber value={amount} text={value} />
+        <RollingNumber value={amount} text={value} countIn />
       )}
     </MetricFigure>
   );
@@ -148,23 +194,17 @@ export function MetricCardSkeleton({
 }): React.JSX.Element {
   return (
     <MetricFrame grouped={grouped} grid={grid}>
-      <Stack gap={GAP.CONTROL}>
-        <Text as={TEXT_ELEMENT.DIV} variant={TEXT_VARIANT.LABEL}>
-          <Skeleton width={SKELETON_LABEL_WIDTH} />
-        </Text>
-        <Stack gap={GAP.TIGHT}>
-          {children ?? (
-            <MetricFigure>
-              <Skeleton width={SKELETON_VALUE_WIDTH} />
-            </MetricFigure>
-          )}
-          {hint ? (
-            <Text as={TEXT_ELEMENT.DIV}>
-              <Skeleton width={SKELETON_HINT_WIDTH} />
-            </Text>
-          ) : null}
-        </Stack>
-      </Stack>
+      <MetricLines
+        grid={grid}
+        label={<Skeleton width={SKELETON_LABEL_WIDTH} />}
+        hint={hint ? <Skeleton width={SKELETON_HINT_WIDTH} /> : undefined}
+      >
+        {children ?? (
+          <MetricFigure grid={grid}>
+            <Skeleton width={SKELETON_VALUE_WIDTH} />
+          </MetricFigure>
+        )}
+      </MetricLines>
     </MetricFrame>
   );
 }
@@ -187,8 +227,7 @@ function StatGroup({ children }: { children: React.ReactNode }): React.JSX.Eleme
   );
 }
 
-const STAT_GRID =
-  "grid grid-cols-1 gap-px @min-[380px]/stat-grid:grid-cols-2 @min-[560px]/stat-grid:grid-cols-3";
+const STAT_GRID = "grid grid-cols-1 gap-px @min-[520px]/stat-grid:grid-cols-2";
 
 function StatGrid({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (

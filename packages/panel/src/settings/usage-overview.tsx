@@ -28,8 +28,8 @@ import {
   Inline,
   SettingsBlock,
   SettingsSection,
+  TrendBadge,
 } from "@repo/ui";
-import { formatTrendMove } from "@repo/ui/admin-format";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
@@ -92,7 +92,7 @@ const WORDS = {
   TOKENS_READ_FAILED: "Couldn't load usage.",
   NO_INPUT: "No input tokens",
   UNKNOWN: "—",
-  against: (move: string, days: number) => `${move} against the ${days} days before`,
+  against: (days: number) => `vs ${days} days before`,
   cached: (cached: number, input: number) =>
     `${formatCompact(cached)} of ${formatCompact(input)} input tokens`,
 } as const;
@@ -173,24 +173,50 @@ function figuresOf(
   };
 }
 
+function scoped(words: string, scope: string | undefined): string {
+  return scope === undefined ? words : `${words} · ${scope}`;
+}
+
+function TrendHint({
+  recent,
+  prior,
+  move,
+  range,
+  scope,
+}: {
+  recent: number;
+  prior: number;
+  move?: string | undefined;
+  range: DayRange;
+  scope?: string | undefined;
+}): React.JSX.Element {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-(--ui-space-8) gap-y-(--ui-space-4)">
+      <TrendBadge recent={recent} prior={prior} text={move} />{" "}
+      <span>{scoped(WORDS.against(rangeLength(range)), scope)}</span>
+    </span>
+  );
+}
+
 function againstPrior(
   overview: Overview,
   pick: (figures: RangeFigures) => number | undefined,
-): string {
+  scope?: string,
+): ReactNode {
   const recent = pick(overview.shown);
   const { range, figures } = overview.prior;
   const prior = figures === undefined ? undefined : pick(figures);
 
-  if (recent === undefined) return WORDS.UNREAD;
+  if (recent === undefined) return scoped(WORDS.UNREAD, scope);
 
-  if (range === undefined) return WORDS.NO_PRIOR;
+  if (range === undefined) return scoped(WORDS.NO_PRIOR, scope);
 
-  if (prior === undefined) return WORDS.notCompared(rangeLength(range));
+  if (prior === undefined) return scoped(WORDS.notCompared(rangeLength(range)), scope);
 
-  return WORDS.against(formatTrendMove({ recent, prior }), rangeLength(range));
+  return <TrendHint recent={recent} prior={prior} range={range} scope={scope} />;
 }
 
-function apiValueHint(overview: Overview): string | undefined {
+function apiValueHint(overview: Overview): ReactNode {
   const recent = overview.shown.listPriceMicroUsd;
 
   if (recent === null) return undefined;
@@ -202,13 +228,12 @@ function apiValueHint(overview: Overview): string | undefined {
 
   if (recent === 0 && prior === 0) return undefined;
 
-  const move =
-    prior === 0 ? `+${formatUsd(recent / MICRO_USD_PER_USD)}` : formatTrendMove({ recent, prior });
+  const move = prior === 0 ? `+${formatUsd(recent / MICRO_USD_PER_USD)}` : undefined;
 
-  return WORDS.against(move, rangeLength(range));
+  return <TrendHint recent={recent} prior={prior} move={move} range={range} />;
 }
 
-function sandboxHoursHint(overview: Overview): string | undefined {
+function sandboxHoursHint(overview: Overview): ReactNode {
   const recent = overview.shown.sandboxMinutes;
 
   if (recent === undefined) return WORDS.UNREAD;
@@ -220,9 +245,9 @@ function sandboxHoursHint(overview: Overview): string | undefined {
 
   if (recent === 0 && prior === 0) return undefined;
 
-  const move = prior === 0 ? `+${formatSandboxHours(recent)}` : formatTrendMove({ recent, prior });
+  const move = prior === 0 ? `+${formatSandboxHours(recent)}` : undefined;
 
-  return WORDS.against(move, rangeLength(range));
+  return <TrendHint recent={recent} prior={prior} move={move} range={range} />;
 }
 
 function shownCount(value: number | undefined): string {
@@ -232,10 +257,12 @@ function shownCount(value: number | undefined): string {
 function activityHint(
   overview: Overview,
   pick: (figures: RangeFigures) => number | undefined,
-): string {
-  const hint = againstPrior(overview, pick);
-
-  return overview.providerFiltered ? `${hint} · ${WORDS.ALL_PROVIDERS_SCOPE}` : hint;
+): ReactNode {
+  return againstPrior(
+    overview,
+    pick,
+    overview.providerFiltered ? WORDS.ALL_PROVIDERS_SCOPE : undefined,
+  );
 }
 
 function cacheHitRate({ cachedInputTokens, inputTokens }: RangeFigures): number | null {

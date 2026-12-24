@@ -1,4 +1,4 @@
-@property --ui-rolling-number-turn {
+@property --ui-rolling-number-at {
   syntax: "<number>";
   inherits: true;
   initial-value: 0;
@@ -6,22 +6,38 @@
 
 @layer components {
   .ui-rolling-number-wheel {
-    transition: --ui-rolling-number-turn var(--ui-duration-shape) var(--ui-motion-pane);
+    --ui-rolling-number-at: var(--ui-rolling-number-turn);
+
+    transition: --ui-rolling-number-at var(--ui-duration-roll) var(--ui-motion-roll);
+    mask-image: linear-gradient(transparent, #000 14%, #000 86%, transparent);
+  }
+
+  .ui-rolling-number[data-count-in] .ui-rolling-number-wheel {
+    animation: ui-rolling-number-count-in var(--ui-duration-roll) var(--ui-motion-roll) backwards;
+  }
+
+  .ui-rolling-number .ui-rolling-number-wheel[data-arrived] {
+    animation:
+      ui-rolling-number-count-in var(--ui-duration-roll) var(--ui-motion-roll) backwards,
+      ui-rolling-number-arrive var(--ui-duration-shape) var(--ui-motion-roll) backwards;
   }
 
   .ui-rolling-number-face {
     transform: translateY(
-      calc((mod(var(--ui-rolling-number-face) - var(--ui-rolling-number-turn) + 5, 10) - 5) * 100%)
+      calc((mod(var(--ui-rolling-number-face) - var(--ui-rolling-number-at) + 5, 10) - 5) * 100%)
     );
   }
 
-  .ui-rolling-number-drawn > [data-arrived] {
-    animation: ui-rolling-number-arrive var(--ui-duration-pane) var(--ui-motion-pane) backwards;
+  @keyframes ui-rolling-number-count-in {
+    from {
+      --ui-rolling-number-at: 0;
+    }
   }
 
   @keyframes ui-rolling-number-arrive {
     from {
       opacity: 0;
+      transform: translateY(-35%);
     }
   }
 }
