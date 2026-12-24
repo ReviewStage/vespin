@@ -63,6 +63,14 @@ export {
 } from "./lenient-read.js";
 
 export {
+  RUNNER_PROTOCOL,
+  type RunnerHandshake,
+  RunnerHandshakeSchema,
+  type RunnerProtocolRefusal,
+  RunnerProtocolRefusalSchema,
+} from "./runner-protocol.js";
+
+export {
   DEFAULT_SANDBOX_PROVIDER,
   DEVICE_ARCH,
   type DeviceArch,

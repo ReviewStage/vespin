@@ -7,24 +7,18 @@ import type {
   TriggerEvent,
   TriggerProvider,
 } from "@repo/features/trigger-catalog";
-import { EXCESS_KEYS, type UnparsedWireValue } from "@repo/wire";
+import { EXCESS_KEYS, type UnparsedWireValue, Viewer } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Duration, type Effect, type Option, Redacted, type Schema } from "effect";
+import type { HostedRefusal } from "../http/http-effect.js";
 
-export const TRIGGER_VERIFICATION = {
-  VALID: "valid",
-  INVALID: "invalid",
-  UNCONFIGURED: "unconfigured",
-} as const;
-
-type TriggerVerification = (typeof TRIGGER_VERIFICATION)[keyof typeof TRIGGER_VERIFICATION];
-
-export interface TriggerRequest {
+export interface WebhookRequest {
   readonly headers: Readonly<Record<string, string | undefined>>;
 }
 
-export interface TriggerDelivery extends TriggerRequest {
-  readonly body: Uint8Array;
+export interface WebhookDelivery extends WebhookRequest {
+  readonly viewer: Viewer;
+  readonly id: string;
   readonly payload: UnparsedWireValue;
 }
 
@@ -50,17 +44,20 @@ export interface TriggerSource<R> {
   readonly provider: TriggerProvider;
   readonly path: `/api/${string}`;
   readonly acceptedStatus?: number;
-  readonly verify: (
-    request: TriggerRequest,
+  readonly signature: HmacSignature;
+  readonly secret: Effect.Effect<Option.Option<Redacted.Redacted>, never, R>;
+  readonly parse?: (
+    request: WebhookRequest,
     body: Uint8Array,
-  ) => Effect.Effect<TriggerVerification, never, R>;
+  ) => Effect.Effect<UnparsedWireValue, HostedRefusal>;
+  readonly deliveryId: (request: WebhookRequest) => string | undefined;
   readonly lifecycle?: (
-    delivery: TriggerDelivery,
+    delivery: WebhookDelivery,
   ) => Effect.Effect<boolean, TaskStoreFailure, DatabaseServices>;
   readonly workspaceOf: (
-    delivery: TriggerDelivery,
+    delivery: WebhookDelivery,
   ) => Effect.Effect<Option.Option<string>, TaskStoreFailure, DatabaseServices>;
-  readonly normalize: (delivery: TriggerDelivery) => readonly NormalizedEvent[];
+  readonly normalize: (delivery: WebhookDelivery) => readonly NormalizedEvent[];
 }
 
 const SUMMARY_MAX_BYTES = 4096;
@@ -68,13 +65,14 @@ const SUMMARY_MAX_BYTES = 4096;
 const SUMMARY_CUT = "\n…";
 
 interface HmacTimestamp {
-  readonly read: (request: TriggerRequest) => string | undefined;
+  readonly read: (request: WebhookRequest) => string | undefined;
   readonly instant: (spelled: string) => number | undefined;
   readonly signedAhead: (spelled: string) => string;
   readonly tolerance: Duration.Duration;
 }
 
 export interface HmacSignature {
+  readonly source: string;
   readonly header: string;
   readonly encoding: "hex" | "base64";
   readonly prefix?: string;
@@ -109,7 +107,7 @@ function decodedDigest(encoded: string, encoding: HmacSignature["encoding"]): Bu
 
 function signedAheadOf(
   timestamp: HmacTimestamp | undefined,
-  request: TriggerRequest,
+  request: WebhookRequest,
   nowMillis: number | undefined,
 ): string | undefined {
   if (timestamp === undefined) return "";
@@ -137,29 +135,32 @@ export function readDelivery<S extends Schema.ConstraintDecoder<unknown>>(
 
 export function hmacVerifier(signature: HmacSignature) {
   const name = signature.header.toLowerCase();
+  const viewer = Viewer.cases.Webhook.make({ source: signature.source });
 
   return (
-    request: TriggerRequest,
+    request: WebhookRequest,
     body: Uint8Array,
     secret: Redacted.Redacted,
     nowMillis?: number,
-  ): boolean => {
+  ): Viewer | undefined => {
     const header = request.headers[name]?.trim();
 
-    if (header === undefined) return false;
+    if (header === undefined) return undefined;
     const signed = signedAheadOf(signature.timestamp, request, nowMillis);
 
-    if (signed === undefined) return false;
+    if (signed === undefined) return undefined;
     const key = Redacted.value(secret);
 
-    if (key.trim().length === 0) return false;
+    if (key.trim().length === 0) return undefined;
     const wanted = createHmac("sha256", key).update(signed).update(body).digest();
 
-    return offeredDigests(signature, header).some((encoded) => {
+    const holds = offeredDigests(signature, header).some((encoded) => {
       const offered = decodedDigest(encoded, signature.encoding);
 
       return offered?.length === wanted.length && timingSafeEqual(offered, wanted);
     });
+
+    return holds ? viewer : undefined;
   };
 }
 
