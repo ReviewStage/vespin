@@ -2,7 +2,7 @@ import type { MouseEvent } from "react";
 import { CommentsIcon } from "../../icons/lucide-glyphs.js";
 import { cappedCount } from "../count-figure/count-figure.js";
 
-export function openCommentsLabel(count: number): string {
+function openCommentsLabel(count: number): string {
   return count === 1 ? "1 open comment" : `${count} open comments`;
 }
 
