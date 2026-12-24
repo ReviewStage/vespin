@@ -49,7 +49,8 @@ const EVENTS = {
   lost: { kind: RUN_EVENT.MACHINE_LOST, cause: TURN_FAILURE.RUNNER_LOST },
   capped: { kind: RUN_EVENT.CAP_REACHED, reason: RUN_WAIT.MEMBER_CAP, until: UNTIL },
   limited: { kind: RUN_EVENT.CAP_REACHED, reason: RUN_WAIT.PLAN_LIMIT, until: LATER },
-  lifted: { kind: RUN_EVENT.CAP_LIFTED },
+  capLifted: { kind: RUN_EVENT.CAP_LIFTED, reason: RUN_WAIT.MEMBER_CAP },
+  limitLifted: { kind: RUN_EVENT.CAP_LIFTED, reason: RUN_WAIT.PLAN_LIMIT },
 } as const satisfies Readonly<{ [name: string]: RunEvent }>;
 
 type EventName = keyof typeof EVENTS;
@@ -141,7 +142,7 @@ const MOVES: Moves = {
     stop: [RUNS.idle],
     waitingPassed: PROVISIONS,
     limited: [LIMITED, arm({ state: RUN_STATE.WAITING, until: LATER }), TELL_WAITING],
-    lifted: PROVISIONS,
+    capLifted: PROVISIONS,
   },
   stopping: {
     posted: PROVISIONS,

@@ -237,7 +237,9 @@ export function step(run: RunState, event: RunEvent): RunStep {
     case RUN_EVENT.CAP_REACHED:
       return capReached(run, event.reason, event.until);
     case RUN_EVENT.CAP_LIFTED:
-      return run.state === RUN_STATE.WAITING ? provision() : stay(run);
+      return run.state === RUN_STATE.WAITING && run.reason === event.reason
+        ? provision()
+        : stay(run);
     default:
       return event satisfies never;
   }

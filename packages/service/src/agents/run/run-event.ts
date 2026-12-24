@@ -32,4 +32,4 @@ export type RunEvent =
       readonly reason: RunWait;
       readonly until: number;
     }
-  | { readonly kind: typeof RUN_EVENT.CAP_LIFTED };
+  | { readonly kind: typeof RUN_EVENT.CAP_LIFTED; readonly reason: RunWait };
