@@ -355,7 +355,8 @@ const KEY_PREFIX = {
   CLAUDE_SETUP_TOKEN: "sk-ant-oat",
   ANTHROPIC_API: "sk-ant-",
   OPENAI_API: "sk-",
-  CURSOR_API: "crsr_",
+  CURSOR_API: "grok_",
+  CURSOR_API_LEGACY: "crsr_",
   GOOGLE_API: "AIza",
 } as const;
 
@@ -490,7 +491,7 @@ function detectPastedKeyKind(key: string): DetectedPastedKey | undefined {
     };
   }
 
-  if (key.startsWith(KEY_PREFIX.CURSOR_API)) {
+  if (key.startsWith(KEY_PREFIX.CURSOR_API) || key.startsWith(KEY_PREFIX.CURSOR_API_LEGACY)) {
     return {
       provider: PROVIDER_KEY_PROVIDER.CURSOR,
       kind: PROVIDER_KEY_KIND.API_KEY,
@@ -579,7 +580,7 @@ export function pastedKeyFits(pasted: string): boolean {
   return Option.isSome(readPastedKey(pasted));
 }
 
-const HINT_PREFIX = /^(?:sk-(?:[a-z]+-)?|crsr_)/u;
+const HINT_PREFIX = /^(?:sk-(?:[a-z]+-)?|grok_|crsr_)/u;
 const HINT_TAIL_CHARS = 4;
 
 export function pastedKeyHint(revealed: string): string {

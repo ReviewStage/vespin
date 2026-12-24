@@ -54,7 +54,8 @@ const KEK = {
 const KEY = {
   ANTHROPIC: "sk-ant-api03-test-key-0000000000000000wxyz",
   OPENAI: "sk-proj-test-key-00000000000000000000abcd",
-  CURSOR: "crsr_test-key-0000000000000000000000000mnop",
+  CURSOR: "grok_test-key-0000000000000000000000000mnop",
+  CURSOR_LEGACY: "crsr_test-key-0000000000000000000000000mnop",
 } as const;
 
 const AUTH_ORIGIN = "https://auth.openai.com";
@@ -639,7 +640,13 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         const toCursor = yield* ask(save(owner, PROVIDER_KEY_PROVIDER.CURSOR, KEY.OPENAI));
         const fromCursor = yield* ask(save(owner, PROVIDER_KEY_PROVIDER.OPENAI, KEY.CURSOR));
 
-        for (const answered of [misplaced, reversed, toCursor, fromCursor]) {
+        const fromLegacyCursor = yield* ask(
+          save(owner, PROVIDER_KEY_PROVIDER.OPENAI, KEY.CURSOR_LEGACY),
+        );
+
+        const answers = [misplaced, reversed, toCursor, fromCursor, fromLegacyCursor];
+
+        for (const answered of answers) {
           assert.deepEqual(keysOf(answered), {
             keys: [],
             rejected: PROVIDER_KEY_REJECTION.WRONG_PROVIDER,
@@ -648,13 +655,13 @@ it.layer(getTestDB())("the provider keys route", (it) => {
 
         assert.deepEqual(checks, [], "a misplaced key is sent to no provider");
 
-        for (const key of [KEY.ANTHROPIC, KEY.OPENAI, KEY.CURSOR]) {
+        for (const key of [KEY.ANTHROPIC, KEY.OPENAI, KEY.CURSOR, KEY.CURSOR_LEGACY]) {
           assert.ok(
             logged.every((line) => !line.includes(key)),
             "no line logs a key",
           );
 
-          for (const answered of [misplaced, reversed, toCursor, fromCursor]) {
+          for (const answered of answers) {
             assert.ok(!answered.text.includes(key));
           }
         }
